@@ -420,8 +420,11 @@ export function createInstanceCalls(deps: InstanceCallsDeps) {
     try {
       if (deps.configs()[id]) await drop(id)
       else deps.forgetState(id)
-    } catch {
+    } catch (error) {
       // Kept as described above.
+      deps.report?.(
+        `${id}: added for a sign-in and could not be taken back: ${error instanceof Error ? error.message : String(error)}`,
+      )
     } finally {
       signingIn.delete(id)
       await settle(routerId).catch(() => undefined)
