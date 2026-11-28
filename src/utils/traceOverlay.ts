@@ -149,7 +149,6 @@ export function installTraceOverlay(opts: TraceOverlayOptions = {}): () => void 
     borderRadius: '8px',
     boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4)',
     overflow: 'hidden',
-    backdropFilter: 'blur(8px)',
   } as CSSStyleDeclaration)
 
   // Header --------------------------------------------------------------------
@@ -317,7 +316,6 @@ export function installTraceOverlay(opts: TraceOverlayOptions = {}): () => void 
     display: 'flex',
     alignItems: 'center',
     gap: '6px',
-    backdropFilter: 'blur(8px)',
   } as CSSStyleDeclaration)
   minBar.title = `Click to expand the ${getProductName()} trace panel`
   minBar.addEventListener('click', () => {

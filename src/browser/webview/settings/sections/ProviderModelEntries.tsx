@@ -963,7 +963,7 @@ export function ModelEntryPickerDialog({
             groups.map(([vendor, list]) => (
               <div key={vendor || "_"}>
                 {showVendors ? (
-                  <div className="sticky top-0 z-10 bg-muted/80 px-3 py-1 font-medium text-muted-foreground text-xs backdrop-blur">
+                  <div className="sticky top-0 z-10 bg-muted px-3 py-1 font-medium text-muted-foreground text-xs">
                     {vendor ? groupLabel(vendor) : t("settings.models.entries.otherVendor")}
                   </div>
                 ) : null}
@@ -977,7 +977,7 @@ export function ModelEntryPickerDialog({
             <div data-testid="model-other-section">
               <button
                 type="button"
-                className="sticky top-0 z-10 flex w-full items-center gap-1 bg-muted/80 px-3 py-1 text-left font-medium text-muted-foreground text-xs backdrop-blur"
+                className="sticky top-0 z-10 flex w-full items-center gap-1 bg-muted px-3 py-1 text-left font-medium text-muted-foreground text-xs"
                 aria-expanded={othersOpen || !!query}
                 data-testid="model-other-toggle"
                 onClick={() => setOthersOpen((prev) => !prev)}
