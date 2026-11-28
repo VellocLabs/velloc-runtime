@@ -589,7 +589,7 @@ export function TopbarSearch({
                         key={entry}
                         type="button"
                         data-testid="transcript-search-history-item"
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent/50"
+                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-highlight-50"
                         onClick={() => {
                           setTranscriptSearchQuery(entry)
                           focusInputSoon()
@@ -629,7 +629,7 @@ export function TopbarSearch({
                       data-title-only={titleOnly ? 'true' : undefined}
                       aria-expanded={titleOnly ? undefined : isOpen}
                       className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${
-                        isOpen ? 'bg-accent' : 'hover:bg-accent/50'
+                        isOpen ? 'bg-accent' : 'hover:bg-highlight-50'
                       }`}
                       onClick={event => handleSessionRow(group, event)}
                     >
@@ -716,7 +716,7 @@ export function TopbarSearch({
                           ? 'true'
                           : undefined
                       }
-                      className="flex w-full items-start gap-2 border-l-2 border-transparent px-3 py-1.5 text-left text-sm hover:bg-accent/60 data-[selected=true]:border-primary data-[selected=true]:bg-accent"
+                      className="flex w-full items-start gap-2 border-l-2 border-transparent px-3 py-1.5 text-left text-sm hover:bg-highlight-60 data-[selected=true]:border-primary data-[selected=true]:bg-highlight-strong"
                       onClick={() => {
                         setSelectedSearchHit(
                           searchHitKey(

@@ -44,7 +44,7 @@ export function ModsPane({ modUi, sessionKey, onCloseTab, frame }: ModsPaneProps
             key={`${pane.plugin}\u0000${pane.id}`}
             className={cn(
               'group flex min-w-0 items-center gap-0.5 rounded-md py-0.5 pe-0.5 ps-1.5 text-[12px]',
-              active ? 'bg-muted' : 'hover:bg-muted/50',
+              active ? 'bg-muted' : 'hover:bg-highlight-50',
             )}
           >
             <button

@@ -146,7 +146,7 @@ export const SessionLinkChip: FC<{ sessionId: string; children?: ReactNode }> = 
             data-testid="session-link-popover-open"
             onClick={openSession}
             aria-label={openLabel}
-            className="mt-2 flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors hover:bg-accent"
+            className="mt-2 flex items-center gap-1 rounded-md border px-2 py-1 text-xs transition-colors hover:bg-highlight"
           >
             {t("childSession.open")}
             <ArrowRightIcon className="size-3.5" aria-hidden="true" />

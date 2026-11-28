@@ -571,7 +571,7 @@ function GoUpRow({ folder, onGo }: { folder: string; onGo: (text: string) => voi
       type="button"
       data-testid="files-find-go-up"
       onClick={() => onGo(target.kind === 'root' ? '' : target.input)}
-      className="mx-1 mt-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-body text-muted-foreground hover:bg-muted hover:text-foreground"
+      className="mx-1 mt-1 flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-body text-muted-foreground hover:bg-highlight hover:text-foreground"
     >
       <ArrowUpIcon aria-hidden className="size-3.5 shrink-0" />
       <span className="min-w-0 truncate">

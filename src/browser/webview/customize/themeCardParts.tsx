@@ -92,7 +92,7 @@ export function ThemeNoticeShell({
         aria-label={t('customize.install.toast.dismiss')}
         title={t('customize.install.toast.dismiss')}
         onClick={onDismiss}
-        className="-m-1 shrink-0 rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:focus-ring"
+        className="-m-1 shrink-0 rounded-md p-1 text-muted-foreground hover:bg-highlight hover:text-foreground focus-visible:outline-none focus-visible:focus-ring"
       >
         <XIcon aria-hidden className="size-3.5" />
       </button>

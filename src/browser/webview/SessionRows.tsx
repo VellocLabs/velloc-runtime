@@ -791,7 +791,7 @@ function SessionRow({
                 onArchiveThread?.(session.sessionId, true)
               }}
               className={cn(
-                'absolute right-1.5 top-1/2 z-10 -translate-y-1/2 rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground',
+                'absolute right-1.5 top-1/2 z-10 -translate-y-1/2 rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-highlight hover:text-foreground',
                 hasRowActions && 'group-hover:right-7',
               )}
             >
@@ -814,7 +814,7 @@ function SessionRow({
                     e.stopPropagation()
                     onCopyTranscriptPath(session.sessionId)
                   }}
-                  className="absolute right-1.5 top-1/2 z-10 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground group-hover:block data-[state=open]:block"
+                  className="absolute right-1.5 top-1/2 z-10 hidden -translate-y-1/2 rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-highlight hover:text-foreground group-hover:block data-[state=open]:block"
                 >
                   <MoreHorizontalIcon className="size-3.5" />
                 </button>
@@ -842,7 +842,7 @@ function SessionRow({
                             : 'sidebar.pinThreadAria',
                           { title: session.title },
                         )}
-                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted"
+                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-highlight focus:bg-highlight data-[highlighted]:bg-highlight"
                       >
                         {isPinned ? (
                           <PinOffIcon className="size-4" />
@@ -869,7 +869,7 @@ function SessionRow({
                         aria-label={t('sidebar.renameThreadAria', {
                           title: session.title,
                         })}
-                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted"
+                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-highlight focus:bg-highlight data-[highlighted]:bg-highlight"
                       >
                         <PencilIcon className="size-4" />
                         {t('sidebar.rename')}
@@ -887,7 +887,7 @@ function SessionRow({
                         aria-label={t('sidebar.useAutomaticTitleAria', {
                           title: session.title,
                         })}
-                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted"
+                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-highlight focus:bg-highlight data-[highlighted]:bg-highlight"
                       >
                         <RotateCcwIcon className="size-4" />
                         {t('sidebar.useAutomaticTitle')}
@@ -905,7 +905,7 @@ function SessionRow({
                         aria-label={t('sidebar.forkThreadAria', {
                           title: session.title,
                         })}
-                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted"
+                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-highlight focus:bg-highlight data-[highlighted]:bg-highlight"
                       >
                         <GitForkIcon className="size-4" />
                         {t('sidebar.fork')}
@@ -923,7 +923,7 @@ function SessionRow({
                         aria-label={t('sidebar.unarchiveThreadAria', {
                           title: session.title,
                         })}
-                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted"
+                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-highlight focus:bg-highlight data-[highlighted]:bg-highlight"
                       >
                         <ArchiveRestoreIcon className="size-4" />
                         {t('sidebar.unarchive')}
@@ -947,7 +947,7 @@ function SessionRow({
                         aria-label={t('sidebar.archiveThreadAria', {
                           title: session.title,
                         })}
-                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted"
+                        className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-highlight focus:bg-highlight data-[highlighted]:bg-highlight"
                       >
                         <ArchiveIcon className="size-4" />
                         {t('sidebar.archive')}

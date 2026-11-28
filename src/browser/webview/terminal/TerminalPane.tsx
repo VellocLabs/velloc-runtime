@@ -57,7 +57,7 @@ import { clearTerminalFocus, pendingTerminalFocus, subscribeTerminalFocus } from
 const XtermHost = lazy(() => import('./XtermHost'))
 
 const MENU_ITEM_CLASS =
-  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none data-[highlighted]:bg-muted'
+  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none data-[highlighted]:bg-highlight'
 const MENU_CONTENT_CLASS =
   'z-50 min-w-[12rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md'
 
@@ -283,7 +283,7 @@ export function TerminalPane(props: TerminalPaneProps): ReactElement {
             }}
             className={cn(
               'group flex h-7 min-w-0 cursor-default items-stretch rounded-md text-[12px]',
-              isActive ? 'bg-muted' : 'hover:bg-muted/50',
+              isActive ? 'bg-muted' : 'hover:bg-highlight-50',
             )}
           >
             <button
@@ -397,7 +397,7 @@ export function TerminalPane(props: TerminalPaneProps): ReactElement {
           <DropdownMenuPrimitive.Sub>
             <DropdownMenuPrimitive.SubTrigger
               data-testid="pane-terminal-cursor-style"
-              className={cn(MENU_ITEM_CLASS, 'data-[state=open]:bg-muted')}
+              className={cn(MENU_ITEM_CLASS, 'data-[state=open]:bg-highlight-strong')}
             >
               <span className="flex-1">{t('terminal.cursorStyle')}</span>
               <span className="text-muted-foreground">{t(`terminal.cursorStyle.${prefs.cursorStyle}`)}</span>
@@ -451,7 +451,7 @@ export function TerminalPane(props: TerminalPaneProps): ReactElement {
           <DropdownMenuPrimitive.Sub>
             <DropdownMenuPrimitive.SubTrigger
               data-testid="pane-terminal-scrollback"
-              className={cn(MENU_ITEM_CLASS, 'data-[state=open]:bg-muted')}
+              className={cn(MENU_ITEM_CLASS, 'data-[state=open]:bg-highlight-strong')}
             >
               <span className="flex-1">{t('terminal.scrollback')}</span>
               <span className="text-muted-foreground">{formatLines(prefs.scrollbackLines)}</span>

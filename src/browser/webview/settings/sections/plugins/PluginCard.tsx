@@ -65,7 +65,7 @@ export function PluginCard({
   return (
     <div
       data-testid={`marketplace-plugin-card-${plugin.name}`}
-      className="flex items-start justify-between gap-3 rounded-xl border border-border/70 bg-card p-3 transition-colors hover:bg-accent/40"
+      className="flex items-start justify-between gap-3 rounded-xl border border-border/70 bg-card p-3 transition-colors hover:surface-highlight-40"
     >
       {truncated ? (
         <Tooltip>

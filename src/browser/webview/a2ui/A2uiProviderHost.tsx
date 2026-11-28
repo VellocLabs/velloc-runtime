@@ -360,7 +360,7 @@ function A2uiPanePortal({
                 'max-w-48 shrink-0 truncate rounded-md px-2 py-1 text-xs ' +
                 (id === selectedSurfaceId
                   ? 'bg-muted text-foreground'
-                  : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground')
+                  : 'text-muted-foreground hover:bg-highlight-60 hover:text-foreground')
               }
             >
               {id}

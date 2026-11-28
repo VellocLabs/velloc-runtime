@@ -127,7 +127,7 @@ const CHEVRON_CLASS = "size-3 shrink-0 text-muted-foreground transition-transfor
 const SUMMARY_CLASS =
   "ms-auto min-w-0 truncate ps-1.5 font-normal text-[12px] text-muted-foreground leading-[15px]";
 const MENU_ROW_CLASS =
-  "flex h-6 w-full cursor-default select-none items-center gap-2 rounded-md px-1.5 text-start text-[13px] outline-none data-[highlighted]:bg-muted";
+  "flex h-6 w-full cursor-default select-none items-center gap-2 rounded-md px-1.5 text-start text-[13px] outline-none data-[highlighted]:bg-highlight";
 
 export function SessionCardStack({ history }: { history: TurnDiffMeta[] | null }) {
   const popover = React.useContext(SessionCardsPopoverContext);
@@ -271,7 +271,7 @@ function CardStack({
                             data-testid="session-card-output"
                             data-path={path}
                             onClick={() => openFile?.({ path })}
-                            className="flex h-8 w-full min-w-0 items-center gap-1.5 rounded-lg px-1 text-start text-[13px] outline-none hover:bg-muted focus-visible:focus-ring disabled:cursor-default disabled:hover:bg-transparent"
+                            className="flex h-8 w-full min-w-0 items-center gap-1.5 rounded-lg px-1 text-start text-[13px] outline-none hover:bg-highlight focus-visible:focus-ring disabled:cursor-default disabled:hover:bg-transparent"
                           >
                             <Icon
                               aria-hidden
@@ -334,7 +334,7 @@ function CardStack({
                     data-testid="session-card-changes-agent"
                     aria-label={t("diff.agentSectionAria", { name: line.name })}
                     onClick={() => openDiff?.({ kind: "turnHistory" })}
-                    className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg px-1 text-start text-[13px] outline-none hover:bg-muted focus-visible:focus-ring disabled:cursor-default disabled:hover:bg-transparent"
+                    className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg px-1 text-start text-[13px] outline-none hover:bg-highlight focus-visible:focus-ring disabled:cursor-default disabled:hover:bg-transparent"
                   >
                     <BotIcon aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 flex-1 truncate">{line.name}</span>
@@ -382,7 +382,7 @@ function CardStack({
                       data-testid="session-card-connector"
                       data-status={needsAuth ? "needs-auth" : "connected"}
                       onClick={() => setDetailName(name)}
-                      className="flex h-8 w-full min-w-0 items-center gap-1.5 rounded-lg px-1 text-start text-[13px] outline-none hover:bg-muted focus-visible:focus-ring"
+                      className="flex h-8 w-full min-w-0 items-center gap-1.5 rounded-lg px-1 text-start text-[13px] outline-none hover:bg-highlight focus-visible:focus-ring"
                     >
                       <PlugIcon aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground" />
                       <span className="truncate">{name}</span>

@@ -401,7 +401,7 @@ const SlashCommandPickerSurface: FC<{
       >
         {items.map((entry, index) => entry.kind === "review-argument" ? (
           <button key={entry.key} type="button" data-slot="review-argument-item" data-highlighted={index === highlight || undefined}
-            className="aui-slash-popover-item px-3 py-2 text-left font-mono text-sm hover:bg-accent data-[highlighted]:bg-accent"
+            className="aui-slash-popover-item px-3 py-2 text-left font-mono text-sm hover:bg-highlight data-[highlighted]:bg-highlight"
             onMouseEnter={() => setHighlight(index)} onMouseDown={event => event.preventDefault()} onClick={() => selectByIndex(index)}>
             {entry.completion.value}
           </button>
@@ -411,7 +411,7 @@ const SlashCommandPickerSurface: FC<{
             type="button"
             data-highlighted={index === highlight || undefined}
             data-slot="mod-autocomplete-item"
-            className="aui-slash-popover-item flex flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors hover:bg-accent data-[highlighted]:bg-accent"
+            className="aui-slash-popover-item flex flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors hover:bg-highlight data-[highlighted]:bg-highlight"
             onMouseEnter={() => setHighlight(index)}
             onMouseDown={event => event.preventDefault()}
             onClick={() => selectByIndex(index)}
@@ -431,7 +431,7 @@ const SlashCommandPickerSurface: FC<{
             type="button"
             data-highlighted={index === highlight || undefined}
             data-slot="slash-popover-item"
-            className="aui-slash-popover-item flex flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors hover:bg-accent data-[highlighted]:bg-accent"
+            className="aui-slash-popover-item flex flex-col items-start gap-0.5 px-3 py-2 text-left text-sm transition-colors hover:bg-highlight data-[highlighted]:bg-highlight"
             onMouseEnter={() => setHighlight(index)}
             onMouseDown={event => {
               // preventDefault keeps the textarea focused — without

@@ -86,7 +86,7 @@ export function PermissionAskFooterControl() {
           data-slot="permission-deny"
           disabled={busy}
           onClick={() => act('deny')}
-          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-highlight disabled:opacity-50"
         >
           {t('permission.deny')}
         </button>
@@ -96,7 +96,7 @@ export function PermissionAskFooterControl() {
             data-slot="permission-allow-folder"
             disabled={busy}
             onClick={() => act('allow-folder')}
-            className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+            className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-highlight disabled:opacity-50"
           >
             {t('permission.allowFolder')}
           </button>
@@ -106,7 +106,7 @@ export function PermissionAskFooterControl() {
           data-slot="permission-allow-once"
           disabled={busy}
           onClick={() => act('allow-once')}
-          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+          className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-highlight disabled:opacity-50"
         >
           {t('permission.allowOnce')}
         </button>

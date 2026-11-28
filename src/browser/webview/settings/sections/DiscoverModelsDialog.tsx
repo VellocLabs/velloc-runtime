@@ -145,7 +145,7 @@ export function DiscoverModelsDialog({
                   filtered.map((m) => (
                     <label
                       key={m.id}
-                      className="flex cursor-pointer items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0 hover:bg-accent/40"
+                      className="flex cursor-pointer items-center gap-2 border-b px-3 py-2 text-sm last:border-b-0 hover:bg-highlight-40"
                     >
                       <input
                         type="checkbox"

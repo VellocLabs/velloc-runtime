@@ -37,7 +37,7 @@ export function PanelJumpChevron({
         onOpen();
       }}
       className={cn(
-        "inline-flex shrink-0 cursor-pointer items-center rounded-md border px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground",
+        "inline-flex shrink-0 cursor-pointer items-center rounded-md border px-1.5 py-0.5 text-muted-foreground transition-colors hover:bg-highlight hover:text-foreground",
         className,
       )}
     >

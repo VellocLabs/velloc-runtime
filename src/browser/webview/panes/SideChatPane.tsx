@@ -118,7 +118,7 @@ export function SideChatPane({
                 }}
                 className={cn(
                   'group flex h-7 shrink-0 cursor-default items-stretch gap-0.5 rounded-md pe-0.5 text-[12px]',
-                  selected ? 'bg-muted' : 'hover:bg-muted/50',
+                  selected ? 'bg-muted' : 'hover:bg-highlight-50',
                 )}
               >
                 <button

@@ -157,7 +157,7 @@ export const ComposerModePicker: FC = () => {
         aria-haspopup="menu"
         aria-expanded={open}
         title={t("thread.permissionMode")}
-        className={`aui-composer-mode-pill flex items-center gap-0.5 rounded-full px-2 py-0.5 font-medium text-caption transition-colors hover:bg-accent ${colorClass}`}
+        className={`aui-composer-mode-pill flex items-center gap-0.5 rounded-full px-2 py-0.5 font-medium text-caption transition-colors hover:bg-highlight ${colorClass}`}
       >
         {localizedModeShortTitle(t, mode)}
         <ChevronDownIcon className="size-3 opacity-60" />
@@ -177,7 +177,7 @@ export const ComposerModePicker: FC = () => {
                 setMode(m);
                 setOpen(false);
               }}
-              className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-accent"
+              className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
             >
               <span>{localizedModeTitle(t, m)}</span>
               {m === mode && <CheckIcon className="size-3.5 shrink-0" />}

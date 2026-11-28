@@ -22,7 +22,7 @@ import type { ThemePlugin, ThemeStanding } from './useThemeCatalog'
 
 const MENU_CONTENT = 'z-50 min-w-[12rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md'
 const MENU_ITEM =
-  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm outline-none data-[highlighted]:bg-muted data-[disabled]:opacity-50'
+  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm outline-none data-[highlighted]:bg-highlight data-[disabled]:opacity-50'
 
 /** What this connection may do with the person's theme plugins; an absent function is a missing control. */
 export type YourThemesActions = {

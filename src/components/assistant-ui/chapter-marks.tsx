@@ -426,7 +426,7 @@ const ChapterList: FC<{
 
   const rowClass = (current: boolean) =>
     cn(
-      "flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-accent focus-visible:bg-accent aria-disabled:cursor-default aria-disabled:opacity-60 aria-disabled:hover:bg-transparent",
+      "flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-highlight focus-visible:bg-highlight aria-disabled:cursor-default aria-disabled:opacity-60 aria-disabled:hover:bg-transparent",
       current ? "text-foreground" : "text-muted-foreground",
     );
 
@@ -486,7 +486,7 @@ const ChapterList: FC<{
                 aria-label={t("chapters.unmark")}
                 title={t("chapters.unmark")}
                 onClick={() => remove(mark.id)}
-                className="shrink-0 rounded p-1 text-muted-foreground opacity-0 hover:bg-accent hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
+                className="shrink-0 rounded p-1 text-muted-foreground opacity-0 hover:bg-highlight hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100"
               >
                 <XIcon className="size-3.5" />
               </button>

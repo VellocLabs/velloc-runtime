@@ -276,7 +276,7 @@ export function CopyButton({
         });
       }}
       className={cn(
-        "flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-muted hover:text-foreground",
+        "flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-opacity hover:bg-highlight hover:text-foreground",
         !alwaysVisible &&
           cn("opacity-0 group-hover:opacity-100 focus-visible:opacity-100", SHOWN_WITHOUT_HOVER),
         className,

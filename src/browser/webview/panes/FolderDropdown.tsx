@@ -243,8 +243,8 @@ export function FolderDropdown(props: FolderDropdownProps): ReactElement {
                 title={row.path}
                 onClick={() => activate(row)}
                 className={cn(
-                  'flex h-6 shrink-0 cursor-default select-none items-center gap-1 rounded-md pe-2 text-body outline-none hover:bg-muted focus-visible:focus-ring-inset',
-                  selected && 'bg-muted font-medium',
+                  'flex h-6 shrink-0 cursor-default select-none items-center gap-1 rounded-md pe-2 text-body outline-none hover:bg-highlight focus-visible:focus-ring-inset',
+                  selected && 'bg-muted font-medium hover:bg-muted',
                 )}
               >
                 <span aria-hidden className="flex size-4 shrink-0 items-center justify-center text-muted-foreground">

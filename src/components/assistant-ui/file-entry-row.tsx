@@ -107,7 +107,7 @@ export function FileEntryRow({
           data-slot="file-entry-toggle"
           data-testid="file-entry-toggle"
           onClick={toggle}
-          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-highlight hover:text-foreground"
         >
           <ChevronDownIcon
             className={cn("size-3.5 transition-transform", !open && "-rotate-90")}

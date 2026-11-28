@@ -68,6 +68,20 @@
    * or its glass (F-25); without them the fill is the accent surface, at the mode's share. */
   --color-control-hover: var(--control-hover, color-mix(in oklab, var(--accent) var(--control-hover-share, 100%), transparent));
   --color-control-pressed: var(--control-pressed, var(--accent));
+  /* A hovered, focused or highlighted row or item, and an open or selected
+   * one. A theme that paints the control fills paints these too, so they
+   * tint whatever surface the item sits on; without them they are the
+   * app's accent surface (F-25). */
+  --color-highlight: var(--control-hover, var(--accent));
+  --color-highlight-strong: var(--control-pressed, var(--accent));
+  /* A softer step of each: the accent surface at that share without a theme,
+   * the theme's own control fill with one, which carries its share already. */
+  --color-highlight-30: var(--control-hover, color-mix(in oklab, var(--accent) 30%, transparent));
+  --color-highlight-40: var(--control-hover, color-mix(in oklab, var(--accent) 40%, transparent));
+  --color-highlight-50: var(--control-hover, color-mix(in oklab, var(--accent) 50%, transparent));
+  --color-highlight-60: var(--control-hover, color-mix(in oklab, var(--accent) 60%, transparent));
+  --color-highlight-strong-40: var(--control-pressed, color-mix(in oklab, var(--accent) 40%, transparent));
+  --color-highlight-strong-50: var(--control-pressed, color-mix(in oklab, var(--accent) 50%, transparent));
   --color-chart-5: var(--chart-5);
   --color-chart-4: var(--chart-4);
   --color-chart-3: var(--chart-3);
@@ -380,6 +394,27 @@
 @media (min-resolution: 2dppx) {
   :root {
     --focus-ring-width: 1px;
+  }
+}
+
+/* The highlight for a control on its own opaque surface (`bg-background`,
+ * `bg-card`). Without a theme's control fills it replaces that surface; with
+ * them the control keeps its surface and the translucent fill is laid over it,
+ * so it stays visible (F-25). */
+@utility surface-highlight {
+  &:where(:not([data-mod-control-fills] *)) {
+    background-color: var(--color-highlight);
+  }
+  :where([data-mod-control-fills]) & {
+    background-image: linear-gradient(var(--color-highlight), var(--color-highlight));
+  }
+}
+@utility surface-highlight-40 {
+  &:where(:not([data-mod-control-fills] *)) {
+    background-color: var(--color-highlight-40);
+  }
+  :where([data-mod-control-fills]) & {
+    background-image: linear-gradient(var(--color-highlight-40), var(--color-highlight-40));
   }
 }
 

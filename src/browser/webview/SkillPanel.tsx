@@ -230,8 +230,8 @@ export function SkillPanel({
                   title={skill.description ?? skill.path}
                   disabled={!onSelectSkill}
                   className={cn(
-                    'flex w-full items-center gap-2 px-3 py-1.5 text-start text-body outline-none transition-colors hover:bg-muted focus-visible:bg-muted disabled:cursor-default',
-                    active && 'bg-muted/60',
+                    'flex w-full items-center gap-2 px-3 py-1.5 text-start text-body outline-none transition-colors hover:bg-highlight focus-visible:bg-highlight disabled:cursor-default',
+                    active && 'bg-muted/60 hover:bg-muted focus-visible:bg-muted',
                   )}
                 >
                   <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />

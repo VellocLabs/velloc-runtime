@@ -325,7 +325,7 @@ function RowNote({
  *  reads as a value, not a button, until hovered — and stays highlighted
  *  while its menu is open, so the menu visibly belongs to this row. */
 const ROW_TRIGGER =
-  "w-64 border-transparent bg-transparent font-normal hover:border-border data-[state=open]:border-border data-[state=open]:bg-accent";
+  "w-64 border-transparent bg-transparent font-normal hover:border-border data-[state=open]:border-border data-[state=open]:bg-highlight-strong";
 
 export function SessionModelsSection({
   catalog,
@@ -942,7 +942,7 @@ export function SessionModelsSection({
         className="rounded-xl border border-border/70 bg-card"
       >
         <CollapsibleTrigger
-          className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-accent/40 focus-visible:bg-accent/40"
+          className="flex w-full items-center gap-3 px-4 py-3 text-left outline-none hover:bg-highlight-40 focus-visible:bg-highlight-40"
           data-testid="session-models-advanced-toggle"
         >
           <ChevronRightIcon

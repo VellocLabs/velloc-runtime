@@ -16,8 +16,8 @@ export const selectTriggerVariants = cva(
   {
     variants: {
       variant: {
-        outline: "border bg-background hover:bg-accent/40",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
+        outline: "border bg-background hover:surface-highlight-40",
+        ghost: "hover:bg-highlight hover:text-accent-foreground",
         muted: "bg-secondary text-secondary-foreground",
       },
       size: {
@@ -99,7 +99,7 @@ function SelectItem({
     <SelectPrimitive.Item
       data-slot="select-item"
       className={cn(
-        "relative flex w-full cursor-default select-none items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50",
+        "relative flex w-full cursor-default select-none items-center gap-2 rounded-sm py-1.5 pr-8 pl-2 text-sm outline-none data-[disabled]:pointer-events-none data-[highlighted]:bg-highlight data-[highlighted]:text-accent-foreground data-[disabled]:opacity-50",
         className,
       )}
       {...props}

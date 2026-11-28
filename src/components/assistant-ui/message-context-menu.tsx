@@ -270,7 +270,7 @@ export const MessageContextMenu: FC<{
                         if (!ledger.claim(menu.token, choice.choiceKey)) return;
                         run(menu, choice.operation);
                       }}
-                      className="flex cursor-default items-center gap-4 rounded-sm px-2 py-1.5 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
+                      className="flex cursor-default items-center gap-4 rounded-sm px-2 py-1.5 outline-none select-none data-[disabled]:opacity-50 data-[highlighted]:bg-highlight data-[highlighted]:text-accent-foreground"
                     >
                       <span className="flex min-w-0 flex-1 flex-col">
                         <span>{t(choice.labelKey as MessageKey)}</span>

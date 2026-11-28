@@ -25,7 +25,7 @@ export const ArchivedSessionNotice: FC = () => {
         type="button"
         data-testid="archived-session-unarchive"
         onClick={() => archived.onUnarchive()}
-        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 font-medium transition-colors hover:bg-accent hover:text-foreground"
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 font-medium transition-colors hover:bg-highlight hover:text-foreground"
       >
         <ArchiveRestoreIcon className="size-3.5 shrink-0" />
         {t("sidebar.unarchive")}

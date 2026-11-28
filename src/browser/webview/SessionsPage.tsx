@@ -302,7 +302,7 @@ export function SessionsPage({
                   <li
                     key={session.sessionId}
                     data-picked={isPicked || undefined}
-                    className="group flex items-center gap-3 border-b border-border/60 px-1 hover:bg-muted/30 data-[picked]:bg-muted/40"
+                    className="group flex items-center gap-3 border-b border-border/60 px-1 hover:bg-highlight-30 data-[picked]:bg-highlight-strong-40"
                   >
                     <input
                       type="checkbox"

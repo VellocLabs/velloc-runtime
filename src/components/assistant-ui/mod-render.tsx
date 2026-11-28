@@ -320,7 +320,7 @@ function ModNode({ node, site }: { node: Node; site: SiteRef }): React.ReactElem
               ? "px-0 hover:underline"
               : props.variant === "primary"
                 ? "bg-primary px-2 text-primary-foreground hover:bg-primary/90"
-                : "border border-border/70 bg-background px-2 hover:bg-accent",
+                : "border border-border/70 bg-background px-2 hover:surface-highlight",
             props.dimColor === true && "opacity-60 hover:opacity-100",
           )}
           onClick={() => send({ kind: "press", element: key })}

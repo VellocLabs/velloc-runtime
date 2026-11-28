@@ -79,7 +79,7 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
         aria-expanded={open}
         aria-label={t("projectFolder.branchLabel", { name: branch })}
         title={branch}
-        className="aui-project-branch-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-muted-foreground text-caption transition-colors hover:bg-accent hover:text-foreground"
+        className="aui-project-branch-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-muted-foreground text-caption transition-colors hover:bg-highlight hover:text-foreground"
       >
         <GitBranchIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
         <span className="max-w-80 truncate">{branch}</span>
@@ -93,7 +93,7 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
             type="button"
             role="menuitem"
             onClick={handleCopy}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-accent"
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
           >
             <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
             <span>{t("projectFolder.copyBranch")}</span>
@@ -221,7 +221,7 @@ export const CurrentProjectFolderChip: FC = () => {
         data-locked={controls.locked ? "true" : undefined}
         data-needs-folder={controls.needsProjectFolder ? "true" : undefined}
         title={displayProjectRoot}
-        className="aui-project-folder-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-medium text-muted-foreground text-caption transition-colors hover:bg-accent hover:text-foreground"
+        className="aui-project-folder-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-medium text-muted-foreground text-caption transition-colors hover:bg-highlight hover:text-foreground"
       >
         <FolderIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
         <span className="max-w-40 truncate">{label}</span>
@@ -239,7 +239,7 @@ export const CurrentProjectFolderChip: FC = () => {
                   type="button"
                   role="menuitem"
                   onClick={handleReveal}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-accent"
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
                 >
                   <FolderOpenIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                   <span>{t("projectFolder.showInExplorer")}</span>
@@ -249,7 +249,7 @@ export const CurrentProjectFolderChip: FC = () => {
                 type="button"
                 role="menuitem"
                 onClick={handleCopyPath}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-accent"
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
               >
                 <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                 <span>{t("projectFolder.copyPath")}</span>
@@ -272,7 +272,7 @@ export const CurrentProjectFolderChip: FC = () => {
                   aria-checked={true}
                   title={displayProjectRoot}
                   onClick={() => setOpen(false)}
-                  className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-accent"
+                  className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
                 >
                   <span className="truncate">{folderName}</span>
                   <CheckIcon className="size-3.5 shrink-0" />
@@ -294,7 +294,7 @@ export const CurrentProjectFolderChip: FC = () => {
                         controls.onSelectFolder(folder.path);
                         setOpen(false);
                       }}
-                      className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-accent"
+                      className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
                     >
                       <span className="truncate">{folder.name}</span>
                     </button>
@@ -313,7 +313,7 @@ export const CurrentProjectFolderChip: FC = () => {
                       controls.onOpenFolder?.();
                       setOpen(false);
                     }}
-                    className="aui-project-folder-menu-open flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-accent"
+                    className="aui-project-folder-menu-open flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
                   >
                     <FolderIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                     <span>{t("projectFolder.openFolder")}</span>

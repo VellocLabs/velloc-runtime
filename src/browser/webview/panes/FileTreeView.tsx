@@ -142,8 +142,8 @@ export function FileTreeView(props: FileTreeViewProps): ReactElement {
               title={row.path}
               onClick={() => activate(row)}
               className={cn(
-                'relative flex h-6 shrink-0 cursor-default select-none items-center gap-1 rounded-md pe-2 text-body outline-none hover:bg-muted focus-visible:focus-ring-inset',
-                row.path === props.currentPath && 'bg-muted font-medium',
+                'relative flex h-6 shrink-0 cursor-default select-none items-center gap-1 rounded-md pe-2 text-body outline-none hover:bg-highlight focus-visible:focus-ring-inset',
+                row.path === props.currentPath && 'bg-muted font-medium hover:bg-muted',
               )}
             >
               <IndentGuides depth={row.depth} />

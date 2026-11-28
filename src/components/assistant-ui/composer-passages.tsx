@@ -193,7 +193,7 @@ export const PassageTile: FC<{
         data-passage-open=""
         aria-label={openLabel}
         title={openLabel}
-        className="absolute inset-0 z-0 rounded-lg outline-none hover:bg-accent/40 focus-visible:focus-ring-inset"
+        className="absolute inset-0 z-0 rounded-lg outline-none hover:bg-highlight-40 focus-visible:focus-ring-inset"
         onClick={() => emit({ intent: "inspect", identity: model.identity })}
       />
       {model.presentation.note ? (
@@ -391,7 +391,7 @@ export const PassageInspector: FC<{ passage: CapturedPassage | null; onClose: ()
             <button
               type="button"
               data-testid="passage-inspector-copy"
-              className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-accent"
+              className="flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm hover:bg-highlight"
               onClick={() => {
                 void writeClipboard(body).then((ok) => setCopyState(ok ? "copied" : "failed"));
               }}

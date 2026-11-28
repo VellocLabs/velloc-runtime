@@ -45,7 +45,7 @@ export const TeammateSpawnCard: FC<{ spawn: TeammateSpawnView }> = ({
         </span>
       </span>
       {ready && (
-        <span className="flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground transition-colors group-hover:bg-accent group-hover:text-foreground">
+        <span className="flex shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-xs text-muted-foreground transition-colors group-hover:bg-highlight group-hover:text-foreground">
           {t("teamMessage.spawnOpen")}
           <ArrowRightIcon
             className="size-3.5 transition-transform group-hover:translate-x-0.5"
@@ -73,7 +73,7 @@ export const TeammateSpawnCard: FC<{ spawn: TeammateSpawnView }> = ({
             aria-label={label}
             title={label}
             data-testid="teammate-open-session"
-            className="group flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-accent/40"
+            className="group flex w-full min-w-0 items-center gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-highlight-40"
           >
             {body}
           </button>

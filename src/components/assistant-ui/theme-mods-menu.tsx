@@ -65,7 +65,7 @@ export function orderThemeMods(
 }
 
 const ITEM_CLASS =
-  "flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground data-[state=open]:bg-accent";
+  "flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-highlight data-[highlighted]:text-accent-foreground data-[state=open]:bg-highlight-strong";
 const CONTENT_CLASS =
   "z-50 min-w-56 rounded-md border bg-popover p-1 text-sm text-popover-foreground shadow-md";
 const SEPARATOR_CLASS = "-mx-1 my-1 h-px bg-border";

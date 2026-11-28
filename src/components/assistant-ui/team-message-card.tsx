@@ -116,7 +116,7 @@ export const TeamMessageCard: FC<{ parsed: ParsedTeamMessage }> = ({
                 aria-label={jumpLabel}
                 title={jumpLabel}
                 data-testid="team-message-open-teammate"
-                className="group shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground"
+                className="group shrink-0 rounded p-0.5 text-muted-foreground transition-colors hover:bg-highlight-50 hover:text-foreground"
               >
                 <ChevronsRightIcon
                   className="size-3.5 transition-transform group-hover:translate-x-0.5"

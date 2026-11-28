@@ -145,7 +145,7 @@ const ReplyButton: FC<{ onReply: (pending: PendingReply) => void }> = ({ onReply
     <button
       type="button"
       data-testid="selection-reply"
-      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium hover:bg-accent hover:text-accent-foreground"
+      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium hover:bg-highlight hover:text-accent-foreground"
       onClick={() => {
         const pending = holdSelectionForReply(window.getSelection());
         if (pending) onReply(pending);
@@ -279,7 +279,7 @@ export const SelectionReplyBox: FC<{ pending: PendingReply; isForeground?: boole
           data-testid="selection-reply-submit"
           aria-label={t("selection.replyAdd")}
           title={t("selection.replyAdd")}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-highlight hover:text-accent-foreground"
           onClick={submit}
         >
           <MessageCirclePlusIcon className="size-4" aria-hidden="true" />
@@ -324,7 +324,7 @@ const StartSideChatButton: FC = () => {
       data-streaming={streaming || undefined}
       aria-disabled={streaming || undefined}
       title={streaming ? t("selection.sideChatStreaming") : undefined}
-      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium hover:bg-accent hover:text-accent-foreground aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
+      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium hover:bg-highlight hover:text-accent-foreground aria-disabled:opacity-50 aria-disabled:hover:bg-transparent"
       onClick={() => {
         const selection = window.getSelection();
         const text = selection?.toString().trim() ?? "";

@@ -538,7 +538,7 @@ function MarketRow({
     <div
       data-testid={`${testId}-row`}
       data-name={name}
-      className={cn('group relative flex items-center rounded-md hover:bg-accent', selected && 'bg-accent')}
+      className={cn('group relative flex items-center rounded-md hover:bg-highlight', selected && 'bg-accent hover:bg-accent')}
     >
       <button
         type="button"

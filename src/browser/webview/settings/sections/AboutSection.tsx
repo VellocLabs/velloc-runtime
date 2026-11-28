@@ -141,7 +141,7 @@ function ChannelOption({
         "flex items-center gap-3 rounded-xl border border-border/70 bg-card p-4 transition-colors",
         selected
           ? "border-success/50 bg-success/5"
-          : "hover:bg-accent/40",
+          : "hover:surface-highlight-40",
         disabled ? "cursor-not-allowed opacity-60" : "cursor-pointer",
       )}
     >

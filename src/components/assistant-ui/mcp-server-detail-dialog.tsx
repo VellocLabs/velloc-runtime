@@ -423,7 +423,7 @@ function ToolRow({
         aria-expanded={expanded}
         aria-controls={panelId}
         onClick={onToggle}
-        className="flex w-full min-w-0 items-start gap-2 px-3 py-2.5 text-start outline-none hover:bg-muted/60 focus-visible:bg-muted/60"
+        className="flex w-full min-w-0 items-start gap-2 px-3 py-2.5 text-start outline-none hover:bg-highlight-60 focus-visible:bg-highlight-60"
       >
         <ChevronRightIcon
           aria-hidden

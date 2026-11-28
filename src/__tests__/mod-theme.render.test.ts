@@ -198,6 +198,8 @@ describe('the palette', () => {
     const root = screen.getByTestId('root')
     expect(root.getAttribute('data-mod-theme')).toBe('look')
     expect(root.getAttribute('data-mod-theme-palette')).toBe('painted')
+    expect(root.style.getPropertyValue('--control-hover')).not.toBe('')
+    expect(root.getAttribute('data-mod-control-fills')).toBe('')
     expect(root.style.getPropertyValue('--background')).toBe('#efe6d3')
     document.documentElement.classList.add('dark')
     await waitFor(() => expect(root.style.getPropertyValue('--background')).toBe('#1f1a15'))
@@ -301,6 +303,7 @@ describe('the backdrop', () => {
       requestId: 'backdrop',
       backdrop: { scene: 'tide', glass: { blur: 8, opacity: 0.6, tint: '#102030' } },
     }
+    document.documentElement.style.setProperty('--foreground', '#18181b')
     render(createElement(Carrier, { theme: scene }))
     const carrier = screen.getByTestId('carrier')
     expect(carrier.getAttribute('data-mod-theme')).toBe('look')
@@ -309,6 +312,9 @@ describe('the backdrop', () => {
     expect(carrier.style.getPropertyValue('--background')).toBe('color-mix(in srgb, #102030 100%, transparent)')
     expect(carrier.style.getPropertyValue('--sidebar')).toBe('color-mix(in srgb, #102030 100%, transparent)')
     expect(carrier.style.getPropertyValue('--mod-glass-blur')).toBe('')
+    // Its tint paints the control fills, so a control on its own surface lays them over that surface.
+    expect(carrier.style.getPropertyValue('--control-hover')).toBe('color-mix(in srgb, #18181b 5%, transparent)')
+    expect(carrier.getAttribute('data-mod-control-fills')).toBe('')
     // A selected or hovered control keeps an opaque fill on an opaque surface.
     const opaque = glassTokensOf({ blur: 8, opacity: 1, tint: '#102030' }, {}, { '--foreground': '#fafafa', '--muted': '#cccccc', '--accent': '#eeeeee' })
     expect(opaque['--muted']).toBe('color-mix(in srgb, #fafafa 6%, #102030)')

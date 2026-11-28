@@ -51,7 +51,7 @@ export function EnterPlanModeFooterControl() {
           data-slot="enter-plan-mode-reject"
           disabled={busy}
           onClick={() => act('reject')}
-          className="shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-muted disabled:opacity-50"
+          className="shrink-0 rounded-md border px-2.5 py-1 text-xs font-medium hover:bg-highlight disabled:opacity-50"
         >
           {t('planEnter.reject')}
         </button>

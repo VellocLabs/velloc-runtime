@@ -212,7 +212,7 @@ export function ProjectSection({
               applyCollapsed(false)
               onAddProject()
             }}
-            className="mt-2 shrink-0 rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+            className="mt-2 shrink-0 rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-highlight hover:text-foreground"
           >
             {/* Folder-with-plus, not a bare "+": the section adds a *folder*
                 from disk, and the glyph says so before the tooltip does. */}
@@ -427,7 +427,7 @@ function ProjectRow({
                   launcherTemplateType(codeLauncher),
                 )
               }}
-              className="rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+              className="rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-highlight hover:text-foreground"
             >
               <CodeGlyph className="size-3.5" />
             </button>
@@ -441,7 +441,7 @@ function ProjectRow({
                   name: node.name,
                 })}
                 onClick={e => e.stopPropagation()}
-                className="rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground"
+                className="rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-highlight hover:text-foreground"
               >
                 <MoreHorizontalIcon className="size-3.5" />
               </button>
@@ -484,7 +484,7 @@ function ProjectRow({
                           data-testid={`sidebar-project-launch-${launcherTemplateType(
                             launcher,
                           )}`}
-                          className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted"
+                          className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-highlight focus:bg-highlight data-[highlighted]:bg-highlight"
                         >
                           <Icon className="size-4" />
                           {launcherTitle(launcher, t, locale)}
@@ -502,7 +502,7 @@ function ProjectRow({
                         <button
                           type="button"
                           data-testid="sidebar-project-reveal"
-                          className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted"
+                          className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-highlight focus:bg-highlight data-[highlighted]:bg-highlight"
                         >
                           <FolderOpenIcon className="size-4" />
                           {t('sidebar.projectReveal')}
@@ -519,7 +519,7 @@ function ProjectRow({
                         <button
                           type="button"
                           data-testid="sidebar-project-copy-path"
-                          className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-muted focus:bg-muted data-[highlighted]:bg-muted"
+                          className="flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none hover:bg-highlight focus:bg-highlight data-[highlighted]:bg-highlight"
                         >
                           <CopyIcon className="size-4" />
                           {t('sidebar.projectCopyPath')}

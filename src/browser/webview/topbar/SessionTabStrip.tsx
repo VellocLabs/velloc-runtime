@@ -445,7 +445,7 @@ function OverflowMenuItem({
               ? `${label} — ${t("sidebar.needsAnswer")}`
               : label
         }
-        className="flex w-full min-w-0 cursor-default items-center gap-2 rounded px-2 py-1.5 text-left text-body text-popover-foreground outline-none focus:bg-accent focus:text-accent-foreground data-[highlighted]:bg-accent data-[highlighted]:text-accent-foreground"
+        className="flex w-full min-w-0 cursor-default items-center gap-2 rounded px-2 py-1.5 text-left text-body text-popover-foreground outline-none focus:bg-highlight focus:text-accent-foreground data-[highlighted]:bg-highlight data-[highlighted]:text-accent-foreground"
       >
         <TabStatusSlot
           shutdown={!!session.shutdown}

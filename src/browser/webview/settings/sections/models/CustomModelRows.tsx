@@ -51,7 +51,7 @@ export function ModelRow({
 
   return (
     <div
-      className="flex items-start gap-2 border-b px-3 py-2 last:border-b-0 hover:bg-accent/30"
+      className="flex items-start gap-2 border-b px-3 py-2 last:border-b-0 hover:bg-highlight-30"
       data-testid={`custom-model-row-${model.modelId}`}
     >
       <button
@@ -87,7 +87,7 @@ export function ModelRow({
         <PopoverContent align="end" className="w-36">
           <button
             type="button"
-            className="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent"
+            className="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm hover:bg-highlight"
             onClick={() => {
               setMenuOpen(false);
               onEdit();
@@ -97,7 +97,7 @@ export function ModelRow({
           </button>
           <button
             type="button"
-            className="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-destructive text-sm hover:bg-accent"
+            className="flex w-full items-center rounded-sm px-2 py-1.5 text-left text-destructive text-sm hover:bg-highlight"
             data-testid={`custom-model-remove-${model.modelId}`}
             onClick={() => {
               setMenuOpen(false);
@@ -123,7 +123,7 @@ export function PendingModelRow({
   const t = useT();
   return (
     <div
-      className="flex items-center gap-2 border-b px-3 py-1.5 last:border-b-0 hover:bg-accent/30"
+      className="flex items-center gap-2 border-b px-3 py-1.5 last:border-b-0 hover:bg-highlight-30"
       data-testid={`pending-model-row-${model.modelId}`}
     >
       <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground text-xs">

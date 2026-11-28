@@ -133,7 +133,7 @@ function FileRefreshButton({
       title={t("filePanel.refresh")}
       disabled={refreshing}
       onClick={onClick}
-      className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50"
+      className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-highlight hover:text-foreground disabled:opacity-50"
     >
       <RefreshCwIcon className={cn("size-3.5", refreshing && "animate-spin")} />
     </button>
@@ -151,7 +151,7 @@ function FileSearchButton({ onClick }: { onClick: () => void }) {
       aria-label={t("filePanel.search")}
       title={`${t("filePanel.search")} (Ctrl/⌘F)`}
       onClick={onClick}
-      className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+      className="flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-highlight hover:text-foreground"
     >
       <SearchIcon className="size-3.5" />
     </button>
@@ -191,7 +191,7 @@ function FileSaveButton({
         "flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-caption",
         disabled
           ? "text-muted-foreground/50"
-          : "text-foreground hover:bg-muted",
+          : "text-foreground hover:bg-highlight",
       )}
     >
       {locked ? (

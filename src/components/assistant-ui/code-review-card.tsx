@@ -169,7 +169,7 @@ const ReviewRange: FC<{ base: string; head: string; target?: string }> = ({ base
       <TooltipContent className="max-w-none font-mono">{full}</TooltipContent>
     </Tooltip>
     <button type="button" data-testid="review-range-copy" aria-label={t(copied ? 'messageMenu.copied' : 'reviewCard.copyRange')} title={t(copied ? 'messageMenu.copied' : 'reviewCard.copyRange')}
-      className="flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-muted hover:text-foreground focus-visible:focus-ring"
+      className="flex size-6 shrink-0 items-center justify-center rounded-md hover:bg-highlight hover:text-foreground focus-visible:focus-ring"
       onClick={event => {
         event.stopPropagation()
         copyToClipboard(full)
@@ -267,7 +267,7 @@ const CORRECTNESS_KINDS = ['correctness', 'security']
 const IMPACT_VARIANT = { critical: 'destructive', major: 'warning', minor: 'muted' } as const
 const STATUS_VARIANT = { queued: 'muted', active: 'info', finished: 'success', partial: 'warning', cancelled: 'muted', failed: 'destructive' } as const
 const MENU_CONTENT_CLASS = 'z-50 min-w-[14rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md'
-const MENU_ITEM_CLASS = 'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-xs outline-none data-[highlighted]:bg-muted data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
+const MENU_ITEM_CLASS = 'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-xs outline-none data-[highlighted]:bg-highlight data-[disabled]:pointer-events-none data-[disabled]:opacity-50'
 
 export const CodeReviewMessage: FC = () => {
   const runId = useAssistantState(state => state.message.metadata.custom?.reviewRunId)
@@ -469,7 +469,7 @@ export const ReviewReportCard: FC<{
   const enumText = (value: string) => reviewValueMessage(t, value)
   const endMessage = report.end && !(cancelled && report.end.kind === 'cancelled') && reviewEndMessage(t, report.end)
   const filter = (name: 'severity' | 'kind' | 'state', change: (value: string) => void) => facets[name].options.length > 1 && (
-    <label className="flex items-center gap-1 text-xs text-muted-foreground">{t(`reviewCard.${name}`)}<select aria-label={t(`reviewCard.${name}`)} className="h-6 cursor-pointer rounded-md bg-transparent px-1 text-xs font-medium text-foreground outline-none hover:bg-muted focus-visible:focus-ring" value={facets[name].value} onChange={event => change(event.target.value)}>{['all', ...facets[name].options].map(item => <option key={item} value={item}>{enumText(item)}</option>)}</select></label>
+    <label className="flex items-center gap-1 text-xs text-muted-foreground">{t(`reviewCard.${name}`)}<select aria-label={t(`reviewCard.${name}`)} className="h-6 cursor-pointer rounded-md bg-transparent px-1 text-xs font-medium text-foreground outline-none hover:bg-highlight focus-visible:focus-ring" value={facets[name].value} onChange={event => change(event.target.value)}>{['all', ...facets[name].options].map(item => <option key={item} value={item}>{enumText(item)}</option>)}</select></label>
   )
   const filters = [filter('severity', setSeverity), filter('kind', setKind), filter('state', setState)]
   const repairNote = !repairable && hasFindings && !['workspace', 'paths'].includes(run.scope.kind)

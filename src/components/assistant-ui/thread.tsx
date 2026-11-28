@@ -735,7 +735,7 @@ const ThreadLockToBottom: FC<{
     canCollapseAll,
   });
   const buttonClassName =
-    "absolute -top-12 z-10 self-center rounded-full p-4 dark:border-border dark:bg-background dark:hover:bg-accent";
+    "absolute -top-12 z-10 self-center rounded-full p-4 dark:border-border dark:bg-background dark:hover:surface-highlight";
   if (mode === null) return null;
   if (mode === "collapse") {
     return (

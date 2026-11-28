@@ -362,7 +362,7 @@ function Disclosure({
       <CollapsibleTrigger asChild>
         <button
           type="button"
-          className="-ml-2 flex items-center gap-1.5 rounded-md px-2 py-1 font-medium text-foreground/80 text-sm hover:bg-muted hover:text-foreground"
+          className="-ml-2 flex items-center gap-1.5 rounded-md px-2 py-1 font-medium text-foreground/80 text-sm hover:bg-highlight hover:text-foreground"
           data-testid={`${testId}-toggle`}
         >
           {open ? (

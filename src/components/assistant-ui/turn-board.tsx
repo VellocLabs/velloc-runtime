@@ -91,7 +91,7 @@ export const TurnPlanCardView: FC<{
                     type="button"
                     data-testid="turn-plan-running-tasks"
                     onClick={onOpenTasks}
-                    className={`${chipClass} hover:bg-muted`}
+                    className={`${chipClass} hover:bg-highlight`}
                   >
                     {tasksLabel}
                   </button>

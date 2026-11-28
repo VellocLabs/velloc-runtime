@@ -131,7 +131,7 @@ export function RemoteHostIndicator({ host, onLogOut }: RemoteHostIndicatorProps
               <button
                 type="button"
                 data-testid="topbar-remote-phone-view"
-                className="hover:bg-accent hover:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
+                className="hover:bg-highlight hover:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
                 onClick={() => {
                   setPhoneViewFailure(null)
                   void switchToMobileShell({
@@ -164,7 +164,7 @@ export function RemoteHostIndicator({ host, onLogOut }: RemoteHostIndicatorProps
           <button
             type="button"
             data-testid="topbar-remote-log-out"
-            className="hover:bg-accent hover:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
+            className="hover:bg-highlight hover:text-accent-foreground flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm"
             onClick={() => {
               setOpen(false)
               onLogOut()

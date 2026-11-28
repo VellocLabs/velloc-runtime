@@ -243,7 +243,7 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
             data-slot="composer-shell"
             data-awaiting-answer={awaitingAnswer ? "true" : undefined}
             className={
-              "flex w-full flex-col gap-2 rounded-(--composer-radius) border bg-base-surface p-(--composer-padding) transition-shadow focus-within:border-ring/75 focus-within:ring-2 focus-within:ring-ring/20 data-[dragging=true]:border-ring data-[dragging=true]:border-dashed data-[dragging=true]:bg-accent/50" +
+              "flex w-full flex-col gap-2 rounded-(--composer-radius) border bg-base-surface p-(--composer-padding) transition-shadow focus-within:border-ring/75 focus-within:ring-2 focus-within:ring-ring/20 data-[dragging=true]:border-ring data-[dragging=true]:border-dashed data-[dragging=true]:bg-highlight-strong-50" +
               // Visibly inert while a question is pending so attention goes to
               // the (top-level, auto-revealed) question card instead.
               (awaitingAnswer ? " opacity-60 [&_*]:cursor-not-allowed" : "")

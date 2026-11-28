@@ -368,7 +368,7 @@ export function SessionListBody({
                 variant="ghost"
                 data-testid={launcher.testId}
                 title={launcherTooltip(launcher, t, locale)}
-                className="h-9 w-full justify-start gap-2 rounded-md px-3 text-sm hover:bg-muted"
+                className="h-9 w-full justify-start gap-2 rounded-md px-3 text-sm hover:bg-highlight"
                 onClick={() =>
                   launcher.type
                     ? onLaunchThread?.(launcher.type)
@@ -602,7 +602,7 @@ function SidebarIconRail({
               data-testid={`${launcher.testId}-rail`}
               aria-label={label}
               title={label}
-              className="size-9 shrink-0 hover:bg-muted"
+              className="size-9 shrink-0 hover:bg-highlight"
               onClick={() =>
                 launcher.type ? onLaunchThread?.(launcher.type) : onNewThread?.()
               }
@@ -644,8 +644,8 @@ function SidebarIconRail({
               data-needs-answer={needsAnswer || undefined}
               title={label}
               className={cn(
-                'relative size-9 shrink-0 hover:bg-muted',
-                isActive && 'bg-muted',
+                'relative size-9 shrink-0 hover:bg-highlight',
+                isActive && 'bg-muted hover:bg-muted',
               )}
               onClick={() => {
                 if (!isActive) onSwitchThread?.(session.sessionId)

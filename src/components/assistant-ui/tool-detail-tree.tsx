@@ -284,7 +284,7 @@ function ToolDetailTreeNode({
       <button
         type="button"
         onClick={() => setOpen(current => !current)}
-        className="flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 py-1 font-mono text-left text-code hover:bg-muted/60"
+        className="flex w-full min-w-0 items-center gap-2 overflow-hidden rounded-md px-2 py-1 font-mono text-left text-code hover:bg-highlight-60"
       >
         {open ? (
           <ChevronDownIcon className="size-3.5 shrink-0 text-muted-foreground" />

@@ -15,7 +15,11 @@ export const CUSTOM_FONT_SIZE_NAMES = [
 ] as const;
 
 const twMerge = extendTailwindMerge({
-  extend: { theme: { text: [...CUSTOM_FONT_SIZE_NAMES] } },
+  extend: {
+    theme: { text: [...CUSTOM_FONT_SIZE_NAMES] },
+    // `globals.css` `@utility` fills that replace a `bg-*` colour.
+    classGroups: { "bg-color": ["surface-highlight", "surface-highlight-40"] },
+  },
 });
 
 export function cn(...inputs: ClassValue[]) {

@@ -66,7 +66,7 @@ export function A2uiInlineSurface({
         data-slot="a2ui-open-in-panel"
         disabled={!paneAvailable}
         onClick={() => openSurface(surfaceId)}
-        className="shrink-0 rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-60"
+        className="shrink-0 rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground hover:surface-highlight hover:text-foreground disabled:pointer-events-none disabled:opacity-60"
       >
         {t('a2ui.openInPanel')}
       </button>

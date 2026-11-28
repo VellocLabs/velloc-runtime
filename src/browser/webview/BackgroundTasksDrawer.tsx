@@ -305,7 +305,7 @@ function LoopTimerRow({
         title={t('sessionCards.stopTaskHint')}
         disabled={pending}
         onClick={onStop}
-        className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-60"
+        className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-highlight hover:text-foreground disabled:opacity-60"
       >
         {pending ? (
           <Loader2Icon aria-hidden className="size-3.5 animate-spin" />
@@ -320,8 +320,8 @@ function LoopTimerRow({
 /** Dropdown menu item styling (mirrors the sidebar row-actions menu). */
 const MENU_ITEM_CLASS =
   'flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 ' +
-  'text-start text-sm outline-none hover:bg-muted focus:bg-muted ' +
-  'data-[highlighted]:bg-muted'
+  'text-start text-sm outline-none hover:bg-highlight focus:bg-highlight ' +
+  'data-[highlighted]:bg-highlight'
 
 export type BackgroundTasksDrawerProps = {
   rows: readonly NexusTaskSummaryRow[]
@@ -1030,7 +1030,7 @@ export function BackgroundTasksDrawer({
                       onClick={() => toggleCategory(group.category)}
                       data-testid={`subagent-category-${group.category}`}
                       aria-expanded={isOpen}
-                      className="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground outline-none transition-colors hover:bg-muted focus-visible:focus-ring"
+                      className="flex w-full items-center gap-1.5 rounded-md px-1 py-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground outline-none transition-colors hover:bg-highlight focus-visible:focus-ring"
                     >
                       {headerInner}
                     </button>
@@ -1128,7 +1128,7 @@ export function BackgroundTasksDrawer({
                                 data-testid="subagent-row-menu"
                                 aria-label={t('backgroundTasks.taskActions')}
                                 disabled={isPending}
-                                className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                                className="flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors hover:bg-highlight hover:text-foreground disabled:opacity-50"
                               >
                                 {isPending ? (
                                   <Loader2Icon className="size-3.5 animate-spin" />

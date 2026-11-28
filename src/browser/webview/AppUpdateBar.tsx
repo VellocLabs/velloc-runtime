@@ -49,7 +49,7 @@ export function AppUpdateBar({
         aria-label={label}
         title={failed ? t('appUpdate.restartFailed') : label}
         disabled={pending}
-        className="relative mb-1 size-9 shrink-0 hover:bg-muted"
+        className="relative mb-1 size-9 shrink-0 hover:bg-highlight"
         onClick={restart}
       >
         <RefreshCwIcon className="size-4" />

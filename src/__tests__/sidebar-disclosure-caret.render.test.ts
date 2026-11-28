@@ -60,7 +60,7 @@ describe('nested-session toggle', () => {
     const title = screen.getByTestId('sidebar-row-p').querySelector('[data-slot="session-row-title"]')!
     expect(precedes(title, toggle())).toBe(true)
     expect(toggle().getAttribute('title')).toBe(en['sidebar.hideNestedSessions'])
-    expect(toggle().className).toContain('hover:bg-muted')
+    expect(toggle().className).toContain('hover:bg-highlight')
   })
 
   it('tips "Show nested sessions" once collapsed', () => {
@@ -117,7 +117,7 @@ describe('workspace disclosure', () => {
     expect(precedes(name, caret)).toBe(true)
     expect(row.lastElementChild).toBe(caret)
     expect(caret.getAttribute('title')).toBe(en['sidebar.expandProject'])
-    expect(caret.className).toContain('hover:bg-muted')
+    expect(caret.className).toContain('hover:bg-highlight')
     expectChevron(caret, 'right')
     fireEvent.click(row)
     const open = row.querySelector('[data-slot="disclosure-caret"]')!

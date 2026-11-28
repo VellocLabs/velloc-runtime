@@ -259,7 +259,7 @@ export function ProjectFolderDialog({
           onClick={handleCancel}
           disabled={busy}
           aria-label={cancelLabel ?? t('projectFolder.cancel')}
-          className="aui-project-folder-dialog-close absolute end-3 top-3 flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
+          className="aui-project-folder-dialog-close absolute end-3 top-3 flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-highlight hover:text-foreground disabled:pointer-events-none disabled:opacity-40"
         >
           <XIcon className="size-4" aria-hidden="true" />
         </button>
@@ -299,7 +299,7 @@ export function ProjectFolderDialog({
                 data-path={folder.path}
                 onClick={() => onSelectFolder(folder.path)}
                 disabled={busy}
-                className="aui-project-folder-dialog-known-item flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-accent disabled:pointer-events-none disabled:opacity-40"
+                className="aui-project-folder-dialog-known-item flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight disabled:pointer-events-none disabled:opacity-40"
               >
                 <FolderIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                 <span className="truncate">{folder.name}</span>

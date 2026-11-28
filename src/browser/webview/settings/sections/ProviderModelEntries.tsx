@@ -745,7 +745,7 @@ export function ModelEntryPickerDialog({
     return (
       <label
         key={id}
-        className="flex cursor-pointer items-start gap-2 px-3 py-1.5 hover:bg-accent/30"
+        className="flex cursor-pointer items-start gap-2 px-3 py-1.5 hover:bg-highlight-30"
         data-testid={testId}
       >
         <input

@@ -115,7 +115,7 @@ export function InstalledCard({
                     type="button"
                     data-testid={action.testId}
                     className={cn(
-                      "flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent",
+                      "flex w-full items-center rounded-sm px-2 py-1.5 text-left text-sm hover:bg-highlight",
                       action.destructive && "text-destructive",
                     )}
                     onClick={() => {

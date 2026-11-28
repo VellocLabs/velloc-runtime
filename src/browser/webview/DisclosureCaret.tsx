@@ -3,7 +3,7 @@ import { cn } from '@/lib/utils'
 
 /** Hover treatment shared by every sidebar disclosure caret. */
 export const DISCLOSURE_CARET_HOVER =
-  'rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground'
+  'rounded-full text-muted-foreground transition-colors hover:bg-highlight hover:text-foreground'
 
 /**
  * Outline chevron that marks a collapsible sidebar item: points right while

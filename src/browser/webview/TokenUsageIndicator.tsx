@@ -457,7 +457,7 @@ export function TokenUsageIndicator({
                 'group flex h-8 items-center justify-center gap-1.5 rounded-full cursor-pointer select-none transition-colors',
                 limitReached
                   ? 'bg-destructive/10 text-destructive hover:bg-destructive/15'
-                  : 'hover:bg-accent hover:text-accent-foreground',
+                  : 'hover:bg-highlight hover:text-accent-foreground',
                 showCache ? 'pl-2.5 pr-[7px]' : 'w-8',
                 isStreaming && 'animate-pulse',
                 className,

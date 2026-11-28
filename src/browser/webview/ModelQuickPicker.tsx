@@ -445,7 +445,7 @@ function ModelQuickPickerImpl({
           data-stepped-width={stepped ? steppedPx : undefined}
           style={stepped && steppedPx !== undefined ? { width: steppedPx } : undefined}
           className={cn(
-            "inline-flex h-8 max-w-[16rem] items-center gap-1.5 rounded-md border bg-background px-2.5 text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:focus-ring-inset disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-background",
+            "inline-flex h-8 max-w-[16rem] items-center gap-1.5 rounded-md border bg-background px-2.5 text-sm outline-none transition-colors hover:surface-highlight hover:text-accent-foreground focus-visible:focus-ring-inset disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-background disabled:hover:bg-none",
             stepped &&
               "justify-between overflow-hidden motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
             triggerClassName,
@@ -523,8 +523,8 @@ function ModelQuickPickerImpl({
                   data-testid={option.testId}
                   data-state={option.checked ? "checked" : "unchecked"}
                   className={cn(
-                    "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-accent/60 focus-visible:bg-accent/60",
-                    option.checked && "bg-accent",
+                    "flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none transition-colors hover:bg-highlight-60 focus-visible:bg-highlight-60",
+                    option.checked && "bg-accent hover:bg-accent/60 focus-visible:bg-accent/60",
                   )}
                   onClick={() => {
                     option.onSelect();
@@ -612,8 +612,8 @@ function ModelQuickPickerImpl({
                       onMouseEnter={() => setHovered({ provider, model })}
                       onFocus={() => setHovered({ provider, model })}
                       className={cn(
-                        "flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-accent/60",
-                        isActiveModel && "bg-accent",
+                        "flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors hover:bg-highlight-60",
+                        isActiveModel && "bg-accent hover:bg-accent/60",
                       )}
                     >
                       <button
@@ -670,7 +670,7 @@ function ModelQuickPickerImpl({
                                 data-default={tierIsDefault ? "true" : undefined}
                                 title={tierIsDefault ? t("modelPicker.defaultForNewSessions") : undefined}
                                 onClick={() => pick(provider, model, tier)}
-                                className="relative rounded-md outline-none transition-colors hover:bg-accent focus-visible:bg-accent"
+                                className="relative rounded-md outline-none transition-colors hover:bg-highlight focus-visible:bg-highlight"
                               >
                                 <Badge
                                   variant={tierActive ? "info" : "outline"}
@@ -874,7 +874,7 @@ function EntryMarks({ model }: { model: BrowserLlmModel }) {
 }
 
 const MENU_ITEM_CLASS =
-  "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-muted data-[state=open]:bg-muted";
+  "flex w-full cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-start text-sm outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-highlight data-[state=open]:bg-highlight-strong";
 const MENU_CONTENT_CLASS =
   "z-50 max-h-80 min-w-[12rem] overflow-y-auto rounded-md border bg-popover p-1 text-popover-foreground shadow-md";
 
@@ -934,7 +934,7 @@ function ProviderHeaderMenu({
   const editButton = menu.onEditProvider ? (
     <button
       type="button"
-      className="rounded-sm p-0.5 text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:bg-accent"
+      className="rounded-sm p-0.5 text-muted-foreground outline-none transition-colors hover:bg-highlight hover:text-foreground focus-visible:bg-highlight"
       aria-label={t("modelPicker.providerSettings", { name: provider.label })}
       title={t("modelPicker.providerSettings", { name: provider.label })}
       data-testid={`${testIdPrefix}-provider-edit-${provider.id}`}
@@ -956,7 +956,7 @@ function ProviderHeaderMenu({
         <DropdownMenuPrimitive.Trigger asChild>
           <button
             type="button"
-            className="rounded-sm p-0.5 text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:bg-accent"
+            className="rounded-sm p-0.5 text-muted-foreground outline-none transition-colors hover:bg-highlight hover:text-foreground focus-visible:bg-highlight"
             aria-label={t("modelPicker.providerMenu", { name: provider.label })}
             title={t("modelPicker.providerMenu", { name: provider.label })}
             data-testid={`${testIdPrefix}-provider-menu-${provider.id}`}

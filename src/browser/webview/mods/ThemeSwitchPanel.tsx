@@ -110,7 +110,7 @@ export const ThemeSwitchCard: React.FC<{ entry: ThemeSwitchEntry; onClose: () =>
           aria-label={t('themeSwitch.close')}
           title={t('themeSwitch.close')}
           onClick={onClose}
-          className="rounded-sm p-0.5 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+          className="rounded-sm p-0.5 text-muted-foreground hover:bg-highlight hover:text-accent-foreground"
         >
           <XIcon aria-hidden className="size-3.5" />
         </button>

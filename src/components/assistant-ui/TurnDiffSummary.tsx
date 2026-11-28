@@ -123,7 +123,7 @@ function TurnFileItem({
         aria-label={t("diff.openDiffAria", { path: file.filePath })}
         title={t("diff.viewDiff")}
         onClick={() => onSelect({ turnIndex, filePath: file.filePath, ...(taskId ? { taskId } : {}) })}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-muted/40"
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-highlight-40"
       >
         <PathLabel
           path={pathWithinRoot(file.filePath, workDir)}
@@ -187,7 +187,7 @@ function TurnRow({
         data-slot="turn-diff-turn-trigger"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-muted/40"
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-highlight-40"
       >
         <ChevronDownIcon
           className={cn(
@@ -286,7 +286,7 @@ function AgentChangesSection({
         aria-expanded={open}
         aria-label={t("diff.agentSectionAria", { name })}
         onClick={onToggle}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-muted/40"
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs transition-colors hover:bg-highlight-40"
       >
         <ChevronDownIcon
           className={cn(

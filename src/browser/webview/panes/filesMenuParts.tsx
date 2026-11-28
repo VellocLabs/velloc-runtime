@@ -10,7 +10,7 @@ import { relativeToRoots, showInFolderLabel } from './filesMenuModel'
 
 /** The Files pane's menus (F-9): rows and content shared by the row and tab menus. */
 export const FILES_MENU_ITEM_CLASS =
-  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none data-[highlighted]:bg-muted data-[state=open]:bg-muted'
+  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none data-[highlighted]:bg-highlight data-[state=open]:bg-highlight-strong'
 
 export const FILES_MENU_CONTENT_CLASS =
   'z-50 min-w-[12rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md'

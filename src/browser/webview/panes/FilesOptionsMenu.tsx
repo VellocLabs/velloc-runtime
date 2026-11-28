@@ -30,7 +30,7 @@ export function FilesOptionsMenu(props: FilesOptionsMenuProps): ReactElement {
           data-testid="files-pane-options"
           aria-label={label}
           title={label}
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-highlight hover:text-foreground"
         >
           <EllipsisIcon aria-hidden className="size-4" />
         </button>

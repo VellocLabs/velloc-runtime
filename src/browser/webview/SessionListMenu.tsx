@@ -33,7 +33,7 @@ const DIRECTION_LABELS: Record<SessionSortDirection, MessageKey> = {
 }
 
 const ITEM_CLASS =
-  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none data-[highlighted]:bg-muted'
+  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none data-[highlighted]:bg-highlight'
 
 const CONTENT_CLASS =
   'z-50 min-w-[10rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md'
@@ -84,7 +84,7 @@ function ChoiceSubmenu({
     <DropdownMenuPrimitive.Sub>
       <DropdownMenuPrimitive.SubTrigger
         data-testid={testId}
-        className={cn(ITEM_CLASS, 'data-[state=open]:bg-muted')}
+        className={cn(ITEM_CLASS, 'data-[state=open]:bg-highlight-strong')}
       >
         <span className="flex-1">{t(label)}</span>
         <span className="text-muted-foreground">{t(valueLabel)}</span>
@@ -174,7 +174,7 @@ export function SessionListMenu({
           aria-label={t('sidebar.listOptionsAria')}
           title={t('sidebar.listOptionsAria')}
           className={cn(
-            'rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-muted hover:text-foreground',
+            'rounded p-0.5 text-muted-foreground/60 transition-colors hover:bg-highlight hover:text-foreground',
             className,
           )}
         >

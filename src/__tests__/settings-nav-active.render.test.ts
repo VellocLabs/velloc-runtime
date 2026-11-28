@@ -51,7 +51,7 @@ describe('settings nav selected state', () => {
     // An unselected entry never reaches the accent fill, hovered or not.
     expect(classes(other)).not.toContain('bg-accent')
     expect(classes(other)).not.toContain('hover:bg-accent')
-    expect(classes(other)).toContain('hover:bg-muted')
+    expect(classes(other)).toContain('hover:bg-highlight')
   })
 })
 

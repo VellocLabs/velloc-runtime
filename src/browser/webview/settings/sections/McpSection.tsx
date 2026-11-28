@@ -574,7 +574,7 @@ export function McpSection({
                     title={t("settings.mcp.details")}
                     aria-label={t("settings.mcp.detailsAria", { id })}
                     onClick={() => void openDetail(id)}
-                    className="-m-2 min-w-0 flex-1 rounded-lg p-2 text-start outline-none hover:bg-muted/60 focus-visible:focus-ring"
+                    className="-m-2 min-w-0 flex-1 rounded-lg p-2 text-start outline-none hover:bg-highlight-60 focus-visible:focus-ring"
                   >
                     <div className="flex min-w-0 items-center gap-2 font-medium text-sm">
                       <span className="truncate">{id}</span>

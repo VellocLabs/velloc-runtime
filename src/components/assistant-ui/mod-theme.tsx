@@ -174,6 +174,7 @@ export function useThemeLookOf(theme: ModsUiTheme | undefined, backdropBehind = 
       style["--mod-glass-blur"] = `${glass.blur}px`;
       attributes["data-mod-glass"] = "";
     }
+    if (style["--control-hover"] !== undefined) attributes["data-mod-control-fills"] = "";
     if (override) {
       // Text inherits a resolved color, so the carrier states its own.
       style.color = "var(--foreground)";

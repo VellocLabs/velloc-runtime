@@ -206,7 +206,7 @@ export function ModComposerStatus() {
               type="button"
               data-testid="mod-status-more"
               aria-label={t("mods.status.more", { count: more })}
-              className="shrink-0 rounded px-1 font-mono text-[11px] hover:bg-accent hover:text-foreground focus-visible:focus-ring"
+              className="shrink-0 rounded px-1 font-mono text-[11px] hover:bg-highlight hover:text-foreground focus-visible:focus-ring"
             >
               +{more}
             </button>
