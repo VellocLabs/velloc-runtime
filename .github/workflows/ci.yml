@@ -54,9 +54,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Same sharding and retry as build-beta.yml, so a branch that is green
-      # here is green there.
-      - run: npm test -- --shard=${{ matrix.shard }}/6 --retry=1
+      # Same sharding, retry and worker count as build-beta.yml, so a branch
+      # that is green here is green there. The runner does nothing else, so
+      # the shard uses every core instead of the config's local half.
+      - run: npm test -- --shard=${{ matrix.shard }}/6 --retry=1 --maxWorkers=100%
 
   build:
     runs-on: ubuntu-latest
