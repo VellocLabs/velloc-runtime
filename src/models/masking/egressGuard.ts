@@ -66,10 +66,52 @@ function escapedForms(match: string): string[] {
   return [...forms]
 }
 
-/** Scans one request; the first residual found, or undefined. */
+/** Shortest run taken as an opaque blob: shorter strings are never exempt. */
+const MIN_OPAQUE_LENGTH = 32
+const BASE64_RUN = /^(?:[A-Za-z0-9+/]+|[A-Za-z0-9_-]+)=*$/
+const DATA_URL_BASE64 = /^data:[^,]*;base64,/
+
+/** The base64 run inside `value` (a bare run or a `data:…;base64,` URL) when
+ *  it is long enough to be exempt from the body scan; else undefined. */
+export function opaqueBlobOf(value: string): string | undefined {
+  const run = value.replace(DATA_URL_BASE64, '')
+  return run.length >= MIN_OPAQUE_LENGTH && BASE64_RUN.test(run) ? run : undefined
+}
+
+function bodyResidual(masking: CompiledMasking, body: string): number | undefined {
+  const plain = masking.residualIn(body)
+  if (plain !== undefined) return plain
+  for (let rule = 0; rule < masking.rules.length; rule += 1) {
+    for (const form of escapedForms(masking.rules[rule]!.match)) {
+      if (body.includes(form)) return rule
+    }
+  }
+  return undefined
+}
+
+/** `body` with every occurrence of each blob (and its `\/`-escaped form)
+ *  replaced by NUL, which no rule may contain, so no match spans a cut. */
+function withoutBlobs(body: string, blobs: ReadonlySet<string>): string {
+  let out = body
+  for (const blob of blobs) {
+    out = out.split(blob).join('\u0000')
+    if (blob.includes('/')) out = out.split(blob.replaceAll('/', '\\/')).join('\u0000')
+  }
+  return out
+}
+
+/**
+ * Scans one request; the first residual found, or undefined. `opaqueBlobs`
+ * are base64 runs the masker left whole by design (image and non-text
+ * document data, signatures, encrypted reasoning): a match inside one is a
+ * chance collision in binary data, not text, and is not reported. Text
+ * outside them is still scanned in full; URL, headers and query values are
+ * never exempt.
+ */
 export function findEgressResidual(
   masking: CompiledMasking,
   request: EgressRequest,
+  opaqueBlobs: ReadonlySet<string> = new Set(),
 ): EgressResidual | undefined {
   const inText = (text: string, where: string): EgressResidual | undefined => {
     const rule = masking.residualIn(text)
@@ -87,13 +129,10 @@ export function findEgressResidual(
   }
   if (request.body && request.body.byteLength > 0) {
     const body = DECODER.decode(request.body)
-    const hit = inText(body, 'body')
-    if (hit) return hit
-    for (let rule = 0; rule < masking.rules.length; rule += 1) {
-      for (const form of escapedForms(masking.rules[rule]!.match)) {
-        if (body.includes(form)) return { where: 'body', rule }
-      }
-    }
+    let rule = bodyResidual(masking, body)
+    // Only a body that hits is cut, so the common request pays nothing extra.
+    if (rule !== undefined && opaqueBlobs.size > 0) rule = bodyResidual(masking, withoutBlobs(body, opaqueBlobs))
+    if (rule !== undefined) return { where: 'body', rule }
   }
   return undefined
 }

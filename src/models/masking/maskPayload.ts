@@ -14,7 +14,8 @@
  * and encrypted members still whole), and a document is masked after decoding when its media type
  * is `text/*` (other documents, PDF included, are sent whole). Never masked:
  * `requestContext`, `model`, `providerId`. The egress guard catches what is
- * left.
+ * left; the base64 runs left whole are recorded in `opaqueBlobs`, so the guard
+ * does not read binary data as text.
  *
  * Security: refused rather than sent (nothing is masked or sent): two object
  * keys that would mask to the same key (`MaskingResidualError`), and a
@@ -29,7 +30,7 @@ import type {
   BridgeModelToolDefinition,
 } from '../../browser/bridge/browserBridgeProtocol'
 import type { CompiledMasking, MaskingHit } from './maskingRules'
-import { MaskingResidualError, MaskingUndecodableError } from './egressGuard'
+import { MaskingResidualError, MaskingUndecodableError, opaqueBlobOf } from './egressGuard'
 import { traceEntries, type ReplacementEntry } from './replacementTrace'
 import { REASONING_REPLAY_PREFIX } from '../drivers/hostCallOptions'
 import {
@@ -57,6 +58,18 @@ const OPAQUE_PART_FIELDS: Readonly<Record<string, ReadonlySet<string>>> = {
 const REPLAY_SIGNED_FIELDS: ReadonlySet<string> = new Set([
   'signature',
   'data',
+  'encrypted_content',
+  'encryptedContent',
+])
+/** Fields under an opaque part that carry its binary or signed data; only
+ *  their base64 runs are exempt from the egress guard. Every other string of
+ *  the part (a name, a title) stays scanned. */
+const OPAQUE_DATA_FIELDS: ReadonlySet<string> = new Set([
+  'data',
+  'image',
+  'document',
+  'url',
+  'signature',
   'encrypted_content',
   'encryptedContent',
 ])
@@ -93,10 +106,31 @@ function mediaTypeOf(part: Record<string, unknown>): string {
 
 /** Masks strings for one payload and adds one `entries` item per replacement. */
 export class PayloadMasker {
+  /** `opaqueBlobs` receives the base64 runs this masker leaves whole, for the
+   *  egress guard (`findEgressResidual`). */
   constructor(
     private readonly masking: CompiledMasking,
     readonly entries: ReplacementEntry[],
+    readonly opaqueBlobs: Set<string> = new Set(),
   ) {}
+
+  /** Records as left whole each base64 run under `value` held by an
+   *  `OPAQUE_DATA_FIELDS` key, or `value` itself when `isData`; `key` is the
+   *  field holding `value`. */
+  private keepWhole(value: unknown, isData: boolean, key?: string): void {
+    if (typeof value === 'string') {
+      // A `url` field is data only as a data URL; any other URL stays scanned.
+      const data = isData && (key !== 'url' || value.startsWith('data:'))
+      const blob = data ? opaqueBlobOf(value) : undefined
+      if (blob !== undefined) this.opaqueBlobs.add(blob)
+    } else if (value instanceof Map) {
+      for (const [k, item] of value) this.keepWhole(item, OPAQUE_DATA_FIELDS.has(k), k)
+    } else if (Array.isArray(value)) {
+      for (const item of value) this.keepWhole(item, isData, key)
+    } else if (value && typeof value === 'object') {
+      for (const [k, item] of Object.entries(value)) this.keepWhole(item, OPAQUE_DATA_FIELDS.has(k), k)
+    }
+  }
 
   text(value: string, where: string): string {
     const hits: MaskingHit[] = []
@@ -123,7 +157,10 @@ export class PayloadMasker {
 
   private object(value: Record<string, unknown>, where: string): Record<string, unknown> {
     const type = typeof value.type === 'string' ? value.type : undefined
-    if (type !== undefined && OPAQUE_PARTS.has(type)) return value
+    if (type !== undefined && OPAQUE_PARTS.has(type)) {
+      this.keepWhole(value, false)
+      return value
+    }
     if (type === 'document') return this.document(value, where)
     const keep = type !== undefined ? OPAQUE_PART_FIELDS[type] : undefined
     let changed = false
@@ -154,7 +191,10 @@ export class PayloadMasker {
    * whole for the egress guard to judge.
    */
   private opaqueField(item: unknown, where: string): unknown {
-    if (typeof item !== 'string' || !item.startsWith(REASONING_REPLAY_PREFIX)) return item
+    if (typeof item !== 'string' || !item.startsWith(REASONING_REPLAY_PREFIX)) {
+      this.keepWhole(item, true)
+      return item
+    }
     const envelope = parseHostJson(item.slice(REASONING_REPLAY_PREFIX.length))
     if (!isHostDict(envelope) || !envelope.has('value')) return item
     const value = envelope.get('value') as HostValue
@@ -172,7 +212,10 @@ export class PayloadMasker {
     if (typeof value === 'string') return this.text(value, where)
     if (isHostDict(value)) {
       const type = findString(value, 'type')
-      if (type !== undefined && OPAQUE_PARTS.has(type)) return value
+      if (type !== undefined && OPAQUE_PARTS.has(type)) {
+        this.keepWhole(value, false)
+        return value
+      }
       if (type === 'document') {
         const part = hostValueToJs(value) as Record<string, unknown>
         const masked = this.document(part, where)
@@ -191,7 +234,10 @@ export class PayloadMasker {
     if (isHostDict(value)) {
       let out: Map<string, HostValue> | undefined
       for (const [key, item] of value) {
-        if (REPLAY_SIGNED_FIELDS.has(key)) continue
+        if (REPLAY_SIGNED_FIELDS.has(key)) {
+          this.keepWhole(item, true)
+          continue
+        }
         const next = this.replayValue(item, where)
         if (next !== item) {
           out ??= new Map(value)
@@ -206,7 +252,10 @@ export class PayloadMasker {
   /** A `text/*` document is masked inside its base64; any other is left whole.
    *  Throws `MaskingUndecodableError` when its data is not base64 UTF-8 text. */
   private document(value: Record<string, unknown>, where: string): Record<string, unknown> {
-    if (!mediaTypeOf(value).startsWith('text/')) return value
+    if (!mediaTypeOf(value).startsWith('text/')) {
+      this.keepWhole(value, false)
+      return value
+    }
     let out: Record<string, unknown> | undefined
     for (const field of ['data', 'document'] as const) {
       if (!(field in value) || value[field] === undefined) continue
@@ -214,10 +263,12 @@ export class PayloadMasker {
       const text = typeof data === 'string' ? decodeBase64Text(data) : undefined
       if (text === undefined) throw new MaskingUndecodableError(where)
       const masked = this.text(text, where)
-      if (masked !== text) {
+      const sent = masked !== text ? encodeBase64Text(masked) : data
+      if (sent !== data) {
         out ??= { ...value }
-        out[field] = encodeBase64Text(masked)
+        out[field] = sent
       }
+      this.keepWhole(sent, true)
     }
     return out ?? value
   }

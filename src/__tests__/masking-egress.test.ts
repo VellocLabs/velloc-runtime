@@ -6,7 +6,7 @@ import { DriverStreamHost } from '../models/drivers/driverStreamHost'
 import { createModelProvider } from '../models/drivers/modelProvider'
 import { registerProviderDriver } from '../models/drivers/driverRegistry'
 import type { DriverStreamEvent, ProviderDriver } from '../models/drivers/driverTypes'
-import { findEgressResidual, MaskingResidualError, MaskingUnavailableError } from '../models/masking/egressGuard'
+import { findEgressResidual, MaskingResidualError, MaskingUnavailableError, opaqueBlobOf } from '../models/masking/egressGuard'
 import { MASKING_READ_RETRY_MS, modelMasking } from '../models/masking/maskingHolder'
 import { maskingRefusalOf } from '../utils/maskingRefusal'
 import { MaskingLogWriter, TRIM_LOG_LINES, formatLogLine, type MaskingLogSink } from '../models/masking/maskingLog'
@@ -138,6 +138,32 @@ describe('findEgressResidual', () => {
   it('does not scan host-side placeholders', () => {
     expect(findEgressResidual(masking, { url: 'https://x', headers: { auth: 'Bearer {{secret:AcmeCo_key}}' } })).toBeUndefined()
   })
+
+  it('skips a match inside an opaque blob, never one beside it', () => {
+    const blob = `iVBORw0KGgo/AcmeCo+${'Q'.repeat(40)}==`
+    const blobs = new Set([opaqueBlobOf(blob)!])
+    const json = (text: string) => body(JSON.stringify({ data: blob, text }))
+    expect(findEgressResidual(masking, { url: 'https://x', body: json('hi') }, blobs)).toBeUndefined()
+    expect(findEgressResidual(masking, { url: 'https://x', body: json('hi AcmeCo') }, blobs)).toEqual({ where: 'body', rule: 0 })
+    expect(findEgressResidual(masking, { url: 'https://x', body: json('hi') })).toEqual({ where: 'body', rule: 0 })
+    const slashEscaped = body(`{"data":"${blob.replaceAll('/', '\\/')}"}`)
+    expect(findEgressResidual(masking, { url: 'https://x', body: slashEscaped }, blobs)).toBeUndefined()
+    expect(findEgressResidual(masking, { url: `https://x/${blob}` }, blobs)).toEqual({ where: 'url', rule: 0 })
+  })
+
+  it('takes only long base64 runs as opaque blobs', () => {
+    expect(opaqueBlobOf(`data:image/png;base64,${'A'.repeat(40)}`)).toBe('A'.repeat(40))
+    expect(opaqueBlobOf('AcmeCo')).toBeUndefined()
+    expect(opaqueBlobOf(`https://acmeco.example/${'A'.repeat(40)}`)).toBeUndefined()
+    expect(opaqueBlobOf(`Ship the AcmeCo build ${'A'.repeat(40)}`)).toBeUndefined()
+    expect(opaqueBlobOf('A'.repeat(31))).toBeUndefined()
+    expect(opaqueBlobOf('A'.repeat(32))).toBe('A'.repeat(32))
+    expect(opaqueBlobOf(`${'A-_'.repeat(11)}==`)).toBe(`${'A-_'.repeat(11)}==`)
+    expect(opaqueBlobOf(`${'A+/'.repeat(11)}==`)).toBe(`${'A+/'.repeat(11)}==`)
+    expect(opaqueBlobOf(`acmeco-internal/project_assets+${'A'.repeat(10)}`)).toBeUndefined()
+    expect(opaqueBlobOf(`${'A'.repeat(40)}=A`)).toBeUndefined()
+    expect(opaqueBlobOf(`${'A'.repeat(40)}\n${'A'.repeat(40)}`)).toBeUndefined()
+  })
 })
 
 describe('the egress check on openRawProviderStream', () => {
@@ -246,6 +272,61 @@ describe('DriverStreamHost with masking on', () => {
     const error = chunks.find(c => c.type === 'error')
     expect(maskingRefusalOf(error.error.message)).toEqual({ kind: 'residual', rule: 1, where: 'url' })
     expect(error.httpStatus ?? error.error.httpStatus).toBe(400)
+  })
+
+  it('sends image, document and signature data that hold a match by chance, and still masks the text', async () => {
+    modelMasking.configure({ enabled: true, rules: RULES })
+    const { transport, opened } = recordingTransport([{ type: 'finish', finishReason: 'stop' }])
+    const host = new DriverStreamHost(transport)
+    const provider = createModelProvider({ id: 'masking-p', format: 'masking-echo', baseUrl: 'https://example.com' })
+    const data = (seed: string) => `${seed}AcmeCo${'Q'.repeat(40)}==`
+    // Decodes to text with no match; its base64 spells the match by chance.
+    const textDoc = 'aGVsbG8gd29ybGQsIGhlcmUgaXMgYSBwbGFpbiBuQAcmeCoBAggg'
+    const content = [
+      { type: 'thinking', thinking: 'about AcmeCo', signature: data('Ep0') },
+      { type: 'image', source: { type: 'base64', media_type: 'image/png', data: data('iVB') } },
+      { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: data('JVB') } },
+      { type: 'redacted_thinking', data: data('Rd0') },
+      { type: 'document', data: textDoc, mimeType: 'text/plain' },
+      { type: 'reasoning', text: 'r', encrypted_content: data('gAA') },
+      { type: 'text', text: 'hi AcmeCo' },
+    ]
+    await drain(host, host.start(provider, { messages: [{ role: 'user', content: content as never }] }, 'm').streamId)
+    expect(opened).toHaveLength(1)
+    const sent = opened[0]!.body
+    for (const seed of ['Ep0', 'iVB', 'JVB', 'Rd0', 'gAA']) expect(sent).toContain(data(seed))
+    expect(sent).toContain(textDoc)
+    expect(sent).toContain('hi Northwind')
+    expect(sent).toContain('about Northwind')
+  })
+
+  it('still refuses a base64-looking name beside the data of an image part', async () => {
+    modelMasking.configure({ enabled: true, rules: RULES })
+    const { transport, opened } = recordingTransport([])
+    const host = new DriverStreamHost(transport)
+    const provider = createModelProvider({ id: 'masking-p', format: 'masking-echo', baseUrl: 'https://example.com' })
+    const image = {
+      type: 'image',
+      image: `iVB${'Q'.repeat(40)}`,
+      name: 'AcmeCo_quarterly_revenue_dashboard_q3',
+      url: 'AcmeCo_quarterly_revenue_dashboard_q4',
+    }
+    const chunks = await drain(host, host.start(provider, { messages: [{ role: 'user', content: [image] as never }] }, 'm').streamId)
+    expect(opened).toEqual([])
+    const error = chunks.find(c => c.type === 'error')
+    expect(maskingRefusalOf(error.error.message)).toEqual({ kind: 'residual', rule: 1, where: 'body' })
+  })
+
+  it('still refuses a match in an image part that is not base64 data', async () => {
+    modelMasking.configure({ enabled: true, rules: RULES })
+    const { transport, opened } = recordingTransport([])
+    const host = new DriverStreamHost(transport)
+    const provider = createModelProvider({ id: 'masking-p', format: 'masking-echo', baseUrl: 'https://example.com' })
+    const image = { type: 'image', source: { type: 'url', url: 'https://example.com/AcmeCo.png' } }
+    const chunks = await drain(host, host.start(provider, { messages: [{ role: 'user', content: [image] as never }] }, 'm').streamId)
+    expect(opened).toEqual([])
+    const error = chunks.find(c => c.type === 'error')
+    expect(maskingRefusalOf(error.error.message)).toEqual({ kind: 'residual', rule: 1, where: 'body' })
   })
 
   it('sends the request unchanged when masking is off', async () => {

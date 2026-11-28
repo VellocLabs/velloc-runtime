@@ -149,6 +149,8 @@ export function withMaskedUserAgent<T extends { headers?: Record<string, string>
 export class MaskingStream {
   /** The replacements made in the payload, until the request passes the egress check. */
   private readonly pending: ReplacementEntry[] = []
+  /** Base64 runs the payload masker left whole; the guard skips matches inside them. */
+  private readonly opaqueBlobs = new Set<string>()
   readonly restore: RestoreFilter
   private closed = false
 
@@ -161,7 +163,7 @@ export class MaskingStream {
 
   /** Masks `payload`; the replacements are logged once the request passes `checkEgress`. */
   maskPayload(payload: BridgeModelRequestPayload): BridgeModelRequestPayload {
-    return maskPayload(payload, new PayloadMasker(this.masking, this.pending))
+    return maskPayload(payload, new PayloadMasker(this.masking, this.pending, this.opaqueBlobs))
   }
 
   /** A header or other single value, masked. */
@@ -172,7 +174,7 @@ export class MaskingStream {
   /** Throws `MaskingResidualError` when `request` still holds a match of
    *  this stream's table; otherwise logs the replacements made for it. */
   checkEgress(request: EgressRequest): void {
-    this.holder.refuseResidual(this.masking, request)
+    this.holder.refuseResidual(this.masking, request, this.opaqueBlobs)
     this.holder.logOut(this.pending.splice(0))
   }
 
@@ -388,9 +390,9 @@ export class ModelMaskingHolder {
   }
 
   /** Throws `MaskingResidualError` when `request` still holds a match of
-   *  `masking`. */
-  refuseResidual(masking: CompiledMasking, request: EgressRequest): void {
-    const residual = findEgressResidual(masking, request)
+   *  `masking` outside `opaqueBlobs`. */
+  refuseResidual(masking: CompiledMasking, request: EgressRequest, opaqueBlobs?: ReadonlySet<string>): void {
+    const residual = findEgressResidual(masking, request, opaqueBlobs)
     if (!residual) return
     throw new MaskingResidualError(residual)
   }
