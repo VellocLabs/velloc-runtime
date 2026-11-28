@@ -310,9 +310,9 @@ describe('the backdrop', () => {
     expect(carrier.style.getPropertyValue('--sidebar')).toBe('color-mix(in srgb, #102030 100%, transparent)')
     expect(carrier.style.getPropertyValue('--mod-glass-blur')).toBe('')
     // A selected or hovered control keeps an opaque fill on an opaque surface.
-    const opaque = glassTokensOf({ blur: 8, opacity: 1, tint: '#102030' }, {}, { '--muted': '#cccccc', '--accent': '#eeeeee' })
-    expect(opaque['--muted']).toBeUndefined()
-    expect(opaque['--accent']).toBeUndefined()
+    const opaque = glassTokensOf({ blur: 8, opacity: 1, tint: '#102030' }, {}, { '--foreground': '#fafafa', '--muted': '#cccccc', '--accent': '#eeeeee' })
+    expect(opaque['--muted']).toBe('color-mix(in srgb, #fafafa 6%, #102030)')
+    expect(opaque['--accent']).toBe('color-mix(in srgb, #fafafa 6%, #102030)')
   })
 
   it('a scene floats the footer only in a thread whose own theme draws it, never under the window carrier alone', () => {
@@ -416,6 +416,53 @@ describe('the backdrop', () => {
     expect(highlights['--secondary']).toBeUndefined()
     expect(highlights['--accent']).toBe('color-mix(in srgb, #faf5e9 15%, transparent)')
     expect(highlights['--sidebar-accent']).toBe('color-mix(in srgb, #dddddd 15%, transparent)')
+  })
+
+  it("a glass with no palette fills a ghost control from the text color, never the app's own accent", () => {
+    const own = { '--foreground': '#18181b', '--accent': '#f4f4f5', '--muted': '#f4f4f5' }
+    const fills = {
+      '--control-hover': 'color-mix(in srgb, #18181b 5%, transparent)',
+      '--control-pressed': 'color-mix(in srgb, #18181b 10%, transparent)',
+    }
+    // Translucent glass: the fills tint whatever shows through; the highlights stay frosted.
+    const frosted = glassTokensOf({ blur: 14, opacity: 0.55, tint: '#f6ead9' }, {}, own)
+    expect(frosted).toMatchObject(fills)
+    expect(frosted['--accent']).toBe('color-mix(in srgb, #f4f4f5 15%, transparent)')
+    // Opaque tint: the highlights the palette leaves out are a step off the tint, not the app's gray.
+    const opaque = glassTokensOf({ blur: 14, opacity: 1, tint: '#f6ead9' }, {}, own)
+    expect(opaque).toMatchObject(fills)
+    expect(opaque['--accent']).toBe('color-mix(in srgb, #18181b 6%, #f6ead9)')
+    expect(opaque['--muted']).toBe('color-mix(in srgb, #18181b 6%, #f6ead9)')
+    // The palette's own text, fills and highlights win.
+    const palette = paletteTokensOf(PAPER, 'light', OWN_LIGHT)
+    if (palette.kind !== 'painted') throw new Error(palette.kind)
+    const painted = palette.tokens
+    expect(painted['--control-hover']).toBeDefined()
+    const withPalette = glassTokensOf({ blur: 14, opacity: 1, tint: '#f6ead9' }, painted, own)
+    expect(withPalette['--control-hover']).toBeUndefined()
+    expect(withPalette['--control-pressed']).toBeUndefined()
+    expect(withPalette['--muted']).toBeUndefined()
+    const textOnly = glassTokensOf({ blur: 14, opacity: 1, tint: '#f6ead9' }, { '--foreground': '#2a241d', '--control-hover': 'x' }, own)
+    expect(textOnly['--accent']).toBe('color-mix(in srgb, #2a241d 6%, #f6ead9)')
+    // No tint on opaque glass: the surfaces are the palette's or the app's, so their fills and highlights stand.
+    const untinted = glassTokensOf({ blur: 14, opacity: 1 }, {}, own)
+    expect(untinted['--accent']).toBeUndefined()
+    expect(untinted['--control-hover']).toBeUndefined()
+    expect(untinted['--control-pressed']).toBeUndefined()
+  })
+
+  it('a tinted glass carrier with no palette paints its ghost control fills', () => {
+    document.documentElement.style.setProperty('--foreground', '#18181b')
+    function Carrier({ theme }: { theme: ModsUiTheme }) {
+      const look = useThemeLookOf(theme, false)
+      return createElement('div', { 'data-testid': 'carrier', ...look.attributes, style: look.style })
+    }
+    const dawn: ModsUiTheme = { plugin: 'look', requestId: 'backdrop', backdrop: { scene: 'dawn', glass: { blur: 14, opacity: 0.55, tint: '#f6ead9' } } }
+    render(createElement(Carrier, { theme: dawn }))
+    const carrier = screen.getByTestId('carrier')
+    expect(carrier.style.getPropertyValue('--toolbar')).toBe('color-mix(in srgb, #f6ead9 100%, transparent)')
+    expect(carrier.style.getPropertyValue('--control-pressed')).toBe('color-mix(in srgb, #18181b 10%, transparent)')
+    expect(carrier.style.getPropertyValue('--accent')).toBe('color-mix(in srgb, #18181b 6%, #f6ead9)')
   })
 })
 
