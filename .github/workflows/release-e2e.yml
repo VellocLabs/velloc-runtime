@@ -1,42 +1,61 @@
 name: Release e2e
-# The suite ref in the title lets a caller find its run from one run list.
-run-name: "Release e2e: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}"
+# The suite ref and the tested target in the title let a caller find its run
+# from one run list.
+run-name: >-
+  Release e2e: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}${{
+  (inputs.target || github.event.client_payload.target) && format(' {0} {1}', inputs.target || github.event.client_payload.target,
+  inputs.mode || github.event.client_payload.mode || 'pinned') || '' }}
 
-# Runs the end-to-end suite against an installed client release on Windows:
-# the selected tests split into `shards` parallel jobs of about equal duration,
+# Runs the end-to-end suite against an installed client on Windows: the
+# selected tests split into `shards` parallel jobs of about equal duration,
 # each job working out its own tests from its index. The suite comes from the
 # E2E_INTERNAL_REPO secret's repository through a read-only deploy key; logs
-# show counts only and each report is uploaded encrypted. Dispatched by hand
-# or as `velloc-release` with client_payload {tag, repo, asset, grep, ref,
-# runtime, shards}; never by a pull request.
+# show counts and the target only, and each report is uploaded encrypted.
+# Dispatched by hand or as `velloc-release` with client_payload {target, mode,
+# package, client, runtime, grep, ref, shards, asset}; never by a pull request.
 
-# Every shard installs the installer release the plan job resolved (default:
-# the newest velloc-chromium release) and loads the runtime the plan job
-# resolved: by default the newest velloc-runtime main commit with a
-# successful Workflow A run, whose candidate every shard serves on localhost;
-# or the commit, beta, app or URL given (ci/run.ps1 -Runtime).
+# Every run tests one `<chromium8>-<core8>-<runtime8>` in one mode (G-2). The
+# plan job resolves what was asked (`target` with `mode` and `package`, or
+# the names `client` and `runtime`) with the suite's scripts/resolve-target.ts
+# and logs `Target: ...`; nothing later resolves anything. Pinned mode serves
+# the runtime commit on localhost from the `runtime` job's site; online mode
+# loads the live site after one update; bundled mode loads only the boot
+# bundle. `release_tag` and `release_repo` are the client's older names, and
+# a `runtime` of beta or app the runtime's.
 
 on:
   workflow_dispatch:
     inputs:
+      target:
+        description: Exact target <chromium8>-<core8>-<runtime8> (empty = resolve client and runtime)
+        default: ''
+      mode:
+        description: With target - pinned, bundled, online-beta or online-stable
+        default: ''
+      package:
+        description: With target - the installer release (empty = the package of the target)
+        default: ''
+      client:
+        description: Client name when no target - latest, candidate, beta, stable, a package tag or branch:<name>
+        default: ''
+      runtime:
+        description: Runtime name when no target - main, beta, stable, bundled, a commit or branch:<name>
+        default: ''
       release_tag:
-        description: Release tag holding the installer (empty = newest release)
+        description: Older name of client
         default: ''
       release_repo:
-        description: Repository of that release
-        default: VellocLabs/velloc-chromium
+        description: Ignored; the resolver picks the repository
+        default: ''
       asset:
-        description: Installer file name in the release
-        default: VellocSetup-beta.exe
+        description: Installer file name (empty = the one the resolver names)
+        default: ''
       grep:
         description: Test selection (Playwright --grep)
         default: '@github-e2e'
       ref:
         description: Suite revision (branch, tag or commit)
         default: main
-      runtime:
-        description: Web runtime (empty = newest main commit with a Workflow A candidate; a commit, beta, app or a URL)
-        default: ''
       shards:
         description: Parallel jobs the tests are split into
         default: '20'
@@ -45,20 +64,22 @@ on:
 
 permissions:
   contents: read
-  # A commit runtime is Workflow A's candidate artifact of that commit.
+  # A pinned runtime may be Workflow A's candidate artifact of that commit.
   actions: read
 
 concurrency:
-  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}
+  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}-${{ inputs.target || github.event.client_payload.target || 'resolve' }}-${{ inputs.mode || github.event.client_payload.mode || '' }}
   cancel-in-progress: true
 
 env:
-  RELEASE_TAG: ${{ inputs.release_tag || github.event.client_payload.tag || '' }}
-  RELEASE_REPO: ${{ inputs.release_repo || github.event.client_payload.repo || 'VellocLabs/velloc-chromium' }}
-  RELEASE_ASSET: ${{ inputs.asset || github.event.client_payload.asset || 'VellocSetup-beta.exe' }}
+  TARGET: ${{ inputs.target || github.event.client_payload.target || '' }}
+  MODE: ${{ inputs.mode || github.event.client_payload.mode || '' }}
+  PACKAGE: ${{ inputs.package || github.event.client_payload.package || '' }}
+  CLIENT: ${{ inputs.client || inputs.release_tag || github.event.client_payload.client || github.event.client_payload.tag || '' }}
+  RUNTIME: ${{ inputs.runtime || github.event.client_payload.runtime || '' }}
+  ASSET_OVERRIDE: ${{ inputs.asset || github.event.client_payload.asset || '' }}
   TEST_GREP: ${{ inputs.grep || github.event.client_payload.grep || '@github-e2e' }}
   SUITE_REF: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}
-  RUNTIME: ${{ inputs.runtime || github.event.client_payload.runtime || 'main' }}
   E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards || '20' }}
   SUITE_DIR: suite/github_e2e
 
@@ -68,8 +89,15 @@ jobs:
     environment: release-e2e
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
-      release_tag: ${{ steps.installer.outputs.tag }}
-      runtime: ${{ steps.runtime.outputs.runtime }}
+      target: ${{ steps.resolve.outputs.target }}
+      mode: ${{ steps.resolve.outputs.mode }}
+      package_tag: ${{ steps.resolve.outputs.package_tag }}
+      installer_repo: ${{ steps.resolve.outputs.installer_repo }}
+      installer_asset: ${{ steps.resolve.outputs.installer_asset }}
+      package_version: ${{ steps.resolve.outputs.package_version }}
+      runtime: ${{ steps.resolve.outputs.runtime }}
+      interface_version: ${{ steps.resolve.outputs.interface_version }}
+      asked: ${{ steps.resolve.outputs.asked }}
     steps:
       - name: Check configuration
         shell: bash
@@ -95,56 +123,102 @@ jobs:
           sparse-checkout: /github_e2e/
           sparse-checkout-cone-mode: false
           persist-credentials: false
-      - id: runtime
-        name: Resolve runtime
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          runtime="$RUNTIME"
-          if [ "$runtime" = main ]; then
-            row=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml --branch main --status success \
-              --limit 1 --json headSha,databaseId --jq '.[0] | "\(.headSha) \(.databaseId)"')
-            [ -n "$row" ] || { echo "::error::no successful Workflow A run on main"; exit 1; }
-            read -r runtime run <<< "$row"
-            artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
-              --jq '[.artifacts[] | select(.name == "candidate" and (.expired | not))] | length')
-            [ "$artifact" = 1 ] || { echo "::error::Workflow A run $run has no candidate artifact"; exit 1; }
-            head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
-            if [ "$head" = "$runtime" ]; then
-              echo "Runtime: main $runtime (Workflow A run $run)"
-            else
-              behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/$runtime...$head" --jq .ahead_by)
-              echo "::notice::main $head has no finished Workflow A run yet; testing $runtime (run $run), $behind commit(s) behind main"
-            fi
-          fi
-          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
-      - id: installer
-        name: Resolve installer release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESOLVED_RUNTIME: ${{ steps.runtime.outputs.runtime }}
-        run: |
-          set -euo pipefail
-          tag="$RELEASE_TAG"
-          if [ -z "$tag" ]; then
-            # The release marked Latest: a prerelease (a C++ candidate package) is never picked by default.
-            tag=$(gh release view --repo "$RELEASE_REPO" --json tagName --jq '.tagName')
-          fi
-          [ -n "$tag" ] || { echo "::error::no release found in $RELEASE_REPO"; exit 1; }
-          echo "Installer: $RELEASE_REPO $tag; runtime: $RESOLVED_RUNTIME"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - id: resolve
+        name: Resolve the target
+        shell: bash
+        working-directory: ${{ env.SUITE_DIR }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "$TARGET" ]; then
+            args+=(--target "$TARGET")
+            [ -z "$MODE" ] || args+=(--mode "$MODE")
+            [ -z "$PACKAGE" ] || args+=(--package "$PACKAGE")
+            asked="target $TARGET mode ${MODE:-pinned}"
+          else
+            runtime="$RUNTIME"
+            [ "$runtime" != app ] || runtime=stable
+            [ -z "$CLIENT" ] || args+=(--client "$CLIENT")
+            [ -z "$runtime" ] || args+=(--runtime "$runtime")
+            asked="client ${CLIENT:-latest}, runtime ${runtime:-main}"
+          fi
+          node scripts/resolve-target.ts "${args[@]}" --github-output
+          # Security: one line, so the value cannot add a second output.
+          printf 'asked=%s\n' "$(printf '%s' "$asked" | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
       - id: plan
         shell: pwsh
         run: ./${{ env.SUITE_DIR }}/ci/run.ps1 -Plan -Grep $env:TEST_GREP
 
-  e2e:
+  # Pinned mode only: the site of the runtime commit, as `runtime-site`. The
+  # commit's live Workflow A candidate when there is one; otherwise the commit
+  # built here with Workflow A's build commands, deploying nothing.
+  runtime:
     needs: plan
+    if: ${{ needs.plan.outputs.mode == 'pinned' }}
+    runs-on: ubuntu-latest
+    steps:
+      - id: candidate
+        name: Take the commit's candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.plan.outputs.runtime }}
+        run: |
+          set -euo pipefail
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml --commit "$SHA" --status success \
+            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+          if [ -n "$run" ] && gh run download "$run" --repo "$GITHUB_REPOSITORY" --name candidate --dir candidate >/dev/null 2>&1 \
+              && [ -f candidate/runtime.zip ]; then
+            mkdir -p out && mv candidate/runtime.zip out/runtime.zip
+            echo "Runtime site: Workflow A run $run candidate of $SHA"
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Runtime site: no live candidate of $SHA; building it"
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ steps.candidate.outputs.found != 'true' }}
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.runtime }}
+          path: src
+          persist-credentials: false
+      - if: ${{ steps.candidate.outputs.found != 'true' }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/package-lock.json
+      - if: ${{ steps.candidate.outputs.found != 'true' }}
+        name: Build the commit
+        shell: bash
+        working-directory: src
+        env:
+          SHA: ${{ needs.plan.outputs.runtime }}
+          V: ${{ needs.plan.outputs.interface_version }}
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run catalog:snapshot -- \
+            --fallback-base "https://beta.velloc.app/runtime/v$V" \
+            --fallback-base "https://app.velloc.app/runtime/v$V"
+          node scripts/pack_artifact.mjs --out artifact --source-ref "$SHA" --source-commit "$SHA" \
+            --run-id "$GITHUB_RUN_ID" --note "release-e2e build"
+          mkdir -p ../out && mv artifact/runtime.zip ../out/runtime.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runtime-site
+          path: out/runtime.zip
+          retention-days: 3
+          if-no-files-found: error
+
+  e2e:
+    needs: [plan, runtime]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
     runs-on: windows-latest
     environment: release-e2e
     timeout-minutes: 60
@@ -157,8 +231,15 @@ jobs:
       CI: '1'
       GH_TOKEN: ${{ github.token }}
       VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
-      INSTALLER_TAG: ${{ needs.plan.outputs.release_tag }}
-      RUNTIME: ${{ needs.plan.outputs.runtime }}
+      E2E_TARGET: ${{ needs.plan.outputs.target }}
+      E2E_MODE: ${{ needs.plan.outputs.mode }}
+      E2E_PACKAGE: ${{ needs.plan.outputs.package_tag }}
+      E2E_REPO: ${{ needs.plan.outputs.installer_repo }}
+      E2E_ASSET: ${{ needs.plan.outputs.installer_asset }}
+      E2E_VERSION: ${{ needs.plan.outputs.package_version }}
+      E2E_RUNTIME: ${{ needs.plan.outputs.runtime }}
+      E2E_INTERFACE: ${{ needs.plan.outputs.interface_version }}
+      E2E_ASKED: ${{ needs.plan.outputs.asked }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -172,11 +253,20 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - if: ${{ needs.plan.outputs.mode == 'pinned' }}
+        uses: actions/download-artifact@v7
+        with:
+          name: runtime-site
+          path: runtime-site
       - name: Run shard
         shell: pwsh
-        run: >-
-          ./${{ env.SUITE_DIR }}/ci/run.ps1 -Shard ${{ matrix.shard }} -Grep $env:TEST_GREP
-          -Tag "$env:INSTALLER_TAG" -Repo $env:RELEASE_REPO -Asset $env:RELEASE_ASSET -Runtime $env:RUNTIME
+        run: |
+          $asset = if ($env:ASSET_OVERRIDE) { $env:ASSET_OVERRIDE } else { $env:E2E_ASSET }
+          $site = if ($env:E2E_MODE -eq 'pinned') { (Resolve-Path runtime-site/runtime.zip).Path } else { '' }
+          ./${{ env.SUITE_DIR }}/ci/run.ps1 -Shard ${{ matrix.shard }} -Grep $env:TEST_GREP `
+            -Target $env:E2E_TARGET -Mode $env:E2E_MODE -Package $env:E2E_PACKAGE -Repo $env:E2E_REPO -Asset $asset `
+            -Runtime $env:E2E_RUNTIME -Version $env:E2E_VERSION -InterfaceVersion $env:E2E_INTERFACE `
+            -SiteZip $site -Asked $env:E2E_ASKED
       - name: Upload sealed report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
