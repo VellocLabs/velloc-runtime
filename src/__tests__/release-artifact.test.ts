@@ -984,15 +984,23 @@ describe('branch CI runs the gates Workflow A runs', () => {
 describe('release workflow contract', () => {
   const read = (name: string) => readFileSync(join(workflows, name), 'utf8')
 
-  it('builds in exactly one workflow', () => {
-    // The single build point. If a second workflow ever compiles, "the bytes
-    // that soaked are the bytes that ship" stops being true and nothing else
-    // in the flow would notice.
+  it('builds in exactly one workflow that ships', () => {
+    // The single build point. If a second workflow ever compiles and ships,
+    // "the bytes that soaked are the bytes that ship" stops being true and
+    // nothing else in the flow would notice.
     const builds = readdirSync(workflows)
       .filter(name => /\.ya?ml$/.test(name))
-      .filter(name => name !== 'ci.yml')
+      .filter(name => name !== 'ci.yml' && name !== 'release-e2e.yml')
       .filter(name => /npm run build|vite build|pack_artifact/.test(read(name)))
     expect(builds).toEqual(['build-beta.yml'])
+  })
+
+  it('release-e2e builds only for its own test run and never deploys', () => {
+    // Security: its build is served on the runner and thrown away; it holds
+    // no deploy credential and reaches no production host.
+    const code = read('release-e2e.yml').split('\n').map(line => line.replace(/#.*$/, '')).join('\n')
+    expect(code).not.toMatch(/wrangler|CLOUDFLARE_|pages deploy|secrets\.(CF|CLOUDFLARE|DEPLOY)/)
+    expect(code).not.toMatch(/beta\.velloc\.app\/.*upload|app\.velloc\.app\/.*upload/)
   })
 
   for (const name of ['promote-production.yml', 'rollback-production.yml']) {
