@@ -2,10 +2,11 @@ import { type RefObject, type Dispatch, type SetStateAction } from 'react'
 import type { GlobalDefaultMirror } from './globalDefaultSelection'
 import type { SettingsBridge } from '../runtimeClient/settingsBridgeOverConnection'
 import type { TranslateFn } from './i18n/translate'
-import type { BrowserLlmSelection } from '../bridge/browserBridgeProtocol'
+import type { BrowserLlmCatalog, BrowserLlmSelection } from '../bridge/browserBridgeProtocol'
 import type { SessionListChannel } from '../runtimeClient/sessionListChannel'
 import type { RuntimeConnection } from '../runtimeClient/RuntimeConnection'
 import { writeGlobalDefault } from './globalDefaultSelection'
+import { isSelectionEnabled } from './modelCatalog'
 import { randomUuid } from '@/utils/randomUuid'
 import type { NexusTaskDetail } from '../bridge/protocol/ui'
 import type { ForkRetarget } from '../worker/sharedWorkerProtocol'
@@ -42,6 +43,31 @@ export function createShellPickGlobalDefaultSelection(
       writeGlobalDefault(settingsBridgeRef.current, selection),
     )
   }
+}
+/**
+ * A reused empty session starts on the global default (model + effort), like a
+ * freshly minted one: its runtime may have saved the selection it booted with
+ * before the user's last topbar pick, and a saved selection outranks the one a
+ * reopen requests.
+ */
+export function createShellApplyDefaultToReusedSession(
+  globalDefaultSelectionRef: RefObject<BrowserLlmSelection | null>,
+  sharedModelCatalogRef: RefObject<BrowserLlmCatalog | null>,
+  setModelSelectionForSession: (sessionId: string, selection: BrowserLlmSelection) => Promise<void>,
+) {
+  return (sessionId: string) => {
+    const selection = globalDefaultSelectionRef.current
+    // A disabled default would be refused by the runtime and leave the
+    // session in an error state; the session keeps the model it has.
+    if (!isSelectionEnabled(sharedModelCatalogRef.current, selection)) return
+    void setModelSelectionForSession(sessionId, selection).catch(() => {})
+  }
+}
+/** Calls whatever `target` holds when a reused session is reported. */
+export function createShellForwardReusedSession(
+  target: RefObject<(sessionId: string) => void>,
+) {
+  return (sessionId: string) => target.current(sessionId)
 }
 export function createShellHandleRequestDelete(
   sessionChannelRef: RefObject<SessionListChannel | null>,

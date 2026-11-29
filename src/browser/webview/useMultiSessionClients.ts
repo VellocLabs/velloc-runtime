@@ -372,8 +372,9 @@ export type MultiSessionClientsResult = {
     allowImages?: boolean
   }) => Promise<File[]>
   setModelSelection: (selection: BrowserLlmSelection) => Promise<void>
-  /** Apply a selection to the NAMED session (the composer's effort control),
-   *  whichever session is active. A teammate keeps its model, as above. */
+  /** Apply a selection to the NAMED session (the composer's effort control, a
+   *  reused empty session), whichever session is active; a session with no
+   *  client yet gets one. A teammate keeps its model, as above. */
   setModelSelectionForSession: (
     sessionId: string,
     selection: BrowserLlmSelection,
@@ -918,9 +919,9 @@ export function useMultiSessionClients(
   const setModelSelectionForSession = useCallback(
     async (sessionId: string, selection: BrowserLlmSelection) => {
       if (isTeammateSessionId(sessionId)) return
-      await clientsRef.current.get(sessionId)?.setModelSelection(selection)
+      await getOrCreateClient(sessionId).setModelSelection(selection)
     },
-    [],
+    [getOrCreateClient],
   )
 
   const setAutoCompactWindowForSession = useCallback(

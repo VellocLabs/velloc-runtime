@@ -296,6 +296,8 @@ import {
   createShellLoadAgentTurnDiffDetail,
   createShellHandleRewindFromMessage,
   createShellHandlePendingQuestionsChange,
+  createShellApplyDefaultToReusedSession,
+  createShellForwardReusedSession,
 } from './shellSessionRequests'
 import {
   createShellSubAgentRowsForSession,
@@ -667,6 +669,13 @@ export function MultiSessionShell({
     [],
   )
 
+  // Set once the session clients exist (below); a reuse before then has no
+  // runtime to correct.
+  const applyDefaultToReusedSessionRef = useRef<(sessionId: string) => void>(() => {})
+  const forwardReusedSession = useMemo(
+    () => createShellForwardReusedSession(applyDefaultToReusedSessionRef),
+    [],
+  )
   const {
     activeSessionId,
     sessions,
@@ -686,6 +695,7 @@ export function MultiSessionShell({
     onRequestDelete: handleRequestDelete,
     onRequestRename: handleRequestRename,
     onRequestFork: handleRequestFork,
+    onReuseEmptySession: forwardReusedSession,
   })
 
   const shutdownSessionIds = useMemo(
@@ -1092,6 +1102,11 @@ export function MultiSessionShell({
     ),
   })
   submitComposerMessageToSessionRef.current = submitComposerMessageToSession
+  const applyDefaultToReusedSession = useMemo(
+    () => createShellApplyDefaultToReusedSession(globalDefaultSelectionRef, sharedModelCatalogRef, setModelSelectionForSession),
+    [setModelSelectionForSession],
+  )
+  applyDefaultToReusedSessionRef.current = applyDefaultToReusedSession
 
   // -- DIAGNOSTIC TRACING (no functional behavior — pure observation) --
   //

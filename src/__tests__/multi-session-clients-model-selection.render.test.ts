@@ -102,4 +102,36 @@ describe('useMultiSessionClients — setModelSelectionForSession', () => {
     ])
     expect(sentTo('session-a')).toEqual([])
   })
+
+  it('starts a client for a session that has none and applies the selection to it', async () => {
+    const workers = workerFactory()
+    const { result } = renderHook(() =>
+      useMultiSessionClients({
+        activeSessionId: 'session-a',
+        mountedSessionIds: ['session-a'],
+        createWorkerTransport: workers.createWorkerTransport,
+        hostBridgeTransport: {
+          async request(request) {
+            return { id: request.id, route: request.route, ok: true, result: {} as never }
+          },
+        },
+        createInitPayload: sessionId => ({ cwd: '/workspace', sessionId }),
+      }),
+    )
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+
+    const selection = { providerId: 'demo', modelId: 'mock', thinkingTier: 'low' }
+    await act(async () => {
+      await result.current.setModelSelectionForSession('session-reused', selection)
+    })
+
+    const sent = (workers.postedBySession.get('session-reused') ?? []).filter(
+      message => message.type === 'worker.setModelSelection',
+    )
+    expect(sent).toEqual([
+      { type: 'worker.setModelSelection', payload: { selection } },
+    ])
+  })
 })

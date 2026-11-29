@@ -160,6 +160,12 @@ export type SessionManagerOptions = {
     /** The copy opens as a side chat of the source, `initialDraft` in its composer (F-36). */
     sideChat?: { initialDraft?: string },
   ) => void
+  /**
+   * `openNewSession` handed back an existing empty session instead of minting
+   * one. Its runtime may already hold the model + effort it booted with, so
+   * the caller re-applies what a new session starts on (F-12).
+   */
+  onReuseEmptySession?: (sessionId: string) => void
 }
 
 export type SessionManagerState = {
@@ -510,6 +516,8 @@ export function useSessionManager(
   onRequestRenameRef.current = options.onRequestRename
   const onRequestForkRef = useRef(options.onRequestFork)
   onRequestForkRef.current = options.onRequestFork
+  const onReuseEmptySessionRef = useRef(options.onReuseEmptySession)
+  onReuseEmptySessionRef.current = options.onReuseEmptySession
 
   // Seed the boot session's placeholder ONCE per boot id, not on every render.
   // Deleting a session (`deleteSession`, or the worker's `session.removed` via
@@ -598,6 +606,7 @@ export function useSessionManager(
       })
       selectSession(existingEmpty.sessionId)
       applyMergedSessions()
+      onReuseEmptySessionRef.current?.(existingEmpty.sessionId)
       return existingEmpty.sessionId
     }
 
