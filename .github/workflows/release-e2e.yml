@@ -62,8 +62,7 @@ jobs:
           [ "$HAS_DEPLOY_KEY" = true ] || missing+=("secret E2E_INTERNAL_DEPLOY_KEY")
           [ "$HAS_REPORT_KEY" = true ] || missing+=("secret E2E_REPORT_KEY")
           if [ ${#missing[@]} -gt 0 ]; then
-            printf '::error::release-e2e environment is missing %s
-' "${missing[@]}"
+            for item in "${missing[@]}"; do echo "::error::release-e2e environment is missing $item"; done
             exit 1
           fi
       - uses: actions/checkout@v7
