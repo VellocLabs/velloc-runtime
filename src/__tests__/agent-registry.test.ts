@@ -99,6 +99,20 @@ describe('parseAgentMarkdown', () => {
     expect(agent?.name).toBe('real-name')
   })
 
+  it('reads a CRLF frontmatter and keeps it out of the system prompt', () => {
+    const agent = parseAgentMarkdown({
+      fallbackName: 'file-name',
+      rawContent:
+        '---\r\nname: reviewer\r\ndescription: Reviews code\r\ntools: Read, Grep\r\nmodel: fast-tier\r\n---\r\nYou are a careful reviewer.\r\n',
+      source: 'project',
+    })
+    expect(agent?.name).toBe('reviewer')
+    expect(agent?.description).toBe('Reviews code')
+    expect(agent?.tools).toEqual(['Read', 'Grep'])
+    expect(agent?.model).toBe('fast-tier')
+    expect(agent?.systemPrompt).toBe('You are a careful reviewer.')
+  })
+
   it('returns null for an empty body', () => {
     const agent = parseAgentMarkdown({
       fallbackName: 'empty',
