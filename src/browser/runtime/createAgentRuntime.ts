@@ -108,7 +108,7 @@ import { loadLocalAgents } from '../../agents/agentRegistry'
 import { withBuiltInAgents } from '../../agents/builtInAgents'
 import { loadPluginContributions } from '../../pluginHost'
 import { storePluginSecrets } from '../../pluginHost/pluginMcpUserConfig'
-import { openSessionMcpPool } from './sessionMcpPool'
+import { firstTurnSyncsMcpSettings, openSessionMcpPool, syncSessionMcpWithSettings } from './sessionMcpPool'
 import { openSessionModSlot } from './sessionModSlot'
 import { createPluginReload } from './sessionPluginReload'
 import { registerSessionMemoryJobs } from './sessionMemoryJobs'
@@ -992,6 +992,16 @@ export async function createBrowserRuntime(
     sessionMcpPool: allowsMcp ? mcpPool : undefined,
     sessionMcpOrigins: allowsMcp ? mcpOrigins : undefined,
     sessionMcpServersOffered: allowsMcp ? mcpServersOffered : undefined,
+    ...(mcpLease && firstTurnSyncsMcpSettings({ isSubAgent: options.isSubAgent, isTeammate: isTeammateSession, appAgentRun })
+      ? {
+          syncMcpServersWithSettings: () =>
+            syncSessionMcpWithSettings({
+              pool: mcpPool,
+              offer: offerLaunchedMcpServer,
+              signal: options.runtimeScopeSignal,
+            }),
+        }
+      : {}),
     promptContextProvider,
     userInputPipeline,
     systemInitEmitter,

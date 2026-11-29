@@ -163,6 +163,12 @@ export class AgentTurnExecutor {
         ])
       }
 
+      // A session opened before a settings.json edit (an empty session handed
+      // back by a launcher) takes the servers the file names now (F-10).
+      if (this.worker.runtime.engine.transcriptRows().length === 0) {
+        await this.worker.runtime.syncMcpServersWithSettings?.()
+      }
+
       if (this.worker.turns.isStopping()) {
         return { status: 'aborted', reason: 'user_interrupted' }
       }

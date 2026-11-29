@@ -22,6 +22,7 @@ import {
   sessionMcpScopeOf,
 } from '../../mcp/sessionMcpScope'
 import { getMcpHost, hostServesWorkerMcp } from '../../mcp/mcpHost'
+import { MCP_BOOT_WAIT_MS } from '../../mcp/sessionPools'
 import { undoWhenScopeEnds } from '../../mods/modSlotRegistry'
 
 export type SessionMcpPoolInput = {
@@ -221,5 +222,49 @@ export async function openSessionMcpPool(input: SessionMcpPoolInput) {
         contributions.mcpServerPlugins,
       )
     },
+  }
+}
+
+/**
+ * Whether a session re-reads settings.json's MCP servers before its first turn (F-10): a top-level
+ * session only. Security: a sub-agent's, teammate's or app run's tool list is scoped once at build,
+ * and re-offering the pool would put back the MCP tools that scope removed.
+ */
+export function firstTurnSyncsMcpSettings(run: {
+  isSubAgent?: boolean
+  isTeammate?: boolean
+  appAgentRun?: string
+}): boolean {
+  return run.isSubAgent !== true && run.isTeammate !== true && run.appAgentRun === undefined
+}
+
+/**
+ * Re-reads settings.json's MCP servers into `pool`, waiting at most `waitMs` (default
+ * `MCP_BOOT_WAIT_MS`), then calls `offer` so the session's tools follow what connected. Never
+ * rejects; leaves the offering alone once `signal` has aborted.
+ */
+export async function syncSessionMcpWithSettings(input: {
+  pool: Pick<MCPPool, 'refreshNativeServers'>
+  offer: () => void
+  signal?: AbortSignal
+  waitMs?: number
+}): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const deadline = new Promise<void>(resolve => {
+    timer = setTimeout(resolve, input.waitMs ?? MCP_BOOT_WAIT_MS)
+  })
+  const refresh = input.pool.refreshNativeServers().catch(err => {
+    console.warn('[mcp] settings sync failed:', err)
+  })
+  try {
+    await Promise.race([refresh, deadline])
+  } finally {
+    clearTimeout(timer)
+  }
+  if (input.signal?.aborted) return
+  try {
+    input.offer()
+  } catch (err) {
+    console.warn('[mcp] settings sync failed:', err)
   }
 }

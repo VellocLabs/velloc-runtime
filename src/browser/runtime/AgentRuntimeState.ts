@@ -163,6 +163,10 @@ export type BrowserRuntimeCoreState = {
   /** The servers whose tools this runtime's list holds; set with
    *  `sessionMcpPool`. */
   sessionMcpServersOffered?: ReadonlySet<string>
+  /** Re-read settings.json's MCP servers into the pool and this runtime's
+   *  tools and Skill commands, bounded by the pool's boot wait. Set for a
+   *  top-level session only. Never rejects. */
+  syncMcpServersWithSettings?: () => Promise<void>
   promptContextProvider: BrowserPromptContextProvider
   userInputPipeline: BrowserUserInputPipeline
   systemInitEmitter: BrowserSystemInitEmitter
