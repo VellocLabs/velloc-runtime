@@ -74,15 +74,13 @@ function splitYamlHeader(content: string): {
   frontmatter: Record<string, string>
   body: string
 } {
-  if (!content.startsWith('---\n')) {
+  // Delimiter lines may end in CRLF: Windows editors and git checkouts write it.
+  const header = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(content)
+  if (!header) {
     return { frontmatter: {}, body: content }
   }
-  const closingIndex = content.indexOf('\n---\n', 4)
-  if (closingIndex === -1) {
-    return { frontmatter: {}, body: content }
-  }
-  const rawFrontmatter = content.slice(4, closingIndex)
-  const body = content.slice(closingIndex + 5)
+  const rawFrontmatter = header[1]!
+  const body = content.slice(header[0].length)
   const frontmatter: Record<string, string> = {}
   for (const line of rawFrontmatter.split(/\r?\n/)) {
     const separatorIndex = line.indexOf(':')
