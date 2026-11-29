@@ -107,6 +107,15 @@ jobs:
             *) echo "::error::run $RUN_ID is not a successful 'A · Build & Deploy Beta' run ($RUN_STATE) — its candidate did not pass the gates"
                exit 1 ;;
           esac
+          # A build_only run succeeds with `deploy` skipped: its candidate never
+          # ran on beta, so it was never soaked.
+          DEPLOYED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
+                       --jq '[.jobs[] | select(.name == "deploy")][0].conclusion // ""') || {
+            echo "::error::could not read the jobs of run $RUN_ID"; exit 1; }
+          if [ "$DEPLOYED" != success ]; then
+            echo "::error::run $RUN_ID never deployed to beta (deploy: ${DEPLOYED:-none}) — a build_only candidate is not promotable"
+            exit 1
+          fi
           echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
 
       # Preflight: prove GITHUB_TOKEN can create a release before anything changes

@@ -610,6 +610,11 @@ describe('promote input ergonomics', () => {
     expect(check).toContain('"\\(.path) \\(.status) \\(.conclusion)"')
     expect(check).toContain('".github/workflows/build-beta.yml completed success") : ;;')
     expect(check).toMatch(/\*\) echo "::error::run \$RUN_ID is not a successful[^\n]*\n\s*exit 1/)
+    // A build_only run is successful with `deploy` skipped; it never soaked.
+    expect(check).toContain('actions/runs/$RUN_ID/jobs?per_page=100')
+    expect(check).toContain('select(.name == "deploy")')
+    expect(check).toMatch(/if \[ "\$DEPLOYED" != success \]; then\n[^\n]*::error::[^\n]*\n\s*exit 1/)
+    expect(check.indexOf('DEPLOYED=')).toBeLessThan(check.indexOf('run_id=$RUN_ID'))
     // Before the run id is published to the deploy job.
     expect(check.indexOf('gh api')).toBeGreaterThanOrEqual(0)
     expect(check.indexOf('gh api')).toBeLessThan(check.indexOf('run_id=$RUN_ID'))
