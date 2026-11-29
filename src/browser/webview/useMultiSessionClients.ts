@@ -794,12 +794,13 @@ export function useMultiSessionClients(
   )
 
   // A new identity per active session, so a view asking on mount asks again
-  // after a switch.
+  // after a switch. A view's mount effect runs before this hook's effects
+  // create the client, so the ask creates it rather than being dropped.
   const activeSessionIdForHistory = options.activeSessionId
   const requestTurnDiffHistory = useCallback(() => {
-    const client = clientsRef.current.get(activeSessionIdForHistory)
-    void client?.requestTurnDiffHistory().catch(() => {})
-  }, [activeSessionIdForHistory])
+    const client = getOrCreateClient(activeSessionIdForHistory)
+    void client.requestTurnDiffHistory().catch(() => {})
+  }, [activeSessionIdForHistory, getOrCreateClient])
 
   // Bundled-skill body for the Skills tab, from the ACTIVE session's worker —
   // the answer is session-scoped (a dynamic skill's body is the one invoked
