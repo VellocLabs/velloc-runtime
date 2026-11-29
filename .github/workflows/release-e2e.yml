@@ -1,4 +1,6 @@
 name: Release e2e
+# The suite ref in the title lets a caller find its run from one run list.
+run-name: "Release e2e: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}"
 
 # Runs the end-to-end suite against an installed client release on Windows,
 # one job per shard, in parallel. The suite is checked out from the
