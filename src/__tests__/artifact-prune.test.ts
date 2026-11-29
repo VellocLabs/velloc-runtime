@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 // @ts-expect-error — plain .mjs build script, no types
-import { DEFAULT_RATIO, directoryBytes, pendingPromoteRunIds, planKeepOnly, planPrune, planRetain } from '../../scripts/prune_artifacts.mjs'
+import { DEFAULT_RATIO, directoryBytes, pendingPromoteRunIds, planKeepOnly, planPrune, planRetain, unfinishedRunIds } from '../../scripts/prune_artifacts.mjs'
 
 /**
  * Candidate storage pruning (G-3): before Workflow A uploads a candidate, the
@@ -207,6 +207,31 @@ describe('pendingPromoteRunIds', () => {
   })
 })
 
+describe('unfinishedRunIds', () => {
+  it('names every Workflow A run that has not completed', () => {
+    expect(unfinishedRunIds([
+      { id: 41, status: 'completed' },
+      { id: 42, status: 'in_progress' },
+      { id: 43, status: 'queued' },
+      { id: 44, status: 'waiting' },
+    ])).toEqual(['42', '43', '44'])
+  })
+
+  it('keeps an in-progress run\'s candidate through a retire that runs beside it', () => {
+    const done = [1, 2, 3, 4].map(day => artifact(day, 100))
+    const building = artifact(5, 100)
+    const runs = [
+      ...done.map(a => ({ id: a.workflow_run!.id, status: 'completed' })),
+      { id: building.workflow_run!.id, status: 'in_progress' },
+    ]
+    const plan = planRetain({
+      artifacts: [...done, building], successfulRunIds: done.map(a => a.workflow_run!.id),
+      newest: 3, keepRunIds: unfinishedRunIds(runs),
+    })
+    expect(ids(plan.deletions)).toEqual([done[0].id])
+  })
+})
+
 describe('directoryBytes', () => {
   let tmp: string
   beforeAll(() => {
@@ -246,6 +271,7 @@ describe('Workflow A prunes storage before the upload', () => {
     expect(prune.env?.BETA_RUN).toBe('${{ steps.beta_baseline.outputs.run_id }}')
     expect(prune.run).toContain('--keep-run "$BETA_RUN"')
     expect(prune.run).toContain('--protect-pending-promotes')
+    expect(prune.run).toContain('--protect-unfinished-builds')
     const baseline = pack.steps.find(s => s.id === 'beta_baseline')!
     expect(baseline.run).toContain('echo "run_id=$BRUN" >> "$GITHUB_OUTPUT"')
     expect(pack.permissions).toEqual({ contents: 'read', actions: 'write' })
@@ -278,7 +304,7 @@ describe('Workflow A retires superseded candidates after the beta deploy', () =>
   it('keeps the newest three, the one production serves and any a pending promote names', () => {
     expect(retire.env.RETAIN).toBe(3)
     const step = retire.steps.find(s => /prune_artifacts/.test(s.run ?? ''))!
-    expect(step.run).toContain('--retain-newest "$RETAIN" --this-run "$GITHUB_RUN_ID" --protect-pending-promotes')
+    expect(step.run).toContain('--retain-newest "$RETAIN" --this-run "$GITHUB_RUN_ID" --protect-pending-promotes --protect-unfinished-builds')
     expect(step.run).toContain('--keep-run "$PROD_RUN"')
     expect(step.run).not.toContain('--keep-only')
     expect(step.env?.PROD_RUN).toBe('${{ steps.prod.outputs.run_id }}')

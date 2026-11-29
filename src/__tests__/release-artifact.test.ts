@@ -424,7 +424,6 @@ describe('Workflow A gates the deploy, not the build', () => {
     const raw = readFileSync(join(workflows, 'build-beta.yml'), 'utf8')
     expect(raw).not.toMatch(/\$\{\{\s*inputs\.ref\s*\}\}/)
     // One run deploys at a time, and none is cancelled mid-deploy.
-    // One run deploys at a time, and none is cancelled mid-deploy.
     expect(doc.concurrency).toEqual({
       group: "${{ inputs.build_only && format('beta-build-{0}', github.run_id) || 'beta-deploy' }}",
       'cancel-in-progress': false,
@@ -438,11 +437,15 @@ describe('Workflow A gates the deploy, not the build', () => {
     for (const job of ['source', 'typecheck', 'test', 'pack']) {
       expect((doc.jobs[job] as Record<string, unknown>).if, job).toBeUndefined()
     }
-    // Everything that writes to beta waits for deploy, so it is skipped with it.
+    // Every job past the gates waits for deploy, so it is skipped with it, and
+    // only deploy reads a secret.
+    const gates = ['source', 'typecheck', 'test', 'pack', 'deploy']
+    const after = Object.keys(jobs).filter(j => !gates.includes(j))
+    expect(after).toContain('retire')
+    for (const job of after) expect(needsOf(job), job).toContain('deploy')
     for (const job of Object.keys(jobs).filter(j => j !== 'deploy')) {
-      if (/wrangler|secrets\./.test(JSON.stringify(doc.jobs[job]))) expect(needsOf(job), job).toContain('deploy')
+      expect(JSON.stringify(doc.jobs[job]), job).not.toMatch(/secrets\./)
     }
-    expect(needsOf('retire')).toContain('deploy')
   })
 
   it('touches beta from the deploy job alone', () => {

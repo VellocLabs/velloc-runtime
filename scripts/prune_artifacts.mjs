@@ -1,8 +1,10 @@
 // Frees Actions artifact storage by deleting `candidate` artifacts (G-3).
 // --quota-bytes <N> [--ratio] [--incoming <dir>]: oldest first until storage fits.
 // --retain-newest <N> [--this-run <id>]: keep the newest N successful builds.
-// Every mode keeps each --keep-run <id> and, with --protect-pending-promotes,
-// the candidate each unfinished promote names. Also --name, --dry-run.
+// Every mode keeps each --keep-run <id>; with --protect-pending-promotes, the
+// candidate each unfinished promote names; with --protect-unfinished-builds,
+// the candidate of each Workflow A run still in progress. Also --name,
+// --dry-run.
 // Env: GH_TOKEN (needs `actions: write`), GITHUB_REPOSITORY, GITHUB_API_URL.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -67,6 +69,15 @@ export function pendingPromoteRunIds(promoteRuns) {
     .filter(run => run.status !== 'completed')
     .map(run => PROMOTE_TITLE.exec(run.display_title ?? '')?.[1])
     .filter(Boolean)
+}
+
+/**
+ * Run ids of the Workflow A runs that have not completed. A build_only run
+ * runs beside the beta-deploy queue and uploads its candidate before its
+ * gates finish, so it is not yet among the successful runs.
+ */
+export function unfinishedRunIds(buildRuns) {
+  return buildRuns.filter(run => run.status !== 'completed').map(run => String(run.id))
 }
 
 /**
@@ -166,6 +177,11 @@ async function main() {
     const pending = pendingPromoteRunIds(await workflowRuns(repo, PROMOTE_WORKFLOW))
     if (pending.length) console.log(`keeping the candidate of each unfinished promote: run(s) ${pending.join(', ')}`)
     keepRunIds.push(...pending)
+  }
+  if (args['protect-unfinished-builds']) {
+    const unfinished = unfinishedRunIds(await workflowRuns(repo, BUILD_WORKFLOW))
+    if (unfinished.length) console.log(`keeping the candidate of each unfinished build: run(s) ${unfinished.join(', ')}`)
+    keepRunIds.push(...unfinished)
   }
 
   const artifacts = await listArtifacts(repo)

@@ -409,7 +409,8 @@ jobs:
 
       # Storage is a per-account quota and a full quota fails the upload. Over
       # 70% of it, the oldest candidates go first; the newest candidate, the
-      # one beta serves and the one each unfinished promote names are kept. A
+      # one beta serves, the one each unfinished promote names and those of
+      # runs still in progress (a build_only run beside this one) are kept. A
       # deleted candidate can no longer be promoted, exactly like an expired
       # one. ARTIFACT_QUOTA_BYTES (a repository variable) is the plan's
       # artifact storage; 500 MB (the Free plan) when unset.
@@ -420,7 +421,7 @@ jobs:
           BETA_RUN: ${{ steps.beta_baseline.outputs.run_id }}
         run: |
           set -euo pipefail
-          ARGS=(--quota-bytes "$QUOTA" --incoming artifact/ --protect-pending-promotes)
+          ARGS=(--quota-bytes "$QUOTA" --incoming artifact/ --protect-pending-promotes --protect-unfinished-builds)
           if [ -n "$BETA_RUN" ]; then ARGS+=(--keep-run "$BETA_RUN"); fi
           node scripts/prune_artifacts.mjs "${ARGS[@]}"
 
@@ -736,6 +737,6 @@ jobs:
           PROD_RUN: ${{ steps.prod.outputs.run_id }}
         run: |
           set -euo pipefail
-          ARGS=(--retain-newest "$RETAIN" --this-run "$GITHUB_RUN_ID" --protect-pending-promotes)
+          ARGS=(--retain-newest "$RETAIN" --this-run "$GITHUB_RUN_ID" --protect-pending-promotes --protect-unfinished-builds)
           if [ -n "$PROD_RUN" ]; then ARGS+=(--keep-run "$PROD_RUN"); fi
           node scripts/prune_artifacts.mjs "${ARGS[@]}"
