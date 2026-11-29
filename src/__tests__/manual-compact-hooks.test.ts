@@ -14,6 +14,9 @@ import { attachInProcessHook } from '../lifecycleHooks/sessionScopedHooks'
 import { buildHookInput } from '../lifecycleHooks/hookInput'
 import { runCompactionStartHooks } from '../lifecycleHooks/compactionHooks'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
+import { buildNativeHooks } from '../nativeFeatures'
+import { NATIVE_EVENTS } from '../toolkit/nativeHookEvents'
+import { unconfiguredFs, type RuntimeFs, type RuntimeFsEntry } from '../utils/fs/runtimeFs'
 import {
   DefaultRuntimeConfig,
   MemoryConversationStore,
@@ -294,6 +297,66 @@ describe('/compact — after the summary (8-3-2)', () => {
     const next = rows[at + 1]!
     expect(contentOf(next)).toBe('[PostCompact hook]: check the summary')
     expect((next as { isMeta?: boolean }).isMeta).toBe(true)
+  })
+})
+
+describe('/compact — path-scoped rules (F-11)', () => {
+  const RULE = '/workspace/.velloc/rules/src-rule.md'
+  const tree: Record<string, string> = { [RULE]: '---\npaths: src/**\n---\nRULE-SENTINEL' }
+  const dirent = (name: string, file: boolean): RuntimeFsEntry => ({
+    name,
+    isFile: () => file,
+    isDirectory: () => !file,
+    isSymbolicLink: () => false,
+  })
+  const fs = {
+    ...unconfiguredFs,
+    async readFile(path: string): Promise<string> {
+      if (path in tree) return tree[path]!
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    },
+    async readdir(path: string): Promise<RuntimeFsEntry[]> {
+      const prefix = path.endsWith('/') ? path : `${path}/`
+      const names = new Set<string>()
+      for (const key of Object.keys(tree)) if (key.startsWith(prefix)) names.add(key.slice(prefix.length).split('/')[0]!)
+      if (names.size === 0) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+      return [...names].map(name => dirent(name, `${prefix}${name}` in tree))
+    },
+  } as RuntimeFs
+
+  function sessionContext(engine: ConversationEngine): ToolCallContext {
+    return (engine as unknown as { ledger: { callContext(): ToolCallContext } }).ledger.callContext()
+  }
+
+  const rowsHooks = buildNativeHooks()
+
+  /** A read of `src/c.ts` in the session's own context, then the rows the
+   *  tool step gathers after it: the rule's text, or null when none came. */
+  async function injectFor(context: ToolCallContext): Promise<string | null> {
+    context.nestedMemoryCues?.add('/workspace/src/c.ts')
+    const ctx = { ...context, options: { ...context.options, homeDir: '/home/user', fsOperations: fs } }
+    const env = { input: { runtimeConfig: new DefaultRuntimeConfig() }, ctx, prefetch: undefined }
+    const rows = (await rowsHooks.around(NATIVE_EVENTS.rowsGather, { stage: 'afterTools' }, env, async () => [])) as Message[]
+    return rows.length > 0 ? JSON.stringify(rows.map(contentOf)) : null
+  }
+
+  it('a rule brought in before `/compact` is brought in again by the next matching read', async () => {
+    const { engine } = world()
+    await submit(engine, 'hello', 'u1')
+    expect(await injectFor(sessionContext(engine))).toContain('RULE-SENTINEL')
+    expect(await injectFor(sessionContext(engine))).toBeNull()
+    await submit(engine, '/compact', 'u2')
+    expect(hasBoundary(engine.transcriptRows())).toBe(true)
+    expect(await injectFor(sessionContext(engine))).toContain('RULE-SENTINEL')
+  })
+
+  it('a `/compact` a hook called off keeps the rule as brought in', async () => {
+    const { engine, hook } = world()
+    hook('PreCompact', 'manual', false, 'not now')
+    await submit(engine, 'hello', 'u1')
+    expect(await injectFor(sessionContext(engine))).toContain('RULE-SENTINEL')
+    await submit(engine, '/compact', 'u2')
+    expect(await injectFor(sessionContext(engine))).toBeNull()
   })
 })
 

@@ -22,8 +22,8 @@ export type ConditionalRuleInjectionParams = {
   /**
    * Non-evicting dedup set of rule file paths already injected this session
    * (`ToolUseContext.loadedNestedMemoryPaths`). Mutated in place: a rule already
-   * present is skipped; a freshly-injected rule is added. Cleared on compaction
-   * by the query loop. Omit (test/headless) → no cross-turn dedup.
+   * present is skipped; a freshly-injected rule is added. Cleared by every
+   * compaction, automatic or typed. Omit (test/headless) → no cross-turn dedup.
    */
   loadedNestedMemoryPaths?: Set<string>
   /**

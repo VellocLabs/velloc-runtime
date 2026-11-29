@@ -13,12 +13,11 @@ import {
 import { collectPostCompactSkillDiscoveryRows } from '../messages/postCompactSkillDiscovery'
 import type { RefreshedInstructions, TurnEffect } from './turnEffects'
 import { mintRows, type EffectRunner, type TurnEnvironment } from './turnEnvironment'
+import { forgetReadsAtCompaction } from './compactionReset'
 
 async function compactionRestores(env: TurnEnvironment): Promise<Message[]> {
   const ctx = env.ctx
-  const readBefore = new Map(ctx.fileReadLedger)
-  ctx.nestedMemoryPathsSeen?.clear()
-  ctx.fileReadLedger.clear?.()
+  const readBefore = forgetReadsAtCompaction(ctx)
   const restore = await createPostCompactReadRestoreMessage({
     readPaths: ctx.recentReadPaths,
     readFileState: readBefore,

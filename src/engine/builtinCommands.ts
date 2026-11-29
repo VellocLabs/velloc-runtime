@@ -5,7 +5,7 @@
  * it, reload plugins, open settings, store a title) and yields any rows the
  * live stream has to show straight away.
  */
-import type { Message } from '../runtime/RuntimeTypes'
+import type { Message, ReadFileLedger } from '../runtime/RuntimeTypes'
 import type { ProcessUserInputResult } from '../runtime/interfaces/UserInputPipeline'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import type { DispatchContext } from '../mods/modTypes'
@@ -24,6 +24,7 @@ import { assembleTurnDependencies } from './turn/turnDependencies'
 import { contextWindowOf } from './contextWindow'
 import { estimateTranscriptTokens } from './tokenCounts'
 import type { SessionLedger } from './sessionLedger'
+import { forgetReadsAtCompaction } from './compactionReset'
 import type { TranscriptWriter } from './transcriptWriter'
 import type { SessionTitler } from './autoTitle'
 
@@ -58,9 +59,13 @@ function noticeRows(ledger: SessionLedger, message: Parameters<typeof key>[0], p
 
 /** The rows that follow a summary: the plan rows, the files read back, and what
  *  the `SessionStart` hooks add for a compaction. */
-async function rowsAfterSummary(ledger: SessionLedger, context: ToolCallContext, model: string): Promise<Message[]> {
+async function rowsAfterSummary(
+  ledger: SessionLedger,
+  context: ToolCallContext,
+  model: string,
+  readsBefore: ReadFileLedger,
+): Promise<Message[]> {
   const { config } = ledger
-  const readsBefore = new Map(ledger.fileReadLedger)
   const rows: Message[] = []
   rows.push(...(await collectPostCompactPlanRows(context, config.runtimeConfig)))
   rows.push(...collectPostCompactSkillDiscoveryRows(context, config.runtimeConfig))
@@ -147,8 +152,8 @@ export async function compactTranscriptNow(ledger: SessionLedger, request: Compa
     if (manual) {
       rows.push(...(await runCompactionDoneHooks(request.callContext, 'manual', settled.summaryMessages as Message[])))
     }
-    rows.push(...(await rowsAfterSummary(ledger, request.callContext, model)))
-    ledger.fileReadLedger.clear?.()
+    const readsBefore = forgetReadsAtCompaction(ledger)
+    rows.push(...(await rowsAfterSummary(ledger, request.callContext, model, readsBefore)))
     void ledger.pushHostSettings({ clearReadState: true, clearBrowserObservationCache: true })
     return { rows, didCompact: true, settled }
   }
