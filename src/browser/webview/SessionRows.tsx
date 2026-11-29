@@ -696,7 +696,7 @@ function SessionRow({
                   <span
                     aria-hidden
                     data-slot="session-row-running-shimmer"
-                    className="shimmer pointer-events-none absolute inset-0 motion-reduce:animate-none"
+                    className="shimmer pointer-events-none absolute inset-0 truncate motion-reduce:animate-none"
                   >
                     {displayTitle(session)}
                   </span>

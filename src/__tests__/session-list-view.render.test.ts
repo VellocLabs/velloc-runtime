@@ -237,3 +237,18 @@ describe('Sidebar list menu: View all', () => {
     expect(screen.getByTestId('sidebar-list-reset')).toBeTruthy()
   })
 })
+
+describe('Sidebar session row: running title', () => {
+  afterEach(() => cleanup())
+
+  // The overlay repeats the title so the shimmer clips to the same glyphs. It
+  // must truncate on its own: overflow and text-overflow do not inherit, so an
+  // untruncated copy paints its tail past the base title's ellipsis.
+  it('truncates its shimmer overlay the same way the title does', () => {
+    renderSidebar()
+    const title = screen.getByTestId('sidebar-row-a').querySelector('[data-slot="session-row-title"]')!
+    const overlay = title.querySelector('[data-slot="session-row-running-shimmer"]')!
+    expect(title.className).toContain('truncate')
+    expect(overlay.className).toContain('truncate')
+  })
+})
