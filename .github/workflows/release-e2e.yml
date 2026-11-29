@@ -138,7 +138,7 @@ jobs:
         shell: pwsh
         run: >-
           ./${{ env.SUITE_DIR }}/ci/run.ps1 -Shard ${{ matrix.shard }} -Grep $env:TEST_GREP
-          -Tag "$env:INSTALLER_TAG" -Repo $env:RELEASE_REPO -Asset $env:RELEASE_ASSET -Runtime $env:RUNTIME
+          -Tag "$env:INSTALLER_TAG" -Repo $env:RELEASE_REPO -Asset $env:RELEASE_ASSET
       - name: Upload sealed report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
