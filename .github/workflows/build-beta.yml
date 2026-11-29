@@ -41,6 +41,13 @@ on:
           build back on beta. Off: such a run fails before it touches beta.
         type: boolean
         default: false
+      build_only:
+        description: >-
+          Build, gate and upload the candidate artifact, but deploy nothing to
+          beta. For a commit that is not on main yet, such as a landing's
+          squashed tip packed into a client candidate.
+        type: boolean
+        default: false
 
 # Beta is a shared environment: two candidates deploying at once would leave
 # whichever finished last serving, with no record of the race. Queue instead
@@ -49,8 +56,10 @@ on:
 # newer push or dispatch replaces the one still waiting (shown as cancelled),
 # so a burst of pushes builds the running commit and then the newest, and a
 # dispatch queued behind a running push is dropped by the next push.
+# A build_only run never touches beta, so it runs in a group of its own:
+# a push can neither drop it nor wait for it.
 concurrency:
-  group: beta-deploy
+  group: ${{ inputs.build_only && format('beta-build-{0}', github.run_id) || 'beta-deploy' }}
   cancel-in-progress: false
 
 permissions:
@@ -436,6 +445,7 @@ jobs:
 
   deploy:
     needs: [source, typecheck, test, pack]
+    if: ${{ !inputs.build_only }}
     runs-on: ubuntu-latest
     env:
       WRANGLER_PKG: wrangler@4.120.0

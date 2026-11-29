@@ -424,7 +424,25 @@ describe('Workflow A gates the deploy, not the build', () => {
     const raw = readFileSync(join(workflows, 'build-beta.yml'), 'utf8')
     expect(raw).not.toMatch(/\$\{\{\s*inputs\.ref\s*\}\}/)
     // One run deploys at a time, and none is cancelled mid-deploy.
-    expect(doc.concurrency).toEqual({ group: 'beta-deploy', 'cancel-in-progress': false })
+    // One run deploys at a time, and none is cancelled mid-deploy.
+    expect(doc.concurrency).toEqual({
+      group: "${{ inputs.build_only && format('beta-build-{0}', github.run_id) || 'beta-deploy' }}",
+      'cancel-in-progress': false,
+    })
+  })
+
+  it('a build_only dispatch builds and uploads the candidate but never deploys', () => {
+    expect(doc.on.workflow_dispatch.inputs.build_only).toMatchObject({ type: 'boolean', default: false })
+    // A push carries no inputs, so `!inputs.build_only` is true and it deploys.
+    expect((doc.jobs.deploy as Record<string, unknown>).if).toBe('${{ !inputs.build_only }}')
+    for (const job of ['source', 'typecheck', 'test', 'pack']) {
+      expect((doc.jobs[job] as Record<string, unknown>).if, job).toBeUndefined()
+    }
+    // Everything that writes to beta waits for deploy, so it is skipped with it.
+    for (const job of Object.keys(jobs).filter(j => j !== 'deploy')) {
+      if (/wrangler|secrets\./.test(JSON.stringify(doc.jobs[job]))) expect(needsOf(job), job).toContain('deploy')
+    }
+    expect(needsOf('retire')).toContain('deploy')
   })
 
   it('touches beta from the deploy job alone', () => {
