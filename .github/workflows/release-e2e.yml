@@ -2,7 +2,7 @@ name: Release e2e
 
 # Runs the end-to-end suite against an installed client release on Windows,
 # one job per shard, in parallel. The suite is checked out from the
-# repository named by the E2E_INTERNAL_REPO variable with a read-only deploy
+# repository named by the E2E_INTERNAL_REPO secret with a read-only deploy
 # key. Logs show counts only; each shard's full report is uploaded encrypted.
 # Triggered by hand or by a `velloc-release` repository dispatch with
 # client_payload {tag, repo, asset, grep, ref}; never by a pull request.
@@ -53,12 +53,12 @@ jobs:
       - name: Check configuration
         shell: bash
         env:
-          SUITE_REPO: ${{ vars.E2E_INTERNAL_REPO }}
+          HAS_SUITE_REPO: ${{ secrets.E2E_INTERNAL_REPO != '' }}
           HAS_DEPLOY_KEY: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY != '' }}
           HAS_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY != '' }}
         run: |
           missing=()
-          [ -n "$SUITE_REPO" ] || missing+=("variable E2E_INTERNAL_REPO")
+          [ "$HAS_SUITE_REPO" = true ] || missing+=("secret E2E_INTERNAL_REPO")
           [ "$HAS_DEPLOY_KEY" = true ] || missing+=("secret E2E_INTERNAL_DEPLOY_KEY")
           [ "$HAS_REPORT_KEY" = true ] || missing+=("secret E2E_REPORT_KEY")
           if [ ${#missing[@]} -gt 0 ]; then
@@ -67,7 +67,7 @@ jobs:
           fi
       - uses: actions/checkout@v7
         with:
-          repository: ${{ vars.E2E_INTERNAL_REPO }}
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
           ref: ${{ env.SUITE_REF }}
           ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
           path: suite
@@ -98,7 +98,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: ${{ vars.E2E_INTERNAL_REPO }}
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
           ref: ${{ env.SUITE_REF }}
           ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
           path: suite
