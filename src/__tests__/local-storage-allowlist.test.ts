@@ -133,14 +133,14 @@ const ALLOWLIST: Record<string, Row> = {
     why: 'the last `workspace` state the runtime sent, for a synchronous seed',
   },
   'glic/backgroundCacheUpdate.ts': {
-    keys: ['__nexusPrefetchedBuildIds', 'nexus.webUpdatesPaused'],
+    keys: ['__nexusPrefetchedBuildIds', 'nexus.webUpdatesPaused', 'nexus.webUpdatesSyncedAt'],
     kind: 'cache',
-    why: 'per manifest path, the build whose assets are already prefetched into the HTTP cache; and the mirrored settings flag that turns background updates off',
+    why: 'per manifest path, the build whose assets are already prefetched into the HTTP cache; and the mirrored settings flag that turns background updates off, with the time it was mirrored',
   },
   'browser/boot/webUpdatesSwitch.ts': {
-    keys: ['nexus.webUpdatesPaused'],
+    keys: ['nexus.webUpdatesPaused', 'nexus.webUpdatesSyncedAt'],
     kind: 'cache',
-    why: 'a copy of settings.json `features["webUpdates.background"]` for the import-free updater script, rewritten on every desktop boot',
+    why: 'a copy of settings.json `features["webUpdates.background"]` for the import-free updater script, rewritten on every desktop boot, and the time of that write',
   },
   'sessions/conversationStorageBackends.ts': {
     keys: ['chromium-runtime:conversation'],

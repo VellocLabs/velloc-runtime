@@ -926,8 +926,9 @@ async function prepareNexusBoot(
   // a scoped window must not decide for the runtime it shares.
   if (!options.createWorkerTransport && scopeCeiling === undefined) {
     installUpdateRestartGate(getDesktopConnection)
-    // The profile may turn background web updates off; the updater reads the
-    // mirrored flag before every check. Not awaited.
+    // The profile may turn background web updates off. Not awaited: the
+    // updater's first check waits for this mirror (bounded), and it re-reads
+    // the flag before staging and before reloading.
     void syncWebUpdatesSwitch(getDesktopConnection)
   }
 

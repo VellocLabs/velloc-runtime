@@ -9,6 +9,8 @@ import {
   syncWebUpdatesSwitch,
   WEB_UPDATES_FEATURE,
   WEB_UPDATES_PAUSED_KEY,
+  WEB_UPDATES_SYNCED_AT_KEY,
+  WEB_UPDATES_SYNCED_EVENT,
 } from '../browser/boot/webUpdatesSwitch'
 import type { RuntimeConnection } from '../browser/runtimeClient/RuntimeConnection'
 
@@ -54,8 +56,35 @@ describe('syncWebUpdatesSwitch', () => {
     expect(s.data.get(WEB_UPDATES_PAUSED_KEY)).toBe('1')
   })
 
-  it('uses the key the updater reads', () => {
+  it('stamps the mirror and then tells the updater, so its first check can wait for it', async () => {
+    const { connection } = answering(async () => ({ enabled: { [WEB_UPDATES_FEATURE]: false } }))
+    const s = storage()
+    const seen: Array<{ type: string; paused?: string; at?: string }> = []
+    const target = {
+      dispatchEvent: (event: Event) => {
+        seen.push({
+          type: event.type,
+          paused: s.data.get(WEB_UPDATES_PAUSED_KEY),
+          at: s.data.get(WEB_UPDATES_SYNCED_AT_KEY),
+        })
+        return true
+      },
+    }
+    await syncWebUpdatesSwitch(connection, s, target, () => 1234)
+    expect(seen).toEqual([{ type: WEB_UPDATES_SYNCED_EVENT, paused: '1', at: '1234' }])
+  })
+
+  it('signals nothing when the read fails', async () => {
+    const { connection } = answering(async () => { throw new Error('unreachable') })
+    const dispatchEvent = vi.fn(() => true)
+    expect(await syncWebUpdatesSwitch(connection, storage(), { dispatchEvent })).toBeNull()
+    expect(dispatchEvent).not.toHaveBeenCalled()
+  })
+
+  it('uses the keys and the event the updater reads', () => {
     const source = readFileSync(resolve(__dirname, '../glic/backgroundCacheUpdate.ts'), 'utf8')
     expect(source).toContain(`'${WEB_UPDATES_PAUSED_KEY}'`)
+    expect(source).toContain(`'${WEB_UPDATES_SYNCED_AT_KEY}'`)
+    expect(source).toContain(`'${WEB_UPDATES_SYNCED_EVENT}'`)
   })
 })

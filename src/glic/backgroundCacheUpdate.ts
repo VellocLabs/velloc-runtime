@@ -8,8 +8,11 @@
  * drained. Only after every chunk is warm, and only for a different build, the
  * HTML is refreshed. A staged build is applied by reload only while hidden,
  * with no unsaved-edit holds, and when the runtime's restart gate allows it.
- * While `localStorage[UPDATES_PAUSED_KEY]` is '1' it neither checks nor
- * reloads (the profile turned background web updates off).
+ * While `localStorage[UPDATES_PAUSED_KEY]` is '1' it neither checks, stages
+ * nor reloads (the profile turned background web updates off); the pause is
+ * read again before the HTML refresh and before the runtime is retired. The
+ * first check waits until the switch has been mirrored since this page loaded,
+ * at most SWITCH_SYNC_WAIT_MS.
  */
 
 // This entry's ONLY import, inlined by Rollup because nothing else reaches it:
@@ -168,12 +171,54 @@ function recordPrefetched(path: string, buildId: string): void {
 
 // localStorage, per origin: '1' while the profile has background web updates
 // turned off. Written by the desktop boot (browser/boot/webUpdatesSwitch.ts,
-// the same key string); read on every check, so it also holds the runtime
-// host page, which shares the origin.
+// the same key strings) together with UPDATES_SYNCED_AT_KEY, the epoch ms of
+// that write; read on every check, so it also holds the runtime host page,
+// which shares the origin.
 const UPDATES_PAUSED_KEY = 'nexus.webUpdatesPaused'
+const UPDATES_SYNCED_AT_KEY = 'nexus.webUpdatesSyncedAt'
+/** Dispatched on `window` by the desktop boot after it has written both keys.
+ *  The literal is kept in step with `WEB_UPDATES_SYNCED_EVENT` in
+ *  `browser/boot/webUpdatesSwitch.ts`. */
+const SWITCH_SYNCED_EVENT = 'nexus:web-updates-switch-synced'
+/** How long the first check waits for a fresh mirror. A page no desktop boot
+ *  mirrors for (a remote page, another origin; a runtime host page reloaded
+ *  alone) then checks against the last mirrored value. */
+const SWITCH_SYNC_WAIT_MS = 60 * 1000
 
 function updatesPaused(): boolean {
   try { return localStorage.getItem(UPDATES_PAUSED_KEY) === '1' } catch { return false }
+}
+
+/** Whether the switch was mirrored at or after `since` (epoch ms). */
+function switchSyncedSince(since: number): boolean {
+  try {
+    const at = Number(localStorage.getItem(UPDATES_SYNCED_AT_KEY))
+    return Number.isFinite(at) && at >= since
+  } catch {
+    return false
+  }
+}
+
+/** Resolves once the switch has been mirrored at or after `since` — by this
+ *  page's boot (SWITCH_SYNCED_EVENT) or another page of the origin
+ *  (`storage`) — or after SWITCH_SYNC_WAIT_MS. Until then a value left by an
+ *  earlier launch is not trusted (settings.json may have changed since);
+ *  after it, the caller reads whatever is stored, so a failed
+ *  `features.snapshot` leaves the last launch's value in force. */
+function whenSwitchSynced(since: number): Promise<void> {
+  if (switchSyncedSince(since)) return Promise.resolve()
+  return new Promise<void>((resolve) => {
+    let done = false
+    const finish = (): void => {
+      if (done) return
+      done = true
+      resolve()
+    }
+    const onChange = (): void => { if (switchSyncedSince(since)) finish() }
+    window.addEventListener(SWITCH_SYNCED_EVENT, onChange)
+    window.addEventListener('storage', onChange)
+    setTimeout(finish, SWITCH_SYNC_WAIT_MS)
+  })
 }
 
 /** Minimum spacing between two network checks, whatever triggered them. */
@@ -285,8 +330,10 @@ function checkOnce(): Promise<void> {
 
     // Refresh the HTML only once every chunk is warm, so an interrupted batch never
     // leaves the new document over a half-warm chunk set. Marked only on success.
+    // A refreshed HTML is what the next boot runs, so a pause written during
+    // the warm-up keeps the old one.
     const refreshHtml = (): Promise<unknown> =>
-      buildId !== pageBuild && htmlRefreshedFor !== buildId
+      buildId !== pageBuild && htmlRefreshedFor !== buildId && !updatesPaused()
         ? fetchAndDrain(documentUrl, 'no-cache').then(
             (res) => { if (res.ok) htmlRefreshedFor = buildId },
             () => { /* network error — the next check retries */ },
@@ -295,6 +342,7 @@ function checkOnce(): Promise<void> {
 
     const markStaged = () => {
       if (
+        !updatesPaused() &&
         buildId !== pageBuild &&
         htmlRefreshedFor === buildId &&
         readPrefetched()[manifestPath] === buildId
@@ -374,11 +422,13 @@ function maybeReload(): Promise<void> {
   const root = followedFromRoot()
   return gate().then(
     (ready) => {
-      // Re-check: the user may have come back, or opened a form, while the
-      // runtime answered.
+      // Re-check: the user may have come back, opened a form, or turned
+      // updates off while the runtime answered. Past this point the runtime
+      // is retired, and the reload follows.
       if (
         ready !== true ||
         reloading ||
+        updatesPaused() ||
         document.visibilityState !== 'hidden' ||
         pageHasUnsavedEdits()
       ) return
@@ -435,18 +485,22 @@ function runBackgroundCacheUpdate(): Promise<void> {
 /**
  * The first run: FIRST_RUN_DELAY_MS after the page has both fired `load` and
  * shown its first screen (FIRST_SCREEN_EVENT), so the warm-up's chunk fetches
- * never compete with the boot's own. A page that never signals its first
- * screen is treated as shown FIRST_SCREEN_FALLBACK_MS after load, so a fixed
- * build can still be staged behind a failed boot.
+ * never compete with the boot's own, and once the switch has been mirrored
+ * since the page started loading (whenSwitchSynced). Without a first-screen
+ * signal the screen counts as shown FIRST_SCREEN_FALLBACK_MS after load, so a
+ * fixed build can still be staged behind a failed boot.
  */
 function scheduleFirstRun(): void {
+  const loadedAt = performance.timeOrigin
   let loaded = false
   let firstScreen = false
   let started = false
   const maybeStart = (): void => {
     if (started || !loaded || !firstScreen) return
     started = true
-    setTimeout(() => { void runBackgroundCacheUpdate() }, FIRST_RUN_DELAY_MS)
+    setTimeout(() => {
+      void whenSwitchSynced(loadedAt).then(runBackgroundCacheUpdate)
+    }, FIRST_RUN_DELAY_MS)
   }
   const onFirstScreen = (): void => {
     firstScreen = true

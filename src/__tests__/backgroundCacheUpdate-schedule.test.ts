@@ -413,6 +413,48 @@ describe('backgroundCacheUpdate — apply', () => {
     expect(h.reload).toHaveBeenCalledTimes(1)
   })
 
+  it('does not retire or reload when updates are turned off while the runtime gate answers', async () => {
+    const local = memoryStorage()
+    let answer: (ready: boolean) => void = () => {}
+    const gate = vi.fn(() => new Promise<boolean>((resolve) => { answer = resolve }))
+    const retire = vi.fn(async () => true)
+    const h = await bootUpdater({ servedBuild: NEW_BUILD, visibility: 'hidden', gate, retire, local })
+    const run = h.run()
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    expect(gate).toHaveBeenCalled()
+    local.setItem('nexus.webUpdatesPaused', '1')
+    answer(true)
+    await run
+    expect(retire).not.toHaveBeenCalled()
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+
+  it('does not stage a build when updates are turned off during the warm-up', async () => {
+    const local = memoryStorage()
+    const h = await bootUpdater({ servedBuild: NEW_BUILD, visibility: 'hidden', local })
+    // The pause lands after the check started, while the first chunk downloads.
+    const realFetch = fetch
+    let pauseOnChunk = true
+    vi.stubGlobal('fetch', async (input: string) => {
+      if (pauseOnChunk && String(input).includes('/assets/')) {
+        pauseOnChunk = false
+        local.setItem('nexus.webUpdatesPaused', '1')
+      }
+      return realFetch(input)
+    })
+    await h.run()
+    expect(h.htmlFetches()).toBe(0)
+    expect(h.gate).not.toHaveBeenCalled()
+    expect(h.reload).not.toHaveBeenCalled()
+    // Turned back on: the build is staged afresh and applied.
+    local.removeItem('nexus.webUpdatesPaused')
+    h.advance(FIVE_MIN)
+    await h.run()
+    expect(h.htmlFetches()).toBe(1)
+    expect(h.reload).toHaveBeenCalledTimes(1)
+  })
+
   it('never reloads without a gate (remote page, dev, scoped window)', async () => {
     const h = await bootUpdater({ servedBuild: NEW_BUILD, visibility: 'hidden', gate: null })
     await h.run()

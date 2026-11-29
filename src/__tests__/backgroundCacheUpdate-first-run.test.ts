@@ -1,11 +1,15 @@
 /**
  * When the background updater (`src/glic/backgroundCacheUpdate.ts`) first runs: 5 s after the page has both
  * loaded and shown its first screen, so its chunk warm-up never competes with the boot; 60 s after load when no
- * first-screen signal comes. The signal is the event `browser/boot/firstScreenSignal.ts` dispatches.
+ * first-screen signal comes. The signal is the event `browser/boot/firstScreenSignal.ts` dispatches. The first
+ * check also waits until the desktop boot has mirrored the web-update switch since the page loaded
+ * (`browser/boot/webUpdatesSwitch.ts`), at most 60 s.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { signalFirstScreen } from '../browser/boot/firstScreenSignal'
+import { syncWebUpdatesSwitch, WEB_UPDATES_FEATURE } from '../browser/boot/webUpdatesSwitch'
+import type { RuntimeConnection } from '../browser/runtimeClient/RuntimeConnection'
 
 const ROOT = 'https://app.velloc.app/v1/'
 const MANIFEST_URL = `${ROOT}assets-manifest.json`
@@ -13,8 +17,17 @@ const BUILD = '2026-09-25T04:32:08.561Z'
 
 type Listener = () => void
 
-async function bootUpdater({ readyState = 'interactive' } = {}) {
+// `switchSynced`: the desktop boot mirrors the switch (updates on) right after the script starts.
+// `mirroredBeforeStart`: it mirrors it after the page loaded but before the script runs.
+// `storedAt`: a mirror left by an earlier launch.
+async function bootUpdater({
+  readyState = 'interactive',
+  switchSynced = true,
+  mirroredBeforeStart = false,
+  storedAt = null as number | null,
+} = {}) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] })
+  const loadedAt = Date.now() - 100
   const fetched: string[] = []
   const listeners: Record<string, Listener[]> = {}
   const win = {
@@ -32,9 +45,13 @@ async function bootUpdater({ readyState = 'interactive' } = {}) {
       removeItem: (k: string) => { store.delete(k) },
     }
   }
+  const local = storage()
+  // Updates on, mirrored by an earlier launch.
+  if (storedAt !== null) local.setItem('nexus.webUpdatesSyncedAt', String(storedAt))
   vi.stubGlobal('window', win)
+  vi.stubGlobal('performance', { timeOrigin: loadedAt })
   vi.stubGlobal('location', new URL(ROOT))
-  vi.stubGlobal('localStorage', storage())
+  vi.stubGlobal('localStorage', local)
   vi.stubGlobal('sessionStorage', storage())
   vi.stubGlobal('navigator', { language: 'en-US' })
   vi.stubGlobal('document', {
@@ -52,9 +69,23 @@ async function bootUpdater({ readyState = 'interactive' } = {}) {
     fetched.push(String(input))
     return new Response(JSON.stringify({ buildId: BUILD, assets: [] }), { status: 200 })
   })
+  const syncSwitch = (background: boolean, now: () => number = Date.now) => {
+    const request = async () => ({ enabled: { [WEB_UPDATES_FEATURE]: background } })
+    const connection = async () => ({ request }) as unknown as Pick<RuntimeConnection, 'request'>
+    return syncWebUpdatesSwitch(connection, local, win, now)
+  }
+  if (mirroredBeforeStart) await syncSwitch(true, () => loadedAt + 1)
   vi.resetModules()
   await import('../glic/backgroundCacheUpdate')
+  if (switchSynced) await syncSwitch(true)
   return {
+    syncSwitch,
+    /** Another page of the origin wrote the mirror; this one hears `storage`. */
+    otherPageSynced: () => {
+      local.removeItem('nexus.webUpdatesPaused')
+      local.setItem('nexus.webUpdatesSyncedAt', String(Date.now()))
+      win.dispatchEvent(new Event('storage'))
+    },
     load: () => win.dispatchEvent(new Event('load')),
     firstScreen: () => signalFirstScreen(win),
     advance: (ms: number) => vi.advanceTimersByTimeAsync(ms),
@@ -105,6 +136,70 @@ describe('background updater first run', () => {
     const page = await bootUpdater()
     page.load()
     await page.advance(64_999)
+    expect(page.manifestFetches()).toBe(0)
+    await page.advance(1)
+    expect(page.manifestFetches()).toBe(1)
+  })
+
+  it('waits for the switch to be mirrored, and never checks when it says off', async () => {
+    const page = await bootUpdater({ switchSynced: false })
+    page.load()
+    page.firstScreen()
+    await page.advance(10_000)
+    expect(page.manifestFetches()).toBe(0)
+
+    await page.syncSwitch(false)
+    await page.advance(120_000)
+    expect(page.manifestFetches()).toBe(0)
+  })
+
+  it('checks as soon as the switch is mirrored on', async () => {
+    const page = await bootUpdater({ switchSynced: false })
+    page.load()
+    page.firstScreen()
+    await page.advance(10_000)
+    expect(page.manifestFetches()).toBe(0)
+
+    await page.syncSwitch(true)
+    await page.advance(0)
+    expect(page.manifestFetches()).toBe(1)
+  })
+
+  it('hears a mirror written by another page of the origin', async () => {
+    const page = await bootUpdater({ switchSynced: false })
+    page.load()
+    page.firstScreen()
+    await page.advance(10_000)
+    page.otherPageSynced()
+    await page.advance(0)
+    expect(page.manifestFetches()).toBe(1)
+  })
+
+  it('does not trust an "on" left by an earlier launch: a switch turned off since is honoured', async () => {
+    const page = await bootUpdater({ switchSynced: false, storedAt: Date.now() - 1_000 })
+    page.load()
+    page.firstScreen()
+    await page.advance(10_000)
+    expect(page.manifestFetches()).toBe(0)
+
+    await page.syncSwitch(false)
+    await page.advance(120_000)
+    expect(page.manifestFetches()).toBe(0)
+  })
+
+  it('trusts a mirror written after the page loaded but before the updater script ran', async () => {
+    const page = await bootUpdater({ switchSynced: false, mirroredBeforeStart: true })
+    page.load()
+    page.firstScreen()
+    await page.advance(5_000)
+    expect(page.manifestFetches()).toBe(1)
+  })
+
+  it('checks after 60 s when no mirror ever comes', async () => {
+    const page = await bootUpdater({ switchSynced: false })
+    page.load()
+    page.firstScreen()
+    await page.advance(5_000 + 59_999)
     expect(page.manifestFetches()).toBe(0)
     await page.advance(1)
     expect(page.manifestFetches()).toBe(1)
