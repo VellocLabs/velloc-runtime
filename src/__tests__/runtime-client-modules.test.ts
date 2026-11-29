@@ -23,6 +23,7 @@ const HELPERS = [
   'RuntimeClientParkedInput.ts',
   'RuntimeClientDetailRequests.ts',
   'RuntimeClientFileRequests.ts',
+  'RuntimeClientTurnDiffHistory.ts',
   'workerDebugLog.ts',
 ]
 

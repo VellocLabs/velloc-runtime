@@ -40,6 +40,7 @@ import type {
 } from './browserRuntimeClientState'
 import { RuntimeClientParkedInput } from './RuntimeClientParkedInput'
 import { RuntimeClientFileRequests } from './RuntimeClientFileRequests'
+import { RuntimeClientTurnDiffHistory } from './RuntimeClientTurnDiffHistory'
 import type { RuntimeClientDetailRequests } from './RuntimeClientDetailRequests'
 import { routeWorkerDebugLog } from './workerDebugLog'
 
@@ -157,6 +158,13 @@ export class BrowserRuntimeClient {
   private detailRequestsLoad: Promise<RuntimeClientDetailRequests> | null = null
   /** Bumped by `dispose`, so a detail request that spans one resolves null. */
   private disposeCount = 0
+  private readonly turnDiffHistory = new RuntimeClientTurnDiffHistory({
+    getState: () => this.getState(),
+    subscribe: listener => this.subscribe(listener),
+    hasTransport: () => this.transport !== null,
+    startOnce: () => this.startOnce(),
+    post: message => this.transport?.postMessage(message),
+  })
 
   constructor(options: BrowserRuntimeClientOptions) {
     this.createWorkerTransport = options.createWorkerTransport
@@ -496,9 +504,8 @@ export class BrowserRuntimeClient {
    * `worker.turnDiffHistory`. An opened session sends only its stored figures
    * until something needs the history.
    */
-  async requestTurnDiffHistory(): Promise<void> {
-    await this.startOnce()
-    await this.transport?.postMessage({ type: 'worker.getTurnDiffHistory' })
+  requestTurnDiffHistory(): Promise<void> {
+    return this.turnDiffHistory.request()
   }
 
   async loadTurnDiffDetail(
