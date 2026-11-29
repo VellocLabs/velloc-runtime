@@ -64,6 +64,64 @@ describe('captureCommandOutput', () => {
     expect(captureCommandOutput(s.buffer(), start.line, start.prompt, 100)).toMatchObject({ output: 'out', promptBack: false })
   })
 
+  it('ends on a returned prompt the console broke over two rows of a narrower screen', async () => {
+    const s = await screen(30)
+    const start = await s.prompt('PS C:\\projects\\proj> ')
+    await s.write('echo hi\r\n')
+    s.term.resize(12, 10)
+    // A console repainting at the new width breaks the full row itself instead of letting it wrap.
+    await s.write('hi\r\nPS C:\\projec\r\nts\\proj> ')
+    expect(captureCommandOutput(s.buffer(), start.line, start.prompt, 100)).toEqual({
+      output: 'hi',
+      truncated: false,
+      promptBack: true,
+    })
+  })
+
+  it('ends on a returned prompt the screen wrapped', async () => {
+    const s = await screen(30)
+    const start = await s.prompt('PS C:\\projects\\proj> ')
+    await s.write('echo hi\r\n')
+    s.term.resize(12, 10)
+    await s.write('hi\r\nPS C:\\projects\\proj> ')
+    expect(captureCommandOutput(s.buffer(), start.line, start.prompt, 100)).toEqual({
+      output: 'hi',
+      truncated: false,
+      promptBack: true,
+    })
+  })
+
+  it('reads a prompt the screen wrapped as the whole prompt', async () => {
+    const s = await screen(12)
+    const start = await s.prompt('PS C:\\projects\\proj> ')
+    expect(start.prompt).toBe('PS C:\\projects\\proj> ')
+    await s.write('echo hi\r\nhi\r\nPS C:\\projects\\proj> ')
+    expect(captureCommandOutput(s.buffer(), start.line, start.prompt, 100)).toEqual({
+      output: 'hi',
+      truncated: false,
+      promptBack: true,
+    })
+  })
+
+  it('ends on a returned prompt whose wide character wrapped at the row edge', async () => {
+    const s = await screen(40)
+    const start = await s.prompt('PS C:\\用户\\项目> ')
+    await s.write('echo hi\r\n')
+    s.term.resize(7, 10)
+    await s.write('hi\r\nPS C:\\用户\\项目> ')
+    expect(captureCommandOutput(s.buffer(), start.line, start.prompt, 100)).toEqual({
+      output: 'hi',
+      truncated: false,
+      promptBack: true,
+    })
+  })
+
+  it('reads a prompt whose wide character wrapped at the row edge without the blank edge cell', async () => {
+    const s = await screen(9)
+    const start = await s.prompt('PS C:\\用户\\项目> ')
+    expect(start.prompt).toBe('PS C:\\用户\\项目> ')
+  })
+
   it('keeps only the last lines and says it cut', async () => {
     const s = await screen(20, 5)
     const start = await s.prompt('> ')

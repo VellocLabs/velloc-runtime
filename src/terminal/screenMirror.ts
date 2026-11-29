@@ -49,7 +49,8 @@ export class ScreenMirror {
 
   /**
    * The cursor's line once everything written so far is parsed: a marker that
-   * follows it as history scrolls, and its text up to the cursor. Null once disposed.
+   * follows it as history scrolls, and its logical line's text up to the cursor
+   * (`promptAtCursor`). Null once disposed.
    */
   mark(): Promise<{ marker: IMarker; prompt: string } | null> {
     return this.afterParse(() => {
@@ -58,7 +59,7 @@ export class ScreenMirror {
     })
   }
 
-  /** The cursor's line up to the cursor once everything written so far is parsed; null once disposed. */
+  /** The cursor's logical line up to the cursor (`promptAtCursor`) once everything written so far is parsed; null once disposed. */
   textBeforeCursor(): Promise<string | null> {
     return this.afterParse(() => promptAtCursor(this.term.buffer.active))
   }
