@@ -448,12 +448,7 @@ function classifyPlatformIssue(value: unknown): PlatformIssue | null {
   // no later branch's wording can claim it.
   if (status === 402 || /\bpayment[_ ]required\b/.test(text)) {
     return {
-      kind: 'billing',
-      error: 'billing_error',
-      titleKey: 'providerIssue.billing.title',
-      summaryKey: 'providerIssue.billing.summary',
-      retryable: false,
-      settingsRecommended: false,
+      ...kindDefaultFields('billing'),
       detail,
       status,
       retryAfterMs,
@@ -541,12 +536,7 @@ function classifyPlatformIssue(value: unknown): PlatformIssue | null {
   // cannot succeed until the person signs in.
   if (/\bsign in (again )?(to this provider )?in settings\b/.test(text)) {
     return {
-      kind: 'credentials',
-      error: 'authentication_failed',
-      titleKey: 'providerIssue.credentials.title',
-      summaryKey: 'providerIssue.credentials.summary',
-      retryable: false,
-      settingsRecommended: true,
+      ...kindDefaultFields('credentials'),
       detail,
       status,
       retryAfterMs,
@@ -584,13 +574,8 @@ function classifyPlatformIssue(value: unknown): PlatformIssue | null {
     /\b(mismatched|unclosed|unexpected|unbalanced) (closing |opening |end |start )?tag\b/.test(text)
   ) {
     return {
-      kind: 'service',
-      error: 'server_error',
-      titleKey: 'providerIssue.serviceUnavailable.title',
-      summaryKey: 'providerIssue.serviceUnavailable.summaryUpstream',
-      retryable: true,
+      ...kindDefaultFields('service'),
       retryLimit: MALFORMED_REPLY_RETRY_LIMIT,
-      settingsRecommended: false,
       detail,
       status,
       retryAfterMs,

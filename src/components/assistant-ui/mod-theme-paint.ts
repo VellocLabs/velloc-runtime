@@ -129,11 +129,16 @@ export const GLASS_HIGHLIGHT_OPACITY = 0.15
  *  out is mixed into the tint at, so it sits a step off the surface. */
 const TINT_HIGHLIGHT_SHARE = 0.06
 
+/** `color` at `share` (0–1, whole percent) over `under`. */
+function mixOver(color: string, share: number, under = 'transparent'): string {
+  return `color-mix(in srgb, ${color} ${Math.round(share * 100)}%, ${under})`
+}
+
 /** The ghost control fills as `text` at the control shares. */
 function controlFillsOf(text: string): Record<string, string> {
   return {
-    '--control-hover': `color-mix(in srgb, ${text} ${Math.round(CONTROL_HOVER_SHARE * 100)}%, transparent)`,
-    '--control-pressed': `color-mix(in srgb, ${text} ${Math.round(CONTROL_PRESSED_SHARE * 100)}%, transparent)`,
+    '--control-hover': mixOver(text, CONTROL_HOVER_SHARE),
+    '--control-pressed': mixOver(text, CONTROL_PRESSED_SHARE),
   }
 }
 
@@ -275,7 +280,7 @@ export function paletteTokensOf(colors: unknown, mode: ThemeMode, own: Record<st
     const value = inputs[source.key(mode)]
     if (!value) continue
     tokens[token] =
-      source.alpha === undefined ? value : `color-mix(in srgb, ${value} ${Math.round(source.alpha * 100)}%, transparent)`
+      source.alpha === undefined ? value : mixOver(value, source.alpha)
   }
   const ownText = own['--foreground']
   if (tokens['--accent'] !== undefined && tokens['--control-hover'] === undefined && ownText) {
@@ -442,7 +447,7 @@ export function glassTokensOf(
   for (const token of GLASS_TOKENS) {
     const base = glass.tint ?? painted[token] ?? own[token]
     if (!base) continue
-    tokens[token] = `color-mix(in srgb, ${base} ${Math.round(glass.opacity * 100)}%, transparent)`
+    tokens[token] = mixOver(base, glass.opacity)
   }
   const text = painted['--foreground'] ?? own['--foreground']
   // Opaque glass with no tint shows the palette's or the app's own surfaces, so their own fills stand.
@@ -453,14 +458,14 @@ export function glassTokensOf(
     if (!text) return tokens
     for (const token of GLASS_HIGHLIGHT_TOKENS) {
       if (painted[token] !== undefined) continue
-      tokens[token] = `color-mix(in srgb, ${text} ${Math.round(TINT_HIGHLIGHT_SHARE * 100)}%, ${glass.tint})`
+      tokens[token] = mixOver(text, TINT_HIGHLIGHT_SHARE, glass.tint)
     }
     return tokens
   }
   for (const token of GLASS_HIGHLIGHT_TOKENS) {
     const base = painted[token] ?? own[token]
     if (!base) continue
-    tokens[token] = `color-mix(in srgb, ${base} ${Math.round(GLASS_HIGHLIGHT_OPACITY * 100)}%, transparent)`
+    tokens[token] = mixOver(base, GLASS_HIGHLIGHT_OPACITY)
   }
   return tokens
 }

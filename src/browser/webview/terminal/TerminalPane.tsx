@@ -29,6 +29,7 @@ import { TERMINAL_CAPABILITY, type TerminalCreateResult, type TerminalRow } from
 
 import { useLocale, useT } from '../i18n'
 import { PANE_LABEL_KEY } from '../panes/paneKinds'
+import { MENU_ITEM_CLASS } from '../menuItemClass'
 import {
   EMPTY_SLOTS,
   loadTerminalLayout,
@@ -56,8 +57,6 @@ import { clearTerminalFocus, pendingTerminalFocus, subscribeTerminalFocus } from
 
 const XtermHost = lazy(() => import('./XtermHost'))
 
-const MENU_ITEM_CLASS =
-  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none data-[highlighted]:bg-highlight'
 const MENU_CONTENT_CLASS =
   'z-50 min-w-[12rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md'
 

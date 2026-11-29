@@ -33,6 +33,7 @@ import type { WindowDragRect } from "../../bridge/protocol/ui";
 import type { SidePaneKind } from "../layout/paneLayout";
 import { paneShortcutLabel } from "../layout/paneShortcuts";
 import { PANE_ICON, PANE_LABEL_KEY } from "../panes/paneKinds";
+import { MENU_ITEM_CLASS } from "../menuItemClass";
 import { ProviderIcon } from "../ProviderIcon";
 import type { SettingsSectionId } from "../settings/SettingsScreen";
 import {
@@ -68,8 +69,6 @@ const BAR_PANE_KINDS: readonly SidePaneKind[] = ["terminal", "diff", "browser", 
 /** The pane kinds listed as rows of the More menu, in menu order; the A2UI pane opens from its surfaces and apps. */
 const MENU_PANE_KINDS: readonly SidePaneKind[] = ["sidechat", "tasks", "plan", "skill"];
 
-const MENU_ITEM_CLASS =
-  "flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none data-[highlighted]:bg-highlight";
 const MENU_CONTENT_CLASS =
   "z-50 min-w-[12rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md";
 

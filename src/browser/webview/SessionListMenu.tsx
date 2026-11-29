@@ -14,6 +14,7 @@ import {
   type SessionSortField,
 } from './sessionListView'
 import { cn } from '@/lib/utils'
+import { MENU_ITEM_CLASS } from './menuItemClass'
 
 const GROUP_BY_LABELS: Record<SessionGroupBy, MessageKey> = {
   none: 'sidebar.groupNone',
@@ -32,8 +33,7 @@ const DIRECTION_LABELS: Record<SessionSortDirection, MessageKey> = {
   asc: 'sidebar.sortAscending',
 }
 
-const ITEM_CLASS =
-  'flex w-full cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-start text-body outline-none data-[highlighted]:bg-highlight'
+const ITEM_CLASS = MENU_ITEM_CLASS
 
 const CONTENT_CLASS =
   'z-50 min-w-[10rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md'

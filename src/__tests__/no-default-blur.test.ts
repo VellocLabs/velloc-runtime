@@ -8,6 +8,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { cssRules } from './_helpers/cssRules'
 
 const SRC = join(__dirname, '..')
 const SKIPPED = [`__tests__${sep}`, `a2ui${sep}studio${sep}vendor${sep}`]
@@ -61,13 +62,6 @@ function topLevelSelectors(selector: string): string[] {
   }
   parts.push(selector.slice(start))
   return parts.map(part => part.trim()).filter(Boolean)
-}
-
-function cssRules(css: string): Array<{ selector: string; body: string }> {
-  return [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]*)\{([^{}]*)\}/g)].map(([, selector, body]) => ({
-    selector: selector!.trim(),
-    body: body!,
-  }))
 }
 
 const INSIDE_MOD_GLASS =

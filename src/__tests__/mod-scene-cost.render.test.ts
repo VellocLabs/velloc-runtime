@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cssRules } from './_helpers/cssRules'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { EMPTY_MOD_UI, ModUiContext, type ModUiContextValue } from '../components/assistant-ui/mod-ui-context'
 import { ModBackdrop } from '../components/assistant-ui/mod-theme'
@@ -160,11 +161,13 @@ describe('a scene the shell paints behind the window', () => {
 /** The selectors of each `globals.css` rule under `[data-mod-glass]` that sets
  *  `backdrop-filter` to `value`. */
 function glassSelectors(value: 'blur' | 'none'): string[] {
-  const css = readFileSync(join(__dirname, '..', 'styles', 'globals.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  const css = readFileSync(join(__dirname, '..', 'styles', 'globals.css'), 'utf8')
   const out: string[] = []
-  for (const rule of css.matchAll(/(\[data-mod-glass\][^{}]*)\{([^{}]*)\}/g)) {
-    const declared = /backdrop-filter:\s*([^;]+);/.exec(rule[2]!)?.[1]?.trim()
-    if (declared && (value === 'none' ? declared === 'none' : declared.startsWith('blur('))) out.push(rule[1]!.replace(/\s+/g, ' ').trim())
+  for (const { selector, body } of cssRules(css)) {
+    const at = selector.indexOf('[data-mod-glass]')
+    if (at < 0) continue
+    const declared = /backdrop-filter:\s*([^;]+);/.exec(body)?.[1]?.trim()
+    if (declared && (value === 'none' ? declared === 'none' : declared.startsWith('blur('))) out.push(selector.slice(at).replace(/\s+/g, ' ').trim())
   }
   return out
 }
