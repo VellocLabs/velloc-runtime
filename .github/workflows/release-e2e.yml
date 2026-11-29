@@ -2,16 +2,17 @@ name: Release e2e
 # The suite ref in the title lets a caller find its run from one run list.
 run-name: "Release e2e: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}"
 
-# Runs the end-to-end suite against an installed client release on Windows,
-# one job per shard, in parallel. The suite is checked out from the
-# repository named by the E2E_INTERNAL_REPO secret with a read-only deploy
-# key. Logs show counts only; each shard's full report is uploaded encrypted.
-# Triggered by hand or by a `velloc-release` repository dispatch with
-# client_payload {tag, repo, asset, grep, ref, runtime}; never by a pull request.
-# The installer defaults to the newest velloc-chromium release, resolved once
-# in the plan job so every shard installs the same one; the web runtime
-# defaults to beta.velloc.app (ci/run.ps1 -Runtime: beta, app, a URL or a
-# velloc-runtime commit).
+# Runs the end-to-end suite against an installed client release on Windows:
+# the selected tests split into `shards` parallel jobs of about equal duration,
+# each job working out its own tests from its index. The suite comes from the
+# E2E_INTERNAL_REPO secret's repository through a read-only deploy key; logs
+# show counts only and each report is uploaded encrypted. Dispatched by hand
+# or as `velloc-release` with client_payload {tag, repo, asset, grep, ref,
+# runtime, shards}; never by a pull request.
+
+# Every shard installs the installer release the plan job resolved (default:
+# the newest velloc-chromium release) and loads the runtime given (default:
+# beta.velloc.app; ci/run.ps1 -Runtime: beta, app, a URL or a commit).
 
 on:
   workflow_dispatch:
@@ -34,6 +35,9 @@ on:
       runtime:
         description: Web runtime (beta, app, a URL or a velloc-runtime commit)
         default: beta
+      shards:
+        description: Parallel jobs the tests are split into
+        default: '20'
   repository_dispatch:
     types: [velloc-release]
 
@@ -53,6 +57,7 @@ env:
   TEST_GREP: ${{ inputs.grep || github.event.client_payload.grep || '@github-e2e' }}
   SUITE_REF: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}
   RUNTIME: ${{ inputs.runtime || github.event.client_payload.runtime || 'beta' }}
+  E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards || '20' }}
   SUITE_DIR: suite/github_e2e
 
 jobs:
