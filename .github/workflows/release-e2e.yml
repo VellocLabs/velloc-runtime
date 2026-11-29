@@ -130,7 +130,8 @@ jobs:
           set -euo pipefail
           tag="$RELEASE_TAG"
           if [ -z "$tag" ]; then
-            tag=$(gh release list --repo "$RELEASE_REPO" --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName')
+            # The release marked Latest: a prerelease (a C++ candidate package) is never picked by default.
+            tag=$(gh release view --repo "$RELEASE_REPO" --json tagName --jq '.tagName')
           fi
           [ -n "$tag" ] || { echo "::error::no release found in $RELEASE_REPO"; exit 1; }
           echo "Installer: $RELEASE_REPO $tag; runtime: $RESOLVED_RUNTIME"
