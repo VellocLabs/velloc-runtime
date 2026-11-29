@@ -26,6 +26,7 @@ function idle(over: Partial<RestartReadinessInputs> = {}): RestartReadinessInput
   return {
     sessions: [{ sessionId: 's1', idle: true, needsAnswer: false }],
     liveTaskCount: 0,
+    liveTerminalCount: 0,
     teammateStatuses: ['stopped'],
     headlessRunCount: 0,
     caller: SELF,
@@ -43,6 +44,7 @@ describe('computeRestartReadiness', () => {
   const cases: Array<[string, Partial<RestartReadinessInputs>]> = [
     ['turn_running', { sessions: [{ sessionId: 's1', idle: false, needsAnswer: false }] }],
     ['task_running', { liveTaskCount: 1 }],
+    ['terminal_running', { liveTerminalCount: 1 }],
     ['awaiting_answer', { sessions: [{ sessionId: 's1', idle: true, needsAnswer: true }] }],
     ['team_live', { teammateStatuses: ['stopped', 'idle'] }],
     ['team_live', { teammateStatuses: ['active'] }],
@@ -58,6 +60,7 @@ describe('computeRestartReadiness', () => {
     expect(computeRestartReadiness(idle({ sessions: [{ sessionId: 's', idle: null, needsAnswer: null }] })).reasons)
       .toEqual(['turn_running', 'awaiting_answer'])
     expect(computeRestartReadiness(idle({ liveTaskCount: null })).reasons).toEqual(['task_running'])
+    expect(computeRestartReadiness(idle({ liveTerminalCount: null })).reasons).toEqual(['terminal_running'])
     expect(computeRestartReadiness(idle({ teammateStatuses: null })).reasons).toEqual(['team_live'])
     expect(computeRestartReadiness(idle({ headlessRunCount: null })).reasons).toEqual(['routine_running'])
     expect(computeRestartReadiness(idle({ connections: null })).reasons).toEqual(['other_clients'])
@@ -112,7 +115,7 @@ function connect(hub: ConnectionHub, panelId: string) {
   })
 }
 
-const IDLE_WORK: RestartWorkInputs = { sessions: [], liveTaskCount: 0, teammateStatuses: [], headlessRunCount: 0 }
+const IDLE_WORK: RestartWorkInputs = { sessions: [], liveTaskCount: 0, liveTerminalCount: 0, teammateStatuses: [], headlessRunCount: 0 }
 
 describe('runtime.getRestartReadiness', () => {
   it('is registered at scope full only', () => {
@@ -141,12 +144,18 @@ describe('runtime.getRestartReadiness', () => {
     expect(await a.request('runtime.getRestartReadiness', {})).toEqual({ ready: false, reasons: ['task_running'] })
     a.close()
 
+    const shell = makeRig(() => ({ ...IDLE_WORK, liveTerminalCount: 1 }))
+    const s = await connect(shell.hub, 'p1')
+    expect(await s.request('runtime.getRestartReadiness', {})).toEqual({ ready: false, reasons: ['terminal_running'] })
+    s.close()
+
     const broken = makeRig(() => { throw new Error('nope') }, false)
     const b = await connect(broken.hub, 'p1')
     const result = await b.request('runtime.getRestartReadiness', {}) as { ready: boolean; reasons: string[] }
     expect(result.ready).toBe(false)
     expect(result.reasons).toEqual([
-      'turn_running', 'task_running', 'awaiting_answer', 'team_live', 'routine_running', 'other_clients',
+      'turn_running', 'task_running', 'terminal_running', 'awaiting_answer', 'team_live', 'routine_running',
+      'other_clients',
     ])
     b.close()
   })

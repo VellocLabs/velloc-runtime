@@ -61,6 +61,8 @@ async function bootUpdater({
   session = memoryStorage(),
   // The page's address; the version root unless a test moves it to a build entry.
   address = ROOT,
+  // The origin's localStorage; a test sets the updates-paused flag in it.
+  local = memoryStorage(),
 } = {}): Promise<Harness> {
   const fetched: string[] = []
   let now = 1_000_000
@@ -83,7 +85,7 @@ async function bootUpdater({
   vi.stubGlobal('window', win)
   const replace = vi.fn()
   vi.stubGlobal('location', Object.assign(new URL(address), { reload, replace }))
-  vi.stubGlobal('localStorage', memoryStorage())
+  vi.stubGlobal('localStorage', local)
   vi.stubGlobal('sessionStorage', session)
   vi.stubGlobal('navigator', { language: 'en-US' })
   vi.stubGlobal('setInterval', (fn: Listener) => { interval = fn; return 1 })
@@ -382,6 +384,33 @@ describe('backgroundCacheUpdate — apply', () => {
     await h.run()
     expect(gate).toHaveBeenCalled()
     expect(h.reload).not.toHaveBeenCalled()
+  })
+
+  it('neither checks nor reloads while the profile has background updates off', async () => {
+    const local = memoryStorage()
+    local.setItem('nexus.webUpdatesPaused', '1')
+    const h = await bootUpdater({ servedBuild: NEW_BUILD, visibility: 'hidden', local })
+    await h.run()
+    await h.fire('visibilitychange')
+    await h.tick()
+    expect(h.manifestFetches()).toBe(0)
+    expect(h.gate).not.toHaveBeenCalled()
+    expect(h.reload).not.toHaveBeenCalled()
+  })
+
+  it('does not apply a build staged before updates were turned off', async () => {
+    const local = memoryStorage()
+    const h = await bootUpdater({ servedBuild: NEW_BUILD, local })
+    await h.run()
+    expect(h.htmlFetches()).toBe(1)
+    local.setItem('nexus.webUpdatesPaused', '1')
+    h.setVisibility('hidden')
+    await h.fire('visibilitychange')
+    expect(h.reload).not.toHaveBeenCalled()
+    // Turned back on: the staged build applies on the next trigger.
+    local.removeItem('nexus.webUpdatesPaused')
+    await h.fire('visibilitychange')
+    expect(h.reload).toHaveBeenCalledTimes(1)
   })
 
   it('never reloads without a gate (remote page, dev, scoped window)', async () => {

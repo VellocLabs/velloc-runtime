@@ -46,6 +46,7 @@ import {
   resolveRemoteSocketUrl,
 } from './remotePairing'
 import { switchToDesktopBuild } from './remoteBuildSwitch'
+import { isChunkLoadError, recoverFromChunkLoadFailure, setChunkLoadRecovery } from './chunkLoadFailure'
 import { UNREACHABLE_STATES } from '../webview/remote/unreachableStates'
 import { enableAppInstall } from '../webview/remote/appInstall'
 import { remoteHostFromBootstrap } from '../webview/remote/hostIdentity'
@@ -64,6 +65,9 @@ const LOCALE_RECOVERY_DEADLINE_MS = 4_000
 /** How long a pairing-error screen waits for its catalog before painting in
  *  English — the same bound `renderShell` puts on the shell's first render. */
 const PAIRING_ERROR_LOCALE_DEADLINE_MS = 2_000
+/** How long a restarted runtime may take to name its build; the container
+ *  is empty until it answers, and a timeout counts as `unknown`. */
+const FRESH_BUILD_TIMEOUT_MS = 4_000
 /**
  * Retry delays of a LIVE connection after the desktop went away; the last step repeats, unjittered.
  * "Reconnect now" restarts the ladder.
@@ -346,6 +350,66 @@ export function watchForFreshRuntime(
   })
 }
 
+/**
+ * Which build a restarted runtime runs, against this page's `ownBuild`:
+ * `same`; `other` with its entry on this page's origin; or `unknown` when the
+ * runtime cannot say (an older runtime, a failed request, a dev boot, no
+ * entry). Never throws.
+ */
+export type FreshRuntimeBuild =
+  | { kind: 'same' }
+  | { kind: 'other'; target: string }
+  | { kind: 'unknown' }
+
+export async function freshRuntimeBuild(
+  connection: Pick<RuntimeConnection, 'request'>,
+  ownBuild: string,
+  pageOrigin: string,
+): Promise<FreshRuntimeBuild> {
+  try {
+    const entry = await connection.request<RuntimeBuildEntry>(
+      'runtime.getBuildEntry', undefined, { timeoutMs: FRESH_BUILD_TIMEOUT_MS },
+    )
+    if (!entry?.build || !ownBuild) return { kind: 'unknown' }
+    if (entry.build === ownBuild) return { kind: 'same' }
+    if (!entry.entryUrl) return { kind: 'unknown' }
+    return { kind: 'other', target: pageOrigin + new URL(entry.entryUrl).pathname }
+  } catch {
+    return { kind: 'unknown' }
+  }
+}
+
+/**
+ * Arm the chunk-load recovery for a page whose runtime may now be another
+ * build, and return the move it makes: to `target`, or with `null` a reload
+ * at the bare address. The move happens at most once (`switchToDesktopBuild`'s
+ * guard); once it has, every later failure counts as handled.
+ */
+export function armBuildSwitchRecovery(
+  target: string | null,
+  switchTo: (target: string | null) => boolean = switchToDesktopBuild,
+): () => boolean {
+  let moved = false
+  const move = (): boolean => {
+    if (!moved) moved = switchTo(target)
+    return moved
+  }
+  setChunkLoadRecovery(move)
+  return move
+}
+
+/**
+ * Disarm the build-switch recovery once a boot has read the runtime's build
+ * and found it is this page's own: later chunk failures are not a build
+ * change and show the overlay again. Any other answer leaves it as it is.
+ */
+export function settleBuildSwitchRecovery(
+  entry: Pick<RuntimeBuildEntry, 'build'> | null,
+  ownBuild: string,
+): void {
+  if (entry?.build && ownBuild && entry.build === ownBuild) setChunkLoadRecovery(null)
+}
+
 /** The shell a remote page mounts unless its entry names another (the mobile entry does). */
 export function loadDesktopShell(): Promise<ShellComponent> {
   return import('../webview/MultiSessionShell').then(m => m.MultiSessionShell)
@@ -391,6 +455,7 @@ export async function remoteBootAndRender(
    *  the failure, with a retry of its own. */
   const reboot = (): void => {
     remoteBootAndRender(container, pairing, loadShell).catch((error: unknown) => {
+      if (isChunkLoadError(error) && recoverFromChunkLoadFailure()) return
       const state = stateForFailure(error)
       nexusTrace('remote boot failed', {
         state,
@@ -530,6 +595,7 @@ export async function remoteBootAndRender(
     nexusTrace('locale catalog recovery', recovery)
   }
   const ownBuild = getBuildTime()
+  settleBuildSwitchRecovery(entry, ownBuild)
   if (
     entry?.build &&
     ownBuild &&
@@ -747,13 +813,33 @@ export async function remoteBootAndRender(
   // and a "Reconnect now". Only a runtime that came back as a different one
   // (the desktop restarted) replaces it — with a fresh boot, now that the
   // desktop is answering again.
+  // A restarted desktop may run another build, whose listener no longer
+  // serves this page's chunks: the page moves to that build's entry instead
+  // of booting again on its own.
   const unwatchFresh = watchForFreshRuntime(connection, () => {
     nexusTrace('reconnected to a restarted runtime; booting again')
     if (!leaveShell()) return
-    // Ours, not the runtime's: `shutting_down`, which the close watcher
-    // ignores (and it is already unsubscribed).
-    connection.close()
-    reboot()
+    void (async () => {
+      const build = await freshRuntimeBuild(
+        connection, getBuildTime(), globalThis.location.origin,
+      )
+      // Ours, not the runtime's: `shutting_down`, which the close watcher
+      // ignores (and it is already unsubscribed).
+      if (build.kind === 'other') {
+        const move = armBuildSwitchRecovery(build.target)
+        if (move()) {
+          nexusTrace('restarted runtime runs another build; moving to it', { target: build.target })
+          connection.close()
+          return
+        }
+      } else if (build.kind === 'unknown') {
+        // A chunk this boot cannot load means another build: the bare
+        // address's redirect knows which.
+        armBuildSwitchRecovery(null)
+      }
+      connection.close()
+      reboot()
+    })()
   })
 
   // The connection ending FOR GOOD (a revoked pairing's `unauthorized` bye, a

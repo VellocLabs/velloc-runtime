@@ -143,7 +143,7 @@ class FakeManager implements SessionSurfaceHost {
     this.hostEnvironment = environment
   }
   restartInputs: RestartWorkInputs = {
-    sessions: [], liveTaskCount: 0, teammateStatuses: [], headlessRunCount: 0,
+    sessions: [], liveTaskCount: 0, liveTerminalCount: 0, teammateStatuses: [], headlessRunCount: 0,
   }
   getRestartReadinessInputs(): RestartWorkInputs {
     return this.restartInputs

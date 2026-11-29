@@ -1013,6 +1013,8 @@ export class SharedWorkerSessionManager {
       // ANY live task blocks — unlike the sidebar's hasRunningTasksFor, no
       // local_fork / local_fast carve-out: a restart kills them all.
       liveTaskCount: read(() => [...this.taskRegistry.allLive()].length),
+      liveTerminalCount: read(() => this.bootServices.terminals.list().terminals
+        .filter(row => row.state.kind === 'starting' || row.state.kind === 'running').length),
       teammateStatuses: read(() => this.teams.teammateStatuses()),
       headlessRunCount: read(() => this.routines.size),
     }

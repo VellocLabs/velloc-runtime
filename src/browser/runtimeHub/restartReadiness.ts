@@ -9,6 +9,8 @@ export type RestartBlocker =
   | 'turn_running'
   /** A TaskRegistry task (shell, SuperShell, local_js, sub-agent, fork, …) is still live. */
   | 'task_running'
+  /** A terminal pane's process is starting or running; a restart ends it. */
+  | 'terminal_running'
   /** A session is halted on an AskUserQuestion / permission ask. */
   | 'awaiting_answer'
   /** A teammate that is not `stopped` — idle teammates live only in worker memory. */
@@ -35,6 +37,8 @@ export type RestartWorkInputs = {
   sessions: RestartSessionInput[] | null
   /** Live TaskRegistry entries of ANY type (no local_fork / local_fast carve-out). */
   liveTaskCount: number | null
+  /** Terminals whose process is starting or running. */
+  liveTerminalCount: number | null
   /** Status of every teammate on record. */
   teammateStatuses: ReadonlyArray<'active' | 'idle' | 'stopped'> | null
   /** RoutineCoordinator headless runs in flight. */
@@ -79,6 +83,7 @@ export function computeRestartReadiness(inputs: RestartReadinessInputs): Restart
     }
   }
   if (inputs.liveTaskCount === null || inputs.liveTaskCount > 0) reasons.add('task_running')
+  if (inputs.liveTerminalCount === null || inputs.liveTerminalCount > 0) reasons.add('terminal_running')
   if (inputs.teammateStatuses === null || inputs.teammateStatuses.some(s => s !== 'stopped')) {
     reasons.add('team_live')
   }
@@ -87,7 +92,7 @@ export function computeRestartReadiness(inputs: RestartReadinessInputs): Restart
     reasons.add('other_clients')
   }
   const ORDER: RestartBlocker[] = [
-    'turn_running', 'task_running', 'awaiting_answer', 'team_live', 'routine_running', 'other_clients',
+    'turn_running', 'task_running', 'terminal_running', 'awaiting_answer', 'team_live', 'routine_running', 'other_clients',
   ]
   const list = ORDER.filter(r => reasons.has(r))
   return { ready: list.length === 0, reasons: list }
@@ -97,6 +102,7 @@ export function computeRestartReadiness(inputs: RestartReadinessInputs): Restart
 export const UNREADABLE_WORK_INPUTS: RestartWorkInputs = {
   sessions: null,
   liveTaskCount: null,
+  liveTerminalCount: null,
   teammateStatuses: null,
   headlessRunCount: null,
 }

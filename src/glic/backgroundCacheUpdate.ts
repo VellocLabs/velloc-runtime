@@ -8,6 +8,8 @@
  * drained. Only after every chunk is warm, and only for a different build, the
  * HTML is refreshed. A staged build is applied by reload only while hidden,
  * with no unsaved-edit holds, and when the runtime's restart gate allows it.
+ * While `localStorage[UPDATES_PAUSED_KEY]` is '1' it neither checks nor
+ * reloads (the profile turned background web updates off).
  */
 
 // This entry's ONLY import, inlined by Rollup because nothing else reaches it:
@@ -162,6 +164,16 @@ function recordPrefetched(path: string, buildId: string): void {
     delete map[stale]
   }
   try { localStorage.setItem(BUILD_IDS_KEY, JSON.stringify(map)) } catch { /* noop */ }
+}
+
+// localStorage, per origin: '1' while the profile has background web updates
+// turned off. Written by the desktop boot (browser/boot/webUpdatesSwitch.ts,
+// the same key string); read on every check, so it also holds the runtime
+// host page, which shares the origin.
+const UPDATES_PAUSED_KEY = 'nexus.webUpdatesPaused'
+
+function updatesPaused(): boolean {
+  try { return localStorage.getItem(UPDATES_PAUSED_KEY) === '1' } catch { return false }
 }
 
 /** Minimum spacing between two network checks, whatever triggered them. */
@@ -352,6 +364,7 @@ function pageHasUnsavedEdits(): boolean {
  */
 function maybeReload(): Promise<void> {
   if (reloading || !stagedBuild) return Promise.resolve()
+  if (updatesPaused()) return Promise.resolve()
   if (document.visibilityState !== 'hidden') return Promise.resolve()
   if (pageHasUnsavedEdits()) return Promise.resolve()
   if (readReloadedFor() === stagedBuild) return Promise.resolve()
@@ -392,6 +405,7 @@ function maybeReload(): Promise<void> {
  * network, not the chance to apply what is already staged.
  */
 function runCheck(): Promise<void> {
+  if (updatesPaused()) return Promise.resolve()
   const now = Date.now()
   if (!checking && (lastCheckAt === 0 || now - lastCheckAt >= MIN_CHECK_INTERVAL_MS)) {
     lastCheckAt = now

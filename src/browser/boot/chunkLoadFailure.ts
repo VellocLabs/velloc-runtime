@@ -1,7 +1,8 @@
 /**
  * Any chunk-load failure (`vite:preloadError`) stops the whole UI behind one overlay offering Reload;
- * no automatic reload. Plain DOM, inline styles and BOOTSTRAP_MESSAGES keys, so it renders before any
- * shell, stylesheet or catalog has loaded.
+ * no automatic reload, unless the page has armed a recovery (`setChunkLoadRecovery`) and it navigates.
+ * Plain DOM, inline styles and BOOTSTRAP_MESSAGES keys, so it renders before any shell, stylesheet or
+ * catalog has loaded.
  */
 import {
   createTranslate,
@@ -24,6 +25,29 @@ export function isChunkLoadError(reason: unknown): boolean {
   if (!reason) return false
   const message = String((reason as { message?: unknown }).message ?? reason)
   return CHUNK_ERROR_PATTERNS.some((re) => re.test(message))
+}
+
+/** `true` = the page is moving somewhere that can load its chunks; no overlay. */
+export type ChunkLoadRecovery = () => boolean
+
+let recovery: ChunkLoadRecovery | null = null
+
+/**
+ * Arm (or with `null`, disarm) the page's recovery from a chunk-load failure. A remote page arms
+ * one when its desktop came back as another runtime, whose build may no longer serve this page's
+ * chunks: moving to that build's entry is the fix, not a dead overlay. (F-24)
+ */
+export function setChunkLoadRecovery(fn: ChunkLoadRecovery | null): void {
+  recovery = fn
+}
+
+/** Run the armed recovery; `true` when it navigated (or already is). Never throws. */
+export function recoverFromChunkLoadFailure(): boolean {
+  try {
+    return recovery?.() === true
+  } catch {
+    return false
+  }
 }
 
 type OverlayWindow = Pick<Window, 'addEventListener' | 'removeEventListener'> & {
@@ -99,10 +123,12 @@ export function installChunkLoadFailureOverlay(win: OverlayWindow = window): () 
   // Not preventDefault(): the import() still rejects, so nothing behind the
   // overlay carries on with an `undefined` module. What it breaks is hidden.
   const onPreload = (): void => {
+    if (recoverFromChunkLoadFailure()) return
     showChunkLoadFailure(win)
   }
   const onRejection = (event: Event): void => {
     if (!isChunkLoadError((event as PromiseRejectionEvent).reason)) return
+    if (recoverFromChunkLoadFailure()) return
     showChunkLoadFailure(win)
   }
   win.addEventListener('vite:preloadError', onPreload)

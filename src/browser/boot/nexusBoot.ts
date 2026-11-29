@@ -68,6 +68,7 @@ import { migrateAppearanceFromHostPrefs } from './appearanceMigration'
 import { renderShell } from './renderShell'
 import { createRuntimeConnections } from './runtimeConnections'
 import { installUpdateRestartGate } from './updateRestartGate'
+import { syncWebUpdatesSwitch } from './webUpdatesSwitch'
 import { holdRuntimeKeepAliveLock } from './runtimeKeepAlive'
 import { watchRuntimeAlive } from './runtimeLossReload'
 import { fetchManagedBinaryRegistry } from '../../utils/binaryRegistry'
@@ -923,6 +924,9 @@ async function prepareNexusBoot(
   // a scoped window must not decide for the runtime it shares.
   if (!options.createWorkerTransport && scopeCeiling === undefined) {
     installUpdateRestartGate(getDesktopConnection)
+    // The profile may turn background web updates off; the updater reads the
+    // mirrored flag before every check. Not awaited.
+    void syncWebUpdatesSwitch(getDesktopConnection)
   }
 
   return {
