@@ -5,17 +5,21 @@ name: Release e2e
 # repository named by the E2E_INTERNAL_REPO secret with a read-only deploy
 # key. Logs show counts only; each shard's full report is uploaded encrypted.
 # Triggered by hand or by a `velloc-release` repository dispatch with
-# client_payload {tag, repo, asset, grep, ref}; never by a pull request.
+# client_payload {tag, repo, asset, grep, ref, runtime}; never by a pull request.
+# The installer defaults to the newest velloc-chromium release, resolved once
+# in the plan job so every shard installs the same one; the web runtime
+# defaults to beta.velloc.app (ci/run.ps1 -Runtime: beta, app, a URL or a
+# velloc-runtime commit).
 
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: Release tag holding the installer
-        default: velloc-beta
+        description: Release tag holding the installer (empty = newest release)
+        default: ''
       release_repo:
         description: Repository of that release
-        default: VellocLabs/velloc-bootstrap
+        default: VellocLabs/velloc-chromium
       asset:
         description: Installer file name in the release
         default: VellocSetup-beta.exe
@@ -25,22 +29,28 @@ on:
       ref:
         description: Suite revision (branch, tag or commit)
         default: main
+      runtime:
+        description: Web runtime (beta, app, a URL or a velloc-runtime commit)
+        default: beta
   repository_dispatch:
     types: [velloc-release]
 
 permissions:
   contents: read
+  # A commit runtime is Workflow A's candidate artifact of that commit.
+  actions: read
 
 concurrency:
   group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}
   cancel-in-progress: true
 
 env:
-  RELEASE_TAG: ${{ inputs.release_tag || github.event.client_payload.tag || 'velloc-beta' }}
-  RELEASE_REPO: ${{ inputs.release_repo || github.event.client_payload.repo || 'VellocLabs/velloc-bootstrap' }}
+  RELEASE_TAG: ${{ inputs.release_tag || github.event.client_payload.tag || '' }}
+  RELEASE_REPO: ${{ inputs.release_repo || github.event.client_payload.repo || 'VellocLabs/velloc-chromium' }}
   RELEASE_ASSET: ${{ inputs.asset || github.event.client_payload.asset || 'VellocSetup-beta.exe' }}
   TEST_GREP: ${{ inputs.grep || github.event.client_payload.grep || '@github-e2e' }}
   SUITE_REF: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}
+  RUNTIME: ${{ inputs.runtime || github.event.client_payload.runtime || 'beta' }}
   SUITE_DIR: suite/github_e2e
 
 jobs:
@@ -49,6 +59,7 @@ jobs:
     environment: release-e2e
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      release_tag: ${{ steps.installer.outputs.tag }}
     steps:
       - name: Check configuration
         shell: bash
@@ -74,6 +85,20 @@ jobs:
           sparse-checkout: /github_e2e/
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - id: installer
+        name: Resolve installer release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$RELEASE_TAG"
+          if [ -z "$tag" ]; then
+            tag=$(gh release list --repo "$RELEASE_REPO" --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName')
+          fi
+          [ -n "$tag" ] || { echo "::error::no release found in $RELEASE_REPO"; exit 1; }
+          echo "Installer: $RELEASE_REPO $tag; runtime: $RUNTIME"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -95,6 +120,7 @@ jobs:
       CI: '1'
       GH_TOKEN: ${{ github.token }}
       VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
+      INSTALLER_TAG: ${{ needs.plan.outputs.release_tag }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -112,7 +138,7 @@ jobs:
         shell: pwsh
         run: >-
           ./${{ env.SUITE_DIR }}/ci/run.ps1 -Shard ${{ matrix.shard }} -Grep $env:TEST_GREP
-          -Tag $env:RELEASE_TAG -Repo $env:RELEASE_REPO -Asset $env:RELEASE_ASSET
+          -Tag "$env:INSTALLER_TAG" -Repo $env:RELEASE_REPO -Asset $env:RELEASE_ASSET -Runtime $env:RUNTIME
       - name: Upload sealed report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
