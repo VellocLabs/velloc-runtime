@@ -11,8 +11,10 @@ run-name: "Release e2e: ${{ inputs.ref || github.event.client_payload.ref || 'ma
 # runtime, shards}; never by a pull request.
 
 # Every shard installs the installer release the plan job resolved (default:
-# the newest velloc-chromium release) and loads the runtime given (default:
-# beta.velloc.app; ci/run.ps1 -Runtime: beta, app, a URL or a commit).
+# the newest velloc-chromium release) and loads the runtime the plan job
+# resolved: by default the newest velloc-runtime main commit with a
+# successful Workflow A run, whose candidate every shard serves on localhost;
+# or the commit, beta, app or URL given (ci/run.ps1 -Runtime).
 
 on:
   workflow_dispatch:
@@ -33,8 +35,8 @@ on:
         description: Suite revision (branch, tag or commit)
         default: main
       runtime:
-        description: Web runtime (beta, app, a URL or a velloc-runtime commit)
-        default: beta
+        description: Web runtime (empty = newest main commit with a Workflow A candidate; a commit, beta, app or a URL)
+        default: ''
       shards:
         description: Parallel jobs the tests are split into
         default: '20'
@@ -56,7 +58,7 @@ env:
   RELEASE_ASSET: ${{ inputs.asset || github.event.client_payload.asset || 'VellocSetup-beta.exe' }}
   TEST_GREP: ${{ inputs.grep || github.event.client_payload.grep || '@github-e2e' }}
   SUITE_REF: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}
-  RUNTIME: ${{ inputs.runtime || github.event.client_payload.runtime || 'beta' }}
+  RUNTIME: ${{ inputs.runtime || github.event.client_payload.runtime || 'main' }}
   E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards || '20' }}
   SUITE_DIR: suite/github_e2e
 
@@ -67,6 +69,7 @@ jobs:
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       release_tag: ${{ steps.installer.outputs.tag }}
+      runtime: ${{ steps.runtime.outputs.runtime }}
     steps:
       - name: Check configuration
         shell: bash
@@ -92,11 +95,37 @@ jobs:
           sparse-checkout: /github_e2e/
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - id: runtime
+        name: Resolve runtime
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          runtime="$RUNTIME"
+          if [ "$runtime" = main ]; then
+            row=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml --branch main --status success \
+              --limit 1 --json headSha,databaseId --jq '.[0] | "\(.headSha) \(.databaseId)"')
+            [ -n "$row" ] || { echo "::error::no successful Workflow A run on main"; exit 1; }
+            read -r runtime run <<< "$row"
+            artifact=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" \
+              --jq '[.artifacts[] | select(.name == "candidate" and (.expired | not))] | length')
+            [ "$artifact" = 1 ] || { echo "::error::Workflow A run $run has no candidate artifact"; exit 1; }
+            head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+            if [ "$head" = "$runtime" ]; then
+              echo "Runtime: main $runtime (Workflow A run $run)"
+            else
+              behind=$(gh api "repos/$GITHUB_REPOSITORY/compare/$runtime...$head" --jq .ahead_by)
+              echo "::notice::main $head has no finished Workflow A run yet; testing $runtime (run $run), $behind commit(s) behind main"
+            fi
+          fi
+          echo "runtime=$runtime" >> "$GITHUB_OUTPUT"
       - id: installer
         name: Resolve installer release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          RESOLVED_RUNTIME: ${{ steps.runtime.outputs.runtime }}
         run: |
           set -euo pipefail
           tag="$RELEASE_TAG"
@@ -104,7 +133,7 @@ jobs:
             tag=$(gh release list --repo "$RELEASE_REPO" --limit 1 --exclude-drafts --json tagName --jq '.[0].tagName')
           fi
           [ -n "$tag" ] || { echo "::error::no release found in $RELEASE_REPO"; exit 1; }
-          echo "Installer: $RELEASE_REPO $tag; runtime: $RUNTIME"
+          echo "Installer: $RELEASE_REPO $tag; runtime: $RESOLVED_RUNTIME"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v7
         with:
@@ -128,6 +157,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
       INSTALLER_TAG: ${{ needs.plan.outputs.release_tag }}
+      RUNTIME: ${{ needs.plan.outputs.runtime }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -145,7 +175,7 @@ jobs:
         shell: pwsh
         run: >-
           ./${{ env.SUITE_DIR }}/ci/run.ps1 -Shard ${{ matrix.shard }} -Grep $env:TEST_GREP
-          -Tag "$env:INSTALLER_TAG" -Repo $env:RELEASE_REPO -Asset $env:RELEASE_ASSET
+          -Tag "$env:INSTALLER_TAG" -Repo $env:RELEASE_REPO -Asset $env:RELEASE_ASSET -Runtime $env:RUNTIME
       - name: Upload sealed report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
