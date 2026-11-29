@@ -1,4 +1,5 @@
 import { latestRoutedVia } from './routeDisplay'
+import { areE2eTestSurfacesEnabled } from '../bridge/e2eTestSurfaces'
 import {
   Suspense,
   useEffect,
@@ -1323,12 +1324,12 @@ export function MultiSessionShell({
   // mcpSettings / plugins / …) ride the runtime connection; `nexusBoot` owns
   // the bridge, this app only publishes it (phase 5b).
   useEffect(() => {
-    if (!settingsBridge) return
+    if (!settingsBridge || !areE2eTestSurfacesEnabled()) return
     // E2E hook: expose the live settings bridge so specs can drive worker
     // capabilities (agent/mcpSettings/features/…) directly — the React analog
     // of the deleted Lit settings elements' internal methods the "live-flip"
     // specs reached into. Call as `bridge.request({namespace:'nexus',
-    // capability, action}, payload)`. Harmless in production (just a handle).
+    // capability, action}, payload)`. Published only when the e2e test surfaces are open.
     ;(globalThis as unknown as { __NEXUS_SETTINGS_BRIDGE_E2E__?: unknown })
       .__NEXUS_SETTINGS_BRIDGE_E2E__ = settingsBridge
     return () => {

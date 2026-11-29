@@ -66,6 +66,9 @@ export type BrowserHostManifest = {
   // Absent on older binaries, which reject such a part and fail the turn —
   // callers must fall back (nexus_host_manifest.cc).
   llmDocumentParts?: boolean
+  // The host opened the test-only page surfaces (a release launched with
+  // `--velloc-release-e2e`, or a debug build). Absent means off.
+  e2eTestSurfaces?: boolean
   // The additive native primitives this host serves, by `<capability>.<action>`
   // or a named variant (`fs.writeFile.ifMatch`, `shell.spawn.persist`) —
   // nexus_host_manifest.cc `kNativePrimitives`. Absent on older binaries.
@@ -241,6 +244,7 @@ export function normalizeBrowserHostManifest(
         ? (record.agentConfig as Record<string, unknown>)
         : undefined,
     llmDocumentParts: record.llmDocumentParts === true ? true : undefined,
+    e2eTestSurfaces: record.e2eTestSurfaces === true ? true : undefined,
     primitives: Array.isArray(record.primitives)
       ? sanitizeStringArray(record.primitives)
       : undefined,

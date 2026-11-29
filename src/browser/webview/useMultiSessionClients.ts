@@ -12,6 +12,7 @@ import {
   type BrowserSessionMetadata,
 } from '../../sessions/sessionStore'
 import { isBridgeTraceEnabled } from '../bridge/tracer'
+import { areE2eTestSurfacesEnabled } from '../bridge/e2eTestSurfaces'
 import { setE2eTestCode } from './windowTitle'
 import { installSessionTracer } from '../../utils/sessionTrace'
 import {
@@ -148,15 +149,16 @@ function bindStateSignalStamper(client: BrowserRuntimeClient): () => void {
 
 /**
  * Opt-in test hook: when the e2e trace flag is set (same `?e2eTrace=1` query
- * switch that turns on `installBridgeTracerIfEnabled`), stash the active
- * BrowserRuntimeClient on `globalThis.__NEXUS_E2E_CLIENT__` (raw, back-compat)
- * AND expose the designed `globalThis.__NEXUS_E2E__` interface + the data-*
- * state signals. No-op in production.
+ * switch that turns on `installBridgeTracerIfEnabled`) and
+ * `areE2eTestSurfacesEnabled()`, stash the active BrowserRuntimeClient on
+ * `globalThis.__NEXUS_E2E_CLIENT__` (raw, back-compat) AND expose the designed
+ * `globalThis.__NEXUS_E2E__` interface + the data-* state signals. No-op
+ * otherwise.
  */
 function installRuntimeClientTestHookIfEnabled(
   client: BrowserRuntimeClient,
 ) {
-  if (!isBridgeTraceEnabled()) return
+  if (!isBridgeTraceEnabled() || !areE2eTestSurfacesEnabled()) return
   globalThis.__NEXUS_E2E_CLIENT__ = client
   activeTestClient = client
   // Rebind the data-* stamper to the now-active client.

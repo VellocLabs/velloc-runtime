@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import { NexusModelPicker } from '../browser/webview/topbar/NexusModelPicker'
 import { isCustomProviderId } from '../browser/webview/ModelQuickPicker'
+import { resetE2eTestSurfacesForTest, setHostE2eTestSurfaces } from '../browser/bridge/e2eTestSurfaces'
 import type {
   BrowserLlmCatalog,
   BrowserLlmProvider,
@@ -55,6 +56,7 @@ const selection: BrowserLlmSelection = { providerId: 'p1', modelId: 'm1' }
 
 afterEach(() => {
   cleanup()
+  resetE2eTestSurfacesForTest()
 })
 
 /**
@@ -229,6 +231,7 @@ describe('NexusModelPicker memoization', () => {
       ],
     } as unknown as BrowserLlmCatalog
 
+    setHostE2eTestSurfaces(true)
     render(createElement(NexusModelPicker, {
       catalog,
       // Persisted selections may still hold the snapshot id.
@@ -242,6 +245,32 @@ describe('NexusModelPicker memoization', () => {
     expect(
       globalThis.__NEXUS_PICKER_E2E__?.options.map(option => option.modelId),
     ).toEqual(['claude-haiku-4-5'])
+  })
+
+  it('publishes no e2e option surface unless the host opened the test surfaces', () => {
+    resetE2eTestSurfacesForTest()
+    globalThis.__NEXUS_PICKER_E2E__ = undefined
+    const catalog = {
+      providers: [{
+        id: 'acme', label: 'Acme', enabled: true, iconSvg: '',
+        defaultModelId: 'acme-small',
+        models: [{ id: 'acme-small', label: 'Acme Small', enabled: true }],
+      }],
+    } as unknown as BrowserLlmCatalog
+    const props = {
+      catalog,
+      selection: { providerId: 'acme', modelId: 'acme-small' },
+      onSelect: () => {},
+      onOpenSettings: () => {},
+    }
+    setHostE2eTestSurfaces(false)
+    render(createElement(NexusModelPicker, props))
+    expect(globalThis.__NEXUS_PICKER_E2E__).toBeUndefined()
+    cleanup()
+    setHostE2eTestSurfaces(true)
+    render(createElement(NexusModelPicker, props))
+    const published = globalThis.__NEXUS_PICKER_E2E__ as { providerIds: string[] } | undefined
+    expect(published?.providerIds).toEqual(['acme'])
   })
 
   it('openToken opens the popover and the active row is scrolled into view', async () => {

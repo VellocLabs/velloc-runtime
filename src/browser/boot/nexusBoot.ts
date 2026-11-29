@@ -19,6 +19,7 @@ import {
 import { DirectPortBridgeTransport } from '../bridge/DirectPortBridgeTransport'
 import type { HostShells } from '../../toolkit/builtin/host'
 import { createNativePrimitives, type NativePrimitives } from '../bridge/nativePrimitives'
+import { areE2eTestSurfacesEnabled, setHostE2eTestSurfaces } from '../bridge/e2eTestSurfaces'
 import {
   installBridgeTracerIfEnabled,
   installRuntimeHostTracerIfEnabled,
@@ -588,6 +589,7 @@ async function prepareNexusBoot(
   })
 
   installBridgeTracerIfEnabled({ direct: transport })
+  setHostE2eTestSurfaces(hostManifest?.e2eTestSurfaces === true)
   installNativePrimitivesTestHookIfEnabled(transport, hostManifest ?? undefined)
 
   // The host tools are the runtime's own definitions (toolkit/builtin/host).
@@ -1161,7 +1163,8 @@ declare global {
 
 /**
  * Opt-in e2e hook (the `?e2eTrace=1` / `__NEXUS_E2E_TRACE__` switch that also
- * turns the bridge tracer on; a no-op in production): the native-primitive
+ * turns the bridge tracer on, and `areE2eTestSurfacesEnabled()`; a no-op
+ * otherwise): the native-primitive
  * wrappers over the PAGE's own C++ port, so the P-3 e2e spec can drive
  * fs.watch, CAS writes, persistent spawns, streaming HTTP, WebSockets,
  * secrets and alarms against the real binary without a model turn.
@@ -1170,7 +1173,7 @@ function installNativePrimitivesTestHookIfEnabled(
   transport: BrowserBridgeTransport,
   hostManifest: Parameters<typeof createNativePrimitives>[0]['manifest'],
 ): void {
-  if (!isBridgeTraceEnabled()) return
+  if (!isBridgeTraceEnabled() || !areE2eTestSurfacesEnabled()) return
   let seq = 0
   // For e2e: a raw request on the page's bridge port with an
   // optional frame context, for driving the host tool families directly.

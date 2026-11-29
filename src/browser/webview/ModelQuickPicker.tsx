@@ -40,6 +40,7 @@ import { ProviderIcon } from "./ProviderIcon";
 import { isRouterProvider, routeMemberName } from "./routeDisplay";
 import { isPickableProvider } from "../../models/drivers/providerRouter";
 import { CUSTOM_PROVIDER_ID_PREFIX } from "../../config/customProviderRegistry";
+import { areE2eTestSurfacesEnabled } from "../bridge/e2eTestSurfaces";
 import type {
   BrowserLlmCatalog,
   BrowserLlmModel,
@@ -263,7 +264,7 @@ function ModelQuickPickerImpl({
   disabled,
   inertWhy,
   testIdPrefix = "nexus",
-  publishE2eSurface,
+  publishE2eSurface: publishE2eSurfaceProp,
   explicitTierOnly,
   triggerClassName,
   triggerContent,
@@ -372,6 +373,9 @@ function ModelQuickPickerImpl({
       }))
       .filter((group) => group.models.length > 0);
   }, [catalog, query]);
+
+  // Only when the host opened the e2e test surfaces.
+  const publishE2eSurface = !!publishE2eSurfaceProp && areE2eTestSurfacesEnabled();
 
   // Full enabled option set (NOT search-filtered), mirroring the Lit picker's
   // `options_`. Published to `__NEXUS_PICKER_E2E__` for the e2e harness —
