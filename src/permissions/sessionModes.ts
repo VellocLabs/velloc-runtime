@@ -57,6 +57,19 @@ export function coerceSessionMode(value: string): SessionMode {
 }
 
 /** The picker's modes, top to bottom, with the kill switch applied. */
+/**
+ * Whether a worker snapshot carries the session's permission state (mode and
+ * bypass kill switch): any initialized snapshot, or a provisional one that
+ * holds the restored mode. No snapshot, or a provisional one without it, is
+ * not known (F-13).
+ */
+export function permissionStateKnown(
+  snapshot: { initialized?: boolean; currentPermissionMode?: string } | null | undefined,
+): boolean {
+  if (!snapshot) return false
+  return snapshot.initialized === true || typeof snapshot.currentPermissionMode === 'string'
+}
+
 export function pickerModes(bypassDisabled: boolean | undefined): SessionMode[] {
   const all: SessionMode[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions']
   return bypassDisabled ? all.filter(m => m !== 'bypassPermissions') : all
