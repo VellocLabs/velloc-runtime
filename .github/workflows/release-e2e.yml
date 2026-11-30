@@ -1,12 +1,14 @@
 name: Release e2e
 # The suite ref and the tested target in the title let a caller find its run
 # from one run list; a `<jobs>x<repeats>` shards value, the verification of
-# the grep selection, adds `verify <jobs>x<repeats>`.
+# the grep selection, adds `verify <jobs>x<repeats>`, and a `workers` value
+# `workers <n>`.
 run-name: >-
   Release e2e: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}${{
   (inputs.target || github.event.client_payload.target) && format(' {0} {1}', inputs.target || github.event.client_payload.target,
   inputs.mode || github.event.client_payload.mode || 'pinned') || '' }}${{
-  contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format(' verify {0}', inputs.shards || github.event.client_payload.shards) || '' }}
+  contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format(' verify {0}', inputs.shards || github.event.client_payload.shards) || '' }}${{
+  (inputs.workers || github.event.client_payload.workers) && format(' workers {0}', inputs.workers || github.event.client_payload.workers) || '' }}
 
 # Runs the end-to-end suite against an installed client on Windows: the
 # selected tests split into `shards` parallel jobs of about equal duration,
@@ -14,7 +16,10 @@ run-name: >-
 # E2E_INTERNAL_REPO secret's repository through a read-only deploy key; logs
 # show counts and the target only, and each report is uploaded encrypted.
 # Dispatched by hand or as `velloc-release` with client_payload {target, mode,
-# package, client, runtime, grep, ref, shards, asset}; never by a pull request.
+# package, client, runtime, grep, ref, shards, asset, resources, workers};
+# never by a pull request. `resources` samples each shard's CPU and memory
+# and uploads the numbers as `e2e-resources-<i>`; `workers` sets the main
+# run's Playwright workers.
 
 # Every run tests one `<chromium8>-<core8>-<runtime8>` in one mode (G-2). The
 # plan job resolves what was asked (`target` with `mode` and `package`, or
@@ -61,6 +66,13 @@ on:
       shards:
         description: Parallel jobs the tests are split into, or <jobs>x<repeats> (3x3) to verify the selection
         default: '20'
+      resources:
+        description: Sample each shard's CPU and memory and upload them as e2e-resources-<shard>
+        type: boolean
+        default: false
+      workers:
+        description: Playwright workers of each shard's main run (empty = the suite's default)
+        default: ''
   repository_dispatch:
     types: [velloc-release]
 
@@ -70,7 +82,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}-${{ inputs.target || github.event.client_payload.target || 'resolve' }}-${{ inputs.mode || github.event.client_payload.mode || '' }}${{ contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format('-verify-{0}', inputs.grep || github.event.client_payload.grep) || '' }}
+  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}-${{ inputs.target || github.event.client_payload.target || 'resolve' }}-${{ inputs.mode || github.event.client_payload.mode || '' }}${{ contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format('-verify-{0}', inputs.grep || github.event.client_payload.grep) || '' }}${{ (inputs.workers || github.event.client_payload.workers) && format('-workers-{0}', inputs.workers || github.event.client_payload.workers) || '' }}
   cancel-in-progress: true
 
 env:
@@ -83,6 +95,8 @@ env:
   TEST_GREP: ${{ inputs.grep || github.event.client_payload.grep || '@github-e2e' }}
   SUITE_REF: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}
   E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards || '20' }}
+  E2E_RESOURCES: ${{ inputs.resources || github.event.client_payload.resources || false }}
+  E2E_WORKERS: ${{ inputs.workers || github.event.client_payload.workers || '' }}
   SUITE_DIR: suite/github_e2e
 
 jobs:
@@ -265,15 +279,27 @@ jobs:
         run: |
           $asset = if ($env:ASSET_OVERRIDE) { $env:ASSET_OVERRIDE } else { $env:E2E_ASSET }
           $site = if ($env:E2E_MODE -eq 'pinned') { (Resolve-Path runtime-site/runtime.zip).Path } else { '' }
+          if ($env:E2E_WORKERS -and $env:E2E_WORKERS -notmatch '^([1-9]|1[0-6])$') { throw "workers '$env:E2E_WORKERS' is not 1 to 16" }
+          $workers = if ($env:E2E_WORKERS) { [int]$env:E2E_WORKERS } else { 0 }
+          $resources = "$env:E2E_RESOURCES" -eq 'true'
           ./${{ env.SUITE_DIR }}/ci/run.ps1 -Shard ${{ matrix.shard }} -Grep $env:TEST_GREP `
             -Target $env:E2E_TARGET -Mode $env:E2E_MODE -Package $env:E2E_PACKAGE -Repo $env:E2E_REPO -Asset $asset `
             -Runtime $env:E2E_RUNTIME -Version $env:E2E_VERSION -InterfaceVersion $env:E2E_INTERFACE `
-            -SiteZip $site -Asked $env:E2E_ASKED
+            -SiteZip $site -Asked $env:E2E_ASKED -Workers $workers -Resources:$resources
       - name: Upload sealed report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
           name: e2e-sealed-${{ matrix.shard }}
           path: ${{ env.SUITE_DIR }}/sealed/
+          retention-days: 3
+          if-no-files-found: ignore
+      # Numbers only (CPU, memory, phase times), never a test name: uploaded unsealed.
+      - name: Upload resource samples
+        if: ${{ !cancelled() && env.E2E_RESOURCES == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-resources-${{ matrix.shard }}
+          path: ${{ env.SUITE_DIR }}/resources/
           retention-days: 3
           if-no-files-found: ignore
