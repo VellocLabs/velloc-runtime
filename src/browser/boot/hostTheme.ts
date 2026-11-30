@@ -5,6 +5,7 @@
  * host payload owns the `dark` class.
  */
 
+import { mixOver } from '../../utils/colorMix'
 import { readGuestPalette, subscribeGuestPalette, type GuestPalette } from './guestPalette'
 
 export const NEXUS_THEME_MESSAGE_TYPE = 'nexus-theme'
@@ -107,10 +108,7 @@ export function applyHostTheme(
     const value = payload.colors[role]
     if (typeof value !== 'string' || !COLOR_VALUE.test(value.trim())) continue
     for (const { token, alpha } of targets) {
-      const css =
-        alpha === undefined
-          ? value.trim()
-          : `color-mix(in srgb, ${value.trim()} ${Math.round(alpha * 100)}%, transparent)`
+      const css = alpha === undefined ? value.trim() : mixOver(value.trim(), alpha)
       root.style.setProperty(token, css)
       applied += 1
     }

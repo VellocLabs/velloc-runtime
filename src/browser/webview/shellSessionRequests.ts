@@ -7,6 +7,7 @@ import type { SessionListChannel } from '../runtimeClient/sessionListChannel'
 import type { RuntimeConnection } from '../runtimeClient/RuntimeConnection'
 import { writeGlobalDefault } from './globalDefaultSelection'
 import { isSelectionEnabled } from './modelCatalog'
+import { createShellHandleSessionSelectModel } from './shellSettingsActions'
 import { randomUuid } from '@/utils/randomUuid'
 import type { NexusTaskDetail } from '../bridge/protocol/ui'
 import type { ForkRetarget } from '../worker/sharedWorkerProtocol'
@@ -55,12 +56,13 @@ export function createShellApplyDefaultToReusedSession(
   sharedModelCatalogRef: RefObject<BrowserLlmCatalog | null>,
   setModelSelectionForSession: (sessionId: string, selection: BrowserLlmSelection) => Promise<void>,
 ) {
+  const selectModel = createShellHandleSessionSelectModel(setModelSelectionForSession)
   return (sessionId: string) => {
     const selection = globalDefaultSelectionRef.current
     // A disabled default would be refused by the runtime and leave the
     // session in an error state; the session keeps the model it has.
     if (!isSelectionEnabled(sharedModelCatalogRef.current, selection)) return
-    void setModelSelectionForSession(sessionId, selection).catch(() => {})
+    selectModel(sessionId, selection)
   }
 }
 /** Calls whatever `target` holds when a reused session is reported. */

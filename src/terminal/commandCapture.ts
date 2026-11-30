@@ -51,15 +51,26 @@ function rowText(buffer: CaptureBuffer, y: number): string {
   return padded ? text.slice(0, -1) : text
 }
 
-/** The cursor's logical line up to the cursor, its wrapped rows joined: what a prompt check compares. */
-export function promptAtCursor(buffer: CaptureBuffer): string {
+/**
+ * The text ending at the cursor and the row it starts on, taking whole rows
+ * above the cursor's row while `more(text, y)` holds and `y` is above 0.
+ */
+function textToCursor(
+  buffer: CaptureBuffer,
+  more: (text: string, y: number) => boolean,
+): { text: string; y: number } {
   let y = buffer.baseY + buffer.cursorY
   let text = buffer.getLine(y)?.translateToString(false, 0, buffer.cursorX) ?? ''
-  while (y > 0 && buffer.getLine(y)?.isWrapped) {
+  while (y > 0 && more(text, y)) {
     y -= 1
     text = rowText(buffer, y) + text
   }
-  return text
+  return { text, y }
+}
+
+/** The cursor's logical line up to the cursor, its wrapped rows joined: what a prompt check compares. */
+export function promptAtCursor(buffer: CaptureBuffer): string {
+  return textToCursor(buffer, (_, y) => buffer.getLine(y)?.isWrapped === true).text
 }
 
 /**
@@ -67,12 +78,7 @@ export function promptAtCursor(buffer: CaptureBuffer): string {
  * whole rows no higher than `top`, is exactly `prompt`; otherwise -1.
  */
 function promptRow(buffer: CaptureBuffer, prompt: string, top: number): number {
-  let y = buffer.baseY + buffer.cursorY
-  let text = buffer.getLine(y)?.translateToString(false, 0, buffer.cursorX) ?? ''
-  while (text.length < prompt.length && y > top) {
-    y -= 1
-    text = rowText(buffer, y) + text
-  }
+  const { text, y } = textToCursor(buffer, (text, y) => text.length < prompt.length && y > top)
   return text === prompt ? y : -1
 }
 

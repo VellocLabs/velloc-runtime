@@ -7,6 +7,7 @@
  */
 
 import { isPathData, isRawThemeColor, isThemeColor, themeSetArgsOf } from '@/mods/modTheme'
+import { mixOver } from '@/utils/colorMix'
 
 export type ThemeMode = 'light' | 'dark'
 
@@ -129,10 +130,6 @@ export const GLASS_HIGHLIGHT_OPACITY = 0.15
  *  out is mixed into the tint at, so it sits a step off the surface. */
 const TINT_HIGHLIGHT_SHARE = 0.06
 
-/** `color` at `share` (0–1, whole percent) over `under`. */
-function mixOver(color: string, share: number, under = 'transparent'): string {
-  return `color-mix(in srgb, ${color} ${Math.round(share * 100)}%, ${under})`
-}
 
 /** The ghost control fills as `text` at the control shares. */
 function controlFillsOf(text: string): Record<string, string> {
@@ -317,7 +314,7 @@ function namedColor(name: string): string {
   const [part, roleName] = name.split('-') as [string, string]
   const hue = { accent: '--info', danger: '--destructive', success: '--success', warning: '--warning', pro: '--chart-4' }[roleName]
   if (!hue) return 'transparent'
-  if (part === 'bg') return `color-mix(in srgb, var(${hue}) 15%, transparent)`
+  if (part === 'bg') return mixOver(`var(${hue})`, 0.15)
   if (part === 'on') return 'var(--background)'
   return `var(${hue})`
 }

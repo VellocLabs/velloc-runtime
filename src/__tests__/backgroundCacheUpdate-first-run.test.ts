@@ -32,6 +32,9 @@ async function bootUpdater({
   const listeners: Record<string, Listener[]> = {}
   const win = {
     addEventListener: (type: string, fn: Listener) => { (listeners[type] ??= []).push(fn) },
+    removeEventListener: (type: string, fn: Listener) => {
+      listeners[type] = (listeners[type] ?? []).filter(f => f !== fn)
+    },
     dispatchEvent: (event: Event) => {
       for (const fn of listeners[event.type] ?? []) fn()
       return true
@@ -90,6 +93,7 @@ async function bootUpdater({
     firstScreen: () => signalFirstScreen(win),
     advance: (ms: number) => vi.advanceTimersByTimeAsync(ms),
     manifestFetches: () => fetched.filter(url => url === MANIFEST_URL).length,
+    listenerCount: (type: string) => (listeners[type] ?? []).length,
   }
 }
 
@@ -193,6 +197,19 @@ describe('background updater first run', () => {
     page.firstScreen()
     await page.advance(5_000)
     expect(page.manifestFetches()).toBe(1)
+  })
+
+  it('stops hearing the switch once it has been mirrored', async () => {
+    const page = await bootUpdater({ switchSynced: false })
+    page.load()
+    page.firstScreen()
+    await page.advance(5_000)
+    expect(page.listenerCount('storage')).toBe(1)
+    page.otherPageSynced()
+    await page.advance(0)
+    expect(page.manifestFetches()).toBe(1)
+    expect(page.listenerCount('storage')).toBe(0)
+    expect(page.listenerCount('nexus:web-updates-switch-synced')).toBe(0)
   })
 
   it('checks after 60 s when no mirror ever comes', async () => {
