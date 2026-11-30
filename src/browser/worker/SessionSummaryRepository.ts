@@ -89,6 +89,9 @@ export class SessionSummaryRepository {
    *  latching on a failure would permanently disable the reconcile's targeted
    *  reads even though the failed attempt is un-memoized and retriable. */
   private sessionRoutingPromise: Promise<string[] | null> | null = null
+  /** The storage instance the memoized scan routed; a rebuilt router starts
+   *  with an empty routing map and needs its own scan. */
+  private sessionRoutingStorage: object | null = null
 
   constructor(
     private readonly storageCoordinator: SessionStorageCoordinator,
@@ -96,7 +99,12 @@ export class SessionSummaryRepository {
   ) {}
 
   ensureSessionRouting(): Promise<string[] | null> {
-    if (this.sessionRoutingPromise) return this.sessionRoutingPromise
+    if (
+      this.sessionRoutingPromise &&
+      this.sessionRoutingStorage === this.storageCoordinator.getStorage()
+    ) {
+      return this.sessionRoutingPromise
+    }
     return this.refreshSessionRouting()
   }
 
@@ -119,6 +127,7 @@ export class SessionSummaryRepository {
         return null
       })
     this.sessionRoutingPromise = attempt
+    this.sessionRoutingStorage = storage
     return attempt
   }
 

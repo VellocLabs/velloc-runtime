@@ -27,7 +27,9 @@ import {
   SESSION_SUMMARY_TAIL_BYTES,
 } from '../../sessions/sessionStore'
 import {
+  isSubAgentSessionId,
   isTeammateSessionId,
+  SUBAGENTS_DIR_NAME,
   TEAMMATES_DIR_NAME,
 } from '../../utils/sidechainStoragePaths'
 import type { SessionTreeRow, SessionTreeScanResult } from './sessionTreeScan'
@@ -252,6 +254,9 @@ export class GroupedConversationStorage
     }
     if (!stored) return undefined
     const dir = await this.resolveDirFromStore(sessionId, stored)
+    // A bind or scan may have committed a route during the reads; it wins.
+    const committed = this.sessionDir.get(sessionId)
+    if (committed !== undefined) return committed
     this.sessionDir.set(sessionId, dir)
     return dir
   }
@@ -265,6 +270,12 @@ export class GroupedConversationStorage
   ): Promise<string> {
     const own = this.resolveDir(stored.meta, stored.projectDir)
     const spawnerSessionId = stored.meta.metadata?.spawnerSessionId
+    if (spawnerSessionId && isSubAgentSessionId(sessionId)) {
+      return this.opts.joinPath(
+        this.opts.joinPath(own, spawnerSessionId),
+        SUBAGENTS_DIR_NAME,
+      )
+    }
     if (!spawnerSessionId || !isTeammateSessionId(sessionId)) return own
     let leadDir = this.sessionDir.get(spawnerSessionId)
     if (leadDir === undefined) {
@@ -809,10 +820,14 @@ export class GroupedConversationStorage
     await this.backendFor(sessionId).saveToolCallDetail?.(sessionId, detail)
   }
 
+  /** Reads route an unrouted session from the meta store first: a router
+   *  rebuilt after a port attach starts empty, and the default dir holds none
+   *  of a bound session's sidecars. */
   async loadToolCallDetail(
     sessionId: string,
     toolCallId: string,
   ): Promise<BrowserToolCallDetailRecord | null> {
+    await this.routeSessionFromMeta(sessionId)
     return (
       (await this.backendFor(sessionId).loadToolCallDetail?.(
         sessionId,
@@ -826,6 +841,7 @@ export class GroupedConversationStorage
     toolCallIds: readonly string[],
     unreadable?: Set<string>,
   ): Promise<Map<string, BrowserToolCallDetailRecord>> {
+    await this.routeSessionFromMeta(sessionId)
     const backend = this.backendFor(sessionId)
     if (backend.loadToolCallDetails) {
       return backend.loadToolCallDetails(sessionId, toolCallIds, unreadable)

@@ -282,6 +282,53 @@ describe('GroupedConversationStorage (sqlite meta store)', () => {
     ).toHaveBeenCalledTimes(1)
   })
 
+  it('loadToolCallDetail routes a stored session before reading (a rebuilt router)', async () => {
+    const { storage, created } = makeStorage({
+      migrated: true,
+      preseed: [{ sessionId: 's4', meta: makeMeta('s4', `${PROJECTS}/ProjD`) }],
+    })
+    await storage.loadToolCallDetail('s4', 'call-1')
+    expect(created.get(`${PROJECTS}/ProjD`)?.loadToolCallDetail).toHaveBeenCalledWith('s4', 'call-1')
+    expect(created.get(`${PROJECTS}/workspace`)).toBeUndefined()
+  })
+
+  it('loadToolCallDetails routes a stored session before reading (a rebuilt router)', async () => {
+    const { storage, created } = makeStorage({
+      migrated: true,
+      preseed: [{ sessionId: 's5', meta: makeMeta('s5', `${PROJECTS}/ProjE`) }],
+    })
+    await storage.loadToolCallDetails('s5', ['call-1'])
+    expect(created.get(`${PROJECTS}/ProjE`)?.loadToolCallDetail).toHaveBeenCalledWith('s5', 'call-1')
+    expect(created.get(`${PROJECTS}/workspace`)).toBeUndefined()
+  })
+
+  it('routes a stored background sub-agent under its spawner subagents dir', async () => {
+    const meta = makeMeta('subagent-x', `${PROJECTS}/ProjF`)
+    meta.metadata.spawnerSessionId = 'lead-f'
+    const { storage } = makeStorage({
+      migrated: true,
+      preseed: [{ sessionId: 'subagent-x', meta }],
+    })
+    await expect(storage.routeSessionFromMeta('subagent-x')).resolves.toBe(
+      `${PROJECTS}/ProjF/lead-f/subagents`,
+    )
+  })
+
+  it('keeps a route committed while the meta read was in flight', async () => {
+    const { storage, store } = makeStorage({
+      migrated: true,
+      preseed: [{ sessionId: 's6', meta: makeMeta('s6', `${PROJECTS}/Old`) }],
+    })
+    const read = store.readStoredMeta.getMockImplementation()!
+    store.readStoredMeta.mockImplementationOnce(async (id: string) => {
+      const row = await read(id)
+      storage.setSessionProjectDir('s6', `${PROJECTS}/New`)
+      return row
+    })
+    await expect(storage.routeSessionFromMeta('s6')).resolves.toBe(`${PROJECTS}/New`)
+    expect(storage.projectRouteOf('s6')).toBe(`${PROJECTS}/New`)
+  })
+
   it('falls back to the default (workspace) dir for an unmapped session', async () => {
     const { storage, created } = makeStorage({ migrated: true })
     await storage.append('orphan', { type: 'x' } as never)
