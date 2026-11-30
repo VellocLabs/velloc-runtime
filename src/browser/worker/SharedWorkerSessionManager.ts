@@ -1417,7 +1417,7 @@ export class SharedWorkerSessionManager {
         getFs: () => this.bootServices.getManagerFs(),
         getStorage: () => this.storage,
         dropSessionRouting: sessionId =>
-          this.groupedStorage?.dropSessionRouting(sessionId),
+          this.storageCoordinator.dropSessionRouting(sessionId),
         scheduleSummary: () => this.feed.scheduleSummary(),
         loadRunJsSidecar: toolCallId => this.toolDetailLoader.loadRunJsSidecar(toolCallId),
         loadSuperShellSidecar: toolCallId =>

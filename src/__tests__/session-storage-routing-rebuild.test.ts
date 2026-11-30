@@ -1,6 +1,6 @@
 /**
  * SessionStorageCoordinator: a new host port rebuilds the grouped router, and the
- * rebuilt router keeps every session's routing. A live worker keeps writing where
+ * rebuilt router routes through the same map as the one it replaced. A live worker keeps writing where
  * it was routed, so a read made through the manager (a fork's copy of its source)
  * must find the transcript there, not in the default folder (F-17).
  */
@@ -49,19 +49,31 @@ describe('SessionStorageCoordinator: routing across a host port replacement', ()
     expect(rebuilt!.projectRouteOf('s1')).toBe(ROUTED)
   })
 
-  it('a route set on the rebuilt router wins over the carried one', async () => {
+  it('a route committed through the replaced router reaches the rebuilt one', async () => {
+    let current: unknown = hostTransport('/home/me')
+    const coordinator = coordinatorOver(() => current)
+    await coordinator.ensureStorage('/profile/.nexus')
+    const first = coordinator.getGroupedStorage()!
+
+    current = hostTransport('/home/me')
+    await coordinator.handleDirectTransportAttached()
+    first.setSessionProjectDir('s1', ROUTED)
+
+    expect(coordinator.getGroupedStorage()!.projectRouteOf('s1')).toBe(ROUTED)
+  })
+
+  it('a route dropped while no router is attached stays dropped', async () => {
     let current: unknown = hostTransport('/home/me')
     const coordinator = coordinatorOver(() => current)
     await coordinator.ensureStorage('/profile/.nexus')
     coordinator.getGroupedStorage()!.setSessionProjectDir('s1', ROUTED)
 
-    current = hostTransport('/home/me')
     coordinator.handleDirectTransportDetached()
+    coordinator.dropSessionRouting('s1')
+    current = hostTransport('/home/me')
     await coordinator.ensureStorage('/profile/.nexus')
-    const rebuilt = coordinator.getGroupedStorage()!
-    rebuilt.setSessionProjectDir('s1', '/home/me/.velloc/projects/elsewhere')
-    rebuilt.adoptRoutes(new Map([['s1', ROUTED]]))
-    expect(rebuilt.projectRouteOf('s1')).toBe('/home/me/.velloc/projects/elsewhere')
+
+    expect(coordinator.getGroupedStorage()!.projectRouteOf('s1')).toBeUndefined()
   })
 
   it('routes are not carried to a router under another home', async () => {

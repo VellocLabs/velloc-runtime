@@ -127,11 +127,11 @@ export class SessionStorageCoordinator {
   private storageFallbackCommitted = false
   private establishedStorageMode: 'grouped' | 'flat' | null = null
   /**
-   * The routing of a grouped router dropped with its transport, for its
-   * successor: a live worker keeps writing where it was routed, so the
-   * manager's reads must keep finding it there.
+   * The grouped routing map, kept across transports under one home: a live
+   * worker keeps writing where it was routed, so the manager's reads must keep
+   * finding it there, including routes set through a replaced router.
    */
-  private retainedRoutes: { home: string; routes: ReadonlyMap<string, string> } | null = null
+  private sessionRoutes: { home: string; routes: Map<string, string> } | null = null
 
   constructor(private readonly host: SessionStorageCoordinatorHost) {}
 
@@ -220,9 +220,6 @@ export class SessionStorageCoordinator {
   }
 
   private invalidateTransportBoundStorage(): void {
-    if (this.groupedStorage && this.homeDir) {
-      this.retainedRoutes = { home: this.homeDir, routes: this.groupedStorage.routes() }
-    }
     this.storageGeneration += 1
     this.storage = null
     this.groupedStorage = null
@@ -376,6 +373,10 @@ export class SessionStorageCoordinator {
         transport,
         dbPath: getSessionMetaDbPath(projectsRoot),
       })
+      if (this.sessionRoutes?.home !== home) {
+        this.sessionRoutes = { home, routes: new Map() }
+      }
+      const sessionRoutes = this.sessionRoutes.routes
       this.groupedStorage = new GroupedConversationStorage({
         projectsRoot,
         defaultProjectDir: projectHomeFor(home, getNexusWorkspaceDir(home)),
@@ -387,11 +388,8 @@ export class SessionStorageCoordinator {
         metaStore,
         resolveProjectDirForMeta: meta =>
           this.resolveProjectDirForMeta(home, meta),
+        sessionRoutes,
       })
-      if (this.retainedRoutes?.home === home) {
-        this.groupedStorage.adoptRoutes(this.retainedRoutes.routes)
-      }
-      this.retainedRoutes = null
       this.storage = this.groupedStorage
       this.establishedStorageMode = 'grouped'
     } else {
@@ -642,6 +640,12 @@ export class SessionStorageCoordinator {
     } catch {
       return null
     }
+  }
+
+  /** Forget a session's routing, also while no router is attached. */
+  dropSessionRouting(sessionId: string): void {
+    this.sessionRoutes?.routes.delete(sessionId)
+    this.groupedStorage?.dropSessionRouting(sessionId)
   }
 
   /**
