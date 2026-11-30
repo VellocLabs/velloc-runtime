@@ -894,13 +894,6 @@ export function convertBrowserRuntimeStateToThreadMessages(
 }
 
 /**
- * Whether the loading skeleton (`ThreadWelcome`) may render; ANDed with `thread.isEmpty`.
- * False once the transcript is fully delivered, even if it converts to nothing.
- *
- * @param convertedMessageCount length of the converted thread-message list
- *   (i.e. `convertBrowserRuntimeStateToThreadMessages(state).length`).
- */
-/**
  * The key of a thread's content tree: the snapshot's session, else the
  * session the thread was mounted for. Stable from the bare boot state through
  * the first snapshot, so an open menu or a typed draft survives boot; a new
@@ -913,6 +906,13 @@ export function threadContentKey(
   return snapshotSessionId ?? threadSessionId ?? 'pending'
 }
 
+/**
+ * Whether the loading skeleton (`ThreadWelcome`) may render; ANDed with `thread.isEmpty`.
+ * False once the transcript is fully delivered, even if it converts to nothing.
+ *
+ * @param convertedMessageCount length of the converted thread-message list
+ *   (i.e. `convertBrowserRuntimeStateToThreadMessages(state).length`).
+ */
 export function shouldShowLoadingSkeleton(
   state: BrowserRuntimeClientState,
   convertedMessageCount: number,
