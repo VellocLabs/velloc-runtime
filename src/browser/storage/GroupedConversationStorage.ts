@@ -231,6 +231,18 @@ export class GroupedConversationStorage
     this.sessionDir.set(sessionId, projectDir)
   }
 
+  /** Every session's routing, for a router that replaces this one. */
+  routes(): ReadonlyMap<string, string> {
+    return new Map(this.sessionDir)
+  }
+
+  /** Takes the routing a replaced router held; a route already set here wins. */
+  adoptRoutes(routes: ReadonlyMap<string, string>): void {
+    for (const [sessionId, projectDir] of routes) {
+      if (!this.sessionDir.has(sessionId)) this.sessionDir.set(sessionId, projectDir)
+    }
+  }
+
   /** Current routing for a session (undefined when never seen). Used by the
    *  manager's re-bind path to find the OLD dir before re-routing. */
   projectRouteOf(sessionId: string): string | undefined {
