@@ -1029,6 +1029,17 @@ describe('release workflow contract', () => {
     expect(code).not.toMatch(/beta\.velloc\.app\/.*upload|app\.velloc\.app\/.*upload/)
   })
 
+  it('release-e2e names a <jobs>x<repeats> verification run and keeps it out of a full run\'s group', () => {
+    // A verification of one selection must neither be found as nor cancel the
+    // full run of the same ref and target.
+    const body = read('release-e2e.yml')
+    const runName = body.slice(body.indexOf('run-name:'), body.indexOf('\non:'))
+    expect(runName).toMatch(/contains\(inputs\.shards[^)]*'x'\) && format\(' verify \{0\}'/)
+    const group = /^\s+group: (.*)$/m.exec(body)?.[1] ?? ''
+    expect(group).toMatch(/contains\(inputs\.shards[^)]*'x'\) && format\('-verify-\{0\}', inputs\.grep/)
+    expect(body).toContain('E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards')
+  })
+
   for (const name of ['promote-production.yml', 'rollback-production.yml']) {
     it(`${name} neither checks out source nor installs dependencies`, () => {
       const body = read(name)

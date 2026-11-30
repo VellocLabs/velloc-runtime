@@ -1,10 +1,12 @@
 name: Release e2e
 # The suite ref and the tested target in the title let a caller find its run
-# from one run list.
+# from one run list; a `<jobs>x<repeats>` shards value, the verification of
+# the grep selection, adds `verify <jobs>x<repeats>`.
 run-name: >-
   Release e2e: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}${{
   (inputs.target || github.event.client_payload.target) && format(' {0} {1}', inputs.target || github.event.client_payload.target,
-  inputs.mode || github.event.client_payload.mode || 'pinned') || '' }}
+  inputs.mode || github.event.client_payload.mode || 'pinned') || '' }}${{
+  contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format(' verify {0}', inputs.shards || github.event.client_payload.shards) || '' }}
 
 # Runs the end-to-end suite against an installed client on Windows: the
 # selected tests split into `shards` parallel jobs of about equal duration,
@@ -57,7 +59,7 @@ on:
         description: Suite revision (branch, tag or commit)
         default: main
       shards:
-        description: Parallel jobs the tests are split into
+        description: Parallel jobs the tests are split into, or <jobs>x<repeats> (3x3) to verify the selection
         default: '20'
   repository_dispatch:
     types: [velloc-release]
@@ -68,7 +70,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}-${{ inputs.target || github.event.client_payload.target || 'resolve' }}-${{ inputs.mode || github.event.client_payload.mode || '' }}
+  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}-${{ inputs.target || github.event.client_payload.target || 'resolve' }}-${{ inputs.mode || github.event.client_payload.mode || '' }}${{ contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format('-verify-{0}', inputs.grep || github.event.client_payload.grep) || '' }}
   cancel-in-progress: true
 
 env:
