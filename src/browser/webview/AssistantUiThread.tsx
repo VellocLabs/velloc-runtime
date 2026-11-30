@@ -25,6 +25,7 @@ import {
 import { SessionProposalsContext } from '../../components/assistant-ui/session-proposals-context'
 import { TurnBoardContext } from '../../components/assistant-ui/turn-board-context'
 import { useCan } from './useCan'
+import { permissionStateKnown } from '../../permissions/sessionModes'
 import type {
   ThreadMessageLike,
 } from '@assistant-ui/react'
@@ -111,6 +112,7 @@ import {
   PROVIDER_API_ERROR_RESUME_PROMPT,
   resolveProviderApiErrorRetryAction,
   shouldShowLoadingSkeleton,
+  threadContentKey,
   transcriptWillHydrateAssistantBody,
 } from './assistantUiAdapter'
 import {
@@ -1176,7 +1178,7 @@ function InteractiveAssistantUiThread({
         passages={readOnly ? undefined : passageStore}
       />
       <ToolCallDetailProvider
-        key={sessionId}
+        key={threadContentKey(state.snapshot?.sessionId, threadSessionId)}
         loadToolCallDetail={loadToolCallDetail}
       >
         {shouldLoadGenerativeToolUIs && (
@@ -1285,6 +1287,7 @@ function InteractiveAssistantUiThread({
                             bypassDisabled:
                               state.snapshot?.bypassPermissionsModeDisabled ===
                               true,
+                            known: permissionStateKnown(state.snapshot),
                           }
                         : null
                     }

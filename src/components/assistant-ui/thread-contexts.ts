@@ -85,6 +85,10 @@ type PermissionModeContextValue = {
   /** Set when settings say `permissions.disableBypassPermissionsMode:
    *  'disable'` — the bypass entry is removed from the picker and skipped by the cycle. */
   bypassDisabled?: boolean;
+  /** False until a snapshot carries the session's permission state: the pill
+   *  is disabled and the menu closed meanwhile, so no row set is built from
+   *  defaults. Absent counts as known. */
+  known?: boolean;
 } | null;
 export const PermissionModeContext = createContext<PermissionModeContextValue>(null);
 export const PermissionModeProvider = PermissionModeContext.Provider;

@@ -894,6 +894,19 @@ export function convertBrowserRuntimeStateToThreadMessages(
 }
 
 /**
+ * The key of a thread's content tree: the snapshot's session, else the
+ * session the thread was mounted for. Stable from the bare boot state through
+ * the first snapshot, so an open menu or a typed draft survives boot; a new
+ * session id under the same thread still remounts it.
+ */
+export function threadContentKey(
+  snapshotSessionId: string | undefined,
+  threadSessionId: string | undefined,
+): string {
+  return snapshotSessionId ?? threadSessionId ?? 'pending'
+}
+
+/**
  * Whether the loading skeleton (`ThreadWelcome`) may render; ANDed with `thread.isEmpty`.
  * False once the transcript is fully delivered, even if it converts to nothing.
  *

@@ -97,6 +97,7 @@ export const ComposerModePicker: FC = () => {
   const setMode = ctx?.setMode;
   const isActive = ctx?.isActive ?? false;
   const bypassDisabled = ctx?.bypassDisabled === true;
+  const known = ctx?.known !== false;
   // Foreground is not enough: the shell keeps the session area MOUNTED but
   // hidden while Settings is open, and the foreground thread's picker stayed
   // bound under it — Ctrl+Shift+M on the settings page cycled the hidden
@@ -107,7 +108,7 @@ export const ComposerModePicker: FC = () => {
   // the global shortcut so background threads in the LRU don't also fire —
   // and only while the session area is on screen.
   useEffect(() => {
-    if (!isActive || !sessionAreaVisible || !setMode) return;
+    if (!isActive || !sessionAreaVisible || !setMode || !known) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.shiftKey && e.ctrlKey && (e.key === "M" || e.key === "m")) {
         e.preventDefault();
@@ -124,7 +125,11 @@ export const ComposerModePicker: FC = () => {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [isActive, sessionAreaVisible, setMode, mode, bypassDisabled]);
+  }, [isActive, sessionAreaVisible, setMode, mode, bypassDisabled, known]);
+
+  useEffect(() => {
+    if (!known) setOpen(false);
+  }, [known]);
 
   // Dismiss the popover on outside-click / Escape.
   useEffect(() => {
@@ -154,15 +159,17 @@ export const ComposerModePicker: FC = () => {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
+        disabled={!known}
+        aria-busy={!known || undefined}
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={open && known}
         title={t("thread.permissionMode")}
         className={`aui-composer-mode-pill flex items-center gap-0.5 rounded-full px-2 py-0.5 font-medium text-caption transition-colors hover:bg-highlight ${colorClass}`}
       >
         {localizedModeShortTitle(t, mode)}
         <ChevronDownIcon className="size-3 opacity-60" />
       </button>
-      {open && (
+      {open && known && (
         <div
           role="menu"
           className="aui-composer-mode-menu absolute bottom-full left-0 z-50 mb-1 min-w-48 overflow-hidden rounded-xl border bg-background p-1 shadow-md"
