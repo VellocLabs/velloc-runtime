@@ -737,6 +737,7 @@ export function BackgroundTasksDrawer({
             {hasRunStats(detailRow?.stats) ||
             (info &&
             (info.model ||
+              info.servedBy ||
               info.effort ||
               info.task ||
               info.systemPrompt ||

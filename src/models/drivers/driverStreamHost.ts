@@ -927,6 +927,7 @@ class DriverStream {
       }
       const resend = await flow.replayAfter(prepared, answer.replay)
       if (this.abort.signal.aborted) return 'aborted'
+      if (resend && answer.replay.effort !== undefined) this.route?.retiered(answer.replay.effort)
       return resend ? { failure: next, again: { flow, prepared: resend } } : { failure: next }
     } catch (error) {
       if (this.abort.signal.aborted) return 'aborted'

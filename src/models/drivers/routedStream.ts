@@ -80,12 +80,16 @@ export interface StreamRouting {
   ended?(ending: RoutedEnding): void
   /** Told once per leg, when that leg is over. An observer: what it throws is dropped. */
   sent?(send: RoutedSend): void
+  /** The leg for `target` sent its request again at `tier`. */
+  retiered?(target: RouteTarget, tier: string): void
 }
 
 /** What a leg asks before its own recovery of a refused response. */
 export type LegRouteHook = {
   /** True when the router took the failure: the leg sends nothing again. */
   taken(failure: FailureEvent): Promise<boolean>
+  /** The leg's own replay sent its request again at `tier`. */
+  retiered(tier: string): void
 }
 
 /** A driver stream, as a routed stream drives it. */
@@ -152,6 +156,7 @@ export class RoutedStream {
   private run(leg: RouteLeg): void {
     const stream = this.openLeg(leg, {
       taken: async failure => (await this.decide(failure)).kind !== 'none',
+      retiered: tier => this.routing.retiered?.(leg.target, tier),
     })
     this.current = { leg, stream, startedMs: Date.now(), usage: {}, told: false }
     stream.start()

@@ -1181,6 +1181,28 @@ describe('BackgroundTasksDrawer detail header (effort + no inner scrollbars)', (
     expect(document.querySelector('[data-testid="background-tasks-detail-effort"]')).toBeNull()
   })
 
+  it('shows the serving member when the record holds nothing else', async () => {
+    const detail: NexusTaskDetail = {
+      entries: [],
+      info: { type: 'local_agent', servedBy: { provider: 'p', model: 'member-lite', effort: 'low' } },
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({
+          rows: [{ ...runningRow(), type: 'local_agent' }],
+          focusSessionId: 'b-run',
+          loadTranscript: async () => detail,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="background-tasks-detail-model"]')).not.toBeNull(),
+    )
+    expect(document.querySelector('[data-testid="background-tasks-detail-model"]')!.textContent).toContain('member-lite')
+    expect(document.querySelector('[data-testid="background-tasks-detail-effort"]')!.textContent).toContain('low')
+  })
+
   it('omits the effort line when the run has no declared tier', async () => {
     const detail: NexusTaskDetail = {
       entries: [{ role: 'assistant', text: 'done', tools: [] }],

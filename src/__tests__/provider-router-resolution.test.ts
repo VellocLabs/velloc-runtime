@@ -1024,6 +1024,16 @@ describe('a call to a router provider', () => {
     expect(assistants(values).at(-1).routedVia).toMatchObject({ provider: B, model: 'm-b', effort: 'high' })
   })
 
+  it('records the tier the target\'s own replay sent the request again at', async () => {
+    const { transport, opens } = rawHost({ [A]: [refusedWith(400, 'thinking not allowed')] })
+    const hooks = fakeProviderRequestSeam({})
+    registerProviderRequestSeam(A, { ...hooks.seam, classify: () => ({ replay: { effort: 'none' } }) })
+    registerProviderRouter(ROUTER, testRouter([{ provider: A, model: 'm-a', effort: 'high' }, undefined]).router, { routesTo: '*' })
+    const values = await call(transport, config())
+    expect(opens.map(o => o.providerId)).toEqual([A, A])
+    expect(assistants(values).at(-1).routedVia).toMatchObject({ provider: A, model: 'm-a', effort: 'none' })
+  })
+
   it('records nothing for a provider that is no router', async () => {
     const { transport } = rawHost({})
     const all = await call(transport, config(), { ...params(), providerId: A, model: 'm-a' })

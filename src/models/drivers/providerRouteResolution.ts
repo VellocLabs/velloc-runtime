@@ -342,6 +342,9 @@ export function routeCall(
       }
       return { kind: 'none' }
     },
+    retiered(target, tier) {
+      if (target === call.target) call.sentTier = tier
+    },
     sent(send) {
       recordRequest(logRowOf(routerId, rowModel, requestLogCallerOf(payload.requestContext), call, send), deps.logVia)
     },
