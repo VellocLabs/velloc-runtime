@@ -282,6 +282,26 @@ describe('GroupedConversationStorage (sqlite meta store)', () => {
     ).toHaveBeenCalledTimes(1)
   })
 
+  it('loadToolCallDetail routes a stored session before reading (a rebuilt router)', async () => {
+    const { storage, created } = makeStorage({
+      migrated: true,
+      preseed: [{ sessionId: 's4', meta: makeMeta('s4', `${PROJECTS}/ProjD`) }],
+    })
+    await storage.loadToolCallDetail('s4', 'call-1')
+    expect(created.get(`${PROJECTS}/ProjD`)?.loadToolCallDetail).toHaveBeenCalledWith('s4', 'call-1')
+    expect(created.get(`${PROJECTS}/workspace`)).toBeUndefined()
+  })
+
+  it('loadToolCallDetails routes a stored session before reading (a rebuilt router)', async () => {
+    const { storage, created } = makeStorage({
+      migrated: true,
+      preseed: [{ sessionId: 's5', meta: makeMeta('s5', `${PROJECTS}/ProjE`) }],
+    })
+    await storage.loadToolCallDetails('s5', ['call-1'])
+    expect(created.get(`${PROJECTS}/ProjE`)?.loadToolCallDetail).toHaveBeenCalledWith('s5', 'call-1')
+    expect(created.get(`${PROJECTS}/workspace`)).toBeUndefined()
+  })
+
   it('falls back to the default (workspace) dir for an unmapped session', async () => {
     const { storage, created } = makeStorage({ migrated: true })
     await storage.append('orphan', { type: 'x' } as never)

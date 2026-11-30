@@ -809,10 +809,14 @@ export class GroupedConversationStorage
     await this.backendFor(sessionId).saveToolCallDetail?.(sessionId, detail)
   }
 
+  /** Reads route an unrouted session from the meta store first: a router
+   *  rebuilt after a port attach starts empty, and the default dir holds none
+   *  of a bound session's sidecars. */
   async loadToolCallDetail(
     sessionId: string,
     toolCallId: string,
   ): Promise<BrowserToolCallDetailRecord | null> {
+    await this.routeSessionFromMeta(sessionId)
     return (
       (await this.backendFor(sessionId).loadToolCallDetail?.(
         sessionId,
@@ -826,6 +830,7 @@ export class GroupedConversationStorage
     toolCallIds: readonly string[],
     unreadable?: Set<string>,
   ): Promise<Map<string, BrowserToolCallDetailRecord>> {
+    await this.routeSessionFromMeta(sessionId)
     const backend = this.backendFor(sessionId)
     if (backend.loadToolCallDetails) {
       return backend.loadToolCallDetails(sessionId, toolCallIds, unreadable)
