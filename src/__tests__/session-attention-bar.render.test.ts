@@ -130,6 +130,17 @@ describe('SessionAttentionBar', () => {
     expect(onSelect).toHaveBeenCalledWith('s2')
   })
 
+  it('fills the whole bar, padding included, when the pointer is on it', () => {
+    // The bar is one surface: entering its padding must tint it just as
+    // entering a row does, so the hover belongs to the bar, not to a row.
+    const { getByTestId, getAllByTestId } = renderBar([NEEDS_INPUT])
+    const bar = getByTestId('session-attention-bar')
+    expect(bar.className).toContain('hover:bg-warning/15')
+    expect(bar.className).toContain('focus-within:bg-warning/15')
+    const row = getAllByTestId('session-attention-bar-item')[0]!
+    expect(row.className).not.toContain('hover:bg')
+  })
+
   it('offers no dismiss control', () => {
     // An event leaves the queue by being VISITED. A dismiss button would let a
     // user swat away an ask that is still blocking a session.

@@ -44,7 +44,7 @@ export function SessionAttentionBar({
       role="status"
       aria-live="polite"
       className={cn(
-        'flex shrink-0 flex-col gap-1 border-b border-warning/30 bg-warning/10 px-3 py-1.5 text-sm',
+        'flex shrink-0 flex-col gap-1 border-b border-warning/30 bg-warning/10 px-3 py-1.5 text-sm hover:bg-warning/15 focus-within:bg-warning/15',
         className,
       )}
     >
@@ -78,7 +78,7 @@ export function SessionAttentionBar({
                   data-session-id={event.sessionId}
                   data-kind={event.kind}
                   onClick={() => onSelect(event.sessionId)}
-                  className="group flex w-full min-w-0 items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-warning/15"
+                  className="group flex w-full min-w-0 items-center gap-2 rounded px-1 py-0.5 text-left"
                 >
                   <TypeIcon
                     aria-hidden
