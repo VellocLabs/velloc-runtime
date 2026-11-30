@@ -74,13 +74,7 @@
               "type": "text",
               "text": "First answer."
             }
-          ],
-          "model": "inherit",
-          "usage": {
-            "input_tokens": 10,
-            "output_tokens": 5
-          },
-          "stop_reason": "end_turn"
+          ]
         },
         {
           "role": "user",

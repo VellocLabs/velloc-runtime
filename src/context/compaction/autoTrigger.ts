@@ -196,11 +196,15 @@ function splitToolResultsForBridge(
   return out
 }
 
+// Contract: each message is exactly `{ role, content }`. A stored reply can
+// carry the provider's own reply fields (`type`, `id`, ...), which the request
+// builder refuses (F-3).
 function buildSummarizationBase(slice: Message[]): BridgeModelInputMessage[] {
   return splitToolResultsForBridge(
     prepareHistoryForModel(dropPicturesForSummary(slice)).map(message => {
       const maybeWrapped = message as { message?: BridgeModelInputMessage }
-      return maybeWrapped.message ?? (message as BridgeModelInputMessage)
+      const { role, content } = maybeWrapped.message ?? (message as BridgeModelInputMessage)
+      return { role, content }
     }),
   ).filter(message => {
     const role = typeof message.role === 'string' ? message.role : undefined

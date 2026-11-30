@@ -33,6 +33,7 @@ import {
   SYSTEM_SUBTYPE_COMPACT_BOUNDARY,
 } from '../runtime/VercelModelConstants'
 import { estimateTranscriptTokens } from '../engine/tokenCounts'
+import { buildHostRequest } from '../models/drivers/hostCallOptions'
 import {
   DefaultRuntimeConfig,
   NoopPlatformCapabilities,
@@ -667,6 +668,31 @@ describe('summarizer call', () => {
       type: 'text',
       text: 'Plan mode reminder text.',
     })
+  })
+
+  it('sends a stored reply that keeps its provider fields as plain role and content', () => {
+    const storedReply = {
+      type: 'assistant',
+      uuid: 'stored-reply',
+      message: {
+        id: 'msg_stored',
+        type: 'message',
+        role: 'assistant',
+        model: 'some-model',
+        container: null,
+        stop_reason: 'end_turn',
+        usage: { input_tokens: 3, output_tokens: 5 },
+        content: [{ type: 'text', text: 'Earlier answer.' }],
+      },
+    } as unknown as Message
+
+    const prepared = buildSummarizationBase([userText('Question?'), storedReply])
+
+    expect(prepared).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'Question?' }] },
+      { role: 'assistant', content: [{ type: 'text', text: 'Earlier answer.' }] },
+    ])
+    expect(() => buildHostRequest({ messages: prepared })).not.toThrow()
   })
 
   it('shedOldestForOverflowRetry drops the oldest ~20% and keeps the tail', () => {
