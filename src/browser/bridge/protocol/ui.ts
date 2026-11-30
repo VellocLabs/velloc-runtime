@@ -715,7 +715,8 @@ export type UiBridgeCapabilityMap = {
      * Reveal a project folder in the native OS file manager (Explorer / Finder)
      * — the composer folder chip's "Show in Explorer" action. Chromium-host
      * only. Test seam: `NEXUS_E2E_REVEAL_SINK` records the path to a file
-     * instead of opening a window (Playwright can't observe one).
+     * instead of opening a window (Playwright can't observe one); a release
+     * build honours it only when launched with `--velloc-release-e2e`.
      */
     revealProjectFolder: {
       payload: { path: string }
