@@ -1,6 +1,7 @@
 import {
   mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
+import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
@@ -1038,6 +1039,111 @@ describe('release workflow contract', () => {
     const group = /^\s+group: (.*)$/m.exec(body)?.[1] ?? ''
     expect(group).toMatch(/contains\(inputs\.shards[^)]*'x'\) && format\('-verify-\{0\}', inputs\.grep/)
     expect(body).toContain('E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards')
+  })
+
+  describe('release-e2e runtime job takes a candidate only of the asked commit', () => {
+    // The environment must reach bash: a WSL bash on Windows drops it.
+    const has = (cmd: string) => spawnSync('bash', ['-c', `[ "$CANDIDATE_PROBE" = 1 ] && command -v ${cmd}`], {
+      env: { ...process.env, CANDIDATE_PROBE: '1' },
+    }).status === 0
+    const canRun = has('jq')
+    const asked = 'a'.repeat(40)
+    const other = 'b'.repeat(40)
+    const step = () => {
+      const doc = parse(read('release-e2e.yml'))
+      return doc.jobs.runtime.steps.find((s: { id?: string }) => s.id === 'candidate')
+    }
+
+    // Each candidate is one Workflow A run: its id, and the manifest it uploaded.
+    const runStep = (candidates: { run: string; sourceCommit: string; workflowRunId?: string; event?: string }[]) => {
+      const dir = mkdtempSync(join(tmpdir(), 'release-e2e-candidate-'))
+      const bin = join(dir, 'bin')
+      mkdirSync(bin)
+      for (const c of candidates) {
+        const art = join(dir, 'runs', c.run)
+        mkdirSync(art, { recursive: true })
+        writeFileSync(join(art, 'runtime.zip'), c.run)
+        writeFileSync(join(art, 'manifest.json'), JSON.stringify({
+          sourceCommit: c.sourceCommit, workflowRunId: c.workflowRunId ?? c.run,
+        }))
+      }
+      writeFileSync(join(bin, 'gh'), [
+        '#!/usr/bin/env bash',
+        'if [ "$1 $2" = "run list" ]; then',
+        '  q=; prev=; for a in "$@"; do [ "$prev" = --jq ] && q=$a; prev=$a; done',
+        '  printf "%s" "$FAKE_LIST" | jq -r "$q"; exit 0',
+        'fi',
+        'if [ "$1 $2" = "run download" ]; then',
+        '  out=; prev=; for a in "$@"; do [ "$prev" = --dir ] && out=$a; prev=$a; done',
+        '  [ -d "$FAKE_ROOT/$3" ] || exit 1',
+        '  mkdir -p "$out" && cp "$FAKE_ROOT/$3"/* "$out"/; exit 0',
+        'fi',
+        'exit 2',
+      ].join('\n') + '\n', { mode: 0o755 })
+      const output = join(dir, 'github-output')
+      writeFileSync(output, '')
+      const ran = spawnSync('bash', ['-c', step().run], {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}${delimiter}${process.env.PATH}`,
+          FAKE_LIST: JSON.stringify(candidates.map(c => ({ databaseId: Number(c.run), event: c.event ?? 'push' }))),
+          FAKE_ROOT: join(dir, 'runs'),
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: 'owner/runtime',
+          SHA: asked,
+        },
+      })
+      const site = join(dir, 'out', 'runtime.zip')
+      let taken: string | null = null
+      try { taken = readFileSync(site, 'utf8') } catch { /* nothing taken */ }
+      const result = { status: ran.status, stdout: ran.stdout, found: readFileSync(output, 'utf8').trim(), taken }
+      rmSync(dir, { recursive: true, force: true })
+      return result
+    }
+
+    it.skipIf(!canRun)('builds the commit when its only candidate was built from another commit', () => {
+      const r = runStep([{ run: '101', sourceCommit: other }])
+      expect(r.status).toBe(0)
+      expect(r.found).toBe('found=false')
+      expect(r.taken).toBeNull()
+      expect(r.stdout).toContain(`run 101 built ${other}, not ${asked}`)
+    })
+
+    it.skipIf(!canRun)('takes a candidate built from the asked commit', () => {
+      const r = runStep([{ run: '102', sourceCommit: asked }])
+      expect(r.found).toBe('found=true')
+      expect(r.taken).toBe('102')
+    })
+
+    it.skipIf(!canRun)('passes over a mismatched candidate to a matching one', () => {
+      const r = runStep([{ run: '103', sourceCommit: other }, { run: '104', sourceCommit: asked }])
+      expect(r.found).toBe('found=true')
+      expect(r.taken).toBe('104')
+    })
+
+    it.skipIf(!canRun)('refuses a candidate whose manifest names another run', () => {
+      const r = runStep([{ run: '105', sourceCommit: asked, workflowRunId: '999' }])
+      expect(r.found).toBe('found=false')
+      expect(r.taken).toBeNull()
+      expect(r.stdout).toContain('run 105 uploaded a candidate of run 999; skipped')
+    })
+
+    it.skipIf(!canRun)('tries the push run of the commit before dispatches listed under it', () => {
+      const dispatches = ['106', '107', '108', '109', '110']
+        .map(run => ({ run, sourceCommit: other, event: 'workflow_dispatch' }))
+      const r = runStep([...dispatches, { run: '111', sourceCommit: asked }])
+      expect(r.found).toBe('found=true')
+      expect(r.taken).toBe('111')
+      expect(r.stdout).not.toContain('skipped')
+    })
+
+    it.skipIf(!canRun)('builds the commit when it has no candidate at all', () => {
+      const r = runStep([])
+      expect(r.found).toBe('found=false')
+      expect(r.taken).toBeNull()
+    })
   })
 
   for (const name of ['promote-production.yml', 'rollback-production.yml']) {

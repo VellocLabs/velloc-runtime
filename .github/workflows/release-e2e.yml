@@ -170,9 +170,10 @@ jobs:
         shell: pwsh
         run: ./${{ env.SUITE_DIR }}/ci/run.ps1 -Plan -Grep $env:TEST_GREP
 
-  # Pinned mode only: the site of the runtime commit, as `runtime-site`. The
-  # commit's live Workflow A candidate when there is one; otherwise the commit
-  # built here with Workflow A's build commands, deploying nothing.
+  # Pinned mode only: the site of the runtime commit, as `runtime-site`. A live
+  # Workflow A candidate whose manifest names that commit as its source when
+  # there is one; otherwise the commit built here with Workflow A's build
+  # commands, deploying nothing.
   runtime:
     needs: plan
     if: ${{ needs.plan.outputs.mode == 'pinned' }}
@@ -186,17 +187,32 @@ jobs:
           SHA: ${{ needs.plan.outputs.runtime }}
         run: |
           set -euo pipefail
-          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml --commit "$SHA" --status success \
-            --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-          if [ -n "$run" ] && gh run download "$run" --repo "$GITHUB_REPOSITORY" --name candidate --dir candidate >/dev/null 2>&1 \
-              && [ -f candidate/runtime.zip ]; then
+          # A dispatched run is listed under the branch tip it started from,
+          # not the commit it built, so only the candidate's manifest decides.
+          # Push runs built their own commit, so they are tried first.
+          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml --commit "$SHA" --status success \
+            --limit 20 --json databaseId,event --jq 'sort_by(.event != "push") | .[:5][] | .databaseId')
+          for run in $runs; do
+            rm -rf candidate
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name candidate --dir candidate >/dev/null 2>&1 || continue
+            [ -f candidate/runtime.zip ] && [ -f candidate/manifest.json ] || continue
+            built=$(jq -r '.sourceCommit // empty' candidate/manifest.json 2>/dev/null || true)
+            own=$(jq -r '.workflowRunId // empty | tostring' candidate/manifest.json 2>/dev/null || true)
+            if [ "$built" != "$SHA" ]; then
+              echo "Runtime site: Workflow A run $run built ${built:-an unrecorded commit}, not $SHA; skipped"
+              continue
+            fi
+            if [ "$own" != "$run" ]; then
+              echo "Runtime site: Workflow A run $run uploaded a candidate of run ${own:-no recorded run}; skipped"
+              continue
+            fi
             mkdir -p out && mv candidate/runtime.zip out/runtime.zip
             echo "Runtime site: Workflow A run $run candidate of $SHA"
             echo "found=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Runtime site: no live candidate of $SHA; building it"
-            echo "found=false" >> "$GITHUB_OUTPUT"
-          fi
+            exit 0
+          done
+          echo "Runtime site: no live candidate built from $SHA; building it"
+          echo "found=false" >> "$GITHUB_OUTPUT"
       - if: ${{ steps.candidate.outputs.found != 'true' }}
         uses: actions/checkout@v7
         with:
