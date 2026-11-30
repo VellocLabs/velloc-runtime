@@ -65,7 +65,11 @@ export type ConnectionHubOptions = {
   log?(message: string): void
   /** Per-connection upload budget (`sys.putBlob`). */
   blobInboxLimits?: BlobInboxLimits
-  /** A connection that completed its handshake is gone (closed, dropped or replaced). Per-connection state dies here. */
+  /**
+   * A connection that completed its handshake is gone (closed, dropped or replaced). Per-connection
+   * state dies here. Contract: runs after the connection has left `list()` and the broker, so a
+   * state built from `list()` inside this hook no longer contains it.
+   */
   onConnectionClosed?: (info: ConnectionInfo) => void
   /**
    * A connection completed its handshake and is now in `list()`. The mirror
@@ -618,9 +622,9 @@ class ClientConnection implements TopicSubscriber {
     this.blobSends.clear(gone)
     this.inbox.clear(gone)
     if (wasReady && this.info) {
-      this.hub.options.onConnectionClosed?.(this.info)
       const held = this.hub.options.broker.removeConnection(this.info.connectionId)
       this.hub.unregister(this, resumable, held, keepRings)
+      this.hub.options.onConnectionClosed?.(this.info)
     }
   }
 

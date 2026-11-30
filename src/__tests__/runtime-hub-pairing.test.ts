@@ -595,6 +595,37 @@ describe('hub connection rows for the device list', () => {
     expect(rig.hub.list()[0]).not.toHaveProperty('userAgent')
   })
 
+  it('a connection that says bye has left list() when the close hook runs', async () => {
+    const seen: string[][] = []
+    let rig: Rig | null = null
+    rig = makeRig({ onConnectionClosed: () => seen.push(rig!.hub.list().map(i => i.connectionId)) })
+    const pairing = rig.pairings.start({ mode: 'control', sessions: 'all' })
+    const client = connect(rig)
+    await client.hello({ auth: { mode: 'pair', pairId: pairing.pairId } })
+    await client.auth(pairProof(pairing.secret, client.challenge!.nonce, 'device-1'))
+    expect(rig.hub.list()).toHaveLength(1)
+
+    client.end.send({ kind: 'bye', code: 'shutting_down' })
+    client.end.close()
+    await flush()
+    expect(seen).toEqual([[]])
+    expect(rig.hub.list()).toHaveLength(0)
+  })
+
+  it('a connection whose socket drops has left list() when the close hook runs', async () => {
+    const seen: string[][] = []
+    let rig: Rig | null = null
+    rig = makeRig({ onConnectionClosed: () => seen.push(rig!.hub.list().map(i => i.connectionId)) })
+    const pairing = rig.pairings.start({ mode: 'control', sessions: 'all' })
+    const client = connect(rig)
+    await client.hello({ auth: { mode: 'pair', pairId: pairing.pairId } })
+    await client.auth(pairProof(pairing.secret, client.challenge!.nonce, 'device-1'))
+
+    client.end.close()
+    await flush()
+    expect(seen).toEqual([[]])
+  })
+
   it('does not announce a connection that never completed its handshake', async () => {
     const opened: ConnectionInfo[] = []
     const rig = makeRig({ onConnectionOpened: i => opened.push(i) })
