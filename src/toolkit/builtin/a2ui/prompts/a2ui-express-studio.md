@@ -740,8 +740,9 @@ Use these exact positional signatures to instantiate components. Do not output p
   - strokeLinecap: Must be one of: 'butt', 'round', 'square'
   - strokeLinejoin: Must be one of: 'miter', 'round', 'bevel'
   - color: Default "prose"
-• Switch(label, value?, description?)
+• Switch(label, value?, description?, onChange? (static))
   - Description: On/off toggle with label and description.
+  - onChange: Sent when the person changes the value, after it is written to the bound path. The args carry the new value.
 • Table(columns?, rows?, children?, caption?, columnSizing?, dividers?, stickyHeader?, emptyLabel?, cellComponents?)
   - Description: A data table, in a plain Column, not a Card. Give "columns" and "rows", or "children": TableSection or TableRow ids, or a template { "componentId", "path" } repeating a TableRow per item. A component in a cell or header (Badge, Button, Icon, Text): { "componentId": "<id>" }, with the id in "cellComponents".
   - columns: Default []

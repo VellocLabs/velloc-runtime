@@ -193,7 +193,14 @@ export const inputRenderers: RendererMap<InputKeys> = {
             </p>
           ) : null}
         </div>
-        <Switch id={id} checked={checked} onCheckedChange={setChecked} />
+        <Switch
+          id={id}
+          checked={checked}
+          onCheckedChange={(v: boolean) => {
+            setChecked(v);
+            props.onChange?.({ value: v });
+          }}
+        />
       </div>
     );
   },

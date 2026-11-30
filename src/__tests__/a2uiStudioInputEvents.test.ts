@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-// Studio input and row events (F-1): a ButtonGroup or ChipSelect sends
+// Studio input and row events (F-1): a Switch, ButtonGroup or ChipSelect sends
 // onChange with the new value, a DataTable sends onRowClick with the row.
 import { afterEach, describe, expect, it } from 'vitest'
 import { createElement } from 'react'
@@ -13,11 +13,13 @@ const compiler = createStudioExpressCompiler(exportA2UICatalog(studioUI as never
 
 const PAGE = [
   'surface("ev")',
-  'root = Column([routes, kinds, members, plain])',
+  'root = Column([routes, kinds, members, plain, toggle, quiet])',
   'routes = ButtonGroup(label="Route", value=$/data/route, options=$/data/routeOptions, onChange=Event("select_route", {fixed: "yes", route: $/data/route}))',
   'kinds = ChipSelect(label="Kinds", value=$/data/kinds, options=$/data/kindOptions, onChange=Event("pick_kinds", {}))',
   'members = DataTable(title="Members", columns=$/data/columns, rows=$/data/rows, onRowClick=Event("open_member", {}))',
   'plain = DataTable(title="Plain", columns=$/data/columns, rows=$/data/rows)',
+  'toggle = Switch("Max effort", value=$/data/max, onChange=Event("set_max", {fixed: "yes", max: $/data/max}))',
+  'quiet = Switch("Quiet", value=$/data/quiet)',
 ].join('\n')
 
 const DATA = {
@@ -27,6 +29,8 @@ const DATA = {
   kindOptions: [{ value: 'free', label: 'Free' }, { value: 'large', label: 'Large' }],
   columns: [{ key: 'name', label: 'Model' }],
   rows: [{ name: 'Alpha Model', key: 'k-alpha' }, { name: 'Beta Model', key: 'k-beta' }],
+  max: false,
+  quiet: false,
 }
 
 function page(onEvent: (event: StudioEvent) => void) {
@@ -62,6 +66,25 @@ describe('studio input and row events', () => {
     fireEvent.click(await byText(view.container, 'button', 'Route B'))
     await new Promise(resolve => setTimeout(resolve, 20))
     expect(events).toHaveLength(1)
+  })
+
+  it('a Switch sends onChange with its new state; the bound path already holds it; one without onChange sends nothing', async () => {
+    const events: StudioEvent[] = []
+    const view = page(event => events.push(event))
+    const switches = await waitFor(() => {
+      const found = view.container.querySelectorAll<HTMLElement>('[role="switch"]')
+      if (found.length < 2) throw new Error('switches not drawn yet')
+      return [...found]
+    })
+    fireEvent.click(switches[0]!)
+    await waitFor(() => expect(events).toHaveLength(1))
+    expect(events[0]).toMatchObject({ name: 'set_max', componentId: 'toggle', context: { value: true, fixed: 'yes', max: true } })
+    fireEvent.click(switches[0]!)
+    await waitFor(() => expect(events).toHaveLength(2))
+    expect(events[1]?.context).toMatchObject({ value: false, max: false })
+    fireEvent.click(switches[1]!)
+    await new Promise(resolve => setTimeout(resolve, 20))
+    expect(events).toHaveLength(2)
   })
 
   it('a ChipSelect sends onChange with the whole new list', async () => {

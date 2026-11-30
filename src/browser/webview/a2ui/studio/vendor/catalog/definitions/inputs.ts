@@ -32,7 +32,7 @@ export const inputDefinitions = {
       value: z.boolean().optional(),
       description: z.string().optional(),
     }),
-    writableValue,
+    { ...writableValue, ...onChange(z.boolean()) },
   ),
   DatePicker: def(
     "Inputs",
