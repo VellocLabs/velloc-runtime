@@ -33,8 +33,6 @@ const DIRECTION_LABELS: Record<SessionSortDirection, MessageKey> = {
   asc: 'sidebar.sortAscending',
 }
 
-const ITEM_CLASS = MENU_ITEM_CLASS
-
 const CONTENT_CLASS =
   'z-50 min-w-[10rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md'
 
@@ -84,7 +82,7 @@ function ChoiceSubmenu({
     <DropdownMenuPrimitive.Sub>
       <DropdownMenuPrimitive.SubTrigger
         data-testid={testId}
-        className={cn(ITEM_CLASS, 'data-[state=open]:bg-highlight-strong')}
+        className={cn(MENU_ITEM_CLASS, 'data-[state=open]:bg-highlight-strong')}
       >
         <span className="flex-1">{t(label)}</span>
         <span className="text-muted-foreground">{t(valueLabel)}</span>
@@ -106,7 +104,7 @@ function ChoiceSubmenu({
                     key={value}
                     value={value}
                     data-testid={`${section.testId}-${value}`}
-                    className={ITEM_CLASS}
+                    className={MENU_ITEM_CLASS}
                   >
                     <span className="flex-1">{t(section.labelOf(value))}</span>
                     <DropdownMenuPrimitive.ItemIndicator>
@@ -205,7 +203,7 @@ export function SessionListMenu({
             <DropdownMenuPrimitive.Item
               data-testid="sidebar-list-view-all"
               onSelect={onViewAll}
-              className={ITEM_CLASS}
+              className={MENU_ITEM_CLASS}
             >
               {t('sidebar.viewAll')}
             </DropdownMenuPrimitive.Item>
@@ -213,7 +211,7 @@ export function SessionListMenu({
           <DropdownMenuPrimitive.Item
             data-testid="sidebar-list-reset"
             onSelect={onReset}
-            className={ITEM_CLASS}
+            className={MENU_ITEM_CLASS}
           >
             {t('sidebar.resetListView')}
           </DropdownMenuPrimitive.Item>

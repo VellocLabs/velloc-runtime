@@ -212,12 +212,15 @@ function whenSwitchSynced(since: number): Promise<void> {
     const finish = (): void => {
       if (done) return
       done = true
+      window.removeEventListener(SWITCH_SYNCED_EVENT, onChange)
+      window.removeEventListener('storage', onChange)
+      clearTimeout(timer)
       resolve()
     }
     const onChange = (): void => { if (switchSyncedSince(since)) finish() }
     window.addEventListener(SWITCH_SYNCED_EVENT, onChange)
     window.addEventListener('storage', onChange)
-    setTimeout(finish, SWITCH_SYNC_WAIT_MS)
+    const timer = setTimeout(finish, SWITCH_SYNC_WAIT_MS)
   })
 }
 
