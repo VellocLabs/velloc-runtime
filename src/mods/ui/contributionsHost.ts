@@ -289,11 +289,12 @@ export class ModUiContributionsHost {
 
   /**
    * Settles once the first scan was taken and judged (or failed), so a session restored
-   * at boot does not read "absent" before the plugins were scanned. At once
-   * when the host was never configured; at most `capMs` otherwise.
+   * at boot does not read "absent" before the plugins were scanned. A host not
+   * configured yet counts as not scanned: the boot can ask before the scan is
+   * set up. At most `capMs`.
    */
   whenSynced(capMs = 10_000): Promise<void> {
-    if (this.synced || !this.options) return Promise.resolve()
+    if (this.synced) return Promise.resolve()
     return new Promise(resolve => {
       const done = (): void => {
         clearTimeout(timer)

@@ -228,12 +228,11 @@ describe('what a topbar press types', () => {
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0h16v16z"/></svg>'
 
-function rig(files: Record<string, string>, gate: ProviderGateState = { loaded: true, isSetUp: () => true, owner: () => 'acme@mkt' }) {
+function rigOptions(files: Record<string, string>, gate: ProviderGateState = { loaded: true, isSetUp: () => true, owner: () => 'acme@mkt' }) {
   const reads: string[] = []
   let current = gate
   const reports: string[] = []
-  const host = new ModUiContributionsHost()
-  host.configure({
+  const options: Parameters<ModUiContributionsHost['configure']>[0] = {
     readText: async path => {
       reads.push(path)
       const text = files[path.replace(/\\/g, '/')]
@@ -248,8 +247,15 @@ function rig(files: Record<string, string>, gate: ProviderGateState = { loaded: 
     },
     gate: () => current,
     report: line => reports.push(line),
-  })
-  return { host, reads, reports, setGate: (next: ProviderGateState) => (current = next) }
+  }
+  return { options, reads, reports, setGate: (next: ProviderGateState) => (current = next) }
+}
+
+function rig(files: Record<string, string>, gate?: ProviderGateState) {
+  const host = new ModUiContributionsHost()
+  const { options, ...rest } = rigOptions(files, gate)
+  host.configure(options)
+  return { host, ...rest }
 }
 
 function acme(extra: Partial<ContributingPlugin['manifest']> = {}, source = 'marketplace:acme@mkt'): ContributingPlugin {
@@ -414,6 +420,23 @@ describe('a plugin template session', () => {
     await host.sync({ enabled: [plugin] })
     expect(host.state().templates[0]).toMatchObject({ type: 'acme:review', projectFolder: 'required' })
     await expect(openPluginTemplate('acme:review', host)).resolves.toEqual({ owner: 'acme@mkt', requiresProjectFolder: true })
+  })
+
+  it('a session opened before the host is configured waits for the first scan instead of reading "absent"', async () => {
+    const host = new ModUiContributionsHost()
+    let outcome: 'pending' | 'opened' | 'refused' = 'pending'
+    const opening = openPluginTemplate('acme:review', host).then(
+      () => (outcome = 'opened'),
+      () => (outcome = 'refused'),
+    )
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(outcome).toBe('pending')
+
+    host.configure(rigOptions(FILES).options)
+    await host.sync({ enabled: [acme()] })
+    await opening
+    expect(outcome).toBe('opened')
+    expect(getTemplate('acme:review')).toBeDefined()
   })
 
   it('refuses with a code the page shows: plugin off, provider not set up, another install', async () => {
