@@ -588,8 +588,8 @@ async function prepareNexusBoot(
     requestTimeoutMs: options.requestTimeoutMs ?? 30_000,
   })
 
-  installBridgeTracerIfEnabled({ direct: transport })
   setHostE2eTestSurfaces(hostManifest?.e2eTestSurfaces === true)
+  installBridgeTracerIfEnabled({ direct: transport })
   installNativePrimitivesTestHookIfEnabled(transport, hostManifest ?? undefined)
 
   // The host tools are the runtime's own definitions (toolkit/builtin/host).

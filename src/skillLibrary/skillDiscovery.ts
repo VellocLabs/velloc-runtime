@@ -524,6 +524,8 @@ export async function loadLocalPromptCommands(params: {
   onSessionTypeDenied?: (name: string) => void
   templateConfig?: TemplateConfig
   fs?: RuntimeFs
+  /** The host opened the e2e test surfaces (manifest `e2eTestSurfaces`). */
+  e2eTestSurfaces?: boolean
 }): Promise<ChromiumCommandMetadata[]> {
   const fs = params.fs ?? processFs()
   const sources: Array<{
@@ -602,7 +604,8 @@ export async function loadLocalPromptCommands(params: {
 
   if (params.includeBundled !== false) {
     installStockSkills()
-    const includeE2eOnly = params.runtimeConfig.flagOn('e2eTrace')
+    const includeE2eOnly =
+      params.e2eTestSurfaces === true && params.runtimeConfig.flagOn('e2eTrace')
     for (const command of getBundledSkillCommands()) {
       if (isBundledSkillE2eOnly(command.name) && !includeE2eOnly) {
         continue

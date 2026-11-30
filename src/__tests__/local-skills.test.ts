@@ -1372,11 +1372,26 @@ describe('loadLocalPromptCommands — e2eOnly bundled-skill gate', () => {
     expect(commands.some(c => c.name === E2E_THROW_SKILL_NAME)).toBe(false)
   })
 
-  it('includes the e2e-only fixture skill when e2eTrace is set', async () => {
+  it('includes the e2e-only fixture skill when e2eTrace is set and the host opened the test surfaces', async () => {
     const commands = await loadLocalPromptCommands({
       cwd: '/workspace',
       runtimeConfig: new BrowserRuntimeConfig({ env: { e2eTrace: '1' } }),
+      e2eTestSurfaces: true,
     })
     expect(commands.some(c => c.name === E2E_THROW_SKILL_NAME)).toBe(true)
+  })
+
+  it('drops the e2e-only fixture skill under e2eTrace when the host did not open the test surfaces', async () => {
+    const closed = await loadLocalPromptCommands({
+      cwd: '/workspace',
+      runtimeConfig: new BrowserRuntimeConfig({ env: { e2eTrace: '1' } }),
+      e2eTestSurfaces: false,
+    })
+    expect(closed.some(c => c.name === E2E_THROW_SKILL_NAME)).toBe(false)
+    const unset = await loadLocalPromptCommands({
+      cwd: '/workspace',
+      runtimeConfig: new BrowserRuntimeConfig({ env: { e2eTrace: '1' } }),
+    })
+    expect(unset.some(c => c.name === E2E_THROW_SKILL_NAME)).toBe(false)
   })
 })

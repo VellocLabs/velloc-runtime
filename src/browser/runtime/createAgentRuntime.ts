@@ -695,6 +695,7 @@ export async function createBrowserRuntime(
       // from a `'chat'`/`'code'` session's command list.
       // Untyped skills are unaffected.
       templateType: toolTemplateType ?? templateType,
+      e2eTestSurfaces: resolvedOptions.hostManifest?.e2eTestSurfaces === true,
     }))
 
   // Host-supplied skills (C++ *.skill.json via catalog.listSkills) join
@@ -1087,6 +1088,7 @@ export async function createBrowserRuntime(
     reportUnresolvedAgents,
     reconcileMods: plugins => reconcileMods(plugins),
     activePluginPaths: pluginContributions.plugins.map(plugin => plugin.path),
+    e2eTestSurfaces: resolvedOptions.hostManifest?.e2eTestSurfaces === true,
   })
 
   // APPEND the user-context block from the settings `profile` to the system prompt (additive, unlike

@@ -307,8 +307,8 @@ export type StockSkillSpec = {
   requiredTools?: readonly string[]
   /**
    * Test-fixture flag: the skill is dropped from every command list unless the
-   * runtime is under the e2e trace flag (`?e2eTrace=1`). Real skills never set
-   * it.
+   * runtime is under the e2e trace flag (`?e2eTrace=1`) and the host opened
+   * the e2e test surfaces. Real skills never set it.
    */
   e2eOnly?: boolean
 }
@@ -594,7 +594,8 @@ export function isBundledSkillModelInvocableIn(
 /**
  * Is this bundled skill an e2e-only fixture (registered with `e2eOnly: true`)?
  * `loadLocalPromptCommands` consults this to keep the skill out of every
- * command list unless the runtime is under the e2e trace flag. Unknown /
+ * command list unless the runtime is under the e2e trace flag and the host
+ * opened the e2e test surfaces. Unknown /
  * non-bundled names return `false`. See `StockSkillSpec.e2eOnly`.
  */
 export function isBundledSkillE2eOnly(name: string): boolean {

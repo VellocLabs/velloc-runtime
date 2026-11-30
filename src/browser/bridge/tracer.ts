@@ -1,10 +1,12 @@
 /**
  * Opt-in bridge tracer for end-to-end tests: appends every request and response
- * to `globalThis.__NEXUS_BRIDGE_TRACE__`. Strictly an observer; enabled by
- * `?e2eTrace=1` or `globalThis.__NEXUS_E2E_TRACE__ === true`.
+ * to `globalThis.__NEXUS_BRIDGE_TRACE__`. Strictly an observer; installed only
+ * under `?e2eTrace=1` (or `globalThis.__NEXUS_E2E_TRACE__ === true`) when
+ * `areE2eTestSurfacesEnabled()` also holds.
  */
 
 import type {BrowserBridgeTransport} from './browserBridgeProtocol'
+import {areE2eTestSurfacesEnabled, isE2eTraceSwitchOn} from './e2eTestSurfaces'
 
 // Which path a guest → host request took. `direct` is the page's own C++
 // port (boot catalog calls, the binary-registry publish); `runtime` is
@@ -31,20 +33,16 @@ export interface BridgeTraceEvent {
 declare global {
   // eslint-disable-next-line no-var
   var __NEXUS_BRIDGE_TRACE__: BridgeTraceEvent[] | undefined
-  // eslint-disable-next-line no-var
-  var __NEXUS_E2E_TRACE__: boolean | undefined
 }
 
+/** The e2e trace switch alone; test surfaces also need `areE2eTestSurfacesEnabled()`. */
 export function isBridgeTraceEnabled(): boolean {
-  if (typeof globalThis !== 'undefined' && globalThis.__NEXUS_E2E_TRACE__) {
-    return true
-  }
-  try {
-    const search = globalThis.location?.search ?? ''
-    return new URLSearchParams(search).get('e2eTrace') === '1'
-  } catch {
-    return false
-  }
+  return isE2eTraceSwitchOn()
+}
+
+/** Whether the tracer installs: the trace switch and the host's test surfaces. */
+export function isBridgeTracerActive(): boolean {
+  return isE2eTraceSwitchOn() && areE2eTestSurfacesEnabled()
 }
 
 function buffer(): BridgeTraceEvent[] {
@@ -102,7 +100,7 @@ export function traceTransport<T extends BrowserBridgeTransport>(
  * boot-time calls on its raw port.
  */
 export function installRuntimeHostTracerIfEnabled(transport: BrowserBridgeTransport): void {
-  if (!isBridgeTraceEnabled()) return
+  if (!isBridgeTracerActive()) return
   buffer()
   traceTransport(transport, 'runtime')
 }
@@ -113,7 +111,7 @@ export function installRuntimeHostTracerIfEnabled(transport: BrowserBridgeTransp
 export function installBridgeTracerIfEnabled(transports: {
   direct: BrowserBridgeTransport
 }): void {
-  if (!isBridgeTraceEnabled()) return
+  if (!isBridgeTracerActive()) return
   // Mark the buffer exists so readers can distinguish "tracer off" from
   // "tracer on but no traffic yet".
   buffer()

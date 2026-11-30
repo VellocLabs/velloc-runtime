@@ -70,6 +70,8 @@ export type SessionPluginReloadInput = {
   reconcileMods: (plugins: PluginContributions['plugins']) => Promise<void>
   /** The plugins loaded at boot, whose hooks the first reload drops. */
   activePluginPaths: string[]
+  /** The host opened the e2e test surfaces (manifest `e2eTestSurfaces`). */
+  e2eTestSurfaces: boolean
 }
 
 /**
@@ -112,6 +114,7 @@ export function createPluginReload(input: SessionPluginReloadInput) {
     reportUnresolvedSkills,
     reportUnresolvedAgents,
     reconcileMods,
+    e2eTestSurfaces,
   } = input
   // Track the active plugin paths so a live reload can drop their hooks
   // before registering the new set.
@@ -200,6 +203,7 @@ export function createPluginReload(input: SessionPluginReloadInput) {
         // forward the same value the initial load used so a `/plugins`
         // reload doesn't accidentally widen the bundled-skill set.
         templateType,
+        e2eTestSurfaces,
       })).concat(hostedCommands(), mcpCommands())
     const reloadedAgents = withBuiltInAgents(
       resolvedOptions.agents
