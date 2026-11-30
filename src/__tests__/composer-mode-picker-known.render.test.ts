@@ -115,12 +115,14 @@ describe('AssistantUiThread wiring (source)', () => {
   )
 
   it('keys the thread content with threadContentKey', () => {
-    expect(src).toMatch(/<ToolCallDetailProvider\s+key=\{threadContentKey\(/)
+    expect(src).toMatch(
+      /<ToolCallDetailProvider\s+key=\{threadContentKey\(\s*state\.snapshot\?\.sessionId,\s*threadSessionId,?\s*\)\}/,
+    )
   })
 
   it('passes known from permissionStateKnown to the mode picker', () => {
     expect(src).toMatch(
-      /<PermissionModeProvider\s+value=\{[^<]*?known:\s*permissionStateKnown\(state\.snapshot\)/,
+      /<PermissionModeProvider\s+value=\{[\s\S]{0,600}?known:\s*permissionStateKnown\(state\.snapshot\)/,
     )
   })
 })
