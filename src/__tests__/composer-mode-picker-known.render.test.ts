@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
@@ -103,5 +105,22 @@ describe('threadContentKey', () => {
 
   it('falls back to a placeholder with neither id', () => {
     expect(threadContentKey(undefined, undefined)).toBe('pending')
+  })
+})
+
+describe('AssistantUiThread wiring (source)', () => {
+  const src = readFileSync(
+    join(__dirname, '..', 'browser', 'webview', 'AssistantUiThread.tsx'),
+    'utf8',
+  )
+
+  it('keys the thread content with threadContentKey', () => {
+    expect(src).toMatch(
+      /<ToolCallDetailProvider\s+key=\{threadContentKey\(state\.snapshot\?\.sessionId, threadSessionId\)\}/,
+    )
+  })
+
+  it('passes known from permissionStateKnown to the mode picker', () => {
+    expect(src).toMatch(/known: permissionStateKnown\(state\.snapshot\)/)
   })
 })
