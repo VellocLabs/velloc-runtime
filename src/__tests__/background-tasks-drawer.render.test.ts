@@ -1181,6 +1181,30 @@ describe('BackgroundTasksDrawer detail header (effort + no inner scrollbars)', (
     expect(document.querySelector('[data-testid="background-tasks-detail-effort"]')).toBeNull()
   })
 
+  it('names the serving member by its listed name when the route record has one', async () => {
+    const detail: NexusTaskDetail = {
+      entries: [],
+      info: { type: 'local_agent', model: 'free', servedBy: { provider: 'p', model: 'accounts/x/member-405', label: 'Member 405' } },
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({
+          rows: [{ ...runningRow(), type: 'local_agent' }],
+          focusSessionId: 'b-run',
+          loadTranscript: async () => detail,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="background-tasks-detail-model"]')).not.toBeNull(),
+    )
+    const t = createTranslate('en')
+    expect(document.querySelector('[data-testid="background-tasks-detail-model"]')!.textContent).toContain(
+      t('backgroundTasks.routedModel', { router: 'free', member: 'Member 405' }),
+    )
+  })
+
   it('shows the serving member when the record holds nothing else', async () => {
     const detail: NexusTaskDetail = {
       entries: [],

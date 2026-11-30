@@ -775,9 +775,9 @@ export function BackgroundTasksDrawer({
                         ? info.model && info.model !== info.servedBy.model
                           ? t('backgroundTasks.routedModel', {
                               router: info.model,
-                              member: info.servedBy.model,
+                              member: info.servedBy.label || info.servedBy.model,
                             })
-                          : info.servedBy.model
+                          : info.servedBy.label || info.servedBy.model
                         : info.model}
                     </span>
                   </div>
