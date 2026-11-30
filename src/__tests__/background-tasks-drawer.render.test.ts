@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react
 import { BackgroundTasksDrawer } from '../browser/webview/BackgroundTasksDrawer'
 import { formatStartStamp } from '../browser/webview/TaskRowMeta'
 import { I18nProvider } from '../browser/webview/i18n'
+import { createTranslate } from '../browser/webview/i18n/translate'
 import type {
   NexusTaskDetail,
   NexusTaskSummaryRow,
@@ -1121,6 +1122,109 @@ describe('BackgroundTasksDrawer detail header (effort + no inner scrollbars)', (
     )!
     expect(effort.textContent).toContain('Effort')
     expect(effort.textContent).toContain('high')
+  })
+
+  it('shows the route member and the tier that was sent once a routed reply came back', async () => {
+    const detail: NexusTaskDetail = {
+      entries: [{ role: 'assistant', text: 'done', tools: [] }],
+      info: {
+        type: 'local_agent',
+        model: 'free',
+        effort: 'medium',
+        servedBy: { provider: 'vendor.7b3d', model: 'member-lite', effort: 'max' },
+        task: 'x',
+      },
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({
+          rows: [{ ...runningRow(), type: 'local_agent' }],
+          focusSessionId: 'b-run',
+          loadTranscript: async () => detail,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="background-tasks-detail-model"]')).not.toBeNull(),
+    )
+    const t = createTranslate('en')
+    const model = document.querySelector<HTMLElement>('[data-testid="background-tasks-detail-model"]')!
+    expect(model.textContent).toContain(t('backgroundTasks.modelLabel'))
+    expect(model.textContent).toContain(
+      t('backgroundTasks.routedModel', { router: 'free', member: 'member-lite' }),
+    )
+    const effort = document.querySelector<HTMLElement>('[data-testid="background-tasks-detail-effort"]')!
+    expect(effort.textContent).toContain(t('backgroundTasks.effortLabel'))
+    expect(effort.textContent).toContain('max')
+    expect(effort.textContent).not.toContain('medium')
+  })
+
+  it('hides the configured effort when the routed request was sent with no tier', async () => {
+    const detail: NexusTaskDetail = {
+      entries: [],
+      info: { type: 'local_agent', model: 'free', effort: 'medium', servedBy: { provider: 'p', model: 'm' } },
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({
+          rows: [{ ...runningRow(), type: 'local_agent' }],
+          focusSessionId: 'b-run',
+          loadTranscript: async () => detail,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="background-tasks-detail-model"]')).not.toBeNull(),
+    )
+    expect(document.querySelector('[data-testid="background-tasks-detail-effort"]')).toBeNull()
+  })
+
+  it('names the serving member by its listed name when the route record has one', async () => {
+    const detail: NexusTaskDetail = {
+      entries: [],
+      info: { type: 'local_agent', model: 'free', servedBy: { provider: 'p', model: 'accounts/x/member-405', label: 'Member 405' } },
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({
+          rows: [{ ...runningRow(), type: 'local_agent' }],
+          focusSessionId: 'b-run',
+          loadTranscript: async () => detail,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="background-tasks-detail-model"]')).not.toBeNull(),
+    )
+    const t = createTranslate('en')
+    expect(document.querySelector('[data-testid="background-tasks-detail-model"]')!.textContent).toContain(
+      t('backgroundTasks.routedModel', { router: 'free', member: 'Member 405' }),
+    )
+  })
+
+  it('shows the serving member when the record holds nothing else', async () => {
+    const detail: NexusTaskDetail = {
+      entries: [],
+      info: { type: 'local_agent', servedBy: { provider: 'p', model: 'member-lite', effort: 'low' } },
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({
+          rows: [{ ...runningRow(), type: 'local_agent' }],
+          focusSessionId: 'b-run',
+          loadTranscript: async () => detail,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="background-tasks-detail-model"]')).not.toBeNull(),
+    )
+    expect(document.querySelector('[data-testid="background-tasks-detail-model"]')!.textContent).toContain('member-lite')
+    expect(document.querySelector('[data-testid="background-tasks-detail-effort"]')!.textContent).toContain('low')
   })
 
   it('omits the effort line when the run has no declared tier', async () => {

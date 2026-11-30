@@ -737,6 +737,7 @@ export function BackgroundTasksDrawer({
             {hasRunStats(detailRow?.stats) ||
             (info &&
             (info.model ||
+              info.servedBy ||
               info.effort ||
               info.task ||
               info.systemPrompt ||
@@ -764,23 +765,30 @@ export function BackgroundTasksDrawer({
                 />
                 {info ? (
                 <>
-                {info.model ? (
-                  <div>
+                {info.model || info.servedBy ? (
+                  <div data-testid="background-tasks-detail-model">
                     <span className="font-medium text-muted-foreground">
-                      Model:{' '}
+                      {t('backgroundTasks.modelLabel')}{' '}
                     </span>
                     <span className="break-words text-foreground/90">
-                      {info.model}
+                      {info.servedBy
+                        ? info.model && info.model !== info.servedBy.model
+                          ? t('backgroundTasks.routedModel', {
+                              router: info.model,
+                              member: info.servedBy.label || info.servedBy.model,
+                            })
+                          : info.servedBy.label || info.servedBy.model
+                        : info.model}
                     </span>
                   </div>
                 ) : null}
-                {info.effort ? (
+                {(info.servedBy ? info.servedBy.effort : info.effort) ? (
                   <div data-testid="background-tasks-detail-effort">
                     <span className="font-medium text-muted-foreground">
-                      Effort:{' '}
+                      {t('backgroundTasks.effortLabel')}{' '}
                     </span>
                     <span className="break-words text-foreground/90">
-                      {info.effort}
+                      {info.servedBy ? info.servedBy.effort : info.effort}
                     </span>
                   </div>
                 ) : null}

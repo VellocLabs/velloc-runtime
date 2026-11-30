@@ -227,6 +227,26 @@ describe('a sub-agent\'s file changes', () => {
   })
 })
 
+describe('a sub-agent run\'s serving route member', () => {
+  const via = { provider: 'vendor.7b3d', model: 'member-fast', effort: 'max' }
+
+  it('is taken from its stream, the latest routed reply winning, and kept when it finishes', () => {
+    const { registry, coord } = coordinator()
+    registry.registerLive('subagent-r', liveAgent('subagent-r', 'P1', 'a1') as never, 'a1')
+    const stream = (event: unknown) =>
+      coord.interceptEmit('subagent-r', { type: 'worker.stream', payload: { event } } as never)
+    stream({ type: 'stream_event', event: { type: 'message_start' } })
+    expect(registry.getLiveByType('subagent-r', 'local_agent')).not.toHaveProperty('servedBy')
+    stream({ type: 'stream_event', routedVia: { provider: 'other', model: 'm-1' } })
+    stream({ type: 'assistant', routedVia: via })
+    stream({ type: 'stream_event', event: { type: 'content_block_delta' } })
+    expect((registry.getLiveByType('subagent-r', 'local_agent') as { servedBy?: unknown }).servedBy).toEqual(via)
+    ;(coord as unknown as { finalizeSubAgentRun(id: string, s: string, sum: string): void })
+      .finalizeSubAgentRun('subagent-r', 'success', 'done')
+    expect((registry.getFinishedByType('subagent-r', 'local_agent') as { servedBy?: unknown }).servedBy).toEqual(via)
+  })
+})
+
 describe('a sub-agent run\'s tool calls and token usage', () => {
   const messages = () => [
     { type: 'assistant', message: { id: 'r1', content: [{ type: 'tool_use', id: 't1' }], usage: { input_tokens: 10, output_tokens: 2 } } },

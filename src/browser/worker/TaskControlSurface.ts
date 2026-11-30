@@ -1,5 +1,6 @@
 import { processFs, type RuntimeFs } from '../../utils/fs/runtimeFs'
 import type { BrowserConversationStorageBackend } from '../../sessions/sessionStore'
+import type { RoutedVia } from '../../models/drivers/providerRouter'
 import type {
   NexusTaskInfo,
   NexusTaskTranscriptEntry,
@@ -236,6 +237,7 @@ export class TaskControlSurface {
         type: 'local_agent',
         model: agent.effectiveModel,
         effort: agent.effort,
+        ...(agent.servedBy ? { servedBy: servedByInfo(agent.servedBy) } : {}),
         task: agent.prompt || undefined,
         systemPrompt: agent.systemPrompt || undefined,
         summary: extractFinalAssistantText(agent.messages) || undefined,
@@ -247,6 +249,7 @@ export class TaskControlSurface {
         type: 'local_agent',
         model: finishedAgent.effectiveModel,
         effort: finishedAgent.effort,
+        ...(finishedAgent.servedBy ? { servedBy: servedByInfo(finishedAgent.servedBy) } : {}),
         task: finishedAgent.prompt || undefined,
         systemPrompt: finishedAgent.systemPrompt || undefined,
         summary: finishedAgent.summary || undefined,
@@ -964,5 +967,15 @@ export class TaskControlSurface {
 
   private finishedRoutine(id: string): FinishedRoutineRecord | undefined {
     return this.taskRegistry.getFinishedByType(id, 'local_routine')
+  }
+}
+
+/** The detail view's part of a serving route member. */
+function servedByInfo(via: RoutedVia): NonNullable<NexusTaskInfo['servedBy']> {
+  return {
+    provider: via.provider,
+    model: via.model,
+    ...(via.label ? { label: via.label } : {}),
+    ...(via.effort ? { effort: via.effort } : {}),
   }
 }

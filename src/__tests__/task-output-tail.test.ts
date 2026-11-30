@@ -70,6 +70,40 @@ describe('readTaskOutputTail', () => {
   })
 })
 
+describe('TaskControlSurface.loadInfo for a routed sub-agent', () => {
+  function surfaceWith(agent: Record<string, unknown>) {
+    const registry = {
+      resolveNative: (id: string) => id,
+      getLiveByType: (id: string, type: string) => (id === 'a-1' && type === 'local_agent' ? agent : undefined),
+      getFinishedByType: () => undefined,
+    }
+    const none = {} as never
+    return new TaskControlSurface(registry as never, none, none, none, { get: () => undefined } as never, none, {
+      getFs: () => null as never,
+      getStorage: () => null,
+      dropSessionRouting: () => {},
+      scheduleSummary: () => {},
+    })
+  }
+  const run = { messages: [], prompt: 'go', effectiveModel: 'free', effort: 'medium' }
+
+  it('carries the configured model and effort before a routed reply', () => {
+    const info = surfaceWith(run).loadInfo('a-1')
+    expect(info).toMatchObject({ model: 'free', effort: 'medium' })
+    expect(info).not.toHaveProperty('servedBy')
+  })
+
+  it('adds the member that served it and the tier that was sent', () => {
+    const servedBy = { provider: 'vendor.7b3d', model: 'member-fast', label: 'Member Fast', tiers: ['low'], effort: 'max' }
+    expect(surfaceWith({ ...run, servedBy }).loadInfo('a-1')?.servedBy).toEqual({
+      provider: 'vendor.7b3d',
+      model: 'member-fast',
+      label: 'Member Fast',
+      effort: 'max',
+    })
+  })
+})
+
 describe('TaskControlSurface.loadInfoWithOutput', () => {
   function surfaceWith(fs: RuntimeFs) {
     const liveShell = {

@@ -1507,6 +1507,9 @@ export const en = {
   'backgroundTasks.commandLabel': 'Command',
   'backgroundTasks.promptLabel': 'Prompt',
   'backgroundTasks.taskLabel': 'Task',
+  'backgroundTasks.modelLabel': 'Model:',
+  'backgroundTasks.effortLabel': 'Effort:',
+  'backgroundTasks.routedModel': '{router} → {member}',
   'backgroundTasks.subAgentFallbackTitle': 'Sub-agent …{id}',
   // Sub-agent run usage (F-2). `{n}`, `{read}`, `{write}` are formatted numbers;
   // the *Label keys follow a short figure ("12 tools", "45k in").

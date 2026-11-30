@@ -238,6 +238,8 @@ export function routeCall(
       payload as BridgeModelRequestPayload & Record<string, unknown>
     const tier = tierForTarget(target.effort ?? thinkingTierOf(payload), listedTiers(target.provider, model))
     const extension = buildThinkingBodyExtension(target.provider, tier, payload.maxOutputTokens ?? 0, model)
+    // A leg built for a target the call has not moved to yet is not sent now.
+    if (target === call.target) call.sentTier = tier
     // The row takes media when any member does; this target may not.
     const stated = statedMediaSupport(target.provider, target.model)
     const omit = mediaOmittedFor(
@@ -339,6 +341,9 @@ export function routeCall(
         traceLine(`[providers] ${routerId}: provider.route was not applied after a failure (${answer.reason})`, { level: 'warn' })
       }
       return { kind: 'none' }
+    },
+    retiered(target, tier) {
+      if (target === call.target) call.sentTier = tier
     },
     sent(send) {
       recordRequest(logRowOf(routerId, rowModel, requestLogCallerOf(payload.requestContext), call, send), deps.logVia)

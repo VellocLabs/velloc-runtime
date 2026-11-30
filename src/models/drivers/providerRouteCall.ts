@@ -24,6 +24,8 @@ export type RouteCall = {
   lastFailure?: RouteFailure
   /** The target of the latest send. */
   target?: RouteTarget
+  /** The thinking tier the latest send to `target` carried. */
+  sentTier?: string
   /** The failed target the call last moved off, and that failure's verdict. */
   movedFrom?: NonNullable<RoutedVia['switchedFrom']>
   /** The session's context in tokens when the call began. */
@@ -112,7 +114,7 @@ export function routedViaOf(payload: object, previous?: RoutedVia): RoutedVia | 
   const call = calls.get(payload)
   const target = call?.target
   if (!call || !target) return undefined
-  const via: RoutedVia = { provider: target.provider, model: target.model }
+  const via: RoutedVia = { provider: target.provider, model: target.model, ...(call.sentTier ? { effort: call.sentTier } : {}) }
   if (call.movedFrom) return { ...via, switchedFrom: { ...call.movedFrom } }
   if (previous && !sameTarget(previous, target)) {
     return { ...via, switchedFrom: { provider: previous.provider, model: previous.model } }
