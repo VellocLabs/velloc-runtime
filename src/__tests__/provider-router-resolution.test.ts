@@ -1001,6 +1001,29 @@ describe('a call to a router provider', () => {
     expect(values.indexOf(events[0])).toBeLessThan(values.findIndex((v: any) => v?.type === 'assistant'))
   })
 
+  it('records on the reply the tier its request was sent with, as the target lists it', async () => {
+    const real = vi.mocked(findConfiguredModel).getMockImplementation()!
+    vi.mocked(findConfiguredModel).mockImplementation((provider, model) =>
+      provider === A && model === 'm-a' ? ({ availableThinkingTiers: ['low', 'high'] } as never) : real(provider, model))
+    try {
+      const { transport, opens } = rawHost({})
+      registerProviderRouter(ROUTER, testRouter([{ provider: A, model: 'm-a', effort: 'max' }]).router, { routesTo: '*' })
+      const values = await call(transport, config())
+      expect(bodyOf(opens[0]!)).toMatchObject({ tier: 'high' })
+      expect(values.find((v: any) => v?.type === 'stream_event').routedVia).toMatchObject({ provider: A, model: 'm-a', effort: 'high' })
+      expect(assistants(values).at(-1).routedVia).toMatchObject({ provider: A, model: 'm-a', effort: 'high' })
+    } finally {
+      vi.mocked(findConfiguredModel).mockImplementation(real)
+    }
+  })
+
+  it('records the tier of the send that served the reply, not one chosen for a send never made', async () => {
+    const { transport } = rawHost({ [A]: [cutAfter('half')] })
+    registerProviderRouter(ROUTER, testRouter([{ provider: A, model: 'm-a', effort: 'low' }, { provider: B, model: 'm-b', effort: 'high' }, undefined]).router, { routesTo: '*' })
+    const values = await call(transport, config())
+    expect(assistants(values).at(-1).routedVia).toMatchObject({ provider: B, model: 'm-b', effort: 'high' })
+  })
+
   it('records nothing for a provider that is no router', async () => {
     const { transport } = rawHost({})
     const all = await call(transport, config(), { ...params(), providerId: A, model: 'm-a' })

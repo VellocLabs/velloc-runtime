@@ -51,6 +51,7 @@ import {
   type TaskOriginLink,
 } from './taskProjection'
 import type { NexusAgentChangeSection } from '../bridge/protocol/ui'
+import { routedViaOfRow } from '../../models/drivers/providerRouter'
 import {
   byTurnStartDesc,
   toTurnDiffMeta,
@@ -570,6 +571,7 @@ export class SubAgentCoordinator {
       modelProviderId: rec.modelProviderId,
       effectiveModel: rec.effectiveModel,
       effort: rec.effort,
+      ...(rec.servedBy ? { servedBy: rec.servedBy } : {}),
       allowTools: rec.allowTools,
       disallowTools: rec.disallowTools,
       projectRoot: boundProjectRoot,
@@ -779,6 +781,7 @@ export class SubAgentCoordinator {
       modelProviderId: state.modelProviderId,
       effectiveModel: state.effectiveModel,
       effort: state.effort,
+      ...(state.servedBy ? { servedBy: state.servedBy } : {}),
       allowTools: state.allowTools,
       disallowTools: state.disallowTools,
       projectRoot: state.projectRoot,
@@ -878,6 +881,7 @@ export class SubAgentCoordinator {
       modelProviderId: run.modelProviderId,
       effectiveModel: run.effectiveModel,
       effort: run.effort,
+      ...(run.servedBy ? { servedBy: run.servedBy } : {}),
       allowTools: run.allowTools,
       disallowTools: run.disallowTools,
       projectRoot: run.projectRoot,
@@ -1088,6 +1092,8 @@ export class SubAgentCoordinator {
       const event = (message.payload as { event?: unknown })?.event
       if (event !== undefined) {
         subAgentState.messages.push(event)
+        const via = routedViaOfRow(event)
+        if (via) subAgentState.servedBy = via
         // Liveness (G5): record activity so TaskOutput/AgentList can show the
         // run is making progress (and how long since the last update).
         subAgentState.lastActivityAt = Date.now()

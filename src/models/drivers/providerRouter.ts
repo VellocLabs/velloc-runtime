@@ -91,7 +91,36 @@ export type RoutedVia = {
   label?: string
   tiers?: string[]
   defaultTier?: string
+  /** The thinking tier the reply's request was sent with; absent when it was sent with none. */
+  effort?: string
   switchedFrom?: { provider: string; model: string; reason?: ProviderConnectivityIssue['kind'] }
+}
+
+function isRouteTarget(value: unknown): value is { provider: string; model: string } {
+  const v = value as { provider?: unknown; model?: unknown } | null
+  return !!v && typeof v.provider === 'string' && typeof v.model === 'string'
+}
+
+/** The stored record of a reply row or stream event, when it is well formed; anything else reads as no route. */
+export function routedViaOfRow(row: unknown): RoutedVia | undefined {
+  const via = (row as { routedVia?: unknown } | null)?.routedVia
+  if (!isRouteTarget(via)) return undefined
+  const out: RoutedVia = { provider: via.provider, model: via.model }
+  const facts = via as { label?: unknown; tiers?: unknown; defaultTier?: unknown; effort?: unknown }
+  if (typeof facts.label === 'string' && facts.label) out.label = facts.label
+  if (Array.isArray(facts.tiers) && facts.tiers.every(tier => typeof tier === 'string')) out.tiers = facts.tiers as string[]
+  if (typeof facts.defaultTier === 'string' && facts.defaultTier) out.defaultTier = facts.defaultTier
+  if (typeof facts.effort === 'string' && facts.effort) out.effort = facts.effort
+  const from = (via as { switchedFrom?: unknown }).switchedFrom
+  if (isRouteTarget(from)) {
+    const reason = (from as { reason?: unknown }).reason
+    out.switchedFrom = {
+      provider: from.provider,
+      model: from.model,
+      ...(typeof reason === 'string' ? { reason: reason as NonNullable<RoutedVia['switchedFrom']>['reason'] } : {}),
+    }
+  }
+  return out
 }
 
 /** A started stream failed and the router chose another target: the call is

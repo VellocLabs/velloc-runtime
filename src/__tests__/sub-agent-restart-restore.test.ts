@@ -91,6 +91,14 @@ describe('subAgentTaskFile round-trips', () => {
     expect(record).toEqual(FINISHED)
   })
 
+  it('keeps the serving route member across a restart, and drops a malformed one', () => {
+    const servedBy = { provider: 'vendor.7b3d', model: 'member-fast', effort: 'max' }
+    const json = JSON.stringify(taskFileFromFinishedRecord({ ...FINISHED, servedBy }))
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(json)!, 9999).servedBy).toEqual(servedBy)
+    const bad = JSON.stringify({ ...taskFileFromFinishedRecord(FINISHED), servedBy: { provider: 1 } })
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(bad)!, 9999)).not.toHaveProperty('servedBy')
+  })
+
   it('rejects malformed files', () => {
     expect(parseSubAgentTaskFile('not json')).toBeNull()
     expect(parseSubAgentTaskFile('{}')).toBeNull()

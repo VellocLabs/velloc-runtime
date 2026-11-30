@@ -1,4 +1,5 @@
 import type { FinishedSubAgentRecord, SubAgentRunState } from './taskTypes'
+import { routedViaOfRow, type RoutedVia } from '../../models/drivers/providerRouter'
 
 /**
  * A background sub-agent's on-disk task record (`<projectDir>/<parent>/subagents/<subagent-…>/task.json`),
@@ -34,6 +35,7 @@ export type SubAgentTaskFile = {
   modelProviderId?: string
   effectiveModel?: string
   effort?: string
+  servedBy?: RoutedVia
   allowTools?: string[]
   disallowTools?: string[]
   projectRoot?: string
@@ -65,6 +67,7 @@ export function taskFileFromRunState(state: SubAgentRunState): SubAgentTaskFile 
     modelProviderId: state.modelProviderId,
     effectiveModel: state.effectiveModel,
     effort: state.effort,
+    servedBy: state.servedBy,
     allowTools: state.allowTools,
     disallowTools: state.disallowTools,
     projectRoot: state.projectRoot,
@@ -95,6 +98,7 @@ export function taskFileFromFinishedRecord(
     modelProviderId: record.modelProviderId,
     effectiveModel: record.effectiveModel,
     effort: record.effort,
+    servedBy: record.servedBy,
     allowTools: record.allowTools,
     disallowTools: record.disallowTools,
     projectRoot: record.projectRoot,
@@ -159,6 +163,7 @@ export function finishedRecordFromTaskFile(
     modelProviderId: file.modelProviderId,
     effectiveModel: file.effectiveModel,
     effort: file.effort,
+    servedBy: routedViaOfRow({ routedVia: file.servedBy }),
     allowTools: file.allowTools,
     disallowTools: file.disallowTools,
     projectRoot: file.projectRoot,

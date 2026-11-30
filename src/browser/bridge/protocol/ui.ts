@@ -389,6 +389,10 @@ export type NexusTaskInfo = {
    *  detail header next to the Model line. Absent when the run uses the
    *  model's catalog default tier. */
   effort?: string
+  /** For a routed sub-agent, after its first routed reply: the member that
+   *  served the latest reply and the tier its request was sent with (absent
+   *  when sent with none). Shown instead of the configured `effort`. */
+  servedBy?: { provider: string; model: string; label?: string; effort?: string }
   /** The directive (prompt) handed to the sub-agent, or the shell command. */
   task?: string
   /** For a 'local_fast' / 'local_fork' task: the system prompt sent with the

@@ -11,6 +11,7 @@ import type { getActiveSidechainStore } from '../../utils/sidechainTranscripts'
 import type { NexusTaskRunStats, NexusTaskTranscriptEntry } from '../bridge/protocol/ui'
 import type { HeadlessRunResult } from '../../routines/HeadlessRunner'
 import type { TurnFullDiff } from '../../utils/turnDiffs'
+import type { RoutedVia } from '../../models/drivers/providerRouter'
 import type {
   BackgroundShellRunState,
   FinishedBackgroundShellRecord,
@@ -65,6 +66,9 @@ export type SubAgentRunState = {
    *  view's "Effort" line: a tier-resolved spawn's declared tier, else the
    *  inherited parent tier. Display-only; never drives resume. */
   effort?: string
+  /** Who served the run's latest routed reply, and the tier its request was
+   *  sent with (F-27); absent before a routed reply. Display-only. */
+  servedBy?: RoutedVia
   allowTools?: string[]
   disallowTools?: string[]
   projectRoot?: string
@@ -191,6 +195,8 @@ export type FinishedSubAgentRecord = {
   effectiveModel?: string
   /** Display-only reasoning effort / thinking tier (see SubAgentRunState). */
   effort?: string
+  /** Display-only serving route member (see SubAgentRunState). */
+  servedBy?: RoutedVia
   allowTools?: string[]
   disallowTools?: string[]
   projectRoot?: string
