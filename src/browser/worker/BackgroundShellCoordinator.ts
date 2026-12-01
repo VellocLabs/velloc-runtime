@@ -954,6 +954,44 @@ export class BackgroundShellCoordinator {
     this.schedulePoll(run, 0)
   }
 
+  /**
+   * Contract: kill every running shell `spawnerSessionId` owns and record each
+   * as `stopped`, with no delivery; finished records stay readable. Used when
+   * a sub-agent run is stopped or fails, unlike `stopChildren` (parent close).
+   */
+  stopOwned(spawnerSessionId: string): void {
+    const owned = [...(this.registry.liveByType('local_bash') as IterableIterator<BackgroundShellRunState>)]
+      .filter(run => run.spawnerSessionId === spawnerSessionId)
+    for (const run of owned) {
+      this.killBestEffort(run.shellId)
+      this.released.add(run.shellId)
+      this.finalize(run.shellId, 'stopped', run.output || 'Stopped by request.')
+    }
+  }
+
+  /**
+   * Keep the normal poll cadence on every running shell `spawnerSessionId`
+   * owns until the returned release is called, so an end is seen within one
+   * poll interval rather than the safety interval.
+   */
+  holdPolling(spawnerSessionId: string): () => void {
+    const held = [...(this.registry.liveByType('local_bash') as IterableIterator<BackgroundShellRunState>)]
+      .filter(run => run.spawnerSessionId === spawnerSessionId)
+    for (const run of held) {
+      run.inlineWaiters = (run.inlineWaiters ?? 0) + 1
+      if (run.pollHandle !== null && !run.pollInFlight) {
+        clearTimeout(run.pollHandle)
+        this.schedulePoll(run, SHELL_POLL_INTERVAL_MS)
+      }
+    }
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      for (const run of held) run.inlineWaiters = Math.max(0, (run.inlineWaiters ?? 0) - 1)
+    }
+  }
+
   stopChildren(spawnerSessionId: string): void {
     for (const run of this.registry.liveByType('local_bash') as IterableIterator<BackgroundShellRunState>) {
       if (run.spawnerSessionId === spawnerSessionId) {

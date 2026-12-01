@@ -1413,7 +1413,8 @@ export class SharedWorkerSessionManager {
         const taken = this.taskDelivery.drain(sessionId, () => true)
         return taken.length > 0 ? formatTaskNotifications(taken) : null
       },
-      stopOwnedShells: sessionId => this.shells.stopChildren(sessionId),
+      stopOwnedShells: sessionId => this.shells.stopOwned(sessionId),
+      holdShellPolling: sessionId => this.shells.holdPolling(sessionId),
     })
     this.taskControl = new TaskControlSurface(
       this.taskRegistry,

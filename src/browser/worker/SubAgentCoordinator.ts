@@ -178,6 +178,9 @@ export interface SubAgentHost {
   takeTaskNotifications?(sessionId: string): string | null
   /** Kill the background shells the session owns (a stopped run). */
   stopOwnedShells?(sessionId: string): void
+  /** Poll the session's running shells at the normal cadence until the
+   *  returned release is called. */
+  holdShellPolling?(sessionId: string): () => void
 }
 
 /** Install one runtime's process-global singletons. No-op without a snapshot. */
@@ -710,10 +713,12 @@ export class SubAgentCoordinator {
     this.restoreOwnerGlobals(state)
     state.awaitingShells = running()
     this.host.scheduleSummary()
+    const releasePolling = this.host.holdShellPolling?.(sessionId)
     await new Promise<void>(resolve => {
       const done = (): void => {
         if (this.shellWaits.get(sessionId) === done) this.shellWaits.delete(sessionId)
         signal.removeEventListener('abort', done)
+        releasePolling?.()
         resolve()
       }
       this.shellWaits.set(sessionId, done)

@@ -129,7 +129,8 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
       const taken = delivery.drain(id, () => true)
       return taken.length > 0 ? taken.map(r => `${r.type}:${r.taskId}:${r.status}`).join('\n') : null
     },
-    stopOwnedShells: (id: string) => shellCoord.stopChildren(id),
+    stopOwnedShells: (id: string) => shellCoord.stopOwned(id),
+    holdShellPolling: (id: string) => shellCoord.holdPolling(id),
   }
   subAgents = new SubAgentCoordinator(
     registry as never,
@@ -264,9 +265,26 @@ describe('a sub-agent whose turn ends with background shells still running', () 
     expect(h.subAgents.stopRun(h.subAgentId).status).toBe('stopped')
     expect(h.shells.killed.sort()).toEqual(['s1', 's2'])
     expect(h.shellCoord.runningCount(h.subAgentId)).toBe(0)
+    expect(h.shellCoord.getSnapshot('s1')?.status, 'a stopped shell keeps its record').toBe('stopped')
     await new Promise(r => setTimeout(r, 0))
     expect(h.turns).toHaveLength(1)
     expect(h.parentTurns).toEqual([])
+  })
+
+  it('polls its running shells at the normal cadence while it waits, and stops after', async () => {
+    const h = harness()
+    await vi.waitFor(() => expect(h.turns).toHaveLength(1))
+    h.shellOf('s1')
+    const waiters = () =>
+      (h.shellCoord as unknown as { registry: TaskRegistry }).registry
+        .getLiveByType('s1', 'local_bash') as { inlineWaiters?: number } | undefined
+    expect(waiters()?.inlineWaiters ?? 0).toBe(0)
+    await h.endTurn()
+    expect(waiters()?.inlineWaiters).toBe(1)
+    await h.endShell('s1')
+    await vi.waitFor(() => expect(h.turns).toHaveLength(2))
+    await h.endTurn()
+    expect(h.parentTurns).toEqual([`local_agent:${h.taskId().taskId}:success`])
   })
 
   it('stops its shells instead of waiting when the turn failed', async () => {
