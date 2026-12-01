@@ -603,6 +603,19 @@ function classifyPlatformIssue(value: unknown): PlatformIssue | null {
     }
   }
 
+  // The host bridge dropped the request (its port was replaced or closed): a
+  // local link failure, sent again like a reset socket. Scoped to the request,
+  // since it says nothing about the provider's health.
+  if (/\btransport_disposed\b/.test(text)) {
+    return {
+      ...kindDefaultFields('network'),
+      scope: 'request',
+      detail,
+      status,
+      retryAfterMs,
+    }
+  }
+
   if (
     status === 408 ||
     status === 409 ||
