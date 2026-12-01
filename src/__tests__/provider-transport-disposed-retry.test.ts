@@ -36,4 +36,15 @@ describe('a model request the host bridge dropped', () => {
   it('a provider refusal that only mentions a transport stays unclassified', () => {
     expect(classifyProviderConnectivityIssue(new ProviderApiError('provider_error: unknown transport mode'))).toBeNull()
   })
+
+  it('a provider answer that echoes the code keeps its own verdict', () => {
+    const refused = classifyProviderConnectivityIssue(
+      new ProviderApiError('invalid request: messages[3] mentions transport_disposed: in its text', { httpStatus: 400 }),
+    )
+    expect(refused).toMatchObject({ kind: 'configuration', retryable: false })
+    const failed = classifyProviderConnectivityIssue(
+      new ProviderApiError('transport_disposed: echoed by an upstream proxy', { httpStatus: 502 }),
+    )
+    expect(failed).toMatchObject({ kind: 'service', scope: 'provider' })
+  })
 })
