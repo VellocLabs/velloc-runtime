@@ -1409,6 +1409,7 @@ export class SharedWorkerSessionManager {
         modSlotFor(record.spawnerSessionId)?.agentComplete?.(agentCompletionOf(record))
       },
       agentChangesChanged: ownerSessionId => this.publishAgentChanges(ownerSessionId),
+      runningShellCount: sessionId => this.shells.runningCount(sessionId),
       runningShellTaskIds: sessionId => this.shells.runningTaskIds(sessionId),
       hasTaskNotifications: sessionId => this.taskDelivery.hasPending(sessionId),
       takeTaskNotifications: sessionId => {
@@ -2750,6 +2751,7 @@ export class SharedWorkerSessionManager {
     result: NexusTaskDeliveryResult,
   ): void {
     this.taskDelivery.enqueue(spawnerSessionId, result)
+    this.subAgents?.taskResultQueued(spawnerSessionId)
   }
 
   private maybeFlushTaskResults(spawnerSessionId: string): void {

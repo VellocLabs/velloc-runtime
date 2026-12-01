@@ -171,8 +171,10 @@ export interface SubAgentHost {
   subAgentFinished?(record: FinishedSubAgentRecord): void
   /** The file changes of a sub-agent owned by `ownerSessionId` changed. */
   agentChangesChanged?(ownerSessionId: string): void
+  /** Running background shells the session owns. Absent = none are tracked. */
+  runningShellCount?(sessionId: string): number
   /** Public task ids of the background shells the session owns that are
-   *  still running. Absent = none are tracked. */
+   *  still running. */
   runningShellTaskIds?(sessionId: string): string[]
   /** Whether a task result is queued for the session. */
   hasTaskNotifications?(sessionId: string): boolean
@@ -692,9 +694,8 @@ export class SubAgentCoordinator {
         state,
       )
       while (terminal.status === 'success' && !abort.signal.aborted) {
-        const running = this.host.runningShellTaskIds?.(sessionId) ?? []
-        if (running.length === 0 && !this.host.hasTaskNotifications?.(sessionId)) break
-        this.reportTurn(state, terminal.summary, running)
+        if (this.runningShells(sessionId) === 0 && !this.host.hasTaskNotifications?.(sessionId)) break
+        this.reportTurn(state, terminal.summary, this.host.runningShellTaskIds?.(sessionId) ?? [])
         if (!(await this.awaitShellResult(sessionId, state, abort.signal))) break
         const prompt = this.host.takeTaskNotifications?.(sessionId) ?? null
         if (!prompt) break
@@ -709,11 +710,13 @@ export class SubAgentCoordinator {
    * Contract: deliver an interim report of a turn that ended while the run
    * still has work coming — background shells running (`runningShells`, public
    * ids) or shell results not yet read. The parent's globals go back in place
-   * first, since the report may start a parent turn. (F-2)
+   * first, since the report may start a parent turn. A run whose result is
+   * held for a waiter sends none: the waiter reads only how it ends. (F-2)
    */
   private reportTurn(state: SubAgentRunState, summary: string, runningShells: string[]): void {
     this.restoreOwnerGlobals(state)
     state.reports = (state.reports ?? 0) + 1
+    if (this.holds.has(state.sessionId)) return
     this.host.deliverTaskResult(state.spawnerSessionId, {
       type: 'local_agent',
       taskId: state.taskId,
@@ -739,10 +742,9 @@ export class SubAgentCoordinator {
     signal: AbortSignal,
   ): Promise<boolean> {
     const ready = (): boolean =>
-      (this.host.hasTaskNotifications?.(sessionId) ?? false) ||
-      (this.host.runningShellTaskIds?.(sessionId) ?? []).length === 0
+      (this.host.hasTaskNotifications?.(sessionId) ?? false) || this.runningShells(sessionId) === 0
     if (ready()) return !signal.aborted
-    state.awaitingShells = this.host.runningShellTaskIds?.(sessionId).length ?? 0
+    state.awaitingShells = this.runningShells(sessionId)
     this.host.scheduleSummary()
     const releasePolling = this.host.holdShellPolling?.(sessionId)
     await new Promise<void>(resolve => {
@@ -774,14 +776,24 @@ export class SubAgentCoordinator {
     this.shellWaits.get(sessionId)?.()
   }
 
+  /** A task result was queued for `sessionId`: wake it if it is between turns. */
+  taskResultQueued(sessionId: string): void {
+    this.shellWaits.get(sessionId)?.()
+  }
+
+  private runningShells(sessionId: string): number {
+    return this.host.runningShellCount?.(sessionId) ?? 0
+  }
+
   /**
    * Contract: a run that ends kills its running shells (each kept as a
-   * `stopped` record) and hands any shell result still queued for it to its
-   * parent, so nothing is lost with the session.
+   * `stopped` record) and, unless its parent is going away with it, hands any
+   * result still queued for it to the parent, so nothing is lost with the
+   * session.
    */
-  private releaseShells(sessionId: string, spawnerSessionId: string): void {
-    if ((this.host.runningShellTaskIds?.(sessionId) ?? []).length > 0) this.host.stopOwnedShells?.(sessionId)
-    this.host.handOverTaskResults?.(sessionId, spawnerSessionId)
+  private releaseShells(sessionId: string, spawnerSessionId: string, handOver: boolean): void {
+    if (this.runningShells(sessionId) > 0) this.host.stopOwnedShells?.(sessionId)
+    if (handOver) this.host.handOverTaskResults?.(sessionId, spawnerSessionId)
   }
 
   /** A live run's results stay queued for its own follow-up turn. */
@@ -879,7 +891,7 @@ export class SubAgentCoordinator {
   ): void {
     const state = this.agentTask(sessionId)
     if (!state) return
-    this.releaseShells(sessionId, state.spawnerSessionId)
+    this.releaseShells(sessionId, state.spawnerSessionId, true)
     this.registry.deleteLive(sessionId)
     this.aborts.delete(sessionId)
     // Restore the owner runtime's process globals BEFORE `recordFinishedSubAgent`
@@ -1029,7 +1041,7 @@ export class SubAgentCoordinator {
     // installed as the global and the parent's next read hangs on a dropped
     // bridge response — the same deadlock TaskOutput(block) hit.
     this.restoreOwnerGlobals(run)
-    this.releaseShells(nativeId, run.spawnerSessionId)
+    this.releaseShells(nativeId, run.spawnerSessionId, true)
     // Prevent an immediate resume from reusing this session id until native
     // teardown and worktree cleanup have both settled.
     const teardown = this.teardown(nativeId)
@@ -1049,7 +1061,8 @@ export class SubAgentCoordinator {
    * Forcefully tear down an in-flight background sub-agent —
    * abort (interrupt the worker), fire the C++ `session_deleted` cascade (tab
    * cleanup), and reap all bookkeeping. Unlike `finalizeSubAgentRun`, it does
-   * NOT deliver a result (used when the parent is going away). Idempotent: the
+   * NOT deliver a result or hand queued results over (used when the parent is
+   * going away). Idempotent: the
    * run-state delete makes a later `finalizeSubAgentRun`/emit a no-op.
    */
   async teardown(sessionId: string): Promise<void> {
@@ -1058,7 +1071,7 @@ export class SubAgentCoordinator {
     const state = this.agentTask(sessionId)
     this.aborts.get(sessionId)?.abort()
     this.aborts.delete(sessionId)
-    if (state) this.releaseShells(sessionId, state.spawnerSessionId)
+    if (state) this.releaseShells(sessionId, state.spawnerSessionId, false)
     this.registry.deleteLive(sessionId)
     // Finalize and stopRun both restore the owner runtime's
     // process globals — but this path (the parent-close cascade) did NOT,

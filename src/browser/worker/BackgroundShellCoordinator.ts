@@ -874,9 +874,12 @@ export class BackgroundShellCoordinator {
   /** Public task ids of the background shells `spawnerSessionId` owns that are still running. */
   runningTaskIds(spawnerSessionId: string): string[] {
     if (this.runningCount(spawnerSessionId) === 0) return []
+    return this.ownedRunning(spawnerSessionId).map(run => run.taskId)
+  }
+
+  private ownedRunning(spawnerSessionId: string): BackgroundShellRunState[] {
     return [...(this.registry.liveByType('local_bash') as IterableIterator<BackgroundShellRunState>)]
       .filter(run => run.spawnerSessionId === spawnerSessionId)
-      .map(run => run.taskId)
   }
 
   getSnapshot(shellId: string): SubAgentSnapshot | null {
@@ -968,9 +971,7 @@ export class BackgroundShellCoordinator {
    * a sub-agent run is stopped or fails, unlike `stopChildren` (parent close).
    */
   stopOwned(spawnerSessionId: string): void {
-    const owned = [...(this.registry.liveByType('local_bash') as IterableIterator<BackgroundShellRunState>)]
-      .filter(run => run.spawnerSessionId === spawnerSessionId)
-    for (const run of owned) {
+    for (const run of this.ownedRunning(spawnerSessionId)) {
       this.killBestEffort(run.shellId)
       this.released.add(run.shellId)
       this.finalize(run.shellId, 'stopped', run.output || 'Stopped by request.')
@@ -983,8 +984,7 @@ export class BackgroundShellCoordinator {
    * poll interval rather than the safety interval.
    */
   holdPolling(spawnerSessionId: string): () => void {
-    const held = [...(this.registry.liveByType('local_bash') as IterableIterator<BackgroundShellRunState>)]
-      .filter(run => run.spawnerSessionId === spawnerSessionId)
+    const held = this.ownedRunning(spawnerSessionId)
     for (const run of held) {
       run.inlineWaiters = (run.inlineWaiters ?? 0) + 1
       if (run.pollHandle !== null && !run.pollInFlight) {

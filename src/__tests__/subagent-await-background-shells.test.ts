@@ -87,7 +87,10 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
 
   const shellCoord = new BackgroundShellCoordinator(registry, shells.bridge, {
     scheduleSummary: () => {},
-    deliverResult: (owner, result) => delivery.enqueue(owner, result),
+    deliverResult: (owner, result) => {
+      delivery.enqueue(owner, result)
+      subAgents?.taskResultQueued(owner)
+    },
     dropPendingResult: () => false,
     getOutputPath: (_owner, _task, provided) => provided ?? null,
     evictFinishedOverCap: () => {},
@@ -127,17 +130,21 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
       delivery.dropParent(id)
     },
     disposeManagedSession: async () => {},
-    deliverTaskResult: (owner: string, result: NexusTaskDeliveryResult) => delivery.enqueue(owner, result),
+    deliverTaskResult: (owner: string, result: NexusTaskDeliveryResult) => {
+      delivery.enqueue(owner, result)
+      subAgents?.taskResultQueued(owner)
+    },
     routeBridgeRequest: () => {},
     scheduleSummary: () => {},
     persistSubAgentTaskFile: () => {},
     getSnapshot: () => null,
     stop: () => {},
+    runningShellCount: (id: string) => shellCoord.runningCount(id),
     runningShellTaskIds: (id: string) => shellCoord.runningTaskIds(id),
-    hasTaskNotifications: (id: string) => delivery.hasPending(id),
     handOverTaskResults: (from: string, to: string) => {
       for (const r of delivery.drain(from, () => true)) delivery.enqueue(to, r)
     },
+    hasTaskNotifications: (id: string) => delivery.hasPending(id),
     takeTaskNotifications: (id: string) => {
       const taken = delivery.drain(id, () => true)
       return taken.length > 0 ? taken.map(line).join('\n') : null
@@ -303,14 +310,41 @@ describe('a sub-agent whose turn ends with background shells still running', () 
     expect(h.delivery.hasPending(h.subAgentId)).toBe(false)
   })
 
-  it('hands a result it never read to the parent when torn down with its parent', async () => {
+  it('drops what it never read when torn down with its parent, starting no turn there', async () => {
     const h = harness()
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('s1')
     await h.endShell('s1')
     await h.subAgents.teardown(h.subAgentId)
-    expect(h.parentTurns).toEqual(['local_bash:b-s1:success'])
+    expect(h.parentTurns).toEqual([])
     expect(processFs()).toBe(h.ownerFs)
+  })
+
+  it('sends no interim report while a waiter holds its result', async () => {
+    const h = harness()
+    await vi.waitFor(() => expect(h.turns).toHaveLength(1))
+    expect(h.subAgents.holdResult(h.subAgentId)).toBe(true)
+    h.shellOf('s1')
+    await h.endTurn()
+    expect(h.parentTurns).toEqual([])
+    await h.endShell('s1')
+    await vi.waitFor(() => expect(h.turns).toHaveLength(2))
+    await h.endTurn()
+    expect(h.parentTurns, 'the final result is withheld for the waiter').toEqual([])
+    h.subAgents.releaseResult(h.subAgentId, true)
+    expect(h.parentTurns).toEqual([])
+  })
+
+  it('is woken by a result that is not its own shell, while a shell still runs', async () => {
+    const h = harness()
+    await vi.waitFor(() => expect(h.turns).toHaveLength(1))
+    h.shellOf('server')
+    await h.endTurn()
+    expect(h.live()?.awaitingShells).toBe(1)
+    ;(h.subAgents as unknown as { host: { deliverTaskResult(o: string, r: NexusTaskDeliveryResult): void } }).host
+      .deliverTaskResult(h.subAgentId, { type: 'local_plugin', taskId: 'p-1', description: 'lint', plugin: 'x', status: 'success', summary: 'ok' })
+    await vi.waitFor(() => expect(h.turns).toHaveLength(2))
+    expect(h.turns[1]!.prompt).toBe('local_plugin:p-1:success')
   })
 
   it('polls its running shells at the normal cadence between turns, and stops after', async () => {
