@@ -681,6 +681,40 @@ describe('BackgroundTasksDrawer bash detail parameters', () => {
     expect(text).toContain('Command')
   })
 
+  it('an explicit background start reads as a started-in-background label, not a tool argument', async () => {
+    const detail: NexusTaskDetail = {
+      entries: null,
+      info: {
+        type: 'local_bash',
+        task: 'npm run dev',
+        outputFilePath: 'C:/proj/.velloc/tasks/b-run.output',
+        outputText: '',
+        shellParams: { unbounded: true, backgroundMode: 'explicit' },
+      },
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({
+          rows: [{ ...runningRow(), status: 'error', finishedAt: NOW - 1_000 }],
+          focusSessionId: 'b-run',
+          loadTranscript: async () => detail,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(
+        document.querySelector(
+          '[data-testid="background-tasks-detail-params"]',
+        ),
+      ).not.toBeNull(),
+    )
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('started in the background on request')
+    expect(text).not.toContain('timeout: 0')
+    expect(text).not.toContain('run_in_background')
+  })
+
   it('an auto-backgrounded command surfaces its timeout as "none — runs to completion", not a duration', async () => {
     // Regression for the 10-minute hard-kill fix: an auto-backgrounded command
     // runs uncapped (no wall-clock kill), so the detail must show it has NO

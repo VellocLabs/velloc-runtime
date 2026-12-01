@@ -61,6 +61,7 @@ import {
   buildBackgroundShellRunningResult,
   buildForegroundShellResult,
   getBackgroundShellOutputPath,
+  isShellBackgroundRequest,
   resolveExplicitBackgroundShellArgs,
   resolveForcedBackgroundShellArgs,
   shellSleepGuard,
@@ -231,7 +232,7 @@ function buildHostTool(
     // Sleep guard (spec 2-6-4 / 2-7-4): block standalone/leading
     // `sleep N` (Bash) or `Start-Sleep N` / `sleep N` (PowerShell) (N≥2)
     // unless explicitly backgrounded. The model should use
-    // `run_in_background: true` or the Sleep tool instead.
+    // `timeout: 0` or the Sleep tool instead.
     ...(definition.name === SHELL_TOOL_ID ||
     definition.name === PWSH_TOOL_ID
       ? {
@@ -304,8 +305,7 @@ function buildHostTool(
       const hostOnlyShell = !!shellSpawner && !shellSpawner.canSpawn()
       const shellController =
         isShellTool && !hostOnlyShell ? getSubAgentController() : null
-      const modelWantsBackground =
-        ((input ?? {}) as Record<string, unknown>).run_in_background === true
+      const modelWantsBackground = isShellBackgroundRequest(input)
       const useForegroundMiddleLayer =
         isShellTool && !!shellController && !modelWantsBackground
       // `resolveForcedBackgroundShellArgs` owns the forced-background timeouts.
@@ -336,9 +336,11 @@ function buildHostTool(
           : inputWithoutDisplay
       let foregroundBudgetMs = SHELL_DEFAULT_TIMEOUT_MS
       if (hostOnlyShell) {
-        // No worker registry to own a background child: run it in the foreground.
+        // No worker registry to own a background child: run it in the foreground,
+        // where a background request's `timeout: 0` means the host default.
         const { run_in_background: _droppedBackground, ...foreground } =
           (effectiveInput ?? {}) as Record<string, unknown>
+        if (foreground.timeout === 0) delete foreground.timeout
         effectiveInput = foreground
       } else if (useForegroundMiddleLayer) {
         const resolved = resolveForcedBackgroundShellArgs(effectiveInput)
@@ -353,6 +355,15 @@ function buildHostTool(
         effectiveInput = resolveExplicitBackgroundShellArgs(
           effectiveInput,
         ).effectiveInput
+      } else if (
+        isShellTool &&
+        !shellController &&
+        (effectiveInput as Record<string, unknown> | undefined)?.timeout === 0
+      ) {
+        // No controller to own a background child: `timeout: 0` means the host default.
+        const { timeout: _droppedTimeout, ...foreground } =
+          effectiveInput as Record<string, unknown>
+        effectiveInput = foreground
       }
 
       const hostRef = context.options.cwd
@@ -526,7 +537,7 @@ function buildHostTool(
           // is the args actually dispatched to C++, so its `timeout` is the real
           // host kill-ceiling. Both background paths are now uncapped (the
           // no-timeout-cap sentinel): a forced/auto detach AND an explicit
-          // `run_in_background: true`. The only finite cap left is a leading
+          // background request. The only finite cap left is a leading
           // `sleep`/`Start-Sleep` on the forced path, which keeps its timeout.
           const effTimeout = (effectiveInput as Record<string, unknown> | undefined)
             ?.timeout

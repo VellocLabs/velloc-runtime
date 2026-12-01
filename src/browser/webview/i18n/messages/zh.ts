@@ -1440,6 +1440,7 @@ export const zh: Messages = {
   'backgroundTasks.timeoutHostKill': '{duration}（宿主强制终止）',
   'backgroundTasks.backgroundLabel': '后台',
   'backgroundTasks.backgroundAuto': '超出前台时限后自动转入后台',
+  'backgroundTasks.backgroundExplicit': '按请求在后台启动',
   'backgroundTasks.descriptionLabel': '说明',
   'backgroundTasks.sourceLabel': '来源',
   'backgroundTasks.jsSourceHeader': 'JS 源码',
@@ -1508,7 +1509,7 @@ export const zh: Messages = {
   'backgroundTasks.loadingTranscript': '正在加载对话记录…',
   'backgroundTasks.noMessages': '这个子智能体没有可显示的消息。',
   'backgroundTasks.emptyState':
-    '暂无后台任务。用 Agent 的后台模式启动一个子智能体，或用 run_in_background 运行一条 shell 命令，任务就会出现在这里。',
+    '暂无后台任务。用 Agent 的后台模式启动一个子智能体，或用 timeout: 0 运行一条 shell 命令，任务就会出现在这里。',
   'backgroundTasks.resumeTitle': '继续“{description}”',
   'backgroundTasks.resumeHint': '子智能体会保留之前的上下文继续运行。请输入后续指令。',
   'backgroundTasks.openInDrawer': '在后台任务中打开',

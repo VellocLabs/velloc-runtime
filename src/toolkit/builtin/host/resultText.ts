@@ -271,7 +271,7 @@ function execError(code: string, p: HostErrorParams): string | undefined {
   }
   if (code === 'background_unsupported') {
     return (
-      'run_in_background is not served by the host: the runtime starts ' +
+      'A background start is not served by the host: the runtime starts ' +
       'background commands itself. Run the command in the foreground, or retry ' +
       'from a runtime that owns background shells.'
     )

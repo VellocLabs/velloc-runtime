@@ -1461,6 +1461,7 @@ export const es: Messages = {
   'backgroundTasks.backgroundLabel': 'Segundo plano',
   'backgroundTasks.backgroundAuto':
     'separado automáticamente al superar el margen de primer plano',
+  'backgroundTasks.backgroundExplicit': 'iniciado en segundo plano a petición',
   'backgroundTasks.descriptionLabel': 'Descripción',
   'backgroundTasks.sourceLabel': 'Fuente',
   'backgroundTasks.jsSourceHeader': 'Fuente JS',
@@ -1530,7 +1531,7 @@ export const es: Messages = {
   'backgroundTasks.loadingTranscript': 'Cargando la transcripción…',
   'backgroundTasks.noMessages': 'No hay mensajes que mostrar para este subagente.',
   'backgroundTasks.emptyState':
-    'No hay tareas en segundo plano. Lance un subagente con el modo en segundo plano de Agent, o un comando de shell con run_in_background, y aparecerá aquí.',
+    'No hay tareas en segundo plano. Lance un subagente con el modo en segundo plano de Agent, o un comando de shell con timeout: 0, y aparecerá aquí.',
   'backgroundTasks.resumeTitle': 'Reanudar «{description}»',
   'backgroundTasks.resumeHint':
     'El subagente se reanuda conservando su contexto anterior. Escriba una instrucción de seguimiento.',

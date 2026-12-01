@@ -1496,6 +1496,7 @@ export const en = {
   'backgroundTasks.backgroundLabel': 'Background',
   'backgroundTasks.backgroundAuto':
     'auto-detached past the foreground budget',
+  'backgroundTasks.backgroundExplicit': 'started in the background on request',
   'backgroundTasks.descriptionLabel': 'Description',
   'backgroundTasks.sourceLabel': 'Source',
   'backgroundTasks.jsSourceHeader': 'JS source',
@@ -1575,10 +1576,10 @@ export const en = {
   'backgroundTasks.subAgentResults': 'Background sub-agent results',
   'backgroundTasks.loadingTranscript': 'Loading transcript…',
   'backgroundTasks.noMessages': 'No messages to show for this sub-agent.',
-  // `Agent` is the tool name and `run_in_background` its parameter — protocol,
+  // `Agent` is a tool name and `timeout: 0` a shell tool argument — protocol,
   // so both stay English in every locale (G-1).
   'backgroundTasks.emptyState':
-    'No background tasks. Launch a sub-agent with Agent background mode or a shell command with run_in_background and it will appear here.',
+    'No background tasks. Launch a sub-agent with Agent background mode or a shell command with timeout: 0 and it will appear here.',
   'backgroundTasks.resumeTitle': 'Resume “{description}”',
   'backgroundTasks.resumeHint':
     'The sub-agent resumes with its prior context preserved. Enter a follow-up directive.',

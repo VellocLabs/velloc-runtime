@@ -125,8 +125,7 @@ function ShellParamsBlock({
       value:
         params.backgroundMode === 'auto'
           ? t('backgroundTasks.backgroundAuto')
-          // A literal flag name the user passes to the tool — protocol.
-          : 'run_in_background',
+          : t('backgroundTasks.backgroundExplicit'),
     })
   }
   if (params.cwd) {

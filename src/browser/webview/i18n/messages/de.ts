@@ -1459,6 +1459,7 @@ export const de: Messages = {
   'backgroundTasks.backgroundLabel': 'Hintergrund',
   'backgroundTasks.backgroundAuto':
     'automatisch abgekoppelt, nachdem das Vordergrund-Budget überschritten war',
+  'backgroundTasks.backgroundExplicit': 'auf Anfrage im Hintergrund gestartet',
   'backgroundTasks.descriptionLabel': 'Beschreibung',
   'backgroundTasks.sourceLabel': 'Quelle',
   'backgroundTasks.jsSourceHeader': 'JS-Quelltext',
@@ -1527,7 +1528,7 @@ export const de: Messages = {
   'backgroundTasks.loadingTranscript': 'Verlauf wird geladen…',
   'backgroundTasks.noMessages': 'Für diesen Sub-Agenten gibt es keine Nachrichten.',
   'backgroundTasks.emptyState':
-    'Keine Hintergrundaufgaben. Starte einen Sub-Agenten mit dem Hintergrundmodus von Agent oder einen Shell-Befehl mit run_in_background, dann erscheint er hier.',
+    'Keine Hintergrundaufgaben. Starte einen Sub-Agenten mit dem Hintergrundmodus von Agent oder einen Shell-Befehl mit timeout: 0, dann erscheint er hier.',
   'backgroundTasks.resumeTitle': '„{description}“ fortsetzen',
   'backgroundTasks.resumeHint':
     'Der Sub-Agent setzt mit seinem bisherigen Kontext fort. Gib eine Folgeanweisung ein.',

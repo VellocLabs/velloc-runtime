@@ -87,7 +87,7 @@ export function extractBackgroundShellArgsPreview(
   options: { includeForeground?: boolean } = {},
 ): BackgroundShellArgsPreview | null {
   const obj = asRecord(source)
-  const isExplicitBackground = obj?.run_in_background === true
+  const isExplicitBackground = obj?.timeout === 0 || obj?.run_in_background === true
   if (!obj || (!isExplicitBackground && !options.includeForeground)) {
     return null
   }

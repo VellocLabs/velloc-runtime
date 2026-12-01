@@ -129,7 +129,8 @@ export function isBackgroundShellRequest(
   args: unknown,
 ): boolean {
   if (!isBackgroundShellTool(toolName)) return false;
-  return asRecord(args).run_in_background === true;
+  const obj = asRecord(args);
+  return obj.timeout === 0 || obj.run_in_background === true;
 }
 
 /**

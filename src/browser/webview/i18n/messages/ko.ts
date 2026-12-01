@@ -1444,6 +1444,7 @@ export const ko: Messages = {
   'backgroundTasks.timeoutHostKill': '{duration}(호스트가 강제 종료)',
   'backgroundTasks.backgroundLabel': '백그라운드',
   'backgroundTasks.backgroundAuto': '포그라운드 한도를 넘겨 자동으로 분리됨',
+  'backgroundTasks.backgroundExplicit': '요청에 따라 백그라운드에서 시작됨',
   'backgroundTasks.descriptionLabel': '설명',
   'backgroundTasks.sourceLabel': '소스',
   'backgroundTasks.jsSourceHeader': 'JS 소스',
@@ -1512,7 +1513,7 @@ export const ko: Messages = {
   'backgroundTasks.loadingTranscript': '대화 기록을 불러오는 중…',
   'backgroundTasks.noMessages': '이 하위 에이전트에는 표시할 메시지가 없습니다.',
   'backgroundTasks.emptyState':
-    '백그라운드 작업이 없습니다. Agent의 백그라운드 모드로 하위 에이전트를 실행하거나 run_in_background로 shell 명령을 실행하면 여기에 표시됩니다.',
+    '백그라운드 작업이 없습니다. Agent의 백그라운드 모드로 하위 에이전트를 실행하거나 timeout: 0로 shell 명령을 실행하면 여기에 표시됩니다.',
   'backgroundTasks.resumeTitle': '"{description}" 이어서 실행',
   'backgroundTasks.resumeHint':
     '하위 에이전트는 이전 컨텍스트를 유지한 채 이어서 실행됩니다. 다음 지시를 입력하세요.',

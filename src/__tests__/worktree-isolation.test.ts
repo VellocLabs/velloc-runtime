@@ -1044,6 +1044,27 @@ describe('hosted-tool dispatch wiring — converts cwd + fs paths before browser
     )
   })
 
+  it('timeout: 0 starts in the background at once, with no kill deadline', async () => {
+    const waitForCompletion = vi.fn(async () => null)
+    setSubAgentController(fakeController({ waitForCompletion }))
+    const spy = vi.fn(async () => ({ shell_id: 'shell-z', status: 'running' }))
+    const tool = hostedTool('Bash')
+    const result = await (tool.call as CallFn)(
+      { command: 'npm run dev', timeout: 0 },
+      dispatchCtx('/ws', spy),
+    )
+    expect(waitForCompletion).not.toHaveBeenCalled()
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: expect.objectContaining({
+          run_in_background: true,
+          timeout: SHELL_NO_TIMEOUT_CAP_SENTINEL_MS,
+        }),
+      }),
+    )
+    expect((result as { data: { status?: string } }).data.status).toBe('running')
+  })
+
   it('explicit run_in_background returns immediately without a foreground wait', async () => {
     const waitForCompletion = vi.fn(async () => null)
     setSubAgentController(fakeController({ waitForCompletion }))
@@ -1055,6 +1076,18 @@ describe('hosted-tool dispatch wiring — converts cwd + fs paths before browser
     )
     expect(waitForCompletion).not.toHaveBeenCalled()
     expect((result as { data: { status?: string } }).data.status).toBe('running')
+  })
+
+  it('with no manager (controller unregistered), timeout: 0 reaches the host as the host default', async () => {
+    setSubAgentController(null)
+    const spy = vi.fn(async () => ({ output: 'legacy out', exit_code: 0 }))
+    const tool = hostedTool('Bash')
+    await (tool.call as CallFn)({ command: 'echo hi', timeout: 0 }, dispatchCtx('/ws', spy))
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        args: expect.not.objectContaining({ timeout: expect.anything() }),
+      }),
+    )
   })
 
   it('with no manager (controller unregistered), does not force background — legacy Exec passthrough', async () => {

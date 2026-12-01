@@ -336,7 +336,8 @@ export type NexusShellInvokeParams = {
   unbounded?: boolean
   /** How the command reached the background: 'auto' = it outran the inline
    *  foreground budget and was detached (the model didn't ask); 'explicit' =
-   *  the model passed run_in_background:true. */
+   *  the call asked for a background start (`timeout: 0` from the model, or
+   *  `run_in_background: true` from an in-process caller). */
   backgroundMode?: 'auto' | 'explicit'
   /** Working directory the command ran in (the session cwd, or a worktree
    *  fork's per-call cwd). */

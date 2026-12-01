@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildForegroundShellResult,
+  isShellBackgroundRequest,
   resolveExplicitBackgroundShellArgs,
   resolveForcedBackgroundShellArgs,
   SHELL_NO_TIMEOUT_CAP_SENTINEL_MS,
@@ -62,8 +63,8 @@ describe('resolveForcedBackgroundShellArgs', () => {
     expect(foregroundBudgetMs).toBe(600_000)
   })
 
-  it('ignores a non-positive or non-numeric timeout (2-minute default)', () => {
-    for (const timeout of [0, -5, Number.NaN, '30000']) {
+  it('ignores a negative or non-numeric timeout (2-minute default)', () => {
+    for (const timeout of [-5, Number.NaN, '30000']) {
       const { foregroundBudgetMs } = resolveForcedBackgroundShellArgs({
         command: 'make',
         timeout,
@@ -115,10 +116,47 @@ describe('resolveForcedBackgroundShellArgs', () => {
 })
 
 /**
- * Explicit background (`run_in_background: true`): the C++ `timeout` is the no-timeout-cap sentinel, not the 120s
- * default / 10-minute max kill, for every explicit background including a leading `sleep`/`Start-Sleep`.
+ * `timeout: 0` is the model's only way to start a shell in the background; `run_in_background: true`
+ * stays for in-process callers. Anything else waits in the foreground first.
+ */
+describe('isShellBackgroundRequest', () => {
+  it('treats timeout: 0 as a background start', () => {
+    expect(isShellBackgroundRequest({ command: 'npm run dev', timeout: 0 })).toBe(true)
+  })
+
+  it('keeps run_in_background: true for in-process callers', () => {
+    expect(isShellBackgroundRequest({ command: 'make', run_in_background: true })).toBe(true)
+  })
+
+  it('waits in the foreground for an absent, positive, negative or non-numeric timeout', () => {
+    for (const input of [
+      { command: 'make' },
+      { command: 'make', timeout: 5_000 },
+      { command: 'make', timeout: -1 },
+      { command: 'make', timeout: '0' },
+      { command: 'make', run_in_background: false },
+      undefined,
+    ]) {
+      expect(isShellBackgroundRequest(input)).toBe(false)
+    }
+  })
+})
+
+/**
+ * Explicit background (`timeout: 0`, or `run_in_background: true` in-process): the C++ `timeout` is the
+ * no-timeout-cap sentinel, not the 120s default / 10-minute max kill, for every explicit background including
+ * a leading `sleep`/`Start-Sleep`.
  */
 describe('resolveExplicitBackgroundShellArgs', () => {
+  it('turns timeout: 0 into a background spawn with no kill deadline', () => {
+    const { effectiveInput } = resolveExplicitBackgroundShellArgs({
+      command: 'npm run dev',
+      timeout: 0,
+    })
+    expect(effectiveInput.run_in_background).toBe(true)
+    expect(effectiveInput.timeout).toBe(SHELL_NO_TIMEOUT_CAP_SENTINEL_MS)
+  })
+
   it('gives an explicit-background command the no-timeout-cap sentinel (NOT the 120s default kill)', () => {
     // The regression: an explicit `run_in_background: true` with no timeout was
     // dispatched unchanged, so C++ killed it at kDefaultBashTimeoutMs (120s).
@@ -173,13 +211,12 @@ describe('resolveExplicitBackgroundShellArgs', () => {
     expect(effectiveInput.description).toBe('build it')
   })
 
-  it('does NOT force run_in_background (the model already set it)', () => {
-    // Unlike the forced middle layer, this resolver must not flip the flag —
-    // it only rewrites the timeout of an already-background command.
+  it('always marks the host args as a background spawn', () => {
     const { effectiveInput } = resolveExplicitBackgroundShellArgs({
       command: 'make',
+      timeout: 0,
     })
-    expect(effectiveInput.run_in_background).toBeUndefined()
+    expect(effectiveInput.run_in_background).toBe(true)
   })
 })
 

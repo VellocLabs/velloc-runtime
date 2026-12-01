@@ -1448,6 +1448,7 @@ export const ja: Messages = {
   'backgroundTasks.backgroundLabel': 'バックグラウンド',
   'backgroundTasks.backgroundAuto':
     'フォアグラウンドの上限を超えたため自動で切り離し',
+  'backgroundTasks.backgroundExplicit': '要求によりバックグラウンドで開始',
   'backgroundTasks.descriptionLabel': '説明',
   'backgroundTasks.sourceLabel': 'ソース',
   'backgroundTasks.jsSourceHeader': 'JS ソース',
@@ -1516,7 +1517,7 @@ export const ja: Messages = {
   'backgroundTasks.loadingTranscript': '会話ログを読み込んでいます…',
   'backgroundTasks.noMessages': 'このサブエージェントに表示できるメッセージはありません。',
   'backgroundTasks.emptyState':
-    'バックグラウンドタスクはありません。Agent のバックグラウンドモードでサブエージェントを起動するか、run_in_background で shell コマンドを実行すると、ここに表示されます。',
+    'バックグラウンドタスクはありません。Agent のバックグラウンドモードでサブエージェントを起動するか、timeout: 0 で shell コマンドを実行すると、ここに表示されます。',
   'backgroundTasks.resumeTitle': '「{description}」を再開',
   'backgroundTasks.resumeHint':
     'サブエージェントは直前のコンテキストを保ったまま再開します。次の指示を入力してください。',

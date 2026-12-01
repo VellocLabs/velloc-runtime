@@ -209,7 +209,7 @@ export const JobReadTool: ToolContract<TaskOutputInput, string> = declareTool({
       task_id: {
         type: 'string',
         description:
-          'The id of the background task to read: a sub-agent id (the "subagent-…" id from the Agent launch ack) OR a background-shell id (from a Bash/PowerShell run_in_background launch).',
+          'The id of the background task to read: a sub-agent id (the "subagent-…" id from the Agent launch ack) OR a background-shell id (from a Bash/PowerShell call that went to the background).',
       },
       block: {
         type: 'boolean',
@@ -257,7 +257,7 @@ export const JobReadTool: ToolContract<TaskOutputInput, string> = declareTool({
     let snap = controller.getSnapshot(id)
     if (!snap) {
       return {
-        data: `No background task found with id "${id}". Use the id from the Agent launch ack (e.g. "subagent-…") or from a Bash/PowerShell run_in_background launch.`,
+        data: `No background task found with id "${id}". Use the id from the Agent launch ack (e.g. "subagent-…") or from a Bash/PowerShell call that went to the background.`,
       }
     }
     if (block && snap.status === 'running') {

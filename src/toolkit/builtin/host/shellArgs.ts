@@ -17,6 +17,15 @@ export function isShellToolName(toolName: string): boolean {
   return toolName === SHELL_TOOL_ID || toolName === PWSH_TOOL_ID
 }
 
+/**
+ * Whether a shell call asks to start in the background at once: the model says
+ * so with `timeout: 0`; in-process callers set `run_in_background: true`.
+ */
+export function isShellBackgroundRequest(input: unknown): boolean {
+  const args = (input ?? {}) as Record<string, unknown>
+  return args.run_in_background === true || args.timeout === 0
+}
+
 export function getBackgroundShellOutputPath(
   context: ToolCallContext,
   shellId: string,
@@ -101,8 +110,9 @@ export function resolveForcedBackgroundShellArgs(input: unknown): {
 }
 
 /**
- * Args for a model-requested `run_in_background: true`: only `timeout` is
- * rewritten, so an explicit background (a leading `sleep` included) has no kill
+ * Args for an explicit background request (`timeout: 0` or
+ * `run_in_background: true`): `run_in_background` is set and `timeout` becomes
+ * the no-timeout-cap sentinel, so it (a leading `sleep` included) has no kill
  * deadline and runs to completion.
  */
 export function resolveExplicitBackgroundShellArgs(input: unknown): {
@@ -112,6 +122,7 @@ export function resolveExplicitBackgroundShellArgs(input: unknown): {
   return {
     effectiveInput: {
       ...raw,
+      run_in_background: true,
       timeout: SHELL_NO_TIMEOUT_CAP_SENTINEL_MS,
     },
   }
@@ -150,14 +161,14 @@ export function buildBackgroundShellRunningResult(
  * The sleep guard (spec 2-6-4 / 2-7-4): a standalone or leading `sleep N`
  * (Bash) or `Start-Sleep N` / `sleep N` (PowerShell), N ≥ 2, is refused
  * unless the command is explicitly backgrounded — the model should use
- * `run_in_background: true` or the Sleep tool instead.
+ * `timeout: 0` or the Sleep tool instead.
  */
 export async function shellSleepGuard(
   toolName: string,
   input: Record<string, unknown> | undefined,
 ): Promise<{ result: true } | { result: false; message: string; errorCode: number }> {
   const args = (input ?? {}) as Record<string, unknown>
-  if (args.run_in_background === true) return { result: true as const }
+  if (isShellBackgroundRequest(args)) return { result: true as const }
   // A leading sleep with an explicit short timeout is KILLED by C++ at
   // that timeout (resolveForcedBackgroundShellArgs), so it cannot hold
   // the turn for long. Exempt it from the sleep guard — the test
@@ -179,7 +190,7 @@ export async function shellSleepGuard(
   if (sleepPattern !== null) {
     return {
       result: false as const,
-      message: `Refused: ${sleepPattern}. A command that waits should run with run_in_background: true, which reports back when it finishes; to watch a log or poll an endpoint, use the Monitor tool. A deliberate pause for pacing must stay under 2 seconds.`,
+      message: `Refused: ${sleepPattern}. A command that waits should run with timeout: 0, which starts it in the background and reports back when it finishes; to watch a log or poll an endpoint, use the Monitor tool. A deliberate pause for pacing must stay under 2 seconds.`,
       errorCode: 10,
     }
   }

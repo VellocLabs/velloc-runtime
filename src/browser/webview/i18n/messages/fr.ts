@@ -1461,6 +1461,7 @@ export const fr: Messages = {
   'backgroundTasks.backgroundLabel': 'Arrière-plan',
   'backgroundTasks.backgroundAuto':
     'détaché automatiquement au-delà du budget de premier plan',
+  'backgroundTasks.backgroundExplicit': 'démarré en arrière-plan à la demande',
   'backgroundTasks.descriptionLabel': 'Description',
   'backgroundTasks.sourceLabel': 'Source',
   'backgroundTasks.jsSourceHeader': 'Source JS',
@@ -1530,7 +1531,7 @@ export const fr: Messages = {
   'backgroundTasks.loadingTranscript': 'Chargement de la transcription…',
   'backgroundTasks.noMessages': 'Aucun message à afficher pour ce sous-agent.',
   'backgroundTasks.emptyState':
-    'Aucune tâche en arrière-plan. Lancez un sous-agent avec le mode arrière-plan d’Agent, ou une commande shell avec run_in_background, et elle apparaîtra ici.',
+    'Aucune tâche en arrière-plan. Lancez un sous-agent avec le mode arrière-plan d’Agent, ou une commande shell avec timeout: 0, et elle apparaîtra ici.',
   'backgroundTasks.resumeTitle': 'Reprendre « {description} »',
   'backgroundTasks.resumeHint':
     'Le sous-agent reprend en conservant son contexte précédent. Saisissez une instruction de suivi.',
