@@ -178,7 +178,7 @@ describe('createProviderSeam — the cold start is not the hook budget', () => {
     expect(settled).toBe('ok')
   })
 
-  it('a hook whose $ calls outlast 2 s of wall time is still answered: its own time is the runtime's to meter', async () => {
+  it("a hook whose $ calls outlast 2 s of wall time is still answered: its own time is the runtime's to meter", async () => {
     vi.useFakeTimers()
     const { runtime } = fakeRuntime({
       hooks: { 'provider.request': true, 'provider.sign': false },
@@ -194,7 +194,7 @@ describe('createProviderSeam — the cold start is not the hook budget', () => {
     expect((settled as { request: DriverHttpRequest }).request.headers['x-derived']).toBe('1')
   })
 
-  it('a hook dispatch that never ends is stopped by the seam's wall bound', async () => {
+  it("a hook dispatch that never ends is stopped by the seam's wall bound", async () => {
     vi.useFakeTimers()
     const { runtime } = fakeRuntime({
       hooks: { 'provider.request': true, 'provider.sign': false },
