@@ -26,14 +26,19 @@ export type ComposerSendGateDecision =
   /** The model catalog has not loaded yet; see `resolveComposerSendGateOnceCatalogLoads`. */
   | { kind: 'awaiting-catalog' }
 
-/** How long a send waits for the model catalog before going to the runtime regardless. */
+/**
+ * How long a send waits for the session's first snapshot and its model catalog
+ * before going to the runtime regardless.
+ */
 export const COMPOSER_CATALOG_WAIT_MS = 3_000
 
 /**
- * The send gate, re-run as snapshots arrive while the catalog is still loading.
- * Never returns `awaiting-catalog`: past `timeoutMs` the send goes to the
- * runtime, which holds a first submit for the catalog itself.
- * `waitForSnapshot(ms)` resolves on the next snapshot or after `ms`.
+ * The send gate, re-run as snapshots arrive while the session's first snapshot
+ * or its catalog is still loading. Never returns `awaiting-catalog`: past
+ * `timeoutMs` a snapshot still without its catalog sends (the runtime holds a
+ * first submit for it), and no snapshot at all returns `not-ready`, since the
+ * folder, approval and session checks need one. `waitForSnapshot(ms)`
+ * resolves on the next snapshot or after `ms`.
  */
 export async function resolveComposerSendGateOnceCatalogLoads(params: {
   readSnapshot: () => AgentRuntimeWorkerSnapshot | null | undefined
@@ -51,9 +56,9 @@ export async function resolveComposerSendGateOnceCatalogLoads(params: {
       activeSessionId: params.activeSessionId,
       canAdoptDefault: params.canAdoptDefault,
     })
-    if (decision.kind !== 'awaiting-catalog') return decision
+    if (decision.kind !== 'awaiting-catalog' && decision.kind !== 'not-ready') return decision
     const remaining = deadline - now()
-    if (remaining <= 0) return { kind: 'send' }
+    if (remaining <= 0) return decision.kind === 'not-ready' ? decision : { kind: 'send' }
     await params.waitForSnapshot(remaining)
   }
 }

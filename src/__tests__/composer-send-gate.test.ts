@@ -268,6 +268,68 @@ describe('resolveComposerSendGateOnceCatalogLoads', () => {
     expect(waitForSnapshot).toHaveBeenCalledWith(3_000)
   })
 
+  it('waits for a just-opened session\'s first snapshot, then sends', async () => {
+    let current: AgentRuntimeWorkerSnapshot | null = null
+    const waitForSnapshot = vi.fn(async () => {
+      current = snapshot()
+    })
+    await expect(
+      resolveComposerSendGateOnceCatalogLoads({
+        readSnapshot: () => current,
+        waitForSnapshot,
+        activeSessionId: 'session-a',
+        canAdoptDefault: true,
+      }),
+    ).resolves.toEqual({ kind: 'send' })
+    expect(waitForSnapshot).toHaveBeenCalledTimes(1)
+  })
+
+  it('applies the gate to the first snapshot once it arrives', async () => {
+    let current: AgentRuntimeWorkerSnapshot | null = null
+    await expect(
+      resolveComposerSendGateOnceCatalogLoads({
+        readSnapshot: () => current,
+        waitForSnapshot: async () => {
+          current = noUsableProvider
+        },
+        activeSessionId: 'session-a',
+        canAdoptDefault: true,
+      }),
+    ).resolves.toEqual({ kind: 'provider-missing' })
+  })
+
+  it('hands the text back when no snapshot arrives in time, so unchecked state never sends', async () => {
+    let clock = 0
+    const waitForSnapshot = vi.fn(async (ms: number) => {
+      clock += ms
+    })
+    await expect(
+      resolveComposerSendGateOnceCatalogLoads({
+        readSnapshot: () => null,
+        waitForSnapshot,
+        activeSessionId: 'session-a',
+        canAdoptDefault: true,
+        timeoutMs: 3_000,
+        now: () => clock,
+      }),
+    ).resolves.toEqual({ kind: 'not-ready' })
+    expect(waitForSnapshot).toHaveBeenCalledWith(3_000)
+  })
+
+  it('refuses a first snapshot that needs a project folder instead of sending', async () => {
+    let current: AgentRuntimeWorkerSnapshot | null = null
+    await expect(
+      resolveComposerSendGateOnceCatalogLoads({
+        readSnapshot: () => current,
+        waitForSnapshot: async () => {
+          current = snapshot({ needsProjectFolder: true })
+        },
+        activeSessionId: 'session-a',
+        canAdoptDefault: true,
+      }),
+    ).resolves.toEqual({ kind: 'needs-project-folder' })
+  })
+
   it('does not wait when the catalog is already loaded', async () => {
     const waitForSnapshot = vi.fn(async () => {})
     await expect(
