@@ -22,7 +22,7 @@ type BackgroundResultsCardProps = {
 export type ParsedNotification = {
   taskId: string;
   taskType: "local_agent" | "local_bash";
-  status: "completed" | "failed";
+  status: "completed" | "failed" | "running";
   summary: string;
   outputFile?: string;
 };
@@ -45,7 +45,7 @@ export function parseTaskNotifications(text: string): ParsedNotification[] {
     const taskType = (block.match(/<task-type>([\s\S]*?)<\/task-type>/)?.[1]?.trim() ??
       ccTaskTypeFromSummary(rawSummary)) as "local_agent" | "local_bash";
     const status = (block.match(/<status>([\s\S]*?)<\/status>/)?.[1]?.trim() ??
-      "completed") as "completed" | "failed";
+      "completed") as "completed" | "failed" | "running";
     const summary = unescapeXml(rawSummary);
     const outputFile = block
       .match(/<output-file>([\s\S]*?)<\/output-file>/)?.[1]
@@ -103,7 +103,7 @@ export const NotificationEntry: FC<{ notification: ParsedNotification }> = ({
   notification,
 }) => {
   const isShell = notification.taskType === "local_bash";
-  const isCompleted = notification.status === "completed";
+  const isCompleted = notification.status !== "failed";
   const shell = isShell ? extractShellCommand(notification.summary) : null;
   const agent = !isShell ? extractAgentTitle(notification.summary) : null;
 

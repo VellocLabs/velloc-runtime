@@ -871,6 +871,14 @@ export class BackgroundShellCoordinator {
     return this.runningByOwner.get(spawnerSessionId) ?? 0
   }
 
+  /** Public task ids of the background shells `spawnerSessionId` owns that are still running. */
+  runningTaskIds(spawnerSessionId: string): string[] {
+    if (this.runningCount(spawnerSessionId) === 0) return []
+    return [...(this.registry.liveByType('local_bash') as IterableIterator<BackgroundShellRunState>)]
+      .filter(run => run.spawnerSessionId === spawnerSessionId)
+      .map(run => run.taskId)
+  }
+
   getSnapshot(shellId: string): SubAgentSnapshot | null {
     const run = this.registry.getLiveByType(shellId, 'local_bash') as
       | BackgroundShellRunState | undefined

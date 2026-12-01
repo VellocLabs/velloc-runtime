@@ -302,6 +302,21 @@ export function escapeTaskXml(value: string): string {
     .replace(/>/g, '&gt;')
 }
 
+/** The delivery queue's dedup key: one per report of a sub-agent run. */
+export function taskDeliveryKey(result: NexusTaskDeliveryResult): string {
+  return result.type === 'local_agent' && result.report ? `${result.taskId}#${result.report}` : result.taskId
+}
+
+/** What a sub-agent report adds after its text: whether more follows. */
+function reportNote(r: NexusTaskDeliveryResult): string {
+  if (r.type !== 'local_agent' || !r.report) return ''
+  if (!r.interim) return `\n\n(Report ${r.report}, final: this sub-agent has finished.)`
+  const shells = r.interim.runningShells
+  return shells.length > 0
+    ? `\n\n(Report ${r.report}, interim: this sub-agent is still running background shell${shells.length === 1 ? '' : 's'} ${shells.join(', ')}. It will send another report when ${shells.length === 1 ? 'it ends' : 'they end'}.)`
+    : `\n\n(Report ${r.report}, interim: shell results reached this sub-agent after its turn ended. It will send another report once it has read them.)`
+}
+
 /**
  * Render finished results into ONE delivery turn of `<task-notification>` blocks, each with the public
  * `<task-id>`, `<task-type>`, status (completed|failed|killed) and, for shells, `<output-file>`.
@@ -311,7 +326,7 @@ export function formatTaskNotifications(
 ): string {
   return results
     .map((r) => {
-      const status = r.status === 'error' ? 'failed' : 'completed'
+      const status = r.status === 'error' ? 'failed' : r.type === 'local_agent' && r.interim ? 'running' : 'completed'
       const outputFileLine =
         r.type === 'local_bash' && r.outputFilePath
           ? `\n<output-file>${escapeTaskXml(r.outputFilePath)}</output-file>`
@@ -328,8 +343,8 @@ export function formatTaskNotifications(
             : r.type === 'local_plugin'
               ? `${r.description} (${r.plugin}): ${r.summary}`
               : r.agentType
-                ? `${r.description} (${r.agentType}): ${r.summary}`
-                : `${r.description}: ${r.summary}`
+                ? `${r.description} (${r.agentType}): ${r.summary}${reportNote(r)}`
+                : `${r.description}: ${r.summary}${reportNote(r)}`
       return (
         `<task-notification>\n` +
         `<task-id>${escapeTaskXml(r.taskId)}</task-id>\n` +

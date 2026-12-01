@@ -209,6 +209,7 @@ import {
   runJsDisplayLabel,
   formatTaskNotifications,
   isNextPriorityTaskResult,
+  taskDeliveryKey,
   isSubAgentSessionId,
   isTeammateSessionId,
 } from './taskProjection'
@@ -765,7 +766,7 @@ export class SharedWorkerSessionManager {
       },
     },
     formatBatch: (results) => formatTaskNotifications(results),
-    taskIdOf: (result) => result.taskId,
+    taskIdOf: (result) => taskDeliveryKey(result),
   })
 
   private readonly metaRecords: SessionMetaRecords = new SessionMetaRecords({
@@ -1408,10 +1409,16 @@ export class SharedWorkerSessionManager {
         modSlotFor(record.spawnerSessionId)?.agentComplete?.(agentCompletionOf(record))
       },
       agentChangesChanged: ownerSessionId => this.publishAgentChanges(ownerSessionId),
-      runningShellCount: sessionId => this.shells.runningCount(sessionId),
+      runningShellTaskIds: sessionId => this.shells.runningTaskIds(sessionId),
+      hasTaskNotifications: sessionId => this.taskDelivery.hasPending(sessionId),
       takeTaskNotifications: sessionId => {
         const taken = this.taskDelivery.drain(sessionId, () => true)
         return taken.length > 0 ? formatTaskNotifications(taken) : null
+      },
+      handOverTaskResults: (fromSessionId, toSessionId) => {
+        for (const result of this.taskDelivery.drain(fromSessionId, () => true)) {
+          this.taskDelivery.enqueue(toSessionId, result)
+        }
       },
       stopOwnedShells: sessionId => this.shells.stopOwned(sessionId),
       holdShellPolling: sessionId => this.shells.holdPolling(sessionId),

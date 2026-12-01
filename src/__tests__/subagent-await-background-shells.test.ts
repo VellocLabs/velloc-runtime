@@ -1,8 +1,9 @@
 /**
- * A background sub-agent whose turn ends while background shells it started are
- * still running stays live, waiting on how many are left; once the last one
- * ends it gets one more turn carrying their results, and only then reports to
- * the session that started it (F-2).
+ * A background sub-agent reports every turn to the session that started it at
+ * once. A report sent while its own background shells still run is marked
+ * interim and names them; each shell result wakes a follow-up turn that
+ * reports again. When the run ends, results it never read go to the parent
+ * (F-2).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -15,11 +16,19 @@ import {
 } from '../browser/worker/BackgroundShellCoordinator'
 import type { BridgeShellPersistentRecord } from '../browser/bridge/browserBridgeProtocol'
 import type { NexusTaskDeliveryResult } from '../browser/worker/taskTypes'
+import { formatTaskNotifications, taskDeliveryKey } from '../browser/worker/taskProjection'
 import { processFs, installProcessFs, type RuntimeFs } from '../utils/fs/runtimeFs'
 
 const PARENT = 'parent-1'
 
 type Turn = { prompt: string; source: string }
+
+/** One queued result as a line: kind, id, status, then for a sub-agent report its number and the shells it says are still running. */
+function line(r: NexusTaskDeliveryResult): string {
+  const base = `${r.type}:${r.taskId}:${r.status}`
+  if (r.type !== 'local_agent' || !r.report) return base
+  return `${base}:#${r.report}${r.interim ? `:running=${r.interim.runningShells.join(',')}` : ':final'}`
+}
 
 function shellBridge() {
   const records = new Map<string, BridgeShellPersistentRecord>()
@@ -72,8 +81,8 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
       isBusy: sessionId => subAgents?.holdsDeliveryFor(sessionId) ?? false,
       needsAnswer: () => false,
     },
-    formatBatch: results => results.map(r => `${r.type}:${r.taskId}:${r.status}`).join('\n'),
-    taskIdOf: r => r.taskId,
+    formatBatch: results => results.map(line).join('\n'),
+    taskIdOf: taskDeliveryKey,
   })
 
   const shellCoord = new BackgroundShellCoordinator(registry, shells.bridge, {
@@ -124,10 +133,14 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
     persistSubAgentTaskFile: () => {},
     getSnapshot: () => null,
     stop: () => {},
-    runningShellCount: (id: string) => shellCoord.runningCount(id),
+    runningShellTaskIds: (id: string) => shellCoord.runningTaskIds(id),
+    hasTaskNotifications: (id: string) => delivery.hasPending(id),
+    handOverTaskResults: (from: string, to: string) => {
+      for (const r of delivery.drain(from, () => true)) delivery.enqueue(to, r)
+    },
     takeTaskNotifications: (id: string) => {
       const taken = delivery.drain(id, () => true)
-      return taken.length > 0 ? taken.map(r => `${r.type}:${r.taskId}:${r.status}`).join('\n') : null
+      return taken.length > 0 ? taken.map(line).join('\n') : null
     },
     stopOwnedShells: (id: string) => shellCoord.stopOwned(id),
     holdShellPolling: (id: string) => shellCoord.holdPolling(id),
@@ -170,79 +183,96 @@ afterEach(() => {
 })
 
 describe('a sub-agent whose turn ends with background shells still running', () => {
-  it('stays live, counting down, and reports only after a follow-up turn handles every result', async () => {
+  it('reports at once as interim, then reports again after each shell result wakes it', async () => {
     const h = harness()
+    const id = h.taskId().taskId
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('s1')
     h.shellOf('s2')
-    h.shellOf('s3')
-    expect(h.shellCoord.runningCount(h.subAgentId)).toBe(3)
 
     await h.endTurn()
-    expect(h.live()?.awaitingShells).toBe(3)
+    expect(h.parentTurns, 'the first report is not held back').toEqual([
+      `local_agent:${id}:success:#1:running=b-s1,b-s2`,
+    ])
+    expect(h.live()?.awaitingShells).toBe(2)
     expect(h.reaped).toEqual([])
-    expect(h.parentTurns).toEqual([])
-    expect(processFs(), 'the parent runs on its own globals while the child waits').toBe(h.ownerFs)
+    expect(processFs(), 'the parent runs on its own globals between turns').toBe(h.ownerFs)
 
     await h.endShell('s2')
-    expect(h.live()?.awaitingShells).toBe(2)
-    await h.endShell('s1', 1)
-    expect(h.live()?.awaitingShells).toBe(1)
-    expect(h.turns).toHaveLength(1)
-
-    await h.endShell('s3')
     await vi.waitFor(() => expect(h.turns).toHaveLength(2))
-    expect(h.turns[1]!.source).toBe('task_delivery')
-    expect(h.turns[1]!.prompt.split('\n').sort()).toEqual([
-      'local_bash:b-s1:error',
-      'local_bash:b-s2:success',
-      'local_bash:b-s3:success',
-    ])
+    expect(h.turns[1]).toEqual({ prompt: 'local_bash:b-s2:success', source: 'task_delivery' })
     expect(processFs(), 'the follow-up turn runs on the child globals').toBe(h.childFs)
     expect(h.live()?.awaitingShells).toBeUndefined()
-    expect(h.parentTurns, 'no shell result leaks to the parent').toEqual([])
+    await h.endTurn()
+    expect(h.parentTurns[1]).toBe(`local_agent:${id}:success:#2:running=b-s1`)
 
+    await h.endShell('s1', 1)
+    await vi.waitFor(() => expect(h.turns).toHaveLength(3))
+    expect(h.turns[2]!.prompt).toBe('local_bash:b-s1:error')
     await h.endTurn()
     expect(h.reaped).toEqual([h.subAgentId])
-    expect(h.parentTurns).toEqual([`local_agent:${h.taskId().taskId}:success`])
+    expect(h.parentTurns).toHaveLength(3)
+    expect(h.parentTurns[2]).toBe(`local_agent:${id}:success:#3:final`)
+    expect(h.parentTurns.join('\n'), 'no shell result leaks to the parent').not.toContain('local_bash')
     expect(processFs()).toBe(h.ownerFs)
   })
 
-  it('waits again when the follow-up turn starts more background shells', async () => {
+  it('says in the delivered text which shells still run and that another report follows', () => {
+    const interim = formatTaskNotifications([{
+      type: 'local_agent', taskId: 'a1', agentId: 'x', description: 'builder', status: 'success',
+      summary: 'started the build', report: 1, interim: { runningShells: ['b-s1'] },
+    }])
+    expect(interim).toContain('<status>running</status>')
+    expect(interim).toContain('interim')
+    expect(interim).toContain('b-s1')
+    expect(interim).toContain('another report')
+    const final = formatTaskNotifications([{
+      type: 'local_agent', taskId: 'a1', agentId: 'x', description: 'builder', status: 'success',
+      summary: 'built', report: 2,
+    }])
+    expect(final).toContain('<status>completed</status>')
+    expect(final).toContain('final')
+    const single = formatTaskNotifications([{
+      type: 'local_agent', taskId: 'a1', agentId: 'x', description: 'builder', status: 'success', summary: 'built',
+    }])
+    expect(single, 'a run that reports once reads as before').toContain('<summary>builder: built</summary>')
+  })
+
+  it('keeps reporting each turn while a shell never ends, without a final report', async () => {
     const h = harness()
+    const id = h.taskId().taskId
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
-    h.shellOf('s1')
+    h.shellOf('server')
+    h.shellOf('build')
     await h.endTurn()
-    await h.endShell('s1')
+    await h.endShell('build')
     await vi.waitFor(() => expect(h.turns).toHaveLength(2))
-
-    h.shellOf('s2')
     await h.endTurn()
+    expect(h.parentTurns).toEqual([
+      `local_agent:${id}:success:#1:running=b-server,b-build`,
+      `local_agent:${id}:success:#2:running=b-server`,
+    ])
     expect(h.live()?.awaitingShells).toBe(1)
-    expect(h.parentTurns).toEqual([])
-
-    await h.endShell('s2')
-    await vi.waitFor(() => expect(h.turns).toHaveLength(3))
-    expect(h.turns[2]!.prompt).toBe('local_bash:b-s2:success')
-    await h.endTurn()
-    expect(h.parentTurns).toEqual([`local_agent:${h.taskId().taskId}:success`])
+    expect(h.reaped).toEqual([])
   })
 
   it('gets a follow-up turn for a shell that ended after the last tool round, unread', async () => {
     const h = harness()
+    const id = h.taskId().taskId
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('s1')
     await h.endShell('s1')
     expect(h.parentTurns, 'held for the sub-agent, not flushed').toEqual([])
     await h.endTurn()
+    expect(h.parentTurns).toEqual([`local_agent:${id}:success:#1:running=`])
     await vi.waitFor(() => expect(h.turns).toHaveLength(2))
     expect(h.turns[1]!.prompt).toBe('local_bash:b-s1:success')
     await h.endTurn()
     expect(h.reaped).toEqual([h.subAgentId])
-    expect(h.parentTurns).toEqual([`local_agent:${h.taskId().taskId}:success`])
+    expect(h.parentTurns[1]).toBe(`local_agent:${id}:success:#2:final`)
   })
 
-  it('finishes at once, with no extra turn, when the turn already read every result', async () => {
+  it('reports once, as before, when the turn already read every result', async () => {
     const h = harness()
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('s1')
@@ -254,24 +284,36 @@ describe('a sub-agent whose turn ends with background shells still running', () 
     expect(h.parentTurns).toEqual([`local_agent:${h.taskId().taskId}:success`])
   })
 
-  it('stops its shells and reports when stopped while waiting', async () => {
+  it('hands a result it never read to the parent when stopped, and keeps its shell records', async () => {
     const h = harness()
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('s1')
     h.shellOf('s2')
-    await h.endTurn()
-    expect(h.live()?.awaitingShells).toBe(2)
+    await h.endShell('s1')
+    expect(h.parentTurns, 'queued for the sub-agent while it runs').toEqual([])
 
     expect(h.subAgents.stopRun(h.subAgentId).status).toBe('stopped')
-    expect(h.shells.killed.sort()).toEqual(['s1', 's2'])
+    expect(h.shells.killed).toEqual(['s2'])
     expect(h.shellCoord.runningCount(h.subAgentId)).toBe(0)
-    expect(h.shellCoord.getSnapshot('s1')?.status, 'a stopped shell keeps its record').toBe('stopped')
-    await new Promise(r => setTimeout(r, 0))
-    expect(h.turns).toHaveLength(1)
-    expect(h.parentTurns).toEqual([])
+    expect(h.shellCoord.getSnapshot('s2')?.status, 'a stopped shell keeps its record').toBe('stopped')
+    expect(h.shellCoord.getSnapshot('s1')?.status).toBe('success')
+    expect(h.parentTurns, 'the unread result goes to the parent, the stopped shell reports nothing').toEqual([
+      'local_bash:b-s1:success',
+    ])
+    expect(h.delivery.hasPending(h.subAgentId)).toBe(false)
   })
 
-  it('polls its running shells at the normal cadence while it waits, and stops after', async () => {
+  it('hands a result it never read to the parent when torn down with its parent', async () => {
+    const h = harness()
+    await vi.waitFor(() => expect(h.turns).toHaveLength(1))
+    h.shellOf('s1')
+    await h.endShell('s1')
+    await h.subAgents.teardown(h.subAgentId)
+    expect(h.parentTurns).toEqual(['local_bash:b-s1:success'])
+    expect(processFs()).toBe(h.ownerFs)
+  })
+
+  it('polls its running shells at the normal cadence between turns, and stops after', async () => {
     const h = harness()
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('s1')
@@ -284,10 +326,10 @@ describe('a sub-agent whose turn ends with background shells still running', () 
     await h.endShell('s1')
     await vi.waitFor(() => expect(h.turns).toHaveLength(2))
     await h.endTurn()
-    expect(h.parentTurns).toEqual([`local_agent:${h.taskId().taskId}:success`])
+    expect(h.reaped).toEqual([h.subAgentId])
   })
 
-  it('stops its shells instead of waiting when the turn failed', async () => {
+  it('stops its shells and reports at once when the turn failed', async () => {
     const h = harness({ turnResults: ['failed'] })
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('s1')
