@@ -12,7 +12,11 @@ import {
   type ProviderCallOptions,
 } from '../mods/provider/ProviderModRuntime'
 import type { ProviderEventName } from '../mods/provider/providerEvents'
-import { createProviderSeam, type ProviderSeamRuntime } from '../mods/provider/providerSeamAdapter'
+import {
+  createProviderSeam,
+  PROVIDER_MOD_HOOK_WALL_MS,
+  type ProviderSeamRuntime,
+} from '../mods/provider/providerSeamAdapter'
 
 type Call = { providerId: string; event: ProviderEventName; e: Record<string, unknown>; options: ProviderCallOptions<unknown> }
 
@@ -172,6 +176,39 @@ describe('createProviderSeam — the cold start is not the hook budget', () => {
     finishLoad()
     await vi.advanceTimersByTimeAsync(0)
     expect(settled).toBe('ok')
+  })
+
+  it('a hook whose $ calls outlast 2 s of wall time is still answered: its own time is the runtime's to meter', async () => {
+    vi.useFakeTimers()
+    const { runtime } = fakeRuntime({
+      hooks: { 'provider.request': true, 'provider.sign': false },
+      answer: () => new Promise(resolve => setTimeout(() => resolve({ headers: { 'x-derived': '1' } }), 3_000)),
+    })
+    let settled: 'pending' | { request: DriverHttpRequest } | Error = 'pending'
+    flowOf(createProviderSeam(runtime, 'mod.acme.zen')).prepare(built).then(
+      prepared => (settled = prepared),
+      error => (settled = error),
+    )
+    await vi.advanceTimersByTimeAsync(3_000)
+    expect(settled).not.toBeInstanceOf(Error)
+    expect((settled as { request: DriverHttpRequest }).request.headers['x-derived']).toBe('1')
+  })
+
+  it('a hook dispatch that never ends is stopped by the seam's wall bound', async () => {
+    vi.useFakeTimers()
+    const { runtime } = fakeRuntime({
+      hooks: { 'provider.request': true, 'provider.sign': false },
+      answer: () => new Promise(() => {}),
+    })
+    let settled: 'pending' | 'ok' | Error = 'pending'
+    flowOf(createProviderSeam(runtime, 'mod.acme.zen')).prepare(built).then(
+      () => (settled = 'ok'),
+      error => (settled = error),
+    )
+    await vi.advanceTimersByTimeAsync(PROVIDER_MOD_HOOK_WALL_MS - 1)
+    expect(settled).toBe('pending')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(settled).toBeInstanceOf(ProviderHookError)
   })
 
   it('a module that cannot load fails the request closed, naming the hook', async () => {

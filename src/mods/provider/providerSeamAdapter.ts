@@ -69,6 +69,14 @@ export function createIdsHook(runtime: Pick<ProviderSeamRuntime, 'call'>, provid
 }
 
 /**
+ * The wall-clock bound the seam keeps over one hook of a module. The hook's
+ * own 2 s is metered by the provider runtime and paused while its `$` calls
+ * are in flight (`provider.request` has no wall clock of its own), so the
+ * seam's bound only stops a dispatch that never ends.
+ */
+export const PROVIDER_MOD_HOOK_WALL_MS = 30_000
+
+/**
  * The seam for `providerId`'s module. `needs` is the provider's descriptor
  * declaration (`requestNeeds`, `signNeeds`); it is checked here again and a
  * bad one throws, so a seam never runs on a declaration nobody validated.
@@ -127,6 +135,7 @@ export function createProviderSeam(
   // the module loaded is gone for the rest of the stream.
   const seam: ProviderRequestSeam = {
     whenReady: signal => runtime.whenLoaded(providerId, signal),
+    budgetMs: PROVIDER_MOD_HOOK_WALL_MS,
     get request() {
       return runtime.hasHook(providerId, 'provider.request') === false ? undefined : request
     },
