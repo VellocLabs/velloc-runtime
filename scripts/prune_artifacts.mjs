@@ -17,6 +17,8 @@ export const BUILD_WORKFLOW = 'build-beta.yml'
 export const PROMOTE_WORKFLOW = 'promote-production.yml'
 // promote-production.yml's `run-name`, which ends in the candidate run id.
 const PROMOTE_TITLE = /^B · Promote candidate run (\d+)$/
+// build-beta.yml's `run-name` with `candidate_run`, which ends in the adopted run id.
+const ADOPT_TITLE = /^A · Deploy candidate run (\d+)$/
 
 // Thrown, not exited: exiting with a fetch still open aborts Node on Windows.
 function fail(message) {
@@ -72,12 +74,17 @@ export function pendingPromoteRunIds(promoteRuns) {
 }
 
 /**
- * Run ids of the Workflow A runs that have not completed. A build_only run
- * runs beside the beta-deploy queue and uploads its candidate before its
- * gates finish, so it is not yet among the successful runs.
+ * Run ids of the Workflow A runs that have not completed, plus the run each
+ * unfinished `candidate_run` deploy adopts. A build_only run runs beside the
+ * beta-deploy queue and uploads its candidate before its gates finish, so it
+ * is not yet among the successful runs; an adopting run downloads another
+ * run's candidate in `source` and again in `deploy`.
  */
 export function unfinishedRunIds(buildRuns) {
-  return buildRuns.filter(run => run.status !== 'completed').map(run => String(run.id))
+  return buildRuns.filter(run => run.status !== 'completed').flatMap(run => {
+    const adopted = ADOPT_TITLE.exec(run.display_title ?? '')?.[1]
+    return adopted ? [String(run.id), adopted] : [String(run.id)]
+  })
 }
 
 /**

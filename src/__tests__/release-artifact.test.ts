@@ -387,11 +387,12 @@ describe('Workflow A gates the deploy, not the build', () => {
     }
   })
 
-  it('starts on a push to main or by hand, and on nothing else', () => {
+  it('starts only by hand, never on a push', () => {
     // Security: no pull_request or pull_request_target, so neither a PR nor a
-    // fork can start a run that holds the deploy secrets.
-    expect(Object.keys(doc.on).sort()).toEqual(['push', 'workflow_dispatch'])
-    expect(doc.on.push).toEqual({ branches: ['main'] })
+    // fork can start a run that holds the deploy secrets. No push either: a
+    // beta deploy is always someone's dispatch.
+    expect(Object.keys(doc.on)).toEqual(['workflow_dispatch'])
+    expect(doc.on).not.toHaveProperty('push')
   })
 
   it('resolves the recorded source ref once, and every step reads that output', () => {
@@ -400,7 +401,7 @@ describe('Workflow A gates the deploy, not the build', () => {
     expect(rev.run).toContain(`printf 'source_ref=%s\\n' "$SOURCE_REF" >> "$GITHUB_OUTPUT"`)
     expect(rev.run).toMatch(/''\|\*\$'\\n'\*\|\*\$'\\r'\*\) echo "::error::/)
     expect((doc.jobs.source.outputs as Record<string, string>).source_ref)
-      .toBe('${{ steps.rev.outputs.source_ref }}')
+      .toBe('${{ steps.rev.outputs.source_ref || steps.adopt.outputs.source_ref }}')
     const readers = Object.values(jobs).flatMap(j => j.steps)
       .filter(s => s.env && 'SOURCE_REF' in s.env && s !== rev)
     expect(readers.length).toBeGreaterThanOrEqual(3)
@@ -416,10 +417,10 @@ describe('Workflow A gates the deploy, not the build', () => {
     expect(pack.run).toContain('if [ -n "$EXPECT_VERSION" ] && [ "$EXPECT_VERSION" != "auto" ]; then')
   })
 
-  it('runs on a push to main and by hand, and a push builds the pushed commit', () => {
+  it('builds the dispatched ref, and a run without inputs builds its own commit', () => {
     expect(doc.on.workflow_dispatch.inputs.ref.default).toBe('main')
-    // A push run carries no inputs. An empty checkout ref would build the
-    // branch tip at the time a queued run starts, not the commit pushed.
+    // A re-run of a run started by a push carries no inputs. An empty checkout
+    // ref would build the branch tip when it starts, not its own commit.
     const checkout = jobs.source.steps.find(s => /actions\/checkout/.test(s.uses ?? ''))
     expect(checkout?.with?.ref).toBe('${{ inputs.ref || github.sha }}')
     const raw = readFileSync(join(workflows, 'build-beta.yml'), 'utf8')
@@ -433,10 +434,13 @@ describe('Workflow A gates the deploy, not the build', () => {
 
   it('a build_only dispatch builds and uploads the candidate but never deploys', () => {
     expect(doc.on.workflow_dispatch.inputs.build_only).toMatchObject({ type: 'boolean', default: false })
-    // A push carries no inputs, so `!inputs.build_only` is true and it deploys.
-    expect((doc.jobs.deploy as Record<string, unknown>).if).toBe('${{ !inputs.build_only }}')
-    for (const job of ['source', 'typecheck', 'test', 'pack']) {
-      expect((doc.jobs[job] as Record<string, unknown>).if, job).toBeUndefined()
+    // A run without inputs has `!inputs.build_only` true, so it deploys.
+    const deployIf = String((doc.jobs.deploy as Record<string, unknown>).if)
+    expect(deployIf).toContain('!inputs.build_only')
+    expect((doc.jobs.source as Record<string, unknown>).if).toBeUndefined()
+    // The gates and pack are skipped only when a finished run's candidate is deployed.
+    for (const job of ['typecheck', 'test', 'pack']) {
+      expect((doc.jobs[job] as Record<string, unknown>).if, job).toBe('${{ !inputs.candidate_run }}')
     }
     // Every job past the gates waits for deploy, so it is skipped with it, and
     // only deploy reads a secret.
@@ -540,9 +544,69 @@ describe('Workflow A gates the deploy, not the build', () => {
   })
 })
 
+describe('Workflow A deploys a tested candidate without rebuilding it', () => {
+  const raw = readFileSync(join(workflows, 'build-beta.yml'), 'utf8')
+  const doc = parse(raw)
+  type Step = { id?: string, name?: string, if?: string, uses?: string, run?: string, with?: Record<string, unknown>, env?: Record<string, string> }
+  const steps = (job: string) => doc.jobs[job].steps as Step[]
+  const adopt = () => steps('source').find(s => s.id === 'adopt')!
+
+  it('takes the finished run as an optional dispatch input', () => {
+    expect(doc.on.workflow_dispatch.inputs.candidate_run).toMatchObject({ required: false, default: '' })
+    expect(doc['run-name']).toContain("format('A · Deploy candidate run {0}', inputs.candidate_run)")
+  })
+
+  it('builds nothing and runs no gate when it deploys a finished run', () => {
+    for (const job of ['typecheck', 'test', 'pack']) expect(doc.jobs[job].if, job).toBe('${{ !inputs.candidate_run }}')
+    const checkout = steps('source').find(s => s.uses?.startsWith('actions/checkout@'))
+    expect(checkout?.if).toBe('${{ !inputs.candidate_run }}')
+    expect(adopt().if).toBe('${{ inputs.candidate_run }}')
+    expect(raw.match(/upload-artifact@/g)?.length).toBe(1)
+  })
+
+  it('adopts only a successful run of this workflow whose verified candidate names it', () => {
+    const run = adopt().run ?? ''
+    expect(adopt().env?.CANDIDATE_RUN).toBe('${{ inputs.candidate_run }}')
+    expect(run).toContain('*[!0-9]*) echo "::error::candidate_run must be a run id')
+    expect(run).toContain('".github/workflows/build-beta.yml completed success") : ;;')
+    expect(run.indexOf('sha256sum -c SHA256SUMS')).toBeLessThan(run.indexOf('OWN=$(jq'))
+    expect(run).toContain('if [ "$OWN" != "$CANDIDATE_RUN" ]; then')
+    expect(run).toContain('if [ "$V" -lt "$NEWEST" ]; then')
+    expect(run).toContain('with build_only nothing would deploy')
+    // The adopted commit and identity flow to every later reader.
+    const out = doc.jobs.source.outputs as Record<string, string>
+    expect(out.commit).toBe('${{ steps.rev.outputs.commit || steps.adopt.outputs.commit }}')
+    expect(out.candidate_id).toBe('${{ steps.adopt.outputs.candidate_id }}')
+  })
+
+  it('deploys only when the gates passed here or the adopted run passed them', () => {
+    const deployIf = String(doc.jobs.deploy.if)
+    expect(deployIf).toContain("needs.source.result == 'success'")
+    expect(deployIf).toContain("needs.typecheck.result == 'success' && needs.test.result == 'success' && needs.pack.result == 'success'")
+    expect(deployIf).toMatch(/inputs\.candidate_run\s*\|\|/)
+    expect(doc.jobs.retire.if).toBe("${{ !cancelled() && needs.deploy.result == 'success' }}")
+  })
+
+  it('downloads the adopted run\'s own candidate and checks it built that run', () => {
+    const downloads = steps('deploy').filter(s => s.uses?.startsWith('actions/download-artifact@'))
+    expect(downloads.map(s => s.if)).toEqual(['${{ !inputs.candidate_run }}', '${{ inputs.candidate_run }}'])
+    expect(downloads[1].with).toMatchObject({ name: 'candidate', 'run-id': '${{ inputs.candidate_run }}' })
+    const verify = steps('deploy').find(s => s.name === 'Verify artifact')!
+    expect(verify.env?.BUILT_BY).toBe('${{ inputs.candidate_run || github.run_id }}')
+    expect(verify.run).toContain(`test "$(jq -r '.workflowRunId | tostring' artifact/manifest.json)" = "$BUILT_BY"`)
+  })
+
+  it('names the adopted run for promote and for retention', () => {
+    const prune = steps('retire').find(s => /prune_artifacts/.test(s.run ?? ''))!
+    expect(prune.env?.DEPLOYED_RUN).toBe('${{ inputs.candidate_run || github.run_id }}')
+    const promote = readFileSync(join(workflows, 'promote-production.yml'), 'utf8')
+    expect(promote).toContain('select(.display_title == \\"A · Deploy candidate run $RUN_ID\\")')
+  })
+})
+
 describe('promote input ergonomics', () => {
-  // The operator names the soaked candidate: every push redeploys beta, so
-  // "the newest successful build" is rarely the one that soaked. The tag stays
+  // The operator names the soaked candidate: each dispatch redeploys beta, so
+  // "the newest successful build" need not be the one that soaked. The tag stays
   // generated from the candidate's own manifest.
   const doc = parse(readFileSync(join(workflows, 'promote-production.yml'), 'utf8'))
   const inputs = doc.on.workflow_dispatch.inputs
@@ -847,7 +911,8 @@ describe('beta summary hands off to promote', () => {
     // inputs from a URL.
     expect(betaBody).toMatch(/actions\/workflows\/promote-production\.yml/)
     expect(betaBody).toMatch(/gh workflow run promote-production\.yml/)
-    expect(betaBody).toMatch(/candidate_run_id=\$GITHUB_RUN_ID/)
+    expect(betaBody).toMatch(/candidate_run_id=\$PROMOTE_RUN/)
+    expect(betaBody).toContain("PROMOTE_RUN: ${{ inputs.candidate_run || github.run_id }}")
     expect(betaBody).not.toMatch(/defaults to\s*"?\s*\n?\s*echo "the newest successful build/)
     expect(betaBody).not.toMatch(/both inputs can be/)
   })
@@ -988,8 +1053,8 @@ describe('branch CI runs the gates Workflow A runs', () => {
   it('runs on a push to a ci/<change> branch, and by hand', () => {
     expect(ci.on.push).toEqual({ branches: ['ci/**'] })
     expect(ci.on).toHaveProperty('workflow_dispatch')
-    // main is gated by Workflow A; a second run per push there is waste.
-    expect(beta.on.push).toEqual({ branches: ['main'] })
+    // Neither workflow runs on a push to main.
+    expect(beta.on).not.toHaveProperty('push')
   })
 
   it('shards and retries the tests exactly as Workflow A does', () => {

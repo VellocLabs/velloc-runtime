@@ -16,7 +16,7 @@ on:
       candidate_run_id:
         description: >-
           Run ID of the "A · Build & Deploy Beta" run you soaked (its job
-          summary prints it). Required: every push to main redeploys beta, so
+          summary prints it). Required: each dispatch of it redeploys beta, so
           the newest build is not necessarily the one that soaked.
         required: true
       release_tag:
@@ -83,7 +83,7 @@ jobs:
           echo "guard: no build or checkout step in the promote path"
 
       # The operator names the run that soaked; nothing is resolved for them,
-      # since beta moves on every push and "newest" is rarely "soaked".
+      # since beta moves on with each deploy and "newest" need not be "soaked".
       - name: Resolve candidate run
         id: run
         env:
@@ -107,13 +107,23 @@ jobs:
             *) echo "::error::run $RUN_ID is not a successful 'A · Build & Deploy Beta' run ($RUN_STATE) — its candidate did not pass the gates"
                exit 1 ;;
           esac
-          # A build_only run succeeds with `deploy` skipped: its candidate never
-          # ran on beta, so it was never soaked.
+          # A build_only run succeeds with `deploy` skipped: its candidate ran on
+          # beta only if a later successful run deployed it with
+          # `candidate_run`, which that run's title names.
           DEPLOYED=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
                        --jq '[.jobs[] | select(.name == "deploy")][0].conclusion // ""') || {
             echo "::error::could not read the jobs of run $RUN_ID"; exit 1; }
           if [ "$DEPLOYED" != success ]; then
-            echo "::error::run $RUN_ID never deployed to beta (deploy: ${DEPLOYED:-none}) — a build_only candidate is not promotable"
+            ADOPTERS=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build-beta.yml/runs?status=success&per_page=100" \
+                         --jq "[.workflow_runs[] | select(.display_title == \"A · Deploy candidate run $RUN_ID\") | .id] | .[]") || ADOPTERS=''
+            for A in $ADOPTERS; do
+              D=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$A/jobs?per_page=100" \
+                    --jq '[.jobs[] | select(.name == "deploy")][0].conclusion // ""') || D=''
+              if [ "$D" = success ]; then DEPLOYED=success; echo "run $A deployed run $RUN_ID's candidate to beta"; break; fi
+            done
+          fi
+          if [ "$DEPLOYED" != success ]; then
+            echo "::error::run $RUN_ID never deployed to beta (deploy: ${DEPLOYED:-none}) — a build_only candidate is promotable only after a candidate_run deploy of it"
             exit 1
           fi
           echo "run_id=$RUN_ID" >> "$GITHUB_OUTPUT"
@@ -410,8 +420,8 @@ jobs:
             echo
             echo "Integrity verified: digests match, the manifest names this run,"
             echo "and the bundle's baked-in base is \`/runtime/v$V/assets/\`. The beta"
-            echo "row says whether beta still serves it; every push to main redeploys"
-            echo "beta, so a soaked candidate has often been replaced there."
+            echo "row says whether beta still serves it; each Workflow A deploy replaces"
+            echo "what beta serves, so a soaked candidate may have been replaced there."
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy:

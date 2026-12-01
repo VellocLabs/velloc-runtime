@@ -217,6 +217,28 @@ describe('unfinishedRunIds', () => {
     ])).toEqual(['42', '43', '44'])
   })
 
+  it('keeps an adopted candidate that four newer successful builds outrank', () => {
+    const runs = [1, 2, 3, 4, 5].map(day => artifact(day, 100))
+    const adopted = runs[0].workflow_run!.id
+    const plan = planRetain({
+      artifacts: runs, successfulRunIds: [...runs.map(a => a.workflow_run!.id), String(adopted)],
+      newest: 3, keepRunIds: [String(adopted)],
+    })
+    expect(ids(plan.deletions)).toEqual([runs[1].id])
+  })
+
+  it('names the run an unfinished candidate_run deploy adopts', () => {
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+    const build = parse(readFileSync(join(repoRoot, '.github', 'workflows', 'build-beta.yml'), 'utf8'))
+    const title = String(build['run-name']).trim()
+      .replace("${{ inputs.candidate_run && format('A · Deploy candidate run {0}', inputs.candidate_run) || 'A · Build & Deploy Beta' }}", 'A · Deploy candidate run 77')
+    expect(unfinishedRunIds([
+      { id: 90, status: 'in_progress', display_title: title },
+      { id: 91, status: 'completed', display_title: 'A · Deploy candidate run 78' },
+      { id: 92, status: 'queued', display_title: 'A · Build & Deploy Beta' },
+    ])).toEqual(['90', '77', '92'])
+  })
+
   it('keeps an in-progress run\'s candidate through a retire that runs beside it', () => {
     const done = [1, 2, 3, 4].map(day => artifact(day, 100))
     const building = artifact(5, 100)
@@ -304,7 +326,8 @@ describe('Workflow A retires superseded candidates after the beta deploy', () =>
   it('keeps the newest three, the one production serves and any a pending promote names', () => {
     expect(retire.env.RETAIN).toBe(3)
     const step = retire.steps.find(s => /prune_artifacts/.test(s.run ?? ''))!
-    expect(step.run).toContain('--retain-newest "$RETAIN" --this-run "$GITHUB_RUN_ID" --protect-pending-promotes --protect-unfinished-builds')
+    expect(step.run).toContain('--retain-newest "$RETAIN" --this-run "$DEPLOYED_RUN" --keep-run "$DEPLOYED_RUN" --protect-pending-promotes --protect-unfinished-builds')
+    expect(step.env?.DEPLOYED_RUN).toBe('${{ inputs.candidate_run || github.run_id }}')
     expect(step.run).toContain('--keep-run "$PROD_RUN"')
     expect(step.run).not.toContain('--keep-only')
     expect(step.env?.PROD_RUN).toBe('${{ steps.prod.outputs.run_id }}')

@@ -3,8 +3,9 @@ name: CI
 # Typecheck, unit tests and a versioned build of a change, on every push to a
 # `ci/<change>` branch (and by hand). `ci/` branches are disposable test
 # copies of a local change: each push replaces one, and they are deleted once
-# the change is finished. `main` is covered by build-beta.yml, which runs the
-# same gates before it deploys. Nothing here deploys. (G-3)
+# the change is finished. A push to `main` starts nothing here: build-beta.yml
+# runs the same gates on the commit it is dispatched for, before it deploys.
+# Nothing here deploys. (G-3)
 
 on:
   push:

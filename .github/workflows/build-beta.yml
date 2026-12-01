@@ -1,17 +1,22 @@
 name: A · Build & Deploy Beta
+# Promote reads this title to find the run that deployed a build_only
+# candidate; keep the two in step.
+run-name: >-
+  ${{ inputs.candidate_run && format('A · Deploy candidate run {0}', inputs.candidate_run) || 'A · Build & Deploy Beta' }}
 
 # The only place the web runtime is compiled. Beta soak, production promote
 # and rollback consume the artifact this job uploads and never rebuild, so
 # the bytes soaked on beta are the bytes production serves. (G-3)
-# Runs on every push to `main`, building the pushed commit, and by hand for
-# any other ref. A push run has no inputs: each `inputs.*` read below falls
-# back to the pushed commit, and an empty `runtime_version` asserts nothing.
-# Every push runs, docs-only ones included: beta must serve main's tip, which
-# the installer's boot bundle check pins.
+# Runs only when dispatched: a push to `main` deploys nothing, and beta keeps
+# serving the last dispatched build until someone dispatches the next one. A
+# run that carries no inputs (a re-run of a run started by a push) falls back
+# to the commit that started it in each `inputs.*` read below, and an empty
+# `runtime_version` asserts nothing.
+# With `candidate_run`, nothing is built or gated here: the run deploys the
+# candidate a finished, successful run of this workflow built and gated, so
+# beta serves exactly the bytes that were tested before the deploy.
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
       ref:
@@ -48,16 +53,23 @@ on:
           squashed tip packed into a client candidate.
         type: boolean
         default: false
+      candidate_run:
+        description: >-
+          Deploy the candidate of this finished run instead of building: the
+          id of a successful run of this workflow, usually a build_only one
+          whose candidate was tested. Nothing is rebuilt or re-gated; `ref`,
+          `runtime_version` and `note` are ignored.
+        required: false
+        default: ''
 
 # Beta is a shared environment: two candidates deploying at once would leave
 # whichever finished last serving, with no record of the race. Queue instead
 # of cancelling — a cancelled run has already uploaded nothing but may have
-# already deployed. The group holds one waiting run, whatever started it: a
-# newer push or dispatch replaces the one still waiting (shown as cancelled),
-# so a burst of pushes builds the running commit and then the newest, and a
-# dispatch queued behind a running push is dropped by the next push.
+# already deployed. The group holds one waiting run: a newer deploying
+# dispatch replaces the one still waiting (shown as cancelled), so a burst of
+# dispatches builds the running commit and then the newest.
 # A build_only run never touches beta, so it runs in a group of its own:
-# a push can neither drop it nor wait for it.
+# a deploying run can neither drop it nor wait for it.
 concurrency:
   group: ${{ inputs.build_only && format('beta-build-{0}', github.run_id) || 'beta-deploy' }}
   cancel-in-progress: false
@@ -77,20 +89,27 @@ jobs:
   # failed jobs" repeats only the gate that failed.
 
   # Resolves `ref` to one commit, so the gates and the build check out the same
-  # bytes even if a branch moves mid-run. A push run builds the pushed commit
-  # (`github.sha`), never the branch tip a queued run would find later.
-  # `source_ref` is the ref every later step records; a push run has no input,
-  # so it is the pushed branch.
+  # bytes even if a branch moves mid-run. A run without inputs builds the
+  # commit that started it (`github.sha`), never the branch tip a queued run
+  # would find later. `source_ref` is the ref every later step records; a run
+  # without inputs records the branch that started it.
+  # With `candidate_run`, `adopt` resolves the commit from that run's own
+  # candidate instead, after checking the run and the candidate's digests.
   source:
     runs-on: ubuntu-latest
     outputs:
-      commit: ${{ steps.rev.outputs.commit }}
-      source_ref: ${{ steps.rev.outputs.source_ref }}
+      commit: ${{ steps.rev.outputs.commit || steps.adopt.outputs.commit }}
+      source_ref: ${{ steps.rev.outputs.source_ref || steps.adopt.outputs.source_ref }}
+      interface_version: ${{ steps.adopt.outputs.interface_version }}
+      candidate_id: ${{ steps.adopt.outputs.candidate_id }}
+      baseline_tag: ${{ steps.adopt.outputs.baseline_tag }}
     steps:
-      - uses: actions/checkout@v7
+      - if: ${{ !inputs.candidate_run }}
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || github.sha }}
       - id: rev
+        if: ${{ !inputs.candidate_run }}
         env:
           SOURCE_REF: ${{ inputs.ref || github.ref_name }}
         run: |
@@ -102,8 +121,74 @@ jobs:
           esac
           printf 'source_ref=%s\n' "$SOURCE_REF" >> "$GITHUB_OUTPUT"
 
+      # Security: only a completed, successful run of this workflow passed the
+      # gates, and only a candidate whose digests verify and whose manifest
+      # names that run is its build. Every output is checked to be one line.
+      - name: Adopt the candidate of a finished run
+        id: adopt
+        if: ${{ inputs.candidate_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run }}
+          BUILD_ONLY: ${{ inputs.build_only }}
+        run: |
+          set -euo pipefail
+          case "$CANDIDATE_RUN" in
+            *[!0-9]*) echo "::error::candidate_run must be a run id (digits only)"; exit 1 ;;
+          esac
+          if [ "$BUILD_ONLY" = true ]; then
+            echo "::error::candidate_run deploys a finished build; with build_only nothing would deploy"
+            exit 1
+          fi
+          STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" \
+                    --jq '"\(.path) \(.status) \(.conclusion)"') || {
+            echo "::error::could not read run $CANDIDATE_RUN"; exit 1; }
+          case "$STATE" in
+            ".github/workflows/build-beta.yml completed success") : ;;
+            *) echo "::error::run $CANDIDATE_RUN is not a successful 'A · Build & Deploy Beta' run ($STATE) — its candidate did not pass the gates"
+               exit 1 ;;
+          esac
+          gh run download "$CANDIDATE_RUN" --repo "$GITHUB_REPOSITORY" --name candidate --dir artifact
+          (cd artifact && sha256sum -c SHA256SUMS)
+          M=artifact/manifest.json
+          OWN=$(jq -r '.workflowRunId // empty | tostring' "$M")
+          if [ "$OWN" != "$CANDIDATE_RUN" ]; then
+            echo "::error::run $CANDIDATE_RUN's candidate names run ${OWN:-none} as its build"
+            exit 1
+          fi
+          COMMIT=$(jq -r '.sourceCommit // empty' "$M")
+          V=$(jq -r '.interfaceVersion // empty | tostring' "$M")
+          ID=$(jq -r '.candidateId // empty' "$M")
+          REF=$(jq -r '.sourceRef // empty' "$M")
+          BASE=$(jq -r '.retentionBaseline // empty' "$M")
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the candidate names no full source commit"; exit 1; }
+          [[ "$V" =~ ^[0-9]+$ ]] || { echo "::error::the candidate names no interface version"; exit 1; }
+          [[ "$ID" =~ ^candidate-v[0-9]+-[0-9a-f]{7,}-[0-9]+$ ]] || { echo "::error::the candidate id '$ID' is malformed"; exit 1; }
+          [[ "$BASE" =~ ^[A-Za-z0-9._-]*$ ]] || BASE=''
+          case "$REF" in ''|*$'\n'*|*$'\r'*) REF=$COMMIT ;; esac
+          # Same interface floor as pack: a candidate of an older interface
+          # would drop /runtime/v<newest>/ from beta.
+          NEWEST=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 \
+                     --json tagName --jq '[.[].tagName
+                       | select(test("^runtime-v[0-9]+-"))
+                       | capture("^runtime-v(?<v>[0-9]+)-").v | tonumber]
+                       | max // 0')
+          if [ "$V" -lt "$NEWEST" ]; then
+            echo "::error::run $CANDIDATE_RUN is interface v$V; production serves v$NEWEST — deploying it would drop /runtime/v$NEWEST/ and 404 every binary on it"
+            exit 1
+          fi
+          {
+            echo "commit=$COMMIT"
+            printf 'source_ref=%s\n' "$REF"
+            echo "interface_version=$V"
+            echo "candidate_id=$ID"
+            echo "baseline_tag=$BASE"
+          } >> "$GITHUB_OUTPUT"
+          echo "adopting $ID (run $CANDIDATE_RUN, commit $COMMIT)"
+
   typecheck:
     needs: source
+    if: ${{ !inputs.candidate_run }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -118,6 +203,7 @@ jobs:
 
   test:
     needs: source
+    if: ${{ !inputs.candidate_run }}
     runs-on: ubuntu-latest
     strategy:
       # Every shard reports, so one re-run covers every failing shard.
@@ -141,6 +227,7 @@ jobs:
 
   pack:
     needs: source
+    if: ${{ !inputs.candidate_run }}
     runs-on: ubuntu-latest
     # `actions: write` lets the prune step delete old candidates; a job-level
     # block replaces the workflow's, so `contents: read` is restated.
@@ -444,9 +531,13 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
+  # With `candidate_run`, the gates and pack are skipped: the adopted run
+  # passed them, which `source` checked.
   deploy:
     needs: [source, typecheck, test, pack]
-    if: ${{ !inputs.build_only }}
+    if: >-
+      ${{ !cancelled() && !inputs.build_only && needs.source.result == 'success' && (inputs.candidate_run
+      || (needs.typecheck.result == 'success' && needs.test.result == 'success' && needs.pack.result == 'success')) }}
     runs-on: ubuntu-latest
     env:
       WRANGLER_PKG: wrangler@4.120.0
@@ -488,10 +579,18 @@ jobs:
           ( npm install --prefix "$WRANGLER_DIR" --no-audit --no-fund "$WRANGLER_PKG"
             echo $? > "$WRANGLER_DIR/install.rc" ) > "$WRANGLER_DIR/install.log" 2>&1 &
 
-      - uses: actions/download-artifact@v7
+      - if: ${{ !inputs.candidate_run }}
+        uses: actions/download-artifact@v7
         with:
           name: candidate
           path: artifact
+      - if: ${{ inputs.candidate_run }}
+        uses: actions/download-artifact@v7
+        with:
+          name: candidate
+          path: artifact
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
 
       # Prove the archive is readable by a stock extractor before anything
       # depends on it — the packer writes zips by hand (scripts/lib/zip.mjs);
@@ -499,10 +598,12 @@ jobs:
       # between jobs.
       - name: Verify artifact
         env:
-          V: ${{ needs.pack.outputs.interface_version }}
+          V: ${{ needs.pack.outputs.interface_version || needs.source.outputs.interface_version }}
+          BUILT_BY: ${{ inputs.candidate_run || github.run_id }}
         run: |
           set -euo pipefail
           (cd artifact && sha256sum -c SHA256SUMS)
+          test "$(jq -r '.workflowRunId | tostring' artifact/manifest.json)" = "$BUILT_BY"
           unzip -q artifact/runtime.zip -d candidate
           test -f "candidate/site/runtime/v$V/index.html"
           test -f candidate/wrangler.toml
@@ -544,12 +645,13 @@ jobs:
 
       - name: Summary
         env:
-          V: ${{ needs.pack.outputs.interface_version }}
-          CANDIDATE_ID: ${{ needs.pack.outputs.candidate_id }}
+          V: ${{ needs.pack.outputs.interface_version || needs.source.outputs.interface_version }}
+          CANDIDATE_ID: ${{ needs.pack.outputs.candidate_id || needs.source.outputs.candidate_id }}
           SOURCE_REF: ${{ needs.source.outputs.source_ref }}
-          SOURCE_COMMIT: ${{ needs.pack.outputs.source_commit }}
-          BASELINE_TAG: ${{ needs.pack.outputs.baseline_tag }}
+          SOURCE_COMMIT: ${{ needs.pack.outputs.source_commit || needs.source.outputs.commit }}
+          BASELINE_TAG: ${{ needs.pack.outputs.baseline_tag || needs.source.outputs.baseline_tag }}
           NOTE: ${{ inputs.note }}
+          PROMOTE_RUN: ${{ inputs.candidate_run || github.run_id }}
           # Built here rather than inline so the markdown link below stays
           # readable, and so the workflow filename appears exactly once.
           PROMOTE_URL: ${{ github.server_url }}/${{ github.repository }}/actions/workflows/promote-production.yml
@@ -643,7 +745,7 @@ jobs:
             echo '| | |'
             echo '|---|---|'
             echo "| Candidate ID | \`$CANDIDATE_ID\` |"
-            echo "| **Promote with run ID** | **\`$GITHUB_RUN_ID\`** |"
+            echo "| **Promote with run ID** | **\`$PROMOTE_RUN\`** |"
             echo "| Source ref | \`$SOURCE_REF\` |"
             echo "| Source commit | \`$SOURCE_COMMIT\` |"
             echo "| Interface version | v$V |"
@@ -675,30 +777,33 @@ jobs:
             echo "Provenance: <https://beta.velloc.app/runtime/v$V/build-info.json> reports this candidate ID."
             echo
             echo "Then run [**B · Promote Production**]($PROMOTE_URL) with"
-            echo "\`candidate_run_id = $GITHUB_RUN_ID\` once this candidate has soaked."
-            echo "Promote takes no default: every push redeploys beta, so the newest"
-            echo "build is rarely the one that soaked. Or run:"
+            echo "\`candidate_run_id = $PROMOTE_RUN\` once this candidate has soaked."
+            echo "Promote takes no default: each dispatch redeploys beta, so the newest"
+            echo "build is not necessarily the one that soaked. Or run:"
             echo
             echo '```bash'
-            echo "gh workflow run promote-production.yml --repo $GITHUB_REPOSITORY -f candidate_run_id=$GITHUB_RUN_ID"
+            echo "gh workflow run promote-production.yml --repo $GITHUB_REPOSITORY -f candidate_run_id=$PROMOTE_RUN"
             echo '```'
             echo
             echo "<sub>The link opens the workflow with its inputs empty: GitHub has no"
             echo "way to prefill \`workflow_dispatch\` inputs from a URL"
             echo "([community discussion 28505](https://github.com/orgs/community/discussions/28505)),"
             echo "so pinning a specific candidate means either the command above or typing"
-            echo "\`candidate_run_id = $GITHUB_RUN_ID\` into the form.</sub>"
+            echo "\`candidate_run_id = $PROMOTE_RUN\` into the form.</sub>"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # After the deploy, keeps the candidates a promote can still want: the newest
-  # RETAIN successful runs (this one among them), the run production serves,
-  # and the run each unfinished promote names; deletes the rest. A candidate
+  # RETAIN successful runs, the run whose candidate beta now serves (with
+  # `candidate_run`, an older run that may rank below them), the run
+  # production serves, and the run each unfinished promote names; deletes
+  # the rest. A candidate
   # stays promotable until RETAIN newer runs have succeeded, or until the
   # quota prune in `pack`, the backstop, needs its space. Best-effort at the
   # job level: no failure here, in any step, may fail the run, or promote
   # would refuse the candidate beta now serves.
   retire:
     needs: [source, pack, deploy]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
     runs-on: ubuntu-latest
     continue-on-error: true
     permissions:
@@ -718,7 +823,7 @@ jobs:
       - name: Read the run production serves
         id: prod
         env:
-          V: ${{ needs.pack.outputs.interface_version }}
+          V: ${{ needs.pack.outputs.interface_version || needs.source.outputs.interface_version }}
           PROD_ORIGIN: https://app.velloc.app
         run: |
           set -uo pipefail
@@ -735,8 +840,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PROD_RUN: ${{ steps.prod.outputs.run_id }}
+          DEPLOYED_RUN: ${{ inputs.candidate_run || github.run_id }}
         run: |
           set -euo pipefail
-          ARGS=(--retain-newest "$RETAIN" --this-run "$GITHUB_RUN_ID" --protect-pending-promotes --protect-unfinished-builds)
+          ARGS=(--retain-newest "$RETAIN" --this-run "$DEPLOYED_RUN" --keep-run "$DEPLOYED_RUN" --protect-pending-promotes --protect-unfinished-builds)
           if [ -n "$PROD_RUN" ]; then ARGS+=(--keep-run "$PROD_RUN"); fi
           node scripts/prune_artifacts.mjs "${ARGS[@]}"
