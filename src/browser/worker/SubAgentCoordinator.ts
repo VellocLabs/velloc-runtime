@@ -715,8 +715,8 @@ export class SubAgentCoordinator {
    */
   private reportTurn(state: SubAgentRunState, summary: string, runningShells: string[]): void {
     this.restoreOwnerGlobals(state)
-    state.reports = (state.reports ?? 0) + 1
     if (this.holds.has(state.sessionId)) return
+    state.reports = (state.reports ?? 0) + 1
     this.host.deliverTaskResult(state.spawnerSessionId, {
       type: 'local_agent',
       taskId: state.taskId,

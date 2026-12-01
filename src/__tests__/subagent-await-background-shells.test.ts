@@ -116,6 +116,10 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
     getRuntimeGlobals: () => ({ fs: childFs, conversationStore: null, sidechainStore: null }),
   }
   const reaped: string[] = []
+  const deliver = (owner: string, result: NexusTaskDeliveryResult) => {
+    delivery.enqueue(owner, result)
+    subAgents?.taskResultQueued(owner)
+  }
   const host: Record<string, unknown> = {
     getInitTemplate: () => ({ sessionId: 'template', cwd: '/w' }) as never,
     getParentModelSelection: () => null,
@@ -130,10 +134,7 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
       delivery.dropParent(id)
     },
     disposeManagedSession: async () => {},
-    deliverTaskResult: (owner: string, result: NexusTaskDeliveryResult) => {
-      delivery.enqueue(owner, result)
-      subAgents?.taskResultQueued(owner)
-    },
+    deliverTaskResult: deliver,
     routeBridgeRequest: () => {},
     scheduleSummary: () => {},
     persistSubAgentTaskFile: () => {},
@@ -143,6 +144,7 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
     runningShellTaskIds: (id: string) => shellCoord.runningTaskIds(id),
     handOverTaskResults: (from: string, to: string) => {
       for (const r of delivery.drain(from, () => true)) delivery.enqueue(to, r)
+      subAgents?.taskResultQueued(to)
     },
     hasTaskNotifications: (id: string) => delivery.hasPending(id),
     takeTaskNotifications: (id: string) => {
@@ -178,7 +180,7 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
   const live = () => registry.getLiveByType(subAgentId, 'local_agent') as { awaitingShells?: number } | undefined
   const taskId = () => ({ taskId: publicTaskId })
   return {
-    subAgentId, subAgents: subAgents!, shellCoord, shells, turns, parentTurns, reaped, delivery,
+    deliver, subAgentId, subAgents: subAgents!, shellCoord, shells, turns, parentTurns, reaped, delivery,
     shellOf, endShell, endTurn, live, taskId, ownerFs, childFs,
   }
 }
@@ -335,14 +337,28 @@ describe('a sub-agent whose turn ends with background shells still running', () 
     expect(h.parentTurns).toEqual([])
   })
 
+  it('numbers its reports from the first one the parent receives once a waiter lets go', async () => {
+    const h = harness()
+    const id = h.taskId().taskId
+    await vi.waitFor(() => expect(h.turns).toHaveLength(1))
+    h.subAgents.holdResult(h.subAgentId)
+    h.shellOf('s1')
+    h.shellOf('s2')
+    await h.endTurn()
+    h.subAgents.releaseResult(h.subAgentId, false)
+    await h.endShell('s1')
+    await vi.waitFor(() => expect(h.turns).toHaveLength(2))
+    await h.endTurn()
+    expect(h.parentTurns).toEqual([`local_agent:${id}:success:#1:running=b-s2`])
+  })
+
   it('is woken by a result that is not its own shell, while a shell still runs', async () => {
     const h = harness()
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('server')
     await h.endTurn()
     expect(h.live()?.awaitingShells).toBe(1)
-    ;(h.subAgents as unknown as { host: { deliverTaskResult(o: string, r: NexusTaskDeliveryResult): void } }).host
-      .deliverTaskResult(h.subAgentId, { type: 'local_plugin', taskId: 'p-1', description: 'lint', plugin: 'x', status: 'success', summary: 'ok' })
+    h.deliver(h.subAgentId, { type: 'local_plugin', taskId: 'p-1', description: 'lint', plugin: 'x', status: 'success', summary: 'ok' })
     await vi.waitFor(() => expect(h.turns).toHaveLength(2))
     expect(h.turns[1]!.prompt).toBe('local_plugin:p-1:success')
   })

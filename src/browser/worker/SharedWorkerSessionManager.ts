@@ -1420,6 +1420,7 @@ export class SharedWorkerSessionManager {
         for (const result of this.taskDelivery.drain(fromSessionId, () => true)) {
           this.taskDelivery.enqueue(toSessionId, result)
         }
+        this.subAgents?.taskResultQueued(toSessionId)
       },
       stopOwnedShells: sessionId => this.shells.stopOwned(sessionId),
       holdShellPolling: sessionId => this.shells.holdPolling(sessionId),
