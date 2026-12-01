@@ -27,6 +27,7 @@ import type {
 } from './browserBridgeProtocol'
 import type { BridgeCallContext } from './protocol/core'
 import { createBridgeRoute } from './browserBridgeProtocol'
+import { hostFacts } from './hostFacts'
 import { NEXUS_DIRECT_BRIDGE_CAPABILITIES } from './directBridgeCapabilities'
 import { hostRouteFor, hostToolArgsError } from '../../toolkit/builtin/host'
 import { renderHostErrorText } from '../../toolkit/builtin/host/resultText'
@@ -368,7 +369,11 @@ export class BrowserHostBridge implements PlatformCapabilities {
 
   private async readSystemInfo(): Promise<SystemInfoFields | undefined> {
     try {
-      const raw = await this.send(createBridgeRoute('fs', 'systemInfo'), {})
+      // A handed-over platform means the system info came with it.
+      const facts = hostFacts()
+      const raw = facts.platform
+        ? facts
+        : await this.send(createBridgeRoute('fs', 'systemInfo'), {})
       const out: SystemInfoFields = {}
       if (
         raw.platform === 'win32' ||

@@ -1,5 +1,6 @@
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
+import { hostFacts } from '../browser/bridge/hostFacts'
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 
 /**
@@ -51,6 +52,8 @@ async function fetchHostCwd(
   transport: BrowserBridgeTransport,
   runtimeConfig: RuntimeConfig,
 ): Promise<string | undefined> {
+  const known = hostFacts().cwd
+  if (known && isAbsolutePath(known)) return known
   try {
     const response = await transport.request({
       id: runtimeConfig.createUUID(),

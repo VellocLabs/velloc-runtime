@@ -1,3 +1,5 @@
+import { normalizeHostFacts, type HostFacts } from '../hostFacts'
+
 export type HostedToolDefinition = {
   type: 'function'
   name: string
@@ -75,6 +77,10 @@ export type BrowserHostManifest = {
   // `bridge/nativePrimitives.ts` checks it before calling, which is what lets
   // a variant an older host would silently IGNORE ship without a bump.
   primitives?: string[]
+  // The fixed facts the host hands over at creation (home, cwd, system info,
+  // shells, app version, host name). Absent on a client that does not send
+  // them; each consumer then asks the matching route.
+  hostEnvironment?: HostFacts
 }
 
 function sanitizeStringArray(value: unknown): string[] {
@@ -248,5 +254,6 @@ export function normalizeBrowserHostManifest(
     primitives: Array.isArray(record.primitives)
       ? sanitizeStringArray(record.primitives)
       : undefined,
+    hostEnvironment: normalizeHostFacts(record.hostEnvironment),
   }
 }

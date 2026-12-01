@@ -112,6 +112,29 @@ describe('runRuntimeHostPage', () => {
     expect(h.listeners.size).toBe(0)
   })
 
+  it('passes the host environment of the manifest to the worker with the port', async () => {
+    const h = hostPageHarness()
+    h.deliver({ data: { type: 'nexus-init', nexus: true }, source: h.shell as never, origin: 'chrome://shell' })
+    const page = channel()
+    const worker = channel()
+    h.deliver({
+      data: {
+        type: 'nexus-bridge-bootstrap',
+        nexus: true,
+        manifest: { capabilities: ['fs'], hostEnvironment: { home: '/home/u', unknown: 1 } },
+      },
+      source: h.shell as never,
+      origin: 'chrome://shell',
+      ports: [page.port1, worker.port1],
+    })
+    await h.done
+    expect(h.posted[1].message).toEqual({
+      type: 'bridge.setPort',
+      owner: 'runtime-host',
+      hostFacts: { home: '/home/u' },
+    })
+  })
+
   it('ignores an untrusted origin, and bridge ports from anyone but the shell it answered', () => {
     const h = hostPageHarness()
     const stranger = { postMessage: vi.fn() }

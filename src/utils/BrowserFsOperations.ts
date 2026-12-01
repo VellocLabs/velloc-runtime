@@ -9,6 +9,7 @@ import type {
   BrowserBridgeTransport,
 } from '../browser/bridge/browserBridgeProtocol'
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
+import { hostFacts } from '../browser/bridge/hostFacts'
 import type { RuntimeFsEntry, RuntimeFs, RuntimeFsStat } from './fs/runtimeFs'
 
 export type CreateBrowserFsOperationsOptions = {
@@ -107,12 +108,17 @@ export function createBrowserFsOperations(
     return response.result
   }
 
-  void send(createBridgeRoute('fs', 'cwd'), {}).then(
-    cwd => {
-      cwdCache = cwd
-    },
-    () => {},
-  )
+  const knownCwd = hostFacts().cwd
+  if (knownCwd) {
+    cwdCache = knownCwd
+  } else {
+    void send(createBridgeRoute('fs', 'cwd'), {}).then(
+      cwd => {
+        cwdCache = cwd
+      },
+      () => {},
+    )
+  }
 
   return {
     cwd() {

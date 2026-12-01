@@ -32,9 +32,10 @@ export type SharedWorkerInboundMessage =
    * a session makes rides it (`BridgeRequestRouter`). A later one replaces it,
    * except that a window's port never replaces a live one owned by the runtime
    * host page (`owner`), whose lifetime is the runtime's own: it is kept on
-   * standby and takes over if the host page's port closes.
+   * standby and takes over if the host page's port closes. `hostFacts` is the
+   * manifest's `hostEnvironment`, which arrived with the port.
    */
-  | { type: 'bridge.setPort'; owner?: 'runtime-host' }
+  | { type: 'bridge.setPort'; owner?: 'runtime-host'; hostFacts?: unknown }
   /**
    * The build-time stamp of the page's web build, which is the worker's own: every page that
    * creates the worker says it first. The worker names its alive lock after it. `''` on a dev

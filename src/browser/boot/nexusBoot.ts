@@ -20,6 +20,7 @@ import { DirectPortBridgeTransport } from '../bridge/DirectPortBridgeTransport'
 import type { HostShells } from '../../toolkit/builtin/host'
 import { createNativePrimitives, type NativePrimitives } from '../bridge/nativePrimitives'
 import { areE2eTestSurfacesEnabled, setHostE2eTestSurfaces } from '../bridge/e2eTestSurfaces'
+import { hostFacts, rememberHostFacts } from '../bridge/hostFacts'
 import {
   installBridgeTracerIfEnabled,
   installRuntimeHostTracerIfEnabled,
@@ -590,6 +591,7 @@ async function prepareNexusBoot(
   })
 
   setHostE2eTestSurfaces(hostManifest?.e2eTestSurfaces === true)
+  rememberHostFacts(hostManifest?.hostEnvironment)
   installBridgeTracerIfEnabled({ direct: transport })
   installNativePrimitivesTestHookIfEnabled(transport, hostManifest ?? undefined)
 
@@ -601,8 +603,9 @@ async function prepareNexusBoot(
   let hostedTools = hostManifest?.hostedTools ?? []
   if (hostManifest) {
     const { hostedSkillsForHost, hostedToolsForHost } = await hostToolsModule
-    let shells: HostShells | undefined
-    if (hostManifest.capabilities.includes('exec')) {
+    // The manifest names the shells; only a client that does not is asked.
+    let shells: HostShells | undefined = hostManifest.hostEnvironment?.shells
+    if (!shells && hostManifest.capabilities.includes('exec')) {
       try {
         const response = await transport.request({
           id: `boot-list-shells-${Date.now().toString(36)}`,
@@ -668,7 +671,10 @@ async function prepareNexusBoot(
   // The runtime runs in another process: if that process ends, load again.
   void watchRuntimeAlive(sharedWorker.port, getBuildTime())
   sharedWorker.port.postMessage(
-    { type: 'bridge.setPort' },
+    {
+      type: 'bridge.setPort',
+      ...(hostManifest?.hostEnvironment ? { hostFacts: hostManifest.hostEnvironment } : {}),
+    },
     [workerPort],
   )
 
@@ -1163,6 +1169,7 @@ function installNativePrimitivesTestHookIfEnabled(
   // optional frame context, for driving the host tool families directly.
   ;(globalThis as unknown as {
     __NEXUS_E2E_BRIDGE_REQUEST__?: unknown
+    __NEXUS_E2E_HOST_FACTS__?: unknown
   }).__NEXUS_E2E_BRIDGE_REQUEST__ = (
     capability: string,
     action: string,
@@ -1175,6 +1182,10 @@ function installNativePrimitivesTestHookIfEnabled(
       payload: payload as never,
       ...(context ? { context } : {}),
     })
+  // For e2e: the facts the host handed over, to compare with the routes.
+  ;(globalThis as unknown as { __NEXUS_E2E_HOST_FACTS__?: unknown }).__NEXUS_E2E_HOST_FACTS__ = () => ({
+    ...hostFacts(),
+  })
   globalThis.__NEXUS_E2E_PRIMITIVES__ = createNativePrimitives({
     transport,
     createRequestId: () => `e2e-primitive-${Date.now().toString(36)}-${++seq}`,

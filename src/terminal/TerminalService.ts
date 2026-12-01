@@ -28,6 +28,7 @@ import {
 } from '../browser/bridge/nativePrimitives'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
+import { hostFacts } from '../browser/bridge/hostFacts'
 import type { BrowserHostManifest } from '../browser/bridge/protocol/manifest'
 import type { IMarker } from '@xterm/headless'
 import { wireError } from '../browser/runtimeProtocol'
@@ -222,7 +223,13 @@ export async function probeHostShells(
   const transport = host.transport
   if (!transport) return []
   const report: HostShellReport = { bash: false, powershell: false, powershellEdition: '', platform: '' }
-  if (host.manifest?.capabilities.includes('exec') ?? true) {
+  const facts = hostFacts()
+  // A host that does not serve `exec` runs neither shell, whatever it has installed.
+  const servesExec = host.manifest?.capabilities.includes('exec') ?? true
+  if (servesExec && facts.shells) {
+    report.bash = facts.shells.bash
+    report.powershell = facts.shells.powershell
+  } else if (servesExec) {
     const shells = await transport.request({
       id: createRequestId(),
       route: createBridgeRoute('exec', 'listShells'),
@@ -232,6 +239,13 @@ export async function probeHostShells(
       report.bash = shells.result.bash === true
       report.powershell = shells.result.powershell === true
     }
+  }
+  // A handed-over platform means the system info came with it; a missing
+  // PowerShell edition then means the host has none.
+  if (facts.platform) {
+    report.platform = facts.platform
+    report.powershellEdition = facts.powershell ?? ''
+    return shellsFromHostReport(report)
   }
   const info = await transport.request({
     id: createRequestId(),

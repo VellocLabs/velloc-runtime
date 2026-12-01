@@ -8,6 +8,7 @@ import type {
   BrowserBridgeRoute,
 } from '../bridge/protocol/core'
 import type { DirectPortBridgeTransport } from '../bridge/DirectPortBridgeTransport'
+import { hostFacts } from '../bridge/hostFacts'
 import type { WebUiBridgeContext } from '../worker/webUiBridge/registry'
 import {
   getWebUiBridgeHandler,
@@ -764,6 +765,12 @@ export class RuntimeHub {
   private refreshHostIdentity(): void {
     const host = this.context.host
     if (!host) return
+    // The host's `osName` is the same string as the handed-over `osVersion`.
+    const facts = hostFacts()
+    if (facts.hostName && facts.osVersion) {
+      this.hostIdentity = { hostName: facts.hostName, osName: facts.osVersion }
+      return
+    }
     void host
       .request({ namespace: 'nexus', capability: 'appInfo', action: 'getVersionInfo' }, {})
       .then(reply => {

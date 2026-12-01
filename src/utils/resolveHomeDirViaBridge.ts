@@ -1,10 +1,12 @@
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
+import { hostFacts } from '../browser/bridge/hostFacts'
 
 /**
- * The user's home directory from the host's `fs.userHome` (the SharedWorker
- * env is empty). A failed answer is asked once more; `null` when neither names
- * a home, or with no transport. Never the host's `fs.cwd`: that is the
+ * The user's home directory: the one the host handed over at creation, else
+ * the host's `fs.userHome` (the SharedWorker env is empty). A failed answer is
+ * asked once more; `null` when neither names a home, or with no transport and
+ * no handed-over home. Never the host's `fs.cwd`: that is the
  * browser's own folder, where no other runtime reads user state. Request ids
  * are unique per call: sessions booting together share one host port, whose
  * pending replies are keyed by id.
@@ -12,6 +14,8 @@ import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
 export async function resolveHomeDirViaBridge(
   transport: BrowserBridgeTransport | undefined,
 ): Promise<string | null> {
+  const known = hostFacts().home
+  if (known) return known
   if (!transport) return null
   const idPrefix = `home-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   for (const attempt of ['uh', 'uh2']) {
@@ -61,6 +65,8 @@ export async function resolveHomeDirViaBridgeBounded(
     timer = setTimeout(() => resolve('timeout'), timeoutMs)
   })
   try {
+    const known = hostFacts().home
+    if (known) return { home: known, timedOut: false }
     const result = await Promise.race([
       (transport ? sharedProbe(transport) : Promise.resolve(null)).then(home => ({ home }) as const),
       timeout,

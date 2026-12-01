@@ -7,6 +7,7 @@
  * runtime-minted or read from session metadata and must be a UUID.
  */
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
+import { hostFacts } from '../browser/bridge/hostFacts'
 import { createNativePrimitives } from '../browser/bridge/nativePrimitives'
 import type { TerminalHost } from './TerminalService'
 
@@ -113,11 +114,15 @@ export async function readCliProbeEnv(
     createRequestId,
     manifest: host.manifest ?? undefined,
   })
-  const [values, info] = await Promise.all([
+  const knownPlatform = hostFacts().platform
+  const [values, platform] = await Promise.all([
     primitives.shell.env(['PATH', 'USERPROFILE', 'HOME', 'APPDATA']),
-    transport.request({ id: createRequestId(), route: createBridgeRoute('fs', 'systemInfo'), payload: {} }),
+    knownPlatform
+      ? knownPlatform
+      : transport
+          .request({ id: createRequestId(), route: createBridgeRoute('fs', 'systemInfo'), payload: {} })
+          .then(info => (info.ok && typeof info.result.platform === 'string' ? info.result.platform : '')),
   ])
-  const platform = info.ok && typeof info.result.platform === 'string' ? info.result.platform : ''
   return {
     platform,
     path: values.PATH ?? null,

@@ -7,6 +7,7 @@
  * `ctx.host` follows the replaceable direct transport; read it per call.
  */
 import type { BrowserBridgeRoute } from '../bridge/protocol/core'
+import { hostFacts } from '../bridge/hostFacts'
 import { wireError } from '../runtimeProtocol'
 import { legacyBridgeErrorToWire } from './errors'
 import type { HostBridge, RuntimeContext } from './types'
@@ -35,6 +36,8 @@ export async function callHostFs<T>(host: HostBridge, action: string, payload: u
  */
 export async function resolveHostHome(ctx: RuntimeContext): Promise<string> {
   if (ctx.homeDir) return ctx.homeDir
+  const known = hostFacts().home
+  if (known) return known
   const path = await callHostFs<unknown>(hostOf(ctx), 'userHome', {}).catch(() => null)
   if (typeof path === 'string' && path.length > 0) return path
   throw wireError('not_found', 'the host did not report a home directory')

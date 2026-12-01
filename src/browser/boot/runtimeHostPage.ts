@@ -9,6 +9,7 @@
  */
 import { isTrustedHostOrigin } from './hostTheme'
 import { holdRuntimeKeepAliveLock } from './runtimeKeepAlive'
+import { normalizeHostFacts } from '../bridge/hostFacts'
 import type { SharedWorkerInboundMessage } from '../worker/sharedWorkerProtocol'
 
 /** Fragment parameter and value that mark the runtime host page. */
@@ -90,8 +91,14 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
       target.removeEventListener('message', onMessage as EventListener)
       // This page makes no host calls of its own: only the worker's port is used.
       event.ports[0].close()
+      const manifest = (data as { manifest?: unknown }).manifest
+      const hostFacts = normalizeHostFacts(
+        manifest && typeof manifest === 'object'
+          ? (manifest as { hostEnvironment?: unknown }).hostEnvironment
+          : undefined,
+      )
       deps.workerPort.postMessage(
-        { type: 'bridge.setPort', owner: RUNTIME_HOST_ROLE },
+        { type: 'bridge.setPort', owner: RUNTIME_HOST_ROLE, ...(hostFacts ? { hostFacts } : {}) },
         [event.ports[1]],
       )
       resolve()

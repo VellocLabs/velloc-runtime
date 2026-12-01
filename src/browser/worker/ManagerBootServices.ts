@@ -2,6 +2,7 @@ import { installRuntimeMcpOAuth, markMcpOAuthUnavailable } from '../../mcp/oauth
 import type { DirectPortBridgeTransport } from '../bridge/DirectPortBridgeTransport'
 import type { BrowserHostManifest } from '../bridge/protocol/manifest'
 import { createBridgeRoute } from '../bridge/protocol/core'
+import { hostFacts } from '../bridge/hostFacts'
 import { lendProviderHostSources } from '../../mods/provider/providerHostSources'
 import { withLentBuiltInBaseUrls } from '../../mods/provider/lentBuiltIns'
 import { fetchManagedBinaryRegistry } from '../../utils/binaryRegistry'
@@ -242,6 +243,7 @@ export class ManagerBootServices {
   /** The host's own answer to `fs.userHome`: `none` only when it answers with
    *  no home; `unanswered` when it fails or does not answer in time. */
   private async hostHomeAnswer(): Promise<'none' | 'home' | 'unanswered'> {
+    if (hostFacts().home) return 'home'
     const transport = this.host.getDirectBridgeTransport()
     if (!transport) return 'unanswered'
     let timer: ReturnType<typeof setTimeout> | undefined

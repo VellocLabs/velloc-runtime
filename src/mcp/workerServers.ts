@@ -10,6 +10,7 @@ import type { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/cl
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
+import { hostFacts } from '../browser/bridge/hostFacts'
 import { createNativePrimitives } from '../browser/bridge/nativePrimitives'
 import { cleanMcpInstructions } from './instructions'
 import type { McpHostAccess } from './mcpHost'
@@ -145,6 +146,8 @@ function parseLaunchConfig(raw: unknown): NexusMcpServerLaunchConfig | null {
  */
 const hostCwdByTransport = new WeakMap<BrowserBridgeTransport, Promise<string>>()
 function hostCwd(transport: BrowserBridgeTransport, createRequestId: () => string): Promise<string> {
+  const known = hostFacts().cwd
+  if (known) return Promise.resolve(known)
   let cached = hostCwdByTransport.get(transport)
   if (!cached) {
     cached = transport

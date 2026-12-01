@@ -13,6 +13,7 @@ import {
 import { traceLine } from '../../utils/debugLog'
 import { setKernelControlPort } from '../workerKernel/IsolatedWorkerKernel'
 import { runtimeAliveLock } from './runtimeAliveLock'
+import { normalizeHostFacts, rememberHostFacts } from '../bridge/hostFacts'
 
 /**
  * The Manager-side capabilities the router dispatches into.
@@ -161,6 +162,8 @@ export class PortMessageRouter {
       case 'bridge.setPort': {
         const bridgePort = event.ports?.[0]
         if (bridgePort) {
+          // Before the port: whatever the attach starts reads the facts.
+          rememberHostFacts(normalizeHostFacts(message.hostFacts))
           this.host.setHostBridgePort(bridgePort, message.owner === 'runtime-host')
         }
         return
