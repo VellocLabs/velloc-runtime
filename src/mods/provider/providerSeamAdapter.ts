@@ -26,7 +26,7 @@ import {
   type ProviderCallOutcome,
 } from './ProviderModRuntime'
 import type { IdHook } from './ids/idMapper'
-import type { ProviderEventName } from './providerEvents'
+import { PROVIDER_HOOK_WALL_MS, type ProviderEventName } from './providerEvents'
 import { checkProviderNeeds } from './providerRequestNeeds'
 
 /** What the adapter uses of the runtime (`ProviderModRuntime` satisfies it). */
@@ -69,12 +69,11 @@ export function createIdsHook(runtime: Pick<ProviderSeamRuntime, 'call'>, provid
 }
 
 /**
- * The wall-clock bound the seam keeps over one hook of a module. The hook's
- * own 2 s is metered by the provider runtime and paused while its `$` calls
- * are in flight (`provider.request` has no wall clock of its own), so the
- * seam's bound only stops a dispatch that never ends.
+ * The bound the seam keeps over one hook of a module. The hook's own 2 s is
+ * metered by the provider runtime and paused while its `$` calls are in
+ * flight; the runtime also ends the dispatch at `PROVIDER_HOOK_WALL_MS`.
  */
-export const PROVIDER_MOD_HOOK_WALL_MS = 30_000
+export const PROVIDER_MOD_HOOK_WALL_MS = PROVIDER_HOOK_WALL_MS
 
 /**
  * The seam for `providerId`'s module. `needs` is the provider's descriptor

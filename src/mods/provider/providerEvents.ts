@@ -30,8 +30,9 @@ export type ProviderEventSpec = {
    *  flight), counted from the moment it is invoked — the worker's cold start
    *  is never part of it. */
   readonly budgetMs: number
-  /** One wall-clock bound over the whole dispatch, the person's time
-   *  included (`provider.login`). Absent: the own-time budget alone. */
+  /** One wall-clock bound over the whole dispatch, `$` waits and the
+   *  person's time included; past it the dispatch is aborted. Absent: the
+   *  own-time budget alone. */
   readonly wallMs?: number
   /** No answer (no hook answered, or the hook failed) fails the caller: the
    *  request is never sent without the transformation the vendor asked for. */
@@ -52,6 +53,11 @@ const record = (answer: unknown): boolean => isRecord(answer)
 
 /** "None while the person is asked; 10 min overall." */
 export const PROVIDER_LOGIN_OVERALL_MS = 10 * 60_000
+
+/** The wall clock over one request-path hook's dispatch (request, sign,
+ *  retry, classify): its `$` calls are not part of its own 2 s, so this is
+ *  what ends a hook stuck in one, aborting the call it waits on. */
+export const PROVIDER_HOOK_WALL_MS = 30_000
 
 export const PROVIDER_EVENTS: Readonly<Record<ProviderEventName, ProviderEventSpec>> = Object.freeze({
   'provider.models': {
@@ -91,12 +97,14 @@ export const PROVIDER_EVENTS: Readonly<Record<ProviderEventName, ProviderEventSp
   },
   'provider.request': {
     budgetMs: 2_000,
+    wallMs: PROVIDER_HOOK_WALL_MS,
     failClosed: true,
     void: false,
     accepts: record,
   },
   'provider.sign': {
     budgetMs: 2_000,
+    wallMs: PROVIDER_HOOK_WALL_MS,
     failClosed: true,
     void: false,
     accepts: record,
@@ -105,6 +113,7 @@ export const PROVIDER_EVENTS: Readonly<Record<ProviderEventName, ProviderEventSp
   // the engine's retry ladder.
   'provider.retry': {
     budgetMs: 2_000,
+    wallMs: PROVIDER_HOOK_WALL_MS,
     failClosed: false,
     void: false,
     accepts: answer => answer === undefined || answer === null || isRecord(answer),
@@ -140,6 +149,7 @@ export const PROVIDER_EVENTS: Readonly<Record<ProviderEventName, ProviderEventSp
   // where it is applied.
   'provider.classify': {
     budgetMs: 2_000,
+    wallMs: PROVIDER_HOOK_WALL_MS,
     failClosed: false,
     void: false,
     accepts: answer => answer === undefined || answer === null || isRecord(answer),

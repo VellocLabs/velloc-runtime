@@ -15,7 +15,13 @@ import {
   type ProviderModuleRef,
   type ProviderModWindow,
 } from '../mods/provider/ProviderModRuntime'
-import { PROVIDER_EVENTS, ROUTER_ONLY_EVENTS, WIRE_ONLY_EVENTS, refuseProviderModuleCall } from '../mods/provider/providerEvents'
+import {
+  PROVIDER_EVENTS,
+  PROVIDER_HOOK_WALL_MS,
+  ROUTER_ONLY_EVENTS,
+  WIRE_ONLY_EVENTS,
+  refuseProviderModuleCall,
+} from '../mods/provider/providerEvents'
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
@@ -573,6 +579,35 @@ describe('ProviderModRuntime — routing and answers', () => {
     await runtime.call('mod.acme.zen', 'provider.job', { ...e, job: 'slow' }, { budgetMs: 40, core: () => void (unanswered = true) })
     expect(unanswered).toBe(true)
     expect(PROVIDER_EVENTS['provider.job']).toMatchObject({ budgetMs: 60_000, failClosed: false, void: true })
+  })
+
+  it('a request hook stuck in a $ call is ended at its wall clock: the call is aborted and the module goes idle', async () => {
+    const HANGS = `
+      export function register(on) {
+        on('provider.request', async ($) => { await $.http.fetch('https://key.example/'); return {} })
+      }
+    `
+    let fetchAborted = false
+    const http = {
+      fetch: (_input: unknown, { signal }: { signal?: AbortSignal }) =>
+        new Promise<never>((_, reject) => {
+          signal?.addEventListener('abort', () => {
+            fetchAborted = true
+            reject(new Error('aborted'))
+          })
+        }),
+    }
+    const { runtime, status } = world(
+      { 'acme/providers/zen.js': { source: HANGS, providers: ['mod.acme.zen'] } },
+      { http, wallMs: 60, idleMs: 20, idleCheckMs: 5 },
+    )
+    await expect(runtime.call('mod.acme.zen', 'provider.request', {})).rejects.toBeInstanceOf(
+      ProviderHookUnansweredError,
+    )
+    await until(() => fetchAborted)
+    await until(() => status().exits === 1)
+    expect(status().crashes).toBe(0)
+    expect(PROVIDER_EVENTS['provider.request']).toMatchObject({ budgetMs: 2_000, wallMs: PROVIDER_HOOK_WALL_MS })
   })
 
   it('a provider id belongs to one plugin', () => {

@@ -131,6 +131,8 @@ export type ProviderModRuntimeOptions = {
   respawnBackoffMs?: readonly number[]
   /** Test seams: one budget for every event, in place of the table's. */
   budgetMs?: number
+  /** Test seam: one wall clock for every event that has one, in place of the table's. */
+  wallMs?: number
   catchMs?: number
   now?: () => number
 }
@@ -582,10 +584,11 @@ export class ProviderModRuntime {
           if (spec.void) return undefined as R
           throw new ProviderHookUnansweredError(event, providerId)
         })
-      // The wall clock of an event that has one (`provider.login`): the
-      // person's time included, the whole dispatch abandoned past it.
-      const wall = spec.wallMs !== undefined ? new AbortController() : undefined
-      const wallTimer = wall ? setTimeout(() => wall.abort(), spec.wallMs) : undefined
+      // The wall clock of an event that has one (`provider.login`, the
+      // request-path hooks): `$` waits included, the whole dispatch abandoned past it.
+      const wallMs = spec.wallMs !== undefined ? (this.options.wallMs ?? spec.wallMs) : undefined
+      const wall = wallMs !== undefined ? new AbortController() : undefined
+      const wallTimer = wall ? setTimeout(() => wall.abort(), wallMs) : undefined
       const signal = wall
         ? options.signal
           ? AbortSignal.any([options.signal, wall.signal])
