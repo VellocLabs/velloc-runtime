@@ -11,6 +11,7 @@ import type { AgentRuntimeState } from '../runtime/AgentRuntimeState'
 import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 import type { BrowserSessionMetadata } from '../../sessions/sessionStore'
 import {
+  getProviderById,
   resolveSelection,
   areSelectionsEqual,
   areSelectionsFullyEqual,
@@ -189,7 +190,15 @@ export class AgentModelController {
     const persistedSelection = metadata?.llmSelection ?? null
     const requestedSelection = requestedSelectionOf(payload)
 
-    if (catalog) {
+    // A session's saved model whose provider the catalog does not list yet (a
+    // provider mod still registering) is kept as saved, like the no-catalog
+    // case below: only a provider the catalog lists as disabled falls through.
+    const persistedUnlisted =
+      !!catalog &&
+      !!persistedSelection &&
+      !getProviderById(catalog, persistedSelection.providerId)
+
+    if (catalog && !persistedUnlisted) {
       const resolved = resolveSelection(catalog, {
         requestedSelection,
         requestedModelId: payload.userSpecifiedProviderId
@@ -209,7 +218,7 @@ export class AgentModelController {
       }
     }
 
-    // No catalog yet — apply persisted or requested as-is, a retired model
+    // No catalog yet (or the saved provider is not in it) — apply persisted or requested as-is, a retired model
     // id replaced by its successor's. The engine only needs {providerId,
     // modelId} strings to route requests; the catalog is for the picker UI.
     if (persistedSelection) {
@@ -382,16 +391,23 @@ export class AgentModelController {
       persistedSelection,
       fallbackSelection: payload.modelFallbackSelection ?? null,
     })
-    if (resolved) {
-      this.warnIfTierFallbackEngaged(payload, requestedSelection, resolved)
-    }
     const currentProviderId = runtime.options.userSpecifiedProviderId
     const currentModelId = runtime.options.userSpecifiedModel
     const current: BrowserLlmSelection | null =
       currentProviderId && currentModelId
         ? { providerId: currentProviderId, modelId: currentModelId }
         : null
-    if (resolved && !areSelectionsEqual(resolved, current)) {
+    // A session's saved model whose provider the catalog does not list yet
+    // (a provider mod still registering) is kept, not replaced: only a
+    // provider the catalog lists as disabled falls through.
+    const keptUnlisted =
+      !!persistedSelection &&
+      !getProviderById(this.catalog, persistedSelection.providerId) &&
+      areSelectionsEqual(persistedSelection, current)
+    if (resolved && !keptUnlisted) {
+      this.warnIfTierFallbackEngaged(payload, requestedSelection, resolved)
+    }
+    if (resolved && !keptUnlisted && !areSelectionsEqual(resolved, current)) {
       await this.applySelection(
         mergeRequestedTier(resolved, requestedSelection),
       )

@@ -156,6 +156,34 @@ describe('resolveComposerSendGate', () => {
     ).toEqual({ providerId: 'demo', modelId: 'demo-model' })
   })
 
+  it('sends a session whose provider the catalog does not list yet, keeping its model', () => {
+    expect(
+      resolveComposerSendGate({
+        snapshot: snapshot({ currentSelection: { providerId: 'mod.acme.zen', modelId: 'm-1' } }),
+        activeSessionId: 'session-a',
+        canAdoptDefault: true,
+      }),
+    ).toEqual({ kind: 'send' })
+  })
+
+  it('adopts the catalog default when the pinned provider is listed but disabled', () => {
+    const decision = resolveComposerSendGate({
+      snapshot: snapshot({
+        currentSelection: { providerId: 'mod.acme.zen', modelId: 'm-1' },
+        modelCatalog: {
+          providers: [
+            { id: 'mod.acme.zen', name: 'Zen', enabled: false, models: [{ id: 'm-1', name: 'M1', enabled: true }] },
+            { id: 'demo', name: 'Demo', enabled: true, models: [{ id: 'demo-model', name: 'Demo Model', enabled: true }] },
+          ],
+          defaultSelection: { providerId: 'demo', modelId: 'demo-model' },
+        } as unknown as AgentRuntimeWorkerSnapshot['modelCatalog'],
+      }),
+      activeSessionId: 'session-a',
+      canAdoptDefault: true,
+    })
+    expect(decision).toEqual({ kind: 'adopt-default', selection: { providerId: 'demo', modelId: 'demo-model' } })
+  })
+
   it('falls back to the provider dialog when nothing usable is configured', () => {
     expect(
       resolveComposerSendGate({

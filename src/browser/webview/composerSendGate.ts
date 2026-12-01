@@ -84,6 +84,14 @@ export function resolveComposerSendGate(params: {
   // A loaded catalog lists every registered provider, so `null` means it has
   // not arrived yet: no grounds yet to say a provider is missing.
   if (snapshot.modelCatalog == null) return { kind: 'awaiting-catalog' }
+  // A provider the catalog does not list at all is not registered yet (a
+  // provider mod still booting): the send goes to the runtime, which keeps the
+  // session's model. Only a listed provider that is disabled or lacks the
+  // model is grounds to switch.
+  const selected = snapshot.currentSelection
+  if (selected && !snapshot.modelCatalog.providers.some(p => p.id === selected.providerId)) {
+    return { kind: 'send' }
+  }
   const catalog = createConfiguredModelCatalog(snapshot.modelCatalog)
   if (!isSelectionEnabled(catalog, snapshot.currentSelection)) {
     // `createConfiguredModelCatalog` only keeps `defaultSelection` when it
