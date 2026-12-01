@@ -63,6 +63,20 @@ describe('reconciling a saved model against the catalog', () => {
     }))
   })
 
+  it('a reopened session keeps its unlisted saved model over the default the shell requests', () => {
+    const catalog = { providers: [provider('vendor.k1', true, ['m-2'])] } as unknown as BrowserLlmCatalog
+    const { controller } = rig(catalog)
+    const immediate = controller.resolveImmediateSelection(
+      { userSpecifiedProviderId: 'vendor.k1', userSpecifiedModel: 'm-2' } as AgentRuntimeWorkerInitPayload,
+      { llmSelection: SAVED },
+      catalog,
+    )
+    expect(immediate).toEqual(expect.objectContaining({
+      kind: 'commit',
+      selection: expect.objectContaining({ providerId: SAVED.providerId, modelId: SAVED.modelId }),
+    }))
+  })
+
   it('starts a session elsewhere when the catalog at hand lists its saved provider as disabled', () => {
     const catalog = {
       providers: [provider('mod.acme.zen', false, ['m-1']), provider('vendor.k1', true, ['m-2'])],

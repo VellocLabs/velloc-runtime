@@ -196,7 +196,6 @@ export class AgentModelController {
     const persistedUnlisted =
       !!catalog &&
       !!persistedSelection &&
-      !requestedSelection &&
       !getProviderById(catalog, persistedSelection.providerId)
 
     if (catalog && !persistedUnlisted) {
