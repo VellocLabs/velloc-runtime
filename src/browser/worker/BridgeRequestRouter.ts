@@ -40,7 +40,6 @@ export interface BridgeRequestRouterHost {
 }
 
 type SessionEventForwarder = {
-  transport: DirectPortBridgeTransport
   inFlightRequests: number
   unsubscribe?: () => void
 }
@@ -48,7 +47,8 @@ type SessionEventForwarder = {
 /**
  * Security: owns the runtime's host port and routes its sessions' host calls onto it; no call is
  * handed to a client to execute. A call the port does not serve fails at once. One event subscription
- * per session is shared by its concurrent requests.
+ * per session per port is shared by its concurrent requests. A replaced port drains the calls already
+ * pending on it (P-3).
  */
 export class BridgeRequestRouter {
   private directTransport: DirectPortBridgeTransport | null = null
@@ -56,9 +56,10 @@ export class BridgeRequestRouter {
   private runtimeHostPort: MessagePort | null = null
   /** The latest window's port, held unused while the runtime host page's port is live. */
   private standbyWindowPort: MessagePort | null = null
+  private unsubscribeBroadcastEvents: (() => void) | null = null
   private readonly sessionEventForwarders = new Map<
-    string,
-    SessionEventForwarder
+    DirectPortBridgeTransport,
+    Map<string, SessionEventForwarder>
   >()
 
   constructor(private readonly host: BridgeRequestRouterHost) {}
@@ -137,22 +138,24 @@ export class BridgeRequestRouter {
     this.runtimeHostPort = null
     const standby = this.standbyWindowPort
     this.standbyWindowPort = null
+    // The closed port can no longer answer: fail its pending calls now.
+    this.unsubscribeBroadcastEvents?.()
+    this.unsubscribeBroadcastEvents = null
+    this.directTransport?.dispose()
     if (standby) {
       this.attachTransport(standby)
       return
     }
-    this.disposeSessionEventForwarders()
-    this.directTransport?.dispose()
     this.directTransport = null
     this.host.onDirectTransportChanged(null)
   }
 
   private attachTransport(port: MessagePort): void {
-    this.disposeSessionEventForwarders()
-    this.directTransport?.dispose()
+    this.unsubscribeBroadcastEvents?.()
+    this.directTransport?.retire()
     const transport = new DirectPortBridgeTransport({ port })
     this.directTransport = transport
-    transport.subscribeEvents(event => {
+    this.unsubscribeBroadcastEvents = transport.subscribeEvents(event => {
       // (`shell.onExit` is no longer consumed: the background-shell registry
       // moved into the worker and polls its persistent children.)
       if (isBroadcastHostEvent(event)) {
@@ -201,14 +204,17 @@ export class BridgeRequestRouter {
     sessionId: string,
     transport: DirectPortBridgeTransport,
   ): void {
-    const existing = this.sessionEventForwarders.get(sessionId)
-    if (existing?.transport === transport) {
+    let forwarders = this.sessionEventForwarders.get(transport)
+    if (!forwarders) {
+      forwarders = new Map()
+      this.sessionEventForwarders.set(transport, forwarders)
+    }
+    const existing = forwarders.get(sessionId)
+    if (existing) {
       existing.inFlightRequests += 1
       return
     }
-    existing?.unsubscribe?.()
     const forwarder: SessionEventForwarder = {
-      transport,
       inFlightRequests: 1,
     }
     forwarder.unsubscribe = transport.subscribeEvents?.(event => {
@@ -221,15 +227,16 @@ export class BridgeRequestRouter {
         payload: event,
       })
     })
-    this.sessionEventForwarders.set(sessionId, forwarder)
+    forwarders.set(sessionId, forwarder)
   }
 
   private releaseSessionEventForwarder(
     sessionId: string,
     transport: DirectPortBridgeTransport,
   ): void {
-    const forwarder = this.sessionEventForwarders.get(sessionId)
-    if (!forwarder || forwarder.transport !== transport) {
+    const forwarders = this.sessionEventForwarders.get(transport)
+    const forwarder = forwarders?.get(sessionId)
+    if (!forwarders || !forwarder) {
       return
     }
     forwarder.inFlightRequests -= 1
@@ -237,14 +244,10 @@ export class BridgeRequestRouter {
       return
     }
     forwarder.unsubscribe?.()
-    this.sessionEventForwarders.delete(sessionId)
-  }
-
-  private disposeSessionEventForwarders(): void {
-    for (const forwarder of this.sessionEventForwarders.values()) {
-      forwarder.unsubscribe?.()
+    forwarders.delete(sessionId)
+    if (forwarders.size === 0) {
+      this.sessionEventForwarders.delete(transport)
     }
-    this.sessionEventForwarders.clear()
   }
 
   private sendToWorker(

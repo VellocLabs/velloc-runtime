@@ -448,13 +448,17 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   private readonly eventListeners = new Set<BridgeEventHandler>()
   private readonly boundHandler: (event: MessageEvent) => void
   private readonly boundErrorHandler: (event: MessageEvent) => void
+  private readonly boundCloseHandler: () => void
   private disposed = false
+  /** Takes no new calls; disposes itself once the pending ones settle. */
+  private retired = false
 
   constructor(options: DirectPortBridgeTransportOptions) {
     this.port = options.port
     this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000
     this.boundHandler = this.onMessage.bind(this)
     this.boundErrorHandler = this.onMessageError.bind(this)
+    this.boundCloseHandler = () => this.dispose()
     this.port.addEventListener('message', this.boundHandler)
     this.port.addEventListener('messageerror', this.boundErrorHandler as EventListener)
     this.port.start()
@@ -466,14 +470,16 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   >(
     request: BrowserBridgeRequest<C, A>,
   ): Promise<BrowserBridgeResponse<C, A>> {
-    if (this.disposed) {
+    if (this.disposed || this.retired) {
       return {
         id: request.id,
         route: request.route,
         ok: false,
         error: {
           code: 'transport_disposed',
-          message: 'DirectPortBridgeTransport has been disposed',
+          message: this.disposed
+            ? 'DirectPortBridgeTransport has been disposed'
+            : 'DirectPortBridgeTransport has been replaced by a newer host port',
         },
       } as BrowserBridgeResponse<C, A>
     }
@@ -501,6 +507,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
       if (effectiveTimeoutMs > 0) {
         timer = setTimeout(() => {
           this.pending.delete(request.id)
+          this.disposeIfDrained()
           resolve({
             id: request.id,
             route: request.route,
@@ -545,6 +552,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
           clearTimeout(timer)
         }
         this.pending.delete(request.id)
+        this.disposeIfDrained()
         reject(error)
       }
     })
@@ -557,9 +565,37 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
     }
   }
 
+  /**
+   * Contract: called when a newer host port replaces this one. New calls are refused with
+   * `transport_disposed`; calls already sent keep their reply, timeout and events here, and the
+   * port is disposed when the last one settles. If the port closes first, what is still pending
+   * fails with `transport_disposed`. Nothing is re-sent elsewhere: the host may already have run it.
+   */
+  retire(): void {
+    if (this.disposed || this.retired) {
+      return
+    }
+    this.retired = true
+    if (this.pending.size === 0) {
+      this.dispose()
+      return
+    }
+    this.port.addEventListener?.('close', this.boundCloseHandler)
+  }
+
+  private disposeIfDrained(): void {
+    if (this.retired && !this.disposed && this.pending.size === 0) {
+      this.dispose()
+    }
+  }
+
   dispose(): void {
+    if (this.disposed) {
+      return
+    }
     this.disposed = true
     this.port.removeEventListener('message', this.boundHandler)
+    this.port.removeEventListener?.('close', this.boundCloseHandler)
     this.port.removeEventListener(
       'messageerror',
       this.boundErrorHandler as EventListener,
@@ -648,6 +684,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
     if (pending.timer) {
       clearTimeout(pending.timer)
     }
+    this.disposeIfDrained()
 
     const resultBinaryFields =
       pending.policy.mode === 'response_port' || pending.policy.mode === 'request_port'
