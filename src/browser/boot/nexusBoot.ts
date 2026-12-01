@@ -66,6 +66,7 @@ import { DEFAULT_PANEL_ID } from '../runtimeHub/shellCapability'
 import { installPerClientTheme } from './perClientTheme'
 import { isTrustedHostOrigin } from './hostTheme'
 import { migrateAppearanceFromHostPrefs } from './appearanceMigration'
+import { startWindowChromeThenSettleTheme } from './windowChrome'
 import { renderShell } from './renderShell'
 import { createRuntimeConnections } from './runtimeConnections'
 import { installUpdateRestartGate } from './updateRestartGate'
@@ -978,8 +979,23 @@ export async function nexusBootAndRender(
   // prefs; copy it into THIS panel's localStorage before the first
   // `resolveTheme` posts, so the very first paint already reflects the
   // migrated choice. Awaits — a frame painted on the wrong theme is worse
-  // than one bridge round-trip on boot.
-  await migrateAppearanceFromHostPrefs(prepared.transport)
+  // than one bridge round-trip on boot. The window chrome's feed goes out
+  // first: the round-trip waits for the runtime to start.
+  const bootEnv = (prepared.initPayload as { env?: Record<string, string> }).env ?? {}
+  await startWindowChromeThenSettleTheme(
+    {
+      hostWindow: prepared.hostWindow,
+      hostOrigin: prepared.hostOrigin,
+      sharedWorkerPort: prepared.sharedWorkerPort,
+      // HOME / USERPROFILE are a hint only.
+      homeDir: bootEnv.HOME ?? bootEnv.USERPROFILE ?? '',
+      // Read lazily: `setBuildTime()` runs after this module is evaluated.
+      buildTime: getBuildTime(),
+      publishBuildInfo: buildTime => prepared.shellChannel.publishBuildInfo(buildTime),
+      trace: nexusTrace,
+    },
+    () => migrateAppearanceFromHostPrefs(prepared.transport),
+  )
 
   // Per-client theme: post this client's (scheme, seed, variant) to the
   // host's resolver and apply what comes back. Runs once here — the transport
@@ -1047,32 +1063,6 @@ export async function nexusBootAndRender(
     }
   })()
 
-  // WebUI ↔ SharedWorker bridge: the page thread only forwards the outer page's port. Security: the
-  // surface is an explicit allow-list of registered handlers. HOME / USERPROFILE are a hint only.
-  // Installed unconditionally.
-  void (async () => {
-    try {
-      const env = (prepared.initPayload as { env?: Record<string, string> })
-        .env ?? {}
-      const homeDir = env.HOME ?? env.USERPROFILE ?? ''
-      const { setupPanelHostBootstrap } = await import('./panelHostBootstrap')
-      setupPanelHostBootstrap({
-        hostWindow: prepared.hostWindow,
-        hostOrigin: prepared.hostOrigin,
-        sharedWorkerPort: prepared.sharedWorkerPort,
-        homeDir,
-      })
-      nexusTrace('webUi bridge bootstrap installed', {
-        hostOrigin: prepared.hostOrigin,
-        homeDirKnown: homeDir.length > 0,
-      })
-    } catch (e) {
-      nexusTrace('webUi bridge bootstrap install failed', {
-        message: e instanceof Error ? e.message : String(e),
-      })
-    }
-  })()
-
   // Isolated-worker kernel: the SharedWorker cannot spawn Workers, so the window owns them (via a
   // sandboxed frame outside this page's origin); the SharedWorker gets the control channel's other end.
   void (async () => {
@@ -1126,13 +1116,6 @@ export async function nexusBootAndRender(
     // Non-fatal if it fails (the channel reports it): the parent WebUI's
     // fallback timer (~10 s) dismisses the welcome regardless.
     prepared.shellChannel.dismissBootWelcome()
-  }
-
-  // Push the guest's build time to the boot-welcome footer (the worker replays it to late panels);
-  // skipped when unset. Read lazily: `setBuildTime()` runs after this module is evaluated.
-  const buildTime = getBuildTime()
-  if (buildTime) {
-    prepared.shellChannel.publishBuildInfo(buildTime)
   }
 
   // The render itself is shared with the remote boot path (renderShell.tsx) —
