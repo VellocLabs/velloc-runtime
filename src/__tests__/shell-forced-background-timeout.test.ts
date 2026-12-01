@@ -6,6 +6,7 @@ import {
   resolveExplicitBackgroundShellArgs,
   resolveForcedBackgroundShellArgs,
   SHELL_NO_TIMEOUT_CAP_SENTINEL_MS,
+  shellInputGuard,
 } from '../toolkit/builtin/host/shellArgs'
 import type { SubAgentSnapshot } from '../browser/worker/BackgroundShellCoordinator'
 
@@ -265,5 +266,56 @@ describe('buildBackgroundShellRunningResult', () => {
     expect(message).toContain('b124')
     expect(message).not.toContain('do not start it again')
     expect(message).not.toContain('TaskStop')
+  })
+})
+
+// Pins 2-6-4 (input guards) — test IDs 2-6-4.4, 2-6-4.6, 2-6-4.7.
+describe('shellInputGuard', () => {
+  it('refuses a root-wide find with code 11 and points at Glob', async () => {
+    const verdict = await shellInputGuard('Bash', {
+      command: 'cd D:/project/velloc && find / -name "create_installer*"',
+    })
+    expect(verdict.result).toBe(false)
+    if (verdict.result) return
+    expect(verdict.errorCode).toBe(11)
+    expect(verdict.message).toContain('"/"')
+    expect(verdict.message).toContain('Glob')
+  })
+
+  it('refuses a root-wide find even when it is backgrounded', async () => {
+    for (const extra of [{ timeout: 0 }, { run_in_background: true }, { timeout: 5_000 }]) {
+      const verdict = await shellInputGuard('Bash', { command: 'find /c -name x', ...extra })
+      expect(verdict).toMatchObject({ result: false, errorCode: 11 })
+    }
+  })
+
+  it('names each refused start path once', async () => {
+    const verdict = await shellInputGuard('Bash', { command: 'find / -name a; find / -name b' })
+    expect(verdict.result).toBe(false)
+    if (verdict.result) return
+    expect(verdict.message.match(/"\/"/g)).toHaveLength(1)
+  })
+
+  it('lets a find over a project directory through', async () => {
+    expect(await shellInputGuard('Bash', { command: 'find . -name x' })).toEqual({ result: true })
+    expect(
+      await shellInputGuard('Bash', { command: 'find /d/project/velloc/src -name x' }),
+    ).toEqual({ result: true })
+  })
+
+  it('does not apply the find rule to PowerShell', async () => {
+    expect(await shellInputGuard('PowerShell', { command: 'find / -name x' })).toEqual({
+      result: true,
+    })
+  })
+
+  it('still refuses a leading long sleep with code 10', async () => {
+    expect(await shellInputGuard('Bash', { command: 'sleep 5' })).toMatchObject({
+      result: false,
+      errorCode: 10,
+    })
+    expect(await shellInputGuard('Bash', { command: 'sleep 5', timeout: 0 })).toEqual({
+      result: true,
+    })
   })
 })

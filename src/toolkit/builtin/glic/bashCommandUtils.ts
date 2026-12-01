@@ -54,6 +54,63 @@ export function splitCommandSimple(command: string): string[] {
   return segments.map(s => s.trim()).filter(s => s.length > 0)
 }
 
+// Words that may precede the command word of a simple command without
+// changing which program runs.
+const COMMAND_PREFIX_WORDS = new Set([
+  'then', 'do', 'else', '!', 'env', 'sudo', 'command', 'exec', 'nohup', 'nice', 'time',
+])
+
+// Global options `find` reads before its start paths.
+const FIND_LEADING_OPTION = /^-(?:H|L|P|O\d*)$/
+
+// A start path that names the filesystem root or a whole drive: `/`, `/c`,
+// `/cygdrive/c`, `/mnt/c`, `C:/`, `D:\`.
+const WHOLE_DRIVE_PATH =
+  /^(?:\/+|\/[a-zA-Z]\/*|\/(?:cygdrive|mnt)\/[a-zA-Z]\/*|[a-zA-Z]:[\\/]+)$/
+
+// Splits one simple command into words, dropping the quotes around quoted
+// text. Backslashes stay literal so Windows paths survive. Not a full parser.
+function splitWords(segment: string): string[] {
+  const words: string[] = []
+  const re = /"([^"]*)"|'([^']*)'|(\S+)/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(segment)) !== null) {
+    words.push(m[1] ?? m[2] ?? m[3]!)
+  }
+  return words
+}
+
+// Returns the start paths of every `find` in a bash line that begins at the
+// filesystem root or a whole drive, in order; an empty list when there are none.
+export function rootWideFindTargets(command: string): string[] {
+  const targets: string[] = []
+  const segments = command
+    .split(/\r?\n|\$\(|`/)
+    .flatMap(line => splitCommandSimple(line))
+  for (const segment of segments) {
+    const words = splitWords(segment.replace(/^[({\s]+/, ''))
+    let i = 0
+    while (
+      i < words.length &&
+      (COMMAND_PREFIX_WORDS.has(words[i]!) || /^[A-Za-z_]\w*=/.test(words[i]!))
+    ) {
+      i++
+    }
+    const program = words[i]?.split(/[\\/]/).pop()?.toLowerCase()
+    if (program !== 'find' && program !== 'find.exe') continue
+    i++
+    while (i < words.length && (FIND_LEADING_OPTION.test(words[i]!) || words[i] === '-D')) {
+      i += words[i] === '-D' ? 2 : 1
+    }
+    for (; i < words.length; i++) {
+      const word = words[i]!.replace(/\)+$/, '')
+      if (/^[-(!)]/.test(word) || /[<>]/.test(word)) break
+      if (WHOLE_DRIVE_PATH.test(word)) targets.push(word)
+    }
+  }
+  return targets
+}
+
 // Returns a short description when a bash line opens with `sleep N` (N >= 2),
 // or null when the line is allowed. The description says whether the sleep
 // stands alone or is chained before other commands.

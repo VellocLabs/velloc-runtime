@@ -64,7 +64,7 @@ import {
   isShellBackgroundRequest,
   resolveExplicitBackgroundShellArgs,
   resolveForcedBackgroundShellArgs,
-  shellSleepGuard,
+  shellInputGuard,
 } from './shellArgs'
 import {
   maybeBuildPostCompactReadStub,
@@ -229,15 +229,13 @@ function buildHostTool(
       ? { inputExamples: definition.inputExamples }
       : {}),
     description: async () => definition.description,
-    // Sleep guard (spec 2-6-4 / 2-7-4): block standalone/leading
-    // `sleep N` (Bash) or `Start-Sleep N` / `sleep N` (PowerShell) (N≥2)
-    // unless explicitly backgrounded. The model should use
-    // `timeout: 0` or the Sleep tool instead.
+    // Shell input guards (spec 2-6-4 / 2-7-4): a leading long sleep, and
+    // (Bash) a find over the filesystem root or a whole drive.
     ...(definition.name === SHELL_TOOL_ID ||
     definition.name === PWSH_TOOL_ID
       ? {
           checkInput: async (input: HostedToolInput) =>
-            shellSleepGuard(definition.name, input),
+            shellInputGuard(definition.name, input),
         }
       : {}),
     // Dispatch directly to the C++-side `browser.<name>` action via
