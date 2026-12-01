@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   startWindowChrome,
-  startWindowChromeThenSettleTheme,
   type WindowChromeOptions,
 } from '../browser/boot/windowChrome'
 
@@ -38,34 +37,18 @@ function rig(buildTime = '2026-11-30T17:18:46.512Z') {
   return { options, hostWindow, forwarded, publishBuildInfo, attach }
 }
 
-describe('startWindowChromeThenSettleTheme', () => {
-  // The theme migration waits on the runtime, which can take seconds to start.
+describe('startWindowChrome', () => {
   // The panel must be able to attach, and the build time must be on its topic,
-  // before then: otherwise the welcome learns the build time only as it closes.
-  it('publishes the build time and forwards the panel before the theme settles', async () => {
+  // as soon as the call returns: nothing in it waits on the runtime.
+  it('publishes the build time and forwards the panel at once', () => {
     const r = rig()
-    let settled = false
-    const pending = startWindowChromeThenSettleTheme(r.options, () => new Promise(() => {}))
-    void pending.then(() => { settled = true })
-    await Promise.resolve()
-
-    expect(settled).toBe(false)
+    expect(startWindowChrome(r.options)).not.toBeNull()
     expect(r.publishBuildInfo).toHaveBeenCalledWith('2026-11-30T17:18:46.512Z')
     expect(r.hostWindow.postMessage).toHaveBeenCalledWith({ type: 'nexus-webui-bridge-ready', nexus: true }, ORIGIN)
     r.attach('panel-3')
     expect(r.forwarded).toEqual([{ type: 'bridge.attachRuntimePort', homeDir: '/home/alice', panelId: 'panel-3' }])
   })
 
-  it('resolves once the theme has settled', async () => {
-    const r = rig()
-    const order: string[] = []
-    r.publishBuildInfo.mockImplementation(() => order.push('build'))
-    await startWindowChromeThenSettleTheme(r.options, async () => { order.push('theme') })
-    expect(order).toEqual(['build', 'theme'])
-  })
-})
-
-describe('startWindowChrome', () => {
   it('publishes nothing when the build time is unknown', () => {
     const r = rig('')
     expect(startWindowChrome(r.options)).not.toBeNull()

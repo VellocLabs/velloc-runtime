@@ -198,7 +198,18 @@ export function resolveManagedBinariesUrl(origin?: string): string | null {
   return new URL(MANAGED_BINARIES_PATH, o).toString()
 }
 
-type CacheEntry = { registry: ManagedBinaryRegistryWire | null; fetchedAt: number }
+/**
+ * What a fetch of the registry brought. `answered` is false when the file
+ * could not be read at all (no origin, a failed or refused fetch, a body that
+ * is not JSON); `registry` is null then, as it is for a file that was read and
+ * holds no usable entry.
+ */
+export type ManagedBinaryRegistryFetch = {
+  registry: ManagedBinaryRegistryWire | null
+  answered: boolean
+}
+
+type CacheEntry = ManagedBinaryRegistryFetch & { fetchedAt: number }
 let cache: CacheEntry | null = null
 
 /** Test-only: drop the module-level cache between cases. */
@@ -222,20 +233,32 @@ export type FetchManagedBinaryRegistryOptions = {
 export async function fetchManagedBinaryRegistry(
   opts: FetchManagedBinaryRegistryOptions = {},
 ): Promise<ManagedBinaryRegistryWire | null> {
+  return (await fetchManagedBinaryRegistryOutcome(opts)).registry
+}
+
+/**
+ * `fetchManagedBinaryRegistry`, also saying whether the file was read. Same
+ * cache; never throws.
+ */
+export async function fetchManagedBinaryRegistryOutcome(
+  opts: FetchManagedBinaryRegistryOptions = {},
+): Promise<ManagedBinaryRegistryFetch> {
   const now = opts.now ?? (() => Date.now())
   if (cache && now() - cache.fetchedAt < TTL_MS) {
-    return cache.registry
+    return { registry: cache.registry, answered: cache.answered }
   }
   const fetchImpl = opts.fetchImpl ?? globalThis.fetch?.bind(globalThis)
   const url = resolveManagedBinariesUrl(opts.origin)
   if (!fetchImpl || !url) {
-    return null
+    return { registry: null, answered: false }
   }
   let registry: ManagedBinaryRegistryWire | null = null
+  let answered = false
   try {
     const res = await fetchImpl(url, { cache: 'no-cache', credentials: 'omit' })
     if (res.ok) {
       const json = (await res.json()) as unknown
+      answered = true
       const validated = validateManagedBinaryRegistry(json)
       if (validated.registry === null && validated.errors.length > 0) {
         console.warn('[binaryRegistry] no usable entries:', validated.errors)
@@ -248,6 +271,6 @@ export async function fetchManagedBinaryRegistry(
       e instanceof Error ? e.message : e,
     )
   }
-  cache = { registry, fetchedAt: now() }
-  return registry
+  cache = { registry, answered, fetchedAt: now() }
+  return { registry, answered }
 }

@@ -157,6 +157,7 @@ import {
   classifyShellExit,
 } from './shellFormatting'
 import { DiagnosticsHub } from './DiagnosticsHub'
+import { refreshTraceGates, takePublishedEnvironment, type TraceGates } from './liveTraceGates'
 import { SharedWorkerPortHub } from './SharedWorkerPortHub'
 import { TaskRegistry } from './TaskRegistry'
 import { releaseIdleReviewSessions } from '../../codeReview/review-channel'
@@ -1108,7 +1109,11 @@ export class SharedWorkerSessionManager {
       openSession: (port, open, panelId) => this.frameRouter.openSession(port, open, panelId),
       knownProjectRoots: sessionScope => this.runtimeHub.knownProjectRoots(sessionScope),
       publishHostEnvironment: environment => {
-        this.hostEnvironment = hostEnvironmentOf(environment)
+        const taken = takePublishedEnvironment(this.hostEnvironment, hostEnvironmentOf(environment))
+        this.hostEnvironment = taken.environment
+        refreshTraceGates(this.sessions.values())
+        // A publish that only states the trace gates changes nothing below.
+        if (taken.gatesOnly) return
         this.bootServices.onHostManifestChanged()
         // Manifest gate: arm the runtime's remoteAccess driver only when
         // the host advertises the capability. An older binary (no
@@ -3185,6 +3190,11 @@ export class SharedWorkerSessionManager {
 
   private generateBridgeRequestId(): string {
     return `webui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  }
+
+  /** The trace gates last published to the runtime, for a session whose init states none. */
+  getPublishedTraceGates(): TraceGates | null {
+    return this.hostEnvironment
   }
 
   /**

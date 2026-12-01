@@ -5,6 +5,7 @@ import {
   DEFAULT_NEXUS_SESSION_STORAGE_PATH,
   resolveWorkerTraceFlags,
   shouldEnableModelUploadTrace,
+  traceGatesKnownBeforeSettings,
 } from '../browser/boot/nexusBoot'
 
 // `buildGlicInitPayload` is the only piece of `nexusBoot.ts` that is
@@ -114,5 +115,22 @@ describe('resolveWorkerTraceFlags', () => {
         { enableBus: false },
       ),
     ).toEqual({ logCallModel: true, traceModelRequests: true })
+  })
+})
+
+// Before the settings are read, the page knows a gate only when the URL turns
+// it on: the settings may still turn on any other.
+describe('traceGatesKnownBeforeSettings', () => {
+  it('states a gate the URL turns on', () => {
+    expect(
+      traceGatesKnownBeforeSettings({ logCallModel: true, traceModelRequests: true }),
+    ).toEqual({ logCallModel: true, traceModelRequests: true })
+  })
+
+  it('leaves out a gate the URL does not turn on, instead of stating it off', () => {
+    const known = traceGatesKnownBeforeSettings({ logCallModel: false, traceModelRequests: true })
+    expect(known).toEqual({ traceModelRequests: true })
+    expect('logCallModel' in known).toBe(false)
+    expect(Object.keys(traceGatesKnownBeforeSettings({ logCallModel: false, traceModelRequests: false }))).toEqual([])
   })
 })

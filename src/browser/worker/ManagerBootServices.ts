@@ -5,7 +5,6 @@ import { createBridgeRoute } from '../bridge/protocol/core'
 import { hostFacts } from '../bridge/hostFacts'
 import { lendProviderHostSources } from '../../mods/provider/providerHostSources'
 import { withLentBuiltInBaseUrls } from '../../mods/provider/lentBuiltIns'
-import { fetchManagedBinaryRegistry } from '../../utils/binaryRegistry'
 import { createBrowserFsOperations } from '../../utils/BrowserFsOperations'
 import {
   processFs,
@@ -114,9 +113,6 @@ export class ManagerBootServices {
   private appBackgroundBoot: Promise<void> | null = null
   private homeAsk: Promise<string | null> | null = null
   private modelCatalogInstalled = false
-  private readonly directBridgeWaiters = new Set<
-    (transport: DirectPortBridgeTransport) => void
-  >()
   /**
    * The runtime's terminals (F-31), on the runtime's host port: the port and
    * the manifest are read per call, so a replaced port is the one used and
@@ -145,7 +141,6 @@ export class ManagerBootServices {
     void this.bootProviderModsOnce()
     void this.bootAppBackgroundOnce()
     void this.installModelCatalogOnce()
-    void this.publishBinaryRegistryAtBoot()
     // MCP server sign-in (F-10) needs the home, which storage may learn after
     // the port attached; its records are read through that port.
     if (this.host.getDirectBridgeTransport()) this.installMcpOAuth()
@@ -178,11 +173,6 @@ export class ManagerBootServices {
     // …and the terminals: availability follows the manifest's primitives and the
     // shell list is asked of each new port.
     this.terminals.refreshHost()
-    const waiters = [...this.directBridgeWaiters]
-    this.directBridgeWaiters.clear()
-    for (const resolve of waiters) {
-      resolve(transport)
-    }
   }
 
   /** The host manifest may have arrived after the port: retry what gates on it. */
@@ -567,26 +557,6 @@ export class ManagerBootServices {
     await refreshBrokerProviderBaseUrls(transport, this.host.createBridgeRequestId())
   }
 
-  private async publishBinaryRegistryAtBoot(): Promise<void> {
-    const transport = await this.waitForDirectBridgeTransport(30_000)
-    if (!transport) {
-      return
-    }
-    try {
-      const registry = await fetchManagedBinaryRegistry()
-      if (!registry) {
-        return
-      }
-      await transport.request({
-        id: this.host.createBridgeRequestId(),
-        route: createBridgeRoute('model', 'publishBinaryRegistry'),
-        payload: registry,
-      })
-    } catch {
-      // Best-effort — the host keeps its compiled-in registry.
-    }
-  }
-
   /**
    * Push the curated model catalog (`NEXUS_MODEL_CONFIG`) to the host on every host port; it is the
    * catalog session selections are checked against. Published by the runtime, not a client.
@@ -604,34 +574,6 @@ export class ManagerBootServices {
       // Best-effort: an older host without the route leaves the popup on its
       // prefs-cached copy.
     }
-  }
-
-  private waitForDirectBridgeTransport(
-    timeoutMs: number,
-  ): Promise<DirectPortBridgeTransport | null> {
-    const current = this.host.getDirectBridgeTransport()
-    if (current) {
-      return Promise.resolve(current)
-    }
-    return new Promise(resolve => {
-      let settled = false
-      let timeout: ReturnType<typeof setTimeout> | undefined
-      let onAttach: (transport: DirectPortBridgeTransport) => void
-      const finish = (transport: DirectPortBridgeTransport | null): void => {
-        if (settled) {
-          return
-        }
-        settled = true
-        if (timeout !== undefined) {
-          clearTimeout(timeout)
-        }
-        this.directBridgeWaiters.delete(onAttach)
-        resolve(transport)
-      }
-      onAttach = transport => finish(transport)
-      timeout = setTimeout(() => finish(null), timeoutMs)
-      this.directBridgeWaiters.add(onAttach)
-    })
   }
 
   private async bootRoutineRuntimeOnce(): Promise<void> {

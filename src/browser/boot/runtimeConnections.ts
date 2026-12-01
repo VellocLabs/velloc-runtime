@@ -26,6 +26,12 @@ export type RuntimeConnections<C extends Connection> = {
   runtime(): Promise<C>
   /** The shell's unscoped connection. The same promise when unscoped. */
   desktop(): Promise<C>
+  /**
+   * Publish the host environment once more, after it changed. Before the
+   * desktop connection exists there is nothing to do: its first publish reads
+   * the environment then.
+   */
+  republishHostEnvironment(): void
 }
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
@@ -97,5 +103,14 @@ export function createRuntimeConnections<C extends Connection>(
     return attempt
   }
 
-  return { runtime, desktop }
+  const republishHostEnvironment = () => {
+    const attempt = desktopAttempt
+    if (!attempt) return
+    // After the first publish, so the two cannot arrive out of order. A first
+    // publish that failed is not repeated here: the next connection publishes.
+    const again = attempt.published.then(() => attempt.connection.then(options.publishHostEnvironment))
+    again.catch(error => options.trace('host environment publish failed', { message: messageOf(error) }))
+  }
+
+  return { runtime, desktop, republishHostEnvironment }
 }

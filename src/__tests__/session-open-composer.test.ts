@@ -44,6 +44,30 @@ describe('composeSessionInit', () => {
     expect(result.payload).toEqual({ cwd: '/nexus', templateType: 'agent', sessionId: 'mine' })
   })
 
+  // A gate the opener does not state must stay unstated: the session then
+  // follows what the runtime is told, also when that changes later.
+  it('does not copy the trace gates from the published environment', () => {
+    const published = { ...HOST, logCallModel: true, traceModelRequests: true }
+    const result = compose({ hostEnvironment: published as never, open: { sessionId: 's1' } })
+    expect(result.payload).toEqual({ ...HOST, sessionId: 's1' })
+
+    const fromTemplate = compose({
+      hostEnvironment: null,
+      lastInitTemplate: { cwd: '/nexus', logCallModel: false, traceModelRequests: true } as AgentRuntimeWorkerInitPayload,
+      open: { sessionId: 's2' },
+    })
+    expect(fromTemplate.payload).toEqual({ cwd: '/nexus', sessionId: 's2' })
+  })
+
+  it('keeps the trace gates the opener states', () => {
+    const published = { ...HOST, logCallModel: true, traceModelRequests: true }
+    const result = compose({
+      hostEnvironment: published as never,
+      open: { sessionId: 's1', init: { logCallModel: false } },
+    })
+    expect(result.payload).toEqual({ ...HOST, sessionId: 's1', logCallModel: false })
+  })
+
   it('with nothing to build from there is no payload, and a reason', () => {
     const result = compose({ hostEnvironment: null, open: { sessionId: 's1' } })
     expect(result.payload).toBeNull()

@@ -174,8 +174,9 @@ export class SessionInitOrchestrator {
         // would suppress its metadata writes — a routine / sub-agent /
         // teammate that records no message would then leave no session at all.
         restoredSessionId: undefined,
-        // Background spawns must not steal the interactive call-model trace.
-        logCallModel: undefined,
+        // Background spawns must not steal the interactive call-model trace:
+        // stated off, since an unstated gate is the published one.
+        logCallModel: false,
       })
     }
 

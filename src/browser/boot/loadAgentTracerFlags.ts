@@ -14,7 +14,9 @@ export type AgentTracerFlags = {
   trace: boolean
 }
 
-const FALLBACK_FLAGS: AgentTracerFlags = { log: false, trace: false }
+/** Neither flag set: what boot runs with until the settings read answers. */
+export const NO_TRACER_FLAGS: AgentTracerFlags = { log: false, trace: false }
+const FALLBACK_FLAGS = NO_TRACER_FLAGS
 
 
 /**
@@ -53,31 +55,16 @@ export async function loadAgentTracerFlags(
 }
 
 /**
- * Race a tracer-flags read against the boot budget: `FALLBACK_FLAGS` on timeout, then `onLateResolve`
- * when the late read enables anything. The timer is cleared when the read wins.
+ * Hand `apply` the flags when their read answers, however late, also when
+ * neither is set: until then boot does not know that they are off. Nobody
+ * waits on this: boot goes on without the flags. A read that fails is one
+ * with neither flag set.
  */
-export async function resolveTracerFlagsWithinBudget(
-  flagsPromise: Promise<AgentTracerFlags>,
-  timeoutMs: number,
-  onLateResolve: (flags: AgentTracerFlags) => void,
-): Promise<AgentTracerFlags> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const result = await Promise.race([
-    flagsPromise.then(flags => ({ flags }) as const),
-    new Promise<'timeout'>(resolve => {
-      timer = setTimeout(() => resolve('timeout'), timeoutMs)
-    }),
-  ])
-  if (result !== 'timeout') {
-    clearTimeout(timer)
-    return result.flags
-  }
-  // loadAgentTracerFlags never rejects (it degrades to FALLBACK_FLAGS
-  // internally), so a bare .then is safe here.
-  void flagsPromise.then(flags => {
-    if (flags.log || flags.trace) onLateResolve(flags)
-  })
-  return FALLBACK_FLAGS
+export function applyTracerFlagsWhenRead(
+  read: Promise<AgentTracerFlags>,
+  apply: (flags: AgentTracerFlags) => void,
+): void {
+  void read.then(apply, () => apply(NO_TRACER_FLAGS))
 }
 
 /**

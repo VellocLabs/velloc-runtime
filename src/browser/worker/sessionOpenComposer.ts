@@ -13,6 +13,7 @@ import {
   type HostEnvironment,
   type SessionOpenPayload,
 } from '../runtimeHub/sessionSurface'
+import { withoutTraceGates } from './liveTraceGates'
 import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 
 export { hostEnvironmentOf }
@@ -41,7 +42,12 @@ export function composeSessionInit(input: ComposeSessionInitInput): ComposedSess
   const init = open.init ?? {}
   const base =
     input.hostEnvironment ?? (input.lastInitTemplate ? hostEnvironmentOf(input.lastInitTemplate) : null)
-  const merged: Record<string, unknown> = { ...(base ?? {}), ...hostEnvironmentOf(init) }
+  // The trace gates are not copied from the published environment: a gate the
+  // opener does not state stays unstated, so the session follows the publish.
+  const merged: Record<string, unknown> = {
+    ...(base ? withoutTraceGates(base) : {}),
+    ...hostEnvironmentOf(init),
+  }
   if (typeof merged.cwd !== 'string') {
     return { payload: null, reason: 'no host environment has been published to build the session from' }
   }

@@ -27,9 +27,10 @@ import {
   isBridgeTraceEnabled,
 } from '../bridge/tracer'
 import {
+  applyTracerFlagsWhenRead,
   combineTracerSignals,
   loadAgentTracerFlags,
-  resolveTracerFlagsWithinBudget,
+  NO_TRACER_FLAGS,
 } from './loadAgentTracerFlags'
 import {
   BrowserRuntimeClient,
@@ -67,14 +68,13 @@ import { DEFAULT_PANEL_ID } from '../runtimeHub/shellCapability'
 import { installPerClientTheme } from './perClientTheme'
 import { isTrustedHostOrigin } from './hostTheme'
 import { migrateAppearanceFromHostPrefs } from './appearanceMigration'
-import { startWindowChromeThenSettleTheme } from './windowChrome'
+import { startWindowChrome } from './windowChrome'
 import { renderShell } from './renderShell'
 import { createRuntimeConnections } from './runtimeConnections'
 import { installUpdateRestartGate } from './updateRestartGate'
 import { syncWebUpdatesSwitch } from './webUpdatesSwitch'
 import { holdRuntimeKeepAliveLock } from './runtimeKeepAlive'
 import { watchRuntimeAlive } from './runtimeLossReload'
-import { fetchManagedBinaryRegistry } from '../../utils/binaryRegistry'
 import { isTraceLogUrlFlagEnabled } from '../../utils/traceLogGate'
 import type {
   AgentLoopSettings,
@@ -552,6 +552,21 @@ export function resolveWorkerTraceFlags(
   }
 }
 
+/**
+ * What a page may say about the worker trace gates before its settings are
+ * read: a gate the URL turns on is on; any other gate is left out, because
+ * the settings may still turn it on.
+ */
+export function traceGatesKnownBeforeSettings(urlGates: {
+  logCallModel: boolean
+  traceModelRequests: boolean
+}): { logCallModel?: true; traceModelRequests?: true } {
+  return {
+    ...(urlGates.logCallModel ? { logCallModel: true as const } : {}),
+    ...(urlGates.traceModelRequests ? { traceModelRequests: true as const } : {}),
+  }
+}
+
 async function prepareNexusBoot(
   options: NexusBootOptions = {},
 ): Promise<PreparedNexusBootContext> {
@@ -633,28 +648,6 @@ async function prepareNexusBoot(
     hostManifest.hostedSkills = hostedSkills.length > 0 ? hostedSkills : undefined
   }
 
-  // Publish the managed-binary registry BEFORE the SharedWorker can process the
-  // first user turn. The worker also publishes this as a reconnect/fallback path,
-  // but doing it only fire-and-forget in the worker lets a first-turn `Grep`
-  // race ahead and trigger the host's compiled-in registry. E2e overrides
-  // `/managed-binaries.json` to a local fake `/rg.tgz`, so this ordering is the
-  // difference between deterministic fake-server fetches and intermittent
-  // fallback downloads.
-  try {
-    const registry = await fetchManagedBinaryRegistry()
-    if (registry) {
-      await transport.request({
-        id: `boot-publish-binary-registry-${Date.now().toString(36)}`,
-        route: createBridgeRoute('model', 'publishBinaryRegistry'),
-        payload: registry,
-      })
-    }
-  } catch (error) {
-    nexusTrace('model.publishBinaryRegistry failed', {
-      message: error instanceof Error ? error.message : String(error),
-    })
-  }
-
   if (isTraceLogUrlFlagEnabled()) {
     console.info('[HostedToolsGuest] bootstrap manifest', {
       capabilities: hostManifest?.capabilities ?? [],
@@ -690,9 +683,8 @@ async function prepareNexusBoot(
     traceModelRequests: urlParams?.get('traceModelRequests') === '1',
   }
 
-  // Idempotent installer — runs once with the boot-budget decision below,
-  // and possibly a second time if the settings read resolves after the
-  // budget (the late pass only installs what the first pass didn't).
+  // Idempotent installer: runs once with the URL flags, and once more when
+  // the settings read answers (that pass installs only what the first did not).
   let tracerBusInstalled = false
   let tracerOverlayInstalled = false
   const installModelUploadTracer = async (
@@ -746,26 +738,10 @@ async function prepareNexusBoot(
     }
   }
 
-  // Settings read capped at 1s; a late result still installs the bus/overlay. The worker init
-  // payload carries the budget-time flags.
-  const settingsTracerFlags = await resolveTracerFlagsWithinBudget(
-    loadAgentTracerFlags(transport),
-    1_000,
-    lateFlags => {
-      console.info(
-        '[NexusTracer] settings.json tracer flags resolved after the 1s '
-        + 'boot budget; applying to this page late',
-        lateFlags,
-      )
-      void installModelUploadTracer(
-        combineTracerSignals(urlTracerFlags, lateFlags),
-      )
-    },
-  )
-  const tracerDecision = combineTracerSignals(
-    urlTracerFlags,
-    settingsTracerFlags,
-  )
+  // Boot goes on with the URL flags alone. The settings.json flags are applied
+  // to this page and to the runtime when their read answers (below).
+  const settingsTracerFlagsRead = loadAgentTracerFlags(transport)
+  const tracerDecision = combineTracerSignals(urlTracerFlags, NO_TRACER_FLAGS)
   await installModelUploadTracer(tracerDecision)
   const initPayload = buildGlicInitPayload({
     initPayload: options.initPayload,
@@ -829,13 +805,25 @@ async function prepareNexusBoot(
   // settings into the worker trace gates buildGlicInitPayload derived from the
   // URL. Without this, "Verbose logging" in release logged nothing and the
   // overlay's Model-JSON tab stayed empty.
-  const workerTraceFlags = resolveWorkerTraceFlags(
+  // Until the settings are read, a gate the URL does not turn on is left
+  // unstated, not sent as off: the runtime keeps what it was last told.
+  const urlGates = resolveWorkerTraceFlags(
     initPayload,
-    settingsTracerFlags,
+    NO_TRACER_FLAGS,
     tracerDecision,
   )
-  initPayload.logCallModel = workerTraceFlags.logCallModel
-  initPayload.traceModelRequests = workerTraceFlags.traceModelRequests
+  const knownGates = traceGatesKnownBeforeSettings(urlGates)
+  initPayload.logCallModel = knownGates.logCallModel
+  initPayload.traceModelRequests = knownGates.traceModelRequests
+  applyTracerFlagsWhenRead(settingsTracerFlagsRead, flags => {
+    const decision = combineTracerSignals(urlTracerFlags, flags)
+    void installModelUploadTracer(decision)
+    const gates = resolveWorkerTraceFlags(urlGates, flags, decision)
+    initPayload.logCallModel = gates.logCallModel
+    initPayload.traceModelRequests = gates.traceModelRequests
+    // The host environment that already went out stated the URL's gates only.
+    runtimeConnections.republishHostEnvironment()
+  })
 
   // Exit ③ on the protocol: every host call the
   // page makes — `nexusBridgeActions.ts`, `BrowserRuntimeClient`, the
@@ -981,27 +969,18 @@ export async function nexusBootAndRender(
 
   const prepared = await prepareNexusBoot(options)
 
-  // One-shot migration: an existing user's theme lived in the host's profile
-  // prefs; copy it into THIS panel's localStorage before the first
-  // `resolveTheme` posts, so the very first paint already reflects the
-  // migrated choice. Awaits — a frame painted on the wrong theme is worse
-  // than one bridge round-trip on boot. The window chrome's feed goes out
-  // first: the round-trip waits for the runtime to start.
   const bootEnv = (prepared.initPayload as { env?: Record<string, string> }).env ?? {}
-  await startWindowChromeThenSettleTheme(
-    {
-      hostWindow: prepared.hostWindow,
-      hostOrigin: prepared.hostOrigin,
-      sharedWorkerPort: prepared.sharedWorkerPort,
-      // HOME / USERPROFILE are a hint only.
-      homeDir: bootEnv.HOME ?? bootEnv.USERPROFILE ?? '',
-      // Read lazily: `setBuildTime()` runs after this module is evaluated.
-      buildTime: getBuildTime(),
-      publishBuildInfo: buildTime => prepared.shellChannel.publishBuildInfo(buildTime),
-      trace: nexusTrace,
-    },
-    () => migrateAppearanceFromHostPrefs(prepared.transport),
-  )
+  startWindowChrome({
+    hostWindow: prepared.hostWindow,
+    hostOrigin: prepared.hostOrigin,
+    sharedWorkerPort: prepared.sharedWorkerPort,
+    // HOME / USERPROFILE are a hint only.
+    homeDir: bootEnv.HOME ?? bootEnv.USERPROFILE ?? '',
+    // Read lazily: `setBuildTime()` runs after this module is evaluated.
+    buildTime: getBuildTime(),
+    publishBuildInfo: buildTime => prepared.shellChannel.publishBuildInfo(buildTime),
+    trace: nexusTrace,
+  })
 
   // Per-client theme: post this client's (scheme, seed, variant) to the
   // host's resolver and apply what comes back. Runs once here — the transport
@@ -1014,6 +993,11 @@ export async function nexusBootAndRender(
       console.info('[NexusTrace][GuestEntry]', message, details),
     )
   }
+  // One-shot migration: an existing user's theme lived in the host's profile
+  // prefs. Its round trip waits for the runtime, so the page does not wait
+  // for it: what it writes reaches the theme through the subscriptions
+  // installed above.
+  void migrateAppearanceFromHostPrefs(prepared.transport).catch(() => false)
 
   // Publish real boot milestones (`shell.publishBootProgress`), fire-and-forget; `rendering` now,
   // the rest from the shell.

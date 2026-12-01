@@ -25,6 +25,8 @@ export interface AgentRuntimeWorkerHandle {
   ): Promise<AgentRuntimeInitResult>
   getSnapshot(): AgentRuntimeWorkerSnapshot
   applyDiagnosticGates?(payload: AgentRuntimeWorkerInitPayload): void
+  /** Follow the published trace gates for the gates the last init left unstated. */
+  refreshDiagnosticGates?(): void
   fireSessionDeletedStop?(): Promise<void>
   /** The session's `Notification` hooks, for a notification about it. */
   fireNotificationHooks?(notification: HookNotification): Promise<void>

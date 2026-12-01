@@ -75,6 +75,42 @@ describe('createRuntimeConnections — unscoped (the desktop)', () => {
   })
 })
 
+describe('createRuntimeConnections — publishing the host environment again', () => {
+  it('does nothing before the desktop connection exists: the first publish reads the current value', async () => {
+    const { connections, connect, published } = rig()
+    connections.republishHostEnvironment()
+    await flush()
+    expect(connect).not.toHaveBeenCalled()
+    expect(published).toEqual([])
+  })
+
+  it('publishes once more on the same connection, after the first publish', async () => {
+    let release: () => void = () => undefined
+    const gate = new Promise<void>(resolve => { release = resolve })
+    let publishes = 0
+    const { connections, published } = rig({ publish: () => (++publishes === 1 ? gate : Promise.resolve()) })
+    const ui = await connections.runtime()
+    await flush()
+    connections.republishHostEnvironment()
+    await flush()
+    // The first publish is still on its way: the second waits behind it.
+    expect(published).toEqual([ui])
+
+    release()
+    await flush()
+    expect(published).toEqual([ui, ui])
+  })
+
+  it('leaves a failed first publish to the next connection', async () => {
+    const { connections, published } = rig({ publish: () => Promise.reject(new Error('refused')) })
+    const ui = await connections.runtime()
+    await flush()
+    connections.republishHostEnvironment()
+    await flush()
+    expect(published).toEqual([ui])
+  })
+})
+
 describe('createRuntimeConnections — ?rtScope= (the desktop guest plays a remote client)', () => {
   it('hands the UI a connection under the ceiling, and keeps an unscoped desktop connection open for the shell', async () => {
     const { connections, opened, published } = rig({ scopeCeiling: 'manager', devRelay: RELAY })

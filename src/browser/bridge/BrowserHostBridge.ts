@@ -32,6 +32,10 @@ import { NEXUS_DIRECT_BRIDGE_CAPABILITIES } from './directBridgeCapabilities'
 import { hostRouteFor, hostToolArgsError } from '../../toolkit/builtin/host'
 import { renderHostErrorText } from '../../toolkit/builtin/host/resultText'
 import { HostToolError } from './hostToolError'
+import {
+  ensureBinaryRegistryPublished,
+  resolvesManagedBinary,
+} from '../../utils/binaryRegistryPublish'
 import { appendCustomProvidersToCatalog } from '../../config/customProviderRegistry'
 import {
   appendRuntimeProvidersToCatalog,
@@ -162,6 +166,14 @@ export class BrowserHostBridge implements PlatformCapabilities {
       if (argsError !== undefined) throw new Error(`invalid_args: ${argsError}`)
       const { capability, action } = hostRoute
       this.requireCapability(capability)
+      // The host resolves a managed binary for this tool: it must hold the
+      // published registry first.
+      if (resolvesManagedBinary(params.name)) {
+        await ensureBinaryRegistryPublished({
+          transport: this.transport,
+          createRequestId: () => this.createRequestId(),
+        })
+      }
       const requestId = this.createRequestId()
       const unsubscribe = params.onProgress && this.transport.subscribeEvents
         ? this.transport.subscribeEvents(event => {

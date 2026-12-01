@@ -15,6 +15,7 @@ import {
 import {
   GUEST_COLOR_SCHEME_STORAGE_KEY,
   readGuestColorScheme,
+  subscribeGuestColorScheme,
 } from '../browser/boot/guestColorScheme'
 
 // Map-backed localStorage stub, same pattern as the other boot tests.
@@ -48,6 +49,33 @@ function transportRejecting() {
 }
 
 describe('migrateAppearanceFromHostPrefs', () => {
+  // The page does not wait for the migration: its answer may come long after
+  // the first paint, and must then reach whoever follows the scheme.
+  it('an answer that comes late still migrates and tells the scheme subscribers', async () => {
+    vi.useFakeTimers()
+    try {
+      let answer!: (reply: unknown) => void
+      const transport = {
+        request: vi.fn(() => new Promise(resolve => (answer = resolve))),
+        subscribeEvents: () => () => {},
+      } as unknown as BrowserBridgeTransport
+      const seen: string[] = []
+      const unsubscribe = subscribeGuestColorScheme(scheme => seen.push(scheme))
+      const pending = migrateAppearanceFromHostPrefs(transport)
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(seen).toEqual([])
+      expect(localStorage.getItem(APPEARANCE_MIGRATION_SENTINEL_KEY)).toBeNull()
+
+      answer({ ok: true, result: { locale: 'en', scheme: 'dark', color: '#0b57d0', variant: 'tonalSpot' } })
+      expect(await pending).toBe(true)
+      expect(seen).toEqual(['dark'])
+      expect(localStorage.getItem(APPEARANCE_MIGRATION_SENTINEL_KEY)).toBe('1')
+      unsubscribe()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('copies scheme and a recognised seed into localStorage, and marks done', async () => {
     const transport = transportReturning({
       locale: 'en',

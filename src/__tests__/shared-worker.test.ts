@@ -2229,11 +2229,12 @@ describe('SharedWorkerSessionManager', () => {
     expect(internals.lastInitTemplate?.templateType).toBe('code')
     // The call-model trace flag must not propagate to
     // background spawns — a headless sub-agent inheriting it would install
-    // its portless emitter over the parent's.
+    // its portless emitter over the parent's. It is stated off, not left
+    // out: a gate a payload leaves out is the published one.
     expect(
       (internals.lastInitTemplate as { logCallModel?: boolean } | null)
         ?.logCallModel,
-    ).toBeUndefined()
+    ).toBe(false)
   })
 
   it('two concurrent initial inits for a NEW session create exactly one worker', async () => {
@@ -5133,43 +5134,6 @@ describe('SharedWorkerSessionManager', () => {
       return record.route?.action
     })
     expect(toHost).not.toContain('showNotification')
-  })
-
-  // `waitForDirectBridgeTransport` must not resolve while no direct port exists, and must resolve with the transport
-  // once a late `bridge.setPort` (direct) wires it.
-  it('waitForDirectBridgeTransport waits for a late-wired direct bridge port instead of bailing', async () => {
-    const m = manager as unknown as {
-      bootServices: {
-        waitForDirectBridgeTransport(ms: number): Promise<unknown>
-      }
-      bridgeRouter: { getDirectTransport(): unknown }
-    }
-    expect(m.bridgeRouter.getDirectTransport()).toBeFalsy()
-
-    const uiPort = createMockPort()
-    manager.handleConnect(uiPort)
-
-    const waitP = m.bootServices.waitForDirectBridgeTransport(4000)
-    let settled = false
-    void waitP.then(() => {
-      settled = true
-    })
-
-    // No direct port yet → must stay pending (the pre-fix bail returned
-    // immediately; the wait must not).
-    await new Promise(resolve => setTimeout(resolve, 250))
-    expect(settled, 'must not resolve while no direct port is wired').toBe(false)
-
-    // Wire the direct port late (simulates the slow boot handshake under load).
-    const bridgePort = createMockPort()
-    uiPort._simulateMessage({ type: 'bridge.setPort' }, [bridgePort])
-
-    const resolved = await waitP
-    expect(
-      resolved,
-      'resolves with the transport once the direct port arrives',
-    ).toBeTruthy()
-    expect(m.bridgeRouter.getDirectTransport()).toBeTruthy()
   })
 
   // Regression: bootRoutineRuntimeOnce runs in the boot path BEFORE any

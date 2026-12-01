@@ -7,7 +7,7 @@ import type {
 import {
   combineTracerSignals,
   loadAgentTracerFlags,
-  resolveTracerFlagsWithinBudget,
+  applyTracerFlagsWhenRead,
   type AgentTracerFlags,
 } from '../browser/boot/loadAgentTracerFlags'
 import { wipeSettingsMemos } from '../settings/settingsStore'
@@ -202,64 +202,36 @@ describe('loadAgentTracerFlags', () => {
   })
 })
 
-// nexusBoot races the settings read against a 1s boot budget; resolveTracerFlagsWithinBudget keeps the budget but
-// fires the late callback when a slow read lands, so the page still installs the tracer.
-describe('resolveTracerFlagsWithinBudget', () => {
-  it('returns the read result when it beats the budget; no late callback', async () => {
-    const onLate = vi.fn()
-    const flags = await resolveTracerFlagsWithinBudget(
-      Promise.resolve({ log: false, trace: true }),
-      1_000,
-      onLate,
-    )
-    expect(flags).toEqual({ log: false, trace: true })
-    // Let any (buggy) continuation microtasks flush before asserting.
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(onLate).not.toHaveBeenCalled()
-  })
-
-  it('degrades to false flags on timeout, then fires the late callback when the slow read resolves', async () => {
+describe('applyTracerFlagsWhenRead', () => {
+  it('hands over the flags when the read answers, however late', async () => {
     vi.useFakeTimers()
     try {
-      let resolveRead!: (flags: AgentTracerFlags) => void
-      const read = new Promise<AgentTracerFlags>(resolve => {
-        resolveRead = resolve
-      })
-      const onLate = vi.fn()
-      const racing = resolveTracerFlagsWithinBudget(read, 1_000, onLate)
-      await vi.advanceTimersByTimeAsync(1_000)
-      // Boot proceeds with the fallback…
-      expect(await racing).toEqual({ log: false, trace: false })
-      expect(onLate).not.toHaveBeenCalled()
-      // …and the late result still applies instead of being dropped.
-      resolveRead({ log: false, trace: true })
+      let answer!: (flags: { log: boolean; trace: boolean }) => void
+      const read = new Promise<{ log: boolean; trace: boolean }>(resolve => (answer = resolve))
+      const apply = vi.fn()
+      applyTracerFlagsWhenRead(read, apply)
+      // Far longer than any boot takes.
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(apply).not.toHaveBeenCalled()
+      answer({ log: true, trace: false })
       await vi.advanceTimersByTimeAsync(0)
-      expect(onLate).toHaveBeenCalledTimes(1)
-      expect(onLate).toHaveBeenCalledWith({ log: false, trace: true })
+      expect(apply).toHaveBeenCalledWith({ log: true, trace: false })
     } finally {
       vi.useRealTimers()
     }
   })
 
-  it('stays quiet when the late result has nothing enabled', async () => {
-    vi.useFakeTimers()
-    try {
-      let resolveRead!: (flags: AgentTracerFlags) => void
-      const read = new Promise<AgentTracerFlags>(resolve => {
-        resolveRead = resolve
-      })
-      const onLate = vi.fn()
-      const racing = resolveTracerFlagsWithinBudget(read, 1_000, onLate)
-      await vi.advanceTimersByTimeAsync(1_000)
-      expect(await racing).toEqual({ log: false, trace: false })
-      resolveRead({ log: false, trace: false })
-      await vi.advanceTimersByTimeAsync(0)
-      // A late all-off result changes nothing — no callback churn.
-      expect(onLate).not.toHaveBeenCalled()
-    } finally {
-      vi.useRealTimers()
-    }
+  // Until the read answers, boot does not know that the flags are off, so
+  // "neither is set" is an answer of its own and is handed over too.
+  it('hands over an answer with neither flag set, and treats a failed read as one', async () => {
+    const answered = vi.fn()
+    applyTracerFlagsWhenRead(Promise.resolve({ log: false, trace: false }), answered)
+    const failed = vi.fn()
+    applyTracerFlagsWhenRead(Promise.reject(new Error('no port')), failed)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(answered).toHaveBeenCalledWith({ log: false, trace: false })
+    expect(failed).toHaveBeenCalledWith({ log: false, trace: false })
   })
 })
 

@@ -53,7 +53,8 @@ function markMigrated(storage: StorageLike | null): void {
 
 /**
  * Run the migration if it has not run yet (fire-and-forget; a failure leaves the sentinel unset).
- * Returns true when it migrated something. Called once, before `installPerClientTheme`'s first resolve.
+ * Returns true when it migrated something. Called once per boot, after the theme is installed:
+ * a migrated scheme reaches the page through the scheme subscription.
  */
 export async function migrateAppearanceFromHostPrefs(
   transport: BrowserBridgeTransport,

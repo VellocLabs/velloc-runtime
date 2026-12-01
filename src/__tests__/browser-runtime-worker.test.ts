@@ -3494,6 +3494,42 @@ describe('init commit barrier', () => {
       await worker.dispose()
       expect(isCallModelLogEnabled()).toBe(false)
     })
+
+    // A page inits its session before it has read the settings that decide
+    // the gates, and publishes them when the read answers.
+    it('an init that states no gate follows the gates its host has published, also later', async () => {
+      let published: { logCallModel?: boolean; traceModelRequests?: boolean } | null = null
+      const worker = new AgentRuntimeWorker({
+        emit: () => {},
+        host: {
+          broadcastBootStage: () => {},
+          bindSessionRuntime: () => {},
+          setModel: () => {},
+          getPublishedTraceGates: () => published,
+        } as never,
+      })
+      vi.mocked(createAgentRuntime).mockResolvedValueOnce(
+        makeRound9Runtime() as never,
+      )
+      await worker.reinitialize({
+        sessionId: 'late-gates',
+        cwd: '/workspace',
+      } as never)
+      expect(isCallModelLogEnabled()).toBe(false)
+
+      published = { logCallModel: true, traceModelRequests: true }
+      worker.refreshDiagnosticGates()
+      expect(isCallModelLogEnabled()).toBe(true)
+
+      // A reload whose init again states no gate keeps the published ones.
+      worker.applyDiagnosticGates({ cwd: '/workspace' } as never)
+      expect(isCallModelLogEnabled()).toBe(true)
+
+      published = { logCallModel: false, traceModelRequests: false }
+      worker.refreshDiagnosticGates()
+      expect(isCallModelLogEnabled()).toBe(false)
+      await worker.dispose()
+    })
   })
 })
 

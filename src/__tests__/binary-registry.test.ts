@@ -4,6 +4,7 @@ import {
   validateManagedBinaryRegistry,
   resolveManagedBinariesUrl,
   fetchManagedBinaryRegistry,
+  fetchManagedBinaryRegistryOutcome,
   __resetBinaryRegistryCacheForTests,
   type ManagedBinaryRegistryWire,
 } from '../utils/binaryRegistry'
@@ -171,5 +172,57 @@ describe('fetchManagedBinaryRegistry', () => {
     })
     expect(reg).toBeNull()
     expect(fetchImpl).not.toHaveBeenCalled()
+  })
+})
+
+// A caller that publishes the registry must tell "the file holds nothing"
+// (final) from "the file could not be read" (worth another try).
+describe('fetchManagedBinaryRegistryOutcome', () => {
+  beforeEach(() => __resetBinaryRegistryCacheForTests())
+
+  const outcomeOf = (fetchImpl: () => Promise<unknown>, origin = 'https://app.velloc.app') =>
+    fetchManagedBinaryRegistryOutcome({
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      origin,
+      now: () => 1000,
+    })
+
+  it('answered with a registry', async () => {
+    const good = { binaries: [{ id: 'rg', assets: [VALID_ASSET] }] }
+    const outcome = await outcomeOf(async () => makeResponse(good))
+    expect(outcome.answered).toBe(true)
+    expect(outcome.registry?.binaries[0]!.id).toBe('rg')
+  })
+
+  it('answered with none: a file that was read and holds no usable entry', async () => {
+    expect(await outcomeOf(async () => makeResponse({ binaries: [] }))).toEqual({ registry: null, answered: true })
+  })
+
+  it('not answered: a refused fetch, a failed one, a body that is not JSON, no origin', async () => {
+    expect(await outcomeOf(async () => makeResponse({}, false))).toEqual({ registry: null, answered: false })
+    __resetBinaryRegistryCacheForTests()
+    expect(
+      await outcomeOf(async () => {
+        throw new Error('network down')
+      }),
+    ).toEqual({ registry: null, answered: false })
+    __resetBinaryRegistryCacheForTests()
+    expect(
+      await outcomeOf(async () => ({
+        ok: true,
+        json: async () => {
+          throw new SyntaxError('not JSON')
+        },
+      })),
+    ).toEqual({ registry: null, answered: false })
+    __resetBinaryRegistryCacheForTests()
+    expect(await outcomeOf(async () => makeResponse({ binaries: [] }), '')).toEqual({ registry: null, answered: false })
+  })
+
+  it('the cache remembers whether the fetch answered', async () => {
+    const fetchImpl = vi.fn(async () => makeResponse({}, false))
+    await outcomeOf(fetchImpl)
+    expect(await outcomeOf(fetchImpl)).toEqual({ registry: null, answered: false })
+    expect(fetchImpl).toHaveBeenCalledTimes(1)
   })
 })

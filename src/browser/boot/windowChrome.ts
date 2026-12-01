@@ -51,12 +51,3 @@ export function startWindowChrome(options: WindowChromeOptions): PanelHostBootst
     return null
   }
 }
-
-/** The window chrome first, then `settleTheme`, which may wait on the runtime. */
-export async function startWindowChromeThenSettleTheme(
-  options: WindowChromeOptions,
-  settleTheme: () => Promise<unknown>,
-): Promise<void> {
-  startWindowChrome(options)
-  await settleTheme()
-}

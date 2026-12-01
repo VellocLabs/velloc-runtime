@@ -48,6 +48,7 @@ import {
   type RuntimeScope,
 } from './agentRuntimeScope'
 import { AgentRuntimeDiagnostics } from './AgentRuntimeDiagnostics'
+import type { TraceGates } from './liveTraceGates'
 import {
   fireSessionDeletedStop as notifySessionDeleted,
   scheduleActorStopForInterrupt as notifyUserInterrupt,
@@ -75,6 +76,8 @@ export const IDLE_PAYLOAD_RELEASE_MS = 5 * 60_000
  * this structurally; tests can supply a stub.
  */
 export interface AgentRuntimeWorkerHost {
+  /** The trace gates last published to the runtime; null before any publish. */
+  getPublishedTraceGates?(): TraceGates | null
   /** Report a boot-progress stage for the boot-welcome overlay. */
   broadcastBootStage(stage: string, sessionId: string): void
   /** Bind a freshly-created runtime's conversation store to its session.
@@ -346,11 +349,13 @@ export class AgentRuntimeWorker {
       this.emit({ type: 'worker.state', payload: this.getSnapshot() })
     })
     this.bridgeTransport = new AgentWorkerBridgeTransport(this.emit)
-    this.diagnostics = new AgentRuntimeDiagnostics(message =>
-      this.emit({
-        type: 'worker.debugLog',
-        payload: { level: 'info', message },
-      }),
+    this.diagnostics = new AgentRuntimeDiagnostics(
+      message =>
+        this.emit({
+          type: 'worker.debugLog',
+          payload: { level: 'info', message },
+        }),
+      () => this.host?.getPublishedTraceGates?.() ?? null,
     )
     this.injectedStorageBackend = options.conversationStorageBackend
     this.host = options.host
@@ -972,6 +977,11 @@ export class AgentRuntimeWorker {
    */
   applyDiagnosticGates(payload: AgentRuntimeWorkerInitPayload): void {
     this.diagnostics.apply(payload, this.runtimeScope)
+  }
+
+  /** Follow the published gates for the gates the last init payload left unstated. */
+  refreshDiagnosticGates(): void {
+    this.diagnostics.refresh(this.runtimeScope)
   }
 
   /** See `AgentRuntimeBoot.refreshProjectBranch`. */
