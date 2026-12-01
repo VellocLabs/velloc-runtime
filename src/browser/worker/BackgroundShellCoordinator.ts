@@ -195,6 +195,9 @@ export interface BackgroundShellHost {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     filter?: (record: any) => boolean,
   ): void
+  /** The number of running background shells a session owns changed; called
+   *  after any result of the shell that ended was handed to `deliverResult`. */
+  runningShellsChanged?(spawnerSessionId: string, running: number): void
 }
 
 // --- Constants ---
@@ -289,6 +292,8 @@ export class BackgroundShellCoordinator {
   private readonly acknowledged = new Set<string>()
   /** Children this worker let go of (parent closed): never re-adopted. */
   private readonly released = new Set<string>()
+  /** Running background shells per owning session; an absent key is zero. */
+  private readonly runningByOwner = new Map<string, number>()
 
   constructor(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -407,6 +412,7 @@ export class BackgroundShellCoordinator {
     }
     this.registry.registerLive(shellId, run)
     this.registry.indexTaskId(taskId, shellId)
+    this.countRunning(ownerSessionId, 1)
     // A nested caller that awaits the result itself (SuperShell): acknowledged
     // from the first moment the task exists, so no completion can slip out as
     // a <task-notification> before the caller acknowledges it.
@@ -746,6 +752,14 @@ export class BackgroundShellCoordinator {
       })
     }
     this.acknowledged.delete(shellId)
+    this.countRunning(run.spawnerSessionId, -1)
+  }
+
+  private countRunning(owner: string, delta: 1 | -1): void {
+    const running = Math.max(0, (this.runningByOwner.get(owner) ?? 0) + delta)
+    if (running === 0) this.runningByOwner.delete(owner)
+    else this.runningByOwner.set(owner, running)
+    this.host.runningShellsChanged?.(owner, running)
   }
 
   // --- Stop ---
@@ -852,6 +866,22 @@ export class BackgroundShellCoordinator {
 
   // --- Queries ---
 
+  /** How many background shells `spawnerSessionId` owns that are still running. */
+  runningCount(spawnerSessionId: string): number {
+    return this.runningByOwner.get(spawnerSessionId) ?? 0
+  }
+
+  /** Public task ids of the background shells `spawnerSessionId` owns that are still running. */
+  runningTaskIds(spawnerSessionId: string): string[] {
+    if (this.runningCount(spawnerSessionId) === 0) return []
+    return this.ownedRunning(spawnerSessionId).map(run => run.taskId)
+  }
+
+  private ownedRunning(spawnerSessionId: string): BackgroundShellRunState[] {
+    return [...(this.registry.liveByType('local_bash') as IterableIterator<BackgroundShellRunState>)]
+      .filter(run => run.spawnerSessionId === spawnerSessionId)
+  }
+
   getSnapshot(shellId: string): SubAgentSnapshot | null {
     const run = this.registry.getLiveByType(shellId, 'local_bash') as
       | BackgroundShellRunState | undefined
@@ -935,6 +965,41 @@ export class BackgroundShellCoordinator {
     this.schedulePoll(run, 0)
   }
 
+  /**
+   * Contract: kill every running shell `spawnerSessionId` owns and record each
+   * as `stopped`, with no delivery; finished records stay readable. Used when
+   * a sub-agent run is stopped or fails, unlike `stopChildren` (parent close).
+   */
+  stopOwned(spawnerSessionId: string): void {
+    for (const run of this.ownedRunning(spawnerSessionId)) {
+      this.killBestEffort(run.shellId)
+      this.released.add(run.shellId)
+      this.finalize(run.shellId, 'stopped', run.output || 'Stopped by request.')
+    }
+  }
+
+  /**
+   * Keep the normal poll cadence on every running shell `spawnerSessionId`
+   * owns until the returned release is called, so an end is seen within one
+   * poll interval rather than the safety interval.
+   */
+  holdPolling(spawnerSessionId: string): () => void {
+    const held = this.ownedRunning(spawnerSessionId)
+    for (const run of held) {
+      run.inlineWaiters = (run.inlineWaiters ?? 0) + 1
+      if (run.pollHandle !== null && !run.pollInFlight) {
+        clearTimeout(run.pollHandle)
+        this.schedulePoll(run, SHELL_POLL_INTERVAL_MS)
+      }
+    }
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      for (const run of held) run.inlineWaiters = Math.max(0, (run.inlineWaiters ?? 0) - 1)
+    }
+  }
+
   stopChildren(spawnerSessionId: string): void {
     for (const run of this.registry.liveByType('local_bash') as IterableIterator<BackgroundShellRunState>) {
       if (run.spawnerSessionId === spawnerSessionId) {
@@ -945,6 +1010,7 @@ export class BackgroundShellCoordinator {
         this.registry.deleteLive(run.shellId)
         this.registry.removeTaskIdIndex(run.taskId)
         this.acknowledged.delete(run.shellId)
+        this.countRunning(spawnerSessionId, -1)
       }
     }
     // Drop retained terminal records for the closed parent (dead weight that

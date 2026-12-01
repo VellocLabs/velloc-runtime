@@ -186,7 +186,10 @@ function formatSnapshot(snap: SubAgentSnapshot, blocked: boolean): string {
       : ''
     const waited = blocked ? ' (timed out waiting for completion)' : ''
     const progress = snap.updates ? ` (${snap.updates} updates so far)` : ''
-    return `${label} [running] — still running${progress}${waited}.${partial}`
+    const awaiting = snap.awaitingShells
+      ? `; it is between turns with ${snap.awaitingShells} background shell${snap.awaitingShells === 1 ? '' : 's'} of its own still running, and takes another turn and reports again when one ends`
+      : ''
+    return `${label} [running] — still running${progress}${awaiting}${waited}.${partial}`
   }
   const verb =
     snap.status === 'stopped'

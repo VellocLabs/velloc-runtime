@@ -97,6 +97,11 @@ export type SubAgentRunState = {
    * sub-agent's terminal transition BEFORE the parent's turn resumes; never re-read from the shared slot.
    */
   ownerGlobals?: OwnerRuntimeGlobals
+  /** Set while the run is between turns with background shells it started
+   *  still running: how many. Cleared when a follow-up turn starts. */
+  awaitingShells?: number
+  /** Interim reports delivered to the parent so far. */
+  reports?: number
 }
 
 /** Process-global runtime singletons a sub-agent boot clobbers; see `ownerGlobals`. */
@@ -117,6 +122,13 @@ export type SubAgentResult = {
   agentType?: string
   status: 'success' | 'error'
   summary: string
+  /** The run's report number, set once a run has reported more than once;
+   *  part of the queue's dedup key. */
+  report?: number
+  /** Set on a report the run sends while work is still coming: the public
+   *  ids of its background shells still running (may be empty when only
+   *  unread results remain). */
+  interim?: { runningShells: string[] }
 }
 
 /**

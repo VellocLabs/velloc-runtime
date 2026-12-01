@@ -16,6 +16,9 @@ export type SubAgentSnapshot = {
   taskType?: 'local_agent' | 'local_bash' | 'local_supershell' | 'local_plugin'
   /** Resolved `subagent_type`, when the run used a named agent. */
   agentType?: string
+  /** `local_agent` only: a running sub-agent whose turn ended, waiting on
+   *  this many background shells it started. */
+  awaitingShells?: number
   /** Final assistant text when terminal; best-effort partial text when running. */
   output: string
   /** `local_bash` only: the process exit code when terminal (the same field

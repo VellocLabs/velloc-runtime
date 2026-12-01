@@ -209,6 +209,7 @@ import {
   runJsDisplayLabel,
   formatTaskNotifications,
   isNextPriorityTaskResult,
+  taskDeliveryKey,
   isSubAgentSessionId,
   isTeammateSessionId,
 } from './taskProjection'
@@ -754,6 +755,7 @@ export class SharedWorkerSessionManager {
     },
     stateReader: {
       isBusy: (sessionId) => {
+        if (this.subAgents?.holdsDeliveryFor(sessionId)) return true
         const session = this.sessions.get(sessionId)
         return session ? session.worker.isBusy() : false
       },
@@ -764,7 +766,7 @@ export class SharedWorkerSessionManager {
       },
     },
     formatBatch: (results) => formatTaskNotifications(results),
-    taskIdOf: (result) => result.taskId,
+    taskIdOf: (result) => taskDeliveryKey(result),
   })
 
   private readonly metaRecords: SessionMetaRecords = new SessionMetaRecords({
@@ -1293,6 +1295,8 @@ export class SharedWorkerSessionManager {
           shellBridge.getOutputPath(spawnerSessionId, taskId, providedPath ?? undefined),
         evictFinishedOverCap: (kind, cap, onEvict, filter) =>
           this.evictFinishedOverCap(kind as NexusTaskKind, cap, onEvict, filter),
+        runningShellsChanged: (spawnerSessionId, running) =>
+          this.subAgents?.runningShellsChanged(spawnerSessionId, running),
       },
     )
     this.superShells = new SuperShellTaskCoordinator(this.taskRegistry, {
@@ -1405,6 +1409,21 @@ export class SharedWorkerSessionManager {
         modSlotFor(record.spawnerSessionId)?.agentComplete?.(agentCompletionOf(record))
       },
       agentChangesChanged: ownerSessionId => this.publishAgentChanges(ownerSessionId),
+      runningShellCount: sessionId => this.shells.runningCount(sessionId),
+      runningShellTaskIds: sessionId => this.shells.runningTaskIds(sessionId),
+      hasTaskNotifications: sessionId => this.taskDelivery.hasPending(sessionId),
+      takeTaskNotifications: sessionId => {
+        const taken = this.taskDelivery.drain(sessionId, () => true)
+        return taken.length > 0 ? formatTaskNotifications(taken) : null
+      },
+      handOverTaskResults: (fromSessionId, toSessionId) => {
+        for (const result of this.taskDelivery.drain(fromSessionId, () => true)) {
+          this.taskDelivery.enqueue(toSessionId, result)
+        }
+        this.subAgents?.taskResultQueued(toSessionId)
+      },
+      stopOwnedShells: sessionId => this.shells.stopOwned(sessionId),
+      holdShellPolling: sessionId => this.shells.holdPolling(sessionId),
     })
     this.taskControl = new TaskControlSurface(
       this.taskRegistry,
@@ -2733,6 +2752,7 @@ export class SharedWorkerSessionManager {
     result: NexusTaskDeliveryResult,
   ): void {
     this.taskDelivery.enqueue(spawnerSessionId, result)
+    this.subAgents?.taskResultQueued(spawnerSessionId)
   }
 
   private maybeFlushTaskResults(spawnerSessionId: string): void {

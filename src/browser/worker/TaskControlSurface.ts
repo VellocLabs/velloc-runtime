@@ -589,6 +589,7 @@ export class TaskControlSurface {
         startedAt: agent.startedAt,
         updates: agent.messages.length,
         lastActivityAt: agent.lastActivityAt,
+        ...(agent.awaitingShells !== undefined ? { awaitingShells: agent.awaitingShells } : {}),
       }
     }
     const finishedAgent = this.finishedAgent(id)
