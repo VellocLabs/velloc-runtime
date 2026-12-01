@@ -1,5 +1,5 @@
 /**
- * The catalog reconcile at session start (F-12, F-27): a saved model whose
+ * A session's model at start and at the catalog reconcile (F-12, F-27): a saved model whose
  * provider the catalog does not list yet stays the session's model; a saved
  * model whose provider the catalog lists as disabled falls through.
  */
@@ -49,6 +49,32 @@ describe('reconciling a saved model against the catalog', () => {
     expect(setModelSelection).not.toHaveBeenCalled()
     expect(updateSessionMetadata).not.toHaveBeenCalled()
     expect(runtime.options.userSpecifiedProviderId).toBe(SAVED.providerId)
+  })
+
+  it('starts a session on its saved model when the catalog at hand does not list that provider yet', () => {
+    const catalog = { providers: [provider('vendor.k1', true, ['m-2'])] } as unknown as BrowserLlmCatalog
+    const { controller } = rig(catalog)
+    const immediate = controller.resolveImmediateSelection(
+      {} as AgentRuntimeWorkerInitPayload, { llmSelection: SAVED }, catalog)
+    expect(immediate).toEqual(expect.objectContaining({
+      kind: 'commit',
+      viaCatalog: false,
+      selection: expect.objectContaining({ providerId: SAVED.providerId, modelId: SAVED.modelId }),
+    }))
+  })
+
+  it('starts a session elsewhere when the catalog at hand lists its saved provider as disabled', () => {
+    const catalog = {
+      providers: [provider('mod.acme.zen', false, ['m-1']), provider('vendor.k1', true, ['m-2'])],
+    } as unknown as BrowserLlmCatalog
+    const { controller } = rig(catalog)
+    const immediate = controller.resolveImmediateSelection(
+      {} as AgentRuntimeWorkerInitPayload, { llmSelection: SAVED }, catalog)
+    expect(immediate).toEqual(expect.objectContaining({
+      kind: 'commit',
+      viaCatalog: true,
+      selection: expect.objectContaining({ providerId: 'vendor.k1', modelId: 'm-2' }),
+    }))
   })
 
   it('moves off a saved model whose provider the catalog lists as disabled', async () => {

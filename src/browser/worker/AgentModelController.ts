@@ -190,7 +190,16 @@ export class AgentModelController {
     const persistedSelection = metadata?.llmSelection ?? null
     const requestedSelection = requestedSelectionOf(payload)
 
-    if (catalog) {
+    // A session's saved model whose provider the catalog does not list yet (a
+    // provider mod still registering) is kept as saved, like the no-catalog
+    // case below: only a provider the catalog lists as disabled falls through.
+    const persistedUnlisted =
+      !!catalog &&
+      !!persistedSelection &&
+      !requestedSelection &&
+      !getProviderById(catalog, persistedSelection.providerId)
+
+    if (catalog && !persistedUnlisted) {
       const resolved = resolveSelection(catalog, {
         requestedSelection,
         requestedModelId: payload.userSpecifiedProviderId
@@ -210,7 +219,7 @@ export class AgentModelController {
       }
     }
 
-    // No catalog yet — apply persisted or requested as-is, a retired model
+    // No catalog yet (or the saved provider is not in it) — apply persisted or requested as-is, a retired model
     // id replaced by its successor's. The engine only needs {providerId,
     // modelId} strings to route requests; the catalog is for the picker UI.
     if (persistedSelection) {
