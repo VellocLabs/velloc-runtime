@@ -754,6 +754,7 @@ export class SharedWorkerSessionManager {
     },
     stateReader: {
       isBusy: (sessionId) => {
+        if (this.subAgents?.holdsDeliveryFor(sessionId)) return true
         const session = this.sessions.get(sessionId)
         return session ? session.worker.isBusy() : false
       },
@@ -1293,6 +1294,8 @@ export class SharedWorkerSessionManager {
           shellBridge.getOutputPath(spawnerSessionId, taskId, providedPath ?? undefined),
         evictFinishedOverCap: (kind, cap, onEvict, filter) =>
           this.evictFinishedOverCap(kind as NexusTaskKind, cap, onEvict, filter),
+        runningShellsChanged: (spawnerSessionId, running) =>
+          this.subAgents?.runningShellsChanged(spawnerSessionId, running),
       },
     )
     this.superShells = new SuperShellTaskCoordinator(this.taskRegistry, {
@@ -1405,6 +1408,12 @@ export class SharedWorkerSessionManager {
         modSlotFor(record.spawnerSessionId)?.agentComplete?.(agentCompletionOf(record))
       },
       agentChangesChanged: ownerSessionId => this.publishAgentChanges(ownerSessionId),
+      runningShellCount: sessionId => this.shells.runningCount(sessionId),
+      takeTaskNotifications: sessionId => {
+        const taken = this.taskDelivery.drain(sessionId, () => true)
+        return taken.length > 0 ? formatTaskNotifications(taken) : null
+      },
+      stopOwnedShells: sessionId => this.shells.stopChildren(sessionId),
     })
     this.taskControl = new TaskControlSurface(
       this.taskRegistry,

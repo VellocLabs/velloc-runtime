@@ -97,6 +97,9 @@ export type SubAgentRunState = {
    * sub-agent's terminal transition BEFORE the parent's turn resumes; never re-read from the shared slot.
    */
   ownerGlobals?: OwnerRuntimeGlobals
+  /** Set while the run's turn has ended and background shells it started
+   *  are still running: how many. The run stays live until they end. */
+  awaitingShells?: number
 }
 
 /** Process-global runtime singletons a sub-agent boot clobbers; see `ownerGlobals`. */
