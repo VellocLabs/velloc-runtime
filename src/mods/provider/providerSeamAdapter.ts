@@ -26,7 +26,7 @@ import {
   type ProviderCallOutcome,
 } from './ProviderModRuntime'
 import type { IdHook } from './ids/idMapper'
-import type { ProviderEventName } from './providerEvents'
+import { PROVIDER_HOOK_WALL_MS, type ProviderEventName } from './providerEvents'
 import { checkProviderNeeds } from './providerRequestNeeds'
 
 /** What the adapter uses of the runtime (`ProviderModRuntime` satisfies it). */
@@ -67,6 +67,13 @@ export function createIdsHook(runtime: Pick<ProviderSeamRuntime, 'call'>, provid
     return outcome.value
   }
 }
+
+/**
+ * The bound the seam keeps over one hook of a module. The hook's own 2 s is
+ * metered by the provider runtime and paused while its `$` calls are in
+ * flight; the runtime also ends the dispatch at `PROVIDER_HOOK_WALL_MS`.
+ */
+export const PROVIDER_MOD_HOOK_WALL_MS = PROVIDER_HOOK_WALL_MS
 
 /**
  * The seam for `providerId`'s module. `needs` is the provider's descriptor
@@ -127,6 +134,7 @@ export function createProviderSeam(
   // the module loaded is gone for the rest of the stream.
   const seam: ProviderRequestSeam = {
     whenReady: signal => runtime.whenLoaded(providerId, signal),
+    budgetMs: PROVIDER_MOD_HOOK_WALL_MS,
     get request() {
       return runtime.hasHook(providerId, 'provider.request') === false ? undefined : request
     },
