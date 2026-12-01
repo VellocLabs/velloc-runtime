@@ -2,7 +2,7 @@
  * A background sub-agent whose turn ends while background shells it started are
  * still running stays live, waiting on how many are left; once the last one
  * ends it gets one more turn carrying their results, and only then reports to
- * the session that started it (F-21).
+ * the session that started it (F-2).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -136,7 +136,8 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
     new Proxy(host, { get: (target, prop: string) => target[prop] ?? (() => undefined) }) as never,
   )
 
-  const subAgentId = subAgents.spawn({ spawnerSessionId: PARENT, prompt: 'build it', description: 'builder' })!
+  const publicTaskId = subAgents.spawn({ spawnerSessionId: PARENT, prompt: 'build it', description: 'builder' })!
+  const subAgentId = registry.resolveNative(publicTaskId)
   const shellOf = (id: string) => {
     shells.start(id)
     shellCoord.register({ shellId: id, taskId: `b-${id}`, command: id, spawnerSessionId: subAgentId })
@@ -154,7 +155,7 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
     await new Promise(r => setTimeout(r, 0))
   }
   const live = () => registry.getLiveByType(subAgentId, 'local_agent') as { awaitingShells?: number } | undefined
-  const taskId = () => (registry.getLiveByType(subAgentId, 'local_agent') ?? registry.getFinishedByType(subAgentId, 'local_agent')) as { taskId: string }
+  const taskId = () => ({ taskId: publicTaskId })
   return {
     subAgentId, subAgents: subAgents!, shellCoord, shells, turns, parentTurns, reaped,
     shellOf, endShell, endTurn, live, taskId, ownerFs, childFs,

@@ -698,7 +698,7 @@ export class SubAgentCoordinator {
    * are still running (`awaitingShells` = their count) until the count reaches
    * zero; false when the run was aborted meanwhile. While parked the run stays
    * live (`running`), its results are held for it, and the parent's globals
-   * are back in place. (F-21)
+   * are back in place. (F-2)
    */
   private async awaitOwnShells(
     sessionId: string,
