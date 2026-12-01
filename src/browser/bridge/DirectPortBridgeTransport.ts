@@ -140,6 +140,26 @@ type AwaitedReply = {
   route: BrowserBridgeRoute
   policy: DirectPortRoutePolicy
   timer: ReturnType<typeof setTimeout> | null
+  /** Its result is a handle the host drops with this port's connection. */
+  connectionBound: boolean
+}
+
+// Openers whose result lives only as long as the host connection of the port that opened it (P-3).
+const CONNECTION_BOUND_OPENERS: ReadonlySet<string> = new Set([
+  'fs.watch',
+  'network.streamOpen',
+  'network.wsOpen',
+  'model.rawStreamOpen',
+  'webWindow.open',
+  'pageScript.attach',
+])
+
+function isConnectionBoundOpener(route: BrowserBridgeRoute, payload: unknown): boolean {
+  const key = `${route.capability}.${String(route.action)}`
+  if (key === 'shell.spawn') {
+    return !(isRecord(payload) && payload.persist)
+  }
+  return CONNECTION_BOUND_OPENERS.has(key)
 }
 
 type DirectPortControlEnvelope = {
@@ -448,15 +468,26 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   private readonly eventListeners = new Set<BridgeEventHandler>()
   private readonly boundHandler: (event: MessageEvent) => void
   private readonly boundErrorHandler: (event: MessageEvent) => void
+  private readonly boundCloseHandler: () => void
   private disposed = false
+  /** Takes no new calls; disposes itself once the pending ones settle. */
+  private retired = false
+  private portClosed = false
 
   constructor(options: DirectPortBridgeTransportOptions) {
     this.port = options.port
     this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000
     this.boundHandler = this.onMessage.bind(this)
     this.boundErrorHandler = this.onMessageError.bind(this)
+    this.boundCloseHandler = () => {
+      this.portClosed = true
+      if (this.retired) {
+        this.dispose()
+      }
+    }
     this.port.addEventListener('message', this.boundHandler)
     this.port.addEventListener('messageerror', this.boundErrorHandler as EventListener)
+    this.port.addEventListener('close', this.boundCloseHandler)
     this.port.start()
   }
 
@@ -466,14 +497,16 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   >(
     request: BrowserBridgeRequest<C, A>,
   ): Promise<BrowserBridgeResponse<C, A>> {
-    if (this.disposed) {
+    if (this.disposed || this.retired) {
       return {
         id: request.id,
         route: request.route,
         ok: false,
         error: {
           code: 'transport_disposed',
-          message: 'DirectPortBridgeTransport has been disposed',
+          message: this.disposed
+            ? 'DirectPortBridgeTransport has been disposed'
+            : 'DirectPortBridgeTransport has been replaced by a newer host port',
         },
       } as BrowserBridgeResponse<C, A>
     }
@@ -501,6 +534,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
       if (effectiveTimeoutMs > 0) {
         timer = setTimeout(() => {
           this.pending.delete(request.id)
+          this.disposeIfDrained()
           resolve({
             id: request.id,
             route: request.route,
@@ -518,6 +552,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
         route: request.route,
         policy,
         timer,
+        connectionBound: isConnectionBoundOpener(request.route, request.payload),
       })
 
       // Serialize + post AFTER registering the pending entry (so a
@@ -545,6 +580,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
           clearTimeout(timer)
         }
         this.pending.delete(request.id)
+        this.disposeIfDrained()
         reject(error)
       }
     })
@@ -557,9 +593,57 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
     }
   }
 
+  /**
+   * Contract: called when a newer host port replaces this one. New calls are refused with
+   * `transport_disposed`; calls already sent keep their reply, timeout and events here, and the
+   * port is disposed when the last one settles. If the port has closed, before or after, what is
+   * still pending fails with `transport_disposed`. A pending connection-bound opener fails with
+   * `transport_disposed` at once: its handle would die when this port closes. Nothing is re-sent
+   * elsewhere: the host may already have run it.
+   */
+  retire(): void {
+    if (this.disposed || this.retired) {
+      return
+    }
+    this.retired = true
+    if (this.portClosed) {
+      this.dispose()
+      return
+    }
+    for (const [id, entry] of this.pending) {
+      if (!entry.connectionBound) {
+        continue
+      }
+      if (entry.timer) {
+        clearTimeout(entry.timer)
+      }
+      this.pending.delete(id)
+      entry.resolve({
+        id,
+        route: entry.route,
+        ok: false,
+        error: {
+          code: 'transport_disposed',
+          message: 'DirectPortBridgeTransport was replaced by a newer host port while request was pending',
+        },
+      })
+    }
+    this.disposeIfDrained()
+  }
+
+  private disposeIfDrained(): void {
+    if (this.retired && !this.disposed && this.pending.size === 0) {
+      this.dispose()
+    }
+  }
+
   dispose(): void {
+    if (this.disposed) {
+      return
+    }
     this.disposed = true
     this.port.removeEventListener('message', this.boundHandler)
+    this.port.removeEventListener('close', this.boundCloseHandler)
     this.port.removeEventListener(
       'messageerror',
       this.boundErrorHandler as EventListener,
@@ -648,6 +732,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
     if (pending.timer) {
       clearTimeout(pending.timer)
     }
+    this.disposeIfDrained()
 
     const resultBinaryFields =
       pending.policy.mode === 'response_port' || pending.policy.mode === 'request_port'
