@@ -100,6 +100,12 @@ export type GroupedConversationStorageOptions = {
    * restore the `sessionId → projectDir` routing map for transcript I/O.
    */
   resolveProjectDirForMeta: (meta: SessionMetaFile) => string
+  /**
+   * The `sessionId → projectDir` map to route through, shared by every router
+   * built under the same home so routing outlives a transport. Defaults to a
+   * map of this router's own.
+   */
+  sessionRoutes?: Map<string, string>
 }
 
 /**
@@ -204,7 +210,7 @@ export class GroupedConversationStorage
   /** projectDir → child backend (created lazily, cached). */
   private readonly backends = new Map<string, BrowserConversationStorageBackend>()
   /** sessionId → projectDir (filled by `listSessions` + `setSessionProjectDir`). */
-  private readonly sessionDir = new Map<string, string>()
+  private readonly sessionDir: Map<string, string>
   /** Last scan's per-session facts — used ONLY by the one-time migration to
    *  decide meta-vs-sidecar-vs-tail per session without an extra probe. */
   private readonly scanned = new Map<string, ScannedSession>()
@@ -219,6 +225,7 @@ export class GroupedConversationStorage
 
   constructor(opts: GroupedConversationStorageOptions) {
     this.opts = opts
+    this.sessionDir = opts.sessionRoutes ?? new Map()
   }
 
   /**

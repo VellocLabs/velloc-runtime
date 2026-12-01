@@ -126,6 +126,12 @@ export class SessionStorageCoordinator {
   private storageGeneration = 0
   private storageFallbackCommitted = false
   private establishedStorageMode: 'grouped' | 'flat' | null = null
+  /**
+   * The grouped routing map, kept across transports under one home: a live
+   * worker keeps writing where it was routed, so the manager's reads must keep
+   * finding it there, including routes set through a replaced router.
+   */
+  private sessionRoutes: { home: string; routes: Map<string, string> } | null = null
 
   constructor(private readonly host: SessionStorageCoordinatorHost) {}
 
@@ -367,6 +373,10 @@ export class SessionStorageCoordinator {
         transport,
         dbPath: getSessionMetaDbPath(projectsRoot),
       })
+      if (this.sessionRoutes?.home !== home) {
+        this.sessionRoutes = { home, routes: new Map() }
+      }
+      const sessionRoutes = this.sessionRoutes.routes
       this.groupedStorage = new GroupedConversationStorage({
         projectsRoot,
         defaultProjectDir: projectHomeFor(home, getNexusWorkspaceDir(home)),
@@ -378,6 +388,7 @@ export class SessionStorageCoordinator {
         metaStore,
         resolveProjectDirForMeta: meta =>
           this.resolveProjectDirForMeta(home, meta),
+        sessionRoutes,
       })
       this.storage = this.groupedStorage
       this.establishedStorageMode = 'grouped'
@@ -629,6 +640,12 @@ export class SessionStorageCoordinator {
     } catch {
       return null
     }
+  }
+
+  /** Forget a session's routing, also while no router is attached. */
+  dropSessionRouting(sessionId: string): void {
+    this.sessionRoutes?.routes.delete(sessionId)
+    this.groupedStorage?.dropSessionRouting(sessionId)
   }
 
   /**
