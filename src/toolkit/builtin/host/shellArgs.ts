@@ -5,7 +5,7 @@
 // tests that pin them.
 import type { ToolCallContext } from '../../toolCallContext'
 import type { SubAgentSnapshot } from '../../../team/subAgentController'
-import { SHELL_TOOL_ID } from '../../../prompting/processToolNames'
+import { JOB_HALT_TOOL_ID, SHELL_TOOL_ID } from '../../../prompting/processToolNames'
 import { joinRuntimePath } from '../../../utils/runtimePaths'
 import { taskLogFile, resolveSessionStorageBase } from '../../../utils/conversationStoragePaths'
 import { idleWaitRejection, detectBlockedSleepPatternPS } from '../glic/bashCommandUtils'
@@ -152,7 +152,7 @@ export function buildBackgroundShellRunningResult(
     status: 'running',
     output_file: outputFilePath,
     message: autoBackgrounded
-      ? `The command ran past its timeout and was moved to the background as shell id ${shellId}. A notification will arrive when it finishes; until then its output accumulates in ${outputFilePath}, which Read can show you.`
+      ? `The command ran past its timeout and is still running in the background as shell id ${shellId}; do not start it again. A notification will arrive when it finishes; until then its output accumulates in ${outputFilePath}, which Read can show you. If you no longer need it, end it with ${JOB_HALT_TOOL_ID}.`
       : `Started in the background as shell id ${shellId}. A notification will arrive when it finishes; its output accumulates in ${outputFilePath}, which Read can show you.`,
   }
 }

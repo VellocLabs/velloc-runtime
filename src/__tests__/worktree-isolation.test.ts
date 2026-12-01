@@ -857,7 +857,8 @@ describe('hosted-tool dispatch wiring — converts cwd + fs paths before browser
     const result = await (tool.call as CallFn)({ command: 'sleep 99' }, dispatchCtx('/ws', spy))
     const data = (result as { data: { status?: string; message?: string } }).data
     expect(data.status).toBe('running')
-    expect(data.message).toContain('moved to the background')
+    expect(data.message).toContain('still running in the background')
+    expect(data.message).toContain('TaskStop')
     // Not acknowledged → the manager delivers it exactly once later (no dup).
     expect(ack).not.toHaveBeenCalled()
   })

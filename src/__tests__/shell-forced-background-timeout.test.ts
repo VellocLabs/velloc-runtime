@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildBackgroundShellRunningResult,
   buildForegroundShellResult,
   isShellBackgroundRequest,
   resolveExplicitBackgroundShellArgs,
@@ -243,5 +244,26 @@ describe('buildForegroundShellResult — inline completion carries the task id',
     const result = buildForegroundShellResult(snap)
     expect(result).toEqual({ output: 'ok', exit_code: 0 })
     expect('task_id' in result).toBe(false)
+  })
+})
+
+describe('buildBackgroundShellRunningResult', () => {
+  it('tells the model a timed-out command is still running, not to restart it, and how to stop it', () => {
+    const result = buildBackgroundShellRunningResult('b123', 'C:/logs/b123.output', true)
+    const message = result.message as string
+    expect(result.status).toBe('running')
+    expect(message).toContain('b123')
+    expect(message).toContain('C:/logs/b123.output')
+    expect(message).toContain('still running')
+    expect(message).toContain('do not start it again')
+    expect(message).toContain('TaskStop')
+  })
+
+  it('keeps the explicit background start free of the restart warning', () => {
+    const message = buildBackgroundShellRunningResult('b124', 'C:/logs/b124.output', false)
+      .message as string
+    expect(message).toContain('b124')
+    expect(message).not.toContain('do not start it again')
+    expect(message).not.toContain('TaskStop')
   })
 })

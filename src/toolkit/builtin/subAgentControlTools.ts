@@ -19,6 +19,7 @@ import {
   getTeamMessenger,
   type TeammateRosterEntry,
 } from '../../team/teamMessenger'
+import { JOB_HALT_TOOL_ID } from '../../prompting/processToolNames'
 
 /**
  * Teammates are child sessions, not background tasks: the control tools only show
@@ -57,7 +58,7 @@ function formatTeammateEntry(t: TeammateRosterEntry): string {
   return `  [${t.status}] ${t.sessionId} — teammate "${t.name}": ${TEAMMATE_STATUS_TEXT[t.status]}`
 }
 
-export const JOB_HALT_TOOL_ID = 'TaskStop'
+export { JOB_HALT_TOOL_ID }
 export const JOB_READ_TOOL_ID = 'TaskOutput'
 export const AGENT_RESUME_TOOL_NAME = 'AgentResume'
 export const AGENT_LIST_TOOL_NAME = 'AgentList'
