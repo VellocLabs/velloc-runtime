@@ -184,14 +184,14 @@ describe('createProviderSeam — the cold start is not the hook budget', () => {
       hooks: { 'provider.request': true, 'provider.sign': false },
       answer: () => new Promise(resolve => setTimeout(() => resolve({ headers: { 'x-derived': '1' } }), 3_000)),
     })
-    let settled: 'pending' | { request: DriverHttpRequest } | Error = 'pending'
+    const outcome: { prepared?: { request: DriverHttpRequest }; error?: unknown } = {}
     flowOf(createProviderSeam(runtime, 'mod.acme.zen')).prepare(built).then(
-      prepared => (settled = prepared),
-      error => (settled = error),
+      prepared => (outcome.prepared = prepared),
+      error => (outcome.error = error),
     )
     await vi.advanceTimersByTimeAsync(3_000)
-    expect(settled).not.toBeInstanceOf(Error)
-    expect((settled as { request: DriverHttpRequest }).request.headers['x-derived']).toBe('1')
+    expect(outcome.error).toBeUndefined()
+    expect(outcome.prepared?.request.headers['x-derived']).toBe('1')
   })
 
   it("a hook dispatch that never ends is stopped by the seam's wall bound", async () => {
