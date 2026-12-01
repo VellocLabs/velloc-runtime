@@ -122,7 +122,7 @@ describe('AssistantUiThread wiring (source)', () => {
 
   it('passes known from permissionStateKnown to the mode picker', () => {
     expect(src).toMatch(
-      /<PermissionModeProvider\s+value=\{[\s\S]{0,600}?known:\s*permissionStateKnown\(state\.snapshot\)/,
+      /<PermissionModeProvider\s+value=\{[^}]*?known:\s*permissionStateKnown\(state\.snapshot\)/,
     )
   })
 })
