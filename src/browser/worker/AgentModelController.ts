@@ -11,6 +11,7 @@ import type { AgentRuntimeState } from '../runtime/AgentRuntimeState'
 import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 import type { BrowserSessionMetadata } from '../../sessions/sessionStore'
 import {
+  getProviderById,
   resolveSelection,
   areSelectionsEqual,
   areSelectionsFullyEqual,
@@ -391,7 +392,14 @@ export class AgentModelController {
       currentProviderId && currentModelId
         ? { providerId: currentProviderId, modelId: currentModelId }
         : null
-    if (resolved && !areSelectionsEqual(resolved, current)) {
+    // A session's saved model whose provider the catalog does not list yet
+    // (a provider mod still registering) is kept, not replaced: only a
+    // provider the catalog lists as disabled falls through.
+    const keptUnlisted =
+      !!persistedSelection &&
+      !getProviderById(this.catalog, persistedSelection.providerId) &&
+      areSelectionsEqual(persistedSelection, current)
+    if (resolved && !keptUnlisted && !areSelectionsEqual(resolved, current)) {
       await this.applySelection(
         mergeRequestedTier(resolved, requestedSelection),
       )
