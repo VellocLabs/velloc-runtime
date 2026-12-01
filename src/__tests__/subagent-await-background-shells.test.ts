@@ -157,7 +157,7 @@ function harness(opts: { turnResults?: Array<'completed' | 'failed'> } = {}) {
   const live = () => registry.getLiveByType(subAgentId, 'local_agent') as { awaitingShells?: number } | undefined
   const taskId = () => ({ taskId: publicTaskId })
   return {
-    subAgentId, subAgents: subAgents!, shellCoord, shells, turns, parentTurns, reaped,
+    subAgentId, subAgents: subAgents!, shellCoord, shells, turns, parentTurns, reaped, delivery,
     shellOf, endShell, endTurn, live, taskId, ownerFs, childFs,
   }
 }
@@ -227,11 +227,26 @@ describe('a sub-agent whose turn ends with background shells still running', () 
     expect(h.parentTurns).toEqual([`local_agent:${h.taskId().taskId}:success`])
   })
 
-  it('finishes at once when its shells all ended during the turn, with no extra turn', async () => {
+  it('gets a follow-up turn for a shell that ended after the last tool round, unread', async () => {
     const h = harness()
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('s1')
     await h.endShell('s1')
+    expect(h.parentTurns, 'held for the sub-agent, not flushed').toEqual([])
+    await h.endTurn()
+    await vi.waitFor(() => expect(h.turns).toHaveLength(2))
+    expect(h.turns[1]!.prompt).toBe('local_bash:b-s1:success')
+    await h.endTurn()
+    expect(h.reaped).toEqual([h.subAgentId])
+    expect(h.parentTurns).toEqual([`local_agent:${h.taskId().taskId}:success`])
+  })
+
+  it('finishes at once, with no extra turn, when the turn already read every result', async () => {
+    const h = harness()
+    await vi.waitFor(() => expect(h.turns).toHaveLength(1))
+    h.shellOf('s1')
+    await h.endShell('s1')
+    expect(h.delivery.drain(h.subAgentId, () => true)).toHaveLength(1)
     await h.endTurn()
     expect(h.reaped).toEqual([h.subAgentId])
     expect(h.turns).toHaveLength(1)
