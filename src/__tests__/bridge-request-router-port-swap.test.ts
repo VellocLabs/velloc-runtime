@@ -185,6 +185,39 @@ describe('DirectPortBridgeTransport.retire', () => {
     await expect(pending).resolves.toMatchObject({ id: 'a', ok: true })
   })
 
+  it('fails what is pending at once when its port closed before the swap', async () => {
+    const host = hostSide()
+    const transport = new DirectPortBridgeTransport({ port: host.port })
+    const pending = transport.request(spawn('a') as never)
+    host.port.dispatchEvent(new Event('close'))
+    transport.retire()
+    await expect(pending).resolves.toMatchObject({ id: 'a', ok: false, error: { code: 'transport_disposed' } })
+  })
+
+  it('fails a pending connection-bound opener at once and keeps the other calls', async () => {
+    const host = hostSide()
+    const close = vi.spyOn(host.port, 'close')
+    const transport = new DirectPortBridgeTransport({ port: host.port })
+    const stream = transport.request({
+      id: 'stream',
+      route: { namespace: 'nexus', capability: 'shell', action: 'spawn' },
+      payload: { shell: 'bash', command: 'tail -f log' },
+    } as never)
+    const persistent = transport.request({
+      id: 'persistent',
+      route: { namespace: 'nexus', capability: 'shell', action: 'spawn' },
+      payload: { shell: 'bash', command: 'sleep 8', persist: { logPath: 'C:/tmp/x.log' } },
+    } as never)
+    await expect.poll(() => host.requests.length).toBe(2)
+    transport.retire()
+
+    await expect(stream).resolves.toMatchObject({ id: 'stream', ok: false, error: { code: 'transport_disposed' } })
+    expect(close).not.toHaveBeenCalled()
+    host.answer(host.requests[1], { persistentId: 'p1' })
+    await expect(persistent).resolves.toMatchObject({ id: 'persistent', ok: true })
+    expect(close).toHaveBeenCalledTimes(1)
+  })
+
   it('disposes itself when a pending call times out', async () => {
     vi.useFakeTimers()
     try {
