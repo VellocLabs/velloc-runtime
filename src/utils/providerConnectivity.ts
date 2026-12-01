@@ -282,7 +282,7 @@ export function classifyProviderConnectivityIssue(
   now: number = Date.now(),
 ): ProviderConnectivityIssue | null {
   const found = classifyPlatformIssue(value)
-  const platform = found ? { ...found, scope: defaultVerdictScope(found) } : null
+  const platform = found ? { ...found, scope: found.scope ?? defaultVerdictScope(found) } : null
   const typed = getProviderErrorFields(value)
   if (!typed.declared) return platform
   const detail = cleanupDetail(getErrorText(value))
@@ -296,7 +296,8 @@ export function classifyProviderConnectivityIssue(
   )
 }
 
-type PlatformIssue = Omit<ProviderConnectivityIssue, 'scope'>
+/** A platform reading; `scope` only where it differs from its kind's default. */
+type PlatformIssue = Omit<ProviderConnectivityIssue, 'scope'> & { scope?: VerdictScope }
 
 const MODEL_GONE_CODE = /\bmodel_(?:not_found|decommissioned|deprecated|retired)\b/
 const MODEL_GONE_WORDING =
