@@ -80,13 +80,40 @@ function splitWords(segment: string): string[] {
   return words
 }
 
+// Turns each newline, `$(` and backtick outside quotes into `;`, so the text
+// they open or separate is read as a command of its own.
+function breakUnquoted(command: string): string {
+  let out = ''
+  let quote: string | null = null
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!
+    if (quote !== null) {
+      if (ch === '\\' && quote === '"' && i + 1 < command.length) {
+        out += ch + command[++i]!
+        continue
+      }
+      if (ch === quote) quote = null
+      out += ch
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+      out += ch
+    } else if (ch === '\n' || ch === '`') {
+      out += ';'
+    } else if (ch === '$' && command[i + 1] === '(') {
+      out += ';'
+      i++
+    } else {
+      out += ch
+    }
+  }
+  return out
+}
+
 // Returns the start paths of every `find` in a bash line that begins at the
 // filesystem root or a whole drive, in order; an empty list when there are none.
 export function rootWideFindTargets(command: string): string[] {
   const targets: string[] = []
-  const segments = command
-    .split(/\r?\n|\$\(|`/)
-    .flatMap(line => splitCommandSimple(line))
+  const segments = splitCommandSimple(breakUnquoted(command))
   for (const segment of segments) {
     const words = splitWords(segment.replace(/^[({\s]+/, ''))
     let i = 0

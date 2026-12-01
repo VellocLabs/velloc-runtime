@@ -114,6 +114,9 @@ describe('rootWideFindTargets', () => {
     'git-find /c',
     'echo find /',
     'grep -r "find /" .',
+    'git commit -m "Guard shells\nfind / is now refused"',
+    "echo 'a\nfind /c'",
+    "echo '$(find /)'",
     'cd src && autoninja -C out/Debug chrome -j 15',
   ])('passes %j', command => {
     expect(rootWideFindTargets(command)).toEqual([])
