@@ -276,7 +276,7 @@ describe('a sub-agent whose turn ends with background shells still running', () 
     await vi.waitFor(() => expect(h.turns).toHaveLength(1))
     h.shellOf('s1')
     const waiters = () =>
-      (h.shellCoord as unknown as { registry: TaskRegistry }).registry
+      (h.shellCoord as unknown as { registry: { getLiveByType(id: string, type: string): unknown } }).registry
         .getLiveByType('s1', 'local_bash') as { inlineWaiters?: number } | undefined
     expect(waiters()?.inlineWaiters ?? 0).toBe(0)
     await h.endTurn()
