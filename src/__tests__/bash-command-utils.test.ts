@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   idleWaitRejection,
   detectBlockedSleepPatternPS,
-  rootWideFindTargets,
   classifyShellLine,
   expectsNoOutput,
   splitCommandSimple,
@@ -71,55 +70,6 @@ describe('idleWaitRejection', () => {
 
   it('does not block sleep inside a pipeline', () => {
     expect(idleWaitRejection('echo hi | sleep 5')).toBeNull()
-  })
-})
-
-// Pins 2-6-4 (root-wide find) — test IDs 2-6-4.6, 2-6-4.7.
-describe('rootWideFindTargets', () => {
-  // 2-6-4.6: a find over the root or a whole drive is reported
-  it.each([
-    ['find / -name foo', ['/']],
-    ['cd D:/project/velloc && find / -name "create_installer*"', ['/']],
-    ['find /c -name x.log', ['/c']],
-    ['find /d/ -type f', ['/d/']],
-    ['find /cygdrive/c -name x', ['/cygdrive/c']],
-    ['find /mnt/c -name x', ['/mnt/c']],
-    ['find C:/ -name x', ['C:/']],
-    ['find D:\\ -name x', ['D:\\']],
-    ['find "/" -name x', ['/']],
-    ["find '/c' -name x", ['/c']],
-    ['find -L / -name x', ['/']],
-    ['find src / -name x', ['/']],
-    ['ls; find /', ['/']],
-    ['ls\nfind / -name x', ['/']],
-    ['find / 2>/dev/null | head', ['/']],
-    ['FOO=1 find / -name x', ['/']],
-    ['sudo find / -name x', ['/']],
-    ['/usr/bin/find / -name x', ['/']],
-    ['echo $(find / -name x)', ['/']],
-    ['(find /c -name x)', ['/c']],
-  ])('reports %j', (command, expected) => {
-    expect(rootWideFindTargets(command)).toEqual(expected)
-  })
-
-  // 2-6-4.7: a find over a specific directory, and look-alikes, pass
-  it.each([
-    'find . -name foo',
-    'find /d/project/velloc/src -name foo',
-    'find /tmp -name foo',
-    'find D:/project -name foo',
-    'find C:\\Users -name foo',
-    'find . -path / -prune',
-    'findstr /c:foo bar.txt',
-    'git-find /c',
-    'echo find /',
-    'grep -r "find /" .',
-    'git commit -m "Guard shells\nfind / is now refused"',
-    "echo 'a\nfind /c'",
-    "echo '$(find /)'",
-    'cd src && autoninja -C out/Debug chrome -j 15',
-  ])('passes %j', command => {
-    expect(rootWideFindTargets(command)).toEqual([])
   })
 })
 

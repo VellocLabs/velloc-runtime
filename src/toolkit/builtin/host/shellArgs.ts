@@ -1,23 +1,14 @@
 // The shell tools' host arguments and foreground / background results:
 // the always-background middle layer's timeout rewrite, the no-timeout-cap
-// sentinel the host recognises, the input guards (leading sleep, root-wide
-// find), and the result
+// sentinel the host recognises, the leading-sleep guard, and the result
 // shapes a shell call answers with. Pure functions; exported for the unit
 // tests that pin them.
 import type { ToolCallContext } from '../../toolCallContext'
 import type { SubAgentSnapshot } from '../../../team/subAgentController'
-import {
-  FIND_FILES_TOOL_ID,
-  JOB_HALT_TOOL_ID,
-  SHELL_TOOL_ID,
-} from '../../../prompting/processToolNames'
+import { JOB_HALT_TOOL_ID, SHELL_TOOL_ID } from '../../../prompting/processToolNames'
 import { joinRuntimePath } from '../../../utils/runtimePaths'
 import { taskLogFile, resolveSessionStorageBase } from '../../../utils/conversationStoragePaths'
-import {
-  idleWaitRejection,
-  detectBlockedSleepPatternPS,
-  rootWideFindTargets,
-} from '../glic/bashCommandUtils'
+import { idleWaitRejection, detectBlockedSleepPatternPS } from '../glic/bashCommandUtils'
 
 export const PWSH_TOOL_ID = 'PowerShell'
 
@@ -167,30 +158,16 @@ export function buildBackgroundShellRunningResult(
 }
 
 /**
- * The shell input guards (spec 2-6-4 / 2-7-4).
- * - Root-wide find (Bash only): a `find` starting at the filesystem root or a
- *   whole drive is refused with code 11, backgrounded or not.
- * - Sleep: a standalone or leading `sleep N` (Bash) or `Start-Sleep N` /
- *   `sleep N` (PowerShell), N ≥ 2, is refused with code 10 unless the command
- *   is explicitly backgrounded — the model should use `timeout: 0` or the
- *   Sleep tool instead.
+ * The sleep guard (spec 2-6-4 / 2-7-4): a standalone or leading `sleep N`
+ * (Bash) or `Start-Sleep N` / `sleep N` (PowerShell), N ≥ 2, is refused
+ * unless the command is explicitly backgrounded — the model should use
+ * `timeout: 0` or the Sleep tool instead.
  */
-export async function shellInputGuard(
+export async function shellSleepGuard(
   toolName: string,
   input: Record<string, unknown> | undefined,
 ): Promise<{ result: true } | { result: false; message: string; errorCode: number }> {
   const args = (input ?? {}) as Record<string, unknown>
-  if (toolName === SHELL_TOOL_ID && typeof args.command === 'string') {
-    const roots = rootWideFindTargets(args.command)
-    if (roots.length > 0) {
-      const where = [...new Set(roots)].map(r => `"${r}"`).join(', ')
-      return {
-        result: false as const,
-        message: `Refused: find starting at ${where} walks the whole filesystem or drive and can run for hours. To find files by name use the ${FIND_FILES_TOOL_ID} tool; to use find, start it at the directory you mean, such as find . or find src/<dir>.`,
-        errorCode: 11,
-      }
-    }
-  }
   if (isShellBackgroundRequest(args)) return { result: true as const }
   // A leading sleep with an explicit short timeout is KILLED by C++ at
   // that timeout (resolveForcedBackgroundShellArgs), so it cannot hold

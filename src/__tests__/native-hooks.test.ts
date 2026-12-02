@@ -138,6 +138,9 @@ describe('built-in registrations', () => {
         "rows.gather": [
           "memory",
         ],
+        "tool.permission": [
+          "shellDirectory",
+        ],
         "tool.settled": [
           "sessionActivity",
         ],

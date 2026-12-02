@@ -3,7 +3,8 @@
  * allow, deny, or the ONE next ask, with no side effect or wait, in a fixed order:
  * nested step-list call → confined session → resume → plan-mode gate → file
  * pipeline or rule gate → path-safety ask → explicit allow → the tool's
- * selfVerdict. `settlePermissionAsk` settles an ask.
+ * selfVerdict; then the `tool.permission` native hook links. `settlePermissionAsk`
+ * settles an ask.
  * Security: a path-safety ask is never cleared by an extension's allow
  * (`assertSafetyAskStands` fails closed).
  */
@@ -16,6 +17,8 @@ import type { ToolContract } from '../toolContract'
 import { emptyPermissionRuleSet, type ToolPermissionResult } from '../permissionVerdict'
 import type { ToolCallContext } from '../toolCallContext'
 import { traceLine } from '../../utils/debugLog'
+import { nativeHooksOf } from '../nativeHooks'
+import { NATIVE_EVENTS, type ToolPermissionEvent } from '../nativeHookEvents'
 import {
   PERMISSION_REQUEST_DENIED,
   confirmWithPermissionRequestHooks,
@@ -430,7 +433,8 @@ function selfVerdictOutcome(
 /**
  * Whether `tool` may run `rawInput`: allow, deny, or the first ask; no side effect.
  * `after` resumes from an allowed ask; after a non-file rule ask the path-safety
- * check still runs.
+ * check still runs. Raised as `tool.permission` on the native hook tier, whose
+ * links may tighten the engine's verdict (F-26).
  *
  * Security: in a session that started with a settings file it could not read,
  * a call that is not read-only never runs on an allow rule, a mode or the
@@ -446,7 +450,14 @@ export async function decideToolPermission(
   callContext: ToolCallContext,
   after?: PermissionAskResume,
 ): Promise<ToolPermissionVerdict> {
-  const verdict = await decideByRulesAndTool(tool, rawInput, callContext, after)
+  const event: ToolPermissionEvent = { toolName: tool.name, input: rawInput, resumed: after !== undefined }
+  const verdict = await nativeHooksOf(callContext).around(
+    NATIVE_EVENTS.toolPermission,
+    event,
+    callContext,
+    () => decideByRulesAndTool(tool, rawInput, callContext, after),
+    { agentId: callContext.agentId },
+  )
   // On a resume the person already allowed this call once.
   return askFirstWhileSettingsUnread(tool, rawInput, callContext, verdict, after !== undefined)
 }

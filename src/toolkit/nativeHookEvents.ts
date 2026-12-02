@@ -25,6 +25,10 @@ export const NATIVE_EVENTS = Object.freeze({
   /** Around, answers a boolean. Whether the prompt is rendered again after a tool
    *  step; core answers false. live: the loop's AgentLoopState. */
   promptRerender: 'prompt.rerender',
+  /** Around, answers a ToolPermissionVerdict. The permission verdict for one call;
+   *  core is the engine's own decision. A link may turn it stricter, never lift a
+   *  deny. live: ToolCallContext. */
+  toolPermission: 'tool.permission',
 } as const)
 
 export type ToolStartedEvent = { toolName: string; input: unknown }
@@ -39,3 +43,9 @@ export type RowsGatherStage = 'turnStart' | 'afterTools' | 'afterCompaction'
 export type RowsGatherEvent = { stage: RowsGatherStage }
 export type TurnEndEvent = { params: QueryStopHookParams; logEvent: QueryRuntimeDeps['logEvent'] }
 export type PromptRerenderEvent = { calls: ReadonlyArray<{ toolName: string }> }
+export type ToolPermissionEvent = {
+  toolName: string
+  input: Record<string, unknown>
+  /** The call is being decided again after the person approved an ask. */
+  resumed: boolean
+}
