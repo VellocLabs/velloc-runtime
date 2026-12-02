@@ -5,6 +5,8 @@
  * chunks, acked), `can()`, and close.
  */
 import { describe, expect, it, vi } from 'vitest'
+import { reloadWhenRuntimeLost } from '../browser/boot/runtimeLossReload'
+import { SLOW_LOCAL_REQUEST_NOTICE_MS } from '../browser/runtimeClient/sharedWorkerConnection'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import { RUNTIME_PROTOCOL_VERSION, wireError, type BlobRef, type Frame } from '../browser/runtimeProtocol'
 import { createMessagePortTransport } from '../browser/runtimeTransport'
@@ -255,7 +257,7 @@ describe('a request to the SharedWorker of its own page', () => {
       let settled = false
       const request = connection.request<{ ok: boolean }>('held.run', {})
       request.then(() => { settled = true }, () => { settled = true })
-      await vi.advanceTimersByTimeAsync(29_000)
+      await vi.advanceTimersByTimeAsync(SLOW_LOCAL_REQUEST_NOTICE_MS - 1_000)
       expect(slow).toEqual([])
       // Ten times the 30 s a request on another wire is given.
       await vi.advanceTimersByTimeAsync(5 * 60_000)
@@ -305,6 +307,51 @@ describe('a request to the SharedWorker of its own page', () => {
     }
   })
 
+  it('a worker that dies mid-request is seen through its alive lock: the page reloads and the request ends', async () => {
+    const server = makeServer()
+    heldCapability(server)
+    const { connection, channel } = await connectOverSharedWorker(server, () => {})
+    // The worker holds its alive lock for as long as it lives; the page's
+    // request for the same lock is granted only when the worker is gone.
+    let workerDies: () => void = () => {}
+    const locks = {
+      query: async () => ({ held: [{ name: 'alive' }] }),
+      request: (_name: string, _options: LockOptions, callback: () => unknown) =>
+        new Promise<void>(resolve => {
+          workerDies = () => {
+            callback()
+            resolve()
+          }
+        }),
+    } as unknown as Pick<LockManager, 'request' | 'query'>
+    // A reload takes the page's connection with it.
+    const reload = vi.fn(() => connection.close())
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const watching = reloadWhenRuntimeLost({ locks, reload, storage: null, lockName: 'alive', now: () => 1 })
+      let settled = false
+      const outcome = rejectionOf(connection.request('held.run', {}))
+      void outcome.then(() => { settled = true })
+      // No answer and no port event: a dead worker closes nothing.
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(settled).toBe(false)
+      expect(reload).not.toHaveBeenCalled()
+
+      workerDies()
+      await watching
+      expect(reload).toHaveBeenCalledTimes(1)
+      expect(warn.mock.calls.some(call => String(call[0]).includes('the runtime this page was connected to is gone'))).toBe(true)
+      expect((await outcome).code).toBe('cancelled')
+    } finally {
+      vi.useRealTimers()
+      warn.mockRestore()
+      connection.close()
+      channel.port1.close()
+      channel.port2.close()
+    }
+  })
+
   it('ends when the connection closes or the caller aborts, not on a clock, and is not reported afterwards', async () => {
     const server = makeServer()
     heldCapability(server)
@@ -315,7 +362,7 @@ describe('a request to the SharedWorker of its own page', () => {
       const controller = new AbortController()
       const aborted = rejectionOf(connection.request('held.run', {}, { signal: controller.signal }))
       const closed = rejectionOf(connection.request('held.run', {}))
-      await vi.advanceTimersByTimeAsync(10_000)
+      await vi.advanceTimersByTimeAsync(SLOW_LOCAL_REQUEST_NOTICE_MS - 1_000)
       controller.abort()
       expect((await aborted).code).toBe('cancelled')
       connection.close()
@@ -343,7 +390,7 @@ describe('a request to the SharedWorker of its own page', () => {
       const read = connection.readBlob({ $blob: 'never-sent', bytes: 1 }, { signal: controller.signal })
       const outcome = rejectionOf(read)
       void outcome.then(() => { settled = true })
-      await vi.advanceTimersByTimeAsync(29_000)
+      await vi.advanceTimersByTimeAsync(SLOW_LOCAL_REQUEST_NOTICE_MS - 1_000)
       expect(slow).toEqual([])
       await vi.advanceTimersByTimeAsync(5 * 60_000)
       expect(settled).toBe(false)

@@ -54,7 +54,7 @@ export type SharedWorkerConnectOptions = {
 }
 
 /** How long a local request waits before it is reported as slow. It decides nothing. */
-export const SLOW_LOCAL_REQUEST_NOTICE_MS = 30_000
+export const SLOW_LOCAL_REQUEST_NOTICE_MS = 10_000
 
 const CLIENT_ID_STORAGE_KEY = 'nexus.runtimeClientId'
 

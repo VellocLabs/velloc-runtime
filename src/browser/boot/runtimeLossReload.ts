@@ -75,6 +75,7 @@ async function reloadForLoss(deps: RuntimeLossDeps): Promise<void> {
   } catch {
     // No storage: the reload still happens, uncounted.
   }
+  console.warn('[NexusBoot] the runtime this page was connected to is gone; reloading the page')
   reload()
 }
 
