@@ -1,7 +1,8 @@
 /**
  * Security: a Bash or PowerShell call the engine would allow, whose line walks
- * or enters a directory outside the working directories and the agent's own
- * readable state (plan, memory, scratchpad, task storage), asks instead (F-13). Bypass mode and
+ * or enters a directory outside the working directories and this session's own
+ * state (scratchpad, memory, plan file, task workspaces, this project's session
+ * storage), asks instead (F-13). Bypass mode and
  * an explicit allow rule stand in for the ask; where no prompt can be shown the
  * engine settles it as every ask there (a PermissionRequest hook, else deny).
  * A deny or an ask the engine already made is never changed.
@@ -18,7 +19,8 @@ import { getLiveCwd } from '../toolkit/builtin/glic/bashCwdInterceptor'
 import { resolveRuntimePath } from '../utils/runtimePaths'
 import { nativizeForHost } from '../utils/hostPathForm'
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
-import { isInWorkingDir, isReadableInternalPath } from './filesystemPermission'
+import { isInWorkingDir, liesUnderRoot } from './filesystemPermission'
+import { resolveSessionStorageBase } from '../utils/conversationStoragePaths'
 import { suggestAllowRule } from './ruleEngine'
 import { shellPathReach, type ShellDialect } from './shellPathReach'
 
@@ -52,8 +54,17 @@ export function outsideReach(
   const unresolved: string[] = []
   if (reach.length === 0) return { outside, grantable, unresolved }
   const fileContext = buildFilePermissionContext(callContext, callContext.readAppState().permissionRules)
+  const { homeDir, projectRoot, sessionStorageBase } = callContext.options
+  const ownState = [
+    fileContext.freeWriteDir,
+    fileContext.memoryDir,
+    fileContext.planFilePath,
+    ...(fileContext.taskWorkspaceDirs ?? []),
+    resolveSessionStorageBase({ storageBase: sessionStorageBase, homeDir, projectRoot }),
+  ].filter((root): root is string => typeof root === 'string' && root.length > 0)
   const isAllowed = (path: string) =>
-    isInWorkingDir(path, fileContext) || isReadableInternalPath(path, fileContext)
+    isInWorkingDir(path, fileContext) ||
+    ownState.some(root => liesUnderRoot(path, root, fileContext.cwd))
   for (const { word, path, foreign } of reach) {
     if (path === null) {
       unresolved.push(word)

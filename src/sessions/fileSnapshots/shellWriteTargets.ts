@@ -17,6 +17,7 @@ import { isNativeWindowsAbsolute, shellPathToWindows } from '../../utils/hostPat
 import { normalizePathKey } from '../../utils/paths'
 import {
   NESTED_SHELLS,
+  nestedScript,
   commandName,
   commandWords,
   splitSimple,
@@ -442,21 +443,13 @@ function analyzeBashSimple(simple: Simple, opts: ShellWriteOptions, collector: C
     const next = resolveShellWord(target.text, cwd, opts.homeDir, 'bash')
     return next ?? cwd
   }
-  const nestedShell = NESTED_SHELLS[name]
-  if (nestedShell) {
-    // The word after the script flag (`-c`, `-Command`, `/c`, or a unique
-    // prefix of a long PowerShell flag) is a command line in that shell.
-    const flags = nestedShell.flags.map(f => f.toLowerCase())
-    const scriptIndex = args.findIndex(w => {
-      const text = w.text.toLowerCase()
-      return flags.includes(text) || (text.length > 2 && flags.some(f => f.length > 2 && f.startsWith(text)))
-    })
-    const script = scriptIndex === -1 ? undefined : args[scriptIndex + 1]
-    if (script) {
-      analyzeLine(script.text, { ...opts, shell: nestedShell.shell }, collector, depth + 1, cwd)
-    } else {
-      genericArguments(parseArgs(args), add)
-    }
+  const nested = nestedScript(name, args)
+  if (nested) {
+    analyzeLine(nested.words[0]!.text, { ...opts, shell: nested.shell }, collector, depth + 1, cwd)
+    return cwd
+  }
+  if (NESTED_SHELLS[name]) {
+    genericArguments(parseArgs(args), add)
     return cwd
   }
   if (name === 'git') {

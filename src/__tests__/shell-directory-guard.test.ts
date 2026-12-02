@@ -10,6 +10,7 @@ import { declareTool, type ToolContract } from '../toolkit/toolContract'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import { decideToolPermission } from '../toolkit/run/toolPermissionGate'
 import { buildNativeHooks } from '../nativeFeatures'
+import { projectHomeFor } from '../utils/conversationStoragePaths'
 import {
   NoopPlatformCapabilities,
   createEmptyAppState,
@@ -103,14 +104,18 @@ describe('shell directory guard', () => {
     expect((await decide('bash -c "find / -name x"')).decision).toBe('ask')
   })
 
-  it("allows the agent's own readable state outside the project", async () => {
+  it("allows this project's session storage but not another project's", async () => {
     const tool = shellTool('Bash')
     const context = contextFor(tool)
     context.options.homeDir = 'C:\\Users\\me'
-    const tasks = 'C:\\Users\\me\\.velloc\\projects\\proj\\sess\\tasks'
+    const tasks = `${projectHomeFor('C:\\Users\\me', PROJ)}\\sess\\tasks`
     expect(await decideToolPermission(tool, { command: `ls '${tasks}'` }, context)).toMatchObject({
       decision: 'allow',
     })
+    const other = 'C:\\Users\\me\\.velloc\\projects\\someone-else'
+    expect((await decideToolPermission(tool, { command: `ls '${other}'` }, context)).decision).toBe('ask')
+    const foreignWorktrees = 'E:\\repo\\.velloc\\worktrees'
+    expect((await decideToolPermission(tool, { command: `find '${foreignWorktrees}'` }, context)).decision).toBe('ask')
   })
 
   it('allows an added working directory', async () => {

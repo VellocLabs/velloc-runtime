@@ -10,9 +10,9 @@
 import { isNativeWindowsAbsolute, shellPathToWindows } from '../utils/hostPathForm'
 import { normalizeRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
 import {
-  NESTED_SHELLS,
   commandName,
   commandWords,
+  nestedScript,
   splitSimple,
   tokenizeBash,
   tokenizePowerShell,
@@ -50,20 +50,24 @@ const PS_VALUE_PARAMS = new Set(['-filter', '-include', '-exclude', '-depth', '-
 
 /** What one simple command does to directories: the words it walks, the word
  *  it enters, or a nested line it runs. */
-type Targets = { paths: Word[]; enter?: Word | 'home' | 'previous'; nested?: { line: string; dialect: ShellDialect } }
+type Targets = {
+  paths: Word[]
+  enter?: Word | 'home' | 'previous'
+  nested?: { line: string; dialect: ShellDialect } | { unknown: string }
+}
 
 const DOT: Word = { kind: 'word', text: '.', literal: true }
 
 function nestedLine(name: string, args: Word[]): Targets['nested'] | undefined {
-  const shell = NESTED_SHELLS[name]
-  if (!shell) return undefined
-  const flags = shell.flags.map(f => f.toLowerCase())
-  const at = args.findIndex(w => {
-    const text = w.text.toLowerCase()
-    return flags.includes(text) || (text.length > 2 && flags.some(f => f.length > 2 && f.startsWith(text)))
-  })
-  const script = at === -1 ? undefined : args[at + 1]
-  return script ? { line: script.text, dialect: shell.shell } : undefined
+  const script = nestedScript(name, args)
+  if (!script) return undefined
+  const expanded = script.words.find(w => w.expanded)
+  if (expanded) return { unknown: expanded.text }
+  const line =
+    script.words.length === 1
+      ? script.words[0]!.text
+      : script.words.map(w => (/\s/.test(w.text) ? `"${w.text}"` : w.text)).join(' ')
+  return { line, dialect: name === 'cmd' ? 'powershell' : script.shell }
 }
 
 function bashTargets(simpleWords: Word[]): Targets | null {
@@ -137,10 +141,12 @@ function powershellTargets(simpleWords: Word[]): Targets | null {
   return { paths: targets.length > 0 ? targets : [DOT] }
 }
 
-/** The directory part of a glob word: `src/*.ts` walks `src`. */
-function globBase(text: string): string {
+/** The directory part of a glob word: `src/*.ts` walks `src`. Null when a
+ *  `..` follows the first wildcard, since the climb's end is not known. */
+function globBase(text: string): string | null {
   const first = text.search(/[*?[]/)
   if (first === -1) return text
+  if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text.slice(first))) return null
   const head = text.slice(0, first)
   const cut = Math.max(head.lastIndexOf('/'), head.lastIndexOf('\\'))
   if (cut === -1) return '.'
@@ -158,6 +164,7 @@ function resolveWord(
   const unknown = { path: null, foreign: false }
   if (word.expanded) return unknown
   let w = word.literal ? word.text : globBase(word.text)
+  if (w === null) return unknown
   if (dialect === 'powershell') w = w.replace(/^(?:Microsoft\.PowerShell\.Core\\)?FileSystem::/i, '')
   if (w === '~' || /^~[\\/]/.test(w)) {
     if (!homeDir) return unknown
@@ -196,13 +203,16 @@ function walk(
   if (depth > MAX_NESTING) return
   const { tokens, nested } = dialect === 'bash' ? tokenizeBash(command) : tokenizePowerShell(command)
   let cwd = startCwd
+  const cwdsSeen = new Set<string | null>([cwd])
   for (const simple of splitSimple(tokens, () => true)) {
     const targets = dialect === 'bash' ? bashTargets(simple.words) : powershellTargets(simple.words)
     if (!targets) continue
     for (const word of targets.paths) {
       reached.push({ word: word.text, ...resolveWord(word, cwd, dialect, windows, start.homeDir) })
     }
-    if (targets.nested) {
+    if (targets.nested && 'unknown' in targets.nested) {
+      reached.push({ word: targets.nested.unknown, path: null, foreign: false })
+    } else if (targets.nested) {
       walk(targets.nested.line, targets.nested.dialect, cwd, start, windows, depth + 1, reached)
     }
     const enter = targets.enter
@@ -210,14 +220,20 @@ function walk(
     if (enter === 'previous') {
       reached.push({ word: '-', path: null, foreign: false })
       cwd = null
+      cwdsSeen.add(cwd)
       continue
     }
     const word = enter === 'home' ? { kind: 'word' as const, text: '~', literal: true } : enter
     const entered = resolveWord(word, cwd, dialect, windows, start.homeDir)
     reached.push({ word: word.text, ...entered })
     cwd = entered.foreign ? null : entered.path
+    cwdsSeen.add(cwd)
   }
-  for (const inner of nested) walk(inner, dialect, cwd, start, windows, depth + 1, reached)
+  // A substitution's place on the line is not kept, so it is read from every
+  // directory the line passes through.
+  for (const inner of nested) {
+    for (const at of cwdsSeen) walk(inner, dialect, at, start, windows, depth + 1, reached)
+  }
 }
 
 /** Every path `command` enters or walks, in order. Never throws. */

@@ -539,6 +539,21 @@ export const NESTED_SHELLS: Record<string, { flags: string[]; shell: ShellKind }
   cmd: { flags: ['/c', '/C', '/k', '/K'], shell: 'bash' },
 }
 
+/** The command line a nested shell runs (`bash -c '…'`, `pwsh -Command …`,
+ *  `cmd /c …`): the word after its script flag, or a unique prefix of a long
+ *  PowerShell flag. For `cmd` every word after the flag is the line. */
+export function nestedScript(name: string, args: Word[]): { words: Word[]; shell: ShellKind } | null {
+  const nested = NESTED_SHELLS[name]
+  if (!nested) return null
+  const flags = nested.flags.map(f => f.toLowerCase())
+  const at = args.findIndex(w => {
+    const text = w.text.toLowerCase()
+    return flags.includes(text) || (text.length > 2 && flags.some(f => f.length > 2 && f.startsWith(text)))
+  })
+  if (at === -1 || at + 1 >= args.length) return null
+  return { words: name === 'cmd' ? args.slice(at + 1) : [args[at + 1]!], shell: nested.shell }
+}
+
 export function commandName(word: Word): string {
   const base = word.text.replace(/\\/g, '/').split('/').pop() ?? ''
   return base.toLowerCase().replace(/\.exe$/, '')

@@ -326,7 +326,7 @@ function isSessionSkillScopeAllowed(
  * Security: the agent's own readable state, exempt from read ask/deny: plan
  * file, memory dir, `~/.velloc/projects/<slug>/`, teams dir, skills dirs.
  */
-export function isReadableInternalPath(filePath: string, ctx: FilePermissionContext): boolean {
+function isReadableInternalPath(filePath: string, ctx: FilePermissionContext): boolean {
   const resolved = resolveRuntimePath(ctx.cwd, filePath)
   // Plan file + memory + scratchpad + task workspace (also write carve-outs).
   if (

@@ -72,6 +72,28 @@ describe('shellPathReach, Bash on Windows', () => {
     expect(reach('echo $((x<<2)); find /e')).toEqual(['E:\\'])
   })
 
+  it('reports a substitution inside a nested shell line as unknown', () => {
+    expect(reach('bash -c "find $(echo /) -name x"')).toEqual([null])
+  })
+
+  it('reads a climb after a wildcard as unknown', () => {
+    expect(reach('ls src*/../..')).toEqual([null])
+    expect(reach('find D:/work/project/*/../../..')).toEqual([null])
+  })
+
+  it('reads a substitution from every directory the line passes through', () => {
+    expect(reach('echo $(find .. -name x) && cd src')).toEqual([
+      'D:\\work\\project\\src',
+      'D:\\work',
+      'D:\\work\\project',
+    ])
+  })
+
+  it('reads the whole cmd /c line with Windows paths', () => {
+    expect(reach('cmd /c dir E:\\\\')).toEqual(['E:\\'])
+    expect(reach('cmd /c "dir E:\\data"')).toEqual(['E:\\data'])
+  })
+
   it('stops reading find paths at the first expression word', () => {
     expect(reach('find . -path / -prune')).toEqual(['D:\\work\\project'])
   })
