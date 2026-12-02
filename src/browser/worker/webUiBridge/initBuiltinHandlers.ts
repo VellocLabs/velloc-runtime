@@ -65,7 +65,8 @@ import { discoverInstructionFiles } from '../../../memory/instructionFiles'
 import type { BrowserBridgeTransport } from '../../bridge/protocol/core'
 import { createBridgeRoute } from '../../bridge/protocol/core'
 import { isWireError, wireError, type WireError } from '../../runtimeProtocol'
-import { resolveHomeDirViaBridgeBounded } from '../../../utils/resolveHomeDirViaBridge'
+import { resolveHomeDirViaBridgeShared } from '../../../utils/resolveHomeDirViaBridge'
+import { warnWhenLong } from '../../../utils/warnWhenLong'
 import { withProviderUserAgents } from '../../../config/providerUserAgent'
 import { withProviderSecretMirror } from '../../../config/providerSecrets'
 import { refreshBrokerProviderBaseUrls } from '../brokerProviderView'
@@ -92,10 +93,9 @@ const PUBLISH_TO_BROKER_TIMEOUT_MS = 3_000
 let cachedSettingsRoot: string | null = null
 /** Coalesces concurrent first-time callers (a settings page opens several capabilities at once). */
 let inFlightResolution: Promise<string> | null = null
+/** The bridge `inFlightResolution` is asking; a caller on another bridge asks its own. */
+let inFlightBridge: BrowserBridgeTransport | null = null
 let settingsRootGeneration = 0
-
-/** Bound on the `fs.userHome` ask, well inside the WebUI client's own request timeout. */
-const SETTINGS_ROOT_BRIDGE_TIMEOUT_MS = 5_000
 
 function noSettingsRoot(reason: string): WireError {
   return wireError('host_unavailable', `user home unknown (${reason}); refusing to anchor .velloc settings`)
@@ -111,11 +111,11 @@ async function resolveSettingsRoot(
   if (cachedSettingsRoot !== null) {
     return cachedSettingsRoot
   }
-  if (inFlightResolution !== null) {
-    return inFlightResolution
-  }
   if (!directBridge) {
     throw noSettingsRoot('no host bridge')
+  }
+  if (inFlightResolution !== null && inFlightBridge === directBridge) {
+    return inFlightResolution
   }
 
   const generation = settingsRootGeneration
@@ -123,9 +123,11 @@ async function resolveSettingsRoot(
   resolution = doResolveSettingsRoot(ctx, directBridge, generation).finally(() => {
     if (inFlightResolution === resolution) {
       inFlightResolution = null
+      inFlightBridge = null
     }
   })
   inFlightResolution = resolution
+  inFlightBridge = directBridge
   return resolution
 }
 
@@ -134,17 +136,16 @@ async function doResolveSettingsRoot(
   directBridge: BrowserBridgeTransport,
   generation: number,
 ): Promise<string> {
-  const { home, timedOut } = await resolveHomeDirViaBridgeBounded(
-    directBridge,
-    SETTINGS_ROOT_BRIDGE_TIMEOUT_MS,
+  // Waits for the host's answer; a long wait is reported, never cut short.
+  const home = await warnWhenLong(
+    'fs.userHome (settings root)',
+    resolveHomeDirViaBridgeShared(directBridge),
   )
   if (generation !== settingsRootGeneration) {
     return resolveSettingsRoot(ctx, ctx.directBridge)
   }
   if (!home) {
-    const reason = timedOut
-      ? `fs.userHome did not answer within ${SETTINGS_ROOT_BRIDGE_TIMEOUT_MS}ms`
-      : 'fs.userHome named no home'
+    const reason = 'fs.userHome named no home, or the ask failed'
     console.warn(`[resolveSettingsRoot] ${reason}`)
     throw noSettingsRoot(reason)
   }
@@ -156,6 +157,7 @@ export function invalidateWebUiSettingsRoot(): void {
   settingsRootGeneration += 1
   cachedSettingsRoot = null
   inFlightResolution = null
+  inFlightBridge = null
 }
 
 /** Test-only: wipe the settings-root cache between cases. */
@@ -780,4 +782,5 @@ export function __resetBuiltinWebUiBridgeHandlersForTests(): void {
   initialized = false
   cachedSettingsRoot = null
   inFlightResolution = null
+  inFlightBridge = null
 }

@@ -50,7 +50,7 @@ function makeMemoryFs(initial: Record<string, string> = {}) {
   return { fs: fs as RuntimeFs, files }
 }
 
-type UserHomeAnswer = string | 'throw' | 'ok-false' | 'hang'
+type UserHomeAnswer = string | 'throw' | 'ok-false'
 
 /**
  * A direct bridge answering `fs.userHome` with `answers[n]` on the n-th ask (the last answer repeats),
@@ -65,7 +65,6 @@ function makeDirectBridge(...answers: UserHomeAnswer[]) {
       if (route.capability === 'fs' && route.action === 'userHome') {
         const answer = answers[Math.min(userHomeCalls, answers.length - 1)]
         userHomeCalls++
-        if (answer === 'hang') return new Promise(() => {})
         if (answer === 'throw') throw new Error('transport closed')
         if (answer === 'ok-false') {
           return {
@@ -194,17 +193,77 @@ describe('WebUI settings root', () => {
     expect(files.get(settingsAt('/var/work/proj'))).toBeUndefined()
   })
 
-  it('a host that never answers is refused within the bound, not after the transport timeout', async () => {
+  it('waits for a host answer however late it is, and then serves the request from that home', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { fs, files } = makeMemoryFs()
+    let userHomeCalls = 0
+    let answerHome!: (home: string) => void
+    const bridge: BrowserBridgeTransport = {
+      request(request) {
+        const route = request.route as unknown as BrowserBridgeRoute
+        if (route.capability !== 'fs' || route.action !== 'userHome') {
+          throw new Error(`unexpected route ${route.capability}.${route.action}`)
+        }
+        userHomeCalls++
+        return new Promise<never>(resolve => {
+          answerHome = home => resolve({ id: request.id, route: request.route, ok: true, result: home } as never)
+        })
+      },
+    }
+    const ctx = makeCtx(fs, bridge)
+    const settled = vi.fn()
+    const pending = callFeaturesHandler(makeRequest('setEnabled', { patch: { a: false } }), ctx)
+    void pending.then(settled, settled)
+
+    // A minute passes with no answer: the request is still pending, not refused.
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(settled).not.toHaveBeenCalled()
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(userHomeCalls).toBe(1)
+
+    answerHome('/home/late')
+    expect((await pending).ok).toBe(true)
+    expect(files.get(settingsAt('/home/late'))).toBeDefined()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a request on a new bridge does not join a lookup still asking the bridge it replaced', async () => {
     vi.useFakeTimers()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const { fs } = makeMemoryFs()
-    const { bridge, getCwdCalls } = makeDirectBridge('hang')
+    const { fs, files } = makeMemoryFs()
+    const silent: BrowserBridgeTransport = {
+      request: () => new Promise<never>(() => {}),
+    }
+    const stuck = callFeaturesHandler(makeRequest('catalog'), makeCtx(fs, silent))
+    void stuck.catch(() => {})
 
-    const pending = callFeaturesHandler(makeRequest('catalog'), makeCtx(fs, bridge))
-    const outcome = expect(pending).rejects.toMatchObject({ code: 'host_unavailable' })
-    await vi.advanceTimersByTimeAsync(5_000)
-    await outcome
+    const { bridge, getUserHomeCalls } = makeDirectBridge('/home/alice')
+    const response = await callFeaturesHandler(
+      makeRequest('setEnabled', { patch: { a: false } }, 'req-2'),
+      makeCtx(fs, bridge),
+    )
+    expect(response.ok).toBe(true)
+    expect(getUserHomeCalls()).toBe(1)
+    expect(files.get(settingsAt('/home/alice'))).toBeDefined()
+  })
+
+  it('a lookup whose port was retired is refused uncached, and the next request finds the home', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { fs, files } = makeMemoryFs()
+    // Both asks of the first lookup fail with the transport; the next lookup is answered.
+    const { bridge, getUserHomeCalls, getCwdCalls } = makeDirectBridge('throw', 'throw', '/home/alice')
+    const ctx = makeCtx(fs, bridge)
+
+    await expect(callFeaturesHandler(makeRequest('catalog'), ctx)).rejects.toMatchObject({
+      code: 'host_unavailable',
+      retryable: true,
+    })
+    const response = await callFeaturesHandler(makeRequest('setEnabled', { patch: { a: false } }, 'req-2'), ctx)
+    expect(response.ok).toBe(true)
+    expect(getUserHomeCalls()).toBe(3)
     expect(getCwdCalls()).toBe(0)
+    expect(files.get(settingsAt('/home/alice'))).toBeDefined()
   })
 
   it('caches a found home across requests', async () => {

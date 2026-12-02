@@ -7,6 +7,7 @@ import type {
 import {
   resolveHomeDirViaBridge,
   resolveHomeDirViaBridgeBounded,
+  resolveHomeDirViaBridgeShared,
 } from '../utils/resolveHomeDirViaBridge'
 
 // A transport whose `fs.userHome` answers immediately with `home`.
@@ -87,6 +88,55 @@ describe('resolveHomeDirViaBridgeBounded', () => {
   it('null transport → no home, not a timeout', async () => {
     const result = await resolveHomeDirViaBridgeBounded(undefined, 5_000)
     expect(result).toEqual({ home: null, timedOut: false })
+  })
+})
+
+describe('resolveHomeDirViaBridgeShared', () => {
+  it('waits for the host however long it takes, with one request for every caller', async () => {
+    vi.useFakeTimers()
+    try {
+      let asked = 0
+      let answer: ((value: unknown) => void) | undefined
+      const transport = {
+        request: () => {
+          asked += 1
+          return new Promise(resolve => {
+            answer = resolve
+          })
+        },
+      } as unknown as Parameters<typeof resolveHomeDirViaBridgeShared>[0]
+      const settled = vi.fn()
+      const first = resolveHomeDirViaBridgeShared(transport)
+      const second = resolveHomeDirViaBridgeShared(transport)
+      void first.then(settled)
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(settled).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+      answer?.({ ok: true, result: '/home/user' })
+      await expect(first).resolves.toBe('/home/user')
+      await expect(second).resolves.toBe('/home/user')
+      expect(asked).toBe(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks again on a later call once the first lookup has failed', async () => {
+    let asked = 0
+    const transport = {
+      request: async () => {
+        asked += 1
+        if (asked <= 2) throw new Error('transport_disposed')
+        return { ok: true as const, result: '/home/user' }
+      },
+    } as unknown as Parameters<typeof resolveHomeDirViaBridgeShared>[0]
+    await expect(resolveHomeDirViaBridgeShared(transport)).resolves.toBeNull()
+    await expect(resolveHomeDirViaBridgeShared(transport)).resolves.toBe('/home/user')
+    expect(asked).toBe(3)
+  })
+
+  it('no transport and no handed-over home is null', async () => {
+    await expect(resolveHomeDirViaBridgeShared(undefined)).resolves.toBeNull()
   })
 })
 

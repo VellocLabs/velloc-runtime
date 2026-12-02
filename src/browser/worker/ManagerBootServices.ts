@@ -2,7 +2,7 @@ import { installRuntimeMcpOAuth, markMcpOAuthUnavailable } from '../../mcp/oauth
 import type { DirectPortBridgeTransport } from '../bridge/DirectPortBridgeTransport'
 import type { BrowserHostManifest } from '../bridge/protocol/manifest'
 import { createBridgeRoute } from '../bridge/protocol/core'
-import { hostFacts } from '../bridge/hostFacts'
+import { askHostHome, maskingStepAfterHomeAnswer } from './hostHomeAnswer'
 import { lendProviderHostSources } from '../../mods/provider/providerHostSources'
 import { withLentBuiltInBaseUrls } from '../../mods/provider/lentBuiltIns'
 import { createBrowserFsOperations } from '../../utils/BrowserFsOperations'
@@ -60,9 +60,6 @@ import { TerminalService, type CliConversationStore } from '../../terminal/Termi
 import { settleWithoutSettings, startModelMasking } from '../../models/masking/maskingBoot'
 import { MASKING_READ_RETRY_MS, modelMasking } from '../../models/masking/maskingHolder'
 
-/** Bound on the `fs.userHome` question that decides whether masking can be off. */
-const MASKING_HOME_ANSWER_MS = 5_000
-
 export interface ManagerBootServicesHost {
   getDirectBridgeTransport(): DirectPortBridgeTransport | null
   createBridgeRequestId(): string
@@ -108,6 +105,8 @@ export class ManagerBootServices {
   private teamRegistryBooted = false
   private storageReady = false
   private maskingBoot: Promise<void> | null = null
+  /** Counts masking boots; only the latest acts on its home answer. */
+  private maskingRun = 0
   private maskingRetry: ReturnType<typeof setTimeout> | null = null
   private providerModsBoot: Promise<void> | null = null
   private appBackgroundBoot: Promise<void> | null = null
@@ -155,7 +154,7 @@ export class ManagerBootServices {
     // before one existed, this is the retry. Idempotent.
     void this.bootTeamRuntimeOnce()
     // …and model egress masking (F-39): its settings read and its log.
-    void this.startModelMasking()
+    void this.startModelMasking(true)
     // …and so does the provider-mod scan: it reads plugins through the fs. It
     // starts here, not at storage ready, so the plugin launchers are published
     // before the first window subscribes (F-25).
@@ -193,11 +192,13 @@ export class ManagerBootServices {
    * Security: starts masking with the home sessions use, which flat storage
    * may not know (its home probe can miss the boot budget). Masking is settled
    * off only when storage is up and the host itself answers that there is no
-   * home; a host that does not answer leaves it `unknown` and is asked again
-   * after `MASKING_READ_RETRY_MS` (F-39).
+   * home; until it answers masking stays `unknown`, and an ask that failed is
+   * made again after `MASKING_READ_RETRY_MS` (F-39).
    */
-  private startModelMasking(): Promise<void> {
-    if (this.maskingBoot) return this.maskingBoot
+  private startModelMasking(onNewPort = false): Promise<void> {
+    // A boot still asking a port that has been replaced is not joined: the
+    // new port gets its own, and the older one's answer is then ignored.
+    if (this.maskingBoot && !onNewPort) return this.maskingBoot
     const boot = this.bootModelMasking().finally(() => {
       if (this.maskingBoot === boot) this.maskingBoot = null
     })
@@ -206,6 +207,7 @@ export class ManagerBootServices {
   }
 
   private async bootModelMasking(): Promise<void> {
+    const run = ++this.maskingRun
     if (this.maskingRetry !== null) clearTimeout(this.maskingRetry)
     this.maskingRetry = null
     if (!this.host.getDirectBridgeTransport()) return
@@ -218,42 +220,19 @@ export class ManagerBootServices {
       fs: () => this.getManagerFs(),
     })
     if (started || !this.storageReady) return
-    const noHome = await this.hostHomeAnswer()
-    if (noHome === 'none') {
+    const noHome = await askHostHome(this.host.getDirectBridgeTransport(), () =>
+      this.host.createBridgeRequestId(),
+    )
+    if (run !== this.maskingRun) return
+    const step = maskingStepAfterHomeAnswer(noHome, modelMasking.status().state !== 'unknown')
+    if (step === 'settle-off') {
       settleWithoutSettings()
-    } else if (modelMasking.status().state === 'unknown') {
-      // A home the host named late, or no answer at all: try again.
+    } else if (step === 'ask-again') {
+      // A home the host named late, or an ask that failed: try again.
       this.maskingRetry = setTimeout(() => {
         this.maskingRetry = null
         void this.startModelMasking()
       }, MASKING_READ_RETRY_MS)
-    }
-  }
-
-  /** The host's own answer to `fs.userHome`: `none` only when it answers with
-   *  no home; `unanswered` when it fails or does not answer in time. */
-  private async hostHomeAnswer(): Promise<'none' | 'home' | 'unanswered'> {
-    if (hostFacts().home) return 'home'
-    const transport = this.host.getDirectBridgeTransport()
-    if (!transport) return 'unanswered'
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<'unanswered'>(resolve => {
-      timer = setTimeout(() => resolve('unanswered'), MASKING_HOME_ANSWER_MS)
-    })
-    const ask = transport
-      .request({ id: this.host.createBridgeRequestId(), route: createBridgeRoute('fs', 'userHome'), payload: {} })
-      .then(
-        response => {
-          if (!response.ok) return 'unanswered' as const
-          const home = response.result as unknown
-          return typeof home === 'string' && home.length > 0 ? ('home' as const) : ('none' as const)
-        },
-        () => 'unanswered' as const,
-      )
-    try {
-      return await Promise.race([ask, timeout])
-    } finally {
-      clearTimeout(timer)
     }
   }
 

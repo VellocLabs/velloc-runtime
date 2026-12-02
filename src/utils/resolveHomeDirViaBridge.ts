@@ -50,6 +50,19 @@ function sharedProbe(transport: BrowserBridgeTransport): Promise<string | null> 
 }
 
 /**
+ * {@link resolveHomeDirViaBridge} for callers that may ask together: one
+ * request per transport however many wait on it, and the wait lasts until the
+ * host answers. `null` with no transport and no handed-over home.
+ */
+export function resolveHomeDirViaBridgeShared(
+  transport: BrowserBridgeTransport | undefined,
+): Promise<string | null> {
+  const known = hostFacts().home
+  if (known) return Promise.resolve(known)
+  return transport ? sharedProbe(transport) : Promise.resolve(null)
+}
+
+/**
  * Boot-safe {@link resolveHomeDirViaBridge}: races the probe against a timeout
  * so boot cannot stall on a host that never answers. The timer is always
  * cleared; `timedOut: true` only when the timer actually wins. A caller that
