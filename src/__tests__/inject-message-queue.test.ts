@@ -793,3 +793,46 @@ describe('AgentTurnController inject queue — removal, Stop, reset', () => {
     expect(rec.injectChanges.at(-1)).toEqual([])
   })
 })
+
+describe('the composer turns queued behind a prompt Stop returns', () => {
+  const image = [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } }]
+
+  /** Three parked sends become three queued turns; the first is dispatched. */
+  function queuedBehindTheFirst(rec: Recorder): void {
+    busy(rec)
+    rec.controller.submitUserMessage(submit('one', 'q-1', 'next'))
+    rec.controller.submitUserMessage(submit(image, 'q-2', 'next', 'shot.png'))
+    rec.controller.submitUserMessage(submit('three', 'q-3', 'next'))
+    finishTurn(rec)
+    expect(rec.turns.map(turn => turn.message.payload.promptUuid)).toEqual(['q-1'])
+  }
+
+  it('are taken out in the order they would have run, and none starts', () => {
+    const rec = makeRecorder()
+    queuedBehindTheFirst(rec)
+
+    expect(rec.controller.beginStopping()).toBe(true)
+    rec.controller.clearForInterrupt()
+    const taken = rec.controller.takeQueuedComposerTurns()
+    expect(taken.map(message => message.payload.promptUuid)).toEqual(['q-2', 'q-3'])
+    expect(taken.map(message => message.payload.displayPrompt ?? message.payload.prompt)).toEqual(['shot.png', 'three'])
+
+    rec.controller.markStreamEnd()
+    rec.controller.finishStopping()
+    rec.controller.markExecutionFinished()
+    expect(rec.turns.map(turn => turn.message.payload.promptUuid)).toEqual(['q-1'])
+    expect(rec.controller.takeQueuedComposerTurns()).toEqual([])
+  })
+
+  it('leave an awaited turn queued', () => {
+    const rec = makeRecorder()
+    queuedBehindTheFirst(rec)
+    void rec.controller.submitAndWait(submit('drive', 'awaited'), 'user')
+
+    const taken = rec.controller.takeQueuedComposerTurns()
+    expect(taken.map(message => message.payload.promptUuid)).toEqual(['q-2', 'q-3'])
+    rec.controller.markStreamEnd()
+    rec.controller.markExecutionFinished()
+    expect(rec.turns.map(turn => turn.message.payload.promptUuid)).toEqual(['q-1', 'awaited'])
+  })
+})

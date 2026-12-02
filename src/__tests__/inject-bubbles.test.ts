@@ -728,6 +728,115 @@ describe('BrowserRuntimeClient — an inject message hands its attachments back'
     expect(stopping.client.getState().injectRestore).toEqual({ id: expect.any(String), text: 'queued words' })
   })
 
+  it('the turns queued behind a returned prompt come back after it, in order', async () => {
+    const { client, emit, posted } = idle()
+    await client.start()
+    await client.submitMessage('first words')
+    const uuid = lastSubmit(posted).payload.promptUuid!
+
+    emit({
+      type: 'worker.promptReturned',
+      payload: {
+        promptUuid: uuid,
+        text: 'first words',
+        following: [
+          { promptUuid: 'queued-2', text: 'second' },
+          { promptUuid: 'queued-3', text: 'third' },
+        ],
+      },
+    })
+    await tick()
+    expect(client.getState().pendingPromptId).toBeNull()
+    const restore = client.getState().injectRestore
+    expect(restore).toEqual({ id: expect.any(String), text: 'first words\nsecond\nthird' })
+    expect(applyInjectRestore('', restore)).toBe('first words\nsecond\nthird')
+  })
+
+  it('a queued image send behind a returned prompt comes back with its files, its bubble gone', async () => {
+    const { client, emit, posted } = fakeWorker()
+    await client.start()
+    await client.submitMessage('first words', undefined, 'inject')
+    const first = lastSubmit(posted).payload.promptUuid!
+    const file = screenshot()
+    await client.submitComposerMessage(imageMessage(file, 'and this'), { delivery: 'inject' })
+    const second = lastSubmit(posted).payload.promptUuid!
+    // The turn ends: both become turns of their own, the first one shown as
+    // the next prompt, the second waiting behind it.
+    emit({ type: 'worker.injectMessagesLanded', payload: { uuids: [first], via: 'nextturn', turnUuid: first, text: 'first words' } })
+    emit({ type: 'worker.injectMessagesLanded', payload: { uuids: [second], via: 'nextturn', turnUuid: second, text: 'and this' } })
+    await tick()
+    expect(client.getState().pendingPromptId).toBe(first)
+    expect((client.getState().injectBubbles ?? []).map(bubble => bubble.uuid)).toEqual([second])
+
+    await client.interrupt()
+    emit({
+      type: 'worker.promptReturned',
+      payload: { promptUuid: first, text: 'first words', following: [{ promptUuid: second, text: 'and this' }] },
+    })
+    await tick()
+    expect(client.getState().pendingPromptId).toBeNull()
+    expect(client.getState().injectBubbles ?? []).toEqual([])
+    expect(client.getState().injectRestore).toEqual({
+      id: expect.any(String),
+      text: 'first words\nand this',
+      files: [file],
+    })
+  })
+
+  it('a queued next-message image send comes back with its files after the returned prompt', async () => {
+    const { client, emit, posted } = fakeWorker()
+    await client.start()
+    await client.submitMessage('first words')
+    const first = lastSubmit(posted).payload.promptUuid!
+    const file = screenshot()
+    await client.submitComposerMessage(imageMessage(file, 'and this'))
+    const second = lastSubmit(posted).payload.promptUuid!
+    emit({
+      type: 'worker.pendingMessageUpdated',
+      payload: { text: '', reason: 'consumed', consumed: { text: 'first words\nand this', promptUuid: first } },
+    })
+    await tick()
+    expect(client.getState().pendingPromptId).toBe(first)
+
+    await client.interrupt()
+    emit({
+      type: 'worker.promptReturned',
+      payload: { promptUuid: first, text: 'first words', following: [{ promptUuid: second, text: 'and this' }] },
+    })
+    await tick()
+    expect(client.getState().pendingPromptId).toBeNull()
+    expect(client.getState().injectRestore).toEqual({
+      id: expect.any(String),
+      text: 'first words\nand this',
+      files: [file],
+    })
+  })
+
+  it('a queued turn merged from several sends comes back as the worker merged it', async () => {
+    const { client, emit, posted } = fakeWorker()
+    await client.start()
+    await client.submitMessage('first words')
+    const first = lastSubmit(posted).payload.promptUuid!
+    await client.submitComposerMessage(imageMessage(screenshot(), 'and this'))
+    const second = lastSubmit(posted).payload.promptUuid!
+    emit({
+      type: 'worker.pendingMessageUpdated',
+      payload: { text: '', reason: 'consumed', consumed: { text: 'first words', promptUuid: first } },
+    })
+    await tick()
+
+    await client.interrupt()
+    emit({
+      type: 'worker.promptReturned',
+      payload: { promptUuid: first, text: 'first words', following: [{ promptUuid: second, text: 'and this\nand more' }] },
+    })
+    await tick()
+    expect(client.getState().injectRestore).toEqual({
+      id: expect.any(String),
+      text: 'first words\nand this\nand more',
+    })
+  })
+
   it('Stop and x hand back an image send\'s quote cards with its words (F-22)', async () => {
     const { client, emit, posted } = fakeWorker()
     await client.start()

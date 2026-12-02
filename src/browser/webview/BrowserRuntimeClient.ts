@@ -554,6 +554,10 @@ export class BrowserRuntimeClient {
     if (showInjectBubble && options.restoreDraft) {
       this.parkedInput.injectDrafts.set(options.promptUuid!, options.restoreDraft)
     }
+    if (options.restoreDraft && options.promptUuid !== undefined) {
+      const sentText = options.displayPrompt ?? (typeof prompt === 'string' ? prompt : '')
+      this.parkedInput.noteAttachmentSend(options.promptUuid, sentText, options.restoreDraft)
+    }
     this.state = {
       ...this.state,
       status: 'submitting',

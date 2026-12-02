@@ -240,3 +240,63 @@ describe('a prompt stopped before the engine took it', () => {
     expect(returned()).toEqual([])
   })
 })
+
+describe('turns queued behind a prompt Stop returns', () => {
+  it('come back with it, in the order they were sent, and none of them starts', async () => {
+    vi.useFakeTimers()
+    let syncCalls = 0
+    let settleSync!: () => void
+    const syncMcpServersWithSettings = vi.fn(() => {
+      syncCalls += 1
+      if (syncCalls === 1) return Promise.resolve()
+      return new Promise<void>(resolve => { settleSync = resolve })
+    })
+    const rig = await workerAwaitingCatalog(
+      { prompt: 'earlier', promptUuid: 'send-0' },
+      { runtime: { syncMcpServersWithSettings } },
+    )
+    let endFirstTurn!: () => void
+    const firstTurnHeld = new Promise<void>(resolve => { endFirstTurn = resolve })
+    rig.engineSubmit.mockImplementationOnce(async function* () {
+      await firstTurnHeld
+    })
+    rig.settleCatalog(null)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.waitFor(() => expect(rig.engineSubmit).toHaveBeenCalledTimes(1))
+
+    // Three sends while that turn runs: text, an image, text. They become
+    // three turns when it ends; the first waits before the engine.
+    const send = (payload: Record<string, unknown>) =>
+      rig.worker.receiveFrame({ type: 'worker.submitMessage', payload } as never)
+    await send({ prompt: 'first words', promptUuid: 'send-1' })
+    await send({
+      prompt: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } }],
+      displayPrompt: 'shot.png',
+      promptUuid: 'send-2',
+    })
+    await send({ prompt: 'last words', promptUuid: 'send-3' })
+    endFirstTurn()
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.waitFor(() => expect(syncMcpServersWithSettings).toHaveBeenCalledTimes(2))
+
+    await rig.worker.receiveFrame({ type: 'worker.interrupt' } as never)
+    settleSync()
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.waitFor(() =>
+      expect(rig.returned()).toEqual([
+        {
+          promptUuid: 'send-1',
+          text: 'first words',
+          following: [
+            { promptUuid: 'send-2', text: 'shot.png' },
+            { promptUuid: 'send-3', text: 'last words' },
+          ],
+        },
+      ]),
+    )
+    await vi.waitFor(() => expect(rig.worker.getSnapshot().isBusy).toBe(false))
+    await vi.advanceTimersByTimeAsync(A_LONG_WAIT_MS)
+    expect(rig.engineSubmit).toHaveBeenCalledTimes(1)
+    expect(syncMcpServersWithSettings).toHaveBeenCalledTimes(2)
+  })
+})

@@ -938,6 +938,32 @@ export class AgentTurnController {
     }
   }
 
+  /**
+   * Take out the composer turns queued behind a prompt Stop handed back, in
+   * the order they would have run: they go back with it instead of running
+   * ahead of it. Only a page's send (it carries its send id); a hidden
+   * prompt, a routine, a plugin's turn and an awaited turn stay queued.
+   */
+  takeQueuedComposerTurns(): SubmitMessage[] {
+    const taken: QueuedTurn[] = []
+    const kept: QueuedTurn[] = []
+    for (const turn of this.queue) {
+      const { promptUuid, isMeta, routineFireId } = turn.message.payload
+      const composerSend =
+        turn.source === 'user' &&
+        !turn.plugin &&
+        !turn.completion &&
+        promptUuid !== undefined &&
+        isMeta !== true &&
+        !routineFireId
+      if (composerSend) taken.push(turn)
+      else kept.push(turn)
+    }
+    if (taken.length === 0) return []
+    this.queue = kept
+    return taken.sort((a, b) => a.sequence - b.sequence).map(turn => turn.message)
+  }
+
   // --- Snapshot ---
 
   snapshot(): AgentTurnSnapshot {

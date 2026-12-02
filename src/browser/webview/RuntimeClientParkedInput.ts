@@ -48,6 +48,9 @@ export type ParkedInputMessage = Extract<
  * the re-arm anchor; the state itself stays on the client, read and replaced
  * through the host, which emits after every change.
  */
+/** How many attachment sends a page keeps to hand back after Stop. */
+const SENT_DRAFT_LIMIT = 16
+
 export class RuntimeClientParkedInput {
   constructor(private readonly host: ParkedInputHost) {}
 
@@ -65,12 +68,34 @@ export class RuntimeClientParkedInput {
    *  comes back to this page from here. */
   private turnStartSend: { promptUuid: string; draft?: InjectRestoreDraft } | null = null
 
+  /** Attachment sends from this page, by send id: the text the worker knows
+   *  them by and what they were typed as. A turn queued behind a returned
+   *  prompt comes back from here with its files. Dropped once the transcript
+   *  carries the send or it came back; at most `SENT_DRAFT_LIMIT`, oldest
+   *  dropped first. */
+  private readonly sentDrafts = new Map<string, { sentText: string; draft: InjectRestoreDraft }>()
+
   noteTurnStartSend(promptUuid: string, draft?: InjectRestoreDraft): void {
     this.turnStartSend = { promptUuid, ...(draft ? { draft } : {}) }
   }
 
-  /** Forgets the send: always, or with `transcript` only once it carries the prompt. */
+  noteAttachmentSend(promptUuid: string, sentText: string, draft: InjectRestoreDraft): void {
+    this.sentDrafts.set(promptUuid, { sentText, draft })
+    for (const oldest of this.sentDrafts.keys()) {
+      if (this.sentDrafts.size <= SENT_DRAFT_LIMIT) break
+      this.sentDrafts.delete(oldest)
+    }
+  }
+
+  /** Forgets the send: always, or with `transcript` only once it carries the
+   *  prompt. With `transcript`, also the attachment sends it carries. */
   forgetTurnStartSend(transcript?: readonly unknown[]): void {
+    if (transcript && this.sentDrafts.size > 0) {
+      for (const m of transcript) {
+        const uuid = (m as { uuid?: string }).uuid
+        if (uuid !== undefined) this.sentDrafts.delete(uuid)
+      }
+    }
     if (!this.turnStartSend) return
     const sentId = this.turnStartSend.promptUuid
     if (transcript && !transcript.some(m => (m as { uuid?: string }).uuid === sentId)) return
@@ -437,23 +462,50 @@ export class RuntimeClientParkedInput {
       }
 
       case 'worker.promptReturned': {
-        const { promptUuid, text } = message.payload
+        const { promptUuid, text, following = [] } = message.payload
         // Every page of the session hears this. The page that sent the prompt
         // takes it back, whoever pressed Stop. A page that only shows its
         // bubble (a next message the runtime started) drops the bubble, and
         // takes the text when it pressed Stop, as with the texts Stop drops.
+        // The turns queued behind it come back with it, after it, in order.
         const sent = this.turnStartSend?.promptUuid === promptUuid ? this.turnStartSend : null
-        const showsBubble = promptUuid === this.host.state.pendingPromptId
-        if (!sent && !showsBubble) return
+        const followingIds = new Set(following.map(turn => turn.promptUuid))
+        const shownId = this.host.state.pendingPromptId
+        const showsBubble = shownId != null && (shownId === promptUuid || followingIds.has(shownId))
+        const bubbles = this.host.state.injectBubbles ?? []
+        const keptBubbles = bubbles.filter(
+          bubble => !followingIds.has(bubble.uuid) && !(bubble.turnUuid !== undefined && followingIds.has(bubble.turnUuid)),
+        )
+        const showsFollowing = keptBubbles.length !== bubbles.length
+        if (!sent && !showsBubble && !showsFollowing) return
         if (sent) this.turnStartSend = null
-        const restoreText = sent?.draft?.text ?? text
-        const restoreFiles = sent?.draft?.files ?? []
+        // A following turn is this page's send as it was typed only when its
+        // text is the one it was sent with: a merged run of sends is not.
+        const followingDrafts = following.map(turn => {
+          const kept = this.sentDrafts.get(turn.promptUuid)
+          this.sentDrafts.delete(turn.promptUuid)
+          return kept?.sentText === turn.text ? kept.draft : undefined
+        })
+        const ownText = sent?.draft?.text ?? text
+        const restoreText =
+          following.length === 0
+            ? ownText
+            : joinPassagePrompts(
+                [ownText, ...following.map((turn, index) => followingDrafts[index]?.text ?? turn.text)].filter(
+                  part => part.length > 0,
+                ),
+              )
+        const restoreFiles = [
+          ...(sent?.draft?.files ?? []),
+          ...followingDrafts.flatMap(draft => draft?.files ?? []),
+        ]
         const takesItBack =
           (sent !== null || this.host.interruptRequested) && (restoreText.length > 0 || restoreFiles.length > 0)
         const replaced = this.host.state.injectRestore
         this.host.state = {
           ...this.host.state,
           ...(showsBubble ? { pendingPrompt: null, pendingPromptId: null } : {}),
+          ...(showsFollowing ? { injectBubbles: keptBubbles } : {}),
           ...(takesItBack
             ? {
                 injectRestore: {

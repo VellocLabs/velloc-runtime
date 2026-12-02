@@ -38,6 +38,14 @@ import { withTranscriptLines } from './transcriptLineStamp'
  */
 const MODEL_INIT_WAIT_NOTICE_MS = 5_000
 
+/** A returned prompt's text: the prompt, or its display text when it is not text. */
+function returnedText(
+  message: Extract<AgentWorkerInboundMessage, { type: 'worker.submitMessage' }>,
+): string {
+  const { prompt, displayPrompt } = message.payload
+  return displayPrompt ?? (typeof prompt === 'string' ? prompt : '')
+}
+
 /**
  * Contract: the worker state a submission reads and writes. The worker owns
  * every field; reassigned ones are accessors, so a submission always sees
@@ -106,20 +114,27 @@ export class AgentTurnExecutor {
    * send, which carries the id its page gave it: not a routine, a plugin's
    * turn, a hidden prompt, or a command the runtime submitted for a plugin.
    * A turn cut by anything but Stop (the worker reset) returns nothing.
+   * The composer turns queued behind it come back with it, in order, so
+   * none runs ahead of the prompt the person now has back.
    */
   private returnStoppedPrompt(
     message: Extract<AgentWorkerInboundMessage, { type: 'worker.submitMessage' }>,
     source: import('./AgentTurnController').QueuedTurn['source'],
     plugin: import('../../mods/promptNouns').PluginPromptTurn | undefined,
   ): void {
-    const { prompt, displayPrompt, promptUuid, isMeta, routineFireId } = message.payload
+    const { promptUuid, isMeta, routineFireId } = message.payload
     if (source !== 'user' || plugin || isMeta || routineFireId || !promptUuid) return
     if (!this.worker.turns.isStopping()) return
+    const following = this.worker.turns.takeQueuedComposerTurns().map(queued => ({
+      promptUuid: queued.payload.promptUuid!,
+      text: returnedText(queued),
+    }))
     this.worker.emit({
       type: 'worker.promptReturned',
       payload: {
         promptUuid,
-        text: displayPrompt ?? (typeof prompt === 'string' ? prompt : ''),
+        text: returnedText(message),
+        ...(following.length > 0 ? { following } : {}),
       },
     })
   }
