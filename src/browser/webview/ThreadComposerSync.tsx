@@ -15,7 +15,8 @@ import { Thread } from '@/components/assistant-ui/thread'
 
 /**
  * Hydrates an empty composer with the parent's draft on mount, debounces `onComposerEdit`
- * (500 ms), and flushes a pending change on unmount. With `passages`, the draft also holds
+ * (500 ms) except for an edit to or from an empty composer, which goes at once, and flushes a
+ * pending change on unmount. With `passages`, the draft also holds
  * the composer's quote cards (F-22).
  */
 export function ComposerDraftSync({

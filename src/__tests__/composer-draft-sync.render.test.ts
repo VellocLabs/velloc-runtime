@@ -70,16 +70,18 @@ describe('useComposerDraftSync', () => {
     expect(onComposerEdit).not.toHaveBeenCalled()
   })
 
-  it('reports a real keystroke after the debounce', () => {
+  it('reports the first keystroke into an empty composer at once and later ones after the debounce', () => {
     const composer = createComposer()
     const onComposerEdit = vi.fn()
     renderHook(() => useComposerDraftSync(composer, undefined, onComposerEdit))
 
+    composer.type('t')
+    expect(onComposerEdit).toHaveBeenCalledWith('t', expect.any(Number))
     composer.type('typed by hand')
-    expect(onComposerEdit).not.toHaveBeenCalled()
+    expect(onComposerEdit).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(COMPOSER_DRAFT_DEBOUNCE_MS)
 
-    expect(onComposerEdit).toHaveBeenCalledWith('typed by hand', expect.any(Number))
+    expect(onComposerEdit).toHaveBeenLastCalledWith('typed by hand', expect.any(Number))
   })
 
   it('still reports an edit that retypes exactly the restored text', () => {
@@ -159,6 +161,69 @@ describe('useComposerDraftSync', () => {
     vi.advanceTimersByTime(COMPOSER_DRAFT_DEBOUNCE_MS * 2)
 
     expect(composer.getState().text).toBe('')
+  })
+
+  it('reports an emptied composer at once, so a send never leaves its text as the saved draft', () => {
+    const composer = createComposer()
+    const onComposerEdit = vi.fn()
+    renderHook(() => useComposerDraftSync(composer, undefined, onComposerEdit))
+
+    composer.type('prompt about to be sent')
+    vi.advanceTimersByTime(COMPOSER_DRAFT_DEBOUNCE_MS)
+    expect(onComposerEdit).toHaveBeenLastCalledWith('prompt about to be sent', expect.any(Number))
+
+    // The send clears the box; no timer may stand between that and the save.
+    composer.type('')
+    expect(onComposerEdit).toHaveBeenCalledTimes(2)
+    expect(onComposerEdit).toHaveBeenLastCalledWith('', expect.any(Number))
+
+    vi.advanceTimersByTime(COMPOSER_DRAFT_DEBOUNCE_MS * 2)
+    expect(onComposerEdit).toHaveBeenCalledTimes(2)
+  })
+
+  it('drops a pending typed draft when the composer is emptied before the debounce', () => {
+    const composer = createComposer()
+    const onComposerEdit = vi.fn()
+    renderHook(() => useComposerDraftSync(composer, undefined, onComposerEdit))
+
+    composer.type('typed earlier')
+    vi.advanceTimersByTime(COMPOSER_DRAFT_DEBOUNCE_MS)
+    composer.type('typed earlier, then sent before the pause ended')
+    composer.type('')
+    expect(onComposerEdit).toHaveBeenCalledTimes(2)
+    expect(onComposerEdit).toHaveBeenLastCalledWith('', expect.any(Number))
+
+    vi.advanceTimersByTime(COMPOSER_DRAFT_DEBOUNCE_MS * 2)
+    expect(onComposerEdit).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports text put back into an emptied composer at once (a refused send handed back)', () => {
+    const composer = createComposer()
+    const onComposerEdit = vi.fn()
+    renderHook(() => useComposerDraftSync(composer, undefined, onComposerEdit))
+
+    composer.type('prompt the gate refused')
+    vi.advanceTimersByTime(COMPOSER_DRAFT_DEBOUNCE_MS)
+    composer.type('')
+    composer.setText('prompt the gate refused')
+
+    expect(onComposerEdit).toHaveBeenCalledTimes(3)
+    expect(onComposerEdit).toHaveBeenLastCalledWith('prompt the gate refused', expect.any(Number))
+  })
+
+  it('keeps debouncing typing that continues in a non-empty composer', () => {
+    const composer = createComposer()
+    const onComposerEdit = vi.fn()
+    renderHook(() => useComposerDraftSync(composer, undefined, onComposerEdit))
+
+    composer.type('a')
+    expect(onComposerEdit).toHaveBeenCalledTimes(1)
+    composer.type('ab')
+    composer.type('abc')
+    expect(onComposerEdit).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(COMPOSER_DRAFT_DEBOUNCE_MS)
+    expect(onComposerEdit).toHaveBeenCalledTimes(2)
+    expect(onComposerEdit).toHaveBeenLastCalledWith('abc', expect.any(Number))
   })
 
   it('flushes a pending edit on unmount (mount-LRU eviction)', () => {

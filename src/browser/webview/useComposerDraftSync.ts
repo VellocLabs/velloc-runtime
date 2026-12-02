@@ -74,7 +74,9 @@ export const COMPOSER_DRAFT_DEBOUNCE_MS = 500
 
 /**
  * Two-way composer-draft sync. Rehydrates the saved draft once per session mount, only into an empty
- * composer; pushes a debounced `onComposerEdit`, flushed on unmount. A restore is not an edit: it is
+ * composer; pushes a debounced `onComposerEdit`, flushed on unmount. An edit to or from an empty
+ * composer (a send, a clear, a refused send's text handed back) is pushed at once, so a quit right
+ * after it never leaves the saved draft out of step with the box. A restore is not an edit: it is
  * adopted as the baseline (`restoredTextRef`), never flushed.
  */
 export function useComposerDraftSync(
@@ -144,9 +146,14 @@ export function useComposerDraftSync(
       // and a draft prop landing later (often the echo of this very edit)
       // must not clobber it.
       appliedRef.current = true
+      const wasEmpty = lastEmittedText === ''
       lastEmittedText = text
       if (pendingTimer !== null) {
         clearTimeout(pendingTimer)
+      }
+      if (text === '' || wasEmpty) {
+        flush()
+        return
       }
       pendingTimer = setTimeout(flush, COMPOSER_DRAFT_DEBOUNCE_MS)
     })
