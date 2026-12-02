@@ -72,6 +72,8 @@ export class SessionLedger {
   submitEnded: Promise<void> | undefined
   /** The extension reload that follows a turn, while it runs. */
   modsSettling: Promise<void> | undefined
+  /** Plugin-set refreshes in flight, whoever started them. */
+  private readonly pluginRefreshes = new Set<Promise<unknown>>()
   /** The extensions coming back after an idle unload, while that runs. */
   modsArriving: Promise<void> | undefined
   /** Told of every submit before anything is awaited. */
@@ -327,7 +329,22 @@ export class SessionLedger {
 
   /** Re-runs plugin discovery after the turn in flight and swaps in what it
    *  found; agents an extension registered are kept. */
-  async refreshPluginSet(activePluginSet: string[] | undefined, registeredAgents: () => AgentProfile[]): Promise<boolean> {
+  refreshPluginSet(activePluginSet: string[] | undefined, registeredAgents: () => AgentProfile[]): Promise<boolean> {
+    const refresh = this.runPluginRefresh(activePluginSet, registeredAgents)
+    this.pluginRefreshes.add(refresh)
+    void refresh.then(
+      () => this.pluginRefreshes.delete(refresh),
+      () => this.pluginRefreshes.delete(refresh),
+    )
+    return refresh
+  }
+
+  /** Settles once every plugin-set refresh started before the call has settled. Never rejects. */
+  async pluginRefreshesSettled(): Promise<void> {
+    await Promise.allSettled([...this.pluginRefreshes])
+  }
+
+  private async runPluginRefresh(activePluginSet: string[] | undefined, registeredAgents: () => AgentProfile[]): Promise<boolean> {
     if (this.turnEnded) await this.turnEnded
     const reloaded = await this.config.onReloadPlugins?.(activePluginSet)
     if (!reloaded) return false

@@ -280,6 +280,11 @@ export class ConversationEngine {
     return this.ledger.refreshPluginSet(activePluginSet, () => this.hosts.registeredAgents.list())
   }
 
+  /** Settles once the plugin-set refreshes already started have settled. Never rejects. */
+  pluginRefreshesSettled(): Promise<void> {
+    return this.ledger.pluginRefreshesSettled()
+  }
+
   /** Reloads the extensions whose module changed, after the turn in flight. */
   reloadMods(): Promise<boolean> {
     return this.ledger.reloadMods()

@@ -187,6 +187,8 @@ export class AgentRuntimeWorker {
    * provisional publish, or when its init settles (F-32). Never rejects.
    */
   private displayReadyPromise: Promise<void> | null = null
+  /** `worker.reloadPlugins` frames from arrival until they settle, init wait included. */
+  private readonly reloadFrames = new Set<Promise<void>>()
   private boundSessionId: string | null = null
   /** The last composer save of the auto-compact window failed; published on
    *  the snapshot until the next save. */
@@ -713,14 +715,21 @@ export class AgentRuntimeWorker {
         )
         return
 
-      case 'worker.reloadPlugins':
-        await this.runWithRuntime(
+      case 'worker.reloadPlugins': {
+        const reload = this.runWithRuntime(
           async runtime => {
             await runtime.engine.refreshPluginSet(message.payload?.enabledPlugins)
           },
           { emitStateAfter: true, onMissing: 'ignore' },
         )
+        this.reloadFrames.add(reload)
+        try {
+          await reload
+        } finally {
+          this.reloadFrames.delete(reload)
+        }
         return
+      }
 
       case 'worker.reloadMods':
         await this.runWithRuntime(
@@ -1149,14 +1158,31 @@ export class AgentRuntimeWorker {
       this.turns.submitUserMessage(message)
       return
     }
-    void this.waitForInit().then(() => {
-      const runtime = this.runtime
-      const prompt = runtime
-        ? topbarCommandPrompt(request, {
-            modCommands: runtime.engine.listModCommands?.() ?? [],
-            promptCommands: runtime.options.commands ?? [],
-          })
-        : undefined
+    void this.waitForInit().then(async () => {
+      const resolve = (): string | undefined => {
+        const runtime = this.runtime
+        return runtime
+          ? topbarCommandPrompt(request, {
+              modCommands: runtime.engine.listModCommands?.() ?? [],
+              promptCommands: runtime.options.commands ?? [],
+            })
+          : undefined
+      }
+      let prompt = resolve()
+      if (prompt === undefined && this.runtime) {
+        // The item can be published before the plugin refresh that loads its
+        // command settles (F-25): wait for the refreshes, unless Stop cuts in.
+        let cut = false
+        const forgetCut = this.turns.onTurnCut(() => { cut = true })
+        try {
+          await Promise.allSettled([...this.reloadFrames])
+          await this.runtime?.engine.pluginRefreshesSettled()
+        } finally {
+          forgetCut()
+        }
+        if (cut) return
+        prompt = resolve()
+      }
       if (prompt === undefined) {
         this.emitError('topbar_command_unknown', `The plugin ${request.plugin} offers no command ${request.command}.`)
         return
