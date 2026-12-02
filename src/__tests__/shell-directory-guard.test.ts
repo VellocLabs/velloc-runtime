@@ -281,6 +281,7 @@ describe('shell directory guard', () => {
       await decideToolPermission(tool, { command: 'find /' }, contextFor(tool)),
     ).toMatchObject({ decision: 'allow' })
   })
+})
 
 describe('shell working directory after a pure cd', () => {
   afterEach(() => _resetBashCwdInterceptorForTests())
