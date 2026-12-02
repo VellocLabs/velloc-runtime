@@ -99,20 +99,38 @@ describe("a runtime host page's port that arrives mid-turn", () => {
     expect(changes[1]).not.toBeNull()
   })
 
-  it("a reloaded window's port replaces the window's port while the runtime host page's port waits", async () => {
-    const { router, setBusy } = setup()
+  it("a reloaded window's port lets the held port take over and goes on standby", async () => {
+    const { router, changes } = setup()
     const runtimeHost = hostSide()
     const reloaded = hostSide()
     router.setHostPort(hostSide().port)
     router.setHostPort(runtimeHost.port, { fromRuntimeHost: true })
     router.setHostPort(reloaded.port)
+    expect(changes).toHaveLength(2)
     router.routeRequest('s1', select('select-3'))
-    await expect.poll(() => reloaded.requests.map(r => r.id)).toEqual(['select-3'])
+    await expect.poll(() => runtimeHost.requests.map(r => r.id)).toEqual(['select-3'])
+    expect(reloaded.requests).toEqual([])
 
-    setBusy(false)
-    router.onSessionIdle()
+    runtimeHost.port.dispatchEvent(new Event('close'))
     router.routeRequest('s1', select('select-4'))
-    await expect.poll(() => runtimeHost.requests.map(r => r.id)).toEqual(['select-4'])
+    await expect.poll(() => reloaded.requests.map(r => r.id)).toEqual(['select-4'])
+  })
+
+  it('a newer runtime host page port adopted at once closes the held one, which never comes back', async () => {
+    const { router, setBusy } = setup()
+    const held = hostSide()
+    const newer = hostSide()
+    const close = vi.spyOn(held.port, 'close')
+    router.setHostPort(hostSide().port)
+    router.setHostPort(held.port, { fromRuntimeHost: true })
+    setBusy(false)
+    router.setHostPort(newer.port, { fromRuntimeHost: true })
+    expect(close).toHaveBeenCalled()
+
+    router.onSessionIdle()
+    router.routeRequest('s1', select('select-6'))
+    await expect.poll(() => newer.requests.map(r => r.id)).toEqual(['select-6'])
+    expect(held.requests).toEqual([])
   })
 
   it('takes over at once when no turn runs', async () => {

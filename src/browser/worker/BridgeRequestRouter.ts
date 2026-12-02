@@ -37,7 +37,10 @@ export interface BridgeRequestRouterHost {
   onDirectTransportChanged(
     transport: DirectPortBridgeTransport | null,
   ): void
-  /** Whether any session runs a turn now; a runtime host page's port that arrives then waits for idle. */
+  /**
+   * Whether any session runs a turn now or waits on the person mid-turn; a runtime host page's port
+   * that arrives then waits until this is false.
+   */
   hasLiveTurn?(): boolean
 }
 
@@ -118,12 +121,17 @@ export class BridgeRequestRouter {
    *
    * A runtime host page's port that arrives while a window's port is live and a turn runs is held
    * until no session runs a turn: each port has its own host-side tool session registry, so a swap
-   * mid-turn would strand the turn's browser tool state on the old port (F-21).
+   * mid-turn would strand the turn's browser tool state on the old port (F-21). A window's port
+   * that arrives while one is held means the window reloaded and its registry is gone: the held
+   * port takes over then, and the new window's port goes on standby.
    */
   setHostPort(port: MessagePort, opts: { fromRuntimeHost?: boolean } = {}): void {
     if (opts.fromRuntimeHost && this.directTransport && !this.runtimeHostPort && this.host.hasLiveTurn?.()) {
       this.holdRuntimeHostPort(port)
       return
+    }
+    if (!opts.fromRuntimeHost && this.pendingRuntimeHostPort) {
+      this.adoptRuntimeHostPort(this.pendingRuntimeHostPort)
     }
     if (!opts.fromRuntimeHost && this.runtimeHostPort) {
       this.standbyWindowPort?.close()
@@ -172,6 +180,7 @@ export class BridgeRequestRouter {
       )
     }
     // Backs up `onSessionIdle` for a busy session that closes without a status change.
+    // Backs up `onSessionIdle` for a session that leaves its turn without a status change.
     this.pendingRecheck ??= setInterval(() => this.onSessionIdle(), PENDING_HOST_PORT_RECHECK_MS)
   }
 
@@ -182,7 +191,9 @@ export class BridgeRequestRouter {
   }
 
   private adoptRuntimeHostPort(port: MessagePort): void {
-    if (this.pendingRuntimeHostPort === port) this.pendingRuntimeHostPort = null
+    const pending = this.pendingRuntimeHostPort
+    this.pendingRuntimeHostPort = null
+    if (pending && pending !== port) pending.close()
     this.stopPendingRecheck()
     this.standbyWindowPort?.close()
     this.standbyWindowPort = null
