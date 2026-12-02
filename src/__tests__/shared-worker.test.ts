@@ -4938,6 +4938,23 @@ describe('SharedWorkerSessionManager', () => {
     expect(bridgePort._listeners.get('message')?.length).toBe(1)
   })
 
+  it('a replacing host port tells every live session to push its host settings again', async () => {
+    const uiPort = createMockPort()
+    manager.handleConnect(uiPort)
+    uiPort._simulateMessage({ type: 'bridge.setPort' }, [createMockPort()])
+    for (const sessionId of ['port-swap-a', 'port-swap-b']) {
+      uiPort._simulateMessage({ type: 'worker.init', sessionId, payload: { cwd: '/workspace', sessionId } })
+    }
+    await new Promise(resolve => setTimeout(resolve, 10))
+    const notices = () => workerFactory.instances.map(worker =>
+      worker.receivedMessages.filter(m => m.type === 'worker.hostTransportChanged').length)
+    expect(notices()).toEqual([0, 0])
+
+    uiPort._simulateMessage({ type: 'bridge.setPort', owner: 'runtime-host' }, [createMockPort()])
+    await new Promise(resolve => setTimeout(resolve, 10))
+    expect(notices()).toEqual([1, 1])
+  })
+
   it('routes browser bridge requests through the direct bridge port when direct mode is enabled', async () => {
     // shouldUseDirectBridge() now includes 'browser' alongside
     // fs/model/process/ui (see SharedWorkerSessionManager.ts), so a
@@ -5303,6 +5320,19 @@ describe('SharedWorkerSessionManager', () => {
       expect(errors).toHaveLength(1)
       expect(errors[0]!.payload?.code).toBe('invalid_message')
       expect((errors[0]!.payload as { message?: string }).message).toContain(field)
+    })
+
+    it('refuses a page-sent host port notice; only the runtime sends it', async () => {
+      const port = createMockPort()
+      manager.handleConnect(port)
+      port._simulateMessage({ type: 'worker.init', sessionId: 'notice-a', payload: { cwd: '/workspace', sessionId: 'notice-a' } })
+      await new Promise(resolve => setTimeout(resolve, 10))
+      port._simulateMessage({ type: 'worker.hostTransportChanged', sessionId: 'notice-a' })
+      const errors = errorsOn(port)
+      expect(errors).toHaveLength(1)
+      expect(errors[0]!.payload?.code).toBe('invalid_message')
+      const received = workerFactory.instances.flatMap(w => w.receivedMessages)
+      expect(received.some(m => m.type === 'worker.hostTransportChanged')).toBe(false)
     })
 
     it('every id shape this realm mints passes', () => {

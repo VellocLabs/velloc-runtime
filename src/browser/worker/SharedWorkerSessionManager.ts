@@ -322,6 +322,7 @@ export class SharedWorkerSessionManager {
       if (transport) {
         this.bootServices.onDirectTransportAttached(transport)
         this.maybeAdoptPersistentShells()
+        this.notifySessionsOfHostTransport()
         void this.storageCoordinator
           .handleDirectTransportAttached()
           .catch(error => {
@@ -3145,6 +3146,21 @@ export class SharedWorkerSessionManager {
         .catch(err => {
           console.warn(
             `[SharedWorkerSessionManager] applyAgentSettings to session ${sessionId} failed:`,
+            err instanceof Error ? err.message : err,
+          )
+        })
+    }
+  }
+
+  /** Fan a `worker.hostTransportChanged` to every session (F-21): each one
+   *  re-sends its host settings to the tool session of the new port. */
+  private notifySessionsOfHostTransport(): void {
+    for (const [sessionId, entry] of this.sessions) {
+      void entry.worker
+        .receiveFrame({ type: 'worker.hostTransportChanged' })
+        .catch(err => {
+          console.warn(
+            `[SharedWorkerSessionManager] hostTransportChanged to session ${sessionId} failed:`,
             err instanceof Error ? err.message : err,
           )
         })

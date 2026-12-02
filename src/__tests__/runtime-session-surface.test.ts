@@ -234,6 +234,8 @@ describe('classifyManagerMessage', () => {
     // Nor does a client answer or push host bridge traffic for a session.
     expect((WORKER_ACTION_SCOPES as Record<string, unknown>).bridgeResponse).toBeUndefined()
     expect((WORKER_ACTION_SCOPES as Record<string, unknown>).bridgeEvent).toBeUndefined()
+    // Nor tells a session its host port changed: only the runtime sees the port.
+    expect((WORKER_ACTION_SCOPES as Record<string, unknown>).hostTransportChanged).toBeUndefined()
     expect(SESSION_MANAGER_ACTION_SCOPES.open).toBe('control')
     expect(WORKER_ACTION_SCOPES.submitMessage).toBe('control')
     expect(WORKER_ACTION_SCOPES.getMessages).toBe('observe')

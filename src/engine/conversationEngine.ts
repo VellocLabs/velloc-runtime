@@ -19,6 +19,7 @@ import { runTurn, type EngineParts } from './turnRunner'
 import { cancelledHaltRows } from './turnRows'
 import { createGeneratedUuid } from '../messages/messageFactories'
 import { TERMINAL_ABORTED } from '../runtime/VercelModelConstants'
+import { movedCwdForSession } from '../toolkit/builtin/glic/bashCwdInterceptor'
 
 export type { ConversationEngineConfig, ModelSelection, SubmitTurnOptions } from './engineConfig'
 
@@ -159,6 +160,16 @@ export class ConversationEngine {
 
   applyRuntimeSettings(settings: Record<string, unknown>): void {
     this.ledger.applyRuntimeSettings(settings)
+  }
+
+  /** The host port changed: the new port's tool session has none of this
+   *  session's settings and no observation baseline, so push them again,
+   *  with the cwd a `cd` moved the session to. */
+  hostTransportChanged(): void {
+    void this.ledger.pushHostSettings({
+      clearBrowserObservationCache: true,
+      cwd: movedCwdForSession(this.ledger.sessionId()),
+    })
   }
 
   applyMemorySettings(settings: Record<string, unknown>): void {

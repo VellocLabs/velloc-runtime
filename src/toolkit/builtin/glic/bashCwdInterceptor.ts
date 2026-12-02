@@ -22,6 +22,16 @@ export function _resetBashCwdInterceptorForTests(): void {
   lastKnownCwdBySession.clear()
 }
 
+/** The cwd the session's last `cd` moved to, or undefined when it never moved. */
+export function movedCwdForSession(sessionId: string): string | undefined {
+  return lastKnownCwdBySession.get(sessionId)
+}
+
+/** Drops the session's moved cwd: the session is back at its configured folder. */
+export function forgetMovedCwd(sessionId: string): void {
+  lastKnownCwdBySession.delete(sessionId)
+}
+
 /** Read the live cwd for a session: cached value > context snapshot. Exported
  *  for SuperShellTool, whose scripts start where the session's last `cd` left
  *  off (the context snapshot can predate that `cd`). */

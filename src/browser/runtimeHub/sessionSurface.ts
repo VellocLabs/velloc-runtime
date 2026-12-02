@@ -245,7 +245,8 @@ type WorkerAct = AgentWorkerInboundMessage['type'] extends infer T
 
 /**
  * Every `worker.*` inbound message as a `session.<act>` action with its scope; `satisfies` makes a
- * missing row fail `tsc`. Excluded: `worker.init` and the host bridge's replies and events.
+ * missing row fail `tsc`. Excluded: `worker.init`, the host bridge's replies and events, and
+ * `worker.hostTransportChanged`, which only the runtime itself sends.
  */
 export const WORKER_ACTION_SCOPES = {
   // Push the user's agent settings onto every live session; refresh the host's
@@ -279,7 +280,7 @@ export const WORKER_ACTION_SCOPES = {
   getTurnDiffDetail: 'observe',
   getTurnDiffHistory: 'observe',
   getSkillBody: 'observe',
-} as const satisfies Record<Exclude<WorkerAct, 'init' | 'bridgeResponse' | 'bridgeEvent'>, ScopeMode>
+} as const satisfies Record<Exclude<WorkerAct, 'init' | 'bridgeResponse' | 'bridgeEvent' | 'hostTransportChanged'>, ScopeMode>
 
 /** Manager-level session actions that are not `worker.*` messages. */
 export const SESSION_MANAGER_ACTION_SCOPES = {

@@ -731,6 +731,13 @@ export class AgentRuntimeWorker {
         )
         return
 
+      case 'worker.hostTransportChanged':
+        await this.runWithRuntime(
+          runtime => runtime.engine.hostTransportChanged(),
+          { onMissing: 'ignore' },
+        )
+        return
+
       case 'worker.refreshModelCatalog':
         await this.runWithRuntime(
           () => this.scopeModels.refreshCatalog(),

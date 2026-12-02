@@ -679,6 +679,11 @@ export type AgentWorkerInboundMessage =
       type: 'worker.reloadMods'
     }
   | {
+      /** The runtime's host port was replaced. The host keeps a session's
+       *  tool state per port, so the session pushes its host settings again. */
+      type: 'worker.hostTransportChanged'
+    }
+  | {
       type: 'worker.refreshModelCatalog'
       payload?: Record<string, never>
     }

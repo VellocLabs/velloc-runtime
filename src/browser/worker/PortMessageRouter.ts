@@ -433,6 +433,10 @@ function validateInboundShape(
   // carry into storage routing (its own, and the lead it nests under).
   if (m.type.startsWith('worker.')) {
     if ('sessionId' in m && !isSafeSessionId(m.sessionId)) return badId('sessionId')
+    // Security: only the runtime tells a session its host port changed.
+    if (m.type === 'worker.hostTransportChanged') {
+      return { code: INVALID_MESSAGE, message: `'${m.type}' is sent only by the runtime` }
+    }
     if (m.type === 'worker.init') {
       const payload = m.payload
       if (payload && typeof payload === 'object') {

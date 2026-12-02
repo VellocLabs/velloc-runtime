@@ -19,6 +19,7 @@ import { mergeAgentLoopSettings } from '../config/agentLoopConfig'
 import { createAgentLoopState, type AgentLoopState } from './loop/agentLoopState'
 import { getSessionId as storeSessionId } from '../sessions/sessionStore'
 import { clearMainInvokedSkills } from '../skillLibrary/invokedSkillsStore'
+import { forgetMovedCwd } from '../toolkit/builtin/glic/bashCwdInterceptor'
 import { setSessionModelSettingsSnapshot } from '../models/tierSettingsSnapshot'
 import { normalizeModelTiers, normalizeSessionModelPolicy } from '../settings/sessionModelSettings'
 import type { SessionStartSource } from '../lifecycleHooks/sessionLifecycleHooks'
@@ -120,7 +121,12 @@ export class SessionLedger {
 
   /** Pushes the action timeout and the working directory to the host's tool
    *  session. Not awaited by callers; a host without the route is ignored. */
-  async pushHostSettings(options?: { clearReadState?: boolean; clearBrowserObservationCache?: boolean }): Promise<void> {
+  async pushHostSettings(options?: {
+    clearReadState?: boolean
+    clearBrowserObservationCache?: boolean
+    /** Overrides the configured cwd, for a session whose `cd` moved it. */
+    cwd?: string
+  }): Promise<void> {
     const session = this.config.platformCapabilities?.session
     const setter = session?.setAgentLoopSettings
     if (!setter) return
@@ -130,7 +136,7 @@ export class SessionLedger {
     try {
       await setter.call(session, {
         actionTimeoutMs: this.agentLoopState.settings.actionTimeoutMs,
-        cwd: this.config.cwd,
+        cwd: options?.cwd ?? this.config.cwd,
         clearReadState: options?.clearReadState,
         browserObservationDiffOptIn: true,
         clearBrowserObservationCache: firstPush || options?.clearBrowserObservationCache === true ? true : undefined,
@@ -152,6 +158,7 @@ export class SessionLedger {
     this.agentLoopState = createAgentLoopState(mergeAgentLoopSettings(this.config.agentLoopSettings))
     this.fileReadLedger.clear?.()
     this.postCompactReads.clear?.()
+    forgetMovedCwd(this.sessionId())
     void this.pushHostSettings({ clearReadState: true, clearBrowserObservationCache: true })
   }
 

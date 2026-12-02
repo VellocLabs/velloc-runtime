@@ -1661,6 +1661,18 @@ describe('AgentRuntimeWorker — resume projectRoot restore', () => {
     expect('modelCatalogLoadEnded' in worker.getSnapshot()).toBe(false)
   })
 
+  it('worker.hostTransportChanged has the engine push its host settings again', async () => {
+    const worker = new AgentRuntimeWorker({ emit: () => {} })
+    const hostTransportChanged = vi.fn()
+    seedRuntime(worker, {
+      engine: { hostTransportChanged },
+      options: { hostMode: 'browser', commands: [] },
+      tools: [],
+    })
+    await worker.receiveFrame({ type: 'worker.hostTransportChanged' } as never)
+    expect(hostTransportChanged).toHaveBeenCalledTimes(1)
+  })
+
   it('worker.refreshModelCatalog keeps the existing catalog when the host returns null', async () => {
     const { worker, emitted, w } = makeWorkerWithCatalog(async () => null)
     await worker.receiveFrame({ type: 'worker.refreshModelCatalog' } as never)

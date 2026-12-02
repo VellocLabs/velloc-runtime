@@ -9,6 +9,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { ConversationEngine } from '../engine/conversationEngine'
+import { _resetBashCwdInterceptorForTests, interceptBashCd } from '../toolkit/builtin/glic/bashCwdInterceptor'
+import type { ToolCallContext } from '../toolkit/toolCallContext'
 import type { PlatformCapabilities } from '../runtime/interfaces/PlatformCapabilities'
 import type {
   ProcessUserInputParams,
@@ -27,6 +29,7 @@ import {
 } from '../runtime/testing/noopAdapters'
 
 type SettingsPush = {
+  cwd?: string
   browserObservationDiffOptIn?: boolean
   clearBrowserObservationCache?: boolean
   clearReadState?: boolean
@@ -63,6 +66,7 @@ class RecordingPlatformCapabilities extends NoopPlatformCapabilities {
     onStop: async () => ({ ok: true as const, stopped: false }),
     setAgentLoopSettings: async (params: SettingsPush) => {
       this.pushes.push({
+        ...(params.cwd !== '/workspace' ? { cwd: params.cwd } : {}),
         browserObservationDiffOptIn: params.browserObservationDiffOptIn,
         clearBrowserObservationCache: params.clearBrowserObservationCache,
         clearReadState: params.clearReadState,
@@ -135,6 +139,65 @@ describe('QueryEngine — browser observation cache invalidation (T0-c)', () => 
     expect(after.some(p => p.clearBrowserObservationCache === true && p.clearReadState === true)).toBe(
       true,
     )
+  })
+
+  it('a host port change pushes the opt-in and a cache clear to the new port', async () => {
+    const { engine, platformCapabilities } = makeEngine()
+    await turn(engine, 'u1')
+    const before = platformCapabilities.pushes.length
+    engine.hostTransportChanged()
+    await Promise.resolve()
+    expect(platformCapabilities.pushes.slice(before)).toEqual([
+      { browserObservationDiffOptIn: true, clearBrowserObservationCache: true, clearReadState: undefined },
+    ])
+  })
+
+  it('a host port change pushes the cwd a cd moved the session to, not the starting folder', async () => {
+    const { engine, platformCapabilities } = makeEngine()
+    await turn(engine, 'u1')
+    try {
+      await interceptBashCd(
+        { command: 'cd /workspace/packages/app' },
+        {
+          options: { cwd: '/workspace', sessionId: 'session-obs-cache' },
+          platformCapabilities,
+        } as unknown as ToolCallContext,
+        new DefaultRuntimeConfig(),
+      )
+      const before = platformCapabilities.pushes.length
+      engine.hostTransportChanged()
+      await Promise.resolve()
+      expect(platformCapabilities.pushes.slice(before)).toEqual([
+        expect.objectContaining({ cwd: '/workspace/packages/app', clearBrowserObservationCache: true }),
+      ])
+    } finally {
+      _resetBashCwdInterceptorForTests()
+    }
+  })
+
+  it('after /clear a host port change pushes the starting folder, not a cd from before it', async () => {
+    const { engine, platformCapabilities } = makeEngine()
+    await turn(engine, 'u1')
+    try {
+      await interceptBashCd(
+        { command: 'cd /workspace/packages/app' },
+        {
+          options: { cwd: '/workspace', sessionId: 'session-obs-cache' },
+          platformCapabilities,
+        } as unknown as ToolCallContext,
+        new DefaultRuntimeConfig(),
+      )
+      ;(engine as unknown as { ledger: { startOver(): void } }).ledger.startOver()
+      const before = platformCapabilities.pushes.length
+      engine.hostTransportChanged()
+      await Promise.resolve()
+      // The fake records cwd only when it differs from the starting folder.
+      expect(platformCapabilities.pushes.slice(before)).toEqual([
+        { browserObservationDiffOptIn: true, clearBrowserObservationCache: true, clearReadState: undefined },
+      ])
+    } finally {
+      _resetBashCwdInterceptorForTests()
+    }
   })
 
   it('a second engine over the same session id clears again (restore / fork)', async () => {
