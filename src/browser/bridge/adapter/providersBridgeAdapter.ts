@@ -149,8 +149,10 @@ export async function sealPersistedProviderApiKeys(ctx: {
   homeDir: string
   fs: RuntimeFs
   encryptSecret: SecretSealer | undefined
+  /** The user's settings as the caller read them; read here when absent. */
+  settings?: NexusSettingsV1
 }): Promise<Record<string, NexusProviderConfig>> {
-  const { settings } = await readUserLayer(ctx.homeDir, ctx.fs)
+  const settings = ctx.settings ?? (await readUserLayer(ctx.homeDir, ctx.fs)).settings
   const current = settings.providers?.configs ?? {}
   const { configs: sealed, changed } = await sealProviderApiKeys(
     current,

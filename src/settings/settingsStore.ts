@@ -176,7 +176,9 @@ export async function readLayer(
     return cloneLoadResult(cached)
   }
   const result = await readLayerFresh(source, ctx, fs)
-  if (!readFailedResults.has(result)) {
+  // A file that gave no content is asked again by the next read: nothing
+  // announces its repair.
+  if (!readFailedResults.has(result) && !result.failure) {
     memoLayerPut(source, path, result)
   }
   return cloneLoadResult(result)
@@ -229,7 +231,9 @@ export async function loadSettingsDoc(
     return cloneLoadResult(cached)
   }
   const result = await loadSettingsDocFresh(path, fs)
-  if (!readFailedResults.has(result)) {
+  // A file that gave no content is asked again by the next read: nothing
+  // announces its repair.
+  if (!readFailedResults.has(result) && !result.failure) {
     memoDocPut(path, result)
   }
   return cloneLoadResult(result)

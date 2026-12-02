@@ -10,7 +10,9 @@ import {
   processFs,
   type RuntimeFs,
 } from '../../utils/fs/runtimeFs'
-import { readUserLayer } from '../../settings/settingsStore'
+import { readLayerSettled } from '../../settings/settingsStore'
+import { SETTINGS_REREAD_CAP_MS } from '../../settings/settingsReadFailure'
+import type { NexusSettingsV1 } from '../../settings/settingsTypes'
 import {
   makeBridgeSecretSealer,
   sealPersistedProviderApiKeys,
@@ -448,12 +450,52 @@ export class ManagerBootServices {
     }
   }
 
+  /**
+   * The user's settings once their content is known, read on whichever host
+   * port is current. A file that has not answered yet is waited for; a file
+   * that cannot be read is traced once and read again at a steady pace until
+   * someone repairs it. There is no deadline: the caller acts on nothing
+   * until the file reads.
+   */
+  private async knownUserSettings(homeDir: string): Promise<NexusSettingsV1> {
+    let traced = false
+    for (;;) {
+      const result = await readLayerSettled(
+        'userSettings',
+        { homeDir },
+        this.createTransportResolvingFs(),
+      )
+      if (!result.failure) return result.settings
+      if (!traced) {
+        traced = true
+        this.host.trace('nexus_user_settings_unread', {
+          path: result.failure.path,
+          kind: result.failure.kind,
+          cause: result.failure.kind === 'permanent' ? result.failure.reason : result.failure.code,
+        })
+      }
+      await new Promise<void>(resolve => setTimeout(resolve, SETTINGS_REREAD_CAP_MS))
+    }
+  }
+
+  /**
+   * Contract: provider configuration reaches the host only from settings
+   * that were read. While the user's settings file is unreadable nothing is
+   * sealed, registered or published, so what the host holds (configs, keys,
+   * named secrets) stays as it is; the publish goes out once the file reads.
+   */
   private async publishProviderConfigsAtBoot(): Promise<void> {
-    const transport = this.host.getDirectBridgeTransport()
     const homeDir = this.host.getHomeDir()
-    if (!transport || !homeDir) {
+    if (!this.host.getDirectBridgeTransport() || !homeDir) {
       return
     }
+    await this.knownUserSettings(homeDir)
+    // The wait above can outlast the port it started on.
+    const attached = this.host.getDirectBridgeTransport()
+    if (!attached) {
+      return
+    }
+    let transport: DirectPortBridgeTransport = attached
     try {
       // First run: give a profile with no provider the keyless OpenCode Zen
       // free tier. Best-effort and once per profile; ahead of the load so
@@ -472,13 +514,16 @@ export class ManagerBootServices {
         }
         return hostListShowsProviderSetUp(res.result.providers ?? [])
       }).catch(() => {})
-      const { settings } = await readUserLayer(homeDir, this.getManagerFs())
+      // Read again: the seeding above may have written the file.
+      const settings = await this.knownUserSettings(homeDir)
+      transport = this.host.getDirectBridgeTransport() ?? transport
       const providers = settings.providers
       // Migration: seal any plaintext api key still on disk (a settings.json
       // from before sealing existed, or one edited by hand) BEFORE the
       // configs are published anywhere. No-op when every key is already
       // sealed, which is every boot after the first.
       const userConfigs = await sealPersistedProviderApiKeys({
+        settings,
         homeDir,
         fs: this.getManagerFs(),
         encryptSecret: makeBridgeSecretSealer(
@@ -585,7 +630,9 @@ export class ManagerBootServices {
         const registry = getRoutineRegistry()
         const homeDir = this.host.getHomeDir()
         if (registry && homeDir) {
-          const { settings } = await readUserLayer(homeDir, fs)
+          // An unread file says nothing about the mode: the routine stays
+          // as it is until the file reads.
+          const settings = await this.knownUserSettings(homeDir)
           await reconcileNightlyTidyCron({
             registry,
             mode: parseMemoryMaintenance(settings.memoryMaintenance),
