@@ -28,7 +28,7 @@ export type A2uiLiveBlocks = {
   feed(blockKey: string, body: string, closed: boolean): void
   /**
    * The stored block `body` for `surfaceId` arrived under `blockKey`: read
-   * what is left of it, once. The streaming row's key can differ from the
+   * what is left of it, once, and drop the live entry if it was this block's. The streaming row's key can differ from the
    * stored one, so a block is also found by its surface and what it read.
    */
   finish(blockKey: string, surfaceId: string, body: string): A2uiLiveFinish
@@ -40,7 +40,10 @@ export function liveMentionKey(blockKey: string): string {
   return `live:${blockKey}`
 }
 
+// A deleteSurface message never names the block's surface: a block that only
+// deletes draws nothing, and a live mention for it would revive the surface.
 function messageSurfaceId(message: unknown): string | null {
+  if ('deleteSurface' in ((message ?? {}) as object)) return null
   for (const value of Object.values((message ?? {}) as Record<string, unknown>)) {
     const id = (value as { surfaceId?: unknown } | null)?.surfaceId
     if (typeof id === 'string') return id
@@ -85,9 +88,11 @@ export function createA2uiLiveBlocks(openStream: () => A2uiBlockStream): A2uiLiv
   let snapshot: A2uiLiveSnapshot | null = null
   const listeners = new Set<() => void>()
 
-  const publish = (next: A2uiLiveSnapshot) => {
+  const publish = (next: A2uiLiveSnapshot | null) => {
+    if (snapshot === next) return
     if (
       snapshot &&
+      next &&
       snapshot.blockKey === next.blockKey &&
       snapshot.surfaceId === next.surfaceId &&
       snapshot.mentionKey === next.mentionKey
@@ -142,9 +147,15 @@ export function createA2uiLiveBlocks(openStream: () => A2uiBlockStream): A2uiLiv
       const full = readableText(body, true)
       const block =
         blocks.find(candidate => candidate.blockKey === blockKey && full.startsWith(candidate.fed)) ??
-        blocks.find(candidate => candidate.surfaceId === surfaceId && full.startsWith(candidate.fed))
+        blocks.find(
+          candidate =>
+            (candidate.surfaceId === surfaceId || blockSurfaceIds(candidate.fed).deletes.includes(surfaceId)) &&
+            full.startsWith(candidate.fed),
+        )
       if (!block) return { kind: 'not-streamed' }
       blocks.splice(blocks.indexOf(block), 1)
+      // The transcript now holds the block: a stale entry would revive its surface after a later delete.
+      if (snapshot?.blockKey === block.blockKey) publish(null)
       const rest = full.slice(block.fed.length)
       block.fed = full
       if (rest && !block.failed) read(block, rest)

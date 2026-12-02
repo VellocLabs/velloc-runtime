@@ -223,6 +223,58 @@ describe('live block finish', () => {
     expect(live.finish('m2:0', 'form', reset)).toEqual({ kind: 'not-streamed' })
   })
 
+  it('drops the live entry once its block is finished, so a later delete is not undone', () => {
+    const { live } = realLive()
+    live.feed('m:0', BODY, false)
+    live.feed('m:0', BODY, true)
+    expect(live.snapshot()?.surfaceId).toBe('form')
+    expect(live.finish('stored:0', 'form', BODY)).toEqual({ kind: 'drawn' })
+    expect(live.snapshot()).toBeNull()
+    const deleted = { latestMentionBySurface: new Map<string, string>(), deletedSurfaceIds: new Set(['form']) }
+    expect(withLiveMention(deleted, live.snapshot(), undefined)).toBe(deleted)
+  })
+
+  it('keeps the live entry of a newer block when an older one is finished', () => {
+    const { live } = realLive()
+    const other = BODY.replace('surface("form")', 'surface("other")')
+    live.feed('m:0', BODY, false)
+    live.feed('m:0', BODY, true)
+    live.feed('m2:0', other, false)
+    live.finish('stored:0', 'form', BODY)
+    expect(live.snapshot()?.blockKey).toBe('m2:0')
+  })
+
+  it('names no live surface for a block that only deletes one', () => {
+    const { live } = realLive()
+    live.feed('m:0', BODY, false)
+    live.feed('m:0', BODY, true)
+    expect(live.finish('m:0', 'form', BODY)).toEqual({ kind: 'drawn' })
+    live.feed('m2:0', 'deleteSurface("form")\n', false)
+    expect(live.snapshot()?.blockKey).toBe('m2:0')
+    expect(live.snapshot()?.surfaceId).toBeNull()
+  })
+
+  it('names the drawn surface, not the deleted one, for a block that deletes then draws', () => {
+    const { live } = realLive()
+    live.feed('m:0', BODY, false)
+    live.feed('m:0', BODY, true)
+    live.finish('m:0', 'form', BODY)
+    const swap = `deleteSurface("form")\n${BODY.replace('surface("form")', 'surface("other")')}`
+    live.feed('m2:0', swap, false)
+    expect(live.snapshot()?.surfaceId).toBe('other')
+  })
+
+  it('finds a block that deletes and redraws one surface by that surface before the redraw is read', () => {
+    const { live } = realLive()
+    live.feed('m:0', BODY, false)
+    live.feed('m:0', BODY, true)
+    live.finish('m:0', 'form', BODY)
+    const redraw = `deleteSurface("form")\n${BODY}`
+    live.feed('m2:0', 'deleteSurface("form")\nsurf', false)
+    expect(live.finish('stored:1', 'form', redraw)).toEqual({ kind: 'drawn' })
+    expect(live.finish('stored:1', 'form', redraw)).toEqual({ kind: 'not-streamed' })
+  })
+
   it('leaves a block it did not stream to the feeder', () => {
     const { live } = realLive()
     expect(live.finish('stored:0', 'form', BODY)).toEqual({ kind: 'not-streamed' })
