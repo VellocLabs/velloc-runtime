@@ -19,6 +19,7 @@ import { resetModelMaskingBoot } from '../models/masking/maskingBoot'
 import { compileMasking } from '../models/masking/maskingRules'
 import { maskPayload, PayloadMasker } from '../models/masking/maskPayload'
 import { wipeSettingsMemos } from '../settings/settingsStore'
+import { SETTINGS_REREAD_CAP_MS } from '../settings/settingsReadFailure'
 import { type RuntimeFs, installProcessFs, resetProcessFs } from '../utils/fs/runtimeFs'
 
 vi.mock('../mods/provider/providerModBoot', () => ({ bootProviderMods: async () => {} }))
@@ -101,6 +102,38 @@ describe('masking boot with flat storage', () => {
     services.onDirectTransportAttached(transport)
     services.onStorageReady()
     await flush()
+    expect(modelMasking.status().state).toBe('active')
+  })
+
+  it('a locked settings file is asked again until it answers: a stream waits and is not refused', async () => {
+    vi.useFakeTimers()
+    modelMasking.resetForTest()
+    const { fs } = memoryFs({ [SETTINGS_PATH]: JSON.stringify({ version: 1, modelMasking: { enabled: true, rules: RULES } }) })
+    let locked = true
+    const readFile = fs.readFile.bind(fs) as (...args: unknown[]) => Promise<unknown>
+    ;(fs as unknown as { readFile: (...args: unknown[]) => Promise<unknown> }).readFile = async (...args) => {
+      if (locked) throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' })
+      return readFile(...args)
+    }
+    const { services, transport } = rig({ resolveHome: async () => '/home/u', userHome: () => '/home/u' })
+    vi.spyOn(services, 'getManagerFs').mockReturnValue(fs)
+    services.onDirectTransportAttached(transport)
+    services.onStorageReady()
+    await flush()
+    let known = false
+    void modelMasking.whenKnown().then(() => {
+      known = true
+    })
+
+    await vi.advanceTimersByTimeAsync(10 * 60_000)
+    expect(known).toBe(false)
+    expect(modelMasking.status().state).toBe('unknown')
+    expect(modelMasking.status().lastError).toBeUndefined()
+
+    locked = false
+    await vi.advanceTimersByTimeAsync(SETTINGS_REREAD_CAP_MS)
+    await flush()
+    expect(known).toBe(true)
     expect(modelMasking.status().state).toBe('active')
   })
 
@@ -211,9 +244,22 @@ describe('the settings re-read', () => {
       return { enabled: false }
     })
     await vi.advanceTimersByTimeAsync(0)
+    // After a failed read a stream does not wait: it is refused.
+    let afterFailure = false
+    void modelMasking.whenKnown().then(() => {
+      afterFailure = true
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(afterFailure).toBe(true)
     expect(() => modelMasking.openStream()).toThrow()
     await vi.advanceTimersByTimeAsync(MASKING_READ_RETRY_MS)
     expect(modelMasking.status().state).toBe('off')
+    let afterSuccess = false
+    void modelMasking.whenKnown().then(() => {
+      afterSuccess = true
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(afterSuccess).toBe(true)
     expect(modelMasking.openStream()).toBeUndefined()
   })
 })
