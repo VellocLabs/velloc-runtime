@@ -103,6 +103,16 @@ describe('shell directory guard', () => {
     expect((await decide('bash -c "find / -name x"')).decision).toBe('ask')
   })
 
+  it("allows the agent's own readable state outside the project", async () => {
+    const tool = shellTool('Bash')
+    const context = contextFor(tool)
+    context.options.homeDir = 'C:\\Users\\me'
+    const tasks = 'C:\\Users\\me\\.velloc\\projects\\proj\\sess\\tasks'
+    expect(await decideToolPermission(tool, { command: `ls '${tasks}'` }, context)).toMatchObject({
+      decision: 'allow',
+    })
+  })
+
   it('allows an added working directory', async () => {
     expect(await decide('find /e/shared/data -name x', { extra: true })).toMatchObject({
       decision: 'allow',
