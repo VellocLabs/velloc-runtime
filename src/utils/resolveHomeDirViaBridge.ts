@@ -14,10 +14,28 @@ import { hostFacts } from '../browser/bridge/hostFacts'
 export async function resolveHomeDirViaBridge(
   transport: BrowserBridgeTransport | undefined,
 ): Promise<string | null> {
+  return (await lookUpHostHome(transport)).home
+}
+
+/**
+ * What a home lookup ended with. `answered` is false when no attempt got an
+ * answer from the host (the transport failed or ended first, or there was no
+ * transport): nothing is known about the home then.
+ */
+export type HostHomeLookup = { home: string | null; answered: boolean }
+
+/** Error codes the transport itself gives, as opposed to the host's answer. */
+const TRANSPORT_ENDED_CODES: ReadonlySet<string> = new Set(['transport_disposed', 'bridge_timeout'])
+
+/** {@link resolveHomeDirViaBridge}, saying also whether the host answered. */
+export async function lookUpHostHome(
+  transport: BrowserBridgeTransport | undefined,
+): Promise<HostHomeLookup> {
   const known = hostFacts().home
-  if (known) return known
-  if (!transport) return null
+  if (known) return { home: known, answered: true }
+  if (!transport) return { home: null, answered: false }
   const idPrefix = `home-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  let answered = false
   for (const attempt of ['uh', 'uh2']) {
     try {
       const response = await transport.request({
@@ -27,22 +45,23 @@ export async function resolveHomeDirViaBridge(
       })
       if (response.ok) {
         const home = response.result as unknown
-        return typeof home === 'string' && home.length > 0 ? home : null
+        return { home: typeof home === 'string' && home.length > 0 ? home : null, answered: true }
       }
+      if (!TRANSPORT_ENDED_CODES.has(response.error.code)) answered = true
     } catch {
       // Transport error — ask again.
     }
   }
-  return null
+  return { home: null, answered }
 }
 
-/** The probe still waiting on each transport; bounded callers join it rather than ask again. */
-const pendingProbes = new WeakMap<BrowserBridgeTransport, Promise<string | null>>()
+/** The probe still waiting on each transport; callers join it rather than ask again. */
+const pendingProbes = new WeakMap<BrowserBridgeTransport, Promise<HostHomeLookup>>()
 
-function sharedProbe(transport: BrowserBridgeTransport): Promise<string | null> {
+function sharedProbe(transport: BrowserBridgeTransport): Promise<HostHomeLookup> {
   const pending = pendingProbes.get(transport)
   if (pending) return pending
-  const probe = resolveHomeDirViaBridge(transport).finally(() => {
+  const probe = lookUpHostHome(transport).finally(() => {
     if (pendingProbes.get(transport) === probe) pendingProbes.delete(transport)
   })
   pendingProbes.set(transport, probe)
@@ -57,37 +76,14 @@ function sharedProbe(transport: BrowserBridgeTransport): Promise<string | null> 
 export function resolveHomeDirViaBridgeShared(
   transport: BrowserBridgeTransport | undefined,
 ): Promise<string | null> {
-  const known = hostFacts().home
-  if (known) return Promise.resolve(known)
-  return transport ? sharedProbe(transport) : Promise.resolve(null)
+  return lookUpHostHomeShared(transport).then(lookup => lookup.home)
 }
 
-/**
- * Boot-safe {@link resolveHomeDirViaBridge}: races the probe against a timeout
- * so boot cannot stall on a host that never answers. The timer is always
- * cleared; `timedOut: true` only when the timer actually wins. A caller that
- * gives up leaves the probe running, and the next bounded caller on the same
- * transport waits on that probe instead of adding another request.
- */
-export async function resolveHomeDirViaBridgeBounded(
+/** {@link resolveHomeDirViaBridgeShared}, saying also whether the host answered. */
+export function lookUpHostHomeShared(
   transport: BrowserBridgeTransport | undefined,
-  timeoutMs: number,
-): Promise<{ home: string | null; timedOut: boolean }> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<'timeout'>(resolve => {
-    timer = setTimeout(() => resolve('timeout'), timeoutMs)
-  })
-  try {
-    const known = hostFacts().home
-    if (known) return { home: known, timedOut: false }
-    const result = await Promise.race([
-      (transport ? sharedProbe(transport) : Promise.resolve(null)).then(home => ({ home }) as const),
-      timeout,
-    ])
-    return result === 'timeout'
-      ? { home: null, timedOut: true }
-      : { home: result.home, timedOut: false }
-  } finally {
-    if (timer !== undefined) clearTimeout(timer)
-  }
+): Promise<HostHomeLookup> {
+  const known = hostFacts().home
+  if (known) return Promise.resolve({ home: known, answered: true })
+  return transport ? sharedProbe(transport) : Promise.resolve({ home: null, answered: false })
 }

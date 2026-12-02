@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   DirectPortBridgeTransport,
   __test_only_getRouteTimeoutMs,
+  SLOW_HOST_REQUEST_NOTICE_MS,
 } from '../browser/bridge/DirectPortBridgeTransport'
 import type { BrowserBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
 import { startTraceCapture } from '../utils/debugLog'
@@ -513,5 +514,200 @@ describe('DirectPortBridgeTransport — a duplicate pending request id is refuse
 
     client.dispose()
     channel.port2.close()
+  })
+})
+
+describe('DirectPortBridgeTransport — a local host call has no deadline', () => {
+  beforeEach(() => {
+    startTraceCapture()
+    getWorkerLogBuffer().clear()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+    setWorkerLogCaptureSource('debug', false)
+    getWorkerLogBuffer().clear()
+  })
+
+  const TEN_MINUTES_MS = 600_000
+
+  function slowLogs(): string[] {
+    return getWorkerLogBuffer()
+      .drain()
+      .map(e => e.text)
+      .filter(m => m.includes('[bridge] slow request'))
+  }
+
+  /** A host that records each request and answers only when told to. */
+  function silentHost() {
+    const channel = new MessageChannel()
+    const requests: Array<{ id: string; route: unknown }> = []
+    channel.port2.addEventListener('message', (event: MessageEvent) => {
+      const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data
+      if (data?.direction === 'request') requests.push({ id: data.id, route: data.route })
+    })
+    channel.port2.start()
+    const received = async (count: number) => {
+      for (let turn = 0; turn < 200 && requests.length < count; turn += 1) {
+        await new Promise<void>(resolve => setImmediate(resolve))
+      }
+      expect(requests.length).toBe(count)
+    }
+    const answer = (index: number, result: unknown) => {
+      channel.port2.postMessage({
+        hostBridge: true,
+        direction: 'response',
+        id: requests[index]!.id,
+        route: requests[index]!.route,
+        ok: true,
+        result,
+      })
+    }
+    return { channel, requests, received, answer }
+  }
+
+  it('names no deadline for a route without a native one, and keeps the native ones', () => {
+    expect(__test_only_getRouteTimeoutMs(makeRoute('fs', 'cwd'), 0)).toBe(0)
+    expect(__test_only_getRouteTimeoutMs(makeRoute('exec', 'listShells'), 0)).toBe(0)
+    expect(__test_only_getRouteTimeoutMs(makeRoute('model', 'rawStreamRead'), 0)).toBe(100_000)
+    expect(__test_only_getRouteTimeoutMs(makeRoute('browser', 'click'), 0)).toBe(185_000)
+    expect(__test_only_getRouteTimeoutMs(makeRoute('network', 'streamOpen'), 0)).toBe(610_000)
+    expect(__test_only_getRouteTimeoutMs(makeRoute('network', 'httpGet'), 0, { url: 'u' })).toBe(70_000)
+  })
+
+  it('waits ten minutes for the answer, reports the wait once, and takes the late answer', async () => {
+    const host = silentHost()
+    const client = new DirectPortBridgeTransport({ port: host.channel.port1 })
+    const settled = vi.fn()
+    const pending = client.request({
+      id: 'slow-1',
+      route: makeRoute('fs', 'cwd'),
+      payload: {} as never,
+    })
+    void pending.then(settled)
+    await host.received(1)
+
+    await vi.advanceTimersByTimeAsync(SLOW_HOST_REQUEST_NOTICE_MS - 1)
+    expect(slowLogs()).toEqual([])
+    await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS)
+    expect(settled).not.toHaveBeenCalled()
+    const logs = slowLogs()
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toContain('fs/cwd')
+    expect(logs[0]).toContain('id=slow-1')
+
+    host.answer(0, '/late')
+    await expect(pending).resolves.toMatchObject({ id: 'slow-1', ok: true, result: '/late' })
+
+    client.dispose()
+    host.channel.port2.close()
+  })
+
+  it('reports nothing for a call answered in time', async () => {
+    const host = silentHost()
+    const client = new DirectPortBridgeTransport({ port: host.channel.port1 })
+    const pending = client.request({
+      id: 'quick-1',
+      route: makeRoute('fs', 'cwd'),
+      payload: {} as never,
+    })
+    await host.received(1)
+    host.answer(0, '/quick')
+    await expect(pending).resolves.toMatchObject({ ok: true })
+    await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS)
+    expect(slowLogs()).toEqual([])
+
+    client.dispose()
+    host.channel.port2.close()
+  })
+
+  it('ends a waiting call when the transport is disposed', async () => {
+    const host = silentHost()
+    const client = new DirectPortBridgeTransport({ port: host.channel.port1 })
+    const pending = client.request({
+      id: 'gone-1',
+      route: makeRoute('fs', 'cwd'),
+      payload: {} as never,
+    })
+    await host.received(1)
+    await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS)
+    client.dispose()
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { code: 'transport_disposed' } })
+    host.channel.port2.close()
+  })
+
+  it('ends a waiting call, and refuses later ones, when its port closes', async () => {
+    const host = silentHost()
+    const client = new DirectPortBridgeTransport({ port: host.channel.port1 })
+    const pending = client.request({
+      id: 'closed-1',
+      route: makeRoute('fs', 'cwd'),
+      payload: {} as never,
+    })
+    await host.received(1)
+    await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS)
+    host.channel.port2.close()
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { code: 'transport_disposed' } })
+    await expect(
+      client.request({ id: 'closed-2', route: makeRoute('fs', 'cwd'), payload: {} as never }),
+    ).resolves.toMatchObject({ ok: false, error: { code: 'transport_disposed' } })
+  })
+
+  it('waits for an answer\'s bytes with no deadline, traces the wait once, and ends when their port closes', async () => {
+    const host = silentHost()
+    const client = new DirectPortBridgeTransport({ port: host.channel.port1 })
+    const settled = vi.fn()
+    const pending = client.request({
+      id: 'bytes-1',
+      route: makeRoute('fs', 'readFileBytes'),
+      payload: { path: '/x' } as never,
+    })
+    void pending.then(settled)
+    await host.received(1)
+    // The answer arrives; its bytes, due on a separate port, do not.
+    const bytes = new MessageChannel()
+    host.channel.port2.postMessage(
+      {
+        hostBridge: true,
+        direction: 'response',
+        id: host.requests[0]!.id,
+        route: host.requests[0]!.route,
+        ok: true,
+        result: {},
+      },
+      [bytes.port2],
+    )
+    for (let turn = 0; turn < 20; turn += 1) await new Promise<void>(resolve => setImmediate(resolve))
+    await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS)
+    expect(settled).not.toHaveBeenCalled()
+    const logs = getWorkerLogBuffer()
+      .drain()
+      .map(e => e.text)
+      .filter(m => m.includes('[bridge] slow payload'))
+    expect(logs).toHaveLength(1)
+    expect(logs[0]).toContain('id=bytes-1')
+
+    bytes.port1.close()
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { code: 'bridge_binary_error' } })
+
+    client.dispose()
+    host.channel.port2.close()
+  })
+
+  it('still ends a route with a native deadline at that deadline', async () => {
+    const host = silentHost()
+    const client = new DirectPortBridgeTransport({ port: host.channel.port1 })
+    const pending = client.request({
+      id: 'net-1',
+      route: makeRoute('network', 'httpGet'),
+      payload: { url: 'https://example.test/' } as never,
+    })
+    await host.received(1)
+    await vi.advanceTimersByTimeAsync(70_000)
+    await expect(pending).resolves.toMatchObject({ ok: false, error: { code: 'bridge_timeout' } })
+    expect(slowLogs()).toEqual([])
+
+    client.dispose()
+    host.channel.port2.close()
   })
 })

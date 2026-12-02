@@ -181,8 +181,18 @@ type DirectPortEventEnvelope = {
 
 export type DirectPortBridgeTransportOptions = {
   port: MessagePort
+  /**
+   * Deadline for the routes that name none of their own. Default `0`: such a
+   * request waits for the host's answer or for the port to end.
+   */
   requestTimeoutMs?: number
 }
+
+/**
+ * How long a request with no deadline may go unanswered before it is
+ * reported, once. It decides nothing: the request keeps waiting.
+ */
+export const SLOW_HOST_REQUEST_NOTICE_MS = 10_000
 
 function getRoutePolicy<
   C extends BrowserBridgeCapability,
@@ -198,7 +208,8 @@ function getRoutePolicy<
   return capabilityPolicy?.[route.action] ?? DEFAULT_DIRECT_PORT_ROUTE_POLICY
 }
 
-// Per-capability bridge timeout overrides; unlisted routes use `this.requestTimeoutMs`.
+// Per-capability bridge deadlines, each above a native deadline. An unlisted
+// route is a local host call: it has no deadline unless the transport was given one.
 // `browser` sits just above the C++ per-action budget (180s + 5s) so C++ always
 // wins the race with a typed `tool_action_timeout` instead of a wedged actor.
 const ROUTE_CAPABILITY_TIMEOUT_OVERRIDES_MS: Partial<
@@ -395,9 +406,16 @@ function injectBinaryResult(
   } as BrowserBridgeResponse
 }
 
+/**
+ * The bytes the host posts on `port`. With `timeoutMs` 0 the read has no
+ * deadline: it ends on the bytes, on an invalid message, or when the port
+ * closes, and `onSlow` is called once if it is still waiting after
+ * `SLOW_HOST_REQUEST_NOTICE_MS`. The port is closed either way.
+ */
 function readBinaryMessage(
   port: MessagePort,
   timeoutMs: number,
+  onSlow?: () => void,
 ): Promise<Uint8Array> {
   return new Promise<Uint8Array>((resolve, reject) => {
     let settled = false
@@ -409,6 +427,7 @@ function readBinaryMessage(
       }
       port.removeEventListener('message', onMessage)
       port.removeEventListener('messageerror', onMessageError as EventListener)
+      port.removeEventListener('close', onClose)
       port.close()
     }
 
@@ -433,16 +452,28 @@ function readBinaryMessage(
       })
     }
 
+    const onClose = () => {
+      finish(() => {
+        reject(new Error('Binary bridge port closed before its payload arrived'))
+      })
+    }
+
     if (timeoutMs > 0) {
       timer = setTimeout(() => {
         finish(() => {
           reject(new Error(`Binary bridge port timed out after ${timeoutMs}ms`))
         })
       }, timeoutMs)
+    } else if (onSlow) {
+      timer = setTimeout(() => {
+        timer = null
+        onSlow()
+      }, SLOW_HOST_REQUEST_NOTICE_MS)
     }
 
     port.addEventListener('message', onMessage)
     port.addEventListener('messageerror', onMessageError as EventListener)
+    port.addEventListener('close', onClose)
     port.start()
   })
 }
@@ -486,18 +517,16 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   private disposed = false
   /** Takes no new calls; disposes itself once the pending ones settle. */
   private retired = false
-  private portClosed = false
 
   constructor(options: DirectPortBridgeTransportOptions) {
     this.port = options.port
-    this.requestTimeoutMs = options.requestTimeoutMs ?? 30_000
+    this.requestTimeoutMs = options.requestTimeoutMs ?? 0
     this.boundHandler = this.onMessage.bind(this)
     this.boundErrorHandler = this.onMessageError.bind(this)
+    // A closed port can answer nothing more: what is pending fails with
+    // `transport_disposed`, as does every later call.
     this.boundCloseHandler = () => {
-      this.portClosed = true
-      if (this.retired) {
-        this.dispose()
-      }
+      this.dispose()
     }
     this.port.addEventListener('message', this.boundHandler)
     this.port.addEventListener('messageerror', this.boundErrorHandler as EventListener)
@@ -559,6 +588,14 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
             },
           } as BrowserBridgeResponse<C, A>)
         }, effectiveTimeoutMs)
+      } else {
+        timer = setTimeout(() => {
+          traceLine(
+            `[bridge] slow request route=${formatBridgeRoute(request.route)} id=${request.id} — no answer for ` +
+              `${SLOW_HOST_REQUEST_NOTICE_MS / 1000}s; still waiting`,
+            { level: 'warn' },
+          )
+        }, SLOW_HOST_REQUEST_NOTICE_MS)
       }
 
       this.pending.set(request.id, {
@@ -620,10 +657,6 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
       return
     }
     this.retired = true
-    if (this.portClosed) {
-      this.dispose()
-      return
-    }
     for (const [id, entry] of this.pending) {
       if (!entry.connectionBound) {
         continue
@@ -806,7 +839,13 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
 
         try {
           // `readBinaryMessage` closes the port it read (or failed on) itself.
-          const bytes = await readBinaryMessage(port, this.requestTimeoutMs)
+          const bytes = await readBinaryMessage(port, this.requestTimeoutMs, () =>
+            traceLine(
+              `[bridge] slow payload route=${formatBridgeRoute(response.route)} id=${response.id} — no bytes for ` +
+                `${SLOW_HOST_REQUEST_NOTICE_MS / 1000}s; still waiting`,
+              { level: 'warn' },
+            ),
+          )
           current = injectBinaryResult(current, bytes, field)
         } catch (error) {
           pending.resolve({
@@ -872,7 +911,13 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
         }
         consumed.add(i)
         try {
-          payload[field] = await readBinaryMessage(port, this.requestTimeoutMs)
+          payload[field] = await readBinaryMessage(port, this.requestTimeoutMs, () =>
+            traceLine(
+              `[bridge] slow payload event=${formatBridgeRoute(envelope.route)} — no bytes for ` +
+                `${SLOW_HOST_REQUEST_NOTICE_MS / 1000}s; still waiting`,
+              { level: 'warn' },
+            ),
+          )
         } catch {
           payload[field] = new Uint8Array(0)
         }
@@ -896,6 +941,6 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   }
 
   private onMessageError(_event: MessageEvent): void {
-    // Ignore individual malformed messages; timeouts will fail the request.
+    // An individual malformed message is ignored; its request goes on waiting for a well-formed answer.
   }
 }

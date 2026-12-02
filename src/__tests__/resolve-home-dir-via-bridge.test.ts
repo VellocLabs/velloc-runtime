@@ -5,91 +5,10 @@ import type {
   BrowserBridgeTransport,
 } from '../browser/bridge/browserBridgeProtocol'
 import {
+  lookUpHostHome,
   resolveHomeDirViaBridge,
-  resolveHomeDirViaBridgeBounded,
   resolveHomeDirViaBridgeShared,
 } from '../utils/resolveHomeDirViaBridge'
-
-// A transport whose `fs.userHome` answers immediately with `home`.
-function fastTransport(home: string) {
-  return {
-    request: async () => ({ ok: true as const, result: home }),
-  } as unknown as Parameters<typeof resolveHomeDirViaBridgeBounded>[0]
-}
-
-// A transport that receives the request but NEVER answers (the web-deployment /
-// un-rebuilt-host case the timeout exists for).
-function hangingTransport() {
-  return {
-    request: () => new Promise(() => {}),
-  } as unknown as Parameters<typeof resolveHomeDirViaBridgeBounded>[0]
-}
-
-describe('resolveHomeDirViaBridgeBounded', () => {
-  it('resolves the host home dir and reports no timeout', async () => {
-    const result = await resolveHomeDirViaBridgeBounded(
-      fastTransport('/home/user'),
-      5_000,
-    )
-    expect(result).toEqual({ home: '/home/user', timedOut: false })
-  })
-
-  it('reports timedOut when the host never answers', async () => {
-    vi.useFakeTimers()
-    try {
-      const pending = resolveHomeDirViaBridgeBounded(hangingTransport(), 5_000)
-      await vi.advanceTimersByTimeAsync(5_000)
-      await expect(pending).resolves.toEqual({ home: null, timedOut: true })
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('leaves no pending timer after a fast resolve (no spurious late timeout)', async () => {
-    vi.useFakeTimers()
-    try {
-      const result = await resolveHomeDirViaBridgeBounded(
-        fastTransport('/home/user'),
-        5_000,
-      )
-      expect(result.timedOut).toBe(false)
-      expect(vi.getTimerCount()).toBe(0)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('a caller after a timeout joins the probe still waiting instead of asking again', async () => {
-    vi.useFakeTimers()
-    try {
-      let asked = 0
-      let answer: ((value: unknown) => void) | undefined
-      const transport = {
-        request: () => {
-          asked += 1
-          return new Promise(resolve => {
-            answer = resolve
-          })
-        },
-      } as unknown as Parameters<typeof resolveHomeDirViaBridgeBounded>[0]
-      const first = resolveHomeDirViaBridgeBounded(transport, 5_000)
-      await vi.advanceTimersByTimeAsync(5_000)
-      await expect(first).resolves.toEqual({ home: null, timedOut: true })
-      const second = resolveHomeDirViaBridgeBounded(transport, 5_000)
-      expect(asked).toBe(1)
-      answer?.({ ok: true, result: '/home/user' })
-      await expect(second).resolves.toEqual({ home: '/home/user', timedOut: false })
-      expect(asked).toBe(1)
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('null transport → no home, not a timeout', async () => {
-    const result = await resolveHomeDirViaBridgeBounded(undefined, 5_000)
-    expect(result).toEqual({ home: null, timedOut: false })
-  })
-})
 
 describe('resolveHomeDirViaBridgeShared', () => {
   it('waits for the host however long it takes, with one request for every caller', async () => {
@@ -237,5 +156,34 @@ describe('resolveHomeDirViaBridge', () => {
       client.dispose()
       channel.port2.close()
     }
+  })
+})
+
+describe('lookUpHostHome', () => {
+  const transportAnswering = (response: unknown) =>
+    ({ request: vi.fn(async () => response) }) as unknown as BrowserBridgeTransport
+
+  it('says the host answered when it names a home, names none, or refuses the question', async () => {
+    expect(await lookUpHostHome(transportAnswering({ ok: true, result: '/home/u' }))).toEqual({
+      home: '/home/u',
+      answered: true,
+    })
+    expect(await lookUpHostHome(transportAnswering({ ok: true, result: '' }))).toEqual({ home: null, answered: true })
+    expect(
+      await lookUpHostHome(transportAnswering({ ok: false, error: { code: 'NOT_IMPLEMENTED', message: 'no' } })),
+    ).toEqual({ home: null, answered: true })
+  })
+
+  it('says the host did not answer when the transport ended, threw, or is absent', async () => {
+    expect(
+      await lookUpHostHome(transportAnswering({ ok: false, error: { code: 'transport_disposed', message: 'gone' } })),
+    ).toEqual({ home: null, answered: false })
+    const throwing = {
+      request: vi.fn(async () => {
+        throw new Error('port closed')
+      }),
+    } as unknown as BrowserBridgeTransport
+    expect(await lookUpHostHome(throwing)).toEqual({ home: null, answered: false })
+    expect(await lookUpHostHome(undefined)).toEqual({ home: null, answered: false })
   })
 })

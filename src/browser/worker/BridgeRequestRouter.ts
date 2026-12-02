@@ -214,12 +214,23 @@ export class BridgeRequestRouter {
     this.attachTransport(port)
   }
 
-  /** The live window's port closed while a runtime host page's port was held: that one takes over now. */
+  /**
+   * The live window's port closed: a held runtime host page's port takes over now; with none held,
+   * there is no host port until the next one attaches.
+   */
   private liveWindowPortClosed(port: MessagePort): void {
     if (this.liveWindowPort !== port) return
     this.liveWindowPort = null
     const pending = this.pendingRuntimeHostPort
-    if (pending) this.adoptRuntimeHostPort(pending)
+    if (pending) {
+      this.adoptRuntimeHostPort(pending)
+      return
+    }
+    this.unsubscribeBroadcastEvents?.()
+    this.unsubscribeBroadcastEvents = null
+    this.directTransport?.dispose()
+    this.directTransport = null
+    this.host.onDirectTransportChanged(null)
   }
 
   private runtimeHostPortClosed(port: MessagePort): void {

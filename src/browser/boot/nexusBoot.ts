@@ -602,7 +602,7 @@ async function prepareNexusBoot(
   // (`session.applySelection` etc.) flow through it.
   const transport = new DirectPortBridgeTransport({
     port: pagePort,
-    requestTimeoutMs: options.requestTimeoutMs ?? 30_000,
+    requestTimeoutMs: options.requestTimeoutMs,
   })
 
   setHostE2eTestSurfaces(hostManifest?.e2eTestSurfaces === true)

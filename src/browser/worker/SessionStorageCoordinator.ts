@@ -27,7 +27,7 @@ import {
   getSessionMetaDbPath,
 } from '../../utils/conversationStoragePaths'
 import type { SessionMetaFile } from '../../sessions/sessionStore'
-import { resolveHomeDirViaBridgeBounded } from '../../utils/resolveHomeDirViaBridge'
+import { lookUpHostHomeShared, type HostHomeLookup } from '../../utils/resolveHomeDirViaBridge'
 import { joinRuntimePath } from '../../utils/runtimePaths'
 import {
   SUBAGENTS_DIR_NAME,
@@ -38,13 +38,11 @@ import { DEFAULT_TEMPLATE_TYPE } from './workerProtocol'
 import { isSubAgentSessionId, isTeammateSessionId } from './taskProjection'
 
 /**
- * Boot-blocking budget for the host home-dir probe. See
- * `resolveHostHomeDirOnce` — on a real host the bridge answers in
- * milliseconds; a host-less deployment pays this once, then the memo
- * short-circuits every later entry.
+ * How long callers may wait for storage before the wait is reported, once.
+ * It decides nothing: the wait goes on until storage is installed or its
+ * bring-up fails.
  */
-const HOST_HOME_DIR_TIMEOUT_MS = 5_000
-const STORAGE_READY_TIMEOUT_MS = HOST_HOME_DIR_TIMEOUT_MS + 1_000
+export const STORAGE_SLOW_NOTICE_MS = 10_000
 
 /** The narrow view of the Manager the coordinator needs. */
 export type SessionStorageCoordinatorHost = {
@@ -102,14 +100,12 @@ export class SessionStorageCoordinator {
   /** Host home dir (`~`) resolved once via the bridge; null ⇒ legacy cwd layout. */
   private homeDir: string | null = null
   /**
-   * Memo of the host home-dir probe, bound to the transport it asked. The probe
-   * resolves fast on a real host but HANGS when the host doesn't answer
-   * `fs.userHome` (the web deployment), where it costs the full boot-blocking
-   * timeout; storage bring-up on the same transport never re-pays that wait.
+   * Memo of the host home-dir probe, bound to the transport it asked, so
+   * storage bring-up on one transport asks once.
    */
   private hostHomeDirProbe?: {
     transport: BrowserBridgeTransport
-    probe: Promise<string | null>
+    probe: Promise<HostHomeLookup>
   }
   /** The home the host named, whatever storage layout boot settled on. */
   private hostHome: string | null = null
@@ -119,12 +115,13 @@ export class SessionStorageCoordinator {
     resolve(): void
     reject(error: unknown): void
   }>()
-  private storageReadyTimeout: ReturnType<typeof setTimeout> | null = null
+  private storageSlowNotice: ReturnType<typeof setTimeout> | null = null
+  /** The current wait has been reported; cleared when its callers settle. */
+  private storageSlowNoticed = false
   private storagePath: string | null = null
   /** Last requested path, retained when init arrives before the direct port. */
   private requestedStoragePath: string | null = null
   private storageGeneration = 0
-  private storageFallbackCommitted = false
   private establishedStorageMode: 'grouped' | 'flat' | null = null
   /**
    * The grouped routing map, kept across transports under one home: a live
@@ -165,7 +162,7 @@ export class SessionStorageCoordinator {
     const transport = this.host.getDirectBridgeTransport()
     if (!transport) return null
     const probe = this.resolveHostHomeDirOnce(transport)
-    const home = await probe
+    const { home } = await probe
     if (home) return home
     if (this.hostHomeDirProbe?.probe === probe) this.hostHomeDirProbe = undefined
     return null
@@ -179,20 +176,20 @@ export class SessionStorageCoordinator {
    * Bring up the session-transcript storage. Async because the home-anchored
    * layout needs the host home dir (a bridge round-trip). Callers remain parked
    * across direct-transport attachment/replacement until the latest generation
-   * has installed usable storage.
+   * has installed usable storage or its bring-up has failed; no clock ends
+   * the wait.
    */
   ensureStorage(path: string | null): Promise<void> {
     if (path) {
       this.requestedStoragePath = path
     }
     const requestedPath = path ?? this.requestedStoragePath
-    if (this.storageFallbackCommitted) return Promise.resolve()
     if (this.storage) return Promise.resolve()
     if (!requestedPath) return Promise.resolve()
     const readiness = new Promise<void>((resolve, reject) => {
       this.storageReadyWaiters.add({ resolve, reject })
     })
-    this.armStorageReadyTimeout()
+    this.armStorageSlowNotice()
     this.startStorageInitialization()
     return readiness
   }
@@ -203,13 +200,6 @@ export class SessionStorageCoordinator {
     if (!path) {
       return Promise.resolve()
     }
-    // A committed initial fallback is recoverable: the mode latched to
-    // 'flat' at commit, so a late healthy attach rebuilds the SAME layout
-    // the no-storage window's workers wrote to and un-gates the
-    // post-storage boot chain. Permanence-of-nothing orphaned those
-    // transcripts and left enumeration/routines/publishers dead for the
-    // realm's lifetime.
-    this.storageFallbackCommitted = false
     this.invalidateTransportBoundStorage()
     return this.ensureStorage(path)
   }
@@ -225,14 +215,9 @@ export class SessionStorageCoordinator {
     this.groupedStorage = null
     this.ensureStoragePromise = null
     this.hostHomeDirProbe = undefined
-    this.armStorageReadyTimeout(true)
   }
 
   private startStorageInitialization(): void {
-    if (this.storageFallbackCommitted) {
-      this.resolveStorageReadyWaiters()
-      return
-    }
     if (this.storage) {
       this.resolveStorageReadyWaiters()
       return
@@ -269,7 +254,7 @@ export class SessionStorageCoordinator {
   }
 
   private resolveStorageReadyWaiters(): void {
-    this.clearStorageReadyTimeout()
+    this.clearStorageSlowNotice()
     const waiters = [...this.storageReadyWaiters]
     this.storageReadyWaiters.clear()
     for (const waiter of waiters) {
@@ -278,7 +263,7 @@ export class SessionStorageCoordinator {
   }
 
   private rejectStorageReadyWaiters(error: unknown): void {
-    this.clearStorageReadyTimeout()
+    this.clearStorageSlowNotice()
     const waiters = [...this.storageReadyWaiters]
     this.storageReadyWaiters.clear()
     for (const waiter of waiters) {
@@ -286,68 +271,49 @@ export class SessionStorageCoordinator {
     }
   }
 
-  private armStorageReadyTimeout(force = false): void {
-    if (this.storageReadyTimeout !== null && !force) {
-      return
-    }
-    this.clearStorageReadyTimeout()
-    if (this.storageReadyWaiters.size === 0) {
-      return
-    }
-    const generation = this.storageGeneration
-    this.storageReadyTimeout = setTimeout(() => {
-      if (generation === this.storageGeneration) {
-        this.handleStorageReadyTimeout()
-      }
-    }, STORAGE_READY_TIMEOUT_MS)
+  private armStorageSlowNotice(): void {
+    if (this.storageSlowNotice !== null || this.storageSlowNoticed) return
+    this.storageSlowNotice = setTimeout(() => {
+      this.storageSlowNotice = null
+      if (this.storageReadyWaiters.size === 0) return
+      this.storageSlowNoticed = true
+      // eslint-disable-next-line no-console
+      console.warn(
+        `[nexus] session storage is not ready after ${STORAGE_SLOW_NOTICE_MS / 1000}s ` +
+          `(${this.host.getDirectBridgeTransport() ? 'the host has not answered' : 'no host port yet'}); still waiting`,
+      )
+    }, STORAGE_SLOW_NOTICE_MS)
   }
 
-  private clearStorageReadyTimeout(): void {
-    if (this.storageReadyTimeout !== null) {
-      clearTimeout(this.storageReadyTimeout)
-      this.storageReadyTimeout = null
+  private clearStorageSlowNotice(): void {
+    this.storageSlowNoticed = false
+    if (this.storageSlowNotice !== null) {
+      clearTimeout(this.storageSlowNotice)
+      this.storageSlowNotice = null
     }
-  }
-
-  private handleStorageReadyTimeout(): void {
-    // Initial-boot fallback commits FLAT, not "nothing": mode selection
-    // stays sticky (a late attach must not migrate the window's workers
-    // into grouped storage) while remaining recoverable — a later attach
-    // rebuilds flat via handleDirectTransportAttached. Boot proceeds now;
-    // later inits short-circuit on `storageFallbackCommitted`.
-    if (this.establishedStorageMode === null) {
-      this.establishedStorageMode = 'flat'
-      this.storageFallbackCommitted = true
-      this.storageGeneration += 1
-      this.ensureStoragePromise = null
-      this.resolveStorageReadyWaiters()
-      return
-    }
-    // Once a concrete layout is established, never let a replacement timeout
-    // boot new workers through a different path. Fail current waiters so their
-    // callers can retry after a later direct attach.
-    this.storageGeneration += 1
-    this.ensureStoragePromise = null
-    this.rejectStorageReadyWaiters(
-      new Error('Timed out rebuilding established session storage.'),
-    )
   }
 
   private async initStorage(path: string, generation: number): Promise<void> {
     const transport = this.host.getDirectBridgeTransport()
     if (!transport) return
 
-    // Home dir from the host (the worker env is empty in production): grouped layout on success, flat
-    // cwd layout otherwise. Bounded by a timeout so `worker.init` always completes; skipped in flat mode.
-    const homeDir =
+    // Home dir from the host (the worker env is empty in production): grouped layout when the host
+    // names one, flat cwd layout when it answers with none. Skipped in flat mode.
+    const lookup: HostHomeLookup =
       this.establishedStorageMode === 'flat'
-        ? null
+        ? { home: null, answered: true }
         : await this.resolveHostHomeDirOnce(transport)
+    const homeDir = lookup.home
     // The layout latches below; a later home question asks the host afresh.
     if (!homeDir && this.hostHomeDirProbe?.transport === transport) {
       this.hostHomeDirProbe = undefined
     }
     if (generation !== this.storageGeneration) {
+      return
+    }
+    // The port ended before the host answered: nothing is known about the
+    // home, so no layout is chosen. Callers stay parked for the next port.
+    if (!lookup.answered) {
       return
     }
     if (this.establishedStorageMode === 'grouped' && !homeDir) {
@@ -415,33 +381,21 @@ export class SessionStorageCoordinator {
   }
 
   /**
-   * Resolve the host home dir ONCE per worker, racing a boot-blocking timeout.
-   * On a real host this returns in milliseconds; when the host never answers
-   * `fs.userHome` (the web deployment) it resolves to null after the timeout and
-   * warns once per probe. Memoized per transport so re-entry never re-pays the
-   * wait, and an answer lost with a replaced port is never this port's answer.
+   * The host home dir, asked once per transport: the home handed over at
+   * creation, else the host's answer, however long it takes. No home when the
+   * host answers with none, or (`answered: false`) when its port ends first.
+   * Memoized per transport, so an answer lost with a replaced port is never
+   * this port's answer.
    */
   private resolveHostHomeDirOnce(
     transport: BrowserBridgeTransport,
-  ): Promise<string | null> {
+  ): Promise<HostHomeLookup> {
     if (this.hostHomeDirProbe?.transport === transport) {
       return this.hostHomeDirProbe.probe
     }
-    const probe = resolveHomeDirViaBridgeBounded(
-      transport,
-      HOST_HOME_DIR_TIMEOUT_MS,
-    ).then(({ home, timedOut }) => {
-      if (timedOut) {
-        // eslint-disable-next-line no-console
-        console.warn(
-          '[nexus] resolveHomeDirViaBridge timed out after ' +
-            `${HOST_HOME_DIR_TIMEOUT_MS / 1000}s — the host did not answer; ` +
-            'falling back to the legacy cwd layout so boot can complete ' +
-            '(worker.ready is emitted regardless).',
-        )
-      }
-      if (home) this.hostHome = home
-      return home
+    const probe = lookUpHostHomeShared(transport).then(lookup => {
+      if (lookup.home) this.hostHome = lookup.home
+      return lookup
     })
     this.hostHomeDirProbe = { transport, probe }
     return probe

@@ -12,7 +12,7 @@ import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import { probeHostShells, type TerminalHost } from '../terminal/TerminalService'
 import {
   resolveHomeDirViaBridge,
-  resolveHomeDirViaBridgeBounded,
+  resolveHomeDirViaBridgeShared,
 } from '../utils/resolveHomeDirViaBridge'
 import { resolveRuntimeCwd } from '../utils/resolveRuntimeCwd'
 import { createBrowserFsOperations } from '../utils/BrowserFsOperations'
@@ -145,7 +145,7 @@ describe('home', () => {
     const { transport, asked } = recordingTransport(() => ({ ok: true, result: '/elsewhere' }))
     expect(await resolveHomeDirViaBridge(transport)).toBe('/home/u')
     expect(await resolveHomeDirViaBridge(undefined)).toBe('/home/u')
-    expect(await resolveHomeDirViaBridgeBounded(transport, 5_000)).toEqual({ home: '/home/u', timedOut: false })
+    expect(await resolveHomeDirViaBridgeShared(transport)).toBe('/home/u')
     expect(asked).toEqual([])
   })
 

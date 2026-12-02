@@ -1,16 +1,18 @@
 /**
- * SessionStorageCoordinator readiness: a boot timeout with no transport commits a sticky flat fallback; a late
- * healthy attach rebuilds flat storage and fires onStorageReady; a stale generation cannot settle a successor's
- * waiters; a replacement keeps the mode, and its timeout rejects waiters.
+ * SessionStorageCoordinator readiness: callers wait for the host port and the host's home answer however long
+ * they take, and the wait is reported once; the layout follows the host's answer; a stale generation cannot
+ * settle a successor's waiters; a replacement keeps the mode and waits for the next port.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { SessionStorageCoordinator } from '../browser/worker/SessionStorageCoordinator'
+import {
+  SessionStorageCoordinator,
+  STORAGE_SLOW_NOTICE_MS,
+} from '../browser/worker/SessionStorageCoordinator'
 
-const READY_TIMEOUT_MS = 6_500 // > STORAGE_READY_TIMEOUT_MS (6s)
+const TEN_MINUTES_MS = 600_000
 
 type CoordinatorInternals = {
   establishedStorageMode: 'grouped' | 'flat' | null
-  storageFallbackCommitted: boolean
   storage: unknown
   initStorage: (path: string, generation: number) => Promise<void>
 }
@@ -35,7 +37,7 @@ async function flushMicrotasks(): Promise<void> {
   await Promise.resolve()
 }
 
-describe('SessionStorageCoordinator — readiness fallback (transport-less boot)', () => {
+describe('SessionStorageCoordinator — readiness waits on the host', () => {
   beforeEach(() => {
     vi.useFakeTimers()
   })
@@ -43,58 +45,89 @@ describe('SessionStorageCoordinator — readiness fallback (transport-less boot)
     vi.useRealTimers()
   })
 
-  it('initial timeout with no transport commits a FLAT fallback and later calls short-circuit', async () => {
-    const { coordinator, internals } = makeCoordinator({
-      getTransport: () => null,
-    })
-    let settled = false
-    const first = coordinator.ensureStorage('/base').then(() => {
-      settled = true
-    })
-    await flushMicrotasks()
-    // No transport → the waiter parks until the bounded timeout.
-    expect(settled).toBe(false)
+  /** A host whose `fs.userHome` answers only when the test says so. */
+  function heldHomeTransport() {
+    const answers: Array<(value: unknown) => void> = []
+    const transport = {
+      request: vi.fn(() => new Promise(resolve => answers.push(resolve))),
+    }
+    return { transport, answers }
+  }
 
-    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS)
-    await first
-    expect(settled).toBe(true)
-    expect(internals.establishedStorageMode).toBe('flat')
-    expect(internals.storageFallbackCommitted).toBe(true)
-    expect(coordinator.getStorage()).toBeNull()
+  it('with no host port, callers wait ten minutes, the wait is reported once, and the port settles them', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      let transport: unknown = null
+      const onStorageReady = vi.fn()
+      const { coordinator, internals } = makeCoordinator({
+        getTransport: () => transport,
+        onStorageReady,
+      })
+      let settled = false
+      const first = coordinator.ensureStorage('/base').then(() => {
+        settled = true
+      })
+      await vi.advanceTimersByTimeAsync(STORAGE_SLOW_NOTICE_MS - 1)
+      expect(warn).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS)
+      // A caller that joins the same wait later does not have it reported again.
+      const second = coordinator.ensureStorage('/base')
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS)
+      expect(settled).toBe(false)
+      expect(internals.establishedStorageMode).toBeNull()
+      expect(coordinator.getStorage()).toBeNull()
+      expect(onStorageReady).not.toHaveBeenCalled()
+      const notices = warn.mock.calls.filter(call => String(call[0]).includes('session storage is not ready'))
+      expect(notices).toHaveLength(1)
+      expect(String(notices[0]![0])).toContain('no host port yet')
 
-    // Later inits are instant — no waiter, no timer.
-    let secondSettled = false
-    void coordinator.ensureStorage('/base').then(() => {
-      secondSettled = true
-    })
-    await flushMicrotasks()
-    expect(secondSettled).toBe(true)
+      // The port arrives; this host names no home, so the layout is the flat one.
+      transport = { request: async () => ({ ok: false, error: { code: 'NOT_IMPLEMENTED', message: 'no home' } }) }
+      await coordinator.handleDirectTransportAttached()
+      await first
+      await second
+      expect(settled).toBe(true)
+      expect(internals.establishedStorageMode).toBe('flat')
+      expect(coordinator.getStorage()).not.toBeNull()
+      expect(coordinator.getGroupedStorage()).toBeNull()
+      expect(coordinator.storageRoot()).toBe('/base')
+      expect(onStorageReady).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 
-  it('a late healthy attach after the fallback rebuilds FLAT storage and fires onStorageReady', async () => {
-    let transport: unknown = null
-    const onStorageReady = vi.fn()
-    const { coordinator, internals } = makeCoordinator({
-      getTransport: () => transport,
-      onStorageReady,
-    })
-    const first = coordinator.ensureStorage('/base')
-    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS)
-    await first
-    expect(internals.storageFallbackCommitted).toBe(true)
-    expect(onStorageReady).not.toHaveBeenCalled()
+  it('a host that names the home after ten minutes still gets the home layout', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { transport, answers } = heldHomeTransport()
+      const onStorageReady = vi.fn()
+      const { coordinator, internals } = makeCoordinator({
+        getTransport: () => transport,
+        onStorageReady,
+      })
+      let settled = false
+      const first = coordinator.ensureStorage('/base').then(() => {
+        settled = true
+      })
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS)
+      expect(settled).toBe(false)
+      expect(internals.establishedStorageMode).toBeNull()
+      expect(transport.request).toHaveBeenCalledTimes(1)
+      const notices = warn.mock.calls.filter(call => String(call[0]).includes('session storage is not ready'))
+      expect(notices).toHaveLength(1)
+      expect(String(notices[0]![0])).toContain('the host has not answered')
 
-    // The direct port arrives late but healthy. Established-flat rebuilds
-    // skip the home-dir probe, so no bridge round-trip is needed.
-    transport = {}
-    await coordinator.handleDirectTransportAttached()
-
-    expect(coordinator.getStorage()).not.toBeNull()
-    expect(coordinator.getGroupedStorage()).toBeNull()
-    expect(internals.establishedStorageMode).toBe('flat')
-    expect(internals.storageFallbackCommitted).toBe(false)
-    expect(coordinator.storageRoot()).toBe('/base')
-    expect(onStorageReady).toHaveBeenCalledTimes(1)
+      answers[0]!({ ok: true, result: '/home/late' })
+      await first
+      expect(settled).toBe(true)
+      expect(internals.establishedStorageMode).toBe('grouped')
+      expect(coordinator.getGroupedStorage()).not.toBeNull()
+      expect(await coordinator.resolveHomeDir()).toBe('/home/late')
+      expect(onStorageReady).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it("a stale attempt's completion cannot resolve or reject the successor generation's waiters", async () => {
@@ -170,23 +203,67 @@ describe('SessionStorageCoordinator — readiness fallback (transport-less boot)
     expect(coordinator.getStorage()).not.toBeNull()
   })
 
-  it('an established-mode replacement timeout REJECTS waiters so callers can retry after a later attach', async () => {
+  it('a home lookup ended by its port chooses no layout; the next port\'s answer decides', async () => {
+    const dead = {
+      request: vi.fn(async () => ({ ok: false, error: { code: 'transport_disposed', message: 'port closed' } })),
+    }
+    let transport: unknown = dead
+    const onStorageReady = vi.fn()
     const { coordinator, internals } = makeCoordinator({
-      getTransport: () => null,
+      getTransport: () => transport,
+      onStorageReady,
     })
-    internals.establishedStorageMode = 'grouped'
+    let settled = false
+    const first = coordinator.ensureStorage('/base').then(() => {
+      settled = true
+    })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(dead.request).toHaveBeenCalled()
+    expect(settled).toBe(false)
+    expect(internals.establishedStorageMode).toBeNull()
+    expect(coordinator.getStorage()).toBeNull()
+    expect(onStorageReady).not.toHaveBeenCalled()
 
-    const parked = coordinator.ensureStorage('/base')
-    // Attach the rejection handler BEFORE the timer fires — the reject
-    // happens inside the advance, and a handler-less rejection is
-    // reported as an unhandled error even if asserted later.
-    const expectation = expect(parked).rejects.toThrow(
-      /Timed out rebuilding established session storage/,
-    )
-    await vi.advanceTimersByTimeAsync(READY_TIMEOUT_MS)
-    await expectation
-    // The established layout is never abandoned for a different one.
+    transport = { request: async () => ({ ok: true, result: '/home/user' }) }
+    await coordinator.handleDirectTransportAttached()
+    await first
+    expect(settled).toBe(true)
     expect(internals.establishedStorageMode).toBe('grouped')
-    expect(internals.storageFallbackCommitted).toBe(false)
+    expect(coordinator.getGroupedStorage()).not.toBeNull()
+    expect(onStorageReady).toHaveBeenCalledTimes(1)
+  })
+
+  it('a rebuild of an established layout waits for the next port instead of failing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      let transport: unknown = null
+      const { coordinator, internals } = makeCoordinator({
+        getTransport: () => transport,
+      })
+      internals.establishedStorageMode = 'grouped'
+
+      let outcome: 'pending' | 'resolved' | 'rejected' = 'pending'
+      const parked = coordinator.ensureStorage('/base').then(
+        () => {
+          outcome = 'resolved'
+        },
+        () => {
+          outcome = 'rejected'
+        },
+      )
+      await vi.advanceTimersByTimeAsync(TEN_MINUTES_MS)
+      expect(outcome).toBe('pending')
+      expect(internals.establishedStorageMode).toBe('grouped')
+
+      transport = { request: async () => ({ ok: true, result: '/home/user' }) }
+      await coordinator.handleDirectTransportAttached()
+      await parked
+      expect(outcome).toBe('resolved')
+      // The established layout is never abandoned for a different one.
+      expect(internals.establishedStorageMode).toBe('grouped')
+      expect(coordinator.getGroupedStorage()).not.toBeNull()
+    } finally {
+      warn.mockRestore()
+    }
   })
 })
