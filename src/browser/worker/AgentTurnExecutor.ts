@@ -33,14 +33,10 @@ import {
 import { withTranscriptLines } from './transcriptLineStamp'
 
 /**
- * Max time the FIRST submit of a fresh session will wait for the Phase-2 model
- * catalog fetch before falling through and submitting on the engine's default
- * ('inherit') model. The catalog normally lands in ~2-3s; this cap exists so a
- * catalog fetch that never resolves (see submitMessage's modelGate comment)
- * can't wedge the first turn indefinitely. Comfortably above the cold-boot
- * catalog time and well under the harness's per-attempt submit window.
+ * How long a first submit waits for the model catalog before it says so in the
+ * debug log. The wait itself goes on.
  */
-const MODEL_INIT_SUBMIT_GRACE_MS = 3_000
+const MODEL_INIT_WAIT_NOTICE_MS = 5_000
 
 /**
  * Contract: the worker state a submission reads and writes. The worker owns
@@ -73,6 +69,36 @@ export interface AgentTurnExecutorHost {
  */
 export class AgentTurnExecutor {
   constructor(private readonly worker: AgentTurnExecutorHost) {}
+
+  /**
+   * Waits until the model catalog has loaded (or failed to) or a selection
+   * has landed on the engine, or until the turn is cut short. No clock ends
+   * the wait; past `MODEL_INIT_WAIT_NOTICE_MS` it is reported once in the
+   * debug log.
+   */
+  private waitForModelInit(modelInit: Promise<void>): Promise<'ready' | 'cut'> {
+    if (this.worker.turns.isStopping()) return Promise.resolve('cut')
+    return new Promise(resolve => {
+      const notice = setTimeout(() => {
+        this.worker.emit({
+          type: 'worker.debugLog',
+          payload: {
+            level: 'warn',
+            message: 'the first submit is still waiting for the model catalog',
+          },
+        })
+      }, MODEL_INIT_WAIT_NOTICE_MS)
+      const end = (how: 'ready' | 'cut'): void => {
+        clearTimeout(notice)
+        forgetCut()
+        forgetSelection()
+        resolve(how)
+      }
+      const forgetCut = this.worker.turns.onTurnCut(() => end('cut'))
+      const forgetSelection = this.worker.scopeModels.onEngineSelection(() => end('ready'))
+      void modelInit.catch(() => {}).then(() => end('ready'))
+    })
+  }
 
   async executeSubmit(
     message: Extract<AgentWorkerInboundMessage, { type: 'worker.submitMessage' }>,
@@ -145,22 +171,17 @@ export class AgentTurnExecutor {
      *  been sent the transcript as it stands (or before it was read). */
     let conversationEpochAtStart: number | undefined | null = null
     try {
-      // Phase-2 catch-up: bounded grace window for catalog fetch so the first
-      // turn goes out on the catalog-resolved model. Bounded because the fetch
-      // can hang under some host/transport conditions. Inside the try:
-      // everything after `executingTurn = true` must reach the finally
-      // that clears it — a rejection escaping here would wedge every later
-      // turn on the worker_busy guard. The `.catch` keeps the turn itself
-      // alive too: a failed background reconcile means "proceed on the
-      // Phase-1/fallback selection", not "fail the turn".
+      // The first turn goes out on the model the catalog resolves, so it waits
+      // for the catalog; the turn already shows as running and Stop ends the
+      // wait. Inside the try: everything after `executingTurn = true` must
+      // reach the finally that clears it. A catalog that failed to load is
+      // not a turn error: the turn goes on with the selection it has.
       const modelInitPromise = this.worker.scopeModels.getInitPromise()
       if (!this.worker.scopeModels.getHasEngineSelection() && modelInitPromise) {
-        await Promise.race([
-          modelInitPromise.catch(() => {}),
-          new Promise<void>((resolve) =>
-            setTimeout(resolve, MODEL_INIT_SUBMIT_GRACE_MS),
-          ),
-        ])
+        const ended = await this.waitForModelInit(modelInitPromise)
+        if (ended === 'cut') {
+          return { status: 'aborted', reason: 'user_interrupted' }
+        }
       }
 
       // A session opened before a settings.json edit (an empty session handed

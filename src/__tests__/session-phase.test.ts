@@ -230,7 +230,7 @@ describe('Turn dispatch busy window', () => {
       'user',
     )
     expect(dispatched).toBe(1)
-    // The dequeue→first-stream window (waitForInit, catalog grace) counts
+    // The dequeue→first-stream window (waitForInit, the catalog wait) counts
     // as busy: the composer gate holds, task delivery won't flush, and…
     expect(c.isBusy()).toBe(true)
     // …Stop is effective (beginStopping requires isBusy).

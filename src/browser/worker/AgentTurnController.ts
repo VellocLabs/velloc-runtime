@@ -172,6 +172,7 @@ export class AgentTurnController {
   private streamActive = false
   private submitting = false
   private stopping = false
+  private readonly turnCutListeners = new Set<() => void>()
 
   private queue: QueuedTurn[] = []
   private nextSequence = 0
@@ -358,7 +359,26 @@ export class AgentTurnController {
   beginStopping(): boolean {
     if (!this.isBusy() || this.stopping) return false
     this.stopping = true
+    this.notifyTurnCut()
     return true
+  }
+
+  /**
+   * Calls `listener` once when the running turn is cut short: a stop begins,
+   * or the turn state is cleared. Returns the listener's removal, which a
+   * waiter that ended another way must call.
+   */
+  onTurnCut(listener: () => void): () => void {
+    this.turnCutListeners.add(listener)
+    return () => {
+      this.turnCutListeners.delete(listener)
+    }
+  }
+
+  private notifyTurnCut(): void {
+    const listeners = [...this.turnCutListeners]
+    this.turnCutListeners.clear()
+    for (const listener of listeners) listener()
   }
 
   finishStopping(): void {
@@ -579,8 +599,8 @@ export class AgentTurnController {
     this.submitting = true
     this.activeTurn = next!
     // The turn counts as BUSY from dequeue, not from its first
-    // stream event. executeSubmit's pre-stream setup (waitForInit, model
-    // catalog grace, storage reads) previously ran with phase=idle, so the
+    // stream event. executeSubmit's pre-stream setup (waitForInit, the model
+    // catalog wait, storage reads) previously ran with phase=idle, so the
     // composer gate re-enabled, Stop no-opped (`beginStopping` requires
     // isBusy), and task delivery / mailbox drains read the session as free.
     // Reusing the `streaming` sub-state keeps the wire phase shape frozen
@@ -955,6 +975,7 @@ export class AgentTurnController {
       this.injectEntries = []
       this.options.onInjectMessagesChanged?.([])
     }
+    this.notifyTurnCut()
   }
 
   dispose(): void {

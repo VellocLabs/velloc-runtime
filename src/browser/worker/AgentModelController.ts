@@ -94,6 +94,7 @@ export interface AgentModelControllerHost {
 export class AgentModelController {
   private catalog: BrowserLlmCatalog | null = null
   private initPromise: Promise<void> | null = null
+  private readonly engineSelectionListeners = new Set<() => void>()
   private hasEngineSelection = false
   /** One-shot latch for `warnIfTierFallbackEngaged` — both resolution passes
    *  (Phase-1 immediate + Phase-2 reconcile) call it for the same spawn. */
@@ -136,6 +137,17 @@ export class AgentModelController {
 
   getInitPromise(): Promise<void> | null {
     return this.initPromise
+  }
+
+  /**
+   * Calls `listener` once when a selection next lands on the engine. Returns
+   * the listener's removal, which a waiter that ended another way must call.
+   */
+  onEngineSelection(listener: () => void): () => void {
+    this.engineSelectionListeners.add(listener)
+    return () => {
+      this.engineSelectionListeners.delete(listener)
+    }
   }
 
   setInitPromise(promise: Promise<void> | null): void {
@@ -436,9 +448,9 @@ export class AgentModelController {
       traceCtx,
       isStale,
     ).catch(error => {
-      // Never store a rejectable promise: submit's bounded grace window races
-      // this operation. A late reconcile failure is a degraded-catalog
-      // condition, not a turn error.
+      // Never store a rejectable promise: a first submit waits on this
+      // operation. A late reconcile failure is a degraded-catalog condition,
+      // not a turn error.
       this.host.emitDebugLog(
         'warn',
         `[NexusModelCatalog] background reconcile failed: ${
@@ -528,6 +540,9 @@ export class AgentModelController {
     // user-driven setModelSelection — flips this true so subsequent
     // submits stop waiting on modelInitPromise.
     this.hasEngineSelection = true
+    const selectionListeners = [...this.engineSelectionListeners]
+    this.engineSelectionListeners.clear()
+    for (const listener of selectionListeners) listener()
     const metadata = await runtime.conversationStore.getSessionMetadata()
     // Persist the effort the session RUNS at, the model's default included:
     // a tier-less record would be read on reopen as "no effort picked yet"
