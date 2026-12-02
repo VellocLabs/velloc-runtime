@@ -219,7 +219,10 @@ describe('collectGitStateAttachments', () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000)
       expect(rows).toBeUndefined()
 
-      answer({ data: { stdout: '/repo\n## main\n', stderr: '' } })
+      answer({
+        data: { stdout: '/repo\n## main\n', stderr: '', exit_code: 0, timed_out: false, truncated: false },
+        agent_meta: {},
+      })
       await vi.advanceTimersByTimeAsync(0)
       expect(rows).toHaveLength(1)
       expect(r.recorded()).toBe(true)
