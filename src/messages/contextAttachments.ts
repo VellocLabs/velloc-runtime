@@ -1108,7 +1108,7 @@ async function hasGitFolder(context: ToolCallContext, folder: string): Promise<b
  * Main loop only; an empty folder adds no row. A row already in the
  * transcript, or the recorded read, means it was done. The turn waits for
  * the listing with no clock; the turn being cut (Stop) ends the wait, and a
- * listing that was cut, or whose root could not be listed, records nothing,
+ * listing that was cut, or in which a folder got no answer, records nothing,
  * so the next turn reads again.
  */
 export async function collectFolderTreeAttachments(

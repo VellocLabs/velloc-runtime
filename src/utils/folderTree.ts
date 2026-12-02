@@ -46,7 +46,6 @@ export type FolderTreeFs = {
 export type FolderTree = {
   lines: string[]
   truncated: boolean
-  /** The root itself could not be listed: nothing is known about the folder. */
   /** A folder's listing got no answer (no host port, a replaced port, a
    *  request that ran out): the tree is not the folder's, only what was
    *  heard of it. */
@@ -77,6 +76,8 @@ export async function readFolderTree(
   /** Lists `folder` at `depth`; answers whether it holds a `.git` entry. */
   const walk = async (folder: string, depth: number): Promise<boolean> => {
     let entries: FolderTreeEntry[]
+    // One listing with no answer voids the tree: nothing more is asked.
+    if (unanswered) return false
     try {
       if (limits.mayEnter && !(await limits.mayEnter(folder))) return false
       entries = await fs.readdir(folder)

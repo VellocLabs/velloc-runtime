@@ -217,6 +217,19 @@ describe('collectFolderTreeAttachments', () => {
     })
   }
 
+  it('after one listing with no answer, no further folder is asked', async () => {
+    const asked: string[] = []
+    const fs = {
+      readdir: async (path: string) => {
+        asked.push(path)
+        if (path !== '/p') throw Object.assign(new Error('no answer'), { bridgeCode: 'bridge_timeout' })
+        return ['a', 'b', 'c'].map(name => ({ name, isDirectory: () => true, isSymbolicLink: () => false }))
+      },
+    }
+    expect((await readFolderTree(fs, '/p')).unanswered).toBe(true)
+    expect(asked).toEqual(['/p', '/p/a'])
+  })
+
   it('a folder below the root that cannot be listed is named and skipped, and the read is recorded', async () => {
     const r = rig({ tree: { src: { 'a.ts': null }, 'b.ts': null } })
     const working = (r.context.options as { fsOperations: { readdir: (path: string) => Promise<unknown> } })

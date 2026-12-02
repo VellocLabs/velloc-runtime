@@ -77,10 +77,11 @@ export function parseGitStatus(stdout: string, stderr = ''): GitState | undefine
   return state
 }
 
-/** The folder's git state over the host shell, or `undefined` when no shell
- *  tool answered (a host still coming up, or none installed). */
+/** Host error codes of a call that got no answer. */
 const NO_ANSWER_CODES = new Set(['bridge_timeout', 'transport_disposed', 'bridge_transport_error', 'host_unavailable'])
 
+/** The folder's git state over the host shell, or `undefined` when no shell
+ *  tool answered (a host still coming up, or none installed). */
 export async function readGitState(
   callTool: BranchToolCaller,
   folder: string | undefined,
