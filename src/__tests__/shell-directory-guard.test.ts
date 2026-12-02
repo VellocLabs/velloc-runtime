@@ -22,7 +22,7 @@ const EXTRA = 'E:\\shared\\data'
 function shellTool(name: 'Bash' | 'PowerShell'): ToolContract {
   return declareTool({
     name,
-    argsSchema: { type: 'object' as const, properties: { command: { type: 'string' } } },
+    argsSchema: { type: 'object' as const, properties: { command: { type: 'string' }, cwd: { type: 'string' } } },
     description: async () => 'runs',
     call: async () => ({ data: 'ran' }),
   }) as unknown as ToolContract
@@ -99,6 +99,10 @@ describe('shell directory guard', () => {
     expect((await decide('cd D:/other && find . -name x')).decision).toBe('ask')
   })
 
+  it('checks a directory inside a bash -c line', async () => {
+    expect((await decide('bash -c "find / -name x"')).decision).toBe('ask')
+  })
+
   it('allows an added working directory', async () => {
     expect(await decide('find /e/shared/data -name x', { extra: true })).toMatchObject({
       decision: 'allow',
@@ -150,6 +154,26 @@ describe('shell directory guard', () => {
       askedInput: first.requestedInput,
     })
     expect(resumed).toMatchObject({ decision: 'allow' })
+  })
+
+  it('starts from the call\'s own cwd when it has one', async () => {
+    const tool = shellTool('Bash')
+    const outside = await decideToolPermission(tool, { command: 'find . -name x', cwd: 'E:\\elsewhere' }, contextFor(tool))
+    expect(outside.decision).toBe('ask')
+    const inside = await decideToolPermission(tool, { command: 'find . -name x', cwd: 'src' }, contextFor(tool))
+    expect(inside).toMatchObject({ decision: 'allow' })
+  })
+
+  it('allows an added working directory on a network share', async () => {
+    const tool = shellTool('Bash')
+    const context = contextFor(tool)
+    context.readAppState().permissionRules.extraWorkspaceRoots?.set('\\\\server\\share', {
+      path: '\\\\server\\share',
+      source: 'session',
+    } as never)
+    expect(await decideToolPermission(tool, { command: 'ls //server/share/docs' }, context)).toMatchObject({
+      decision: 'allow',
+    })
   })
 
   it('leaves other tools alone', async () => {

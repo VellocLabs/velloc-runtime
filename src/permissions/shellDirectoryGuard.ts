@@ -1,14 +1,10 @@
 /**
- * The shell directory guard on the native hook tier (F-13): a Bash or
- * PowerShell call the engine would allow, whose line walks or enters a
- * directory outside the allowed working directories, asks instead.
- *
- * Security: the ask is a plain one. Bypass mode and an explicit allow rule
- * stand in for it; where no prompt can be shown (a sub-agent, a headless run,
- * dontAsk) the engine settles it as it settles every ask there: a
- * PermissionRequest hook may answer, else the call is denied. A deny or an ask the engine already made is
- * never changed. Allowed: the project root, the session cwd, every added
- * working directory, and the session scratchpad.
+ * Security: a Bash or PowerShell call the engine would allow, whose line walks
+ * or enters a directory outside the project root, the session cwd, the added
+ * working directories and the scratchpad, asks instead (F-13). Bypass mode and
+ * an explicit allow rule stand in for the ask; where no prompt can be shown the
+ * engine settles it as every ask there (a PermissionRequest hook, else deny).
+ * A deny or an ask the engine already made is never changed.
  */
 import type { NativeHookRegistration } from '../toolkit/nativeHooks'
 import { NATIVE_EVENTS, type ToolPermissionEvent } from '../toolkit/nativeHookEvents'
@@ -19,6 +15,8 @@ import {
 } from '../toolkit/run/toolPermissionGate'
 import { PWSH_TOOL_ID } from '../toolkit/builtin/host/shellArgs'
 import { getLiveCwd } from '../toolkit/builtin/glic/bashCwdInterceptor'
+import { resolveRuntimePath } from '../utils/runtimePaths'
+import { nativizeForHost } from '../utils/hostPathForm'
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
 import { isInWorkingDir, liesUnderRoot } from './filesystemPermission'
 import { suggestAllowRule } from './ruleEngine'
@@ -37,21 +35,27 @@ export function outsideReach(
   command: string,
   dialect: ShellDialect,
   callContext: ToolCallContext,
+  cwdArg?: unknown,
 ): { outside: string[]; grantable: string[]; unresolved: string[] } {
-  const ruleSet = callContext.readAppState().permissionRules
-  const fileContext = buildFilePermissionContext(callContext, ruleSet)
+  const hostCwd = callContext.options.cwd
+  const sessionCwd = getLiveCwd(callContext)
+  const reach = shellPathReach(command, dialect, {
+    cwd:
+      typeof cwdArg === 'string' && cwdArg.length > 0
+        ? resolveRuntimePath(sessionCwd, nativizeForHost(cwdArg, hostCwd))
+        : sessionCwd,
+    hostCwd,
+    homeDir: callContext.options.homeDir,
+  })
+  const outside: string[] = []
+  const grantable: string[] = []
+  const unresolved: string[] = []
+  if (reach.length === 0) return { outside, grantable, unresolved }
+  const fileContext = buildFilePermissionContext(callContext, callContext.readAppState().permissionRules)
   const scratchpad = fileContext.freeWriteDir
   const isAllowed = (path: string) =>
     isInWorkingDir(path, fileContext) ||
     (scratchpad !== undefined && liesUnderRoot(path, scratchpad, fileContext.cwd))
-  const outside: string[] = []
-  const grantable: string[] = []
-  const unresolved: string[] = []
-  const reach = shellPathReach(command, dialect, {
-    cwd: getLiveCwd(callContext),
-    hostCwd: callContext.options.cwd,
-    homeDir: callContext.options.homeDir,
-  })
   for (const { word, path, foreign } of reach) {
     if (path === null) {
       unresolved.push(word)
@@ -84,7 +88,7 @@ async function guardShellReach(
   const input = verdict.updatedInput
   if (typeof input.command !== 'string') return verdict
 
-  const { outside, grantable, unresolved } = outsideReach(input.command, dialect, callContext)
+  const { outside, grantable, unresolved } = outsideReach(input.command, dialect, callContext, input.cwd)
   if (outside.length === 0 && unresolved.length === 0) return verdict
 
   const parts: string[] = []

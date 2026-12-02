@@ -31,6 +31,19 @@ describe('shellPathReach, Bash on Windows', () => {
     ['echo $(find / -name x)', ['foreign:/']],
     ['ls\nfind /e', ['D:\\work\\project', 'E:\\']],
     ['sudo find /c', ['C:\\']],
+    ['timeout 30 find /e', ['E:\\']],
+    ['nice -n 5 find /e', ['E:\\']],
+    ['env -i PATH=/bin find /e', ['E:\\']],
+    ['xargs -n 1 ls /e', ['E:\\']],
+    ['if find /e -name x; then echo y; fi', ['E:\\']],
+    ['while ls /e; do sleep 1; done', ['E:\\']],
+    ['ls 2>/dev/null /e', ['E:\\']],
+    ['du -sh /e > sizes.txt', ['E:\\']],
+    ['diff <(ls /e) x.txt', ['E:\\']],
+    ['ls /e/logs/*.txt', ['E:\\logs']],
+    ['ls //server/share', ['\\\\server\\share\\']],
+    ['bash -c "cd /e && find ."', ['E:\\', 'E:\\']],
+    ["pwsh -Command 'Get-ChildItem C:/'", ['C:\\']],
   ])('%j', (command, expected) => {
     expect(reach(command)).toEqual(expected)
   })
@@ -49,6 +62,14 @@ describe('shellPathReach, Bash on Windows', () => {
     expect(reach('git commit -m "note\nfind / is refused"')).toEqual([])
     expect(reach("cat > n.md <<'EOF'\nfind / -name x\ncd /c\nEOF")).toEqual([])
     expect(reach('npm test 2>&1 | tail -n 30')).toEqual([])
+  })
+
+  it('reads a comment as data, never as the start of a quote', () => {
+    expect(reach("ls # don't look\nfind /e")).toEqual(['D:\\work\\project', 'E:\\'])
+  })
+
+  it('reads an arithmetic shift as no heredoc', () => {
+    expect(reach('echo $((x<<2)); find /e')).toEqual(['E:\\'])
   })
 
   it('stops reading find paths at the first expression word', () => {
