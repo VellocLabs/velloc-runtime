@@ -150,6 +150,43 @@ describe('before the masking settings are known', () => {
     expect(modelMasking.status().state).toBe('off')
   })
 
+  it('a held read that expires while the stream waits says queued, not idle: the stream is not cancelled', async () => {
+    modelMasking.resetForTest()
+    const { host, streamId, opened } = startStream('AcmeCo')
+    await host.read(streamId, 0)
+
+    const first = await host.read(streamId, 15)
+    const second = await host.read(streamId, 15)
+    expect([first.status, second.status]).toEqual(['queued', 'queued'])
+    expect(first.done).toBe(false)
+    expect(opened).toEqual([])
+
+    modelMasking.configure({ enabled: false })
+    await drain(host, streamId)
+    expect(opened).toHaveLength(1)
+  })
+
+  it('a held read that expires while a re-read of the settings is pending says queued too', async () => {
+    modelMasking.resetForTest()
+    let release = (): void => {}
+    let reads = 0
+    await modelMasking.load(async () => {
+      reads += 1
+      if (reads > 1) await new Promise<void>(resolve => { release = resolve })
+      return { enabled: false }
+    })
+    const { host, streamId, opened } = startStream('AcmeCo')
+    await host.read(streamId, 0)
+
+    const held = await host.read(streamId, 15)
+    expect(held.status).toBe('queued')
+    expect(opened).toEqual([])
+
+    release()
+    await drain(host, streamId)
+    expect(opened).toHaveLength(1)
+  })
+
   it('a stream cancelled while it waits ends without sending', async () => {
     modelMasking.resetForTest()
     const { host, streamId, opened } = startStream('AcmeCo')
