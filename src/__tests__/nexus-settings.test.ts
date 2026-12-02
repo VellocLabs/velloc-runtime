@@ -269,13 +269,9 @@ describe('readUserLayer — flat auto-memory key normalization', () => {
   })
 })
 
-// Regression: the real FS bridge surfaces host errors as
-// `new Error("FS_ERROR: <message>")` with no `code` property — NOT the
-// Node-style `{ code: 'ENOENT' }` the in-memory mock above produces.
-// Before the host fix, a missing file came back as
-// "FS_ERROR: Failed to read file", which isMissingFileError() did not
-// recognize, so a fresh install logged a spurious warning. These tests
-// pin the contract against the actual bridge wire shape.
+// The FS bridge can surface a host error as `new Error("FS_ERROR: <message>")`
+// with no `code` property, unlike the Node-style `{ code: 'ENOENT' }` of the
+// in-memory mock above. These tests pin the contract against that wire shape.
 describe('readUserLayer — sub-session model routing normalization', () => {
   const PATH = `/home/user/.velloc/${NEXUS_SETTINGS_FILE_NAME}`
 

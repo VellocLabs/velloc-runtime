@@ -134,7 +134,7 @@ describe('BrowserFsOperations.rename — wire-contract error mapping', () => {
 })
 
 describe('BrowserFsOperations.send — error shape for ok:false envelopes', () => {
-  function failingFs(error: { code: string; message: string }) {
+  function failingFs(error: { code: string; message: string; data?: unknown }) {
     return createBrowserFsOperations({
       createRequestId: () => 'r1',
       transport: {
@@ -164,6 +164,28 @@ describe('BrowserFsOperations.send — error shape for ok:false envelopes', () =
     await expect(
       failingFs({ code: 'FS_ERROR', message }).stat('/x/a'),
     ).rejects.toMatchObject({ code, bridgeCode: 'FS_ERROR' })
+  })
+
+  it('takes `.code` from the structured `data.fsCode` when the host sends one, over the message', async () => {
+    await expect(
+      failingFs({ code: 'FS_ERROR', message: 'Failed to read file', data: { fsCode: 'EBUSY' } })
+        .readFile('/x/a', { encoding: 'utf-8' }),
+    ).rejects.toMatchObject({ code: 'EBUSY', bridgeCode: 'FS_ERROR', message: 'FS_ERROR: Failed to read file' })
+    await expect(
+      failingFs({ code: 'FS_ERROR', message: 'ENOENT: stale wording', data: { fsCode: 'EACCES' } })
+        .readFile('/x/a', { encoding: 'utf-8' }),
+    ).rejects.toMatchObject({ code: 'EACCES' })
+  })
+
+  it('ignores a `data.fsCode` that is not an errno-style code', async () => {
+    let thrown: unknown
+    try {
+      await failingFs({ code: 'FS_ERROR', message: 'Failed to read file', data: { fsCode: 42 } })
+        .readFile('/x/a', { encoding: 'utf-8' })
+    } catch (e) {
+      thrown = e
+    }
+    expect((thrown as { code?: unknown }).code).toBeUndefined()
   })
 
   it.each([

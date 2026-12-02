@@ -563,4 +563,6 @@ export type LoadResult = {
   /** The file exists but could not be read, parsed or understood: the
    *  defaults stand in for content that is unknown. */
   unread?: true
+  /** Set with `unread`: why, and whether reading again can help. */
+  failure?: import('./settingsReadFailure').SettingsReadFailure
 }

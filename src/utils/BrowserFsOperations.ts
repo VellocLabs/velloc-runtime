@@ -48,18 +48,24 @@ function createFsDirent(result: BridgeFsDirentResult): RuntimeFsEntry {
 
 /** The error `send` throws for an `ok:false` envelope. `message` keeps the
  *  flattened `` `${code}: ${message}` `` shape the message-prefix classifiers
- *  (`isFsNotFoundError`, `isFsTransportFailure`, `isMissingFileError`) are
- *  anchored on; `bridgeCode` is the envelope code (`FS_ERROR`,
- *  `transport_disposed`, `bridge_timeout`, `NOT_IMPLEMENTED`, …); `code` is
- *  set ONLY when the host discriminated the failure with a Node-style wire
- *  code (`ENOENT: …`, `EACCES: …`, nexus_fs_host.cc `FsFailureMessage`). */
+ *  (`isFsNotFoundError`, `isFsTransportFailure`) are anchored on;
+ *  `bridgeCode` is the envelope code (`FS_ERROR`, `transport_disposed`,
+ *  `bridge_timeout`, `NOT_IMPLEMENTED`, …); `code` is set ONLY when the host
+ *  discriminated the failure with a Node-style code: the envelope's
+ *  `data.fsCode`, else one leading the message (`ENOENT: …`, `EACCES: …`). */
 export type BridgeFsError = Error & { code?: string; bridgeCode: string }
 
 // Leading Node-style errno code in the host's message. Anchored: the code is
 // the discriminator, never prose embedded later in the message.
 const WIRE_CODE_PATTERN = /^(E[A-Z]+)\b/
 
-function toBridgeFsError(error: { code: string; message: string }): BridgeFsError {
+/** The host's structured cause of a failed read, when it sent one. */
+function structuredFsCode(data: unknown): string | undefined {
+  const fsCode = (data as { fsCode?: unknown } | null | undefined)?.fsCode
+  return typeof fsCode === 'string' && /^E[A-Z]+$/.test(fsCode) ? fsCode : undefined
+}
+
+function toBridgeFsError(error: { code: string; message: string; data?: unknown }): BridgeFsError {
   const err = new Error(`${error.code}: ${error.message}`) as BridgeFsError
   err.bridgeCode = error.code
   // `.code` follows the `NodeJS.ErrnoException` convention so callers that
@@ -69,7 +75,9 @@ function toBridgeFsError(error: { code: string; message: string }): BridgeFsErro
   // `FS_ERROR` / `transport_disposed` there would read as "a positively
   // identified non-ENOENT failure" and, on a host that emits undiscriminated
   // messages, turn every missing file into "unreadable".
-  const wireCode = WIRE_CODE_PATTERN.exec(error.message)?.[1]
+  // The structured code wins over the message's leading code: it is the
+  // host's own classification and does not depend on the message's wording.
+  const wireCode = structuredFsCode(error.data) ?? WIRE_CODE_PATTERN.exec(error.message)?.[1]
   if (wireCode) err.code = wireCode
   return err
 }
@@ -98,7 +106,7 @@ export function createBrowserFsOperations(
       payload,
     }) as { ok: true; result: BrowserBridgeResult<C, A> } | {
       ok: false
-      error: { code: string; message: string }
+      error: { code: string; message: string; data?: unknown }
     }
 
     if (!response.ok) {

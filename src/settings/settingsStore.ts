@@ -27,6 +27,7 @@ import {
 import { normalizeModelTiers, normalizeSessionModelPolicy } from './sessionModelSettings'
 import { normalizeModelSettings } from './modelSettings'
 import { normalizeSettings } from './settingsNormalize'
+import { classifySettingsReadError, readUntilSettled } from './settingsReadFailure'
 import {
   memoDocGet,
   memoLayerGet,
@@ -155,12 +156,6 @@ function defaultSettings(): NexusSettingsV1 {
   return { version: NEXUS_SETTINGS_VERSION }
 }
 
-function isMissingFileError(e: unknown): boolean {
-  if (!e) return false
-  const message = e instanceof Error ? e.message : String(e)
-  return /ENOENT|not found|no such file/i.test(message)
-}
-
 /**
  * Read one source's settings file (cached; `readLayerFresh` hits disk). Missing,
  * malformed and unknown-version files return defaults (`source: 'default'`);
@@ -185,6 +180,21 @@ export async function readLayer(
     memoLayerPut(source, path, result)
   }
   return cloneLoadResult(result)
+}
+
+/**
+ * `readLayer` for a reader that must not act on a file it knows nothing
+ * about: a transient failure (no port yet, a replaced port, a locked file) is
+ * read again, paced and with no deadline, until the file reads, is missing,
+ * or fails permanently. See `readUntilSettled` for `options`.
+ */
+export function readLayerSettled(
+  source: SettingsLayer,
+  ctx: SettingsPathContext,
+  fs: RuntimeFs,
+  options?: Parameters<typeof readUntilSettled>[1],
+): Promise<LoadResult> {
+  return readUntilSettled(() => readLayer(source, ctx, fs), options)
 }
 
 /**
@@ -240,8 +250,13 @@ async function loadSettingsDocFresh(
     raw = await fs.readFile(path, { encoding: 'utf-8' })
   } catch (e) {
     const result: LoadResult = { settings: defaultSettings(), source: 'default' }
-    if (!isMissingFileError(e)) {
+    const cause = classifySettingsReadError(e)
+    if (cause.class !== 'missing') {
       result.unread = true
+      result.failure =
+        cause.class === 'transient'
+          ? { kind: 'transient', path, code: cause.code }
+          : { kind: 'permanent', path, reason: cause.reason, detail: cause.detail }
       // eslint-disable-next-line no-console
       console.warn(
         `[nexusSettings] failed to read ${path}: ${e instanceof Error ? e.message : String(e)}; using defaults`,
@@ -259,7 +274,17 @@ async function loadSettingsDocFresh(
     console.warn(
       `[nexusSettings] malformed JSON in ${path}: ${e instanceof Error ? e.message : String(e)}; using defaults (file NOT overwritten — fix or delete manually)`,
     )
-    return { settings: defaultSettings(), source: 'default', unread: true }
+    return {
+      settings: defaultSettings(),
+      source: 'default',
+      unread: true,
+      failure: {
+        kind: 'permanent',
+        path,
+        reason: 'malformed',
+        detail: e instanceof Error ? e.message : String(e),
+      },
+    }
   }
 
   if (
@@ -274,7 +299,12 @@ async function loadSettingsDocFresh(
         reportedVersion,
       )} (this build expects ${NEXUS_SETTINGS_VERSION}); using defaults — file will NOT be overwritten`,
     )
-    return { settings: defaultSettings(), source: 'default', unread: true }
+    return {
+      settings: defaultSettings(),
+      source: 'default',
+      unread: true,
+      failure: { kind: 'permanent', path, reason: 'version', detail: String(reportedVersion) },
+    }
   }
 
   return {
@@ -293,6 +323,7 @@ function cloneLoadResult(value: LoadResult): LoadResult {
     settings: structuredClone(value.settings),
     source: value.source,
     ...(value.unread ? { unread: true } : {}),
+    ...(value.failure ? { failure: { ...value.failure } } : {}),
   }
 }
 

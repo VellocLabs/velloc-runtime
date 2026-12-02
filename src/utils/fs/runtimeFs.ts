@@ -110,10 +110,16 @@ type FsLinks = {
 /** The filesystem a runtime reads and writes through. */
 export type RuntimeFs = FsLocation & FsAsyncOps & FsSyncReads & FsSyncWrites & FsLinks
 
+/** `bridgeCode` of the error every method throws before a filesystem is installed. */
+export const FS_NOT_CONFIGURED_CODE = 'fs_not_configured'
+
 function notConfigured(method: string): Error {
-  return new Error(
-    `Filesystem method "${method}" is unavailable: the runtime fs is not configured. ` +
-      'Install a browser-backed adapter at runtime bootstrap.',
+  return Object.assign(
+    new Error(
+      `Filesystem method "${method}" is unavailable: the runtime fs is not configured. ` +
+        'Install a browser-backed adapter at runtime bootstrap.',
+    ),
+    { bridgeCode: FS_NOT_CONFIGURED_CODE },
   )
 }
 
