@@ -90,9 +90,13 @@ export type BrowserRuntimeClientState = {
    * the model in the same instant must not also come back. `id` is unique per
    * restore so the composer applies it once. `files` are the attachments this
    * page sent with those messages (`InjectRestoreDraft`); absent when none.
+   * `previous` is the restore this one replaced: two can arrive before the
+   * composer has read the first, and it applies each id once.
    */
-  injectRestore?: { id: string; text: string; files?: File[] } | null
+  injectRestore?: (InjectRestoreState & { previous?: InjectRestoreState }) | null
 }
+
+export type InjectRestoreState = { id: string; text: string; files?: File[] }
 
 /**
  * What THIS page sent with an inject message that carried attachments: the

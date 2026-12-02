@@ -11,7 +11,10 @@ import { createAgentRuntime } from '../browser/runtime/createAgentRuntime'
  * A worker whose session has no model selection, so its first submit waits
  * for the model catalog. The test settles the catalog request itself.
  */
-async function workerAwaitingCatalog() {
+async function workerAwaitingCatalog(
+  payload: Record<string, unknown> = { prompt: 'hello' },
+  options: { runtime?: Record<string, unknown>; from?: 'composer' | 'mailbox' } = {},
+) {
   const emitted: Array<{ type: string; payload?: unknown }> = []
   const worker = new AgentRuntimeWorker({ emit: message => emitted.push(message as never) })
   const engineSubmit = vi.fn(async function* () {})
@@ -43,16 +46,17 @@ async function workerAwaitingCatalog() {
     hostBridge: { getModelCatalog, session: { onStop: vi.fn(async () => {}) } },
     tools: [],
     options: { cwd: '/workspace' },
+    ...options.runtime,
   } as never)
   await worker.receiveFrame({
     type: 'worker.init',
     payload: { sessionId: 'catalog-wait', cwd: '/workspace' } as never,
   })
   expect(getModelCatalog).toHaveBeenCalled()
-  const submitted = worker.receiveFrame({
-    type: 'worker.submitMessage',
-    payload: { prompt: 'hello' } as never,
-  })
+  const submit = { type: 'worker.submitMessage', payload } as never
+  const submitted =
+    options.from === 'mailbox' ? Promise.resolve(worker.enqueueSubmit(submit, 1)) : worker.receiveFrame(submit)
+  const returned = () => emitted.filter(m => m.type === 'worker.promptReturned').map(m => m.payload)
   const waitNotices = () =>
     emitted.filter(
       m =>
@@ -64,6 +68,7 @@ async function workerAwaitingCatalog() {
     engineSubmit,
     submitted,
     waitNotices,
+    returned,
     settleCatalog: (c: unknown) => settleCatalog(c),
     failCatalog: (e: unknown) => failCatalog(e),
   }
@@ -128,7 +133,10 @@ describe('the first submit waits for the model catalog', () => {
 
   it('a worker disposed during the wait ends it: a late catalog starts nothing', async () => {
     vi.useFakeTimers()
-    const { worker, engineSubmit, settleCatalog } = await workerAwaitingCatalog()
+    const { worker, engineSubmit, settleCatalog, returned } = await workerAwaitingCatalog({
+      prompt: 'hello',
+      promptUuid: 'send-0',
+    })
 
     await vi.advanceTimersByTimeAsync(A_LONG_WAIT_MS)
     ;(worker as unknown as { turns: { reset(reason?: string): void } }).turns.reset('test_reset')
@@ -137,6 +145,7 @@ describe('the first submit waits for the model catalog', () => {
     await vi.advanceTimersByTimeAsync(0)
 
     expect(engineSubmit).not.toHaveBeenCalled()
+    expect(returned()).toEqual([])
   })
 
   it('Stop ends the wait: the turn never reaches the engine, and a late catalog does not start it', async () => {
@@ -152,5 +161,82 @@ describe('the first submit waits for the model catalog', () => {
     settleCatalog(null)
     await vi.advanceTimersByTimeAsync(0)
     expect(engineSubmit).not.toHaveBeenCalled()
+  })
+})
+
+describe('a prompt stopped before the engine took it', () => {
+  async function stopDuringTheWait(payload: Record<string, unknown>, from: 'composer' | 'mailbox' = 'composer') {
+    vi.useFakeTimers()
+    const rig = await workerAwaitingCatalog(payload, { from })
+    await vi.advanceTimersByTimeAsync(A_LONG_WAIT_MS)
+    await rig.worker.receiveFrame({ type: 'worker.interrupt' } as never)
+    await vi.advanceTimersByTimeAsync(0)
+    await rig.submitted
+    return rig
+  }
+
+  it('is returned to the page with the id of its send, and never reaches the engine', async () => {
+    const { returned, engineSubmit } = await stopDuringTheWait({ prompt: 'hello there', promptUuid: 'send-1' })
+    expect(returned()).toEqual([{ promptUuid: 'send-1', text: 'hello there' }])
+    expect(engineSubmit).not.toHaveBeenCalled()
+  })
+
+  it('returns the display text of a send whose prompt is not text', async () => {
+    const { returned } = await stopDuringTheWait({
+      prompt: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA==' } }],
+      displayPrompt: 'screenshot.png',
+      promptUuid: 'send-2',
+    })
+    expect(returned()).toEqual([{ promptUuid: 'send-2', text: 'screenshot.png' }])
+  })
+
+  it('a hidden prompt and a routine are not returned', async () => {
+    const hidden = await stopDuringTheWait({ prompt: 'internal', promptUuid: 'send-3', isMeta: true })
+    expect(hidden.returned()).toEqual([])
+    vi.useRealTimers()
+    const routine = await stopDuringTheWait({ prompt: 'nightly', promptUuid: 'send-4', routineFireId: 'fire-1' })
+    expect(routine.returned()).toEqual([])
+  })
+
+  it('is returned when Stop lands after the catalog and before the engine', async () => {
+    vi.useFakeTimers()
+    let settleSync!: () => void
+    const syncMcpServersWithSettings = vi.fn(() => new Promise<void>(resolve => { settleSync = resolve }))
+    const rig = await workerAwaitingCatalog(
+      { prompt: 'almost sent', promptUuid: 'send-6' },
+      { runtime: { syncMcpServersWithSettings } },
+    )
+    rig.settleCatalog(null)
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.waitFor(() => expect(syncMcpServersWithSettings).toHaveBeenCalled())
+    expect(rig.returned()).toEqual([])
+
+    await rig.worker.receiveFrame({ type: 'worker.interrupt' } as never)
+    settleSync()
+    await vi.advanceTimersByTimeAsync(0)
+    await rig.submitted
+    await vi.waitFor(() => expect(rig.returned()).toEqual([{ promptUuid: 'send-6', text: 'almost sent' }]))
+    expect(rig.engineSubmit).not.toHaveBeenCalled()
+  })
+
+  it('a turn that is not a composer send is not returned', async () => {
+    const withoutSendId = await stopDuringTheWait({ prompt: '/acme:deploy' })
+    expect(withoutSendId.waitNotices()).toHaveLength(1)
+    expect(withoutSendId.returned()).toEqual([])
+    vi.useRealTimers()
+    const delivery = await stopDuringTheWait({ prompt: 'a report', promptUuid: 'send-7' }, 'mailbox')
+    expect(delivery.waitNotices()).toHaveLength(1)
+    await vi.waitFor(() => expect(delivery.worker.getSnapshot().isBusy).toBe(false))
+    expect(delivery.returned()).toEqual([])
+  })
+
+  it('a prompt the engine took is not returned', async () => {
+    vi.useFakeTimers()
+    const { returned, engineSubmit, submitted, settleCatalog } = await workerAwaitingCatalog({ prompt: 'hello', promptUuid: 'send-5' })
+    settleCatalog(null)
+    await vi.advanceTimersByTimeAsync(0)
+    await submitted
+    await vi.waitFor(() => expect(engineSubmit).toHaveBeenCalledTimes(1))
+    expect(returned()).toEqual([])
   })
 })

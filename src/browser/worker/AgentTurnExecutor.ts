@@ -100,6 +100,30 @@ export class AgentTurnExecutor {
     })
   }
 
+  /**
+   * A prompt the person typed and Stop ended before the engine took it goes
+   * back to the page: nothing of it is in the transcript. Only a composer
+   * send, which carries the id its page gave it: not a routine, a plugin's
+   * turn, a hidden prompt, or a command the runtime submitted for a plugin.
+   * A turn cut by anything but Stop (the worker reset) returns nothing.
+   */
+  private returnStoppedPrompt(
+    message: Extract<AgentWorkerInboundMessage, { type: 'worker.submitMessage' }>,
+    source: import('./AgentTurnController').QueuedTurn['source'],
+    plugin: import('../../mods/promptNouns').PluginPromptTurn | undefined,
+  ): void {
+    const { prompt, displayPrompt, promptUuid, isMeta, routineFireId } = message.payload
+    if (source !== 'user' || plugin || isMeta || routineFireId || !promptUuid) return
+    if (!this.worker.turns.isStopping()) return
+    this.worker.emit({
+      type: 'worker.promptReturned',
+      payload: {
+        promptUuid,
+        text: displayPrompt ?? (typeof prompt === 'string' ? prompt : ''),
+      },
+    })
+  }
+
   async executeSubmit(
     message: Extract<AgentWorkerInboundMessage, { type: 'worker.submitMessage' }>,
     source: import('./AgentTurnController').QueuedTurn['source'] = 'user',
@@ -180,6 +204,7 @@ export class AgentTurnExecutor {
       if (!this.worker.scopeModels.getHasEngineSelection() && modelInitPromise) {
         const ended = await this.waitForModelInit(modelInitPromise)
         if (ended === 'cut') {
+          this.returnStoppedPrompt(message, source, plugin)
           return { status: 'aborted', reason: 'user_interrupted' }
         }
       }
@@ -191,6 +216,7 @@ export class AgentTurnExecutor {
       }
 
       if (this.worker.turns.isStopping()) {
+        this.returnStoppedPrompt(message, source, plugin)
         return { status: 'aborted', reason: 'user_interrupted' }
       }
       this.worker.turns.setPhase({ kind: 'running', sub: { type: 'streaming' } })

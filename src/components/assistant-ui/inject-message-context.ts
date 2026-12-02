@@ -30,8 +30,17 @@ export function useComposerSendWaiting(): boolean {
   );
 }
 
-/** `files`: the attachments this page sent with the dropped messages. */
-export type InjectRestore = { id: string; text: string; files?: readonly File[] };
+/**
+ * `files`: the attachments this page sent with the dropped messages.
+ * `previous`: the restore this one replaced, which the composer may not have
+ * read yet. It is applied first, so its text ends up after this one's.
+ */
+export type InjectRestore = {
+  id: string;
+  text: string;
+  files?: readonly File[];
+  previous?: { id: string; text: string; files?: readonly File[] };
+};
 
 export type InjectMessagesContextValue = {
   /** Inject texts Stop dropped (client state `injectRestore`). */
@@ -86,12 +95,14 @@ export function applyInjectRestore(
   restore: InjectRestore | null | undefined,
   passages?: PassageDraftStore | null,
 ): string | null {
-  if (!restore || appliedRestoreIds.has(restore.id)) return null;
+  if (!restore) return null;
+  const earlier = restore.previous ? applyInjectRestore(current, restore.previous, passages) : null;
+  if (appliedRestoreIds.has(restore.id)) return earlier;
   appliedRestoreIds.add(restore.id);
-  if (!restore.text) return null;
-  const words = handBackPrompt(passages, restore.text);
-  if (!words) return null;
-  return current ? `${words}\n${current}` : words;
+  const words = restore.text ? handBackPrompt(passages, restore.text) : "";
+  if (!words) return earlier;
+  const base = earlier ?? current;
+  return base ? `${words}\n${base}` : words;
 }
 
 /**
@@ -102,9 +113,11 @@ export function applyInjectRestore(
 export function takeInjectRestoreFiles(
   restore: InjectRestore | null | undefined,
 ): readonly File[] {
-  if (!restore?.files?.length || appliedRestoreFileIds.has(restore.id)) return [];
+  if (!restore) return [];
+  const earlier = restore.previous ? takeInjectRestoreFiles(restore.previous) : [];
+  if (!restore.files?.length || appliedRestoreFileIds.has(restore.id)) return earlier;
   appliedRestoreFileIds.add(restore.id);
-  return restore.files;
+  return earlier.length > 0 ? [...earlier, ...restore.files] : restore.files;
 }
 
 /** Ctrl/Cmd+Enter while the agent runs → queue for the next turn. */

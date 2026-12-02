@@ -956,6 +956,13 @@ export type AgentWorkerOutboundMessage =
       payload: { uuid: string; requestId: string; ok: boolean; text?: string }
     }
   | {
+      // Stop ended a composer prompt before the engine took it: nothing was
+      // recorded and no request was made. Carries the text so the page that
+      // sent it (`promptUuid` is its send's id) puts it back in the composer.
+      type: 'worker.promptReturned'
+      payload: { promptUuid: string; text: string }
+    }
+  | {
       // Stop dropped the parked inject messages. Carries them so the page
       // hands the text back to the composer instead of losing it.
       type: 'worker.injectMessagesCleared'

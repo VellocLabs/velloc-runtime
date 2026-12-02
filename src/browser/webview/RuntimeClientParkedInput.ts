@@ -36,6 +36,7 @@ export type ParkedInputMessage = Extract<
       | 'worker.injectMessagesLanded'
       | 'worker.injectMessageRemoved'
       | 'worker.injectMessagesCleared'
+      | 'worker.promptReturned'
       | 'worker.pendingMessageCleared'
   }
 >
@@ -58,6 +59,23 @@ export class RuntimeClientParkedInput {
   /** Attachment-carrying inject messages this page sent, by bubble uuid —
    *  kept while their bubble is shown (`pruneInjectDrafts`). */
   readonly injectDrafts = new Map<string, InjectRestoreDraft>()
+  /** The composer send from this page that started a turn: its id, and what
+   *  it was typed as when that is more than its text. Held until the prompt
+   *  is in the transcript: a prompt Stop ends before the engine takes it
+   *  comes back to this page from here. */
+  private turnStartSend: { promptUuid: string; draft?: InjectRestoreDraft } | null = null
+
+  noteTurnStartSend(promptUuid: string, draft?: InjectRestoreDraft): void {
+    this.turnStartSend = { promptUuid, ...(draft ? { draft } : {}) }
+  }
+
+  /** Forgets the send: always, or with `transcript` only once it carries the prompt. */
+  forgetTurnStartSend(transcript?: readonly unknown[]): void {
+    if (!this.turnStartSend) return
+    const sentId = this.turnStartSend.promptUuid
+    if (transcript && !transcript.some(m => (m as { uuid?: string }).uuid === sentId)) return
+    this.turnStartSend = null
+  }
   /** The turn uuid the last re-arm (strip consume or inject landing) armed. */
   private injectRearmTurnUuid: string | null = null
 
@@ -410,6 +428,49 @@ export class RuntimeClientParkedInput {
                   id: randomUuid(),
                   text: restoreText,
                   ...(restoreFiles.length > 0 ? { files: restoreFiles } : {}),
+                },
+              }
+            : {}),
+        }
+        this.host.emitState()
+        return
+      }
+
+      case 'worker.promptReturned': {
+        const { promptUuid, text } = message.payload
+        // Every page of the session hears this. The page that sent the prompt
+        // takes it back, whoever pressed Stop. A page that only shows its
+        // bubble (a next message the runtime started) drops the bubble, and
+        // takes the text when it pressed Stop, as with the texts Stop drops.
+        const sent = this.turnStartSend?.promptUuid === promptUuid ? this.turnStartSend : null
+        const showsBubble = promptUuid === this.host.state.pendingPromptId
+        if (!sent && !showsBubble) return
+        if (sent) this.turnStartSend = null
+        const restoreText = sent?.draft?.text ?? text
+        const restoreFiles = sent?.draft?.files ?? []
+        const takesItBack =
+          (sent !== null || this.host.interruptRequested) && (restoreText.length > 0 || restoreFiles.length > 0)
+        const replaced = this.host.state.injectRestore
+        this.host.state = {
+          ...this.host.state,
+          ...(showsBubble ? { pendingPrompt: null, pendingPromptId: null } : {}),
+          ...(takesItBack
+            ? {
+                injectRestore: {
+                  id: randomUuid(),
+                  text: restoreText,
+                  ...(restoreFiles.length > 0 ? { files: restoreFiles } : {}),
+                  // Stop's dropped inject texts may have been restored a
+                  // moment ago and not read yet: they ride along.
+                  ...(replaced
+                    ? {
+                        previous: {
+                          id: replaced.id,
+                          text: replaced.text,
+                          ...(replaced.files ? { files: replaced.files } : {}),
+                        },
+                      }
+                    : {}),
                 },
               }
             : {}),

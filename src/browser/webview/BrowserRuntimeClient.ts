@@ -548,6 +548,9 @@ export class BrowserRuntimeClient {
       options.delivery === 'inject' &&
       options.promptUuid !== undefined &&
       !isSlashCommandPrompt(prompt)
+    if (showOptimisticBubble && options.pendingPromptId !== null) {
+      this.parkedInput.noteTurnStartSend(options.pendingPromptId, options.restoreDraft)
+    }
     if (showInjectBubble && options.restoreDraft) {
       this.parkedInput.injectDrafts.set(options.promptUuid!, options.restoreDraft)
     }
@@ -1032,6 +1035,7 @@ export class BrowserRuntimeClient {
     this.lastKnownOrdinal = 0
     this.catchUpPullPending = false
     this.detailRequests?.releaseWaiters()
+    this.parkedInput.forgetTurnStartSend()
     this.state = {
       ...this.state,
       status: 'idle',
@@ -1109,6 +1113,7 @@ export class BrowserRuntimeClient {
       case 'worker.injectMessagesLanded':
       case 'worker.injectMessageRemoved':
       case 'worker.injectMessagesCleared':
+      case 'worker.promptReturned':
       case 'worker.pendingMessageCleared':
         this.parkedInput.handleMessage(message)
         return
@@ -1315,6 +1320,7 @@ export class BrowserRuntimeClient {
             m => (m as { uuid?: string }).uuid === this.state.pendingPromptId,
           )
         const keepBubble = turnLive && !bubblePersisted
+        this.parkedInput.forgetTurnStartSend(mergedMessages)
         // Pre-split live events (a finished turn kept on screen only until
         // its reconcile landed — see `liveEventsTurnStart`) are persisted by
         // construction (the engine persists each message BEFORE yielding it),

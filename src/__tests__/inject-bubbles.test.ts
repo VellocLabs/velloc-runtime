@@ -595,6 +595,139 @@ describe('BrowserRuntimeClient — an inject message hands its attachments back'
     })
   })
 
+  const idle = () => fakeWorker(snapshot({ isBusy: false }))
+  const returned = (promptUuid: string, text: string) => ({ type: 'worker.promptReturned', payload: { promptUuid, text } })
+
+  it('a prompt stopped before the engine took it comes back to the page that sent it, its bubble gone', async () => {
+    const { client, emit, posted } = idle()
+    await client.start()
+    await client.submitMessage('first words')
+    const uuid = lastSubmit(posted).payload.promptUuid!
+    expect(client.getState().pendingPrompt).toBe('first words')
+
+    emit(returned(uuid, 'first words'))
+    await tick()
+    expect(client.getState().pendingPrompt).toBeNull()
+    expect(client.getState().pendingPromptId).toBeNull()
+    expect(client.getState().injectRestore).toEqual({ id: expect.any(String), text: 'first words' })
+  })
+
+  it('a returned prompt that another page sent changes nothing here', async () => {
+    const { client, emit } = idle()
+    await client.start()
+    await client.submitMessage('mine')
+
+    emit(returned('someone-elses', 'theirs'))
+    await tick()
+    expect(client.getState().pendingPrompt).toBe('mine')
+    expect(client.getState().injectRestore ?? null).toBeNull()
+  })
+
+  it('a returned image send gives back its typed text and its files', async () => {
+    const { client, emit, posted } = idle()
+    await client.start()
+    const file = screenshot()
+    await client.submitComposerMessage(imageMessage(file, 'look at this'))
+    const uuid = lastSubmit(posted).payload.promptUuid!
+
+    emit(returned(uuid, 'look at this'))
+    await tick()
+    expect(client.getState().injectRestore).toEqual({
+      id: expect.any(String),
+      text: 'look at this',
+      files: [file],
+    })
+  })
+
+  it('the sender takes its prompt back even when its bubble was dropped first', async () => {
+    const { client, emit, posted } = idle()
+    await client.start()
+    await client.submitMessage('typed early')
+    const uuid = lastSubmit(posted).payload.promptUuid!
+    emit({ type: 'worker.state', payload: snapshot({ isBusy: false }) })
+    emit({ type: 'worker.messages', payload: { messages: [] } })
+    await tick()
+    expect(client.getState().pendingPromptId).toBeNull()
+
+    emit(returned(uuid, 'typed early'))
+    await tick()
+    expect(client.getState().injectRestore).toEqual({ id: expect.any(String), text: 'typed early' })
+  })
+
+  it('a return that arrives twice, or after the prompt is in the transcript, restores nothing more', async () => {
+    const twice = idle()
+    await twice.client.start()
+    await twice.client.submitMessage('once only')
+    const first = lastSubmit(twice.posted).payload.promptUuid!
+    twice.emit(returned(first, 'once only'))
+    await tick()
+    const restored = twice.client.getState().injectRestore
+    twice.emit(returned(first, 'once only'))
+    await tick()
+    expect(twice.client.getState().injectRestore).toBe(restored)
+
+    const persisted = idle()
+    await persisted.client.start()
+    await persisted.client.submitMessage('in the transcript')
+    const second = lastSubmit(persisted.posted).payload.promptUuid!
+    persisted.emit({
+      type: 'worker.messages',
+      payload: { messages: [{ type: 'user', uuid: second, message: { role: 'user', content: 'in the transcript' } }] },
+    })
+    await tick()
+    persisted.emit(returned(second, 'in the transcript'))
+    await tick()
+    expect(persisted.client.getState().injectRestore ?? null).toBeNull()
+  })
+
+  it('inject texts Stop dropped a moment before stay beside the returned prompt', async () => {
+    const { client, emit, posted } = idle()
+    await client.start()
+    await client.submitMessage('first')
+    const first = lastSubmit(posted).payload.promptUuid!
+    emit({ type: 'worker.state', payload: snapshot({ isBusy: true }) })
+    await tick()
+    await client.submitMessage('second', undefined, 'inject')
+    const second = lastSubmit(posted).payload.promptUuid!
+
+    await client.interrupt()
+    emit({ type: 'worker.injectMessagesCleared', payload: { entries: [{ uuid: second, text: 'second', hasAttachments: false }] } })
+    emit(returned(first, 'first'))
+    await tick()
+    const restore = client.getState().injectRestore
+    expect(restore).toEqual({
+      id: expect.any(String),
+      text: 'first',
+      previous: { id: expect.any(String), text: 'second' },
+    })
+    // A composer that read neither gets both, in the order they were sent.
+    expect(applyInjectRestore('', restore)).toBe('first\nsecond')
+    expect(applyInjectRestore('first\nsecond', restore)).toBeNull()
+  })
+
+  it('a page that only shows a returned next message drops the bubble, and takes the text only if it pressed Stop', async () => {
+    const consumed = { type: 'worker.pendingMessageUpdated', payload: { text: '', reason: 'consumed', consumed: { text: 'queued words', promptUuid: 'next-1' } } }
+    const watching = fakeWorker()
+    await watching.client.start()
+    watching.emit(consumed)
+    await tick()
+    expect(watching.client.getState().pendingPromptId).toBe('next-1')
+    watching.emit(returned('next-1', 'queued words'))
+    await tick()
+    expect(watching.client.getState().pendingPromptId).toBeNull()
+    expect(watching.client.getState().injectRestore ?? null).toBeNull()
+
+    const stopping = fakeWorker()
+    await stopping.client.start()
+    stopping.emit(consumed)
+    await tick()
+    await stopping.client.interrupt()
+    stopping.emit(returned('next-1', 'queued words'))
+    await tick()
+    expect(stopping.client.getState().pendingPromptId).toBeNull()
+    expect(stopping.client.getState().injectRestore).toEqual({ id: expect.any(String), text: 'queued words' })
+  })
+
   it('Stop and x hand back an image send\'s quote cards with its words (F-22)', async () => {
     const { client, emit, posted } = fakeWorker()
     await client.start()
@@ -950,5 +1083,25 @@ describe('composer helpers', () => {
     expect(takeInjectRestoreFiles(restore)).toEqual([file])
     expect(takeInjectRestoreFiles(restore)).toEqual([])
     expect(takeInjectRestoreFiles({ id: 'r-none', text: 'x' })).toEqual([])
+  })
+
+  it('a restore that replaced an unread one hands both back, each once', () => {
+    // Unread: the replaced restore is applied first, so its text follows.
+    const unread = { id: 'p-2', text: 'first', previous: { id: 'p-1', text: 'second' } }
+    expect(applyInjectRestore('draft', unread)).toBe('first\nsecond\ndraft')
+    expect(applyInjectRestore('first\nsecond\ndraft', unread)).toBeNull()
+
+    // Already read: only the new text is added.
+    const read = { id: 'p-3', text: 'second' }
+    expect(applyInjectRestore('', read)).toBe('second')
+    expect(applyInjectRestore('second', { id: 'p-4', text: 'first', previous: read })).toBe('first\nsecond')
+
+    const a = new File([new Uint8Array([1])], 'a.png', { type: 'image/png' })
+    const b = new File([new Uint8Array([2])], 'b.png', { type: 'image/png' })
+    const both = { id: 'p-6', text: '', files: [a], previous: { id: 'p-5', text: '', files: [b] } }
+    expect(takeInjectRestoreFiles(both)).toEqual([b, a])
+    expect(takeInjectRestoreFiles(both)).toEqual([])
+    // A text-only restore still hands over the files of the one it replaced.
+    expect(takeInjectRestoreFiles({ id: 'p-8', text: 'x', previous: { id: 'p-7', text: '', files: [b] } })).toEqual([b])
   })
 })
