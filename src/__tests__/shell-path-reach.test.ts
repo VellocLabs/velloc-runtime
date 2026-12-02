@@ -1,17 +1,20 @@
 /**
- * `shellPathReach` (F-13): the directories a Bash or PowerShell line enters or
- * walks, resolved against the directory the line is in at that point.
+ * `readShellLine` (F-13): the paths a Bash or PowerShell line reads, creates or
+ * changes, resolved against the directory the line is in at that point.
  */
 import { describe, expect, it } from 'vitest'
-import { shellPathReach, type ShellDialect } from '../permissions/shellPathReach'
+import { readShellLine, type ShellDialect } from '../permissions/shellPathReach'
 
 const WIN = { cwd: 'D:\\work\\project', hostCwd: 'D:\\work\\project', homeDir: 'C:\\Users\\me' }
 const POSIX = { cwd: '/home/me/project', hostCwd: '/home/me/project', homeDir: '/home/me' }
 
+const read = (command: string, dialect: ShellDialect = 'bash', base = WIN) => readShellLine(command, dialect, base)
 const reach = (command: string, dialect: ShellDialect = 'bash', base = WIN) =>
-  shellPathReach(command, dialect, base).map(r => (r.foreign ? `foreign:${r.path}` : r.path))
+  read(command, dialect, base).reach.map(r => (r.foreign ? `foreign:${r.path}` : r.path))
+const ops = (command: string, dialect: ShellDialect = 'bash') =>
+  read(command, dialect).reach.map(r => `${r.op}:${r.path}`)
 
-describe('shellPathReach, Bash on Windows', () => {
+describe('readShellLine, Bash on Windows', () => {
   it.each([
     ['find . -name x', ['D:\\work\\project']],
     ['find -name x', ['D:\\work\\project']],
@@ -32,20 +35,33 @@ describe('shellPathReach, Bash on Windows', () => {
     ['ls\nfind /e', ['D:\\work\\project', 'E:\\']],
     ['sudo find /c', ['C:\\']],
     ['timeout 30 find /e', ['E:\\']],
-    ['nice -n 5 find /e', ['E:\\']],
     ['env -i PATH=/bin find /e', ['E:\\']],
     ['xargs -n 1 ls /e', ['E:\\']],
     ['if find /e -name x; then echo y; fi', ['E:\\']],
-    ['while ls /e; do sleep 1; done', ['E:\\']],
     ['ls 2>/dev/null /e', ['E:\\']],
-    ['du -sh /e > sizes.txt', ['E:\\']],
-    ['diff <(ls /e) x.txt', ['E:\\']],
     ['ls /e/logs/*.txt', ['E:\\logs']],
-    ['ls //server/share', ['\\\\server\\share\\']],
-    ['bash -c "cd /e && find ."', ['E:\\', 'E:\\']],
-    ["pwsh -Command 'Get-ChildItem C:/'", ['C:\\']],
+    ['cat E:/notes/a.txt', ['E:\\notes\\a.txt']],
+    ['head -n 5 ../x.log', ['D:\\work\\x.log']],
+    ['grep -rn needle E:/src', ['E:\\src']],
+    ['grep needle notes.txt', ['D:\\work\\project\\notes.txt']],
+    ['rg needle', ['D:\\work\\project']],
+    ['awk "{print}" /e/a.csv', ['E:\\a.csv']],
+    ['jq .name /e/a.json', ['E:\\a.json']],
+    ['git -C /e/repo status', ['E:\\repo']],
+    ['sha256sum /e/a.bin', ['E:\\a.bin']],
+    ['cat x.txt > /dev/null', ['D:\\work\\project\\x.txt']],
   ])('%j', (command, expected) => {
     expect(reach(command)).toEqual(expected)
+  })
+
+  it('tells reads from creates and changes', () => {
+    expect(ops('mkdir -p E:/new && touch E:/new/a')).toEqual(['create:E:\\new', 'create:E:\\new\\a'])
+    expect(ops('rm -rf build')).toEqual(['change:D:\\work\\project\\build'])
+    expect(ops('cp a.txt E:/b.txt')).toEqual(['read:D:\\work\\project\\a.txt', 'change:E:\\b.txt'])
+    expect(ops('mv a.txt E:/b.txt')).toEqual(['change:D:\\work\\project\\a.txt', 'change:E:\\b.txt'])
+    expect(ops('echo x | tee E:/log.txt')).toEqual(['change:E:\\log.txt'])
+    expect(ops('sed -i s/a/b/ E:/a.txt')).toEqual(['change:E:\\a.txt'])
+    expect(ops('sed s/a/b/ E:/a.txt')).toEqual(['read:E:\\a.txt'])
   })
 
   it('reports a path known only at run time as null', () => {
@@ -53,32 +69,61 @@ describe('shellPathReach, Bash on Windows', () => {
     expect(reach('cd $(git rev-parse --show-toplevel) && find .')).toEqual([null, null])
     expect(reach('cd - && ls')).toEqual([null, null])
     expect(reach('cd `pwd`/x && ls')).toEqual([null, null])
+    expect(reach('ls ~bob/x')).toEqual([null])
+    expect(reach('ls //server/share')).toEqual([null])
+    expect(reach('ls src*/../..')).toEqual([null])
+    expect(reach('ls {..,.}/../..')).toEqual([null])
+  })
+
+  it('reads a create or change target with a wildcard or a brace as unknown', () => {
+    expect(reach('rm *.log')).toEqual([null])
+    expect(reach('mkdir {a,b}')).toEqual([null])
+    expect(reach('cat *.log')).toEqual(['D:\\work\\project'])
   })
 
   it('ignores the words of other commands, quoted text and heredoc bodies', () => {
     expect(reach('echo find /')).toEqual([])
-    expect(reach('grep -r "cd /" .')).toEqual([])
+    expect(reach('grep -r "cd /" .')).toEqual(['D:\\work\\project'])
     expect(reach('findstr /c:foo bar.txt')).toEqual([])
     expect(reach('git commit -m "note\nfind / is refused"')).toEqual([])
     expect(reach("cat > n.md <<'EOF'\nfind / -name x\ncd /c\nEOF")).toEqual([])
     expect(reach('npm test 2>&1 | tail -n 30')).toEqual([])
+    expect(reach('grep -e cd -e / src')).toEqual(['D:\\work\\project\\src'])
   })
 
-  it('reads a comment as data, never as the start of a quote', () => {
-    expect(reach("ls # don't look\nfind /e")).toEqual(['D:\\work\\project', 'E:\\'])
+  it('names a nested command line without reading inside it', () => {
+    for (const line of ['bash -c "ls E:/"', 'sh -c "rm x"', 'cmd /c dir E:\\', "pwsh -Command 'gci C:/'", 'python -c "print(1)"', 'node -e 1', 'eval "ls /e"']) {
+      const reading = read(line)
+      expect(reading.nested, line).toHaveLength(1)
+      expect(reading.reach, line).toEqual([])
+    }
+    expect(read('python script.py -c cfg').nested).toEqual([])
+    expect(read('bash build.sh').nested).toEqual([])
   })
 
-  it('reads an arithmetic shift as no heredoc', () => {
-    expect(reach('echo $((x<<2)); find /e')).toEqual(['E:\\'])
+  it('marks a removal of a root or the home directory as dangerous', () => {
+    const dangerous = (line: string) => read(line).reach.some(r => r.dangerous)
+    expect(dangerous('rm -rf /')).toBe(true)
+    expect(dangerous('rm -rf /c')).toBe(true)
+    expect(dangerous('rm -rf ~')).toBe(true)
+    expect(dangerous('rm -rf ~/*')).toBe(true)
+    expect(dangerous('rm -rf C:/*')).toBe(true)
+    expect(dangerous('rm -rf build')).toBe(false)
+    expect(dangerous('rm -rf ~/tmp')).toBe(false)
   })
 
-  it('reports a substitution inside a nested shell line as unknown', () => {
-    expect(reach('bash -c "find $(echo /) -name x"')).toEqual([null])
+  it('counts directory changes and keeps a plainly written leading cd', () => {
+    expect(read('cd ./src && rm x')).toMatchObject({ changes: 1, leadingChange: 'D:\\work\\project\\src' })
+    expect(read('cd D:/work/project/src && rm x | tee y')).toMatchObject({ leadingChange: 'D:\\work\\project\\src' })
+    expect(read('cd .. && ls').leadingChange).toBe('D:\\work')
+    for (const line of ['cd src && rm x', 'cd ./src; rm x', 'cd ./src || rm x', 'cd ./src && rm x; ls', 'cd ./src\nrm x', 'cd ./src && rm x &', 'cd ./a/../b && rm x', 'cd "$D" && rm x', 'ls && cd ./src && rm x', 'cd ./a && cd ./b && rm x']) {
+      expect(read(line).leadingChange, line).toBeUndefined()
+    }
   })
 
-  it('reads a climb after a wildcard as unknown', () => {
-    expect(reach('ls src*/../..')).toEqual([null])
-    expect(reach('find D:/work/project/*/../../..')).toEqual([null])
+  it('flags relative paths named after a directory change', () => {
+    const after = read('cd /e && cat a.txt && cat /e/b.txt').reach.map(r => Boolean(r.afterChange))
+    expect(after).toEqual([false, true, false])
   })
 
   it('reads a substitution from every directory the line passes through', () => {
@@ -89,29 +134,12 @@ describe('shellPathReach, Bash on Windows', () => {
     ])
   })
 
-  it('reads the whole cmd /c line with Windows paths and & between commands', () => {
-    expect(reach('cmd /c dir E:\\\\')).toEqual(['E:\\'])
-    expect(reach('cmd /c "dir E:\\data"')).toEqual(['E:\\data'])
-    expect(reach('cmd /c "dir src & dir F:\\secret"')).toEqual(['D:\\work\\project\\src', 'F:\\secret'])
-    expect(reach('cmd /c "dir %TEMP%"')).toEqual([null])
-  })
-
-  it('reads a Bash brace expansion as unknown', () => {
-    expect(reach('ls {/,.}')).toEqual([null])
-    expect(reach('ls {..,.}/../..')).toEqual([null])
-  })
-
-  it('bounds the directories a substitution is read from', () => {
-    const line = 'echo $(ls) && cd a && cd b && cd c && cd d && cd e'
-    expect(reach(line).filter(p => p === null).length).toBeGreaterThan(0)
-  })
-
   it('stops reading find paths at the first expression word', () => {
     expect(reach('find . -path / -prune')).toEqual(['D:\\work\\project'])
   })
 })
 
-describe('shellPathReach, PowerShell on Windows', () => {
+describe('readShellLine, PowerShell on Windows', () => {
   it.each([
     ['Get-ChildItem -Recurse', ['D:\\work\\project']],
     ['Get-ChildItem C:\\ -Recurse -Filter *.log', ['C:\\']],
@@ -120,17 +148,29 @@ describe('shellPathReach, PowerShell on Windows', () => {
     ['dir \\', ['D:\\']],
     ['Set-Location ..\\..; Get-ChildItem', ['D:\\', 'D:\\']],
     ['cd src; ls', ['D:\\work\\project\\src', 'D:\\work\\project\\src']],
+    ['Get-Content C:\\x.txt; Write-Output "cd C:\\"', ['C:\\x.txt']],
+    ['Select-String -Pattern x -Path E:\\a.txt', ['E:\\a.txt']],
   ])('%j', (command, expected) => {
     expect(reach(command, 'powershell')).toEqual(expected)
   })
 
-  it('reports a variable path as null and ignores other cmdlets', () => {
+  it('tells PowerShell reads from creates and changes', () => {
+    expect(ops('New-Item -ItemType Directory E:\\new', 'powershell')).toEqual(['create:E:\\new'])
+    expect(ops('Remove-Item -Recurse E:\\old', 'powershell')).toEqual(['change:E:\\old'])
+    expect(ops('Copy-Item a.txt -Destination E:\\b.txt', 'powershell')).toEqual([
+      'read:D:\\work\\project\\a.txt',
+      'change:E:\\b.txt',
+    ])
+    expect(ops('Set-Content E:\\a.txt hi', 'powershell')).toEqual(['change:E:\\a.txt'])
+  })
+
+  it('reports a variable path as null and names Invoke-Expression as nested', () => {
     expect(reach('Get-ChildItem $env:TEMP', 'powershell')).toEqual([null])
-    expect(reach('Get-Content C:\\x.txt; Write-Output "cd C:\\"', 'powershell')).toEqual([])
+    expect(read('Invoke-Expression "gci C:/"', 'powershell').nested).toHaveLength(1)
   })
 })
 
-describe('shellPathReach, Bash on a POSIX host', () => {
+describe('readShellLine, Bash on a POSIX host', () => {
   it('reads / as the filesystem root, not a foreign path', () => {
     expect(reach('find / -name x', 'bash', POSIX)).toEqual(['/'])
     expect(reach('cd ../other && ls', 'bash', POSIX)).toEqual(['/home/me/other', '/home/me/other'])

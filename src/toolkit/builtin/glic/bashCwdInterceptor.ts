@@ -9,6 +9,12 @@ import type { PlatformCapabilities } from '../../../runtime/interfaces/PlatformC
 import type { RuntimeConfig } from '../../../runtime/interfaces/RuntimeConfig'
 import type { ToolCallContext } from '../../toolCallContext'
 import { nativizeForHost } from '../../../utils/hostPathForm'
+import { nativeHooksOf } from '../../nativeHooks'
+import {
+  NATIVE_EVENTS,
+  type ShellCwdEvent,
+  type ShellCwdOutcome,
+} from '../../nativeHookEvents'
 
 // ============================================================================
 // Mutable session-cwd state
@@ -224,22 +230,31 @@ export async function interceptBashCd(
     return { kind: 'passthrough' }
   }
 
-  try {
-    const result = await session.setAgentLoopSettings({
-      cwd: hostCwd,
+  const apply = async (e: unknown): Promise<ShellCwdOutcome> => {
+    const result = await session.setAgentLoopSettings!({
+      cwd: (e as ShellCwdEvent).target,
       executionContext: { sessionId: context.options.sessionId },
     })
-    const appliedCwd = result.appliedCwd ?? hostCwd
+    return { cwd: result.appliedCwd ?? (e as ShellCwdEvent).target }
+  }
+  try {
+    const event: ShellCwdEvent = { target: hostCwd }
+    const outcome = await nativeHooksOf(context).around(NATIVE_EVENTS.shellCwd, event, context, apply, {
+      agentId: context.agentId,
+    })
+    const appliedCwd = outcome.cwd
     lastKnownCwdBySession.set(context.options.sessionId, appliedCwd)
     return {
       kind: 'cd',
       appliedCwd,
-      resultText: `Changed working directory to ${appliedCwd}`,
+      resultText: outcome.refused
+        ? `The working directory did not change: ${outcome.refused}. Shell working directory was reset to ${appliedCwd}`
+        : `Changed working directory to ${appliedCwd}`,
     }
   } catch {
-    // Older C++ builds may not implement the route, or the path may
-    // have been rejected. Let the subprocess take a swing at it — at
-    // least the model gets the real shell error.
-    return { kind: 'passthrough' }
+    return {
+      kind: 'error',
+      resultText: `cd: the host could not set the working directory to ${hostCwd}; the shell stays in ${currentCwd}`,
+    }
   }
 }

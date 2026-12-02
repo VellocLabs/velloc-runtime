@@ -96,6 +96,14 @@ export function parseRuleText(text: string): ToolRuleSpec {
   return { toolName, ruleContent: decodeRuleBody(inner) }
 }
 
+/** The `Read(…)` rule covering everything under the absolute directory `dir`. */
+export function readFolderRule(dir: string): string {
+  const forward = dir.replace(/\\/g, '/').replace(/\/+$/, '')
+  // A rule path starting with one `/` is read from the project root; `//` is the filesystem root.
+  const body = forward.startsWith('/') ? `/${forward}` : forward
+  return formatRuleText({ toolName: 'Read', ruleContent: `${body}/**` })
+}
+
 /** Write a rule back in settings form. Tool names are written unchanged. */
 export function formatRuleText(spec: ToolRuleSpec): string {
   const { toolName, ruleContent } = spec

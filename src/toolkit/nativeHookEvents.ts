@@ -29,6 +29,10 @@ export const NATIVE_EVENTS = Object.freeze({
    *  core is the engine's own decision. A link may turn it stricter, never lift a
    *  deny. live: ToolCallContext. */
   toolPermission: 'tool.permission',
+  /** Around, answers a ShellCwdOutcome. A pure `cd` moves the session's shell
+   *  cwd; core applies `target` on the host and answers the cwd it applied. A
+   *  link may apply another directory instead. live: ToolCallContext. */
+  shellCwd: 'shell.cwd',
 } as const)
 
 export type ToolStartedEvent = { toolName: string; input: unknown }
@@ -48,4 +52,14 @@ export type ToolPermissionEvent = {
   input: Record<string, unknown>
   /** The call is being decided again after the person approved an ask. */
   resumed: boolean
+}
+export type ShellCwdEvent = {
+  /** The directory the `cd` names, host-native and absolute. */
+  target: string
+}
+export type ShellCwdOutcome = {
+  /** The cwd the host applied. */
+  cwd: string
+  /** Set when a link applied another directory than `target`: why. */
+  refused?: string
 }

@@ -1,33 +1,55 @@
 /**
- * Contract: the directories a shell line reaches (F-13). Reads the commands that
- * enter or walk a directory — Bash `cd`, `pushd`, `find`, `ls`, `tree`, `du`;
- * PowerShell `Set-Location`, `Push-Location`, `Get-ChildItem` and their aliases —
- * also inside `bash -c` / `pwsh -Command` lines and command substitutions, and
- * resolves each path against the directory the line is in at that point,
- * following the line's own `cd`s. A path known only at run time (a variable, a
- * substitution, a `cd` into one) is reported with `path: null`.
+ * Contract: the paths a shell line reads, creates or changes (F-13), from the
+ * command table in `shellCommandShapes`, each resolved against the directory
+ * the line is in at that point, following the line's own directory changes and
+ * reading its command substitutions. A path known only at run time is reported
+ * with `path: null`. A nested command line (`bash -c`, `python -c`, …) is
+ * named, never read. Static: nothing is expanded or looked up.
  */
 import { isNativeWindowsAbsolute, shellPathToWindows } from '../utils/hostPathForm'
-import { normalizeRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
+import { normalizeRuntimePath, pathCompareKey, resolveRuntimePath } from '../utils/runtimePaths'
 import {
   commandName,
   commandWords,
-  nestedScript,
   splitSimple,
   tokenizeBash,
   tokenizePowerShell,
   type ShellKind,
   type Word,
 } from '../utils/shellWords'
+import { commandShape, type PathOp, type PathOperand } from './shellCommandShapes'
 
 export type ShellDialect = ShellKind
+export type { PathOp } from './shellCommandShapes'
 
 /**
- * One path a line reaches. `path`: absolute, or null when only known at run
- * time. `foreign`: a Bash path with no Windows spelling on a Windows host (Git
- * Bash's own `/`, `/tmp`, `/mnt/c`) — outside every directory.
+ * One path a line names. `path`: absolute, or null when only known at run time.
+ * `foreign`: a Bash path with no Windows spelling on a Windows host (Git Bash's
+ * own `/`, `/tmp`, `/mnt/c`) — outside every directory.
  */
-export type ShellReach = { word: string; path: string | null; foreign: boolean }
+export type ShellReach = {
+  word: string
+  path: string | null
+  foreign: boolean
+  op: PathOp
+  /** The command walks or lists the path as a directory. */
+  walks: boolean
+  /** Removes a filesystem root, a drive root or the home directory, or everything directly in one. */
+  dangerous?: true
+  /** A relative path named after the line changed directory. */
+  afterChange?: true
+}
+
+export type ShellLineReading = {
+  reach: ShellReach[]
+  /** The nested command lines the line runs, as `<interpreter> <flag>`. */
+  nested: string[]
+  /** How many directory changes the line makes. */
+  changes: number
+  /** The target of a plainly written directory change the line opens with, when
+   *  the line is joined by `&&` and `|` only. */
+  leadingChange?: string
+}
 
 export type ShellReachBase = {
   /** Where the line starts. */
@@ -37,124 +59,40 @@ export type ShellReachBase = {
   homeDir?: string
 }
 
+type Walk = ShellReachBase & { dialect: ShellDialect; windows: boolean; out: ShellLineReading }
+
 const MAX_NESTING = 4
 /** Directories a substitution is read from before it is read as from an unknown one. */
 const MAX_SUBSTITUTION_CWDS = 4
 const BRACE_EXPANSION = /\{[^{}]*(?:,|\.\.)[^{}]*\}/
-const CMD_VARIABLE = /%[^%\s]+%|![^!\s]+!/
-
-const BASH_ENTER = new Set(['cd', 'pushd'])
-const BASH_LIST = new Set(['ls', 'tree', 'du', 'dir'])
-const FIND_LEADING_OPTION = /^-(?:H|L|P|O\d*)$/
-
-const PS_ENTER = new Set(['cd', 'chdir', 'sl', 'set-location', 'pushd', 'push-location'])
-const PS_LIST = new Set(['gci', 'ls', 'dir', 'get-childitem'])
-const PS_PATH_PARAM = /^-(?:path|literalpath|lp|pspath)(?::(.*))?$/i
-const PS_VALUE_PARAMS = new Set(['-filter', '-include', '-exclude', '-depth', '-attributes', '-stackname'])
-
-/** What one simple command does to directories: the words it walks, the word
- *  it enters, or a nested line it runs. */
-type Targets = {
-  paths: Word[]
-  enter?: Word | 'home' | 'previous'
-  nested?: { line: string; dialect: ShellDialect } | { unknown: string }
+const NOT_A_PATH = /^(?:-|\/dev\/(?:null|stdin|stdout|stderr|tty)|nul|\$null)$/i
+const PLAIN_CHANGE_TARGET = /^(?:[\\/]|[A-Za-z]:[\\/]|\.{1,2}(?:[\\/]|$))/
+const LEADING_CHANGE_COMMANDS: Record<ShellDialect, ReadonlySet<string>> = {
+  bash: new Set(['cd']),
+  powershell: new Set(['cd', 'chdir', 'sl', 'set-location']),
 }
 
-const DOT: Word = { kind: 'word', text: '.', literal: true }
-
-function nestedLine(name: string, args: Word[]): Targets['nested'] | undefined {
-  const script = nestedScript(name, args)
-  if (!script) return undefined
-  const expanded = script.words.find(w => w.expanded)
-  if (expanded) return { unknown: expanded.text }
-  const line =
-    script.words.length === 1
-      ? script.words[0]!.text
-      : script.words.map(w => (/\s/.test(w.text) ? `"${w.text}"` : w.text)).join(' ')
-  if (name !== 'cmd') return { line, dialect: script.shell }
-  // cmd: `&` separates commands, `%x%` / `!x!` expand, and a backslash is a
-  // path separator — doubled so the Bash reading keeps it.
-  const variable = CMD_VARIABLE.exec(line)
-  if (variable) return { unknown: variable[0] }
-  return { line: line.replace(/\\/g, '\\\\'), dialect: 'bash' }
-}
-
-function bashTargets(simpleWords: Word[]): Targets | null {
-  const words = commandWords(simpleWords)
-  if (!words) return null
-  const name = commandName(words[0]!)
-  const args = words.slice(1)
-  if (BASH_ENTER.has(name)) {
-    const target = args.find(w => !/^-[LPe@]+$/.test(w.text))
-    if (target === undefined) return { paths: [], enter: 'home' }
-    return { paths: [], enter: target.text === '-' ? 'previous' : target }
-  }
-  if (name === 'find') {
-    let j = 0
-    while (j < args.length && (FIND_LEADING_OPTION.test(args[j]!.text) || args[j]!.text === '-D')) {
-      j += args[j]!.text === '-D' ? 2 : 1
-    }
-    const paths: Word[] = []
-    for (; j < args.length && !/^[-(!]/.test(args[j]!.text); j++) paths.push(args[j]!)
-    return { paths: paths.length > 0 ? paths : [DOT] }
-  }
-  if (BASH_LIST.has(name)) {
-    const paths: Word[] = []
-    let afterDashes = false
-    for (const word of args) {
-      if (!afterDashes && word.text === '--') afterDashes = true
-      else if (afterDashes || !word.text.startsWith('-')) paths.push(word)
-    }
-    return { paths: paths.length > 0 ? paths : [DOT] }
-  }
-  const nested = nestedLine(name, args)
-  return nested ? { paths: [], nested } : null
-}
-
-function powershellTargets(simpleWords: Word[]): Targets | null {
+/** PowerShell: the words from the command on, past a call operator. */
+function powershellWords(simpleWords: Word[]): Word[] | null {
   let words = simpleWords.filter(w => w.text.length > 0 || !w.literal)
   while (words.length > 0 && (words[0]!.text === '&' || words[0]!.text === '.' || words[0]!.text === '')) {
     words = words.slice(1)
   }
   const head = words[0]
-  if (!head || head.text.startsWith('-')) return null
-  const name = commandName(head)
-  const args = words.slice(1)
-  const isEnter = PS_ENTER.has(name)
-  if (!isEnter && !PS_LIST.has(name)) {
-    const nested = nestedLine(name, args)
-    return nested ? { paths: [], nested } : null
-  }
-  let named: Word[] | undefined
-  let positional: Word[] | undefined
-  for (let j = 0; j < args.length; j++) {
-    const word = args[j]!
-    const param = PS_PATH_PARAM.exec(word.text)
-    if (param) {
-      named = param[1] ? [{ ...word, text: param[1] }] : args[j + 1] ? [args[++j]!] : []
-      while (args[j + 1]?.continues) named.push(args[++j]!)
-    } else if (word.text.startsWith('-')) {
-      if (PS_VALUE_PARAMS.has(word.text.toLowerCase())) j++
-      while (args[j + 1]?.continues) j++
-    } else if (positional === undefined) {
-      positional = [word]
-      while (args[j + 1]?.continues) positional.push(args[++j]!)
-    }
-  }
-  const targets = named ?? positional ?? []
-  if (isEnter) {
-    const target = targets[0]
-    if (target === undefined) return { paths: [] }
-    return { paths: [], enter: target.text === '-' ? 'previous' : target }
-  }
-  return { paths: targets.length > 0 ? targets : [DOT] }
+  return head && !head.text.startsWith('-') ? words : null
 }
 
-/** The directory part of a glob word: `src/*.ts` walks `src`. Null when a
- *  `..` follows the first wildcard, since the climb's end is not known. */
-function globBase(text: string): string | null {
-  const first = text.search(/[*?[]/)
-  if (first === -1) return text
+/** The index of the first wildcard or brace expansion in `text`, or -1. */
+function firstPattern(text: string, dialect: ShellDialect): number {
+  const wildcard = text.search(/[*?[]/)
+  const brace = dialect === 'bash' ? text.search(BRACE_EXPANSION) : -1
+  if (wildcard === -1) return brace
+  return brace === -1 ? wildcard : Math.min(wildcard, brace)
+}
+
+/** The directory part of a pattern word: `src/*.ts` walks `src`. Null when a
+ *  `..` follows the pattern, since the climb's end is not known. */
+function patternBase(text: string, first: number): string | null {
   if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(text.slice(first))) return null
   const head = text.slice(0, first)
   const cut = Math.max(head.lastIndexOf('/'), head.lastIndexOf('\\'))
@@ -162,98 +100,155 @@ function globBase(text: string): string | null {
   return cut === 0 ? head.slice(0, 1) : head.slice(0, cut)
 }
 
-/** Resolves one path word against `base` (null: unknown at this point). */
-function resolveWord(
-  word: Word,
-  base: string | null,
-  dialect: ShellDialect,
-  windows: boolean,
-  homeDir: string | undefined,
-): { path: string | null; foreign: boolean } {
-  const unknown = { path: null, foreign: false }
-  if (word.expanded) return unknown
-  if (dialect === 'bash' && BRACE_EXPANSION.test(word.text)) return unknown
-  let w = word.literal ? word.text : globBase(word.text)
-  if (w === null) return unknown
-  if (dialect === 'powershell') w = w.replace(/^(?:Microsoft\.PowerShell\.Core\\)?FileSystem::/i, '')
+const UNKNOWN = { path: null, foreign: false }
+
+/** Resolves a path text against `base` (null: unknown at this point). */
+function resolveText(text: string, base: string | null, walk: Walk): { path: string | null; foreign: boolean } {
+  let w = text
+  if (walk.dialect === 'powershell') w = w.replace(/^(?:Microsoft\.PowerShell\.Core\\)?FileSystem::/i, '')
   if (w === '~' || /^~[\\/]/.test(w)) {
-    if (!homeDir) return unknown
-    w = homeDir + w.slice(1)
+    if (!walk.homeDir) return UNKNOWN
+    w = walk.homeDir + w.slice(1)
   } else if (w.startsWith('~')) {
-    return unknown
+    return UNKNOWN
   }
-  if (!windows) {
+  if (/^[\\/]{2}[^\\/]/.test(w)) return UNKNOWN
+  if (!walk.windows) {
     if (w.startsWith('/')) return { path: normalizeRuntimePath(w), foreign: false }
-    return base === null ? unknown : { path: resolveRuntimePath(base, w), foreign: false }
+    return base === null ? UNKNOWN : { path: resolveRuntimePath(base, w), foreign: false }
   }
   if (/^[A-Za-z]:$/.test(w)) return { path: `${w.toUpperCase()}\\`, foreign: false }
   if (/^[A-Za-z]:[\\/]/.test(w)) return { path: normalizeRuntimePath(w.replace(/\//g, '\\')), foreign: false }
-  if (/^[\\/]{2}[^\\/]/.test(w)) return { path: normalizeRuntimePath(w.replace(/\//g, '\\')), foreign: false }
-  if (dialect === 'bash' && /^\/(?:cygdrive\/)?[A-Za-z](?:\/|$)/.test(w)) {
+  if (walk.dialect === 'bash' && /^\/(?:cygdrive\/)?[A-Za-z](?:\/|$)/.test(w)) {
     return { path: normalizeRuntimePath(shellPathToWindows(w)), foreign: false }
   }
   if (/^[\\/]/.test(w)) {
-    if (dialect === 'bash') return { path: w, foreign: true }
-    if (base === null || !/^[A-Za-z]:/.test(base)) return unknown
+    if (walk.dialect === 'bash') return { path: normalizeRuntimePath(w), foreign: true }
+    if (base === null || !/^[A-Za-z]:/.test(base)) return UNKNOWN
     return { path: normalizeRuntimePath(base.slice(0, 2) + w.replace(/\//g, '\\')), foreign: false }
   }
-  if (base === null) return unknown
+  if (base === null) return UNKNOWN
   return { path: resolveRuntimePath(base, w.replace(/\//g, '\\')), foreign: false }
 }
 
-function walk(
-  command: string,
-  dialect: ShellDialect,
-  startCwd: string | null,
-  start: ShellReachBase,
-  windows: boolean,
-  depth: number,
-  reached: ShellReach[],
-): void {
+/** Resolves one operand: a read pattern walks the directory before it; a
+ *  create or change target with a pattern is unknown. */
+function resolveOperand(word: Word, op: PathOp, base: string | null, walk: Walk) {
+  if (word.expanded) return UNKNOWN
+  const first = firstPattern(word.text, walk.dialect)
+  if (first === -1) return resolveText(word.text, base, walk)
+  if (op !== 'read') return UNKNOWN
+  const dir = patternBase(word.text, first)
+  return dir === null ? UNKNOWN : resolveText(dir, base, walk)
+}
+
+function isRootOrHome(path: string, foreign: boolean, homeDir: string | undefined): boolean {
+  if (foreign) return path === '/'
+  if (path === '/' || /^[A-Za-z]:\\?$/.test(path)) return true
+  return homeDir !== undefined && pathCompareKey(path) === pathCompareKey(normalizeRuntimePath(homeDir))
+}
+
+/** Whether removing `word` removes a root or the home directory, or everything directly in one. */
+function isDangerousRemoval(word: Word, base: string | null, walk: Walk): boolean {
+  if (word.expanded) return false
+  let text = word.text.replace(/[\\/]+$/, '') || word.text.slice(0, 1)
+  if (text === '*' || text === '.*') text = '.'
+  else if (/[\\/]\.?\*$/.test(text)) text = text.replace(/[\\/]\.?\*$/, '') || word.text.slice(0, 1)
+  if (firstPattern(text, walk.dialect) !== -1) return false
+  const { path, foreign } = resolveText(text, base, walk)
+  return path !== null && isRootOrHome(path, foreign, walk.homeDir)
+}
+
+const isRelative = (text: string) => !/^(?:[\\/~]|[A-Za-z]:)/.test(text)
+
+function record(operand: PathOperand, cwd: string | null, changed: boolean, walk: Walk): void {
+  const { word, op, walks } = operand
+  if (NOT_A_PATH.test(word.text)) return
+  walk.out.reach.push({
+    word: word.text,
+    ...resolveOperand(word, op, cwd, walk),
+    op,
+    walks,
+    ...(operand.removes && isDangerousRemoval(word, cwd, walk) ? { dangerous: true as const } : {}),
+    ...(changed && isRelative(word.text) ? { afterChange: true as const } : {}),
+  })
+}
+
+function walkLine(command: string, startCwd: string | null, changedAtStart: boolean, depth: number, walk: Walk): void {
   if (depth > MAX_NESTING) return
-  const { tokens, nested } = dialect === 'bash' ? tokenizeBash(command) : tokenizePowerShell(command)
+  const { tokens, nested } = walk.dialect === 'bash' ? tokenizeBash(command) : tokenizePowerShell(command)
   let cwd = startCwd
+  let changed = changedAtStart
   const cwdsSeen = new Set<string | null>([cwd])
   for (const simple of splitSimple(tokens, () => true)) {
-    const targets = dialect === 'bash' ? bashTargets(simple.words) : powershellTargets(simple.words)
-    if (!targets) continue
-    for (const word of targets.paths) {
-      reached.push({ word: word.text, ...resolveWord(word, cwd, dialect, windows, start.homeDir) })
-    }
-    if (targets.nested && 'unknown' in targets.nested) {
-      reached.push({ word: targets.nested.unknown, path: null, foreign: false })
-    } else if (targets.nested) {
-      walk(targets.nested.line, targets.nested.dialect, cwd, start, windows, depth + 1, reached)
-    }
-    const enter = targets.enter
+    const words = walk.dialect === 'bash' ? commandWords(simple.words) : powershellWords(simple.words)
+    const shape = words ? commandShape(words, walk.dialect) : null
+    if (!shape) continue
+    if (shape.nested) walk.out.nested.push(shape.nested)
+    for (const operand of shape.operands) record(operand, cwd, changed, walk)
+    const enter = shape.enter
     if (enter === undefined) continue
+    walk.out.changes++
     if (enter === 'previous') {
-      reached.push({ word: '-', path: null, foreign: false })
+      walk.out.reach.push({ word: '-', path: null, foreign: false, op: 'read', walks: true })
       cwd = null
-      cwdsSeen.add(cwd)
-      continue
+    } else {
+      const word = enter === 'home' ? { kind: 'word' as const, text: '~', literal: true } : enter
+      const entered = resolveOperand(word, 'read', cwd, walk)
+      walk.out.reach.push({
+        word: word.text,
+        ...entered,
+        op: 'read',
+        walks: true,
+        ...(changed && isRelative(word.text) ? { afterChange: true as const } : {}),
+      })
+      cwd = entered.foreign ? null : entered.path
     }
-    const word = enter === 'home' ? { kind: 'word' as const, text: '~', literal: true } : enter
-    const entered = resolveWord(word, cwd, dialect, windows, start.homeDir)
-    reached.push({ word: word.text, ...entered })
-    cwd = entered.foreign ? null : entered.path
+    changed = true
     cwdsSeen.add(cwd)
   }
   // A substitution's place on the line is not kept, so it is read from every
   // directory the line passes through.
   const substitutionCwds = cwdsSeen.size > MAX_SUBSTITUTION_CWDS ? [startCwd, null] : [...cwdsSeen]
   for (const inner of nested) {
-    for (const at of substitutionCwds) walk(inner, dialect, at, start, windows, depth + 1, reached)
+    for (const at of substitutionCwds) walkLine(inner, at, changed, depth + 1, walk)
   }
 }
 
-/** Every path `command` enters or walks, in order. Never throws. */
-export function shellPathReach(command: string, dialect: ShellDialect, start: ShellReachBase): ShellReach[] {
-  const reached: ShellReach[] = []
-  try {
-    walk(command, dialect, start.cwd, start, isNativeWindowsAbsolute(start.hostCwd), 0, reached)
-  } catch {
-    reached.push({ word: command, path: null, foreign: false })
+/** The target of the line's opening `cd <path>` when it is written plainly and
+ *  the line is joined by `&&` and `|` only. */
+function plainLeadingChange(command: string, walk: Walk): string | undefined {
+  const { tokens } = walk.dialect === 'bash' ? tokenizeBash(command) : tokenizePowerShell(command)
+  const firstOp = tokens.findIndex(t => t.kind !== 'word')
+  const joiner = tokens[firstOp]
+  if (firstOp !== 2 || joiner?.kind !== 'op' || joiner.text !== '&&') return undefined
+  if (tokens.some(t => t.kind === 'redirect' || (t.kind === 'op' && t.text !== '&&' && t.text !== '|'))) return undefined
+  const [head, target] = tokens as Word[]
+  if (!LEADING_CHANGE_COMMANDS[walk.dialect].has(commandName(head!))) return undefined
+  const text = target!.text
+  if (target!.expanded || !target!.literal || !PLAIN_CHANGE_TARGET.test(text) || firstPattern(text, walk.dialect) !== -1) {
+    return undefined
   }
-  return reached
+  const segments = text.split(/[\\/]+/)
+  const named = segments.findIndex(s => s !== '' && s !== '.' && s !== '..' && !/^[A-Za-z]:$/.test(s))
+  if (named !== -1 && segments.slice(named).includes('..')) return undefined
+  const { path, foreign } = resolveText(text, walk.cwd, walk)
+  return path !== null && !foreign ? path : undefined
+}
+
+/** Every path `command` names, in order, and its directory changes and nested
+ *  lines. Never throws: a line it cannot read is one unknown path. */
+export function readShellLine(command: string, dialect: ShellDialect, start: ShellReachBase): ShellLineReading {
+  const out: ShellLineReading = { reach: [], nested: [], changes: 0 }
+  const walk: Walk = { ...start, dialect, windows: isNativeWindowsAbsolute(start.hostCwd), out }
+  try {
+    walkLine(command, start.cwd, false, 0, walk)
+    if (out.changes === 1) {
+      const leading = plainLeadingChange(command, walk)
+      if (leading !== undefined) out.leadingChange = leading
+    }
+  } catch {
+    out.reach.push({ word: command, path: null, foreign: false, op: 'change', walks: false })
+  }
+  return out
 }

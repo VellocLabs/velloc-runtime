@@ -304,7 +304,7 @@ describe('interceptBashCd', () => {
     expect(result.kind).toBe('passthrough')
   })
 
-  it('falls through when the C++ side rejects the new cwd', async () => {
+  it('reports a cwd the host refuses and stays where it was', async () => {
     const setter = vi.fn(async () => {
       throw new Error('path does not exist')
     })
@@ -317,7 +317,10 @@ describe('interceptBashCd', () => {
       }),
       makeRuntimeConfig({}),
     )
-    expect(result.kind).toBe('passthrough')
+    expect(result).toMatchObject({ kind: 'error' })
+    if (result.kind !== 'error') return
+    expect(result.resultText).toContain('could not set the working directory to /nonexistent')
+    expect(result.resultText).toContain('stays in /home/me')
   })
 
   it('converts a git-bash `cd /c/...` to a native path on a Windows host', async () => {

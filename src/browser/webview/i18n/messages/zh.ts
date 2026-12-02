@@ -1208,6 +1208,7 @@ export const zh: Messages = {
   'permission.allowOnce': '允许一次',
   'permission.alwaysAllow': '始终允许',
   'permission.allowFolder': '允许此文件夹',
+  'permission.allowReadFolder': '允许读取此文件夹',
   'permission.feedbackPlaceholder': '可选：告诉模型该怎么改…',
 
   // ── 计划审批提示条（计划模式握手） ────────────────────────────────────

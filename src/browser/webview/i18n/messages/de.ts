@@ -1219,6 +1219,7 @@ export const de: Messages = {
   'permission.allowOnce': 'Einmal erlauben',
   'permission.alwaysAllow': 'Immer erlauben',
   'permission.allowFolder': 'Diesen Ordner erlauben',
+  'permission.allowReadFolder': 'Lesen in diesem Ordner erlauben',
   'permission.feedbackPlaceholder':
     'Optional: Sag dem Modell, was es anders machen soll …',
 

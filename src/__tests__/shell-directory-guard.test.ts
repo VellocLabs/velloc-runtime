@@ -1,10 +1,14 @@
 /**
- * The shell directory guard (F-13), raised through `decideToolPermission` on the
- * built-in native hook registry: inside the allowed directories the engine's
- * verdict stands; outside, an interactive session asks, bypass allows, and a
- * session that cannot ask is denied.
+ * The shell path check (F-13), raised through `decideToolPermission` and the
+ * pure `cd` handling on the built-in native hook registry.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
+import {
+  _resetBashCwdInterceptorForTests,
+  interceptBashCd,
+} from '../toolkit/builtin/glic/bashCwdInterceptor'
+import { readFolderRule } from '../permissions/ruleText'
 import type { WorkingState } from '../runtime/RuntimeTypes'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
@@ -30,7 +34,7 @@ function shellTool(name: 'Bash' | 'PowerShell'): ToolContract {
 
 function contextFor(
   tool: ToolContract,
-  rules: { mode?: string; suppressAsks?: boolean; allow?: string[]; extra?: boolean } = {},
+  rules: { mode?: string; suppressAsks?: boolean; allow?: string[]; deny?: string[]; extra?: boolean } = {},
   extra: Partial<ToolCallContext> = {},
 ): ToolCallContext {
   const base = createEmptyAppState()
@@ -43,7 +47,7 @@ function contextFor(
       mode: rules.mode ?? 'default',
       suppressAsks: rules.suppressAsks,
       extraWorkspaceRoots,
-      ruleLists: { allow: rules.allow ?? [], deny: [], ask: [] },
+      ruleLists: { allow: rules.allow ?? [], deny: rules.deny ?? [], ask: [] },
     },
   } as WorkingState
   const context = createNoopToolUseContext({
@@ -84,23 +88,43 @@ describe('shell directory guard', () => {
     expect(verdict.metadata?.reason).toBeUndefined()
   })
 
-  it('asks for a directory on another drive and offers to add it', async () => {
+  it('asks for a read on another drive and offers to allow reading the folder', async () => {
     const verdict = await decide('find /e/shared/data -name x')
     expect(verdict.decision).toBe('ask')
     if (verdict.decision !== 'ask') return
-    expect(verdict.metadata).toMatchObject({
-      reason: 'outside-workspace',
-      directory: 'E:\\shared\\data',
-      suggestions: [{ type: 'addDirectories', directories: ['E:\\shared\\data'] }],
+    expect(verdict.metadata).toMatchObject({ reason: 'outside-read', directory: 'E:\\shared\\data' })
+    expect(verdict.metadata?.suggestions).toBeUndefined()
+    const file = await decide('cat E:/notes/a.txt')
+    expect(file).toMatchObject({ decision: 'ask', metadata: { reason: 'outside-read', directory: 'E:\\notes' } })
+  })
+
+  it('asks for a write on another drive and offers to add the folder', async () => {
+    const verdict = await decide('touch E:/data/a.txt')
+    expect(verdict).toMatchObject({
+      decision: 'ask',
+      metadata: {
+        reason: 'outside-workspace',
+        directory: 'E:\\data',
+        suggestions: [{ type: 'addDirectories', directories: ['E:\\data'] }],
+      },
     })
+  })
+
+  it('lets a granted read folder pass reads only', async () => {
+    const allow = [readFolderRule('E:\\notes')]
+    expect(allow).toEqual(['Read(E:/notes/**)'])
+    expect(await decide('cat E:/notes/a.txt', { allow })).toMatchObject({ decision: 'allow' })
+    expect(await decide('ls E:/notes', { allow })).toMatchObject({ decision: 'allow' })
+    expect((await decide('rm E:/notes/a.txt', { allow })).decision).toBe('ask')
   })
 
   it('follows a cd out of the project before a relative find', async () => {
     expect((await decide('cd D:/other && find . -name x')).decision).toBe('ask')
   })
 
-  it('checks a directory inside a bash -c line', async () => {
+  it('asks for a bash -c line whatever it holds', async () => {
     expect((await decide('bash -c "find / -name x"')).decision).toBe('ask')
+    expect((await decide('bash -c "find . -name x"')).decision).toBe('ask')
   })
 
   it("allows the agent's own readable state, as file reads do", async () => {
@@ -122,6 +146,61 @@ describe('shell directory guard', () => {
     expect(await decide('find /e/shared/data -name x', { extra: true })).toMatchObject({
       decision: 'allow',
     })
+  })
+
+  it('denies a path a Read or Edit deny rule covers, in every mode', async () => {
+    const deny = ['Read(E:/secret/**)', 'Edit(F:/locked/**)']
+    for (const rules of [{ deny }, { deny, mode: 'bypassPermissions' }, { deny, suppressAsks: true }]) {
+      const listed = await decide('ls E:/secret', rules)
+      expect(listed).toMatchObject({ decision: 'deny', rule: 'Read(E:/secret/**)' })
+      if (listed.decision === 'deny') expect(listed.message).toContain('Read(E:/secret/**)')
+      expect(await decide('rm F:/locked/a.txt', rules)).toMatchObject({ decision: 'deny' })
+    }
+    expect(await decide('cat F:/locked/a.txt', { deny, mode: 'bypassPermissions' })).toMatchObject({
+      decision: 'allow',
+    })
+  })
+
+  it('asks for a directory change followed by a write, unless the line opens with a plain cd', async () => {
+    const verdict = await decide('cd src && rm x')
+    expect(verdict.decision).toBe('ask')
+    if (verdict.decision === 'ask') expect(verdict.message).toContain('changes directory and then writes')
+    expect(await decide('cd ./src && rm x')).toMatchObject({ decision: 'allow' })
+    expect(await decide('cd D:/work/project/src && mkdir y')).toMatchObject({ decision: 'allow' })
+    expect((await decide('cd ./src; rm x')).decision).toBe('ask')
+    expect(await decide('cd src && rm x', { mode: 'bypassPermissions' })).toMatchObject({ decision: 'allow' })
+    expect(await decide('cd src && ls')).toMatchObject({ decision: 'allow' })
+  })
+
+  it('asks for a relative read after a cd while a Read deny rule applies', async () => {
+    const deny = ['Read(F:/private/**)']
+    expect((await decide('cd src && cat a.txt', { deny })).decision).toBe('ask')
+    expect(await decide('cd ./src && cat a.txt', { deny })).toMatchObject({ decision: 'allow' })
+    expect(await decide('cd src && cat a.txt')).toMatchObject({ decision: 'allow' })
+  })
+
+  it('asks for a nested command line; only bypass or an exact allow rule runs it', async () => {
+    for (const line of ['bash -c "ls"', 'cmd /c dir', 'python -c "print(1)"']) {
+      const verdict = await decide(line)
+      expect(verdict.decision, line).toBe('ask')
+      if (verdict.decision === 'ask') expect(verdict.message).toContain('nested command line')
+    }
+    expect(await decide('bash -c "ls"', { mode: 'bypassPermissions' })).toMatchObject({ decision: 'allow' })
+    expect(await decide('bash -c "ls"', { allow: ['Bash(bash -c "ls")'] })).toMatchObject({ decision: 'allow' })
+    expect((await decide('bash -c "ls"', { allow: ['Bash(bash *)'] })).decision).toBe('ask')
+    expect(await decide('python script.py -c cfg')).toMatchObject({ decision: 'allow' })
+  })
+
+  it('asks for a removal of a root in every mode, as a safety ask', async () => {
+    for (const rules of [{}, { mode: 'bypassPermissions' }, { allow: ['Bash(rm -rf /c)'] }]) {
+      expect(await decide('rm -rf /c', rules)).toMatchObject({ decision: 'ask', safety: true })
+    }
+    expect(await decide('rm -rf build')).toMatchObject({ decision: 'allow' })
+  })
+
+  it('asks for a write target with a wildcard outside the project only', async () => {
+    expect(await decide('rm *.log')).toMatchObject({ decision: 'ask' })
+    expect(await decide('cat *.log')).toMatchObject({ decision: 'allow' })
   })
 
   it('asks for a directory known only at run time', async () => {
@@ -179,7 +258,7 @@ describe('shell directory guard', () => {
     expect(inside).toMatchObject({ decision: 'allow' })
   })
 
-  it('allows an added working directory on a network share', async () => {
+  it('asks for a network path, even under an added working directory', async () => {
     const tool = shellTool('Bash')
     const context = contextFor(tool)
     context.readAppState().permissionRules.extraWorkspaceRoots?.set('\\\\server\\share', {
@@ -187,7 +266,7 @@ describe('shell directory guard', () => {
       source: 'session',
     } as never)
     expect(await decideToolPermission(tool, { command: 'ls //server/share/docs' }, context)).toMatchObject({
-      decision: 'allow',
+      decision: 'ask',
     })
   })
 
@@ -201,5 +280,51 @@ describe('shell directory guard', () => {
     expect(
       await decideToolPermission(tool, { command: 'find /' }, contextFor(tool)),
     ).toMatchObject({ decision: 'allow' })
+  })
+
+describe('shell working directory after a pure cd', () => {
+  afterEach(() => _resetBashCwdInterceptorForTests())
+
+  const runtimeConfig = { getEnv: () => undefined } as unknown as RuntimeConfig
+
+  async function cd(target: string, rules?: Parameters<typeof contextFor>[1]) {
+    const applied: string[] = []
+    const tool = shellTool('Bash')
+    const context = contextFor(tool, rules, {
+      platformCapabilities: {
+        session: {
+          onStop: async () => ({ ok: true as const, stopped: false }),
+          setAgentLoopSettings: async (params: { cwd?: string }) => {
+            applied.push(params.cwd!)
+            return { ok: true as const, appliedCwd: params.cwd }
+          },
+        },
+      } as unknown as ToolCallContext['platformCapabilities'],
+    })
+    const result = await interceptBashCd({ command: `cd ${target}` }, context, runtimeConfig)
+    return { result, applied }
+  }
+
+  it('keeps a cd inside the working directories', async () => {
+    const { result, applied } = await cd('src')
+    expect(applied).toEqual(['D:\\work\\project\\src'])
+    expect(result).toMatchObject({ kind: 'cd', resultText: 'Changed working directory to D:\\work\\project\\src' })
+  })
+
+  it('sets a cd outside back to the starting directory and says so, in every mode', async () => {
+    for (const rules of [{}, { mode: 'bypassPermissions' }]) {
+      const { result, applied } = await cd('E:/other', rules)
+      expect(applied).toEqual([PROJ])
+      expect(result.kind).toBe('cd')
+      if (result.kind !== 'cd') return
+      expect(result.appliedCwd).toBe(PROJ)
+      expect(result.resultText).toContain('outside the allowed working directories')
+      expect(result.resultText).toContain(`Shell working directory was reset to ${PROJ}`)
+    }
+  })
+
+  it('keeps a cd into an added working directory', async () => {
+    const { applied } = await cd('E:/shared/data/sub', { extra: true })
+    expect(applied).toEqual(['E:\\shared\\data\\sub'])
   })
 })

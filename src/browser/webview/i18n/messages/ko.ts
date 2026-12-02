@@ -1210,6 +1210,7 @@ export const ko: Messages = {
   'permission.allowOnce': '한 번만 허용',
   'permission.alwaysAllow': '항상 허용',
   'permission.allowFolder': '이 폴더 허용',
+  'permission.allowReadFolder': '이 폴더 읽기 허용',
   'permission.feedbackPlaceholder': '선택 사항: 무엇을 다르게 할지 모델에 알려주세요…',
 
   // ── 계획 승인 배너(계획 모드 핸드셰이크) ──────────────────────────────

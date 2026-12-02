@@ -84,7 +84,9 @@ export type PermissionAskResume = {
 export type ToolUseConfirmMetadata = {
   summary?: string
   suggestedRule?: string
-  reason?: 'sensitive-path' | 'outside-workspace' | 'suspicious-path'
+  /** `outside-read`: a shell read outside the working directories; `directory`
+   *  is the folder a session Read rule may open. */
+  reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
   directory?: string
   planText?: string
   planFilePath?: string

@@ -378,6 +378,23 @@ function matchAnyPath(
 }
 
 /**
+ * The first `behavior` rule for `toolName` covering any of `paths` (absolute),
+ * as the file pipelines match it: a `Read(…)` rule covers every read tool, an
+ * `Edit(…)` rule every write tool. For checks outside the file pipelines.
+ */
+export function matchingPathRule(
+  behavior: 'allow' | 'deny',
+  toolName: string,
+  paths: string[],
+  ctx: FilePermissionContext,
+): { ruleString: string; source: string } | undefined {
+  const roots: RuleRoots = { homeDir: ctx.homeDir, projectRoot: ctx.projectRoot, cwd: ctx.cwd }
+  return behavior === 'deny'
+    ? matchAnyPath(ctx.denyRuleBook, ctx.ruleLists?.deny, toolName, paths, roots)
+    : matchAnyPath(ctx.allowRuleBook, ctx.ruleLists?.allow, toolName, paths, roots)
+}
+
+/**
  * Match a whole-tool rule (no ruleContent) without requiring a file path.
  * Used when the tool input has no extractable path (e.g. malformed Write call).
  * Checks per-source maps first (in precedence order), then the flat list.
@@ -427,7 +444,7 @@ function matchWholeToolRule(
  * Uses the write-specific internal-state check that EXCLUDES shared-workspace
  * (the agent's working dir), so explicit ask/deny rules apply there.
  */
-function isInternalWritePath(filePath: string, ctx: FilePermissionContext): boolean {
+export function isInternalWritePath(filePath: string, ctx: FilePermissionContext): boolean {
   return (
     isPlanFile(filePath, ctx) ||
     isMemoryPath(filePath, ctx) ||

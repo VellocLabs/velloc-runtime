@@ -26,6 +26,7 @@ export const NATIVE_HOOK_ORDER: NativeHookOrder = Object.freeze({
   [NATIVE_EVENTS.turnEnd]: [MEMORY_MODULE],
   [NATIVE_EVENTS.promptRerender]: [BROWSER_MODULE],
   [NATIVE_EVENTS.toolPermission]: [SHELL_DIRECTORY_MODULE],
+  [NATIVE_EVENTS.shellCwd]: [SHELL_DIRECTORY_MODULE],
 })
 
 /** Every built-in registration, in no particular order. */

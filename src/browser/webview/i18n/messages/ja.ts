@@ -1213,6 +1213,7 @@ export const ja: Messages = {
   'permission.allowOnce': '1 回だけ許可',
   'permission.alwaysAllow': '常に許可',
   'permission.allowFolder': 'このフォルダを許可',
+  'permission.allowReadFolder': 'このフォルダの読み取りを許可',
   'permission.feedbackPlaceholder': '任意：どう変えてほしいかをモデルに伝える…',
 
   // ── 計画承認バナー（計画モードのハンドシェイク） ──────────────────────

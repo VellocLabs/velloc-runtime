@@ -3,6 +3,7 @@ import type { EnterPlanApprovalContextValue } from '@/components/assistant-ui/en
 import type { PermissionAskContextValue } from '@/components/assistant-ui/permission-ask-context'
 import type { PlanPanelContextValue } from '@/components/assistant-ui/plan-panel-context'
 import { resolvePlanApproval } from '@/permissions/planApproval'
+import { readFolderRule } from '@/permissions/ruleText'
 import type { RuleEdit } from '@/permissions/ruleUpdates'
 import type { PendingApproval } from '@/runtime/RuntimeTypes'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
@@ -141,12 +142,15 @@ export function useThreadApprovalContexts({
       }
       const canAllowFolder =
         request.reason === 'outside-workspace' && Boolean(request.directory)
+      const canAllowReadFolder =
+        request.reason === 'outside-read' && Boolean(request.directory)
       return {
         pending: {
           toolCallId: queuedPermissionConfirm.approvalCallId,
           request,
         },
         canAllowFolder,
+        canAllowReadFolder,
         resolve: async (decision, feedback) => {
           const ruleEdits: RuleEdit[] = []
           if (decision === 'allow-folder' && request.directory) {
@@ -154,6 +158,13 @@ export function useThreadApprovalContexts({
               type: 'addDirectories',
               directories: [request.directory],
               destination: 'localSettings',
+            })
+          } else if (decision === 'allow-read-folder' && request.directory) {
+            ruleEdits.push({
+              type: 'addRules',
+              behavior: 'allow',
+              rules: [readFolderRule(request.directory)],
+              destination: 'session',
             })
           } else if (decision === 'allow-always') {
             ruleEdits.push({
