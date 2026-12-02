@@ -152,6 +152,7 @@ describe('readShellLine, Bash on Windows', () => {
   it('reads redirect targets as writes and input redirects as reads', () => {
     expect(ops('echo x > F:/locked/a.txt')).toEqual(['change:F:\\locked\\a.txt'])
     expect(ops('echo x >> log.txt 2>&1')).toEqual(['change:D:\\work\\project\\log.txt'])
+    expect(ops('make 2> F:/locked/err.txt')).toEqual(['change:F:\\locked\\err.txt'])
     expect(ops('sort < E:/secret/key')).toEqual(['read:E:\\secret\\key'])
     expect(ops("'x' > F:\\locked\\a.txt", 'powershell')).toEqual(['change:F:\\locked\\a.txt'])
   })

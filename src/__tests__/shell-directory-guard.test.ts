@@ -199,10 +199,11 @@ describe('shell directory guard', () => {
     expect(await decide('ls src', { deny: ['Read(D:/work/project/secrets/**)'] })).toMatchObject({ decision: 'allow' })
   })
 
-  it('does not deny a cd or a listing over a deny rule that names files anywhere', async () => {
+  it('does not deny a cd or a listing over a deny rule, but denies a tree walk that may reach it', async () => {
     for (const deny of [['Read(.env)'], ['Read(**/*.pem)'], ['Read(D:/work/project/secrets/**)']]) {
       expect(await decide('cd src && npm test', { deny }), deny[0]).toMatchObject({ decision: 'allow' })
       expect(await decide('ls', { deny }), deny[0]).toMatchObject({ decision: 'allow' })
+      expect(await decide('grep -rn API_KEY .', { deny }), deny[0]).toMatchObject({ decision: 'deny' })
     }
     expect(await decide('cat .env', { deny: ['Read(.env)'] })).toMatchObject({ decision: 'deny' })
   })

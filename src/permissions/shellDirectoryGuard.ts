@@ -66,9 +66,8 @@ function ruleProbes(reach: ShellReach): string[] {
 const ruleSlash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
 /** The first deny rule of `toolName` whose path lies inside `dir`, so walking
- *  `dir`'s tree would reach what it denies. A rootless rule counts only when
- *  it names a directory, anchored at the project root; one naming files
- *  anywhere (`.env`, `**\/*.pem`) is matched when a file is named. */
+ *  `dir`'s tree would reach what it denies. A rootless rule naming files
+ *  anywhere (`.env`, `**\/*.pem`) may match inside any tree. */
 function denyRuleInside(dir: string, toolName: string, ctx: FilePermissionContext): string | undefined {
   const base = ruleSlash(dir)
   const rules = [...(ctx.ruleLists?.deny ?? []), ...Object.values(ctx.denyRuleBook ?? {}).flat()]
@@ -83,7 +82,7 @@ function denyRuleInside(dir: string, toolName: string, ctx: FilePermissionContex
       content = `${root}/${content.replace(/^(?:\/\/|~\/|~$|\/)/, '')}`
     } else {
       const relative = content.replace(/^\.\//, '')
-      if (!ctx.projectRoot || /^[*?]/.test(relative) || !/[\\/]/.test(relative)) continue
+      if (!ctx.projectRoot || /^[*?]/.test(relative) || !/[\\/]/.test(relative)) return rule
       content = `${ctx.projectRoot}/${relative}`
     }
     const fixed = ruleSlash(content.split(/[*?]/)[0]!.replace(/[^\\/]*$/, ''))
