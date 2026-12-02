@@ -142,6 +142,8 @@ type AwaitedReply = {
   timer: ReturnType<typeof setTimeout> | null
   /** Its result is a handle the host drops with this port's connection. */
   connectionBound: boolean
+  /** A successful reply opens a handle this port stays open for. */
+  keepsHandle: boolean
 }
 
 // Openers whose result lives only as long as the host connection of the port that opened it (P-3).
@@ -153,6 +155,9 @@ const CONNECTION_BOUND_OPENERS: ReadonlySet<string> = new Set([
   'webWindow.open',
   'pageScript.attach',
 ])
+
+// Openers whose handle keeps a replaced port open until the caller ends it (P-3).
+const HANDLE_KEEPING_OPENERS: ReadonlySet<string> = new Set(['model.rawStreamOpen'])
 
 function isConnectionBoundOpener(route: BrowserBridgeRoute, payload: unknown): boolean {
   const key = `${route.capability}.${String(route.action)}`
@@ -487,6 +492,8 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   /** Takes no new calls; disposes itself once the pending ones settle. */
   private retired = false
   private portClosed = false
+  /** Handles open on this port's host connection that a caller still reads. */
+  private heldHandles = 0
 
   constructor(options: DirectPortBridgeTransportOptions) {
     this.port = options.port
@@ -510,8 +517,10 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
     A extends BrowserBridgeAction<C>,
   >(
     request: BrowserBridgeRequest<C, A>,
+    options: { forHeldHandle?: boolean } = {},
   ): Promise<BrowserBridgeResponse<C, A>> {
-    if (this.disposed || this.retired) {
+    const servesHandle = options.forHeldHandle === true && this.heldHandles > 0
+    if (this.disposed || (this.retired && !servesHandle)) {
       return {
         id: request.id,
         route: request.route,
@@ -567,6 +576,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
         policy,
         timer,
         connectionBound: isConnectionBoundOpener(request.route, request.payload),
+        keepsHandle: HANDLE_KEEPING_OPENERS.has(`${request.route.capability}.${String(request.route.action)}`),
       })
 
       // Serialize + post AFTER registering the pending entry (so a
@@ -610,9 +620,10 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
   /**
    * Contract: called when a newer host port replaces this one. New calls are refused with
    * `transport_disposed`; calls already sent keep their reply, timeout and events here, and the
-   * port is disposed when the last one settles. If the port has closed, before or after, what is
+   * port is disposed when the last one settles and no handle is held. If the port has closed, before or after, what is
    * still pending fails with `transport_disposed`. A pending connection-bound opener fails with
-   * `transport_disposed` at once: its handle would die when this port closes. Nothing is re-sent
+   * `transport_disposed` at once: its handle would die when this port closes. A handle-keeping
+   * opener keeps its reply instead: the port stays open for its handle. Nothing is re-sent
    * elsewhere: the host may already have run it.
    */
   retire(): void {
@@ -625,7 +636,7 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
       return
     }
     for (const [id, entry] of this.pending) {
-      if (!entry.connectionBound) {
+      if (!entry.connectionBound || entry.keepsHandle) {
         continue
       }
       if (entry.timer) {
@@ -645,8 +656,20 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
     this.disposeIfDrained()
   }
 
+  /**
+   * Contract: ends one handle a handle-keeping opener (a model stream's open) left on this port's
+   * connection. From that opener's successful reply until this call a replaced port stays open,
+   * and `request` with `forHeldHandle` is still sent on it.
+   */
+  releaseHandle(): void {
+    if (this.heldHandles > 0) {
+      this.heldHandles -= 1
+    }
+    this.disposeIfDrained()
+  }
+
   private disposeIfDrained(): void {
-    if (this.retired && !this.disposed && this.pending.size === 0) {
+    if (this.retired && !this.disposed && this.pending.size === 0 && this.heldHandles === 0) {
       this.dispose()
     }
   }
@@ -745,6 +768,9 @@ export class DirectPortBridgeTransport implements BrowserBridgeTransport {
     this.pending.delete(response.id)
     if (pending.timer) {
       clearTimeout(pending.timer)
+    }
+    if (pending.keepsHandle && response.ok) {
+      this.heldHandles += 1
     }
     this.disposeIfDrained()
 

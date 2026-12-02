@@ -1,8 +1,8 @@
 /**
  * A composer send made before the session can decide it. The text stays in
- * the composer and the send goes out when the session is ready. A second
- * send, or `cancel()` (the composer calls it on an edit), drops it. No clock
- * is involved: the wait ends on readiness or on the person.
+ * the composer and the send goes out when the session is ready. `cancel()`
+ * drops it: the composer calls it on an edit and on a press of its Send
+ * button. No clock is involved: the wait ends on readiness or on the person.
  */
 export type ComposerSendHold = {
   /** Readiness as of the latest snapshot. Turning ready runs a kept send. */
@@ -13,17 +13,20 @@ export type ComposerSendHold = {
   subscribe(listener: () => void): () => void
   /**
    * Runs `send` now when ready, else keeps it. Asked again while a send is
-   * kept, it drops the kept one and keeps nothing.
+   * kept, it changes nothing: the kept one stays.
    */
-  request(send: () => void): 'sent' | 'held' | 'cancelled'
+  request(send: () => void): 'sent' | 'held'
   /** Drops a kept send; nothing happens when none is kept. */
   cancel(): void
   /**
    * Resolves when the session is ready: at once in a ready session. For a
    * message that did not come from the composer's send, which has no text
-   * in the box to keep. Nothing drops this wait.
+   * in the box to keep. Only `releaseWaiters` ends this wait early.
    */
   untilReady(): Promise<void>
+  /** Ends every `untilReady` wait without readiness: the session this hold
+   *  waited for is not the one on screen, and the caller's own check says so. */
+  releaseWaiters(): void
 }
 
 export function createComposerSendHold(options: { onCancel?: () => void } = {}): ComposerSendHold {
@@ -40,12 +43,16 @@ export function createComposerSendHold(options: { onCancel?: () => void } = {}):
     options.onCancel?.()
     changed()
   }
+  const releaseWaiters = () => {
+    for (const resolve of [...onReady]) resolve()
+    onReady.clear()
+  }
   return {
+    releaseWaiters,
     setReady(next) {
       ready = next
       if (!ready) return
-      for (const resolve of [...onReady]) resolve()
-      onReady.clear()
+      releaseWaiters()
       if (!kept) return
       const send = kept
       kept = null
@@ -61,10 +68,7 @@ export function createComposerSendHold(options: { onCancel?: () => void } = {}):
       }
     },
     request(send) {
-      if (kept) {
-        cancel()
-        return 'cancelled'
-      }
+      if (kept) return 'held'
       if (ready) {
         send()
         return 'sent'

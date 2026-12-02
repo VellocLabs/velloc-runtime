@@ -40,7 +40,7 @@ import {
   SnapshotBlocksComposerInputContext,
   SnapshotNeedsAnswerContext,
 } from './thread-contexts';
-import { canCompactSession, sendCompactCommand, shouldSendOnRunningEnter } from './composer-logic';
+import { canCompactSession, composerDraftSignature, resolveComposerSubmit, sendCompactCommand, shouldSendOnRunningEnter } from './composer-logic';
 import { useComposerSend } from './use-composer-send';
 import { PlanModeBanner } from './composer-mode-picker';
 import { ComposerAction } from './composer-action';
@@ -126,7 +126,11 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
     if (!sendWaiting || !sendHold) return;
     const made = () => {
       const state = composer.getState();
-      return JSON.stringify([state.text, state.attachments.map((a) => a.id), passages?.getPassages().length ?? 0]);
+      return composerDraftSignature({
+        text: state.text,
+        attachmentIds: state.attachments.map((a) => a.id),
+        passageKeys: (passages?.getPassages() ?? []).map((p) => p.passageKey),
+      });
     };
     const kept = made();
     const check = () => {
@@ -254,15 +258,16 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
       onSubmit={(e) => {
         // Likewise while the session is not ready, or a send is kept: the
         // send hold decides, and the library send would empty the box.
-        const held = sendHold != null && (!sendHold.isReady() || sendHold.isWaiting());
-        if (!hasPassages && !held) return;
-        e.preventDefault();
-        // Nothing to send is nothing to keep: the library send refuses an
-        // empty box, and a held one would spin over it.
         const draft = composer.getState();
-        const empty = !draft.text.trim() && draft.attachments.length === 0 && !hasPassages;
-        if (empty && !sendHold?.isWaiting()) return;
-        sendComposer();
+        const route = resolveComposerSubmit({
+          hold: sendHold ? { ready: sendHold.isReady(), waiting: sendHold.isWaiting() } : null,
+          hasPassages,
+          text: draft.text,
+          attachmentCount: draft.attachments.length,
+        });
+        if (route === "library") return;
+        e.preventDefault();
+        if (route === "composer") sendComposer();
       }}
     >
       <PlanModeBanner />

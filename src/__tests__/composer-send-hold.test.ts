@@ -1,7 +1,7 @@
 /**
  * A composer send made before the session is ready is kept, not timed out:
- * it goes out when the session is ready, however late, and a second send or
- * a cancel drops it.
+ * it goes out when the session is ready, however late, and a cancel drops
+ * it.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { createComposerSendHold } from '../browser/webview/composerSendHold'
@@ -66,20 +66,39 @@ describe('the composer send hold', () => {
     expect(waitingAtSend).toBe(false)
   })
 
-  it('a second send drops the kept one and keeps nothing', () => {
+  it('a send asked again while one is kept changes nothing: the first goes out', () => {
     const onCancel = vi.fn()
     const hold = createComposerSendHold({ onCancel })
     const first = vi.fn()
     const second = vi.fn()
     hold.request(first)
 
-    expect(hold.request(second)).toBe('cancelled')
-    expect(hold.isWaiting()).toBe(false)
-    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(hold.request(second)).toBe('held')
+    expect(hold.request(second)).toBe('held')
+    expect(hold.isWaiting()).toBe(true)
+    expect(onCancel).not.toHaveBeenCalled()
 
     hold.setReady(true)
-    expect(first).not.toHaveBeenCalled()
+    expect(first).toHaveBeenCalledTimes(1)
     expect(second).not.toHaveBeenCalled()
+  })
+
+  it('releaseWaiters ends an untilReady wait without readiness, and keeps a kept send', async () => {
+    const hold = createComposerSendHold()
+    const kept = vi.fn()
+    hold.request(kept)
+    let ended = false
+    const wait = hold.untilReady().then(() => {
+      ended = true
+    })
+    await Promise.resolve()
+    expect(ended).toBe(false)
+
+    hold.releaseWaiters()
+    await wait
+    expect(hold.isReady()).toBe(false)
+    expect(hold.isWaiting()).toBe(true)
+    expect(kept).not.toHaveBeenCalled()
   })
 
   it('cancel drops a kept send, and does nothing when none is kept', () => {

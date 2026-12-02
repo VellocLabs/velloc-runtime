@@ -57,6 +57,8 @@ type SessionEventForwarder = {
  * per session per port is shared by its concurrent requests. A replaced port drains the calls already
  * pending on it (P-3).
  */
+const MODEL_STREAM_FOLLOW_UPS: ReadonlySet<string> = new Set(['rawStreamRead', 'rawStreamCancel'])
+
 export class BridgeRequestRouter {
   private directTransport: DirectPortBridgeTransport | null = null
   /** The current host port when the runtime host page owns it, else null. */
@@ -74,6 +76,10 @@ export class BridgeRequestRouter {
     Map<string, SessionEventForwarder>
   >()
 
+  /** The port each open model stream was opened on: the host knows the stream on that
+   *  connection only, so its reads and its cancel go there. */
+  private readonly streamTransports = new Map<string, DirectPortBridgeTransport>()
+
   constructor(private readonly host: BridgeRequestRouterHost) {}
 
   getDirectTransport(): DirectPortBridgeTransport | null {
@@ -89,6 +95,11 @@ export class BridgeRequestRouter {
 
   routeRequest(sessionId: string, payload: unknown): void {
     const request = payload as BrowserBridgeRequest
+    const streamTransport = this.transportOfOpenStream(request)
+    if (streamTransport) {
+      this.routeDirectRequest(sessionId, request, streamTransport, true)
+      return
+    }
     const directTransport = this.directTransport
     if (
       directTransport &&
@@ -263,11 +274,13 @@ export class BridgeRequestRouter {
     sessionId: string,
     request: BrowserBridgeRequest,
     transport: DirectPortBridgeTransport,
+    forHeldHandle = false,
   ): void {
     this.acquireSessionEventForwarder(sessionId, transport)
     void transport
-      .request(request)
+      .request(request, { forHeldHandle })
       .then(response => {
+        this.trackModelStream(request, response, transport)
         this.forwardResponse(sessionId, response)
       })
       .catch(error => {
@@ -287,6 +300,41 @@ export class BridgeRequestRouter {
       .finally(() => {
         this.releaseSessionEventForwarder(sessionId, transport)
       })
+  }
+
+  private transportOfOpenStream(request: BrowserBridgeRequest): DirectPortBridgeTransport | undefined {
+    const action = String(request.route.action)
+    if (request.route.capability !== 'model' || !MODEL_STREAM_FOLLOW_UPS.has(action)) return undefined
+    const streamId = (request.payload as { streamId?: unknown } | undefined)?.streamId
+    return typeof streamId === 'string' ? this.streamTransports.get(streamId) : undefined
+  }
+
+  /** Follows a stream from its open to its end (a read that says `done` or fails, or its
+   *  cancel) and then releases the handle its opening port held for it. */
+  private trackModelStream(
+    request: BrowserBridgeRequest,
+    response: BrowserBridgeResponse,
+    transport: DirectPortBridgeTransport,
+  ): void {
+    if (request.route.capability !== 'model') return
+    const action = String(request.route.action)
+    const result = (response.ok ? response.result : undefined) as { streamId?: unknown; done?: unknown } | undefined
+    if (action === 'rawStreamOpen') {
+      if (!response.ok) return
+      // The port holds a handle for every opened stream; one that cannot be followed ends here.
+      if (typeof result?.streamId !== 'string' || this.streamTransports.has(result.streamId)) {
+        transport.releaseHandle()
+        return
+      }
+      this.streamTransports.set(result.streamId, transport)
+      return
+    }
+    if (!MODEL_STREAM_FOLLOW_UPS.has(action)) return
+    if (action === 'rawStreamRead' && response.ok && result?.done !== true) return
+    const streamId = (request.payload as { streamId?: unknown } | undefined)?.streamId
+    if (typeof streamId !== 'string' || this.streamTransports.get(streamId) !== transport) return
+    this.streamTransports.delete(streamId)
+    transport.releaseHandle()
   }
 
   private acquireSessionEventForwarder(

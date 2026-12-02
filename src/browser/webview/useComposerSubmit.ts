@@ -69,7 +69,9 @@ export function useComposerSubmit({
       }
       // The composer's own send gets here in a ready session (the send
       // hold). A message appended some other way has no text in the box to
-      // keep, so it waits here for the session and then goes on.
+      // keep, so it waits here for the session and then goes on. The wait
+      // also ends when the thread turns out to be another session's: the
+      // send gate below refuses it.
       if (sendHold && !sendHold.isReady()) {
         await sendHold.untilReady()
       }

@@ -26,7 +26,7 @@ import {
   SlashCommandsContext,
   SnapshotNeedsAnswerContext,
 } from './thread-contexts';
-import { continueReasonMessageKey, resolveComposerActionDisabled, resolveComposerActionVisibility } from './composer-logic';
+import { continueReasonMessageKey, resolveComposerActionDisabled, resolveComposerActionVisibility, resolveSendPress } from './composer-logic';
 import { useComposerSend } from './use-composer-send';
 import { ComposerModePicker } from './composer-mode-picker';
 
@@ -224,13 +224,16 @@ export const ComposerAction: FC<{ enterSends?: boolean }> = ({ enterSends = true
   const sendWaiting = useComposerSendWaiting();
   const sendInert = sendDisabled && !sendWaiting;
   const handleSend = () => {
-    if (sendWaiting) {
-      sendHold?.cancel();
-      return;
-    }
-    if (sendDisabled) return;
-    const text = composer.getState().text;
-    if (!text.trim() && composer.getState().attachments.length === 0 && !hasPassages) return;
+    const draft = composer.getState();
+    const press = resolveSendPress({
+      waiting: sendWaiting,
+      disabled: sendDisabled,
+      text: draft.text,
+      attachmentCount: draft.attachments.length,
+      hasPassages,
+    });
+    if (press === "cancel-kept") sendHold?.cancel();
+    if (press !== "send") return;
     // A kept send leaves the text in the box, so nothing would re-arm the button.
     if (!sendHold || sendHold.isReady()) setPendingSend(true);
     // The send button is plain Enter: while running it adds to this turn.

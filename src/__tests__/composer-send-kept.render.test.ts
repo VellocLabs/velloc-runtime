@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * The composer's send before the session is ready: the library send, which
- * empties the box, is not called until the session is ready, and a second
- * send drops the kept one.
+ * empties the box, is not called until the session is ready; a send made
+ * again keeps the kept one, and a cancel drops it.
  */
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -50,13 +50,27 @@ describe('the composer send before the session is ready', () => {
     expect(result.current.waiting).toBe(false)
   })
 
-  it('a second send drops the kept one', () => {
+  it('a send made again while one is kept keeps it: one message goes out', () => {
     composer.send.mockClear()
     const hold = createComposerSendHold()
     const { result } = mount(hold)
 
     act(() => result.current.send())
     act(() => result.current.send())
+    act(() => result.current.send())
+    expect(result.current.waiting).toBe(true)
+
+    act(() => hold.setReady(true))
+    expect(composer.send).toHaveBeenCalledTimes(1)
+  })
+
+  it('a cancel drops the kept send', () => {
+    composer.send.mockClear()
+    const hold = createComposerSendHold()
+    const { result } = mount(hold)
+
+    act(() => result.current.send())
+    act(() => hold.cancel())
     expect(result.current.waiting).toBe(false)
 
     act(() => hold.setReady(true))

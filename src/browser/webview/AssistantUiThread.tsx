@@ -820,7 +820,10 @@ function InteractiveAssistantUiThread({
   // stays in its box.
   const otherSessionsThread = isOtherSessionsThread({ snapshot: state.snapshot, activeSessionId })
   useEffect(() => {
-    if (otherSessionsThread) composerSendHold.cancel()
+    if (otherSessionsThread) {
+      composerSendHold.cancel()
+      composerSendHold.releaseWaiters()
+    }
     composerSendHold.setReady(composerSendDecidable)
   }, [composerSendHold, composerSendDecidable, otherSessionsThread])
   const {
