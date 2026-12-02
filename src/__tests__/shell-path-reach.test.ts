@@ -89,9 +89,21 @@ describe('shellPathReach, Bash on Windows', () => {
     ])
   })
 
-  it('reads the whole cmd /c line with Windows paths', () => {
+  it('reads the whole cmd /c line with Windows paths and & between commands', () => {
     expect(reach('cmd /c dir E:\\\\')).toEqual(['E:\\'])
     expect(reach('cmd /c "dir E:\\data"')).toEqual(['E:\\data'])
+    expect(reach('cmd /c "dir src & dir F:\\secret"')).toEqual(['D:\\work\\project\\src', 'F:\\secret'])
+    expect(reach('cmd /c "dir %TEMP%"')).toEqual([null])
+  })
+
+  it('reads a Bash brace expansion as unknown', () => {
+    expect(reach('ls {/,.}')).toEqual([null])
+    expect(reach('ls {..,.}/../..')).toEqual([null])
+  })
+
+  it('bounds the directories a substitution is read from', () => {
+    const line = 'echo $(ls) && cd a && cd b && cd c && cd d && cd e'
+    expect(reach(line).filter(p => p === null).length).toBeGreaterThan(0)
   })
 
   it('stops reading find paths at the first expression word', () => {

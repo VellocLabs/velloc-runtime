@@ -38,6 +38,10 @@ export type ShellReachBase = {
 }
 
 const MAX_NESTING = 4
+/** Directories a substitution is read from before it is read as from an unknown one. */
+const MAX_SUBSTITUTION_CWDS = 4
+const BRACE_EXPANSION = /\{[^{}]*(?:,|\.\.)[^{}]*\}/
+const CMD_VARIABLE = /%[^%\s]+%|![^!\s]+!/
 
 const BASH_ENTER = new Set(['cd', 'pushd'])
 const BASH_LIST = new Set(['ls', 'tree', 'du', 'dir'])
@@ -67,7 +71,12 @@ function nestedLine(name: string, args: Word[]): Targets['nested'] | undefined {
     script.words.length === 1
       ? script.words[0]!.text
       : script.words.map(w => (/\s/.test(w.text) ? `"${w.text}"` : w.text)).join(' ')
-  return { line, dialect: name === 'cmd' ? 'powershell' : script.shell }
+  if (name !== 'cmd') return { line, dialect: script.shell }
+  // cmd: `&` separates commands, `%x%` / `!x!` expand, and a backslash is a
+  // path separator — doubled so the Bash reading keeps it.
+  const variable = CMD_VARIABLE.exec(line)
+  if (variable) return { unknown: variable[0] }
+  return { line: line.replace(/\\/g, '\\\\'), dialect: 'bash' }
 }
 
 function bashTargets(simpleWords: Word[]): Targets | null {
@@ -163,6 +172,7 @@ function resolveWord(
 ): { path: string | null; foreign: boolean } {
   const unknown = { path: null, foreign: false }
   if (word.expanded) return unknown
+  if (dialect === 'bash' && BRACE_EXPANSION.test(word.text)) return unknown
   let w = word.literal ? word.text : globBase(word.text)
   if (w === null) return unknown
   if (dialect === 'powershell') w = w.replace(/^(?:Microsoft\.PowerShell\.Core\\)?FileSystem::/i, '')
@@ -231,8 +241,9 @@ function walk(
   }
   // A substitution's place on the line is not kept, so it is read from every
   // directory the line passes through.
+  const substitutionCwds = cwdsSeen.size > MAX_SUBSTITUTION_CWDS ? [startCwd, null] : [...cwdsSeen]
   for (const inner of nested) {
-    for (const at of cwdsSeen) walk(inner, dialect, at, start, windows, depth + 1, reached)
+    for (const at of substitutionCwds) walk(inner, dialect, at, start, windows, depth + 1, reached)
   }
 }
 
