@@ -28,7 +28,15 @@ export type SharedWorkerConnectOptions = {
   clientId?: string
   /** `hello.scopeCeiling` — connect with less than `local` grants (the `?rtScope=` dev / e2e knob). */
   scopeCeiling?: ScopeMode
+  /**
+   * Default `0`: a request to this page's own SharedWorker, and a blob read
+   * from it, ends on its answer or when the connection closes. One still
+   * waiting after `SLOW_LOCAL_REQUEST_NOTICE_MS` is reported once and goes on
+   * waiting.
+   */
   requestTimeoutMs?: number
+  /** Where a slow request is reported. Default: a console warning. */
+  onSlowRequest?: (route: string, afterMs: number) => void
   /**
    * Forwarded to `connectRuntime`; `0` waits for `welcome` indefinitely —
    * which is only safe with `worker` set, since a SharedWorker whose script
@@ -44,6 +52,9 @@ export type SharedWorkerConnectOptions = {
    */
   worker?: WorkerErrorSource
 }
+
+/** How long a local request waits before it is reported as slow. It decides nothing. */
+export const SLOW_LOCAL_REQUEST_NOTICE_MS = 30_000
 
 const CLIENT_ID_STORAGE_KEY = 'nexus.runtimeClientId'
 
@@ -131,7 +142,16 @@ export function connectRuntimeOverSharedWorker(
     }),
     client,
     ...(options.scopeCeiling !== undefined ? { scopeCeiling: options.scopeCeiling } : {}),
-    requestTimeoutMs: options.requestTimeoutMs,
+    requestTimeoutMs: options.requestTimeoutMs ?? 0,
+    slowRequestNotice: {
+      afterMs: SLOW_LOCAL_REQUEST_NOTICE_MS,
+      report:
+        options.onSlowRequest ??
+        ((route, afterMs) => {
+          // eslint-disable-next-line no-console
+          console.warn(`[nexus] runtime request ${route} has had no answer for ${afterMs / 1000} s; still waiting`)
+        }),
+    },
     handshakeTimeoutMs: options.handshakeTimeoutMs,
   })
 }

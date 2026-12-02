@@ -146,6 +146,17 @@ export interface RuntimeConnection {
   close(): void
 }
 
+/** `what` names the wait: a request's route, or `blob:<id>` for a blob read. */
+export type SlowRequestNotice = { afterMs: number; report: (what: string, afterMs: number) => void }
+
+function reportSlow(notice: SlowRequestNotice, what: string): void {
+  try {
+    notice.report(what, notice.afterMs)
+  } catch {
+    // A notice decides nothing, so a failing reporter changes nothing.
+  }
+}
+
 export type ConnectRuntimeOptions = {
   transport: FrameTransport
   client: ClientDescriptor
@@ -164,8 +175,15 @@ export type ConnectRuntimeOptions = {
    * misses = dead). Tests shrink these. Ignored off a websocket.
    */
   heartbeat?: { intervalMs?: number; timeoutMs?: number }
-  /** Default per-request timeout. Default 30 s. */
+  /** Default per-request timeout. Default 30 s; `0` = no deadline. */
   requestTimeoutMs?: number
+  /**
+   * Reports, once, a request that has no deadline and is still unanswered
+   * after `afterMs`, and a `readBlob` with no deadline whose chunks have
+   * stopped for that long. It decides nothing: the wait goes on. Not for a
+   * call that named its own `timeoutMs`. A reporter that throws is ignored.
+   */
+  slowRequestNotice?: SlowRequestNotice
   /**
    * How long to wait for `welcome`. Default 10 s. `0` waits indefinitely —
    * right for a MessagePort to this page's own SharedWorker, which answers as
@@ -868,6 +886,11 @@ class RuntimeConnectionImpl implements RuntimeConnection {
 
   // ---- requests ------------------------------------------------------------------
 
+  /** The slow notice for a call with no deadline that named none of its own; else none. */
+  private slowNoticeFor(timeoutMs: number, named: number | undefined): SlowRequestNotice | undefined {
+    return timeoutMs > 0 || named !== undefined ? undefined : this.options.slowRequestNotice
+  }
+
   request<R = unknown>(route: Route | RouteKey, payload?: unknown, opts: RequestOptions = {}): Promise<R> {
     const key: RouteKey = typeof route === 'string' ? route : routeKey(route)
     if (this.state.status === 'closed') {
@@ -894,6 +917,8 @@ class RuntimeConnectionImpl implements RuntimeConnection {
         timeoutMs > 0
           ? setTimeout(() => this.cancel(id, wireError('timeout', `no response within ${timeoutMs} ms`)), timeoutMs)
           : null
+      const notice = this.slowNoticeFor(timeoutMs, opts.timeoutMs)
+      const noticeTimer = notice ? setTimeout(() => reportSlow(notice, key), notice.afterMs) : null
       opts.signal?.addEventListener('abort', onAbort, { once: true })
       this.pending.set(id, {
         route: key,
@@ -902,6 +927,7 @@ class RuntimeConnectionImpl implements RuntimeConnection {
         timer,
         cleanup: () => {
           if (timer) clearTimeout(timer)
+          if (noticeTimer) clearTimeout(noticeTimer)
           opts.signal?.removeEventListener('abort', onAbort)
         },
       })
@@ -1171,18 +1197,25 @@ class RuntimeConnectionImpl implements RuntimeConnection {
       // still progressing chunk by chunk, so every arriving chunk re-arms it
       // (`touch`). Only a blob that stops arriving times out.
       let timer: ReturnType<typeof setTimeout> | null = null
+      const notice = this.slowNoticeFor(timeoutMs, opts.timeoutMs)
+      let reported = false
       const arm = (): void => {
         if (timer) clearTimeout(timer)
-        timer =
-          timeoutMs > 0
-            ? setTimeout(() => {
-                waiter.cleanup()
-                withdraw()
-                reject(
-                  new RuntimeRequestError(wireError('timeout', `no blob chunk within ${timeoutMs} ms`), route),
-                )
-              }, timeoutMs)
-            : null
+        if (timeoutMs > 0) {
+          timer = setTimeout(() => {
+            waiter.cleanup()
+            withdraw()
+            reject(new RuntimeRequestError(wireError('timeout', `no blob chunk within ${timeoutMs} ms`), route))
+          }, timeoutMs)
+        } else if (notice && !reported) {
+          timer = setTimeout(() => {
+            timer = null
+            reported = true
+            reportSlow(notice, route)
+          }, notice.afterMs)
+        } else {
+          timer = null
+        }
       }
       const waiter: BlobWaiter = {
         resolve,

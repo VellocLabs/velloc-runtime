@@ -218,6 +218,147 @@ describe('a SharedWorker that never answers, with no handshake budget (handshake
   })
 })
 
+describe('a request to the SharedWorker of its own page', () => {
+  /** A hub behind the SharedWorker port, as the worker attaches the port it is handed. */
+  async function connectOverSharedWorker(server: ReturnType<typeof makeServer>, onSlowRequest: (route: string) => void) {
+    const channel = new MessageChannel()
+    channel.port2.onmessage = event => {
+      const port = (event.ports as MessagePort[])[0]
+      if (port) server.hub.attach(createMessagePortTransport(port))
+    }
+    const connection = await connectRuntimeOverSharedWorker(channel.port1, {
+      homeDir: '/h',
+      clientId: 'c',
+      handshakeTimeoutMs: 0,
+      onSlowRequest,
+    })
+    return { connection, channel }
+  }
+
+  function heldCapability(server: ReturnType<typeof makeServer>) {
+    let answer!: (value: unknown) => void
+    server.registry.registerCapability({
+      cap: 'held',
+      actions: { run: { scope: 'observe' } },
+      handle: () => new Promise(resolve => { answer = resolve }),
+    })
+    return { answer: (value: unknown) => answer(value) }
+  }
+
+  it('waits for its answer with no deadline: minutes later it is still pending, reported once, and a late answer resolves it', async () => {
+    const server = makeServer()
+    const held = heldCapability(server)
+    const slow: string[] = []
+    const { connection, channel } = await connectOverSharedWorker(server, route => slow.push(route))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      let settled = false
+      const request = connection.request<{ ok: boolean }>('held.run', {})
+      request.then(() => { settled = true }, () => { settled = true })
+      await vi.advanceTimersByTimeAsync(29_000)
+      expect(slow).toEqual([])
+      // Ten times the 30 s a request on another wire is given.
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(settled).toBe(false)
+      expect(slow).toEqual(['held.run'])
+      vi.useRealTimers()
+      await until(() => { try { held.answer({ ok: true }); return true } catch { return false } }, 'the handler to be reached')
+      await expect(request).resolves.toEqual({ ok: true })
+    } finally {
+      vi.useRealTimers()
+      connection.close()
+      channel.port1.close()
+      channel.port2.close()
+    }
+  })
+
+  it('a request answered in time is not reported; one that names its own deadline keeps it and is not reported', async () => {
+    const server = makeServer()
+    heldCapability(server)
+    server.registry.registerCapability({
+      cap: 'quick',
+      actions: { run: { scope: 'observe' } },
+      handle: async () => ({ ok: true }),
+    })
+    const slow: string[] = []
+    const { connection, channel } = await connectOverSharedWorker(server, route => slow.push(route))
+    try {
+      await expect(connection.request('quick.run', {})).resolves.toEqual({ ok: true })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      // A deadline longer than the notice delay, and a named "no deadline".
+      const bounded = rejectionOf(connection.request('held.run', {}, { timeoutMs: 120_000 }))
+      const unbounded = new AbortController()
+      const named = rejectionOf(connection.request('held.run', {}, { timeoutMs: 0, signal: unbounded.signal }))
+      await vi.advanceTimersByTimeAsync(119_000)
+      expect(slow).toEqual([])
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect((await bounded).code).toBe('timeout')
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(slow).toEqual([])
+      unbounded.abort()
+      expect((await named).code).toBe('cancelled')
+    } finally {
+      vi.useRealTimers()
+      connection.close()
+      channel.port1.close()
+      channel.port2.close()
+    }
+  })
+
+  it('ends when the connection closes or the caller aborts, not on a clock, and is not reported afterwards', async () => {
+    const server = makeServer()
+    heldCapability(server)
+    const slow: string[] = []
+    const { connection, channel } = await connectOverSharedWorker(server, route => slow.push(route))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const controller = new AbortController()
+      const aborted = rejectionOf(connection.request('held.run', {}, { signal: controller.signal }))
+      const closed = rejectionOf(connection.request('held.run', {}))
+      await vi.advanceTimersByTimeAsync(10_000)
+      controller.abort()
+      expect((await aborted).code).toBe('cancelled')
+      connection.close()
+      expect((await closed).code).toBe('cancelled')
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(slow).toEqual([])
+    } finally {
+      vi.useRealTimers()
+      channel.port1.close()
+      channel.port2.close()
+    }
+  })
+
+  it('a blob read waits for its chunks with no deadline and is reported once; a throwing reporter changes nothing', async () => {
+    const server = makeServer()
+    const slow: string[] = []
+    const { connection, channel } = await connectOverSharedWorker(server, route => {
+      slow.push(route)
+      throw new Error('reporter failed')
+    })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const controller = new AbortController()
+      let settled = false
+      const read = connection.readBlob({ $blob: 'never-sent', bytes: 1 }, { signal: controller.signal })
+      const outcome = rejectionOf(read)
+      void outcome.then(() => { settled = true })
+      await vi.advanceTimersByTimeAsync(29_000)
+      expect(slow).toEqual([])
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+      expect(settled).toBe(false)
+      expect(slow).toHaveLength(1)
+      controller.abort()
+      expect((await outcome).code).toBe('cancelled')
+    } finally {
+      vi.useRealTimers()
+      connection.close()
+      channel.port1.close()
+      channel.port2.close()
+    }
+  })
+})
+
 describe('request', () => {
   it('resolves with the result; an error response rejects with a RuntimeRequestError carrying the WireError', async () => {
     const server = makeServer()
