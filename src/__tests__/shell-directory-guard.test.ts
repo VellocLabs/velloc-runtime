@@ -191,6 +191,24 @@ describe('shell directory guard', () => {
     expect(await decide('python script.py -c cfg')).toMatchObject({ decision: 'allow' })
   })
 
+  it('denies a walk over a folder that holds a denied path, and a glob a pattern rule covers', async () => {
+    expect(await decide('grep -r KEY .', { deny: ['Read(./secrets/**)'] })).toMatchObject({ decision: 'deny' })
+    expect(await decide('find .', { deny: ['Read(D:/work/project/secrets/**)'] })).toMatchObject({ decision: 'deny' })
+    expect(await decide('cat .env*', { deny: ['Read(**/.env*)'] })).toMatchObject({ decision: 'deny' })
+    expect(await decide('cat E:/secret/k*', { deny: ['Read(E:/secret/**)'] })).toMatchObject({ decision: 'deny' })
+    expect(await decide('ls src', { deny: ['Read(D:/work/project/secrets/**)'] })).toMatchObject({ decision: 'allow' })
+  })
+
+  it('keeps a root removal a safety ask over an ask rule', async () => {
+    const tool = shellTool('Bash')
+    const context = contextFor(tool)
+    context.readAppState().permissionRules.ruleLists!.ask = ['Bash(rm *)']
+    expect(await decideToolPermission(tool, { command: 'rm -rf /c' }, context)).toMatchObject({
+      decision: 'ask',
+      safety: true,
+    })
+  })
+
   it('asks for a removal of a root in every mode, as a safety ask', async () => {
     for (const rules of [{}, { mode: 'bypassPermissions' }, { allow: ['Bash(rm -rf /c)'] }]) {
       expect(await decide('rm -rf /c', rules)).toMatchObject({ decision: 'ask', safety: true })
@@ -220,6 +238,15 @@ describe('shell directory guard', () => {
     expect(await decide('find / -name x', { allow: ['Bash(find / -name x)'] })).toMatchObject({
       decision: 'allow',
     })
+  })
+
+  it('denies the ask of a session that cannot show prompts, saying why', async () => {
+    const { autoRejectMessage } = await import('../permissions/denialMessages')
+    const text = autoRejectMessage('Bash')
+    expect(text).toContain('Permission to use Bash has been denied.')
+    expect(text).toContain('no approval prompt can be shown here, so it did not run')
+    expect(text).toContain('Do not retry it')
+    expect(text).toContain('tell the user')
   })
 
   it('runs for a sub-agent too, whose session cannot ask', async () => {
@@ -322,6 +349,11 @@ describe('shell working directory after a pure cd', () => {
       expect(result.resultText).toContain('outside the allowed working directories')
       expect(result.resultText).toContain(`Shell working directory was reset to ${PROJ}`)
     }
+  })
+
+  it('keeps a cd into a folder granted for reading', async () => {
+    const { applied } = await cd('E:/notes', { allow: [readFolderRule('E:\\notes')] })
+    expect(applied).toEqual(['E:/notes'])
   })
 
   it('keeps a cd into an added working directory', async () => {

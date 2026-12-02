@@ -121,6 +121,38 @@ describe('readShellLine, Bash on Windows', () => {
     }
   })
 
+  it('reads more nested-line spellings', () => {
+    for (const line of ['cmd //c "rd /s /q E:\\x"', 'bash -o pipefail -c "find /"', 'bash -lc "ls"', 'powershell "gci C:\\"']) {
+      expect(read(line).nested, line).toHaveLength(1)
+    }
+    expect(read('pwsh -File build.ps1').nested).toEqual([])
+    expect(read('pwsh build.ps1').nested).toEqual([])
+  })
+
+  it('undoes a cd made inside a subshell or a pipeline stage', () => {
+    expect(reach('(cd sub); ls ..')).toEqual(['D:\\work\\project\\sub', 'D:\\work'])
+    expect(reach('cd sub | ls ..')).toEqual(['D:\\work\\project\\sub', 'D:\\work'])
+  })
+
+  it('reads env -C as a directory change for its command, and xargs targets as unknown', () => {
+    expect(reach('env -C /e/other ls')).toEqual(['E:\\other', 'E:\\other'])
+    expect(reach('echo E:/x | xargs rm -rf')).toEqual([null])
+  })
+
+  it('steps over -- in a cd', () => {
+    expect(reach('cd -- /e/other && find .')).toEqual(['E:\\other', 'E:\\other'])
+  })
+
+  it('marks a removal of the home directory by variable as dangerous', () => {
+    for (const line of ['rm -rf "$HOME"', 'rm -rf $HOME/*', 'rm -rf ${HOME}/']) {
+      expect(read(line).reach.some(r => r.dangerous), line).toBe(true)
+    }
+  })
+
+  it('keeps the pattern of a read glob for rule matching', () => {
+    expect(read('cat .env*').reach[0]).toMatchObject({ path: 'D:\\work\\project', pattern: 'D:\\work\\project\\.env*' })
+  })
+
   it('flags relative paths named after a directory change', () => {
     const after = read('cd /e && cat a.txt && cat /e/b.txt').reach.map(r => Boolean(r.afterChange))
     expect(after).toEqual([false, true, false])
@@ -162,6 +194,16 @@ describe('readShellLine, PowerShell on Windows', () => {
       'change:E:\\b.txt',
     ])
     expect(ops('Set-Content E:\\a.txt hi', 'powershell')).toEqual(['change:E:\\a.txt'])
+  })
+
+  it('steps over the value of a parameter it does not list', () => {
+    expect(reach('Get-ChildItem -ErrorAction SilentlyContinue C:\\ -Recurse', 'powershell')).toEqual(['C:\\'])
+    expect(ops('Remove-Item -ErrorAction SilentlyContinue E:\\data\\x', 'powershell')).toEqual(['change:E:\\data\\x'])
+    expect(reach('Get-ChildItem -Force E:\\data', 'powershell')).toEqual(['E:\\data'])
+  })
+
+  it('keeps a plainly written leading Set-Location', () => {
+    expect(read('Set-Location ./src && Remove-Item x', 'powershell').leadingChange).toBe('D:\\work\\project\\src')
   })
 
   it('reports a variable path as null and names Invoke-Expression as nested', () => {

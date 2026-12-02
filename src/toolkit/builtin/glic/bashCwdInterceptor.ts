@@ -193,9 +193,10 @@ export type BashCdResult =
   | { kind: 'error'; resultText: string }
 
 /**
- * A pure `cd`: push the cwd to the host, cache it, return a synthetic success.
- * Otherwise, or when the push fails, `passthrough` (never a success the host
- * didn't honour).
+ * A pure `cd`: push the cwd to the host through the `shell.cwd` native hook,
+ * cache what was applied, return a synthetic result. Anything else, or no host
+ * route, is `passthrough`; a push the host refuses is an `error` naming the cwd
+ * the shell stays in (never a success the host didn't honour).
  */
 export async function interceptBashCd(
   args: BashCommandArgs,

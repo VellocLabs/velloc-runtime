@@ -50,12 +50,40 @@ const DIALECT_OF: Readonly<Record<string, ShellDialect>> = {
 const VERB = { read: 'reads', create: 'creates', change: 'changes' } as const
 
 /** The paths a rule is matched against: a walked directory also stands for
- *  what is inside it. */
+ *  what is inside it, and a read pattern for the files it may name. */
 function ruleProbes(reach: ShellReach): string[] {
   const path = reach.path!
-  if (!reach.walks) return [path]
-  const sep = path.includes('\\') ? '\\' : '/'
-  return [path, `${path.replace(/[\\/]+$/, '')}${sep}\u0000`]
+  const probes = [path]
+  if (reach.walks) {
+    const sep = path.includes('\\') ? '\\' : '/'
+    probes.push(`${path.replace(/[\\/]+$/, '')}${sep}\u0000`)
+  }
+  if (reach.pattern) probes.push(reach.pattern)
+  return probes
+}
+
+const ruleSlash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+/** The first deny rule of `toolName` whose path lies inside `dir`, so walking
+ *  `dir` would reach what it denies. */
+function denyRuleInside(dir: string, toolName: string, ctx: FilePermissionContext): string | undefined {
+  const base = ruleSlash(dir)
+  const rules = [...(ctx.ruleLists?.deny ?? []), ...Object.values(ctx.denyRuleBook ?? {}).flat()]
+  for (const rule of rules) {
+    const spec = parseRuleText(rule)
+    if (spec.toolName !== toolName || spec.ruleContent === undefined) continue
+    let content = spec.ruleContent.trim()
+    if (content.startsWith('//')) content = content.slice(1)
+    else if (content.startsWith('~/') && ctx.homeDir) content = `${ctx.homeDir}/${content.slice(2)}`
+    else if (content.startsWith('/') && ctx.projectRoot) content = `${ctx.projectRoot}/${content.slice(1)}`
+    else if (!/^[A-Za-z]:[\\/]/.test(content)) {
+      // A rootless rule matches anywhere, so any walk may reach it.
+      return rule
+    }
+    const fixed = ruleSlash(content.split(/[*?]/)[0]!.replace(/[^\\/]*$/, ''))
+    if (fixed === base || fixed.startsWith(`${base}/`) || base === '' ) return rule
+  }
+  return undefined
 }
 
 function ruleToolOf(reach: ShellReach): string {
@@ -85,7 +113,6 @@ function hasReadDenyRule(ctx: FilePermissionContext): boolean {
 const isRoot = (path: string) => path === '/' || /^[A-Za-z]:\\?$/.test(path)
 
 type Assessment = {
-  dangerous: string[]
   nested: string[]
   unknown: string[]
   outside: ShellReach[]
@@ -99,7 +126,6 @@ function assess(reading: ShellLineReading, ctx: FilePermissionContext): Assessme
     isReadAllowed({ word: '', path: reading.leadingChange, foreign: false, op: 'read', walks: true }, ctx)
   const known = reading.reach.filter(r => r.path !== null)
   return {
-    dangerous: [...new Set(reading.reach.filter(r => r.dangerous).map(r => r.word))],
     nested: [...new Set(reading.nested)],
     unknown: [...new Set(reading.reach.filter(r => r.path === null).map(r => r.word))],
     outside: known.filter(r => !isAllowed(r, ctx)),
@@ -195,18 +221,23 @@ async function guardShellPaths(
   const ctx = buildFilePermissionContext(callContext, ruleSet)
   for (const reach of reading.reach) {
     if (reach.path === null) continue
-    const denied = matchingPathRule('deny', ruleToolOf(reach), ruleProbes(reach), ctx)
+    const ruleTool = ruleToolOf(reach)
+    const denied =
+      matchingPathRule('deny', ruleTool, ruleProbes(reach), ctx)?.ruleString ??
+      (reach.walks && !reach.foreign ? denyRuleInside(reach.path, ruleTool, ctx) : undefined)
     if (!denied) continue
-    const message = `${toolName} ${VERB[reach.op]} ${reach.path}, which the rule "${denied.ruleString}" denies.`
-    return { decision: 'deny', message, log: `[tool] ${message}`, reason: message, rule: denied.ruleString }
+    const message = `${toolName} ${VERB[reach.op]} ${reach.path}, which the rule "${denied}" denies.`
+    return { decision: 'deny', message, log: `[tool] ${message}`, reason: message, rule: denied }
+  }
+
+  const dangerous = [...new Set(reading.reach.filter(r => r.dangerous).map(r => r.word))]
+  if (dangerous.length > 0 && !(verdict.decision === 'ask' && verdict.safety)) {
+    const part = `removes a filesystem root, a drive root or the home directory: ${dangerous.join(', ')}`
+    return askVerdict(toolName, input, [part], {}, true, callContext)
   }
   if (verdict.decision !== 'allow') return verdict
 
   const found = assess(reading, ctx)
-  if (found.dangerous.length > 0) {
-    const part = `removes a filesystem root, a drive root or the home directory: ${found.dangerous.join(', ')}`
-    return askVerdict(toolName, input, [part], {}, true, callContext)
-  }
   if (ruleSet.mode === 'bypassPermissions') return verdict
   const nestedPart = `runs a nested command line that is not checked: ${found.nested.join(', ')}`
   if (verdict.rule !== undefined) {
@@ -242,7 +273,7 @@ async function keepShellInside(
   const callContext = live as ToolCallContext
   const start = callContext.options.cwd
   const ctx = buildFilePermissionContext(callContext, callContext.readAppState().permissionRules)
-  if (isInWorkingDir(target, ctx) || isReadableInternalPath(target, ctx)) {
+  if (isReadAllowed({ word: target, path: target, foreign: false, op: 'read', walks: true }, ctx)) {
     return (await next(e)) as ShellCwdOutcome
   }
   const outcome = (await next({ target: start } satisfies ShellCwdEvent)) as ShellCwdOutcome

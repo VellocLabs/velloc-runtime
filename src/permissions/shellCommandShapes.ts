@@ -206,7 +206,7 @@ const NESTED_RUNNERS: Record<string, (flag: string) => boolean> = {
   zsh: f => SHELL_RUNNER_FLAG.test(f),
   dash: f => SHELL_RUNNER_FLAG.test(f),
   ksh: f => SHELL_RUNNER_FLAG.test(f),
-  cmd: f => /^\/[ck]$/i.test(f),
+  cmd: f => /^\/{1,2}[ck]$/i.test(f),
   pwsh: powershellScriptFlag,
   powershell: powershellScriptFlag,
   python: f => SHELL_RUNNER_FLAG.test(f),
@@ -223,22 +223,34 @@ function powershellScriptFlag(flag: string): boolean {
   return f.length >= 3 && ('-command'.startsWith(f) || '-encodedcommand'.startsWith(f))
 }
 
+/** Options of a shell that take the next word as their value. */
+const SHELL_VALUE_OPTIONS = new Set(['-o', '+o', '-O', '+O', '--rcfile', '--init-file'])
+
 function nestedShape(name: string, args: Word[]): CommandShape | null {
   if (name === 'eval' || name === 'iex' || name === 'invoke-expression') return { operands: [], nested: name }
   const isFlag = NESTED_RUNNERS[name]
   if (!isFlag) return null
+  const powershell = name === 'pwsh' || name === 'powershell'
+  const optionMark = name === 'cmd' ? '/' : '-'
   // Options end at the script or file the interpreter runs.
-  const isOption = (w: Word) => w.text.startsWith(name === 'cmd' ? '/' : '-')
-  const end = args.findIndex(w => !isOption(w))
-  const flag = (end === -1 ? args : args.slice(0, end)).find(w => isFlag(w.text))
-  return flag ? { operands: [], nested: `${name} ${flag.text}` } : null
+  for (let i = 0; i < args.length; i++) {
+    const text = args[i]!.text
+    if (isFlag(text)) return { operands: [], nested: `${name} ${text}` }
+    if (!text.startsWith(optionMark) && !(name !== 'cmd' && text.startsWith('+'))) {
+      // PowerShell runs a bare first operand as a command unless it names a script.
+      return powershell && !/\.ps1$/i.test(text) ? { operands: [], nested: `${name} ${text}` } : null
+    }
+    if (powershell && /^-f(?:i(?:le?)?)?$/i.test(text)) return null
+    if (SHELL_VALUE_OPTIONS.has(text) || (powershell && /^-(?:executionpolicy|ex|ep|workingdirectory|wd|configurationname|outputformat|inputformat|settingsfile|windowstyle)$/i.test(text))) i++
+  }
+  return null
 }
 
 function bashShape(words: Word[]): CommandShape | null {
   const name = commandName(words[0]!)
   const args = words.slice(1)
   if (name === 'cd' || name === 'pushd') {
-    const target = args.find(w => !/^-[LPe@]+$/.test(w.text))
+    const target = args.find(w => !/^-[LPe@]+$/.test(w.text) && w.text !== '--')
     if (target === undefined) return { operands: [], enter: 'home' }
     return { operands: [], enter: target.text === '-' ? 'previous' : target }
   }
@@ -321,6 +333,13 @@ const PS_CHANGE = new Set([
 ])
 
 const PS_PATH_PARAMS = new Set(['-path', '-literalpath', '-lp', '-pspath', '-filepath', '-fullname'])
+/** Parameters of the listed cmdlets, and common ones, that take no value. */
+const PS_SWITCHES = new Set([
+  '-recurse', '-r', '-force', '-file', '-directory', '-hidden', '-system', '-readonly', '-followsymlink', '-name',
+  '-raw', '-wait', '-passthru', '-whatif', '-confirm', '-append', '-nonewline', '-noclobber', '-asbytestream',
+  '-simplematch', '-casesensitive', '-list', '-quiet', '-notmatch', '-allmatches', '-isvalid', '-relative',
+  '-container', '-leaf', '-verbose', '-debug', '-notypeinformation', '-usequotes', '-includetypeinformation',
+])
 const PS_VALUE_PARAMS = new Set([
   '-destination', '-filter', '-include', '-exclude', '-depth', '-attributes', '-stackname', '-value',
   '-encoding', '-pattern', '-itemtype', '-type', '-name', '-newname', '-algorithm', '-inputobject', '-tail',
@@ -351,7 +370,13 @@ function psArgs(args: Word[]): PsArgs {
       continue
     }
     const name = param[1]!.toLowerCase()
-    if (!PS_PATH_PARAMS.has(name) && !PS_VALUE_PARAMS.has(name)) continue
+    if (!PS_PATH_PARAMS.has(name) && !PS_VALUE_PARAMS.has(name)) {
+      // An unknown parameter takes the next word unless it is a known switch.
+      if (!PS_SWITCHES.has(name) && args[j + 1] && param[2] === undefined && !/^-[A-Za-z]/.test(args[j + 1]!.text)) {
+        j = list(j + 1, args[j + 1]!)[1]
+      }
+      continue
+    }
     let values: Word[] = []
     if (param[2] !== undefined) [values, j] = list(j, { ...word, text: param[2] })
     else if (args[j + 1]) [values, j] = list(j + 1, args[j + 1]!)

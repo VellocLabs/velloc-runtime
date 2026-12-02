@@ -15,6 +15,8 @@ import {
   tokenizeBash,
   tokenizePowerShell,
   type ShellKind,
+  type Simple,
+  type Token,
   type Word,
 } from '../utils/shellWords'
 import { commandShape, type PathOp, type PathOperand } from './shellCommandShapes'
@@ -38,6 +40,8 @@ export type ShellReach = {
   dangerous?: true
   /** A relative path named after the line changed directory. */
   afterChange?: true
+  /** A read pattern resolved to an absolute pattern, for matching rules. */
+  pattern?: string
 }
 
 export type ShellLineReading = {
@@ -142,6 +146,16 @@ function resolveOperand(word: Word, op: PathOp, base: string | null, walk: Walk)
   return dir === null ? UNKNOWN : resolveText(dir, base, walk)
 }
 
+/** `text`'s absolute spelling with its wildcards kept: `*.env` from `D:\p` is `D:\p\*.env`. */
+function resolvePattern(text: string, base: string | null, walk: Walk): string | undefined {
+  const cut = Math.max(text.lastIndexOf('/'), text.lastIndexOf('\\'))
+  const dir = cut === -1 ? '.' : cut === 0 ? text.slice(0, 1) : text.slice(0, cut)
+  if (firstPattern(dir, walk.dialect) !== -1) return undefined
+  const { path, foreign } = resolveText(dir, base, walk)
+  if (path === null || foreign) return undefined
+  return `${path.replace(/[\\/]+$/, '')}${walk.windows ? '\\' : '/'}${text.slice(cut + 1)}`
+}
+
 function isRootOrHome(path: string, foreign: boolean, homeDir: string | undefined): boolean {
   if (foreign) return path === '/'
   if (path === '/' || /^[A-Za-z]:\\?$/.test(path)) return true
@@ -149,7 +163,11 @@ function isRootOrHome(path: string, foreign: boolean, homeDir: string | undefine
 }
 
 /** Whether removing `word` removes a root or the home directory, or everything directly in one. */
+/** Removing these reaches the home directory at run time. */
+const HOME_EXPANSION = /^(?:\$HOME|\$\{HOME\}|\$env:USERPROFILE|\$env:HOME|~)(?:[\\/]\.?\*?)?[\\/]?$/i
+
 function isDangerousRemoval(word: Word, base: string | null, walk: Walk): boolean {
+  if (HOME_EXPANSION.test(word.text)) return true
   if (word.expanded) return false
   let text = word.text.replace(/[\\/]+$/, '') || word.text.slice(0, 1)
   if (text === '*' || text === '.*') text = '.'
@@ -162,16 +180,62 @@ function isDangerousRemoval(word: Word, base: string | null, walk: Walk): boolea
 const isRelative = (text: string) => !/^(?:[\\/~]|[A-Za-z]:)/.test(text)
 
 function record(operand: PathOperand, cwd: string | null, changed: boolean, walk: Walk): void {
-  const { word, op, walks } = operand
+  const { word, op } = operand
   if (NOT_A_PATH.test(word.text)) return
+  const resolved = resolveOperand(word, op, cwd, walk)
+  const patterned = op === 'read' && !word.expanded && firstPattern(word.text, walk.dialect) !== -1
+  const pattern = patterned && resolved.path !== null && !resolved.foreign ? resolvePattern(word.text, cwd, walk) : undefined
   walk.out.reach.push({
     word: word.text,
-    ...resolveOperand(word, op, cwd, walk),
+    ...resolved,
     op,
-    walks,
+    walks: operand.walks || patterned,
+    ...(pattern ? { pattern } : {}),
     ...(operand.removes && isDangerousRemoval(word, cwd, walk) ? { dangerous: true as const } : {}),
     ...(changed && isRelative(word.text) ? { afterChange: true as const } : {}),
   })
+}
+
+/** The simple commands of a token list, each with the subshell depth it runs
+ *  at; Bash `( … )` and every pipeline stage but the last run in a subshell. */
+function commandsWithDepth(tokens: Token[], dialect: ShellDialect): Array<{ simple: Simple; depth: number; endsPipe: boolean }> {
+  const out: Array<{ simple: Simple; depth: number; endsPipe: boolean }> = []
+  let depth = 0
+  let run: Token[] = []
+  const flush = (endsPipe: boolean) => {
+    for (const simple of splitSimple(run, () => true)) out.push({ simple, depth, endsPipe })
+    run = []
+  }
+  for (const token of tokens) {
+    if (token.kind === 'op' && dialect === 'bash' && (token.text === '(' || token.text === ')')) {
+      flush(false)
+      depth += token.text === '(' ? 1 : -1
+      continue
+    }
+    if (token.kind === 'op') flush(token.text === '|')
+    else run.push(token)
+  }
+  flush(false)
+  return out
+}
+
+/** Commands a wrapper runs in another directory or with words read from input. */
+function wrapperEffect(simpleWords: Word[]): { chdir?: Word; unknownInput?: true } {
+  const head = simpleWords.find(w => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(w.text))
+  if (!head) return {}
+  const name = commandName(head)
+  const at = simpleWords.indexOf(head)
+  if (name === 'env') {
+    for (let i = at + 1; i < simpleWords.length; i++) {
+      const text = simpleWords[i]!.text
+      if (text === '-C' || text === '--chdir') return simpleWords[i + 1] ? { chdir: simpleWords[i + 1] } : {}
+      const eq = /^--chdir=(.+)$/.exec(text)
+      if (eq) return { chdir: { ...simpleWords[i]!, text: eq[1]! } }
+      if (!text.startsWith('-') && !/^[A-Za-z_][A-Za-z0-9_]*=/.test(text)) break
+    }
+  }
+  if (name === 'xargs') return { unknownInput: true }
+  return {}
 }
 
 function walkLine(command: string, startCwd: string | null, changedAtStart: boolean, depth: number, walk: Walk): void {
@@ -180,14 +244,47 @@ function walkLine(command: string, startCwd: string | null, changedAtStart: bool
   let cwd = startCwd
   let changed = changedAtStart
   const cwdsSeen = new Set<string | null>([cwd])
-  for (const simple of splitSimple(tokens, () => true)) {
+  // The cwd and change flag to return to when a subshell ends.
+  const saved: Array<{ cwd: string | null; changed: boolean }> = []
+  let atDepth = 0
+  for (const { simple, depth: level, endsPipe } of commandsWithDepth(tokens, walk.dialect)) {
+    while (atDepth < level) {
+      saved.push({ cwd, changed })
+      atDepth++
+    }
+    while (atDepth > level) {
+      ;({ cwd, changed } = saved.pop()!)
+      atDepth--
+    }
+    const restore = endsPipe ? { cwd, changed } : null
+    walkSimple(simple)
+    if (restore) ({ cwd, changed } = restore)
+  }
+  function walkSimple(simple: Simple): void {
+    const effect = walk.dialect === 'bash' ? wrapperEffect(simple.words) : {}
+    let at = cwd
+    if (effect.chdir) {
+      const entered = resolveOperand(effect.chdir, 'read', cwd, walk)
+      walk.out.reach.push({ word: effect.chdir.text, ...entered, op: 'read', walks: true })
+      at = entered.foreign ? null : entered.path
+    }
     const words = walk.dialect === 'bash' ? commandWords(simple.words) : powershellWords(simple.words)
     const shape = words ? commandShape(words, walk.dialect) : null
-    if (!shape) continue
+    if (!shape) return
+    if (effect.unknownInput && shape.operands.some(o => o.op !== 'read')) {
+      walk.out.reach.push({ word: 'xargs', path: null, foreign: false, op: 'change', walks: false })
+    }
+    if (at !== cwd) {
+      for (const operand of shape.operands) record(operand, at, true, walk)
+      return
+    }
+    walkShape(shape)
+  }
+  function walkShape(shape: NonNullable<ReturnType<typeof commandShape>>): void {
     if (shape.nested) walk.out.nested.push(shape.nested)
     for (const operand of shape.operands) record(operand, cwd, changed, walk)
     const enter = shape.enter
-    if (enter === undefined) continue
+    if (enter === undefined) return
     walk.out.changes++
     if (enter === 'previous') {
       walk.out.reach.push({ word: '-', path: null, foreign: false, op: 'read', walks: true })
@@ -222,7 +319,7 @@ function plainLeadingChange(command: string, walk: Walk): string | undefined {
   const firstOp = tokens.findIndex(t => t.kind !== 'word')
   const joiner = tokens[firstOp]
   if (firstOp !== 2 || joiner?.kind !== 'op' || joiner.text !== '&&') return undefined
-  if (tokens.some(t => t.kind === 'redirect' || (t.kind === 'op' && t.text !== '&&' && t.text !== '|'))) return undefined
+  if (tokens.some(t => t.kind === 'op' && t.text !== '&&' && t.text !== '|')) return undefined
   const [head, target] = tokens as Word[]
   if (!LEADING_CHANGE_COMMANDS[walk.dialect].has(commandName(head!))) return undefined
   const text = target!.text
