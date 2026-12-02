@@ -275,7 +275,7 @@ export function tokenizePowerShell(command: string): Tokenized {
     if (!hasWord) return
     const parts = buf.split(',')
     parts.forEach((part, index) => {
-      if (part.length === 0) return
+      if (part.length === 0 && !(expanded && parts.length === 1)) return
       tokens.push({
         kind: 'word',
         text: part,

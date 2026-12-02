@@ -1,7 +1,7 @@
 /**
  * Security: a Bash or PowerShell call the engine would allow, whose line walks
  * or enters a directory outside the working directories and the internal paths
- * a file read opens without a prompt (5-6-8), asks instead (F-13). Bypass mode and
+ * a file read opens without a prompt, asks instead (F-13). Bypass mode and
  * an explicit allow rule stand in for the ask; where no prompt can be shown the
  * engine settles it as every ask there (a PermissionRequest hook, else deny).
  * A deny or an ask the engine already made is never changed.
