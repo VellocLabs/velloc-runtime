@@ -116,8 +116,17 @@ describe('readShellLine, Bash on Windows', () => {
     expect(read('cd ./src && rm x')).toMatchObject({ changes: 1, leadingChange: 'D:\\work\\project\\src' })
     expect(read('cd D:/work/project/src && rm x | tee y')).toMatchObject({ leadingChange: 'D:\\work\\project\\src' })
     expect(read('cd .. && ls').leadingChange).toBe('D:\\work')
-    for (const line of ['cd src && rm x', 'cd ./src; rm x', 'cd ./src || rm x', 'cd ./src && rm x; ls', 'cd ./src\nrm x', 'cd ./src && rm x &', 'cd ./a/../b && rm x', 'cd "$D" && rm x', 'ls && cd ./src && rm x', 'cd ./a && cd ./b && rm x']) {
+    for (const line of ['cd src && rm x', 'cd ./a/../b && rm x', 'cd "$D" && rm x', 'ls && cd ./src && rm x', 'cd ./a && cd ./b && rm x']) {
       expect(read(line).leadingChange, line).toBeUndefined()
+    }
+    expect(read('cd ./src && rm x').withoutChange).toBeUndefined()
+  })
+
+  it('reads the rest of a line from the start when it may run without the opening cd', () => {
+    for (const line of ['cd ./src; rm x', 'cd ./src || rm x', 'cd ./src && rm x; ls', 'cd ./src\nrm x', 'cd ./src && rm x &']) {
+      const reading = read(line)
+      expect(reading.leadingChange, line).toBe('D:\\work\\project\\src')
+      expect(reading.withoutChange?.find(r => r.op === 'change')?.path, line).toBe('D:\\work\\project\\x')
     }
   })
 

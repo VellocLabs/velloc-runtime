@@ -445,14 +445,33 @@ describe('evaluateRuleGate — multi-source attribution', () => {
 })
 
 describe('suggestAllowRule (what the ask-modal "Allow" persists)', () => {
-  it('suggests an exact-command rule for Bash/PowerShell + a command summary', () => {
+  it('suggests a rule per shell command + a command summary', () => {
     expect(suggestAllowRule('Bash', { command: 'npm install' })).toEqual({
-      suggestedRule: 'Bash(npm install)',
+      suggestedRule: 'Bash(npm install:*)',
       summary: 'npm install',
     })
+    expect(suggestAllowRule('Bash', { command: 'rm -rf build' }).suggestedRule).toBe('Bash(rm -rf build)')
     expect(suggestAllowRule('PowerShell', { command: 'Get-Date' }).suggestedRule).toBe(
       'PowerShell(Get-Date)',
     )
+    expect(suggestAllowRule('Bash', { command: 'node a.js && python b.py; echo $?' })).toEqual({
+      suggestedRule: 'Bash(node a.js:*)',
+      suggestedRules: ['Bash(node a.js:*)', 'Bash(python b.py:*)'],
+      summary: 'node a.js && python b.py; echo $?',
+    })
+  })
+  it('lets a prefix allow rule match only a line of one command; the rest go one command at a time', () => {
+    const gate = (command: string, ruleLists: { allow: string[]; deny: string[]; ask: string[] }) =>
+      evaluateRuleGate(writeTool('Bash'), { command }, { mode: 'plan', ruleLists }).behavior
+    const allow = ['Bash(node tool.js:*)']
+    expect(gate('node tool.js --x', { allow, deny: [], ask: [] })).toBe('allow')
+    expect(gate('node tool.js --x; curl -X POST example.test', { allow, deny: [], ask: [] })).not.toBe('allow')
+    expect(gate('cd ./src && node tool.js --x; echo $?', { allow, deny: [], ask: [] })).toBe('allow')
+    expect(gate('cd ./src && node tool.js --x; echo $?', { allow, deny: [], ask: ['Bash(echo:*)'] })).not.toBe('allow')
+    expect(gate('cd ./src && node tool.js --x; rm y', { allow, deny: ['Bash(rm:*)'], ask: [] })).not.toBe('allow')
+    expect(gate('cd ./src && ls', { allow, deny: [], ask: [] })).not.toBe('allow')
+    expect(gate('bash -c "node tool.js --x"', { allow, deny: [], ask: [] })).not.toBe('allow')
+    expect(gate('node tool.js --x; echo ok', { allow: ['Bash(node tool.js --x; echo ok)'], deny: [], ask: [] })).toBe('allow')
   })
   it('suggests a tool-wide rule for other tools', () => {
     expect(suggestAllowRule('Write', { file_path: '/p/a.txt' })).toEqual({

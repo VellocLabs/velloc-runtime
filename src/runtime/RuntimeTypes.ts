@@ -517,6 +517,8 @@ export type PendingPermissionRequest = {
   summary?: string
   /** The rule string "Allow" / "Always allow" would add to `permissions.allow`. */
   suggestedRule: string
+  /** Every rule "Always allow" adds, when there is more than one; `suggestedRule` is the first. */
+  suggestedRules?: string[]
   /** Why the prompt appeared — lets the banner tailor its options.
    *  Absent for an ordinary rule ask. */
   reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
@@ -555,6 +557,7 @@ export type ToolUseConfirmPermissionResult = {
   updatedInput?: unknown
   summary?: string
   suggestedRule?: string
+  suggestedRules?: string[]
   reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
   directory?: string
   planText?: string

@@ -28,7 +28,8 @@ export type Word = {
    *  `HOME`, `$env:USERPROFILE` → `env:USERPROFILE`); its value is not in `text`. */
   leadingVariable?: string
 }
-export type Op = { kind: 'op'; text: string }
+/** `at`: the operator's offset in the command line. */
+export type Op = { kind: 'op'; text: string; at: number }
 export type Redirect = { kind: 'redirect'; op: string }
 export type Token = Word | Op | Redirect
 
@@ -122,7 +123,7 @@ export function tokenizeBash(command: string): Tokenized {
     }
     if (ch === '\n') {
       flush()
-      tokens.push({ kind: 'op', text: ';' })
+      tokens.push({ kind: 'op', text: ';', at: i })
       i++
       if (pendingHeredocs.length > 0) i = skipHeredocBodies(i)
       continue
@@ -266,7 +267,7 @@ export function tokenizeBash(command: string): Tokenized {
     }
     if (matchedOp) {
       flush()
-      tokens.push({ kind: 'op', text: matchedOp })
+      tokens.push({ kind: 'op', text: matchedOp, at: i })
       i += matchedOp.length
       continue
     }
@@ -323,7 +324,7 @@ export function tokenizePowerShell(command: string): Tokenized {
     }
     if (ch === '\n') {
       flush()
-      tokens.push({ kind: 'op', text: ';' })
+      tokens.push({ kind: 'op', text: ';', at: i })
       i++
       continue
     }
@@ -464,7 +465,7 @@ export function tokenizePowerShell(command: string): Tokenized {
     }
     if (matchedOp) {
       flush()
-      tokens.push({ kind: 'op', text: matchedOp })
+      tokens.push({ kind: 'op', text: matchedOp, at: i })
       i += matchedOp.length
       continue
     }

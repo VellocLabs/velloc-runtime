@@ -167,9 +167,54 @@ describe('shell directory guard', () => {
     if (verdict.decision === 'ask') expect(verdict.message).toContain('changes directory and then writes')
     expect(await decide('cd ./src && rm x')).toMatchObject({ decision: 'allow' })
     expect(await decide('cd D:/work/project/src && mkdir y')).toMatchObject({ decision: 'allow' })
-    expect((await decide('cd ./src; rm x')).decision).toBe('ask')
     expect(await decide('cd src && rm x', { mode: 'bypassPermissions' })).toMatchObject({ decision: 'allow' })
     expect(await decide('cd src && ls')).toMatchObject({ decision: 'allow' })
+  })
+
+  it('allows a plain cd joined by ; or || when the later writes stay inside from both directories', async () => {
+    expect(await decide('cd ./src; rm x')).toMatchObject({ decision: 'allow' })
+    expect(await decide('cd ./src || rm x')).toMatchObject({ decision: 'allow' })
+    expect(
+      await decide('cd /d/work/project && node scripts/ci-run.ts --verify > logs/run.log 2>&1; echo exit $?'),
+    ).toMatchObject({ decision: 'allow' })
+    const verdict = await decide('cd D:/work/project/a/b; rm ../../x')
+    expect(verdict.decision).toBe('ask')
+    if (verdict.decision === 'ask') expect(verdict.message).toContain('changes directory and then writes')
+    expect((await decide('cd src; rm x')).decision).toBe('ask')
+    expect((await decide('cd ./src; cd ../lib && rm x')).decision).toBe('ask')
+  })
+
+  it('checks deny rules and outside reads on the rest read from the starting directory', async () => {
+    const deny = ['Edit(D:/work/project/locked/**)']
+    expect((await decide('cd ./sub; rm locked/x', { deny })).decision).toBe('deny')
+    expect(await decide('cd ./sub && rm locked/x', { deny })).toMatchObject({ decision: 'allow' })
+    const verdict = await decide('cd ./a/b; cat ../../x')
+    expect(verdict.decision).toBe('ask')
+    if (verdict.decision === 'ask') expect(verdict.message).toContain('outside the allowed working directories')
+  })
+
+  it('checks the commands no allow rule covers on a line allowed one command at a time', async () => {
+    const allow = ['Bash(node tool.js:*)']
+    expect(await decide('node tool.js --out E:/shared/data/x > E:/elsewhere/log', { allow })).toMatchObject({
+      decision: 'allow',
+    })
+    expect(await decide('cd ./src && node tool.js --x > E:/elsewhere/log; echo $?', { allow })).toMatchObject({
+      decision: 'allow',
+    })
+    const verdict = await decide('node tool.js --x; rm E:/elsewhere/x', { allow })
+    expect(verdict.decision).toBe('ask')
+    if (verdict.decision === 'ask') {
+      expect(verdict.message).toContain('outside the allowed working directories')
+      expect(verdict.metadata?.suggestedRules).toEqual(['Bash(node tool.js:*)', 'Bash(rm E:/elsewhere/x)'])
+    }
+  })
+
+  it('does not let an exact rule for one command vouch for the rest of the line', async () => {
+    const allow = ['Bash(rm E:/elsewhere/x)']
+    expect(await decide('rm E:/elsewhere/x', { allow })).toMatchObject({ decision: 'allow' })
+    const verdict = await decide('rm E:/elsewhere/x; cat C:/Users/me/.ssh/id_rsa', { allow })
+    expect(verdict.decision).toBe('ask')
+    if (verdict.decision === 'ask') expect(verdict.message).toContain('C:\\Users\\me\\.ssh\\id_rsa')
   })
 
   it('asks for a relative read after a cd while a Read deny rule applies', async () => {

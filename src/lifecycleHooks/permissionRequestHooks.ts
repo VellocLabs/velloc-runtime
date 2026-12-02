@@ -177,27 +177,25 @@ export function confirmDecisionOf(decision: PermissionRequestDecision): ToolUseC
 /**
  * The "always allow" options of an ask, for the hook input's
  * `permission_suggestions`:
- * the suggested rule (`suggestedRule`, a `Tool(content)` string) as an
- * `addRules` to the local settings, and the ask's mode / directory
- * suggestions for the session.
+ * the suggested rules (`suggestedRules`, else `suggestedRule`; `Tool(content)`
+ * strings) as one `addRules` to the local settings, and the ask's mode /
+ * directory suggestions for the session.
  */
 export function permissionSuggestionsOf(metadata: {
   suggestedRule?: string
+  suggestedRules?: string[]
   suggestions?: ReadonlyArray<
     { type: 'setMode'; mode: string } | { type: 'addDirectories'; directories: string[] }
   >
 } | undefined): unknown[] {
   const out: unknown[] = []
-  if (metadata?.suggestedRule) {
-    const match = /^([^(]+)(?:\((.*)\))?$/s.exec(metadata.suggestedRule)
-    if (match) {
-      out.push({
-        type: 'addRules',
-        rules: [{ toolName: match[1], ...(match[2] ? { ruleContent: match[2] } : {}) }],
-        behavior: 'allow',
-        destination: 'localSettings',
-      })
-    }
+  const ruleTexts = metadata?.suggestedRules ?? (metadata?.suggestedRule ? [metadata.suggestedRule] : [])
+  const rules = ruleTexts.flatMap(text => {
+    const match = /^([^(]+)(?:\((.*)\))?$/s.exec(text)
+    return match ? [{ toolName: match[1], ...(match[2] ? { ruleContent: match[2] } : {}) }] : []
+  })
+  if (rules.length > 0) {
+    out.push({ type: 'addRules', rules, behavior: 'allow', destination: 'localSettings' })
   }
   for (const suggestion of metadata?.suggestions ?? []) {
     out.push({ ...suggestion, destination: 'session' })

@@ -16,6 +16,12 @@ import {
   type ToolRuleSpec,
 } from './ruleText'
 import { commandFitsPattern, compileCommandPattern } from './commandPattern'
+import {
+  allowRuleBySegments,
+  isShellTool,
+  ruleMayMatchWholeLine,
+  suggestShellRules,
+} from './shellSegments'
 import { extractFilePath, pathMatchesRule } from './filePathRuleMatching'
 import { webFetchRuleContent, webFetchRuleContentMatches } from './webFetchRuleMatching'
 import { PAGE_READ_TOOL_ID } from '../toolkit/builtin/webFetch/fetchPrompt'
@@ -135,11 +141,12 @@ function firstMatchingRule(
   rules: readonly string[] | undefined,
   toolName: string,
   input: Record<string, unknown>,
+  accept: (ruleString: string) => boolean = () => true,
 ): string | undefined {
   if (!rules) return undefined
   for (const ruleString of rules) {
     const rule = parseRuleText(ruleString)
-    if (permissionRuleValueMatchesTool(rule, toolName, input)) return ruleString
+    if (permissionRuleValueMatchesTool(rule, toolName, input) && accept(ruleString)) return ruleString
   }
   return undefined
 }
@@ -172,6 +179,7 @@ function firstMatchingRuleBySource(
   bySource: RulesByOrigin | undefined,
   toolName: string,
   input: Record<string, unknown>,
+  accept: (ruleString: string) => boolean = () => true,
 ): { ruleString: string; source: string } | undefined {
   if (!bySource) return undefined
   for (const source of RULE_SOURCE_PRECEDENCE) {
@@ -179,12 +187,33 @@ function firstMatchingRuleBySource(
     if (!rules?.length) continue
     for (const ruleString of rules) {
       const rule = parseRuleText(ruleString)
-      if (permissionRuleValueMatchesTool(rule, toolName, input)) {
+      if (permissionRuleValueMatchesTool(rule, toolName, input) && accept(ruleString)) {
         return { ruleString, source }
       }
     }
   }
   return undefined
+}
+
+const rulesOf = (book: RulesByOrigin | undefined): string[] => Object.values(book ?? {}).flatMap(rules => rules ?? [])
+
+/** Shell allow rules: an exact rule may match the whole line, a prefix or
+ *  wildcard rule only a line of one command (F-13). */
+function wholeLineAllow(toolName: string, input: Record<string, unknown>): (ruleString: string) => boolean {
+  if (!isShellTool(toolName) || typeof input.command !== 'string') return () => true
+  const command = input.command
+  return ruleString => ruleMayMatchWholeLine(ruleString, command, toolName)
+}
+
+/** A line of several commands allowed one command at a time (F-13). */
+function allowBySegments(
+  toolName: string,
+  input: Record<string, unknown>,
+  allow: readonly string[],
+  blocking: readonly string[],
+): string | undefined {
+  if (!isShellTool(toolName) || typeof input.command !== 'string') return undefined
+  return allowRuleBySegments(toolName, input.command, allow, blocking)
 }
 
 /**
@@ -201,7 +230,9 @@ export function evaluatePermissionRules(params: {
   if (deny) return { behavior: 'deny', ruleString: deny }
   const ask = firstMatchingRule(ruleLists?.ask, toolName, input)
   if (ask) return { behavior: 'ask', ruleString: ask }
-  const allow = firstMatchingRule(ruleLists?.allow, toolName, input)
+  const allow =
+    firstMatchingRule(ruleLists?.allow, toolName, input, wholeLineAllow(toolName, input)) ??
+    allowBySegments(toolName, input, ruleLists?.allow ?? [], [...(ruleLists?.deny ?? []), ...(ruleLists?.ask ?? [])])
   if (allow) return { behavior: 'allow', ruleString: allow }
   return { behavior: 'passthrough' }
 }
@@ -239,8 +270,17 @@ export function evaluateRuleGate(
   }
 
   // 3. allow rule — an explicit grant, applied regardless of mode.
-  const allowBySrc = firstMatchingRuleBySource(ctx?.allowRuleBook, tool.name, input)
-  const allow = allowBySrc?.ruleString ?? firstMatchingRule(ruleLists?.allow, tool.name, input)
+  const wholeLine = wholeLineAllow(tool.name, input)
+  const allowBySrc = firstMatchingRuleBySource(ctx?.allowRuleBook, tool.name, input, wholeLine)
+  const allow =
+    allowBySrc?.ruleString ??
+    firstMatchingRule(ruleLists?.allow, tool.name, input, wholeLine) ??
+    allowBySegments(
+      tool.name,
+      input,
+      [...rulesOf(ctx?.allowRuleBook), ...(ruleLists?.allow ?? [])],
+      [...rulesOf(ctx?.denyRuleBook), ...rulesOf(ctx?.askRuleBook), ...(ruleLists?.deny ?? []), ...(ruleLists?.ask ?? [])],
+    )
   if (allow) return { behavior: 'allow', ruleString: allow, ruleSource: allowBySrc?.source }
 
   // 4. bypass mode → allow (deny + ask + allow already decided above). Plan
@@ -259,25 +299,21 @@ export function evaluateRuleGate(
 }
 
 /**
- * The rule string that "Allow" / "Always allow" should add to
- * `permissions.allow` for a given tool call, plus a short human summary for
- * the prompt. Bash/PowerShell suggest an exact-command rule (`Bash(<cmd>)`);
- * WebFetch the URL's host (`WebFetch(domain:<host>)`), so
- * allowing one site does not allow every site; other tools suggest a
- * tool-wide rule (`<ToolName>`).
+ * The rule "Always allow" adds to `permissions.allow` for a call, plus a short
+ * summary for the prompt. Shell tools: one rule per command (`suggestShellRules`;
+ * `suggestedRules` when several). WebFetch: the URL's host, so one site is not
+ * every site. Other tools: the tool-wide rule.
  */
 export function suggestAllowRule(
   toolName: string,
   input: Record<string, unknown>,
-): { suggestedRule: string; summary?: string } {
-  if (
-    (toolName === SHELL_TOOL_ID || toolName === PWSH_TOOL_ID) &&
-    typeof input.command === 'string' &&
-    input.command.length > 0
-  ) {
+): { suggestedRule: string; suggestedRules?: string[]; summary?: string } {
+  if (isShellTool(toolName) && typeof input.command === 'string' && input.command.length > 0) {
     const command = input.command
+    const rules = suggestShellRules(toolName, command)
     return {
-      suggestedRule: formatRuleText({ toolName, ruleContent: command }),
+      suggestedRule: rules[0]!,
+      ...(rules.length > 1 ? { suggestedRules: rules } : {}),
       summary: command,
     }
   }

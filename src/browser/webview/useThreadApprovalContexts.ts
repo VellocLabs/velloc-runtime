@@ -131,6 +131,7 @@ export function useThreadApprovalContexts({
       const suggestedRule =
         queuedPermissionConfirm.permissionResult.suggestedRule ??
         queuedPermissionConfirm.toolName
+      const alwaysRules = queuedPermissionConfirm.permissionResult.suggestedRules ?? [suggestedRule]
       const request = {
         toolName: queuedPermissionConfirm.toolName,
         summary:
@@ -170,7 +171,7 @@ export function useThreadApprovalContexts({
             ruleEdits.push({
               type: 'addRules',
               behavior: 'allow',
-              rules: [suggestedRule],
+              rules: alwaysRules,
               destination: 'localSettings',
             })
           }

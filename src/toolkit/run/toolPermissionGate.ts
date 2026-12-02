@@ -84,6 +84,8 @@ export type PermissionAskResume = {
 export type ToolUseConfirmMetadata = {
   summary?: string
   suggestedRule?: string
+  /** Every rule "Always allow" adds, when there is more than one; `suggestedRule` is the first. */
+  suggestedRules?: string[]
   /** `outside-read`: a shell read outside the working directories; `directory`
    *  is the folder a session Read rule may open. */
   reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
@@ -324,7 +326,7 @@ async function fileToolGate(
       return { settled: { behavior: 'allow', updatedInput: rawInput } }
     }
     const target = extractFilePath(rawInput) ?? ''
-    const { suggestedRule } = suggestAllowRule(tool.name, rawInput)
+    const { suggestedRule, suggestedRules } = suggestAllowRule(tool.name, rawInput)
     const safetyReason =
       decision.verdictReason?.type === 'safetyCheck'
         ? (decision.verdictReason.reason as ToolUseConfirmMetadata['reason'])
@@ -337,6 +339,7 @@ async function fileToolGate(
         message,
         metadata: {
           suggestedRule,
+          ...(suggestedRules ? { suggestedRules } : {}),
           summary: decision.message,
           reason: safetyReason,
           directory: folderToOffer(safetyReason, target, callContext),
@@ -373,7 +376,7 @@ function ruleGateVerdict(inputs: GateInputs, rule: RuleOutcome): ToolPermissionV
     }
   }
   if (rule.behavior === 'ask') {
-    const { suggestedRule, summary } = suggestAllowRule(tool.name, rawInput)
+    const { suggestedRule, suggestedRules, summary } = suggestAllowRule(tool.name, rawInput)
     const message = rule.ruleString
       ? approvalPromptText(tool.name, {
           type: 'rule',
@@ -385,7 +388,7 @@ function ruleGateVerdict(inputs: GateInputs, rule: RuleOutcome): ToolPermissionV
       decision: 'ask',
       requestedInput: rawInput,
       message,
-      metadata: { suggestedRule, summary },
+      metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary },
       safety: false,
       resume: { stage: 'rule', ruleSet },
       reason: message,
@@ -411,13 +414,13 @@ function selfVerdictOutcome(
     return { decision: 'deny', message, reason: message }
   }
   if (behavior === 'ask' && !tool.haltsForUser?.()) {
-    const { suggestedRule, summary } = suggestAllowRule(tool.name, rawInput)
+    const { suggestedRule, suggestedRules, summary } = suggestAllowRule(tool.name, rawInput)
     const message = (gateVerdict as { message?: string }).message
     return {
       decision: 'ask',
       requestedInput: runInputOf(gateVerdict, rawInput),
       message,
-      metadata: { suggestedRule, summary },
+      metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary },
       safety: false,
       resume: { stage: 'self', ruleSet },
       reason: message,
@@ -485,11 +488,11 @@ export function askFirstWhileSettingsUnread(
   if (verdict.decision === 'ask') return { ...verdict, safety: true, userOnly: true }
   if (alreadyAsked) return verdict
   // The rule the dialog offers to keep names this call, never the whole tool.
-  const { suggestedRule, summary } = suggestAllowRule(tool.name, verdict.updatedInput)
+  const { suggestedRule, suggestedRules, summary } = suggestAllowRule(tool.name, verdict.updatedInput)
   return {
     decision: 'ask',
     requestedInput: verdict.updatedInput,
-    metadata: { suggestedRule, summary },
+    metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary },
     safety: true,
     userOnly: true,
     resume: { stage: 'self', ruleSet },
@@ -768,6 +771,7 @@ async function settlePermissionAsk(
           toolName: tool.name,
           summary: ask.metadata?.summary,
           suggestedRule: ask.metadata?.suggestedRule ?? tool.name,
+          ...(ask.metadata?.suggestedRules ? { suggestedRules: ask.metadata.suggestedRules } : {}),
           reason: ask.metadata?.reason,
           directory: ask.metadata?.directory,
           suggestions: ask.metadata?.suggestions,

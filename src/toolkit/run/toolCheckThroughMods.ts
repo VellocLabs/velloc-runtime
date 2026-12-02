@@ -79,14 +79,14 @@ export function verdictOfToolCheck(
       }
     }
     case 'ask': {
-      const { suggestedRule, summary } = suggestAllowRule(tool.name, input)
+      const { suggestedRule, suggestedRules, summary } = suggestAllowRule(tool.name, input)
       return {
         decision: 'ask',
         // On core's allow, the input it settled on (a tool's check may have
         // normalized it) is the one asked about and run.
         requestedInput: verdict.decision === 'allow' ? verdict.updatedInput : input,
         message: answer.reason ?? 'Permission required',
-        metadata: { suggestedRule, summary },
+        metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary },
         safety: false,
         resume: { stage: 'hook', ruleSet: undefined as never },
         ...(answer.reason !== undefined ? { reason: answer.reason } : {}),

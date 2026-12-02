@@ -52,9 +52,12 @@ export type ShellLineReading = {
   nested: string[]
   /** How many directory changes the line makes. */
   changes: number
-  /** The target of a plainly written directory change the line opens with, when
-   *  the line is joined by `&&` and `|` only. */
+  /** The target of a plainly written directory change the line opens with. */
   leadingChange?: string
+  /** Set when the rest of the line may run without the opening change (it is
+   *  joined by `;`, `||` or `&` too): the rest's paths read from the starting
+   *  directory. */
+  withoutChange?: ShellReach[]
 }
 
 export type ShellReachBase = {
@@ -332,14 +335,18 @@ function walkLine(command: string, startCwd: string | null, changedAtStart: bool
   }
 }
 
-/** The target of the line's opening `cd <path>` when it is written plainly and
- *  the line is joined by `&&` and `|` only. */
-function plainLeadingChange(command: string, walk: Walk): string | undefined {
+type OpeningChange = { target: string; joinedPlainly: boolean; restFrom: number }
+
+const OPENING_JOINERS: ReadonlySet<string> = new Set(['&&', ';', '||'])
+
+/** The line's opening `cd <path>` when it is written plainly and followed by
+ *  `&&`, `;` or `||`. `joinedPlainly`: the whole line is joined by `&&` and `|`
+ *  only, so nothing after it runs unless the change held. */
+function openingChange(command: string, walk: Walk): OpeningChange | undefined {
   const { tokens } = walk.dialect === 'bash' ? tokenizeBash(command) : tokenizePowerShell(command)
   const firstOp = tokens.findIndex(t => t.kind !== 'word')
   const joiner = tokens[firstOp]
-  if (firstOp !== 2 || joiner?.kind !== 'op' || joiner.text !== '&&') return undefined
-  if (tokens.some(t => t.kind === 'op' && t.text !== '&&' && t.text !== '|')) return undefined
+  if (firstOp !== 2 || joiner?.kind !== 'op' || !OPENING_JOINERS.has(joiner.text)) return undefined
   const [head, target] = tokens as Word[]
   if (!LEADING_CHANGE_COMMANDS[walk.dialect].has(commandName(head!))) return undefined
   const text = target!.text
@@ -350,7 +357,10 @@ function plainLeadingChange(command: string, walk: Walk): string | undefined {
   const named = segments.findIndex(s => s !== '' && s !== '.' && s !== '..' && !/^[A-Za-z]:$/.test(s))
   if (named !== -1 && segments.slice(named).includes('..')) return undefined
   const { path, foreign } = resolveText(text, walk.cwd, walk)
-  return path !== null && !foreign ? path : undefined
+  if (path === null || foreign) return undefined
+  const joinedPlainly =
+    joiner.text === '&&' && tokens.every(t => t.kind !== 'op' || t.text === '&&' || t.text === '|')
+  return { target: path, joinedPlainly, restFrom: joiner.at + joiner.text.length }
 }
 
 /** Every path `command` names, in order, and its directory changes and nested
@@ -361,8 +371,16 @@ export function readShellLine(command: string, dialect: ShellDialect, start: She
   try {
     walkLine(command, start.cwd, false, 0, walk)
     if (out.changes === 1) {
-      const leading = plainLeadingChange(command, walk)
-      if (leading !== undefined) out.leadingChange = leading
+      const opening = openingChange(command, walk)
+      if (opening?.joinedPlainly) {
+        out.leadingChange = opening.target
+      } else if (opening) {
+        const rest = readShellLine(command.slice(opening.restFrom), dialect, start)
+        if (rest.changes === 0 && rest.nested.length === 0) {
+          out.leadingChange = opening.target
+          out.withoutChange = rest.reach
+        }
+      }
     }
   } catch {
     out.reach.push({ word: command, path: null, foreign: false, op: 'change', walks: false })

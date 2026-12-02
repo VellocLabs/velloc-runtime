@@ -6,7 +6,8 @@
  * names a path only known at run time, changes directory and then writes, or
  * reaches outside the allowed paths. Bypass mode allows every ask but the
  * removal; an explicit allow rule for the command stands in for them too, but
- * only an exact one for a nested line. A pure `cd` that ends outside the
+ * only an exact one for a nested line, and on a line allowed one command at a
+ * time only for the commands a rule covers. A pure `cd` that ends outside the
  * working directories is set back to the session's starting directory.
  */
 import type { NativeHookRegistration } from '../toolkit/nativeHooks'
@@ -39,6 +40,7 @@ import { compileCommandPattern } from './commandPattern'
 import { resolvePatternRoot } from './filePathRuleMatching'
 import { suggestAllowRule } from './ruleEngine'
 import { parseRuleText } from './ruleText'
+import { lineWithoutCoveredCommands, ruleCoversLine } from './shellSegments'
 import { readShellLine, type ShellDialect, type ShellLineReading, type ShellReach } from './shellPathReach'
 
 export const SHELL_DIRECTORY_MODULE = 'shellDirectory'
@@ -129,14 +131,19 @@ function assess(reading: ShellLineReading, ctx: FilePermissionContext): Assessme
   const leadingIsPlain =
     reading.leadingChange !== undefined &&
     isReadAllowed({ word: '', path: reading.leadingChange, foreign: false, op: 'read', walks: true }, ctx)
-  const known = reading.reach.filter(r => r.path !== null)
+  // A rest that may run without the change must keep its writes inside from the starting directory too.
+  const writesStayInside =
+    leadingIsPlain && (reading.withoutChange ?? []).every(r => r.op === 'read' || isAllowed(r, ctx))
+  const readsFollowChange = leadingIsPlain && reading.withoutChange === undefined
+  const every = [...reading.reach, ...(reading.withoutChange ?? [])]
+  const known = every.filter(r => r.path !== null)
   return {
     nested: [...new Set(reading.nested)],
-    unknown: [...new Set(reading.reach.filter(r => r.path === null).map(r => r.word))],
+    unknown: [...new Set(every.filter(r => r.path === null).map(r => r.word))],
     outside: known.filter(r => !isAllowed(r, ctx)),
-    writesAfterChange: !leadingIsPlain && reading.changes > 0 && reading.reach.some(r => r.op !== 'read'),
+    writesAfterChange: !writesStayInside && reading.changes > 0 && reading.reach.some(r => r.op !== 'read'),
     relativeReadAfterChange:
-      !leadingIsPlain && reading.reach.some(r => r.afterChange && r.op === 'read') && hasReadDenyRule(ctx),
+      !readsFollowChange && reading.reach.some(r => r.afterChange && r.op === 'read') && hasReadDenyRule(ctx),
   }
 }
 
@@ -176,12 +183,12 @@ function askVerdict(
   callContext: ToolCallContext,
 ): ToolPermissionVerdict {
   const message = `${toolName} ${parts.join('; and ')}.`
-  const { suggestedRule, summary } = suggestAllowRule(toolName, input)
+  const { suggestedRule, suggestedRules, summary } = suggestAllowRule(toolName, input)
   return {
     decision: 'ask',
     requestedInput: input,
     message,
-    metadata: { suggestedRule, summary, ...offer },
+    metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary, ...offer },
     safety,
     resume: { stage: 'hook', ruleSet: callContext.readAppState().permissionRules },
     reason: message,
@@ -224,7 +231,7 @@ async function guardShellPaths(
 
   const ruleSet = callContext.readAppState().permissionRules
   const ctx = buildFilePermissionContext(callContext, ruleSet)
-  for (const reach of reading.reach) {
+  for (const reach of [...reading.reach, ...(reading.withoutChange ?? [])]) {
     if (reach.path === null) continue
     const ruleTool = ruleToolOf(reach)
     const denied =
@@ -243,11 +250,17 @@ async function guardShellPaths(
   if (verdict.decision !== 'allow') return verdict
 
   if (ruleSet.mode === 'bypassPermissions') return verdict
-  const found = assess(reading, ctx)
+  let found = assess(reading, ctx)
   const nestedPart = `runs a nested command line that is not checked: ${found.nested.join(', ')}`
   if (verdict.rule !== undefined) {
-    if (found.nested.length === 0 || isExactCommandRule(verdict.rule)) return verdict
-    return askVerdict(toolName, input, [nestedPart], {}, false, callContext)
+    if (found.nested.length > 0 && !isExactCommandRule(verdict.rule)) {
+      return askVerdict(toolName, input, [nestedPart], {}, false, callContext)
+    }
+    if (ruleCoversLine(verdict.rule, input.command, toolName)) return verdict
+    // Allowed one command at a time: the commands no allow rule covers are checked as usual.
+    const allow = [...(ruleSet.ruleLists?.allow ?? []), ...Object.values(ruleSet.allowRuleBook ?? {}).flatMap(rules => rules ?? [])]
+    const rest = lineWithoutCoveredCommands(toolName, input.command, allow)
+    found = assess(readCallLine(rest, dialect, callContext, input.cwd), ctx)
   }
 
   const parts: string[] = []
