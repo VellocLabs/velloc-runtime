@@ -103,6 +103,7 @@ export type WorkerSnapshotSources = {
   provisional?: ProvisionalBootSources | null
   projectBranch: string | undefined
   modelCatalog: BrowserLlmCatalog | null
+  modelCatalogLoadEnded?: boolean
   skipDangerousModePermissionPrompt: boolean
   lastTerminalReason: string | undefined
   lastTerminalTimestamp: number | undefined
@@ -269,6 +270,7 @@ export function buildWorkerSnapshot(
       : display?.bypassPermissionsModeDisabled === true,
     ...(unreadSettings?.length ? { unreadSettings } : {}),
     modelCatalog,
+    ...(src.modelCatalogLoadEnded && !modelCatalog ? { modelCatalogLoadEnded: true } : {}),
     availableModels: getAvailableModels(runtime, modelCatalog, activeModelId),
     toolNames: runtime?.tools.map(tool => tool.name) ?? [],
     // Built-in set depends on host mode: nexus drops `/tabs` (the tabs

@@ -94,6 +94,8 @@ export interface AgentModelControllerHost {
 export class AgentModelController {
   private catalog: BrowserLlmCatalog | null = null
   private initPromise: Promise<void> | null = null
+  /** The background catalog load of this scope has ended, with or without a catalog. */
+  private catalogLoadEnded = false
   private readonly engineSelectionListeners = new Set<() => void>()
   private hasEngineSelection = false
   /** One-shot latch for `warnIfTierFallbackEngaged` — both resolution passes
@@ -139,6 +141,11 @@ export class AgentModelController {
     return this.initPromise
   }
 
+  /** Whether the background catalog load has ended; the catalog may still be absent. */
+  getCatalogLoadEnded(): boolean {
+    return this.catalogLoadEnded
+  }
+
   /**
    * Calls `listener` once when a selection next lands on the engine. Returns
    * the listener's removal, which a waiter that ended another way must call.
@@ -180,6 +187,7 @@ export class AgentModelController {
   reset(): void {
     this.catalog = null
     this.initPromise = null
+    this.catalogLoadEnded = false
     this.hasEngineSelection = false
     this.tierFallbackWarned = false
     // Deliberately KEEP `boundRuntime`: reset runs on scope
@@ -463,6 +471,11 @@ export class AgentModelController {
       if (this.initPromise === catalogPromise) {
         this.initPromise = null
       }
+      if (isStale()) return
+      this.catalogLoadEnded = true
+      // A load that ended without a catalog changes nothing else the page
+      // can see, so it is told here.
+      if (!this.catalog) this.host.emitState()
     })
   }
 

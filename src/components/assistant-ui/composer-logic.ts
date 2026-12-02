@@ -205,3 +205,50 @@ export function resolveComposerActionDisabled(params: {
     continueDisabled: params.continuePending,
   };
 }
+
+/** What a kept send was made with. A different value means the person
+ *  changed the draft, which drops the kept send. */
+export function composerDraftSignature(draft: {
+  text: string;
+  attachmentIds: readonly string[];
+  passageKeys: readonly string[];
+}): string {
+  return JSON.stringify([draft.text, draft.attachmentIds, draft.passageKeys]);
+}
+
+function isEmptyDraft(draft: { text: string; attachmentCount: number; hasPassages: boolean }): boolean {
+  return !draft.text.trim() && draft.attachmentCount === 0 && !draft.hasPassages;
+}
+
+/**
+ * Who takes a submit the composer primitive makes. `library`: the primitive's
+ * own send, which empties the box. `composer`: the composer's send, which
+ * carries quote cards and goes through the send hold. `ignore`: nothing.
+ * `hold` is null where no send hold is mounted.
+ */
+export function resolveComposerSubmit(params: {
+  hold: { ready: boolean; waiting: boolean } | null;
+  hasPassages: boolean;
+  text: string;
+  attachmentCount: number;
+}): "library" | "composer" | "ignore" {
+  const held = params.hold !== null && (!params.hold.ready || params.hold.waiting);
+  if (!params.hasPassages && !held) return "library";
+  // Nothing to send is nothing to keep; a kept send stays as it is.
+  if (params.hold?.waiting) return "ignore";
+  return isEmptyDraft(params) ? "ignore" : "composer";
+}
+
+/** What a press of the Send button does: it drops a kept send, and else
+ *  sends a draft that has something in it. */
+export function resolveSendPress(params: {
+  waiting: boolean;
+  disabled: boolean;
+  text: string;
+  attachmentCount: number;
+  hasPassages: boolean;
+}): "cancel-kept" | "send" | "ignore" {
+  if (params.waiting) return "cancel-kept";
+  if (params.disabled || isEmptyDraft(params)) return "ignore";
+  return "send";
+}

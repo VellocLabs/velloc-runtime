@@ -377,6 +377,7 @@ export const zh: Messages = {
   'composer.hint.commandUsage': '用法：{usage}',
   'composer.hint.commandUnknown': '没有名为 /{name} 的命令',
   'action.send': '发送消息',
+  'action.sendWaiting': '正在等待会话加载。再按一次可取消。',
   'action.stop': '停止生成',
   'action.copy': '复制',
   // The toolbar over selected transcript text, and the quote it puts in the composer (F-36).

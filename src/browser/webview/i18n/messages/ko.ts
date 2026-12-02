@@ -375,6 +375,7 @@ export const ko: Messages = {
   'composer.hint.commandUsage': '사용법: {usage}',
   'composer.hint.commandUnknown': '/{name} 명령이 없습니다',
   'action.send': '메시지 보내기',
+  'action.sendWaiting': '세션을 불러오는 중입니다. 다시 누르면 취소됩니다.',
   'action.stop': '생성 중지',
   'action.copy': '복사',
   // The toolbar over selected transcript text, and the quote it puts in the composer (F-36).

@@ -7,7 +7,8 @@ import { resolveForkSendPlan } from './forkSend'
 import { composerSendText, createPassageDraftStore, passageAsQuoted, serializePassagePrompt } from './capturedPassages'
 import { extractTextFromAppendMessage } from './assistantUiAdapter'
 import { engageConversationLockToBottom } from './conversationScrollLock'
-import { resolveComposerSendGateOnceCatalogLoads } from './composerSendGate'
+import { resolveComposerSendGate } from './composerSendGate'
+import type { ComposerSendHold } from './composerSendHold'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 
 /** The composer's quote-card store and its `onNew` submit handler: the send gate, fork sends and delivery. */
@@ -21,13 +22,13 @@ export function useComposerSubmit({
   onSendInForkedSession,
   onAdoptDefaultSelection,
   snapshotRef,
-  waitForSnapshot,
   runtimeBusyRef,
   lockToBottomRef,
   nextDeliveryRef,
   findViewport,
   setProviderPrompt,
   setRestoreComposerText,
+  sendHold,
 }: {
   state: AssistantUiThreadProps['state']
   readOnly: boolean
@@ -38,13 +39,13 @@ export function useComposerSubmit({
   onSendInForkedSession: AssistantUiThreadProps['onSendInForkedSession']
   onAdoptDefaultSelection: AssistantUiThreadProps['onAdoptDefaultSelection']
   snapshotRef: RefObject<AgentRuntimeWorkerSnapshot | null>
-  waitForSnapshot: (ms: number) => Promise<void>
   runtimeBusyRef: RefObject<boolean>
   lockToBottomRef: RefObject<boolean>
   nextDeliveryRef: RefObject<ComposerDelivery | undefined>
   findViewport: () => HTMLElement | null
   setProviderPrompt: Dispatch<SetStateAction<string | null>>
   setRestoreComposerText: Dispatch<SetStateAction<string | null>>
+  sendHold?: ComposerSendHold
 }) {
 
   // The composer's quote cards; one store per mounted thread (threads are
@@ -66,6 +67,14 @@ export function useComposerSubmit({
       ) {
         return
       }
+      // The composer's own send gets here in a ready session (the send
+      // hold). A message appended some other way has no text in the box to
+      // keep, so it waits here for the session and then goes on. The wait
+      // also ends when the thread turns out to be another session's: the
+      // send gate below refuses it.
+      if (sendHold && !sendHold.isReady()) {
+        await sendHold.untilReady()
+      }
       // The cards leave the composer with its own send, like its text; every
       // path below that hands the text back hands them back too.
       const takenPassages = passageStore.takeForSend(composerSendText(rawMessage.content))
@@ -86,9 +95,8 @@ export function useComposerSubmit({
         passageStore.restore(takenPassages)
         setRestoreComposerText(text)
       }
-      const decision = await resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => snapshotRef.current,
-        waitForSnapshot,
+      const decision = resolveComposerSendGate({
+        snapshot: snapshotRef.current,
         activeSessionId,
         canAdoptDefault: onAdoptDefaultSelection != null,
       })
@@ -168,7 +176,6 @@ export function useComposerSubmit({
       activeSessionId,
       onSendInForkedSession,
       state.transcriptMessages,
-      waitForSnapshot,
     ],
   )
 

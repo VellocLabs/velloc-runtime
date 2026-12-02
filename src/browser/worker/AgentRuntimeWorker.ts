@@ -1012,6 +1012,7 @@ export class AgentRuntimeWorker {
       provisional: this.provisionalBoot?.snapshot ?? null,
       projectBranch: this.projectBranch,
       modelCatalog: this.scopeModels.getCatalog(),
+      modelCatalogLoadEnded: this.scopeModels.getCatalogLoadEnded(),
       skipDangerousModePermissionPrompt:
         this.scopePermissions.getSkipDangerousMode(),
       lastTerminalReason: this.scopeRecovery.getTerminalReason(),

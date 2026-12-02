@@ -25,8 +25,10 @@ import { PendingMessageContext, restoreNextMessageIntoComposer } from "./next-me
 import {
   applyInjectRestore,
   ComposerDeliveryContext,
+  ComposerSendHoldContext,
   InjectMessagesContext,
   shouldQueueOnRunningModEnter,
+  useComposerSendWaiting,
 } from "./inject-message-context";
 import { shouldSendInForkOnModAltEnter } from "./composer-send-shortcuts";
 import { useComposerHistory } from "./composer-history";
@@ -38,7 +40,7 @@ import {
   SnapshotBlocksComposerInputContext,
   SnapshotNeedsAnswerContext,
 } from './thread-contexts';
-import { canCompactSession, sendCompactCommand, shouldSendOnRunningEnter } from './composer-logic';
+import { canCompactSession, composerDraftSignature, resolveComposerSubmit, sendCompactCommand, shouldSendOnRunningEnter } from './composer-logic';
 import { useComposerSend } from './use-composer-send';
 import { PlanModeBanner } from './composer-mode-picker';
 import { ComposerAction } from './composer-action';
@@ -116,6 +118,32 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
   // declines to handle — idle Enter still goes through the primitive.
   const composer = useComposerRuntime();
   const { hasPassages, send: sendComposer, passages } = useComposerSend();
+  // A kept send is dropped by a change to what it was made with (the text,
+  // the attachments, the quote cards), and when this composer goes away.
+  const sendHold = useContext(ComposerSendHoldContext);
+  const sendWaiting = useComposerSendWaiting();
+  useEffect(() => {
+    if (!sendWaiting || !sendHold) return;
+    const made = () => {
+      const state = composer.getState();
+      return composerDraftSignature({
+        text: state.text,
+        attachmentIds: state.attachments.map((a) => a.id),
+        passageKeys: (passages?.getPassages() ?? []).map((p) => p.passageKey),
+      });
+    };
+    const kept = made();
+    const check = () => {
+      if (made() !== kept) sendHold.cancel();
+    };
+    const offComposer = composer.subscribe(check);
+    const offPassages = passages?.subscribe(check);
+    return () => {
+      offComposer();
+      offPassages?.();
+    };
+  }, [sendWaiting, sendHold, composer, passages]);
+  useEffect(() => () => sendHold?.cancel(), [sendHold]);
   const snapshotNeedsAnswer = useContext(SnapshotNeedsAnswerContext);
   const sendBlocked = usePendingQuestionCount() > 0 || snapshotNeedsAnswer;
   const isRunning = useAssistantState((s) => s.thread.isRunning);
@@ -228,9 +256,18 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
       // through the composer's send while there are cards: the library send
       // neither carries them nor sends a box holding only cards (F-22).
       onSubmit={(e) => {
-        if (!hasPassages) return;
+        // Likewise while the session is not ready, or a send is kept: the
+        // send hold decides, and the library send would empty the box.
+        const draft = composer.getState();
+        const route = resolveComposerSubmit({
+          hold: sendHold ? { ready: sendHold.isReady(), waiting: sendHold.isWaiting() } : null,
+          hasPassages,
+          text: draft.text,
+          attachmentCount: draft.attachments.length,
+        });
+        if (route === "library") return;
         e.preventDefault();
-        sendComposer();
+        if (route === "composer") sendComposer();
       }}
     >
       <PlanModeBanner />

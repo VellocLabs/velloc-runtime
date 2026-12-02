@@ -375,6 +375,7 @@ export const fr: Messages = {
   'composer.hint.commandUsage': 'Utilisation : {usage}',
   'composer.hint.commandUnknown': 'Aucune commande nommée /{name}',
   'action.send': 'Envoyer le message',
+  'action.sendWaiting': 'En attente du chargement de la session. Appuyez à nouveau pour annuler.',
   'action.stop': 'Arrêter la génération',
   'action.copy': 'Copier',
   // The toolbar over selected transcript text, and the quote it puts in the composer (F-36).

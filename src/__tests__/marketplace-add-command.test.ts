@@ -52,8 +52,6 @@ describe('useComposerSubmit — a command the shell takes', () => {
         onSendInForkedSession: undefined,
         onAdoptDefaultSelection: undefined,
         snapshotRef: { current: null },
-        // Parks the send gate: only what happens before it is under test.
-        waitForSnapshot: () => new Promise<void>(() => {}),
         runtimeBusyRef: { current: false },
         lockToBottomRef: { current: false },
         nextDeliveryRef: { current: undefined },

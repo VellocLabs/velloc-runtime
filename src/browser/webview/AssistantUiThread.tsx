@@ -31,6 +31,7 @@ import type {
 } from '@assistant-ui/react'
 import {
   ComposerDeliveryContext,
+  ComposerSendHoldContext,
   takeInjectRestoreFiles,
   type ComposerDelivery,
 } from '../../components/assistant-ui/inject-message-context'
@@ -187,12 +188,13 @@ import { useThreadTranscriptMessages } from './useThreadTranscriptMessages'
 import { useThreadPanelContexts } from './useThreadPanelContexts'
 import { usePendingMessageJumpReveal } from './usePendingMessageJumpReveal'
 import { useBypassPermissionsGate } from './useBypassPermissionsGate'
+import { createComposerSendHold } from './composerSendHold'
+import { isComposerSendDecidable, isOtherSessionsThread } from './composerSendGate'
 
 export type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 export {
-  COMPOSER_CATALOG_WAIT_MS,
+  isComposerSendDecidable,
   resolveComposerSendGate,
-  resolveComposerSendGateOnceCatalogLoads,
   type ComposerSendGateDecision,
 } from './composerSendGate'
 export { runtimeErrorText } from './runtimeErrorText'
@@ -654,25 +656,6 @@ function InteractiveAssistantUiThread({
 
   const snapshotRef = useRef(state.snapshot)
   snapshotRef.current = state.snapshot
-  // Resolvers for `waitForSnapshot`, released by the next snapshot.
-  const snapshotWaitersRef = useRef<Array<() => void>>([])
-  useEffect(() => {
-    const waiters = snapshotWaitersRef.current
-    snapshotWaitersRef.current = []
-    for (const release of waiters) release()
-  }, [state.snapshot])
-  const waitForSnapshot = useCallback(
-    (ms: number) =>
-      new Promise<void>(resolve => {
-        const timer = setTimeout(release, ms)
-        function release() {
-          clearTimeout(timer)
-          resolve()
-        }
-        snapshotWaitersRef.current.push(release)
-      }),
-    [],
-  )
   // `isRuntimeBusy` as of the last render, for `onNew` (declared above it).
   const runtimeBusyRef = useRef(false)
 
@@ -822,6 +805,24 @@ function InteractiveAssistantUiThread({
     }),
     [],
   )
+  // A send made before the first snapshot and the model catalog arrive is
+  // kept, with its text still in the composer, and goes out when they do. A
+  // dropped one takes its delivery choice with it.
+  const [composerSendHold] = useState(() =>
+    createComposerSendHold({
+      onCancel: () => {
+        nextDeliveryRef.current = undefined
+      },
+    }),
+  )
+  const composerSendDecidable = isComposerSendDecidable({ snapshot: state.snapshot, activeSessionId })
+  // A thread that is no longer the bound one drops its kept send: the text
+  // stays in its box.
+  const otherSessionsThread = isOtherSessionsThread({ snapshot: state.snapshot, activeSessionId })
+  useEffect(() => {
+    composerSendHold.setForeignThread(otherSessionsThread)
+    composerSendHold.setReady(composerSendDecidable)
+  }, [composerSendHold, composerSendDecidable, otherSessionsThread])
   const {
     passageStore,
     onNew,
@@ -835,13 +836,13 @@ function InteractiveAssistantUiThread({
     onSendInForkedSession,
     onAdoptDefaultSelection,
     snapshotRef,
-    waitForSnapshot,
     runtimeBusyRef,
     lockToBottomRef,
     nextDeliveryRef,
     findViewport,
     setProviderPrompt,
     setRestoreComposerText,
+    sendHold: composerSendHold,
   })
 
   const messages = useThreadTranscriptMessages({
@@ -1164,6 +1165,7 @@ function InteractiveAssistantUiThread({
   return (
     <RouteNamesContext.Provider value={configuredCatalog ?? null}>
     <ComposerDeliveryContext.Provider value={composerDelivery}>
+    <ComposerSendHoldContext.Provider value={readOnly ? null : composerSendHold}>
     <AssistantRuntimeProvider runtime={runtime}>
       <HistoryContentWindowContext.Provider value={historyContentWindow}>
       <MessageActionsContext.Provider value={messageActionsValue}>
@@ -1452,6 +1454,7 @@ function InteractiveAssistantUiThread({
       </MessageActionsContext.Provider>
       </HistoryContentWindowContext.Provider>
     </AssistantRuntimeProvider>
+    </ComposerSendHoldContext.Provider>
     </ComposerDeliveryContext.Provider>
     </RouteNamesContext.Provider>
   )
