@@ -326,6 +326,6 @@ describe('shell working directory after a pure cd', () => {
 
   it('keeps a cd into an added working directory', async () => {
     const { applied } = await cd('E:/shared/data/sub', { extra: true })
-    expect(applied).toEqual(['E:\\shared\\data\\sub'])
+    expect(applied).toEqual(['E:/shared/data/sub'])
   })
 })
