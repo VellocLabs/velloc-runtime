@@ -5,6 +5,7 @@ import {
   CheckIcon,
   ChevronRightIcon,
   CodeXmlIcon,
+  FileDiffIcon,
   FileIcon,
   GripVerticalIcon,
   PlugIcon,
@@ -23,7 +24,7 @@ import {
   defaultSessionCardPrefs,
   moveShownSessionCard,
   outputFileKind,
-  OUTPUTS_FOLDED_LIMIT,
+  CARD_LIST_FOLDED_LIMIT,
   sessionChangeFigures,
   setSessionCardHidden,
   SESSION_CARD_IDS,
@@ -126,6 +127,10 @@ const TITLE_CLASS = "shrink-0 truncate font-medium text-[12px] leading-[15px]";
 const CHEVRON_CLASS = "size-3 shrink-0 text-muted-foreground transition-transform";
 const SUMMARY_CLASS =
   "ms-auto min-w-0 truncate ps-1.5 font-normal text-[12px] text-muted-foreground leading-[15px]";
+const SHOW_MORE_CLASS =
+  "mt-0.5 flex h-8 w-full items-center rounded-lg px-1 text-start text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:focus-ring";
+const CHANGES_ROW_CLASS =
+  "flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg px-1 text-start text-[13px] outline-none hover:bg-highlight focus-visible:focus-ring disabled:cursor-default disabled:hover:bg-transparent";
 const MENU_ROW_CLASS =
   "flex h-6 w-full cursor-default select-none items-center gap-2 rounded-md px-1.5 text-start text-[13px] outline-none data-[highlighted]:bg-highlight";
 
@@ -209,6 +214,8 @@ function CardStack({
   const [outputsOpen, setOutputsOpen] = React.useState(true);
   const [outputsAll, setOutputsAll] = React.useState(false);
   const [tasksOpen, setTasksOpen] = React.useState(false);
+  const [changesOpen, setChangesOpen] = React.useState(true);
+  const [changesAll, setChangesAll] = React.useState(false);
   const storedFigures = React.useContext(SessionChangeFiguresContext);
   const figures = React.useMemo(
     () => (history ? sessionChangeFigures(history) : (storedFigures ?? sessionChangeFigures(null))),
@@ -243,7 +250,7 @@ function CardStack({
     if (id === "outputs") {
       const files = figures.createdFiles;
       const count = files.length;
-      const listed = outputsAll ? files : files.slice(0, OUTPUTS_FOLDED_LIMIT);
+      const listed = outputsAll ? files : files.slice(0, CARD_LIST_FOLDED_LIMIT);
       return (
         <InfoCard
           id={id}
@@ -290,13 +297,13 @@ function CardStack({
                   );
                 })}
               </ul>
-              {count > OUTPUTS_FOLDED_LIMIT ? (
+              {count > CARD_LIST_FOLDED_LIMIT ? (
                 <button
                   type="button"
                   data-testid="session-card-outputs-more"
                   aria-expanded={outputsAll}
                   onClick={() => setOutputsAll((all) => !all)}
-                  className="mt-0.5 flex h-8 w-full items-center rounded-lg px-1 text-start text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:focus-ring"
+                  className={SHOW_MORE_CLASS}
                 >
                   {outputsAll ? t("sessionCards.showLess") : t("sessionCards.showMore")}
                 </button>
@@ -307,46 +314,93 @@ function CardStack({
       );
     }
     if (id === "changes") {
+      const openHistory = openDiff ? () => openDiff({ kind: "turnHistory" }) : undefined;
+      const totals = <LineCounts plusLines={figures.plusLines} minusLines={figures.minusLines} />;
+      // With sub-agent lines the header folds the list; without, it opens the Diff view.
+      if (agentLines.length === 0) {
+        return (
+          <InfoCard
+            id={id}
+            flat={flat}
+            label={label}
+            handle={handle}
+            onActivate={openHistory}
+            activateLabel={t("diff.showSessionChangesAria")}
+            summary={totals}
+          />
+        );
+      }
+      const ownLines = figures.plusLines > 0 || figures.minusLines > 0;
+      // Folded with no lines of its own, the header sums the sub-agents' lines.
+      const foldedSummary =
+        changesOpen || ownLines ? totals : (
+          <LineCounts
+            plusLines={agentLines.reduce((sum, line) => sum + line.plusLines, 0)}
+            minusLines={agentLines.reduce((sum, line) => sum + line.minusLines, 0)}
+          />
+        );
+      const listedAgents = changesAll ? agentLines : agentLines.slice(0, CARD_LIST_FOLDED_LIMIT);
       return (
         <InfoCard
           id={id}
           flat={flat}
           label={label}
           handle={handle}
-          onActivate={openDiff ? () => openDiff({ kind: "turnHistory" }) : undefined}
-          activateLabel={t("diff.showSessionChangesAria")}
-          summary={
-            <span className="tabular-nums">
-              {figures.plusLines > 0 ? <span className="text-diff-added">+{figures.plusLines}</span> : null}
-              {figures.plusLines > 0 && figures.minusLines > 0 ? " " : null}
-              {figures.minusLines > 0 ? <span className="text-diff-removed">−{figures.minusLines}</span> : null}
-            </span>
-          }
+          expanded={changesOpen}
+          onActivate={() => setChangesOpen((open) => !open)}
+          summary={foldedSummary}
         >
-          {agentLines.length > 0 ? (
-            <ul className="mt-1 flex flex-col" data-testid="session-card-changes-agents">
-              {agentLines.map((line) => (
-                <li key={line.taskId}>
-                  <button
-                    type="button"
-                    title={line.name}
-                    disabled={!openDiff}
-                    data-testid="session-card-changes-agent"
-                    aria-label={t("diff.agentSectionAria", { name: line.name })}
-                    onClick={() => openDiff?.({ kind: "turnHistory" })}
-                    className="flex h-7 w-full min-w-0 items-center gap-1.5 rounded-lg px-1 text-start text-[13px] outline-none hover:bg-highlight focus-visible:focus-ring disabled:cursor-default disabled:hover:bg-transparent"
-                  >
-                    <BotIcon aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground" />
-                    <span className="min-w-0 flex-1 truncate">{line.name}</span>
-                    <span className="shrink-0 text-[12px] tabular-nums">
-                      {line.plusLines > 0 ? <span className="text-diff-added">+{line.plusLines}</span> : null}
-                      {line.plusLines > 0 && line.minusLines > 0 ? " " : null}
-                      {line.minusLines > 0 ? <span className="text-diff-removed">−{line.minusLines}</span> : null}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+          {changesOpen ? (
+            <>
+              <ul className="mt-1 flex flex-col" data-testid="session-card-changes-agents">
+                {ownLines ? (
+                  <li>
+                    <button
+                      type="button"
+                      disabled={!openHistory}
+                      data-testid="session-card-changes-session"
+                      title={t("diff.showSessionChangesAria")}
+                      onClick={openHistory}
+                      className={CHANGES_ROW_CLASS}
+                    >
+                      <FileDiffIcon aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">{t("diff.thisSession")}</span>
+                      <span className="shrink-0 text-[12px]">{totals}</span>
+                    </button>
+                  </li>
+                ) : null}
+                {listedAgents.map((line) => (
+                  <li key={line.taskId}>
+                    <button
+                      type="button"
+                      title={line.name}
+                      disabled={!openHistory}
+                      data-testid="session-card-changes-agent"
+                      aria-label={t("diff.agentSectionAria", { name: line.name })}
+                      onClick={openHistory}
+                      className={CHANGES_ROW_CLASS}
+                    >
+                      <BotIcon aria-hidden strokeWidth={1.5} className="size-4 shrink-0 text-muted-foreground" />
+                      <span className="min-w-0 flex-1 truncate">{line.name}</span>
+                      <span className="shrink-0 text-[12px]">
+                        <LineCounts plusLines={line.plusLines} minusLines={line.minusLines} />
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {agentLines.length > CARD_LIST_FOLDED_LIMIT ? (
+                <button
+                  type="button"
+                  data-testid="session-card-changes-more"
+                  aria-expanded={changesAll}
+                  onClick={() => setChangesAll((all) => !all)}
+                  className={SHOW_MORE_CLASS}
+                >
+                  {changesAll ? t("sessionCards.showLess") : t("sessionCards.showMore")}
+                </button>
+              ) : null}
+            </>
           ) : null}
         </InfoCard>
       );
@@ -511,6 +565,17 @@ function CardStack({
       }
     />
     </>
+  );
+}
+
+/** *+added −removed*, a zero side left out. */
+function LineCounts({ plusLines, minusLines }: { plusLines: number; minusLines: number }) {
+  return (
+    <span className="tabular-nums">
+      {plusLines > 0 ? <span className="text-diff-added">+{plusLines}</span> : null}
+      {plusLines > 0 && minusLines > 0 ? " " : null}
+      {minusLines > 0 ? <span className="text-diff-removed">−{minusLines}</span> : null}
+    </span>
   );
 }
 

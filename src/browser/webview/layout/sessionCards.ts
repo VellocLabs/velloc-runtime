@@ -90,8 +90,8 @@ export function moveShownSessionCard(
 
 export { sessionChangeFigures, type SessionChangeFigures } from '@/utils/sessionChangeDigest'
 
-/** How many created files the Outputs card lists before Show more. */
-export const OUTPUTS_FOLDED_LIMIT = 5
+/** How many rows a card list shows before Show more (Outputs files, Changes sub-agents). */
+export const CARD_LIST_FOLDED_LIMIT = 5
 
 export type OutputFileKind = 'code' | 'image' | 'note' | 'file'
 

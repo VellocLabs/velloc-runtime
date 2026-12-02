@@ -186,8 +186,11 @@ describe('SessionCardStack — information cards', () => {
     const openDiff = vi.fn()
     render(tree({ content: { openDiff } }))
     expect(screen.getByTestId('session-card-changes-summary').textContent).toBe('+12 −4')
-    fireEvent.click(screen.getByTestId('session-card-changes-header'))
+    const header = screen.getByTestId('session-card-changes-header')
+    expect(header.getAttribute('aria-expanded')).toBeNull()
+    fireEvent.click(header)
     expect(openDiff).toHaveBeenCalledWith({ kind: 'turnHistory' })
+    expect(screen.queryByTestId('session-card-changes-session')).toBeNull()
   })
 
   it('before the history arrives, Outputs and Changes draw the stored figures; the history replaces them', () => {
@@ -563,7 +566,57 @@ describe('SessionCardStack — sub-agent changes (F-2)', () => {
     expect(cardIds()).toEqual(['session-card-changes'])
     const lines = screen.getAllByTestId('session-card-changes-agent')
     expect(lines.map(line => line.textContent)).toEqual(['Refactor the parser+9 −2'])
+    expect(screen.queryByTestId('session-card-changes-session')).toBeNull()
     fireEvent.click(lines[0]!)
     expect(openDiff).toHaveBeenCalledWith({ kind: 'turnHistory' })
+    expect(screen.getByTestId('session-card-changes-summary').textContent).toBe('')
+    fireEvent.click(screen.getByTestId('session-card-changes-header'))
+    expect(screen.getByTestId('session-card-changes-summary').textContent).toBe('+9 −2')
+  })
+
+  it('with sub-agent lines the header folds the list; This session opens the Diff view; five sub-agents, then Show more', () => {
+    const openDiff = vi.fn()
+    const sections = Array.from({ length: 7 }, (_, i) => ({
+      taskId: `a${i}`,
+      description: `Agent ${i}`,
+      status: 'success' as const,
+      turns: [
+        {
+          turnIndex: 1,
+          promptPreview: 'go',
+          stats: { touchedFiles: 1, plusLines: i + 1, minusLines: 0 },
+          files: [{ filePath: `/w/f${i}.ts`, fileWasCreated: false, plusLines: i + 1, minusLines: 0 }],
+        },
+      ],
+    }))
+    render(createElement(AgentChangesContext.Provider, { value: sections }, tree({ content: { openDiff } })))
+    const header = screen.getByTestId('session-card-changes-header')
+    expect(header.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByTestId('session-card-changes-summary').textContent).toBe('+12 −4')
+    const names = () => screen.queryAllByTestId('session-card-changes-agent').map(line => line.textContent)
+    expect(names()).toEqual(['Agent 0+1', 'Agent 1+2', 'Agent 2+3', 'Agent 3+4', 'Agent 4+5'])
+    const session = screen.getByTestId('session-card-changes-session')
+    expect(session.textContent).toBe('This session+12 −4')
+    fireEvent.click(session)
+    expect(openDiff).toHaveBeenCalledWith({ kind: 'turnHistory' })
+
+    const more = screen.getByTestId('session-card-changes-more')
+    expect(more.textContent).toBe('Show more')
+    fireEvent.click(more)
+    expect(names()).toHaveLength(7)
+    expect(screen.getByTestId('session-card-changes-more').textContent).toBe('Show less')
+    fireEvent.click(screen.getByTestId('session-card-changes-more'))
+    expect(names()).toHaveLength(5)
+
+    openDiff.mockClear()
+    fireEvent.click(header)
+    expect(openDiff).not.toHaveBeenCalled()
+    expect(header.getAttribute('aria-expanded')).toBe('false')
+    expect(names()).toEqual([])
+    expect(screen.queryByTestId('session-card-changes-session')).toBeNull()
+    expect(screen.queryByTestId('session-card-changes-more')).toBeNull()
+    expect(screen.getByTestId('session-card-changes-summary').textContent).toBe('+12 −4')
+    fireEvent.click(header)
+    expect(names()).toHaveLength(5)
   })
 })
