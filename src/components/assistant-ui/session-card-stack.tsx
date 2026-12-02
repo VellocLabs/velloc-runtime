@@ -616,7 +616,9 @@ function InfoCard({
           className={HEADER_BUTTON_CLASS}
         >
           <span className={TITLE_CLASS}>{label}</span>
-          <ChevronRightIcon aria-hidden strokeWidth={1.75} className={cn(CHEVRON_CLASS, expanded && "rotate-90")} />
+          {expanded === undefined ? null : (
+            <ChevronRightIcon aria-hidden strokeWidth={1.75} className={cn(CHEVRON_CLASS, expanded && "rotate-90")} />
+          )}
           <span
             data-testid={`session-card-${id}-summary`}
             className={cn(SUMMARY_CLASS, "group-hover/card:invisible group-has-[[data-grip]:focus-visible]/card:invisible")}
