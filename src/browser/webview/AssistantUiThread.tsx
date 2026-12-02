@@ -189,7 +189,7 @@ import { useThreadPanelContexts } from './useThreadPanelContexts'
 import { usePendingMessageJumpReveal } from './usePendingMessageJumpReveal'
 import { useBypassPermissionsGate } from './useBypassPermissionsGate'
 import { createComposerSendHold } from './composerSendHold'
-import { isComposerSendDecidable } from './composerSendGate'
+import { isComposerSendDecidable, isOtherSessionsThread } from './composerSendGate'
 
 export type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 export {
@@ -816,9 +816,13 @@ function InteractiveAssistantUiThread({
     }),
   )
   const composerSendDecidable = isComposerSendDecidable({ snapshot: state.snapshot, activeSessionId })
+  // A thread that is no longer the bound one drops its kept send: the text
+  // stays in its box.
+  const otherSessionsThread = isOtherSessionsThread({ snapshot: state.snapshot, activeSessionId })
   useEffect(() => {
+    if (otherSessionsThread) composerSendHold.cancel()
     composerSendHold.setReady(composerSendDecidable)
-  }, [composerSendHold, composerSendDecidable])
+  }, [composerSendHold, composerSendDecidable, otherSessionsThread])
   const {
     passageStore,
     onNew,
@@ -838,6 +842,7 @@ function InteractiveAssistantUiThread({
     findViewport,
     setProviderPrompt,
     setRestoreComposerText,
+    sendHold: composerSendHold,
   })
 
   const messages = useThreadTranscriptMessages({

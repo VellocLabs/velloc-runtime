@@ -18,11 +18,18 @@ export type ComposerSendHold = {
   request(send: () => void): 'sent' | 'held' | 'cancelled'
   /** Drops a kept send; nothing happens when none is kept. */
   cancel(): void
+  /**
+   * Resolves when the session is ready: at once in a ready session. For a
+   * message that did not come from the composer's send, which has no text
+   * in the box to keep. Nothing drops this wait.
+   */
+  untilReady(): Promise<void>
 }
 
 export function createComposerSendHold(options: { onCancel?: () => void } = {}): ComposerSendHold {
   let ready = false
   let kept: (() => void) | null = null
+  const onReady = new Set<() => void>()
   const listeners = new Set<() => void>()
   const changed = () => {
     for (const listener of [...listeners]) listener()
@@ -36,7 +43,10 @@ export function createComposerSendHold(options: { onCancel?: () => void } = {}):
   return {
     setReady(next) {
       ready = next
-      if (!ready || !kept) return
+      if (!ready) return
+      for (const resolve of [...onReady]) resolve()
+      onReady.clear()
+      if (!kept) return
       const send = kept
       kept = null
       changed()
@@ -64,5 +74,11 @@ export function createComposerSendHold(options: { onCancel?: () => void } = {}):
       return 'held'
     },
     cancel,
+    untilReady() {
+      if (ready) return Promise.resolve()
+      return new Promise<void>(resolve => {
+        onReady.add(resolve)
+      })
+    },
   }
 }

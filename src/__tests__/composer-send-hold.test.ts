@@ -41,7 +41,22 @@ describe('the composer send hold', () => {
     }
   })
 
-  it('a kept send is no longer waiting when it runs', () => {
+  it('a message from outside the composer waits for the session, and a dropped send does not drop it', async () => {
+    const hold = createComposerSendHold()
+    let went = false
+    void hold.untilReady().then(() => (went = true))
+    hold.request(() => {})
+    hold.cancel()
+    await Promise.resolve()
+    expect(went).toBe(false)
+
+    hold.setReady(true)
+    await Promise.resolve()
+    expect(went).toBe(true)
+    await hold.untilReady()
+  })
+
+  it('a kept send is not waiting when it runs', () => {
     const hold = createComposerSendHold()
     let waitingAtSend: boolean | undefined
     hold.request(() => {

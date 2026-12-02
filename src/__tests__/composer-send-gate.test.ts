@@ -8,6 +8,7 @@ import {
   sendCompactCommand,
   shouldSendOnRunningEnter,
 } from '../components/assistant-ui/thread'
+import { isOtherSessionsThread } from '../browser/webview/composerSendGate'
 import type { AgentRuntimeWorkerSnapshot } from '../browser/worker/workerProtocol'
 
 /**
@@ -244,6 +245,14 @@ describe('a catalog load that ended without a catalog', () => {
       kind: 'send',
     })
     expect(isComposerSendDecidable({ snapshot: snap, activeSessionId: 'session-a' })).toBe(true)
+  })
+
+  it('a thread of another session is not decidable, and is told apart from one still loading', () => {
+    const other = { snapshot: snapshot(), activeSessionId: 'session-b' }
+    expect(isComposerSendDecidable(other)).toBe(false)
+    expect(isOtherSessionsThread(other)).toBe(true)
+    expect(isOtherSessionsThread({ snapshot: null, activeSessionId: 'session-b' })).toBe(false)
+    expect(isOtherSessionsThread({ snapshot: snapshot(), activeSessionId: 'session-a' })).toBe(false)
   })
 
   it('no snapshot is not decidable; a refusal that needs no catalog is', () => {

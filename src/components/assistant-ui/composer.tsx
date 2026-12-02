@@ -118,17 +118,27 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
   // declines to handle — idle Enter still goes through the primitive.
   const composer = useComposerRuntime();
   const { hasPassages, send: sendComposer, passages } = useComposerSend();
-  // A kept send is dropped by an edit of the text it was made with, and when
-  // this composer goes away.
+  // A kept send is dropped by a change to what it was made with (the text,
+  // the attachments, the quote cards), and when this composer goes away.
   const sendHold = useContext(ComposerSendHoldContext);
   const sendWaiting = useComposerSendWaiting();
   useEffect(() => {
     if (!sendWaiting || !sendHold) return;
-    const kept = composer.getState().text;
-    return composer.subscribe(() => {
-      if (composer.getState().text !== kept) sendHold.cancel();
-    });
-  }, [sendWaiting, sendHold, composer]);
+    const made = () => {
+      const state = composer.getState();
+      return JSON.stringify([state.text, state.attachments.map((a) => a.id), passages?.getPassages().length ?? 0]);
+    };
+    const kept = made();
+    const check = () => {
+      if (made() !== kept) sendHold.cancel();
+    };
+    const offComposer = composer.subscribe(check);
+    const offPassages = passages?.subscribe(check);
+    return () => {
+      offComposer();
+      offPassages?.();
+    };
+  }, [sendWaiting, sendHold, composer, passages]);
   useEffect(() => () => sendHold?.cancel(), [sendHold]);
   const snapshotNeedsAnswer = useContext(SnapshotNeedsAnswerContext);
   const sendBlocked = usePendingQuestionCount() > 0 || snapshotNeedsAnswer;
@@ -247,6 +257,11 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
         const held = sendHold != null && (!sendHold.isReady() || sendHold.isWaiting());
         if (!hasPassages && !held) return;
         e.preventDefault();
+        // Nothing to send is nothing to keep: the library send refuses an
+        // empty box, and a held one would spin over it.
+        const draft = composer.getState();
+        const empty = !draft.text.trim() && draft.attachments.length === 0 && !hasPassages;
+        if (empty && !sendHold?.isWaiting()) return;
         sendComposer();
       }}
     >

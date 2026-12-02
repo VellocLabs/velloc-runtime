@@ -29,14 +29,24 @@ export type ComposerSendGateDecision =
 /**
  * Whether a send can be decided now. False while the session's first snapshot
  * or its model catalog has not arrived: the composer keeps the text and sends
- * when this turns true (`composerSendHold`).
+ * when this turns true (`composerSendHold`). False too for a thread that is
+ * not the one the submit callbacks are bound to: a send it kept would be
+ * refused after the box was emptied.
  */
 export function isComposerSendDecidable(params: {
   snapshot: AgentRuntimeWorkerSnapshot | null | undefined
   activeSessionId?: string
 }): boolean {
   const { kind } = resolveComposerSendGate({ ...params, canAdoptDefault: false })
-  return kind !== 'not-ready' && kind !== 'awaiting-catalog'
+  return kind !== 'not-ready' && kind !== 'awaiting-catalog' && kind !== 'wrong-session'
+}
+
+/** The thread's snapshot belongs to a session the submit callbacks are not bound to. */
+export function isOtherSessionsThread(params: {
+  snapshot: AgentRuntimeWorkerSnapshot | null | undefined
+  activeSessionId?: string
+}): boolean {
+  return resolveComposerSendGate({ ...params, canAdoptDefault: false }).kind === 'wrong-session'
 }
 
 /**

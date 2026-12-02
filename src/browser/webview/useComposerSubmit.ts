@@ -8,6 +8,7 @@ import { composerSendText, createPassageDraftStore, passageAsQuoted, serializePa
 import { extractTextFromAppendMessage } from './assistantUiAdapter'
 import { engageConversationLockToBottom } from './conversationScrollLock'
 import { resolveComposerSendGate } from './composerSendGate'
+import type { ComposerSendHold } from './composerSendHold'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 
 /** The composer's quote-card store and its `onNew` submit handler: the send gate, fork sends and delivery. */
@@ -27,6 +28,7 @@ export function useComposerSubmit({
   findViewport,
   setProviderPrompt,
   setRestoreComposerText,
+  sendHold,
 }: {
   state: AssistantUiThreadProps['state']
   readOnly: boolean
@@ -43,6 +45,7 @@ export function useComposerSubmit({
   findViewport: () => HTMLElement | null
   setProviderPrompt: Dispatch<SetStateAction<string | null>>
   setRestoreComposerText: Dispatch<SetStateAction<string | null>>
+  sendHold?: ComposerSendHold
 }) {
 
   // The composer's quote cards; one store per mounted thread (threads are
@@ -64,6 +67,12 @@ export function useComposerSubmit({
       ) {
         return
       }
+      // The composer's own send gets here in a ready session (the send
+      // hold). A message appended some other way has no text in the box to
+      // keep, so it waits here for the session and then goes on.
+      if (sendHold && !sendHold.isReady()) {
+        await sendHold.untilReady()
+      }
       // The cards leave the composer with its own send, like its text; every
       // path below that hands the text back hands them back too.
       const takenPassages = passageStore.takeForSend(composerSendText(rawMessage.content))
@@ -84,9 +93,6 @@ export function useComposerSubmit({
         passageStore.restore(takenPassages)
         setRestoreComposerText(text)
       }
-      // The composer's own send waits for the session before it gets here
-      // (the send hold); a message appended some other way while the session
-      // is not ready is handed back like any refusal.
       const decision = resolveComposerSendGate({
         snapshot: snapshotRef.current,
         activeSessionId,

@@ -1648,6 +1648,19 @@ describe('AgentRuntimeWorker — resume projectRoot restore', () => {
     return states.at(-1)?.payload.modelCatalog
   }
 
+  it('the snapshot says a catalog load ended only while there is no catalog', () => {
+    const { worker, w } = makeWorkerWithCatalog(async () => null)
+    const models = w.scopeModels as unknown as { catalogLoadEnded: boolean }
+    models.catalogLoadEnded = true
+    expect('modelCatalogLoadEnded' in worker.getSnapshot()).toBe(false)
+
+    w.scopeModels.setCatalog(null)
+    expect(worker.getSnapshot().modelCatalogLoadEnded).toBe(true)
+
+    models.catalogLoadEnded = false
+    expect('modelCatalogLoadEnded' in worker.getSnapshot()).toBe(false)
+  })
+
   it('worker.refreshModelCatalog keeps the existing catalog when the host returns null', async () => {
     const { worker, emitted, w } = makeWorkerWithCatalog(async () => null)
     await worker.receiveFrame({ type: 'worker.refreshModelCatalog' } as never)
