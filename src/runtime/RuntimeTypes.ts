@@ -689,9 +689,7 @@ export type WorkingState = {
      * Undefined until that read, or when no shell answered it.
      */
     gitRepository?: boolean
-    /** The first-turn git read ran out of time; it is not tried again. */
-    gitStateTimedOut?: true
-    /** The first-turn folder tree was read (a row, nothing to list, or out of time). */
+    /** The first-turn folder tree was read (a row, or nothing to list). */
     folderTreeRead?: true
     /**
      * Canonical signature of the most recently emitted `BrowserContextAttachment`.

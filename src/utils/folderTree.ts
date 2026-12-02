@@ -12,9 +12,6 @@ export const REPOSITORY_MARK = ' (git repository)'
 
 export const FOLDER_TREE_MAX_DEPTH = 3
 export const FOLDER_TREE_MAX_ENTRIES = 200
-/** How long the first turn waits for the listing before going out without it. */
-export const FOLDER_TREE_TIMEOUT_MS = 5_000
-
 /** Folders whose contents are never worth the model's attention at a glance:
  *  dependency, build and tool caches. The folder itself is still listed. */
 export const FOLDER_TREE_SKIPPED = new Set([
@@ -48,6 +45,8 @@ export type FolderTreeFs = {
 export type FolderTree = {
   lines: string[]
   truncated: boolean
+  /** The root itself could not be listed: nothing is known about the folder. */
+  rootUnread?: true
 }
 
 function joinFolder(parent: string, name: string): string {
@@ -69,6 +68,8 @@ export async function readFolderTree(
   const lines: string[] = []
   let truncated = false
 
+  let rootUnread = false
+
   /** Lists `folder` at `depth`; answers whether it holds a `.git` entry. */
   const walk = async (folder: string, depth: number): Promise<boolean> => {
     let entries: FolderTreeEntry[]
@@ -76,6 +77,7 @@ export async function readFolderTree(
       if (limits.mayEnter && !(await limits.mayEnter(folder))) return false
       entries = await fs.readdir(folder)
     } catch {
+      if (depth === 0) rootUnread = true
       return false
     }
     const repository = entries.some(entry => entry.name === GIT_FOLDER)
@@ -106,5 +108,5 @@ export async function readFolderTree(
   }
 
   await walk(root, 0)
-  return { lines, truncated }
+  return { lines, truncated, ...(rootUnread ? { rootUnread: true as const } : {}) }
 }

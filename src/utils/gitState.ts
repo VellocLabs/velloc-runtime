@@ -10,12 +10,6 @@ import { readShellStreams } from '../toolkit/builtin/host/resultText'
 import { SHELL_TOOL_CANDIDATES, unwrapShellOutput, type BranchToolCaller } from './projectBranch'
 
 export const GIT_STATE_CHANGE_LINES = 40
-/** How long the first turn waits for git. A normal repository answers in
- *  well under a second, a loaded machine in a few; a network share or a host
- *  still coming up would not answer at all, and the turn goes out without
- *  the snapshot. */
-export const GIT_STATE_TIMEOUT_MS = 10_000
-
 export type GitState =
   | { repository: false }
   /** The shell ran but has no `git`: whether the folder is a repository is
@@ -102,9 +96,9 @@ export async function readGitState(
     try {
       const raw = await callTool({
         name,
-        // The host kills the command at the same bound the caller stops
-        // waiting at, so a hung git is not left running.
-        args: { command, cwd: folder, timeout: GIT_STATE_TIMEOUT_MS },
+        // No bound of its own: the host ends a shell command at its default
+        // limit, and that end is the answer the caller waits for.
+        args: { command, cwd: folder },
         executionContext: { sessionId },
       })
       const streams = readShellStreams(

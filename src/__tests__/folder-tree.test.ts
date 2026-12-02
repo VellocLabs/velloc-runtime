@@ -2,7 +2,7 @@
  * The first-turn folder listing (F-19): the walker's order, depth, skips and
  * cap; the collector's once-only rule; the row the model reads.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { FOLDER_TREE_MAX_ENTRIES, readFolderTree, type FolderTreeEntry } from '../utils/folderTree'
 import { collectFolderTreeAttachments } from '../messages/contextAttachments'
 import { renderFolderTreeReminder } from '../messages/renderAttachments'
@@ -90,7 +90,7 @@ describe('readFolderTree', () => {
     expect(tree.lines).toHaveLength(FOLDER_TREE_MAX_ENTRIES)
     expect(tree.truncated).toBe(true)
     const { fs: gone } = fakeFs({}, '/elsewhere')
-    expect(await readFolderTree(gone, '/missing')).toEqual({ lines: [], truncated: false })
+    expect(await readFolderTree(gone, '/missing')).toEqual({ lines: [], truncated: false, rootUnread: true })
   })
 
   it('asks mayEnter before listing each folder: a refused one is named, never read', async () => {
@@ -154,11 +154,60 @@ describe('collectFolderTreeAttachments', () => {
     expect(r.recorded()).toBe(true)
   })
 
-  it('a listing that does not finish in time: no row, and not tried again', async () => {
+  it('a listing that answers late: the turn waits for it, however long, and gets the row', async () => {
+    vi.useFakeTimers()
+    try {
+      const r = rig({ tree: { 'a.ts': null } })
+      let answer: (entries: unknown[]) => void = () => {}
+      ;(r.context.options as { fsOperations: unknown }).fsOperations = {
+        readdir: () =>
+          new Promise(resolve => {
+            answer = resolve
+          }),
+      }
+      let rows: unknown[] | undefined
+      void collectFolderTreeAttachments(r.context).then(result => {
+        rows = result
+      })
+
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(rows).toBeUndefined()
+
+      answer([{ name: 'a.ts', isDirectory: () => false, isSymbolicLink: () => false }])
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rows).toEqual([{ type: 'folder_tree', lines: ['a.ts'], truncated: false }])
+      expect(r.recorded()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a turn that is stopped while the listing has not answered: no row, and the read is not recorded', async () => {
     const r = rig({ tree: { 'a.ts': null } })
     ;(r.context.options as { fsOperations: unknown }).fsOperations = { readdir: () => new Promise<never>(() => {}) }
-    expect(await collectFolderTreeAttachments(r.context, { timeoutMs: 20 })).toEqual([])
-    expect(r.recorded()).toBe(true)
+    const stop = new AbortController()
+    ;(r.context as { cancelSource?: unknown }).cancelSource = stop
+    const pending = collectFolderTreeAttachments(r.context)
+    stop.abort()
+    expect(await pending).toEqual([])
+    expect(r.recorded()).toBeUndefined()
+  })
+
+  it('a root that cannot be listed: no row, and the next turn reads again', async () => {
+    const r = rig({ tree: { 'a.ts': null } })
+    const working = (r.context.options as { fsOperations: unknown }).fsOperations
+    ;(r.context.options as { fsOperations: unknown }).fsOperations = {
+      readdir: async () => {
+        throw new Error('port replaced')
+      },
+    }
+    expect(await collectFolderTreeAttachments(r.context)).toEqual([])
+    expect(r.recorded()).toBeUndefined()
+
+    ;(r.context.options as { fsOperations: unknown }).fsOperations = working
+    expect(await collectFolderTreeAttachments(r.context)).toEqual([
+      { type: 'folder_tree', lines: ['a.ts'], truncated: false },
+    ])
   })
 
   it('an empty folder: no row, the read still recorded', async () => {
