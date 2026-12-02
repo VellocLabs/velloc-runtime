@@ -249,7 +249,7 @@ export async function interceptBashCd(
       kind: 'cd',
       appliedCwd,
       resultText: outcome.refused
-        ? `The working directory did not change: ${outcome.refused}. Shell working directory was reset to ${appliedCwd}`
+        ? `cd ${hostCwd} was not kept: ${outcome.refused}. Shell working directory was reset to ${appliedCwd}`
         : `Changed working directory to ${appliedCwd}`,
     }
   } catch {

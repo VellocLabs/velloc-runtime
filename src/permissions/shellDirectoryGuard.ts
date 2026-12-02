@@ -36,6 +36,7 @@ import {
   type FilePermissionContext,
 } from './filesystemPermission'
 import { compileCommandPattern } from './commandPattern'
+import { resolvePatternRoot } from './filePathRuleMatching'
 import { suggestAllowRule } from './ruleEngine'
 import { parseRuleText } from './ruleText'
 import { readShellLine, type ShellDialect, type ShellLineReading, type ShellReach } from './shellPathReach'
@@ -65,7 +66,9 @@ function ruleProbes(reach: ShellReach): string[] {
 const ruleSlash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
 /** The first deny rule of `toolName` whose path lies inside `dir`, so walking
- *  `dir` would reach what it denies. */
+ *  `dir`'s tree would reach what it denies. A rootless rule counts only when
+ *  it names a directory, anchored at the project root; one naming files
+ *  anywhere (`.env`, `**\/*.pem`) is matched when a file is named. */
 function denyRuleInside(dir: string, toolName: string, ctx: FilePermissionContext): string | undefined {
   const base = ruleSlash(dir)
   const rules = [...(ctx.ruleLists?.deny ?? []), ...Object.values(ctx.denyRuleBook ?? {}).flat()]
@@ -73,12 +76,15 @@ function denyRuleInside(dir: string, toolName: string, ctx: FilePermissionContex
     const spec = parseRuleText(rule)
     if (spec.toolName !== toolName || spec.ruleContent === undefined) continue
     let content = spec.ruleContent.trim()
-    if (content.startsWith('//')) content = content.slice(1)
-    else if (content.startsWith('~/') && ctx.homeDir) content = `${ctx.homeDir}/${content.slice(2)}`
-    else if (content.startsWith('/') && ctx.projectRoot) content = `${ctx.projectRoot}/${content.slice(1)}`
-    else if (!/^[A-Za-z]:[\\/]/.test(content)) {
-      // A rootless rule matches anywhere, so any walk may reach it.
-      return rule
+    const root = resolvePatternRoot(content, ctx)
+    if (/^[A-Za-z]:[\\/]/.test(content)) {
+      // an absolute Windows path is its own root
+    } else if (root !== null) {
+      content = `${root}/${content.replace(/^(?:\/\/|~\/|~$|\/)/, '')}`
+    } else {
+      const relative = content.replace(/^\.\//, '')
+      if (!ctx.projectRoot || /^[*?]/.test(relative) || !/[\\/]/.test(relative)) continue
+      content = `${ctx.projectRoot}/${relative}`
     }
     const fixed = ruleSlash(content.split(/[*?]/)[0]!.replace(/[^\\/]*$/, ''))
     if (fixed === base || fixed.startsWith(`${base}/`) || base === '' ) return rule
@@ -224,7 +230,7 @@ async function guardShellPaths(
     const ruleTool = ruleToolOf(reach)
     const denied =
       matchingPathRule('deny', ruleTool, ruleProbes(reach), ctx)?.ruleString ??
-      (reach.walks && !reach.foreign ? denyRuleInside(reach.path, ruleTool, ctx) : undefined)
+      (reach.deep && !reach.foreign ? denyRuleInside(reach.path, ruleTool, ctx) : undefined)
     if (!denied) continue
     const message = `${toolName} ${VERB[reach.op]} ${reach.path}, which the rule "${denied}" denies.`
     return { decision: 'deny', message, log: `[tool] ${message}`, reason: message, rule: denied }
@@ -237,8 +243,8 @@ async function guardShellPaths(
   }
   if (verdict.decision !== 'allow') return verdict
 
-  const found = assess(reading, ctx)
   if (ruleSet.mode === 'bypassPermissions') return verdict
+  const found = assess(reading, ctx)
   const nestedPart = `runs a nested command line that is not checked: ${found.nested.join(', ')}`
   if (verdict.rule !== undefined) {
     if (found.nested.length === 0 || isExactCommandRule(verdict.rule)) return verdict

@@ -199,6 +199,27 @@ describe('shell directory guard', () => {
     expect(await decide('ls src', { deny: ['Read(D:/work/project/secrets/**)'] })).toMatchObject({ decision: 'allow' })
   })
 
+  it('does not deny a cd or a listing over a deny rule that names files anywhere', async () => {
+    for (const deny of [['Read(.env)'], ['Read(**/*.pem)'], ['Read(D:/work/project/secrets/**)']]) {
+      expect(await decide('cd src && npm test', { deny }), deny[0]).toMatchObject({ decision: 'allow' })
+      expect(await decide('ls', { deny }), deny[0]).toMatchObject({ decision: 'allow' })
+    }
+    expect(await decide('cat .env', { deny: ['Read(.env)'] })).toMatchObject({ decision: 'deny' })
+  })
+
+  it('denies a redirect into a path an Edit deny rule covers, in bypass mode too', async () => {
+    const deny = ['Edit(F:/locked/**)', 'Read(E:/secret/**)']
+    for (const mode of [undefined, 'bypassPermissions']) {
+      expect(await decide('echo x > F:/locked/a.txt', { deny, mode })).toMatchObject({ decision: 'deny' })
+      expect(await decide('sort < E:/secret/key', { deny, mode })).toMatchObject({ decision: 'deny' })
+    }
+  })
+
+  it('asks before a PowerShell removal of the home directory, in bypass mode too', async () => {
+    const verdict = await decide('Remove-Item -Recurse -Force $env:USERPROFILE', { mode: 'bypassPermissions' }, 'PowerShell')
+    expect(verdict.decision).toBe('ask')
+  })
+
   it('keeps a root removal a safety ask over an ask rule', async () => {
     const tool = shellTool('Bash')
     const context = contextFor(tool)

@@ -86,7 +86,7 @@ describe('readShellLine, Bash on Windows', () => {
     expect(reach('grep -r "cd /" .')).toEqual(['D:\\work\\project'])
     expect(reach('findstr /c:foo bar.txt')).toEqual([])
     expect(reach('git commit -m "note\nfind / is refused"')).toEqual([])
-    expect(reach("cat > n.md <<'EOF'\nfind / -name x\ncd /c\nEOF")).toEqual([])
+    expect(reach("cat > n.md <<'EOF'\nfind / -name x\ncd /c\nEOF")).toEqual(['D:\\work\\project\\n.md'])
     expect(reach('npm test 2>&1 | tail -n 30')).toEqual([])
     expect(reach('grep -e cd -e / src')).toEqual(['D:\\work\\project\\src'])
   })
@@ -147,6 +147,27 @@ describe('readShellLine, Bash on Windows', () => {
     for (const line of ['rm -rf "$HOME"', 'rm -rf $HOME/*', 'rm -rf ${HOME}/']) {
       expect(read(line).reach.some(r => r.dangerous), line).toBe(true)
     }
+  })
+
+  it('reads redirect targets as writes and input redirects as reads', () => {
+    expect(ops('echo x > F:/locked/a.txt')).toEqual(['change:F:\\locked\\a.txt'])
+    expect(ops('echo x >> log.txt 2>&1')).toEqual(['change:D:\\work\\project\\log.txt'])
+    expect(ops('sort < E:/secret/key')).toEqual(['read:E:\\secret\\key'])
+    expect(ops("'x' > F:\\locked\\a.txt", 'powershell')).toEqual(['change:F:\\locked\\a.txt'])
+  })
+
+  it('marks only tree walks as deep', () => {
+    const deep = (line: string, dialect: ShellDialect = 'bash') => read(line, dialect).reach.map(r => Boolean(r.deep))
+    expect(deep('cd src && ls')).toEqual([false, false])
+    expect(deep('find . && ls -R && du && grep -r x .')).toEqual([true, true, true, true])
+    expect(deep('Get-ChildItem src; gci -Recurse src', 'powershell')).toEqual([false, true])
+  })
+
+  it('marks a PowerShell removal of the home directory by variable as dangerous', () => {
+    for (const line of ['Remove-Item -Recurse -Force $env:USERPROFILE', 'rm -r $HOME', 'Remove-Item "$env:USERPROFILE"']) {
+      expect(read(line, 'powershell').reach.some(r => r.dangerous), line).toBe(true)
+    }
+    expect(read('Remove-Item $env:TEMP\\x', 'powershell').reach.some(r => r.dangerous)).toBe(false)
   })
 
   it('keeps the pattern of a read glob for rule matching', () => {

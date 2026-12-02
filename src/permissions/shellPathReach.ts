@@ -36,6 +36,8 @@ export type ShellReach = {
   op: PathOp
   /** The command walks or lists the path as a directory. */
   walks: boolean
+  /** The command walks the directory's whole tree. */
+  deep?: true
   /** Removes a filesystem root, a drive root or the home directory, or everything directly in one. */
   dangerous?: true
   /** A relative path named after the line changed directory. */
@@ -162,13 +164,14 @@ function isRootOrHome(path: string, foreign: boolean, homeDir: string | undefine
   return homeDir !== undefined && pathCompareKey(path) === pathCompareKey(normalizeRuntimePath(homeDir))
 }
 
-/** Whether removing `word` removes a root or the home directory, or everything directly in one. */
 /** Removing these reaches the home directory at run time. */
 const HOME_EXPANSION = /^(?:\$HOME|\$\{HOME\}|\$env:USERPROFILE|\$env:HOME|~)(?:[\\/]\.?\*?)?[\\/]?$/i
+const HOME_VARIABLE = /^(?:HOME|env:USERPROFILE|env:HOME)$/i
 
+/** Whether removing `word` removes a root or the home directory, or everything directly in one. */
 function isDangerousRemoval(word: Word, base: string | null, walk: Walk): boolean {
   if (HOME_EXPANSION.test(word.text)) return true
-  if (word.leadingVariable === 'HOME' && /^(?:[\\/]\.?\*?)?[\\/]?$/.test(word.text)) return true
+  if (word.leadingVariable !== undefined && HOME_VARIABLE.test(word.leadingVariable) && /^(?:[\\/]\.?\*?)?[\\/]?$/.test(word.text)) return true
   if (word.expanded) return false
   let text = word.text.replace(/[\\/]+$/, '') || word.text.slice(0, 1)
   if (text === '*' || text === '.*') text = '.'
@@ -191,6 +194,7 @@ function record(operand: PathOperand, cwd: string | null, changed: boolean, walk
     ...resolved,
     op,
     walks: operand.walks || patterned,
+    ...(operand.deep ? { deep: true as const } : {}),
     ...(pattern ? { pattern } : {}),
     ...(operand.removes && isDangerousRemoval(word, cwd, walk) ? { dangerous: true as const } : {}),
     ...(changed && isRelative(word.text) ? { afterChange: true as const } : {}),
@@ -217,6 +221,20 @@ function commandsWithDepth(tokens: Token[], dialect: ShellDialect): Array<{ simp
     else run.push(token)
   }
   flush(false)
+  return out
+}
+
+const WRITE_REDIRECTS = new Set(['>', '>>', '>|', '&>', '&>>', '>&'])
+
+/** The files a command's redirections write (`> f`, `>> f`, `&> f`) or read (`< f`). */
+function redirectOperands(simple: Simple): PathOperand[] {
+  const out: PathOperand[] = []
+  for (const { op, target } of simple.redirects) {
+    if (!target) continue
+    if (op === '>&' && /^\d+$|^-$/.test(target.text)) continue
+    if (WRITE_REDIRECTS.has(op)) out.push({ word: target, op: 'change', walks: false })
+    else if (op === '<') out.push({ word: target, op: 'read', walks: false })
+  }
   return out
 }
 
@@ -269,6 +287,7 @@ function walkLine(command: string, startCwd: string | null, changedAtStart: bool
       walk.out.reach.push({ word: effect.chdir.text, ...entered, op: 'read', walks: true })
       at = entered.foreign ? null : entered.path
     }
+    for (const operand of redirectOperands(simple)) record(operand, at, changed || at !== cwd, walk)
     const words = walk.dialect === 'bash' ? commandWords(simple.words) : powershellWords(simple.words)
     const shape = words ? commandShape(words, walk.dialect) : null
     if (!shape) return

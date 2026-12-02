@@ -16,6 +16,8 @@ export type PathOperand = {
   walks: boolean
   /** The command deletes what the path names. */
   removes?: true
+  /** The command walks the directory's whole tree, not only its entries. */
+  deep?: true
 }
 
 export type CommandShape = {
@@ -58,6 +60,7 @@ function splitArgs(args: Word[], valueFlags: readonly string[]): SplitArgs {
 }
 
 const operand = (op: PathOp, walks: boolean) => (word: Word): PathOperand => ({ word, op, walks })
+const deepWalk = (word: Word): PathOperand => ({ word, op: 'read', walks: true, deep: true })
 const valuesOf = (split: SplitArgs, ...names: string[]) => names.flatMap(n => split.values.get(n) ?? [])
 
 /** Commands that read the files they name; each maps to its flags that take a value. */
@@ -125,7 +128,7 @@ function searchShape(args: Word[], rg: boolean): CommandShape {
   const recursive = rg || split.flags.some(f => /^-[a-zA-Z]*[rR]/.test(f) || f === '--recursive' || f === '--dereference-recursive')
   const operands = [
     ...valuesOf(split, '-f', '--file').map(operand('read', false)),
-    ...(paths.length > 0 ? paths : recursive ? [CURRENT_DIR] : []).map(operand('read', recursive)),
+    ...(paths.length > 0 ? paths : recursive ? [CURRENT_DIR] : []).map(recursive ? deepWalk : operand('read', false)),
   ]
   return { operands }
 }
@@ -197,7 +200,7 @@ function findShape(args: Word[]): CommandShape {
   }
   const paths: Word[] = []
   for (; j < args.length && !/^[-(!]/.test(args[j]!.text); j++) paths.push(args[j]!)
-  return { operands: (paths.length > 0 ? paths : [CURRENT_DIR]).map(operand('read', true)) }
+  return { operands: (paths.length > 0 ? paths : [CURRENT_DIR]).map(deepWalk) }
 }
 
 const SHELL_RUNNER_FLAG = /^-[a-zA-Z]*c$/
@@ -263,7 +266,8 @@ function bashShape(words: Word[]): CommandShape | null {
     const split = splitArgs(args, lister)
     const output = name === 'tree' ? valuesOf(split, '-o').map(operand('change', false)) : []
     const paths = split.positional.length > 0 ? split.positional : [CURRENT_DIR]
-    return { operands: [...paths.map(operand('read', true)), ...output] }
+    const deep = name === 'tree' || name === 'du' || split.flags.some(f => /^-[a-zA-Z]*R/.test(f) || f === '--recursive')
+    return { operands: [...paths.map(deep ? deepWalk : operand('read', true)), ...output] }
   }
   const reader = FILE_READERS[name]
   if (reader) {
@@ -401,7 +405,10 @@ function powershellShape(words: Word[]): CommandShape | null {
     return { operands: [], enter: target.text === '-' ? 'previous' : target }
   }
   if (PS_LEAVE.has(name)) return { operands: [], enter: 'previous' }
-  if (PS_LIST.has(name)) return { operands: (first.length > 0 ? first : [CURRENT_DIR]).map(operand('read', true)) }
+  if (PS_LIST.has(name)) {
+    const deep = args.some(w => /^-(?:recurse|r|depth)(?::.*)?$/i.test(w.text))
+    return { operands: (first.length > 0 ? first : [CURRENT_DIR]).map(deep ? deepWalk : operand('read', true)) }
+  }
   if (PS_READ.has(name)) return { operands: first.map(operand('read', false)) }
   if (PS_SEARCH.has(name)) {
     const paths = parsed.path ?? parsed.positional[parsed.named.has('-pattern') ? 0 : 1] ?? []
