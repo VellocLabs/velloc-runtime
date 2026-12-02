@@ -37,7 +37,11 @@ export interface BridgeRequestRouterHost {
   onDirectTransportChanged(
     transport: DirectPortBridgeTransport | null,
   ): void
+  /** Whether any session runs a turn now; a runtime host page's port that arrives then waits for idle. */
+  hasLiveTurn?(): boolean
 }
+
+const PENDING_HOST_PORT_RECHECK_MS = 2000
 
 type SessionEventForwarder = {
   inFlightRequests: number
@@ -56,6 +60,11 @@ export class BridgeRequestRouter {
   private runtimeHostPort: MessagePort | null = null
   /** The latest window's port, held unused while the runtime host page's port is live. */
   private standbyWindowPort: MessagePort | null = null
+  /** A runtime host page's port that arrived during a turn, adopted at the next idle point. */
+  private pendingRuntimeHostPort: MessagePort | null = null
+  private pendingRecheck: ReturnType<typeof setInterval> | null = null
+  /** The live window's port, watched so a pending runtime host page's port takes over if it closes. */
+  private liveWindowPort: MessagePort | null = null
   private unsubscribeBroadcastEvents: (() => void) | null = null
   private readonly sessionEventForwarders = new Map<
     DirectPortBridgeTransport,
@@ -106,8 +115,16 @@ export class BridgeRequestRouter {
    * no window's reload or exit takes the runtime's host calls with it. When the runtime host page's
    * port closes, the standby port takes over; with none, the transport is detached so host calls
    * fail at once instead of waiting on a dead port.
+   *
+   * A runtime host page's port that arrives while a window's port is live and a turn runs is held
+   * until no session runs a turn: each port has its own host-side tool session registry, so a swap
+   * mid-turn would strand the turn's browser tool state on the old port (F-21).
    */
   setHostPort(port: MessagePort, opts: { fromRuntimeHost?: boolean } = {}): void {
+    if (opts.fromRuntimeHost && this.directTransport && !this.runtimeHostPort && this.host.hasLiveTurn?.()) {
+      this.holdRuntimeHostPort(port)
+      return
+    }
     if (!opts.fromRuntimeHost && this.runtimeHostPort) {
       this.standbyWindowPort?.close()
       this.standbyWindowPort = port
@@ -123,14 +140,75 @@ export class BridgeRequestRouter {
       return
     }
     if (opts.fromRuntimeHost) {
-      this.standbyWindowPort?.close()
-      this.standbyWindowPort = null
+      this.adoptRuntimeHostPort(port)
+      return
     }
-    this.runtimeHostPort = opts.fromRuntimeHost ? port : null
-    if (opts.fromRuntimeHost && typeof port.addEventListener === 'function') {
+    this.attachWindowPort(port)
+  }
+
+  /**
+   * Called when a session's turn may have ended: a held runtime host page's port is adopted once no
+   * session runs a turn.
+   */
+  onSessionIdle(): void {
+    const pending = this.pendingRuntimeHostPort
+    if (!pending || this.host.hasLiveTurn?.()) return
+    this.adoptRuntimeHostPort(pending)
+  }
+
+  private holdRuntimeHostPort(port: MessagePort): void {
+    const previous = this.pendingRuntimeHostPort
+    this.pendingRuntimeHostPort = port
+    if (previous && previous !== port) previous.close()
+    if (typeof port.addEventListener === 'function') {
+      port.addEventListener(
+        'close',
+        () => {
+          if (this.pendingRuntimeHostPort !== port) return
+          this.pendingRuntimeHostPort = null
+          this.stopPendingRecheck()
+        },
+        { once: true },
+      )
+    }
+    // Backs up `onSessionIdle` for a busy session that closes without a status change.
+    this.pendingRecheck ??= setInterval(() => this.onSessionIdle(), PENDING_HOST_PORT_RECHECK_MS)
+  }
+
+  private stopPendingRecheck(): void {
+    if (this.pendingRecheck === null) return
+    clearInterval(this.pendingRecheck)
+    this.pendingRecheck = null
+  }
+
+  private adoptRuntimeHostPort(port: MessagePort): void {
+    if (this.pendingRuntimeHostPort === port) this.pendingRuntimeHostPort = null
+    this.stopPendingRecheck()
+    this.standbyWindowPort?.close()
+    this.standbyWindowPort = null
+    this.liveWindowPort = null
+    this.runtimeHostPort = port
+    if (typeof port.addEventListener === 'function') {
       port.addEventListener('close', () => this.runtimeHostPortClosed(port), { once: true })
     }
     this.attachTransport(port)
+  }
+
+  private attachWindowPort(port: MessagePort): void {
+    this.runtimeHostPort = null
+    this.liveWindowPort = port
+    if (typeof port.addEventListener === 'function') {
+      port.addEventListener('close', () => this.liveWindowPortClosed(port), { once: true })
+    }
+    this.attachTransport(port)
+  }
+
+  /** The live window's port closed while a runtime host page's port was held: that one takes over now. */
+  private liveWindowPortClosed(port: MessagePort): void {
+    if (this.liveWindowPort !== port) return
+    this.liveWindowPort = null
+    const pending = this.pendingRuntimeHostPort
+    if (pending) this.adoptRuntimeHostPort(pending)
   }
 
   private runtimeHostPortClosed(port: MessagePort): void {
@@ -143,7 +221,7 @@ export class BridgeRequestRouter {
     this.unsubscribeBroadcastEvents = null
     this.directTransport?.dispose()
     if (standby) {
-      this.attachTransport(standby)
+      this.attachWindowPort(standby)
       return
     }
     this.directTransport = null

@@ -315,6 +315,7 @@ export class SharedWorkerSessionManager {
   private readonly bridgeRouter = new BridgeRequestRouter({
     getSessionWorker: sessionId => this.sessions.get(sessionId)?.worker,
     listSessionIds: () => this.sessions.keys(),
+    hasLiveTurn: () => [...this.sessions.values()].some(entry => entry.worker.isBusy()),
     onDirectTransportChanged: transport => {
       this.runtimeHub.handleDirectTransportChanged(transport)
       if (transport) {
@@ -546,6 +547,7 @@ export class SharedWorkerSessionManager {
       this.feed.emitStatus(sessionId)
       currentRenderCachePolicy()?.noteBusyChanged()
       this.idleWaiters.check(sessionId)
+      this.bridgeRouter.onSessionIdle()
     },
     interceptHeadlessEmit: (sessionId, message) =>
       this.routines.interceptEmit(sessionId, message),
