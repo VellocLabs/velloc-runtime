@@ -14,7 +14,7 @@ import { NoopPlatformCapabilities, createEmptyAppState, createNoopToolUseContext
 import { processUserInput } from '../input/submitUserInput'
 import { BROWSER_SLASH_COMMANDS } from '../input/slashCommandCatalog'
 import { MaskingResidualError } from '../models/masking/egressGuard'
-import { MASKING_KNOWN_WAIT_MS, MASKING_READ_RETRY_MS, modelMasking } from '../models/masking/maskingHolder'
+import { MASKING_READ_RETRY_MS, modelMasking } from '../models/masking/maskingHolder'
 import { resetModelMaskingBoot } from '../models/masking/maskingBoot'
 import { compileMasking } from '../models/masking/maskingRules'
 import { maskPayload, PayloadMasker } from '../models/masking/maskPayload'
@@ -152,16 +152,69 @@ describe('the settings re-read', () => {
     expect(modelMasking.status().state).toBe('active')
   })
 
-  it('a stream waiting on an unknown state is released after a bounded wait', async () => {
+  it('a stream waits for a read that has not ended, however long, and goes on when it lands', async () => {
     vi.useFakeTimers()
     modelMasking.resetForTest()
+    let land!: (value: { enabled: boolean }) => void
+    void modelMasking.load(() => new Promise(resolve => (land = resolve)))
     let released = false
     void modelMasking.whenKnown().then(() => (released = true))
-    await vi.advanceTimersByTimeAsync(MASKING_KNOWN_WAIT_MS - 1)
+    await vi.advanceTimersByTimeAsync(20 * 60_000)
     expect(released).toBe(false)
-    await vi.advanceTimersByTimeAsync(1)
+
+    land({ enabled: false })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(released).toBe(true)
+    expect(modelMasking.openStream()).toBeUndefined()
+  })
+
+  it('a stream waiting on a read is released at once when the read fails, and is refused', async () => {
+    vi.useFakeTimers()
+    modelMasking.resetForTest()
+    let fail!: (error: Error) => void
+    void modelMasking.load(() => new Promise((_, reject) => (fail = reject)))
+    let released = false
+    void modelMasking.whenKnown().then(() => (released = true))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(released).toBe(false)
+
+    fail(new Error('port replaced'))
+    await vi.advanceTimersByTimeAsync(0)
     expect(released).toBe(true)
     expect(() => modelMasking.openStream()).toThrow()
+
+    // While the file is being read again, a new stream does not wait either.
+    let second = false
+    void modelMasking.whenKnown().then(() => (second = true))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(second).toBe(true)
+  })
+
+  it('a stream waiting on a read is released by Stop', async () => {
+    modelMasking.resetForTest()
+    void modelMasking.load(() => new Promise(() => {}))
+    const stop = new AbortController()
+    let released = false
+    const waiting = modelMasking.whenKnown(stop.signal).then(() => (released = true))
+    stop.abort()
+    await waiting
+    expect(released).toBe(true)
+  })
+
+  it('a read that succeeds after a failure makes the next stream wait for nothing and go on', async () => {
+    vi.useFakeTimers()
+    modelMasking.resetForTest()
+    let calls = 0
+    void modelMasking.load(async () => {
+      calls += 1
+      if (calls === 1) throw new Error('first read failed')
+      return { enabled: false }
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(() => modelMasking.openStream()).toThrow()
+    await vi.advanceTimersByTimeAsync(MASKING_READ_RETRY_MS)
+    expect(modelMasking.status().state).toBe('off')
+    expect(modelMasking.openStream()).toBeUndefined()
   })
 })
 
