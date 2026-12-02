@@ -14,13 +14,13 @@ export const EXEC_HOST_TOOLS: readonly HostToolDefinition[] = [
           "type": "string",
           "description": "The bash command line to run."
         },
-        "timeout": {
-          "type": "integer",
-          "description": "Milliseconds to wait in the foreground before the command moves to the background and keeps running. 0 starts it in the background at once. 120000 unless set, 600000 at most."
-        },
         "description": {
           "type": "string",
           "description": "A short, active-voice account of what the command does, written for the user, who may read it without seeing the command itself. Say what happens, not which flags do it.\n\nPlain git, npm or CLI calls need five to ten words:\n- git log --oneline -5 → \"Show the last five commits\"\n- npm test → \"Run the test suite\"\n- rm -r build → \"Delete the build directory\"\n\nA pipeline or an unusual flag needs enough context to be understood at a glance:\n- git diff --stat main | tail -1 → \"Summarise how much the branch differs from main\"\n- tar -xzf release.tgz -C out → \"Unpack the release archive into out\"\n- git rebase --onto main base topic → \"Replay the topic branch onto main\"\n"
+        },
+        "timeout": {
+          "type": "integer",
+          "description": "Milliseconds to wait in the foreground before the command moves to the background and keeps running. 0 starts it in the background at once. 120000 unless set, 600000 at most."
         }
       },
       "required": [
@@ -35,25 +35,25 @@ export const EXEC_HOST_TOOLS: readonly HostToolDefinition[] = [
           "type": "string",
           "description": "The bash command line to run."
         },
-        "timeout": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "description": "Milliseconds to wait in the foreground before the command moves to the background and keeps running. 0 starts it in the background at once. 120000 unless set, 600000 at most."
-        },
         "description": {
           "type": [
             "string",
             "null"
           ],
           "description": "A short, active-voice account of what the command does, written for the user, who may read it without seeing the command itself. Say what happens, not which flags do it.\n\nPlain git, npm or CLI calls need five to ten words:\n- git log --oneline -5 → \"Show the last five commits\"\n- npm test → \"Run the test suite\"\n- rm -r build → \"Delete the build directory\"\n\nA pipeline or an unusual flag needs enough context to be understood at a glance:\n- git diff --stat main | tail -1 → \"Summarise how much the branch differs from main\"\n- tar -xzf release.tgz -C out → \"Unpack the release archive into out\"\n- git rebase --onto main base topic → \"Replay the topic branch onto main\"\n"
+        },
+        "timeout": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Milliseconds to wait in the foreground before the command moves to the background and keeps running. 0 starts it in the background at once. 120000 unless set, 600000 at most."
         }
       },
       "required": [
         "command",
-        "timeout",
-        "description"
+        "description",
+        "timeout"
       ],
       "additionalProperties": false
     },
@@ -73,13 +73,13 @@ export const EXEC_HOST_TOOLS: readonly HostToolDefinition[] = [
           "type": "string",
           "description": "The PowerShell command line to run."
         },
-        "timeout": {
-          "type": "integer",
-          "description": "Milliseconds to wait in the foreground before the command moves to the background and keeps running. 0 starts it in the background at once. 120000 unless set, 600000 at most."
-        },
         "description": {
           "type": "string",
           "description": "A short, active-voice account of what the command does, written for the user, who may read it without seeing the command itself. Say what happens, not which cmdlets do it."
+        },
+        "timeout": {
+          "type": "integer",
+          "description": "Milliseconds to wait in the foreground before the command moves to the background and keeps running. 0 starts it in the background at once. 120000 unless set, 600000 at most."
         }
       },
       "required": [
@@ -94,25 +94,25 @@ export const EXEC_HOST_TOOLS: readonly HostToolDefinition[] = [
           "type": "string",
           "description": "The PowerShell command line to run."
         },
-        "timeout": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "description": "Milliseconds to wait in the foreground before the command moves to the background and keeps running. 0 starts it in the background at once. 120000 unless set, 600000 at most."
-        },
         "description": {
           "type": [
             "string",
             "null"
           ],
           "description": "A short, active-voice account of what the command does, written for the user, who may read it without seeing the command itself. Say what happens, not which cmdlets do it."
+        },
+        "timeout": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "description": "Milliseconds to wait in the foreground before the command moves to the background and keeps running. 0 starts it in the background at once. 120000 unless set, 600000 at most."
         }
       },
       "required": [
         "command",
-        "timeout",
-        "description"
+        "description",
+        "timeout"
       ],
       "additionalProperties": false
     },

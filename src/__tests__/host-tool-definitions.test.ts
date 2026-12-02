@@ -218,6 +218,19 @@ describe('host tool definitions', () => {
     expect(hostedSkillsForHost(hostedToolsForHost(['files'], undefined))).toEqual([])
   })
 
+  // Strict tool use samples arguments in declared order, and the model writes `description`
+  // before `timeout`: a `timeout` declared first is lost, `timeout: 0` included (F-21).
+  it('shell tools declare timeout after description, in the loose and the strict schema', () => {
+    for (const name of ['Bash', 'PowerShell']) {
+      const tool = HOST_TOOL_DEFINITIONS.find(t => t.name === name)
+      expect(tool, name).toBeDefined()
+      for (const schema of [tool!.parameters, tool!.parametersStrict]) {
+        expect(Object.keys(schema?.properties ?? {}), name).toEqual(['command', 'description', 'timeout'])
+      }
+      expect(tool!.parametersStrict?.required, name).toEqual(['command', 'description', 'timeout'])
+    }
+  })
+
   it('is a verbatim copy of the host declarations (sibling checkout)', () => {
     const dir = findDeclarationsDir()
     if (!dir) {

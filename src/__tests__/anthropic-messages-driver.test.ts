@@ -803,6 +803,23 @@ describe('strict tool schemas keep declared property order', () => {
     return out
   }
 
+  /** A copy of `node` with every `properties` object in reverse key order. */
+  function reverseProperties(node: unknown): unknown {
+    if (Array.isArray(node)) return node.map(reverseProperties)
+    if (!node || typeof node !== 'object') return node
+    const out: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+      if (key === 'properties' && value && typeof value === 'object' && !Array.isArray(value)) {
+        const props: Record<string, unknown> = {}
+        for (const [k, v] of Object.entries(value as Record<string, unknown>).reverse()) props[k] = reverseProperties(v)
+        out[key] = props
+      } else {
+        out[key] = reverseProperties(value)
+      }
+    }
+    return out
+  }
+
   it('covers the strict tools this build ships', () => {
     expect(strictTools.map((t) => t.name).sort()).toEqual(
       ['Bash', 'Edit', 'Grep', 'PowerShell', 'Read', SpawnTeammateTool.name, ChecklistTool.name, 'Write'].sort(),
@@ -819,9 +836,16 @@ describe('strict tool schemas keep declared property order', () => {
       const declared = propertyOrders(tool.schema)
       expect(declared.length).toBeGreaterThan(0)
       expect(propertyOrders(wire.input_schema)).toEqual(declared)
-      // A sorted wire order would still equal the declared order when every
-      // level happens to be alphabetical; at least one level must not be.
-      expect(declared.some((keys) => keys.join() !== [...keys].sort().join())).toBe(true)
+      // An alphabetical declared order cannot tell kept from sorted: the reversed
+      // schema must come back reversed too.
+      const reversed = reverseProperties(tool.schema) as typeof tool.schema
+      const reversedWire = body({
+        messages: [{ role: 'user', content: 'x' }],
+        tools: [{ type: 'function', name: tool.name, description: 'd', strict: true, parameters: reversed }],
+      }).tools[0]
+      expect(propertyOrders(reversedWire.input_schema)).toEqual(propertyOrders(reversed))
+      const unsorted = (keys: string[]) => keys.join() !== [...keys].sort().join()
+      expect(declared.some(unsorted) || propertyOrders(reversed).some(unsorted)).toBe(true)
     })
   }
 })
