@@ -274,6 +274,7 @@ export const zh: Messages = {
   'sidebar.pinnedSection': '置顶',
   'sidebar.renameInputAria': '重命名输入框：{title}',
   'sidebar.needsAnswer': '等待你回应',
+  'sidebar.unread': '有新消息',
   'sessionStatus.thinking': '等待模型回复',
   'sessionStatus.runningTools': '正在执行工具',
   'sessionStatus.awaitingReply': '等待你的回复',
@@ -450,6 +451,9 @@ export const zh: Messages = {
   'action.exportMarkdown': '导出为 Markdown',
   'statusBar.collapseAll': '全部收起',
   'statusBar.lockToBottom': '锁定到底部',
+  'statusBar.newMessagesDivider': '新消息',
+  'statusBar.newMessagesCount': '{count} 条新消息',
+  'statusBar.jumpToNewMessages': '跳到新消息',
   // 运行指示行（runningStatusText）中的句中片段，以“ · ”连接，不是独立标签。
   'statusBar.thinking': '思考中',
   'statusBar.thinkingMore': '继续思考',

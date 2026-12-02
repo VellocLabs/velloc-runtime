@@ -15,6 +15,7 @@ import {
 import { ThreadPrimitive, useAssistantState } from "@assistant-ui/react";
 
 import { ModPlacedRows } from "./mod-placed";
+import { NewMessagesDivider, useNewMessagesDividerId } from "./new-messages-marker";
 import {
   ESTIMATED_MESSAGE_HEIGHT_PX,
   INITIAL_ACTIVE_TAIL,
@@ -97,6 +98,7 @@ const MessageSlot: FC<{
   // the list must not re-render per streamed token.
   // The rows plugins placed after this message (`$.ui.place`) are part of its slot.
   const messageId = useAssistantState((s) => s.thread.messages[index]?.id ?? null);
+  const newMessagesStartHere = useNewMessagesDividerId() === messageId && messageId !== null;
   const lineRange = useAssistantState((s) => {
     const custom = s.thread.messages[index]?.metadata?.custom as
       | Record<string, unknown>
@@ -202,6 +204,7 @@ const MessageSlot: FC<{
       style={style}
     >
       {index === 0 ? <ModPlacedRows anchor={null} /> : null}
+      {newMessagesStartHere ? <NewMessagesDivider /> : null}
       <ThreadPrimitive.MessageByIndex index={index} components={components} />
       {messageId !== null ? <ModPlacedRows anchor={messageId} /> : null}
     </div>

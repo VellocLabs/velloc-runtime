@@ -271,6 +271,7 @@ export const ko: Messages = {
   'sidebar.pinnedSection': '고정됨',
   'sidebar.renameInputAria': '이름 입력란: {title}',
   'sidebar.needsAnswer': '답변을 기다리는 중',
+  'sidebar.unread': '새 메시지',
   'sessionStatus.thinking': '모델 응답을 기다리는 중',
   'sessionStatus.runningTools': '도구 실행 중',
   'sessionStatus.awaitingReply': '답변을 기다리는 중',
@@ -448,6 +449,9 @@ export const ko: Messages = {
   'action.exportMarkdown': 'Markdown으로 내보내기',
   'statusBar.collapseAll': '모두 접기',
   'statusBar.lockToBottom': '맨 아래에 고정',
+  'statusBar.newMessagesDivider': '새 메시지',
+  'statusBar.newMessagesCount': '새 메시지 {count}개',
+  'statusBar.jumpToNewMessages': '새 메시지로 이동',
   // 실행 표시줄(runningStatusText)의 문장 조각으로 ' · '로 이어 붙입니다.
   // 독립된 라벨이 아닙니다.
   'statusBar.thinking': '생각하는 중',

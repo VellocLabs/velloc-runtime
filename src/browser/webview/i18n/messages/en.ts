@@ -274,6 +274,7 @@ export const en = {
   'sidebar.pinnedSection': 'Pinned',
   'sidebar.renameInputAria': 'Rename input: {title}',
   'sidebar.needsAnswer': 'Needs your response',
+  'sidebar.unread': 'New messages',
   'sessionStatus.thinking': 'Waiting for the model',
   'sessionStatus.runningTools': 'Running tools',
   'sessionStatus.awaitingReply': 'Waiting for your reply',
@@ -477,6 +478,9 @@ export const en = {
   'action.exportMarkdown': 'Export as Markdown',
   'statusBar.collapseAll': 'Collapse all',
   'statusBar.lockToBottom': 'Lock to bottom',
+  'statusBar.newMessagesDivider': 'New',
+  'statusBar.newMessagesCount': '{count} new',
+  'statusBar.jumpToNewMessages': 'Jump to the new messages',
   // Running-indicator status line (`runningStatusText`). Lower-case on
   // purpose — these are mid-sentence fragments joined by ' · ', not labels.
   'statusBar.thinking': 'thinking',

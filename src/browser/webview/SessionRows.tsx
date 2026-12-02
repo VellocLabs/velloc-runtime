@@ -140,6 +140,8 @@ export type SessionListItem = {
   renamed?: boolean
   /** Transcript messages seen; `0` = nothing to copy, so the row offers no Fork. */
   messageCount?: number
+  /** New assistant text this client has not seen; never set on the open session (F-17). */
+  unread?: boolean
 }
 
 /**
@@ -731,6 +733,14 @@ function SessionRow({
             )}
             {startFailedLine && (
               <span className="sr-only">{startFailedLine}</span>
+            )}
+            {session.unread && !isActive && (
+              <span
+                role="img"
+                aria-label={t('sidebar.unread')}
+                data-slot="session-row-unread"
+                className="nexus-attention-dot ms-1.5 size-2 shrink-0 rounded-full bg-info"
+              />
             )}
             {isPinned && (
               <PinIcon

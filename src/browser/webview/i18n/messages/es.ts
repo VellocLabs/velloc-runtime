@@ -274,6 +274,7 @@ export const es: Messages = {
   'sidebar.pinnedSection': 'Fijados',
   'sidebar.renameInputAria': 'Campo para cambiar el nombre: {title}',
   'sidebar.needsAnswer': 'Espera su respuesta',
+  'sidebar.unread': 'Mensajes nuevos',
   'sessionStatus.thinking': 'Esperando al modelo',
   'sessionStatus.runningTools': 'Ejecutando herramientas',
   'sessionStatus.awaitingReply': 'Espera su respuesta',
@@ -453,6 +454,9 @@ export const es: Messages = {
   'action.exportMarkdown': 'Exportar como Markdown',
   'statusBar.collapseAll': 'Contraer todo',
   'statusBar.lockToBottom': 'Fijar abajo',
+  'statusBar.newMessagesDivider': 'Nuevo',
+  'statusBar.newMessagesCount': 'Nuevos: {count}',
+  'statusBar.jumpToNewMessages': 'Ir a los mensajes nuevos',
   // Línea de estado del indicador de ejecución (`runningStatusText`). En
   // minúscula a propósito: son fragmentos unidos por ' · ', no etiquetas.
   'statusBar.thinking': 'pensando',

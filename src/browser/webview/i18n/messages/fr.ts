@@ -270,6 +270,7 @@ export const fr: Messages = {
   'sidebar.pinnedSection': 'Épinglées',
   'sidebar.renameInputAria': 'Champ de renommage : {title}',
   'sidebar.needsAnswer': 'Attend votre réponse',
+  'sidebar.unread': 'Nouveaux messages',
   'sessionStatus.thinking': 'En attente du modèle',
   'sessionStatus.runningTools': 'Exécution des outils',
   'sessionStatus.awaitingReply': 'Attend votre réponse',
@@ -449,6 +450,9 @@ export const fr: Messages = {
   'action.exportMarkdown': 'Exporter en Markdown',
   'statusBar.collapseAll': 'Tout replier',
   'statusBar.lockToBottom': 'Rester en bas',
+  'statusBar.newMessagesDivider': 'Nouveau',
+  'statusBar.newMessagesCount': 'Nouveaux : {count}',
+  'statusBar.jumpToNewMessages': 'Aller aux nouveaux messages',
   // Ligne d'état de l'indicateur d'activité (`runningStatusText`). En
   // minuscules à dessein : ce sont des fragments joints par ' · ', pas des
   // libellés.

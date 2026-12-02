@@ -273,6 +273,7 @@ export const de: Messages = {
   'sidebar.pinnedSection': 'Angeheftet',
   'sidebar.renameInputAria': 'Eingabefeld zum Umbenennen: {title}',
   'sidebar.needsAnswer': 'Wartet auf deine Antwort',
+  'sidebar.unread': 'Neue Nachrichten',
   'sessionStatus.thinking': 'Wartet auf das Modell',
   'sessionStatus.runningTools': 'Werkzeuge werden ausgeführt',
   'sessionStatus.awaitingReply': 'Wartet auf deine Antwort',
@@ -452,6 +453,9 @@ export const de: Messages = {
   'action.exportMarkdown': 'Als Markdown exportieren',
   'statusBar.collapseAll': 'Alle einklappen',
   'statusBar.lockToBottom': 'Am unteren Rand fixieren',
+  'statusBar.newMessagesDivider': 'Neu',
+  'statusBar.newMessagesCount': '{count} neu',
+  'statusBar.jumpToNewMessages': 'Zu den neuen Nachrichten springen',
   // Statuszeile der Laufanzeige (`runningStatusText`). Absichtlich klein
   // geschrieben — Satzfragmente, die mit ' · ' verbunden werden, keine Labels.
   'statusBar.thinking': 'denkt nach',

@@ -271,6 +271,7 @@ export const ja: Messages = {
   'sidebar.pinnedSection': 'ピン留め',
   'sidebar.renameInputAria': '名前の入力欄：{title}',
   'sidebar.needsAnswer': '返答を待っています',
+  'sidebar.unread': '新しいメッセージ',
   'sessionStatus.thinking': 'モデルの応答を待っています',
   'sessionStatus.runningTools': 'ツールを実行中',
   'sessionStatus.awaitingReply': '返信を待っています',
@@ -449,6 +450,9 @@ export const ja: Messages = {
   'action.exportMarkdown': 'Markdown としてエクスポート',
   'statusBar.collapseAll': 'すべて折りたたむ',
   'statusBar.lockToBottom': '最下部に固定',
+  'statusBar.newMessagesDivider': '新着',
+  'statusBar.newMessagesCount': '新着 {count} 件',
+  'statusBar.jumpToNewMessages': '新しいメッセージへ移動',
   // 実行中インジケーター（runningStatusText）の文中断片。「 · 」で連結され
   // るため、独立したラベルではありません。
   'statusBar.thinking': '思考中',

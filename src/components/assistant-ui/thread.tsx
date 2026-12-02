@@ -73,6 +73,14 @@ import { ArchivedSessionNotice } from './archived-session-notice';
 import { UnreadSettingsNotice } from './unread-settings-notice';
 import { ReplySelectionToolbar } from './selection-reply';
 import { TRANSCRIPT_MESSAGE_COMPONENTS } from './transcript-rows';
+import {
+  NewMessagesDividerProvider,
+  NewMessagesJumpButton,
+  revealNewMessagesDivider,
+  useNewMessagesMarker,
+  type NewMessagesMarker,
+} from './new-messages-marker';
+import { requestRowPin } from '@/browser/webview/rowPinRequests';
 
 export {
   ComposerCancelStateProvider,
@@ -202,6 +210,8 @@ export const Thread: FC<{
 
   // Empty (no messages) → render the per-type welcome page in the viewport.
   const isEmpty = useAssistantState((s) => s.thread.isEmpty);
+  const newMessages = useNewMessagesMarker(sessionId);
+  const [newMessagesBelow, setNewMessagesBelow] = useState(false);
 
   // Per-session pending-questions counter. MultiSessionShell keeps several
   // sessions mounted at once (inactive ones hidden, not unmounted), so a
@@ -214,6 +224,11 @@ export const Thread: FC<{
   );
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  // Keep the divider's row mounted so the jump can always reach it.
+  const newMessagesIndex = newMessages?.index ?? -1;
+  useEffect(() => {
+    if (newMessagesIndex >= 0) requestRowPin(newMessagesIndex, viewportRef.current);
+  }, [newMessagesIndex]);
   // The message rows only (not the footer): the context menu's and the
   // attach shortcut's notion of "inside the conversation".
   const messageListRef = useRef<HTMLDivElement | null>(null);
@@ -600,12 +615,17 @@ export const Thread: FC<{
             `ThreadPrimitive.Messages` render prop did. */}
         <div ref={messageListRef} data-slot="message-list" className="contents">
           <ModPlacedProvider sessionId={sessionId ?? ""}>
-            <VirtualizedThreadMessages
-              viewportRef={viewportRef}
-              isForeground={isForeground === true}
-              compensateScroll={compensateScroll}
-              components={TRANSCRIPT_MESSAGE_COMPONENTS}
-            />
+            <NewMessagesDividerProvider
+              dividerId={newMessages?.dividerId ?? null}
+              onBelowChange={setNewMessagesBelow}
+            >
+              <VirtualizedThreadMessages
+                viewportRef={viewportRef}
+                isForeground={isForeground === true}
+                compensateScroll={compensateScroll}
+                components={TRANSCRIPT_MESSAGE_COMPONENTS}
+              />
+            </NewMessagesDividerProvider>
           </ModPlacedProvider>
         </div>
 
@@ -642,6 +662,7 @@ export const Thread: FC<{
             onLockToBottom={() => setLockToBottomEnabled(true)}
             canCollapseAll={!isEmpty}
             onCollapseAll={handleCollapseAll}
+            newMessages={newMessagesBelow ? newMessages : null}
           />
           {/* The session's saved "next message" (a submit made while the agent
               was busy). Right-aligned, sized to its text (capped at 40% of the
@@ -713,6 +734,8 @@ const ThreadLockToBottom: FC<{
   onLockToBottom: () => void;
   canCollapseAll: boolean;
   onCollapseAll: () => void;
+  /** Set while the unseen messages' divider is below the view. */
+  newMessages: NewMessagesMarker | null;
 }> = ({
   sessionId,
   lockToBottomRef,
@@ -721,6 +744,7 @@ const ThreadLockToBottom: FC<{
   onLockToBottom,
   canCollapseAll,
   onCollapseAll,
+  newMessages,
 }) => {
   const t = useT();
   const isAtBottom = useThreadViewport((s) => s.isAtBottom);
@@ -741,6 +765,21 @@ const ThreadLockToBottom: FC<{
   });
   const buttonClassName =
     "absolute -top-12 z-10 self-center rounded-full p-4 dark:border-border dark:bg-background dark:hover:surface-highlight";
+  // Unseen messages start below the view: the button jumps to their divider.
+  if (newMessages) {
+    return (
+      <NewMessagesJumpButton
+        count={newMessages.count}
+        icon={
+          mode === "run" ? (
+            <SessionStatusIcon status={runStatus ?? "thinking"} className="size-4" decorative />
+          ) : undefined
+        }
+        className="absolute -top-12 z-10 self-center"
+        onJump={() => revealNewMessagesDivider(viewportRef.current)}
+      />
+    );
+  }
   if (mode === null) return null;
   if (mode === "collapse") {
     return (

@@ -105,6 +105,7 @@ import { useAppViewAsks } from './apps/appViewAsk'
 import { useModelsLandingAsks } from './apps/providerSettingsAsk'
 import { subscribeTeammateJump } from './teammateJumpRequests'
 import { publishSessionStatuses } from './sessionStatusStore'
+import { SessionReadTracker, publishUnseenSince } from './sessionReadMarks'
 import {
   sessionStatusEntries,
   type SessionActivityById,
@@ -2600,6 +2601,19 @@ export function MultiSessionShell({
     () => parentsNeedingAnswer(sessions, needsAnswerSessionIds),
     [sessions, needsAnswerSessionIds],
   )
+  // Which sessions got text this client has not seen, and since when the
+  // open one was unseen, for the row dot and the transcript's "New" divider.
+  const readTrackerRef = useRef<SessionReadTracker | null>(null)
+  readTrackerRef.current ??= new SessionReadTracker()
+  const readTracker = readTrackerRef.current
+  const readMarks = useMemo(
+    () => readTracker.update(sessions, activeSessionId ?? null),
+    [readTracker, sessions, activeSessionId],
+  )
+  const unreadSessionIds = readMarks.unread
+  useEffect(() => {
+    publishUnseenSince(readMarks.unseenSince)
+  }, [readMarks])
   const allSessionItems: SessionListItem[] = useMemo(
     () =>
       sessions.map(s => ({
@@ -2634,8 +2648,9 @@ export function MultiSessionShell({
         running: runningSessionIds.has(s.sessionId),
         needsAnswer: needsAnswerSessionIds.has(s.sessionId),
         ...(sideChatParentsNeedingAnswer.has(s.sessionId) ? { sideChatNeedsAnswer: true } : {}),
+        ...(unreadSessionIds.has(s.sessionId) ? { unread: true } : {}),
       })),
-    [sessions, runningSessionIds, needsAnswerSessionIds, sideChatParentsNeedingAnswer],
+    [sessions, runningSessionIds, needsAnswerSessionIds, sideChatParentsNeedingAnswer, unreadSessionIds],
   )
 
   // The transcript's start cards and session chips read what the runtime
