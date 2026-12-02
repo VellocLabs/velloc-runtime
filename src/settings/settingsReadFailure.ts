@@ -21,6 +21,23 @@ export type SettingsReadFailure =
       detail: string
     }
 
+/**
+ * A settings file whose content is unknown, as the person is told about it:
+ * the permanent failure's reason, or `unavailable` for a file that had not
+ * answered when its reader stopped waiting.
+ */
+export type UnreadSettingsFile = {
+  path: string
+  reason: 'access' | 'io' | 'malformed' | 'version' | 'unavailable'
+}
+
+export function unreadSettingsFile(failure: SettingsReadFailure): UnreadSettingsFile {
+  return {
+    path: failure.path,
+    reason: failure.kind === 'permanent' ? failure.reason : 'unavailable',
+  }
+}
+
 /** The class of an error thrown by a settings file read. */
 export type SettingsReadErrorClass =
   | { class: 'missing' }

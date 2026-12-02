@@ -9,8 +9,10 @@ import type { BrowserLlmCatalog } from '../bridge/browserBridgeProtocol'
 import type { AutoCompactWindowSettings } from '../../context/compaction/windowSettings'
 import {
   applyPermissionRulesBySource,
+  hasPermissionSettingsToApply,
   type PermissionSettingsBySource,
 } from '../../permissions/seedPermissionContext'
+import type { UnreadSettingsFile } from '../../settings/settingsReadFailure'
 import { withPermissionMode } from '../../permissions/sessionModes'
 import type { Message, PendingPlanApproval } from '../../runtime/RuntimeTypes'
 import type { BrowserSessionMetadata } from '../../sessions/sessionStore'
@@ -49,6 +51,7 @@ export type SessionDisplayView = {
   currentThinkingTier?: string
   permissionMode: string
   bypassPermissionsModeDisabled: boolean
+  unreadSettings?: ReadonlyArray<UnreadSettingsFile>
   pendingPlanApproval?: Record<string, PendingPlanApproval>
   autoCompactWindows?: AutoCompactWindowSettings
 }
@@ -99,7 +102,7 @@ export async function resolveSessionDisplayState(
   )
   const persistedMode = input.permissions.resolvePersistedMode(metadata)
   let rules = createInitialBrowserAppState().permissionRules
-  if (permissionSources.some(entry => entry.permissions)) {
+  if (hasPermissionSettingsToApply(permissionSources)) {
     rules = applyPermissionRulesBySource(rules, permissionSources)
   }
   if (persistedMode.mode) rules = withPermissionMode(rules, persistedMode.mode)
@@ -130,6 +133,7 @@ export async function resolveSessionDisplayState(
       ...(model.thinkingTier ? { currentThinkingTier: model.thinkingTier } : {}),
       permissionMode: rules.mode,
       bypassPermissionsModeDisabled: rules.bypassPermissionsModeDisabled === true,
+      ...(rules.unreadSettings?.length ? { unreadSettings: rules.unreadSettings } : {}),
       ...(planApproval?.kind === 'pending'
         ? { pendingPlanApproval: pendingPlanApprovalEntry(planApproval, rules.modeBeforePlan) }
         : {}),

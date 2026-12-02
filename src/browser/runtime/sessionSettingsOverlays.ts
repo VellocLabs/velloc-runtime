@@ -4,6 +4,8 @@ import { setSessionModelSettingsSnapshot } from '../../models/tierSettingsSnapsh
 import { findShadowedRules } from '../../permissions/ruleEngine'
 import {
   applyPermissionRulesBySource,
+  hasPermissionSettingsToApply,
+  permissionSettingsUnknown,
   type PermissionSettingsBySource,
 } from '../../permissions/seedPermissionContext'
 import { resolveOutputStyleSection } from '../../prompting/responseStyles'
@@ -40,6 +42,42 @@ export async function buildSettingsPromptSuffix({
   permissionSettings: Promise<PermissionSettingsBySource>
 }): Promise<string | undefined> {
   let effectiveAppendSystemPrompt = coreState.options.appendSystemPrompt
+  // Seed permission rules per settings source, the default mode,
+  // `additionalWorkingDirectories` and the `disableBypassPermissionsMode`
+  // killswitch BEFORE the engine starts. Apart from the prompt overlays
+  // below: a failed overlay read must not leave the rules unseeded.
+  const permissionsBySource = await permissionSettings
+  if (hasPermissionSettingsToApply(permissionsBySource)) {
+    try {
+      const seeded = applyPermissionRulesBySource(
+        coreState.getAppState().permissionRules,
+        permissionsBySource,
+      )
+      coreState.setAppState(prev => ({ ...prev, permissionRules: seeded }))
+    } catch (error) {
+      // Security: a block that cannot be applied seeds like a file that
+      // could not be read, so the session opens with bypass off, not unseeded.
+      const unknown = permissionSettingsUnknown(error)
+      coreState.setAppState(prev => ({
+        ...prev,
+        permissionRules: applyPermissionRulesBySource(prev.permissionRules, unknown),
+      }))
+    }
+    // Shadowed-rule warning (also listed in the /permissions panel). With ask out-ranking allow (the rule order), an
+    // allow rule under a broader ask/deny rule can never fire — the classic
+    // case being "Always allow" persisting a rule that a configured
+    // whole-tool `ask` keeps shadowing, so the prompt returns every session.
+    // Diagnostics only; never fatal.
+    try {
+      for (const shadowed of findShadowedRules(
+        coreState.getAppState().permissionRules,
+      )) {
+        console.warn(`[permissions] ${shadowed.reason} ${shadowed.fix}`)
+      }
+    } catch {
+      /* diagnostics only */
+    }
+  }
   try {
     // Merge user/project/local so a project's `.velloc/settings.json` can
     // contribute profile / output-style / permission rules.
@@ -61,32 +99,6 @@ export async function buildSettingsPromptSuffix({
       effectiveAppendSystemPrompt = effectiveAppendSystemPrompt
         ? `${outputStyleBlock}\n\n${effectiveAppendSystemPrompt}`
         : outputStyleBlock
-    }
-    // Seed permission rules per settings source, the default mode, `additionalWorkingDirectories`
-    // and the `disableBypassPermissionsMode` killswitch BEFORE the engine starts. No block → allow-all.
-    const permissionsBySource = await permissionSettings
-    if (permissionsBySource.some(entry => entry.permissions)) {
-      coreState.setAppState(prev => ({
-        ...prev,
-        permissionRules: applyPermissionRulesBySource(
-          prev.permissionRules,
-          permissionsBySource,
-        ),
-      }))
-      // Shadowed-rule warning (also listed in the /permissions panel). With ask out-ranking allow (the rule order), an
-      // allow rule under a broader ask/deny rule can never fire — the classic
-      // case being "Always allow" persisting a rule that a configured
-      // whole-tool `ask` keeps shadowing, so the prompt returns every session.
-      // Diagnostics only; never fatal.
-      try {
-        for (const shadowed of findShadowedRules(
-          coreState.getAppState().permissionRules,
-        )) {
-          console.warn(`[permissions] ${shadowed.reason} ${shadowed.fix}`)
-        }
-      } catch {
-        /* diagnostics only */
-      }
     }
   } catch {
     /* keep the caller's appendSystemPrompt — non-fatal, same as the agent overlay */

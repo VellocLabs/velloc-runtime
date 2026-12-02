@@ -20,6 +20,7 @@ import type { TurnDiffMeta, TurnFileChange, TurnFullDiff } from '../../utils/tur
 import type { SessionChangeFigures } from '../../utils/sessionChangeDigest'
 import type { TraceLoggerEntry } from '../../engine/turn/modelTrace'
 import type { RuleEdit } from '../../permissions/ruleUpdates'
+import type { UnreadSettingsFile } from '../../settings/settingsReadFailure'
 import type { BrowserSessionMetadata } from '../../sessions/sessionStore'
 import type { AgentLoopSettings } from '../../config/agentLoopConfig'
 import type { BundledSkillBodyResult } from '../../skillLibrary/builtinSkillBody'
@@ -358,6 +359,12 @@ export type AgentRuntimeWorkerSnapshot = {
    * `permissions` block; absent/false = bypass selectable.
    */
   bypassPermissionsModeDisabled?: boolean
+  /**
+   * Settings files whose permission rules could not be read when the session
+   * started. While present, those rules are not applied and bypass is off;
+   * the thread says which file and why.
+   */
+  unreadSettings?: ReadonlyArray<UnreadSettingsFile>
   modelCatalog: BrowserLlmCatalog | null
   availableModels: string[]
   toolNames: string[]

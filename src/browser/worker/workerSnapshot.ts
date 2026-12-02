@@ -186,6 +186,9 @@ export function buildWorkerSnapshot(
   // once it exists, every field below reads from the real build.
   const provisional = runtime ? null : src.provisional ?? null
   const display = provisional?.display
+  const unreadSettings = runtime
+    ? runtime.getAppState?.().permissionRules?.unreadSettings
+    : display?.unreadSettings
   const activeModelId = runtime
     ? runtime.engine.getCurrentModel()
     : display?.activeModelId
@@ -264,6 +267,7 @@ export function buildWorkerSnapshot(
       ? runtime.getAppState?.().permissionRules
           ?.bypassPermissionsModeDisabled === true
       : display?.bypassPermissionsModeDisabled === true,
+    ...(unreadSettings?.length ? { unreadSettings } : {}),
     modelCatalog,
     availableModels: getAvailableModels(runtime, modelCatalog, activeModelId),
     toolNames: runtime?.tools.map(tool => tool.name) ?? [],

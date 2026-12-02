@@ -3941,6 +3941,20 @@ describe('AgentRuntimeWorker — UI-ready split', () => {
         rows: [],
       },
       {
+        name: 'a settings file that could not be read: bypass is off and the file is named',
+        metadata: {},
+        payload: {},
+        permissionSources: [
+          {
+            source: 'userSettings',
+            permissions: undefined,
+            unread: { kind: 'permanent', path: '/home/u/.velloc/settings.json', reason: 'malformed', detail: 'x' },
+          },
+          { source: 'projectSettings', permissions: { defaultMode: 'acceptEdits' } },
+        ] as never,
+        rows: [],
+      },
+      {
         name: 'nothing to select: the engine keeps the payload model',
         metadata: { lastTerminalReason: 'completed', lastTerminalTimestamp: 5 },
         payload: {},
@@ -3983,7 +3997,7 @@ describe('AgentRuntimeWorker — UI-ready split', () => {
       let appState = createInitialBrowserAppState() as ReturnType<typeof createInitialBrowserAppState> & {
         pendingPlanApproval?: Record<string, unknown>
       }
-      if (scenario.permissionSources.some(entry => entry.permissions)) {
+      if (scenario.permissionSources.some(entry => entry.permissions || (entry as { unread?: unknown }).unread)) {
         appState = {
           ...appState,
           permissionRules: applyPermissionRulesBySource(
@@ -4036,6 +4050,7 @@ describe('AgentRuntimeWorker — UI-ready split', () => {
       'currentThinkingTier',
       'currentPermissionMode',
       'bypassPermissionsModeDisabled',
+      'unreadSettings',
       'autoCompact',
       'lastTerminalReason',
       'lastTerminalTimestamp',

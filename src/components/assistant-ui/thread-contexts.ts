@@ -44,6 +44,16 @@ export type ArchivedSessionControls = { onUnarchive: () => void };
 export const ArchivedSessionContext = createContext<ArchivedSessionControls | null>(null);
 export const ArchivedSessionProvider = ArchivedSessionContext.Provider;
 
+// The settings files whose permission rules could not be read when the
+// session started; empty for a session whose settings all read.
+export type UnreadSettingsNoticeFile = {
+  path: string;
+  reason: 'access' | 'io' | 'malformed' | 'version' | 'unavailable';
+};
+export const NO_UNREAD_SETTINGS: ReadonlyArray<UnreadSettingsNoticeFile> = [];
+export const UnreadSettingsContext = createContext<ReadonlyArray<UnreadSettingsNoticeFile>>(NO_UNREAD_SETTINGS);
+export const UnreadSettingsProvider = UnreadSettingsContext.Provider;
+
 // Unified execution-phase enum from the SharedWorkerSessionManager broadcast.
 // The composer gate reads this (input allowed only when `kind === 'idle'`).
 // Provided by Thread (which has sessionId + bridge access); consumed by

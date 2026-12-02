@@ -70,6 +70,7 @@ import { ThreadSuggestions } from './thread-welcome';
 import { continueReasonMessageKey } from './composer-logic';
 import { Composer, ComposerContextUsage } from './composer';
 import { ArchivedSessionNotice } from './archived-session-notice';
+import { UnreadSettingsNotice } from './unread-settings-notice';
 import { ReplySelectionToolbar } from './selection-reply';
 import { TRANSCRIPT_MESSAGE_COMPONENTS } from './transcript-rows';
 
@@ -78,6 +79,8 @@ export {
   SnapshotNeedsAnswerProvider,
   SnapshotBlocksComposerInputProvider,
   ArchivedSessionProvider,
+  NO_UNREAD_SETTINGS,
+  UnreadSettingsProvider,
   SessionPhaseProvider,
   ContinueConversationProvider,
   IsResumableProvider,
@@ -655,6 +658,8 @@ export const Thread: FC<{
           <EnterPlanModeFooterControl />
           {/* An archived session: why the composer is held, and Unarchive. */}
           <ArchivedSessionNotice />
+          {/* Settings files this session could not read, and what follows. */}
+          <UnreadSettingsNotice />
           {/* The mods' panes (F-25 `$.ui.open`, drawn by `ui.render` on
               `Pane`) and the band they draw above the prompt (`AbovePrompt`).
               Velloc seats them inline here, the LAST rows before the

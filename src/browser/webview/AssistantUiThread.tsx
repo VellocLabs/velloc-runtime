@@ -164,6 +164,8 @@ import {
   SnapshotNeedsAnswerProvider,
   SnapshotBlocksComposerInputProvider,
   ArchivedSessionProvider,
+  NO_UNREAD_SETTINGS,
+  UnreadSettingsProvider,
   Thread,
   ThreadWelcome,
 } from '@/components/assistant-ui/thread'
@@ -1272,6 +1274,7 @@ function InteractiveAssistantUiThread({
                 >
                 <SnapshotNeedsAnswerProvider value={snapshotNeedsAnswer(state.snapshot) || !!onUnarchive}>
                 <ArchivedSessionProvider value={onUnarchive ? { onUnarchive } : null}>
+                <UnreadSettingsProvider value={state.snapshot?.unreadSettings ?? NO_UNREAD_SETTINGS}>
                 <SnapshotBlocksComposerInputProvider
                   value={
                     readOnly || snapshotBlocksComposerInput(state.snapshot) || !!onUnarchive
@@ -1370,6 +1373,7 @@ function InteractiveAssistantUiThread({
                   </ProjectFolderProvider>
                   </PermissionModeProvider>
                 </SnapshotBlocksComposerInputProvider>
+                </UnreadSettingsProvider>
                 </ArchivedSessionProvider>
                 </SnapshotNeedsAnswerProvider>
                 </SessionBusyProvider>

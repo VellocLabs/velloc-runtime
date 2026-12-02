@@ -618,6 +618,9 @@ export type WorkingState = {
      *  and `setPermissionMode('bypassPermissions')` is refused. Seeded from
      *  settings at boot; absent = bypass available. */
     bypassPermissionsModeDisabled?: boolean
+    /** Settings files whose permission rules could not be read at boot.
+     *  Present = their rules are not applied and bypass is unavailable. */
+    unreadSettings?: ReadonlyArray<import('../settings/settingsReadFailure').UnreadSettingsFile>
     /** Declarative allow/deny/ask rule strings (`Tool(pattern)` grammar), seeded from
      *  `settings.json` `permissions` at boot and consulted by the rule-based
      *  permission gate (`permissions/ruleEngine.ts`). Separate from the

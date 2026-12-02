@@ -209,12 +209,16 @@ export function permissionSuggestionsOf(metadata: {
  * Ask through `confirm` while the `PermissionRequest` hooks run beside the
  * dialog. A hook decision first settles the ask (`decidedBy: 'hook'`; a deny
  * with `interrupt` aborts the turn); the person answering first stops the hooks.
+ *
+ * Security: with `allowFromHooks: false` only the person can allow; a hook's
+ * allow is dropped and its deny still settles the ask.
  */
 export async function confirmWithPermissionRequestHooks(
   confirm: NonNullable<ToolCallContext['requestToolUseConfirm']>,
   item: PendingApproval,
   toolUseContext: ToolCallContext,
   suggestions?: unknown[],
+  options?: { allowFromHooks?: boolean },
 ): Promise<ToolUseConfirmResolution> {
   const hooks = new AbortController()
   const parent = toolUseContext.cancelSource.signal
@@ -230,6 +234,7 @@ export async function confirmWithPermissionRequestHooks(
     signal: hooks.signal,
   }).then(result => {
     if (hooks.signal.aborted || !result?.permissionRequest) return null
+    if (options?.allowFromHooks === false && result.permissionRequest.behavior === 'allow') return null
     decision = result.permissionRequest
     return confirmDecisionOf(decision)
   })

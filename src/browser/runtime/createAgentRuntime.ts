@@ -10,7 +10,10 @@ import {
 import { BrowserPromptContextProvider } from '../../engine/systemPromptSources'
 import { buildTeammatePromptAddendum } from '../../team/teammateBrief'
 import { subAgentLoopId } from '../../team/subAgentController'
-import type { PermissionSettingsBySource } from '../../permissions/seedPermissionContext'
+import {
+  permissionSettingsUnknown,
+  type PermissionSettingsBySource,
+} from '../../permissions/seedPermissionContext'
 import { BrowserUserInputPipeline } from '../../input/submitUserInput'
 import {
   NEXUS_SLASH_COMMANDS,
@@ -481,12 +484,19 @@ export async function createBrowserRuntime(
     fs: () => installedFs,
   })
   // One read of the permission settings, shared by the display state and the
-  // rule seeding below. Unreadable settings seed nothing.
+  // rule seeding below. It waits for a file that has not answered yet; a file
+  // that cannot be read seeds as unread, which turns bypass off.
   const permissionSettings: Promise<PermissionSettingsBySource> = (async () =>
     loadPermissionSettingsBySource(
       { homeDir: settingsHome(), projectRoot: resolvedProjectRoot },
       installedFs,
-    ))().catch(() => [])
+      {
+        signal: options.runtimeScopeSignal,
+        onWaiting: failure => {
+          console.warn(`[permissions] waiting for ${failure.path} to answer before the session starts`)
+        },
+      },
+    ))().catch(permissionSettingsUnknown)
   if (options.onUiReady && !earlySeedMessages) {
     earlyRecordedMessages = [...(await conversationStore.getRecordedMessages())]
     options.onUiReady({

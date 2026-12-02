@@ -359,6 +359,11 @@ export const en = {
   'composer.historyPosition': 'History {index}/{total}',
   'composer.nextMessage': 'Next message',
   'composer.archivedNotice': 'This session is archived. Unarchive it to send messages here again.',
+  'composer.settingsUnread.access': '{path} could not be read: access was denied. Its permission rules are not applied, so in this session the “Bypass permissions” mode is off, allow rules are ignored, and every action that is not read-only asks first. Fix the file and open the session again.',
+  'composer.settingsUnread.io': '{path} could not be read because of a disk error. Its permission rules are not applied, so in this session the “Bypass permissions” mode is off, allow rules are ignored, and every action that is not read-only asks first. Fix the file and open the session again.',
+  'composer.settingsUnread.malformed': '{path} is not valid JSON. Its permission rules are not applied, so in this session the “Bypass permissions” mode is off, allow rules are ignored, and every action that is not read-only asks first. Fix the file and open the session again.',
+  'composer.settingsUnread.version': '{path} was written for a version of the app that this one does not understand. Its permission rules are not applied, so in this session the “Bypass permissions” mode is off, allow rules are ignored, and every action that is not read-only asks first. Fix the file and open the session again.',
+  'composer.settingsUnread.unavailable': '{path} had not been read when this session started. Its permission rules are not applied, so in this session the “Bypass permissions” mode is off, allow rules are ignored, and every action that is not read-only asks first. Open the session again.',
   'composer.removeNextMessage': 'Remove next message',
   // The strip shows ONE queued message at a time and rotates through them on a
   // timer. `{index}` is the 1-based position of the shown message, `{count}`

@@ -177,8 +177,8 @@ async function buildReviewService(incomingContext: ToolCallContext, decidePermis
     if (verdict.decision === 'allow') return true
     const mode = context.readAppState().permissionRules
     if (mode.mode === 'dontAsk') return false
-    if (mode.suppressAsks) return (await resolveHeadlessPermissionDecision(tool, input, crypto.randomUUID(), context)).behavior === 'allow'
-    return (await requestQueuedToolUseConfirm({ tool, input, message: verdict.message, metadata: verdict.metadata, callRef: crypto.randomUUID(),
+    if (mode.suppressAsks) return (await resolveHeadlessPermissionDecision(tool, input, crypto.randomUUID(), context, verdict.userOnly ? { allowFromHooks: false } : undefined)).behavior === 'allow'
+    return (await requestQueuedToolUseConfirm({ tool, input, message: verdict.message, metadata: verdict.metadata, callRef: crypto.randomUUID(), userOnly: verdict.userOnly,
       modelReply: { type: 'assistant', uuid: crypto.randomUUID(), message: { role: 'assistant', content: [] } }, callContext: context }))?.behavior === 'allow'
   }
   const assertExecutionPermission = async (input: Record<string, unknown>) => {

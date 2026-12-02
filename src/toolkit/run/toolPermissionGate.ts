@@ -37,6 +37,7 @@ import {
   suggestAllowRule,
   approvalPromptText,
 } from '../../permissions/ruleEngine'
+import { asksBeforeChanges } from '../../permissions/seedPermissionContext'
 import { autoRejectMessage, dontAskRejectMessage } from '../../permissions/denialMessages'
 import { evaluateWriteTarget, describePathGuardAsk } from '../../permissions/protectedPaths'
 import {
@@ -114,14 +115,17 @@ export type ToolPermissionVerdict =
       requestedInput: Record<string, unknown>
       message?: string
       metadata?: ToolUseConfirmMetadata
-      /** A path-safety ask: bypass modes and an extension's allow leave it
-       *  standing. */
+      /** A path-safety ask, or one made because a settings file is unread:
+       *  bypass modes and an extension's allow leave it standing. */
       safety: boolean
       resume: Omit<PermissionAskResume, 'askedInput'>
       reason?: string
       rule?: string
       /** The plugin whose `tool.check` hook made this ask. */
       plugin?: string
+      /** Security: only the person can allow this ask. A hook's allow does
+       *  not count, and a session that cannot ask refuses the call. */
+      userOnly?: boolean
     }
 
 /** The session scratchpad at the address the system prompt advertises. */
@@ -427,8 +431,74 @@ function selfVerdictOutcome(
  * Whether `tool` may run `rawInput`: allow, deny, or the first ask; no side effect.
  * `after` resumes from an allowed ask; after a non-file rule ask the path-safety
  * check still runs.
+ *
+ * Security: in a session that started with a settings file it could not read,
+ * a call that is not read-only never runs on an allow rule, a mode or the
+ * tool's own answer: it asks first, and no mode or extension lifts that ask.
+ * A deny stands, a read-only call is decided as usual, and a tool that halts
+ * for the user asks in its own way. Only the person can allow such an ask:
+ * a `PermissionRequest` hook's allow does not count, and where nobody can be
+ * asked the call is refused.
  */
 export async function decideToolPermission(
+  tool: ToolContract,
+  rawInput: Record<string, unknown>,
+  callContext: ToolCallContext,
+  after?: PermissionAskResume,
+): Promise<ToolPermissionVerdict> {
+  const verdict = await decideByRulesAndTool(tool, rawInput, callContext, after)
+  // On a resume the person already allowed this call once.
+  return askFirstWhileSettingsUnread(tool, rawInput, callContext, verdict, after !== undefined)
+}
+
+/**
+ * Security: `verdict` as it stands in a session with an unread settings
+ * file. For a call that is not read-only, an allow becomes an ask (unless
+ * `alreadyAsked`) and every ask is one only the person can allow. A deny,
+ * a read-only call and a tool that halts for the user are left as they are.
+ */
+export function askFirstWhileSettingsUnread(
+  tool: ToolContract,
+  rawInput: Record<string, unknown>,
+  callContext: ToolCallContext,
+  verdict: ToolPermissionVerdict,
+  alreadyAsked = false,
+): ToolPermissionVerdict {
+  if (verdict.decision === 'deny') return verdict
+  const ruleSet = callContext.readAppState().permissionRules
+  if (!asksBeforeChanges(ruleSet) || tool.haltsForUser?.() || readsOnlyFor(tool, rawInput)) {
+    return verdict
+  }
+  if (verdict.decision === 'ask') return { ...verdict, safety: true, userOnly: true }
+  if (alreadyAsked) return verdict
+  // The rule the dialog offers to keep names this call, never the whole tool.
+  const { suggestedRule, summary } = suggestAllowRule(tool.name, verdict.updatedInput)
+  return {
+    decision: 'ask',
+    requestedInput: verdict.updatedInput,
+    metadata: { suggestedRule, summary },
+    safety: true,
+    userOnly: true,
+    resume: { stage: 'self', ruleSet },
+    reason: UNREAD_SETTINGS_ASK_REASON,
+  }
+}
+
+/** A tool whose own answer cannot be had counts as not read-only. */
+function readsOnlyFor(tool: ToolContract, rawInput: Record<string, unknown>): boolean {
+  try {
+    return tool.readsOnly(rawInput) === true
+  } catch {
+    return false
+  }
+}
+
+/** The recorded cause of an ask made because a settings file is unread. */
+export const UNREAD_SETTINGS_ASK_REASON =
+  'A settings file could not be read, so a call that is not read-only asks first.'
+
+/** The verdict of the rules, the mode and the tool itself. */
+async function decideByRulesAndTool(
   tool: ToolContract,
   rawInput: Record<string, unknown>,
   callContext: ToolCallContext,
@@ -515,6 +585,8 @@ export async function requestQueuedToolUseConfirm(params: {
   callRef: string
   modelReply: ModelReplyRow
   callContext: ToolCallContext
+  /** Only the person can allow: a hook's allow is dropped. */
+  userOnly?: boolean
 }): Promise<ToolUseConfirmResolution | null> {
   const requestConfirm = params.callContext.requestToolUseConfirm
   if (!requestConfirm) return null
@@ -554,6 +626,7 @@ export async function requestQueuedToolUseConfirm(params: {
     },
     params.callContext,
     permissionSuggestionsOf(params.metadata),
+    params.userOnly ? { allowFromHooks: false } : undefined,
   )
 }
 
@@ -574,13 +647,14 @@ export function confirmRejectionMessage(
  * chance to decide, then denies. A hook's allow may amend the input and
  * add rules for the session; its deny may interrupt the turn; a block with
  * no decision denies with the hook's text. Hook failures fall through to the
- * plain auto-deny. Shared with the nested `exec` / workspace gates.
+ * plain auto-deny. With `allowFromHooks: false` a hook's allow is dropped. Shared with the nested `exec` / workspace gates.
  */
 export async function resolveHeadlessPermissionDecision(
   tool: Pick<ToolContract, 'name'>,
   rawInput: Record<string, unknown>,
   _callRef: string,
   callContext: ToolCallContext,
+  options?: { allowFromHooks?: boolean },
 ): Promise<
   | { behavior: 'allow'; updatedInput?: Record<string, unknown> }
   | { behavior: 'deny'; message: string }
@@ -591,7 +665,7 @@ export async function resolveHeadlessPermissionDecision(
     toolUseContext: callContext,
   })
   const decision = hookResult?.permissionRequest
-  if (decision?.behavior === 'allow') {
+  if (decision?.behavior === 'allow' && options?.allowFromHooks !== false) {
     const updates = permissionUpdatesOfHook(decision.updatedPermissions)
     if (updates.length > 0) {
       callContext.writeAppState(prev => ({
@@ -644,12 +718,18 @@ async function settlePermissionAsk(
   if (ruleSet.mode === 'dontAsk') {
     return { kind: 'deny', message: dontAskRejectMessage(tool.name) }
   }
+  // Security: an ask only the person can allow, where no dialog can reach
+  // them (a run forked inside the session), is refused, not left pending.
+  if (ask.userOnly && !ruleSet.suppressAsks && !callContext.requestToolUseConfirm) {
+    return { kind: 'deny', message: autoRejectMessage(tool.name) }
+  }
   if (ruleSet.suppressAsks) {
     const decision = await resolveHeadlessPermissionDecision(
       tool,
       ask.requestedInput,
       run.block.toolCallId,
       callContext,
+      ask.userOnly ? { allowFromHooks: false } : undefined,
     )
     return decision.behavior === 'allow'
       ? { kind: 'allow', updatedInput: decision.updatedInput ?? ask.requestedInput }
@@ -663,6 +743,7 @@ async function settlePermissionAsk(
     callRef: run.block.toolCallId,
     modelReply: run.modelReply,
     callContext,
+    userOnly: ask.userOnly,
   })
   if (!resolution) {
     // No dialog installed: stage the pending entry for the banner and halt.
@@ -737,7 +818,9 @@ export async function* extensionCheckStage(run: AdmittedRun): AsyncGenerator<Def
     safetyAsk: () =>
       filePathSafetyAsk(tool, rawInput, callContext, callContext.readAppState().permissionRules, false),
   })
-  run.verdict = assertSafetyAskStands(before, settled)
+  // An extension that lifted a deny, or asked over one, does not answer for
+  // the person either.
+  run.verdict = askFirstWhileSettingsUnread(tool, rawInput, callContext, assertSafetyAskStands(before, settled))
   return 'continue'
 }
 

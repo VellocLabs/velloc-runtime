@@ -27,7 +27,11 @@ import {
 import { normalizeModelTiers, normalizeSessionModelPolicy } from './sessionModelSettings'
 import { normalizeModelSettings } from './modelSettings'
 import { normalizeSettings } from './settingsNormalize'
-import { classifySettingsReadError, readUntilSettled } from './settingsReadFailure'
+import {
+  classifySettingsReadError,
+  readUntilSettled,
+  type SettingsReadFailure,
+} from './settingsReadFailure'
 import {
   memoDocGet,
   memoLayerGet,
@@ -712,12 +716,22 @@ export async function loadEffectiveSettings(
  * by source instead of flattening them. The merged `loadEffectiveSettings` view loses which source
  * a rule came from, which the decision engine needs for precedence,
  * attribution in the ask prompt, and scoped rule deletion.
+ *
+ * Contract: a source whose file fails transiently is read again until it
+ * answers (`readLayerSettled`; `options.signal` ends the wait). A source
+ * whose content is still unknown carries `unread`, never an empty block that
+ * would read as "no rules".
  */
 export async function loadPermissionSettingsBySource(
   ctx: SettingsPathContext,
   fs: RuntimeFs,
+  options?: Parameters<typeof readUntilSettled>[1],
 ): Promise<
-  Array<{ source: SettingsLayer; permissions: NexusPermissionsSettings | undefined }>
+  Array<{
+    source: SettingsLayer
+    permissions: NexusPermissionsSettings | undefined
+    unread?: SettingsReadFailure
+  }>
 > {
   const active = MERGE_SOURCE_ORDER.filter(source => {
     if (source === 'userSettings') return true
@@ -727,12 +741,16 @@ export async function loadPermissionSettingsBySource(
     return false // policy / flag: no browser-resolvable source
   })
   const results = await Promise.all(
-    active.map(source => readLayer(source, ctx, fs)),
+    active.map(source => readLayerSettled(source, ctx, fs, options)),
   )
-  return active.map((source, i) => ({
-    source,
-    permissions: results[i]!.settings.permissions,
-  }))
+  return active.map((source, i) => {
+    const result = results[i]!
+    return {
+      source,
+      permissions: result.failure ? undefined : result.settings.permissions,
+      ...(result.failure ? { unread: result.failure } : {}),
+    }
+  })
 }
 
 /**

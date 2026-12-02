@@ -1,13 +1,74 @@
 import type { WorkingState } from '../runtime/RuntimeTypes'
+import { NEXUS_SETTINGS_FILE_NAME } from '../settings/settingSources'
+import {
+  unreadSettingsFile,
+  type SettingsReadFailure,
+  type UnreadSettingsFile,
+} from '../settings/settingsReadFailure'
 import type { NexusPermissionsSettings } from '../settings/settingsTypes'
 import type { SettingsLayer } from '../settings/settingSources'
 import type { ExtraWorkspaceRoot, RulesByOrigin } from '../toolkit/permissionVerdict'
 
-/** One settings source's `permissions` block, in merge order. */
+/**
+ * One settings source's `permissions` block, in merge order. `unread` marks a
+ * source whose file exists, or may exist, with content nobody could read.
+ */
 export type PermissionSettingsBySource = ReadonlyArray<{
   source: SettingsLayer
   permissions: NexusPermissionsSettings | undefined
+  unread?: SettingsReadFailure
 }>
+
+/**
+ * The sources whose content is unknown, as the person is told about them: one
+ * entry per file, since two sources can name the same one.
+ */
+export function unreadPermissionSettings(
+  perSource: PermissionSettingsBySource,
+): UnreadSettingsFile[] {
+  const byPath = new Map<string, UnreadSettingsFile>()
+  for (const entry of perSource) {
+    if (entry.unread && !byPath.has(entry.unread.path)) {
+      byPath.set(entry.unread.path, unreadSettingsFile(entry.unread))
+    }
+  }
+  return [...byPath.values()]
+}
+
+/**
+ * Security: whether the session started with a settings file it could not
+ * read. Such a session asks before every call that is not read-only, since
+ * the rules that would deny or ask are not all known.
+ */
+export function asksBeforeChanges(
+  rules: { unreadSettings?: ReadonlyArray<unknown> } | undefined,
+): boolean {
+  return (rules?.unreadSettings?.length ?? 0) > 0
+}
+
+/** Whether seeding has anything to apply: a block, or a file it could not read. */
+export function hasPermissionSettingsToApply(perSource: PermissionSettingsBySource): boolean {
+  return perSource.some(entry => entry.permissions !== undefined || entry.unread !== undefined)
+}
+
+/**
+ * The input for a read of the permission settings that itself failed: one
+ * unread user source, so seeding fails closed instead of seeding nothing.
+ */
+export function permissionSettingsUnknown(error: unknown): PermissionSettingsBySource {
+  return [
+    {
+      source: 'userSettings',
+      permissions: undefined,
+      unread: {
+        kind: 'permanent',
+        path: NEXUS_SETTINGS_FILE_NAME,
+        reason: 'io',
+        detail: error instanceof Error ? error.message : String(error),
+      },
+    },
+  ]
+}
 
 /**
  * Whether any source turns on the bypass killswitch
@@ -49,16 +110,24 @@ function mergeAdditionalDirectories(
  * Apply the bypass killswitch to a seeded context: bypass becomes unavailable,
  * and a `defaultMode: 'bypassPermissions'` degrades to `default` (the mode is
  * refused rather than silently running unguarded).
+ *
+ * Security: a source that could not be read may hold the killswitch, and its
+ * deny and ask rules are not loaded, so nothing would stop bypass from
+ * allowing what they forbid. It counts as the killswitch being on. The
+ * unread files are recorded on the context: the person is told, and the
+ * permission gate asks before every call that is not read-only.
  */
 function applyBypassKillswitch(
   context: WorkingState['permissionRules'],
   perSource: PermissionSettingsBySource,
 ): WorkingState['permissionRules'] {
-  if (!isBypassPermissionsDisabledBySettings(perSource)) return context
+  const unread = unreadPermissionSettings(perSource)
+  if (!isBypassPermissionsDisabledBySettings(perSource) && unread.length === 0) return context
   return {
     ...context,
     bypassPermissionsModeDisabled: true,
     mode: context.mode === 'bypassPermissions' ? 'default' : context.mode,
+    ...(unread.length > 0 ? { unreadSettings: unread } : {}),
   }
 }
 
@@ -80,9 +149,13 @@ export function applyPermissionRulesBySource(
   const mergedDeny: string[] = []
   const mergedAsk: string[] = []
 
+  // Security: with a source unread, the allow rules of the sources that did
+  // read are left out; a rule in the unread file could deny or ask first.
+  const holdAllow = perSource.some(entry => entry.unread !== undefined)
+
   for (const { source, permissions } of perSource) {
     if (!permissions) continue
-    if (permissions.allow?.length) {
+    if (!holdAllow && permissions.allow?.length) {
       allowBySource[source] = [...(allowBySource[source] ?? []), ...permissions.allow]
       mergedAllow.push(...permissions.allow)
     }
