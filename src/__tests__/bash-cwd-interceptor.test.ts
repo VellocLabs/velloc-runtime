@@ -319,7 +319,7 @@ describe('interceptBashCd', () => {
     )
     expect(result).toMatchObject({ kind: 'error' })
     if (result.kind !== 'error') return
-    expect(result.resultText).toContain('could not set the working directory to /nonexistent')
+    expect(result.resultText).toContain('working directory could not be set to /nonexistent')
     expect(result.resultText).toContain('stays in /home/me')
   })
 

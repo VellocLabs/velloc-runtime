@@ -255,7 +255,7 @@ export async function interceptBashCd(
   } catch {
     return {
       kind: 'error',
-      resultText: `cd: the host could not set the working directory to ${hostCwd}; the shell stays in ${currentCwd}`,
+      resultText: `cd: the working directory could not be set to ${hostCwd}; the shell stays in ${currentCwd}`,
     }
   }
 }
