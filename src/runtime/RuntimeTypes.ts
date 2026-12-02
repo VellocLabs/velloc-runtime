@@ -519,7 +519,7 @@ export type PendingPermissionRequest = {
   suggestedRule: string
   /** Why the prompt appeared — lets the banner tailor its options.
    *  Absent for an ordinary rule ask. */
-  reason?: 'sensitive-path' | 'outside-workspace' | 'suspicious-path'
+  reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
   /** For an `outside-workspace` ask: the directory the user can grant. The
    *  banner's "Allow this folder" adds it to `additionalDirectories` so EVERY
    *  file tool may operate there (broader than a per-tool allow rule). */
@@ -555,7 +555,7 @@ export type ToolUseConfirmPermissionResult = {
   updatedInput?: unknown
   summary?: string
   suggestedRule?: string
-  reason?: 'sensitive-path' | 'outside-workspace' | 'suspicious-path'
+  reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
   directory?: string
   planText?: string
   planFilePath?: string

@@ -9,6 +9,12 @@ import type { PlatformCapabilities } from '../../../runtime/interfaces/PlatformC
 import type { RuntimeConfig } from '../../../runtime/interfaces/RuntimeConfig'
 import type { ToolCallContext } from '../../toolCallContext'
 import { nativizeForHost } from '../../../utils/hostPathForm'
+import { nativeHooksOf } from '../../nativeHooks'
+import {
+  NATIVE_EVENTS,
+  type ShellCwdEvent,
+  type ShellCwdOutcome,
+} from '../../nativeHookEvents'
 
 // ============================================================================
 // Mutable session-cwd state
@@ -187,9 +193,10 @@ export type BashCdResult =
   | { kind: 'error'; resultText: string }
 
 /**
- * A pure `cd`: push the cwd to the host, cache it, return a synthetic success.
- * Otherwise, or when the push fails, `passthrough` (never a success the host
- * didn't honour).
+ * A pure `cd`: push the cwd to the host through the `shell.cwd` native hook,
+ * cache what was applied, return a synthetic result. Anything else, or no host
+ * route, is `passthrough`; a push the host refuses is an `error` naming the cwd
+ * the shell stays in (never a success the host didn't honour).
  */
 export async function interceptBashCd(
   args: BashCommandArgs,
@@ -224,22 +231,31 @@ export async function interceptBashCd(
     return { kind: 'passthrough' }
   }
 
-  try {
-    const result = await session.setAgentLoopSettings({
-      cwd: hostCwd,
+  const apply = async (e: unknown): Promise<ShellCwdOutcome> => {
+    const result = await session.setAgentLoopSettings!({
+      cwd: (e as ShellCwdEvent).target,
       executionContext: { sessionId: context.options.sessionId },
     })
-    const appliedCwd = result.appliedCwd ?? hostCwd
+    return { cwd: result.appliedCwd ?? (e as ShellCwdEvent).target }
+  }
+  try {
+    const event: ShellCwdEvent = { target: hostCwd }
+    const outcome = await nativeHooksOf(context).around(NATIVE_EVENTS.shellCwd, event, context, apply, {
+      agentId: context.agentId,
+    })
+    const appliedCwd = outcome.cwd
     lastKnownCwdBySession.set(context.options.sessionId, appliedCwd)
     return {
       kind: 'cd',
       appliedCwd,
-      resultText: `Changed working directory to ${appliedCwd}`,
+      resultText: outcome.refused
+        ? `cd ${hostCwd} was not kept: ${outcome.refused}. Shell working directory was reset to ${appliedCwd}`
+        : `Changed working directory to ${appliedCwd}`,
     }
   } catch {
-    // Older C++ builds may not implement the route, or the path may
-    // have been rejected. Let the subprocess take a swing at it — at
-    // least the model gets the real shell error.
-    return { kind: 'passthrough' }
+    return {
+      kind: 'error',
+      resultText: `cd: the working directory could not be set to ${hostCwd}; the shell stays in ${currentCwd}`,
+    }
   }
 }

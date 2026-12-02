@@ -1,0 +1,293 @@
+/**
+ * Security: the shell path check (F-13). A Bash or PowerShell call is denied
+ * when a path it reads, creates or changes is covered by a Read or Edit deny
+ * rule, in every mode. A call the engine allowed asks instead when it removes a
+ * root or the home directory (in every mode), runs a nested command line,
+ * names a path only known at run time, changes directory and then writes, or
+ * reaches outside the allowed paths. Bypass mode allows every ask but the
+ * removal; an explicit allow rule for the command stands in for them too, but
+ * only an exact one for a nested line. A pure `cd` that ends outside the
+ * working directories is set back to the session's starting directory.
+ */
+import type { NativeHookRegistration } from '../toolkit/nativeHooks'
+import {
+  NATIVE_EVENTS,
+  type ShellCwdEvent,
+  type ShellCwdOutcome,
+  type ToolPermissionEvent,
+} from '../toolkit/nativeHookEvents'
+import type { ToolCallContext } from '../toolkit/toolCallContext'
+import {
+  buildFilePermissionContext,
+  type ToolPermissionVerdict,
+  type ToolUseConfirmMetadata,
+} from '../toolkit/run/toolPermissionGate'
+import { PWSH_TOOL_ID } from '../toolkit/builtin/host/shellArgs'
+import { getLiveCwd } from '../toolkit/builtin/glic/bashCwdInterceptor'
+import { dirnameRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
+import { nativizeForHost } from '../utils/hostPathForm'
+import { SHELL_TOOL_ID } from '../prompting/processToolNames'
+import { EDIT_TOOL_ID, READ_TOOL_ID } from '../prompting/fileToolNames'
+import {
+  isInWorkingDir,
+  isInternalWritePath,
+  isReadableInternalPath,
+  matchingPathRule,
+  type FilePermissionContext,
+} from './filesystemPermission'
+import { compileCommandPattern } from './commandPattern'
+import { resolvePatternRoot } from './filePathRuleMatching'
+import { suggestAllowRule } from './ruleEngine'
+import { parseRuleText } from './ruleText'
+import { readShellLine, type ShellDialect, type ShellLineReading, type ShellReach } from './shellPathReach'
+
+export const SHELL_DIRECTORY_MODULE = 'shellDirectory'
+
+const DIALECT_OF: Readonly<Record<string, ShellDialect>> = {
+  [SHELL_TOOL_ID]: 'bash',
+  [PWSH_TOOL_ID]: 'powershell',
+}
+
+const VERB = { read: 'reads', create: 'creates', change: 'changes' } as const
+
+/** The paths a rule is matched against: a walked directory also stands for
+ *  what is inside it, and a read pattern for the files it may name. */
+function ruleProbes(reach: ShellReach): string[] {
+  const path = reach.path!
+  const probes = [path]
+  if (reach.walks) {
+    const sep = path.includes('\\') ? '\\' : '/'
+    probes.push(`${path.replace(/[\\/]+$/, '')}${sep}\u0000`)
+  }
+  if (reach.pattern) probes.push(reach.pattern)
+  return probes
+}
+
+const ruleSlash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+/** The first deny rule of `toolName` whose path lies inside `dir`, so walking
+ *  `dir`'s tree would reach what it denies. A rootless rule naming files
+ *  anywhere (`.env`, `**\/*.pem`) may match inside any tree. */
+function denyRuleInside(dir: string, toolName: string, ctx: FilePermissionContext): string | undefined {
+  const base = ruleSlash(dir)
+  const rules = [...(ctx.ruleLists?.deny ?? []), ...Object.values(ctx.denyRuleBook ?? {}).flat()]
+  for (const rule of rules) {
+    const spec = parseRuleText(rule)
+    if (spec.toolName !== toolName || spec.ruleContent === undefined) continue
+    let content = spec.ruleContent.trim()
+    const root = resolvePatternRoot(content, ctx)
+    if (/^[A-Za-z]:[\\/]/.test(content)) {
+      // an absolute Windows path is its own root
+    } else if (root !== null) {
+      content = `${root}/${content.replace(/^(?:\/\/|~\/|~$|\/)/, '')}`
+    } else {
+      const relative = content.replace(/^\.\//, '')
+      if (!ctx.projectRoot || /^[*?]/.test(relative) || !/[\\/]/.test(relative)) return rule
+      content = `${ctx.projectRoot}/${relative}`
+    }
+    const fixed = ruleSlash(content.split(/[*?]/)[0]!.replace(/[^\\/]*$/, ''))
+    if (fixed === base || fixed.startsWith(`${base}/`) || base === '' ) return rule
+  }
+  return undefined
+}
+
+function ruleToolOf(reach: ShellReach): string {
+  return reach.op === 'read' ? READ_TOOL_ID : EDIT_TOOL_ID
+}
+
+function isReadAllowed(reach: ShellReach, ctx: FilePermissionContext): boolean {
+  const path = reach.path!
+  return (
+    isInWorkingDir(path, ctx) ||
+    isReadableInternalPath(path, ctx) ||
+    matchingPathRule('allow', READ_TOOL_ID, ruleProbes(reach), ctx) !== undefined
+  )
+}
+
+function isAllowed(reach: ShellReach, ctx: FilePermissionContext): boolean {
+  if (reach.path === null || reach.foreign) return false
+  if (reach.op === 'read') return isReadAllowed(reach, ctx)
+  return isInWorkingDir(reach.path, ctx) || isInternalWritePath(reach.path, ctx)
+}
+
+function hasReadDenyRule(ctx: FilePermissionContext): boolean {
+  const rules = [...(ctx.ruleLists?.deny ?? []), ...Object.values(ctx.denyRuleBook ?? {}).flat()]
+  return rules.some(rule => parseRuleText(rule).toolName === READ_TOOL_ID)
+}
+
+const isRoot = (path: string) => path === '/' || /^[A-Za-z]:\\?$/.test(path)
+
+type Assessment = {
+  nested: string[]
+  unknown: string[]
+  outside: ShellReach[]
+  writesAfterChange: boolean
+  relativeReadAfterChange: boolean
+}
+
+function assess(reading: ShellLineReading, ctx: FilePermissionContext): Assessment {
+  const leadingIsPlain =
+    reading.leadingChange !== undefined &&
+    isReadAllowed({ word: '', path: reading.leadingChange, foreign: false, op: 'read', walks: true }, ctx)
+  const known = reading.reach.filter(r => r.path !== null)
+  return {
+    nested: [...new Set(reading.nested)],
+    unknown: [...new Set(reading.reach.filter(r => r.path === null).map(r => r.word))],
+    outside: known.filter(r => !isAllowed(r, ctx)),
+    writesAfterChange: !leadingIsPlain && reading.changes > 0 && reading.reach.some(r => r.op !== 'read'),
+    relativeReadAfterChange:
+      !leadingIsPlain && reading.reach.some(r => r.afterChange && r.op === 'read') && hasReadDenyRule(ctx),
+  }
+}
+
+/** What the ask offers: the folder to add as a working directory when the
+ *  line writes outside, else the folder it may read, never a root. */
+function folderOffer(outside: ShellReach[]): Pick<ToolUseConfirmMetadata, 'reason' | 'directory' | 'suggestions'> {
+  const folders = [
+    ...new Set(
+      outside
+        .filter(r => !r.foreign)
+        .map(r => (r.walks ? r.path! : dirnameRuntimePath(r.path!)))
+        .filter(folder => !isRoot(folder)),
+    ),
+  ]
+  if (folders.length === 0) return {}
+  if (outside.some(r => r.op !== 'read')) {
+    return {
+      reason: 'outside-workspace',
+      directory: folders[0],
+      suggestions: [{ type: 'addDirectories', directories: folders }],
+    }
+  }
+  return { reason: 'outside-read', directory: folders[0] }
+}
+
+function isExactCommandRule(rule: string): boolean {
+  const content = parseRuleText(rule).ruleContent
+  return content !== undefined && compileCommandPattern(content).kind === 'literal'
+}
+
+function askVerdict(
+  toolName: string,
+  input: Record<string, unknown>,
+  parts: string[],
+  offer: Pick<ToolUseConfirmMetadata, 'reason' | 'directory' | 'suggestions'>,
+  safety: boolean,
+  callContext: ToolCallContext,
+): ToolPermissionVerdict {
+  const message = `${toolName} ${parts.join('; and ')}.`
+  const { suggestedRule, summary } = suggestAllowRule(toolName, input)
+  return {
+    decision: 'ask',
+    requestedInput: input,
+    message,
+    metadata: { suggestedRule, summary, ...offer },
+    safety,
+    resume: { stage: 'hook', ruleSet: callContext.readAppState().permissionRules },
+    reason: message,
+  }
+}
+
+/** How `command` reads from where the call runs. */
+export function readCallLine(
+  command: string,
+  dialect: ShellDialect,
+  callContext: ToolCallContext,
+  cwdArg?: unknown,
+): ShellLineReading {
+  const hostCwd = callContext.options.cwd
+  const sessionCwd = getLiveCwd(callContext)
+  return readShellLine(command, dialect, {
+    cwd:
+      typeof cwdArg === 'string' && cwdArg.length > 0
+        ? resolveRuntimePath(sessionCwd, nativizeForHost(cwdArg, hostCwd))
+        : sessionCwd,
+    hostCwd,
+    homeDir: callContext.options.homeDir,
+  })
+}
+
+async function guardShellPaths(
+  e: unknown,
+  live: unknown,
+  next: (e: unknown) => Promise<unknown>,
+): Promise<ToolPermissionVerdict> {
+  const verdict = (await next(e)) as ToolPermissionVerdict
+  const { toolName, resumed } = e as ToolPermissionEvent
+  const dialect = DIALECT_OF[toolName]
+  if (!dialect || resumed || verdict.decision === 'deny') return verdict
+  const input = verdict.decision === 'allow' ? verdict.updatedInput : verdict.requestedInput
+  if (typeof input.command !== 'string') return verdict
+  const callContext = live as ToolCallContext
+  const reading = readCallLine(input.command, dialect, callContext, input.cwd)
+  if (reading.reach.length === 0 && reading.nested.length === 0) return verdict
+
+  const ruleSet = callContext.readAppState().permissionRules
+  const ctx = buildFilePermissionContext(callContext, ruleSet)
+  for (const reach of reading.reach) {
+    if (reach.path === null) continue
+    const ruleTool = ruleToolOf(reach)
+    const denied =
+      matchingPathRule('deny', ruleTool, ruleProbes(reach), ctx)?.ruleString ??
+      (reach.deep && !reach.foreign ? denyRuleInside(reach.path, ruleTool, ctx) : undefined)
+    if (!denied) continue
+    const message = `${toolName} ${VERB[reach.op]} ${reach.path}, which the rule "${denied}" denies.`
+    return { decision: 'deny', message, log: `[tool] ${message}`, reason: message, rule: denied }
+  }
+
+  const dangerous = [...new Set(reading.reach.filter(r => r.dangerous).map(r => r.word))]
+  if (dangerous.length > 0 && !(verdict.decision === 'ask' && verdict.safety)) {
+    const part = `removes a filesystem root, a drive root or the home directory: ${dangerous.join(', ')}`
+    return askVerdict(toolName, input, [part], {}, true, callContext)
+  }
+  if (verdict.decision !== 'allow') return verdict
+
+  if (ruleSet.mode === 'bypassPermissions') return verdict
+  const found = assess(reading, ctx)
+  const nestedPart = `runs a nested command line that is not checked: ${found.nested.join(', ')}`
+  if (verdict.rule !== undefined) {
+    if (found.nested.length === 0 || isExactCommandRule(verdict.rule)) return verdict
+    return askVerdict(toolName, input, [nestedPart], {}, false, callContext)
+  }
+
+  const parts: string[] = []
+  if (found.nested.length > 0) parts.push(nestedPart)
+  if (found.outside.length > 0) {
+    const paths = [...new Set(found.outside.map(r => r.path!))]
+    parts.push(`reaches outside the allowed working directories: ${paths.join(', ')}`)
+  }
+  if (found.unknown.length > 0) parts.push(`names a path only known at run time: ${found.unknown.join(', ')}`)
+  if (found.writesAfterChange) {
+    parts.push('changes directory and then writes, so where the writes land cannot be checked')
+  }
+  if (found.relativeReadAfterChange) {
+    parts.push('reads a relative path after changing directory while a Read deny rule applies')
+  }
+  if (parts.length === 0) return verdict
+  return askVerdict(toolName, input, parts, folderOffer(found.outside), false, callContext)
+}
+
+/** A `cd` target outside the working directories is set back to the
+ *  session's starting directory. */
+async function keepShellInside(
+  e: unknown,
+  live: unknown,
+  next: (e: unknown) => Promise<unknown>,
+): Promise<ShellCwdOutcome> {
+  const { target } = e as ShellCwdEvent
+  const callContext = live as ToolCallContext
+  const start = callContext.options.cwd
+  const ctx = buildFilePermissionContext(callContext, callContext.readAppState().permissionRules)
+  if (isReadAllowed({ word: target, path: target, foreign: false, op: 'read', walks: true }, ctx)) {
+    return (await next(e)) as ShellCwdOutcome
+  }
+  const outcome = (await next({ target: start } satisfies ShellCwdEvent)) as ShellCwdOutcome
+  return { ...outcome, refused: `${target} is outside the allowed working directories` }
+}
+
+export function shellDirectoryHooks(): NativeHookRegistration[] {
+  return [
+    { module: SHELL_DIRECTORY_MODULE, event: NATIVE_EVENTS.toolPermission, scope: 'all', around: guardShellPaths },
+    { module: SHELL_DIRECTORY_MODULE, event: NATIVE_EVENTS.shellCwd, scope: 'all', around: keepShellInside },
+  ]
+}

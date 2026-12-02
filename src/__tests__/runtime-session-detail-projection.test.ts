@@ -58,6 +58,7 @@ function fullSnapshot(): Record<string, unknown> {
         directory: 'C:/other',
         suggestions: [{ type: 'setMode', mode: `${LEAK}-suggestion` }],
       },
+      call4: { toolName: 'Bash', summary: `${LEAK}-summary`, reason: 'outside-read', directory: 'C:/notes' },
     },
     pendingPlanApproval: {
       call2: { toolName: 'ExitPlanMode', planText: `${LEAK}-plan`, planFilePath: `${LEAK}-plan-path`, restoreMode: 'default' },
@@ -99,7 +100,10 @@ const CONSENTED = {
   currentProviderId: 'provider-a',
   activeModelId: 'model-a',
   currentThinkingTier: 'high',
-  pendingPermissions: { call1: { toolName: 'Bash', reason: 'outside-workspace', directory: 'C:/other' } },
+  pendingPermissions: {
+    call1: { toolName: 'Bash', reason: 'outside-workspace', directory: 'C:/other' },
+    call4: { toolName: 'Bash', reason: 'outside-read', directory: 'C:/notes' },
+  },
   pendingPlanApproval: { call2: { toolName: 'ExitPlanMode' } },
   pendingUserInteraction: { call3: { toolName: 'AskUserQuestion' } },
   approvalQueue: [

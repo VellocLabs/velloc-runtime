@@ -55,7 +55,7 @@ function mapEntries<T>(value: unknown, pick: (entry: Record<string, unknown>) =>
 const toolNameOnly = (entry: Record<string, unknown>) =>
   typeof entry.toolName === 'string' ? { toolName: entry.toolName } : null
 
-const PERMISSION_REASONS: ReadonlySet<unknown> = new Set(['sensitive-path', 'outside-workspace', 'suspicious-path'])
+const PERMISSION_REASONS: ReadonlySet<unknown> = new Set(['sensitive-path', 'outside-workspace', 'outside-read', 'suspicious-path'])
 
 /**
  * Security: the consented subset of a session snapshot. Queued and injected text, plan text, the

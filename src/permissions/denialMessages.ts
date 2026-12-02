@@ -21,7 +21,11 @@ export const REFUSAL_NEXT_STEP_HINT =
  * on a dialog nobody can answer.
  */
 export function autoRejectMessage(toolName: string): string {
-  return `Permission to use ${toolName} has been denied. ${REFUSAL_NEXT_STEP_HINT}`
+  return (
+    `Permission to use ${toolName} has been denied. This call needed the user's approval, ` +
+    `but no approval prompt can be shown here, so it did not run. Do not retry it; ` +
+    `tell the user what you were trying to do and that it needs their approval. ${REFUSAL_NEXT_STEP_HINT}`
+  )
 }
 
 /** `dontAsk` mode converts every would-be prompt into a denial. */

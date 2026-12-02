@@ -1220,6 +1220,7 @@ export const es: Messages = {
   'permission.allowOnce': 'Permitir una vez',
   'permission.alwaysAllow': 'Permitir siempre',
   'permission.allowFolder': 'Permitir esta carpeta',
+  'permission.allowReadFolder': 'Permitir leer esta carpeta',
   'permission.feedbackPlaceholder':
     'Opcional: indique al modelo qué debería hacer de otra manera…',
 

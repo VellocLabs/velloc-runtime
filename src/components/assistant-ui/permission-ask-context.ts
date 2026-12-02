@@ -10,6 +10,7 @@ export type ApprovalPick =
   | 'allow-once'
   | 'allow-always'
   | 'allow-folder'
+  | 'allow-read-folder'
 
 export type PermissionAskEntry = {
   toolCallId: string
@@ -29,6 +30,9 @@ export type PermissionAskContextValue = {
   /** Whether the "Allow this folder" affordance applies (outside-workspace
    *  ask + a directory + an applyPermissionUpdate handler). */
   canAllowFolder?: boolean
+  /** Whether "Allow reading this folder" applies (an outside-read ask with a
+   *  directory). */
+  canAllowReadFolder?: boolean
 }
 
 export const PermissionAskContext = createContext<PermissionAskContextValue>({})

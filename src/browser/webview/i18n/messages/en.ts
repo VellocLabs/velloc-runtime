@@ -1254,6 +1254,7 @@ export const en = {
   'permission.allowOnce': 'Allow once',
   'permission.alwaysAllow': 'Always allow',
   'permission.allowFolder': 'Allow this folder',
+  'permission.allowReadFolder': 'Allow reading this folder',
   'permission.feedbackPlaceholder': 'Optional: tell the model what to do differently…',
 
   // ── Plan-approval banner (plan-mode handshake) ─────────────────────────
