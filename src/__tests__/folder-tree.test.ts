@@ -90,7 +90,7 @@ describe('readFolderTree', () => {
     expect(tree.lines).toHaveLength(FOLDER_TREE_MAX_ENTRIES)
     expect(tree.truncated).toBe(true)
     const { fs: gone } = fakeFs({}, '/elsewhere')
-    expect(await readFolderTree(gone, '/missing')).toEqual({ lines: [], truncated: false, rootUnread: true })
+    expect(await readFolderTree(gone, '/missing')).toEqual({ lines: [], truncated: false })
   })
 
   it('asks mayEnter before listing each folder: a refused one is named, never read', async () => {
@@ -193,21 +193,63 @@ describe('collectFolderTreeAttachments', () => {
     expect(r.recorded()).toBeUndefined()
   })
 
-  it('a root that cannot be listed: no row, and the next turn reads again', async () => {
-    const r = rig({ tree: { 'a.ts': null } })
-    const working = (r.context.options as { fsOperations: unknown }).fsOperations
+  for (const [name, failing] of [
+    ['the root', '/repo'],
+    ['a folder below the root', '/repo/src'],
+  ] as const) {
+    it(`a listing of ${name} that gets no answer: no row, nothing recorded, and the next turn reads again`, async () => {
+      const r = rig({ tree: { src: { 'a.ts': null } } })
+      const working = (r.context.options as { fsOperations: { readdir: (path: string) => Promise<unknown> } })
+        .fsOperations
+      ;(r.context.options as { fsOperations: unknown }).fsOperations = {
+        readdir: async (path: string) => {
+          if (path === failing) throw Object.assign(new Error('no answer'), { bridgeCode: 'bridge_timeout' })
+          return working.readdir(path)
+        },
+      }
+      expect(await collectFolderTreeAttachments(r.context)).toEqual([])
+      expect(r.recorded()).toBeUndefined()
+
+      ;(r.context.options as { fsOperations: unknown }).fsOperations = working
+      expect(await collectFolderTreeAttachments(r.context)).toEqual([
+        { type: 'folder_tree', lines: ['src/', '  a.ts'], truncated: false },
+      ])
+    })
+  }
+
+  it('a folder below the root that cannot be listed is named and skipped, and the read is recorded', async () => {
+    const r = rig({ tree: { src: { 'a.ts': null }, 'b.ts': null } })
+    const working = (r.context.options as { fsOperations: { readdir: (path: string) => Promise<unknown> } })
+      .fsOperations
     ;(r.context.options as { fsOperations: unknown }).fsOperations = {
-      readdir: async () => {
-        throw new Error('port replaced')
+      readdir: async (path: string) => {
+        if (path === '/repo/src') throw Object.assign(new Error('EACCES: denied'), { code: 'EACCES' })
+        return working.readdir(path)
       },
     }
-    expect(await collectFolderTreeAttachments(r.context)).toEqual([])
-    expect(r.recorded()).toBeUndefined()
-
-    ;(r.context.options as { fsOperations: unknown }).fsOperations = working
     expect(await collectFolderTreeAttachments(r.context)).toEqual([
-      { type: 'folder_tree', lines: ['a.ts'], truncated: false },
+      { type: 'folder_tree', lines: ['src/', 'b.ts'], truncated: false },
     ])
+    expect(r.recorded()).toBe(true)
+  })
+
+  it('a listing that answers after the turn was stopped records nothing', async () => {
+    const r = rig({ tree: { 'a.ts': null } })
+    let answer: (entries: unknown[]) => void = () => {}
+    ;(r.context.options as { fsOperations: unknown }).fsOperations = {
+      readdir: () =>
+        new Promise(resolve => {
+          answer = resolve
+        }),
+    }
+    const stop = new AbortController()
+    ;(r.context as { cancelSource?: unknown }).cancelSource = stop
+    const pending = collectFolderTreeAttachments(r.context)
+    stop.abort()
+    expect(await pending).toEqual([])
+    answer([{ name: 'a.ts', isDirectory: () => false, isSymbolicLink: () => false }])
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(r.recorded()).toBeUndefined()
   })
 
   it('an empty folder: no row, the read still recorded', async () => {

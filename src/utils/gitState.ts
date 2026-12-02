@@ -79,6 +79,8 @@ export function parseGitStatus(stdout: string, stderr = ''): GitState | undefine
 
 /** The folder's git state over the host shell, or `undefined` when no shell
  *  tool answered (a host still coming up, or none installed). */
+const NO_ANSWER_CODES = new Set(['bridge_timeout', 'transport_disposed', 'bridge_transport_error', 'host_unavailable'])
+
 export async function readGitState(
   callTool: BranchToolCaller,
   folder: string | undefined,
@@ -113,6 +115,9 @@ export async function readGitState(
       // a host error carrying the streams; one without them is a shell that
       // is not on the host, so the next is tried.
       const streams = error instanceof HostToolError ? readShellStreams(error.params) : undefined
+      // A call the host never answered is not a missing shell: no other
+      // shell is started beside it.
+      if (error instanceof HostToolError && NO_ANSWER_CODES.has(error.code)) return undefined
       // A command the host ended at its limit never answered: what it had
       // printed by then says nothing about the folder.
       if (streams && (error as HostToolError).params?.timed_out === true) return undefined

@@ -84,6 +84,14 @@ describe('DirectPortBridgeTransport — model timeout override + orphan logging'
     expect(__test_only_getRouteTimeoutMs(makeRoute('network', 'httpGet'), 30_000)).toBe(70_000)
   })
 
+  it('waits on a host shell route for the limit the host ends the command at, plus grace', () => {
+    expect(__test_only_getRouteTimeoutMs(makeRoute('exec', 'bash'), 30_000, { command: 'c' })).toBe(130_000)
+    expect(__test_only_getRouteTimeoutMs(makeRoute('exec', 'powerShell'), 30_000, { command: 'c', timeout: 45_000 })).toBe(55_000)
+    expect(__test_only_getRouteTimeoutMs(makeRoute('exec', 'bash'), 30_000, { command: 'c', timeout: 0 })).toBe(130_000)
+    expect(__test_only_getRouteTimeoutMs(makeRoute('exec', 'bash'), 30_000, { command: 'c', timeout: 9_000_000 })).toBe(610_000)
+    expect(__test_only_getRouteTimeoutMs(makeRoute('exec', 'listShells'), 30_000)).toBe(30_000)
+  })
+
   it('leaves non-model routes on the default timeout', () => {
     expect(__test_only_getRouteTimeoutMs(makeRoute('fs', 'cwd'), 30_000)).toBe(30_000)
     // browser keeps its own 185s override.

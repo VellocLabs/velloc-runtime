@@ -92,6 +92,10 @@ describe('readGitState', () => {
     expect(await readGitState(noBash.callTool, '/w')).toMatchObject({ repository: true, branch: 'main' })
     const silent = shell({})
     expect(await readGitState(silent.callTool, '/w')).toBeUndefined()
+    // A call the host never answered is no answer, and no second shell is started.
+    const unanswered = shell({ Bash: new HostToolError('bridge_timeout', 'no answer', undefined), PowerShell: { stdout: '## main' } })
+    expect(await readGitState(unanswered.callTool, '/w')).toBeUndefined()
+    expect(unanswered.calls.map(call => call.name)).toEqual(['Bash'])
     // A command the host ended at its limit is no answer, whatever it had printed.
     const ended = async () => {
       throw new HostToolError('bash_timeout', 'timed out', {

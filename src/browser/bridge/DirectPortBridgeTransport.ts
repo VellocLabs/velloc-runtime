@@ -235,6 +235,13 @@ const PAYLOAD_DEADLINE_ROUTES: ReadonlySet<string> = new Set(['network.httpGet',
 const NATIVE_HTTP_DEFAULT_TIMEOUT_MS = 60_000
 const NATIVE_DEADLINE_GRACE_MS = 10_000
 
+// The host shell routes: the host ends a command at the request's own
+// `timeout` (its default and its ceiling below), so the transport waits that
+// long + the grace and the host's typed answer, with the streams, always wins.
+const HOST_SHELL_ROUTES: ReadonlySet<string> = new Set(['exec.bash', 'exec.powerShell'])
+const HOST_SHELL_DEFAULT_TIMEOUT_MS = 120_000
+const HOST_SHELL_MAX_TIMEOUT_MS = 600_000
+
 function getRouteTimeoutMs<
   C extends BrowserBridgeCapability,
   A extends BrowserBridgeAction<C>,
@@ -249,6 +256,13 @@ function getRouteTimeoutMs<
     const native = typeof asked === 'number' && Number.isFinite(asked) && asked > 0
       ? asked
       : NATIVE_HTTP_DEFAULT_TIMEOUT_MS
+    return native + NATIVE_DEADLINE_GRACE_MS
+  }
+  if (HOST_SHELL_ROUTES.has(actionKey)) {
+    const asked = isRecord(payload) ? payload.timeout : undefined
+    const native = typeof asked === 'number' && Number.isFinite(asked) && asked > 0
+      ? Math.min(asked, HOST_SHELL_MAX_TIMEOUT_MS)
+      : HOST_SHELL_DEFAULT_TIMEOUT_MS
     return native + NATIVE_DEADLINE_GRACE_MS
   }
   const actionOverride =

@@ -1133,7 +1133,7 @@ export async function collectFolderTreeAttachments(
     ? async (path: string) => (await assertUntrustedReadAllowed(path, context, fs)).ok
     : undefined
   const waited = await untilCut(readFolderTree(fs, folder, { mayEnter }), context.cancelSource?.signal)
-  if (waited.outcome !== 'value' || waited.value.rootUnread) return []
+  if (waited.outcome !== 'value' || waited.value.unanswered) return []
   updateAttachmentState(context, previous => ({ ...previous, folderTreeRead: true }))
   if (waited.value.lines.length === 0) return []
   return [{ type: 'folder_tree', lines: waited.value.lines, truncated: waited.value.truncated }]

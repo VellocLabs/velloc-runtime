@@ -6,6 +6,7 @@
  * instead. Read over the runtime fs; a folder that cannot be listed, or that
  * `mayEnter` refuses (asked for each, the root too), is named but never read.
  */
+import { classifySettingsReadError } from '../settings/settingsReadFailure'
 
 export const GIT_FOLDER = '.git'
 export const REPOSITORY_MARK = ' (git repository)'
@@ -46,7 +47,10 @@ export type FolderTree = {
   lines: string[]
   truncated: boolean
   /** The root itself could not be listed: nothing is known about the folder. */
-  rootUnread?: true
+  /** A folder's listing got no answer (no host port, a replaced port, a
+   *  request that ran out): the tree is not the folder's, only what was
+   *  heard of it. */
+  unanswered?: true
 }
 
 function joinFolder(parent: string, name: string): string {
@@ -68,7 +72,7 @@ export async function readFolderTree(
   const lines: string[] = []
   let truncated = false
 
-  let rootUnread = false
+  let unanswered = false
 
   /** Lists `folder` at `depth`; answers whether it holds a `.git` entry. */
   const walk = async (folder: string, depth: number): Promise<boolean> => {
@@ -76,8 +80,10 @@ export async function readFolderTree(
     try {
       if (limits.mayEnter && !(await limits.mayEnter(folder))) return false
       entries = await fs.readdir(folder)
-    } catch {
-      if (depth === 0) rootUnread = true
+    } catch (error) {
+      // A folder that cannot be listed is named and skipped; one that was
+      // never answered for says nothing about the folder.
+      if (classifySettingsReadError(error).class === 'transient') unanswered = true
       return false
     }
     const repository = entries.some(entry => entry.name === GIT_FOLDER)
@@ -108,5 +114,5 @@ export async function readFolderTree(
   }
 
   await walk(root, 0)
-  return { lines, truncated, ...(rootUnread ? { rootUnread: true as const } : {}) }
+  return { lines, truncated, ...(unanswered ? { unanswered: true as const } : {}) }
 }
