@@ -24,6 +24,8 @@ export type CommandShape = {
   enter?: Word | 'home' | 'previous'
   /** The interpreter and flag of a nested command line it runs. */
   nested?: string
+  /** The command creates, changes or removes the paths it names, even when it names none here. */
+  writes?: true
 }
 
 export const CURRENT_DIR: Word = { kind: 'word', text: '.', literal: true }
@@ -288,7 +290,7 @@ function bashShape(words: Word[]): CommandShape | null {
     case 'git':
       return gitShape(args)
     case 'mkdir':
-      return { operands: splitArgs(args, ['-m', '--mode', '--context']).positional.map(operand('create', false)) }
+      return { operands: splitArgs(args, ['-m', '--mode', '--context']).positional.map(operand('create', false)), writes: true }
     case 'touch': {
       const split = splitArgs(args, ['-d', '-t', '-r', '--date', '--reference'])
       return {
@@ -296,19 +298,21 @@ function bashShape(words: Word[]): CommandShape | null {
           ...valuesOf(split, '-r', '--reference').map(operand('read', false)),
           ...split.positional.map(operand('create', false)),
         ],
+        writes: true,
       }
     }
     case 'rm':
     case 'rmdir':
       return {
         operands: splitArgs(args, []).positional.map(word => ({ word, op: 'change' as const, walks: false, removes: true as const })),
+        writes: true,
       }
     case 'cp':
-      return copyShape(args, false)
+      return { ...copyShape(args, false), writes: true }
     case 'mv':
-      return copyShape(args, true)
+      return { ...copyShape(args, true), writes: true }
     case 'tee':
-      return { operands: splitArgs(args, []).positional.map(operand('change', false)) }
+      return { operands: splitArgs(args, []).positional.map(operand('change', false)), writes: true }
   }
   return nestedShape(name, args)
 }

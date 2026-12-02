@@ -168,6 +168,7 @@ const HOME_EXPANSION = /^(?:\$HOME|\$\{HOME\}|\$env:USERPROFILE|\$env:HOME|~)(?:
 
 function isDangerousRemoval(word: Word, base: string | null, walk: Walk): boolean {
   if (HOME_EXPANSION.test(word.text)) return true
+  if (word.leadingVariable === 'HOME' && /^(?:[\\/]\.?\*?)?[\\/]?$/.test(word.text)) return true
   if (word.expanded) return false
   let text = word.text.replace(/[\\/]+$/, '') || word.text.slice(0, 1)
   if (text === '*' || text === '.*') text = '.'
@@ -271,7 +272,7 @@ function walkLine(command: string, startCwd: string | null, changedAtStart: bool
     const words = walk.dialect === 'bash' ? commandWords(simple.words) : powershellWords(simple.words)
     const shape = words ? commandShape(words, walk.dialect) : null
     if (!shape) return
-    if (effect.unknownInput && shape.operands.some(o => o.op !== 'read')) {
+    if (effect.unknownInput && (shape.writes || shape.operands.some(o => o.op !== 'read'))) {
       walk.out.reach.push({ word: 'xargs', path: null, foreign: false, op: 'change', walks: false })
     }
     if (at !== cwd) {

@@ -24,6 +24,9 @@ export type Word = {
   /** The word carries a variable, a substitution or a script block — its
    *  value is only known at run time. A word that is only a glob lacks it. */
   expanded?: true
+  /** Bash: the name of an unquoted variable the word starts with (`$HOME/x`
+   *  → `HOME`); its value is not in `text`. */
+  leadingVariable?: string
 }
 export type Op = { kind: 'op'; text: string }
 export type Redirect = { kind: 'redirect'; op: string }
@@ -68,6 +71,7 @@ export function tokenizeBash(command: string): Tokenized {
   let hasWord = false
   let literal = true
   let expanded = false
+  let leadingVariable: string | undefined
   let pendingHeredocs: Array<{ delimiter: string; stripTabs: boolean }> = []
   let expectHeredocDelimiter: boolean | 'strip' = false
 
@@ -77,12 +81,19 @@ export function tokenizeBash(command: string): Tokenized {
       pendingHeredocs.push({ delimiter: buf, stripTabs: expectHeredocDelimiter === 'strip' })
       expectHeredocDelimiter = false
     } else {
-      tokens.push({ kind: 'word', text: buf, literal, ...(expanded ? { expanded: true } : {}) })
+      tokens.push({
+        kind: 'word',
+        text: buf,
+        literal,
+        ...(expanded ? { expanded: true } : {}),
+        ...(leadingVariable !== undefined ? { leadingVariable } : {}),
+      })
     }
     buf = ''
     hasWord = false
     literal = true
     expanded = false
+    leadingVariable = undefined
   }
   const skipHeredocBodies = (from: number): number => {
     let i = from
@@ -177,6 +188,7 @@ export function tokenizeBash(command: string): Tokenized {
       continue
     }
     if (ch === '$') {
+      const first = !hasWord
       hasWord = true
       literal = false
       expanded = true
@@ -188,11 +200,18 @@ export function tokenizeBash(command: string): Tokenized {
       }
       if (next === '{') {
         const close = command.indexOf('}', i)
+        if (first && close !== -1 && /^[A-Za-z_][A-Za-z0-9_]*$/.test(command.slice(i + 2, close))) {
+          leadingVariable = command.slice(i + 2, close)
+        }
         i = close === -1 ? command.length : close + 1
         continue
       }
+      const nameStart = i + 1
       i++
       while (i < command.length && /[A-Za-z0-9_@#?!*$-]/.test(command[i]!)) i++
+      if (first && /^[A-Za-z_][A-Za-z0-9_]*$/.test(command.slice(nameStart, i))) {
+        leadingVariable = command.slice(nameStart, i)
+      }
       continue
     }
     if (ch === '`') {
