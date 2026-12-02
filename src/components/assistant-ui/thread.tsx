@@ -76,6 +76,7 @@ import { TRANSCRIPT_MESSAGE_COMPONENTS } from './transcript-rows';
 import {
   NewMessagesDividerProvider,
   NewMessagesJumpButton,
+  pendingNewMessages,
   revealNewMessagesDivider,
   useNewMessagesMarker,
   type NewMessagesMarker,
@@ -211,7 +212,9 @@ export const Thread: FC<{
   // Empty (no messages) → render the per-type welcome page in the viewport.
   const isEmpty = useAssistantState((s) => s.thread.isEmpty);
   const newMessages = useNewMessagesMarker(sessionId);
-  const [newMessagesBelow, setNewMessagesBelow] = useState(false);
+  // The pill stays until pressed once for this divider.
+  const [jumpedDividerId, setJumpedDividerId] = useState<string | null>(null);
+  const shownNewMessages = pendingNewMessages(newMessages, jumpedDividerId);
 
   // Per-session pending-questions counter. MultiSessionShell keeps several
   // sessions mounted at once (inactive ones hidden, not unmounted), so a
@@ -617,7 +620,6 @@ export const Thread: FC<{
           <ModPlacedProvider sessionId={sessionId ?? ""}>
             <NewMessagesDividerProvider
               dividerId={newMessages?.dividerId ?? null}
-              onBelowChange={setNewMessagesBelow}
             >
               <VirtualizedThreadMessages
                 viewportRef={viewportRef}
@@ -662,7 +664,8 @@ export const Thread: FC<{
             onLockToBottom={() => setLockToBottomEnabled(true)}
             canCollapseAll={!isEmpty}
             onCollapseAll={handleCollapseAll}
-            newMessages={newMessagesBelow ? newMessages : null}
+            newMessages={shownNewMessages}
+            onNewMessagesJumped={setJumpedDividerId}
           />
           {/* The session's saved "next message" (a submit made while the agent
               was busy). Right-aligned, sized to its text (capped at 40% of the
@@ -734,8 +737,9 @@ const ThreadLockToBottom: FC<{
   onLockToBottom: () => void;
   canCollapseAll: boolean;
   onCollapseAll: () => void;
-  /** Set while the unseen messages' divider is below the view. */
+  /** Set until the person has jumped to this divider. */
   newMessages: NewMessagesMarker | null;
+  onNewMessagesJumped: (dividerId: string) => void;
 }> = ({
   sessionId,
   lockToBottomRef,
@@ -745,6 +749,7 @@ const ThreadLockToBottom: FC<{
   canCollapseAll,
   onCollapseAll,
   newMessages,
+  onNewMessagesJumped,
 }) => {
   const t = useT();
   const isAtBottom = useThreadViewport((s) => s.isAtBottom);
@@ -765,18 +770,21 @@ const ThreadLockToBottom: FC<{
   });
   const buttonClassName =
     "absolute -top-12 z-10 self-center rounded-full p-4 dark:border-border dark:bg-background dark:hover:surface-highlight";
-  // Unseen messages start below the view: the button jumps to their divider.
+  // Unseen messages: the button jumps to their divider, then returns to normal.
   if (newMessages) {
     return (
       <NewMessagesJumpButton
         count={newMessages.count}
         icon={
-          mode === "run" ? (
+          runRow !== null ? (
             <SessionStatusIcon status={runStatus ?? "thinking"} className="size-4" decorative />
           ) : undefined
         }
         className="absolute -top-12 z-10 self-center"
-        onJump={() => revealNewMessagesDivider(viewportRef.current)}
+        onJump={() => {
+          revealNewMessagesDivider(viewportRef.current);
+          onNewMessagesJumped(newMessages.dividerId);
+        }}
       />
     );
   }

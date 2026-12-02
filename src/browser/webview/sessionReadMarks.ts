@@ -98,7 +98,14 @@ export class SessionReadTracker {
   private unread: ReadonlySet<string> = new Set()
 }
 
-type TranscriptRow = { createdAt?: Date; metadata?: { custom?: Record<string, unknown> } }
+type TranscriptRow = { role?: string; createdAt?: Date; metadata?: { custom?: Record<string, unknown> } }
+
+/** A message the person wrote here: a user row, unless a mod sent it not as the person. */
+function isOwnMessage(row: TranscriptRow | undefined): boolean {
+  if (row?.role !== 'user') return false
+  const pluginPrompt = row.metadata?.custom?.pluginPrompt as { asUser?: boolean } | undefined
+  return pluginPrompt === undefined || pluginPrompt.asUser === true
+}
 
 /**
  * The transcript time of a row read from the transcript (it carries a line
@@ -116,14 +123,17 @@ function transcriptTimeOf(row: TranscriptRow | undefined): number | undefined {
  * -1 when none is. Scans from the end, as the new rows are the tail, and
  * stops at the first row stamped at or before `since`. Rows with no
  * transcript time are passed over: the divider goes before a stamped row.
+ * The person's own messages are never unseen: the divider goes before the
+ * first newer row that is not one.
  */
 export function firstMessageAfter(messages: readonly TranscriptRow[], since: number): number {
   let first = -1
   for (let index = messages.length - 1; index >= 0; index--) {
-    const at = transcriptTimeOf(messages[index])
+    const row = messages[index]
+    const at = transcriptTimeOf(row)
     if (at === undefined) continue
     if (at <= since) break
-    first = index
+    if (!isOwnMessage(row)) first = index
   }
   return first
 }

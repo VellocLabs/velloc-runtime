@@ -118,6 +118,25 @@ describe('firstMessageAfter', () => {
     expect(firstMessageAfter([], 0)).toBe(-1)
   })
 
+  it("puts the divider after the person's own messages", () => {
+    // Sent just before leaving: stamped after the mark, but already seen.
+    const user = (ms: number) => ({ ...at(ms), role: 'user' })
+    const reply = (ms: number) => ({ ...at(ms), role: 'assistant' })
+    expect(firstMessageAfter([reply(10), user(25), reply(30), reply(40)], 20)).toBe(2)
+    expect(firstMessageAfter([reply(10), user(25)], 20)).toBe(-1)
+  })
+
+  it('counts a mod-sent prompt as unseen unless sent as the person', () => {
+    const modPrompt = (ms: number, asUser?: true) => ({
+      role: 'user',
+      createdAt: new Date(ms),
+      metadata: { custom: { lineFrom: 1, lineTo: 1, pluginPrompt: { plugin: 'm', ...(asUser ? { asUser } : {}) } } },
+    })
+    const reply = (ms: number) => ({ ...at(ms), role: 'assistant' })
+    expect(firstMessageAfter([reply(10), modPrompt(25), reply(30)], 20)).toBe(1)
+    expect(firstMessageAfter([reply(10), modPrompt(25, true), reply(30)], 20)).toBe(2)
+  })
+
   it('passes over rows with no transcript entry, whose time is the client clock', () => {
     // A synthetic row stamped "now" among old rows does not pull the divider up.
     expect(firstMessageAfter([at(10), synthetic(99), at(20), at(30)], 20)).toBe(3)

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, type FC, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type FC, type ReactNode } from "react";
 import { useAssistantState } from "@assistant-ui/react";
 import { ArrowDownIcon } from "lucide-react";
 import { useT } from "@/browser/webview/i18n";
@@ -8,32 +8,23 @@ import { cn } from "@/lib/utils";
 /**
  * The "New" marker of a session opened with text this client had not seen
  * (F-17): a divider before the first unseen message, and a jump control while
- * that divider is below the viewport.
+ * the person has not used it yet.
  */
 
 export type NewMessagesMarker = { dividerId: string; index: number; count: number };
 
-type DividerSlot = {
-  /** The first unseen message's id, read by each message slot. */
-  dividerId: string | null;
-  /** The divider reports whether it sits below the viewport's visible area. */
-  onBelowChange: (below: boolean) => void;
-};
-
-const NO_DIVIDER: DividerSlot = { dividerId: null, onBelowChange: () => {} };
-const NewMessagesDividerContext = createContext<DividerSlot>(NO_DIVIDER);
+/** The first unseen message's id, read by each message slot. */
+const NewMessagesDividerContext = createContext<string | null>(null);
 
 export const NewMessagesDividerProvider: FC<{
   dividerId: string | null;
-  onBelowChange: (below: boolean) => void;
   children: ReactNode;
-}> = ({ dividerId, onBelowChange, children }) => {
-  const value = useMemo(() => ({ dividerId, onBelowChange }), [dividerId, onBelowChange]);
-  return <NewMessagesDividerContext.Provider value={value}>{children}</NewMessagesDividerContext.Provider>;
-};
+}> = ({ dividerId, children }) => (
+  <NewMessagesDividerContext.Provider value={dividerId}>{children}</NewMessagesDividerContext.Provider>
+);
 
 export function useNewMessagesDividerId(): string | null {
-  return useContext(NewMessagesDividerContext).dividerId;
+  return useContext(NewMessagesDividerContext);
 }
 
 /** Where the open session's unseen messages start, and how many there are. */
@@ -52,8 +43,15 @@ export function useNewMessagesMarker(sessionId: string | undefined): NewMessages
   );
 }
 
+/** The marker while its pill is shown: until the person jumps to that divider. */
+export function pendingNewMessages(
+  marker: NewMessagesMarker | null,
+  jumpedDividerId: string | null,
+): NewMessagesMarker | null {
+  return marker && marker.dividerId !== jumpedDividerId ? marker : null;
+}
+
 const DIVIDER_SELECTOR = '[data-slot="new-messages-divider"]';
-const VIEWPORT_SELECTOR = ".aui-thread-viewport";
 
 /** Scroll the divider to the top of the viewport. */
 export function revealNewMessagesDivider(viewport: HTMLElement | null): void {
@@ -77,30 +75,8 @@ const WaveRule: FC = () => (
 /** The "New" divider, rendered before the first unseen message. */
 export const NewMessagesDivider: FC = () => {
   const t = useT();
-  const { onBelowChange } = useContext(NewMessagesDividerContext);
-  const ref = useRef<HTMLDivElement | null>(null);
-  useEffect(() => {
-    const element = ref.current;
-    const root = element?.closest<HTMLElement>(VIEWPORT_SELECTOR) ?? null;
-    if (!element || !root || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[entries.length - 1];
-        if (!entry) return;
-        const bottom = entry.rootBounds?.bottom ?? root.getBoundingClientRect().bottom;
-        onBelowChange(!entry.isIntersecting && entry.boundingClientRect.top >= bottom);
-      },
-      { root },
-    );
-    observer.observe(element);
-    return () => {
-      observer.disconnect();
-      onBelowChange(false);
-    };
-  }, [onBelowChange]);
   return (
     <div
-      ref={ref}
       role="separator"
       aria-label={t("statusBar.newMessagesDivider")}
       data-slot="new-messages-divider"
