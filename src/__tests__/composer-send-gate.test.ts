@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import {
-  resolveComposerSendGate,
-  resolveComposerSendGateOnceCatalogLoads,
-} from '../browser/webview/AssistantUiThread'
+import { isComposerSendDecidable, resolveComposerSendGate } from '../browser/webview/AssistantUiThread'
 import {
   canCompactSession,
   continueReasonMessageKey,
@@ -225,150 +222,38 @@ describe('resolveComposerSendGate', () => {
   })
 })
 
-describe('resolveComposerSendGateOnceCatalogLoads', () => {
-  const unloaded = snapshot({
+describe('a catalog load that ended without a catalog', () => {
+  const unloaded = {
     activeModelId: 'inherit',
     currentProviderId: undefined,
     currentSelection: undefined,
     modelCatalog: null,
-  })
-  const noUsableProvider = snapshot({
-    activeModelId: 'inherit',
-    currentProviderId: undefined,
-    currentSelection: undefined,
-    modelCatalog: {
-      providers: [
-        {
-          id: 'demo',
-          name: 'Demo',
-          enabled: false,
-          models: [{ id: 'demo-model', name: 'Demo Model', enabled: true }],
-        },
-      ],
-    } as unknown as AgentRuntimeWorkerSnapshot['modelCatalog'],
-  })
+  }
 
-  it('opens the provider dialog when the catalog arrives with no usable provider', async () => {
-    let current = unloaded
-    const waitForSnapshot = vi.fn(async () => {
-      current = noUsableProvider
+  it('is still waited for while the load goes on', () => {
+    const snap = snapshot(unloaded)
+    expect(resolveComposerSendGate({ snapshot: snap, activeSessionId: 'session-a', canAdoptDefault: true })).toEqual({
+      kind: 'awaiting-catalog',
     })
-    await expect(
-      resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => current,
-        waitForSnapshot,
-        activeSessionId: 'session-a',
-        canAdoptDefault: true,
-      }),
-    ).resolves.toEqual({ kind: 'provider-missing' })
-    expect(waitForSnapshot).toHaveBeenCalledTimes(1)
+    expect(isComposerSendDecidable({ snapshot: snap, activeSessionId: 'session-a' })).toBe(false)
   })
 
-  it('sends once the catalog arrives with a usable provider', async () => {
-    let current = unloaded
-    await expect(
-      resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => current,
-        waitForSnapshot: async () => {
-          current = snapshot()
-        },
-        activeSessionId: 'session-a',
-        canAdoptDefault: true,
-      }),
-    ).resolves.toEqual({ kind: 'send' })
-  })
-
-  it('sends anyway when the catalog never arrives, so the message is not lost', async () => {
-    let clock = 0
-    const waitForSnapshot = vi.fn(async (ms: number) => {
-      clock += ms
+  it('sends, leaving the answer to the runtime', () => {
+    const snap = snapshot({ ...unloaded, modelCatalogLoadEnded: true })
+    expect(resolveComposerSendGate({ snapshot: snap, activeSessionId: 'session-a', canAdoptDefault: true })).toEqual({
+      kind: 'send',
     })
-    await expect(
-      resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => unloaded,
-        waitForSnapshot,
-        activeSessionId: 'session-a',
-        canAdoptDefault: true,
-        timeoutMs: 3_000,
-        now: () => clock,
-      }),
-    ).resolves.toEqual({ kind: 'send' })
-    expect(waitForSnapshot).toHaveBeenCalledWith(3_000)
+    expect(isComposerSendDecidable({ snapshot: snap, activeSessionId: 'session-a' })).toBe(true)
   })
 
-  it('waits for a just-opened session\'s first snapshot, then sends', async () => {
-    let current: AgentRuntimeWorkerSnapshot | null = null
-    const waitForSnapshot = vi.fn(async () => {
-      current = snapshot()
-    })
-    await expect(
-      resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => current,
-        waitForSnapshot,
+  it('no snapshot is not decidable; a refusal that needs no catalog is', () => {
+    expect(isComposerSendDecidable({ snapshot: null, activeSessionId: 'session-a' })).toBe(false)
+    expect(
+      isComposerSendDecidable({
+        snapshot: snapshot({ ...unloaded, needsProjectFolder: true }),
         activeSessionId: 'session-a',
-        canAdoptDefault: true,
       }),
-    ).resolves.toEqual({ kind: 'send' })
-    expect(waitForSnapshot).toHaveBeenCalledTimes(1)
-  })
-
-  it('applies the gate to the first snapshot once it arrives', async () => {
-    let current: AgentRuntimeWorkerSnapshot | null = null
-    await expect(
-      resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => current,
-        waitForSnapshot: async () => {
-          current = noUsableProvider
-        },
-        activeSessionId: 'session-a',
-        canAdoptDefault: true,
-      }),
-    ).resolves.toEqual({ kind: 'provider-missing' })
-  })
-
-  it('hands the text back when no snapshot arrives in time, so unchecked state never sends', async () => {
-    let clock = 0
-    const waitForSnapshot = vi.fn(async (ms: number) => {
-      clock += ms
-    })
-    await expect(
-      resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => null,
-        waitForSnapshot,
-        activeSessionId: 'session-a',
-        canAdoptDefault: true,
-        timeoutMs: 3_000,
-        now: () => clock,
-      }),
-    ).resolves.toEqual({ kind: 'not-ready' })
-    expect(waitForSnapshot).toHaveBeenCalledWith(3_000)
-  })
-
-  it('refuses a first snapshot that needs a project folder instead of sending', async () => {
-    let current: AgentRuntimeWorkerSnapshot | null = null
-    await expect(
-      resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => current,
-        waitForSnapshot: async () => {
-          current = snapshot({ needsProjectFolder: true })
-        },
-        activeSessionId: 'session-a',
-        canAdoptDefault: true,
-      }),
-    ).resolves.toEqual({ kind: 'needs-project-folder' })
-  })
-
-  it('does not wait when the catalog is already loaded', async () => {
-    const waitForSnapshot = vi.fn(async () => {})
-    await expect(
-      resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => noUsableProvider,
-        waitForSnapshot,
-        activeSessionId: 'session-a',
-        canAdoptDefault: true,
-      }),
-    ).resolves.toEqual({ kind: 'provider-missing' })
-    expect(waitForSnapshot).not.toHaveBeenCalled()
+    ).toBe(true)
   })
 })
 

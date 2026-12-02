@@ -23,44 +23,20 @@ export type ComposerSendGateDecision =
   | { kind: 'adopt-default'; selection: BrowserLlmSelection }
   /** No usable provider at all — the set-up-a-provider dialog. */
   | { kind: 'provider-missing' }
-  /** The model catalog has not loaded yet; see `resolveComposerSendGateOnceCatalogLoads`. */
+  /** The model catalog has not loaded yet; see `isComposerSendDecidable`. */
   | { kind: 'awaiting-catalog' }
 
 /**
- * How long a send waits for the session's first snapshot and its model catalog
- * before going to the runtime regardless.
+ * Whether a send can be decided now. False while the session's first snapshot
+ * or its model catalog has not arrived: the composer keeps the text and sends
+ * when this turns true (`composerSendHold`).
  */
-export const COMPOSER_CATALOG_WAIT_MS = 3_000
-
-/**
- * The send gate, re-run as snapshots arrive while the session's first snapshot
- * or its catalog is still loading. Never returns `awaiting-catalog`: past
- * `timeoutMs` a snapshot still without its catalog sends (the runtime holds a
- * first submit for it), and no snapshot at all returns `not-ready`, since the
- * folder, approval and session checks need one. `waitForSnapshot(ms)`
- * resolves on the next snapshot or after `ms`.
- */
-export async function resolveComposerSendGateOnceCatalogLoads(params: {
-  readSnapshot: () => AgentRuntimeWorkerSnapshot | null | undefined
-  waitForSnapshot: (ms: number) => Promise<void>
+export function isComposerSendDecidable(params: {
+  snapshot: AgentRuntimeWorkerSnapshot | null | undefined
   activeSessionId?: string
-  canAdoptDefault: boolean
-  timeoutMs?: number
-  now?: () => number
-}): Promise<Exclude<ComposerSendGateDecision, { kind: 'awaiting-catalog' }>> {
-  const now = params.now ?? Date.now
-  const deadline = now() + (params.timeoutMs ?? COMPOSER_CATALOG_WAIT_MS)
-  for (;;) {
-    const decision = resolveComposerSendGate({
-      snapshot: params.readSnapshot(),
-      activeSessionId: params.activeSessionId,
-      canAdoptDefault: params.canAdoptDefault,
-    })
-    if (decision.kind !== 'awaiting-catalog' && decision.kind !== 'not-ready') return decision
-    const remaining = deadline - now()
-    if (remaining <= 0) return decision.kind === 'not-ready' ? decision : { kind: 'send' }
-    await params.waitForSnapshot(remaining)
-  }
+}): boolean {
+  const { kind } = resolveComposerSendGate({ ...params, canAdoptDefault: false })
+  return kind !== 'not-ready' && kind !== 'awaiting-catalog'
 }
 
 /**
@@ -82,8 +58,11 @@ export function resolveComposerSendGate(params: {
   }
   if (snapshot.needsProjectFolder) return { kind: 'needs-project-folder' }
   // A loaded catalog lists every registered provider, so `null` means it has
-  // not arrived yet: no grounds yet to say a provider is missing.
-  if (snapshot.modelCatalog == null) return { kind: 'awaiting-catalog' }
+  // not arrived yet: no grounds yet to say a provider is missing. A load that
+  // ended without one leaves the answer to the runtime.
+  if (snapshot.modelCatalog == null) {
+    return snapshot.modelCatalogLoadEnded ? { kind: 'send' } : { kind: 'awaiting-catalog' }
+  }
   // A provider the catalog does not list at all is not registered yet (a
   // provider mod still booting): the send goes to the runtime, which keeps the
   // session's model. Only a listed provider that is disabled or lacks the

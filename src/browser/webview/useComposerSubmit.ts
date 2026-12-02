@@ -7,7 +7,7 @@ import { resolveForkSendPlan } from './forkSend'
 import { composerSendText, createPassageDraftStore, passageAsQuoted, serializePassagePrompt } from './capturedPassages'
 import { extractTextFromAppendMessage } from './assistantUiAdapter'
 import { engageConversationLockToBottom } from './conversationScrollLock'
-import { resolveComposerSendGateOnceCatalogLoads } from './composerSendGate'
+import { resolveComposerSendGate } from './composerSendGate'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 
 /** The composer's quote-card store and its `onNew` submit handler: the send gate, fork sends and delivery. */
@@ -21,7 +21,6 @@ export function useComposerSubmit({
   onSendInForkedSession,
   onAdoptDefaultSelection,
   snapshotRef,
-  waitForSnapshot,
   runtimeBusyRef,
   lockToBottomRef,
   nextDeliveryRef,
@@ -38,7 +37,6 @@ export function useComposerSubmit({
   onSendInForkedSession: AssistantUiThreadProps['onSendInForkedSession']
   onAdoptDefaultSelection: AssistantUiThreadProps['onAdoptDefaultSelection']
   snapshotRef: RefObject<AgentRuntimeWorkerSnapshot | null>
-  waitForSnapshot: (ms: number) => Promise<void>
   runtimeBusyRef: RefObject<boolean>
   lockToBottomRef: RefObject<boolean>
   nextDeliveryRef: RefObject<ComposerDelivery | undefined>
@@ -86,9 +84,11 @@ export function useComposerSubmit({
         passageStore.restore(takenPassages)
         setRestoreComposerText(text)
       }
-      const decision = await resolveComposerSendGateOnceCatalogLoads({
-        readSnapshot: () => snapshotRef.current,
-        waitForSnapshot,
+      // The composer's own send waits for the session before it gets here
+      // (the send hold); a message appended some other way while the session
+      // is not ready is handed back like any refusal.
+      const decision = resolveComposerSendGate({
+        snapshot: snapshotRef.current,
         activeSessionId,
         canAdoptDefault: onAdoptDefaultSelection != null,
       })
@@ -168,7 +168,6 @@ export function useComposerSubmit({
       activeSessionId,
       onSendInForkedSession,
       state.transcriptMessages,
-      waitForSnapshot,
     ],
   )
 

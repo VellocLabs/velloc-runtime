@@ -376,6 +376,7 @@ export const ja: Messages = {
   'composer.hint.commandUsage': '使い方: {usage}',
   'composer.hint.commandUnknown': '/{name} というコマンドはありません',
   'action.send': 'メッセージを送信',
+  'action.sendWaiting': 'セッションの読み込みを待っています。もう一度押すとキャンセルします。',
   'action.stop': '生成を停止',
   'action.copy': 'コピー',
   // The toolbar over selected transcript text, and the quote it puts in the composer (F-36).

@@ -366,6 +366,9 @@ export type AgentRuntimeWorkerSnapshot = {
    */
   unreadSettings?: ReadonlyArray<UnreadSettingsFile>
   modelCatalog: BrowserLlmCatalog | null
+  /** The catalog load ended and gave none: `modelCatalog` stays null until a
+   *  later refresh brings one. Absent while the load is still going. */
+  modelCatalogLoadEnded?: boolean
   availableModels: string[]
   toolNames: string[]
   /**

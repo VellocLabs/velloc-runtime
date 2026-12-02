@@ -3,7 +3,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ComposerAddAttachment } from "@/components/assistant-ui/attachment";
 import { Button } from "@/components/ui/button";
 import { AuiIf, useAssistantState, useComposerRuntime } from "@assistant-ui/react";
-import { ArrowUpIcon, SquareIcon } from "lucide-react";
+import { ArrowUpIcon, LoaderIcon, SquareIcon } from "lucide-react";
 import {
   type FC,
   Fragment,
@@ -14,7 +14,7 @@ import {
 import { usePendingQuestionCount } from "@/browser/webview/pendingQuestionsStore";
 import { ModPromptHintSite } from "./mod-render";
 import { PendingMessageContext, restoreNextMessageIntoComposer } from "./next-message-strip";
-import { ComposerDeliveryContext } from "./inject-message-context";
+import { ComposerDeliveryContext, ComposerSendHoldContext, useComposerSendWaiting } from "./inject-message-context";
 import { composerShortcutModifiers, resolveComposerInputHint, resolveComposerSendShortcuts } from "./composer-send-shortcuts";
 import { useT } from "@/browser/webview/i18n";
 import { slashCommandDescription } from "@/components/assistant-ui/slash-command-picker";
@@ -218,11 +218,21 @@ export const ComposerAction: FC<{ enterSends?: boolean }> = ({ enterSends = true
     });
 
   const { setNextDelivery } = useContext(ComposerDeliveryContext);
+  // A send kept until the session is ready: the button shows it and a second
+  // press drops it, so it is never inert then.
+  const sendHold = useContext(ComposerSendHoldContext);
+  const sendWaiting = useComposerSendWaiting();
+  const sendInert = sendDisabled && !sendWaiting;
   const handleSend = () => {
+    if (sendWaiting) {
+      sendHold?.cancel();
+      return;
+    }
     if (sendDisabled) return;
     const text = composer.getState().text;
     if (!text.trim() && composer.getState().attachments.length === 0 && !hasPassages) return;
-    setPendingSend(true);
+    // A kept send leaves the text in the box, so nothing would re-arm the button.
+    if (!sendHold || sendHold.isReady()) setPendingSend(true);
     // The send button is plain Enter: while running it adds to this turn.
     if (isRunning) setNextDelivery("inject");
     sendComposer();
@@ -305,16 +315,26 @@ export const ComposerAction: FC<{ enterSends?: boolean }> = ({ enterSends = true
                 type="button"
                 variant="default"
                 size="icon"
-                disabled={sendDisabled}
+                disabled={sendInert}
                 onClick={handleSend}
                 className="aui-composer-send size-8 rounded-full"
-                aria-label={t('action.send')}
+                aria-label={sendWaiting ? t('action.sendWaiting') : t('action.send')}
+                aria-busy={sendWaiting || undefined}
+                data-waiting={sendWaiting ? 'true' : undefined}
               >
-                <ArrowUpIcon className="aui-composer-send-icon size-4" />
+                {sendWaiting ? (
+                  <LoaderIcon className="aui-composer-send-icon size-4 animate-spin" />
+                ) : (
+                  <ArrowUpIcon className="aui-composer-send-icon size-4" />
+                )}
               </Button>
             </TooltipTrigger>
             <TooltipContent side="bottom">
-              <ComposerSendTooltip isRunning={isRunning} enterSends={enterSends} />
+              {sendWaiting ? (
+                t('action.sendWaiting')
+              ) : (
+                <ComposerSendTooltip isRunning={isRunning} enterSends={enterSends} />
+              )}
             </TooltipContent>
           </Tooltip>
         )}

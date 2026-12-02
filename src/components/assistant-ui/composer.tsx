@@ -25,8 +25,10 @@ import { PendingMessageContext, restoreNextMessageIntoComposer } from "./next-me
 import {
   applyInjectRestore,
   ComposerDeliveryContext,
+  ComposerSendHoldContext,
   InjectMessagesContext,
   shouldQueueOnRunningModEnter,
+  useComposerSendWaiting,
 } from "./inject-message-context";
 import { shouldSendInForkOnModAltEnter } from "./composer-send-shortcuts";
 import { useComposerHistory } from "./composer-history";
@@ -116,6 +118,18 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
   // declines to handle — idle Enter still goes through the primitive.
   const composer = useComposerRuntime();
   const { hasPassages, send: sendComposer, passages } = useComposerSend();
+  // A kept send is dropped by an edit of the text it was made with, and when
+  // this composer goes away.
+  const sendHold = useContext(ComposerSendHoldContext);
+  const sendWaiting = useComposerSendWaiting();
+  useEffect(() => {
+    if (!sendWaiting || !sendHold) return;
+    const kept = composer.getState().text;
+    return composer.subscribe(() => {
+      if (composer.getState().text !== kept) sendHold.cancel();
+    });
+  }, [sendWaiting, sendHold, composer]);
+  useEffect(() => () => sendHold?.cancel(), [sendHold]);
   const snapshotNeedsAnswer = useContext(SnapshotNeedsAnswerContext);
   const sendBlocked = usePendingQuestionCount() > 0 || snapshotNeedsAnswer;
   const isRunning = useAssistantState((s) => s.thread.isRunning);
@@ -228,7 +242,10 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
       // through the composer's send while there are cards: the library send
       // neither carries them nor sends a box holding only cards (F-22).
       onSubmit={(e) => {
-        if (!hasPassages) return;
+        // Likewise while the session is not ready, or a send is kept: the
+        // send hold decides, and the library send would empty the box.
+        const held = sendHold != null && (!sendHold.isReady() || sendHold.isWaiting());
+        if (!hasPassages && !held) return;
         e.preventDefault();
         sendComposer();
       }}

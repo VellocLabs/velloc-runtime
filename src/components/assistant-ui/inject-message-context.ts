@@ -1,5 +1,6 @@
-import { createContext } from "react";
+import { createContext, useContext, useSyncExternalStore } from "react";
 import { handBackPrompt, type PassageDraftStore } from "@/browser/webview/capturedPassages";
+import type { ComposerSendHold } from "@/browser/webview/composerSendHold";
 
 /**
  * Mid-turn input contexts. `ComposerDeliveryContext`: the composer names how the next
@@ -12,6 +13,22 @@ export type ComposerDelivery = "inject" | "next" | "fork";
 export const ComposerDeliveryContext = createContext<{
   setNextDelivery: (delivery: ComposerDelivery) => void;
 }>({ setNextDelivery: () => {} });
+
+/** The thread's send hold; null where sends go out at once. */
+export const ComposerSendHoldContext = createContext<ComposerSendHold | null>(null);
+
+const NEVER_WAITING = () => false;
+const NO_SUBSCRIPTION = () => () => {};
+
+/** Whether a composer send is kept, waiting for the session to be ready. */
+export function useComposerSendWaiting(): boolean {
+  const hold = useContext(ComposerSendHoldContext);
+  return useSyncExternalStore(
+    hold ? hold.subscribe : NO_SUBSCRIPTION,
+    hold ? hold.isWaiting : NEVER_WAITING,
+    hold ? hold.isWaiting : NEVER_WAITING,
+  );
+}
 
 /** `files`: the attachments this page sent with the dropped messages. */
 export type InjectRestore = { id: string; text: string; files?: readonly File[] };
