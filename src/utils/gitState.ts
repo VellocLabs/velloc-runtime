@@ -10,12 +10,6 @@ import { readShellStreams } from '../toolkit/builtin/host/resultText'
 import { SHELL_TOOL_CANDIDATES, unwrapShellOutput, type BranchToolCaller } from './projectBranch'
 
 export const GIT_STATE_CHANGE_LINES = 40
-/** How long the first turn waits for git. A normal repository answers in
- *  well under a second, a loaded machine in a few; a network share or a host
- *  still coming up would not answer at all, and the turn goes out without
- *  the snapshot. */
-export const GIT_STATE_TIMEOUT_MS = 10_000
-
 export type GitState =
   | { repository: false }
   /** The shell ran but has no `git`: whether the folder is a repository is
@@ -83,6 +77,9 @@ export function parseGitStatus(stdout: string, stderr = ''): GitState | undefine
   return state
 }
 
+/** Host error codes of a call that got no answer. */
+const NO_ANSWER_CODES = new Set(['bridge_timeout', 'transport_disposed', 'bridge_transport_error', 'host_unavailable'])
+
 /** The folder's git state over the host shell, or `undefined` when no shell
  *  tool answered (a host still coming up, or none installed). */
 export async function readGitState(
@@ -102,9 +99,9 @@ export async function readGitState(
     try {
       const raw = await callTool({
         name,
-        // The host kills the command at the same bound the caller stops
-        // waiting at, so a hung git is not left running.
-        args: { command, cwd: folder, timeout: GIT_STATE_TIMEOUT_MS },
+        // No bound of its own: the host ends a shell command at its default
+        // limit, and that end is the answer the caller waits for.
+        args: { command, cwd: folder },
         executionContext: { sessionId },
       })
       const streams = readShellStreams(
@@ -119,6 +116,12 @@ export async function readGitState(
       // a host error carrying the streams; one without them is a shell that
       // is not on the host, so the next is tried.
       const streams = error instanceof HostToolError ? readShellStreams(error.params) : undefined
+      // A call the host never answered is not a missing shell: no other
+      // shell is started beside it.
+      if (error instanceof HostToolError && NO_ANSWER_CODES.has(error.code)) return undefined
+      // A command the host ended at its limit never answered: what it had
+      // printed by then says nothing about the folder.
+      if (streams && (error as HostToolError).params?.timed_out === true) return undefined
       if (streams) {
         const settled = settle(streams.stdout, streams.stderr)
         if (settled) return settled

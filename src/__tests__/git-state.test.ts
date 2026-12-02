@@ -2,10 +2,10 @@
  * The first-turn git snapshot (F-19): the porcelain parser, the host-shell
  * reader, the collector's once-only rule, and the row the model reads.
  */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { HostToolError } from '../browser/bridge/hostToolError'
-import { GIT_STATE_CHANGE_LINES, GIT_STATE_COMMAND, GIT_STATE_TIMEOUT_MS, parseGitStatus, readGitState } from '../utils/gitState'
-import { withinMs } from '../utils/deadline'
+import { GIT_STATE_CHANGE_LINES, GIT_STATE_COMMAND, parseGitStatus, readGitState } from '../utils/gitState'
+import { untilCut } from '../utils/deadline'
 import { collectGitStateAttachments } from '../messages/contextAttachments'
 import { renderGitStateReminder } from '../messages/renderAttachments'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
@@ -79,7 +79,7 @@ describe('readGitState', () => {
     const state = await readGitState(host.callTool, 'C:\\work\\p', 's1')
     expect(state).toMatchObject({ repository: true, branch: 'main', changes: [' M a'] })
     expect(host.calls.map(call => call.name)).toEqual(['Bash', 'PowerShell'])
-    expect(host.calls[1]!.args).toEqual({ command: GIT_STATE_COMMAND, cwd: 'C:\\work\\p', timeout: GIT_STATE_TIMEOUT_MS })
+    expect(host.calls[1]!.args).toEqual({ command: GIT_STATE_COMMAND, cwd: 'C:\\work\\p' })
     expect(GIT_STATE_COMMAND).toBe('git rev-parse --show-toplevel; git status --porcelain=v1 -b -- .')
   })
 
@@ -92,6 +92,21 @@ describe('readGitState', () => {
     expect(await readGitState(noBash.callTool, '/w')).toMatchObject({ repository: true, branch: 'main' })
     const silent = shell({})
     expect(await readGitState(silent.callTool, '/w')).toBeUndefined()
+    // A call the host never answered is no answer, and no second shell is started.
+    const unanswered = shell({ Bash: new HostToolError('bridge_timeout', 'no answer', undefined), PowerShell: { stdout: '## main' } })
+    expect(await readGitState(unanswered.callTool, '/w')).toBeUndefined()
+    expect(unanswered.calls.map(call => call.name)).toEqual(['Bash'])
+    // A command the host ended at its limit is no answer, whatever it had printed.
+    const ended = async () => {
+      throw new HostToolError('bash_timeout', 'timed out', {
+        stdout: '/repo',
+        stderr: '',
+        exit_code: -1,
+        timed_out: true,
+        truncated: false,
+      })
+    }
+    expect(await readGitState(ended, '/w')).toBeUndefined()
     expect(await readGitState(silent.callTool, undefined)).toBeUndefined()
   })
 })
@@ -198,7 +213,40 @@ describe('collectGitStateAttachments', () => {
     expect(await collectGitStateAttachments(bare.context, undefined)).toEqual([])
   })
 
-  it('a git that does not answer in time: the turn goes out without it, and it is not tried again', async () => {
+  it('a git that answers late: the turn waits for it, however long, and gets the row', async () => {
+    vi.useFakeTimers()
+    try {
+      let answer: (raw: unknown) => void = () => {}
+      const hostBridge = {
+        browser: {
+          callTool: () =>
+            new Promise(resolve => {
+              answer = resolve
+            }),
+        },
+      } as never
+      const r = rig({})
+      let rows: unknown[] | undefined
+      void collectGitStateAttachments(r.context, hostBridge).then(result => {
+        rows = result
+      })
+
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      expect(rows).toBeUndefined()
+
+      answer({
+        data: { stdout: '/repo\n## main\n', stderr: '', exit_code: 0, timed_out: false, truncated: false },
+        agent_meta: {},
+      })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(rows).toHaveLength(1)
+      expect(r.recorded()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a turn that is stopped while git has not answered: no row, nothing recorded, and the next turn reads again', async () => {
     const calls: string[] = []
     const hostBridge = {
       browser: {
@@ -209,17 +257,27 @@ describe('collectGitStateAttachments', () => {
       },
     } as never
     const r = rig({})
-    expect(await collectGitStateAttachments(r.context, hostBridge, { timeoutMs: 20 })).toEqual([])
-    expect(calls).toEqual(['Bash'])
+    const stop = new AbortController()
+    ;(r.context as { cancelSource?: unknown }).cancelSource = stop
+    const pending = collectGitStateAttachments(r.context, hostBridge)
+    stop.abort()
+    expect(await pending).toEqual([])
     expect(r.recorded()).toBeUndefined()
-    expect(await collectGitStateAttachments(r.context, hostBridge, { timeoutMs: 20 })).toEqual([])
-    expect(calls).toEqual(['Bash'])
+
+    ;(r.context as { cancelSource?: unknown }).cancelSource = new AbortController()
+    void collectGitStateAttachments(r.context, hostBridge)
+    await Promise.resolve()
+    expect(calls).toEqual(['Bash', 'Bash'])
   })
 
-  it('withinMs: the value in time, a timeout otherwise, and a failure counts as one', async () => {
-    expect(await withinMs(Promise.resolve(1), 50)).toEqual({ timedOut: false, value: 1 })
-    expect(await withinMs(new Promise<never>(() => {}), 10)).toEqual({ timedOut: true })
-    expect(await withinMs(Promise.reject(new Error('x')), 50)).toEqual({ timedOut: true })
+  it('untilCut: the value, a failure, a cut, and a signal already aborted', async () => {
+    expect(await untilCut(Promise.resolve(1), undefined)).toEqual({ outcome: 'value', value: 1 })
+    expect(await untilCut(Promise.reject(new Error('x')), undefined)).toEqual({ outcome: 'failed' })
+    const stop = new AbortController()
+    const waiting = untilCut(new Promise<never>(() => {}), stop.signal)
+    stop.abort()
+    expect(await waiting).toEqual({ outcome: 'cut' })
+    expect(await untilCut(Promise.resolve(1), stop.signal)).toEqual({ outcome: 'cut' })
   })
 
   it('the shared sandbox workspace is never described', async () => {

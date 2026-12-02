@@ -1,18 +1,26 @@
-/** `work`'s value, or a timeout after `ms`: the work is left to settle on its
- *  own and its late outcome is dropped. */
-export type Deadline<T> = { timedOut: false; value: T } | { timedOut: true }
+/**
+ * `work`'s outcome, or `cut` when `signal` aborts first. No clock: the wait
+ * ends on the work or on the abort. Work that is cut is left to settle on its
+ * own and its late outcome is dropped.
+ */
+export type Waited<T> = { outcome: 'value'; value: T } | { outcome: 'failed' } | { outcome: 'cut' }
 
-export function withinMs<T>(work: Promise<T>, ms: number): Promise<Deadline<T>> {
+export function untilCut<T>(work: Promise<T>, signal: AbortSignal | undefined): Promise<Waited<T>> {
   return new Promise(resolve => {
-    const timer = setTimeout(() => resolve({ timedOut: true }), ms)
+    if (signal?.aborted) {
+      resolve({ outcome: 'cut' })
+      return
+    }
+    const cut = () => resolve({ outcome: 'cut' })
+    signal?.addEventListener('abort', cut, { once: true })
     work.then(
       value => {
-        clearTimeout(timer)
-        resolve({ timedOut: false, value })
+        signal?.removeEventListener('abort', cut)
+        resolve({ outcome: 'value', value })
       },
       () => {
-        clearTimeout(timer)
-        resolve({ timedOut: true })
+        signal?.removeEventListener('abort', cut)
+        resolve({ outcome: 'failed' })
       },
     )
   })

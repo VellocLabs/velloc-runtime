@@ -41,9 +41,9 @@ import { SKILL_TOOL_NAME } from '../prompting/skillToolName'
 import { PAUSE_TOOL_ID } from '../toolkit/builtin/sleepWait'
 import { formatLocalISODate } from '../utils/dateFormat'
 import { fsForContext, processFs } from '../utils/fs/runtimeFs'
-import { withinMs } from '../utils/deadline'
-import { FOLDER_TREE_TIMEOUT_MS, readFolderTree } from '../utils/folderTree'
-import { GIT_STATE_TIMEOUT_MS, readGitState } from '../utils/gitState'
+import { untilCut } from '../utils/deadline'
+import { readFolderTree } from '../utils/folderTree'
+import { readGitState } from '../utils/gitState'
 import { NEXUS_WORKSPACE_DIR_NAME } from '../utils/conversationStoragePaths'
 import { makeContextRow, createGeneratedUserMessage } from './messageFactories'
 import { findMentionedPaths, toMentionTarget, type MentionTarget } from './mentionParsing'
@@ -1030,11 +1030,13 @@ export async function collectPromptAttachments(
  * `Git repository` fact, and adds one row when the folder is a repository.
  * Main loop only. A row already in the transcript, or a fact already
  * recorded, means the read was done; no shell answering means not yet.
+ * The turn waits for the shell's answer with no clock of its own; the turn
+ * being cut (Stop) ends the wait, and a read that was cut or failed records
+ * nothing, so the next turn reads again.
  */
 export async function collectGitStateAttachments(
   context: ToolCallContext,
   hostBridge: Pick<BrowserHostBridge, 'browser'> | undefined,
-  limits: { timeoutMs?: number } = {},
 ): Promise<GitStateAttachment[]> {
   if (context.agentId) return []
   const messages = Array.isArray(context.messages) ? context.messages : []
@@ -1048,20 +1050,15 @@ export async function collectGitStateAttachments(
     }
     return []
   }
-  if (state.gitRepository !== undefined || state.gitStateTimedOut) return []
+  if (state.gitRepository !== undefined) return []
   const callTool = hostBridge?.browser?.callTool
   const folder = snapshotFolderOf(context)
   if (!callTool || !folder) return []
-  const waited = await withinMs(
+  const waited = await untilCut(
     readGitState(request => callTool(request), folder, context.options.sessionId),
-    limits.timeoutMs ?? GIT_STATE_TIMEOUT_MS,
+    context.cancelSource?.signal,
   )
-  if (waited.timedOut) {
-    // Out of time once is out of time for the session: a folder that does
-    // not answer would hold every turn.
-    updateAttachmentState(context, previous => ({ ...previous, gitStateTimedOut: true }))
-    return []
-  }
+  if (waited.outcome !== 'value') return []
   const read = waited.value
   if (!read) return []
   if (read.repository === 'unavailable') {
@@ -1109,11 +1106,13 @@ async function hasGitFolder(context: ToolCallContext, folder: string): Promise<b
  * The working folder's file names, read once over the runtime fs on the
  * session's first turn (F-19): one row, names only, a few levels deep.
  * Main loop only; an empty folder adds no row. A row already in the
- * transcript, or the recorded read, means it was done.
+ * transcript, or the recorded read, means it was done. The turn waits for
+ * the listing with no clock; the turn being cut (Stop) ends the wait, and a
+ * listing that was cut, or in which a folder got no answer, records nothing,
+ * so the next turn reads again.
  */
 export async function collectFolderTreeAttachments(
   context: ToolCallContext,
-  limits: { timeoutMs?: number } = {},
 ): Promise<FolderTreeAttachment[]> {
   if (context.agentId) return []
   const messages = Array.isArray(context.messages) ? context.messages : []
@@ -1133,10 +1132,10 @@ export async function collectFolderTreeAttachments(
   const mayEnter = context.options.untrustedReadRoot
     ? async (path: string) => (await assertUntrustedReadAllowed(path, context, fs)).ok
     : undefined
-  const waited = await withinMs(readFolderTree(fs, folder, { mayEnter }), limits.timeoutMs ?? FOLDER_TREE_TIMEOUT_MS)
-  // Read, or out of time: either way not tried again this session.
+  const waited = await untilCut(readFolderTree(fs, folder, { mayEnter }), context.cancelSource?.signal)
+  if (waited.outcome !== 'value' || waited.value.unanswered) return []
   updateAttachmentState(context, previous => ({ ...previous, folderTreeRead: true }))
-  if (waited.timedOut || waited.value.lines.length === 0) return []
+  if (waited.value.lines.length === 0) return []
   return [{ type: 'folder_tree', lines: waited.value.lines, truncated: waited.value.truncated }]
 }
 
