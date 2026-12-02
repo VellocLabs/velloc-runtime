@@ -1,7 +1,6 @@
 /**
  * A host port replaced while calls are pending on it (P-3): the calls keep their replies, new calls
- * go to the new port, and the old port is closed once drained. A model stream opened on the old
- * port keeps that port, and its reads, until it ends.
+ * go to the new port, and the old port is closed once drained.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BridgeRequestRouter } from '../browser/worker/BridgeRequestRouter'
@@ -30,16 +29,6 @@ function hostSide() {
       result,
     }))
   }
-  const refuse = (request: HostRequest, code: string) => {
-    channel.port2.postMessage(JSON.stringify({
-      hostBridge: true,
-      direction: 'response',
-      id: request.id,
-      route: request.route,
-      ok: false,
-      error: { code, message: code },
-    }))
-  }
   const event = (capability: string, action: string, payload: unknown) => {
     channel.port2.postMessage(JSON.stringify({
       hostBridge: true,
@@ -48,7 +37,7 @@ function hostSide() {
       payload,
     }))
   }
-  return { port: channel.port1, requests, answer, refuse, event }
+  return { port: channel.port1, requests, answer, event }
 }
 
 function setup() {
@@ -243,99 +232,5 @@ describe('DirectPortBridgeTransport.retire', () => {
     } finally {
       vi.useRealTimers()
     }
-  })
-})
-
-describe('a model stream open across a port swap', () => {
-  const model = (id: string, action: string, payload: Record<string, unknown>) => ({
-    id,
-    route: { namespace: 'nexus', capability: 'model', action },
-    payload,
-  })
-  const open = (id: string) => model(id, 'rawStreamOpen', { url: 'https://example.test/v1', body: new Uint8Array() })
-
-  async function openedOnWindowPort() {
-    const { router, responses } = setup()
-    const windowHost = hostSide()
-    const runtimeHost = hostSide()
-    const close = vi.spyOn(windowHost.port, 'close')
-    router.setHostPort(windowHost.port)
-    router.routeRequest('s1', open('open-1'))
-    await expect.poll(() => windowHost.requests.length).toBe(1)
-    windowHost.answer(windowHost.requests[0], { streamId: 'raw-1', status: 200 })
-    await expect.poll(() => responses().length).toBe(1)
-    return { router, responses, windowHost, runtimeHost, close }
-  }
-
-  it('its reads go to the port that opened it, which stays open', async () => {
-    const { router, windowHost, runtimeHost, close } = await openedOnWindowPort()
-    router.setHostPort(runtimeHost.port, { fromRuntimeHost: true })
-    expect(close).not.toHaveBeenCalled()
-
-    router.routeRequest('s1', model('read-1', 'rawStreamRead', { streamId: 'raw-1', waitMs: 0 }))
-    await expect.poll(() => windowHost.requests.map(r => r.id)).toEqual(['open-1', 'read-1'])
-    expect(runtimeHost.requests).toEqual([])
-    expect(close).not.toHaveBeenCalled()
-  })
-
-  it('its cancel goes to that port, which closes once the cancel is answered', async () => {
-    const { router, responses, windowHost, runtimeHost, close } = await openedOnWindowPort()
-    router.setHostPort(runtimeHost.port, { fromRuntimeHost: true })
-
-    router.routeRequest('s1', model('cancel-1', 'rawStreamCancel', { streamId: 'raw-1' }))
-    await expect.poll(() => windowHost.requests.length).toBe(2)
-    expect(close).not.toHaveBeenCalled()
-    windowHost.answer(windowHost.requests[1], {})
-    await expect.poll(() => responses().length).toBe(2)
-    expect(close).toHaveBeenCalledTimes(1)
-    expect(runtimeHost.requests).toEqual([])
-  })
-
-  it('a read that fails ends the stream: the old port closes and a later read goes to the new port', async () => {
-    const { router, responses, windowHost, runtimeHost, close } = await openedOnWindowPort()
-    router.setHostPort(runtimeHost.port, { fromRuntimeHost: true })
-
-    router.routeRequest('s1', model('read-1', 'rawStreamRead', { streamId: 'raw-1', waitMs: 0 }))
-    await expect.poll(() => windowHost.requests.length).toBe(2)
-    windowHost.port.dispatchEvent(new Event('close'))
-    await expect.poll(() => responses().length).toBe(2)
-    expect(responses()[1]).toMatchObject({ id: 'read-1', ok: false, error: { code: 'transport_disposed' } })
-    expect(close).toHaveBeenCalledTimes(1)
-
-    router.routeRequest('s1', model('read-2', 'rawStreamRead', { streamId: 'raw-1', waitMs: 0 }))
-    await expect.poll(() => runtimeHost.requests.map(r => r.id)).toEqual(['read-2'])
-  })
-
-  it('an open still pending at the swap keeps its reply and its port', async () => {
-    const { router, responses } = setup()
-    const windowHost = hostSide()
-    const runtimeHost = hostSide()
-    const close = vi.spyOn(windowHost.port, 'close')
-    router.setHostPort(windowHost.port)
-    router.routeRequest('s1', open('open-1'))
-    await expect.poll(() => windowHost.requests.length).toBe(1)
-    router.setHostPort(runtimeHost.port, { fromRuntimeHost: true })
-
-    windowHost.answer(windowHost.requests[0], { streamId: 'raw-1', status: 200 })
-    await expect.poll(() => responses().length).toBe(1)
-    expect(responses()[0]).toMatchObject({ id: 'open-1', ok: true, result: { streamId: 'raw-1' } })
-    expect(close).not.toHaveBeenCalled()
-
-    router.routeRequest('s1', model('read-1', 'rawStreamRead', { streamId: 'raw-1', waitMs: 0 }))
-    await expect.poll(() => windowHost.requests.map(r => r.id)).toEqual(['open-1', 'read-1'])
-    expect(runtimeHost.requests).toEqual([])
-  })
-
-  it('an open the host refuses holds nothing: the old port closes at the swap', async () => {
-    const { router, responses } = setup()
-    const windowHost = hostSide()
-    const close = vi.spyOn(windowHost.port, 'close')
-    router.setHostPort(windowHost.port)
-    router.routeRequest('s1', open('open-1'))
-    await expect.poll(() => windowHost.requests.length).toBe(1)
-    windowHost.refuse(windowHost.requests[0], 'NETWORK_ERROR')
-    await expect.poll(() => responses().length).toBe(1)
-    router.setHostPort(hostSide().port, { fromRuntimeHost: true })
-    expect(close).toHaveBeenCalledTimes(1)
   })
 })

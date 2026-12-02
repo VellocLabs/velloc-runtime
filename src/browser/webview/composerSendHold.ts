@@ -21,16 +21,21 @@ export type ComposerSendHold = {
   /**
    * Resolves when the session is ready: at once in a ready session. For a
    * message that did not come from the composer's send, which has no text
-   * in the box to keep. Only `releaseWaiters` ends this wait early.
+   * in the box to keep. In another session's thread it does not wait.
    */
   untilReady(): Promise<void>
-  /** Ends every `untilReady` wait without readiness: the session this hold
-   *  waited for is not the one on screen, and the caller's own check says so. */
-  releaseWaiters(): void
+  /**
+   * Whether the thread shows another session than the one on screen. While
+   * it does, a kept send is dropped and `untilReady` resolves without
+   * readiness, waits already made included: the caller's own check refuses
+   * the message.
+   */
+  setForeignThread(foreign: boolean): void
 }
 
 export function createComposerSendHold(options: { onCancel?: () => void } = {}): ComposerSendHold {
   let ready = false
+  let foreign = false
   let kept: (() => void) | null = null
   const onReady = new Set<() => void>()
   const listeners = new Set<() => void>()
@@ -48,7 +53,12 @@ export function createComposerSendHold(options: { onCancel?: () => void } = {}):
     onReady.clear()
   }
   return {
-    releaseWaiters,
+    setForeignThread(next) {
+      foreign = next
+      if (!foreign) return
+      cancel()
+      releaseWaiters()
+    },
     setReady(next) {
       ready = next
       if (!ready) return
@@ -79,7 +89,7 @@ export function createComposerSendHold(options: { onCancel?: () => void } = {}):
     },
     cancel,
     untilReady() {
-      if (ready) return Promise.resolve()
+      if (ready || foreign) return Promise.resolve()
       return new Promise<void>(resolve => {
         onReady.add(resolve)
       })

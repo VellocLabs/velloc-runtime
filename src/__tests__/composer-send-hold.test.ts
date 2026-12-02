@@ -83,22 +83,43 @@ describe('the composer send hold', () => {
     expect(second).not.toHaveBeenCalled()
   })
 
-  it('releaseWaiters ends an untilReady wait without readiness, and keeps a kept send', async () => {
-    const hold = createComposerSendHold()
+  it("in another session's thread a kept send is dropped and untilReady does not wait", async () => {
+    const onCancel = vi.fn()
+    const hold = createComposerSendHold({ onCancel })
     const kept = vi.fn()
     hold.request(kept)
+    let ended = false
+    const early = hold.untilReady().then(() => {
+      ended = true
+    })
+    await Promise.resolve()
+    expect(ended).toBe(false)
+
+    hold.setForeignThread(true)
+    await early
+    expect(onCancel).toHaveBeenCalledTimes(1)
+    expect(hold.isWaiting()).toBe(false)
+    // A wait that starts once the thread is already another session's.
+    await hold.untilReady()
+    expect(hold.isReady()).toBe(false)
+
+    hold.setReady(true)
+    expect(kept).not.toHaveBeenCalled()
+  })
+
+  it("back in this session's thread untilReady waits for readiness again", async () => {
+    const hold = createComposerSendHold()
+    hold.setForeignThread(true)
+    hold.setForeignThread(false)
     let ended = false
     const wait = hold.untilReady().then(() => {
       ended = true
     })
     await Promise.resolve()
     expect(ended).toBe(false)
-
-    hold.releaseWaiters()
+    hold.setReady(true)
     await wait
-    expect(hold.isReady()).toBe(false)
-    expect(hold.isWaiting()).toBe(true)
-    expect(kept).not.toHaveBeenCalled()
+    expect(ended).toBe(true)
   })
 
   it('cancel drops a kept send, and does nothing when none is kept', () => {
