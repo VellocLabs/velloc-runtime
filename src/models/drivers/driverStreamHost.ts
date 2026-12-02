@@ -167,6 +167,8 @@ class DriverStream {
   private readonly emitter = new DriverChunkEmitter()
   /** Waiting for a concurrency slot: nothing has gone upstream yet. */
   private queued = false
+  /** Waiting for the masking settings: no request has been built or sent. */
+  private awaitingMasking = false
   /** Model egress masking for this stream (F-39); absent = off. */
   private masking: MaskingStream | undefined
   /** When the provider last sent response bytes, ones that decode to nothing included. */
@@ -256,8 +258,9 @@ class DriverStream {
       if (timedOut && this.queue.length === 0 && !this.done) {
         // Queue time is not provider silence (NexusLlmHost
         // OnStreamReadHoldTimeout): a request still waiting for a slot keeps
-        // its place, and the read says `queued`.
-        if (this.queued) return { chunks: [], done: false, status: 'queued' }
+        // its place, and the read says `queued`. So does one that has not
+        // left because the masking settings are still being read.
+        if (this.queued || this.awaitingMasking) return { chunks: [], done: false, status: 'queued' }
         // Bytes with no event in them are provider activity, not silence.
         if (this.lastBytesAt >= heldSince || this.watchdog?.live) return this.drain()
         // As in the C++ host: a read that expires on its deadline cancels upstream.
@@ -324,9 +327,14 @@ class DriverStream {
     // emit `message_start` only as a usage refresh.
     this.push([{ type: 'message_start', model: this.model }])
     // No request leaves before it is known whether it must be masked (F-39).
-    await modelMasking.whenKnown(this.abort.signal)
-    // settings.json may have changed since it was read: off means off.
-    await modelMasking.refresh(this.abort.signal)
+    this.awaitingMasking = true
+    try {
+      await modelMasking.whenKnown(this.abort.signal)
+      // settings.json may have changed since it was read: off means off.
+      await modelMasking.refresh(this.abort.signal)
+    } finally {
+      this.awaitingMasking = false
+    }
     if (this.abort.signal.aborted) return this.finishIfOpen()
     try {
       this.masking = modelMasking.openStream()

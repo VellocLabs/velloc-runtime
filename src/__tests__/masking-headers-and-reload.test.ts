@@ -2,7 +2,7 @@
  * Model egress masking (F-39): header and query values are masked, not only
  * refused, and an edit of the settings section applies to the next stream.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { openRawProviderStream } from '../browser/bridge/rawProviderStream'
 import '../models/drivers/builtinDrivers'
@@ -178,7 +178,7 @@ describe('refresh', () => {
     const reader = deferredReader(undefined)
     await holder.load(reader.read)
     const abort = new AbortController()
-    const refreshed = holder.refresh(abort.signal, 60_000)
+    const refreshed = holder.refresh(abort.signal)
     abort.abort()
     await expect(Promise.race([refreshed.then(() => 'returned'), new Promise(r => setTimeout(() => r('waiting'), 200))]))
       .resolves.toBe('returned')
@@ -195,11 +195,33 @@ describe('refresh', () => {
     expect(holder.status().state).toBe('active')
   })
 
-  it('a read slower than the wait still applies once it lands', async () => {
+  it('a stream waits for a slow read, however long, and starts with what it read', async () => {
+    vi.useFakeTimers()
+    try {
+      const holder = new ModelMaskingHolder()
+      const reader = deferredReader(undefined)
+      await holder.load(reader.read)
+      let returned = false
+      void holder.refresh().then(() => (returned = true))
+      await vi.advanceTimersByTimeAsync(20 * 60_000)
+      expect(returned).toBe(false)
+      reader.release({ enabled: true, rules: RULES })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(returned).toBe(true)
+      expect(holder.status().state).toBe('active')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a read that lands after the stream was cancelled still applies', async () => {
     const holder = new ModelMaskingHolder()
     const reader = deferredReader(undefined)
     await holder.load(reader.read)
-    await holder.refresh(undefined, 10)
+    const abort = new AbortController()
+    const refreshed = holder.refresh(abort.signal)
+    abort.abort()
+    await refreshed
     expect(holder.status().state).toBe('off')
     reader.release({ enabled: true, rules: RULES })
     await new Promise(r => setTimeout(r, 0))
@@ -210,7 +232,10 @@ describe('refresh', () => {
     const holder = new ModelMaskingHolder()
     const reader = deferredReader({ enabled: true, rules: RULES })
     await holder.load(reader.read)
-    await holder.refresh(undefined, 10)
+    const abort = new AbortController()
+    const refreshed = holder.refresh(abort.signal)
+    abort.abort()
+    await refreshed
     holder.configure({ enabled: false, rules: RULES })
     reader.release({ enabled: true, rules: RULES })
     await new Promise(r => setTimeout(r, 0))

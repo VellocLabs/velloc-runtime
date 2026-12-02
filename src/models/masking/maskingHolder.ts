@@ -77,14 +77,6 @@ function maskingErrorOf(error: unknown): MaskingError {
 /** Delay before a failed settings read is tried again. */
 export const MASKING_READ_RETRY_MS = 5_000
 
-/** Longest a stream waits for the state to become known before it is refused
- *  as `unknown`; well inside a stream's idle budget. */
-export const MASKING_KNOWN_WAIT_MS = 20_000
-
-/** Longest a stream waits for the settings to be read again before it goes
- *  on with the state it has. */
-export const MASKING_REFRESH_WAIT_MS = 2_000
-
 type MaskingSettingsRead = () => Promise<NexusModelMaskingSettings | undefined | 'unreadable'>
 
 /** The preset User-Agent the host would fill in for a provider, if any. */
@@ -200,6 +192,8 @@ export class ModelMaskingHolder {
   private lastOut = new Set<string>()
   private pending: Promise<void> | undefined
   private retryTimer: ReturnType<typeof setTimeout> | undefined
+  /** A read ended in failure and none has succeeded since. */
+  private readHasFailed = false
   /** Bumped by every `configure` and reset: a read that started before it is stale. */
   private generation = 0
   private readonly listeners = new Set<(status: MaskingStatus) => void>()
@@ -230,6 +224,7 @@ export class ModelMaskingHolder {
     this.generation += 1
     this.lastOut = new Set()
     this.lastError = undefined
+    this.readHasFailed = false
     this.cancelRetry()
     const validated = validateMaskingRules(next.rules ?? [])
     this.problem = validated.ok ? undefined : validated.problem
@@ -248,10 +243,12 @@ export class ModelMaskingHolder {
   }
 
   /**
-   * Reads the settings; streams opened meanwhile wait. `read` resolving to
-   * `'unreadable'` or rejecting leaves the state `unknown` and tries again
-   * after `MASKING_READ_RETRY_MS`; `undefined` means the file holds no section.
-   * A read that lands after a `configure` (a `/masking` change) is dropped.
+   * Reads the settings; streams opened meanwhile wait for the read to end.
+   * `read` resolving to `'unreadable'` or rejecting leaves the state
+   * `unknown`, releases the waiting streams (they are refused) and tries
+   * again after `MASKING_READ_RETRY_MS`; `undefined` means the file holds no
+   * section. A read that lands after a `configure` (a `/masking` change) is
+   * dropped.
    */
   load(read: MaskingSettingsRead): Promise<void> {
     this.reader = read
@@ -276,11 +273,11 @@ export class ModelMaskingHolder {
   /**
    * Reads the settings again, so an edit of settings.json applies to the next
    * stream; the table is recompiled only when the section differs. One read
-   * at a time: a call made meanwhile waits for it. Resolves when the read is
-   * applied, when `signal` aborts, or after `timeoutMs`; a later read still
+   * at a time: a call made meanwhile waits for it. Resolves when the read
+   * has ended or `signal` aborts; a read that lands after an abort still
    * applies unless a `configure` came first. A failed read changes nothing.
    */
-  async refresh(signal?: AbortSignal, timeoutMs: number = MASKING_REFRESH_WAIT_MS): Promise<void> {
+  async refresh(signal?: AbortSignal): Promise<void> {
     const read = this.reader
     if (!read || this.state === 'unknown' || signal?.aborted) return
     if (!this.refreshing) {
@@ -298,28 +295,26 @@ export class ModelMaskingHolder {
       this.refreshing = reading
     }
     const reading = this.refreshing
-    let timer: ReturnType<typeof setTimeout> | undefined
     let onAbort: (() => void) | undefined
     await Promise.race([
       reading,
       new Promise<void>(resolve => {
-        timer = setTimeout(resolve, timeoutMs)
         onAbort = () => resolve()
         signal?.addEventListener('abort', onAbort, { once: true })
       }),
     ])
-    clearTimeout(timer)
     if (onAbort) signal?.removeEventListener('abort', onAbort)
   }
 
-  /** Resolves once the state is known (anything but `unknown`), when
-   *  `signal` aborts, or after `timeoutMs`; the caller then reads the state. */
-  whenKnown(signal?: AbortSignal, timeoutMs: number = MASKING_KNOWN_WAIT_MS): Promise<void> {
-    if (this.state !== 'unknown' || signal?.aborted) return Promise.resolve()
+  /**
+   * Resolves once the state is known (anything but `unknown`), once a read
+   * has ended in failure, or when `signal` aborts; the caller then reads the
+   * state. A read that has not ended is waited for with no limit.
+   */
+  whenKnown(signal?: AbortSignal): Promise<void> {
+    if (this.state !== 'unknown' || this.readHasFailed || signal?.aborted) return Promise.resolve()
     return new Promise<void>(resolve => {
-      const timer = setTimeout(() => done(), timeoutMs)
       const done = () => {
-        clearTimeout(timer)
         this.waiters.delete(done)
         signal?.removeEventListener('abort', done)
         resolve()
@@ -406,6 +401,7 @@ export class ModelMaskingHolder {
     this.compiled = undefined
     this.problem = undefined
     this.lastError = undefined
+    this.readHasFailed = false
     this.pending = undefined
     this.writer = undefined
     this.reader = undefined
@@ -447,6 +443,8 @@ export class ModelMaskingHolder {
         this.retryTimer = undefined
         if (this.state === 'unknown') void this.load(read)
       }, MASKING_READ_RETRY_MS)
+      this.readHasFailed = true
+      for (const waiter of [...this.waiters]) waiter()
     }
     this.setError(error)
   }

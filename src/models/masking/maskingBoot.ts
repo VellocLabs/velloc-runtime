@@ -3,14 +3,17 @@
  * the `modelMasking` section, and the log sink on the runtime's host port.
  * Idempotent per realm; returns false (and does nothing) until a
  * home directory and a host port exist, so the caller retries later. A
- * settings file that exists but cannot be read, parsed or understood leaves
- * masking `unknown` (requests refused) and is read again from disk, never
- * from a cache. `settleWithoutSettings` is only for a host that reports no
+ * settings file that has not answered (no port, a replaced port, a locked
+ * file) is read again until it answers, and requests wait meanwhile. One
+ * that exists but cannot be read, parsed or understood leaves masking
+ * `unknown` (requests refused) and is read again from disk, never from a
+ * cache. `settleWithoutSettings` is only for a host that reports no
  * home directory at all: there is no settings file, so masking is off.
  */
 import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
 import { createBridgeRoute } from '../../browser/bridge/protocol/core'
 import { readLayerFresh } from '../../settings/settingsStore'
+import { readUntilSettled } from '../../settings/settingsReadFailure'
 import { resolveProviderUserAgent } from '../../config/providerUserAgent'
 import { runtimeProviderConfigs } from '../drivers/runtimeProviders'
 import type { RuntimeFs } from '../../utils/fs/runtimeFs'
@@ -72,7 +75,7 @@ export function startModelMasking(host: MaskingBootHost, holder: ModelMaskingHol
   holder.setLogSink(createMaskingLogSink(host))
   holder.setPresetUserAgentResolver(providerId => resolveProviderUserAgent(providerId, runtimeProviderConfigs()[providerId]))
   void holder.load(async () => {
-    const result = await readLayerFresh('userSettings', { homeDir }, host.fs())
+    const result = await readUntilSettled(() => readLayerFresh('userSettings', { homeDir }, host.fs()))
     return result.unread ? 'unreadable' : result.settings.modelMasking
   })
   return true
