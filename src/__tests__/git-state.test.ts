@@ -92,6 +92,17 @@ describe('readGitState', () => {
     expect(await readGitState(noBash.callTool, '/w')).toMatchObject({ repository: true, branch: 'main' })
     const silent = shell({})
     expect(await readGitState(silent.callTool, '/w')).toBeUndefined()
+    // A command the host ended at its limit is no answer, whatever it had printed.
+    const ended = async () => {
+      throw new HostToolError('bash_timeout', 'timed out', {
+        stdout: '/repo',
+        stderr: '',
+        exit_code: -1,
+        timed_out: true,
+        truncated: false,
+      })
+    }
+    expect(await readGitState(ended, '/w')).toBeUndefined()
     expect(await readGitState(silent.callTool, undefined)).toBeUndefined()
   })
 })

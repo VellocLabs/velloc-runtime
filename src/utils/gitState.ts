@@ -113,6 +113,9 @@ export async function readGitState(
       // a host error carrying the streams; one without them is a shell that
       // is not on the host, so the next is tried.
       const streams = error instanceof HostToolError ? readShellStreams(error.params) : undefined
+      // A command the host ended at its limit never answered: what it had
+      // printed by then says nothing about the folder.
+      if (streams && (error as HostToolError).params?.timed_out === true) return undefined
       if (streams) {
         const settled = settle(streams.stdout, streams.stderr)
         if (settled) return settled
