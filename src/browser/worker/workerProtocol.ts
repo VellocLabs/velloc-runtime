@@ -436,7 +436,8 @@ export type AgentRuntimeWorkerSnapshot = {
    * User has accepted the Bypass-Permissions warning dialog. Once
    * true, switching into `bypassPermissions` no longer prompts. Sourced from
    * `userSettings.skipDangerousModePermissionPrompt` at boot and updated live
-   * by `worker.setSkipDangerousMode`.
+   * by `worker.setSkipDangerousMode`. Absent until that read completes
+   * (e.g. the provisional boot snapshot): unknown, not "not accepted".
    */
   skipDangerousModePermissionPrompt?: boolean
   /**

@@ -35,6 +35,18 @@ export function shouldGateBypassSwitch(params: {
   )
 }
 
+/**
+ * Decide whether a session that is already in `bypassPermissions` must show the
+ * warning when it opens. Gate iff the acknowledgment is KNOWN to be absent
+ * (`false`); `undefined` means settings are not read yet, so it waits.
+ */
+export function shouldGateBypassStartup(params: {
+  current: string
+  skipFlag: boolean | undefined
+}): boolean {
+  return params.current === 'bypassPermissions' && params.skipFlag === false
+}
+
 export function BypassPermissionsDialog({
   open,
   onAccept,

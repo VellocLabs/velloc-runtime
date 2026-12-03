@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { shouldGateBypassSwitch } from './BypassPermissionsDialog'
+import { shouldGateBypassStartup, shouldGateBypassSwitch } from './BypassPermissionsDialog'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 
 // The startup bypass-warning gate (F-13) fires at most once PER SESSION. Keyed
@@ -28,8 +28,8 @@ export function useBypassPermissionsGate({
   // is intercepted before it applies; `bypassPending` holds the prior mode to
   // restore on cancel (null for a live switch — it was never applied; 'default'
   // for the startup case below — it WAS applied at boot).
-  const skipDangerousFlag =
-    state.snapshot?.skipDangerousModePermissionPrompt === true
+  const skipDangerousValue = state.snapshot?.skipDangerousModePermissionPrompt
+  const skipDangerousFlag = skipDangerousValue === true
   const [bypassPending, setBypassPending] = useState<
     { revertTo: string | null } | null
   >(null)
@@ -54,16 +54,22 @@ export function useBypassPermissionsGate({
   // bypassPermissions without a prior acknowledgment shows the warning once.
   // Unlike a live switch, the mode was already applied, so cancel reverts to
   // `default`. Guarded per-session (module Set) so it fires at most once per
-  // session even across LRU mount/unmount churn.
+  // session even across LRU mount/unmount churn. Fires only on an explicit
+  // `false`: an absent flag means the acknowledgment is not read yet.
   const snapshotSessionId = state.snapshot?.sessionId
   useEffect(() => {
     if (!isForegroundSession || !snapshotSessionId) return
     if (startupBypassGatedSessions.has(snapshotSessionId)) return
-    if (permissionMode === 'bypassPermissions' && !skipDangerousFlag) {
+    if (
+      shouldGateBypassStartup({
+        current: permissionMode,
+        skipFlag: skipDangerousValue,
+      })
+    ) {
       startupBypassGatedSessions.add(snapshotSessionId)
       setBypassPending({ revertTo: 'default' })
     }
-  }, [isForegroundSession, snapshotSessionId, permissionMode, skipDangerousFlag])
+  }, [isForegroundSession, snapshotSessionId, permissionMode, skipDangerousValue])
 
   // Isolate the dialog per session: a thread leaving the foreground with a
   // warning pending must not re-show it on switch-back (the accept/cancel

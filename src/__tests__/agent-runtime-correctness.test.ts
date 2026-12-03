@@ -34,7 +34,7 @@ type AgentModelControllerLike = {
 }
 type AgentPermissionCoordinatorLike = {
   getResolvers(): Map<string, unknown>
-  getSkipDangerousMode(): boolean
+  getSkipDangerousMode(): boolean | undefined
   setSkipDangerousMode(v: boolean): void
   abortAllConfirmations(reason: string): void
   reset(): void

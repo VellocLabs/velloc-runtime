@@ -104,7 +104,7 @@ export type WorkerSnapshotSources = {
   projectBranch: string | undefined
   modelCatalog: BrowserLlmCatalog | null
   modelCatalogLoadEnded?: boolean
-  skipDangerousModePermissionPrompt: boolean
+  skipDangerousModePermissionPrompt: boolean | undefined
   lastTerminalReason: string | undefined
   lastTerminalTimestamp: number | undefined
   isBusy: boolean

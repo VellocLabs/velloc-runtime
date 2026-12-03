@@ -29,7 +29,8 @@ export const ABORTED_CONFIRM_FEEDBACK = 'User aborted'
 export type PersistedModeResolution = { mode?: SessionMode }
 
 export type AgentPermissionSnapshot = {
-  skipDangerousModePermissionPrompt: boolean
+  /** Undefined until the acknowledgment has been read from settings. */
+  skipDangerousModePermissionPrompt: boolean | undefined
 }
 
 export type ToolUseConfirmResolvePayload = {
@@ -57,7 +58,8 @@ export class AgentPermissionCoordinator {
     string,
     (resolution: ToolUseConfirmResolution) => void
   >()
-  private skipDangerousModePermissionPrompt = false
+  // Undefined = not read from settings yet; the UI must not warn on an unknown flag (F-13).
+  private skipDangerousModePermissionPrompt: boolean | undefined = undefined
   private runtime: AgentRuntimeState | null = null
 
   constructor(private readonly host: AgentPermissionCoordinatorHost) {}
@@ -70,7 +72,7 @@ export class AgentPermissionCoordinator {
     return this.toolUseConfirmResolvers
   }
 
-  getSkipDangerousMode(): boolean {
+  getSkipDangerousMode(): boolean | undefined {
     return this.skipDangerousModePermissionPrompt
   }
 
@@ -86,7 +88,7 @@ export class AgentPermissionCoordinator {
 
   reset(): void {
     this.toolUseConfirmResolvers.clear()
-    this.skipDangerousModePermissionPrompt = false
+    this.skipDangerousModePermissionPrompt = undefined
     this.runtime = null
   }
 
