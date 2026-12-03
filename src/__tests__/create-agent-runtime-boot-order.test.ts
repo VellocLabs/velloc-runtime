@@ -65,6 +65,19 @@ describe('createBrowserRuntime boot order', () => {
     expect(source).not.toContain('projectsHome(settingsHome())')
   })
 
+  it('offers a settings server that connects before the engine exists once the engine is built', () => {
+    const guardAt = source.indexOf('if (!mcpEngineReady) return')
+    const listenerAt = source.indexOf('mcpPool.onServersAuthorized(offerLaunchedMcpServer)')
+    const engineAt = source.indexOf('const engine = new ConversationEngine({')
+    const readyAt = source.indexOf('mcpEngineReady = true')
+    const catchUpAt = source.indexOf('if (mcpLease) offerLaunchedMcpServer()', readyAt)
+    expect(guardAt).toBeGreaterThan(-1)
+    expect(listenerAt).toBeGreaterThan(guardAt)
+    expect(engineAt).toBeGreaterThan(listenerAt)
+    expect(readyAt).toBeGreaterThan(engineAt)
+    expect(catchUpAt).toBeGreaterThan(readyAt)
+  })
+
   it('builds the file-snapshot recorder before onUiReady and hands it over, ahead of plugin discovery', () => {
     const recorderAt = source.indexOf('new FileSnapshotRecorder(')
     const uiReadyAt = source.indexOf('options.onUiReady({')

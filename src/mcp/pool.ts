@@ -9,6 +9,7 @@ import {
 import { currentMcpOAuthService, onMcpOAuthServiceChanged, whenMcpOAuthService } from './oauth/mcpOAuthHolder'
 import { McpSignInRenewalError, type McpConnectAuth, type McpOAuthService } from './oauth/McpOAuthService'
 import { normalizeMcpServerUrl } from './oauth/oauthKeys'
+import { NativeConnectRetries } from './nativeConnectRetry'
 import { isMcpUnauthorized, mcpSignInRequiredMessage, mcpSignInUrl } from './unauthorized'
 import type {
   LiveServerLink,
@@ -128,6 +129,8 @@ export type MCPPoolOptions = {
     id: string
     config: NexusMcpServerLaunchConfig
   }>>
+  /** Waits before each retry of a settings server whose connect failed; defaults to `NATIVE_CONNECT_RETRY_DELAYS_MS`. */
+  nativeConnectRetryDelaysMs?: readonly number[]
 }
 
 function abortError(signal: AbortSignal): Error {
@@ -197,6 +200,9 @@ export class MCPPool {
   private readonly serversChangedListeners = new Set<() => void>()
   private readonly authorizedListeners = new Set<() => void>()
   private readonly unwatchSignIns: () => void
+  private readonly nativeRetries: NativeConnectRetries
+  /** The config each server's retry count belongs to; another config starts the count again. */
+  private readonly retryConfigs = new Map<string, NexusMcpServerLaunchConfig>()
 
   constructor(options: MCPPoolOptions) {
     this.cwd = options.cwd
@@ -205,6 +211,7 @@ export class MCPPool {
     this.projectServers = options.projectServers ?? true
     this.nativeBridge = options.nativeBridge
     this.loadNativeServers = options.loadNativeServers
+    this.nativeRetries = new NativeConnectRetries(options.nativeConnectRetryDelaysMs)
     this.unwatchSignIns = this.watchSignIns()
   }
 
@@ -455,6 +462,26 @@ export class MCPPool {
         return
       }
       this.servers.set(name, server)
+      if (server.status === 'failed') this.armNativeRetry(bridge, name, config)
+      else {
+        this.nativeRetries.connected(name)
+        this.retryConfigs.delete(name)
+      }
+    })
+  }
+
+  /** Connects `name` again later while it is still failed with this same config. */
+  private armNativeRetry(bridge: McpBridgeOperations, name: string, config: NexusMcpServerLaunchConfig): void {
+    if (!configsEqual(this.retryConfigs.get(name), config)) {
+      this.nativeRetries.connected(name)
+      this.retryConfigs.set(name, config)
+    }
+    this.nativeRetries.failed(name, () => {
+      const current = this.servers.get(name)
+      if (this.closed || current?.status !== 'failed' || current.nativeConfig !== config) return
+      void this.connectNative(bridge, name, config).then(() => {
+        if (!this.closed && this.servers.get(name)?.status === 'connected') this.notifyAuthorized()
+      })
     })
   }
 
@@ -666,8 +693,9 @@ export class MCPPool {
   }
 
   /**
-   * Hear a server that needed a sign-in connect with one, so a runtime can
-   * offer its tools mid-session (F-10). Returns the unsubscribe.
+   * Hear a server that needed a sign-in connect with one, or a failed
+   * settings server connect on a retry, so a runtime can offer its tools
+   * mid-session (F-10). Returns the unsubscribe.
    */
   onServersAuthorized(listener: () => void): () => void {
     this.authorizedListeners.add(listener)
@@ -1223,6 +1251,8 @@ export class MCPPool {
 
   async shutdown(): Promise<void> {
     this.closed = true
+    this.nativeRetries.close()
+    this.retryConfigs.clear()
     this.unwatchSignIns()
     const servers = Array.from(this.servers.values())
     this.servers.clear()

@@ -1637,6 +1637,8 @@ export const en = {
   'sessionCards.connectorsConnectedOne': '1 connected',
   'sessionCards.connectorsConnected': '{count} connected',
   'sessionCards.connectorsNeedSignIn': '{count} need sign-in',
+  'sessionCards.connectorsFailed': '{count} couldn’t connect',
+  'sessionCards.connectorFailed': 'Couldn’t connect',
   'sessionCards.showMore': 'Show more',
   'sessionCards.showLess': 'Show less',
   'sessionCards.tasksRunningOne': '1 running',

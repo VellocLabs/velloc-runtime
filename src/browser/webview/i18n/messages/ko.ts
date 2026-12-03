@@ -1564,6 +1564,8 @@ export const ko: Messages = {
   'sessionCards.connectorsConnectedOne': '1개 연결됨',
   'sessionCards.connectorsConnected': '{count}개 연결됨',
   'sessionCards.connectorsNeedSignIn': '{count}개 로그인 필요',
+  'sessionCards.connectorsFailed': '{count}개 연결할 수 없음',
+  'sessionCards.connectorFailed': '연결할 수 없음',
   'sessionCards.showMore': '더 보기',
   'sessionCards.showLess': '접기',
   'sessionCards.tasksRunningOne': '1개 실행 중',

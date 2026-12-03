@@ -940,13 +940,15 @@ export async function createBrowserRuntime(
   }
   // A stdio server `$.mcp.connect` launched mid-session (F-25): the offering and the
   // `mcp__<server>` Skill commands follow the pool, as after a plugin reload.
+  let mcpEngineReady = false
   const offerLaunchedMcpServer = (): void => {
+    if (!mcpEngineReady) return
     const previous = new Set(mcpOffering.commands.map(command => command.name))
     refreshMcpOffering()
     const kept = (coreState.options.commands ?? []).filter(command => !previous.has(command.name))
     coreState.options.commands = applySkillAllowlist([...kept, ...mcpOffering.commands]).allowed
   }
-  // A server that waited for a sign-in connects with one (F-10): its tools join this session.
+  // A server that waited for a sign-in, or a failed settings server, connects (F-10): its tools join this session.
   if (mcpLease) undoWhenScopeEnds(mcpPool.onServersAuthorized(offerLaunchedMcpServer), options.runtimeScopeSignal)
   // A background FORK keeps the parent's EXACT tool pool (no sub-agent strip),
   // so its serialized tools array stays aligned with the parent's for prompt-
@@ -1418,6 +1420,10 @@ ${teammateAddendum}`
     runtimeScopeSignal: options.runtimeScopeSignal,
     hasPendingInjectMessages: options.hasPendingInjectMessages,
   })
+  // A connect that settled before the engine existed (a retried settings server,
+  // F-10) is read from the pool here, so its tools are offered after all.
+  mcpEngineReady = true
+  if (mcpLease) offerLaunchedMcpServer()
   modSlot.bindEngine(engine)
   // A loop under a slot lists the tools the slot's mods registered, scoped
   // as its own tools are (none for a type that takes no MCP tools, its

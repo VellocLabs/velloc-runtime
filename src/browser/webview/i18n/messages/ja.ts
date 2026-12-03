@@ -1568,6 +1568,8 @@ export const ja: Messages = {
   'sessionCards.connectorsConnectedOne': '1 件接続済み',
   'sessionCards.connectorsConnected': '{count} 件接続済み',
   'sessionCards.connectorsNeedSignIn': '{count} 件ログインが必要',
+  'sessionCards.connectorsFailed': '{count} 件接続できません',
+  'sessionCards.connectorFailed': '接続できません',
   'sessionCards.showMore': 'さらに表示',
   'sessionCards.showLess': '折りたたむ',
   'sessionCards.tasksRunningOne': '1 件実行中',
