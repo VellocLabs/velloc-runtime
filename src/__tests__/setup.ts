@@ -1,33 +1,57 @@
 import { Buffer } from 'node:buffer'
-import { afterEach, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { afterEach, beforeEach, inject } from 'vitest'
 import { clearConversationStore } from '../sessions/sessionStore'
 import { resetProcessFs } from '../utils/fs/runtimeFs'
 import { getRoutineSchedulerSingleton } from '../routines/runtimeSingletons'
-import { en } from '../browser/webview/i18n/messages/en'
-import { zh } from '../browser/webview/i18n/messages/zh'
-import { es } from '../browser/webview/i18n/messages/es'
-import { fr } from '../browser/webview/i18n/messages/fr'
-import { de } from '../browser/webview/i18n/messages/de'
-import { ja } from '../browser/webview/i18n/messages/ja'
-import { ko } from '../browser/webview/i18n/messages/ko'
-import { setCatalog } from '../browser/webview/i18n/translate'
+import type { Messages } from '../browser/webview/i18n/messages/en'
+import { LOCALES, setCatalog, type Locale } from '../browser/webview/i18n/translate'
 import { modelMasking } from '../models/masking/maskingHolder'
 
-// Catalogs are FETCHED at runtime (see i18n/translate.ts — they ship as
-// content-hashed JSON assets, not JS imports), but tests call
-// `createTranslate(locale)` synchronously and assert real translated text.
-// Install all seven up front so every `t()` in the suite resolves exactly
-// what the browser would, with no per-test fetch arrangement.
-//
-// Importing them HERE is fine and is the point: a test file is not the app
-// bundle, so this cannot put the catalogs back into the shipped JS graph.
-setCatalog('en', en)
-setCatalog('zh', zh)
-setCatalog('es', es)
-setCatalog('fr', fr)
-setCatalog('de', de)
-setCatalog('ja', ja)
-setCatalog('ko', ko)
+// Catalogs are fetched at runtime, but tests call `createTranslate(locale)`
+// synchronously and assert real translated text, so every locale is installed
+// up front. With a catalog directory (catalogsGlobalSetup.ts), each locale
+// reads its JSON on first lookup only; without one (watch mode, or a config
+// without that global setup), the catalog modules are imported here.
+const catalogDir = inject('testCatalogDir')
+
+function lazyCatalog(dir: string, locale: Locale): Messages {
+  let messages: Messages | undefined
+  const load = (): Messages => {
+    messages ??= JSON.parse(
+      readFileSync(path.join(dir, `${locale}.json`), 'utf8'),
+    ) as Messages
+    return messages
+  }
+  return new Proxy({} as Messages, {
+    get: (_target, key) => Reflect.get(load(), key),
+    has: (_target, key) => Reflect.has(load(), key),
+    ownKeys: () => Reflect.ownKeys(load()),
+    getOwnPropertyDescriptor: (_target, key) =>
+      Reflect.getOwnPropertyDescriptor(load(), key),
+  })
+}
+
+async function importCatalog(locale: Locale): Promise<Messages> {
+  const loaders: Record<Locale, () => Promise<Messages>> = {
+    en: async () => (await import('../browser/webview/i18n/messages/en')).en,
+    zh: async () => (await import('../browser/webview/i18n/messages/zh')).zh,
+    es: async () => (await import('../browser/webview/i18n/messages/es')).es,
+    fr: async () => (await import('../browser/webview/i18n/messages/fr')).fr,
+    de: async () => (await import('../browser/webview/i18n/messages/de')).de,
+    ja: async () => (await import('../browser/webview/i18n/messages/ja')).ja,
+    ko: async () => (await import('../browser/webview/i18n/messages/ko')).ko,
+  }
+  return loaders[locale]()
+}
+
+for (const locale of LOCALES) {
+  setCatalog(
+    locale,
+    catalogDir ? lazyCatalog(catalogDir, locale) : await importCatalog(locale),
+  )
+}
 
 if (typeof globalThis.atob !== 'function') {
   globalThis.atob = (value: string) =>

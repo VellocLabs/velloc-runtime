@@ -71,6 +71,7 @@ export default defineConfig({
     // Files run in parallel; half the cores leaves room for e2e and builds
     // sharing the machine. Override per run with `--maxWorkers=<n>`.
     maxWorkers: '50%',
+    globalSetup: ['src/__tests__/catalogsGlobalSetup.ts'],
     setupFiles: ['src/__tests__/setup.ts'],
     server: {
       deps: {
