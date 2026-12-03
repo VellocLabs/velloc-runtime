@@ -665,10 +665,78 @@ export function createInstanceCalls(deps: InstanceCallsDeps) {
     })
   }
 
+  /**
+   * Contract: signs an instance of a definition that needs a sign-in in
+   * again, under its own id (RP-25). The instance and what is kept under its
+   * id stay as they are until the sign-in is done; a cancelled or failed one
+   * changes nothing. Answers `{ id }` (with `replaced` as `addInstance`),
+   * `{ cancelled: true }`, or an `InstanceCallError`.
+   * Security: the credentials are written by the sign-in service under the
+   * instance's id; this code and the caller see the account name at most.
+   */
+  async function reconnect(
+    routerId: string,
+    args: unknown,
+    phase: InstanceCallPhase,
+    waiting: InstanceCallWaiting = {},
+  ): Promise<{ id: string; replaced?: string[] } | { cancelled: true } | InstanceCallError> {
+    if (phase !== 'action') throw notAllowed('$.provider.reconnectInstance: only while handling an action of the person (app.action)')
+    const { id, definition } = managedInstance(routerId, 'reconnectInstance', args, deps)
+    const { id: definitionId, manifest } = definition.provider
+    if (methodOf(definition) !== 'login') {
+      return { error: { kind: 'unsupported', message: `$.provider.reconnectInstance: ${definitionId} is not signed in to` } }
+    }
+    const { signIn } = deps
+    if (!signIn) {
+      const message = `$.provider.reconnectInstance: ${definitionId} needs a sign-in, which this Velloc cannot ask for from an app here`
+      return { error: { kind: 'unsupported', message } }
+    }
+    if (busy.has(routerId)) {
+      return { error: { kind: 'busy', message: `$.provider.reconnectInstance: another instance of ${routerId} is being added or removed` } }
+    }
+    busy.add(routerId)
+    try {
+      const routerLabel = deps.routerLabel?.(routerId)
+      const before = deps.configs()[id]
+      const question: SignInQuestion = {
+        providerId: id,
+        routerId,
+        ...(routerLabel !== undefined ? { routerLabel } : {}),
+        plugin: pluginOf(definitionId),
+        definitionId,
+        label: manifest.displayName,
+      }
+      const ask = () => signIn(question, waiting.signal)
+      const ended = await (waiting.whileAsking ? waiting.whileAsking(ask) : ask())
+      if (ended.kind === 'cancelled') return { cancelled: true }
+      if (ended.kind !== 'done') {
+        return { error: { kind: 'failed', message: `$.provider.reconnectInstance: the sign-in to ${definitionId} failed (${ended.code})` } }
+      }
+      const { account } = ended
+      return await inSeries(routerId, async () => {
+        const stored = deps.configs()[id]
+        const label = labelOf(definition, deps)
+        // A name the platform gave after the old account follows the new one; a name the person or app chose stays.
+        const autoNamed = stored?.name === defaultInstanceName(label, 'login', [], before?.account)
+        if (stored && account !== undefined && autoNamed && stored.name !== defaultInstanceName(label, 'login', [], account)) {
+          const { apiKey: _key, hasApiKey: _flag, ...rest } = stored
+          await deps.writeConfig(id, { ...rest, name: defaultInstanceName(label, 'login', [], account) }).catch(() => undefined)
+        }
+        const replaced = account === undefined ? [] : await removeSameAccount(definition, id, account)
+        await settleWithin(deps.listModels?.(id), deps.listWaitMs ?? LIST_AFTER_SIGN_IN_WAIT_MS)
+        await settle(routerId)
+        return replaced.length > 0 ? { id, replaced } : { id }
+      })
+    } finally {
+      busy.delete(routerId)
+    }
+  }
+
   return {
     definitions: (routerId: string) => listDefinitions(routerId, deps),
     instances: (routerId: string) => listInstances(routerId, deps, signingIn),
     add,
+    reconnect,
     rename,
     remove,
   }

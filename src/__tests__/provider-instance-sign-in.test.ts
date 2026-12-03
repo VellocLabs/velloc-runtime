@@ -422,6 +422,130 @@ describe('a sign-in to an account an instance already holds', () => {
   })
 })
 
+describe('reconnectInstance: signing an instance in again under its own id', () => {
+  const OLD = `${SIGNIN}.qqqq`
+  const OTHER = `${SIGNIN}.rrrr`
+  const held = (account: string, over: Partial<NexusProviderConfig> = {}): NexusProviderConfig => ({
+    source: 'mod',
+    modOwner: OWNER,
+    definition: SIGNIN,
+    name: `Cloud · ${account}`,
+    createdAt: NOW - 1,
+    account,
+    storedSecrets: ['access_token'],
+    ...over,
+  })
+
+  it('runs the sign-in for the instance itself and keeps its id and entry', async () => {
+    const { calls, configs, retired, log, asked, opened, signedIn } = rig({}, { [OLD]: held('ada@example.test', { enabledModels: ['m1'] }) })
+    const again = calls.reconnect(ROUTER, { provider: OLD }, 'action')
+    await opened()
+    expect(asked[0]!.question).toMatchObject({ providerId: OLD, routerId: ROUTER, plugin: HUB, definitionId: SIGNIN })
+    // Nothing is stored for the sign-in: the instance stays as it was while it runs.
+    expect(log).toEqual([])
+    signedIn(OLD, 'ada@example.test')
+    expect(await again).toEqual({ id: OLD })
+    expect(Object.keys(configs)).toEqual([OLD])
+    expect(configs[OLD]).toMatchObject({ name: 'Cloud · ada@example.test', createdAt: NOW - 1, enabledModels: ['m1'], account: 'ada@example.test' })
+    expect(retired[SIGNIN]).toBeUndefined()
+    expect(log).toEqual([`list ${OLD}`, 'resync', `relist ${ROUTER}`])
+  })
+
+  it('a cancelled or failed sign-in leaves the instance untouched', async () => {
+    const seed = held('ada@example.test')
+    const { calls, configs, log, asked, opened } = rig({}, { [OLD]: seed })
+    const cancelled = calls.reconnect(ROUTER, { provider: OLD }, 'action')
+    await opened()
+    asked[0]!.end({ kind: 'cancelled' })
+    expect(await cancelled).toEqual({ cancelled: true })
+    const failed = calls.reconnect(ROUTER, { provider: OLD }, 'action')
+    await opened(2)
+    asked[1]!.end({ kind: 'failed', code: 'timeout' })
+    expect(await failed).toMatchObject({ error: { kind: 'failed', message: expect.stringContaining('(timeout)') } })
+    expect(configs).toEqual({ [OLD]: seed })
+    expect(log).toEqual([])
+  })
+
+  it('another account: a name given after the old account follows it, a chosen name stays, and its other instance is replaced', async () => {
+    const auto = rig({}, { [OLD]: held('ada@example.test'), [OTHER]: held('bob@example.test') })
+    const again = auto.calls.reconnect(ROUTER, { provider: OLD }, 'action')
+    await auto.opened()
+    auto.signedIn(OLD, 'Bob@Example.test')
+    expect(await again).toEqual({ id: OLD, replaced: [OTHER] })
+    expect(Object.keys(auto.configs)).toEqual([OLD])
+    expect(auto.configs[OLD]).toMatchObject({ name: 'Cloud · Bob@Example.test', account: 'Bob@Example.test' })
+
+    const chosen = rig({}, { [OLD]: held('ada@example.test', { name: 'Work' }) })
+    const kept = chosen.calls.reconnect(ROUTER, { provider: OLD }, 'action')
+    await chosen.opened()
+    chosen.signedIn(OLD, 'bob@example.test')
+    expect(await kept).toEqual({ id: OLD })
+    expect(chosen.configs[OLD]!.name).toBe('Work')
+  })
+
+  it('a rename while the sign-in is open stays', async () => {
+    const { calls, configs, opened, signedIn } = rig({}, { [OLD]: held('ada@example.test') })
+    const again = calls.reconnect(ROUTER, { provider: OLD }, 'action')
+    await opened()
+    expect(await calls.rename(ROUTER, { provider: OLD, name: 'Work' })).toEqual({ ok: true })
+    signedIn(OLD, 'bob@example.test')
+    expect(await again).toEqual({ id: OLD })
+    expect(configs[OLD]!.name).toBe('Work')
+  })
+
+  it("waits with the calling hook's clock stopped, is handed the hook's signal, and rejects when the sign-in cannot start", async () => {
+    const paused: string[] = []
+    const controller = new AbortController()
+    const { calls, asked, opened, signedIn } = rig({}, { [OLD]: held('ada@example.test') })
+    const again = calls.reconnect(ROUTER, { provider: OLD }, 'action', {
+      whileAsking: async work => {
+        paused.push('stop')
+        try {
+          return await work()
+        } finally {
+          paused.push('go')
+        }
+      },
+      signal: controller.signal,
+    })
+    await opened()
+    expect(asked[0]!.signal).toBe(controller.signal)
+    expect(paused).toEqual(['stop'])
+    signedIn(OLD, 'ada@example.test')
+    await again
+    expect(paused).toEqual(['stop', 'go'])
+
+    const seed = held('ada@example.test')
+    const broken = rig({ signIn: async () => { throw new Error('the module runtime is not running') } }, { [OLD]: seed })
+    await expect(broken.calls.reconnect(ROUTER, { provider: OLD }, 'action')).rejects.toThrow('not running')
+    expect(broken.configs).toEqual({ [OLD]: seed })
+    // The router is free again.
+    expect(await broken.calls.reconnect(ROUTER, { provider: OLD }, 'action').catch(() => 'rejected')).toBe('rejected')
+
+  })
+
+  it('holds the router while it runs: an add answers `busy`', async () => {
+    const { calls, opened, signedIn } = rig({}, { [OLD]: held('ada@example.test') })
+    const again = calls.reconnect(ROUTER, { provider: OLD }, 'action')
+    await opened()
+    expect(await calls.add(ROUTER, { definition: 'signin' }, 'action')).toMatchObject({ error: { kind: 'busy' } })
+    expect(await calls.reconnect(ROUTER, { provider: OLD }, 'action')).toMatchObject({ error: { kind: 'busy' } })
+    expect(await calls.remove(ROUTER, { provider: OLD }, 'action')).toMatchObject({ error: { kind: 'busy' } })
+    signedIn(OLD, 'ada@example.test')
+    expect(await again).toEqual({ id: OLD })
+  })
+
+  it("is refused outside a person's action or for an instance that is not the router's, and `unsupported` with no sign-in service", async () => {
+    const { calls, asked } = rig({}, { [OLD]: held('ada@example.test') })
+    await expect(calls.reconnect(ROUTER, { provider: OLD }, 'start')).rejects.toMatchObject({ name: 'NotAllowedError' })
+    await expect(calls.reconnect(ROUTER, { provider: `${SIGNIN}.zzzz` }, 'action')).rejects.toMatchObject({ name: 'NotAllowedError' })
+    await expect(calls.reconnect(ROUTER, {}, 'action')).rejects.toBeInstanceOf(TypeError)
+    expect(asked).toEqual([])
+    const none = rig({ signIn: undefined }, { [OLD]: held('ada@example.test') })
+    expect(await none.calls.reconnect(ROUTER, { provider: OLD }, 'action')).toMatchObject({ error: { kind: 'unsupported' } })
+  })
+})
+
 describe('a sign-in a settings app asked for, in the sign-in service', () => {
   const ASKED_BY: ProviderLoginAskedBy = { routerId: ROUTER, plugin: HUB, label: { en: 'Cloud' } }
 

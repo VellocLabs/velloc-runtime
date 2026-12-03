@@ -2,7 +2,7 @@
  * `$.provider` in the background module of a provider's settings app (F-27,
  * F-40): `peers()`, `reload()`, `clearState({ provider, model? })`, and for a
  * router the instances of the providers it manages (`definitions`,
- * `instances`, `addInstance`, `renameInstance`, `removeInstance`), the
+ * `instances`, `addInstance`, `reconnectInstance`, `renameInstance`, `removeInstance`), the
  * brand marks of provider definitions (`icons({ definitions })`) and
  * `openSettings({ provider?, definition?, host? })`, which asks the pages to
  * show the Models settings, each on the one provider that names the app as
@@ -32,7 +32,7 @@ export type SettingsAppBinding = {
 }
 
 /** The `$.provider` methods a settings app's background module may call. */
-const INSTANCE_METHODS: readonly string[] = Object.freeze(['definitions', 'instances', 'addInstance', 'renameInstance', 'removeInstance'])
+const INSTANCE_METHODS: readonly string[] = Object.freeze(['definitions', 'instances', 'addInstance', 'reconnectInstance', 'renameInstance', 'removeInstance'])
 
 const OPEN_SETTINGS = 'openSettings'
 
@@ -153,6 +153,7 @@ export async function serveSettingsAppProviderCall(
     if (method === 'definitions') return calls.definitions(router)
     if (method === 'instances') return calls.instances(router)
     if (method === 'addInstance') return await calls.add(router, args[0], phase, waiting)
+    if (method === 'reconnectInstance') return await calls.reconnect(router, args[0], phase, waiting)
     if (method === 'renameInstance') return await calls.rename(router, args[0])
     return await calls.remove(router, args[0], phase)
   }

@@ -440,7 +440,7 @@ describe('the definitions a router manages, as the provider host knows them', ()
 
 describe('admission of the calls', () => {
   const router: SettingsAppBinding = { providerId: ROUTER, router: true, routesTo: '*' }
-  const METHODS = ['definitions', 'instances', 'addInstance', 'renameInstance', 'removeInstance']
+  const METHODS = ['definitions', 'instances', 'addInstance', 'reconnectInstance', 'renameInstance', 'removeInstance']
 
   it('opens them to a router\'s settings app alone', () => {
     for (const method of METHODS) {
@@ -456,6 +456,7 @@ describe('admission of the calls', () => {
       definitions: (id: string) => (seen.push(['definitions', id]), []),
       instances: (id: string) => (seen.push(['instances', id]), []),
       add: async (id: string, args: unknown, phase: InstanceCallPhase) => (seen.push(['add', id, args, phase]), { id: 'x' }),
+      reconnect: async (id: string, args: unknown, phase: InstanceCallPhase) => (seen.push(['reconnect', id, args, phase]), { id: 'p' }),
       rename: async (id: string, args: unknown) => (seen.push(['rename', id, args]), { ok: true as const }),
       remove: async (id: string, args: unknown, phase: InstanceCallPhase) => (seen.push(['remove', id, args, phase]), { ok: true as const }),
     } as InstanceCalls
@@ -463,12 +464,14 @@ describe('admission of the calls', () => {
     await serveSettingsAppProviderCall(router, 'definitions', [{ provider: 'mod.other.router' }], deps)
     await serveSettingsAppProviderCall(router, 'instances', [], deps)
     await serveSettingsAppProviderCall(router, 'addInstance', [{ definition: 'free' }], deps, 'action')
+    await serveSettingsAppProviderCall(router, 'reconnectInstance', [{ provider: 'p' }], deps, 'action')
     await serveSettingsAppProviderCall(router, 'renameInstance', [{ provider: 'p', name: 'n' }], deps)
     await serveSettingsAppProviderCall(router, 'removeInstance', [{ provider: 'p' }], deps)
     expect(seen).toEqual([
       ['definitions', ROUTER],
       ['instances', ROUTER],
       ['add', ROUTER, { definition: 'free' }, 'action'],
+      ['reconnect', ROUTER, { provider: 'p' }, 'action'],
       ['rename', ROUTER, { provider: 'p', name: 'n' }],
       ['remove', ROUTER, { provider: 'p' }, 'other'],
     ])
