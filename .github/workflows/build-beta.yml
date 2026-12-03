@@ -209,8 +209,8 @@ jobs:
       # Every shard reports, so one re-run covers every failing shard.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
-    name: test (shard ${{ matrix.shard }}/6)
+        shard: [1, 2, 3]
+    name: test (shard ${{ matrix.shard }}/3)
     steps:
       - uses: actions/checkout@v7
         with:
@@ -223,7 +223,7 @@ jobs:
       # Each shard runs its files on every runner core; the config's half is
       # for local machines. One retry absorbs a timing-sensitive test on a
       # loaded runner; a real failure fails both attempts.
-      - run: npm test -- --shard=${{ matrix.shard }}/6 --retry=1 --maxWorkers=100%
+      - run: npm test -- --shard=${{ matrix.shard }}/3 --retry=1 --maxWorkers=100%
 
   pack:
     needs: source
