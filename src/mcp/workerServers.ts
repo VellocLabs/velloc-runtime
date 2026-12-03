@@ -80,6 +80,9 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
+/** A connect that ran out of `MCP_CONNECT_TIMEOUT_MS`. */
+class McpConnectTimeoutError extends Error {}
+
 /** The MCP client (with its schema validator) and HTTP transport, loaded with the first connect rather than with the worker. */
 function loadMcpClientKit() {
   return Promise.all([
@@ -209,8 +212,9 @@ export function createWorkerMcpOperations(
     throw new Error("transport must be 'stdio' or 'http'")
   }
 
-  /** Connect a client within `MCP_CONNECT_TIMEOUT_MS`; closes the
-   *  transport and throws a described error on failure. */
+  /** Connect a client within `MCP_CONNECT_TIMEOUT_MS`, the setup before
+   *  the connect included; closes the transport and throws a described
+   *  error on failure. A timeout names the stage it stopped in. */
   async function open(
     label: string,
     config: NexusMcpServerLaunchConfig,
@@ -218,34 +222,42 @@ export function createWorkerMcpOperations(
   ): Promise<{ client: Client; transport: Transport; hostTransport: BrowserBridgeTransport }> {
     const host = options.resolveHost()
     if (!host) throw new Error('No host bridge port is attached.')
-    if (launchTransportKind(config) === 'stdio' && !config.cwd) {
-      config = { ...config, cwd: await hostCwd(host.transport, options.createRequestId) }
-    }
-    const [{ createMcpClient }, { StreamableHTTPClientTransport }] = await loadMcpClientKit()
-    const transport = buildTransport(host, config, allowPrivateNetwork, StreamableHTTPClientTransport)
-    const client = createMcpClient(label)
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      await Promise.race([
-        client.connect(transport),
+    const deadline = Date.now() + connectTimeoutMs
+    const within = <T>(stage: string, work: Promise<T>): Promise<T> => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      return Promise.race([
+        work,
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () =>
               reject(
-                new Error(
-                  `MCP server "${label}" connection timed out after ${connectTimeoutMs}ms`,
+                new McpConnectTimeoutError(
+                  `MCP server "${label}" connection timed out after ${connectTimeoutMs}ms (${stage})`,
                 ),
               ),
-            connectTimeoutMs,
+            Math.max(0, deadline - Date.now()),
           )
         }),
-      ])
+      ]).finally(() => clearTimeout(timer))
+    }
+    if (launchTransportKind(config) === 'stdio' && !config.cwd) {
+      try {
+        config = { ...config, cwd: await within('asking the host for its working directory', hostCwd(host.transport, options.createRequestId)) }
+      } catch (error) {
+        // A request that never answered is not kept for the next connect.
+        if (error instanceof McpConnectTimeoutError) hostCwdByTransport.delete(host.transport)
+        throw error
+      }
+    }
+    const [{ createMcpClient }, { StreamableHTTPClientTransport }] = await within('loading the MCP client', loadMcpClientKit())
+    const transport = buildTransport(host, config, allowPrivateNetwork, StreamableHTTPClientTransport)
+    const client = createMcpClient(label)
+    try {
+      await within('starting the server and initializing', client.connect(transport))
     } catch (error) {
       const described = describeMcpFailure(error, transport)
       await transport.close().catch(() => {})
       throw new Error(described)
-    } finally {
-      clearTimeout(timer)
     }
     return { client, transport, hostTransport: host.transport }
   }

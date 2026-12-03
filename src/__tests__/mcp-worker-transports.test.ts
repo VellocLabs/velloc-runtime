@@ -135,6 +135,9 @@ class FakeHost {
     })
   }
 
+  /** While set, `fs.cwd` never answers. */
+  cwdHangs = false
+
   private async answer(request: BrowserBridgeRequest) {
     if (this.disposed) {
       return { ok: false, error: { code: 'transport_disposed', message: 'port gone' } }
@@ -143,6 +146,7 @@ class FakeHost {
     const key = `${request.route.capability}.${String(request.route.action)}`
     switch (key) {
       case 'fs.cwd':
+        if (this.cwdHangs) return new Promise<{ ok: true; result: string }>(() => {})
         return { ok: true, result: 'C:/host-root' }
       case 'shell.spawn': {
         const streamId = `s${this.nextStream++}`
@@ -891,6 +895,24 @@ describe('createWorkerMcpOperations', () => {
     expect((await operations.testConnect(null)).ok).toBe(false)
   })
 
+  it('a host that never says its working directory fails the connect in time, naming that stage; the next connect asks again', async () => {
+    const host = new FakeHost()
+    host.spawn = stdioServerChild(host)
+    host.cwdHangs = true
+    const { operations } = ops(host, { connectTimeoutMs: 20 })
+    const result = await operations.connect('slow', { transport: 'stdio', command: 'srv' })
+    expect(result).toEqual({
+      ok: false,
+      tools: [],
+      error: expect.stringContaining('timed out after 20ms (asking the host for its working directory)'),
+    })
+    expect(host.requests.filter(r => r.route.action === 'spawn')).toHaveLength(0)
+    host.cwdHangs = false
+    const again = await operations.connect('slow', { transport: 'stdio', command: 'srv' })
+    expect(again.ok).toBe(true)
+    await operations.disconnect('slow')
+  })
+
   it('a connect that never answers times out and stops the child', async () => {
     const host = new FakeHost()
     host.spawn = (_id, spec) => ({ spec, stdin() {}, closeStdin() {}, kill() {} })
@@ -899,7 +921,7 @@ describe('createWorkerMcpOperations', () => {
       stdio: { closeGraceMs: 1, sleep: async () => {} },
     })
     const result = await operations.connect('slow', { command: 'srv' })
-    expect(result).toEqual({ ok: false, tools: [], error: expect.stringContaining('timed out after 20ms') })
+    expect(result).toEqual({ ok: false, tools: [], error: expect.stringContaining('timed out after 20ms (starting the server and initializing)') })
     expect(host.requests.map(r => String(r.route.action))).toContain('streamKill')
   })
 })
