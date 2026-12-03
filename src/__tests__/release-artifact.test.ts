@@ -589,8 +589,9 @@ describe('Workflow A deploys a tested candidate without rebuilding it', () => {
 
   it('downloads the adopted run\'s own candidate and checks it built that run', () => {
     const downloads = steps('deploy').filter(s => s.uses?.startsWith('actions/download-artifact@'))
-    expect(downloads.map(s => s.if)).toEqual(['${{ !inputs.candidate_run }}', '${{ inputs.candidate_run }}'])
-    expect(downloads[1].with).toMatchObject({ name: 'candidate', 'run-id': '${{ inputs.candidate_run }}' })
+    expect(downloads).toHaveLength(1)
+    expect(downloads[0].if).toBeUndefined()
+    expect(downloads[0].with).toMatchObject({ name: 'candidate', 'run-id': '${{ inputs.candidate_run || github.run_id }}' })
     const verify = steps('deploy').find(s => s.name === 'Verify artifact')!
     expect(verify.env?.BUILT_BY).toBe('${{ inputs.candidate_run || github.run_id }}')
     expect(verify.run).toContain(`test "$(jq -r '.workflowRunId | tostring' artifact/manifest.json)" = "$BUILT_BY"`)
@@ -1200,13 +1201,12 @@ describe('release workflow contract', () => {
       expect(r.stdout).toContain('run 105 uploaded a candidate of run 999; skipped')
     })
 
-    it.skipIf(!canRun)('tries the push run of the commit before dispatches listed under it', () => {
-      const dispatches = ['106', '107', '108', '109', '110']
+    it.skipIf(!canRun)('tries the dispatch runs listed under the commit', () => {
+      const dispatches = ['106', '107', '108', '109']
         .map(run => ({ run, sourceCommit: other, event: 'workflow_dispatch' }))
       const r = runStep([...dispatches, { run: '111', sourceCommit: asked }])
       expect(r.found).toBe('found=true')
       expect(r.taken).toBe('111')
-      expect(r.stdout).not.toContain('skipped')
     })
 
     it.skipIf(!canRun)('builds the commit when it has no candidate at all', () => {

@@ -91,6 +91,14 @@ async function bootWorker(initial: Command[] = []) {
   return { worker, emitted, finish: made.finish, runtime: made.runtime }
 }
 
+/** Starts a plugin reload and waits for the engine's refresh to be in flight. */
+async function startReload(booted: Awaited<ReturnType<typeof bootWorker>>) {
+  const reload = booted.worker.receiveFrame({ type: 'worker.reloadPlugins' } as never)
+  await vi.waitFor(() => expect(booted.runtime.engine.refreshPluginSet).toHaveBeenCalled())
+  // Returned in a box so awaiting this helper does not await the reload.
+  return {reload}
+}
+
 const press = {
   type: 'worker.submitMessage',
   payload: { prompt: '', pluginCommand: { plugin: 'ui-kit', command: 'hello', args: 'there' } },
@@ -118,9 +126,9 @@ describe('topbar press during a plugin refresh', () => {
   afterEach(() => vi.restoreAllMocks())
 
   it('a press that arrives while the refresh brings in the plugin\'s command runs that command', async () => {
-    const { worker, emitted, finish, runtime } = await bootWorker()
-    const reload = worker.receiveFrame({ type: 'worker.reloadPlugins' } as never)
-    await vi.waitFor(() => expect(runtime.engine.refreshPluginSet).toHaveBeenCalled())
+    const booted = await bootWorker()
+    const { worker, emitted, finish } = booted
+    const {reload} = await startReload(booted)
     await worker.receiveFrame(press as never)
     await tick()
     expect(submitted).toEqual([])
@@ -165,9 +173,9 @@ describe('topbar press during a plugin refresh', () => {
   })
 
   it('a press waiting on a refresh is dropped when Stop cuts the turn meanwhile', async () => {
-    const { worker, emitted, finish, runtime } = await bootWorker()
-    const reload = worker.receiveFrame({ type: 'worker.reloadPlugins' } as never)
-    await vi.waitFor(() => expect(runtime.engine.refreshPluginSet).toHaveBeenCalled())
+    const booted = await bootWorker()
+    const { worker, emitted, finish } = booted
+    const {reload} = await startReload(booted)
     await worker.receiveFrame(press as never)
     await vi.waitFor(() => expect(cutListeners).toHaveLength(1))
     cutListeners[0]!()

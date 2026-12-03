@@ -282,7 +282,7 @@ function isVellocInternalStateForWrite(filePath: string, ctx: FilePermissionCont
 }
 
 /** Normalize a path for case-insensitive, separator-agnostic comparison. */
-function normPath(p: string): string {
+export function normPath(p: string): string {
   return p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }
 

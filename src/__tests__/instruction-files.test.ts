@@ -930,6 +930,12 @@ describe('gatherInstructionDocs — instruction files are read in place', () => 
       Object.assign(new Error('bridge_timeout: Bridge request timed out'), {
         bridgeCode: 'bridge_timeout',
       })],
+    ['host fsCode', () =>
+      Object.assign(new Error('FS_ERROR: EACCES'), {
+        code: 'EACCES',
+        bridgeCode: 'FS_ERROR',
+        data: {fsCode: 'EACCES'},
+      })],
   ])('an unreadable AGENTS.md (%s) does not let CLAUDE.md stand in', async (_name, makeError) => {
     const { fs } = makeWritableFs({
       '/home/user/project/AGENTS.md': 'edited agents',

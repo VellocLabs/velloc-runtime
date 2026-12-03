@@ -68,6 +68,13 @@ describe('normalizeHostFacts', () => {
     })
   })
 
+  it('drops a cwd that is not absolute', () => {
+    expect(normalizeHostFacts({ cwd: 'relative/dir', platform: 'linux' })).toEqual({ platform: 'linux' })
+    expect(normalizeHostFacts({ cwd: '.', home: '/home/u' })).toEqual({ home: '/home/u' })
+    expect(normalizeHostFacts({ cwd: '/opt/app' })).toEqual({ cwd: '/opt/app' })
+    expect(normalizeHostFacts({ cwd: 'C:\\app' })).toEqual({ cwd: 'C:\\app' })
+  })
+
   it('drops a field of the wrong type, an empty string and a half-typed shells record', () => {
     expect(
       normalizeHostFacts({ home: 7, cwd: '', platform: 'win32', shells: { bash: 'yes', powershell: true } }),

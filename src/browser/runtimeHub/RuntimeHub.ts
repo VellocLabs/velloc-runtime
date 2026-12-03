@@ -767,8 +767,11 @@ export class RuntimeHub {
     if (!host) return
     // The host's `osName` is the same string as the handed-over `osVersion`.
     const facts = hostFacts()
-    if (facts.hostName && facts.osVersion) {
-      this.hostIdentity = { hostName: facts.hostName, osName: facts.osVersion }
+    const known: { hostName?: string; osName?: string } = {}
+    if (facts.hostName) known.hostName = facts.hostName
+    if (facts.osVersion) known.osName = facts.osVersion
+    if (known.hostName && known.osName) {
+      this.hostIdentity = known
       return
     }
     void host
@@ -782,7 +785,7 @@ export class RuntimeHub {
           next.hostName = result.hostName
         }
         if (typeof result.osName === 'string' && result.osName) next.osName = result.osName
-        this.hostIdentity = next
+        this.hostIdentity = { ...known, ...next }
       })
       .catch(() => {
         // Identity is decoration; a host that cannot answer changes nothing.

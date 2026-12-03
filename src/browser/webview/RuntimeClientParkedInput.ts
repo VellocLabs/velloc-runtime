@@ -41,6 +41,9 @@ export type ParkedInputMessage = Extract<
   }
 >
 
+/** How many attachment sends a page keeps to hand back after Stop. */
+const SENT_DRAFT_LIMIT = 16
+
 /**
  * Contract: a session client's parked mid-turn input — the inject bubbles
  * (plain-Enter sends during a running turn) and the "next message" strip.
@@ -48,8 +51,6 @@ export type ParkedInputMessage = Extract<
  * the re-arm anchor; the state itself stays on the client, read and replaced
  * through the host, which emits after every change.
  */
-/** How many attachment sends a page keeps to hand back after Stop. */
-const SENT_DRAFT_LIMIT = 16
 
 export class RuntimeClientParkedInput {
   constructor(private readonly host: ParkedInputHost) {}

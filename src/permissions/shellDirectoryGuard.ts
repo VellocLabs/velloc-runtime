@@ -34,6 +34,7 @@ import {
   isInternalWritePath,
   isReadableInternalPath,
   matchingPathRule,
+  normPath,
   type FilePermissionContext,
 } from './filesystemPermission'
 import { compileCommandPattern } from './commandPattern'
@@ -65,14 +66,17 @@ function ruleProbes(reach: ShellReach): string[] {
   return probes
 }
 
-const ruleSlash = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+/** The deny rules of both lists, as rule text. */
+function denyRules(ctx: FilePermissionContext): string[] {
+  return [...(ctx.ruleLists?.deny ?? []), ...Object.values(ctx.denyRuleBook ?? {}).flat()]
+}
 
 /** The first deny rule of `toolName` whose path lies inside `dir`, so walking
  *  `dir`'s tree would reach what it denies. A rootless rule naming files
  *  anywhere (`.env`, `**\/*.pem`) may match inside any tree. */
 function denyRuleInside(dir: string, toolName: string, ctx: FilePermissionContext): string | undefined {
-  const base = ruleSlash(dir)
-  const rules = [...(ctx.ruleLists?.deny ?? []), ...Object.values(ctx.denyRuleBook ?? {}).flat()]
+  const base = normPath(dir)
+  const rules = denyRules(ctx)
   for (const rule of rules) {
     const spec = parseRuleText(rule)
     if (spec.toolName !== toolName || spec.ruleContent === undefined) continue
@@ -87,7 +91,7 @@ function denyRuleInside(dir: string, toolName: string, ctx: FilePermissionContex
       if (!ctx.projectRoot || /^[*?]/.test(relative) || !/[\\/]/.test(relative)) return rule
       content = `${ctx.projectRoot}/${relative}`
     }
-    const fixed = ruleSlash(content.split(/[*?]/)[0]!.replace(/[^\\/]*$/, ''))
+    const fixed = normPath(content.split(/[*?]/)[0]!.replace(/[^\\/]*$/, ''))
     if (fixed === base || fixed.startsWith(`${base}/`) || base === '' ) return rule
   }
   return undefined
@@ -113,8 +117,7 @@ function isAllowed(reach: ShellReach, ctx: FilePermissionContext): boolean {
 }
 
 function hasReadDenyRule(ctx: FilePermissionContext): boolean {
-  const rules = [...(ctx.ruleLists?.deny ?? []), ...Object.values(ctx.denyRuleBook ?? {}).flat()]
-  return rules.some(rule => parseRuleText(rule).toolName === READ_TOOL_ID)
+  return denyRules(ctx).some(rule => parseRuleText(rule).toolName === READ_TOOL_ID)
 }
 
 const isRoot = (path: string) => path === '/' || /^[A-Za-z]:\\?$/.test(path)

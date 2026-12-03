@@ -25,6 +25,8 @@ export type HostFacts = {
   hostName?: string
 }
 
+import { isAbsoluteRuntimePath } from '../../utils/runtimePaths'
+
 const STRING_FACTS = [
   'home',
   'cwd',
@@ -47,7 +49,11 @@ export function normalizeHostFacts(value: unknown): HostFacts | undefined {
   const facts: HostFacts = {}
   for (const key of STRING_FACTS) {
     const entry = record[key]
-    if (typeof entry === 'string' && entry.length > 0) facts[key] = entry
+    if (typeof entry !== 'string' || entry.length === 0) continue
+    // A relative cwd would be spawned as-is by stdio MCP servers and reported
+    // by fs.cwd; the host always sends an absolute one.
+    if (key === 'cwd' && !isAbsoluteRuntimePath(entry)) continue
+    facts[key] = entry
   }
   const shells = record.shells
   if (shells && typeof shells === 'object' && !Array.isArray(shells)) {

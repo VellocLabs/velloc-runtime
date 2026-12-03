@@ -579,17 +579,12 @@ jobs:
           ( npm install --prefix "$WRANGLER_DIR" --no-audit --no-fund "$WRANGLER_PKG"
             echo $? > "$WRANGLER_DIR/install.rc" ) > "$WRANGLER_DIR/install.log" 2>&1 &
 
-      - if: ${{ !inputs.candidate_run }}
+      - name: Download candidate
         uses: actions/download-artifact@v7
         with:
           name: candidate
           path: artifact
-      - if: ${{ inputs.candidate_run }}
-        uses: actions/download-artifact@v7
-        with:
-          name: candidate
-          path: artifact
-          run-id: ${{ inputs.candidate_run }}
+          run-id: ${{ inputs.candidate_run || github.run_id }}
           github-token: ${{ github.token }}
 
       # Prove the archive is readable by a stock extractor before anything

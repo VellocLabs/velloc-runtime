@@ -205,11 +205,16 @@ describe('seeding with a settings file that could not be read', () => {
   it('a read that itself failed seeds as one unread file, not as nothing', () => {
     const rules = applyPermissionRulesBySource(
       createInitialBrowserAppState().permissionRules,
-      permissionSettingsUnknown(new Error('no home')),
+      permissionSettingsUnknown('/home/user', new Error('no home')),
     )
 
     expect(rules.bypassPermissionsModeDisabled).toBe(true)
-    expect(rules.unreadSettings).toEqual([{ path: 'settings.json', reason: 'io' }])
+    expect(rules.unreadSettings).toEqual([{ path: '/home/user/.velloc/settings.json', reason: 'io' }])
+    const noHome = applyPermissionRulesBySource(
+      createInitialBrowserAppState().permissionRules,
+      permissionSettingsUnknown('', new Error('no home')),
+    )
+    expect(noHome.unreadSettings).toEqual([{ path: 'settings.json', reason: 'io' }])
   })
 
   it('the runtime seeds it before the engine starts, even when the prompt overlays cannot be read', async () => {

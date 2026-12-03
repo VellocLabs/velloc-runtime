@@ -179,7 +179,6 @@ export class BridgeRequestRouter {
         { once: true },
       )
     }
-    // Backs up `onSessionIdle` for a busy session that closes without a status change.
     // Backs up `onSessionIdle` for a session that leaves its turn without a status change.
     this.pendingRecheck ??= setInterval(() => this.onSessionIdle(), PENDING_HOST_PORT_RECHECK_MS)
   }

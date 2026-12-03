@@ -57,7 +57,13 @@ export async function buildSettingsPromptSuffix({
     } catch (error) {
       // Security: a block that cannot be applied seeds like a file that
       // could not be read, so the session opens with bypass off, not unseeded.
-      const unknown = permissionSettingsUnknown(error)
+      let unreadHome = ''
+      try {
+        unreadHome = settingsHome()
+      } catch {
+        // The notice then names the bare file rather than skipping the seed.
+      }
+      const unknown = permissionSettingsUnknown(unreadHome, error)
       coreState.setAppState(prev => ({
         ...prev,
         permissionRules: applyPermissionRulesBySource(prev.permissionRules, unknown),

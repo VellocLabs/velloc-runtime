@@ -38,6 +38,7 @@ import {
 import { SKILL_TOOL_NAME } from '../prompting/skillToolName'
 import { clonePlain } from './clonePlain'
 import { toolResultParts, toolResultText } from './toolResultParts'
+import { isShellBackgroundRequest } from './shellBackgroundRequest'
 
 // A defensive copy that shares strings (immutable) — see clonePlain.ts.
 function cloneValue<T>(value: T): T {
@@ -87,7 +88,7 @@ export function extractBackgroundShellArgsPreview(
   options: { includeForeground?: boolean } = {},
 ): BackgroundShellArgsPreview | null {
   const obj = asRecord(source)
-  const isExplicitBackground = obj?.timeout === 0 || obj?.run_in_background === true
+  const isExplicitBackground = isShellBackgroundRequest(obj)
   if (!obj || (!isExplicitBackground && !options.includeForeground)) {
     return null
   }

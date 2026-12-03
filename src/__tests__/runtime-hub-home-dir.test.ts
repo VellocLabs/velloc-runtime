@@ -9,6 +9,7 @@ import { connectRuntime, type RuntimeConnection } from '../browser/runtimeClient
 import { RuntimeHub, type RuntimeHubHost } from '../browser/runtimeHub/RuntimeHub'
 import { createMessagePortTransport } from '../browser/runtimeTransport'
 import { wipeSettingsMemos } from '../settings/settingsStore'
+import { forgetHostFactsForTesting, rememberHostFacts } from '../browser/bridge/hostFacts'
 import { registerModProviderDefinition, resetModProviderDefinitions } from '../config/nexusModelConfig/providers'
 import type { ProviderDefinition } from '../config/nexusModelConfig/providerDefinition'
 import { forgetRegistryFile } from '../pluginHost/installedRegistry'
@@ -94,6 +95,7 @@ describe('runtime hub home directory', () => {
   afterEach(() => {
     for (const hub of hubs.splice(0)) hub.dispose()
     resetModProviderDefinitions()
+    forgetHostFactsForTesting()
   })
 
   it('writes plugin options under the host home when the panel attached with no home', async () => {
@@ -111,6 +113,28 @@ describe('runtime hub home directory', () => {
     expect(bridge.json(SETTINGS)?.pluginConfigs).toEqual({ 'nebius@inline': { options: { region: 'eu' } } })
     expect(bridge.writes.every(path => path.startsWith(`${HOME}/`))).toBe(true)
     expect(reloads).toHaveBeenCalledTimes(1)
+  })
+
+  it('merges a handed-over host name with the version reply in the welcome', async () => {
+    rememberHostFacts({ hostName: 'desk' })
+    const bridge = hostBridge()
+    const asked: string[] = []
+    const base = bridge.transport.request.bind(bridge.transport)
+    ;(bridge.transport as unknown as { request: typeof base }).request = (async (req: unknown) => {
+      const route = (req as { route?: { capability?: string; action?: string } }).route
+      if (route?.capability === 'appInfo' && route.action === 'getVersionInfo') {
+        asked.push('appInfo')
+        return { ok: true, result: { osName: 'Windows 11' } }
+      }
+      return base(req as never)
+    }) as typeof base
+    const { hub } = makeHub(bridge)
+    hubs.push(hub)
+    hub.handleDirectTransportChanged(bridge.transport)
+    await vi.waitFor(() => expect(asked).toContain('appInfo'))
+    await new Promise(r => setTimeout(r, 10))
+    const conn = await connect(hub, { panelHome: HOME })
+    expect(conn.welcome?.bootstrap).toMatchObject({ hostName: 'desk', osName: 'Windows 11' })
   })
 
   it('reads the stored provider health ledger once the host bridge arrives after the hub was built', async () => {

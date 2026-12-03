@@ -14,6 +14,7 @@ import {
   WRITE_TOOL_ID,
 } from "@/prompting/fileToolNames";
 import { baseName } from "@/utils/paths";
+import { isShellBackgroundRequest } from "@/utils/shellBackgroundRequest";
 
 // The Agent tool spawns a sub-agent. The literal matches
 // `SPAWN_TOOL_ID` in src/toolkit/builtin/subagentLaunch.ts (kept inline here to avoid
@@ -129,8 +130,7 @@ export function isBackgroundShellRequest(
   args: unknown,
 ): boolean {
   if (!isBackgroundShellTool(toolName)) return false;
-  const obj = asRecord(args);
-  return obj.timeout === 0 || obj.run_in_background === true;
+  return isShellBackgroundRequest(args);
 }
 
 /**

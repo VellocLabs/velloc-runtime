@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { renderHook } from '@testing-library/react'
 
+import { useGuestColorScheme } from '../browser/webview/useGuestColorScheme'
 import {
   DARK_CLASS,
   DARK_SCHEME_QUERY,
@@ -53,6 +55,24 @@ function fakeMatchMedia(initialDark: boolean) {
 
 afterEach(() => {
   memoryStorage.clear()
+})
+
+describe('useGuestColorScheme', () => {
+  it('reads a change that lands between the first render and its subscription', () => {
+    memoryStorage.set(GUEST_COLOR_SCHEME_STORAGE_KEY, 'light')
+    let changed = false
+    const { result, unmount } = renderHook(() => {
+      const [scheme] = useGuestColorScheme()
+      if (!changed) {
+        changed = true
+        // No listener is installed yet: the hook must re-read when it subscribes.
+        memoryStorage.set(GUEST_COLOR_SCHEME_STORAGE_KEY, 'dark')
+      }
+      return scheme
+    })
+    expect(result.current).toBe('dark')
+    unmount()
+  })
 })
 
 describe('parseGuestColorScheme / readGuestColorScheme', () => {

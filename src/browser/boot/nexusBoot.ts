@@ -817,7 +817,9 @@ async function prepareNexusBoot(
   initPayload.traceModelRequests = knownGates.traceModelRequests
   applyTracerFlagsWhenRead(settingsTracerFlagsRead, flags => {
     const decision = combineTracerSignals(urlTracerFlags, flags)
-    void installModelUploadTracer(decision)
+    void installModelUploadTracer(decision).catch(error => {
+      console.warn('[nexusBoot] model upload tracer failed to install', error)
+    })
     const gates = resolveWorkerTraceFlags(urlGates, flags, decision)
     initPayload.logCallModel = gates.logCallModel
     initPayload.traceModelRequests = gates.traceModelRequests

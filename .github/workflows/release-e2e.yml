@@ -195,9 +195,8 @@ jobs:
           set -euo pipefail
           # A dispatched run is listed under the branch tip it started from,
           # not the commit it built, so only the candidate's manifest decides.
-          # Push runs built their own commit, so they are tried first.
           runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml --commit "$SHA" --status success \
-            --limit 20 --json databaseId,event --jq 'sort_by(.event != "push") | .[:5][] | .databaseId')
+            --limit 20 --json databaseId --jq '.[:5][] | .databaseId')
           for run in $runs; do
             rm -rf candidate
             gh run download "$run" --repo "$GITHUB_REPOSITORY" --name candidate --dir candidate >/dev/null 2>&1 || continue

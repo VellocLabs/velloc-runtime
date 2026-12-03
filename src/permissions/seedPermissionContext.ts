@@ -1,4 +1,5 @@
 import type { WorkingState } from '../runtime/RuntimeTypes'
+import { layerFilePath } from '../settings/settingsStore'
 import { NEXUS_SETTINGS_FILE_NAME } from '../settings/settingSources'
 import {
   unreadSettingsFile,
@@ -55,14 +56,20 @@ export function hasPermissionSettingsToApply(perSource: PermissionSettingsBySour
  * The input for a read of the permission settings that itself failed: one
  * unread user source, so seeding fails closed instead of seeding nothing.
  */
-export function permissionSettingsUnknown(error: unknown): PermissionSettingsBySource {
+export function permissionSettingsUnknown(
+  settingsHome: string,
+  error: unknown,
+): PermissionSettingsBySource {
+  const path = settingsHome
+    ? layerFilePath('userSettings', { homeDir: settingsHome })
+    : NEXUS_SETTINGS_FILE_NAME
   return [
     {
       source: 'userSettings',
       permissions: undefined,
       unread: {
         kind: 'permanent',
-        path: NEXUS_SETTINGS_FILE_NAME,
+        path,
         reason: 'io',
         detail: error instanceof Error ? error.message : String(error),
       },

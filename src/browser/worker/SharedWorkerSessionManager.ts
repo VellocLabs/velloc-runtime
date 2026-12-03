@@ -1421,10 +1421,8 @@ export class SharedWorkerSessionManager {
       runningShellCount: sessionId => this.shells.runningCount(sessionId),
       runningShellTaskIds: sessionId => this.shells.runningTaskIds(sessionId),
       hasTaskNotifications: sessionId => this.taskDelivery.hasPending(sessionId),
-      takeTaskNotifications: sessionId => {
-        const taken = this.taskDelivery.drain(sessionId, () => true)
-        return taken.length > 0 ? formatTaskNotifications(taken) : null
-      },
+      takeTaskNotifications: sessionId =>
+        this.drainMidTurnTaskNotifications(sessionId, { includeLater: true })?.prompt ?? null,
       handOverTaskResults: (fromSessionId, toSessionId) => {
         for (const result of this.taskDelivery.drain(fromSessionId, () => true)) {
           this.taskDelivery.enqueue(toSessionId, result)
@@ -3137,49 +3135,34 @@ export class SharedWorkerSessionManager {
   private applyAgentSettingsToAllSessions(
     config: Record<string, unknown>,
   ): void {
+    this.fanOutFrame('applyAgentSettings', {
+      type: 'worker.applyRuntimeSettings',
+      payload: { config },
+    })
+  }
+
+  /** Sends one frame to every active session, logging a per-session failure. */
+  private fanOutFrame(label: string, frame: AgentWorkerInboundMessage): void {
     for (const [sessionId, entry] of this.sessions) {
-      void entry.worker
-        .receiveFrame({
-          type: 'worker.applyRuntimeSettings',
-          payload: { config },
-        })
-        .catch(err => {
-          console.warn(
-            `[SharedWorkerSessionManager] applyAgentSettings to session ${sessionId} failed:`,
-            err instanceof Error ? err.message : err,
-          )
-        })
+      void entry.worker.receiveFrame(frame).catch(err => {
+        console.warn(
+          `[SharedWorkerSessionManager] ${label} to session ${sessionId} failed:`,
+          err instanceof Error ? err.message : err,
+        )
+      })
     }
   }
 
   /** Fan a `worker.hostTransportChanged` to every session (F-21): each one
    *  re-sends its host settings to the tool session of the new port. */
   private notifySessionsOfHostTransport(): void {
-    for (const [sessionId, entry] of this.sessions) {
-      void entry.worker
-        .receiveFrame({ type: 'worker.hostTransportChanged' })
-        .catch(err => {
-          console.warn(
-            `[SharedWorkerSessionManager] hostTransportChanged to session ${sessionId} failed:`,
-            err instanceof Error ? err.message : err,
-          )
-        })
-    }
+    this.fanOutFrame('hostTransportChanged', { type: 'worker.hostTransportChanged' })
   }
 
   /** Fan a `worker.reloadMods` to every session: each slot reloads the
    *  mods whose module text changed (F-25, the `mods.reload` action). */
   private reloadModsOnAllSessions(): void {
-    for (const [sessionId, entry] of this.sessions) {
-      void entry.worker
-        .receiveFrame({ type: 'worker.reloadMods' })
-        .catch(err => {
-          console.warn(
-            `[SharedWorkerSessionManager] reloadMods to session ${sessionId} failed:`,
-            err instanceof Error ? err.message : err,
-          )
-        })
-    }
+    this.fanOutFrame('reloadMods', { type: 'worker.reloadMods' })
   }
 
   /** Worker host: a session recorded a theme plugin; the theme mods topic is read again. */
@@ -3195,16 +3178,7 @@ export class SharedWorkerSessionManager {
       .then(m => m.reloadProviderMods())
       .catch(err => console.warn('[SharedWorkerSessionManager] provider-mod reload failed:', err instanceof Error ? err.message : err))
     this.runtimeHub.pluginSetChanged()
-    for (const [sessionId, entry] of this.sessions) {
-      void entry.worker
-        .receiveFrame({ type: 'worker.reloadPlugins' })
-        .catch(err => {
-          console.warn(
-            `[SharedWorkerSessionManager] reloadPlugins to session ${sessionId} failed:`,
-            err instanceof Error ? err.message : err,
-          )
-        })
-    }
+    this.fanOutFrame('reloadPlugins', { type: 'worker.reloadPlugins' })
   }
 
   private generateBridgeRequestId(): string {

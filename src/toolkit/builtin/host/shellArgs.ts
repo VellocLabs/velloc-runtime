@@ -9,6 +9,7 @@ import { JOB_HALT_TOOL_ID, SHELL_TOOL_ID } from '../../../prompting/processToolN
 import { joinRuntimePath } from '../../../utils/runtimePaths'
 import { taskLogFile, resolveSessionStorageBase } from '../../../utils/conversationStoragePaths'
 import { idleWaitRejection, detectBlockedSleepPatternPS } from '../glic/bashCommandUtils'
+import { isShellBackgroundRequest } from '../../../utils/shellBackgroundRequest'
 
 export const PWSH_TOOL_ID = 'PowerShell'
 
@@ -17,14 +18,7 @@ export function isShellToolName(toolName: string): boolean {
   return toolName === SHELL_TOOL_ID || toolName === PWSH_TOOL_ID
 }
 
-/**
- * Whether a shell call asks to start in the background at once: the model says
- * so with `timeout: 0`; in-process callers set `run_in_background: true`.
- */
-export function isShellBackgroundRequest(input: unknown): boolean {
-  const args = (input ?? {}) as Record<string, unknown>
-  return args.run_in_background === true || args.timeout === 0
-}
+export { isShellBackgroundRequest }
 
 export function getBackgroundShellOutputPath(
   context: ToolCallContext,

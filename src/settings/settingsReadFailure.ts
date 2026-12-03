@@ -130,7 +130,9 @@ export const SETTINGS_REREAD_CAP_MS = 5_000
  * missing file, or a permanent failure. `onWaiting` is called once, before
  * the first wait. When `signal` aborts, or the read's filesystem was shut
  * with its reader (`SETTINGS_READER_GONE_CODE`), resolves with the latest
- * result, transient as it is.
+ * result, transient as it is. An attempt already in flight is not
+ * interrupted: the abort is seen before the next wait, so a read on a silent
+ * port resolves when its transport timeout does.
  */
 export async function readUntilSettled<R extends { failure?: SettingsReadFailure }>(
   read: () => Promise<R>,

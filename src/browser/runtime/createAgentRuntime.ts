@@ -342,6 +342,14 @@ export async function createBrowserRuntime(
       throw e
     }
   }
+  /** The settings home for a notice that must name the file even when it is unknown. */
+  const settingsHomeOrEmpty = (): string => {
+    try {
+      return settingsHome()
+    } catch {
+      return ''
+    }
+  }
 
   // A forced-folder session (`code`/`safe_code`, or a plugin type declared
   // `projectFolder: "required"`) with an absent/invalid `projectRoot` override
@@ -496,7 +504,7 @@ export async function createBrowserRuntime(
           console.warn(`[permissions] waiting for ${failure.path} to answer before the session starts`)
         },
       },
-    ))().catch(permissionSettingsUnknown)
+    ))().catch(error => permissionSettingsUnknown(settingsHomeOrEmpty(), error))
   if (options.onUiReady && !earlySeedMessages) {
     earlyRecordedMessages = [...(await conversationStore.getRecordedMessages())]
     options.onUiReady({
