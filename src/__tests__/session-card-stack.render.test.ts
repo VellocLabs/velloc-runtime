@@ -220,7 +220,7 @@ describe('SessionCardStack — information cards', () => {
     expect(screen.getByTestId('session-card-changes-summary').textContent).toBe('+5')
   })
 
-  it('Connectors counts the connected servers and unfolds their names; a failed one is left out', () => {
+  it('Connectors counts the connected servers and unfolds their names; a failed one is listed last, marked', () => {
     const connectors: SessionMcpServerView[] = [
       { name: 'github', status: 'connected' },
       { name: 'broken', status: 'failed' },
@@ -231,9 +231,22 @@ describe('SessionCardStack — information cards', () => {
     expect(screen.getByTestId('session-card-connectors-summary').textContent).toBe('2 connected')
     expect(screen.queryByTestId('session-card-connectors-list')).toBeNull()
     fireEvent.click(screen.getByTestId('session-card-connectors-header'))
-    expect(screen.getAllByTestId('session-card-connector').map(item => item.textContent)).toEqual(['github', 'linear'])
+    expect(screen.getAllByTestId('session-card-connector').map(item => item.textContent)).toEqual(['github', 'linear', 'broken' + 'Couldn’t connect'])
+    expect(screen.getAllByTestId('session-card-connector').map(item => item.dataset.status)).toEqual(['connected', 'connected', 'failed'])
     fireEvent.click(screen.getByTestId('session-card-connectors-header'))
     expect(screen.queryByTestId('session-card-connectors-list')).toBeNull()
+  })
+
+  it('Connectors shows when its only servers could not connect, and a failed row opens its error', () => {
+    const connectors: SessionMcpServerView[] = [
+      { name: 'broken', status: 'failed', origin: { kind: 'settings' }, transport: 'stdio', error: 'spawn pwsh timed out' },
+    ]
+    render(tree({ connectors }))
+    expect(cardIds()).toEqual(['session-card-connectors'])
+    expect(screen.getByTestId('session-card-connectors-summary').textContent).toBe('1 couldn’t connect')
+    fireEvent.click(screen.getByTestId('session-card-connectors-header'))
+    fireEvent.click(screen.getByTestId('session-card-connector'))
+    expect(screen.getByTestId('mcp-server-detail').textContent).toContain('spawn pwsh timed out')
   })
 
   it('a connector row opens that one server: its origin, transport, status and tools with descriptions', () => {
@@ -259,7 +272,7 @@ describe('SessionCardStack — information cards', () => {
     render(tree({ connectors }))
     fireEvent.click(screen.getByTestId('session-card-connectors-header'))
     expect(screen.queryByTestId('mcp-server-detail')).toBeNull()
-    expect(screen.getAllByTestId('session-card-connector').map(row => row.textContent)).toEqual(['contree', 'docs'])
+    expect(screen.getAllByTestId('session-card-connector').map(row => row.textContent)).toEqual(['contree', 'docs', 'broken' + 'Couldn’t connect'])
     fireEvent.click(screen.getAllByTestId('session-card-connector')[0]!)
     expect(screen.getByTestId('mcp-server-detail-name').textContent).toBe('contree')
     expect(screen.getByTestId('mcp-server-detail-status').getAttribute('data-status')).toBe('connected')

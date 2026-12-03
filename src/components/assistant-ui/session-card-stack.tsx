@@ -211,6 +211,11 @@ function CardStack({
     () => servers.filter((server) => server.status === "needs-auth").map((server) => server.name),
     [servers],
   );
+  // Servers that could not connect are listed last, so a missing connector is never silent.
+  const failed = React.useMemo(
+    () => servers.filter((server) => server.status === "failed").map((server) => server.name),
+    [servers],
+  );
   const [outputsOpen, setOutputsOpen] = React.useState(true);
   const [outputsAll, setOutputsAll] = React.useState(false);
   const [tasksOpen, setTasksOpen] = React.useState(false);
@@ -228,7 +233,7 @@ function CardStack({
   const hasContent: Record<SessionCardId, boolean> = {
     outputs: figures.createdFiles.length > 0,
     changes: figures.plusLines > 0 || figures.minusLines > 0 || agentLines.length > 0,
-    connectors: connected.length > 0 || waiting.length > 0,
+    connectors: connected.length > 0 || waiting.length > 0 || failed.length > 0,
     tasks: runningTasks > 0,
   };
   const shown = prefs.order.filter((id) => hasContent[id] && !prefs.hidden.includes(id));
@@ -416,7 +421,9 @@ function CardStack({
           onActivate={() => setConnectorsOpen((open) => !open)}
           summary={
             connected.length === 0
-              ? t("sessionCards.connectorsNeedSignIn", { count: waiting.length })
+              ? waiting.length > 0
+                ? t("sessionCards.connectorsNeedSignIn", { count: waiting.length })
+                : t("sessionCards.connectorsFailed", { count: failed.length })
               : connected.length === 1
                 ? t("sessionCards.connectorsConnectedOne")
                 : t("sessionCards.connectorsConnected", { count: connected.length })
@@ -424,8 +431,9 @@ function CardStack({
         >
           {connectorsOpen ? (
             <ul className="mt-1 flex flex-col" data-testid="session-card-connectors-list">
-              {[...connected, ...waiting].map((name) => {
+              {[...connected, ...waiting, ...failed].map((name) => {
                 const needsAuth = waiting.includes(name);
+                const notConnected = failed.includes(name);
                 const signInUrl = servers.find((server) => server.name === name)?.signInUrl;
                 const wantsCredentials = needsAuth && auth?.serverState(signInUrl)?.needsCredentials === true;
                 return (
@@ -434,7 +442,7 @@ function CardStack({
                       type="button"
                       title={name}
                       data-testid="session-card-connector"
-                      data-status={needsAuth ? "needs-auth" : "connected"}
+                      data-status={needsAuth ? "needs-auth" : notConnected ? "failed" : "connected"}
                       onClick={() => setDetailName(name)}
                       className="flex h-8 w-full min-w-0 items-center gap-1.5 rounded-lg px-1 text-start text-[13px] outline-none hover:bg-highlight focus-visible:focus-ring"
                     >
@@ -443,6 +451,10 @@ function CardStack({
                       {needsAuth ? (
                         <span className="ms-auto shrink-0 text-warning text-xs">
                           {t(wantsCredentials ? "mcpServers.needsCredentials" : "mcpServers.needsAuth")}
+                        </span>
+                      ) : notConnected ? (
+                        <span className="ms-auto shrink-0 text-destructive text-xs">
+                          {t("sessionCards.connectorFailed")}
                         </span>
                       ) : null}
                     </button>

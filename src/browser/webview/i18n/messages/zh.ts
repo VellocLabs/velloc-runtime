@@ -1559,6 +1559,8 @@ export const zh: Messages = {
   'sessionCards.connectorsConnectedOne': '1 个已连接',
   'sessionCards.connectorsConnected': '{count} 个已连接',
   'sessionCards.connectorsNeedSignIn': '{count} 个需要登录',
+  'sessionCards.connectorsFailed': '{count} 个无法连接',
+  'sessionCards.connectorFailed': '无法连接',
   'sessionCards.showMore': '显示更多',
   'sessionCards.showLess': '收起',
   'sessionCards.tasksRunningOne': '1 个运行中',

@@ -1579,6 +1579,8 @@ export const de: Messages = {
   'sessionCards.connectorsConnectedOne': '1 verbunden',
   'sessionCards.connectorsConnected': '{count} verbunden',
   'sessionCards.connectorsNeedSignIn': '{count} erfordern Anmeldung',
+  'sessionCards.connectorsFailed': '{count} nicht verbunden',
+  'sessionCards.connectorFailed': 'Verbindung fehlgeschlagen',
   'sessionCards.showMore': 'Mehr anzeigen',
   'sessionCards.showLess': 'Weniger anzeigen',
   'sessionCards.tasksRunningOne': '1 läuft',

@@ -1582,6 +1582,8 @@ export const es: Messages = {
   'sessionCards.connectorsConnectedOne': '1 conectado',
   'sessionCards.connectorsConnected': '{count} conectados',
   'sessionCards.connectorsNeedSignIn': '{count} requieren iniciar sesión',
+  'sessionCards.connectorsFailed': '{count} no se pudieron conectar',
+  'sessionCards.connectorFailed': 'No se pudo conectar',
   'sessionCards.showMore': 'Ver más',
   'sessionCards.showLess': 'Ver menos',
   'sessionCards.tasksRunningOne': '1 en ejecución',
