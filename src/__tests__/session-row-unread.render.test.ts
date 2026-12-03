@@ -5,9 +5,9 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { Sidebar, type SessionListItem } from '../browser/webview/Sidebar'
 import { resetSessionTreeFallbackReports } from '../browser/webview/sessionTree'
 
-// A session with replies this client has not seen shows an icon right after
-// its title, never on the open session; the title truncates before the icon
-// does. (F-17)
+// A session with replies this client has not seen shows a red bubble icon
+// right after its title, never on the open session; the title truncates
+// before the icon does, and the icon replays its motion per reply. (F-17)
 
 const memoryStorage = new Map<string, string>()
 vi.stubGlobal('localStorage', {
@@ -51,9 +51,9 @@ describe('session row unread icon', () => {
   it('shows the icon after the title, spoken as the unread count', () => {
     renderSidebar([item('a'), item('b', { unreadCount: 3 })], 'a')
     const b = badge('b')
-    expect(b?.tagName).toBe('IMG')
-    expect(b?.getAttribute('src')).toMatch(/unread-new\.svg$/)
-    expect(b?.getAttribute('alt')).toBe('Unread replies: 3')
+    expect(b?.tagName.toLowerCase()).toBe('svg')
+    expect(b?.getAttribute('role')).toBe('img')
+    expect(b?.getAttribute('aria-label')).toBe('Unread replies: 3')
     expect(b?.textContent).toBe('')
     expect(b?.previousElementSibling?.getAttribute('data-slot')).toBe('session-row-title')
     expect(badge('a')).toBeNull()
@@ -61,7 +61,7 @@ describe('session row unread icon', () => {
 
   it('shows the same icon for any count, with no number', () => {
     renderSidebar([item('a'), item('b', { unreadCount: 12 })], 'a')
-    expect(badge('b')?.getAttribute('alt')).toBe('Unread replies: 12')
+    expect(badge('b')?.getAttribute('aria-label')).toBe('Unread replies: 12')
     expect(screen.getByTestId('sidebar-row-b').textContent).not.toContain('9+')
   })
 
@@ -70,11 +70,37 @@ describe('session row unread icon', () => {
     const title = badge('b')?.previousElementSibling
     expect(title?.className).toContain('flex-initial')
     expect(title?.className).toContain('truncate')
-    expect(badge('b')?.className).toContain('shrink-0')
+    expect(badge('b')?.getAttribute('class')).toContain('shrink-0')
     const plain = screen
       .getByTestId('sidebar-row-a')
       .querySelector<HTMLElement>('[data-slot="session-row-title"]')
     expect(plain?.className).toContain('flex-1')
+  })
+
+  it('draws a red bubble with three dots that animate on their own classes', () => {
+    renderSidebar([item('a'), item('b', { unreadCount: 1 })], 'a')
+    const b = badge('b')
+    expect(b?.getAttribute('class')).toContain('text-destructive')
+    expect(b?.getAttribute('class')).toContain('nexus-unread-reply')
+    expect(b?.querySelector('.nexus-unread-reply-bubble')).not.toBeNull()
+    expect(b?.querySelectorAll('.nexus-unread-reply-dot')).toHaveLength(3)
+  })
+
+  it('remounts the icon when a reply arrives, so the motion replays', () => {
+    const view = renderSidebar([item('a'), item('b', { unreadCount: 1 })], 'a')
+    const first = badge('b')
+    view.rerender(
+      createElement(Sidebar, {
+        title: 'Conversation',
+        sessionId: 'a',
+        activeSessionId: 'a',
+        sessions: [item('a'), item('b', { unreadCount: 2 })],
+      }),
+    )
+    const second = badge('b')
+    expect(second?.getAttribute('data-count')).toBe('2')
+    expect(second).not.toBe(first)
+    expect(first?.isConnected).toBe(false)
   })
 
   it('shows no icon on the open session', () => {

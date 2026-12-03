@@ -41,7 +41,7 @@ import {
 } from './sessionListPaging'
 import { cn } from '@/lib/utils'
 import { DISCLOSURE_CARET_HOVER, DisclosureCaretGlyph } from './DisclosureCaret'
-import { UnreadNewIcon } from './unreadNewIcon'
+import { UnreadReplyIcon } from './unreadReplyIcon'
 import type { SessionLineageKind } from '../../sessions/sessionLineage'
 import {
   aggregateDescendantState,
@@ -712,7 +712,7 @@ function SessionRow({
                   </span>
                 )}
               </span>
-              {unreadCount > 0 && <UnreadNewIcon count={unreadCount} />}
+              {unreadCount > 0 && <UnreadReplyIcon count={unreadCount} />}
               {session.startFailed ? (
                 <span
                   data-slot="session-row-start-state"

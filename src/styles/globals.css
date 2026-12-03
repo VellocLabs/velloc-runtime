@@ -803,6 +803,37 @@
   90%           { transform: translateY(0) scale(0.9); }
 }
 
+/* Unread-reply bubble (F-17): plays once when it mounts, so a re-key per
+ * reply replays it. The bubble squeezes from its tail, then the three dots
+ * bounce in turn. Decorative: no motion under reduced-motion. */
+.nexus-unread-reply {
+  overflow: visible;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nexus-unread-reply-bubble {
+    transform-box: view-box;
+    transform-origin: 4px 20px;
+    animation: nexus-unread-squeeze 0.65s ease-in-out;
+  }
+  .nexus-unread-reply-dot {
+    animation: nexus-unread-dot-bounce 0.45s ease-in-out 0.25s both;
+  }
+  .nexus-unread-reply-dot:nth-of-type(3) { animation-delay: 0.32s; }
+  .nexus-unread-reply-dot:nth-of-type(4) { animation-delay: 0.39s; }
+}
+@keyframes nexus-unread-squeeze {
+  0%   { transform: scale(1); }
+  35%  { transform: scale(0.7); }
+  75%  { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+@keyframes nexus-unread-dot-bounce {
+  0%   { transform: translateY(0); }
+  35%  { transform: translateY(-2px); }
+  70%  { transform: translateY(0.6px); }
+  100% { transform: translateY(0); }
+}
+
 /* ---------------------------------------------------------------------------
  * Next-message strip "landed": a short pulse plus a bump on the `[N]` badge,
  * replayed once per append by re-keying the strip. Colour is `--primary`
