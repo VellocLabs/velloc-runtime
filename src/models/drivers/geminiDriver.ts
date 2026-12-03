@@ -28,6 +28,7 @@ import {
   hostValueToJs,
   isHostDict,
   parseHostJsonDict,
+  rewriteHostJsonBody,
   writeHostJson,
   type HostDict,
   type HostList,
@@ -737,6 +738,7 @@ function findHeader(headers: Record<string, string>, name: string): string {
 export const geminiDriver: ProviderDriver = {
   id: 'gemini',
   idSites: (body, compat) => envelopedIdSites(body, compat?.envelope),
+  rewriteBody: rewriteHostJsonBody,
   // Security: the key goes in a header, not the URL, so it stays out of
   // proxy and server access logs.
   auth: { headers: { 'x-goog-api-key': '{{secret:api_key}}' } },

@@ -151,6 +151,13 @@ export interface ProviderDriver {
    */
   idSites?(body: unknown, compat?: CodecCompat): IdSite[]
   /**
+   * Optional. The bytes of `after`, a JSON value made by editing the body
+   * `before` that `buildRequest` wrote, written as `buildRequest` writes. The
+   * seam writes every edit of the body through it: a hook's `patch` or `body`,
+   * a replay's patch, the id mapper's rewrite. Absent: `JSON.stringify`.
+   */
+  rewriteBody?(before: Uint8Array, after: unknown): Uint8Array
+  /**
    * Whether the C++ provider decodes a response with this HTTP status as a
    * stream; any other status goes to `errorFromResponse`. Absent = any 2xx.
    * (C++ OpenAI streams everything below 400; C++ Anthropic only 200.)

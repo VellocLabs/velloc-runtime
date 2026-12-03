@@ -340,8 +340,18 @@ function cloneJson(value: unknown, path: string): unknown {
   }
 }
 
-/** The body bytes with `ops` applied: decoded as JSON, patched, re-serialized. */
-export function patchBodyBytes(body: Uint8Array, ops: readonly ProviderBodyPatch[]): Uint8Array {
+/** Writes an edited body: `after`, made from the body `before`, as bytes. */
+export type BodyRewriter = (before: Uint8Array, after: unknown) => Uint8Array
+
+/** The writer for a codec that states none. */
+export const stringifyBody: BodyRewriter = (_before, after) => new TextEncoder().encode(JSON.stringify(after))
+
+/** The body bytes with `ops` applied: decoded as JSON, patched, written by `rewrite`. */
+export function patchBodyBytes(
+  body: Uint8Array,
+  ops: readonly ProviderBodyPatch[],
+  rewrite: BodyRewriter = stringifyBody,
+): Uint8Array {
   if (ops.length === 0) return body
   let json: unknown
   try {
@@ -349,7 +359,7 @@ export function patchBodyBytes(body: Uint8Array, ops: readonly ProviderBodyPatch
   } catch {
     throw new ProviderBodyPatchError('the request body is not JSON, so it cannot be patched')
   }
-  return new TextEncoder().encode(JSON.stringify(applyBodyPatch(json, ops)))
+  return rewrite(body, applyBodyPatch(json, ops))
 }
 
 // ── hook calls ──────────────────────────────────────────────────────────────
@@ -509,6 +519,8 @@ export type ProviderRequestFacts = {
   parts?: ProviderRequestParts
   /** The codec's `idSites`: where the body carries ids, for the id mapper. */
   idSites?: ProviderDriver['idSites']
+  /** The codec's `rewriteBody`: writes every edit of the body. Absent: `JSON.stringify`. */
+  rewriteBody?: ProviderDriver['rewriteBody']
   /** What the model's row states: the most a request's `limits` may ask for. */
   ceilings?: ModelCeilings
 }
@@ -537,19 +549,20 @@ type BodyEdit = {
  * and nothing more. With it, the hook saw the body with its binary parts held,
  * so a patch addresses that view and a whole `body` is that view's
  * replacement; either way the placeholders are restored from the request's own
- * parts, and one naming a part the request never gave refuses the edit.
+ * parts, and one naming a part the request never gave refuses the edit. The
+ * restored value is written by `rewrite`, the codec's writer.
  */
-function editBody(body: Uint8Array, edit: BodyEdit, sawBody: boolean): Uint8Array {
+function editBody(body: Uint8Array, edit: BodyEdit, sawBody: boolean, rewrite: BodyRewriter): Uint8Array {
   if (edit.body !== undefined) {
     if (!sawBody) throw new Error('body is only for a provider that declared requestNeeds "body"')
     if (edit.patch) throw new Error('body and patch cannot both be answered')
     const { held } = holdRequestBody(body)
-    return new TextEncoder().encode(JSON.stringify(restoreRequestBody(edit.body, held)))
+    return rewrite(body, restoreRequestBody(edit.body, held))
   }
   if (!edit.patch || edit.patch.length === 0) return body
-  if (!sawBody) return patchBodyBytes(body, edit.patch)
+  if (!sawBody) return patchBodyBytes(body, edit.patch, rewrite)
   const { view, held } = holdRequestBody(body)
-  return new TextEncoder().encode(JSON.stringify(restoreRequestBody(applyBodyPatch(view, edit.patch), held)))
+  return rewrite(body, restoreRequestBody(applyBodyPatch(view, edit.patch), held))
 }
 
 /** A request with the `request` hook's answer applied, and the answer's plan. */
@@ -629,6 +642,7 @@ export class ProviderRequestFlow {
         ...(sessionId ? { sessionId } : {}),
         request: built,
         ...(this.facts.idSites ? { idSites: this.facts.idSites } : {}),
+        ...(this.facts.rewriteBody ? { rewriteBody: this.facts.rewriteBody } : {}),
         context: { ...context },
         requestId: context.requestId,
         nowMs: context.nowMs,
@@ -659,6 +673,10 @@ export class ProviderRequestFlow {
       signal: this.signal,
     })
     if (ids.session !== undefined || ids.request !== undefined) context.ids = ids
+  }
+
+  private get rewrite(): BodyRewriter {
+    return this.facts.rewriteBody ?? stringifyBody
   }
 
   private needs(need: ProviderRequestNeed): boolean {
@@ -811,7 +829,7 @@ export class ProviderRequestFlow {
       const unsigned: DriverHttpRequest = {
         ...applied.request,
         headers: mergeHeaders(applied.request.headers, stringRecord(replay.headers, 'replay.headers')),
-        body: editBody(applied.request.body, replay.patch ? { patch: replay.patch } : {}, sawBody),
+        body: editBody(applied.request.body, replay.patch ? { patch: replay.patch } : {}, sawBody, this.rewrite),
       }
       const request = await this.signed(unsigned, context)
       return { request, unsigned, ...planned(applied), context }
@@ -870,6 +888,7 @@ export class ProviderRequestFlow {
           sent.unsigned.body,
           { ...(patch ? { patch } : {}), ...(answer.retry.body !== undefined ? { body: answer.retry.body } : {}) },
           sawBody,
+          this.rewrite,
         ),
       }
       const context = this.nextContext()
@@ -936,6 +955,7 @@ export class ProviderRequestFlow {
         base.body,
         { ...(patch ? { patch } : {}), ...(answer.body !== undefined ? { body: answer.body } : {}) },
         sawBody,
+        this.rewrite,
       ),
     }
     return {

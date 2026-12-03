@@ -59,6 +59,8 @@ export type PrepareIdsInput = {
   sessionId?: string
   request: DriverHttpRequest
   idSites?: ProviderDriver['idSites']
+  /** The codec's writer for the rewritten body. Absent: `JSON.stringify`. */
+  rewriteBody?: ProviderDriver['rewriteBody']
   /** The hooks' context for this attempt (`provider.ids` gets it too). */
   context: Record<string, unknown>
   requestId: string
@@ -178,7 +180,7 @@ export class ProviderIdMapper {
     }
     const map = await this.options.stores.open(this.options.providerId, input.sessionId)
     await this.resolve(items, map, body, input)
-    const request = this.rewrite(input.request, body, items)
+    const request = this.rewrite(input, body, items)
     return { request, ids: input.bodyOnly ? {} : this.contextIdsOf(items, input), ...this.decoderFor(map) }
   }
 
@@ -402,7 +404,8 @@ export class ProviderIdMapper {
 
   // ── the body ──
 
-  private rewrite(request: DriverHttpRequest, body: unknown, items: readonly Item[]): DriverHttpRequest {
+  private rewrite(input: PrepareIdsInput, body: unknown, items: readonly Item[]): DriverHttpRequest {
+    const request = input.request
     let changed = false
     for (const item of items) {
       if (!item.site || item.mapped === undefined || item.mapped === item.value) continue
@@ -410,7 +413,8 @@ export class ProviderIdMapper {
       changed = true
     }
     if (!changed) return request
-    return { ...request, body: textEncoder.encode(JSON.stringify(body)) }
+    const bytes = input.rewriteBody ? input.rewriteBody(request.body, body) : textEncoder.encode(JSON.stringify(body))
+    return { ...request, body: bytes }
   }
 
   // ── the response ──

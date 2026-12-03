@@ -165,6 +165,11 @@ export class ModelProvider {
     return body => codec.idSites!(body, this.spec.compat)
   }
 
+  /** The codec's writer for an edited body (`ProviderDriver.rewriteBody`). */
+  get rewriteBody(): ProviderDriver['rewriteBody'] {
+    return this.codec.rewriteBody
+  }
+
   /** Whether a response with this status is decoded as a stream. */
   isStreamStatus(status: number): boolean {
     return this.codec.isStreamStatus

@@ -374,6 +374,140 @@ describe('provider.request — requestNeeds', () => {
   })
 })
 
+// ── the codec's writer for an edited body ───────────────────────────────────
+
+/** What the writing codec's `rewriteBody` was given; it writes with a leading space. */
+const written: Array<{ before: string; after: unknown }> = []
+let writerThrows = false
+registerProviderDriver({
+  ...needsCodec,
+  id: 'needs-json-writer',
+  rewriteBody: (before, after) => {
+    if (writerThrows) throw new Error('the writer broke')
+    written.push({ before: new TextDecoder().decode(before), after })
+    return new TextEncoder().encode(' ' + JSON.stringify(after))
+  },
+})
+const WRITER_SPEC = { id: 'vendor', format: 'needs-json-writer', baseUrl: BASE }
+const textOf = (open: Record<string, any>) => new TextDecoder().decode(open.body)
+
+describe("an edited body is written by the codec's rewriteBody", () => {
+  afterEach(() => {
+    written.length = 0
+    writerThrows = false
+  })
+
+  it('a patch and a whole body both reach the writer with their parts restored, and its bytes are sent', async () => {
+    const answers: Array<[string, (e: any) => object]> = [
+      ['patch', () => ({ patch: [{ op: 'set', path: '/meta/x', value: 1 }] })],
+      ['whole body', e => ({ body: { ...structuredClone(e.body), meta: { x: 1 } } })],
+    ]
+    for (const [name, answer] of answers) {
+      resetProviderRequestSeams()
+      written.length = 0
+      registerProviderRequestSeam('vendor', fakeProviderRequestSeam({ request: answer, requestNeeds: ['body'] }).seam)
+      const { transport, opens } = rawHost([])
+      const chunks = await run(transport, {}, WRITER_SPEC)
+      expect(errorOf(chunks), name).toBeUndefined()
+      expect(written, name).toHaveLength(1)
+      const after = written[0]!.after as any
+      expect(after.messages[0].content[0], name).toEqual(imagePart)
+      expect(after.meta.x, name).toBe(1)
+      expect(JSON.parse(written[0]!.before).meta, name).toEqual({ tags: ['a'] })
+      expect(textOf(opens[0]!), name).toBe(' ' + JSON.stringify(after))
+    }
+  })
+
+  it('a patch without body declared reaches the writer too', async () => {
+    registerProviderRequestSeam('vendor', fakeProviderRequestSeam({ request: { patch: [{ op: 'remove', path: '/meta' }] } }).seam)
+    const { transport, opens } = rawHost([])
+    await run(transport, {}, WRITER_SPEC)
+    expect(written).toHaveLength(1)
+    expect(written[0]!.after).not.toHaveProperty('meta')
+    expect(textOf(opens[0]!).startsWith(' {')).toBe(true)
+  })
+
+  it("a retry's patch and body are written by the same writer", async () => {
+    const answers: Array<[string, (e: any) => any]> = [
+      ['patch', () => ({ retry: { patch: [{ op: 'set', path: '/meta/retried', value: true }] } })],
+      ['whole body', e => ({ retry: { body: { ...structuredClone(e.request.body), meta: { retried: true } } } })],
+    ]
+    for (const [name, retry] of answers) {
+      resetProviderRequestSeams()
+      written.length = 0
+      registerProviderRequestSeam('vendor', fakeProviderRequestSeam({ retry, requestNeeds: ['body'] }).seam)
+      const { transport, opens } = rawHost([{ status: 400, body: new TextEncoder().encode('bad') }, { status: 200, body: OK_BODY }])
+      const chunks = await run(transport, {}, WRITER_SPEC)
+      expect(errorOf(chunks), name).toBeUndefined()
+      expect(opens, name).toHaveLength(2)
+      expect(written, name).toHaveLength(1)
+      expect((written[0]!.after as any).meta.retried, name).toBe(true)
+      expect((written[0]!.after as any).messages[0].content[0], name).toEqual(imagePart)
+      expect(textOf(opens[1]!), name).toBe(' ' + JSON.stringify(written[0]!.after))
+    }
+  })
+
+  it('a forged part ref is refused before the writer runs; nothing is sent', async () => {
+    const forged = { kind: 'image', bytes: 1, ref: 'b7' }
+    registerProviderRequestSeam('vendor', fakeProviderRequestSeam({
+      request: { patch: [{ op: 'set', path: '/messages/0/content/0', value: forged }] },
+      requestNeeds: ['body'],
+    }).seam)
+    const { transport, opens } = rawHost([])
+    const chunks = await run(transport, {}, WRITER_SPEC)
+    expect(opens).toHaveLength(0)
+    expect(written).toHaveLength(0)
+    expect(errorOf(chunks).message).toMatch(/not one this request gave/)
+  })
+
+  it('a writer that throws fails the request closed', async () => {
+    writerThrows = true
+    registerProviderRequestSeam('vendor', fakeProviderRequestSeam({ request: { patch: [{ op: 'set', path: '/meta/x', value: 1 }] } }).seam)
+    const { transport, opens } = rawHost([])
+    const chunks = await run(transport, {}, WRITER_SPEC)
+    expect(opens).toHaveLength(0)
+    expect(errorOf(chunks).message).toMatch(/request hook of the provider vendor failed.*the writer broke/)
+  })
+
+  it('a codec without a writer sends JSON.stringify of the edited body', async () => {
+    registerProviderRequestSeam('vendor', fakeProviderRequestSeam({ request: { patch: [{ op: 'set', path: '/meta/x', value: 1.5 }] } }).seam)
+    const { transport, opens } = rawHost([])
+    await run(transport)
+    const text = textOf(opens[0]!)
+    expect(text).toBe(JSON.stringify(JSON.parse(text)))
+    expect(text.endsWith('"meta":{"tags":["a"],"x":1.5}}')).toBe(true)
+  })
+
+  it('the google codec behind an envelope: keys a hook adds take their sorted place at every level', async () => {
+    registerProviderRequestSeam('wrapped', fakeProviderRequestSeam({
+      request: {
+        patch: [
+          { op: 'set', path: '/model', value: 'm-high' },
+          { op: 'set', path: '/project', value: 'p-1' },
+          { op: 'set', path: '/requestId', value: 'agent/1/abcd0123' },
+          { op: 'set', path: '/userAgent', value: 'ua' },
+          { op: 'set', path: '/request/sessionId', value: '-4242' },
+          { op: 'set', path: '/request/generationConfig/thinkingConfig/thinkingBudget', value: 4000 },
+        ],
+      },
+    }).seam)
+    const { transport, opens } = rawHost([])
+    const chunks = await run(transport, {}, {
+      id: 'wrapped',
+      format: geminiDriver.id,
+      baseUrl: BASE,
+      compat: { envelope: { request: 'request' } },
+    })
+    expect(errorOf(chunks)).toBeUndefined()
+    const sent = bodyOf(opens[0]!)
+    expect(Object.keys(sent)).toEqual(['model', 'project', 'request', 'requestId', 'userAgent'])
+    const inner = Object.keys(sent.request)
+    expect(inner).toContain('sessionId')
+    expect(inner).toEqual([...inner].sort())
+    expect(Object.keys(sent.request.generationConfig.thinkingConfig)).toEqual(['includeThoughts', 'thinkingBudget'])
+  })
+})
+
 // ── sign ────────────────────────────────────────────────────────────────────
 
 describe('provider.sign — over the bytes that go out', () => {

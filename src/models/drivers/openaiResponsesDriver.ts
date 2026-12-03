@@ -23,6 +23,7 @@ import {
   findString,
   isHostDict,
   parseHostJsonDict,
+  rewriteHostJsonBody,
   sortedEntries,
   writeHostJson,
 } from './hostValue'
@@ -747,6 +748,7 @@ export const openaiResponsesDriver: ProviderDriver = {
   id: 'openai-responses',
   // Where this wire carries ids (idSites.ts): the id mapper's input.
   idSites: responsesIdSites,
+  rewriteBody: rewriteHostJsonBody,
   auth: { headers: { authorization: 'Bearer {{secret:api_key}}' } },
 
   buildRequest(payload, context): DriverHttpRequest {

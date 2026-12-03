@@ -28,6 +28,7 @@ import {
   findString,
   isHostDict,
   parseHostJsonDict,
+  rewriteHostJsonBody,
   sortedEntries,
   writeHostJson,
 } from './hostValue'
@@ -760,6 +761,7 @@ export const openaiChatDriver: ProviderDriver = {
   id: 'openai-chat',
   // Where this wire carries ids (idSites.ts): the id mapper's input.
   idSites: chatIdSites,
+  rewriteBody: rewriteHostJsonBody,
   auth: { headers: { authorization: 'Bearer {{secret:api_key}}' } },
 
   buildRequest(payload: BridgeModelRequestPayload, context: DriverRequestContext): DriverHttpRequest {

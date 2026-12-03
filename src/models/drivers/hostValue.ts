@@ -203,6 +203,68 @@ export function writeHostJson(value: HostValue): string {
   )
 }
 
+// ── Writing an edited body ────────────────────────────────────────────────
+
+function isWritten(value: unknown): boolean {
+  return value !== undefined && typeof value !== 'function' && typeof value !== 'symbol'
+}
+
+function writeEditedNumber(before: HostValue | undefined, after: number): string {
+  if (!Number.isFinite(after)) return 'null'
+  if (before instanceof HostDouble && before.value === after) return writeDouble(after)
+  if (Number.isInteger(after) && after >= INT32_MIN && after <= INT32_MAX) return String(after === 0 ? 0 : after)
+  return writeDouble(after)
+}
+
+function writeEdited(before: HostValue | undefined, after: unknown, depth: number): string {
+  if (depth > MAX_DEPTH) throw new Error('the edited body is nested too deeply')
+  if (after === null || !isWritten(after)) return 'null'
+  switch (typeof after) {
+    case 'boolean':
+      return after ? 'true' : 'false'
+    case 'string':
+      return escapeJsonString(after)
+    case 'number':
+      return writeEditedNumber(before, after)
+    case 'object':
+      break
+    default:
+      throw new Error(`the edited body holds a ${typeof after}, which is not JSON`)
+  }
+  if (Array.isArray(after)) {
+    const list = isHostList(before) ? before : undefined
+    const items: string[] = []
+    for (let i = 0; i < after.length; i++) items.push(writeEdited(list?.[i], after[i], depth + 1))
+    return '[' + items.join(',') + ']'
+  }
+  const record = after as Record<string, unknown>
+  const dict = isHostDict(before) ? before : undefined
+  const order = Object.keys(record).filter(key => isWritten(record[key])).sort(compareUtf8)
+  return (
+    '{'
+    + order.map(key => escapeJsonString(key) + ':' + writeEdited(dict?.get(key), record[key], depth + 1)).join(',')
+    + '}'
+  )
+}
+
+/**
+ * Contract: `after`, plain JSON made by editing `before` (a value `writeHostJson`
+ * wrote with no `OrderedHostDict`, as read back), written as `writeHostJson`
+ * writes: every dict sorted, host escaping. A number equal to the one at the same
+ * path in `before` keeps its int or double form; any other number is typed as
+ * `hostValueFromJs` types it. Throws on a value that is not JSON or deeper than
+ * the host reader allows.
+ */
+export function writeEditedHostJson(before: HostValue | undefined, after: unknown): string {
+  return writeEdited(before, after, 1)
+}
+
+/** `writeEditedHostJson` over body bytes: `before` is the body the codec wrote.
+ *  Only for a codec that writes no `OrderedHostDict`. */
+export function rewriteHostJsonBody(before: Uint8Array, after: unknown): Uint8Array {
+  return new TextEncoder().encode(writeEditedHostJson(parseHostJson(new TextDecoder().decode(before)), after))
+}
+
 // ── Reader (base::JSONReader, JSON_PARSE_RFC) ─────────────────────────────
 
 class ParseFailure extends Error {}

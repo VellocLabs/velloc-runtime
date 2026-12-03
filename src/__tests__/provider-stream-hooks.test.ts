@@ -539,6 +539,24 @@ describe('provider.classify on a failed attempt', () => {
     expect(errorOf(chunks)).toBeUndefined()
   })
 
+  it("a replay's patch is written by the codec's rewriteBody", async () => {
+    const written: unknown[] = []
+    codec.rewriteBody = (_before, after) => {
+      written.push(after)
+      return new TextEncoder().encode(' ' + JSON.stringify(after))
+    }
+    try {
+      plug({ classify: e => (e.replayed ? undefined : { replay: { patch: [{ op: 'set', path: '/n', value: 9 }] } }) })
+      const { transport, opens } = scripted([{ status: 500, body: text('boom') }])
+      await run(transport)
+      expect(opens).toHaveLength(2)
+      expect(written).toEqual([expect.objectContaining({ n: 9 })])
+      expect(new TextDecoder().decode(opens[1]!.body)).toBe(' ' + JSON.stringify(written[0]))
+    } finally {
+      delete codec.rewriteBody
+    }
+  })
+
   it('with no replay the retry hook is asked next', async () => {
     const calls = plug({ classify: () => ({ code: 'seen' }), retry: () => ({ retry: { headers: { 'x-retry': '1' } } }) })
     const { transport, opens } = scripted([{ status: 500, body: text('boom') }])

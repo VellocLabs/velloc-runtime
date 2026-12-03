@@ -25,6 +25,7 @@ import {
   findString,
   isHostDict,
   parseHostJsonDict,
+  rewriteHostJsonBody,
   sortedEntries,
   writeHostJson,
 } from './hostValue'
@@ -391,6 +392,7 @@ export const ollamaChatDriver: ProviderDriver = {
   id: 'ollama-chat',
   // Where this wire carries ids (idSites.ts): the id mapper's input.
   idSites: chatIdSites,
+  rewriteBody: rewriteHostJsonBody,
   // Keyless: the host class sends no credential at all.
   auth: {},
 

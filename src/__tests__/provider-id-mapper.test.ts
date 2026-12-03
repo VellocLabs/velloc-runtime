@@ -484,3 +484,29 @@ describe('the response direction', () => {
     expect(later.decode!([tool('tool_call', 'HA')])[0]).toMatchObject({ id: 'A' })
   })
 })
+
+describe("the rewritten body is written by the codec's writer", () => {
+  const rule: IdRuleShape = { derive: 'hmac', prefix: 'call_', alphabet: 'base62', length: 24 }
+
+  it('rewriteBody gets the body before and the mapped value, and its bytes are the request body', async () => {
+    const seen: Array<{ before: unknown; after: any }> = []
+    const rewriteBody = (before: Uint8Array, after: unknown) => {
+      seen.push({ before: dec(before), after })
+      return new TextEncoder().encode(' ' + JSON.stringify(after))
+    }
+    const body = history('toolu_1')
+    const out = await setup({ rules: { toolCall: rule } }).run(body, { rewriteBody })
+    expect(seen).toHaveLength(1)
+    expect(seen[0]!.before).toEqual(body)
+    expect(seen[0]!.after.messages[1].tool_calls[0].id).toMatch(/^call_/)
+    expect(new TextDecoder().decode(out.request.body)).toBe(' ' + JSON.stringify(seen[0]!.after))
+  })
+
+  it('nothing mapped: the writer is not called and the bytes are unchanged', async () => {
+    const rewriteBody = vi.fn((_before: Uint8Array, after: unknown) => enc(after))
+    const built = request({ model: 'm', messages: [{ role: 'user', content: 'go' }] })
+    const out = await setup({ rules: { toolCall: rule } }).run({}, { request: built, rewriteBody })
+    expect(rewriteBody).not.toHaveBeenCalled()
+    expect(out.request.body).toBe(built.body)
+  })
+})

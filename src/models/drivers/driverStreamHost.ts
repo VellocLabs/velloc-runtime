@@ -452,6 +452,7 @@ class DriverStream {
         ...(cwd !== undefined ? { cwd } : {}),
         parts: this.requestParts(),
         ...(this.provider.idSites ? { idSites: this.provider.idSites } : {}),
+        ...(this.provider.rewriteBody ? { rewriteBody: this.provider.rewriteBody } : {}),
         ceilings: modelCeilingsOf(this.provider.id, this.model),
       },
       this.abort.signal,
