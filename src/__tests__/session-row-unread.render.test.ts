@@ -5,9 +5,9 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { Sidebar, type SessionListItem } from '../browser/webview/Sidebar'
 import { resetSessionTreeFallbackReports } from '../browser/webview/sessionTree'
 
-// A session with replies this client has not seen shows their count right
-// after its title (1-9, then 9+), never on the open session; the title
-// truncates before the count does. (F-17)
+// A session with replies this client has not seen shows an icon right after
+// its title, never on the open session; the title truncates before the icon
+// does. (F-17)
 
 const memoryStorage = new Map<string, string>()
 vi.stubGlobal('localStorage', {
@@ -47,23 +47,25 @@ beforeEach(() => {
 })
 afterEach(() => cleanup())
 
-describe('session row unread count', () => {
-  it('shows the count after the title, with a spoken label', () => {
+describe('session row unread icon', () => {
+  it('shows the icon after the title, spoken as the unread count', () => {
     renderSidebar([item('a'), item('b', { unreadCount: 3 })], 'a')
     const b = badge('b')
-    expect(b?.querySelector('[aria-hidden]')?.textContent).toBe('3')
-    expect(b?.querySelector('.sr-only')?.textContent).toBe('Unread replies: 3')
+    expect(b?.tagName).toBe('IMG')
+    expect(b?.getAttribute('src')).toMatch(/unread-new\.svg$/)
+    expect(b?.getAttribute('alt')).toBe('Unread replies: 3')
+    expect(b?.textContent).toBe('')
     expect(b?.previousElementSibling?.getAttribute('data-slot')).toBe('session-row-title')
     expect(badge('a')).toBeNull()
   })
 
-  it('caps the shown number at 9+ and keeps the full count for screen readers', () => {
+  it('shows the same icon for any count, with no number', () => {
     renderSidebar([item('a'), item('b', { unreadCount: 12 })], 'a')
-    expect(badge('b')?.querySelector('[aria-hidden]')?.textContent).toBe('9+')
-    expect(badge('b')?.querySelector('.sr-only')?.textContent).toBe('Unread replies: 12')
+    expect(badge('b')?.getAttribute('alt')).toBe('Unread replies: 12')
+    expect(screen.getByTestId('sidebar-row-b').textContent).not.toContain('9+')
   })
 
-  it('lets the title shrink and keeps the count whole', () => {
+  it('lets the title shrink and keeps the icon whole', () => {
     renderSidebar([item('a'), item('b', { unreadCount: 1 })], 'a')
     const title = badge('b')?.previousElementSibling
     expect(title?.className).toContain('flex-initial')
@@ -75,7 +77,7 @@ describe('session row unread count', () => {
     expect(plain?.className).toContain('flex-1')
   })
 
-  it('shows no count on the open session', () => {
+  it('shows no icon on the open session', () => {
     renderSidebar([item('a', { unreadCount: 2 }), item('b')], 'a')
     expect(badge('a')).toBeNull()
   })

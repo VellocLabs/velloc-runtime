@@ -41,7 +41,7 @@ import {
 } from './sessionListPaging'
 import { cn } from '@/lib/utils'
 import { DISCLOSURE_CARET_HOVER, DisclosureCaretGlyph } from './DisclosureCaret'
-import { UnreadCountBadge } from './unreadCountBadge'
+import { UnreadNewIcon } from './unreadNewIcon'
 import type { SessionLineageKind } from '../../sessions/sessionLineage'
 import {
   aggregateDescendantState,
@@ -696,8 +696,8 @@ function SessionRow({
                 data-slot="session-row-title"
                 className={cn(
                   'relative inline-block min-w-0 truncate leading-tight',
-                  // With an unread count the title takes only its text's
-                  // width, so the count follows it; the title truncates first.
+                  // With unread replies the title takes only its text's
+                  // width, so the icon follows it; the title truncates first.
                   unreadCount > 0 ? 'flex-initial' : 'flex-1',
                 )}
               >
@@ -712,7 +712,7 @@ function SessionRow({
                   </span>
                 )}
               </span>
-              {unreadCount > 0 && <UnreadCountBadge count={unreadCount} />}
+              {unreadCount > 0 && <UnreadNewIcon count={unreadCount} />}
               {session.startFailed ? (
                 <span
                   data-slot="session-row-start-state"
