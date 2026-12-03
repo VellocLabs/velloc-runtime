@@ -41,6 +41,7 @@ import {
 } from './sessionListPaging'
 import { cn } from '@/lib/utils'
 import { DISCLOSURE_CARET_HOVER, DisclosureCaretGlyph } from './DisclosureCaret'
+import { UnreadCountBadge } from './unreadCountBadge'
 import type { SessionLineageKind } from '../../sessions/sessionLineage'
 import {
   aggregateDescendantState,
@@ -140,8 +141,8 @@ export type SessionListItem = {
   renamed?: boolean
   /** Transcript messages seen; `0` = nothing to copy, so the row offers no Fork. */
   messageCount?: number
-  /** New assistant text this client has not seen; never set on the open session (F-17). */
-  unread?: boolean
+  /** Replies this client has not seen; never set on the open session (F-17). */
+  unreadCount?: number
 }
 
 /**
@@ -469,6 +470,7 @@ function SessionRow({
   const t = useT()
   const displayTitle = (item: SessionListItem) => sessionDisplayTitle(item, t)
   const isActive = session.sessionId === activeSessionId
+  const unreadCount = isActive ? 0 : (session.unreadCount ?? 0)
   const childrenOf = nesting?.tree.childrenOf
   const childCount = childrenOf ? countDescendants(session.sessionId, childrenOf) : 0
   const hasChildren = childCount > 0
@@ -649,9 +651,10 @@ function SessionRow({
             onTransitionEnd={measureTitleTooltip}
           >
             {/* Title + (when running) inline spinner, on one line.
-                NOTE: the sidebar harness reads each row's
-                title from this `span.min-w-0.flex-1` , so keep
-                those classes on the title wrapper. */}
+                The e2e harnesses read each row's title from this
+                `span.min-w-0.flex-1` wrapper and from
+                `[data-slot="session-row-title"] > span:not([aria-hidden])`;
+                keep both. */}
             <span className="flex min-w-0 flex-1 items-center gap-1.5">
               {/* Leading slot: the session's status while it has one
                   (F-17), else the template-type icon. An svg, so it
@@ -691,7 +694,12 @@ function SessionRow({
                 // The element that actually clips — what
                 // `measureTitleTooltip` measures.
                 data-slot="session-row-title"
-                className="relative inline-block min-w-0 flex-1 truncate leading-tight"
+                className={cn(
+                  'relative inline-block min-w-0 truncate leading-tight',
+                  // With an unread count the title takes only its text's
+                  // width, so the count follows it; the title truncates first.
+                  unreadCount > 0 ? 'flex-initial' : 'flex-1',
+                )}
               >
                 <span>{displayTitle(session)}</span>
                 {isRunning && (
@@ -704,6 +712,7 @@ function SessionRow({
                   </span>
                 )}
               </span>
+              {unreadCount > 0 && <UnreadCountBadge count={unreadCount} />}
               {session.startFailed ? (
                 <span
                   data-slot="session-row-start-state"
@@ -733,14 +742,6 @@ function SessionRow({
             )}
             {startFailedLine && (
               <span className="sr-only">{startFailedLine}</span>
-            )}
-            {session.unread && !isActive && (
-              <span
-                role="img"
-                aria-label={t('sidebar.unread')}
-                data-slot="session-row-unread"
-                className="nexus-attention-dot ms-1.5 size-2 shrink-0 rounded-full bg-info"
-              />
             )}
             {isPinned && (
               <PinIcon

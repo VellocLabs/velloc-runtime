@@ -274,7 +274,7 @@ export const en = {
   'sidebar.pinnedSection': 'Pinned',
   'sidebar.renameInputAria': 'Rename input: {title}',
   'sidebar.needsAnswer': 'Needs your response',
-  'sidebar.unread': 'New messages',
+  'sidebar.unreadCount': 'Unread replies: {count}',
   'sessionStatus.thinking': 'Waiting for the model',
   'sessionStatus.runningTools': 'Running tools',
   'sessionStatus.awaitingReply': 'Waiting for your reply',

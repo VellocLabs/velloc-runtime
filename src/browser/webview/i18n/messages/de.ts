@@ -273,7 +273,7 @@ export const de: Messages = {
   'sidebar.pinnedSection': 'Angeheftet',
   'sidebar.renameInputAria': 'Eingabefeld zum Umbenennen: {title}',
   'sidebar.needsAnswer': 'Wartet auf deine Antwort',
-  'sidebar.unread': 'Neue Nachrichten',
+  'sidebar.unreadCount': 'Ungelesene Antworten: {count}',
   'sessionStatus.thinking': 'Wartet auf das Modell',
   'sessionStatus.runningTools': 'Werkzeuge werden ausgeführt',
   'sessionStatus.awaitingReply': 'Wartet auf deine Antwort',

@@ -274,7 +274,7 @@ export const es: Messages = {
   'sidebar.pinnedSection': 'Fijados',
   'sidebar.renameInputAria': 'Campo para cambiar el nombre: {title}',
   'sidebar.needsAnswer': 'Espera su respuesta',
-  'sidebar.unread': 'Mensajes nuevos',
+  'sidebar.unreadCount': 'Respuestas sin leer: {count}',
   'sessionStatus.thinking': 'Esperando al modelo',
   'sessionStatus.runningTools': 'Ejecutando herramientas',
   'sessionStatus.awaitingReply': 'Espera su respuesta',

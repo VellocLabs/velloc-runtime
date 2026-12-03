@@ -266,6 +266,8 @@ type SessionEntry = {
   // When that turn ended, and the first sentence of the reply it ended on (F-36).
   lastTerminalAt?: number
   lastReply?: string
+  // How many replies with text the transcript holds, read at each full snapshot (F-17).
+  replies?: number
   // Init failed → the next worker.init must re-dispatch instead of reusing a
   // runtime-less worker (P-1).
   initFailed?: boolean
@@ -3002,7 +3004,8 @@ export class SharedWorkerSessionManager {
    * a phase transition (the tool stays in flight, waiting), so nothing else
    * would flush and the sidebar dot would lag until an unrelated bump. The
    * terminal reason is cached the same way for the summary's turn ending,
-   * with the first sentence of the reply the turn ended on.
+   * with the first sentence of the reply the turn ended on, and so is the
+   * session's reply count.
    */
   private trackNeedsAnswerFromSnapshot(
     sessionId: string,
@@ -3022,6 +3025,11 @@ export class SharedWorkerSessionManager {
         entry.lastTerminalReason = snapshot.lastTerminalReason
         entry.lastTerminalAt = snapshot.lastTerminalTimestamp
         entry.lastReply = firstSentence(entry.worker.getFinalAssistantText?.())
+        this.feed.scheduleSummary()
+      }
+      const replies = entry.worker.getReplyCount?.()
+      if (replies !== undefined && replies !== entry.replies) {
+        entry.replies = replies
         this.feed.scheduleSummary()
       }
     }

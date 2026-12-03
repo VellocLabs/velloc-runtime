@@ -68,6 +68,7 @@ export const HOST_THEME_ROLE_TOKENS: Readonly<Record<string, ReadonlyArray<Token
   ],
   primary: [{ token: '--primary' }, { token: '--sidebar-primary' }],
   onPrimary: [{ token: '--primary-foreground' }, { token: '--sidebar-primary-foreground' }],
+  error: [{ token: '--destructive' }],
   focusRing: [{ token: '--ring' }, { token: '--sidebar-ring' }],
 }
 

@@ -66,6 +66,10 @@ export interface AgentRuntimeWorkerHandle {
   getFinalAssistantText?(): string
   /** Whether the message `getFinalAssistantText` reads is a model error. */
   finalAssistantIsError?(): boolean
+  /** How many replies with text the session's transcript holds: assistant
+   *  rows with a non-empty text block. Goes down when the transcript is
+   *  cleared. */
+  getReplyCount?(): number
   /** The uuid of the message `getFinalAssistantText` reads, or undefined
    *  when there is none (or it carries no uuid). The turn-end report keys
    *  its dedup on this, so a new turn with the same words still reports. */

@@ -68,6 +68,8 @@ export type FeedSessionView = {
   lastTerminalReason?: string
   /** The first sentence of the reply that turn ended on (F-36). */
   lastReply?: string
+  /** How many replies with text the transcript holds (F-17). */
+  replies?: number
 }
 
 export interface SessionFeedHost {
@@ -372,6 +374,7 @@ export class SessionFeedPublisher {
         // the sidebar dot's client-independent source.
         needsAnswer: entry.needsAnswer,
         ...this.activityFields(entry),
+        ...(entry.replies !== undefined ? { replies: entry.replies } : {}),
         tool: entry.counters.tool,
         toolFail: entry.counters.toolFail,
         mcp: entry.counters.mcp,
@@ -932,6 +935,7 @@ function summariesEqual(
       !activitiesEqual(x.activity, y.activity) ||
       x.ending !== y.ending ||
       x.lastReply !== y.lastReply ||
+      x.replies !== y.replies ||
       x.tool !== y.tool ||
       x.toolFail !== y.toolFail ||
       x.mcp !== y.mcp ||

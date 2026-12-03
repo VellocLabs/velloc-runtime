@@ -52,6 +52,8 @@ export type SessionChannelFeedInput = {
   >
   runningSeenSinceDetectRef: MutableRefObject<Set<string>>
   setSessionActivity: Dispatch<SetStateAction<SessionActivityById>>
+  /** Each live session's reply count from the summary (F-17). */
+  setSessionReplies: Dispatch<SetStateAction<ReadonlyMap<string, number>>>
   setRunningSessionIds: Dispatch<SetStateAction<ReadonlySet<string>>>
   setSummaryNeedsAnswerIds: Dispatch<SetStateAction<ReadonlySet<string>>>
   setSubAgentRows: Dispatch<SetStateAction<readonly NexusTaskSummaryRow[]>>
@@ -84,6 +86,7 @@ export function useSessionChannelFeed({
   submitComposerMessageToSessionRef,
   runningSeenSinceDetectRef,
   setSessionActivity,
+  setSessionReplies,
   setRunningSessionIds,
   setSummaryNeedsAnswerIds,
   setSubAgentRows,
@@ -215,6 +218,7 @@ export function useSessionChannelFeed({
             activity?: NexusSessionActivity
             ending?: NexusTurnEnding
             lastReply?: string
+            replies?: number
           }>
           subAgents?: NexusTaskSummaryRow[]
           skills?: NexusSessionSkillRow[]
@@ -227,7 +231,9 @@ export function useSessionChannelFeed({
           // sets it, and the client-derived union below still covers mounted
           // sessions.
           const nextNeedsAnswer = new Set<string>()
+          const nextReplies = new Map<string, number>()
           for (const row of payload.sessions) {
+            if (typeof row.replies === 'number') nextReplies.set(row.sessionId, row.replies)
             if (row.running) {
               next.add(row.sessionId)
               runningSeenSinceDetectRef.current.add(row.sessionId)
@@ -235,6 +241,12 @@ export function useSessionChannelFeed({
             if (row.needsAnswer) nextNeedsAnswer.add(row.sessionId)
           }
           setSessionActivity(prev => sessionActivityFromSummary(prev, payload.sessions!))
+          setSessionReplies(prev =>
+            prev.size === nextReplies.size &&
+            [...nextReplies].every(([id, n]) => prev.get(id) === n)
+              ? prev
+              : nextReplies,
+          )
           setRunningSessionIds(prev => {
             // Preserve referential identity when nothing changed — most
             // updates are counter bumps that don't flip the running set.

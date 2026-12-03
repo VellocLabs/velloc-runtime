@@ -274,7 +274,7 @@ export const zh: Messages = {
   'sidebar.pinnedSection': '置顶',
   'sidebar.renameInputAria': '重命名输入框：{title}',
   'sidebar.needsAnswer': '等待你回应',
-  'sidebar.unread': '有新消息',
+  'sidebar.unreadCount': '未读回复：{count}',
   'sessionStatus.thinking': '等待模型回复',
   'sessionStatus.runningTools': '正在执行工具',
   'sessionStatus.awaitingReply': '等待你的回复',

@@ -252,6 +252,7 @@
   --accent: oklch(0.967 0.001 286.375);
   --accent-foreground: oklch(0.21 0.006 285.885);
   --destructive: oklch(0.577 0.245 27.325);
+  --unread-badge: var(--destructive);
   /* One hairline everywhere: secondary text at 20% (the line markdown tables
    * always drew). Overridden live by the host's `outline` role. */
   --border: oklch(0.552 0.016 285.938 / 20%);

@@ -46,6 +46,7 @@ const DARK = {
     outline: 'rgb(142, 145, 143)',
     primary: 'rgb(168, 199, 250)',
     onPrimary: 'rgb(6, 46, 111)',
+    error: 'rgb(242, 184, 181)',
   },
 }
 
@@ -62,6 +63,7 @@ describe('applyHostTheme', () => {
     expect(root.style.getPropertyValue('--sidebar-foreground')).toBe('rgb(227, 227, 227)')
     expect(root.style.getPropertyValue('--primary')).toBe('rgb(168, 199, 250)')
     expect(root.style.getPropertyValue('--primary-foreground')).toBe('rgb(6, 46, 111)')
+    expect(root.style.getPropertyValue('--destructive')).toBe('rgb(242, 184, 181)')
     expect(root.getAttribute(HOST_THEME_APPLIED_ATTR)).toBe('dark')
     expect(root.classList.contains('dark'), 'host scheme drives the class').toBe(true)
     const expected = Object.entries(HOST_THEME_ROLE_TOKENS)

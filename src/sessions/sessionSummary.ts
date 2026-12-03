@@ -171,6 +171,22 @@ export function getFallbackUpdatedAt(
   return 0
 }
 
+/** An assistant row that shows the person text (one per finished reply with
+ *  a non-empty text block); tool-only and thinking-only rows are not. */
+export function isReplyRow(message: Message): boolean {
+  if (message.type !== MSG_TYPE_ASSISTANT) return false
+  const content = (message.message as { content?: unknown } | undefined)?.content
+  return (
+    Array.isArray(content) &&
+    content.some(
+      (block: Record<string, unknown>) =>
+        block?.type === 'text' &&
+        typeof block.text === 'string' &&
+        block.text.trim().length > 0,
+    )
+  )
+}
+
 function shownRowCount(messages: readonly Message[]): number {
   let count = 0
   for (const message of messages) {
@@ -191,17 +207,8 @@ function shownRowCount(messages: readonly Message[]): number {
           )
         if (hasMedia) count++
       }
-    } else if (message.type === MSG_TYPE_ASSISTANT) {
-      const content = (message.message as { content?: unknown } | undefined)?.content
-      if (Array.isArray(content)) {
-        const hasText = content.some(
-          (block: Record<string, unknown>) =>
-            block.type === 'text' &&
-            typeof block.text === 'string' &&
-            block.text.trim().length > 0,
-        )
-        if (hasText) count++
-      }
+    } else if (isReplyRow(message)) {
+      count++
     }
   }
   return count

@@ -165,6 +165,10 @@ export type NexusSessionsSummaryRow = {
   /** After a turn ended: the first sentence of the session's last reply,
    *  at most 140 characters (F-36). */
   lastReply?: string
+  /** A live session's count of replies with text (assistant rows with a
+   *  non-empty text block); lower after a clear. Absent for a
+   *  session not loaded in the runtime (F-17). */
+  replies?: number
   tool: number
   toolFail: number
   mcp: number

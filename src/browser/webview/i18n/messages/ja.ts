@@ -271,7 +271,7 @@ export const ja: Messages = {
   'sidebar.pinnedSection': 'ピン留め',
   'sidebar.renameInputAria': '名前の入力欄：{title}',
   'sidebar.needsAnswer': '返答を待っています',
-  'sidebar.unread': '新しいメッセージ',
+  'sidebar.unreadCount': '未読の返信：{count}',
   'sessionStatus.thinking': 'モデルの応答を待っています',
   'sessionStatus.runningTools': 'ツールを実行中',
   'sessionStatus.awaitingReply': '返信を待っています',

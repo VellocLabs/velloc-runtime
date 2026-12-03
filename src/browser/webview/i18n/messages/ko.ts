@@ -271,7 +271,7 @@ export const ko: Messages = {
   'sidebar.pinnedSection': '고정됨',
   'sidebar.renameInputAria': '이름 입력란: {title}',
   'sidebar.needsAnswer': '답변을 기다리는 중',
-  'sidebar.unread': '새 메시지',
+  'sidebar.unreadCount': '읽지 않은 답장: {count}',
   'sessionStatus.thinking': '모델 응답을 기다리는 중',
   'sessionStatus.runningTools': '도구 실행 중',
   'sessionStatus.awaitingReply': '답변을 기다리는 중',

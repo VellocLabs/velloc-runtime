@@ -759,6 +759,11 @@ export function MultiSessionShell({
   const [sessionActivity, setSessionActivity] = useState<SessionActivityById>(
     () => new Map(),
   )
+  // Each live session's reply count from the same summary, for the unread
+  // count on its row (F-17).
+  const [sessionReplies, setSessionReplies] = useState<ReadonlyMap<string, number>>(
+    () => new Map(),
+  )
 
   // Per-session "has an unanswered AskUserQuestion" flag, reported up from each
   // mounted thread's pending-questions store (that state doesn't ride the
@@ -945,6 +950,7 @@ export function MultiSessionShell({
     submitComposerMessageToSessionRef,
     runningSeenSinceDetectRef,
     setSessionActivity,
+    setSessionReplies,
     setRunningSessionIds,
     setSummaryNeedsAnswerIds,
     setSubAgentRows,
@@ -2601,16 +2607,25 @@ export function MultiSessionShell({
     () => parentsNeedingAnswer(sessions, needsAnswerSessionIds),
     [sessions, needsAnswerSessionIds],
   )
-  // Which sessions got text this client has not seen, and since when the
-  // open one was unseen, for the row dot and the transcript's "New" divider.
+  // How many replies each session got that this client has not seen, and
+  // since when the open one was unseen, for the row count and the
+  // transcript's "New" divider.
   const readTrackerRef = useRef<SessionReadTracker | null>(null)
   readTrackerRef.current ??= new SessionReadTracker()
   const readTracker = readTrackerRef.current
   const readMarks = useMemo(
-    () => readTracker.update(sessions, activeSessionId ?? null),
-    [readTracker, sessions, activeSessionId],
+    () =>
+      readTracker.update(
+        sessions.map(s => ({
+          sessionId: s.sessionId,
+          updatedAt: s.updatedAt,
+          replies: sessionReplies.get(s.sessionId),
+        })),
+        activeSessionId ?? null,
+      ),
+    [readTracker, sessions, sessionReplies, activeSessionId],
   )
-  const unreadSessionIds = readMarks.unread
+  const unreadCounts = readMarks.unread
   useEffect(() => {
     publishUnseenSince(readMarks.unseenSince)
   }, [readMarks])
@@ -2648,9 +2663,9 @@ export function MultiSessionShell({
         running: runningSessionIds.has(s.sessionId),
         needsAnswer: needsAnswerSessionIds.has(s.sessionId),
         ...(sideChatParentsNeedingAnswer.has(s.sessionId) ? { sideChatNeedsAnswer: true } : {}),
-        ...(unreadSessionIds.has(s.sessionId) ? { unread: true } : {}),
+        ...(unreadCounts.has(s.sessionId) ? { unreadCount: unreadCounts.get(s.sessionId) } : {}),
       })),
-    [sessions, runningSessionIds, needsAnswerSessionIds, sideChatParentsNeedingAnswer, unreadSessionIds],
+    [sessions, runningSessionIds, needsAnswerSessionIds, sideChatParentsNeedingAnswer, unreadCounts],
   )
 
   // The transcript's start cards and session chips read what the runtime

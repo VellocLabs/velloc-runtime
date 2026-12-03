@@ -270,7 +270,7 @@ export const fr: Messages = {
   'sidebar.pinnedSection': 'Épinglées',
   'sidebar.renameInputAria': 'Champ de renommage : {title}',
   'sidebar.needsAnswer': 'Attend votre réponse',
-  'sidebar.unread': 'Nouveaux messages',
+  'sidebar.unreadCount': 'Réponses non lues : {count}',
   'sessionStatus.thinking': 'En attente du modèle',
   'sessionStatus.runningTools': 'Exécution des outils',
   'sessionStatus.awaitingReply': 'Attend votre réponse',

@@ -1,46 +1,45 @@
 /**
- * What this client has seen of each session's transcript, for the unread dot
- * on a session row and the "New" divider in its transcript (F-17). Client
- * view state, held in memory: a reload starts every session as seen.
+ * What this client has seen of each session's transcript, for the unread
+ * count on a session row and the "New" divider in its transcript (F-17).
+ * Client view state, held in memory: a reload starts every session as seen.
  *
- * Contract: a mark is the session's `previewText` (its latest assistant text)
+ * Contract: a mark is the session's reply count (`replies`, from the runtime)
  * and `updatedAt` (its transcript clock) when this client last had it open,
- * or when it was first listed. A session is unread while it is not open, its
- * `previewText` differs from the mark and its `updatedAt` is past the mark.
- * Both times are the transcript's own. A mark with no transcript time yet
- * (the row was listed before its summary) follows the row instead, and so
- * does the session just left, for `LEAVE_GRACE_MS`: the list trails what
- * its transcript already showed.
+ * or when it was first listed. A session that is not open has
+ * `replies - mark` unread replies; a count that goes down (clear, compaction)
+ * moves the mark down with it. A session whose count is not published keeps
+ * the last one seen. A mark with no transcript time yet (the row was listed
+ * before its summary) follows the row, and so does the session just left,
+ * for `LEAVE_GRACE_MS`: the list trails what its transcript already showed.
  */
 import { useSyncExternalStore } from 'react'
 
 export type ReadMarkRow = {
   sessionId: string
-  previewText?: string
   updatedAt?: number
+  /** The runtime's count of replies with text; absent when not published. */
+  replies?: number
 }
 
-type ReadMark = { previewText: string; updatedAt: number }
+type ReadMark = { updatedAt: number; replies: number | undefined }
 
 /** How long after leaving a session its list updates still count as seen. */
 export const LEAVE_GRACE_MS = 2_000
 
-function markOf(row: ReadMarkRow): ReadMark {
-  return { previewText: row.previewText ?? '', updatedAt: row.updatedAt ?? 0 }
-}
-
-function hasUnseenText(row: ReadMarkRow, mark: ReadMark): boolean {
-  return (row.previewText ?? '') !== mark.previewText && (row.updatedAt ?? 0) > mark.updatedAt
-}
-
 export type ReadMarkUpdate = {
-  /** Sessions with text this client has not seen; never the open one. */
-  unread: ReadonlySet<string>
+  /** Unread reply counts (all above 0) of the sessions not open. */
+  unread: ReadonlyMap<string, number>
   /**
    * For the open session, when it was opened unread: the transcript time it
    * had been seen up to. Messages after it are new.
    */
   unseenSince: ReadonlyMap<string, number>
+}
+
+function sameCounts(a: ReadonlyMap<string, number>, b: ReadonlyMap<string, number>): boolean {
+  if (a.size !== b.size) return false
+  for (const [id, n] of a) if (b.get(id) !== n) return false
+  return true
 }
 
 /**
@@ -49,9 +48,11 @@ export type ReadMarkUpdate = {
  */
 export class SessionReadTracker {
   private readonly marks = new Map<string, ReadMark>()
+  private readonly lastReplies = new Map<string, number>()
   private openSessionId: string | null = null
   private openedSince: { sessionId: string; since: number } | null = null
   private left: { sessionId: string; at: number } | null = null
+  private unread: ReadonlyMap<string, number> = new Map()
 
   /** `now`: the client clock, used only for the leave grace. */
   update(
@@ -63,39 +64,43 @@ export class SessionReadTracker {
       if (this.openSessionId !== null) this.left = { sessionId: this.openSessionId, at: now }
       this.openSessionId = activeSessionId
       this.openedSince = null
-      const row = activeSessionId ? rows.find(r => r.sessionId === activeSessionId) : undefined
       const mark = activeSessionId ? this.marks.get(activeSessionId) : undefined
-      if (activeSessionId && row && mark && hasUnseenText(row, mark)) {
+      if (activeSessionId && mark && (this.unread.get(activeSessionId) ?? 0) > 0) {
         this.openedSince = { sessionId: activeSessionId, since: mark.updatedAt }
       }
     }
-    const unread = new Set<string>()
+    const unread = new Map<string, number>()
     const listed = new Set<string>()
     for (const row of rows) {
       listed.add(row.sessionId)
+      if (row.replies !== undefined) this.lastReplies.set(row.sessionId, row.replies)
+      const replies = this.lastReplies.get(row.sessionId)
       const mark = this.marks.get(row.sessionId)
       const justLeft =
         this.left?.sessionId === row.sessionId && now - this.left.at < LEAVE_GRACE_MS
       if (!mark || mark.updatedAt === 0 || justLeft || row.sessionId === activeSessionId) {
-        this.marks.set(row.sessionId, markOf(row))
-      } else if (hasUnseenText(row, mark)) {
-        unread.add(row.sessionId)
+        this.marks.set(row.sessionId, { updatedAt: row.updatedAt ?? 0, replies })
+        continue
       }
+      if (replies === undefined) continue
+      if (mark.replies === undefined || replies < mark.replies) {
+        this.marks.set(row.sessionId, { ...mark, replies })
+        continue
+      }
+      if (replies > mark.replies) unread.set(row.sessionId, replies - mark.replies)
     }
     for (const sessionId of [...this.marks.keys()]) {
-      if (!listed.has(sessionId)) this.marks.delete(sessionId)
+      if (listed.has(sessionId)) continue
+      this.marks.delete(sessionId)
+      this.lastReplies.delete(sessionId)
     }
-    // The same set object while its members are unchanged, so a switch that
+    // The same map object while its counts are unchanged, so a switch that
     // marks nothing read keeps the session rows as they were.
-    if (unread.size !== this.unread.size || [...unread].some(id => !this.unread.has(id))) {
-      this.unread = unread
-    }
+    if (!sameCounts(unread, this.unread)) this.unread = unread
     const unseenSince = new Map<string, number>()
     if (this.openedSince) unseenSince.set(this.openedSince.sessionId, this.openedSince.since)
     return { unread: this.unread, unseenSince }
   }
-
-  private unread: ReadonlySet<string> = new Set()
 }
 
 type TranscriptRow = { role?: string; createdAt?: Date; metadata?: { custom?: Record<string, unknown> } }

@@ -8,6 +8,7 @@ import {
   extractFinalAssistantText,
 } from './taskProjection'
 import { AgentWorkerBridgeTransport } from './AgentWorkerBridgeTransport'
+import { ReplyCounter } from './replyCounter'
 import type {
   BrowserConversationStorageBackend,
   BrowserConversationStore,
@@ -190,6 +191,7 @@ export class AgentRuntimeWorker {
   /** `worker.reloadPlugins` frames from arrival until they settle, init wait included. */
   private readonly reloadFrames = new Set<Promise<void>>()
   private boundSessionId: string | null = null
+  private readonly replyCounter = new ReplyCounter()
   /** The last composer save of the auto-compact window failed; published on
    *  the snapshot until the next save. */
   private autoCompactSaveError: string | undefined
@@ -1079,6 +1081,13 @@ export class AgentRuntimeWorker {
     const runtime = this.runtime
     if (!runtime) return ''
     return extractFinalAssistantText(runtime.engine.transcriptRows())
+  }
+
+  /** How many replies with text the session's transcript holds (`isReplyRow`). */
+  getReplyCount(): number {
+    const runtime = this.runtime
+    if (!runtime) return 0
+    return this.replyCounter.countOf(runtime.engine.transcriptRows())
   }
 
   /** The uuid of the message `getFinalAssistantText` reads — see
