@@ -1097,12 +1097,17 @@ describe('release workflow contract', () => {
 
   it('release-e2e names a <jobs>x<repeats> verification run and keeps it out of a full run\'s group', () => {
     // A verification of one selection must neither be found as nor cancel the
-    // full run of the same ref and target.
+    // full run of the same ref and target. Its group carries a short key of
+    // the grep, since GitHub caps a group name at 400 characters.
     const body = read('release-e2e.yml')
     const runName = body.slice(body.indexOf('run-name:'), body.indexOf('\non:'))
     expect(runName).toMatch(/contains\(inputs\.shards[^)]*'x'\) && format\(' verify \{0\}'/)
     const group = /^\s+group: (.*)$/m.exec(body)?.[1] ?? ''
-    expect(group).toMatch(/contains\(inputs\.shards[^)]*'x'\) && format\('-verify-\{0\}', inputs\.grep/)
+    expect(group).toContain(
+      "format('-verify-{0}', inputs.verify_key || github.event.client_payload.verify_key || inputs.grep || github.event.client_payload.grep)")
+    const doc = parse(body)
+    expect(doc.on.workflow_dispatch.inputs.verify_key).toHaveProperty('default', '')
+    expect(body).toContain('TEST_GREP: ${{ inputs.grep || github.event.client_payload.grep')
     expect(body).toContain('E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards')
   })
 

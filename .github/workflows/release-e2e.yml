@@ -16,10 +16,13 @@ run-name: >-
 # E2E_INTERNAL_REPO secret's repository through a read-only deploy key; logs
 # show counts and the target only, and each report is uploaded encrypted.
 # Dispatched by hand or as `velloc-release` with client_payload {target, mode,
-# package, client, runtime, grep, ref, shards, asset, resources, workers};
-# never by a pull request. `resources` samples each shard's CPU and memory
-# and uploads the numbers as `e2e-resources-<i>`; `workers` sets the main
-# run's Playwright workers.
+# package, client, runtime, grep, ref, shards, asset, resources, workers,
+# verify_key}; never by a pull request. `resources` samples each shard's CPU
+# and memory and uploads the numbers as `e2e-resources-<i>`; `workers` sets the
+# main run's Playwright workers. `verify_key` is a short key of `grep` that
+# ci-run.ts sends with a verification, so a long selection stays under
+# GitHub's 400-character group limit; a hand dispatch that omits it falls
+# back to the grep.
 
 # Every run tests one `<chromium8>-<core8>-<runtime8>` in one mode (G-2). The
 # plan job resolves what was asked (`target` with `mode` and `package`, or
@@ -60,6 +63,9 @@ on:
       grep:
         description: Test selection (Playwright --grep)
         default: '@github-e2e'
+      verify_key:
+        description: Short key of the verification selection for the concurrency group (ci-run.ts computes it from grep)
+        default: ''
       ref:
         description: Suite revision (branch, tag or commit)
         default: main
@@ -82,7 +88,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}-${{ inputs.target || github.event.client_payload.target || 'resolve' }}-${{ inputs.mode || github.event.client_payload.mode || '' }}${{ contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format('-verify-{0}', inputs.grep || github.event.client_payload.grep) || '' }}${{ (inputs.workers || github.event.client_payload.workers) && format('-workers-{0}', inputs.workers || github.event.client_payload.workers) || '' }}
+  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}-${{ inputs.target || github.event.client_payload.target || 'resolve' }}-${{ inputs.mode || github.event.client_payload.mode || '' }}${{ contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format('-verify-{0}', inputs.verify_key || github.event.client_payload.verify_key || inputs.grep || github.event.client_payload.grep) || '' }}${{ (inputs.workers || github.event.client_payload.workers) && format('-workers-{0}', inputs.workers || github.event.client_payload.workers) || '' }}
   cancel-in-progress: true
 
 env:
