@@ -298,7 +298,7 @@ describe('aggregated state', () => {
     expect(rowOf('p').dataset.runningBelow).toBe('true')
     expect(rowOf('p').dataset.needsAnswerBelow).toBe('true')
     expect(rowOf('p').querySelector('[data-needs-answer]')).not.toBeNull()
-    expect(document.querySelectorAll('[data-slot="session-attention-dot"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-needs-answer] [data-status="awaiting"]')).toHaveLength(1)
 
     act(() => {
       fireEvent.click(toggleOf('p')!)
@@ -307,7 +307,7 @@ describe('aggregated state', () => {
     expect(rowOf('p').querySelector('[data-needs-answer]')).toBeNull()
     expect(rowOf('g').dataset.running).toBe('true')
     expect(rowOf('g').querySelector('[data-needs-answer]')).not.toBeNull()
-    expect(document.querySelectorAll('[data-slot="session-attention-dot"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-needs-answer] [data-status="awaiting"]')).toHaveLength(1)
   })
 })
 

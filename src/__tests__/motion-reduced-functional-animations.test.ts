@@ -92,9 +92,11 @@ describe('reduced-motion functional-animation exemption (globals.css)', () => {
   // must be re-asserted with !important under reduced-motion so the release
   // WebUI's spurious `reduce` can't freeze it.
   const STATUS_LAYERS = [
-    { cls: '.nexus-session-status[data-status="thinking"] > path {', anim: 'nexus-status-draw' },
-    { cls: '.nexus-session-status[data-status="tools"] > path', anim: 'nexus-status-ratchet' },
-    { cls: '.nexus-session-status[data-status="awaiting"] > path', anim: 'nexus-status-hop' },
+    { cls: '.nexus-session-status:not([data-motion="once"])[data-status="thinking"] > path {', anim: 'nexus-status-draw' },
+    { cls: '.nexus-session-status:not([data-motion="once"])[data-status="tools"] > path', anim: 'nexus-status-ratchet' },
+    { cls: '.nexus-status-ask-bubble', anim: 'nexus-status-ask-squeeze' },
+    { cls: '.nexus-status-ask-curl', anim: 'nexus-status-ask-wiggle' },
+    { cls: '.nexus-status-ask-dot', anim: 'nexus-status-ask-hop' },
   ] as const
 
   for (const { cls, anim } of STATUS_LAYERS) {
@@ -182,5 +184,35 @@ describe('reduced-motion functional-animation exemption (globals.css)', () => {
         'nexus-sheen-sweep ... !important` inside a prefers-reduced-motion:reduce ' +
         'block so a running tool group still reads as running in the release WebUI.',
     ).toBe(true)
+  })
+
+  // The unread-reply bubble (F-17) is the only "new replies" signal on a row:
+  // its intro and breathing dots must not sit behind any reduced-motion query.
+  it('keeps the unread-reply motion outside every reduced-motion query', () => {
+    const anyMotionQuery = /@media[^{]*prefers-reduced-motion[^{]*\{/g
+    let m: RegExpExecArray | null
+    while ((m = anyMotionQuery.exec(GLOBALS_CSS)) !== null) {
+      let depth = 1
+      let i = m.index + m[0].length
+      for (; i < GLOBALS_CSS.length && depth > 0; i++) {
+        if (GLOBALS_CSS[i] === '{') depth++
+        else if (GLOBALS_CSS[i] === '}') depth--
+      }
+      expect(GLOBALS_CSS.slice(m.index, i)).not.toContain('nexus-unread-reply')
+    }
+    expect(GLOBALS_CSS).toMatch(/\.nexus-unread-reply-dot \{[^}]*nexus-unread-dot-breathe[^}]*infinite/)
+  })
+
+  // On a session row the brain and wrench play once per status change, then
+  // stand still: their row rules must not loop.
+  it('plays the row brain and wrench once, not in a loop', () => {
+    const once = (status: string) => {
+      const head = `.nexus-session-status[data-motion="once"][data-status="${status}"] > path {`
+      const start = GLOBALS_CSS.indexOf(head)
+      return start < 0 ? '' : GLOBALS_CSS.slice(start + head.length, GLOBALS_CSS.indexOf('}', start))
+    }
+    expect(once('thinking')).toMatch(/animation:\s*nexus-status-draw-in\b/)
+    expect(once('tools')).toMatch(/animation:\s*nexus-status-turn-once\b/)
+    for (const status of ['thinking', 'tools']) expect(once(status)).not.toContain('infinite')
   })
 })

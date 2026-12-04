@@ -14,7 +14,7 @@ import type { WorkingState } from '../runtime/RuntimeTypes'
 import { PART_TOOL_RESULT_CANONICAL } from '../runtime/VercelModelConstants'
 
 /**
- * The session-list attention dot for an AskUserQuestion clears the instant the user answers: the halt sets the
+ * The session-list needs-answer mark for an AskUserQuestion clears the instant the user answers: the halt sets the
  * durable `pendingUserInteraction[toolCallId]` and the tool-result submit path clears it.
  */
 

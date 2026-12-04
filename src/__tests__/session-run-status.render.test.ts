@@ -143,6 +143,31 @@ describe('SessionStatusIcon', () => {
     expect(icon.getAttribute('data-status')).toBe('awaiting')
   })
 
+  it('draws the waiting bubble with its curl and dot apart, so each can move', () => {
+    const { container } = render(createElement(SessionStatusIcon, { status: 'awaiting' }))
+    const group = container.querySelector('[data-status="awaiting"] > g.nexus-status-ask-bubble')!
+    expect(group).not.toBeNull()
+    expect(group.querySelectorAll('path')).toHaveLength(3)
+    expect(group.querySelector('.nexus-status-ask-curl')).not.toBeNull()
+    expect(group.querySelector('.nexus-status-ask-dot')).not.toBeNull()
+  })
+
+  it('marks a one-shot icon and remounts it on each status change', () => {
+    const view = render(createElement(SessionStatusIcon, { status: 'thinking', motionOnce: true }))
+    const first = view.container.querySelector('[data-slot="session-status-icon"]')!
+    expect(first.getAttribute('data-motion')).toBe('once')
+    view.rerender(createElement(SessionStatusIcon, { status: 'tools', motionOnce: true }))
+    const second = view.container.querySelector('[data-slot="session-status-icon"]')!
+    expect(second.getAttribute('data-status')).toBe('tools')
+    expect(second).not.toBe(first)
+    expect(first.isConnected).toBe(false)
+  })
+
+  it('loops by default (no one-shot mark)', () => {
+    const { container } = render(createElement(SessionStatusIcon, { status: 'thinking' }))
+    expect(container.querySelector('[data-slot="session-status-icon"]')!.getAttribute('data-motion')).toBeNull()
+  })
+
   it('hides itself when decorative', () => {
     const { container } = render(createElement(SessionStatusIcon, { status: 'paused', decorative: true }))
     const icon = container.querySelector('[data-slot="session-status-icon"]')!
@@ -196,6 +221,9 @@ describe('session list row', () => {
     expect(leading('c')).toEqual({ status: 'awaiting', typeIcon: false })
     expect(leading('d')).toEqual({ status: 'paused', typeIcon: false })
     expect(leading('e')).toEqual({ status: null, typeIcon: true })
+    const rowIcon = screen.getByTestId('sidebar-row-a').querySelector('[data-slot="session-status-icon"]')!
+    expect(rowIcon.getAttribute('data-motion')).toBe('once')
+    expect(screen.getByTestId('sidebar-row-c').querySelector('[data-slot="session-attention-dot"]')).toBeNull()
   })
 
   it('shows a collapsed parent idle while its child runs a tool as tools, not thinking', () => {
@@ -211,14 +239,16 @@ describe('session list row', () => {
     expect(leading('p').status).toBe('tools')
   })
 
-  it('labels the waiting icon only where no attention dot already says it', () => {
+  it('on a waiting background row, the row speaks "needs your response" and the icon stays quiet', () => {
     publishSessionStatuses([{ sessionId: 'c', title: 'c', needsAnswer: true }])
     renderRows([item('c', { needsAnswer: true })])
-    const icon = screen.getByTestId('sidebar-row-c').querySelector('[data-slot="session-status-icon"]')!
+    const row = screen.getByTestId('sidebar-row-c')
+    const icon = row.querySelector('[data-slot="session-status-icon"]')!
     expect(icon.getAttribute('aria-hidden')).toBe('true')
+    expect(row.textContent).toContain('Needs your response')
   })
 
-  it('keeps the waiting icon named on the active row, where no dot is drawn', () => {
+  it('keeps the waiting icon named on the active row, where no needs-answer text is added', () => {
     publishSessionStatuses([{ sessionId: 'c', title: 'c', needsAnswer: true }])
     render(
       createElement(Sidebar, {

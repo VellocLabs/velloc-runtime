@@ -5,7 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { Sidebar, type SessionListItem } from '../browser/webview/Sidebar'
 import { resetSessionTreeFallbackReports } from '../browser/webview/sessionTree'
 
-// A session with replies this client has not seen shows a red bubble icon
+// A session with replies this client has not seen shows a bubble icon
 // right after its title, never on the open session; the title truncates
 // before the icon does, and the icon replays its motion per reply. (F-17)
 
@@ -77,10 +77,11 @@ describe('session row unread icon', () => {
     expect(plain?.className).toContain('flex-1')
   })
 
-  it('draws a red bubble with three dots that animate on their own classes', () => {
+  it('draws a bubble in the title colour with three dots that animate on their own classes', () => {
     renderSidebar([item('a'), item('b', { unreadCount: 1 })], 'a')
     const b = badge('b')
-    expect(b?.getAttribute('class')).toContain('text-destructive')
+    expect(b?.getAttribute('class')).not.toMatch(/\btext-/)
+    expect(b?.getAttribute('stroke')).toBe('currentColor')
     expect(b?.getAttribute('class')).toContain('nexus-unread-reply')
     expect(b?.querySelector('.nexus-unread-reply-bubble')).not.toBeNull()
     expect(b?.querySelectorAll('.nexus-unread-reply-dot')).toHaveLength(3)

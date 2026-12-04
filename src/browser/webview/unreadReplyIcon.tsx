@@ -7,9 +7,10 @@ const DOT_XS = [8, 12, 16] as const
 
 /**
  * The mark after a session row's title while the session has replies this
- * client has not seen (F-17): a red speech bubble that squeezes and bounces
- * its three dots each time it appears or the count changes. Spoken as the
- * unread count; the picture is the same for any count.
+ * client has not seen (F-17): a speech bubble in the title's colour that
+ * squeezes and bounces its three dots each time it appears or the count
+ * changes, then keeps its dots breathing. Spoken as the unread count; the
+ * picture is the same for any count.
  */
 export const UnreadReplyIcon: FC<{ count: number }> = ({ count }) => {
   const t = useT()
@@ -27,7 +28,7 @@ export const UnreadReplyIcon: FC<{ count: number }> = ({ count }) => {
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className="nexus-unread-reply size-3.5 shrink-0 text-destructive"
+      className="nexus-unread-reply size-3.5 shrink-0"
     >
       <g className="nexus-unread-reply-bubble">
         <path d={BUBBLE_PATH} />

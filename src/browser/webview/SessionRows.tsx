@@ -19,7 +19,6 @@ import {
 } from 'lucide-react'
 import { SessionStatusIcon } from '@/components/assistant-ui/session-status-icon'
 import { collapsedRowStatus, useSessionRunStatus } from './sessionRunStatus'
-import { SessionAttentionDot } from '@/components/assistant-ui/session-attention-dot'
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
 import { Fragment, useState } from 'react'
 
@@ -123,10 +122,11 @@ export type SessionListItem = {
   /**
    * True iff this session is HALTED awaiting the user's response — a plan /
    * permission approval or an AskUserQuestion. Drives the "needs your response"
-   * attention dot on the row (both expanded + collapsed rail) so a background
-   * session that's blocked on the user gets noticed. Computed at the shell (see
-   * MultiSessionShell `needsAnswerSessionIds`); the dot is suppressed on the
-   * active row since its control is already on screen.
+   * mark (the asking question bubble on an expanded row, the attention dot on
+   * the collapsed rail) so a background session that's blocked on the user gets
+   * noticed. Computed at the shell (see MultiSessionShell
+   * `needsAnswerSessionIds`); not shown on the active row since its control is
+   * already on screen.
    */
   needsAnswer?: boolean
   /**
@@ -483,8 +483,8 @@ function SessionRow({
       ? aggregateDescendantState(session.sessionId, childrenOf)
       : { running: false, needsAnswer: false }
   const isRunning = !!session.running || below.running
-  // "Needs your response" dot — suppressed on the active row (its
-  // control is already on screen there).
+  // "Needs your response" — not on the active row (its control is already
+  // on screen there); shown as the asking question bubble.
   const needsAnswer =
     ((!!session.needsAnswer || below.needsAnswer) && !isActive) || !!session.sideChatNeedsAnswer
   const ownStatus = useSessionRunStatus(session.sessionId, {
@@ -492,6 +492,7 @@ function SessionRow({
     needsAnswer: !!session.needsAnswer,
   })
   const runStatus = collapsed ? collapsedRowStatus(ownStatus, below) : ownStatus
+  const leadStatus = needsAnswer ? 'awaiting' : runStatus
   // This copy owns the editor only if the rename was opened HERE; the
   // other copy of the same session stays a plain row (see
   // `SessionRowEditing`).
@@ -659,16 +660,17 @@ function SessionRow({
               {/* Leading slot: the session's status while it has one
                   (F-17), else the template-type icon. An svg, so it
                   doesn't affect the title text the harness
-                  reads from this span. The relative wrapper anchors
-                  the "needs your response" attention dot. */}
+                  reads from this span. The wrapper carries the
+                  "needs your response" mark. */}
               <span
                 className="relative flex shrink-0 items-center"
                 data-needs-answer={needsAnswer || undefined}
               >
-                {runStatus ? (
+                {leadStatus ? (
                   <SessionStatusIcon
-                    status={runStatus}
-                    decorative={runStatus === 'awaiting' && needsAnswer}
+                    status={leadStatus}
+                    decorative={needsAnswer}
+                    motionOnce
                   />
                 ) : session.starting && !session.startFailed ? (
                   <Loader2Icon
@@ -683,12 +685,7 @@ function SessionRow({
                     className="size-3.5 shrink-0 text-muted-foreground/70"
                   />
                 )}
-                {needsAnswer && (
-                  <SessionAttentionDot
-                    label={t('sidebar.needsAnswer')}
-                    className="-right-1 -top-1"
-                  />
-                )}
+                {needsAnswer && <span className="sr-only">{t('sidebar.needsAnswer')}</span>}
               </span>
               <span
                 // The element that actually clips — what

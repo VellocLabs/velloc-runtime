@@ -5,9 +5,10 @@ import { cleanup, render } from '@testing-library/react'
 import { Sidebar, type SessionListItem } from '../browser/webview/Sidebar'
 
 /**
- * The session-list "needs your response" attention dot. It must:
- *  - appear on a BACKGROUND session that needs an answer, in BOTH the expanded
- *    list and the collapsed icon rail (the panel can be collapsed to icons);
+ * The session-list "needs your response" mark. It must:
+ *  - appear on a BACKGROUND session that needs an answer: the asking question
+ *    bubble on an expanded row (no attention dot), the attention dot on the
+ *    collapsed icon rail;
  *  - be SUPPRESSED on the active row (its control is already on screen);
  *  - not appear on an idle background session.
  */
@@ -34,14 +35,15 @@ function renderSidebar(collapsed: boolean) {
 
 afterEach(() => cleanup())
 
-describe('Sidebar needs-answer attention dot', () => {
-  it('shows the dot on a waiting background row (expanded), not on active/idle', () => {
+describe('Sidebar needs-answer mark', () => {
+  it('shows the asking bubble, not a dot, on a waiting background row (expanded)', () => {
     renderSidebar(false)
-    const dots = document.querySelectorAll('[data-slot="session-attention-dot"]')
-    expect(dots.length).toBe(1)
-    // The dot's row is the waiting one; the anchor carries data-needs-answer.
+    expect(document.querySelectorAll('[data-slot="session-attention-dot"]').length).toBe(0)
+    // The mark's row is the waiting one; the anchor carries data-needs-answer.
     const anchors = document.querySelectorAll('[data-needs-answer]')
     expect(anchors.length).toBe(1)
+    expect(anchors[0]!.querySelector('[data-slot="session-status-icon"]')?.getAttribute('data-status'))
+      .toBe('awaiting')
     // Its accessible label is present.
     expect(document.body.textContent).toContain('Needs your response')
   })
@@ -68,5 +70,6 @@ describe('Sidebar needs-answer attention dot', () => {
     expect(
       document.querySelectorAll('[data-slot="session-attention-dot"]').length,
     ).toBe(0)
+    expect(document.querySelectorAll('[data-needs-answer]').length).toBe(0)
   })
 })
