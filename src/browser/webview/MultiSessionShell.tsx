@@ -3399,7 +3399,7 @@ export function MultiSessionShell({
         {sessionsPageOpen ? (
           <Suspense fallback={null}>
             <SessionsPage
-              sessions={sessionItems}
+              sessions={sidebarSessionItems}
               onOpenSession={openSessionFromList}
               onNewSession={openNewSessionFromPage}
               onArchiveSessions={archivePickedSessions}

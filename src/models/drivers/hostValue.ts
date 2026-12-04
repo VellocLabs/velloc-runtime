@@ -217,6 +217,7 @@ function writeEditedNumber(before: HostValue | undefined, after: number): string
 }
 
 function writeEdited(before: HostValue | undefined, after: unknown, depth: number): string {
+  // The host reader refuses bodies nested deeper than MAX_DEPTH (F-27).
   if (depth > MAX_DEPTH) throw new Error('the edited body is nested too deeply')
   if (after === null || !isWritten(after)) return 'null'
   switch (typeof after) {
