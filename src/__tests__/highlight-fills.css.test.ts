@@ -83,14 +83,16 @@ describe('highlight tiers', () => {
 
   it('a control on its own surface takes the highlight fill without control fills, and keeps its surface under them', () => {
     const out = ruleOf('hover:surface-highlight') + ruleOf('hover:surface-highlight-40')
-    expect(out).toMatch(/&:where\(:not\(\[data-mod-control-fills\] \*\)\)\s*\{\s*background-color: var\(--color-highlight\);/)
-    expect(out).toMatch(/&:where\(:not\(\[data-mod-control-fills\] \*\)\)\s*\{\s*background-color: var\(--color-highlight-40\);/)
-    expect(out).toMatch(
-      /:where\(\[data-mod-control-fills\]\) &\s*\{\s*background-image: linear-gradient\(var\(--color-highlight-40\), var\(--color-highlight-40\)\);\s*\}/,
-    )
+    expect(out).toMatch(/&:where\(:not\(\[data-mod-control-fills\] \*\)\)\s*\{\s*background-color: var\(--control-hover, var\(--accent\)\);/)
+    // The share tier's color-mix carries a full-accent fallback under @supports.
+    const tier40 = 'var(--control-hover, color-mix(in oklab, var(--accent) 40%, transparent))'
+    expect(out).toContain(`background-color: ${tier40};`)
+    expect(out).toContain(`background-image: linear-gradient(${tier40}, ${tier40});`)
     // Under control fills the control's own background-color is left standing.
     const themed = out.match(/:where\(\[data-mod-control-fills\]\) &\s*\{[^}]*\}/g) ?? []
     expect(themed.length).toBe(2)
     for (const rule of themed) expect(rule).not.toContain('background-color')
+    // Resolved on the element, not from :root, so a theme's own scheme reaches it.
+    expect(out).not.toContain('--color-highlight')
   })
 })

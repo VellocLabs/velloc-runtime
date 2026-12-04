@@ -400,21 +400,22 @@
 /* The highlight for a control on its own opaque surface (`bg-background`,
  * `bg-card`). Without a theme's control fills it replaces that surface; with
  * them the control keeps its surface and the translucent fill is laid over it,
- * so it stays visible (F-25). */
+ * so it stays visible (F-25). The fills are written out, not `--color-*`,
+ * so they resolve on the element under a theme's own scheme. */
 @utility surface-highlight {
   &:where(:not([data-mod-control-fills] *)) {
-    background-color: var(--color-highlight);
+    background-color: var(--control-hover, var(--accent));
   }
   :where([data-mod-control-fills]) & {
-    background-image: linear-gradient(var(--color-highlight), var(--color-highlight));
+    background-image: linear-gradient(var(--control-hover, var(--accent)), var(--control-hover, var(--accent)));
   }
 }
 @utility surface-highlight-40 {
   &:where(:not([data-mod-control-fills] *)) {
-    background-color: var(--color-highlight-40);
+    background-color: var(--control-hover, color-mix(in oklab, var(--accent) 40%, transparent));
   }
   :where([data-mod-control-fills]) & {
-    background-image: linear-gradient(var(--color-highlight-40), var(--color-highlight-40));
+    background-image: linear-gradient(var(--control-hover, color-mix(in oklab, var(--accent) 40%, transparent)), var(--control-hover, color-mix(in oklab, var(--accent) 40%, transparent)));
   }
 }
 
