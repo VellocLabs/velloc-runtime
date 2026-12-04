@@ -1,0 +1,76 @@
+# Download-reputation check for published installers: opens each package's
+# installer the way a downloaded file is opened and reports whether the
+# shell launches it or holds it behind its security prompt. (G-2)
+name: SmartScreen check
+
+on:
+  workflow_dispatch:
+    inputs:
+      tags:
+        description: Release tags to check, space or comma separated
+        required: true
+      asset:
+        description: Installer file name
+        default: VellocSetup-beta.exe
+      repo:
+        description: Repository holding the releases
+        default: VellocLabs/velloc-chromium
+      timeout:
+        description: Seconds a launch may take before it counts as held
+        default: '20'
+      suite_ref:
+        description: Ref of the e2e suite repository holding the check script
+        default: main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: smartscreen-check-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: windows-latest
+    environment: release-e2e
+    timeout-minutes: 30
+    steps:
+      - name: Check configuration
+        shell: bash
+        env:
+          HAS_SUITE_REPO: ${{ secrets.E2E_INTERNAL_REPO != '' }}
+          HAS_DEPLOY_KEY: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY != '' }}
+        run: |
+          [ "$HAS_SUITE_REPO" = true ] || { echo "::error::missing secret E2E_INTERNAL_REPO"; exit 1; }
+          [ "$HAS_DEPLOY_KEY" = true ] || { echo "::error::missing secret E2E_INTERNAL_DEPLOY_KEY"; exit 1; }
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
+          ref: ${{ inputs.suite_ref }}
+          ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
+          path: suite
+          sparse-checkout: /github_e2e/scripts/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Check
+        shell: bash
+        working-directory: suite/github_e2e
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAGS: ${{ inputs.tags }}
+          ASSET: ${{ inputs.asset }}
+          REPO: ${{ inputs.repo }}
+          TIMEOUT: ${{ inputs.timeout }}
+        run: |
+          node scripts/smartscreen-check.ts --repo "$REPO" --asset "$ASSET" \
+            --timeout "$TIMEOUT" --out "$RUNNER_TEMP/smartscreen-check" $TAGS
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smartscreen-check
+          path: ${{ runner.temp }}/smartscreen-check/**/screen.png
+          if-no-files-found: ignore
