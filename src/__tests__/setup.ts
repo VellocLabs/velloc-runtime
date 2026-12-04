@@ -5,7 +5,7 @@ import { afterEach, beforeEach, inject } from 'vitest'
 import { clearConversationStore } from '../sessions/sessionStore'
 import { resetProcessFs } from '../utils/fs/runtimeFs'
 import { getRoutineSchedulerSingleton } from '../routines/runtimeSingletons'
-import { en, type Messages } from '../browser/webview/i18n/messages/en'
+import type { Messages } from '../browser/webview/i18n/messages/en'
 import { LOCALES, setCatalog, type Locale } from '../browser/webview/i18n/translate'
 import { modelMasking } from '../models/masking/maskingHolder'
 
@@ -26,7 +26,7 @@ function lazyCatalog(dir: string, locale: Locale): Messages {
   }
   return new Proxy({} as Messages, {
     get: (_target, key) => Reflect.get(load(), key),
-    has: (_target, key) => Reflect.has(en, key) && Reflect.has(load(), key),
+    has: (_target, key) => Reflect.has(load(), key),
     ownKeys: () => Reflect.ownKeys(load()),
     getOwnPropertyDescriptor: (_target, key) =>
       Reflect.getOwnPropertyDescriptor(load(), key),
