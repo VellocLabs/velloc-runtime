@@ -138,6 +138,45 @@ describe('provider mod models page (modelsUi)', () => {
     })
   })
 
+  it('a model added by hand is also picked, so the quick picker offers it', async () => {
+    const { calls } = setup({ ok: true, families: FAMILIES }, { hasApiKey: true, userModels: [{ id: 'old' }] })
+    fireEvent.click(await screen.findByTestId('model-entries-add-custom'))
+    fireEvent.change(await screen.findByTestId('user-model-id'), { target: { value: 'new-model' } })
+    fireEvent.click(screen.getByTestId('user-model-save'))
+    await waitFor(() => expect(calls.some(c => c.action === 'setModelEntries')).toBe(true))
+    const write = calls.find(c => c.action === 'setModelEntries')!.payload
+    expect(write.entries.map((e: { id?: string }) => e.id)).toContain('new-model')
+    expect(calls.findIndex(c => c.action === 'setUserModels')).toBeLessThan(calls.findIndex(c => c.action === 'setModelEntries'))
+  })
+
+  it('editing a model added by hand, even its id, writes no entries', async () => {
+    const { calls } = setup({ ok: true, families: FAMILIES }, { hasApiKey: true, userModels: [{ id: 'a' }] })
+    fireEvent.click(await screen.findByTestId('user-model-edit-a'))
+    fireEvent.change(await screen.findByTestId('user-model-id'), { target: { value: 'a2' } })
+    fireEvent.click(screen.getByTestId('user-model-save'))
+    await waitFor(() => expect(calls.some(c => c.action === 'setUserModels')).toBe(true))
+    expect(calls.some(c => c.action === 'setModelEntries')).toBe(false)
+  })
+
+  it('a model added by hand that is already picked is not picked twice', async () => {
+    const { calls } = setup(
+      { ok: true, families: FAMILIES },
+      { hasApiKey: true, modelEntries: [{ family: 'x', version: 'latest', id: 'new-model' }] },
+    )
+    fireEvent.click(await screen.findByTestId('model-entries-add-custom'))
+    fireEvent.change(await screen.findByTestId('user-model-id'), { target: { value: 'new-model' } })
+    fireEvent.click(screen.getByTestId('user-model-save'))
+    await waitFor(() => expect(calls.some(c => c.action === 'setUserModels')).toBe(true))
+    expect(calls.some(c => c.action === 'setModelEntries')).toBe(false)
+  })
+
+  it('removing a model added by hand writes no entries', async () => {
+    const { calls } = setup({ ok: true, families: FAMILIES }, { hasApiKey: true, userModels: [{ id: 'a' }, { id: 'b' }] })
+    fireEvent.click(await screen.findByTestId('user-model-remove-a'))
+    await waitFor(() => expect(calls.some(c => c.action === 'setUserModels')).toBe(true))
+    expect(calls.some(c => c.action === 'setModelEntries')).toBe(false)
+  })
+
   it('refuses an id with a space and an id that already exists', async () => {
     const { calls } = setup({ ok: true, families: FAMILIES })
     fireEvent.click(await screen.findByTestId('model-entries-add-custom'))

@@ -22,6 +22,8 @@ import {
   editableEntries,
   entryId,
   LATEST,
+  pinnedEntryFor,
+  versionParser,
   type ModelEntry,
 } from "../../../../config/nexusModelConfig/modelEntries";
 import type {
@@ -249,15 +251,32 @@ export function ProviderModelEntries({
     }
   };
 
-  const writeUserModels = async (next: UserModelDef[]) => {
+  /** `added`: the model the dialog just created, picked too so the quick picker
+   *  offers it (F-27); edits and removes pass none and leave the entries alone. */
+  const writeUserModels = async (next: UserModelDef[], added?: string) => {
     setSaveFailed(false);
     try {
       await providersSetUserModels(bridge, providerId, next);
+    } catch {
+      setSaveFailed(true);
+      return;
+    }
+    if (added) {
+      const entry = pinnedEntryFor(added, versionParser(providerId));
+      if (!ids.includes(entryId(entry)) && !entries.some((e) => e.id === added)) {
+        try {
+          await providersSetModelEntries(bridge, providerId, [...entries, entry]);
+        } catch {
+          setSaveFailed(true);
+        }
+      }
+    }
+    try {
       await onChanged();
-      void load(false);
     } catch {
       setSaveFailed(true);
     }
+    void load(false);
   };
 
   const defaultId =
@@ -555,7 +574,10 @@ export function ProviderModelEntries({
           onSubmit={async (model) => {
             const editingId = userDialog.editing?.id;
             setUserDialog({ open: false, editing: null });
-            await writeUserModels([...userModels.filter((m) => m.id !== editingId), model]);
+            await writeUserModels(
+              [...userModels.filter((m) => m.id !== editingId), model],
+              editingId === undefined ? model.id : undefined,
+            );
           }}
         />
       ) : null}
