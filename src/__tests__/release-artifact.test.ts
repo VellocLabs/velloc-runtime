@@ -1399,13 +1399,10 @@ describe('release workflow contract', () => {
     // Security: staging deploys an already-gated candidate to its own worker.
     // It builds nothing, never names the beta or production worker, never
     // retires a candidate, and admits only a successful build-beta.yml run.
-    const code = read('deploy-staging.yml').split('
-').map(line => line.replace(/#.*$/, '')).join('
-')
-    const deploys = [...code.matchAll(/deploy --config[^
-]*/g)].map(m => m[0])
+    const code = read('deploy-staging.yml').split('\n').map(line => line.replace(/#.*$/, '')).join('\n')
+    const deploys = [...code.matchAll(/\bdeploy --config[^\n]*/g)].map(m => m[0])
     expect(deploys).toHaveLength(1)
-    expect(deploys[0]).toMatch(/--name velloc-runtime-staging/)
+    expect(deploys[0]).toMatch(/--name velloc-runtime-staging\b/)
     expect(code).not.toMatch(/velloc-runtime-beta|beta\.velloc\.app|app\.velloc\.app|gh run delete|actions:\s*write/)
     expect(code).toMatch(/\.github\/workflows\/build-beta\.yml/)
     expect(code).toMatch(/conclusion|CONCLUSION/)
