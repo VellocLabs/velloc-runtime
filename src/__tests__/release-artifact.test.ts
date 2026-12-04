@@ -1366,7 +1366,7 @@ describe('release workflow contract', () => {
 
   it('pins one wrangler version everywhere it deploys', () => {
     const pins = new Set<string>()
-    for (const name of ['build-beta.yml', 'promote-production.yml', 'rollback-production.yml']) {
+    for (const name of ['build-beta.yml', 'deploy-staging.yml', 'promote-production.yml', 'rollback-production.yml']) {
       for (const match of read(name).matchAll(/wrangler@([\d.]+)/g)) {
         pins.add(match[1])
       }
@@ -1393,6 +1393,24 @@ describe('release workflow contract', () => {
     expect(wranglerCall('build-beta.yml')).toMatch(/--name velloc-runtime-beta/)
     expect(wranglerCall('promote-production.yml')).not.toMatch(/--name/)
     expect(wranglerCall('rollback-production.yml')).not.toMatch(/--name/)
+  })
+
+  it('stages a stored candidate on the staging worker and nowhere else', () => {
+    // Security: staging deploys an already-gated candidate to its own worker.
+    // It builds nothing, never names the beta or production worker, never
+    // retires a candidate, and admits only a successful build-beta.yml run.
+    const code = read('deploy-staging.yml').split('
+').map(line => line.replace(/#.*$/, '')).join('
+')
+    const deploys = [...code.matchAll(/deploy --config[^
+]*/g)].map(m => m[0])
+    expect(deploys).toHaveLength(1)
+    expect(deploys[0]).toMatch(/--name velloc-runtime-staging/)
+    expect(code).not.toMatch(/velloc-runtime-beta|beta\.velloc\.app|app\.velloc\.app|gh run delete|actions:\s*write/)
+    expect(code).toMatch(/\.github\/workflows\/build-beta\.yml/)
+    expect(code).toMatch(/conclusion|CONCLUSION/)
+    const doc = parse(read('deploy-staging.yml')) as {concurrency: {group: string}}
+    expect(doc.concurrency.group).toBe('staging-deploy')
   })
 })
 

@@ -1,0 +1,114 @@
+name: S · Deploy Staging
+
+# Puts a stored Workflow A candidate on staging.velloc.app (Worker
+# velloc-runtime-staging), the beta-shaped origin a candidate is tested on
+# before it reaches beta. Builds nothing, gates nothing, touches neither beta
+# nor production, retires no candidate. Promote counts no staging deploy as
+# soaked: it reads only build-beta.yml runs. (G-3)
+run-name: S · Stage candidate run ${{ inputs.candidate_run }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      candidate_run:
+        description: >-
+          The id of a finished, successful run of build-beta.yml whose
+          candidate is staged, usually a build_only one.
+        required: true
+
+# One staging origin: deploys queue, and the newest waiting one wins.
+concurrency:
+  group: staging-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # Downloads another run's artifact; a private repository needs actions: read.
+  actions: read
+
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    env:
+      WRANGLER_PKG: wrangler@4.120.0
+      CANDIDATE_RUN: ${{ inputs.candidate_run }}
+    steps:
+      # Security: only a successful run of build-beta.yml is staged, the same
+      # rule promote applies, so a failed gate's candidate never serves.
+      - name: Check the candidate run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ ]] || { echo "::error::candidate_run '$CANDIDATE_RUN' is not a run id"; exit 1; }
+          read -r WF STATUS CONCLUSION < <(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" \
+            --jq '[.path, .status, .conclusion] | @tsv')
+          if [ "$WF" != ".github/workflows/build-beta.yml" ] || [ "$STATUS" != completed ] || [ "$CONCLUSION" != success ]; then
+            echo "::error::run $CANDIDATE_RUN is $WF $STATUS $CONCLUSION; staging takes a successful build-beta.yml run"
+            exit 1
+          fi
+
+      - name: Download candidate
+        uses: actions/download-artifact@v7
+        with:
+          name: candidate
+          path: artifact
+          run-id: ${{ inputs.candidate_run }}
+          github-token: ${{ github.token }}
+
+      - name: Verify artifact
+        id: meta
+        run: |
+          set -euo pipefail
+          (cd artifact && sha256sum -c SHA256SUMS)
+          test "$(jq -r '.workflowRunId | tostring' artifact/manifest.json)" = "$CANDIDATE_RUN"
+          V=$(jq -r .interfaceVersion artifact/manifest.json)
+          unzip -q artifact/runtime.zip -d candidate
+          test -f "candidate/site/runtime/v$V/index.html"
+          test -f candidate/wrangler.toml
+          {
+            echo "interface_version=$V"
+            echo "candidate_id=$(jq -r .candidateId artifact/manifest.json)"
+            echo "source_commit=$(jq -r .sourceCommit artifact/manifest.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      # `--name` overrides the production worker name the artifact's
+      # wrangler.toml carries; the artifact itself is never edited.
+      - name: Deploy to staging
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npx --yes "$WRANGLER_PKG" deploy --config candidate/wrangler.toml --name velloc-runtime-staging
+
+      - name: Check staging serves the candidate
+        env:
+          V: ${{ steps.meta.outputs.interface_version }}
+          CANDIDATE_ID: ${{ steps.meta.outputs.candidate_id }}
+          STAGING_ORIGIN: https://staging.velloc.app
+        run: |
+          set -uo pipefail
+          for i in $(seq 12); do
+            GOT=$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
+                    "$STAGING_ORIGIN/runtime/v$V/build-info.json" 2>/dev/null | jq -r '.candidateId // empty')
+            [ "$GOT" = "$CANDIDATE_ID" ] && { echo "staging serves $CANDIDATE_ID"; exit 0; }
+            sleep 10
+          done
+          echo "::error::$STAGING_ORIGIN/runtime/v$V/build-info.json reports '${GOT:-nothing}', not $CANDIDATE_ID"
+          exit 1
+
+      - name: Summary
+        env:
+          V: ${{ steps.meta.outputs.interface_version }}
+          CANDIDATE_ID: ${{ steps.meta.outputs.candidate_id }}
+          SOURCE_COMMIT: ${{ steps.meta.outputs.source_commit }}
+        run: |
+          {
+            echo "## Staged candidate run \`$CANDIDATE_RUN\`"
+            echo
+            echo '| | |'
+            echo '|---|---|'
+            echo "| Candidate | \`$CANDIDATE_ID\` |"
+            echo "| Source commit | \`$SOURCE_COMMIT\` |"
+            echo "| Origin | <https://staging.velloc.app/runtime/v$V/> |"
+          } >> "$GITHUB_STEP_SUMMARY"
