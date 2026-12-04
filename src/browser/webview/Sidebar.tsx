@@ -626,7 +626,7 @@ function SidebarIconRail({
         {railSessions?.map(session => {
           const isActive = session.sessionId === resolvedActiveSessionId
           const isRunning = !!session.running
-          const needsAnswer = !!session.needsAnswer && !isActive
+          const needsAnswer = (!!session.needsAnswer || !!session.askedInText) && !isActive
           const RowIcon = getLauncherForType(session.templateType).Icon
           const label = needsAnswer
             ? `${sessionDisplayTitle(session, t)} — ${t('sidebar.needsAnswer')}`

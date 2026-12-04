@@ -787,7 +787,11 @@
   animation: nexus-status-turn-once 0.8s cubic-bezier(0.5, 0, 0.3, 1) both;
 }
 /* The question bubble squeezes from its tail while the curl wiggles and the
- * dot hops, then rests; 2.4 s per ask. */
+ * dot hops, then the whole icon breathes; 2.4 s per ask. */
+.nexus-session-status[data-status="awaiting"] {
+  transform-origin: center;
+  animation: nexus-status-ask-breathe 2.4s ease-in-out infinite;
+}
 .nexus-status-ask-bubble {
   transform-box: view-box;
   transform-origin: 4px 20px;
@@ -810,6 +814,10 @@
   40%  { transform: scale(0.85) rotate(-28deg); }
   70%  { transform: scale(0.9) rotate(8deg); }
   100% { transform: rotate(0deg); }
+}
+@keyframes nexus-status-ask-breathe {
+  0%, 30%, 100% { transform: scale(1); }
+  65%           { transform: scale(0.82); }
 }
 @keyframes nexus-status-ask-squeeze {
   0%, 27%, 100% { transform: scale(1); }
@@ -841,11 +849,14 @@
 }
 
 /* Unread-reply bubble (F-17): the intro plays when it mounts, so a re-key per
- * reply replays it. The bubble squeezes from its tail, the three dots bounce
- * in turn, then keep breathing in a wave. A functional "new replies" signal:
- * not gated on reduced-motion, which the release WebUI always reports. */
+ * reply replays it. The bubble squeezes from its tail and the three dots
+ * bounce in turn; then the whole bubble keeps breathing, solid dots and all.
+ * A functional "new replies" signal: not gated on reduced-motion, which the
+ * release WebUI always reports. */
 .nexus-unread-reply {
   overflow: visible;
+  transform-origin: center;
+  animation: nexus-unread-breathe 1.8s ease-in-out 0.9s infinite;
 }
 .nexus-unread-reply-bubble {
   transform-box: view-box;
@@ -853,21 +864,19 @@
   animation: nexus-unread-squeeze 0.65s ease-in-out;
 }
 .nexus-unread-reply-dot {
-  animation:
-    nexus-unread-dot-bounce 0.45s ease-in-out 0.25s both,
-    nexus-unread-dot-breathe 1.5s ease-in-out 0.9s infinite;
+  animation: nexus-unread-dot-bounce 0.45s ease-in-out 0.25s both;
 }
-.nexus-unread-reply-dot:nth-of-type(3) { animation-delay: 0.32s, 1.1s; }
-.nexus-unread-reply-dot:nth-of-type(4) { animation-delay: 0.39s, 1.3s; }
+.nexus-unread-reply-dot:nth-of-type(3) { animation-delay: 0.32s; }
+.nexus-unread-reply-dot:nth-of-type(4) { animation-delay: 0.39s; }
 @keyframes nexus-unread-squeeze {
   0%   { transform: scale(1); }
   35%  { transform: scale(0.7); }
   75%  { transform: scale(1.05); }
   100% { transform: scale(1); }
 }
-@keyframes nexus-unread-dot-breathe {
-  0%, 100% { opacity: 1; }
-  50%      { opacity: 0.25; }
+@keyframes nexus-unread-breathe {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(0.82); }
 }
 @keyframes nexus-unread-dot-bounce {
   0%   { transform: translateY(0); }
@@ -1085,6 +1094,9 @@
   }
   .nexus-session-status:not([data-motion="once"])[data-status="tools"] > path {
     animation: nexus-status-ratchet 1.1s cubic-bezier(0.5, 0, 0.3, 1) infinite !important;
+  }
+  .nexus-session-status[data-status="awaiting"] {
+    animation: nexus-status-ask-breathe 2.4s ease-in-out infinite !important;
   }
   .nexus-status-ask-bubble {
     animation: nexus-status-ask-squeeze 2.4s ease-in-out infinite !important;

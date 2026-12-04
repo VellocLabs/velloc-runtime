@@ -72,4 +72,26 @@ describe('Sidebar needs-answer mark', () => {
     ).toBe(0)
     expect(document.querySelectorAll('[data-needs-answer]').length).toBe(0)
   })
+
+  it('marks a background row whose turn ended on a plain-text question, at 20 px', () => {
+    render(
+      createElement(Sidebar, {
+        title: 'Conversation',
+        sessionId: 'active',
+        activeSessionId: 'active',
+        collapsed: false,
+        sessions: [
+          { sessionId: 'active', title: 'Active', previewText: '', updatedAt: 2, askedInText: true },
+          { sessionId: 'asked', title: 'Clarify', previewText: '', updatedAt: 1, askedInText: true },
+        ],
+      }),
+    )
+    const anchors = document.querySelectorAll('[data-needs-answer]')
+    expect(anchors.length).toBe(1)
+    const icon = anchors[0]!.querySelector('[data-slot="session-status-icon"]')
+    expect(icon?.getAttribute('data-status')).toBe('awaiting')
+    expect(icon?.getAttribute('class')).toContain('size-5')
+    expect(icon?.querySelector('.nexus-status-ask-curl')).not.toBeNull()
+    expect(document.querySelector('[data-testid="sidebar-row-active"] [data-needs-answer]')).toBeNull()
+  })
 })

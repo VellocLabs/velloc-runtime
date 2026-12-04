@@ -207,6 +207,7 @@ import { useSessionManager } from './useSessionManager'
 import { useMultiSessionClients } from './useMultiSessionClients'
 import { useGuestReadySignal } from './useGuestReadySignal'
 import { useSessionAttention } from './useSessionAttention'
+import { withAskedInText } from './sessionAttention'
 import { useSessionChannelFeed } from './useSessionChannelFeed'
 import { useHostSettingsSync } from './useHostSettingsSync'
 import { createSessionMessageCallbackFactory } from './sessionMessageCallbacks'
@@ -2815,6 +2816,12 @@ export function MultiSessionShell({
     focusSession,
   })
 
+  // Sidebar rows also mark sessions that ended their turn on a plain-text question.
+  const sidebarSessionItems = useMemo(
+    () => withAskedInText(sessionItems, attentionQueue),
+    [sessionItems, attentionQueue],
+  )
+
   // The shown session's app title names its A2UI pane; other sessions keep the pane's own name.
   const locale = useLocale()
   const shownTemplateType = activeSessionId ? attentionSessions.templateTypes.get(activeSessionId) : undefined
@@ -3348,7 +3355,7 @@ export function MultiSessionShell({
           // row is clickable and opens its session.
           activeSessionId={sessionsPageOpen ? '' : sidebarActiveId}
           collapsed={sidebarRail && !sidebarPeek}
-          sessions={sessionItems}
+          sessions={sidebarSessionItems}
           onNewThread={openNewSessionFromPage}
           onLaunchThread={handleLaunchThread}
           installedClis={terminalsState?.clis ?? NO_CLIS}
@@ -3427,7 +3434,7 @@ export function MultiSessionShell({
       </SessionAreaVisibleContext.Provider>}
       <SessionDeleteConfirm
         target={sessionDeleteTarget}
-        sessions={sessionItems}
+        sessions={sidebarSessionItems}
         activeSessionId={activeSessionId}
         onShow={focusSession}
         onDelete={deleteAndAwaitRemoval}
@@ -3446,7 +3453,7 @@ export function MultiSessionShell({
       <ProjectDeleteConfirm
         target={projectDeleteTarget}
         sessions={sessions}
-        listed={sessionItems}
+        listed={sidebarSessionItems}
         activeSessionId={activeSessionId}
         onShow={focusSession}
         onDelete={deleteAndAwaitRemoval}

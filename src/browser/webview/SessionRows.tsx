@@ -130,6 +130,12 @@ export type SessionListItem = {
    */
   needsAnswer?: boolean
   /**
+   * The session's last turn ended with a question in plain text and the
+   * person has not opened it since (F-17): marked like `needsAnswer`, and
+   * likewise not on the active row.
+   */
+  askedInText?: boolean
+  /**
    * A side chat of this session waits for the person (F-36). Shown on the
    * row even while the session is active: the side chat's control is in the
    * pane, which may be closed.
@@ -486,7 +492,8 @@ function SessionRow({
   // "Needs your response" — not on the active row (its control is already
   // on screen there); shown as the asking question bubble.
   const needsAnswer =
-    ((!!session.needsAnswer || below.needsAnswer) && !isActive) || !!session.sideChatNeedsAnswer
+    ((!!session.needsAnswer || !!session.askedInText || below.needsAnswer) && !isActive) ||
+    !!session.sideChatNeedsAnswer
   const ownStatus = useSessionRunStatus(session.sessionId, {
     running: !!session.running,
     needsAnswer: !!session.needsAnswer,
@@ -671,6 +678,8 @@ function SessionRow({
                     status={leadStatus}
                     decorative={needsAnswer}
                     motionOnce
+                    // 20 px asking bubble in the row's 14 px slot: the title does not shift.
+                    className={leadStatus === 'awaiting' ? 'size-5 -m-[3px]' : undefined}
                   />
                 ) : session.starting && !session.startFailed ? (
                   <Loader2Icon

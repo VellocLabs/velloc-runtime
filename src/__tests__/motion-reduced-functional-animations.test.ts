@@ -94,6 +94,7 @@ describe('reduced-motion functional-animation exemption (globals.css)', () => {
   const STATUS_LAYERS = [
     { cls: '.nexus-session-status:not([data-motion="once"])[data-status="thinking"] > path {', anim: 'nexus-status-draw' },
     { cls: '.nexus-session-status:not([data-motion="once"])[data-status="tools"] > path', anim: 'nexus-status-ratchet' },
+    { cls: '.nexus-session-status[data-status="awaiting"] {', anim: 'nexus-status-ask-breathe' },
     { cls: '.nexus-status-ask-bubble', anim: 'nexus-status-ask-squeeze' },
     { cls: '.nexus-status-ask-curl', anim: 'nexus-status-ask-wiggle' },
     { cls: '.nexus-status-ask-dot', anim: 'nexus-status-ask-hop' },
@@ -187,7 +188,7 @@ describe('reduced-motion functional-animation exemption (globals.css)', () => {
   })
 
   // The unread-reply bubble (F-17) is the only "new replies" signal on a row:
-  // its intro and breathing dots must not sit behind any reduced-motion query.
+  // its intro and breathing bubble must not sit behind any reduced-motion query.
   it('keeps the unread-reply motion outside every reduced-motion query', () => {
     const anyMotionQuery = /@media[^{]*prefers-reduced-motion[^{]*\{/g
     let m: RegExpExecArray | null
@@ -200,7 +201,12 @@ describe('reduced-motion functional-animation exemption (globals.css)', () => {
       }
       expect(GLOBALS_CSS.slice(m.index, i)).not.toContain('nexus-unread-reply')
     }
-    expect(GLOBALS_CSS).toMatch(/\.nexus-unread-reply-dot \{[^}]*nexus-unread-dot-breathe[^}]*infinite/)
+    expect(GLOBALS_CSS).toMatch(/\.nexus-unread-reply \{[^}]*nexus-unread-breathe[^}]*infinite/)
+    // The dots stay solid: they bounce once and never loop or fade.
+    const dots = /\.nexus-unread-reply-dot \{([^}]*)\}/.exec(GLOBALS_CSS)?.[1] ?? ''
+    expect(dots).toContain('nexus-unread-dot-bounce')
+    expect(dots).not.toContain('infinite')
+    expect(GLOBALS_CSS).not.toContain('nexus-unread-dot-breathe')
   })
 
   // On a session row the brain and wrench play once per status change, then

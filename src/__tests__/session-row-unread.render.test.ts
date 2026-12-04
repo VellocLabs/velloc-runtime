@@ -83,6 +83,7 @@ describe('session row unread icon', () => {
     expect(b?.getAttribute('class')).not.toMatch(/\btext-/)
     expect(b?.getAttribute('stroke')).toBe('currentColor')
     expect(b?.getAttribute('class')).toContain('nexus-unread-reply')
+    expect(b?.getAttribute('class')).toContain('size-5')
     expect(b?.querySelector('.nexus-unread-reply-bubble')).not.toBeNull()
     expect(b?.querySelectorAll('.nexus-unread-reply-dot')).toHaveLength(3)
   })

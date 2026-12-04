@@ -403,3 +403,19 @@ export function readsAsQuestion(text: string | undefined | null): boolean {
   // Full-width question mark — the CJK locales write it this way.
   return trimmed.endsWith('？')
 }
+
+/**
+ * Marks each listed session that has a pending `ended_with_question` event
+ * as `askedInText` (F-17), so its sidebar row shows the asking bubble. Keeps
+ * the input array when nothing is marked.
+ */
+export function withAskedInText<T extends { sessionId: string }>(
+  items: T[],
+  events: readonly AttentionEvent[],
+): (T & { askedInText?: boolean })[] {
+  const asked = new Set(
+    events.filter(e => e.kind === 'ended_with_question').map(e => e.sessionId),
+  )
+  if (asked.size === 0) return items
+  return items.map(item => (asked.has(item.sessionId) ? { ...item, askedInText: true } : item))
+}
