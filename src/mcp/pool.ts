@@ -481,6 +481,8 @@ export class MCPPool {
       if (this.closed || current?.status !== 'failed' || current.nativeConfig !== config) return
       void this.connectNative(bridge, name, config).then(() => {
         if (!this.closed && this.servers.get(name)?.status === 'connected') this.notifyAuthorized()
+      }).catch(err => {
+        console.warn(`[mcp] Native server "${name}" retry threw:`, err)
       })
     })
   }

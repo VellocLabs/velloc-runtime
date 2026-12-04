@@ -161,7 +161,9 @@ function hostCwd(transport: BrowserBridgeTransport, createRequestId: () => strin
         }
         return response.result
       })
-    cached.catch(() => hostCwdByTransport.delete(transport))
+    void cached.catch(() => {
+      if (hostCwdByTransport.get(transport) === cached) hostCwdByTransport.delete(transport)
+    })
     hostCwdByTransport.set(transport, cached)
   }
   return cached

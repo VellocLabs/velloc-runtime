@@ -1,4 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import type { TestProject } from 'vitest/node'
@@ -32,7 +33,12 @@ export default function setup(project: TestProject): (() => void) | undefined {
     project.provide('testCatalogDir', '')
     return undefined
   }
-  const dir = mkdtempSync(path.join(tmpdir(), 'nexus-test-catalogs-'))
+  const hash = createHash('sha256')
+  for (const [locale, messages] of Object.entries(CATALOGS)) {
+    hash.update(locale).update(JSON.stringify(messages))
+  }
+  const dir = path.join(tmpdir(), `nexus-test-catalogs-${hash.digest('hex').slice(0, 16)}`)
+  mkdirSync(dir, { recursive: true })
   for (const [locale, messages] of Object.entries(CATALOGS)) {
     writeFileSync(path.join(dir, `${locale}.json`), JSON.stringify(messages))
   }
