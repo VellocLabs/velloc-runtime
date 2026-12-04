@@ -270,14 +270,14 @@ describe('About channel toggle — switching', () => {
     fireEvent.click(screen.getByTestId('about-channel-beta'))
 
     // A failed probe leaves the runtime source alone, so the panel still boots
-    // on the next restart — and the refusal is explained where the choice is.
+    // on the next restart — and the option shows as unavailable.
     await waitFor(() =>
       expect(channelCard('beta').getAttribute('data-availability')).toBe(
         'unavailable',
       ),
     )
     expect(setWebappUrl).not.toHaveBeenCalled()
-    expect(screen.getByTestId('about-channel-blocked')).toBeTruthy()
+    expect(screen.queryByTestId('about-channel-blocked')).toBeNull()
   })
 
   it('clears the override when switching back to stable', async () => {
@@ -318,7 +318,7 @@ describe('About channel card — availability', () => {
     expect(screen.queryByTestId('about-channel-blocked')).toBeNull()
   })
 
-  it('disables an unservable channel and explains it instead of erroring', async () => {
+  it('disables an unservable channel without a banner or an error', async () => {
     stubFetch(false) // 404 — channel moved on to a newer /v<N>/
     getWebappUrl.mockResolvedValue({
       url: '',
@@ -326,12 +326,13 @@ describe('About channel card — availability', () => {
     })
     renderAbout()
 
-    // Guidance, not an error: the amber explainer names the way out, and the
-    // option is unclickable rather than clickable-then-refused.
-    expect(await screen.findByTestId('about-channel-blocked')).toBeTruthy()
-    expect(channelCard('beta').getAttribute('data-availability')).toBe(
-      'unavailable',
+    // The option is unclickable rather than clickable-then-refused.
+    await waitFor(() =>
+      expect(channelCard('beta').getAttribute('data-availability')).toBe(
+        'unavailable',
+      ),
     )
+    expect(screen.queryByTestId('about-channel-blocked')).toBeNull()
     const beta = screen.getByTestId('about-channel-beta')
     expect(beta.hasAttribute('disabled')).toBe(true)
 

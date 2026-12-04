@@ -2690,11 +2690,6 @@ export const ko: Messages = {
   'settings.about.channelRecommended': '권장',
   'settings.about.channelActiveBadge': '사용 중',
   'settings.about.channelNotAvailable': '사용 불가',
-  'settings.about.channelBlockedTitle': '이 버전에서는 {channel}을(를) 사용할 수 없습니다.',
-  'settings.about.channelBlockedBody':
-    '{channel} 업데이트를 사용하려면 {product}을(를) 업데이트하세요.',
-  'settings.about.channelLearnMore': '자세히 알아보기',
-  'settings.about.channelDocsUrl': 'https://velloc.app/docs/update-channels',
   'settings.about.channelHint': '채널 변경은 다시 시작한 뒤 적용됩니다.',
   'settings.about.channelSwitchFailed':
     '채널을 전환하지 못했습니다. 런타임 소스는 그대로 유지되었습니다.',

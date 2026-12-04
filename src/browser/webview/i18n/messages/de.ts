@@ -2730,12 +2730,6 @@ export const de: Messages = {
   'settings.about.channelRecommended': 'Empfohlen',
   'settings.about.channelActiveBadge': 'Aktiv',
   'settings.about.channelNotAvailable': 'Nicht verfügbar',
-  'settings.about.channelBlockedTitle':
-    '{channel} ist für diese Version nicht verfügbar.',
-  'settings.about.channelBlockedBody':
-    'Aktualisiere {product}, um {channel}-Updates zu aktivieren.',
-  'settings.about.channelLearnMore': 'Mehr erfahren',
-  'settings.about.channelDocsUrl': 'https://velloc.app/docs/update-channels',
   'settings.about.channelHint':
     'Ein Kanalwechsel greift nach einem Neustart.',
   'settings.about.channelSwitchFailed':

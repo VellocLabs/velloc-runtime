@@ -2696,11 +2696,6 @@ export const ja: Messages = {
   'settings.about.channelRecommended': '推奨',
   'settings.about.channelActiveBadge': '使用中',
   'settings.about.channelNotAvailable': '利用不可',
-  'settings.about.channelBlockedTitle': 'このバージョンでは{channel}を利用できません。',
-  'settings.about.channelBlockedBody':
-    '{channel}の更新を有効にするには {product} を更新してください。',
-  'settings.about.channelLearnMore': '詳細',
-  'settings.about.channelDocsUrl': 'https://velloc.app/docs/update-channels',
   'settings.about.channelHint': 'チャンネルの変更は再起動後に反映されます。',
   'settings.about.channelSwitchFailed':
     'チャンネルを切り替えられませんでした。ランタイムの取得元は変更されていません。',

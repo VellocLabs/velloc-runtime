@@ -2777,12 +2777,6 @@ export const en = {
   'settings.about.channelRecommended': 'Recommended',
   'settings.about.channelActiveBadge': 'Active',
   'settings.about.channelNotAvailable': 'Not Available',
-  'settings.about.channelBlockedTitle':
-    '{channel} isn’t available for this version.',
-  'settings.about.channelBlockedBody':
-    'Update {product} to enable {channel} updates.',
-  'settings.about.channelLearnMore': 'Learn more',
-  'settings.about.channelDocsUrl': 'https://velloc.app/docs/update-channels',
   'settings.about.channelHint':
     'A channel change applies after a restart.',
   'settings.about.channelSwitchFailed':

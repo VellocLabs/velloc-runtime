@@ -2,14 +2,12 @@ import * as React from "react";
 import {
   BoxIcon,
   CircleCheckIcon,
-  ExternalLinkIcon,
   GlobeIcon,
   MonitorIcon,
   PowerIcon,
   RadioTowerIcon,
   RefreshCwIcon,
   ShieldCheckIcon,
-  TriangleAlertIcon,
 } from "lucide-react";
 
 import { getBuildTime, formatBuildTime } from "@/branding/buildInfo";
@@ -432,10 +430,6 @@ export function AboutSection({
   // Bundle build time, folded into the card heading ("Runtime (…)").
   // Empty when the build-time define is missing (plain "Runtime" then).
   const buildTimeText = formatBuildTime(getBuildTime(), locale);
-  // The one channel (if any) this binary is too old for — what the amber
-  // explainer talks about. With two channels only the non-current one can be
-  // blocked, so the first hit is the whole story.
-  const blocked = UPDATE_CHANNELS.find(c => availability[c] === "unavailable");
 
   return (
     <SettingsSubpageLayout
@@ -606,39 +600,6 @@ export function AboutSection({
                 );
               })}
             </RadioGroup>
-
-            {/* A channel this binary is too old for is NOT an error: amber
-                guidance, not red text, and it names the way out. */}
-            {blocked ? (
-              <div
-                data-testid="about-channel-blocked"
-                className="mt-3 flex items-start gap-3 rounded-lg border border-warning/40 bg-warning/10 p-3"
-              >
-                <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-warning" />
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-warning-emphasis text-sm">
-                    {t("settings.about.channelBlockedTitle", {
-                      channel: t(CHANNEL_TEXT[blocked].label),
-                    })}
-                  </p>
-                  <p className="mt-0.5 text-warning-emphasis/80 text-sm">
-                    {t("settings.about.channelBlockedBody", {
-                      channel: t(CHANNEL_TEXT[blocked].label),
-                    })}
-                  </p>
-                </div>
-                <Button asChild variant="outline" size="sm">
-                  <a
-                    href={t("settings.about.channelDocsUrl")}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {t("settings.about.channelLearnMore")}
-                    <ExternalLinkIcon className="size-3.5" />
-                  </a>
-                </Button>
-              </div>
-            ) : null}
 
             {channelError ? (
               <p className="mt-3 text-destructive text-xs">{channelError}</p>
