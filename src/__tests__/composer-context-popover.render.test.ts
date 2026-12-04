@@ -407,7 +407,11 @@ describe('composer context trigger — last-turn cache ratio', () => {
     ]
     for (const [name, props, red] of cases) {
       const trigger = mountRing(props)
-      expect(trigger.className.includes('bg-destructive/10'), name).toBe(red)
+      expect(trigger.className, name).not.toMatch(/bg-destructive/)
+      expect(trigger.className.includes('text-destructive'), name).toBe(red)
+      const [track, arc] = trigger.querySelectorAll('circle')
+      expect(track.getAttribute('class')!.includes('stroke-destructive/30'), name).toBe(red)
+      expect(arc.getAttribute('class')!.includes('stroke-destructive'), name).toBe(red)
       expect(trigger.hasAttribute('data-limit-reached'), name).toBe(red)
       expect(trigger.getAttribute('aria-label')!.endsWith(' · Usage limit reached'), name).toBe(red)
       cleanup()

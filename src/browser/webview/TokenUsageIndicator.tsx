@@ -352,12 +352,6 @@ export function TokenUsageIndicator({
   )
   const showCache = cachePct > 0
 
-  const strokeColor =
-    warning === 'danger'
-      ? 'stroke-destructive'
-      : warning === 'warning'
-        ? 'stroke-warning'
-        : 'stroke-primary'
   const barTone =
     warning === 'danger'
       ? 'destructive'
@@ -373,6 +367,21 @@ export function TokenUsageIndicator({
   const modelUsage = planUsage
     ? usageForModel(providerId, planUsage, { free: modelFree })
     : undefined
+  // A limit that meters THIS model is used up — a quota window at 100%
+  // (5-hour, daily, weekly, monthly) or a money figure known to be at or
+  // below zero (OpenRouter: the balance or the key limit). The next request
+  // will fail, so the trigger's ring turns red before it is opened. Unknown is not
+  // zero, and a quota that meters other models (OpenRouter's free-request
+  // allowance, for a paid model) does not count. Read from the model's whole
+  // usage, not the summary: a summary may leave a figure out (OpenRouter
+  // drops a lone key limit), and a used-up limit still fails the request.
+  const limitReached = modelUsage ? isUsageExhausted(modelUsage) : false
+  const strokeColor =
+    limitReached || warning === 'danger'
+      ? 'stroke-destructive'
+      : warning === 'warning'
+        ? 'stroke-warning'
+        : 'stroke-primary'
   const windows = modelUsage?.windows ?? []
   const amounts = modelUsage?.amounts ?? []
   const balanceNote = modelUsage?.balanceNote
@@ -430,15 +439,6 @@ export function TokenUsageIndicator({
       }),
     )
     .join(' · ')
-  // A limit that meters THIS model is used up — a quota window at 100%
-  // (5-hour, daily, weekly, monthly) or a money figure known to be at or
-  // below zero (OpenRouter: the balance or the key limit). The next request
-  // will fail, so the trigger says so before it is opened. Unknown is not
-  // zero, and a quota that meters other models (OpenRouter's free-request
-  // allowance, for a paid model) does not count. Read from the model's whole
-  // usage, not the summary: a summary may leave a figure out (OpenRouter
-  // drops a lone key limit), and a used-up limit still fails the request.
-  const limitReached = modelUsage ? isUsageExhausted(modelUsage) : false
   const triggerLabel = showCache
     ? t('tokenUsage.contextUsedCached', {
         pct: fraction.pct,
@@ -455,9 +455,8 @@ export function TokenUsageIndicator({
               type="button"
               className={cn(
                 'group flex h-8 items-center justify-center gap-1.5 rounded-full cursor-pointer select-none transition-colors',
-                limitReached
-                  ? 'bg-destructive/10 text-destructive hover:bg-destructive/15'
-                  : 'hover:bg-highlight hover:text-accent-foreground',
+                'hover:bg-highlight hover:text-accent-foreground',
+                limitReached && 'text-destructive',
                 showCache ? 'pl-2.5 pr-[7px]' : 'w-8',
                 isStreaming && 'animate-pulse',
                 className,
@@ -498,7 +497,7 @@ export function TokenUsageIndicator({
                   r={radius}
                   fill="none"
                   strokeWidth={stroke}
-                  className="stroke-muted"
+                  className={limitReached ? 'stroke-destructive/30' : 'stroke-muted'}
                 />
                 <circle
                   cx={size / 2}
