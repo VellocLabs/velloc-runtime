@@ -275,7 +275,7 @@ describe('providers start first', () => {
       `,
     })
     await runtime.ready
-    expect(reports.filter(r => r.endsWith(': start') || r.startsWith('mods'))).toEqual(['store: start', 'voice: start', 'app: start'])
+    expect(reports).toEqual(['store: start', 'voice: start', 'app: start'])
   })
 })
 
