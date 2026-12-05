@@ -42,7 +42,7 @@ import { ModStateStore } from './modState'
 import type { ModFault } from './modFault'
 import { modFramesOfError, sourceLocationOf, type ModFrame, type ModSourceLocation } from './modLineMap'
 import { MemoryModStore, type ModStoreHost } from './modStore'
-import { ModUiState, type ModUiAskArgs } from './modUi'
+import { ModUiState, type ModToastOptions, type ModUiAskArgs } from './modUi'
 import { askArgsOfArrived, askCoreAnswered, askCoreDismissed, askOutcomeOf, askToolEventOf } from './modAsk'
 import type { ModAudioHost } from './modAudio'
 import { ModPlaceRegistry, uiPlaceCore } from './modPlaces'
@@ -50,7 +50,7 @@ import { MOD_BAND_ID, ModPageBridge, copyEverywhere, type ModPageHost } from './
 import { PausableDeadline } from '../browser/workerKernel/pausableDeadline'
 import { runProgram } from '../browser/runJs/runProgram'
 import { createModScriptHost, type ModScriptCaller } from './modScript'
-import { ModPaneRegistry, type ModPane, type ModPaneOpenArgs } from './modPanes'
+import { ModPaneRegistry, type ModPane, type ModPaneClosed, type ModPaneOpenArgs, type ModPaneOpenResult } from './modPanes'
 import { ModThemeState, themeClearCore, themeSetCore, type ThemeSetArgs } from './modTheme'
 import { ModCommandRegistry, type ModCommandInfo, type ModCommandSpec } from './modCommands'
 import { ModRegistrations } from './modRegistrations'
@@ -134,8 +134,12 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
    *  paused while the person is being asked anything (`waitOnPerson`). */
   private readonly bounds = new Set<PausableDeadline>()
   /** How many waits on the person are open: a `$.ui.ask` dialog, a
-   *  permission prompt of a plugin's `$.tool.call`. */
+   *  permission prompt of a plugin's `$.tool.call`, an open waiting for its
+   *  pane to close. */
   private personWaits = 0
+  /** Of those, the ones asking the person something: no pane is seated
+   *  full while any is open. */
+  private personAsking = 0
   /** How many `$` calls of the slot's workers are in flight (a stream until
    *  its result settles): a mod doing something is not idle. */
   private callsInFlight = 0
@@ -254,7 +258,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
         registrations: new ModRegistrations(key => this.seats.find(seat => seat.key === key)?.generation),
         ui: options.session.ui ?? {
           setStatus: (plugin: string, text: string | undefined) => this.ui.setStatus(plugin, text),
-          toast: (plugin: string, text: string, timeoutMs?: number) => this.ui.toast(plugin, text, timeoutMs),
+          toast: (plugin: string, text: string | undefined, options?: ModToastOptions) => this.ui.toast(plugin, text, options),
           setNotice: (plugin: string, toolUseId: string, text: string | undefined) =>
             this.ui.setNotice(plugin, toolUseId, text),
           setView: (view: Omit<ModAgentView, 'seq'>) => this.ui.setView(view),
@@ -262,9 +266,8 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
             this.askPerson(plugin, args, raise),
         },
         panes: options.session.panes ?? {
-          open: (plugin: string, args: ModPaneOpenArgs) =>
-            this.panes.open(plugin, args, this.personInputs + this.personAsks > 0),
-          close: (plugin: string, id: string) => this.closePaneNow(plugin, id),
+          open: (plugin: string, args: ModPaneOpenArgs, signal?: AbortSignal) => this.openPane(plugin, args, signal),
+          close: (plugin: string, id: string, value?: unknown) => this.closePaneNow(plugin, id, 'plugin', value),
           list: (plugin: string) => this.panes.listFor(plugin),
           invalidate: (plugin: string, event: string) => this.invalidate(plugin, event),
         },
@@ -1379,6 +1382,22 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
    * whenever a `$` call or `next` is in flight (`ModDispatcher`).
    */
   waitOnPerson(): () => void {
+    this.personAsking += 1
+    if (this.personAsking === 1) this.panes.setAsking(true)
+    const paused = this.pauseBounds()
+    let done = false
+    return () => {
+      if (done) return
+      done = true
+      this.personAsking -= 1
+      if (this.personAsking === 0) this.panes.setAsking(false)
+      paused()
+    }
+  }
+
+  /** Every wall-clock bound of the slot stops until the returned function
+   *  is called (once): an ask, or an open waiting for its pane to close. */
+  private pauseBounds(): () => void {
     this.personWaits += 1
     for (const bound of this.bounds) bound.pause()
     let done = false
@@ -1388,6 +1407,41 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       this.personWaits -= 1
       for (const bound of [...this.bounds]) bound.resume()
     }
+  }
+
+  /**
+   * Core of `ui.open`. Asked (the person's command, prompt or press behind
+   * it) it is placed at once and may take the whole window. With `wait` it
+   * resolves when the pane closes, the slot's clock stopped meanwhile; the
+   * call's `signal` aborting closes it as `unload`. Where no surface places
+   * it, a waited open answers at once and leaves no new pane behind.
+   */
+  private openPane(
+    plugin: string,
+    args: ModPaneOpenArgs,
+    signal?: AbortSignal,
+  ): ModPaneOpenResult | Promise<ModPaneOpenResult | ModPaneClosed> {
+    const existed = this.panes.get(plugin, args.id) !== undefined
+    const opened = this.panes.open(plugin, args, this.personInputs + this.personAsks > 0)
+    if (args.wait !== true) return opened
+    if (!opened.isPlaced) {
+      if (!existed) this.closePaneNow(plugin, args.id, 'unload')
+      return opened
+    }
+    if (signal?.aborted) {
+      this.closePaneNow(plugin, args.id, 'unload')
+      return Promise.resolve({ isPlaced: true, origin: { kind: 'unload' } })
+    }
+    const closed = this.panes.waitClose(plugin, args.id)
+    const resume = this.pauseBounds()
+    const abort = (): void => {
+      this.closePaneNow(plugin, args.id, 'unload')
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    return closed.finally(() => {
+      signal?.removeEventListener('abort', abort)
+      resume()
+    })
   }
 
   /** Count `pending` as a `$` call in flight until it settles. */

@@ -2543,6 +2543,8 @@ export const ja: Messages = {
   'mods.toast.dismiss': '閉じる',
   'mods.status.more': 'プラグインのステータスをさらに {count} 件表示',
   'mods.pane.close': 'ペインを閉じる',
+  'mods.pane.enterFull': 'ウィンドウ全体で開く',
+  'mods.pane.leaveFull': '会話に戻る',
   'mods.pane.tabs': 'プラグインのペイン',
   'mods.progress.percent': '{pct}%',
   'mods.progress.running': '実行中',

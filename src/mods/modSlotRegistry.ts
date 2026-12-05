@@ -135,6 +135,8 @@ export type ModSlotDrawing = {
   uiPointer(input: { x: number; y: number }, signal?: AbortSignal): Promise<void>
   closePane(plugin: string, id: string, signal?: AbortSignal): Promise<boolean>
   showPane(plugin: string, id: string): boolean
+  /** The person left a pane's whole window, or gave it that seat again. */
+  setPaneFull?(plugin: string, id: string, full: boolean): boolean
   /** Where a client draws the session's panes; null when it stopped. */
   seat(client: string, seat: ModPaneSeat | null): void
   /** A client's connection closed: its drawings go. */

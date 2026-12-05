@@ -40,8 +40,10 @@ export type PromptPainted = { isPainted: boolean } & PromptBox
 /** `$.prompt.suggest(args)` — `PromptSuggestArgs`. */
 export type PromptSuggestArgs = { text: string }
 
-/** Why the engine itself refused a fill — `PromptFillResult.refusal`. */
-export type PromptFillRefusal = 'no_composer' | 'dialog'
+/** Why the engine itself refused a fill — `PromptFillResult.refusal`.
+ *  `unanswered`: a page was asked and none answered, so the text may have
+ *  landed; only `no_composer` says no box exists. */
+export type PromptFillRefusal = 'no_composer' | 'dialog' | 'unanswered'
 
 /** What `$.prompt.fill` resolves to — `PromptFilled`. */
 export type PromptFilled = { isFilled: boolean; refusal?: PromptFillRefusal } & PromptBox
@@ -213,7 +215,9 @@ export class ModComposerBridge implements ModComposerHost {
     private readonly timeoutMs: number = MOD_COMPOSER_TIMEOUT_MS,
   ) {}
 
-  private ask(request: ModComposerAsk, signal?: AbortSignal): Promise<ModComposerAnswer | null> {
+  /** `onAsked` runs once the request has gone to the page: an answer that
+   *  then never comes is one nobody gave, not a box that does not exist. */
+  private ask(request: ModComposerAsk, signal?: AbortSignal, onAsked?: () => void): Promise<ModComposerAnswer | null> {
     if (this.disposed) return Promise.resolve(null)
     const requestId = `c${++this.next}`
     return new Promise<ModComposerAnswer | null>((resolve, reject) => {
@@ -241,7 +245,9 @@ export class ModComposerBridge implements ModComposerHost {
         this.push({ ...request, requestId })
       } catch {
         done(null)
+        return
       }
+      onAsked?.()
     })
   }
 
@@ -265,11 +271,19 @@ export class ModComposerBridge implements ModComposerHost {
     signal?: AbortSignal,
   ): Promise<{ isFilled: boolean; refusal?: PromptFillRefusal; box: PromptBox }> {
     const runs = virtualTextRunsOf(input.decorations)
+    let asked = false
     const answer = await this.ask(
       { op: 'fill', text: input.text, mode: input.mode, ...(runs.length > 0 ? { decorations: runs } : {}) },
       signal,
+      () => {
+        asked = true
+      },
     )
-    if (answer?.op !== 'fill') return { isFilled: false, refusal: 'no_composer', box: { ...EMPTY_PROMPT_BOX } }
+    // Asked and unanswered, the text may have landed: only a request that
+    // never reached a page says no box exists.
+    if (answer?.op !== 'fill') {
+      return { isFilled: false, refusal: asked ? 'unanswered' : 'no_composer', box: { ...EMPTY_PROMPT_BOX } }
+    }
     return {
       isFilled: answer.isFilled === true,
       ...(answer.isFilled !== true && (answer.refusal === 'dialog' || answer.refusal === 'no_composer')

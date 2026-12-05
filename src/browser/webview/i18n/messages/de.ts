@@ -2574,6 +2574,8 @@ export const de: Messages = {
   'mods.toast.dismiss': 'Schließen',
   'mods.status.more': '{count} weitere Plugin-Statuszeilen anzeigen',
   'mods.pane.close': 'Bereich schließen',
+  'mods.pane.enterFull': 'Im ganzen Fenster öffnen',
+  'mods.pane.leaveFull': 'Zurück zur Unterhaltung',
   'mods.pane.tabs': 'Plugin-Bereiche',
   'mods.progress.percent': '{pct} %',
   'mods.progress.running': 'Läuft',

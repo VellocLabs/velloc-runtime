@@ -15,6 +15,26 @@ export type ModStatusLine = { plugin: string; text: string }
 export type ModNoticeLine = { toolUseId: string; plugin: string; text: string }
 export type ModToast = { plugin: string; text: string; timeoutMs: number }
 
+/** `$.ui.toast`'s options (the contract's `ToastOptions`). `key` and
+ *  `priority` only with `place: 'bar'`. */
+export type ModToastOptions = { timeoutMs?: number; place?: 'bar'; key?: string; priority?: 'low' | 'medium' }
+
+/** The one line the bar draws: never the plugin's name. */
+export type ModBarLineSnapshot = { text: string }
+
+/** A bar line's `key`: 1 to 64 of letters, digits, `_` and `-`. */
+export const MOD_BAR_KEY = /^[A-Za-z0-9_-]{1,64}$/
+
+type BarLine = {
+  plugin: string
+  key?: string
+  text: string
+  priority: 'low' | 'medium'
+  timeoutMs: number
+  /** Set while it is the line drawn: its stay runs from then. */
+  timer?: ReturnType<typeof setTimeout>
+}
+
 /** The toast's default stay: "default 4000". */
 export const MOD_TOAST_DEFAULT_TIMEOUT_MS = 4_000
 /** A toast's longest stay, so a plugin cannot pin one forever. */
@@ -152,6 +172,9 @@ export type ModUiSnapshot = {
   turnNote?: ModUiTurnNote
   /** The agent view last asked for (`$.ui.view`); absent before any call. */
   view?: ModAgentView
+  /** The bar's line now (`$.ui.toast` with `place: 'bar'`); absent when
+   *  none waits. */
+  bar?: ModBarLineSnapshot
 }
 
 /** A drawing (or every drawing a plugin's matchers may select) is to be
@@ -206,6 +229,9 @@ export class ModUiState {
   private readonly asks = new Map<string, PendingAsk>()
   private nextAsk = 0
   private view: ModAgentView | undefined
+  /** The bar's lines, the one drawn among them, in arrival order. */
+  private bar: BarLine[] = []
+  private barShown: BarLine | undefined
 
   /** `canAsk`: a page draws this session, so `$.ui.ask` has someone to ask.
    *  Without it (a headless build, a sub-agent's slot) the call rejects.
@@ -227,6 +253,7 @@ export class ModUiState {
       notices: [...this.notices.entries()].map(([toolUseId, line]) => ({ toolUseId, ...line })),
       ...(this.asks.size > 0 ? { asks: [...this.asks.values()].map(pending => pending.ask) } : {}),
       ...(this.view ? { view: this.view } : {}),
+      ...(this.barHead() ? { bar: { text: this.barHead()!.text } } : {}),
     }
   }
 
@@ -315,13 +342,101 @@ export class ModUiState {
     this.changed()
   }
 
-  /** `$.ui.toast(text, { timeoutMs })`. */
-  toast(plugin: string, text: string, timeoutMs?: number): void {
+  /** `$.ui.toast(text, options)`: a box under the plugin's name, or with
+   *  `place: 'bar'` a line on the bar with no name. On the bar `undefined`
+   *  or a blank text draws nothing, and takes the `key`'s line away. */
+  toast(plugin: string, text: string | undefined, options: ModToastOptions = {}): void {
+    const { timeoutMs } = options
     const stay =
       typeof timeoutMs === 'number' && Number.isFinite(timeoutMs) && timeoutMs > 0
         ? Math.min(timeoutMs, MOD_TOAST_MAX_TIMEOUT_MS)
         : MOD_TOAST_DEFAULT_TIMEOUT_MS
+    if (options.place === 'bar') {
+      this.barLine(plugin, text, stay, options)
+      return
+    }
+    if (text === undefined) return
     this.onEvent({ kind: 'toast', toast: { plugin, text: sanitizeModUiText(text), timeoutMs: stay } })
+  }
+
+  /** The line drawn: it stays until its stay ends or it is taken away. */
+  private barHead(): BarLine | undefined {
+    return this.barShown
+  }
+
+  private barLine(plugin: string, text: string | undefined, stay: number, options: ModToastOptions): void {
+    const key = options.key !== undefined && MOD_BAR_KEY.test(options.key) ? options.key : undefined
+    const priority = options.priority === 'low' ? 'low' : 'medium'
+    const blank = text === undefined || text.trim() === ''
+    const head = this.barHead()
+    const held = key !== undefined ? this.bar.find(line => line.plugin === plugin && line.key === key) : undefined
+    if (blank) {
+      if (held) this.dropBarLine(held)
+      return
+    }
+    const clean = sanitizeModUiText(text)
+    if (held) {
+      // Replaced where it stands; its stay begins anew unless others wait on it.
+      held.text = clean
+      held.priority = priority
+      held.timeoutMs = stay
+      if (held === head && this.bar.length === 1) this.startBarTimer(held)
+      this.settleBar(head)
+      return
+    }
+    // A line of the plugin's still waiting gives way to its next one.
+    this.bar = this.bar.filter(line => line === head || line.plugin !== plugin)
+    this.bar.push({ plugin, ...(key !== undefined ? { key } : {}), text: clean, priority, timeoutMs: stay })
+    this.settleBar(head)
+  }
+
+  private dropBarLine(line: BarLine): void {
+    const head = this.barHead()
+    this.removeBarLines([line])
+    this.settleBar(head)
+  }
+
+  private removeBarLines(lines: readonly BarLine[]): void {
+    for (const line of lines) {
+      if (line.timer !== undefined) clearTimeout(line.timer)
+      line.timer = undefined
+      if (line === this.barShown) this.barShown = undefined
+    }
+    this.bar = this.bar.filter(line => !lines.includes(line))
+  }
+
+  private startBarTimer(line: BarLine): void {
+    if (line.timer !== undefined) clearTimeout(line.timer)
+    line.timer = setTimeout(() => {
+      line.timer = undefined
+      this.dropBarLine(line)
+    }, line.timeoutMs)
+  }
+
+  /** With none drawn, the first waiting at the highest rank is drawn and
+   *  its stay begins. */
+  private showNextBarLine(): void {
+    if (this.barShown) return
+    const next = this.bar.find(line => line.priority === 'medium') ?? this.bar[0]
+    if (!next) return
+    this.barShown = next
+    this.startBarTimer(next)
+  }
+
+  /** After a change: the next line is drawn if none is, and the page hears
+   *  of it unless nothing was or is drawn. */
+  private settleBar(before: BarLine | undefined): void {
+    this.showNextBarLine()
+    if (this.barShown !== undefined || before !== undefined) this.changed()
+  }
+
+  /** Every bar line of `plugin` (every one, `plugin` undefined) goes. */
+  private clearBar(plugin: string | undefined): boolean {
+    const gone = this.bar.filter(line => plugin === undefined || line.plugin === plugin)
+    if (gone.length === 0) return false
+    this.removeBarLines(gone)
+    this.showNextBarLine()
+    return true
   }
 
   /** `$.ui.notice(tool_use_id, text)`: one line per call; `undefined`
@@ -345,6 +460,7 @@ export class ModUiState {
   /** A seat is gone: its status line and its notices go with it. */
   clearPlugin(plugin: string): void {
     let changed = this.dropAsks(plugin, 'the plugin was unloaded')
+    if (this.clearBar(plugin)) changed = true
     if (this.status.delete(plugin)) changed = true
     for (const [toolUseId, line] of this.notices) {
       if (line.plugin !== plugin) continue
@@ -355,7 +471,8 @@ export class ModUiState {
   }
 
   clear(): void {
-    const dropped = this.dropAsks(undefined, 'the session ended')
+    const droppedAsks = this.dropAsks(undefined, 'the session ended')
+    const dropped = this.clearBar(undefined) || droppedAsks
     if (this.status.size === 0 && this.notices.size === 0) {
       if (dropped) this.changed()
       return

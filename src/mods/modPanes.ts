@@ -17,8 +17,12 @@ export type ModPaneOpenArgs = {
    *  key, a raw color or `transparent`. Each open sets it anew. */
   backgroundColor?: string
   /** `widget`: a request for the small form of a minimized pane. Velloc's
-   *  surface has no widgets and opens the pane as if it were absent (F-25). */
-  placement?: 'widget'
+   *  surface has no widgets and opens the pane as if it were absent. `full`:
+   *  the whole window while the person asked for it, has not left it and
+   *  nothing asks them (F-25). */
+  placement?: 'widget' | 'full'
+  /** The call resolves once the pane has closed ({@link ModPaneClosed}). */
+  wait?: true
   rows?: number
   columns?: number
 }
@@ -33,6 +37,30 @@ export function isPaneBackground(value: unknown): value is string {
 
 /** `$.ui.open`'s answer (the contract's `UiOpenResult`). */
 export type ModPaneOpenResult = { isPlaced: true } | { isPlaced: false; reason: string }
+
+/** A waited open's answer: whose close ended it and the JSON `value` it
+ *  carried, absent where it carried none. */
+export type ModPaneClosed = { isPlaced: true; origin: { kind: ModPaneCloseOrigin }; value?: unknown }
+
+/** The longest `value` a close carries, as JSON text (characters). */
+export const PANE_CLOSE_VALUE_MAX_CHARS = 100_000
+
+/** Whether `value` is plain JSON data a close may carry: finite numbers,
+ *  strings, booleans, null, arrays and plain objects, at most
+ *  {@link PANE_CLOSE_VALUE_MAX_CHARS} as JSON text. */
+export function isPaneCloseValue(value: unknown): boolean {
+  const plain = (each: unknown, depth: number): boolean => {
+    if (depth > 64) return false
+    if (each === null || typeof each === 'string' || typeof each === 'boolean') return true
+    if (typeof each === 'number') return Number.isFinite(each)
+    if (Array.isArray(each)) return each.every(item => plain(item, depth + 1))
+    if (typeof each !== 'object') return false
+    const proto: unknown = Object.getPrototypeOf(each)
+    if (proto !== Object.prototype && proto !== null) return false
+    return Object.values(each as Record<string, unknown>).every(item => plain(item, depth + 1))
+  }
+  return plain(value, 0) && JSON.stringify(value).length <= PANE_CLOSE_VALUE_MAX_CHARS
+}
 
 export type ModPane = {
   plugin: string
@@ -57,6 +85,11 @@ export type ModPane = {
   focus: boolean
   /** Its latest open's place in the slot's opens, from 1. */
   openSeq: number
+  /** Its latest open asked for the whole window (`placement: 'full'`). */
+  wantsFull: boolean
+  /** Seated in the whole window now: asked by the person, not left, and
+   *  nothing asking them. At most one pane of a slot at a time. */
+  isFull: boolean
   rows?: number
   columns?: number
   backgroundColor?: string
@@ -98,6 +131,11 @@ export class ModPaneRegistry {
    *  placed and the front one shown (a headless run, a test). */
   private seatsKnown = false
   private opens = 0
+  /** Something is asking the person (a `$.ui.ask`, a permission prompt):
+   *  no pane is seated full meanwhile. */
+  private asking = false
+  /** The waited opens of each pane, settled when it closes. */
+  private readonly waiters = new Map<string, Array<(closed: ModPaneClosed) => void>>()
 
   constructor(private readonly onChanged: () => void = () => {}) {}
 
@@ -130,6 +168,10 @@ export class ModPaneRegistry {
       asked || this.placesUnasked(plugin, args.id) || (args.focus === true && this.placesFocused())
     this.opens += 1
     if (args.focus) this.keyed.add(key)
+    const wantsFull = args.placement === 'full'
+    // Only the person's ask earns the whole window; an unasked open keeps a
+    // standing one (a retitle) and an open without `full` gives it up.
+    const earnsFull = wantsFull && asked && !this.asking
     if (held) {
       held.title = title
       held.closeOnEscape = args.closeOnEscape === true
@@ -138,6 +180,9 @@ export class ModPaneRegistry {
       held.asked ||= asked
       held.focus ||= args.focus === true
       held.openSeq = this.opens
+      held.wantsFull = wantsFull
+      if (!wantsFull) held.isFull = false
+      else if (earnsFull) held.isFull = true
       if (args.rows !== undefined) held.rows = args.rows
       if (args.columns !== undefined) held.columns = args.columns
       if (args.backgroundColor !== undefined) held.backgroundColor = args.backgroundColor
@@ -156,6 +201,8 @@ export class ModPaneRegistry {
         asked,
         focus: args.focus === true,
         openSeq: this.opens,
+        wantsFull,
+        isFull: earnsFull,
         ...(args.rows !== undefined ? { rows: args.rows } : {}),
         ...(args.columns !== undefined ? { columns: args.columns } : {}),
         ...(args.backgroundColor !== undefined ? { backgroundColor: args.backgroundColor } : {}),
@@ -164,6 +211,7 @@ export class ModPaneRegistry {
       // a plugin just put up.
       this.show(key)
     }
+    if (this.panes.get(key)!.isFull) this.onlyFull(key)
     this.settleShown()
     this.onChanged()
     // A `focus` open is placed only while a window shows the session, a pane
@@ -172,12 +220,14 @@ export class ModPaneRegistry {
     return this.panes.get(key)!.isPlaced ? { isPlaced: true } : { isPlaced: false, reason: PANE_WAITS_REASON }
   }
 
-  /** Removes the pane; true when one was there. The event around it
-   *  (`ui.close`) is the runtime's. */
-  close(plugin: string, id: string): boolean {
+  /** Removes the pane; true when one was there. Its waited opens resolve
+   *  with `origin` and `value`. The event around it (`ui.close`) is the
+   *  runtime's. */
+  close(plugin: string, id: string, origin: ModPaneCloseOrigin = 'plugin', value?: unknown): boolean {
     const key = paneKeyOf(plugin, id)
     if (!this.panes.delete(key)) return false
     this.keyed.delete(key)
+    this.settleWaits(key, origin, value)
     if (this.shown === key) {
       this.shown = undefined
       const last = [...this.panes.keys()].pop()
@@ -185,6 +235,54 @@ export class ModPaneRegistry {
     }
     this.onChanged()
     return true
+  }
+
+  /** Resolves once the open pane closes; a pane not open resolves at once
+   *  as closed by `unload`. */
+  waitClose(plugin: string, id: string): Promise<ModPaneClosed> {
+    const key = paneKeyOf(plugin, id)
+    if (!this.panes.has(key)) return Promise.resolve({ isPlaced: true, origin: { kind: 'unload' } })
+    return new Promise(resolve => {
+      this.waiters.set(key, [...(this.waiters.get(key) ?? []), resolve])
+    })
+  }
+
+  /** The person left the whole window (Escape, back): the pane returns to
+   *  its dock or inline seat. True when it changed. */
+  leaveFull(plugin: string, id: string): boolean {
+    const pane = this.panes.get(paneKeyOf(plugin, id))
+    if (!pane?.isFull) return false
+    pane.isFull = false
+    this.onChanged()
+    return true
+  }
+
+  /** The person gives a pane whose latest open asked for the whole window
+   *  that seat again; refused while something asks them. True when it
+   *  changed. */
+  enterFull(plugin: string, id: string): boolean {
+    const key = paneKeyOf(plugin, id)
+    const pane = this.panes.get(key)
+    if (!pane || !pane.wantsFull || pane.isFull || this.asking) return false
+    pane.isFull = true
+    this.onlyFull(key)
+    this.show(key)
+    this.onChanged()
+    return true
+  }
+
+  /** Something began (true) or stopped (false) asking the person. Its start
+   *  returns every full pane to its seat; its end seats none full again. */
+  setAsking(asking: boolean): void {
+    this.asking = asking
+    if (!asking) return
+    let changed = false
+    for (const pane of this.panes.values()) {
+      if (!pane.isFull) continue
+      pane.isFull = false
+      changed = true
+    }
+    if (changed) this.onChanged()
   }
 
   /** The person clicked a tab: that pane is in front. */
@@ -226,6 +324,7 @@ export class ModPaneRegistry {
       if (pane.plugin !== plugin) continue
       this.panes.delete(key)
       this.keyed.delete(key)
+      this.settleWaits(key, 'unload')
       dropped.push(pane.id)
       if (this.shown === key) this.shown = undefined
     }
@@ -240,6 +339,7 @@ export class ModPaneRegistry {
 
   clear(): void {
     if (this.panes.size === 0) return
+    for (const key of this.panes.keys()) this.settleWaits(key, 'unload')
     this.panes.clear()
     this.keyed.clear()
     this.shown = undefined
@@ -297,6 +397,19 @@ export class ModPaneRegistry {
       }
     }
     return changed
+  }
+
+  private settleWaits(key: string, origin: ModPaneCloseOrigin, value?: unknown): void {
+    const waiting = this.waiters.get(key)
+    if (!waiting) return
+    this.waiters.delete(key)
+    const closed: ModPaneClosed = { isPlaced: true, origin: { kind: origin }, ...(value !== undefined ? { value } : {}) }
+    for (const resolve of waiting) resolve(closed)
+  }
+
+  /** One pane of the slot holds the whole window: `key` keeps it. */
+  private onlyFull(key: string): void {
+    for (const [each, pane] of this.panes) if (each !== key) pane.isFull = false
   }
 
   private show(key: string): void {

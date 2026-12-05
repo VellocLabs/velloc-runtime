@@ -4,7 +4,7 @@
  * host lookups and prompt-box helpers only they use.
  */
 
-import { uiAskArgsOf, type ModUiAskArgs } from './modUi'
+import { MOD_BAR_KEY, uiAskArgsOf, type ModUiAskArgs } from './modUi'
 import {
   isUiSelectionResult,
   uiCopy,
@@ -23,7 +23,7 @@ import { uiBlit, uiBlitArgsOf, type UiBlitArgs } from './modBlit'
 import { isPaneId } from './modRender'
 import { isUiPlaceResult, uiPlaceArgsOf, type UiPlaceArgs } from './modPlaces'
 import { isThemeResult, themeSetArgsOf } from './modTheme'
-import { isPaneBackground, type ModPaneOpenArgs } from './modPanes'
+import { isPaneBackground, isPaneCloseValue, PANE_CLOSE_VALUE_MAX_CHARS, type ModPaneOpenArgs } from './modPanes'
 import {
   isUiCancelNotifyResult,
   isUiNotifyResult,
@@ -83,21 +83,21 @@ export const UI_NOUNS: Record<string, Record<string, NounMethod>> = {
         uiHost(session).setStatus(call.plugin, typeof text === 'string' ? text : undefined)
       },
     },
-    // `e` is `{ text, timeoutMs? }`.
+    // `e` is `{ text, timeoutMs?, place?, key?, priority? }`; on the bar
+    // `text` may be undefined, taking the `key`'s line away.
     toast: {
       ...VOID,
-      input: (args: readonly unknown[]) => {
-        if (typeof args[0] !== 'string') throw new TypeError('$.ui.toast(text): text must be a string')
-        const timeoutMs = isRecord(args[1]) ? args[1].timeoutMs : undefined
-        if (timeoutMs !== undefined && typeof timeoutMs !== 'number') {
-          throw new TypeError('$.ui.toast: timeoutMs must be a number')
-        }
-        return { text: args[0], ...(timeoutMs !== undefined ? { timeoutMs } : {}) }
-      },
+      input: (args: readonly unknown[]) => toastArgsOf(args[0], args[1]),
       run: (e: unknown, { call, session }: NounContext) => {
-        const text = isRecord(e) && typeof e.text === 'string' ? e.text : ''
-        const timeoutMs = isRecord(e) && typeof e.timeoutMs === 'number' ? e.timeoutMs : undefined
-        uiHost(session).toast(call.plugin, text, timeoutMs)
+        const got = isRecord(e) ? e : {}
+        const place = got.place === 'bar' ? ('bar' as const) : undefined
+        const text = typeof got.text === 'string' ? got.text : place ? undefined : ''
+        uiHost(session).toast(call.plugin, text, {
+          ...(typeof got.timeoutMs === 'number' ? { timeoutMs: got.timeoutMs } : {}),
+          ...(place ? { place } : {}),
+          ...(place && typeof got.key === 'string' && MOD_BAR_KEY.test(got.key) ? { key: got.key } : {}),
+          ...(place && (got.priority === 'low' || got.priority === 'medium') ? { priority: got.priority } : {}),
+        })
       },
     },
     // `e` is `{ text, title?, key?, delayMs?, at?, untilBack? }`: the
@@ -236,7 +236,7 @@ export const UI_NOUNS: Record<string, Record<string, NounMethod>> = {
           // eslint-disable-next-line no-control-regex
           if (/[\x00-\x1f\x7f]/.test(pane.title)) throw new TypeError('$.ui.open: title holds a control character')
         }
-        for (const flag of ['focus', 'closeOnEscape', 'holdToasts'] as const) {
+        for (const flag of ['focus', 'closeOnEscape', 'holdToasts', 'wait'] as const) {
           if (pane[flag] !== undefined && pane[flag] !== true) throw new TypeError(`$.ui.open: ${flag} is true or absent`)
         }
         for (const size of ['rows', 'columns'] as const) {
@@ -258,22 +258,30 @@ export const UI_NOUNS: Record<string, Record<string, NounMethod>> = {
           ...(pane.rows !== undefined ? { rows: pane.rows } : {}),
           ...(pane.columns !== undefined ? { columns: pane.columns } : {}),
           // Any other placement is ignored, not refused.
-          ...(pane.placement === 'widget' ? { placement: 'widget' } : {}),
+          ...(pane.placement === 'widget' || pane.placement === 'full' ? { placement: pane.placement } : {}),
+          ...(pane.wait === true ? { wait: true } : {}),
         }
       },
       run: (e: unknown, { call, session }: NounContext) => {
-        const asked = call.args[0] as { id: string }
+        const asked = call.args[0] as { id: string; wait?: true }
         const arrived = isRecord(e) ? e : {}
         const title = typeof arrived.title === 'string' ? arrived.title : undefined
-        const { backgroundColor, ...rest } = arrived as ModPaneOpenArgs
-        return paneHost(session).open(call.plugin, {
-          ...rest,
-          ...(title !== undefined ? { title } : {}),
-          // A hook's rewrite is checked again: the page drops a state holding a non-string.
-          ...(isPaneBackground(backgroundColor) ? { backgroundColor } : {}),
-          // Pinned: "`next(e)` passes it on" — a rename is ignored by core.
-          id: asked.id,
-        })
+        const { backgroundColor, placement, wait: _wait, ...rest } = arrived as ModPaneOpenArgs
+        return paneHost(session).open(
+          call.plugin,
+          {
+            ...rest,
+            ...(title !== undefined ? { title } : {}),
+            // A hook's rewrite is checked again: the page drops a state holding a non-string.
+            ...(isPaneBackground(backgroundColor) ? { backgroundColor } : {}),
+            ...(placement === 'widget' || placement === 'full' ? { placement } : {}),
+            // A hook may drop `wait`, never add it.
+            ...(asked.wait === true && arrived.wait === true ? { wait: true as const } : {}),
+            // Pinned: "`next(e)` passes it on" — a rename is ignored by core.
+            id: asked.id,
+          },
+          call.signal,
+        )
       },
       accepts: (result: unknown) => isRecord(result) && typeof result.isPlaced === 'boolean',
     },
@@ -293,10 +301,18 @@ export const UI_NOUNS: Record<string, Record<string, NounMethod>> = {
       input: (args: readonly unknown[]) => {
         const pane = args[0]
         if (!isRecord(pane) || !isPaneId(pane.id)) throw new TypeError('$.ui.close(pane): pane.id must be a pane id')
-        return { id: pane.id, origin: { kind: 'plugin' } }
+        if (pane.value !== undefined && !isPaneCloseValue(pane.value)) {
+          throw new TypeError(`$.ui.close: value must be plain JSON data of at most ${PANE_CLOSE_VALUE_MAX_CHARS} characters`)
+        }
+        return { id: pane.id, origin: { kind: 'plugin' }, ...(pane.value !== undefined ? { value: pane.value } : {}) }
       },
-      run: (_e: unknown, { call, session }: NounContext) => {
-        paneHost(session).close(call.plugin, (call.args[0] as { id: string }).id)
+      run: (e: unknown, { call, session }: NounContext) => {
+        // A hook may set, rewrite or drop the value; a rewrite is checked again.
+        const value = isRecord(e) ? e.value : undefined
+        if (value !== undefined && !isPaneCloseValue(value)) {
+          throw new TypeError(`$.ui.close: value must be plain JSON data of at most ${PANE_CLOSE_VALUE_MAX_CHARS} characters`)
+        }
+        paneHost(session).close(call.plugin, (call.args[0] as { id: string }).id, value)
       },
     },
     // `$.ui.panes()`: "this plugin's own open panes … the engine's record".
@@ -592,4 +608,32 @@ function pageCallOf({ call, session, dispatcher, report }: NounContext, method: 
 function uiHost(session: ModNounHost): NonNullable<ModNounHost['ui']> {
   if (session.ui) return session.ui
   return notSupported('$.ui is not available: this session draws nothing')
+}
+
+/** `$.ui.toast(text, options?)`'s `e`. `text` is a string, or undefined on
+ *  the bar with a `key` (taking that line away); `key` and `priority` are
+ *  refused without `place: 'bar'`. */
+export function toastArgsOf(text: unknown, options: unknown): Record<string, unknown> {
+  if (options !== undefined && !isRecord(options)) throw new TypeError('$.ui.toast: options must be an object')
+  const { timeoutMs, place, key, priority } = options ?? {}
+  if (place !== undefined && place !== 'bar') throw new TypeError('$.ui.toast: place is "bar" or absent')
+  if (timeoutMs !== undefined && typeof timeoutMs !== 'number') throw new TypeError('$.ui.toast: timeoutMs must be a number')
+  if (place !== 'bar' && key !== undefined) throw new TypeError('$.ui.toast: key needs place: "bar"')
+  if (place !== 'bar' && priority !== undefined) throw new TypeError('$.ui.toast: priority needs place: "bar"')
+  if (key !== undefined && (typeof key !== 'string' || !MOD_BAR_KEY.test(key))) {
+    throw new TypeError('$.ui.toast: key must be 1-64 of letters, digits, _ and -')
+  }
+  if (priority !== undefined && priority !== 'low' && priority !== 'medium') {
+    throw new TypeError('$.ui.toast: priority is "low" or "medium"')
+  }
+  if (typeof text !== 'string' && !(text === undefined && place === 'bar' && key !== undefined)) {
+    throw new TypeError('$.ui.toast(text): text must be a string, or undefined on the bar to remove its key\'s line')
+  }
+  return {
+    ...(text !== undefined ? { text } : {}),
+    ...(timeoutMs !== undefined ? { timeoutMs } : {}),
+    ...(place === 'bar' ? { place } : {}),
+    ...(key !== undefined ? { key } : {}),
+    ...(priority !== undefined ? { priority } : {}),
+  }
 }

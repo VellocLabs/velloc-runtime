@@ -2511,6 +2511,8 @@ export const zh: Messages = {
   'mods.toast.dismiss': '关闭',
   'mods.status.more': '显示另外 {count} 条插件状态',
   'mods.pane.close': '关闭面板',
+  'mods.pane.enterFull': '在整个窗口中打开',
+  'mods.pane.leaveFull': '返回对话',
   'mods.pane.tabs': '插件面板',
   'mods.progress.percent': '{pct}%',
   'mods.progress.running': '进行中',

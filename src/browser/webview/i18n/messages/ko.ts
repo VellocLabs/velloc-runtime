@@ -2537,6 +2537,8 @@ export const ko: Messages = {
   'mods.toast.dismiss': '닫기',
   'mods.status.more': '플러그인 상태 {count}개 더 보기',
   'mods.pane.close': '창 닫기',
+  'mods.pane.enterFull': '전체 창으로 열기',
+  'mods.pane.leaveFull': '대화로 돌아가기',
   'mods.pane.tabs': '플러그인 창',
   'mods.progress.percent': '{pct}%',
   'mods.progress.running': '진행 중',

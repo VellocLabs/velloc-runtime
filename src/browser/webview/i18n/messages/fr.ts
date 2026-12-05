@@ -2583,6 +2583,8 @@ export const fr: Messages = {
   'mods.toast.dismiss': 'Fermer',
   'mods.status.more': 'Afficher {count} lignes d’état d’extension de plus',
   'mods.pane.close': 'Fermer le panneau',
+  'mods.pane.enterFull': 'Ouvrir dans toute la fenêtre',
+  'mods.pane.leaveFull': 'Revenir à la conversation',
   'mods.pane.tabs': 'Panneaux des extensions',
   'mods.progress.percent': '{pct} %',
   'mods.progress.running': 'En cours',

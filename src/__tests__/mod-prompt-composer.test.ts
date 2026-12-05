@@ -68,7 +68,7 @@ describe('the round trip', () => {
     await expect(read).resolves.toEqual({ text: 'ab', cursor: 1 })
   })
 
-  it('no page answers: the box is headless — empty, no_composer, not shown', async () => {
+  it('asked and no page answers: the box reads empty, the fill is unanswered (the text may have landed), nothing shown', async () => {
     vi.useFakeTimers()
     const bridge = new ModComposerBridge(() => {}, 100)
     const read = bridge.read()
@@ -76,8 +76,21 @@ describe('the round trip', () => {
     const suggest = bridge.suggest({ text: 'x' })
     vi.advanceTimersByTime(100)
     await expect(read).resolves.toEqual({ text: '', cursor: 0 })
-    await expect(fill).resolves.toEqual({ isFilled: false, refusal: 'no_composer', box: { text: '', cursor: 0 } })
+    await expect(fill).resolves.toEqual({ isFilled: false, refusal: 'unanswered', box: { text: '', cursor: 0 } })
     await expect(suggest).resolves.toEqual({ isShown: false })
+  })
+
+  it('a fill that reaches no page says no box exists: no_composer, at once', async () => {
+    const bridge = new ModComposerBridge(() => {
+      throw new Error('no page draws this session')
+    })
+    await expect(bridge.fill({ text: 'x', mode: 'replace' })).resolves.toEqual({
+      isFilled: false,
+      refusal: 'no_composer',
+      box: { text: '', cursor: 0 },
+    })
+    bridge.dispose()
+    await expect(bridge.fill({ text: 'x', mode: 'replace' })).resolves.toMatchObject({ isFilled: false, refusal: 'no_composer' })
   })
 
   it('a page whose timers run seconds late still answers by default', async () => {
@@ -90,7 +103,7 @@ describe('the round trip', () => {
     await expect(fill).resolves.toEqual({ isFilled: true, box: { text: 'x', cursor: 1 } })
   })
 
-  it('an abandoned call rejects; dispose answers what waits as headless', async () => {
+  it('an abandoned call rejects; dispose answers a fill already asked as unanswered', async () => {
     const bridge = new ModComposerBridge(() => {})
     const abort = new AbortController()
     const read = bridge.read(abort.signal)
@@ -98,7 +111,7 @@ describe('the round trip', () => {
     await expect(read).rejects.toMatchObject({ name: 'AbortError' })
     const fill = bridge.fill({ text: 'x', mode: 'append' })
     bridge.dispose()
-    await expect(fill).resolves.toMatchObject({ isFilled: false, refusal: 'no_composer' })
+    await expect(fill).resolves.toMatchObject({ isFilled: false, refusal: 'unanswered' })
   })
 })
 

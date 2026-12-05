@@ -278,7 +278,7 @@ declare module "<api>" {
       title: string;
       isFocused: boolean;
       bodyColumns: number;
-      placement: 'dock' | 'inline';
+      placement: 'dock' | 'inline' | 'full';
       scroll: SiteScroll;
       view: SiteView;
   };

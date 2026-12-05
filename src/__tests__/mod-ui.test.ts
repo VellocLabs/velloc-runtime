@@ -107,8 +107,8 @@ describe('ModUiState', () => {
     const events: ModUiEvent[] = []
     const ui = new ModUiState(e => events.push(e))
     ui.toast('a', 'hello')
-    ui.toast('a', 'long', 10 * 60_000)
-    ui.toast('a', 'bad', -5)
+    ui.toast('a', 'long', { timeoutMs: 10 * 60_000 })
+    ui.toast('a', 'bad', { timeoutMs: -5 })
     expect(events.map(e => (e.kind === 'toast' ? e.toast : null))).toEqual([
       { plugin: 'a', text: 'hello', timeoutMs: MOD_TOAST_DEFAULT_TIMEOUT_MS },
       { plugin: 'a', text: 'long', timeoutMs: MOD_TOAST_MAX_TIMEOUT_MS },

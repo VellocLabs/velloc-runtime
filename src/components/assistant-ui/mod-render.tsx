@@ -6,12 +6,13 @@
  * marks it stale. Units are character cells; input goes back as `mods.uiInput`. The
  * text is the mod's own, drawn as is.
  */
-import { XIcon } from "lucide-react";
+import { Maximize2Icon, XIcon } from "lucide-react";
 import * as React from "react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/browser/webview/i18n";
 import { ACTION_WORDS } from "@/mods/modEngineActions";
 import { drawsContent } from "@/mods/modRender";
+import { pressModHotkey } from "./mod-hotkey";
 import { FOOTER_BAR_FRAME } from "./footer-bar-frame";
 import { ICON_SLOT_PX, ModPluginFrame } from "./mod-ui";
 import { ModSvgStillContext, stillSvgOf, svgImageUrl } from "./mod-svg-image";
@@ -316,6 +317,7 @@ function ModNode({ node, site }: { node: Node; site: SiteRef }): React.ReactElem
           data-testid={`mod-button-${key}`}
           data-mod-key={key}
           data-mod-plugin={owner}
+          data-mod-hotkey={typeof props.hotkey === "string" ? props.hotkey : undefined}
           aria-label={named ? String(props.label ?? "") : undefined}
           className={cn(
             "inline-flex items-center rounded-md text-xs leading-5",
@@ -1177,7 +1179,15 @@ function ModAbovePromptBody() {
       frameClassName={sections ? FOOTER_BAR_FRAME : undefined}
       data-plugin-sections={sections ? String(sections.length) : undefined}
     >
-      <div ref={ref} data-testid="mod-band" data-mod-component="AbovePrompt" data-mod-site="band" className="max-h-[30vh] overflow-auto">
+      <div
+        ref={ref}
+        tabIndex={-1}
+        onKeyDown={pressModHotkey}
+        data-testid="mod-band"
+        data-mod-component="AbovePrompt"
+        data-mod-site="band"
+        className="max-h-[30vh] overflow-auto outline-none"
+      >
         <div ref={cellsRef} aria-hidden="true" className="h-0" style={sizerStyle} />
         {sections
           ? sections.map((section, index) => (
@@ -1258,7 +1268,7 @@ export function paneBackgroundStyle(background: string | undefined): React.CSSPr
 
 /** A pane's `ui.render` props: "Where the surface seated the pane: `dock`
  *  beside the transcript … or `inline` above the prompt." */
-function useModPaneProps(pane: ModUiPaneRow, placement: "dock" | "inline", bodyColumns: number, bodyRows: number) {
+export function useModPaneProps(pane: ModUiPaneRow, placement: "dock" | "inline" | "full", bodyColumns: number, bodyRows: number) {
   return React.useMemo(
     () => ({
       title: pane.title,
@@ -1282,8 +1292,30 @@ function useModPaneProps(pane: ModUiPaneRow, placement: "dock" | "inline", bodyC
 export function ModDockedPane({ plugin, id }: { plugin: string; id: string }) {
   const { panes } = useModUi();
   const pane = panes.find((row) => row.plugin === plugin && row.id === id);
-  if (!pane) return null;
+  // Seated in the whole window (`ModFullPane`), it is drawn there alone.
+  if (!pane || pane.isFull) return null;
   return <ModDockedPaneBody pane={pane} />;
+}
+
+/** The person's way back into a pane's whole window after leaving it:
+ *  shown while its latest open asked for that seat. */
+function ModPaneEnterFull({ pane, className }: { pane: ModUiPaneRow; className?: string }) {
+  const t = useT();
+  const { setPaneFull } = useModUi();
+  if (!pane.wantsFull || pane.isFull || !setPaneFull) return null;
+  return (
+    <button
+      type="button"
+      data-slot="mod-pane-enter-full"
+      aria-label={t("mods.pane.enterFull")}
+      title={t("mods.pane.enterFull")}
+      data-testid={`mod-pane-enter-full-${pane.plugin}-${pane.id}`}
+      className={cn("rounded p-0.5 text-muted-foreground hover:text-foreground", className)}
+      onClick={() => void setPaneFull(pane.plugin, pane.id, true)}
+    >
+      <Maximize2Icon className="size-3.5" />
+    </button>
+  );
 }
 
 function ModDockedPaneBody({ pane }: { pane: ModUiPaneRow }) {
@@ -1299,14 +1331,17 @@ function ModDockedPaneBody({ pane }: { pane: ModUiPaneRow }) {
   return (
     <div
       ref={ref}
+      tabIndex={-1}
+      onKeyDown={pressModHotkey}
       style={paneBackgroundStyle(pane.backgroundColor)}
       data-testid={`mod-pane-${pane.plugin}-${pane.id}`}
       data-mod-component="Pane"
       data-mod-site={pane.id}
       data-mod-owner={pane.plugin}
       data-mod-placement="dock"
-      className="min-h-0 flex-1 overflow-auto [scrollbar-gutter:stable]"
+      className="relative min-h-0 flex-1 overflow-auto outline-none [scrollbar-gutter:stable]"
     >
+      <ModPaneEnterFull pane={pane} className="absolute top-1 right-1 z-10" />
       {/* The plugin icon on the frame is a Tooltip; the body carries its own
           provider so it draws wherever it is mounted. */}
       <TooltipProvider>
@@ -1332,11 +1367,13 @@ function ModPaneBody({ pane }: { pane: ModUiPaneRow }) {
     <ModPluginFrame slot="mod-pane-body" frameClassName="" plugins={[pane.plugin]}>
       <div
         ref={ref}
+        tabIndex={-1}
+        onKeyDown={pressModHotkey}
         data-testid={`mod-pane-${pane.plugin}-${pane.id}`}
         data-mod-component="Pane"
         data-mod-site={pane.id}
         data-mod-owner={pane.plugin}
-        className="max-h-[40vh] overflow-auto px-2 py-1.5 [scrollbar-gutter:stable]"
+        className="max-h-[40vh] overflow-auto px-2 py-1.5 outline-none [scrollbar-gutter:stable]"
         style={{ maxHeight: `calc(${bodyRows} * ${ROW} + 0.75rem)`, ...paneBackgroundStyle(pane.backgroundColor) }}
       >
         {drawn?.kind === "tree" ? <ModRenderTree tree={drawn.tree} site={{ component: "Pane", requestId: pane.id, plugin: drawn.plugin ?? pane.plugin }} /> : null}
@@ -1350,7 +1387,9 @@ function ModPaneBody({ pane }: { pane: ModUiPaneRow }) {
  *  the person's close mark raises `ui.close` with origin `person`. */
 export function ModPanes() {
   const t = useT();
-  const { panes, closePane, showPane, panesDocked } = useModUi();
+  const { panes: open, closePane, showPane, panesDocked } = useModUi();
+  // A pane seated in the whole window is drawn there alone (`ModFullPane`).
+  const panes = open.filter((pane) => !pane.isFull);
   // Docked in the Plugins side pane instead (`ModDockedPane`).
   if (panesDocked || panes.length === 0) return null;
   const shown = panes.find((pane) => pane.isShown) ?? panes[panes.length - 1]!;
@@ -1380,11 +1419,12 @@ export function ModPanes() {
             {shown.title}
           </span>
         )}
+        <ModPaneEnterFull pane={shown} className="ml-auto" />
         <button
           type="button"
           aria-label={t("mods.pane.close")}
           data-testid={`mod-pane-close-${shown.plugin}-${shown.id}`}
-          className="ml-auto rounded p-0.5 text-muted-foreground hover:text-foreground"
+          className="ml-auto rounded p-0.5 text-muted-foreground hover:text-foreground [[data-slot=mod-pane-enter-full]+&]:ml-0"
           onClick={() => void closePane?.(shown.plugin, shown.id)}
         >
           <XIcon className="size-3.5" />

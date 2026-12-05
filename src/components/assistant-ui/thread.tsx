@@ -35,11 +35,14 @@ import { PlanApprovalFooterControl, PlanGatedComposer } from "./plan-approval-fo
 import { PermissionAskFooterControl } from "./permission-ask-footer-control";
 import {
   ModAsks,
+  ModBarLine,
   ModPageResponder,
   ModToasts,
   ModTurnNote,
 } from "./mod-ui";
 import { ModPromptRows } from "./mod-render";
+import { ModFullPane } from "./mod-full-pane";
+import { usePermissionAsk } from "./permission-ask-context";
 import { ModPlacedProvider } from "./mod-placed";
 import { ModAppLook, ModBackdrop, useModThemeLook } from "./mod-theme";
 import { ModUnderlay, useModUnderlayShown } from "./mod-underlay";
@@ -297,6 +300,7 @@ export const Thread: FC<{
     pendingQuestionsStore.getSnapshot,
     () => 0,
   );
+  const permissionAsk = usePermissionAsk();
   // Mirror of the count in a ref so the scroll-controller closures (installed
   // once, below) can read the LIVE value without re-installing their listeners
   // on every count change. While a question is pending the viewport must not be
@@ -585,6 +589,10 @@ export const Thread: FC<{
       </div>
       {/* The page's clipboard, focus ring and windows, for `$.ui.copy` / `.focus` / `.scroll`. */}
       <ModPageResponder />
+      {/* A mod's pane seated in the whole window (`$.ui.open` with
+          `placement: 'full'`), over the session's area until the person
+          leaves it or something asks them. */}
+      <ModFullPane isAsking={pendingQuestionCount > 0 || permissionAsk.pending != null} />
       <ReplySelectionToolbar listRef={messageListRef} isForeground={isForeground} />
       <MessageContextMenu listRef={messageListRef} sessionId={sessionId} isForeground={isForeground} />
       <ThemeModsMenu sessionId={sessionId} isForeground={isForeground} />
@@ -709,6 +717,8 @@ export const Thread: FC<{
               margins trim the footer's gap and bottom padding to 3px each. */}
           <div data-slot="composer-bottom-strip" className="flex items-center gap-1.5 pr-1 -mt-[3px] -mb-[13px] md:-mb-[21px]">
             <CurrentProjectFolderChip />
+            {/* A mod's bar line (`$.ui.toast` with `place: 'bar'`). */}
+            <ModBarLine />
             <div className="ml-auto flex items-center gap-1">
               {/* This session's model (read-only) + effort — a pick here is
                   per-session; the topbar sets the global default. */}

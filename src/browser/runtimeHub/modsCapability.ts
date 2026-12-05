@@ -23,6 +23,7 @@ import {
   isModsListPayload,
   isModsPageAnswerPayload,
   isModsPanePayload,
+  isModsPaneFullPayload,
   isModsSeatPayload,
   isModsRenderPayload,
   isModsSetOptionsPayload,
@@ -47,6 +48,7 @@ import {
   type ModsUiInputResult,
   type ModsUiPointerPayload,
   type ModsPanePayload,
+  type ModsPaneFullPayload,
   type ModsSeatPayload,
   type ModsSetOptionsPayload,
   type ModsSessionState,
@@ -324,6 +326,7 @@ export function registerModsCapability(
       uiPointer: { scope: MODS_ACTION_SCOPES.uiPointer, guard: isModsUiPointerPayload },
       closePane: { scope: MODS_ACTION_SCOPES.closePane, guard: isModsPanePayload },
       showPane: { scope: MODS_ACTION_SCOPES.showPane, guard: isModsPanePayload },
+      paneFull: { scope: MODS_ACTION_SCOPES.paneFull, guard: isModsPaneFullPayload },
       seat: { scope: MODS_ACTION_SCOPES.seat, guard: isModsSeatPayload },
       setOptions: { scope: MODS_ACTION_SCOPES.setOptions, guard: isModsSetOptionsPayload },
       composerAnswer: { scope: MODS_ACTION_SCOPES.composerAnswer, guard: isModsComposerAnswerPayload },
@@ -417,6 +420,11 @@ export function registerModsCapability(
           const payload = request.payload as ModsPanePayload
           const slot = slotOf(request.conn, payload.sessionId)
           return { shown: slot?.showPane?.(payload.plugin, payload.id) === true }
+        }
+        case 'paneFull': {
+          const payload = request.payload as ModsPaneFullPayload
+          const slot = slotOf(request.conn, payload.sessionId)
+          return { changed: slot?.setPaneFull?.(payload.plugin, payload.id, payload.full) === true }
         }
         case 'seat': {
           // Kept by connection: "client references live only on the

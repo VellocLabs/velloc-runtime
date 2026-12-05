@@ -2577,6 +2577,8 @@ export const es: Messages = {
   'mods.toast.dismiss': 'Descartar',
   'mods.status.more': 'Mostrar {count} líneas de estado de complementos más',
   'mods.pane.close': 'Cerrar panel',
+  'mods.pane.enterFull': 'Abrir en toda la ventana',
+  'mods.pane.leaveFull': 'Volver a la conversación',
   'mods.pane.tabs': 'Paneles de complementos',
   'mods.progress.percent': '{pct} %',
   'mods.progress.running': 'En curso',

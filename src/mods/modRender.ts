@@ -86,7 +86,7 @@ export type PaneRenderProps = {
   title: string
   isFocused: boolean
   bodyColumns: number
-  placement: 'dock' | 'inline'
+  placement: 'dock' | 'inline' | 'full'
   scroll: SiteScroll
   view: SiteView
 }
@@ -433,9 +433,10 @@ export function isAllowedHref(href: string): boolean {
   return url.protocol === 'http:' && (url.hostname === 'localhost' || url.hostname === '127.0.0.1')
 }
 
-/** "One digit or one lowercase letter." */
+/** One digit, lowercase letter or ASCII punctuation mark (`/`); anything
+ *  else, a space or an uppercase letter included, is not a hotkey. */
 export function isHotkey(value: unknown): boolean {
-  return typeof value === 'string' && /^[0-9a-z]$/.test(value)
+  return typeof value === 'string' && /^[0-9a-z!-/:-@[-`{-~]$/.test(value)
 }
 
 /** The text a Text, Markdown or Code carries: bounded, "tab and newline its
@@ -577,7 +578,7 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
         Array.isArray(children) && children.some(child => drawsContent(child) || (isRecord(child) && child.type !== 'Text'))
       if (props.label !== undefined ? typeof props.label !== 'string' : !labelled) return 'Button has no label'
       if (props.hotkey !== undefined && !isHotkey(props.hotkey)) {
-        return 'Button\'s hotkey is not one digit or one lowercase letter'
+        return 'Button\'s hotkey is not one digit, lowercase letter or ASCII punctuation mark'
       }
       if (props.variant !== undefined && props.variant !== 'primary' && props.variant !== 'secondary') {
         return 'Button\'s variant is not "primary" or "secondary"'

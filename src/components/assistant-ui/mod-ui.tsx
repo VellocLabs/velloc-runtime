@@ -268,6 +268,18 @@ export function ModPageResponder() {
   return <span ref={anchor} hidden data-slot="mod-page" />;
 }
 
+/** The bar's one line (`$.ui.toast` with `place: 'bar'`): drawn in the
+ *  strip under the prompt with no plugin name, its words the mod's own. */
+export function ModBarLine() {
+  const { bar } = useModUi();
+  if (bar === undefined || bar.trim() === "") return null;
+  return (
+    <span role="status" data-testid="mod-bar-line" className="min-w-0 truncate text-xs text-muted-foreground">
+      {bar}
+    </span>
+  );
+}
+
 export function ModToasts() {
   const t = useT();
   const { toasts, dismissToast, holdToast } = useModUi();

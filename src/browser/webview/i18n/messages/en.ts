@@ -2621,6 +2621,8 @@ export const en = {
   'mods.toast.dismiss': 'Dismiss',
   'mods.status.more': 'Show {count} more plugin status lines',
   'mods.pane.close': 'Close pane',
+  'mods.pane.enterFull': 'Open in the whole window',
+  'mods.pane.leaveFull': 'Back to the conversation',
   'mods.pane.tabs': 'Plugin panes',
   'mods.progress.percent': '{pct}%',
   'mods.progress.running': 'Running',

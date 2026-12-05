@@ -516,7 +516,7 @@ describe('ui.render — a pane drawn, pressed, redrawn', () => {
     const drawn = await runtime.render({ component: 'AbovePrompt', requestId: 'band', props: BAND_PROPS })
     expect(drawn).toEqual({ kind: 'engine' })
     expect(reports).toContainEqual(
-      expect.stringMatching(/^odd: ui\.render \(AbovePrompt\) refused: Button's hotkey is not one digit or one lowercase letter; the engine drew its own$/),
+      expect.stringMatching(/^odd: ui\.render \(AbovePrompt\) refused: Button's hotkey is not one digit, lowercase letter or ASCII punctuation mark; the engine drew its own$/),
     )
   })
 
@@ -539,7 +539,7 @@ describe('ui.render — a pane drawn, pressed, redrawn', () => {
     expect(texts(drawn.tree)).toEqual(['context 19%'])
     expect(drawn.plugins).toEqual(['bar'])
     expect(reports).toContain(
-      "odd: ui.render (AbovePrompt) refused: Button's hotkey is not one digit or one lowercase letter; the rest was drawn without it",
+      "odd: ui.render (AbovePrompt) refused: Button's hotkey is not one digit, lowercase letter or ASCII punctuation mark; the rest was drawn without it",
     )
   })
 

@@ -55,6 +55,11 @@ export type ModUiPaneRow = {
   /** Painted under the body while shown: a theme key, a raw color or
    *  `transparent`. */
   backgroundColor?: string
+  /** Its latest open asked for the whole window: offered again after the
+   *  person leaves it. */
+  wantsFull?: true
+  /** Seated in the whole window now (`ModFullPane`). */
+  isFull?: true
 }
 
 /** Where this page draws a session's panes (`mods.seat`): inline above the
@@ -198,6 +203,9 @@ export type ModUiContextValue = {
   view?: { seq: number; agentId?: string; kind?: 'subagent' | 'teammate'; sessionId?: string }
   /** The questions the session's mods asked that wait for the person. */
   asks: readonly ModUiAskRow[]
+  /** The bar's one line (`$.ui.toast` with `place: 'bar'`): the text alone,
+   *  never a plugin's name. Absent when none waits. */
+  bar?: string
   /** Answer or dismiss one. Absent where the connection may not
    *  (`mods.askAnswer` is `control`): the questions are shown, not answerable. */
   answerAsk?: (answer: ModUiAskAnswer) => Promise<void>
@@ -231,6 +239,9 @@ export type ModUiContextValue = {
   closePane?: (plugin: string, id: string) => Promise<void>
   /** The person's click on a pane's tab. */
   showPane?: (plugin: string, id: string) => Promise<void>
+  /** The person leaves a pane's whole window (`full` false), or gives it
+   *  that seat again (`full` true). */
+  setPaneFull?: (plugin: string, id: string, full: boolean) => Promise<void>
   /** Tell the runtime where this page draws the session's panes; `showing`
    *  names the pane whose docked tab is active (`dock-visible` only);
    *  `places` the mod's own opens a hidden dock would bring into view

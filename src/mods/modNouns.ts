@@ -83,7 +83,7 @@ import { type ModUiAskArgs, type ModUiState } from './modUi'
 import { type ModPageHost } from './modPage'
 import { type UiPlaceResult } from './modPlaces'
 import { type ThemeResult, type ThemeSetArgs } from './modTheme'
-import type { ModPane, ModPaneOpenArgs, ModPaneOpenResult } from './modPanes'
+import type { ModPane, ModPaneClosed, ModPaneOpenArgs, ModPaneOpenResult } from './modPanes'
 import { isToolInfoList, type ModToolHost } from './toolCallEvent'
 import { settingsLayersOf, settingsReadArgsOf } from './modSettingsRead'
 import type { StoredRow } from './sessionAppendEvent'
@@ -308,10 +308,12 @@ export type ModTurnHost = {
 /** What `$.ui`'s pane methods need. */
 export type ModPaneHost = {
   /** Core of `ui.open`: the pane is open (or retitled), placed or waiting
-   *  for a client that places it. */
-  open(plugin: string, args: ModPaneOpenArgs): ModPaneOpenResult
-  /** Core of `ui.close` for the plugin's own call: true when a pane went. */
-  close(plugin: string, id: string): boolean
+   *  for a client that places it. With `args.wait`, resolves once it has
+   *  closed; `signal` aborting closes it as `unload`. */
+  open(plugin: string, args: ModPaneOpenArgs, signal?: AbortSignal): ModPaneOpenResult | Promise<ModPaneOpenResult | ModPaneClosed>
+  /** Core of `ui.close` for the plugin's own call: true when a pane went.
+   *  `value` is what a waited open of it resolves with. */
+  close(plugin: string, id: string, value?: unknown): boolean
   /** "This plugin's own open panes." */
   list(plugin: string): ModPane[]
   /** `$.ui.invalidate('ui.render')`: the plugin's drawings are asked for

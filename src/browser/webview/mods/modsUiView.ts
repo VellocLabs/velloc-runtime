@@ -36,7 +36,7 @@ import type { RuntimeConnection } from '../../runtimeClient/RuntimeConnection'
 import type { ModUiContextValue, ModUiStaleSource, ModUiToastRow } from '../../../components/assistant-ui/mod-ui-context'
 import { EMPTY_MOD_UI, staleKeyOf } from '../../../components/assistant-ui/mod-ui-context'
 
-export type ModsUiView = Pick<ModUiContextValue, 'isLoaded' | 'modsSettled' | 'status' | 'notices' | 'toasts' | 'panes' | 'placed' | 'theme' | 'hooked' | 'editHooked' | 'autocompleteHooked' | 'changeHooked' | 'stale' | 'turnNote' | 'asks' | 'view' | 'devModsAsk' | 'devModsOn' | 'devModFaults'>
+export type ModsUiView = Pick<ModUiContextValue, 'isLoaded' | 'modsSettled' | 'status' | 'notices' | 'toasts' | 'panes' | 'placed' | 'theme' | 'hooked' | 'editHooked' | 'autocompleteHooked' | 'changeHooked' | 'stale' | 'turnNote' | 'asks' | 'bar' | 'view' | 'devModsAsk' | 'devModsOn' | 'devModFaults'>
 
 type Listener = (view: ModsUiView) => void
 
@@ -194,7 +194,7 @@ export function holdModsUiView(
         return
       }
       if (!isModsUiState(event.payload)) return
-      const { turnNote: _previousNote, theme: _previousTheme, devModsAsk: _previousDevAsk, devModsOn: _previousDevOn, devModFaults: _previousFaults, ...kept } = store.view
+      const { turnNote: _previousNote, bar: _previousBar, theme: _previousTheme, devModsAsk: _previousDevAsk, devModsOn: _previousDevOn, devModFaults: _previousFaults, ...kept } = store.view
       store.view = {
         ...kept,
         isLoaded: true,
@@ -209,6 +209,7 @@ export function holdModsUiView(
         autocompleteHooked: event.payload.autocompleteHooked === true,
         changeHooked: event.payload.changeHooked === true,
         asks: event.payload.asks ?? [],
+        ...(event.payload.bar ? { bar: event.payload.bar.text } : {}),
         ...(event.payload.turnNote ? { turnNote: event.payload.turnNote } : {}),
         ...(event.payload.view ? { view: event.payload.view } : {}),
         ...(event.payload.devModsAsk ? { devModsAsk: event.payload.devModsAsk } : {}),
@@ -239,7 +240,7 @@ export function holdModsUiView(
 export function modsUiActions(
   connection: Pick<RuntimeConnection, 'request' | 'can'>,
   sessionId: string,
-): Pick<ModUiContextValue, 'render' | 'uiInput' | 'uiPointer' | 'closePane' | 'showPane' | 'reportSeat' | 'answerAsk' | 'answerDevMods'> {
+): Pick<ModUiContextValue, 'render' | 'uiInput' | 'uiPointer' | 'closePane' | 'showPane' | 'setPaneFull' | 'reportSeat' | 'answerAsk' | 'answerDevMods'> {
   const can = (act: string): boolean => {
     try {
       return connection.can(MODS_CAPABILITY, act)
@@ -284,6 +285,13 @@ export function modsUiActions(
       ? {
           showPane: async (plugin, id) => {
             await connection.request('mods.showPane', { sessionId, plugin, id })
+          },
+        }
+      : {}),
+    ...(can('paneFull')
+      ? {
+          setPaneFull: async (plugin, id, full) => {
+            await connection.request('mods.paneFull', { sessionId, plugin, id, full })
           },
         }
       : {}),

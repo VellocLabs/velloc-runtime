@@ -22,7 +22,7 @@ import {
 } from './bandArrangement'
 import { ModPageBridge, type ModPageAnswer } from './modPage'
 import type { ModPlaceRegistry } from './modPlaces'
-import { ModPaneRegistry, type ModPaneSeat } from './modPanes'
+import { isPaneCloseValue, ModPaneRegistry, type ModPaneCloseOrigin, type ModPaneSeat } from './modPanes'
 import { BACKDROP_REQUEST_ID, type ModThemeState } from './modTheme'
 import { sceneTreeProblem } from './sceneLimits'
 import { UNDERLAY_COMPONENT, UNDERLAY_LIST_COMPONENT, UNDERLAY_REQUEST_ID, underlayPropsOf } from './underlayLayers'
@@ -99,6 +99,8 @@ export abstract class ModUiSurface extends ModEngineEvents {
         focus: pane.focus,
         openSeq: pane.openSeq,
         closeOnEscape: pane.closeOnEscape,
+        ...(pane.wantsFull ? { wantsFull: true } : {}),
+        ...(pane.isFull ? { isFull: true } : {}),
         ...(pane.rows !== undefined ? { rows: pane.rows } : {}),
         ...(pane.columns !== undefined ? { columns: pane.columns } : {}),
         ...(pane.backgroundColor !== undefined ? { backgroundColor: pane.backgroundColor } : {}),
@@ -662,21 +664,23 @@ export abstract class ModUiSurface extends ModEngineEvents {
    */
   async closePane(plugin: string, id: string, signal?: AbortSignal): Promise<boolean> {
     if (this.disposed || !this.panes.get(plugin, id)) return false
-    if (!this.dispatcher.hasHooksFor('ui.close')) return this.closePaneNow(plugin, id)
+    if (!this.dispatcher.hasHooksFor('ui.close')) return this.closePaneNow(plugin, id, 'person')
     let closed = false
     try {
       await this.dispatcher.dispatch(
         'ui.close',
         { id, origin: { kind: 'person' } },
-        async () => {
-          closed = this.closePaneNow(plugin, id)
+        async arrived => {
+          // The person's close carries no value; a hook beneath may set one.
+          const value = isRecord(arrived) ? arrived.value : undefined
+          closed = this.closePaneNow(plugin, id, 'person', isPaneCloseValue(value) ? value : undefined)
           return { value: undefined }
         },
         { ...(signal ? { signal } : {}), accepts: () => true },
       )
     } catch (error) {
       if (!signal?.aborted) this.options.report(`mods: ui.close failed: ${errorMessage(error)}; the pane closes`)
-      return this.closePaneNow(plugin, id)
+      return this.closePaneNow(plugin, id, 'person')
     }
     return closed
   }
@@ -762,8 +766,16 @@ export abstract class ModUiSurface extends ModEngineEvents {
     this.panes.setSeat(client, seat)
   }
 
-  protected closePaneNow(plugin: string, id: string): boolean {
-    const went = this.panes.close(plugin, id)
+  /** The person left a pane's whole window (`full` false) or gave it that
+   *  seat again (`full` true), on a surface that seats it so. True when the
+   *  seat changed. */
+  setPaneFull(plugin: string, id: string, full: boolean): boolean {
+    if (this.disposed) return false
+    return full ? this.panes.enterFull(plugin, id) : this.panes.leaveFull(plugin, id)
+  }
+
+  protected closePaneNow(plugin: string, id: string, origin: ModPaneCloseOrigin = 'plugin', value?: unknown): boolean {
+    const went = this.panes.close(plugin, id, origin, value)
     if (went) for (const key of this.keysOfSite('Pane', id)) this.forgetDrawing(key, plugin)
     return went
   }

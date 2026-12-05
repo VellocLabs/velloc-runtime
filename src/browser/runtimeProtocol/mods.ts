@@ -31,6 +31,9 @@ export const MODS_ACTION_SCOPES = {
   closePane: 'control',
   /** The person shows one of a session's panes (its tab). */
   showPane: 'control',
+  /** The person leaves a pane's whole window, or gives it that seat again
+   *  (`placement: 'full'`). The page's own layout — `control`. */
+  paneFull: 'control',
   /** Where this page draws a session's panes — inline, or docked in a Right
    *  Panel shown or hidden: what places a mod's
    *  unasked open and what `$.ui.panes()` reports shown. The page's own
@@ -340,6 +343,12 @@ export type ModsUiPane = {
   /** Painted under the body while shown: a theme key, a raw color or
    *  `transparent`. */
   backgroundColor?: string
+  /** Its latest open asked for the whole window (`placement: 'full'`): a
+   *  page offers the person that seat again after they leave it. */
+  wantsFull?: true
+  /** Seated in the whole window now: a page draws it over the session's
+   *  area until the person leaves it (`mods.paneFull`). */
+  isFull?: true
 }
 
 /** One row a plugin placed in the transcript (`$.ui.place`), in placing
@@ -399,6 +408,9 @@ export type ModsUiState = {
   /** The questions mods asked that wait for the person (`$.ui.ask`); absent
    *  when none, and from an older runtime. */
   asks?: ModsUiAsk[]
+  /** The bar's one line now (`$.ui.toast` with `place: 'bar'`), drawn with
+   *  no plugin name; absent when none waits. */
+  bar?: { text: string }
   /** The agent view a mod last asked for (`$.ui.view`): the page acts on a
    *  `seq` it has not seen; `agentId` absent goes back. Absent before any call. */
   view?: ModsAgentView
@@ -570,6 +582,10 @@ export type ModsUiInputResult = { ok: true } | { ok: false; reason: string }
 export type ModsUiPointerPayload = { sessionId: string; x: number; y: number }
 
 export type ModsPanePayload = { sessionId: string; plugin: string; id: string }
+
+/** `mods.paneFull`: the person left the pane's whole window (`full` false)
+ *  or gave it that seat again (`full` true). */
+export type ModsPaneFullPayload = ModsPanePayload & { full: boolean }
 
 /** `mods.seat`: where this page draws `sessionId`'s panes. `none`: it does
  *  not draw that session (any more). `dock-visible` names the pane whose tab
@@ -923,7 +939,9 @@ export function isModsUiPane(value: unknown): value is ModsUiPane {
     (value.openSeq === undefined || typeof value.openSeq === 'number') &&
     (value.rows === undefined || typeof value.rows === 'number') &&
     (value.columns === undefined || typeof value.columns === 'number') &&
-    (value.backgroundColor === undefined || typeof value.backgroundColor === 'string')
+    (value.backgroundColor === undefined || typeof value.backgroundColor === 'string') &&
+    (value.wantsFull === undefined || value.wantsFull === true) &&
+    (value.isFull === undefined || value.isFull === true)
   )
 }
 
@@ -975,6 +993,7 @@ export function isModsUiState(value: unknown): value is ModsUiState {
         (value.turnNote.by === undefined ||
           (Array.isArray(value.turnNote.by) && value.turnNote.by.every((b: unknown) => typeof b === 'string'))))) &&
     (value.asks === undefined || (Array.isArray(value.asks) && value.asks.every(isModsUiAsk))) &&
+    (value.bar === undefined || (isRecord(value.bar) && typeof value.bar.text === 'string')) &&
     (value.view === undefined || isModsAgentView(value.view)) &&
     (value.devModsAsk === undefined || isModsDevModsAsk(value.devModsAsk)) &&
     (value.devModsOn === undefined || isModsDevModsAsk(value.devModsOn)) &&
@@ -1133,6 +1152,10 @@ export function isModsPanePayload(value: unknown): value is ModsPanePayload {
     typeof value.id === 'string' &&
     value.id !== ''
   )
+}
+
+export function isModsPaneFullPayload(value: unknown): value is ModsPaneFullPayload {
+  return isModsPanePayload(value) && typeof (value as { full?: unknown }).full === 'boolean'
 }
 
 export function isModToastPayload(value: unknown): value is ModToastPayload {
