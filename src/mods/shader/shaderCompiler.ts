@@ -247,7 +247,8 @@ export class ShaderCompiler {
         let val: Val = args[i] ?? { k: 'undefined' }
         if (val.k === 'undefined' && param.initializer) val = this.expression(param.initializer, scope)
         if (param.dotDotDotToken) this.fail('a rest parameter is refused', param)
-        this.bindPattern(param.name, val, scope, true)
+        const written = !this.ts.isIdentifier(param.name) || (def.node.body !== undefined && this.assignedIn(def.node.body, param.name.text))
+        this.bindPattern(param.name, val, scope, written)
       })
       const body = def.node.body
       if (!body) this.fail('a function has no body', def.node)
