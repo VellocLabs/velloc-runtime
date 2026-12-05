@@ -90,6 +90,8 @@ export type ToolCallContext = {
     /** The memory settings snapshot taken at boot; the toggles can change
      *  live, the directory only for the next session. */
     memorySettings?: ResolvedMemorySettings
+    /** An app session's plugin folder, absolute (F-40). */
+    appPluginDir?: string
     /** This runtime's config object, used as its identity. One worker realm
      *  hosts several runtimes, so per-runtime services look their state up
      *  by this reference instead of a module-level slot. */

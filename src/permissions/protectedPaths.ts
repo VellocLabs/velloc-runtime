@@ -26,6 +26,8 @@ export type PathGuardContext = {
   hasExplicitAllowRule?: boolean
   /** The session's auto-memory directory; writes inside it are always fine. */
   memoryDir?: string
+  /** An app session's plugin folder; writes inside it are always fine (F-40). */
+  appPluginDir?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -158,6 +160,7 @@ export function evaluateWriteTarget(
   const resolved = resolveRuntimePath(ctx.cwd, raw)
 
   if (ctx.memoryDir && isWithin(ctx.memoryDir, resolved)) return null
+  if (ctx.appPluginDir && isWithin(ctx.appPluginDir, resolved)) return null
 
   const windowsHost = hostLooksWindows()
   if (hasAliasingShape(raw, windowsHost) || hasAliasingShape(resolved, windowsHost)) {

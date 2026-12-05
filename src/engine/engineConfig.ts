@@ -115,6 +115,8 @@ export type ConversationEngineConfig = {
   /** The memory settings in force. The on/off switches can change while the
    *  session runs (`applyMemorySettings`); the directory cannot. */
   memorySettings?: ResolvedMemorySettings
+  /** An app session's plugin folder, absolute: its file tools read and write there without asking (F-40). */
+  appPluginDir?: string
   tools: ToolContractList
   commands: RuntimeCommandList
   mcpClients: ServerLink[]

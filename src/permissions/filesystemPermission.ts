@@ -74,6 +74,8 @@ export type FilePermissionContext = {
   askRuleBook?: Record<string, string[]>
   /** Memory dir carve-out (agent's own state). */
   memoryDir?: string
+  /** An app session's plugin folder: read and written without asking (F-40). */
+  appPluginDir?: string
   /** Plan file carve-out (the sole writable path in plan mode). */
   planFilePath?: string
   /** Config home dir (`~/.velloc`) — for internal path carve-outs. */
@@ -220,6 +222,12 @@ function isPlanFile(filePath: string, ctx: FilePermissionContext): boolean {
   return resolved.replace(/\\/g, '/').toLowerCase() === planResolved.replace(/\\/g, '/').toLowerCase()
 }
 
+/** Whether `filePath` is inside the open app's own plugin folder. */
+function isAppPluginPath(filePath: string, ctx: FilePermissionContext): boolean {
+  if (!ctx.appPluginDir) return false
+  return underDir(resolveRuntimePath(ctx.cwd, filePath), ctx.appPluginDir)
+}
+
 /** Whether `filePath` is inside the memory dir (agent's own state). */
 function isMemoryPath(filePath: string, ctx: FilePermissionContext): boolean {
   if (!ctx.memoryDir) return false
@@ -332,6 +340,7 @@ export function isReadableInternalPath(filePath: string, ctx: FilePermissionCont
   if (
     isPlanFile(filePath, ctx) ||
     isMemoryPath(filePath, ctx) ||
+    isAppPluginPath(filePath, ctx) ||
     inFreeWriteDir(filePath, ctx) ||
     isTaskWorkspacePath(filePath, ctx)
   ) {
@@ -448,6 +457,7 @@ export function isInternalWritePath(filePath: string, ctx: FilePermissionContext
   return (
     isPlanFile(filePath, ctx) ||
     isMemoryPath(filePath, ctx) ||
+    isAppPluginPath(filePath, ctx) ||
     inFreeWriteDir(filePath, ctx) ||
     isTaskWorkspacePath(filePath, ctx) ||
     isVellocInternalStateForWrite(filePath, ctx)

@@ -179,6 +179,7 @@ export function buildFilePermissionContext(
     denyRuleBook: ruleSet.denyRuleBook as Record<string, string[]>,
     askRuleBook: ruleSet.askRuleBook as Record<string, string[]>,
     memoryDir: memoryDirOf(callContext),
+    appPluginDir: callContext.options.appPluginDir,
     planFilePath: planDocPath(callContext),
     freeWriteDir: getScratchpadDirForContext(callContext),
     fs: fsForContext(callContext),
@@ -215,6 +216,7 @@ export function filePathSafetyAsk(
     extraWorkspaceRoots: ruleSet.extraWorkspaceRoots,
     hasExplicitAllowRule,
     memoryDir: memoryDirOf(callContext),
+    appPluginDir: callContext.options.appPluginDir,
   })
   if (!fsSafety) return null
   const target = extractFilePath(rawInput) ?? ''

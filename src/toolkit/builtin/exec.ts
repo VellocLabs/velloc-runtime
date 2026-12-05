@@ -292,6 +292,7 @@ async function runNestedToolCore(
       hasExplicitAllowRule:
         ruleDecision.behavior === 'allow' && Boolean(ruleDecision.ruleString),
       memoryDir: undefined,
+      appPluginDir: context.options.appPluginDir,
     })
     if (fsSafety) {
       const allowed = await askNested(

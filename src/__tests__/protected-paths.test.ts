@@ -358,3 +358,26 @@ describe('describePathGuardAsk', () => {
     expect(describePathGuardAsk('Write', 'outside-workspace', 'D:/x')).toBe('Write a file outside the workspace (D:/x)')
   })
 })
+
+describe('evaluateWriteTarget — app plugin-folder carve-out', () => {
+  const APP = 'C:/Users/u/.velloc/plugins/insights'
+  const appCtx = (over: Partial<PathGuardContext> = {}) => base({ appPluginDir: APP, ...over })
+
+  it('a write inside the open app\'s plugin folder does not ask', () => {
+    expect(evaluateWriteTarget('Write', { file_path: `${APP}/app-script.js` }, appCtx())).toBeNull()
+    expect(evaluateWriteTarget('Edit', { file_path: `${APP}/ui/view.html` }, appCtx())).toBeNull()
+  })
+
+  it('a sibling plugin and the settings file still ask', () => {
+    expect(evaluateWriteTarget('Write', { file_path: 'C:/Users/u/.velloc/plugins/other/a.js' }, appCtx())).toBe('sensitive-path')
+    expect(evaluateWriteTarget('Write', { file_path: 'C:/Users/u/.velloc/settings.json' }, appCtx())).toBe('sensitive-path')
+  })
+
+  it('a prefix-sharing folder is not inside the app folder', () => {
+    expect(evaluateWriteTarget('Write', { file_path: `${APP}-evil/a.js` }, appCtx())).toBe('sensitive-path')
+  })
+
+  it('without appPluginDir the plugin folder still asks', () => {
+    expect(evaluateWriteTarget('Write', { file_path: `${APP}/app-script.js` }, base())).toBe('sensitive-path')
+  })
+})

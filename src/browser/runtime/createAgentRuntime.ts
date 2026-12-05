@@ -1279,6 +1279,7 @@ ${teammateAddendum}`
     // `<configHome>/projects/<slug>/memory/`, not inside the user's repo.
     homeDir,
     memorySettings: resolvedMemory,
+    ...(appSession?.root ? { appPluginDir: appSession.root } : {}),
     tools: coreState.tools,
     commands: coreState.options.commands ?? [],
     mcpClients: (coreState.options.mcpClients ?? []) as [],

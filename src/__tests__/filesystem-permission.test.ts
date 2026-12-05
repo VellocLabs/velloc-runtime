@@ -608,3 +608,26 @@ describe('write safety: sandbox detection and NTFS data streams', () => {
     expect(r.behavior).toBe('allow')
   })
 })
+
+describe('app plugin-folder carve-out', () => {
+  const APP = 'D:/home/.velloc/plugins/insights'
+
+  it('reads and writes inside the open app\'s plugin folder are allowed', async () => {
+    const ctx = base({ appPluginDir: APP })
+    expect((await vetFileWrite('Write', { file_path: `${APP}/app-script.js` }, ctx)).behavior).toBe('allow')
+    expect((await vetFileRead('Read', { file_path: `${APP}/app-script.js` }, ctx)).behavior).toBe('allow')
+  })
+
+  it('a sibling plugin still asks, and so does the folder without the setting', async () => {
+    expect((await vetFileWrite('Write', { file_path: 'D:/home/.velloc/plugins/other/a.js' }, base({ appPluginDir: APP }))).behavior).toBe('ask')
+    expect((await vetFileWrite('Write', { file_path: `${APP}/app-script.js` }, base())).behavior).toBe('ask')
+  })
+
+  it('a deny rule still wins inside the app folder', async () => {
+    const result = await vetFileWrite('Write', { file_path: `${APP}/app-script.js` }, base({
+      appPluginDir: APP,
+      ruleLists: { allow: [], deny: [`Write(${APP}/**)`], ask: [] },
+    }))
+    expect(result.behavior).toBe('deny')
+  })
+})
