@@ -442,7 +442,6 @@ export class ShaderCompiler {
     this.emit('}')
   }
 
-  /** A loop written by `body`; a return inside it leaves the function too. */
   /** Writes `write` as `turns` turns inside the loops already open; refused
    *  when the turns of all of them, multiplied, pass the budget. */
   private turning(turns: number, node: TS.Node, write: () => void): void {
@@ -458,6 +457,7 @@ export class ShaderCompiler {
     }
   }
 
+  /** A loop written by `write`; a return inside it leaves the function too. */
   private loop(ctx: LoopCtx, write: () => void): void {
     const fn = this.fnStack[this.fnStack.length - 1]
     const before = fn?.returns ?? 0
