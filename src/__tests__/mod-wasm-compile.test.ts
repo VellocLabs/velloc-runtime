@@ -402,7 +402,7 @@ describe('$.wasm.compile through the runtime', () => {
     await settle()
     disk.files[file] = SUB
     times[file] = 2
-    expect((await runtime.afterTurn()).reloaded).toEqual(['calc'])
+    expect((await runtime.afterTurn()).reloaded).toEqual(['/plugins/calc/hooks/register.js'])
     await runtime.promptSubmit('go')
     expect(logged('calc')).toEqual([{ sum: -2 }])
     expect(runtime.status()[0]?.wasm?.[0]?.file?.sha256).toBe(sha256(SUB))
@@ -419,7 +419,7 @@ describe('$.wasm.compile through the runtime', () => {
     expect(runtime.status()[0]?.state).toBe('refused')
     delete sizes[file]
     times[file] = 2
-    expect((await runtime.afterTurn()).reloaded).toEqual(['calc'])
+    expect((await runtime.afterTurn()).reloaded).toEqual(['/plugins/calc/hooks/register.js'])
     await runtime.promptSubmit('go')
     expect(logged('calc')).toEqual([{ sum: 42 }])
   })
