@@ -20,7 +20,7 @@ const SCRATCHPAD_DIR_NAME = 'scratchpad'
 const TEMP_ROOT_DIR_NAME = 'velloc'
 /** Parent of a session's scratchpad folder under that root. */
 const TEMP_SESSION_DIR_NAME = 's'
-/** Pre-temp scratch directory name, under the session's own storage dir. */
+/** Scratch directory under the session's own storage dir, the fallback location. */
 const LEGACY_SCRATCHPAD_DIR_NAME = 'scratch'
 /** Per-session sidecar holding the Skills-tab invocation event log
  *  (`SkillInvocationEvent[]`), so the loaded/failed history survives
@@ -173,8 +173,8 @@ export function getTempScratchpadDirectoryPath(
 }
 
 /**
- * Where a session's scratchpad lived before it moved under the temp directory
- * (`<sessionDir>/scratch/`). Used only when the host names no temp directory.
+ * The fallback scratchpad directory (`<sessionDir>/scratch/`), used only when
+ * the host names no temp directory.
  */
 export function getLegacyScratchpadDirectoryPath(
   basePath: string,
