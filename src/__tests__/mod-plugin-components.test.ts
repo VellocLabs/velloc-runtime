@@ -278,7 +278,7 @@ describe('the rules', () => {
     expect(rowNameProblem('notes.recap', 'notes')).toBeNull()
     expect(rowNameProblem('notes.Recap', 'notes')).toMatch(/lowercase letter/)
     expect(rowNameProblem('notes.constructor', 'notes')).toMatch(/every object has/)
-    expect(rowNameProblem('notes.' + 'a'.repeat(64), 'notes')).toMatch(/lowercase letter/)
+    expect(rowNameProblem('notes.' + 'a'.repeat(65), 'notes')).toMatch(/lowercase letter/)
     expect(rowDataProblem({ a: [1, 'x', null, true] })).toBeNull()
     expect(rowDataProblem({ f: Infinity })).toMatch(/not finite/)
     expect(rowDataProblem(new Date())).toMatch(/plain JSON/)

@@ -20,7 +20,6 @@ const RAISED_ELSEWHERE: Record<string, string> = {
   'session.start': 'the extension runtime, as each module loads',
   'plugin.register': 'the extension runtime, a module about to join',
   'engine.create': 'the extension runtime, the fold that builds `$`',
-  'ui.render': 'the drawing sites (mods/modRender.ts)',
   'ui.press': 'the drawing sites',
   'ui.input': 'the drawing sites',
   'ui.select': 'the drawing sites',
