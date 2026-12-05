@@ -21,6 +21,7 @@ import {
   isAbsoluteRuntimePath,
   joinRuntimePath,
   normalizeRuntimePath,
+  pathCompareKey,
   relativeRuntimePath,
 } from '../utils/runtimePaths'
 
@@ -87,6 +88,19 @@ export async function sha256Hex(bytes: Uint8Array): Promise<string> {
   return hex
 }
 
+/** The files `uses`' literals name inside the plugin, absolute, each once:
+ *  what the dev loop watches, whether or not admission takes them. */
+export function wasmCandidatePaths(uses: readonly ModWasmUse[], root: string): string[] {
+  const paths: string[] = []
+  for (const use of uses) {
+    const literal = use.path
+    if (literal === undefined || literal === '' || isAbsoluteRuntimePath(literal) || literal.includes('\\')) continue
+    const absolute = normalizeRuntimePath(joinRuntimePath(dirnameRuntimePath(use.file), literal))
+    if (insideOf(root, absolute) !== undefined && !paths.includes(absolute)) paths.push(absolute)
+  }
+  return paths
+}
+
 const MIB = 1024 * 1024
 const sizeText = (bytes: number): string => `${(bytes / MIB).toFixed(1)} MiB`
 
@@ -135,12 +149,12 @@ export async function admitWasmSources(input: {
     if (path === undefined) refuse(use, `${spelled} is outside the plugin's folder`)
     const earlier = byLiteral.get(literal)
     if (earlier) {
-      if (earlier.absolute.toLowerCase() !== absolute.toLowerCase()) {
+      if (pathCompareKey(earlier.absolute) !== pathCompareKey(absolute)) {
         refuse(use, `${spelled} names ${path} here and ${earlier.path} elsewhere; spell each path so that it names one file`)
       }
       continue
     }
-    const known = byPath.get(absolute.toLowerCase())
+    const known = byPath.get(pathCompareKey(absolute))
     if (known) {
       byLiteral.set(literal, known)
       continue
@@ -174,7 +188,7 @@ export async function admitWasmSources(input: {
       absolute,
     }
     byLiteral.set(literal, file)
-    byPath.set(absolute.toLowerCase(), file)
+    byPath.set(pathCompareKey(absolute), file)
     rows.push({ module, file: { path: file.path, size: file.size, sha256: file.sha256, imports: file.imports, exports: file.exports } })
   }
   return { rows, byLiteral }

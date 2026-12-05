@@ -45,7 +45,8 @@ export type ModWorkerHostOptions = {
    *  `data:` module — the only kind of import the worker's CSP allows. */
   loadModule?: (source: string) => Promise<HooksModule>
   /** The worker's WebAssembly (`workerWasm.ts`): the worker entry passes the
-   *  API it took off the global. Defaults to the global's, left in place. */
+   *  API it took off the global. Absent: no module can be given WebAssembly
+   *  (a load that asks for it fails), and the global is not touched. */
   wasm?: WorkerWasm
 }
 
@@ -176,7 +177,7 @@ export function installModWorkerHost(
 ): void {
   installJsxGlobals()
   const loadModule = options.loadModule ?? importDataModule
-  const wasm = options.wasm ?? createWorkerWasm((globalThis as { WebAssembly?: typeof WebAssembly }).WebAssembly, globalThis)
+  const wasm = options.wasm ?? createWorkerWasm(undefined, globalThis)
   let generation = -1
   let plugin = ''
   /** `$.plugin`: `{ name, root, locale }`, frozen, from `mod.load`. */

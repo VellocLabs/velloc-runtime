@@ -267,7 +267,7 @@ export async function validateModFolder(folder: string, deps: ModValidateDeps): 
     modules.push(checked.module)
     for (const step of checked.module.engineCreate) for (const noun of step.adds) ownNouns.add(noun)
     for (const call of pluginNounCalls(checked.uses)) nounCalls.push({ ...call, module: path })
-    if (checked.uses.wasm && checked.uses.wasm.length > 0) {
+    if (kind === 'hooks' && checked.uses.wasm && checked.uses.wasm.length > 0) {
       try {
         const table = await admitWasmSources({ module: path, root, uses: checked.uses.wasm, fs: gatedWasmFs(deps) })
         wasm.push(...table.rows)
