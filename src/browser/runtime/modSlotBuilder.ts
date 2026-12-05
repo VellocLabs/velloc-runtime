@@ -107,7 +107,7 @@ export async function buildSlotModRuntime(
   const [
     { ModRuntime },
     { openInstance, KERNEL_SPAWN_ACK_TIMEOUT_MS },
-    { MOD_WORKER_KIND },
+    { MOD_WASM_WORKER_KIND, MOD_WORKER_KIND },
     { SANDBOX_READY_TIMEOUT_MS },
     { ModStateStore },
     { fileModStore },
@@ -213,15 +213,18 @@ export async function buildSlotModRuntime(
     // A mod is spawned while the session boots, when the spawner frame may
     // not have committed yet: the spawn waits on the control port for it,
     // so the acknowledgement is given the frame's own deadline on top.
-    openWorker: plugin =>
+    // A module admitted with a `$.wasm.compile` call: the frame whose policy
+    // lets WebAssembly compile, and the files it names read as bytes.
+    openWorker: (plugin, opts) =>
       openInstance({
-        kind: MOD_WORKER_KIND,
+        kind: opts?.wasm ? MOD_WASM_WORKER_KIND : MOD_WORKER_KIND,
         init: { plugin },
         label: `mod ${plugin}`,
         // DevTools lists it as `nexus-mod: <plugin>`.
         name: plugin,
         spawnAckTimeoutMs: SANDBOX_READY_TIMEOUT_MS + KERNEL_SPAWN_ACK_TIMEOUT_MS,
       }),
+    wasmFs: slot.installedFs,
     session: {
       id: () => slot.resolvedSessionId,
       cwd: () => slot.resolvedCwd,

@@ -227,6 +227,8 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   'prompt.fill',
   'prompt.suggest',
   'prompt.paint',
+  // `$.wasm.compile`: the bytes about to compile (modWasm.ts)
+  'wasm.compile',
   // `$.telemetry`: checked, never sent
   'telemetry.log',
   'telemetry.mark',

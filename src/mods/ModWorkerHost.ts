@@ -32,6 +32,7 @@ import { createWorkerUiNoun } from './workerUiNoun'
 import { makeInteractHandle, makeProviderNoun } from './provider/nouns/workerProviderNoun'
 import { APP_STATE_TEXT_METHOD, makeWorkerAppState } from './app/workerAppNoun'
 import { MOD_MODULE_SOURCE_URL, moduleFramesOf, type ModFrame } from './modLineMap'
+import { createWorkerWasm, type WorkerWasm } from './workerWasm'
 
 /** What a hooks module exports — `register`, and nothing the loader reads
  *  besides. Its return is dropped, a promise awaited. */
@@ -43,6 +44,10 @@ export type ModWorkerHostOptions = {
   /** Turn the module's text into the module. Defaults to importing it as a
    *  `data:` module — the only kind of import the worker's CSP allows. */
   loadModule?: (source: string) => Promise<HooksModule>
+  /** The worker's WebAssembly (`workerWasm.ts`): the worker entry passes the
+   *  API it took off the global. Absent: no module can be given WebAssembly
+   *  (a load that asks for it fails), and the global is not touched. */
+  wasm?: WorkerWasm
 }
 
 type HookFunction = (dollar: unknown, e: unknown, next: unknown) => unknown
@@ -172,6 +177,7 @@ export function installModWorkerHost(
 ): void {
   installJsxGlobals()
   const loadModule = options.loadModule ?? importDataModule
+  const wasm = options.wasm ?? createWorkerWasm(undefined, globalThis)
   let generation = -1
   let plugin = ''
   /** `$.plugin`: `{ name, root, locale }`, frozen, from `mod.load`. */
@@ -785,6 +791,10 @@ export function installModWorkerHost(
                     ? makeAgent(invocation)
                   : noun === 'command' || noun === 'tool'
                     ? makeRegistrar(invocation, noun)
+                  : noun === 'wasm'
+                    ? Object.freeze({
+                        compile: (source: unknown) => wasm.compile(source, args => callRuntime(invocation, 'wasm', 'compile', args)),
+                      })
                   : noun === 'app'
                     ? appState.noun((method, args) => callRuntime(invocation, 'app', method, args))
                     : new Proxy(Object.freeze({}), {
@@ -1266,6 +1276,9 @@ export function installModWorkerHost(
       })
     }
     try {
+      // Before the module's first line: the restricted API is there only for
+      // a module admitted with a `$.wasm.compile` call.
+      if (msg.wasm === true) wasm.enable()
       const module = await loadModule(msg.source)
       if (!module || typeof module.register !== 'function') {
         throw new Error('the hooks module does not export register(on, options)')

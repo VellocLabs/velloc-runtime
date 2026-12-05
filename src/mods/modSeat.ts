@@ -7,6 +7,7 @@ import type { ModModuleRef, ModWorkerHandle } from './modRuntimeContract'
 import type { ModInstance } from './ModInstance'
 import type { ModUses } from './modScan'
 import type { ModLineMap } from './modLineMap'
+import type { ModWasmTable } from './modWasm'
 
 export type Loaded = { instance: ModInstance; worker: ModWorkerHandle }
 
@@ -45,10 +46,29 @@ export type Seat = {
   /** What the module uses: the scan's calls / env / state, the
    *  registrations' events. */
   uses?: ModUses
+  /** The `.wasm` files the loaded generation was admitted with
+   *  (`modWasm.ts`); absent when it names none. */
+  wasm?: ModWasmTable
+  /** The table of the generation loading now: its calls (`register`
+   *  included) read it first; it becomes `wasm` when that generation joins. */
+  wasmNext?: ModWasmTable
+  /** The `.wasm` files the module's literals name inside the plugin, and
+   *  their modification times as of the last load, refused or not: a change
+   *  reloads the module. */
+  wasmFiles?: readonly string[]
+  wasmTimes?: Map<string, number | undefined>
   /** Hooks by name on a namespace no engine event is under (`voice.say`),
    *  admitted at the whole-set load on the chance a plugin's `engine.create`
    *  step adds the noun — held to the fold's table once it ran. */
   tentative?: string[]
+}
+
+/** The files the dev loop watches for the seat: the build's, then the
+ *  `.wasm` files it was admitted with. */
+export function watchedFilesOf(seat: Seat): string[] {
+  const files = [...(seat.files ?? [seat.ref.path])]
+  for (const file of seat.wasmFiles ?? []) if (!files.includes(file)) files.push(file)
+  return files
 }
 
 /** `<root>/hooks/register.js` → `<root>`: the plugin directory a module's

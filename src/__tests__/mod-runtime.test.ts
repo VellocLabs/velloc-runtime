@@ -509,6 +509,7 @@ describe('ModRuntime — $', () => {
       'ui.status',
       'ui.toast',
       'ui.view',
+      'wasm.compile',
     ])
   })
 })

@@ -41,6 +41,8 @@ import type { AbovePromptListRenderProps } from './bandArrangement'
 import type { PlacedRenderProps } from './modPlaces'
 import type { BackdropRenderProps, UiPointerInput } from './modTheme'
 import type { UnderlayListRenderProps, UnderlayRenderProps } from './underlayLayers'
+import type { ModBytes } from './modBytes'
+import type { WasmCompileInput } from './modWasm'
 import type { CommandRowRenderProps, ContextMenuRenderProps, PlaceholderRenderProps } from './modSurfaceSites'
 
 /** One event's `e` and the value its hooks return (`unknown`: not declared). */
@@ -76,6 +78,7 @@ export type ModEventShapes = {
   'turn.continue': Shape<TurnContinueInput>
   'turn.recover': Shape<TurnRecoverInput, TurnRecoverDecision>
   'turn.step': Shape<TurnStepInput, TurnStepResult>
+  'wasm.compile': Shape<WasmCompileInput, ModBytes>
 }
 
 /** `ui.render`'s props, per drawing site (`RENDER_SITES`). */
