@@ -254,7 +254,7 @@ describe('providers start first', () => {
       'voice/hooks/register.js': `
         export function register(on) {
           on('engine.create', async ($, e, next) => ({ ...(await next(e)), voice: { say: (t) => t } }))
-          on('prompt.submit', async ($, e, next) => { await $.store.put('y'); return next(e) })
+          on('prompt.submit', async ($, e, next) => { await $.vault.put('y'); return next(e) })
           on('session.start', async ($, e, next) => {
             const answer = await next(e)
             await new Promise(r => setTimeout(r, 30))
@@ -263,9 +263,9 @@ describe('providers start first', () => {
           })
         }
       `,
-      'store/hooks/register.js': `
+      'vault/hooks/register.js': `
         export function register(on) {
-          on('engine.create', async ($, e, next) => ({ ...(await next(e)), store: { put: (t) => t } }))
+          on('engine.create', async ($, e, next) => ({ ...(await next(e)), vault: { put: (t) => t } }))
           on('session.start', async ($, e, next) => {
             await new Promise(r => setTimeout(r, 30))
             await $.ui.log('start')
@@ -275,7 +275,7 @@ describe('providers start first', () => {
       `,
     })
     await runtime.ready
-    expect(reports).toEqual(['store: start', 'voice: start', 'app: start'])
+    expect(reports).toEqual(['vault: start', 'voice: start', 'app: start'])
   })
 })
 
