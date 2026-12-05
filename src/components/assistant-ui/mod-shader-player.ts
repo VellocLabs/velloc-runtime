@@ -21,8 +21,6 @@ export type ShaderStop = "unsupported" | "compile" | "lost" | "flash" | "slow";
 
 /** The grid the flash guard samples, in cells. */
 const FLASH_GRID = { cols: 48, rows: 30 } as const;
-/** How often the flash guard samples a moving picture, in seconds. */
-const FLASH_SAMPLE_SECONDS = 1 / 15;
 /** How long a flashing picture stays frozen before its Svg shows, in ms. */
 const FLASH_FREEZE_MS = 500;
 /** How fast values ease to what they were set to, in seconds. */
@@ -97,7 +95,6 @@ export class ShaderPlayer {
   private frame = 0;
   private fresh = true;
   private dirty = true;
-  private lastSample = -1;
   private slow: boolean[] = [];
   private freezeTimer: ReturnType<typeof setTimeout> | undefined;
   private guard: FlashGuard | undefined;
@@ -121,11 +118,15 @@ export class ShaderPlayer {
       failIfMajorPerformanceCaveat: true,
     });
     if (!gl) return "unsupported";
-    const needsFloat = form.buffers.some((b) => b.float !== undefined);
-    if (needsFloat && !gl.getExtension("EXT_color_buffer_float")) return "unsupported";
+    const release = () => gl.getExtension("WEBGL_lose_context")?.loseContext();
+    if (form.buffers.some((b) => b.float !== undefined) && !gl.getExtension("EXT_color_buffer_float")) {
+      release();
+      return "unsupported";
+    }
     try {
       return new ShaderPlayer(canvas, gl, form, options);
     } catch (error) {
+      release();
       return error instanceof ShaderPlayError ? error.reason : "compile";
     }
   }
@@ -387,15 +388,13 @@ export class ShaderPlayer {
     }
     this.draw(dt);
     this.dirty = false;
-    // Every drawn frame counts, a change of values as much as the clock.
+    // Every drawn frame is sampled: a shader that flips with each frame would
+    // hide from a slower sampler, which keeps phase with the frame rate.
     const seconds = ms / 1000;
-    if (this.lastSample < 0 || seconds - this.lastSample >= FLASH_SAMPLE_SECONDS) {
-      this.lastSample = seconds;
-      if (this.sampleFlashes(seconds)) {
-        this.frozen = true;
-        this.freezeTimer = setTimeout(() => this.stop("flash"), FLASH_FREEZE_MS);
-        return;
-      }
+    if (this.sampleFlashes(seconds)) {
+      this.frozen = true;
+      this.freezeTimer = setTimeout(() => this.stop("flash"), FLASH_FREEZE_MS);
+      return;
     }
     if (this.form.moves || this.isEasing() || this.dirty) this.schedule();
   }

@@ -1,6 +1,6 @@
 /**
  * The flash guard of a theme shader (F-25). The page samples the drawn
- * picture into a coarse grid of cells a few times a second and feeds each
+ * picture into a coarse grid of cells on every frame it draws and feeds each
  * cell's color here. A cell flashes when its lightness, or its color, swings
  * back and forth more than three times a second; the shader is too much when
  * the flashing cells inside any 340 by 256 point window add up to a patch of

@@ -36,6 +36,20 @@ function step(value: number): number {
 }
 
 /**
+ * Whether what `target` is on is the bare backdrop: neither a control nor a
+ * fill nor the words it holds, all the way up to `carrier`. `ui.pointer`'s
+ * test and a Shader pointer's `over`.
+ */
+export function overBareBackdrop(target: EventTarget | null, carrier: HTMLElement): boolean {
+  if (!(target instanceof HTMLElement) || !carrier.contains(target)) return false;
+  if (target !== carrier && holdsWords(target)) return false;
+  for (let element: HTMLElement | null = target; element && element !== carrier; element = element.parentElement) {
+    if (covers(element)) return false;
+  }
+  return true;
+}
+
+/**
  * Where on `backdrop` a click landed, from its left and top edge (0) to its
  * right and bottom (1); undefined when the click is not one on the bare
  * backdrop. `carrier` is the element the backdrop lies behind. A click counts
@@ -50,12 +64,8 @@ export function backdropClickPlace(
 ): { x: number; y: number } | undefined {
   if (event.button !== 0 || event.defaultPrevented) return undefined;
   const target = event.target;
-  if (!(target instanceof HTMLElement) || !carrier.contains(target)) return undefined;
   if (typeof window.getSelection === "function" && window.getSelection()?.isCollapsed === false) return undefined;
-  if (target !== carrier && holdsWords(target)) return undefined;
-  for (let element: HTMLElement | null = target; element && element !== carrier; element = element.parentElement) {
-    if (covers(element)) return undefined;
-  }
+  if (!overBareBackdrop(target, carrier)) return undefined;
   const box = backdrop.getBoundingClientRect();
   if (!(box.width > 0) || !(box.height > 0)) return undefined;
   const x = (event.clientX - box.left) / box.width;

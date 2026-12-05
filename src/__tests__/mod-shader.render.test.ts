@@ -130,6 +130,15 @@ describe('the Shader on the page', () => {
     expect(getContext.mock.calls.filter(([kind]) => kind === 'webgl2')).toHaveLength(1)
   })
 
+  it('a shader that will not compile uses no context: the one it took is released', async () => {
+    const loseContext = vi.fn()
+    const gl = fakeGl({ compiles: false, calls: { getExtension: () => ({ loseContext }) } })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => gl as never)
+    shown({ program: FORM, isReducedMotion: false })
+    await waitFor(() => expect(screen.getByTestId('mod-shader').dataset.modShaderReason).toBe('compile'))
+    await waitFor(() => expect(loseContext).toHaveBeenCalledTimes(1))
+  })
+
   it('plays over the Svg while it compiles', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => fakeGl() as never)
     shown({ program: FORM, isReducedMotion: false })
@@ -176,6 +185,45 @@ describe('the player', () => {
     vi.advanceTimersByTime(600)
     expect(stops).toEqual(['flash'])
     expect(player.isStopped).toBe(true)
+  })
+
+  it('a shader that flips with every drawn frame is stopped, not hidden from the sampler', () => {
+    vi.useFakeTimers()
+    // The colour follows the drawn frame, not the sample: at 30 fps two frames
+    // of one colour, and a sampler slower than the frame rate keeps phase with
+    // it and sees one colour all along.
+    let pictureViewports = 0
+    const gl = fakeGl({
+      calls: {
+        viewport: (_x: number, _y: number, width: number) => {
+          if (width === 800) pictureViewports += 1
+        },
+        readPixels: (_x: number, _y: number, _w: number, _h: number, _f: number, _t: number, out: Uint8Array) => {
+          out.fill(Math.floor(pictureViewports / 2) % 2 === 0 ? 0 : 255)
+        },
+      },
+    })
+    const { stops, frames, run } = driven(gl)
+    // 34 ms steps: a 15 Hz sampler then lands on every second drawn frame.
+    run(90, 34)
+    expect(frames).toHaveLength(0)
+    vi.advanceTimersByTime(600)
+    expect(stops).toEqual(['flash'])
+  })
+
+  it('a float buffer the GPU cannot draw into releases the context it took', () => {
+    const loseContext = vi.fn()
+    const gl = fakeGl({
+      calls: { getExtension: (name: string) => (name === 'WEBGL_lose_context' ? { loseContext } : null) },
+    })
+    const canvas = document.createElement('canvas')
+    vi.spyOn(canvas, 'getContext').mockImplementation(() => gl as never)
+    const form: ShaderProgramForm = {
+      ...FORM,
+      buffers: [{ id: 0, name: '', float: 16, filter: 'linear', wrap: 'clamp', repeat: 1, once: false }],
+    }
+    expect(ShaderPlayer.create(canvas, form, { onStop: () => {} })).toBe('unsupported')
+    expect(loseContext).toHaveBeenCalledTimes(1)
   })
 
   it('a shader that changes slowly keeps playing', () => {

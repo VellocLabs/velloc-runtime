@@ -41,7 +41,7 @@ function refusalOf(source: string): ShaderCompileError {
   throw new Error('the file was not refused')
 }
 
-const body = (code: string) => `import { picture, shader, vec4, values, shapes, table } from '${LANGUAGE}'
+const body = (code: string) => `import { buffer, first, picture, shader, turn, vec4, values, shapes, table } from '${LANGUAGE}'
 ${code}
 `
 
@@ -63,6 +63,21 @@ describe('the shader language', () => {
   it('a picture that reads neither the clock nor the pointers does not move', () => {
     const form = compile(body('export default shader({ passes: [picture(p => vec4(p.uv, 0, 1))] })'))
     expect(form.moves).toBe(false)
+  })
+
+  it('reading only first and turn does not move: both repeat the same in every frame', () => {
+    const form = compile(body('export default shader({ passes: [picture(p => vec4(turn, first ? 1 : 0, 0, 1))] })'))
+    expect(form.moves).toBe(false)
+  })
+
+  it('two buffers feeding each other move; a still chain into the picture does not', () => {
+    const cyclic = compile(body(`const a = buffer({}, p => b.sample(p.uv))
+const b = buffer({}, p => a.sample(p.uv))
+export default shader({ passes: [a, b, picture(p => a.sample(p.uv))] })`))
+    expect(cyclic.moves).toBe(true)
+    const still = compile(body(`const a = buffer({}, p => vec4(1))
+export default shader({ passes: [a, picture(p => a.sample(p.uv))] })`))
+    expect(still.moves).toBe(false)
   })
 
   it.each([
@@ -239,6 +254,16 @@ describe('a Shader through the runtime', () => {
     const drawn = await runtime.render(BACKDROP)
     expect(drawn.kind === 'tree' && drawn.shaderProgram).toBeFalsy()
     expect(reports.some(line => line.includes('hooks/sky.ts:2: while and do loops are refused'))).toBe(true)
+  })
+
+  it('a refused file is reported once, however often the backdrop is drawn', async () => {
+    const { runtime, reports } = world({
+      tide: { 'hooks/register.tsx': drawsShader('./sky.ts'), 'hooks/sky.ts': `import { picture } from '${LANGUAGE}'\nwhile (true) {}\n` },
+    })
+    await runtime.ready
+    await runtime.render(BACKDROP)
+    await runtime.render(BACKDROP)
+    expect(reports.filter(line => line.includes('plays nothing, its Svg shows'))).toHaveLength(1)
   })
 
   it('a Shader outside a Backdrop is refused, and the engine draws its own', async () => {

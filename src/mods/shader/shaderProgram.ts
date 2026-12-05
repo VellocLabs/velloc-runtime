@@ -28,8 +28,9 @@ import { GLSL_HELPERS, ShaderCompileError, asExpr, cast, describe, expr, type Va
 /** Names the language exports as types alone: importing one reads nothing. */
 const TYPE_EXPORTS = new Set(['Pixel', 'Spot', 'Pass', 'Scene', 'Buffer', 'Box', 'Pointer'])
 
-/** Uniforms a frame changes with nothing fed changing. */
-const MOVING = /\bu_(time|dt|frame|first|turn|pointerCount)\b|\bu_p[wi]\[/
+/** Uniforms a frame changes with nothing fed changing. `first` and `turn`
+ *  repeat the same in every frame, so they never make a form move. */
+const MOVING = /\bu_(time|dt|frame|pointerCount)\b|\bu_p[wi]\[/
 /** What a `once` buffer may not read. */
 const NOT_ONCE = /\bu_(time|dt|frame|turn|pointerCount|values)\b|\bu_p[wi]\[/
 
@@ -364,7 +365,23 @@ class ProgramReader {
         this.fail('a once buffer may not read time, frame, pointers, values or a buffer that moves', def.node)
       }
     }
-    const selfFeeding = bodies.some(({ id, body }) => id !== 'picture' && !this.buffers[id]!.once && new RegExp(`\\bu_buf${id}\\b`).test(body))
+    const readsOf = new Map<number, number[]>()
+    for (const { id, body } of bodies) {
+      if (id === 'picture') continue
+      readsOf.set(id, [...body.matchAll(/\bu_buf(\d+)\b/g)].map(m => Number(m[1])))
+    }
+    const settled = new Set<number>()
+    const walking = new Set<number>()
+    const feedsBack = (id: number): boolean => {
+      if (settled.has(id)) return false
+      if (walking.has(id)) return true
+      walking.add(id)
+      const back = (readsOf.get(id) ?? []).some(next => readsOf.has(next) && feedsBack(next))
+      walking.delete(id)
+      settled.add(id)
+      return back
+    }
+    const selfFeeding = [...readsOf.keys()].some(feedsBack)
     return {
       version: SHADER_FORM_VERSION,
       fps: shader.fps,

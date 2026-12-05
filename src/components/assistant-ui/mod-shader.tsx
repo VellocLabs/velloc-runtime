@@ -7,7 +7,7 @@
  */
 import * as React from "react";
 import { isShaderProgramForm, type ShaderProgramForm } from "@/mods/shader/shaderForm";
-import { backdropClickPlace } from "./mod-backdrop-pointer";
+import { backdropClickPlace, overBareBackdrop } from "./mod-backdrop-pointer";
 import { ShaderPlayer, type ShaderStop } from "./mod-shader-player";
 import { ModSvgStillContext, stillSvgOf, svgImageUrl } from "./mod-svg-image";
 
@@ -180,7 +180,7 @@ function ShaderCanvas({
     const seconds = () => performance.now() / 1000;
     const onMove = (event: PointerEvent) => {
       const place = placeOf(event);
-      if (place) player.current?.pointers.move(`p${event.pointerId}`, place.x, place.y, event.target !== carrier, seconds());
+      if (place) player.current?.pointers.move(`p${event.pointerId}`, place.x, place.y, !overBareBackdrop(event.target, carrier), seconds());
     };
     const onDown = (event: PointerEvent) => {
       const place = placeOf(event);
