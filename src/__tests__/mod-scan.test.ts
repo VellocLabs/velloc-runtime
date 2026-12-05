@@ -162,7 +162,7 @@ describe('scanModuleUses — calls on $', () => {
     expect(uses.state).toEqual({ reads: [{ plugin: 'p', key: 'count' }], writes: [{ plugin: 'p', key: 'count' }] })
   })
 
-  it('kept: the writes spelling lasts: "transcript" as a literal, through a const reference and update's fourth argument; engine keys by literal', async () => {
+  it("kept: the writes spelling lasts: \"transcript\" as a literal, through a const reference and update's fourth argument; engine keys by literal", async () => {
     const uses = await scan(`
       import { atom, update } from '${MOD_API_SPECIFIER}'
       const todos = { plugin: 'p', key: 'todos' } as const
