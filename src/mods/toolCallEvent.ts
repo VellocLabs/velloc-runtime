@@ -4,6 +4,7 @@
  * load the mod runtime.
  */
 
+import type { ToolOfferAnswer, ToolOfferInput } from './toolOfferEvent'
 import type { TurnRequestInput, TurnRequestRewrite } from './turnRequestEvent'
 import type { TurnContinueInput, TurnContinueSettlement } from './turnContinueEvent'
 import type { TurnRecoverDecision, TurnRecoverInput } from './turnRecoverEvent'
@@ -222,6 +223,12 @@ export type ToolCallMods = Partial<ClassicMods> & {
    *  filled in behind it. Optional. */
   hasToolDescribeHooks?(): boolean
   toolDescribe?(input: ToolDescribeInput, signal?: AbortSignal): Promise<string>
+  /** `tool.offer` over what one loop's model is shown of the pool, and
+   *  over each call it makes. `toolOfferGeneration` counts the asks again of
+   *  a loop's list (`$.ui.invalidate`). Optional. */
+  hasToolOfferHooks?(): boolean
+  toolOffer?(input: ToolOfferInput, signal?: AbortSignal): Promise<ToolOfferAnswer>
+  toolOfferGeneration?(agentId?: string): number
   hasCommandDescribeHooks?(): boolean
   commandDescriptions?(inputs: readonly CommandDescribeInput[]): Map<string, CommandDescription>
   /** `session.send` around the SendMessage tool, `session.receive` around a

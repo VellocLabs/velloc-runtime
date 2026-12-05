@@ -319,8 +319,9 @@ export type ModPaneHost = {
   /** "This plugin's own open panes." */
   list(plugin: string): ModPane[]
   /** `$.ui.invalidate('ui.render')`: the plugin's drawings are asked for
-   *  again. Another event's cached answers: nothing is cached here. */
-  invalidate(plugin: string, event: string): void
+   *  again. Another event's cached answers: nothing is cached here.
+   *  `loop.agentId` names the loop `tool.offer` asks under. */
+  invalidate(plugin: string, event: string, loop?: { agentId?: string }): void
 }
 
 /** What `$.command` needs. */

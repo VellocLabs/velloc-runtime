@@ -38,6 +38,7 @@ import {
   type TierModelCandidate,
 } from '../../engine/contextWindow'
 import { getModelTierPin } from '../../models/tierSettingsSnapshot'
+import { notOfferedNow } from '../run/toolOfferLists'
 import {
   openAgentCheckout,
   worktreeHasChanges,
@@ -579,6 +580,7 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
     let disallowTools: string[] | undefined
     let forkSeedMessages: Message[] | undefined
     let forkExactTools: boolean | undefined
+    let forkNotOffered: string[] | undefined
     if (route.kind === 'named') {
       const agent = route.agent
       systemPrompt = agent.systemPrompt
@@ -603,6 +605,7 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
       }
       forkSeedMessages = forkPrefix.forkSeedRows
       forkExactTools = true
+      forkNotOffered = [...notOfferedNow(context)]
       model = forkPrefix.toolUseContext.options.mainLoopModel
     }
     const resolvedAgentType =
@@ -667,6 +670,7 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
       onCleanup,
       forkSeedMessages,
       forkExactTools,
+      ...(forkNotOffered && forkNotOffered.length > 0 ? { forkNotOffered } : {}),
       routineOriginId: routineOriginIdOf(context.options),
     })
     // No session was created: release the worktree, and run inline when possible.

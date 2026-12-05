@@ -684,6 +684,17 @@ export function modsForAgentLoop(sessionId: string, agentId: string): AgentLoopM
     hasTurnStepHooks(): boolean {
       return findModSlot(sessionId)?.hasTurnStepHooks?.() === true
     },
+    // A child loop's tool list and calls are the slot's `tool.offer`.
+    hasToolOfferHooks(): boolean {
+      return findModSlot(sessionId)?.hasToolOfferHooks?.() === true
+    },
+    toolOffer(input, signal) {
+      const slot = findModSlot(sessionId)
+      return slot?.toolOffer ? slot.toolOffer(input, signal) : Promise.resolve({ isOffered: true, breakPromptCache: false })
+    },
+    toolOfferGeneration(loop) {
+      return findModSlot(sessionId)?.toolOfferGeneration?.(loop) ?? 0
+    },
     turnStep(e, core, signal) {
       return findModSlot(sessionId)?.turnStep?.(e, core, signal)
     },

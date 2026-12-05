@@ -281,6 +281,9 @@ export type AgentLoopParent = Pick<TurnExtensions, 'ready' | 'hasToolCallHooks' 
 
 /** The turn-level seams a child loop reaches of its parent's slot. */
 type TurnLevelMember =
+  | 'hasToolOfferHooks'
+  | 'toolOffer'
+  | 'toolOfferGeneration'
   | 'hasTurnRequestHooks'
   | 'turnRequest'
   | 'hasTurnRecoverHooks'
@@ -308,11 +311,13 @@ export type AgentLoopExtensions = Pick<
   | 'promptSubmit'
   | 'turnStart'
   | TurnLevelMember
-> & { readonly agentId: string }
+> & { readonly agentId: string; readonly subagentType?: string }
 
-export function agentLoopExtensions(parent: AgentLoopParent, agentId: string): AgentLoopExtensions {
+/** `subagentType`: the loop's agent type, as `tool.offer` carries it. */
+export function agentLoopExtensions(parent: AgentLoopParent, agentId: string, subagentType?: string): AgentLoopExtensions {
   return {
     agentId,
+    ...(subagentType !== undefined ? { subagentType } : {}),
     get ready(): Promise<void> {
       return parent.ready
     },
@@ -321,6 +326,12 @@ export function agentLoopExtensions(parent: AgentLoopParent, agentId: string): A
     reloadPluginIfChanged: async plugin => parent.reloadPluginIfChanged?.(plugin),
     hasTurnStepHooks: () => parent.hasTurnStepHooks?.() === true,
     turnStep: (e, core, signal) => parent.turnStep?.(e, core, signal),
+    // A child loop's tool list and calls are the slot's `tool.offer`, asked
+    // under its `agentId` by the tool path.
+    hasToolOfferHooks: () => parent.hasToolOfferHooks?.() === true,
+    toolOffer: async (input, signal) =>
+      parent.toolOffer ? parent.toolOffer(input, signal) : { isOffered: true, breakPromptCache: false },
+    toolOfferGeneration: (loop) => parent.toolOfferGeneration?.(loop) ?? 0,
     hasTurnRequestHooks: () => parent.hasTurnRequestHooks?.() === true,
     turnRequest: async (e, signal) => parent.turnRequest?.(e, signal),
     hasTurnRecoverHooks: () => parent.hasTurnRecoverHooks?.() === true,

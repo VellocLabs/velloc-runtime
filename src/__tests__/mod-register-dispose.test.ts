@@ -450,6 +450,8 @@ describe('$.tool.register and $.agent.register answer with dispose', () => {
       wait: async () => {
         throw new Error('unused')
       },
+      call: async () => ({ deny: 'unused' }),
+      limits: () => ({ concurrent: 1, depth: 1, isBackgroundEnabled: false }),
     }
     const listed: string[][] = []
     const { runtime, reports } = world(
@@ -489,6 +491,8 @@ describe('$.tool.register and $.agent.register answer with dispose', () => {
       wait: async () => {
         throw new Error('unused')
       },
+      call: async () => ({ deny: 'unused' }),
+      limits: () => ({ concurrent: 1, depth: 1, isBackgroundEnabled: false }),
     }
     const { runtime } = world(
       {

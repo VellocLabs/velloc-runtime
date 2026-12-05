@@ -75,6 +75,8 @@ export type SubAgentSpawnParams = {
    * prompt-cache reuse. Set only for the fork route.
    */
   forkExactTools?: boolean
+  /** Background FORK: the tools its parent's loop was not offered (`tool.offer`). */
+  forkNotOffered?: string[]
   /**
    * The routine this spawn's work originates from (`routineOriginIdOf` on the
    * spawning turn's context), stamped onto the sub-agent's init payload.

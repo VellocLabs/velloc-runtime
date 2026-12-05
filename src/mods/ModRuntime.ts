@@ -269,7 +269,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
           open: (plugin: string, args: ModPaneOpenArgs, signal?: AbortSignal) => this.openPane(plugin, args, signal),
           close: (plugin: string, id: string, value?: unknown) => this.closePaneNow(plugin, id, 'plugin', value),
           list: (plugin: string) => this.panes.listFor(plugin),
-          invalidate: (plugin: string, event: string) => this.invalidate(plugin, event),
+          invalidate: (plugin: string, event: string, loop?: { agentId?: string }) => this.invalidate(plugin, event, loop),
         },
         places: options.session.places ?? {
           place: (plugin: string, id: string) => uiPlaceCore(this.places, plugin, id, this.page !== undefined),
