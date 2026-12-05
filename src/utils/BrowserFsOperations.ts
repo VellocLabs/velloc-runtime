@@ -176,6 +176,19 @@ export function createBrowserFsOperations(
         throw mapped
       }
     },
+    async copyFile(src: string, dst: string, copyOptions?: { overwrite?: boolean }) {
+      try {
+        await send(createBridgeRoute('fs', 'copyFile'), {
+          src,
+          dst,
+          ...(copyOptions?.overwrite ? { overwrite: true } : {}),
+        })
+      } catch (err) {
+        // A host without the primitive answers NOT_IMPLEMENTED.
+        if (err instanceof Error && err.message.startsWith('NOT_IMPLEMENTED')) err.name = 'NotSupportedError'
+        throw err
+      }
+    },
     async mkdir(path: string, fsOptions?: { mode?: number }) {
       await send(createBridgeRoute('fs', 'mkdir'), {
         path,

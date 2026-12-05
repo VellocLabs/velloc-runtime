@@ -334,7 +334,7 @@ describe('$.fs through the runtime', () => {
     await runtime.ready
     await runtime.promptSubmit('go')
     expect(reports).toEqual([
-      'probe: TypeError: $.fs.read(path): path must be a non-empty string | TypeError: $.fs.write(path, text): text must be a string',
+      'probe: TypeError: $.fs.read(path): path must be a non-empty string | TypeError: $.fs.write(path, data): data must be a string or { base64 }',
     ])
     const bare = world({
       probe: `

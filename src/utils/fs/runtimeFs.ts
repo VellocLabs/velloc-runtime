@@ -63,6 +63,11 @@ type FsAsyncOps = {
    */
   rename?(oldPath: string, newPath: string): Promise<void>
   /**
+   * Optional copy of one file's bytes, following a link at either path.
+   * Without `overwrite` an existing destination fails. Callers probe for it.
+   */
+  copyFile?(src: string, dst: string, options?: { overwrite?: boolean }): Promise<void>
+  /**
    * Optional canonical absolute path. With `resolveLinks: true` links are
    * followed on Windows too, and a path that does not exist yet resolves
    * through its deepest existing ancestor (for containment checks only).

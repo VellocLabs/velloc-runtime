@@ -11,6 +11,7 @@ import { parseRuleText } from '../permissions/ruleText'
 import { webFetchRuleContentMatches } from '../permissions/webFetchRuleMatching'
 import type { RulesByOrigin } from '../toolkit/permissionVerdict'
 import type { BridgeHttpGetResult, BridgeHttpRequestPayload } from '../browser/bridge/browserBridgeProtocol'
+import { exactUtf8, fromBase64, isModBytes, type ModBytes } from './modBytes'
 
 const WEB_FETCH = 'WebFetch'
 /** Redirects the loader follows, each hop judged by the egress policy. */
@@ -18,11 +19,14 @@ export const HTTP_MAX_REDIRECTS = 10
 /** The loader's own ceiling (`SimpleURLLoader::DownloadToString`): a longer
  *  body rejects rather than arriving cut. */
 export const HTTP_MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+/** The most bytes a request body given as `{ base64 }` may hold. */
+export const HTTP_MAX_BODY_BYTES = 4 * 1024 * 1024
 
 export type ModHttpInit = {
   method?: string
   headers?: Record<string, string>
-  body?: string
+  /** Text, or bytes that are not valid UTF-8 as `{ base64 }`. */
+  body?: string | ModBytes
   auth?: string
   socketPath?: string
 }
@@ -107,8 +111,16 @@ function checkInit(init: unknown): ModHttpInit | undefined {
     out.headers = headers
   }
   if (init.body !== undefined) {
-    if (typeof init.body !== 'string') throw new TypeError('$.http.fetch: init.body must be a string')
-    out.body = init.body
+    if (typeof init.body === 'string') {
+      out.body = init.body
+    } else if (isModBytes(init.body)) {
+      // Bytes that are valid UTF-8 are the event's text, so a hook reads
+      // them as a string; other bytes stay `{ base64 }`.
+      const bytes = fromBase64(init.body.base64, '$.http.fetch: init.body.base64', HTTP_MAX_BODY_BYTES)
+      out.body = exactUtf8(bytes) ?? { base64: init.body.base64 }
+    } else {
+      throw new TypeError('$.http.fetch: init.body must be a string or { base64 }')
+    }
   }
   if (init.auth !== undefined) {
     if (typeof init.auth !== 'string') throw new TypeError('$.http.fetch: init.auth must be a handle')
@@ -225,7 +237,9 @@ export function hostModHttp(options: {
             url: current,
             method,
             ...(headers ? { headers } : {}),
-            ...(body !== undefined ? { body: new TextEncoder().encode(body) } : {}),
+            ...(body !== undefined
+              ? { body: typeof body === 'string' ? new TextEncoder().encode(body) : fromBase64(body.base64, '$.http.fetch: init.body.base64', HTTP_MAX_BODY_BYTES) }
+              : {}),
             followRedirects: false,
             maxResponseBytes: HTTP_MAX_RESPONSE_BYTES,
           }

@@ -14,6 +14,7 @@ import {
   hostModHttp,
   httpFetchInput,
   httpResponseOf,
+  HTTP_MAX_BODY_BYTES,
   webFetchDenyRule,
   type ModHttpRequest,
 } from '../mods/modHttp'
@@ -155,6 +156,42 @@ describe('hostModHttp — redirects', () => {
     await expect(hostModHttp({ request: bare.request, denyRules: () => undefined }).fetch({ url: 'https://a.example/' }, {})).resolves.toMatchObject({
       status: 304,
     })
+  })
+})
+
+describe('a request body of bytes', () => {
+  it("valid UTF-8 is the event's text, other bytes stay { base64 }; checked again as it arrives at core", () => {
+    expect(httpFetchInput(['https://a.example/', { method: 'POST', body: { base64: 'aMOp' } }])).toEqual({
+      url: 'https://a.example/',
+      init: { method: 'POST', body: 'hé' },
+    })
+    expect(httpFetchInput(['https://a.example/', { body: { base64: '/wBB/g==' } }])).toEqual({
+      url: 'https://a.example/',
+      init: { body: { base64: '/wBB/g==' } },
+    })
+    expect(checkHttpFetchInput({ url: 'https://a.example/', init: { body: { base64: '/wBB/g==' } } })).toEqual({
+      url: 'https://a.example/',
+      init: { body: { base64: '/wBB/g==' } },
+    })
+    expect(() => httpFetchInput(['https://a.example/', { body: { base64: 'not base64' } }])).toThrow(
+      '$.http.fetch: init.body.base64 must be standard padded base64',
+    )
+    expect(() => httpFetchInput(['https://a.example/', { body: { base64: 7 } }])).toThrow('init.body must be a string or { base64 }')
+    const over = 'A'.repeat(((HTTP_MAX_BODY_BYTES + 2) / 3) * 4)
+    expect(() => httpFetchInput(['https://a.example/', { body: { base64: over } }])).toThrow(
+      `over the ${HTTP_MAX_BODY_BYTES}-byte limit`,
+    )
+  })
+
+  it('is sent as its bytes', async () => {
+    const network = fakeNetwork()
+    const http = hostModHttp({ request: network.request, denyRules: () => undefined })
+    await http.fetch(httpFetchInput(['https://a.example/up', { method: 'PUT', body: { base64: '/wBB/g==' } }]), {})
+    await http.fetch(httpFetchInput(['https://a.example/up', { method: 'PUT', body: { base64: '77u/YQ==' } }]), {})
+    expect(network.requests.map(request => [...(request.body ?? [])])).toEqual([
+      [0xff, 0x00, 0x41, 0xfe],
+      [0xef, 0xbb, 0xbf, 0x61],
+    ])
   })
 })
 

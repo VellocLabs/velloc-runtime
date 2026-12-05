@@ -155,6 +155,11 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   // `$.fs`
   'fs.read',
   'fs.write',
+  // each raises `fs.write` / `fs.read` on its names beneath its own hooks
+  // (modFsOps.ts)
+  'fs.remove',
+  'fs.rename',
+  'fs.copy',
   'fs.list',
   'fs.exists',
   'fs.stat',
@@ -224,6 +229,9 @@ export const REFUSING_EVENTS: readonly string[] = Object.freeze([
   'session.propose',
   'lineage.detach',
   'plugin.register',
+  'fs.remove',
+  'fs.rename',
+  'fs.copy',
 ])
 
 /** The namespaces the engine's own events and nouns are under. */

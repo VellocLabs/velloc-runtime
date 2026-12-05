@@ -1,15 +1,17 @@
 /**
- * `$.fs` (F-25): read (≤ 4 MiB), write, list, exists, stat and ancestors through the
- * session's fs bridge. Security: no permission prompt (enabling the plugin is the
- * consent), but the read size and the untrusted-session read boundary hold exactly
- * as for the Read tool, writes included. Missing = `ENOENT`; refused =
- * `NotAllowedError`.
+ * `$.fs` (F-25): read (≤ 4 MiB), write, remove, rename, copy, list, exists, stat and
+ * ancestors through the session's fs bridge. Security: no permission prompt (enabling
+ * the plugin is the consent), but the read size and the untrusted-session read boundary
+ * hold exactly as for the Read tool, for every name a call reads or changes. Missing =
+ * `ENOENT`; refused = `NotAllowedError`.
  */
 
 import { readInstructionFileParts } from '../memory/instructionFiles'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import { assertUntrustedReadAllowed } from '../permissions/untrustedReadBoundary'
+import { toBase64 } from './modBytes'
 import {
+  basenameRuntimePath,
   dirnameRuntimePath,
   joinRuntimePath,
   pathCompareKey,
@@ -24,6 +26,18 @@ export type ModFsEntry = { name: string; kind: ModFsKind; size: number; mtimeMs:
 
 export type ModFsStat = { kind: ModFsKind; size: number; mtimeMs: number; isLink: boolean; realPath?: string }
 
+/** What stands at a name: `link` is a symbolic link itself, or a name that
+ *  leads nowhere; `missing` is no name at all. */
+export type ModFsNameKind = ModFsKind | 'link' | 'missing'
+
+/**
+ * One name a change reads or writes, as it stood when asked. `given` is the
+ * caller's spelling made absolute; `path` is the name acted on: every link
+ * in its directories followed, and the name's own link too where the call
+ * follows it. `size` and `mtimeMs` are a regular file's, else 0.
+ */
+export type ModFsName = { given: string; path: string; kind: ModFsNameKind; size: number; mtimeMs: number }
+
 export type ModFsAncestorPart = { path: string; content: string }
 
 export type ModFsAncestor = { dir: string; name: string; content: string; parts: ModFsAncestorPart[] }
@@ -33,7 +47,26 @@ export type ModFsAncestorsRequest = { names: readonly string[]; of?: string; bel
 /** What `$.fs` needs of the session. */
 export type ModFsHost = {
   read(path: string, as: 'text' | 'bytes'): Promise<string | { base64: string }>
-  write(path: string, text: string): Promise<void>
+  write(path: string, data: string | Uint8Array): Promise<void>
+  /**
+   * Where `path` leads for a change, inside the boundary for `access` under
+   * both spellings. `follow`: a link at the name is followed to what it
+   * leads to (a copy's source); otherwise it stands as `link`.
+   */
+  name(path: string, access: 'read' | 'write', follow?: boolean): Promise<ModFsName>
+  /** The most bytes one read answers: the size of a piece a change raises. */
+  readonly pieceSize: number
+  /** At most `length` bytes of the regular file at `name`, from `offset`. */
+  piece(name: ModFsName, offset: number, length: number): Promise<Uint8Array>
+  /**
+   * The three changes act on names `name` answered, and reject (`EBUSY`)
+   * where one no longer stands as it was answered. `remove`: a file, a link
+   * itself or an empty directory. `rename` and `copy`: one regular file, onto
+   * a regular file or a free name, never onto a link or a directory.
+   */
+  remove(target: ModFsName): Promise<void>
+  rename(from: ModFsName, to: ModFsName): Promise<void>
+  copy(from: ModFsName, to: ModFsName): Promise<void>
   list(path?: string): Promise<ModFsEntry[]>
   exists(path: string): Promise<boolean>
   stat(path: string, resolve: boolean): Promise<ModFsStat>
@@ -76,17 +109,6 @@ function kindOf(stat: { isFile(): boolean; isDirectory(): boolean }): ModFsKind 
   return 'other'
 }
 
-function toBase64(bytes: Uint8Array): string {
-  const B = (globalThis as { Buffer?: { from(b: Uint8Array): { toString(enc: string): string } } }).Buffer
-  if (B) return B.from(bytes).toString('base64')
-  let binary = ''
-  for (let i = 0; i < bytes.length; i += 0x8000) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
-  }
-  return btoa(binary)
-}
-
-/** `$.fs` over the session's fs bridge. */
 /** A directory's spelling for comparing two: one separator, no trailing
  *  one, a drive letter's path in one case. */
 function spellingOf(dir: string): string {
@@ -94,6 +116,41 @@ function spellingOf(dir: string): string {
   return /^[A-Za-z]:/.test(key) ? key.toLowerCase() : key
 }
 
+/** Whether two absolute paths spell one name. */
+export function sameModFsPath(a: string, b: string): boolean {
+  return spellingOf(a) === spellingOf(b)
+}
+
+function failed(code: string, message: string): Error {
+  return named('OperationError', `${code}: ${message}`, code)
+}
+
+/** `name` as the one regular file `op` takes. */
+export function regular(name: ModFsName, op: string): void {
+  if (name.kind === 'file') return
+  if (name.kind === 'missing') throw notFound(name.path, op)
+  if (name.kind === 'dir') throw named('NotFoundError', `EISDIR: not a file, ${op} '${name.path}'`, 'EISDIR')
+  throw failed('EINVAL', `${op} takes one regular file, and '${name.path}' is ${name.kind === 'link' ? 'a link' : 'not one'}`)
+}
+
+/** `name` as somewhere `op` may put a file: free, or a regular file to replace. */
+export function replaceable(name: ModFsName, op: string): void {
+  if (name.kind === 'missing' || name.kind === 'file') return
+  if (name.kind === 'dir') throw named('NotFoundError', `EISDIR: a directory is in the way, ${op} '${name.path}'`, 'EISDIR')
+  throw failed('EINVAL', `${op} writes no ${name.kind === 'link' ? 'link' : 'file of this kind'}, and '${name.path}' is one`)
+}
+
+/** Refused unless `from` and `to` are two names `op` may take: one regular
+ *  file, onto a free name or a regular file. */
+export function movable(from: ModFsName, to: ModFsName, op: string): void {
+  regular(from, op)
+  replaceable(to, op)
+  if (op === 'copy' && sameModFsPath(from.path, to.path)) {
+    throw failed('EINVAL', `copy takes two names, and both are '${from.path}'`)
+  }
+}
+
+/** `$.fs` over the session's fs bridge. */
 export function fileModFs(fs: RuntimeFs, options: ModFsOptions): ModFsHost {
   const limit = options.readLimit ?? MOD_FS_READ_LIMIT
 
@@ -166,7 +223,133 @@ export function fileModFs(fs: RuntimeFs, options: ModFsOptions): ModFsHost {
     }
   }
 
+  const realOf = async (abs: string): Promise<string | undefined> => {
+    if (!fs.realpath) return undefined
+    try {
+      return await fs.realpath(abs, { resolveLinks: true })
+    } catch {
+      return undefined
+    }
+  }
+
+  /** Whether the name itself is a link. A host with no blocking stat tells
+   *  by where the name resolves. */
+  const linkAt = async (abs: string): Promise<boolean> => {
+    try {
+      return fs.lstatSync(abs).isSymbolicLink()
+    } catch {
+      const real = await realOf(abs)
+      return real !== undefined && !sameModFsPath(real, abs)
+    }
+  }
+
+  /** Whether the directory lists the name: a link that leads nowhere has no
+   *  stat and is still a name. */
+  const listed = async (dir: string, leaf: string): Promise<boolean> => {
+    try {
+      const wanted = spellingOf(joinRuntimePath(dir, leaf))
+      return (await fs.readdir(dir)).some(entry => spellingOf(joinRuntimePath(dir, entry.name)) === wanted)
+    } catch {
+      return false
+    }
+  }
+
+  const nameOf = async (path: string, access: 'read' | 'write', follow = false): Promise<ModFsName> => {
+    const write = access === 'write'
+    const given = await resolve(path, write)
+    const leaf = basenameRuntimePath(given)
+    const parent = dirnameRuntimePath(given)
+    if (leaf === '' || leaf === '.' || leaf === '..' || sameModFsPath(parent, given)) {
+      throw named('NotAllowedError', `$.fs: ${given} is not a name in a directory`)
+    }
+    let own = joinRuntimePath((await realOf(parent)) ?? parent, leaf)
+    const none = (kind: ModFsNameKind): ModFsName => ({ given, path: own, kind, size: 0, mtimeMs: 0 })
+    if (await linkAt(own)) {
+      const real = follow ? await realOf(own) : undefined
+      if (real === undefined) {
+        // Security: the link's own name is acted on, in the directory its
+        // parents lead to; that spelling passes the boundary too.
+        await resolve(own, write)
+        return none('link')
+      }
+      own = real
+    }
+    // Security: the name acted on passes the boundary under its own spelling.
+    await resolve(own, write)
+    let stat
+    try {
+      stat = await fs.stat(own)
+    } catch {
+      return none((await listed(dirnameRuntimePath(own), basenameRuntimePath(own))) ? 'link' : 'missing')
+    }
+    const kind = kindOf(stat)
+    return { given, path: own, kind, size: kind === 'file' ? stat.size : 0, mtimeMs: kind === 'file' ? (stat.mtimeMs ?? 0) : 0 }
+  }
+
+  /** The name as it stands now, refused where it is not as `asked` had it. */
+  const still = async (asked: ModFsName, access: 'read' | 'write'): Promise<ModFsName> => {
+    const now = await nameOf(asked.path, access)
+    if (!sameModFsPath(now.path, asked.path) || now.kind !== asked.kind || now.size !== asked.size || now.mtimeMs !== asked.mtimeMs) {
+      throw failed('EBUSY', `${asked.path} changed while the call was being checked`)
+    }
+    return now
+  }
+
   return {
+    name: nameOf,
+    pieceSize: limit,
+    async piece(name, offset, length) {
+      regular(name, 'read')
+      const abs = await resolve(name.path)
+      if (!fs.readRange) throw named('NotSupportedError', '$.fs: this file system reads no range of a file')
+      const { buffer, bytesRead } = await fs.readRange(abs, { offset, length })
+      return buffer.subarray(0, bytesRead)
+    },
+    async remove(target) {
+      const now = await still(target, 'write')
+      if (now.kind === 'missing') throw notFound(now.path, 'remove')
+      if (now.kind === 'dir') {
+        if ((await fs.readdir(now.path)).length > 0) throw failed('ENOTEMPTY', `directory not empty, remove '${now.path}'`)
+        // Security: never recursive. What is in a directory is not removed.
+        await fs.rm(now.path, { recursive: false })
+      } else {
+        await fs.unlink(now.path)
+      }
+      options.onWrite?.(now.path)
+    },
+    async rename(from, to) {
+      const source = await still(from, 'write')
+      const target = await still(to, 'write')
+      movable(source, target, 'rename')
+      if (sameModFsPath(source.path, target.path)) return
+      if (!fs.rename) throw named('NotSupportedError', '$.fs.rename is not available: this file system moves no file')
+      await ensureDir(dirnameRuntimePath(target.path))
+      // The file system's move never overwrites: a file in the way steps
+      // aside first, and comes back if the move fails.
+      let aside: string | undefined
+      if (target.kind === 'file') {
+        aside = `${target.path}.replaced-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`
+        await fs.rename(target.path, aside)
+      }
+      try {
+        await fs.rename(source.path, target.path)
+      } catch (error) {
+        if (aside !== undefined) await fs.rename(aside, target.path).catch(() => {})
+        throw error
+      }
+      if (aside !== undefined) await fs.unlink(aside).catch(() => {})
+      options.onWrite?.(source.path)
+      options.onWrite?.(target.path)
+    },
+    async copy(from, to) {
+      const source = await still(from, 'read')
+      const target = await still(to, 'write')
+      movable(source, target, 'copy')
+      if (!fs.copyFile) throw named('NotSupportedError', '$.fs.copy is not available: this file system copies no file')
+      await ensureDir(dirnameRuntimePath(target.path))
+      await fs.copyFile(source.path, target.path, { overwrite: true })
+      options.onWrite?.(target.path)
+    },
     async read(path, as) {
       const abs = await resolve(path)
       const stat = await statOrNotFound(abs, 'open')
@@ -177,11 +360,17 @@ export function fileModFs(fs: RuntimeFs, options: ModFsOptions): ModFsHost {
       if (as === 'bytes') return { base64: toBase64(await fs.readFileBytes(abs, limit)) }
       return String(await fs.readFile(abs, { encoding: 'utf-8' }))
     },
-    async write(path, text) {
-      if (typeof text !== 'string') throw new TypeError('$.fs.write(path, text): text must be a string')
+    async write(path, data) {
+      if (typeof data !== 'string' && !(data instanceof Uint8Array)) {
+        throw new TypeError('$.fs.write(path, data): data must be a string or { base64 }')
+      }
+      if (typeof data !== 'string' && data.length > limit) {
+        throw new RangeError(`$.fs.write: ${data.length} bytes is over the ${limit}-byte limit of one write`)
+      }
       const abs = await resolve(path, true)
       await ensureDir(dirnameRuntimePath(abs))
-      await fs.writeFile(abs, text, { encoding: 'utf-8' })
+      if (typeof data === 'string') await fs.writeFile(abs, data, { encoding: 'utf-8' })
+      else await fs.writeFile(abs, data)
       options.onWrite?.(abs)
     },
     async list(path) {

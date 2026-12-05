@@ -121,6 +121,15 @@ import { LIST_SESSIONS_MAX_LIMIT } from '../sessions/sessionFamilyRules'
 import { type ModPromptHost } from './promptNouns'
 import { type ModComposerHost } from './modComposer'
 import { VOID, isRecord, notSupported, isOpResult, type OpResult } from './modNounKit'
+import {
+  copyThroughHooks,
+  fsWriteData,
+  fsWriteEvent,
+  removeThroughHooks,
+  renameThroughHooks,
+  type FsOpContext,
+  type FsPair,
+} from './modFsOps'
 import { UI_NOUNS } from './modUiNouns'
 
 /** `$.session.repo()`'s answer — `SessionRepo` in the declaration. */
@@ -322,6 +331,10 @@ export type NounContext = {
   /** The chain, for a noun whose core is another `$` call (`model.classify`
    *  over `model.complete`). */
   dispatcher: ModDispatcher
+  /** The context the call was made in, for a core that raises events every
+   *  hook above hears, those that passed the call's own event included
+   *  (`fs.remove`). `call.context` skips those. */
+  caller: DispatchContext
 }
 
 export type NounMethod = {
@@ -755,8 +768,10 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
     },
   }),
   // `$.fs`: each method its own op event — `fs.read`, `fs.write`,
-  // `fs.list`, `fs.exists`, `fs.stat`, `fs.ancestors` — so a plugin's guard
-  // hooks another plugin's reads and writes the way it hooks a tool call.
+  // `fs.remove`, `fs.rename`, `fs.copy`, `fs.list`, `fs.exists`, `fs.stat`,
+  // `fs.ancestors` — so a plugin's guard hooks another plugin's reads and
+  // writes the way it hooks a tool call. The three that change names raise
+  // `fs.read` and `fs.write` beneath their own hooks (modFsOps.ts).
   fs: Object.assign(Object.create(null), {
     read: {
       input: (args: readonly unknown[]) => ({
@@ -770,11 +785,49 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
       accepts: (value: unknown) => typeof value === 'string' || isRecord(value),
     },
     write: {
-      input: (args: readonly unknown[]) => ({ path: fsPath(args[0], 'write'), text: args[1] }),
-      run: (e: unknown, { session }: NounContext) => {
-        const { path, text } = e as { path: string; text: unknown }
-        if (typeof text !== 'string') throw new TypeError('$.fs.write(path, text): text must be a string')
-        return fsHost(session).write(fsPath(path, 'write'), text)
+      input: (args: readonly unknown[]) => ({ path: fsPath(args[0], 'write'), ...fsWriteEvent(args[1]) }),
+      run: (e: unknown, { session }: NounContext) =>
+        fsHost(session).write(fsPath((e as { path: unknown }).path, 'write'), fsWriteData(e)),
+      ...VOID,
+    },
+    remove: {
+      input: (args: readonly unknown[]) => {
+        if (args[1] !== undefined) notSupported('$.fs.remove(path) takes no options: this engine keeps no file versions')
+        return { path: fsPath(args[0], 'remove') }
+      },
+      run: (e: unknown, context: NounContext) => {
+        if ((e as { ifVersion?: unknown }).ifVersion !== undefined) {
+          notSupported('$.fs.remove: ifVersion is not served: this engine keeps no file versions')
+        }
+        return removeThroughHooks(
+          fsOpContext(context),
+          fsPath(context.call.args[0], 'remove'),
+          fsPath((e as { path: unknown }).path, 'remove'),
+        )
+      },
+      ...VOID,
+    },
+    rename: {
+      input: (args: readonly unknown[]) => fsPair(args[0], args[1], 'rename'),
+      run: (e: unknown, context: NounContext) => {
+        const arrived = e as { from: unknown; to: unknown }
+        return renameThroughHooks(
+          fsOpContext(context),
+          fsPair(context.call.args[0], context.call.args[1], 'rename'),
+          fsPair(arrived.from, arrived.to, 'rename'),
+        )
+      },
+      ...VOID,
+    },
+    copy: {
+      input: (args: readonly unknown[]) => fsPair(args[0], args[1], 'copy'),
+      run: (e: unknown, context: NounContext) => {
+        const arrived = e as { from: unknown; to: unknown }
+        return copyThroughHooks(
+          fsOpContext(context),
+          fsPair(context.call.args[0], context.call.args[1], 'copy'),
+          fsPair(arrived.from, arrived.to, 'copy'),
+        )
       },
       ...VOID,
     },
@@ -1144,6 +1197,24 @@ function fsPath(value: unknown, method: string): string {
   return value
 }
 
+function fsPair(from: unknown, to: unknown, method: string): FsPair {
+  if (typeof from !== 'string' || from === '' || typeof to !== 'string' || to === '') {
+    throw new TypeError(`$.fs.${method}(from, to): each path must be a non-empty string`)
+  }
+  return { from, to }
+}
+
+function fsOpContext({ call, session, dispatcher, caller }: NounContext): FsOpContext {
+  return {
+    host: fsHost(session),
+    dispatcher,
+    caller,
+    scope: call.scope,
+    method: call.method,
+    ...(call.signal ? { signal: call.signal } : {}),
+  }
+}
+
 function configHost(session: ModNounHost, method: string): NonNullable<ModNounHost['config']> {
   if (!session.config) notSupported(`$.config.${method} is not available: this session has no plugin settings`)
   return session.config!
@@ -1420,7 +1491,7 @@ export function serveNounStream(
   return dispatcher.dispatchStream(
     `${call.noun}.${call.method}`,
     e,
-    arrived => method.run(arrived, { call, session, report, dispatcher }) as AsyncIterator<unknown, unknown>,
+    arrived => method.run(arrived, { call, session, report, dispatcher, caller: call.context }) as AsyncIterator<unknown, unknown>,
     {
       context: call.context,
       scope: call.scope,
@@ -1472,13 +1543,13 @@ export function serveNoun(
   }
   if (method.raisesItself) {
     try {
-      return Promise.resolve(method.run(e, { call, session, report, dispatcher }))
+      return Promise.resolve(method.run(e, { call, session, report, dispatcher, caller: call.context }))
     } catch (error) {
       return Promise.reject(error)
     }
   }
   const prepared = method.prepare && dispatcher.hasHooksFor(`${call.noun}.${call.method}`)
-    ? method.prepare(e, { call, session, report, dispatcher })
+    ? method.prepare(e, { call, session, report, dispatcher, caller: call.context })
     : Promise.resolve(e)
   return prepared.then(prepared => dispatcher
     .dispatch(
@@ -1491,6 +1562,7 @@ export function serveNoun(
             session,
             report,
             dispatcher,
+            caller: call.context,
           }),
         }) as OpResult,
       {
