@@ -319,11 +319,11 @@ export const UI_NOUNS: Record<string, Record<string, NounMethod>> = {
       ...VOID,
       input: (args: readonly unknown[]) => {
         if (typeof args[0] !== 'string' || args[0] === '') throw new TypeError('$.ui.invalidate(event): event must be a string')
-        const loop = args[1]
+        const loop = args[0] === 'tool.offer' ? args[1] : undefined
         if (loop !== undefined && (!isRecord(loop) || (loop.agentId !== undefined && typeof loop.agentId !== 'string'))) {
-          throw new TypeError('$.ui.invalidate(event, loop): loop must be { agentId?: string }')
+          throw new TypeError('$.ui.invalidate("tool.offer", loop): loop must be { agentId?: string }')
         }
-        const agentId = isRecord(loop) && typeof loop.agentId === 'string' && args[0] === 'tool.offer' ? loop.agentId : undefined
+        const agentId = isRecord(loop) && typeof loop.agentId === 'string' ? loop.agentId : undefined
         return { event: args[0], ...(agentId !== undefined ? { agentId } : {}) }
       },
       run: (e: unknown, { call, session }: NounContext) => {

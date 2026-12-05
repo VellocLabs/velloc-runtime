@@ -31,7 +31,7 @@ import {
   type ToolCallSeam,
 } from './toolCallThroughMods'
 import { checkToolThroughMods, toolCheckResultOf } from './toolCheckThroughMods'
-import { admitStage, admitToolCall, checkInputStage, isToolOffered } from './toolCallAdmission'
+import { admitStage, admitToolCall, checkInputStage, isToolOffered, offerModelCall } from './toolCallAdmission'
 import {
   askStage,
   decideToolPermission,
@@ -176,6 +176,7 @@ export async function* executeToolCall(
     const tool = resolveToolByName(callContext.options.tools, block.toolName)
     if (tool && isModRegisteredTool(tool)) await mods.reloadPluginIfChanged(tool.modPlugin)
   }
+  if (!(yield* offerModelCall(block, modelReply, callContext, deps))) return
   const runStages = (call: QueryToolUseBlock, context: ToolCallContext) =>
     executeToolCallStages(call, modelReply, decidePermission, context, deps, stages)
   if (mods?.hasToolCallHooks?.() === true && mods.toolCall) {

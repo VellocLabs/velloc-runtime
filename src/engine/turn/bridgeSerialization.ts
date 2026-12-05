@@ -23,6 +23,7 @@ import {
   shouldHideToolFromModel,
 } from '../../toolkit/run/deferredTools'
 import { settleToolOffer } from '../../toolkit/run/toolOfferLists'
+import { isToolSealed } from '../../toolkit/builtin/toolSearch/catalog'
 
 import {
   MSG_TYPE_ASSISTANT,
@@ -428,7 +429,7 @@ export async function serializeToolsForModel(
   const notOffered = await settleToolOffer(
     params.callContext,
     params.callContext.options.tools,
-    tool => shouldHideToolFromModel(tool, appStateForDeferral, deferralKey),
+    tool => shouldHideToolFromModel(tool, appStateForDeferral, deferralKey) && !isToolSealed(tool, deferralKey),
     params.querySource,
   )
   const offeredPool =

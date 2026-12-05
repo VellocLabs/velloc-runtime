@@ -14,14 +14,13 @@ import { MSG_TYPE_SYSTEM, SYSTEM_SUBTYPE_COMPACT_BOUNDARY } from '../../runtime/
 import type { ToolCallContext } from '../toolCallContext'
 import type { ToolContract } from '../toolContract'
 import type { ToolOfferInput } from '../../mods/toolOfferEvent'
+import { ENGINE_PROVIDER } from '../../mods/agentEvents'
 import { deferralKeyFromContext } from './deferredTools'
 
 const LOADER_TOOL = 'ToolSearch'
 
 /** The loops the engine runs for itself: never asked, never filtered. */
 const ENGINE_OWN_SOURCES = new Set(['hook_agent', 'extract_memories', 'periodic_tidy', 'compact'])
-
-const ENGINE_PROVIDER = Object.freeze({ plugin: 'engine', tier: 'core' as const })
 
 type LoopList = {
   /** The answers the list holds, by tool name. */
@@ -36,13 +35,23 @@ type LoopList = {
   loaderSent: boolean
   /** A fork's copy of its parent's list: never asked. */
   frozen: boolean
+  /** The settle in flight: a second one waits for it. */
+  pending: Promise<unknown> | undefined
 }
 
 const lists = new WeakMap<object, LoopList>()
 const keylessHolder = {}
 
 function emptyList(): LoopList {
-  return { answers: new Map(), waiting: new Map(), thread: undefined, generation: 0, loaderSent: false, frozen: false }
+  return {
+    answers: new Map(),
+    waiting: new Map(),
+    thread: undefined,
+    generation: 0,
+    loaderSent: false,
+    frozen: false,
+    pending: undefined,
+  }
 }
 
 function listKey(callContext: Pick<ToolCallContext, 'options'>): object {
@@ -117,11 +126,13 @@ function leftOut(list: LoopList, tools: readonly ToolContract[], waitsBehindLoad
 
 /**
  * The names to leave out of this request's tool list. For the loop's own
- * request it first asks `tool.offer` about each tool of `tools` not yet in
- * its list (all of them after `$.ui.invalidate`), then applies the answers:
- * a first answer at once; a changed one only with `breakPromptCache`, else at
- * the next thread or compaction. With no hook on the event nothing is left out.
- * `waitsBehindLoader`: whether a tool is deferred and not yet loaded.
+ * request (`querySource` set) it first asks `tool.offer` about each tool of
+ * `tools` not yet in its list (all of them after `$.ui.invalidate`), then
+ * applies the answers: a first answer at once; a changed one only with
+ * `breakPromptCache`, else at the next thread or compaction. Without a
+ * `querySource` (a measurement, not a request) it reads the list, asking
+ * and recording nothing. With no hook on the event nothing is left out.
+ * `waitsBehindLoader`: whether a tool is deferred and ToolSearch could load it.
  */
 export async function settleToolOffer(
   callContext: ToolCallContext,
@@ -132,37 +143,53 @@ export async function settleToolOffer(
   const loop = offerLoopOf(callContext, querySource)
   if (loop.kind === 'exempt' || !hasOfferHooks(callContext)) return new Set()
   const list = listOf(listKey(callContext))
-  if (loop.kind === 'own' && !list.frozen) {
-    const thread = threadMarkOf(callContext.messages)
-    if (list.thread !== undefined && thread !== list.thread) {
-      for (const [name, isOffered] of list.waiting) list.answers.set(name, isOffered)
-      list.waiting.clear()
-      list.loaderSent = false
-    }
-    list.thread = thread
-    const mods = callContext.options.mods!
-    const generation = mods.toolOfferGeneration?.(loop.agentId) ?? 0
-    const askAll = generation !== list.generation
-    list.generation = generation
-    const asked = tools.filter(tool => askAll || !list.answers.has(tool.name))
-    const signal = callContext.cancelSource.signal
-    const answers = await Promise.all(
-      asked.map(tool => mods.toolOffer!(offerInput(tool.name, 'list', loop), signal)),
-    )
-    asked.forEach((tool, index) => {
-      const answer = answers[index]!
-      const held = list.answers.get(tool.name)
-      if (held === undefined || answer.breakPromptCache || held === answer.isOffered) {
-        list.answers.set(tool.name, answer.isOffered)
-        list.waiting.delete(tool.name)
-      } else {
-        list.waiting.set(tool.name, answer.isOffered)
-      }
-    })
+  const asks = loop.kind === 'own' && !list.frozen && querySource !== undefined
+  if (!asks) return leftOut(list, tools, waitsBehindLoader)
+  // One settle at a time per list, so a tool is asked once.
+  while (list.pending) await list.pending.catch(() => undefined)
+  const settling = askAndApply(list, callContext, tools, loop)
+  list.pending = settling
+  try {
+    await settling
+  } finally {
+    if (list.pending === settling) list.pending = undefined
   }
   const out = leftOut(list, tools, waitsBehindLoader)
-  if (loop.kind === 'own' && !out.has(LOADER_TOOL) && tools.some(tool => tool.name === LOADER_TOOL)) list.loaderSent = true
+  if (!out.has(LOADER_TOOL) && tools.some(tool => tool.name === LOADER_TOOL)) list.loaderSent = true
   return out
+}
+
+async function askAndApply(
+  list: LoopList,
+  callContext: ToolCallContext,
+  tools: readonly ToolContract[],
+  loop: { agentId?: string; subagentType?: string },
+): Promise<void> {
+  const thread = threadMarkOf(callContext.messages)
+  if (list.thread !== undefined && thread !== list.thread) {
+    for (const [name, isOffered] of list.waiting) list.answers.set(name, isOffered)
+    list.waiting.clear()
+    list.loaderSent = false
+  }
+  list.thread = thread
+  const mods = callContext.options.mods!
+  const generation = mods.toolOfferGeneration?.(loop.agentId) ?? 0
+  const askAll = generation !== list.generation
+  const asked = tools.filter(tool => askAll || !list.answers.has(tool.name))
+  const signal = callContext.cancelSource.signal
+  const answers = await Promise.all(asked.map(tool => mods.toolOffer!(offerInput(tool.name, 'list', loop), signal)))
+  asked.forEach((tool, index) => {
+    const answer = answers[index]!
+    const held = list.answers.get(tool.name)
+    if (held === undefined || answer.breakPromptCache || held === answer.isOffered) {
+      list.answers.set(tool.name, answer.isOffered)
+      list.waiting.delete(tool.name)
+    } else {
+      list.waiting.set(tool.name, answer.isOffered)
+    }
+  })
+  // Taken in only once every answer is applied: an aborted ask asks again.
+  list.generation = generation
 }
 
 /** What the loop's list leaves out now, asking nothing: for ToolSearch,

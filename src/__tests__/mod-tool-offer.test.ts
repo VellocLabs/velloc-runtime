@@ -19,7 +19,7 @@ import { serializeToolsForModel } from '../engine/turn/bridgeSerialization'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import { callToolForMod } from '../toolkit/run/executeToolCall'
-import { admitStage, notOfferedCallMessage } from '../toolkit/run/toolCallAdmission'
+import { notOfferedCallMessage, offerModelCall } from '../toolkit/run/toolCallAdmission'
 import { seedForkToolOffer, settleToolOffer } from '../toolkit/run/toolOfferLists'
 import { getToolsForHostManifest } from '../toolkit/toolRegistry'
 import type { QueryRuntimeDeps } from '../runtime/interfaces/QueryRuntimeDeps'
@@ -212,6 +212,28 @@ describe('the outbound request', () => {
     expect(asksIn(reports).map(ask => ask.tool).sort()).toEqual(['Later', 'Peek', 'Shell'])
   })
 
+  it('a measurement of the window reads the list and asks nothing', async () => {
+    const { runtime, reports } = slot({ guard: offering(`({ isOffered: e.tool !== 'Shell' })`) })
+    await runtime.ready
+    const context = loopContext(plainTools(['Shell', 'Peek']), runtime)
+    const measured = async () => (await serializeToolsForModel({ callContext: context })).map(tool => tool.name)
+    expect(await measured()).toEqual(['Shell', 'Peek'])
+    expect(asksIn(reports)).toEqual([])
+    expect(await requestTools(context)).toEqual(['Peek'])
+    expect(await measured()).toEqual(['Peek'])
+    expect(asksIn(reports)).toHaveLength(2)
+  })
+
+  it('two requests at once ask each tool once', async () => {
+    const { runtime, reports } = slot({ guard: offering(`({ isOffered: e.tool !== 'Shell' })`) })
+    await runtime.ready
+    const context = loopContext(plainTools(['Shell', 'Peek']), runtime)
+    const [first, second] = await Promise.all([requestTools(context), requestTools(context)])
+    expect(first).toEqual(['Peek'])
+    expect(second).toEqual(['Peek'])
+    expect(asksIn(reports)).toHaveLength(2)
+  })
+
   it('with no hook on the event every tool is sent and nothing is asked', async () => {
     const { runtime } = slot({ quiet: `on('prompt.submit', ($, e, next) => next(e))` })
     await runtime.ready
@@ -255,6 +277,30 @@ describe('asked anew', () => {
     expect(await requestTools(context)).toEqual(['Shell', 'Peek'])
   })
 
+  it('an ask again cut short by an abort is asked again at the next request', async () => {
+    const { runtime, reports } = slot({
+      guard: `
+        let hidden = false;
+        on('tool.offer', { tool: 'Shell' }, ($, e) => { $.ui.log('ask ' + JSON.stringify(e)); return { isOffered: !hidden, breakPromptCache: true } });
+        on('prompt.submit', async ($, e, next) => {
+          if (e.text === 'hide') { hidden = true; await $.ui.invalidate('tool.offer') }
+          return next(e);
+        });
+      `,
+    })
+    await runtime.ready
+    const context = loopContext(plainTools(['Shell', 'Peek']), runtime)
+    expect(await requestTools(context)).toEqual(['Shell', 'Peek'])
+    await runtime.promptSubmit('hide')
+    const stopped = new AbortController()
+    stopped.abort()
+    context.cancelSource = stopped
+    await requestTools(context).catch(() => undefined)
+    context.cancelSource = new AbortController()
+    expect(await requestTools(context)).toEqual(['Peek'])
+    expect(asksIn(reports).filter(ask => ask.tool === 'Shell').length).toBeGreaterThanOrEqual(2)
+  })
+
   it('a fork keeps the list its parent held, asking nothing', async () => {
     const { runtime, reports } = slot({ guard: offering(`({ isOffered: false })`, `{ tool: 'Shell' }`) })
     await runtime.ready
@@ -280,21 +326,15 @@ describe('asked anew', () => {
 })
 
 describe('calls', () => {
-  /** The admission stage for one model call: its refusal text, or '' when admitted. */
+  /** The ask ahead of `tool.call` for one model call: its refusal text, or '' when it goes on. */
   async function admit(context: ToolCallContext, tool: string): Promise<string> {
-    const run = {
-      block: { type: 'tool-call', toolCallId: `call-${++uuid}`, toolName: tool, args: {} },
-      modelReply: { type: 'assistant', uuid: `reply-${uuid}`, message: { role: 'assistant', content: [] } },
-      decidePermission: async () => ({ behavior: 'allow' }),
-      callContext: context,
-      deps: DEPS,
-      rawInput: {},
-    } as unknown as Parameters<typeof admitStage>[0]
-    const stage = admitStage(run)
+    const block = { type: 'tool-call', toolCallId: `call-${++uuid}`, toolName: tool, args: {} } as never
+    const reply = { type: 'assistant', uuid: `reply-${uuid}`, message: { role: 'assistant', content: [] } } as never
+    const offer = offerModelCall(block, reply, context, DEPS)
     let refused = ''
     for (;;) {
-      const step = await stage.next()
-      if (step.done) return step.value === 'continue' ? '' : refused
+      const step = await offer.next()
+      if (step.done) return step.value ? '' : refused
       refused += JSON.stringify(step.value)
     }
   }
