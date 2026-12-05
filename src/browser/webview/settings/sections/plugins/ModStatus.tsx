@@ -121,7 +121,7 @@ export function ModHooksLine({ mod, t }: { mod: ModPluginSummary; t: TranslateFn
 /** The plugins that call a noun this mod adds to `$` — the card's "used by"
  *  line, beside the hooks line. Nothing when no loaded plugin calls one. */
 export function ModUsedByLine({ mod, t }: { mod: ModPluginSummary; t: TranslateFn }) {
-  if (mod.usedBy.length === 0) return null;
+  if (!mod.usedBy || mod.usedBy.length === 0) return null;
   return (
     <div
       data-testid={`mod-used-by-${mod.plugin}`}
