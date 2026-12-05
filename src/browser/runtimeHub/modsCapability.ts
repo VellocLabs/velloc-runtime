@@ -123,6 +123,7 @@ function rowOf(status: ModSlotStatus): ModStateRow {
     ...(status.events !== undefined ? { events: [...status.events] } : {}),
     ...(status.uses !== undefined && status.uses.calls.length > 0 ? { calls: [...status.uses.calls] } : {}),
     ...(status.nouns !== undefined && status.nouns.length > 0 ? { nouns: [...status.nouns] } : {}),
+    ...(status.usedBy !== undefined && status.usedBy.length > 0 ? { usedBy: [...status.usedBy] } : {}),
     ...(status.version !== undefined ? { version: status.version } : {}),
     ...(status.description !== undefined ? { description: status.description } : {}),
     ...(status.provenance !== undefined ? { provenance: status.provenance } : {}),

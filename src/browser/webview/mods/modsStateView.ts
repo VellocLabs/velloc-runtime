@@ -110,6 +110,8 @@ export type ModPluginSummary = {
   tier?: ModStateRow['tier']
   /** Every event pattern any of its modules hooks, deduplicated. */
   events: string[]
+  /** The plugins that call a noun any of its modules provides, deduplicated. */
+  usedBy: string[]
 }
 
 /** A mod a person installed (not a bundled or managed one) — may be
@@ -144,7 +146,7 @@ export function summarizeModsByPlugin(view: ModsStateView | null): ModPluginSumm
     for (const row of session.mods) {
       let summary = byPlugin.get(row.plugin)
       if (!summary) {
-        summary = { plugin: row.plugin, rows: [], loadedSessions: 0, worst: 'loaded', events: [] }
+        summary = { plugin: row.plugin, rows: [], loadedSessions: 0, worst: 'loaded', events: [], usedBy: [] }
         byPlugin.set(row.plugin, summary)
       }
       summary.rows.push({ ...row, sessionId: session.sessionId })
@@ -155,6 +157,9 @@ export function summarizeModsByPlugin(view: ModsStateView | null): ModPluginSumm
       }
       for (const event of row.events ?? []) {
         if (!summary.events.includes(event)) summary.events.push(event)
+      }
+      for (const user of row.usedBy ?? []) {
+        if (!summary.usedBy.includes(user)) summary.usedBy.push(user)
       }
       if (row.state === 'loaded') loadedHere.add(row.plugin)
       if (SEVERITY[row.state] > SEVERITY[summary.worst]) {

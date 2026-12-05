@@ -2552,6 +2552,7 @@ export const es: Messages = {
   'settings.plugins.scope.globalHint': 'Todas las sesiones',
   'settings.plugins.scope.projectHint': 'Solo las sesiones de este espacio de trabajo',
   'settings.plugins.mods.hooks': 'Hooks: {events}',
+  'settings.plugins.mods.usedBy': 'Usado por: {plugins}',
   'settings.plugins.mods.hooksMore': '+{n}',
   'settings.plugins.mods.options.title': 'Opciones',
   'settings.plugins.mods.options.hint': 'Ajustes propios de este mod; se aplican mientras está activado.',

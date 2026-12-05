@@ -49,8 +49,17 @@ export type ModModelForkResult = ModModelCompleteResult | { isAnswered: false; r
 export type ModModelClassifyOptions = { model?: string }
 
 /** What `$.model` needs of the session. */
+/** One piece of a streamed completion. */
+export type ModModelStreamPiece = { text: string }
+
 export type ModModelHost = {
   complete(request: ModModelCompleteRequest, options: { signal?: AbortSignal }): Promise<ModModelCompleteResult>
+  /** `complete` as a stream: the reply's text in pieces, then the result
+   *  `complete` would answer. Closing it cancels the request. */
+  stream?(
+    request: ModModelCompleteRequest,
+    options: { signal?: AbortSignal },
+  ): AsyncGenerator<ModModelStreamPiece, ModModelCompleteResult, undefined>
   fork(request: { prompt: string }, options: { signal?: AbortSignal }): Promise<ModModelForkResult>
   /** The engine's small fast model, `classify`'s default; undefined when the
    *  provider names none (the session's own model is used). */
@@ -68,6 +77,9 @@ export type ModelOneShot = {
   maxTokens: number
   effort?: ModelEffort
   signal: AbortSignal
+  /** Set for a streamed completion: each piece of the reply's text as the
+   *  model writes it. */
+  onText?: (text: string) => void
 }
 
 /** What one request came to, in the engine's raw kinds. The engine never
@@ -301,32 +313,88 @@ function isRefusal(error: unknown): boolean {
 
 /** `$.model` over the engine's runner. */
 export function modModelHost(runner: ModModelRunner): ModModelHost {
+  const complete = async (
+    request: ModModelCompleteRequest,
+    options: { signal?: AbortSignal },
+    onText?: (text: string) => void,
+  ): Promise<ModModelCompleteResult> => {
+    const checked = checkCompleteRequest(request)
+    const call = callSignal(options.signal, checked.timeoutMs)
+    try {
+      if (call.signal.aborted) return { isAnswered: false, reason: 'aborted', usage: zeroUsage() }
+      const outcome = await runner.complete({
+        model: checked.model,
+        prompt: checked.prompt,
+        ...(checked.promptBlocks ? { promptBlocks: sendableBlocks(checked.prompt, checked.promptBlocks) } : {}),
+        ...(checked.system !== undefined ? { system: checked.system } : {}),
+        maxTokens: checked.maxTokens ?? MODEL_DEFAULT_MAX_TOKENS,
+        ...(checked.effort !== undefined ? { effort: checked.effort } : {}),
+        signal: call.signal,
+        ...(onText ? { onText } : {}),
+      })
+      if (call.signal.aborted) return { isAnswered: false, reason: 'aborted', usage: zeroUsage() }
+      return resultOf(outcome)
+    } catch (error) {
+      if (call.signal.aborted) return { isAnswered: false, reason: 'aborted', usage: zeroUsage() }
+      // "Only a request the engine refuses to send … rejects": a refusal
+      // by name is the plugin's; anything else the transport threw is the
+      // provider's doing and comes back as an error arm.
+      if (isRefusal(error)) throw error
+      return { isAnswered: false, reason: 'api-error', status: null, error: 'unknown', usage: zeroUsage() }
+    } finally {
+      call.done()
+    }
+  }
   return {
-    async complete(request, options) {
+    complete: (request, options) => complete(request, options),
+    async *stream(request, options) {
       const checked = checkCompleteRequest(request)
-      const call = callSignal(options.signal, checked.timeoutMs)
+      const controller = new AbortController()
+      const onAbort = (): void => controller.abort()
+      if (options.signal?.aborted) controller.abort()
+      else options.signal?.addEventListener('abort', onAbort, { once: true })
+      const queue: string[] = []
+      let wake: (() => void) | undefined
+      let sent = ''
+      const answer = complete(checked, { signal: controller.signal }, piece => {
+        queue.push(piece)
+        wake?.()
+      })
+      let settled = false
+      const done = answer.then(
+        () => {
+          settled = true
+          wake?.()
+        },
+        () => {
+          settled = true
+          wake?.()
+        },
+      )
       try {
-        if (call.signal.aborted) return { isAnswered: false, reason: 'aborted', usage: zeroUsage() }
-        const outcome = await runner.complete({
-          model: checked.model,
-          prompt: checked.prompt,
-          ...(checked.promptBlocks ? { promptBlocks: sendableBlocks(checked.prompt, checked.promptBlocks) } : {}),
-          ...(checked.system !== undefined ? { system: checked.system } : {}),
-          maxTokens: checked.maxTokens ?? MODEL_DEFAULT_MAX_TOKENS,
-          ...(checked.effort !== undefined ? { effort: checked.effort } : {}),
-          signal: call.signal,
-        })
-        if (call.signal.aborted) return { isAnswered: false, reason: 'aborted', usage: zeroUsage() }
-        return resultOf(outcome)
-      } catch (error) {
-        if (call.signal.aborted) return { isAnswered: false, reason: 'aborted', usage: zeroUsage() }
-        // "Only a request the engine refuses to send … rejects": a refusal
-        // by name is the plugin's; anything else the transport threw is the
-        // provider's doing and comes back as an error arm.
-        if (isRefusal(error)) throw error
-        return { isAnswered: false, reason: 'api-error', status: null, error: 'unknown', usage: zeroUsage() }
+        for (;;) {
+          while (queue.length > 0) {
+            const text = queue.shift()!
+            sent += text
+            yield { text }
+          }
+          if (settled) break
+          await new Promise<void>(resolve => {
+            wake = resolve
+          })
+          wake = undefined
+        }
+        await done
+        const result = await answer
+        // A reply that came back whole (no pieces on the way) still arrives
+        // as text: what the pieces left out comes as one more.
+        if (result.isAnswered && result.text.startsWith(sent) && result.text.length > sent.length) {
+          yield { text: result.text.slice(sent.length) }
+        }
+        return result
       } finally {
-        call.done()
+        options.signal?.removeEventListener('abort', onAbort)
+        controller.abort()
       }
     },
     async fork(request, options) {

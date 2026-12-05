@@ -55,6 +55,8 @@ export type ModSlotStatus = {
   readonly uses?: { calls: readonly string[] }
   /** The nouns its `engine.create` step added to `$`. */
   readonly nouns?: readonly string[]
+  /** The loaded plugins that call those nouns. */
+  readonly usedBy?: readonly string[]
   /** Who the module is (Settings → Plugins & Mods). */
   readonly version?: string
   readonly description?: string

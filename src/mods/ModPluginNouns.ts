@@ -15,6 +15,7 @@ import type { ModState } from './modRuntimeContract'
 import type { ModCall } from './ModInstance'
 import type { TraceEntry } from './modTypes'
 import { refusedStream, type DispatchedStream } from './streamChain'
+import { streamWithResult } from './modHeardStreams'
 
 export abstract class ModPluginNouns extends ModSessionLifecycle {
   protected abstract readonly seats: Seat[]
@@ -259,6 +260,66 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
     }
   }
 
+  /** The loaded seats each seat calls a plugin noun of, itself left out. */
+  private providersOf(seat: Seat): Seat[] {
+    if (!seat.uses) return []
+    const providers: Seat[] = []
+    for (const { noun } of pluginNounCalls(seat.uses)) {
+      const provider = this.pluginNouns.get(noun)?.seat
+      if (provider && provider !== seat && provider.loaded && !providers.includes(provider)) providers.push(provider)
+    }
+    return providers
+  }
+
+  /** The plugins whose modules call a noun `seat` provides, in list order. */
+  protected usedBy(seat: Seat): string[] {
+    const users: string[] = []
+    for (const other of this.seats) {
+      if (!other.loaded || other.ref.plugin === seat.ref.plugin) continue
+      if (this.providersOf(other).includes(seat) && !users.includes(other.ref.plugin)) users.push(other.ref.plugin)
+    }
+    return users
+  }
+
+  /**
+   * The first `session.start` in layers: a seat runs after every provider
+   * beneath it, providers of providers included. Seats in one cycle of calls
+   * share a layer, so chain order stands among them, as it does within any
+   * layer. Where a `prepend` or `append` seat hooks `session.start`, chain
+   * order stands for everyone: one layer.
+   */
+  protected override startLayers(): readonly (readonly string[])[] | undefined {
+    const loaded = this.seats.filter(seat => seat.loaded)
+    if (loaded.length < 2 || this.pluginNouns.size === 0) return undefined
+    const ordered = new Set(loaded.filter(seat => seat.ref.tier === 'prepend' || seat.ref.tier === 'append').map(seat => seat.ref.plugin))
+    if (ordered.size > 0 && this.dispatcher.hasHooksFor('session.start', link => ordered.has(link.plugin))) return undefined
+    const component = stronglyConnected(loaded, seat => this.providersOf(seat))
+    const depth = new Map<number, number>()
+    const depthOf = (id: number, seen: Set<number>): number => {
+      const known = depth.get(id)
+      if (known !== undefined) return known
+      seen.add(id)
+      let deepest = -1
+      for (const seat of loaded) {
+        if (component.get(seat) !== id) continue
+        for (const provider of this.providersOf(seat)) {
+          const below = component.get(provider)!
+          if (below !== id && !seen.has(below)) deepest = Math.max(deepest, depthOf(below, seen))
+        }
+      }
+      seen.delete(id)
+      depth.set(id, deepest + 1)
+      return deepest + 1
+    }
+    const layers: string[][] = []
+    for (const seat of loaded) {
+      const at = depthOf(component.get(seat)!, new Set())
+      ;(layers[at] ??= []).push(seat.key)
+    }
+    const kept = layers.filter(layer => layer !== undefined && layer.length > 0)
+    return kept.length > 1 ? kept : undefined
+  }
+
   /** A `$` call of a noun a plugin added: raised like any other, its core
    *  the providing seat's worker. */
   protected servePluginNoun(call: ModCall, entry: PluginNounEntry): Promise<unknown> {
@@ -347,7 +408,7 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
       )
     if (!this.dispatcher.hasHooksFor(event, undefined, false)) return pieces(e)
     const dispatcher = this.dispatcher
-    return withResult(async function* () {
+    return streamWithResult(async function* () {
       let inner: DispatchedStream<unknown, unknown> | undefined
       let innerSettled = false
       let opened!: () => void
@@ -421,30 +482,42 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
   }
 }
 
-/** The stream `run` gives, with `result`: what it returned, or why it ended
- *  early ("closed before its end" when the reader left). */
-function withResult(run: () => AsyncGenerator<unknown, unknown, undefined>): DispatchedStream<unknown, unknown> {
-  let settle!: { resolve: (value: unknown) => void; reject: (error: unknown) => void }
-  const result = new Promise<unknown>((resolve, reject) => {
-    settle = { resolve, reject }
-  })
-  result.catch(() => undefined)
-  async function* tracked(): AsyncGenerator<unknown, unknown, undefined> {
-    let ended = false
-    try {
-      const value = yield* run()
-      ended = true
-      settle.resolve(value)
-      return value
-    } catch (error) {
-      ended = true
-      settle.reject(error)
-      throw error
-    } finally {
-      if (!ended) settle.reject(new Error('the stream was closed before its end'))
+/** Each node's strongly connected component, numbered (Tarjan). */
+function stronglyConnected<T>(nodes: readonly T[], edges: (node: T) => readonly T[]): Map<T, number> {
+  const index = new Map<T, number>()
+  const low = new Map<T, number>()
+  const onStack = new Set<T>()
+  const stack: T[] = []
+  const component = new Map<T, number>()
+  let next = 0
+  let count = 0
+  const visit = (node: T): void => {
+    index.set(node, next)
+    low.set(node, next)
+    next += 1
+    stack.push(node)
+    onStack.add(node)
+    for (const to of edges(node)) {
+      if (!nodes.includes(to)) continue
+      if (!index.has(to)) {
+        visit(to)
+        low.set(node, Math.min(low.get(node)!, low.get(to)!))
+      } else if (onStack.has(to)) {
+        low.set(node, Math.min(low.get(node)!, index.get(to)!))
+      }
+    }
+    if (low.get(node) === index.get(node)) {
+      for (;;) {
+        const member = stack.pop()!
+        onStack.delete(member)
+        component.set(member, count)
+        if (member === node) break
+      }
+      count += 1
     }
   }
-  return Object.assign(tracked(), { result })
+  for (const node of nodes) if (!index.has(node)) visit(node)
+  return component
 }
 
 /** A noun a plugin's `engine.create` step added: who serves it, its methods,

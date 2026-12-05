@@ -447,7 +447,12 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
 
   /** What became of each module, in list order. */
   status(): readonly ModState[] {
-    return this.seats.map(seat => this.states.get(seat)!).filter(Boolean)
+    return this.seats.flatMap(seat => {
+      const state = this.states.get(seat)
+      if (!state) return []
+      const users = state.state === 'loaded' && state.nouns ? this.usedBy(seat) : []
+      return [users.length > 0 ? { ...state, usedBy: users } : state]
+    })
   }
 
   protected readonly states = new Map<Seat, ModState>()

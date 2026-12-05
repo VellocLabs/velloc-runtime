@@ -2596,6 +2596,7 @@ export const en = {
   'settings.plugins.scope.globalHint': 'Every session',
   'settings.plugins.scope.projectHint': 'Only sessions in this workspace',
   'settings.plugins.mods.hooks': 'Hooks: {events}',
+  'settings.plugins.mods.usedBy': 'Used by: {plugins}',
   'settings.plugins.mods.hooksMore': '+{n}',
   'settings.plugins.mods.options.title': 'Options',
   'settings.plugins.mods.options.hint': 'This mod\'s own settings. They apply while it is enabled.',

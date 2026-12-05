@@ -2512,6 +2512,7 @@ export const ko: Messages = {
   'settings.plugins.scope.globalHint': '모든 세션',
   'settings.plugins.scope.projectHint': '이 워크스페이스의 세션만',
   'settings.plugins.mods.hooks': 'Hooks: {events}',
+  'settings.plugins.mods.usedBy': '사용하는 플러그인: {plugins}',
   'settings.plugins.mods.hooksMore': '+{n}',
   'settings.plugins.mods.options.title': '옵션',
   'settings.plugins.mods.options.hint': '이 Mod 자체의 설정이며, 사용 중일 때만 적용됩니다.',

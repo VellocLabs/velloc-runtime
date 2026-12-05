@@ -2518,6 +2518,7 @@ export const ja: Messages = {
   'settings.plugins.scope.globalHint': 'すべてのセッション',
   'settings.plugins.scope.projectHint': 'このワークスペースのセッションのみ',
   'settings.plugins.mods.hooks': 'Hooks：{events}',
+  'settings.plugins.mods.usedBy': '使用元：{plugins}',
   'settings.plugins.mods.hooksMore': '+{n}',
   'settings.plugins.mods.options.title': 'オプション',
   'settings.plugins.mods.options.hint': 'この Mod 自体の設定です。有効な間だけ適用されます。',
