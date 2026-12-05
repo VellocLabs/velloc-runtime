@@ -8,7 +8,7 @@ import { ModSessionLifecycle } from './ModSessionLifecycle'
 import { errorMessage } from './chainRules'
 import { isOpResult, isRecord } from './modNounKit'
 import { implementedNouns } from './modNouns'
-import { EMPTY_USES, pluginNounCalls } from './modScan'
+import { EMPTY_USES, declaredUsesOf, pluginNounCalls } from './modScan'
 import { isEngineTable, type EngineTable } from './modEngineTable'
 import { pluginRootOf, type Seat } from './modSeat'
 import type { ModState } from './modRuntimeContract'
@@ -50,7 +50,7 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
       root: ref.root ?? pluginRootOf(ref.path),
       ...(ref.version !== undefined ? { version: ref.version } : {}),
       provenance: ref.provenance ?? `${ref.plugin}@inline`,
-      uses: seat.uses ?? EMPTY_USES,
+      uses: declaredUsesOf(seat.uses ?? EMPTY_USES),
     }
     let entries: readonly TraceEntry[] = []
     try {

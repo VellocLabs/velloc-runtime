@@ -29,6 +29,13 @@ export type ModUses = {
 
 export const EMPTY_USES: ModUses = Object.freeze({ events: Object.freeze([]), calls: Object.freeze([]) })
 
+/** `uses` as `plugin.register` hooks see it: Velloc's own `wasm` rows left out. */
+export function declaredUsesOf(uses: ModUses): ModUses {
+  if (uses.wasm === undefined) return uses
+  const { wasm: _wasm, ...declared } = uses
+  return declared
+}
+
 /** The names the `claude-code` module exports that reach `$.state`. */
 const STATE_HELPERS: Readonly<Record<string, readonly string[]>> = Object.freeze({
   read: ['state.get'],

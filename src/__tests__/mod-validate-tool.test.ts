@@ -120,6 +120,7 @@ describe('/plugins validate output', () => {
           engineCreate: [],
         },
       ],
+      wasm: [],
       findings: [
         { level: 'refused', code: 'compile', message: 'syntax error', file: 'D:/work/demo/hooks/index.ts', line: 7 },
         {

@@ -11,7 +11,7 @@ import { stateKeyOf } from './ModUiSurface'
 import { ModPluginNouns } from './ModPluginNouns'
 import { errorMessage } from './chainRules'
 import { isRecord } from './modNounKit'
-import { pluginRootOf, type Loaded, type Seat } from './modSeat'
+import { pluginRootOf, watchedFilesOf, type Loaded, type Seat } from './modSeat'
 import {
   MOD_RESPAWN_BACKOFF_MS,
   MOD_RESPAWN_LIMIT,
@@ -37,7 +37,8 @@ import { implementedNouns, serveNoun, serveNounStream, type ModEnvHost, type Mod
 import { HEADLESS_COMPOSER, ModComposerBridge } from './modComposer'
 import { EMPTY_USES, unsupportedEngineCalls, type ModUses } from './modScan'
 import { isBuiltinModPath } from './builtinMods'
-import type { ModCompileGraph } from './modCompiler'
+import { compilesWasm, type ModCompileGraph } from './modCompiler'
+import { ModWasmRefusal, admitWasmSources, type ModWasmHost } from './modWasm'
 import { ModStateStore } from './modState'
 import type { ModFault } from './modFault'
 import { modFramesOfError, sourceLocationOf, type ModFrame, type ModSourceLocation } from './modLineMap'
@@ -344,6 +345,15 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
           },
           answersPerson: () => this.personInputs > 0,
         }),
+        ...(!options.session.wasm && options.wasmFs
+          ? {
+              wasm: {
+                admitted: (seat: string | undefined, plugin: string, literal: string) =>
+                  this.seats.find(s => s.key === seat && s.ref.plugin === plugin)?.wasm?.byLiteral.get(literal),
+                readBytes: (path: string, maxBytes: number) => options.wasmFs!.readFileBytes(path, maxBytes),
+              } satisfies ModWasmHost,
+            }
+          : {}),
         ...(!options.session.audio && options.audio && options.session.fs
           ? {
               audio: {
@@ -453,6 +463,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       ...(seat.ref.tier !== undefined ? { tier: seat.ref.tier } : {}),
       ...(state.state === 'loaded' && seat.uses ? { uses: seat.uses } : {}),
       ...(state.state === 'loaded' && nouns.length > 0 ? { nouns } : {}),
+      ...(state.state === 'loaded' && seat.wasm && seat.wasm.rows.length > 0 ? { wasm: seat.wasm.rows } : {}),
     })
     try {
       this.options.onStatusChanged?.()
@@ -669,7 +680,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       this.seats.filter(selects).map(async seat => {
         if (seat.compileFailed) moved.add(seat.ref.path)
         if (!seat.loaded && !seat.mtimes) return
-        const files = seat.files ?? [seat.ref.path]
+        const files = watchedFilesOf(seat)
         const before = seat.mtimes
         polled += files.length
         const times = await Promise.all(files.map(statOrUndefined))
@@ -694,7 +705,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
   private async readMtimes(seat: Seat): Promise<void> {
     const stat = this.options.statModule
     if (!stat) return
-    const files = seat.files ?? [seat.ref.path]
+    const files = watchedFilesOf(seat)
     const read = await Promise.all(files.map(file => stat(file).catch(() => undefined)))
     const times = new Map<string, number | undefined>(files.map((file, index) => [file, read[index]]))
     if (!seat.mtimes) seat.mtimes = times
@@ -928,6 +939,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     if (ref.optionsError) return absent('failed', ref.optionsError)
     seat.compileFailed = false
     seat.uses = undefined
+    seat.wasm = undefined
     seat.lines = undefined
     // The seat's nouns stay on the table until this load settles: a call
     // meanwhile says the provider is not loaded (`lost`), and the fold
@@ -1004,9 +1016,23 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
         )
       }
     }
+    // `$.wasm.compile`'s files, read and checked at every load: a kept build
+    // vouches for the module's text, not for the bytes beside it.
+    const wasmUses = uses?.wasm ?? []
+    if (wasmUses.length > 0) {
+      if (!this.options.wasmFs) return absent('refused', 'it calls $.wasm.compile, and this session reads no plugin files')
+      try {
+        seat.wasm = await admitWasmSources({ module: ref.path, root: ref.root ?? pluginRootOf(ref.path), uses: wasmUses, fs: this.options.wasmFs })
+      } catch (error) {
+        if (error instanceof ModWasmRefusal) return absent('refused', error.message)
+        return absent('failed', `its .wasm files could not be checked (${errorMessage(error)})`)
+      }
+      if (stale()) return false
+    }
+    const wasm = uses !== undefined && compilesWasm(uses)
     let worker: ModWorkerHandle
     try {
-      worker = await this.options.openWorker(ref.plugin)
+      worker = await this.options.openWorker(ref.plugin, wasm ? { wasm: true } : undefined)
     } catch (error) {
       // Not the module's fault, and often not permanent: the window that
       // spawns workers was not there yet, or was reloading. Tried again under
@@ -1026,6 +1052,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       // Everything a person installs is the `user` tier; a bundled mod is
       // `builtin`. Managed (`prepend` / `append`) mods have no source yet.
       tier: ref.tier ?? 'user',
+      ...(wasm ? { wasm: true } : {}),
       generation: seat.generation,
       peer: worker.port,
       dispatcher: this.dispatcher,

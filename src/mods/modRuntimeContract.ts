@@ -18,6 +18,7 @@ import type { WindowAudioPlayer } from '../browser/workerKernel/windowAudio'
 import type { ModCommandInfo } from './modCommands'
 import type { ClassicAggregate } from './classicEvent'
 import type { SessionEndReason } from '../engine/extensionSeam'
+import type { ModWasmFs, ModWasmRow } from './modWasm'
 
 /** One hooks module to load: the plugin it belongs to and where its text is. */
 export type ModModuleRef = {
@@ -87,7 +88,12 @@ export type ModRuntimeOptions = {
   /** The dev loop: a file's modification time, in milliseconds, or
    *  undefined when it cannot be read. Absent: `afterTurn` polls nothing. */
   statModule?: (path: string) => Promise<number | undefined>
-  openWorker: (plugin: string) => Promise<ModWorkerHandle>
+  /** `wasm`: the module was admitted with a `$.wasm.compile` call, so its
+   *  worker comes from the frame whose policy lets WebAssembly compile. */
+  openWorker: (plugin: string, options?: { wasm?: boolean }) => Promise<ModWorkerHandle>
+  /** The reads `$.wasm.compile`'s files take, at admission and at each call.
+   *  Absent: a module that names a `.wasm` file is refused. */
+  wasmFs?: ModWasmFs
   session: ModNounHost
   /** One line per thing worth saying: a module that did not load, a hook that
    *  failed, a worker that died. */
@@ -175,6 +181,9 @@ export type ModState = {
   readonly uses?: ModUses
   /** The nouns its `engine.create` step added to `$`, when any. */
   readonly nouns?: readonly string[]
+  /** What its `$.wasm.compile` calls compile, when loaded and it has any:
+   *  each file with its size, SHA-256, imports and exports. */
+  readonly wasm?: readonly ModWasmRow[]
   /** Who the module is, as its ref says (Settings → Plugins & Mods): the
    *  manifest's `version` and `description`, `provenance`, the plugin's
    *  directory, and the tier (`builtin` for a bundled mod). Each is absent

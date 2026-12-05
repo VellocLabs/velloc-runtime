@@ -39,6 +39,9 @@ export type ModLoadMessage = {
   source: string
   /** The values of the manifest's `userConfig` fields, fixed for this load. */
   options: unknown
+  /** The module was admitted with a `$.wasm.compile` call: its worker puts
+   *  the restricted `WebAssembly` on the global before it runs. */
+  wasm?: boolean
 }
 
 /** Run one hook (or, with `catch`, its `.catch` handler) for one dispatch. */

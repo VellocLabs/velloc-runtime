@@ -10,6 +10,9 @@ import type { Plugin } from 'vite'
 //   spawnerFrameSrcdoc / spawnerFrameCsp        the frame document and its policy
 //   modSpawnerFrameSrcdoc / modSpawnerFrameCsp  the same without 'unsafe-eval'
 //                                               (the frame mod workers come from)
+//   modWasmSpawnerFrameSrcdoc / ...Csp          the mod frame plus
+//                                               'wasm-unsafe-eval', for a module
+//                                               admitted with $.wasm.compile
 //   runJsWorkerUrl / modWorkerUrl               the workers, as data: URLs
 // The inline script is admitted by its SHA-256 (no 'unsafe-inline'), hashed
 // over the exact text placed between the tags. Dev and build share this path;
@@ -34,6 +37,9 @@ const MOD_WORKER_ENTRY = 'src/mods/mod.worker.ts'
  *                           `new AsyncFunction(code)`
  *              data:        `import('data:…')` of a bundle handed in as text;
  *                           an `import('https://…')` is refused HERE
+ *              'wasm-unsafe-eval' only the frame of a mod admitted with a
+ *                           `$.wasm.compile` call: WebAssembly compiles there
+ *                           and nowhere else
  *   worker-src data:        the workers themselves
  */
 export function spawnerFrameCsp(
@@ -41,11 +47,11 @@ export function spawnerFrameCsp(
   /** `allowEval: false` is the mod frame's policy (F-25): a
    *  hooks module is imported as `data:`, so nothing in that frame needs
    *  `eval`, `new Function` or a string timer — and a mod gets none. */
-  options: { allowEval: boolean } = { allowEval: true },
+  options: { allowEval: boolean; allowWasm?: boolean } = { allowEval: true },
 ): string {
   return [
     "default-src 'none'",
-    `script-src 'sha256-${frameScriptHash}'${options.allowEval ? " 'unsafe-eval'" : ''} data:`,
+    `script-src 'sha256-${frameScriptHash}'${options.allowEval ? " 'unsafe-eval'" : ''}${options.allowWasm ? " 'wasm-unsafe-eval'" : ''} data:`,
     'worker-src data:',
   ].join('; ')
 }
@@ -54,7 +60,7 @@ export function spawnerFrameCsp(
  *  CSP hash is over exactly these bytes. */
 export function spawnerFrameSrcdoc(
   script: string,
-  options: { allowEval: boolean } = { allowEval: true },
+  options: { allowEval: boolean; allowWasm?: boolean } = { allowEval: true },
 ): string {
   if (/<\/script/i.test(script)) {
     // Would end the inline script early (and change what the hash covers).
@@ -120,6 +126,8 @@ export type IsolatedWorkerSources = {
   spawnerFrameCsp: string
   modSpawnerFrameSrcdoc: string
   modSpawnerFrameCsp: string
+  modWasmSpawnerFrameSrcdoc: string
+  modWasmSpawnerFrameCsp: string
   runJsWorkerUrl: string
   modWorkerUrl: string
   /** Every source file the strings were built from. */
@@ -156,6 +164,8 @@ export async function buildIsolatedWorkerSources(
     spawnerFrameCsp: spawnerFrameCsp(hash),
     modSpawnerFrameSrcdoc: spawnerFrameSrcdoc(script, { allowEval: false }),
     modSpawnerFrameCsp: spawnerFrameCsp(hash, { allowEval: false }),
+    modWasmSpawnerFrameSrcdoc: spawnerFrameSrcdoc(script, { allowEval: false, allowWasm: true }),
+    modWasmSpawnerFrameCsp: spawnerFrameCsp(hash, { allowEval: false, allowWasm: true }),
     runJsWorkerUrl: moduleDataUrl(runJs.text, RUN_JS_WORKER_SOURCE_URL),
     modWorkerUrl: moduleDataUrl(mod.text, MOD_WORKER_SOURCE_URL),
     inputs: [...new Set([...frame.inputs, ...runJs.inputs, ...mod.inputs])],
@@ -184,6 +194,8 @@ export function isolatedWorkerSourcesPlugin(): Plugin {
         `export const spawnerFrameCsp = ${JSON.stringify(sources.spawnerFrameCsp)}`,
         `export const modSpawnerFrameSrcdoc = ${JSON.stringify(sources.modSpawnerFrameSrcdoc)}`,
         `export const modSpawnerFrameCsp = ${JSON.stringify(sources.modSpawnerFrameCsp)}`,
+        `export const modWasmSpawnerFrameSrcdoc = ${JSON.stringify(sources.modWasmSpawnerFrameSrcdoc)}`,
+        `export const modWasmSpawnerFrameCsp = ${JSON.stringify(sources.modWasmSpawnerFrameCsp)}`,
         `export const runJsWorkerUrl = ${JSON.stringify(sources.runJsWorkerUrl)}`,
         `export const modWorkerUrl = ${JSON.stringify(sources.modWorkerUrl)}`,
         '',

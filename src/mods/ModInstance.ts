@@ -68,6 +68,8 @@ export type ModInstanceOptions = {
   /** The window's language tag — `$.plugin.locale` in the worker. */
   locale?: string
   tier: PluginTier
+  /** The module was admitted with a `$.wasm.compile` call (`ModLoadMessage.wasm`). */
+  wasm?: boolean
   generation: number
   peer: ModPeer
   dispatcher: ModDispatcher
@@ -224,7 +226,7 @@ export class ModInstance {
   load(source: string, moduleOptions: unknown): Promise<HookRegistration[]> {
     if (this.disposed) return Promise.reject(new Error('the mod instance was disposed'))
     if (this.loading) return Promise.reject(new Error('the mod instance is already loading'))
-    const { plugin, root, locale, tier } = this.options
+    const { plugin, root, locale, tier, wasm } = this.options
     return new Promise<HookRegistration[]>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.loading = null
@@ -245,7 +247,7 @@ export class ModInstance {
         },
       }
       try {
-        this.post({ type: 'mod.load', plugin, root: root ?? '', ...(locale !== undefined ? { locale } : {}), tier, source, options: moduleOptions })
+        this.post({ type: 'mod.load', plugin, root: root ?? '', ...(locale !== undefined ? { locale } : {}), tier, source, options: moduleOptions, ...(wasm ? { wasm: true } : {}) })
       } catch (error) {
         const pending = this.loading
         this.loading = null

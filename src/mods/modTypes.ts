@@ -260,6 +260,9 @@ export function countNextAgain(calls: DispatchCallRate, plugin: string, event: s
 /** The kernel `kind` of a mod's worker — what `KernelWindowHost` registers
  *  its bundle under and what the mod runtime asks the kernel for. */
 export const MOD_WORKER_KIND = 'mod'
+/** The kernel kind of a mod worker admitted with a `$.wasm.compile` call:
+ *  its frame's policy lets WebAssembly compile (F-25). */
+export const MOD_WASM_WORKER_KIND = 'modwasm'
 
 export const ROOT_DISPATCH_CONTEXT: DispatchContext = Object.freeze({
   origin: ENGINE_ORIGIN,
