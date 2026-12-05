@@ -235,10 +235,15 @@ type GateInputs = {
 function planModeGate({ tool, rawInput, callContext, ruleSet }: GateInputs): ToolPermissionVerdict | null {
   if (
     ruleSet?.mode !== 'plan' ||
-    isToolAllowedInPlanMode(tool, rawInput, {
-      cwd: callContext.options.cwd,
-      path: planDocPath(callContext),
-    })
+    isToolAllowedInPlanMode(
+      tool,
+      rawInput,
+      {
+        cwd: callContext.options.cwd,
+        path: planDocPath(callContext),
+      },
+      callContext.options.sessionScratchpadDir,
+    )
   ) {
     return null
   }

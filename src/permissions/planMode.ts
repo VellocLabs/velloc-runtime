@@ -6,7 +6,7 @@ import {
 import { PLAN_OFF_TOOL_ID } from '../toolkit/builtin/planExit'
 import { SKILL_TOOL_NAME } from '../prompting/skillToolName'
 import { SUPER_EDIT_TOOL_NAME } from '../browser/runJs/runJsProtocol'
-import { relativeRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
+import { isAbsoluteRuntimePath, relativeRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
 import { extractFilePath } from './filePathRuleMatching'
 import { PLAN_MODE_READ_ONLY_HOSTED_TOOLS } from './hostedToolReadOnly'
 
@@ -95,6 +95,24 @@ export function isExactPlanFilePath(
 }
 
 /**
+ * Whether `resolved` is inside the session scratchpad. The scratchpad is the
+ * one writable area outside the plan file: it holds throwaway files, never
+ * project state, so planning may use it like any other mode does.
+ */
+export function isUnderScratchpad(resolved: string, scratchpadDir: string): boolean {
+  const rel = relativeRuntimePath(scratchpadDir, resolved)
+  if (rel === '.') return true
+  if (isAbsoluteRuntimePath(rel)) return false
+  return rel !== '..' && !rel.startsWith('../') && !rel.startsWith('..\\')
+}
+
+/** Writes the scratchpad carve-out admits in plan mode (SuperEdit has its own gate). */
+const SCRATCHPAD_WRITE_TOOLS: ReadonlySet<string> = new Set([
+  WRITE_TOOL_ID,
+  EDIT_TOOL_ID,
+])
+
+/**
  * Whether `tool` may run while plan mode is active. Read-only tools, the
  * plan-control exit hatch, and a Write/Edit to the session plan file are
  * allowed; everything else (other writes, shell, browser actions, MCP,
@@ -104,6 +122,7 @@ export function isToolAllowedInPlanMode(
   tool: Pick<ToolContract, 'name' | 'readsOnly'>,
   input: Record<string, unknown>,
   planFile?: PlanFileTarget,
+  scratchpadDir?: string,
 ): boolean {
   // ExitPlanMode flips the mode, so `isReadOnly()` is false — but it MUST stay
   // runnable in plan mode or the model can never leave. (EnterPlanMode is
@@ -135,6 +154,13 @@ export function isToolAllowedInPlanMode(
   // explores; allow only that exact file, never any other write target.
   if (planFile && isPlanFileWrite(tool.name, input, planFile)) {
     return true
+  }
+  if (scratchpadDir && SCRATCHPAD_WRITE_TOOLS.has(tool.name)) {
+    const target = extractFilePath(input)
+    if (target) {
+      const resolved = resolveRuntimePath(planFile?.cwd ?? '.', target)
+      if (isUnderScratchpad(resolved, scratchpadDir)) return true
+    }
   }
   // Security: SuperEdit is admitted wholesale: its only side effects go through
   // the `workspace` facade, and `commitOverlay` enforces plan mode on the

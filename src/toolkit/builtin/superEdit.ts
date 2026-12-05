@@ -24,6 +24,7 @@ import {
 } from '../../permissions/filesystemPermission'
 import {
   isExactPlanFilePath,
+  isUnderScratchpad,
   planModeRejectMessage,
 } from '../../permissions/planMode'
 import { planDocPath } from '../../utils/planFiles'
@@ -310,7 +311,10 @@ function enforcePlanModeWrite(
     (op === 'writeFile' && isExactPlanFilePath(resolved, planFilePath)) ||
     (op === 'mkdir' &&
       isExactPlanFilePath(resolved, dirnameRuntimePath(planFilePath)))
-  if (!isPlanFileOp) {
+  const scratchpadDir = context.options.sessionScratchpadDir
+  const isScratchpadOp =
+    scratchpadDir !== undefined && isUnderScratchpad(resolved, scratchpadDir)
+  if (!isPlanFileOp && !isScratchpadOp) {
     throw fsError('NotAllowedError', planModeRejectMessage(gateToolName))
   }
 }
