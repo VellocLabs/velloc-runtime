@@ -1,0 +1,261 @@
+// @vitest-environment happy-dom
+/**
+ * A theme's `Shader` on the page (F-25): its Svg always drawn; a canvas
+ * over it only while the shader plays. The Svg shows alone for a person
+ * who asks for less motion, for a refused file, when the shader fails to
+ * compile or loses its context, and once the flash guard stops a shader
+ * that keeps flashing. The pointer model feeds each press as a new pointer.
+ */
+import { createElement } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { ModShader, ModShaderPlayContext } from '../components/assistant-ui/mod-shader'
+import { ShaderPlayer, type ShaderStop } from '../components/assistant-ui/mod-shader-player'
+import { FLASH_MAX_AREA, FlashGuard } from '../components/assistant-ui/mod-shader-flash'
+import { POINTER_LINGER_SECONDS, ShaderPointers } from '../components/assistant-ui/mod-shader-pointers'
+import { SHADER_FORM_VERSION, type ShaderProgramForm } from '../mods/shader/shaderForm'
+
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  vi.useRealTimers()
+  document.body.innerHTML = ''
+})
+
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>'
+const FORM: ShaderProgramForm = {
+  version: SHADER_FORM_VERSION,
+  fps: 30,
+  values: [{ name: 'x', low: 0, high: 1 }],
+  buffers: [],
+  passes: [{ kind: 'picture' }],
+  picture: '#version 300 es\nvoid main() {}',
+  readsScene: false,
+  moves: true,
+}
+const NODE = { props: { module: './sky.ts', values: { x: 0.5 } }, children: [{ type: 'Svg', props: { source: SVG, alt: 'a sky' } }] }
+
+/**
+ * A stand-in for a WebGL2 context: every call succeeds and does nothing,
+ * but `compiles` decides whether shaders compile, and `readPixels` fills
+ * the flash guard's grid with what `pixels` gives for each sample.
+ */
+function fakeGl(options: { compiles?: boolean; pixels?: (sample: number) => number } = {}) {
+  let samples = 0
+  const constants = new Map<string, number>()
+  const overrides: Record<string, unknown> = {
+    getShaderParameter: () => options.compiles !== false,
+    getProgramParameter: (_program: unknown, name: number) => (name === constants.get('ACTIVE_UNIFORMS') ? 0 : true),
+    checkFramebufferStatus: () => constants.get('FRAMEBUFFER_COMPLETE'),
+    isContextLost: () => false,
+    getExtension: () => ({ loseContext() {} }),
+    readPixels: (_x: number, _y: number, _w: number, _h: number, _f: number, _t: number, out: Uint8Array) => {
+      out.fill(options.pixels ? options.pixels(samples++) : 0)
+    },
+  }
+  return new Proxy(
+    {},
+    {
+      get(_target, name) {
+        if (typeof name !== 'string') return undefined
+        if (name in overrides) return overrides[name]
+        if (/^[A-Z0-9_]+$/.test(name)) {
+          if (!constants.has(name)) constants.set(name, constants.size + 1)
+          return constants.get(name)
+        }
+        return () => ({})
+      },
+    },
+  ) as unknown as WebGL2RenderingContext
+}
+
+function shown(play: { program: unknown; isReducedMotion: boolean }) {
+  return render(
+    createElement(
+      ModShaderPlayContext.Provider,
+      { value: play },
+      createElement(ModShader, {
+        node: NODE,
+        renderChild: (child: unknown) => createElement('img', { alt: String((child as { props: { alt: string } }).props.alt) }),
+      }),
+    ),
+  )
+}
+
+describe('the Shader on the page', () => {
+  it('a person who asks for less motion sees the scene at rest: the Svg alone', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext')
+    shown({ program: FORM, isReducedMotion: true })
+    const shader = screen.getByTestId('mod-shader')
+    expect(shader.dataset.modShader).toBe('svg')
+    expect(shader.dataset.modShaderReason).toBe('reduced-motion')
+    expect(screen.getByAltText('a sky')).toBeTruthy()
+    expect(screen.queryByTestId('mod-shader-canvas')).toBeNull()
+    expect(getContext).not.toHaveBeenCalled()
+  })
+
+  it('a refused file, or none sent, leaves the Svg', () => {
+    shown({ program: undefined, isReducedMotion: false })
+    expect(screen.getByTestId('mod-shader').dataset.modShaderReason).toBe('refused')
+    expect(screen.getByAltText('a sky')).toBeTruthy()
+  })
+
+  it('a shader that fails to compile falls back to the Svg', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => fakeGl({ compiles: false }) as never)
+    shown({ program: FORM, isReducedMotion: false })
+    await waitFor(() => expect(screen.getByTestId('mod-shader').dataset.modShaderReason).toBe('compile'))
+    expect(screen.queryByTestId('mod-shader-canvas')).toBeNull()
+    expect(screen.getByAltText('a sky')).toBeTruthy()
+  })
+
+  it('where WebGL2 is missing the Svg shows', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => null)
+    shown({ program: FORM, isReducedMotion: false })
+    await waitFor(() => expect(screen.getByTestId('mod-shader').dataset.modShaderReason).toBe('unsupported'))
+  })
+
+  it('plays over the Svg while it compiles', () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => fakeGl() as never)
+    shown({ program: FORM, isReducedMotion: false })
+    expect(screen.getByTestId('mod-shader').dataset.modShader).toBe('playing')
+    expect(screen.getByTestId('mod-shader-canvas')).toBeTruthy()
+    expect(screen.getByAltText('a sky')).toBeTruthy()
+  })
+})
+
+/** A player on a fake context, its frames driven by hand. */
+function driven(gl: WebGL2RenderingContext, form: ShaderProgramForm = FORM) {
+  const canvas = document.createElement('canvas')
+  vi.spyOn(canvas, 'getContext').mockImplementation(() => gl as never)
+  const frames: Array<(ms: number) => void> = []
+  const stops: ShaderStop[] = []
+  const player = ShaderPlayer.create(canvas, form, {
+    onStop: reason => stops.push(reason),
+    requestFrame: draw => frames.push(draw),
+    cancelFrame: () => frames.splice(0),
+  })
+  if (typeof player === 'string') throw new Error(player)
+  player.setSize(800, 500, 1)
+  player.setStill(false)
+  let ms = 1000
+  const run = (count: number, step = 1000 / 30) => {
+    for (let i = 0; i < count; i++) {
+      const next = frames.shift()
+      if (!next) return
+      ms += step
+      next(ms)
+    }
+  }
+  return { player, stops, frames, run, canvas }
+}
+
+describe('the player', () => {
+  it('a shader that keeps flashing freezes, then stops, and its Svg shows', () => {
+    vi.useFakeTimers()
+    // Black and white in turn, about 15 times a second, over the whole window.
+    const { player, stops, frames, run } = driven(fakeGl({ pixels: sample => (sample % 2 === 0 ? 0 : 255) }))
+    run(90)
+    expect(frames).toHaveLength(0)
+    expect(stops).toEqual([])
+    vi.advanceTimersByTime(600)
+    expect(stops).toEqual(['flash'])
+    expect(player.isStopped).toBe(true)
+  })
+
+  it('a shader that changes slowly keeps playing', () => {
+    vi.useFakeTimers()
+    const { stops, frames, run } = driven(fakeGl({ pixels: sample => Math.floor(sample / 30) % 2 === 0 ? 0 : 255 }))
+    run(150)
+    vi.advanceTimersByTime(600)
+    expect(stops).toEqual([])
+    expect(frames).toHaveLength(1)
+  })
+
+  it('draws no frame while the scene stands still, and a still form only on a change', () => {
+    const { player, frames, run } = driven(fakeGl(), { ...FORM, moves: false })
+    run(1)
+    expect(frames).toHaveLength(0)
+    player.setValues({ x: 0.7 })
+    expect(frames).toHaveLength(1)
+    run(20)
+    player.setStill(true)
+    player.setValues({ x: 0.1 })
+    expect(frames).toHaveLength(0)
+  })
+
+  it('a lost context stops it', () => {
+    const { canvas, stops } = driven(fakeGl())
+    canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }))
+    expect(stops).toEqual(['lost'])
+  })
+})
+
+describe('the flash guard', () => {
+  const cells = 48 * 30
+  const grid = (value: number) => new Uint8Array(cells * 4).fill(value)
+
+  it('more than three flashes a second over a large patch is too much; two is not', () => {
+    const fast = new FlashGuard(48, 30, 1512, 945)
+    let flagged = false
+    for (let i = 0; i < 15; i++) flagged ||= fast.feed(grid(i % 2 === 0 ? 0 : 255), i / 15)
+    expect(flagged).toBe(true)
+    const slow = new FlashGuard(48, 30, 1512, 945)
+    flagged = false
+    // A swing every four samples: under two flashes a second.
+    for (let i = 0; i < 30; i++) flagged ||= slow.feed(grid(Math.floor(i / 4) % 2 === 0 ? 0 : 255), i / 15)
+    expect(flagged).toBe(false)
+  })
+
+  it('a small flashing spot is not too much', () => {
+    const guard = new FlashGuard(48, 30, 1512, 945)
+    const cellArea = (1512 / 48) * (945 / 30)
+    const spot = Math.floor(FLASH_MAX_AREA / cellArea / 2)
+    let flagged = false
+    for (let i = 0; i < 15; i++) {
+      const frame = grid(0)
+      for (let c = 0; c < spot; c++) frame.fill(i % 2 === 0 ? 0 : 255, c * 4, c * 4 + 3)
+      flagged ||= guard.feed(frame, i / 15)
+    }
+    expect(flagged).toBe(false)
+  })
+
+  it('a swing between two colors of one lightness counts', () => {
+    const guard = new FlashGuard(48, 30, 1512, 945)
+    const red = new Uint8Array(cells * 4)
+    const green = new Uint8Array(cells * 4)
+    for (let c = 0; c < cells; c++) {
+      red.set([200, 0, 0, 255], c * 4)
+      green.set([0, 90, 0, 255], c * 4)
+    }
+    let flagged = false
+    for (let i = 0; i < 15; i++) flagged ||= guard.feed(i % 2 === 0 ? red : green, i / 15)
+    expect(flagged).toBe(true)
+  })
+})
+
+describe('the pointers', () => {
+  it('a press comes as a new pointer after the hover, age 0 on its first frame, and lingers a second once lifted', () => {
+    const pointers = new ShaderPointers()
+    pointers.move('p1', 0.2, 0.3, false, 0)
+    pointers.press('p1', 0.5, 0.5, false, 0.1)
+    let feed = pointers.frame(0.2)
+    expect(feed.count).toBe(2)
+    expect(Array.from(feed.info.slice(4, 8))).toEqual([0, 1, 0, 0])
+    expect(Array.from(feed.info.slice(0, 4))).toEqual([0, 0, 0, 0])
+    pointers.lift('p1', 0.3)
+    feed = pointers.frame(0.5)
+    expect(feed.info[5]).toBe(1)
+    expect(feed.info[7]).toBeCloseTo(0.2, 5)
+    feed = pointers.frame(0.3 + POINTER_LINGER_SECONDS + 0.01)
+    expect(feed.count).toBe(1)
+  })
+
+  it('keeps four at most, the lifted ones going first', () => {
+    const pointers = new ShaderPointers()
+    for (let i = 0; i < 6; i++) {
+      pointers.press(`p${i}`, i / 10, 0, true, i)
+      if (i < 3) pointers.lift(`p${i}`, i + 0.1)
+    }
+    expect(pointers.frame(5.5).count).toBe(4)
+  })
+})
