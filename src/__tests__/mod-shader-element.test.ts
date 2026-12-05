@@ -261,8 +261,9 @@ describe('a Shader through the runtime', () => {
   })
 
   it("another plugin's hook may change the values of the Shader it is handed, not its module", async () => {
+    // reef, listed first, runs first; it hears tide's scene through its matcher's '*'.
     const wraps = (change: string) => `export function register(on) {
-      on('ui.render', { component: 'Backdrop' }, async ($, e, next) => {
+      on('ui.render', { component: 'Backdrop', plugin: '*' }, async ($, e, next) => {
         const drawn = await next(e)
         return { ...drawn, props: { ...drawn.props, ${change} } }
       })
