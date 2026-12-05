@@ -10,7 +10,7 @@ import type { ActivePlugin } from '../pluginHost/pluginModel'
 import { RAISED_EVENTS } from './modAdmission'
 import { buildModApiFiles, type DeclaredTool, type ModApiTables } from './modApiDeclaration'
 import { MOD_API_SPECIFIER } from './modCompiler'
-import { implementedNouns } from './modNouns'
+import { implementedNouns, streamingNounCalls } from './modNouns'
 import { DESKTOP_ELEMENTS, RENDER_SITES } from './modRender'
 import { ENGINE_NOUNS, WORKER_SERVED_CALLS } from './modScan'
 import { STREAMING_EVENTS } from './modTypes'
@@ -31,6 +31,7 @@ export function modApiTables(tools: readonly DevModTool[]): ModApiTables {
     events: RAISED_EVENTS,
     streaming: STREAMING_EVENTS,
     calls: [...implementedNouns(), ...WORKER_SERVED_CALLS],
+    streamCalls: streamingNounCalls(),
     engineNouns: ENGINE_NOUNS,
     renderSites: RENDER_SITES,
     desktopElements: DESKTOP_ELEMENTS,

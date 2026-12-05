@@ -25,6 +25,8 @@ export type ModApiTables = {
   streaming: readonly string[]
   /** Every implemented `noun.method`, and the ones the worker answers. */
   calls: readonly string[]
+  /** Of those, the calls read as a stream (`for await`) with a `result`. */
+  streamCalls?: readonly string[]
   /** The nouns the engine's own `$` may carry. */
   engineNouns: readonly string[]
   renderSites: readonly string[]
@@ -68,6 +70,8 @@ function engineInterface(tables: ModApiTables): string {
           ? '    resolve(e: RenderEvent | PluginRenderEvent): UiElements'
           : noun === 'ui' && method === 'render'
             ? '    render(args: UiRenderArgs): Promise<RenderElement>'
+            : tables.streamCalls?.includes(`${noun}.${method}`)
+              ? `    ${method}(...args: any[]): CallStream`
             : `    ${method}(...args: any[]): Promise<any>`,
       )
     }
@@ -129,6 +133,9 @@ export type EventInput<K extends string> = K extends 'tool.call' | 'tool.run'
         ? ModEventShapes[K]['e']
         : Record<string, unknown>
 export type EventResult<K extends string> = K extends keyof ModEventShapes ? ModEventShapes[K]['result'] : unknown
+
+/** A \`$\` call that streams: read its pieces with \`for await\`; \`result\` settles once they have all come. */
+export type CallStream = AsyncIterableIterator<any> & { readonly result: Promise<any> }
 
 /** The nouns a plugin adds to \`$\` at \`engine.create\`; declare them by merging. */
 export interface PluginNouns {}

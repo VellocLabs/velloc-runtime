@@ -1616,6 +1616,14 @@ function toolHost(session: ModNounHost, method: string): ModToolHost {
   return notSupported(`$.tool.${method} is not available: this session has no tools to run`)
 }
 
+/** Every `noun.method` read as a stream, sorted. */
+export function streamingNounCalls(): string[] {
+  return implementedNouns().filter(call => {
+    const dot = call.indexOf('.')
+    return NOUNS[call.slice(0, dot)]?.[call.slice(dot + 1)]?.streams === true
+  })
+}
+
 /** Every `noun.method` implemented, sorted. */
 export function implementedNouns(): string[] {
   return Object.keys(NOUNS)
