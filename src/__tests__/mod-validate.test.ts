@@ -301,8 +301,7 @@ describe('validateModFolder — the source as the loader reads it', () => {
           "    return { ...built, ticker: { async *count(e, { signal }) { yield 1 }, once: async () => 'x', 'tick': async function* () {} } }",
           '  })',
           '}',
-        ].join('
-'),
+        ].join('\n'),
       ),
     )
     expect(report.ok).toBe(true)
