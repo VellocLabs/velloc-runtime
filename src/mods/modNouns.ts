@@ -347,6 +347,8 @@ export type ModPaneHost = {
    *  again. Another event's cached answers: nothing is cached here.
    *  `loop.agentId` names the loop `tool.offer` asks under. */
   invalidate(plugin: string, event: string, loop?: { agentId?: string }): void
+  /** `$.ui.render` from a hook drawing a site: the component's tree. */
+  render?(call: ModCall): Promise<unknown>
 }
 
 /** What `$.command` needs. */

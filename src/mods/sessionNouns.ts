@@ -10,6 +10,7 @@ import type { SessionSendResult } from './sessionMessageEvents'
 import type { DispatchContext } from './modTypes'
 import type { WindowBreakdown } from './windowBreakdown'
 import type { SessionLoadInput, SessionLoadResult } from './sessionLoadEvent'
+import { rowDataProblem } from './modPluginSites'
 import { promptCacheOf, type CacheReading, type SessionPromptCache } from './sessionFacts'
 
 /** "The newest 4096 entries" — both forms. */
@@ -417,7 +418,9 @@ export type SessionSendArgs = { to: SessionSendAddress; text: string }
 
 /** `$.session.append(args)` — `SessionAppendArgs`. */
 export type SessionAppendArgs = {
-  message: { type: 'user' | 'system'; content: ApiContentBlock[] }
+  /** `name`: the caller's row name (`<plugin>.<component>`), checked against
+   *  the caller and its module at the call; `data` plain JSON beside it. */
+  message: { type: 'user' | 'system'; content: ApiContentBlock[]; name?: string; data?: unknown }
   agentId?: string
 }
 
@@ -471,7 +474,13 @@ export function sessionAppendArgsOf(value: unknown): SessionAppendArgs {
   if (!isRecord(value) || !isRecord(value.message)) {
     throw new TypeError('$.session.append(args): args must be { message: { type, content }, agentId? }')
   }
-  const { type, content } = value.message
+  const { type, content, name, data } = value.message
+  if (name !== undefined && typeof name !== 'string') throw new TypeError('$.session.append: message.name must be a string')
+  if (data !== undefined) {
+    if (name === undefined) throw new TypeError('$.session.append: message.data is taken on a named row alone')
+    const problem = rowDataProblem(data)
+    if (problem) throw new TypeError(`$.session.append: ${problem}`)
+  }
   if (type !== 'user' && type !== 'system') {
     throw new TypeError('$.session.append: message.type must be "user" or "system"')
   }
@@ -483,7 +492,12 @@ export function sessionAppendArgsOf(value: unknown): SessionAppendArgs {
     throw new TypeError('$.session.append: agentId must be a non-empty string')
   }
   return {
-    message: { type, content: content as ApiContentBlock[] },
+    message: {
+      type,
+      content: content as ApiContentBlock[],
+      ...(name !== undefined ? { name } : {}),
+      ...(data !== undefined ? { data } : {}),
+    },
     ...(agentId !== undefined ? { agentId } : {}),
   }
 }
@@ -494,7 +508,8 @@ export function sessionAppendArgsOf(value: unknown): SessionAppendArgs {
  * row may be kept.
  */
 export function appendRefusal(message: SessionAppendArgs['message']): string | null {
-  if (message.content.length === 0) return 'message.content holds no block'
+  // A named row may hold no block: it joins at once as a notice with no text.
+  if (message.content.length === 0) return message.name !== undefined ? null : 'message.content holds no block'
   const other = message.content.find(block => block.type !== 'text' || typeof block.text !== 'string')
   if (other) return `message.content holds a ${String(other.type)} block: text blocks alone`
   if (message.type === 'system' && message.content.length !== 1) return 'a notice is one text block'

@@ -22,6 +22,7 @@ import {
 import { uiBlit, uiBlitArgsOf, type UiBlitArgs } from './modBlit'
 import { isPaneId } from './modRender'
 import { isUiPlaceResult, uiPlaceArgsOf, type UiPlaceArgs } from './modPlaces'
+import { uiRenderArgsOf } from './modPluginSites'
 import { isThemeResult, themeSetArgsOf } from './modTheme'
 import { isPaneBackground, isPaneCloseValue, PANE_CLOSE_VALUE_MAX_CHARS, type ModPaneOpenArgs } from './modPanes'
 import {
@@ -293,6 +294,17 @@ export const UI_NOUNS: Record<string, Record<string, NounMethod>> = {
         return session.places.place(call.plugin, (call.args[0] as UiPlaceArgs).id)
       },
       accepts: isUiPlaceResult,
+    },
+    // `$.ui.render({ plugin, component, props })`: no event of its own; it
+    // raises `ui.render` at the plugin's address, inside the calling drawing.
+    render: {
+      raisesItself: true as const,
+      input: (args: readonly unknown[]) => uiRenderArgsOf(args[0]),
+      run: (e: unknown, { call, session }: NounContext) => {
+        const host = paneHost(session)
+        if (!host.render) return notSupported('$.ui.render is not available: this session draws nothing')
+        return host.render({ ...call, args: [e] })
+      },
     },
     // `$.ui.close({ id })`: `e` is `{ id, origin: { kind: 'plugin' } }`; "a hook
     // that answers without `next` keeps the pane open". Core closes it.

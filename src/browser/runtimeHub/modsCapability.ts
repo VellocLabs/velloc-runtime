@@ -26,6 +26,7 @@ import {
   isModsPaneFullPayload,
   isModsSeatPayload,
   isModsRenderPayload,
+  isModsRenderRowPayload,
   isModsSetOptionsPayload,
   isModsUiInputPayload,
   isModsUiPointerPayload,
@@ -43,6 +44,7 @@ import {
   type ModsPromptEditResult,
   type ModsPageAnswerPayload,
   type ModsRenderPayload,
+  type ModsRenderRowPayload,
   type ModsRenderResult,
   type ModsUiInputPayload,
   type ModsUiInputResult,
@@ -322,6 +324,7 @@ export function registerModsCapability(
       list: { scope: MODS_ACTION_SCOPES.list, guard: isModsListPayload },
       reload: { scope: MODS_ACTION_SCOPES.reload, guard: isModsListPayload },
       render: { scope: MODS_ACTION_SCOPES.render, guard: isModsRenderPayload },
+      renderRow: { scope: MODS_ACTION_SCOPES.renderRow, guard: isModsRenderRowPayload },
       uiInput: { scope: MODS_ACTION_SCOPES.uiInput, guard: isModsUiInputPayload },
       uiPointer: { scope: MODS_ACTION_SCOPES.uiPointer, guard: isModsUiPointerPayload },
       closePane: { scope: MODS_ACTION_SCOPES.closePane, guard: isModsPanePayload },
@@ -395,6 +398,20 @@ export function registerModsCapability(
             props: payload.props as never,
             ...(payload.viewport ? { viewport: payload.viewport } : {}),
             ...(payload.plugin !== undefined ? { plugin: payload.plugin } : {}),
+            client: request.conn.connectionId,
+          })
+          return drawn satisfies ModsRenderResult
+        }
+        case 'renderRow': {
+          const payload = request.payload as ModsRenderRowPayload
+          const slot = slotOf(request.conn, payload.sessionId)
+          if (!slot?.renderRow) return { kind: 'engine' } satisfies ModsRenderResult
+          const drawn = await slot.renderRow({
+            uuid: payload.uuid,
+            name: payload.name,
+            text: payload.text,
+            ...(payload.data !== undefined ? { data: payload.data } : {}),
+            ...(payload.viewport ? { viewport: payload.viewport } : {}),
             client: request.conn.connectionId,
           })
           return drawn satisfies ModsRenderResult

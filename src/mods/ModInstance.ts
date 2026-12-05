@@ -923,6 +923,11 @@ export class ModInstance {
               : this.whileRunsWait(serve)
         served.then(
           value => {
+            // A component placed in this drawing came to it as `next` would hand it.
+            if (invocation?.call.event === 'ui.render' && msg.noun === 'ui' && msg.method === 'render') {
+              invocation.handedParts = partStampsIn(value, invocation.handedParts)
+              invocation.handedTrees = [...(invocation.handedTrees ?? []), value]
+            }
             this.serving.delete(msg.callId)
             this.everyCalls.delete(msg.callId)
             if (this.disposed) return

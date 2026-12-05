@@ -1274,16 +1274,17 @@ export function engineRewriteOf(
  *  component is a site this engine does not raise. */
 export function renderMatcherSite(
   matcher: unknown,
-): { component?: RenderSite; requestId?: string; unraised?: string } {
+): { component?: string; requestId?: string; unraised?: string; sitePlugin?: string } {
   if (!isRecord(matcher)) return {}
   const component = matcher.component
-  if (component === undefined) {
-    return typeof matcher.requestId === 'string' ? { requestId: matcher.requestId } : {}
-  }
+  // A matcher naming `plugin` hears that plugin's own sites too (F-25).
+  const sitePlugin = typeof matcher.plugin === 'string' && matcher.plugin !== '' ? { sitePlugin: matcher.plugin } : {}
+  const requestId = typeof matcher.requestId === 'string' ? { requestId: matcher.requestId } : {}
+  if (component === undefined) return { ...requestId, ...sitePlugin }
   if (typeof component !== 'string') return { unraised: String(component) }
-  if (!(RENDER_SITES as readonly string[]).includes(component)) return { unraised: component }
-  return {
-    component: component as RenderSite,
-    ...(typeof matcher.requestId === 'string' ? { requestId: matcher.requestId } : {}),
+  if (/^[a-z][A-Za-z0-9]{0,63}$/.test(component) && 'sitePlugin' in sitePlugin) {
+    return { component, ...requestId, ...sitePlugin }
   }
+  if (!(RENDER_SITES as readonly string[]).includes(component)) return { unraised: component }
+  return { component, ...requestId, ...sitePlugin }
 }

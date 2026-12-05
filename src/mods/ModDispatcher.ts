@@ -186,6 +186,9 @@ export type DispatchOptions = {
    *  matcher leaves the key out hears only `e` of its own plugin, and `'*'`
    *  under the key names every value (`ui.render`'s `plugin`). */
   ownerKey?: string
+  /** This plugin's hooks run last, beneath every other's, whatever their
+   *  tier (a plugin's own `ui.render` site, drawn by the plugin it names). */
+  lastPlugin?: string
   /** Handed the whole dispatch's trace once it settled, outermost first —
    *  what a caller reads to name the hook that answered (`plugin.register`'s
    *  refusal names who refused). */
@@ -360,7 +363,12 @@ export class ModDispatcher {
     if (context.depth > MAX_DISPATCH_DEPTH) {
       throw new ModDispatchDepthError(event, context.origin)
     }
-    const candidates = this.candidatesFor(event, context, options.onlyGroup, options.admits)
+    const found = this.candidatesFor(event, context, options.onlyGroup, options.admits)
+    const last = options.lastPlugin
+    const candidates =
+      last === undefined
+        ? found
+        : [...found.filter(link => link.plugin !== last), ...found.filter(link => link.plugin === last)]
     if (candidates.length === 0) return core(e, { frames: context.frames ?? [] })
     if (options.signal?.aborted) throw abortError()
 

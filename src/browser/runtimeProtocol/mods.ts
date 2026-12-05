@@ -21,6 +21,9 @@ export const MODS_ACTION_SCOPES = {
    *  asks for what it draws ("pull, with a pushed invalidation").
    *  Reads the hooks' answer; `observe`. */
   render: 'observe',
+  /** Ask a session's mods to draw a row a plugin named in its own
+   *  `$.session.append` (`ui.render` at the plugin's address): `observe`. */
+  renderRow: 'observe',
   /** A press, a typing or a pick on an element a mod drew: runs the mod's
    *  own handler — `control`. */
   uiInput: 'control',
@@ -360,7 +363,9 @@ export type ModsUiPlacedRow = { plugin: string; id: string; requestId: string }
 /** A `ui.render` site some loaded hook may draw: a component, and for a
  *  Pane its id; neither named, every site. The client asks for hooked
  *  sites alone. */
-export type ModsUiHookedSite = { plugin: string; component?: string; requestId?: string }
+/** `site`: the plugin a matcher names, whose own sites (its components, its named
+ *  rows) it hears; `*` for every plugin's. */
+export type ModsUiHookedSite = { plugin: string; component?: string; requestId?: string; site?: string }
 
 /** The session's one theme (`$.theme.set`), as the runtime holds it: who
  *  set it, the instance a scene is drawn under (`backdrop`, else `theme`),
@@ -532,6 +537,21 @@ export type ModsRenderPayload = {
   plugin?: string
 }
 
+/** `mods.renderRow`'s payload: the named row as the page holds it. Security:
+ *  the runtime takes the plugin and component from `name` alone and bounds
+ *  `text` and `data` again; a page cannot make it draw another session's row. */
+export type ModsRenderRowPayload = {
+  sessionId: string
+  uuid: string
+  name: string
+  text: string
+  data?: unknown
+  viewport?: { columns: number; rows: number; isFullscreen?: boolean }
+}
+
+/** The longest named row text a page hands over. */
+export const MODS_ROW_TEXT_MAX = 100_000
+
 /** What a hook's `next` changed of an engine drawing's props: a
  *  `UserMessage`'s, an `AssistantMessage`'s or a `CommandOutput`'s `text`, a `ToolUse`'s `input` /
  *  `output`, a `ToolResult`'s `output`, a `ToolGroup`'s `isExpanded`,
@@ -567,7 +587,8 @@ export type ModsUiInputPayload = {
   kind: 'press' | 'input' | 'select'
   plugin: string
   element: string
-  component: ModsRenderSite
+  /** An engine site, or a plugin's own component. */
+  component: ModsRenderSite | string
   requestId: string
   handle: number
   inputKind?: 'change' | 'submit'
@@ -1037,6 +1058,26 @@ export function isModsRenderPayload(value: unknown): value is ModsRenderPayload 
   )
 }
 
+export function isModsRenderRowPayload(value: unknown): value is ModsRenderRowPayload {
+  return (
+    isRecord(value) &&
+    typeof value.sessionId === 'string' &&
+    value.sessionId !== '' &&
+    typeof value.uuid === 'string' &&
+    value.uuid !== '' &&
+    typeof value.name === 'string' &&
+    /^.+\.[a-z][A-Za-z0-9]{0,63}$/.test(value.name) &&
+    typeof value.text === 'string' &&
+    value.text.length <= MODS_ROW_TEXT_MAX &&
+    (value.viewport === undefined || isViewport(value.viewport))
+  )
+}
+
+/** A plugin's own component name, as a press in its drawing names it. */
+function isPluginComponent(value: unknown): value is string {
+  return typeof value === 'string' && /^[a-z][A-Za-z0-9]{0,63}$/.test(value)
+}
+
 function isOffsetIn(value: unknown, text: string): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= text.length
 }
@@ -1096,7 +1137,7 @@ export function isModsUiInputPayload(value: unknown): value is ModsUiInputPayloa
     (value.kind === 'press' || value.kind === 'input' || value.kind === 'select') &&
     typeof value.plugin === 'string' &&
     typeof value.element === 'string' &&
-    isRenderSite(value.component) &&
+    (isRenderSite(value.component) || isPluginComponent(value.component)) &&
     typeof value.requestId === 'string' &&
     typeof value.handle === 'number' &&
     Number.isInteger(value.handle) &&

@@ -65,8 +65,10 @@ function engineInterface(tables: ModApiTables): string {
     for (const method of [...new Set(byNoun.get(noun))].sort()) {
       lines.push(
         noun === 'ui' && method === 'resolve'
-          ? '    resolve(e: RenderEvent): UiElements'
-          : `    ${method}(...args: any[]): Promise<any>`,
+          ? '    resolve(e: RenderEvent | PluginRenderEvent): UiElements'
+          : noun === 'ui' && method === 'render'
+            ? '    render(args: UiRenderArgs): Promise<RenderElement>'
+            : `    ${method}(...args: any[]): Promise<any>`,
       )
     }
     lines.push('  }')
@@ -84,6 +86,29 @@ export type EventGlob = \`\${string}*\${string}\` | \`!\${string}\`
 export type RenderSite = ${union(tables.renderSites)}
 export type RenderEvent = { [S in RenderSite]: ModRenderFrame & { component: S; props: ModRenderProps[S] } }[RenderSite]
 
+/** The components plugins draw at a \`ui.render\` address of their own, by plugin
+ *  then component, each one's props; a mod declares its own by merging into this
+ *  in the contract it ships. A component's name is a lowercase letter, then up to
+ *  63 letters and digits. */
+export interface PluginComponents {}
+type PluginSiteOf<P extends string, C extends string, Props> = ModRenderFrame & { plugin: P; component: C; props: Props }
+type DeclaredPluginSites = {
+  [P in keyof PluginComponents & string]: {
+    [C in keyof PluginComponents[P] & string]: PluginSiteOf<P, C, PluginComponents[P][C]>
+  }[keyof PluginComponents[P] & string]
+}[keyof PluginComponents & string]
+/** \`e\` of \`ui.render\` at a plugin's own address: one variant per declared
+ *  component, the untyped one while none is declared. */
+export type PluginRenderEvent = [DeclaredPluginSites] extends [never]
+  ? PluginSiteOf<string, string, Record<string, unknown>>
+  : DeclaredPluginSites
+/** \`$.ui.render\`'s argument: \`plugin\` and \`component\` written as literals. */
+export type UiRenderArgs = PluginRenderEvent extends infer S
+  ? S extends { plugin: infer P; component: infer C; props: infer Props }
+    ? { plugin: P; component: C; requestId?: string; props: Props }
+    : never
+  : never
+
 /** Each tool's input by name; a mod declares its own tools by merging into this. */
 export interface ToolInputs {}
 type ToolName = keyof ToolInputs & string
@@ -99,7 +124,7 @@ export type EventInput<K extends string> = K extends 'tool.call' | 'tool.run'
   : K extends 'tool.check'
     ? ToolCheck
     : K extends 'ui.render'
-      ? RenderEvent
+      ? RenderEvent | PluginRenderEvent
       : K extends keyof ModEventShapes
         ? ModEventShapes[K]['e']
         : Record<string, unknown>

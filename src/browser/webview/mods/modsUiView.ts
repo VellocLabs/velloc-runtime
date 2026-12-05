@@ -240,7 +240,7 @@ export function holdModsUiView(
 export function modsUiActions(
   connection: Pick<RuntimeConnection, 'request' | 'can'>,
   sessionId: string,
-): Pick<ModUiContextValue, 'render' | 'uiInput' | 'uiPointer' | 'closePane' | 'showPane' | 'setPaneFull' | 'reportSeat' | 'answerAsk' | 'answerDevMods'> {
+): Pick<ModUiContextValue, 'render' | 'renderRow' | 'uiInput' | 'uiPointer' | 'closePane' | 'showPane' | 'setPaneFull' | 'reportSeat' | 'answerAsk' | 'answerDevMods'> {
   const can = (act: string): boolean => {
     try {
       return connection.can(MODS_CAPABILITY, act)
@@ -253,6 +253,16 @@ export function modsUiActions(
       ? {
           render: async input => {
             const result = await connection.request<ModsRenderResult>('mods.render', { sessionId, ...input })
+            return result && typeof result === 'object' && (result.kind === 'engine' || result.kind === 'tree')
+              ? result
+              : { kind: 'engine' }
+          },
+        }
+      : {}),
+    ...(can('renderRow')
+      ? {
+          renderRow: async input => {
+            const result = await connection.request<ModsRenderResult>('mods.renderRow', { sessionId, ...input })
             return result && typeof result === 'object' && (result.kind === 'engine' || result.kind === 'tree')
               ? result
               : { kind: 'engine' }

@@ -35,7 +35,8 @@ import {
 } from './modAdmission'
 import { implementedNouns, serveNoun, serveNounStream, type ModEnvHost, type ModNounHost } from './modNouns'
 import { HEADLESS_COMPOSER, ModComposerBridge } from './modComposer'
-import { EMPTY_USES, unsupportedEngineCalls, type ModUses } from './modScan'
+import { rowNameProblem } from './modPluginSites'
+import { EMPTY_USES, declaredUsesOf, unreadNamesProblem, unsupportedEngineCalls, type ModUses } from './modScan'
 import { isBuiltinModPath } from './builtinMods'
 import type { ModCompileGraph } from './modCompiler'
 import { ModStateStore } from './modState'
@@ -270,6 +271,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
           close: (plugin: string, id: string, value?: unknown) => this.closePaneNow(plugin, id, 'plugin', value),
           list: (plugin: string) => this.panes.listFor(plugin),
           invalidate: (plugin: string, event: string, loop?: { agentId?: string }) => this.invalidate(plugin, event, loop),
+          render: (call: ModCall) => this.renderComponent(call),
         },
         places: options.session.places ?? {
           place: (plugin: string, id: string) => uiPlaceCore(this.places, plugin, id, this.page !== undefined),
@@ -451,7 +453,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       ...(seat.ref.provenance !== undefined ? { provenance: seat.ref.provenance } : {}),
       ...(seat.ref.root !== undefined ? { root: seat.ref.root } : {}),
       ...(seat.ref.tier !== undefined ? { tier: seat.ref.tier } : {}),
-      ...(state.state === 'loaded' && seat.uses ? { uses: seat.uses } : {}),
+      ...(state.state === 'loaded' && seat.uses ? { uses: declaredUsesOf(seat.uses) } : {}),
       ...(state.state === 'loaded' && nouns.length > 0 ? { nouns } : {}),
     })
     try {
@@ -1003,6 +1005,8 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
           `it calls ${unsupported.map(call => `$.${call}`).join(', ')}, which this engine does not implement`,
         )
       }
+      const unspelled = unreadNamesProblem(uses)
+      if (unspelled) return absent('refused', unspelled)
     }
     let worker: ModWorkerHandle
     try {
@@ -1318,6 +1322,10 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
         }
       }
     }
+    if (call.noun === 'session' && call.method === 'append') {
+      const refused = this.rowNameRefusal(call)
+      if (refused) return Promise.reject(new TypeError(`$.session.append: ${refused}`))
+    }
     // A noun a step withheld at `engine.create` is a stub: "the host
     // refuses an op on one".
     const withheldBy = this.withheld.get(call.noun)
@@ -1329,6 +1337,21 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     const provided = this.pluginNouns.get(call.noun)
     if (provided) return this.servePluginNoun(call, provided)
     return serveNoun(call, this.dispatcher, this.nounHost, this.options.report)
+  }
+
+  /** Why a `$.session.append`'s row name is refused, or null: it must be the
+   *  caller's, and spelled at a call of its module as a string literal. */
+  private rowNameRefusal(call: ModCall): string | null {
+    const args = call.args[0]
+    const name = isRecord(args) && isRecord(args.message) ? args.message.name : undefined
+    if (name === undefined) return null
+    const problem = rowNameProblem(name, call.plugin)
+    if (problem) return problem
+    const uses = this.seats.find(seat => seat.key === call.seat)?.uses
+    if (uses && !(uses.named?.appends ?? []).includes(name as string)) {
+      return `message.name "${String(name)}" is not written as a string literal at a call of this module`
+    }
+    return null
   }
 
   /**
