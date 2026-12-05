@@ -275,7 +275,7 @@ describe('providers start first', () => {
       `,
     })
     await runtime.ready
-    expect(reports.filter(r => r.endsWith(': start'))).toEqual(['store: start', 'voice: start', 'app: start'])
+    expect(reports.filter(r => r.endsWith(': start') || r.startsWith('mods'))).toEqual(['store: start', 'voice: start', 'app: start'])
   })
 })
 
@@ -371,7 +371,7 @@ describe('$.http.stream', () => {
 })
 
 describe('$.model.stream', () => {
-  it('pieces come as the model writes them, then the result complete would answer; closing aborts the request', async () => {
+  it('pieces come as the model writes them, then the result complete would answer', async () => {
     let signal: AbortSignal | undefined
     const host = modModelHost({
       fastModel: () => undefined,
@@ -392,6 +392,24 @@ describe('$.model.stream', () => {
     }
     expect(pieces).toEqual([{ text: 'Hel' }, { text: 'lo' }])
     expect(step.value).toMatchObject({ isAnswered: true, text: 'Hello' })
+    expect(signal?.aborted).toBe(false)
+  })
+
+  it('leaving the loop before the reply ends aborts the request', async () => {
+    let signal: AbortSignal | undefined
+    const host = modModelHost({
+      fastModel: () => undefined,
+      fork: async () => ({ kind: 'nothing-to-fork' }),
+      complete: async (ask: ModelOneShot) => {
+        signal = ask.signal
+        ask.onText?.('Hel')
+        await new Promise<void>(resolve => ask.signal.addEventListener('abort', () => resolve(), { once: true }))
+        return { kind: 'answered', text: 'Hel', usage: { input_tokens: 1, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }
+      },
+    })
+    const stream = modelStreamCore(host, { model: 'fast', prompt: 'hi' }, new AbortController().signal)
+    expect((await stream.next()).value).toEqual({ text: 'Hel' })
+    await stream.return(undefined)
     expect(signal?.aborted).toBe(true)
   })
 

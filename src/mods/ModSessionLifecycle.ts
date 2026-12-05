@@ -73,13 +73,13 @@ export abstract class ModSessionLifecycle extends ModTurnRaises {
   protected async sessionStart(onlyKey?: string): Promise<void> {
     // The first start runs providers before the mods that call them; a later
     // one (a restart, an enable) waits for nothing.
-    const layers = onlyKey === undefined ? this.startLayers() : undefined
     const controller = new AbortController()
     const timeoutMs = this.options.startTimeoutMs ?? MOD_SESSION_START_TIMEOUT_MS
     // Paused while the person is asked: a module asking at session.start is
     // waiting on them, not hanging.
     const bound = this.bound(timeoutMs, () => controller.abort())
     try {
+      const layers = onlyKey === undefined ? this.startLayers() : undefined
       const cwd = this.options.session.cwd()
       const raise = (onlyGroup: string | readonly string[] | undefined): Promise<unknown> =>
         this.dispatcher.dispatch(

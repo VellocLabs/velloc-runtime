@@ -298,6 +298,8 @@ declare module "<api>" {
   export type Origin = {
       readonly plugin: string;
       readonly tier: Tier;
+      readonly agentId?: string;
+      readonly tool_use_id?: string;
   };
   export type PaneRenderProps = {
       title: string;
@@ -818,6 +820,7 @@ declare module "<api>" {
     }
     readonly http: {
       fetch(...args: any[]): Promise<any>
+      stream(...args: any[]): CallStream
     }
     readonly mcp: {
       call(...args: any[]): Promise<any>
@@ -827,11 +830,12 @@ declare module "<api>" {
       classify(...args: any[]): Promise<any>
       complete(...args: any[]): Promise<any>
       fork(...args: any[]): Promise<any>
+      stream(...args: any[]): CallStream
     }
     readonly process: {
       hookEnv(...args: any[]): Promise<any>
       run(...args: any[]): Promise<any>
-      spawn(...args: any[]): Promise<any>
+      spawn(...args: any[]): CallStream
     }
     readonly prompt: {
       compose(...args: any[]): Promise<any>
@@ -984,6 +988,9 @@ declare module "<api>" {
           ? ModEventShapes[K]['e']
           : Record<string, unknown>
   export type EventResult<K extends string> = K extends keyof ModEventShapes ? ModEventShapes[K]['result'] : unknown
+
+  /** A \`$\` call that streams: read its pieces with \`for await\`; \`result\` settles once they have all come. */
+  export type CallStream = AsyncIterableIterator<any> & { readonly result: Promise<any> }
 
   /** The nouns a plugin adds to \`$\` at \`engine.create\`; declare them by merging. */
   export interface PluginNouns {}

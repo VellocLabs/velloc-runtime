@@ -2486,7 +2486,7 @@ export const zh: Messages = {
   'settings.plugins.scope.globalHint': '所有会话',
   'settings.plugins.scope.projectHint': '仅此工作区中的会话',
   'settings.plugins.mods.hooks': 'Hooks：{events}',
-  'settings.plugins.mods.usedBy': '使用方：{plugins}',
+  'settings.plugins.mods.usedBy': '使用它的插件：{plugins}',
   'settings.plugins.mods.hooksMore': '+{n}',
   'settings.plugins.mods.options.title': '选项',
   'settings.plugins.mods.options.hint': '该模组自身的设置，仅在模组启用时生效。',

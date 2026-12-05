@@ -230,7 +230,7 @@ describe('validateModFolder — what loads but is reported', () => {
       ),
     )
     expect(report.ok).toBe(true)
-    expect(report.modules[0]!.engineCreate).toEqual([{ file: `${ROOT}/hooks/index.ts`, line: 2, form: 'built', adds: ['voice'] }])
+    expect(report.modules[0]!.engineCreate).toEqual([{ file: `${ROOT}/hooks/index.ts`, line: 2, form: 'built', adds: ['voice'], streams: [] }])
     expect(codes(report)).not.toContain('plugin-noun')
   })
 
@@ -294,7 +294,7 @@ describe('validateModFolder — the source as the loader reads it', () => {
   it('an engine.create step that passes next(e) through adds nothing and passes', async () => {
     const report = await validate(plugin("export function register(on) { on('engine.create', async ($, e, next) => next(e)) }"))
     expect(report.ok).toBe(true)
-    expect(report.modules[0]!.engineCreate).toEqual([{ file: `${ROOT}/hooks/index.ts`, line: 1, form: 'built', adds: [] }])
+    expect(report.modules[0]!.engineCreate).toEqual([{ file: `${ROOT}/hooks/index.ts`, line: 1, form: 'built', adds: [], streams: [] }])
   })
 
   it('an import the gate refuses is reported as not read, not as a missing file', async () => {
