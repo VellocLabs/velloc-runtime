@@ -10,6 +10,7 @@ import type { TraceEntry } from './modTypes'
 import { buttonActionProblem } from './modEngineActions'
 import type { PlacedRenderProps } from './modPlaces'
 import type { BackdropRenderProps } from './modTheme'
+import { SHADER_MAX_VALUES, type ShaderProgramForm } from './shader/shaderForm'
 import type { UnderlayListRenderProps, UnderlayRenderProps } from './underlayLayers'
 import {
   placeholderRewrite,
@@ -59,7 +60,7 @@ export type RenderSite = (typeof RENDER_SITES)[number]
 export const RENDER_SURFACE = 'desktop'
 
 /** The elements of the desktop table (`Elements['desktop']`), less `Client`,
- *  which Velloc does not draw. */
+ *  which Velloc does not draw. `Shader` draws in a `Backdrop` alone. */
 export const DESKTOP_ELEMENTS = [
   'Box',
   'Text',
@@ -71,6 +72,7 @@ export const DESKTOP_ELEMENTS = [
   'Code',
   'Markdown',
   'Progress',
+  'Shader',
 ] as const
 export type DesktopElementType = (typeof DESKTOP_ELEMENTS)[number]
 
@@ -248,6 +250,9 @@ export type RenderOutcome =
        *  each one's own part, outermost first (`sectionsOf`). */
       sections?: RenderSection[]
       rewrites?: Record<string, EngineRewrite>
+      /** `Backdrop` only, when the tree holds a `Shader` whose file compiled:
+       *  the checked form the page plays over its Svg (F-25). */
+      shaderProgram?: ShaderProgramForm
     }
 
 /** Where a leaf's handler lives: "the plugin whose hook drew the element,
@@ -271,7 +276,12 @@ export type RenderElement =
   | { type: 'Markdown'; props: Record<string, unknown> & { text: string }; press?: PressRef }
   | { type: 'Svg'; props: Record<string, unknown> & { source: string; alt: string } }
   | { type: 'Progress'; props: ProgressProps }
+  | { type: 'Shader'; props: ShaderProps; shader?: PartStamp; children: RenderNode[] }
   | { type: 'engine'; ref: number }
+
+/** A `Backdrop`'s scene played on the GPU over its one `Svg` child: the
+ *  plugin's shader file `module` names, fed `values`. */
+export type ShaderProps = { module: string; values?: Record<string, number> }
 
 /** How far along a task is: `value` of `max` (absent, 1); no finite `value`
  *  or no positive finite `max` draws it as running. */
@@ -404,6 +414,9 @@ const CODE_PROPS: ReadonlySet<string> = new Set(['source', 'language', 'path', '
 const MARKDOWN_PROPS: ReadonlySet<string> = new Set(['key', 'text', 'dimColor', 'pressableLinks'])
 const SVG_PROPS: ReadonlySet<string> = new Set(['source', 'alt', 'width', 'height', 'isInteractive'])
 const PROGRESS_PROPS: ReadonlySet<string> = new Set(['label', 'value', 'max', 'valueText', 'color'])
+const SHADER_PROPS: ReadonlySet<string> = new Set(['module', 'values'])
+/** The longest `module` path a Shader may name. */
+export const SHADER_MODULE_MAX_CHARS = 1_024
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -479,7 +492,7 @@ function propsProblem(
       }
       continue
     }
-    if (key === 'options' || key === 'pressableLinks') continue
+    if (key === 'options' || key === 'pressableLinks' || (element === 'Shader' && key === 'values')) continue
     if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
       return `${element}'s ${key} is not a string, a number or a boolean`
     }
@@ -536,7 +549,7 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
     return `this surface draws no element named "${type}"`
   }
   const children = node.children
-  const isLeaf = type !== 'Box' && type !== 'Text' && type !== 'Link' && type !== 'Button'
+  const isLeaf = type !== 'Box' && type !== 'Text' && type !== 'Link' && type !== 'Button' && type !== 'Shader'
   if (isLeaf && children !== undefined && !(Array.isArray(children) && children.length === 0)) {
     return `${type} takes no children`
   }
@@ -681,6 +694,11 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
       if (typeof props.alt !== 'string') return 'Svg has no alt'
       break
     }
+    case 'Shader': {
+      const problem = shaderProblem(node, props)
+      if (problem) return problem
+      break
+    }
     case 'Progress': {
       if (!isRecord(props)) return 'Progress has no props'
       const problem = propsProblem(props, PROGRESS_PROPS, 'Progress')
@@ -709,6 +727,71 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
     }
   }
   return null
+}
+
+/** What is wrong with a Shader node's props, stamp or children; null when
+ *  nothing is. */
+function shaderProblem(node: Record<string, unknown>, props: unknown): Problem | null {
+  if (!isRecord(props)) return 'Shader has no props'
+  const problem = propsProblem(props, SHADER_PROPS, 'Shader')
+  if (problem) return problem
+  if (typeof props.module !== 'string' || props.module === '') return 'Shader has no module'
+  if (props.module.length > SHADER_MODULE_MAX_CHARS) return `Shader's module is longer than ${SHADER_MODULE_MAX_CHARS} characters`
+  if (props.values !== undefined) {
+    if (!isRecord(props.values)) return "Shader's values is not a record of numbers"
+    const names = Object.keys(props.values)
+    if (names.length > SHADER_MAX_VALUES) return `Shader's values names ${names.length} values; ${SHADER_MAX_VALUES} at most`
+    for (const name of names) {
+      const value = props.values[name]
+      if (typeof value !== 'number' || !Number.isFinite(value)) return `Shader's value ${name} is not a finite number`
+    }
+  }
+  if (node.shader !== undefined) {
+    const stamp = node.shader
+    if (!isRecord(stamp) || typeof stamp.plugin !== 'string' || stamp.plugin === '') return "Shader's stamp names no plugin"
+  }
+  const children = node.children
+  if (!Array.isArray(children) || children.length !== 1 || !isRecord(children[0]) || children[0].type !== 'Svg') {
+    return 'Shader holds one Svg, the scene it plays over'
+  }
+  return null
+}
+
+/**
+ * Why a tree's Shaders stand where they may not (F-25): outside a
+ * `Backdrop`, more than one, or one held by anything but Boxes from the root.
+ * Null when they stand where they may.
+ */
+export function shaderPlacementProblem(tree: unknown, isBackdrop: boolean): Problem | null {
+  let count = 0
+  let misplaced = false
+  const visit = (node: unknown, inBoxes: boolean, depth: number): void => {
+    if (!isRecord(node) || depth > RENDER_MAX_DEPTH) return
+    if (node.type === 'Shader') {
+      count += 1
+      if (!inBoxes) misplaced = true
+      return
+    }
+    if (Array.isArray(node.children)) for (const child of node.children) visit(child, inBoxes && node.type === 'Box', depth + 1)
+  }
+  visit(tree, true, 0)
+  if (count === 0) return null
+  if (!isBackdrop) return 'a Shader draws in a Backdrop alone'
+  if (count > 1) return 'a Backdrop draws one Shader at most'
+  if (misplaced) return 'a Shader stands at the root or in a Box'
+  return null
+}
+
+/** The tree's one Shader, if it holds one. */
+export function shaderNodeIn(tree: unknown): (RenderElement & { type: 'Shader' }) | undefined {
+  if (!isRecord(tree)) return undefined
+  if (tree.type === 'Shader') return tree as RenderElement & { type: 'Shader' }
+  if (!Array.isArray(tree.children)) return undefined
+  for (const child of tree.children) {
+    const found = shaderNodeIn(child)
+    if (found) return found
+  }
+  return undefined
 }
 
 export type RenderValidation = { ok: true; tree: RenderElement } | { ok: false; reason: string }
@@ -820,13 +903,45 @@ export function stampRenderRoot(
       left.set(owner, budget - 1)
       out.part = { plugin: owner }
     }
+    if (node.type === 'Shader' && !isRecord(node.shader)) out.shader = { plugin }
     if (Array.isArray(node.children)) out.children = node.children.map(copy)
     return out
   }
   const { part: _part, ...root } = tree
   if (Array.isArray(tree.children)) root.children = tree.children.map(copy)
   if (tree.type === 'Box' || tree.type === 'Text') root.part = { plugin }
+  if (tree.type === 'Shader' && !isRecord(tree.shader)) root.shader = { plugin }
   return root
+}
+
+/**
+ * Security: why `tree`, as `plugin`'s hook answered it, holds a Shader stamped
+ * as another plugin's that its `next` calls did not hand it with the same
+ * `module` (F-25): a hook may change only the `values` of a Shader handed to
+ * it. Null when every such Shader was handed.
+ */
+export function shaderStampProblem(tree: unknown, plugin: string, handedTrees: readonly unknown[]): string | null {
+  const handed: Array<{ plugin: string; module: unknown }> = []
+  const collect = (node: unknown, into: (stamp: string, module: unknown) => void, depth: number): void => {
+    if (!isRecord(node) || depth > RENDER_MAX_DEPTH) return
+    if (node.type === 'Shader' && isRecord(node.shader) && typeof node.shader.plugin === 'string') {
+      into(node.shader.plugin, isRecord(node.props) ? node.props.module : undefined)
+    }
+    if (Array.isArray(node.children)) for (const child of node.children) collect(child, into, depth + 1)
+  }
+  for (const each of handedTrees) collect(each, (stamp, module) => handed.push({ plugin: stamp, module }), 0)
+  let problem: string | null = null
+  collect(
+    tree,
+    (stamp, module) => {
+      if (problem || stamp === plugin) return
+      const at = handed.findIndex(each => each.plugin === stamp && each.module === module)
+      if (at < 0) problem = `a Shader handed by ${stamp} keeps its module; a hook changes only its values`
+      else handed.splice(at, 1)
+    },
+    0,
+  )
+  return problem
 }
 
 /** A tree's JSON without its `part` stamps: two trees that differ only in

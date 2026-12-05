@@ -6,6 +6,7 @@
  * restarts in a minute. `session.end` runs under one short wall-clock bound.
  */
 
+import type { ShaderModuleEntry } from './shader/shaderForm'
 import { ModDispatcher, type HookFailureReport } from './ModDispatcher'
 import { stateKeyOf } from './ModUiSurface'
 import { ModPluginNouns } from './ModPluginNouns'
@@ -1589,6 +1590,11 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
 
   protected instanceOf(plugin: string): ModInstance | undefined {
     return this.seats.find(seat => seat.ref.plugin === plugin && seat.loaded)?.loaded?.instance
+  }
+
+  protected shaderModulesOf(plugin: string): readonly ShaderModuleEntry[] | undefined {
+    const entries = this.seats.filter(seat => seat.ref.plugin === plugin && seat.loaded).flatMap(seat => seat.uses?.shaders ?? [])
+    return entries.length > 0 ? entries : undefined
   }
 
   /** A line for the slot's report, from a call site outside the runtime. */

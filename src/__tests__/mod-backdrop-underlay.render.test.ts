@@ -11,7 +11,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { EMPTY_MOD_UI, ModUiContext, type ModUiContextValue } from '../components/assistant-ui/mod-ui-context'
 import { ModBackdrop } from '../components/assistant-ui/mod-theme'
 import { ModUnderlay } from '../components/assistant-ui/mod-underlay'
-import { backdropClickPlace } from '../components/assistant-ui/mod-backdrop-pointer'
+import { backdropClickPlace, overBareBackdrop } from '../components/assistant-ui/mod-backdrop-pointer'
 import { STILL_SVG_MAX_CHARS, stillSvgOf } from '../components/assistant-ui/mod-svg-image'
 import { PendingQuestionsContext, createPendingQuestionsStore } from '../browser/webview/pendingQuestionsStore'
 import { PermissionAskContext, type PermissionAskEntry } from '../components/assistant-ui/permission-ask-context'
@@ -90,6 +90,13 @@ describe('a click on a scene', () => {
     expect(backdropClickPlace({ ...click, defaultPrevented: true }, backdrop, carrier)).toBeUndefined()
     expect(backdropClickPlace({ ...click, clientX: 700 }, backdrop, carrier)).toBeUndefined()
     expect(backdropClickPlace({ ...click, target: document.body }, backdrop, carrier)).toBeUndefined()
+    // A Shader pointer's `over` is this same test, with no press involved.
+    expect(overBareBackdrop(gap, carrier)).toBe(true)
+    expect(overBareBackdrop(screen.getByTestId('carrier'), carrier)).toBe(true)
+    expect(overBareBackdrop(screen.getByTestId('clear'), carrier)).toBe(true)
+    expect(overBareBackdrop(screen.getByTestId('words'), carrier)).toBe(false)
+    expect(overBareBackdrop(screen.getByTestId('panel'), carrier)).toBe(false)
+    expect(overBareBackdrop(document.body, carrier)).toBe(false)
     vi.spyOn(window, 'getSelection').mockReturnValue({ isCollapsed: false } as Selection)
     expect(backdropClickPlace(click, backdrop, carrier)).toBeUndefined()
     fireEvent.click(gap, { clientX: 320, clientY: 160 })

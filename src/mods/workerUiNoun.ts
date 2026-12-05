@@ -143,6 +143,11 @@ export function createWorkerUiNoun<I extends { id: string }>(deps: WorkerUiNounD
       }),
       Code: leaf('Code'),
       Progress: leaf('Progress'),
+      Shader: (props: unknown) => ({
+        type: 'Shader',
+        props: withoutChildren(props),
+        children: kidsOf((props as { children?: unknown } | null | undefined)?.children),
+      }),
       Markdown: (props: unknown) => {
         const { onLinkPress, ...rest } = withoutChildren(props) as { onLinkPress?: unknown } & Record<string, unknown>
         if (onLinkPress === undefined) return { type: 'Markdown', props: rest }

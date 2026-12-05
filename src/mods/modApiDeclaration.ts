@@ -6,6 +6,8 @@
  * not type-check. Pure: the files' text, nothing written.
  */
 
+import { SHADER_LANGUAGE_SUFFIX } from './shader/shaderForm'
+import { SHADER_LANGUAGE_TYPES } from './shader/shaderLanguageTypes'
 import { MOD_API_SHAPES } from './modApiShapes.generated'
 import { KIT_TYPES } from './testKit/kitDeclaration'
 
@@ -305,6 +307,9 @@ export function buildModApiFiles(tables: ModApiTables): ModApiFiles {
     '}',
     `declare module ${lit(`${tables.specifier}/testing`)} {`,
     indent(KIT_TYPES),
+    '}',
+    `declare module ${lit(`${tables.specifier}${SHADER_LANGUAGE_SUFFIX}`)} {`,
+    indent(SHADER_LANGUAGE_TYPES),
     '}',
     '',
   ].join('\n')

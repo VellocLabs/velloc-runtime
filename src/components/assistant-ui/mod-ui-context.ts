@@ -108,7 +108,7 @@ export type ModUiRenderSection = { plugin: string; tree: unknown }
 
 export type ModUiRenderResult =
   | { kind: 'engine'; rewrite?: ModUiEngineRewrite }
-  | { kind: 'tree'; tree: unknown; plugin?: string; plugins?: string[]; sections?: ModUiRenderSection[]; rewrites?: Record<string, ModUiEngineRewrite> }
+  | { kind: 'tree'; tree: unknown; plugin?: string; plugins?: string[]; sections?: ModUiRenderSection[]; rewrites?: Record<string, ModUiEngineRewrite>; shaderProgram?: unknown }
 
 export type ModUiInputRequest = {
   kind: 'press' | 'input' | 'select'

@@ -16,6 +16,7 @@ import { pressModHotkey } from "./mod-hotkey";
 import { FOOTER_BAR_FRAME } from "./footer-bar-frame";
 import { ICON_SLOT_PX, ModPluginFrame } from "./mod-ui";
 import { ModSvgStillContext, stillSvgOf, svgImageUrl } from "./mod-svg-image";
+import { ModShader } from "./mod-shader";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { StaticMarkdown } from "./static-markdown";
 import { useCompactThreadChrome } from "./compactThreadChrome";
@@ -405,6 +406,8 @@ function ModNode({ node, site }: { node: Node; site: SiteRef }): React.ReactElem
       return <ModSvg props={props} />;
     case "Progress":
       return <ModProgress props={props} />;
+    case "Shader":
+      return <ModShader node={node} renderChild={(child) => <ModNode node={child as Node} site={site} />} />;
     case "engine":
       return <EngineNode nodeRef={node.ref} />;
     default:

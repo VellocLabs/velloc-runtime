@@ -25,7 +25,7 @@ import {
   type PluginTier,
 } from './modTypes'
 import type { ModPeer, ModToRuntime, WireError } from './modWire'
-import { partStampsIn, stampRenderRoot } from './modRender'
+import { partStampsIn, shaderStampProblem, stampRenderRoot } from './modRender'
 import { PausableDeadline } from '../browser/workerKernel/pausableDeadline'
 import { withModFrames } from './modLineMap'
 
@@ -1103,6 +1103,13 @@ export class ModInstance {
       case 'mod.result': {
         const invocation = this.live.get(msg.invocationId)
         if (!invocation) return
+        if (invocation.call.event === 'ui.render') {
+          const forged = shaderStampProblem(msg.result, this.options.plugin, invocation.handedTrees ?? [])
+          if (forged) {
+            invocation.reject(new TypeError(forged))
+            return
+          }
+        }
         invocation.resolve(
           invocation.call.event === 'ui.render'
             ? stampRenderRoot(msg.result, this.options.plugin, invocation.handedParts ?? new Map(), invocation.handedTrees)

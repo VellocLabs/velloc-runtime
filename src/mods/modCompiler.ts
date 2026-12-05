@@ -15,6 +15,7 @@ import { scanModuleUses, type ModUses } from './modScan'
 export { MOD_MODULE_EXTENSIONS, extensionOf, needsCompiler } from './modCompilerSurface'
 import { MOD_MODULE_EXTENSIONS, extensionOf, needsCompiler } from './modCompilerSurface'
 import { sourceLinesOfMappings, sourceLocationOf, type ModLineMap } from './modLineMap'
+import { loadShaderModules } from './shader/shaderLoad'
 
 /** What a resolution tries, in order, for a specifier with no suffix. */
 const RESOLUTION_SUFFIXES: readonly string[] = Object.freeze([
@@ -126,7 +127,8 @@ export type ModCompileOptions = {
 export type ModCompileResult = ModCompileGraph & {
   /** One self-contained ES module. */
   source: string
-  /** Every file of the graph, the entry first, the rest in discovery order. */
+  /** Every file of the graph, the entry first, the rest in discovery order;
+   *  then the `Shader` files it names that read. */
   files: string[]
   /** What `source` uses: scanned over the graph's source, or `previous`'s
    *  own scan of the same files. */
@@ -556,10 +558,18 @@ export async function compileModModule(options: ModCompileOptions): Promise<ModC
   }
 
   // ── the scan: over the source ──
-  const uses = scanModuleUses(
-    ts,
-    order.map(path => ({ path, text: texts.get(path)! })),
-  )
+  const graphFiles = order.map(path => ({ path, text: texts.get(path)! }))
+  const scanned = scanModuleUses(ts, graphFiles)
+  // The `Shader` files it names: compiled here, never linked or run.
+  const shaders = await loadShaderModules(ts, graphFiles, {
+    specifier: MOD_API_SPECIFIER,
+    resolve: (from, module) => {
+      const candidate = normalize(`${dirname(from)}/${module}`)
+      return isInside(root, candidate) ? candidate : undefined
+    },
+    read: path => fs.readFile(path, { encoding: 'utf-8' }),
+  })
+  const uses = shaders.entries.length > 0 ? { ...scanned, shaders: shaders.entries } : scanned
 
   // ── compile ──
   const compiled = new Map<string, string>()
@@ -662,9 +672,15 @@ export async function compileModModule(options: ModCompileOptions): Promise<ModC
       : { compiledLine: line }
   }, { compilesWasm: compilesWasm(uses) })
 
-  const misses = [...missing]
-  const digest = await graphDigest(compiler, order.map(path => [path, texts.get(path)!] as const), misses)
-  return { source, files: order, uses, compiler, missing: misses, digest, lines: lineMap, fromCache: false }
+  // The shader files count as inputs: an edit to one compiles again. `texts`
+  // may hold them already (an earlier compile's check read them), so the
+  // graph's own files are what they are told apart from.
+  const inGraph = new Set(order)
+  const shaderRead = shaders.read.filter(([path]) => !inGraph.has(path))
+  const files = [...order, ...shaderRead.map(([path]) => path)]
+  const misses = [...missing, ...shaders.missing.filter(path => !missing.has(path))]
+  const digest = await graphDigest(compiler, [...order.map(path => [path, texts.get(path)!] as const), ...shaderRead], misses)
+  return { source, files, uses, compiler, missing: misses, digest, lines: lineMap, fromCache: false }
 }
 
 /**

@@ -25,6 +25,8 @@ import type { ModPlaceRegistry } from './modPlaces'
 import { isPaneCloseValue, ModPaneRegistry, type ModPaneCloseOrigin, type ModPaneSeat } from './modPanes'
 import { BACKDROP_REQUEST_ID, type ModThemeState } from './modTheme'
 import { sceneTreeProblem } from './sceneLimits'
+import type { ShaderModuleEntry } from './shader/shaderForm'
+import { shaderAnswerProblem, shaderMatchIn, shaderRefusalLine } from './shader/shaderSurface'
 import { UNDERLAY_COMPONENT, UNDERLAY_LIST_COMPONENT, UNDERLAY_REQUEST_ID, underlayPropsOf } from './underlayLayers'
 import { renderUnderlay } from './underlayRender'
 import { ModUiState, type ModUiAskAnswer, type ModUiEvent, type ModUiSnapshot, type ModUiStale } from './modUi'
@@ -77,6 +79,10 @@ export abstract class ModUiSurface extends ModEngineEvents {
   protected abstract readonly composer: ModComposerBridge | undefined
   protected abstract readonly page: ModPageBridge | undefined
   protected abstract instanceOf(plugin: string): ModInstance | undefined
+  /** The `Shader` files `plugin`'s loaded hooks module names (F-25). */
+  protected abstract shaderModulesOf(plugin: string): readonly ShaderModuleEntry[] | undefined
+  /** Each refused Shader file's line, reported once. */
+  private readonly reportedShaders = new Set<string>()
   /** How many of the person's presses, typings and picks are being answered
    *  now: a `$.ui.scroll` of a transcript row is theirs to ask. */
   protected personInputs = 0
@@ -347,7 +353,9 @@ export abstract class ModUiSurface extends ModEngineEvents {
           const siteProblem = checked.ok ? siteTreeProblem(input.component, checked.tree) : null
           const reason = !checked.ok
             ? checked.reason
-            : siteProblem ?? (isBackdrop ? sceneTreeProblem(answer) : null)
+            : siteProblem ??
+              shaderAnswerProblem(answer, isBackdrop, plugin, name => this.shaderModulesOf(name)) ??
+              (isBackdrop ? sceneTreeProblem(answer) : null)
           if (reason !== null) refused.push({ plugin, tree: answer, reason })
           return reason === null
         },
@@ -450,6 +458,14 @@ export abstract class ModUiSurface extends ModEngineEvents {
     } else {
       this.replaceHandles(key, held)
     }
+    const shader = isBackdrop ? shaderMatchIn(tree, name => this.shaderModulesOf(name), plugin) : undefined
+    if (shader && 'refusal' in shader) {
+      const line = shaderRefusalLine(shader)
+      if (!this.reportedShaders.has(line)) {
+        this.reportedShaders.add(line)
+        this.options.report(line)
+      }
+    }
     const drawnRewrites: Record<string, EngineRewrite> = {}
     for (const node of engineNodesIn(tree)) {
       const rewrite = rewriteOf(node)
@@ -462,6 +478,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
       ...(plugins.length > 0 ? { plugins } : {}),
       ...(sections ? { sections } : {}),
       ...(Object.keys(drawnRewrites).length > 0 ? { rewrites: drawnRewrites } : {}),
+      ...(shader && 'program' in shader ? { shaderProgram: shader.program } : {}),
     }
   }
 
