@@ -45,8 +45,10 @@ function copyOf(source: unknown, what: string): Uint8Array<ArrayBuffer> {
   return bytes.slice()
 }
 
+/** Points `prototype.constructor` at the restricted constructor. Left
+ *  configurable: another value put there reaches nothing the real one did. */
 function lockConstructor(prototype: object, constructor: unknown): void {
-  Object.defineProperty(prototype, 'constructor', { value: constructor, writable: false, configurable: false, enumerable: false })
+  Object.defineProperty(prototype, 'constructor', { value: constructor, writable: false, configurable: true, enumerable: false })
 }
 
 /** The restricted namespace over `real`, frozen. */
