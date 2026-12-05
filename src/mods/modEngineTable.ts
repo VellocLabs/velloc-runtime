@@ -16,6 +16,21 @@ export type EngineTable = {
   /** A step returned without calling `next`: everything beneath it is
    *  withheld, by this plugin. */
   withheldAll?: string
+  /** A plugin noun's methods that stream (written `async *`), by noun; a
+   *  noun absent here streams none. */
+  streams?: Record<string, string[]>
+}
+
+/** Whether `record` maps each key to a list of strings. */
+function isListRecord(record: unknown): boolean {
+  return (
+    record !== null &&
+    typeof record === 'object' &&
+    !Array.isArray(record) &&
+    Object.values(record as Record<string, unknown>).every(
+      methods => Array.isArray(methods) && methods.every(method => typeof method === 'string'),
+    )
+  )
 }
 
 export function isEngineTable(value: unknown): value is EngineTable {
@@ -27,14 +42,10 @@ export function isEngineTable(value: unknown): value is EngineTable {
     !Array.isArray(record) &&
     Object.values(record as Record<string, unknown>).every(entry => typeof entry === 'string')
   return (
-    table.nouns !== null &&
-    typeof table.nouns === 'object' &&
-    !Array.isArray(table.nouns) &&
-    Object.values(table.nouns as Record<string, unknown>).every(
-      methods => Array.isArray(methods) && methods.every(method => typeof method === 'string'),
-    ) &&
+    isListRecord(table.nouns) &&
     isStringRecord(table.owners) &&
     isStringRecord(table.withheld) &&
-    (table.withheldAll === undefined || typeof table.withheldAll === 'string')
+    (table.withheldAll === undefined || typeof table.withheldAll === 'string') &&
+    (table.streams === undefined || isListRecord(table.streams))
   )
 }

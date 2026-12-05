@@ -21,6 +21,7 @@ import type {
   ModPeer,
   ModRunHandleMessage,
   ModServeMessage,
+  ModServePullMessage,
   ModToWorker,
   WireError,
 } from './modWire'
@@ -79,6 +80,21 @@ function isAsyncIterator(value: unknown): value is AsyncGenerator<unknown, unkno
 }
 
 type Pending = { resolve: (value: unknown) => void; reject: (error: Error) => void }
+
+/** `stream` read as it is, its `result` replaced. */
+function withResult(
+  stream: AsyncIterator<unknown, unknown>,
+  result: Promise<unknown>,
+): AsyncIterableIterator<unknown> & { result: Promise<unknown> } {
+  const wrapped = {
+    next: () => stream.next(),
+    return: (value?: unknown) => stream.return!(value),
+    throw: (error?: unknown) => stream.throw!(error),
+    result,
+    [Symbol.asyncIterator]: () => wrapped,
+  }
+  return Object.freeze(wrapped) as AsyncIterableIterator<unknown> & { result: Promise<unknown> }
+}
 
 type Invocation = {
   id: string
@@ -193,6 +209,12 @@ export function installModWorkerHost(
   /** The nouns this module's `engine.create` step added to `$`: each
    *  method a function of the plugin's own, run here on `mod.serve`. */
   const provided = new Map<string, Record<string, (...args: unknown[]) => unknown>>()
+  /** The plugin nouns' streaming methods, by noun, as the runtime last told
+   *  (`mod.nounStreams`): a call of one is read as a stream. */
+  let nounStreams = new Map<string, ReadonlySet<string>>()
+  /** The streams this module's own `async *` noun methods serve, by the id
+   *  the runtime opened each under. */
+  const servedStreams = new Map<string, { generator: AsyncIterator<unknown, unknown>; controller: AbortController }>()
   /** The noun tables of the `$.script.run` calls in flight, by the run-scoped
    *  noun each is served under (`scriptNounKey`); dropped when the call settles. */
   const scriptTables = new Map<string, Record<string, (...args: unknown[]) => unknown>>()
@@ -441,6 +463,27 @@ export function installModWorkerHost(
           throw error
         })
       },
+      // The plugin's own signal ends the loop, and `result` then answers
+      // `aborted` as `complete` does.
+      stream: (request: unknown, options?: unknown): unknown => {
+        const signal =
+          options && typeof options === 'object' ? (options as { signal?: unknown }).signal : undefined
+        const own = signal instanceof AbortSignal ? signal : undefined
+        const inner = callRuntimeStream(
+          invocation,
+          'model',
+          'stream',
+          [request],
+          own ? { signal: own, onAbort: 'end' } : undefined,
+        ) as AsyncIterator<unknown, unknown> & { result: Promise<unknown> }
+        const aborted = { isAnswered: false, reason: 'aborted', usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }
+        const result = inner.result.catch(error => {
+          if (own?.aborted) return aborted
+          throw error
+        })
+        result.catch(() => undefined)
+        return withResult(inner, result)
+      },
     }
     return new Proxy(Object.freeze(model), {
       get: (target, method) => {
@@ -489,10 +532,17 @@ export function installModWorkerHost(
 
   /**
    * A streaming `$` call (`$.process.spawn`): lazy until the first read; closed only by
-   * leaving it or the calling hook's `next.signal` aborting. A read waits outside the
-   * hook's clock.
+   * leaving it, the calling hook's `next.signal` aborting, or `own.signal` (the
+   * plugin's own) aborting — then a read in flight ends the loop (`end`) or
+   * rejects with an AbortError (`throw`). A read waits outside the hook's clock.
    */
-  const callRuntimeStream = (invocation: Invocation | undefined, noun: string, method: string, args: unknown[]): unknown => {
+  const callRuntimeStream = (
+    invocation: Invocation | undefined,
+    noun: string,
+    method: string,
+    args: unknown[],
+    own?: { signal: AbortSignal; onAbort: 'end' | 'throw' },
+  ): unknown => {
     let settleResult!: { resolve: (value: unknown) => void; reject: (error: unknown) => void }
     const result = new Promise<unknown>((resolve, reject) => {
       settleResult = { resolve, reject }
@@ -503,7 +553,11 @@ export function installModWorkerHost(
     let reading: Promise<unknown> = Promise.resolve()
     const signal = invocation?.controller.signal
     const onAbort = (): void => close(abortError(`$.${noun}.${method}: the hook's dispatch was abandoned`))
+    const onOwnAbort = (): void =>
+      close(own?.onAbort === 'throw' ? abortError(`$.${noun}.${method}: aborted`) : undefined)
+    own?.signal.addEventListener('abort', onOwnAbort, { once: true })
     const finish = (): void => {
+      own?.signal.removeEventListener('abort', onOwnAbort)
       signal?.removeEventListener('abort', onAbort)
     }
     /** Settles the read in flight without a step from the runtime. */
@@ -511,6 +565,10 @@ export function installModWorkerHost(
     const read = (): Promise<IteratorResult<unknown, unknown>> => {
       if (state === 'done' || state === 'closed') return Promise.resolve({ done: true, value: undefined })
       if (state === 'idle') {
+        if (own?.signal.aborted) {
+          onOwnAbort()
+          return own.onAbort === 'throw' ? Promise.reject(abortError(`$.${noun}.${method}: aborted`)) : Promise.resolve({ done: true, value: undefined })
+        }
         if (signal?.aborted) {
           state = 'closed'
           const error = abortError(`$.${noun}.${method}: the hook's dispatch was abandoned`)
@@ -611,6 +669,24 @@ export function installModWorkerHost(
     }
     return Object.freeze(stream)
   }
+
+  /** `$.http`: `stream(url, init, { as, signal })` is a stream; the signal
+   *  does not cross — it closes the stream here. The rest are calls. */
+  const makeHttp = (invocation: Invocation | undefined): unknown =>
+    new Proxy(Object.freeze({}), {
+      get: (_target, method) => {
+        if (typeof method !== 'string' || method === 'then') return undefined
+        if (method === 'stream') {
+          return (url: unknown, init?: unknown, options?: unknown): unknown => {
+            const given = options && typeof options === 'object' ? (options as Record<string, unknown>) : undefined
+            const own = given?.signal instanceof AbortSignal ? given.signal : undefined
+            const args = [url, init, ...(given?.as !== undefined ? [{ as: given.as }] : [])]
+            return callRuntimeStream(invocation, 'http', 'stream', args, own ? { signal: own, onAbort: 'throw' } : undefined)
+          }
+        }
+        return (...args: unknown[]) => callRuntime(invocation, 'http', method, args)
+      },
+    })
 
   /** `$.process`: `spawn` is a stream (`callRuntimeStream`); the rest are
    *  calls. */
@@ -785,6 +861,8 @@ export function installModWorkerHost(
                     ? makeProcess(invocation)
                   : noun === 'session'
                     ? makeSession(invocation)
+                  : noun === 'http'
+                    ? makeHttp(invocation)
                   : noun === 'script'
                     ? makeScript(invocation)
                   : noun === 'agent'
@@ -802,7 +880,10 @@ export function installModWorkerHost(
                     // `then`: so that `await $.fs` does not treat the noun as a promise.
                     typeof method !== 'string' || method === 'then'
                       ? undefined
-                      : (...args: unknown[]) => callRuntime(invocation, noun, method, args),
+                      : // A plugin noun's `async *` method is read as a stream.
+                        nounStreams.get(noun)?.has(method) === true
+                        ? (...args: unknown[]) => callRuntimeStream(invocation, noun, method, args)
+                        : (...args: unknown[]) => callRuntime(invocation, noun, method, args),
                 })
         nouns.set(noun, table)
       }
@@ -908,6 +989,8 @@ export function installModWorkerHost(
         }
         table.nouns[noun] = last!.nouns[noun]!
         table.owners[noun] = last!.owners[noun]!
+        const kept = last!.streams?.[noun]
+        if (kept) (table.streams ??= {})[noun] = kept
         continue
       }
       if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -924,6 +1007,8 @@ export function installModWorkerHost(
       added.set(noun, fns)
       table.nouns[noun] = methods
       table.owners[noun] = plugin
+      const streaming = methods.filter(method => isAsyncGeneratorFunction(fns[method]))
+      if (streaming.length > 0) (table.streams ??= {})[noun] = streaming
     }
     for (const noun of builtTables.keys()) {
       if (!(noun in returned)) table.withheld[noun] = plugin
@@ -974,6 +1059,68 @@ export function installModWorkerHost(
         error: { name: error instanceof Error && error.name ? error.name : 'Error', message: errorMessage(error) },
       })
     }
+  }
+
+  /**
+   * `mod.servePull`: the next step of one of this module's `async *` noun
+   * methods, answered as `mod.served` with `{ done, value }`. The first pull
+   * opens it: a method with a second parameter that has no default is
+   * handed `{ signal }`, which aborts when the stream is closed.
+   */
+  const serveStreamPull = async (msg: ModServePullMessage): Promise<void> => {
+    const fail = (name: string, message: string): void =>
+      post({ type: 'mod.served', serveId: msg.serveId, ok: false, error: { name, message } })
+    let open = servedStreams.get(msg.streamId)
+    if (!open) {
+      if (msg.open === undefined) {
+        fail('InvalidStateError', 'the stream is closed')
+        return
+      }
+      const { noun, method, args } = msg.open
+      const fn = provided.get(noun)?.[method]
+      if (!fn || !isAsyncGeneratorFunction(fn)) {
+        fail('NotSupportedError', `$.${noun}.${method} is not a streaming method ${plugin} provides`)
+        return
+      }
+      const controller = new AbortController()
+      const e = args.length > 0 ? deepFreeze(args[0]) : {}
+      try {
+        const generator = (fn.length >= 2 ? fn(e, Object.freeze({ signal: controller.signal })) : fn(e)) as AsyncIterator<unknown, unknown>
+        open = { generator, controller }
+      } catch (error) {
+        fail(error instanceof Error && error.name ? error.name : 'Error', errorMessage(error))
+        return
+      }
+      servedStreams.set(msg.streamId, open)
+    }
+    const current = open
+    try {
+      const step = await current.generator.next()
+      if (servedStreams.get(msg.streamId) !== current) return
+      if (step.done === true) servedStreams.delete(msg.streamId)
+      try {
+        post({ type: 'mod.served', serveId: msg.serveId, ok: true, value: { done: step.done === true, value: step.value } })
+      } catch (error) {
+        closeServedStream(msg.streamId)
+        fail('TypeError', `what the stream gave is not plain data (${errorMessage(error)})`)
+      }
+    } catch (error) {
+      servedStreams.delete(msg.streamId)
+      current.controller.abort()
+      fail(error instanceof Error && error.name ? error.name : 'Error', errorMessage(error))
+    }
+  }
+
+  /** `mod.serveClose`: the reader left early, ran out of time, or the call was
+   *  abandoned — the method's signal fires and its generator returns. */
+  const closeServedStream = (streamId: string): void => {
+    const open = servedStreams.get(streamId)
+    if (!open) return
+    servedStreams.delete(streamId)
+    open.controller.abort()
+    void Promise.resolve()
+      .then(() => open.generator.return?.(undefined))
+      .catch(() => undefined)
   }
 
   const { dropHandles, makeUi, settleHandles, runHandle } = createWorkerUiNoun({
@@ -1535,6 +1682,15 @@ export function installModWorkerHost(
         return
       case 'mod.serve':
         void serve(msg)
+        return
+      case 'mod.servePull':
+        void serveStreamPull(msg)
+        return
+      case 'mod.serveClose':
+        closeServedStream(msg.streamId)
+        return
+      case 'mod.nounStreams':
+        nounStreams = new Map(Object.entries(msg.streams).map(([noun, methods]) => [noun, new Set(methods)]))
         return
     }
   }

@@ -44,6 +44,28 @@ export const NEXT_TO_TARGETS: Readonly<Partial<Record<PluginTier, readonly Targe
 export type Origin = {
   readonly plugin: string
   readonly tier: Tier
+  /** Attribution, not authority: the subagent loop the `$` call was made in,
+   *  as the event its calling hook was handling names it. Absent proves
+   *  nothing, and a call made after that hook settled carries none. */
+  readonly agentId?: string
+  /** The tool call the `$` call was made in, read as `agentId` is. */
+  readonly tool_use_id?: string
+}
+
+/**
+ * The origin a hook's own `$` calls carry: its plugin and tier, with the loop
+ * and the tool call the event it handles names (`agentId`, `tool_use_id`).
+ */
+export function callerOrigin(link: { plugin: string; tier: Tier }, e: unknown): Origin {
+  const named = typeof e === 'object' && e !== null ? (e as Record<string, unknown>) : undefined
+  const agentId = named?.agentId
+  const toolUseId = named?.tool_use_id
+  return {
+    plugin: link.plugin,
+    tier: link.tier,
+    ...(typeof agentId === 'string' && agentId !== '' ? { agentId } : {}),
+    ...(typeof toolUseId === 'string' && toolUseId !== '' ? { tool_use_id: toolUseId } : {}),
+  }
 }
 
 export const ENGINE_ORIGIN: Origin = Object.freeze({ plugin: 'engine', tier: 'core' })
@@ -273,8 +295,10 @@ export const ROOT_DISPATCH_CONTEXT: DispatchContext = Object.freeze({
  *  and recursion skip, without the dispatch's call count (a timer may
  *  outlive it by any number of calls). */
 export function settledFrameOf(context: DispatchContext): DispatchContext {
-  const { calls: _calls, frames, ...frame } = context
+  const { calls: _calls, frames, origin, ...frame } = context
+  // A settled hook no longer says which loop or tool call it served.
+  const { agentId: _agentId, tool_use_id: _toolUseId, ...settledOrigin } = origin
   // Security: only the hook itself is still its own frame; the hooks that
   // were pending above it have settled and run again.
-  return { ...frame, ...(frames && frames.length > 0 ? { frames: frames.slice(-1) } : {}) }
+  return { ...frame, origin: settledOrigin, ...(frames && frames.length > 0 ? { frames: frames.slice(-1) } : {}) }
 }
