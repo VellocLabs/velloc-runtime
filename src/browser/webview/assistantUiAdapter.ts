@@ -1,6 +1,7 @@
 import type { ThreadMessageLike } from '@assistant-ui/react'
 import type { ModelReplyRow, Message, UserRow } from '../../runtime/RuntimeTypes'
 import type { BrowserRuntimeClientState, InjectBubble } from './BrowserRuntimeClient'
+import type { OptimisticImages } from './browserRuntimeClientState'
 import { PRIOR_TODOS_KEY, readTodoWriteTodos, type PriorTodoStatus } from '../../utils/todoSections'
 import { CHECKLIST_TOOL_ID } from '../../toolkit/builtin/todoWrite'
 import {
@@ -568,12 +569,32 @@ export function convertTranscriptToThreadMessages(
 
 function pendingPromptContent(
   prompt: string,
+  images?: OptimisticImages,
 ): Pick<ThreadMessageLike, 'content' | 'attachments' | 'metadata'> {
   const { content, attachments, quotes } = convertUserContentWithAttachments(prompt)
   const metadata = quotes === undefined ? {} : { metadata: { custom: { quotes } } }
-  return attachments.length > 0 || quotes !== undefined
-    ? { content, ...(attachments.length > 0 ? { attachments } : {}), ...metadata }
-    : { content: prompt }
+  const textContent = attachments.length > 0 || quotes !== undefined ? content : prompt
+  return {
+    content: withOptimisticImages(textContent, images),
+    ...(attachments.length > 0 ? { attachments } : {}),
+    ...metadata,
+  }
+}
+
+/** Image parts ahead of the text, as the persisted row orders them; a send's stand-in
+ *  label (the file names) is not shown while it is still the bubble's whole text. */
+function withOptimisticImages(
+  content: string | ThreadPart[],
+  images: OptimisticImages | undefined,
+): string | ThreadPart[] {
+  if (!images || images.urls.length === 0) return content
+  const imageParts: ThreadPart[] = images.urls.map(image => ({ type: 'image', image }))
+  if (images.label !== null && content === images.label) return imageParts
+  const textParts: ThreadPart[] =
+    typeof content === 'string'
+      ? content.trim() ? [{ type: 'text', text: content }] : []
+      : content
+  return [...imageParts, ...textParts]
 }
 
 function isInjectBubbleThreadMessage(message: ThreadMessageLike): boolean {
@@ -582,12 +603,15 @@ function isInjectBubbleThreadMessage(message: ThreadMessageLike): boolean {
 }
 
 /** A plain-Enter message not yet rendered from the stream / transcript. */
-function injectBubbleThreadMessage(bubble: InjectBubble): ThreadMessageLike {
+function injectBubbleThreadMessage(
+  bubble: InjectBubble,
+  images?: OptimisticImages,
+): ThreadMessageLike {
   const { quotes, text } = splitQuotedPrompt(bubble.text)
   return {
     id: bubble.uuid,
     role: 'user',
-    content: quotes.length > 0 ? text : bubble.text,
+    content: withOptimisticImages(quotes.length > 0 ? text : bubble.text, images),
     metadata: {
       custom: {
         ...(quotes.length > 0 ? { quotes } : {}),
@@ -682,7 +706,10 @@ export function combineThreadMessages(
           : {
               id: state.preSplitPromptId,
               role: 'user',
-              ...pendingPromptContent(state.preSplitPrompt),
+              ...pendingPromptContent(
+                state.preSplitPrompt,
+                state.optimisticImages?.[state.preSplitPromptId],
+              ),
             },
       )
     }
@@ -732,7 +759,10 @@ export function combineThreadMessages(
               role: 'user',
               // The optimistic bubble shows the same cards the persisted row
               // will, not the raw `@"…/.velloc/uploads/…"` prefix.
-              ...pendingPromptContent(state.pendingPrompt),
+              ...pendingPromptContent(
+                state.pendingPrompt,
+                state.optimisticImages?.[state.pendingPromptId],
+              ),
             },
       )
     }
@@ -755,7 +785,7 @@ export function combineThreadMessages(
     messages.some(m => m.id === bubble.uuid || (bubble.turnUuid !== undefined && m.id === bubble.turnUuid))
   for (const bubble of injectBubbles) {
     if (!rendersBeforeLive(bubble) || alreadyRendered(bubble)) continue
-    messages.push(injectBubbleThreadMessage(bubble))
+    messages.push(injectBubbleThreadMessage(bubble, state.optimisticImages?.[bubble.uuid]))
   }
 
   const liveMessages = createLiveAssistantMessages(
@@ -815,7 +845,7 @@ export function combineThreadMessages(
   // producing: they have not reached the model, so nothing above answers them.
   for (const bubble of injectBubbles) {
     if (rendersBeforeLive(bubble) || alreadyRendered(bubble)) continue
-    messages.push(injectBubbleThreadMessage(bubble))
+    messages.push(injectBubbleThreadMessage(bubble, state.optimisticImages?.[bubble.uuid]))
   }
 
   const merged = mergeConsecutiveAssistantMessages(messages)
@@ -844,6 +874,7 @@ export function combineThreadMessagesDeps(
     state.preSplitPromptId,
     state.status,
     state.injectBubbles,
+    state.optimisticImages,
   ]
 }
 

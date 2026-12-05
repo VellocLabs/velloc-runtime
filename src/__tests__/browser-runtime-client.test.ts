@@ -1461,6 +1461,49 @@ describe('BrowserRuntimeClient pending message (next message)', () => {
         .payload.displayPrompt,
     ).toBe('screenshot.png')
   })
+
+  it('keeps the thumbnails of an image send for the optimistic bubble', async () => {
+    const fake = createPendingTransport()
+    const client = createClient(fake)
+    await client.start()
+    const originalFileReader = (globalThis as { FileReader?: unknown }).FileReader
+    ;(globalThis as { FileReader?: unknown }).FileReader = class {
+      result: string | null = null
+      onload: (() => void) | null = null
+      onerror: (() => void) | null = null
+      readAsDataURL(): void {
+        this.result = 'data:image/png;base64,AQID'
+        queueMicrotask(() => this.onload?.())
+      }
+    }
+    try {
+      await client.submitComposerMessage({
+        role: 'user',
+        content: [],
+        attachments: [
+          {
+            id: 'att-1',
+            type: 'image',
+            name: 'screenshot.png',
+            contentType: 'image/png',
+            file: new File([new Uint8Array([1, 2, 3])], 'screenshot.png', { type: 'image/png' }),
+            content: [],
+            status: { type: 'complete' },
+          },
+        ],
+      } as never)
+      await new Promise(resolve => setTimeout(resolve, 0))
+    } finally {
+      ;(globalThis as { FileReader?: unknown }).FileReader = originalFileReader
+    }
+
+    const state = client.getState()
+    expect(state.pendingPromptId).toBeTruthy()
+    const images = state.optimisticImages?.[state.pendingPromptId!]
+    expect(images?.label).toBe('screenshot.png')
+    expect(images?.urls).toHaveLength(1)
+    expect(images?.urls[0]).toMatch(/^data:image\//)
+  })
 })
 
 // Regression guards for the `worker.debugLog` routing: NexusTrace/ModelUpload

@@ -25,6 +25,12 @@ export type BrowserRuntimeClientState = {
   pendingPrompt: string | null
   pendingPromptId: string | null
   /**
+   * Images a submit carried, keyed by its prompt uuid, so the optimistic bubble (pending,
+   * pre-split or inject) shows thumbnails before the persisted row arrives. Entries for
+   * uuids no bubble shows are pruned on every submit.
+   */
+  optimisticImages?: Record<string, OptimisticImages>
+  /**
    * Index into `liveEvents` where the CURRENT turn's events begin; earlier events render
    * BEFORE the optimistic pending-prompt bubble. Reset to 0 when `liveEvents` is cleared;
    * pre-split events are dropped on the next transcript reconcile. The live client always
@@ -110,6 +116,13 @@ export type InjectRestoreDraft = { text: string; files: File[] }
 /** The result of `removeInjectMessage`: `text` (and `files`, when this page
  *  sent attachments with it) go back to the composer on `ok`. */
 export type InjectRemoveResult = { ok: boolean; text?: string; files?: File[] }
+
+/** Renderable image URLs of one submit; `label` = the stand-in text (file names) of a send
+ *  with no text, which the bubble does not show while it is still the bubble's text. */
+export interface OptimisticImages {
+  urls: string[]
+  label: string | null
+}
 
 export type InjectBubble = {
   uuid: string

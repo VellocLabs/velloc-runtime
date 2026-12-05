@@ -18,6 +18,7 @@ import {
 } from './assistantUiAdapter'
 import { serializePassagePrompt } from './capturedPassages'
 import { passagesOfMetadata } from './replyQuote'
+import { nextOptimisticImages } from './optimisticImages'
 import type { BrowserToolCallDetailRecord } from '../../utils/toolCallDetails'
 import type { BundledSkillBodyResult } from '../../skillLibrary/builtinSkillBody'
 import type { TurnFileChange } from '../../utils/turnDiffs'
@@ -302,15 +303,14 @@ export class BrowserRuntimeClient {
     displayPrompt?: string,
     delivery?: SubmitDelivery,
     restoreDraft?: InjectRestoreDraft,
+    textless = false,
   ): Promise<void> {
     const promptUuid = randomUuid()
     const display = displayPrompt ?? (typeof prompt === 'string' ? prompt : '')
     await this.submitInput(prompt, {
       ...(restoreDraft ? { restoreDraft } : {}),
-      // The optimistic pending bubble only shows text. For content-array
-      // sends (images) there's no meaningful text to flash, so it stays
-      // empty until the persisted user message renders the image.
       pendingPrompt: display,
+      textless,
       pendingPromptId: promptUuid,
       promptUuid,
       ...(display ? { displayPrompt: display } : {}),
@@ -375,13 +375,14 @@ export class BrowserRuntimeClient {
     // An image-only send has no text at all; fall back to the attachment
     // filenames so the next-message strip has something to render when this
     // lands while the session is busy.
+    const sentText = extractTextFromAppendMessage(message)
     const displayPrompt =
-      extractTextFromAppendMessage(message) ||
+      sentText ||
       (message.attachments ?? [])
         .map(attachment => attachment.name)
         .filter(name => typeof name === 'string' && name.length > 0)
         .join(', ')
-    await this.submitMessage(prompt, displayPrompt, options.delivery, restoreDraft)
+    await this.submitMessage(prompt, displayPrompt, options.delivery, restoreDraft, !sentText)
   }
 
   // Parked mid-turn input (inject bubbles, next-message strip): RuntimeClientParkedInput.
@@ -531,6 +532,7 @@ export class BrowserRuntimeClient {
       displayPrompt?: string
       delivery?: SubmitDelivery
       restoreDraft?: InjectRestoreDraft
+      textless?: boolean
     },
   ): Promise<void> {
     await this.startOnce()
@@ -558,10 +560,17 @@ export class BrowserRuntimeClient {
       const sentText = options.displayPrompt ?? (typeof prompt === 'string' ? prompt : '')
       this.parkedInput.noteAttachmentSend(options.promptUuid, sentText, options.restoreDraft)
     }
+    const optimisticImages = nextOptimisticImages(
+      this.state,
+      prompt,
+      options.promptUuid,
+      options.textless === true ? (options.displayPrompt ?? null) : null,
+    )
     this.state = {
       ...this.state,
       status: 'submitting',
       lastError: null,
+      ...(optimisticImages ? { optimisticImages } : {}),
       ...(showInjectBubble
         ? {
             injectBubbles: [

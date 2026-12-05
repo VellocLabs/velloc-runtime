@@ -248,6 +248,24 @@ function contentToUserText(content: unknown): string {
   return formatBrowserValue(content)
 }
 
+/** Renderable URLs of the image blocks in a sent prompt, in order; `[]` for a string prompt. */
+export function promptImageUrls(content: unknown): string[] {
+  if (!Array.isArray(content)) return []
+  const urls: string[] = []
+  for (const block of content) {
+    const record = asRecord(block)
+    if (record?.type === 'image' && typeof record.image === 'string') {
+      urls.push(
+        toRenderableImageUrl({
+          image: record.image,
+          mimeType: typeof record.mimeType === 'string' ? record.mimeType : undefined,
+        }),
+      )
+    }
+  }
+  return urls
+}
+
 // User message content can be a plain string (the common case) or an array of
 // content blocks when the composer sent images (see
 // `buildPromptFromAppendMessage`). When an image block is present we build a
