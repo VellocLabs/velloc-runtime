@@ -138,4 +138,18 @@ describe('AgentRow on the Background tasks card', () => {
     ]))
     expect(screen.queryByTestId('session-card-tasks-more')).toBeNull()
   })
+
+  it('a row a hook stops drawing comes back with the card\'s words', async () => {
+    const renderSite = vi.fn(async ({ props }: { props: { seen: string } }): Promise<ModUiRenderResult> =>
+      props.seen.includes('hide me')
+        ? { kind: 'tree', tree: cellTree('gone'), rewrite: { isHidden: true } }
+        : { kind: 'engine' })
+    const ui = { render: renderSite as never, hooked }
+    const view = drawCard(ui, [row('subagent-back', { description: 'hide me' })])
+    await waitFor(() => expect(labels()).toEqual([]))
+    view.rerender(withUi(ui, createElement(BackgroundTasksContext.Provider,
+      { value: { taskRows: [row('subagent-back', { description: 'show me' })], stopTask: () => {} } },
+      createElement(SessionTasksList))))
+    await waitFor(() => expect(labels()).toEqual(['show me']))
+  })
 })

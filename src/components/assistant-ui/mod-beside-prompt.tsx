@@ -41,7 +41,7 @@ export function useBesideMeasures(ref: React.RefObject<HTMLElement | null>): Bes
         floatRows: Math.max(0, Math.floor((footerBox.top - rootBox.top) / lineHeight)),
         floatColumns: Math.max(0, Math.floor(rootBox.width / cellWidth)),
         anchorLift: Math.max(0, Math.round(box.bottom - footerBox.top)),
-        clip: box.width > 0 && rootBox.width > 0
+        clip: rootBox.width > 0
           ? besideClipPath(
               { left: box.left, top: box.top, width: box.width, height: box.height },
               footerBox.top,

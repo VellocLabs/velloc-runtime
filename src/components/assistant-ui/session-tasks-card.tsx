@@ -222,7 +222,7 @@ function ModAgentTaskRow(props: TaskRowProps & {
     else if (!isHooked) onHiddenChange?.(row.sessionId, false);
   }, [answered, hidden, isHooked, onHiddenChange, row.sessionId]);
   if (mountOnly || hidden) return null;
-  return <TaskRow {...props} {...(drawing ? { words: drawing.words, title: drawing.title } : {})} />;
+  return <TaskRow {...props} {...(drawing && drawing.drawn ? { words: drawing.words, title: drawing.title } : {})} />;
 }
 
 /** `Date.now()`, re-read every second while `active`. */

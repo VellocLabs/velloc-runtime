@@ -57,9 +57,14 @@ export function agentRowRewriteOf(drawn: ModUiRenderResult | undefined): ModUiAg
 }
 
 /** How a mod draws one agent's row: `hidden`, or the words standing for the
- *  row's own (`words`, with their plain text as `title`); undefined where no
- *  hook draws it, or before the first answer. */
-export type ModAgentRowDrawing = { hidden: true } | { hidden: false; words: React.ReactNode; title: string } | undefined;
+ *  row's own (`words`, with their plain text as `title`); `{drawn:false}` for
+ *  a settled answer that draws nothing; undefined where no hook draws it, or
+ *  before the first answer. */
+export type ModAgentRowDrawing =
+  | { hidden: true }
+  | { hidden: false; drawn: false }
+  | { hidden: false; drawn: true; words: React.ReactNode; title: string }
+  | undefined;
 
 /**
  * Asks for `agentId`'s row while some hook may draw `AgentRow`. `ownWords`
@@ -76,15 +81,16 @@ export function useModAgentRow(agentId: string, ownWords: string, changeKey: str
   if (rewrite?.isHidden === true || rewrite?.body === "") return { hidden: true };
   const own = rewrite?.body !== undefined ? rewrite.body.replace(/\r\n|[\r\n]/g, " ") : (rewrite?.label ?? ownWords);
   if (drawn.kind !== "tree") {
-    if (rewrite?.body === undefined && rewrite?.label === undefined) return undefined;
-    return { hidden: false, words: own, title: own };
+    if (rewrite?.body === undefined && rewrite?.label === undefined) return { hidden: false, drawn: false };
+    return { hidden: false, drawn: true, words: own, title: own };
   }
   const runs: WordRun[] = [];
   wordRunsOf(drawn.tree as TreeNode, {}, runs);
   const title = runs.map((run) => ("engine" in run ? own : run.text)).join("");
-  if (title.trim() === "") return undefined;
+  if (title.trim() === "") return { hidden: false, drawn: false };
   return {
     hidden: false,
+    drawn: true,
     title,
     words: (
       <span data-slot="mod-agent-row" data-mod-plugin={drawn.plugin ?? drawn.plugins?.[0] ?? ""} className="whitespace-nowrap">
