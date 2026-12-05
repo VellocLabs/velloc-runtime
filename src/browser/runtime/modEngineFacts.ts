@@ -43,10 +43,10 @@ export function rulesOf(rules: PermissionRules): NonNullable<ModEngineStateValue
   }
   // Rules added during the session (always-allow, a session rule) live in the
   // flat list alone; they are the session's own.
-  for (const behavior of BEHAVIORS) {
-    for (const rule of rules.ruleLists?.[behavior[0]] ?? []) {
-      if (!out.some(entry => entry.behavior === behavior[0] && entry.rule === rule)) {
-        out.push({ behavior: behavior[0], rule, source: 'session' })
+  for (const [behavior] of BEHAVIORS) {
+    for (const rule of rules.ruleLists?.[behavior] ?? []) {
+      if (!out.some(entry => entry.behavior === behavior && entry.rule === rule)) {
+        out.push({ behavior, rule, source: 'session' })
       }
     }
   }
