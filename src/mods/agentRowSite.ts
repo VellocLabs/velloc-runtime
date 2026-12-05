@@ -70,23 +70,28 @@ function sameData(a: unknown, b: unknown): boolean {
  * sequence and control character but a line break and a tab is dropped.
  */
 export function agentRowBodyText(body: string): string {
-  return (
-    body
-      // OSC 8 links: ESC ] 8 ; params ; uri (BEL | ESC \) text ESC ] 8 ; ; (BEL | ESC \)
-      // eslint-disable-next-line no-control-regex
-      .replace(/\x1b\]8;[^;\x07\x1b]*;[^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
-      // Any other OSC string.
-      // eslint-disable-next-line no-control-regex
-      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, '')
-      // CSI sequences (SGR among them).
-      // eslint-disable-next-line no-control-regex
-      .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
-      // Any other two-character escape.
-      // eslint-disable-next-line no-control-regex
-      .replace(/\x1b[@-_]?/g, '')
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
-  )
+  let out = ''
+  for (let i = 0; i < body.length; i += 1) {
+    const code = body.charCodeAt(i)
+    if (code === 0x1b) {
+      const kind = body[i + 1]
+      if (kind === '[') {
+        let end = i + 2
+        while (end < body.length && !(body.charCodeAt(end) >= 0x40 && body.charCodeAt(end) <= 0x7e)) end += 1
+        if (end < body.length) i = end
+      } else if (kind === ']') {
+        let end = i + 2
+        while (end < body.length && body[end] !== '\x07' && !(body[end] === '\x1b' && body[end + 1] === '\\')) end += 1
+        if (end < body.length) i = body[end] === '\x1b' ? end + 1 : end
+      } else if (kind !== undefined && kind >= '@' && kind <= '_') {
+        i += 1
+      }
+      continue
+    }
+    if (code === 0x7f || (code < 0x20 && code !== 0x09 && code !== 0x0a)) continue
+    out += body[i]
+  }
+  return out
 }
 
 type RowRewriteCheck = { ok: true; rewrite?: AgentRowRewrite } | { ok: false; reason: string }
