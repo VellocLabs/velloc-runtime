@@ -29,6 +29,10 @@ import type { ShaderModuleEntry } from './shader/shaderForm'
 import { shaderAnswerProblem, shaderMatchIn, shaderRefusalLine } from './shader/shaderSurface'
 import { UNDERLAY_COMPONENT, UNDERLAY_LIST_COMPONENT, UNDERLAY_REQUEST_ID, underlayPropsOf } from './underlayLayers'
 import { renderUnderlay } from './underlayRender'
+import { BESIDE_PROMPT_COMPONENT, BESIDE_PROMPT_LIST_COMPONENT, BESIDE_PROMPT_REQUEST_ID, besidePromptPropsOf } from './besidePromptCells'
+import { renderBesidePrompt } from './besidePromptRender'
+import { agentRowPropsOf } from './agentRowSite'
+import type { ModAgentInfo } from './modAgents'
 import { ModUiState, type ModUiAskAnswer, type ModUiEvent, type ModUiSnapshot, type ModUiStale } from './modUi'
 import {
   RENDER_SURFACE,
@@ -291,6 +295,22 @@ export abstract class ModUiSurface extends ModEngineEvents {
     // The underlay's order is raised inside the underlay's own drawing too.
     if (input.component === UNDERLAY_LIST_COMPONENT) return { kind: 'engine' }
     if (input.component === UNDERLAY_COMPONENT) return this.drawUnderlay(input, signal)
+    // So is the gutter's order, inside the gutter's drawing.
+    if (input.component === BESIDE_PROMPT_LIST_COMPONENT) return { kind: 'engine' }
+    if (input.component === BESIDE_PROMPT_COMPONENT) return this.drawBesidePrompt(input, signal)
+    if (input.component === 'AgentRow') {
+      // The row's props are the session's agent list's, never the client's.
+      // A list that cannot be read draws the card's own row, as an unknown id does.
+      let agents: readonly ModAgentInfo[]
+      try {
+        agents = this.options.session.agents?.list() ?? []
+      } catch {
+        return { kind: 'engine' }
+      }
+      const props = agentRowPropsOf(agents, input.requestId, input.props)
+      if (!props) return { kind: 'engine' }
+      input = { ...input, props }
+    }
     // A scene is its theme's plugin's to draw; with none standing no hook is asked.
     const isBackdrop = input.component === 'Backdrop'
     if (isBackdrop && !this.theme.hasScene()) return { kind: 'engine' }
@@ -479,6 +499,8 @@ export abstract class ModUiSurface extends ModEngineEvents {
       ...(sections ? { sections } : {}),
       ...(Object.keys(drawnRewrites).length > 0 ? { rewrites: drawnRewrites } : {}),
       ...(shader && 'program' in shader ? { shaderProgram: shader.program } : {}),
+      // An agent row is left out by what the last `next` passed, whoever drew.
+      ...(input.component === 'AgentRow' && rewrites.get(ref - 1) ? { rewrite: rewrites.get(ref - 1)! } : {}),
     }
   }
 
@@ -495,6 +517,33 @@ export abstract class ModUiSurface extends ModEngineEvents {
     this.latestRender.set(key, ask)
     this.unsubscribeAll(key)
     const drawn = await renderUnderlay(
+      {
+        dispatcher: this.dispatcher,
+        report: line => this.options.report(line),
+        dropTree: tree => this.dropRefused([{ tree }], new Map()),
+      },
+      { props, key, ...(input.viewport ? { viewport: input.viewport } : {}) },
+      signal,
+    )
+    if (this.latestRender.get(key) !== ask) return { kind: 'engine' }
+    this.latestRender.delete(key)
+    return drawn
+  }
+
+  /** `ui.render` for the gutter beside the prompt: every hooking plugin's
+   *  cell, in the order `BesidePromptList` settles, that fits. The latest
+   *  ask of a client is the one it shows. */
+  private async drawBesidePrompt(
+    input: { requestId: string; props: unknown; viewport?: RenderInput['viewport']; client?: string },
+    signal?: AbortSignal,
+  ): Promise<RenderOutcome> {
+    const props = besidePromptPropsOf(input.props)
+    if (!props || input.requestId !== BESIDE_PROMPT_REQUEST_ID) return { kind: 'engine' }
+    const key = drawingKeyOf(BESIDE_PROMPT_COMPONENT, BESIDE_PROMPT_REQUEST_ID, input.client)
+    const ask = ++this.renderAsks
+    this.latestRender.set(key, ask)
+    this.unsubscribeAll(key)
+    const drawn = await renderBesidePrompt(
       {
         dispatcher: this.dispatcher,
         report: line => this.options.report(line),

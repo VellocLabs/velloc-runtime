@@ -19,6 +19,8 @@ import {
   type ContextMenuRenderProps,
   type PlaceholderRenderProps,
 } from './modSurfaceSites'
+import type { BesidePromptListRenderProps, BesidePromptRenderProps } from './besidePromptCells'
+import { agentRowRewrite, type AgentRowRenderProps } from './agentRowSite'
 
 /** The sites Velloc draws — the three with no engine drawing (`Placed`, a
  *  row a plugin placed in the transcript, is the third) ("go
@@ -28,7 +30,9 @@ import {
  *  `Backdrop`, a theme's scene behind the conversation, `Underlay`, the
  *  layers under the interface, with `UnderlayList`, their order, and the
  *  three in the desktop's own controls (`modSurfaceSites.ts`): `ContextMenu`,
- *  `CommandRow` and `Placeholder`. A hook on
+ *  `CommandRow` and `Placeholder`, the cells beside the prompt
+ *  (`BesidePrompt`, `besidePromptCells.ts`) with `BesidePromptList`, their
+ *  order, and `AgentRow`, a background agent's row (`agentRowSite.ts`). A hook on
  *  another site is refused at admission: "a site Velloc has no adapter for
  *  is simply not raised, and a mod that hooks only such sites is refused". */
 export const RENDER_SITES = [
@@ -49,6 +53,9 @@ export const RENDER_SITES = [
   'ContextMenu',
   'CommandRow',
   'Placeholder',
+  'BesidePrompt',
+  'BesidePromptList',
+  'AgentRow',
 ] as const
 
 /** `PromptHint`'s one instance: "one instance", as the band is `band`. */
@@ -215,6 +222,9 @@ export type RenderInput = {
     | ContextMenuRenderProps
     | CommandRowRenderProps
     | PlaceholderRenderProps
+    | BesidePromptRenderProps
+    | BesidePromptListRenderProps
+    | AgentRowRenderProps
 }
 
 /** What an engine node draws with when a hook rewrote its props: "`next(e)`
@@ -223,12 +233,17 @@ export type RenderInput = {
  *  changes is `text`; for `ToolUse`, `input` and `output` (each present only
  *  when it changed); for `ToolResult`, `output`; for `ToolGroup`,
  *  `isExpanded`; for `PromptHint`, `hint` (always carried) and `tail`; for
- *  `Placeholder`, `text`. */
+ *  `Placeholder`, `text`; for `AgentRow`, `label`, `body` and `isHidden`. */
 export type EngineRewrite =
   | { text: string }
+  | AgentRowRewrite
   | { input?: unknown; output?: unknown }
   | { isExpanded: boolean }
   | PromptHintRewrite
+
+/** An `AgentRow` rewrite: the row's words, the text standing for its whole
+ *  body, and whether it is left out; each present only when it changed. */
+export type AgentRowRewrite = { label?: string; body?: string; isHidden?: boolean }
 
 /** A `PromptHint` rewrite: the line to draw, and the text a hook added after
  *  it. */
@@ -253,6 +268,9 @@ export type RenderOutcome =
       /** `Backdrop` only, when the tree holds a `Shader` whose file compiled:
        *  the checked form the page plays over its Svg (F-25). */
       shaderProgram?: ShaderProgramForm
+      /** `AgentRow` only: the props the last `next` of the chain passed,
+       *  where they changed, whether or not the tree places its node. */
+      rewrite?: EngineRewrite
     }
 
 /** Where a leaf's handler lives: "the plugin whose hook drew the element,
@@ -344,6 +362,7 @@ const BOX_PROPS: ReadonlySet<string> = new Set([
   'backgroundColor',
   'overflow',
   'display',
+  'anchor',
 ])
 
 const TEXT_PROPS: ReadonlySet<string> = new Set([
@@ -513,7 +532,8 @@ function keyProblem(props: Record<string, unknown>, element: string): Problem | 
   return null
 }
 
-type Walk = { nodes: number }
+/** `anchors`: whether a Box may carry `anchor` (a `BesidePrompt` cell's). */
+type Walk = { nodes: number; anchors?: boolean }
 
 /** What holds a node: a Box (or the root), a Text, or a Button, whose
  *  children are strings and Texts alone. */
@@ -566,6 +586,10 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
     case 'Box': {
       const problem = propsProblem(props, BOX_PROPS, 'Box')
       if (problem) return problem
+      if (isRecord(props) && props.anchor !== undefined) {
+        if (!walk.anchors) return "Box's anchor is for the floating Box of a BesidePrompt cell alone"
+        if (props.anchor !== 'above') return "Box's anchor is not 'above'"
+      }
       break
     }
     case 'Text': {
@@ -796,10 +820,11 @@ export function shaderNodeIn(tree: unknown): (RenderElement & { type: 'Shader' }
 
 export type RenderValidation = { ok: true; tree: RenderElement } | { ok: false; reason: string }
 
-/** Whether `tree` is one the desktop surface draws; the reason when not. */
-export function validateRenderTree(tree: unknown): RenderValidation {
+/** Whether `tree` is one the desktop surface draws; the reason when not.
+ *  `anchors`: a Box may carry `anchor` (a `BesidePrompt` cell). */
+export function validateRenderTree(tree: unknown, options: { anchors?: boolean } = {}): RenderValidation {
   if (typeof tree === 'string') return { ok: false, reason: 'the answer is a string, not an element' }
-  const problem = nodeProblem(tree, 0, { nodes: 0 }, 'block')
+  const problem = nodeProblem(tree, 0, { nodes: 0, ...(options.anchors ? { anchors: true } : {}) }, 'block')
   if (problem) return { ok: false, reason: problem }
   return { ok: true, tree: tree as RenderElement }
 }
@@ -1379,6 +1404,7 @@ export function engineRewriteOf(
   if (component === 'PromptHint') return promptHintRewrite(raised as PromptHintRenderProps, arrived)
   if (component === 'Placeholder') return placeholderRewrite(raised as PlaceholderRenderProps, arrived)
   if (component === 'ContextMenu' || component === 'CommandRow') return readOnlyPropsRewrite(component, raised, arrived)
+  if (component === 'AgentRow') return agentRowRewrite(raised as AgentRowRenderProps, arrived)
   return undefined
 }
 

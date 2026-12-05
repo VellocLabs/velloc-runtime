@@ -88,6 +88,8 @@ export type ModUiRenderSite =
   | 'ContextMenu'
   | 'CommandRow'
   | 'Placeholder'
+  | 'BesidePrompt'
+  | 'AgentRow'
 
 /** Sites a hook hooks only by naming them: an entry with no component does
  *  not reach them. */
@@ -98,8 +100,15 @@ export type ModUiViewport = { columns: number; rows: number; isFullscreen?: bool
 /** A hook's rewrite of an engine drawing's props: a UserMessage's, an
  *  AssistantMessage's or a CommandOutput's `text`; a ToolUse's `input` / `output`, each present only
  *  when a hook changed it; a ToolResult's `output`; a ToolGroup's
- *  `isExpanded`; a PromptHint's line (`hint`, always carried) and `tail`. */
-export type ModUiEngineRewrite = { text: string } | ModUiToolUseRewrite | { isExpanded: boolean } | ModUiPromptHintRewrite
+ *  `isExpanded`; a PromptHint's line (`hint`, always carried) and `tail`; an
+ *  AgentRow's `label`, `body` and `isHidden`. */
+export type ModUiEngineRewrite =
+  | { text: string }
+  | ModUiToolUseRewrite
+  | { isExpanded: boolean }
+  | ModUiPromptHintRewrite
+  | ModUiAgentRowRewrite
+export type ModUiAgentRowRewrite = { label?: string; body?: string; isHidden?: boolean }
 export type ModUiPromptHintRewrite = { hint: string; tail?: string }
 export type ModUiToolUseRewrite = { input?: unknown; output?: unknown }
 
@@ -108,7 +117,17 @@ export type ModUiRenderSection = { plugin: string; tree: unknown }
 
 export type ModUiRenderResult =
   | { kind: 'engine'; rewrite?: ModUiEngineRewrite }
-  | { kind: 'tree'; tree: unknown; plugin?: string; plugins?: string[]; sections?: ModUiRenderSection[]; rewrites?: Record<string, ModUiEngineRewrite>; shaderProgram?: unknown }
+  | {
+      kind: 'tree'
+      tree: unknown
+      plugin?: string
+      plugins?: string[]
+      sections?: ModUiRenderSection[]
+      rewrites?: Record<string, ModUiEngineRewrite>
+      shaderProgram?: unknown
+      /** An AgentRow's props as the chain's last `next` left them. */
+      rewrite?: ModUiEngineRewrite
+    }
 
 export type ModUiInputRequest = {
   kind: 'press' | 'input' | 'select'

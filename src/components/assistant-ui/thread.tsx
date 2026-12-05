@@ -46,6 +46,7 @@ import { usePermissionAsk } from "./permission-ask-context";
 import { ModPlacedProvider } from "./mod-placed";
 import { ModAppLook, ModBackdrop, useModThemeLook } from "./mod-theme";
 import { ModUnderlay, useModUnderlayShown } from "./mod-underlay";
+import { ModBesidePrompt } from "./mod-beside-prompt";
 import { ThemeModsMenu } from "./theme-mods-menu";
 import { EnterPlanModeFooterControl } from "./enter-plan-mode-footer-control";
 import { SessionCardStack } from "./session-card-stack";
@@ -670,6 +671,9 @@ export const Thread: FC<{
             overlay (action bar, inject remove) must not paint over or take taps
             from its cards and buttons; at equal z the later footer wins. */}
         <ThreadPrimitive.ViewportFooter className="aui-thread-viewport-footer sticky bottom-0 z-10 mx-auto mt-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
+          {/* The mods' cells beside the prompt (F-25 `ui.render` for
+              `BesidePrompt`), in the gutter right of this footer. */}
+          <ModBesidePrompt isWorking={sessionPhase.kind !== "idle"} />
           <ThreadLockToBottom
             sessionId={sessionId}
             lockToBottomRef={lockToBottomRef}
