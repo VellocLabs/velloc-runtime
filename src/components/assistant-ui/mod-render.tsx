@@ -556,8 +556,8 @@ export function ModRenderTree({
 }) {
   if (!tree || typeof tree !== "object") return null;
   return (
-    // Clipped to its own box: a mod's absolute positions and negative offsets
-    // never reach past it onto the transcript or the engine's controls.
+    // Clipped to its own box, unless the caller seats it where floats may
+    // reach past it (the gutter clips them to the transcript).
     <div data-mod-tree="" className={cn("relative font-mono text-xs leading-6", !floats && "overflow-hidden")} style={{ lineHeight: ROW }}>
       <EngineDrawContext.Provider value={engine ?? null}>
         <ModNode node={tree as Element} site={site} />

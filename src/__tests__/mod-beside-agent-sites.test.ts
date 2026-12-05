@@ -8,6 +8,7 @@ import { ModRuntime, type ModModuleRef, type ModWorkerHandle } from '../mods/Mod
 import { installModWorkerHost } from '../mods/ModWorkerHost'
 import { RENDER_SITES, renderMatcherSite, validateRenderTree, type RenderNode } from '../mods/modRender'
 import {
+  besideClipPath,
   besideOrderProblem,
   besidePromptPropsOf,
   cellColumns,
@@ -33,7 +34,7 @@ const AGENTS: ModAgentInfo[] = [
 ]
 
 let uniqueLoad = 0
-function world(modules: Record<string, string>) {
+function world(modules: Record<string, string>, list: () => readonly ModAgentInfo[] = () => AGENTS) {
   const reports: string[] = []
   const refs: ModModuleRef[] = Object.keys(modules).map(plugin => ({ plugin, path: `/plugins/${plugin}/hooks/register.js` }))
   const runtime = new ModRuntime({
@@ -49,7 +50,7 @@ function world(modules: Record<string, string>) {
       })
       return { port: channel.port1, closed, close: () => settle({ reason: 'closed' }) }
     },
-    session: { id: () => 'sess-beside', cwd: () => '/work/project', agents: { list: () => AGENTS } as never },
+    session: { id: () => 'sess-beside', cwd: () => '/work/project', agents: { list } as never },
     report: line => reports.push(line),
     drawsComposer: true,
   })
@@ -64,7 +65,7 @@ function texts(node: RenderNode | undefined): string[] {
 }
 
 const BESIDE_PROPS = { maxColumns: 20, floatRows: 30, floatColumns: 100, isWorking: false, view: {} }
-/** A cell of `text`, drawn with the plugin's own name and the room it was given. */
+/** A cell of `text`, drawn by a hook and given the gutter's room. */
 const cell = (text: string) => `on('ui.render', { component: 'BesidePrompt' }, ($, e) => {
   const { Text } = $.ui.resolve(e)
   return Text({ children: ['${text}'] })
@@ -121,6 +122,14 @@ describe('the cells beside the prompt, pure', () => {
     expect(fitCells(cells, 13).map(each => each.plugin)).toEqual(['a', 'b', 'z'])
     expect(fitCells(cells, 4).map(each => each.plugin)).toEqual(['a', 'z'])
     expect(fitCells(cells, 0).map(each => each.plugin)).toEqual(['z'])
+  })
+
+  it('clips the cells\' floats to the thread and clear of the composer', () => {
+    expect(besideClipPath(
+      { left: 1000, top: 800, width: 100, height: 18 },
+      744,
+      { left: 0, top: 0, right: 1700 },
+    )).toBe('polygon(-1000px -800px, 1600px -800px, 1600px -56px, 100px -56px, 100px 18px, 0px 18px, 0px -56px, -1000px -56px)')
   })
 
   it('an order names plugins it was handed, each once; props are the gutter\'s', () => {
@@ -326,6 +335,13 @@ describe('an agent row through the runtime', () => {
     await hider.runtime.ready
     expect(await row(hider.runtime)).toMatchObject({ kind: 'tree', rewrite: { isHidden: true } })
     expect(await row(hider.runtime, 'subagent-b2')).not.toHaveProperty('rewrite')
+  })
+
+  it("a session whose agent list cannot be read draws the card's own row", async () => {
+    const { runtime } = world({ rows: `on('ui.render', { component: 'AgentRow' }, ($, e) => $.ui.resolve(e).Text({ children: ['x'] }))` },
+        () => { throw new Error('gone') })
+    await runtime.ready
+    expect(await row(runtime)).toEqual({ kind: 'engine' })
   })
 
   it('an invalid tree or a read-only prop change skips that hook: the row draws its own', async () => {

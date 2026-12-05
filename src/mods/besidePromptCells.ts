@@ -199,6 +199,26 @@ export function fitCells(cells: readonly RenderSection[], maxColumns: number): A
  *  handed, each once at most; the reason it is refused, or null. */
 export const besideOrderProblem = underlayOrderProblem
 
+/**
+ * The clip that keeps a cell's floating Boxes inside the thread and clear of
+ * the composer: the gutter's box plus the transcript above the footer's top
+ * edge, in the gutter's own coordinates. A Box that leaves it is cut.
+ */
+export function besideClipPath(
+  gutter: { left: number; top: number; width: number; height: number },
+  footerTop: number,
+  root: { left: number; top: number; right: number },
+): string {
+  const px = (value: number): string => `${Math.round(value * 10) / 10}px`
+  const left = Math.max(0, gutter.left - root.left)
+  const right = Math.max(0, root.right - (gutter.left + gutter.width))
+  const up = Math.max(0, gutter.top - root.top)
+  const footer = footerTop - gutter.top
+  const w = gutter.width
+  const h = gutter.height
+  return `polygon(${px(-left)} ${px(-up)}, ${px(w + right)} ${px(-up)}, ${px(w + right)} ${px(footer)}, ${px(w)} ${px(footer)}, ${px(w)} ${px(h)}, ${px(0)} ${px(h)}, ${px(0)} ${px(footer)}, ${px(-left)} ${px(footer)})`
+}
+
 /** What the surface draws of `cells`: one row, a blank between each two. */
 export function rowOfCells(cells: readonly RenderSection[]): RenderElement {
   return { type: 'Box', props: { flexDirection: 'row', columnGap: 1 }, children: cells.map(cell => cell.tree) }

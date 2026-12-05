@@ -126,4 +126,16 @@ describe('AgentRow on the Background tasks card', () => {
     drawCard({ render: renderSite as never, hooked }, Object.keys(answers).map(id => row(id)))
     await waitFor(() => expect(labels()).toEqual(['reading files', 'task subagent-own']))
   })
+
+  it('a hidden row takes none of the five places nor a Show more', async () => {
+    const renderSite = vi.fn(async ({ requestId }: { requestId: string }): Promise<ModUiRenderResult> =>
+      requestId === 'subagent-a1'
+        ? { kind: 'tree', tree: cellTree('gone'), rewrite: { isHidden: true } }
+        : { kind: 'engine' })
+    drawCard({ render: renderSite as never, hooked }, ['a1', 'a2', 'a3', 'a4', 'a5', 'a6'].map(id => row(`subagent-${id}`)))
+    await waitFor(() => expect(labels()).toEqual([
+      'task subagent-a2', 'task subagent-a3', 'task subagent-a4', 'task subagent-a5', 'task subagent-a6',
+    ]))
+    expect(screen.queryByTestId('session-card-tasks-more')).toBeNull()
+  })
 })

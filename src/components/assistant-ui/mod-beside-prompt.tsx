@@ -8,7 +8,7 @@
  * waits for the person.
  */
 import * as React from "react";
-import { BESIDE_PROMPT_REQUEST_ID } from "@/mods/besidePromptCells";
+import { BESIDE_PROMPT_REQUEST_ID, besideClipPath } from "@/mods/besidePromptCells";
 import { usePendingQuestionCount } from "@/browser/webview/pendingQuestionsStore";
 import { isSiteHooked, useModUi } from "./mod-ui-context";
 import { usePermissionAsk } from "./permission-ask-context";
@@ -17,9 +17,9 @@ import { ModRenderTree, useModCellWidth, useModRender } from "./mod-render";
 /** The gutter's measures, in character cells: its own width, how far a
  *  floating Box may reach above the footer and in from the pane's right
  *  edge, and the px from the cells' foot up to the footer's top. */
-export type BesideMeasures = { maxColumns: number; floatRows: number; floatColumns: number; anchorLift: number };
+export type BesideMeasures = { maxColumns: number; floatRows: number; floatColumns: number; anchorLift: number; clip: string | null };
 
-const NO_ROOM: BesideMeasures = { maxColumns: 0, floatRows: 0, floatColumns: 0, anchorLift: 0 };
+const NO_ROOM: BesideMeasures = { maxColumns: 0, floatRows: 0, floatColumns: 0, anchorLift: 0, clip: null };
 
 /** The gutter's measures from its node, the composer footer and the thread
  *  root around it, re-read as any of them resizes. */
@@ -41,12 +41,20 @@ export function useBesideMeasures(ref: React.RefObject<HTMLElement | null>): Bes
         floatRows: Math.max(0, Math.floor((footerBox.top - rootBox.top) / lineHeight)),
         floatColumns: Math.max(0, Math.floor(rootBox.width / cellWidth)),
         anchorLift: Math.max(0, Math.round(box.bottom - footerBox.top)),
+        clip: box.width > 0 && rootBox.width > 0
+          ? besideClipPath(
+              { left: box.left, top: box.top, width: box.width, height: box.height },
+              footerBox.top,
+              { left: rootBox.left, top: rootBox.top, right: rootBox.right },
+            )
+          : null,
       };
       setMeasures((prev) =>
         prev.maxColumns === next.maxColumns &&
         prev.floatRows === next.floatRows &&
         prev.floatColumns === next.floatColumns &&
-        prev.anchorLift === next.anchorLift
+        prev.anchorLift === next.anchorLift &&
+        prev.clip === next.clip
           ? prev
           : next,
       );
@@ -87,7 +95,7 @@ function ModBesidePromptBody({ isWorking }: { isWorking: boolean }) {
       hidden={isAsked}
       // The gutter right of the composer: from its right edge to the thread's.
       className="pointer-events-none absolute bottom-4 left-full flex w-[max(0px,calc((100cqw-100%)/2-1rem))] select-none items-end gap-[1ch] ps-2 font-mono text-xs md:bottom-6"
-      style={{ lineHeight: "1.5em", ["--mod-anchor-lift" as string]: `${measures.anchorLift}px` }}
+      style={{ lineHeight: "1.5em", clipPath: measures.clip ?? undefined, ["--mod-anchor-lift" as string]: `${measures.anchorLift}px` }}
       aria-hidden="true"
       inert
     >

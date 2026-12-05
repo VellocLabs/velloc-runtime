@@ -32,6 +32,7 @@ import { renderUnderlay } from './underlayRender'
 import { BESIDE_PROMPT_COMPONENT, BESIDE_PROMPT_LIST_COMPONENT, BESIDE_PROMPT_REQUEST_ID, besidePromptPropsOf } from './besidePromptCells'
 import { renderBesidePrompt } from './besidePromptRender'
 import { agentRowPropsOf } from './agentRowSite'
+import type { ModAgentInfo } from './modAgents'
 import { ModUiState, type ModUiAskAnswer, type ModUiEvent, type ModUiSnapshot, type ModUiStale } from './modUi'
 import {
   RENDER_SURFACE,
@@ -299,7 +300,14 @@ export abstract class ModUiSurface extends ModEngineEvents {
     if (input.component === BESIDE_PROMPT_COMPONENT) return this.drawBesidePrompt(input, signal)
     if (input.component === 'AgentRow') {
       // The row's props are the session's agent list's, never the client's.
-      const props = agentRowPropsOf(this.options.session.agents?.list() ?? [], input.requestId, input.props)
+      // A list that cannot be read draws the card's own row, as an unknown id does.
+      let agents: readonly ModAgentInfo[]
+      try {
+        agents = this.options.session.agents?.list() ?? []
+      } catch {
+        return { kind: 'engine' }
+      }
+      const props = agentRowPropsOf(agents, input.requestId, input.props)
       if (!props) return { kind: 'engine' }
       input = { ...input, props }
     }

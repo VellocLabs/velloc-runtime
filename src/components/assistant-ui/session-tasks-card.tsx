@@ -16,6 +16,7 @@ import {
 } from "@/browser/webview/backgroundSubAgents";
 import { useBackgroundTasksContext } from "./background-tasks-context";
 import { useModAgentRow } from "./mod-agent-row";
+import { isSiteHooked, useModUi } from "./mod-ui-context";
 
 /**
  * The Background tasks card's unfolded body (F-9): the session's running
@@ -35,6 +36,18 @@ export function SessionTasksList() {
   const { running, finished } = React.useMemo(() => sessionTaskCardRows(taskRows), [taskRows]);
   const [showAll, setShowAll] = React.useState(false);
   const [stopping, setStopping] = React.useState<ReadonlySet<string>>(() => new Set());
+  // A row a hook hides keeps its place in the tree (so it can come back) but
+  // not one of the five places, nor a Show more.
+  const [hiddenRows, setHiddenRows] = React.useState<ReadonlySet<string>>(() => new Set());
+  const onHiddenChange = React.useCallback((sessionId: string, hidden: boolean) => {
+    setHiddenRows((prev) => {
+      if (prev.has(sessionId) === hidden) return prev;
+      const next = new Set(prev);
+      if (hidden) next.add(sessionId);
+      else next.delete(sessionId);
+      return next;
+    });
+  }, []);
   const now = useSecondClock(running.length > 0);
 
   // A stop is pending until its row leaves the running list.
@@ -46,27 +59,37 @@ export function SessionTasksList() {
     });
   }, [running]);
 
-  const overflow = running.length > SESSION_TASKS_RUNNING_LIMIT;
-  const visible = showAll || !overflow ? running : running.slice(0, SESSION_TASKS_RUNNING_LIMIT);
+  const isAgent = (row: NexusTaskSummaryRow): boolean => (row.type ?? "local_agent") === "local_agent";
+  const shown = running.filter((row) => (isAgent(row) ? !hiddenRows.has(row.sessionId) : true));
+  const overflow = shown.length > SESSION_TASKS_RUNNING_LIMIT;
+  const visible = showAll || !overflow ? shown : shown.slice(0, SESSION_TASKS_RUNNING_LIMIT);
+  const hid = running.filter((row) => isAgent(row) && hiddenRows.has(row.sessionId));
 
   const labelOf = (row: NexusTaskSummaryRow): string => {
     if (row.type === "local_bash") return shellTaskTitle(row).text;
     const key = taskRowLabelKey(row);
     return key ? t(key) : row.description;
   };
+  const propsOf = (row: NexusTaskSummaryRow): TaskRowProps => ({
+    row,
+    label: labelOf(row),
+    now,
+    isStopping: stopping.has(row.sessionId),
+    onStop: () => setStopping((prev) => new Set(prev).add(row.sessionId)),
+  });
 
   return (
     <div className="mt-1 flex flex-col" data-testid="session-card-tasks-list">
+      {hid.map((row) => (
+        <ModAgentTaskRow key={row.sessionId} {...propsOf(row)} mountOnly onHiddenChange={onHiddenChange} />
+      ))}
       {visible.map((row) => {
-        const kind = row.type ?? "local_agent";
-        const rowProps: TaskRowProps = {
-          row,
-          label: labelOf(row),
-          now,
-          isStopping: stopping.has(row.sessionId),
-          onStop: () => setStopping((prev) => new Set(prev).add(row.sessionId)),
-        };
-        return kind === "local_agent" ? <ModAgentTaskRow key={row.sessionId} {...rowProps} /> : <TaskRow key={row.sessionId} {...rowProps} />;
+        const rowProps = propsOf(row);
+        return isAgent(row) ? (
+          <ModAgentTaskRow key={row.sessionId} {...rowProps} onHiddenChange={onHiddenChange} />
+        ) : (
+          <TaskRow key={row.sessionId} {...rowProps} />
+        );
       })}
       {overflow ? (
         <button
@@ -178,10 +201,22 @@ function TaskRow({ row, label, now, isStopping, onStop, words, title }: TaskRowP
 
 /** A subagent's row, drawn by a mod where one hooks `AgentRow` (F-25): its
  *  words stand for the row's, and a hidden row is left out. */
-function ModAgentTaskRow(props: TaskRowProps) {
-  const { row, label } = props;
+function ModAgentTaskRow(props: TaskRowProps & {
+  mountOnly?: boolean;
+  onHiddenChange?: (sessionId: string, hidden: boolean) => void;
+}) {
+  const { row, label, mountOnly, onHiddenChange } = props;
+  const { hooked } = useModUi();
+  const isHooked = isSiteHooked(hooked, "AgentRow", row.sessionId);
   const drawing = useModAgentRow(row.sessionId, label, `${row.status}\u0000${row.description}\u0000${row.agentType ?? ""}`);
-  if (drawing?.hidden) return null;
+  // The first answer alone speaks for the row; before it, the card's own words stand.
+  const answered = drawing !== undefined;
+  const hidden = drawing?.hidden === true;
+  React.useEffect(() => {
+    if (answered) onHiddenChange?.(row.sessionId, hidden);
+    else if (!isHooked) onHiddenChange?.(row.sessionId, false);
+  }, [answered, hidden, isHooked, onHiddenChange, row.sessionId]);
+  if (mountOnly || hidden) return null;
   return <TaskRow {...props} {...(drawing ? { words: drawing.words, title: drawing.title } : {})} />;
 }
 
