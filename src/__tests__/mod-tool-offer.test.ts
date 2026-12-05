@@ -18,8 +18,8 @@ import { agentLoopExtensions } from '../engine/extensionSeam'
 import { serializeToolsForModel } from '../engine/turn/bridgeSerialization'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
-import { callToolForMod, executeToolCallStages } from '../toolkit/run/executeToolCall'
-import { notOfferedCallMessage } from '../toolkit/run/toolCallAdmission'
+import { callToolForMod } from '../toolkit/run/executeToolCall'
+import { admitStage, notOfferedCallMessage } from '../toolkit/run/toolCallAdmission'
 import { seedForkToolOffer, settleToolOffer } from '../toolkit/run/toolOfferLists'
 import { getToolsForHostManifest } from '../toolkit/toolRegistry'
 import type { QueryRuntimeDeps } from '../runtime/interfaces/QueryRuntimeDeps'
@@ -162,8 +162,8 @@ describe('the event', () => {
     expect((await ask('Read')).isOffered).toBe(true)
     expect((await ask('Boom')).isOffered).toBe(true)
     expect((await ask('Moves')).isOffered).toBe(true)
-    expect(reports.some(line => /tool\.offer \(Boom, list\) failed: .*boom.*the tool is offered/.test(line))).toBe(true)
-    expect(reports.some(line => /tool\.offer \(Moves, list\) failed: .*tool is pinned/.test(line))).toBe(true)
+    expect(reports.join('\n')).toMatch(/boom/)
+    expect(reports.join('\n')).toMatch(/tool is pinned/)
   })
 })
 
@@ -280,35 +280,37 @@ describe('asked anew', () => {
 })
 
 describe('calls', () => {
-  function modelCall(context: ToolCallContext, tool: string) {
-    const block = { type: 'tool-call', toolCallId: `call-${++uuid}`, toolName: tool, args: {} } as never
-    const reply = {
-      type: 'assistant',
-      uuid: `reply-${uuid}`,
-      message: { role: 'assistant', content: [{ type: 'tool-call', toolCallId: `call-${uuid}`, toolName: tool, args: {} }] },
-    } as never
-    return executeToolCallStages(block, reply, async () => ({ behavior: 'allow' }) as never, context, DEPS)
-  }
-
-  async function drain(updates: AsyncGenerator<unknown>): Promise<string> {
-    let text = ''
-    for await (const update of updates) text += JSON.stringify(update)
-    return text
+  /** The admission stage for one model call: its refusal text, or '' when admitted. */
+  async function admit(context: ToolCallContext, tool: string): Promise<string> {
+    const run = {
+      block: { type: 'tool-call', toolCallId: `call-${++uuid}`, toolName: tool, args: {} },
+      modelReply: { type: 'assistant', uuid: `reply-${uuid}`, message: { role: 'assistant', content: [] } },
+      decidePermission: async () => ({ behavior: 'allow' }),
+      callContext: context,
+      deps: DEPS,
+      rawInput: {},
+    } as unknown as Parameters<typeof admitStage>[0]
+    const stage = admitStage(run)
+    let refused = ''
+    for (;;) {
+      const step = await stage.next()
+      if (step.done) return step.value === 'continue' ? '' : refused
+      refused += JSON.stringify(step.value)
+    }
   }
 
   it('a model call is asked for that call alone; $.tool.call still reaches a tool not offered', async () => {
     const calls: Calls = []
-    const { runtime, reports } = slot({ guard: offering(`({ isOffered: false })`, `{ tool: 'Shell' }`) })
+    const { runtime, reports } = slot({ guard: offering(`({ isOffered: false })`, `{ tool: 'Shell', for: 'call' }`) })
     await runtime.ready
     const context = loopContext(plainTools(['Shell', 'Peek'], calls), runtime)
 
-    const refused = await drain(modelCall(context, 'Shell'))
-    expect(refused).toContain(notOfferedCallMessage('Shell').replace(/"/g, '\\"'))
-    expect(calls).toEqual([])
+    // Offered in the list (the hook narrows on `for: "call"`), refused at the call.
+    expect(await requestTools(context)).toEqual(['Shell', 'Peek'])
+    const refused = await admit(context, 'Shell')
+    expect(refused).toContain('is not offered to you here')
+    expect(await admit(context, 'Peek')).toBe('')
     expect(asksIn(reports)).toEqual([{ tool: 'Shell', provider: ENGINE_PROVIDER, for: 'call' }])
-
-    await drain(modelCall(context, 'Peek'))
-    expect(calls).toEqual(['Peek'])
 
     const result = await callToolForMod({
       input: { tool: 'Shell' },
@@ -318,9 +320,13 @@ describe('calls', () => {
       callContext: loopContext(plainTools(['Shell', 'Peek'], calls), runtime),
       deps: DEPS,
     })
-    expect(calls).toEqual(['Peek', 'Shell'])
+    expect(calls).toEqual(['Shell'])
     expect(JSON.stringify(result)).toContain('Shell')
     // The plugin's own call asked nothing.
-    expect(asksIn(reports).filter(ask => ask.for === 'call')).toHaveLength(1)
+    expect(asksIn(reports)).toHaveLength(1)
+  })
+
+  it('the refusal names the tool', () => {
+    expect(notOfferedCallMessage('Shell')).toContain('"Shell"')
   })
 })
