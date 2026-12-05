@@ -58,10 +58,14 @@ import {
 } from '../../utils/resolveProjectRoot'
 import {
   getConversationSessionDirectoryPath,
+  getLegacyScratchpadDirectoryPath,
+  getTempScratchpadDirectoryPath,
   isForcedFolderTemplateType,
   projectsHome,
+  sessionScratchpadKey,
 } from '../../utils/conversationStoragePaths'
 import { resolveHomeDirViaBridge } from '../../utils/resolveHomeDirViaBridge'
+import { hostFacts } from '../bridge/hostFacts'
 import {
   createFsSidechainTranscriptStore,
   setActiveSidechainStore,
@@ -370,10 +374,28 @@ export async function createBrowserRuntime(
   // WebFetch resolves its deps from its tool-use context at call() time (this runtime's scoped
   // `network`, and `projectRoot` for artifacts), never from a module-global slot.
 
+  // A session's scratchpad hangs under the host's temp directory, keyed by a
+  // hash of the session id; the session-storage dir only when the host names
+  // no temp directory, so an older client keeps a writable scratch area.
+  const scratchpadTempDir = hostFacts().tempDir
+  const sessionScratchpadDir = scratchpadTempDir
+    ? getTempScratchpadDirectoryPath(
+        scratchpadTempDir,
+        await sessionScratchpadKey(resolvedSessionId),
+      )
+    : typeof options.sessionStoragePath === 'string' &&
+        options.sessionStoragePath.length > 0
+      ? getLegacyScratchpadDirectoryPath(
+          options.sessionStoragePath,
+          resolvedSessionId,
+        )
+      : undefined
+
   const resolvedOptions = {
     ...options,
     cwd: resolvedCwd,
     projectRoot: resolvedProjectRoot,
+    sessionScratchpadDir,
     // User-settings home for worker-side settings writes (permission grants,
     // agent-model mirror). Undefined with no home: user-scope writes are then
     // refused, never anchored at the cwd.
@@ -1402,6 +1424,7 @@ ${teammateAddendum}`
       options.sessionStoragePath.length > 0
         ? options.sessionStoragePath
         : undefined,
+    sessionScratchpadDir,
     pickedModel: coreState.options.userSpecifiedModel,
     userSpecifiedThinkingTier: coreState.options.userSpecifiedThinkingTier,
     backupModel: coreState.options.fallbackModel,

@@ -14,6 +14,8 @@ export type HostFacts = {
   home?: string
   /** The runtime's working directory, absolute: the `fs.cwd` answer. */
   cwd?: string
+  /** The system temporary directory, absolute: a session's scratchpad hangs under it. */
+  tempDir?: string
   /** The `fs.systemInfo` answer. */
   platform?: string
   osVersion?: string
@@ -30,6 +32,7 @@ import { isAbsoluteRuntimePath } from '../../utils/runtimePaths'
 const STRING_FACTS = [
   'home',
   'cwd',
+  'tempDir',
   'platform',
   'osVersion',
   'shell',
@@ -52,7 +55,7 @@ export function normalizeHostFacts(value: unknown): HostFacts | undefined {
     if (typeof entry !== 'string' || entry.length === 0) continue
     // A relative cwd would be spawned as-is by stdio MCP servers and reported
     // by fs.cwd; the host always sends an absolute one.
-    if (key === 'cwd' && !isAbsoluteRuntimePath(entry)) continue
+    if ((key === 'cwd' || key === 'tempDir') && !isAbsoluteRuntimePath(entry)) continue
     facts[key] = entry
   }
   const shells = record.shells

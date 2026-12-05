@@ -5,6 +5,9 @@ import {
   SLUG_MAX_CHARS,
   getConversationSessionDirectoryPath,
   getConversationSkillEventsPath,
+  getLegacyScratchpadDirectoryPath,
+  getTempScratchpadDirectoryPath,
+  sessionScratchpadKey,
   userDataRoot,
   getNexusWorkspaceDir,
   getNexusWorkspaceDirForType,
@@ -41,6 +44,31 @@ describe('getConversationSkillEventsPath', () => {
     expect(getConversationSkillEventsPath('/home/.velloc/projects/p', 's1')).toBe(
       `${dir}/skill-events.json`,
     )
+  })
+})
+
+describe('scratchpad under the host temp directory', () => {
+  it('is <temp>/velloc/s/<12-digit key>/scratchpad', async () => {
+    const key = await sessionScratchpadKey('s1')
+    expect(key).toMatch(/^\d{12}$/)
+    expect(getTempScratchpadDirectoryPath('C:\\temp', key)).toBe(
+      `C:\\temp\\velloc\\s\\${key}\\scratchpad`,
+    )
+  })
+
+  it('derives a stable key from the session id, and different ids differ', async () => {
+    expect(await sessionScratchpadKey('session-a')).toBe(
+      await sessionScratchpadKey('session-a'),
+    )
+    expect(await sessionScratchpadKey('session-a')).not.toBe(
+      await sessionScratchpadKey('session-b'),
+    )
+  })
+
+  it('keeps the pre-temp location as the fallback', () => {
+    expect(
+      getLegacyScratchpadDirectoryPath('/home/.velloc/projects/p', 's1'),
+    ).toBe('/home/.velloc/projects/p/s1/scratch')
   })
 })
 

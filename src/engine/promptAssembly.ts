@@ -12,7 +12,6 @@ import type {
 } from '../runtime/interfaces/PromptContextProvider'
 import { buildMemorySystemPrompt } from '../memory/memoryPrompt'
 import { sessionToolConfig, templateWriteToolName } from '../prompting/templateRegistry'
-import { getScratchpadDirectoryPath, resolveSessionStorageBase } from '../utils/conversationStoragePaths'
 import {
   formatMemoryFilesForPrompt,
   gatherInstructionDocs,
@@ -62,24 +61,19 @@ export function visibleToolNames(
 /** The section that points the model at its per-session scratch directory;
  *  null when the directory cannot be resolved. */
 export function scratchpadSection(ledger: SessionLedger): string | null {
-  const { config } = ledger
-  const base = resolveSessionStorageBase({
-    storageBase: config.sessionStorageBase,
-    homeDir: config.homeDir,
-    projectRoot: config.projectRoot,
-  })
-  if (!base) return null
-  const sessionId = ledger.sessionId()
-  if (!sessionId) return null
+  const dir = ledger.config.sessionScratchpadDir
+  if (!dir) return null
   return [
     '',
     '# Scratchpad',
     '',
-    'This session has its own scratchpad directory for temporary and intermediate files:',
+    'This session has its own scratchpad directory for temporary files — intermediate results, scripts, and outputs that do not belong in the project:',
     '',
-    `\`${getScratchpadDirectoryPath(base, sessionId)}\``,
+    `\`${dir}\``,
     '',
-    'Put drafts, intermediate analysis output and throwaway files there. You can read and write files in it freely, with no permission prompts. Do NOT use ad-hoc system temp locations (such as /tmp); always prefer the scratchpad.',
+    'Always put those files there instead of a system temp directory (such as /tmp): the directory is private to this session and separate from the project, so files in it are generally read and written without a permission prompt. A reboot or routine cleanup can remove its contents, so anything the user will want to keep belongs somewhere durable. Use /tmp only when the user explicitly asks for it.',
+    '',
+    'Whenever you name a scratchpad file to the user, give the complete absolute path in one piece: not a bare filename, not a path that starts at the scratchpad directory, and not the directory followed by the filename. A shortened path is resolved against the working directory and leads nowhere.',
   ].join('\n')
 }
 
