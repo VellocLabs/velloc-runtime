@@ -334,10 +334,18 @@ export function fileModFs(fs: RuntimeFs, options: ModFsOptions): ModFsHost {
       try {
         await fs.rename(source.path, target.path)
       } catch (error) {
-        if (aside !== undefined) await fs.rename(aside, target.path).catch(() => {})
+        if (aside !== undefined) {
+          await fs.rename(aside, target.path).catch(restoreError => {
+            console.warn(`[mods] $.fs.rename: ${aside} could not be restored to ${target.path}`, restoreError)
+          })
+        }
         throw error
       }
-      if (aside !== undefined) await fs.unlink(aside).catch(() => {})
+      if (aside !== undefined) {
+        await fs.unlink(aside).catch(cleanupError => {
+          console.warn(`[mods] $.fs.rename: ${aside} could not be removed after the move`, cleanupError)
+        })
+      }
       options.onWrite?.(source.path)
       options.onWrite?.(target.path)
     },

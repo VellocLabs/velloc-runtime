@@ -82,12 +82,14 @@ describe('highlight tiers', () => {
   })
 
   it('a control on its own surface takes the highlight fill without control fills, and keeps its surface under them', () => {
-    const out = ruleOf('hover:surface-highlight') + ruleOf('hover:surface-highlight-40')
-    expect(out).toMatch(/&:where\(:not\(\[data-mod-control-fills\] \*\)\)\s*\{\s*background-color: var\(--control-hover, var\(--accent\)\);/)
+    const base = ruleOf('hover:surface-highlight')
+    const share40 = ruleOf('hover:surface-highlight-40')
+    expect(base).toMatch(/&:where\(:not\(\[data-mod-control-fills\] \*\)\)\s*\{\s*background-color: var\(--control-hover, var\(--accent\)\);/)
     // The share tier's color-mix carries a full-accent fallback under @supports.
     const tier40 = 'var(--control-hover, color-mix(in oklab, var(--accent) 40%, transparent))'
-    expect(out).toContain(`background-color: ${tier40};`)
-    expect(out).toContain(`background-image: linear-gradient(${tier40}, ${tier40});`)
+    expect(share40).toContain(`background-color: ${tier40};`)
+    expect(share40).toContain(`background-image: linear-gradient(${tier40}, ${tier40});`)
+    const out = base + share40
     // Under control fills the control's own background-color is left standing.
     const themed = out.match(/:where\(\[data-mod-control-fills\]\) &\s*\{[^}]*\}/g) ?? []
     expect(themed.length).toBe(2)
