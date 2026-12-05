@@ -229,7 +229,9 @@ export async function dispatchCommandInput(
       // Commands a plugin's hooks module registered (`$.command.register`,
       // F-25): served by the plugin, listed under its name. The description
       // is the author's own text, verbatim.
-      const modCommands = params.context.options.mods?.listRegisteredCommands?.() ?? []
+      const modCommands = (params.context.options.mods?.listRegisteredCommands?.() ?? []).filter(
+        command => !command.isHidden && !command.isTerminalOnly,
+      )
       if (modCommands.length > 0) {
         parts.push(text(BLOCK), ...title(key('slash.out.helpModsHeading')))
         for (const command of modCommands) {

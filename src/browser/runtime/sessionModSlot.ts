@@ -136,7 +136,12 @@ export async function openSessionModSlot(input: SessionModSlotInput) {
    * `$.tool.register` / `$.agent.register` made before the engine binds (e.g. at `session.start`),
    * applied in order when it binds.
    */
-  const earlyRegistrations: Array<{ kind: 'tool' | 'agent'; plugin: string; apply: (engine: ConversationEngine) => void }> = []
+  const earlyRegistrations: Array<{
+    kind: 'tool' | 'agent'
+    plugin: string
+    fullName: string
+    apply: (engine: ConversationEngine) => void
+  }> = []
   const registerOnEngine = (
     kind: 'tool' | 'agent',
     plugin: string,
@@ -148,6 +153,7 @@ export async function openSessionModSlot(input: SessionModSlotInput) {
     earlyRegistrations.push({
       kind,
       plugin,
+      fullName,
       apply: engine => {
         try {
           apply(engine)
@@ -157,6 +163,13 @@ export async function openSessionModSlot(input: SessionModSlotInput) {
       },
     })
     return fullName
+  }
+  const unregisterOnEngine = (kind: 'tool' | 'agent', fullName: string, unregister: (engine: ConversationEngine) => void): void => {
+    for (let i = earlyRegistrations.length - 1; i >= 0; i -= 1) {
+      const entry = earlyRegistrations[i]!
+      if (entry.kind === kind && entry.fullName === fullName) earlyRegistrations.splice(i, 1)
+    }
+    if (engineForMods) unregister(engineForMods)
   }
   const forgetOnEngine = (kind: 'tool' | 'agent', plugin: string, forget: (engine: ConversationEngine) => void): void => {
     for (let i = earlyRegistrations.length - 1; i >= 0; i -= 1) {
@@ -207,6 +220,7 @@ export async function openSessionModSlot(input: SessionModSlotInput) {
     },
     readPluginConfigs,
     registerOnEngine,
+    unregisterOnEngine,
     resolvedCwd,
     get resolvedMemory() {
       return currentMemory()

@@ -26,6 +26,7 @@ import type {
 import { MAX_HANDED_DEPTH, nestsDeeperThan, scriptNounKey } from './modWire'
 import { isEngineTable, type EngineTable } from './modEngineTable'
 import { MOD_DEFAULT_LOCALE, normalizeModLocale } from './modLocale'
+import { REGISTRATION_DISPOSE_METHOD } from './modRegistrations'
 import { createWorkerUiNoun } from './workerUiNoun'
 import { makeInteractHandle, makeProviderNoun } from './provider/nouns/workerProviderNoun'
 import { APP_STATE_TEXT_METHOD, makeWorkerAppState } from './app/workerAppNoun'
@@ -614,11 +615,40 @@ export function installModWorkerHost(
       },
     })
 
+  /**
+   * `register` of `$.command`, `$.tool` and `$.agent`: the runtime's answer
+   * with `dispose()` beside the name. `dispose` is not enumerable, so a spread
+   * of the answer does not copy it. Its wait stops the clock of the hook that
+   * registered, while that hook still runs.
+   */
+  const registering =
+    (invocation: Invocation | undefined, noun: 'command' | 'tool' | 'agent') =>
+    (...args: unknown[]): Promise<unknown> =>
+      callRuntime(invocation, noun, 'register', args).then(answer => {
+        const { registration, ...named } = (answer && typeof answer === 'object' ? answer : {}) as Record<string, unknown>
+        const dispose = (): Promise<void> =>
+          callRuntime(invocation, noun, REGISTRATION_DISPOSE_METHOD, [registration]).then(() => undefined)
+        return Object.freeze(Object.defineProperty(named, 'dispose', { value: dispose }))
+      })
+
+  /** `$.command` and `$.tool`: `register` answers with `dispose`; the rest are plain calls. */
+  const makeRegistrar = (invocation: Invocation | undefined, noun: 'command' | 'tool'): unknown => {
+    const register = registering(invocation, noun)
+    return new Proxy(Object.freeze({}), {
+      get: (_target, method) => {
+        if (typeof method !== 'string' || method === 'then') return undefined
+        if (method === 'register') return register
+        return (...args: unknown[]) => callRuntime(invocation, noun, method, args)
+      },
+    })
+  }
+
   /** `$.agent`: `wait(agentId, { signal })` keeps `signal` here — it
-   *  abandons the call, never the subagent. Every other method is a plain
-   *  call. */
+   *  abandons the call, never the subagent; `register` answers with
+   *  `dispose`. Every other method is a plain call. */
   const makeAgent = (invocation: Invocation | undefined): unknown => {
     const agent = {
+      register: registering(invocation, 'agent'),
       wait: (agentId: unknown, options?: unknown): Promise<unknown> => {
         const signal = options && typeof options === 'object' ? (options as { signal?: unknown }).signal : undefined
         const own = signal instanceof AbortSignal ? signal : undefined
@@ -716,6 +746,8 @@ export function installModWorkerHost(
                     ? makeScript(invocation)
                   : noun === 'agent'
                     ? makeAgent(invocation)
+                  : noun === 'command' || noun === 'tool'
+                    ? makeRegistrar(invocation, noun)
                   : noun === 'app'
                     ? appState.noun((method, args) => callRuntime(invocation, 'app', method, args))
                     : new Proxy(Object.freeze({}), {

@@ -3099,6 +3099,7 @@ export const en = {
   'slash.out.modPromptInterrupted': 'Stopped while a plugin was checking this prompt, so it was not sent.',
   'slash.out.modPromptUnreachable': 'This prompt was not sent: {name} could not check it (its hooks are restarting or were unloaded).',
   'slash.out.modCommandUnanswered': 'No plugin answered /{command}.',
+  'slash.out.modCommandNeedsTerminal': '/{command} is not available in this app: its plugin made it for terminal clients only.',
   'slash.out.helpModsHeading': 'Plugin commands',
   'slash.out.helpModCommand': '{description} (from the plugin {plugin})',
   'slash.out.compactSkipped': 'Compaction skipped by a plugin — {reason}. The transcript is unchanged.',

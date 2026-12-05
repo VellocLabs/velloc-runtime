@@ -12,6 +12,9 @@ import type { ModAgentViewTarget } from './modAgentView'
 /** What `$.agent` needs of the session; bound late like `$.tool`. */
 export type ModAgentHost = {
   register(spec: ModAgentSpec, plugin: string): string
+  /** Takes the type `plugin` registered as `name` out of the session; an
+   *  agent already started from it is left to finish. Optional. */
+  unregister?(name: string, plugin: string): void
   forget(plugin: string): void
   list(): ModAgentInfo[]
   /** `$.ui.view`'s lookup: where a subagent's or teammate's transcript is. */
@@ -217,6 +220,11 @@ export class ModRegisteredAgents {
     this.agents.set(agent.name, agent)
     this.onChanged(this.list())
     return agent.name
+  }
+
+  /** Drops the type `plugin` registered as `name` (the spec's, unprefixed). */
+  unregister(name: string, plugin: string): void {
+    if (this.agents.delete(modAgentFullName(plugin, name))) this.onChanged(this.list())
   }
 
   forget(plugin: string): void {

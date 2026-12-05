@@ -3039,6 +3039,7 @@ export const de: Messages = {
   'slash.out.modPromptInterrupted': 'Angehalten, während ein Plugin diesen Prompt prüfte; er wurde nicht gesendet.',
   'slash.out.modPromptUnreachable': 'Dieser Prompt wurde nicht gesendet: {name} konnte ihn nicht prüfen (seine Hooks starten neu oder wurden entladen).',
   'slash.out.modCommandUnanswered': 'Kein Plugin hat auf /{command} geantwortet.',
+  'slash.out.modCommandNeedsTerminal': '/{command} ist in dieser App nicht verfügbar: Das Plugin hat den Befehl nur für Terminal-Clients vorgesehen.',
   'slash.out.helpModsHeading': 'Plugin-Befehle',
   'slash.out.helpModCommand': '{description} (vom Plugin {plugin})',
   'slash.out.compactSkipped': 'Ein Plugin hat die Verdichtung übersprungen — {reason}. Das Protokoll ist unverändert.',

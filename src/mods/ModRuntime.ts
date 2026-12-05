@@ -53,6 +53,7 @@ import { createModScriptHost, type ModScriptCaller } from './modScript'
 import { ModPaneRegistry, type ModPane, type ModPaneOpenArgs } from './modPanes'
 import { ModThemeState, themeClearCore, themeSetCore, type ThemeSetArgs } from './modTheme'
 import { ModCommandRegistry, type ModCommandInfo, type ModCommandSpec } from './modCommands'
+import { ModRegistrations } from './modRegistrations'
 import type {
   CommandRunCore,
   CommandRunSettlement,
@@ -248,6 +249,9 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       Object.create(Object.getPrototypeOf(options.session)),
       options.session,
       {
+        // A registration stands for the load of the module that made it: a
+        // reload moves the seat's generation on, a removed seat has none.
+        registrations: new ModRegistrations(key => this.seats.find(seat => seat.key === key)?.generation),
         ui: options.session.ui ?? {
           setStatus: (plugin: string, text: string | undefined) => this.ui.setStatus(plugin, text),
           toast: (plugin: string, text: string, timeoutMs?: number) => this.ui.toast(plugin, text, timeoutMs),
@@ -291,6 +295,9 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
               this.seats.find(s => s.ref.plugin === plugin && s.loaded) ??
               this.seats.find(s => s.ref.plugin === plugin)
             return this.commands.register(spec, plugin, seat?.key ?? plugin).name
+          },
+          unregister: (name: string, plugin: string): void => {
+            this.commands.unregister(name, plugin)
           },
           list: (): ModCommandInfo[] => this.listCommands(),
           run: (input: { command: string; args: string }, raise: { context: DispatchContext; signal?: AbortSignal }) =>

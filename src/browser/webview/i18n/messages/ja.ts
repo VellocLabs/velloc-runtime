@@ -2978,6 +2978,7 @@ export const ja: Messages = {
   'slash.out.modPromptInterrupted': 'プラグインがこのプロンプトを確認している間に停止したため、送信されませんでした。',
   'slash.out.modPromptUnreachable': 'このプロンプトは送信されませんでした: {name} が確認できませんでした（フックの再起動中、またはアンロード済み）。',
   'slash.out.modCommandUnanswered': '/{command} に応答したプラグインはありません。',
+  'slash.out.modCommandNeedsTerminal': '/{command} はこのアプリでは利用できません。プラグインがターミナルクライアント専用として用意したコマンドです。',
   'slash.out.helpModsHeading': 'プラグインのコマンド',
   'slash.out.helpModCommand': '{description}（プラグイン {plugin} より）',
   'slash.out.compactSkipped': 'プラグインにより圧縮をスキップしました — {reason}。会話ログは変更されていません。',

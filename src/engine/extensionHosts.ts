@@ -95,6 +95,7 @@ function toolHost({ ledger, modTools }: HostParts): ModToolHost {
       }
       return modTools.register(spec, plugin)
     },
+    unregister: (name, plugin) => modTools.unregister(name, plugin),
     forget: plugin => modTools.forget(plugin),
     call: async (input, raise, options) => {
       const mods = config.mods
@@ -264,6 +265,7 @@ function agentHost({ ledger }: HostParts, registeredAgents: ModRegisteredAgents,
   const fallbackDenial = 'the Agent tool did not start a subagent'
   return {
     register: (spec, plugin) => registeredAgents.register(spec, plugin),
+    unregister: (name, plugin) => registeredAgents.unregister(name, plugin),
     forget: plugin => registeredAgents.forget(plugin),
     list: () => agentInfosOf(getSubAgentController()?.list(ledger.sessionId()) ?? []),
     viewTarget: agentId => {

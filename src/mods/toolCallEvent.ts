@@ -286,6 +286,9 @@ export type ModToolHost = {
    *  `mcp__<plugin>__<name>` (`modRegisteredTools.ts`). Optional: a
    *  host without it refuses the noun by name. */
   register?(spec: import('./modRegisteredTools').ModToolSpec, plugin: string): string
+  /** Takes the tool `plugin` registered as `name` off the session's list; a
+   *  call of it that already started is left to finish. Optional. */
+  unregister?(name: string, plugin: string): void
   /** The plugin unloaded: its registered tools go. Optional. */
   forget?(plugin: string): void
 }

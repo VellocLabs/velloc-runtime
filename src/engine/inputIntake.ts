@@ -152,12 +152,27 @@ export async function passCommandHooks(
   const { command, args } = splitCommandWord(prompt.trim())
   if (command === '') return undefined
   let registered: boolean
+  let needsTerminal: boolean
   try {
     await mods.ready
-    registered = mods.registeredCommand?.(command) !== undefined
+    const spec = mods.registeredCommand?.(command)
+    registered = spec !== undefined
+    needsTerminal = spec?.isTerminalOnly === true
     if (!registered && !mods.hasCommandRunHooks?.()) return undefined
   } catch {
     return undefined
+  }
+  // A command that needs a terminal is not run: the typed line is told so.
+  if (needsTerminal) {
+    const { runtimeConfig } = ledger.config
+    return {
+      messages: [
+        makeUserRow(runtimeConfig, prompt, options?.uuid),
+        createLocalizedSystemMessage(runtimeConfig, [key('slash.out.modCommandNeedsTerminal', { command })]),
+      ],
+      shouldQuery: false,
+      resultText: prompt,
+    }
   }
   // Each run of the engine's own command is kept under a ref; the chain
   // names the one it settled on.

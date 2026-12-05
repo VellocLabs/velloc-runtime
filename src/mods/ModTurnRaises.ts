@@ -28,6 +28,7 @@ import {
   commandRunArgsOf,
   commandRunEventOf,
   isCommandRunResult,
+  modCommandSpecFieldsOf,
   type CommandRunResult,
   type ModCommandInfo,
   type ModCommandOrigin,
@@ -390,17 +391,11 @@ export abstract class ModTurnRaises extends ModUiSurface {
   /** The registered command of that name, if a mod serves one. */
   registeredCommand(name: string): ModCommandSpec | undefined {
     const command = this.commands.get(name)
-    return command
-      ? {
-          name: command.name,
-          description: command.description,
-          ...(command.argumentHint !== undefined ? { argumentHint: command.argumentHint } : {}),
-          ...(command.immediate ? { immediate: true as const } : {}),
-        }
-      : undefined
+    return command ? modCommandSpecFieldsOf(command) : undefined
   }
 
-  /** The registered commands, in registration order, with who serves each. */
+  /** The registered commands, in registration order, with who serves each.
+   *  A list shown to a person leaves out the hidden and terminal-only ones. */
   listRegisteredCommands(): Array<ModCommandSpec & { plugin: string }> {
     return this.commands.list().map(({ seat: _seat, ...command }) => command)
   }
@@ -412,7 +407,7 @@ export abstract class ModTurnRaises extends ModUiSurface {
     const taken = new Set(engine.map(c => c.name))
     const registered = this.commands
       .list()
-      .filter(c => !taken.has(c.name))
+      .filter(c => !taken.has(c.name) && !c.isTerminalOnly && !c.isHidden)
       .map(c => ({ name: c.name, description: c.description, source: 'plugin' as const, plugin: c.plugin }))
     return [...engine, ...registered]
   }
@@ -432,8 +427,10 @@ export abstract class ModTurnRaises extends ModUiSurface {
     const startedAt = Date.now()
     const person = !context && origin.kind !== 'plugin'
     const mark = person ? (this.bookings?.personRunBegins() ?? 0) : 0
+    // An alias runs the command it names: the event carries the registered name.
+    const named = this.commands.get(input.command)?.name ?? input.command
     try {
-      return await this.commandRunThroughHooks(input, core, signal, context, origin)
+      return await this.commandRunThroughHooks({ ...input, command: named }, core, signal, context, origin)
     } finally {
       if (person) this.personRan(startedAt, mark)
     }
@@ -503,7 +500,8 @@ export abstract class ModTurnRaises extends ModUiSurface {
 
   /** Whether `/<name>` is a registered command that declared `immediate`. */
   isImmediateCommand(name: string): boolean {
-    return !this.disposed && this.commands.get(name)?.immediate === true
+    const command = this.disposed ? undefined : this.commands.get(name)
+    return command?.immediate === true && !command.isTerminalOnly
   }
 
   /**
@@ -548,6 +546,12 @@ export abstract class ModTurnRaises extends ModUiSurface {
           )
         : new Error(`$.command.run: no command is named "${input.command}"`)
       throw error
+    }
+    if (this.commands.get(input.command)?.isTerminalOnly) {
+      throw Object.assign(
+        new Error(`$.command.run: /${input.command} needs a terminal, which this session does not have`),
+        { name: 'NotSupportedError' },
+      )
     }
     const settlement = await this.commandRun(
       input,

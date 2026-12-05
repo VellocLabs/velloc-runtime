@@ -229,6 +229,18 @@ const KIT_CASES = [
   "  await a.press('A')",
   "  expect(p.calls('ui.toast')).toHaveLength(1)",
   '})',
+  "test('a register answers with a dispose the kit records', async () => {",
+  '  let held: any',
+  "  const p = loadPlugin((on: any) => {",
+  "    on('session.start', async ($: any) => { held = [await $.command.register({ name: 'hello', description: 'Says hi.' }), await $.tool.register({ name: 'weather', description: 'Weather.' })] })",
+  "    on('prompt.submit', async () => { await held[0].dispose() })",
+  '  })',
+  "  await p.fire('session.start', {})",
+  "  expect(Object.keys(held[0])).toEqual(['command'])",
+  "  expect(held[1].tool).toBe('mcp__plugin-under-test__weather')",
+  "  await p.fire('prompt.submit', {})",
+  "  expect(p.calls('command.dispose')).toHaveLength(1)",
+  '})',
   "test('a hung case fails alone', () => new Promise(() => {}))",
   "test('the case after it still runs', () => { expect(1).toBe(1) })",
 ].join('\n')
@@ -246,11 +258,12 @@ describe('kit matchers and mocks', () => {
       ['every repeats until cancelled', true],
       ['maps compare by entries', false],
       ['two mounted views keep their own presses', true],
+      ['a register answers with a dispose the kit records', true],
       ['a hung case fails alone', false],
       ['the case after it still runs', true],
     ])
     expect(file.tests[0]!.message).toContain('nothing was thrown')
-    expect(file.tests[6]!.message).toBe('the test ran past 200 ms')
+    expect(file.tests[7]!.message).toBe('the test ran past 200 ms')
   })
 })
 

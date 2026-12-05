@@ -2924,6 +2924,7 @@ export const zh: Messages = {
   'slash.out.modPromptInterrupted': '插件检查这条提示词时被停止，因此没有发送。',
   'slash.out.modPromptUnreachable': '这条提示词没有发送：{name} 无法检查它（其钩子正在重启或已卸载）。',
   'slash.out.modCommandUnanswered': '没有插件回应 /{command}。',
+  'slash.out.modCommandNeedsTerminal': '/{command} 在此应用中不可用：其插件仅为终端客户端提供此命令。',
   'slash.out.helpModsHeading': '插件命令',
   'slash.out.helpModCommand': '{description}（来自插件 {plugin}）',
   'slash.out.compactSkipped': '插件跳过了压缩 — {reason}。对话记录未发生变化。',

@@ -626,6 +626,18 @@ describe('QueryEngine — command.run for a typed slash command', () => {
     expect(systemTexts(yielded)).toEqual(['No plugin answered /silent.'])
   })
 
+  it('a registered command that needs a terminal is not run: the typed line is told so, localized', async () => {
+    const { mods, runs } = commandMods(['tui'], async () => ({ settled: true, result: { text: 'drawn' }, unanswered: false }))
+    mods.registeredCommand = name =>
+      name === 'tui' ? { name, description: 'Draws a screen.', isTerminalOnly: true as const } : undefined
+    const { engine, modelCalls } = makeEngine(mods)
+    const yielded = await submit(engine, '/tui now')
+    expect(runs).toEqual([])
+    expect(systemTexts(yielded)).toEqual(['/tui is not available in this app: its plugin made it for terminal clients only.'])
+    expect(userRows(engine.transcriptRows())).toEqual([['/tui now', false]])
+    expect(modelCalls).toEqual([])
+  })
+
   it('an engine command a hook does not select runs as typed, with no dispatch', async () => {
     const { mods, runs } = commandMods([], async () => ({ settled: false }), false)
     const { engine } = makeEngine(mods)

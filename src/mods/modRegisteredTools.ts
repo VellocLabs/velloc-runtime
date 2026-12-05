@@ -96,6 +96,26 @@ export function buildModTool(plugin: string, spec: ModToolSpec): ModRegisteredTo
   return Object.assign(tool, { modPlugin: plugin, modDeferred: isModToolDeferred(spec) })
 }
 
+const disposedTools = new WeakSet<ModRegisteredTool>()
+
+/** Whether `tool` left the list by its registration's `dispose()`, not with its plugin. */
+export function wasModToolDisposed(tool: ModRegisteredTool): boolean {
+  return disposedTools.has(tool)
+}
+
+/**
+ * What a loop under a slot lists after the slot's tools changed: `listed`,
+ * and each tool the loop `had` that was disposed since and whose name is not
+ * listed again.
+ */
+export function keepDisposedModTools(
+  had: readonly ModRegisteredTool[],
+  listed: readonly ModRegisteredTool[],
+): ModRegisteredTool[] {
+  const names = new Set(listed.map(tool => tool.name))
+  return [...listed, ...had.filter(tool => wasModToolDisposed(tool) && !names.has(tool.name))]
+}
+
 /** The engine's registry: by full name, replaced on a second registration. */
 export class ModRegisteredTools {
   private readonly tools = new Map<string, ModRegisteredTool>()
@@ -109,6 +129,17 @@ export class ModRegisteredTools {
     this.tools.set(tool.name, tool)
     this.onChanged(this.list())
     return tool.name
+  }
+
+  /** Drops the tool `plugin` registered as `name` (the spec's, unprefixed).
+   *  A loop that already lists it keeps it (`wasModToolDisposed`). */
+  unregister(name: string, plugin: string): void {
+    const fullName = modToolFullName(plugin, name)
+    const tool = this.tools.get(fullName)
+    if (!tool) return
+    disposedTools.add(tool)
+    this.tools.delete(fullName)
+    this.onChanged(this.list())
   }
 
   /** Drops every tool `plugin` registered. */

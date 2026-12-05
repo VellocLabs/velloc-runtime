@@ -35,6 +35,13 @@ import {
   type ModConfigHost,
 } from './modConfig'
 import { modToolSpecOf } from './modRegisteredTools'
+import {
+  REGISTRATION_DISPOSE_METHOD,
+  isRegistrationNoun,
+  modRegistrationsOf,
+  type ModRegistrationNoun,
+  type ModRegistrations,
+} from './modRegistrations'
 import { checkCallInput, checkConnectServer, mcpCallInput, mcpConnectInput, type ModMcpHost } from './modMcp'
 import { modTaskFinishArgsOf, modTaskProgressArgsOf, modTaskStartArgsOf, type ModTaskHost } from './modTasks'
 import {
@@ -174,6 +181,9 @@ export type ModStateHost = {
  *  `id` and `cwd` is optional: a host that does not supply it has the noun
  *  refused at the call, by name — never answered with a guess. */
 export type ModNounHost = {
+  /** What the three `register` calls have standing, for their answers'
+   *  `dispose()`. A host without one is given its own. */
+  registrations?: ModRegistrations
   /** The session's id — `$.session.id()`. */
   id(): string
   /** The directory the session runs in, absolute — `$.session.cwd()`. */
@@ -313,6 +323,8 @@ export type ModPaneHost = {
 export type ModCommandHost = {
   /** Register `/<spec.name>` as `plugin`'s. Returns the registered name. */
   register(spec: ModCommandSpec, plugin: string, seat?: string): string
+  /** Takes `/<name>` out of the session when `plugin` holds it. */
+  unregister?(name: string, plugin: string): void
   /** "The slash commands the person can run now, built-in, plugin and MCP
    *  alike, in the order the typeahead lists them." */
   list(): ModCommandInfo[]
@@ -592,7 +604,8 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
         const host = toolHost(session, 'register')
         if (!host.register) notSupported('$.tool.register is not available: this session does not list tools')
         const spec = modToolSpecOf({ ...(isRecord(e) ? e : {}), name: (call.args[0] as { name: string }).name })
-        return { tool: host.register!(spec, call.plugin) }
+        const tool = host.register!(spec, call.plugin)
+        return { tool, registration: modRegistrationsOf(session).landed('tool', spec, call) }
       },
       accepts: (result: unknown) => isRecord(result) && typeof result.tool === 'string',
     },
@@ -737,7 +750,8 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
       input: (args: readonly unknown[]) => ({ ...modCommandSpecOf(args[0]) }),
       run: (e: unknown, { call, session }: NounContext) => {
         const spec = modCommandSpecOf({ ...(isRecord(e) ? e : {}), name: (call.args[0] as ModCommandSpec).name })
-        return { command: commandHost(session).register(spec, call.plugin, call.seat) }
+        const command = commandHost(session).register(spec, call.plugin, call.seat)
+        return { command, registration: modRegistrationsOf(session).landed('command', spec, call) }
       },
       accepts: (result: unknown) => isRecord(result) && typeof result.command === 'string',
     },
@@ -875,7 +889,8 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
       input: (args: readonly unknown[]) => ({ ...modAgentSpecOf(args[0]) }),
       run: (e: unknown, { call, session }: NounContext) => {
         const spec = modAgentSpecOf({ ...(isRecord(e) ? e : {}), name: (call.args[0] as { name: string }).name })
-        return { agent: agentsHost(session).register(spec as ModAgentSpec, call.plugin) }
+        const agent = agentsHost(session).register(spec as ModAgentSpec, call.plugin)
+        return { agent, registration: modRegistrationsOf(session).landed('agent', spec, call) }
       },
       accepts: (result: unknown) => isRecord(result) && typeof result.agent === 'string',
     },
@@ -1506,8 +1521,63 @@ export function serveNounStream(
 export type ProcessSpawnStream = DispatchedStream<ModProcessSpawnChunk, ModProcessSpawnResult>
 export type { ModProcessSpawnRequest }
 
+/** How each noun takes one registration out; throws where its `register`
+ *  would be refused. */
+function registrationRemover(noun: ModRegistrationNoun, session: ModNounHost): (name: string, plugin: string) => void {
+  const unavailable = (): never => notSupported(`$.${noun}.register: dispose is not available in this session`)
+  if (noun === 'command') {
+    const host = commandHost(session)
+    return (name, plugin) => (host.unregister ? host.unregister(name, plugin) : unavailable())
+  }
+  if (noun === 'tool') {
+    const host = toolHost(session, 'register')
+    if (!host.register) notSupported('$.tool.register is not available: this session does not list tools')
+    return (name, plugin) => (host.unregister ? host.unregister(name, plugin) : unavailable())
+  }
+  const host = agentsHost(session)
+  return (name, plugin) => (host.unregister ? host.unregister(name, plugin) : unavailable())
+}
+
+/**
+ * The `dispose()` of a register's answer: takes that registration out when it
+ * still stands and is the caller's. Raises no event. Waits for a register of
+ * the same name under way; rejects where the register itself would be refused.
+ */
+async function disposeRegistration(call: ModCall, session: ModNounHost): Promise<null> {
+  const remove = registrationRemover(call.noun as ModRegistrationNoun, session)
+  const id = call.args[0]
+  if (typeof id !== 'number') return null
+  const registrations = modRegistrationsOf(session)
+  const mine = (): ReturnType<ModRegistrations['standing']> => {
+    const entry = registrations.standing(id)
+    return entry && entry.noun === call.noun && entry.plugin === call.plugin ? entry : undefined
+  }
+  const before = mine()
+  if (!before) return null
+  await registrations.settled(before)
+  const entry = mine()
+  if (!entry) return null
+  remove(entry.name, entry.plugin)
+  registrations.drop(entry)
+  return null
+}
+
 /** Serve one `$` call: raise its event, with the noun as core. */
 export function serveNoun(
+  call: ModCall,
+  dispatcher: ModDispatcher,
+  session: ModNounHost,
+  report: (line: string) => void,
+): Promise<unknown> {
+  if (!isRegistrationNoun(call.noun)) return serveNounCall(call, dispatcher, session, report)
+  if (call.method === REGISTRATION_DISPOSE_METHOD) return disposeRegistration(call, session)
+  const served = serveNounCall(call, dispatcher, session, report)
+  const name = call.method === 'register' && isRecord(call.args[0]) ? call.args[0].name : undefined
+  if (typeof name === 'string') modRegistrationsOf(session).track(call.noun, name, call.plugin, served)
+  return served
+}
+
+function serveNounCall(
   call: ModCall,
   dispatcher: ModDispatcher,
   session: ModNounHost,

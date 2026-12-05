@@ -15,6 +15,16 @@ export type ModCommandSpec = {
   description: string
   argumentHint?: string
   immediate?: true
+  /** Extra words that start this command; its `command.run` always names `name`. */
+  aliases?: readonly string[]
+  /** Not suggested by the picker nor shown in the help listing; still runs on its exact name. */
+  isHidden?: true
+  /** Meant for a terminal client, which this engine is not: it is never
+   *  listed, and typing it shows a notice instead of a run. */
+  isTerminalOnly?: true
+  /** Accepted and unused: there is no terminal attached to a remote session
+   *  for it to tell apart. */
+  isWorkspaceFree?: true
 }
 
 /** One registered command, with who serves it. */
@@ -23,6 +33,9 @@ export type ModCommand = ModCommandSpec & {
   /** The chain seat (`ModRuntime`'s `Seat.key`) that registered it. */
   seat: string
 }
+
+/** How many `aliases` one command may carry. */
+export const MOD_COMMAND_ALIAS_LIMIT = 8
 
 /** `CommandInfo` — a row of `$.command.list()`. */
 export type ModCommandInfo = {
@@ -49,10 +62,49 @@ export function isBuiltinCommandName(name: string): boolean {
   return BUILTIN_NAMES.has(name)
 }
 
+const BUILTIN_NAMES_FOLDED: ReadonlySet<string> = new Set([...BUILTIN_NAMES].map(name => name.toLowerCase()))
+
+function notAllowed(message: string): Error {
+  const error = new Error(message)
+  error.name = 'NotAllowedError'
+  return error
+}
+
+/** The checked `aliases`: each spelled as a name is, each once, none the
+ *  command's own name. A built-in's name is refused in any letter case. */
+function commandAliasesOf(value: unknown, name: string): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.length > MOD_COMMAND_ALIAS_LIMIT) {
+    throw new TypeError(`$.command.register: aliases must be a list of up to ${MOD_COMMAND_ALIAS_LIMIT} names`)
+  }
+  const aliases: string[] = []
+  for (const alias of value) {
+    if (typeof alias !== 'string' || !COMMAND_NAME.test(alias)) {
+      throw new TypeError('$.command.register: each alias must be 1-64 letters, digits, "_" or "-" (no slash)')
+    }
+    if (BUILTIN_NAMES_FOLDED.has(alias.toLowerCase())) {
+      throw notAllowed(`$.command.register: the alias /${alias} is a built-in command's name`)
+    }
+    if (alias !== name && !aliases.includes(alias)) aliases.push(alias)
+  }
+  return aliases.length > 0 ? aliases : undefined
+}
+
+function flagOf(value: unknown, field: string): boolean {
+  if (value !== undefined && value !== true) {
+    throw new TypeError(`$.command.register: ${field} is true or left out`)
+  }
+  return value === true
+}
+
 /** The spec as the worker sent it, checked. Throws a TypeError naming what
  *  is wrong; a built-in's name is a `NotAllowedError`. */
 export function modCommandSpecOf(value: unknown): ModCommandSpec {
-  if (!isRecord(value)) throw new TypeError('$.command.register takes { name, description, argumentHint?, immediate? }')
+  if (!isRecord(value)) {
+    throw new TypeError(
+      '$.command.register takes { name, description, argumentHint?, immediate?, aliases?, isHidden?, isTerminalOnly?, isWorkspaceFree? }',
+    )
+  }
   const { name, description, argumentHint, immediate } = value
   if (typeof name !== 'string' || !COMMAND_NAME.test(name)) {
     throw new TypeError(
@@ -65,20 +117,30 @@ export function modCommandSpecOf(value: unknown): ModCommandSpec {
   if (argumentHint !== undefined && typeof argumentHint !== 'string') {
     throw new TypeError('$.command.register: argumentHint must be a string')
   }
-  if (immediate !== undefined && immediate !== true) {
-    throw new TypeError('$.command.register: immediate is true or left out')
-  }
+  const isImmediate = flagOf(immediate, 'immediate')
+  const isHidden = flagOf(value.isHidden, 'isHidden')
+  const isTerminalOnly = flagOf(value.isTerminalOnly, 'isTerminalOnly')
+  const isWorkspaceFree = flagOf(value.isWorkspaceFree, 'isWorkspaceFree')
   if (isBuiltinCommandName(name)) {
-    const error = new Error(`$.command.register: /${name} is a built-in command's name`)
-    error.name = 'NotAllowedError'
-    throw error
+    throw notAllowed(`$.command.register: /${name} is a built-in command's name`)
   }
+  const aliases = commandAliasesOf(value.aliases, name)
   return {
     name,
     description,
     ...(argumentHint !== undefined ? { argumentHint } : {}),
-    ...(immediate ? { immediate: true as const } : {}),
+    ...(isImmediate ? { immediate: true as const } : {}),
+    ...(aliases ? { aliases } : {}),
+    ...(isHidden ? { isHidden: true as const } : {}),
+    ...(isTerminalOnly ? { isTerminalOnly: true as const } : {}),
+    ...(isWorkspaceFree ? { isWorkspaceFree: true as const } : {}),
   }
+}
+
+/** The spec's own fields of a registered command, without who serves it. */
+export function modCommandSpecFieldsOf(command: ModCommand): ModCommandSpec {
+  const { plugin: _plugin, seat: _seat, ...spec } = command
+  return spec
 }
 
 export class ModCommandRegistry {
@@ -86,20 +148,49 @@ export class ModCommandRegistry {
 
   constructor(private readonly onChanged: () => void = () => {}) {}
 
-  /** Register (or replace) `/<spec.name>` as `plugin`'s, served from `seat`. */
+  /**
+   * Register (or replace) `/<spec.name>` as `plugin`'s, served from `seat`.
+   * An alias that matches, ignoring letter case, a name or alias of another
+   * command fails the registration as a whole (`NotAllowedError`).
+   */
   register(spec: ModCommandSpec, plugin: string, seat: string): ModCommand {
+    for (const alias of spec.aliases ?? []) {
+      const folded = alias.toLowerCase()
+      for (const other of this.commands.values()) {
+        if (other.name === spec.name) continue
+        if ([other.name, ...(other.aliases ?? [])].some(held => held.toLowerCase() === folded)) {
+          throw notAllowed(`$.command.register: the alias /${alias} is held by /${other.name}`)
+        }
+      }
+    }
     const command: ModCommand = { ...spec, plugin, seat }
     this.commands.set(spec.name, command)
     this.onChanged()
     return command
   }
 
-  get(name: string): ModCommand | undefined {
-    return this.commands.get(name)
+  /** The command `typed` runs: the one of that name, else the one that lists
+   *  it as an alias. A name outranks an alias, so an alias another command
+   *  later took as its name no longer runs the first. */
+  get(typed: string): ModCommand | undefined {
+    const named = this.commands.get(typed)
+    if (named) return named
+    for (const command of this.commands.values()) {
+      if (command.aliases?.includes(typed)) return command
+    }
+    return undefined
   }
 
-  has(name: string): boolean {
-    return this.commands.has(name)
+  has(typed: string): boolean {
+    return this.get(typed) !== undefined
+  }
+
+  /** Takes `/<name>` out when `plugin` holds it. Whether it did. */
+  unregister(name: string, plugin: string): boolean {
+    if (this.commands.get(name)?.plugin !== plugin) return false
+    this.commands.delete(name)
+    this.onChanged()
+    return true
   }
 
   /** Every command, in registration order. */

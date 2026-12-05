@@ -261,14 +261,37 @@ function loadPlugin(register, setup) {
     },
   };
 
-  const call = (noun, method, args) => {
-    recorded.push({ noun, method, args });
-    if (noun === "ui" && method === "open" && args[0] && typeof args[0].id === "string") lastPane = args[0].id;
+  // A register answers its name with a dispose(), recorded as `<noun>.dispose`.
+  const registeredName = {
+    command: (spec) => spec.name,
+    tool: (spec) => "mcp__" + name + "__" + spec.name,
+    agent: (spec) => name + ":" + spec.name,
+  };
+  const withDispose = (noun, spec, answer) => {
+    const named = answer && typeof answer === "object" ? { ...answer } : { [noun]: registeredName[noun](spec || {}) };
+    const dispose = () => {
+      recorded.push({ noun, method: "dispose", args: [named[noun]] });
+      return Promise.resolve();
+    };
+    return Object.freeze(Object.defineProperty(named, "dispose", { value: dispose }));
+  };
+
+  const answerOf = (noun, method, args) => {
     const stub = stubs.get(noun + "." + method);
     if (stub) return Promise.resolve().then(() => stub.apply(undefined, args));
     const table = served[noun];
     if (table && typeof table[method] === "function") return Promise.resolve().then(() => table[method].apply(undefined, args));
     return Promise.resolve(undefined);
+  };
+
+  const call = (noun, method, args) => {
+    recorded.push({ noun, method, args });
+    if (noun === "ui" && method === "open" && args[0] && typeof args[0].id === "string") lastPane = args[0].id;
+    const answer = answerOf(noun, method, args);
+    if (method === "register" && Object.prototype.hasOwnProperty.call(registeredName, noun)) {
+      return answer.then((value) => withDispose(noun, args[0], value));
+    }
+    return answer;
   };
 
   const clockTimer = (which) => (ms, callback) => {

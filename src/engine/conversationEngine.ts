@@ -361,7 +361,7 @@ export class ConversationEngine {
   }
 
   /** The slash commands the extensions registered, for the picker. */
-  listModCommands(): ReadonlyArray<{ name: string; description: string; argumentHint?: string; plugin: string }> {
+  listModCommands(): ReadonlyArray<{ name: string; description: string; argumentHint?: string; isHidden?: boolean; isTerminalOnly?: boolean; plugin: string }> {
     return this.ledger.config.mods?.listRegisteredCommands?.() ?? []
   }
 }

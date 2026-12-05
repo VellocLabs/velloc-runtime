@@ -3045,6 +3045,7 @@ export const es: Messages = {
   'slash.out.modPromptInterrupted': 'Se detuvo mientras un complemento revisaba este prompt, así que no se envió.',
   'slash.out.modPromptUnreachable': 'Este prompt no se envió: {name} no pudo revisarlo (sus hooks se están reiniciando o se descargaron).',
   'slash.out.modCommandUnanswered': 'Ningún complemento respondió a /{command}.',
+  'slash.out.modCommandNeedsTerminal': '/{command} no está disponible en esta aplicación: su complemento lo creó solo para clientes de terminal.',
   'slash.out.helpModsHeading': 'Comandos de complementos',
   'slash.out.helpModCommand': '{description} (del complemento {plugin})',
   'slash.out.compactSkipped': 'Un complemento omitió la compactación — {reason}. La transcripción no ha cambiado.',

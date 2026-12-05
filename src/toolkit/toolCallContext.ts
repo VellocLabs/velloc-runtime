@@ -106,6 +106,8 @@ export type ToolCallContext = {
         name: string
         description: string
         argumentHint?: string
+        isHidden?: boolean
+        isTerminalOnly?: boolean
         plugin: string
       }>
     }

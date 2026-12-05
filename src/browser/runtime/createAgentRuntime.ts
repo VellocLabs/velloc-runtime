@@ -134,6 +134,7 @@ import {
   undoWhenScopeEnds,
   type AgentLoopMods,
 } from '../../mods/modSlotRegistry'
+import { keepDisposedModTools, type ModRegisteredTool } from '../../mods/modRegisteredTools'
 import { modFaultsAttachmentOf } from '../../mods/modFault'
 import { registerSessionWorkingDir } from '../../models/drivers/sessionWorkingDirs'
 import { registerSessionProjectWhile } from '../../models/usage/sessionProjects'
@@ -1430,8 +1431,11 @@ ${teammateAddendum}`
   // owner's for a plugin-scoped type); its call of one is the slot's
   // `tool.call` (F-25).
   if (agentLoopMods && allowsMcp) {
+    let held: readonly ModRegisteredTool[] = []
     const inheritSlotTools = () => {
-      const registered = modToolsInScope(modSlotToolsFor(resolvedSessionId), mcpScope)
+      // A tool whose registration was disposed stays with a loop that had it.
+      held = keepDisposedModTools(held, modSlotToolsFor(resolvedSessionId))
+      const registered = modToolsInScope(held, mcpScope)
       engine.inheritModTools(
         subAgentScope.forkExactTools
           ? registered

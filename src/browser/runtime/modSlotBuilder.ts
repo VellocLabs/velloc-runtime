@@ -76,6 +76,8 @@ export interface ModSlotHost {
     fullName: string,
     report: (line: string) => void,
   ): string
+  /** Takes one registration out: where it still waits for the engine, and on the engine once bound. */
+  unregisterOnEngine(kind: 'tool' | 'agent', fullName: string, unregister: (engine: ConversationEngine) => void): void
   forgetOnEngine(kind: 'tool' | 'agent', plugin: string, forget: (engine: ConversationEngine) => void): void
   readonly installedFs: RuntimeFs
   readonly resolvedMemory: ResolvedMemorySettings
@@ -379,6 +381,8 @@ export async function buildSlotModRuntime(
       agents: {
         register: (spec, plugin) =>
           slot.registerOnEngine('agent', plugin, engine => engine.modAgents.register(spec, plugin), modAgentFullName(plugin, spec.name), reportMods),
+        unregister: (name, plugin) =>
+          slot.unregisterOnEngine('agent', modAgentFullName(plugin, name), engine => engine.modAgents.unregister?.(name, plugin)),
         forget: plugin => slot.forgetOnEngine('agent', plugin, engine => engine.modAgents.forget(plugin)),
         list: () => slot.modEngine('$.agent').modAgents.list(),
         // `$.ui.view`'s lookup: no agent to find before the engine binds.
@@ -447,6 +451,8 @@ export async function buildSlotModRuntime(
         check: (input, raise) => slot.modToolHost().check(input, raise),
         register: (spec, plugin) =>
           slot.registerOnEngine('tool', plugin, engine => engine.modTools.register!(spec, plugin), modToolFullName(plugin, spec.name), reportMods),
+        unregister: (name, plugin) =>
+          slot.unregisterOnEngine('tool', modToolFullName(plugin, name), engine => engine.modTools.unregister?.(name, plugin)),
         forget: plugin => slot.forgetOnEngine('tool', plugin, engine => engine.modTools.forget?.(plugin)),
       },
       // `$.turn.abort`: the engine's running turn, bound late like `tools`.

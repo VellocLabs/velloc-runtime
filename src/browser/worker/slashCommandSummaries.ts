@@ -19,6 +19,10 @@ export type ModCommandSummaryInput = {
   name: string
   description: string
   argumentHint?: string
+  /** Not suggested; the picker shows it only for its exact name. */
+  isHidden?: boolean
+  /** Meant for a terminal client: never shown, but its name stays reserved. */
+  isTerminalOnly?: boolean
   plugin: string
 }
 
@@ -75,12 +79,15 @@ export function buildSlashCommandSummaries(options: {
   for (const command of options.modCommands ?? []) {
     if (takenNames.has(command.name)) continue
     takenNames.add(command.name)
+    // The typed line goes to the mod, so no skill may be offered under its name.
+    if (command.isTerminalOnly) continue
     mods.push({
       name: command.name,
       description: command.description,
       kind: 'mod' as const,
       source: 'plugin' as const,
       ...(command.argumentHint !== undefined ? { argumentHint: command.argumentHint } : {}),
+      ...(command.isHidden ? { hidden: true } : {}),
     })
   }
 

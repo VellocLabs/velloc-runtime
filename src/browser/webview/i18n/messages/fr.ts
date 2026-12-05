@@ -3047,6 +3047,7 @@ export const fr: Messages = {
   'slash.out.modPromptInterrupted': "Arrêté pendant qu'une extension vérifiait ce prompt ; il n'a pas été envoyé.",
   'slash.out.modPromptUnreachable': "Ce prompt n'a pas été envoyé : {name} n'a pas pu le vérifier (ses hooks redémarrent ou ont été déchargés).",
   'slash.out.modCommandUnanswered': 'Aucune extension n’a répondu à /{command}.',
+  'slash.out.modCommandNeedsTerminal': '/{command} n’est pas disponible dans cette application : son extension l’a prévue uniquement pour les clients en terminal.',
   'slash.out.helpModsHeading': 'Commandes des extensions',
   'slash.out.helpModCommand': '{description} (de l’extension {plugin})',
   'slash.out.compactSkipped': 'Une extension a ignoré le compactage — {reason}. La transcription est inchangée.',
