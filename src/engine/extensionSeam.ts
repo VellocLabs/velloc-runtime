@@ -18,6 +18,7 @@ import type {
 import type { StoredRow } from '../mods/sessionAppendEvent'
 import type { SessionCompactCore, SessionCompactSettlement, SessionCompactTrigger } from '../mods/sessionCompactEvent'
 import type { SessionLoadCore, SessionLoadInput, SessionLoadResult } from '../mods/sessionLoadEvent'
+import type { ModKeptSet } from '../mods/modKeptState'
 import type { SessionReceiveInput, SessionReceiveSettlement } from '../mods/sessionMessageEvents'
 import type { PromptMentionCore, PromptMentionInput, PromptMentionSettlement } from '../mods/promptMentionEvent'
 import type { SessionUsage } from '../mods/sessionNouns'
@@ -220,6 +221,12 @@ export interface TurnExtensions extends ToolCallExtensions {
   sessionMeasure(read: () => SessionUsage): Promise<void>
 
   // -- upkeep (no event raised) -------------------------------------------
+  /** @mode observe — the `$.state` values kept with the conversation that
+   *  changed since they last joined it: one `state:kept` row each. */
+  keptStateRows(): ModKeptSet[]
+  /** @mode observe — the conversation was cleared (no rows) or rewound to
+   *  `rows`: the values kept there come back, nothing else stays kept. */
+  keptStateReset(rows: readonly unknown[]): Promise<void>
   /** @mode observe — after-turn upkeep: poll and hot-reload changed mods. */
   afterTurn(): Promise<{ polled: number; reloaded: string[] }>
   /** @mode observe — before a tool `plugin` registered runs: reload it if its files changed. */
@@ -277,6 +284,8 @@ export function noTurnExtensions(): TurnExtensions {
     idsNext: async (_e, core) => core(),
     turnComplete: async () => ({}),
     afterTurn: async () => ({ polled: 0, reloaded: [] }),
+    keptStateRows: () => [],
+    keptStateReset: async () => {},
     reloadPluginIfChanged: async () => undefined,
     reload: async () => ({ added: [], removed: [], reloaded: [] }),
     whileAskingPerson: (work) => work(),

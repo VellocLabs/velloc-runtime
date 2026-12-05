@@ -22,7 +22,8 @@ export type ModUses = {
   events: readonly string[]
   calls: readonly string[]
   env?: { reads: readonly string[]; writes: readonly string[] }
-  state?: { reads: readonly ScannedStateName[]; writes: readonly ScannedStateName[] }
+  /** `kept`: the writes that spell `lasts: "transcript"`, absent when none does. */
+  state?: { reads: readonly ScannedStateName[]; writes: readonly ScannedStateName[]; kept?: readonly ScannedStateName[] }
   /** Velloc's own, never on `plugin.register`'s `e.uses` (`declaredUsesOf`):
    *  the row names its `$.session.append` calls spell, the plugin sites its
    *  `$.ui.render` calls spell, and which of the two it calls with a name not
@@ -163,6 +164,7 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
   const envWrites = new Set<string>()
   const stateReads: ScannedStateName[] = []
   const stateWrites: ScannedStateName[] = []
+  const stateKept: ScannedStateName[] = []
   const wasm: ModWasmUse[] = []
   let sawEnv = false
   let sawState = false
@@ -230,6 +232,7 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
 
     const stateNameOf = (node: TS.Node | undefined): ScannedStateName | undefined => {
       if (!node) return undefined
+      while (ts.isAsExpression(node) || ts.isSatisfiesExpression(node) || ts.isParenthesizedExpression(node)) node = node.expression
       if (ts.isIdentifier(node)) return atoms.get(node.text)
       if (!ts.isObjectLiteralExpression(node)) return undefined
       let plugin: string | undefined
@@ -241,6 +244,13 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
         if (name === 'key' && isStringLiteral(property.initializer)) key = property.initializer.text
       }
       return plugin !== undefined && key !== undefined ? { plugin, key } : undefined
+    }
+
+    /** The options of a `$.state.set` or an `update` spell `lasts: "transcript"`. */
+    const spellsKept = (node: TS.Node | undefined): boolean => {
+      if (!node || !ts.isObjectLiteralExpression(node)) return false
+      const lasts = propertyOf(node, 'lasts')
+      return lasts !== undefined && lasts !== UNREAD && isStringLiteral(lasts) && lasts.text === 'transcript'
     }
 
     /** A property of an object literal, by name: its initializer, `UNREAD`
@@ -346,6 +356,12 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
           const address = stateNameOf(node.initializer.arguments[0])
           if (address) atoms.set(node.name.text, address)
         }
+        // `const todos = { plugin: "p", key: "todos" } as const`: a reference by name.
+        const constant = node.parent && ts.isVariableDeclarationList(node.parent) && (node.parent.flags & ts.NodeFlags.Const) !== 0
+        if (constant && node.initializer && !ts.isCallExpression(node.initializer)) {
+          const address = stateNameOf(node.initializer)
+          if (address) atoms.set(node.name.text, address)
+        }
       }
       ts.forEachChild(node, declare)
     }
@@ -414,6 +430,7 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
             if (address) {
               stateReads.push(address)
               if (helper === 'update') stateWrites.push(address)
+              if (helper === 'update' && spellsKept(node.arguments[3])) stateKept.push(address)
             }
           }
         }
@@ -447,6 +464,7 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
             sawState = true
             const address = stateNameOf(node.arguments[0])
             if (address) (named.method === 'get' ? stateReads : stateWrites).push(address)
+            if (address && named.method === 'set' && spellsKept(node.arguments[2])) stateKept.push(address)
           }
         }
       }
@@ -459,7 +477,15 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
     events,
     calls: sortedUnique(calls),
     ...(sawEnv ? { env: { reads: sortedUnique(envReads), writes: sortedUnique(envWrites) } } : {}),
-    ...(sawState ? { state: { reads: uniqueStateNames(stateReads), writes: uniqueStateNames(stateWrites) } } : {}),
+    ...(sawState
+      ? {
+          state: {
+            reads: uniqueStateNames(stateReads),
+            writes: uniqueStateNames(stateWrites),
+            ...(stateKept.length > 0 ? { kept: uniqueStateNames(stateKept) } : {}),
+          },
+        }
+      : {}),
     ...(sawNamed
       ? {
           named: {

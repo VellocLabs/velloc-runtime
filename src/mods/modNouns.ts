@@ -84,6 +84,8 @@ import {
   type ModStateRead,
   type ModStateSetResult,
 } from './modState'
+import { keptLimitProblem, type ModKeptValue } from './modKeptState'
+import { ENGINE_STATE_PLUGIN, isEngineStateKey, type EngineStateKey } from './modEngineState'
 import type { ModStoreHost } from './modStore'
 import { modCommandSpecOf, type ModCommandInfo, type ModCommandSpec } from './modCommands'
 import {
@@ -203,7 +205,8 @@ export type ModEnvHost = {
 export type ModStateHost = {
   get(address: ModStateAddress): ModStateRead
   previous(address: ModStateAddress): unknown
-  set(address: ModStateAddress, value: unknown, ifVersion?: number): ModStateSetResult
+  set(address: ModStateAddress, value: unknown, ifVersion?: number, kept?: boolean): ModStateSetResult
+  keptOf(plugin: string): ModKeptValue[]
 }
 
 /** What the nouns need of the session they are served for. Everything beyond
@@ -255,6 +258,9 @@ export type ModNounHost = {
   env?: ModEnvHost
   /** `$.state` — the slot's versioned values; `ModRuntime` always supplies one. */
   state?: ModStateHost
+  /** The engine's own values under `{ plugin: "engine" }`; absent, each reads
+   *  `undefined` at version 0. */
+  engineState?: { get(key: EngineStateKey): ModStateRead }
   /** `$.store` — the calling plugin's own store, across sessions. `ModRuntime`
    *  supplies an in-memory one when the host has none. */
   store?: (plugin: string) => ModStoreHost
@@ -798,14 +804,22 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
     // the call was made with, not what a hook passed on.
     get: {
       input: (args: readonly unknown[]) => ({ ...stateAddress(args[0], 'get') }),
-      run: (_e: unknown, { call, session }: NounContext) =>
-        stateHost(session).get(stateAddress(call.args[0], 'get')),
+      run: (_e: unknown, { call, session }: NounContext) => {
+        const address = stateAddress(call.args[0], 'get')
+        if (address.plugin === ENGINE_STATE_PLUGIN) {
+          return session.engineState && isEngineStateKey(address.key) && address.id === undefined
+            ? session.engineState.get(address.key)
+            : { value: undefined, version: 0 }
+        }
+        return stateHost(session).get(address)
+      },
       accepts: (result: unknown) => isRecord(result) && typeof result.version === 'number',
     },
-    // `e` is `{ plugin, key, id?, value, previous, ifVersion? }`; "`previous`
-    // is the host's, put on `e` ahead of every hook". A hook rewrites `value`
-    // (how a plugin that does not own a value changes it); the reference and
-    // the condition are the caller's. "Raised by the value's owner alone."
+    // `e` is `{ plugin, key, id?, value, previous, ifVersion?, lasts? }`;
+    // "`previous` is the host's, put on `e` ahead of every hook". A hook
+    // rewrites `value` (how a plugin that does not own a value changes it) and
+    // may leave `lasts` out, never add it; the reference and the condition are
+    // the caller's. "Raised by the value's owner alone."
     set: {
       input: (args: readonly unknown[]) => {
         const address = stateAddress(args[0], 'set')
@@ -814,20 +828,35 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
         if (options.ifVersion !== undefined && typeof options.ifVersion !== 'number') {
           throw new TypeError('$.state.set: ifVersion must be a number')
         }
+        if (options.lasts !== undefined && options.lasts !== 'transcript') {
+          throw new TypeError('$.state.set: lasts must be "transcript"')
+        }
         return {
           ...address,
           value: args[1],
           ...(options.ifVersion !== undefined ? { ifVersion: options.ifVersion } : {}),
+          ...(options.lasts !== undefined ? { lasts: options.lasts } : {}),
         }
       },
       run: (e: unknown, { call, session }: NounContext) => {
         const address = stateAddress(call.args[0], 'set')
         const value = toJsonData(isRecord(e) ? e.value : undefined, '$.state.set')
         const options = isRecord(call.args[2]) ? call.args[2] : {}
-        return stateHost(session).set(
+        const kept = options.lasts === 'transcript' && isRecord(e) && e.lasts === 'transcript'
+        const host = stateHost(session)
+        if (kept) {
+          const others = host
+            .keptOf(address.plugin)
+            .filter(held => held.key !== address.key || held.id !== address.id)
+            .map(held => JSON.stringify(held.value).length)
+          const problem = keptLimitProblem(JSON.stringify(value).length, others)
+          if (problem) throw new RangeError(`$.state.set: ${problem}`)
+        }
+        return host.set(
           address,
           value,
           typeof options.ifVersion === 'number' ? options.ifVersion : undefined,
+          kept,
         )
       },
       accepts: (result: unknown) =>
@@ -1773,6 +1802,11 @@ function serveNounCall(
       // "`ref` … must be this plugin's own" — refused before any hook sees
       // it, and `previous` put on `e` ahead of every hook.
       const address = e as ModStateAddress
+      if (address.plugin === ENGINE_STATE_PLUGIN) {
+        const error = new Error(`$.state.set: { plugin: "engine" } holds the engine's own values, which no plugin writes`)
+        error.name = 'NotAllowedError'
+        throw error
+      }
       if (address.plugin !== call.plugin) {
         const error = new Error(
           `$.state.set: { plugin: "${address.plugin}" } is another plugin's value; ` +

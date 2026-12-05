@@ -72,6 +72,10 @@ function engineInterface(tables: ModApiTables): string {
           ? '    resolve(e: RenderEvent | PluginRenderEvent): UiElements'
           : noun === 'ui' && method === 'render'
             ? '    render(args: UiRenderArgs): Promise<RenderElement>'
+            : noun === 'state' && method === 'get'
+              ? '    get(ref: StateRef): Promise<StateRead>'
+            : noun === 'state' && method === 'set'
+              ? '    set(ref: StateRef, value: unknown, options?: StateSetOptions): Promise<StateSetResult>'
             : tables.streamCalls?.includes(`${noun}.${method}`)
               ? `    ${method}(...args: any[]): CallStream`
             : `    ${method}(...args: any[]): Promise<any>`,
@@ -131,6 +135,10 @@ export type EventInput<K extends string> = K extends 'tool.call' | 'tool.run'
     ? ToolCheck
     : K extends 'ui.render'
       ? RenderEvent | PluginRenderEvent
+      : K extends 'state.set'
+        ? StateWrite
+        : K extends 'state.get'
+          ? StateRef
       : K extends keyof ModEventShapes
         ? ModEventShapes[K]['e']
         : Record<string, unknown>
@@ -191,13 +199,31 @@ export type UiElements = {
 }
 
 export type StateRef = { plugin: string; key: string; id?: string }
+/** What \`$.state.get\` resolves: \`undefined\` at version 0 for a value never written. */
+export type StateRead = { value: unknown; version: number }
+/** \`ifVersion\`: compare-and-set. \`lasts: "transcript"\`, written as a literal at
+ *  the call: the value is kept with the conversation (resume, fork, rewind,
+ *  compaction; not a clear); a later write without it stops that. */
+export type StateSetOptions = { ifVersion?: number; lasts?: 'transcript' }
+export type StateSetResult = { isSet: boolean; version: number }
+/** \`e\` of \`state.set\`: the address, the value, \`previous\` (the host's), the options. */
+export type StateWrite = StateRef & { value: unknown; previous?: unknown; ifVersion?: number; lasts?: 'transcript' }
+/** The engine's own read-only values, \`$.state.get({ plugin: "engine", key })\`;
+ *  each \`undefined\` where this engine serves none. */
+export type EngineState = {
+  mode: string | undefined
+  rules: { rules: Array<{ behavior: 'allow' | 'deny' | 'ask'; rule: string; source: string }>; directories: Array<{ path: string; source: string }> } | undefined
+  servers: Array<{ name: string; scope: string; state: 'connected' | 'pending' | 'failed' | 'needs-auth' | 'disabled' }> | undefined
+  focus: 'focused' | 'blurred' | 'unknown' | undefined
+  plugins: Array<{ name: string; scope: string; state: 'enabled' | 'disabled' | 'failed' }> | undefined
+}
 export type Atom<T> = { readonly ref: StateRef; readonly initial: T; readonly shape?: string }
 export type Derived<T> = { readonly sources: readonly unknown[]; readonly compute: (...values: any[]) => T }
 export function atom<T>(ref: StateRef, initial: T, options?: { shape?: string }): Atom<T>
 export function derive<T>(sources: readonly unknown[], compute: (...values: any[]) => T): Derived<T>
 export function memberOf<T>(family: Atom<T>, e: { requestId: string }): Atom<T>
 export function read<T>($: Dollar, source: Atom<T> | Derived<T>): Promise<T>
-export function update<T>($: Dollar, target: Atom<T>, change: (current: T) => T): Promise<T>`
+export function update<T>($: Dollar, target: Atom<T>, change: (current: T) => T, options?: Pick<StateSetOptions, 'lasts'>): Promise<T>`
 }
 
 /** The ambient JSX a hooks module's \`h\` and \`Fragment\` build. */

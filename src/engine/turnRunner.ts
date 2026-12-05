@@ -40,6 +40,7 @@ import type { TranscriptWriter } from './transcriptWriter'
 import type { SessionTitler } from './autoTitle'
 import type { ExtensionHosts } from './extensionHosts'
 import { assemblePrompt } from './promptAssembly'
+import { keptStateRows } from './keptStateRows'
 import { commandFor } from './builtinCommands'
 import { answerSince, isStoredRow, isSuccessfulTerminal, resultRow, resultSubtype, sessionInitRow } from './turnReport'
 import { intakeUserInput, labelIntake, passCommandHooks, passPromptHooks, type Prompt } from './inputIntake'
@@ -229,6 +230,7 @@ async function* loop(turn: Turn, prompt: Prompt, promptParts: SystemPromptParts)
   })
   const pending: Message[] = []
   const commitTerminal = async (conclusion: TurnConclusion): Promise<void> => {
+    pending.push(...keptStateRows(config.runtimeConfig, mods?.keptStateRows?.() ?? []))
     if (conclusion.kind === 'crash') {
       try {
         await writer.flush(pending)

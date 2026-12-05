@@ -622,6 +622,8 @@ function conversationHost(parts: HostParts): ModConversationHost {
         }
         await writer.persist()
         rewritten()
+        // What the kept rows held at the cut comes back.
+        await mods?.keptStateReset?.(ledger.rows)
         return { id: ledger.sessionId() }
       })
       if (denied !== undefined) throw refusal('DeniedError', `$.session.load: the conversation was rewound, and a note was refused: ${denied}`)

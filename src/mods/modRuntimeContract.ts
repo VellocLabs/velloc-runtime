@@ -12,6 +12,8 @@ import type { ModBuildStore, ModCompileFn } from './modBuildStore'
 import type { ModNounHost } from './modNouns'
 import type { RunProgramOptions, RunProgramResult } from '../browser/runJs/runProgram'
 import type { ModStateAddress, ModStateStore } from './modState'
+import type { ModKeptSet } from './modKeptState'
+import type { ModEngineStateHost } from './modEngineState'
 import type { ModUiEvent } from './modUi'
 import type { ModClipboardHost } from './modPage'
 import type { WindowAudioPlayer } from '../browser/workerKernel/windowAudio'
@@ -125,6 +127,12 @@ export type ModRuntimeOptions = {
   stateStore?: ModStateStore
   /** A `$.state.set` landed (the drawings that read it redraw). */
   onStateChanged?: (address: ModStateAddress) => void
+  /** The kept values the conversation holds, brought back ahead of
+   *  `session.start` (`lasts: "transcript"`). Absent: none comes back. */
+  keptState?: readonly ModKeptSet[]
+  /** The engine's own facts for `{ plugin: "engine" }`; absent, each reads
+   *  `undefined`. */
+  engineState?: ModEngineStateHost
   /** `status()` changed: a module loaded, was refused, crashed, came back, or
    *  was given up on. What publishes the state to the UI hangs off it. */
   onStatusChanged?: () => void

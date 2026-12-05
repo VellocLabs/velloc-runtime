@@ -69,6 +69,8 @@ export type EngineExtensions = Pick<TurnExtensions, 'ready' | 'promptSubmit'> &
       | 'turnComplete'
       | 'sessionMeasure'
       | 'afterTurn'
+      | 'keptStateRows'
+      | 'keptStateReset'
       | 'reloadPluginIfChanged'
       | 'hasPromptHooks'
       | 'promptSections'

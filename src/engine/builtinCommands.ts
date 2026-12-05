@@ -172,6 +172,8 @@ export async function clearConversationNow(ledger: SessionLedger, callContext: T
   await ledger.config.conversationStore.startNewConversation?.()
   ledger.startOver()
   callContext.skillsFound?.clear()
+  // The new conversation keeps no `$.state` value yet.
+  await ledger.config.mods?.keptStateReset?.([])
 }
 
 /** `/clear`: `session.load` first, where a hook may keep the conversation;
