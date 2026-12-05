@@ -279,6 +279,11 @@ function serializeMessageForBridge(
   if (content === null) {
     return null
   }
+  // A notice with no text (a named row a plugin draws, a kept `$.state`
+  // set) tells the model nothing.
+  if (rawRole === MSG_TYPE_SYSTEM && content === '') {
+    return null
+  }
   const role =
     rawRole === ROLE_USER && isCanonicalToolResultOnlyContent(content)
       ? ROLE_TOOL

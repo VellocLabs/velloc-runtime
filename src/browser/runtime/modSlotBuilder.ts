@@ -89,6 +89,13 @@ export interface ModSlotHost {
   readonly mcpPluginConfigs: Record<string, { options?: Record<string, unknown> }>
   readonly mcpProviderKeys: PluginProviderKeysMap
   slotModState: ModStateStore | undefined
+  /** The engine's facts the slot's mods read under `{ plugin: "engine" }`. */
+  readonly engineFacts?: import('../../mods/modEngineState').ModEngineStateHost
+  /** A fact may have changed (a module's standing, the plugin set). */
+  factsChanged?(): void
+  /** The conversation's kept `$.state` sets, once: the slot's first runtime
+   *  brings them back, a later one (the idle unload's reload) does not. */
+  takeKeptState?(): Promise<import('../../mods/modKeptState').ModKeptSet[]>
   ownSlot: ModSlot | undefined
   unregisterModSlot: (() => void) | undefined
 }
@@ -200,6 +207,8 @@ export async function buildSlotModRuntime(
     // A built-in's text is the registry's: never on disk, never polled.
     statModule: path => (isBuiltinModPath(path) ? Promise.resolve(undefined) : slot.installedFs.stat(path).then(stat => stat.mtimeMs)),
     stateStore: slot.slotModState,
+    ...(slot.engineFacts ? { engineState: slot.engineFacts } : {}),
+    ...(slot.takeKeptState ? { keptState: await slot.takeKeptState() } : {}),
     readModule: async path => {
       if (isBuiltinModPath(path)) {
         const text = readBuiltinMod(path)
@@ -495,7 +504,10 @@ export async function buildSlotModRuntime(
     onFault: fault => noteDevModFault(slot.resolvedSessionId, fault, slot.options.runtimeScopeSignal),
     // What became of each module is runtime STATE the UI reads
     // (`mods/state`): the slot registry fans the change out to the hub.
-    onStatusChanged: () => noteModSlotChanged(slot.resolvedSessionId),
+    onStatusChanged: () => {
+      noteModSlotChanged(slot.resolvedSessionId)
+      slot.factsChanged?.()
+    },
     // A registered command changes the picker's list, which rides the
     // worker snapshot: the same fan-out republishes it.
     onCommandsChanged: () => noteModSlotChanged(slot.resolvedSessionId),

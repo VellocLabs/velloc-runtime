@@ -25,6 +25,7 @@ import {
 } from '../../mods/modSlotRegistry'
 import { createModsSettledTracker } from '../../mods/modsSettled'
 import type { ModSlotHost } from './modSlotBuilder'
+import { createModEngineFacts } from './modEngineFacts'
 
 export type SessionModSlotInput = Pick<
   ModSlotHost,
@@ -55,6 +56,10 @@ export type SessionModSlotInput = Pick<
   currentMemory: () => ResolvedMemorySettings
   currentMcpPluginConfigs: () => ModSlotHost['mcpPluginConfigs']
   currentMcpProviderKeys: () => PluginProviderKeysMap
+  /** The conversation's rows as stored (its active chain). */
+  conversationRows: () => Promise<readonly unknown[]>
+  /** Hear each change of the session's working state. */
+  watchAppState: (listener: () => void) => () => void
 }
 
 /** Opens the slot; its mod runtime, if any module is selected, is built before this resolves. */
@@ -86,6 +91,8 @@ export async function openSessionModSlot(input: SessionModSlotInput) {
     currentMemory,
     currentMcpPluginConfigs,
     currentMcpProviderKeys,
+    conversationRows,
+    watchAppState,
   } = input
   // settings.json `enabledPlugins`: a built-in's `<name>@builtin` entry
   // switches it over its default — read on every select, so the Settings
@@ -181,6 +188,29 @@ export async function openSessionModSlot(input: SessionModSlotInput) {
   /** The slot's `$.state`: memory alone, as long as the slot. Every runtime
    *  the slot builds shares it, so the idle unload's reload keeps it. */
   let slotModState: import('../../mods/modState').ModStateStore | undefined
+  /** Told when a fact the engine publishes may have moved. */
+  const factListeners = new Set<() => void>()
+  const factsChanged = (): void => {
+    for (const listener of [...factListeners]) listener()
+  }
+  const engineFacts = createModEngineFacts({
+    permissionRules: () => coreState.getAppState().permissionRules,
+    ...(allowsMcp ? { servers: { list: () => mcpPool.listServers(), origins: mcpOrigins } } : {}),
+    plugins: () => withDevMods(modPlugins),
+    statuses: () => mods?.status() ?? [],
+    watch: listener => {
+      factListeners.add(listener)
+      const undoState = watchAppState(listener)
+      const undoServers = allowsMcp ? mcpPool.onServersChanged(listener) : () => {}
+      return () => {
+        factListeners.delete(listener)
+        undoState()
+        undoServers()
+      }
+    },
+  })
+  /** The kept sets go to the slot's first runtime alone. */
+  let keptTaken = false
   const modSlotHost: ModSlotHost = {
     allowsMcp,
     appSurface,
@@ -239,6 +269,14 @@ export async function openSessionModSlot(input: SessionModSlotInput) {
     },
     supportedSlashCommands,
     templateType,
+    engineFacts,
+    factsChanged,
+    async takeKeptState() {
+      if (keptTaken) return []
+      keptTaken = true
+      const { keptSetsOf } = await import('../../mods/modKeptState')
+      return keptSetsOf(await conversationRows())
+    },
     get unregisterModSlot() {
       return unregisterModSlot
     },
@@ -281,6 +319,7 @@ export async function openSessionModSlot(input: SessionModSlotInput) {
   }
   const reconcileModsNow = async (plugins: typeof pluginContributions.plugins): Promise<void> => {
     modPlugins = plugins
+    factsChanged()
     // Unloaded while idle: a plugin reload keeps the slot empty until a
     // client comes back (or a message arrives) and loads them again.
     const next = modIdle?.isUnloaded()

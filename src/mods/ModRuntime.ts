@@ -68,6 +68,9 @@ import { normalizeModLocale } from './modLocale'
 import type { DispatchContext, HookRegistration } from './modTypes'
 import { ModNotifyBookings, type ModNotice, type ModNotifyHost } from './modNotify'
 import type { ModAgentView } from './modAgentView'
+import { ModEngineState, ENGINE_STATE_PLUGIN } from './modEngineState'
+import { keptSetsOf, type ModKeptSet } from './modKeptState'
+import { EngineStateTeller, restoreKeptSets } from './modStateRaises'
 
 export {
   MOD_RESPAWN_BACKOFF_MS,
@@ -196,6 +199,8 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
   }
   private readonly memoryStores = new Map<string, ModStoreHost>()
   private readonly unwatchState: () => void
+  /** The engine's own values, where the host reports them. */
+  private engineValues: ModEngineState | undefined
 
   constructor(protected readonly options: ModRuntimeOptions) {
     super()
@@ -402,6 +407,9 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
             const seat = this.seats.find(s => s.ref.plugin === plugin)
             return seat ? (seat.ref.root ?? pluginRootOf(seat.ref.path)) : undefined
           }),
+        ...(options.engineState
+          ? { engineState: { get: (key: Parameters<ModEngineState['get']>[0]) => this.engineValues!.get(key) } }
+          : {}),
         store:
           options.session.store ??
           ((plugin: string): ModStoreHost => {
@@ -439,6 +447,20 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       ...(options.budgetMs !== undefined ? { budgetMs: options.budgetMs } : {}),
       ...(options.catchMs !== undefined ? { catchMs: options.catchMs } : {}),
     })
+    if (options.engineState) {
+      const teller = new EngineStateTeller({
+        dispatcher: this.dispatcher,
+        seatsOf: plugin => this.seats.filter(seat => seat.ref.plugin === plugin && seat.loaded).map(seat => seat.key),
+        mayRead: (plugin, address) => this.mayRead(plugin, address),
+        report: options.report,
+      })
+      this.engineValues = new ModEngineState(options.engineState, key => {
+        // Drawings that read it draw again; then the hooks that name it.
+        this.stateWritten({ plugin: ENGINE_STATE_PLUGIN, key })
+        const now = this.engineValues!.get(key)
+        void teller.changed(key, now.value, now.version)
+      })
+    }
     this.ready = this.start().catch(error => {
       // `start` handles every per-module failure itself; this is the backstop
       // that keeps a bug here from blocking a session's first prompt.
@@ -500,6 +522,8 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     await this.createEngine(this.seats.filter(seat => seat.loaded))
     for (const seat of [...this.seats]) this.admitPluginNounCalls(seat)
     if (this.disposed || !this.seats.some(seat => seat.loaded)) return
+    // The values kept with the conversation come back ahead of `session.start`.
+    if (this.options.keptState && this.options.keptState.length > 0) await this.restoreKept(this.options.keptState)
     await this.sessionStart()
     this.openRoster()
     // A client may have asked for its sites before this runtime came up
@@ -1382,6 +1406,10 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
         }
       }
     }
+    if (call.noun === 'state' && call.method === 'set') {
+      const refused = this.keptRefusal(call)
+      if (refused) return Promise.reject(new TypeError(`$.state.set: ${refused}`))
+    }
     if (call.noun === 'session' && call.method === 'append') {
       const refused = this.rowNameRefusal(call)
       if (refused) return Promise.reject(new TypeError(`$.session.append: ${refused}`))
@@ -1397,6 +1425,70 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     const provided = this.pluginNouns.get(call.noun)
     if (provided) return this.servePluginNoun(call, provided)
     return serveNoun(call, this.dispatcher, this.nounHost, this.options.report)
+  }
+
+  /** Why a `$.state.set`'s `lasts` is refused, or null: it must be written as
+   *  a literal at a call of the module that spells the value's address. */
+  private keptRefusal(call: ModCall): string | null {
+    const options = call.args[2]
+    if (!isRecord(options) || options.lasts === undefined) return null
+    const uses = this.seats.find(seat => seat.key === call.seat)?.uses
+    if (!uses) return null
+    const ref = call.args[0]
+    const named = isRecord(ref) ? (uses.state?.kept ?? []).some(kept => kept.plugin === ref.plugin && kept.key === ref.key) : false
+    return named ? null : `lasts must be written as a literal at a call of this module that spells the value's plugin and key`
+  }
+
+  /** Whether `plugin` may read `address`: its `state.get`, raised as that
+   *  plugin; a hook's `{ deny }` or a failure is a no. */
+  private async mayRead(plugin: string, address: { plugin: string; key: string }): Promise<boolean> {
+    const seat = this.seats.find(s => s.ref.plugin === plugin && s.loaded)
+    if (!seat) return false
+    try {
+      await serveNoun(
+        {
+          plugin,
+          seat: seat.key,
+          noun: 'state',
+          method: 'get',
+          args: [address],
+          context: { origin: { plugin, tier: seat.ref.tier ?? 'user' }, depth: 0 },
+          scope: undefined,
+        },
+        this.dispatcher,
+        this.nounHost,
+        this.options.report,
+      )
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  /** Bring `sets` back, the conversation now holding them. */
+  private restoreKept(sets: readonly ModKeptSet[]): Promise<void> {
+    return restoreKeptSets(
+      {
+        dispatcher: this.dispatcher,
+        store: this.state,
+        report: this.options.report,
+        isLoaded: plugin => this.seats.some(seat => seat.ref.plugin === plugin && seat.loaded),
+      },
+      sets,
+    )
+  }
+
+  /** The kept sets that changed since they last joined the conversation:
+   *  the rows the turn's end appends. */
+  keptStateRows(): ModKeptSet[] {
+    return this.state.takeKeptChanges()
+  }
+
+  /** The conversation was cleared or rewound to `rows`: what it kept there
+   *  comes back, and nothing beyond it is kept. */
+  async keptStateReset(rows: readonly unknown[]): Promise<void> {
+    await this.ready
+    await this.restoreKept(keptSetsOf(rows))
   }
 
   /** Why a `$.session.append`'s row name is refused, or null: it must be the
@@ -1623,6 +1715,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       /* the registry's failure is its own */
     }
     this.unwatchState()
+    this.engineValues?.dispose()
     this.bookings?.clear()
     this.commands.clear()
     for (const plugin of new Set(this.seats.map(seat => seat.ref.plugin))) this.forgetTools(plugin)

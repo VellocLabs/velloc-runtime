@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type * as TS from 'typescript'
-import { compileModModule, loadTypeScript } from '../mods/modCompiler'
+import { MOD_API_SPECIFIER, compileModModule, loadTypeScript } from '../mods/modCompiler'
 import { implementedNouns } from '../mods/modNouns'
 import {
   ENGINE_NOUNS,
@@ -160,6 +160,40 @@ describe('scanModuleUses — calls on $', () => {
     `)
     expect(uses.calls).toEqual(['state.get', 'state.set'])
     expect(uses.state).toEqual({ reads: [{ plugin: 'p', key: 'count' }], writes: [{ plugin: 'p', key: 'count' }] })
+  })
+
+  it('kept: the writes spelling lasts: "transcript" as a literal, through a const reference and update's fourth argument; engine keys by literal', async () => {
+    const uses = await scan(`
+      import { atom, update } from '${MOD_API_SPECIFIER}'
+      const todos = { plugin: 'p', key: 'todos' } as const
+      const count = atom({ plugin: 'p', key: 'count' }, 0)
+      export function register(on) {
+        on('prompt.submit', async ($, e, next) => {
+          await $.state.set(todos, [], { lasts: 'transcript' })
+          await $.state.set({ plugin: 'p', key: 'plain' }, 1, { ifVersion: 0 })
+          await $.state.set({ plugin: 'p', key: 'computed' }, 1, { lasts: e.text })
+          await update($, count, (n) => n + 1, { lasts: 'transcript' })
+          await $.state.get({ plugin: 'engine', key: 'mode' })
+          return next(e)
+        })
+      }
+    `)
+    expect(uses.state).toEqual({
+      reads: [
+        { plugin: 'engine', key: 'mode' },
+        { plugin: 'p', key: 'count' },
+      ],
+      writes: [
+        { plugin: 'p', key: 'computed' },
+        { plugin: 'p', key: 'count' },
+        { plugin: 'p', key: 'plain' },
+        { plugin: 'p', key: 'todos' },
+      ],
+      kept: [
+        { plugin: 'p', key: 'count' },
+        { plugin: 'p', key: 'todos' },
+      ],
+    })
   })
 
   it("$.plugin.name is a value, not a call: never listed", async () => {

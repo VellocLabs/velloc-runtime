@@ -676,6 +676,8 @@ export async function createBrowserRuntime(
   })
 
   let appState = createInitialBrowserAppState()
+  /** Told after each change of `appState` (the slot's engine facts read it). */
+  const appStateWatchers = new Set<() => void>()
   // Seed `enabledFeatures` from user settings BEFORE the command list is assembled (feature-gated
   // skills read it there). Failure is non-fatal: features fall back to their defaults.
   try {
@@ -1046,6 +1048,13 @@ export async function createBrowserRuntime(
     getAppState: () => appState,
     setAppState: (updater: (prev: typeof appState) => typeof appState) => {
       appState = updater(appState)
+      for (const watcher of [...appStateWatchers]) {
+        try {
+          watcher()
+        } catch (error) {
+          console.warn('[nexus] a working-state watcher failed:', error)
+        }
+      }
     },
     fileSnapshotRecorder,
   }
@@ -1251,6 +1260,13 @@ ${teammateAddendum}`
     currentMemory: () => resolvedMemory,
     currentMcpPluginConfigs: () => mcpPluginConfigs,
     currentMcpProviderKeys: () => mcpProviderKeys,
+    conversationRows: () => conversationStore.getRecordedMessages(),
+    watchAppState: watcher => {
+      appStateWatchers.add(watcher)
+      return () => {
+        appStateWatchers.delete(watcher)
+      }
+    },
   })
   const { modIdle, reconcileMods } = modSlot
 

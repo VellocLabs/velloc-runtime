@@ -262,15 +262,16 @@ exports.read = async ($, source) => {
   const held = await $.state.get(addressOf(source));
   return isAtom(source) ? unshape(source, held.value) : held.value;
 };
-exports.update = async ($, target, change) => {
+exports.update = async ($, target, change, options) => {
   if (typeof change !== "function") throw new TypeError("update($, target, fn): fn is a function");
+  const lasts = options !== null && typeof options === "object" ? options.lasts : undefined;
   const address = addressOf(target);
   for (;;) {
     const held = await $.state.get(address);
     const current = isAtom(target) ? unshape(target, held.value) : held.value;
     const next = change(current);
     const stored = isAtom(target) ? shape(target, next) : next;
-    const written = await $.state.set(address, stored, { ifVersion: held.version });
+    const written = await $.state.set(address, stored, lasts === undefined ? { ifVersion: held.version } : { ifVersion: held.version, lasts });
     if (written.isSet) return next;
   }
 };
