@@ -49,6 +49,18 @@ import {
 } from './modRender'
 import { applyPromptEdit, raisePromptEdit, type PromptEdit } from './modPromptEdit'
 import { NAMED_ONLY_SITES, contextMenuPlugins, namesSite, siteTreeProblem } from './modSurfaceSites'
+import type { ModCall } from './ModInstance'
+import {
+  EMPTY_BOX,
+  namesPlugin,
+  rowDataProblem,
+  rowFallbackTree,
+  rowNameParts,
+  rowRequestIdOf,
+  rowTextOf,
+  type UiRenderArgs,
+} from './modPluginSites'
+import { drawPluginSite } from './pluginSiteRender'
 import {
   raisePromptAutocomplete,
   raisePromptChange,
@@ -74,6 +86,9 @@ export abstract class ModUiSurface extends ModEngineEvents {
   /** The ask of each drawing's render still in flight, the latest only. */
   private readonly latestRender = new Map<string, number>()
   private renderAsks = 0
+  /** The trees `$.ui.render` answered while each drawing was made: what the
+   *  drawing does not place is dropped once it settles. */
+  private readonly componentTrees = new Map<string, unknown[]>()
   /** Which drawings read which `$.state` value while drawn, both ways. */
   private readonly readersOf = new Map<string, Set<string>>()
   private readonly readsOf = new Map<string, Set<string>>()
@@ -131,7 +146,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
   /** The `ui.render` sites some loaded hook may draw — "an unhooked site is
    *  never asked for". A matcher naming no component hooks every
    *  site; one naming a site this surface does not draw hooks none. */
-  renderSites(): Array<{ plugin: string; component?: RenderSite; requestId?: string }> {
+  renderSites(): Array<{ plugin: string; component?: string; requestId?: string; site?: string }> {
     if (this.disposed) return []
     return this.dispatcher.matchersFor('ui.render').flatMap(({ plugin, matcher }) => {
       const site = renderMatcherSite(matcher)
@@ -140,8 +155,104 @@ export abstract class ModUiSurface extends ModEngineEvents {
         plugin,
         ...(site.component !== undefined ? { component: site.component } : {}),
         ...(site.requestId !== undefined ? { requestId: site.requestId } : {}),
+        ...(site.sitePlugin !== undefined ? { site: site.sitePlugin } : {}),
       }]
     })
+  }
+
+  /**
+   * `$.ui.render` from a hook drawing `call.scope`'s drawing: the component's
+   * tree, an empty Box where no hook drew. Rejects outside a `ui.render` hook.
+   */
+  async renderComponent(call: ModCall): Promise<RenderElement> {
+    const scope = isRecord(call.scope) && isRecord(call.scope.render) ? call.scope.render : undefined
+    const key = scope && typeof scope.key === 'string' ? scope.key : undefined
+    if (this.disposed || key === undefined) {
+      const error = new Error('$.ui.render is called inside a ui.render hook, while its drawing is made')
+      error.name = 'InvalidStateError'
+      throw error
+    }
+    const args = call.args[0] as UiRenderArgs
+    const viewport = scope && isRecord(scope.viewport) ? (scope.viewport as RenderInput['viewport']) : undefined
+    const { tree } = await drawPluginSite({
+      dispatcher: this.dispatcher,
+      e: {
+        surface: RENDER_SURFACE,
+        plugin: args.plugin,
+        component: args.component,
+        requestId: args.requestId ?? drawingOfKey(key).requestId ?? key,
+        ...(viewport ? { viewport } : {}),
+        props: args.props,
+      },
+      bottom: () => structuredClone(EMPTY_BOX),
+      context: call.context,
+      ...(call.signal ? { signal: call.signal } : {}),
+      scope: call.scope,
+      report: line => this.options.report(line),
+      dropTree: tree => this.dropRefused([{ tree }], new Map()),
+    })
+    // Held until the drawing settles: what its tree does not place is dropped then.
+    const trees = this.componentTrees.get(key) ?? []
+    trees.push(tree)
+    this.componentTrees.set(key, trees)
+    return tree
+  }
+
+  /**
+   * A row a plugin named in its own `$.session.append`, drawn at the address
+   * its name spells: `engine` (its text's first line, dim) where no hook drew.
+   * Never rejects.
+   */
+  async renderRow(
+    input: { uuid: string; name: string; text: string; data?: unknown; viewport?: RenderInput['viewport']; client?: string },
+    signal?: AbortSignal,
+  ): Promise<RenderOutcome> {
+    const parts = rowNameParts(input.name)
+    if (this.disposed || !parts || !this.dispatcher.hasHooksFor('ui.render', namesPlugin)) return { kind: 'engine' }
+    const requestId = rowRequestIdOf(input.uuid)
+    const key = drawingKeyOf(parts.component, requestId, input.client)
+    const ask = ++this.renderAsks
+    this.latestRender.set(key, ask)
+    this.unsubscribeAll(key)
+    const text = rowTextOf(input.text)
+    const hasData = input.data !== undefined && rowDataProblem(input.data) === null
+    let drawn: { tree: RenderElement; isBottom: boolean }
+    try {
+      drawn = await drawPluginSite({
+        dispatcher: this.dispatcher,
+        e: {
+          surface: RENDER_SURFACE,
+          plugin: parts.plugin,
+          component: parts.component,
+          requestId,
+          ...(input.viewport ? { viewport: input.viewport } : {}),
+          props: { text, ...(hasData ? { data: input.data } : {}) },
+        },
+        bottom: () => rowFallbackTree(text),
+        ...(signal ? { signal } : {}),
+        scope: { render: { key, ...(input.viewport ? { viewport: input.viewport } : {}) } },
+        report: line => this.options.report(line),
+        dropTree: tree => this.dropRefused([{ tree }], new Map()),
+      })
+    } catch {
+      if (this.latestRender.get(key) === ask) {
+        this.latestRender.delete(key)
+        this.replaceHandles(key, new Map())
+      }
+      return { kind: 'engine' }
+    }
+    if (this.latestRender.get(key) !== ask) {
+      this.dropRefused([{ tree: drawn.tree }], this.drawings.get(key) ?? new Map())
+      return { kind: 'engine' }
+    }
+    this.latestRender.delete(key)
+    if (drawn.isBottom) {
+      this.replaceHandles(key, new Map())
+      return { kind: 'engine' }
+    }
+    this.replaceHandles(key, handlesIn(drawn.tree))
+    const plugin = drawnBy(drawn.tree)
+    return { kind: 'tree', tree: drawn.tree, ...(plugin !== undefined ? { plugin } : {}) }
   }
 
   /**
@@ -222,7 +333,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
     try {
       result = await this.dispatcher.dispatch('ui.render', e, core, {
         ...(signal ? { signal } : {}),
-        scope: { render: { key } },
+        scope: { render: { key, ...(input.viewport ? { viewport: input.viewport } : {}) } },
         ownerKey: 'plugin',
         ...(NAMED_ONLY_SITES.has(input.component) ? { admits: namesSite(input.component) } : {}),
         accepts: (answer, plugin) => {
@@ -592,7 +703,8 @@ export abstract class ModUiSurface extends ModEngineEvents {
       kind: 'press' | 'input' | 'select'
       plugin: string
       element: string
-      component: RenderSite
+      /** An engine site, or a plugin's own component. */
+      component: string
       requestId: string
       handle: number
       inputKind?: 'change' | 'submit'
@@ -882,6 +994,11 @@ export abstract class ModUiSurface extends ModEngineEvents {
   /** The drawing was drawn again: the handlers it no longer holds are
    *  dropped in their plugins' workers. */
   protected replaceHandles(drawing: string, held: Map<string, Set<number>>): void {
+    const components = this.componentTrees.get(drawing)
+    if (components) {
+      this.componentTrees.delete(drawing)
+      this.dropRefused(components.map(tree => ({ tree })), held)
+    }
     const previous = this.drawings.get(drawing)
     if (previous) {
       for (const [plugin, handles] of previous) {

@@ -16,7 +16,27 @@ export type ModUses = {
   calls: readonly string[]
   env?: { reads: readonly string[]; writes: readonly string[] }
   state?: { reads: readonly ScannedStateName[]; writes: readonly ScannedStateName[] }
+  /** Velloc's own, never on `plugin.register`'s `e.uses` (`declaredUsesOf`):
+   *  the row names its `$.session.append` calls spell, the plugin sites its
+   *  `$.ui.render` calls spell, and which of the two it calls with a name not
+   *  written as a string literal. Absent when it calls neither. */
+  named?: ScannedNames
 }
+
+export type ScannedNames = {
+  appends: readonly string[]
+  renders: ReadonlyArray<{ plugin: string; component: string }>
+  unread: readonly string[]
+}
+
+/** `uses` as the declaration spells it, Velloc's own fields left out. */
+export function declaredUsesOf(uses: ModUses): ModUses {
+  if (uses.named === undefined) return uses
+  const { named: _named, ...declared } = uses
+  return declared
+}
+
+const UNREAD = Symbol('unread')
 
 export const EMPTY_USES: ModUses = Object.freeze({ events: Object.freeze([]), calls: Object.freeze([]) })
 
@@ -133,6 +153,10 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
   const stateWrites: ScannedStateName[] = []
   let sawEnv = false
   let sawState = false
+  const appendNames = new Set<string>()
+  const renderSites = new Map<string, { plugin: string; component: string }>()
+  const unreadNames = new Set<string>()
+  let sawNamed = false
 
   for (const { path, text } of files) {
     let file: TS.SourceFile
@@ -192,6 +216,47 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
         if (name === 'key' && isStringLiteral(property.initializer)) key = property.initializer.text
       }
       return plugin !== undefined && key !== undefined ? { plugin, key } : undefined
+    }
+
+    /** A property of an object literal, by name: its initializer, `UNREAD`
+     *  where a spread or a computed key may supply it, else undefined. */
+    const propertyOf = (node: TS.ObjectLiteralExpression, key: string): TS.Expression | typeof UNREAD | undefined => {
+      let found: TS.Expression | typeof UNREAD | undefined
+      for (const property of node.properties) {
+        if (ts.isSpreadAssignment(property)) {
+          found = UNREAD
+          continue
+        }
+        const name = property.name
+        if (name && ts.isComputedPropertyName(name)) {
+          found = UNREAD
+          continue
+        }
+        const text = name && (ts.isIdentifier(name) || isStringLiteral(name)) ? name.text : undefined
+        if (text !== key) continue
+        found = ts.isPropertyAssignment(property) ? property.initializer : UNREAD
+      }
+      return found
+    }
+    /** `$.session.append`'s `message.name`: the literal, `UNREAD` where one is
+     *  given and not a string literal, undefined where none is written. */
+    const appendNameOf = (args: TS.Node | undefined): string | typeof UNREAD | undefined => {
+      if (!args || !ts.isObjectLiteralExpression(args)) return undefined
+      const message = propertyOf(args, 'message')
+      if (message === UNREAD) return UNREAD
+      if (!message || !ts.isObjectLiteralExpression(message)) return undefined
+      const name = propertyOf(message, 'name')
+      if (name === undefined) return undefined
+      return name !== UNREAD && isStringLiteral(name) ? name.text : UNREAD
+    }
+    /** `$.ui.render`'s `plugin` and `component`, both string literals, or undefined. */
+    const renderSiteOf = (args: TS.Node | undefined): { plugin: string; component: string } | undefined => {
+      if (!args || !ts.isObjectLiteralExpression(args)) return undefined
+      const plugin = propertyOf(args, 'plugin')
+      const component = propertyOf(args, 'component')
+      if (plugin === undefined || plugin === UNREAD || !isStringLiteral(plugin)) return undefined
+      if (component === undefined || component === UNREAD || !isStringLiteral(component)) return undefined
+      return { plugin: plugin.text, component: component.text }
     }
 
     /** `X.noun.method` with `X` meaning `$`, or `alias.method` with `alias`
@@ -335,6 +400,18 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
             const name = node.arguments[0]
             if (isStringLiteral(name)) (named.method === 'get' ? envReads : envWrites).add(name.text)
           }
+          if (named.noun === 'session' && named.method === 'append') {
+            sawNamed = true
+            const spelled = appendNameOf(node.arguments[0])
+            if (spelled === UNREAD) unreadNames.add('session.append')
+            else if (spelled !== undefined) appendNames.add(spelled)
+          }
+          if (named.noun === 'ui' && named.method === 'render') {
+            sawNamed = true
+            const site = renderSiteOf(node.arguments[0])
+            if (site) renderSites.set(`${site.plugin}.${site.component}`, site)
+            else unreadNames.add('ui.render')
+          }
           if (named.noun === 'state' && (named.method === 'get' || named.method === 'set')) {
             sawState = true
             const address = stateNameOf(node.arguments[0])
@@ -352,7 +429,30 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
     calls: sortedUnique(calls),
     ...(sawEnv ? { env: { reads: sortedUnique(envReads), writes: sortedUnique(envWrites) } } : {}),
     ...(sawState ? { state: { reads: uniqueStateNames(stateReads), writes: uniqueStateNames(stateWrites) } } : {}),
+    ...(sawNamed
+      ? {
+          named: {
+            appends: sortedUnique(appendNames),
+            renders: [...renderSites.keys()].sort().map(key => renderSites.get(key)!),
+            unread: sortedUnique(unreadNames),
+          },
+        }
+      : {}),
   }
+}
+
+/** Why a module is refused for the names it does not spell (F-25), or null:
+ *  a row name or a plugin site must be written as a string literal at the call. */
+export function unreadNamesProblem(uses: ModUses): string | null {
+  const unread = uses.named?.unread ?? []
+  if (unread.length === 0) return null
+  return unread
+    .map(call =>
+      call === 'session.append'
+        ? '$.session.append gives message.name that is not written as a string literal'
+        : '$.ui.render gives plugin or component that is not written as a string literal',
+    )
+    .join('; ')
 }
 
 /**

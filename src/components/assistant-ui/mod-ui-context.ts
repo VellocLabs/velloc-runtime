@@ -69,7 +69,7 @@ export type ModUiSeatPlaces = 'all' | readonly { plugin: string; id: string }[]
 
 /** A `ui.render` site some loaded hook may draw; the client asks for hooked
  *  sites alone ("an unhooked site is never asked for"). */
-export type ModUiHookedSite = { plugin: string; component?: string; requestId?: string }
+export type ModUiHookedSite = { plugin: string; component?: string; requestId?: string; site?: string }
 
 export type ModUiRenderSite =
   | 'Pane'
@@ -114,7 +114,8 @@ export type ModUiInputRequest = {
   kind: 'press' | 'input' | 'select'
   plugin: string
   element: string
-  component: ModUiRenderSite
+  /** An engine site, or a plugin's own component. */
+  component: ModUiRenderSite | string
   requestId: string
   handle: number
   inputKind?: 'change' | 'submit'
@@ -230,6 +231,15 @@ export type ModUiContextValue = {
     /** A `Pane` only: whose pane it is. */
     plugin?: string
   }) => Promise<ModUiRenderResult>
+  /** Ask the session's mods to draw a row a plugin named in its own
+   *  `$.session.append`. Absent where the connection cannot. */
+  renderRow?: (input: {
+    uuid: string
+    name: string
+    text: string
+    data?: unknown
+    viewport?: ModUiViewport
+  }) => Promise<ModUiRenderResult>
   /** A press, a typing or a pick on an element a mod drew. */
   uiInput?: (input: ModUiInputRequest) => Promise<{ ok: boolean }>
   /** A click on the bare backdrop of a scene, from its left and top edge (0)
@@ -306,6 +316,15 @@ export function isSiteHooked(hooked: readonly ModUiHookedSite[], component: ModU
     site =>
       (site.component === component || (site.component === undefined && !NAMED_ONLY_SITES.has(component))) &&
       (site.requestId === undefined || site.requestId === requestId),
+  )
+}
+
+/** Whether some loaded hook names `plugin` and may draw its `component`: a
+ *  plugin's own site is heard only by a matcher naming the plugin. */
+export function isPluginSiteHooked(hooked: readonly ModUiHookedSite[], plugin: string, component: string): boolean {
+  return hooked.some(
+    site =>
+      (site.site === plugin || site.site === '*') && (site.component === undefined || site.component === component),
   )
 }
 

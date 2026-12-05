@@ -5,6 +5,8 @@
  * moved only; thinking, tool_use and `tool_use_id` are put back. Pure.
  */
 
+import { rowDataProblem } from './modPluginSites'
+
 export type SessionAppendDoor =
   | 'prompt'
   | 'command'
@@ -39,6 +41,8 @@ export type SessionAppendMessage = {
   role?: 'user' | 'assistant'
   isMeta?: true
   content: ApiContentBlock[]
+  /** A row a plugin named in its own append (F-25): its plain data. */
+  data?: unknown
 }
 
 export type SessionAppendInput = {
@@ -123,6 +127,16 @@ export type DescribedRow = {
  * row of its own.
  */
 export function describeAppendRow(row: StoredRow, agentId?: string): SessionAppendInput | null {
+  const described = describeRow(row, agentId)
+  if (!described || typeof row.modName !== 'string') return described
+  // A row a plugin named: the name it gave, and its data beside.
+  return {
+    ...described,
+    message: { ...described.message, name: row.modName, ...(row.modData !== undefined ? { data: row.modData } : {}) },
+  }
+}
+
+function describeRow(row: StoredRow, agentId?: string): SessionAppendInput | null {
   if (typeof row.uuid !== 'string' || row.uuid === '') return null
   const ride = agentId !== undefined ? { agentId } : {}
   switch (row.type) {
@@ -314,9 +328,11 @@ export function applyAppendRewrite(
     sources[next.length] = index
     next.push(before[index]!)
   }
+  const dataRewrite = rowDataRewriteOf(row, (returned as { message: Record<string, unknown> }).message)
+  if ('refused' in dataRewrite) return dataRewrite
   // Relayed unchanged: the row as made, the same object.
-  if (JSON.stringify(next) === JSON.stringify(before)) return { row }
-  return { row: writeBlocks(row, before, next, sources) }
+  if (JSON.stringify(next) === JSON.stringify(before)) return dataRewrite.row ? { row: dataRewrite.row } : { row }
+  return { row: writeBlocks(dataRewrite.row ?? row, before, next, sources) }
 }
 
 /** The stored row with its content replaced by `blocks` — in Velloc's part
@@ -395,4 +411,19 @@ function writeBlocks(
     }
   }
   return rewritten
+}
+
+/** A named row's `data` as the hook handed it on: rewritten within the
+ *  bounds, or left out (the row goes on without it). `row` absent: unchanged. */
+function rowDataRewriteOf(row: StoredRow, message: Record<string, unknown>): { row?: StoredRow } | { refused: string } {
+  if (typeof row.modName !== 'string') return {}
+  if (!('data' in message) || message.data === undefined) {
+    if (row.modData === undefined) return {}
+    const { modData: _dropped, ...rest } = row
+    return { row: rest as StoredRow }
+  }
+  if (JSON.stringify(message.data) === JSON.stringify(row.modData)) return {}
+  const problem = rowDataProblem(message.data)
+  if (problem) return { refused: problem }
+  return { row: { ...row, modData: message.data } }
 }

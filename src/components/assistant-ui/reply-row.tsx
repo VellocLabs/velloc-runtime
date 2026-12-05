@@ -19,6 +19,8 @@ import {
 import { ChapterMarkBadge } from "./chapter-marks";
 import { REASONING_ONLY_ROW_KEY } from "@/browser/webview/showReasoning";
 import { ModCommandOutputSite, type ModCommandOutputProps } from "./mod-render";
+import { ModNamedRowSite } from "./mod-named-row";
+import { NAMED_ROW_KEY } from "@/browser/webview/assistantUiAdapterMessage";
 import { useT } from "@/browser/webview/i18n";
 import {
   MessageCopyButton,
@@ -65,6 +67,12 @@ export const ReplyRow: FC = () => {
   const commandText = useAssistantState((s) =>
     commandName === null ? "" : userMessagePlainText(s.message.content),
   );
+  // A row a plugin named in its own `$.session.append`: drawn at its address (F-25).
+  const namedRow = useAssistantState((s) => {
+    const value = (s.message.metadata.custom as Record<string, unknown> | undefined)?.[NAMED_ROW_KEY];
+    return value && typeof value === "object" ? (value as { name?: unknown; data?: unknown }) : null;
+  });
+  const namedText = useAssistantState((s) => (namedRow === null ? "" : userMessagePlainText(s.message.content)));
   const commandProps = useMemo<ModCommandOutputProps | null>(
     () =>
       commandName === null
@@ -109,7 +117,9 @@ export const ReplyRow: FC = () => {
               Read here because this component is inside the assistant-ui
               provider; the card is not, wherever it is used standalone.
               A command's output row may be drawn by a mod's hook. */}
-          {commandProps ? (
+          {namedRow && typeof namedRow.name === "string" ? (
+            <ModNamedRowSite uuid={messageId} name={namedRow.name} text={namedText} data={namedRow.data} />
+          ) : commandProps ? (
             <ModCommandOutputSite requestId={messageId} props={commandProps} drawEngine={messageBody} />
           ) : (
             messageBody()

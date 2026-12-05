@@ -68,7 +68,7 @@ export type ModUiPane = {
 
 /** A `ui.render` site some loaded hook may draw: the component it names
  *  and, for a Pane, the id — so the client asks for what is hooked alone. */
-export type ModUiHookedSite = { plugin: string; component?: string; requestId?: string }
+export type ModUiHookedSite = { plugin: string; component?: string; requestId?: string; site?: string }
 
 /** What a `turn.complete` hook answered beneath the answer: "a text
  *  other than a main-loop answer's is shown beneath it". Cleared when the

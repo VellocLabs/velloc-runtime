@@ -531,10 +531,14 @@ function conversationHost(parts: HostParts): ModConversationHost {
       const refused = appendRefusal(args.message)
       if (refused !== null) throw new TypeError(`$.session.append: ${refused}`)
       const texts = args.message.content.map(block => String(block.text))
-      const row: Message =
-        args.message.type === 'system'
-          ? makeNoticeRow(ledger.config.runtimeConfig, texts[0]!)
+      const { name, data } = args.message
+      // A named row with no block joins at once, as a notice with no text.
+      const made: Message =
+        args.message.type === 'system' || texts.length === 0
+          ? makeNoticeRow(ledger.config.runtimeConfig, texts[0] ?? '')
           : createGeneratedUserMessage(texts.map(text => ({ type: 'text' as const, text })), { isMeta: true })
+      const row: Message =
+        name !== undefined ? { ...made, modName: name, ...(data !== undefined ? { modData: data } : {}) } : made
       const mods = ledger.config.mods
       const outcome = mods?.appendNote ? await mods.appendNote(row as unknown as StoredRow, raise) : { row: row as unknown as StoredRow }
       if ('deny' in outcome) return { deny: outcome.deny }

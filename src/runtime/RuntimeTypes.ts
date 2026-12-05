@@ -326,6 +326,13 @@ export type UserRow = Message & {
    * the frame. Never reaches the model as a field.
    */
   pluginPrompt?: { plugin: string; asUser?: true }
+  /**
+   * The row name a plugin gave its own `$.session.append` (`<plugin>.<component>`,
+   * F-25) and the plain data beside it: the page draws the row at the
+   * plugin's address. Never reaches the model as a field.
+   */
+  modName?: string
+  modData?: unknown
 }
 
 /**
@@ -433,6 +440,13 @@ export type NoticeRow = Message & {
    * `/command` produced. Never reaches the model as a field.
    */
   slashCommand?: { name: string; args: string }
+  /**
+   * The row name a plugin gave its own `$.session.append` (`<plugin>.<component>`,
+   * F-25) and the plain data beside it: the page draws the row at the
+   * plugin's address. Never reaches the model as a field.
+   */
+  modName?: string
+  modData?: unknown
   /**
    * Structured retry information for provider connectivity retries. Present
    * when subtype is 'api_error' and a retry is scheduled. UI uses these fields

@@ -155,6 +155,9 @@ export function convertTranscriptMessage(
       // `isMeta` user messages are internal context for the model, never user-authored chat:
       // hidden here, still sent in the API payload. After the interrupt check on purpose.
       if (userMessage.isMeta) {
+        // A row a plugin named in its own append: drawn at the plugin's address.
+        const named = namedRowThreadMessage(userMessage, extractPlainUserText(userMessage) ?? '')
+        if (named) return named
         // EXCEPT a skill invocation: it renders as a Skill card (name + "View
         // skill" → right-panel Skill tab), the way a tool call would. A
         // model-invoked one is already the `Skill` tool call's card (the body
@@ -332,6 +335,11 @@ export function convertTranscriptMessage(
       // TranscriptDivider, same pattern as compact_boundary.
       if ((message as { subtype?: unknown }).subtype === 'memory_saved') {
         return memorySavedThreadMessage(message)
+      }
+
+      if (typeof (message as { modName?: unknown }).modName === 'string') {
+        const text = (message as { message?: unknown }).message
+        return namedRowThreadMessage(message, typeof text === 'string' ? text : '')
       }
 
       const systemText = formatSystemMessage(message, t)
@@ -522,6 +530,28 @@ function displayedUserContent(userMessage: {
     done = true
     return { ...part, text: withoutPluginPromptFrame(text.text, stamp.plugin) }
   }) as typeof content
+}
+
+/** The metadata key of a named row: `{ name, data? }` (`modName` / `modData`). */
+export const NAMED_ROW_KEY = 'namedRow'
+
+/** A row a plugin named in its own `$.session.append` (F-25): its text, with
+ *  its name and data for the page to draw it at the plugin's address. Null
+ *  for a row with no name or no text, which draws nothing. */
+function namedRowThreadMessage(row: Message, text: string): ThreadMessageLike | null {
+  const name = (row as { modName?: unknown }).modName
+  const data = (row as { modData?: unknown }).modData
+  if (typeof name !== 'string' || text === '' || typeof row.uuid !== 'string') return null
+  return {
+    id: row.uuid,
+    createdAt: asDate(row.timestamp),
+    role: 'assistant',
+    content: text,
+    status: { type: 'complete', reason: 'stop' },
+    metadata: {
+      custom: { sourceType: 'system', [NAMED_ROW_KEY]: { name, ...(data !== undefined ? { data } : {}) } },
+    },
+  }
 }
 
 /** A slash command's output row's stamp (`NoticeRow.slashCommand`), as

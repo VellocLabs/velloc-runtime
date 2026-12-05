@@ -242,7 +242,7 @@ export function textStyle(props: Record<string, unknown> = {}): React.CSSPropert
   return style;
 }
 
-type SiteRef = { component: ModUiRenderSite; requestId: string; plugin?: string };
+type SiteRef = { component: ModUiRenderSite | string; requestId: string; plugin?: string };
 
 /**
  * A Button's words. A terminal surface answers a Button that carries an

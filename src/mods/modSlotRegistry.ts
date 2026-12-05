@@ -115,12 +115,18 @@ export type ModSlotDrawing = {
     },
     signal?: AbortSignal,
   ): Promise<RenderOutcome>
+  /** A row a plugin named in its own `$.session.append`, drawn at its address. */
+  renderRow(
+    input: { uuid: string; name: string; text: string; data?: unknown; viewport?: RenderInput['viewport']; client?: string },
+    signal?: AbortSignal,
+  ): Promise<RenderOutcome>
   uiInput(
     input: {
       kind: 'press' | 'input' | 'select'
       plugin: string
       element: string
-      component: RenderSite
+      /** An engine site, or a plugin's own component. */
+      component: string
       requestId: string
       handle: number
       inputKind?: 'change' | 'submit'
