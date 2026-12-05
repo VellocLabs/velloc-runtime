@@ -176,7 +176,6 @@ export function readRegistrations(ts: typeof TS, files: ReadonlyArray<{ path: st
   return out
 }
 
-/** The one recognised `engine.create` shape, else `other`. */
 /** The methods of a noun's object literal written `async *`. */
 function streamingMethodsOf(ts: typeof TS, value: TS.Node | undefined): string[] {
   if (!value || !ts.isObjectLiteralExpression(value)) return []
@@ -190,6 +189,7 @@ function streamingMethodsOf(ts: typeof TS, value: TS.Node | undefined): string[]
   return methods
 }
 
+/** The one recognised `engine.create` shape, else `other`. */
 function engineStepShape(
   ts: typeof TS,
   hook: TS.SignatureDeclaration,

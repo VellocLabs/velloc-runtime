@@ -11,6 +11,7 @@ import {
   MODEL_STREAM_SHAPE,
   httpStreamCore,
   httpStreamInput,
+  keepingBodies,
   modelStreamCore,
   serveHeardStream,
   type HeardStreamShape,
@@ -1663,13 +1664,17 @@ export function serveNounStream(
   }
   const heard = method.heard
   if (heard) {
+    const kept = heard.keepsBodies && session.http ? keepingBodies(session.http) : undefined
+    // The heard event's core reads through `kept`; everything else is the session's.
+    const host: ModNounHost = kept ? Object.create(session, { http: { value: kept.http } }) : session
     return serveHeardStream({
       e,
       shape: heard,
-      hooked: dispatcher.hasHooksFor(`${heard.heardAs.noun}.${heard.heardAs.method}`),
+      hooked: () => dispatcher.hasHooksFor(`${heard.heardAs.noun}.${heard.heardAs.method}`),
       ...(call.signal ? { signal: call.signal } : {}),
       viaEvent: (args, signal) =>
-        serveNoun({ ...call, noun: heard.heardAs.noun, method: heard.heardAs.method, args, signal }, dispatcher, session, report),
+        serveNoun({ ...call, noun: heard.heardAs.noun, method: heard.heardAs.method, args, signal }, dispatcher, host, report),
+      ...(kept ? { rawBody: kept.rawBody } : {}),
       core: signal =>
         method.run(e, { call: { ...call, signal }, session, report, dispatcher, caller: call.context }) as AsyncIterator<unknown, unknown>,
     })

@@ -368,6 +368,33 @@ describe('$.http.stream', () => {
     const heardLine = second.reports.find(r => r.startsWith('reader: {'))!
     expect(JSON.parse(heardLine.slice('reader: '.length))).toEqual({ pieces: 1, count: 1, total: big.length, text: '', status: 200 })
   })
+
+  it('heard as http.fetch, a bytes stream still sends the bytes that came, not their text re-encoded', async () => {
+    const binary = fakeHttp(new Uint8Array([0, 255, 1, 0x80]))
+    const { runtime, reports } = world(
+      {
+        'guard/hooks/register.js': `
+          export function register(on) {
+            on('http.fetch', async ($, e, next) => next(e))
+          }
+        `,
+        'reader/hooks/register.js': `
+          export function register(on) {
+            on('prompt.submit', async ($, e, next) => {
+              const pieces = []
+              for await (const piece of $.http.stream('https://example.com/', undefined, { as: 'bytes' })) pieces.push(piece.base64)
+              await $.ui.log(pieces.join(','))
+              return next(e)
+            })
+          }
+        `,
+      },
+      { host: { http: binary.http } },
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    expect(reports).toContain('reader: AP8BgA==')
+  })
 })
 
 describe('$.model.stream', () => {

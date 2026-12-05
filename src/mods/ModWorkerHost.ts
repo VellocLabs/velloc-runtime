@@ -214,7 +214,10 @@ export function installModWorkerHost(
   let nounStreams = new Map<string, ReadonlySet<string>>()
   /** The streams this module's own `async *` noun methods serve, by the id
    *  the runtime opened each under. */
-  const servedStreams = new Map<string, { generator: AsyncIterator<unknown, unknown>; controller: AbortController }>()
+  const servedStreams = new Map<
+    string,
+    { generator: AsyncIterator<unknown, unknown>; controller: AbortController; pulling?: string }
+  >()
   /** The noun tables of the `$.script.run` calls in flight, by the run-scoped
    *  noun each is served under (`scriptNounKey`); dropped when the call settles. */
   const scriptTables = new Map<string, Record<string, (...args: unknown[]) => unknown>>()
@@ -1094,9 +1097,11 @@ export function installModWorkerHost(
       servedStreams.set(msg.streamId, open)
     }
     const current = open
+    current.pulling = msg.serveId
     try {
       const step = await current.generator.next()
       if (servedStreams.get(msg.streamId) !== current) return
+      current.pulling = undefined
       if (step.done === true) servedStreams.delete(msg.streamId)
       try {
         post({ type: 'mod.served', serveId: msg.serveId, ok: true, value: { done: step.done === true, value: step.value } })
@@ -1118,6 +1123,14 @@ export function installModWorkerHost(
     if (!open) return
     servedStreams.delete(streamId)
     open.controller.abort()
+    // A pull in flight ends with the stream rather than waiting out its bound.
+    if (open.pulling !== undefined) {
+      try {
+        post({ type: 'mod.served', serveId: open.pulling, ok: true, value: { done: true, value: undefined } })
+      } catch {
+        /* port gone */
+      }
+    }
     void Promise.resolve()
       .then(() => open.generator.return?.(undefined))
       .catch(() => undefined)

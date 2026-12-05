@@ -291,6 +291,24 @@ describe('validateModFolder — the source as the loader reads it', () => {
     expect(codes(report, 'refused')).toEqual(['matcher'])
   })
 
+  it('engine.create lists the methods it adds written async * as streams', async () => {
+    const report = await validate(
+      plugin(
+        [
+          'export function register(on) {',
+          "  on('engine.create', async ($, e, next) => {",
+          '    const built = await next(e)',
+          "    return { ...built, ticker: { async *count(e, { signal }) { yield 1 }, once: async () => 'x', 'tick': async function* () {} } }",
+          '  })',
+          '}',
+        ].join('
+'),
+      ),
+    )
+    expect(report.ok).toBe(true)
+    expect(report.modules[0]!.engineCreate).toEqual([{ file: `${ROOT}/hooks/index.ts`, line: 2, form: 'built', adds: ['ticker'], streams: ['ticker.count', 'ticker.tick'] }])
+  })
+
   it('an engine.create step that passes next(e) through adds nothing and passes', async () => {
     const report = await validate(plugin("export function register(on) { on('engine.create', async ($, e, next) => next(e)) }"))
     expect(report.ok).toBe(true)

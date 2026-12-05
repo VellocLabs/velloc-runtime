@@ -48,10 +48,10 @@ export type ModModelForkResult = ModModelCompleteResult | { isAnswered: false; r
 
 export type ModModelClassifyOptions = { model?: string }
 
-/** What `$.model` needs of the session. */
 /** One piece of a streamed completion. */
 export type ModModelStreamPiece = { text: string }
 
+/** What `$.model` needs of the session. */
 export type ModModelHost = {
   complete(request: ModModelCompleteRequest, options: { signal?: AbortSignal }): Promise<ModModelCompleteResult>
   /** `complete` as a stream: the reply's text in pieces, then the result

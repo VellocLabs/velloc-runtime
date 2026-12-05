@@ -45,7 +45,31 @@ export function streamWithResult(run: () => AsyncGenerator<unknown, unknown, und
 export type HeardStreamShape = {
   heardAs: { noun: string; method: string }
   heardArgs(e: unknown): unknown[]
-  fromAnswer(answer: unknown, e: unknown): { pieces: unknown[]; result: unknown }
+  /** `rawBody`: the bytes behind a text the event's core fetched, when that
+   *  text came back unchanged. */
+  fromAnswer(answer: unknown, e: unknown, rawBody?: (text: string) => Uint8Array | undefined): { pieces: unknown[]; result: unknown }
+  /** The event's core fetches a body whose bytes the pieces need. */
+  keepsBodies?: true
+}
+
+/** `http` with the last body its `fetch` read kept as bytes, so a heard
+ *  `as: "bytes"` stream sends the bytes that came, not their text re-encoded. */
+export function keepingBodies(http: ModHttpHost): { http: ModHttpHost; rawBody(text: string): Uint8Array | undefined } {
+  const fetchBytes = http.fetchBytes
+  if (!fetchBytes) return { http, rawBody: () => undefined }
+  let kept: { text: string; body: Uint8Array } | undefined
+  return {
+    http: {
+      fetchBytes: (input, options) => fetchBytes.call(http, input, options),
+      fetch: async (input, options) => {
+        const { body, ...rest } = await fetchBytes.call(http, input, options)
+        const text = new TextDecoder('utf-8').decode(body)
+        kept = { text, body }
+        return { ...rest, text }
+      },
+    },
+    rawBody: text => (kept !== undefined && kept.text === text ? kept.body : undefined),
+  }
 }
 
 /**
@@ -56,10 +80,12 @@ export type HeardStreamShape = {
 export function serveHeardStream(params: {
   e: unknown
   shape: HeardStreamShape
-  hooked: boolean
+  /** Asked at the first pull: whether a hook would hear the plain event. */
+  hooked: () => boolean
   signal?: AbortSignal
   viaEvent: (args: unknown[], signal: AbortSignal) => Promise<unknown>
   core: (signal: AbortSignal) => AsyncIterator<unknown, unknown>
+  rawBody?: (text: string) => Uint8Array | undefined
 }): DispatchedStream<unknown, unknown> {
   const { e, shape } = params
   return streamWithResult(async function* () {
@@ -68,9 +94,9 @@ export function serveHeardStream(params: {
     if (params.signal?.aborted) controller.abort()
     else params.signal?.addEventListener('abort', onAbort, { once: true })
     try {
-      if (params.hooked) {
+      if (params.hooked()) {
         const answer = await params.viaEvent(shape.heardArgs(e), controller.signal)
-        const { pieces, result } = shape.fromAnswer(answer, e)
+        const { pieces, result } = shape.fromAnswer(answer, e, params.rawBody)
         for (const piece of pieces) yield piece
         return result
       }
@@ -140,15 +166,14 @@ export const HTTP_STREAM_SHAPE: HeardStreamShape = {
     const { url, init } = e as ModHttpStreamInput
     return init === undefined ? [url] : [url, init]
   },
-  fromAnswer: (answer, e) => {
+  fromAnswer: (answer, e, rawBody) => {
     const response = answer as ModHttpResponse
     const { as } = e as ModHttpStreamInput
-    const pieces =
-      response.text === ''
-        ? []
-        : [as === 'bytes' ? { base64: toBase64(new TextEncoder().encode(response.text)) } : { text: response.text }]
+    const bytes = (): Uint8Array => rawBody?.(response.text) ?? new TextEncoder().encode(response.text)
+    const pieces = response.text === '' ? [] : [as === 'bytes' ? { base64: toBase64(bytes()) } : { text: response.text }]
     return { pieces, result: { ...response, text: '' } }
   },
+  keepsBodies: true,
 }
 
 /** `$.http.stream`'s core: the body fetched under fetch's rules, in pieces of
