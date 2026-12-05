@@ -394,7 +394,7 @@ describe('ModRuntime — $', () => {
     // `$.ui.ask` raises no `ui.ask` event: the ask is raised as a `tool.call`
     // of AskUserQuestion instead (modUi.ts). `$.prompt.media` is the engine's
     // own read, with no event (modManagedReads.ts).
-    const NOT_RAISED = ['ui.ask', 'prompt.media']
+    const NOT_RAISED = ['ui.ask', 'prompt.media', 'model.stream', 'http.stream']
     for (const noun of implementedNouns()) {
       if (NOT_RAISED.includes(noun)) expect(RAISED_EVENTS, noun).not.toContain(noun)
       else expect(RAISED_EVENTS, noun).toContain(noun)
@@ -429,11 +429,13 @@ describe('ModRuntime — $', () => {
       'fs.stat',
       'fs.write',
       'http.fetch',
+      'http.stream',
       'mcp.call',
       'mcp.connect',
       'model.classify',
       'model.complete',
       'model.fork',
+      'model.stream',
       'process.hookEnv',
       'process.run',
       'process.spawn',

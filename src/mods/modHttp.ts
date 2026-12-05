@@ -43,7 +43,12 @@ export type ModHttpFetchInput = { url: string; init?: ModHttpInit }
 /** What `$.http` needs of the session. */
 export type ModHttpHost = {
   fetch(input: ModHttpFetchInput, options: { signal?: AbortSignal }): Promise<ModHttpResponse>
+  /** `fetch` under the same rules, its body as the bytes that came. */
+  fetchBytes?(input: ModHttpFetchInput, options: { signal?: AbortSignal }): Promise<ModHttpBytesResponse>
 }
+
+/** A response with its body as bytes. */
+export type ModHttpBytesResponse = Omit<ModHttpResponse, 'text'> & { body: Uint8Array }
 
 /** The bridge route `$.http.fetch` goes over. */
 export type ModHttpRequest = (request: BridgeHttpRequestPayload, options: { signal?: AbortSignal }) => Promise<BridgeHttpGetResult>
@@ -172,14 +177,19 @@ const CREDENTIAL_HEADERS = new Set(['authorization', 'cookie', 'proxy-authorizat
 /** The bridge's answer as `HttpResponse`: the body read as UTF-8 text, the
  *  header names lower-cased. */
 export function httpResponseOf(result: BridgeHttpGetResult): ModHttpResponse {
+  const { body, ...rest } = httpBytesResponseOf(result)
+  return { ...rest, text: new TextDecoder('utf-8').decode(body) }
+}
+
+/** The bridge's answer with its body as bytes, the header names lower-cased. */
+export function httpBytesResponseOf(result: BridgeHttpGetResult): ModHttpBytesResponse {
   const headers: Record<string, string> = {}
   for (const [name, value] of Object.entries(result.headers ?? {})) headers[name.toLowerCase()] = String(value)
-  const body = result.body instanceof Uint8Array ? result.body : new Uint8Array(0)
   return {
     status: result.status,
     ok: result.status >= 200 && result.status <= 299,
     headers,
-    text: new TextDecoder('utf-8').decode(body),
+    body: result.body instanceof Uint8Array ? result.body : new Uint8Array(0),
   }
 }
 
@@ -207,89 +217,97 @@ export function hostModHttp(options: {
   request: ModHttpRequest
   denyRules: () => RulesByOrigin | undefined
 }): ModHttpHost {
-  return {
-    async fetch(input, { signal }) {
-      const { url, init } = input
-      if (init?.auth !== undefined) {
-        throw named('NotSupportedError', '$.http.fetch: init.auth is not supported: this engine has no $.session.authorize')
-      }
-      if (init?.socketPath !== undefined) {
-        throw named('NotSupportedError', '$.http.fetch: init.socketPath is not supported: no Unix sockets from the browser')
-      }
-      const denyRules = options.denyRules()
-      const refusal = (target: string): Error | undefined => {
-        const rule = webFetchDenyRule(denyRules, target)
-        return rule === undefined ? undefined : named('NotAllowedError', `$.http.fetch: ${target} is refused by the deny rule ${rule}`)
-      }
-      const refused = refusal(url)
-      if (refused) throw refused
-      if (signal?.aborted) throw abortError()
-      // Security: redirects are followed here, one hop at a time, so the deny
-      // rules judge every URL reached, not only the first (the egress policy
-      // still judges each address in C++).
-      const follow = async (): Promise<ModHttpResponse> => {
-        let current = url
-        let method = (init?.method ?? 'GET').toUpperCase()
-        let body = init?.body
-        let headers = init?.headers
-        for (let hops = 0; ; hops++) {
-          const request: BridgeHttpRequestPayload = {
-            url: current,
-            method,
-            ...(headers ? { headers } : {}),
-            ...(body !== undefined
-              ? { body: typeof body === 'string' ? new TextEncoder().encode(body) : fromBase64(body.base64, '$.http.fetch: init.body.base64', HTTP_MAX_BODY_BYTES) }
-              : {}),
-            followRedirects: false,
-            maxResponseBytes: HTTP_MAX_RESPONSE_BYTES,
-          }
-          let result: BridgeHttpGetResult
-          try {
-            result = await options.request(request, signal ? { signal } : {})
-          } catch (error) {
-            throw bridgeError(error, current)
-          }
-          const location = REDIRECT_STATUSES.has(result.status) ? headerOf(result.headers, 'location') : undefined
-          if (location === undefined) return httpResponseOf(result)
-          if (hops >= HTTP_MAX_REDIRECTS) {
-            throw new Error(`$.http.fetch: more than ${HTTP_MAX_REDIRECTS} redirects from ${url}`)
-          }
-          const target = new URL(location, current)
-          if (target.protocol !== 'http:' && target.protocol !== 'https:') {
-            throw new TypeError(`$.http.fetch: ${current} redirected to ${target.protocol}, not http or https`)
-          }
-          const hopRefused = refusal(target.toString())
-          if (hopRefused) throw hopRefused
-          // As a browser does: 303, and 301/302 after a POST, go on as a GET.
-          const toGet = result.status === 303 ? method !== 'HEAD' : (result.status === 301 || result.status === 302) && method === 'POST'
-          if (toGet) {
-            method = 'GET'
-            body = undefined
-          }
-          if (headers && target.origin !== new URL(current).origin) {
-            headers = Object.fromEntries(Object.entries(headers).filter(([name]) => !CREDENTIAL_HEADERS.has(name.toLowerCase())))
-          }
-          current = target.toString()
+  const fetchBytes = async (
+    input: ModHttpFetchInput,
+    { signal }: { signal?: AbortSignal },
+  ): Promise<ModHttpBytesResponse> => {
+    const { url, init } = input
+    if (init?.auth !== undefined) {
+      throw named('NotSupportedError', '$.http.fetch: init.auth is not supported: this engine has no $.session.authorize')
+    }
+    if (init?.socketPath !== undefined) {
+      throw named('NotSupportedError', '$.http.fetch: init.socketPath is not supported: no Unix sockets from the browser')
+    }
+    const denyRules = options.denyRules()
+    const refusal = (target: string): Error | undefined => {
+      const rule = webFetchDenyRule(denyRules, target)
+      return rule === undefined ? undefined : named('NotAllowedError', `$.http.fetch: ${target} is refused by the deny rule ${rule}`)
+    }
+    const refused = refusal(url)
+    if (refused) throw refused
+    if (signal?.aborted) throw abortError()
+    // Security: redirects are followed here, one hop at a time, so the deny
+    // rules judge every URL reached, not only the first (the egress policy
+    // still judges each address in C++).
+    const follow = async (): Promise<ModHttpBytesResponse> => {
+      let current = url
+      let method = (init?.method ?? 'GET').toUpperCase()
+      let body = init?.body
+      let headers = init?.headers
+      for (let hops = 0; ; hops++) {
+        const request: BridgeHttpRequestPayload = {
+          url: current,
+          method,
+          ...(headers ? { headers } : {}),
+          ...(body !== undefined
+            ? { body: typeof body === 'string' ? new TextEncoder().encode(body) : fromBase64(body.base64, '$.http.fetch: init.body.base64', HTTP_MAX_BODY_BYTES) }
+            : {}),
+          followRedirects: false,
+          maxResponseBytes: HTTP_MAX_RESPONSE_BYTES,
         }
+        let result: BridgeHttpGetResult
+        try {
+          result = await options.request(request, signal ? { signal } : {})
+        } catch (error) {
+          throw bridgeError(error, current)
+        }
+        const location = REDIRECT_STATUSES.has(result.status) ? headerOf(result.headers, 'location') : undefined
+        if (location === undefined) return httpBytesResponseOf(result)
+        if (hops >= HTTP_MAX_REDIRECTS) {
+          throw new Error(`$.http.fetch: more than ${HTTP_MAX_REDIRECTS} redirects from ${url}`)
+        }
+        const target = new URL(location, current)
+        if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+          throw new TypeError(`$.http.fetch: ${current} redirected to ${target.protocol}, not http or https`)
+        }
+        const hopRefused = refusal(target.toString())
+        if (hopRefused) throw hopRefused
+        // As a browser does: 303, and 301/302 after a POST, go on as a GET.
+        const toGet = result.status === 303 ? method !== 'HEAD' : (result.status === 301 || result.status === 302) && method === 'POST'
+        if (toGet) {
+          method = 'GET'
+          body = undefined
+        }
+        if (headers && target.origin !== new URL(current).origin) {
+          headers = Object.fromEntries(Object.entries(headers).filter(([name]) => !CREDENTIAL_HEADERS.has(name.toLowerCase())))
+        }
+        current = target.toString()
       }
-      // A bridge call cannot be torn down once sent: an abort releases the
-      // caller, and the loader runs out on its own.
-      const sent = follow()
-      if (!signal) return sent
-      return new Promise<ModHttpResponse>((resolve, reject) => {
-        const onAbort = () => reject(abortError())
-        signal.addEventListener('abort', onAbort, { once: true })
-        sent.then(
-          value => {
-            signal.removeEventListener('abort', onAbort)
-            resolve(value)
-          },
-          error => {
-            signal.removeEventListener('abort', onAbort)
-            reject(error)
-          },
-        )
-      })
+    }
+    // A bridge call cannot be torn down once sent: an abort releases the
+    // caller, and the loader runs out on its own.
+    const sent = follow()
+    if (!signal) return sent
+    return new Promise<ModHttpBytesResponse>((resolve, reject) => {
+      const onAbort = () => reject(abortError())
+      signal.addEventListener('abort', onAbort, { once: true })
+      sent.then(
+        value => {
+          signal.removeEventListener('abort', onAbort)
+          resolve(value)
+        },
+        error => {
+          signal.removeEventListener('abort', onAbort)
+          reject(error)
+        },
+      )
+    })
+  }
+  return {
+    fetchBytes,
+    async fetch(input, options) {
+      const { body, ...rest } = await fetchBytes(input, options)
+      return { ...rest, text: new TextDecoder('utf-8').decode(body) }
     },
   }
 }

@@ -11,7 +11,12 @@ import { callToolAsAgent, callToolForMod, checkToolForMod, listToolsForMods } fr
 import { createGeneratedUserMessage, makeNoticeRow } from '../messages/messageFactories'
 import { contextWindowOf, getFastModelForProvider, getTierModelForProvider } from './contextWindow'
 import { tierFromEffort } from '../config/nexusModelConfig/providers/shared/listing'
-import { isAssistantMessage } from '../runtime/VercelModelConstants'
+import {
+  DELTA_TEXT,
+  MSG_TYPE_STREAM_EVENT,
+  STREAM_CONTENT_BLOCK_DELTA,
+  isAssistantMessage,
+} from '../runtime/VercelModelConstants'
 import { extractAssistantText } from '../models/fastModelCall'
 import { ModRegisteredTools, isModRegisteredTool, modToolFullName, type ModRegisteredTool } from '../mods/modRegisteredTools'
 import { modToolsInScope } from '../mcp/sessionMcpScope'
@@ -202,6 +207,16 @@ type OneShot = {
   effort?: ModelOneShot['effort']
   signal: AbortSignal
   querySource: string
+  /** Handed each piece of the reply's text as the model writes it. */
+  onText?: (text: string) => void
+}
+
+/** The text a streamed reply event adds, if it adds any. */
+function textDeltaOf(message: unknown): string | undefined {
+  const row = message as { type?: unknown; event?: { type?: unknown; delta?: { type?: unknown; text?: unknown } } }
+  if (row?.type !== MSG_TYPE_STREAM_EVENT || row.event?.type !== STREAM_CONTENT_BLOCK_DELTA) return undefined
+  const delta = row.event.delta
+  return delta?.type === DELTA_TEXT && typeof delta.text === 'string' && delta.text !== '' ? delta.text : undefined
 }
 
 /** One tool-less completion through the session's own transport. */
@@ -231,6 +246,10 @@ async function runOneShot(ledger: SessionLedger, params: OneShot): Promise<Model
       forceFinalResponse: true,
       noCacheWrite: true,
     })) {
+      if (params.onText) {
+        const piece = textDeltaOf(message)
+        if (piece !== undefined) params.onText(piece)
+      }
       if (!isAssistantMessage(message)) continue
       const row = message as Message & { usage?: unknown; message?: { usage?: unknown }; isApiErrorMessage?: boolean; apiError?: string; error?: string }
       const seen = row.message?.usage ?? row.usage
@@ -277,6 +296,7 @@ function modelHost({ ledger }: HostParts): ModModelHost {
         effort: request.effort,
         signal: request.signal,
         querySource: 'mod_model_complete',
+        ...(request.onText ? { onText: request.onText } : {}),
       }),
     fork: async request => {
       // Nothing to fork before the conversation has a single reply.

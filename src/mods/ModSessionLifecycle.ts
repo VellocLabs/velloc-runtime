@@ -71,24 +71,30 @@ export abstract class ModSessionLifecycle extends ModTurnRaises {
    * `onlyKey`: after a restart, for that module's hooks alone.
    */
   protected async sessionStart(onlyKey?: string): Promise<void> {
+    // The first start runs providers before the mods that call them; a later
+    // one (a restart, an enable) waits for nothing.
     const controller = new AbortController()
     const timeoutMs = this.options.startTimeoutMs ?? MOD_SESSION_START_TIMEOUT_MS
     // Paused while the person is asked: a module asking at session.start is
     // waiting on them, not hanging.
     const bound = this.bound(timeoutMs, () => controller.abort())
     try {
+      const layers = onlyKey === undefined ? this.startLayers() : undefined
       const cwd = this.options.session.cwd()
-      await this.dispatcher.dispatch(
-        'session.start',
-        // Velloc draws on the `desktop` surface, and a person is at the prompt.
-        { cwd, surface: 'desktop', isInteractive: true, locale: normalizeModLocale(this.options.locale) },
-        e => ({ cwd: (e as { cwd?: unknown })?.cwd ?? cwd }),
-        {
-          signal: controller.signal,
-          accepts: isRecord,
-          ...(onlyKey !== undefined ? { onlyGroup: onlyKey } : {}),
-        },
-      )
+      const raise = (onlyGroup: string | readonly string[] | undefined): Promise<unknown> =>
+        this.dispatcher.dispatch(
+          'session.start',
+          // Velloc draws on the `desktop` surface, and a person is at the prompt.
+          { cwd, surface: 'desktop', isInteractive: true, locale: normalizeModLocale(this.options.locale) },
+          e => ({ cwd: (e as { cwd?: unknown })?.cwd ?? cwd }),
+          {
+            signal: controller.signal,
+            accepts: isRecord,
+            ...(onlyGroup !== undefined ? { onlyGroup } : {}),
+          },
+        )
+      if (layers === undefined) await raise(onlyKey)
+      else for (const layer of layers) await raise(layer)
     } catch (error) {
       this.options.report(
         controller.signal.aborted
@@ -98,6 +104,15 @@ export abstract class ModSessionLifecycle extends ModTurnRaises {
     } finally {
       this.unbound(bound)
     }
+  }
+
+  /**
+   * The seat keys `session.start` first runs in, layer after layer, each in
+   * chain order; undefined runs every seat in one chain. Overridden where the
+   * plugin nouns are known.
+   */
+  protected startLayers(): readonly (readonly string[])[] | undefined {
+    return undefined
   }
 
   /**

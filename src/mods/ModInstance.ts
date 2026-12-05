@@ -335,6 +335,71 @@ export class ModInstance {
     )
   }
 
+  /**
+   * Read one of this module's streaming noun methods (`async *`): lazy until
+   * the first `next()`, which opens it with `args` as the chain left them.
+   * Each pull runs under the serve bound; one past it, a pull that fails, or
+   * `return()` closes the method (its `{ signal }` fires). Unloading the
+   * module fails a pull in flight.
+   */
+  serveStream(noun: string, method: string, args: unknown[], caller: string): AsyncIterator<unknown, unknown> {
+    const streamId = `t${++this.seq}`
+    let opened = false
+    let ended = false
+    const close = (): void => {
+      if (ended) return
+      ended = true
+      if (!opened || this.disposed) return
+      try {
+        this.post({ type: 'mod.serveClose', streamId })
+      } catch {
+        /* port gone */
+      }
+    }
+    return {
+      next: async () => {
+        if (ended) return { done: true, value: undefined }
+        if (this.disposed) throw new Error(`${this.options.plugin}: the mod was unloaded`)
+        const serveId = `s${++this.seq}`
+        const first = !opened
+        opened = true
+        try {
+          const step = (await this.runInWorker(this.serves, serveId, `$.${noun}.${method}`, undefined, () =>
+            this.post({
+              type: 'mod.servePull',
+              serveId,
+              streamId,
+              ...(first ? { open: { noun, method, args, caller } } : {}),
+            }),
+          )) as { done?: unknown; value?: unknown }
+          if (step?.done === true) {
+            ended = true
+            return { done: true, value: step.value }
+          }
+          return { done: false, value: step?.value }
+        } catch (error) {
+          close()
+          throw error
+        }
+      },
+      return: async (value?: unknown) => {
+        close()
+        return { done: true, value }
+      },
+    }
+  }
+
+  /** Tell the worker which plugin-noun methods stream, so its `$` reads a
+   *  call of one as a stream. */
+  setNounStreams(streams: Record<string, string[]>): void {
+    if (this.disposed) return
+    try {
+      this.post({ type: 'mod.nounStreams', streams })
+    } catch {
+      /* port gone */
+    }
+  }
+
   /** Leave the chain and fail whatever is still running. Idempotent.
    *  `keepSeat`: the module is coming back at the next generation, and must
    *  come back where it sat among its tier's plugins. */

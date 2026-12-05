@@ -18,6 +18,7 @@ import {
   type HookFrame,
 } from './ModDispatcher'
 import {
+  callerOrigin,
   countNextAgain,
   tierIndex,
   DispatchCallRate,
@@ -458,7 +459,7 @@ function linkStream(run: Run, index: number, link: ChainLink, e: unknown, above:
   run.signal.addEventListener('abort', onRunAbort)
 
   const context: DispatchContext = {
-    origin: { plugin: link.plugin, tier: link.tier },
+    origin: callerOrigin(link, e),
     frames: [...run.frames, ...above, link.id],
     depth: run.depth + 1,
     calls: run.calls,

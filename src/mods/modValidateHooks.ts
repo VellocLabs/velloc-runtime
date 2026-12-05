@@ -40,6 +40,8 @@ export type StaticEngineStep = {
    *  result, withholding everything beneath; `other`: any other shape. */
   form: 'built' | 'none' | 'other'
   adds: string[]
+  /** The added nouns' methods written `async *`, as `noun.method`. */
+  streams: string[]
 }
 
 export type StaticRegistrations = {
@@ -174,8 +176,24 @@ export function readRegistrations(ts: typeof TS, files: ReadonlyArray<{ path: st
   return out
 }
 
+/** The methods of a noun's object literal written `async *`. */
+function streamingMethodsOf(ts: typeof TS, value: TS.Node | undefined): string[] {
+  if (!value || !ts.isObjectLiteralExpression(value)) return []
+  const methods: string[] = []
+  for (const member of value.properties) {
+    const name = member.name
+    if (!name || !(ts.isIdentifier(name) || ts.isStringLiteral(name))) continue
+    const fn = ts.isPropertyAssignment(member) ? member.initializer : member
+    if (isAsyncGenerator(ts, fn)) methods.push(name.text)
+  }
+  return methods
+}
+
 /** The one recognised `engine.create` shape, else `other`. */
-function engineStepShape(ts: typeof TS, hook: TS.SignatureDeclaration): { form: StaticEngineStep['form']; adds: string[] } {
+function engineStepShape(
+  ts: typeof TS,
+  hook: TS.SignatureDeclaration,
+): { form: StaticEngineStep['form']; adds: string[]; streams: string[] } {
   const nextParam = hook.parameters[2]
   const nextName = nextParam && ts.isIdentifier(nextParam.name) ? nextParam.name.text : undefined
   const isNextResult = (node: TS.Expression): boolean => {
@@ -189,7 +207,7 @@ function engineStepShape(ts: typeof TS, hook: TS.SignatureDeclaration): { form: 
     )
   }
   const body = (hook as { body?: TS.Node }).body
-  if (!body || nextName === undefined) return { form: 'other', adds: [] }
+  if (!body || nextName === undefined) return { form: 'other', adds: [], streams: [] }
   const builtNames = new Set<string>()
   const returned: TS.Expression[] = []
   if (ts.isBlock(body)) {
@@ -205,24 +223,25 @@ function engineStepShape(ts: typeof TS, hook: TS.SignatureDeclaration): { form: 
   } else {
     returned.push(body as TS.Expression)
   }
-  if (returned.length !== 1) return { form: 'other', adds: [] }
+  if (returned.length !== 1) return { form: 'other', adds: [], streams: [] }
   let value = returned[0]!
   while (ts.isParenthesizedExpression(value)) value = value.expression
   const passed = ts.isAwaitExpression(value) ? value.expression : value
   const callsNext = ts.isCallExpression(passed) && ts.isIdentifier(passed.expression) && passed.expression.text === nextName
-  if (callsNext || (ts.isIdentifier(value) && builtNames.has(value.text))) return { form: 'built', adds: [] }
-  if (!ts.isObjectLiteralExpression(value)) return { form: 'other', adds: [] }
+  if (callsNext || (ts.isIdentifier(value) && builtNames.has(value.text))) return { form: 'built', adds: [], streams: [] }
+  if (!ts.isObjectLiteralExpression(value)) return { form: 'other', adds: [], streams: [] }
   let spreadsBuilt = false
   const adds: string[] = []
+  const streams: string[] = []
   for (const property of value.properties) {
     if (ts.isSpreadAssignment(property)) {
       const spread = property.expression
       if ((ts.isIdentifier(spread) && builtNames.has(spread.text)) || isNextResult(spread)) {
-        if (spreadsBuilt) return { form: 'other', adds: [] }
+        if (spreadsBuilt) return { form: 'other', adds: [], streams: [] }
         spreadsBuilt = true
         continue
       }
-      return { form: 'other', adds: [] }
+      return { form: 'other', adds: [], streams: [] }
     }
     const name = property.name
     if (
@@ -231,11 +250,13 @@ function engineStepShape(ts: typeof TS, hook: TS.SignatureDeclaration): { form: 
       (ts.isIdentifier(name) || ts.isStringLiteral(name))
     ) {
       adds.push(name.text)
+      const value = ts.isPropertyAssignment(property) ? property.initializer : undefined
+      for (const method of streamingMethodsOf(ts, value)) streams.push(`${name.text}.${method}`)
       continue
     }
-    return { form: 'other', adds: [] }
+    return { form: 'other', adds: [], streams: [] }
   }
-  return { form: spreadsBuilt ? 'built' : 'none', adds }
+  return { form: spreadsBuilt ? 'built' : 'none', adds, streams }
 }
 
 /** `path` without its module suffix, `/` separated. */

@@ -133,6 +133,8 @@ export type ModStateRow = {
   calls?: string[]
   /** The nouns its `engine.create` step added to `$`, when any. */
   nouns?: string[]
+  /** The loaded plugins that call those nouns, when any. */
+  usedBy?: string[]
   /** The plugin manifest's `version` and `description`, when stated. */
   version?: string
   description?: string
@@ -234,6 +236,7 @@ export function isModStateRow(value: unknown): value is ModStateRow {
       (Array.isArray(value.events) && value.events.every(e => typeof e === 'string'))) &&
     (value.calls === undefined || (Array.isArray(value.calls) && value.calls.every(e => typeof e === 'string'))) &&
     (value.nouns === undefined || (Array.isArray(value.nouns) && value.nouns.every(e => typeof e === 'string'))) &&
+    (value.usedBy === undefined || (Array.isArray(value.usedBy) && value.usedBy.every(e => typeof e === 'string'))) &&
     (value.config === undefined || isModsUserConfig(value.config)) &&
     (value.version === undefined || typeof value.version === 'string') &&
     (value.description === undefined || typeof value.description === 'string') &&

@@ -6,6 +6,17 @@
  * object. `modAdmission.RAISED_EVENTS` must list every noun (a test checks).
  */
 
+import {
+  HTTP_STREAM_SHAPE,
+  MODEL_STREAM_SHAPE,
+  httpStreamCore,
+  httpStreamInput,
+  keepingBodies,
+  modelStreamCore,
+  serveHeardStream,
+  type HeardStreamShape,
+  type ModHttpStreamInput,
+} from './modHeardStreams'
 import type { ModDispatcher } from './ModDispatcher'
 import type { ModCall } from './ModInstance'
 import type { ModFsAncestorsRequest, ModFsHost } from './modFs'
@@ -410,6 +421,10 @@ export type NounMethod = {
    * stream, its pieces and its result as the event's chunks and result.
    */
   streams?: true
+  /** A stream with no event of its own, heard as the plain call it streams
+   *  (`modHeardStreams.ts`); `run` is then its core, handed the signal that
+   *  leaving the loop aborts as `call.signal`. */
+  heard?: HeardStreamShape
 }
 
 /** A host method that is optional: refused by name when the host lacks it. */
@@ -1126,6 +1141,14 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
         ),
       accepts: (value: unknown) => value === undefined || typeof value === 'string',
     },
+    // Heard as `model.complete`: no event of its own.
+    stream: {
+      streams: true as const,
+      heard: MODEL_STREAM_SHAPE,
+      input: (args: readonly unknown[]) => modelCompleteInput(args),
+      run: (e: unknown, { call, session }: NounContext) =>
+        modelStreamCore(completionsHost(session), e as ModModelCompleteRequest, call.signal ?? new AbortController().signal),
+    },
     fork: {
       input: (args: readonly unknown[]) => modelForkInput(args),
       run: (e: unknown, { call, session }: NounContext) =>
@@ -1192,6 +1215,16 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
       },
       accepts: (value: unknown) =>
         isRecord(value) && typeof value.status === 'number' && typeof value.ok === 'boolean' && typeof value.text === 'string',
+    },
+    // Heard as `http.fetch`: no event of its own.
+    stream: {
+      streams: true as const,
+      heard: HTTP_STREAM_SHAPE,
+      input: (args: readonly unknown[]) => httpStreamInput(args),
+      run: (e: unknown, { call, session }: NounContext) => {
+        if (!session.http) notSupported('$.http is not available: this session has no network route')
+        return httpStreamCore(session.http!, e as ModHttpStreamInput, call.signal ?? new AbortController().signal)
+      },
     },
   }),
   // `$.audio`: each method an op event — `{ clip, shouldLoop, gain }`,
@@ -1584,6 +1617,14 @@ function toolHost(session: ModNounHost, method: string): ModToolHost {
   return notSupported(`$.tool.${method} is not available: this session has no tools to run`)
 }
 
+/** Every `noun.method` read as a stream, sorted. */
+export function streamingNounCalls(): string[] {
+  return implementedNouns().filter(call => {
+    const dot = call.indexOf('.')
+    return NOUNS[call.slice(0, dot)]?.[call.slice(dot + 1)]?.streams === true
+  })
+}
+
 /** Every `noun.method` implemented, sorted. */
 export function implementedNouns(): string[] {
   return Object.keys(NOUNS)
@@ -1620,6 +1661,23 @@ export function serveNounStream(
     e = method.input ? method.input(call.args) : call.args[0]
   } catch (error) {
     return refusedStream(error)
+  }
+  const heard = method.heard
+  if (heard) {
+    const kept = heard.keepsBodies && session.http ? keepingBodies(session.http) : undefined
+    // The heard event's core reads through `kept`; everything else is the session's.
+    const host: ModNounHost = kept ? Object.create(session, { http: { value: kept.http } }) : session
+    return serveHeardStream({
+      e,
+      shape: heard,
+      hooked: () => dispatcher.hasHooksFor(`${heard.heardAs.noun}.${heard.heardAs.method}`),
+      ...(call.signal ? { signal: call.signal } : {}),
+      viaEvent: (args, signal) =>
+        serveNoun({ ...call, noun: heard.heardAs.noun, method: heard.heardAs.method, args, signal }, dispatcher, host, report),
+      ...(kept ? { rawBody: kept.rawBody } : {}),
+      core: signal =>
+        method.run(e, { call: { ...call, signal }, session, report, dispatcher, caller: call.context }) as AsyncIterator<unknown, unknown>,
+    })
   }
   return dispatcher.dispatchStream(
     `${call.noun}.${call.method}`,

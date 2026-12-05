@@ -110,6 +110,8 @@ export type ModPluginSummary = {
   tier?: ModStateRow['tier']
   /** Every event pattern any of its modules hooks, deduplicated. */
   events: string[]
+  /** The plugins that call a noun any of its modules provides, deduplicated. */
+  usedBy?: string[]
 }
 
 /** A mod a person installed (not a bundled or managed one) — may be
@@ -155,6 +157,10 @@ export function summarizeModsByPlugin(view: ModsStateView | null): ModPluginSumm
       }
       for (const event of row.events ?? []) {
         if (!summary.events.includes(event)) summary.events.push(event)
+      }
+      for (const user of row.usedBy ?? []) {
+        const users = (summary.usedBy ??= [])
+        if (!users.includes(user)) users.push(user)
       }
       if (row.state === 'loaded') loadedHere.add(row.plugin)
       if (SEVERITY[row.state] > SEVERITY[summary.worst]) {

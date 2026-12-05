@@ -16,7 +16,16 @@ export type Bypass = { tier: number; by: string }
  * streaming event, a plain function on any other.
  */
 export function runsOn(link: { pattern: string; streams?: boolean }, event: string): boolean {
-  return selectsEvent(link.pattern, event) && (link.streams === true) === isStreamingEvent(event)
+  return runsIn(link, event, isStreamingEvent(event))
+}
+
+/**
+ * Whether `link` runs in one dispatch of `event` of the given kind: a generator
+ * hook in a streaming dispatch, a plain one in any other. A plugin noun's
+ * streaming method is raised both ways, so its event is not enough to say.
+ */
+export function runsIn(link: { pattern: string; streams?: boolean }, event: string, streaming: boolean): boolean {
+  return selectsEvent(link.pattern, event) && (link.streams === true) === streaming
 }
 
 /**

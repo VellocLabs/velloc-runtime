@@ -184,6 +184,8 @@ export type ModState = {
   /** What its `$.wasm.compile` calls compile, when loaded and it has any:
    *  each file with its size, SHA-256, imports and exports. */
   readonly wasm?: readonly ModWasmRow[]
+  /** The loaded plugins that call those nouns, when any. */
+  readonly usedBy?: readonly string[]
   /** Who the module is, as its ref says (Settings → Plugins & Mods): the
    *  manifest's `version` and `description`, `provenance`, the plugin's
    *  directory, and the tier (`builtin` for a bundled mod). Each is absent

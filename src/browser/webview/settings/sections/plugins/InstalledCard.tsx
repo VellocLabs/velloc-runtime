@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { TranslateFn } from "../../../i18n";
 import type { ModPluginSummary } from "../../../mods/modsStateView";
-import { ModHooksLine, ModStatus } from "./ModStatus";
+import { ModHooksLine, ModStatus, ModUsedByLine } from "./ModStatus";
 
 /** One overflow-menu action on an installed card. */
 export type CardAction = { label: string; testId: string; destructive?: boolean; onSelect: () => void };
@@ -161,6 +161,7 @@ export function InstalledCard({
       ))}
       {mod ? <ModStatus summary={mod} t={t} testId={stateTestId} /> : null}
       {mod ? <ModHooksLine mod={mod} t={t} /> : null}
+      {mod ? <ModUsedByLine mod={mod} t={t} /> : null}
       {options}
     </div>
   );

@@ -62,6 +62,7 @@ export function modValidateReportParts(report: ModValidateReport): SystemMessage
     }
     list('slash.out.modValidate.calls', module.calls.map(call => code(`$.${call}`)))
     list('slash.out.modValidate.engineAdds', module.engineCreate.flatMap(step => step.adds.map(noun => code(`$.${noun}`))))
+    list('slash.out.modValidate.engineStreams', module.engineCreate.flatMap(step => step.streams.map(call => code(`$.${call}`))))
     list('slash.out.modValidate.stateReads', (module.state?.reads ?? []).map(name => code(`${name.plugin}/${name.key}`)))
     list('slash.out.modValidate.stateWrites', (module.state?.writes ?? []).map(name => code(`${name.plugin}/${name.key}`)))
   }

@@ -117,3 +117,17 @@ export function ModHooksLine({ mod, t }: { mod: ModPluginSummary; t: TranslateFn
     </div>
   );
 }
+
+/** The plugins that call a noun this mod adds to `$` — the card's "used by"
+ *  line, beside the hooks line. Nothing when no loaded plugin calls one. */
+export function ModUsedByLine({ mod, t }: { mod: ModPluginSummary; t: TranslateFn }) {
+  if (!mod.usedBy || mod.usedBy.length === 0) return null;
+  return (
+    <div
+      data-testid={`mod-used-by-${mod.plugin}`}
+      className="mt-1 break-words text-muted-foreground/80 text-xs"
+    >
+      {t("settings.plugins.mods.usedBy", { plugins: mod.usedBy.join(", ") })}
+    </div>
+  );
+}

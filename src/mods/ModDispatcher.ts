@@ -15,9 +15,10 @@
  */
 
 import { PausableDeadline } from '../browser/workerKernel/pausableDeadline'
-import { abortError, errorMessage, nextToBypass, runsOn, type Bypass } from './chainRules'
+import { abortError, errorMessage, nextToBypass, runsIn, runsOn, type Bypass } from './chainRules'
 import { matches, matchesOwned } from './eventPattern'
 import {
+  callerOrigin,
   countNextAgain,
   HOOK_BUDGET,
   MAX_DISPATCH_DEPTH,
@@ -321,8 +322,12 @@ export class ModDispatcher {
 
   /** Whether any hook that would run on `event` is registered (whatever its
    *  matcher says): one selecting it, of the form its dispatch kind runs. */
-  hasHooksFor(event: string, admits?: DispatchOptions['admits']): boolean {
-    return this.chain.some(link => runsOn(link, event) && (admits === undefined || admits(link)))
+  hasHooksFor(event: string, admits?: DispatchOptions['admits'], streaming?: boolean): boolean {
+    return this.chain.some(
+      link =>
+        (streaming === undefined ? runsOn(link, event) : runsIn(link, event, streaming)) &&
+        (admits === undefined || admits(link)),
+    )
   }
 
   /** The hooks registered on `event`, each with its plugin and its matcher
@@ -363,7 +368,7 @@ export class ModDispatcher {
     if (context.depth > MAX_DISPATCH_DEPTH) {
       throw new ModDispatchDepthError(event, context.origin)
     }
-    const found = this.candidatesFor(event, context, options.onlyGroup, options.admits)
+    const found = this.candidatesFor(event, context, false, options.onlyGroup, options.admits)
     const last = options.lastPlugin
     const candidates =
       last === undefined
@@ -429,7 +434,7 @@ export class ModDispatcher {
       core,
       context,
       candidates:
-        context.depth > MAX_DISPATCH_DEPTH ? [] : this.candidatesFor(event, context, options.onlyGroup, options.admits),
+        context.depth > MAX_DISPATCH_DEPTH ? [] : this.candidatesFor(event, context, true, options.onlyGroup, options.admits),
       refusal: context.depth > MAX_DISPATCH_DEPTH ? new ModDispatchDepthError(event, context.origin) : undefined,
       accepts: options.accepts ?? (result => result !== undefined),
       budgetMs: options.budgetMs ?? this.budgetMs,
@@ -449,6 +454,7 @@ export class ModDispatcher {
   private candidatesFor(
     event: string,
     context: DispatchContext,
+    streaming: boolean,
     onlyGroup?: string | readonly string[],
     admits?: DispatchOptions['admits'],
   ): readonly ChainLink[] {
@@ -460,7 +466,7 @@ export class ModDispatcher {
       link =>
         !skippedByFrames(link, context) &&
         link.plugin !== context.skipPlugin &&
-        runsOn(link, event) &&
+        runsIn(link, event, streaming) &&
         (admits === undefined || admits(link)) &&
         (only === undefined || only.has(link)),
     )
@@ -549,7 +555,7 @@ export class ModDispatcher {
     run.signal.addEventListener('abort', onDispatchAbort)
 
     const context: DispatchContext = {
-      origin: { plugin: link.plugin, tier: link.tier },
+      origin: callerOrigin(link, e),
       frames: [...run.frames, ...above, link.id],
       depth: run.depth + 1,
       calls: run.calls,

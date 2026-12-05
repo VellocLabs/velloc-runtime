@@ -164,6 +164,31 @@ export type ModServeMessage = {
   caller: string
 }
 
+/** The next step of a streaming noun method (`async *`) this module
+ *  provides, answered as `mod.served` with `{ done, value }`; `open` on the
+ *  first pull says what to start. */
+export type ModServePullMessage = {
+  type: 'mod.servePull'
+  generation: number
+  serveId: string
+  streamId: string
+  open?: { noun: string; method: string; args: unknown[]; caller: string }
+}
+
+/** Close a stream `mod.servePull` opened: its method's signal fires. */
+export type ModServeCloseMessage = {
+  type: 'mod.serveClose'
+  generation: number
+  streamId: string
+}
+
+/** The plugin nouns' streaming methods, by noun, as the fold left them. */
+export type ModNounStreamsMessage = {
+  type: 'mod.nounStreams'
+  generation: number
+  streams: Record<string, string[]>
+}
+
 export type ModToWorker =
   | ModLoadMessage
   | ModInvokeMessage
@@ -176,6 +201,9 @@ export type ModToWorker =
   | ModRunHandleMessage
   | ModDropHandlesMessage
   | ModServeMessage
+  | ModServePullMessage
+  | ModServeCloseMessage
+  | ModNounStreamsMessage
 
 // ── worker → runtime ──
 
