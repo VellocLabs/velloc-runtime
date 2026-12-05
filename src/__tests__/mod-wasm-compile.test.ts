@@ -236,7 +236,7 @@ describe('the worker’s WebAssembly', () => {
     await expect(api.compile(ADD)).rejects.toThrow(/compile through \$\.wasm\.compile/)
     expect((api as unknown as Record<string, unknown>).compileStreaming).toBeUndefined()
     expect((api as unknown as Record<string, unknown>).instantiateStreaming).toBeUndefined()
-    expect(() => new api.Memory({ initial: 1, maximum: 1, shared: true })).toThrow(/shares no memory/)
+    expect(() => new api.Memory({ initial: 1, maximum: 1, shared: true })).toThrow(/nothing a plugin compiles shares memory/)
     expect(new api.Memory({ initial: 1 }).buffer.byteLength).toBe(65536)
     expect(api.validate(ADD)).toBe(true)
     expect(api.validate(SHARED)).toBe(false)
@@ -245,7 +245,7 @@ describe('the worker’s WebAssembly', () => {
     const Reached = Object.getPrototypeOf(module).constructor as new (bytes: Uint8Array) => unknown
     expect(() => new Reached(ADD)).toThrow(/compile through \$\.wasm\.compile/)
     const MemoryReached = Object.getPrototypeOf(new api.Memory({ initial: 1 })).constructor as new (d: object) => unknown
-    expect(() => new MemoryReached({ initial: 1, maximum: 1, shared: true })).toThrow(/shares no memory/)
+    expect(() => new MemoryReached({ initial: 1, maximum: 1, shared: true })).toThrow(/nothing a plugin compiles shares memory/)
 
     const scope: Record<string, unknown> = {}
     const wasm = createWorkerWasm(WebAssembly, scope)
