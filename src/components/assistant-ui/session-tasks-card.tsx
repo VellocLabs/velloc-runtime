@@ -50,9 +50,14 @@ export function SessionTasksList() {
   }, []);
   const now = useSecondClock(running.length > 0);
 
-  // A stop is pending until its row leaves the running list.
+  // A stop or a hide is pending only while its row is running.
   React.useEffect(() => {
     setStopping((prev) => {
+      if (prev.size === 0) return prev;
+      const still = new Set([...prev].filter((id) => running.some((row) => row.sessionId === id)));
+      return still.size === prev.size ? prev : still;
+    });
+    setHiddenRows((prev) => {
       if (prev.size === 0) return prev;
       const still = new Set([...prev].filter((id) => running.some((row) => row.sessionId === id)));
       return still.size === prev.size ? prev : still;
