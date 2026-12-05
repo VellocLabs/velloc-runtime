@@ -1,6 +1,6 @@
 /**
  * The turn-seam raises of a mod slot (F-25): `prompt.submit` (the person's
- * and a plugin's), `tool.call`, `tool.check`, `classic.<Event>`, and
+ * and a plugin's), `tool.call`, `tool.check`, `tool.run`, `classic.<Event>`, and
  * `command.run` with the registered commands it serves. Each falls back to
  * the engine's own behaviour when the chain fails.
  */
@@ -46,6 +46,7 @@ import {
   type ToolCheckEvent,
   type ToolCheckResult,
   type ToolCheckSettlement,
+  type ToolRunCore,
 } from './toolCallEvent'
 import { isAppBuiltinTool } from './app/appToolNames'
 
@@ -285,6 +286,62 @@ export abstract class ModTurnRaises extends ModUiSurface {
           `mods: tool.check failed: ${errorMessage(error)}; the engine's own verdict stands`,
         )
       }
+      return { settled: false }
+    } finally {
+      for (const run of running) run.abort()
+    }
+  }
+
+  /** Whether any loaded hook names `tool.run`. A session whose mods do not
+   *  hook it runs an allowed call exactly as without mods. */
+  hasToolRunHooks(): boolean {
+    return !this.disposed && this.dispatcher.hasHooksFor('tool.run')
+  }
+
+  /**
+   * Contract: `tool.run`, around the run of a call the permission flow allowed.
+   * `e` is pinned and `core` runs the tool once. Never rejects: not settled
+   * means abandoned or failed, and the caller runs the tool itself; `refused`
+   * as on `toolCall`.
+   * Security: the model's call of an app session's own tool is not raised.
+   */
+  async toolRun(
+    e: ToolCallEvent,
+    core: ToolRunCore,
+    signal?: AbortSignal,
+    context?: DispatchContext,
+  ): Promise<ToolCallSettlement> {
+    if (this.disposed && context) return { settled: false, refused: "the session's mods are gone" }
+    if (this.disposed || !this.hasToolRunHooks() || (!context && isAppBuiltinTool(e.tool))) return { settled: false }
+    const running = new Set<AbortController>()
+    try {
+      const result = await this.dispatcher.dispatch(
+        'tool.run',
+        e,
+        async arrived => {
+          const run = new AbortController()
+          running.add(run)
+          try {
+            return await core(arrived, run.signal)
+          } finally {
+            running.delete(run)
+          }
+        },
+        {
+          ...(signal ? { signal } : {}),
+          ...(context ? { context } : {}),
+          accepts: isToolCallResult,
+          refusal: reason => ({ deny: reason }),
+        },
+      )
+      return { settled: true, result }
+    } catch (error) {
+      if (signal?.aborted) return { settled: false }
+      if (context) {
+        this.options.report(`mods: tool.run failed: ${errorMessage(error)}; the call is refused`)
+        return { settled: false, refused: `tool.run failed: ${errorMessage(error)}` }
+      }
+      this.options.report(`mods: tool.run failed: ${errorMessage(error)}; the tool runs without its hooks`)
       return { settled: false }
     } finally {
       for (const run of running) run.abort()

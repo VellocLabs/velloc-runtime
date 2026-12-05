@@ -55,6 +55,7 @@ export const runToolBatchEffect: EffectRunner<Extract<TurnEffect, { kind: 'runTo
         }
       }
       if (update.pendingToolUse) updates.push({ kind: 'halt', pending: update.pendingToolUse })
+      if (update.endsTurn) updates.push({ kind: 'endTurn' })
     }
     const ctx = env.ctx
     updates.push({

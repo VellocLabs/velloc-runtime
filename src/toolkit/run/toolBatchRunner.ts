@@ -59,6 +59,8 @@ export type ToolBatchUpdate = {
   message?: Message
   newContext: ToolCallContext
   pendingToolUse?: PendingToolUse
+  /** The call's answer ends the turn once the batch has its results. */
+  endsTurn?: true
 }
 
 const DEFAULT_PARALLEL_LIMIT = 10
@@ -270,7 +272,12 @@ async function* runParallelBatch(
       if (update.contextPatch) {
         changesByCall[lane.index]!.push(update.contextPatch.modifyContext)
       }
-      yield { message: update.message, newContext: context, pendingToolUse: update.pendingToolUse }
+      yield {
+        message: update.message,
+        newContext: context,
+        pendingToolUse: update.pendingToolUse,
+        ...(update.endsTurn ? { endsTurn: true as const } : {}),
+      }
       if (update.pendingToolUse) {
         inFlight.delete(lane)
         await lane.iterator.return(undefined)
@@ -306,7 +313,12 @@ async function* runSoloCall(
   const updates = runSingleCall(call, modelReplies, decidePermission, context, () => current, deps, runner)
   for await (const update of updates) {
     if (update.contextPatch) current = update.contextPatch.modifyContext(current)
-    yield { message: update.message, newContext: current, pendingToolUse: update.pendingToolUse }
+    yield {
+      message: update.message,
+      newContext: current,
+      pendingToolUse: update.pendingToolUse,
+      ...(update.endsTurn ? { endsTurn: true as const } : {}),
+    }
     if (update.pendingToolUse) return { halted: true, context: current }
   }
   return { halted: false, context: current }

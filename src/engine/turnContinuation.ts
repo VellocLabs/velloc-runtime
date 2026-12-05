@@ -49,6 +49,7 @@ export function onToolBatchDone(state: TurnState, event: Extract<TurnEvent, { ty
   for (const update of event.updates) {
     if (update.kind === 'row') rows.push(update.message)
     else if (update.kind === 'halt') halts.push(update.pending)
+    else if (update.kind === 'endTurn') patchState(d, { endsAfterTools: true })
     else {
       const p = update.patch
       patchState(d, {
@@ -101,6 +102,13 @@ export function onAfterToolRows(state: TurnState, rows: readonly Message[], poli
   }
   if (state.pendingHalts.length > 0) {
     finish(d, { reason: TERMINAL_AWAITING_USER, pendingToolUses: state.pendingHalts })
+    return seal(d)
+  }
+  // A call's answer ended the turn: the stop hooks run over the finished
+  // step, and no request follows (queued input waits for the next turn).
+  if (state.endsAfterTools) {
+    patchState(d, { messages: [...state.messages, ...state.stepReplies, ...results] })
+    request(d, { kind: 'runStopHooks', event: 'Stop', replies: state.stepReplies })
     return seal(d)
   }
   // Decided before the drain: with no request left, drained input would be

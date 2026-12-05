@@ -37,7 +37,7 @@ import {
 } from '../skillLibrary/skillInvocationTags'
 import { SKILL_TOOL_NAME } from '../prompting/skillToolName'
 import { clonePlain } from './clonePlain'
-import { toolResultParts, toolResultText } from './toolResultParts'
+import { modelContentText, toolResultParts, toolResultText, type ToolResultContentPart } from './toolResultParts'
 import { isShellBackgroundRequest } from './shellBackgroundRequest'
 
 // A defensive copy that shares strings (immutable) — see clonePlain.ts.
@@ -227,6 +227,9 @@ export type BrowserToolCallDetailRecord = BrowserToolCallDetailRef & {
   // rides the detail record only — it is never folded into the model-facing
   // `result` by hydrateMessageToolPayloads, so it can't bloat the transcript.
   editDiff?: FileChangeDiff
+  /** The parts the model reads in place of `result`, when the call's answer
+   *  supplied them; `result` stays the record the UI and hooks read. */
+  modelContent?: ToolResultContentPart[]
   isError?: boolean
   updatedAt?: number
 }
@@ -332,6 +335,9 @@ export function getToolCallDetailsFromMessage(
         args: detailRecord.args,
         result: detailRecord.result,
         editDiff: detailRecord.editDiff as FileChangeDiff | undefined,
+        ...(Array.isArray(detailRecord.modelContent)
+          ? { modelContent: detailRecord.modelContent as ToolResultContentPart[] }
+          : {}),
         isError: detailRecord.isError === true,
         updatedAt:
           typeof detailRecord.updatedAt === 'number'
@@ -438,6 +444,12 @@ export function mergeToolCallDetails(
         : current?.editDiff !== undefined
           ? cloneValue(current.editDiff)
           : undefined,
+    // One answer's parts: a later record of the call without them drops them.
+    ...(incoming.modelContent !== undefined
+      ? { modelContent: cloneValue(incoming.modelContent) }
+      : incoming.result === undefined && current?.modelContent !== undefined
+        ? { modelContent: cloneValue(current.modelContent) }
+        : {}),
     isError:
       incoming.isError !== undefined ? incoming.isError : current?.isError,
     updatedAt:
@@ -888,12 +900,14 @@ export function hydrateMessageToolPayloads(
       // Same shape the live call sent: an image stays an image part, never
       // base64 inside the text.
       if (primaryResultContent === null) {
-        primaryResultContent = toolResultText(detail.result)
+        primaryResultContent = detail.modelContent
+          ? modelContentText(detail.modelContent)
+          : toolResultText(detail.result)
       }
 
       return {
         ...record,
-        result: toolResultParts(detail.result),
+        result: detail.modelContent ? cloneValue(detail.modelContent) : toolResultParts(detail.result),
       }
     }),
   }

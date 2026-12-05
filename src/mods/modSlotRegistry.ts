@@ -621,6 +621,13 @@ export function modsForAgentLoop(sessionId: string, agentId: string): AgentLoopM
       const slot = findModSlot(sessionId)
       return slot?.toolCheck ? slot.toolCheck(e, core, signal, context) : Promise.resolve({ settled: false as const })
     },
+    hasToolRunHooks(): boolean {
+      return findModSlot(sessionId)?.hasToolRunHooks?.() === true
+    },
+    toolRun(e, core, signal, context) {
+      const slot = findModSlot(sessionId)
+      return slot?.toolRun ? slot.toolRun(e, core, signal, context) : Promise.resolve({ settled: false as const })
+    },
     // A child loop's turns and model requests are the slot's `turn.start` and
     // `turn.step` too, carrying its `agentId`.
     turnStart(input, signal) {

@@ -87,7 +87,7 @@ describe('the spec and the tool', () => {
     expect(tool.argsSchema).toEqual({ type: 'object' })
     const result = await tool.call({}, {} as ToolCallContext, async () => ({ behavior: 'allow' }) as never, {} as never)
     expect(result.data).toEqual({ error: noHookAnsweredText('mod-weather', 'mcp__mod-weather__weather'), isError: true })
-    expect(noHookAnsweredText('p', 'mcp__p__n')).toContain('no tool.call hook of p answered')
+    expect(noHookAnsweredText('p', 'mcp__p__n')).toContain('no hook of p answered it, at tool.run or at tool.call')
   })
 
   it('the registry replaces by name, forgets a plugin, and tells its listener', () => {

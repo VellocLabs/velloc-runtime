@@ -1,6 +1,7 @@
 /**
- * Stages 9-10 (F-26): `invokeStage` runs the tool and streams progress;
- * `shapeStage` builds the tool_result the model reads. Nothing is truncated here.
+ * Stages 9-10 (F-26): `invokeStage` runs the tool and streams progress, beneath
+ * the `tool.run` hooks when an extension names the event (F-25); `shapeStage`
+ * builds the tool_result the model reads. Nothing is truncated here.
  */
 import type { QueryRuntimeDeps } from '../../runtime/interfaces/QueryRuntimeDeps'
 import type { ModelReplyRow, Message } from '../../runtime/RuntimeTypes'
@@ -18,11 +19,15 @@ import { traceLine } from '../../utils/debugLog'
 import { shrinkToolResultImage } from '../../utils/images/inlineImage'
 import { toolResultIndicatesSoftFailure } from '../../utils/toolResultStatus'
 import {
+  modelContentText,
   toolResultParts,
   toolResultText,
   type ToolResultContentPart,
 } from '../../utils/toolResultParts'
+import { createGeneratedUserMessage } from '../../messages/messageFactories'
 import { createProgressQueue, drainWithProgress } from './progressQueue'
+import { raisesToolRun, runToolThroughRunHooks } from './toolRunThroughMods'
+import type { ToolCallContext } from '../toolCallContext'
 import type { AdmittedRun, DeferredMessageUpdate, StageStep } from './executeToolCall'
 
 /** The input a call runs with: the gate's amended input, else the model's. */
@@ -52,6 +57,9 @@ export function toolOutcomeMessage(params: {
   toolResultData?: unknown
   /** UI-only diff for file edits; kept on the detail record, never sent. */
   editDiff?: FileChangeDiff
+  /** `content` when an answer supplied it in place of the result: kept on
+   *  the detail record so a reloaded row reads the same. */
+  modelContent?: ToolResultContentPart[]
   isError?: boolean
 }): Message {
   const toolUseResultText =
@@ -81,6 +89,7 @@ export function toolOutcomeMessage(params: {
             args: params.toolArgs,
             result: params.toolResultData,
             ...(params.editDiff ? { editDiff: params.editDiff } : {}),
+            ...(params.modelContent ? { modelContent: params.modelContent } : {}),
             ...(params.isError ? { isError: true } : {}),
           },
         }
@@ -169,21 +178,68 @@ export async function* invokeStage(run: AdmittedRun): AsyncGenerator<DeferredMes
   traceLine(`[tool] ${tool.name} start (${block.toolCallId})`)
   run.startedAtMs = Date.now()
   const progress = createProgressQueue()
-  const pending = tool.call(runInput, callContext, run.decidePermission, run.modelReply, update => {
-    const event = update as { toolUseID?: unknown; data?: unknown }
-    progress.push({
-      type: MSG_TYPE_STREAM_EVENT,
-      uuid: deps.uuid(),
-      event: {
-        type: STREAM_TOOL_PROGRESS,
-        toolUseID: typeof event.toolUseID === 'string' ? event.toolUseID : `${block.toolCallId}-progress`,
-        toolName: tool.name,
-        parentToolUseID: block.toolCallId,
-        data: event.data,
+  const callTool = (context: ToolCallContext): Promise<ToolOutcome<unknown>> =>
+    tool.call(runInput, context, run.decidePermission, run.modelReply, update => {
+      const event = update as { toolUseID?: unknown; data?: unknown }
+      progress.push({
+        type: MSG_TYPE_STREAM_EVENT,
+        uuid: deps.uuid(),
+        event: {
+          type: STREAM_TOOL_PROGRESS,
+          toolUseID: typeof event.toolUseID === 'string' ? event.toolUseID : `${block.toolCallId}-progress`,
+          toolName: tool.name,
+          parentToolUseID: block.toolCallId,
+          data: event.data,
+        },
+      } as Message)
+    }, { toolCallId: block.toolCallId })
+  const mods = callContext.options.mods
+  if (!raisesToolRun(mods, tool)) {
+    run.outcome = yield* drainWithProgress(callTool(callContext), progress)
+    return 'continue'
+  }
+  const parent = callContext.cancelSource
+  const settled = yield* drainWithProgress(
+    runToolThroughRunHooks<ToolOutcome<unknown>>({
+      mods,
+      tool,
+      callRef: block.toolCallId,
+      input: runInput,
+      agentId: callContext.agentId,
+      signal: parent.signal,
+      context: callContext.modCallContext,
+      cannotEndTurn: callContext.modCallContext !== undefined,
+      invoke: async signal => {
+        // A run of its own can be stopped without stopping the turn.
+        const child = new AbortController()
+        const stop = (): void => child.abort()
+        if (parent.signal.aborted || signal.aborted) child.abort()
+        parent.signal.addEventListener('abort', stop)
+        signal.addEventListener('abort', stop)
+        try {
+          return await callTool({ ...callContext, cancelSource: child })
+        } finally {
+          parent.signal.removeEventListener('abort', stop)
+          signal.removeEventListener('abort', stop)
+        }
       },
-    } as Message)
-  }, { toolCallId: block.toolCallId })
-  run.outcome = yield* drainWithProgress(pending, progress)
+      read: outcome => ({
+        data: outcome.data,
+        text: serializeToolResult(outcome),
+        isError: toolResultIndicatesSoftFailure(outcome.data) || outcome.isError === true,
+      }),
+    }),
+    progress,
+  )
+  if (settled.kind === 'denied') {
+    run.outcome = { data: settled.text, isError: true }
+    return 'continue'
+  }
+  run.outcome = settled.ran ?? { data: settled.own?.data, ...(settled.own?.isError ? { isError: true } : {}) }
+  if (settled.content) run.modelContent = await shrinkImageParts(settled.content)
+  if (settled.endsTurn) run.endsTurn = true
+  // A plugin's own call reads the result alone.
+  if (settled.context.length > 0 && callContext.modCallContext === undefined) run.modelNotes = settled.context
   return 'continue'
 }
 
@@ -201,8 +257,9 @@ export async function* shapeStage(run: AdmittedRun): AsyncGenerator<DeferredMess
   )
   yield {
     message: toolOutcomeMessage({
-      content: await toolResultContent(result),
-      toolUseResultText: serializeToolResult(result),
+      content: run.modelContent ?? (await toolResultContent(result)),
+      toolUseResultText: run.modelContent ? modelContentText(run.modelContent) : serializeToolResult(result),
+      modelContent: run.modelContent,
       callRef: block.toolCallId,
       modelReply,
       deps,
@@ -216,9 +273,13 @@ export async function* shapeStage(run: AdmittedRun): AsyncGenerator<DeferredMess
       ? { toolUseID: block.toolCallId, modifyContext: result.contextPatch }
       : undefined,
     agentMeta: result.agentMeta,
+    ...(run.endsTurn ? { endsTurn: true as const } : {}),
   }
   for (const message of stampedWithReply(result.extraRows, modelReply)) {
     yield { message }
+  }
+  if (run.modelNotes && run.modelNotes.length > 0) {
+    yield { message: createGeneratedUserMessage(run.modelNotes.join('\n\n'), { isMeta: true }) }
   }
   return 'continue'
 }

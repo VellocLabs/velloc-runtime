@@ -61,6 +61,8 @@ export type EngineExtensions = Pick<TurnExtensions, 'ready' | 'promptSubmit'> &
       | 'idsNext'
       | 'hasToolCheckHooks'
       | 'toolCheck'
+      | 'hasToolRunHooks'
+      | 'toolRun'
       | 'whileAskingPerson'
       | 'report'
       | 'turnStart'

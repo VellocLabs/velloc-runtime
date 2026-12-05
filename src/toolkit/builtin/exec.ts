@@ -40,6 +40,8 @@ import {
   runNestedToolThroughMods,
   type NestedToolOutcome,
 } from '../run/toolCallThroughMods'
+import { runToolThroughRunHooks } from '../run/toolRunThroughMods'
+import { toolResultIndicatesSoftFailure } from '../../utils/toolResultStatus'
 import type { ToolCallMods } from '../../mods/toolCallEvent'
 
 export const EXEC_TOOL_NAME = 'Exec'
@@ -342,7 +344,51 @@ async function runNestedToolCore(
   }
 
   const callInput = options?.prepareCall ? options.prepareCall(finalInput) : finalInput
-  const result = await tool.call(callInput, context, canUseTool, invokingRow)
+  // `tool.run`: the step is about to run, on the input every gate above saw.
+  // A step's answer has no `content` and ends no turn.
+  const settled = await runToolThroughRunHooks({
+    mods: context.options.mods,
+    tool,
+    callRef: `exec-${name}-run-${nestedConfirmSeq}`,
+    input: finalInput,
+    agentId: context.agentId,
+    signal: context.cancelSource.signal,
+    context: context.modCallContext,
+    cannotEndTurn: true,
+    invoke: async signal => {
+      // The step's run stops with the turn, or when the chain settled without it.
+      const parent = context.cancelSource
+      if (signal === parent.signal) return tool.call(callInput, context, canUseTool, invokingRow)
+      const child = new AbortController()
+      const stop = (): void => child.abort()
+      if (parent.signal.aborted || signal.aborted) child.abort()
+      parent.signal.addEventListener('abort', stop)
+      signal.addEventListener('abort', stop)
+      try {
+        return await tool.call(callInput, { ...context, cancelSource: child }, canUseTool, invokingRow)
+      } finally {
+        parent.signal.removeEventListener('abort', stop)
+        signal.removeEventListener('abort', stop)
+      }
+    },
+    read: outcome => ({
+      data: outcome.data,
+      text: serializeToolResultData(outcome.data),
+      isError: toolResultIndicatesSoftFailure(outcome.data) || outcome.isError === true,
+    }),
+  })
+  if (settled.kind === 'denied') return { ok: false, data: settled.text }
+  const runNote = settled.context.join('\n\n')
+  if (!settled.ran) {
+    const own = serializeToolResultData(settled.own?.data)
+    return {
+      ok: settled.own?.isError !== true,
+      data: runNote ? `${own}\n${runNote}` : own,
+      raw: settled.own?.data,
+      answeredByHook: true,
+    }
+  }
+  const result = settled.ran
 
   // PostToolUse hooks (main pipeline :1550) — observe-only (cannot undo); a
   // block or injected additionalContext is appended to the model-facing data.
@@ -353,7 +399,8 @@ async function runNestedToolCore(
     `exec-${name}-post-${nestedConfirmSeq}`,
     context,
   )
-  const data = serializeToolResultData(result.data)
+  const ran = serializeToolResultData(result.data)
+  const data = runNote ? `${ran}\n${runNote}` : ran
   return { ok: true, data: postNote ? `${data}\n${postNote}` : data, raw: result.data }
 }
 

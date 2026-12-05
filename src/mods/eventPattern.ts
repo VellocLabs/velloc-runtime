@@ -9,9 +9,10 @@
 /**
  * Whether `pattern` selects `event`: an exact name, a glob (`*`, `ns.*`), or a
  * negation (`!…`; `!*` selects nothing). A `telemetry.*` event is selected only by
- * name or `telemetry.*`.
+ * name or `telemetry.*`; a named-only event only by its own name.
  */
 export function selectsEvent(pattern: string, event: string): boolean {
+  if (NAMED_ONLY_EVENTS.has(event)) return pattern === event
   if (pattern.startsWith('!')) {
     const inner = pattern.slice(1)
     if (inner === '*' || inner.startsWith('!')) return false
@@ -20,6 +21,11 @@ export function selectsEvent(pattern: string, event: string): boolean {
   }
   return selectsPositive(pattern, event)
 }
+
+/** The events no glob and no negation selects: a hook hears one by naming
+ *  it. `tool.run` stands for a call about to run, so a hook written for
+ *  every `tool.*` event does not answer it by accident. */
+const NAMED_ONLY_EVENTS: ReadonlySet<string> = new Set(['tool.run'])
 
 function isTelemetry(event: string): boolean {
   return event.startsWith('telemetry.')

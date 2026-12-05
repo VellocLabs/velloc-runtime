@@ -94,7 +94,7 @@ export type ToolCheck = [ToolName] extends [never]
   ? ToolCheckEvent
   : { [K in ToolName]: { tool: K; input: ToolInputs[K]; tool_use_id?: string; agentId?: string } }[ToolName]
 
-export type EventInput<K extends string> = K extends 'tool.call'
+export type EventInput<K extends string> = K extends 'tool.call' | 'tool.run'
   ? ToolCall
   : K extends 'tool.check'
     ? ToolCheck

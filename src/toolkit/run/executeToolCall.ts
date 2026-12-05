@@ -2,7 +2,8 @@
  * Contract: one tool call as a list of stages (F-26), run directly or as the core
  * of `tool.call` when an extension is loaded, the call was admitted and the tool
  * does not halt. Stages, in order: admit, checkInput, verdict, extensionCheck, ask,
- * denyGate, beforeHooks, haltForUser, invoke, shape, afterHooks. A stage that throws
+ * denyGate, beforeHooks, haltForUser, invoke (raised as `tool.run` when an extension
+ * names it), shape, afterHooks. A stage that throws
  * after admission yields `Tool execution error: …` and the PostToolUseFailure
  * hooks; a throw before admission propagates.
  */
@@ -22,6 +23,7 @@ import {
   type ToolCheckResult,
 } from '../../mods/toolCallEvent'
 import type { DispatchContext } from '../../mods/modTypes'
+import type { ToolResultContentPart } from '../../utils/toolResultParts'
 import { isModRegisteredTool } from '../../mods/modRegisteredTools'
 import { createGeneratedUserMessage } from '../../messages/messageFactories'
 import {
@@ -70,6 +72,8 @@ export type DeferredMessageUpdate<M extends Message = Message> = {
   /** Host-tool metadata (post-action url, focus target, action hashes) read
    *  by the batch runner's telemetry. */
   agentMeta?: AgentToolMeta
+  /** Stop the turn after this batch settles, with no further model request. */
+  endsTurn?: true
 }
 
 /** The state one call carries through its stages. */
@@ -89,6 +93,11 @@ export type ToolCallRun = {
   runInput?: Record<string, unknown>
   startedAtMs?: number
   outcome?: ToolOutcome<unknown>
+  /** Set by a `tool.run` answer: the parts the model reads in place of the
+   *  result, the notes it reads after it, and that the turn ends. */
+  modelContent?: ToolResultContentPart[]
+  modelNotes?: string[]
+  endsTurn?: boolean
 }
 
 /** A run past admission. */

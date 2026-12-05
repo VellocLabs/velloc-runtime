@@ -129,6 +129,9 @@ export type TurnState = {
   readonly stepToolCalls: readonly QueryToolUseBlock[]
   /** Tool calls that halted for the user; non-empty → `awaiting_user`. */
   readonly pendingHalts: readonly PendingToolUse[]
+  /** A call of this step asked for the turn to end after its batch: the stop
+   *  hooks run and no further request is made. */
+  readonly endsAfterTools?: boolean
   /** E2 addition: the rows this step added after the replies (tool results,
    *  injected context, drained input), in yield order. */
   readonly stepResults: readonly Message[]
@@ -198,6 +201,8 @@ export type CallContextPatch = {
 export type ToolBatchUpdate =
   | { readonly kind: 'row'; readonly message: Message }
   | { readonly kind: 'halt'; readonly pending: PendingToolUse }
+  /** A call's answer asked for the turn to end once the batch has its results. */
+  | { readonly kind: 'endTurn' }
   | { readonly kind: 'contextPatch'; readonly patch: CallContextPatch }
 
 export type ToolResultDigest = {

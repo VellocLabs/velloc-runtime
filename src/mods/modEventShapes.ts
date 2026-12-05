@@ -15,7 +15,7 @@ import type { PromptMentionInput } from './promptMentionEvent'
 import type { SessionAppendInput, SessionAppendResult } from './sessionAppendEvent'
 import type { SessionCompactInput, SessionCompactResult } from './sessionCompactEvent'
 import type { SessionReceiveInput, SessionSendInput, SessionSendResult } from './sessionMessageEvents'
-import type { ToolCallEvent, ToolCheckEvent, ToolCheckResult } from './toolCallEvent'
+import type { ToolCallEvent, ToolCheckEvent, ToolCheckResult, ToolRunResult } from './toolCallEvent'
 import type { TurnContinueInput } from './turnContinueEvent'
 import type { TurnRecoverDecision, TurnRecoverInput } from './turnRecoverEvent'
 import type { TurnRequestInput } from './turnRequestEvent'
@@ -44,6 +44,7 @@ type Shape<E, R = unknown> = { e: E; result: R }
 export type ModEventShapes = {
   'tool.call': Shape<ToolCallEvent>
   'tool.check': Shape<ToolCheckEvent, ToolCheckResult>
+  'tool.run': Shape<ToolCallEvent, ToolRunResult>
   'tool.describe': Shape<ToolDescribeInput, ToolDescribeResult>
   'command.describe': Shape<CommandDescribeInput, CommandDescribeResult>
   'command.run': Shape<CommandRunEvent, CommandRunResult>

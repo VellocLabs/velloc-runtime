@@ -153,7 +153,9 @@ export function onStopHandled(
     finish(d, { reason: TERMINAL_STOP_HOOK_PREVENTED })
     return seal(d)
   }
-  if (event.blockerRows.length > 0) {
+  // The turn was ended by a tool's answer: a stop hook cannot send the
+  // model back.
+  if (event.blockerRows.length > 0 && !state.endsAfterTools) {
     withoutDigest(d)
     patchState(d, {
       messages: [...state.messages, ...state.stepReplies, ...event.blockerRows],

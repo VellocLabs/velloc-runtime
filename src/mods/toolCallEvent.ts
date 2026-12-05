@@ -77,6 +77,41 @@ export type ToolCallCore = (
   signal: AbortSignal,
 ) => Promise<ToolCallCoreResult>
 
+/** One block of a `tool.run` answer's `content`, in the model API's message
+ *  form: text, or an image as base64. */
+export type ToolRunContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; source: { type: 'base64'; media_type: string; data: string } }
+
+/**
+ * What a `tool.run` hook returns and what `next(e)` resolves to there: a
+ * refusal, or the call's result. `content` is what the model reads in place
+ * of `result`; `isEnd: true` stops the turn after this batch of calls settles,
+ * with no further model request; `context` is one note only the model reads, after the result.
+ * `ref`, `text`, `isError` and `isReadOnly` are core's, on what `next(e)`
+ * resolved to.
+ */
+export type ToolRunResult =
+  | { deny: string }
+  | {
+      result: unknown
+      content?: readonly ToolRunContentBlock[]
+      isEnd?: boolean
+      context?: readonly string[]
+      ref?: number
+      text?: string
+      isError?: true
+      isReadOnly?: true
+    }
+
+/** Core of `tool.run`: runs the tool on the call as it was allowed. `arrived`
+ *  must be the event as raised (a rewrite rejects); a second run answers a
+ *  `{ deny }` and starts nothing. */
+export type ToolRunCore = (
+  arrived: unknown,
+  signal: AbortSignal,
+) => Promise<ToolCallCoreResult | { deny: string }>
+
 /** What the chain settled on, or that it did not settle (it was abandoned, or
  *  it failed — the caller then falls back to the engine's own behaviour).
  *  `refused`: a call raised from inside the chain (a plugin's `$.tool.call`,
@@ -133,6 +168,16 @@ export type ToolCallMods = Partial<ClassicMods> & {
   toolCall(
     e: ToolCallEvent,
     core: ToolCallCore,
+    signal?: AbortSignal,
+    context?: DispatchContext,
+  ): Promise<ToolCallSettlement>
+  /** Whether any loaded hook names `tool.run`. False costs nothing. */
+  hasToolRunHooks?(): boolean
+  /** `tool.run` around an allowed call's run (`context`: the call is a
+   *  plugin's own). Optional: a holder without it raises nothing. */
+  toolRun?(
+    e: ToolCallEvent,
+    core: ToolRunCore,
     signal?: AbortSignal,
     context?: DispatchContext,
   ): Promise<ToolCallSettlement>

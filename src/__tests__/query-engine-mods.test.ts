@@ -1463,7 +1463,7 @@ describe('$.tool.register through the engine', () => {
       result: { error?: string; isError?: boolean }
     }
     expect(answer.result.isError).toBe(true)
-    expect(answer.result.error).toContain('no tool.call hook of mod-sea answered')
+    expect(answer.result.error).toContain('no hook of mod-sea answered it')
     engine.modTools.forget!('mod-weather')
     expect((await engine.modTools.list()).map(t => t.name)).toEqual(['mcp__mod-sea__tide'])
     expect(engine.transcriptRows()).toEqual([])

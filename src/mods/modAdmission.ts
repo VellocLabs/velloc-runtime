@@ -37,6 +37,7 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   'prompt.mention',
   'tool.call',
   'tool.check',
+  'tool.run',
   'command.run',
   // the drawing sites (modRender.ts) and the input they raise
   'ui.render',
@@ -221,6 +222,7 @@ export const PROPOSED_EVENTS: readonly string[] = PROPOSED_SESSION_FAMILY_EVENTS
 export const REFUSING_EVENTS: readonly string[] = Object.freeze([
   'tool.call',
   'tool.check',
+  'tool.run',
   'classic.PreToolUse',
   'prompt.submit',
   'agent.spawn',

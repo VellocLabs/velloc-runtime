@@ -75,6 +75,15 @@ export function toolResultText(data: unknown): string {
   return JSON.stringify(data)
 }
 
+/** The text form of content parts an answer supplied: its texts joined, or
+ *  a marker when it holds none. */
+export function modelContentText(parts: readonly ToolResultContentPart[]): string {
+  const text = parts
+    .flatMap(part => (part.type === PART_TEXT ? [part.text] : []))
+    .join('\n')
+  return text || '[multimodal tool result]'
+}
+
 /** The first tab screenshot a browser observation carries, if any. */
 export function screenshotOf(data: unknown): { mime: string; dataBase64: string } | undefined {
   if (!data || typeof data !== 'object') return undefined

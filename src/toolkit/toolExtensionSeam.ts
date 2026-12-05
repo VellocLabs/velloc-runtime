@@ -1,6 +1,6 @@
 /**
  * Contract: what the tool path asks of a session's extensions (F-26): the
- * `tool.call`, `tool.check`, `tool.describe` seams and the classic hooks beneath
+ * `tool.call`, `tool.check`, `tool.run`, `tool.describe` seams and the classic hooks beneath
  * them. Every method is required; `noToolExtensions()` answers false to `has*`.
  */
 import type { DispatchContext } from '../mods/modTypes'
@@ -13,6 +13,7 @@ import type {
   ToolCheckCore,
   ToolCheckEvent,
   ToolCheckSettlement,
+  ToolRunCore,
 } from '../mods/toolCallEvent'
 
 /** Seam scheduling: `around` wraps the core and may change the result;
@@ -46,6 +47,16 @@ export interface ToolCallExtensions {
     context?: DispatchContext,
   ): Promise<ToolCheckSettlement>
 
+  /** @mode around — `tool.run`, wrapping an allowed call's run (stage 9). */
+  hasToolRunHooks(): boolean
+  /** @mode around */
+  toolRun(
+    e: ToolCallEvent,
+    core: ToolRunCore,
+    signal?: AbortSignal,
+    context?: DispatchContext,
+  ): Promise<ToolCallSettlement>
+
   /** @mode around — `tool.describe`, over a tool's description at render. */
   hasToolDescribeHooks(): boolean
   /** @mode around */
@@ -72,6 +83,8 @@ export function noToolExtensions(): ToolCallExtensions {
     toolCall: async () => ({ settled: false }),
     hasToolCheckHooks: () => false,
     toolCheck: async () => ({ settled: false }),
+    hasToolRunHooks: () => false,
+    toolRun: async () => ({ settled: false }),
     hasToolDescribeHooks: () => false,
     toolDescribe: async (input) => input.description,
     hasClassicHooks: () => false,

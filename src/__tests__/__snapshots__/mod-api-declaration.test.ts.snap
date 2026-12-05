@@ -161,6 +161,7 @@ declare module "<api>" {
   export type ModEventShapes = {
       'tool.call': Shape<ToolCallEvent>;
       'tool.check': Shape<ToolCheckEvent, ToolCheckResult>;
+      'tool.run': Shape<ToolCallEvent, ToolRunResult>;
       'tool.describe': Shape<ToolDescribeInput, ToolDescribeResult>;
       'command.describe': Shape<CommandDescribeInput, CommandDescribeResult>;
       'command.run': Shape<CommandRunEvent, CommandRunResult>;
@@ -504,6 +505,29 @@ declare module "<api>" {
       isError: boolean;
       result?: unknown;
   };
+  export type ToolRunContentBlock = {
+      type: 'text';
+      text: string;
+  } | {
+      type: 'image';
+      source: {
+          type: 'base64';
+          media_type: string;
+          data: string;
+      };
+  };
+  export type ToolRunResult = {
+      deny: string;
+  } | {
+      result: unknown;
+      content?: readonly ToolRunContentBlock[];
+      isEnd?: boolean;
+      context?: readonly string[];
+      ref?: number;
+      text?: string;
+      isError?: true;
+      isReadOnly?: true;
+  };
   export type ToolUseRenderProps = {
       tool_use_id: string;
       tool: string;
@@ -765,7 +789,7 @@ declare module "<api>" {
       view(...args: any[]): Promise<any>
     }
   }
-  export type RaisedEvent = "agent.complete" | "agent.list" | "agent.offer" | "agent.register" | "agent.spawn" | "agent.wait" | "audio.play" | "audio.speak" | "classic.Notification" | "classic.PermissionRequest" | "classic.PostCompact" | "classic.PostToolUse" | "classic.PostToolUseFailure" | "classic.PreCompact" | "classic.PreToolUse" | "classic.SessionEnd" | "classic.SessionStart" | "classic.Stop" | "classic.StopFailure" | "classic.SubagentStart" | "classic.SubagentStop" | "classic.UserPromptSubmit" | "clock.after" | "clock.every" | "clock.now" | "clock.sleep" | "command.describe" | "command.list" | "command.register" | "command.run" | "config.describe" | "config.list" | "config.set" | "engine.create" | "env.get" | "env.set" | "fs.ancestors" | "fs.copy" | "fs.exists" | "fs.list" | "fs.read" | "fs.remove" | "fs.rename" | "fs.stat" | "fs.write" | "http.fetch" | "ids.next" | "lineage.detach" | "mcp.call" | "mcp.connect" | "model.classify" | "model.complete" | "model.fork" | "plugin.register" | "process.run" | "process.spawn" | "prompt.autocomplete" | "prompt.change" | "prompt.compose" | "prompt.context" | "prompt.edit" | "prompt.fill" | "prompt.mention" | "prompt.paint" | "prompt.read" | "prompt.section" | "prompt.submit" | "prompt.suggest" | "script.run" | "session.append" | "session.attach" | "session.compact" | "session.cwd" | "session.detach" | "session.end" | "session.family" | "session.id" | "session.identity" | "session.measure" | "session.memoryDir" | "session.messages" | "session.model" | "session.propose" | "session.receive" | "session.repo" | "session.report" | "session.root" | "session.scratchpadDir" | "session.send" | "session.spawn" | "session.start" | "session.surface" | "session.surfaces" | "session.turns" | "session.type" | "session.usage" | "session.version" | "session.wake" | "settings.read" | "skill.prompt" | "state.get" | "state.set" | "store.delete" | "store.get" | "store.keys" | "store.set" | "task.finish" | "task.list" | "task.progress" | "task.start" | "task.stop" | "telemetry.log" | "telemetry.mark" | "theme.clear" | "theme.set" | "tool.call" | "tool.check" | "tool.describe" | "tool.list" | "tool.register" | "turn.abort" | "turn.complete" | "turn.continue" | "turn.recover" | "turn.request" | "turn.start" | "turn.step" | "ui.blit" | "ui.cancelNotify" | "ui.close" | "ui.copy" | "ui.focus" | "ui.input" | "ui.invalidate" | "ui.log" | "ui.notice" | "ui.notify" | "ui.open" | "ui.panes" | "ui.place" | "ui.press" | "ui.render" | "ui.scroll" | "ui.select" | "ui.selection" | "ui.status" | "ui.toast" | "ui.view"
+  export type RaisedEvent = "agent.complete" | "agent.list" | "agent.offer" | "agent.register" | "agent.spawn" | "agent.wait" | "audio.play" | "audio.speak" | "classic.Notification" | "classic.PermissionRequest" | "classic.PostCompact" | "classic.PostToolUse" | "classic.PostToolUseFailure" | "classic.PreCompact" | "classic.PreToolUse" | "classic.SessionEnd" | "classic.SessionStart" | "classic.Stop" | "classic.StopFailure" | "classic.SubagentStart" | "classic.SubagentStop" | "classic.UserPromptSubmit" | "clock.after" | "clock.every" | "clock.now" | "clock.sleep" | "command.describe" | "command.list" | "command.register" | "command.run" | "config.describe" | "config.list" | "config.set" | "engine.create" | "env.get" | "env.set" | "fs.ancestors" | "fs.copy" | "fs.exists" | "fs.list" | "fs.read" | "fs.remove" | "fs.rename" | "fs.stat" | "fs.write" | "http.fetch" | "ids.next" | "lineage.detach" | "mcp.call" | "mcp.connect" | "model.classify" | "model.complete" | "model.fork" | "plugin.register" | "process.run" | "process.spawn" | "prompt.autocomplete" | "prompt.change" | "prompt.compose" | "prompt.context" | "prompt.edit" | "prompt.fill" | "prompt.mention" | "prompt.paint" | "prompt.read" | "prompt.section" | "prompt.submit" | "prompt.suggest" | "script.run" | "session.append" | "session.attach" | "session.compact" | "session.cwd" | "session.detach" | "session.end" | "session.family" | "session.id" | "session.identity" | "session.measure" | "session.memoryDir" | "session.messages" | "session.model" | "session.propose" | "session.receive" | "session.repo" | "session.report" | "session.root" | "session.scratchpadDir" | "session.send" | "session.spawn" | "session.start" | "session.surface" | "session.surfaces" | "session.turns" | "session.type" | "session.usage" | "session.version" | "session.wake" | "settings.read" | "skill.prompt" | "state.get" | "state.set" | "store.delete" | "store.get" | "store.keys" | "store.set" | "task.finish" | "task.list" | "task.progress" | "task.start" | "task.stop" | "telemetry.log" | "telemetry.mark" | "theme.clear" | "theme.set" | "tool.call" | "tool.check" | "tool.describe" | "tool.list" | "tool.register" | "tool.run" | "turn.abort" | "turn.complete" | "turn.continue" | "turn.recover" | "turn.request" | "turn.start" | "turn.step" | "ui.blit" | "ui.cancelNotify" | "ui.close" | "ui.copy" | "ui.focus" | "ui.input" | "ui.invalidate" | "ui.log" | "ui.notice" | "ui.notify" | "ui.open" | "ui.panes" | "ui.place" | "ui.press" | "ui.render" | "ui.scroll" | "ui.select" | "ui.selection" | "ui.status" | "ui.toast" | "ui.view"
   export type StreamingEvent = "process.spawn" | "turn.step"
   /** A glob over event names, or a negation. */
   export type EventGlob = \`\${string}*\${string}\` | \`!\${string}\`
@@ -782,7 +806,7 @@ declare module "<api>" {
     ? ToolCheckEvent
     : { [K in ToolName]: { tool: K; input: ToolInputs[K]; tool_use_id?: string; agentId?: string } }[ToolName]
 
-  export type EventInput<K extends string> = K extends 'tool.call'
+  export type EventInput<K extends string> = K extends 'tool.call' | 'tool.run'
     ? ToolCall
     : K extends 'tool.check'
       ? ToolCheck

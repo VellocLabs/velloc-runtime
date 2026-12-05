@@ -1,10 +1,13 @@
 /**
  * `$.tool.register` (F-25): an ordinary engine tool `mcp__<plugin>__<name>`,
- * permission-checked as an MCP tool and raised as `tool.call`; core fails ("a call
- * no hook answers fails"). Unloading the plugin takes its tools with it.
+ * permission-checked as an MCP tool. The plugin serves it from a `tool.run` hook
+ * on its name, behind the permission flow, or from a `tool.call` hook, ahead of
+ * it; core fails ("a call no hook answers fails"). Unloading the plugin takes its
+ * tools with it.
  */
 
 import { declareTool, type ToolContract, type ToolArgsJsonShape } from '../toolkit/toolContract'
+import { traceLine } from '../utils/debugLog'
 
 export const MOD_TOOL_NAME_PREFIX = 'mcp__'
 const NAME_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
@@ -18,13 +21,62 @@ export type ModToolSpec = {
   /** `true` waits behind ToolSearch, `false` is listed in front; left out,
    *  behind ToolSearch, as an MCP server's tool. */
   isDeferred?: boolean
+} & ModToolTraits
+
+/**
+ * Fixed facts a plugin declares about its tool. Declared, not proven:
+ * the permission flow ignores them. `isConcurrencySafe` lets the tool's calls
+ * run beside others in one batch; the texts are one line each.
+ */
+export type ModToolTraits = {
+  isReadOnly?: true
+  isConcurrencySafe?: true
+  isDestructive?: true
+  runsCode?: true
+  searchHint?: string
+  whenToUse?: string
+  title?: string
+}
+
+const FLAG_TRAITS = ['isReadOnly', 'isConcurrencySafe', 'isDestructive', 'runsCode'] as const
+const TEXT_TRAITS = ['searchHint', 'whenToUse', 'title'] as const
+/** The longest one-line trait text kept. */
+export const MOD_TOOL_TRAIT_TEXT_MAX = 200
+
+/**
+ * The well-formed traits of a spec. A bad one is dropped and `dropped` is
+ * told why, and registration goes on. `isReadOnly` contradicts
+ * `isDestructive` and `runsCode`: beside either, it is removed.
+ */
+export function modToolTraitsOf(value: Record<string, unknown>, dropped: (field: string, why: string) => void): ModToolTraits {
+  const traits: ModToolTraits = {}
+  for (const field of FLAG_TRAITS) {
+    if (value[field] === undefined) continue
+    if (value[field] === true) traits[field] = true
+    else dropped(field, 'it must be true or left out')
+  }
+  if (traits.isReadOnly && (traits.isDestructive || traits.runsCode)) {
+    delete traits.isReadOnly
+    dropped('isReadOnly', 'a read-only tool is neither destructive nor runs code')
+  }
+  for (const field of TEXT_TRAITS) {
+    const text = value[field]
+    if (text === undefined) continue
+    if (typeof text !== 'string' || text.trim() === '' || /[\r\n]/.test(text) || text.length > MOD_TOOL_TRAIT_TEXT_MAX) {
+      dropped(field, `it must be one line of text, up to ${MOD_TOOL_TRAIT_TEXT_MAX} characters`)
+      continue
+    }
+    traits[field] = text.trim()
+  }
+  return traits
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** The checked spec: each refusal names the field. */
+/** The checked spec: each refusal names the field. A malformed trait is
+ *  not a refusal: `traceLine` notes it and the spec omits it. */
 export function modToolSpecOf(value: unknown): ModToolSpec {
   if (!isRecord(value)) {
     throw new TypeError('$.tool.register(tool): tool must be { name, description, inputSchema?, isDeferred? }')
@@ -49,6 +101,9 @@ export function modToolSpecOf(value: unknown): ModToolSpec {
     ),
     inputSchema: inputSchema !== undefined ? { ...inputSchema, type: 'object' } : { type: 'object' },
     ...(isDeferred !== undefined ? { isDeferred } : {}),
+    ...modToolTraitsOf(value, (field, why) =>
+      traceLine(`mods: $.tool.register(${name}): ${field} is dropped: ${why}`, { level: 'debug' }),
+    ),
   }
 }
 
@@ -64,15 +119,19 @@ export function modToolFullName(plugin: string, name: string): string {
 
 /** A tool the engine lists for a plugin: the spec's description and schema,
  *  a core that fails ("a call no hook answers fails"). `modPlugin` marks it
- *  for `forget`. */
-export type ModRegisteredTool = ToolContract & { readonly modPlugin: string; readonly modDeferred: boolean }
+ *  for `forget`; `modTraits` is what the plugin said of it. */
+export type ModRegisteredTool = ToolContract & {
+  readonly modPlugin: string
+  readonly modDeferred: boolean
+  readonly modTraits: ModToolTraits
+}
 
 export function isModRegisteredTool(tool: ToolContract): tool is ModRegisteredTool {
   return typeof (tool as { modPlugin?: unknown }).modPlugin === 'string'
 }
 
 export function noHookAnsweredText(plugin: string, fullName: string): string {
-  return `${fullName} was called but no tool.call hook of ${plugin} answered it: the plugin registered the tool and must serve it with a hook on { tool: "${fullName}" }`
+  return `${fullName} was called but no hook of ${plugin} answered it, at tool.run or at tool.call: the plugin registered the tool and must serve it with a tool.run hook on { tool: "${fullName}" }`
 }
 
 export function buildModTool(plugin: string, spec: ModToolSpec): ModRegisteredTool {
@@ -85,15 +144,20 @@ export function buildModTool(plugin: string, spec: ModToolSpec): ModRegisteredTo
     fromMcpServer: true,
     argsSchema: spec.inputSchema as ToolArgsJsonShape,
     description: async () => spec.description,
-    parallelSafe: () => true,
+    parallelSafe: () => spec.isConcurrencySafe === true,
+    // A plugin's word is no proof: the permission flow reads every call as one that may write.
     readsOnly: () => false,
     async call() {
       // Core: the plugin's hook answered above, or nothing did. An error
       // result, as a tool that failed, so the model reads why.
-      return { data: { error: noHookAnsweredText(plugin, fullName), isError: true } }
+      return { data: { error: noHookAnsweredText(plugin, fullName), isError: true }, isError: true }
     },
   }) as unknown as ToolContract
-  return Object.assign(tool, { modPlugin: plugin, modDeferred: isModToolDeferred(spec) })
+  const { isReadOnly, isConcurrencySafe, isDestructive, runsCode, searchHint, whenToUse, title } = spec
+  const modTraits: ModToolTraits = JSON.parse(
+    JSON.stringify({ isReadOnly, isConcurrencySafe, isDestructive, runsCode, searchHint, whenToUse, title }),
+  )
+  return Object.assign(tool, { modPlugin: plugin, modDeferred: isModToolDeferred(spec), modTraits })
 }
 
 const disposedTools = new WeakSet<ModRegisteredTool>()
