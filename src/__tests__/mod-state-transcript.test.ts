@@ -13,7 +13,7 @@ import { KEPT_ROW_NAME, KEPT_VALUE_MAX_CHARS, keptSetsOf, type ModKeptSet } from
 import { ModEngineState, type ModEngineStateHost } from '../mods/modEngineState'
 import { ModStateStore } from '../mods/modState'
 import type { ModUses } from '../mods/modScan'
-import type { ModUiEvent } from '../mods/modRuntimeContract'
+import type { ModUiEvent } from '../mods/modUi'
 import { keptStateRows } from '../engine/keptStateRows'
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import { pluginScopeOf, pluginsOf, rulesOf } from '../browser/runtime/modEngineFacts'
@@ -114,9 +114,10 @@ async function turn(runtime: ModRuntime, text: string): Promise<unknown[]> {
 
 describe('lasts: "transcript"', () => {
   it('joins once per turn as a text-less state:kept row; the last write decides', async () => {
-    const { runtime } = world({ todo: WRITER })
+    const { runtime, reports } = world({ todo: WRITER })
     await runtime.ready
     await runtime.turnStart({ text: 'a', turnId: 't1' })
+    expect(reports, JSON.stringify(reports)).toContain('todo: set "a" by todo kept')
     expect(runtime.keptStateRows()).toEqual([{ plugin: 'todo', values: [{ key: 'list', value: 'a' }] }])
     // Nothing changed since it joined: nothing joins.
     expect(runtime.keptStateRows()).toEqual([])
