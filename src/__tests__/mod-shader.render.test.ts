@@ -43,10 +43,14 @@ const NODE = { props: { module: './sky.ts', values: { x: 0.5 } }, children: [{ t
 function fakeGl(options: { compiles?: boolean; pixels?: (sample: number) => number } = {}) {
   let samples = 0
   const constants = new Map<string, number>()
+  const constant = (name: string) => {
+    if (!constants.has(name)) constants.set(name, constants.size + 1)
+    return constants.get(name) as number
+  }
   const overrides: Record<string, unknown> = {
     getShaderParameter: () => options.compiles !== false,
-    getProgramParameter: (_program: unknown, name: number) => (name === constants.get('ACTIVE_UNIFORMS') ? 0 : true),
-    checkFramebufferStatus: () => constants.get('FRAMEBUFFER_COMPLETE'),
+    getProgramParameter: (_program: unknown, name: number) => (name === constant('ACTIVE_UNIFORMS') ? 0 : true),
+    checkFramebufferStatus: () => constant('FRAMEBUFFER_COMPLETE'),
     isContextLost: () => false,
     getExtension: () => ({ loseContext() {} }),
     readPixels: (_x: number, _y: number, _w: number, _h: number, _f: number, _t: number, out: Uint8Array) => {
@@ -59,10 +63,7 @@ function fakeGl(options: { compiles?: boolean; pixels?: (sample: number) => numb
       get(_target, name) {
         if (typeof name !== 'string') return undefined
         if (name in overrides) return overrides[name]
-        if (/^[A-Z0-9_]+$/.test(name)) {
-          if (!constants.has(name)) constants.set(name, constants.size + 1)
-          return constants.get(name)
-        }
+        if (/^[A-Z0-9_]+$/.test(name)) return constant(name)
         return () => ({})
       },
     },
@@ -256,6 +257,11 @@ describe('the pointers', () => {
       pointers.press(`p${i}`, i / 10, 0, true, i)
       if (i < 3) pointers.lift(`p${i}`, i + 0.1)
     }
-    expect(pointers.frame(5.5).count).toBe(4)
+    // p0 and p1 went to make room; p2, lifted, still lingers beside the three held down.
+    const feed = pointers.frame(2.5)
+    expect(feed.count).toBe(4)
+    expect(feed.info[3]).toBeGreaterThan(0)
+    expect(Array.from(feed.where.slice(0, 4).map(v => Math.round(v * 10)))).toEqual([2, 0, 2, 0])
+    expect([5, 9, 13].map(i => feed.info[i])).toEqual([1, 1, 1])
   })
 })

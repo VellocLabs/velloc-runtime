@@ -492,7 +492,7 @@ function propsProblem(
       }
       continue
     }
-    if (key === 'options' || key === 'pressableLinks') continue
+    if (key === 'options' || key === 'pressableLinks' || (element === 'Shader' && key === 'values')) continue
     if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
       return `${element}'s ${key} is not a string, a number or a boolean`
     }

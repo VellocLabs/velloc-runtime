@@ -191,7 +191,7 @@ const drawsShader = (module: string, values = '{ x: 0.5 }') => `export function 
   })
 }
 `
-const BACKDROP = { component: 'Backdrop' as const, requestId: 'backdrop', props: { scene: 'sky', plugin: 'tide', glass: false } }
+const BACKDROP = { component: 'Backdrop' as const, requestId: 'backdrop', props: { scene: 'sky', plugin: 'tide', glass: false as const } }
 
 describe('a Shader through the runtime', () => {
   it("plays its own plugin's file: the Backdrop's outcome carries the compiled form", async () => {
