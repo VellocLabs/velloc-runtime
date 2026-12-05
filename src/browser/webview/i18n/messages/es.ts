@@ -3267,6 +3267,7 @@ export const es: Messages = {
   'slash.out.modValidate.noHooks': 'No hay hooks registrados.',
   'slash.out.modValidate.calls': 'Llamadas a $:',
   'slash.out.modValidate.engineAdds': 'engine.create añade:',
+  'slash.out.modValidate.engineStreams': 'transmite en $:',
   'slash.out.modValidate.stateReads': 'Lecturas de $.state:',
   'slash.out.modValidate.stateWrites': 'Escrituras de $.state:',
   'slash.out.modValidate.markGenerator': 'generador asíncrono',

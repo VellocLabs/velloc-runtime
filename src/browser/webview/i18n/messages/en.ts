@@ -3316,6 +3316,7 @@ export const en = {
   'slash.out.modValidate.noHooks': 'No hooks registered.',
   'slash.out.modValidate.calls': '$ calls:',
   'slash.out.modValidate.engineAdds': 'engine.create adds:',
+  'slash.out.modValidate.engineStreams': 'streams on $:',
   'slash.out.modValidate.stateReads': '$.state reads:',
   'slash.out.modValidate.stateWrites': '$.state writes:',
   'slash.out.modValidate.markGenerator': 'async generator',

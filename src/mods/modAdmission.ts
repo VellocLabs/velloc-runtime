@@ -354,7 +354,11 @@ export function refuseRegistrations(
     if (pattern.startsWith('!') || pattern === '*') continue
     if (pattern.endsWith('.*')) {
       const namespace = pattern.slice(0, -1)
-      if (!raised.some(event => event.startsWith(namespace) && isStreamingEvent(event) === streams)) {
+      if (
+        !raised.some(
+          event => event.startsWith(namespace) && (isStreamingEvent(event) === streams || alsoRaised.includes(event)),
+        )
+      ) {
         dead.push(streams ? `${pattern} (as a generator)` : pattern)
       }
       continue
@@ -363,7 +367,9 @@ export function refuseRegistrations(
       dead.push(pattern)
       continue
     }
-    if (isStreamingEvent(pattern) !== streams) {
+    // A plugin noun's method takes either form: a generator hook on one that
+    // answers once is skipped, a plain hook on a streaming one hears the call.
+    if (isStreamingEvent(pattern) !== streams && !alsoRaised.includes(pattern)) {
       misformed.push(pattern)
       continue
     }

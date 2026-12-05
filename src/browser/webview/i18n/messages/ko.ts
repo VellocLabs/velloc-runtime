@@ -3185,6 +3185,7 @@ export const ko: Messages = {
   'slash.out.modValidate.noHooks': '등록된 훅이 없습니다.',
   'slash.out.modValidate.calls': '$ 호출:',
   'slash.out.modValidate.engineAdds': 'engine.create 추가:',
+  'slash.out.modValidate.engineStreams': '$에서 스트림:',
   'slash.out.modValidate.stateReads': '$.state 읽기:',
   'slash.out.modValidate.stateWrites': '$.state 쓰기:',
   'slash.out.modValidate.markGenerator': '비동기 제너레이터',

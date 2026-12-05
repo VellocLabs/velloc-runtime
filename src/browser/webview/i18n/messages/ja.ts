@@ -3195,6 +3195,7 @@ export const ja: Messages = {
   'slash.out.modValidate.noHooks': '登録されたフックはありません。',
   'slash.out.modValidate.calls': '$ 呼び出し：',
   'slash.out.modValidate.engineAdds': 'engine.create が追加：',
+  'slash.out.modValidate.engineStreams': '$ でストリーム：',
   'slash.out.modValidate.stateReads': '$.state の読み取り：',
   'slash.out.modValidate.stateWrites': '$.state の書き込み：',
   'slash.out.modValidate.markGenerator': '非同期ジェネレーター',

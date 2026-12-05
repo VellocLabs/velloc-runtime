@@ -14,6 +14,7 @@ import { pluginRootOf, type Seat } from './modSeat'
 import type { ModState } from './modRuntimeContract'
 import type { ModCall } from './ModInstance'
 import type { TraceEntry } from './modTypes'
+import { refusedStream, type DispatchedStream } from './streamChain'
 
 export abstract class ModPluginNouns extends ModSessionLifecycle {
   protected abstract readonly seats: Seat[]
@@ -22,7 +23,7 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
   protected abstract forgetTools(plugin: string): void
   /** The nouns plugins' `engine.create` steps added to `$`: each
    *  served by the seat that provides it. */
-  protected readonly pluginNouns = new Map<string, { seat: Seat; methods: readonly string[] }>()
+  protected readonly pluginNouns = new Map<string, PluginNounEntry>()
   /** The nouns a step withheld from `$`, by the plugin that did: "the host
    *  refuses an op on one". */
   protected readonly withheld = new Map<string, string>()
@@ -94,12 +95,19 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
       nouns.plugin = []
       owners.plugin = 'engine'
     }
+    const streams: Record<string, string[]> = {}
     for (const [noun, entry] of this.pluginNouns) {
       if (folding.includes(entry.seat)) continue
       nouns[noun] = [...entry.methods]
       owners[noun] = entry.seat.ref.plugin
+      if (entry.streams.length > 0) streams[noun] = [...entry.streams]
     }
-    return { nouns, owners, withheld: Object.fromEntries(this.withheld) }
+    return {
+      nouns,
+      owners,
+      withheld: Object.fromEntries(this.withheld),
+      ...(Object.keys(streams).length > 0 ? { streams } : {}),
+    }
   }
 
   /**
@@ -154,7 +162,8 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
       if (owner === undefined || owner === 'engine') continue
       const seat = folding.find(s => s.ref.plugin === owner && s.loaded) ?? this.pluginNouns.get(noun)?.seat
       if (!seat?.loaded) continue
-      this.pluginNouns.set(noun, { seat, methods })
+      const streams = (table.streams?.[noun] ?? []).filter(method => methods.includes(method))
+      this.pluginNouns.set(noun, { seat, methods, streams })
     }
     // A noun of the engine's missing from the table was withheld — by the
     // step the table names, or by the one that returned without `next`.
@@ -174,6 +183,19 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
       const provided = [...this.pluginNouns].filter(([, entry]) => entry.seat === seat).map(([noun]) => noun)
       if (provided.length > 0) this.options.report(`${seat.ref.plugin}: added $.${provided.join(', $.')} at engine.create`)
     }
+    for (const seat of this.seats) this.tellNounStreams(seat)
+  }
+
+  /** The plugin nouns' streaming methods, by noun. */
+  private nounStreams(): Record<string, string[]> {
+    const streams: Record<string, string[]> = {}
+    for (const [noun, entry] of this.pluginNouns) if (entry.streams.length > 0) streams[noun] = [...entry.streams]
+    return streams
+  }
+
+  /** Tell a loaded seat's worker which plugin-noun methods stream. */
+  protected tellNounStreams(seat: Seat): void {
+    seat.loaded?.instance.setNounStreams(this.nounStreams())
   }
 
   /** "A module calling a noun no plugin provides", or hooking one by name:
@@ -181,6 +203,7 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
    *  stands. */
   protected admitPluginNounCalls(seat: Seat): boolean {
     if (!seat.loaded) return false
+    if (this.pluginNouns.size > 0) this.tellNounStreams(seat)
     const provides = (call: string): boolean => {
       const noun = call.slice(0, call.indexOf('.'))
       return this.pluginNouns.get(noun)?.methods.includes(call.slice(noun.length + 1)) === true
@@ -238,8 +261,13 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
 
   /** A `$` call of a noun a plugin added: raised like any other, its core
    *  the providing seat's worker. */
-  protected servePluginNoun(call: ModCall, entry: { seat: Seat; methods: readonly string[] }): Promise<unknown> {
+  protected servePluginNoun(call: ModCall, entry: PluginNounEntry): Promise<unknown> {
     const provider = entry.seat
+    if (entry.streams.includes(call.method)) {
+      return Promise.reject(
+        new TypeError(`$.${call.noun}.${call.method} streams: read it with for await, not as one answer`),
+      )
+    }
     if (!entry.methods.includes(call.method)) {
       const error = new Error(
         `$.${call.noun}.${call.method} is not a method ${provider.ref.plugin} provides ` +
@@ -278,7 +306,150 @@ export abstract class ModPluginNouns extends ModSessionLifecycle {
         return settled.value
       })
   }
+
+  /**
+   * A `$` call of a plugin noun's streaming method (`async *`), read as
+   * `$.process.spawn` is: generator hooks rewrite the pieces, the providing
+   * seat's method is core. Plain hooks on the event wrap that stream: each
+   * hears the call and, from its `next`, the result once the pieces have
+   * passed — never the pieces. Nothing runs before the first pull; leaving the
+   * loop closes everything beneath, the method's `{ signal }` included.
+   */
+  protected servePluginNounStream(call: ModCall, entry: PluginNounEntry): DispatchedStream<unknown, unknown> {
+    const provider = entry.seat
+    const event = `${call.noun}.${call.method}`
+    if (!entry.streams.includes(call.method)) {
+      const error = new TypeError(
+        entry.methods.includes(call.method)
+          ? `$.${event} answers once: await it, it is not a stream`
+          : `$.${event} is not a method ${provider.ref.plugin} provides`,
+      )
+      return refusedStream(error)
+    }
+    const e: unknown = call.args.length > 0 ? call.args[0] : {}
+    const pieces = (arrived: unknown): DispatchedStream<unknown, unknown> =>
+      this.dispatcher.dispatchStream(
+        event,
+        arrived,
+        given => {
+          const loaded = provider.loaded
+          if (!loaded) throw new Error(`$.${event}: ${provider.ref.plugin}, which provides it, is not loaded`)
+          return loaded.instance.serveStream(call.noun, call.method, [given], call.plugin)
+        },
+        {
+          context: call.context,
+          scope: call.scope,
+          budgetPer: 'pull',
+          ...(call.signal ? { signal: call.signal } : {}),
+          // A method's or a hook's return value is any data, or none.
+          accepts: () => true,
+        },
+      )
+    if (!this.dispatcher.hasHooksFor(event, undefined, false)) return pieces(e)
+    const dispatcher = this.dispatcher
+    return withResult(async function* () {
+      let inner: DispatchedStream<unknown, unknown> | undefined
+      let innerSettled = false
+      let opened!: () => void
+      const openedOnce = new Promise<void>(resolve => {
+        opened = resolve
+      })
+      let finish!: { resolve: (value: unknown) => void; reject: (error: unknown) => void }
+      const finished = new Promise<unknown>((resolve, reject) => {
+        finish = { resolve, reject }
+      })
+      finished.catch(() => undefined)
+      const controller = new AbortController()
+      const onCallerAbort = (): void => controller.abort()
+      call.signal?.addEventListener('abort', onCallerAbort, { once: true })
+      const outer = dispatcher.dispatch(
+        event,
+        e,
+        async arrived => {
+          if (inner) throw new Error(`$.${event}: a streamed call runs beneath once`)
+          inner = pieces(arrived)
+          opened()
+          return { value: await finished }
+        },
+        {
+          context: call.context,
+          scope: call.scope,
+          signal: controller.signal,
+          accepts: result => isOpResult(result, undefined),
+        },
+      )
+      const settled = outer.then(
+        result => ({ ok: true as const, result }),
+        error => ({ ok: false as const, error }),
+      )
+      try {
+        await Promise.race([openedOnce, settled])
+        if (inner) {
+          try {
+            for (;;) {
+              const step = await inner.next()
+              if (step.done === true) {
+                innerSettled = true
+                finish.resolve(step.value)
+                break
+              }
+              yield step.value
+            }
+          } catch (error) {
+            innerSettled = true
+            finish.reject(error)
+          }
+        }
+        const outcome = await settled
+        if (!outcome.ok) throw outcome.error
+        const answer = outcome.result as { value?: unknown; deny?: string }
+        if (typeof answer.deny === 'string') {
+          const error = new Error(answer.deny)
+          error.name = 'DeniedError'
+          throw error
+        }
+        return answer.value
+      } finally {
+        call.signal?.removeEventListener('abort', onCallerAbort)
+        if (inner && !innerSettled) {
+          finish.reject(new Error(`$.${event}: the stream was closed before its end`))
+          await inner.return(undefined).catch(() => undefined)
+        }
+        controller.abort()
+      }
+    })
+  }
 }
+
+/** The stream `run` gives, with `result`: what it returned, or why it ended
+ *  early ("closed before its end" when the reader left). */
+function withResult(run: () => AsyncGenerator<unknown, unknown, undefined>): DispatchedStream<unknown, unknown> {
+  let settle!: { resolve: (value: unknown) => void; reject: (error: unknown) => void }
+  const result = new Promise<unknown>((resolve, reject) => {
+    settle = { resolve, reject }
+  })
+  result.catch(() => undefined)
+  async function* tracked(): AsyncGenerator<unknown, unknown, undefined> {
+    let ended = false
+    try {
+      const value = yield* run()
+      ended = true
+      settle.resolve(value)
+      return value
+    } catch (error) {
+      ended = true
+      settle.reject(error)
+      throw error
+    } finally {
+      if (!ended) settle.reject(new Error('the stream was closed before its end'))
+    }
+  }
+  return Object.assign(tracked(), { result })
+}
+
+/** A noun a plugin's `engine.create` step added: who serves it, its methods,
+ *  and those of them written `async *`. */
+export type PluginNounEntry = { seat: Seat; methods: readonly string[]; streams: readonly string[] }
 
 function isPluginRegisterResult(value: unknown): boolean {
   if (!isRecord(value)) return false

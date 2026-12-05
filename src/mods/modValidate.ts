@@ -68,7 +68,7 @@ export type ModValidateModule = {
   files: string[]
   hooks: ModValidateHook[]
   calls: string[]
-  engineCreate: Array<Pick<StaticEngineStep, 'file' | 'line' | 'form' | 'adds'>>
+  engineCreate: Array<Pick<StaticEngineStep, 'file' | 'line' | 'form' | 'adds' | 'streams'>>
   state?: { reads: ScannedStateName[]; writes: ScannedStateName[] }
 }
 
@@ -358,7 +358,7 @@ async function validateModule(
       guards: !hook.pattern.startsWith('!') && REFUSING_EVENTS.some(event => runsOn({ pattern: hook.pattern }, event)),
     })),
     calls: [...uses.calls],
-    engineCreate: statics.engineSteps.map(({ file, line, form, adds }) => ({ file, line, form, adds })),
+    engineCreate: statics.engineSteps.map(({ file, line, form, adds, streams }) => ({ file, line, form, adds, streams })),
     ...(uses.state ? { state: { reads: [...uses.state.reads], writes: [...uses.state.writes] } } : {}),
   }
 

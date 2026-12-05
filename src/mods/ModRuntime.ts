@@ -1348,6 +1348,8 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       error.name = 'NotSupportedError'
       return refusedStream(error)
     }
+    const provided = this.pluginNouns.get(call.noun)
+    if (provided) return this.servePluginNounStream(call, provided)
     return serveNounStream(call, this.dispatcher, this.nounHost, this.options.report)
   }
 

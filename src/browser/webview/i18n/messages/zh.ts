@@ -3139,6 +3139,7 @@ export const zh: Messages = {
   'slash.out.modValidate.noHooks': '没有注册钩子。',
   'slash.out.modValidate.calls': '$ 调用：',
   'slash.out.modValidate.engineAdds': 'engine.create 新增：',
+  'slash.out.modValidate.engineStreams': '在 $ 上流式：',
   'slash.out.modValidate.stateReads': '$.state 读取：',
   'slash.out.modValidate.stateWrites': '$.state 写入：',
   'slash.out.modValidate.markGenerator': '异步生成器',
