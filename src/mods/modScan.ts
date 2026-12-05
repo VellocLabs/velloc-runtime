@@ -7,6 +7,7 @@
 
 import type * as TS from 'typescript'
 import { extensionOf } from './modCompilerSurface'
+import type { ShaderModuleEntry } from './shader/shaderForm'
 
 export type ScannedStateName = { plugin: string; key: string }
 
@@ -30,6 +31,8 @@ export type ModUses = {
   /** Velloc's own: the `$.wasm.compile` calls, in source order; absent when
    *  there is none. Not part of what `plugin.register` hooks see. */
   wasm?: readonly ModWasmUse[]
+  /** The `Shader` modules the source names, each compiled or refused (F-25). */
+  shaders?: readonly ShaderModuleEntry[]
 }
 
 export type ScannedNames = {
@@ -40,8 +43,8 @@ export type ScannedNames = {
 
 /** `uses` as the declaration spells it, Velloc's own fields left out. */
 export function declaredUsesOf(uses: ModUses): ModUses {
-  if (uses.named === undefined && uses.wasm === undefined) return uses
-  const { named: _named, wasm: _wasm, ...declared } = uses
+  if (uses.named === undefined && uses.wasm === undefined && uses.shaders === undefined) return uses
+  const { named: _named, wasm: _wasm, shaders: _shaders, ...declared } = uses
   return declared
 }
 

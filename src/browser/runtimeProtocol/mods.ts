@@ -582,6 +582,9 @@ export type ModsRenderResult =
        *  own part, outermost first. */
       sections?: Array<{ plugin: string; tree: unknown }>
       rewrites?: Record<string, ModsEngineRewrite>
+      /** The `Backdrop` only: the checked form of its `Shader`'s file, which
+       *  the client plays over the Shader's Svg (F-25). */
+      shaderProgram?: unknown
     }
 
 /** `mods.uiInput`'s payload: which element of which drawing, and what. */
