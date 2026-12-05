@@ -738,7 +738,7 @@ function shaderProblem(node: Record<string, unknown>, props: unknown): Problem |
   if (typeof props.module !== 'string' || props.module === '') return 'Shader has no module'
   if (props.module.length > SHADER_MODULE_MAX_CHARS) return `Shader's module is longer than ${SHADER_MODULE_MAX_CHARS} characters`
   if (props.values !== undefined) {
-    if (!isRecord(props.values)) return 'Shader's values is not a record of numbers'
+    if (!isRecord(props.values)) return "Shader's values is not a record of numbers"
     const names = Object.keys(props.values)
     if (names.length > SHADER_MAX_VALUES) return `Shader's values names ${names.length} values; ${SHADER_MAX_VALUES} at most`
     for (const name of names) {
@@ -748,7 +748,7 @@ function shaderProblem(node: Record<string, unknown>, props: unknown): Problem |
   }
   if (node.shader !== undefined) {
     const stamp = node.shader
-    if (!isRecord(stamp) || typeof stamp.plugin !== 'string' || stamp.plugin === '') return 'Shader's stamp names no plugin'
+    if (!isRecord(stamp) || typeof stamp.plugin !== 'string' || stamp.plugin === '') return "Shader's stamp names no plugin"
   }
   const children = node.children
   if (!Array.isArray(children) || children.length !== 1 || !isRecord(children[0]) || children[0].type !== 'Svg') {
