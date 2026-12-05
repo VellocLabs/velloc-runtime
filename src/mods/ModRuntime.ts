@@ -1433,7 +1433,9 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     const options = call.args[2]
     if (!isRecord(options) || options.lasts === undefined) return null
     const uses = this.seats.find(seat => seat.key === call.seat)?.uses
-    if (!uses) return null
+    // A module loaded without a scan (a plain module, a kept build from
+    // before) has no `state` reading: what it calls is checked at the call.
+    if (!uses?.state) return null
     const ref = call.args[0]
     const named = isRecord(ref) ? (uses.state?.kept ?? []).some(kept => kept.plugin === ref.plugin && kept.key === ref.key) : false
     return named ? null : `lasts must be written as a literal at a call of this module that spells the value's plugin and key`
