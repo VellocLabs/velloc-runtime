@@ -70,6 +70,14 @@ import {
   type ToolDescribeInput,
 } from './describeEvents'
 import {
+  isToolOfferResult,
+  TOOL_OFFERED,
+  toolOfferProblem,
+  type ToolOfferAnswer,
+  type ToolOfferInput,
+  type ToolOfferResult,
+} from './toolOfferEvent'
+import {
   compactInputProblem,
   isSessionCompactResult,
   rowsOf,
@@ -777,6 +785,58 @@ export abstract class ModEngineEvents {
     }
     this.toolDescriptions.set(input.tool, { from: input.description, answer })
     return answer
+  }
+
+  /** `$.ui.invalidate('tool.offer', { agentId })` counts, by loop (`''` the
+   *  main conversation): a loop that sees its count move asks for its list
+   *  again ahead of its next request. */
+  protected readonly toolOfferAsks = new Map<string, number>()
+
+  hasToolOfferHooks(): boolean {
+    return !this.disposed && this.dispatcher.hasHooksFor('tool.offer')
+  }
+
+  /** How many times the loop `agentId` (absent: the main conversation) was
+   *  told to ask for its tool list again. */
+  toolOfferGeneration(agentId?: string): number {
+    return this.toolOfferAsks.get(agentId ?? '') ?? 0
+  }
+
+  /** The list of the loop `agentId` (absent: the main conversation) is to
+   *  be asked for again. */
+  protected askToolOfferAgain(agentId?: string): void {
+    const loop = agentId ?? ''
+    this.toolOfferAsks.set(loop, (this.toolOfferAsks.get(loop) ?? 0) + 1)
+  }
+
+  /**
+   * `tool.offer`: "`next(e)` resolves to `{ isOffered: true }`". A hook that
+   * fails, moves a pin or answers another shape passes the tool through.
+   * `breakPromptCache` is the outermost answer's. Never rejects but on abort.
+   */
+  async toolOffer(input: ToolOfferInput, signal?: AbortSignal): Promise<ToolOfferAnswer> {
+    if (this.disposed || !this.dispatcher.hasHooksFor('tool.offer')) return TOOL_OFFERED
+    try {
+      const result = (await this.dispatcher.dispatch(
+        'tool.offer',
+        input,
+        (e: unknown) => {
+          const problem = toolOfferProblem(input, e)
+          if (problem) throw new Error(`the rewritten event is refused: ${problem}`)
+          return { isOffered: true }
+        },
+        {
+          ...(signal ? { signal } : {}),
+          accepts: isToolOfferResult,
+          refusal: () => ({ isOffered: false }),
+        },
+      )) as ToolOfferResult
+      return { isOffered: result.isOffered, breakPromptCache: result.breakPromptCache === true }
+    } catch (error) {
+      if (signal?.aborted) throw error
+      this.options.report(`mods: tool.offer (${input.tool}, ${input.for}) failed: ${errorMessage(error)}; the tool is offered`)
+      return TOOL_OFFERED
+    }
   }
 
   hasCommandDescribeHooks(): boolean {

@@ -1,6 +1,7 @@
 import '../../nativeFeatures/install'
 import { ConversationEngine } from '../../engine/conversationEngine'
 import { getToolsForHostManifestOrPreset } from '../../toolkit/toolRegistry'
+import { seedForkToolOffer } from '../../toolkit/run/toolOfferLists'
 import { BrowserHostBridge } from '../bridge/BrowserHostBridge'
 import { BrowserRuntimeConfig } from '../../config/BrowserRuntimeConfig'
 import {
@@ -795,6 +796,9 @@ export async function createBrowserRuntime(
   // and there — a sibling cannot interleave).
   const listedToolNames = templateListedToolNames(sessionTemplate?.config)
   registerDeferrableSkills(deferrableSkills, runtimeConfig, listedToolNames)
+  // A background fork keeps the tool list its parent's loop held (`tool.offer`).
+  const forkNotOffered = (resolvedOptions as { forkNotOffered?: string[] }).forkNotOffered
+  if (Array.isArray(forkNotOffered)) seedForkToolOffer(runtimeConfig, forkNotOffered)
   // JS skill catalogs, emitted only while the skill's tools are visible; registration order is
   // emission order. Browser gates by predicate: its tools are published by the host.
   registerSkillCatalog({
@@ -1298,7 +1302,11 @@ ${teammateAddendum}`
         ? {
             // The parent slot's tool and model-request seams, raised with
             // this loop's `agentId`; prompts enter as given.
-            mods: agentLoopExtensions(agentLoopMods, agentLoopMods.agentId),
+            mods: agentLoopExtensions(
+              agentLoopMods,
+              agentLoopMods.agentId,
+              (resolvedOptions as { subAgentType?: string }).subAgentType,
+            ),
           }
         : {}),
     // The tools this session's mods register, for the loops under it.

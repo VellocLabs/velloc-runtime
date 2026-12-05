@@ -1,10 +1,11 @@
 /**
  * Contract: what the tool path asks of a session's extensions (F-26): the
- * `tool.call`, `tool.check`, `tool.describe` seams and the classic hooks beneath
+ * `tool.call`, `tool.check`, `tool.describe`, `tool.offer` seams and the classic hooks beneath
  * them. Every method is required; `noToolExtensions()` answers false to `has*`.
  */
 import type { DispatchContext } from '../mods/modTypes'
 import type { ToolDescribeInput } from '../mods/describeEvents'
+import type { ToolOfferAnswer, ToolOfferInput } from '../mods/toolOfferEvent'
 import type {
   ClassicMods,
   ToolCallCore,
@@ -51,6 +52,14 @@ export interface ToolCallExtensions {
   /** @mode around */
   toolDescribe(input: ToolDescribeInput, signal?: AbortSignal): Promise<string>
 
+  /** @mode around — `tool.offer`, over one tool of a loop's list, or one call. */
+  hasToolOfferHooks(): boolean
+  /** @mode around */
+  toolOffer(input: ToolOfferInput, signal?: AbortSignal): Promise<ToolOfferAnswer>
+  /** How many times the loop `agentId` (absent: the main conversation) was
+   *  told to ask for its list again. */
+  toolOfferGeneration(agentId?: string): number
+
   /** @mode around — `classic.<Event>`, the settings hooks beneath the mods
    *  (PermissionRequest, PreToolUse, PostToolUse, PostToolUseFailure, …). */
   hasClassicHooks: ClassicMods['hasClassicHooks']
@@ -74,6 +83,9 @@ export function noToolExtensions(): ToolCallExtensions {
     toolCheck: async () => ({ settled: false }),
     hasToolDescribeHooks: () => false,
     toolDescribe: async (input) => input.description,
+    hasToolOfferHooks: () => false,
+    toolOffer: async () => ({ isOffered: true, breakPromptCache: false }),
+    toolOfferGeneration: () => 0,
     hasClassicHooks: () => false,
     classic: async () => ({ settled: false }),
     report: () => {},

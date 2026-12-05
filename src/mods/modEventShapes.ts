@@ -16,6 +16,7 @@ import type { SessionAppendInput, SessionAppendResult } from './sessionAppendEve
 import type { SessionCompactInput, SessionCompactResult } from './sessionCompactEvent'
 import type { SessionReceiveInput, SessionSendInput, SessionSendResult } from './sessionMessageEvents'
 import type { ToolCallEvent, ToolCheckEvent, ToolCheckResult } from './toolCallEvent'
+import type { ToolOfferInput, ToolOfferResult } from './toolOfferEvent'
 import type { TurnContinueInput } from './turnContinueEvent'
 import type { TurnRecoverDecision, TurnRecoverInput } from './turnRecoverEvent'
 import type { TurnRequestInput } from './turnRequestEvent'
@@ -45,6 +46,7 @@ export type ModEventShapes = {
   'tool.call': Shape<ToolCallEvent>
   'tool.check': Shape<ToolCheckEvent, ToolCheckResult>
   'tool.describe': Shape<ToolDescribeInput, ToolDescribeResult>
+  'tool.offer': Shape<ToolOfferInput, ToolOfferResult>
   'command.describe': Shape<CommandDescribeInput, CommandDescribeResult>
   'command.run': Shape<CommandRunEvent, CommandRunResult>
   'config.describe': Shape<ConfigDescribeInput, ConfigDescribeResult>

@@ -134,6 +134,12 @@ export type AgentRuntimeWorkerInitPayload = {
    * (a fork inherits everything). Set only for the fork route.
    */
   forkExactTools?: boolean
+  /** Background FORK: the tools its parent's loop was not offered when it
+   *  forked (`tool.offer`); the fork keeps that list. */
+  forkNotOffered?: string[]
+  /** A sub-agent's type (`Explore`, a plugin's agent), as its loop's
+   *  `tool.offer` carries it. */
+  subAgentType?: string
   hostManifest?: BrowserHostManifest
   initialModelCatalog?: BrowserLlmCatalog | null
   /**

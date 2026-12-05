@@ -622,8 +622,12 @@ export abstract class ModUiSurface extends ModEngineEvents {
   /** `$.ui.invalidate(event)`: the plugin's drawings are asked for again,
    *  folded to ten a second. The first call of a quiet plugin is sent at
    *  once; calls inside the next 100 ms fold into one sent as it ends. */
-  protected invalidate(plugin: string, event: string): void {
+  protected invalidate(plugin: string, event: string, loop?: { agentId?: string }): void {
     if (this.disposed) return
+    if (event === 'tool.offer') {
+      this.askToolOfferAgain(loop?.agentId)
+      return
+    }
     // The describe caches: cleared, and the picker's list built again.
     if (event === 'tool.describe') {
       this.toolDescriptions.clear()

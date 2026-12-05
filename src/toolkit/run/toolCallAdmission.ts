@@ -15,6 +15,7 @@ import {
   shouldHideToolFromModel,
 } from './deferredTools'
 import { toolOutcomeMessage } from './toolResultShaping'
+import { isCallOffered } from './toolOfferLists'
 import { SKILL_TOOL_NAME } from '../../prompting/skillToolName'
 import type { AdmittedRun, DeferredMessageUpdate, StageStep, ToolCallRun } from './executeToolCall'
 
@@ -113,8 +114,30 @@ export async function* admitStage(run: ToolCallRun): AsyncGenerator<DeferredMess
     }
     return 'stop'
   }
+  // `tool.offer` (F-25) for this call alone: a refusal is the call's error.
+  if (!(await isCallOffered(run.callContext, admission.tool.name))) {
+    const refused = notOfferedCallMessage(admission.tool.name)
+    yield {
+      message: toolOutcomeMessage({
+        content: refused,
+        callRef: run.block.toolCallId,
+        modelReply: run.modelReply,
+        deps: run.deps,
+        toolName: admission.tool.name,
+        toolArgs: run.rawInput,
+        toolResultData: refused,
+        isError: true,
+      }),
+    }
+    return 'stop'
+  }
   run.tool = admission.tool
   return 'continue'
+}
+
+/** The model-facing error of a call `tool.offer` refused. */
+export function notOfferedCallMessage(tool: string): string {
+  return `The tool "${tool}" is not offered to you here. Continue without it.`
 }
 
 /** Stage 2: the tool's own input check. */

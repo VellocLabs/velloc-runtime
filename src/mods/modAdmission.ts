@@ -86,6 +86,8 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   ...PROPOSED_SESSION_FAMILY_EVENTS,
   // a tool's description for the model, a command's for the picker
   'tool.describe',
+  // what one loop's model is shown of the tool pool, and each call it makes
+  'tool.offer',
   'command.describe',
   // a `/config` row's label and visibility for the menu and `$.config.list`
   'config.describe',
@@ -225,6 +227,7 @@ export const REFUSING_EVENTS: readonly string[] = Object.freeze([
   'prompt.submit',
   'agent.spawn',
   'agent.offer',
+  'tool.offer',
   'session.spawn',
   'session.propose',
   'lineage.detach',

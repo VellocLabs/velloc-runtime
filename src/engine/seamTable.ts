@@ -305,6 +305,19 @@ export const SEAM_EVENTS: readonly SeamEvent[] = Object.freeze([
     core: "the tool's own description",
   },
   {
+    event: 'tool.offer',
+    member: 'toolOffer',
+    input: 'ToolOfferInput {tool, provider, for, agentId?, subagentType?}',
+    output: '{isOffered, breakPromptCache}',
+    mode: 'around',
+    kind: 'decision',
+    raisedIn: [
+      { file: 'toolkit/run/toolOfferLists.ts', step: 'L4.1' },
+      { file: 'toolkit/run/toolCallAdmission.ts', step: 'stage 1' },
+    ],
+    core: 'every tool offered',
+  },
+  {
     event: 'tool.call',
     member: 'toolCall',
     input: 'ToolCallEvent {tool, tool_use_id, …args, agentId?}',

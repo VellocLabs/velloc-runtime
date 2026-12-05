@@ -22,6 +22,7 @@ import {
   deferralKeyFromContext,
   shouldHideToolFromModel,
 } from '../../toolkit/run/deferredTools'
+import { settleToolOffer } from '../../toolkit/run/toolOfferLists'
 
 import {
   MSG_TYPE_ASSISTANT,
@@ -399,7 +400,8 @@ export function __serializeMessagesForBridgeForTest(
  * examples, forwarded onto the Tool by `buildHostedTool`.
  */
 export async function serializeToolsForModel(
-  params: Pick<Parameters<QueryRuntimeDeps['callModel']>[0], 'callContext' | 'modelOverride' | 'providerId'>,
+  params: Pick<Parameters<QueryRuntimeDeps['callModel']>[0], 'callContext' | 'modelOverride' | 'providerId'> &
+    Partial<Pick<Parameters<QueryRuntimeDeps['callModel']>[0], 'querySource'>>,
 ): Promise<BridgeModelToolDefinition[]> {
   const permissionContext = {
     ...emptyPermissionRuleSet(),
@@ -420,7 +422,20 @@ export async function serializeToolsForModel(
   // deferral registry, so a sibling session cannot change what this one serializes.
   const deferralKey = deferralKeyFromContext(params.callContext)
   const appStateForDeferral = augmentedAppStateForDeferral(params.callContext)
-  const visibleTools = params.callContext.options.tools.filter(tool => {
+  // `tool.offer` (F-25): what this loop's model is shown of the pool. The
+  // pool itself is unchanged, so ToolSearch's catalog lists only what the
+  // loop is offered.
+  const notOffered = await settleToolOffer(
+    params.callContext,
+    params.callContext.options.tools,
+    tool => shouldHideToolFromModel(tool, appStateForDeferral, deferralKey),
+    params.querySource,
+  )
+  const offeredPool =
+    notOffered.size === 0
+      ? params.callContext.options.tools
+      : params.callContext.options.tools.filter(tool => !notOffered.has(tool.name))
+  const visibleTools = offeredPool.filter(tool => {
     if (
       tool.name === PLAN_OFF_TOOL_ID &&
       params.callContext.readAppState().permissionRules.mode !== 'plan'
@@ -444,7 +459,7 @@ export async function serializeToolsForModel(
             isNonInteractiveSession:
               params.callContext.options.isNonInteractiveSession,
             permissionRules: permissionContext,
-            tools: params.callContext.options.tools,
+            tools: offeredPool,
             agents: params.callContext.options.agentDefinitions.enabledAgents,
             // Per-runtime deferral key: ToolSearch's dynamic description
             // renders the deferred-tools catalog against the CALLER's

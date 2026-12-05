@@ -12,6 +12,7 @@ import {
   type DeferralKey,
 } from '../../run/deferredTools'
 import { isToolSealed, loadableTools, owningUnit, renderCatalog } from './catalog'
+import { notOfferedNow } from '../../run/toolOfferLists'
 import { parseSelectList, rankByKeywords } from './ranking'
 
 export const DEFERRED_LOADER_TOOL_NAME = 'ToolSearch'
@@ -81,7 +82,10 @@ export const deferredLoaderTool: ToolContract<DeferredLoaderInput, DeferredLoade
     },
     async call(input: DeferredLoaderInput, context) {
       const key = deferralKeyFromContext(context)
-      const allTools = context.options.tools
+      // It finds no tool its loop is not offered (`tool.offer`).
+      const notOffered = notOfferedNow(context)
+      const allTools =
+        notOffered.size === 0 ? context.options.tools : context.options.tools.filter(t => !notOffered.has(t.name))
       const loadable = loadableTools(allTools, key)
       const selection = parseSelectList(input.query)
       const matched = selection

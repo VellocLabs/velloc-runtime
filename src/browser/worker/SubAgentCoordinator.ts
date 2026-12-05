@@ -375,6 +375,7 @@ export class SubAgentCoordinator {
       onCleanup,
       forkSeedMessages,
       forkExactTools,
+      forkNotOffered,
       routineOriginId,
     } = params
 
@@ -468,6 +469,9 @@ export class SubAgentCoordinator {
       // same template, so prompt + tools reconstruct the parent's).
       ...(forkSeedMessages ? { forkSeedMessages } : {}),
       ...(forkExactTools ? { forkExactTools: true } : {}),
+      ...(forkNotOffered && forkNotOffered.length > 0 ? { forkNotOffered } : {}),
+      // Its loop's `tool.offer` names the type.
+      ...(agentType ? { subAgentType: agentType } : {}),
       // Worktree isolation: storage/memory stay on the repo root (`projectRoot`), only the cwd moves
       // (`cwdOverride`). With a live parent these OVERRIDE the template's values, `undefined` included.
       ...(parent
@@ -559,6 +563,7 @@ export class SubAgentCoordinator {
       // Subagent resume — same plan-tool-strip gate as the fresh spawn above.
       isSubAgent: true,
       modParentSessionId: rec.spawnerSessionId,
+      ...(rec.agentType ? { subAgentType: rec.agentType } : {}),
       ...(rec.allowTools ? { subAgentAllowTools: rec.allowTools } : {}),
       ...(rec.disallowTools ? { subAgentDisallowTools: rec.disallowTools } : {}),
       ...(parent
