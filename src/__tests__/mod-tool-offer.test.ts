@@ -312,15 +312,18 @@ describe('calls', () => {
     expect(await admit(context, 'Peek')).toBe('')
     expect(asksIn(reports)).toEqual([{ tool: 'Shell', provider: ENGINE_PROVIDER, for: 'call' }])
 
+    // The run stages read the runtime's config: this context has the default one.
+    const own = loopContext(plainTools(['Shell', 'Peek'], calls), runtime)
+    delete own.options.runtimeConfig
     const result = await callToolForMod({
       input: { tool: 'Shell' },
       mods: runtime as ToolCallMods,
       context: { plugin: 'guard', hook: 'prompt.submit' } as never,
       canUseTool: async () => ({ behavior: 'allow' }) as never,
-      callContext: loopContext(plainTools(['Shell', 'Peek'], calls), runtime),
+      callContext: own,
       deps: DEPS,
     })
-    expect(calls).toEqual(['Shell'])
+    expect({ calls, result }).toMatchObject({ calls: ['Shell'] })
     expect(JSON.stringify(result)).toContain('Shell')
     // The plugin's own call asked nothing.
     expect(asksIn(reports)).toHaveLength(1)
