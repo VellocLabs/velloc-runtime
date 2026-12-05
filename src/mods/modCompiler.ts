@@ -68,6 +68,12 @@ export const VERIFIER_FORBIDDEN_IDENTIFIERS: readonly string[] = Object.freeze([
   'WebAssembly',
 ])
 
+/** Whether a module's scan saw it call `$.wasm.compile`: the one module that
+ *  may name `WebAssembly`, which its worker then carries (F-25). */
+export function compilesWasm(uses: ModUses): boolean {
+  return uses.calls.includes('wasm.compile')
+}
+
 export type ModCompileFs = {
   readFile(path: string, options: { encoding: string }): Promise<string>
 }
@@ -488,11 +494,12 @@ export async function compileModModule(options: ModCompileOptions): Promise<ModC
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     })
     refuseSyntaxError(ts, entry, parsed.diagnostics)
-    verifyCompiledModule(ts, entryText, line => ({ file: entry, line }))
+    const plainUses = scanModuleUses(ts, [{ path: entry, text: entryText }])
+    verifyCompiledModule(ts, entryText, line => ({ file: entry, line }), { compilesWasm: compilesWasm(plainUses) })
     return {
       source: entryText,
       files: [entry],
-      uses: scanModuleUses(ts, [{ path: entry, text: entryText }]),
+      uses: plainUses,
       compiler,
       missing: [],
       digest: await graphDigest(compiler, [[entry, entryText]], []),
@@ -653,7 +660,7 @@ export async function compileModModule(options: ModCompileOptions): Promise<ModC
     return owner && owner !== MOD_API_SPECIFIER
       ? { file: owner, compiledLine: line - ownerStart + 1 }
       : { compiledLine: line }
-  })
+  }, { compilesWasm: compilesWasm(uses) })
 
   const misses = [...missing]
   const digest = await graphDigest(compiler, order.map(path => [path, texts.get(path)!] as const), misses)
@@ -671,9 +678,13 @@ export function verifyCompiledModule(
   ts: typeof TS,
   source: string,
   where: (line: number) => { file?: string; line?: number; compiledLine?: number },
+  /** `compilesWasm`: the module calls `$.wasm.compile`, so `WebAssembly` is
+   *  its own (the restricted API its worker installs). */
+  options: { compilesWasm?: boolean } = {},
 ): void {
   const file = ts.createSourceFile('compiled.mjs', source, ts.ScriptTarget.ES2022, true, ts.ScriptKind.JS)
   const forbidden = new Set(VERIFIER_FORBIDDEN_IDENTIFIERS)
+  if (options.compilesWasm) forbidden.delete('WebAssembly')
   const refuse = (message: string, node: TS.Node): never => {
     throw new ModCompileError(message, where(lineOf(ts, file, node)))
   }

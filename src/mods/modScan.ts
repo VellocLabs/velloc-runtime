@@ -10,6 +10,12 @@ import { extensionOf } from './modCompilerSurface'
 
 export type ScannedStateName = { plugin: string; key: string }
 
+/** One `$.wasm.compile(...)` call: `file` is the source file that makes it;
+ *  `path` the string literal it names; `computed` a path built at run time
+ *  (a template with substitutions, a `+`), which does not load. Neither:
+ *  bytes made at run time. */
+export type ModWasmUse = { file: string; path?: string; computed?: true }
+
 /** `PluginRegisterUses`, as the declaration spells it. */
 export type ModUses = {
   events: readonly string[]
@@ -21,6 +27,9 @@ export type ModUses = {
    *  `$.ui.render` calls spell, and which of the two it calls with a name not
    *  written as a string literal. Absent when it calls neither. */
   named?: ScannedNames
+  /** Velloc's own: the `$.wasm.compile` calls, in source order; absent when
+   *  there is none. Not part of what `plugin.register` hooks see. */
+  wasm?: readonly ModWasmUse[]
 }
 
 export type ScannedNames = {
@@ -31,8 +40,8 @@ export type ScannedNames = {
 
 /** `uses` as the declaration spells it, Velloc's own fields left out. */
 export function declaredUsesOf(uses: ModUses): ModUses {
-  if (uses.named === undefined) return uses
-  const { named: _named, ...declared } = uses
+  if (uses.named === undefined && uses.wasm === undefined) return uses
+  const { named: _named, wasm: _wasm, ...declared } = uses
   return declared
 }
 
@@ -151,6 +160,7 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
   const envWrites = new Set<string>()
   const stateReads: ScannedStateName[] = []
   const stateWrites: ScannedStateName[] = []
+  const wasm: ModWasmUse[] = []
   let sawEnv = false
   let sawState = false
   const appendNames = new Set<string>()
@@ -202,6 +212,18 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
 
     const isStringLiteral = (node: TS.Node | undefined): node is TS.StringLiteral | TS.NoSubstitutionTemplateLiteral =>
       node !== undefined && (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node))
+
+    /** A string the code builds as it runs: a template with substitutions,
+     *  or a `+` with a string literal on either side. */
+    const isBuiltString = (node: TS.Expression): boolean => {
+      let inner: TS.Expression = node
+      while (ts.isParenthesizedExpression(inner)) inner = inner.expression
+      if (ts.isTemplateExpression(inner)) return true
+      if (ts.isBinaryExpression(inner) && inner.operatorToken.kind === ts.SyntaxKind.PlusToken) {
+        return isStringLiteral(inner.left) || isStringLiteral(inner.right) || isBuiltString(inner.left) || isBuiltString(inner.right)
+      }
+      return false
+    }
 
     const stateNameOf = (node: TS.Node | undefined): ScannedStateName | undefined => {
       if (!node) return undefined
@@ -412,6 +434,12 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
             if (site) renderSites.set(`${site.plugin}.${site.component}`, site)
             else unreadNames.add('ui.render')
           }
+          if (named.noun === 'wasm' && named.method === 'compile') {
+            const source = node.arguments[0]
+            if (isStringLiteral(source)) wasm.push({ file: path, path: source.text })
+            else if (source && isBuiltString(source)) wasm.push({ file: path, computed: true })
+            else wasm.push({ file: path })
+          }
           if (named.noun === 'state' && (named.method === 'get' || named.method === 'set')) {
             sawState = true
             const address = stateNameOf(node.arguments[0])
@@ -438,6 +466,7 @@ export function scanModuleUses(ts: typeof TS, files: ReadonlyArray<{ path: strin
           },
         }
       : {}),
+    ...(wasm.length > 0 ? { wasm } : {}),
   }
 }
 
@@ -486,6 +515,7 @@ export const ENGINE_NOUNS: readonly string[] = Object.freeze([
   'script',
   'task',
   'theme',
+  'wasm',
 ])
 
 /** `$` calls the WORKER answers without the runtime: not events, not nouns

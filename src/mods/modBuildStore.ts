@@ -16,7 +16,7 @@ import { isModLineMap } from './modLineMap'
 
 /** Raise when the compiler, the linker or the scan changes what it produces:
  *  every record made before is then ignored. */
-export const MOD_BUILD_REVISION = 3
+export const MOD_BUILD_REVISION = 4
 
 export const MOD_BUILD_STAMP = `${MODS_ABI}; build ${MOD_BUILD_REVISION}`
 
