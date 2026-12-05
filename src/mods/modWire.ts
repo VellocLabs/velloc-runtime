@@ -183,6 +183,14 @@ export type ModLoadedMessage = {
   hooks: HookRegistration[]
 }
 
+/** Hooks the module added while a `session.start` hook of its own ran, in
+ *  the order it added them. */
+export type ModHooksAddedMessage = {
+  type: 'mod.hooksAdded'
+  generation: number
+  hooks: HookRegistration[]
+}
+
 /** The module did not load: it failed to evaluate, exported no `register`,
  *  `register` threw, or a registration was refused. */
 export type ModLoadErrorMessage = {
@@ -328,6 +336,7 @@ export type ModServedMessage = {
 
 export type ModToRuntime =
   | ModLoadedMessage
+  | ModHooksAddedMessage
   | ModLoadErrorMessage
   | ModServedMessage
   | ModNextMessage

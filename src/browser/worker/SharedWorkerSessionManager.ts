@@ -20,7 +20,7 @@ import {
 } from '../../backgroundTasks/sideTaskSink'
 import { mintTaskHandle } from '../../backgroundTasks/taskId'
 import { SUBAGENT_TASK_FILE_NAME } from './subAgentTaskFile'
-import { snapshotNeedsAnswer } from '../../utils/sessionNeedsAnswer'
+import { snapshotNeedsAnswer, snapshotWaitingFor, type SessionWaitingFor } from '../../utils/sessionNeedsAnswer'
 import { SessionStorageCoordinator } from './SessionStorageCoordinator'
 import { SessionSummaryRepository } from './SessionSummaryRepository'
 import { SessionBundleWriter } from './SessionBundleWriter'
@@ -188,7 +188,7 @@ import { setSkillEventLogPersister } from '../../skillLibrary/skillInvocationLog
 import { BridgeRequestRouter } from './BridgeRequestRouter'
 import { ManagerBootServices } from './ManagerBootServices'
 import { modContributionsState } from '../../mods/ui/contributionsState'
-import { modSlotFor } from '../../mods/modSlotRegistry'
+import { modSlotFor, noteModSessionState, noteModSessionStop } from '../../mods/modSlotRegistry'
 import { agentCompletionOf } from '../../mods/modAgents'
 import { SessionInitOrchestrator } from './SessionInitOrchestrator'
 import { setMcpHostProvider, type McpHostAccess } from '../../mcp/mcpHost'
@@ -261,6 +261,8 @@ type SessionEntry = {
   model: BrowserLlmSelection | null
   counters: BrowserSessionCounters
   needsAnswer: boolean
+  // What the halting control waits on the person for, while one does (F-25).
+  waitingFor?: SessionWaitingFor
   // The last terminal reason a full snapshot carried: the summary's turn ending (F-36).
   lastTerminalReason?: string
   // When that turn ended, and the first sentence of the reply it ended on (F-36).
@@ -830,6 +832,8 @@ export class SharedWorkerSessionManager {
     getHostEnvironment: () => this.hostEnvironment,
     getLastInitTemplate: () => this.lastInitTemplate,
     interruptCascade: (...args) => this.interruptCascade(...args),
+    stopAsked: sessionId =>
+      noteModSessionStop(sessionId, { isTurnRunning: this.sessions.get(sessionId)?.worker.isBusy() === true }),
   })
 
   /** Session-list mutations and the shared session disposal (`SessionListMutations`). */
@@ -1232,6 +1236,13 @@ export class SharedWorkerSessionManager {
     this.feed = new SessionFeedPublisher(this.taskRegistry, {
       getSessionEntry: sessionId => this.sessions.get(sessionId),
       sessionEntries: () => this.sessions.entries(),
+      sessionActivity: (sessionId, activity) =>
+        noteModSessionState(
+          sessionId,
+          activity.waitingFor !== undefined
+            ? { status: 'waiting', waitingFor: activity.waitingFor }
+            : { status: activity.isBusy ? 'busy' : 'idle' },
+        ),
       getSubscribersFor: sessionId => this.getSubscribersFor(sessionId),
       getListSubscribers: () => this.getListSubscribers(),
       isViewed: sessionId => this.runtimeHub.presence.isViewed(sessionId),
@@ -3014,8 +3025,10 @@ export class SharedWorkerSessionManager {
     const entry = this.sessions.get(sessionId)
     if (entry) {
       const needsAnswer = snapshotNeedsAnswer(snapshot)
-      if (needsAnswer !== entry.needsAnswer) {
+      const waitingFor = snapshotWaitingFor(snapshot)
+      if (needsAnswer !== entry.needsAnswer || waitingFor !== entry.waitingFor) {
         entry.needsAnswer = needsAnswer
+        entry.waitingFor = waitingFor
         this.feed.scheduleSummary()
       }
       if (

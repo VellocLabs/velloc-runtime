@@ -23,6 +23,8 @@ export type SessionFrameRouterDeps = {
   getHostEnvironment: () => Manager['hostEnvironment']
   getLastInitTemplate: () => Manager['lastInitTemplate']
   interruptCascade: Manager['interruptCascade']
+  /** The person's Stop on a session, told before the frame reaches its worker. */
+  stopAsked: (sessionId: string) => void
 }
 
 /**
@@ -98,6 +100,9 @@ export class SessionFrameRouter {
       return
     }
 
+    // Before the worker aborts anything: `session.stop` is raised ahead of
+    // the abort (F-25).
+    if (message.type === 'worker.interrupt') this.deps.stopAsked(sessionId)
     this.deliverSessionFrame(session, message, port)
 
     // User Stop on a session = "halt everything this session started", not just

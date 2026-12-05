@@ -180,6 +180,9 @@ export function installModWorkerHost(
     locale: MOD_DEFAULT_LOCALE,
   })
   const hooks = new Map<string, Registered>()
+  /** The module's `session.start` hooks running now: while one runs, `on`
+   *  takes more hooks. */
+  let startsRunning = 0
   /** The nouns this module's `engine.create` step added to `$`: each
    *  method a function of the plugin's own, run here on `mod.serve`. */
   const provided = new Map<string, Record<string, (...args: unknown[]) => unknown>>()
@@ -1133,13 +1136,42 @@ export function installModWorkerHost(
     })
     let registering = true
     const registered: Registered[] = []
+    /** The registrations the runtime has been told of: their `.catch` is closed. */
+    const sent = new Set<Registered>()
+    const wireOf = (entry: Registered): HookRegistration => ({
+      hookId: entry.hookId,
+      pattern: entry.pattern,
+      ...(entry.matcher !== undefined ? { matcher: entry.matcher } : {}),
+      hasCatch: entry.catchHandler !== undefined,
+      ...(entry.streams ? { streams: true } : {}),
+    })
+    /** Hooks added while a `session.start` hook of the module runs, told to
+     *  the runtime together once the statement that added them has run (so
+     *  a chained `.catch` is counted). */
+    let added: Registered[] = []
+    const sendAdded = (): void => {
+      const batch = added
+      added = []
+      for (const entry of batch) sent.add(entry)
+      try {
+        post({ type: 'mod.hooksAdded', hooks: batch.map(wireOf) })
+      } catch (error) {
+        // A matcher that is not plain data cannot cross the port.
+        for (const entry of batch) hooks.delete(entry.hookId)
+        reportOutsideHook(`hooks added at session.start were not registered: ${errorMessage(error)}`)
+      }
+    }
     const on = (...args: unknown[]): unknown => {
-      if (!registering) {
+      const late = !registering
+      if (late && startsRunning === 0) {
         throw new Error('on() was called after register() returned')
       }
       const [pattern, second, third] = args
       if (!isValidPattern(pattern)) {
         throw new TypeError(`on(): ${JSON.stringify(pattern)} is not an event pattern`)
+      }
+      if (late && pattern === 'engine.create') {
+        throw new Error('on("engine.create") is registered in register(): the fold that builds $ has run')
       }
       const hasMatcher = args.length >= 3
       const matcher = hasMatcher ? second : undefined
@@ -1166,9 +1198,13 @@ export function installModWorkerHost(
         streams: isAsyncGeneratorFunction(hook),
       }
       registered.push(entry)
+      if (late) {
+        hooks.set(entry.hookId, entry)
+        if (added.push(entry) === 1) queueMicrotask(sendAdded)
+      }
       return Object.freeze({
         catch: (handler: unknown): void => {
-          if (!registering) {
+          if (sent.has(entry) || (!registering && !added.includes(entry))) {
             throw new Error('.catch() was called after register() returned')
           }
           if (pattern === 'engine.create') {
@@ -1202,17 +1238,14 @@ export function installModWorkerHost(
       }
       await module.register(on, deepFreeze(msg.options))
       registering = false
-      const wire: HookRegistration[] = registered.map(entry => ({
-        hookId: entry.hookId,
-        pattern: entry.pattern,
-        ...(entry.matcher !== undefined ? { matcher: entry.matcher } : {}),
-        hasCatch: entry.catchHandler !== undefined,
-        ...(entry.streams ? { streams: true } : {}),
-      }))
+      const wire: HookRegistration[] = registered.map(wireOf)
       // A matcher that is not plain data (a function inside it) cannot cross
       // the port: that throws here, and the module does not load.
       post({ type: 'mod.loaded', hooks: wire })
-      for (const entry of registered) hooks.set(entry.hookId, entry)
+      for (const entry of registered) {
+        hooks.set(entry.hookId, entry)
+        sent.add(entry)
+      }
     } catch (error) {
       registering = false
       hooks.clear()
@@ -1249,6 +1282,8 @@ export function installModWorkerHost(
       return
     }
     invocations.set(invocation.id, invocation)
+    const isStart = msg.event === 'session.start'
+    if (isStart) startsRunning += 1
     try {
       const result =
         msg.event === 'engine.create' && !msg.catch
@@ -1280,6 +1315,7 @@ export function installModWorkerHost(
           : {}),
       })
     } finally {
+      if (isStart) startsRunning -= 1
       invocations.delete(invocation.id)
     }
   }

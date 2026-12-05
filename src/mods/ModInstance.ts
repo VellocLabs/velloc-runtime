@@ -14,6 +14,7 @@ import {
   type HookFrame,
   type ModDispatcher,
 } from './ModDispatcher'
+import { runsOn } from './chainRules'
 import { refusedStream as refusedCallStream, type ChainStream, type DispatchedStream, type StreamCatchCall, type StreamHookCall } from './streamChain'
 import {
   settledFrameOf,
@@ -85,6 +86,9 @@ export type ModInstanceOptions = {
   serveTimeoutMs?: number
   /** A `serve` or `runHandle` run settled; `timedOut` when its bound expired. */
   onRunSettled?: (timedOut: boolean) => void
+  /** Hooks the module added while a `session.start` hook of its own ran:
+   *  resolves to the ones that may join the chain. Absent: none may. */
+  admitAdded?: (hooks: readonly HookRegistration[]) => Promise<readonly HookRegistration[]>
   /** How long an abandoned hook may run on before it is dropped as lingering.
    *  Default `HOOK_BUDGET.lingerMs`. */
   lingerMs?: number
@@ -192,6 +196,16 @@ export class ModInstance {
   /** Its hooks joined the chain: only then is the seat's group its own to
    *  vacate or unregister. */
   private joined = false
+  /** The links seated now, in registration order. */
+  private links: ChainLink[] = []
+  /** Set by `retire`: the module's next generation took its seat, and this
+   *  one goes once its hooks in flight have settled. */
+  private retiring: (() => void) | undefined
+  /** Set by `narrowTo`: the module is being turned off, and hooks it adds
+   *  are not admitted. */
+  private narrowed = false
+  /** The `$.clock.every` waits being served, by call id. */
+  private readonly everyCalls = new Set<string>()
   /** The `mod.serve` calls in flight, by serve id. */
   private readonly serves = new Map<string, Settle & { unlisten: () => void }>()
   /** The serve bounds of the methods and handlers running now. */
@@ -249,7 +263,60 @@ export class ModInstance {
     const links = this.pendingLinks
     this.pendingLinks = null
     this.joined = true
+    this.links = links
     this.options.dispatcher.register(this.options.key, links)
+  }
+
+  /**
+   * The module's next generation is taking its seat (a reload). Its hooks
+   * leave the chain and its `$.clock.every` timers stop now; the hooks in
+   * flight run on, a drawing excepted, and once they have settled the rest
+   * goes as `dispose` takes it, `after` and `sleep` waits included. `onGone`
+   * runs once, when it has gone.
+   */
+  retire(onGone: () => void): void {
+    if (this.disposed) return
+    this.retiring = onGone
+    if (this.joined) this.options.dispatcher.vacate(this.options.key)
+    // The seat is the next generation's from here on.
+    this.joined = false
+    this.pendingLinks = null
+    const gone = new Error(`${this.options.plugin}: the mod was unloaded`)
+    for (const run of [...this.serves.values(), ...this.handleRuns.values()]) {
+      run.unlisten()
+      run.reject(gone)
+    }
+    this.serves.clear()
+    this.handleRuns.clear()
+    for (const callId of this.everyCalls) this.serving.get(callId)?.abort()
+    this.everyCalls.clear()
+    // A drawing's handles would be read against the next generation's.
+    const unanswered = new ModHookUnreachableError(this.options.plugin, 'the mod was unloaded')
+    for (const invocation of [...this.live.values()]) {
+      if (invocation.call.event === 'ui.render') invocation.reject(unanswered)
+    }
+    this.goIfRetired()
+  }
+
+  /**
+   * Keep only the links that run on `event` (an unload's `session.end`), and
+   * admit no hook added later. False when none is left: nothing to raise.
+   */
+  narrowTo(event: string): boolean {
+    this.narrowed = true
+    if (this.disposed || !this.joined) return false
+    const kept = this.options.dispatcher.narrow(this.options.key, event)
+    this.links = this.links.filter(link => runsOn(link, event)).map(link => ({ ...link, pattern: event }))
+    return kept
+  }
+
+  /** Whether hooks the module adds at its `session.start` may still join. */
+  get admitsAdded(): boolean {
+    return !this.disposed && this.joined && !this.narrowed && this.retiring === undefined
+  }
+
+  private goIfRetired(): void {
+    if (this.retiring && !this.disposed && this.live.size === 0) this.dispose()
   }
 
   /**
@@ -301,8 +368,12 @@ export class ModInstance {
     this.callStreams.clear()
     this.loading?.reject(gone)
     this.loading = null
+    this.everyCalls.clear()
     this.options.peer.onmessage = null
     this.options.peer.close?.()
+    const retired = this.retiring
+    this.retiring = undefined
+    retired?.()
   }
 
   /**
@@ -494,6 +565,8 @@ export class ModInstance {
         this.live.delete(invocationId)
         this.keepSettledFrame(invocationId, call.context)
         call.signal.removeEventListener('abort', onAbort)
+        // After this run's own settlement has been handed on.
+        queueMicrotask(() => this.goIfRetired())
       }
       this.live.set(invocationId, {
         call,
@@ -568,6 +641,7 @@ export class ModInstance {
       this.live.delete(invocationId)
       this.keepSettledFrame(invocationId, call.context)
       call.signal.removeEventListener('abort', onAbort)
+      queueMicrotask(() => this.goIfRetired())
       // The chain closes the streams the hook left open (it knows which one
       // stands); these handles to them are simply dropped.
       opened.clear()
@@ -649,9 +723,30 @@ export class ModInstance {
         if (this.options.deferJoin) this.pendingLinks = links
         else {
           this.joined = true
+          this.links = links
           this.options.dispatcher.register(this.options.key, links)
         }
         pending.resolve(msg.hooks)
+        return
+      }
+      case 'mod.hooksAdded': {
+        // Security: the worker says a `session.start` hook of the module is
+        // running; the chain is the witness.
+        const starting = [...this.live.values()].some(invocation => invocation.call.event === 'session.start')
+        if (!starting || !this.joined || this.narrowed || !Array.isArray(msg.hooks)) {
+          this.options.report?.('hooks added outside its own session.start hook were not registered')
+          return
+        }
+        const admit = this.options.admitAdded
+        if (!admit) return
+        void admit(msg.hooks).then(
+          admitted => {
+            if (this.disposed || !this.joined || this.narrowed || admitted.length === 0) return
+            this.links = [...this.links, ...admitted.map(registration => this.link(registration))]
+            this.options.dispatcher.register(this.options.key, this.links)
+          },
+          error => this.options.report?.(`hooks added at session.start were not registered (${wireError(error).message})`),
+        )
         return
       }
       case 'mod.served': {
@@ -779,8 +874,31 @@ export class ModInstance {
           })
           return
         }
+        const isEvery = msg.noun === 'clock' && msg.method === 'every'
+        if (this.retiring && outlivesRetiredCopy(msg.noun, msg.method, msg.args)) {
+          this.post({
+            type: 'mod.callResult',
+            callId: msg.callId,
+            ok: false,
+            error: {
+              name: 'InvalidStateError',
+              message: `${plugin}: the mod was reloaded; $.${msg.noun}.${msg.method} from the replaced copy would outlive it`,
+            },
+          })
+          return
+        }
+        if (isEvery && this.retiring) {
+          this.post({
+            type: 'mod.callResult',
+            callId: msg.callId,
+            ok: false,
+            error: { name: 'AbortError', message: `${plugin}: the mod was reloaded; its timers stopped` },
+          })
+          return
+        }
         const cancel = new AbortController()
         this.serving.set(msg.callId, cancel)
+        if (isEvery) this.everyCalls.add(msg.callId)
         const signal = invocation
           ? anySignal([invocation.call.signal, cancel.signal])
           : cancel.signal
@@ -806,6 +924,7 @@ export class ModInstance {
         served.then(
           value => {
             this.serving.delete(msg.callId)
+            this.everyCalls.delete(msg.callId)
             if (this.disposed) return
             try {
               this.post({ type: 'mod.callResult', callId: msg.callId, ok: true, value })
@@ -823,6 +942,7 @@ export class ModInstance {
           },
           error => {
             this.serving.delete(msg.callId)
+            this.everyCalls.delete(msg.callId)
             if (this.disposed) return
             this.post({ type: 'mod.callResult', callId: msg.callId, ok: false, error: wireError(error) })
           },
@@ -930,4 +1050,29 @@ export class ModInstance {
       }
     }
   }
+}
+
+/** `$` calls whose effect stays under the seat or the plugin after the
+ *  calling copy has gone: a copy a reload replaced may not make them, since
+ *  the reload already cleared what it had made and the next copy owns the
+ *  seat. A notice booked for later is one; a notice now is not. */
+const OUTLIVING_CALLS: ReadonlySet<string> = new Set([
+  'command.register',
+  'tool.register',
+  'agent.register',
+  'ui.status',
+  'ui.place',
+  'ui.open',
+  'theme.set',
+  'task.start',
+  'process.spawn',
+])
+
+function outlivesRetiredCopy(noun: string, method: string, args: readonly unknown[] | undefined): boolean {
+  if (OUTLIVING_CALLS.has(`${noun}.${method}`)) return true
+  if (noun !== 'ui' || method !== 'notify') return false
+  const options = args?.[1]
+  if (options === null || typeof options !== 'object') return false
+  const record = options as Record<string, unknown>
+  return record.delayMs !== undefined || record.at !== undefined
 }

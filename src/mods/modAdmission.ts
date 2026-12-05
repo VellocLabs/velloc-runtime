@@ -74,6 +74,15 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   // a client joining or leaving the session's roster
   'session.attach',
   'session.detach',
+  // what the session is doing, on each change; the person's Stop
+  'session.state',
+  'session.stop',
+  // hookable, never raised: this surface draws no tip line beneath the
+  // waiting indicator, shows no offers of its own and routes no keys to
+  // mods; `ui.key` is selected only by its exact name
+  'ui.tip',
+  'ui.offer',
+  'ui.key',
   // a skill's prompt, expanded for the model
   'skill.prompt',
   // the Agent tool: an agent type offered, a subagent about to start

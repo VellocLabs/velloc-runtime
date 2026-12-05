@@ -62,7 +62,7 @@ import type {
 } from '../engine/extensionSeam'
 import { refusedStream, type DispatchedStream } from './streamChain'
 import { normalizeModLocale } from './modLocale'
-import type { DispatchContext } from './modTypes'
+import type { DispatchContext, HookRegistration } from './modTypes'
 import { ModNotifyBookings, type ModNotice, type ModNotifyHost } from './modNotify'
 import type { ModAgentView } from './modAgentView'
 
@@ -512,15 +512,9 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       loaded.instance.dispose()
       loaded.worker.close()
     }
-    this.bookings?.dropSeat(seat.key)
+    this.dropRetired(seat)
     this.dispatcher.unregister(seat.key)
-    this.commands.unregisterSeat(seat.key)
-    this.dropNouns(seat)
-    if (!this.seats.some(other => other !== seat && other.ref.plugin === seat.ref.plugin)) {
-      this.ui.clearPlugin(seat.ref.plugin)
-      this.pluginGone(seat.ref.plugin)
-      this.forgetTools(seat.ref.plugin)
-    }
+    this.strip(seat)
     this.seats.splice(this.seats.indexOf(seat), 1)
     this.states.delete(seat)
     try {
@@ -529,6 +523,97 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       this.options.report(`mods: the status listener failed: ${errorMessage(error)}`)
     }
     this.options.report(`${seat.ref.plugin}: the hooks module was removed (${seat.ref.path})`)
+  }
+
+  /** What a seat's module brought into the session besides its hooks: its
+   *  bookings, commands and nouns, and, when it is the plugin's last module,
+   *  the plugin's drawings, panes, tools and agent types. */
+  private strip(seat: Seat): void {
+    this.bookings?.dropSeat(seat.key)
+    this.commands.unregisterSeat(seat.key)
+    this.dropNouns(seat)
+    if (!this.seats.some(other => other !== seat && other.ref.plugin === seat.ref.plugin)) {
+      this.ui.clearPlugin(seat.ref.plugin)
+      this.pluginGone(seat.ref.plugin)
+      this.forgetTools(seat.ref.plugin)
+    }
+  }
+
+  /**
+   * A module is being turned off while the session goes on: its hooks on
+   * `session.end` alone hear reason `unload`. Its other hooks and what it
+   * brought into the session are gone before they run; the caller removes
+   * the seat after. Nothing is raised for a module that is not loaded or
+   * hooks no `session.end`.
+   */
+  private async unloadSeat(seat: Seat): Promise<void> {
+    if (this.disposed || !seat.loaded) return
+    if (!seat.loaded.instance.narrowTo('session.end')) return
+    this.strip(seat)
+    this.emitUi({ kind: 'stale', stale: { plugin: seat.ref.plugin } })
+    await this.sessionUnload(seat.key, seat.ref.plugin)
+  }
+
+  /** The copies a reload replaced whose hooks in flight have not settled. */
+  private readonly retired = new Map<Seat, Set<Loaded>>()
+
+  /** A reload replaces `loaded`: its timers that repeat stop now, and it
+   *  goes (its worker closed) once its hooks in flight have settled. */
+  private retire(seat: Seat, loaded: Loaded): void {
+    const copies = this.retired.get(seat) ?? new Set<Loaded>()
+    this.retired.set(seat, copies)
+    copies.add(loaded)
+    // A worker that dies while it is retiring has nothing left to settle.
+    void loaded.worker.closed.then(() => loaded.instance.dispose())
+    loaded.instance.retire(() => {
+      copies.delete(loaded)
+      if (copies.size === 0 && this.retired.get(seat) === copies) this.retired.delete(seat)
+      loaded.worker.close()
+    })
+  }
+
+  private dropRetired(seat: Seat): void {
+    for (const loaded of [...(this.retired.get(seat) ?? [])]) loaded.instance.dispose()
+  }
+
+  /**
+   * Hooks a module added while its own `session.start` hook ran. Resolves
+   * to the ones that join the chain: those this engine raises, in the form
+   * their event takes, once the plugins that judge at `plugin.register`
+   * have judged the module with them. The rest are reported.
+   */
+  private async admitAddedHooks(
+    seat: Seat,
+    instance: ModInstance,
+    hooks: readonly HookRegistration[],
+  ): Promise<readonly HookRegistration[]> {
+    const isCurrent = (): boolean => !this.disposed && seat.loaded?.instance === instance && instance.admitsAdded
+    if (!isCurrent()) return []
+    const alsoRaised = [...this.pluginNounEvents(), ...(seat.tentative ?? [])]
+    const admitted: HookRegistration[] = []
+    for (const hook of hooks) {
+      const refused =
+        hook.pattern === 'engine.create'
+          ? 'engine.create is hooked in register'
+          : refuseRegistrations([hook], alsoRaised)
+      if (refused) {
+        this.options.report(`${seat.ref.plugin}: a hook added at session.start was not registered — ${refused}`)
+      } else admitted.push(hook)
+    }
+    if (admitted.length === 0) return []
+    const before = seat.uses
+    const events = [...(before?.events ?? [])]
+    for (const hook of admitted) if (!events.includes(hook.pattern)) events.push(hook.pattern)
+    seat.uses = { ...(before ?? EMPTY_USES), events }
+    const refusedBy = await this.pluginRegister(seat)
+    if (!isCurrent()) return []
+    if (refusedBy) {
+      seat.uses = before
+      this.options.report(`${seat.ref.plugin}: the hooks it added at session.start were not registered — ${refusedBy}`)
+      return []
+    }
+    this.note(seat, { state: 'loaded', events })
+    return admitted
   }
 
   private reconciling: Promise<unknown> = Promise.resolve()
@@ -682,6 +767,8 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     const redraw = new Set<string>()
     for (const seat of [...this.seats]) {
       if (wanted.has(seat.ref.path)) continue
+      await this.unloadSeat(seat)
+      if (this.disposed) return outcome
       this.removeSeat(seat)
       redraw.add(seat.ref.plugin)
       // Switched off: its next load (switched on again) builds afresh.
@@ -737,10 +824,8 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       {
         const loaded = seat.loaded
         seat.loaded = undefined
-        if (loaded) {
-          loaded.instance.dispose({ keepSeat: true })
-          loaded.worker.close()
-        }
+        // No `session.end` is raised for a reload.
+        if (loaded) this.retire(seat, loaded)
         this.bookings?.dropSeat(seat.key)
         if (seat.timer !== undefined) {
           clearTimeout(seat.timer)
@@ -786,6 +871,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     for (const key of started) {
       if (this.disposed) return outcome
       await this.sessionStart(key)
+      this.stateUnheardBy(key)
     }
     // A runtime whose first modules all failed opens its roster with the
     // first that loads.
@@ -923,7 +1009,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       worker.close()
       return false
     }
-    const instance = new ModInstance({
+    const instance: ModInstance = new ModInstance({
       key: seat.key,
       plugin: ref.plugin,
       root: ref.root ?? pluginRootOf(ref.path),
@@ -948,6 +1034,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
       reportFault: line => this.fault(seat, { kind: 'runtime', reason: line }),
       // Its hooks join once admitted (`plugin.register`, below).
       deferJoin: true,
+      admitAdded: hooks => this.admitAddedHooks(seat, instance, hooks),
       ...(this.options.serveTimeoutMs !== undefined ? { serveTimeoutMs: this.options.serveTimeoutMs } : {}),
       ...(this.options.lingerMs !== undefined ? { lingerMs: this.options.lingerMs } : {}),
       // A method or handler out of time counts as a hook out of time does.
@@ -1181,6 +1268,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
         `${seat.ref.plugin}: the hooks module was restarted (generation ${seat.generation})`,
       )
       await this.sessionStart(seat.key)
+      this.stateUnheardBy(seat.key)
     } catch (error) {
       this.options.report(`${seat.ref.plugin}: restart failed: ${errorMessage(error)}`)
     }
@@ -1251,6 +1339,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     }
     if (!this.ui.canAsk()) throw refuse('NotSupportedError', 'no one to ask — this session is drawn on no page')
     if (this.ending) throw refuse('NotSupportedError', 'the session is ending — no one is asked')
+    if (this.unloading.has(plugin)) throw refuse('NotSupportedError', 'the plugin is being turned off — no one is asked')
     if (raise.signal?.aborted) throw refuse('AbortError', 'the call was abandoned')
     const id = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`
     let failed: unknown
@@ -1366,10 +1455,13 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
   }
 
   /** The slot is going away: `session.end`, then leave the chain and close
-   *  the workers. Never rejects. */
+   *  the workers. With `unload` every plugin was turned off and the session
+   *  goes on: each module hears it as one turned off alone does. Never
+   *  rejects. */
   async end(reason: ModSessionEndReason = 'other'): Promise<void> {
     if (this.disposed) return
-    await this.sessionEnd(reason)
+    if (reason === 'unload') await Promise.all([...this.seats].map(seat => this.unloadSeat(seat)))
+    else await this.sessionEnd(reason)
     this.dispose()
   }
 
@@ -1400,6 +1492,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
         loaded.instance.dispose()
         loaded.worker.close()
       }
+      this.dropRetired(seat)
       this.dispatcher.unregister(seat.key)
     }
   }

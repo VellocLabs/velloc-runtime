@@ -9,6 +9,7 @@ import type { AgentOfferInput, AgentOfferResult, AgentSpawnInput, AgentSpawnDeci
 import type { CommandDescribeInput, CommandDescribeResult, ToolDescribeInput, ToolDescribeResult } from './describeEvents'
 import type { IdsNextInput, IdsNextResult } from './idsEvent'
 import type { CommandRunEvent, CommandRunResult } from './modCommands'
+import type { ModSessionEndInput, ModSessionState, ModSessionStopInput } from './modRuntimeContract'
 import type { ConfigDescribeInput, ConfigDescribeResult } from './modConfig'
 import type { PromptComposeInput, PromptContextInput } from './promptEvents'
 import type { PromptMentionInput } from './promptMentionEvent'
@@ -56,6 +57,9 @@ export type ModEventShapes = {
   'prompt.mention': Shape<PromptMentionInput>
   'session.append': Shape<SessionAppendInput, SessionAppendResult>
   'session.compact': Shape<SessionCompactInput, SessionCompactResult>
+  'session.end': Shape<ModSessionEndInput, { sessionId: string }>
+  'session.state': Shape<ModSessionState, { status: ModSessionState['status'] }>
+  'session.stop': Shape<ModSessionStopInput, { isTurnRunning: boolean }>
   'session.send': Shape<SessionSendInput, SessionSendResult>
   'session.receive': Shape<SessionReceiveInput>
   'ui.pointer': Shape<UiPointerInput, Record<string, never>>

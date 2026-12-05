@@ -303,6 +303,19 @@ export class ModDispatcher {
     this.rebuild()
   }
 
+  /** Leave a group only its hooks that run on `event`, each hearing that
+   *  event alone from now on; the group keeps its seat. Whether any is left. */
+  narrow(key: string, event: string): boolean {
+    const existing = this.groups.get(key)
+    if (!existing) return false
+    const links = existing.links
+      .filter(link => link.unreachable === undefined && runsOn(link, event))
+      .map(link => ({ ...link, pattern: event }))
+    this.groups.set(key, { seq: existing.seq, links })
+    this.rebuild()
+    return links.length > 0
+  }
+
   /** Whether any hook that would run on `event` is registered (whatever its
    *  matcher says): one selecting it, of the form its dispatch kind runs. */
   hasHooksFor(event: string, admits?: DispatchOptions['admits']): boolean {

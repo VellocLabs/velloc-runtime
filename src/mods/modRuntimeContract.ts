@@ -213,5 +213,45 @@ export const MOD_RESPAWN_WINDOW_MS = 60_000
 /** This many hooks IN A ROW out of time and the worker is taken for stuck. */
 export const MOD_UNRESPONSIVE_TIMEOUTS = 3
 
-/** Why a session ends (the engine's `SessionEndReason`). */
-export type ModSessionEndReason = SessionEndReason
+/** Why a session ends for a hook: the engine's `SessionEndReason`, or
+ *  `unload`, heard by the plugin being turned off or uninstalled alone while
+ *  the session goes on. */
+export type ModSessionEndReason = SessionEndReason | 'unload'
+
+/** What a session waits on the person for. */
+export type ModSessionWaitingFor = 'permission prompt' | 'input needed'
+
+/** What a session is doing (`session.state`): `busy` while a turn or a
+ *  background agent runs, `waiting` while something waits on the person
+ *  (`waitingFor` present exactly then), else `idle`. */
+export type ModSessionState =
+  | { status: 'busy' | 'idle' }
+  | { status: 'waiting'; waitingFor: ModSessionWaitingFor }
+
+export const MOD_SESSION_IDLE: ModSessionState = Object.freeze({ status: 'idle' })
+
+export function sameModSessionState(a: ModSessionState, b: ModSessionState): boolean {
+  return (
+    a.status === b.status &&
+    (a.status === 'waiting' ? a.waitingFor : undefined) === (b.status === 'waiting' ? b.waitingFor : undefined)
+  )
+}
+
+/** `session.stop`'s input: the person's Stop, before the turn is aborted. */
+export type ModSessionStopInput = {
+  /** Whether a turn of the main conversation was under way. */
+  isTurnRunning: boolean
+  /** Who sent it: the person. */
+  source: 'user'
+  /** How it arrived: a request from a client. */
+  via: 'client'
+}
+
+/** `session.end`'s input. */
+export type ModSessionEndInput = {
+  reason: ModSessionEndReason
+  /** The ending session's id. */
+  sessionId: string
+  /** What reopens it: a session is reopened by its own id. */
+  resume: { id: string }
+}

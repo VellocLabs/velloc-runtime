@@ -17,6 +17,25 @@ export function snapshotNeedsAnswer(
   return false
 }
 
+/** What a session waits on the person for. */
+export type SessionWaitingFor = 'permission prompt' | 'input needed'
+
+/**
+ * What the snapshot's halting control waits on, or undefined when nothing
+ * halts on the user: an approval (a tool's permission, a plan) is a
+ * `permission prompt`, a question put to the person is `input needed`. Pure.
+ */
+export function snapshotWaitingFor(
+  snapshot: AgentRuntimeWorkerSnapshot | null | undefined,
+): SessionWaitingFor | undefined {
+  if (!snapshot) return undefined
+  if ((snapshot.approvalQueue?.length ?? 0) > 0) return 'permission prompt'
+  if (recordHasEntries(snapshot.pendingPermissions)) return 'permission prompt'
+  if (recordHasEntries(snapshot.pendingPlanApproval)) return 'permission prompt'
+  if (recordHasEntries(snapshot.pendingUserInteraction)) return 'input needed'
+  return undefined
+}
+
 /**
  * True only when the TURN HAS ENDED halted on the user (`pendingUserInteraction`
  * or `pendingPlanApproval`); parked input must not be submitted underneath it.

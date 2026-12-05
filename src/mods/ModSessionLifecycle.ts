@@ -1,7 +1,8 @@
 /**
  * A mod slot's session lifecycle (F-25): `session.start` under its bound,
- * `session.end` under one short bound, the roster of attached clients
- * (`session.attach` / `session.detach`), and the observe-only
+ * `session.end` under one short bound (for one module alone with reason
+ * `unload`), the roster of attached clients (`session.attach` /
+ * `session.detach`), and the observe-only `session.state`, `session.stop`,
  * `agent.complete` and `task.stop`.
  */
 
@@ -11,9 +12,14 @@ import { isRecord } from './modNounKit'
 import { normalizeModLocale } from './modLocale'
 import {
   MOD_SESSION_END_TIMEOUT_MS,
+  MOD_SESSION_IDLE,
   MOD_SESSION_START_TIMEOUT_MS,
-  type ModSessionEndReason,
+  sameModSessionState,
+  type ModSessionEndInput,
+  type ModSessionState,
+  type ModSessionStopInput,
 } from './modRuntimeContract'
+import type { SessionEndReason } from '../engine/extensionSeam'
 import type { ModRosterClient } from './modSlotRegistry'
 import type { ModAgentOutcome } from './modAgents'
 import type { PluginTaskStopEvent } from '../browser/worker/PluginTaskCoordinator'
@@ -38,6 +44,18 @@ export abstract class ModSessionLifecycle extends ModTurnRaises {
   private rosterChain: Promise<void> = Promise.resolve()
   /** `agent.complete` and `task.stop` raises, one at a time. */
   private agentChain: Promise<void> = Promise.resolve()
+  /** The plugins whose `unload` hook is running: a question of theirs is
+   *  refused, as one asked while the session ends is. */
+  protected readonly unloading = new Set<string>()
+  /** Settles once the first modules have loaded and heard `session.start`. */
+  abstract readonly ready: Promise<void>
+  /** `session.state`: what the session is doing now, whether that moved
+   *  since the hooks last heard, the modules that loaded since and have
+   *  heard nothing, and whether a raise is running. */
+  private stateNow: ModSessionState = MOD_SESSION_IDLE
+  private stateMoved = false
+  private readonly stateUnheard = new Set<string>()
+  private stateRaising = false
 
   /**
    * `session.start`: "fires once per process for each loaded plugin, before
@@ -81,7 +99,7 @@ export abstract class ModSessionLifecycle extends ModTurnRaises {
    * `session.end`, observe-only, under one short wall-clock bound for the whole
    * chain. On `clear` the modules, variables and timers stay. Never rejects.
    */
-  async sessionEnd(reason: ModSessionEndReason): Promise<void> {
+  async sessionEnd(reason: SessionEndReason): Promise<void> {
     if (this.disposed) return
     // "Fires when a client leaves the roster: … the session ended with it
     // attached." A `/clear` ends the conversation, not the session the
@@ -102,11 +120,10 @@ export abstract class ModSessionLifecycle extends ModTurnRaises {
     try {
       if (this.dispatcher.hasHooksFor('session.end')) {
         const sessionId = this.options.session.id()
+        const e: ModSessionEndInput = { reason, sessionId, resume: { id: sessionId } }
         await this.dispatcher.dispatch(
           'session.end',
-          // The id is also what a resume takes: a Velloc session is reopened by
-          // its own id.
-          { reason, sessionId, resume: { id: sessionId } },
+          e,
           () => ({ sessionId }),
           // The hooks share the bound: `next.budget` reads it, not the
           // ordinary 10 s (debt 5).
@@ -147,6 +164,102 @@ export abstract class ModSessionLifecycle extends ModTurnRaises {
       ended()
       clearTimeout(timer)
     }
+  }
+
+  /**
+   * `session.end` with reason `unload`, for the hooks of one module (`key`)
+   * alone: its plugin is being turned off or uninstalled and the session
+   * goes on. Under the same short bound as any `session.end`; the module's
+   * `$` answers until its hook returns or the bound passes. Never rejects.
+   */
+  protected async sessionUnload(key: string, plugin: string): Promise<void> {
+    if (this.disposed) return
+    const controller = new AbortController()
+    const timeoutMs = this.options.endTimeoutMs ?? MOD_SESSION_END_TIMEOUT_MS
+    const timer = setTimeout(() => controller.abort(), timeoutMs)
+    this.unloading.add(plugin)
+    try {
+      const sessionId = this.options.session.id()
+      const e: ModSessionEndInput = { reason: 'unload', sessionId, resume: { id: sessionId } }
+      await this.dispatcher.dispatch('session.end', e, () => ({ sessionId }), {
+        signal: controller.signal,
+        accepts: isRecord,
+        budgetMs: timeoutMs,
+        onlyGroup: key,
+      })
+    } catch (error) {
+      this.options.report(
+        controller.signal.aborted
+          ? `${plugin}: its session.end hook did not finish within ${timeoutMs}ms of being turned off; it is unloaded without waiting`
+          : `${plugin}: session.end failed: ${errorMessage(error)}`,
+      )
+    } finally {
+      clearTimeout(timer)
+      this.unloading.delete(plugin)
+    }
+  }
+
+  // ── what the session is doing, and the person's Stop ──
+
+  /**
+   * The session is now `state`. `session.state` is raised only on a change,
+   * one at a time, a burst folding to the latest (which may be the state
+   * the hooks heard last). Observe: core echoes `{ status }`. Never throws.
+   */
+  sessionState(state: ModSessionState): void {
+    if (this.disposed || sameModSessionState(state, this.stateNow)) return
+    this.stateNow =
+      state.status === 'waiting' ? { status: 'waiting', waitingFor: state.waitingFor } : { status: state.status }
+    this.stateMoved = true
+    void this.raiseStates()
+  }
+
+  /** A module (`key`) loaded and heard its `session.start`. A load starts
+   *  idle: it hears the state only when the session is busy or waiting. */
+  protected stateUnheardBy(key: string): void {
+    if (this.disposed || this.stateNow.status === 'idle') return
+    this.stateUnheard.add(key)
+    void this.raiseStates()
+  }
+
+  private async raiseStates(): Promise<void> {
+    if (this.stateRaising) return
+    this.stateRaising = true
+    try {
+      await this.ready
+      while (!this.disposed && (this.stateMoved || this.stateUnheard.size > 0)) {
+        // A change reaches every module, the ones that just loaded included.
+        const only = this.stateMoved ? undefined : [...this.stateUnheard]
+        this.stateMoved = false
+        this.stateUnheard.clear()
+        const e = this.stateNow
+        if (only !== undefined && e.status === 'idle') continue
+        if (!this.dispatcher.hasHooksFor('session.state')) continue
+        try {
+          await this.dispatcher.dispatch('session.state', e, () => ({ status: e.status }), {
+            accepts: isRecord,
+            ...(only !== undefined ? { onlyGroup: only } : {}),
+          })
+        } catch (error) {
+          this.options.report(`mods: session.state failed: ${errorMessage(error)}`)
+        }
+      }
+    } finally {
+      this.stateRaising = false
+    }
+  }
+
+  /**
+   * The person stopped the turn (or pressed Stop with none running).
+   * `session.stop` is raised before the caller aborts anything, and nothing
+   * waits on it. Observe: core echoes `{ isTurnRunning }`. Never throws.
+   */
+  sessionStop(stop: { isTurnRunning: boolean }): void {
+    if (this.disposed || !this.dispatcher.hasHooksFor('session.stop')) return
+    const e: ModSessionStopInput = { isTurnRunning: stop.isTurnRunning, source: 'user', via: 'client' }
+    void this.dispatcher
+      .dispatch('session.stop', e, () => ({ isTurnRunning: e.isTurnRunning }), { accepts: isRecord })
+      .catch(error => this.options.report(`mods: session.stop failed: ${errorMessage(error)}`))
   }
 
   // ── the session's roster of attached clients ──

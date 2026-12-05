@@ -23,6 +23,7 @@ import type { PluginUserConfigField } from '../pluginHost/pluginModel'
 import type { RenderInput, RenderOutcome, RenderSite } from './modRender'
 import type { ModRegisteredTool } from './modRegisteredTools'
 import type { DevModsAnswer } from './devModsFolder'
+import { MOD_SESSION_IDLE, sameModSessionState, type ModSessionState } from './modRuntimeContract'
 import {
   createModFaultLedger,
   isDevModFault,
@@ -177,6 +178,10 @@ export type ModSlot = ToolCallMods &
     agentComplete?(e: import('./modAgents').ModAgentOutcome): void
     /** A stop was asked of one of the session's plugin tasks (`task.stop`). */
     taskStop?(e: import('../browser/worker/PluginTaskCoordinator').PluginTaskStopEvent): void
+    /** What the session is doing changed (`session.state`). */
+    sessionState?(state: ModSessionState): void
+    /** The person pressed Stop (`session.stop`); the caller aborts after. */
+    sessionStop?(stop: { isTurnRunning: boolean }): void
   }
 
 /** The slot of `sessionId`, for the hub's drawing actions; undefined when
@@ -194,6 +199,32 @@ const rosters = new Map<string, Map<string, ModRosterClient>>()
  *  (`modIdleUnload.ts`) must hear a client come back to a session whose mods
  *  it unloaded, when there is no slot to tell. */
 const rosterWatchers = new Map<string, Set<(size: number) => void>>()
+/** What each session that is not idle is doing, slot or not: a runtime
+ *  built while its session is busy or waiting is told when it registers. */
+const sessionStates = new Map<string, ModSessionState>()
+
+/** A session is now `state`: its slot, when it has one, raises
+ *  `session.state`. Nothing on a state it already had. */
+export function noteModSessionState(sessionId: string, state: ModSessionState): void {
+  if (sameModSessionState(sessionStates.get(sessionId) ?? MOD_SESSION_IDLE, state)) return
+  if (state.status === 'idle') sessionStates.delete(sessionId)
+  else sessionStates.set(sessionId, state)
+  try {
+    slots.get(sessionId)?.sessionState?.(state)
+  } catch {
+    /* the runtime's failure is its own */
+  }
+}
+
+/** The person pressed Stop on `sessionId`: its slot raises `session.stop`.
+ *  Called before the turn is aborted; waits on nothing. */
+export function noteModSessionStop(sessionId: string, stop: { isTurnRunning: boolean }): void {
+  try {
+    slots.get(sessionId)?.sessionStop?.(stop)
+  } catch {
+    /* the runtime's failure is its own */
+  }
+}
 
 function noteRosterSize(sessionId: string): void {
   const size = rosters.get(sessionId)?.size ?? 0
@@ -293,6 +324,15 @@ export function registerModSlot(sessionId: string, mods: ModSlot): () => void {
   for (const client of modRoster(sessionId)) {
     try {
       mods.clientAttached?.(client)
+    } catch {
+      /* the runtime's failure is its own */
+    }
+  }
+  // A session that is busy or waiting says so to the runtime it gains.
+  const state = sessionStates.get(sessionId)
+  if (state) {
+    try {
+      mods.sessionState?.(state)
     } catch {
       /* the runtime's failure is its own */
     }
@@ -666,4 +706,5 @@ export function resetModSlotRegistryForTests(): void {
   uiListeners.clear()
   slotTools.clear()
   slotToolWatchers.clear()
+  sessionStates.clear()
 }

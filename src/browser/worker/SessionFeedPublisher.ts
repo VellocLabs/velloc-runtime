@@ -51,8 +51,13 @@ import {
 } from './recoverTitleRows'
 import { superShellDisplayLabel } from './SuperShellTaskCoordinator'
 import { activitiesEqual, sessionActivityOf, turnEndingOf } from './sessionActivity'
+import type { SessionWaitingFor } from '../../utils/sessionNeedsAnswer'
 
 const SUMMARY_COALESCE_MS = 100
+
+/** Whether a session's turn or one of its background agents runs, and what
+ *  it waits on the person for. */
+export type SessionActivityReport = { isBusy: boolean; waitingFor?: SessionWaitingFor }
 
 /**
  * The slice of a Manager `SessionEntry` the feeds read (and, for the
@@ -64,6 +69,8 @@ export type FeedSessionView = {
   model: BrowserLlmSelection | null
   counters: BrowserSessionCounters
   needsAnswer: boolean
+  /** What the session waits on the person for, while it does (F-25). */
+  waitingFor?: SessionWaitingFor
   /** The last terminal reason a full snapshot carried (F-36). */
   lastTerminalReason?: string
   /** The first sentence of the reply that turn ended on (F-36). */
@@ -75,6 +82,9 @@ export type FeedSessionView = {
 export interface SessionFeedHost {
   getSessionEntry(sessionId: string): FeedSessionView | undefined
   sessionEntries(): Iterable<[string, FeedSessionView]>
+  /** What a session is doing, told at each summary flush and when a session
+   *  is forgotten (as idle); the listener keeps the changes (F-25). */
+  sessionActivity?(sessionId: string, activity: SessionActivityReport): void
   getSubscribersFor(sessionId: string): Iterable<Pick<MessagePort, 'postMessage'>>
   getListSubscribers(): Iterable<Pick<MessagePort, 'postMessage'>>
   /** Whether any client is viewing `sessionId` right now (`presence.setViewing`). */
@@ -158,6 +168,28 @@ export class SessionFeedPublisher {
   /** Drop a removed session's delta cache. */
   forgetStatus(sessionId: string): void {
     this.prevStatus.delete(sessionId)
+    this.host.sessionActivity?.(sessionId, { isBusy: false })
+  }
+
+  /** Tell the host what each session is doing now. A background shell alone
+   *  is not busy; a background agent is. */
+  private reportActivity(): void {
+    if (!this.host.sessionActivity) return
+    for (const [sessionId, entry] of this.host.sessionEntries()) {
+      if (isSubAgentSessionId(sessionId)) continue
+      let isBusy = entry.worker.getPhase().kind !== 'idle'
+      if (!isBusy) {
+        for (const run of this.registry.liveByType('local_agent')) {
+          if (run.spawnerSessionId !== sessionId) continue
+          isBusy = true
+          break
+        }
+      }
+      this.host.sessionActivity(sessionId, {
+        isBusy,
+        ...(entry.waitingFor !== undefined ? { waitingFor: entry.waitingFor } : {}),
+      })
+    }
   }
 
   /** Hydrate an entry's runtime overlay (model + counters) from persisted
@@ -830,6 +862,7 @@ export class SessionFeedPublisher {
 
   private flushSummary(): void {
     this.summaryFlushHandle = null
+    this.reportActivity()
     const next = this.buildSummaryPayload()
     if (summariesEqual(this.prevSummary, next)) return
     this.prevSummary = next

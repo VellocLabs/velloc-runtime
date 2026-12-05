@@ -296,7 +296,9 @@ export async function openSessionModSlot(input: SessionModSlotInput) {
       unregisterModSlot?.()
       unregisterModSlot = undefined
       engineForMods?.setMods(undefined)
-      await ending.end('other')
+      // Every plugin was turned off: each hears `unload`. The idle unload
+      // gives the mods back with the session's own ending.
+      await ending.end(modIdle?.isUnloaded() ? 'other' : 'unload')
       return
     }
     if (next.length === 0) return
