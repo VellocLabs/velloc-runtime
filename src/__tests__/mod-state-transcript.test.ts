@@ -213,6 +213,18 @@ describe('lasts: "transcript"', () => {
     expect(resumed.reports).toContain('todo: start undefined v0')
   })
 
+  it('a kept set of a plugin with no module loaded is left alone: nothing joins for it, and its rows stay', async () => {
+    const store = new ModStateStore()
+    const { ModDispatcher } = await import('../mods/ModDispatcher')
+    const { restoreKeptSets } = await import('../mods/modStateRaises')
+    await restoreKeptSets(
+      { dispatcher: new ModDispatcher(), store, report: () => {}, isLoaded: () => false },
+      [{ plugin: 'todo', values: [{ key: 'list', value: 'kept' }] }],
+    )
+    expect(store.get(LIST).value).toBeUndefined()
+    expect(store.takeKeptChanges()).toEqual([])
+  })
+
   it("the owner's hook may rewrite, unkeep or deny the value coming back", async () => {
     const sets: ModKeptSet[] = [{ plugin: 'todo', values: [{ key: 'a', value: 1 }, { key: 'b', value: 2 }, { key: 'c', value: 3 }] }]
     const { runtime } = world(
@@ -413,11 +425,13 @@ describe('the engine\'s own values', () => {
         allowRuleBook: { userSettings: ['Bash(npm test)'] },
         denyRuleBook: { projectSettings: ['Read(.env)'] },
         extraWorkspaceRoots: new Map([['/extra', { path: '/extra', source: 'session' }]]),
+        ruleLists: { allow: ['Bash(npm test)', 'Bash(git status)'], deny: [], ask: [] },
       } as never),
     ).toEqual({
       rules: [
         { behavior: 'allow', rule: 'Bash(npm test)', source: 'userSettings' },
         { behavior: 'deny', rule: 'Read(.env)', source: 'projectSettings' },
+        { behavior: 'allow', rule: 'Bash(git status)', source: 'session' },
       ],
       directories: [{ path: '/extra', source: 'session' }],
     })

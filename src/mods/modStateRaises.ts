@@ -6,7 +6,7 @@
 
 import type { ModDispatcher } from './ModDispatcher'
 import { isOpResult, isRecord, type OpResult } from './modNounKit'
-import { keptAddressOf, type ModKeptSet } from './modKeptState'
+import { keptAddressOf, keptLimitProblem, type ModKeptSet } from './modKeptState'
 import type { ModStateAddress, ModStateStore } from './modState'
 import { toJsonData } from './modState'
 import { ENGINE_STATE_PLUGIN, type EngineStateKey } from './modEngineState'
@@ -35,9 +35,12 @@ const acceptsSet = (value: unknown): boolean =>
  */
 export async function restoreKeptSets(deps: KeptRestoreDeps, sets: readonly ModKeptSet[]): Promise<void> {
   const { dispatcher, store, report } = deps
-  store.keptReset(sets)
-  for (const set of sets) {
-    if (!deps.isLoaded(set.plugin)) continue
+  // A plugin with no module loaded is not brought back, and what it kept
+  // stays in the rows untouched: joining nothing for it keeps its set from
+  // being reported empty at the next turn's end.
+  const loaded = sets.filter(set => deps.isLoaded(set.plugin))
+  store.keptReset(loaded)
+  for (const set of loaded) {
     for (const kept of set.values) {
       const address = keptAddressOf(set.plugin, kept)
       const standing = store.get(address).version
@@ -55,6 +58,8 @@ export async function restoreKeptSets(deps: KeptRestoreDeps, sets: readonly ModK
           (arrived): OpResult => {
             const value = toJsonData(isRecord(arrived) ? arrived.value : undefined, 'state.set')
             const lasts = isRecord(arrived) && arrived.lasts === 'transcript'
+            const problem = keptLimitProblem(JSON.stringify(value).length, [])
+            if (problem !== null) return { value: store.set(address, value, standing, false) }
             return { value: store.set(address, value, standing, lasts) }
           },
           {

@@ -58,7 +58,9 @@ export class ModEngineState {
   /** The value under `key` and the version it stands at. */
   get(key: EngineStateKey): { value: unknown; version: number } {
     const held = this.held.get(key)!
-    return { value: held.value === undefined ? undefined : JSON.parse(held.text), version: held.version }
+    // The held value is JSON data that never changes under a version: the
+    // caller's own copy goes over the worker boundary.
+    return { value: held.value, version: held.version }
   }
 
   /** Read every value again; each that moved gets a new version and is told. */

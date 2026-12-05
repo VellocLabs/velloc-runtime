@@ -41,6 +41,15 @@ export function rulesOf(rules: PermissionRules): NonNullable<ModEngineStateValue
       for (const rule of list) out.push({ behavior, rule, source })
     }
   }
+  // Rules added during the session (always-allow, a session rule) live in the
+  // flat list alone; they are the session's own.
+  for (const behavior of BEHAVIORS) {
+    for (const rule of rules.ruleLists?.[behavior[0]] ?? []) {
+      if (!out.some(entry => entry.behavior === behavior[0] && entry.rule === rule)) {
+        out.push({ behavior: behavior[0], rule, source: 'session' })
+      }
+    }
+  }
   const directories = [...(rules.extraWorkspaceRoots?.values() ?? [])].map(root => ({ path: root.path, source: root.source }))
   return { rules: out, directories }
 }
