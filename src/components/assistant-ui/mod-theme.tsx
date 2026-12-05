@@ -12,6 +12,7 @@ import { showColorScheme } from "@/lib/shownColorScheme";
 import { useModUi } from "./mod-ui-context";
 import { ModRenderTree, useCellViewport, useModRender } from "./mod-render";
 import { ModSvgStillContext } from "./mod-svg-image";
+import { ModShaderPlayContext } from "./mod-shader";
 import { backdropClickPlace } from "./mod-backdrop-pointer";
 import {
   CONTROL_TOKENS,
@@ -316,6 +317,9 @@ function SceneBackdrop({ theme, isWorking }: { theme: ModsUiTheme; isWorking: bo
     [backdrop, theme.plugin, theme.overrideColorScheme],
   );
   const drawn = useModRender("Backdrop", BACKDROP_REQUEST_ID, props, viewport);
+  const isReducedMotion = useReducedMotion();
+  const shaderProgram = drawn?.kind === "tree" ? drawn.shaderProgram : undefined;
+  const play = React.useMemo(() => ({ program: shaderProgram, isReducedMotion }), [shaderProgram, isReducedMotion]);
   const { uiPointer } = useModUi();
   // The backdrop takes no press itself: a click is read off what carries it.
   React.useEffect(() => {
@@ -343,7 +347,9 @@ function SceneBackdrop({ theme, isWorking }: { theme: ModsUiTheme; isWorking: bo
     >
       {drawn?.kind === "tree" ? (
         <ModSvgStillContext.Provider value={isStill}>
-          <ModRenderTree tree={drawn.tree} site={{ component: "Backdrop", requestId: BACKDROP_REQUEST_ID, plugin: drawn.plugin ?? theme.plugin }} />
+          <ModShaderPlayContext.Provider value={play}>
+            <ModRenderTree tree={drawn.tree} site={{ component: "Backdrop", requestId: BACKDROP_REQUEST_ID, plugin: drawn.plugin ?? theme.plugin }} />
+          </ModShaderPlayContext.Provider>
         </ModSvgStillContext.Provider>
       ) : null}
     </div>
