@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import ts from 'typescript'
 import { ModRuntime, type ModModuleRef, type ModWorkerHandle } from '../mods/ModRuntime'
 import { installModWorkerHost, type HooksModule } from '../mods/ModWorkerHost'
-import { scanModuleUses } from '../mods/modScan'
+import { declaredUsesOf, scanModuleUses } from '../mods/modScan'
 import { MOD_WASM_MAX_BYTES, WasmBinaryError, readWasmBinary } from '../mods/modWasmBinary'
 import { ModWasmRefusal, admitWasmSources, type ModWasmFs } from '../mods/modWasm'
 import { createWorkerWasm, restrictedWebAssembly, takeWebAssembly } from '../mods/workerWasm'
@@ -24,6 +24,8 @@ const ADD = new Uint8Array([
   0x07, 0x07, 0x01, 0x03, 0x61, 0x64, 0x64, 0x00, 0x01,
   0x0a, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b,
 ])
+/** `ADD` with `i32.sub` in place of `i32.add`. */
+const SUB = ADD.map((b, i) => (i === ADD.length - 2 ? 0x6b : b))
 /** A module defining a memory flagged shared. */
 const SHARED = new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x05, 0x04, 0x01, 0x03, 0x01, 0x01])
 /** A module importing a memory flagged shared. */
@@ -79,6 +81,13 @@ describe('the scan', () => {
       { file: '/p/hooks/register.js', computed: true },
       { file: '/p/hooks/register.js' },
     ])
+  })
+
+  it('keeps its rows out of what plugin.register reports as declared', () => {
+    const uses = scanModuleUses(ts, [{ path: '/p/hooks/register.js', text: "export function register(on) { on('prompt.submit', async ($, e, next) => { await $.wasm.compile('./a.wasm'); return next(e) }) }" }])
+    expect(uses.wasm).toHaveLength(1)
+    expect(declaredUsesOf(uses)).not.toHaveProperty('wasm')
+    expect(declaredUsesOf({ ...uses, wasm: undefined })).toEqual({ ...uses, wasm: undefined })
   })
 
   it('lets only a module that calls $.wasm.compile name WebAssembly', () => {
@@ -267,6 +276,9 @@ afterEach(() => {
 
 /** Evaluates a module's text with `WebAssembly` bound to what its worker's
  *  scope carries once the load began: the restricted API, or nothing. */
+/** Lets the stat calls a load starts without awaiting them finish. */
+const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 0))
+
 function scopedLoader(scope: Record<string, unknown>): (source: string) => Promise<HooksModule> {
   return async source => {
     const body = source.replace('export function register', 'function register') + '\nreturn { register }'
@@ -275,7 +287,7 @@ function scopedLoader(scope: Record<string, unknown>): (source: string) => Promi
   }
 }
 
-function world(modules: Record<string, string>, disk: ReturnType<typeof wasmDisk>) {
+function world(modules: Record<string, string>, disk: ReturnType<typeof wasmDisk>, times?: Record<string, number>) {
   const reports: string[] = []
   const workers: Array<{ plugin: string; wasm: boolean }> = []
   const refs: ModModuleRef[] = Object.keys(modules).map(plugin => ({ plugin, path: `/plugins/${plugin}/hooks/register.js` }))
@@ -284,6 +296,7 @@ function world(modules: Record<string, string>, disk: ReturnType<typeof wasmDisk
     readModule: async path => modules[path.split('/')[2]!]!,
     scan: async (ref, source) => scanModuleUses(ts, [{ path: ref.path, text: source }]),
     wasmFs: disk.fs,
+    ...(times ? { statModule: async (path: string) => times[path] ?? 1 } : {}),
     openWorker: async (plugin, options): Promise<ModWorkerHandle> => {
       workers.push({ plugin, wasm: options?.wasm === true })
       const channel = new MessageChannel()
@@ -374,10 +387,41 @@ describe('$.wasm.compile through the runtime', () => {
     const sneaky = CALC.replace("$.wasm.compile('./add.wasm')", "$.wasm.compile(['./add', 'wasm'].join('.'))")
     const { runtime, logged } = world({ calc: CALC, sneak: sneaky }, disk)
     await runtime.ready
-    disk.files['/plugins/calc/hooks/add.wasm'] = ADD.map((b, i) => (i === ADD.length - 2 ? 0x6b : b))
+    disk.files['/plugins/calc/hooks/add.wasm'] = SUB
     await runtime.promptSubmit('go')
     expect(logged('calc')).toEqual([{ error: expect.stringMatching(/^NotAllowedError: .*changed since the module was admitted/) }])
     expect(logged('sneak')).toEqual([{ error: expect.stringMatching(/^NotAllowedError: .*not a path this module was admitted with/) }])
+  })
+
+  it('saving a .wasm file the module names reloads it, and the new bytes compile', async () => {
+    const file = '/plugins/calc/hooks/add.wasm'
+    const disk = wasmDisk({ [file]: ADD })
+    const times: Record<string, number> = {}
+    const { runtime, logged } = world({ calc: CALC }, disk, times)
+    await runtime.ready
+    await settle()
+    disk.files[file] = SUB
+    times[file] = 2
+    expect((await runtime.afterTurn()).reloaded).toEqual(['calc'])
+    await runtime.promptSubmit('go')
+    expect(logged('calc')).toEqual([{ sum: -2 }])
+    expect(runtime.status()[0]?.wasm?.[0]?.file?.sha256).toBe(sha256(SUB))
+  })
+
+  it('a module refused for its .wasm file loads once the file is fixed', async () => {
+    const file = '/plugins/calc/hooks/add.wasm'
+    const sizes: Record<string, number> = { [file]: MOD_WASM_MAX_BYTES + 1 }
+    const disk = wasmDisk({ [file]: ADD }, {}, sizes)
+    const times: Record<string, number> = {}
+    const { runtime, logged } = world({ calc: CALC }, disk, times)
+    await runtime.ready
+    await settle()
+    expect(runtime.status()[0]?.state).toBe('refused')
+    delete sizes[file]
+    times[file] = 2
+    expect((await runtime.afterTurn()).reloaded).toEqual(['calc'])
+    await runtime.promptSubmit('go')
+    expect(logged('calc')).toEqual([{ sum: 42 }])
   })
 
   it('a hook on wasm.compile sees the path and the bytes, and its deny refuses the call', async () => {
