@@ -158,6 +158,10 @@ function boxStyle(props: Record<string, unknown> = {}, children: readonly Node[]
     const value = props[side];
     if (typeof value === "number") style[side] = side === "top" || side === "bottom" ? rows(value) : cells(value);
   }
+  // A cell's floating Box anchored above the prompt: its bottom counts from a
+  // line clear of the prompt and what is stacked on it (`--mod-anchor-lift`,
+  // set by the cell's seat), kept as the layout moves.
+  if (props.anchor === "above") style.bottom = `calc(var(--mod-anchor-lift, 0px) + ${rows(typeof props.bottom === "number" ? props.bottom : 0)})`;
   if (typeof props.flexGrow === "number") style.flexGrow = props.flexGrow;
   if (typeof props.flexShrink === "number") style.flexShrink = props.flexShrink;
   if (typeof props.flexWrap === "string") style.flexWrap = props.flexWrap as React.CSSProperties["flexWrap"];
@@ -537,12 +541,24 @@ function ModInput({
 
 /** A render tree as React: a monospace, cell-metric container. `engine`
  *  draws the site's own drawing where the tree holds an engine node. */
-export function ModRenderTree({ tree, site, engine }: { tree: unknown; site: SiteRef; engine?: EngineDraw }) {
+export function ModRenderTree({
+  tree,
+  site,
+  engine,
+  floats = false,
+}: {
+  tree: unknown;
+  site: SiteRef;
+  engine?: EngineDraw;
+  /** A `BesidePrompt` cell: its floating Boxes reach past it, cut by the
+   *  region the caller seats it in. */
+  floats?: boolean;
+}) {
   if (!tree || typeof tree !== "object") return null;
   return (
     // Clipped to its own box: a mod's absolute positions and negative offsets
     // never reach past it onto the transcript or the engine's controls.
-    <div data-mod-tree="" className="relative overflow-hidden font-mono text-xs leading-6" style={{ lineHeight: ROW }}>
+    <div data-mod-tree="" className={cn("relative font-mono text-xs leading-6", !floats && "overflow-hidden")} style={{ lineHeight: ROW }}>
       <EngineDrawContext.Provider value={engine ?? null}>
         <ModNode node={tree as Element} site={site} />
       </EngineDrawContext.Provider>

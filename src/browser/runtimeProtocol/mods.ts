@@ -313,6 +313,9 @@ export const MODS_RENDER_SITES = [
   'ContextMenu',
   'CommandRow',
   'Placeholder',
+  'BesidePrompt',
+  'BesidePromptList',
+  'AgentRow',
 ] as const
 export type ModsRenderSite = (typeof MODS_RENDER_SITES)[number]
 /** The sites a hook hears only by naming them (`mods/modSurfaceSites.ts`):

@@ -44,6 +44,8 @@ import type { UnderlayListRenderProps, UnderlayRenderProps } from './underlayLay
 import type { ModBytes } from './modBytes'
 import type { WasmCompileInput } from './modWasm'
 import type { CommandRowRenderProps, ContextMenuRenderProps, PlaceholderRenderProps } from './modSurfaceSites'
+import type { BesidePromptListRenderProps, BesidePromptRenderProps } from './besidePromptCells'
+import type { AgentRowRenderProps } from './agentRowSite'
 
 /** One event's `e` and the value its hooks return (`unknown`: not declared). */
 type Shape<E, R = unknown> = { e: E; result: R }
@@ -100,6 +102,9 @@ export type ModRenderProps = {
   ContextMenu: ContextMenuRenderProps
   CommandRow: CommandRowRenderProps
   Placeholder: PlaceholderRenderProps
+  BesidePrompt: BesidePromptRenderProps
+  BesidePromptList: BesidePromptListRenderProps
+  AgentRow: AgentRowRenderProps
 }
 
 /** What every `ui.render` event carries besides its site's props. */

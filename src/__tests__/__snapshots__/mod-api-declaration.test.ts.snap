@@ -47,6 +47,13 @@ declare module "<api>" {
       text?: undefined;
       review?: undefined;
   };
+  export type AgentRowRenderProps = ModAgentInfo & {
+      label: string;
+      rowIds: string[];
+      columns?: number;
+      body?: string;
+      isHidden: boolean;
+  };
   export type AgentSpawnDecision = {
       prompt: string;
       description: string;
@@ -87,6 +94,16 @@ declare module "<api>" {
       plugin: string;
       glass: ThemeFilledGlass;
       overrideColorScheme?: 'light' | 'dark';
+  };
+  export type BesidePromptListRenderProps = {
+      plugins: readonly string[];
+  };
+  export type BesidePromptRenderProps = {
+      maxColumns: number;
+      floatRows: number;
+      floatColumns: number;
+      isWorking: boolean;
+      view: SiteView;
   };
   export type CommandDescribeInput = {
       command: string;
@@ -190,6 +207,15 @@ declare module "<api>" {
       parent?: string;
   };
   export type InstructionFileKind = 'managed' | 'user' | 'project' | 'local' | 'memory';
+  export type ModAgentInfo = {
+      id: string;
+      description: string;
+      type: string;
+      status: string;
+      parentId?: string;
+      spawnedBy?: string;
+      name?: string;
+  };
   export type ModBytes = {
       base64: string;
   };
@@ -263,6 +289,9 @@ declare module "<api>" {
       ContextMenu: ContextMenuRenderProps;
       CommandRow: CommandRowRenderProps;
       Placeholder: PlaceholderRenderProps;
+      BesidePrompt: BesidePromptRenderProps;
+      BesidePromptList: BesidePromptListRenderProps;
+      AgentRow: AgentRowRenderProps;
   };
   export type ModSessionEndInput = {
       reason: ModSessionEndReason;
@@ -951,7 +980,7 @@ declare module "<api>" {
   export type StreamingEvent = "process.spawn" | "turn.step"
   /** A glob over event names, or a negation. */
   export type EventGlob = \`\${string}*\${string}\` | \`!\${string}\`
-  export type RenderSite = "AbovePrompt" | "AbovePromptList" | "AssistantMessage" | "Backdrop" | "CommandOutput" | "CommandRow" | "ContextMenu" | "Pane" | "Placed" | "Placeholder" | "PromptHint" | "ToolGroup" | "ToolResult" | "ToolUse" | "Underlay" | "UnderlayList" | "UserMessage"
+  export type RenderSite = "AbovePrompt" | "AbovePromptList" | "AgentRow" | "AssistantMessage" | "Backdrop" | "BesidePrompt" | "BesidePromptList" | "CommandOutput" | "CommandRow" | "ContextMenu" | "Pane" | "Placed" | "Placeholder" | "PromptHint" | "ToolGroup" | "ToolResult" | "ToolUse" | "Underlay" | "UnderlayList" | "UserMessage"
   export type RenderEvent = { [S in RenderSite]: ModRenderFrame & { component: S; props: ModRenderProps[S] } }[RenderSite]
 
   /** The components plugins draw at a \`ui.render\` address of their own, by plugin
