@@ -129,7 +129,7 @@ describe('the cells beside the prompt, pure', () => {
       { left: 1000, top: 800, width: 100, height: 18 },
       744,
       { left: 0, top: 0, right: 1700 },
-    )).toBe('polygon(-1000px -800px, 1600px -800px, 1600px -56px, 100px -56px, 100px 18px, 0px 18px, 0px -56px, -1000px -56px)')
+    )).toBe('polygon(-1000px -800px, 700px -800px, 700px -56px, 100px -56px, 100px 18px, 0px 18px, 0px -56px, -1000px -56px)')
   })
 
   it('an order names plugins it was handed, each once; props are the gutter\'s', () => {
