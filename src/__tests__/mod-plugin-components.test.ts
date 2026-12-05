@@ -138,6 +138,28 @@ describe('$.ui.render — a plugin component', () => {
     expect(reports.some(line => line.includes('notes: ui.render (notes.card) refused: it places an element from props twice'))).toBe(true)
   })
 
+  it('drops the trees an overtaken drawing asked for, once it settles', async () => {
+    const { runtime } = world({
+      notes: NOTES,
+      host: `
+        let asks = 0
+        on('ui.render', { component: 'AbovePrompt' }, async ($, e) => {
+          const { Box, Text } = $.ui.resolve(e)
+          if (++asks === 1) await new Promise(resolve => setTimeout(resolve, 50))
+          const card = await $.ui.render({ plugin: 'notes', component: 'card', props: { title: 'T' + asks, body: Text({ children: ['b'] }) } })
+          return Box({ children: [card] })
+        })
+      `,
+    })
+    await runtime.ready
+    const first = runtime.render({ component: 'AbovePrompt', requestId: 'band', props: BAND_PROPS })
+    const second = await runtime.render({ component: 'AbovePrompt', requestId: 'band', props: BAND_PROPS })
+    expect(second.kind).toBe('tree')
+    expect(await first).toEqual({ kind: 'engine' })
+    const held = (runtime as unknown as { componentTrees: Map<string, unknown[]> }).componentTrees
+    expect(held.size).toBe(0)
+  })
+
   it('rejects outside a ui.render hook', async () => {
     const { runtime, reports } = world({
       host: `on('prompt.submit', async ($, e, next) => {

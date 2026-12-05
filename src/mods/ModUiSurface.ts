@@ -86,9 +86,10 @@ export abstract class ModUiSurface extends ModEngineEvents {
   /** The ask of each drawing's render still in flight, the latest only. */
   private readonly latestRender = new Map<string, number>()
   private renderAsks = 0
-  /** The trees `$.ui.render` answered while each drawing was made: what the
-   *  drawing does not place is dropped once it settles. */
-  private readonly componentTrees = new Map<string, unknown[]>()
+  /** The trees `$.ui.render` answered while each drawing was made, by the
+   *  ask that made them: what the drawing does not place is dropped once it
+   *  settles, and an overtaken ask's trees once it does. */
+  private readonly componentTrees = new Map<string, Array<{ ask: number; tree: unknown }>>()
   /** Which drawings read which `$.state` value while drawn, both ways. */
   private readonly readersOf = new Map<string, Set<string>>()
   private readonly readsOf = new Map<string, Set<string>>()
@@ -192,8 +193,9 @@ export abstract class ModUiSurface extends ModEngineEvents {
       dropTree: tree => this.dropRefused([{ tree }], new Map()),
     })
     // Held until the drawing settles: what its tree does not place is dropped then.
+    const ask = scope && typeof scope.ask === 'number' ? scope.ask : 0
     const trees = this.componentTrees.get(key) ?? []
-    trees.push(tree)
+    trees.push({ ask, tree })
     this.componentTrees.set(key, trees)
     return tree
   }
@@ -230,7 +232,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
         },
         bottom: () => rowFallbackTree(text),
         ...(signal ? { signal } : {}),
-        scope: { render: { key, ...(input.viewport ? { viewport: input.viewport } : {}) } },
+        scope: { render: { key, ask, ...(input.viewport ? { viewport: input.viewport } : {}) } },
         report: line => this.options.report(line),
         dropTree: tree => this.dropRefused([{ tree }], new Map()),
       })
@@ -238,10 +240,13 @@ export abstract class ModUiSurface extends ModEngineEvents {
       if (this.latestRender.get(key) === ask) {
         this.latestRender.delete(key)
         this.replaceHandles(key, new Map())
+      } else {
+        this.dropAskTrees(key, ask, this.drawings.get(key) ?? new Map())
       }
       return { kind: 'engine' }
     }
     if (this.latestRender.get(key) !== ask) {
+      this.dropAskTrees(key, ask, this.drawings.get(key) ?? new Map())
       this.dropRefused([{ tree: drawn.tree }], this.drawings.get(key) ?? new Map())
       return { kind: 'engine' }
     }
@@ -333,7 +338,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
     try {
       result = await this.dispatcher.dispatch('ui.render', e, core, {
         ...(signal ? { signal } : {}),
-        scope: { render: { key, ...(input.viewport ? { viewport: input.viewport } : {}) } },
+        scope: { render: { key, ask, ...(input.viewport ? { viewport: input.viewport } : {}) } },
         ownerKey: 'plugin',
         ...(NAMED_ONLY_SITES.has(input.component) ? { admits: namesSite(input.component) } : {}),
         accepts: (answer, plugin) => {
@@ -357,6 +362,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
         )
       }
       if (overtaken()) {
+        this.dropAskTrees(key, ask, this.drawings.get(key) ?? new Map())
         this.dropRefused(refused, this.drawings.get(key) ?? new Map())
         return { kind: 'engine' }
       }
@@ -375,6 +381,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
       }
       // Nobody shows this tree: its handlers, and the refused trees', go.
       const current = this.drawings.get(key) ?? new Map<string, Set<number>>()
+      this.dropAskTrees(key, ask, current)
       this.dropRefused([...refused, { tree: result }], current)
       return { kind: 'engine' }
     }
@@ -418,6 +425,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
       const isOvertaken = overtaken()
       if (!isOvertaken) this.latestRender.delete(key)
       if (isOvertaken) {
+        this.dropAskTrees(key, ask, this.drawings.get(key) ?? new Map())
         this.dropRefused([{ tree: result }, ...(arranged && arranged !== 'aborted' ? [{ tree: arranged.tree }] : [])], this.drawings.get(key) ?? new Map())
         return { kind: 'engine' }
       }
@@ -911,6 +919,9 @@ export abstract class ModUiSurface extends ModEngineEvents {
     for (const key of [...this.readsOf.keys()]) {
       if (clientOfKey(key) === client) this.unsubscribeAll(key)
     }
+    for (const key of [...this.componentTrees.keys()]) {
+      if (clientOfKey(key) === client) this.dropComponentTrees(key)
+    }
   }
 
   /** `$.ui.invalidate(event)`: the plugin's drawings are asked for again,
@@ -991,14 +1002,31 @@ export abstract class ModUiSurface extends ModEngineEvents {
     }
   }
 
+  /** The trees `$.ui.render` answered for a drawing: the handlers `held`
+   *  does not keep are dropped in their plugins' workers. */
+  private dropComponentTrees(drawing: string, held: ReadonlyMap<string, ReadonlySet<number>> = new Map()): void {
+    const components = this.componentTrees.get(drawing)
+    if (!components) return
+    this.componentTrees.delete(drawing)
+    this.dropRefused(components.map(({ tree }) => ({ tree })), held)
+  }
+
+  /** An overtaken ask's `$.ui.render` trees: nobody shows them. */
+  private dropAskTrees(drawing: string, ask: number, held: ReadonlyMap<string, ReadonlySet<number>>): void {
+    const components = this.componentTrees.get(drawing)
+    if (!components) return
+    const mine = components.filter(entry => entry.ask === ask)
+    if (mine.length === 0) return
+    const rest = components.filter(entry => entry.ask !== ask)
+    if (rest.length === 0) this.componentTrees.delete(drawing)
+    else this.componentTrees.set(drawing, rest)
+    this.dropRefused(mine.map(({ tree }) => ({ tree })), held)
+  }
+
   /** The drawing was drawn again: the handlers it no longer holds are
    *  dropped in their plugins' workers. */
   protected replaceHandles(drawing: string, held: Map<string, Set<number>>): void {
-    const components = this.componentTrees.get(drawing)
-    if (components) {
-      this.componentTrees.delete(drawing)
-      this.dropRefused(components.map(tree => ({ tree })), held)
-    }
+    this.dropComponentTrees(drawing, held)
     const previous = this.drawings.get(drawing)
     if (previous) {
       for (const [plugin, handles] of previous) {
@@ -1012,6 +1040,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
   }
 
   protected forgetDrawing(drawing: string, plugin?: string): void {
+    if (plugin === undefined) this.dropComponentTrees(drawing)
     const held = this.drawings.get(drawing)
     if (!held) return
     for (const [owner, handles] of held) {
