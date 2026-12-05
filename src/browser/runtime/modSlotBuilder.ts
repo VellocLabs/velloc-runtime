@@ -455,6 +455,11 @@ export async function buildSlotModRuntime(
       completions: {
         complete: (request, options) => slot.modEngine('$.model').modModel.complete(request, options),
         fork: (request, options) => slot.modEngine('$.model').modModel.fork(request, options),
+        stream: (request, options) => {
+          const model = slot.modEngine('$.model').modModel
+          if (!model.stream) throw new Error('$.model.stream is not available: this engine has no streamed completion')
+          return model.stream(request, options)
+        },
         fastModel: () => slot.modEngine('$.model').modModel.fastModel(),
       },
       tools: {
