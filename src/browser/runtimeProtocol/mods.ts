@@ -567,6 +567,7 @@ export type ModsEngineRewrite =
   | { input?: unknown; output?: unknown }
   | { isExpanded: boolean }
   | { hint: string; tail?: string }
+  | { label?: string; body?: string; isHidden?: boolean }
 
 /** What `mods.render` answers: the tree to draw, or the engine's own
  *  (nothing, for a Pane and the band; the row, for a UserMessage) — with
@@ -588,6 +589,8 @@ export type ModsRenderResult =
       /** The `Backdrop` only: the checked form of its `Shader`'s file, which
        *  the client plays over the Shader's Svg (F-25). */
       shaderProgram?: unknown
+      /** An agent row's props as the chain's last `next` left them. */
+      rewrite?: ModsEngineRewrite
     }
 
 /** `mods.uiInput`'s payload: which element of which drawing, and what. */

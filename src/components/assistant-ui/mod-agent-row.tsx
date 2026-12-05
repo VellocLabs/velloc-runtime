@@ -47,7 +47,7 @@ function wordRunsOf(node: TreeNode, inherited: Record<string, unknown>, into: Wo
 
 /** The props the chain's last `next` passed, as the row reads them. */
 export function agentRowRewriteOf(drawn: ModUiRenderResult | undefined): ModUiAgentRowRewrite | undefined {
-  const rewrite = drawn?.rewrite;
+  const rewrite: unknown = drawn?.rewrite;
   if (!isRecord(rewrite)) return undefined;
   const out: ModUiAgentRowRewrite = {};
   if (typeof rewrite.label === "string") out.label = rewrite.label;
