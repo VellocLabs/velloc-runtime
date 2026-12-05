@@ -155,6 +155,7 @@ import {
   type FsPair,
 } from './modFsOps'
 import { UI_NOUNS } from './modUiNouns'
+import { WASM_NOUNS, type ModWasmHost } from './modWasm'
 
 /** `$.session.repo()`'s answer — `SessionRepo` in the declaration. */
 export type ModSessionRepo = {
@@ -291,6 +292,9 @@ export type ModNounHost = {
   /** `$.audio.play` / `.speak` — sound through a Velloc window (`modAudio.ts`).
    *  Absent: the nouns are refused by name. */
   audio?: ModAudioHost
+  /** `$.wasm.compile` — the calling module's admitted `.wasm` files
+   *  (`modWasm.ts`), supplied by `ModRuntime`. Absent: the noun is refused. */
+  wasm?: ModWasmHost
   /** `$.model.complete` / `.fork` / `.classify` — completions through the
    *  session's own client (`modModel.ts`); bound late like `tools`.
    *  (`model` is `$.session.model`'s getter above.) */
@@ -623,6 +627,7 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
     },
   }),
   ...UI_NOUNS,
+  ...WASM_NOUNS,
   turn: Object.assign(Object.create(null), {
     // `$.turn.abort({ turnId })`: "the event `turn.abort`, seen by the hooks
     // above"; `turnId` is the question's identity, pinned. Core: the engine.
