@@ -40,7 +40,7 @@ const NODE = { props: { module: './sky.ts', values: { x: 0.5 } }, children: [{ t
  * but `compiles` decides whether shaders compile, and `readPixels` fills
  * the flash guard's grid with what `pixels` gives for each sample.
  */
-function fakeGl(options: { compiles?: boolean; pixels?: (sample: number) => number } = {}) {
+function fakeGl(options: { compiles?: boolean; pixels?: (sample: number) => number; calls?: Record<string, unknown> } = {}) {
   let samples = 0
   const constants = new Map<string, number>()
   const constant = (name: string) => {
@@ -56,6 +56,7 @@ function fakeGl(options: { compiles?: boolean; pixels?: (sample: number) => numb
     readPixels: (_x: number, _y: number, _w: number, _h: number, _f: number, _t: number, out: Uint8Array) => {
       out.fill(options.pixels ? options.pixels(samples++) : 0)
     },
+    ...options.calls,
   }
   return new Proxy(
     {},
@@ -113,6 +114,20 @@ describe('the Shader on the page', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => null)
     shown({ program: FORM, isReducedMotion: false })
     await waitFor(() => expect(screen.getByTestId('mod-shader').dataset.modShaderReason).toBe('unsupported'))
+  })
+
+  it('a redraw that sends the same file as a new object keeps the same player playing', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => fakeGl() as never)
+    const view = shown({ program: FORM, isReducedMotion: false })
+    view.rerender(
+      createElement(
+        ModShaderPlayContext.Provider,
+        { value: { program: structuredClone(FORM), isReducedMotion: false } },
+        createElement(ModShader, { node: { ...NODE, props: { module: './sky.ts', values: { x: 0.9 } } }, renderChild: () => null }),
+      ),
+    )
+    expect(screen.getByTestId('mod-shader').dataset.modShader).toBe('playing')
+    expect(getContext.mock.calls.filter(([kind]) => kind === 'webgl2')).toHaveLength(1)
   })
 
   it('plays over the Svg while it compiles', () => {
@@ -182,6 +197,32 @@ describe('the player', () => {
     player.setStill(true)
     player.setValues({ x: 0.1 })
     expect(frames).toHaveLength(0)
+  })
+
+  it('a still form flashing through its values is stopped too', () => {
+    vi.useFakeTimers()
+    const { player, stops, run } = driven(fakeGl({ pixels: sample => (sample % 2 === 0 ? 0 : 255) }), { ...FORM, moves: false })
+    run(1)
+    for (let i = 0; i < 40 && stops.length === 0; i++) {
+      player.setValues({ x: i % 2 })
+      run(2)
+    }
+    vi.advanceTimersByTime(600)
+    expect(stops).toEqual(['flash'])
+  })
+
+  it('a once buffer keeps what it wrote through many changes of values', () => {
+    let clears = 0
+    const once = { id: 0, name: 'table', filter: 'linear' as const, wrap: 'clamp' as const, repeat: 1, once: true, fragment: '#version 300 es\nvoid main() {}' }
+    const form: ShaderProgramForm = { ...FORM, moves: false, buffers: [once], passes: [{ kind: 'buffer', buffer: 0 }, { kind: 'picture' }] }
+    const { player, run } = driven(fakeGl({ calls: { clear: () => (clears += 1) } }), form)
+    run(1)
+    clears = 0
+    for (let i = 0; i < 70; i++) {
+      player.setValues({ x: (i % 10) / 10 })
+      run(1)
+    }
+    expect(clears).toBe(0)
   })
 
   it('a lost context stops it', () => {

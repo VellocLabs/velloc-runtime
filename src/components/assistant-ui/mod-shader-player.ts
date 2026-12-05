@@ -3,8 +3,9 @@
  *
  * Security: the GLSL comes from Velloc's compiler, never from the plugin; it
  * runs in a WebGL2 context of the page, which the browser translates and
- * validates before it reaches the GPU process, with no extension asked for
- * but float color targets. Nothing drawn is read back to the plugin: the
+ * validates before it reaches the GPU process; the extensions asked for are
+ * float color targets and, on dispose, the one that releases the context.
+ * Nothing drawn is read back to the plugin: the
  * page alone samples the picture, for the flash guard.
  *
  * Contract: frames are drawn only while the scene may move (`setStill`) and,
@@ -288,7 +289,7 @@ export class ShaderPlayer {
     this.valueChanges += 1;
     if (this.valueChanges >= VALUE_CHANGES_BEFORE_CLEAR) {
       this.valueChanges = 0;
-      this.clearBuffers();
+      this.clearBuffers(false);
     }
     this.poke();
   }
@@ -386,9 +387,11 @@ export class ShaderPlayer {
     }
     this.draw(dt);
     this.dirty = false;
-    if (this.form.moves && this.clock - this.lastSample >= FLASH_SAMPLE_SECONDS) {
-      this.lastSample = this.clock;
-      if (this.sampleFlashes()) {
+    // Every drawn frame counts, a change of values as much as the clock.
+    const seconds = ms / 1000;
+    if (this.lastSample < 0 || seconds - this.lastSample >= FLASH_SAMPLE_SECONDS) {
+      this.lastSample = seconds;
+      if (this.sampleFlashes(seconds)) {
         this.frozen = true;
         this.freezeTimer = setTimeout(() => this.stop("flash"), FLASH_FREEZE_MS);
         return;
@@ -397,10 +400,13 @@ export class ShaderPlayer {
     if (this.form.moves || this.isEasing() || this.dirty) this.schedule();
   }
 
-  private clearBuffers(): void {
+  /** Clears the buffers; a `once` buffer only with `withOnce`, since it runs
+   *  again only at a new size. */
+  private clearBuffers(withOnce: boolean): void {
     const gl = this.gl;
     gl.clearColor(0, 0, 0, 0);
-    for (const target of this.buffers) {
+    for (const [i, target] of this.buffers.entries()) {
+      if (!withOnce && this.form.buffers[i]?.once) continue;
       for (const fbo of target.fbos) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
         gl.clear(gl.COLOR_BUFFER_BIT);
@@ -413,7 +419,7 @@ export class ShaderPlayer {
     const gl = this.gl;
     const picture = this.picture;
     if (!picture) return;
-    if (this.fresh) this.clearBuffers();
+    if (this.fresh) this.clearBuffers(true);
     this.feed = this.pointers.frame(this.clock);
     gl.disable(gl.BLEND);
     for (const pass of this.form.passes) {
@@ -504,7 +510,7 @@ export class ShaderPlayer {
 
   /** Samples the picture over its scene into the flash guard's grid; true
    *  when it flashes too much. */
-  private sampleFlashes(): boolean {
+  private sampleFlashes(seconds: number): boolean {
     const gl = this.gl;
     const picture = this.picture;
     const guard = this.guard;
@@ -527,7 +533,7 @@ export class ShaderPlayer {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.readPixels(0, 0, FLASH_GRID.cols, FLASH_GRID.rows, gl.RGBA, gl.UNSIGNED_BYTE, this.sampleBytes);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    return guard.feed(this.sampleBytes, this.clock);
+    return guard.feed(this.sampleBytes, seconds);
   }
 }
 

@@ -672,8 +672,11 @@ export async function compileModModule(options: ModCompileOptions): Promise<ModC
       : { compiledLine: line }
   }, { compilesWasm: compilesWasm(uses) })
 
-  // The shader files count as inputs: an edit to one compiles again.
-  const shaderRead = shaders.read.filter(([path]) => !texts.has(path))
+  // The shader files count as inputs: an edit to one compiles again. `texts`
+  // may hold them already (an earlier compile's check read them), so the
+  // graph's own files are what they are told apart from.
+  const inGraph = new Set(order)
+  const shaderRead = shaders.read.filter(([path]) => !inGraph.has(path))
   const files = [...order, ...shaderRead.map(([path]) => path)]
   const misses = [...missing, ...shaders.missing.filter(path => !missing.has(path))]
   const digest = await graphDigest(compiler, [...order.map(path => [path, texts.get(path)!] as const), ...shaderRead], misses)

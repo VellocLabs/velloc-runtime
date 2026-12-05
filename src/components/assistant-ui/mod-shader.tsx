@@ -85,6 +85,9 @@ function ShaderCanvas({
   source: string;
   onStop: (reason: ShaderStop) => void;
 }) {
+  // The form this canvas plays for its whole life: the canvas is keyed by the
+  // form's content, and a redraw sends an equal form as a new object.
+  const [played] = React.useState(form);
   const isStill = React.useContext(ModSvgStillContext);
   const ref = React.useRef<HTMLCanvasElement | null>(null);
   const player = React.useRef<ShaderPlayer | null>(null);
@@ -95,7 +98,7 @@ function ShaderCanvas({
   React.useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
-    const made = ShaderPlayer.create(canvas, form, { onStop: (reason) => stopRef.current(reason) });
+    const made = ShaderPlayer.create(canvas, played, { onStop: (reason) => stopRef.current(reason) });
     if (typeof made === "string") {
       stopRef.current(made);
       return;
@@ -105,7 +108,7 @@ function ShaderCanvas({
       made.dispose();
       player.current = null;
     };
-  }, [form]);
+  }, [played]);
 
   React.useEffect(() => {
     player.current?.setValues(values);
@@ -144,7 +147,7 @@ function ShaderCanvas({
     const composer = backdrop.parentElement?.querySelector<HTMLElement>(".aui-composer-root");
     if (composer) observer.observe(composer);
     return () => observer.disconnect();
-  }, [form]);
+  }, [played]);
 
   // The scene under the shader, drawn again at each size.
   React.useEffect(() => {
@@ -200,7 +203,7 @@ function ShaderCanvas({
       carrier.removeEventListener("pointercancel", onUp);
       carrier.removeEventListener("pointerleave", onLeave);
     };
-  }, [form]);
+  }, [played]);
 
   return <canvas ref={ref} data-testid="mod-shader-canvas" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full" />;
 }

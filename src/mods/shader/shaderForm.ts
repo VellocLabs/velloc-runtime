@@ -9,7 +9,7 @@
  *  hooks module's API specifier, then this. */
 export const SHADER_LANGUAGE_SUFFIX = '/shader'
 
-/** Bumped whenever the form changes shape, so a stored build is compiled again. */
+/** The form's shape; a page leaves a form of another version as its Svg. */
 export const SHADER_FORM_VERSION = 1
 
 /** A file's `values({ … })` names, at most. */
@@ -18,6 +18,8 @@ export const SHADER_MAX_VALUES = 8
 export const SHADER_MAX_PASSES = 24
 /** Turns one `for` loop takes, at most. */
 export const SHADER_MAX_LOOP_TURNS = 64
+/** The turns of loops nested in one another, multiplied, a pixel of one pass may take. */
+export const SHADER_MAX_NESTED_TURNS = 4096
 /** Runs of a `repeat` buffer a frame, at most. */
 export const SHADER_MAX_REPEAT = 24
 /** Texels a side of a sized buffer, at most. */

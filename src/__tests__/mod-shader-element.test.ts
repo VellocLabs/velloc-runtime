@@ -87,6 +87,16 @@ describe('the shader language', () => {
     expect(refusalOf(body(`const v = values({ ${names} })`)).message).toMatch(/9 values; 8 at most/)
   })
 
+  it('refuses loops nested past the budget of turns a pixel', () => {
+    const nested = body(`const p = picture(px => {
+  let s = 0
+  for (let i = 0; i < 64; i++) { for (let j = 0; j < 64; j++) { for (let k = 0; k < 2; k++) { s += 1 } } }
+  return vec4(s * 0)
+})
+export default shader({ passes: [p] })`)
+    expect(refusalOf(nested).message).toMatch(/8192 turns a pixel; 4096 at most/)
+  })
+
   it('rounds a value to 10 bits of its range, held inside it', () => {
     const range = { name: 'x', low: 0, high: 1 }
     expect(quantizeShaderValue(2, range)).toBe(1)
@@ -300,5 +310,24 @@ describe('the compile and its cache', () => {
       ['./sky.ts', true],
       ['./gone.ts', false],
     ])
+  })
+
+  it('keeps the Shader file among its inputs after a compile the earlier one could not answer', async () => {
+    const root = rootOf('tide')
+    const entry = `${root}/hooks/register.tsx`
+    const files: Record<string, string> = { [entry]: drawsShader('./sky.ts'), [`${root}/hooks/sky.ts`]: SKY }
+    const fs = { readFile: async (path: string) => files[path] ?? Promise.reject(new Error('ENOENT')) }
+    const first = await compileModModule({ entry, root, fs })
+    files[entry] = `${drawsShader('./sky.ts')}
+// edited
+`
+    const second = await compileModModule({ entry, root, fs, previous: first })
+    expect(second.fromCache).toBe(false)
+    expect(second.files).toContain(`${root}/hooks/sky.ts`)
+
+    // An edit to the Shader file alone is then compiled again, not answered from before.
+    files[`${root}/hooks/sky.ts`] = SKY.replace('0.3, 0.5, 1', '1, 0.5, 0.3')
+    const third = await compileModModule({ entry, root, fs, previous: second })
+    expect(third.fromCache).toBe(false)
   })
 })

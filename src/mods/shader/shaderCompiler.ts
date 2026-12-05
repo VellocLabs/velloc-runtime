@@ -8,7 +8,7 @@
  */
 
 import type * as TS from 'typescript'
-import { SHADER_MAX_LOOP_TURNS, SHADER_MAX_PASS_GLSL_CHARS, SHADER_MAX_POINTERS } from './shaderForm'
+import { SHADER_MAX_LOOP_TURNS, SHADER_MAX_NESTED_TURNS, SHADER_MAX_PASS_GLSL_CHARS, SHADER_MAX_POINTERS } from './shaderForm'
 import {
   BUILTIN_FUNCTIONS,
   LANES,
@@ -121,6 +121,8 @@ export class ShaderCompiler {
   private chars = 0
   private nextId = 0
   private loops: LoopCtx[] = []
+  /** The turns of the loops open around what is written, multiplied. */
+  private nestedTurns = 1
   private fnStack: FnCtx[] = []
   private inlining: number[] = []
   /** True while the top level is read: nothing may be written as GLSL. */
@@ -441,6 +443,21 @@ export class ShaderCompiler {
   }
 
   /** A loop written by `body`; a return inside it leaves the function too. */
+  /** Writes `write` as `turns` turns inside the loops already open; refused
+   *  when the turns of all of them, multiplied, pass the budget. */
+  private turning(turns: number, node: TS.Node, write: () => void): void {
+    const before = this.nestedTurns
+    this.nestedTurns = before * turns
+    if (this.nestedTurns > SHADER_MAX_NESTED_TURNS) {
+      this.fail(`loops nested here take ${this.nestedTurns} turns a pixel; ${SHADER_MAX_NESTED_TURNS} at most`, node)
+    }
+    try {
+      write()
+    } finally {
+      this.nestedTurns = before
+    }
+  }
+
   private loop(ctx: LoopCtx, write: () => void): void {
     const fn = this.fnStack[this.fnStack.length - 1]
     const before = fn?.returns ?? 0
@@ -506,14 +523,14 @@ export class ShaderCompiler {
     const endVal = asExpr(this.expression(cond.right, scope), 'the loop\'s end')
     if (endVal.code === 'float(u_pointerCount)') {
       if (start !== 0 || step !== 1 || op !== '<') this.fail('a loop up to pointerCount starts at 0 and steps by 1', node)
-      this.loop({ kind: 'glsl' }, () => {
+      this.turning(SHADER_MAX_POINTERS, node, () => this.loop({ kind: 'glsl' }, () => {
         const k = this.fresh('k')
         this.block(`for (int ${k} = 0; ${k} < ${SHADER_MAX_POINTERS}; ${k}++) {`, () => {
           this.emit(`if (${k} >= u_pointerCount) break;`)
           loopScope.vars.set(name, { val: expr('float', `float(${k})`), mutable: false })
           this.statement(node.statement, new Scope(loopScope))
         })
-      })
+      }))
       return
     }
     if (endVal.num === undefined) this.fail('the loop\'s end is not known while reading; write a number, or loop up to pointerCount', cond.right)
@@ -524,14 +541,14 @@ export class ShaderCompiler {
       if (turns > SHADER_MAX_LOOP_TURNS) this.fail(`a for loop takes more than ${SHADER_MAX_LOOP_TURNS} turns`, node)
     }
     if (turns === 0) return
-    this.loop({ kind: 'glsl' }, () => {
+    this.turning(turns, node, () => this.loop({ kind: 'glsl' }, () => {
       const k = this.fresh('k')
       this.block(`for (int ${k} = 0; ${k} < ${turns}; ${k}++) {`, () => {
         const counter = this.hold(expr('float', `(${num(start).code} + float(${k}) * ${num(step).code})`), name, false)
         loopScope.vars.set(name, { val: counter, mutable: false })
         this.statement(node.statement, new Scope(loopScope))
       })
-    })
+    }))
   }
 
   private stepOf(node: TS.Expression | undefined, name: string, scope: Scope): number {
@@ -556,7 +573,7 @@ export class ShaderCompiler {
     const pattern = init.declarations[0]!.name
     const over = this.expression(node.expression, scope)
     if (over.k === 'pointers') {
-      this.loop({ kind: 'glsl' }, () => {
+      this.turning(SHADER_MAX_POINTERS, node, () => this.loop({ kind: 'glsl' }, () => {
         const k = this.fresh('k')
         this.block(`for (int ${k} = 0; ${k} < ${SHADER_MAX_POINTERS}; ${k}++) {`, () => {
           this.emit(`if (${k} >= u_pointerCount) break;`)
@@ -564,7 +581,7 @@ export class ShaderCompiler {
           this.bindPattern(pattern, pointerRecord(k), body, false)
           this.statement(node.statement, new Scope(body))
         })
-      })
+      }))
       return
     }
     if (over.k !== 'list') this.fail(`for...of walks the pointers or a written list, not ${describe(over)}`, node.expression)
@@ -572,7 +589,11 @@ export class ShaderCompiler {
     if (over.items.length === 0) return
     const breakVar = this.fresh('brk')
     this.emit(`bool ${breakVar} = false;`)
-    for (const item of over.items) {
+    this.turning(over.items.length, node, () => this.unrolled(over.items, breakVar, pattern, node, scope))
+  }
+
+  private unrolled(items: readonly Val[], breakVar: string, pattern: TS.BindingName, node: TS.ForOfStatement, scope: Scope): void {
+    for (const item of items) {
       this.loop({ kind: 'unrolled', breakVar }, () => {
         const k = this.fresh('u')
         this.block(`if (!${breakVar}) for (int ${k} = 0; ${k} < 1; ${k}++) {`, () => {
