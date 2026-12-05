@@ -503,6 +503,7 @@ describe('ModRuntime — $', () => {
       'ui.open',
       'ui.panes',
       'ui.place',
+      'ui.render',
       'ui.scroll',
       'ui.selection',
       'ui.status',
