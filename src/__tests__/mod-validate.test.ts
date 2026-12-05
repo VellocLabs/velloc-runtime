@@ -95,7 +95,7 @@ describe('validateModFolder — a good mod', () => {
 
   it('answers the JSON shape the tool returns', async () => {
     const report = JSON.parse(JSON.stringify(await validate(plugin(GOOD)))) as Record<string, unknown>
-    expect(Object.keys(report).sort()).toEqual(['findings', 'folder', 'modules', 'ok', 'plugin'])
+    expect(Object.keys(report).sort()).toEqual(['findings', 'folder', 'modules', 'ok', 'plugin', 'wasm'])
     const module = (report.modules as Array<Record<string, unknown>>)[0]!
     expect(Object.keys(module).sort()).toEqual(['calls', 'engineCreate', 'files', 'hooks', 'kind', 'path', 'state'])
     expect(Object.keys((module.hooks as Array<Record<string, unknown>>)[0]!).sort()).toEqual([

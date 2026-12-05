@@ -190,6 +190,9 @@ declare module "<api>" {
       parent?: string;
   };
   export type InstructionFileKind = 'managed' | 'user' | 'project' | 'local' | 'memory';
+  export type ModBytes = {
+      base64: string;
+  };
   export type ModCommandOrigin = {
       kind: 'composer';
   } | {
@@ -235,6 +238,7 @@ declare module "<api>" {
       'turn.continue': Shape<TurnContinueInput>;
       'turn.recover': Shape<TurnRecoverInput, TurnRecoverDecision>;
       'turn.step': Shape<TurnStepInput, TurnStepResult>;
+      'wasm.compile': Shape<WasmCompileInput, ModBytes>;
   };
   export type ModRenderFrame = {
       surface: ("desktop");
@@ -763,6 +767,10 @@ declare module "<api>" {
       origin: UserMessageOrigin;
       isExpanded: boolean;
   };
+  export type WasmCompileInput = {
+      path?: string;
+      base64: string;
+  };
   export interface Engine {
     readonly plugin: { readonly name: string; readonly root: string; readonly locale: string }
     readonly agent: {
@@ -920,8 +928,11 @@ declare module "<api>" {
       toast(...args: any[]): Promise<any>
       view(...args: any[]): Promise<any>
     }
+    readonly wasm: {
+      compile(...args: any[]): Promise<any>
+    }
   }
-  export type RaisedEvent = "agent.call" | "agent.limits" | "agent.list" | "agent.offer" | "agent.register" | "agent.report" | "agent.spawn" | "agent.wait" | "audio.play" | "audio.speak" | "classic.Notification" | "classic.PermissionRequest" | "classic.PostCompact" | "classic.PostToolUse" | "classic.PostToolUseFailure" | "classic.PreCompact" | "classic.PreToolUse" | "classic.SessionEnd" | "classic.SessionStart" | "classic.Stop" | "classic.StopFailure" | "classic.SubagentStart" | "classic.SubagentStop" | "classic.UserPromptSubmit" | "clock.after" | "clock.every" | "clock.now" | "clock.sleep" | "command.describe" | "command.list" | "command.register" | "command.run" | "config.describe" | "config.list" | "config.set" | "engine.create" | "env.get" | "env.set" | "fs.ancestors" | "fs.copy" | "fs.exists" | "fs.list" | "fs.read" | "fs.remove" | "fs.rename" | "fs.stat" | "fs.write" | "http.fetch" | "ids.next" | "lineage.detach" | "mcp.call" | "mcp.connect" | "model.classify" | "model.complete" | "model.fork" | "plugin.register" | "process.hookEnv" | "process.run" | "process.spawn" | "prompt.autocomplete" | "prompt.change" | "prompt.compose" | "prompt.context" | "prompt.edit" | "prompt.fill" | "prompt.mention" | "prompt.paint" | "prompt.read" | "prompt.section" | "prompt.submit" | "prompt.suggest" | "script.run" | "session.append" | "session.attach" | "session.compact" | "session.cwd" | "session.detach" | "session.end" | "session.family" | "session.id" | "session.identity" | "session.info" | "session.load" | "session.machine" | "session.measure" | "session.memoryDir" | "session.messages" | "session.model" | "session.propose" | "session.receive" | "session.redact" | "session.repo" | "session.report" | "session.root" | "session.scratchpadDir" | "session.send" | "session.spawn" | "session.start" | "session.state" | "session.stop" | "session.surface" | "session.surfaces" | "session.turns" | "session.type" | "session.usage" | "session.version" | "session.waitUntil" | "session.wake" | "settings.read" | "skill.prompt" | "state.get" | "state.set" | "store.delete" | "store.get" | "store.keys" | "store.set" | "task.finish" | "task.list" | "task.progress" | "task.start" | "task.stop" | "telemetry.log" | "telemetry.mark" | "theme.clear" | "theme.set" | "tool.call" | "tool.check" | "tool.describe" | "tool.list" | "tool.offer" | "tool.register" | "tool.run" | "turn.abort" | "turn.complete" | "turn.continue" | "turn.recover" | "turn.request" | "turn.start" | "turn.step" | "ui.blit" | "ui.cancelNotify" | "ui.close" | "ui.copy" | "ui.focus" | "ui.input" | "ui.invalidate" | "ui.key" | "ui.log" | "ui.notice" | "ui.notify" | "ui.offer" | "ui.open" | "ui.panes" | "ui.place" | "ui.pointer" | "ui.press" | "ui.render" | "ui.scroll" | "ui.select" | "ui.selection" | "ui.status" | "ui.tip" | "ui.toast" | "ui.view"
+  export type RaisedEvent = "agent.call" | "agent.limits" | "agent.list" | "agent.offer" | "agent.register" | "agent.report" | "agent.spawn" | "agent.wait" | "audio.play" | "audio.speak" | "classic.Notification" | "classic.PermissionRequest" | "classic.PostCompact" | "classic.PostToolUse" | "classic.PostToolUseFailure" | "classic.PreCompact" | "classic.PreToolUse" | "classic.SessionEnd" | "classic.SessionStart" | "classic.Stop" | "classic.StopFailure" | "classic.SubagentStart" | "classic.SubagentStop" | "classic.UserPromptSubmit" | "clock.after" | "clock.every" | "clock.now" | "clock.sleep" | "command.describe" | "command.list" | "command.register" | "command.run" | "config.describe" | "config.list" | "config.set" | "engine.create" | "env.get" | "env.set" | "fs.ancestors" | "fs.copy" | "fs.exists" | "fs.list" | "fs.read" | "fs.remove" | "fs.rename" | "fs.stat" | "fs.write" | "http.fetch" | "ids.next" | "lineage.detach" | "mcp.call" | "mcp.connect" | "model.classify" | "model.complete" | "model.fork" | "plugin.register" | "process.hookEnv" | "process.run" | "process.spawn" | "prompt.autocomplete" | "prompt.change" | "prompt.compose" | "prompt.context" | "prompt.edit" | "prompt.fill" | "prompt.mention" | "prompt.paint" | "prompt.read" | "prompt.section" | "prompt.submit" | "prompt.suggest" | "script.run" | "session.append" | "session.attach" | "session.compact" | "session.cwd" | "session.detach" | "session.end" | "session.family" | "session.id" | "session.identity" | "session.info" | "session.load" | "session.machine" | "session.measure" | "session.memoryDir" | "session.messages" | "session.model" | "session.propose" | "session.receive" | "session.redact" | "session.repo" | "session.report" | "session.root" | "session.scratchpadDir" | "session.send" | "session.spawn" | "session.start" | "session.state" | "session.stop" | "session.surface" | "session.surfaces" | "session.turns" | "session.type" | "session.usage" | "session.version" | "session.waitUntil" | "session.wake" | "settings.read" | "skill.prompt" | "state.get" | "state.set" | "store.delete" | "store.get" | "store.keys" | "store.set" | "task.finish" | "task.list" | "task.progress" | "task.start" | "task.stop" | "telemetry.log" | "telemetry.mark" | "theme.clear" | "theme.set" | "tool.call" | "tool.check" | "tool.describe" | "tool.list" | "tool.offer" | "tool.register" | "tool.run" | "turn.abort" | "turn.complete" | "turn.continue" | "turn.recover" | "turn.request" | "turn.start" | "turn.step" | "ui.blit" | "ui.cancelNotify" | "ui.close" | "ui.copy" | "ui.focus" | "ui.input" | "ui.invalidate" | "ui.key" | "ui.log" | "ui.notice" | "ui.notify" | "ui.offer" | "ui.open" | "ui.panes" | "ui.place" | "ui.pointer" | "ui.press" | "ui.render" | "ui.scroll" | "ui.select" | "ui.selection" | "ui.status" | "ui.tip" | "ui.toast" | "ui.view" | "wasm.compile"
   export type StreamingEvent = "process.spawn" | "turn.step"
   /** A glob over event names, or a negation. */
   export type EventGlob = \`\${string}*\${string}\` | \`!\${string}\`
