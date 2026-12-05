@@ -2636,6 +2636,7 @@ export const de: Messages = {
   'mods.plugin.open': '{plugin} in Plugins & Mods öffnen',
   'mods.plugin.openHint': 'Klicken, um es unter Einstellungen → Plugins & Mods zu öffnen',
   'mods.plugin.label': 'Plugin',
+  'mods.commandRow.byPlugin': 'Beschriftung vom Plugin {plugin}',
   'themeMenu.label': 'Designoptionen',
   'themeMenu.mods': 'Design-Mods',
   'themeMenu.showing': 'Wird angezeigt',

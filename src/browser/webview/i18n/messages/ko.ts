@@ -2599,6 +2599,7 @@ export const ko: Messages = {
   'mods.plugin.open': '플러그인 및 Mods에서 {plugin} 열기',
   'mods.plugin.openHint': '클릭하면 설정 → 플러그인 및 Mods에서 엽니다',
   'mods.plugin.label': '플러그인',
+  'mods.commandRow.byPlugin': '플러그인 {plugin}이(가) 그린 레이블',
   'themeMenu.label': '테마 옵션',
   'themeMenu.mods': '테마 Mod',
   'themeMenu.showing': '표시 중',

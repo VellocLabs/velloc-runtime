@@ -137,7 +137,7 @@ const THEME_COLORS: Record<string, string> = {
   merged: "var(--primary)",
   fastMode: "var(--warning-emphasis)",
 };
-function colorOf(value: unknown): string | undefined {
+export function colorOf(value: unknown): string | undefined {
   if (typeof value !== "string" || value === "") return undefined;
   if (Object.hasOwn(MOD_PALETTE_WORDS, value)) return MOD_PALETTE_WORDS[value];
   if (Object.hasOwn(THEME_COLORS, value)) return THEME_COLORS[value];
@@ -208,7 +208,7 @@ function boxStyle(props: Record<string, unknown> = {}, children: readonly Node[]
   return style;
 }
 
-function textStyle(props: Record<string, unknown> = {}): React.CSSProperties {
+export function textStyle(props: Record<string, unknown> = {}): React.CSSProperties {
   const style: React.CSSProperties = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
   const color = colorOf(props.color);
   if (color) style.color = color;
@@ -636,7 +636,7 @@ export function useModRender(
   component: ModUiRenderSite,
   requestId: string,
   props: Record<string, unknown>,
-  viewport: ModUiViewport,
+  viewport: ModUiViewport | undefined,
   plugin?: string,
 ): ModUiRenderResult | undefined {
   const { hooked, stale: viewStale, staleSource, render } = useModUi();
@@ -660,7 +660,7 @@ export function useModRender(
       component,
       requestId,
       props: JSON.parse(propsDigest) as Record<string, unknown>,
-      viewport: { ...viewport, rows: viewport.rows },
+      ...(viewport ? { viewport: { ...viewport } } : {}),
       ...(plugin !== undefined ? { plugin } : {}),
     }).then(
       (drawn) => {
@@ -672,7 +672,7 @@ export function useModRender(
     );
     // `viewport.rows`: "a change of height alone re-draws nothing".
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isHooked, render, component, requestId, plugin, propsDigest, viewport.columns, staleCount, staleAll]);
+  }, [isHooked, render, component, requestId, plugin, propsDigest, viewport?.columns, staleCount, staleAll]);
   return result;
 }
 

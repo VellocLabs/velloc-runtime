@@ -3,6 +3,7 @@
  * toasts. In its own file so its consumers do not import each other.
  */
 import { createContext, useContext } from 'react'
+import { MODS_NAMED_ONLY_RENDER_SITES } from '@/browser/runtimeProtocol'
 import type {
   ModStateName,
   ModsDevModsAnswer,
@@ -78,6 +79,14 @@ export type ModUiRenderSite =
   | 'Placed'
   | 'Backdrop'
   | 'Underlay'
+  | 'UnderlayList'
+  | 'ContextMenu'
+  | 'CommandRow'
+  | 'Placeholder'
+
+/** Sites a hook hooks only by naming them: an entry with no component does
+ *  not reach them. */
+const NAMED_ONLY_SITES: ReadonlySet<string> = new Set(MODS_NAMED_ONLY_RENDER_SITES)
 
 export type ModUiViewport = { columns: number; rows: number; isFullscreen?: boolean }
 
@@ -284,7 +293,7 @@ export const EMPTY_MOD_UI: ModUiContextValue = {
 export function isSiteHooked(hooked: readonly ModUiHookedSite[], component: ModUiRenderSite, requestId: string): boolean {
   return hooked.some(
     site =>
-      (site.component === undefined || site.component === component) &&
+      (site.component === component || (site.component === undefined && !NAMED_ONLY_SITES.has(component))) &&
       (site.requestId === undefined || site.requestId === requestId),
   )
 }

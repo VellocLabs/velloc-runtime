@@ -89,6 +89,12 @@ declare module "<api>" {
       text: string;
       isErrored: boolean;
   };
+  export type CommandRowRenderProps = {
+      name: string;
+      description: string;
+      source: 'builtin' | 'plugin' | 'user' | 'mcp';
+      plugin?: string;
+  };
   export type CommandRunEvent = {
       command: string;
       args: string;
@@ -115,6 +121,24 @@ declare module "<api>" {
       label: string;
       description?: string;
       isHidden: boolean;
+  };
+  export type ContextMenuRenderProps = {
+      row?: {
+          component: 'UserMessage' | 'AssistantMessage';
+          requestId: string;
+      };
+      link?: {
+          href: string;
+          text?: string;
+      };
+      selection?: {
+          text: string;
+          requestId?: string;
+      };
+      code?: {
+          text: string;
+          isBlock: boolean;
+      };
   };
   export type ContinueMessage = {
       role: 'user';
@@ -211,6 +235,9 @@ declare module "<api>" {
       Backdrop: BackdropRenderProps;
       Underlay: UnderlayRenderProps;
       UnderlayList: UnderlayListRenderProps;
+      ContextMenu: ContextMenuRenderProps;
+      CommandRow: CommandRowRenderProps;
+      Placeholder: PlaceholderRenderProps;
   };
   export type ModSessionEndInput = {
       reason: ModSessionEndReason;
@@ -261,6 +288,11 @@ declare module "<api>" {
   export type PlacedRenderProps = {
       id: string;
       plugin: string;
+  };
+  export type PlaceholderRenderProps = {
+      text: string | null;
+      sessionId: string;
+      file: string | null;
   };
   export type PressRef = {
       plugin: string;
@@ -844,7 +876,7 @@ declare module "<api>" {
   export type StreamingEvent = "process.spawn" | "turn.step"
   /** A glob over event names, or a negation. */
   export type EventGlob = \`\${string}*\${string}\` | \`!\${string}\`
-  export type RenderSite = "AbovePrompt" | "AbovePromptList" | "AssistantMessage" | "Backdrop" | "CommandOutput" | "Pane" | "Placed" | "PromptHint" | "ToolGroup" | "ToolResult" | "ToolUse" | "Underlay" | "UnderlayList" | "UserMessage"
+  export type RenderSite = "AbovePrompt" | "AbovePromptList" | "AssistantMessage" | "Backdrop" | "CommandOutput" | "CommandRow" | "ContextMenu" | "Pane" | "Placed" | "Placeholder" | "PromptHint" | "ToolGroup" | "ToolResult" | "ToolUse" | "Underlay" | "UnderlayList" | "UserMessage"
   export type RenderEvent = { [S in RenderSite]: ModRenderFrame & { component: S; props: ModRenderProps[S] } }[RenderSite]
 
   /** Each tool's input by name; a mod declares its own tools by merging into this. */

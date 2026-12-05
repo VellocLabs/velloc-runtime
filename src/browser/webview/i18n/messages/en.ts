@@ -2683,6 +2683,7 @@ export const en = {
   'mods.plugin.open': 'Open {plugin} in Plugins & Mods',
   'mods.plugin.openHint': 'Click to open it in Settings → Plugins & Mods',
   'mods.plugin.label': 'Plugin',
+  'mods.commandRow.byPlugin': 'Label drawn by plugin {plugin}',
   'themeMenu.label': 'Theme options',
   'themeMenu.mods': 'Theme mods',
   'themeMenu.showing': 'Showing',

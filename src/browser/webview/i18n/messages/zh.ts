@@ -2573,6 +2573,7 @@ export const zh: Messages = {
   'mods.plugin.open': '在“插件与模组”中打开 {plugin}',
   'mods.plugin.openHint': '点击在“设置 → 插件与模组”中打开',
   'mods.plugin.label': '插件',
+  'mods.commandRow.byPlugin': '由插件 {plugin} 绘制的标签',
   'themeMenu.label': '主题选项',
   'themeMenu.mods': '主题模组',
   'themeMenu.showing': '显示中',

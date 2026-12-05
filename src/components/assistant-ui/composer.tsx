@@ -16,6 +16,7 @@ import {
 import { useModComposer } from "./use-mod-composer";
 import { ComposerPassageStrip } from "./composer-passages";
 import { ModPromptVirtualText } from "./mod-prompt-virtual-text";
+import { useModPlaceholder } from "./mod-surface-sites";
 import { ComposerTokenUsage } from "@/browser/webview/TokenUsageIndicator";
 import { interceptLargeTextPaste } from "@/browser/webview/pastedTextAttachment";
 import { usePendingQuestionCount } from "@/browser/webview/pendingQuestionsStore";
@@ -80,12 +81,12 @@ export const ComposerContextUsage: FC<{ isForeground?: boolean }> = ({ isForegro
  * shortcuts (Ctrl/Cmd+Enter, Ctrl/Cmd+Alt+Enter) keep working. A key pressed
  * during IME composition never sends.
  */
-export type ComposerProps = { enterSends?: boolean };
+export type ComposerProps = { enterSends?: boolean; sessionId?: string };
 
 // Exported for `remote-client-can-trimming.render.test.ts`, which mounts it to
 // pin that the runtime gate EXPLAINS itself (`remote.composer.disabled`) rather
 // than just going inert. Not part of the public surface — Thread renders it.
-export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t = useT();
+export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId }) => {  const t = useT();
   const slashCommands = useContext(SlashCommandsContext);
   // Per-model gate for image paste. When the ACTIVE model is text-only
   // (`supportsImageInput: false` in the curated catalog) the library's
@@ -148,6 +149,8 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
   const sendBlocked = usePendingQuestionCount() > 0 || snapshotNeedsAnswer;
   const isRunning = useAssistantState((s) => s.thread.isRunning);
   const hasMessages = useAssistantState((s) => s.thread.messages.length > 0);
+  // A new session's example line; a mod may give its own (`Placeholder`).
+  const emptyThreadPlaceholder = useModPlaceholder(sessionId ?? "", t('composer.placeholderEmptyThread'));
   const { setNextDelivery } = useContext(ComposerDeliveryContext);
   const { restore: injectRestore } = useContext(InjectMessagesContext);
   const pendingMessage = useContext(PendingMessageContext);
@@ -338,7 +341,7 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true }) => {  const t
                   : (modSuggestion ??
                     (hasMessages
                       ? t('composer.placeholder')
-                      : t('composer.placeholderEmptyThread')))
+                      : emptyThreadPlaceholder))
               }
               className="aui-composer-input max-h-32 min-h-10 w-full resize-none bg-transparent px-1.75 py-1 text-composer outline-none placeholder:text-muted-foreground/80 disabled:cursor-not-allowed"
               rows={1}

@@ -25,6 +25,7 @@ import { focusComposerNear, useComposerPassages } from "./composer-passages";
 import { userMessageOffersCutActions } from "./inject-message-context";
 import { useMessageActionsContext } from "./message-actions-context";
 import { attachTouchLongPress } from "./touch-long-press";
+import { modContextMenuPropsOf, useModContextMenu, type ModContextMenuRow } from "./mod-surface-sites";
 
 /**
  * The transcript's message context menu (F-22). Opens on a right-click, the
@@ -42,6 +43,8 @@ type OpenMenu = {
   /** Focus goes back here on close unless a capture moved it to the composer. */
   returnFocus: HTMLElement | null;
   row: HTMLElement;
+  /** The rows plugins added (`ContextMenu`), once they answer. */
+  modRows: ModContextMenuRow[];
 };
 
 type Feedback = { key: MessageKey; x: number; y: number; nonce: number };
@@ -71,10 +74,11 @@ export const MessageContextMenu: FC<{
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const ledger = useMemo(() => createChoiceLedger(), []);
   const capturedRef = useRef(false);
+  const modMenu = useModContextMenu();
 
   // Read at open time through refs, so the listener is bound once.
-  const factsRef = useRef({ thread, passages, actions, chapters, sessionId });
-  factsRef.current = { thread, passages, actions, chapters, sessionId };
+  const factsRef = useRef({ thread, passages, actions, chapters, sessionId, modMenu });
+  factsRef.current = { thread, passages, actions, chapters, sessionId, modMenu };
 
   useEffect(() => {
     const list = listRef.current;
@@ -84,7 +88,7 @@ export const MessageContextMenu: FC<{
       const row = messageRowOf(event.target, list);
       const messageId = row?.getAttribute("data-message-id");
       if (!row || !messageId) return;
-      const { thread, passages, actions, chapters, sessionId } = factsRef.current;
+      const { thread, passages, actions, chapters, sessionId, modMenu } = factsRef.current;
       const message = thread.getState().messages.find((m) => m.id === messageId);
       if (!message || (message.role !== "user" && message.role !== "assistant")) return;
       const doc = list.ownerDocument;
@@ -116,12 +120,14 @@ export const MessageContextMenu: FC<{
             ? { kind: "unmark", markId: existing.id }
             : { kind: "mark", target };
       }
+      const selection = snapshotSelection(doc.getSelection(), list);
+      const code = codeTargetOf(event.target, row);
       const choices = buildMenuChoices({
         threadKey: sessionId ?? "",
         entryKey: messageId,
         role: message.role,
-        selection: snapshotSelection(doc.getSelection(), list),
-        code: codeTargetOf(event.target, row),
+        selection,
+        code,
         entryText: entryTextOf(message),
         canAttach: passages !== null,
         fork,
@@ -131,15 +137,25 @@ export const MessageContextMenu: FC<{
       event.preventDefault();
       const anchor = contextMenuAnchor(event, row.getBoundingClientRect());
       menuTokenCounter += 1;
+      const token = `menu-${menuTokenCounter}`;
       capturedRef.current = false;
       setMenu({
-        token: `menu-${menuTokenCounter}`,
+        token,
         x: anchor.x,
         y: anchor.y,
         choices,
         returnFocus: doc.activeElement instanceof HTMLElement ? doc.activeElement : null,
         row,
+        modRows: [],
       });
+      // The plugins' rows join the open menu as they answer; a menu already
+      // closed or replaced takes none.
+      void modMenu
+        .ask(modContextMenuPropsOf(event.target, row, messageId, message.role, selection, code))
+        .then((modRows) => {
+          if (modRows.length === 0) return;
+          setMenu((open) => (open?.token === token ? { ...open, modRows } : open));
+        });
     };
     list.addEventListener("contextmenu", onContextMenu);
     // A touch screen has no right-click: a long press opens the same menu.
@@ -289,6 +305,36 @@ export const MessageContextMenu: FC<{
                   ))}
                 </DropdownMenuPrimitive.Group>
               ))}
+              {menu.modRows.length > 0 && (
+                <DropdownMenuPrimitive.Group data-testid="message-menu-mod-rows">
+                  <DropdownMenuPrimitive.Separator className="-mx-1 my-1 h-px bg-border" />
+                  {menu.modRows.map((row) => {
+                    const className =
+                      "flex cursor-default flex-col rounded-sm px-2 py-1.5 outline-none select-none data-[highlighted]:bg-highlight data-[highlighted]:text-accent-foreground";
+                    return row.kind === "link" ? (
+                      <DropdownMenuPrimitive.Item key={`${row.plugin}:${row.key}`} asChild className={className}>
+                        <a href={row.href} target="_blank" rel="noopener noreferrer" data-testid="message-menu-mod-link" data-mod-plugin={row.plugin}>
+                          {row.label}
+                        </a>
+                      </DropdownMenuPrimitive.Item>
+                    ) : (
+                      <DropdownMenuPrimitive.Item
+                        key={`${row.plugin}:${row.key}`}
+                        data-testid={`message-menu-mod-${row.key}`}
+                        data-mod-plugin={row.plugin}
+                        onSelect={() => {
+                          if (!ledger.claim(menu.token, `mod:${row.plugin}:${row.key}`)) return;
+                          modMenu.press(row);
+                        }}
+                        className={className}
+                      >
+                        <span>{row.label}</span>
+                        {row.detail && <span className="text-xs text-muted-foreground">{row.detail}</span>}
+                      </DropdownMenuPrimitive.Item>
+                    );
+                  })}
+                </DropdownMenuPrimitive.Group>
+              )}
             </DropdownMenuPrimitive.Content>
           )}
         </DropdownMenuPrimitive.Portal>

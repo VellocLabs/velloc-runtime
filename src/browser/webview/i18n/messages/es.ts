@@ -2639,6 +2639,7 @@ export const es: Messages = {
   'mods.plugin.open': 'Abrir {plugin} en Complementos y mods',
   'mods.plugin.openHint': 'Haz clic para abrirlo en Configuración → Complementos y mods',
   'mods.plugin.label': 'Complemento',
+  'mods.commandRow.byPlugin': 'Etiqueta dibujada por el complemento {plugin}',
   'themeMenu.label': 'Opciones de tema',
   'themeMenu.mods': 'Mods de tema',
   'themeMenu.showing': 'En pantalla',

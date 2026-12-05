@@ -2645,6 +2645,7 @@ export const fr: Messages = {
   'mods.plugin.open': 'Ouvrir {plugin} dans Extensions et mods',
   'mods.plugin.openHint': 'Cliquez pour l’ouvrir dans Paramètres → Extensions et mods',
   'mods.plugin.label': 'Extension',
+  'mods.commandRow.byPlugin': 'Libellé dessiné par l’extension {plugin}',
   'themeMenu.label': 'Options de thème',
   'themeMenu.mods': 'Mods de thème',
   'themeMenu.showing': 'Affiché',

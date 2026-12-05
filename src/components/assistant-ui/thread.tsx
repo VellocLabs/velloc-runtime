@@ -702,7 +702,7 @@ export const Thread: FC<{
               person answers or dismisses it. */}
           <ModAsks />
           <PlanGatedComposer>
-            <Composer enterSends={composerEnterSends} />
+            <Composer enterSends={composerEnterSends} sessionId={sessionId} />
           </PlanGatedComposer>
           {/* Folder chip (left) and context ring (right) on one line below the
               composer, centred with 3px above and below: the negative

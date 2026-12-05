@@ -301,8 +301,14 @@ export const MODS_RENDER_SITES = [
   'Backdrop',
   'Underlay',
   'UnderlayList',
+  'ContextMenu',
+  'CommandRow',
+  'Placeholder',
 ] as const
 export type ModsRenderSite = (typeof MODS_RENDER_SITES)[number]
+/** The sites a hook hears only by naming them (`mods/modSurfaceSites.ts`):
+ *  a hooked entry with no component does not hook them. */
+export const MODS_NAMED_ONLY_RENDER_SITES: readonly ModsRenderSite[] = ['CommandRow', 'Placeholder']
 
 export type ModStatusLine = { plugin: string; text: string }
 export type ModNoticeLine = { toolUseId: string; plugin: string; text: string }
@@ -517,7 +523,7 @@ export type ModsRenderPayload = {
 /** What a hook's `next` changed of an engine drawing's props: a
  *  `UserMessage`'s, an `AssistantMessage`'s or a `CommandOutput`'s `text`, a `ToolUse`'s `input` /
  *  `output`, a `ToolResult`'s `output`, a `ToolGroup`'s `isExpanded`,
- *  a `PromptHint`'s `hint` and `tail`. */
+ *  a `PromptHint`'s `hint` and `tail`, a `Placeholder`'s `text`. */
 export type ModsEngineRewrite =
   | { text: string }
   | { input?: unknown; output?: unknown }

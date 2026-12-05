@@ -38,6 +38,7 @@ import type { AbovePromptListRenderProps } from './bandArrangement'
 import type { PlacedRenderProps } from './modPlaces'
 import type { BackdropRenderProps, UiPointerInput } from './modTheme'
 import type { UnderlayListRenderProps, UnderlayRenderProps } from './underlayLayers'
+import type { CommandRowRenderProps, ContextMenuRenderProps, PlaceholderRenderProps } from './modSurfaceSites'
 
 /** One event's `e` and the value its hooks return (`unknown`: not declared). */
 type Shape<E, R = unknown> = { e: E; result: R }
@@ -87,6 +88,9 @@ export type ModRenderProps = {
   Backdrop: BackdropRenderProps
   Underlay: UnderlayRenderProps
   UnderlayList: UnderlayListRenderProps
+  ContextMenu: ContextMenuRenderProps
+  CommandRow: CommandRowRenderProps
+  Placeholder: PlaceholderRenderProps
 }
 
 /** What every `ui.render` event carries besides its site's props. */

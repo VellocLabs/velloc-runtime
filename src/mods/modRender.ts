@@ -11,14 +11,23 @@ import { buttonActionProblem } from './modEngineActions'
 import type { PlacedRenderProps } from './modPlaces'
 import type { BackdropRenderProps } from './modTheme'
 import type { UnderlayListRenderProps, UnderlayRenderProps } from './underlayLayers'
+import {
+  placeholderRewrite,
+  readOnlyPropsRewrite,
+  type CommandRowRenderProps,
+  type ContextMenuRenderProps,
+  type PlaceholderRenderProps,
+} from './modSurfaceSites'
 
 /** The sites Velloc draws — the three with no engine drawing (`Placed`, a
  *  row a plugin placed in the transcript, is the third) ("go
  *  first; then the sites whose props are nearly text"), and `UserMessage`,
  *  `AssistantMessage`, `CommandOutput`, `ToolUse`, `ToolResult` and
  *  `ToolGroup`, the ones with one, `PromptHint`, the composer's hint line,
- *  `Backdrop`, a theme's scene behind the conversation, and `Underlay`,
- *  the layers under the interface, with `UnderlayList`, their order. A hook on
+ *  `Backdrop`, a theme's scene behind the conversation, `Underlay`, the
+ *  layers under the interface, with `UnderlayList`, their order, and the
+ *  three in the desktop's own controls (`modSurfaceSites.ts`): `ContextMenu`,
+ *  `CommandRow` and `Placeholder`. A hook on
  *  another site is refused at admission: "a site Velloc has no adapter for
  *  is simply not raised, and a mod that hooks only such sites is refused". */
 export const RENDER_SITES = [
@@ -36,6 +45,9 @@ export const RENDER_SITES = [
   'Backdrop',
   'Underlay',
   'UnderlayList',
+  'ContextMenu',
+  'CommandRow',
+  'Placeholder',
 ] as const
 
 /** `PromptHint`'s one instance: "one instance", as the band is `band`. */
@@ -198,6 +210,9 @@ export type RenderInput = {
     | BackdropRenderProps
     | UnderlayRenderProps
     | UnderlayListRenderProps
+    | ContextMenuRenderProps
+    | CommandRowRenderProps
+    | PlaceholderRenderProps
 }
 
 /** What an engine node draws with when a hook rewrote its props: "`next(e)`
@@ -205,7 +220,8 @@ export type RenderInput = {
  *  `props`". For `UserMessage`, `AssistantMessage` and `CommandOutput` the one prop a rewrite
  *  changes is `text`; for `ToolUse`, `input` and `output` (each present only
  *  when it changed); for `ToolResult`, `output`; for `ToolGroup`,
- *  `isExpanded`; for `PromptHint`, `hint` (always carried) and `tail`. */
+ *  `isExpanded`; for `PromptHint`, `hint` (always carried) and `tail`; for
+ *  `Placeholder`, `text`. */
 export type EngineRewrite =
   | { text: string }
   | { input?: unknown; output?: unknown }
@@ -1245,6 +1261,8 @@ export function engineRewriteOf(
   if (component === 'ToolResult') return toolResultRewrite(raised as ToolResultRenderProps, arrived)
   if (component === 'ToolGroup') return toolGroupRewrite(raised as ToolGroupRenderProps, arrived)
   if (component === 'PromptHint') return promptHintRewrite(raised as PromptHintRenderProps, arrived)
+  if (component === 'Placeholder') return placeholderRewrite(raised as PlaceholderRenderProps, arrived)
+  if (component === 'ContextMenu' || component === 'CommandRow') return readOnlyPropsRewrite(component, raised, arrived)
   return undefined
 }
 

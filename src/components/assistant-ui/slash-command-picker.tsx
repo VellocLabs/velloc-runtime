@@ -17,6 +17,7 @@ import { takeAutocompleteRow } from "../../mods/promptBoxEvents";
 import { completeReviewArguments, type ReviewArgumentCompletion } from "../../codeReview/completion";
 import { autocompleteQueryAt, autocompleteQueryKey } from "./mod-prompt-box";
 import { useModUi } from "./mod-ui-context";
+import { ModCommandRowLabel, type ModCommandRowProps } from "./mod-surface-sites";
 import {
   isMessageKey,
   useT,
@@ -101,6 +102,13 @@ export function slashCommandDescription(
     return t(command.blurbKey);
   }
   return command.description ?? "";
+}
+
+/** Where a command comes from, in the mods' words (`CommandRow`'s `source`). */
+function commandSourceOf(command: SlashCommandSummary): ModCommandRowProps["source"] {
+  if (command.kind === "builtin") return "builtin";
+  if (command.kind === "mod" || command.source === "plugin") return "plugin";
+  return "user";
 }
 
 function rankCommands(
@@ -451,8 +459,12 @@ const SlashCommandPickerSurface: FC<{
           >
             <span className="aui-slash-popover-item-label font-mono text-foreground">
               {/* Name only — no leading `/`. The user already typed the
-                  slash; repeating it in every row is noise. */}
-              {entry.item.name}
+                  slash; repeating it in every row is noise. A mod may draw
+                  the label in its place (`CommandRow`). */}
+              <ModCommandRowLabel
+                command={{ name: entry.item.name, description: describe(entry.item), source: commandSourceOf(entry.item) }}
+                drawEngine={() => entry.item.name}
+              />
               {entry.item.argumentHint ? (
                 <span className="aui-slash-popover-item-arg-hint ml-1.5 text-xs font-normal text-muted-foreground">
                   {entry.item.argumentHint}

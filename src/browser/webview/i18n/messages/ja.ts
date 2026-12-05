@@ -2605,6 +2605,7 @@ export const ja: Messages = {
   'mods.plugin.open': 'プラグインと Mods で {plugin} を開く',
   'mods.plugin.openHint': 'クリックで 設定 → プラグインと Mods に移動',
   'mods.plugin.label': 'プラグイン',
+  'mods.commandRow.byPlugin': 'プラグイン {plugin} が描いたラベル',
   'themeMenu.label': 'テーマのオプション',
   'themeMenu.mods': 'テーマ Mod',
   'themeMenu.showing': '表示中',

@@ -48,6 +48,7 @@ import {
   type RenderSite,
 } from './modRender'
 import { applyPromptEdit, raisePromptEdit, type PromptEdit } from './modPromptEdit'
+import { NAMED_ONLY_SITES, contextMenuPlugins, namesSite, siteTreeProblem } from './modSurfaceSites'
 import {
   raisePromptAutocomplete,
   raisePromptChange,
@@ -169,6 +170,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
     // A scene is its theme's plugin's to draw; with none standing no hook is asked.
     const isBackdrop = input.component === 'Backdrop'
     if (isBackdrop && !this.theme.hasScene()) return { kind: 'engine' }
+    if (input.component === 'ContextMenu') return this.renderContextMenu(input, signal)
     const key = drawingKeyOf(input.component, input.requestId, input.client)
     // The latest ask for a drawing is the one its client shows: an earlier
     // one still in flight must not replace its handles when it settles.
@@ -220,10 +222,14 @@ export abstract class ModUiSurface extends ModEngineEvents {
         ...(signal ? { signal } : {}),
         scope: { render: { key } },
         ownerKey: 'plugin',
+        ...(NAMED_ONLY_SITES.has(input.component) ? { admits: namesSite(input.component) } : {}),
         accepts: (answer, plugin) => {
           if (!isRenderAnswer(answer)) return false
           const checked = validateRenderTree(answer)
-          const reason = checked.ok ? (isBackdrop ? sceneTreeProblem(answer) : null) : checked.reason
+          const siteProblem = checked.ok ? siteTreeProblem(input.component, checked.tree) : null
+          const reason = !checked.ok
+            ? checked.reason
+            : siteProblem ?? (isBackdrop ? sceneTreeProblem(answer) : null)
           if (reason !== null) refused.push({ plugin, tree: answer, reason })
           return reason === null
         },
@@ -394,6 +400,100 @@ export abstract class ModUiSurface extends ModEngineEvents {
       })
     } catch (error) {
       if (!signal?.aborted) this.options.report(`${owner}: ui.pointer failed: ${errorMessage(error)}`)
+    }
+  }
+
+  /**
+   * `ui.render` for `ContextMenu`: asked once for each plugin that hooks it,
+   * `e.plugin` naming that plugin, so a hook hears its own plugin's rows unless it
+   * names another or `*`. Each plugin's answer is validated alone: a refused one,
+   * a failed chain or `next(e)` adds no rows, and the other plugins' stand. The
+   * tree is a column of the plugins' answers, `sections` each one's own. Never
+   * rejects.
+   */
+  protected async renderContextMenu(
+    input: { component: RenderSite; requestId: string; props: RenderInput['props']; viewport?: RenderInput['viewport']; client?: string },
+    signal?: AbortSignal,
+  ): Promise<RenderOutcome> {
+    const key = drawingKeyOf(input.component, input.requestId, input.client)
+    const ask = ++this.renderAsks
+    this.latestRender.set(key, ask)
+    this.unsubscribeAll(key)
+    const sections: RenderSection[] = []
+    const held = new Map<string, Set<number>>()
+    const dropped: Array<{ tree: unknown }> = []
+    for (const plugin of contextMenuPlugins(this.dispatcher.matchersFor('ui.render'))) {
+      if (signal?.aborted) break
+      const e: RenderInput = {
+        surface: RENDER_SURFACE,
+        component: input.component,
+        requestId: input.requestId,
+        plugin,
+        ...(input.viewport ? { viewport: input.viewport } : {}),
+        props: input.props,
+      }
+      const refused: Array<{ plugin: string; tree: unknown; reason: string }> = []
+      let result: unknown
+      try {
+        result = await this.dispatcher.dispatch(
+          'ui.render',
+          e,
+          (arrived: unknown) => {
+            const checked = engineRewriteOf(input.component, input.props, isRecord(arrived) ? arrived.props : undefined)
+            if (checked && !checked.ok) {
+              this.options.report(`hooks: ui.render (${input.component}) props refused: ${checked.reason}; no rows were added`)
+            }
+            return { type: 'engine', ref: 0 }
+          },
+          {
+            ...(signal ? { signal } : {}),
+            scope: { render: { key } },
+            ownerKey: 'plugin',
+            accepts: (answer, by) => {
+              if (!isRenderAnswer(answer)) return false
+              const checked = validateRenderTree(answer)
+              if (!checked.ok) refused.push({ plugin: by, tree: answer, reason: checked.reason })
+              return checked.ok
+            },
+          },
+        )
+      } catch (error) {
+        if (!signal?.aborted) {
+          this.options.report(`mods: ui.render (${input.component}) failed for ${plugin}: ${errorMessage(error)}; its rows were left out`)
+        }
+        dropped.push(...refused)
+        continue
+      }
+      for (const each of refused) {
+        this.options.report(`${each.plugin}: ui.render (${input.component}) refused: ${each.reason}; its rows were left out`)
+      }
+      dropped.push(...refused)
+      if (isRecord(result) && result.type === 'engine') continue
+      const validated = validateRenderTree(result)
+      if (!validated.ok) {
+        dropped.push({ tree: result })
+        continue
+      }
+      sections.push({ plugin, tree: validated.tree })
+      for (const [owner, handles] of handlesIn(validated.tree)) {
+        const into = held.get(owner) ?? new Set<number>()
+        for (const handle of handles) into.add(handle)
+        held.set(owner, into)
+      }
+    }
+    if (this.latestRender.get(key) !== ask || signal?.aborted) {
+      this.dropRefused([...dropped, ...sections], this.drawings.get(key) ?? new Map())
+      return { kind: 'engine' }
+    }
+    this.latestRender.delete(key)
+    this.dropRefused(dropped, held)
+    this.replaceHandles(key, held)
+    if (sections.length === 0) return { kind: 'engine' }
+    return {
+      kind: 'tree',
+      tree: { type: 'Box', props: { flexDirection: 'column' }, children: sections.map(section => section.tree) },
+      plugins: sections.map(section => section.plugin),
+      sections,
     }
   }
 
