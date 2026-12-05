@@ -6,13 +6,14 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   modSpawnerFrameSrcdoc,
+  modWasmSpawnerFrameSrcdoc,
   modWorkerUrl,
   runJsWorkerUrl,
   spawnerFrameSrcdoc,
 } from 'virtual:isolated-worker-sources'
 import { RUN_JS_WORKER_KIND } from '../browser/runJs/runJsProtocol'
 import { installKernelWindowHost } from '../browser/workerKernel/KernelWindowHost'
-import { MOD_WORKER_KIND } from '../mods/modTypes'
+import { MOD_WASM_WORKER_KIND, MOD_WORKER_KIND } from '../mods/modTypes'
 import {
   SANDBOX_FRAME_FAILED_MESSAGE,
   installSandboxedWorkerHost,
@@ -397,17 +398,22 @@ describe('installSandboxedWorkerHosts — several frames behind one control port
 })
 
 describe('installKernelWindowHost', () => {
-  it('gives run_js and mod a frame each — the mod frame under the policy without unsafe-eval', () => {
+  it('gives run_js, mod and modwasm a frame each — the mod frames without unsafe-eval, wasm only in modwasm', () => {
     const dom = makeDom()
     const control = makeControlPort()
     installKernelWindowHost(control as unknown as MessagePort, { document: dom.doc, window: dom.win })
-    expect(dom.frames).toHaveLength(2)
-    const [runjs, mod] = dom.frames
+    expect(dom.frames).toHaveLength(3)
+    const [runjs, mod, modWasm] = dom.frames
     expect(runjs!.srcdoc).toBe(spawnerFrameSrcdoc)
     expect(mod!.srcdoc).toBe(modSpawnerFrameSrcdoc)
     expect(mod!.srcdoc).not.toContain('unsafe-eval')
+    expect(modWasm!.srcdoc).toBe(modWasmSpawnerFrameSrcdoc)
+    expect(modWasm!.srcdoc).not.toContain("'unsafe-eval'")
+    expect(modWasm!.srcdoc).toContain("'wasm-unsafe-eval'")
+    expect(runjs!.srcdoc).not.toContain('wasm-unsafe-eval')
     dom.deliver(runjs!.contentWindow, { type: 'workerHost.frameReady' })
     dom.deliver(mod!.contentWindow, { type: 'workerHost.frameReady' })
+    dom.deliver(modWasm!.contentWindow, { type: 'workerHost.frameReady' })
     expect(runjs!.contentWindow.posts[0]!.message).toEqual({
       type: 'workerHost.frameInit',
       workerUrls: { [RUN_JS_WORKER_KIND]: runJsWorkerUrl },
@@ -416,7 +422,11 @@ describe('installKernelWindowHost', () => {
       type: 'workerHost.frameInit',
       workerUrls: { [MOD_WORKER_KIND]: modWorkerUrl },
     })
-    expect([RUN_JS_WORKER_KIND, MOD_WORKER_KIND]).toEqual(['runjs', 'mod'])
+    expect(modWasm!.contentWindow.posts[0]!.message).toEqual({
+      type: 'workerHost.frameInit',
+      workerUrls: { [MOD_WASM_WORKER_KIND]: modWorkerUrl },
+    })
+    expect([RUN_JS_WORKER_KIND, MOD_WORKER_KIND, MOD_WASM_WORKER_KIND]).toEqual(['runjs', 'mod', 'modwasm'])
   })
 })
 

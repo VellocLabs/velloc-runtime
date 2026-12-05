@@ -55,6 +55,10 @@ declare module 'virtual:isolated-worker-sources' {
    *  without `'unsafe-eval'` (F-25). */
   export const modSpawnerFrameSrcdoc: string
   export const modSpawnerFrameCsp: string
+  /** The frame a mod admitted with a `$.wasm.compile` call is spawned from:
+   *  the mod frame's policy plus `'wasm-unsafe-eval'` (F-25). */
+  export const modWasmSpawnerFrameSrcdoc: string
+  export const modWasmSpawnerFrameCsp: string
   /** run_js's worker, one self-contained module, as a `data:` URL. */
   export const runJsWorkerUrl: string
   /** A mod's worker (`mods/mod.worker`), one self-contained module, as a

@@ -8,6 +8,7 @@
 import { hardenWorkerRealm } from '../browser/runJs/hardenWorkerRealm'
 import type { WorkerInitMessage } from '../browser/workerKernel/kernelProtocol'
 import { installModWorkerHost } from './ModWorkerHost'
+import { createWorkerWasm, takeWebAssembly } from './workerWasm'
 
 const scope = self as unknown as {
   addEventListener(type: 'message', listener: (event: MessageEvent) => void): void
@@ -16,6 +17,9 @@ const scope = self as unknown as {
 // Before any module code can run: strip the realm's raw capabilities
 // (network, storage, nested workers). Everything a mod may reach is `$`.
 hardenWorkerRealm(self)
+// No module has `WebAssembly` but one admitted with a `$.wasm.compile` call,
+// which gets the restricted API at its load.
+const wasm = createWorkerWasm(takeWebAssembly(self), self)
 
 let installed = false
 scope.addEventListener('message', (event: MessageEvent) => {
@@ -24,5 +28,5 @@ scope.addEventListener('message', (event: MessageEvent) => {
   const peer = event.ports?.[0]
   if (!peer) return
   installed = true
-  installModWorkerHost(peer)
+  installModWorkerHost(peer, { wasm })
 })

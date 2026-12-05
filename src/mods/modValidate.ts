@@ -27,6 +27,7 @@ import {
 import { ModCompileError, compileModModule, loadTypeScript as defaultLoadTypeScript } from './modCompiler'
 import { implementedNouns } from './modNouns'
 import { pluginNounCalls, unsupportedEngineCalls, type ModUses, type ScannedStateName } from './modScan'
+import { admitWasmSources, type ModWasmFs, type ModWasmRow } from './modWasm'
 import { asHookRegistrations, readRegistrations, type StaticEngineStep } from './modValidateHooks'
 import { runsOn } from './chainRules'
 import { createTranslate } from '../browser/webview/i18n/translate'
@@ -77,6 +78,10 @@ export type ModValidateReport = {
   /** No `refused` and no `error` finding. */
   ok: boolean
   modules: ModValidateModule[]
+  /** What each module's `$.wasm.compile` calls compile: a file with its size,
+   *  SHA-256, imports and exports, or bytes made at run time. A file that does
+   *  not admit is a `refused` finding instead. */
+  wasm: ModWasmRow[]
   findings: ModValidateFinding[]
 }
 
@@ -162,6 +167,17 @@ function gatedFs(fs: RuntimeFs, gate: (path: string) => Promise<void>, skipped: 
   })
 }
 
+/** The reads `$.wasm.compile`'s admission takes, each path through `gate`
+ *  first; a `.wasm` file is held to the admission's own size limit. */
+function gatedWasmFs(deps: ModValidateDeps): ModWasmFs {
+  const { fs, gate } = deps
+  return {
+    stat: async path => (await gate(path), fs.stat(path)),
+    readFileBytes: async (path, maxBytes) => (await gate(path), fs.readFileBytes(path, maxBytes)),
+    ...(fs.realpath ? { realpath: async (path: string, options?: { resolveLinks?: boolean }) => (await gate(path), fs.realpath!(path, options)) } : {}),
+  }
+}
+
 /** Every path of a report is spelled with `/`, whatever the host's separator. */
 const slashed = (path: string): string => path.replace(/\\/g, '/')
 
@@ -172,6 +188,7 @@ export async function validateModFolder(folder: string, deps: ModValidateDeps): 
   const root = normalizeRuntimePath(folder)
   const findings: ModValidateFinding[] = []
   const modules: ModValidateModule[] = []
+  const wasm: ModWasmRow[] = []
   const skipped = new Map<string, ModValidateFinding>()
   const fs = gatedFs(deps.fs, deps.gate, skipped)
   const report = (plugin: string | null): ModValidateReport => {
@@ -188,6 +205,7 @@ export async function validateModFolder(folder: string, deps: ModValidateDeps): 
         hooks: module.hooks.map(hook => ({ ...hook, file: slashed(hook.file) })),
         engineCreate: module.engineCreate.map(step => ({ ...step, file: slashed(step.file) })),
       })),
+      wasm,
       findings: findings.map(finding => (finding.file === undefined ? finding : { ...finding, file: slashed(finding.file) })),
     }
   }
@@ -249,6 +267,14 @@ export async function validateModFolder(folder: string, deps: ModValidateDeps): 
     modules.push(checked.module)
     for (const step of checked.module.engineCreate) for (const noun of step.adds) ownNouns.add(noun)
     for (const call of pluginNounCalls(checked.uses)) nounCalls.push({ ...call, module: path })
+    if (checked.uses.wasm && checked.uses.wasm.length > 0) {
+      try {
+        const table = await admitWasmSources({ module: path, root, uses: checked.uses.wasm, fs: gatedWasmFs(deps) })
+        wasm.push(...table.rows)
+      } catch (error) {
+        findings.push({ level: 'refused', code: 'wasm', message: errorText(error), file: path })
+      }
+    }
   }
   for (const { noun, call, module } of nounCalls) {
     if (ownNouns.has(noun)) continue

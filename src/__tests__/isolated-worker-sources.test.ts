@@ -9,6 +9,8 @@ import { describe, expect, it } from 'vitest'
 import {
   modSpawnerFrameCsp,
   modSpawnerFrameSrcdoc,
+  modWasmSpawnerFrameCsp,
+  modWasmSpawnerFrameSrcdoc,
   modWorkerUrl,
   runJsWorkerUrl,
   spawnerFrameCsp,
@@ -106,6 +108,19 @@ describe("the mod frame document (F-25)", () => {
     const hash = createHash('sha256').update(script!, 'utf8').digest('base64')
     expect(modSpawnerFrameCsp).toContain(`'sha256-${hash}'`)
     expect(buildSrcdoc('var a = 1', { allowEval: false })).not.toContain('unsafe-eval')
+  })
+
+  it('has a wasm twin that adds wasm-unsafe-eval and nothing else', () => {
+    expect(inlineScripts(modWasmSpawnerFrameSrcdoc)).toEqual(inlineScripts(spawnerFrameSrcdoc))
+    expect(modWasmSpawnerFrameSrcdoc).toContain(
+      `<meta http-equiv="Content-Security-Policy" content="${modWasmSpawnerFrameCsp}">`,
+    )
+    expect(modWasmSpawnerFrameCsp).toBe(modSpawnerFrameCsp.replace(' data:;', " 'wasm-unsafe-eval' data:;"))
+    expect(modSpawnerFrameCsp).not.toContain('wasm-unsafe-eval')
+    expect(spawnerFrameCsp).not.toContain('wasm-unsafe-eval')
+    expect(buildCsp('HASH', { allowEval: false, allowWasm: true })).toBe(
+      "default-src 'none'; script-src 'sha256-HASH' 'wasm-unsafe-eval' data:; worker-src data:",
+    )
   })
 })
 
