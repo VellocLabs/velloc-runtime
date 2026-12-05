@@ -385,6 +385,8 @@ export async function* runTurn(
   // Stage 1 runs inline: a settled ledger reaches the store's first read
   // with no extra await between them.
   const { ledger } = parts
+  // A plugin's swap in flight rewrites the rows: the turn starts after it.
+  while (ledger.swapEnded) await ledger.swapEnded
   announceSubmit(ledger)
   let endSubmit!: () => void
   const submitEnded = new Promise<void>(resolve => { endSubmit = resolve })

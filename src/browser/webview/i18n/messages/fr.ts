@@ -3054,6 +3054,7 @@ export const fr: Messages = {
   'slash.out.helpModsHeading': 'Commandes des extensions',
   'slash.out.helpModCommand': '{description} (de l’extension {plugin})',
   'slash.out.compactSkipped': 'Une extension a ignoré le compactage — {reason}. La transcription est inchangée.',
+  'slash.out.clearSkipped': 'Une extension a ignoré l’effacement — {reason}. La conversation est inchangée.',
   'slash.out.compactFailed':
     'Échec du compactage — {reason}. La transcription est inchangée.',
   'slash.out.compactBlockedByHook': 'Un hook a bloqué le compactage — {reason}. La transcription est inchangée.',

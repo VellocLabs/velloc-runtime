@@ -2,7 +2,9 @@ import { SHELL_TOOL_ID } from '../../prompting/processToolNames'
 import { readUserLayer, updateSectionInSource } from '../../settings/settingsStore'
 import { withThemeMod } from '../../mods/themeMods'
 import { isMemoryEnabled, resolveMemoryDir } from '../../memory/memoryPaths'
-import { getScratchpadDirectoryPath, resolveSessionStorageBase } from '../../utils/conversationStoragePaths'
+import { getConversationTranscriptPath, getScratchpadDirectoryPath, resolveSessionStorageBase } from '../../utils/conversationStoragePaths'
+import { hostFacts } from '../bridge/hostFacts'
+import { readSessionMachine } from './sessionMachine'
 import { pluginTasksForSession } from '../../mods/modTasks'
 import { getMcpHost } from '../../mcp/mcpHost'
 import { createNativePrimitives } from '../bridge/nativePrimitives'
@@ -236,13 +238,17 @@ export async function buildSlotModRuntime(
           : Promise.resolve(null),
       // The directory the engine's scratchpad section names.
       scratchpadDir: () => {
-        const base = resolveSessionStorageBase({
-          storageBase: typeof slot.options.sessionStoragePath === 'string' && slot.options.sessionStoragePath.length > 0 ? slot.options.sessionStoragePath : undefined,
-          homeDir: slot.homeDir,
-          projectRoot: slot.coreState.options.projectRoot,
-        })
+        const base = sessionStorageBaseOf(slot)
         return base ? getScratchpadDirectoryPath(base, slot.resolvedSessionId) : null
       },
+      // `$.session.info` / `.machine`: the file the store writes, and the
+      // host's facts; the machine's tools by directory listings, nothing run.
+      transcriptPath: () => {
+        const base = sessionStorageBaseOf(slot)
+        return base ? getConversationTranscriptPath(base, slot.resolvedSessionId) : null
+      },
+      hostPlatform: () => hostFacts().platform,
+      machine: () => readSessionMachine(slot.hostBridge, slot.installedFs),
       // `$.session.model` / `.turns`: the engine's, bound late like `tools`.
       model: () => slot.modEngine('$.session.model').getCurrentModel(),
       turns: () => slot.modEngine('$.session.turns').countUserTurns(),
@@ -423,6 +429,7 @@ export async function buildSlotModRuntime(
         compact: (args, raise) => slot.modEngine('$.session.compact').modConversation.compact(args, raise),
         send: (args, raise) => slot.modEngine('$.session.send').modConversation.send(args, raise),
         append: (args, raise) => slot.modEngine('$.session.append').modConversation.append(args, raise),
+        load: (args, raise) => slot.modEngine('$.session.load').modConversation.load(args, raise),
       },
       // `$.mcp`: the process's MCP pool, trusted (F-25) —
       // no permission prompt. A type that takes no MCP (`safe_code`) takes
@@ -569,7 +576,10 @@ ${entry.root ?? ''}`
   })
   // Announce the slot, so the loops this session starts (sub-agents,
   // teammates) raise their tool calls here (mods/modSlotRegistry.ts).
-  slot.ownSlot = Object.assign(modRuntime, { uiState: () => modRuntime.uiSnapshot() })
+  slot.ownSlot = Object.assign(modRuntime, {
+    uiState: () => modRuntime.uiSnapshot(),
+    conversationRows: () => slot.engineForMods?.modTranscript.rows(),
+  })
   unregisterSlot = registerModSlot(slot.resolvedSessionId, slot.ownSlot)
   slot.unregisterModSlot = unregisterSlot
   undoWhenScopeEnds(unregisterSlot, slot.options.runtimeScopeSignal)
@@ -583,4 +593,16 @@ ${entry.root ?? ''}`
     })
   }
   return modRuntime
+}
+
+/** The folder the session's transcript and scratchpad live under, or null. */
+function sessionStorageBaseOf(slot: ModSlotHost): string | undefined {
+  return resolveSessionStorageBase({
+    storageBase:
+      typeof slot.options.sessionStoragePath === 'string' && slot.options.sessionStoragePath.length > 0
+        ? slot.options.sessionStoragePath
+        : undefined,
+    homeDir: slot.homeDir,
+    projectRoot: slot.coreState.options.projectRoot,
+  })
 }

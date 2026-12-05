@@ -805,6 +805,8 @@ export const anthropicMessagesDriver: ProviderDriver = {
   // any other status (a proxy's 204 included) is BuildProviderErrorMessage.
   isStreamStatus: status => status === 200,
   id: 'anthropic-messages',
+  // The breakpoints `buildRequest` marks are `ephemeral`: five minutes.
+  promptCacheTtl: '5m',
   // Where this wire carries ids (idSites.ts): the id mapper's input.
   idSites: messagesIdSites,
   auth: {

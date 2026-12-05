@@ -71,6 +71,9 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   'session.compact',
   // the session's figures after each main-thread turn
   'session.measure',
+  // the conversation about to be swapped: a clear, a fork or a rewind, the
+  // person's or `$.session.load` (sessionLoadEvent.ts)
+  'session.load',
   // a client joining or leaving the session's roster
   'session.attach',
   'session.detach',
@@ -123,6 +126,12 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   'session.identity',
   'session.messages',
   'session.usage',
+  // the session's facts, the machine, credentials masked, work for an exit
+  // to wait on (sessionFacts.ts)
+  'session.info',
+  'session.machine',
+  'session.redact',
+  'session.waitUntil',
   'tool.list',
   'ui.log',
   'ui.status',
@@ -181,6 +190,7 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   'fs.ancestors',
   'process.run',
   'process.spawn',
+  'process.hookEnv',
   'http.fetch',
   // `$.audio` (modAudio.ts)
   'audio.play',
@@ -252,6 +262,7 @@ export const REFUSING_EVENTS: readonly string[] = Object.freeze([
   'fs.remove',
   'fs.rename',
   'fs.copy',
+  'session.load',
 ])
 
 /** The namespaces the engine's own events and nouns are under. */

@@ -135,6 +135,7 @@ describe('the calls through the runtime', () => {
         const described = describeAppendRow(outcome.row)!
         return { message: described.message, uuid: described.uuid }
       },
+      load: async () => ({ skip: 'no conversation to swap here' }),
     }
     return {
       conversation,

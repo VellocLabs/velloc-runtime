@@ -3,6 +3,8 @@ import { applyDiskOnlyMetadataPatch, applyDiskOnlyRename } from '../../sessions/
 import { endProviderSessions } from '../../mods/provider/providerSessionEnd'
 import { closeSessionMCPPool } from '../../mcp/sessionPools'
 import { hasTemplate } from '../../prompting/templateRegistry'
+import { modSlotOwnFor } from '../../mods/modSlotRegistry'
+import { forkThroughSessionLoad } from './forkSessionLoad'
 import { currentRenderCachePolicy } from '../../renderCache/runtimeRenderCache'
 import type { CliConversationRecord } from '../../terminal/TerminalService'
 import type { SessionWorkerInboundMessage, ForkRetarget } from './sharedWorkerProtocol'
@@ -729,14 +731,25 @@ export class SessionListMutations {
       return
     }
     try {
-      const forked = await this.bundles.forkSessionCore(fromSessionId, cutUuid, {
-        moveCutMessageToDraft,
-        title,
-        replacesSource,
-        retarget,
-        sideChat,
-        personFork: true,
-      })
+      // The source's mods hear it first (`session.load`); a skip makes no copy.
+      const forked = await forkThroughSessionLoad(
+        modSlotOwnFor(fromSessionId),
+        fromSessionId,
+        {
+          ...(cutUuid !== undefined ? { cutUuid } : {}),
+          ...(moveCutMessageToDraft ? { moveCutMessageToDraft } : {}),
+          ...(replacesSource ? { replacesSource } : {}),
+        },
+        () =>
+          this.bundles.forkSessionCore(fromSessionId, cutUuid, {
+            moveCutMessageToDraft,
+            title,
+            replacesSource,
+            retarget,
+            sideChat,
+            personFork: true,
+          }).then(made => made ?? undefined),
+      )
       if (!forked) return
       port.postMessage({
         type: 'session.forked' as const,

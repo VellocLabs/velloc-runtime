@@ -161,18 +161,35 @@ export async function compactTranscriptNow(ledger: SessionLedger, request: Compa
   return { ...noticeRows(ledger, 'slash.out.compactFailed', { reason }), ...(settled ? { settled } : {}) }
 }
 
-/** `/clear`: the conversation ends (extensions and hooks hear it first),
- *  the store opens a new one, and the session starts over. */
-async function* clearCommand(ctx: CommandContext): AsyncGenerator<Message, void, unknown> {
-  const { ledger } = ctx
+/** The clear itself: the conversation ends (extensions and hooks hear it
+ *  first), the store opens a new one, and the session starts over. */
+export async function clearConversationNow(ledger: SessionLedger, callContext: ToolCallContext): Promise<void> {
   await ledger.config.mods?.sessionEnd?.('clear')
-  await runSessionEndHooks('clear', ctx.callContext)
+  await runSessionEndHooks('clear', callContext)
   ledger.sessionStartSource = 'clear'
   // The store first: every turn starts from what it holds, and if it fails
   // the engine still agrees with it.
   await ledger.config.conversationStore.startNewConversation?.()
   ledger.startOver()
-  ctx.callContext.skillsFound?.clear()
+  callContext.skillsFound?.clear()
+}
+
+/** `/clear`: `session.load` first, where a hook may keep the conversation;
+ *  then the clear. */
+async function* clearCommand(ctx: CommandContext): AsyncGenerator<Message, void, unknown> {
+  const { ledger, result } = ctx
+  const mods = ledger.config.mods
+  if (!mods?.sessionLoad) {
+    await clearConversationNow(ledger, ctx.callContext)
+    return
+  }
+  const settled = await mods.sessionLoad({ messages: [] }, async () => {
+    await clearConversationNow(ledger, ctx.callContext)
+    return { id: ledger.sessionId() }
+  })
+  if ('skip' in settled) {
+    result.messages = [createLocalizedSystemMessage(ledger.config.runtimeConfig, [key('slash.out.clearSkipped', { reason: settled.skip })])]
+  }
 }
 
 /** `/compact`: the typed command goes in ahead of the boundary, and the

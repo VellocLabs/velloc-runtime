@@ -2976,6 +2976,7 @@ export const ko: Messages = {
   'slash.out.helpModsHeading': '플러그인 명령',
   'slash.out.helpModCommand': '{description} (플러그인 {plugin} 제공)',
   'slash.out.compactSkipped': '플러그인이 압축을 건너뛰었습니다 — {reason}. 대화 기록은 변경되지 않았습니다.',
+  'slash.out.clearSkipped': '플러그인이 지우기를 건너뛰었습니다 — {reason}. 대화는 변경되지 않았습니다.',
   'slash.out.compactFailed': '압축에 실패했습니다 — {reason}. 대화 기록은 변경되지 않았습니다.',
   'slash.out.compactBlockedByHook': '훅이 압축을 차단했습니다 — {reason}. 대화 기록은 변경되지 않았습니다.',
   'slash.out.compactBlockedByHookNoReason': '훅이 압축을 차단했습니다. 대화 기록은 변경되지 않았습니다.',

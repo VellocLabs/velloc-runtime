@@ -156,6 +156,13 @@ import {
   type SessionSendResult,
 } from './sessionMessageEvents'
 import { measureChangedUnits, type MeasuredFigures, type SessionUsage } from './sessionNouns'
+import {
+  isSessionLoadResult,
+  pinnedLoadInput,
+  type SessionLoadCore,
+  type SessionLoadInput,
+  type SessionLoadResult,
+} from './sessionLoadEvent'
 import { isAppBuiltinTool } from './app/appToolNames'
 
 export abstract class ModEngineEvents {
@@ -446,6 +453,7 @@ export abstract class ModEngineEvents {
       },
       rateLimits: usage.rateLimits,
       ...(usage.cost !== undefined ? { cost: usage.cost } : {}),
+      ...(usage.promptCache !== undefined ? { promptCache: usage.promptCache } : {}),
     }
     const changed = measureChangedUnits(this.measured, figures)
     if (changed.length === 0) return
@@ -1392,6 +1400,51 @@ export abstract class ModEngineEvents {
       if (signal?.aborted) throw error
       this.options.report(`mods: skill.prompt (${input.skill}) failed: ${errorMessage(error)}; the skill's text is sent as computed`)
       return input.text
+    }
+  }
+
+  /**
+   * `session.load`: `{ skip }` ahead of `next` leaves the conversation as it
+   * is; `next(e)` runs `core` and resolves what it answered. `e` is pinned:
+   * what a hook hands down is not read. A chain that fails runs the swap.
+   * Rejects only when `signal` aborted before the swap ran.
+   */
+  async sessionLoad(
+    input: SessionLoadInput,
+    core: SessionLoadCore,
+    signal?: AbortSignal,
+    /** A plugin's own `$.session.load`: who raised it, and the hook to skip. */
+    context?: DispatchContext,
+  ): Promise<SessionLoadResult> {
+    if (this.disposed || !this.dispatcher.hasHooksFor('session.load')) return core()
+    let ran: SessionLoadResult | undefined
+    let started = false
+    try {
+      const result = (await this.dispatcher.dispatch(
+        'session.load',
+        pinnedLoadInput(input),
+        async () => {
+          // Security: one request swaps once, whatever a hook does.
+          if (started) throw new Error('next was already called: one request swaps one conversation')
+          started = true
+          ran = await core()
+          return ran
+        },
+        { ...(signal ? { signal } : {}), ...(context ? { context } : {}), accepts: isSessionLoadResult },
+      )) as SessionLoadResult
+      if (ran) return ran
+      if ('skip' in result) {
+        this.options.report(`mods: session.load skipped by a hook: ${result.skip}`)
+        return { skip: result.skip }
+      }
+      // `{ id }` is core's alone: an answer without `next` vetoes nothing.
+      return core()
+    } catch (error) {
+      if (ran) return ran
+      // The swap itself failed: it is not run twice.
+      if (started || signal?.aborted) throw error
+      this.options.report(`mods: session.load failed: ${errorMessage(error)}; the conversation is swapped as asked`)
+      return core()
     }
   }
 

@@ -10,6 +10,7 @@ import type { ModDispatcher } from './ModDispatcher'
 import type { ModCall } from './ModInstance'
 import type { ModFsAncestorsRequest, ModFsHost } from './modFs'
 import {
+  processOptionRefusal,
   processRunInput,
   processSpawnInput,
   type ModProcessHost,
@@ -100,12 +101,14 @@ import {
 } from './modAudio'
 import {
   apiMessageRows,
+  handledMessageRows,
   isSessionMessagesValue,
   isSessionUsage,
   sessionAppendArgsOf,
   sessionCompactArgsOf,
   sessionMessageRows,
   sessionMessagesArgsOf,
+  sessionReadDeny,
   sessionSendArgsOf,
   sessionUsageArgsOf,
   USAGE_BREAKDOWN_REFUSAL,
@@ -117,6 +120,18 @@ import {
   type SessionSendArgs,
 } from './sessionNouns'
 import type { DispatchContext } from './modTypes'
+import { sessionLoadArgsOf, type SessionLoadInput } from './sessionLoadEvent'
+import {
+  hookEnvOf,
+  isHookEnv,
+  isSessionInfo,
+  isSessionMachine,
+  redactText,
+  sessionInfoOf,
+  sessionRedactArgsOf,
+  sessionWaitUntilArgsOf,
+  type SessionMachine,
+} from './sessionFacts'
 import { type ModNotifyHost } from './modNotify'
 import { isSessionIdentity, sessionIdentityOf } from './modManagedReads'
 import {
@@ -208,6 +223,16 @@ export type ModNounHost = {
   version?(): ModSessionVersion
   /** The git repository `cwd` is inside, read on each call — `$.session.repo()`. */
   repo?(): Promise<ModSessionRepo | null>
+  /** The main conversation's transcript file, absolute, or null where none
+   *  is kept — `$.session.info()`. */
+  transcriptPath?(): string | null
+  /** The host's platform as the host names it (`win32`, …) — `$.session.info()`. */
+  hostPlatform?(): string | undefined
+  /** The machine the session runs on — `$.session.machine()`. Absent: refused. */
+  machine?(): Promise<SessionMachine>
+  /** A plugin's folder, absolute — `$.process.hookEnv()`. `ModRuntime`
+   *  supplies it when the host has none. */
+  pluginRoot?(plugin: string): string | undefined
   /** The resolved settings, or one source's — `$.settings.read()`. */
   settings?(args: { source?: ModSettingsSource }): Promise<unknown>
   /** `$.config.list` / `.set` — the enabled plugins' `userConfig` rows and
@@ -477,8 +502,9 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
     messages: {
       input: (args: readonly unknown[]) => sessionMessagesArgsOf(args[0]),
       run: async (e: unknown, { session }: NounContext) => {
-        const { agentId, as } = sessionMessagesArgsOf(e)
+        const { id, agentId, as } = sessionMessagesArgsOf(e)
         const host = transcriptHost(session, 'messages')
+        if (id !== undefined) return id === session.id() ? handledMessageRows(host.rows()) : sessionReadDeny(id)
         let rows: readonly StoredRow[]
         if (agentId === undefined) {
           rows = host.rows()
@@ -526,6 +552,46 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
       input: (args: readonly unknown[]) => sessionAppendArgsOf(args[0]),
       run: (e: unknown, { call, session }: NounContext) =>
         conversationHost(session, 'append').append(e as SessionAppendArgs, raiseOf(call)),
+    },
+    // "the event `session.load`, then what a clear or a rewind does":
+    // raised by the engine with the caller's context.
+    load: {
+      raisesItself: true as const,
+      input: (args: readonly unknown[]) => sessionLoadArgsOf(args[0]),
+      run: (e: unknown, { call, session }: NounContext) =>
+        conversationHost(session, 'load').load(e as SessionLoadInput, raiseOf(call)),
+    },
+    // Op events: a hook above may rewrite what another plugin reads.
+    info: {
+      input: () => ({}),
+      run: (_e: unknown, { session }: NounContext) =>
+        sessionInfoOf({
+          transcriptPath: session.transcriptPath?.() ?? null,
+          scratchpadDir: session.scratchpadDir?.() ?? null,
+          hostPlatform: session.hostPlatform?.(),
+        }),
+      accepts: isSessionInfo,
+    },
+    machine: {
+      input: () => ({}),
+      run: (_e: unknown, { session }: NounContext) => {
+        if (!session.machine) notSupported('$.session.machine is not available: this session cannot read its machine')
+        return session.machine!()
+      },
+      accepts: isSessionMachine,
+    },
+    // `e` is `{ text }`, unmasked: a hook may mask more before or after
+    // `next(e)`, or deny.
+    redact: {
+      input: (args: readonly unknown[]) => sessionRedactArgsOf(args[0]),
+      run: (e: unknown) => redactText(sessionRedactArgsOf((e as { text?: unknown }).text, false).text),
+      accepts: (result: unknown) => typeof result === 'string',
+    },
+    // Velloc has no headless run whose exit waits: registered, nothing waits.
+    waitUntil: {
+      ...VOID,
+      input: (args: readonly unknown[]) => sessionWaitUntilArgsOf(args[0]),
+      run: () => undefined,
     },
     // An op event: the rows ListSessions answers with linked=true, this
     // session left out. `e` is `{ includeArchived? }`.
@@ -1072,18 +1138,36 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
       streams: true as const,
       input: (args: readonly unknown[]) => processSpawnInput(args),
       run: (e: unknown, { session }: NounContext) => {
+        const request = processSpawnInput([e])
+        const refused = processOptionRefusal('$.process.spawn', request)
+        if (refused !== null) notSupported(refused)
         if (!session.process?.spawn) notSupported('$.process.spawn is not available: this session cannot start a child')
-        return session.process!.spawn!(processSpawnInput([e]))
+        return session.process!.spawn!(request)
       },
       accepts: (value: unknown) =>
         isRecord(value) &&
         (value.code === null || typeof value.code === 'number') &&
         (value.signal === null || typeof value.signal === 'string'),
     },
+    // "the variables that name the session and this plugin, as its command
+    // hook gets them", under Velloc's own names (`HOOK_ENV`).
+    hookEnv: {
+      input: () => ({}),
+      run: (_e: unknown, { call, session }: NounContext) =>
+        hookEnvOf({
+          sessionId: session.id(),
+          projectDir: session.root?.() ?? session.cwd(),
+          plugin: call.plugin,
+          pluginRoot: session.pluginRoot?.(call.plugin),
+        }),
+      accepts: isHookEnv,
+    },
     run: {
       input: (args: readonly unknown[]) => processRunInput(args),
       run: (e: unknown, { call, session }: NounContext) => {
         const { argv, init } = e as { argv: readonly string[]; init?: ModProcessRunInit }
+        const refused = processOptionRefusal('$.process.run', init ?? {})
+        if (refused !== null) notSupported(refused)
         if (!session.process) notSupported('$.process is not available: this session cannot run commands')
         return session.process!.run(argv, init ?? {}, call.signal)
       },

@@ -381,6 +381,12 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
           },
           readsBox,
         }),
+        pluginRoot:
+          options.session.pluginRoot ??
+          ((plugin: string) => {
+            const seat = this.seats.find(s => s.ref.plugin === plugin)
+            return seat ? (seat.ref.root ?? pluginRootOf(seat.ref.path)) : undefined
+          }),
         store:
           options.session.store ??
           ((plugin: string): ModStoreHost => {

@@ -17,6 +17,7 @@ import type {
 } from '../mods/promptEvents'
 import type { StoredRow } from '../mods/sessionAppendEvent'
 import type { SessionCompactCore, SessionCompactSettlement, SessionCompactTrigger } from '../mods/sessionCompactEvent'
+import type { SessionLoadCore, SessionLoadInput, SessionLoadResult } from '../mods/sessionLoadEvent'
 import type { SessionReceiveInput, SessionReceiveSettlement } from '../mods/sessionMessageEvents'
 import type { PromptMentionCore, PromptMentionInput, PromptMentionSettlement } from '../mods/promptMentionEvent'
 import type { SessionUsage } from '../mods/sessionNouns'
@@ -135,6 +136,14 @@ export interface TurnExtensions extends ToolCallExtensions {
     signal?: AbortSignal,
     context?: DispatchContext,
   ): Promise<SessionCompactSettlement>
+  /** @mode around — `session.load` around a clear or a rewind; `{ skip }`
+   *  leaves the conversation as it is. */
+  sessionLoad(
+    input: SessionLoadInput,
+    core: SessionLoadCore,
+    signal?: AbortSignal,
+    context?: DispatchContext,
+  ): Promise<SessionLoadResult>
 
   // -- L1.14 / L2.17 the system prompt is assembled -----------------------
   /** @mode around — gate for `prompt.section` / `.compose` / `.context`. */
@@ -237,6 +246,7 @@ export function noTurnExtensions(): TurnExtensions {
         ...(input.instructions !== undefined ? { instructions: input.instructions } : {}),
         messages: [...input.messages],
       }),
+    sessionLoad: (_input, core) => core(),
     sessionMeasure: async () => {},
     sessionEnd: async () => {},
     promptSubmit: async (text) => ({ entered: true, text, context: [] }),

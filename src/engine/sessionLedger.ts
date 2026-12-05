@@ -70,6 +70,9 @@ export class SessionLedger {
   turnEnded: Promise<void> | undefined
   /** Settles when the submitted turn in flight ends, its command and prompt stages included. */
   submitEnded: Promise<void> | undefined
+  /** Settles when a plugin's `$.session.load` swap in flight ends; a submit
+   *  and rows for between turns wait for it. */
+  swapEnded: Promise<void> | undefined
   /** The extension reload that follows a turn, while it runs. */
   modsSettling: Promise<void> | undefined
   /** Plugin-set refreshes in flight, whoever started them. */

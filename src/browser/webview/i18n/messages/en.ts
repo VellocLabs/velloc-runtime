@@ -3106,6 +3106,7 @@ export const en = {
   'slash.out.helpModsHeading': 'Plugin commands',
   'slash.out.helpModCommand': '{description} (from the plugin {plugin})',
   'slash.out.compactSkipped': 'Compaction skipped by a plugin — {reason}. The transcript is unchanged.',
+  'slash.out.clearSkipped': 'Clear skipped by a plugin — {reason}. The conversation is unchanged.',
   'slash.out.compactFailed': 'Compaction failed — {reason}. The transcript is unchanged.',
   'slash.out.compactBlockedByHook': 'Compaction blocked by a hook — {reason}. The transcript is unchanged.',
   'slash.out.compactBlockedByHookNoReason': 'Compaction blocked by a hook. The transcript is unchanged.',

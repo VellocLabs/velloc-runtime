@@ -55,7 +55,10 @@ import { traceLine } from '../utils/debugLog'
 import { assembleTurnDependencies } from './turn/turnDependencies'
 import { assemblePrompt, visibleToolNames } from './promptAssembly'
 import { measureSessionWindow } from './windowBreakdownInput'
-import { compactTranscriptNow } from './builtinCommands'
+import { getProviderDriver, resolveProviderSpec } from '../models/drivers/driverRegistry'
+import { clearConversationNow, compactTranscriptNow } from './builtinCommands'
+import { rewindPlanOf, sessionLoadFormOf, type SessionLoadResult } from '../mods/sessionLoadEvent'
+import { SESSION_LOAD_REFUSALS } from '../mods/sessionNouns'
 import type { SessionLedger } from './sessionLedger'
 import type { TranscriptWriter } from './transcriptWriter'
 
@@ -430,6 +433,7 @@ function transcriptHost({ ledger }: HostParts, startedAt: number): Required<ModT
         window: contextWindowOf(config.pickedModel ?? ledger.lastResponseModel(), config.userSpecifiedProviderId),
         fallbackStartedAt: startedAt,
         ...(usd !== undefined ? { costUsd: usd } : {}),
+        ...cacheTtlOf(ledger),
       })
     },
     // Measured against the same window the plain figures report.
@@ -442,10 +446,34 @@ function transcriptHost({ ledger }: HostParts, startedAt: number): Required<ModT
   }
 }
 
+/** How long the session's wire format keeps a cache entry, for `promptCache`. */
+function cacheTtlOf(ledger: SessionLedger): { cacheTtl?: '5m' | '1h' } {
+  const { config } = ledger
+  const format = resolveProviderSpec(config.userSpecifiedProviderId, config.runtimeConfig, config.pickedModel ?? ledger.lastResponseModel())?.format
+  const ttl = format !== undefined ? getProviderDriver(format)?.promptCacheTtl : undefined
+  return ttl !== undefined ? { cacheTtl: ttl } : {}
+}
+
 /** A teammate's name for an id; an id with no teammate passes unchanged. */
 function teammateNameFor(ledger: SessionLedger, id: string): string {
   const roster = getTeamMessenger()?.listMembers?.(ledger.sessionId()) ?? []
   return roster.find(member => member.sessionId === id)?.name ?? id
+}
+
+/** `rows` under fresh uuids, each field that named a copied row's uuid
+ *  (`sourceToolAssistantUUID`, `parentUuid`, …) pointed at its copy. */
+export function copiedRows(rows: readonly StoredRow[]): StoredRow[] {
+  const renamed = new Map<string, string>()
+  for (const row of rows) {
+    if (typeof row.uuid === 'string') renamed.set(row.uuid, globalThis.crypto.randomUUID())
+  }
+  return rows.map(row => {
+    const copy: Record<string, unknown> = { ...row }
+    for (const [field, value] of Object.entries(copy)) {
+      if (typeof value === 'string' && renamed.has(value)) copy[field] = renamed.get(value)
+    }
+    return copy as StoredRow
+  })
 }
 
 function conversationHost(parts: HostParts): ModConversationHost {
@@ -454,6 +482,7 @@ function conversationHost(parts: HostParts): ModConversationHost {
   return {
     compact: async (args, raise) => {
       ledger.refuseDuringModelTurn('$.session.compact')
+      if (ledger.swapEnded) throw refusal('InvalidStateError', '$.session.compact cannot run while $.session.load swaps the conversation')
       if (compacting) throw refusal('InvalidStateError', '$.session.compact: a compaction this plugin call started is still running')
       if (ledger.rows.length === 0) return { skip: 'the conversation has no messages to compact' }
       compacting = true
@@ -514,6 +543,65 @@ function conversationHost(parts: HostParts): ModConversationHost {
       rewritten()
       const described = describeAppendRow(outcome.row)!
       return { message: described.message, uuid: described.uuid }
+    },
+    load: async (args, raise) => {
+      if (ledger.submitEnded !== undefined || ledger.turnEnded !== undefined) {
+        throw refusal('InvalidStateError', '$.session.load cannot run while a turn runs; call it between turns')
+      }
+      if (ledger.swapEnded !== undefined || compacting) {
+        throw refusal('InvalidStateError', '$.session.load cannot run while another swap or a compaction of this session runs')
+      }
+      const form = sessionLoadFormOf(args)
+      if (form === 'resume') throw refusal('NotSupportedError', SESSION_LOAD_REFUSALS.resume)
+      if (form === 'branch') throw refusal('NotSupportedError', SESSION_LOAD_REFUSALS.branch)
+      const mods = ledger.config.mods
+      // The swap holds `swapEnded` from its first await: a submit, rows for
+      // between turns, a compaction and another load wait or refuse.
+      const swap = async (core: () => Promise<SessionLoadResult>): Promise<SessionLoadResult> => {
+        let endSwap!: () => void
+        const swapEnded = new Promise<void>(resolve => { endSwap = resolve })
+        ledger.swapEnded = swapEnded
+        try {
+          return await (mods?.sessionLoad ? mods.sessionLoad(args, core, raise.signal, raise.context) : core())
+        } finally {
+          if (ledger.swapEnded === swapEnded) ledger.swapEnded = undefined
+          endSwap()
+        }
+      }
+      if (form === 'clear') {
+        return swap(async () => {
+          await clearConversationNow(ledger, ledger.callContext())
+          await writer.persist()
+          rewritten()
+          return { id: ledger.sessionId() }
+        })
+      }
+      if (args.id !== ledger.sessionId()) {
+        throw refusal('NotSupportedError', `$.session.load: a rewind names the running session (${ledger.sessionId()}), not ${args.id}`)
+      }
+      const plan = rewindPlanOf(ledger.rows as unknown as readonly StoredRow[], args.messages ?? [])
+      if ('refused' in plan) throw new TypeError(`$.session.load: ${plan.refused}`)
+      let denied: string | undefined
+      const settled = await swap(async () => {
+        await ledger.config.conversationStore.startNewConversation?.()
+        ledger.startOver()
+        // Copies under ids of their own: the store keeps the ids it wrote.
+        ledger.rows = copiedRows(plan.keep) as unknown as Message[]
+        for (const text of plan.notes) {
+          const note = createGeneratedUserMessage([{ type: 'text' as const, text }], { isMeta: true })
+          const outcome = mods?.appendNote ? await mods.appendNote(note as unknown as StoredRow, raise) : { row: note as unknown as StoredRow }
+          if ('deny' in outcome) {
+            denied = outcome.deny
+            break
+          }
+          ledger.rows.push(outcome.row as unknown as Message)
+        }
+        await writer.persist()
+        rewritten()
+        return { id: ledger.sessionId() }
+      })
+      if (denied !== undefined) throw refusal('DeniedError', `$.session.load: the conversation was rewound, and a note was refused: ${denied}`)
+      return settled
     },
   }
 }

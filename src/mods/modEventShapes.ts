@@ -16,6 +16,7 @@ import type { PromptComposeInput, PromptContextInput } from './promptEvents'
 import type { PromptMentionInput } from './promptMentionEvent'
 import type { SessionAppendInput, SessionAppendResult } from './sessionAppendEvent'
 import type { SessionCompactInput, SessionCompactResult } from './sessionCompactEvent'
+import type { SessionLoadInput, SessionLoadResult } from './sessionLoadEvent'
 import type { SessionReceiveInput, SessionSendInput, SessionSendResult } from './sessionMessageEvents'
 import type { ToolCallEvent, ToolCheckEvent, ToolCheckResult, ToolRunResult } from './toolCallEvent'
 import type { ToolOfferInput, ToolOfferResult } from './toolOfferEvent'
@@ -64,6 +65,7 @@ export type ModEventShapes = {
   'session.end': Shape<ModSessionEndInput, { sessionId: string }>
   'session.state': Shape<ModSessionState, { status: ModSessionState['status'] }>
   'session.stop': Shape<ModSessionStopInput, { isTurnRunning: boolean }>
+  'session.load': Shape<SessionLoadInput, SessionLoadResult>
   'session.send': Shape<SessionSendInput, SessionSendResult>
   'session.receive': Shape<SessionReceiveInput>
   'ui.pointer': Shape<UiPointerInput, Record<string, never>>

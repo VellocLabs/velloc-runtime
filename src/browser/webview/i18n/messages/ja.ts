@@ -2985,6 +2985,7 @@ export const ja: Messages = {
   'slash.out.helpModsHeading': 'プラグインのコマンド',
   'slash.out.helpModCommand': '{description}（プラグイン {plugin} より）',
   'slash.out.compactSkipped': 'プラグインにより圧縮をスキップしました — {reason}。会話ログは変更されていません。',
+  'slash.out.clearSkipped': 'プラグインによりクリアをスキップしました — {reason}。会話は変更されていません。',
   'slash.out.compactFailed': '圧縮に失敗しました — {reason}。会話ログは変更されていません。',
   'slash.out.compactBlockedByHook': 'フックにより圧縮がブロックされました — {reason}。会話ログは変更されていません。',
   'slash.out.compactBlockedByHookNoReason': 'フックにより圧縮がブロックされました。会話ログは変更されていません。',

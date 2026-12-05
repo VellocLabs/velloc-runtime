@@ -9,12 +9,15 @@ import { sessionMessagesOf, type ModTranscriptEntry } from './sessionCompactEven
 import type { SessionSendResult } from './sessionMessageEvents'
 import type { DispatchContext } from './modTypes'
 import type { WindowBreakdown } from './windowBreakdown'
+import type { SessionLoadInput, SessionLoadResult } from './sessionLoadEvent'
+import { promptCacheOf, type CacheReading, type SessionPromptCache } from './sessionFacts'
 
 /** "The newest 4096 entries" — both forms. */
 export const SESSION_MESSAGES_CAP = 4096
 
-/** What `$.session.messages(args)` takes, checked: `SessionMessagesArgs`. */
-export type SessionMessagesArgs = { agentId?: string; as?: 'api' }
+/** What `$.session.messages(args)` takes, checked: `SessionMessagesArgs`.
+ *  `id` reads a session's rows by handle, for `$.session.load`. */
+export type SessionMessagesArgs = { id?: string; agentId?: string; as?: 'api' }
 
 /** One message in Messages API form — `ApiMessage` in the declaration. */
 export type ApiMessage = { role: 'user' | 'assistant'; content: ApiContentBlock[] }
@@ -42,13 +45,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  *  conversation's rows. A wrong field is a TypeError naming it. */
 export function sessionMessagesArgsOf(value: unknown): SessionMessagesArgs {
   if (value === undefined) return {}
-  if (!isRecord(value)) throw new TypeError('$.session.messages(args): args must be { agentId?, as? }')
-  const { agentId, as } = value
+  if (!isRecord(value)) throw new TypeError('$.session.messages(args): args must be { id?, agentId?, as? }')
+  const { id, agentId, as } = value
+  if (id !== undefined && (typeof id !== 'string' || id === '')) {
+    throw new TypeError('$.session.messages: id must be a non-empty string')
+  }
   if (agentId !== undefined && (typeof agentId !== 'string' || agentId === '')) {
     throw new TypeError('$.session.messages: agentId must be a non-empty string')
   }
   if (as !== undefined && as !== 'api') throw new TypeError('$.session.messages: as must be "api" or absent')
-  return { ...(agentId !== undefined ? { agentId } : {}), ...(as !== undefined ? { as } : {}) }
+  if (id !== undefined && (agentId !== undefined || as !== undefined)) {
+    throw new TypeError('$.session.messages: id reads rows by handle, with neither agentId nor as')
+  }
+  return {
+    ...(id !== undefined ? { id } : {}),
+    ...(agentId !== undefined ? { agentId } : {}),
+    ...(as !== undefined ? { as } : {}),
+  }
 }
 
 /**
@@ -91,6 +104,11 @@ function editResultsOf(rows: readonly StoredRow[]): Map<string, Record<string, u
  * newest 4096.
  */
 export function sessionMessageRows(rows: readonly StoredRow[]): ModTranscriptEntry[] {
+  const out = sessionMessageRowsUncut(rows)
+  return out.length > SESSION_MESSAGES_CAP ? out.slice(out.length - SESSION_MESSAGES_CAP) : out
+}
+
+function sessionMessageRowsUncut(rows: readonly StoredRow[]): ModTranscriptEntry[] {
   const { messages } = sessionMessagesOf(rows)
   const edits = editResultsOf(rows)
   const outcomes = new Map<string, { text: string; isError: boolean; result?: unknown }>()
@@ -126,7 +144,7 @@ export function sessionMessageRows(rows: readonly StoredRow[]): ModTranscriptEnt
       ...(toolResults ? { toolResults } : {}),
     }
   })
-  return out.length > SESSION_MESSAGES_CAP ? out.slice(out.length - SESSION_MESSAGES_CAP) : out
+  return out
 }
 
 /**
@@ -161,6 +179,30 @@ export function apiMessageRows(rows: readonly StoredRow[]): ApiMessage[] {
   return out.slice(first)
 }
 
+/**
+ * The rows of a read by `id`: `sessionMessageRows`, each with the handle
+ * `$.session.load` takes back. Not cut to the newest 4096: a rewind hands
+ * back the first rows.
+ */
+export function handledMessageRows(rows: readonly StoredRow[]): ModTranscriptEntry[] {
+  const handles = sessionMessagesOf(rows).messages.map(message => message.handle)
+  const all = sessionMessageRowsUncut(rows)
+  return all.map((message, index) => ({ ...message, ...(handles[index] !== undefined ? { handle: handles[index] } : {}) }))
+}
+
+/** `{ deny }` for another session's rows: Velloc reads the running one's alone. */
+export function sessionReadDeny(id: string): SessionMessagesDeny {
+  return { deny: `session ${id}: only the running session's rows are read here` }
+}
+
+/** Why `$.session.load` refuses the forms Velloc has no equivalent of. */
+export const SESSION_LOAD_REFUSALS = {
+  resume:
+    '$.session.load({ id }) is not available: Velloc opens a saved session as a thread of its own, beside this one, and this session cannot become it',
+  branch:
+    '$.session.load({ messages }) is not available: Velloc branches into a new session the person opens, and this session cannot become it; rewind it with { id, messages }',
+} as const
+
 /** `{ deny }` for an id this session cannot read: "naming the id". */
 export function agentDeny(agentId: string, why: string): SessionMessagesDeny {
   return { deny: `agent ${agentId}: ${why}` }
@@ -187,6 +229,8 @@ export type SessionUsage = {
   context: SessionContextUsage
   rateLimits: { kind: string; percentUsed: number; resetsAt?: number }[]
   cost?: { usd: number }
+  /** The main conversation's prompt cache, where Velloc knows it (`promptCacheOf`). */
+  promptCache?: SessionPromptCache
 }
 
 /** The event's `e` from `$.session.usage(args?)`. A wrong field is a TypeError naming it. */
@@ -218,15 +262,50 @@ function timeOf(row: StoredRow): number | undefined {
 }
 
 /**
+ * The last assistant row's cache figures and time; `promptTokens` is 0 when a
+ * compaction came after it (the next response tells the new size). Undefined
+ * before the first response that reported usage.
+ */
+export function cacheReadingOf(rows: readonly StoredRow[]): CacheReading | undefined {
+  let rewritten = false
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const row = rows[i]!
+    if (row.type === 'system' && row.subtype === 'compact_boundary') {
+      rewritten = true
+      continue
+    }
+    if (row.type !== 'assistant') continue
+    const message = isRecord(row.message) ? row.message : {}
+    const usage = isRecord(message.usage) ? message.usage : undefined
+    const at = timeOf(row)
+    if (!usage || typeof usage.input_tokens !== 'number' || at === undefined) continue
+    const cacheReadTokens = count(usage.cache_read_input_tokens)
+    const cacheWriteTokens = count(usage.cache_creation_input_tokens)
+    return {
+      at,
+      cacheReadTokens,
+      cacheWriteTokens,
+      promptTokens: rewritten ? 0 : count(usage.input_tokens) + cacheReadTokens + cacheWriteTokens,
+    }
+  }
+  return undefined
+}
+
+/**
  * The status line's figures off the rows: `startedAt`, `context.tokens` / `percent`
  * from the last usage after the last compaction, `rateLimits` always `[]`, `cost`
- * when every response was priced.
+ * when every response was priced, `promptCache` where the format's cache
+ * lifetime `cacheTtl` is known.
  */
 export function sessionUsageOf(input: {
   rows: readonly StoredRow[]
   window: number
   fallbackStartedAt: number
   costUsd?: number
+  /** How long the session's wire format keeps a cache entry. */
+  cacheTtl?: '5m' | '1h'
+  /** The clock `promptCache.isWarm` is read against, in ms. */
+  now?: number
 }): SessionUsage {
   const { rows, window } = input
   let startedAt: number | undefined
@@ -254,17 +333,23 @@ export function sessionUsageOf(input: {
     },
     rateLimits: [],
     ...(input.costUsd !== undefined ? { cost: { usd: input.costUsd } } : {}),
+    ...withPromptCache(input),
   }
+}
+
+function withPromptCache(input: { rows: readonly StoredRow[]; cacheTtl?: '5m' | '1h'; now?: number }): { promptCache?: SessionPromptCache } {
+  const promptCache = promptCacheOf(input.cacheTtl, cacheReadingOf(input.rows), input.now ?? Date.now())
+  return promptCache ? { promptCache } : {}
 }
 
 // ---------------------------------------------------------------------------
 // session.measure — the same figures, pushed after each main-thread turn
 
 /** `UsageUnit` in the declaration. */
-export type UsageUnit = 'context' | 'rateLimits' | 'cost'
+export type UsageUnit = 'context' | 'rateLimits' | 'cost' | 'promptCache'
 
 /** The figures the last raised `session.measure` carried. */
-export type MeasuredFigures = Pick<SessionUsage, 'context' | 'rateLimits' | 'cost'>
+export type MeasuredFigures = Pick<SessionUsage, 'context' | 'rateLimits' | 'cost' | 'promptCache'>
 
 /**
  * "Which units differ from the last measurement raised … never empty; the
@@ -278,6 +363,7 @@ export function measureChangedUnits(previous: MeasuredFigures | undefined, now: 
     if (now.context.tokens !== undefined) changed.push('context')
     if (now.rateLimits.length > 0) changed.push('rateLimits')
     if (now.cost !== undefined) changed.push('cost')
+    if (now.promptCache !== undefined) changed.push('promptCache')
     return changed
   }
   if (now.context.tokens !== previous.context.tokens) changed.push('context')
@@ -285,6 +371,9 @@ export function measureChangedUnits(previous: MeasuredFigures | undefined, now: 
     limits.map(limit => `${limit.kind}:${Math.floor(limit.percentUsed)}`).sort().join(',')
   if (points(now.rateLimits) !== points(previous.rateLimits)) changed.push('rateLimits')
   if (now.cost !== undefined && now.cost.usd > (previous.cost?.usd ?? -1)) changed.push('cost')
+  if (now.promptCache !== undefined && JSON.stringify(now.promptCache) !== JSON.stringify(previous.promptCache)) {
+    changed.push('promptCache')
+  }
   return changed
 }
 
@@ -340,6 +429,8 @@ export type ModConversationHost = {
     args: SessionAppendArgs,
     raise: ModConversationRaise,
   ): Promise<{ message: SessionAppendMessage; uuid: string } | { deny: string }>
+  /** `$.session.load`: the swap, `session.load` raised around it. */
+  load(args: SessionLoadInput, raise: ModConversationRaise): Promise<SessionLoadResult>
 }
 
 export function sessionCompactArgsOf(value: unknown): SessionCompactArgs {

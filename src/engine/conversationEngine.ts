@@ -95,7 +95,7 @@ export class ConversationEngine {
     const next = this.betweenTurns.then(async () => {
       const turnDone = async () => {
         let busy: Promise<void> | undefined
-        while ((busy = this.ledger.submitEnded ?? this.ledger.turnEnded)) await busy
+        while ((busy = this.ledger.submitEnded ?? this.ledger.turnEnded ?? this.ledger.swapEnded)) await busy
       }
       await turnDone()
       if (this.ledger.epoch !== epoch) return

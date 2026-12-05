@@ -3046,6 +3046,7 @@ export const de: Messages = {
   'slash.out.helpModsHeading': 'Plugin-Befehle',
   'slash.out.helpModCommand': '{description} (vom Plugin {plugin})',
   'slash.out.compactSkipped': 'Ein Plugin hat die Verdichtung übersprungen — {reason}. Das Protokoll ist unverändert.',
+  'slash.out.clearSkipped': 'Ein Plugin hat das Leeren übersprungen — {reason}. Die Unterhaltung ist unverändert.',
   'slash.out.compactFailed':
     'Verdichtung fehlgeschlagen — {reason}. Der Verlauf bleibt unverändert.',
   'slash.out.compactBlockedByHook': 'Ein Hook hat die Verdichtung blockiert — {reason}. Der Verlauf bleibt unverändert.',

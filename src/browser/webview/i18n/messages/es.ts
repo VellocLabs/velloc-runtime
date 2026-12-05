@@ -3052,6 +3052,7 @@ export const es: Messages = {
   'slash.out.helpModsHeading': 'Comandos de complementos',
   'slash.out.helpModCommand': '{description} (del complemento {plugin})',
   'slash.out.compactSkipped': 'Un complemento omitió la compactación — {reason}. La transcripción no ha cambiado.',
+  'slash.out.clearSkipped': 'Un complemento omitió el borrado — {reason}. La conversación no ha cambiado.',
   'slash.out.compactFailed':
     'La compactación falló — {reason}. La transcripción no cambió.',
   'slash.out.compactBlockedByHook': 'Un hook bloqueó la compactación — {reason}. La transcripción no cambió.',

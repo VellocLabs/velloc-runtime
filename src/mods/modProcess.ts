@@ -17,6 +17,25 @@ export type ModProcessRunInit = {
   env?: Record<string, string>
   stdin?: string
   timeoutMs?: number
+  /** Taken so a hook above can drop it; core refuses it (`processOptionRefusal`). */
+  terminal?: true
+  /** Taken so a hook above can add it; core refuses it (`processOptionRefusal`). */
+  sandbox?: true
+}
+
+/**
+ * Why core refuses the call's `terminal` or `sandbox` option, or null. Velloc
+ * has no terminal to hand a child and no sandbox to run one in, so either is
+ * refused whoever set it, a hook above included (F-25).
+ */
+export function processOptionRefusal(call: string, init: { terminal?: true; sandbox?: true }): string | null {
+  if (init.terminal === true) {
+    return `${call}: { terminal: true } is not available: Velloc has no terminal to hand to a child; run it without terminal`
+  }
+  if (init.sandbox === true) {
+    return `${call}: { sandbox: true } is not available: Velloc has no sandbox to run a child in; run it without sandbox`
+  }
+  return null
 }
 
 export type ModProcessRunResult = {
@@ -119,6 +138,9 @@ function checkInit(init: unknown, field = '$.process.run: init'): ModProcessRunI
   if (i.timeoutMs !== undefined && (typeof i.timeoutMs !== 'number' || !(i.timeoutMs > 0))) {
     throw new TypeError(`${field}.timeoutMs must be a positive number`)
   }
+  for (const flag of ['terminal', 'sandbox'] as const) {
+    if (i[flag] !== undefined && i[flag] !== true) throw new TypeError(`${field}.${flag} must be true or absent`)
+  }
   if (i.env !== undefined) {
     if (typeof i.env !== 'object' || i.env === null || Array.isArray(i.env)) throw new TypeError(`${field}.env must be an object`)
     for (const [name, value] of Object.entries(i.env)) {
@@ -132,6 +154,8 @@ function checkInit(init: unknown, field = '$.process.run: init'): ModProcessRunI
     ...(i.env !== undefined ? { env: { ...(i.env as Record<string, string>) } } : {}),
     ...(i.stdin !== undefined ? { stdin: i.stdin as string } : {}),
     ...(i.timeoutMs !== undefined ? { timeoutMs: i.timeoutMs as number } : {}),
+    ...(i.terminal === true ? { terminal: true as const } : {}),
+    ...(i.sandbox === true ? { sandbox: true as const } : {}),
   }
 }
 
@@ -301,6 +325,8 @@ export type ModProcessSpawnRequest = {
   cwd?: string
   env?: Record<string, string>
   input?: string
+  /** Taken so a hook above can add it; core refuses it (`processOptionRefusal`). */
+  sandbox?: true
 }
 
 export type ModProcessSpawnChunk = { stream: 'stdout' | 'stderr'; text: string }
@@ -340,11 +366,11 @@ export type HostStreamSpawner = (
 export function processSpawnInput(args: readonly unknown[]): ModProcessSpawnRequest {
   const request = args[0]
   if (typeof request !== 'object' || request === null || Array.isArray(request)) {
-    throw new TypeError('$.process.spawn(request): request must be an object { argv, cwd, env, input }')
+    throw new TypeError('$.process.spawn(request): request must be an object { argv, cwd, env, input, sandbox }')
   }
   const r = request as Record<string, unknown>
   for (const key of Object.keys(r)) {
-    if (!['argv', 'cwd', 'env', 'input'].includes(key)) {
+    if (!['argv', 'cwd', 'env', 'input', 'sandbox'].includes(key)) {
       throw new TypeError(`$.process.spawn(request): request takes no field named "${key}"`)
     }
   }
@@ -354,6 +380,7 @@ export function processSpawnInput(args: readonly unknown[]): ModProcessSpawnRequ
     {
       ...(r.cwd !== undefined ? { cwd: r.cwd } : {}),
       ...(r.env !== undefined ? { env: r.env } : {}),
+      ...(r.sandbox !== undefined ? { sandbox: r.sandbox } : {}),
     },
     '$.process.spawn: request',
   )
@@ -362,6 +389,7 @@ export function processSpawnInput(args: readonly unknown[]): ModProcessSpawnRequ
     ...(init.cwd !== undefined ? { cwd: init.cwd } : {}),
     ...(init.env !== undefined ? { env: init.env } : {}),
     ...(r.input !== undefined ? { input: r.input as string } : {}),
+    ...(init.sandbox === true ? { sandbox: true as const } : {}),
   }
 }
 

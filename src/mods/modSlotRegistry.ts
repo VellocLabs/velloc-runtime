@@ -181,6 +181,14 @@ export type ModSlot = ToolCallMods &
     /** A run of one of the session's agents ended: its report, before its
      *  parent reads it (`agent.report`). */
     agentReport?(e: import('./modAgents').AgentReportInput): Promise<import('./modAgents').AgentReportSettlement>
+    /** The session's conversation rows, for the `session.load` a fork or a
+     *  rewind of it raises; undefined before its engine binds. */
+    conversationRows?(): readonly import('./sessionAppendEvent').StoredRow[] | undefined
+    /** `session.load` around a swap the session itself does not run. */
+    sessionLoad?(
+      input: import('./sessionLoadEvent').SessionLoadInput,
+      core: import('./sessionLoadEvent').SessionLoadCore,
+    ): Promise<import('./sessionLoadEvent').SessionLoadResult>
     /** A stop was asked of one of the session's plugin tasks (`task.stop`). */
     taskStop?(e: import('../browser/worker/PluginTaskCoordinator').PluginTaskStopEvent): void
     /** What the session is doing changed (`session.state`). */
@@ -596,6 +604,12 @@ export function findModSlot(sessionId: string): ToolCallMods | undefined {
 export function modSlotFor(sessionId: string): ModSlot | undefined {
   const owner = slotSessionOf(sessionId)
   return owner === undefined ? undefined : slots.get(owner)
+}
+
+/** The slot `sessionId` owns itself; a child running under an ancestor's
+ *  slot gets undefined, so its own fork or rewind raises nothing there. */
+export function modSlotOwnFor(sessionId: string): ModSlot | undefined {
+  return slots.get(sessionId)
 }
 
 /** Record the tools `sessionId`'s mods registered (none: forget them).

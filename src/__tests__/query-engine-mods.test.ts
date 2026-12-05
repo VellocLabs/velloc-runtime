@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ConversationEngine } from '../engine/conversationEngine'
+import { copiedRows } from '../engine/extensionHosts'
 import type { ModRuntime, PromptSubmitOutcome } from '../mods/ModRuntime'
 import { assembleTurnDependencies } from '../engine/turn/turnDependencies'
 import type { WorkingState, Message } from '../runtime/RuntimeTypes'
@@ -23,7 +24,7 @@ import {
   type TurnStepResult,
 } from '../mods/turnStepEvent'
 import type { StreamHookCall } from '../mods/streamChain'
-import type { SessionUsage } from '../mods/sessionNouns'
+import { SESSION_LOAD_REFUSALS, handledMessageRows, type SessionUsage } from '../mods/sessionNouns'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
 import { buildModTool } from '../mods/modRegisteredTools'
 import { registerDeferrableSkills, shouldHideToolFromModel } from '../toolkit/run/deferredTools'
@@ -79,6 +80,7 @@ type Mods = {
   hasSessionAppendHooks?: ModRuntime['hasSessionAppendHooks']
   sessionAppend?: ModRuntime['sessionAppend']
   sessionCompact?: ModRuntime['sessionCompact']
+  sessionLoad?: ModRuntime['sessionLoad']
   appendNote?: ModRuntime['appendNote']
   hasSessionSendHooks?: ModRuntime['hasSessionSendHooks']
   sessionSend?: ModRuntime['sessionSend']
@@ -2256,5 +2258,155 @@ describe('QueryEngine — a slash command\'s output rows name it (CommandOutput)
     const { engine } = makeEngine(undefined, false, printing('a note'))
     await submit(engine, 'hello there')
     expect(stamps(engine.transcriptRows()).every(stamp => stamp === undefined)).toBe(true)
+  })
+})
+
+describe('QueryEngine — session.load around a clear and a rewind', () => {
+  const raise = { context: { ...ROOT_DISPATCH_CONTEXT, origin: { plugin: 'lab', tier: 'user' as const } } }
+  const clearing: UserInputPipeline = {
+    async processUserInput(params) {
+      const isClear = params.input === '/clear'
+      return {
+        messages: [
+          {
+            type: 'user',
+            uuid: `u-${String(params.input)}`,
+            message: { role: 'user', content: isClear ? 'Conversation cleared' : params.input },
+          } as Message,
+        ],
+        shouldQuery: !isClear,
+        ...(isClear ? { action: 'clear' as const } : {}),
+      }
+    },
+  } as UserInputPipeline
+
+  function loadMods(answer: 'pass' | 'skip', seen: unknown[], ended: string[] = []): Mods {
+    return {
+      ready: Promise.resolve(),
+      promptSubmit: async text => ({ entered: true, text, context: [] }),
+      sessionEnd: async reason => {
+        ended.push(reason)
+      },
+      sessionLoad: async (input, core, _signal, context) => {
+        seen.push({ input, plugin: context?.origin.plugin })
+        return answer === 'skip' ? { skip: 'on hold' } : core()
+      },
+    }
+  }
+
+  it("the person's /clear: a skip keeps the conversation and says why; a pass clears it", async () => {
+    const seen: unknown[] = []
+    const ended: string[] = []
+    const { engine } = makeEngine(loadMods('skip', seen, ended), true, clearing)
+    await submit(engine, 'hello')
+    await submit(engine, '/clear')
+    expect(seen).toEqual([{ input: { messages: [] }, plugin: undefined }])
+    expect(ended).toEqual([])
+    expect(userRows(engine.transcriptRows())[0]).toEqual(['hello', false])
+    expect(JSON.stringify(engine.transcriptRows().at(-1))).toContain('slash.out.clearSkipped')
+
+    const passing = makeEngine(loadMods('pass', []), true, clearing).engine
+    await submit(passing, 'hello')
+    await submit(passing, '/clear')
+    expect(userRows(passing.transcriptRows())).toEqual([['Conversation cleared', false]])
+  })
+
+  it("$.session.load({ messages: [] }) clears between turns with the caller's context and answers { id }", async () => {
+    const seen: unknown[] = []
+    const ended: string[] = []
+    const { engine } = makeEngine(loadMods('pass', seen, ended))
+    let rewritten = 0
+    engine.setConversationRewrittenListener(() => {
+      rewritten += 1
+    })
+    await submit(engine, 'hello')
+    await expect(engine.modConversation.load({ messages: [] }, raise)).resolves.toEqual({ id: 'session-mods' })
+    expect(seen).toEqual([{ input: { messages: [] }, plugin: 'lab' }])
+    expect(ended).toEqual(['clear'])
+    expect(engine.transcriptRows()).toEqual([])
+    expect(rewritten).toBe(1)
+  })
+
+  it('a rewind keeps the first rows as copies and appends the note; a skip leaves the conversation as it was', async () => {
+    const { engine } = makeEngine(loadMods('pass', []))
+    await submit(engine, 'first')
+    await submit(engine, 'second')
+    const rows = await engine.modTranscript.rows()
+    const kept = handledMessageRows(rows).slice(0, 2)
+    const before = rows.length
+    await expect(engine.modConversation.load({ id: 'session-mods', messages: [...kept, { role: 'user', text: 'Plan B.', toolUses: [] }] }, raise)).resolves.toEqual({
+      id: 'session-mods',
+    })
+    const after = engine.transcriptRows()
+    expect(after.length).toBeLessThan(before)
+    expect(userRows(after)).toEqual([
+      ['first', false],
+      [[{ type: 'text', text: 'Plan B.' }], true],
+    ])
+    expect(after[0]!.uuid).not.toBe(rows[0]!.uuid)
+
+    const skipping = makeEngine(loadMods('skip', [])).engine
+    await submit(skipping, 'first')
+    await submit(skipping, 'second')
+    const still = skipping.transcriptRows().length
+    const handles = handledMessageRows(await skipping.modTranscript.rows()).slice(0, 2)
+    await expect(skipping.modConversation.load({ id: 'session-mods', messages: handles }, raise)).resolves.toEqual({ skip: 'on hold' })
+    expect(skipping.transcriptRows().length).toBe(still)
+  })
+
+  it('while a swap runs, another load and a compaction are refused and a submit waits for it', async () => {
+    let open!: () => void
+    const gate = new Promise<void>(resolve => {
+      open = resolve
+    })
+    const mods: Mods = {
+      ready: Promise.resolve(),
+      promptSubmit: async text => ({ entered: true, text, context: [] }),
+      sessionLoad: async (_input, core) => {
+        await gate
+        return core()
+      },
+    }
+    const { engine } = makeEngine(mods)
+    await submit(engine, 'hello')
+    const swapping = engine.modConversation.load({ messages: [] }, raise)
+    await expect(engine.modConversation.load({ messages: [] }, raise)).rejects.toThrow('another swap or a compaction')
+    await expect(engine.modConversation.compact({}, raise)).rejects.toThrow('while $.session.load swaps')
+    const later = submit(engine, 'after')
+    await Promise.resolve()
+    open()
+    await expect(swapping).resolves.toEqual({ id: 'session-mods' })
+    await later
+    expect(userRows(engine.transcriptRows()).map(([text]) => text)).toEqual(['after'])
+  })
+
+  it('a rewind copy points each reference to a copied row at its copy', () => {
+    const rows = [
+      { type: 'assistant', uuid: 'a1', message: { role: 'assistant', content: [] } },
+      { type: 'user', uuid: 'u1', parentUuid: 'a1', sourceToolAssistantUUID: 'a1', note: 'elsewhere' },
+    ] as never
+    const [assistant, user] = copiedRows(rows) as Array<Record<string, unknown>>
+    expect(assistant!.uuid).not.toBe('a1')
+    expect(user!.uuid).not.toBe('u1')
+    expect(user!.sourceToolAssistantUUID).toBe(assistant!.uuid)
+    expect(user!.parentUuid).toBe(assistant!.uuid)
+    expect(user!.note).toBe('elsewhere')
+  })
+
+  it('a resume, a branch, another id and rows it cannot bind are refused with nothing changed', async () => {
+    const seen: unknown[] = []
+    const { engine } = makeEngine(loadMods('pass', seen))
+    await submit(engine, 'hello')
+    const count = engine.transcriptRows().length
+    await expect(engine.modConversation.load({ id: 'saved' }, raise)).rejects.toThrow(SESSION_LOAD_REFUSALS.resume)
+    await expect(engine.modConversation.load({ messages: [{ role: 'user', text: 'x', toolUses: [] }] }, raise)).rejects.toThrow(
+      SESSION_LOAD_REFUSALS.branch,
+    )
+    await expect(engine.modConversation.load({ id: 'other', messages: [] }, raise)).rejects.toThrow('a rewind names the running session')
+    await expect(engine.modConversation.load({ id: 'session-mods', messages: [{ role: 'user', handle: 'h9:nope', text: '', toolUses: [] }] }, raise)).rejects.toThrow(
+      /past the end of the conversation|hand the first rows back/,
+    )
+    expect(seen).toEqual([])
+    expect(engine.transcriptRows().length).toBe(count)
   })
 })

@@ -2931,6 +2931,7 @@ export const zh: Messages = {
   'slash.out.helpModsHeading': '插件命令',
   'slash.out.helpModCommand': '{description}（来自插件 {plugin}）',
   'slash.out.compactSkipped': '插件跳过了压缩 — {reason}。对话记录未发生变化。',
+  'slash.out.clearSkipped': '插件跳过了清空 — {reason}。对话未发生变化。',
   'slash.out.compactFailed': '压缩失败 — {reason}。对话记录未发生变化。',
   'slash.out.compactBlockedByHook': '压缩被 hook 阻止 — {reason}。对话记录未发生变化。',
   'slash.out.compactBlockedByHookNoReason': '压缩被 hook 阻止。对话记录未发生变化。',

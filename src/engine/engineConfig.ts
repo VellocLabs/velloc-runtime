@@ -78,6 +78,7 @@ export type EngineExtensions = Pick<TurnExtensions, 'ready' | 'promptSubmit'> &
       | 'sessionAppend'
       | 'appendNote'
       | 'sessionCompact'
+      | 'sessionLoad'
       | 'hasSessionReceiveHooks'
       | 'sessionReceive'
       | 'hasPromptMentionHooks'

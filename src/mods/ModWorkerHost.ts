@@ -646,6 +646,25 @@ export function installModWorkerHost(
       },
     })
   }
+  /** `$.session`: `waitUntil(work, options)` keeps `work` here (a promise
+   *  cannot cross) and answers nothing; a refusal is reported, never thrown.
+   *  Every other method is a plain call. */
+  const makeSession = (invocation: Invocation | undefined): unknown =>
+    new Proxy(Object.freeze({}), {
+      get: (_target, method) => {
+        if (typeof method !== 'string' || method === 'then') return undefined
+        if (method === 'waitUntil') {
+          return (work: unknown, options?: unknown): void => {
+            if (work === null || typeof (work as { then?: unknown } | undefined)?.then !== 'function') {
+              throw new TypeError('$.session.waitUntil(work, options): work must be a promise')
+            }
+            void Promise.resolve(work).catch(() => undefined)
+            void callRuntime(invocation, 'session', 'waitUntil', options === undefined ? [] : [options]).catch(() => undefined)
+          }
+        }
+        return (...args: unknown[]) => callRuntime(invocation, 'session', method, args)
+      },
+    })
 
   /** `$.agent`: `wait(agentId, { signal })` keeps `signal` here: it
    *  abandons the wait, never the subagent; `call(args, { signal })` cuts
@@ -758,6 +777,8 @@ export function installModWorkerHost(
                     ? makeAudio(invocation)
                   : noun === 'process'
                     ? makeProcess(invocation)
+                  : noun === 'session'
+                    ? makeSession(invocation)
                   : noun === 'script'
                     ? makeScript(invocation)
                   : noun === 'agent'

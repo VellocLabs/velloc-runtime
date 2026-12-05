@@ -173,6 +173,20 @@ export const SEAM_EVENTS: readonly SeamEvent[] = Object.freeze([
     core: 'the summarizer',
   },
   {
+    event: 'session.load',
+    member: 'sessionLoad',
+    input: '{id?, messages?}: {messages: []} a clear, {id, messages} a rewind, {messages} a fork',
+    output: 'SessionLoadResult: {id} | {skip}',
+    mode: 'around',
+    kind: 'decision',
+    raisedIn: [
+      { file: 'engine/builtinCommands.ts', step: 'L1.11 /clear' },
+      { file: 'engine/extensionHosts.ts', step: '$.session.load' },
+      { file: 'browser/worker/SessionListMutations.ts', step: 'a fork or a rewind of the session' },
+    ],
+    core: 'clear the transcript, keep its first rows, or copy them into a new session',
+  },
+  {
     event: 'prompt.section',
     member: 'promptSections',
     input: 'PromptComposeSection[]',

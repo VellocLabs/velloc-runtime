@@ -124,6 +124,9 @@ export interface DriverResponseDecoder {
 export interface ProviderDriver {
   /** Stable id referenced by provider configuration (`wireDriver`). */
   readonly id: string
+  /** How long a prompt-cache entry this format's requests mark lives after a
+   *  request; absent when Velloc does not know the format's cache (F-25). */
+  readonly promptCacheTtl?: '5m' | '1h'
   /**
    * How this format authenticates, as `{{secret:NAME}}` templates — the
    * headers / query parameters `buildRequest` puts on every call. A request
