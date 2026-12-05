@@ -796,6 +796,7 @@ async function settlePermissionAsk(
 /** An error tool_result for a refused call. */
 export function refusalUpdate(run: AdmittedRun, content: string): DeferredMessageUpdate {
   return {
+    refused: content,
     message: toolOutcomeMessage({
       content,
       callRef: run.block.toolCallId,

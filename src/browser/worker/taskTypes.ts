@@ -170,6 +170,9 @@ export type SuperShellDeliveryResult = {
  * can read its result after the live run is reaped and `AgentResume` can
  * re-launch it.
  */
+/** What became of a run's report once the session's hooks were asked. */
+export type SubAgentReportSettlement = { text: string } | { consumed: string }
+
 export type FinishedSubAgentRecord = {
   type: 'local_agent'
   /** Public task id with its kind prefix (`a…`) — see SubAgentRunState.taskId. */
@@ -180,7 +183,10 @@ export type FinishedSubAgentRecord = {
   description: string
   agentType?: string
   status: 'success' | 'error' | 'stopped'
+  /** The report its parent reads: the run's own, or a hook's rewrite of it. */
   summary: string
+  /** A hook took the report, with this reason: the parent is not told. */
+  reportConsumed?: string
   /** Read-only transcript projected from the live `run.messages` at finalize/
    *  stop. `subAgentRuns` is deleted on terminal transition, so without
    *  capturing it here the detail view went BLANK the moment a sub-agent
@@ -224,7 +230,7 @@ export type FinishedSubAgentRecord = {
 /** Hard cap on background sub-agent nesting (a sub-agent spawning a sub-agent,
  *  …). Prevents a runaway tree of worker sessions; the fuller depth/abort
  *  treatment is a later milestone. */
-export const MAX_SUBAGENT_DEPTH = 3
+export { MAX_SUBAGENT_DEPTH } from '../../team/subAgentController'
 
 /** Cap on retained finished sub-agent records (FIFO eviction). Bounds memory
  *  across a long session; `TaskOutput`/`AgentResume` on an evicted id degrade

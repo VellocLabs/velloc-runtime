@@ -389,6 +389,8 @@ export async function buildSlotModRuntime(
         viewTarget: agentId => slot.engineForMods?.modAgents.viewTarget?.(agentId),
         spawn: (args, raise) => slot.modEngine('$.agent').modAgents.spawn(args, raise),
         wait: (agentId, options) => slot.modEngine('$.agent').modAgents.wait(agentId, options),
+        call: (args, raise) => slot.modEngine('$.agent').modAgents.call(args, raise),
+        limits: () => slot.modEngine('$.agent').modAgents.limits(),
       },
       // `$.task`: the session's plugin tasks, kept by the session manager.
       tasks: pluginTasksForSession(slot.resolvedSessionId),

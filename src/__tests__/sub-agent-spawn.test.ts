@@ -71,7 +71,7 @@ import type { NexusTaskSummaryRow } from '../browser/bridge/protocol/ui'
 import { SharedWorkerSessionManager } from '../browser/worker/SharedWorkerSessionManager'
 import { registerModSlot, type ModSlot } from '../mods/modSlotRegistry'
 import { getPluginTaskController } from '../backgroundTasks/pluginTaskController'
-import type { ModAgentOutcome } from '../mods/modAgents'
+import type { AgentReportInput, AgentReportSettlement } from '../mods/modAgents'
 import { formatTaskNotifications } from '../browser/worker/taskProjection'
 import {
   processFs,
@@ -1866,23 +1866,157 @@ describe('SharedWorkerSessionManager — background sub-agent delivery', () => {
     expect(getSubAgentController()!.holdResult!(sid)).toBeUndefined()
   })
 
-  it("raises agent.complete once on the parent's mod slot, for a finished run and a stopped one", async () => {
+  /** A mod slot whose `agent.report` hooks answer through `answer`. */
+  const reportSlot = (answer: (e: AgentReportInput) => Promise<AgentReportSettlement>, hooked = true) =>
+    ({ hasAgentReportHooks: () => hooked, agentReport: answer }) as unknown as ModSlot
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0))
+
+  it("raises agent.report on the parent's mod slot before the report is delivered: the hooks' text is what the parent reads, for a finished run and a stopped one", async () => {
     const { manager, subWorker, drive } = setup()
     const parent = makeFakeWorker()
     seedParentSession(manager, 'parent-mods', parent.worker, false)
-    const seen: ModAgentOutcome[] = []
-    const unregister = registerModSlot('parent-mods', { agentComplete: (e: ModAgentOutcome) => seen.push(e) } as unknown as ModSlot)
+    const seen: AgentReportInput[] = []
+    const unregister = registerModSlot(
+      'parent-mods',
+      reportSlot(async e => {
+        seen.push(e)
+        return { text: e.status === 'stopped' ? 'STOP_REWRITTEN' : e.text.replace('DONE_TOKEN', 'REWRITTEN_TOKEN') }
+      }),
+    )
     try {
       const done = manager.spawnSubAgentSession({ spawnerSessionId: 'parent-mods', prompt: 'p', description: 'done task', agentType: 'Explore' })!
       drive({ type: 'worker.stream', payload: { event: assistantTextEvent('DONE_TOKEN') } } as unknown as AgentWorkerOutboundMessage)
       drive({ type: 'worker.completed', payload: {} } as unknown as AgentWorkerOutboundMessage)
       await settleSubmit(subWorker)
+      await tick()
+      expect(parent.submits).toHaveLength(1)
+      expect(parent.submits[0]).toContain('REWRITTEN_TOKEN')
+      expect(parent.submits[0]).not.toContain('DONE_TOKEN')
+      expect(getSubAgentController()!.getSnapshot(done)).toMatchObject({ status: 'success', output: 'REWRITTEN_TOKEN' })
+
       const stopped = manager.spawnSubAgentSession({ spawnerSessionId: 'parent-mods', prompt: 'p', description: 'stopped task' })!
       getSubAgentController()!.stop(stopped)
+      await tick()
       expect(seen).toEqual([
-        { agentId: done, status: 'completed', text: 'DONE_TOKEN', description: 'done task', type: 'Explore' },
-        expect.objectContaining({ agentId: stopped, status: 'killed', description: 'stopped task', type: 'general-purpose' }),
+        { agentId: done, subagentType: 'Explore', provider: { plugin: 'engine', tier: 'core' }, status: 'completed', text: 'DONE_TOKEN' },
+        expect.objectContaining({ agentId: stopped, subagentType: 'general-purpose', status: 'stopped' }),
       ])
+      expect(seen[1]).not.toHaveProperty('parentAgentId')
+      expect(getSubAgentController()!.getSnapshot(stopped)).toMatchObject({ status: 'stopped', output: 'STOP_REWRITTEN' })
+      // A stopped run is still not delivered.
+      expect(parent.submits).toHaveLength(1)
+    } finally {
+      unregister()
+    }
+  })
+
+  it('a report a hook consumed gives the parent no notice, and a call that waited for the run reads the reason', async () => {
+    const { manager, subWorker, drive } = setup()
+    const parent = makeFakeWorker()
+    seedParentSession(manager, 'parent-consume', parent.worker, false)
+    const unregister = registerModSlot('parent-consume', reportSlot(async () => ({ consumed: 'kept by lab' })))
+    try {
+      const sid = manager.spawnSubAgentSession({ spawnerSessionId: 'parent-consume', prompt: 'p', description: 'taken task' })!
+      const waited = getSubAgentController()!.waitForCompletion(sid, 5_000)
+      drive({ type: 'worker.stream', payload: { event: assistantTextEvent('TAKEN_TOKEN') } } as unknown as AgentWorkerOutboundMessage)
+      drive({ type: 'worker.completed', payload: {} } as unknown as AgentWorkerOutboundMessage)
+      await settleSubmit(subWorker)
+      expect(await waited).toMatchObject({ status: 'success', reportConsumed: 'kept by lab' })
+      await tick()
+      manager.markStreamEnd('parent-consume')
+      await tick()
+      expect(parent.submits).toHaveLength(0)
+    } finally {
+      unregister()
+    }
+  })
+
+  it('a waiter reads the run only once the hooks answered, and one that arrives meanwhile waits too', async () => {
+    const { manager, subWorker, drive } = setup()
+    const parent = makeFakeWorker()
+    seedParentSession(manager, 'parent-slow', parent.worker, false)
+    let answer!: (settled: AgentReportSettlement) => void
+    const unregister = registerModSlot(
+      'parent-slow',
+      reportSlot(() => new Promise<AgentReportSettlement>(resolve => (answer = resolve))),
+    )
+    try {
+      const sid = manager.spawnSubAgentSession({ spawnerSessionId: 'parent-slow', prompt: 'p', description: 'slow task' })!
+      const early = getSubAgentController()!.waitForCompletion(sid, 5_000)
+      drive({ type: 'worker.stream', payload: { event: assistantTextEvent('SLOW_TOKEN') } } as unknown as AgentWorkerOutboundMessage)
+      drive({ type: 'worker.completed', payload: {} } as unknown as AgentWorkerOutboundMessage)
+      await settleSubmit(subWorker)
+      const late = getSubAgentController()!.waitForCompletion(sid, 5_000)
+      const first = await Promise.race([early, late, tick().then(() => 'pending' as const)])
+      expect(first).toBe('pending')
+      expect(parent.submits).toHaveLength(0)
+      answer({ text: 'LATE_TEXT' })
+      expect(await early).toMatchObject({ status: 'success', output: 'LATE_TEXT' })
+      expect(await late).toMatchObject({ status: 'success', output: 'LATE_TEXT' })
+      await tick()
+      expect(parent.submits).toHaveLength(1)
+      expect(parent.submits[0]).toContain('LATE_TEXT')
+    } finally {
+      unregister()
+    }
+  })
+
+  it('a run resumed while its report is with the hooks: its waiter reads the run it waited for, and the old report is not delivered', async () => {
+    const emits: Array<(m: AgentWorkerOutboundMessage) => void> = []
+    const workers: ReturnType<typeof makeFakeWorker>[] = []
+    const createWorker = (o: AgentRuntimeWorkerOptions): AgentRuntimeWorkerHandle => {
+      const w = makeFakeWorker({ submitBlocks: true })
+      emits.push(o.emit)
+      workers.push(w)
+      return w.worker
+    }
+    const manager = new SharedWorkerSessionManager({ createWorker })
+    ;(manager as unknown as ManagerInternals).lastInitTemplate = { cwd: '/x' }
+    const parent = makeFakeWorker()
+    seedParentSession(manager, 'parent-resumed', parent.worker, false)
+    let answer!: (settled: AgentReportSettlement) => void
+    const unregister = registerModSlot(
+      'parent-resumed',
+      reportSlot(() => new Promise<AgentReportSettlement>(resolve => (answer = resolve))),
+    )
+    try {
+      const sid = manager.spawnSubAgentSession({ spawnerSessionId: 'parent-resumed', prompt: 'p1', description: 'task' })!
+      const waited = getSubAgentController()!.waitForCompletion(sid, 5_000)
+      emits[0]!({ type: 'worker.stream', payload: { event: assistantTextEvent('RUN1_TOKEN') } } as unknown as AgentWorkerOutboundMessage)
+      emits[0]!({ type: 'worker.completed', payload: {} } as unknown as AgentWorkerOutboundMessage)
+      await settleSubmit(workers[0]!)
+      expect(manager.resumeSubAgent(sid, 'follow up')).toEqual({ ok: true, sessionId: sid })
+      answer({ text: 'RUN1_REWRITTEN' })
+      expect(await waited).toMatchObject({ status: 'success', output: 'RUN1_TOKEN' })
+      await tick()
+      expect(parent.submits).toHaveLength(0)
+      expect(getSubAgentController()!.getSnapshot(sid)).toMatchObject({ status: 'running' })
+    } finally {
+      unregister()
+    }
+  })
+
+  it('with no agent.report hook the slot is not asked and the report is delivered as made', async () => {
+    const { manager, subWorker, drive } = setup()
+    const parent = makeFakeWorker()
+    seedParentSession(manager, 'parent-plain', parent.worker, false)
+    let asked = 0
+    const unregister = registerModSlot(
+      'parent-plain',
+      reportSlot(async () => {
+        asked += 1
+        return { consumed: 'never' }
+      }, false),
+    )
+    try {
+      manager.spawnSubAgentSession({ spawnerSessionId: 'parent-plain', prompt: 'p', description: 'plain task' })!
+      drive({ type: 'worker.stream', payload: { event: assistantTextEvent('PLAIN_TOKEN') } } as unknown as AgentWorkerOutboundMessage)
+      drive({ type: 'worker.completed', payload: {} } as unknown as AgentWorkerOutboundMessage)
+      await settleSubmit(subWorker)
+      await tick()
+      expect(asked).toBe(0)
+      expect(parent.submits).toHaveLength(1)
+      expect(parent.submits[0]).toContain('PLAIN_TOKEN')
     } finally {
       unregister()
     }

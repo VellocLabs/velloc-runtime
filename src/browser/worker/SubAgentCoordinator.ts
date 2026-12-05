@@ -41,11 +41,13 @@ import {
   type FinishedSubAgentRecord,
   type OwnerRuntimeGlobals,
   type NexusTaskDeliveryResult,
+  type SubAgentReportSettlement,
 } from './taskTypes'
 import {
   subAgentRunStats,
   extractFinalAssistantText,
   isSubAgentSessionId,
+  finishedRecordToSnapshot,
   projectSubAgentTranscript,
   resolveTaskOrigin,
   type TaskOriginLink,
@@ -166,9 +168,16 @@ export interface SubAgentHost {
     sessionId: string,
     json: string,
   ): void
-  /** A sub-agent reached its terminal record (finished or stopped). Called
-   *  once per run, after its waiters were resolved. Optional. */
-  subAgentFinished?(record: FinishedSubAgentRecord): void
+  /**
+   * A run reached its terminal record (finished, failed or stopped): ask the
+   * owning session's hooks about its report. `parentAgentId` is the public id
+   * of the sub-agent that launched it, absent for a session's own. Undefined
+   * when nothing is to be asked; the promise never rejects. Optional.
+   */
+  reportSubAgent?(
+    record: FinishedSubAgentRecord,
+    parentAgentId: string | undefined,
+  ): Promise<SubAgentReportSettlement> | undefined
   /** The file changes of a sub-agent owned by `ownerSessionId` changed. */
   agentChangesChanged?(ownerSessionId: string): void
   /** Running background shells the session owns. Absent = none are tracked. */
@@ -202,6 +211,9 @@ function installRuntimeGlobals(globals: OwnerRuntimeGlobals | undefined): void {
 
 export class SubAgentCoordinator {
   private readonly waiters = new Map<string, WaiterResolver[]>()
+  /** Terminal records whose report is still with the hooks, by native id:
+   *  waiters and the parent read the record once it settled. */
+  private readonly reportsSettling = new Map<string, { settled: Promise<void>; after: Array<() => void> }>()
   /** Live runs a waiter holds the result of (`holdResult`), by native id. */
   private readonly holds = new Map<
     string,
@@ -324,10 +336,10 @@ export class SubAgentCoordinator {
   ): Promise<SubAgentSnapshot | null> {
     const initial = this.host.getSnapshot(sessionId)
     if (!initial) return Promise.resolve(null)
-    if (initial.status !== 'running') return Promise.resolve(initial)
+    if (initial.status !== 'running') return this.onceReported(sessionId)
     if (signal?.aborted) {
       this.host.stop(sessionId)
-      return Promise.resolve(this.host.getSnapshot(sessionId))
+      return this.onceReported(sessionId)
     }
     return new Promise((resolve) => {
       let settled = false
@@ -339,14 +351,32 @@ export class SubAgentCoordinator {
         this.removeWaiter(sessionId, finish)
         resolve(snap)
       }
+      // A record whose report is with the hooks resolves the parked waiter
+      // when it settles.
+      const finishNow = (): void => {
+        if (!this.reportsSettling.has(sessionId)) finish(this.host.getSnapshot(sessionId))
+      }
       const onAbort = (): void => {
         this.host.stop(sessionId)
-        finish(this.host.getSnapshot(sessionId))
+        finishNow()
       }
       signal?.addEventListener('abort', onAbort, { once: true })
       this.addWaiter(sessionId, finish)
-      const timer = setTimeout(() => finish(this.host.getSnapshot(sessionId)), timeoutMs)
+      const timer = setTimeout(finishNow, timeoutMs)
     })
+  }
+
+  /** Settles when the hooks answered about the ended run's report; undefined
+   *  when none is being asked. */
+  reportSettled(sessionId: string): Promise<void> | undefined {
+    return this.reportsSettling.get(sessionId)?.settled
+  }
+
+  /** The snapshot of a run that ended, read once its report settled. */
+  private onceReported(sessionId: string): Promise<SubAgentSnapshot | null> {
+    const settling = this.reportsSettling.get(sessionId)
+    if (!settling) return Promise.resolve(this.host.getSnapshot(sessionId))
+    return settling.settled.then(() => this.host.getSnapshot(sessionId))
   }
 
   // --- Spawn / resume lifecycle ---
@@ -903,7 +933,7 @@ export class SubAgentCoordinator {
     // re-register. Worker dispose is async; the instance guard drops
     // any late events from the old worker.
     this.host.reapSessionEntry(sessionId)
-    this.recordFinishedSubAgent({
+    const record: FinishedSubAgentRecord = {
       type: 'local_agent',
       taskId: state.taskId,
       sessionId,
@@ -933,7 +963,8 @@ export class SubAgentCoordinator {
       routineOriginId: state.routineOriginId,
       ...(state.workDir ? { workDir: state.workDir } : {}),
       ...(state.changes ? { changes: state.changes } : {}),
-    })
+    }
+    this.recordFinishedSubAgent(record)
     // Worktree cleanup (G7): remove the sub-agent's worktree if it has no
     // changes (the closure, built by SpawnAgentTool with a git-capable context,
     // decides). Best-effort, fire-and-forget.
@@ -941,7 +972,11 @@ export class SubAgentCoordinator {
     // A stopped run is not delivered to the parent (the model invoked TaskStop,
     // so it already knows); success/error deliver as before.
     const deliver = opts.deliver ?? status !== 'stopped'
-    if (deliver) {
+    if (!deliver) return
+    // Once the report settled: one a hook took is delivered to nobody, and
+    // one whose run was resumed meanwhile is the new run's to make.
+    this.afterReport(sessionId, () => {
+      if (record.reportConsumed !== undefined || this.registry.getFinished(sessionId) !== record) return
       const result: NexusTaskDeliveryResult = {
         type: 'local_agent',
         // Carry the PUBLIC `a…` taskId so the delivery turn (and the dedup + the
@@ -952,7 +987,7 @@ export class SubAgentCoordinator {
         description: state.description,
         agentType: state.agentType,
         status: status === 'error' ? 'error' : 'success',
-        summary,
+        summary: record.summary,
         ...(state.reports ? { report: state.reports + 1 } : {}),
       }
       // A held result waits for its waiter: delivered only if no waiter
@@ -960,7 +995,14 @@ export class SubAgentCoordinator {
       const hold = this.holds.get(sessionId)
       if (hold) hold.withheld = { spawnerSessionId: state.spawnerSessionId, result }
       else this.host.deliverTaskResult(state.spawnerSessionId, result)
-    }
+    })
+  }
+
+  /** Run `work` now, or once the record's report settled, after its waiters. */
+  private afterReport(sessionId: string, work: () => void): void {
+    const settling = this.reportsSettling.get(sessionId)
+    if (settling) settling.after.push(work)
+    else work()
   }
 
   /**
@@ -1145,9 +1187,42 @@ export class SubAgentCoordinator {
     // A terminal transition (running → success/error/stopped) changes the
     // bar's rows; push it (UI-F1). Single point for both finalize and stop.
     this.host.scheduleSummary()
-    this.resolveWaiters(record.sessionId)
-    this.host.subAgentFinished?.(record)
     if (record.changes?.length) this.notifyChanges(record.spawnerSessionId)
+    const asked = this.host.reportSubAgent?.(record, this.agentTask(record.spawnerSessionId)?.taskId)
+    if (!asked) {
+      this.resolveWaiters(record.sessionId)
+      return
+    }
+    // This run's waiters, taken now: a resume meanwhile parks its own.
+    const waiting = this.waiters.get(record.sessionId) ?? []
+    this.waiters.delete(record.sessionId)
+    const settling = { settled: Promise.resolve(), after: [] as Array<() => void> }
+    settling.settled = asked
+      .catch((): SubAgentReportSettlement => ({ text: record.summary }))
+      .then(settlement => {
+        if (this.reportsSettling.get(record.sessionId) === settling) this.reportsSettling.delete(record.sessionId)
+        // A run resumed meanwhile makes its own report: this one is dropped,
+        // and its waiters read the run they waited for.
+        const current = this.registry.getFinished(record.sessionId) === record
+        if (current) this.applyReport(record, settlement)
+        const snap = current ? this.host.getSnapshot(record.sessionId) : finishedRecordToSnapshot(record)
+        for (const resolve of waiting) resolve(snap)
+        if (current) for (const work of settling.after) work()
+      })
+    this.reportsSettling.set(record.sessionId, settling)
+  }
+
+  /** Write what the hooks made of a report into its record. */
+  private applyReport(record: FinishedSubAgentRecord, settlement: SubAgentReportSettlement): void {
+    if ('consumed' in settlement) record.reportConsumed = settlement.consumed
+    else if (settlement.text !== record.summary) record.summary = settlement.text
+    else return
+    this.host.persistSubAgentTaskFile(
+      record.spawnerSessionId,
+      record.sessionId,
+      JSON.stringify(taskFileFromFinishedRecord(record)),
+    )
+    this.host.scheduleSummary()
   }
 
   // --- File changes rolled up to the owning session (F-2) ---

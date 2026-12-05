@@ -235,6 +235,7 @@ export function finishedRecordToSnapshot(rec: FinishedSubAgentRecord): SubAgentS
     agentType: rec.agentType,
     output: rec.summary,
     startedAt: rec.startedAt,
+    ...(rec.reportConsumed !== undefined ? { reportConsumed: rec.reportConsumed } : {}),
   }
 }
 

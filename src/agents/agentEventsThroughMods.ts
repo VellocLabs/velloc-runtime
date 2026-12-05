@@ -25,15 +25,18 @@ export function describeAgentForOffer(agent: AgentProfile): AgentOfferInput {
   }
 }
 
-/** Whether the model is offered `agent` — true without a holder or a hook. */
+/** Whether the model is offered `agent` — true without a holder or a hook.
+ *  `resumedAgentId`: the offer is for resuming that agent of the type. */
 export async function agentOfferedThroughMods(
   mods: Partial<AgentEventMods> | undefined,
   agent: AgentProfile,
   signal?: AbortSignal,
+  resumedAgentId?: string,
 ): Promise<boolean> {
   if (!mods?.agentOffer || mods.hasAgentOfferHooks?.() === false) return true
   try {
-    return await mods.agentOffer(describeAgentForOffer(agent), signal)
+    const offer = describeAgentForOffer(agent)
+    return await mods.agentOffer(resumedAgentId !== undefined ? { ...offer, agentId: resumedAgentId } : offer, signal)
   } catch {
     return true
   }

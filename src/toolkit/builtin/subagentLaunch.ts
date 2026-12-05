@@ -694,7 +694,9 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
         )
         if (snap && snap.status !== 'running') {
           controller.acknowledgeResult?.(sessionId)
-          return { data: `(task id ${sessionId})\n\n${snap.output || '(no output)'}${modelNoteSuffix}` }
+          // A report a hook took answers its reason in the report's place.
+          const report = snap.reportConsumed ?? snap.output
+          return { data: `(task id ${sessionId})\n\n${report || '(no output)'}${modelNoteSuffix}` }
         }
       }
     }

@@ -7,7 +7,7 @@
 import type { ContentBlockParam, Message, InstructionText } from '../runtime/RuntimeTypes'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import type { ModToolHost, ToolCallMods } from '../mods/toolCallEvent'
-import { callToolForMod, checkToolForMod, listToolsForMods } from '../toolkit/run/executeToolCall'
+import { callToolAsAgent, callToolForMod, checkToolForMod, listToolsForMods } from '../toolkit/run/executeToolCall'
 import { createGeneratedUserMessage, makeNoticeRow } from '../messages/messageFactories'
 import { contextWindowOf, getFastModelForProvider, getTierModelForProvider } from './contextWindow'
 import { tierFromEffort } from '../config/nexusModelConfig/providers/shared/listing'
@@ -18,6 +18,8 @@ import { modToolsInScope } from '../mcp/sessionMcpScope'
 import { mcpServerSkillName } from '../mcp/toolAdapter'
 import { registerExtensionToolUnits } from '../toolkit/run/deferredTools'
 import {
+  AGENT_CALL_CUT,
+  MOD_AGENT_CONCURRENT_LIMIT,
   ModRegisteredAgents,
   agentInfosOf,
   agentOutcomeOf,
@@ -27,7 +29,10 @@ import {
   isModRegisteredAgent,
   type ModAgentHost,
 } from '../mods/modAgents'
-import { getSubAgentController } from '../team/subAgentController'
+import { agentCallRunnerUnder } from '../mods/modSlotRegistry'
+import { MAX_SUBAGENT_DEPTH, getSubAgentController } from '../team/subAgentController'
+import { getSubAgentSpawner } from '../team/subAgentSpawner'
+import { isInternalUser } from '../utils/internalUser'
 import {
   agentDeny,
   appendRefusal,
@@ -115,6 +120,31 @@ function toolHost({ ledger, modTools }: HostParts): ModToolHost {
         return await callToolForMod({
           input,
           mods: mods as ToolCallMods,
+          context: raise.context,
+          canUseTool: config.decidePermission,
+          callContext: context,
+          deps: config.queryRuntimeDeps ?? assembleTurnDependencies(config.runtimeConfig),
+        })
+      } finally {
+        dispose()
+      }
+    },
+    callAsAgent: async (args, raise) => {
+      const mods = config.mods
+      if (!mods?.toolCall || !mods.hasToolCallHooks) {
+        return { deny: 'this agent has no mod runtime to make the call through' }
+      }
+      const { controller, dispose } = linkedToScope(ledger, raise.signal)
+      try {
+        const context = ledger.callContext(undefined, controller)
+        const confirm = context.requestToolUseConfirm
+        const asksPerson = mods.whileAskingPerson?.bind(mods)
+        if (confirm && asksPerson) context.requestToolUseConfirm = (item, options) => asksPerson(() => confirm(item, options))
+        return await callToolAsAgent({
+          tool: args.tool,
+          input: args.input,
+          mods: mods as ToolCallMods,
+          ...(mods.agentId ? { agentId: mods.agentId } : {}),
           context: raise.context,
           canUseTool: config.decidePermission,
           callContext: context,
@@ -279,6 +309,11 @@ function agentHost({ ledger }: HostParts, registeredAgents: ModRegisteredAgents,
     // A spawn is the plugin's own Agent tool call, in the background: it
     // resolves once the subagent started.
     spawn: async (args, raise) => {
+      const running = agentRowsOf(getSubAgentController()?.list(ledger.sessionId()) ?? [])
+        .filter(entry => entry.status === 'running').length
+      if (running >= MOD_AGENT_CONCURRENT_LIMIT) {
+        return { deny: `${running} agents are running, the most a plugin's spawn may join (${MOD_AGENT_CONCURRENT_LIMIT})` }
+      }
       let agentId: string | undefined
       const answer = (await tools.call(agentToolInputOf(args), raise, {
         onSubAgentLaunched: taskId => {
@@ -318,12 +353,37 @@ function agentHost({ ledger }: HostParts, registeredAgents: ModRegisteredAgents,
             text: snapshot.output,
             description: snapshot.description,
             ...(snapshot.agentType !== undefined ? { agentType: snapshot.agentType } : {}),
+            ...(snapshot.reportConsumed !== undefined ? { consumed: snapshot.reportConsumed } : {}),
           })
         }
       } finally {
         release?.(consumed)
       }
     },
+    // Security: the id is matched exactly against this session's own agents,
+    // and the call runs in the named agent's loop, under its tools and checks.
+    call: async (args, raise) => {
+      if (raise.signal?.aborted) return { deny: AGENT_CALL_CUT }
+      const ask = { tool: args.tool, input: args.input }
+      if (args.agentId === undefined) {
+        return tools.callAsAgent
+          ? tools.callAsAgent(ask, raise)
+          : { deny: 'this session makes no tool call for a plugin' }
+      }
+      const row = agentRowsOf(getSubAgentController()?.list(ledger.sessionId()) ?? [])
+        .find(entry => entry.sessionId === args.agentId || entry.loopId === args.agentId)
+      if (!row) return { deny: `${args.agentId} is not one of this session's agents` }
+      const runner = row.status === 'running' && row.loopId !== undefined
+        ? agentCallRunnerUnder(ledger.sessionId(), row.loopId)
+        : undefined
+      if (!runner) return { deny: `${args.agentId} is not running: a call is made as a running agent only` }
+      return runner(ask, raise)
+    },
+    limits: () => ({
+      concurrent: MOD_AGENT_CONCURRENT_LIMIT,
+      depth: isInternalUser() ? MAX_SUBAGENT_DEPTH : 1,
+      isBackgroundEnabled: getSubAgentSpawner() !== null,
+    }),
   }
 }
 

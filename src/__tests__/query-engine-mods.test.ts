@@ -41,6 +41,9 @@ import { MSG_TYPE_ASSISTANT, ROLE_ASSISTANT } from '../runtime/VercelModelConsta
 import { contextWindowOf } from '../engine/contextWindow'
 import { setTeamMessenger, type TeamMessenger } from '../team/teamMessenger'
 import { setSubAgentController, type SubAgentController } from '../team/subAgentController'
+import { setSubAgentSpawner } from '../team/subAgentSpawner'
+import { setInternalUser } from '../utils/internalUser'
+import { linkModChild, registerAgentCallRunner, registerModSlot, type ModSlot } from '../mods/modSlotRegistry'
 import { installBuiltinCatalogFigures } from './_helpers/builtinCatalogFigures'
 import { resetCatalogFigures } from '../config/nexusModelConfig/catalogFigures'
 
@@ -1638,6 +1641,199 @@ describe('$.agent through the engine', () => {
     try {
       await expect(engine.modAgents.wait!('a1', {})).rejects.toMatchObject({ name: 'NotFoundError' })
     } finally {
+      setSubAgentController(null)
+    }
+  })
+
+  it('$.agent.wait: a stopped run answers `stopped`, and a report a hook took answers its reason with no text', async () => {
+    const { engine } = makeEngine(passThrough())
+    const run = oneSubagent(engine.boundSessionId())
+    try {
+      const waiting = engine.modAgents.wait!('a1', {})
+      await new Promise(resolve => setTimeout(resolve, 0))
+      run.finish('stopped')
+      expect(await waiting).toEqual({ agentId: 'a1', status: 'stopped', text: 'found 3', description: 'scan', type: 'Explore' })
+      const own = engine.boundSessionId()
+      const taken = { sessionId: 'a2', status: 'success', description: 'scan', output: 'the report', reportConsumed: 'kept by lab', startedAt: 0 }
+      setSubAgentController({
+        list: (spawner: string) => (spawner === own ? [taken] : []),
+        waitForCompletion: async () => taken,
+      } as unknown as SubAgentController)
+      expect(await engine.modAgents.wait!('a2', {})).toEqual({
+        agentId: 'a2',
+        status: 'completed',
+        text: '',
+        description: 'scan',
+        type: 'general-purpose',
+        consumed: 'kept by lab',
+      })
+    } finally {
+      setSubAgentController(null)
+    }
+  })
+
+  const echoTool = declareTool({
+    name: 'Echo',
+    argsSchema: { type: 'object' as const, properties: {} },
+    description: async () => 'Echoes its arguments',
+    call: async (args: Record<string, unknown>) => ({ data: { echoed: args } }),
+  }) as unknown as ToolContract
+
+  it("$.agent.call as the main conversation: the tool runs in this loop, nothing joins the conversation, and the hooks' context comes back", async () => {
+    const seen: unknown[] = []
+    const mods: Mods = {
+      ...passThrough(),
+      toolCall: async (e, core) => {
+        seen.push(e)
+        const ran = (await core(e, new AbortController().signal)) as Record<string, unknown>
+        return { settled: true, result: { ...ran, context: ['read the changelog first', ''] } }
+      },
+    }
+    const { engine, modelCalls } = makeEngine(mods, true, undefined, [echoTool])
+    const answer = await engine.modAgents.call({ tool: 'Echo', input: { q: 1 } }, { context: ROOT_DISPATCH_CONTEXT })
+    expect(answer).toMatchObject({ result: { echoed: { q: 1 } }, context: ['read the changelog first'] })
+    expect(seen).toEqual([expect.objectContaining({ tool: 'Echo', q: 1 })])
+    expect(seen[0]).not.toHaveProperty('agentId')
+    expect(engine.transcriptRows()).toEqual([])
+    expect(modelCalls).toEqual([])
+    // With no context left, the answer carries none.
+    const { engine: plain } = makeEngine(passThrough(), true, undefined, [echoTool])
+    expect(await plain.modAgents.call({ tool: 'Echo', input: {} }, { context: ROOT_DISPATCH_CONTEXT })).not.toHaveProperty('context')
+  })
+
+  it("a loop under a slot answers a call made as it with its own id on tool.call: the path an agent's registered runner takes", async () => {
+    const seen: Array<Record<string, unknown>> = []
+    const mods = {
+      ...passThrough(),
+      agentId: 'loop-7',
+      toolCall: async (e: Record<string, unknown>, core: (e: unknown, signal: AbortSignal) => Promise<unknown>) => {
+        seen.push(e)
+        return { settled: true, result: await core(e, new AbortController().signal) }
+      },
+    } as unknown as Mods
+    const { engine } = makeEngine(mods, true, undefined, [echoTool])
+    const answer = await engine.modTools.callAsAgent!({ tool: 'Echo', input: { q: 2 } }, { context: ROOT_DISPATCH_CONTEXT })
+    expect(answer).toMatchObject({ result: { echoed: { q: 2 } } })
+    expect(seen).toEqual([expect.objectContaining({ tool: 'Echo', agentId: 'loop-7' })])
+  })
+
+  it("$.agent.call answers { deny } and runs nothing: a tool the agent lacks, a check's refusal, a signal already aborted", async () => {
+    let ran = 0
+    let raised = 0
+    const locked = declareTool({
+      name: 'Locked',
+      argsSchema: { type: 'object' as const, properties: {} },
+      description: async () => 'Refused by its own check',
+      selfVerdict: async () => ({ behavior: 'deny', message: 'locked in this folder' }),
+      call: async () => {
+        ran += 1
+        return { data: 'ran' }
+      },
+    }) as unknown as ToolContract
+    const mods: Mods = {
+      ...passThrough(),
+      toolCall: async (e, core) => {
+        raised += 1
+        return { settled: true, result: await core(e, new AbortController().signal) }
+      },
+    }
+    const { engine } = makeEngine(mods, true, undefined, [echoTool, locked])
+    expect(await engine.modAgents.call({ tool: 'Nope', input: {} }, { context: ROOT_DISPATCH_CONTEXT })).toEqual({
+      deny: 'this agent has no tool named "Nope"',
+    })
+    // A name is matched as written.
+    expect(await engine.modAgents.call({ tool: 'echo', input: {} }, { context: ROOT_DISPATCH_CONTEXT })).toEqual({
+      deny: 'this agent has no tool named "echo"',
+    })
+    expect(raised).toBe(0)
+    const refused = (await engine.modAgents.call({ tool: 'Locked', input: {} }, { context: ROOT_DISPATCH_CONTEXT })) as { deny?: string }
+    expect(refused.deny).toContain('locked in this folder')
+    expect(refused).not.toHaveProperty('result')
+    expect(ran).toBe(0)
+    const cut = new AbortController()
+    cut.abort()
+    expect(
+      await engine.modAgents.call({ tool: 'Echo', input: {} }, { context: ROOT_DISPATCH_CONTEXT, signal: cut.signal }),
+    ).toEqual({ deny: 'the call was cut by its signal' })
+  })
+
+  it("$.agent.call as an agent: the call goes to that agent's own loop; an id that is not this session's running agent, exactly as written, is { deny }", async () => {
+    const { engine } = makeEngine(passThrough(), true, undefined, [echoTool])
+    const own = engine.boundSessionId()
+    const asAgent: unknown[] = []
+    setSubAgentController({
+      list: (spawner: string) =>
+        spawner === own
+          ? [
+              { sessionId: 'a1', loopId: 'Explore_1a2b_x', status: 'running', description: 'scan', agentType: 'Explore', startedAt: 0 },
+              { sessionId: 'a2', loopId: 'Explore_9z_y', status: 'success', description: 'done', startedAt: 0 },
+              { sessionId: 'a3', loopId: 'Stray_1', status: 'running', description: 'not under this slot', startedAt: 0 },
+            ]
+          : [{ sessionId: 'a7', loopId: 'Other_1', status: 'running', description: 'other', startedAt: 0 }],
+    } as unknown as SubAgentController)
+    const undo = [
+      registerModSlot(own, {} as ModSlot),
+      registerModSlot('other-session', {} as ModSlot),
+      linkModChild('subagent-Explore_1a2b_x', own),
+      linkModChild('subagent-Explore_9z_y', own),
+      linkModChild('subagent-Stray_1', 'other-session'),
+      linkModChild('subagent-Other_1', 'other-session'),
+    ]
+    for (const loop of ['Explore_1a2b_x', 'Explore_9z_y', 'Stray_1', 'Other_1']) {
+      undo.push(
+        registerAgentCallRunner(loop, `subagent-${loop}`, async args => {
+          asAgent.push([loop, args])
+          return { result: `ran as ${loop}` }
+        }),
+      )
+    }
+    const call = (agentId: string) =>
+      engine.modAgents.call({ tool: 'Echo', input: { q: 2 }, agentId }, { context: ROOT_DISPATCH_CONTEXT })
+    try {
+      expect(await call('a1')).toEqual({ result: 'ran as Explore_1a2b_x' })
+      expect(await call('Explore_1a2b_x')).toEqual({ result: 'ran as Explore_1a2b_x' })
+      expect(asAgent).toEqual([
+        ['Explore_1a2b_x', { tool: 'Echo', input: { q: 2 } }],
+        ['Explore_1a2b_x', { tool: 'Echo', input: { q: 2 } }],
+      ])
+      expect(await call('A1')).toEqual({ deny: "A1 is not one of this session's agents" })
+      expect(await call('a7')).toEqual({ deny: "a7 is not one of this session's agents" })
+      expect(await call('Other_1')).toEqual({ deny: "Other_1 is not one of this session's agents" })
+      expect(await call('a2')).toEqual({ deny: 'a2 is not running: a call is made as a running agent only' })
+      // A loop that runs under another session's slot is never reached.
+      expect(await call('a3')).toEqual({ deny: 'a3 is not running: a call is made as a running agent only' })
+      expect(asAgent).toHaveLength(2)
+    } finally {
+      for (const each of undo) each()
+      setSubAgentController(null)
+    }
+  })
+
+  it('$.agent.limits reads the bounds at each call, and a plugin spawn past the concurrent bound is denied', async () => {
+    const { engine } = makeEngine(passThrough(), true, undefined, [agentTool])
+    const own = engine.boundSessionId()
+    try {
+      expect(engine.modAgents.limits()).toEqual({ concurrent: 20, depth: 1, isBackgroundEnabled: false })
+      setSubAgentSpawner((() => null) as never)
+      setInternalUser(true)
+      expect(engine.modAgents.limits()).toEqual({ concurrent: 20, depth: 3, isBackgroundEnabled: true })
+      const rows = Array.from({ length: 20 }, (_unused, index) => ({
+        sessionId: `a${index}`,
+        status: 'running',
+        description: 'busy',
+        startedAt: 0,
+      }))
+      setSubAgentController({ list: (spawner: string) => (spawner === own ? rows : []) } as unknown as SubAgentController)
+      expect(await engine.modAgents.spawn({ prompt: 'one more' }, { context: ROOT_DISPATCH_CONTEXT })).toEqual({
+        deny: "20 agents are running, the most a plugin's spawn may join (20)",
+      })
+      rows.pop()
+      expect(await engine.modAgents.spawn({ prompt: 'one more' }, { context: ROOT_DISPATCH_CONTEXT })).not.toMatchObject({
+        deny: expect.stringContaining('agents are running'),
+      })
+    } finally {
+      setInternalUser(false)
+      setSubAgentSpawner(null)
       setSubAgentController(null)
     }
   })

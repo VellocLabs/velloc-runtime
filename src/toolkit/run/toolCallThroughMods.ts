@@ -67,6 +67,8 @@ type CoreRun = {
   args: Record<string, unknown>
   updates: DeferredMessageUpdate[]
   halted: boolean
+  /** The text of the check that refused this run, when one did. */
+  refused?: string
   /** What this run answered `next` with. */
   answer?: ToolCallCoreResult
   /** The `result` as handed to the chain, serialized — to tell core's object
@@ -158,6 +160,7 @@ function createCoreRuns(params: CoreRunParams) {
         }
         run.updates.push(update)
         if (update.pendingToolUse) run.halted = true
+        if (update.refused !== undefined) run.refused = update.refused
       }
     } finally {
       parent.signal.removeEventListener('abort', stop)
@@ -216,10 +219,16 @@ function cancelledError(): Error {
 /**
  * A plugin's `$.tool.call`: raises `tool.call` beneath the calling hook's frames
  * (`DispatchContext.frames`) and resolves to what the chain settled on. Nothing is emitted; `context` on the
- * answer is dropped.
+ * answer is dropped. `agentCall` (`$.agent.call`): the event carries that loop's
+ * `agentId`, the answer keeps the hooks' `context`, and a refusal or a cut resolves
+ * `{ deny }` instead of rejecting; an answer given before the cut is kept.
  */
 export async function callToolThroughMods(
-  params: CoreRunParams & { mods: ToolCallSeam; context: DispatchContext },
+  params: CoreRunParams & {
+    mods: ToolCallSeam
+    context: DispatchContext
+    agentCall?: { agentId?: string; cutText: string }
+  },
 ): Promise<unknown> {
   const { mods, toolUse, tool, callContext: callContext } = params
   const tracker = createCoreRuns(params)
@@ -228,27 +237,45 @@ export async function callToolThroughMods(
     tool.name,
     toolUse.toolCallId,
     tracker.originalArgs,
-    callContext.agentId,
+    params.agentCall?.agentId ?? callContext.agentId,
   )
   const settlement = await mods.toolCall(event, tracker.core, parent.signal, params.context)
   tracker.settled()
-  if (parent.signal.aborted) throw cancelledError()
+  const answered = settlement.settled && isToolCallResult(settlement.result)
+  if (parent.signal.aborted) {
+    if (!params.agentCall) throw cancelledError()
+    if (!answered) return { deny: params.agentCall.cutText }
+  }
 
   const halted = [...tracker.runs.values()].find(run => run.halted)
   if (halted) return halted.answer
 
-  if (!settlement.settled && settlement.refused !== undefined) throw new Error(settlement.refused)
+  if (!settlement.settled && settlement.refused !== undefined) {
+    if (params.agentCall) return { deny: settlement.refused }
+    throw new Error(settlement.refused)
+  }
+  // `$.agent.call` answers a run a check refused as `{ deny }`.
+  const refusalOf = (answer: unknown): string | undefined => {
+    const ref = params.agentCall ? (answer as { ref?: unknown } | undefined)?.ref : undefined
+    return typeof ref === 'number' ? tracker.runs.get(ref)?.refused : undefined
+  }
   if (!settlement.settled || !isToolCallResult(settlement.result)) {
     // The chain failed. The call still has an answer: the last run's, or
     // core's own, run now.
     const ran = tracker.last()
-    if (ran) return ran.answer
-    const never = new AbortController()
-    return tracker.core(event, never.signal)
+    const answer = ran ? ran.answer : await tracker.core(event, new AbortController().signal)
+    const refused = refusalOf(answer)
+    return refused !== undefined ? { deny: refused } : answer
   }
+  const refused = refusalOf(settlement.result)
+  if (refused !== undefined) return { deny: refused }
   const { context: _context, ...answer } = settlement.result as Record<string, unknown>
-  if (typeof answer.deny === 'string') answer.deny = deniedText(tool.name, answer.deny, tracker.started())
-  return answer
+  if (typeof answer.deny === 'string') {
+    answer.deny = deniedText(tool.name, answer.deny, tracker.started())
+    return answer
+  }
+  const left = params.agentCall ? toolCallContextOf(settlement.result) : []
+  return left.length > 0 ? { ...answer, context: left } : answer
 }
 
 /** What one nested step answers its caller (`runNestedTool`): whether it ran,

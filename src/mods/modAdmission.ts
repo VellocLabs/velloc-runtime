@@ -88,6 +88,7 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   // the Agent tool: an agent type offered, a subagent about to start
   'agent.offer',
   'agent.spawn',
+  'agent.report',
   // a message leaving for another agent, a delivery reaching the session
   'session.send',
   'session.receive',
@@ -190,9 +191,10 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   'agent.list',
   'mcp.call',
   'mcp.connect',
-  // `$.agent.wait`, and the end of each subagent run (modAgents.ts)
+  // `$.agent.wait`, `$.agent.call`, `$.agent.limits` (modAgents.ts)
   'agent.wait',
-  'agent.complete',
+  'agent.call',
+  'agent.limits',
   // `$.task`, and a stop asked of one (modTasks.ts)
   'task.start',
   'task.progress',
@@ -238,6 +240,8 @@ export const REFUSING_EVENTS: readonly string[] = Object.freeze([
   'prompt.submit',
   'agent.spawn',
   'agent.offer',
+  'agent.report',
+  'agent.call',
   'session.spawn',
   'session.propose',
   'lineage.detach',

@@ -320,6 +320,12 @@ export type ModToolHost = {
       onChildSessionRegistered?: (registered: ChildSessionRegistered) => void
     },
   ): Promise<unknown>
+  /** `$.agent.call`'s core in this host's own loop: `tool` run with `input`
+   *  through the loop's checks, a refusal answered as `{ deny }`. Optional. */
+  callAsAgent?(
+    args: { tool: string; input: Record<string, unknown> },
+    raise: { context: DispatchContext; signal?: AbortSignal },
+  ): Promise<import('./modAgents').ModAgentCallAnswer>
   /** `$.tool.check({ tool, input })`: the engine's verdict for that call
    *  through the chain, nothing run, no dialog opened. Rejects when no tool
    *  has that name. */

@@ -12,9 +12,10 @@ import {
   type SubAgentSnapshot,
   type SubAgentListEntry,
 } from '../../team/subAgentController'
-import { agentSpawnThroughMods } from '../../agents/agentEventsThroughMods'
+import { agentOfferedThroughMods, agentSpawnThroughMods } from '../../agents/agentEventsThroughMods'
 import { ENGINE_PROVIDER, type AgentSpawnInput } from '../../mods/agentEvents'
 import { invokingToolCallId } from '../invokingToolCallId'
+import type { AgentProfile } from '../../runtime/RuntimeTypes'
 import {
   getTeamMessenger,
   type TeammateRosterEntry,
@@ -350,6 +351,20 @@ export const AgentResumeTool: ToolContract<AgentResumeInput, string> = declareTo
     const prompt = (input.prompt ?? '').trim()
     const finished = controller.getSnapshot(id)
     if (finished && finished.status !== 'running' && (finished.taskType ?? 'local_agent') === 'local_agent') {
+      // The type is offered again for this agent's resume, by its exact name.
+      const type = finished.agentType ?? 'general-purpose'
+      const profile =
+        context.options.agentDefinitions?.enabledAgents?.find(agent => agent.name === type) ??
+        ({ name: type } as AgentProfile)
+      const offered = await agentOfferedThroughMods(
+        context.options.mods,
+        profile,
+        context.cancelSource.signal,
+        finished.sessionId,
+      )
+      if (!offered) {
+        return { data: `Agent could not resume: the agent type "${type}" is not offered for ${finished.sessionId} in this session.` }
+      }
       const settled = await agentSpawnThroughMods(
         context.options.mods,
         agentResumeSpawnInput(finished, prompt, {

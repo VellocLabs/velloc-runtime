@@ -45,7 +45,9 @@ import {
 import { checkCallInput, checkConnectServer, mcpCallInput, mcpConnectInput, type ModMcpHost } from './modMcp'
 import { modTaskFinishArgsOf, modTaskProgressArgsOf, modTaskStartArgsOf, type ModTaskHost } from './modTasks'
 import {
+  isModAgentCallAnswer,
   isModAgentOutcome,
+  modAgentCallArgsOf,
   modAgentSpawnArgsOf,
   modAgentSpecOf,
   modAgentWaitArgsOf,
@@ -933,6 +935,28 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
         })
       },
       accepts: isModAgentOutcome,
+    },
+    // An op event: a hook above sees the tool, its input and whose call it
+    // is, rewrites the first two, or denies. `agentId` stays the caller's.
+    call: {
+      input: (args: readonly unknown[]) => modAgentCallArgsOf(args[0]),
+      run: (e: unknown, { call, session }: NounContext) => {
+        const asked = modAgentCallArgsOf(call.args[0])
+        const { agentId: _moved, ...arrived } = modAgentCallArgsOf(e)
+        return agentsHost(session).call(
+          { ...arrived, ...(asked.agentId !== undefined ? { agentId: asked.agentId } : {}) },
+          { context: call.context, ...(call.signal ? { signal: call.signal } : {}) },
+        )
+      },
+      accepts: isModAgentCallAnswer,
+    },
+    limits: {
+      run: (_e: unknown, { session }: NounContext) => agentsHost(session).limits(),
+      accepts: (result: unknown) =>
+        isRecord(result) &&
+        typeof result.concurrent === 'number' &&
+        typeof result.depth === 'number' &&
+        typeof result.isBackgroundEnabled === 'boolean',
     },
   }),
   // `$.task`: each call is an op event — a plugin above sees another

@@ -176,8 +176,11 @@ export type ModSlot = ToolCallMods &
     clientAttached?(client: ModRosterClient): void
     /** A client left it (`session.detach`, reason `detach`). */
     clientDetached?(clientId: string): void
-    /** A subagent of the session reached its terminal state (`agent.complete`). */
-    agentComplete?(e: import('./modAgents').ModAgentOutcome): void
+    /** Whether a hook selects `agent.report`. */
+    hasAgentReportHooks?(): boolean
+    /** A run of one of the session's agents ended: its report, before its
+     *  parent reads it (`agent.report`). */
+    agentReport?(e: import('./modAgents').AgentReportInput): Promise<import('./modAgents').AgentReportSettlement>
     /** A stop was asked of one of the session's plugin tasks (`task.stop`). */
     taskStop?(e: import('../browser/worker/PluginTaskCoordinator').PluginTaskStopEvent): void
     /** What the session is doing changed (`session.state`). */
@@ -589,7 +592,7 @@ export function findModSlot(sessionId: string): ToolCallMods | undefined {
 }
 
 /** The whole slot `sessionId` runs under, for the hub's raises that are
- *  not tool-path ones (`agent.complete`). */
+ *  not tool-path ones (`agent.report`). */
 export function modSlotFor(sessionId: string): ModSlot | undefined {
   const owner = slotSessionOf(sessionId)
   return owner === undefined ? undefined : slots.get(owner)
@@ -699,8 +702,38 @@ export function modsForAgentLoop(sessionId: string, agentId: string): AgentLoopM
   }
 }
 
+/** One tool call made as the agent whose loop registered it (`$.agent.call`). */
+export type AgentCallRunner = (
+  args: import('./modAgents').ModAgentCallArgs,
+  raise: { context: DispatchContext; signal?: AbortSignal },
+) => Promise<import('./modAgents').ModAgentCallAnswer>
+
+const agentCallRunners = new Map<string, { sessionId: string; run: AgentCallRunner }>()
+
+/** A loop under a slot offers its own tool path, by the id its events
+ *  carry. Returns the undo. */
+export function registerAgentCallRunner(loopId: string, sessionId: string, run: AgentCallRunner): () => void {
+  const entry = { sessionId, run }
+  agentCallRunners.set(loopId, entry)
+  return () => {
+    if (agentCallRunners.get(loopId) === entry) agentCallRunners.delete(loopId)
+  }
+}
+
+/**
+ * The tool path of the loop `loopId`, for a call made from `ownerSessionId`.
+ * Security: only a loop that runs under that session's own slot is found;
+ * the id is matched exactly.
+ */
+export function agentCallRunnerUnder(ownerSessionId: string, loopId: string): AgentCallRunner | undefined {
+  const entry = agentCallRunners.get(loopId)
+  if (!entry || !slots.has(ownerSessionId)) return undefined
+  return slotSessionOf(entry.sessionId) === ownerSessionId ? entry.run : undefined
+}
+
 /** Test seam: forget every slot and link. */
 export function resetModSlotRegistryForTests(): void {
+  agentCallRunners.clear()
   slots.clear()
   rosters.clear()
   parents.clear()

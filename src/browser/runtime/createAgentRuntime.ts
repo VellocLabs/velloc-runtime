@@ -126,6 +126,7 @@ import type { CreateBrowserRuntimeOptions } from './createAgentRuntimeOptions'
 import { dirnameRuntimePath } from '../../utils/runtimePaths'
 import {
   linkModChild,
+  registerAgentCallRunner,
   modSlotToolsFor,
   onModSlotToolsChanged,
   publishModSlotTools,
@@ -1426,6 +1427,18 @@ ${teammateAddendum}`
   mcpEngineReady = true
   if (mcpLease) offerLaunchedMcpServer()
   modSlot.bindEngine(engine)
+  // A loop under a slot answers the slot's `$.agent.call` made as it, on
+  // its own tool path.
+  if (agentLoopMods) {
+    undoWhenScopeEnds(
+      registerAgentCallRunner(agentLoopMods.agentId, resolvedSessionId, async (args, raise) =>
+        engine.modTools.callAsAgent
+          ? engine.modTools.callAsAgent(args, raise)
+          : { deny: 'this agent makes no tool call for a plugin' },
+      ),
+      options.runtimeScopeSignal,
+    )
+  }
   // A loop under a slot lists the tools the slot's mods registered, scoped
   // as its own tools are (none for a type that takes no MCP tools, its
   // owner's for a plugin-scoped type); its call of one is the slot's

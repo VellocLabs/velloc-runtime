@@ -233,6 +233,58 @@ describe('agent.spawn — a resume', () => {
     }
   })
 
+  it('AgentResume asks agent.offer for the type with the resumed agentId first: a type kept out refuses the resume', async () => {
+    const offers: Array<Record<string, unknown>> = []
+    const spawns: unknown[] = []
+    const mods = {
+      hasAgentOfferHooks: () => true,
+      agentOffer: async (e: Record<string, unknown>) => {
+        offers.push(e)
+        return e.agentId === 'a-1'
+      },
+      hasAgentSpawnHooks: () => true,
+      agentSpawn: async (e: unknown) => {
+        spawns.push(e)
+        return { deny: 'spawn asked' }
+      },
+    }
+    const snapshots: Record<string, Record<string, unknown>> = {
+      'a-1': { sessionId: 'a-1', status: 'success', description: 'survey', agentType: 'Explore', taskType: 'local_agent', output: '', startedAt: 0 },
+      'a-2': { sessionId: 'a-2', status: 'stopped', description: 'other', taskType: 'local_agent', output: '', startedAt: 0 },
+    }
+    const ALLOW = async () => ({ behavior: 'allow' as const })
+    const ROW = { type: 'assistant', uuid: 'r-1', message: { role: 'assistant', content: [] } } as never
+    setSubAgentController({
+      getSnapshot: (id: string) => (snapshots[id] ?? null) as never,
+      waitForCompletion: async () => null,
+      stop: () => ({ status: 'not_found' }),
+      resume: () => ({ ok: false, reason: 'not_found' }),
+      list: () => [],
+      acknowledgeResult: () => {},
+    } as never)
+    try {
+      const context = createNoopToolUseContext({
+        tools: [],
+        platformCapabilities: new NoopPlatformCapabilities(),
+        appState: createEmptyAppState(),
+        setAppState: () => {},
+        sessionId: 'parent-1',
+      })
+      ;(context.options as unknown as { mods: unknown }).mods = mods
+      const kept = await AgentResumeTool.call({ task_id: 'a-1', prompt: 'go on' }, context, ALLOW, ROW)
+      expect(kept.data).toBe('Agent could not resume: spawn asked')
+      const refused = await AgentResumeTool.call({ task_id: 'a-2', prompt: 'go on' }, context, ALLOW, ROW)
+      expect(refused.data).toBe('Agent could not resume: the agent type "general-purpose" is not offered for a-2 in this session.')
+      expect(offers).toEqual([
+        expect.objectContaining({ agent: 'Explore', agentId: 'a-1', provider: ENGINE_PROVIDER }),
+        expect.objectContaining({ agent: 'general-purpose', agentId: 'a-2' }),
+      ])
+      expect(spawns).toHaveLength(1)
+    } finally {
+      setSubAgentController(null)
+    }
+  })
+
   it('AgentResume raises it before the controller resumes', () => {
     const source = readFileSync(join(__dirname, '..', 'toolkit/builtin/subAgentControlTools.ts'), 'utf8')
     const raised = source.indexOf('agentSpawnThroughMods(', source.indexOf('AgentResumeTool'))

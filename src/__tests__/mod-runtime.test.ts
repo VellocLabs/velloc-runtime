@@ -400,6 +400,8 @@ describe('ModRuntime — $', () => {
       else expect(RAISED_EVENTS, noun).toContain(noun)
     }
     expect(implementedNouns()).toEqual([
+      'agent.call',
+      'agent.limits',
       'agent.list',
       'agent.register',
       'agent.spawn',

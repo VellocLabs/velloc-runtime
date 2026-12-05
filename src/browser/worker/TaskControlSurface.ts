@@ -710,16 +710,20 @@ export class TaskControlSurface {
     if (kindForWait) {
       return kindForWait.waitForCompletion(id, timeoutMs, signal)
     }
-    const finished = this.finishedAgent(id)
-    if (finished) {
-      return Promise.resolve(finishedRecordToSnapshot(finished))
+    // A run that ended is read once the hooks answered about its report.
+    const onceReported = (): Promise<SubAgentSnapshot | null> => {
+      const reported = this.subAgents.reportSettled(id)
+      return reported ? reported.then(() => this.getSnapshot(publicId)) : Promise.resolve(this.getSnapshot(publicId))
+    }
+    if (this.finishedAgent(id)) {
+      return onceReported()
     }
     if (!this.liveAgent(id)) {
       return Promise.resolve(null)
     }
     if (signal?.aborted) {
       this.stop(publicId)
-      return Promise.resolve(this.getSnapshot(publicId))
+      return onceReported()
     }
     return new Promise(resolve => {
       let settled = false
@@ -737,7 +741,8 @@ export class TaskControlSurface {
           clearInterval(poll)
         }
         signal?.removeEventListener('abort', onAbort)
-        resolve(snapshot)
+        if (this.subAgents.reportSettled(id)) void onceReported().then(resolve)
+        else resolve(snapshot)
       }
       const unregister = (): void => {
         this.subAgents.removeWaiter(id, finish)

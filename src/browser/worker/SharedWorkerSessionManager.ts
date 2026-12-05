@@ -189,7 +189,8 @@ import { BridgeRequestRouter } from './BridgeRequestRouter'
 import { ManagerBootServices } from './ManagerBootServices'
 import { modContributionsState } from '../../mods/ui/contributionsState'
 import { modSlotFor, noteModSessionState, noteModSessionStop } from '../../mods/modSlotRegistry'
-import { agentCompletionOf } from '../../mods/modAgents'
+import { agentReportInputOf } from '../../mods/modAgents'
+import { ENGINE_PROVIDER } from '../../mods/agentEvents'
 import { SessionInitOrchestrator } from './SessionInitOrchestrator'
 import { setMcpHostProvider, type McpHostAccess } from '../../mcp/mcpHost'
 import { TaskControlSurface } from './TaskControlSurface'
@@ -1426,9 +1427,11 @@ export class SharedWorkerSessionManager {
           json,
         )
       },
-      // `agent.complete` on the mod slot the parent belongs to.
-      subAgentFinished: (record) => {
-        modSlotFor(record.spawnerSessionId)?.agentComplete?.(agentCompletionOf(record))
+      // `agent.report` on the mod slot the parent belongs to.
+      reportSubAgent: (record, parentAgentId) => {
+        const slot = modSlotFor(record.spawnerSessionId)
+        if (!slot?.agentReport || !slot.hasAgentReportHooks?.()) return undefined
+        return slot.agentReport(agentReportInputOf(record, ENGINE_PROVIDER, parentAgentId))
       },
       agentChangesChanged: ownerSessionId => this.publishAgentChanges(ownerSessionId),
       runningShellCount: sessionId => this.shells.runningCount(sessionId),

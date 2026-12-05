@@ -37,7 +37,7 @@ const RAISED_ELSEWHERE: Record<string, string> = {
   'ui.key': 'nothing: hookable by its exact name, never raised on this surface',
   'skill.prompt': 'the skill expansion',
   'agent.offer': 'the Agent tool, an agent type offered',
-  'agent.complete': "the subagent coordinator, a run's terminal record",
+  'agent.report': "the subagent coordinator, a run's report before its parent reads it",
   'task.stop': 'the plugin task coordinator, a stop asked of a task',
   'config.describe': 'the /config menu',
   'classic.SubagentStart': 'the forked agent run (agents/forkedRun.ts)',

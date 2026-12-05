@@ -21,6 +21,9 @@ export type SubAgentSnapshot = {
   awaitingShells?: number
   /** Final assistant text when terminal; best-effort partial text when running. */
   output: string
+  /** A hook took the terminal report, with this reason: a caller that
+   *  waited for it reads the reason in its place. */
+  reportConsumed?: string
   /** `local_bash` only: the process exit code when terminal (the same field
    *  the raw foreground `Exec` result `{output, exit_code}` carries). Absent for agents /
    *  while running; -1 / null when the host reported no code. */
@@ -64,6 +67,10 @@ export type SubAgentListEntry = {
 }
 
 export type SubAgentListKind = 'agent' | 'shell' | 'script'
+
+/** How deep sub-agents nest: one a session starts is at depth 1, and one at
+ *  this depth starts none. */
+export const MAX_SUBAGENT_DEPTH = 3
 
 /** The `agentId` a sub-agent's own loop carries, from its native session id. */
 export function subAgentLoopId(nativeSessionId: string): string {

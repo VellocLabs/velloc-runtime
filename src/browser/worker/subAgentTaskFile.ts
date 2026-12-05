@@ -38,6 +38,8 @@ export type SubAgentTaskFile = {
   servedBy?: RoutedVia
   allowTools?: string[]
   disallowTools?: string[]
+  /** The reason a hook took the run's report with, when one did. */
+  reportConsumed?: string
   projectRoot?: string
   routineOriginId?: string
 }
@@ -103,6 +105,7 @@ export function taskFileFromFinishedRecord(
     disallowTools: record.disallowTools,
     projectRoot: record.projectRoot,
     routineOriginId: record.routineOriginId,
+    reportConsumed: record.reportConsumed,
   })
 }
 
@@ -168,6 +171,7 @@ export function finishedRecordFromTaskFile(
     disallowTools: file.disallowTools,
     projectRoot: file.projectRoot,
     routineOriginId: file.routineOriginId,
+    reportConsumed: typeof file.reportConsumed === 'string' ? file.reportConsumed : undefined,
   }) as FinishedSubAgentRecord
 }
 

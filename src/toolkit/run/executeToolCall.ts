@@ -24,6 +24,7 @@ import {
 } from '../../mods/toolCallEvent'
 import type { DispatchContext } from '../../mods/modTypes'
 import type { ToolResultContentPart } from '../../utils/toolResultParts'
+import { AGENT_CALL_CUT, type ModAgentCallAnswer } from '../../mods/modAgents'
 import { isModRegisteredTool } from '../../mods/modRegisteredTools'
 import { createGeneratedUserMessage } from '../../messages/messageFactories'
 import {
@@ -69,6 +70,9 @@ export type DeferredMessageUpdate<M extends Message = Message> = {
     modifyContext: (context: ToolCallContext) => ToolCallContext
   }
   pendingToolUse?: PendingToolUse
+  /** The call was refused by a check, with this text: the message is the
+   *  refusal the model reads. */
+  refused?: string
   /** Host-tool metadata (post-action url, focus target, action hashes) read
    *  by the batch runner's telemetry. */
   agentMeta?: AgentToolMeta
@@ -267,6 +271,71 @@ function refusedHelperCall(
       ? `${helper}: ${name} cannot be called now — ${admission.refusal.data}`
       : `${helper}: no tool is named "${name}"`,
   )
+}
+
+/**
+ * Contract: `$.agent.call`, one tool call made as the loop `callContext`
+ * belongs to, raised as that loop's `tool.call` (`agentId`) and run
+ * through its permission flow and dialog. Resolves the tool's answer with
+ * the `context` hooks left after it, or `{ deny }`: a tool the loop lacks or
+ * has not loaded, one that waits for the user, a hook's or a check's
+ * refusal, or a call its signal cut. Nothing is yielded to the conversation.
+ *
+ * Security: the tool is looked up in `callContext`'s own pool and decided by
+ * `canUseTool`, both the called loop's; the caller's are never consulted.
+ */
+export async function callToolAsAgent(params: {
+  tool: string
+  input: Record<string, unknown>
+  mods: ToolCallMods
+  /** The called loop's id on its events; absent on a main loop. */
+  agentId?: string
+  context: DispatchContext
+  canUseTool: PermissionDecider
+  callContext: ToolCallContext
+  deps: QueryRuntimeDeps
+}): Promise<ModAgentCallAnswer> {
+  const { deps, callContext } = params
+  if (callContext.cancelSource.signal.aborted) return { deny: AGENT_CALL_CUT }
+  const name = params.tool
+  const block = {
+    type: 'tool-call',
+    toolCallId: `modtool_${deps.uuid()}`,
+    toolName: name,
+    args: { ...params.input },
+  } as QueryToolUseBlock
+  const admission = admitToolCall(block, callContext)
+  if (admission.refusal) {
+    return { deny: admission.tool ? admission.refusal.data : `this agent has no tool named "${name}"` }
+  }
+  const tool = admission.tool
+  if (!raisesToolCall(tool)) {
+    return { deny: `${name} waits for the user, and its answer does not come back through the call` }
+  }
+  callContext.modCallContext = params.context
+  const modelReply = {
+    type: 'assistant',
+    uuid: deps.uuid(),
+    message: {
+      role: 'assistant',
+      content: [{ type: 'tool-call', toolCallId: block.toolCallId, toolName: name, args: block.args }],
+    },
+  } as unknown as ModelReplyRow
+  const answer = await callToolThroughMods({
+    mods: params.mods,
+    context: params.context,
+    toolUse: block,
+    tool,
+    callContext,
+    runCore: (call, context) =>
+      executeToolCallStages(call, modelReply, params.canUseTool, context, deps),
+    readResultMessage: message => readToolResultMessage(message, block.toolCallId),
+    agentCall: {
+      ...(params.agentId ? { agentId: params.agentId } : {}),
+      cutText: AGENT_CALL_CUT,
+    },
+  })
+  return answer as ModAgentCallAnswer
 }
 
 /**

@@ -13,6 +13,9 @@ export type AgentOfferInput = {
   description: string
   source: string
   provider: Origin
+  /** Present when the offer is for resuming that agent, so a hook can keep
+   *  a type out of the listing and still let its agents resume. */
+  agentId?: string
 }
 
 export type AgentOfferResult = { isOffered: boolean }

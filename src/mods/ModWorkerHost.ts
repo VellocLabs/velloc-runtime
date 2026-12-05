@@ -6,6 +6,7 @@
  */
 
 import { isValidPattern, selectsEvent } from './eventPattern'
+import { AGENT_CALL_CUT } from './modAgents'
 import type {
   HookFailure,
   HookRegistration,
@@ -646,9 +647,10 @@ export function installModWorkerHost(
     })
   }
 
-  /** `$.agent`: `wait(agentId, { signal })` keeps `signal` here — it
-   *  abandons the call, never the subagent; `register` answers with
-   *  `dispose`. Every other method is a plain call. */
+  /** `$.agent`: `wait(agentId, { signal })` keeps `signal` here: it
+   *  abandons the wait, never the subagent; `call(args, { signal })` cuts
+   *  the call; `register` answers with `dispose`. Every other method is a
+   *  plain call. */
   const makeAgent = (invocation: Invocation | undefined): unknown => {
     const agent = {
       register: registering(invocation, 'agent'),
@@ -656,6 +658,17 @@ export function installModWorkerHost(
         const signal = options && typeof options === 'object' ? (options as { signal?: unknown }).signal : undefined
         const own = signal instanceof AbortSignal ? signal : undefined
         return callRuntime(invocation, 'agent', 'wait', [agentId], own)
+      },
+      // `call(args, { signal })`: the signal cuts the call, which then
+      // resolves `{ deny }` as a refusal does.
+      call: (args: unknown, options?: unknown): Promise<unknown> => {
+        const signal = options && typeof options === 'object' ? (options as { signal?: unknown }).signal : undefined
+        const own = signal instanceof AbortSignal ? signal : undefined
+        if (own?.aborted) return Promise.resolve({ deny: AGENT_CALL_CUT })
+        return callRuntime(invocation, 'agent', 'call', [args], own).catch(error => {
+          if (own?.aborted) return { deny: AGENT_CALL_CUT }
+          throw error
+        })
       },
     }
     return new Proxy(Object.freeze(agent), {

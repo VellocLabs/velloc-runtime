@@ -99,6 +99,13 @@ describe('subAgentTaskFile round-trips', () => {
     expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(bad)!, 9999)).not.toHaveProperty('servedBy')
   })
 
+  it('keeps the reason a hook took the report with across a restart, and drops a malformed one', () => {
+    const json = JSON.stringify(taskFileFromFinishedRecord({ ...FINISHED, reportConsumed: 'kept by lab' }))
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(json)!, 9999).reportConsumed).toBe('kept by lab')
+    const bad = JSON.stringify({ ...taskFileFromFinishedRecord(FINISHED), reportConsumed: 7 })
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(bad)!, 9999)).not.toHaveProperty('reportConsumed')
+  })
+
   it('rejects malformed files', () => {
     expect(parseSubAgentTaskFile('not json')).toBeNull()
     expect(parseSubAgentTaskFile('{}')).toBeNull()

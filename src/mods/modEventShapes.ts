@@ -6,6 +6,7 @@
  */
 
 import type { AgentOfferInput, AgentOfferResult, AgentSpawnInput, AgentSpawnDecision } from './agentEvents'
+import type { AgentReportInput, AgentReportResult } from './modAgents'
 import type { CommandDescribeInput, CommandDescribeResult, ToolDescribeInput, ToolDescribeResult } from './describeEvents'
 import type { IdsNextInput, IdsNextResult } from './idsEvent'
 import type { CommandRunEvent, CommandRunResult } from './modCommands'
@@ -66,6 +67,7 @@ export type ModEventShapes = {
   'ui.pointer': Shape<UiPointerInput, Record<string, never>>
   'agent.offer': Shape<AgentOfferInput, AgentOfferResult>
   'agent.spawn': Shape<AgentSpawnInput, AgentSpawnDecision>
+  'agent.report': Shape<AgentReportInput, AgentReportResult>
   'turn.request': Shape<TurnRequestInput>
   'turn.continue': Shape<TurnContinueInput>
   'turn.recover': Shape<TurnRecoverInput, TurnRecoverDecision>

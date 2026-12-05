@@ -6,7 +6,7 @@
 
 import type { AgentDefinitionFull } from '../agents/agentRegistry'
 import type { SubAgentListEntry } from '../team/subAgentController'
-import type { DispatchContext } from './modTypes'
+import type { DispatchContext, Origin } from './modTypes'
 import type { ModAgentViewTarget } from './modAgentView'
 
 /** What `$.agent` needs of the session; bound late like `$.tool`. */
@@ -27,67 +27,188 @@ export type ModAgentHost = {
    *  with its outcome; the parent is then not told of that result again.
    *  `signal` abandons the wait and leaves the subagent running. */
   wait(agentId: string, options: { signal?: AbortSignal }): Promise<ModAgentOutcome>
+  /** `$.agent.call`: one tool call made as an agent of the session, or as
+   *  the main conversation when `agentId` is absent. */
+  call(
+    args: ModAgentCallArgs,
+    raise: { context: DispatchContext; signal?: AbortSignal },
+  ): Promise<ModAgentCallAnswer>
+  /** `$.agent.limits`: the bounds the session's agents run under now. */
+  limits(): ModAgentLimits
 }
 
-/** How a subagent run ended, as `$.agent.wait` answers and `agent.complete`
- *  carries it. `text` is the run's final answer, or its partial output when
- *  it was stopped. */
+/** How a run ended, as `agent.report` and `$.agent.wait` spell it. */
+export type ModAgentEnding = 'completed' | 'failed' | 'stopped'
+
+/** What `$.agent.wait` answers: how the run ended and the report as the
+ *  `agent.report` hooks left it. `consumed` is the reason of a hook that
+ *  took the report; `text` is then empty. */
 export type ModAgentOutcome = {
   agentId: string
-  status: 'completed' | 'failed' | 'killed'
+  status: ModAgentEnding
   text: string
   description: string
   type: string
+  consumed?: string
 }
 
-/** The engine's terminal statuses as the declaration spells them. */
+/** The engine's statuses as `$.agent.list` spells them. */
 export function agentStatusOf(status: string): string {
   return status === 'success' ? 'completed' : status === 'error' ? 'failed' : status === 'stopped' ? 'killed' : status
 }
 
-/** A terminal controller snapshot or finished record as a `ModAgentOutcome`. */
+/** A terminal status as a report's `status`. */
+export function agentEndingOf(status: 'success' | 'error' | 'stopped'): ModAgentEnding {
+  return status === 'success' ? 'completed' : status === 'error' ? 'failed' : 'stopped'
+}
+
+const DEFAULT_AGENT_TYPE = 'general-purpose'
+
+/** A terminal controller snapshot as a `ModAgentOutcome`. */
 export function agentOutcomeOf(run: {
   agentId: string
   status: 'success' | 'error' | 'stopped'
   text: string
   description: string
   agentType?: string
+  consumed?: string
 }): ModAgentOutcome {
   return {
     agentId: run.agentId,
-    status: agentStatusOf(run.status) as ModAgentOutcome['status'],
-    text: run.text,
+    status: agentEndingOf(run.status),
+    text: run.consumed !== undefined ? '' : run.text,
     description: run.description,
-    type: run.agentType ?? 'general-purpose',
+    type: run.agentType ?? DEFAULT_AGENT_TYPE,
+    ...(run.consumed !== undefined ? { consumed: run.consumed } : {}),
   }
-}
-
-/** `agent.complete`'s `e` from the coordinator's finished record, keyed by
- *  the public task id the plugin's spawn answered. */
-export function agentCompletionOf(record: {
-  taskId: string
-  status: 'success' | 'error' | 'stopped'
-  summary: string
-  description: string
-  agentType?: string
-}): ModAgentOutcome {
-  return agentOutcomeOf({
-    agentId: record.taskId,
-    status: record.status,
-    text: record.summary,
-    description: record.description,
-    ...(record.agentType !== undefined ? { agentType: record.agentType } : {}),
-  })
 }
 
 export function isModAgentOutcome(value: unknown): boolean {
   return (
     isRecord(value) &&
     typeof value.agentId === 'string' &&
-    (value.status === 'completed' || value.status === 'failed' || value.status === 'killed') &&
+    (value.status === 'completed' || value.status === 'failed' || value.status === 'stopped') &&
     typeof value.text === 'string'
   )
 }
+
+/** Who provides an agent type. */
+export type ModAgentProvider = Origin
+
+/** `e` of `agent.report`: one run's report, before its parent reads it.
+ *  `text` is the hook's to rewrite; the rest is pinned. */
+export type AgentReportInput = {
+  agentId: string
+  /** The agent the report is for; absent for the main conversation. */
+  parentAgentId?: string
+  subagentType: string
+  provider: Origin
+  status: 'completed' | 'failed' | 'stopped'
+  text: string
+}
+
+/** What an `agent.report` hook returns and `next(e)` resolves to. `review`
+ *  is core's: `off`, no report is reviewed in this engine. */
+export type AgentReportResult =
+  | { text: string; review?: 'off'; consumed?: undefined }
+  | { consumed: string; text?: undefined; review?: undefined }
+
+/** What the engine does with a report once the hooks answered. */
+export type AgentReportSettlement = { text: string } | { consumed: string }
+
+export function isAgentReportResult(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  if (value.consumed !== undefined) return typeof value.consumed === 'string' && value.consumed !== ''
+  return typeof value.text === 'string'
+}
+
+const REPORT_PINNED = ['agentId', 'parentAgentId', 'subagentType', 'status'] as const
+
+/** Why a rewritten `e` is refused, or null: only `text` may change. */
+export function agentReportInputProblem(original: AgentReportInput, e: unknown): string | null {
+  if (!isRecord(e)) return 'e is not an object'
+  for (const field of REPORT_PINNED) {
+    if (e[field] !== original[field]) return `${field} is pinned`
+  }
+  const provider = e.provider
+  if (!isRecord(provider) || provider.plugin !== original.provider.plugin || provider.tier !== original.provider.tier) {
+    return 'provider is pinned'
+  }
+  if (typeof e.text !== 'string') return 'text is not a string'
+  return null
+}
+
+/** `e` of `agent.report` from a finished run, keyed by the public task id a
+ *  spawn answered. */
+export function agentReportInputOf(
+  record: {
+    taskId: string
+    status: 'success' | 'error' | 'stopped'
+    summary: string
+    agentType?: string
+  },
+  provider: ModAgentProvider,
+  parentAgentId?: string,
+): AgentReportInput {
+  return {
+    agentId: record.taskId,
+    ...(parentAgentId !== undefined ? { parentAgentId } : {}),
+    subagentType: record.agentType ?? DEFAULT_AGENT_TYPE,
+    provider,
+    status: agentEndingOf(record.status),
+    text: record.summary,
+  }
+}
+
+/** `$.agent.call`'s argument, checked: a tool, its arguments, whose call. */
+export type ModAgentCallArgs = {
+  tool: string
+  input: Record<string, unknown>
+  agentId?: string
+}
+
+export function modAgentCallArgsOf(value: unknown): ModAgentCallArgs {
+  if (!isRecord(value) || typeof value.tool !== 'string' || value.tool === '') {
+    throw new TypeError('$.agent.call(args): args.tool must be a tool name')
+  }
+  if (!isRecord(value.input)) throw new TypeError('$.agent.call(args): args.input must be an object')
+  if (value.agentId !== undefined && (typeof value.agentId !== 'string' || value.agentId === '')) {
+    throw new TypeError('$.agent.call(args): args.agentId must be an agent id')
+  }
+  return {
+    tool: value.tool,
+    input: { ...value.input },
+    ...(value.agentId !== undefined ? { agentId: value.agentId } : {}),
+  }
+}
+
+/** What `$.agent.call` answers: the tool's result with what hooks left for
+ *  the model after it, or `{ deny }`. */
+export type ModAgentCallAnswer =
+  | { deny: string }
+  | { ref?: number; result: unknown; text?: string; isError?: true; isReadOnly?: true; context?: string[] }
+
+export function isModAgentCallAnswer(value: unknown): boolean {
+  if (!isRecord(value)) return false
+  if (value.deny !== undefined) return typeof value.deny === 'string'
+  return Object.prototype.hasOwnProperty.call(value, 'result') || typeof value.ref === 'number'
+}
+
+/** The `deny` of a call its signal cut. */
+export const AGENT_CALL_CUT = 'the call was cut by its signal'
+
+/** What `$.agent.limits` answers. */
+export type ModAgentLimits = {
+  /** How many agents may run at once: the bound a plugin's spawn meets. */
+  concurrent: number
+  /** How deep agents nest: one the main conversation starts is at depth 1,
+   *  and one at this depth starts none. */
+  depth: number
+  isBackgroundEnabled: boolean
+}
+
+/** How many of a session's agents may run when a plugin spawns another. */
+export const MOD_AGENT_CONCURRENT_LIMIT = 20
 
 /** `$.agent.wait(agentId)`'s argument, checked. */
 export function modAgentWaitArgsOf(value: unknown): { agentId: string } {
@@ -283,7 +404,7 @@ export function modAgentSpawnArgsOf(value: unknown): ModAgentSpawnArgs {
 
 /** The Agent tool's input for a plugin's spawn: in the background, so the
  *  call resolves once the subagent started; its answer comes through
- *  `$.agent.wait` or `agent.complete`. A `description` the plugin left out
+ *  `$.agent.wait` or `agent.report`. A `description` the plugin left out
  *  is the prompt's first words. */
 export function agentToolInputOf(args: ModAgentSpawnArgs): Record<string, unknown> {
   const description = args.description ?? args.prompt.trim().split(/\s+/).slice(0, 5).join(' ')

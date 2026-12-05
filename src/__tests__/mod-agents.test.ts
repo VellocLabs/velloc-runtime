@@ -1,8 +1,8 @@
 /**
  * `$.agent` (F-25): the spec checked into the Agent tool's definition (`<plugin>:<name>`, `source: 'plugin'`), the
  * spawn arguments and Agent tool input, a denial read off the tool's text; through a real `ModRuntime`: register
- * at `session.start`, a guard rewriting the description, spawn/list/wait over a fake host, `agent.complete`, and
- * the refusals.
+ * at `session.start`, a guard rewriting the description, spawn/list/wait/call/limits over a fake host,
+ * `agent.report`, and the refusals.
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { ModRuntime, type ModModuleRef, type ModWorkerHandle } from '../mods/ModRuntime'
@@ -20,10 +20,32 @@ import {
   modAgentSpawnArgsOf,
   modAgentSpecOf,
   modAgentWaitArgsOf,
-  agentCompletionOf,
+  agentOutcomeOf,
+  agentReportInputOf,
+  agentReportInputProblem,
+  isAgentReportResult,
+  isModAgentOutcome,
+  modAgentCallArgsOf,
+  type AgentReportInput,
+  type ModAgentCallArgs,
   type ModAgentHost,
   type ModAgentOutcome,
 } from '../mods/modAgents'
+import { ENGINE_PROVIDER } from '../mods/agentEvents'
+import { RAISED_EVENTS, REFUSING_EVENTS, refuseRegistrations } from '../mods/modAdmission'
+
+/** The `$.agent` methods a test does not exercise. */
+const unusedAgentHost: ModAgentHost = {
+  register: () => '',
+  forget: () => {},
+  list: () => [],
+  spawn: async () => ({ deny: 'unused' }),
+  wait: async () => {
+    throw new Error('unused')
+  },
+  call: async () => ({ deny: 'unused' }),
+  limits: () => ({ concurrent: 20, depth: 1, isBackgroundEnabled: true }),
+}
 
 const open: MessagePort[] = []
 const runtimes: ModRuntime[] = []
@@ -127,11 +149,66 @@ describe('a spawn and the list', () => {
     })
     expect(modAgentWaitArgsOf('a1')).toEqual({ agentId: 'a1' })
     expect(() => modAgentWaitArgsOf('')).toThrow(/agentId/)
-    expect(
-      agentCompletionOf({ taskId: 'a9', status: 'error', summary: 'boom', description: 'd', agentType: 'Explore' }),
-    ).toEqual({ agentId: 'a9', status: 'failed', text: 'boom', description: 'd', type: 'Explore' })
+    expect(agentOutcomeOf({ agentId: 'a9', status: 'error', text: 'boom', description: 'd', agentType: 'Explore' })).toEqual({
+      agentId: 'a9',
+      status: 'failed',
+      text: 'boom',
+      description: 'd',
+      type: 'Explore',
+    })
+    // A stopped run is `stopped`; a report a hook took carries the reason and no text.
+    const taken = agentOutcomeOf({ agentId: 'a9', status: 'stopped', text: 'partial', description: 'd', consumed: 'kept' })
+    expect(taken).toEqual({ agentId: 'a9', status: 'stopped', text: '', description: 'd', type: 'general-purpose', consumed: 'kept' })
+    expect(isModAgentOutcome(taken)).toBe(true)
+    expect(isModAgentOutcome({ ...taken, status: 'killed' })).toBe(false)
     expect(denialOfLaunch('Agent could not start: GUARD refused')).toBe('GUARD refused')
     expect(denialOfLaunch('Launched background sub-agent')).toBeUndefined()
+  })
+
+  it("agent.report's e from a finished run: the public id, the type, the engine as provider, the parent when a sub-agent launched it; only text may be rewritten", () => {
+    const e = agentReportInputOf({ taskId: 'a9', status: 'stopped', summary: 'partial', agentType: 'Explore' }, ENGINE_PROVIDER)
+    expect(e).toEqual({ agentId: 'a9', subagentType: 'Explore', provider: ENGINE_PROVIDER, status: 'stopped', text: 'partial' })
+    expect(agentReportInputOf({ taskId: 'a9', status: 'success', summary: 's' }, ENGINE_PROVIDER, 'a1')).toMatchObject({
+      parentAgentId: 'a1',
+      subagentType: 'general-purpose',
+      status: 'completed',
+    })
+    expect(agentReportInputProblem(e, { ...e, text: 'shorter' })).toBeNull()
+    expect(agentReportInputProblem(e, { ...e, agentId: 'a1' })).toBe('agentId is pinned')
+    expect(agentReportInputProblem(e, { ...e, parentAgentId: 'a1' })).toBe('parentAgentId is pinned')
+    expect(agentReportInputProblem(e, { ...e, status: 'completed' })).toBe('status is pinned')
+    expect(agentReportInputProblem(e, { ...e, subagentType: 'explore' })).toBe('subagentType is pinned')
+    expect(agentReportInputProblem(e, { ...e, provider: { plugin: 'lab', tier: 'user' } })).toBe('provider is pinned')
+    expect(agentReportInputProblem(e, { ...e, text: 3 })).toBe('text is not a string')
+    expect(isAgentReportResult({ text: '' })).toBe(true)
+    expect(isAgentReportResult({ consumed: 'kept' })).toBe(true)
+    expect(isAgentReportResult({ consumed: '' })).toBe(false)
+    expect(isAgentReportResult({ consumed: true, text: 'x' })).toBe(false)
+    expect(isAgentReportResult({})).toBe(false)
+  })
+
+  it('admission: agent.report is raised and is a guard; agent.complete is not an event; agent.call and agent.limits are', () => {
+    const hook = (pattern: string) => [{ pattern }] as unknown as Parameters<typeof refuseRegistrations>[0]
+    expect(RAISED_EVENTS).toContain('agent.report')
+    expect(REFUSING_EVENTS).toContain('agent.report')
+    expect(REFUSING_EVENTS).toContain('agent.call')
+    expect(RAISED_EVENTS).not.toContain('agent.complete')
+    expect(refuseRegistrations(hook('agent.report'))).toBeNull()
+    expect(refuseRegistrations(hook('agent.call'))).toBeNull()
+    expect(refuseRegistrations(hook('agent.limits'))).toBeNull()
+    expect(refuseRegistrations(hook('agent.complete'))).toContain('agent.complete')
+  })
+
+  it('$.agent.call checks its argument', () => {
+    expect(modAgentCallArgsOf({ tool: 'Bash', input: { command: 'git status' }, agentId: 'a1', extra: 1 })).toEqual({
+      tool: 'Bash',
+      input: { command: 'git status' },
+      agentId: 'a1',
+    })
+    expect(modAgentCallArgsOf({ tool: 'Read', input: {} })).toEqual({ tool: 'Read', input: {} })
+    expect(() => modAgentCallArgsOf({ input: {} })).toThrow(/args\.tool/)
+    expect(() => modAgentCallArgsOf({ tool: 'Read' })).toThrow(/args\.input/)
+    expect(() => modAgentCallArgsOf({ tool: 'Read', input: {}, agentId: '' })).toThrow(/args\.agentId/)
   })
 
   it("a controller row as AgentInfo, the engine's statuses spelled as the declaration's", () => {
@@ -183,15 +260,13 @@ describe('$.agent through the runtime', () => {
     const spawned: unknown[] = []
     const forgotten: string[] = []
     const agents: ModAgentHost = {
+      ...unusedAgentHost,
       register: (spec, plugin) => registry.register(spec, plugin),
       forget: plugin => forgotten.push(plugin),
       list: () => [{ id: 'subagent-7', description: 'read it', type: 'lab:runner', status: 'running' }],
       spawn: async args => {
         spawned.push(args)
         return args.subagentType === 'nope' ? { deny: 'no such type' } : { model: 'm-1', agentId: 'subagent-7' }
-      },
-      wait: async () => {
-        throw new Error('unused')
       },
     }
     const { runtime, reports } = world(
@@ -242,10 +317,7 @@ describe('$.agent through the runtime', () => {
     const outcome: ModAgentOutcome = { agentId: 'a1', status: 'completed', text: 'found 3', description: 'scan', type: 'Explore' }
     const waits: Array<{ agentId: string; aborted: () => boolean }> = []
     const agents: ModAgentHost = {
-      register: () => '',
-      forget: () => {},
-      list: () => [],
-      spawn: async () => ({ deny: 'unused' }),
+      ...unusedAgentHost,
       wait: (agentId, { signal }) => {
         waits.push({ agentId, aborted: () => signal?.aborted ?? false })
         if (agentId !== 'slow') return Promise.resolve(outcome)
@@ -290,22 +362,141 @@ describe('$.agent through the runtime', () => {
     expect(waits[1]!.aborted()).toBe(true)
   })
 
-  it('agent.complete reaches a hook once per run, observe-only', async () => {
+  const report = (over: Partial<AgentReportInput> = {}): AgentReportInput => ({
+    agentId: 'a1',
+    subagentType: 'Explore',
+    provider: ENGINE_PROVIDER,
+    status: 'completed',
+    text: 'found 3',
+    ...over,
+  })
+
+  it('agent.report: what the outermost hook returns is delivered; next answers the text it was handed with the review off; with no hook the report goes as made', async () => {
+    const bare = world({})
+    await bare.runtime.ready
+    expect(bare.runtime.hasAgentReportHooks()).toBe(false)
+    expect(await bare.runtime.agentReport(report())).toEqual({ text: 'found 3' })
+
     const { runtime, reports } = world({
-      watcher: `
+      editor: `
         export function register(on) {
-          on('agent.complete', async ($, e, next) => {
-            await $.ui.log(e.agentId + ' ' + e.status + ' ' + e.text);
-            return next({ ...e, text: 'rewritten' });
+          on('agent.report', async ($, e, next) => {
+            const beneath = await next({ ...e, text: e.text + ' files' });
+            await $.ui.log(JSON.stringify({ e, beneath }));
+            return { text: '[' + e.status + '] ' + beneath.text };
           });
         }
       `,
     })
     await runtime.ready
-    runtime.agentComplete({ agentId: 'a1', status: 'completed', text: 'found 3', description: 'scan', type: 'Explore' })
-    runtime.agentComplete({ agentId: 'a2', status: 'killed', text: 'partial', description: 'other', type: 'general-purpose' })
-    await new Promise(resolve => setTimeout(resolve, 50))
-    expect(reports).toEqual(['watcher: a1 completed found 3', 'watcher: a2 killed partial'])
+    expect(runtime.hasAgentReportHooks()).toBe(true)
+    expect(await runtime.agentReport(report())).toEqual({ text: '[completed] found 3 files' })
+    expect(await runtime.agentReport(report({ agentId: 'a2', parentAgentId: 'a1', status: 'stopped', text: 'partial' }))).toEqual({
+      text: '[stopped] partial files',
+    })
+    const logged = reports.filter(line => line.startsWith('editor: {')).map(line => JSON.parse(line.slice('editor: '.length)))
+    expect(logged[0]).toEqual({ e: report(), beneath: { text: 'found 3 files', review: 'off' } })
+    expect(logged[1].e).toMatchObject({ agentId: 'a2', parentAgentId: 'a1', status: 'stopped' })
+  })
+
+  it('agent.report: { consumed } takes the report and is said, before or after next', async () => {
+    const { runtime, reports } = world({
+      keeper: `
+        export function register(on) {
+          on('agent.report', async ($, e, next) => {
+            if (e.agentId === 'late') await next(e);
+            return { consumed: 'kept by keeper' };
+          });
+        }
+      `,
+    })
+    await runtime.ready
+    expect(await runtime.agentReport(report())).toEqual({ consumed: 'kept by keeper' })
+    expect(await runtime.agentReport(report({ agentId: 'late' }))).toEqual({ consumed: 'kept by keeper' })
+    expect(reports.filter(line => /agent\.report \((a1|late)\) consumed by a hook: kept by keeper/.test(line))).toHaveLength(2)
+  })
+
+  it('agent.report: a hook that throws is skipped, one that moves a pinned field or answers no report is absent, and the report goes on', async () => {
+    const { runtime } = world({
+      broken: `
+        export function register(on) {
+          on('agent.report', async ($, e, next) => {
+            if (e.text === 'throw') throw new Error('boom');
+            if (e.text === 'after') { await next({ ...e, text: 'beneath' }); throw new Error('late boom'); }
+            if (e.text === 'pin') return next({ ...e, agentId: 'someone-else' });
+            if (e.text === 'shape') return { review: 'cleared' };
+            return next(e);
+          });
+        }
+      `,
+    })
+    await runtime.ready
+    expect(await runtime.agentReport(report({ text: 'throw' }))).toEqual({ text: 'throw' })
+    // After its next, what next answered is delivered.
+    expect(await runtime.agentReport(report({ text: 'after' }))).toEqual({ text: 'beneath' })
+    expect(await runtime.agentReport(report({ text: 'pin' }))).toEqual({ text: 'pin' })
+    expect(await runtime.agentReport(report({ text: 'shape' }))).toEqual({ text: 'shape' })
+  })
+
+  it('$.agent.call is an op event: the answer and its context come back, a hook above rewrites the tool and input but never whose call it is, and its deny rejects', async () => {
+    const calls: ModAgentCallArgs[] = []
+    const agents: ModAgentHost = {
+      ...unusedAgentHost,
+      call: async args => {
+        calls.push(args)
+        if (args.tool === 'Missing') return { deny: 'this agent has no tool named "Missing"' }
+        return { ref: 1, result: { ok: args.tool }, text: 'ran', context: ['left by a hook'] }
+      },
+      limits: () => ({ concurrent: 20, depth: 1, isBackgroundEnabled: true }),
+    }
+    const { runtime, reports } = world(
+      {
+        guard: `
+          export function register(on) {
+            on('agent.call', ($, e, next) => {
+              if (e.tool === 'Forbidden') return { deny: 'not that tool' };
+              if (e.tool === 'Move') return next({ ...e, tool: 'Read', input: { path: 'b' }, agentId: 'someone-else' });
+              return next(e);
+            });
+          }
+        `,
+        lab: `
+          export function register(on) {
+            on('prompt.submit', async ($, e, next) => {
+              const ran = await $.agent.call({ tool: 'Read', input: { path: 'a' }, agentId: 'a1' });
+              const lacks = await $.agent.call({ tool: 'Missing', input: {} });
+              const moved = await $.agent.call({ tool: 'Move', input: {} });
+              const denied = await $.agent.call({ tool: 'Forbidden', input: {} }).catch(err => err.name + ': ' + err.message);
+              const bad = await $.agent.call({ tool: 'Read' }).catch(err => err.name);
+              const cut = new AbortController();
+              cut.abort();
+              const stopped = await $.agent.call({ tool: 'Read', input: {} }, { signal: cut.signal });
+              const limits = await $.agent.limits();
+              await $.ui.log(JSON.stringify({ ran, lacks, moved, denied, bad, stopped, limits }));
+              return next(e);
+            });
+          }
+        `,
+      },
+      { agents },
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    const line = reports.find(r => r.startsWith('lab: {'))!
+    expect(JSON.parse(line.slice('lab: '.length))).toEqual({
+      ran: { ref: 1, result: { ok: 'Read' }, text: 'ran', context: ['left by a hook'] },
+      lacks: { deny: 'this agent has no tool named "Missing"' },
+      moved: { ref: 1, result: { ok: 'Read' }, text: 'ran', context: ['left by a hook'] },
+      denied: 'DeniedError: not that tool',
+      bad: 'TypeError',
+      stopped: { deny: 'the call was cut by its signal' },
+      limits: { concurrent: 20, depth: 1, isBackgroundEnabled: true },
+    })
+    expect(calls).toEqual([
+      { tool: 'Read', input: { path: 'a' }, agentId: 'a1' },
+      { tool: 'Missing', input: {} },
+      { tool: 'Read', input: { path: 'b' } },
+    ])
   })
 
   it('a host without an Agent tool refuses the noun by name', async () => {

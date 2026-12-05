@@ -2,8 +2,8 @@
  * A mod slot's session lifecycle (F-25): `session.start` under its bound,
  * `session.end` under one short bound (for one module alone with reason
  * `unload`), the roster of attached clients (`session.attach` /
- * `session.detach`), and the observe-only `session.state`, `session.stop`,
- * `agent.complete` and `task.stop`.
+ * `session.detach`), `agent.report`, and the observe-only `session.state`,
+ * `session.stop` and `task.stop`.
  */
 
 import { ModTurnRaises } from './ModTurnRaises'
@@ -21,7 +21,12 @@ import {
 } from './modRuntimeContract'
 import type { SessionEndReason } from '../engine/extensionSeam'
 import type { ModRosterClient } from './modSlotRegistry'
-import type { ModAgentOutcome } from './modAgents'
+import {
+  agentReportInputProblem,
+  isAgentReportResult,
+  type AgentReportInput,
+  type AgentReportSettlement,
+} from './modAgents'
 import type { PluginTaskStopEvent } from '../browser/worker/PluginTaskCoordinator'
 import type { PausableDeadline } from '../browser/workerKernel/pausableDeadline'
 
@@ -42,7 +47,7 @@ export abstract class ModSessionLifecycle extends ModTurnRaises {
   /** The roster's events, one after another, so a detach never overtakes
    *  its attach. */
   private rosterChain: Promise<void> = Promise.resolve()
-  /** `agent.complete` and `task.stop` raises, one at a time. */
+  /** `task.stop` raises, one at a time. */
   private agentChain: Promise<void> = Promise.resolve()
   /** The plugins whose `unload` hook is running: a question of theirs is
    *  refused, as one asked while the session ends is. */
@@ -292,17 +297,40 @@ export abstract class ModSessionLifecycle extends ModTurnRaises {
     for (const client of this.roster.values()) this.raiseRoster('session.attach', client)
   }
 
-  /** `agent.complete`: observe-only, raised once per subagent run that
-   *  reached a terminal state, in the order the runs ended. Never rejects. */
-  agentComplete(e: ModAgentOutcome): void {
-    this.agentChain = this.agentChain.then(async () => {
-      if (this.disposed || !this.dispatcher.hasHooksFor('agent.complete')) return
-      try {
-        await this.dispatcher.dispatch('agent.complete', e, () => ({ agentId: e.agentId }), { accepts: isRecord })
-      } catch (error) {
-        this.options.report(`mods: agent.complete failed: ${errorMessage(error)}`)
+  hasAgentReportHooks(): boolean {
+    return !this.disposed && this.dispatcher.hasHooksFor('agent.report')
+  }
+
+  /**
+   * `agent.report`: one run's report, before its parent reads it. What the
+   * outermost hook returns is delivered as `{ text }`; `{ consumed: reason }`
+   * takes the report. Core answers the text it was handed and delivers
+   * nothing. A chain that fails delivers the report as made. Never rejects.
+   */
+  async agentReport(input: AgentReportInput): Promise<AgentReportSettlement> {
+    if (!this.hasAgentReportHooks()) return { text: input.text }
+    try {
+      const result = (await this.dispatcher.dispatch(
+        'agent.report',
+        input,
+        (e: unknown) => {
+          const problem = agentReportInputProblem(input, e)
+          if (problem) throw new Error(`the rewritten event is refused: ${problem}`)
+          return { text: (e as AgentReportInput).text, review: 'off' }
+        },
+        { accepts: isAgentReportResult },
+      )) as { text?: string; consumed?: string }
+      if (typeof result.consumed === 'string') {
+        this.options.report(`mods: agent.report (${input.agentId}) consumed by a hook: ${result.consumed}`)
+        return { consumed: result.consumed }
       }
-    })
+      return { text: typeof result.text === 'string' ? result.text : input.text }
+    } catch (error) {
+      this.options.report(
+        `mods: agent.report (${input.agentId}) failed: ${errorMessage(error)}; the report is delivered as made`,
+      )
+      return { text: input.text }
+    }
   }
 
   /** `task.stop`: observe-only, raised once per stop asked of a plugin

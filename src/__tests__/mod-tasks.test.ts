@@ -174,6 +174,8 @@ describe('$.task through the runtime', () => {
       wait: async () => {
         throw new Error('unused')
       },
+      call: async () => ({ deny: 'unused' }),
+      limits: () => ({ concurrent: 1, depth: 1, isBackgroundEnabled: true }),
     }
     const { runtime, reports } = world(
       {
