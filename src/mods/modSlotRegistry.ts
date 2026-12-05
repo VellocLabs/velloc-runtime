@@ -129,6 +129,9 @@ export type ModSlotDrawing = {
     },
     signal?: AbortSignal,
   ): Promise<{ ok: true } | { ok: false; reason: string }>
+  /** A click on the bare backdrop of a scene, from its left and top edge (0)
+   *  to its right and bottom (1): `ui.pointer`. */
+  uiPointer(input: { x: number; y: number }, signal?: AbortSignal): Promise<void>
   closePane(plugin: string, id: string, signal?: AbortSignal): Promise<boolean>
   showPane(plugin: string, id: string): boolean
   /** Where a client draws the session's panes; null when it stopped. */

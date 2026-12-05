@@ -178,9 +178,10 @@ export type DispatchOptions = {
   /** Run only the hooks of the groups registered under these keys — "a later
    *  one runs its hooks alone" (`session.start` after a respawn). */
   onlyGroup?: string | readonly string[]
-  /** Run only the hooks this admits, by pattern and matcher: a component
-   *  heard by the hooks naming it alone (`AbovePromptList`). */
-  admits?: (link: { pattern: string; matcher?: unknown }) => boolean
+  /** Run only the hooks this admits, by plugin, pattern and matcher: a
+   *  component heard by the hooks naming it alone (`AbovePromptList`), an
+   *  event heard by one plugin's hooks alone (`ui.pointer`). */
+  admits?: (link: { plugin: string; pattern: string; matcher?: unknown }) => boolean
   /** A default matcher key: where `e` carries a string under it, a hook whose
    *  matcher leaves the key out hears only `e` of its own plugin, and `'*'`
    *  under the key names every value (`ui.render`'s `plugin`). */

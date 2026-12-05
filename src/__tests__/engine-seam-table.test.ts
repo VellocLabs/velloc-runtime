@@ -24,6 +24,7 @@ const RAISED_ELSEWHERE: Record<string, string> = {
   'ui.press': 'the drawing sites',
   'ui.input': 'the drawing sites',
   'ui.select': 'the drawing sites',
+  'ui.pointer': "the page's backdrop, a click where nothing covers a scene",
   'prompt.edit': "the page's prompt box (mods/modPromptEdit.ts)",
   'prompt.autocomplete': "the page's prompt-box typeahead (mods/promptBoxEvents.ts)",
   'prompt.change': "the page's prompt box and a plugin's fill (mods/promptBoxEvents.ts)",

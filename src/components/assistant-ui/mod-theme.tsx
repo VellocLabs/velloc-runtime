@@ -2,7 +2,8 @@
  * The session's mod theme on the page (F-25 `$.theme.set`): the palette as
  * Velloc's CSS tokens on the thread, a scene or a still ground behind the
  * conversation, and the app's own look kept where it must stand (permission
- * prompts). Display only: presses pass through the backdrop.
+ * prompts). Display only: presses pass through the backdrop, and a click
+ * on a scene's bare backdrop is told to the theme's plugin (`ui.pointer`).
  */
 import * as React from "react";
 import type { ModsUiTheme } from "@/browser/runtimeProtocol";
@@ -11,6 +12,7 @@ import { showColorScheme } from "@/lib/shownColorScheme";
 import { useModUi } from "./mod-ui-context";
 import { ModRenderTree, useCellViewport, useModRender } from "./mod-render";
 import { ModSvgStillContext } from "./mod-svg-image";
+import { backdropClickPlace } from "./mod-backdrop-pointer";
 import {
   CONTROL_TOKENS,
   THEME_TOKENS,
@@ -275,6 +277,22 @@ function isUnwatchedNow(): boolean {
   return reducedMotionQuery()?.matches ?? false;
 }
 
+function subscribeReducedMotion(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  const query = reducedMotionQuery();
+  query?.addEventListener("change", listener);
+  return () => query?.removeEventListener("change", listener);
+}
+
+function isReducedMotionNow(): boolean {
+  return typeof window !== "undefined" && (reducedMotionQuery()?.matches ?? false);
+}
+
+/** Whether the person asks for less motion, live. */
+export function useReducedMotion(): boolean {
+  return React.useSyncExternalStore(subscribeReducedMotion, isReducedMotionNow, () => false);
+}
+
 /** Whether a scene stands still: while the session works, while the window is
  *  hidden or another has the focus, and for a person who asks for less
  *  motion. It moves again when none of these holds. */
@@ -298,6 +316,19 @@ function SceneBackdrop({ theme, isWorking }: { theme: ModsUiTheme; isWorking: bo
     [backdrop, theme.plugin, theme.overrideColorScheme],
   );
   const drawn = useModRender("Backdrop", BACKDROP_REQUEST_ID, props, viewport);
+  const { uiPointer } = useModUi();
+  // The backdrop takes no press itself: a click is read off what carries it.
+  React.useEffect(() => {
+    const node = ref.current;
+    const carrier = node?.parentElement;
+    if (!node || !carrier || !uiPointer) return;
+    const onClick = (event: MouseEvent) => {
+      const place = backdropClickPlace(event, node, carrier);
+      if (place) void uiPointer(place).catch(() => {});
+    };
+    carrier.addEventListener("click", onClick);
+    return () => carrier.removeEventListener("click", onClick);
+  }, [uiPointer]);
   return (
     <div
       ref={ref}
@@ -320,9 +351,8 @@ function SceneBackdrop({ theme, isWorking }: { theme: ModsUiTheme; isWorking: bo
 }
 
 /** What stands behind the conversation: the theme's scene, drawn by the
- *  `ui.render` hooks on `Backdrop`, or its still ground. An image ground is
- *  not drawn: the app keeps its own. A scene stands still while `isWorking`,
- *  the session's turn running. */
+ *  `ui.render` hooks on `Backdrop`, or its still ground. A scene stands still
+ *  while `isWorking`, the session's turn running. */
 export function ModBackdrop({ isWorking = false }: { isWorking?: boolean }) {
   const { theme } = useModUi();
   const paintedByShell = React.useContext(ModShellPaintsThemeContext);

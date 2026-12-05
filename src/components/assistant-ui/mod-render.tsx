@@ -259,14 +259,17 @@ function ModButtonLabel({ label, action }: { label: string; action: unknown }) {
 }
 
 /** An `Svg` node. Drawn as an image: the markup never reaches the page, no
- *  script runs. A still copy where the site asks for none that moves. */
+ *  script runs. A still copy where the site asks for none that moves;
+ *  nothing where that copy is too long to draw. */
 function ModSvg({ props }: { props: Record<string, unknown> }) {
   const isStill = React.useContext(ModSvgStillContext);
   const source = String(props.source ?? "");
   const style: React.CSSProperties = {};
   if (typeof props.width === "number") style.width = props.width;
   if (typeof props.height === "number") style.height = props.height;
-  return <img alt={String(props.alt ?? "")} style={style} src={svgImageUrl(isStill ? stillSvgOf(source) : source)} />;
+  const shown = isStill ? stillSvgOf(source) : source;
+  if (shown === "") return null;
+  return <img alt={String(props.alt ?? "")} style={style} src={svgImageUrl(shown)} />;
 }
 
 function ModNode({ node, site }: { node: Node; site: SiteRef }): React.ReactElement | null {

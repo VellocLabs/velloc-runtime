@@ -42,6 +42,7 @@ import {
 import { ModPromptRows } from "./mod-render";
 import { ModPlacedProvider } from "./mod-placed";
 import { ModAppLook, ModBackdrop, useModThemeLook } from "./mod-theme";
+import { ModUnderlay, useModUnderlayShown } from "./mod-underlay";
 import { ThemeModsMenu } from "./theme-mods-menu";
 import { EnterPlanModeFooterControl } from "./enter-plan-mode-footer-control";
 import { SessionCardStack } from "./session-card-stack";
@@ -511,6 +512,8 @@ export const Thread: FC<{
   const statusChannel = useSessionStatusChannel();
   const { sessionPhase } = useNexusSessionStatus(statusChannel, sessionId);
   const modThemeLook = useModThemeLook();
+  // The underlay lies under the conversation, inside the thread's own stack.
+  const hasUnderlay = useModUnderlayShown();
   // Under a scene the footer floats over the conversation instead of scrolling
   // with it, so the viewport ends above it: its height is the viewport's bottom margin.
   const isSceneThemed = modThemeLook.attributes["data-mod-backdrop"] === "scene";
@@ -553,7 +556,7 @@ export const Thread: FC<{
         conversation and its composer end above it (F-24). */}
     <ThreadPrimitive.Root
       data-thread-session={sessionId}
-      className={cn("aui-root aui-thread-root @container relative flex h-full flex-col bg-background pb-[var(--thread-bottom-inset,0px)] has-[[data-slot=session-card-stack]]:[--thread-end-reserve:clamp(24px,calc(var(--thread-max-width)+654px-100cqw),315px)]", modThemeLook.className)}
+      className={cn("aui-root aui-thread-root @container relative flex h-full flex-col bg-background pb-[var(--thread-bottom-inset,0px)] has-[[data-slot=session-card-stack]]:[--thread-end-reserve:clamp(24px,calc(var(--thread-max-width)+654px-100cqw),315px)]", hasUnderlay && "isolate", modThemeLook.className)}
       {...modThemeLook.attributes}
       style={{
         ...modThemeLook.style,
@@ -565,6 +568,9 @@ export const Thread: FC<{
       {/* The session's mod theme (F-25 `$.theme.set`): its scene or still
           ground, behind the conversation; presses pass through. */}
       <ModBackdrop isWorking={sessionPhase.kind !== "idle"} />
+      {/* The mods' underlay (F-25 `ui.render` for `Underlay`): over the
+          backdrop, under the conversation; it takes no input. */}
+      <ModUnderlay isWorking={sessionPhase.kind !== "idle"} />
       {/* The transcript's top right corner: the session card stack (F-9; the
           mods' docked panes are its last cards, F-25), then the mods' toasts
           (`$.ui.toast`) beneath it. While the stack shows, the column keeps

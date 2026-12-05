@@ -12,6 +12,10 @@ export const SVG_IMAGE_CACHE_SIZE = 8;
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
+/** The most characters a still copy may hold once written out again; a
+ *  longer one is not drawn (`RENDER_SVG_MAX_CHARS`). */
+export const STILL_SVG_MAX_CHARS = 131_072;
+
 /** The elements that move an SVG drawing by themselves. */
 const MOTION_ELEMENTS = "animate, animateTransform, animateMotion, set";
 
@@ -54,12 +58,14 @@ function stillOf(source: string): string {
   const style = parsed.createElementNS(SVG_NS, "style");
   style.textContent = STILL_STYLE;
   root.appendChild(style);
-  return new XMLSerializer().serializeToString(root);
+  const still = new XMLSerializer().serializeToString(root);
+  return still.length > STILL_SVG_MAX_CHARS ? "" : still;
 }
 
 /** `source` as a drawing that never moves: each element at its own base
  *  value, with no animation element and no style-sheet animation. A source
- *  that does not parse is returned as it is. */
+ *  that does not parse is returned as it is; a copy that comes out longer
+ *  than `STILL_SVG_MAX_CHARS` is `""`, which draws nothing. */
 export function stillSvgOf(source: string): string {
   return remembered(stills, source, stillOf);
 }

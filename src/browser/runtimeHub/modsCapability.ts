@@ -27,6 +27,7 @@ import {
   isModsRenderPayload,
   isModsSetOptionsPayload,
   isModsUiInputPayload,
+  isModsUiPointerPayload,
   parseTopic,
   topic,
   wireError,
@@ -44,6 +45,7 @@ import {
   type ModsRenderResult,
   type ModsUiInputPayload,
   type ModsUiInputResult,
+  type ModsUiPointerPayload,
   type ModsPanePayload,
   type ModsSeatPayload,
   type ModsSetOptionsPayload,
@@ -319,6 +321,7 @@ export function registerModsCapability(
       reload: { scope: MODS_ACTION_SCOPES.reload, guard: isModsListPayload },
       render: { scope: MODS_ACTION_SCOPES.render, guard: isModsRenderPayload },
       uiInput: { scope: MODS_ACTION_SCOPES.uiInput, guard: isModsUiInputPayload },
+      uiPointer: { scope: MODS_ACTION_SCOPES.uiPointer, guard: isModsUiPointerPayload },
       closePane: { scope: MODS_ACTION_SCOPES.closePane, guard: isModsPanePayload },
       showPane: { scope: MODS_ACTION_SCOPES.showPane, guard: isModsPanePayload },
       seat: { scope: MODS_ACTION_SCOPES.seat, guard: isModsSeatPayload },
@@ -399,6 +402,11 @@ export function registerModsCapability(
           if (!slot?.uiInput) return { ok: false, reason: 'the session has no mod runtime' } satisfies ModsUiInputResult
           const { sessionId: _sessionId, ...input } = payload
           return (await slot.uiInput({ ...input, client: request.conn.connectionId })) satisfies ModsUiInputResult
+        }
+        case 'uiPointer': {
+          const payload = request.payload as ModsUiPointerPayload
+          await slotOf(request.conn, payload.sessionId)?.uiPointer?.({ x: payload.x, y: payload.y })
+          return { ok: true }
         }
         case 'closePane': {
           const payload = request.payload as ModsPanePayload

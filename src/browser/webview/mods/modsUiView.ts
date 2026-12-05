@@ -239,7 +239,7 @@ export function holdModsUiView(
 export function modsUiActions(
   connection: Pick<RuntimeConnection, 'request' | 'can'>,
   sessionId: string,
-): Pick<ModUiContextValue, 'render' | 'uiInput' | 'closePane' | 'showPane' | 'reportSeat' | 'answerAsk' | 'answerDevMods'> {
+): Pick<ModUiContextValue, 'render' | 'uiInput' | 'uiPointer' | 'closePane' | 'showPane' | 'reportSeat' | 'answerAsk' | 'answerDevMods'> {
   const can = (act: string): boolean => {
     try {
       return connection.can(MODS_CAPABILITY, act)
@@ -263,6 +263,13 @@ export function modsUiActions(
           uiInput: async input => {
             const result = await connection.request<ModsUiInputResult>('mods.uiInput', { sessionId, ...input })
             return { ok: result?.ok === true }
+          },
+        }
+      : {}),
+    ...(can('uiPointer')
+      ? {
+          uiPointer: async place => {
+            await connection.request('mods.uiPointer', { sessionId, ...place })
           },
         }
       : {}),

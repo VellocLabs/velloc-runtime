@@ -427,10 +427,7 @@ describe('theme args and state', () => {
       .toEqual({ backdrop: { vector: { viewBox: 24, paths: ['M0 0L24 24Z', { d: 'M1 1h2', strokeWidth: 2 }], color: 'text-muted' } } })
     expect(() => themeSetArgsOf({ backdrop: { vector: { viewBox: 24, paths: ['M0 0 url(x)'] } } })).toThrow(/path data/)
     expect(() => themeSetArgsOf({ backdrop: { vector: { viewBox: 24, paths: ['M0 0L2000000 0'] } } })).toThrow(/path data/)
-    expect(themeSetArgsOf({ backdrop: { image: { source: 'art/harbour.jpg', size: [64, 64], repeat: true } } })).toEqual({
-      backdrop: { image: { source: 'art/harbour.jpg', size: [64, 64], repeat: true } },
-    })
-    expect(() => themeSetArgsOf({ backdrop: { image: { source: '../secret.png' } } })).toThrow(/image.source/)
+    expect(() => themeSetArgsOf({ backdrop: { image: { source: 'art/harbour.jpg', size: [64, 64], repeat: true } } })).toThrow(/takes no \{ image \} ground/)
     expect(() => themeSetArgsOf({ overrideColorScheme: 'sepia' })).toThrow(/overrideColorScheme/)
     expect(() => themeSetArgsOf({ colors: { list: Object.assign([1], { extra: 2 }) } })).toThrow(/named key on a list/)
     expect(() => themeSetArgsOf({ colors: { big: 'x'.repeat(300_000) } })).toThrow(/longer than/)

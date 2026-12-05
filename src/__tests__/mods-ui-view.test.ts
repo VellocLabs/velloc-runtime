@@ -151,7 +151,7 @@ describe('modsUiActions', () => {
   }
 
   it('offers each action the connection can do, and sends the session with the payload', async () => {
-    const { connection, requests, answers } = connectionWith(['render', 'uiInput', 'closePane', 'showPane'])
+    const { connection, requests, answers } = connectionWith(['render', 'uiInput', 'uiPointer', 'closePane', 'showPane'])
     answers.set('mods.render', { kind: 'tree', tree: { type: 'Text' }, plugin: 'p' })
     answers.set('mods.uiInput', { ok: true })
     const { modsUiActions } = await import('../browser/webview/mods/modsUiView')
@@ -160,7 +160,9 @@ describe('modsUiActions', () => {
     expect(await actions.uiInput!({ kind: 'press', plugin: 'p', element: 'b', component: 'Pane', requestId: 'clock', handle: 1 })).toEqual({ ok: true })
     await actions.closePane!('p', 'clock')
     await actions.showPane!('p', 'clock')
-    expect(requests.map(r => r.route)).toEqual(['mods.render', 'mods.uiInput', 'mods.closePane', 'mods.showPane'])
+    await actions.uiPointer!({ x: 0.25, y: 0.5 })
+    expect(requests.map(r => r.route)).toEqual(['mods.render', 'mods.uiInput', 'mods.closePane', 'mods.showPane', 'mods.uiPointer'])
+    expect(requests[4]!.payload).toEqual({ sessionId: 's1', x: 0.25, y: 0.5 })
     expect(requests[0]!.payload).toEqual({ sessionId: 's1', component: 'Pane', requestId: 'clock', props: { title: 'C' } })
     expect(requests[2]!.payload).toEqual({ sessionId: 's1', plugin: 'p', id: 'clock' })
   })

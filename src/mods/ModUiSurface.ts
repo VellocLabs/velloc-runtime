@@ -24,6 +24,9 @@ import { ModPageBridge, type ModPageAnswer } from './modPage'
 import type { ModPlaceRegistry } from './modPlaces'
 import { ModPaneRegistry, type ModPaneSeat } from './modPanes'
 import { BACKDROP_REQUEST_ID, type ModThemeState } from './modTheme'
+import { sceneTreeProblem } from './sceneLimits'
+import { UNDERLAY_COMPONENT, UNDERLAY_LIST_COMPONENT, UNDERLAY_REQUEST_ID, underlayPropsOf } from './underlayLayers'
+import { renderUnderlay } from './underlayRender'
 import { ModUiState, type ModUiAskAnswer, type ModUiEvent, type ModUiSnapshot, type ModUiStale } from './modUi'
 import {
   RENDER_SURFACE,
@@ -160,6 +163,9 @@ export abstract class ModUiSurface extends ModEngineEvents {
     if (this.disposed || !this.dispatcher.hasHooksFor('ui.render')) return { kind: 'engine' }
     // The band's arrangement is raised inside the band's own drawing, never asked for.
     if (input.component === BAND_LIST_COMPONENT) return { kind: 'engine' }
+    // The underlay's order is raised inside the underlay's own drawing too.
+    if (input.component === UNDERLAY_LIST_COMPONENT) return { kind: 'engine' }
+    if (input.component === UNDERLAY_COMPONENT) return this.drawUnderlay(input, signal)
     // A scene is its theme's plugin's to draw; with none standing no hook is asked.
     const isBackdrop = input.component === 'Backdrop'
     if (isBackdrop && !this.theme.hasScene()) return { kind: 'engine' }
@@ -217,8 +223,9 @@ export abstract class ModUiSurface extends ModEngineEvents {
         accepts: (answer, plugin) => {
           if (!isRenderAnswer(answer)) return false
           const checked = validateRenderTree(answer)
-          if (!checked.ok) refused.push({ plugin, tree: answer, reason: checked.reason })
-          return checked.ok
+          const reason = checked.ok ? (isBackdrop ? sceneTreeProblem(answer) : null) : checked.reason
+          if (reason !== null) refused.push({ plugin, tree: answer, reason })
+          return reason === null
         },
         trace: entries => {
           trace = entries
@@ -328,6 +335,65 @@ export abstract class ModUiSurface extends ModEngineEvents {
       ...(plugins.length > 0 ? { plugins } : {}),
       ...(sections ? { sections } : {}),
       ...(Object.keys(drawnRewrites).length > 0 ? { rewrites: drawnRewrites } : {}),
+    }
+  }
+
+  /** `ui.render` for the underlay: every hooking plugin's layer, in the order
+   *  `UnderlayList` settles. The latest ask of a client is the one it shows. */
+  private async drawUnderlay(
+    input: { requestId: string; props: unknown; viewport?: RenderInput['viewport']; client?: string },
+    signal?: AbortSignal,
+  ): Promise<RenderOutcome> {
+    const props = underlayPropsOf(input.props)
+    if (!props || input.requestId !== UNDERLAY_REQUEST_ID) return { kind: 'engine' }
+    const key = drawingKeyOf(UNDERLAY_COMPONENT, UNDERLAY_REQUEST_ID, input.client)
+    const ask = ++this.renderAsks
+    this.latestRender.set(key, ask)
+    this.unsubscribeAll(key)
+    const drawn = await renderUnderlay(
+      {
+        dispatcher: this.dispatcher,
+        report: line => this.options.report(line),
+        dropTree: tree => this.dropRefused([{ tree }], new Map()),
+      },
+      { props, key, ...(input.viewport ? { viewport: input.viewport } : {}) },
+      signal,
+    )
+    if (this.latestRender.get(key) !== ask) return { kind: 'engine' }
+    this.latestRender.delete(key)
+    return drawn
+  }
+
+  /**
+   * A click on the bare backdrop of a scene: `ui.pointer`, heard by the hooks
+   * of the plugin that set the theme alone. Observe only: a hook's answer
+   * changes nothing, and it is no ask of the person's. Never rejects;
+   * nothing is raised with no scene standing.
+   */
+  async uiPointer(input: { x: number; y: number }, signal?: AbortSignal): Promise<void> {
+    const theme = this.theme.current()
+    const backdrop = theme?.backdrop
+    if (this.disposed || !theme || !backdrop || !('scene' in backdrop)) return
+    const owner = theme.plugin
+    const admits = (link: { plugin: string }): boolean => link.plugin === owner
+    if (!this.dispatcher.hasHooksFor('ui.pointer', admits)) return
+    const e = {
+      surface: RENDER_SURFACE,
+      component: 'Backdrop',
+      requestId: BACKDROP_REQUEST_ID,
+      scene: backdrop.scene,
+      type: 'click',
+      x: pointerStep(input.x),
+      y: pointerStep(input.y),
+    }
+    try {
+      await this.dispatcher.dispatch('ui.pointer', e, async () => ({}), {
+        ...(signal ? { signal } : {}),
+        admits,
+        accepts: result => isRecord(result),
+      })
+    } catch (error) {
+      if (!signal?.aborted) this.options.report(`${owner}: ui.pointer failed: ${errorMessage(error)}`)
     }
   }
 
@@ -617,6 +683,10 @@ export abstract class ModUiSurface extends ModEngineEvents {
     for (const key of [...this.drawings.keys()]) {
       if (clientOfKey(key) === client) this.forgetDrawing(key)
     }
+    // A drawing that holds no handler is in `readsOf` alone.
+    for (const key of [...this.readsOf.keys()]) {
+      if (clientOfKey(key) === client) this.unsubscribeAll(key)
+    }
   }
 
   /** `$.ui.invalidate(event)`: the plugin's drawings are asked for again,
@@ -771,6 +841,11 @@ export abstract class ModUiSurface extends ModEngineEvents {
 }
 
 /** A drawing: one client's drawing of one site (`component`, `requestId`). */
+/** A place on the backdrop from one edge (0) to the other (1), in steps of 1/64. */
+function pointerStep(value: number): number {
+  return Math.round(Math.min(1, Math.max(0, value)) * 64) / 64
+}
+
 function drawingKeyOf(component: string, requestId: string, client = ''): string {
   return `${siteKeyOf(component, requestId)}${client}`
 }

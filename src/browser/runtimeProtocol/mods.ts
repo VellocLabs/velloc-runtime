@@ -24,6 +24,9 @@ export const MODS_ACTION_SCOPES = {
   /** A press, a typing or a pick on an element a mod drew: runs the mod's
    *  own handler — `control`. */
   uiInput: 'control',
+  /** A click on the bare backdrop of a theme's scene (`ui.pointer`): runs
+   *  the hooks of the plugin that set the theme — `control`. */
+  uiPointer: 'control',
   /** The person closes a mod's pane (`ui.close`, origin `person`). */
   closePane: 'control',
   /** The person shows one of a session's panes (its tab). */
@@ -296,6 +299,8 @@ export const MODS_RENDER_SITES = [
   'PromptHint',
   'Placed',
   'Backdrop',
+  'Underlay',
+  'UnderlayList',
 ] as const
 export type ModsRenderSite = (typeof MODS_RENDER_SITES)[number]
 
@@ -352,6 +357,9 @@ export type ModsUiTheme = {
   backdrop?: Record<string, unknown>
   overrideColorScheme?: 'light' | 'dark'
   colors?: Record<string, unknown>
+  /** The theme's sound and its row styles, as `$.theme.set` checked them. */
+  sound?: Record<string, unknown>
+  style?: Record<string, unknown>
 }
 
 /** The snapshot and every `state` delta: the slot's status lines (one per
@@ -550,6 +558,10 @@ export type ModsUiInputPayload = {
 }
 
 export type ModsUiInputResult = { ok: true } | { ok: false; reason: string }
+
+/** `mods.uiPointer`'s payload: where on the backdrop the person clicked,
+ *  from its left and top edge (0) to its right and bottom (1). */
+export type ModsUiPointerPayload = { sessionId: string; x: number; y: number }
 
 export type ModsPanePayload = { sessionId: string; plugin: string; id: string }
 
@@ -929,7 +941,9 @@ export function isModsUiTheme(value: unknown): value is ModsUiTheme {
     isNonEmpty(value.requestId) &&
     (value.backdrop === undefined || isRecord(value.backdrop)) &&
     (value.overrideColorScheme === undefined || value.overrideColorScheme === 'light' || value.overrideColorScheme === 'dark') &&
-    (value.colors === undefined || isRecord(value.colors))
+    (value.colors === undefined || isRecord(value.colors)) &&
+    (value.sound === undefined || isRecord(value.sound)) &&
+    (value.style === undefined || isRecord(value.style))
   )
 }
 
@@ -1064,6 +1078,18 @@ export function isModsUiInputPayload(value: unknown): value is ModsUiInputPayloa
     (value.inputKind === undefined || value.inputKind === 'change' || value.inputKind === 'submit') &&
     (value.value === undefined || typeof value.value === 'string') &&
     (value.link === undefined || (isRecord(value.link) && typeof value.link.href === 'string'))
+  )
+}
+
+export function isModsUiPointerPayload(value: unknown): value is ModsUiPointerPayload {
+  const isPlace = (place: unknown): boolean => typeof place === 'number' && place >= 0 && place <= 1
+  return (
+    isRecord(value) &&
+    Object.keys(value).every(key => key === 'sessionId' || key === 'x' || key === 'y') &&
+    typeof value.sessionId === 'string' &&
+    value.sessionId !== '' &&
+    isPlace(value.x) &&
+    isPlace(value.y)
   )
 }
 

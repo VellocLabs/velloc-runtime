@@ -44,6 +44,8 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   'ui.press',
   'ui.input',
   'ui.select',
+  // a click on the bare backdrop of a theme's scene, heard by the theme's plugin alone
+  'ui.pointer',
   // the turn's boundaries, and each model response between
   // them — a streaming event
   'turn.start',

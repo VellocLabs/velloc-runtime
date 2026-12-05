@@ -77,6 +77,7 @@ export type ModUiRenderSite =
   | 'PromptHint'
   | 'Placed'
   | 'Backdrop'
+  | 'Underlay'
 
 export type ModUiViewport = { columns: number; rows: number; isFullscreen?: boolean }
 
@@ -214,6 +215,9 @@ export type ModUiContextValue = {
   }) => Promise<ModUiRenderResult>
   /** A press, a typing or a pick on an element a mod drew. */
   uiInput?: (input: ModUiInputRequest) => Promise<{ ok: boolean }>
+  /** A click on the bare backdrop of a scene, from its left and top edge (0)
+   *  to its right and bottom (1). Absent where the connection cannot. */
+  uiPointer?: (place: { x: number; y: number }) => Promise<void>
   /** The person's close mark on a pane (`ui.close`, origin `person`). */
   closePane?: (plugin: string, id: string) => Promise<void>
   /** The person's click on a pane's tab. */

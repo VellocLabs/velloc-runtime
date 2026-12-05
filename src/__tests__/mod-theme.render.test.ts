@@ -361,7 +361,7 @@ describe('the backdrop', () => {
     expect(screen.getByTestId('mod-backdrop')).toBeTruthy()
   })
 
-  it('draws a still ground behind the conversation with presses passing through; an image ground keeps the app\'s own', () => {
+  it('draws a still ground behind the conversation with presses passing through; a ground the page does not know keeps the app\'s own', () => {
     render(withUi({ theme: { plugin: 'look', requestId: 'theme', backdrop: { color: '#102030' } } }, createElement(ModBackdrop)))
     const layer = screen.getByTestId('mod-backdrop')
     expect(layer.getAttribute('data-mod-backdrop-kind')).toBe('color')

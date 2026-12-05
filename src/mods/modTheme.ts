@@ -8,36 +8,45 @@
  */
 
 import { isPaneId } from './modRender'
+import {
+  fail,
+  gradientOf,
+  groundColorOf,
+  isNumberIn,
+  isRawThemeColor,
+  isRecord,
+  onlyKeys,
+  vectorOf,
+  type ThemeGradient,
+  type ThemeVector,
+} from './modThemeGround'
+import { themeSoundOf, type ThemeSound } from './modThemeSound'
+import { themeStyleOf, type ThemeStyle } from './modThemeStyle'
 
-/** The design system's color names a still ground may use for a color. */
-export const THEME_COLOR_NAMES = [
-  'surface-0', 'surface-1', 'surface-2', 'surface-3',
-  'text-primary', 'text-secondary', 'text-muted', 'text-disabled',
-  'fill-primary', 'on-primary', 'border', 'border-strong', 'border-stronger',
-  'fill-accent', 'text-accent', 'bg-accent', 'on-accent', 'border-accent',
-  'fill-danger', 'text-danger', 'bg-danger', 'on-danger', 'border-danger',
-  'fill-success', 'text-success', 'bg-success', 'on-success', 'border-success',
-  'fill-warning', 'text-warning', 'bg-warning', 'on-warning', 'border-warning',
-  'fill-pro', 'text-pro', 'bg-pro', 'on-pro', 'border-pro',
-] as const
+export {
+  THEME_COLOR_NAMES,
+  isPathData,
+  isRawThemeColor,
+  isThemeColor,
+  type ThemeGradientStop,
+  type ThemeTiling,
+  type ThemeVectorPath,
+} from './modThemeGround'
+export type { ThemeSound } from './modThemeSound'
+export type { ThemeStyle } from './modThemeStyle'
 
 export type ThemeGlass = { blur?: number; tint?: string; opacity?: number }
-export type ThemeTiling = { size?: [number, number]; repeat?: boolean }
-export type ThemeGradientStop = string | { at: number; color: string }
-export type ThemeVectorPath = string | { d: string; strokeWidth?: number; color?: string }
 
 export type ThemeScene = { scene: string; glass?: ThemeGlass | false }
-export type ThemeGround =
-  | { color: string }
-  | { gradient: ThemeTiling & { stops: ThemeGradientStop[]; angle?: number; shape?: 'linear' | 'radial' } }
-  | { vector: ThemeTiling & { viewBox: number | [number, number]; paths: ThemeVectorPath[]; color?: string } }
-  | { image: ThemeTiling & { source: string } }
+export type ThemeGround = { color: string } | { gradient: ThemeGradient } | { vector: ThemeVector }
 
 /** `$.theme.set`'s argument, checked. `backdrop: false` is the app's own. */
 export type ThemeSetArgs = {
   backdrop?: ThemeScene | ThemeGround | false
   overrideColorScheme?: 'light' | 'dark'
   colors?: Record<string, unknown>
+  sound?: ThemeSound
+  style?: ThemeStyle
 }
 
 /** What `$.theme.set` / `$.theme.clear` resolve to. */
@@ -56,6 +65,8 @@ export type ModThemeSnapshot = {
   backdrop?: { scene: string; glass: ThemeFilledGlass } | ThemeGround
   overrideColorScheme?: 'light' | 'dark'
   colors?: Record<string, unknown>
+  sound?: ThemeSound
+  style?: ThemeStyle
 }
 
 /** `RenderPropsOf['Backdrop']`. */
@@ -64,6 +75,19 @@ export type BackdropRenderProps = {
   plugin: string
   glass: ThemeFilledGlass
   overrideColorScheme?: 'light' | 'dark'
+}
+
+/** `ui.pointer`'s `e`: a click on a scene's bare backdrop, and where. Every
+ *  key is the engine's; `x` and `y` run from the left and top edge (0) to
+ *  the right and bottom (1), in steps of 1/64. */
+export type UiPointerInput = {
+  surface: 'desktop'
+  component: 'Backdrop'
+  requestId: string
+  scene: string
+  type: 'click'
+  x: number
+  y: number
 }
 
 /** The `requestId` of a scene's `ui.render` instance, and of a theme with none. */
@@ -76,67 +100,7 @@ export const THEME_GLASS_DEFAULT = { blur: 16, opacity: 0.6 } as const
  *  stays small. */
 export const THEME_MAX_JSON_CHARS = 262_144
 const COLORS_MAX_DEPTH = 8
-const PATH_MAX_CHARS = 16_384
-const PATH_MAX_NUMBER = 1_000_000
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
-
-const RAW_HEX = /^#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
-const RAW_FUNCTION = /^(?:rgba?|hsla?)\(\s*[-+0-9.eE%\s,/]*(?:deg)?[-+0-9.eE%\s,/]*\)$/
-const PATH_DATA = /^[MmZzLlHhVvCcSsQqTtAa0-9eE.,+\-\s]+$/
-const IMAGE_SOURCE = /^(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:png|jpe?g)$/i
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function fail(message: string): never {
-  throw new TypeError(`$.theme.set: ${message}`)
-}
-
-function isNumberIn(value: unknown, low: number, high: number): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value >= low && value <= high
-}
-
-/** A color written as is: `#hex`, or an rgb, rgba, hsl or hsla function of numbers. */
-export function isRawThemeColor(value: unknown): value is string {
-  return typeof value === 'string' && (RAW_HEX.test(value) || RAW_FUNCTION.test(value))
-}
-
-/** A ground's color: raw, `transparent`, or a design-system name. */
-export function isThemeColor(value: unknown): value is string {
-  return (
-    isRawThemeColor(value) ||
-    value === 'transparent' ||
-    (typeof value === 'string' && (THEME_COLOR_NAMES as readonly string[]).includes(value))
-  )
-}
-
-function onlyKeys(value: Record<string, unknown>, allowed: readonly string[], where: string): void {
-  for (const key of Object.keys(value)) {
-    if (!allowed.includes(key)) fail(`${where} takes no key named "${key}"`)
-  }
-}
-
-function colorOf(value: unknown, where: string): string {
-  if (!isThemeColor(value)) fail(`${where} must be a raw color, "transparent" or a design-system color name`)
-  return value
-}
-
-function tilingOf(value: Record<string, unknown>, where: string): ThemeTiling {
-  const out: ThemeTiling = {}
-  if (value.size !== undefined) {
-    const size = value.size
-    if (!Array.isArray(size) || size.length !== 2 || !size.every(side => isNumberIn(side, 1, 256))) {
-      fail(`${where}.size must be [width, height], each from 1 to 256`)
-    }
-    out.size = [size[0] as number, size[1] as number]
-  }
-  if (value.repeat !== undefined) {
-    if (typeof value.repeat !== 'boolean') fail(`${where}.repeat must be a boolean`)
-    out.repeat = value.repeat
-  }
-  return out
-}
 
 function glassOf(value: unknown): ThemeGlass | false {
   if (value === false) return false
@@ -158,103 +122,18 @@ function glassOf(value: unknown): ThemeGlass | false {
   return glass
 }
 
-function gradientOf(value: unknown): ThemeGround {
-  if (!isRecord(value)) fail('backdrop.gradient must be an object')
-  onlyKeys(value, ['stops', 'angle', 'shape', 'size', 'repeat'], 'backdrop.gradient')
-  const stops = value.stops
-  if (!Array.isArray(stops) || stops.length < 2 || stops.length > 16) fail('backdrop.gradient.stops must hold 2 to 16 colors')
-  let last = -1
-  const checked: ThemeGradientStop[] = stops.map((stop: unknown, index: number) => {
-    if (isRecord(stop)) {
-      onlyKeys(stop, ['at', 'color'], `backdrop.gradient.stops[${index}]`)
-      if (!isNumberIn(stop.at, 0, 1)) fail(`backdrop.gradient.stops[${index}].at must be from 0 to 1`)
-      if (stop.at < last) fail('backdrop.gradient.stops must run in order')
-      last = stop.at
-      return { at: stop.at, color: colorOf(stop.color, `backdrop.gradient.stops[${index}].color`) }
-    }
-    const at = index / (stops.length - 1)
-    if (at < last) fail('backdrop.gradient.stops must run in order')
-    last = at
-    return colorOf(stop, `backdrop.gradient.stops[${index}]`)
-  })
-  const gradient: ThemeTiling & { stops: ThemeGradientStop[]; angle?: number; shape?: 'linear' | 'radial' } = {
-    stops: checked,
-    ...tilingOf(value, 'backdrop.gradient'),
-  }
-  if (value.angle !== undefined) {
-    if (!isNumberIn(value.angle, -360, 360)) fail('backdrop.gradient.angle must be from -360 to 360')
-    gradient.angle = value.angle
-  }
-  if (value.shape !== undefined) {
-    if (value.shape !== 'linear' && value.shape !== 'radial') fail('backdrop.gradient.shape must be "linear" or "radial"')
-    gradient.shape = value.shape
-  }
-  return { gradient }
-}
+const GROUND_KEYS = ['color', 'gradient', 'vector'] as const
 
-/** Whole SVG path data: path letters and numbers alone, bounded. */
-export function isPathData(value: unknown): value is string {
-  if (typeof value !== 'string' || value.length === 0 || value.length > PATH_MAX_CHARS) return false
-  if (!PATH_DATA.test(value) || !/^\s*[Mm]/.test(value)) return false
-  const numbers = value.match(/[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g) ?? []
-  return numbers.every(text => Math.abs(Number(text)) <= PATH_MAX_NUMBER)
-}
-
-function vectorOf(value: unknown): ThemeGround {
-  if (!isRecord(value)) fail('backdrop.vector must be an object')
-  onlyKeys(value, ['viewBox', 'paths', 'color', 'size', 'repeat'], 'backdrop.vector')
-  const box = value.viewBox
-  const viewBox =
-    isNumberIn(box, 1, 256)
-      ? box
-      : Array.isArray(box) && box.length === 2 && box.every(side => isNumberIn(side, 1, 256))
-        ? ([box[0], box[1]] as [number, number])
-        : fail('backdrop.vector.viewBox must be a side, or [width, height], from 1 to 256')
-  const paths = value.paths
-  if (!Array.isArray(paths) || paths.length === 0 || paths.length > 64) fail('backdrop.vector.paths must hold 1 to 64 paths')
-  const checked: ThemeVectorPath[] = paths.map((path: unknown, index: number) => {
-    const where = `backdrop.vector.paths[${index}]`
-    if (typeof path === 'string') {
-      if (!isPathData(path)) fail(`${where} is not whole path data`)
-      return path
-    }
-    if (!isRecord(path)) fail(`${where} must be path data or { d, strokeWidth?, color? }`)
-    onlyKeys(path, ['d', 'strokeWidth', 'color'], where)
-    if (!isPathData(path.d)) fail(`${where}.d is not whole path data`)
-    const out: { d: string; strokeWidth?: number; color?: string } = { d: path.d }
-    if (path.strokeWidth !== undefined) {
-      if (!isNumberIn(path.strokeWidth, 0, 64) || path.strokeWidth === 0) fail(`${where}.strokeWidth must be above 0 and at most 64`)
-      out.strokeWidth = path.strokeWidth
-    }
-    if (path.color !== undefined) out.color = colorOf(path.color, `${where}.color`)
-    return out
-  })
-  const vector: ThemeTiling & { viewBox: number | [number, number]; paths: ThemeVectorPath[]; color?: string } = {
-    viewBox,
-    paths: checked,
-    ...tilingOf(value, 'backdrop.vector'),
-  }
-  if (value.color !== undefined) vector.color = colorOf(value.color, 'backdrop.vector.color')
-  return { vector }
-}
-
-function imageOf(value: unknown): ThemeGround {
-  if (!isRecord(value)) fail('backdrop.image must be an object')
-  onlyKeys(value, ['source', 'size', 'repeat'], 'backdrop.image')
-  const source = value.source
-  if (typeof source !== 'string' || !IMAGE_SOURCE.test(source) || source.split('/').some(part => part === '..' || part === '.')) {
-    fail('backdrop.image.source must be a .png or .jpg path inside the mod folder, with / between folders and no ..')
-  }
-  return { image: { source, ...tilingOf(value, 'backdrop.image') } }
-}
-
-const GROUND_KEYS = ['color', 'gradient', 'vector', 'image'] as const
+/** Why a picture ground is refused, and what to give instead. */
+export const THEME_IMAGE_GROUND_REFUSED =
+  "backdrop takes no { image } ground: a backdrop is pure vector, so redraw the picture as a scene's Svg or as a { vector } ground"
 
 function backdropOf(value: unknown): ThemeScene | ThemeGround | false {
   if (value === false) return false
   if (!isRecord(value)) fail('backdrop must be a scene, a still ground or false')
+  if (value.image !== undefined) fail(THEME_IMAGE_GROUND_REFUSED)
   const kinds = ['scene', ...GROUND_KEYS].filter(key => value[key] !== undefined)
-  if (kinds.length !== 1) fail('backdrop must name exactly one of scene, color, gradient, vector or image')
+  if (kinds.length !== 1) fail('backdrop must name exactly one of scene, color, gradient or vector')
   const kind = kinds[0]
   if (kind === 'scene') {
     // `id` is accepted as an alias of `scene` for mods that target several engines, and ignored.
@@ -263,10 +142,9 @@ function backdropOf(value: unknown): ThemeScene | ThemeGround | false {
     return value.glass === undefined ? { scene: value.scene } : { scene: value.scene, glass: glassOf(value.glass) }
   }
   onlyKeys(value, [kind!], 'backdrop')
-  if (kind === 'color') return { color: colorOf(value.color, 'backdrop.color') }
-  if (kind === 'gradient') return gradientOf(value.gradient)
-  if (kind === 'vector') return vectorOf(value.vector)
-  return imageOf(value.image)
+  if (kind === 'color') return { color: groundColorOf(value.color, 'backdrop.color') }
+  if (kind === 'gradient') return { gradient: gradientOf(value.gradient, 'backdrop.gradient', groundColorOf) }
+  return { vector: vectorOf(value.vector, 'backdrop.vector', groundColorOf) }
 }
 
 /** `colors` held to bounded JSON data: no unsafe key, no named key on a list. */
@@ -294,11 +172,11 @@ function boundedJsonProblem(value: unknown, depth: number): string | undefined {
   return undefined
 }
 
-const ATTRIBUTES = ['backdrop', 'overrideColorScheme', 'colors'] as const
+const ATTRIBUTES = ['backdrop', 'overrideColorScheme', 'colors', 'sound', 'style'] as const
 
 /** `$.theme.set`'s argument checked: an unknown attribute is refused by name. */
 export function themeSetArgsOf(value: unknown): ThemeSetArgs {
-  if (!isRecord(value)) fail('takes one object of attributes: backdrop, overrideColorScheme, colors')
+  if (!isRecord(value)) fail(`takes one object of attributes: ${ATTRIBUTES.join(', ')}`)
   for (const key of Object.keys(value)) {
     if (!(ATTRIBUTES as readonly string[]).includes(key)) fail(`unknown attribute "${key}"`)
   }
@@ -316,6 +194,8 @@ export function themeSetArgsOf(value: unknown): ThemeSetArgs {
     if (problem) fail(`colors ${problem}`)
     args.colors = value.colors
   }
+  if (value.sound !== undefined) args.sound = themeSoundOf(value.sound)
+  if (value.style !== undefined) args.style = themeStyleOf(value.style)
   if (Object.keys(args).length === 0) fail('names no attribute')
   if (JSON.stringify(args).length > THEME_MAX_JSON_CHARS) fail(`the theme is longer than ${THEME_MAX_JSON_CHARS} characters as JSON`)
   return args
@@ -354,6 +234,8 @@ function snapshotOf(plugin: string, args: ThemeSetArgs): ModThemeSnapshot {
   }
   if (args.overrideColorScheme) snapshot.overrideColorScheme = args.overrideColorScheme
   if (args.colors) snapshot.colors = args.colors
+  if (args.sound) snapshot.sound = args.sound
+  if (args.style) snapshot.style = args.style
   return snapshot
 }
 

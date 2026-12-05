@@ -430,6 +430,9 @@ describe('the drawing actions', () => {
         calls.push({ what: 'uiInput', input })
         return { ok: true }
       },
+      uiPointer: async input => {
+        calls.push({ what: 'uiPointer', input })
+      },
       closePane: async (plugin, id) => {
         calls.push({ what: 'closePane', input: { plugin, id } })
         return true
@@ -479,6 +482,24 @@ describe('the drawing actions', () => {
     const shown = await control.client.request('mods.showPane', { sessionId: 's1', plugin: 'p', id: 'clock' })
     expect(shown.ok && shown.result).toEqual({ shown: true })
     expect(calls.slice(-2).map(c => c.what)).toEqual(['closePane', 'showPane'])
+  })
+
+  it('mods.uiPointer is control: refused under observe, a malformed place refused, a click handed to the slot', async () => {
+    const observe = makeRig()
+    const calls = drawingSlot()
+    await observe.client.hello({ scopeCeiling: 'observe' })
+    const refused = await observe.client.request('mods.uiPointer', { sessionId: 's1', x: 0.5, y: 0.5 })
+    expect(!refused.ok && refused.error.code).toBe('forbidden_scope')
+    const control = makeRig()
+    await control.client.hello({ scopeCeiling: 'control' })
+    const bad = await control.client.request('mods.uiPointer', { sessionId: 's1', x: 2, y: 0.5 })
+    expect(bad.ok).toBe(false)
+    const clicked = await control.client.request('mods.uiPointer', { sessionId: 's1', x: 0.25, y: 0.75 })
+    expect(clicked.ok && clicked.result).toEqual({ ok: true })
+    expect(calls.at(-1)).toEqual({ what: 'uiPointer', input: { x: 0.25, y: 0.75 } })
+    // A session with no mod runtime hears nothing and fails nothing.
+    const none = await control.client.request('mods.uiPointer', { sessionId: 's9', x: 0.25, y: 0.75 })
+    expect(none.ok && none.result).toEqual({ ok: true })
   })
 
   it('mods.seat is control and reaches the slot under the connection id; none is null, a malformed seat refused', async () => {

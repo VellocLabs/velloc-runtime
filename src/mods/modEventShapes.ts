@@ -35,7 +35,8 @@ import type {
 } from './modRender'
 import type { AbovePromptListRenderProps } from './bandArrangement'
 import type { PlacedRenderProps } from './modPlaces'
-import type { BackdropRenderProps } from './modTheme'
+import type { BackdropRenderProps, UiPointerInput } from './modTheme'
+import type { UnderlayListRenderProps, UnderlayRenderProps } from './underlayLayers'
 
 /** One event's `e` and the value its hooks return (`unknown`: not declared). */
 type Shape<E, R = unknown> = { e: E; result: R }
@@ -57,6 +58,7 @@ export type ModEventShapes = {
   'session.compact': Shape<SessionCompactInput, SessionCompactResult>
   'session.send': Shape<SessionSendInput, SessionSendResult>
   'session.receive': Shape<SessionReceiveInput>
+  'ui.pointer': Shape<UiPointerInput, Record<string, never>>
   'agent.offer': Shape<AgentOfferInput, AgentOfferResult>
   'agent.spawn': Shape<AgentSpawnInput, AgentSpawnDecision>
   'turn.request': Shape<TurnRequestInput>
@@ -79,6 +81,8 @@ export type ModRenderProps = {
   PromptHint: PromptHintRenderProps
   Placed: PlacedRenderProps
   Backdrop: BackdropRenderProps
+  Underlay: UnderlayRenderProps
+  UnderlayList: UnderlayListRenderProps
 }
 
 /** What every `ui.render` event carries besides its site's props. */
