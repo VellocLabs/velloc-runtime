@@ -559,8 +559,9 @@ function internalWriteDirs(ctx: FilePermissionContext): string[] {
 }
 
 /**
- * Whether a write target is internal. A target with no link of its own
- * (`resolved === lexical`) is matched on its resolved form, so a carve-out
+ * Whether a write target is internal. A target with no link of its own (its
+ * resolved form equals the lexical path up to spelling) is matched on its
+ * resolved form, so a carve-out
  * root's other host spelling — an 8.3 short name — still matches. A target
  * whose path follows a link must also name the carve-out lexically, so a link
  * from outside into it is not carved out, and its resolved form must stay
@@ -574,7 +575,7 @@ async function isInternalWriteForms(
   memo: ResolutionMemo,
 ): Promise<boolean> {
   if (forms.kind !== 'resolved') return isInternalWritePath(forms.lexical, ctx)
-  if (isInternalWritePath(forms.lexical, ctx) || forms.resolved === forms.lexical) {
+  if (isInternalWritePath(forms.lexical, ctx) || normPath(forms.resolved) === normPath(forms.lexical)) {
     const dirs = internalWriteDirs(ctx)
     if (dirs.length > 0) {
       const roots = await resolveRootFormsKeepingLeaf(dirs, ctx.fs, memo)
