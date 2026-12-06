@@ -43,6 +43,12 @@ function filesFs(files: Record<string, string | Error>) {
   return { fs, reads }
 }
 
+/** A context in a realm whose host named the managed folder. */
+const managedCtx = () => {
+  rememberHostFacts({ managedSettingsDir: MANAGED })
+  return { homeDir: HOME }
+}
+
 const settingsText = (body: Record<string, unknown>): string => JSON.stringify({ version: 1, ...body })
 
 afterEach(() => {
@@ -64,14 +70,6 @@ describe('where the managed layer is read from', () => {
     expect((await readLayer('policySettings', { homeDir: HOME }, fs)).source).toBe('default')
     expect(await policyForbidsPlugin({ homeDir: HOME }, fs, 'p')).toBe(false)
     expect(reads.every(path => path === USER_FILE)).toBe(true)
-  })
-
-  it('an empty folder in the context overrides the host', async () => {
-    rememberHostFacts({ managedSettingsDir: MANAGED })
-    const { fs, reads } = filesFs({ [MANAGED_FILE]: settingsText({ permissions: { deny: ['Bash'] } }) })
-    const bySource = await loadPermissionSettingsBySource({ homeDir: HOME, managedDir: '' }, fs)
-    expect(bySource.map(entry => entry.source)).toEqual(['userSettings'])
-    expect(reads).not.toContain(MANAGED_FILE)
   })
 
   it('the reserved command-line slot reads nothing', async () => {
@@ -109,7 +107,7 @@ describe('the managed layer outranks the others', () => {
       [USER_FILE]: settingsText({ permissions: { defaultMode: 'bypassPermissions' } }),
       [MANAGED_FILE]: settingsText({ permissions: { disableBypassPermissionsMode: 'disable' } }),
     })
-    const bySource = await loadPermissionSettingsBySource({ homeDir: HOME, managedDir: MANAGED }, fs)
+    const bySource = await loadPermissionSettingsBySource(managedCtx(), fs)
     const rules = applyPermissionRulesBySource(createInitialBrowserAppState().permissionRules, bySource)
     expect(rules.bypassPermissionsModeDisabled).toBe(true)
     expect(rules.mode).toBe('default')
@@ -121,7 +119,7 @@ describe('a managed folder without a readable file', () => {
     const { fs } = filesFs({
       [USER_FILE]: settingsText({ permissions: { defaultMode: 'bypassPermissions', allow: ['Read'] } }),
     })
-    const bySource = await loadPermissionSettingsBySource({ homeDir: HOME, managedDir: MANAGED }, fs)
+    const bySource = await loadPermissionSettingsBySource(managedCtx(), fs)
     expect(bySource.find(entry => entry.source === 'policySettings')).toEqual({
       source: 'policySettings',
       permissions: undefined,
@@ -139,7 +137,7 @@ describe('a managed folder without a readable file', () => {
       [USER_FILE]: settingsText({ permissions: { defaultMode: 'bypassPermissions', allow: ['Read'] } }),
       [MANAGED_FILE]: fsError('EACCES'),
     })
-    const bySource = await loadPermissionSettingsBySource({ homeDir: HOME, managedDir: MANAGED }, fs)
+    const bySource = await loadPermissionSettingsBySource(managedCtx(), fs)
     const rules = applyPermissionRulesBySource(createInitialBrowserAppState().permissionRules, bySource)
     expect(rules.bypassPermissionsModeDisabled).toBe(true)
     expect(rules.mode).toBe('default')
@@ -157,6 +155,6 @@ describe('the host fact', () => {
 
   it('plugin policy reads the managed file', async () => {
     const { fs } = filesFs({ [MANAGED_FILE]: settingsText({ enabledPlugins: { p: false } }) })
-    expect(await policyForbidsPlugin({ homeDir: HOME, managedDir: MANAGED }, fs, 'p')).toBe(true)
+    expect(await policyForbidsPlugin(managedCtx(), fs, 'p')).toBe(true)
   })
 })

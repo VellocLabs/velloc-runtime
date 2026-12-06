@@ -78,21 +78,16 @@ export type SettingsPathContext = {
    *  `loadEffectiveSettings` reads `userSettings` only (project/local are
    *  skipped, not re-resolved under HOME). */
   projectRoot?: string
-  /** The machine-wide managed settings folder, which anchors
-   *  `policySettings` (`<managedDir>/managed-settings.json`). Left out: the
-   *  folder the host reported as admin-only (`hostFacts`). Empty, or no
-   *  report: there is no managed layer. */
-  managedDir?: string
 }
 
 /**
  * Security: the managed folder comes only from the host, which names it only
- * when no one but an administrator can write it (F-13). Never a guess at
- * `%ProgramData%`: a folder anyone could create there must not be read as
- * managed.
+ * when no one but an administrator can write it (F-13); no caller can name
+ * another. Never a guess at `%ProgramData%`: a folder anyone could create
+ * there must not be read as managed. No report: no managed layer.
  */
-function managedLayerDir(ctx: SettingsPathContext): string {
-  return ctx.managedDir ?? hostFacts().managedSettingsDir ?? ''
+function managedLayerDir(): string {
+  return hostFacts().managedSettingsDir ?? ''
 }
 
 /** The sources a load reads for `ctx`, in merge order. */
@@ -105,7 +100,7 @@ function sourcesToRead(ctx: SettingsPathContext): SettingsLayer[] {
       case 'localSettings':
         return Boolean(ctx.projectRoot)
       case 'policySettings':
-        return Boolean(managedLayerDir(ctx))
+        return Boolean(managedLayerDir())
       case 'flagSettings':
         return false
     }
@@ -134,7 +129,7 @@ export function layerRootDir(
     // An empty root reads as defaults: no managed folder, and `flagSettings`
     // is a reserved slot with no file.
     case 'policySettings':
-      return managedLayerDir(ctx)
+      return managedLayerDir()
     case 'flagSettings':
       return ''
   }
@@ -718,8 +713,9 @@ export function mergeSettingsSources(
 /**
  * Read every file-backed source available in `ctx`, merged by precedence.
  * Skips flag (no file), policy without a managed folder, and project/local
- * when no `projectRoot` is set. A managed folder without its file is no layer. Returns the merged settings plus the list of sources
- * that actually had a file on disk, in precedence order.
+ * when no `projectRoot` is set; a managed folder without its file is no
+ * layer. Returns the merged settings plus the list of sources that actually
+ * had a file on disk, in precedence order.
  */
 export async function loadEffectiveSettings(
   ctx: SettingsPathContext,
