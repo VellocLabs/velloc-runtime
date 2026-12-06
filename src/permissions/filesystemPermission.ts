@@ -550,6 +550,33 @@ export function isInternalWritePath(filePath: string, ctx: FilePermissionContext
   )
 }
 
+/** The carve-out directories without `.velloc` internal state, in literal form. */
+function internalWriteDirs(ctx: FilePermissionContext): string[] {
+  return [ctx.freeWriteDir, ctx.memoryDir, ctx.planFilePath, ...(ctx.taskWorkspaceDirs ?? [])]
+    .filter((dir): dir is string => typeof dir === 'string' && dir.length > 0)
+}
+
+/**
+ * Whether a write target is internal in both forms: `isInternalWritePath` on
+ * the lexical form, and — when the host resolved it to a different form — the
+ * resolved form under the same directory resolved. A link inside a carve-out
+ * directory that resolves out of it is not carved out.
+ */
+async function isInternalWriteForms(
+  forms: PathForms,
+  ctx: FilePermissionContext,
+  memo: ResolutionMemo,
+): Promise<boolean> {
+  if (!isInternalWritePath(forms.lexical, ctx)) return false
+  if (forms.kind !== 'resolved' || forms.resolved === forms.lexical) return true
+  const dirs = internalWriteDirs(ctx)
+  if (dirs.length > 0) {
+    const roots = await resolveRootForms(dirs, ctx.fs, memo)
+    if (formsInsideRoots(forms, roots, ctx.cwd)) return true
+  }
+  return isVellocInternalStateForWrite(forms.resolved, ctx)
+}
+
 /**
  * Check write safety against ANY of the given path representations: a network
  * path outside the working directories first, then the first protected-name
@@ -666,10 +693,11 @@ export async function vetFileWrite(
   // 1.5. Internal carve-out: plan file + memory dir + scratchpad + per-task
   // workspace + .velloc internal-state subdirs are always writable. MUST come
   // before the dangerous-dir check (`.velloc` is a dangerous dir, but
-  // plans/memory/sessions/worktrees/projects live under it). Requires ALL
-  // representations to be internal (a symlink escaping to a non-internal path
-  // is not carved out). The subdir list mirrors VELLOC_INTERNAL_STATE_DIRS.
-  if (pathsToCheck.every(p => isInternalWritePath(p, ctx))) {
+  // plans/memory/sessions/worktrees/projects live under it). Both forms must be
+  // internal: a link inside one that resolves out of it is not carved out, and
+  // a host-form alias (an 8.3 short path) is the same directory. The subdir
+  // list mirrors VELLOC_INTERNAL_STATE_DIRS.
+  if (await isInternalWriteForms(forms, ctx, memo)) {
     return { behavior: 'allow' }
   }
 

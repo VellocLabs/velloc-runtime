@@ -361,6 +361,19 @@ describe('scratchpad carve-out', () => {
     }))
     expect(result.behavior).toBe('allow')
   })
+
+  it('a scratchpad under the 8.3 short temp form is carved out after links resolve', async () => {
+    const { fs } = linkFs({ 'C:/Users/RUNNER~1': 'C:/Users/runneradmin' })
+    const scratch = 'C:/Users/RUNNER~1/AppData/Local/Temp/velloc/s/123456789012/scratchpad'
+    const result = await vetFileWrite('Write', { file_path: `${scratch}/main.txt` }, base({ freeWriteDir: scratch, fs }))
+    expect(result.behavior).toBe('allow')
+  })
+
+  it('a link inside the scratchpad that resolves out of it is not carved out', async () => {
+    const { fs } = linkFs({ [`${SCRATCH}/link`]: 'D:/outside' })
+    const result = await vetFileWrite('Write', { file_path: `${SCRATCH}/link/x.txt` }, base({ freeWriteDir: SCRATCH, fs }))
+    expect(result.behavior).toBe('ask')
+  })
 })
 
 describe('per-task workspace carve-out', () => {
