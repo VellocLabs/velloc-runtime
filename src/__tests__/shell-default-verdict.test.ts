@@ -3,7 +3,7 @@
  * `decideToolPermission` with the path check folded into its ask.
  */
 import { describe, expect, it } from 'vitest'
-import { sedScriptStaysPut, shellDefaultVerdict, lineOnlyEdits } from '../permissions/shellDefaultVerdict'
+import { sedScriptStaysPut, shellDefaultVerdict } from '../permissions/shellDefaultVerdict'
 import { shellToolSelfVerdict } from '../permissions/shellDirectoryGuard'
 import { isReadOnlyShellCommand } from '../permissions/readOnlyShellCommand'
 import { readShellLine } from '../permissions/shellPathReach'
@@ -119,13 +119,6 @@ describe('shellDefaultVerdict', () => {
     }
   })
 
-  it('offers acceptEdits only for a line of edits', () => {
-    expect(lineOnlyEdits('mkdir a && cp b a/', 'bash')).toBe(true)
-    expect(lineOnlyEdits('ls', 'bash')).toBe(false)
-    expect(lineOnlyEdits('npm test && mkdir a', 'bash')).toBe(false)
-    expect(lineOnlyEdits('cp -r a b', 'bash')).toBe(false)
-  })
-
   it('lets the memory tidy history search through', async () => {
     const line = 'grep -rn "build failed" C:/Users/u/.velloc/projects/p/ --include="*.jsonl" | tail -50'
     expect(await verdict(line)).toMatchObject({ behavior: 'allow' })
@@ -221,6 +214,19 @@ describe('the shell default through the gate', () => {
     expect(await decide('mkdir build', 'acceptEdits')).toMatchObject({ decision: 'allow' })
     const tests = await decide('npm test')
     if (tests.decision === 'ask') expect(tests.metadata?.suggestions).toBeUndefined()
+  })
+
+  it('offers the mode switch only where acceptEdits would allow the line', async () => {
+    const offered = async (command: string) => {
+      const verdict = await decide(command)
+      expect(verdict, command).toMatchObject({ decision: 'ask' })
+      return verdict.decision === 'ask' && (verdict.metadata?.suggestions ?? []).some(s => s.type === 'setMode')
+    }
+    expect(await offered('mkdir a && cp b a/')).toBe(true)
+    expect(await offered('npm test && mkdir a')).toBe(false)
+    expect(await offered('cp -r a b')).toBe(false)
+    expect(await offered('cd a && cd b && mkdir x')).toBe(false)
+    expect(await offered("sed -i 's/a/b/w log' f.txt")).toBe(false)
   })
 
   it('offers no mode switch when a path finding would still ask in acceptEdits', async () => {

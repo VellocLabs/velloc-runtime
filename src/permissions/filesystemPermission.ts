@@ -1144,3 +1144,20 @@ export function proposeAllowRules(
 
   return suggestions
 }
+
+/**
+ * The dialog suggestions for a file tool's ask: those of `proposeAllowRules`,
+ * with the switch to acceptEdits kept only where it settles the ask, a write
+ * the default asks for inside the working directories (not a safety, rule or
+ * outside ask, and no read).
+ */
+export function fileAskSuggestions(
+  filePath: string,
+  op: 'read' | 'write',
+  verdictReasonType: string | undefined,
+  ctx: FilePermissionContext,
+): ReturnType<typeof proposeAllowRules> {
+  const all = proposeAllowRules(filePath, op, ctx)
+  const settles = op === 'write' && verdictReasonType === 'workingDir' && all.every(s => s.type !== 'addDirectories')
+  return settles ? all : all.filter(s => s.type !== 'setMode')
+}

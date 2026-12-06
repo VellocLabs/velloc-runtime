@@ -5,6 +5,7 @@ import {
   liesUnderRoot,
   grantedRoots,
   proposeAllowRules,
+  fileAskSuggestions,
   type FilePermissionContext,
 } from '../permissions/filesystemPermission'
 
@@ -562,6 +563,25 @@ describe('proposeAllowRules', () => {
   it('read inside working dir in plan mode → setMode suggestion', () => {
     const suggestions = proposeAllowRules('src/a.ts', 'read', base({ mode: 'plan' }))
     expect(suggestions).toEqual([{ type: 'setMode', mode: 'acceptEdits' }])
+  })
+})
+
+describe('fileAskSuggestions', () => {
+  const setMode = { type: 'setMode', mode: 'acceptEdits' }
+  it('offers acceptEdits for the default ask of a write inside the working directory', () => {
+    expect(fileAskSuggestions('src/a.ts', 'write', 'workingDir', base({ mode: 'default' }))).toContainEqual(setMode)
+  })
+
+  it('offers no acceptEdits where it would not settle the ask', () => {
+    const ctx = base({ mode: 'default' })
+    expect(fileAskSuggestions('D:/other/x.ts', 'write', 'workingDir', ctx)).not.toContainEqual(setMode)
+    expect(fileAskSuggestions('.bashrc', 'write', 'safetyCheck', ctx)).not.toContainEqual(setMode)
+    expect(fileAskSuggestions('src/a.ts', 'write', 'rule', ctx)).not.toContainEqual(setMode)
+    expect(fileAskSuggestions('src/a.ts', 'read', 'rule', ctx)).not.toContainEqual(setMode)
+    expect(fileAskSuggestions('D:/other/x.ts', 'write', 'workingDir', ctx)).toContainEqual({
+      type: 'addDirectories',
+      directories: ['D:/other'],
+    })
   })
 })
 

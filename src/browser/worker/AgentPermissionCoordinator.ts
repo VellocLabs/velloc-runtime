@@ -402,7 +402,12 @@ export class AgentPermissionCoordinator {
     // Clear the persisted pending-plan-approval marker if this was the
     // ExitPlanMode approval (so a later restart doesn't re-offer it).
     void this.clearPendingPlanApprovalMarker(payload.approvalCallId)
-    await this.applyConfirmPermissionUpdates(payload.ruleEdits)
+    try {
+      await this.applyConfirmPermissionUpdates(payload.ruleEdits)
+    } catch (error) {
+      // The answer still reaches the parked call; a rule edit that failed is reported.
+      this.host.emitError('rule_edit_failed', error instanceof Error ? error.message : String(error))
+    }
     resolve({
       approvalCallId: payload.approvalCallId,
       behavior: payload.behavior,

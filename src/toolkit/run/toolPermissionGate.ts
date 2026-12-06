@@ -51,7 +51,7 @@ import { evaluateWriteTarget, describePathGuardAsk } from '../../permissions/pro
 import {
   vetFileRead,
   vetFileWrite,
-  proposeAllowRules,
+  fileAskSuggestions,
   type FilePermissionContext,
 } from '../../permissions/filesystemPermission'
 import { extractFilePath } from '../../permissions/filePathRuleMatching'
@@ -410,7 +410,7 @@ export function fileAskMetadata(
     summary: decision.message,
     reason: safetyReason,
     directory: folderToOffer(safetyReason, target, callContext, searches),
-    suggestions: proposeAllowRules(target, isWrite ? 'write' : 'read', fileContext),
+    suggestions: fileAskSuggestions(target, isWrite ? 'write' : 'read', decision.verdictReason?.type, fileContext),
   }
 }
 

@@ -81,6 +81,35 @@ describe('permission mode coordinator', () => {
     expect(resolved).toHaveBeenCalledWith(expect.objectContaining({ approvalCallId: 'c1', behavior: 'allow' }))
   })
 
+  it('a mode answer whose metadata write fails still resolves the parked call', async () => {
+    const emitError = vi.fn()
+    const coordinator = new AgentPermissionCoordinator({
+      emitState: () => {},
+      emitError,
+      shareRuleEdits: vi.fn(),
+    } as never)
+    coordinator.bindRuntime({
+      engine: { setPermissionMode: vi.fn(), getCurrentPermissionMode: () => 'acceptEdits', applyRuleChange: vi.fn() },
+      conversationStore: {
+        getSessionMetadata: async () => ({ permissionMode: 'default' }),
+        updateSessionMetadata: async () => {
+          throw new Error('disk full')
+        },
+      },
+      options: {},
+      setAppState: () => {},
+    } as never)
+    const resolved = vi.fn()
+    ;(coordinator as unknown as { toolUseConfirmResolvers: Map<string, unknown> }).toolUseConfirmResolvers.set('c2', resolved)
+    await coordinator.resolveConfirm({
+      approvalCallId: 'c2',
+      behavior: 'allow',
+      ruleEdits: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }],
+    } as never)
+    expect(resolved).toHaveBeenCalledWith(expect.objectContaining({ approvalCallId: 'c2', behavior: 'allow' }))
+    expect(emitError).toHaveBeenCalledWith('rule_edit_failed', 'disk full')
+  })
+
   it('with no settings home, user-scope settings are neither read nor written under the cwd', async () => {
     const touched: string[] = []
     const record = vi.fn(async (path: string) => {

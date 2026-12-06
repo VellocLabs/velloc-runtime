@@ -100,16 +100,6 @@ export async function shellDefaultVerdict(query: ShellDefaultQuery): Promise<She
   return ask(`runs a command that is not read-only: ${others.join(', ')}`)
 }
 
-/** Whether the line's commands are all neutral or write commands, at least
- *  one a write: acceptEdits would settle them if their paths stay inside. */
-export function lineOnlyEdits(command: string, dialect: ShellKind): boolean {
-  const toolName = dialect === 'bash' ? SHELL_TOOL_ID : 'PowerShell'
-  const segments = shellSegments(command, toolName)
-  if (segments === null) return false
-  const writes = segments.filter(s => !isNeutralSegment(s, toolName))
-  return writes.length > 0 && writes.every(s => isWriteCommand(s, dialect))
-}
-
 function headName(segment: ShellSegment): string {
   const head = segment.words[0]
   return head ? commandName(head) : ''

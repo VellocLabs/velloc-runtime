@@ -50,7 +50,7 @@ import {
   outsideFence,
   type FilePermissionContext,
 } from './filesystemPermission'
-import { lineOnlyEdits, shellDefaultVerdict } from './shellDefaultVerdict'
+import { shellDefaultVerdict } from './shellDefaultVerdict'
 import { compileCommandPattern } from './commandPattern'
 import { newResolutionMemo, resolvePathForms, type ResolutionMemo } from './pathContainment'
 import { resolvePatternRoot } from './filePathRuleMatching'
@@ -344,17 +344,18 @@ function findingParts(found: Assessment): string[] {
 /** The ask the shell's default made, with the path findings and what the
  *  dialog can offer folded in: the folder to add, and the switch to
  *  acceptEdits when that alone would settle the line's commands. */
-function foldFindingsIntoAsk(
+async function foldFindingsIntoAsk(
   verdict: Extract<ToolPermissionVerdict, { decision: 'ask' }>,
-  command: string,
+  input: Record<string, unknown> & { command: string },
   dialect: ShellDialect,
   found: Assessment,
   mode: string | undefined,
-): ToolPermissionVerdict {
+  callContext: ToolCallContext,
+): Promise<ToolPermissionVerdict> {
   const parts = findingParts(found)
   const offer = folderOffer(found.outside)
   const suggestions: NonNullable<ToolUseConfirmMetadata['suggestions']> = [...(offer.suggestions ?? [])]
-  if ((mode === 'default' || mode === 'plan') && parts.length === 0 && lineOnlyEdits(command, dialect)) {
+  if ((mode === 'default' || mode === 'plan') && parts.length === 0 && (await acceptEditsSettles(input, dialect, callContext))) {
     suggestions.unshift({ type: 'setMode', mode: 'acceptEdits' })
   }
   if (parts.length === 0 && offer.reason === undefined && suggestions.length === 0) return verdict
@@ -417,7 +418,7 @@ export async function checkShellPaths(
   if (verdict.decision === 'ask') {
     if (verdict.safety || verdict.resume.stage !== 'self') return verdict
     const found = await assess(reading, ctx, newResolutionMemo())
-    return foldFindingsIntoAsk(verdict, input.command, dialect, found, ruleSet.mode)
+    return foldFindingsIntoAsk(verdict, { ...input, command: input.command }, dialect, found, ruleSet.mode, callContext)
   }
   if (reading.reach.length === 0 && reading.nested.length === 0) return verdict
   if (verdict.decision !== 'allow') return verdict
@@ -496,6 +497,21 @@ export async function shellToolSelfVerdict(
   return verdict.behavior === 'allow'
     ? { behavior: 'allow', updatedInput: input }
     : { behavior: 'ask', message: `${toolName} ${verdict.reason}.`, updatedInput: input }
+}
+
+/** Whether the shell default would allow the line in acceptEdits. */
+async function acceptEditsSettles(
+  input: Record<string, unknown> & { command: string },
+  dialect: ShellDialect,
+  callContext: ToolCallContext,
+): Promise<boolean> {
+  const verdict = await shellDefaultVerdict({
+    command: input.command,
+    dialect,
+    mode: 'acceptEdits',
+    pathsStayInside: () => shellPathsStayInside(input.command, dialect, callContext, input.cwd),
+  })
+  return verdict.behavior === 'allow'
 }
 
 /** A `cd` target outside the working directories is set back to the

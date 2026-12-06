@@ -21,7 +21,7 @@ import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
 import { dontAskRejectMessage } from '../../permissions/denialMessages'
 import { confirmWithPermissionRequestHooks, permissionSuggestionsOf } from '../../lifecycleHooks/permissionRequestHooks'
 import {
-  proposeAllowRules,
+  fileAskSuggestions,
   vetFileRead,
   vetFileWrite,
 } from '../../permissions/filesystemPermission'
@@ -437,7 +437,7 @@ async function gatePermission(
     pathSafetyReason === 'outside-workspace' || pathSafetyReason === 'outside-read'
       ? dirnameRuntimePath(gated)
       : undefined
-  const suggestions = proposeAllowRules(gated, isRead ? 'read' : 'write', filePermCtx)
+  const suggestions = fileAskSuggestions(gated, isRead ? 'read' : 'write', decision.verdictReason?.type, filePermCtx)
   // PermissionRequest hooks run beside the dialog, as on the main pipeline.
   const resolution = await confirmWithPermissionRequestHooks(
     requestToolUseConfirm,
