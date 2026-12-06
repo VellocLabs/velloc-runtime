@@ -51,7 +51,7 @@ export function isHostedToolReadOnly(
   if (PLAN_MODE_SHELL_TOOLS.has(name)) {
     const command =
       input && typeof input === 'object' ? (input as { command?: unknown }).command : undefined
-    return isReadOnlyShellCommand(command)
+    return isReadOnlyShellCommand(command, name === SHELL_TOOL_ID ? 'bash' : 'powershell')
   }
   return false
 }

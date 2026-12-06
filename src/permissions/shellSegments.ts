@@ -9,7 +9,7 @@
  * matches a deny or ask rule. Pure: no filesystem, no expansion.
  */
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
-import { tokenizeBash, tokenizePowerShell, type Tokenized, type Word } from '../utils/shellWords'
+import { tokenizeBash, tokenizePowerShell, type ShellKind, type Tokenized, type Word } from '../utils/shellWords'
 import { commandFitsPattern, compileCommandPattern } from './commandPattern'
 import { isReadOnlyShellCommand } from './readOnlyShellCommand'
 import { formatRuleText, parseRuleText } from './ruleText'
@@ -92,11 +92,15 @@ export function shellSegments(command: string, toolName: string): ShellSegment[]
 
 /** A command that needs no rule of its own: a directory change with at most
  *  one plain operand, or a read-only command. Its paths are still checked. */
-export function isNeutralSegment(segment: ShellSegment): boolean {
+export function isNeutralSegment(segment: ShellSegment, toolName: string): boolean {
   const [head, ...rest] = segment.words
   const name = head?.text.toLowerCase() ?? ''
   if (DIRECTORY_CHANGES.has(name)) return rest.length <= 1
-  return !WRAPPERS.has(name) && isReadOnlyShellCommand(segment.text)
+  return !WRAPPERS.has(name) && isReadOnlyShellCommand(segment.text, shellKindOf(toolName))
+}
+
+function shellKindOf(toolName: string): ShellKind {
+  return toolName === SHELL_TOOL_ID ? 'bash' : 'powershell'
 }
 
 /** Whether `rule` (rule text) covers this one command of a `toolName` call. */
@@ -146,7 +150,7 @@ export function allowRuleBySegments(
     if (blocking.some(rule => ruleCoversCommand(rule, toolName, segment.text))) return undefined
     const covering = allow.find(rule => ruleCoversCommand(rule, toolName, segment.text))
     if (covering !== undefined) first ??= covering
-    else if (!isNeutralSegment(segment)) return undefined
+    else if (!isNeutralSegment(segment, toolName)) return undefined
   }
   return first
 }
@@ -194,7 +198,7 @@ export function suggestShellRules(toolName: string, command: string): string[] {
   const exact = [formatRuleText({ toolName, ruleContent: command })]
   const segments = shellSegments(command, toolName)
   if (segments === null) return exact
-  const needed = segments.length === 1 ? segments : segments.filter(s => !isNeutralSegment(s))
+  const needed = segments.length === 1 ? segments : segments.filter(s => !isNeutralSegment(s, toolName))
   if (needed.length === 0) return exact
   return [...new Set(needed.map(s => ruleForCommand(toolName, s)))]
 }

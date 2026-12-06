@@ -46,6 +46,16 @@ describe("a hosted tool's isReadOnly", () => {
     expect(bash.readsOnly({} as never)).toBe(false)
   })
 
+  it('Bash and PowerShell each read the command in their own dialect', () => {
+    const bash = hosted('Bash')
+    const pwsh = hosted('PowerShell')
+    expect(bash.readsOnly({ command: 'env rm -f notes.txt' } as never)).toBe(false)
+    expect(bash.readsOnly({ command: 'Get-ChildItem' } as never)).toBe(false)
+    expect(pwsh.readsOnly({ command: 'Get-ChildItem' } as never)).toBe(true)
+    expect(pwsh.readsOnly({ command: 'git status 2>$null' } as never)).toBe(true)
+    expect(pwsh.readsOnly({ command: 'Get-ChildItem | Where-Object { Remove-Item x }' } as never)).toBe(false)
+  })
+
   it("the manifest's own readOnly flag still counts", () => {
     expect(hosted('SomeNewHostTool', true).readsOnly({} as never)).toBe(true)
     expect(hosted('SomeNewHostTool').readsOnly({} as never)).toBe(false)
@@ -73,6 +83,8 @@ describe('what reads it', () => {
     expect(isToolAllowedInPlanMode(hosted('Grep'), {})).toBe(true)
     expect(isToolAllowedInPlanMode(hosted('Bash'), { command: 'cat a.txt' })).toBe(true)
     expect(isToolAllowedInPlanMode(hosted('Bash'), { command: 'rm a.txt' })).toBe(false)
+    expect(isToolAllowedInPlanMode(hosted('Bash'), { command: 'env rm -f a.txt' })).toBe(false)
+    expect(isToolAllowedInPlanMode(hosted('Bash'), { command: 'node -v' })).toBe(true)
     expect(isToolAllowedInPlanMode(hosted('Write'), { file_path: '/x' })).toBe(false)
   })
 })

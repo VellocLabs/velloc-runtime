@@ -1,12 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import { isReadOnlyShellCommand } from '../permissions/readOnlyShellCommand'
+import type { ShellKind } from '../utils/shellWords'
 
-// The conservative, deny-by-default classifier that lets read-only shell
-// commands run in plan mode. It must NEVER allow a mutation through; false
-// rejections of legitimate read commands are acceptable.
+// The deny-by-default classifier plan mode, acceptEdits and the shell rule
+// composition rely on (F-13). It must never pass a command that writes or
+// runs something else; refusing a harmless command is acceptable.
+
+function readOnly(shell: ShellKind, ok: readonly string[]): void {
+  for (const cmd of ok) it(`${shell}: ${cmd}`, () => expect(isReadOnlyShellCommand(cmd, shell)).toBe(true))
+}
+function notReadOnly(shell: ShellKind, no: readonly string[]): void {
+  for (const cmd of no) it(`${shell}: ${cmd}`, () => expect(isReadOnlyShellCommand(cmd, shell)).toBe(false))
+}
+
 describe('isReadOnlyShellCommand', () => {
   describe('allows read-only commands', () => {
-    const ok = [
+    readOnly('bash', [
       'ls',
       'ls -la src',
       'cat package.json',
@@ -14,24 +23,33 @@ describe('isReadOnlyShellCommand', () => {
       'tail -n 100 log.txt',
       'wc -l src/index.ts',
       'pwd',
+      'whoami',
       'which node',
       'echo hello',
+      'echo exit $?',
       'grep -rn pattern src',
       'rg "foo bar" src',
       'sort file | uniq',
+      'sort -u -k2 file',
+      'uniq -c counts.txt',
+      'xxd file.bin',
+      'tree -L 2 src',
+      'date',
+      'date +%Y-%m-%d',
+      'date -u +%s',
+      'hostname',
+      'env',
+      'printenv PATH',
       'cat a.txt | grep needle | head -5',
-      'FOO=bar ls', // leading env-var assignment
-      "grep '<div>' index.html", // operator chars inside single quotes
-      'grep "a;b" file', // operator chars inside double quotes
-      "echo 'a$(b)c'", // substitution is literal inside single quotes
-    ]
-    for (const cmd of ok) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(true))
-    }
+      "grep '<div>' index.html",
+      'grep "a;b" file',
+      "echo 'a$(b)c'",
+      'echo $HOME ${HOME}',
+    ])
   })
 
   describe('allows read-only git / gh subcommands', () => {
-    const ok = [
+    readOnly('bash', [
       'git status',
       'git log --oneline -20',
       'git diff HEAD~1',
@@ -40,18 +58,30 @@ describe('isReadOnlyShellCommand', () => {
       'git rev-parse HEAD',
       'git ls-files',
       'git --no-pager log',
+      'git reflog',
+      'git reflog show main',
+      'git branch',
+      'git branch --show-current',
+      'git branch -a -v',
+      'git remote -v',
+      'git config --get user.name',
+      'git config --list',
+      'git config get user.name',
+      'git status && git log --oneline',
+      'git diff ; git status',
+      'ls -la 2>/dev/null',
+      'git status 2>&1 | grep clean',
+      'git rev-parse HEAD 2>&-',
       'gh pr view 12',
       'gh pr list',
+      'gh pr list --state open --limit 5',
       'gh run list',
       'gh issue view 3',
-    ]
-    for (const cmd of ok) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(true))
-    }
+    ])
   })
 
-  describe('allows read-only PowerShell cmdlets/aliases', () => {
-    const ok = [
+  describe('allows read-only PowerShell cmdlets and aliases', () => {
+    readOnly('powershell', [
       'Get-ChildItem',
       'Get-ChildItem -Recurse src',
       'gci',
@@ -61,14 +91,37 @@ describe('isReadOnlyShellCommand', () => {
       'Test-Path src',
       'Get-Location',
       'Get-Command npm',
-    ]
-    for (const cmd of ok) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(true))
-    }
+      'Get-ChildItem $env:USERPROFILE',
+      'git rev-parse HEAD 2>$null',
+      'git status 2>&1 | Select-String clean',
+      'Get-Process | Out-Null',
+      "Write-Output 'it''s (fine)'",
+    ])
+  })
+
+  describe('allows the entries added to the read-only list', () => {
+    readOnly('bash', [
+      'node -v',
+      'node --version',
+      'python --version',
+      'python3 -V',
+      'npm --version',
+      'git --version',
+      'sed -n 1,20p file.txt',
+      "sed -n '/start/,/end/p' notes.md",
+      "sed -n -e '5p' -e '$p' a.txt",
+      "sed -nE '10,+5p;20q' log.txt",
+      'sleep 2',
+      'exit',
+      'exit 1',
+      'cd .',
+      'cd . && git status',
+    ])
+    readOnly('powershell', ['Start-Sleep -Seconds 2', 'sleep 1', 'exit', 'Set-Location .', 'node -v', 'pwd'])
   })
 
   describe('denies mutating / executing commands', () => {
-    const no = [
+    notReadOnly('bash', [
       'rm -rf build',
       'mv a b',
       'cp a b',
@@ -87,14 +140,16 @@ describe('isReadOnlyShellCommand', () => {
       'wget http://x',
       'find . -delete',
       'find . -name x -exec rm {} ;',
-    ]
-    for (const cmd of no) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(false))
-    }
+      './ls',
+      '/bin/rm x',
+      'l* -la',
+      '$CMD status',
+      '{ rm x; }',
+    ])
   })
 
   describe('denies mutating git / gh subcommands', () => {
-    const no = [
+    notReadOnly('bash', [
       'git push',
       'git commit -m wip',
       'git add .',
@@ -102,143 +157,217 @@ describe('isReadOnlyShellCommand', () => {
       'git reset --hard',
       'git stash',
       'git branch -d x',
+      'git branch newbranch',
+      'git remote add origin url',
       'git config user.name x',
+      'git config --add --get x y',
+      'git tag v1.0',
       'git pull',
       'git fetch',
+      'git log --output=/tmp/x',
+      'git diff --output=out.txt',
+      'git show HEAD --output out.txt',
+      'git log --outp=x',
+      'git --no-pager diff --output=x',
+      'git diff --ext-diff',
+      'git log >&out.txt',
+      'git status 2>&out.log',
+      'git -c core.pager=evil log',
+      'git -c diff.external=mycmd diff',
+      "git -c core.pager='less x' log",
+      'git --git-dir=/elsewhere/.git log',
+      'git --exec-path=. log',
       'gh pr create',
       'gh pr merge 1',
       'gh api -X POST /repos/x',
-    ]
-    for (const cmd of no) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(false))
-    }
+    ])
   })
 
   describe('denies redirection / chaining / substitution / sudo', () => {
-    const no = [
+    notReadOnly('bash', [
       'echo hi > out.txt',
       'echo hi >> out.txt',
+      'echo hi > nul',
       'cat < in.txt',
+      'cat <<< text',
       'ls ; rm x',
       'ls && rm x',
       'ls || rm x',
       'ls & rm x',
-      'cat "$(rm x)"', // substitution active inside double quotes
+      'git status & rm x',
+      'ls &',
+      '(ls)',
+      'cat <(rm x)',
+      'cat "$(rm x)"',
       'echo `rm x`',
+      'echo $((1 + $(rm x)))',
+      'echo ${x:-`rm x`}',
       'sudo ls',
-      'git log | tee out.txt', // pipe into a NON-read-only command
-      'ls |', // trailing pipe → empty segment
-    ]
-    for (const cmd of no) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(false))
-    }
+      'git log | tee out.txt',
+      'ls |',
+      '| ls',
+      'ls ;; ls',
+      'git rev-parse HEAD 2>$null',
+    ])
+  })
+
+  describe('denies PowerShell expressions, calls and assignments', () => {
+    notReadOnly('powershell', [
+      "Select-Object @{n='x';e={Remove-Item y}}",
+      'Get-ChildItem $(Remove-Item x)',
+      '$env:PATH = "."; ls',
+      '& rm x',
+      '. ./profile.ps1',
+      'Remove-Item x',
+      'Get-ChildItem | Remove-Item',
+      'ls > out.txt',
+    ])
   })
 
   describe('denies unknown / malformed input', () => {
-    it('unknown command', () =>
-      expect(isReadOnlyShellCommand('frobnicate x')).toBe(false))
-    it('empty string', () => expect(isReadOnlyShellCommand('')).toBe(false))
-    it('whitespace only', () => expect(isReadOnlyShellCommand('   ')).toBe(false))
-    it('multi-line', () =>
-      expect(isReadOnlyShellCommand('ls\nrm x')).toBe(false))
+    it('unknown command', () => expect(isReadOnlyShellCommand('frobnicate x', 'bash')).toBe(false))
+    it('empty string', () => expect(isReadOnlyShellCommand('', 'bash')).toBe(false))
+    it('whitespace only', () => expect(isReadOnlyShellCommand('   ', 'powershell')).toBe(false))
+    it('multi-line', () => expect(isReadOnlyShellCommand('ls\nrm x', 'bash')).toBe(false))
     it('non-string', () => {
-      expect(isReadOnlyShellCommand(undefined)).toBe(false)
-      expect(isReadOnlyShellCommand(null)).toBe(false)
-      expect(isReadOnlyShellCommand(42)).toBe(false)
+      expect(isReadOnlyShellCommand(undefined, 'bash')).toBe(false)
+      expect(isReadOnlyShellCommand(null, 'bash')).toBe(false)
+      expect(isReadOnlyShellCommand(42, 'powershell')).toBe(false)
     })
   })
 
-  // git -C, list-only git branch/remote/config,
-  // && / ; chains of reads, and harmless `2>$null` stderr-discard.
-  describe('allows git -C / list-forms / read chains / null-redirect', () => {
-    const ok = [
-      'git branch',
-      'git branch --show-current',
-      'git branch -a -v',
-      'git -C /repo status',
-      "git -C 'C:\\\\shift' branch --show-current",
-      'git remote -v',
-      'git config --get user.name',
-      'git config --list',
-      'git status && git log --oneline',
-      'git diff ; git status',
-      'git rev-parse HEAD 2>$null',
-      'ls -la 2>/dev/null',
-      'git status 2>&1 | grep clean',
-      // the EXACT command the real session wrongly blocked:
-      "git -C 'C:\\\\shift' branch --show-current; git -C 'C:\\\\shift' rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>$null",
-    ]
-    for (const cmd of ok) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(true))
-    }
-  })
-
-  describe('still denies mutating git forms + mutating chains', () => {
-    const no = [
-      'git branch -d feature',
-      'git branch newbranch', // bare positional = create
-      'git remote add origin url',
-      'git config user.name x', // write (no get/list flag)
-      'git tag v1.0', // create
-      'git -C /repo checkout main',
-      'git status && rm -rf build', // mutation in a chain segment
-      'git log ; git push',
-      'git status & rm x', // background
-      'echo hi > out.txt', // a real file redirect is NOT the null device
-    ]
-    for (const cmd of no) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(false))
-    }
-  })
-
-  // Fail-opens: `>&file` is a real file write (not an fd dup), and a
-  // `git -c <key>=<cmd>` config injection executes a command through an
-  // otherwise read-only subcommand. Both must be DENIED; true fd-duplications
-  // (`2>&1`, `2>&-`) stay allowed.
-  describe('does not treat `>&file` writes or `git -c` injection as read-only', () => {
-    // Each of these is ALLOWED by the pre-fix code (the `>&` strip ate the file
-    // target; `-c <key>=<val>` was skipped so the read-only subcommand showed
-    // through) and must now be DENIED.
-    const no = [
-      'git log >&out.txt', // `>&file` redirects output to a FILE (write)
-      'git status 2>&out.log', // fd-prefixed `>&file` is still a file write
-      'git -c core.pager=evil log', // -c injects a pager cmd through `log`
-      'git -c diff.external=mycmd diff', // -c injects an external diff driver
-      "git -c core.pager='less x' log", // quoted injection value, same hole
-    ]
-    for (const cmd of no) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(false))
-    }
-
-    // True fd-duplications (a digit / `-` fd target) stay read-only.
-    const ok = [
-      'git status 2>&1', // merge stderr→stdout (fd dup)
-      'git status 2>&1 | grep clean',
-      'git rev-parse HEAD 2>&-', // close stderr (fd target `-`)
-    ]
-    for (const cmd of ok) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(true))
-    }
-  })
-
-  // `--output=<file>` is a git diff option: log / diff / show / whatchanged
-  // write their result to a file, a mutation the plan-mode and acceptEdits
-  // gates trust this classifier never to wave through.
-  describe('rejects git --output (writes a file)', () => {
-    const no = [
-      'git log --output=/tmp/x',
-      'git diff --output=out.txt',
-      'git show HEAD --output out.txt',
-      'git whatchanged --output=x',
-      'git log --outp=x', // an unambiguous prefix is accepted by git
-      'git --no-pager diff --OUTPUT=x',
-    ]
-    for (const cmd of no) {
-      it(cmd, () => expect(isReadOnlyShellCommand(cmd)).toBe(false))
-    }
-    it('plain log / diff stay read-only', () => {
-      expect(isReadOnlyShellCommand('git log --oneline')).toBe(true)
-      expect(isReadOnlyShellCommand('git diff --stat HEAD~1')).toBe(true)
+  describe('refuses commands that look read-only but write or run code', () => {
+    describe('a wrapper runs the command after it', () => {
+      notReadOnly('bash', ['env rm -rf x', 'env -i rm x', 'env FOO=1 git push'])
     })
+    describe('a leading assignment changes what the command does', () => {
+      notReadOnly('bash', ['GIT_EXTERNAL_DIFF=x git diff', 'PATH=. ls', 'FOO=bar ls'])
+    })
+    describe('an escaped quote does not open a quoted span', () => {
+      notReadOnly('bash', ['echo \\" ; rm x \\"', "echo \\' && rm x \\'"])
+    })
+    describe('PowerShell script blocks and parenthesised expressions run code', () => {
+      notReadOnly('powershell', [
+        'Get-ChildItem | Where-Object { Remove-Item x }',
+        'Write-Output (Remove-Item x)',
+        'Get-Item $x.Delete()',
+      ])
+    })
+    describe('commands that write or execute with some arguments', () => {
+      notReadOnly('bash', [
+        'sort -o out.txt in.txt',
+        'sort -uo out.txt in.txt',
+        'sort --output=out.txt in.txt',
+        'sort --out=out.txt in.txt',
+        'sort --compress-program=evil big.txt',
+        'uniq in.txt out.txt',
+        'xxd in.bin out.hex',
+        'xxd -r in.hex out.bin',
+        'tree -o listing.txt',
+        'tree -R -H . src',
+        'date -s 2020-01-01',
+        'date --set=2020-01-01',
+        'date 010112002020',
+        'hostname newname',
+        'hostname -F /etc/hostname',
+        'rg --pre ./evil.sh pattern',
+        'rg --pre=./evil.sh pattern',
+        'file -C -m magic',
+        'sort $OPTS in.txt',
+        'rg foo *',
+      ])
+    })
+    describe('git reflog expire / delete drop entries', () => {
+      notReadOnly('bash', [
+        'git reflog expire --expire=now --all',
+        'git reflog delete HEAD@{1}',
+        'git --no-pager reflog expire --all',
+      ])
+    })
+    describe('gh option values are not the noun or verb', () => {
+      notReadOnly('bash', ['gh pr --repo view merge 1', 'gh pr -R list merge 1', 'gh co view'])
+    })
+    describe('git -C changes the repository', () => {
+      notReadOnly('bash', ['git -C /repo status', "git -C 'C:\\shift' branch --show-current", 'git -C . status'])
+    })
+    describe('quoting the tokenizer does not model', () => {
+      notReadOnly('bash', ["echo $'\\'' ; rm x ; echo \\'", "echo $'a'"])
+      notReadOnly('powershell', ["Write-Output ‘a' ; Remove-Item x ; '’", 'Write-Output “a”'])
+    })
+    describe('PowerShell background and call operators', () => {
+      notReadOnly('powershell', ['ls & Remove-Item x', 'Get-ChildItem &', 'ls&Remove-Item x'])
+      readOnly('powershell', ['git status && git log', 'git status 2>&1'])
+    })
+    describe('printf -v assigns through an evaluated subscript', () => {
+      notReadOnly('bash', ["printf -v 'a[$(rm x)]' 1", 'printf $FMT x'])
+      readOnly('bash', ["printf '%s\\n' \"$HOME\"", 'printf hello'])
+    })
+    describe('git branch options that set the upstream', () => {
+      notReadOnly('bash', [
+        'git branch --set-upstream-to=origin/main',
+        'git branch -uorigin/main',
+        'git branch --set-upstream-t=origin/main',
+        'git branch --unset-up',
+        'git branch --edit-desc',
+        'git tag -d v1',
+        'git remote --verbose add x',
+      ])
+      readOnly('bash', ['git branch -vv', 'git branch --list'])
+    })
+  })
+
+  describe('the added entries stay narrow', () => {
+    describe('version queries alone, cd only to the current directory, sed only printing', () => {
+      notReadOnly('bash', [
+        'pwd -P extra',
+        'whoami --help',
+        'node -v script.js',
+        'node -e "require(\'fs\').rmSync(\'x\')"',
+        'python -c "print(1)"',
+        'go version',
+        'cd src',
+        'cd .. && git status',
+        "sed -n 's/a/b/p' f",
+        "sed -n '1p;w out' f",
+        "sed -n '1e rm x' f",
+        "sed -n -f script.sed f",
+        'sed 1,5p f',
+        "sed -n -i '1p' f",
+      ])
+    })
+  })
+
+  describe('dialects differ', () => {
+    it('PowerShell cmdlets are not read-only for bash', () => {
+      expect(isReadOnlyShellCommand('Get-ChildItem', 'bash')).toBe(false)
+      expect(isReadOnlyShellCommand('Get-ChildItem', 'powershell')).toBe(true)
+    })
+    it('$null discards output only in PowerShell', () => {
+      expect(isReadOnlyShellCommand('ls 2>$null', 'powershell')).toBe(true)
+      expect(isReadOnlyShellCommand('ls 2>$null', 'bash')).toBe(false)
+    })
+    it('a brace is a script block in PowerShell, part of a word in bash', () => {
+      expect(isReadOnlyShellCommand('git show HEAD@{1}', 'bash')).toBe(true)
+      expect(isReadOnlyShellCommand('git show HEAD@{1}', 'powershell')).toBe(false)
+    })
+  })
+
+  describe('brace expansion and splatting can hide an option', () => {
+    notReadOnly('bash', [
+      "printf {-v,'a[$(rm x)]'} 1",
+      'sort {-o,out.txt} in.txt',
+      'sed -n 1p {-i,f.txt}',
+      'rg {--pre=./evil.sh,pat} .',
+      'git log {--output=x,-1}',
+      'tree {-o,out.txt}',
+      'uniq {in,out}',
+      'echo {1..3}',
+      `sort "a'" {-o,out.txt} "'"`,
+      `echo "it's" $'x'`,
+    ])
+    notReadOnly('bash', ["tree -Po '*' out.txt", 'tree -Lo 2 out.txt'])
+    notReadOnly('powershell', ['rg @a', 'Get-ChildItem @params'])
+    readOnly('bash', ["rg '{a,b}' src", 'grep "x{1,3}" f', 'tree -L 2'])
+    readOnly('powershell', ["Write-Output 'user@host'"])
   })
 })

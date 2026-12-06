@@ -35,7 +35,7 @@ describe('shellSegments', () => {
   })
 
   it('takes a plain directory change and a read-only command as neutral, a wrapper not', () => {
-    const neutral = (command: string) => isNeutralSegment(shellSegments(command, 'Bash')![0]!)
+    const neutral = (command: string) => isNeutralSegment(shellSegments(command, 'Bash')![0]!, 'Bash')
     expect(neutral('cd ./src')).toBe(true)
     expect(neutral('echo exit $?')).toBe(true)
     expect(neutral('git status')).toBe(true)
