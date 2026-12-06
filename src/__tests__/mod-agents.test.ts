@@ -89,6 +89,13 @@ describe('the spec and the definition', () => {
     expect(() => modAgentSpecOf({ name: 'a', description: 'x', prompt: 'y', maxTurns: 0 })).toThrow(/maxTurns/)
   })
 
+  it('a registered permissionMode becomes the declared mode; auto declares none', () => {
+    const base = { name: 'runner', description: 'Runs a spec', prompt: 'You run specs.' }
+    expect(buildModAgentDefinition('lab', modAgentSpecOf({ ...base, permissionMode: 'acceptEdits' })).permissionMode).toBe('acceptEdits')
+    expect(buildModAgentDefinition('lab', modAgentSpecOf({ ...base, permissionMode: 'auto' }))).not.toHaveProperty('permissionMode')
+    expect(buildModAgentDefinition('lab', modAgentSpecOf(base))).not.toHaveProperty('permissionMode')
+  })
+
   it('the definition the Agent tool reads: the full name, the system prompt, the plugin as its source', () => {
     const definition = buildModAgentDefinition('lab', modAgentSpecOf({ name: 'runner', description: 'Runs', prompt: 'P', tools: ['Read'], disallowedTools: ['Bash'], model: 'opus', effort: 'low' }))
     expect(modAgentFullName('lab', 'runner')).toBe('lab:runner')
