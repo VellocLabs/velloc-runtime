@@ -5,6 +5,7 @@
  */
 
 import type { AgentDefinitionFull } from '../agents/agentRegistry'
+import { parseDeclaredMode } from '../permissions/childMode'
 import type { SubAgentListEntry } from '../team/subAgentController'
 import type { DispatchContext, Origin } from './modTypes'
 import type { ModAgentViewTarget } from './modAgentView'
@@ -314,9 +315,11 @@ export function isModRegisteredAgent(agent: { modPlugin?: unknown; [key: string]
 }
 
 export function buildModAgentDefinition(plugin: string, spec: ModAgentSpec): ModRegisteredAgent {
-  const { name, description, prompt, tools, disallowedTools, model, ...rest } = spec
+  const { name, description, prompt, tools, disallowedTools, model, permissionMode, ...rest } = spec
+  const declaredMode = parseDeclaredMode(permissionMode)
   return {
     ...rest,
+    ...(declaredMode ? { permissionMode: declaredMode } : {}),
     name: modAgentFullName(plugin, name),
     description,
     systemPrompt: prompt,
