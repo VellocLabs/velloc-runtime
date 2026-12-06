@@ -187,28 +187,6 @@ describe('reduced-motion functional-animation exemption (globals.css)', () => {
     ).toBe(true)
   })
 
-  // The unread-reply bubble (F-17) is the only "new replies" signal on a row:
-  // its intro and breathing bubble must not sit behind any reduced-motion query.
-  it('keeps the unread-reply motion outside every reduced-motion query', () => {
-    const anyMotionQuery = /@media[^{]*prefers-reduced-motion[^{]*\{/g
-    let m: RegExpExecArray | null
-    while ((m = anyMotionQuery.exec(GLOBALS_CSS)) !== null) {
-      let depth = 1
-      let i = m.index + m[0].length
-      for (; i < GLOBALS_CSS.length && depth > 0; i++) {
-        if (GLOBALS_CSS[i] === '{') depth++
-        else if (GLOBALS_CSS[i] === '}') depth--
-      }
-      expect(GLOBALS_CSS.slice(m.index, i)).not.toContain('nexus-unread-reply')
-    }
-    expect(GLOBALS_CSS).toMatch(/\.nexus-unread-reply \{[^}]*nexus-unread-breathe[^}]*infinite/)
-    // The dots stay solid: they bounce once and never loop or fade.
-    const dots = /\.nexus-unread-reply-dot \{([^}]*)\}/.exec(GLOBALS_CSS)?.[1] ?? ''
-    expect(dots).toContain('nexus-unread-dot-bounce')
-    expect(dots).not.toContain('infinite')
-    expect(GLOBALS_CSS).not.toContain('nexus-unread-dot-breathe')
-  })
-
   // On a session row the brain and wrench play once per status change, then
   // stand still: their row rules must not loop.
   it('plays the row brain and wrench once, not in a loop', () => {

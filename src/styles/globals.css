@@ -849,43 +849,6 @@
   100% { transform: scale(0.85) rotate(8deg); }
 }
 
-/* Unread-reply bubble (F-17): the intro plays when it mounts, so a re-key per
- * reply replays it. The bubble squeezes from its tail and the three dots
- * bounce in turn; then the whole bubble keeps breathing, solid dots and all.
- * A functional "new replies" signal: not gated on reduced-motion, which the
- * release WebUI always reports. */
-.nexus-unread-reply {
-  overflow: visible;
-  transform-origin: center;
-  animation: nexus-unread-breathe 1.8s ease-in-out 0.9s infinite;
-}
-.nexus-unread-reply-bubble {
-  transform-box: view-box;
-  transform-origin: 4px 20px;
-  animation: nexus-unread-squeeze 0.65s ease-in-out;
-}
-.nexus-unread-reply-dot {
-  animation: nexus-unread-dot-bounce 0.45s ease-in-out 0.25s both;
-}
-.nexus-unread-reply-dot:nth-of-type(3) { animation-delay: 0.32s; }
-.nexus-unread-reply-dot:nth-of-type(4) { animation-delay: 0.39s; }
-@keyframes nexus-unread-squeeze {
-  0%   { transform: scale(1); }
-  35%  { transform: scale(0.7); }
-  75%  { transform: scale(1.05); }
-  100% { transform: scale(1); }
-}
-@keyframes nexus-unread-breathe {
-  0%, 100% { transform: scale(1); }
-  50%      { transform: scale(0.82); }
-}
-@keyframes nexus-unread-dot-bounce {
-  0%   { transform: translateY(0); }
-  35%  { transform: translateY(-2px); }
-  70%  { transform: translateY(0.6px); }
-  100% { transform: translateY(0); }
-}
-
 /* ---------------------------------------------------------------------------
  * Next-message strip "landed": a short pulse plus a bump on the `[N]` badge,
  * replayed once per append by re-keying the strip. Colour is `--primary`

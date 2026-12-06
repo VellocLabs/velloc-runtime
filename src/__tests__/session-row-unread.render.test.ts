@@ -5,9 +5,9 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { Sidebar, type SessionListItem } from '../browser/webview/Sidebar'
 import { resetSessionTreeFallbackReports } from '../browser/webview/sessionTree'
 
-// A session with replies this client has not seen shows a bubble icon
+// A session with replies this client has not seen shows a bot-message icon
 // right after its title, never on the open session; the title truncates
-// before the icon does, and the icon replays its motion per reply. (F-17)
+// before the icon does. (F-17)
 
 const memoryStorage = new Map<string, string>()
 vi.stubGlobal('localStorage', {
@@ -77,18 +77,16 @@ describe('session row unread icon', () => {
     expect(plain?.className).toContain('flex-1')
   })
 
-  it('draws a bubble in the title colour with three dots that animate on their own classes', () => {
+  it('draws the bot-message icon in the title colour', () => {
     renderSidebar([item('a'), item('b', { unreadCount: 1 })], 'a')
     const b = badge('b')
     expect(b?.getAttribute('class')).not.toMatch(/\btext-/)
     expect(b?.getAttribute('stroke')).toBe('currentColor')
-    expect(b?.getAttribute('class')).toContain('nexus-unread-reply')
+    expect(b?.getAttribute('class')).toContain('lucide-bot-message-square')
     expect(b?.getAttribute('class')).toContain('size-5')
-    expect(b?.querySelector('.nexus-unread-reply-bubble')).not.toBeNull()
-    expect(b?.querySelectorAll('.nexus-unread-reply-dot')).toHaveLength(3)
   })
 
-  it('remounts the icon when a reply arrives, so the motion replays', () => {
+  it('keeps the icon mounted when the count changes', () => {
     const view = renderSidebar([item('a'), item('b', { unreadCount: 1 })], 'a')
     const first = badge('b')
     view.rerender(
@@ -101,8 +99,7 @@ describe('session row unread icon', () => {
     )
     const second = badge('b')
     expect(second?.getAttribute('data-count')).toBe('2')
-    expect(second).not.toBe(first)
-    expect(first?.isConnected).toBe(false)
+    expect(second).toBe(first)
   })
 
   it('shows no icon on the open session', () => {
