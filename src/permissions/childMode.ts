@@ -11,7 +11,7 @@
  * - Parent in a mode not listed above: the parent's mode.
  */
 
-import { coerceSessionMode, SETTINGS_MODE_IDS, type SessionMode, type SettingsModeId } from './sessionModes'
+import { coerceSessionMode, mayEnterMode, SETTINGS_MODE_IDS, type SessionMode, type SettingsModeId } from './sessionModes'
 
 /** Parent modes under which a declared mode other than bypass takes effect. */
 const DECLARATION_HONOURED_UNDER: readonly SessionMode[] = ['default', 'dontAsk']
@@ -40,14 +40,15 @@ export function parseDeclaredMode(value: unknown): SettingsModeId | undefined {
   return known.includes(text) ? (text as SettingsModeId) : undefined
 }
 
-type ModeCarrier = { permissionRules: { mode: string } }
+type ModeCarrier = { permissionRules: { mode: string; bypassPermissionsModeDisabled?: boolean } }
 
 /**
  * A reader of a sub-agent's state whose `permissionRules.mode` is the derived
  * mode: `readParentMode` is called at each read, so a parent's switch reaches
  * the child's next permission check. With no parent mode to read, the child's
- * own stored mode stands in for it. The returned state is the same object for
- * the same input state and derived mode.
+ * own stored mode stands in for it. Security: a derived `bypassPermissions`
+ * under the child's own kill switch reads as `default`. The returned state is
+ * the same object for the same input state and derived mode.
  */
 export function derivedModeReader<S extends ModeCarrier>(
   readState: () => S,
@@ -60,7 +61,8 @@ export function derivedModeReader<S extends ModeCarrier>(
   return () => {
     const state = readState()
     const parent = readParentMode() ?? coerceSessionMode(state.permissionRules.mode)
-    const mode = deriveChildMode(parent, declared)
+    const derived = deriveChildMode(parent, declared)
+    const mode = mayEnterMode(derived, state.permissionRules) ? derived : 'default'
     if (state === lastInput && mode === lastMode && lastOutput) return lastOutput
     lastInput = state
     lastMode = mode

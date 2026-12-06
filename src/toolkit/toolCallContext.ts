@@ -89,6 +89,8 @@ export type ToolCallContext = {
     sessionStorageBase?: string
     /** This session's scratchpad directory, resolved at boot. */
     sessionScratchpadDir?: string
+    /** Whether this runtime hosts a background sub-agent (no plan tools). */
+    isSubAgent?: boolean
     /** The memory settings snapshot taken at boot; the toggles can change
      *  live, the directory only for the next session. */
     memorySettings?: ResolvedMemorySettings

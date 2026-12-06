@@ -756,6 +756,14 @@ describe('a sub-agent reads its mode from the parent live mode', () => {
     expect(read().permissionRules.mode).toBe('dontAsk')
   })
 
+  it('a derived bypass reads as default under the child own kill switch', () => {
+    const disabled = { permissionRules: { mode: 'default', bypassPermissionsModeDisabled: true } }
+    const read = derivedModeReader(() => disabled, () => 'bypassPermissions', undefined)
+    expect(read().permissionRules.mode).toBe('default')
+    const allowed = derivedModeReader(() => stateIn('default'), () => 'bypassPermissions', undefined)
+    expect(allowed().permissionRules.mode).toBe('bypassPermissions')
+  })
+
   it('keeps the same state object while neither the state nor the derived mode changes', () => {
     let state = stateIn('default')
     let parent: SessionMode = 'acceptEdits'

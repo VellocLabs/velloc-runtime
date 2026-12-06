@@ -3,7 +3,7 @@ import type { Message, QueryTerminal } from '../runtime/RuntimeTypes'
 import { SYSTEM_SUBTYPE_COMPACT_BOUNDARY } from '../runtime/VercelModelConstants'
 import { runTurnLoop } from '../engine/turnInterpreter'
 import { assembleTurnDependencies } from '../engine/turn/turnDependencies'
-import { collectPostCompactPlanRows } from '../messages/contextAttachments'
+import { collectPlanModeAttachmentMessages, collectPostCompactPlanRows } from '../messages/contextAttachments'
 import { installProcessFs, resetProcessFs } from '../utils/fs/runtimeFs'
 import {
   DefaultRuntimeConfig,
@@ -115,6 +115,16 @@ describe('post-compact plan rows', () => {
     expect(rows).toHaveLength(1)
     expect(attachmentOf(rows[0]!)).toBeUndefined()
     expect(textOf(rows[0]!)).toContain('PLAN_STEP_BETA')
+  })
+
+  it('a sub-agent in plan mode gets no plan-mode reminder (it has no plan tools)', async () => {
+    planOnDisk(null)
+    const ctx = contextIn('plan')
+    ctx.options.isSubAgent = true
+    expect(await collectPostCompactPlanRows(ctx, new DefaultRuntimeConfig())).toEqual([])
+    expect(await collectPlanModeAttachmentMessages({ context: ctx, runtimeConfig: new DefaultRuntimeConfig() })).toEqual([])
+    const main = contextIn('plan')
+    expect(await collectPlanModeAttachmentMessages({ context: main, runtimeConfig: new DefaultRuntimeConfig() })).toHaveLength(1)
   })
 
   it('without a plan and outside plan mode, adds nothing', async () => {

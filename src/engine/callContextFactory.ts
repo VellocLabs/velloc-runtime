@@ -51,6 +51,7 @@ function optionsFor(config: ConversationEngineConfig, model: string): ToolCallCo
     sessionStoragePath: config.sessionStoragePath,
     sessionStorageBase: config.sessionStorageBase,
     sessionScratchpadDir: config.sessionScratchpadDir,
+    isSubAgent: config.isSubAgent,
     memorySettings: config.memorySettings,
     // Background services look this runtime up by it, so they never reach a
     // sibling runtime sharing the realm.

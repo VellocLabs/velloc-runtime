@@ -655,6 +655,8 @@ function updateAttachmentState(
 async function collectPlanModeAttachments(
   context: ToolCallContext,
 ): Promise<Array<PlanModeAttachment | PlanModeReentryAttachment | PlanModeExitAttachment>> {
+  // A sub-agent in plan mode has no plan tools; its refusals say plan mode.
+  if (context.options?.isSubAgent === true) return []
   const currentMode = context.readAppState().permissionRules.mode
   const attachmentState = getAttachmentState(context)
   const lastMode = attachmentState.lastPermissionMode
@@ -950,7 +952,7 @@ export async function collectPostCompactPlanRows(
 ): Promise<Message[]> {
   if (!context) return []
   const rows: Message[] = []
-  if (runtimeConfig && context.readAppState().permissionRules?.mode === 'plan') {
+  if (runtimeConfig && context.options?.isSubAgent !== true && context.readAppState().permissionRules?.mode === 'plan') {
     const tools = Array.isArray(context.options?.tools) ? context.options.tools : []
     const planFilePath = planDocPath(context)
     const planExists = await planFileExists(context)
