@@ -687,3 +687,145 @@ describe('write safety: sandbox detection and NTFS data streams', () => {
     expect(r.behavior).toBe('allow')
   })
 })
+
+describe('link escape (safety ask)', () => {
+  const SANDBOX = 'C:/Users/u/.velloc/shared-workspace/agent'
+  const sandbox = (over: Partial<FilePermissionContext> = {}): FilePermissionContext => ({
+    cwd: SANDBOX,
+    projectRoot: SANDBOX,
+    ...over,
+  })
+
+  it('a write below a link leading out of a sandbox session asks as a safety ask', async () => {
+    const { fs } = linkFs({ [`${SANDBOX}/link`]: 'D:/outside' })
+    const result = await vetFileWrite('Write', { file_path: 'link/a.ts' }, sandbox({ fs }))
+    expect(result.behavior).toBe('ask')
+    expect(result.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'outside-workspace' })
+    expect(result.message).toContain('below a link')
+    expect(result.message).toContain('D:/outside/a.ts')
+  })
+
+  it('stays a safety ask in bypassPermissions', async () => {
+    const { fs } = linkFs({ 'D:/work/proj/link': 'D:/outside' })
+    const result = await vetFileWrite('Write', { file_path: 'link/a.ts' }, base({ fs, mode: 'bypassPermissions' }))
+    expect(result.behavior).toBe('ask')
+    expect(result.verdictReason).toMatchObject({ type: 'safetyCheck' })
+  })
+
+  it('says when the file itself is the link', async () => {
+    const { fs } = linkFs({ 'D:/work/proj/notes.md': 'D:/outside/notes.md' })
+    const result = await vetFileWrite('Write', { file_path: 'notes.md' }, base({ fs }))
+    expect(result.behavior).toBe('ask')
+    expect(result.message).toContain('is a link')
+  })
+
+  it('a link whose target is inside the workspace allows; one into the scratchpad is no link escape', async () => {
+    const session = 'C:/Users/u/.velloc/projects/p/s1'
+    const { fs } = linkFs({ 'D:/work/proj/in': 'D:/work/proj/real', [`${SANDBOX}/tmp`]: `${session}/scratch` })
+    expect((await vetFileWrite('Write', { file_path: 'in/a.ts' }, base({ fs }))).behavior).toBe('allow')
+    const toScratch = await vetFileWrite('Write', { file_path: 'tmp/a.txt' }, sandbox({
+      fs,
+      freeWriteDir: `${session}/scratch`,
+      sessionDir: session,
+      mode: 'bypassPermissions',
+    }))
+    expect(toScratch.verdictReason).toMatchObject({ type: 'workingDir' })
+  })
+
+  it('granting the folder as named ("Allow this folder") lets the next write through', async () => {
+    const { fs } = linkFs({ 'D:/work/proj/link': 'D:/outside' })
+    const ctx = base({ fs, extraWorkspaceRoots: new Map([['D:/work/proj/link', {}]]) })
+    expect((await vetFileWrite('Write', { file_path: 'link/a.ts' }, ctx)).behavior).toBe('allow')
+  })
+})
+
+describe('runtime-private files', () => {
+  const HOME = 'C:/Users/u/.velloc'
+  const SESSION = `${HOME}/projects/D--work-proj/s1`
+  const ctx = (over: Partial<FilePermissionContext> = {}): FilePermissionContext => base({
+    homeDir: 'C:/Users/u',
+    configHome: HOME,
+    sessionId: 's1',
+    sessionDir: SESSION,
+    freeWriteDir: `${SESSION}/scratch`,
+    taskWorkspaceDirs: [`${SESSION}/tasks/t1/workspace`],
+    memoryDir: `${HOME}/projects/D--work-proj/memory`,
+    ...over,
+  })
+
+  it.each([
+    `${HOME}/projects/sessions.sqlite`,
+    `${HOME}/projects/D--work-proj/s2/transcript.jsonl`,
+    `${SESSION}/meta.json`,
+    `${HOME}/mcp-oauth.json`,
+    `${HOME}/enabled-plugins.json`,
+    `${HOME}/workspace-state.json`,
+    `${HOME}/plugins/x/plugin.json`,
+    `${HOME}/mods/m/index.js`,
+    `${HOME}/teams/t/inbox.json`,
+    `${HOME}`,
+  ])('refuses a write to %s, also in bypassPermissions', async path => {
+    expect((await vetFileWrite('Write', { file_path: path }, ctx())).behavior).toBe('deny')
+    expect((await vetFileWrite('Write', { file_path: path }, ctx({ mode: 'bypassPermissions' }))).behavior).toBe('deny')
+  })
+
+  it.each([
+    `${HOME}/projects/D--work-proj/memory/note.md`,
+    `${SESSION}/scratch/a.txt`,
+    `${SESSION}/tasks/t1/workspace/a.txt`,
+    `${HOME}/worktrees/w/a.ts`,
+  ])('allows a write to %s', async path => {
+    expect((await vetFileWrite('Write', { file_path: path }, ctx())).behavior).toBe('allow')
+  })
+
+  it("this session's dev mods folder keeps the protected-path ask; another session's is refused", async () => {
+    const own = await vetFileWrite('Write', { file_path: `${HOME}/dev-mods/s1/my-mod/plugin.json` }, ctx())
+    expect(own.behavior).toBe('ask')
+    expect(own.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'sensitive-path' })
+    expect((await vetFileWrite('Write', { file_path: `${HOME}/dev-mods/s2/my-mod/plugin.json` }, ctx())).behavior).toBe('deny')
+    expect((await vetFileWrite('Write', { file_path: `${HOME}/dev-mods/x.json` }, ctx())).behavior).toBe('deny')
+  })
+
+  it('does not refuse the shared workspace or the skills directory', async () => {
+    expect((await vetFileWrite('Write', { file_path: `${HOME}/shared-workspace/agent/a.txt` }, ctx())).behavior).not.toBe('deny')
+    expect((await vetFileWrite('Write', { file_path: `${HOME}/skills/s/SKILL.md` }, ctx())).behavior).toBe('ask')
+  })
+
+  it.each(['settings.json', 'settings.local.json', 'mcp.json'])('%s keeps the protected-path ask', async name => {
+    const result = await vetFileWrite('Write', { file_path: `${HOME}/${name}` }, ctx())
+    expect(result.behavior).toBe('ask')
+    expect(result.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'sensitive-path' })
+  })
+
+  it('a link into the session storage is refused for a write and not for a read', async () => {
+    const { fs } = linkFs({ 'D:/work/proj/hist': `${HOME}/projects/D--work-proj` })
+    const write = await vetFileWrite('Write', { file_path: 'hist/s2/transcript.jsonl' }, ctx({ fs, mode: 'bypassPermissions' }))
+    expect(write.behavior).toBe('deny')
+    const read = await vetFileRead('Read', { file_path: 'hist/s2/transcript.jsonl' }, ctx({ fs }))
+    expect(read.behavior).toBe('allow')
+  })
+
+  it('refuses nothing when the configuration directory is unknown', async () => {
+    const result = await vetFileWrite('Write', { file_path: `${HOME}/plugins/x/plugin.json` }, ctx({ configHome: undefined }))
+    expect(result.behavior).toBe('ask')
+  })
+})
+
+describe('session storage carve-out is this session only', () => {
+  const STORE = 'D:/work/proj/.velloc/projects/D--work-proj'
+  const ctx = base({ sessionId: 's1', sessionDir: `${STORE}/s1` })
+
+  it("this session's own directory is writable; another session's asks as a protected path", async () => {
+    expect((await vetFileWrite('Write', { file_path: `${STORE}/s1/notes.json` }, ctx)).behavior).toBe('allow')
+    const other = await vetFileWrite('Write', { file_path: `${STORE}/s2/notes.json` }, ctx)
+    expect(other.behavior).toBe('ask')
+    expect(other.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'sensitive-path' })
+    const sessions = await vetFileWrite('Write', { file_path: '.velloc/sessions/s2/x.json' }, ctx)
+    expect(sessions.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'sensitive-path' })
+  })
+
+  it('without a session directory no session storage is a carve-out', async () => {
+    const result = await vetFileWrite('Write', { file_path: `${STORE}/s1/notes.json` }, base())
+    expect(result.behavior).toBe('ask')
+  })
+})

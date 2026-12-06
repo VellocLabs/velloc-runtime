@@ -22,6 +22,7 @@ import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import {
   formsInsideRoots,
   formsToCheck,
+  lastSegmentIsLink,
   liesUnderRoot,
   literalRootForms,
   newResolutionMemo,
@@ -49,13 +50,13 @@ const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
 ])
 
 /** The forms of the target and the roots one file check judges by (`vetFileRead` / `vetFileWrite`). */
-type VetForms = { forms: PathForms; pathsToCheck: string[] }
+type VetForms = { forms: PathForms; pathsToCheck: string[]; memo: ResolutionMemo }
 
 async function formsForVet(absPath: string, ctx: FilePermissionContext): Promise<VetForms> {
   const memo = newResolutionMemo()
   const forms = await resolvePathForms(absPath, ctx.fs, memo)
   await ensureResolvedRoots(ctx, memo)
-  return { forms, pathsToCheck: formsToCheck(forms) }
+  return { forms, pathsToCheck: formsToCheck(forms), memo }
 }
 
 /**
@@ -118,6 +119,12 @@ export type FilePermissionContext = {
   configHome?: string
   /** Session ID — for session-scoped carve-outs (transcript, tool-details). */
   sessionId?: string
+  /**
+   * This session's own storage directory (`<storage base>/<sessionId>`): the
+   * only part of a `.velloc/projects` or `.velloc/sessions` tree that is a
+   * write carve-out.
+   */
+  sessionDir?: string
   /**
    * This session's scratchpad dir as the runtime resolved it (under the host's
    * temp directory) — writable throwaway area, writable without a prompt.
@@ -307,8 +314,58 @@ function isVellocInternalStateForWrite(filePath: string, ctx: FilePermissionCont
   const segments = resolved.split(/[/\\]+/).filter(Boolean).map(s => s.toLowerCase())
   const idx = segments.indexOf('.velloc')
   if (idx === -1) return false
-  const next = segments[idx + 1] ?? ''
-  return new Set(['plans', 'memory', 'sessions', 'worktrees', 'projects', 'working']).has(next)
+  return isWorkingStateSegment(segments[idx + 1] ?? '', resolved, ctx)
+}
+
+/** Under `.velloc`, subdirectories that are agent working state for writes. */
+const WRITABLE_STATE_DIRS: ReadonlySet<string> = new Set(['plans', 'memory', 'worktrees', 'working'])
+/** Under `.velloc`, subdirectories that hold every session's storage. */
+const SESSION_STORAGE_DIRS: ReadonlySet<string> = new Set(['projects', 'sessions'])
+
+/**
+ * Whether `next`, the segment right after `.velloc` in `resolved`, names
+ * agent working state for a write. Security: session storage counts only
+ * inside this session's own directory (F-13).
+ */
+function isWorkingStateSegment(next: string, resolved: string, ctx: FilePermissionContext): boolean {
+  if (WRITABLE_STATE_DIRS.has(next)) return true
+  return SESSION_STORAGE_DIRS.has(next) && underDir(resolved, ctx.sessionDir)
+}
+
+/** Direct children of the configuration directory that keep the protected-path ask instead of being refused. */
+const ASKABLE_CONFIG_FILES: ReadonlySet<string> = new Set(['settings.json', 'settings.local.json', 'mcp.json'])
+/** Subdirectories of the configuration directory open to the agent's writes. */
+const OPEN_CONFIG_DIRS: ReadonlySet<string> = new Set(['worktrees', 'shared-workspace', 'skills'])
+/** Under the configuration directory, the folder holding each session's dev mods in `<sessionId>/`. */
+const DEV_MODS_DIR = 'dev-mods'
+
+/**
+ * Security: whether `filePath` is a runtime-private file: under the
+ * configuration directory and none of this session's plan file, the memory
+ * directory, the scratchpad, a task workspace, this session's dev mods
+ * folder, an open subdirectory or an askable configuration file. Such a write is refused in every mode (F-13).
+ */
+export function isRuntimePrivatePath(filePath: string, ctx: FilePermissionContext): boolean {
+  if (!ctx.configHome) return false
+  const resolved = resolveRuntimePath(ctx.cwd, filePath)
+  const home = normPath(ctx.configHome)
+  const target = normPath(resolved)
+  if (target !== home && !target.startsWith(home + '/')) return false
+  if (
+    isPlanFile(resolved, ctx) ||
+    isMemoryPath(resolved, ctx) ||
+    inFreeWriteDir(resolved, ctx) ||
+    isTaskWorkspacePath(resolved, ctx)
+  ) {
+    return false
+  }
+  const rest = target.slice(home.length + 1).split('/').filter(Boolean)
+  if (rest.length === 0) return true
+  if (OPEN_CONFIG_DIRS.has(rest[0])) return false
+  if (rest[0] === DEV_MODS_DIR && rest.length > 1 && !!ctx.sessionId && rest[1] === ctx.sessionId.toLowerCase()) {
+    return false
+  }
+  return !(rest.length === 1 && ASKABLE_CONFIG_FILES.has(rest[0]))
 }
 
 /** Normalize a path for case-insensitive, separator-agnostic comparison. */
@@ -551,7 +608,7 @@ export async function vetFileWrite(
   }
 
   // The original path and its link-resolved form.
-  const { forms, pathsToCheck } = await formsForVet(resolveRuntimePath(ctx.cwd, filePath), ctx)
+  const { forms, pathsToCheck, memo } = await formsForVet(resolveRuntimePath(ctx.cwd, filePath), ctx)
 
   // 1. Deny rule — highest precedence, immune to bypass/acceptEdits. A deny on
   //    ANY representation wins, so a symlink cannot dodge a deny.
@@ -570,6 +627,15 @@ export async function vetFileWrite(
     return {
       behavior: 'deny',
       message: `Permission to write ${filePath} has been denied: the path could not be resolved, so where the write would land cannot be checked.`,
+    }
+  }
+
+  // 1.2. Security: runtime-private files are refused in every mode; a hit on
+  //      ANY representation refuses, so a link into them is refused too.
+  if (pathsToCheck.some(p => isRuntimePrivatePath(p, ctx))) {
+    return {
+      behavior: 'deny',
+      message: `Permission to write ${filePath} has been denied: it is a file the runtime keeps for itself.`,
     }
   }
 
@@ -597,6 +663,17 @@ export async function vetFileWrite(
   // configs) are `true` — a future auto-mode classifier MAY approve them;
   // suspicious Windows patterns are `false` — always a hard prompt.
   const safetyReason = checkWriteSafetyAnyPath(toolName, forms, pathsToCheck, ctx)
+  if ((!safetyReason || safetyReason === 'outside-workspace') && forms.kind === 'resolved' && escapesThroughLink(forms, ctx)) {
+    const fileIsLink = await lastSegmentIsLink(forms, ctx.fs, memo)
+    return {
+      behavior: 'ask',
+      message: fileIsLink
+        ? `${toolName} a file that is a link leading outside the workspace (${filePath} → ${forms.resolved})`
+        : `${toolName} a file below a link leading outside the workspace (${filePath} → ${forms.resolved})`,
+      // Security: a safety ask, so bypassPermissions still asks (F-13).
+      verdictReason: { type: 'safetyCheck', reason: 'outside-workspace', classifierApprovable: true },
+    }
+  }
   if (safetyReason) {
     return {
       behavior: 'ask',
@@ -785,13 +862,12 @@ function checkWriteSafety(
   // Dangerous directories (case-insensitive).
   const segments = resolved.split(/[/\\]+/).filter(Boolean)
   const DANGEROUS_DIRS = ['.git', '.vscode', '.idea', '.claude', '.velloc']
-  const INTERNAL_STATE = new Set(['plans', 'memory', 'sessions', 'worktrees', 'projects', 'working', 'shared-workspace'])
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i].toLowerCase()
     if (!DANGEROUS_DIRS.includes(seg)) continue
     if (seg === '.velloc') {
       const next = (segments[i + 1] ?? '').toLowerCase()
-      if (INTERNAL_STATE.has(next)) continue
+      if (next === 'shared-workspace' || isWorkingStateSegment(next, resolved, ctx)) continue
     }
     return 'sensitive-path'
   }
@@ -813,6 +889,19 @@ function checkWriteSafety(
   }
 
   return null
+}
+
+/**
+ * Security: a link escape. The path as named lies inside a working directory
+ * while its resolved form lies under no resolved root and in no internal
+ * writable directory (F-13).
+ */
+function escapesThroughLink(forms: PathForms, ctx: FilePermissionContext): boolean {
+  if (forms.kind !== 'resolved') return false
+  const roots = workingRootForms(ctx)
+  if (!roots.literal.some(root => liesUnderRoot(forms.lexical, root, ctx.cwd))) return false
+  if (roots.resolved.some(root => liesUnderRoot(forms.resolved, root, ctx.cwd))) return false
+  return !isInternalWritePath(forms.resolved, ctx)
 }
 
 /**

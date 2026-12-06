@@ -6,7 +6,7 @@
  * behind a link (junction, subst or mapped drive) still contains its files.
  */
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
-import { resolveRuntimePath } from '../utils/runtimePaths'
+import { basenameRuntimePath, dirnameRuntimePath, joinRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
 
 /** Host realpath answers for one check, keyed by the path asked; `null` = unresolvable. */
 export type ResolutionMemo = Map<string, Promise<string | null>>
@@ -131,4 +131,30 @@ export function formsInsideRoots(
   if (!roots.literal.some(root => under(forms.lexical, root, cwd))) return false
   if (forms.kind !== 'resolved') return true
   return roots.resolved.some(root => under(forms.resolved, root, cwd))
+}
+
+/**
+ * Whether the last segment of `forms` is itself a link: its parent resolved
+ * with the file name appended differs from the whole path resolved. Only a
+ * `resolved` path can tell; a hard link, a cloud-file placeholder and a link
+ * whose target does not exist read as not a link (F-13).
+ */
+export async function lastSegmentIsLink(
+  forms: PathForms,
+  fs: LinkResolver,
+  memo: ResolutionMemo,
+): Promise<boolean> {
+  if (forms.kind !== 'resolved') return false
+  const resolve = hostResolution(fs)
+  if (!resolve) return false
+  const parent = dirnameRuntimePath(forms.lexical)
+  if (parent === forms.lexical) return false
+  const resolvedParent = await memoisedResolution(memo, parent, resolve)
+  if (resolvedParent === null) return false
+  const viaParent = joinRuntimePath(resolvedParent, basenameRuntimePath(forms.lexical))
+  return comparable(viaParent) !== comparable(forms.resolved)
+}
+
+function comparable(path: string): string {
+  return path.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 }

@@ -32,6 +32,10 @@ import { confinedFileAccessDenial, isLocalAccessConfined } from '../../permissio
 import { nestedTurnBoardDenial } from '../../permissions/turnBoardCallers'
 import { planDocPath } from '../../utils/planFiles'
 import {
+  getConversationSessionDirectoryPath,
+  resolveSessionStorageBase,
+} from '../../utils/conversationStoragePaths'
+import {
   evaluateRuleGate,
   suggestAllowRule,
   approvalPromptText,
@@ -136,6 +140,22 @@ export function getScratchpadDirForContext(callContext: ToolCallContext): string
   return callContext.options.sessionScratchpadDir
 }
 
+function sessionStorageBaseOf(callContext: ToolCallContext): string | undefined {
+  return resolveSessionStorageBase({
+    storageBase: callContext.options.sessionStorageBase,
+    homeDir: callContext.options.homeDir,
+    projectRoot: callContext.options.projectRoot,
+  })
+}
+
+/** This session's own storage directory. */
+function sessionDirOf(callContext: ToolCallContext): string | undefined {
+  const base = sessionStorageBaseOf(callContext)
+  return base && callContext.options.sessionId
+    ? getConversationSessionDirectoryPath(base, callContext.options.sessionId)
+    : undefined
+}
+
 function memoryDirOf(callContext: ToolCallContext): string | undefined {
   const runtimeConfig = callContext.options.runtimeConfig
   return runtimeConfig
@@ -163,6 +183,7 @@ export function buildFilePermissionContext(
       ? `${options.homeDir.replace(/\\/g, '/').replace(/\/+$/, '')}/.velloc`
       : undefined,
     sessionId: options.sessionId,
+    sessionDir: sessionDirOf(callContext),
     extraWorkspaceRoots: ruleSet.extraWorkspaceRoots,
     mode: ruleSet.mode,
     ruleLists: ruleSet.ruleLists,
