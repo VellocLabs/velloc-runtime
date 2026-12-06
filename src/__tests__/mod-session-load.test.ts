@@ -528,6 +528,18 @@ describe('the facts, pure', () => {
       listings[dir] ?? null,
     )
     expect(found).toEqual(['npm', 'pnpm', 'node'])
+    // The directories are listed together, not one after another.
+    let active = 0
+    let peak = 0
+    const slow = async (dir: string) => {
+      active++
+      peak = Math.max(peak, active)
+      await new Promise(resolve => setTimeout(resolve, 1))
+      active--
+      return listings[dir] ?? null
+    }
+    expect(await toolsOnPath(['npm'], { path: 'C:\\nodejs;C:\\tools', windows: true }, slow)).toEqual(['npm'])
+    expect(peak).toBeGreaterThan(1)
   })
 
   it('redact: Velloc’s own masking; the limit by length', () => {

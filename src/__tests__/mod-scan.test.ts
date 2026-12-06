@@ -51,6 +51,31 @@ describe('scanModuleUses — events', () => {
   })
 })
 
+describe('scanModuleUses — session.append names', () => {
+  it('a literal name is read; a variable argument spells no name for the scan', async () => {
+    const literal = await scan(`
+      export function register(on) {
+        on('session.start', async ($) => {
+          await $.session.append({ message: { type: 'system', name: 'notes.recap', content: 'hi' } })
+        })
+      }
+    `)
+    expect(literal.named?.appends).toEqual(['notes.recap'])
+    expect(literal.named?.unread).toEqual([])
+    const variable = await scan(`
+      export function register(on) {
+        on('session.start', async ($, e) => {
+          const message = { type: 'system', name: e.name, content: 'hi' }
+          await $.session.append(message)
+        })
+      }
+    `)
+    // Documented: the module loads and the call itself is refused.
+    expect(variable.named?.appends).toEqual([])
+    expect(variable.named?.unread).toEqual([])
+  })
+})
+
 describe('scanModuleUses — calls on $', () => {
   it('$.noun.method(...) where $ is a hook\'s first parameter, whatever it is named; sorted, each once', async () => {
     const uses = await scan(`

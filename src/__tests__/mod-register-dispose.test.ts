@@ -88,6 +88,16 @@ describe('ModRegistrations', () => {
     expect(registrations.standing(second)).toMatchObject({ noun: 'tool', name: 'w', plugin: 'p' })
   })
 
+  it('the ledger keeps a digest of a spec, not its text', () => {
+    const registrations = new ModRegistrations()
+    registrations.landed('agent', { name: 'runner', prompt: 'a long secret prompt' }, { plugin: 'p' })
+    const standing = [
+      ...(registrations as unknown as { standingByKey: Map<string, { specDigest: string }> }).standingByKey.values(),
+    ]
+    expect(standing).toHaveLength(1)
+    expect(JSON.stringify(standing)).not.toContain('secret prompt')
+  })
+
   it('a command name is the session\'s: another plugin taking it ends the first registration', () => {
     const registrations = new ModRegistrations()
     const first = registrations.landed('command', { name: 'hello' }, { plugin: 'p' })

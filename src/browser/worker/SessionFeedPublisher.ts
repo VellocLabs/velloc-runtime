@@ -175,16 +175,11 @@ export class SessionFeedPublisher {
    *  is not busy; a background agent is. */
   private reportActivity(): void {
     if (!this.host.sessionActivity) return
+    const busySpawners = new Set<string>()
+    for (const run of this.registry.liveByType('local_agent')) busySpawners.add(run.spawnerSessionId)
     for (const [sessionId, entry] of this.host.sessionEntries()) {
       if (isSubAgentSessionId(sessionId)) continue
-      let isBusy = entry.worker.getPhase().kind !== 'idle'
-      if (!isBusy) {
-        for (const run of this.registry.liveByType('local_agent')) {
-          if (run.spawnerSessionId !== sessionId) continue
-          isBusy = true
-          break
-        }
-      }
+      const isBusy = entry.worker.getPhase().kind !== 'idle' || busySpawners.has(sessionId)
       this.host.sessionActivity(sessionId, {
         isBusy,
         ...(entry.waitingFor !== undefined ? { waitingFor: entry.waitingFor } : {}),

@@ -102,7 +102,7 @@ export function classifySettingsReadError(error: unknown): SettingsReadErrorClas
   const message = typeof carried.message === 'string' ? carried.message : String(error)
 
   if (code === 'ENOENT' || code === 'ENOTDIR') return { class: 'missing' }
-  if (code === 'EBUSY') return { class: 'transient', code }
+  if (code === 'EBUSY' || code === 'EUNKNOWN') return { class: 'transient', code }
   if (code === 'EACCES' || code === 'EPERM') return { class: 'permanent', reason: 'access', detail: code }
   if (code !== undefined) return { class: 'permanent', reason: 'io', detail: code }
 

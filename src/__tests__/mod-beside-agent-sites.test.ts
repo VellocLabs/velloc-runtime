@@ -196,6 +196,10 @@ describe('the cells beside the prompt through the runtime', () => {
     expect(drawn.kind === 'tree' && texts(drawn.sections![1]!.tree)).toEqual(['fallback'])
     expect(reports).toContain('pushy: ui.render (BesidePrompt) refused: a BesidePrompt cell holds Box and Text alone, not Button; the gutter was drawn without it')
     expect(reports.some(line => line.startsWith('wide: ui.render (BesidePrompt) refused: anchor is never set with top'))).toBe(true)
+    // Asked again, the same refusals are not reported a second time.
+    const before = reports.length
+    await beside(runtime)
+    expect(reports.slice(before).filter(line => line.includes('ui.render (BesidePrompt) refused'))).toEqual([])
   })
 
   it('a floating Box anchored above is drawn in its cell; next(e) draws no cell', async () => {

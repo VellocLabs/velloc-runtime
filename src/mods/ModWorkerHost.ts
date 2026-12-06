@@ -732,8 +732,9 @@ export function installModWorkerHost(
     })
   }
   /** `$.session`: `waitUntil(work, options)` keeps `work` here (a promise
-   *  cannot cross) and answers nothing; a refusal is reported, never thrown.
-   *  Every other method is a plain call. */
+   *  cannot cross) and answers nothing; a refusal is reported, never thrown
+   *  (a non-promise `work` throws a TypeError here). Every other method is a
+   *  plain call. */
   const makeSession = (invocation: Invocation | undefined): unknown =>
     new Proxy(Object.freeze({}), {
       get: (_target, method) => {
@@ -1409,7 +1410,7 @@ export function installModWorkerHost(
       return Object.freeze({
         catch: (handler: unknown): void => {
           if (sent.has(entry) || (!registering && !added.includes(entry))) {
-            throw new Error('.catch() was called after register() returned')
+            throw new Error('.catch() was called too late: the hook is already registered')
           }
           if (pattern === 'engine.create') {
             throw new Error(

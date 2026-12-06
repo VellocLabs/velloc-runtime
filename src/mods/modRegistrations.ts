@@ -25,7 +25,18 @@ export type ModRegistration = {
   readonly seat: string | undefined
 }
 
-type Standing = ModRegistration & { readonly spec: string; readonly epoch: number | undefined }
+type Standing = ModRegistration & { readonly specDigest: string; readonly epoch: number | undefined }
+
+/** A spec's digest and length: equality is all the ledger asks, and a long
+ *  agent prompt should not sit in it until a same-name register replaces it. */
+function specDigest(text: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return `${text.length}:${(hash >>> 0).toString(36)}`
+}
 
 /** Who registered: the plugin and its module's seat. */
 export type ModRegistrant = { readonly plugin: string; readonly seat?: string }
@@ -52,14 +63,14 @@ export class ModRegistrations {
    *  registering the same spec again keeps the id it had. */
   landed<S extends { name: string }>(noun: ModRegistrationNoun, spec: S, by: ModRegistrant): number {
     const key = keyOf(noun, spec.name, by.plugin)
-    const text = JSON.stringify(spec)
+    const digest = specDigest(JSON.stringify(spec))
     const epoch = this.epochOf(by.seat)
     const before = this.standingByKey.get(key)
-    if (before && before.plugin === by.plugin && before.seat === by.seat && before.epoch === epoch && before.spec === text) {
+    if (before && before.plugin === by.plugin && before.seat === by.seat && before.epoch === epoch && before.specDigest === digest) {
       return before.id
     }
     const id = ++issued
-    this.standingByKey.set(key, { id, noun, name: spec.name, plugin: by.plugin, seat: by.seat, spec: text, epoch })
+    this.standingByKey.set(key, { id, noun, name: spec.name, plugin: by.plugin, seat: by.seat, specDigest: digest, epoch })
     return id
   }
 

@@ -31,6 +31,9 @@ import {
 export type BesidePromptChains = {
   dispatcher: Pick<ModDispatcher, 'dispatch' | 'matchersFor' | 'hasHooksFor'>
   report(line: string): void
+  /** Refusals already reported, by line: the gutter is re-asked on each
+   *  render, so a permanently refused cell is reported once, not per cast. */
+  reportedRefusals?: Set<string>
   /** A refused tree is nobody's: its handlers are dropped. */
   dropTree(tree: unknown): void
 }
@@ -84,7 +87,11 @@ export async function renderBesidePrompt(
             const checked = validateRenderTree(answer, { anchors: true })
             const reason = checked.ok ? cellTreeProblem(answer) : checked.reason
             if (reason === null) return true
-            chains.report(`${by}: ui.render (${BESIDE_PROMPT_COMPONENT}) refused: ${reason}; the gutter was drawn without it`)
+            const line = `${by}: ui.render (${BESIDE_PROMPT_COMPONENT}) refused: ${reason}; the gutter was drawn without it`
+            if (!chains.reportedRefusals?.has(line)) {
+              chains.reportedRefusals?.add(line)
+              chains.report(line)
+            }
             chains.dropTree(answer)
             return false
           },

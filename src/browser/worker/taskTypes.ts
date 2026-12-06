@@ -165,14 +165,14 @@ export type SuperShellDeliveryResult = {
   summary: string
 }
 
+/** What became of a run's report once the session's hooks were asked. */
+export type SubAgentReportSettlement = { text: string } | { consumed: string }
+
 /**
  * A terminal record for a finished/stopped sub-agent, retained so `TaskOutput`
  * can read its result after the live run is reaped and `AgentResume` can
  * re-launch it.
  */
-/** What became of a run's report once the session's hooks were asked. */
-export type SubAgentReportSettlement = { text: string } | { consumed: string }
-
 export type FinishedSubAgentRecord = {
   type: 'local_agent'
   /** Public task id with its kind prefix (`a…`) — see SubAgentRunState.taskId. */

@@ -579,6 +579,14 @@ class DriverStream {
         : undefined
     )
     if (expiry) return { type: 'error', message: timeoutMessage(expiry), verdict: { kind: 'network', anomaly: expiry.anomaly } }
+    // A guest-transport failure (the bridge timed out, or its port went) is a
+    // local link failure: scoped to the request, keyed on the typed code.
+    if (
+      error instanceof RawProviderStreamError &&
+      (error.code === 'bridge_timeout' || error.code === 'transport_disposed')
+    ) {
+      return { type: 'error', message: errorText(error), verdict: { kind: 'network', scope: 'request' }, ...signInFailure(error) }
+    }
     return { type: 'error', message: errorText(error), ...signInFailure(error) }
   }
 

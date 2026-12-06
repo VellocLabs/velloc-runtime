@@ -186,6 +186,17 @@ describe('DriverStreamHost — a connection drop after finish_reason (OnStreamCo
     expect(chunks.at(-1).error.message).toBe('Stream network error: Request failed: net::ERR_CONNECTION_RESET')
     expect(classifyProviderConnectivityIssue(chunks.at(-1).error.message)).toMatchObject({ kind: 'network', retryable: true })
   })
+
+  it('a bridge_timeout beyond the head is a request-scoped network verdict, keyed on its typed code', async () => {
+    const host = new DriverStreamHost(
+      scripted(200, [{ done: true, errorCode: 'bridge_timeout', errorMessage: 'bridge timed out' }]),
+    )
+    const provider = createModelProvider({ id: 'p', format: 'host-rules-lines', baseUrl: 'https://h.example.com' })
+    const { streamId } = host.start(provider, payload, 'm')
+    const chunks = await drain(host, streamId)
+    const error = chunks.find(c => c.type === 'error')
+    expect(error.error.verdict).toMatchObject({ kind: 'network', scope: 'request' })
+  })
 })
 
 describe('DriverStreamHost - cancel before the response head', () => {

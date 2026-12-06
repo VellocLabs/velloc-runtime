@@ -75,11 +75,18 @@ export function uiRenderArgsOf(value: unknown): UiRenderArgs {
   }
 }
 
-/** An element as a hook builds it, or an engine node: a node the surface draws. */
+/** An element as a hook builds it, or an engine node: a node the surface draws.
+ *  Data that merely carries a desktop element's name in `type` is the caller's
+ *  own until it has an element's structure: a `props` record or `children`. */
 function isElementNode(value: Record<string, unknown>): boolean {
+  const shaped =
+    (value.type === 'engine' && typeof value.ref === 'number') ||
+    isRecord(value.props) ||
+    Array.isArray(value.children)
   return (
     typeof value.type === 'string' &&
-    (value.type === 'engine' || (DESKTOP_ELEMENTS as readonly string[]).includes(value.type))
+    (value.type === 'engine' || (DESKTOP_ELEMENTS as readonly string[]).includes(value.type)) &&
+    shaped
   )
 }
 

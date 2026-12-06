@@ -52,12 +52,16 @@ describe('classifySettingsReadError', () => {
       class: 'transient',
       code: 'EBUSY',
     })
+    expect(classifySettingsReadError(bridgeError('FS_ERROR', 'file not found', 'EUNKNOWN'))).toEqual({
+      class: 'transient',
+      code: 'EUNKNOWN',
+    })
     expect(classifySettingsReadError(bridgeError('FS_ERROR', 'no such file', 'EIO'))).toEqual({
       class: 'permanent',
       reason: 'io',
       detail: 'EIO',
     })
-    expect(classifySettingsReadError(bridgeError('FS_ERROR', 'x', 'EUNKNOWN')).class).toBe('permanent')
+    expect(classifySettingsReadError(bridgeError('FS_ERROR', 'x', 'EUNKNOWN')).class).toBe('transient')
   })
 
   it('a read before any filesystem is installed is transient', async () => {

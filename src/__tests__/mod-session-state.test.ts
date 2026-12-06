@@ -338,6 +338,50 @@ describe('the session manager tells the slot what its session is doing', () => {
     feed.forgetStatus('S')
     expect(reported).toEqual([['S', { isBusy: false }]])
   })
+
+  it('the summary flush scans live agents once, however many sessions it reports', () => {
+    vi.useFakeTimers()
+    const entry = (): FeedSessionView =>
+      ({
+        worker: { getPhase: () => ({ kind: 'idle' }) as never },
+        model: null,
+        counters: { tool: 0, toolFail: 0, mcp: 0, mcpFail: 0 },
+        needsAnswer: false,
+      }) as FeedSessionView
+    const entries = new Map([
+      ['S1', entry()],
+      ['S2', entry()],
+    ])
+    const host = {
+      getSessionEntry: (id: string) => entries.get(id),
+      sessionEntries: () => entries.entries(),
+      sessionActivity: () => undefined,
+      getSubscribersFor: () => [],
+      getListSubscribers: () => [],
+      isViewed: () => false,
+      notifyTurnEnd: () => {},
+      getFsSummaries: () => ({ keys: () => [][Symbol.iterator](), peek: () => undefined }),
+      routineTasks: () => [],
+      recoveredRunJsRows: () => new Map<string, never[]>().entries(),
+      recoveredBashRows: () => new Map<string, never[]>().entries(),
+      recoveredSuperShellRows: () => new Map<string, never[]>().entries(),
+    } as unknown as SessionFeedHost
+    const registry = new TaskRegistry()
+    const scans = vi.spyOn(registry, 'liveByType')
+    const feed = new SessionFeedPublisher(registry as never, host)
+    const agentScans = () => scans.mock.calls.filter(([kind]) => kind === 'local_agent').length
+    feed.scheduleSummary()
+    vi.advanceTimersByTime(200)
+    const firstFlush = agentScans()
+    entries.set('S3', entry())
+    entries.set('S4', entry())
+    feed.scheduleSummary()
+    vi.advanceTimersByTime(200)
+    // The same agent scans again for four sessions as for two: the scan is
+    // per flush, not per session.
+    expect(agentScans()).toBe(firstFlush * 2)
+    scans.mockRestore()
+  })
 })
 
 describe('session.stop', () => {

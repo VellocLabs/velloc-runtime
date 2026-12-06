@@ -6,7 +6,7 @@
  * them as it binds a write; a name a link or a hook's rewrite leads to is
  * asked again; bytes round-trip.
  */
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ModRuntime, type ModModuleRef, type ModWorkerHandle } from '../mods/ModRuntime'
 import { installModWorkerHost } from '../mods/ModWorkerHost'
 import { fileModFs, type ModFsOptions } from '../mods/modFs'
@@ -31,6 +31,8 @@ function disk(initial: Record<string, string | Uint8Array> = {}) {
   const encoder = new TextEncoder()
   let clock = 1_000
   const calls = { readRange: 0, recursiveRm: 0, copyFile: 0 }
+  /** Faults a test arms: the error to throw for a matching rename/unlink. */
+  const faults: { rename?: (from: string, to: string) => Error | null; unlink?: (p: string) => Error | null } = {}
   const parentOf = (p: string) => p.replace(/\/[^/]*$/, '') || '/'
   const enoent = (p: string) => Object.assign(new Error(`ENOENT: ${p}`), { code: 'ENOENT' })
   const mkdirs = (p: string) => {
@@ -129,6 +131,8 @@ function disk(initial: Record<string, string | Uint8Array> = {}) {
       nodes.set(p, { kind: 'dir' })
     },
     async unlink(p: string) {
+      const fault = faults.unlink?.(p)
+      if (fault) throw fault
       removeOne(p)
     },
     async rm(p: string, options?: { recursive?: boolean }) {
@@ -139,6 +143,8 @@ function disk(initial: Record<string, string | Uint8Array> = {}) {
       removeOne(p)
     },
     async rename(from: string, to: string) {
+      const fault = faults.rename?.(from, to)
+      if (fault) throw fault
       const source = walk(from, false)
       const target = walk(to, false)
       const node = nodes.get(source)
@@ -163,6 +169,7 @@ function disk(initial: Record<string, string | Uint8Array> = {}) {
   return {
     fs: fs as unknown as RuntimeFs,
     calls,
+    faults,
     link(from: string, target: string) {
       mkdirs(parentOf(from))
       nodes.set(from, { kind: 'link', target })
@@ -338,6 +345,62 @@ describe('a guard hears a change before it happens', () => {
     expect(files.kind('/work/project/gone.txt')).toBeUndefined()
     // The file a rename replaced stepped aside and is gone.
     expect((await files.fs.readdir('/work/project')).map(entry => entry.name).sort()).toEqual(['a.txt', 'deep', 'old.txt'])
+  })
+
+  it('a replacing rename warns when the displaced file cannot be restored, and throws the move error', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const files = disk({
+        '/work/project/a.txt': 'alpha',
+        '/work/project/b.txt': 'beta',
+      })
+      files.faults.rename = (from: string) => {
+        if (from.endsWith('/a.txt')) return Object.assign(new Error('EACCES: move denied'), { code: 'EACCES' })
+        if (from.includes('.replaced-')) return Object.assign(new Error('EACCES: restore denied'), { code: 'EACCES' })
+        return null
+      }
+      const { out } = await run(
+        { caller: caller(`out.rename = await said($.fs.rename('a.txt', 'b.txt'));`) },
+        files,
+      )
+      expect(out.rename).toContain('EACCES: move denied')
+      expect(warn.mock.calls.map(call => String(call[0])).some(line => line.includes('could not be restored'))).toBe(true)
+      // Nothing was lost silently: the source stands, and the displaced
+      // target sits at the aside path the warning named.
+      expect(files.text('/work/project/a.txt')).toBe('alpha')
+      expect(files.kind('/work/project/b.txt')).toBeUndefined()
+      const names = (await files.fs.readdir('/work/project')).map(entry => entry.name)
+      const aside = names.find(name => name.includes('.replaced-'))
+      expect(aside).toBeDefined()
+      expect(files.text(`/work/project/${aside}`)).toBe('beta')
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a replacing rename warns when the aside copy cannot be removed, and still lands', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      const files = disk({
+        '/work/project/a.txt': 'alpha',
+        '/work/project/b.txt': 'beta',
+      })
+      files.faults.unlink = (p: string) =>
+        p.includes('.replaced-') ? Object.assign(new Error('EBUSY: aside locked'), { code: 'EBUSY' }) : null
+      const { out } = await run(
+        { caller: caller(`out.rename = await said($.fs.rename('a.txt', 'b.txt'));`) },
+        files,
+      )
+      expect(out).toEqual({ rename: 'done' })
+      expect(warn.mock.calls.map(call => String(call[0]))).toEqual([
+        expect.stringContaining('could not be removed'),
+      ])
+      expect(files.text('/work/project/b.txt')).toBe('alpha')
+      const names = (await files.fs.readdir('/work/project')).map(entry => entry.name)
+      expect(names.some(name => name.includes('.replaced-'))).toBe(true)
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('a file over one piece is heard a piece at a time, bytes that are no UTF-8 as base64 too', async () => {

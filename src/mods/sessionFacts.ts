@@ -116,8 +116,8 @@ export async function toolsOnPath(
     ),
   ]
   const seen = new Set<string>()
-  for (const dir of dirs) {
-    const entries = await list(dir)
+  const listings = await Promise.all(dirs.map(dir => list(dir)))
+  for (const entries of listings) {
     if (!entries) continue
     for (const entry of entries) seen.add(env.windows ? entry.toLowerCase() : entry)
   }

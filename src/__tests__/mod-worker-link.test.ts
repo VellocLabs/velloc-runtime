@@ -153,7 +153,26 @@ describe('loading a hooks module', () => {
     })
     await instance.load('unused', {})
     expect(() => late!('prompt.submit', () => 1)).toThrow('on() was called after register() returned')
-    expect(() => registration!.catch(() => 1)).toThrow('.catch() was called after register() returned')
+    expect(() => registration!.catch(() => 1)).toThrow('.catch() was called too late: the hook is already registered')
+  })
+
+  it('.catch() chained at session.start, after its hook was sent, names the late call', async () => {
+    const { dispatcher, mod } = world()
+    let caught = ''
+    const { instance } = mod('acme', on => {
+      on('session.start', async () => {
+        const registration = on('tool.call', (_$: any, e: any, next: any) => next(e))
+        await Promise.resolve()
+        try {
+          registration.catch(() => undefined)
+        } catch (error) {
+          caught = (error as Error).message
+        }
+      })
+    })
+    await instance.load('unused', {})
+    await dispatcher.dispatch('session.start', {}, () => ({}))
+    expect(caught).toBe('.catch() was called too late: the hook is already registered')
   })
 })
 

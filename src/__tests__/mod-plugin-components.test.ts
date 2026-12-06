@@ -282,6 +282,18 @@ describe('$.session.append — a named row', () => {
     expect(unhooked).toEqual({ kind: 'engine' })
   })
 
+  it('a row whose data is refused is drawn without it, and the drop is reported once', async () => {
+    const { runtime, reports } = world({
+      notes: `on('ui.render', { plugin: 'notes', component: 'recap' }, ($, e) =>
+        $.ui.resolve(e).Text({ children: ['RECAP'] }))`,
+    })
+    await runtime.ready
+    const bad = { f: Infinity }
+    await runtime.renderRow({ uuid: 'u9', name: 'notes.recap', text: 'Recap', data: bad })
+    await runtime.renderRow({ uuid: 'u9', name: 'notes.recap', text: 'Recap', data: bad })
+    expect(reports.filter(line => line.includes('a row\'s data was left out'))).toHaveLength(1)
+  })
+
   it('next(e) beneath every hook is the text\'s first line, dim, control characters dropped', async () => {
     const { runtime } = world({
       notes: `on('ui.render', { plugin: 'notes', component: 'recap' }, async ($, e, next) => $.ui.resolve(e).Box({ children: [await next(e)] }))`,
@@ -317,6 +329,14 @@ describe('the rules', () => {
     expect(placeHeldElements({ type: 'Box', children: [{ type: 'engine', ref: 3 }] }, held.placed)).toEqual({
       problem: 'it holds an engine node no caller handed it',
     })
+  })
+
+  it('plain data shaped like an element stays the caller\'s own', () => {
+    const held = holdPropElements({ item: { type: 'Box', id: 3 } })
+    expect(held.placed.size).toBe(0)
+    expect(held.props).toEqual({ item: { type: 'Box', id: 3 } })
+    const withChildren = holdPropElements({ item: { type: 'Text', children: ['x'] } })
+    expect(withChildren.placed.size).toBe(1)
   })
 
   it('a hook on session.append rewrites a named row\'s data, or leaves it out, the name pinned', () => {

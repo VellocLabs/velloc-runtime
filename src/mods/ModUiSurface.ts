@@ -93,6 +93,11 @@ export abstract class ModUiSurface extends ModEngineEvents {
   /** Each drawing's handlers, by drawing then plugin: what the worker keeps
    *  "for the lifetime of the drawing", dropped when it is drawn again. */
   private readonly drawings = new Map<string, Map<string, Set<number>>>()
+  /** Row-data drops already reported, by plugin and problem: a dropped row
+   *  is reported once, not on every ask for it. */
+  private readonly reportedRowDataDrops = new Set<string>()
+  /** Beside-prompt refusals already reported, shared across casts. */
+  private readonly reportedBesideRefusals = new Set<string>()
   /** The ask of each drawing's render still in flight, the latest only. */
   private readonly latestRender = new Map<string, number>()
   private renderAsks = 0
@@ -227,7 +232,15 @@ export abstract class ModUiSurface extends ModEngineEvents {
     this.latestRender.set(key, ask)
     this.unsubscribeAll(key)
     const text = rowTextOf(input.text)
-    const hasData = input.data !== undefined && rowDataProblem(input.data) === null
+    const dataProblem = input.data === undefined ? null : rowDataProblem(input.data)
+    const hasData = dataProblem === null && input.data !== undefined
+    if (dataProblem !== null) {
+      const line = `${parts.plugin}: a row's data was left out: ${dataProblem}`
+      if (!this.reportedRowDataDrops.has(line)) {
+        this.reportedRowDataDrops.add(line)
+        this.options.report(line)
+      }
+    }
     let drawn: { tree: RenderElement; isBottom: boolean }
     try {
       drawn = await drawPluginSite({
@@ -547,6 +560,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
       {
         dispatcher: this.dispatcher,
         report: line => this.options.report(line),
+        reportedRefusals: this.reportedBesideRefusals,
         dropTree: tree => this.dropRefused([{ tree }], new Map()),
       },
       { props, key, ...(input.viewport ? { viewport: input.viewport } : {}) },
@@ -1169,13 +1183,13 @@ export abstract class ModUiSurface extends ModEngineEvents {
 }
 
 /** A drawing: one client's drawing of one site (`component`, `requestId`). */
+function drawingKeyOf(component: string, requestId: string, client = ''): string {
+  return `${siteKeyOf(component, requestId)}${client}`
+}
+
 /** A place on the backdrop from one edge (0) to the other (1), in steps of 1/64. */
 function pointerStep(value: number): number {
   return Math.round(Math.min(1, Math.max(0, value)) * 64) / 64
-}
-
-function drawingKeyOf(component: string, requestId: string, client = ''): string {
-  return `${siteKeyOf(component, requestId)}${client}`
 }
 
 /** The site a drawing key names. */
