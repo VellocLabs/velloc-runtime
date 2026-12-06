@@ -29,6 +29,7 @@ import {
   newResolutionMemo,
   resolvePathForms,
   resolveRootForms,
+  resolveRootFormsKeepingLeaf,
   type PathForms,
   type ResolutionMemo,
   type RootForms,
@@ -535,8 +536,8 @@ function matchWholeToolRule(
 }
 
 /**
- * Whether a path is an internal write path (plan/memory/scratchpad/task-workspace/
- * .velloc-internal-state). Used with `.every()` for symlink-aware carve-outs.
+ * Whether a path names an internal write location (plan/memory/scratchpad/
+ * task-workspace/.velloc internal state), judged on the literal path alone.
  * Uses the write-specific internal-state check that EXCLUDES shared-workspace
  * (the agent's working dir), so explicit ask/deny rules apply there.
  */
@@ -550,31 +551,40 @@ export function isInternalWritePath(filePath: string, ctx: FilePermissionContext
   )
 }
 
-/** The carve-out directories without `.velloc` internal state, in literal form. */
+/** The carve-out directories, excluding the plan file and `.velloc`
+ *  internal state, in literal form. */
 function internalWriteDirs(ctx: FilePermissionContext): string[] {
-  return [ctx.freeWriteDir, ctx.memoryDir, ctx.planFilePath, ...(ctx.taskWorkspaceDirs ?? [])]
+  return [ctx.freeWriteDir, ctx.memoryDir, ...(ctx.taskWorkspaceDirs ?? [])]
     .filter((dir): dir is string => typeof dir === 'string' && dir.length > 0)
 }
 
 /**
- * Whether a write target is internal in both forms: `isInternalWritePath` on
- * the lexical form, and — when the host resolved it to a different form — the
- * resolved form under the same directory resolved. A link inside a carve-out
- * directory that resolves out of it is not carved out.
+ * Whether a write target is internal in both forms. The resolved form must
+ * lie under a carve-out directory resolved above the directory itself — an
+ * 8.3 short name in an ancestor still matches, a link replacing the directory
+ * is not followed — or be the plan file, or be a `.velloc` internal-state path
+ * in both forms. A link inside a carve-out directory that resolves out of it
+ * is not carved out. Without a resolver the lexical form decides.
  */
 async function isInternalWriteForms(
   forms: PathForms,
   ctx: FilePermissionContext,
   memo: ResolutionMemo,
 ): Promise<boolean> {
-  if (!isInternalWritePath(forms.lexical, ctx)) return false
-  if (forms.kind !== 'resolved' || forms.resolved === forms.lexical) return true
+  if (forms.kind !== 'resolved') return isInternalWritePath(forms.lexical, ctx)
   const dirs = internalWriteDirs(ctx)
   if (dirs.length > 0) {
-    const roots = await resolveRootForms(dirs, ctx.fs, memo)
-    if (formsInsideRoots(forms, roots, ctx.cwd)) return true
+    const roots = await resolveRootFormsKeepingLeaf(dirs, ctx.fs, memo)
+    if (roots.resolved.some(root => liesUnderRoot(forms.resolved, root, ctx.cwd))) return true
   }
-  return isVellocInternalStateForWrite(forms.resolved, ctx)
+  if (ctx.planFilePath) {
+    const plan = await resolveRootFormsKeepingLeaf([ctx.planFilePath], ctx.fs, memo)
+    if (plan.resolved.some(file => normPath(forms.resolved) === normPath(file))) return true
+  }
+  return (
+    isVellocInternalStateForWrite(forms.lexical, ctx) &&
+    isVellocInternalStateForWrite(forms.resolved, ctx)
+  )
 }
 
 /**

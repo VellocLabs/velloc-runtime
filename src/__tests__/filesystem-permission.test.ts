@@ -374,6 +374,20 @@ describe('scratchpad carve-out', () => {
     const result = await vetFileWrite('Write', { file_path: `${SCRATCH}/link/x.txt` }, base({ freeWriteDir: SCRATCH, fs }))
     expect(result.behavior).toBe('ask')
   })
+
+  it('a link replacing the scratchpad directory itself is not carved out', async () => {
+    const { fs } = linkFs({ [SCRATCH]: 'D:/outside' })
+    const result = await vetFileWrite('Write', { file_path: `${SCRATCH}/draft.md` }, base({ freeWriteDir: SCRATCH, fs }))
+    expect(result.behavior).toBe('ask')
+  })
+
+  it('a scratchpad file named in the long form is carved out', async () => {
+    const { fs } = linkFs({ 'C:/Users/RUNNER~1': 'C:/Users/runneradmin' })
+    const scratch = 'C:/Users/RUNNER~1/AppData/Local/Temp/velloc/s/123456789012/scratchpad'
+    const long = 'C:/Users/runneradmin/AppData/Local/Temp/velloc/s/123456789012/scratchpad/main.txt'
+    const result = await vetFileWrite('Write', { file_path: long }, base({ freeWriteDir: scratch, fs }))
+    expect(result.behavior).toBe('allow')
+  })
 })
 
 describe('per-task workspace carve-out', () => {

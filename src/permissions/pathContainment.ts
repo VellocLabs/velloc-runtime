@@ -99,6 +99,37 @@ export function literalRootForms(roots: readonly string[]): RootForms {
 }
 
 /**
+ * Roots in both forms with links resolved above the root only: each root's
+ * parent is resolved and the root's own last segment appended. An 8.3 short
+ * name in an ancestor therefore folds into the long form, while a link that
+ * replaces the root itself is not followed. A root that cannot be resolved
+ * stands for itself.
+ */
+export async function resolveRootFormsKeepingLeaf(
+  roots: readonly string[],
+  fs: LinkResolver,
+  memo: ResolutionMemo,
+): Promise<RootForms> {
+  const resolve = hostResolution(fs)
+  if (!resolve) return literalRootForms(roots)
+  const resolved = await Promise.all(
+    roots.map(async root => {
+      const normalized = root.replace(/\\/g, '/').replace(/\/+$/, '')
+      const cut = normalized.lastIndexOf('/')
+      if (cut < 0) return root
+      const leaf = normalized.slice(cut + 1)
+      const head = normalized.slice(0, cut)
+      const parent = /^[A-Za-z]:$/.test(head) ? `${head}/` : head
+      const resolvedParent = await memoisedResolution(memo, parent, resolve)
+      return resolvedParent
+        ? `${resolvedParent.replace(/\\/g, '/').replace(/\/+$/, '')}/${leaf}`
+        : root
+    }),
+  )
+  return { literal: [...roots], resolved: [...new Set(resolved)] }
+}
+
+/**
  * Whether `path` is `root` or below it. Case-insensitive (defeats `.vElLoC`
  * style bypasses on case-insensitive filesystems) and traversal-aware: a `..`
  * that escapes the root is rejected even if the raw string still starts with
