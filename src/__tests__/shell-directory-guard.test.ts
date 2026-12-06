@@ -428,3 +428,44 @@ describe('shell working directory after a pure cd', () => {
     expect(applied).toEqual(['E:/shared/data/sub'])
   })
 })
+
+describe('shell directory guard with links resolved', () => {
+  /** A host fs whose `realpath` follows `links` (prefix → target) when asked to resolve links. */
+  function linkFs(links: Record<string, string>, throwsFor: string[] = []) {
+    return {
+      realpath: async (raw: string, opts?: { resolveLinks?: boolean }) => {
+        const p = raw.replace(/\\/g, '/')
+        if (throwsFor.includes(p)) throw new Error('Failed to resolve links')
+        if (!opts?.resolveLinks) return p
+        for (const [link, target] of Object.entries(links)) {
+          const lower = p.toLowerCase()
+          if (lower === link.toLowerCase() || lower.startsWith(`${link.toLowerCase()}/`)) return target + p.slice(link.length)
+        }
+        return p
+      },
+    }
+  }
+
+  async function decideWithFs(command: string, fs: ReturnType<typeof linkFs>) {
+    const tool = shellTool('Bash')
+    const context = contextFor(tool)
+    context.options.fsOperations = fs as unknown as NonNullable<ToolCallContext['options']['fsOperations']>
+    return decideToolPermission(tool, { command }, context)
+  }
+
+  it('asks for a write through a link in the project that leads outside it', async () => {
+    const verdict = await decideWithFs('touch link/a.txt', linkFs({ 'D:/work/project/link': 'E:/outside' }))
+    expect(verdict).toMatchObject({ decision: 'ask', metadata: { reason: 'outside-workspace' } })
+  })
+
+  it('allows a write in a project that itself sits behind a junction', async () => {
+    const verdict = await decideWithFs('touch src/a.txt', linkFs({ 'D:/work/project': 'F:/real/project' }))
+    expect(verdict).toMatchObject({ decision: 'allow' })
+  })
+
+  it('asks for a write the host cannot resolve, and lets a read of it pass', async () => {
+    const fs = linkFs({}, ['D:/work/project/src/a.txt'])
+    expect(await decideWithFs('touch src/a.txt', fs)).toMatchObject({ decision: 'ask' })
+    expect(await decideWithFs('cat src/a.txt', fs)).toMatchObject({ decision: 'allow' })
+  })
+})

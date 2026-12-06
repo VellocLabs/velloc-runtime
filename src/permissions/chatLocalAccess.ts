@@ -7,11 +7,21 @@ import {
   relativeRuntimePath,
   resolveRuntimePath,
 } from '../utils/runtimePaths'
+import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import { extractFilePath } from './filePathRuleMatching'
+import {
+  formsInsideRoots,
+  newResolutionMemo,
+  resolvePathForms,
+  resolveRootForms,
+  type ResolutionMemo,
+} from './pathContainment'
 
 // Security: a chat session never reaches the user's own files. Its file tools
 // are confined to the agent's memory folder (read + write), plus read-only
-// access to loaded skill roots and the session uploads dir. (F-13)
+// access to loaded skill roots and the session uploads dir. Links are resolved:
+// the target must lie under a root both as named and as resolved, and a write
+// whose links cannot be resolved is refused. (F-13)
 
 /** Session types whose file tools are confined by this gate. */
 const CONFINED_TEMPLATE_TYPES: ReadonlySet<string> = new Set(['chat'])
@@ -29,6 +39,8 @@ export type ConfinedRoots = {
   memoryDir?: string
   /** Read-only: loaded skill directories (never a plugin command's folder). */
   skillRoots: readonly string[]
+  /** Link resolution; without `realpath` the check is lexical only. */
+  fs?: RuntimeFs
 }
 
 /** The session uploads dir (`<cwd>/<runtime dir>/uploads`), read-only in a confined session. */
@@ -36,11 +48,27 @@ export function uploadsDirOf(cwd: string): string {
   return joinRuntimePath(cwd, RUNTIME_DIR_NAME, 'uploads')
 }
 
-function isInside(target: string, root: string, cwd: string): boolean {
+/** `target` is `root` or below it, letter case compared as the path's platform does. */
+function isUnder(target: string, root: string, cwd: string): boolean {
   const rel = relativeRuntimePath(resolveRuntimePath(cwd, root), resolveRuntimePath(cwd, target))
   if (rel === '.') return true
   if (rel === '' || rel.startsWith('..') || /^([a-zA-Z]:|[\\/])/.test(rel)) return false
   return !rel.split(/[\\/]/).includes('..')
+}
+
+async function isInside(
+  target: string,
+  roots: readonly string[],
+  confined: ConfinedRoots,
+  memo: ResolutionMemo,
+  op: 'read' | 'write',
+): Promise<boolean> {
+  if (roots.length === 0) return false
+  const { cwd, fs } = confined
+  const forms = await resolvePathForms(resolveRuntimePath(cwd, target), fs, memo)
+  if (forms.kind === 'unresolvable' && op === 'write') return false
+  const rootForms = await resolveRootForms(roots.map(root => resolveRuntimePath(cwd, root)), fs, memo)
+  return formsInsideRoots(forms, rootForms, cwd, isUnder)
 }
 
 /**
@@ -64,21 +92,19 @@ function confinedTarget(toolName: string, input: Record<string, unknown>, cwd: s
  * Contract: the denial message for a file tool call a confined session may not
  * make, or null when the call stays inside its roots or is not a file tool.
  */
-export function confinedFileAccessDenial(
+export async function confinedFileAccessDenial(
   toolName: string,
   input: Record<string, unknown>,
   roots: ConfinedRoots,
-): string | null {
+): Promise<string | null> {
   const reads = READ_ONLY_FILE_TOOLS.has(toolName)
   if (!reads && !WRITING_FILE_TOOLS.has(toolName)) return null
   const target = confinedTarget(toolName, input, roots.cwd)
   if (target !== undefined) {
-    const inMemory = roots.memoryDir !== undefined && isInside(target, roots.memoryDir, roots.cwd)
-    if (inMemory) return null
-    if (reads) {
-      const readRoots = [...roots.skillRoots, uploadsDirOf(roots.cwd)]
-      if (readRoots.some(root => isInside(target, root, roots.cwd))) return null
-    }
+    const memo = newResolutionMemo()
+    const readable = reads ? [...roots.skillRoots, uploadsDirOf(roots.cwd)] : []
+    const allowed = [...(roots.memoryDir !== undefined ? [roots.memoryDir] : []), ...readable]
+    if (await isInside(target, allowed, roots, memo, reads ? 'read' : 'write')) return null
   }
   const named = target ?? String(input.pattern)
   return `${toolName} is not available for ${named} in a chat session: chat can only use its memory folder${

@@ -16,6 +16,7 @@
  */
 import { RUNTIME_DIR_NAME } from '../../branding/runtimeDir'
 import { checkWithinRoot } from '../../permissions/untrustedReadBoundary'
+import { memoisedResolution } from '../../permissions/pathContainment'
 import { fileOpenKind, localFileUrl } from '../../utils/fileOpenKind'
 import { getNexusWorkspaceDir } from '../../utils/conversationStoragePaths'
 import {
@@ -198,12 +199,7 @@ function isStrictlyInside(tree: string, path: string): boolean {
 
 /** `realpathOrNull`, asked once per path per request (`RootForms.realpaths`). */
 function realpathMemo(host: HostBridge, memo: Map<string, Promise<string | null>>, path: string): Promise<string | null> {
-  let pending = memo.get(path)
-  if (!pending) {
-    pending = realpathOrNull(host, path)
-    memo.set(path, pending)
-  }
-  return pending
+  return memoisedResolution(memo, path, p => realpathOrNull(host, p))
 }
 
 /** The user's home for a scoped check: the runtime's, else the host's; '' when neither knows. */

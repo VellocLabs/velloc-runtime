@@ -149,13 +149,13 @@ describe('chat session local-file confinement', () => {
     expect(verdict.decision).toBe('allow')
   })
 
-  it('ignores tools that are not file tools', () => {
-    expect(confinedFileAccessDenial('WebFetch', { url: 'https://example.com' }, { cwd: SANDBOX, skillRoots: [] })).toBeNull()
+  it('ignores tools that are not file tools', async () => {
+    expect(await confinedFileAccessDenial('WebFetch', { url: 'https://example.com' }, { cwd: SANDBOX, skillRoots: [] })).toBeNull()
   })
 
-  it('without a memory folder, refuses every write', () => {
+  it('without a memory folder, refuses every write', async () => {
     expect(
-      confinedFileAccessDenial('Write', { file_path: `${SANDBOX}/a.md` }, { cwd: SANDBOX, skillRoots: [] }),
+      await confinedFileAccessDenial('Write', { file_path: `${SANDBOX}/a.md` }, { cwd: SANDBOX, skillRoots: [] }),
     ).not.toBeNull()
   })
 
@@ -164,5 +164,45 @@ describe('chat session local-file confinement', () => {
     const context = contextFor('chat', 'default', tool)
     const body = 'Status:\n!`whoami`\n'
     expect(await expandSkillBodyShell(body, context)).toBe(body)
+  })
+})
+
+describe('chat confinement with links resolved', () => {
+  /** `/a//b/` → `/a/b`, so keys built from `memoryDir` match what the gate asks. */
+  const tidy = (p: string) => p.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/(.)\/$/, '$1')
+
+  function linkFs(links: Record<string, string>, throwsFor: string[] = []) {
+    return {
+      realpath: async (raw: string, opts?: { resolveLinks?: boolean }) => {
+        const p = tidy(raw)
+        if (throwsFor.map(tidy).includes(p)) throw new Error('Failed to resolve links')
+        if (!opts?.resolveLinks) return p
+        for (const [rawLink, target] of Object.entries(links)) {
+          const link = tidy(rawLink)
+          if (p === link || p.startsWith(`${link}/`)) return target + p.slice(link.length)
+        }
+        return p
+      },
+    } as unknown as NonNullable<Parameters<typeof confinedFileAccessDenial>[2]['fs']>
+  }
+
+  it('refuses a write through a link in the memory folder that leads out of it', async () => {
+    const fs = linkFs({ [`${memoryDir}/link`]: '/home/u/projects/app' })
+    const roots = { cwd: SANDBOX, memoryDir, skillRoots: [], fs }
+    expect(await confinedFileAccessDenial('Write', { file_path: `${memoryDir}/link/a.md` }, roots)).not.toBeNull()
+    expect(await confinedFileAccessDenial('Write', { file_path: `${memoryDir}/notes.md` }, roots)).toBeNull()
+  })
+
+  it('keeps a memory folder that sits behind a link', async () => {
+    const fs = linkFs({ [memoryDir]: '/data/memory' })
+    const roots = { cwd: SANDBOX, memoryDir, skillRoots: [], fs }
+    expect(await confinedFileAccessDenial('Write', { file_path: `${memoryDir}/notes.md` }, roots)).toBeNull()
+  })
+
+  it('refuses a write the host cannot resolve, and judges a read of it as named', async () => {
+    const target = `${memoryDir}/notes.md`
+    const roots = { cwd: SANDBOX, memoryDir, skillRoots: [], fs: linkFs({}, [target]) }
+    expect(await confinedFileAccessDenial('Write', { file_path: target }, roots)).not.toBeNull()
+    expect(await confinedFileAccessDenial('Read', { file_path: target }, roots)).toBeNull()
   })
 })

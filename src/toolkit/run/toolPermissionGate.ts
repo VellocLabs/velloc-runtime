@@ -269,16 +269,17 @@ function nestedTurnBoardGate({ tool, callContext }: GateInputs): ToolPermissionV
 }
 
 /** A chat session's file tools stay inside its memory, skill and upload roots, in every mode. */
-function confinedSessionGate({ tool, rawInput, callContext }: GateInputs): ToolPermissionVerdict | null {
+async function confinedSessionGate({ tool, rawInput, callContext }: GateInputs): Promise<ToolPermissionVerdict | null> {
   if (!isLocalAccessConfined(callContext.options.templateType)) return null
   const skillRoots = callContext.options.commands
     .filter(command => !command.fromCommandFolder)
     .map(command => command.baseDir)
     .filter((dir): dir is string => typeof dir === 'string' && dir.length > 0)
-  const message = confinedFileAccessDenial(tool.name, rawInput, {
+  const message = await confinedFileAccessDenial(tool.name, rawInput, {
     cwd: callContext.options.cwd,
     memoryDir: memoryDirOf(callContext),
     skillRoots,
+    fs: fsForContext(callContext),
   })
   if (!message) return null
   return {
@@ -525,7 +526,7 @@ async function decideByRulesAndTool(
   const nestedDenial = nestedTurnBoardGate(inputs)
   if (nestedDenial) return nestedDenial
 
-  const confinedDenial = confinedSessionGate(inputs)
+  const confinedDenial = await confinedSessionGate(inputs)
   if (confinedDenial) return confinedDenial
 
   if (after) {

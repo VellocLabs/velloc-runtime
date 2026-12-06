@@ -19,6 +19,18 @@ import {
 } from './ruleText'
 import type { RuleGateContext, RuleLists } from './ruleEngine'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
+import {
+  formsInsideRoots,
+  formsToCheck,
+  liesUnderRoot,
+  literalRootForms,
+  newResolutionMemo,
+  resolvePathForms,
+  resolveRootForms,
+  type PathForms,
+  type ResolutionMemo,
+  type RootForms,
+} from './pathContainment'
 
 const NOTEBOOK_TOOL_ID = 'NotebookEdit'
 
@@ -36,28 +48,54 @@ const WRITE_TOOL_NAMES: ReadonlySet<string> = new Set([
   NOTEBOOK_TOOL_ID,
 ])
 
+/** The forms of the target and the roots one file check judges by (`vetFileRead` / `vetFileWrite`). */
+type VetForms = { forms: PathForms; pathsToCheck: string[] }
+
+async function formsForVet(absPath: string, ctx: FilePermissionContext): Promise<VetForms> {
+  const memo = newResolutionMemo()
+  const forms = await resolvePathForms(absPath, ctx.fs, memo)
+  await ensureResolvedRoots(ctx, memo)
+  return { forms, pathsToCheck: formsToCheck(forms) }
+}
+
 /**
- * Get all path representations for permission checking.
- * Returns [original, resolved] where resolved follows symlinks. If realpath
- * is unavailable or fails, returns [original] only.
+ * Fills `ctx.resolvedRoots` for the current working directories, once per
+ * context (again only when the set of roots changed).
  */
-async function pathVariantsToVet(
-  filePath: string,
-  fs: RuntimeFs | undefined,
-): Promise<string[]> {
-  const paths = [filePath]
-  if (fs?.realpath) {
-    try {
-      const resolved = await fs.realpath(filePath)
-      if (resolved !== filePath) {
-        paths.push(resolved)
-      }
-    } catch {
-      // realpath failed (path doesn't exist, permission denied, etc.)
-      // Fall back to original path only.
-    }
-  }
-  return paths
+export async function ensureResolvedRoots(ctx: FilePermissionContext, memo: ResolutionMemo): Promise<RootForms> {
+  const literal = grantedRoots(ctx)
+  if (ctx.resolvedRoots && sameRoots(ctx.resolvedRoots.literal, literal)) return ctx.resolvedRoots
+  ctx.resolvedRoots = await resolveRootForms(literal, ctx.fs, memo)
+  return ctx.resolvedRoots
+}
+
+function sameRoots(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((root, i) => root === b[i])
+}
+
+/** The working directories in both forms: resolved when filled, else literal only. */
+function workingRootForms(ctx: FilePermissionContext): RootForms {
+  const literal = grantedRoots(ctx)
+  return ctx.resolvedRoots && sameRoots(ctx.resolvedRoots.literal, literal)
+    ? ctx.resolvedRoots
+    : literalRootForms(literal)
+}
+
+/**
+ * Whether the absolute `absPath` is inside a working directory, links
+ * resolved. Contract: an unresolvable path is outside for a write and judged
+ * on its lexical form for a read. `memo` spans one check.
+ */
+export async function isInWorkingDirResolved(
+  absPath: string,
+  ctx: FilePermissionContext,
+  memo: ResolutionMemo,
+  op: 'read' | 'write',
+): Promise<boolean> {
+  const forms = await resolvePathForms(absPath, ctx.fs, memo)
+  if (forms.kind === 'unresolvable' && op === 'write') return false
+  await ensureResolvedRoots(ctx, memo)
+  return formsInsideRoots(forms, workingRootForms(ctx), ctx.cwd)
 }
 
 export type FilePermissionContext = {
@@ -91,10 +129,12 @@ export type FilePermissionContext = {
    */
   taskWorkspaceDirs?: string[]
   /**
-   * Filesystem operations for symlink resolution.
-   * When present, both original and resolved paths are checked.
+   * Filesystem operations for link resolution. With `realpath`, both the
+   * original and the link-resolved path are checked.
    */
   fs?: RuntimeFs
+  /** The working directories in both forms; filled by the first check that resolves. */
+  resolvedRoots?: RootForms
 }
 
 // ---------------------------------------------------------------------------
@@ -190,26 +230,16 @@ export function grantedRoots(ctx: FilePermissionContext): string[] {
   ].filter((b): b is string => typeof b === 'string' && b.length > 0)
 }
 
-/**
- * Whether `path` is contained within `workingPath`. Case-insensitive (defeats
- * `.cLaUdE`-style bypasses on case-insensitive filesystems) and traversal-aware: a `..` that escapes the
- * base is rejected even if the raw string still starts with the base prefix.
- */
-export function liesUnderRoot(path: string, workingPath: string, cwd: string): boolean {
-  const normWp = resolveRuntimePath(cwd, workingPath).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-  const normPath = resolveRuntimePath(cwd, path).replace(/\\/g, '/').toLowerCase()
-  if (normPath === normWp) return true
-  if (!normPath.startsWith(normWp + '/')) return false
-  // Traversal guard: the relative tail must not climb back out via `..`.
-  const rel = normPath.slice(normWp.length + 1)
-  return !rel.split('/').includes('..')
-}
+export { liesUnderRoot }
 
 /**
- * Whether `filePath` is inside any allowed working directory.
+ * Whether `filePath` is inside any allowed working directory: lexically under
+ * a literal root and, given `forms`, its resolved form under a resolved root
+ * (`ctx.resolvedRoots`, literal until filled). Without `forms` the check is
+ * lexical only.
  */
-export function isInWorkingDir(filePath: string, ctx: FilePermissionContext): boolean {
-  return grantedRoots(ctx).some(base => liesUnderRoot(filePath, base, ctx.cwd))
+export function isInWorkingDir(filePath: string, ctx: FilePermissionContext, forms?: PathForms): boolean {
+  return formsInsideRoots(forms ?? { kind: 'lexicalOnly', lexical: filePath }, workingRootForms(ctx), ctx.cwd)
 }
 
 /** Whether `filePath` is the session plan file (writable in plan mode). */
@@ -456,10 +486,12 @@ export function isInternalWritePath(filePath: string, ctx: FilePermissionContext
 
 /**
  * Check write safety against ANY of the given path representations. Returns the
- * first safety reason found (a hit on any representation wins).
+ * first safety reason found (a hit on any representation wins), then the
+ * workspace boundary.
  */
 function checkWriteSafetyAnyPath(
   toolName: string,
+  forms: PathForms,
   paths: string[],
   ctx: FilePermissionContext,
 ): 'sensitive-path' | 'outside-workspace' | 'suspicious-path' | null {
@@ -467,7 +499,7 @@ function checkWriteSafetyAnyPath(
     const reason = checkWriteSafety(toolName, p, ctx)
     if (reason) return reason
   }
-  return null
+  return isOutsideBoundProject(forms, ctx) ? 'outside-workspace' : null
 }
 
 // ---------------------------------------------------------------------------
@@ -478,9 +510,11 @@ function checkWriteSafetyAnyPath(
  * Contract: write pipeline, in order: deny rule → deny; internal carve-out
  * and session `.velloc/skills/**` → allow; safety → ask; ask rule → ask;
  * acceptEdits in the working dir → allow; allow rule → allow; else allow
- * inside the working dir, ask outside. With `ctx.fs.realpath`, a deny/safety
- * hit on ANY of the original and resolved path wins, and an allow needs ALL
- * of them. Bypass is handled by the caller.
+ * inside the working dir, ask outside. With `ctx.fs.realpath`, links are
+ * resolved: a deny/safety hit on ANY of the original and resolved path wins,
+ * the working dir needs the original under a literal root AND the resolved
+ * path under a resolved root, and a path that cannot be resolved is denied.
+ * Bypass is handled by the caller.
  */
 export async function vetFileWrite(
   toolName: string,
@@ -516,11 +550,8 @@ export async function vetFileWrite(
     cwd: ctx.cwd,
   }
 
-  // Resolve all path representations (original + symlink target).
-  const pathsToCheck = await pathVariantsToVet(
-    resolveRuntimePath(ctx.cwd, filePath),
-    ctx.fs,
-  )
+  // The original path and its link-resolved form.
+  const { forms, pathsToCheck } = await formsForVet(resolveRuntimePath(ctx.cwd, filePath), ctx)
 
   // 1. Deny rule — highest precedence, immune to bypass/acceptEdits. A deny on
   //    ANY representation wins, so a symlink cannot dodge a deny.
@@ -530,6 +561,15 @@ export async function vetFileWrite(
       behavior: 'deny',
       message: `Permission to write ${filePath} has been denied by rule "${denyMatch.ruleString}".`,
       verdictReason: { type: 'rule', rule: denyMatch.ruleString, source: denyMatch.source as any },
+    }
+  }
+
+  // 1.1. Security: a write whose links cannot be resolved is refused — where
+  //      it would land cannot be checked.
+  if (forms.kind === 'unresolvable') {
+    return {
+      behavior: 'deny',
+      message: `Permission to write ${filePath} has been denied: the path could not be resolved, so where the write would land cannot be checked.`,
     }
   }
 
@@ -556,7 +596,7 @@ export async function vetFileWrite(
   // classifierApprovable: sensitive-file paths (.git/.velloc/shell
   // configs) are `true` — a future auto-mode classifier MAY approve them;
   // suspicious Windows patterns are `false` — always a hard prompt.
-  const safetyReason = checkWriteSafetyAnyPath(toolName, pathsToCheck, ctx)
+  const safetyReason = checkWriteSafetyAnyPath(toolName, forms, pathsToCheck, ctx)
   if (safetyReason) {
     return {
       behavior: 'ask',
@@ -586,9 +626,10 @@ export async function vetFileWrite(
     }
   }
 
-  // 3. acceptEdits + working dir → allow. Requires ALL representations inside
-  //    the working dir (a symlink escaping the workspace is not auto-allowed).
-  if (ctx.mode === 'acceptEdits' && pathsToCheck.every(p => isInWorkingDir(p, ctx))) {
+  // 3. acceptEdits + working dir → allow. The original path under a literal
+  //    root and the resolved path under a resolved root (a link escaping the
+  //    workspace is not auto-allowed).
+  if (ctx.mode === 'acceptEdits' && isInWorkingDir(forms.lexical, ctx, forms)) {
     return { behavior: 'allow' }
   }
 
@@ -602,9 +643,9 @@ export async function vetFileWrite(
   }
 
   // 5. Default. Writes INSIDE the working dir are allowed without a prompt;
-  //    only writes outside it prompt. Requires ALL representations inside
-  //    (symlink escape → prompt).
-  if (pathsToCheck.every(p => isInWorkingDir(p, ctx))) {
+  //    only writes outside it prompt. Both forms inside, as in step 3 (link
+  //    escape → prompt).
+  if (isInWorkingDir(forms.lexical, ctx, forms)) {
     return { behavior: 'allow' }
   }
   return {
@@ -660,11 +701,9 @@ export async function vetFileRead(
     }
   }
 
-  // Resolve all path representations (original + symlink target).
-  const pathsToCheck = await pathVariantsToVet(
-    resolveRuntimePath(ctx.cwd, filePath),
-    ctx.fs,
-  )
+  // The original path and its link-resolved form; an unresolvable read is
+  // judged on the original path alone.
+  const { forms, pathsToCheck } = await formsForVet(resolveRuntimePath(ctx.cwd, filePath), ctx)
 
   // 3. Read deny rule. A deny on ANY representation wins.
   const denyMatch = matchAnyPath(ctx.denyRuleBook, ctx.ruleLists?.deny, toolName, pathsToCheck, roots)
@@ -695,9 +734,9 @@ export async function vetFileRead(
     }
   }
 
-  // 6. Working dir → allow (reads in working dir always allowed). Requires ALL
-  //    representations inside (a symlink escaping the workspace is not auto-allowed).
-  if (pathsToCheck.every(p => isInWorkingDir(p, ctx))) {
+  // 6. Working dir → allow (reads in working dir always allowed). Both forms
+  //    inside, as for writes (a link escaping the workspace is not auto-allowed).
+  if (isInWorkingDir(forms.lexical, ctx, forms)) {
     return { behavior: 'allow' }
   }
 
@@ -728,14 +767,14 @@ export async function vetFileRead(
 
 /**
  * Write-safety check — delegates to the existing `checkFilePathSafety` logic
- * (dangerous files/dirs, suspicious Windows patterns, workspace boundary).
+ * (dangerous files/dirs, suspicious Windows patterns; the workspace boundary is `isOutsideBoundProject`).
  * Inlined here to avoid a circular import; mirrors the same checks.
  */
 function checkWriteSafety(
   toolName: string,
   filePath: string,
   ctx: FilePermissionContext,
-): 'sensitive-path' | 'suspicious-path' | 'outside-workspace' | null {
+): 'sensitive-path' | 'suspicious-path' | null {
   const resolved = resolveRuntimePath(ctx.cwd, filePath)
 
   // Suspicious Windows patterns.
@@ -773,20 +812,22 @@ function checkWriteSafety(
     return 'sensitive-path'
   }
 
-  // Workspace boundary (bound projects only).
-  // The sandbox is detected by its `shared-workspace` path SEGMENT, as
-  // protectedPaths.ts does for its boundary check — a substring would exempt a
-  // bound project whose path merely contains the text (`my-shared-workspace-app`).
-  if (
-    ctx.projectRoot &&
-    !ctx.projectRoot.split(/[/\\]+/).filter(Boolean).includes('shared-workspace')
-  ) {
-    if (!isInWorkingDir(filePath, ctx)) {
-      return 'outside-workspace'
-    }
-  }
-
   return null
+}
+
+/**
+ * Workspace boundary (bound projects only), judged on both forms together
+ * (`isInWorkingDir`). The sandbox is detected by its `shared-workspace` path
+ * SEGMENT, as protectedPaths.ts does for its boundary check — a substring
+ * would exempt a bound project whose path merely contains the text
+ * (`my-shared-workspace-app`).
+ */
+function isOutsideBoundProject(forms: PathForms, ctx: FilePermissionContext): boolean {
+  return (
+    !!ctx.projectRoot &&
+    !ctx.projectRoot.split(/[/\\]+/).filter(Boolean).includes('shared-workspace') &&
+    !isInWorkingDir(forms.lexical, ctx, forms)
+  )
 }
 
 /** Whether the host interprets Windows path syntax (same UA test as

@@ -4,7 +4,9 @@
  * rule, in every mode. A call the engine allowed asks instead when it removes a
  * root or the home directory (in every mode), runs a nested command line,
  * names a path only known at run time, changes directory and then writes, or
- * reaches outside the allowed paths. Bypass mode allows every ask but the
+ * reaches outside the allowed paths (links resolved: a path whose link leads
+ * out of the working directories is outside, and a write whose links cannot
+ * be resolved is outside). Bypass mode allows every ask but the
  * removal; an explicit allow rule for the command stands in for them too, but
  * only an exact one for a nested line, and on a line allowed one command at a
  * time only for the commands a rule covers. A pure `cd` that ends outside the
@@ -30,7 +32,7 @@ import { nativizeForHost } from '../utils/hostPathForm'
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
 import { EDIT_TOOL_ID, READ_TOOL_ID } from '../prompting/fileToolNames'
 import {
-  isInWorkingDir,
+  isInWorkingDirResolved,
   isInternalWritePath,
   isReadableInternalPath,
   matchingPathRule,
@@ -38,6 +40,7 @@ import {
   type FilePermissionContext,
 } from './filesystemPermission'
 import { compileCommandPattern } from './commandPattern'
+import { newResolutionMemo, type ResolutionMemo } from './pathContainment'
 import { resolvePatternRoot } from './filePathRuleMatching'
 import { suggestAllowRule } from './ruleEngine'
 import { parseRuleText } from './ruleText'
@@ -101,19 +104,38 @@ function ruleToolOf(reach: ShellReach): string {
   return reach.op === 'read' ? READ_TOOL_ID : EDIT_TOOL_ID
 }
 
-function isReadAllowed(reach: ShellReach, ctx: FilePermissionContext): boolean {
+/** Containment resolves links (`isInWorkingDirResolved`); `memo` spans one guard call. */
+async function isReadAllowed(reach: ShellReach, ctx: FilePermissionContext, memo: ResolutionMemo): Promise<boolean> {
   const path = reach.path!
   return (
-    isInWorkingDir(path, ctx) ||
+    (await isInWorkingDirResolved(resolveRuntimePath(ctx.cwd, path), ctx, memo, 'read')) ||
     isReadableInternalPath(path, ctx) ||
     matchingPathRule('allow', READ_TOOL_ID, ruleProbes(reach), ctx) !== undefined
   )
 }
 
-function isAllowed(reach: ShellReach, ctx: FilePermissionContext): boolean {
+async function isAllowed(reach: ShellReach, ctx: FilePermissionContext, memo: ResolutionMemo): Promise<boolean> {
   if (reach.path === null || reach.foreign) return false
-  if (reach.op === 'read') return isReadAllowed(reach, ctx)
-  return isInWorkingDir(reach.path, ctx) || isInternalWritePath(reach.path, ctx)
+  if (reach.op === 'read') return isReadAllowed(reach, ctx, memo)
+  return (
+    (await isInWorkingDirResolved(resolveRuntimePath(ctx.cwd, reach.path), ctx, memo, 'write')) ||
+    isInternalWritePath(reach.path, ctx)
+  )
+}
+
+async function everyAllowed(reaches: readonly ShellReach[], ctx: FilePermissionContext, memo: ResolutionMemo): Promise<boolean> {
+  for (const reach of reaches) {
+    if (!(await isAllowed(reach, ctx, memo))) return false
+  }
+  return true
+}
+
+async function notAllowed(reaches: readonly ShellReach[], ctx: FilePermissionContext, memo: ResolutionMemo): Promise<ShellReach[]> {
+  const outside: ShellReach[] = []
+  for (const reach of reaches) {
+    if (!(await isAllowed(reach, ctx, memo))) outside.push(reach)
+  }
+  return outside
 }
 
 function hasReadDenyRule(ctx: FilePermissionContext): boolean {
@@ -130,20 +152,20 @@ type Assessment = {
   relativeReadAfterChange: boolean
 }
 
-function assess(reading: ShellLineReading, ctx: FilePermissionContext): Assessment {
+async function assess(reading: ShellLineReading, ctx: FilePermissionContext, memo: ResolutionMemo): Promise<Assessment> {
   const leadingIsPlain =
     reading.leadingChange !== undefined &&
-    isReadAllowed({ word: '', path: reading.leadingChange, foreign: false, op: 'read', walks: true }, ctx)
+    (await isReadAllowed({ word: '', path: reading.leadingChange, foreign: false, op: 'read', walks: true }, ctx, memo))
   // A rest that may run without the change must keep its writes inside from the starting directory too.
   const writesStayInside =
-    leadingIsPlain && (reading.withoutChange ?? []).every(r => r.op === 'read' || isAllowed(r, ctx))
+    leadingIsPlain && (await everyAllowed((reading.withoutChange ?? []).filter(r => r.op !== 'read'), ctx, memo))
   const readsFollowChange = leadingIsPlain && reading.withoutChange === undefined
   const every = [...reading.reach, ...(reading.withoutChange ?? [])]
   const known = every.filter(r => r.path !== null)
   return {
     nested: [...new Set(reading.nested)],
     unknown: [...new Set(every.filter(r => r.path === null).map(r => r.word))],
-    outside: known.filter(r => !isAllowed(r, ctx)),
+    outside: await notAllowed(known, ctx, memo),
     writesAfterChange: !writesStayInside && reading.changes > 0 && reading.reach.some(r => r.op !== 'read'),
     relativeReadAfterChange:
       !readsFollowChange && reading.reach.some(r => r.afterChange && r.op === 'read') && hasReadDenyRule(ctx),
@@ -253,7 +275,8 @@ async function guardShellPaths(
   if (verdict.decision !== 'allow') return verdict
 
   if (ruleSet.mode === 'bypassPermissions') return verdict
-  let found = assess(reading, ctx)
+  const memo = newResolutionMemo()
+  let found = await assess(reading, ctx, memo)
   const nestedPart = `runs a nested command line that is not checked: ${found.nested.join(', ')}`
   if (verdict.rule !== undefined) {
     if (found.nested.length > 0 && !isExactCommandRule(verdict.rule)) {
@@ -263,7 +286,7 @@ async function guardShellPaths(
     // Allowed one command at a time: the commands no allow rule covers are checked as usual.
     const allow = [...(ruleSet.ruleLists?.allow ?? []), ...Object.values(ruleSet.allowRuleBook ?? {}).flatMap(rules => rules ?? [])]
     const rest = lineWithoutCoveredCommands(toolName, input.command, allow)
-    found = assess(readCallLine(rest, dialect, callContext, input.cwd), ctx)
+    found = await assess(readCallLine(rest, dialect, callContext, input.cwd), ctx, memo)
   }
 
   const parts: string[] = []
@@ -294,7 +317,7 @@ async function keepShellInside(
   const callContext = live as ToolCallContext
   const start = callContext.options.cwd
   const ctx = buildFilePermissionContext(callContext, callContext.readAppState().permissionRules)
-  if (isReadAllowed({ word: target, path: target, foreign: false, op: 'read', walks: true }, ctx)) {
+  if (await isReadAllowed({ word: target, path: target, foreign: false, op: 'read', walks: true }, ctx, newResolutionMemo())) {
     return (await next(e)) as ShellCwdOutcome
   }
   const outcome = (await next({ target: start } satisfies ShellCwdEvent)) as ShellCwdOutcome

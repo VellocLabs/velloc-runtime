@@ -478,30 +478,45 @@ describe('proposeAllowRules', () => {
   })
 })
 
-describe('symlink resolution', () => {
-  // Normalize separators so the mock works regardless of platform.
+/**
+ * A fake host fs. `realpath` follows `links` (prefix → target) only when asked
+ * with `resolveLinks`, as the host does for Windows junctions; without it the
+ * path comes back unchanged. Links match case-insensitively, like NTFS. Every
+ * call is counted per path; the host fails for each path in `throwsFor`.
+ */
+function linkFs(links: Record<string, string>, throwsFor: string[] = []) {
   const norm = (p: string) => p.replace(/\\/g, '/')
+  const calls = new Map<string, number>()
+  const options: Array<{ resolveLinks?: boolean } | undefined> = []
+  const under = (p: string, prefix: string) =>
+    p.toLowerCase() === prefix.toLowerCase() || p.toLowerCase().startsWith(`${prefix.toLowerCase()}/`)
+  const fs = {
+    realpath: async (raw: string, opts?: { resolveLinks?: boolean }) => {
+      const p = norm(raw)
+      calls.set(p, (calls.get(p) ?? 0) + 1)
+      options.push(opts)
+      if (throwsFor.includes(p)) throw new Error('Failed to resolve links')
+      if (!opts?.resolveLinks) return p
+      for (const [link, target] of Object.entries(links)) {
+        if (under(p, link)) return target + p.slice(link.length)
+      }
+      return p
+    },
+  } as unknown as NonNullable<FilePermissionContext['fs']>
+  return { fs, calls, options }
+}
 
-  // A mock fs whose realpath resolves a symlink inside the workspace to a
-  // target OUTSIDE it — the classic symlink-escape attack.
-  const escapingFs = {
-    realpath: async (p: string) =>
-      norm(p) === 'D:/work/proj/link' ? 'D:/outside/secret.txt' : p,
-  } as FilePermissionContext['fs']
-
-  // A mock fs whose realpath keeps the path inside the workspace.
-  const internalFs = {
-    realpath: async (p: string) =>
-      norm(p) === 'D:/work/proj/link' ? 'D:/work/proj/real.txt' : p,
-  } as FilePermissionContext['fs']
+describe('symlink resolution', () => {
+  // A link inside the workspace whose target lies OUTSIDE it — the classic escape.
+  const escaping = () => linkFs({ 'D:/work/proj/link': 'D:/outside/secret.txt' }).fs
+  // A link inside the workspace whose target stays inside.
+  const internal = () => linkFs({ 'D:/work/proj/link': 'D:/work/proj/real.txt' }).fs
 
   it('a write via a symlink escaping the workspace is NOT auto-allowed (acceptEdits)', async () => {
-    // acceptEdits requires ALL representations inside the working dir. The
-    // symlink target is outside → not auto-allowed → falls through to ask.
     const result = await vetFileWrite(
       'Write',
       { file_path: 'link' },
-      base({ mode: 'acceptEdits', fs: escapingFs }),
+      base({ mode: 'acceptEdits', fs: escaping() }),
     )
     expect(result.behavior).toBe('ask')
   })
@@ -510,37 +525,27 @@ describe('symlink resolution', () => {
     const result = await vetFileWrite(
       'Write',
       { file_path: 'link' },
-      base({ mode: 'acceptEdits', fs: internalFs }),
+      base({ mode: 'acceptEdits', fs: internal() }),
     )
     expect(result.behavior).toBe('allow')
   })
 
   it('a deny rule on the symlink TARGET (resolved path) still denies', async () => {
-    // The deny rule targets the resolved path D:/outside/**. Even though the
-    // input is "link" (inside workspace), the resolved representation matches
-    // the deny → deny wins (ANY representation).
     const result = await vetFileWrite(
       'Write',
       { file_path: 'link' },
       base({
         ruleLists: { allow: [], deny: ['Write(D:/outside/**)'], ask: [] },
-        fs: escapingFs,
+        fs: escaping(),
       }),
     )
     expect(result.behavior).toBe('deny')
   })
 
-  it('a read via a symlink escaping the workspace is NOT auto-allowed', async () => {
-    // Reads in working dir are auto-allowed, but require ALL representations
-    // inside. The symlink target is outside → falls through (to allow-by-default
-    // for reads in velloc's sandbox model, but NOT via the working-dir step).
-    const result = await vetFileRead(
-      'Read',
-      { file_path: 'link' },
-      base({ fs: escapingFs }),
-    )
-    // Velloc read default is allow (sandbox model), but the point is the
-    // working-dir step did not fire — verified by the deny-on-target test below.
+  it('a read via a symlink escaping the workspace falls through to the read default', async () => {
+    // Reads outside the working dir are not gated; the deny-on-target test
+    // below shows the resolved form is what the rules see.
+    const result = await vetFileRead('Read', { file_path: 'link' }, base({ fs: escaping() }))
     expect(result.behavior).toBe('allow')
   })
 
@@ -550,20 +555,94 @@ describe('symlink resolution', () => {
       { file_path: 'link' },
       base({
         ruleLists: { allow: [], deny: ['Read(D:/outside/**)'], ask: [] },
-        fs: escapingFs,
+        fs: escaping(),
       }),
     )
     expect(result.behavior).toBe('deny')
   })
 
-  it('without fs.realpath, only the original path is checked (graceful fallback)', async () => {
-    // No fs → no symlink resolution. "link" is inside workspace → auto-allowed.
-    const result = await vetFileWrite(
-      'Write',
-      { file_path: 'link' },
-      base({ mode: 'acceptEdits' }),
-    )
+  it('without a resolver only the lexical path is checked; a resolver that fails refuses the write', async () => {
+    const lexical = await vetFileWrite('Write', { file_path: 'link' }, base({ mode: 'acceptEdits' }))
+    expect(lexical.behavior).toBe('allow')
+    const failing = linkFs({}, ['D:/work/proj/link']).fs
+    const refused = await vetFileWrite('Write', { file_path: 'link' }, base({ mode: 'acceptEdits', fs: failing }))
+    expect(refused.behavior).toBe('deny')
+  })
+})
+
+describe('path containment with links resolved', () => {
+  it('asks the host with resolveLinks', async () => {
+    const { fs, options } = linkFs({})
+    await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({ fs }))
+    expect(options.length).toBeGreaterThan(0)
+    expect(options.every(o => o?.resolveLinks === true)).toBe(true)
+  })
+
+  it('a workspace root that sits behind a junction still contains its files', async () => {
+    const root = 'D:/wt/proj'
+    const { fs } = linkFs({ [root]: 'D:/real/proj' })
+    const ctx = () => base({ cwd: root, projectRoot: root, fs })
+    expect((await vetFileWrite('Write', { file_path: 'src/a.ts' }, ctx())).behavior).toBe('allow')
+    expect((await vetFileWrite('Write', { file_path: 'src/a.ts' }, { ...ctx(), mode: 'acceptEdits' })).behavior).toBe('allow')
+    expect((await vetFileRead('Read', { file_path: 'src/a.ts' }, ctx())).behavior).toBe('allow')
+  })
+
+  it('an in-root path whose link resolves outside is not inside the workspace', async () => {
+    const { fs } = linkFs({ 'D:/work/proj/link': 'D:/outside' })
+    const result = await vetFileWrite('Write', { file_path: 'D:/work/proj/link/a.ts' }, base({ fs }))
+    expect(result.behavior).toBe('ask')
+    expect(result.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'outside-workspace' })
+    const accept = await vetFileWrite('Write', { file_path: 'link/a.ts' }, base({ fs, mode: 'acceptEdits' }))
+    expect(accept.behavior).toBe('ask')
+  })
+
+  it('a new file below an escaping link is outside (the host resolves through the deepest existing ancestor)', async () => {
+    const { fs } = linkFs({ 'D:/work/proj/link': 'D:/outside' })
+    const result = await vetFileWrite('Write', { file_path: 'link/new/dir/file.txt' }, base({ fs, mode: 'acceptEdits' }))
+    expect(result.behavior).toBe('ask')
+  })
+
+  it('a path the host cannot resolve: the write is refused, the read keeps the lexical check', async () => {
+    const { fs } = linkFs({}, ['D:/work/proj/src/a.ts'])
+    const write = await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({ fs }))
+    expect(write.behavior).toBe('deny')
+    const bypass = await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({ fs, mode: 'bypassPermissions' }))
+    expect(bypass.behavior).toBe('deny')
+    expect((await vetFileRead('Read', { file_path: 'src/a.ts' }, base({ fs }))).behavior).toBe('allow')
+    const denied = await vetFileRead('Read', { file_path: 'src/a.ts' }, base({
+      fs,
+      ruleLists: { allow: [], deny: ['Read(src/**)'], ask: [] },
+    }))
+    expect(denied.behavior).toBe('deny')
+  })
+
+  it('a root the host cannot resolve stands for itself', async () => {
+    const { fs } = linkFs({}, ['D:/work/proj'])
+    const result = await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({ fs, mode: 'acceptEdits' }))
     expect(result.behavior).toBe('allow')
+  })
+
+  it('a case-only difference between the root and the resolved path allows', async () => {
+    const { fs } = linkFs({ 'd:/work/proj': 'D:/Work/Proj' })
+    const ctx = base({ cwd: 'd:/work/proj', projectRoot: 'd:/work/proj', fs, mode: 'acceptEdits' })
+    expect((await vetFileWrite('Write', { file_path: 'src/a.ts' }, ctx)).behavior).toBe('allow')
+  })
+
+  it('resolves each path at most once per check, and the roots once per context', async () => {
+    const { fs, calls } = linkFs({ 'D:/work/proj': 'D:/real/proj' })
+    const ctx = base({
+      fs,
+      extraWorkspaceRoots: new Map([['D:/extra', {}]]),
+      ruleLists: { allow: ['Write(D:/nowhere/**)'], deny: ['Write(D:/never/**)'], ask: ['Write(D:/none/**)'] },
+    })
+    await vetFileWrite('Write', { file_path: 'src/a.ts' }, ctx)
+    expect([...calls.values()].every(n => n === 1)).toBe(true)
+    // projectRoot and cwd are the same root: one question about it.
+    expect(calls.get('D:/work/proj')).toBe(1)
+    expect(calls.get('D:/work/proj/src/a.ts')).toBe(1)
+    await vetFileRead('Read', { file_path: 'src/b.ts' }, ctx)
+    expect(calls.get('D:/work/proj')).toBe(1)
+    expect(calls.get('D:/extra')).toBe(1)
   })
 })
 
