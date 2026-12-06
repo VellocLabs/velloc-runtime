@@ -196,6 +196,16 @@ const ARGUMENT_RULES_SHARED: Record<string, ArgumentRule> = {
   chdir: onlyArguments('.', './', '.\\'),
 }
 
+/** `find` actions that delete, write a file or run a program. */
+const FIND_ACTIONS: ReadonlySet<string> = new Set([
+  '-exec', '-execdir', '-ok', '-okdir', '-delete', '-fprint', '-fprint0', '-fprintf', '-fls',
+])
+
+const ARGUMENT_RULES_BASH: Record<string, ArgumentRule> = {
+  // A search that only lists; PowerShell's `find` is a different program.
+  find: args => !args.some(arg => FIND_ACTIONS.has(arg)),
+}
+
 const ARGUMENT_RULES_POWERSHELL: Record<string, ArgumentRule> = {
   'set-location': onlyArguments('.', './', '.\\'),
   sl: onlyArguments('.', './', '.\\'),
@@ -359,7 +369,7 @@ const ANY_ARGUMENTS: Record<ShellKind, ReadonlySet<string>> = {
 }
 
 const ARGUMENT_RULES: Record<ShellKind, Record<string, ArgumentRule>> = {
-  bash: ARGUMENT_RULES_SHARED,
+  bash: { ...ARGUMENT_RULES_SHARED, ...ARGUMENT_RULES_BASH },
   powershell: { ...ARGUMENT_RULES_SHARED, ...ARGUMENT_RULES_POWERSHELL },
 }
 

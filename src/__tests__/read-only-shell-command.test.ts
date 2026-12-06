@@ -101,6 +101,8 @@ describe('isReadOnlyShellCommand', () => {
 
   describe('allows the entries added to the read-only list', () => {
     readOnly('bash', [
+      'find . -name marker.txt',
+      'find src -type f -newer a.txt -print',
       'node -v',
       'node --version',
       'python --version',
@@ -140,6 +142,9 @@ describe('isReadOnlyShellCommand', () => {
       'wget http://x',
       'find . -delete',
       'find . -name x -exec rm {} ;',
+      'find . -execdir ls ;',
+      'find . -fprint out.txt',
+      'find . -fls out.txt',
       './ls',
       '/bin/rm x',
       'l* -la',
