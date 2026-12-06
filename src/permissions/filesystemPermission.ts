@@ -12,6 +12,7 @@ import {
   READ_TOOL_ID,
   WRITE_TOOL_ID,
 } from '../prompting/fileToolNames'
+import { FIND_FILES_TOOL_ID } from '../prompting/processToolNames'
 import { dirnameRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
 import { extractFilePath, pathMatchesRuleWithRoot } from './filePathRuleMatching'
 import {
@@ -301,6 +302,27 @@ export async function outsideFence(
   if (op === 'write' && forms.kind === 'unresolvable') return true
   const roots = memo ? await fenceRootForms(ctx, memo) : literalRootForms(fenceRoots(ctx))
   return !formsInsideRoots(forms, roots, ctx.cwd)
+}
+
+/**
+ * The fixed leading folder of a file-search pattern, absolute: the segments
+ * before the first wildcard (a pattern with none names a file, so its
+ * folder), from the call's `path` or the cwd. Undefined when the pattern
+ * starts with a wildcard: the search folder itself is then what is read.
+ */
+export function searchPatternBase(input: Record<string, unknown>, cwd: string): string | undefined {
+  const pattern = input.pattern
+  if (typeof pattern !== 'string' || pattern.length === 0) return undefined
+  const segments = pattern.split(/[\\/]/)
+  const fixed: string[] = []
+  for (const segment of segments) {
+    if (/[*?[\]{}]/.test(segment)) break
+    fixed.push(segment)
+  }
+  if (fixed.length === segments.length) fixed.pop()
+  if (fixed.length === 0) return undefined
+  const from = typeof input.path === 'string' && input.path.length > 0 ? resolveRuntimePath(cwd, input.path) : cwd
+  return resolveRuntimePath(from, fixed.join('/'))
 }
 
 /** Security: whether `filePath` is in the managed settings folder, which no call writes (F-13). */
@@ -895,6 +917,20 @@ export async function vetFileRead(
   input: Record<string, unknown>,
   ctx: FilePermissionContext,
 ): Promise<ToolPermissionResult> {
+  // 0a. Security: a file search reads below its pattern's fixed folder, which
+  //     the read fence checks too: on the path as named, then links resolved,
+  //     unless it is a network path (F-13).
+  if (toolName === FIND_FILES_TOOL_ID && fenceIsOn('read', ctx)) {
+    const base = searchPatternBase(input, ctx.cwd)
+    if (base) {
+      const outside =
+        (await outsideFence({ kind: 'lexicalOnly', lexical: base }, 'read', ctx)) ||
+        (!/^[\\/]{2}/.test(base) &&
+          (await outsideFence(await resolvePathForms(base, ctx.fs, newResolutionMemo()), 'read', ctx, newResolutionMemo())))
+      if (outside) return { behavior: 'deny', message: fenceDenialMessage(toolName, 'read', String(input.pattern)) }
+    }
+  }
+
   const filePath = extractFilePath(input)
   if (!filePath) {
     // No path to check — allow (Glob/Grep with no explicit path).

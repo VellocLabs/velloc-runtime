@@ -160,6 +160,10 @@ async function runNestedToolCore(
     askInput: Record<string, unknown>,
     message: string | undefined,
   ): Promise<Record<string, unknown> | null> => {
+    // Security: with managed rules only, no hook allows and no allow rule is
+    // offered (F-13).
+    const managedRulesOnly = context.readAppState?.().permissionRules?.managedRulesOnly === true
+    const hookOptions = managedRulesOnly ? { allowFromHooks: false } : undefined
     // Contexts with no prompt to show (headless, or a sub-agent with no owner
     // to relay to): give PermissionRequest hooks their chance, then auto-deny —
     // never park a prompt that would hang forever. Same rule as the main pipeline.
@@ -171,6 +175,7 @@ async function runNestedToolCore(
         askInput,
         `exec-${name}-${++nestedConfirmSeq}-${Date.now()}`,
         context,
+        hookOptions,
       )
       if (decision.behavior === 'deny') {
         denialMessage = decision.message
@@ -196,10 +201,13 @@ async function runNestedToolCore(
           behavior: 'ask',
           message,
           updatedInput: askInput,
+          ...(managedRulesOnly ? { allowRulesOffered: false as const } : {}),
         },
         askedAtMs: Date.now(),
       },
       context,
+      undefined,
+      hookOptions,
     )
     if (resolution.behavior !== 'allow') {
       denialMessage = dialogRefusalMessage(name, resolution)
@@ -288,6 +296,10 @@ async function runNestedToolCore(
     if (fence?.decision === 'ask') {
       const allowed = await askNested(finalInput, fence.message)
       if (!allowed) return { ok: false, data: denialMessage! }
+      // An amended input is checked again; only what was asked about runs unasked.
+      const again = await shellFenceVerdict(name, allowed, context)
+      if (again?.decision === 'deny') return { ok: false, data: again.message }
+      if (again && allowed.command !== finalInput.command) return { ok: false, data: again.message }
       finalInput = allowed
     }
     // Path safety for non-file tools (e.g. a shell command aimed at .git) —

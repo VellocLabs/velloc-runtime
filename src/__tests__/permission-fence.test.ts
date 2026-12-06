@@ -195,6 +195,28 @@ describe('the file tools under a fence', () => {
   })
 })
 
+describe('a file search under the read fence', () => {
+  const glob = (pattern: string, path?: string) =>
+    vetFileRead('Glob', { pattern, ...(path ? { path } : {}) }, fileCtx())
+
+  it('a pattern whose fixed folder is outside is denied', async () => {
+    expect((await glob('E:/other/**/*')).behavior).toBe('deny')
+    expect((await glob('../../**/*.pem')).behavior).toBe('deny')
+    expect((await glob('//server/share/*')).behavior).toBe('deny')
+    expect((await glob('*.txt', 'E:/other')).behavior).toBe('deny')
+  })
+
+  it('a pattern inside the project, or one that starts with a wildcard, is allowed', async () => {
+    expect((await glob('src/**/*.ts')).behavior).toBe('allow')
+    expect((await glob('**/*.ts')).behavior).toBe('allow')
+    expect((await glob(`${PROJ}/src/*.ts`)).behavior).toBe('allow')
+  })
+
+  it('without the read fence the pattern is not checked', async () => {
+    expect((await vetFileRead('Glob', { pattern: 'E:/other/**/*' }, fileCtx({ blockReadsOutside: false }))).behavior).toBe('allow')
+  })
+})
+
 describe('the managed settings folder', () => {
   it('is never written, fence or not', async () => {
     const ctx = fileCtx({ blockReadsOutside: false, blockWritesOutside: false, managedSettingsDir: MANAGED, mode: 'acceptEdits' })
