@@ -13,7 +13,12 @@ import {
   applyPermissionRulesBySource,
   type PermissionSettingsBySource,
 } from '../permissions/seedPermissionContext'
-import type { WorkingState } from '../runtime/RuntimeTypes'
+import type {
+  ModelReplyRow,
+  PendingApproval,
+  ToolUseConfirmResolution,
+  WorkingState,
+} from '../runtime/RuntimeTypes'
 import {
   NoopPlatformCapabilities,
   createEmptyAppState,
@@ -21,7 +26,7 @@ import {
 } from '../runtime/testing/noopAdapters'
 import { loadPermissionSettingsBySource, wipeSettingsMemos } from '../settings/settingsStore'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
-import { decideToolPermission } from '../toolkit/run/toolPermissionGate'
+import { decideToolPermission, requestQueuedToolUseConfirm } from '../toolkit/run/toolPermissionGate'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 
 const PROJ = 'D:/work/proj'
@@ -288,5 +293,46 @@ describe('the fences hold in bypass mode', () => {
         gateContext(bash, { mode: 'bypassPermissions' }),
       ),
     ).toMatchObject({ decision: 'deny' })
+  })
+})
+
+describe('the ask with managed rules only', () => {
+  async function askFor(rules: Partial<WorkingState['permissionRules']>) {
+    const tool = makeTool('Bash')
+    const ctx = gateContext(tool, rules)
+    let asked: PendingApproval | undefined
+    ctx.requestToolUseConfirm = async item => {
+      asked = item
+      return { behavior: 'reject' } as ToolUseConfirmResolution
+    }
+    await requestQueuedToolUseConfirm({
+      tool,
+      input: { command: 'touch x' },
+      callRef: 'call-1',
+      modelReply: { type: 'assistant', uuid: 'a', message: { content: [] } } as unknown as ModelReplyRow,
+      callContext: ctx,
+    })
+    return asked
+  }
+
+  it('offers no allow rule', async () => {
+    expect((await askFor({ managedRulesOnly: true }))?.permissionResult.allowRulesOffered).toBe(false)
+  })
+
+  it('otherwise the ask is unchanged', async () => {
+    expect((await askFor({}))?.permissionResult.allowRulesOffered).toBeUndefined()
+  })
+})
+
+describe('a nested line under a fence', () => {
+  it('is a safety ask in bypass mode', async () => {
+    const bash = makeTool('Bash')
+    expect(
+      await decideToolPermission(
+        bash,
+        { command: 'bash -c "touch a.txt"' },
+        gateContext(bash, { mode: 'bypassPermissions', ...FENCED }),
+      ),
+    ).toMatchObject({ decision: 'ask', safety: true })
   })
 })
