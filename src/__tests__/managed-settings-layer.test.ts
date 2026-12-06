@@ -151,8 +151,11 @@ describe('the host fact', () => {
     expect(normalizeHostFacts({ managedSettingsDir: MANAGED })).toEqual({ managedSettingsDir: MANAGED })
     expect(normalizeHostFacts({ managedSettingsDir: 'Velloc' })).toBeUndefined()
     expect(normalizeHostFacts({ managedSettingsDir: 3 })).toBeUndefined()
+    expect(normalizeHostFacts({ managedSettingsDir: '\\\\server\\share\\Velloc' })).toBeUndefined()
+    expect(normalizeHostFacts({ managedSettingsDir: '//server/share/Velloc' })).toBeUndefined()
   })
 
+  // `policyForbidsPlugin` has no product caller yet; this pins where it reads.
   it('plugin policy reads the managed file', async () => {
     const { fs } = filesFs({ [MANAGED_FILE]: settingsText({ enabledPlugins: { p: false } }) })
     expect(await policyForbidsPlugin(managedCtx(), fs, 'p')).toBe(true)

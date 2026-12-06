@@ -59,6 +59,9 @@ export function normalizeHostFacts(value: unknown): HostFacts | undefined {
     // A relative cwd would be spawned as-is by stdio MCP servers and reported
     // by fs.cwd; the host always sends an absolute one.
     if ((key === 'cwd' || key === 'tempDir' || key === 'managedSettingsDir') && !isAbsoluteRuntimePath(entry)) continue
+    // Security: the managed folder is on this machine; a network path is no
+    // folder an administrator here locked (F-13).
+    if (key === 'managedSettingsDir' && /^[\\/]{2}/.test(entry)) continue
     facts[key] = entry
   }
   const shells = record.shells
