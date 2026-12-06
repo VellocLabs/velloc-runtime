@@ -155,6 +155,24 @@ export async function sessionScratchpadKey(sessionId: string): Promise<string> {
 }
 
 /**
+ * The host temp directory with its links and short (8.3) names resolved, so the
+ * scratchpad path the prompt advertises is the string a write's resolved form
+ * starts with; a path with a short name in it would read as suspicious to the
+ * write check. The given form when the host cannot resolve it.
+ */
+export async function resolveScratchpadTempDir(
+  tempDir: string,
+  fs: { realpath?(path: string, options?: { resolveLinks?: boolean }): Promise<string> },
+): Promise<string> {
+  try {
+    const resolved = await fs.realpath?.(tempDir, { resolveLinks: true })
+    return typeof resolved === 'string' && resolved.length > 0 ? resolved : tempDir
+  } catch {
+    return tempDir
+  }
+}
+
+/**
  * Per-session scratchpad directory under the host's system temp directory:
  * `<tempDir>/velloc/s/<key>/scratchpad`. The permission check `inFreeWriteDir`
  * in `permissions/filesystemPermission.ts` admits writes here without a prompt.

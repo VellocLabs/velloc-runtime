@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   FORCED_FOLDER_TEMPLATE_TYPE,
   FORCED_FOLDER_TEMPLATE_TYPES,
@@ -7,6 +7,7 @@ import {
   getConversationSkillEventsPath,
   getLegacyScratchpadDirectoryPath,
   getTempScratchpadDirectoryPath,
+  resolveScratchpadTempDir,
   sessionScratchpadKey,
   userDataRoot,
   getNexusWorkspaceDir,
@@ -54,6 +55,16 @@ describe('scratchpad under the host temp directory', () => {
     expect(getTempScratchpadDirectoryPath('C:\\temp', key)).toBe(
       `C:\\temp\\velloc\\s\\${key}\\scratchpad`,
     )
+  })
+
+  it('takes the temp directory with its links and short names resolved, else as given', async () => {
+    const realpath = vi.fn(async (path: string, options?: { resolveLinks?: boolean }) =>
+      options?.resolveLinks ? path.replace('RUNNER~1', 'runneradmin') : path)
+    expect(await resolveScratchpadTempDir('C:/Users/RUNNER~1/AppData/Local/Temp', { realpath }))
+      .toBe('C:/Users/runneradmin/AppData/Local/Temp')
+    expect(await resolveScratchpadTempDir('/tmp', {})).toBe('/tmp')
+    expect(await resolveScratchpadTempDir('/tmp', { realpath: async () => { throw new Error('gone') } })).toBe('/tmp')
+    expect(await resolveScratchpadTempDir('/tmp', { realpath: async () => '' })).toBe('/tmp')
   })
 
   it('derives a stable key from the session id, and different ids differ', async () => {

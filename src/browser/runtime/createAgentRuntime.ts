@@ -62,6 +62,7 @@ import {
   getTempScratchpadDirectoryPath,
   isForcedFolderTemplateType,
   projectsHome,
+  resolveScratchpadTempDir,
   resolveSessionStorageBase,
   sessionScratchpadKey,
 } from '../../utils/conversationStoragePaths'
@@ -378,7 +379,10 @@ export async function createBrowserRuntime(
   // A session's scratchpad hangs under the host's temp directory, keyed by a
   // hash of the session id; the session-storage dir only when the host names
   // no temp directory, so an older client keeps a writable scratch area.
-  const scratchpadTempDir = hostFacts().tempDir
+  const hostTempDir = hostFacts().tempDir
+  const scratchpadTempDir = hostTempDir
+    ? await resolveScratchpadTempDir(hostTempDir, installedFs)
+    : undefined
   const legacyScratchpadBase = resolveSessionStorageBase({
     storageBase: options.sessionStoragePath,
     homeDir,
