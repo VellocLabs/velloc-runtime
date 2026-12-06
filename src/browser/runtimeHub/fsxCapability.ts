@@ -204,6 +204,15 @@ function isStrictlyInside(tree: string, path: string): boolean {
   return rel !== '' && rel !== '.' && !rel.startsWith('..') && !isAbsoluteRuntimePath(rel)
 }
 
+/** Folders at the end of a scratchpad path a link may not replace: `velloc/s/<key>/scratchpad`. */
+const SCRATCHPAD_TRAILING_FOLDERS = 4
+
+/** Do `a` and `b` end in the same `count` folder names (either separator, any case)? */
+function sameTrailingFolders(a: string, b: string, count: number): boolean {
+  const tail = (path: string) => path.split(/[\\/]+/).filter(Boolean).slice(-count).join('/').toLowerCase()
+  return tail(a) === tail(b)
+}
+
 /** `realpathOrNull`, asked once per path per request (`RootForms.realpaths`). */
 function realpathMemo(host: HostBridge, memo: Map<string, Promise<string | null>>, path: string): Promise<string | null> {
   return memoisedResolution(memo, path, p => realpathOrNull(host, p))
@@ -252,11 +261,13 @@ async function rootFormsOf(host: HostBridge, roots: FsxSessionRoots, homeDir: st
   }
   // Security: the scratchpad reaches only its own subtree, so an excluded tree that holds it (the
   // fallback location inside the session's storage) is dropped for this root alone. Its resolved
-  // form comes from its nearest existing ancestor: the directory is created on first write.
+  // form comes from its nearest existing ancestor (the directory is created on first write) and
+  // counts only when it keeps the scratchpad's own trailing folders: the agent can write that
+  // path, so a link there must not turn its target into a root.
   if (roots.scratchpadDir) {
     const scratchForms = new Set([roots.scratchpadDir])
     const real = await realpathOfNearest(host, roots.scratchpadDir, realpaths)
-    if (real) scratchForms.add(real)
+    if (real && sameTrailingFolders(real, roots.scratchpadDir, SCRATCHPAD_TRAILING_FOLDERS)) scratchForms.add(real)
     for (const root of scratchForms) {
       if (forms.has(root)) continue
       forms.set(root, excluded.filter(tree => !isStrictlyInside(tree, root)))

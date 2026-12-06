@@ -486,6 +486,20 @@ describe('fsx — a scoped connection is held to the session project', () => {
     expect(await files.readText(SESSION, `/private${scratchpad}/a.md`)).toBe('linked')
   })
 
+  it('a scratchpad that is itself a link does not make its target a root', async () => {
+    const disk = fakeDisk()
+    disk.dirs.add('/etc')
+    disk.text('/etc/passwd', 'secret')
+    for (const dir of ['/tmp', '/tmp/velloc', '/tmp/velloc/s', '/tmp/velloc/s/000000000001']) disk.dirs.add(dir)
+    const scratchpad = '/tmp/velloc/s/000000000001/scratchpad'
+    disk.links.set(scratchpad, '/etc')
+    const server = makeServer(disk, { cwd: PROJECT, projectRoot: PROJECT, scratchpadDir: scratchpad })
+    const files = createRuntimeFileAccess({ connection: once(() => connect(server, 'observe')) })
+    expect(await codeOf(files.readText(SESSION, '/etc/passwd'))).toBe('forbidden_scope')
+    expect(await codeOf(files.readText(SESSION, `${scratchpad}/passwd`))).toBe('forbidden_scope')
+    expect(disk.reads).toEqual([])
+  })
+
   it('the fallback scratchpad inside ~/.velloc reaches only itself', async () => {
     const disk = fakeDisk()
     const sessionDir = `${HOME}/${RUNTIME_DIR_NAME}/projects/p/${SESSION}`
