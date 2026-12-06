@@ -979,6 +979,8 @@ async function buildReviewService(incomingContext: ToolCallContext, decidePermis
             }
           }
           if (['mkdir', 'rm', 'unlink', 'rename', 'readdir'].includes(String(key))) return async () => { throw new ReviewGatewayError('review-mutation-not-authorized') }
+          // Read-only resolution the write permission pipeline needs; mutations stay guarded.
+          if (key === 'realpath') { const realpath = targetFs.realpath; return realpath ? realpath.bind(targetFs) : undefined }
           if (key === 'cwd') return () => root
           return () => { throw new ReviewGatewayError('review-fs-operation-not-authorized') }
         } }) as RuntimeFs

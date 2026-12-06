@@ -840,6 +840,27 @@ describe('actual review runtime security boundaries', () => {
     expect(h.writes).toHaveBeenCalledTimes(1)
     expect((await service.store.getSnapshot(runId)).actions).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'repair', state: 'applied', diagnosticIds: [selected.id] })]))
   })
+
+  it('resolves the repair target through the restricted fs for the write permission check', async () => {
+    const h = fixture()
+    const service = await getOrCreateReviewService(h.context, h.permission)
+    mocks.model.mockImplementation(request => report(request, true))
+    const { runId } = await service.startUser('medium')
+    const snapshot = await service.wait(runId)
+    const selected = snapshot.diagnostics.find(diagnostic => diagnostic.anchor.path === 'a.ts')!
+    mocks.model.mockImplementation(async request => {
+      await invoke(request, 'SuperEdit', { path: `${root}/a.ts` })
+      return { text: '', interrupted: false }
+    })
+    mocks.edit.mockImplementation(async (input: { path: string }, context: ToolCallContext) => {
+      const fs = context.options.fsOperations!
+      expect(await fs.realpath!(input.path, {resolveLinks: true})).toBe(`${root}/a.ts`)
+      await fs.writeFile(input.path, 'edited')
+      return { data: 'edited' }
+    })
+    await service.requestRepair(runId, [selected.id])
+    expect(h.files.get(`${root}/a.ts`)).toBe('edited')
+  })
 })
 
 describe('review runtime refreshed boundaries', () => {
