@@ -205,7 +205,7 @@ describe('shell directory guard', () => {
     expect(verdict.decision).toBe('ask')
     if (verdict.decision === 'ask') {
       expect(verdict.message).toContain('outside the allowed working directories')
-      expect(verdict.metadata?.suggestedRules).toEqual(['Bash(node tool.js:*)', 'Bash(rm E:/elsewhere/x)'])
+      expect(verdict.metadata?.suggestedRule).toBe('Bash(node tool.js --x; rm E:/elsewhere/x)')
     }
   })
 

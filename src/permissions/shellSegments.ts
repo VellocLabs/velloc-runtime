@@ -24,7 +24,7 @@ import {
 } from '../utils/shellWords'
 import { commandFitsPattern, compileCommandPattern } from './commandPattern'
 import { isReadOnlyShellCommand } from './readOnlyShellCommand'
-import { formatRuleText, parseRuleText } from './ruleText'
+import { parseRuleText } from './ruleText'
 
 const PWSH_TOOL_ID = 'PowerShell'
 
@@ -53,15 +53,7 @@ const DIRECTORY_CHANGES: ReadonlySet<string> = new Set([
 ])
 
 /** Commands that run the command after them; never neutral on their own. */
-const WRAPPERS: ReadonlySet<string> = new Set(['env', 'xargs', 'timeout', 'nice', 'nohup', 'time', 'sudo'])
-
-/** Commands whose second word names what they run (`node <script>`,
- *  `git <subcommand>`), so a rule for the first two words is a useful grant. */
-const LAUNCHERS: ReadonlySet<string> = new Set([
-  'node', 'deno', 'bun', 'tsx', 'ts-node', 'python', 'python3', 'py', 'uv', 'pip', 'pip3',
-  'npm', 'npx', 'pnpm', 'yarn', 'git', 'gh', 'cargo', 'go', 'dotnet', 'make', 'docker',
-  'kubectl', 'bash', 'sh', 'pwsh', 'powershell', 'ruby', 'java', 'mvn', 'gradle',
-])
+export const WRAPPERS: ReadonlySet<string> = new Set(['env', 'xargs', 'timeout', 'nice', 'nohup', 'time', 'sudo'])
 
 export function isShellTool(toolName: string): boolean {
   return toolName === SHELL_TOOL_ID || toolName === PWSH_TOOL_ID
@@ -173,7 +165,7 @@ function runText(segment: ShellSegment, toolName: string): { words: Word[]; text
 }
 
 /** Bash commands that run a line given as text, never followed. */
-const TEXT_RUNNERS: ReadonlySet<string> = new Set(['eval', 'source', '.'])
+export const TEXT_RUNNERS: ReadonlySet<string> = new Set(['eval', 'source', '.'])
 
 type NestedLine = { line: string } | 'unfollowed' | null
 
@@ -296,33 +288,4 @@ export function lineWithoutCoveredCommands(
     from = segment.end
   }
   return out + command.slice(from)
-}
-
-/** The rule "Always allow" offers for one command: `<launcher> <target>:*`
- *  for a launcher and the plain word it runs, else the exact command. */
-function ruleForCommand(toolName: string, segment: ShellSegment): string {
-  const [head, target] = segment.words
-  if (
-    head?.literal &&
-    target?.literal &&
-    LAUNCHERS.has(head.text.toLowerCase()) &&
-    /^[^-\s][^\s]*$/.test(target.text) &&
-    segment.text.startsWith(`${head.text} ${target.text}`)
-  ) {
-    return formatRuleText({ toolName, ruleContent: `${head.text} ${target.text}:*` })
-  }
-  return formatRuleText({ toolName, ruleContent: segment.text })
-}
-
-/**
- * The allow rules "Always allow" adds for a shell line: one per command that
- * is not a plain directory change or a read-only command, else the exact line.
- */
-export function suggestShellRules(toolName: string, command: string): string[] {
-  const exact = [formatRuleText({ toolName, ruleContent: command })]
-  const segments = shellSegments(command, toolName)
-  if (segments === null) return exact
-  const needed = segments.length === 1 ? segments : segments.filter(s => !isNeutralSegment(s, toolName))
-  if (needed.length === 0) return exact
-  return [...new Set(needed.map(s => ruleForCommand(toolName, s)))]
 }

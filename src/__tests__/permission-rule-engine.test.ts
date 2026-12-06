@@ -513,9 +513,13 @@ describe('suggestAllowRule (what the ask-modal "Allow" persists)', () => {
     expect(suggestAllowRule('PowerShell', { command: 'Get-Date' }).suggestedRule).toBe(
       'PowerShell(Get-Date)',
     )
+    expect(suggestAllowRule('Bash', { command: 'git add a && cargo build; echo $?' })).toEqual({
+      suggestedRule: 'Bash(git add:*)',
+      suggestedRules: ['Bash(git add:*)', 'Bash(cargo build:*)'],
+      summary: 'git add a && cargo build; echo $?',
+    })
     expect(suggestAllowRule('Bash', { command: 'node a.js && python b.py; echo $?' })).toEqual({
-      suggestedRule: 'Bash(node a.js:*)',
-      suggestedRules: ['Bash(node a.js:*)', 'Bash(python b.py:*)'],
+      suggestedRule: 'Bash(node a.js && python b.py; echo $?)',
       summary: 'node a.js && python b.py; echo $?',
     })
   })

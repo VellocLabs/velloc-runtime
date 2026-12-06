@@ -22,8 +22,8 @@ import {
   ruleMatchesSomeCommand,
   ruleMayHideInLine,
   ruleMayMatchWholeLine,
-  suggestShellRules,
 } from './shellSegments'
+import { suggestShellRules } from './shellRuleSuggestions'
 import { extractFilePath, pathMatchesRule } from './filePathRuleMatching'
 import { webFetchRuleContent, webFetchRuleContentMatches } from './webFetchRuleMatching'
 import { PAGE_READ_TOOL_ID } from '../toolkit/builtin/webFetch/fetchPrompt'
