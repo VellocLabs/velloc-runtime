@@ -300,6 +300,7 @@ describe('openaiChatDriver decoder', () => {
         type: 'finish',
         finishReason: 'stop',
         usage: { promptTokens: 10, completionTokens: 250, promptCacheHits: 990, promptCacheWrites: 0 },
+        stopTrace: expect.anything(),
       },
     ]
     expect(decodeWhole(body)).toEqual(expected)
@@ -419,6 +420,7 @@ describe('openaiChatDriver decoder', () => {
       type: 'finish',
       finishReason: 'stop',
       usage: zeroUsage,
+      stopTrace: expect.anything(),
     })
   })
 

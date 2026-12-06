@@ -32,6 +32,7 @@ import {
   sortedEntries,
   writeHostJson,
 } from './hostValue'
+import { StopTraceRecorder } from './stopTrace'
 import type { CodecCompat } from '../../config/nexusModelConfig/providerDefinition'
 import type {
   DriverHttpRequest,
@@ -510,6 +511,7 @@ class ChatCompletionsDecoder implements DriverResponseDecoder {
   // nexus_llm_host.cc StreamState
   private readonly toolCalls = new HostToolCallTracker()
   private terminal = false
+  private readonly stopTrace = new StopTraceRecorder()
 
   constructor(private readonly context: DriverRequestContext) {}
 
@@ -601,6 +603,7 @@ class ChatCompletionsDecoder implements DriverResponseDecoder {
     let payload = line.slice(5)
     if (payload.startsWith(' ')) payload = payload.slice(1)
     if (payload === '[DONE]') return
+    this.stopTrace.noteData(payload)
     const parsed = parseHostJsonDict(payload)
     if (!parsed) return
 
@@ -625,6 +628,7 @@ class ChatCompletionsDecoder implements DriverResponseDecoder {
       const usage = findDict(parsed, 'usage')
       if (usage) {
         this.pendingUsage = normalizeChatCompletionUsage(usage)
+        this.stopTrace.noteUsage(payload)
         this.maybeEmitFinish(events)
       }
       return
@@ -686,7 +690,10 @@ class ChatCompletionsDecoder implements DriverResponseDecoder {
       // Usage on the same chunk (providers without split usage/finish).
       if (!this.pendingUsage) {
         const usage = findDict(parsed, 'usage')
-        if (usage) this.pendingUsage = normalizeChatCompletionUsage(usage)
+        if (usage) {
+          this.pendingUsage = normalizeChatCompletionUsage(usage)
+          this.stopTrace.noteUsage(payload)
+        }
       }
       this.maybeEmitFinish(events)
     }
@@ -708,11 +715,13 @@ class ChatCompletionsDecoder implements DriverResponseDecoder {
     // DashScope's "") still continues the open one.
     if (id && this.toolCallIds.get(index) !== id) {
       this.toolCallIds.set(index, id)
+      this.stopTrace.noteToolCall()
       const name = fn ? findString(fn, 'name') : undefined
       events.push(this.toolCalls.streamingStart(id, name))
     }
     const args = fn ? findString(fn, 'arguments') : undefined
     if (args) {
+      this.stopTrace.noteToolCall()
       // No correlated id → the host gives the delta a fresh random id.
       events.push(this.toolCalls.delta(this.toolCallIds.get(index), undefined, args))
     }
@@ -732,10 +741,13 @@ class ChatCompletionsDecoder implements DriverResponseDecoder {
     if (this.terminal) return
     this.terminal = true
     events.push(...this.toolCalls.flush())
+    const finishReason = reason ? parseFinishReasonString(reason) : 'unknown'
+    const trace = this.stopTrace.take(finishReason)
     events.push({
       type: 'finish',
-      finishReason: reason ? parseFinishReasonString(reason) : 'unknown',
+      finishReason,
       usage: hostUsage(usage),
+      ...(trace ? { stopTrace: trace } : {}),
     })
   }
 

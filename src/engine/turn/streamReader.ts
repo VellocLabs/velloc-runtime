@@ -143,6 +143,8 @@ export type StreamAccumulator = {
   /** Final stop reason, already normalised to the bridge's vocabulary. */
   stopReason?: string
   stopDetails?: Record<string, unknown>
+  /** The driver's raw stream end for a bare `stop` (`stop_trace` on the reply). */
+  stopTrace?: Record<string, unknown>
   /** Set when the repeated-call guard ended the response. */
   cut?: RepeatedToolCallCut
   messageStarts: number
@@ -220,6 +222,8 @@ function onMessageDelta(acc: StreamAccumulator, chunk: StreamChunk): ChunkOutcom
     if (details && typeof details === 'object') {
       acc.stopDetails = details as Record<string, unknown>
     }
+    const trace = (delta as { stop_trace?: unknown }).stop_trace
+    if (trace && typeof trace === 'object') acc.stopTrace = trace as Record<string, unknown>
   }
   const usage = (chunk as { usage?: unknown }).usage
   if (!usage || typeof usage !== 'object') return {}
@@ -398,6 +402,7 @@ export function buildStreamedAssistants(
       ...(acc.usage ? { usage: acc.usage } : {}),
       ...(acc.stopReason ? { stop_reason: acc.stopReason } : {}),
       ...(acc.stopDetails ? { stop_details: acc.stopDetails } : {}),
+      ...(acc.stopTrace ? { stop_trace: acc.stopTrace } : {}),
     },
     ...(acc.stopReason === 'max_tokens' ? { apiError: 'max_output_tokens' as const } : {}),
     ...(acc.cut ? { repeatedToolCallCut: acc.cut } : {}),

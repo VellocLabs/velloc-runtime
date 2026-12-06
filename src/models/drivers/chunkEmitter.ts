@@ -7,6 +7,7 @@
 import type { BridgeModelStreamChunk } from '../../browser/bridge/browserBridgeProtocol'
 import { hostValueToJs, parseHostJson } from './hostValue'
 import type { DriverFinishReason, DriverStreamEvent, DriverUsage } from './driverTypes'
+import type { StopTrace } from './stopTrace'
 
 type OpenDeltaBlock = { kind: 'text' | 'thinking'; index: number }
 type PendingToolCall = { id: string; name?: string; argsText: string }
@@ -79,7 +80,7 @@ export class DriverChunkEmitter {
    *  does on `done` without `terminal_emitted`. */
   finalizeIfOpen(): BridgeModelStreamChunk[] {
     const chunks: BridgeModelStreamChunk[] = []
-    if (!this.terminal) this.finalize(chunks, undefined, undefined, undefined)
+    if (!this.terminal) this.finalize(chunks, undefined, undefined, undefined, undefined)
     return chunks
   }
 
@@ -162,7 +163,7 @@ export class DriverChunkEmitter {
         return
       }
       case 'finish':
-        this.finalize(chunks, event.finishReason, event.usage, event.stopDetails)
+        this.finalize(chunks, event.finishReason, event.usage, event.stopDetails, event.stopTrace)
         return
       case 'error': {
         this.closeOpen(chunks)
@@ -246,6 +247,7 @@ export class DriverChunkEmitter {
     finishReason: DriverFinishReason | undefined,
     usage: DriverUsage | undefined,
     stopDetails: Record<string, unknown> | undefined,
+    stopTrace: StopTrace | undefined,
   ): void {
     this.closeOpen(chunks)
     this.flushPending(chunks)
@@ -253,6 +255,7 @@ export class DriverChunkEmitter {
       const delta: Record<string, unknown> = {}
       if (finishReason !== undefined) delta.stop_reason = finishReasonToStopReason(finishReason)
       if (stopDetails) delta.stop_details = stopDetails
+      if (stopTrace) delta.stop_trace = stopTrace
       const chunk: BridgeModelStreamChunk = { type: 'message_delta' }
       if (Object.keys(delta).length > 0) chunk.delta = delta
       if (usage) chunk.usage = usageToBridge(usage)

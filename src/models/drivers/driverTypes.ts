@@ -8,6 +8,7 @@
 import type { BridgeModelRequestPayload } from '../../browser/bridge/browserBridgeProtocol'
 import type { CodecCompat } from '../../config/nexusModelConfig/providerDefinition'
 import type { DeclaredVerdict } from '../../utils/providerVerdict'
+import type { StopTrace } from './stopTrace'
 
 /** Token usage, in the host's own units (`LlmUsage`). */
 export type DriverUsage = {
@@ -53,6 +54,8 @@ export type DriverStreamEvent =
       usage?: DriverUsage
       /** Anthropic-shaped `stop_details`, passed through unchanged. */
       stopDetails?: Record<string, unknown>
+      /** The raw end of a response that stopped with no tool call (Chat Completions codec only). */
+      stopTrace?: StopTrace
     }
   /** Terminal. `message` is the display string (the host's canonical
    *  provider-error text), passed through unchanged — even `""` (the host's

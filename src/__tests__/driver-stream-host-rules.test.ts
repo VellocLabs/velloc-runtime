@@ -166,7 +166,10 @@ describe('DriverStreamHost — a connection drop after finish_reason (OnStreamCo
     const { streamId } = host.start(provider, payload, 'k3')
     const chunks = await drain(host, streamId)
     expect(chunks.some(c => c.type === 'error')).toBe(false)
-    expect(chunks.find(c => c.type === 'message_delta').delta).toEqual({ stop_reason: 'end_turn' })
+    expect(chunks.find(c => c.type === 'message_delta').delta).toEqual({
+      stop_reason: 'end_turn',
+      stop_trace: { tail: ['{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}'] },
+    })
     expect(chunks.at(-1)).toEqual({ type: 'message_stop' })
   })
 
