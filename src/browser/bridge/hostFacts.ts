@@ -16,6 +16,8 @@ export type HostFacts = {
   cwd?: string
   /** The system temporary directory, absolute: a session's scratchpad hangs under it. */
   tempDir?: string
+  /** The machine-wide managed settings folder, absolute; named only when it is admin-only (F-13). */
+  managedSettingsDir?: string
   /** The `fs.systemInfo` answer. */
   platform?: string
   osVersion?: string
@@ -33,6 +35,7 @@ const STRING_FACTS = [
   'home',
   'cwd',
   'tempDir',
+  'managedSettingsDir',
   'platform',
   'osVersion',
   'shell',
@@ -55,7 +58,7 @@ export function normalizeHostFacts(value: unknown): HostFacts | undefined {
     if (typeof entry !== 'string' || entry.length === 0) continue
     // A relative cwd would be spawned as-is by stdio MCP servers and reported
     // by fs.cwd; the host always sends an absolute one.
-    if ((key === 'cwd' || key === 'tempDir') && !isAbsoluteRuntimePath(entry)) continue
+    if ((key === 'cwd' || key === 'tempDir' || key === 'managedSettingsDir') && !isAbsoluteRuntimePath(entry)) continue
     facts[key] = entry
   }
   const shells = record.shells

@@ -26,6 +26,8 @@ export type WritableSettingsLayer = Extract<
 
 /** File for user and project settings. */
 export const NEXUS_SETTINGS_FILE_NAME = 'settings.json'
+/** File for the managed layer, directly in the folder the host reports. */
+export const MANAGED_SETTINGS_FILE_NAME = 'managed-settings.json'
 /** File for local (uncommitted) settings. */
 export const NEXUS_LOCAL_SETTINGS_FILE_NAME = 'settings.local.json'
 /** Directory holding the settings files. */

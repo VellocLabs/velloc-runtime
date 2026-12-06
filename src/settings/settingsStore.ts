@@ -7,7 +7,9 @@
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import { isMemoryMaintenanceMode, joinPath, type MemoryMaintenanceMode } from '../memory/memoryPaths'
+import { hostFacts } from '../browser/bridge/hostFacts'
 import {
+  MANAGED_SETTINGS_FILE_NAME,
   NEXUS_DIR_NAME,
   NEXUS_LOCAL_SETTINGS_FILE_NAME,
   NEXUS_SETTINGS_FILE_NAME,
@@ -76,6 +78,38 @@ export type SettingsPathContext = {
    *  `loadEffectiveSettings` reads `userSettings` only (project/local are
    *  skipped, not re-resolved under HOME). */
   projectRoot?: string
+  /** The machine-wide managed settings folder, which anchors
+   *  `policySettings` (`<managedDir>/managed-settings.json`). Left out: the
+   *  folder the host reported as admin-only (`hostFacts`). Empty, or no
+   *  report: there is no managed layer. */
+  managedDir?: string
+}
+
+/**
+ * Security: the managed folder comes only from the host, which names it only
+ * when no one but an administrator can write it (F-13). Never a guess at
+ * `%ProgramData%`: a folder anyone could create there must not be read as
+ * managed.
+ */
+function managedLayerDir(ctx: SettingsPathContext): string {
+  return ctx.managedDir ?? hostFacts().managedSettingsDir ?? ''
+}
+
+/** The sources a load reads for `ctx`, in merge order. */
+function sourcesToRead(ctx: SettingsPathContext): SettingsLayer[] {
+  return MERGE_SOURCE_ORDER.filter(source => {
+    switch (source) {
+      case 'userSettings':
+        return true
+      case 'projectSettings':
+      case 'localSettings':
+        return Boolean(ctx.projectRoot)
+      case 'policySettings':
+        return Boolean(managedLayerDir(ctx))
+      case 'flagSettings':
+        return false
+    }
+  })
 }
 
 /**
@@ -97,15 +131,12 @@ export function layerRootDir(
     case 'projectSettings':
     case 'localSettings':
       return ctx.projectRoot ?? ctx.homeDir
-    // policy + flag have no browser-resolvable source (no OS policy store,
-    // no process argv). They stay reserved enum slots that resolve under
-    // HOME (no matching file → reads default) and are never folded into
-    // `loadEffectiveSettings`. When/if wired:
-    //   policy: platform-specific (linux:/etc/nexus, darwin:/Library/...)
-    //   flag:   provided via runtime arg (not a filesystem path)
+    // An empty root reads as defaults: no managed folder, and `flagSettings`
+    // is a reserved slot with no file.
     case 'policySettings':
+      return managedLayerDir(ctx)
     case 'flagSettings':
-      return ctx.homeDir
+      return ''
   }
 }
 
@@ -126,6 +157,9 @@ export function layerFilePath(
   source: SettingsLayer,
   ctx: SettingsPathContext,
 ): string {
+  if (source === 'policySettings') {
+    return joinPath(layerRootDir(source, ctx), MANAGED_SETTINGS_FILE_NAME)
+  }
   return joinPath(
     layerRootDir(source, ctx),
     NEXUS_DIR_NAME,
@@ -600,7 +634,8 @@ export async function unsafeModeAckGiven(
 
 // Source hierarchy + merge. Precedence, lowest → highest:
 //   userSettings < projectSettings < localSettings < flagSettings < policySettings
-// policy/flag are skipped; project/local are skipped without `ctx.projectRoot`
+// flag is never read; policy is read only when there is a managed folder;
+// project/local are skipped without `ctx.projectRoot`
 // (the array-concat merge is not idempotent).
 
 /** Precedence order (lowest → highest) the merge folds in. */
@@ -682,21 +717,15 @@ export function mergeSettingsSources(
 
 /**
  * Read every file-backed source available in `ctx`, merged by precedence.
- * Skips policy/flag (no browser source) and skips project/local when no
- * `projectRoot` is set. Returns the merged settings plus the list of sources
+ * Skips flag (no file), policy without a managed folder, and project/local
+ * when no `projectRoot` is set. A managed folder without its file is no layer. Returns the merged settings plus the list of sources
  * that actually had a file on disk, in precedence order.
  */
 export async function loadEffectiveSettings(
   ctx: SettingsPathContext,
   fs: RuntimeFs,
 ): Promise<{ settings: NexusSettingsV1; sources: SettingsLayer[] }> {
-  const active = MERGE_SOURCE_ORDER.filter(source => {
-    if (source === 'userSettings') return true
-    if (source === 'projectSettings' || source === 'localSettings') {
-      return Boolean(ctx.projectRoot)
-    }
-    return false // policy / flag: no browser-resolvable source
-  })
+  const active = sourcesToRead(ctx)
   const results = await Promise.all(
     active.map(source => readLayer(source, ctx, fs)),
   )
@@ -733,13 +762,7 @@ export async function loadPermissionSettingsBySource(
     unread?: SettingsReadFailure
   }>
 > {
-  const active = MERGE_SOURCE_ORDER.filter(source => {
-    if (source === 'userSettings') return true
-    if (source === 'projectSettings' || source === 'localSettings') {
-      return Boolean(ctx.projectRoot)
-    }
-    return false // policy / flag: no browser-resolvable source
-  })
+  const active = sourcesToRead(ctx)
   const results = await Promise.all(
     active.map(source => readLayerSettled(source, ctx, fs, options)),
   )
@@ -763,13 +786,7 @@ export async function loadSettingsBySourceHighFirst(
   ctx: SettingsPathContext,
   fs: RuntimeFs,
 ): Promise<Array<{ source: SettingsLayer; settings: NexusSettingsV1 }>> {
-  const active = MERGE_SOURCE_ORDER.filter(source => {
-    if (source === 'userSettings') return true
-    if (source === 'projectSettings' || source === 'localSettings') {
-      return Boolean(ctx.projectRoot)
-    }
-    return false // policy / flag: no browser-resolvable source
-  })
+  const active = sourcesToRead(ctx)
   const results = await Promise.all(
     active.map(source => readLayer(source, ctx, fs)),
   )
