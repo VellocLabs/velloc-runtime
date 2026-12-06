@@ -181,6 +181,10 @@ export const BOOTSTRAP_MESSAGES: Partial<Record<MessageKey, string>> = {
   'slash.out.permissions.alwaysDenyHeading': 'Always deny ({count}):',
   'slash.out.permissions.strippedHeading': 'Stripped for the current mode ({count}):',
   'slash.out.permissions.workingDirsHeading': 'Additional working directories ({count}):',
+  'slash.out.permissions.readFence': 'Reads outside the working directories: blocked by settings',
+  'slash.out.permissions.writeFence': 'Writes outside the working directories: blocked by settings',
+  'slash.out.permissions.managedRulesOnly': 'Allow rules: only those in managed settings apply',
+  'slash.out.permissions.workingDirOutsideFence': '{path} ({source}; does not lift the block on outside access)',
   'slash.out.permissions.noContext': 'No permission context is available for this session.',
   'slash.out.debug.internal.statusOn':
     'Internal-user mode is on — sub-agents may spawn nested agents.',

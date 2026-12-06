@@ -3117,6 +3117,10 @@ export const fr: Messages = {
   'slash.out.permissions.strippedHeading': 'Retirées pour le mode actuel ({count}) :',
   'slash.out.permissions.workingDirsHeading':
     'Répertoires de travail supplémentaires ({count}) :',
+  'slash.out.permissions.readFence': 'Lectures hors des répertoires de travail : bloquées par les paramètres',
+  'slash.out.permissions.writeFence': 'Écritures hors des répertoires de travail : bloquées par les paramètres',
+  'slash.out.permissions.managedRulesOnly': 'Règles d’autorisation : seules celles des paramètres gérés s’appliquent',
+  'slash.out.permissions.workingDirOutsideFence': '{path} ({source} ; ne lève pas le blocage de l’accès extérieur)',
   'slash.out.permissions.noContext':
     'Aucun contexte d’autorisation n’est disponible pour cette session.',
 

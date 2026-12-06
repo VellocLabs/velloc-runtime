@@ -18,7 +18,28 @@ export type PermissionSettingsBySource = ReadonlyArray<{
   source: SettingsLayer
   permissions: NexusPermissionsSettings | undefined
   unread?: SettingsReadFailure
+  /** The source's top-level `allowManagedPermissionRulesOnly: true`; heeded
+   *  from `policySettings` alone. */
+  managedRulesOnly?: true
 }>
+
+/** Whether the managed layer says only its own allow rules count (F-13). */
+export function managedRulesOnlyBySettings(perSource: PermissionSettingsBySource): boolean {
+  return perSource.some(entry => entry.source === 'policySettings' && entry.managedRulesOnly === true)
+}
+
+/**
+ * The read and write fences (F-13). Any source turns one on and none turns it
+ * off. Security: a source that could not be read may hold either, so it
+ * counts as both being on.
+ */
+export function fencesBySettings(perSource: PermissionSettingsBySource): { reads: boolean; writes: boolean } {
+  const unread = perSource.some(entry => entry.unread !== undefined)
+  return {
+    reads: unread || perSource.some(entry => entry.permissions?.blockReadsOutsideWorkingDirectories === true),
+    writes: unread || perSource.some(entry => entry.permissions?.blockWritesOutsideWorkingDirectories === true),
+  }
+}
 
 /**
  * The sources whose content is unknown, as the person is told about them: one
@@ -49,7 +70,9 @@ export function asksBeforeChanges(
 
 /** Whether seeding has anything to apply: a block, or a file it could not read. */
 export function hasPermissionSettingsToApply(perSource: PermissionSettingsBySource): boolean {
-  return perSource.some(entry => entry.permissions !== undefined || entry.unread !== undefined)
+  return perSource.some(
+    entry => entry.permissions !== undefined || entry.unread !== undefined || entry.managedRulesOnly === true,
+  )
 }
 
 /**
@@ -147,7 +170,12 @@ export function applyPermissionRulesBySource(
   perSource: PermissionSettingsBySource,
 ): WorkingState['permissionRules'] {
   const next = { ...context }
-  const allowBySource: RulesByOrigin = { ...(next.allowRuleBook ?? {}) }
+  const managedOnly = managedRulesOnlyBySettings(perSource)
+  // With managed rules only, an allow rule already held from any other origin
+  // (a session grant) is dropped with the rest.
+  const allowBySource: RulesByOrigin = managedOnly
+    ? { ...(next.allowRuleBook?.policySettings ? { policySettings: next.allowRuleBook.policySettings } : {}) }
+    : { ...(next.allowRuleBook ?? {}) }
   const denyBySource: RulesByOrigin = { ...(next.denyRuleBook ?? {}) }
   const askBySource: RulesByOrigin = { ...(next.askRuleBook ?? {}) }
 
@@ -162,7 +190,8 @@ export function applyPermissionRulesBySource(
 
   for (const { source, permissions } of perSource) {
     if (!permissions) continue
-    if (!holdAllow && permissions.allow?.length) {
+    const allowCounts = !holdAllow && (!managedOnly || source === 'policySettings')
+    if (allowCounts && permissions.allow?.length) {
       allowBySource[source] = [...(allowBySource[source] ?? []), ...permissions.allow]
       mergedAllow.push(...permissions.allow)
     }
@@ -190,8 +219,13 @@ export function applyPermissionRulesBySource(
   next.denyRuleBook = denyBySource
   next.askRuleBook = askBySource
 
+  const fences = fencesBySettings(perSource)
+  if (fences.reads) next.blockReadsOutside = true
+  if (fences.writes) next.blockWritesOutside = true
+  if (managedOnly) next.managedRulesOnly = true
+
   // Keep the flat ruleLists in sync (session rules added at runtime go here).
-  if (mergedAllow.length || mergedDeny.length || mergedAsk.length) {
+  if (mergedAllow.length || mergedDeny.length || mergedAsk.length || managedOnly) {
     next.ruleLists = {
       allow: [...new Set(mergedAllow)],
       deny: [...new Set(mergedDeny)],

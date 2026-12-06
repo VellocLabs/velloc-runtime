@@ -78,6 +78,10 @@ export function applyPermissionUpdate(
   ctx: PermCtx,
   update: RuleEdit,
 ): PermCtx {
+  // With managed rules only, no allow rule can be added (F-13).
+  if (ctx.managedRulesOnly && update.behavior === 'allow' && (update.type === 'addRules' || update.type === 'replaceRules')) {
+    return ctx
+  }
   switch (update.type) {
     case 'addRules': {
       const lists = ctx.ruleLists ?? emptyRules()

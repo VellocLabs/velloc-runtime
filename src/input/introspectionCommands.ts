@@ -408,6 +408,13 @@ export function buildPermissionsListing(
       key('slash.out.permissions.bypassAvailable'),
     )
   }
+  const fenced: MessageKey[] = []
+  if (permissions.blockReadsOutside) fenced.push('slash.out.permissions.readFence')
+  if (permissions.blockWritesOutside) fenced.push('slash.out.permissions.writeFence')
+  if (permissions.managedRulesOnly) fenced.push('slash.out.permissions.managedRulesOnly')
+  for (const fenceKey of fenced) {
+    posture.push(text(posture.length === 0 ? `${BLOCK}- ` : '\n- '), key(fenceKey))
+  }
   parts.push(...posture)
 
   const ruleLists = permissions.ruleLists
@@ -457,9 +464,13 @@ export function buildPermissionsListing(
   if (dirs && dirs.size > 0) {
     parts.push(
       ...leadIn(key('slash.out.permissions.workingDirsHeading', { count: dirs.size })),
-      ...bulletBlock(
-        [...dirs].map(([path, entry]) => bullet(`${path} (${entry.source})`)),
-      ),
+      // A folder project settings granted stays outside an open fence (F-13).
+      ...[...dirs].flatMap(([path, entry], i): SystemMessagePart[] => [
+        text(i === 0 ? `${BLOCK}- ` : '\n- '),
+        entry.source === 'projectSettings' && (permissions.blockReadsOutside || permissions.blockWritesOutside)
+          ? key('slash.out.permissions.workingDirOutsideFence', { path, source: entry.source })
+          : text(`${path} (${entry.source})`),
+      ]),
     )
   }
 

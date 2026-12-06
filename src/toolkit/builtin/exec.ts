@@ -45,6 +45,7 @@ import {
 import { runToolThroughRunHooks } from '../run/toolRunThroughMods'
 import { toolResultIndicatesSoftFailure } from '../../utils/toolResultStatus'
 import type { ToolCallMods } from '../../mods/toolCallEvent'
+import { shellFenceVerdict } from '../../permissions/shellDirectoryGuard'
 
 export const EXEC_TOOL_NAME = 'Exec'
 
@@ -278,6 +279,14 @@ async function runNestedToolCore(
     }
     if (ruleDecision.behavior === 'ask') {
       const allowed = await askNested(input, 'Permission required')
+      if (!allowed) return { ok: false, data: denialMessage! }
+      finalInput = allowed
+    }
+    // Security: the fences hold for a nested shell call too (F-13).
+    const fence = await shellFenceVerdict(name, finalInput, context)
+    if (fence?.decision === 'deny') return { ok: false, data: fence.message }
+    if (fence?.decision === 'ask') {
+      const allowed = await askNested(finalInput, fence.message)
       if (!allowed) return { ok: false, data: denialMessage! }
       finalInput = allowed
     }

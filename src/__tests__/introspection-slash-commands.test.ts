@@ -422,6 +422,31 @@ describe('buildPermissionsListing', () => {
     expect(text).toContain('- /extra (cliArg)')
   })
 
+  it('lists the fences and managed rules only, and a project folder the fence does not open', () => {
+    const state = createEmptyAppState()
+    state.permissionRules = {
+      mode: 'default',
+      blockReadsOutside: true,
+      blockWritesOutside: true,
+      managedRulesOnly: true,
+      extraWorkspaceRoots: new Map([
+        ['/repo-dir', { path: '/repo-dir', source: 'projectSettings' }],
+        ['/mine', { path: '/mine', source: 'localSettings' }],
+      ]),
+    }
+    const text = renderPartsEnglish(buildPermissionsListing(state))
+    expect(text).toContain('- Reads outside the working directories: blocked by settings')
+    expect(text).toContain('- Writes outside the working directories: blocked by settings')
+    expect(text).toContain('- Allow rules: only those in managed settings apply')
+    expect(text).toContain('- /repo-dir (projectSettings; does not lift the block on outside access)')
+    expect(text).toContain('- /mine (localSettings)')
+
+    state.permissionRules = { mode: 'default' }
+    const open = renderPartsEnglish(buildPermissionsListing(state))
+    expect(open).not.toContain('blocked by settings')
+    expect(open).not.toContain('managed settings')
+  })
+
   it('reports bypass availability from the settings kill switch alone', () => {
     const state = createEmptyAppState()
     state.permissionRules = { mode: 'default' }

@@ -511,6 +511,40 @@ describe('readUserLayer — permissions section', () => {
       result.settings.permissions?.disableBypassPermissionsMode,
     ).toBeUndefined()
   })
+
+  it('keeps the read and write fences and managed rules only at the literal true', async () => {
+    const { fs } = makeMemoryFs({
+      [`/home/user/.velloc/${NEXUS_SETTINGS_FILE_NAME}`]: JSON.stringify({
+        version: 1,
+        allowManagedPermissionRulesOnly: true,
+        permissions: { blockReadsOutsideWorkingDirectories: true, blockWritesOutsideWorkingDirectories: true },
+      }),
+    })
+    const result = await readUserLayer('/home/user', fs)
+    expect(result.settings.permissions).toEqual({
+      blockReadsOutsideWorkingDirectories: true,
+      blockWritesOutsideWorkingDirectories: true,
+    })
+    expect(result.settings.allowManagedPermissionRulesOnly).toBe(true)
+  })
+
+  it('drops a fence or managed-only value that is not true, and a misspelled key', async () => {
+    const { fs } = makeMemoryFs({
+      [`/home/user/.velloc/${NEXUS_SETTINGS_FILE_NAME}`]: JSON.stringify({
+        version: 1,
+        allowManagedPermissionRulesOnly: 'true',
+        permissions: {
+          deny: ['Bash'],
+          blockReadsOutsideWorkingDirectories: 'yes',
+          blockWritesOutsideWorkingDirectories: 1,
+          blockWritesOutsideWorkingDirectory: true,
+        },
+      }),
+    })
+    const result = await readUserLayer('/home/user', fs)
+    expect(result.settings.permissions).toEqual({ deny: ['Bash'] })
+    expect(result.settings.allowManagedPermissionRulesOnly).toBeUndefined()
+  })
 })
 
 describe('writeUserLayer', () => {

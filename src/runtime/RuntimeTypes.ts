@@ -577,6 +577,9 @@ export type ToolUseConfirmPermissionResult = {
   planText?: string
   planFilePath?: string
   restoreMode?: ApprovalMode
+  /** `false`: no allow rule can be added (managed rules only), so the dialog
+   *  offers no "Always allow" and no "Allow reading this folder". */
+  allowRulesOffered?: false
 }
 
 /** Who started an ask shown in another session's queue (F-13): a sub-agent, a fork or a teammate. */
@@ -652,6 +655,14 @@ export type WorkingState = {
     /** Settings files whose permission rules could not be read at boot.
      *  Present = their rules are not applied and bypass is unavailable. */
     unreadSettings?: ReadonlyArray<import('../settings/settingsReadFailure').UnreadSettingsFile>
+    /** The read fence: file tools and shell paths may read only inside the
+     *  working directories, in every mode (F-13). Seeded from settings. */
+    blockReadsOutside?: boolean
+    /** The write fence, as `blockReadsOutside` for writes. */
+    blockWritesOutside?: boolean
+    /** Only the managed layer's allow rules count: other allow rules are not
+     *  loaded, adding one is a no-op, and a permission hook cannot allow. */
+    managedRulesOnly?: boolean
     /** Declarative allow/deny/ask rule strings (`Tool(pattern)` grammar), seeded from
      *  `settings.json` `permissions` at boot and consulted by the rule-based
      *  permission gate (`permissions/ruleEngine.ts`). Separate from the

@@ -3112,6 +3112,10 @@ export const es: Messages = {
   'slash.out.permissions.strippedHeading': 'Excluidas en el modo actual ({count}):',
   'slash.out.permissions.workingDirsHeading':
     'Directorios de trabajo adicionales ({count}):',
+  'slash.out.permissions.readFence': 'Lecturas fuera de los directorios de trabajo: bloqueadas por la configuración',
+  'slash.out.permissions.writeFence': 'Escrituras fuera de los directorios de trabajo: bloqueadas por la configuración',
+  'slash.out.permissions.managedRulesOnly': 'Reglas de permitir: solo se aplican las de la configuración administrada',
+  'slash.out.permissions.workingDirOutsideFence': '{path} ({source}; no levanta el bloqueo del acceso externo)',
   'slash.out.permissions.noContext':
     'No hay contexto de permisos disponible para esta sesión.',
 

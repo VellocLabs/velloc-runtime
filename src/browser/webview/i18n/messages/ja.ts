@@ -3041,6 +3041,10 @@ export const ja: Messages = {
   'slash.out.permissions.alwaysDenyHeading': '常に拒否（{count} 件）：',
   'slash.out.permissions.strippedHeading': '現在のモードでは除外（{count} 件）：',
   'slash.out.permissions.workingDirsHeading': '追加の作業ディレクトリ（{count} 件）：',
+  'slash.out.permissions.readFence': '作業ディレクトリ外の読み取り：設定によりブロック',
+  'slash.out.permissions.writeFence': '作業ディレクトリ外の書き込み：設定によりブロック',
+  'slash.out.permissions.managedRulesOnly': '許可ルール：管理設定のルールのみ有効',
+  'slash.out.permissions.workingDirOutsideFence': '{path}（{source}、外部アクセスのブロックは解除されません）',
   'slash.out.permissions.noContext': 'このセッションで利用できる権限コンテキストはありません。',
 
   // ── スラッシュコマンド — /plugins（レガシー git-clone インストール） ──

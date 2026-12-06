@@ -3031,6 +3031,10 @@ export const ko: Messages = {
   'slash.out.permissions.alwaysDenyHeading': '항상 거부 ({count}):',
   'slash.out.permissions.strippedHeading': '현재 모드에서 제외됨 ({count}):',
   'slash.out.permissions.workingDirsHeading': '추가 작업 디렉터리 ({count}):',
+  'slash.out.permissions.readFence': '작업 디렉터리 밖 읽기: 설정에 의해 차단됨',
+  'slash.out.permissions.writeFence': '작업 디렉터리 밖 쓰기: 설정에 의해 차단됨',
+  'slash.out.permissions.managedRulesOnly': '허용 규칙: 관리 설정의 규칙만 적용됨',
+  'slash.out.permissions.workingDirOutsideFence': '{path} ({source}; 외부 접근 차단은 해제되지 않음)',
   'slash.out.permissions.noContext': '이 세션에는 사용할 수 있는 권한 컨텍스트가 없습니다.',
 
   // ── 슬래시 명령어 — /plugins(레거시 git-clone 설치) ──────────────────

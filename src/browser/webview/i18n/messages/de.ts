@@ -3106,6 +3106,10 @@ export const de: Messages = {
   'slash.out.permissions.alwaysDenyHeading': 'Immer ablehnen ({count}):',
   'slash.out.permissions.strippedHeading': 'Für den aktuellen Modus entfernt ({count}):',
   'slash.out.permissions.workingDirsHeading': 'Zusätzliche Arbeitsverzeichnisse ({count}):',
+  'slash.out.permissions.readFence': 'Lesen außerhalb der Arbeitsverzeichnisse: durch Einstellungen blockiert',
+  'slash.out.permissions.writeFence': 'Schreiben außerhalb der Arbeitsverzeichnisse: durch Einstellungen blockiert',
+  'slash.out.permissions.managedRulesOnly': 'Erlauben-Regeln: nur die aus verwalteten Einstellungen gelten',
+  'slash.out.permissions.workingDirOutsideFence': '{path} ({source}; hebt die Sperre für Zugriffe außerhalb nicht auf)',
   'slash.out.permissions.noContext':
     'Für diese Sitzung ist kein Berechtigungskontext verfügbar.',
 

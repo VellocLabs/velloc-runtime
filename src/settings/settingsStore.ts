@@ -756,6 +756,7 @@ export async function loadPermissionSettingsBySource(
     source: SettingsLayer
     permissions: NexusPermissionsSettings | undefined
     unread?: SettingsReadFailure
+    managedRulesOnly?: true
   }>
 > {
   const active = sourcesToRead(ctx)
@@ -768,6 +769,9 @@ export async function loadPermissionSettingsBySource(
       source,
       permissions: result.failure ? undefined : result.settings.permissions,
       ...(result.failure ? { unread: result.failure } : {}),
+      ...(source === 'policySettings' && result.settings.allowManagedPermissionRulesOnly === true
+        ? { managedRulesOnly: true as const }
+        : {}),
     }
   })
 }

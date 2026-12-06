@@ -36,6 +36,12 @@ export type NexusPermissionsSettings = {
    *  `defaultMode: 'bypassPermissions'` falls back to `default`. Only the
    *  settings key controls this; there is no server-side killswitch. */
   disableBypassPermissionsMode?: 'disable'
+  /** `true` in ANY source (or a source that could not be read) confines
+   *  file tools and shell paths to the working directories for reads, in
+   *  every mode; no source can turn it back off (F-13). */
+  blockReadsOutsideWorkingDirectories?: true
+  /** As `blockReadsOutsideWorkingDirectories`, for writes. */
+  blockWritesOutsideWorkingDirectories?: true
 }
 
 /** Current on-disk schema version. Bump on incompatible structural changes
@@ -516,6 +522,10 @@ export type NexusSettingsV1 = {
    *  project could otherwise auto-bypass the warning: RCE risk; see
    *  `unsafeModeAckGiven`). Absent = OFF. */
   skipDangerousModePermissionPrompt?: boolean
+  /** `true` in the managed layer: only the managed layer's allow rules count;
+   *  allow rules from every other source, the session and permission hooks
+   *  are skipped (F-13). Read from the managed layer alone. */
+  allowManagedPermissionRulesOnly?: true
   // ── Auto-compact (see context/compaction/windowSettings.ts) ──
   /** Automatic compaction on token pressure. Absent = ON. `false` stops the
    *  automatic trigger only; `/compact` keeps working. */

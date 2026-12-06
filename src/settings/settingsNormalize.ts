@@ -558,6 +558,10 @@ export function normalizeSettings(
     if (rawPerms.disableBypassPermissionsMode === 'disable') {
       perms.disableBypassPermissionsMode = 'disable'
     }
+    // The fences: only the literal `true` counts.
+    for (const key of ['blockReadsOutsideWorkingDirectories', 'blockWritesOutsideWorkingDirectories'] as const) {
+      if (rawPerms[key] === true) perms[key] = true
+    }
     if (Object.keys(perms).length > 0) {
       out.permissions = perms
     }
@@ -578,6 +582,7 @@ export function normalizeSettings(
   ] as const) {
     if (typeof rawAny[k] === 'boolean') out[k] = rawAny[k] as boolean
   }
+  if (rawAny.allowManagedPermissionRulesOnly === true) out.allowManagedPermissionRulesOnly = true
   // Auto-compact window: an out-of-range or fractional count is dropped, so
   // the trigger falls back to the model's own window rather than misfiring.
   if (isAutoCompactWindow(rawAny.autoCompactWindow)) {

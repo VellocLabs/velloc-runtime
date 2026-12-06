@@ -2985,6 +2985,10 @@ export const zh: Messages = {
   'slash.out.permissions.alwaysDenyHeading': '始终拒绝（{count} 项）：',
   'slash.out.permissions.strippedHeading': '当前模式下已剔除（{count} 项）：',
   'slash.out.permissions.workingDirsHeading': '额外的工作目录（{count} 个）：',
+  'slash.out.permissions.readFence': '工作目录以外的读取：已被设置阻止',
+  'slash.out.permissions.writeFence': '工作目录以外的写入：已被设置阻止',
+  'slash.out.permissions.managedRulesOnly': '允许规则：仅托管设置中的规则生效',
+  'slash.out.permissions.workingDirOutsideFence': '{path}（{source}；不解除对外部访问的阻止）',
   'slash.out.permissions.noContext': '本次会话没有可用的权限上下文。',
 
   // ── 斜杠命令 —— /plugins（旧版 git-clone 安装方式） ───────────────────

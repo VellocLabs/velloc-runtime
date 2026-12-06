@@ -63,6 +63,7 @@ import { toolCheckApproverOf } from '../../mods/toolCallEvent'
 import { raisesToolCall } from './toolCallThroughMods'
 import { runInputOf, toolOutcomeMessage } from './toolResultShaping'
 import type { AdmittedRun, DeferredMessageUpdate, StageStep } from './executeToolCall'
+import { hostFacts } from '../../browser/bridge/hostFacts'
 
 /** File tools: decided by the file read / write pipelines, not the rule
  *  gate. The nested `exec` gate classifies with the same sets. */
@@ -199,6 +200,9 @@ export function buildFilePermissionContext(
     planFilePath: planDocPath(callContext),
     freeWriteDir: getScratchpadDirForContext(callContext),
     fs: fsForContext(callContext),
+    blockReadsOutside: ruleSet.blockReadsOutside,
+    blockWritesOutside: ruleSet.blockWritesOutside,
+    managedSettingsDir: hostFacts().managedSettingsDir,
   }
 }
 
@@ -627,6 +631,7 @@ export async function requestQueuedToolUseConfirm(params: {
 }): Promise<ToolUseConfirmResolution | null> {
   const requestConfirm = params.callContext.requestToolUseConfirm
   if (!requestConfirm) return null
+  const managedRulesOnly = params.callContext.readAppState().permissionRules.managedRulesOnly === true
 
   let description = params.tool.name
   try {
@@ -658,12 +663,14 @@ export async function requestQueuedToolUseConfirm(params: {
         message: params.message,
         updatedInput: params.input,
         ...params.metadata,
+        ...(managedRulesOnly ? { allowRulesOffered: false as const } : {}),
       },
       askedAtMs: Date.now(),
     },
     params.callContext,
     permissionSuggestionsOf(params.metadata),
-    params.userOnly ? { allowFromHooks: false } : undefined,
+    // Security: with managed rules only, a permission hook cannot allow (F-13).
+    params.userOnly || managedRulesOnly ? { allowFromHooks: false } : undefined,
   )
 }
 
@@ -780,7 +787,7 @@ async function settlePermissionAsk(
       ask.requestedInput,
       run.block.toolCallId,
       callContext,
-      ask.userOnly ? { allowFromHooks: false } : undefined,
+      ask.userOnly || ruleSet.managedRulesOnly ? { allowFromHooks: false } : undefined,
     )
     return decision.behavior === 'allow'
       ? { kind: 'allow', updatedInput: decision.updatedInput ?? ask.requestedInput }

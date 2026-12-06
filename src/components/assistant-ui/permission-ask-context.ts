@@ -35,6 +35,8 @@ export type PermissionAskContextValue = {
   /** Whether "Allow reading this folder" applies (an outside-read ask with a
    *  directory). */
   canAllowReadFolder?: boolean
+  /** Whether "Always allow" applies; `false` when no allow rule can be added. */
+  canAlwaysAllow?: boolean
 }
 
 export const PermissionAskContext = createContext<PermissionAskContextValue>({})

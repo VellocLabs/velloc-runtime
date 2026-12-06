@@ -10,7 +10,10 @@
  * removal; an explicit allow rule for the command stands in for them too, but
  * only an exact one for a nested line, and on a line allowed one command at a
  * time only for the commands a rule covers. A pure `cd` that ends outside the
- * working directories is set back to the session's starting directory.
+ * working directories is set back to the session's starting directory. With
+ * a fence on, a path it keeps out is denied and what cannot be checked
+ * against it asks in every mode; a write into the managed settings folder is
+ * denied (F-13).
  */
 import type { NativeHookRegistration } from '../toolkit/nativeHooks'
 import {
@@ -32,15 +35,18 @@ import { nativizeForHost } from '../utils/hostPathForm'
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
 import { EDIT_TOOL_ID, READ_TOOL_ID } from '../prompting/fileToolNames'
 import {
+  fenceIsOn,
   isInWorkingDirResolved,
   isInternalWritePath,
+  isManagedSettingsPath,
   isReadableInternalPath,
   matchingPathRule,
   normPath,
+  outsideFence,
   type FilePermissionContext,
 } from './filesystemPermission'
 import { compileCommandPattern } from './commandPattern'
-import { newResolutionMemo, type ResolutionMemo } from './pathContainment'
+import { newResolutionMemo, resolvePathForms, type ResolutionMemo } from './pathContainment'
 import { resolvePatternRoot } from './filePathRuleMatching'
 import { suggestAllowRule } from './ruleEngine'
 import { parseRuleText } from './ruleText'
@@ -239,6 +245,66 @@ export function readCallLine(
   })
 }
 
+/**
+ * Security: what the fences and the managed settings folder make of a line
+ * (F-13). `deny`: a known path a fence keeps out, or a write into the managed
+ * folder. `ask`: with a fence on, the parts of a safety ask for what cannot be
+ * checked against it (a nested line, a path known only at run time or in
+ * another shell's form, a write after a directory change); neither bypass nor
+ * an allow rule skips it. Null: nothing to add.
+ */
+async function fenceOnLine(
+  toolName: string,
+  reading: ShellLineReading,
+  ctx: FilePermissionContext,
+  memo: ResolutionMemo,
+): Promise<{ deny: string } | { ask: string[] } | null> {
+  const every = [...reading.reach, ...(reading.withoutChange ?? [])]
+  for (const reach of every) {
+    if (reach.path === null || reach.foreign) continue
+    const op = reach.op === 'read' ? 'read' : 'write'
+    const target = resolveRuntimePath(ctx.cwd, reach.path)
+    if (op === 'write' && isManagedSettingsPath(target, ctx)) {
+      return { deny: `${toolName} ${VERB[reach.op]} ${reach.path}, which is in the managed settings folder.` }
+    }
+    if (!fenceIsOn(op, ctx)) continue
+    if (await outsideFence(await resolvePathForms(target, ctx.fs, memo), op, ctx, memo)) {
+      return {
+        deny: `${toolName} ${VERB[reach.op]} ${reach.path}, which is outside the working directories settings confine it to.`,
+      }
+    }
+  }
+  if (!fenceIsOn('read', ctx) && !fenceIsOn('write', ctx)) return null
+  const found = await assess(reading, ctx, memo)
+  const parts: string[] = []
+  if (found.nested.length > 0) parts.push(`runs a nested command line that is not checked: ${found.nested.join(', ')}`)
+  const unknown = [...found.unknown, ...new Set(every.filter(r => r.foreign).map(r => r.word))]
+  if (unknown.length > 0) parts.push(`names a path that cannot be checked against the working directories: ${unknown.join(', ')}`)
+  if (found.writesAfterChange && fenceIsOn('write', ctx)) {
+    parts.push('changes directory and then writes, so where the writes land cannot be checked')
+  }
+  return parts.length > 0 ? { ask: parts } : null
+}
+
+/**
+ * The fences for a shell call that does not pass the permission event (a
+ * nested `exec` run): the denial or the safety ask's text, else null (F-13).
+ */
+export async function shellFenceVerdict(
+  toolName: string,
+  input: Record<string, unknown>,
+  callContext: ToolCallContext,
+): Promise<{ decision: 'deny' | 'ask'; message: string } | null> {
+  const dialect = DIALECT_OF[toolName]
+  if (!dialect || typeof input.command !== 'string') return null
+  const reading = readCallLine(input.command, dialect, callContext, input.cwd)
+  const ctx = buildFilePermissionContext(callContext, callContext.readAppState().permissionRules)
+  const fence = await fenceOnLine(toolName, reading, ctx, newResolutionMemo())
+  if (!fence) return null
+  if ('deny' in fence) return { decision: 'deny', message: fence.deny }
+  return { decision: 'ask', message: `${toolName} ${fence.ask.join('; and ')}.` }
+}
+
 async function guardShellPaths(
   e: unknown,
   live: unknown,
@@ -267,15 +333,23 @@ async function guardShellPaths(
     return { decision: 'deny', message, log: `[tool] ${message}`, reason: message, rule: denied }
   }
 
+  const memo = newResolutionMemo()
+  const fence = await fenceOnLine(toolName, reading, ctx, memo)
+  if (fence && 'deny' in fence) {
+    return { decision: 'deny', message: fence.deny, log: `[tool] ${fence.deny}`, reason: fence.deny }
+  }
+
   const dangerous = [...new Set(reading.reach.filter(r => r.dangerous).map(r => r.word))]
   if (dangerous.length > 0 && !(verdict.decision === 'ask' && verdict.safety)) {
     const part = `removes a filesystem root, a drive root or the home directory: ${dangerous.join(', ')}`
     return askVerdict(toolName, input, [part], {}, true, callContext)
   }
+  if (fence && 'ask' in fence && !(verdict.decision === 'ask' && verdict.safety)) {
+    return askVerdict(toolName, input, fence.ask, {}, true, callContext)
+  }
   if (verdict.decision !== 'allow') return verdict
 
   if (ruleSet.mode === 'bypassPermissions') return verdict
-  const memo = newResolutionMemo()
   let found = await assess(reading, ctx, memo)
   const nestedPart = `runs a nested command line that is not checked: ${found.nested.join(', ')}`
   if (verdict.rule !== undefined) {

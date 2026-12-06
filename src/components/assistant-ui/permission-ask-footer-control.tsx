@@ -14,7 +14,7 @@ import { ModNoticeLine } from './mod-ui'
  */
 export function PermissionAskFooterControl() {
   const t = useT()
-  const { pending, resolve, canAllowFolder, canAllowReadFolder } = usePermissionAsk()
+  const { pending, resolve, canAllowFolder, canAllowReadFolder, canAlwaysAllow = true } = usePermissionAsk()
   const [busy, setBusy] = useState(false)
   // Tab-to-amend feedback (spec 5-10-3): free-text the user types to steer
   // the model alongside their allow/deny decision. Empty = no feedback.
@@ -128,15 +128,17 @@ export function PermissionAskFooterControl() {
         >
           {t('permission.allowOnce')}
         </button>
-        <button
-          type="button"
-          data-slot="permission-allow-always"
-          disabled={busy}
-          onClick={() => act('allow-always')}
-          className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-        >
-          {t('permission.alwaysAllow')}
-        </button>
+        {canAlwaysAllow ? (
+          <button
+            type="button"
+            data-slot="permission-allow-always"
+            disabled={busy}
+            onClick={() => act('allow-always')}
+            className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          >
+            {t('permission.alwaysAllow')}
+          </button>
+        ) : null}
       </div>
     </div>
   )

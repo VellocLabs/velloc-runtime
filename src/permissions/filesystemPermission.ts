@@ -153,6 +153,14 @@ export type FilePermissionContext = {
   fs?: RuntimeFs
   /** The working directories in both forms; filled by the first check that resolves. */
   resolvedRoots?: RootForms
+  /** The read fence: reads only inside `fenceRoots`, in every mode (F-13). */
+  blockReadsOutside?: boolean
+  /** The write fence: writes only inside `fenceRoots`, in every mode (F-13). */
+  blockWritesOutside?: boolean
+  /** The managed settings folder the host named; nothing in it is written. */
+  managedSettingsDir?: string
+  /** The fence's directories in both forms; filled by the first fenced check. */
+  resolvedFenceRoots?: RootForms
 }
 
 // ---------------------------------------------------------------------------
@@ -249,6 +257,62 @@ export function grantedRoots(ctx: FilePermissionContext): string[] {
 }
 
 export { liesUnderRoot }
+
+/**
+ * The fence's directories (F-13): the project root, the session cwd and every
+ * extra working directory except those project settings granted, so a
+ * repository cannot widen the fence it sits in.
+ */
+export function fenceRoots(ctx: FilePermissionContext): string[] {
+  const extra = [...(ctx.extraWorkspaceRoots?.entries() ?? [])]
+    .filter(([, root]) => root.source !== 'projectSettings')
+    .map(([path]) => path)
+  return [ctx.projectRoot, ctx.cwd, ...extra].filter((b): b is string => typeof b === 'string' && b.length > 0)
+}
+
+async function fenceRootForms(ctx: FilePermissionContext, memo: ResolutionMemo): Promise<RootForms> {
+  const literal = fenceRoots(ctx)
+  if (ctx.resolvedFenceRoots && sameRoots(ctx.resolvedFenceRoots.literal, literal)) return ctx.resolvedFenceRoots
+  ctx.resolvedFenceRoots = await resolveRootForms(literal, ctx.fs, memo)
+  return ctx.resolvedFenceRoots
+}
+
+/** Whether the fence for `op` is on. */
+export function fenceIsOn(op: 'read' | 'write', ctx: FilePermissionContext): boolean {
+  return (op === 'read' ? ctx.blockReadsOutside : ctx.blockWritesOutside) === true
+}
+
+/**
+ * Security: whether the fence for `op` keeps a call from `forms` (F-13). The
+ * fence is on and the path is in none of its directories, every form counted
+ * (a link out is outside; a write that cannot be resolved is outside), and
+ * not in the runtime's own folders (plan file, memory, skills, scratchpad,
+ * session records). Without `memo` the check is lexical, on literal roots.
+ */
+export async function outsideFence(
+  forms: PathForms,
+  op: 'read' | 'write',
+  ctx: FilePermissionContext,
+  memo?: ResolutionMemo,
+): Promise<boolean> {
+  if (!fenceIsOn(op, ctx)) return false
+  const exempt = op === 'read' ? isReadableInternalPath : isInternalWritePath
+  if (formsToCheck(forms).every(path => exempt(path, ctx))) return false
+  if (op === 'write' && forms.kind === 'unresolvable') return true
+  const roots = memo ? await fenceRootForms(ctx, memo) : literalRootForms(fenceRoots(ctx))
+  return !formsInsideRoots(forms, roots, ctx.cwd)
+}
+
+/** Security: whether `filePath` is in the managed settings folder, which no call writes (F-13). */
+export function isManagedSettingsPath(filePath: string, ctx: FilePermissionContext): boolean {
+  return underDir(resolveRuntimePath(ctx.cwd, filePath), ctx.managedSettingsDir)
+}
+
+/** The model's text for a call a fence refused. */
+export function fenceDenialMessage(toolName: string, op: 'read' | 'write', filePath: string): string {
+  const verb = op === 'read' ? 'read' : 'write'
+  return `Permission to ${verb} ${filePath} has been denied: settings confine ${toolName} ${verb}s to the working directories, and this path is outside them.`
+}
 
 /**
  * Whether `filePath` is inside any allowed working directory: lexically under
@@ -706,6 +770,20 @@ export async function vetFileWrite(
     }
   }
 
+  // 1.3. Security: the managed settings folder is written by no call, in any mode.
+  if (pathsToCheck.some(p => isManagedSettingsPath(p, ctx))) {
+    return {
+      behavior: 'deny',
+      message: `Permission to write ${filePath} has been denied: it is in the managed settings folder.`,
+    }
+  }
+
+  // 1.4. Security: the write fence, in every mode (F-13). The runtime's own
+  //      folders are exempt, so the carve-out below still applies.
+  if (await outsideFence(forms, 'write', ctx, memo)) {
+    return { behavior: 'deny', message: fenceDenialMessage(toolName, 'write', filePath) }
+  }
+
   // 1.5. Internal carve-out: plan file + memory dir + scratchpad + per-task
   // workspace + .velloc internal-state subdirs are always writable. MUST come
   // before the dangerous-dir check (`.velloc` is a dangerous dir, but
@@ -829,8 +907,19 @@ export async function vetFileRead(
     cwd: ctx.cwd,
   }
 
+<<<<<<< HEAD
   // 1. Network path.
   if (isNetworkPath(filePath)) {
+=======
+  // 0. Security: the read fence, on the path as named, before anything
+  //    resolves it (a UNC path would reach the network) (F-13).
+  if (await outsideFence({ kind: 'lexicalOnly', lexical: resolveRuntimePath(ctx.cwd, filePath) }, 'read', ctx)) {
+    return { behavior: 'deny', message: fenceDenialMessage(toolName, 'read', filePath) }
+  }
+
+  // 1. UNC path defense-in-depth.
+  if (filePath.startsWith('\\\\') || filePath.startsWith('//')) {
+>>>>>>> f61605f87 (Read and write fences and managed-rules-only: settings keys enforced by file tools and the shell path check in every mode)
     return {
       behavior: 'ask',
       message: `Permission required to read ${filePath} (UNC path).`,
@@ -849,7 +938,7 @@ export async function vetFileRead(
 
   // The original path and its link-resolved form; an unresolvable read is
   // judged on the original path alone.
-  const { forms, pathsToCheck } = await formsForVet(resolveRuntimePath(ctx.cwd, filePath), ctx)
+  const { forms, pathsToCheck, memo } = await formsForVet(resolveRuntimePath(ctx.cwd, filePath), ctx)
 
   // 3. Read deny rule. A deny on ANY representation wins.
   const denyMatch = matchAnyPath(ctx.denyRuleBook, ctx.ruleLists?.deny, toolName, pathsToCheck, roots)
@@ -859,6 +948,11 @@ export async function vetFileRead(
       message: `Permission to read ${filePath} has been denied by rule "${denyMatch.ruleString}".`,
       verdictReason: { type: 'rule', rule: denyMatch.ruleString, source: denyMatch.source as any },
     }
+  }
+
+  // 3.5. Security: the read fence on every form, links resolved (F-13).
+  if (await outsideFence(forms, 'read', ctx, memo)) {
+    return { behavior: 'deny', message: fenceDenialMessage(toolName, 'read', filePath) }
   }
 
   // 4. Read ask rule. An ask on ANY representation wins.
