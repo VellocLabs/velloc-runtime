@@ -193,6 +193,9 @@ describe('vetFileRead', () => {
     expect((await vetFileRead('Grep', { pattern: 'x', path: 'D:/elsewhere' }, base())).behavior).toBe('ask')
     expect((await vetFileRead('Glob', { pattern: 'src/**/*.ts' }, base())).behavior).toBe('allow')
     expect((await vetFileRead('Grep', { pattern: 'x' }, base())).behavior).toBe('allow')
+    // The folder grant ("Allow reading this folder") covers a search of the folder itself.
+    const granted = base({ ruleLists: { allow: ['Read(D:/elsewhere/**)'], deny: [], ask: [] } })
+    expect((await vetFileRead('Grep', { pattern: 'x', path: 'D:/elsewhere' }, granted)).behavior).toBe('allow')
   })
 
   it('no file_path → allow (Glob/Grep with no explicit path)', async () => {

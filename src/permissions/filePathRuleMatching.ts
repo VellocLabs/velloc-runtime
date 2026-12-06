@@ -43,6 +43,8 @@ export function pathMatchesRule(pattern: string, filePath: string): boolean {
   const path = normalizePath(filePath)
   if (!pat || !path) return false
   if (pat === path) return true
+  // `dir/**` covers the folder itself too: a search of `dir` reads only what is inside it.
+  if (pat.endsWith('/**') && path === pat.slice(0, -3)) return true
   const hasGlob = /[*?]/.test(pat)
   // A literal directory pattern matches everything beneath it.
   if (!hasGlob && path.startsWith(pat.endsWith('/') ? pat : `${pat}/`)) {

@@ -162,6 +162,8 @@ describe('file-path rule matching', () => {
     expect(pathMatchesRule('*.env', '.env')).toBe(true) // * single segment
     expect(pathMatchesRule('*.env', 'config/.env')).toBe(false) // * doesn't cross /
     expect(pathMatchesRule('src/**', 'lib/x.ts')).toBe(false)
+    expect(pathMatchesRule('src/**', 'src')).toBe(true) // the folder itself
+    expect(pathMatchesRule('src/**', 'srcs')).toBe(false)
   })
   it('normalizes Windows backslashes and leading ./', () => {
     expect(pathMatchesRule('src\\**', 'src/a.ts')).toBe(true)
