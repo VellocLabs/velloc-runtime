@@ -15,7 +15,7 @@ function tool(readsOnly: (input: Record<string, unknown>) => boolean): ToolContr
   return { name: 'Probe', readsOnly } as unknown as ToolContract
 }
 
-function contextWith(mkdir: (path: string) => Promise<void>, scratchpadDir: string | undefined = SCRATCHPAD) {
+function contextWith(mkdir: (path: string) => Promise<void>, scratchpadDir: string | null = SCRATCHPAD) {
   return {
     options: {
       ...(scratchpadDir ? { sessionScratchpadDir: scratchpadDir } : {}),
@@ -50,7 +50,7 @@ describe('ensureScratchpadForCall — the scratchpad appears on the first call t
     const mkdir = vi.fn(async () => {})
     await ensureScratchpadForCall(reads, { file_path: `${SCRATCHPAD}/hi.txt` }, contextWith(mkdir))
     await ensureScratchpadForCall(writes, { file_path: 'C:/project/hi.txt' }, contextWith(mkdir))
-    await ensureScratchpadForCall(writes, { file_path: `${SCRATCHPAD}/hi.txt` }, contextWith(mkdir, undefined))
+    await ensureScratchpadForCall(writes, { file_path: `${SCRATCHPAD}/hi.txt` }, contextWith(mkdir, null))
     expect(mkdir).not.toHaveBeenCalled()
   })
 

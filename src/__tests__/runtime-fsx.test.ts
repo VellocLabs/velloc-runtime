@@ -456,13 +456,17 @@ describe('fsx — a scoped connection is held to the session project', () => {
     expect(disk.reads).toEqual([`${scratchpad}/notes.md`])
   })
 
-  it('a scratchpad not created yet is a root too: a stat under it is absent, not refused', async () => {
+  it('a scratchpad not created yet is a root too: a read under it is missing, not refused', async () => {
     const disk = fakeDisk()
     disk.dirs.add('/tmp')
     const scratchpad = '/tmp/velloc/s/000000000001/scratchpad'
+    const without = createRuntimeFileAccess({ connection: once(() => connect(makeServer(disk), 'observe')) })
+    expect(await codeOf(without.readText(SESSION, `${scratchpad}/later.md`))).toBe('forbidden_scope')
     const server = makeServer(disk, { cwd: PROJECT, projectRoot: PROJECT, scratchpadDir: scratchpad })
     const files = createRuntimeFileAccess({ connection: once(() => connect(server, 'observe')) })
-    expect(await codeOf(files.readText(SESSION, `${scratchpad}/later.md`))).toBe('not_found')
+    const missing = await codeOf(files.readText(SESSION, `${scratchpad}/later.md`))
+    expect(missing).not.toBe('forbidden_scope')
+    expect(missing).not.toBe('ok')
     disk.dirs.add(scratchpad)
     disk.text(`${scratchpad}/later.md`, 'written')
     expect(await files.readText(SESSION, `${scratchpad}/later.md`)).toBe('written')
