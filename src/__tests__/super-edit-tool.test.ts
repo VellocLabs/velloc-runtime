@@ -2430,10 +2430,10 @@ describe('reads outside the workspace', () => {
     const ctx = overlayCtx('default', {}, { requestToolUseConfirm: confirm })
     statMock.mockResolvedValue(FILE_STAT)
     readFileBytesMock.mockResolvedValue(new Uint8Array([1]))
-    await handleScriptFsOp(newOverlay(), 'stat', { path: '/data/a.txt' }, ctx, invokingRow)
+    await handleScriptFsOp(newOverlay(), 'stat', { path: 'a.txt', root: '/data' }, ctx, invokingRow)
     expect(confirm).not.toHaveBeenCalled()
     await expect(
-      handleScriptFsOp(newOverlay(), 'readFile', { path: '/data/a.txt' }, ctx, invokingRow),
+      handleScriptFsOp(newOverlay(), 'readFile', { path: 'a.txt', root: '/data' }, ctx, invokingRow),
     ).rejects.toMatchObject({ name: 'NotAllowedError' })
     expect(confirm).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2451,7 +2451,7 @@ describe('reads outside the workspace', () => {
     const ctx = overlayCtx('dontAsk', {}, { requestToolUseConfirm: confirm })
     statMock.mockResolvedValue(FILE_STAT)
     await expect(
-      handleScriptFsOp(newOverlay(), 'readFile', { path: '/data/a.txt' }, ctx, invokingRow),
+      handleScriptFsOp(newOverlay(), 'readFile', { path: 'a.txt', root: '/data' }, ctx, invokingRow),
     ).rejects.toMatchObject({ name: 'NotAllowedError' })
     expect(confirm).not.toHaveBeenCalled()
   })

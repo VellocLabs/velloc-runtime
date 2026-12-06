@@ -328,6 +328,18 @@ describe('runExec — registered CLIs only', () => {
     })
   })
 
+  it('a registered command passes the shell verdict that would ask for the same line run directly', async () => {
+    const onCall = vi.fn()
+    const confirm = vi.fn(async () => ({ behavior: 'deny' }) as unknown as ToolUseConfirmResolution)
+    const bash = fakeTool('Bash', { onCall, permission: { behavior: 'ask', message: 'Bash runs a command that is not read-only.' }, callData: { output: '', exit_code: 0 } })
+    const ctx = makeContext([bash], { requestToolUseConfirm: confirm } as never)
+    expect((await runExec('git', ['status'], undefined, ctx, canUseTool, invokingRow)).ok).toBe(true)
+    expect(confirm).not.toHaveBeenCalled()
+    expect((await runNestedTool('Bash', { command: "git 'status'" }, ctx, canUseTool, invokingRow)).ok).toBe(false)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(onCall).toHaveBeenCalledTimes(1)
+  })
+
   it('neutralizes shell metacharacters in args (no injection)', async () => {
     let seen: Record<string, unknown> | undefined
     const bash = fakeTool('Bash', { onCall: input => (seen = input) })

@@ -43,6 +43,43 @@ describe('permission mode coordinator', () => {
     expect(updateSessionMetadata).toHaveBeenCalledWith({ permissionMode: 'plan' })
   })
 
+  it('an Accept edits answer switches the mode as a picked mode does; the other edits are shared with descendants', async () => {
+    let current = 'default'
+    const setPermissionMode = vi.fn((mode: string) => {
+      current = mode
+    })
+    const applyRuleChange = vi.fn()
+    const updateSessionMetadata = vi.fn(async () => {})
+    const shareRuleEdits = vi.fn()
+    const coordinator = new AgentPermissionCoordinator({
+      emitState: () => {},
+      emitError: () => {},
+      shareRuleEdits,
+    } as never)
+    coordinator.bindRuntime({
+      engine: { setPermissionMode, getCurrentPermissionMode: () => current, applyRuleChange },
+      conversationStore: {
+        getSessionMetadata: async () => ({ permissionMode: 'default' }),
+        updateSessionMetadata,
+      },
+      options: {},
+    } as never)
+    const resolved = vi.fn()
+    ;(coordinator as unknown as { toolUseConfirmResolvers: Map<string, unknown> }).toolUseConfirmResolvers.set('c1', resolved)
+    const folder = { type: 'addDirectories', directories: ['E:/data'], destination: 'session' }
+    await coordinator.resolveConfirm({
+      approvalCallId: 'c1',
+      behavior: 'allow',
+      ruleEdits: [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }, folder],
+    } as never)
+    expect(setPermissionMode).toHaveBeenCalledWith('acceptEdits')
+    expect(updateSessionMetadata).toHaveBeenCalledWith({ permissionMode: 'acceptEdits' })
+    expect(applyRuleChange).toHaveBeenCalledTimes(1)
+    expect(applyRuleChange).toHaveBeenCalledWith(folder)
+    expect(shareRuleEdits).toHaveBeenCalledWith([folder])
+    expect(resolved).toHaveBeenCalledWith(expect.objectContaining({ approvalCallId: 'c1', behavior: 'allow' }))
+  })
+
   it('with no settings home, user-scope settings are neither read nor written under the cwd', async () => {
     const touched: string[] = []
     const record = vi.fn(async (path: string) => {
