@@ -19,6 +19,8 @@ import { commandFitsPattern, compileCommandPattern } from './commandPattern'
 import {
   allowRuleBySegments,
   isShellTool,
+  ruleMatchesSomeCommand,
+  ruleMayHideInLine,
   ruleMayMatchWholeLine,
   suggestShellRules,
 } from './shellSegments'
@@ -216,9 +218,62 @@ function allowBySegments(
   return allowRuleBySegments(toolName, input.command, allow, blocking)
 }
 
+type RuleHit = { ruleString: string; source?: string }
+
+/** The first rule, by source and then from the merged list, that `matches`. */
+function firstRuleWhere(
+  bySource: RulesByOrigin | undefined,
+  merged: readonly string[] | undefined,
+  matches: (ruleString: string) => boolean,
+): RuleHit | undefined {
+  for (const source of RULE_SOURCE_PRECEDENCE) {
+    const ruleString = bySource?.[source]?.find(matches)
+    if (ruleString !== undefined) return { ruleString, source }
+  }
+  const ruleString = merged?.find(matches)
+  return ruleString === undefined ? undefined : { ruleString }
+}
+
+/**
+ * A shell deny or ask rule from `bySource` / `merged` met past whole-line
+ * matching (F-13): `command`, on one command of the line; `hidden`, one the
+ * line may hide from command-by-command matching.
+ */
+function shellRuleOnCommand(
+  toolName: string,
+  input: Record<string, unknown>,
+  bySource: RulesByOrigin | undefined,
+  merged: readonly string[] | undefined,
+  how: 'command' | 'hidden',
+): RuleHit | undefined {
+  const line = input.command
+  if (!isShellTool(toolName) || typeof line !== 'string' || line.trim().length === 0) return undefined
+  const matches =
+    how === 'command'
+      ? (ruleString: string) => ruleMatchesSomeCommand(ruleString, line, toolName)
+      : (ruleString: string) => ruleMayHideInLine(ruleString, line, toolName)
+  return firstRuleWhere(bySource, merged, matches)
+}
+
+/** A shell ask rule on one command, then a deny or ask rule the line may
+ *  hide; either asks (F-13). */
+function shellAskOnCommand(
+  toolName: string,
+  input: Record<string, unknown>,
+  books: { deny?: RulesByOrigin; ask?: RulesByOrigin },
+  ruleLists: RuleLists | undefined,
+): RuleHit | undefined {
+  return (
+    shellRuleOnCommand(toolName, input, books.ask, ruleLists?.ask, 'command') ??
+    shellRuleOnCommand(toolName, input, books.deny, ruleLists?.deny, 'hidden') ??
+    shellRuleOnCommand(toolName, input, books.ask, ruleLists?.ask, 'hidden')
+  )
+}
+
 /**
  * Ordered rule evaluation (no mode): deny > ask > allow > passthrough; an ask
- * rule out-ranks an allow rule.
+ * rule out-ranks an allow rule. A shell line meets deny and ask rules on the
+ * whole line, then on each command (F-13).
  */
 export function evaluatePermissionRules(params: {
   toolName: string
@@ -226,9 +281,13 @@ export function evaluatePermissionRules(params: {
   ruleLists?: RuleLists
 }): RuleGateDecision {
   const { toolName, input, ruleLists } = params
-  const deny = firstMatchingRule(ruleLists?.deny, toolName, input)
+  const deny =
+    firstMatchingRule(ruleLists?.deny, toolName, input) ??
+    shellRuleOnCommand(toolName, input, undefined, ruleLists?.deny, 'command')?.ruleString
   if (deny) return { behavior: 'deny', ruleString: deny }
-  const ask = firstMatchingRule(ruleLists?.ask, toolName, input)
+  const ask =
+    firstMatchingRule(ruleLists?.ask, toolName, input) ??
+    shellAskOnCommand(toolName, input, {}, ruleLists)?.ruleString
   if (ask) return { behavior: 'ask', ruleString: ask }
   const allow =
     firstMatchingRule(ruleLists?.allow, toolName, input, wholeLineAllow(toolName, input)) ??
@@ -239,8 +298,9 @@ export function evaluatePermissionRules(params: {
 
 /**
  * Contract: deny rule → deny; ask rule → ask (deny under dontAsk; survives
- * bypass); allow rule → allow; bypassPermissions (or plan + bypass available)
- * → allow; acceptEdits + edit/read-only tool → allow; else passthrough, where
+ * bypass); a shell line meets deny and ask rules on the whole line, then on
+ * each command, then asks for one the line may hide (F-13); allow rule →
+ * allow; bypassPermissions (or plan + bypass available) → allow; acceptEdits + edit/read-only tool → allow; else passthrough, where
  * the tool's checkPermissions decides (Nexus default: allow).
  */
 export function evaluateRuleGate(
@@ -256,17 +316,26 @@ export function evaluateRuleGate(
   const denyBySrc = firstMatchingRuleBySource(ctx?.denyRuleBook, tool.name, input)
   const deny = denyBySrc?.ruleString ?? firstMatchingRule(ruleLists?.deny, tool.name, input)
   if (deny) return { behavior: 'deny', ruleString: deny, ruleSource: denyBySrc?.source }
+  //    A shell line: a deny rule on any one of its commands (F-13).
+  const denyOnCommand = shellRuleOnCommand(tool.name, input, ctx?.denyRuleBook, ruleLists?.deny, 'command')
+  if (denyOnCommand) return { behavior: 'deny', ruleString: denyOnCommand.ruleString, ruleSource: denyOnCommand.source }
 
   // 2. ask rule — BEFORE allow and before the bypass/acceptEdits
   //    short-circuits, so it survives bypass (a configured safeguard that
   //    bypass must not skip). Under `dontAsk` a would-be ask becomes
   //    a deny.
+  //    A shell line: an ask rule on one of its commands, then a deny or ask
+  //    rule the line may hide from command-by-command matching (F-13).
   const askBySrc = firstMatchingRuleBySource(ctx?.askRuleBook, tool.name, input)
-  const ask = askBySrc?.ruleString ?? firstMatchingRule(ruleLists?.ask, tool.name, input)
+  const askLine = askBySrc?.ruleString ?? firstMatchingRule(ruleLists?.ask, tool.name, input)
+  const ask: RuleHit | undefined =
+    askLine !== undefined
+      ? { ruleString: askLine, source: askBySrc?.source }
+      : shellAskOnCommand(tool.name, input, { deny: ctx?.denyRuleBook, ask: ctx?.askRuleBook }, ruleLists)
   if (ask) {
     return mode === 'dontAsk'
-      ? { behavior: 'deny', ruleString: ask, ruleSource: askBySrc?.source }
-      : { behavior: 'ask', ruleString: ask, ruleSource: askBySrc?.source }
+      ? { behavior: 'deny', ruleString: ask.ruleString, ruleSource: ask.source }
+      : { behavior: 'ask', ruleString: ask.ruleString, ruleSource: ask.source }
   }
 
   // 3. allow rule — an explicit grant, applied regardless of mode.

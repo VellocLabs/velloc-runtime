@@ -1,12 +1,15 @@
 /**
- * Shell allow rules one command at a time (F-13): splitting a line, which rule
- * "Always allow" offers, and when a prefix rule may match the whole line.
+ * Shell rules one command at a time (F-13): splitting a line, which rule
+ * "Always allow" offers, when a prefix rule may match the whole line, and how
+ * deny and ask rules meet each command or a line that hides one.
  */
 import { describe, expect, it } from 'vitest'
 import {
   allowRuleBySegments,
   isNeutralSegment,
   lineWithoutCoveredCommands,
+  ruleMatchesSomeCommand,
+  ruleMayHideInLine,
   ruleMayMatchWholeLine,
   shellSegments,
   suggestShellRules,
@@ -32,6 +35,17 @@ describe('shellSegments', () => {
     expect(texts('a\nb')).toBeNull()
     expect(texts('a;; b')).toBeNull()
     expect(texts('ls', 'Read')).toBeNull()
+  })
+
+  it('does not split a Bash command group; PowerShell braces are script blocks', () => {
+    expect(texts('{ rm x; }')).toBeNull()
+    expect(texts('ls && { rm x; }')).toBeNull()
+    expect(texts('echo { x }')).toEqual(['echo { x }'])
+  })
+
+  it('keeps the words after a leading redirection as operands', () => {
+    expect(shellSegments('>/dev/null rm x', 'Bash')![0]!.operands.map(w => w.text)).toEqual(['rm', 'x'])
+    expect(shellSegments('rm x 2>&1 y', 'Bash')![0]!.operands.map(w => w.text)).toEqual(['rm', 'x', 'y'])
   })
 
   it('takes a plain directory change and a read-only command as neutral, a wrapper not', () => {
@@ -109,5 +123,99 @@ describe('allow rules one command at a time', () => {
     expect(lineWithoutCoveredCommands('Bash', 'cd ./src && node tool.js > x.log; rm y', allow)).toBe(
       'cd ./src && echo; rm y',
     )
+  })
+})
+
+describe('deny and ask rules one command at a time', () => {
+  const rm = 'Bash(rm:*)'
+  const meets = (command: string, rule = rm, tool = 'Bash') => ruleMatchesSomeCommand(rule, command, tool)
+  const hides = (command: string, rule = rm, tool = 'Bash') => ruleMayHideInLine(rule, command, tool)
+
+  it('matches any one command of the line as written', () => {
+    expect(meets('ls && rm x')).toBe(true)
+    expect(meets('echo a | rm x')).toBe(true)
+    expect(meets('rm x')).toBe(true)
+    expect(meets('ls; echo rm x')).toBe(false)
+    expect(meets('rmdir x; ls')).toBe(false)
+    expect(meets('ls && rm x', 'Bash(rm x)')).toBe(true)
+  })
+
+  it('steps over assignments, wrappers and redirections', () => {
+    expect(meets('FOO=1 rm x')).toBe(true)
+    expect(meets('timeout 5 rm x')).toBe(true)
+    expect(meets('env A=1 sudo -u root rm x')).toBe(true)
+    expect(meets('nice -n 10 rm x')).toBe(true)
+    expect(meets('find . | xargs -0 rm')).toBe(true)
+    expect(meets('>/dev/null rm x')).toBe(true)
+    expect(meets('ls; FOO=1 timeout 5 rm -rf x > log')).toBe(true)
+    expect(meets('FOO=1 ls')).toBe(false)
+    expect(meets('timeout 5 ls')).toBe(false)
+  })
+
+  it('follows a nested shell of the same dialect only', () => {
+    expect(meets("bash -c 'ls; rm x'")).toBe(true)
+    expect(meets(`sh -c "FOO=1 rm x"`)).toBe(true)
+    expect(meets("bash -c 'ls'")).toBe(false)
+    expect(meets("bash -c 'rm x'", 'PowerShell(rm:*)', 'Bash')).toBe(false)
+    expect(meets('pwsh -Command "Remove-Item x"', 'PowerShell(Remove-Item:*)', 'PowerShell')).toBe(true)
+  })
+
+  it('matches a PowerShell command as written, with no stepping over', () => {
+    expect(meets('Get-Date; Remove-Item x', 'PowerShell(Remove-Item:*)', 'PowerShell')).toBe(true)
+    expect(meets('Get-Date; Remove-Item x', 'Bash(Remove-Item:*)', 'PowerShell')).toBe(false)
+  })
+
+  it('may hide a rule on a line that does not split, when the rule names a word of it', () => {
+    expect(meets('{ rm x; }')).toBe(false)
+    expect(hides('{ rm x; }')).toBe(true)
+    expect(hides('echo $(rm x)')).toBe(true)
+    expect(hides('ls\nrm x')).toBe(true)
+    expect(hides("cmd /c rm x")).toBe(true)
+    expect(hides("bash -c 'echo $(rm x)'")).toBe(true)
+    expect(hides('{ ls; }')).toBe(false)
+    expect(hides('echo $(ls) form')).toBe(false)
+    expect(hides('ls && rm x')).toBe(false)
+    expect(hides('echo $(ls)', 'Bash(*rm*)')).toBe(true)
+    expect(hides('echo $(rm x)', 'Bash')).toBe(false)
+    expect(hides('echo $(rm x)', 'PowerShell(rm:*)')).toBe(false)
+    expect(hides('echo $(rm x)', rm, 'Read')).toBe(false)
+  })
+
+  it('looks for the rule text up to its first wildcard, not only the command name', () => {
+    const push = 'Bash(git push:*)'
+    expect(hides('git commit -m "$(cat notes.txt)"', push)).toBe(false)
+    expect(hides('echo $(git  push origin)', push)).toBe(true)
+    expect(hides('ls\ngit push', push)).toBe(true)
+    expect(hides('echo $(ls)', 'Bash(git * --force)')).toBe(false)
+    expect(hides('echo $(git x --force)', 'Bash(git * --force)')).toBe(true)
+  })
+
+  it('takes a backslash-escaped command as a word', () => {
+    expect(hides('echo $(\\rm -rf x)')).toBe(true)
+  })
+
+  it('matches the command named with its directory', () => {
+    expect(meets('/bin/rm x')).toBe(true)
+    expect(meets('ls; sudo /usr/bin/rm -rf x')).toBe(true)
+  })
+
+  it('treats a nested shell it cannot read, eval and source as hiding commands', () => {
+    expect(meets("bash -lc 'rm x'")).toBe(false)
+    expect(hides("bash -lc 'rm x'")).toBe(true)
+    expect(hides("sh -ec 'rm x'")).toBe(true)
+    expect(hides("echo 'rm x' | bash")).toBe(true)
+    expect(hides("eval 'rm x'")).toBe(true)
+    expect(hides('bash build.sh')).toBe(false)
+  })
+
+  it('treats a nested script known only at run time as hiding its commands', () => {
+    expect(meets('CMD=x; bash -c "$CMD"')).toBe(false)
+    expect(hides('CMD="rm -rf x"; bash -c "$CMD"')).toBe(true)
+    expect(hides('bash -c "$CMD"')).toBe(false)
+  })
+
+  it('stops an allow rule from admitting a line whose stripped command meets a blocking rule', () => {
+    expect(allowRuleBySegments('Bash', 'node tool.js; timeout 5 rm y', ['Bash(node tool.js:*)'], [rm])).toBeUndefined()
+    expect(allowRuleBySegments('Bash', 'node tool.js; echo hi', ['Bash(node tool.js:*)'], [rm])).toBe('Bash(node tool.js:*)')
   })
 })

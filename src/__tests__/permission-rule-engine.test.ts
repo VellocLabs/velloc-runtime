@@ -444,6 +444,65 @@ describe('evaluateRuleGate — multi-source attribution', () => {
   })
 })
 
+describe('shell deny and ask rules one command at a time', () => {
+  const lists = (deny: string[], ask: string[] = [], allow: string[] = []) => ({ allow, deny, ask })
+  const gate = (command: string, ctx: Parameters<typeof evaluateRuleGate>[2]) =>
+    evaluateRuleGate(writeTool('Bash'), { command }, ctx)
+
+  it('denies a line whose second command meets a deny rule, in every mode', () => {
+    for (const mode of ['default', 'acceptEdits', 'bypassPermissions', 'dontAsk']) {
+      const decision = gate('ls && rm x', { mode, ruleLists: lists(['Bash(rm:*)'], [], ['Bash']) })
+      expect(decision).toEqual({ behavior: 'deny', ruleString: 'Bash(rm:*)', ruleSource: undefined })
+    }
+  })
+
+  it('denies past assignments and wrappers, and names the source', () => {
+    for (const command of ['FOO=1 rm x', 'timeout 5 rm x', 'cd src; sudo rm -rf x']) {
+      const decision = gate(command, {
+        mode: 'default',
+        ruleLists: lists(['Bash(rm:*)']),
+        denyRuleBook: { projectSettings: ['Bash(rm:*)'] },
+      })
+      expect(decision).toEqual({ behavior: 'deny', ruleString: 'Bash(rm:*)', ruleSource: 'projectSettings' })
+    }
+  })
+
+  it('lets a deny on one command win over a whole-line ask rule', () => {
+    expect(gate('ls && rm x', { mode: 'default', ruleLists: lists(['Bash(rm:*)'], ['Bash(ls && rm x)']) }).behavior).toBe('deny')
+  })
+
+  it('asks for an ask rule on one command; bypass keeps it, dontAsk denies', () => {
+    const ruleLists = lists([], ['Bash(git push:*)'])
+    expect(gate('git add . && git push', { mode: 'default', ruleLists }).behavior).toBe('ask')
+    expect(gate('git add . && git push', { mode: 'bypassPermissions', ruleLists }).behavior).toBe('ask')
+    expect(gate('git add . && git push', { mode: 'dontAsk', ruleLists }).behavior).toBe('deny')
+  })
+
+  it('asks on a line that hides a deny rule from command-by-command matching', () => {
+    const ruleLists = lists(['Bash(rm:*)'], [], ['Bash'])
+    expect(gate('{ rm x; }', { mode: 'default', ruleLists })).toEqual({ behavior: 'ask', ruleString: 'Bash(rm:*)', ruleSource: undefined })
+    expect(gate('echo $(rm x)', { mode: 'bypassPermissions', ruleLists }).behavior).toBe('ask')
+    expect(gate('echo $(rm x)', { mode: 'dontAsk', ruleLists }).behavior).toBe('deny')
+    expect(gate('echo $(ls)', { mode: 'default', ruleLists }).behavior).toBe('allow')
+    expect(gate('{ ls; }', { mode: 'default', ruleLists }).behavior).toBe('allow')
+  })
+
+  it('changes nothing without deny or ask rules', () => {
+    for (const command of ['{ rm x; }', 'FOO=1 rm x', 'ls && rm x', 'echo $(rm x)']) {
+      expect(gate(command, { mode: 'default', ruleLists: lists([]) }).behavior).toBe('passthrough')
+    }
+  })
+
+  it('evaluatePermissionRules matches the same way', () => {
+    const run = (command: string, ruleLists: ReturnType<typeof lists>) =>
+      evaluatePermissionRules({ toolName: 'Bash', input: { command }, ruleLists })
+    expect(run('ls && timeout 5 rm x', lists(['Bash(rm:*)'], [], ['Bash']))).toEqual({ behavior: 'deny', ruleString: 'Bash(rm:*)' })
+    expect(run('ls; git push', lists([], ['Bash(git push:*)'], ['Bash']))).toEqual({ behavior: 'ask', ruleString: 'Bash(git push:*)' })
+    expect(run('{ rm x; }', lists(['Bash(rm:*)']))).toEqual({ behavior: 'ask', ruleString: 'Bash(rm:*)' })
+    expect(run('ls && echo hi', lists(['Bash(rm:*)']))).toEqual({ behavior: 'passthrough' })
+  })
+})
+
 describe('suggestAllowRule (what the ask-modal "Allow" persists)', () => {
   it('suggests a rule per shell command + a command summary', () => {
     expect(suggestAllowRule('Bash', { command: 'npm install' })).toEqual({
