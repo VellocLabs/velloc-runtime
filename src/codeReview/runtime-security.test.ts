@@ -848,17 +848,20 @@ describe('actual review runtime security boundaries', () => {
     const { runId } = await service.startUser('medium')
     const snapshot = await service.wait(runId)
     const selected = snapshot.diagnostics.find(diagnostic => diagnostic.anchor.path === 'a.ts')!
+    const { vetFileWrite } = await vi.importActual<typeof import('../permissions/filesystemPermission')>('../permissions/filesystemPermission')
+    let decision: { behavior: string; message?: string } | undefined
     mocks.model.mockImplementation(async request => {
       await invoke(request, 'SuperEdit', { path: `${root}/a.ts` })
       return { text: '', interrupted: false }
     })
     mocks.edit.mockImplementation(async (input: { path: string }, context: ToolCallContext) => {
       const fs = context.options.fsOperations!
-      expect(await fs.realpath!(input.path, {resolveLinks: true})).toBe(`${root}/a.ts`)
+      decision = await vetFileWrite('SuperEdit', { path: input.path }, { cwd: root, projectRoot: root, homeDir: 'D:/review-home', mode: 'default', fs })
       await fs.writeFile(input.path, 'edited')
       return { data: 'edited' }
     })
     await service.requestRepair(runId, [selected.id])
+    expect(decision?.behavior, decision?.message).toBe('allow')
     expect(h.files.get(`${root}/a.ts`)).toBe('edited')
   })
 })
