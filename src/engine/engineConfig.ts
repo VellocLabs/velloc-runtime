@@ -176,6 +176,8 @@ export type ConversationEngineConfig = {
   spawnerSessionId?: string
   sessionStoragePath?: string
   sessionStorageBase?: string
+  /** This session's scratchpad directory, resolved at boot. */
+  sessionScratchpadDir?: string
   pickedModel?: string
   /** The reasoning tier picked for the model; read at every request. */
   userSpecifiedThinkingTier?: string

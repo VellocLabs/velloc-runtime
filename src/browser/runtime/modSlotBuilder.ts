@@ -2,7 +2,7 @@ import { SHELL_TOOL_ID } from '../../prompting/processToolNames'
 import { readUserLayer, updateSectionInSource } from '../../settings/settingsStore'
 import { withThemeMod } from '../../mods/themeMods'
 import { isMemoryEnabled, resolveMemoryDir } from '../../memory/memoryPaths'
-import { getConversationTranscriptPath, getScratchpadDirectoryPath, resolveSessionStorageBase } from '../../utils/conversationStoragePaths'
+import { getConversationTranscriptPath, resolveSessionStorageBase } from '../../utils/conversationStoragePaths'
 import { hostFacts } from '../bridge/hostFacts'
 import { readSessionMachine } from './sessionMachine'
 import { pluginTasksForSession } from '../../mods/modTasks'
@@ -49,7 +49,10 @@ export interface ModSlotHost {
   readonly options: CreateBrowserRuntimeOptions
   /** An app session's board (F-40): told of every `$.fs` write. */
   readonly appSurface?: Pick<import('../../mods/app/appSurfaceHost').AppSurfaceHost, 'noteWrite'>
-  readonly resolvedOptions: CreateBrowserRuntimeOptions & { untrustedReadRoot?: string }
+  readonly resolvedOptions: CreateBrowserRuntimeOptions & {
+    untrustedReadRoot?: string
+    sessionScratchpadDir?: string
+  }
   readonly resolvedSessionId: string
   readonly resolvedCwd: string
   readonly resolvedProjectRoot: string
@@ -249,10 +252,7 @@ export async function buildSlotModRuntime(
             })
           : Promise.resolve(null),
       // The directory the engine's scratchpad section names.
-      scratchpadDir: () => {
-        const base = sessionStorageBaseOf(slot)
-        return base ? getScratchpadDirectoryPath(base, slot.resolvedSessionId) : null
-      },
+      scratchpadDir: () => slot.resolvedOptions.sessionScratchpadDir ?? null,
       // `$.session.info` / `.machine`: the file the store writes, and the
       // host's facts; the machine's tools by directory listings, nothing run.
       transcriptPath: () => {

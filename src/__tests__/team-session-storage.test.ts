@@ -202,11 +202,12 @@ describe('projectSessionInfo — teammate identity', () => {
 })
 
 // A teammate's transcript is nested under its lead, but its per-session SIDE
-// dirs (`tasks/` for shell output, `scratch/`, `supershell/`) were derived
-// from `projectHomeFor(homeDir, projectRoot)` — the flat project dir — and
-// piled up as stray `teammate-<lead>-<name>-<ts>/` directories at the project
-// root, beside every lead, outside the lead's cascade delete. Every consumer
-// must hang them off the base the router stamped (`sessionStorageBase`).
+// dirs (`tasks/` for shell output, `supershell/`) were derived from
+// `projectHomeFor(homeDir, projectRoot)` — the flat project dir — and piled up
+// as stray `teammate-<lead>-<name>-<ts>/` directories at the project root,
+// beside every lead, outside the lead's cascade delete. Every consumer must
+// hang them off the base the router stamped (`sessionStorageBase`); the
+// scratchpad is the exception — the runtime resolves it under the temp dir.
 describe('teammate per-session side dirs follow the routed storage base', () => {
   const TEAMMATE = 'teammate-lead-1-worker-1'
 
@@ -235,10 +236,16 @@ describe('teammate per-session side dirs follow the routed storage base', () => 
     expect(path).not.toContain(flat)
   })
 
-  it('the scratchpad (permission carve-out) is the nested one', () => {
-    const dir = getScratchpadDirForContext(teammateContext())
-    expect(dir).toContain(`${nested}scratch`)
-    expect(dir).not.toContain(flat)
+  it('the permission carve-out is the scratchpad the runtime resolved', () => {
+    // The scratchpad no longer derives from the storage base: the runtime
+    // resolves it (under the host's temp directory) and passes it in.
+    const context = teammateContext()
+    expect(getScratchpadDirForContext(context)).toBeUndefined()
+    ;(context.options as { sessionScratchpadDir?: string }).sessionScratchpadDir =
+      '/temp/velloc/s/123456789012/scratchpad'
+    expect(getScratchpadDirForContext(context)).toBe(
+      '/temp/velloc/s/123456789012/scratchpad',
+    )
   })
 
   it('SuperShell step logs land in the nested session dir', () => {

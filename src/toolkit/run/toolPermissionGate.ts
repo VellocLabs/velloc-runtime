@@ -32,10 +32,6 @@ import { confinedFileAccessDenial, isLocalAccessConfined } from '../../permissio
 import { nestedTurnBoardDenial } from '../../permissions/turnBoardCallers'
 import { planDocPath } from '../../utils/planFiles'
 import {
-  getScratchpadDirectoryPath,
-  resolveSessionStorageBase,
-} from '../../utils/conversationStoragePaths'
-import {
   evaluateRuleGate,
   suggestAllowRule,
   approvalPromptText,
@@ -137,12 +133,7 @@ export type ToolPermissionVerdict =
 
 /** The session scratchpad at the address the system prompt advertises. */
 export function getScratchpadDirForContext(callContext: ToolCallContext): string | undefined {
-  const base = resolveSessionStorageBase({
-    storageBase: callContext.options.sessionStorageBase,
-    homeDir: callContext.options.homeDir,
-    projectRoot: callContext.options.projectRoot,
-  })
-  return base ? getScratchpadDirectoryPath(base, callContext.options.sessionId) : undefined
+  return callContext.options.sessionScratchpadDir
 }
 
 function memoryDirOf(callContext: ToolCallContext): string | undefined {
@@ -244,10 +235,15 @@ type GateInputs = {
 function planModeGate({ tool, rawInput, callContext, ruleSet }: GateInputs): ToolPermissionVerdict | null {
   if (
     ruleSet?.mode !== 'plan' ||
-    isToolAllowedInPlanMode(tool, rawInput, {
-      cwd: callContext.options.cwd,
-      path: planDocPath(callContext),
-    })
+    isToolAllowedInPlanMode(
+      tool,
+      rawInput,
+      {
+        cwd: callContext.options.cwd,
+        path: planDocPath(callContext),
+      },
+      callContext.options.sessionScratchpadDir,
+    )
   ) {
     return null
   }

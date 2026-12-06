@@ -15,7 +15,13 @@ const LEGACY_META_SIDECAR_FILE_NAME = 'meta.jsonl'
 const SESSION_META_DB_FILE_NAME = 'sessions.sqlite'
 const TOOL_DETAIL_DIR_NAME = 'tool-details'
 const TASK_OUTPUT_DIR_NAME = 'tasks'
-const SCRATCHPAD_DIR_NAME = 'scratch'
+const SCRATCHPAD_DIR_NAME = 'scratchpad'
+/** Root the runtime owns under the system temp directory. */
+const TEMP_ROOT_DIR_NAME = 'velloc'
+/** Parent of a session's scratchpad folder under that root. */
+const TEMP_SESSION_DIR_NAME = 's'
+/** Scratch directory under the session's own storage dir, the fallback location. */
+const LEGACY_SCRATCHPAD_DIR_NAME = 'scratch'
 /** Per-session sidecar holding the Skills-tab invocation event log
  *  (`SkillInvocationEvent[]`), so the loaded/failed history survives
  *  a process restart. A sibling of `transcript.jsonl` / `meta.json`, cleaned up
@@ -136,19 +142,47 @@ export function taskLogFile(
 }
 
 /**
- * Per-session scratchpad directory (the permission check `inFreeWriteDir`
- * in `permissions/filesystemPermission.ts` admits writes here). A writable
- * area for the agent's throwaway/intermediate files (drafts, analysis output,
- * temp data) that should never trigger a permission prompt. Lives at
- * `<sessionDir>/scratch/`.
+ * The 12-digit scratchpad folder name for a session: the first 8 bytes of
+ * `sha256(sessionId)`, big-endian, modulo 10^12, zero-padded.
  */
-export function getScratchpadDirectoryPath(
+export async function sessionScratchpadKey(sessionId: string): Promise<string> {
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sessionId)),
+  )
+  let value = 0
+  for (let i = 0; i < 8; i++) value = (value * 256 + digest[i]!) % 1e12
+  return String(value).padStart(12, '0')
+}
+
+/**
+ * Per-session scratchpad directory under the host's system temp directory:
+ * `<tempDir>/velloc/s/<key>/scratchpad`. The permission check `inFreeWriteDir`
+ * in `permissions/filesystemPermission.ts` admits writes here without a prompt.
+ */
+export function getTempScratchpadDirectoryPath(
+  tempDir: string,
+  key: string,
+): string {
+  return joinRuntimePath(
+    tempDir,
+    TEMP_ROOT_DIR_NAME,
+    TEMP_SESSION_DIR_NAME,
+    key,
+    SCRATCHPAD_DIR_NAME,
+  )
+}
+
+/**
+ * The fallback scratchpad directory (`<sessionDir>/scratch/`), used only when
+ * the host names no temp directory.
+ */
+export function getLegacyScratchpadDirectoryPath(
   basePath: string,
   sessionId: string,
 ): string {
   return joinRuntimePath(
     getConversationSessionDirectoryPath(basePath, sessionId),
-    SCRATCHPAD_DIR_NAME,
+    LEGACY_SCRATCHPAD_DIR_NAME,
   )
 }
 

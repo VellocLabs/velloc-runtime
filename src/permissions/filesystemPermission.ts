@@ -81,8 +81,8 @@ export type FilePermissionContext = {
   /** Session ID — for session-scoped carve-outs (transcript, tool-details). */
   sessionId?: string
   /**
-   * Per-session scratchpad dir (`<sessionDir>/scratch/`) — writable throwaway
-   * area, writable without a prompt.
+   * This session's scratchpad dir as the runtime resolved it (under the host's
+   * temp directory) — writable throwaway area, writable without a prompt.
    */
   freeWriteDir?: string
   /**

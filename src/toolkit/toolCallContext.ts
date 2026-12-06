@@ -87,6 +87,8 @@ export type ToolCallContext = {
     /** The directory this session's own folder lives under, as the storage
      *  router set it (nested for teammates and background agents). */
     sessionStorageBase?: string
+    /** This session's scratchpad directory, resolved at boot. */
+    sessionScratchpadDir?: string
     /** The memory settings snapshot taken at boot; the toggles can change
      *  live, the directory only for the next session. */
     memorySettings?: ResolvedMemorySettings

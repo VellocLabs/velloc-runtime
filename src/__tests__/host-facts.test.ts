@@ -46,6 +46,7 @@ describe('normalizeHostFacts', () => {
       normalizeHostFacts({
         home: 'C:\\Users\\u',
         cwd: 'C:\\Users\\u\\AppData\\Local\\Velloc',
+        tempDir: 'C:\\Users\\u\\AppData\\Local\\Temp',
         platform: 'win32',
         osVersion: 'Windows 11 Pro 10.0.26200',
         shell: 'bash',
@@ -58,6 +59,7 @@ describe('normalizeHostFacts', () => {
     ).toEqual({
       home: 'C:\\Users\\u',
       cwd: 'C:\\Users\\u\\AppData\\Local\\Velloc',
+      tempDir: 'C:\\Users\\u\\AppData\\Local\\Temp',
       platform: 'win32',
       osVersion: 'Windows 11 Pro 10.0.26200',
       shell: 'bash',
