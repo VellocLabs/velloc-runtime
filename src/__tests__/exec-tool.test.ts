@@ -184,7 +184,7 @@ describe('runNestedTool — the nested permission gate', () => {
 
   it('nested hosted Write inside the cwd asks in the default mode, offering acceptEdits', async () => {
     const onCall = vi.fn()
-    const confirm = vi.fn(async () => ({ behavior: 'deny' }) as ToolUseConfirmResolution)
+    const confirm = vi.fn(async () => ({ behavior: 'deny' }) as unknown as ToolUseConfirmResolution)
     const ctx = makeContext([fakeTool('Write', { onCall })], {
       requestToolUseConfirm: confirm,
     } as never)

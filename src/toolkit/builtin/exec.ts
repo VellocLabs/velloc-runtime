@@ -313,6 +313,8 @@ async function runNestedToolCore(
         const allowed = await askNested(verdict.requestedInput, verdict.message ?? 'Permission required', verdict.metadata)
         if (!allowed) return { ok: false, data: denialMessage! }
         finalInput = allowed
+      } else {
+        finalInput = (verdict.updatedInput as Record<string, unknown> | undefined) ?? finalInput
       }
       runSelfGate = false
     } else if (ruleDecision.behavior === 'ask') {

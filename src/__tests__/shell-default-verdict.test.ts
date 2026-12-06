@@ -67,10 +67,16 @@ describe('shellDefaultVerdict', () => {
   it('asks for a script file in default and acceptEdits mode', async () => {
     for (const mode of ['default', 'acceptEdits']) {
       for (const command of ['node build.js', 'python x.py', 'bash x.sh', './run', '. ./env.sh']) {
-        expect(await verdict(command, 'bash', mode)).toMatchObject({ behavior: 'ask', reason: expect.stringContaining('script file') })
+        expect(await verdict(command, 'bash', mode)).toMatchObject({ behavior: 'ask', reason: expect.stringContaining('runs a script') })
       }
       expect(await verdict('.\\deploy.ps1', 'powershell', mode)).toMatchObject({ behavior: 'ask' })
     }
+  })
+
+  it('names inline code by its flag, not as a script file', async () => {
+    expect(await verdict('bash -c "ls"')).toMatchObject({ behavior: 'ask', reason: 'runs a script: bash -c' })
+    expect(await verdict('node -e "1"')).toMatchObject({ behavior: 'ask', reason: 'runs a script: node -e' })
+    expect(await verdict('pwsh -Command Get-Date', 'powershell')).toMatchObject({ behavior: 'ask', reason: 'runs a script: pwsh -Command' })
   })
 
   it('allows a write command in acceptEdits only when its paths stay inside', async () => {

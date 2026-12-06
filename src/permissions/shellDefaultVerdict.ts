@@ -77,7 +77,7 @@ export async function shellDefaultVerdict(query: ShellDefaultQuery): Promise<She
 
   for (const segment of segments) {
     const script = scriptRun(segment, dialect)
-    if (script) return ask(`runs a script file: ${script}`)
+    if (script) return ask(`runs a script: ${script}`)
     if (headName(segment) === 'sed' && !sedStaysPut(segment.words.slice(1))) {
       return ask(`runs a sed script that writes, runs or reads other files: ${segment.text}`)
     }
@@ -139,10 +139,17 @@ function scriptRun(segment: ShellSegment, dialect: ShellKind): string | undefine
   if (!head) return undefined
   if (head.text !== '.' && /[\\/]/.test(head.text)) return head.text
   if (!SCRIPT_RUNNERS.has(commandName(head))) return undefined
+  // Inline code (`bash -c`, `node -e`, `pwsh -Command`) is named by its flag.
+  const inline = words.slice(1).find(w => INLINE_CODE_FLAGS.has(w.text.toLowerCase()))
+  if (inline) return `${head.text} ${inline.text}`
   // A flag's value counts as the operand: the call asks either way, only the reason differs.
   const operand = words.slice(1).find(w => !w.text.startsWith('-'))
   return operand === undefined ? undefined : `${head.text} ${operand.text}`
 }
+
+const INLINE_CODE_FLAGS: ReadonlySet<string> = new Set([
+  '-c', '-e', '-p', '--eval', '--print', '-command', '-encodedcommand',
+])
 
 function isWriteCommand(segment: ShellSegment, dialect: ShellKind): boolean {
   const head = segment.words[0]

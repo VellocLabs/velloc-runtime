@@ -1137,7 +1137,7 @@ describe('commitOverlay — file-snapshot capture (fileSnapshots templates)', ()
 
   function snapContext(recorder: unknown): ToolCallContext {
     const ctx = makeContext([], {
-      readAppState: makeAppState('default'),
+      readAppState: makeAppState('acceptEdits'),
       messages: [
         { type: 'user', uuid: 'u1', message: { content: 'first' } },
         { type: 'assistant', message: { content: [] } },
@@ -1261,7 +1261,7 @@ describe('commitOverlay — file-snapshot capture (fileSnapshots templates)', ()
   it('without a recorder (non-snapshot sessions) writes commit exactly as before', async () => {
     statMock.mockRejectedValue(NF())
     writeFileMock.mockResolvedValue(undefined)
-    const ctx = makeContext([], { readAppState: makeAppState('default') } as never)
+    const ctx = makeContext([], { readAppState: makeAppState('acceptEdits') } as never)
     ;(ctx.options as unknown as Record<string, unknown>).sessionId = 's1'
     const outcome = await scriptThenCommit([['writeFile', { path: 'a.txt', bytes: new Uint8Array(0) }]], ctx)
     expect(outcome.status).toBe('ok')
@@ -1987,7 +1987,7 @@ describe('transport-failure classification', () => {
     // the SNAPSHOT phase, the target mutation was never issued —
     // `attempted: false`, so the headline says nothing was written instead
     // of over-conservatively hedging.
-    const ctx = makeContext([], { readAppState: makeAppState('default') } as never)
+    const ctx = makeContext([], { readAppState: makeAppState('acceptEdits') } as never)
     ;(ctx.options as unknown as Record<string, unknown>).sessionId = 's1'
     ;(ctx.options as unknown as Record<string, unknown>).fileSnapshotRecorder = {
       trackBeforeMutation: async () => {
@@ -2041,7 +2041,7 @@ describe('transport-failure classification', () => {
 
   it("a snapshot pre-stat transport death is not read as 'absent'", async () => {
     const tracked: string[] = []
-    const ctx = makeContext([], { readAppState: makeAppState('default') } as never)
+    const ctx = makeContext([], { readAppState: makeAppState('acceptEdits') } as never)
     ;(ctx.options as unknown as Record<string, unknown>).sessionId = 's1'
     ;(ctx.options as unknown as Record<string, unknown>).fileSnapshotRecorder = {
       trackBeforeMutation: async (p: string) => {
@@ -2208,7 +2208,7 @@ describe('commitOverlay — fs error taxonomy', () => {
   it('a discriminated transient failure at the SNAPSHOT stat aborts the op, never a file-shaped dir snapshot', async () => {
     const tracked: string[] = []
     const dirs: string[] = []
-    const ctx = makeContext([], { readAppState: makeAppState('default') } as never)
+    const ctx = makeContext([], { readAppState: makeAppState('acceptEdits') } as never)
     ;(ctx.options as unknown as Record<string, unknown>).sessionId = 's1'
     ;(ctx.options as unknown as Record<string, unknown>).fileSnapshotRecorder = {
       trackBeforeMutation: async (p: string) => {
@@ -2430,10 +2430,10 @@ describe('reads outside the workspace', () => {
     const ctx = overlayCtx('default', {}, { requestToolUseConfirm: confirm })
     statMock.mockResolvedValue(FILE_STAT)
     readFileBytesMock.mockResolvedValue(new Uint8Array([1]))
-    await handleScriptFsOp(newOverlay(), 'stat', { path: 'E:/data/a.txt' }, ctx, invokingRow)
+    await handleScriptFsOp(newOverlay(), 'stat', { path: '/data/a.txt' }, ctx, invokingRow)
     expect(confirm).not.toHaveBeenCalled()
     await expect(
-      handleScriptFsOp(newOverlay(), 'readFile', { path: 'E:/data/a.txt' }, ctx, invokingRow),
+      handleScriptFsOp(newOverlay(), 'readFile', { path: '/data/a.txt' }, ctx, invokingRow),
     ).rejects.toMatchObject({ name: 'NotAllowedError' })
     expect(confirm).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -2451,7 +2451,7 @@ describe('reads outside the workspace', () => {
     const ctx = overlayCtx('dontAsk', {}, { requestToolUseConfirm: confirm })
     statMock.mockResolvedValue(FILE_STAT)
     await expect(
-      handleScriptFsOp(newOverlay(), 'readFile', { path: 'E:/data/a.txt' }, ctx, invokingRow),
+      handleScriptFsOp(newOverlay(), 'readFile', { path: '/data/a.txt' }, ctx, invokingRow),
     ).rejects.toMatchObject({ name: 'NotAllowedError' })
     expect(confirm).not.toHaveBeenCalled()
   })
