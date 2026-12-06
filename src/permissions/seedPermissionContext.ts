@@ -105,9 +105,9 @@ function mergeAdditionalDirectories(
   const next = new Map(existing ?? [])
   for (const dir of directories) {
     if (!dir) continue
-    // First writer wins: a runtime `addDirectories` grant already in the map
-    // keeps its own source attribution.
-    if (next.has(dir)) continue
+    // First writer wins, so a runtime `addDirectories` grant keeps its source;
+    // the managed layer, which outranks every other, takes the entry over.
+    if (next.has(dir) && source !== 'policySettings') continue
     next.set(dir, { path: dir, source })
   }
   return next

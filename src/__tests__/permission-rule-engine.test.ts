@@ -280,6 +280,14 @@ describe('applyPermissionRulesBySource (per-source loading)', () => {
     )
   })
 
+  it('a directory the managed layer also declares is credited to it', () => {
+    const result = applyPermissionRulesBySource(baseCtx, [
+      { source: 'projectSettings', permissions: { additionalDirectories: ['D:/shared'] } },
+      { source: 'policySettings', permissions: { additionalDirectories: ['D:/shared'] } },
+    ])
+    expect(result.extraWorkspaceRoots!.get('D:/shared')?.source).toBe('policySettings')
+  })
+
   // The settings killswitch makes
   // bypassPermissions unenterable — including as a `defaultMode`.
   it('disableBypassPermissionsMode marks bypass disabled', () => {
@@ -400,7 +408,7 @@ describe('Agent(<subagent_type>) rules', () => {
 describe('evaluateRuleGate — multi-source attribution', () => {
   it('attributes a matched rule to its source (highest-precedence first)', () => {
     // Order: policySettings, then userSettings → projectSettings → localSettings → …
-    // userSettings is checked first, so it wins when both have the same rule.
+    // Of these two, userSettings is checked first, so it is named.
     const decision = evaluateRuleGate(writeTool('Bash'), { command: 'git push' }, {
       mode: 'default',
       ruleLists: { allow: [], deny: ['Bash(git push)'], ask: [] },
