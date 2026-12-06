@@ -354,7 +354,7 @@ function foldFindingsIntoAsk(
   const parts = findingParts(found)
   const offer = folderOffer(found.outside)
   const suggestions: NonNullable<ToolUseConfirmMetadata['suggestions']> = [...(offer.suggestions ?? [])]
-  if ((mode === 'default' || mode === 'plan') && lineOnlyEdits(command, dialect)) {
+  if ((mode === 'default' || mode === 'plan') && parts.length === 0 && lineOnlyEdits(command, dialect)) {
     suggestions.unshift({ type: 'setMode', mode: 'acceptEdits' })
   }
   if (parts.length === 0 && offer.reason === undefined && suggestions.length === 0) return verdict

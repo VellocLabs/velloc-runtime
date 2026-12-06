@@ -143,10 +143,8 @@ export function useThreadApprovalContexts({
       }
       const canAllowFolder =
         request.reason === 'outside-workspace' && Boolean(request.directory)
-      // No allow rule can be added (managed rules only): nothing that adds one is offered.
-      const allowRulesOffered = queuedPermissionConfirm.permissionResult.allowRulesOffered !== false
       const canAllowReadFolder =
-        allowRulesOffered && request.reason === 'outside-read' && Boolean(request.directory)
+        request.reason === 'outside-read' && Boolean(request.directory)
       const canAcceptEdits = (queuedPermissionConfirm.permissionResult.suggestions ?? []).some(
         s => s.type === 'setMode' && s.mode === 'acceptEdits',
       )
@@ -159,7 +157,6 @@ export function useThreadApprovalContexts({
         },
         canAllowFolder,
         canAllowReadFolder,
-        canAlwaysAllow: allowRulesOffered,
         canAcceptEdits,
         resolve: async (decision, feedback) => {
           const ruleEdits: RuleEdit[] = []
