@@ -231,9 +231,9 @@ describe('the shell default through the gate', () => {
 
   it('offers no mode switch when a path finding would still ask in acceptEdits', async () => {
     const outside = await decide('cp a.txt E:/data/a.txt')
-    expect(outside).toMatchObject({ decision: 'ask', metadata: { directory: 'E:\data' } })
+    expect(outside).toMatchObject({ decision: 'ask', metadata: { directory: 'E:\\data' } })
     if (outside.decision === 'ask') {
-      expect(outside.metadata?.suggestions).toContainEqual({ type: 'addDirectories', directories: ['E:\data'] })
+      expect(outside.metadata?.suggestions).toContainEqual({ type: 'addDirectories', directories: ['E:\\data'] })
       expect(outside.metadata?.suggestions).not.toContainEqual({ type: 'setMode', mode: 'acceptEdits' })
     }
   })
