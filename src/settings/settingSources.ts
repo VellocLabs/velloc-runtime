@@ -3,13 +3,17 @@
  */
 import { RUNTIME_DIR_NAME } from '../branding/runtimeDir'
 
-/** Settings sources, lowest to highest merge precedence. Only `userSettings` is wired today. */
+/**
+ * Settings sources, lowest to highest merge precedence. The managed layer
+ * (`policySettings`) is last: for a scalar it sets, it wins over every other
+ * file. `flagSettings` is a reserved slot with no file (F-13).
+ */
 export const SETTINGS_LAYERS = [
-  'policySettings',
   'userSettings',
   'projectSettings',
   'localSettings',
   'flagSettings',
+  'policySettings',
 ] as const
 
 export type SettingsLayer = (typeof SETTINGS_LAYERS)[number]

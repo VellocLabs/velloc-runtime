@@ -8,12 +8,23 @@ import {
   type WritableSettingsLayer,
   type SettingsLayer,
 } from '../settings/settingSources'
+import { MERGE_SOURCE_ORDER, mergeSettingsSources } from '../settings/settingsStore'
 
 describe('settingSources', () => {
   it('lists sources lowest to highest precedence', () => {
     expect([...SETTINGS_LAYERS]).toEqual([
-      'policySettings', 'userSettings', 'projectSettings', 'localSettings', 'flagSettings',
+      'userSettings', 'projectSettings', 'localSettings', 'flagSettings', 'policySettings',
     ])
+  })
+
+  it('merges the managed layer last, so its scalars win', () => {
+    expect(MERGE_SOURCE_ORDER.at(-1)).toBe('policySettings')
+    const merged = mergeSettingsSources([
+      { version: 1, permissions: { defaultMode: 'bypassPermissions', allow: ['Read'] } },
+      { version: 1, permissions: { defaultMode: 'default', allow: ['Grep'] } },
+    ] as never)
+    expect(merged.permissions?.defaultMode).toBe('default')
+    expect(merged.permissions?.allow).toEqual(['Read', 'Grep'])
   })
 
   it('editable sources are user/project/local', () => {

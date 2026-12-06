@@ -599,17 +599,17 @@ export async function unsafeModeAckGiven(
 }
 
 // Source hierarchy + merge. Precedence, lowest → highest:
-//   policySettings < userSettings < projectSettings < localSettings < flagSettings
+//   userSettings < projectSettings < localSettings < flagSettings < policySettings
 // policy/flag are skipped; project/local are skipped without `ctx.projectRoot`
 // (the array-concat merge is not idempotent).
 
 /** Precedence order (lowest → highest) the merge folds in. */
 export const MERGE_SOURCE_ORDER: readonly SettingsLayer[] = [
-  'policySettings',
   'userSettings',
   'projectSettings',
   'localSettings',
   'flagSettings',
+  'policySettings',
 ]
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {

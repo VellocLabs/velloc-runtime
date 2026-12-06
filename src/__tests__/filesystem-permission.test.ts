@@ -240,6 +240,16 @@ describe('per-source attribution', () => {
     }
   })
 
+  it('a rule the managed layer also holds is attributed to the managed layer', async () => {
+    const result = await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({
+      denyRuleBook: {
+        userSettings: ['Write(src/**)'],
+        policySettings: ['Write(src/**)'],
+      },
+    }))
+    expect(result.verdictReason).toEqual({ type: 'rule', rule: 'Write(src/**)', source: 'policySettings' })
+  })
+
   it('ruleLists fallback reports source as unknown', async () => {
     const result = await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({
       ruleLists: { allow: [], deny: ['Write(src/**)'], ask: [] },
@@ -665,7 +675,7 @@ describe('path containment with links resolved', () => {
     const { fs, calls } = linkFs({ 'D:/work/proj': 'D:/real/proj' })
     const ctx = base({
       fs,
-      extraWorkspaceRoots: new Map([['D:/extra', {}]]),
+      extraWorkspaceRoots: new Map([['D:/extra', { path: 'D:/extra', source: 'session' }]]),
       ruleLists: { allow: ['Write(D:/nowhere/**)'], deny: ['Write(D:/never/**)'], ask: ['Write(D:/none/**)'] },
     })
     await vetFileWrite('Write', { file_path: 'src/a.ts' }, ctx)
@@ -767,7 +777,7 @@ describe('link escape (safety ask)', () => {
 
   it('granting the folder as named ("Allow this folder") lets the next write through', async () => {
     const { fs } = linkFs({ 'D:/work/proj/link': 'D:/outside' })
-    const ctx = base({ fs, extraWorkspaceRoots: new Map([['D:/work/proj/link', {}]]) })
+    const ctx = base({ fs, extraWorkspaceRoots: new Map([['D:/work/proj/link', { path: 'D:/work/proj/link', source: 'session' }]]) })
     expect((await vetFileWrite('Write', { file_path: 'link/a.ts' }, ctx)).behavior).toBe('allow')
   })
 })

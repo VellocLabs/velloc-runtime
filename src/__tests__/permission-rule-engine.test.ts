@@ -399,7 +399,7 @@ describe('Agent(<subagent_type>) rules', () => {
 
 describe('evaluateRuleGate — multi-source attribution', () => {
   it('attributes a matched rule to its source (highest-precedence first)', () => {
-    // Precedence: userSettings → projectSettings → localSettings → …
+    // Order: policySettings, then userSettings → projectSettings → localSettings → …
     // userSettings is checked first, so it wins when both have the same rule.
     const decision = evaluateRuleGate(writeTool('Bash'), { command: 'git push' }, {
       mode: 'default',
@@ -411,6 +411,18 @@ describe('evaluateRuleGate — multi-source attribution', () => {
     })
     expect(decision.behavior).toBe('deny')
     expect(decision.ruleSource).toBe('userSettings')
+  })
+
+  it('names the managed layer when it also holds the matched rule', () => {
+    const decision = evaluateRuleGate(writeTool('Bash'), { command: 'git push' }, {
+      mode: 'default',
+      ruleLists: { allow: [], deny: ['Bash(git push)'], ask: [] },
+      denyRuleBook: {
+        userSettings: ['Bash(git push)'],
+        policySettings: ['Bash(git push)'],
+      },
+    })
+    expect(decision.ruleSource).toBe('policySettings')
   })
 
   it('allow attribution reports the source', () => {

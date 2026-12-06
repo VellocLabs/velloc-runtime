@@ -98,6 +98,20 @@ describe('applyPermissionUpdate — runtime context transform', () => {
     expect([...(removed.extraWorkspaceRoots?.keys() ?? [])]).toEqual(['/b'])
   })
 
+  it('addDirectories keeps the source of a directory already granted', () => {
+    const seeded = {
+      ...ctx(),
+      extraWorkspaceRoots: new Map([['/m', { path: '/m', source: 'policySettings' }]]),
+    }
+    const added = applyPermissionUpdate(seeded, {
+      type: 'addDirectories',
+      directories: ['/m', '/n'],
+      destination: 'session',
+    })
+    expect(added.extraWorkspaceRoots?.get('/m')).toEqual({ path: '/m', source: 'policySettings' })
+    expect(added.extraWorkspaceRoots?.get('/n')).toEqual({ path: '/n', source: 'session' })
+  })
+
   it('applyRuleEdits folds a sequence left-to-right', () => {
     const updates: RuleEdit[] = [
       { type: 'addRules', behavior: 'allow', rules: ['A'], destination: 'session' },

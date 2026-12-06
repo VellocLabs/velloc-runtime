@@ -154,18 +154,19 @@ function firstMatchingRule(
 }
 
 /**
- * Source precedence for by-source rule maps: the settings files (user → project
- * → local → flag → policy), then cliArg, command, session. The first source with
- * a matching rule wins for attribution. Deny-from-any-source still wins overall
- * (handled by the caller checking deny before allow/ask); this ordering only
- * affects which source is *named* for a matched rule.
+ * Source order for by-source rule maps: the managed layer first, then the
+ * other settings files (user → project → local → flag), then cliArg, command,
+ * session. The first source with a matching rule wins for attribution, so a
+ * rule the managed layer also holds is named as managed. Deny-from-any-source
+ * still wins overall (the caller checks deny before allow/ask); this ordering
+ * only affects which source is *named* for a matched rule.
  */
 const RULE_SOURCE_PRECEDENCE: readonly (keyof RulesByOrigin)[] = [
+  'policySettings',
   'userSettings',
   'projectSettings',
   'localSettings',
   'flagSettings',
-  'policySettings',
   'cliArg',
   'command',
   'session',

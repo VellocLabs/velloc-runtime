@@ -111,7 +111,8 @@ export function applyPermissionUpdate(
       return { ...ctx, mode: update.mode }
     case 'addDirectories': {
       const dirs = new Map(ctx.extraWorkspaceRoots)
-      for (const d of update.directories) if (d) dirs.set(d, { path: d, source: 'session' })
+      // A directory already granted keeps the source that granted it.
+      for (const d of update.directories) if (d && !dirs.has(d)) dirs.set(d, { path: d, source: 'session' })
       return { ...ctx, extraWorkspaceRoots: dirs }
     }
     case 'removeDirectories': {

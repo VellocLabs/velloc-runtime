@@ -6,7 +6,7 @@
  */
 
 import { RUNTIME_DIR_NAME } from '../branding/runtimeDir'
-import type { ToolPermissionResult } from '../toolkit/permissionVerdict'
+import type { ExtraWorkspaceRoot, ToolPermissionResult } from '../toolkit/permissionVerdict'
 import {
   EDIT_TOOL_ID,
   READ_TOOL_ID,
@@ -114,7 +114,8 @@ export type FilePermissionContext = {
   projectRoot?: string
   /** User home dir — root for `~/…` rule patterns. */
   homeDir?: string
-  extraWorkspaceRoots?: Map<string, unknown>
+  /** Extra working directories, each with the source that granted it. */
+  extraWorkspaceRoots?: Map<string, ExtraWorkspaceRoot>
   mode?: string
   ruleLists?: RuleLists
   /** Per-source rule maps, so a decision can name the settings source it came from. */
@@ -179,15 +180,15 @@ function firstMatchingPathRule(
 /**
  * First matching file-path rule across per-source maps, returning the rule
  * string AND the settings source it came from.
- * Sources are checked in precedence order so the most authoritative source is
- * attributed. Returns undefined when no source has a matching rule.
+ * The managed layer is checked first so a rule it also holds is attributed to
+ * it. Returns undefined when no source has a matching rule.
  */
 const RULE_SOURCE_PRECEDENCE: readonly string[] = [
+  'policySettings',
   'userSettings',
   'projectSettings',
   'localSettings',
   'flagSettings',
-  'policySettings',
   'cliArg',
   'command',
   'session',
