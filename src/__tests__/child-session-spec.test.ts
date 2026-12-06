@@ -10,7 +10,9 @@ import {
   type ChildSessionCallerContext,
   type SpawnSessionInput,
 } from '../sessions/childSessionSpec'
-import { modeNotAbove } from '../permissions/sessionModes'
+import { deriveChildMode, parseDeclaredMode } from '../permissions/childMode'
+import type { SessionMode } from '../permissions/sessionModes'
+import { parseAgentMarkdown } from '../agents/agentRegistry'
 
 // The checks a child-session request passes before anything is created
 // (F-36): every refusal names its field, and the normalized request carries
@@ -196,14 +198,50 @@ describe('checkChildSessionRequest — the gate', () => {
     expect(unknownParent.ok && unknownParent.request.permissionMode).toBe('default')
   })
 
-  it('every mode that asks ranks equal; only bypass ranks above them', () => {
-    const asking = ['plan', 'default', 'dontAsk', 'acceptEdits'] as const
-    for (const child of asking) {
-      for (const parent of asking) expect(modeNotAbove(child, parent), `${child} under ${parent}`).toBe(true)
-      expect(modeNotAbove('bypassPermissions', child), `bypass under ${child}`).toBe(false)
-      expect(modeNotAbove(child, 'bypassPermissions')).toBe(true)
+  it('derives a sub-agent mode from the parent mode and the declared mode (the full table)', () => {
+    const modes: SessionMode[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk', 'auto', 'bubble']
+    const declarations: (SessionMode | undefined)[] = [undefined, 'default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk']
+    const expected = (parent: SessionMode, declared: SessionMode | undefined): SessionMode => {
+      if (declared === undefined) return parent
+      switch (parent) {
+        case 'bypassPermissions':
+        case 'acceptEdits':
+          return parent
+        case 'plan':
+          return 'plan'
+        case 'default':
+        case 'dontAsk':
+          return declared === 'bypassPermissions' ? parent : declared
+        default:
+          return parent
+      }
     }
-    expect(modeNotAbove('bypassPermissions', 'bypassPermissions')).toBe(true)
+    for (const parent of modes) {
+      for (const declared of declarations) {
+        expect(deriveChildMode(parent, declared), `${String(declared)} under ${parent}`).toBe(expected(parent, declared))
+      }
+    }
+    // The measured cases, spelled out.
+    expect(deriveChildMode('default', 'acceptEdits')).toBe('acceptEdits')
+    expect(deriveChildMode('dontAsk', 'acceptEdits')).toBe('acceptEdits')
+    expect(deriveChildMode('acceptEdits', 'default')).toBe('acceptEdits')
+    expect(deriveChildMode('acceptEdits', undefined)).toBe('acceptEdits')
+    expect(deriveChildMode('default', 'bypassPermissions')).toBe('default')
+    expect(deriveChildMode('plan', 'acceptEdits')).toBe('plan')
+    expect(deriveChildMode('bypassPermissions', 'default')).toBe('bypassPermissions')
+  })
+
+  it('reads a declared mode from an agent definition; unknown or non-text values declare none', () => {
+    const agent = (header: string[]) =>
+      parseAgentMarkdown({ fallbackName: 'writer', rawContent: ['---', 'name: writer', ...header, '---', 'Write things.', ''].join('\n'), source: 'project' })
+    expect(agent(['permissionMode: acceptEdits'])?.permissionMode).toBe('acceptEdits')
+    expect(agent(['permissionMode: "plan"'])?.permissionMode).toBe('plan')
+    expect(agent(['permissionMode: root'])).not.toHaveProperty('permissionMode')
+    expect(agent([])).not.toHaveProperty('permissionMode')
+    expect(parseDeclaredMode(' dontAsk ')).toBe('dontAsk')
+    expect(parseDeclaredMode('auto')).toBeUndefined()
+    expect(parseDeclaredMode(7)).toBeUndefined()
+    expect(parseDeclaredMode(undefined)).toBeUndefined()
   })
 
   it('refuses a branch or base that a shell could read as a command, with the field named', () => {

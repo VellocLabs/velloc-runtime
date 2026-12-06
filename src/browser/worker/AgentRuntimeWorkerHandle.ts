@@ -40,6 +40,8 @@ export interface AgentRuntimeWorkerHandle {
     payload: AgentRuntimeWorkerInitPayload,
   ): Promise<AgentRuntimeInitResult>
   getSnapshot(): AgentRuntimeWorkerSnapshot
+  /** The snapshot's `currentPermissionMode` without building the snapshot. */
+  getPermissionMode?(): string | undefined
   applyDiagnosticGates?(payload: AgentRuntimeWorkerInitPayload): void
   /** Follow the published trace gates for the gates the last init left unstated. */
   refreshDiagnosticGates?(): void

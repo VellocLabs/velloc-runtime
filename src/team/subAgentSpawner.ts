@@ -5,6 +5,7 @@
  */
 
 import type { Message } from '../runtime/RuntimeTypes'
+import type { SettingsModeId } from '../permissions/sessionModes'
 
 export type SubAgentSpawnParams = {
   /** The session that launched the sub-agent — the delivery target for its
@@ -43,6 +44,9 @@ export type SubAgentSpawnParams = {
   /** The agent's tool denylist (`agent.disallowedTools`) — drop these. Applied
    *  worker-side after the dynamic tool set is built (read-only Explore/Plan). */
   disallowTools?: string[]
+  /** The permission mode the agent's definition declares; the child derives
+   *  its mode from it and the parent's current mode (`deriveChildMode`). */
+  declaredMode?: SettingsModeId
   /** Worktree-isolation projectRoot override (`isolation:'worktree'`) — the
    *  storage/memory anchor. Set to the canonical REPO ROOT (not the worktree),
    *  so the sub-agent's transcript/memory co-locate with the real project and no

@@ -2,7 +2,7 @@
  * Agent-definition registry: named subagents from plugins, user
  * (`~/.velloc/agents`, `~/.claude/agents`) and project (`<cwd>/.velloc/agents`)
  * dirs. An agent is a markdown file (frontmatter `name`, `description`, `tools`,
- * `model`; the body is its system prompt). Plugin agents register as
+ * `model`, `permissionMode`; the body is its system prompt). Plugin agents register as
  * `<pluginName>:<ns…>:<name>`; user/project agents stay bare.
  */
 
@@ -11,6 +11,8 @@ import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import { processFs, type RuntimeFs } from '../utils/fs/runtimeFs'
 import { visitMarkdownFiles } from '../pluginHost/markdownTree'
 import { RUNTIME_DIR_NAME } from '../branding/runtimeDir'
+import { parseDeclaredMode } from '../permissions/childMode'
+import type { SettingsModeId } from '../permissions/sessionModes'
 import {
   basenameRuntimePath,
   extnameRuntimePath,
@@ -39,6 +41,9 @@ export type AgentDefinitionFull = AgentProfile & {
   disallowedTools?: string[]
   /** Model override for the fork; defaults to the parent's model. */
   model?: string
+  /** The permission mode the agent declares; how far it takes effect depends
+   *  on the parent's mode (`deriveChildMode`). Absent: the parent's mode. */
+  permissionMode?: SettingsModeId
   source: AgentSource
   pluginName?: string
 }
@@ -113,6 +118,7 @@ export function parseAgentMarkdown(params: {
   const tools = parseStringList(frontmatter.tools)
   const disallowedTools = parseStringList(frontmatter.disallowedTools)
   const model = (frontmatter.model ?? '').trim() || undefined
+  const permissionMode = parseDeclaredMode(frontmatter.permissionMode)
 
   const definition: AgentDefinitionFull = {
     name,
@@ -123,6 +129,7 @@ export function parseAgentMarkdown(params: {
   if (tools.length > 0) definition.tools = tools
   if (disallowedTools.length > 0) definition.disallowedTools = disallowedTools
   if (model) definition.model = model
+  if (permissionMode) definition.permissionMode = permissionMode
   if (params.pluginName) definition.pluginName = params.pluginName
   return definition
 }

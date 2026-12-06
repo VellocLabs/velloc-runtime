@@ -1609,7 +1609,11 @@ export class SharedWorkerSessionManager {
     const getParentModelSelection = (sessionId: string): BrowserLlmSelection | null =>
       this.sessions.get(sessionId)?.worker.getSnapshot().currentSelection ?? null
     const getParentPermissionMode = (sessionId: string): SessionMode | null => {
-      const mode = this.sessions.get(sessionId)?.worker.getSnapshot().currentPermissionMode
+      const worker = this.sessions.get(sessionId)?.worker
+      if (!worker) return null
+      const mode = worker.getPermissionMode
+        ? worker.getPermissionMode()
+        : worker.getSnapshot().currentPermissionMode
       return mode ? coerceSessionMode(mode) : null
     }
     setParentSelectionGetter(getParentModelSelection)

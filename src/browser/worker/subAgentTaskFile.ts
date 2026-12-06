@@ -1,5 +1,6 @@
 import type { FinishedSubAgentRecord, SubAgentRunState } from './taskTypes'
 import { routedViaOfRow, type RoutedVia } from '../../models/drivers/providerRouter'
+import { parseDeclaredMode } from '../../permissions/childMode'
 
 /**
  * A background sub-agent's on-disk task record (`<projectDir>/<parent>/subagents/<subagent-…>/task.json`),
@@ -38,6 +39,7 @@ export type SubAgentTaskFile = {
   servedBy?: RoutedVia
   allowTools?: string[]
   disallowTools?: string[]
+  declaredMode?: string
   /** The reason a hook took the run's report with, when one did. */
   reportConsumed?: string
   projectRoot?: string
@@ -72,6 +74,7 @@ export function taskFileFromRunState(state: SubAgentRunState): SubAgentTaskFile 
     servedBy: state.servedBy,
     allowTools: state.allowTools,
     disallowTools: state.disallowTools,
+    declaredMode: state.declaredMode,
     projectRoot: state.projectRoot,
     routineOriginId: state.routineOriginId,
   })
@@ -103,6 +106,7 @@ export function taskFileFromFinishedRecord(
     servedBy: record.servedBy,
     allowTools: record.allowTools,
     disallowTools: record.disallowTools,
+    declaredMode: record.declaredMode,
     projectRoot: record.projectRoot,
     routineOriginId: record.routineOriginId,
     reportConsumed: record.reportConsumed,
@@ -169,6 +173,7 @@ export function finishedRecordFromTaskFile(
     servedBy: routedViaOfRow({ routedVia: file.servedBy }),
     allowTools: file.allowTools,
     disallowTools: file.disallowTools,
+    declaredMode: parseDeclaredMode(file.declaredMode),
     projectRoot: file.projectRoot,
     routineOriginId: file.routineOriginId,
     reportConsumed: typeof file.reportConsumed === 'string' ? file.reportConsumed : undefined,

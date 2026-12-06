@@ -12,6 +12,7 @@ import type { NexusTaskRunStats, NexusTaskTranscriptEntry } from '../bridge/prot
 import type { HeadlessRunResult } from '../../routines/HeadlessRunner'
 import type { TurnFullDiff } from '../../utils/turnDiffs'
 import type { RoutedVia } from '../../models/drivers/providerRouter'
+import type { SettingsModeId } from '../../permissions/sessionModes'
 import type {
   BackgroundShellRunState,
   FinishedBackgroundShellRecord,
@@ -71,6 +72,8 @@ export type SubAgentRunState = {
   servedBy?: RoutedVia
   allowTools?: string[]
   disallowTools?: string[]
+  /** The mode the agent's definition declared; a resume derives from it again. */
+  declaredMode?: SettingsModeId
   projectRoot?: string
   /** Routine this run's work originates from, inherited from the spawning
    *  context. Retained (like the resume params above) so `AgentResume` can
@@ -217,6 +220,8 @@ export type FinishedSubAgentRecord = {
   servedBy?: RoutedVia
   allowTools?: string[]
   disallowTools?: string[]
+  /** The mode the agent's definition declared; a resume derives from it again. */
+  declaredMode?: SettingsModeId
   projectRoot?: string
   /** Routine origin of the finished run (see SubAgentRunState) — `AgentResume`
    *  re-stamps it so a resumed routine-originated sub-agent stays guarded. */

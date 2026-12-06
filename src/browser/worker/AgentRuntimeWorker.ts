@@ -1076,6 +1076,13 @@ export class AgentRuntimeWorker {
     this.scopePermissions.applySharedRuleEdits(edits)
   }
 
+  getPermissionMode(): string | undefined {
+    const runtime = this.runtime
+    return runtime
+      ? runtime.engine.getCurrentPermissionMode?.()
+      : this.provisionalBoot?.snapshot?.display?.permissionMode
+  }
+
   /**
    * The process-global singletons THIS worker's runtime installed (fs, conversation store, sidechain
    * store), snapshotted by the Manager on `worker.ready`. Undefined before build and after dispose.

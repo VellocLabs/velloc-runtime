@@ -111,6 +111,12 @@ export type AgentRuntimeWorkerInitPayload = {
   subAgentAllowTools?: string[]
   subAgentDisallowTools?: string[]
   /**
+   * The mode a background sub-agent's definition declares. With
+   * `modParentSessionId` it gives the mode the sub-agent's permission checks
+   * read: derived from the parent's current mode at each read (F-13).
+   */
+  subAgentDeclaredMode?: string
+  /**
    * True when this runtime hosts a background SUB-AGENT (set only by
    * `SharedWorkerSessionManager.spawnSubAgentSession`). Gates the plan-tool
    * strip (`CHILD_AGENT_DENYLIST`) in `createBrowserRuntime`: subagents

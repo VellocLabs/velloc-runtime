@@ -9,6 +9,8 @@ import type { ChildReport, ChildStartState } from '../sessions/sessionLineage'
 import type { ChildSessionRequest } from '../sessions/childSessionSpec'
 import type { BrowserLlmSelection } from '../browser/bridge/protocol/nexus_llm'
 import type { SessionMode } from '../permissions/sessionModes'
+import { derivedModeReader, sessionStateReader } from '../permissions/childMode'
+import { getParentPermissionMode, setParentPermissionModeGetter } from '../sessions/childSessionSpawner'
 
 // The runtime's half of starting a child session (F-36): the record exists
 // before the worker, a failed start stays on record with its reason, a
@@ -718,5 +720,83 @@ describe('ChildSessionCoordinator — a fork', () => {
     })
     expect(outcome).toEqual({ ok: false, reason: expect.stringMatching(/fork failed: source has no transcript/) })
     expect(fake.startStates).toEqual([])
+  })
+})
+
+describe('a sub-agent reads its mode from the parent live mode', () => {
+  type State = { permissionRules: { mode: string; allow: string[] }; other: number }
+  const stateIn = (mode: string): State => ({ permissionRules: { mode, allow: ['Read'] }, other: 1 })
+
+  it('follows the parent switching to plan mid-run, and back', () => {
+    const parents = new Map<string, SessionMode>([['p', 'default']])
+    setParentPermissionModeGetter(id => parents.get(id) ?? null)
+    try {
+      const state = stateIn('default')
+      const read = derivedModeReader(() => state, () => getParentPermissionMode('p'), 'acceptEdits')
+      expect(read().permissionRules.mode).toBe('acceptEdits')
+      parents.set('p', 'plan')
+      expect(read().permissionRules.mode).toBe('plan')
+      parents.set('p', 'default')
+      expect(read().permissionRules.mode).toBe('acceptEdits')
+      parents.set('p', 'bypassPermissions')
+      expect(read().permissionRules.mode).toBe('bypassPermissions')
+      // Everything but the mode is the child's own.
+      expect(read().permissionRules.allow).toEqual(['Read'])
+      expect(read().other).toBe(1)
+    } finally {
+      setParentPermissionModeGetter(null)
+    }
+  })
+
+  it('a declared bypass never takes effect under a parent not in bypass', () => {
+    let parent: SessionMode = 'default'
+    const read = derivedModeReader(() => stateIn('bypassPermissions'), () => parent, 'bypassPermissions')
+    expect(read().permissionRules.mode).toBe('default')
+    parent = 'dontAsk'
+    expect(read().permissionRules.mode).toBe('dontAsk')
+  })
+
+  it('keeps the same state object while neither the state nor the derived mode changes', () => {
+    let state = stateIn('default')
+    let parent: SessionMode = 'acceptEdits'
+    const read = derivedModeReader(() => state, () => parent, undefined)
+    const first = read()
+    expect(first).not.toBe(state)
+    expect(read()).toBe(first)
+    parent = 'default'
+    expect(read()).toBe(state)
+    state = stateIn('plan')
+    expect(read().permissionRules.mode).toBe('default')
+  })
+
+  it('with no live parent, derives from the child own saved mode', () => {
+    const read = derivedModeReader(() => stateIn('plan'), () => null, 'acceptEdits')
+    expect(read().permissionRules.mode).toBe('plan')
+    const readDefault = derivedModeReader(() => stateIn('default'), () => null, 'acceptEdits')
+    expect(readDefault().permissionRules.mode).toBe('acceptEdits')
+  })
+})
+
+describe('the state reader a runtime installs', () => {
+  type State = { permissionRules: { mode: string } }
+  const state: State = { permissionRules: { mode: 'default' } }
+  const readState = () => state
+
+  it('derives for a background sub-agent with a parent, from the init options', () => {
+    const asked: string[] = []
+    const read = sessionStateReader(
+      { isSubAgent: true, modParentSessionId: 'p', subAgentDeclaredMode: 'acceptEdits' },
+      readState,
+      id => { asked.push(id); return 'default' },
+    )
+    expect(read().permissionRules.mode).toBe('acceptEdits')
+    expect(asked).toEqual(['p'])
+  })
+
+  it('reads the state as it is for a main session, a teammate, or a sub-agent with no parent', () => {
+    const never = () => { throw new Error('no parent read expected') }
+    expect(sessionStateReader({}, readState, never)).toBe(readState)
+    expect(sessionStateReader({ modParentSessionId: 'p', subAgentDeclaredMode: 'acceptEdits' }, readState, never)).toBe(readState)
+    expect(sessionStateReader({ isSubAgent: true }, readState, never)).toBe(readState)
   })
 })

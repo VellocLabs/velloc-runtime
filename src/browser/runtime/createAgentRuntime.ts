@@ -86,6 +86,8 @@ import {
   templateWantsWorkspaceDiffTool,
 } from '../../prompting/templateRegistry'
 import { SessionSnapshotStore } from '../../sessions/fileSnapshots/snapshotStore'
+import { getParentPermissionMode } from '../../sessions/childSessionSpawner'
+import { sessionStateReader, type ChildModeOptions } from '../../permissions/childMode'
 import { FileSnapshotRecorder } from '../../sessions/fileSnapshots/snapshotRecorder'
 import { WorkspaceDiffTool } from '../../toolkit/builtin/workspaceDiff'
 import { isPluginTemplateId } from '../../mods/ui/uiManifest'
@@ -1025,6 +1027,14 @@ export async function createBrowserRuntime(
     appState = { ...appState, activeSkills: [AGENT_TEAMS_SKILL_NAME] }
   }
 
+  // A background sub-agent's permission checks read its mode derived from its
+  // parent's current mode and its definition's declared mode (F-13).
+  const readSessionState = sessionStateReader(
+    resolvedOptions as ChildModeOptions,
+    () => appState,
+    getParentPermissionMode,
+  )
+
   const sessionAgents = withBuiltInAgents(resolvedOptions.agents ?? localAgents)
   reportUnresolvedAgents(sessionAgents)
   const coreState = {
@@ -1076,7 +1086,7 @@ export async function createBrowserRuntime(
     tools,
     readFileCache,
     initialMessages,
-    getAppState: () => appState,
+    getAppState: readSessionState,
     setAppState: (updater: (prev: typeof appState) => typeof appState) => {
       appState = updater(appState)
       for (const watcher of [...appStateWatchers]) {

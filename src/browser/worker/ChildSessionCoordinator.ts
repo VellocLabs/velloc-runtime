@@ -35,7 +35,8 @@ import type {
 } from '../../sessions/childSessionSpawner'
 import { deriveChildInitPayload, type ParentSessionBinding } from './childInitPayload'
 import type { installSessionTracer } from '../../utils/sessionTrace'
-import { modeNotAbove, type SessionMode } from '../../permissions/sessionModes'
+import { bypassRefused } from '../../permissions/childMode'
+import type { SessionMode } from '../../permissions/sessionModes'
 import { relativeRuntimePath } from '../../utils/runtimePaths'
 
 type SessionTracer = ReturnType<typeof installSessionTracer>
@@ -133,7 +134,7 @@ export class ChildSessionCoordinator {
         throw new Error('this session has no resolved permission mode to start a child with.')
       }
       const mode = request.permissionModeRequested === false ? liveMode : request.permissionMode
-      if (!modeNotAbove(mode, liveMode)) {
+      if (bypassRefused(liveMode, mode)) {
         throw new Error('the child permission mode ranks above the parent current mode; retry with the current permission ceiling.')
       }
       return mode

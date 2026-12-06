@@ -400,6 +400,7 @@ export class SubAgentCoordinator {
       modelThinkingTier,
       allowTools,
       disallowTools,
+      declaredMode,
       projectRoot,
       cwd,
       onCleanup,
@@ -493,6 +494,7 @@ export class SubAgentCoordinator {
       modParentSessionId: spawnerSessionId,
       ...(allowTools ? { subAgentAllowTools: allowTools } : {}),
       ...(disallowTools ? { subAgentDisallowTools: disallowTools } : {}),
+      ...(declaredMode ? { subAgentDeclaredMode: declaredMode } : {}),
       // Background FORK: seed the parent's conversation as the worker's initial
       // messages and keep the parent's exact tool pool, so the fork continues
       // the parent's context with a cache-compatible prefix (it boots from the
@@ -546,6 +548,7 @@ export class SubAgentCoordinator {
       effort,
       allowTools,
       disallowTools,
+      declaredMode,
       // The bound root (worktree repo root, else the parent's), so a resume
       // re-anchors on the same project even once the parent is gone.
       projectRoot: boundProjectRoot,
@@ -596,6 +599,7 @@ export class SubAgentCoordinator {
       ...(rec.agentType ? { subAgentType: rec.agentType } : {}),
       ...(rec.allowTools ? { subAgentAllowTools: rec.allowTools } : {}),
       ...(rec.disallowTools ? { subAgentDisallowTools: rec.disallowTools } : {}),
+      ...(rec.declaredMode ? { subAgentDeclaredMode: rec.declaredMode } : {}),
       ...(parent
         ? { projectRoot: boundProjectRoot, templateType: parent.templateType }
         : boundProjectRoot
@@ -639,6 +643,7 @@ export class SubAgentCoordinator {
       ...(rec.servedBy ? { servedBy: rec.servedBy } : {}),
       allowTools: rec.allowTools,
       disallowTools: rec.disallowTools,
+      declaredMode: rec.declaredMode,
       projectRoot: boundProjectRoot,
       // Keep the provenance on the live state too, so a SECOND resume (which
       // reads the record written when this one finishes) still carries it.
@@ -964,6 +969,7 @@ export class SubAgentCoordinator {
       ...(state.servedBy ? { servedBy: state.servedBy } : {}),
       allowTools: state.allowTools,
       disallowTools: state.disallowTools,
+      declaredMode: state.declaredMode,
       projectRoot: state.projectRoot,
       routineOriginId: state.routineOriginId,
       ...(state.workDir ? { workDir: state.workDir } : {}),
@@ -1077,6 +1083,7 @@ export class SubAgentCoordinator {
       ...(run.servedBy ? { servedBy: run.servedBy } : {}),
       allowTools: run.allowTools,
       disallowTools: run.disallowTools,
+      declaredMode: run.declaredMode,
       projectRoot: run.projectRoot,
       routineOriginId: run.routineOriginId,
       ...(run.workDir ? { workDir: run.workDir } : {}),

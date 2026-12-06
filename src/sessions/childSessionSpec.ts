@@ -5,7 +5,8 @@
  * is not well-formed in every field is refused with the field named. (F-36)
  */
 
-import { coerceSessionMode, modeNotAbove, type SessionMode } from '../permissions/sessionModes'
+import { bypassRefused } from '../permissions/childMode'
+import { coerceSessionMode, type SessionMode } from '../permissions/sessionModes'
 import { sessionLinkMarkdown } from './sessionLink'
 
 export const SPAWN_SESSION_TOOL_NAME = 'SpawnSession'
@@ -226,7 +227,7 @@ export function checkChildSessionRequest(
       return { ok: false, reason: `permissionMode ${JSON.stringify(requestedMode)} is not a permission mode.` }
     }
     permissionMode = requestedMode as SessionMode
-    if (!modeNotAbove(permissionMode, parentMode)) {
+    if (bypassRefused(parentMode, permissionMode)) {
       return {
         ok: false,
         reason: `permissionMode "${permissionMode}" ranks above this session's "${parentMode}"; only a session in bypassPermissions may start a child in it.`,

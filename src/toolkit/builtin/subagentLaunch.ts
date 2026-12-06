@@ -27,6 +27,8 @@ import {
   getContextSidechainStore,
 } from '../../utils/sidechainTranscripts'
 import { mainRepoRoot } from '../../utils/gitInfo'
+import { parseDeclaredMode } from '../../permissions/childMode'
+import type { SettingsModeId } from '../../permissions/sessionModes'
 import { fsForContext } from '../../utils/fs/runtimeFs'
 import {
   getBalancedModel,
@@ -587,6 +589,7 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
     let modelThinkingTier: string | undefined
     let allowTools: string[] | undefined
     let disallowTools: string[] | undefined
+    let declaredMode: SettingsModeId | undefined
     let forkSeedMessages: Message[] | undefined
     let forkExactTools: boolean | undefined
     let forkNotOffered: string[] | undefined
@@ -602,6 +605,7 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
       }
       allowTools = agent.tools
       disallowTools = agent.disallowedTools
+      declaredMode = parseDeclaredMode(agent.permissionMode)
     // Fork: seed the new session with the parent's conversation and tools.
     } else {
       const { recallForkPrefix } = await import('../../agents/forkedRun')
@@ -674,6 +678,7 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
       modelThinkingTier,
       allowTools,
       disallowTools,
+      declaredMode,
       projectRoot: projectRootOverride,
       cwd: cwdOverride,
       onCleanup,

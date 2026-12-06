@@ -106,6 +106,17 @@ describe('subAgentTaskFile round-trips', () => {
     expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(bad)!, 9999)).not.toHaveProperty('reportConsumed')
   })
 
+  it('keeps the declared permission mode across a restart, and drops an unknown one', () => {
+    const json = JSON.stringify(taskFileFromFinishedRecord({ ...FINISHED, declaredMode: 'acceptEdits' }))
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(json)!, 9999).declaredMode).toBe('acceptEdits')
+    const running = JSON.stringify(taskFileFromRunState({ ...RUN_STATE, declaredMode: 'plan' }))
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(running)!, 9999).declaredMode).toBe('plan')
+    const bad = JSON.stringify({ ...taskFileFromFinishedRecord(FINISHED), declaredMode: 'root' })
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(bad)!, 9999).declaredMode).toBeUndefined()
+    const notText = JSON.stringify({ ...taskFileFromFinishedRecord(FINISHED), declaredMode: 7 })
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(notText)!, 9999).declaredMode).toBeUndefined()
+  })
+
   it('rejects malformed files', () => {
     expect(parseSubAgentTaskFile('not json')).toBeNull()
     expect(parseSubAgentTaskFile('{}')).toBeNull()

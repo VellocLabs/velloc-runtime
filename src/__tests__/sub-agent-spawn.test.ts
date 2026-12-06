@@ -2423,8 +2423,10 @@ describe('SharedWorkerSessionManager — background sub-agent delivery', () => {
       model: 'custom-model',
       allowTools: ['Read', 'Grep'],
       disallowTools: ['Write'],
+      declaredMode: 'acceptEdits',
       projectRoot: '/wt',
     })!
+    expect(inits[0]?.subAgentDeclaredMode).toBe('acceptEdits')
     emits[0]!({
       type: 'worker.completed',
       payload: {},
@@ -2441,6 +2443,7 @@ describe('SharedWorkerSessionManager — background sub-agent delivery', () => {
     expect(resumed.userSpecifiedModel).toBe('custom-model')
     expect(resumed.subAgentAllowTools).toEqual(['Read', 'Grep'])
     expect(resumed.subAgentDisallowTools).toEqual(['Write'])
+    expect(resumed.subAgentDeclaredMode).toBe('acceptEdits')
     expect(resumed.projectRoot).toBe('/wt')
     // No routine in play → the provenance field stays clear.
     expect(resumed.routineOriginId).toBeUndefined()
