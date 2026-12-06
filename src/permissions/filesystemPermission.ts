@@ -5,6 +5,7 @@
  * tools are gated host-side by SafeCommandPolicy, not here.
  */
 
+import { RUNTIME_DIR_NAME } from '../branding/runtimeDir'
 import type { ToolPermissionResult } from '../toolkit/permissionVerdict'
 import {
   EDIT_TOOL_ID,
@@ -32,8 +33,16 @@ import {
   type ResolutionMemo,
   type RootForms,
 } from './pathContainment'
+import {
+  hasSuspiciousShape,
+  hostIsWindowsLike,
+  isNetworkPath,
+  isNetworkPathOutside,
+  sensitivePathVerdict,
+} from './sensitivePaths'
 
 const NOTEBOOK_TOOL_ID = 'NotebookEdit'
+const RUNTIME_DIR = RUNTIME_DIR_NAME.toLowerCase()
 
 /** Tools that READ a file path (Read, Glob, Grep). */
 const READ_TOOL_NAMES: ReadonlySet<string> = new Set([
@@ -296,7 +305,7 @@ function isTaskWorkspacePath(filePath: string, ctx: FilePermissionContext): bool
 function isVellocInternalState(filePath: string, ctx: FilePermissionContext): boolean {
   const resolved = resolveRuntimePath(ctx.cwd, filePath)
   const segments = resolved.split(/[/\\]+/).filter(Boolean).map(s => s.toLowerCase())
-  const idx = segments.indexOf('.velloc')
+  const idx = segments.indexOf(RUNTIME_DIR)
   if (idx === -1) return false
   const next = segments[idx + 1] ?? ''
   return new Set(['plans', 'memory', 'sessions', 'worktrees', 'projects', 'shared-workspace']).has(next)
@@ -312,7 +321,7 @@ function isVellocInternalState(filePath: string, ctx: FilePermissionContext): bo
 function isVellocInternalStateForWrite(filePath: string, ctx: FilePermissionContext): boolean {
   const resolved = resolveRuntimePath(ctx.cwd, filePath)
   const segments = resolved.split(/[/\\]+/).filter(Boolean).map(s => s.toLowerCase())
-  const idx = segments.indexOf('.velloc')
+  const idx = segments.indexOf(RUNTIME_DIR)
   if (idx === -1) return false
   return isWorkingStateSegment(segments[idx + 1] ?? '', resolved, ctx)
 }
@@ -542,21 +551,36 @@ export function isInternalWritePath(filePath: string, ctx: FilePermissionContext
 }
 
 /**
- * Check write safety against ANY of the given path representations. Returns the
- * first safety reason found (a hit on any representation wins), then the
- * workspace boundary.
+ * Check write safety against ANY of the given path representations: a network
+ * path outside the working directories first, then the first protected-name
+ * or shape reason on any representation, then the workspace boundary.
  */
 function checkWriteSafetyAnyPath(
-  toolName: string,
+  namedPath: string,
   forms: PathForms,
   paths: string[],
   ctx: FilePermissionContext,
 ): 'sensitive-path' | 'outside-workspace' | 'suspicious-path' | null {
+  if (reachesNetworkOutsideRoots(namedPath, forms, ctx)) return 'suspicious-path'
   for (const p of paths) {
-    const reason = checkWriteSafety(toolName, p, ctx)
+    const reason = checkWriteSafety(p, ctx)
     if (reason) return reason
   }
   return isOutsideBoundProject(forms, ctx) ? 'outside-workspace' : null
+}
+
+/**
+ * Security: whether a write lands on a network path that is not inside a
+ * working directory, judged on the path as named, its absolute form against
+ * the literal roots and its resolved form against the resolved roots (a link
+ * can lead to a share; a workspace on a mapped drive resolves to its share).
+ */
+function reachesNetworkOutsideRoots(namedPath: string, forms: PathForms, ctx: FilePermissionContext): boolean {
+  const roots = workingRootForms(ctx)
+  const under = (path: string, root: string) => liesUnderRoot(path, root, ctx.cwd)
+  const named = isNetworkPath(namedPath) ? namedPath : forms.lexical
+  if (isNetworkPathOutside(named, roots.literal, under)) return true
+  return forms.kind === 'resolved' && isNetworkPathOutside(forms.resolved, roots.resolved, under)
 }
 
 // ---------------------------------------------------------------------------
@@ -656,13 +680,13 @@ export async function vetFileWrite(
     return { behavior: 'allow' }
   }
 
-  // 1.7. Safety checks (dangerous files/dirs, suspicious Windows patterns).
+  // 1.7. Safety checks (protected files/dirs, suspicious patterns, network paths).
   // MUST come before ask rules and acceptEdits: no mode or rule may skip a
   // safety prompt. A safety hit on ANY representation wins.
   // classifierApprovable: sensitive-file paths (.git/.velloc/shell
   // configs) are `true` — a future auto-mode classifier MAY approve them;
   // suspicious Windows patterns are `false` — always a hard prompt.
-  const safetyReason = checkWriteSafetyAnyPath(toolName, forms, pathsToCheck, ctx)
+  const safetyReason = checkWriteSafetyAnyPath(filePath, forms, pathsToCheck, ctx)
   if ((!safetyReason || safetyReason === 'outside-workspace') && forms.kind === 'resolved' && escapesThroughLink(forms, ctx)) {
     const fileIsLink = await lastSegmentIsLink(forms, ctx.fs, memo)
     return {
@@ -739,7 +763,7 @@ export async function vetFileWrite(
 // ---------------------------------------------------------------------------
 
 /**
- * Contract: read pipeline, in order: UNC or suspicious Windows path → ask;
+ * Contract: read pipeline, in order: network or suspicious path → ask;
  * deny rule → deny; ask rule → ask; write allow, working dir, internal path,
  * read allow → allow; else allow (reads are not gated).
  */
@@ -760,8 +784,8 @@ export async function vetFileRead(
     cwd: ctx.cwd,
   }
 
-  // 1. UNC path defense-in-depth.
-  if (filePath.startsWith('\\\\') || filePath.startsWith('//')) {
+  // 1. Network path.
+  if (isNetworkPath(filePath)) {
     return {
       behavior: 'ask',
       message: `Permission required to read ${filePath} (UNC path).`,
@@ -770,7 +794,7 @@ export async function vetFileRead(
   }
 
   // 2. Suspicious Windows path patterns.
-  if (hasSuspiciousReadPattern(filePath)) {
+  if (hasSuspiciousShape(filePath, hostIsWindowsLike())) {
     return {
       behavior: 'ask',
       message: `Permission required to read ${filePath} (suspicious path pattern).`,
@@ -843,52 +867,20 @@ export async function vetFileRead(
 // ---------------------------------------------------------------------------
 
 /**
- * Write-safety check — delegates to the existing `checkFilePathSafety` logic
- * (dangerous files/dirs, suspicious Windows patterns; the workspace boundary is `isOutsideBoundProject`).
- * Inlined here to avoid a circular import; mirrors the same checks.
+ * Write-safety verdict for one representation of the target: the protected
+ * names and suspicious shapes of `sensitivePaths.ts`, with this pipeline's
+ * runtime-directory carve-out (5-6-6). The workspace boundary is
+ * `isOutsideBoundProject`.
  */
 function checkWriteSafety(
-  toolName: string,
   filePath: string,
   ctx: FilePermissionContext,
 ): 'sensitive-path' | 'suspicious-path' | null {
-  const resolved = resolveRuntimePath(ctx.cwd, filePath)
-
-  // Suspicious Windows patterns.
-  if (hasSuspiciousReadPattern(filePath) || hasSuspiciousReadPattern(resolved)) {
-    return 'suspicious-path'
-  }
-
-  // Dangerous directories (case-insensitive).
-  const segments = resolved.split(/[/\\]+/).filter(Boolean)
-  const DANGEROUS_DIRS = ['.git', '.vscode', '.idea', '.claude', '.velloc']
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i].toLowerCase()
-    if (!DANGEROUS_DIRS.includes(seg)) continue
-    if (seg === '.velloc') {
-      const next = (segments[i + 1] ?? '').toLowerCase()
-      if (next === 'shared-workspace' || isWorkingStateSegment(next, resolved, ctx)) continue
-    }
-    return 'sensitive-path'
-  }
-
-  // Dangerous files (basename).
-  const DANGEROUS_FILES = [
-    '.gitconfig', '.gitmodules', '.bashrc', '.bash_profile',
-    '.zshrc', '.zprofile', '.profile', '.ripgreprc', '.mcp.json', '.claude.json',
-  ]
-  const basename = (segments[segments.length - 1] ?? '').toLowerCase()
-  if (DANGEROUS_FILES.includes(basename)) return 'sensitive-path'
-
-  // Settings files under .velloc.
-  if (
-    (basename === 'settings.json' || basename === 'settings.local.json') &&
-    segments.some(s => s.toLowerCase() === '.velloc')
-  ) {
-    return 'sensitive-path'
-  }
-
-  return null
+  return sensitivePathVerdict(filePath, resolveRuntimePath(ctx.cwd, filePath), {
+    windowsHost: hostIsWindowsLike(),
+    isOpenRuntimeChild: (next, resolved) =>
+      next === 'shared-workspace' || isWorkingStateSegment(next, resolved, ctx),
+  })
 }
 
 /**
@@ -917,28 +909,6 @@ function isOutsideBoundProject(forms: PathForms, ctx: FilePermissionContext): bo
     !ctx.projectRoot.split(/[/\\]+/).filter(Boolean).includes('shared-workspace') &&
     !isInWorkingDir(forms.lexical, ctx, forms)
   )
-}
-
-/** Whether the host interprets Windows path syntax (same UA test as
- *  filesystemSafety.ts, inlined for the same circular-import reason). */
-function isWindowsLikePlatform(): boolean {
-  const ua = typeof navigator !== 'undefined' ? navigator.userAgent ?? '' : ''
-  return /Windows|Win32|Win64|WOW64|WSL/i.test(ua)
-}
-
-/** Suspicious Windows path patterns (subset relevant to reads). */
-function hasSuspiciousReadPattern(path: string): boolean {
-  // NTFS Alternate Data Streams — a colon past the drive-letter position. Only
-  // Windows/WSL read colon syntax in the kernel, so it is gated on the platform
-  // (mirrors hasSuspiciousWindowsPathPattern in filesystemSafety.ts).
-  if (isWindowsLikePlatform() && path.indexOf(':', 2) !== -1) return true
-  if (/~\d/.test(path)) return true
-  if (path.startsWith('\\\\?\\') || path.startsWith('\\\\.\\') ||
-      path.startsWith('//?/') || path.startsWith('//./')) return true
-  if (/[.\s]+$/.test(path)) return true
-  if (/\.(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/i.test(path)) return true
-  if (/(^|[/\\])\.{3,}([/\\]|$)/.test(path)) return true
-  return false
 }
 
 /**

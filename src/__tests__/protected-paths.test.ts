@@ -4,6 +4,12 @@ import {
   evaluateWriteTarget,
   type PathGuardContext,
 } from '../permissions/protectedPaths'
+import { vetFileWrite } from '../permissions/filesystemPermission'
+import {
+  SENSITIVE_DIR_PAIRS,
+  SENSITIVE_DIR_SEGMENTS,
+  SENSITIVE_FILE_NAMES,
+} from '../permissions/sensitivePaths'
 
 const CWD = 'D:/work/proj'
 const base = (over: Partial<PathGuardContext> = {}): PathGuardContext => ({
@@ -356,5 +362,73 @@ describe('describePathGuardAsk', () => {
     expect(describePathGuardAsk('Write', 'sensitive-path', '.git/config')).toBe('Write a protected path (.git/config)')
     expect(describePathGuardAsk('Edit', 'suspicious-path', 'GIT~1/x')).toBe('Edit a path with a suspicious pattern (GIT~1/x)')
     expect(describePathGuardAsk('Write', 'outside-workspace', 'D:/x')).toBe('Write a file outside the workspace (D:/x)')
+  })
+})
+
+describe('the shared sensitive-path list (5-6-6)', () => {
+  const ADDED_FILES = [
+    '.npmrc', '.envrc', '.zshenv', '.bash_login', '.git-credentials', '.yarnrc.yml', 'bunfig.toml',
+    '.pypirc', 'pip.conf', '.netrc', '.pgpass', 'authorized_keys', '.vimrc', '.tmux.conf',
+    'Microsoft.PowerShell_profile.ps1',
+  ]
+  const ADDED_DIRS = [
+    '.husky/pre-commit', '.cargo/config.toml', '.devcontainer/devcontainer.json',
+    '.yarn/plugins/x.cjs', '.mvn/jvm.config', '.config/git/config',
+  ]
+
+  it('every name in both tables is a held entry', () => {
+    for (const name of SENSITIVE_FILE_NAMES) expect(name).toBe(name.toLowerCase())
+    expect(SENSITIVE_FILE_NAMES.size).toBeGreaterThanOrEqual(40)
+    expect(SENSITIVE_DIR_SEGMENTS.size + SENSITIVE_DIR_PAIRS.length).toBe(11)
+  })
+
+  it('each added file name and directory segment is sensitive, case-insensitively', () => {
+    for (const p of [...ADDED_FILES, ...ADDED_DIRS, '.NPMRC', 'sub/.Husky/x']) {
+      expect(evaluateWriteTarget('Write', { file_path: p }, base()), p).toBe('sensitive-path')
+    }
+  })
+
+  it('a lone .config or git segment is not sensitive', () => {
+    for (const p of ['.config/other/x', 'src/git/x', 'git/.config']) {
+      expect(evaluateWriteTarget('Write', { file_path: p }, base()), p).toBeNull()
+    }
+  })
+})
+
+describe('evaluateWriteTarget — network paths', () => {
+  it('a network path outside the working directories → suspicious-path', () => {
+    for (const p of ['\\\\server\\share\\x', '//server/share/x']) {
+      expect(evaluateWriteTarget('Write', { file_path: p }, base()), p).toBe('suspicious-path')
+    }
+  })
+
+  it('either slash spelling of a share matches a share root spelled the other way', () => {
+    const root = '\\\\server\\share\\proj'
+    expect(evaluateWriteTarget('Write', { file_path: '//server/share/proj/a.ts' }, base({ cwd: root, projectRoot: undefined }))).toBeNull()
+    expect(evaluateWriteTarget('Write', { file_path: '//server/share/other/a.ts' }, base({ cwd: root, projectRoot: undefined }))).toBe('suspicious-path')
+  })
+
+  it('a project on a share writes inside it without the network ask', () => {
+    const root = '//server/share/proj'
+    expect(evaluateWriteTarget('Write', { file_path: `${root}/src/a.ts` }, base({ cwd: root, projectRoot: root }))).toBeNull()
+  })
+})
+
+describe('evaluateWriteTarget and vetFileWrite agree on the safety verdict (5-6-6.11)', () => {
+  const PATHS = [
+    'src/a.ts', '.eslintrc.json', '.git/config', '.GIT/HEAD', '.vscode/tasks.json', '.idea/x.xml',
+    '.velloc/agents/x.md', '.velloc/settings.json', '.velloc/plans/x.md',
+    '.velloc/memory/x', '.velloc/working/x', '.bashrc', '.npmrc', '.envrc', '.husky/pre-push',
+    '.cargo/config.toml', '.devcontainer/devcontainer.json', '.yarn/releases/y.cjs', '.mvn/wrapper/x',
+    '.config/git/ignore', '.config/other/x', 'GIT~1/config', 'x.CON', 'a/.../b', 'name.', '\\\\?\\D:\\work\\proj\\x',
+    '\\\\server\\share\\x', '//server/share/x', '\\\\server\\share\\.npmrc', '//server/share/.git/config',
+  ]
+
+  it.each(PATHS)('%s', async p => {
+    const guard = evaluateWriteTarget('Write', { file_path: p }, base())
+    const vet = await vetFileWrite('Write', { file_path: p }, { cwd: CWD, projectRoot: CWD })
+    const vetReason =
+      vet.behavior === 'ask' && vet.verdictReason?.type === 'safetyCheck' ? vet.verdictReason.reason ?? null : null
+    expect(vetReason === 'outside-workspace' ? null : vetReason).toBe(guard)
   })
 })

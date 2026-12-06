@@ -829,3 +829,40 @@ describe('session storage carve-out is this session only', () => {
     expect(result.behavior).toBe('ask')
   })
 })
+
+describe('sensitive names and network paths on writes (5-6-6)', () => {
+  it('each added sensitive name asks as a protected path, even inside the workspace in acceptEdits', async () => {
+    for (const p of [
+      '.npmrc', '.envrc', '.zshenv', '.git-credentials', 'bunfig.toml', '.netrc', 'authorized_keys',
+      '.husky/pre-commit', '.cargo/config.toml', '.devcontainer/devcontainer.json',
+      '.yarn/plugins/x.cjs', '.mvn/jvm.config', '.config/git/config',
+    ]) {
+      const result = await vetFileWrite('Write', { file_path: p }, base({ mode: 'acceptEdits' }))
+      expect(result.verdictReason, p).toMatchObject({ type: 'safetyCheck', reason: 'sensitive-path', classifierApprovable: true })
+    }
+  })
+
+  it('a write to a network path asks as a hard safety prompt', async () => {
+    for (const p of ['\\\\server\\share\\x', '//server/share/x']) {
+      const result = await vetFileWrite('Write', { file_path: p }, base({ mode: 'bypassPermissions' }))
+      expect(result.verdictReason, p).toMatchObject({ type: 'safetyCheck', reason: 'suspicious-path', classifierApprovable: false })
+    }
+  })
+
+  it('a write through a link that resolves to a share asks', async () => {
+    const { fs } = linkFs({ 'D:/work/proj/net': '//server/share' })
+    const result = await vetFileWrite('Write', { file_path: 'net/x.txt' }, base({ fs }))
+    expect(result.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'suspicious-path' })
+  })
+
+  it('a workspace on a mapped drive, which resolves to its share, writes without an ask', async () => {
+    const { fs } = linkFs({ 'Z:/proj': '//server/share/proj' })
+    const result = await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({ cwd: 'Z:/proj', projectRoot: 'Z:/proj', fs }))
+    expect(result.behavior).toBe('allow')
+  })
+
+  it('a read of a network path asks through the same check', async () => {
+    const result = await vetFileRead('Read', { file_path: '//server/share/x' }, base())
+    expect(result).toMatchObject({ behavior: 'ask', verdictReason: { type: 'safetyCheck' } })
+  })
+})
