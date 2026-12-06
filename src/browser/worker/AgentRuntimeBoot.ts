@@ -46,6 +46,13 @@ import { disposeScopeResources, type RuntimeScope } from './agentRuntimeScope'
 import type { AgentRuntimeDiagnostics } from './AgentRuntimeDiagnostics'
 import type { AgentRuntimeWorkerHost } from './AgentRuntimeWorker'
 import { withTranscriptLines } from './transcriptLineStamp'
+import { PLAN_OFF_TOOL_ID } from '../../toolkit/builtin/planExit'
+import { PLAN_ON_TOOL_ID } from '../../toolkit/builtin/planEnter'
+
+/** Plan-mode approvals act on the asking session's own mode, so they are never relayed (F-13). */
+function isPlanModeAsk(toolName: string): boolean {
+  return toolName === PLAN_OFF_TOOL_ID || toolName === PLAN_ON_TOOL_ID
+}
 
 /** The code a failed init reports: a plugin template's own (F-25), else `worker_init_failed`. */
 function initFailureCode(error: unknown): string {
@@ -348,6 +355,9 @@ export class AgentRuntimeBoot {
     // the worker's runtime AFTER the scope guard passes — a stale init must never
     // write (and then null) the shared field, which would wipe a newer
     // runtime that already installed itself.
+    // A sub-agent's or teammate's asks are shown in its owner's session when there is one to
+    // show them (F-13); otherwise they stay in this session, or are refused when it has no view.
+    const askRelay = this.worker.host?.permissionRelayFor?.(effectivePayload)
     let createdRuntime: AgentRuntimeState
     try {
       createdRuntime = await createAgentRuntime({
@@ -356,7 +366,13 @@ export class AgentRuntimeBoot {
         bridgeTransport: scopedBridgeTransport,
         conversationStorageBackend,
         traceLogger,
-        requestToolUseConfirm: scope.permissions.request,
+        requestToolUseConfirm: askRelay
+          ? (item, options) =>
+              isPlanModeAsk(item.toolName)
+                ? scope.permissions.request(item, options)
+                : scope.permissions.requestRelayed(askRelay, item, options)
+          : scope.permissions.request,
+        relaysPermissionAsks: askRelay !== undefined,
         // Aborted by disposeScopeResources (and on supersession): lets work
         // that outlives a tool call (SuperShell in the background) stop with
         // the scope whose transport and permission queue it was using.

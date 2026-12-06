@@ -75,6 +75,8 @@ export type PermissionRuleSet = {
   setAsideRiskyRules?: RulesByOrigin
   /** Never show a permission prompt; decide without asking. */
   suppressAsks?: boolean
+  /** Settle tools that halt for the user's answer without halting. */
+  noInteractiveHalt?: boolean
   /** Let pending automated checks finish before a prompt is shown. */
   checksBeforeAsk?: boolean
 }

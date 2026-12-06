@@ -1226,6 +1226,8 @@ export const de: Messages = {
   'permission.allowReadFolder': 'Lesen in diesem Ordner erlauben',
   'permission.feedbackPlaceholder':
     'Optional: Sag dem Modell, was es anders machen soll …',
+  'permission.startedBy': 'Gestartet von {name}',
+  'permission.awaitingLead': 'Wartet auf Freigabe in der Leitsitzung',
 
   // ── Plan-Freigabebanner (Handshake im Planungsmodus) ───────────────────
   'planEnter.title': 'Planungsmodus starten?',

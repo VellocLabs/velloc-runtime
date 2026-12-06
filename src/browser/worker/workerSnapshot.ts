@@ -117,6 +117,8 @@ export type WorkerSnapshotSources = {
   nextMessages?: string[]
   /** The last composer save of the auto-compact window failed. */
   autoCompactSaveError?: string
+  /** An ask of this session waits in its owner's queue (F-13). */
+  awaitingOwnerApproval?: boolean
 }
 
 /**
@@ -325,6 +327,7 @@ export function buildWorkerSnapshot(
     // busy while a queue item is present; the UI resolves it through
     // worker.resolveToolUseConfirm instead of submitting a new user turn.
     approvalQueue: appState?.approvalQueue,
+    ...(src.awaitingOwnerApproval ? { awaitingOwnerApproval: true as const } : {}),
     // Bypass-warning acknowledgment (F-13) — suppresses the dialog on
     // switch into bypassPermissions once accepted.
     skipDangerousModePermissionPrompt: src.skipDangerousModePermissionPrompt,

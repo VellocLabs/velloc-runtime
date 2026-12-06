@@ -217,6 +217,9 @@ import {
 } from './taskProjection'
 import { currentRenderCachePolicy } from '../../renderCache/runtimeRenderCache'
 import { SessionIdleWaiters } from './sessionIdleWaiters'
+import { PermissionRelayRouter, type RelayInit } from './PermissionRelayRouter'
+import type { ApprovalRelay } from './AgentPermissionCoordinator'
+import type { RuleEdit } from '../../permissions/ruleUpdates'
 
 const TOOL_DETAIL_CACHE_MAX = 64
 
@@ -702,6 +705,26 @@ export class SharedWorkerSessionManager {
   // all live there. The Manager drives the registry from register/finalize/
   // cascade and reads back via type-narrowed accessors.
   private readonly taskRegistry = new TaskRegistry<NexusTaskState, NexusFinishedTaskRecord>()
+  // Sub-agent and teammate asks shown in their owner's session; owner rule edits to descendants (F-13).
+  private readonly permissionRelay = new PermissionRelayRouter({
+    workerOf: sessionId => this.sessions.get(sessionId)?.worker,
+    sessionIds: () => this.sessions.keys(),
+    isHeadless: sessionId => this.routines.has(sessionId),
+    subAgentOf: sessionId => {
+      const run =
+        this.taskRegistry.getLiveByType(sessionId, 'local_agent') ??
+        this.taskRegistry.getFinishedByType(sessionId, 'local_agent')
+      return run
+        ? { spawnerSessionId: run.spawnerSessionId, taskId: run.taskId, description: run.description, agentType: run.agentType }
+        : undefined
+    },
+    teammateOf: sessionId => {
+      const entry = this.sessions.get(sessionId)
+      return entry?.spawnerSessionId
+        ? { leadSessionId: entry.spawnerSessionId, ...(entry.teammateName ? { name: entry.teammateName } : {}) }
+        : undefined
+    },
+  })
   // Side-task lifecycle (fork + fast-call) is owned by the SideTaskCoordinator.
   private readonly sideTasks: SideTaskCoordinator
   // The headless routine-run lifecycle (registry + spawn/turn/finalize/
@@ -3192,6 +3215,16 @@ export class SharedWorkerSessionManager {
   /** Worker host: a session recorded a theme plugin; the theme mods topic is read again. */
   themeModRecorded(): void {
     this.runtimeHub.pluginSetChanged()
+  }
+
+  /** Worker host: where a starting session's permission asks are shown, if not in itself (F-13). */
+  permissionRelayFor(init: RelayInit): ApprovalRelay | undefined {
+    return this.permissionRelay.relayFor(init)
+  }
+
+  /** Worker host: rule edits applied in `sessionId`, handed to its running descendants (F-13). */
+  shareRuleEdits(sessionId: string, edits: readonly RuleEdit[]): void {
+    this.permissionRelay.shareRuleEdits(sessionId, edits)
   }
 
   /** Also the worker host's (`AgentRuntimeWorkerHost`): `$.config.set`. */

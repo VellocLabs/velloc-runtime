@@ -780,6 +780,11 @@ async function settlePermissionAsk(
     userOnly: ask.userOnly,
   })
   if (!resolution) {
+    // A run forked inside the session cannot halt the session's loop, and its
+    // state writes do not reach the session: refuse rather than stage nothing.
+    if (callContext.agentId) {
+      return { kind: 'deny', message: autoRejectMessage(tool.name) }
+    }
     // No dialog installed: stage the pending entry for the banner and halt.
     callContext.writeAppState(prev => ({
       ...prev,

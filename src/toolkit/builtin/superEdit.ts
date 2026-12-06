@@ -390,9 +390,9 @@ async function gatePermission(
   const isBypass = planModeContext.mode === 'bypassPermissions'
   if (isBypass && !isSafetyAsk) return
 
-  // Headless / sub-agent: PermissionRequest hooks get their chance, then
-  // auto-deny — never park a prompt no UI can answer (as ExecTool's nested
-  // executor does).
+  // No prompt can be shown (headless, or a sub-agent with no owner to relay
+  // to): PermissionRequest hooks get their chance, then auto-deny — never park
+  // a prompt no UI can answer (as ExecTool's nested executor does).
   if (planModeContext.suppressAsks) {
     const headless = await nestedToolGatesOf(context).headlessDecision(
       { name: gateToolName },

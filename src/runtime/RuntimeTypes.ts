@@ -579,6 +579,18 @@ export type ToolUseConfirmPermissionResult = {
   restoreMode?: ApprovalMode
 }
 
+/** Who started an ask shown in another session's queue (F-13): a sub-agent, a fork or a teammate. */
+export type ApprovalOrigin = {
+  /** The child's session id; a fork's is the session it runs in. */
+  sessionId: string
+  /** The task or agent id the child runs under, when it has one. */
+  taskId?: string
+  kind: 'subagent' | 'teammate' | 'fork'
+  /** Display name: the sub-agent's description, the teammate's name, or the agent type. */
+  name: string
+  agentType?: string
+}
+
 /**
  * A pending interactive tool confirmation, in serializable form.
  *
@@ -594,6 +606,8 @@ export type PendingApproval = {
   approvalCallId: string
   permissionResult: ToolUseConfirmPermissionResult
   askedAtMs: number
+  /** Set when the ask was relayed from a child; absent for the session's own asks. */
+  origin?: ApprovalOrigin
 }
 
 export type ToolUseConfirmResolution = {
@@ -645,7 +659,10 @@ export type WorkingState = {
      *  Absent / empty → the gate is a no-op (allow-all, as before). */
     ruleLists?: { allow: string[]; deny: string[]; ask: string[] }
     setAsideRiskyRules?: Record<string, string[]>
+    /** No permission prompt can be shown: asks go to hooks, then are refused. */
     suppressAsks?: boolean
+    /** Tools that halt for the user's answer are settled by hooks or refused (sub-agents). */
+    noInteractiveHalt?: boolean
     checksBeforeAsk?: boolean
   }
   /**

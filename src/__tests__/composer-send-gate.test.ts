@@ -8,7 +8,7 @@ import {
   sendCompactCommand,
   shouldSendOnRunningEnter,
 } from '../components/assistant-ui/thread'
-import { isOtherSessionsThread } from '../browser/webview/composerSendGate'
+import { holdsOwnTurn, isOtherSessionsThread } from '../browser/webview/composerSendGate'
 import type { AgentRuntimeWorkerSnapshot } from '../browser/worker/workerProtocol'
 
 /**
@@ -126,6 +126,20 @@ describe('resolveComposerSendGate', () => {
         canAdoptDefault: true,
       }),
     ).toEqual({ kind: 'awaiting-confirm' })
+  })
+
+  it('lets an idle owner send while only a relayed ask waits (5-10-13.6)', () => {
+    const relayed = { approvalCallId: 'subagent-x:tu-1', origin: { sessionId: 'subagent-x', kind: 'subagent', name: 'lister' } }
+    expect(
+      resolveComposerSendGate({
+        snapshot: snapshot({ approvalQueue: [relayed] } as unknown as Partial<AgentRuntimeWorkerSnapshot>),
+        activeSessionId: 'session-a',
+        canAdoptDefault: true,
+      }).kind,
+    ).toBe('send')
+    expect(holdsOwnTurn([relayed] as never)).toBe(false)
+    expect(holdsOwnTurn([relayed, { approvalCallId: 'tu-2' }] as never)).toBe(true)
+    expect(holdsOwnTurn(undefined)).toBe(false)
   })
 
   it('refuses until a code session has bound a project folder', () => {

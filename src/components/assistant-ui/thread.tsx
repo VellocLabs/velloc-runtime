@@ -76,6 +76,7 @@ import { continueReasonMessageKey } from './composer-logic';
 import { Composer, ComposerContextUsage } from './composer';
 import { ArchivedSessionNotice } from './archived-session-notice';
 import { UnreadSettingsNotice } from './unread-settings-notice';
+import { AwaitingOwnerApprovalNotice } from './awaiting-owner-approval-notice';
 import { ReplySelectionToolbar } from './selection-reply';
 import { TRANSCRIPT_MESSAGE_COMPONENTS } from './transcript-rows';
 import {
@@ -95,6 +96,7 @@ export {
   ArchivedSessionProvider,
   NO_UNREAD_SETTINGS,
   UnreadSettingsProvider,
+  AwaitingOwnerApprovalProvider,
   SessionPhaseProvider,
   ContinueConversationProvider,
   IsResumableProvider,
@@ -696,6 +698,7 @@ export const Thread: FC<{
           <ModAppLook>
             <PermissionAskFooterControl />
           </ModAppLook>
+          <AwaitingOwnerApprovalNotice />
           <PlanApprovalFooterControl />
           <EnterPlanModeFooterControl />
           {/* An archived session: why the composer is held, and Unarchive. */}

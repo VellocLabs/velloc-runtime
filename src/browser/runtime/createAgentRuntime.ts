@@ -1163,16 +1163,20 @@ export async function createBrowserRuntime(
   })
   if (appSurface) effectiveAppendSystemPrompt = [effectiveAppendSystemPrompt, appSurface.promptBlock].filter(Boolean).join('\n\n')
 
-  // Security: a sub-agent or headless session has no interactive surface, so every would-be
-  // permission ask becomes a denial; `runToolUse` reads this flag at each ask site.
+  // Security: a headless session, or a sub-agent whose asks cannot be relayed to an owner, has no
+  // interactive surface, so every would-be permission ask becomes a denial; the ask sites read
+  // `suppressAsks`. A sub-agent never halts for the user's answer, relayed or not (F-13).
   const isHeadlessSession =
     (options as { isHeadless?: boolean }).isHeadless === true
-  if (options.isSubAgent === true || isHeadlessSession) {
+  const isSubAgentSession = options.isSubAgent === true
+  if (isSubAgentSession || isHeadlessSession) {
+    const suppressAsks = isHeadlessSession || options.relaysPermissionAsks !== true
     coreState.setAppState(prev => ({
       ...prev,
       permissionRules: {
         ...prev.permissionRules,
-        suppressAsks: true,
+        ...(suppressAsks ? { suppressAsks: true } : {}),
+        noInteractiveHalt: true,
       },
     }))
   }

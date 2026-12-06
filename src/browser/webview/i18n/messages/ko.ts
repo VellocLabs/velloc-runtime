@@ -1216,6 +1216,8 @@ export const ko: Messages = {
   'permission.allowFolder': '이 폴더 허용',
   'permission.allowReadFolder': '이 폴더 읽기 허용',
   'permission.feedbackPlaceholder': '선택 사항: 무엇을 다르게 할지 모델에 알려주세요…',
+  'permission.startedBy': '{name}에서 시작됨',
+  'permission.awaitingLead': '리드 세션에서 승인 대기 중',
 
   // ── 계획 승인 배너(계획 모드 핸드셰이크) ──────────────────────────────
   'planEnter.title': '계획 모드로 전환할까요?',

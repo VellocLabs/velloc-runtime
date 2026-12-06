@@ -157,10 +157,9 @@ async function runNestedToolCore(
     askInput: Record<string, unknown>,
     message: string | undefined,
   ): Promise<Record<string, unknown> | null> => {
-    // Headless / sub-agent contexts (`subagent-*` sessions install
-    // requestToolUseConfirm but no UI ever mounts): give PermissionRequest
-    // hooks their chance, then auto-deny — never park a prompt that would hang
-    // forever. Same rule as the main pipeline (:1260).
+    // Contexts with no prompt to show (headless, or a sub-agent with no owner
+    // to relay to): give PermissionRequest hooks their chance, then auto-deny —
+    // never park a prompt that would hang forever. Same rule as the main pipeline.
     if (
       context.readAppState?.().permissionRules?.suppressAsks
     ) {

@@ -12,7 +12,14 @@ import type {
 } from './AgentTurnState'
 import type { AgentToolEndTransition } from './AgentTurnController'
 import type { OwnerRuntimeGlobals } from './taskTypes'
-import type { Message } from '../../runtime/RuntimeTypes'
+import type {
+  ApprovalOrigin,
+  Message,
+  PendingApproval,
+  ToolUseConfirmOptions,
+  ToolUseConfirmResolution,
+} from '../../runtime/RuntimeTypes'
+import type { RuleEdit } from '../../permissions/ruleUpdates'
 
 /**
  * Manager-facing runtime worker contract. Kept separate from both concrete
@@ -20,6 +27,15 @@ import type { Message } from '../../runtime/RuntimeTypes'
  */
 export interface AgentRuntimeWorkerHandle {
   receiveFrame(message: AgentWorkerInboundMessage): Promise<void>
+  /** A descendant's ask, shown in this session's queue (F-13). */
+  relayAskFromChild?(
+    item: PendingApproval,
+    origin: ApprovalOrigin,
+    options: ToolUseConfirmOptions | undefined,
+    signal: AbortSignal,
+  ): Promise<ToolUseConfirmResolution>
+  /** Rule edits the owner applied, taken into this session's live rule set (F-13). */
+  applySharedRuleEdits?(edits: readonly RuleEdit[]): void
   reinitialize(
     payload: AgentRuntimeWorkerInitPayload,
   ): Promise<AgentRuntimeInitResult>

@@ -5,7 +5,7 @@
  * one stays out until it is added here on purpose.
  */
 import type { AgentRuntimeWorkerSnapshot } from '../worker/workerProtocol'
-import type { PendingPermissionRequest } from '../../runtime/RuntimeTypes'
+import type { ApprovalOrigin, PendingPermissionRequest } from '../../runtime/RuntimeTypes'
 import { sessionOfTurnTopic, turnStateOfPayload } from '../../sessions/turnProtocol'
 import { parseTopic } from '../runtimeProtocol/topics'
 import type { TopicId } from '../runtimeProtocol'
@@ -25,7 +25,7 @@ export type SessionDetailSnapshot = Pick<
   pendingPermissions?: Record<string, Pick<PendingPermissionRequest, 'toolName' | 'reason' | 'directory'>>
   pendingPlanApproval?: Record<string, { toolName: string }>
   pendingUserInteraction?: Record<string, { toolName: string }>
-  approvalQueue?: Array<{ toolName: string; askedAtMs: number }>
+  approvalQueue?: Array<{ toolName: string; askedAtMs: number; origin?: Pick<ApprovalOrigin, 'kind' | 'agentType'> }>
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -57,6 +57,17 @@ const toolNameOnly = (entry: Record<string, unknown>) =>
 
 const PERMISSION_REASONS: ReadonlySet<unknown> = new Set(['sensitive-path', 'outside-workspace', 'outside-read', 'suspicious-path'])
 
+const ORIGIN_KINDS: ReadonlySet<unknown> = new Set(['subagent', 'teammate', 'fork'])
+
+/** Security: who started a relayed ask, as kind and agent type only; the name is model-written. */
+function originOf(value: unknown): Pick<ApprovalOrigin, 'kind' | 'agentType'> | undefined {
+  if (!isRecord(value) || !ORIGIN_KINDS.has(value.kind)) return undefined
+  return {
+    kind: value.kind as ApprovalOrigin['kind'],
+    ...pickStrings(value, ['agentType'] as const),
+  }
+}
+
 /**
  * Security: the consented subset of a session snapshot. Queued and injected text, plan text, the
  * approval's model reply and tool input, any summary or label a tool derives from that input, skills,
@@ -82,7 +93,8 @@ export function sessionDetailSnapshot(snapshot: unknown): SessionDetailSnapshot 
   if (Array.isArray(snapshot.approvalQueue)) {
     out.approvalQueue = snapshot.approvalQueue.flatMap(entry => {
       if (!isRecord(entry) || typeof entry.toolName !== 'string' || typeof entry.askedAtMs !== 'number') return []
-      return [{ toolName: entry.toolName, askedAtMs: entry.askedAtMs }]
+      const origin = originOf(entry.origin)
+      return [{ toolName: entry.toolName, askedAtMs: entry.askedAtMs, ...(origin ? { origin } : {}) }]
     })
   }
   return out

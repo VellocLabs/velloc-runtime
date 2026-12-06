@@ -518,6 +518,14 @@ describe('SpawnAgentTool — background sub-agent spawn', () => {
     ])
     expect(forkParams.overrides?.options?.mainLoopModel).toBe('claude-fable-5')
     expect(forkParams.omitParentContext).toBe(true)
+    // Its asks show in this session's queue, labelled with who started them (F-13 5-4-12).
+    expect(forkParams.overrides?.inheritConfirm).toBe(true)
+    expect(forkParams.overrides?.confirmOrigin).toEqual({
+      sessionId: c.options.sessionId,
+      kind: 'subagent',
+      name: 'd',
+      agentType: 'Explore',
+    })
     expect(r.data).not.toContain('[model note:')
   })
 

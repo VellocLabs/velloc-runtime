@@ -14,6 +14,7 @@ import type {
   ReadFileLedger,
   Message,
   InstructionText,
+  ApprovalOrigin,
 } from '../runtime/RuntimeTypes'
 import type { TurnOrigin } from '../runtime/interfaces/QueryRuntimeDeps'
 import type { TurnConclusion } from '../engine/turnOutcome'
@@ -131,6 +132,17 @@ export type ChildContextOptions = {
   inheritAbort?: boolean
   /** Carry the parent's confirmation prompt and tool-run seams into the child. */
   inheritConfirm?: boolean
+  /** With `inheritConfirm`: stamped on each ask the child shows in the parent's queue. */
+  confirmOrigin?: ApprovalOrigin
+}
+
+/** `confirm` with `origin` stamped on every ask it shows; unchanged without one. */
+function withConfirmOrigin(
+  confirm: ToolCallContext['requestToolUseConfirm'],
+  origin: ApprovalOrigin | undefined,
+): ToolCallContext['requestToolUseConfirm'] {
+  if (!confirm || !origin) return confirm
+  return (item, options) => confirm({ ...item, origin }, options)
 }
 
 const SUBAGENT_START_QUERY_SOURCES: ReadonlySet<string> = new Set(['agent_tool', 'skill_fork'])
@@ -205,7 +217,10 @@ export function deriveChildToolContext(
 
     ...(overrides.inheritConfirm
       ? {
-          requestToolUseConfirm: outerToolContext.requestToolUseConfirm,
+          requestToolUseConfirm: withConfirmOrigin(
+            outerToolContext.requestToolUseConfirm,
+            overrides.confirmOrigin,
+          ),
           toolRunSeams: outerToolContext.toolRunSeams,
         }
       : {}),

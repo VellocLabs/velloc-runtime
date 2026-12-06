@@ -237,6 +237,21 @@ describe('session detail projection on a delegated port', () => {
     expect(shell.events('session/s1/state')[1]).toMatchObject({ type: 'worker.debugLog', payload: { payload: { line: 'trace' } } })
   })
 
+  it("keeps a relayed ask's origin kind and agent type, never its name or ids (F-13 5-10-13.3)", () => {
+    const origin = { sessionId: `${LEAK}-child`, taskId: `${LEAK}-task`, kind: 'subagent', name: `${LEAK}-name`, agentType: 'Explore' }
+    const projected = sessionDetailSnapshot({
+      approvalQueue: [
+        { toolName: 'Bash', askedAtMs: 1, origin },
+        { toolName: 'Bash', askedAtMs: 2, origin: { kind: 'someone', name: 'x' } },
+      ],
+    })
+    expect(projected.approvalQueue).toEqual([
+      { toolName: 'Bash', askedAtMs: 1, origin: { kind: 'subagent', agentType: 'Explore' } },
+      { toolName: 'Bash', askedAtMs: 2 },
+    ])
+    expect(JSON.stringify(projected)).not.toContain(LEAK)
+  })
+
   it('sessionDetailSnapshot keeps nothing of a value that is not a snapshot', () => {
     expect(sessionDetailSnapshot(null)).toEqual({})
     expect(sessionDetailSnapshot({ pendingPermissions: { a: 'x' }, approvalQueue: [1] })).toEqual({ pendingPermissions: {}, approvalQueue: [] })

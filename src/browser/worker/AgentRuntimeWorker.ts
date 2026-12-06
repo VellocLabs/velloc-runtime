@@ -18,7 +18,15 @@ import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 import { buildWorkerSnapshot } from './workerSnapshot'
 import { isAutoCompactWindow } from '../../settings/modelSettings'
 import { onModSlotsChanged } from '../../mods/modSlotRegistry'
-import type { Message } from '../../runtime/RuntimeTypes'
+import type {
+  ApprovalOrigin,
+  Message,
+  PendingApproval,
+  ToolUseConfirmOptions,
+  ToolUseConfirmResolution,
+} from '../../runtime/RuntimeTypes'
+import type { RuleEdit } from '../../permissions/ruleUpdates'
+import type { RelayInit } from './PermissionRelayRouter'
 import { TERMINAL_ABORTED } from '../../runtime/VercelModelConstants'
 import type {
   AgentWorkerInboundMessage,
@@ -39,6 +47,7 @@ import { AgentModelController, type AgentModelControllerHost } from './AgentMode
 import {
   ABORTED_CONFIRM_FEEDBACK,
   AgentPermissionCoordinator,
+  type ApprovalRelay,
   type AgentPermissionCoordinatorHost,
 } from './AgentPermissionCoordinator'
 import { AgentRuntimeRecovery } from './AgentRuntimeRecovery'
@@ -131,6 +140,10 @@ export interface AgentRuntimeWorkerHost {
   reloadPluginsOnAllSessions?(): void
   /** A session recorded a theme plugin without reloading plugins. Optional. */
   themeModRecorded?(): void
+  /** Where a starting session's permission asks are shown, when not in itself (F-13). Optional. */
+  permissionRelayFor?(init: RelayInit): ApprovalRelay | undefined
+  /** Rule edits applied in `sessionId`, for its running descendants (F-13). Optional. */
+  shareRuleEdits?(sessionId: string, edits: readonly RuleEdit[]): void
 }
 
 export type AgentRuntimeWorkerOptions = {
@@ -257,6 +270,9 @@ export class AgentRuntimeWorker {
       emitState: () =>
         this.emit({ type: 'worker.state', payload: this.getSnapshot() }),
       emitError: (code, message) => this.emitError(code, message),
+      shareRuleEdits: edits => {
+        if (this.boundSessionId) this.host?.shareRuleEdits?.(this.boundSessionId, edits)
+      },
     }
   }
 
@@ -1041,7 +1057,23 @@ export class AgentRuntimeWorker {
       injectMessages: this.turns.getInjectMessageViews(),
       nextMessages: this.turns.getNextMessageTexts(),
       autoCompactSaveError: this.autoCompactSaveError,
+      awaitingOwnerApproval: this.scopePermissions.hasRelayedAsks(),
     })
+  }
+
+  /** A descendant's ask, shown in this session's queue (F-13). */
+  relayAskFromChild(
+    item: PendingApproval,
+    origin: ApprovalOrigin,
+    options: ToolUseConfirmOptions | undefined,
+    signal: AbortSignal,
+  ): Promise<ToolUseConfirmResolution> {
+    return this.scopePermissions.requestForChild(item, origin, options, signal)
+  }
+
+  /** Rule edits the owner applied, taken into this session's live rule set (F-13). */
+  applySharedRuleEdits(edits: readonly RuleEdit[]): void {
+    this.scopePermissions.applySharedRuleEdits(edits)
   }
 
   /**

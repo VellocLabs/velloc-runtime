@@ -1227,6 +1227,8 @@ export const es: Messages = {
   'permission.allowReadFolder': 'Permitir leer esta carpeta',
   'permission.feedbackPlaceholder':
     'Opcional: indique al modelo qué debería hacer de otra manera…',
+  'permission.startedBy': 'Iniciado por {name}',
+  'permission.awaitingLead': 'Esperando aprobación en la sesión principal',
 
   // ── Banner de aprobación del plan (modo de planificación) ──────────────
   'planEnter.title': '¿Entrar en el modo de planificación?',

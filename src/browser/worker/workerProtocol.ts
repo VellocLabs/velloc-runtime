@@ -438,6 +438,8 @@ export type AgentRuntimeWorkerSnapshot = {
   pendingUserInteraction?: Record<string, { toolName: string }>
   /** Interactive tool confirmations waiting for the user, oldest first. */
   approvalQueue?: PendingApproval[]
+  /** This session's ask waits in its owner's queue (a teammate's, in its lead's) (F-13). */
+  awaitingOwnerApproval?: true
   /**
    * User has accepted the Bypass-Permissions warning dialog. Once
    * true, switching into `bypassPermissions` no longer prompts. Sourced from

@@ -106,6 +106,8 @@ export type BrowserRuntimeOptions = {
   enabledPlugins?: string[]
   canUseTool?: PermissionDecider
   requestToolUseConfirm?: ToolCallContext['requestToolUseConfirm']
+  /** `requestToolUseConfirm` shows this sub-agent's or teammate's asks in its owner's session (F-13). */
+  relaysPermissionAsks?: boolean
   queryRuntimeDeps?: QueryRuntimeDeps
   conversationStorageBackend?: BrowserConversationStorageBackend
   fsImplementation?: RuntimeFs

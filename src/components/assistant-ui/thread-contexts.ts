@@ -54,6 +54,10 @@ export const NO_UNREAD_SETTINGS: ReadonlyArray<UnreadSettingsNoticeFile> = [];
 export const UnreadSettingsContext = createContext<ReadonlyArray<UnreadSettingsNoticeFile>>(NO_UNREAD_SETTINGS);
 export const UnreadSettingsProvider = UnreadSettingsContext.Provider;
 
+/** True while this session's ask waits in its owner's session (a teammate's lead) (F-13). */
+export const AwaitingOwnerApprovalContext = createContext(false);
+export const AwaitingOwnerApprovalProvider = AwaitingOwnerApprovalContext.Provider;
+
 // Unified execution-phase enum from the SharedWorkerSessionManager broadcast.
 // The composer gate reads this (input allowed only when `kind === 'idle'`).
 // Provided by Thread (which has sessionId + bridge access); consumed by

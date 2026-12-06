@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { PendingPermissionRequest } from '@/runtime/RuntimeTypes'
+import type { ApprovalOrigin, PendingPermissionRequest } from '@/runtime/RuntimeTypes'
 
 /**
  * Carries a session's pending permission ask down to the footer control. Per-session:
@@ -15,6 +15,8 @@ export type ApprovalPick =
 export type PermissionAskEntry = {
   toolCallId: string
   request: PendingPermissionRequest
+  /** Who started the ask, when a sub-agent, fork or teammate did (F-13). */
+  origin?: Pick<ApprovalOrigin, 'kind' | 'name'>
 }
 
 export type PermissionAskContextValue = {

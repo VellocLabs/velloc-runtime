@@ -145,10 +145,12 @@ export function useThreadApprovalContexts({
         request.reason === 'outside-workspace' && Boolean(request.directory)
       const canAllowReadFolder =
         request.reason === 'outside-read' && Boolean(request.directory)
+      const origin = queuedPermissionConfirm.origin
       return {
         pending: {
           toolCallId: queuedPermissionConfirm.approvalCallId,
           request,
+          ...(origin ? { origin: { kind: origin.kind, name: origin.name } } : {}),
         },
         canAllowFolder,
         canAllowReadFolder,

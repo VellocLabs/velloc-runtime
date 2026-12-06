@@ -1214,6 +1214,8 @@ export const zh: Messages = {
   'permission.allowFolder': '允许此文件夹',
   'permission.allowReadFolder': '允许读取此文件夹',
   'permission.feedbackPlaceholder': '可选：告诉模型该怎么改…',
+  'permission.startedBy': '由 {name} 发起',
+  'permission.awaitingLead': '等待主导会话批准',
 
   // ── 计划审批提示条（计划模式握手） ────────────────────────────────────
   'planEnter.title': '进入计划模式？',

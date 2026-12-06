@@ -167,6 +167,7 @@ import {
   ArchivedSessionProvider,
   NO_UNREAD_SETTINGS,
   UnreadSettingsProvider,
+  AwaitingOwnerApprovalProvider,
   Thread,
   ThreadWelcome,
 } from '@/components/assistant-ui/thread'
@@ -189,7 +190,7 @@ import { useThreadPanelContexts } from './useThreadPanelContexts'
 import { usePendingMessageJumpReveal } from './usePendingMessageJumpReveal'
 import { useBypassPermissionsGate } from './useBypassPermissionsGate'
 import { createComposerSendHold } from './composerSendHold'
-import { isComposerSendDecidable, isOtherSessionsThread } from './composerSendGate'
+import { holdsOwnTurn, isComposerSendDecidable, isOtherSessionsThread } from './composerSendGate'
 
 export type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 export {
@@ -996,7 +997,7 @@ function InteractiveAssistantUiThread({
   const isRuntimeBusy =
     state.status === 'submitting' ||
     state.snapshot?.isBusy === true ||
-    approvalQueue.length > 0 ||
+    holdsOwnTurn(approvalQueue) ||
     // A pending prompt only counts as "busy" while a turn is actually live.
     // After a `worker.error` the prompt is intentionally retained (so the
     // failed turn's content stays visible), but the runtime is NOT busy —
@@ -1277,6 +1278,7 @@ function InteractiveAssistantUiThread({
                 <SnapshotNeedsAnswerProvider value={snapshotNeedsAnswer(state.snapshot) || !!onUnarchive}>
                 <ArchivedSessionProvider value={onUnarchive ? { onUnarchive } : null}>
                 <UnreadSettingsProvider value={state.snapshot?.unreadSettings ?? NO_UNREAD_SETTINGS}>
+                <AwaitingOwnerApprovalProvider value={state.snapshot?.awaitingOwnerApproval === true}>
                 <SnapshotBlocksComposerInputProvider
                   value={
                     readOnly || snapshotBlocksComposerInput(state.snapshot) || !!onUnarchive
@@ -1375,6 +1377,7 @@ function InteractiveAssistantUiThread({
                   </ProjectFolderProvider>
                   </PermissionModeProvider>
                 </SnapshotBlocksComposerInputProvider>
+                </AwaitingOwnerApprovalProvider>
                 </UnreadSettingsProvider>
                 </ArchivedSessionProvider>
                 </SnapshotNeedsAnswerProvider>

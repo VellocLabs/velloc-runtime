@@ -50,6 +50,14 @@ export function isOtherSessionsThread(params: {
 }
 
 /**
+ * Whether a queued approval halts this session's own turn. An ask relayed from a
+ * sub-agent or teammate (`origin` set) waits here without one (F-13).
+ */
+export function holdsOwnTurn(queue: AgentRuntimeWorkerSnapshot['approvalQueue']): boolean {
+  return queue?.some(entry => entry.origin === undefined) ?? false
+}
+
+/**
  * Pure send gate. `wrong-session` guards against validating THIS thread's snapshot while
  * the shell's submit callbacks target the ACTIVE session's client.
  */
@@ -63,7 +71,7 @@ export function resolveComposerSendGate(params: {
   if (activeSessionId != null && snapshot.sessionId !== activeSessionId) {
     return { kind: 'wrong-session' }
   }
-  if ((snapshot.approvalQueue?.length ?? 0) > 0) {
+  if (holdsOwnTurn(snapshot.approvalQueue)) {
     return { kind: 'awaiting-confirm' }
   }
   if (snapshot.needsProjectFolder) return { kind: 'needs-project-folder' }

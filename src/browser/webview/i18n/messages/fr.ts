@@ -1227,6 +1227,8 @@ export const fr: Messages = {
   'permission.allowReadFolder': 'Autoriser la lecture de ce dossier',
   'permission.feedbackPlaceholder':
     'Facultatif : indiquez au modèle ce qu’il doit faire autrement…',
+  'permission.startedBy': 'Lancé par {name}',
+  'permission.awaitingLead': 'En attente de validation dans la session principale',
 
   // ── Bandeau de validation du plan (mode planification) ─────────────────
   'planEnter.title': 'Passer en mode planification ?',

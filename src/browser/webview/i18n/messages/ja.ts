@@ -1219,6 +1219,8 @@ export const ja: Messages = {
   'permission.allowFolder': 'このフォルダを許可',
   'permission.allowReadFolder': 'このフォルダの読み取りを許可',
   'permission.feedbackPlaceholder': '任意：どう変えてほしいかをモデルに伝える…',
+  'permission.startedBy': '{name} が起動',
+  'permission.awaitingLead': 'リードセッションで承認待ち',
 
   // ── 計画承認バナー（計画モードのハンドシェイク） ──────────────────────
   'planEnter.title': '計画モードに入りますか？',

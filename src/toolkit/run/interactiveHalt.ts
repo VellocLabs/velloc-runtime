@@ -18,7 +18,8 @@ export async function* haltForUserStage(run: AdmittedRun): AsyncGenerator<Deferr
   if (!tool.haltsForUser?.()) return 'continue'
   if (tool.runsWithoutHaltUnderSession && callContext.agentId) return 'continue'
 
-  if (callContext.readAppState().permissionRules.suppressAsks) {
+  const rules = callContext.readAppState().permissionRules
+  if (rules.suppressAsks || rules.noInteractiveHalt) {
     const decision = await resolveHeadlessPermissionDecision(
       tool,
       run.rawInput,

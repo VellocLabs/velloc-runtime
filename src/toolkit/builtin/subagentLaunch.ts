@@ -490,7 +490,18 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
         isMeta: false,
       })
 
-      let overrides: ChildContextOptions | undefined
+      const resolvedAgentType =
+        route.kind === 'fork' ? FORK_ROUTE_KIND : route.agent.name
+      // The run's asks show in this session's queue, labelled with who started them (F-13).
+      let overrides: ChildContextOptions = {
+        inheritConfirm: true,
+        confirmOrigin: {
+          sessionId: context.options.sessionId,
+          kind: route.kind === 'fork' ? 'fork' : 'subagent',
+          name: input.description || resolvedAgentType,
+          agentType: resolvedAgentType,
+        },
+      }
       let systemPromptOverride: InstructionText | undefined
       const omitParentContext = route.kind === 'named'
       if (route.kind === 'named') {
@@ -503,6 +514,7 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
           agent.disallowedTools,
         )
         overrides = {
+          ...overrides,
           options: {
             ...baseOptions,
             tools,
@@ -513,9 +525,6 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
           },
         }
       }
-      const resolvedAgentType =
-        route.kind === 'fork' ? FORK_ROUTE_KIND : route.agent.name
-
       const inlineResolvedModel: TierModelCandidate[] | undefined =
         tierResolution.kind === 'resolved'
           ? [

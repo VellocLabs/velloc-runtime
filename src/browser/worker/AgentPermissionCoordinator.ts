@@ -6,6 +6,7 @@
  */
 import type { AgentRuntimeState } from '../runtime/AgentRuntimeState'
 import type {
+  ApprovalOrigin,
   PendingApproval,
   ToolUseConfirmOptions,
   ToolUseConfirmResolution,
@@ -51,13 +52,31 @@ export interface AgentPermissionCoordinatorHost {
   emitState(): void
   /** Emit a `worker.error` (e.g. resolving an unknown confirmation id). */
   emitError(code: string, message: string): void
+  /** Hand rule edits just applied here to the session's running descendants (F-13). */
+  shareRuleEdits?(edits: RuleEdit[]): void
 }
+
+/**
+ * Contract: shows a child's ask in its owner's queue and settles with the owner's answer.
+ * Aborting `signal` withdraws it. `null`: no owner can take it now.
+ */
+export type ApprovalRelay = (
+  item: PendingApproval,
+  options: ToolUseConfirmOptions | undefined,
+  signal: AbortSignal,
+) => Promise<ToolUseConfirmResolution> | null
+
+/** Feedback of a relayed ask no owner could take; read by the model. */
+export const NO_OWNER_FOR_ASK_FEEDBACK =
+  'Permission denied: no one can answer this prompt because the session that started this agent is not running. Do not retry this call.'
 
 export class AgentPermissionCoordinator {
   private toolUseConfirmResolvers = new Map<
     string,
     (resolution: ToolUseConfirmResolution) => void
   >()
+  // This runtime's asks waiting in an owner's queue, by approval id; aborting one withdraws it.
+  private relayedAsks = new Map<string, AbortController>()
   // Undefined = not read from settings yet; the UI must not warn on an unknown flag (F-13).
   private skipDangerousModePermissionPrompt: boolean | undefined = undefined
   private runtime: AgentRuntimeState | null = null
@@ -87,6 +106,7 @@ export class AgentPermissionCoordinator {
   }
 
   reset(): void {
+    this.withdrawRelayedAsks('Runtime disposed.')
     this.toolUseConfirmResolvers.clear()
     this.skipDangerousModePermissionPrompt = undefined
     this.runtime = null
@@ -119,7 +139,102 @@ export class AgentPermissionCoordinator {
         pendingPlanApprovalToolCallId: item.approvalCallId,
       }).catch(() => {})
     }
+    return this.enqueue(item, options)
+  }
 
+  /**
+   * Owner side of the relay (F-13): queues a child's ask behind the asks already waiting, as
+   * `<child session id>:<call id>` with its origin, and settles with the answer under the
+   * child's own id. Aborting `signal` withdraws it as aborted.
+   */
+  requestForChild(
+    item: PendingApproval,
+    origin: ApprovalOrigin,
+    options: ToolUseConfirmOptions | undefined,
+    signal: AbortSignal,
+  ): Promise<ToolUseConfirmResolution> {
+    const childCallId = item.approvalCallId
+    const queuedId = `${origin.sessionId}:${childCallId}`
+    const aborted = (feedback: string): ToolUseConfirmResolution => ({
+      approvalCallId: childCallId,
+      behavior: 'abort',
+      feedback,
+    })
+    if (!this.runtime) return Promise.resolve(aborted('Runtime is not initialized.'))
+    if (signal.aborted) return Promise.resolve(aborted(ABORTED_CONFIRM_FEEDBACK))
+    const withdraw = () => this.withdraw(queuedId)
+    signal.addEventListener('abort', withdraw, { once: true })
+    return this.enqueue({ ...item, approvalCallId: queuedId, origin }, options).then(resolution => {
+      signal.removeEventListener('abort', withdraw)
+      return { ...resolution, approvalCallId: childCallId }
+    })
+  }
+
+  /**
+   * Child side of the relay: sends the ask through `relay` and settles with the owner's answer.
+   * Interrupting or disposing this runtime withdraws it; with no owner to take it, it is refused.
+   */
+  requestRelayed(
+    relay: ApprovalRelay,
+    item: PendingApproval,
+    options?: ToolUseConfirmOptions,
+  ): Promise<ToolUseConfirmResolution> {
+    const controller = new AbortController()
+    const answered = relay(item, options, controller.signal)
+    if (!answered) {
+      return Promise.resolve({
+        approvalCallId: item.approvalCallId,
+        behavior: 'reject',
+        feedback: NO_OWNER_FOR_ASK_FEEDBACK,
+      })
+    }
+    this.relayedAsks.set(item.approvalCallId, controller)
+    this.host.emitState()
+    const withdrawn = new Promise<ToolUseConfirmResolution>(resolve => {
+      controller.signal.addEventListener(
+        'abort',
+        () => resolve({
+          approvalCallId: item.approvalCallId,
+          behavior: 'abort',
+          feedback: typeof controller.signal.reason === 'string' ? controller.signal.reason : ABORTED_CONFIRM_FEEDBACK,
+        }),
+        { once: true },
+      )
+    })
+    return Promise.race([answered, withdrawn]).finally(() => {
+      if (this.relayedAsks.get(item.approvalCallId) !== controller) return
+      this.relayedAsks.delete(item.approvalCallId)
+      this.host.emitState()
+    })
+  }
+
+  /** Whether an ask of this runtime waits in an owner's queue. */
+  hasRelayedAsks(): boolean {
+    return this.relayedAsks.size > 0
+  }
+
+  /** Withdraw every ask this runtime has waiting in an owner's queue. */
+  private withdrawRelayedAsks(reason: string): void {
+    if (this.relayedAsks.size === 0) return
+    const controllers = [...this.relayedAsks.values()]
+    this.relayedAsks.clear()
+    for (const controller of controllers) controller.abort(reason)
+  }
+
+  /** Take one ask out of the queue, settled as aborted (its asker went away). */
+  private withdraw(approvalCallId: string): void {
+    const resolve = this.toolUseConfirmResolvers.get(approvalCallId)
+    if (!resolve) return
+    this.toolUseConfirmResolvers.delete(approvalCallId)
+    this.clearFromQueue(approvalCallId)
+    resolve({ approvalCallId, behavior: 'abort', feedback: ABORTED_CONFIRM_FEEDBACK })
+    this.host.emitState()
+  }
+
+  private enqueue(
+    item: PendingApproval,
+    options?: ToolUseConfirmOptions,
+  ): Promise<ToolUseConfirmResolution> {
     return new Promise(resolve => {
       this.toolUseConfirmResolvers.set(item.approvalCallId, resolve)
       this.runtime?.setAppState(prev => {
@@ -164,6 +279,7 @@ export class AgentPermissionCoordinator {
    * superseded scope must NOT clear the marker the new scope may restore.
    */
   resolveAllAsAbort(): void {
+    this.withdrawRelayedAsks(ABORTED_CONFIRM_FEEDBACK)
     if (this.toolUseConfirmResolvers.size === 0) return
     const entries = [...this.toolUseConfirmResolvers.entries()]
     this.toolUseConfirmResolvers.clear()
@@ -185,6 +301,7 @@ export class AgentPermissionCoordinator {
   /** Dispose/teardown path: abort pending confirmations without touching the
    *  persisted plan-approval marker. */
   abortAllConfirmations(reason: string): void {
+    this.withdrawRelayedAsks(reason)
     if (this.toolUseConfirmResolvers.size === 0) return
     const entries = [...this.toolUseConfirmResolvers.entries()]
     this.toolUseConfirmResolvers.clear()
@@ -228,8 +345,9 @@ export class AgentPermissionCoordinator {
   ): Promise<void> {
     const runtime = this.runtime
     if (!updates || updates.length === 0 || !runtime) return
+    for (const update of updates) runtime.engine.applyRuleChange(update)
+    this.host.shareRuleEdits?.(updates)
     for (const update of updates) {
-      runtime.engine.applyRuleChange(update)
       const dest = 'destination' in update ? update.destination : undefined
       if (
         dest !== 'userSettings' &&
@@ -386,6 +504,7 @@ export class AgentPermissionCoordinator {
     // Live add so the model's retry of the gated tool passes THIS session.
     this.runtime.engine.addAllowRule(rule)
     this.runtime.engine.clearPendingPermission(toolCallId)
+    this.host.shareRuleEdits?.([{ type: 'addRules', behavior: 'allow', rules: [rule], destination: 'session' }])
     if (persist) {
       // "Always allow" persists to `localSettings`
       // (`<projectRoot>/.velloc/settings.local.json`), the project-local,
@@ -434,6 +553,7 @@ export class AgentPermissionCoordinator {
     if (!this.runtime) return
     // Live apply so the model's retry of the gated tool passes THIS session.
     this.runtime.engine.applyRuleChange(update)
+    this.host.shareRuleEdits?.([update])
     if (toolCallId) {
       this.runtime.engine.clearPendingPermission(toolCallId)
     }
@@ -461,6 +581,18 @@ export class AgentPermissionCoordinator {
       } catch {
         /* non-fatal — the in-session update still applies */
       }
+    }
+  }
+
+  /**
+   * Rule edits an owner applied, taken into this runtime's live rule set only (F-13). A mode
+   * change is the owner's own and is not taken.
+   */
+  applySharedRuleEdits(edits: readonly RuleEdit[]): void {
+    const runtime = this.runtime
+    if (!runtime) return
+    for (const edit of edits) {
+      if (edit.type !== 'setMode') runtime.engine.applyRuleChange(edit)
     }
   }
 

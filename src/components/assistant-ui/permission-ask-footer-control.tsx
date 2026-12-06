@@ -21,7 +21,7 @@ export function PermissionAskFooterControl() {
   const [feedback, setFeedback] = useState('')
 
   if (!pending) return null
-  const { request } = pending
+  const { request, origin } = pending
 
   const act = async (decision: ApprovalPick) => {
     if (busy) return
@@ -45,6 +45,8 @@ export function PermissionAskFooterControl() {
       // The session is HALTED on this control, so it is what an attention
       // reveal scrolls to and focuses (see webview/attentionSource.ts).
       data-attention-source="permission"
+      data-origin-kind={origin?.kind}
+      data-origin-name={origin?.name}
       // Full width so its edges align with the composer, like the plan-approval control;
       // amber/warning scheme.
       className="flex w-full flex-col gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-sm"
@@ -62,6 +64,11 @@ export function PermissionAskFooterControl() {
           {allowAfter}
         </span>
       </div>
+      {origin ? (
+        <div data-slot="permission-origin" className="truncate text-xs text-muted-foreground">
+          {t('permission.startedBy', { name: origin.name })}
+        </div>
+      ) : null}
       {/* A mod's line under this dialog (F-25 `$.ui.notice`). */}
       <ModNoticeLine toolUseId={pending.toolCallId} />
       {request.summary ? (

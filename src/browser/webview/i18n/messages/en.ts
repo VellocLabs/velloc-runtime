@@ -1260,6 +1260,8 @@ export const en = {
   'permission.allowFolder': 'Allow this folder',
   'permission.allowReadFolder': 'Allow reading this folder',
   'permission.feedbackPlaceholder': 'Optional: tell the model what to do differently…',
+  'permission.startedBy': 'Started by {name}',
+  'permission.awaitingLead': 'Waiting for approval in the lead session',
 
   // ── Plan-approval banner (plan-mode handshake) ─────────────────────────
   'planEnter.title': 'Enter plan mode?',
