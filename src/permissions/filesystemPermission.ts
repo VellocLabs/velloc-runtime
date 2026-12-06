@@ -5,7 +5,7 @@
  * tools are gated host-side by SafeCommandPolicy, not here.
  */
 
-import { RUNTIME_DIR_NAME } from '../branding/runtimeDir'
+import { RUNTIME_DIR_NAME } from '../branding/runtimeDir' 
 import type { ExtraWorkspaceRoot, ToolPermissionResult } from '../toolkit/permissionVerdict'
 import {
   EDIT_TOOL_ID,

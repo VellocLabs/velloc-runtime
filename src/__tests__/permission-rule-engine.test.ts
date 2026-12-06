@@ -408,7 +408,7 @@ describe('Agent(<subagent_type>) rules', () => {
 describe('evaluateRuleGate — multi-source attribution', () => {
   it('attributes a matched rule to its source (highest-precedence first)', () => {
     // Order: policySettings, then userSettings → projectSettings → localSettings → …
-    // Of these two, userSettings is checked first, so it is named.
+    // userSettings is checked first, so it wins when both have the same rule.
     const decision = evaluateRuleGate(writeTool('Bash'), { command: 'git push' }, {
       mode: 'default',
       ruleLists: { allow: [], deny: ['Bash(git push)'], ask: [] },
