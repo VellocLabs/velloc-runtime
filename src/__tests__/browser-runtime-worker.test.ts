@@ -850,10 +850,12 @@ describe('AgentRuntimeWorker — project folder snapshot', () => {
     hostMode?: 'nexus' | 'browser'
     projectRoot?: string
     usedSandboxProjectRoot?: boolean
+    sessionScratchpadDir?: string
   }): Promise<{
     canPickProjectFolder?: boolean
     needsProjectFolder?: boolean
     projectRoot?: string
+    scratchpadDir?: string
   }> {
     const emitted: Array<{ type: string; payload?: unknown }> = []
     const worker = new AgentRuntimeWorker({
@@ -881,6 +883,7 @@ describe('AgentRuntimeWorker — project folder snapshot', () => {
         cwd: opts.projectRoot ?? '/workspace',
         projectRoot: opts.projectRoot,
         hostMode: opts.hostMode ?? 'nexus',
+        ...(opts.sessionScratchpadDir ? { sessionScratchpadDir: opts.sessionScratchpadDir } : {}),
       },
     }
     vi.mocked(createAgentRuntime).mockResolvedValueOnce(runtime as never)
@@ -893,8 +896,15 @@ describe('AgentRuntimeWorker — project folder snapshot', () => {
       canPickProjectFolder?: boolean
       needsProjectFolder?: boolean
       projectRoot?: string
+      scratchpadDir?: string
     }
   }
+
+  it("surfaces the runtime's scratchpad directory, and leaves it out when there is none", async () => {
+    const scratchpad = 'C:/Temp/velloc/s/000000000001/scratchpad'
+    expect((await snapshotFor({ projectRoot: '/repo', sessionScratchpadDir: scratchpad })).scratchpadDir).toBe(scratchpad)
+    expect('scratchpadDir' in (await snapshotFor({ projectRoot: '/repo' }))).toBe(false)
+  })
 
   it('nexus host + sandbox → forces the picker (both gates true)', async () => {
     const snap = await snapshotFor({

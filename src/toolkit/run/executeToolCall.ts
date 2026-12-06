@@ -2,7 +2,7 @@
  * Contract: one tool call as a list of stages (F-26), run directly or as the core
  * of `tool.call` when an extension is loaded, the call was admitted and the tool
  * does not halt. Stages, in order: admit, checkInput, verdict, extensionCheck, ask,
- * denyGate, beforeHooks, haltForUser, invoke (raised as `tool.run` when an extension
+ * denyGate, beforeHooks, haltForUser, scratchpad, invoke (raised as `tool.run` when an extension
  * names it), shape, afterHooks. A stage that throws
  * after admission yields `Tool execution error: …` and the PostToolUseFailure
  * hooks; a throw before admission propagates.
@@ -45,6 +45,7 @@ import {
   type ToolPermissionVerdict,
 } from './toolPermissionGate'
 import { haltForUserStage } from './interactiveHalt'
+import { scratchpadStage } from './scratchpadDirectory'
 import {
   invokeStage,
   readToolResultMessage,
@@ -133,6 +134,7 @@ export const TOOL_CALL_STAGES: readonly ToolCallStage[] = [
   admittedStage('denyGate', denyGateStage),
   admittedStage('beforeHooks', beforeHooksStage),
   admittedStage('haltForUser', haltForUserStage),
+  admittedStage('scratchpad', scratchpadStage),
   admittedStage('invoke', invokeStage),
   admittedStage('shape', shapeStage),
   admittedStage('afterHooks', afterHooksStage),

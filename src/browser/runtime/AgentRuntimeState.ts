@@ -80,6 +80,11 @@ export type BrowserRuntimeOptions = {
    */
   userSpecifiedThinkingTier?: string
   fallbackModel?: string
+  /**
+   * This session's scratchpad directory. Resolved by the runtime at build
+   * from the host's temp directory; a caller never passes it.
+   */
+  sessionScratchpadDir?: string
   maxTurns?: number
   isSubAgent?: boolean
   maxBudgetUsd?: number

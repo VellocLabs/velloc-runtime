@@ -138,7 +138,7 @@ function fakeDisk() {
 
 function makeServer(
   disk: ReturnType<typeof fakeDisk>,
-  roots = { cwd: PROJECT, projectRoot: PROJECT },
+  roots: { cwd: string; projectRoot?: string; scratchpadDir?: string } = { cwd: PROJECT, projectRoot: PROJECT },
   homeDir = HOME,
   showInViewer?: (url: string) => Promise<void>,
 ) {
@@ -433,6 +433,73 @@ describe('fsx — a scoped connection is held to the session project', () => {
     const files = createRuntimeFileAccess({ connection: once(() => connect(server, 'control')) })
     expect(await codeOf(files.readText(SESSION, 'settings.json'))).toBe('forbidden_scope')
     expect(disk.reads).toEqual([])
+  })
+
+  it("the session's scratchpad opens below `full`; a sibling scratchpad and the temp dir beside it do not", async () => {
+    const disk = fakeDisk()
+    const temp = '/tmp'
+    const scratchpad = `${temp}/velloc/s/000000000001/scratchpad`
+    const sibling = `${temp}/velloc/s/000000000002/scratchpad`
+    for (const dir of [temp, `${temp}/velloc`, `${temp}/velloc/s`, scratchpad, sibling]) disk.dirs.add(dir)
+    disk.text(`${scratchpad}/notes.md`, 'mine')
+    disk.text(`${sibling}/notes.md`, 'theirs')
+    disk.text(`${temp}/other.txt`, 'beside')
+    const server = makeServer(disk, { cwd: PROJECT, projectRoot: PROJECT, scratchpadDir: scratchpad })
+    const files = createRuntimeFileAccess({ connection: once(() => connect(server, 'observe')) })
+
+    expect(await files.readText(SESSION, `${scratchpad}/notes.md`)).toBe('mine')
+    expect(await codeOf(files.readText(SESSION, `${sibling}/notes.md`))).toBe('forbidden_scope')
+    expect(await codeOf(files.readText(SESSION, `${scratchpad}/../../000000000002/scratchpad/notes.md`))).toBe('forbidden_scope')
+    expect(await codeOf(files.readText(SESSION, `${temp}/other.txt`))).toBe('forbidden_scope')
+    // Writing a named path stays `full` only, scratchpad or not.
+    expect(await codeOf(files.writeText(SESSION, `${scratchpad}/new.md`, 'x'))).toBe('forbidden_scope')
+    expect(disk.reads).toEqual([`${scratchpad}/notes.md`])
+  })
+
+  it('a scratchpad not created yet is a root too: a stat under it is absent, not refused', async () => {
+    const disk = fakeDisk()
+    disk.dirs.add('/tmp')
+    const scratchpad = '/tmp/velloc/s/000000000001/scratchpad'
+    const server = makeServer(disk, { cwd: PROJECT, projectRoot: PROJECT, scratchpadDir: scratchpad })
+    const files = createRuntimeFileAccess({ connection: once(() => connect(server, 'observe')) })
+    expect(await codeOf(files.readText(SESSION, `${scratchpad}/later.md`))).toBe('not_found')
+    disk.dirs.add(scratchpad)
+    disk.text(`${scratchpad}/later.md`, 'written')
+    expect(await files.readText(SESSION, `${scratchpad}/later.md`)).toBe('written')
+  })
+
+  it('a scratchpad under a linked temp dir opens by either path', async () => {
+    const disk = fakeDisk()
+    disk.dirs.add('/private')
+    disk.dirs.add('/private/tmp')
+    disk.links.set('/tmp', '/private/tmp')
+    const scratchpad = '/tmp/velloc/s/000000000001/scratchpad'
+    disk.dirs.add(`/private${scratchpad}`)
+    disk.text(`/private${scratchpad}/a.md`, 'linked')
+    const server = makeServer(disk, { cwd: PROJECT, projectRoot: PROJECT, scratchpadDir: scratchpad })
+    const files = createRuntimeFileAccess({ connection: once(() => connect(server, 'observe')) })
+    expect(await files.readText(SESSION, `${scratchpad}/a.md`)).toBe('linked')
+    expect(await files.readText(SESSION, `/private${scratchpad}/a.md`)).toBe('linked')
+  })
+
+  it('the fallback scratchpad inside ~/.velloc reaches only itself', async () => {
+    const disk = fakeDisk()
+    const sessionDir = `${HOME}/${RUNTIME_DIR_NAME}/projects/p/${SESSION}`
+    const scratchpad = `${sessionDir}/scratch`
+    disk.dirs.add(`${HOME}/${RUNTIME_DIR_NAME}/projects`)
+    disk.dirs.add(`${HOME}/${RUNTIME_DIR_NAME}/projects/p`)
+    disk.dirs.add(sessionDir)
+    disk.dirs.add(scratchpad)
+    disk.text(`${scratchpad}/draft.md`, 'draft')
+    disk.text(`${sessionDir}/transcript.jsonl`, '{}')
+    disk.text(`${HOME}/${RUNTIME_DIR_NAME}/settings.json`, '{"apiKey":"k"}')
+    const server = makeServer(disk, { cwd: PROJECT, projectRoot: PROJECT, scratchpadDir: scratchpad })
+    const files = createRuntimeFileAccess({ connection: once(() => connect(server, 'control')) })
+
+    expect(await files.readText(SESSION, `${scratchpad}/draft.md`)).toBe('draft')
+    expect(await codeOf(files.readText(SESSION, `${sessionDir}/transcript.jsonl`))).toBe('forbidden_scope')
+    expect(await codeOf(files.readText(SESSION, `${scratchpad}/../transcript.jsonl`))).toBe('forbidden_scope')
+    expect(await codeOf(files.readText(SESSION, `${HOME}/${RUNTIME_DIR_NAME}/settings.json`))).toBe('forbidden_scope')
   })
 
   it('a project root that is itself a link still works', async () => {

@@ -1075,8 +1075,8 @@ export class SharedWorkerSessionManager {
       connections: () => this.runtimeHub.list(),
     })
     this.runtimeHub.broker.registerProvider(this.fsxSearch.topicProvider())
-    // `fsx`: client file access, resolved against the
-    // session's own cwd / project root as its worker last reported them.
+    // `fsx`: client file access, resolved against the session's own cwd,
+    // project root and scratchpad as its worker last reported them.
     registerFsxCapability(this.runtimeHub.registry, {
       sessionRoots: sessionId => {
         const entry = this.sessions.get(sessionId)
@@ -1085,7 +1085,8 @@ export class SharedWorkerSessionManager {
         const cwd = snapshot?.cwd ?? entry.projectRoot
         if (!cwd) return null
         const projectRoot = snapshot?.projectRoot ?? entry.projectRoot
-        return { cwd, ...(projectRoot ? { projectRoot } : {}) }
+        const scratchpadDir = snapshot?.scratchpadDir
+        return { cwd, ...(projectRoot ? { projectRoot } : {}), ...(scratchpadDir ? { scratchpadDir } : {}) }
       },
       showInViewer: createFileViewerWindow(() => {
         const transport = this.bridgeRouter.getDirectTransport()

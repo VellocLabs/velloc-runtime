@@ -314,6 +314,11 @@ export type AgentRuntimeWorkerSnapshot = {
    */
   projectRoot?: string
   /**
+   * This session's scratchpad directory, as the system prompt names it. Set
+   * once initialized; the directory itself appears on the first write into it.
+   */
+  scratchpadDir?: string
+  /**
    * Current git branch of a bound `code` session's project folder (shown next
    * to the folder chip). Resolved off the init hot-path via the host
    * Bash tool; `undefined` when the folder isn't a git repo / sandbox / not yet

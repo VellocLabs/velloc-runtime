@@ -234,6 +234,9 @@ export function buildWorkerSnapshot(
     projectRoot: runtime
       ? runtime.options.projectRoot
       : provisional?.projectRoot,
+    ...(runtime?.options.sessionScratchpadDir
+      ? { scratchpadDir: runtime.options.sessionScratchpadDir }
+      : {}),
     projectBranch: src.projectBranch,
     // Gate for the composer's project-folder chip + dropdown — true whenever
     // the host can pick a folder, regardless of whether one is bound yet (so

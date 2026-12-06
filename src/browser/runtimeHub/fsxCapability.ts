@@ -5,6 +5,8 @@
  * missing path, its nearest existing ancestor's), against both forms of each root; else
  * `forbidden_scope`. `~/.velloc` (credentials, every transcript) is excluded even inside a root;
  * a root strictly inside it (an unbound session's shared workspace) reaches only itself.
+ * The session's scratchpad is one more root, confined to its own subtree; it is a root
+ * to open files under, never a tree a client lists unasked (F-17).
  * Uploads land where the runtime decides, under `<cwd>/.velloc/uploads/<session>/`.
  * Directory listings (`listDir`, `listTree`) are root-bound like reads; the tree is walked here,
  * one `fs.readdir` per directory, so VCS, dependency and runtime directories can be left out, and
@@ -69,10 +71,15 @@ import type { FsxSearchService } from './fsxSearch'
 import { callHostFs, hostOf, resolveHostHome } from './hostFs'
 import type { ActionSpec, HandlerRequest, HostBridge, RuntimeContext } from './types'
 
-export type FsxSessionRoots = { cwd: string; projectRoot?: string }
+export type FsxSessionRoots = {
+  cwd: string
+  projectRoot?: string
+  /** This session's scratchpad directory, which may not exist yet. */
+  scratchpadDir?: string
+}
 
 export type FsxHost = {
-  /** The session's cwd and project root, or `null` for a session this runtime does not hold. */
+  /** The session's cwd, project root and scratchpad, or `null` for a session this runtime does not hold. */
   sessionRoots(sessionId: string): FsxSessionRoots | null
   /** Loads a `file:` URL in the runtime's viewer window; absent where the host has none. */
   showInViewer?: (url: string) => Promise<void>
@@ -242,6 +249,18 @@ async function rootFormsOf(host: HostBridge, roots: FsxSessionRoots, homeDir: st
       ownSandbox = [sandbox, realSandbox].some(form => !!form && isStrictlyInside(form, root))
     }
     forms.set(root, ownSandbox ? excluded.filter(tree => !inside.includes(tree)) : excluded)
+  }
+  // Security: the scratchpad reaches only its own subtree, so an excluded tree that holds it (the
+  // fallback location inside the session's storage) is dropped for this root alone. Its resolved
+  // form comes from its nearest existing ancestor: the directory is created on first write.
+  if (roots.scratchpadDir) {
+    const scratchForms = new Set([roots.scratchpadDir])
+    const real = await realpathOfNearest(host, roots.scratchpadDir, realpaths)
+    if (real) scratchForms.add(real)
+    for (const root of scratchForms) {
+      if (forms.has(root)) continue
+      forms.set(root, excluded.filter(tree => !isStrictlyInside(tree, root)))
+    }
   }
   return { forms, realpaths }
 }
