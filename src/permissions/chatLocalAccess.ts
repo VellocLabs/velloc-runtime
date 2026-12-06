@@ -72,14 +72,14 @@ async function isInside(
 }
 
 /**
- * The directory a confined file tool call reaches, or undefined when it cannot
+ * The path a file tool call reaches, or undefined when it cannot
  * be checked. Glob / Grep without a `path` search the cwd. Glob's `pattern` is
  * a second path: the host searches from an absolute pattern's static base and
  * ignores `path`, so that base is the target; a pattern with no static base or
  * with a `..` segment is refused. Grep's `glob` only filters the walk under
  * `path` and needs no check of its own.
  */
-function confinedTarget(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {
+export function fileToolTarget(toolName: string, input: Record<string, unknown>, cwd: string): string | undefined {
   const target = extractFilePath(input) ?? cwd
   if (toolName !== 'Glob' || typeof input.pattern !== 'string') return target
   const pattern = input.pattern
@@ -99,7 +99,7 @@ export async function confinedFileAccessDenial(
 ): Promise<string | null> {
   const reads = READ_ONLY_FILE_TOOLS.has(toolName)
   if (!reads && !WRITING_FILE_TOOLS.has(toolName)) return null
-  const target = confinedTarget(toolName, input, roots.cwd)
+  const target = fileToolTarget(toolName, input, roots.cwd)
   if (target !== undefined) {
     const memo = newResolutionMemo()
     const readable = reads ? [...roots.skillRoots, uploadsDirOf(roots.cwd)] : []

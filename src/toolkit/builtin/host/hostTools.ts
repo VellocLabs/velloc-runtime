@@ -21,6 +21,7 @@ import type {
 import type { PageFingerprint } from '../../../engine/loop/agentLoopState'
 import type { RuntimeConfig } from '../../../runtime/interfaces/RuntimeConfig'
 import { SHELL_TOOL_ID } from '../../../prompting/processToolNames'
+import { shellToolSelfVerdict } from '../../../permissions/shellDirectoryGuard'
 import { isHostedToolReadOnly } from '../../../permissions/hostedToolReadOnly'
 import { normalizePathKey } from '../../../utils/paths'
 import {
@@ -238,6 +239,10 @@ function buildHostTool(
       ? {
           checkInput: async (input: HostedToolInput) =>
             shellSleepGuard(definition.name, input),
+          // Security: the shell default — allow or ask, never "no opinion",
+          // which the gate would take as an allow (F-13).
+          selfVerdict: (input: HostedToolInput, context: ToolCallContext) =>
+            shellToolSelfVerdict(definition.name, input as Record<string, unknown>, context),
         }
       : {}),
     // Dispatch directly to the C++-side `browser.<name>` action via

@@ -59,6 +59,7 @@ export {
 import { READ_TOOL_ID } from '../prompting/fileToolNames'
 import { planDocPath, planFileExists } from '../utils/planFiles'
 import { vetFileRead } from '../permissions/filesystemPermission'
+import { buildFilePermissionContext } from '../toolkit/run/toolPermissionGate'
 import { assertUntrustedReadAllowed, untrustedReadDeniedMessage } from '../permissions/untrustedReadBoundary'
 import { extnameRuntimePath, relativeRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
 import { PART_TOOL_CALL, isAttachmentMessage } from '../runtime/VercelModelConstants'
@@ -417,22 +418,8 @@ async function mentionReadBehavior(
   if (!permission) {
     return 'allow'
   }
-  const decision = await vetFileRead(
-    READ_TOOL_ID,
-    { file_path: resolvedTarget },
-    {
-      cwd: context.options.cwd,
-      projectRoot: context.options.projectRoot,
-      homeDir: context.options.homeDir,
-      extraWorkspaceRoots: permission.extraWorkspaceRoots,
-      mode: permission.mode,
-      ruleLists: permission.ruleLists,
-      allowRuleBook: permission.allowRuleBook as Record<string, string[]>,
-      denyRuleBook: permission.denyRuleBook as Record<string, string[]>,
-      askRuleBook: permission.askRuleBook as Record<string, string[]>,
-      fs: fsForContext(context),
-    },
-  )
+  // The session's full file context: the user's own mention attaches unless a deny rule covers it (F-13).
+  const decision = await vetFileRead(READ_TOOL_ID, { file_path: resolvedTarget }, buildFilePermissionContext(context, permission))
   return decision.behavior
 }
 

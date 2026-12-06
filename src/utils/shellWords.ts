@@ -1,7 +1,7 @@
 /**
  * Contract: a static, best-effort reading of a Bash or PowerShell command line
  * as words and operators. Quotes are removed, heredoc bodies and comments are
- * skipped, command substitutions and script blocks are returned as nested
+ * skipped (a PowerShell `#requires` directive is reported), command substitutions and script blocks are returned as nested
  * lines. Never touches the filesystem and never expands anything: a word that
  * carries an expansion is marked so. Not a full shell parser.
  */
@@ -37,6 +37,8 @@ export type Tokenized = {
   tokens: Token[]
   /** Command substitutions and script blocks, analysed as nested lines. */
   nested: string[]
+  /** PowerShell: the directive comments the line carries (`#requires`), lowercased. */
+  directives?: string[]
 }
 
 const BASH_OPS = ['||', '&&', ';;', '|', ';', '&', '(', ')'] as const
@@ -284,6 +286,7 @@ const PS_OPS = ['||', '&&', '|', ';'] as const
 export function tokenizePowerShell(command: string): Tokenized {
   const tokens: Token[] = []
   const nested: string[] = []
+  const directives: string[] = []
   let buf = ''
   let hasWord = false
   let literal = true
@@ -329,6 +332,9 @@ export function tokenizePowerShell(command: string): Tokenized {
       continue
     }
     if (ch === '#' && !hasWord) {
+      // A comment, unless it is a directive the shell acts on.
+      const directive = /^#(requires)\b/i.exec(command.slice(i, i + 10))
+      if (directive) directives.push(`#${directive[1]!.toLowerCase()}`)
       while (i < command.length && command[i] !== '\n') i++
       continue
     }
@@ -456,6 +462,20 @@ export function tokenizePowerShell(command: string): Tokenized {
       i += op.length
       continue
     }
+    if (ch === '&' && next !== '&') {
+      // `2>&1`: a stream merge, part of the redirection's target.
+      if (!hasWord && tokens[tokens.length - 1]?.kind === 'redirect') {
+        buf += ch
+        hasWord = true
+        i++
+        continue
+      }
+      // The call operator before a command, or a background job after one.
+      flush()
+      tokens.push({ kind: 'op', text: '&', at: i })
+      i++
+      continue
+    }
     let matchedOp: string | null = null
     for (const op of PS_OPS) {
       if (command.startsWith(op, i)) {
@@ -474,7 +494,7 @@ export function tokenizePowerShell(command: string): Tokenized {
     i++
   }
   flush()
-  return { tokens, nested }
+  return { tokens, nested, ...(directives.length > 0 ? { directives } : {}) }
 }
 
 export type Simple = { words: Word[]; redirects: Array<{ op: string; target: Word | null }> }

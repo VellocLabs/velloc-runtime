@@ -537,8 +537,9 @@ export type PendingPermissionRequest = {
    *  Absent for an ordinary rule ask. */
   reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
   /** For an `outside-workspace` ask: the directory the user can grant. The
-   *  banner's "Allow this folder" adds it to `additionalDirectories` so EVERY
-   *  file tool may operate there (broader than a per-tool allow rule). */
+   *  banner's "Allow this folder" adds it as a working directory for this
+   *  session, so EVERY file tool may operate there (broader than a per-tool
+   *  allow rule). */
   directory?: string
   /** Suggested permission updates offered by the ask dialog
    *  (setMode:acceptEdits / addDirectories). */
@@ -574,6 +575,8 @@ export type ToolUseConfirmPermissionResult = {
   suggestedRules?: string[]
   reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
   directory?: string
+  /** Permission updates the dialog offers (a switch to acceptEdits, folders). */
+  suggestions?: PendingPermissionRequest['suggestions']
   planText?: string
   planFilePath?: string
   restoreMode?: ApprovalMode

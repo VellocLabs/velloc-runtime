@@ -345,8 +345,18 @@ export class AgentPermissionCoordinator {
   ): Promise<void> {
     const runtime = this.runtime
     if (!updates || updates.length === 0 || !runtime) return
-    for (const update of updates) runtime.engine.applyRuleChange(update)
-    this.host.shareRuleEdits?.(updates)
+    // A mode switch is the session's own, applied as a picked mode is (saved
+    // to the session's metadata); descendants follow the session's mode.
+    const shared: RuleEdit[] = []
+    for (const update of updates) {
+      if (update.type === 'setMode') {
+        await this.applyMode(update.mode)
+      } else {
+        runtime.engine.applyRuleChange(update)
+        shared.push(update)
+      }
+    }
+    if (shared.length > 0) this.host.shareRuleEdits?.(shared)
     for (const update of updates) {
       const dest = 'destination' in update ? update.destination : undefined
       if (

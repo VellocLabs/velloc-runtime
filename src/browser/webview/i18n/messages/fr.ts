@@ -1223,7 +1223,8 @@ export const fr: Messages = {
   'permission.deny': 'Refuser',
   'permission.allowOnce': 'Autoriser une fois',
   'permission.alwaysAllow': 'Toujours autoriser',
-  'permission.allowFolder': 'Autoriser ce dossier',
+  'permission.allowFolderForSession': 'Autoriser ce dossier pour cette session',
+  'permission.acceptEditsForSession': 'Accepter les modifications pour cette session',
   'permission.allowReadFolder': 'Autoriser la lecture de ce dossier',
   'permission.feedbackPlaceholder':
     'Facultatif : indiquez au modèle ce qu’il doit faire autrement…',

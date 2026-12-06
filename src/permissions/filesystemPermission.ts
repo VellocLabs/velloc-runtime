@@ -15,6 +15,7 @@ import {
 import { FIND_FILES_TOOL_ID } from '../prompting/processToolNames'
 import { dirnameRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
 import { extractFilePath, pathMatchesRuleWithRoot } from './filePathRuleMatching'
+import { fileToolTarget } from './chatLocalAccess'
 import {
   parseRuleText,
   type ToolRuleSpec,
@@ -717,10 +718,11 @@ function reachesNetworkOutsideRoots(namedPath: string, forms: PathForms, ctx: Fi
 // ---------------------------------------------------------------------------
 
 /**
- * Contract: write pipeline, in order: deny rule → deny; internal carve-out
- * and session `.velloc/skills/**` → allow; safety → ask; ask rule → ask;
- * acceptEdits in the working dir → allow; allow rule → allow; else allow
- * inside the working dir, ask outside. With `ctx.fs.realpath`, links are
+ * Contract: write pipeline, in order: deny rule → deny; unresolvable or
+ * runtime-private path → deny; ask rule → ask; internal carve-out (a
+ * sensitive file name excepted) and session `.velloc/skills/**` → allow;
+ * safety → ask; acceptEdits in the working dir → allow; allow rule → allow;
+ * else ask, inside the working dir as well (F-13). With `ctx.fs.realpath`, links are
  * resolved: a deny/safety hit on ANY of the original and resolved path wins,
  * the working dir needs the original under a literal root AND the resolved
  * path under a resolved root, and a path that cannot be resolved is denied.
@@ -806,15 +808,28 @@ export async function vetFileWrite(
     return { behavior: 'deny', message: fenceDenialMessage(toolName, 'write', filePath) }
   }
 
+  // 1.5. Ask rule — before every carve-out and allow. An ask on ANY
+  //      representation wins, so `ask: ['Write(/tmp/**)']` still prompts
+  //      beside `allow: ['Write']`.
+  const askMatch = matchAnyPath(ctx.askRuleBook, ctx.ruleLists?.ask, toolName, pathsToCheck, roots)
+  if (askMatch) {
+    return {
+      behavior: 'ask',
+      message: `Permission required to write ${filePath} (rule "${askMatch.ruleString}").`,
+      verdictReason: { type: 'rule', rule: askMatch.ruleString, source: askMatch.source as any },
+    }
+  }
+
   // 1.5. Internal carve-out: plan file + memory dir + scratchpad + per-task
-  // workspace + .velloc internal-state subdirs are always writable. MUST come
-  // before the dangerous-dir check (`.velloc` is a dangerous dir, but
-  // plans/memory/sessions/worktrees/projects live under it). A target that
-  // follows a link must name a carve-out path too, and its resolved form must
-  // stay inside it; a target with no link of its own is matched on its
-  // resolved form, so a carve-out root's other host spelling (an 8.3 short
-  // name) still matches. The subdir list mirrors VELLOC_INTERNAL_STATE_DIRS.
-  if (await isInternalWriteForms(forms, ctx, memo)) {
+  // workspace + .velloc internal-state subdirs are writable without a prompt,
+  // except a sensitive file name. MUST come before the dangerous-dir check
+  // (`.velloc` is a dangerous dir, but plans/memory/sessions/worktrees/projects
+  // live under it). A target that follows a link must name a carve-out path
+  // too, and its resolved form must stay inside it; a target with no link of
+  // its own is matched on its resolved form, so a carve-out root's other host
+  // spelling (an 8.3 short name) still matches. The subdir list mirrors
+  // VELLOC_INTERNAL_STATE_DIRS.
+  if (!hasSensitiveFileName(forms.lexical) && await isInternalWriteForms(forms, ctx, memo)) {
     return { behavior: 'allow' }
   }
 
@@ -860,18 +875,6 @@ export async function vetFileWrite(
     }
   }
 
-  // 2. Ask rule — explicit ask rules take precedence over allow rules.
-  // An ask on ANY representation wins. This ensures that if a user has both
-  // `ask: ['Write(/tmp/**)']` and `allow: ['Write']`, the ask rule still prompts.
-  const askMatch = matchAnyPath(ctx.askRuleBook, ctx.ruleLists?.ask, toolName, pathsToCheck, roots)
-  if (askMatch) {
-    return {
-      behavior: 'ask',
-      message: `Permission required to write ${filePath} (rule "${askMatch.ruleString}").`,
-      verdictReason: { type: 'rule', rule: askMatch.ruleString, source: askMatch.source as any },
-    }
-  }
-
   // 3. acceptEdits + working dir → allow. The original path under a literal
   //    root and the resolved path under a resolved root (a link escaping the
   //    workspace is not auto-allowed).
@@ -888,12 +891,7 @@ export async function vetFileWrite(
     }
   }
 
-  // 5. Default. Writes INSIDE the working dir are allowed without a prompt;
-  //    only writes outside it prompt. Both forms inside, as in step 3 (link
-  //    escape → prompt).
-  if (isInWorkingDir(forms.lexical, ctx, forms)) {
-    return { behavior: 'allow' }
-  }
+  // 5. Default: ask, inside the working dir too (F-13).
   return {
     behavior: 'ask',
     message: `Permission required to write ${filePath}.`,
@@ -910,7 +908,9 @@ export async function vetFileWrite(
 /**
  * Contract: read pipeline, in order: network or suspicious path → ask;
  * deny rule → deny; ask rule → ask; write allow, working dir, internal path,
- * read allow → allow; else allow (reads are not gated).
+ * read allow → allow; else ask with a `workingDir` reason (F-13). Glob and
+ * Grep are checked at the path they search (`fileToolTarget`); one that
+ * cannot be told asks.
  */
 export async function vetFileRead(
   toolName: string,
@@ -931,10 +931,13 @@ export async function vetFileRead(
     }
   }
 
-  const filePath = extractFilePath(input)
+  const filePath = fileToolTarget(toolName, input, ctx.cwd)
   if (!filePath) {
-    // No path to check — allow (Glob/Grep with no explicit path).
-    return { behavior: 'allow' }
+    return {
+      behavior: 'ask',
+      message: `Permission required to use ${toolName}: the path it searches cannot be told.`,
+      verdictReason: { type: 'workingDir' },
+    }
   }
 
   const roots: RuleRoots = {
@@ -1027,14 +1030,23 @@ export async function vetFileRead(
     }
   }
 
-  // 9. Default → allow. Reads outside the working dir are not gated: in the
-  //    sandbox model the agent legitimately reads beyond it.
-  return { behavior: 'allow' }
+  // 9. Default: ask (F-13).
+  return {
+    behavior: 'ask',
+    message: `Permission required to read ${filePath}.`,
+    verdictReason: { type: 'workingDir' },
+  }
 }
 
 // ---------------------------------------------------------------------------
 // Internal helpers
 // ---------------------------------------------------------------------------
+
+/** Whether the file `filePath` names is one the write safety check guards wherever it lies. */
+function hasSensitiveFileName(filePath: string): boolean {
+  const basename = filePath.split(/[/\\]+/).filter(Boolean).pop() ?? ''
+  return checkWriteSafety(`/${basename}`, { cwd: '/' }) !== null
+}
 
 /**
  * Write-safety verdict for one representation of the target: the protected
@@ -1051,6 +1063,12 @@ function checkWriteSafety(
     isOpenRuntimeChild: (next, resolved) =>
       next === 'shared-workspace' || isWorkingStateSegment(next, resolved, ctx),
   })
+}
+
+/** Security: whether a write to `filePath` meets the write safety check
+ *  (sensitive file or directory, suspicious Windows path), as a file tool's would. */
+export function isSensitiveWriteTarget(filePath: string, ctx: FilePermissionContext): boolean {
+  return checkWriteSafety(filePath, ctx) !== null
 }
 
 /**

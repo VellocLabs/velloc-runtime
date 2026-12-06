@@ -147,6 +147,9 @@ export function useThreadApprovalContexts({
       const allowRulesOffered = queuedPermissionConfirm.permissionResult.allowRulesOffered !== false
       const canAllowReadFolder =
         allowRulesOffered && request.reason === 'outside-read' && Boolean(request.directory)
+      const canAcceptEdits = (queuedPermissionConfirm.permissionResult.suggestions ?? []).some(
+        s => s.type === 'setMode' && s.mode === 'acceptEdits',
+      )
       const origin = queuedPermissionConfirm.origin
       return {
         pending: {
@@ -157,14 +160,17 @@ export function useThreadApprovalContexts({
         canAllowFolder,
         canAllowReadFolder,
         canAlwaysAllow: allowRulesOffered,
+        canAcceptEdits,
         resolve: async (decision, feedback) => {
           const ruleEdits: RuleEdit[] = []
           if (decision === 'allow-folder' && request.directory) {
             ruleEdits.push({
               type: 'addDirectories',
               directories: [request.directory],
-              destination: 'localSettings',
+              destination: 'session',
             })
+          } else if (decision === 'accept-edits') {
+            ruleEdits.push({ type: 'setMode', mode: 'acceptEdits', destination: 'session' })
           } else if (decision === 'allow-read-folder' && request.directory) {
             ruleEdits.push({
               type: 'addRules',

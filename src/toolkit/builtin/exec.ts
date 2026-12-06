@@ -16,15 +16,22 @@ import {
   FILE_READ_TOOLS,
   FILE_WRITE_TOOLS,
   dialogRefusalMessage,
+  type ToolPermissionVerdict,
+  type ToolUseConfirmMetadata,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
-import { confirmWithPermissionRequestHooks } from '../../lifecycleHooks/permissionRequestHooks'
+import {
+  confirmWithPermissionRequestHooks,
+  permissionSuggestionsOf,
+} from '../../lifecycleHooks/permissionRequestHooks'
 import {
   vetFileRead,
   vetFileWrite,
 } from '../../permissions/filesystemPermission'
-import { evaluateRuleGate } from '../../permissions/ruleEngine'
-import { ruleDenialMessage } from '../../permissions/denialMessages'
+import { evaluateRuleGate, suggestAllowRule } from '../../permissions/ruleEngine'
+import { isShellTool } from '../../permissions/shellSegments'
+import { checkShellPaths } from '../../permissions/shellDirectoryGuard'
+import { dontAskRejectMessage, ruleDenialMessage } from '../../permissions/denialMessages'
 import {
   isToolAllowedInPlanMode,
   planModeRejectMessage,
@@ -59,6 +66,12 @@ export type ExecInput = {
 
 export type ExecOutput = string
 
+export type NestedRunOptions = {
+  prepareCall?: (finalInput: Record<string, unknown>) => Record<string, unknown>
+  /** A registered `exec` command: the shell's own default counts as an allow (F-13). */
+  registeredCommand?: true
+}
+
 // Monotonic counter so two concurrent same-name `ask` calls in the same
 // millisecond get distinct toolUseIDs (the permission coordinator keys parked
 // resolvers by approvalCallId; a collision would drop one and hang it).
@@ -78,9 +91,10 @@ function serializeToolResultData(data: unknown): string {
 /**
  * Contract: runs one nested tool call in THIS runtime scope through the same
  * permission phases, in the same order, as a direct model call: plan-mode gate;
- * file pipeline, or rule gate + write target; the tool's `checkPermissions`; one
- * ask via `requestToolUseConfirm` (no surface ⇒ deny); PreToolUse/PostToolUse hooks.
- * The hosted file/shell tools' own self-gate allows all, so every phase is needed.
+ * file pipeline, or rule gate + write target (a shell step: the rule gate, the
+ * shell's own default and the shell path check, as one verdict); the tool's
+ * `checkPermissions`; one ask via `requestToolUseConfirm` carrying the dialog's
+ * suggestions (no surface or dontAsk ⇒ deny); PreToolUse/PostToolUse hooks.
  * Tools with `requiresUserInteraction` are refused. `options.prepareCall` rewrites
  * the input handed to `tool.call` only after every gate and PreToolUse hook ran.
  */
@@ -90,9 +104,7 @@ export async function runNestedTool(
   context: ToolCallContext,
   canUseTool: PermissionDecider,
   invokingRow: Message,
-  options?: {
-    prepareCall?: (finalInput: Record<string, unknown>) => Record<string, unknown>
-  },
+  options?: NestedRunOptions,
 ): Promise<NestedToolOutcome> {
   // A mod hooking `tool.call` sees the step as it sees a direct call — the
   // hooks around the whole pipeline below (toolCallThroughMods.ts).
@@ -126,9 +138,7 @@ async function runNestedToolCore(
   context: ToolCallContext,
   canUseTool: PermissionDecider,
   invokingRow: Message,
-  options?: {
-    prepareCall?: (finalInput: Record<string, unknown>) => Record<string, unknown>
-  },
+  options?: NestedRunOptions,
 ): Promise<NestedToolOutcome> {
   const tool = resolveToolByName(context.options.tools, name)
   if (!tool) {
@@ -159,11 +169,16 @@ async function runNestedToolCore(
   const askNested = async (
     askInput: Record<string, unknown>,
     message: string | undefined,
+    metadata?: ToolUseConfirmMetadata,
   ): Promise<Record<string, unknown> | null> => {
     // Security: with managed rules only, no hook allows and no allow rule is
     // offered (F-13).
     const managedRulesOnly = context.readAppState?.().permissionRules?.managedRulesOnly === true
     const hookOptions = managedRulesOnly ? { allowFromHooks: false } : undefined
+    if (context.readAppState?.().permissionRules?.mode === 'dontAsk') {
+      denialMessage = dontAskRejectMessage(name)
+      return null
+    }
     // Contexts with no prompt to show (headless, or a sub-agent with no owner
     // to relay to): give PermissionRequest hooks their chance, then auto-deny —
     // never park a prompt that would hang forever. Same rule as the main pipeline.
@@ -202,11 +217,12 @@ async function runNestedToolCore(
           message,
           updatedInput: askInput,
           ...(managedRulesOnly ? { allowRulesOffered: false as const } : {}),
+          ...metadata,
         },
         askedAtMs: Date.now(),
       },
       context,
-      undefined,
+      permissionSuggestionsOf(metadata),
       hookOptions,
     )
     if (resolution.behavior !== 'allow') {
@@ -233,10 +249,12 @@ async function runNestedToolCore(
       /* minimal contexts (tests) — no plan-file carve-out */
     }
     if (
-      !isToolAllowedInPlanMode(tool, input, {
-        cwd: context.options.cwd,
-        path: planFilePath,
-      })
+      !isToolAllowedInPlanMode(
+        tool,
+        input,
+        { cwd: context.options.cwd, path: planFilePath },
+        context.options.sessionScratchpadDir,
+      )
     ) {
       return { ok: false, data: planModeRejectMessage(name) }
     }
@@ -285,7 +303,17 @@ async function runNestedToolCore(
         data: ruleDenialMessage(name, input, ruleDecision.ruleString),
       }
     }
-    if (ruleDecision.behavior === 'ask') {
+    if (isShellTool(name) && planModeContext) {
+      // A shell step meets the same default and path check as a direct call.
+      const verdict = await nestedShellVerdict(tool, input, ruleDecision, context, planModeContext, options?.registeredCommand)
+      if (verdict.decision === 'deny') return { ok: false, data: verdict.message }
+      if (verdict.decision === 'ask') {
+        const allowed = await askNested(verdict.requestedInput, verdict.message ?? 'Permission required', verdict.metadata)
+        if (!allowed) return { ok: false, data: denialMessage! }
+        finalInput = allowed
+      }
+      runSelfGate = false
+    } else if (ruleDecision.behavior === 'ask') {
       const allowed = await askNested(input, 'Permission required')
       if (!allowed) return { ok: false, data: denialMessage! }
       finalInput = allowed
@@ -422,6 +450,53 @@ async function runNestedToolCore(
   return { ok: true, data: postNote ? `${data}\n${postNote}` : data, raw: result.data }
 }
 
+/**
+ * Security: the verdict for a nested shell step: the rule gate's answer, else
+ * the tool's own default (an allow for a registered `exec` command), then the
+ * shell path check. Its ask carries the dialog's suggestions.
+ */
+async function nestedShellVerdict(
+  tool: ToolContract,
+  input: Record<string, unknown>,
+  rule: ReturnType<typeof evaluateRuleGate>,
+  context: ToolCallContext,
+  ruleSet: NonNullable<ReturnType<ToolCallContext['readAppState']>['permissionRules']>,
+  registeredCommand: true | undefined,
+): Promise<ToolPermissionVerdict> {
+  const resume = { ruleSet }
+  const askFor = (message: string | undefined, stage: 'rule' | 'self'): ToolPermissionVerdict => {
+    const { suggestedRule, suggestedRules, summary } = suggestAllowRule(tool.name, input)
+    return {
+      decision: 'ask',
+      requestedInput: input,
+      message,
+      metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary },
+      safety: false,
+      resume: { ...resume, stage },
+      reason: message,
+    }
+  }
+  const allow: ToolPermissionVerdict = {
+    decision: 'allow',
+    updatedInput: input,
+    permissionResult: { behavior: 'allow', updatedInput: input },
+    ...(rule.behavior === 'allow' && rule.ruleString ? { rule: rule.ruleString } : {}),
+  }
+  let verdict: ToolPermissionVerdict
+  if (rule.behavior === 'ask') {
+    verdict = askFor('Permission required', 'rule')
+  } else if (rule.behavior === 'allow' || registeredCommand) {
+    verdict = allow
+  } else {
+    const own = (await tool.selfVerdict(input, context)) as ToolPermissionResult
+    if (own.behavior === 'deny') {
+      return { decision: 'deny', message: own.message ?? `Permission denied for ${tool.name}.` }
+    }
+    verdict = own.behavior === 'ask' ? askFor(own.message, 'self') : allow
+  }
+  return checkShellPaths(tool.name, verdict, context)
+}
+
 // Security: the allowlist. Excluded on purpose: shells / interpreters, generic file
 // utilities (file access goes through the read tools / `SuperEdit`), and `npx` (runs
 // an arbitrary package). An entry may carry a subcommand allowlist (`npm run` runs
@@ -543,6 +618,7 @@ export async function runExec(
     context,
     canUseTool,
     invokingRow,
+    { registeredCommand: true },
   )
   // The command never ran (denied / blocked / Bash unavailable) — surface the
   // reason as the refusal.

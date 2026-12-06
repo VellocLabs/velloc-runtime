@@ -414,8 +414,10 @@ function powershellShape(words: Word[]): CommandShape | null {
     const paths = parsed.path ?? parsed.positional[parsed.named.has('-pattern') ? 0 : 1] ?? []
     return { operands: paths.map(operand('read', false)) }
   }
-  if (PS_CREATE.has(name)) return { operands: first.map(operand('create', parsed.named.has('-name'))) }
-  if (PS_REMOVE.has(name)) return { operands: first.map(word => ({ word, op: 'change' as const, walks: false, removes: true as const })) }
+  if (PS_CREATE.has(name)) return { operands: first.map(operand('create', parsed.named.has('-name'))), writes: true }
+  if (PS_REMOVE.has(name)) {
+    return { operands: first.map(word => ({ word, op: 'change' as const, walks: false, removes: true as const })), writes: true }
+  }
   if (PS_MOVE.has(name) || PS_COPY.has(name)) {
     const destination = parsed.named.get('-destination') ?? (parsed.path ? parsed.positional[0] : parsed.positional[1]) ?? []
     const move = PS_MOVE.has(name)
@@ -424,9 +426,10 @@ function powershellShape(words: Word[]): CommandShape | null {
         ...first.map(word => (move ? { word, op: 'change' as const, walks: false, removes: true as const } : operand('read', false)(word))),
         ...destination.map(operand('change', false)),
       ],
+      writes: true,
     }
   }
-  if (PS_CHANGE.has(name)) return { operands: first.map(operand('change', false)) }
+  if (PS_CHANGE.has(name)) return { operands: first.map(operand('change', false)), writes: true }
   return nestedShape(name, args)
 }
 

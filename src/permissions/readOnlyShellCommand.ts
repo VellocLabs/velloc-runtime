@@ -5,7 +5,8 @@
  * harmless one. The line is read with the shell's own tokenizer: it must
  * split at `&&`, `||`, `;` and `|` only, carry no nested line (substitution,
  * script block, parenthesised expression), redirect only to the null device,
- * and every command must be read-only per readOnlyCommandTable.ts.
+ * carry no PowerShell directive (`#requires`), and every command must be
+ * read-only per readOnlyCommandTable.ts.
  * Security: no wrapper (`env cmd`, `timeout`), no leading assignment
  * (`VAR=x cmd`) and no command named by a path or a variable is read-only.
  */
@@ -156,7 +157,7 @@ export function isReadOnlyShellCommand(command: unknown, shell: ShellKind): bool
   let tokens: Token[]
   try {
     const tokenized = shell === 'bash' ? tokenizeBash(line) : tokenizePowerShell(line)
-    if (tokenized.nested.length > 0) return false
+    if (tokenized.nested.length > 0 || tokenized.directives) return false
     tokens = tokenized.tokens
   } catch {
     return false

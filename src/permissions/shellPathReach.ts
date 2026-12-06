@@ -204,15 +204,20 @@ function record(operand: PathOperand, cwd: string | null, changed: boolean, walk
   })
 }
 
+type PlacedCommand = { simple: Simple; depth: number; endsPipe: boolean; afterPipe: boolean }
+
 /** The simple commands of a token list, each with the subshell depth it runs
- *  at; Bash `( … )` and every pipeline stage but the last run in a subshell. */
-function commandsWithDepth(tokens: Token[], dialect: ShellDialect): Array<{ simple: Simple; depth: number; endsPipe: boolean }> {
-  const out: Array<{ simple: Simple; depth: number; endsPipe: boolean }> = []
+ *  at; Bash `( … )` and every pipeline stage but the last run in a subshell.
+ *  `afterPipe`: the command reads the previous stage's output. */
+function commandsWithDepth(tokens: Token[], dialect: ShellDialect): PlacedCommand[] {
+  const out: PlacedCommand[] = []
   let depth = 0
   let run: Token[] = []
+  let afterPipe = false
   const flush = (endsPipe: boolean) => {
-    for (const simple of splitSimple(run, () => true)) out.push({ simple, depth, endsPipe })
+    for (const simple of splitSimple(run, () => true)) out.push({ simple, depth, endsPipe, afterPipe })
     run = []
+    afterPipe = endsPipe
   }
   for (const token of tokens) {
     if (token.kind === 'op' && dialect === 'bash' && (token.text === '(' || token.text === ')')) {
@@ -269,7 +274,7 @@ function walkLine(command: string, startCwd: string | null, changedAtStart: bool
   // The cwd and change flag to return to when a subshell ends.
   const saved: Array<{ cwd: string | null; changed: boolean }> = []
   let atDepth = 0
-  for (const { simple, depth: level, endsPipe } of commandsWithDepth(tokens, walk.dialect)) {
+  for (const { simple, depth: level, endsPipe, afterPipe } of commandsWithDepth(tokens, walk.dialect)) {
     while (atDepth < level) {
       saved.push({ cwd, changed })
       atDepth++
@@ -279,10 +284,10 @@ function walkLine(command: string, startCwd: string | null, changedAtStart: bool
       atDepth--
     }
     const restore = endsPipe ? { cwd, changed } : null
-    walkSimple(simple)
+    walkSimple(simple, afterPipe)
     if (restore) ({ cwd, changed } = restore)
   }
-  function walkSimple(simple: Simple): void {
+  function walkSimple(simple: Simple, afterPipe: boolean): void {
     const effect = walk.dialect === 'bash' ? wrapperEffect(simple.words) : {}
     let at = cwd
     if (effect.chdir) {
@@ -296,6 +301,10 @@ function walkLine(command: string, startCwd: string | null, changedAtStart: bool
     if (!shape) return
     if (effect.unknownInput && (shape.writes || shape.operands.some(o => o.op !== 'read'))) {
       walk.out.reach.push({ word: 'xargs', path: null, foreign: false, op: 'change', walks: false })
+    }
+    // A PowerShell write that names no target takes it from pipeline input: known only at run time.
+    if (walk.dialect === 'powershell' && afterPipe && shape.writes && shape.operands.every(o => o.op === 'read')) {
+      walk.out.reach.push({ word: `| ${words![0]!.text}`, path: null, foreign: false, op: 'change', walks: false })
     }
     if (at !== cwd) {
       for (const operand of shape.operands) record(operand, at, true, walk)

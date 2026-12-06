@@ -18,8 +18,10 @@ import {
   dialogRefusalMessage,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
-import { confirmWithPermissionRequestHooks } from '../../lifecycleHooks/permissionRequestHooks'
+import { dontAskRejectMessage } from '../../permissions/denialMessages'
+import { confirmWithPermissionRequestHooks, permissionSuggestionsOf } from '../../lifecycleHooks/permissionRequestHooks'
 import {
+  proposeAllowRules,
   vetFileRead,
   vetFileWrite,
 } from '../../permissions/filesystemPermission'
@@ -386,10 +388,14 @@ async function gatePermission(
   if (behavior === 'deny') {
     throw fsError('NotAllowedError', message ?? 'Permission denied.')
   }
-  if (behavior !== 'ask') return
+  // The existence probe asks nothing of its own: the read or write after it does (F-13).
+  if (behavior !== 'ask' || op === 'stat') return
 
   const isBypass = planModeContext.mode === 'bypassPermissions'
   if (isBypass && !isSafetyAsk) return
+  if (planModeContext.mode === 'dontAsk') {
+    throw fsError('NotAllowedError', dontAskRejectMessage(gateToolName))
+  }
 
   // No prompt can be shown (headless, or a sub-agent with no owner to relay
   // to): PermissionRequest hooks get their chance, then auto-deny — never park
@@ -424,9 +430,14 @@ async function gatePermission(
           | 'outside-workspace'
           | 'suspicious-path'
           | undefined)
-      : undefined
+      : isRead && decision.verdictReason?.type === 'workingDir'
+        ? ('outside-read' as const)
+        : undefined
   const directory =
-    pathSafetyReason === 'outside-workspace' ? dirnameRuntimePath(gated) : undefined
+    pathSafetyReason === 'outside-workspace' || pathSafetyReason === 'outside-read'
+      ? dirnameRuntimePath(gated)
+      : undefined
+  const suggestions = proposeAllowRules(gated, isRead ? 'read' : 'write', filePermCtx)
   // PermissionRequest hooks run beside the dialog, as on the main pipeline.
   const resolution = await confirmWithPermissionRequestHooks(
     requestToolUseConfirm,
@@ -442,10 +453,12 @@ async function gatePermission(
         updatedInput: { file_path: gated },
         reason: pathSafetyReason,
         directory,
+        suggestions,
       },
       askedAtMs: Date.now(),
     },
     context,
+    permissionSuggestionsOf({ suggestions }),
   )
   if (resolution.behavior !== 'allow') {
     throw fsError('NotAllowedError', `${gated}: ${dialogRefusalMessage(gateToolName, resolution)}`)

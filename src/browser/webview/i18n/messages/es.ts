@@ -1223,7 +1223,8 @@ export const es: Messages = {
   'permission.deny': 'Denegar',
   'permission.allowOnce': 'Permitir una vez',
   'permission.alwaysAllow': 'Permitir siempre',
-  'permission.allowFolder': 'Permitir esta carpeta',
+  'permission.allowFolderForSession': 'Permitir esta carpeta en esta sesión',
+  'permission.acceptEditsForSession': 'Aceptar ediciones en esta sesión',
   'permission.allowReadFolder': 'Permitir leer esta carpeta',
   'permission.feedbackPlaceholder':
     'Opcional: indique al modelo qué debería hacer de otra manera…',

@@ -28,7 +28,7 @@ import {
 } from '../../lifecycleHooks/permissionRequestHooks'
 import { applyRuleEdits } from '../../permissions/ruleUpdates'
 import { isToolAllowedInPlanMode, planModeRejectMessage } from '../../permissions/planMode'
-import { confinedFileAccessDenial, isLocalAccessConfined } from '../../permissions/chatLocalAccess'
+import { confinedFileAccessDenial, fileToolTarget, isLocalAccessConfined } from '../../permissions/chatLocalAccess'
 import { nestedTurnBoardDenial } from '../../permissions/turnBoardCallers'
 import { planDocPath } from '../../utils/planFiles'
 import {
@@ -212,10 +212,11 @@ function folderToOffer(
   reason: string | undefined,
   target: string,
   callContext: ToolCallContext,
+  targetIsFolder = false,
 ): string | undefined {
-  return reason === 'outside-workspace' && target
-    ? dirnameRuntimePath(resolveRuntimePath(callContext.options.cwd, target))
-    : undefined
+  if ((reason !== 'outside-workspace' && reason !== 'outside-read') || !target) return undefined
+  const absolute = resolveRuntimePath(callContext.options.cwd, target)
+  return targetIsFolder ? absolute : dirnameRuntimePath(absolute)
 }
 
 /**
@@ -352,11 +353,15 @@ async function fileToolGate(
     if (isBypass && !isSafetyAsk) {
       return { settled: { behavior: 'allow', updatedInput: rawInput } }
     }
-    const target = extractFilePath(rawInput) ?? ''
+    const searches = !isWrite && tool.name !== 'Read'
+    const target = (isWrite ? extractFilePath(rawInput) : fileToolTarget(tool.name, rawInput, callContext.options.cwd)) ?? ''
     const { suggestedRule, suggestedRules } = suggestAllowRule(tool.name, rawInput)
+    // A read the default refuses is a read outside the working directories (F-13).
     const safetyReason =
       decision.verdictReason?.type === 'safetyCheck'
         ? (decision.verdictReason.reason as ToolUseConfirmMetadata['reason'])
+      : !isWrite && decision.verdictReason?.type === 'workingDir'
+        ? 'outside-read'
       : undefined
     const message = decision.message ?? 'Permission required'
     return {
@@ -369,7 +374,7 @@ async function fileToolGate(
           ...(suggestedRules ? { suggestedRules } : {}),
           summary: decision.message,
           reason: safetyReason,
-          directory: folderToOffer(safetyReason, target, callContext),
+          directory: folderToOffer(safetyReason, target, callContext, searches),
           suggestions: proposeAllowRules(target, isWrite ? 'write' : 'read', fileContext),
         },
         safety: isSafetyAsk,

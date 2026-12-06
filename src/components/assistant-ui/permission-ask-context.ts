@@ -11,6 +11,7 @@ export type ApprovalPick =
   | 'allow-always'
   | 'allow-folder'
   | 'allow-read-folder'
+  | 'accept-edits'
 
 export type PermissionAskEntry = {
   toolCallId: string
@@ -37,6 +38,9 @@ export type PermissionAskContextValue = {
   canAllowReadFolder?: boolean
   /** Whether "Always allow" applies; `false` when no allow rule can be added. */
   canAlwaysAllow?: boolean
+  /** Whether the switch to acceptEdits for this session applies (the ask
+   *  offers it: the session is in the default or plan mode). */
+  canAcceptEdits?: boolean
 }
 
 export const PermissionAskContext = createContext<PermissionAskContextValue>({})

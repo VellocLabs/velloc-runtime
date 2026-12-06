@@ -9,7 +9,10 @@
  * be resolved is outside). Bypass mode allows every ask but the
  * removal; an explicit allow rule for the command stands in for them too, but
  * only an exact one for a nested line, and on a line allowed one command at a
- * time only for the commands a rule covers. A pure `cd` that ends outside the
+ * time only for the commands a rule covers. An ask the shell's own default
+ * made (shellDefaultVerdict.ts) carries what the check found, the folder it
+ * may add and, when that alone would settle the line, the switch to
+ * acceptEdits. A pure `cd` that ends outside the
  * working directories is set back to the session's starting directory. With
  * a fence on, a path it keeps out is denied and what cannot be checked
  * against it asks in every mode; a write into the managed settings folder is
@@ -34,17 +37,20 @@ import { dirnameRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
 import { nativizeForHost } from '../utils/hostPathForm'
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
 import { EDIT_TOOL_ID, READ_TOOL_ID } from '../prompting/fileToolNames'
+import type { ToolPermissionResult } from '../toolkit/permissionVerdict'
 import {
   fenceIsOn,
   isInWorkingDirResolved,
   isInternalWritePath,
   isManagedSettingsPath,
   isReadableInternalPath,
+  isSensitiveWriteTarget,
   matchingPathRule,
   normPath,
   outsideFence,
   type FilePermissionContext,
 } from './filesystemPermission'
+import { lineOnlyEdits, shellDefaultVerdict } from './shellDefaultVerdict'
 import { compileCommandPattern } from './commandPattern'
 import { newResolutionMemo, resolvePathForms, type ResolutionMemo } from './pathContainment'
 import { resolvePatternRoot } from './filePathRuleMatching'
@@ -312,13 +318,74 @@ async function guardShellPaths(
 ): Promise<ToolPermissionVerdict> {
   const verdict = (await next(e)) as ToolPermissionVerdict
   const { toolName, resumed } = e as ToolPermissionEvent
+  return checkShellPaths(toolName, verdict, live as ToolCallContext, resumed)
+}
+
+const nestedPart = (nested: readonly string[]) => `runs a nested command line that is not checked: ${nested.join(', ')}`
+
+/** The parts of an ask the path findings add, in order. */
+function findingParts(found: Assessment): string[] {
+  const parts: string[] = []
+  if (found.nested.length > 0) parts.push(nestedPart(found.nested))
+  if (found.outside.length > 0) {
+    const paths = [...new Set(found.outside.map(r => r.path!))]
+    parts.push(`reaches outside the allowed working directories: ${paths.join(', ')}`)
+  }
+  if (found.unknown.length > 0) parts.push(`names a path only known at run time: ${found.unknown.join(', ')}`)
+  if (found.writesAfterChange) {
+    parts.push('changes directory and then writes, so where the writes land cannot be checked')
+  }
+  if (found.relativeReadAfterChange) {
+    parts.push('reads a relative path after changing directory while a Read deny rule applies')
+  }
+  return parts
+}
+
+/** The ask the shell's default made, with the path findings and what the
+ *  dialog can offer folded in: the folder to add, and the switch to
+ *  acceptEdits when that alone would settle the line's commands. */
+function foldFindingsIntoAsk(
+  verdict: Extract<ToolPermissionVerdict, { decision: 'ask' }>,
+  command: string,
+  dialect: ShellDialect,
+  found: Assessment,
+  mode: string | undefined,
+): ToolPermissionVerdict {
+  const parts = findingParts(found)
+  const offer = folderOffer(found.outside)
+  const suggestions: NonNullable<ToolUseConfirmMetadata['suggestions']> = [...(offer.suggestions ?? [])]
+  if ((mode === 'default' || mode === 'plan') && lineOnlyEdits(command, dialect)) {
+    suggestions.unshift({ type: 'setMode', mode: 'acceptEdits' })
+  }
+  if (parts.length === 0 && offer.reason === undefined && suggestions.length === 0) return verdict
+  const message =
+    parts.length === 0 || verdict.message === undefined
+      ? verdict.message
+      : `${verdict.message.replace(/\.$/, '')}; and ${parts.join('; and ')}.`
+  return {
+    ...verdict,
+    message,
+    reason: message,
+    metadata: { ...verdict.metadata, ...offer, ...(suggestions.length > 0 ? { suggestions } : {}) },
+  }
+}
+
+/**
+ * Contract: the shell path check applied to `verdict`, the engine's verdict
+ * for a `toolName` call; the verdict unchanged for a tool that is not a shell,
+ * a resumed call or a deny. Run by the native hook and by nested calls.
+ */
+export async function checkShellPaths(
+  toolName: string,
+  verdict: ToolPermissionVerdict,
+  callContext: ToolCallContext,
+  resumed = false,
+): Promise<ToolPermissionVerdict> {
   const dialect = DIALECT_OF[toolName]
   if (!dialect || resumed || verdict.decision === 'deny') return verdict
   const input = verdict.decision === 'allow' ? verdict.updatedInput : verdict.requestedInput
   if (typeof input.command !== 'string') return verdict
-  const callContext = live as ToolCallContext
   const reading = readCallLine(input.command, dialect, callContext, input.cwd)
-  if (reading.reach.length === 0 && reading.nested.length === 0) return verdict
 
   const ruleSet = callContext.readAppState().permissionRules
   const ctx = buildFilePermissionContext(callContext, ruleSet)
@@ -347,14 +414,19 @@ async function guardShellPaths(
   if (fence && 'ask' in fence && !(verdict.decision === 'ask' && verdict.safety)) {
     return askVerdict(toolName, input, fence.ask, {}, true, callContext)
   }
+  if (verdict.decision === 'ask') {
+    if (verdict.safety || verdict.resume.stage !== 'self') return verdict
+    const found = await assess(reading, ctx, newResolutionMemo())
+    return foldFindingsIntoAsk(verdict, input.command, dialect, found, ruleSet.mode)
+  }
+  if (reading.reach.length === 0 && reading.nested.length === 0) return verdict
   if (verdict.decision !== 'allow') return verdict
 
   if (ruleSet.mode === 'bypassPermissions') return verdict
   let found = await assess(reading, ctx, memo)
-  const nestedPart = `runs a nested command line that is not checked: ${found.nested.join(', ')}`
   if (verdict.rule !== undefined) {
     if (found.nested.length > 0 && !isExactCommandRule(verdict.rule)) {
-      return askVerdict(toolName, input, [nestedPart], {}, false, callContext)
+      return askVerdict(toolName, input, [nestedPart(found.nested)], {}, false, callContext)
     }
     if (ruleCoversLine(verdict.rule, input.command, toolName)) return verdict
     // Allowed one command at a time: the commands no allow rule covers are checked as usual.
@@ -363,21 +435,67 @@ async function guardShellPaths(
     found = await assess(readCallLine(rest, dialect, callContext, input.cwd), ctx, memo)
   }
 
-  const parts: string[] = []
-  if (found.nested.length > 0) parts.push(nestedPart)
-  if (found.outside.length > 0) {
-    const paths = [...new Set(found.outside.map(r => r.path!))]
-    parts.push(`reaches outside the allowed working directories: ${paths.join(', ')}`)
-  }
-  if (found.unknown.length > 0) parts.push(`names a path only known at run time: ${found.unknown.join(', ')}`)
-  if (found.writesAfterChange) {
-    parts.push('changes directory and then writes, so where the writes land cannot be checked')
-  }
-  if (found.relativeReadAfterChange) {
-    parts.push('reads a relative path after changing directory while a Read deny rule applies')
-  }
+  const parts = findingParts(found)
   if (parts.length === 0) return verdict
   return askVerdict(toolName, input, parts, folderOffer(found.outside), false, callContext)
+}
+
+/**
+ * Whether every path `command` names lies inside the working directories
+ * (a read may also lie in a readable internal folder or under a Read allow
+ * rule), none it writes is sensitive or a root, it runs no nested line, and
+ * it writes nothing after a directory change. Links are resolved.
+ */
+export async function shellPathsStayInside(
+  command: string,
+  dialect: ShellDialect,
+  callContext: ToolCallContext,
+  cwdArg?: unknown,
+): Promise<boolean> {
+  const reading = readCallLine(command, dialect, callContext, cwdArg)
+  if (reading.nested.length > 0) return false
+  const every = [...reading.reach, ...(reading.withoutChange ?? [])]
+  if (reading.changes > 0 && every.some(r => r.op !== 'read')) return false
+  const ctx = buildFilePermissionContext(callContext, callContext.readAppState().permissionRules)
+  const memo = newResolutionMemo()
+  for (const reach of every) {
+    if (reach.path === null || reach.foreign || reach.dangerous) return false
+    if (reach.op === 'read') {
+      if (!(await isReadAllowed(reach, ctx, memo))) return false
+      continue
+    }
+    const absolute = resolveRuntimePath(ctx.cwd, reach.path)
+    if (!(await isInWorkingDirResolved(absolute, ctx, memo, 'write')) || isSensitiveWriteTarget(absolute, ctx)) {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * Contract: the Bash / PowerShell tool's own verdict (`selfVerdict`): the
+ * shell default (shellDefaultVerdict.ts) under the session's mode. Allow or
+ * ask, never "no opinion"; the ask's message reads "<tool> <reason>.".
+ */
+export async function shellToolSelfVerdict(
+  toolName: string,
+  input: Record<string, unknown>,
+  callContext: ToolCallContext,
+): Promise<ToolPermissionResult> {
+  const dialect = DIALECT_OF[toolName]
+  const command = typeof input.command === 'string' ? input.command : ''
+  if (!dialect || command.trim().length === 0) {
+    return { behavior: 'ask', message: `${toolName} runs a command that cannot be checked.`, updatedInput: input }
+  }
+  const verdict = await shellDefaultVerdict({
+    command,
+    dialect,
+    mode: callContext.readAppState().permissionRules.mode,
+    pathsStayInside: () => shellPathsStayInside(command, dialect, callContext, input.cwd),
+  })
+  return verdict.behavior === 'allow'
+    ? { behavior: 'allow', updatedInput: input }
+    : { behavior: 'ask', message: `${toolName} ${verdict.reason}.`, updatedInput: input }
 }
 
 /** A `cd` target outside the working directories is set back to the
