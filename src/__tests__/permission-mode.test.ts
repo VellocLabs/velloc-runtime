@@ -63,6 +63,7 @@ describe('permission mode coordinator', () => {
         updateSessionMetadata,
       },
       options: {},
+      setAppState: () => {},
     } as never)
     const resolved = vi.fn()
     ;(coordinator as unknown as { toolUseConfirmResolvers: Map<string, unknown> }).toolUseConfirmResolvers.set('c1', resolved)
