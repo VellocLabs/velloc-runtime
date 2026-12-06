@@ -178,6 +178,16 @@ describe('vetFileRead', () => {
     expect(result.verdictReason).toMatchObject({ type: 'workingDir' })
   })
 
+  it('the folder of a loaded skill is readable without an ask; a read deny rule still wins', async () => {
+    const skillDirs = ['E:/plugins/kit/skills/review']
+    expect((await vetFileRead('Read', { file_path: 'E:/plugins/kit/skills/review/notes.md' }, base({ skillDirs }))).behavior).toBe('allow')
+    expect((await vetFileRead('Read', { file_path: 'E:/plugins/kit/skills/other/notes.md' }, base({ skillDirs }))).behavior).toBe('ask')
+    expect((await vetFileRead('Read', { file_path: 'E:/plugins/kit/skills/review/notes.md' }, base({
+      skillDirs,
+      ruleLists: { allow: [], deny: ['Read(E:/plugins/**)'], ask: [] },
+    }))).behavior).toBe('deny')
+  })
+
   it('Glob/Grep check the folder they search: an absolute pattern its folder, else path', async () => {
     expect((await vetFileRead('Glob', { pattern: 'D:/elsewhere/**/*.ts' }, base())).behavior).toBe('ask')
     expect((await vetFileRead('Grep', { pattern: 'x', path: 'D:/elsewhere' }, base())).behavior).toBe('ask')

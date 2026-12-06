@@ -199,11 +199,21 @@ export function buildFilePermissionContext(
     memoryDir: memoryDirOf(callContext),
     planFilePath: planDocPath(callContext),
     freeWriteDir: getScratchpadDirForContext(callContext),
+    skillDirs: skillDirsOf(callContext),
     fs: fsForContext(callContext),
     blockReadsOutside: ruleSet.blockReadsOutside,
     blockWritesOutside: ruleSet.blockWritesOutside,
     managedSettingsDir: hostFacts().managedSettingsDir,
   }
+}
+
+/** The folders of the session's loaded skills; a command file's folder is no skill folder. */
+function skillDirsOf(callContext: ToolCallContext): string[] {
+  const dirs: string[] = []
+  for (const command of callContext.options.commands ?? []) {
+    if (command.baseDir && !command.fromCommandFolder) dirs.push(command.baseDir)
+  }
+  return dirs
 }
 
 /** The parent folder of an out-of-workspace target, offered so the dialog

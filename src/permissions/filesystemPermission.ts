@@ -148,6 +148,8 @@ export type FilePermissionContext = {
    * Keyed arbitrarily; values are absolute workspace dirs.
    */
   taskWorkspaceDirs?: string[]
+  /** Folders of the skills this session loaded; reading inside them asks nothing (F-13). */
+  skillDirs?: readonly string[]
   /**
    * Filesystem operations for link resolution. With `realpath`, both the
    * original and the link-resolved path are checked.
@@ -530,6 +532,8 @@ export function isReadableInternalPath(filePath: string, ctx: FilePermissionCont
   // Skills dirs (user + project) — the agent reads skill definitions.
   if (ctx.homeDir && underDir(resolved, `${ctx.homeDir}/.velloc/skills`)) return true
   if (underDir(resolved, resolveRuntimePath(ctx.cwd, '.velloc/skills'))) return true
+  // The folder of every skill the session loaded (plugin, mod and external skills too).
+  if (ctx.skillDirs?.some(dir => underDir(resolved, dir))) return true
   // Any .velloc internal-state subdir (plans/memory/sessions/worktrees/projects).
   if (isVellocInternalState(filePath, ctx)) return true
   return false
