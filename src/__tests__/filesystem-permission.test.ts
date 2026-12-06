@@ -381,6 +381,12 @@ describe('scratchpad carve-out', () => {
     expect(result.behavior).toBe('ask')
   })
 
+  it('a link from the workspace into the scratchpad is not carved out', async () => {
+    const { fs } = linkFs({ 'D:/work/proj/tmp': SCRATCH })
+    const result = await vetFileWrite('Write', { file_path: 'D:/work/proj/tmp/x.txt' }, base({ freeWriteDir: SCRATCH, fs }))
+    expect(result.behavior).toBe('ask')
+  })
+
   it('a scratchpad file named in the long form is carved out', async () => {
     const { fs } = linkFs({ 'C:/Users/RUNNER~1': 'C:/Users/runneradmin' })
     const scratch = 'C:/Users/RUNNER~1/AppData/Local/Temp/velloc/s/123456789012/scratchpad'

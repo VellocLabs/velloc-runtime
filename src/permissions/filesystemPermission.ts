@@ -559,12 +559,14 @@ function internalWriteDirs(ctx: FilePermissionContext): string[] {
 }
 
 /**
- * Whether a write target is internal in both forms. The resolved form must
- * lie under a carve-out directory resolved above the directory itself — an
- * 8.3 short name in an ancestor still matches, a link replacing the directory
- * is not followed — or be the plan file, or be a `.velloc` internal-state path
- * in both forms. A link inside a carve-out directory that resolves out of it
- * is not carved out. Without a resolver the lexical form decides.
+ * Whether a write target is internal. A target with no link of its own
+ * (`resolved === lexical`) is matched on its resolved form, so a carve-out
+ * root's other host spelling — an 8.3 short name — still matches. A target
+ * whose path follows a link must also name the carve-out lexically, so a link
+ * from outside into it is not carved out, and its resolved form must stay
+ * inside, so a link inside it that resolves out of it is not either. `.velloc`
+ * internal state is judged on both forms. Without a resolver the lexical form
+ * decides.
  */
 async function isInternalWriteForms(
   forms: PathForms,
@@ -572,14 +574,16 @@ async function isInternalWriteForms(
   memo: ResolutionMemo,
 ): Promise<boolean> {
   if (forms.kind !== 'resolved') return isInternalWritePath(forms.lexical, ctx)
-  const dirs = internalWriteDirs(ctx)
-  if (dirs.length > 0) {
-    const roots = await resolveRootFormsKeepingLeaf(dirs, ctx.fs, memo)
-    if (roots.resolved.some(root => liesUnderRoot(forms.resolved, root, ctx.cwd))) return true
-  }
-  if (ctx.planFilePath) {
-    const plan = await resolveRootFormsKeepingLeaf([ctx.planFilePath], ctx.fs, memo)
-    if (plan.resolved.some(file => normPath(forms.resolved) === normPath(file))) return true
+  if (isInternalWritePath(forms.lexical, ctx) || forms.resolved === forms.lexical) {
+    const dirs = internalWriteDirs(ctx)
+    if (dirs.length > 0) {
+      const roots = await resolveRootFormsKeepingLeaf(dirs, ctx.fs, memo)
+      if (roots.resolved.some(root => liesUnderRoot(forms.resolved, root, ctx.cwd))) return true
+    }
+    if (ctx.planFilePath) {
+      const plan = await resolveRootFormsKeepingLeaf([ctx.planFilePath], ctx.fs, memo)
+      if (plan.resolved.some(file => normPath(forms.resolved) === normPath(file))) return true
+    }
   }
   return (
     isVellocInternalStateForWrite(forms.lexical, ctx) &&
@@ -703,10 +707,11 @@ export async function vetFileWrite(
   // 1.5. Internal carve-out: plan file + memory dir + scratchpad + per-task
   // workspace + .velloc internal-state subdirs are always writable. MUST come
   // before the dangerous-dir check (`.velloc` is a dangerous dir, but
-  // plans/memory/sessions/worktrees/projects live under it). Both forms must be
-  // internal: a link inside one that resolves out of it is not carved out, and
-  // a host-form alias (an 8.3 short path) is the same directory. The subdir
-  // list mirrors VELLOC_INTERNAL_STATE_DIRS.
+  // plans/memory/sessions/worktrees/projects live under it). A target that
+  // follows a link must name a carve-out path too, and its resolved form must
+  // stay inside it; a target with no link of its own is matched on its
+  // resolved form, so a carve-out root's other host spelling (an 8.3 short
+  // name) still matches. The subdir list mirrors VELLOC_INTERNAL_STATE_DIRS.
   if (await isInternalWriteForms(forms, ctx, memo)) {
     return { behavior: 'allow' }
   }
