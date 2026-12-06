@@ -198,6 +198,7 @@ function sessionContext(mods: ToolCallContext['options']['mods']) {
     appState,
     setAppState,
     sessionId: 'whichever',
+    cwd: '/repo',
   })
   context.writeAppState = setAppState
   context.readAppState = () => appState

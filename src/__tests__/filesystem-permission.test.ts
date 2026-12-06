@@ -85,9 +85,32 @@ describe('vetFileWrite', () => {
     expect(result.behavior).toBe('allow')
   })
 
-  it('default (no rules, default mode, in working dir) → allow (velloc divergence: in-workspace writes run without prompt)', async () => {
+  it('default (no rules, default mode, in working dir) → ask, a working-directory reason', async () => {
     const result = await vetFileWrite('Write', { file_path: 'src/a.ts' }, base())
-    expect(result.behavior).toBe('allow')
+    expect(result.behavior).toBe('ask')
+    expect(result.verdictReason).toMatchObject({ type: 'workingDir' })
+  })
+
+  it('acceptEdits in working dir → allow; outside it still asks', async () => {
+    expect((await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({ mode: 'acceptEdits' }))).behavior).toBe('allow')
+    expect((await vetFileWrite('Write', { file_path: 'E:/elsewhere/a.ts' }, base({ mode: 'acceptEdits' }))).behavior).toBe('ask')
+  })
+
+  it('an ask rule is checked before the internal carve-out', async () => {
+    const memoryDir = 'D:/home/.velloc/projects/p/memory'
+    const free = await vetFileWrite('Write', { file_path: `${memoryDir}/x.md` }, base({ memoryDir }))
+    expect(free.behavior).toBe('allow')
+    const asked = await vetFileWrite('Write', { file_path: `${memoryDir}/x.md` }, base({
+      memoryDir,
+      ruleLists: { allow: [], deny: [], ask: [`Write(${memoryDir}/**)`] },
+    }))
+    expect(asked.behavior).toBe('ask')
+  })
+
+  it('the internal carve-out leaves out a sensitive file name', async () => {
+    const memoryDir = 'D:/home/.velloc/projects/p/memory'
+    const result = await vetFileWrite('Write', { file_path: `${memoryDir}/.bashrc` }, base({ memoryDir, mode: 'acceptEdits' }))
+    expect(result.behavior).toBe('ask')
   })
 
   it('by-source deny rules are checked', async () => {
@@ -149,9 +172,17 @@ describe('vetFileRead', () => {
     expect(result.behavior).toBe('allow')
   })
 
-  it('outside working dir with no rules → allow (reads are not boundary-gated)', async () => {
+  it('outside working dir with no rules → ask, a working-directory reason', async () => {
     const result = await vetFileRead('Read', { file_path: 'D:/totally/elsewhere/x' }, base())
-    expect(result.behavior).toBe('allow')
+    expect(result.behavior).toBe('ask')
+    expect(result.verdictReason).toMatchObject({ type: 'workingDir' })
+  })
+
+  it('Glob/Grep check the folder they search: an absolute pattern its folder, else path', async () => {
+    expect((await vetFileRead('Glob', { pattern: 'D:/elsewhere/**/*.ts' }, base())).behavior).toBe('ask')
+    expect((await vetFileRead('Grep', { pattern: 'x', path: 'D:/elsewhere' }, base())).behavior).toBe('ask')
+    expect((await vetFileRead('Glob', { pattern: 'src/**/*.ts' }, base())).behavior).toBe('allow')
+    expect((await vetFileRead('Grep', { pattern: 'x' }, base())).behavior).toBe('allow')
   })
 
   it('no file_path → allow (Glob/Grep with no explicit path)', async () => {
@@ -586,10 +617,8 @@ describe('symlink resolution', () => {
   })
 
   it('a read via a symlink escaping the workspace falls through to the read default', async () => {
-    // Reads outside the working dir are not gated; the deny-on-target test
-    // below shows the resolved form is what the rules see.
     const result = await vetFileRead('Read', { file_path: 'link' }, base({ fs: escaping() }))
-    expect(result.behavior).toBe('allow')
+    expect(result.behavior).toBe('ask')
   })
 
   it('a read deny rule on the symlink TARGET still denies', async () => {
@@ -625,7 +654,7 @@ describe('path containment with links resolved', () => {
     const root = 'D:/wt/proj'
     const { fs } = linkFs({ [root]: 'D:/real/proj' })
     const ctx = () => base({ cwd: root, projectRoot: root, fs })
-    expect((await vetFileWrite('Write', { file_path: 'src/a.ts' }, ctx())).behavior).toBe('allow')
+    expect((await vetFileWrite('Write', { file_path: 'src/a.ts' }, ctx())).verdictReason).toMatchObject({ type: 'workingDir' })
     expect((await vetFileWrite('Write', { file_path: 'src/a.ts' }, { ...ctx(), mode: 'acceptEdits' })).behavior).toBe('allow')
     expect((await vetFileRead('Read', { file_path: 'src/a.ts' }, ctx())).behavior).toBe('allow')
   })
@@ -720,13 +749,13 @@ describe('write safety: sandbox detection and NTFS data streams', () => {
 
   it('a colon is an ordinary filename character off Windows', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)' })
-    const r = await vetFileWrite('Write', { file_path: 'notes:v2.txt' }, base())
+    const r = await vetFileWrite('Write', { file_path: 'notes:v2.txt' }, base({ mode: 'acceptEdits' }))
     expect(r.behavior).toBe('allow')
   })
 
   it('a drive-letter colon is not a stream on a Windows host', async () => {
     vi.stubGlobal('navigator', { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' })
-    const r = await vetFileWrite('Write', { file_path: 'D:/work/proj/a.ts' }, base())
+    const r = await vetFileWrite('Write', { file_path: 'D:/work/proj/a.ts' }, base({ mode: 'acceptEdits' }))
     expect(r.behavior).toBe('allow')
   })
 })
@@ -765,7 +794,7 @@ describe('link escape (safety ask)', () => {
   it('a link whose target is inside the workspace allows; one into the scratchpad is no link escape', async () => {
     const session = 'C:/Users/u/.velloc/projects/p/s1'
     const { fs } = linkFs({ 'D:/work/proj/in': 'D:/work/proj/real', [`${SANDBOX}/tmp`]: `${session}/scratch` })
-    expect((await vetFileWrite('Write', { file_path: 'in/a.ts' }, base({ fs }))).behavior).toBe('allow')
+    expect((await vetFileWrite('Write', { file_path: 'in/a.ts' }, base({ fs, mode: 'acceptEdits' }))).behavior).toBe('allow')
     const toScratch = await vetFileWrite('Write', { file_path: 'tmp/a.txt' }, sandbox({
       fs,
       freeWriteDir: `${session}/scratch`,
@@ -775,10 +804,11 @@ describe('link escape (safety ask)', () => {
     expect(toScratch.verdictReason).toMatchObject({ type: 'workingDir' })
   })
 
-  it('granting the folder as named ("Allow this folder") lets the next write through', async () => {
+  it('granting the folder as named ("Allow this folder") puts the next write inside the workspace', async () => {
     const { fs } = linkFs({ 'D:/work/proj/link': 'D:/outside' })
     const ctx = base({ fs, extraWorkspaceRoots: new Map([['D:/work/proj/link', { path: 'D:/work/proj/link', source: 'session' }]]) })
-    expect((await vetFileWrite('Write', { file_path: 'link/a.ts' }, ctx)).behavior).toBe('allow')
+    expect((await vetFileWrite('Write', { file_path: 'link/a.ts' }, ctx)).verdictReason).toMatchObject({ type: 'workingDir' })
+    expect((await vetFileWrite('Write', { file_path: 'link/a.ts' }, { ...ctx, mode: 'acceptEdits' })).behavior).toBe('allow')
   })
 })
 
@@ -845,7 +875,7 @@ describe('runtime-private files', () => {
     const write = await vetFileWrite('Write', { file_path: 'hist/s2/transcript.jsonl' }, ctx({ fs, mode: 'bypassPermissions' }))
     expect(write.behavior).toBe('deny')
     const read = await vetFileRead('Read', { file_path: 'hist/s2/transcript.jsonl' }, ctx({ fs }))
-    expect(read.behavior).toBe('allow')
+    expect(read.behavior).not.toBe('deny')
   })
 
   it('refuses nothing when the configuration directory is unknown', async () => {

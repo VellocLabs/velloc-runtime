@@ -73,7 +73,7 @@ function context(fs: RuntimeFs, rules: Record<string, unknown> = {}): ToolCallCo
   return {
     options: { tools: [], cwd: '/proj', sessionId: 's1', fsOperations: fs },
     cancelSource: new AbortController(),
-    readAppState: () => ({ permissionRules: { mode: 'default', extraWorkspaceRoots: new Map(), ...rules } }),
+    readAppState: () => ({ permissionRules: { mode: 'acceptEdits', extraWorkspaceRoots: new Map(), ...rules } }),
     toolRunSeams: {
       nested: {
         preHooks: async () => ({ blocked: false, message: '' }),

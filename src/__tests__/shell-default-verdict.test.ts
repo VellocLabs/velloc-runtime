@@ -7,6 +7,7 @@ import { sedScriptStaysPut, shellDefaultVerdict, lineOnlyEdits } from '../permis
 import { shellToolSelfVerdict } from '../permissions/shellDirectoryGuard'
 import { isReadOnlyShellCommand } from '../permissions/readOnlyShellCommand'
 import { readShellLine } from '../permissions/shellPathReach'
+import { isHostedToolReadOnly } from '../permissions/hostedToolReadOnly'
 import { tokenizePowerShell } from '../utils/shellWords'
 import type { WorkingState } from '../runtime/RuntimeTypes'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
@@ -166,6 +167,7 @@ function shellTool(name: 'Bash' | 'PowerShell'): ToolContract {
     argsSchema: { type: 'object' as const, properties: { command: { type: 'string' } } },
     description: async () => 'runs',
     selfVerdict: (input: Record<string, unknown>, context: ToolCallContext) => shellToolSelfVerdict(name, input, context),
+    readsOnly: (input: Record<string, unknown>) => isHostedToolReadOnly(name, false, input),
     call: async () => ({ data: 'ran' }),
   }) as unknown as ToolContract
 }

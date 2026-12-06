@@ -353,30 +353,13 @@ async function fileToolGate(
     if (isBypass && !isSafetyAsk) {
       return { settled: { behavior: 'allow', updatedInput: rawInput } }
     }
-    const searches = !isWrite && tool.name !== 'Read'
-    const target = (isWrite ? extractFilePath(rawInput) : fileToolTarget(tool.name, rawInput, callContext.options.cwd)) ?? ''
-    const { suggestedRule, suggestedRules } = suggestAllowRule(tool.name, rawInput)
-    // A read the default refuses is a read outside the working directories (F-13).
-    const safetyReason =
-      decision.verdictReason?.type === 'safetyCheck'
-        ? (decision.verdictReason.reason as ToolUseConfirmMetadata['reason'])
-      : !isWrite && decision.verdictReason?.type === 'workingDir'
-        ? 'outside-read'
-      : undefined
     const message = decision.message ?? 'Permission required'
     return {
       verdict: {
         decision: 'ask',
         requestedInput: rawInput,
         message,
-        metadata: {
-          suggestedRule,
-          ...(suggestedRules ? { suggestedRules } : {}),
-          summary: decision.message,
-          reason: safetyReason,
-          directory: folderToOffer(safetyReason, target, callContext, searches),
-          suggestions: proposeAllowRules(target, isWrite ? 'write' : 'read', fileContext),
-        },
+        metadata: fileAskMetadata(tool.name, rawInput, decision, callContext, fileContext),
         safety: isSafetyAsk,
         resume: { stage: 'file', ruleSet },
         reason: message,
@@ -387,6 +370,38 @@ async function fileToolGate(
     return { settled: { behavior: 'allow', updatedInput: decision.updatedInput ?? rawInput } }
   }
   return null
+}
+
+/**
+ * The dialog metadata of a file tool's ask: the suggested rules, the reason
+ * and folder behind an "Allow this folder" offer, and the session suggestions.
+ */
+export function fileAskMetadata(
+  toolName: string,
+  rawInput: Record<string, unknown>,
+  decision: { message?: string; verdictReason?: { type: string; reason?: string } },
+  callContext: ToolCallContext,
+  fileContext: FilePermissionContext,
+): ToolUseConfirmMetadata {
+  const isWrite = FILE_WRITE_TOOLS.has(toolName)
+  const searches = !isWrite && toolName !== 'Read'
+  const target = (isWrite ? extractFilePath(rawInput) : fileToolTarget(toolName, rawInput, callContext.options.cwd)) ?? ''
+  const { suggestedRule, suggestedRules } = suggestAllowRule(toolName, rawInput)
+  // A read the default refuses is a read outside the working directories (F-13).
+  const safetyReason =
+    decision.verdictReason?.type === 'safetyCheck'
+      ? (decision.verdictReason.reason as ToolUseConfirmMetadata['reason'])
+    : !isWrite && decision.verdictReason?.type === 'workingDir'
+      ? 'outside-read'
+    : undefined
+  return {
+    suggestedRule,
+    ...(suggestedRules ? { suggestedRules } : {}),
+    summary: decision.message,
+    reason: safetyReason,
+    directory: folderToOffer(safetyReason, target, callContext, searches),
+    suggestions: proposeAllowRules(target, isWrite ? 'write' : 'read', fileContext),
+  }
 }
 
 type RuleOutcome = { behavior: string; ruleString?: string; ruleSource?: string }

@@ -13,6 +13,7 @@ import type { ToolCallContext } from '../toolCallContext'
 import { declareTool, resolveToolByName } from '../toolContract'
 import {
   buildFilePermissionContext,
+  fileAskMetadata,
   FILE_READ_TOOLS,
   FILE_WRITE_TOOLS,
   dialogRefusalMessage,
@@ -284,6 +285,7 @@ async function runNestedToolCore(
         const allowed = await askNested(
           input,
           fileDecision.message ?? 'Permission required',
+          fileAskMetadata(name, input, fileDecision, context, filePermCtx),
         )
         if (!allowed) return { ok: false, data: denialMessage! }
         finalInput = allowed
@@ -476,23 +478,26 @@ async function nestedShellVerdict(
       reason: message,
     }
   }
-  const allow: ToolPermissionVerdict = {
+  const allow = (updatedInput: Record<string, unknown>): ToolPermissionVerdict => ({
     decision: 'allow',
-    updatedInput: input,
-    permissionResult: { behavior: 'allow', updatedInput: input },
+    updatedInput,
+    permissionResult: { behavior: 'allow', updatedInput },
     ...(rule.behavior === 'allow' && rule.ruleString ? { rule: rule.ruleString } : {}),
-  }
+  })
   let verdict: ToolPermissionVerdict
   if (rule.behavior === 'ask') {
     verdict = askFor('Permission required', 'rule')
   } else if (rule.behavior === 'allow' || registeredCommand) {
-    verdict = allow
+    verdict = allow(input)
   } else {
     const own = (await tool.selfVerdict(input, context)) as ToolPermissionResult
     if (own.behavior === 'deny') {
       return { decision: 'deny', message: own.message ?? `Permission denied for ${tool.name}.` }
     }
-    verdict = own.behavior === 'ask' ? askFor(own.message, 'self') : allow
+    verdict =
+      own.behavior === 'ask'
+        ? askFor(own.message, 'self')
+        : allow((own.behavior === 'allow' && (own.updatedInput as Record<string, unknown> | undefined)) || input)
   }
   return checkShellPaths(tool.name, verdict, context)
 }

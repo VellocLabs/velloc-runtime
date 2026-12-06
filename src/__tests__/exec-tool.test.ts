@@ -182,11 +182,44 @@ describe('runNestedTool — the nested permission gate', () => {
     expect(onCall).toHaveBeenCalled()
   })
 
-  it('nested hosted Write inside the cwd is allowed silently (Velloc default)', async () => {
+  it('nested hosted Write inside the cwd asks in the default mode, offering acceptEdits', async () => {
+    const onCall = vi.fn()
+    const confirm = vi.fn(async () => ({ behavior: 'deny' }) as ToolUseConfirmResolution)
+    const ctx = makeContext([fakeTool('Write', { onCall })], {
+      requestToolUseConfirm: confirm,
+    } as never)
+    const res = await runNestedTool('Write', { file_path: '/proj/a.txt', content: 'x' }, ctx, canUseTool, invokingRow)
+    expect(res.ok).toBe(false)
+    expect(onCall).not.toHaveBeenCalled()
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        permissionResult: expect.objectContaining({
+          suggestions: expect.arrayContaining([{ type: 'setMode', mode: 'acceptEdits' }]),
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('nested hosted Write inside the cwd is refused without a prompt under dontAsk', async () => {
     const onCall = vi.fn()
     const confirm = vi.fn()
     const ctx = makeContext([fakeTool('Write', { onCall })], {
       requestToolUseConfirm: confirm,
+      readAppState: makeAppState('dontAsk'),
+    } as never)
+    const res = await runNestedTool('Write', { file_path: '/proj/a.txt', content: 'x' }, ctx, canUseTool, invokingRow)
+    expect(res.ok).toBe(false)
+    expect(confirm).not.toHaveBeenCalled()
+    expect(onCall).not.toHaveBeenCalled()
+  })
+
+  it('nested hosted Write inside the cwd is allowed silently in acceptEdits', async () => {
+    const onCall = vi.fn()
+    const confirm = vi.fn()
+    const ctx = makeContext([fakeTool('Write', { onCall })], {
+      requestToolUseConfirm: confirm,
+      readAppState: makeAppState('acceptEdits'),
     } as never)
     const res = await runNestedTool(
       'Write',

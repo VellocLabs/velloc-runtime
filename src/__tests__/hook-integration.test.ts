@@ -1417,8 +1417,11 @@ describe('filesystem safety gate (workspace boundary + sensitive paths)', () => 
     expect(updates.some(u => u.pendingToolUse?.toolName === 'Write')).toBe(true)
   })
 
-  it('a Write INSIDE the workspace runs (no prompt)', async () => {
-    const { called, updates } = await runWrite('src/a.ts', 'default', 'tc-in')
+  it('a Write INSIDE the workspace asks in the default mode and runs in acceptEdits', async () => {
+    const asked = await runWrite('src/a.ts', 'default', 'tc-in-default')
+    expect(asked.called, 'default-mode write waits').toBe(false)
+    expect(asked.updates.some(u => u.pendingToolUse?.toolName === 'Write')).toBe(true)
+    const { called, updates } = await runWrite('src/a.ts', 'acceptEdits', 'tc-in')
     expect(called, 'in-workspace write runs').toBe(true)
     expect(updates.some(u => u.pendingToolUse)).toBe(false)
   })

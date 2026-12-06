@@ -612,9 +612,9 @@ describe('SuperShellInvocation — foreground steps', () => {
     const files = new Map<string, string>()
     const { tool } = fakeBash(files, () => ({ ec: '1', cwderr: 'x', out: '', err: '' }))
     const { invocation } = makeInvocation({ tools: [tool], files })
-    const err = expectError(await invocation.handle('run', { command: 'ls', options: { cwd: '/gone' } }))
+    const err = expectError(await invocation.handle('run', { command: 'ls', options: { cwd: '/proj/gone' } }))
     expect(err).toMatchObject({ kind: 'start_failed', exitCode: null })
-    expect(err.message).toContain('/gone')
+    expect(err.message).toContain('/proj/gone')
   })
 
   it('a timeout stops the task and is `timeout` with exitCode null and the partial output', async () => {

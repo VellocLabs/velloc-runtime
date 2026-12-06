@@ -580,8 +580,10 @@ describe('SuperEditTool.call — Super Edit (local_js) task surfacing', () => {
 // first-touch baselines, and replay the recorded ops. These describes exercise
 // the two phases directly; the end-to-end isError wiring is covered last.
 
+/** Workspace writes run without a prompt only in acceptEdits, so the commit
+ *  tests default to it; tests about the default mode pass 'default'. */
 function overlayCtx(
-  mode = 'default',
+  mode = 'acceptEdits',
   extra: Record<string, unknown> = {},
   overrides: Record<string, unknown> = {},
 ): ToolCallContext {
@@ -785,6 +787,19 @@ describe('handleScriptFsOp — script-phase reads', () => {
 })
 
 describe('commitOverlay — writes gated at commit', () => {
+  it('in the default mode a write inside the cwd asks; with no one to answer the commit is denied', async () => {
+    const confirm = vi.fn(async () => ({ behavior: 'deny' }) as unknown as ToolUseConfirmResolution)
+    const ctx = overlayCtx('default', {}, { requestToolUseConfirm: confirm })
+    statMock.mockRejectedValue(NF())
+    const outcome = await scriptThenCommit([['writeFile', { path: 'a.txt', bytes: new Uint8Array([1]) }]], ctx)
+    expect(outcome.status).toBe('denied')
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({ toolName: 'Write' }),
+      expect.anything(),
+    )
+    expect(writeFileMock).not.toHaveBeenCalled()
+  })
+
   it('a write inside the cwd commits and hits the fs bridge with the resolved path', async () => {
     const ctx = overlayCtx()
     statMock.mockRejectedValue(NF())
@@ -2406,5 +2421,38 @@ describe('formatScriptLocation', () => {
 
   it('reports the coordinates alone when the line is out of range', () => {
     expect(formatScriptLocation('one line only', at(7, 3))).toBe('(script line 7:3)')
+  })
+})
+
+describe('reads outside the workspace', () => {
+  it('a read outside asks with the folder offer; the stat probe before it asks nothing', async () => {
+    const confirm = vi.fn(async () => ({ behavior: 'deny' }) as unknown as ToolUseConfirmResolution)
+    const ctx = overlayCtx('default', {}, { requestToolUseConfirm: confirm })
+    statMock.mockResolvedValue(FILE_STAT)
+    readFileBytesMock.mockResolvedValue(new Uint8Array([1]))
+    await handleScriptFsOp(newOverlay(), 'stat', { path: 'E:/data/a.txt' }, ctx, invokingRow)
+    expect(confirm).not.toHaveBeenCalled()
+    await expect(
+      handleScriptFsOp(newOverlay(), 'readFile', { path: 'E:/data/a.txt' }, ctx, invokingRow),
+    ).rejects.toMatchObject({ name: 'NotAllowedError' })
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        toolName: 'Read',
+        permissionResult: expect.objectContaining({
+          suggestions: expect.arrayContaining([expect.objectContaining({ type: 'addDirectories' })]),
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
+  it('under dontAsk a read outside is refused without a prompt', async () => {
+    const confirm = vi.fn()
+    const ctx = overlayCtx('dontAsk', {}, { requestToolUseConfirm: confirm })
+    statMock.mockResolvedValue(FILE_STAT)
+    await expect(
+      handleScriptFsOp(newOverlay(), 'readFile', { path: 'E:/data/a.txt' }, ctx, invokingRow),
+    ).rejects.toMatchObject({ name: 'NotAllowedError' })
+    expect(confirm).not.toHaveBeenCalled()
   })
 })
