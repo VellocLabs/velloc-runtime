@@ -17,15 +17,39 @@ export const REFUSAL_NEXT_STEP_HINT =
 
 /**
  * A permission prompt was required but this context cannot show one
- * (background / headless / async sub-agent). We auto-deny rather than block
- * on a dialog nobody can answer.
+ * (headless, or an ask only the person may allow with no dialog to reach
+ * them). The call is refused rather than left waiting on a dialog nobody can
+ * answer.
  */
 export function autoRejectMessage(toolName: string): string {
   return (
     `Permission to use ${toolName} has been denied. This call needed the user's approval, ` +
-    `but no approval prompt can be shown here, so it did not run. Do not retry it; ` +
-    `tell the user what you were trying to do and that it needs their approval. ${REFUSAL_NEXT_STEP_HINT}`
+    `but no approval prompt can be shown here, so it did not run. Do not claim it succeeded, ` +
+    `and do not retry it in this session; tell the user what you were trying to do and that it needs their approval.`
   )
+}
+
+/**
+ * The user rejected the call at the approval dialog. `edit` marks a file
+ * edit, which also wrote nothing; `feedback` is what the user typed, if
+ * anything, and is quoted after the refusal so it never replaces it.
+ */
+export function userRejectMessage(toolName: string, options: { edit?: boolean; feedback?: string } = {}): string {
+  const said = options.feedback?.trim()
+  return (
+    `Permission denied by the user: ${toolName} did not run.` +
+    (options.edit ? ' No changes were written.' : '') +
+    ' Do not retry this call.' +
+    (said ? ` The user said: ${said}` : '')
+  )
+}
+
+/** A deny rule refused the call; names the rule, the tool and, when the
+ *  input carries one, the command. */
+export function ruleDenialMessage(toolName: string, input: Record<string, unknown>, rule: string | undefined): string {
+  const by = rule ? `rule "${rule}"` : 'a deny rule'
+  const command = typeof input.command === 'string' && input.command.trim() ? ` Command: ${input.command}` : ''
+  return `Permission denied by ${by}: ${toolName} did not run.${command}`
 }
 
 /** `dontAsk` mode converts every would-be prompt into a denial. */

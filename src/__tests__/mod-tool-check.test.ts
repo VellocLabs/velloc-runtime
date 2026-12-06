@@ -599,7 +599,7 @@ describe('$.tool.check', () => {
     expect(peek).toEqual({ decision: 'allow' })
     expect(shell).toEqual({
       decision: 'deny',
-      reason: 'Permission denied by rule "Shell".',
+      reason: 'Permission denied by rule "Shell": Shell did not run. Command: rm',
       rule: 'Shell',
     })
   })

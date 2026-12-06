@@ -816,6 +816,9 @@ describe('commitOverlay — writes gated at commit', () => {
     expect(denied.status).toBe('denied')
     expect(deny).toHaveBeenCalled()
     expect(writeFileMock).not.toHaveBeenCalled()
+    expect(denied.status === 'denied' && denied.message).toContain(
+      'Permission denied by the user: Write did not run. No changes were written. Do not retry this call.',
+    )
 
     const allow = vi.fn(async () => ({ behavior: 'allow' }) as ToolUseConfirmResolution)
     writeFileMock.mockResolvedValue(undefined)

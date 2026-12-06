@@ -72,8 +72,8 @@
               "type": "tool-result",
               "toolCallId": "guarded-1",
               "result": {
-                "digest": "e8465bed81a4f8c578f11254ec96af165319fae54eb953c251255aac9cc0d1b1",
-                "chars": 872
+                "digest": "c24862381708d5d86c53f6cf4ef9993c4d885591816e2080df0892dcefa080e0",
+                "chars": 280
               },
               "isError": true
             }
@@ -212,16 +212,16 @@
             {
               "type": "tool-result",
               "result": {
-                "digest": "e8465bed81a4f8c578f11254ec96af165319fae54eb953c251255aac9cc0d1b1",
-                "chars": 872
+                "digest": "c24862381708d5d86c53f6cf4ef9993c4d885591816e2080df0892dcefa080e0",
+                "chars": 280
               },
               "isError": true,
               "toolCallId": "guarded-1"
             }
           ],
           "toolUseResult": {
-            "digest": "e8465bed81a4f8c578f11254ec96af165319fae54eb953c251255aac9cc0d1b1",
-            "chars": 872
+            "digest": "c24862381708d5d86c53f6cf4ef9993c4d885591816e2080df0892dcefa080e0",
+            "chars": 280
           },
           "sourceToolAssistantUUID": "<id:1>"
         }
@@ -303,16 +303,16 @@
         {
           "type": "tool-result",
           "result": {
-            "digest": "e8465bed81a4f8c578f11254ec96af165319fae54eb953c251255aac9cc0d1b1",
-            "chars": 872
+            "digest": "c24862381708d5d86c53f6cf4ef9993c4d885591816e2080df0892dcefa080e0",
+            "chars": 280
           },
           "isError": true,
           "toolCallId": "guarded-1"
         }
       ],
       "toolUseResult": {
-        "digest": "e8465bed81a4f8c578f11254ec96af165319fae54eb953c251255aac9cc0d1b1",
-        "chars": 872
+        "digest": "c24862381708d5d86c53f6cf4ef9993c4d885591816e2080df0892dcefa080e0",
+        "chars": 280
       },
       "sourceToolAssistantUUID": "<id:1>"
     },

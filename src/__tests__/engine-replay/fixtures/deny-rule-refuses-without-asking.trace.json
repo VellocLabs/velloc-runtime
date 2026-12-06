@@ -71,7 +71,7 @@
             {
               "type": "tool-result",
               "toolCallId": "act-1",
-              "result": "Permission denied by rule \"Act\".",
+              "result": "Permission denied by rule \"Act\": Act did not run.",
               "isError": true
             }
           ]
@@ -200,12 +200,12 @@
           "content": [
             {
               "type": "tool-result",
-              "result": "Permission denied by rule \"Act\".",
+              "result": "Permission denied by rule \"Act\": Act did not run.",
               "isError": true,
               "toolCallId": "act-1"
             }
           ],
-          "toolUseResult": "Permission denied by rule \"Act\".",
+          "toolUseResult": "Permission denied by rule \"Act\": Act did not run.",
           "sourceToolAssistantUUID": "<id:1>"
         }
       ],
@@ -285,12 +285,12 @@
       "content": [
         {
           "type": "tool-result",
-          "result": "Permission denied by rule \"Act\".",
+          "result": "Permission denied by rule \"Act\": Act did not run.",
           "isError": true,
           "toolCallId": "act-1"
         }
       ],
-      "toolUseResult": "Permission denied by rule \"Act\".",
+      "toolUseResult": "Permission denied by rule \"Act\": Act did not run.",
       "sourceToolAssistantUUID": "<id:1>"
     },
     {

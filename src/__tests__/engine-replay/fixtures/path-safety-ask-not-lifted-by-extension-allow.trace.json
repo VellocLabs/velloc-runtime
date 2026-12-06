@@ -73,7 +73,7 @@
             {
               "type": "tool-result",
               "toolCallId": "write-1",
-              "result": "Permission denied by the user. Do not retry this call.",
+              "result": "Permission denied by the user: Write did not run. No changes were written. Do not retry this call.",
               "isError": true
             }
           ]
@@ -304,12 +304,12 @@
           "content": [
             {
               "type": "tool-result",
-              "result": "Permission denied by the user. Do not retry this call.",
+              "result": "Permission denied by the user: Write did not run. No changes were written. Do not retry this call.",
               "isError": true,
               "toolCallId": "write-1"
             }
           ],
-          "toolUseResult": "Permission denied by the user. Do not retry this call.",
+          "toolUseResult": "Permission denied by the user: Write did not run. No changes were written. Do not retry this call.",
           "sourceToolAssistantUUID": "<id:2>"
         }
       ],
@@ -391,12 +391,12 @@
       "content": [
         {
           "type": "tool-result",
-          "result": "Permission denied by the user. Do not retry this call.",
+          "result": "Permission denied by the user: Write did not run. No changes were written. Do not retry this call.",
           "isError": true,
           "toolCallId": "write-1"
         }
       ],
-      "toolUseResult": "Permission denied by the user. Do not retry this call.",
+      "toolUseResult": "Permission denied by the user: Write did not run. No changes were written. Do not retry this call.",
       "sourceToolAssistantUUID": "<id:2>"
     },
     {

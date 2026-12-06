@@ -182,10 +182,7 @@ export function useThreadApprovalContexts({
             behavior: decision === 'deny' ? 'reject' : 'allow',
             updatedInput:
               decision === 'deny' ? undefined : queuedPermissionConfirm.input,
-            feedback:
-              decision === 'deny'
-                ? (feedback ?? 'Permission denied by the user. Do not retry this call.')
-                : feedback,
+            feedback,
             ruleEdits:
               ruleEdits.length > 0 ? ruleEdits : undefined,
           })

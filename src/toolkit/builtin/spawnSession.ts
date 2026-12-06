@@ -124,7 +124,7 @@ const SCHEMA: ToolArgsJsonShape = {
     },
     permissionMode: {
       type: 'string',
-      description: 'The child\'s permission mode: this session\'s mode or a less permissive one (plan, default, acceptEdits, dontAsk, bypassPermissions); omit to inherit. It can never be raised.',
+      description: 'The child\'s permission mode (plan, default, acceptEdits, dontAsk, bypassPermissions); omit to inherit. bypassPermissions only when this session is in it.',
     },
     cwd: {
       type: 'string',

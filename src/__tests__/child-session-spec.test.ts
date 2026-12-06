@@ -7,10 +7,10 @@ import {
   childSessionRegisteredText,
   defaultChildIsolation,
   isGitBranchNameSafe,
-  permissionNotRaised,
   type ChildSessionCallerContext,
   type SpawnSessionInput,
 } from '../sessions/childSessionSpec'
+import { modeNotAbove } from '../permissions/sessionModes'
 
 // The checks a child-session request passes before anything is created
 // (F-36): every refusal names its field, and the normalized request carries
@@ -89,7 +89,7 @@ describe('checkChildSessionRequest — the gate', () => {
     expect(checkChildSessionRequest({ initiation: 'asked', title: 'Fix login', briefing: BRIEF }, caller())).toMatchObject({ ok: false, reason: expect.stringMatching(/^task is required/) })
     expect(checkChildSessionRequest({ initiation: 'asked', title: 'Fix login', task: 'Fix it.' }, caller())).toMatchObject({ ok: false, reason: expect.stringMatching(/^briefing must/) })
     expect(checkChildSessionRequest({ initiation: 'asked', title: 'Offer' }, caller(), { briefLater: true }).ok).toBe(true)
-    expect(checkChildSessionRequest({ ...minimal, permissionMode: 'bypassPermissions' }, caller())).toMatchObject({ ok: false, reason: expect.stringMatching(/never raise/) })
+    expect(checkChildSessionRequest({ ...minimal, permissionMode: 'bypassPermissions' }, caller())).toMatchObject({ ok: false, reason: expect.stringMatching(/ranks above this session's "acceptEdits"/) })
   })
 
   it('rejects malformed supplied fields before applying defaults', () => {
@@ -168,7 +168,7 @@ describe('checkChildSessionRequest — the gate', () => {
     expect(ok.ok && ok.request.effort).toBe('low')
   })
 
-  it('the permission mode is inherited, may be lowered, and is never raised', () => {
+  it('the permission mode is inherited, may be changed, and never becomes bypass under another mode', () => {
     const inherited = checkChildSessionRequest(input(), caller({ parentPermissionMode: 'plan' }))
     expect(inherited.ok && inherited.request.permissionMode).toBe('plan')
     const lowered = checkChildSessionRequest(
@@ -176,22 +176,34 @@ describe('checkChildSessionRequest — the gate', () => {
       caller({ parentPermissionMode: 'bypassPermissions' }),
     )
     expect(lowered.ok && lowered.request.permissionMode).toBe('default')
-    expect(refusal({ permissionMode: 'bypassPermissions' }, { parentPermissionMode: 'acceptEdits' })).toMatch(
-      /never raise/,
+    for (const parentPermissionMode of ['plan', 'default', 'dontAsk', 'acceptEdits']) {
+      expect(refusal({ permissionMode: 'bypassPermissions' }, { parentPermissionMode })).toBe(
+        `permissionMode "bypassPermissions" ranks above this session's "${parentPermissionMode}"; only a session in bypassPermissions may start a child in it.`,
+      )
+    }
+    for (const parentPermissionMode of ['default', 'dontAsk']) {
+      const edits = checkChildSessionRequest(input({ permissionMode: 'acceptEdits' }), caller({ parentPermissionMode }))
+      expect(edits.ok && edits.request.permissionMode, parentPermissionMode).toBe('acceptEdits')
+    }
+    const dontAskUnderEdits = checkChildSessionRequest(
+      input({ permissionMode: 'dontAsk' }),
+      caller({ parentPermissionMode: 'acceptEdits' }),
     )
-    expect(refusal({ permissionMode: 'acceptEdits' }, { parentPermissionMode: 'default' })).toMatch(/never raise/)
-    expect(refusal({ permissionMode: 'dontAsk' }, { parentPermissionMode: 'acceptEdits' })).toMatch(/never raise/)
+    expect(dontAskUnderEdits.ok && dontAskUnderEdits.request.permissionMode).toBe('dontAsk')
     expect(refusal({ permissionMode: 'root' })).toMatch(/is not a permission mode/)
     // An unknown parent mode reads as `default`, the least permissive rank.
     const unknownParent = checkChildSessionRequest(input(), caller({ parentPermissionMode: 'weird' }))
     expect(unknownParent.ok && unknownParent.request.permissionMode).toBe('default')
   })
 
-  it('plan and default rank equal; a plan parent may start a default child and back', () => {
-    expect(permissionNotRaised('default', 'plan')).toBe(true)
-    expect(permissionNotRaised('plan', 'default')).toBe(true)
-    expect(permissionNotRaised('acceptEdits', 'plan')).toBe(false)
-    expect(permissionNotRaised('bypassPermissions', 'bypassPermissions')).toBe(true)
+  it('every mode that asks ranks equal; only bypass ranks above them', () => {
+    const asking = ['plan', 'default', 'dontAsk', 'acceptEdits'] as const
+    for (const child of asking) {
+      for (const parent of asking) expect(modeNotAbove(child, parent), `${child} under ${parent}`).toBe(true)
+      expect(modeNotAbove('bypassPermissions', child), `bypass under ${child}`).toBe(false)
+      expect(modeNotAbove(child, 'bypassPermissions')).toBe(true)
+    }
+    expect(modeNotAbove('bypassPermissions', 'bypassPermissions')).toBe(true)
   })
 
   it('refuses a branch or base that a shell could read as a command, with the field named', () => {

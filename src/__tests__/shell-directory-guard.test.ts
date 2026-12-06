@@ -312,7 +312,8 @@ describe('shell directory guard', () => {
     const text = autoRejectMessage('Bash')
     expect(text).toContain('Permission to use Bash has been denied.')
     expect(text).toContain('no approval prompt can be shown here, so it did not run')
-    expect(text).toContain('Do not retry it')
+    expect(text).toContain('do not retry it in this session')
+    expect(text).toContain('Do not claim it succeeded')
     expect(text).toContain('tell the user')
   })
 

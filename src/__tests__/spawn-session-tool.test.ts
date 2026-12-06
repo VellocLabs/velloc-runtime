@@ -246,7 +246,7 @@ describe('SpawnSession — the gate', () => {
     const calls = fakeSpawner({ ok: true, sessionId: 'c', name: 'n', sharedCheckout: true })
     expect((await spawnChildSession(input({ briefing: 'short' }), ctx())).data).toMatch(/^Refused: briefing must be at least 80/)
     expect((await spawnChildSession(input({ from: 'fork', isolation: 'worktree' }), ctx())).data).toMatch(/fork takes no isolation/)
-    expect((await spawnChildSession(input({ permissionMode: 'bypassPermissions' }), ctx())).data).toMatch(/never raise/)
+    expect((await spawnChildSession(input({ permissionMode: 'bypassPermissions' }), ctx())).data).toMatch(/ranks above this session's/)
     expect(calls).toEqual([])
   })
 

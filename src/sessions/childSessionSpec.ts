@@ -5,7 +5,7 @@
  * is not well-formed in every field is refused with the field named. (F-36)
  */
 
-import { coerceSessionMode, type SessionMode } from '../permissions/sessionModes'
+import { coerceSessionMode, modeNotAbove, type SessionMode } from '../permissions/sessionModes'
 import { sessionLinkMarkdown } from './sessionLink'
 
 export const SPAWN_SESSION_TOOL_NAME = 'SpawnSession'
@@ -98,23 +98,6 @@ export type ChildSessionCallerContext = {
 export type ChildSessionCheck =
   | { ok: true; request: ChildSessionRequest }
   | { ok: false; reason: string }
-
-/** How permissive each mode is; a child may be at most as permissive as its
- *  parent. `plan` and `default` ask for everything, so they rank equal. */
-const PERMISSION_RANK: Readonly<Record<SessionMode, number>> = {
-  plan: 0,
-  default: 0,
-  acceptEdits: 1,
-  auto: 2,
-  bubble: 2,
-  dontAsk: 3,
-  bypassPermissions: 4,
-}
-
-/** Whether a child in `child` mode is no more permissive than a parent in `parent` mode. */
-export function permissionNotRaised(child: SessionMode, parent: SessionMode): boolean {
-  return PERMISSION_RANK[child] <= PERMISSION_RANK[parent]
-}
 
 // eslint-disable-next-line no-control-regex
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/
@@ -243,10 +226,10 @@ export function checkChildSessionRequest(
       return { ok: false, reason: `permissionMode ${JSON.stringify(requestedMode)} is not a permission mode.` }
     }
     permissionMode = requestedMode as SessionMode
-    if (!permissionNotRaised(permissionMode, parentMode)) {
+    if (!modeNotAbove(permissionMode, parentMode)) {
       return {
         ok: false,
-        reason: `permissionMode "${permissionMode}" is more permissive than this session's "${parentMode}"; a child may inherit or lower the mode, never raise it.`,
+        reason: `permissionMode "${permissionMode}" ranks above this session's "${parentMode}"; only a session in bypassPermissions may start a child in it.`,
       }
     }
   }

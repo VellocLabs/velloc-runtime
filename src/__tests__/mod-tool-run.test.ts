@@ -217,6 +217,32 @@ describe('tool.run: after the call is allowed', () => {
     expect(calls).toEqual([])
   })
 
+  it('a refusal with the person\'s reason tells the model the call did not run, then quotes the reason', async () => {
+    const { context, calls } = world(undefined, { asks: true })
+    context.requestToolUseConfirm = async request => ({
+      approvalCallId: request.approvalCallId,
+      behavior: 'reject',
+      feedback: ' use the test script ',
+    })
+    const [update] = await run(context, { command: 'ls' })
+    expect(resultOf(update).isError).toBe(true)
+    expect(resultOf(update).modelReads).toBe(
+      'Permission denied by the user: Shell did not run. Do not retry this call. The user said: use the test script',
+    )
+    expect(calls).toEqual([])
+  })
+
+  it('a deny rule\'s refusal names the rule, the tool and the command', async () => {
+    const { context, calls } = world(undefined)
+    context.writeAppState(prev => ({
+      ...prev,
+      permissionRules: { ...prev.permissionRules, denyRuleBook: { localSettings: ['Shell'] } },
+    }))
+    const [update] = await run(context, { command: 'ls -la' })
+    expect(resultOf(update).modelReads).toBe('Permission denied by rule "Shell": Shell did not run. Command: ls -la')
+    expect(calls).toEqual([])
+  })
+
   it('{ deny } is the error of the call, and the tool never ran', async () => {
     const { runtime } = mods(`on('tool.run', { tool: 'Shell' }, () => ({ deny: 'not on a Friday' }))`)
     const { context, calls } = world(runtime)

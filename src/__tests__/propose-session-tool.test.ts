@@ -232,7 +232,7 @@ describe('P01 — a suggestion is only a card with a task id', () => {
 
   it('is checked like a start: a short briefing, a raised mode or a nested caller is refused, recording nothing', async () => {
     expect((await proposeChildSession(proposal({ briefing: 'short' }), ctx())).data).toMatch(/^Refused: briefing must be at least 80/)
-    expect((await proposeChildSession(proposal({ permissionMode: 'bypassPermissions' }), ctx())).data).toMatch(/never raise/)
+    expect((await proposeChildSession(proposal({ permissionMode: 'bypassPermissions' }), ctx())).data).toMatch(/ranks above this session's/)
     expect((await proposeChildSession(proposal({ mode: 'later' }), ctx())).data).toMatch(/^Refused: mode must be "suggest" or "offer"/)
     const nested = ctx()
     nested.agentId = 'agent-1'

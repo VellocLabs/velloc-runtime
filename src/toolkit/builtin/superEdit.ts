@@ -15,6 +15,7 @@ import { checkToolThroughMods } from '../run/toolCheckThroughMods'
 import { toolCheckApproverOf } from '../../mods/toolCallEvent'
 import {
   buildFilePermissionContext,
+  dialogRefusalMessage,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
 import { confirmWithPermissionRequestHooks } from '../../lifecycleHooks/permissionRequestHooks'
@@ -447,12 +448,7 @@ async function gatePermission(
     context,
   )
   if (resolution.behavior !== 'allow') {
-    throw fsError(
-      'NotAllowedError',
-      resolution.feedback?.trim()
-        ? resolution.feedback.trim()
-        : `Permission denied for ${gated}.`,
-    )
+    throw fsError('NotAllowedError', `${gated}: ${dialogRefusalMessage(gateToolName, resolution)}`)
   }
 }
 

@@ -85,7 +85,7 @@ const PROPOSE_SCHEMA: ToolArgsJsonShape = {
     },
     permissionMode: {
       type: 'string',
-      description: 'This session\'s mode or a less permissive one; omit to inherit.',
+      description: 'The child\'s permission mode; omit to inherit. bypassPermissions only when this session is in it.',
     },
     cwd: {
       type: 'string',

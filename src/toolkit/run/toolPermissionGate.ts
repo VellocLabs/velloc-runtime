@@ -41,7 +41,12 @@ import {
   approvalPromptText,
 } from '../../permissions/ruleEngine'
 import { asksBeforeChanges } from '../../permissions/seedPermissionContext'
-import { autoRejectMessage, dontAskRejectMessage } from '../../permissions/denialMessages'
+import {
+  autoRejectMessage,
+  dontAskRejectMessage,
+  ruleDenialMessage,
+  userRejectMessage,
+} from '../../permissions/denialMessages'
 import { evaluateWriteTarget, describePathGuardAsk } from '../../permissions/protectedPaths'
 import {
   vetFileRead,
@@ -382,9 +387,7 @@ type RuleOutcome = { behavior: string; ruleString?: string; ruleSource?: string 
 function ruleGateVerdict(inputs: GateInputs, rule: RuleOutcome): ToolPermissionVerdict | null {
   const { tool, rawInput, ruleSet } = inputs
   if (rule.behavior === 'deny') {
-    const message = rule.ruleString
-      ? `Permission denied by rule "${rule.ruleString}".`
-      : 'Permission denied by a deny rule.'
+    const message = ruleDenialMessage(tool.name, rawInput, rule.ruleString)
     return {
       decision: 'deny',
       message,
@@ -676,6 +679,20 @@ export function confirmRejectionMessage(
   return behavior === 'abort' ? 'Interrupted by user' : fallback
 }
 
+/** The model's text for an ask the dialog settled without an allow: an
+ *  interruption, a racing PermissionRequest hook's deny (its own text), or
+ *  the person's rejection with their reason, if any. */
+export function dialogRefusalMessage(
+  toolName: string,
+  resolution: Pick<ToolUseConfirmResolution, 'behavior' | 'feedback' | 'decidedBy'>,
+): string {
+  if (resolution.behavior === 'abort') {
+    return confirmRejectionMessage('abort', resolution.feedback, 'Interrupted by user')
+  }
+  if (resolution.decidedBy === 'hook') return resolution.feedback?.trim() || PERMISSION_REQUEST_DENIED
+  return userRejectMessage(toolName, { edit: FILE_WRITE_TOOLS.has(toolName), feedback: resolution.feedback })
+}
+
 /**
  * A context that cannot show prompts gives PermissionRequest hooks one
  * chance to decide, then denies. A hook's allow may amend the input and
@@ -806,11 +823,7 @@ async function settlePermissionAsk(
   if (resolution.behavior !== 'allow') {
     return {
       kind: 'deny',
-      message: confirmRejectionMessage(
-        resolution.behavior,
-        resolution.feedback,
-        'Permission denied by the user. Do not retry this call.',
-      ),
+      message: dialogRefusalMessage(tool.name, resolution),
     }
   }
   return { kind: 'allow', updatedInput: resolution.updatedInput ?? ask.requestedInput }

@@ -69,6 +69,24 @@ export function permissionStateKnown(
   return snapshot.initialized === true || typeof snapshot.currentPermissionMode === 'string'
 }
 
+/** A child session's mode may rank no higher than its parent's. Only
+ *  bypass ranks above the modes that still ask (or refuse what they would
+ *  ask), so the ranks keep a child out of bypass and nothing else (F-13). */
+const MODE_RANK: Readonly<Record<SessionMode, number>> = {
+  plan: 0,
+  default: 0,
+  dontAsk: 0,
+  acceptEdits: 0,
+  auto: 1,
+  bubble: 1,
+  bypassPermissions: 2,
+}
+
+/** Whether a child in `child` mode ranks no higher than a parent in `parent` mode. */
+export function modeNotAbove(child: SessionMode, parent: SessionMode): boolean {
+  return MODE_RANK[child] <= MODE_RANK[parent]
+}
+
 /** The picker's modes, top to bottom, with the kill switch applied. */
 export function pickerModes(bypassDisabled: boolean | undefined): SessionMode[] {
   const all: SessionMode[] = ['default', 'acceptEdits', 'plan', 'bypassPermissions']

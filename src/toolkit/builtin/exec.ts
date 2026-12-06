@@ -15,6 +15,7 @@ import {
   buildFilePermissionContext,
   FILE_READ_TOOLS,
   FILE_WRITE_TOOLS,
+  dialogRefusalMessage,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
 import { confirmWithPermissionRequestHooks } from '../../lifecycleHooks/permissionRequestHooks'
@@ -23,6 +24,7 @@ import {
   vetFileWrite,
 } from '../../permissions/filesystemPermission'
 import { evaluateRuleGate } from '../../permissions/ruleEngine'
+import { ruleDenialMessage } from '../../permissions/denialMessages'
 import {
   isToolAllowedInPlanMode,
   planModeRejectMessage,
@@ -199,9 +201,7 @@ async function runNestedToolCore(
       context,
     )
     if (resolution.behavior !== 'allow') {
-      denialMessage = resolution.feedback?.trim()
-        ? resolution.feedback.trim()
-        : `Permission denied for ${name}.`
+      denialMessage = dialogRefusalMessage(name, resolution)
       return null
     }
     return (resolution.updatedInput as Record<string, unknown>) ?? askInput
@@ -273,9 +273,7 @@ async function runNestedToolCore(
     if (ruleDecision.behavior === 'deny') {
       return {
         ok: false,
-        data: ruleDecision.ruleString
-          ? `Permission denied by rule "${ruleDecision.ruleString}".`
-          : 'Permission denied by a deny rule.',
+        data: ruleDenialMessage(name, input, ruleDecision.ruleString),
       }
     }
     if (ruleDecision.behavior === 'ask') {
