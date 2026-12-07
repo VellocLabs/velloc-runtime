@@ -193,7 +193,11 @@ describe('the host port of a page that is gone', () => {
     let turn = true
     const attached: Array<MessagePort | null> = []
     const router = new BridgeRequestRouter({ hasLiveTurn: () => turn, onDirectTransportChanged: () => {} } as never)
-    ;(router as unknown as { attachTransport(p: MessagePort): void }).attachTransport = p => void attached.push(p)
+    const inner = router as unknown as { attachTransport(p: MessagePort): void; directTransport: unknown }
+    inner.attachTransport = p => {
+      attached.push(p)
+      inner.directTransport = {}
+    }
     const windowPort = port()
     const hostPort = port()
     router.setHostPort(windowPort)
