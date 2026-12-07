@@ -256,6 +256,19 @@ describe('the shell default through the gate', () => {
     if (verdict.decision === 'ask') expect(verdict.message).toContain('only known at run time')
   })
 
+  it('refuses a call with no command as invalid input instead of asking', async () => {
+    for (const name of ['Bash', 'PowerShell'] as const) {
+      const tool = shellTool(name)
+      for (const [label, input] of [['empty args', {}], ['blank command', { command: '  ' }]] as const) {
+        const verdict = await decideToolPermission(tool, input, contextFor(tool, 'default'))
+        expect(verdict, `${name} ${label}`).toMatchObject({
+          decision: 'deny',
+          message: 'Permission denied: Invalid input: Missing required field "command"',
+        })
+      }
+    }
+  })
+
   it('denies under dontAsk, allows under bypass, and refuses writes in plan mode', async () => {
     expect(await decide('npm test', 'bypassPermissions')).toMatchObject({ decision: 'allow' })
     expect(await decide('mkdir x', 'plan')).toMatchObject({ decision: 'deny' })

@@ -485,7 +485,16 @@ export async function shellToolSelfVerdict(
 ): Promise<ToolPermissionResult> {
   const dialect = DIALECT_OF[toolName]
   const command = typeof input.command === 'string' ? input.command : ''
-  if (!dialect || command.trim().length === 0) {
+  if (command.trim().length === 0) {
+    // A call missing its `command` is refused as invalid input, not asked
+    // about: an approval would only let the host's INVALID_ARGS through.
+    return {
+      behavior: 'deny',
+      message: `Invalid input: Missing required field "command"`,
+      updatedInput: input,
+    }
+  }
+  if (!dialect) {
     return { behavior: 'ask', message: `${toolName} runs a command that cannot be checked.`, updatedInput: input }
   }
   const verdict = await shellDefaultVerdict({
