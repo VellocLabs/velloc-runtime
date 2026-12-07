@@ -107,20 +107,17 @@ function fakeDocument(initial: DocumentVisibilityState) {
 }
 
 describe('the hold on a closed window page', () => {
-  it('runs a worker only while the page is hidden and held', () => {
-    const page = fakeDocument('visible')
+  it('runs one worker exactly while something holds the page, visible or not', () => {
     let running = 0
     const hold = createParkedPageHold({
-      doc: () => page.doc,
       spawn: () => {
         running += 1
         return { terminate: () => void (running -= 1) }
       },
     })
     const first = hold()
+    expect(running).toBe(1)
     const second = hold()
-    expect(running).toBe(0)
-    page.show('hidden')
     expect(running).toBe(1)
     first()
     first()

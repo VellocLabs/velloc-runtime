@@ -1,14 +1,12 @@
 /**
  * Keeps a closed window's page from being destroyed while it holds work that
  * exists nowhere else. The desktop shell keeps a parked page that runs a
- * dedicated worker (P-2), so one is run exactly while the page is hidden and
- * something holds it.
+ * dedicated worker (P-2) and destroys an idle one at once, so the worker runs
+ * for as long as something holds the page: it is already there when the
+ * window closes.
  */
 
-type HoldDocument = Pick<Document, 'visibilityState' | 'addEventListener'>
-
 export type ParkedPageHoldDeps = {
-  doc: () => HoldDocument | undefined
   spawn: () => { terminate(): void }
 }
 
@@ -16,10 +14,9 @@ export type ParkedPageHoldDeps = {
 export function createParkedPageHold(deps: ParkedPageHoldDeps): () => () => void {
   let holds = 0
   let worker: { terminate(): void } | null = null
-  let listening = false
 
   const sync = (): void => {
-    const wanted = holds > 0 && deps.doc()?.visibilityState === 'hidden'
+    const wanted = holds > 0
     if (wanted && !worker) {
       try {
         worker = deps.spawn()
@@ -33,10 +30,6 @@ export function createParkedPageHold(deps: ParkedPageHoldDeps): () => () => void
   }
 
   return () => {
-    if (!listening) {
-      deps.doc()?.addEventListener('visibilitychange', sync)
-      listening = true
-    }
     holds += 1
     sync()
     let released = false
@@ -51,7 +44,6 @@ export function createParkedPageHold(deps: ParkedPageHoldDeps): () => () => void
 
 /** Hold this page until the returned release is called; release is idempotent. */
 export const holdParkedPage = createParkedPageHold({
-  doc: () => (typeof document === 'undefined' ? undefined : document),
   spawn: () =>
     new Worker(new URL('./parkedPageHold.worker.ts', import.meta.url), {
       type: 'module',
