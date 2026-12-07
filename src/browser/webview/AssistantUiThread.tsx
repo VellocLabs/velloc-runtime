@@ -39,7 +39,7 @@ import { resolveAfterResponseCut } from './messageContextMenuModel'
 import { ComposerPassagesProvider } from '@/components/assistant-ui/composer-passages'
 import {
   HistoryContentWindowContext,
-  mergeWantedRows,
+  nextWantedRows,
   windowMessageContent,
 } from './historyContentWindow'
 import {
@@ -1041,7 +1041,7 @@ function InteractiveAssistantUiThread({
   // `messages`; only the runtime sees the windowed list.
   const [wantedRows, setWantedRows] = useState<ReadonlySet<number> | null>(null)
   const publishWantedRows = useCallback((rows: readonly number[]) => {
-    setWantedRows(current => mergeWantedRows(current, rows))
+    setWantedRows(current => nextWantedRows(current, rows))
   }, [])
   const historyContentWindow = useMemo(
     () => ({ wanted: wantedRows, publish: publishWantedRows }),

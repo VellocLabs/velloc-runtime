@@ -39,20 +39,39 @@ export function isRowMaterialized(
 export const HISTORY_MATERIALIZE_CHUNK = 50
 
 /**
- * The rows to materialize after the virtualizer publishes `rows`: the current set, `rows`, and a chunk
- * ahead of each newly wanted run (none on the first publish or past the highest published row). Returns
- * `current` when nothing is added. One-way: re-stubbing a row leaks part-client heap.
+ * How far (in rows) a materialized row may sit from every row the virtualizer keeps before rows go back
+ * to stubs. Twice the chunk, so a row materialized ahead is not released before the window has moved
+ * past it, and the held set stays bounded however far the reader scrolls (F-22).
  */
-export function mergeWantedRows(
+export const HISTORY_RELEASE_DISTANCE = 2 * HISTORY_MATERIALIZE_CHUNK
+
+/**
+ * The rows to materialize after the virtualizer publishes `rows`: `rows`, a chunk ahead of each newly
+ * wanted run (none on the first publish or past the highest published row), and the rows of `current`
+ * near `rows`. Once a held row is more than `release` rows from all of `rows`, every row more than
+ * `release - chunk` away goes back to a stub at once, so releases, like materializations, happen about
+ * once per chunk of travel. Returns `current` when the set is unchanged.
+ */
+export function nextWantedRows(
   current: ReadonlySet<number> | null,
   rows: readonly number[],
   chunk = HISTORY_MATERIALIZE_CHUNK,
+  release = HISTORY_RELEASE_DISTANCE,
 ): ReadonlySet<number> {
-  if (current !== null && rows.every(row => current.has(row))) return current
   const next = new Set(current ?? [])
   for (const row of rows) next.add(row)
-  if (current === null || chunk <= 0) return next
+  if (current === null) return next
+  if (chunk > 0) addChunks(next, current, rows, chunk)
+  if (release > 0 && rows.length > 0) releaseFarRows(next, rows, release, Math.max(0, release - chunk))
+  return sameRows(next, current) ? current : next
+}
 
+function addChunks(
+  next: Set<number>,
+  current: ReadonlySet<number>,
+  rows: readonly number[],
+  chunk: number,
+): void {
   let last = -1
   for (const row of rows) if (row > last) last = row
   const fresh = rows.filter(row => !current.has(row)).sort((a, b) => a - b)
@@ -75,7 +94,41 @@ export function mergeWantedRows(
     }
     start = end + 1
   }
-  return next
+}
+
+/** When a row of `next` is farther than `release` from all of `rows`, drops every row farther than `keep`. */
+function releaseFarRows(
+  next: Set<number>,
+  rows: readonly number[],
+  release: number,
+  keep: number,
+): void {
+  const kept = [...rows].sort((a, b) => a - b)
+  const distance = new Map<number, number>()
+  let farthest = 0
+  for (const row of next) {
+    let low = 0
+    let high = kept.length - 1
+    // The nearest kept row at or above `row`, then the one below it.
+    while (low < high) {
+      const mid = (low + high) >> 1
+      if (kept[mid]! < row) low = mid + 1
+      else high = mid
+    }
+    const above = Math.abs(kept[low]! - row)
+    const below = low > 0 ? Math.abs(row - kept[low - 1]!) : Number.POSITIVE_INFINITY
+    const nearest = Math.min(above, below)
+    distance.set(row, nearest)
+    if (nearest > farthest) farthest = nearest
+  }
+  if (farthest <= release) return
+  for (const [row, nearest] of distance) if (nearest > keep) next.delete(row)
+}
+
+function sameRows(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
+  if (a.size !== b.size) return false
+  for (const row of a) if (!b.has(row)) return false
+  return true
 }
 
 /** `metadata.custom` key marking a stub; see `stubRowsKey`. */

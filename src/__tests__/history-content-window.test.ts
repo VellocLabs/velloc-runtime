@@ -5,8 +5,9 @@ import { fromThreadMessageLike } from '@assistant-ui/core/internal'
 import {
   CONTENT_STUB_KEY,
   HISTORY_MATERIALIZE_CHUNK,
+  HISTORY_RELEASE_DISTANCE,
   isRowMaterialized,
-  mergeWantedRows,
+  nextWantedRows,
   stubRowsKey,
   windowMessageContent,
 } from '../browser/webview/historyContentWindow'
@@ -130,25 +131,24 @@ describe('stubRowsKey', () => {
   })
 })
 
-describe('mergeWantedRows', () => {
-  it('only ever adds rows — a row once given content keeps it', () => {
-    // Re-stubbing leaks in assistant-ui 0.12 (see mergeWantedRows), so a
-    // row that scrolls out of the window must not lose its content.
-    const first = mergeWantedRows(null, [1, 2])
-    const second = mergeWantedRows(first, [5], 0)
-    expect([...second].sort((a, b) => a - b)).toEqual([1, 2, 5])
-    const windowed = windowMessageContent(rows(40), second)
-    expect(contentLength(windowed[1]!)).toBeGreaterThan(0)
+describe('nextWantedRows', () => {
+  it('sends a row back to a stub once the window is past the release distance', () => {
+    const first = nextWantedRows(null, [1, 2])
+    const second = nextWantedRows(first, [200], 0)
+    expect([...second]).toEqual([200])
+    const windowed = windowMessageContent(rows(400), second)
+    expect(contentLength(windowed[1]!)).toBe(0)
+    expect(contentLength(windowed[200]!)).toBeGreaterThan(0)
   })
 
   it('returns the held set itself when nothing is new, so no state is set', () => {
-    const held = mergeWantedRows(null, [1, 2, 3])
-    expect(mergeWantedRows(held, [2, 3])).toBe(held)
-    expect(mergeWantedRows(held, [])).toBe(held)
+    const held = nextWantedRows(null, [1, 2, 3])
+    expect(nextWantedRows(held, [2, 3])).toBe(held)
+    expect(nextWantedRows(held, [])).toBe(held)
   })
 })
 
-describe('mergeWantedRows chunks ahead', () => {
+describe('nextWantedRows chunks ahead', () => {
   // A 1 000-row history with the virtualizer's window at the bottom; a step
   // moves the window 3 rows (about a 400 px wheel step on 160 px rows).
   const count = 1000
@@ -164,21 +164,21 @@ describe('mergeWantedRows chunks ahead', () => {
   }
 
   it('the first publish takes no chunk, so opening a session stays cheap', () => {
-    expect(sorted(mergeWantedRows(null, kept(bottom)))).toEqual(kept(bottom))
+    expect(sorted(nextWantedRows(null, kept(bottom)))).toEqual(kept(bottom))
   })
 
   it('a first scroll step up materializes a whole chunk above the window', () => {
-    const held = mergeWantedRows(null, kept(bottom))
+    const held = nextWantedRows(null, kept(bottom))
     const start = bottom - 3
-    const next = mergeWantedRows(held, kept(start))
+    const next = nextWantedRows(held, kept(start))
     expectSuperset(next, held)
     expect(sorted(next)).toEqual(range(start - HISTORY_MATERIALIZE_CHUNK, count))
   })
 
   it('a step down from a jump materializes a whole chunk below the window', () => {
     // After a jump the held run sits mid-history; scrolling down grows it.
-    const held = mergeWantedRows(null, [...range(400, 400 + width), ...kept(bottom)])
-    const next = mergeWantedRows(held, [...range(403, 403 + width), ...kept(bottom)])
+    const held = nextWantedRows(null, [...range(400, 400 + width), ...kept(bottom)])
+    const next = nextWantedRows(held, [...range(403, 403 + width), ...kept(bottom)])
     expectSuperset(next, held)
     for (const row of range(416, 419 + HISTORY_MATERIALIZE_CHUNK)) expect(next.has(row)).toBe(true)
     expect(next.has(419 + HISTORY_MATERIALIZE_CHUNK)).toBe(false)
@@ -186,9 +186,9 @@ describe('mergeWantedRows chunks ahead', () => {
   })
 
   it('a jump to a far row materializes that row and its chunk at once', () => {
-    const held = mergeWantedRows(null, kept(bottom))
+    const held = nextWantedRows(null, kept(bottom))
     // A search jump pins its target; the window has not moved yet.
-    const next = mergeWantedRows(held, kept(bottom, new Set([100])))
+    const next = nextWantedRows(held, kept(bottom, new Set([100])))
     expectSuperset(next, held)
     const half = Math.ceil(HISTORY_MATERIALIZE_CHUNK / 2)
     for (const row of range(100 - half, 101 + half)) expect(next.has(row)).toBe(true)
@@ -197,19 +197,59 @@ describe('mergeWantedRows chunks ahead', () => {
   })
 
   it('a new streamed row materializes nothing from history', () => {
-    const held = mergeWantedRows(null, kept(bottom))
+    const held = nextWantedRows(null, kept(bottom))
     const grown = collectKeptRows({
       count: count + 1,
       range: { start: bottom + 1, end: bottom + 1 + width },
     })
-    expect(sorted(mergeWantedRows(held, grown))).toEqual([...kept(bottom), count])
+    expect(sorted(nextWantedRows(held, grown))).toEqual([...kept(bottom), count])
+  })
+
+  it('releases a run the window has jumped far from, and keeps the new run', () => {
+    const held = nextWantedRows(null, [...range(400, 400 + width), ...kept(bottom)])
+    const next = nextWantedRows(held, [...range(100, 100 + width), ...kept(bottom)])
+    for (const row of range(400, 400 + width)) expect(next.has(row)).toBe(false)
+    for (const row of range(100, 100 + width)) expect(next.has(row)).toBe(true)
+  })
+
+  it('keeps a row within the release distance of the window', () => {
+    const held = nextWantedRows(null, [...range(400, 400 + width), ...kept(bottom)])
+    const start = 400 - HISTORY_RELEASE_DISTANCE + width
+    const next = nextWantedRows(held, [...range(start, start + width), ...kept(bottom)], 0)
+    for (const row of range(400, 400 + width)) expect(next.has(row)).toBe(true)
+  })
+
+  it('holds a bounded set however far a sweep through history goes', () => {
+    let held = nextWantedRows(null, kept(bottom))
+    let largest = 0
+    for (let start = bottom; start >= 0; start -= 3) {
+      held = nextWantedRows(held, kept(start))
+      largest = Math.max(largest, held.size)
+    }
+    // The window and the tail, each with the release distance around it.
+    expect(largest).toBeLessThanOrEqual(width + MESSAGE_TAIL_KEEP + 3 * HISTORY_RELEASE_DISTANCE)
+    expect(held.has(bottom - 300)).toBe(false)
+  })
+
+  it('a long scroll far from the tail changes state about once per chunk, releases included', () => {
+    let held = nextWantedRows(null, kept(800))
+    let changes = 0
+    const travel = 700
+    for (let step = 1; step <= travel / 3; step++) {
+      const next = nextWantedRows(held, kept(800 - step * 3))
+      if (next !== held) changes++
+      held = next
+    }
+    // One materialization and about one release per chunk of travel, not one per step.
+    expect(changes).toBeLessThanOrEqual(2 * Math.ceil(travel / HISTORY_MATERIALIZE_CHUNK) + 2)
+    expect(held.has(800)).toBe(false)
   })
 
   it('a first scroll into history changes state about once per chunk, not per step', () => {
-    let held = mergeWantedRows(null, kept(bottom))
+    let held = nextWantedRows(null, kept(bottom))
     let changes = 0
     for (let step = 1; step <= 40; step++) {
-      const next = mergeWantedRows(held, kept(bottom - step * 3))
+      const next = nextWantedRows(held, kept(bottom - step * 3))
       expectSuperset(next, held)
       if (next !== held) changes++
       held = next
