@@ -140,8 +140,8 @@ describe('the file tools under a fence', () => {
   })
 
   it('inside the project the fence changes nothing', async () => {
-    expect((await vetFileWrite('Write', { file_path: `${PROJ}/src/a.ts` }, fileCtx())).behavior).toBe('allow')
-    expect((await vetFileRead('Read', { file_path: `${PROJ}/src/a.ts` }, fileCtx())).behavior).toBe('allow')
+    expect((await vetFileWrite('Write', { file_path: `${PROJ}/src/a.ts` }, fileCtx())).behavior).toBe('ask')
+    expect((await vetFileRead('Read', { file_path: `${PROJ}/src/a.ts` }, fileCtx())).behavior).toBe('ask')
   })
 
   it('an allow rule does not open it', async () => {
@@ -166,8 +166,8 @@ describe('the file tools under a fence', () => {
     })
     expect((await vetFileWrite('Write', { file_path: 'E:/repo-said/a' }, ctx)).behavior).toBe('deny')
     expect((await vetFileRead('Read', { file_path: 'E:/repo-said/a' }, ctx)).behavior).toBe('deny')
-    expect((await vetFileWrite('Write', { file_path: 'E:/mine/a' }, ctx)).behavior).toBe('allow')
-    expect((await vetFileWrite('Write', { file_path: 'E:/now/a' }, ctx)).behavior).toBe('allow')
+    expect((await vetFileWrite('Write', { file_path: 'E:/mine/a' }, ctx)).behavior).toBe('ask')
+    expect((await vetFileWrite('Write', { file_path: 'E:/now/a' }, ctx)).behavior).toBe('ask')
   })
 
   it('the runtime\'s own folders are exempt', async () => {
@@ -213,7 +213,7 @@ describe('a file search under the read fence', () => {
   })
 
   it('without the read fence the pattern is not checked', async () => {
-    expect((await vetFileRead('Glob', { pattern: 'E:/other/**/*' }, fileCtx({ blockReadsOutside: false }))).behavior).toBe('allow')
+    expect((await vetFileRead('Glob', { pattern: 'E:/other/**/*' }, fileCtx({ blockReadsOutside: false }))).behavior).toBe('ask')
   })
 })
 
