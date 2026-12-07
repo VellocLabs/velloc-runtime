@@ -38,7 +38,7 @@ export type RuntimeHostPageDeps = {
   /** Installs the sandboxed worker spawner on the window end of a control channel. */
   installKernelHost: (controlPort: MessagePort) => unknown
   /** Raises the desktop's toasts over the page's own host port (runtimeHostToasts.ts). */
-  serveToasts?: (hostPort: MessagePort) => void
+  serveToasts?: (hostPort: MessagePort, e2eTestSurfaces: boolean) => void
   /** Where the shell's handshake messages arrive; the window by default. */
   target?: Pick<typeof globalThis, 'addEventListener' | 'removeEventListener'>
   holdLock?: () => boolean
@@ -103,7 +103,10 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
         { type: 'bridge.setPort', owner: RUNTIME_HOST_ROLE, ...(hostFacts ? { hostFacts } : {}) },
         [event.ports[1]],
       )
-      if (deps.serveToasts) deps.serveToasts(pagePort)
+      if (deps.serveToasts) {
+        const surfaces = (manifest as { e2eTestSurfaces?: unknown } | undefined)?.e2eTestSurfaces === true
+        deps.serveToasts(pagePort, surfaces)
+      }
       else pagePort.close()
       resolve()
     }

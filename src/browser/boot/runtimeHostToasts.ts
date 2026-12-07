@@ -5,6 +5,8 @@
  * leave the toast to it. (P-2)
  */
 import { DirectPortBridgeTransport } from '../bridge/DirectPortBridgeTransport'
+import { setHostE2eTestSurfaces } from '../bridge/e2eTestSurfaces'
+import { installBridgeTracerIfEnabled } from '../bridge/tracer'
 import { subscribeRuntimeNotifications } from '../runtimeClient/notificationsChannel'
 import { connectRuntime, type RuntimeConnection } from '../runtimeClient/RuntimeConnection'
 import {
@@ -72,9 +74,11 @@ async function worded(notification: RuntimeNotification): Promise<RuntimeNotific
  * Security: its runtime port is capped to `observe` on the notifications topic;
  * the toast itself goes over the page's own host port.
  */
-export function startRuntimeHostToasts(workerPort: MessagePort, hostPort: MessagePort): void {
+export function startRuntimeHostToasts(workerPort: MessagePort, hostPort: MessagePort, e2eTestSurfaces = false): void {
   installPortDisconnectOnUnload(workerPort)
   const host = new DirectPortBridgeTransport({ port: hostPort })
+  setHostE2eTestSurfaces(e2eTestSurfaces)
+  installBridgeTracerIfEnabled({ direct: host })
   serveDesktopToasts({
     connection: () =>
       connectRuntime({

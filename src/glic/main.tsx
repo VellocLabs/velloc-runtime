@@ -168,7 +168,7 @@ async function main(): Promise<void> {
     void runRuntimeHostPage({
       workerPort: worker.port,
       installKernelHost: installKernelWindowHost,
-      serveToasts: hostPort => startRuntimeHostToasts(worker.port, hostPort),
+      serveToasts: (hostPort, e2eTestSurfaces) => startRuntimeHostToasts(worker.port, hostPort, e2eTestSurfaces),
     })
     return
   }

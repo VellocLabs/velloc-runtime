@@ -317,6 +317,7 @@ export class RuntimeHub {
         if (info.transport === 'websocket') this.publishRemoteState()
       },
       onConnectionOpened: info => {
+        if (isDesktopWindow(info)) this.presence.windowOpened()
         if (info.transport === 'websocket') this.publishRemoteState()
       },
       onHelloBuild: hello => this.noteHelloBuild(hello),

@@ -75,6 +75,14 @@ describe('what a closed window was viewing', () => {
     expect(table.isViewed('s1')).toBe(false)
   })
 
+  it('is taken over by a window opened after the page went away', () => {
+    const table = new PresenceTable()
+    table.set('c1', 's1')
+    table.removeWindow('c1', 'panel-old')
+    table.windowOpened()
+    expect(table.isViewed('s1')).toBe(false)
+  })
+
   it('is dropped with a connection that is no window', () => {
     const table = new PresenceTable()
     table.set('c1', 's1')

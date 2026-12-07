@@ -58,7 +58,7 @@ export class PresenceTable {
   /**
    * The desktop window of `panelId` is gone: what it viewed still counts as
    * viewed, so the session's turn ends are still acted on, until a window of
-   * that panel views something again.
+   * that panel views something again or another window page connects.
    */
   removeWindow(connectionId: string, panelId: string): void {
     const viewed = this.byConnection.get(connectionId)
@@ -66,9 +66,18 @@ export class PresenceTable {
     this.remove(connectionId)
   }
 
-  /** A desktop window of `panelId` says what it views. */
+  /**
+   * A desktop window of `panelId` says what it views. A page that went away
+   * never comes back under its panel id: a window opened after it takes over
+   * from all of them.
+   */
   reclaim(panelId: string): void {
     this.leftOpen.delete(panelId)
+  }
+
+  /** A desktop window page connected: what closed windows left open is its now. */
+  windowOpened(): void {
+    this.leftOpen.clear()
   }
 
   /**
