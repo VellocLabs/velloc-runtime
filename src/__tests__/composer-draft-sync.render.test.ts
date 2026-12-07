@@ -239,6 +239,39 @@ describe('useComposerDraftSync', () => {
     expect(onComposerEdit).toHaveBeenCalledWith('half typed', expect.any(Number))
   })
 
+  it('flushes a pending edit when the page is hidden, since a closed window's page is destroyed without unmounting', () => {
+    const composer = createComposer()
+    const onComposerEdit = vi.fn()
+    renderHook(() => useComposerDraftSync(composer, undefined, onComposerEdit))
+    composer.type('a')
+    composer.type('almost sent')
+    expect(onComposerEdit).toHaveBeenCalledTimes(1)
+
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try {
+      document.dispatchEvent(new Event('visibilitychange'))
+    } finally {
+      visibility.mockRestore()
+    }
+
+    expect(onComposerEdit).toHaveBeenCalledTimes(2)
+    expect(onComposerEdit).toHaveBeenLastCalledWith('almost sent', expect.any(Number))
+    vi.advanceTimersByTime(COMPOSER_DRAFT_DEBOUNCE_MS * 2)
+    expect(onComposerEdit).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not flush when the page turns visible', () => {
+    const composer = createComposer()
+    const onComposerEdit = vi.fn()
+    renderHook(() => useComposerDraftSync(composer, undefined, onComposerEdit))
+    composer.type('a')
+    composer.type('still typing')
+
+    document.dispatchEvent(new Event('visibilitychange'))
+
+    expect(onComposerEdit).toHaveBeenCalledTimes(1)
+  })
+
   it('holds the updater reload gate while the composer has a draft, and releases it', () => {
     // A composer draft is page state the background updater's hidden-page
     // reload would cost the user (glic/unsavedEditsGate.ts). Earlier cases in

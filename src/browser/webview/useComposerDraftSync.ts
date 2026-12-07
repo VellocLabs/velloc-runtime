@@ -75,7 +75,7 @@ export const COMPOSER_DRAFT_DEBOUNCE_MS = 500
 
 /**
  * Two-way composer-draft sync. Rehydrates the saved draft once per session mount, only into an empty
- * composer; pushes a debounced `onComposerEdit`, flushed on unmount. An edit to or from an empty
+ * composer; pushes a debounced `onComposerEdit`, flushed on unmount and when the page is hidden. An edit to or from an empty
  * composer (a send, a clear, a refused send's text handed back) is pushed at once, so a quit right
  * after it never leaves the saved draft out of step with the box. A restore is not an edit: it is
  * adopted as the baseline (`restoredTextRef`), never flushed.
@@ -159,7 +159,17 @@ export function useComposerDraftSync(
       pendingTimer = setTimeout(flush, COMPOSER_DRAFT_DEBOUNCE_MS)
     })
 
+    // A closed window's page is hidden, then destroyed with no unmount (P-2).
+    const doc = globalThis.document as Document | undefined
+    const flushWhenHidden = () => {
+      if (doc?.visibilityState !== 'hidden' || pendingTimer === null) return
+      clearTimeout(pendingTimer)
+      flush()
+    }
+    doc?.addEventListener('visibilitychange', flushWhenHidden)
+
     return () => {
+      doc?.removeEventListener('visibilitychange', flushWhenHidden)
       unsubscribe()
       if (pendingTimer !== null) {
         clearTimeout(pendingTimer)
