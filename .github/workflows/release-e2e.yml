@@ -70,7 +70,7 @@ on:
         description: Suite revision (branch, tag or commit)
         default: main
       shards:
-        description: Parallel jobs the tests are split into, or <tests per job>x<repeats> (5x10) to verify the selection
+        description: Parallel jobs the tests are split into, or <jobs>x<repeats> (5x5) to verify the selection, every job running every selected test <repeats> times
         default: '20'
       resources:
         description: Sample each shard's CPU and memory and upload them as e2e-resources-<shard>
@@ -258,7 +258,7 @@ jobs:
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
     runs-on: windows-latest
     environment: release-e2e
-    # A verify job runs every repeat of its share of the selection.
+    # A verify job runs every repeat of the whole selection.
     timeout-minutes: ${{ contains(inputs.shards || github.event.client_payload.shards || '', 'x') && 180 || 60 }}
     strategy:
       fail-fast: false
