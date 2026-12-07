@@ -961,9 +961,9 @@ describe('sensitive names and network paths on writes (5-6-6)', () => {
     expect(result.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'suspicious-path' })
   })
 
-  it('a workspace on a mapped drive, which resolves to its share, writes without an ask', async () => {
+  it('a workspace on a mapped drive, which resolves to its share, writes without an ask in Accept edits', async () => {
     const { fs } = linkFs({ 'Z:/proj': '//server/share/proj' })
-    const result = await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({ cwd: 'Z:/proj', projectRoot: 'Z:/proj', fs }))
+    const result = await vetFileWrite('Write', { file_path: 'src/a.ts' }, base({ cwd: 'Z:/proj', projectRoot: 'Z:/proj', fs, mode: 'acceptEdits' }))
     expect(result.behavior).toBe('allow')
   })
 

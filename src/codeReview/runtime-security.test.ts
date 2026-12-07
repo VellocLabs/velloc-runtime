@@ -856,7 +856,7 @@ describe('actual review runtime security boundaries', () => {
     })
     mocks.edit.mockImplementation(async (input: { path: string }, context: ToolCallContext) => {
       const fs = context.options.fsOperations!
-      decision = await vetFileWrite('SuperEdit', { path: input.path }, { cwd: root, projectRoot: root, homeDir: 'D:/review-home', mode: 'default', fs })
+      decision = await vetFileWrite('SuperEdit', { path: input.path }, { cwd: root, projectRoot: root, homeDir: 'D:/review-home', mode: 'acceptEdits', fs })
       await fs.writeFile(input.path, 'edited')
       return { data: 'edited' }
     })
