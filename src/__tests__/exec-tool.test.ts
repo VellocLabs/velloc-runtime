@@ -233,7 +233,7 @@ describe('runNestedTool — the nested permission gate', () => {
     expect(onCall).toHaveBeenCalled()
   })
 
-  it('nested hosted Write to a protected path asks first (safety, bypass-immune)', async () => {
+  it('nested hosted Write to a protected path asks first (safety)', async () => {
     const onCall = vi.fn()
     const confirm = vi.fn(async () => ({ behavior: 'allow' }) as ToolUseConfirmResolution)
     const ctx = makeContext([fakeTool('Write', { onCall })], {
