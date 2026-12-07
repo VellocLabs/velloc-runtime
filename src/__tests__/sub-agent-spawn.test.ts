@@ -5160,6 +5160,23 @@ describe('SharedWorkerSessionManager — sub-agent control methods', () => {
     expect(parent.submits[0]).toContain('It returned no report.')
   })
 
+  it("a resumed sub-agent runs in the background, so the person's Deny on its relayed ask stops it", async () => {
+    const { manager } = setup()
+    const parent = makeFakeWorker()
+    Object.assign(parent.worker, {
+      relayAskFromChild: async (item: PendingApproval) => ({ approvalCallId: item.approvalCallId, behavior: 'reject' }),
+    })
+    seedParentSession(manager, 'parent-resume-deny', parent.worker, false)
+    const sid = manager.spawnSubAgentSession({ spawnerSessionId: 'parent-resume-deny', prompt: 'p', description: 'resumable' })!
+    expect(manager.stopSubAgent(sid).status).toBe('stopped')
+    await vi.waitFor(() => expect(manager.resumeSubAgent(sid, 'go on')).toMatchObject({ ok: true }))
+    const relay = manager.permissionRelayFor({ sessionId: nativeOf(manager, sid), isSubAgent: true, modParentSessionId: 'parent-resume-deny' })!
+    const ask = { approvalCallId: 'w1', toolName: 'Write', input: {} } as unknown as PendingApproval
+    expect((await relay(ask, undefined, new AbortController().signal))?.behavior).toBe('reject')
+    expect(hasLiveTask(manager, sid)).toBe(false)
+    expect(manager.getSubAgentSnapshot(sid)?.output).toBe(SUBAGENT_STOPPED_BY_DENIAL)
+  })
+
   it("the person's Deny on a foreground sub-agent's relayed ask refuses only that call", async () => {
     const { manager } = setup()
     const parent = makeFakeWorker()

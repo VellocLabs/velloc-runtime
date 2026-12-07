@@ -637,6 +637,8 @@ export class SubAgentCoordinator {
       completed: false,
       // Resuming continues the same logical run — it does NOT deepen nesting.
       depth: rec.depth,
+      // A resumed run is not waited on: it reports to its parent when done.
+      background: true,
       startedAt: Date.now(),
       lastActivityAt: Date.now(),
       systemPrompt: rec.systemPrompt,
