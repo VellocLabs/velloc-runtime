@@ -1,5 +1,6 @@
 import * as React from "react";
 
+import { registerUnsavedEdits } from "@/glic/unsavedEditsGate";
 import { createBridgeRoute } from "../../bridge/protocol/core";
 import type {
   ImportSessionListRow,
@@ -110,6 +111,8 @@ export function useSessionImport(
     async (path: string) => {
       if (!bridge || !source) return;
       setRowStates((prev) => ({ ...prev, [path]: { status: "importing" } }));
+      // The page drives the import; half way through it exists nowhere else.
+      const release = registerUnsavedEdits();
       try {
         const read = await bridge.request(
           createBridgeRoute("sessionImport", "readSession"),
@@ -163,6 +166,8 @@ export function useSessionImport(
             message: error instanceof Error ? error.message : String(error),
           },
         }));
+      } finally {
+        release();
       }
     },
     [bridge, source],

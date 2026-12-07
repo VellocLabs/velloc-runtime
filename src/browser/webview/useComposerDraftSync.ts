@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 
+import { holdParkedPage } from '../../glic/parkedPageHold'
 import { registerUnsavedEdits } from '../../glic/unsavedEditsGate'
 import {
   passageAsQuoted,
@@ -174,15 +175,23 @@ export function useComposerDraftSync(
   // subscription, not React state, so typing never re-renders this host.
   useEffect(() => {
     let release: (() => void) | null = null
+    let releasePage: (() => void) | null = null
     const sync = () => {
       const state = composer.getState()
-      const hasDraft =
-        state.text.trim() !== '' || (state.attachments?.length ?? 0) > 0
+      const hasAttachments = (state.attachments?.length ?? 0) > 0
+      const hasDraft = state.text.trim() !== '' || hasAttachments
       if (hasDraft && !release) {
-        release = registerUnsavedEdits()
+        // The runtime keeps the text: only attachments hold a closed window's page.
+        release = registerUnsavedEdits(undefined, { savedElsewhere: true })
       } else if (!hasDraft && release) {
         release()
         release = null
+      }
+      if (hasAttachments && !releasePage) {
+        releasePage = holdParkedPage()
+      } else if (!hasAttachments && releasePage) {
+        releasePage()
+        releasePage = null
       }
     }
     sync()
@@ -190,6 +199,7 @@ export function useComposerDraftSync(
     return () => {
       unsubscribe()
       release?.()
+      releasePage?.()
     }
   }, [composer])
 }

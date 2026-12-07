@@ -7,6 +7,8 @@
  */
 import { wireError } from '../runtimeProtocol'
 import type { CapabilityRegistry } from './CapabilityRegistry'
+import { isDesktopWindow } from './closedWindowStandIn'
+import { DEFAULT_PANEL_ID } from './shellCapability'
 
 export const PRESENCE_CAPABILITY = 'presence'
 
@@ -25,6 +27,8 @@ export class PresenceTable {
   private readonly visibleByConnection = new Map<string, boolean>()
   private readonly activeByConnection = new Map<string, boolean>()
   private readonly activityListeners = new Set<(activity: PresenceActivity) => void>()
+  /** By panel: what a desktop window viewed when it went away. */
+  private readonly leftOpen = new Map<string, string>()
 
   constructor(private readonly onChange: (change: PresenceChange) => void = () => {}) {}
 
@@ -44,6 +48,22 @@ export class PresenceTable {
     const reported = this.visibleByConnection.delete(connectionId)
     this.activeByConnection.delete(connectionId)
     if (reported) this.emitActivity('closed')
+  }
+
+  /**
+   * The desktop window of `panelId` is gone: what it viewed still counts as
+   * viewed, so the session's turn ends are still acted on, until a window of
+   * that panel views something again.
+   */
+  removeWindow(connectionId: string, panelId: string): void {
+    const viewed = this.byConnection.get(connectionId)
+    if (viewed !== undefined) this.leftOpen.set(panelId, viewed)
+    this.remove(connectionId)
+  }
+
+  /** A desktop window of `panelId` says what it views. */
+  reclaim(panelId: string): void {
+    this.leftOpen.delete(panelId)
   }
 
   /**
@@ -88,6 +108,7 @@ export class PresenceTable {
 
   isViewed(sessionId: string): boolean {
     for (const viewed of this.byConnection.values()) if (viewed === sessionId) return true
+    for (const viewed of this.leftOpen.values()) if (viewed === sessionId) return true
     return false
   }
 
@@ -145,6 +166,7 @@ export function registerPresenceCapability(registry: CapabilityRegistry, table: 
       if (sessionId !== null && sessions !== 'all' && !sessions.includes(sessionId)) {
         throw wireError('forbidden_scope', `session '${sessionId}' is outside this connection's sessions`)
       }
+      if (isDesktopWindow(request.conn)) table.reclaim(request.conn.panelId ?? DEFAULT_PANEL_ID)
       table.set(request.conn.connectionId, sessionId)
       return undefined
     },

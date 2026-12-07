@@ -5,7 +5,8 @@ import type { Root } from "hast";
  * Off-thread Markdown parse for large conversation parts (F-9): one module
  * Worker per window, spawned on first use and kept. Where no Worker can be
  * made, or it fails or stops answering, the same pipeline runs inline after
- * a task boundary.
+ * a task boundary. A hidden page parses inline and keeps no Worker: a closed
+ * window's page that runs one is not destroyed (P-2).
  */
 
 type Reply = { id: number; tree?: Root; error?: string };
@@ -43,11 +44,21 @@ export class MarkdownParseClient implements MarkdownParser {
   constructor(
     private readonly spawn: () => Worker = defaultSpawn,
     private readonly timeoutMs = DEFAULT_TIMEOUT_MS,
-  ) {}
+    private readonly doc: Pick<Document, "visibilityState" | "addEventListener"> | undefined =
+      typeof document === "undefined" ? undefined : document,
+  ) {
+    doc?.addEventListener("visibilitychange", () => this.releaseIfHidden());
+  }
 
   parse(text: string): Promise<Root> {
-    const worker = this.ensureWorker();
+    const worker = this.doc?.visibilityState === "hidden" ? null : this.ensureWorker();
     return worker ? this.post(worker, text) : parseInline(text);
+  }
+
+  private releaseIfHidden(): void {
+    if (this.doc?.visibilityState !== "hidden" || this.pending.size > 0) return;
+    this.worker?.terminate();
+    this.worker = null;
   }
 
   private post(worker: Worker, text: string): Promise<Root> {
@@ -82,6 +93,7 @@ export class MarkdownParseClient implements MarkdownParser {
     clearTimeout(entry.timer);
     if (reply.tree) entry.resolve(reply.tree);
     else entry.reject(new Error(reply.error ?? "markdown parse failed"));
+    this.releaseIfHidden();
   }
 
   /** A Worker that failed or hung is not used again; its requests re-run inline. */

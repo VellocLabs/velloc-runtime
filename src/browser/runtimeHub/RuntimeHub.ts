@@ -100,7 +100,9 @@ import { modSlotsClientGone } from '../../mods/modSlotRegistry'
 import { appViewClientGone } from '../../mods/app/appSurfaceRegistry'
 import { knownProjectRoots, type SessionProjectRoot } from './knownProjects'
 import { PresenceTable, registerPresenceCapability, type PresenceChange } from './presence'
+import { isDesktopWindow, raiseToastForClosedWindow } from './closedWindowStandIn'
 import {
+  DEFAULT_PANEL_ID,
   SHELL_EVENT_OF,
   ShellStateTable,
   registerShellCapability,
@@ -304,7 +306,8 @@ export class RuntimeHub {
       bootstrap: () => this.bootstrap(),
       beforeRequest: () => this.ensureHomeDir(),
       onConnectionClosed: info => {
-        this.presence.remove(info.connectionId)
+        if (isDesktopWindow(info)) this.presence.removeWindow(info.connectionId, info.panelId ?? DEFAULT_PANEL_ID)
+        else this.presence.remove(info.connectionId)
         // Its mod drawings and their handles go with it (F-25).
         modSlotsClientGone(info.connectionId)
         // The apps it showed close unless another client shows them (F-40).
@@ -687,20 +690,23 @@ export class RuntimeHub {
   }
 
   /**
-   * Ask for the user's attention. Published, never dispatched: the desktop
-   * shell turns it into a host toast, another client shows it its own way, and
-   * a runtime nobody is connected to simply has no one to tell. A notification
-   * about a session names the panel that owns it, so that ONE desktop window
-   * asks the host rather than every window (`notificationIsForPanel`).
+   * Ask for the user's attention. Published to every client: the desktop
+   * shell turns it into a host toast and another client shows it its own way.
+   * A notification about a session names the panel that owns it, so that ONE
+   * desktop window asks the host rather than every window
+   * (`notificationIsForPanel`). With no such window connected the runtime asks
+   * the host itself (closedWindowStandIn.ts).
    */
   notify(notification: RuntimeNotification, kind: NotificationKind = 'turnEnd'): void {
     const panelId =
       notification.sessionId !== undefined ? this.host.panelOfSession?.(notification.sessionId) : undefined
-    this.broker.publish(
-      NOTIFICATIONS_TOPIC,
-      { ...notification, ...(panelId !== undefined ? { panelId } : {}) },
-      { type: kind },
-    )
+    const published = { ...notification, ...(panelId !== undefined ? { panelId } : {}) }
+    this.broker.publish(NOTIFICATIONS_TOPIC, published, { type: kind })
+    raiseToastForClosedWindow(published, {
+      connections: () => this.connections.list(),
+      host: () => this.context.host,
+      defaultPanelId: DEFAULT_PANEL_ID,
+    })
   }
 
   publish(id: TopicId, payload: unknown, opts?: PublishOptions): number {

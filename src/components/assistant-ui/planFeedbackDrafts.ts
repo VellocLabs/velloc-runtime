@@ -5,11 +5,13 @@
  * the shown session's plan goes away.
  * Bounded by {@link rememberBounded}; an evicted draft reads back empty.
  */
+import { unsavedEditsHold } from '@/glic/unsavedEditsGate'
 import { rememberBounded } from './boundedUiMemory'
 
 export const PLAN_FEEDBACK_DRAFTS_MAX = 64
 
 const drafts = new Map<string, string>()
+const holdWhileDrafted = unsavedEditsHold()
 
 export function readPlanFeedbackDraft(toolCallId: string): string {
   return drafts.get(toolCallId) ?? ''
@@ -19,8 +21,10 @@ export function readPlanFeedbackDraft(toolCallId: string): string {
 export function writePlanFeedbackDraft(toolCallId: string, text: string): void {
   if (text === '') drafts.delete(toolCallId)
   else rememberBounded(drafts, toolCallId, text, PLAN_FEEDBACK_DRAFTS_MAX)
+  holdWhileDrafted(drafts.size > 0)
 }
 
 export function dropPlanFeedbackDraft(toolCallId: string): void {
   drafts.delete(toolCallId)
+  holdWhileDrafted(drafts.size > 0)
 }

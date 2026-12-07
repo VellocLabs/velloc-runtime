@@ -14,6 +14,7 @@ import {
   ToolFallbackTrigger,
 } from '@/components/assistant-ui/tool-fallback'
 import { useT } from './i18n'
+import { useUnsavedEditsGate } from '@/glic/unsavedEditsGate'
 import { rememberBounded } from '@/components/assistant-ui/boundedUiMemory'
 import { isInterruptedToolResult } from './assistantUiAdapterParts'
 import { usePendingQuestionRegistration } from './pendingQuestionsStore'
@@ -382,6 +383,8 @@ export const AskUserQuestionToolUI =
       // retried. Render a compact superseded chip rather than a phantom
       // "(no answer)" card, and do NOT gate the composer on it.
       const isSuperseded = isSupersededAskResult(result)
+      // Picks not yet submitted live only in this page.
+      useUnsavedEditsGate(!isAnswered && !isSuperseded && Object.keys(states).length > 0)
 
       // While this card is showing real, unanswered questions the turn is
       // blocked on the user — register so the composer disables itself (and so

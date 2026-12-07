@@ -9,6 +9,7 @@ import {
   type ReactElement,
   type Ref,
 } from "react";
+import { unsavedEditsHold, useUnsavedEditsGate } from "@/glic/unsavedEditsGate";
 import {
   LoaderIcon,
   LockIcon,
@@ -258,12 +259,14 @@ function DiskChangedBanner({
  * and restored as a dirty draft by the next FilePanel for it. Page-lifetime, small cap.
  */
 const unsavedFileDrafts = new Map<string, { text: string; baseline: string }>();
+const holdWhileFileDrafts = unsavedEditsHold();
 const UNSAVED_DRAFTS_MAX = 16;
 
 /** Test-only: the draft store is module-level (page lifetime), so tests that
  *  unmount a dirty editor must clear it between cases. */
 export function __resetUnsavedFileDraftsForTests(): void {
   unsavedFileDrafts.clear();
+  holdWhileFileDrafts(false);
 }
 
 /** What the Files pane's menus drive on a mounted body. */
@@ -330,6 +333,7 @@ export function FilePanel({
   const [state, setState] = useState<LoadState>({ status: "idle" });
   const [view, setView] = useState<"rendered" | "raw">("rendered");
   const [dirty, setDirty] = useState(false);
+  useUnsavedEditsGate(dirty);
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -718,6 +722,7 @@ export function FilePanel({
                     const draft = unsavedFileDrafts.get(path);
                     if (draft) {
                       unsavedFileDrafts.delete(path);
+                      holdWhileFileDrafts(unsavedFileDrafts.size > 0);
                       const disk =
                         stateRef.current.status === "ready"
                           ? stateRef.current.content
@@ -746,6 +751,7 @@ export function FilePanel({
                     draft,
                     UNSAVED_DRAFTS_MAX,
                   );
+                  holdWhileFileDrafts(true);
                 }}
               />
             </Suspense>
