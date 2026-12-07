@@ -972,3 +972,59 @@ describe('sensitive names and network paths on writes (5-6-6)', () => {
     expect(result).toMatchObject({ behavior: 'ask', verdictReason: { type: 'safetyCheck' } })
   })
 })
+
+describe('bypassPermissions on writes: which safety asks stay (F-13)', () => {
+  const bypass = (over: Partial<FilePermissionContext> = {}) => base({ mode: 'bypassPermissions', ...over })
+
+  it.each(['.npmrc', '.bashrc', '.git/hooks/x', '.husky/pre-commit', '.velloc/agents/x.md'])(
+    'a sensitive name or folder (%s) is no safety ask, so the caller lets it run',
+    async path => {
+      const result = await vetFileWrite('Write', { file_path: path }, bypass())
+      expect(result.verdictReason?.type, path).not.toBe('safetyCheck')
+      // The same write still asks as a safety ask in every other mode.
+      for (const mode of ['default', 'acceptEdits', 'plan', 'dontAsk']) {
+        const other = await vetFileWrite('Write', { file_path: path }, base({ mode }))
+        expect(other.verdictReason, `${path} ${mode}`).toMatchObject({ type: 'safetyCheck', reason: 'sensitive-path' })
+      }
+    },
+  )
+
+  it('a sensitive name inside the scratchpad is no safety ask', async () => {
+    const freeWriteDir = 'E:/temp/s/1/scratchpad'
+    const result = await vetFileWrite('Write', { file_path: `${freeWriteDir}/.npmrc` }, bypass({ freeWriteDir }))
+    expect(result.verdictReason?.type).not.toBe('safetyCheck')
+    const asked = await vetFileWrite('Write', { file_path: `${freeWriteDir}/.npmrc` }, base({ freeWriteDir, mode: 'acceptEdits' }))
+    expect(asked.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'sensitive-path' })
+  })
+
+  it('a write outside the bound project is no safety ask', async () => {
+    const result = await vetFileWrite('Write', { file_path: 'D:/other/out.txt' }, bypass())
+    expect(result.verdictReason?.type).not.toBe('safetyCheck')
+    for (const mode of ['default', 'acceptEdits', 'plan', 'dontAsk']) {
+      const other = await vetFileWrite('Write', { file_path: 'D:/other/out.txt' }, base({ mode }))
+      expect(other.verdictReason, mode).toMatchObject({ type: 'safetyCheck', reason: 'outside-workspace' })
+    }
+  })
+
+  it('a suspicious path stays a safety ask, also when another form of it is only sensitive', async () => {
+    expect((await vetFileWrite('Write', { file_path: 'GIT~1/config' }, bypass())).verdictReason)
+      .toMatchObject({ type: 'safetyCheck', reason: 'suspicious-path' })
+    const { fs } = linkFs({ 'D:/work/proj/.npmrc': 'D:/work/proj/PROGRA~1/x' })
+    expect((await vetFileWrite('Write', { file_path: '.npmrc' }, bypass({ fs }))).verdictReason)
+      .toMatchObject({ type: 'safetyCheck', reason: 'suspicious-path' })
+  })
+
+  it('a sensitive name reached through a link out of the workspace still asks', async () => {
+    const { fs } = linkFs({ 'D:/work/proj/.git': 'D:/outside/git' })
+    const result = await vetFileWrite('Write', { file_path: '.git/config' }, bypass({ fs }))
+    expect(result.behavior).toBe('ask')
+    expect(result.verdictReason).toMatchObject({ type: 'safetyCheck', reason: 'outside-workspace' })
+  })
+
+  it('deny and ask rules still decide a sensitive write', async () => {
+    const denied = await vetFileWrite('Write', { file_path: '.npmrc' }, bypass({ ruleLists: { allow: [], deny: ['Write(.npmrc)'], ask: [] } }))
+    expect(denied.behavior).toBe('deny')
+    const asked = await vetFileWrite('Write', { file_path: '.npmrc' }, bypass({ ruleLists: { allow: [], deny: [], ask: ['Write(.npmrc)'] } }))
+    expect(asked.verdictReason).toMatchObject({ type: 'rule' })
+  })
+})
