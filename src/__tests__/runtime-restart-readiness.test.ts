@@ -195,6 +195,40 @@ describe('runtime.retireForUpdate', () => {
     for (const x of [b, c]) x.close()
   })
 
+  it("writes the clients' UI state before it ends the runtime (F-43)", async () => {
+    const order: string[] = []
+    const registry = new CapabilityRegistry()
+    const broker = new TopicBroker()
+    let hub!: ConnectionHub
+    const host = {
+      getRestartReadinessInputs: () => IDLE_WORK,
+      retireRuntime: () => order.push('retired'),
+    } as unknown as SessionSurfaceHost
+    installSessionSurface(
+      {
+        registry,
+        broker,
+        connections: { list: () => hub.list() },
+        flushBeforeRetire: async () => {
+          await new Promise(resolve => setTimeout(resolve, 5))
+          order.push('flushed')
+        },
+      },
+      host,
+    )
+    const context: RuntimeContext = {
+      fs: {} as RuntimeFs, host: null, homeDir: '/h',
+      publish: (id, payload, opts) => broker.publish(id, payload, opts),
+      connections: () => hub.list(),
+      webUiBridge: { homeDir: '/h', fs: {} as RuntimeFs, broadcastEvent: vi.fn(), directBridge: null },
+    }
+    hub = new ConnectionHub({ registry, broker, context, runtimeVersion: 'rr', bootstrap: () => undefined })
+    const a = await connect(hub, 'p1')
+    expect(await a.request('runtime.retireForUpdate', {})).toEqual({ retired: true, reasons: [] })
+    expect(order).toEqual(['flushed', 'retired'])
+    a.close()
+  })
+
   it('asking for readiness never retires', async () => {
     const rig = makeRig(() => IDLE_WORK)
     const a = await connect(rig.hub, 'p1')

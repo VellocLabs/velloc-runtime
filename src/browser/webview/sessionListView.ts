@@ -6,6 +6,7 @@
  */
 import type { MessageKey } from './i18n/messages/en'
 import { sessionActivityTime, sessionTimeBucket } from './sessionTimeBucket'
+import { noteUiStateItem } from './uiState/uiStateItems'
 
 export type SessionGroupBy = 'none' | 'status' | 'date' | 'week'
 export type SessionSortField = 'updated' | 'created'
@@ -244,6 +245,7 @@ export function clearSessionListView(): void {
   } catch {
     // Storage unavailable: nothing was stored.
   }
+  noteUiStateItem(STORAGE_KEY)
 }
 
 /** Remember `view` for this window. A view preference, so per-origin page storage. */
@@ -253,6 +255,7 @@ export function writeSessionListView(view: SessionListView): void {
   } catch {
     // Storage unavailable: the choice lasts for this page only.
   }
+  noteUiStateItem(STORAGE_KEY)
 }
 
 /** A collapsible section of the docked session list. */
@@ -290,6 +293,7 @@ export function writeSectionCollapsed(section: SidebarSection, collapsed: boolea
   } catch {
     // Storage unavailable: the state lasts for this page only.
   }
+  noteUiStateItem(SECTION_COLLAPSED_KEYS[section])
 }
 
 const CHILDREN_COLLAPSED_KEY = 'nexus:sidebar:childrenCollapsed'
@@ -316,4 +320,5 @@ export function writeCollapsedParents(ids: ReadonlySet<string>): void {
   } catch {
     // Storage unavailable: the state lasts for this page only.
   }
+  noteUiStateItem(CHILDREN_COLLAPSED_KEY)
 }

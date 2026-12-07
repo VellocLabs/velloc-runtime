@@ -35,6 +35,13 @@ export type ConnectionInfo = {
   readonly connectedAt: number
   /** Set on a port its creator capped (F-42): providers narrow what it sees to the consented subset. */
   readonly delegated?: true
+  /**
+   * Whose UI state this connection reads and writes (F-43): `local:desktop` for this machine's
+   * own shell window, `pair:<pairId>` for a paired device. Absent for every other connection.
+   * Security: derived by the hub from the transport and the proven pairing, never taken from
+   * a client's claim alone.
+   */
+  readonly clientKey?: string
 }
 
 /**

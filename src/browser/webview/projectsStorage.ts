@@ -6,6 +6,7 @@
 import { basenameRuntimePath } from '../../utils/runtimePaths'
 import { MAX_ADDED_PROJECTS, type AddedProject } from '../../utils/workspaceState'
 import { getWorkspaceStore } from './workspaceStore'
+import { noteUiStateItem } from './uiState/uiStateItems'
 
 export { MAX_ADDED_PROJECTS, type AddedProject }
 
@@ -58,6 +59,7 @@ export function writeProjectsCollapsed(collapsed: boolean): void {
   } catch {
     // localStorage may be unavailable (private mode / quota).
   }
+  noteUiStateItem(PROJECTS_COLLAPSED_STORAGE_KEY)
 }
 
 /** Display name for a project path — its last path segment. */

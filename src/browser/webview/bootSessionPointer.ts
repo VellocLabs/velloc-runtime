@@ -3,6 +3,7 @@
  * so a restored id can name a deleted session. `resolveBootSession` reports whether the id was restored;
  * that travels as `restoredSessionId` so the worker does not re-create a deleted session's directory.
  */
+import { noteUiStateItem } from './uiState/uiStateItems'
 
 export const ACTIVE_SESSION_STORAGE_KEY = 'shift-active-session'
 
@@ -32,6 +33,7 @@ export function writeStoredActiveSessionId(sessionId: string): void {
   } catch {
     // localStorage may be unavailable.
   }
+  noteUiStateItem(ACTIVE_SESSION_STORAGE_KEY)
 }
 
 /**

@@ -945,6 +945,9 @@ async function prepareNexusBoot(
   }
 }
 
+/** The longest the first render waits for this window's UI state from the runtime (F-43). */
+const UI_STATE_BOOT_WAIT_MS = 600
+
 export async function nexusBootAndRender(
   container: HTMLElement,
   options: NexusBootOptions = {},
@@ -970,6 +973,18 @@ export async function nexusBootAndRender(
   )
 
   const prepared = await prepareNexusBoot(options)
+
+  // This window's UI state is the runtime's (F-43): its rows go into the localStorage cache before
+  // the first render, overlapping the chunk imports, and every change goes to the runtime after.
+  // The render waits at most UI_STATE_BOOT_WAIT_MS for it, the seed's chunk load included.
+  const uiStateGiveUp = new AbortController()
+  const uiStateWaitTimer = setTimeout(() => uiStateGiveUp.abort(), UI_STATE_BOOT_WAIT_MS)
+  const uiStateSeed = Promise.race([
+    import('../webview/uiState/seedUiState')
+      .then(m => m.seedUiStateFromRuntime(prepared.runtimeConnection, { signal: uiStateGiveUp.signal }))
+      .catch(() => 'failed' as const),
+    new Promise<'timeout'>(resolve => uiStateGiveUp.signal.addEventListener('abort', () => resolve('timeout'))),
+  ]).finally(() => clearTimeout(uiStateWaitTimer))
 
   const bootEnv = (prepared.initPayload as { env?: Record<string, string> }).env ?? {}
   startWindowChrome({
@@ -1109,6 +1124,8 @@ export async function nexusBootAndRender(
     // fallback timer (~10 s) dismisses the welcome regardless.
     prepared.shellChannel.dismissBootWelcome()
   }
+
+  nexusTrace('ui state seed', { outcome: await uiStateSeed })
 
   // The render itself is shared with the remote boot path (renderShell.tsx) —
   // everything above this line is the desktop's own ceremony.

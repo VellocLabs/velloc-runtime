@@ -66,6 +66,9 @@ export type HostEnvironment = Omit<
   'sessionId' | 'projectRoot' | 'restoredSessionId' | 'forceReinit' | 'traceId'
 >
 
+/** How long `retireForUpdate` waits for the UI-state write before ending the runtime anyway. */
+const RETIRE_FLUSH_WAIT_MS = 2000
+
 const PER_SESSION_INIT_KEYS = ['sessionId', 'projectRoot', 'restoredSessionId', 'forceReinit', 'traceId'] as const
 
 /** The host half of an init payload: the payload minus its per-session keys. */
@@ -463,6 +466,8 @@ export function installSessionSurface(
     /** Every open connection (RuntimeHub's ConnectionHub). Absent = unreadable,
      *  so `getRestartReadiness` reports `other_clients`. */
     readonly connections?: { list(): readonly ConnectionInfo[] }
+    /** Writes what must outlast the runtime before `retireForUpdate` ends it; never rejects. */
+    flushBeforeRetire?(): Promise<void>
   },
   host: SessionSurfaceHost,
 ): SessionSurface {
@@ -813,7 +818,17 @@ export function installSessionSurface(
         }
         const readiness = computeRestartReadiness({ ...work, caller: request.conn, connections })
         if (request.route.act === 'getRestartReadiness') return readiness
-        if (readiness.ready) host.retireRuntime()
+        if (readiness.ready) {
+          let timer: ReturnType<typeof setTimeout> | undefined
+          await Promise.race([
+            hub.flushBeforeRetire?.(),
+            new Promise(resolve => {
+              timer = setTimeout(resolve, RETIRE_FLUSH_WAIT_MS)
+            }),
+          ])
+          clearTimeout(timer)
+          host.retireRuntime()
+        }
         return { retired: readiness.ready, reasons: readiness.reasons }
       }
       if (request.route.act === 'getBuildEntry') {

@@ -1,0 +1,176 @@
+/**
+ * The desktop shell's UI state on the runtime (F-43): at boot the runtime's rows replace the
+ * cached ones and what only the cache holds is sent up; afterwards each change goes to the runtime,
+ * the layout one changed row at a time; a runtime that answers late leaves the cache standing, and
+ * one that refuses gets nothing sent. Nothing is sent before the boot installs the sink.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { UiStateEntry, UiStateWrite } from '@/browser/uiState/uiStateProtocol'
+
+type Modules = {
+  seed: typeof import('@/browser/webview/uiState/seedUiState')
+  layout: typeof import('@/browser/webview/layout/layoutStorage')
+  sanitize: typeof import('@/browser/webview/layout/layoutSanitize')
+  pane: typeof import('@/browser/webview/layout/paneLayout')
+  sidebar: typeof import('@/browser/webview/sidebarCollapsedPref')
+  pointer: typeof import('@/browser/webview/bootSessionPointer')
+}
+
+let store: Map<string, string>
+
+async function load(): Promise<Modules> {
+  vi.resetModules()
+  return {
+    seed: await import('@/browser/webview/uiState/seedUiState'),
+    layout: await import('@/browser/webview/layout/layoutStorage'),
+    sanitize: await import('@/browser/webview/layout/layoutSanitize'),
+    pane: await import('@/browser/webview/layout/paneLayout'),
+    sidebar: await import('@/browser/webview/sidebarCollapsedPref'),
+    pointer: await import('@/browser/webview/bootSessionPointer'),
+  }
+}
+
+/** A runtime connection answering `uiState.load` with `entries` and recording every put. */
+function runtime(entries: UiStateEntry[] | 'never' | 'refuse' | 'busy') {
+  const puts: UiStateWrite[] = []
+  const request = vi.fn(async (route: `${string}.${string}`, payload?: unknown) => {
+    if (route === 'uiState.load') {
+      if (entries === 'never') return new Promise(() => {})
+      // The class from the module registry the seed loaded, so its `instanceof` holds.
+      const { RuntimeRequestError } = await import('@/browser/runtimeClient/RuntimeConnection')
+      if (entries === 'refuse') {
+        throw new RuntimeRequestError({ code: 'unknown_route', message: 'no uiState', retryable: false }, route)
+      }
+      if (entries === 'busy') {
+        throw new RuntimeRequestError({ code: 'host_unavailable', message: 'no bridge yet', retryable: true }, route)
+      }
+      return { entries }
+    }
+    if (route === 'uiState.put') puts.push(...(payload as { writes: UiStateWrite[] }).writes)
+    return undefined
+  })
+  return { connection: async () => ({ request }), puts, request }
+}
+
+const settle = () => new Promise(resolve => setTimeout(resolve, 0))
+
+beforeEach(() => {
+  store = new Map()
+  ;(globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+    clear: () => store.clear(),
+  }
+})
+
+afterEach(() => {
+  delete (globalThis as { localStorage?: unknown }).localStorage
+})
+
+describe('UI state seed and mirror', () => {
+  it("puts the runtime's rows in the cache and sends up what only the cache holds", async () => {
+    const m = await load()
+    const record = m.pane.defaultSessionPaneRecord()
+    store.set('shift-active-session', 's-cache')
+    store.set('shift-sidebar-collapsed', '1')
+    store.set('nexus.layout', JSON.stringify({ ...m.sanitize.defaultLayoutStorage(), sessions: { s2: record } }))
+    const rt = runtime([
+      { scope: '', key: 'activeSession', value: 's-runtime' },
+      { scope: '', key: 'sidebarWidth', value: '300' },
+      { scope: '', key: 'layout', value: { filesTreeWidth: 333 } },
+      { scope: 's1', key: 'layout', value: record as never },
+    ])
+
+    expect(await m.seed.seedUiStateFromRuntime(rt.connection)).toBe('seeded')
+    await settle()
+
+    expect(store.get('shift-active-session')).toBe('s-runtime')
+    expect(store.get('shift-sidebar-width')).toBe('300')
+    const blob = m.layout.loadLayoutStorage()
+    expect(Object.keys(blob.sessions).sort()).toEqual(['s1', 's2'])
+    expect(blob.filesTreeWidth).toBe(
+      m.sanitize.sanitizeLayoutStorage({ ...m.sanitize.defaultLayoutStorage(), filesTreeWidth: 333 }).filesTreeWidth,
+    )
+    const sent = rt.puts.map(w => `${w.scope}/${w.key}`).sort()
+    expect(sent).toEqual(['/sidebarCollapsed', 's2/layout'])
+  })
+
+  it('after boot sends each change, the layout one changed row at a time', async () => {
+    const m = await load()
+    const rt = runtime([])
+    await m.seed.seedUiStateFromRuntime(rt.connection)
+    await settle()
+    rt.puts.length = 0
+
+    m.sidebar.writeSidebarCollapsed(true)
+    m.pointer.writeStoredActiveSessionId('s9')
+    await settle()
+    expect(rt.puts).toEqual([
+      { scope: '', key: 'sidebarCollapsed', value: '1' },
+      { scope: '', key: 'activeSession', value: 's9' },
+    ])
+
+    rt.puts.length = 0
+    const record = m.pane.defaultSessionPaneRecord()
+    m.layout.updateLayoutStorage(prev => ({ ...prev, sessions: { a: record, b: record } }))
+    await settle()
+    expect(rt.puts.filter(w => w.scope !== '').map(w => w.scope).sort()).toEqual(['a', 'b'])
+
+    rt.puts.length = 0
+    m.layout.updateLayoutStorage(prev => ({ ...prev, sessions: { a: { ...record, usedAt: 42 } } }))
+    await settle()
+    expect(rt.puts).toEqual([
+      { scope: 'a', key: 'layout', value: { ...record, usedAt: 42 } },
+      { scope: 'b', key: 'layout', value: null },
+    ])
+  })
+
+  it('a runtime that answers late leaves the cache standing', async () => {
+    const m = await load()
+    store.set('shift-active-session', 's-cache')
+    const rt = runtime('never')
+    expect(await m.seed.seedUiStateFromRuntime(rt.connection, { timeoutMs: 10 })).toBe('timeout')
+    expect(store.get('shift-active-session')).toBe('s-cache')
+  })
+
+  it('an answer after the boot stopped waiting is not applied', async () => {
+    const m = await load()
+    store.set('shift-active-session', 's-cache')
+    const rt = runtime([{ scope: '', key: 'activeSession', value: 's-runtime' }])
+    const giveUp = new AbortController()
+    giveUp.abort()
+    expect(await m.seed.seedUiStateFromRuntime(rt.connection, { signal: giveUp.signal })).toBe('timeout')
+    expect(store.get('shift-active-session')).toBe('s-cache')
+  })
+
+  it('a runtime that refuses gets nothing sent afterwards', async () => {
+    const m = await load()
+    const rt = runtime('refuse')
+    expect(await m.seed.seedUiStateFromRuntime(rt.connection)).toBe('failed')
+    m.sidebar.writeSidebarCollapsed(true)
+    await settle()
+    expect(rt.puts).toEqual([])
+  })
+
+  it('any other failure leaves the cache standing and keeps sending changes', async () => {
+    const m = await load()
+    store.set('shift-active-session', 's-cache')
+    const rt = runtime('busy')
+    expect(await m.seed.seedUiStateFromRuntime(rt.connection)).toBe('failed')
+    expect(store.get('shift-active-session')).toBe('s-cache')
+    m.sidebar.writeSidebarCollapsed(true)
+    await settle()
+    expect(rt.puts).toEqual([{ scope: '', key: 'sidebarCollapsed', value: '1' }])
+  })
+
+  it('nothing is sent before the boot installs the sink', async () => {
+    const m = await load()
+    m.sidebar.writeSidebarCollapsed(true)
+    const rt = runtime([])
+    await m.seed.seedUiStateFromRuntime(rt.connection)
+    await settle()
+    // Only the boot's own upload of the cached value, not the earlier write as such.
+    expect(rt.puts.filter(w => w.key !== 'layout')).toEqual([{ scope: '', key: 'sidebarCollapsed', value: '1' }])
+  })
+})

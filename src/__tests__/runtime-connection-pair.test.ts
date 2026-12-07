@@ -105,6 +105,8 @@ describe('RuntimeConnection pair handshake (WP-3)', () => {
     })
     expect(connection.state.status).toBe('ready')
     expect(connection.welcome?.scope).toEqual({ mode: 'control', sessions: 'all' })
+    // Its UI-state key is the proven pairing, never the client id it stated (F-43).
+    expect(server.hub.list()[0]?.clientKey).toBe(`pair:${pairing.pairId}`)
 
     // The hello carried the pairId but NOT the secret — asserted on the raw
     // serialized frame, so a field rename cannot smuggle it through.

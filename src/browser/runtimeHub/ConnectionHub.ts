@@ -421,6 +421,23 @@ export class ConnectionHub {
   readonly pendingConnections = new Set<ClientConnection>()
 }
 
+/** The UI-state key of this machine's shell window: one per profile, so it needs no client id. */
+export const LOCAL_SHELL_CLIENT_KEY = 'local:desktop'
+
+/**
+ * A local connection's UI-state key (F-43): only this machine's own shell window, on a port and
+ * not capped by its creator, has one. It is fixed, so cleared site data or another update channel
+ * still finds the same rows.
+ */
+function localClientKey(
+  client: HelloFrame['client'],
+  transport: FrameTransportKind,
+  delegated: boolean,
+): { clientKey?: string } {
+  if (delegated || transport !== 'message-port' || client.kind !== 'desktop-shell') return {}
+  return { clientKey: LOCAL_SHELL_CLIENT_KEY }
+}
+
 class ClientConnection implements TopicSubscriber {
   info: ConnectionInfo | null = null
   conn!: ConnectionInfo
@@ -563,6 +580,8 @@ class ClientConnection implements TopicSubscriber {
       kind: hello.client.kind,
       scope: clampScope(pairing.scope, hello.scopeCeiling),
       transport: this.transport.kind,
+      // The proven pairing, not the client id the device states (F-43).
+      clientKey: `pair:${pairing.pairId}`,
       ...(panelId !== undefined ? { panelId } : {}),
       // A remote page states its browser; this machine's own shell sends
       // none, so the field is simply absent for it (F-24 device list).
@@ -722,6 +741,7 @@ class ClientConnection implements TopicSubscriber {
       scope: clampScope(delegate ? clampScope(LOCAL_SCOPE, delegate.scope) : LOCAL_SCOPE, hello.scopeCeiling),
       ...(delegate ? { delegated: true as const } : {}),
       transport: this.transport.kind,
+      ...(localClientKey(hello.client, this.transport.kind, delegate !== undefined)),
       ...(panelId !== undefined ? { panelId } : {}),
       // A remote page states its browser; this machine's own shell sends
       // none, so the field is simply absent for it (F-24 device list).

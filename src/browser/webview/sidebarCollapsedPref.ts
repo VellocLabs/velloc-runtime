@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { noteUiStateItem } from './uiState/uiStateItems'
 
 /**
  * The person's sidebar choice (F-9): expanded, or collapsed to the icon rail.
@@ -47,6 +48,7 @@ export function writeSidebarCollapsed(
     // Handled below with the absent-storage case.
   }
   memoryFallback = stored ? undefined : collapsed
+  if (stored) noteUiStateItem(SIDEBAR_COLLAPSED_STORAGE_KEY)
   for (const listener of listeners) listener()
 }
 

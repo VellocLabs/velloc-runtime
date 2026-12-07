@@ -8,6 +8,7 @@ import { writeSidebarCollapsed } from './sidebarCollapsedPref'
 import { clampSidebarWidth } from './layout/computeLayout'
 import type { SessionTabEntry } from '../bridge/protocol/session'
 import { isRestoredSessionPointer } from './bootSessionPointer'
+import { noteUiStateItem } from './uiState/uiStateItems'
 
 /** Two tab lists the strip would draw identically. */
 function sameTabList(a: readonly SessionTabEntry[], b: readonly SessionTabEntry[]): boolean {
@@ -48,6 +49,7 @@ function writeSavedSidebarWidth(width: number): void {
   } catch {
     // localStorage may be unavailable; persistence is best-effort.
   }
+  noteUiStateItem(SIDEBAR_WIDTH_STORAGE_KEY)
 }
 export function createShellHandleToggleSidebar(
   sidebarHiddenRef: RefObject<boolean>,

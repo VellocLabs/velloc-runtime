@@ -87,6 +87,8 @@ import { registerThemeCapability } from './themeCapability'
 import { registerThemeSwitchTopic } from './themeSwitchTopic'
 import { registerMcpAuthCapability } from './mcpAuthCapability'
 import { registerRenderCacheCapability } from './renderCacheCapability'
+import { registerUiStateCapability } from './uiStateCapability'
+import { UiStateStore, uiStateDbPath } from '../uiState/uiStateStore'
 import { registerProviderLoginCapability } from './providerLoginCapability'
 import { registerProviderKeyRequestCapability } from './providerKeyRequestCapability'
 import { registerProviderUsageCapability } from './providerUsageCapability'
@@ -244,6 +246,8 @@ export class RuntimeHub {
   private relayErrorText: string | undefined
   private readonly pluginUpdates: { dispose(): void }
   private readonly renderCache: { dispose(): void }
+  /** Each client's own UI state (F-43). */
+  private readonly uiState: UiStateStore
   private readonly review: { dispose(): void }
   private readonly stopNotingProviderConfigs: () => void
   /** The ISO build stamp of the page that started this runtime (first-writer-wins). */
@@ -431,6 +435,13 @@ export class RuntimeHub {
     // Render-cache purge (P-3): `renderCache/status` (`observe`) and
     // `renderCache.purgeNow` (`manager`); `presence.reportActivity` re-arms the idle purge.
     this.renderCache = registerRenderCacheCapability(this.registry, this.broker, this.presence)
+    // Client UI state (F-43): `uiState.load` / `loadSession` / `put`, `observe`, each on the
+    // caller's own client key.
+    this.uiState = new UiStateStore({
+      host: () => this.context.host,
+      dbPath: async () => uiStateDbPath(await resolveHostHome(this.context)),
+    })
+    registerUiStateCapability(this.registry, () => this.uiState)
     // Provider sign-in (PM-7): the dialog is the `providers/login` topic, the
     // person's answers are `providerLogin.*` actions (`manager`).
     registerProviderLoginCapability(this.registry, this.broker, getProviderCredentials())
@@ -725,10 +736,18 @@ export class RuntimeHub {
     this.connections.closeAll(code)
   }
 
+  /** Write the queued UI state now, before the runtime ends for an update; never rejects. */
+  flushBeforeRetire(): Promise<void> {
+    return this.uiState.flush().catch(() => {})
+  }
+
   /** Close every connection and stop the connection hub's heartbeat reaper: the runtime is going away. */
   dispose(code: ByeCode = 'shutting_down'): void {
     this.pluginUpdates.dispose()
     this.renderCache.dispose()
+    // Best effort: the host may already be gone.
+    void this.uiState.flush().catch(() => {})
+    this.uiState.dispose()
     this.review.dispose()
     this.stopNotingProviderConfigs()
     this.connections.dispose(code)

@@ -1,10 +1,9 @@
 /**
- * localStorage I/O for the layout blob (F-9): pane layouts per session, the
- * per-kind pane weights, the session card prefs, the mod panes the person
- * asked for and the Files pane's docked tree and editor prefs, under one
- * key. Writes are read-modify-write of the whole blob, coalesced to one
- * `setItem` per task; `pagehide` flushes. Best-effort: storage may be
- * missing, and every read is sanitized.
+ * localStorage I/O for the layout blob (F-9), the first-frame cache of this client's runtime-held
+ * UI state (F-43): pane layouts per session, per-kind pane weights, session card prefs, the mod
+ * panes the person asked for and the Files pane's tree and editor prefs, under one key. Writes
+ * are read-modify-write of the whole blob, coalesced to one `setItem` per task; `pagehide`
+ * flushes. Best-effort: storage may be missing, and every read is sanitized.
  */
 import {
   defaultLayoutStorage,
@@ -14,6 +13,7 @@ import {
 import type { FilesTreePrefs } from './filesTreeDock'
 import type { FilesEditorPrefs } from './filesEditor'
 import type { SessionCardPrefs } from './sessionCards'
+import { noteLayoutBlob } from '../uiState/layoutMirror'
 
 export const LAYOUT_STORAGE_KEY = 'nexus.layout'
 /** The key an earlier shape used; removed on the first read, its values are not carried. */
@@ -51,6 +51,8 @@ export function flushLayoutStorage(): void {
   } catch {
     // Storage may be unavailable or full; persistence is best-effort.
   }
+  // The runtime's copy (F-43) is sent whether or not the cache took the write.
+  noteLayoutBlob(blob)
 }
 
 /**
