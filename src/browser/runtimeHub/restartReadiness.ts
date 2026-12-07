@@ -47,9 +47,9 @@ export type RestartWorkInputs = {
 
 export type RestartReadinessInputs = RestartWorkInputs & {
   /** The requesting connection. */
-  caller: Pick<ConnectionInfo, 'connectionId' | 'panelId' | 'transport'>
+  caller: Pick<ConnectionInfo, 'connectionId' | 'panelId' | 'transport' | 'delegated'>
   /** Every open runtime connection, the caller's included; `null` = unreadable. */
-  connections: ReadonlyArray<Pick<ConnectionInfo, 'connectionId' | 'panelId' | 'transport'>> | null
+  connections: ReadonlyArray<Pick<ConnectionInfo, 'connectionId' | 'panelId' | 'transport' | 'delegated'>> | null
 }
 
 /**
@@ -57,14 +57,15 @@ export type RestartReadinessInputs = RestartWorkInputs & {
  * hold TWO connections — the guest page and the outer WebUI panel-host port —
  * both on this machine (`message-port`) with the same `panelId`; those are the
  * caller. A `websocket` connection is a remote-access client and always
- * counts. A caller without a `panelId` cannot prove any other connection is
- * its own, so every other connection counts.
+ * counts. A delegated port is never a client of its own: it is a capped view
+ * some desktop page opened. Otherwise a caller without a `panelId` cannot
+ * prove any other connection is its own, so every other connection counts.
  */
 export function isOtherClient(
   caller: RestartReadinessInputs['caller'],
   conn: RestartReadinessInputs['caller'],
 ): boolean {
-  if (conn.connectionId === caller.connectionId) return false
+  if (conn.connectionId === caller.connectionId || conn.delegated) return false
   if (conn.transport === 'websocket') return true
   if (caller.panelId === undefined || conn.panelId === undefined) return true
   return conn.panelId !== caller.panelId

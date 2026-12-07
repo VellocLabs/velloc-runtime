@@ -37,6 +37,8 @@ export type RuntimeHostPageDeps = {
   workerPort: RuntimeHostWorkerPort
   /** Installs the sandboxed worker spawner on the window end of a control channel. */
   installKernelHost: (controlPort: MessagePort) => unknown
+  /** Raises the desktop's toasts over the page's own host port (runtimeHostToasts.ts). */
+  serveToasts?: (hostPort: MessagePort) => void
   /** Where the shell's handshake messages arrive; the window by default. */
   target?: Pick<typeof globalThis, 'addEventListener' | 'removeEventListener'>
   holdLock?: () => boolean
@@ -89,8 +91,8 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
         return
       }
       target.removeEventListener('message', onMessage as EventListener)
-      // This page makes no host calls of its own: only the worker's port is used.
-      event.ports[0].close()
+      // The page's own host port serves toasts and nothing else.
+      const pagePort = event.ports[0]
       const manifest = (data as { manifest?: unknown }).manifest
       const hostFacts = normalizeHostFacts(
         manifest && typeof manifest === 'object'
@@ -101,6 +103,8 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
         { type: 'bridge.setPort', owner: RUNTIME_HOST_ROLE, ...(hostFacts ? { hostFacts } : {}) },
         [event.ports[1]],
       )
+      if (deps.serveToasts) deps.serveToasts(pagePort)
+      else pagePort.close()
       resolve()
     }
     target.addEventListener('message', onMessage as EventListener)

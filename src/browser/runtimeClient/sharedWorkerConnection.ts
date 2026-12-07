@@ -133,7 +133,7 @@ export function installPortDisconnectOnUnload(sharedWorkerPort: MessagePort): vo
 function holdPageAliveLock(sharedWorkerPort: MessagePort): void {
   const locks = globalThis.navigator?.locks
   if (!locks) return
-  const lock = `${PAGE_ALIVE_LOCK_PREFIX}${globalThis.crypto.randomUUID()}`
+  const lock = `${PAGE_ALIVE_LOCK_PREFIX}${randomUuid()}`
   void locks
     .request(lock, () => {
       sharedWorkerPort.postMessage({ type: 'port.pageLock', lock })

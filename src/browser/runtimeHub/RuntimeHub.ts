@@ -99,8 +99,7 @@ import { registerModsCapability } from './modsCapability'
 import { modSlotsClientGone } from '../../mods/modSlotRegistry'
 import { appViewClientGone } from '../../mods/app/appSurfaceRegistry'
 import { knownProjectRoots, type SessionProjectRoot } from './knownProjects'
-import { PresenceTable, registerPresenceCapability, type PresenceChange } from './presence'
-import { isDesktopWindow, raiseToastForClosedWindow } from './closedWindowStandIn'
+import { PresenceTable, isDesktopWindow, registerPresenceCapability, type PresenceChange } from './presence'
 import {
   DEFAULT_PANEL_ID,
   SHELL_EVENT_OF,
@@ -694,19 +693,16 @@ export class RuntimeHub {
    * shell turns it into a host toast and another client shows it its own way.
    * A notification about a session names the panel that owns it, so that ONE
    * desktop window asks the host rather than every window
-   * (`notificationIsForPanel`). With no such window connected the runtime asks
-   * the host itself (closedWindowStandIn.ts).
+   * (`notificationIsForPanel`).
    */
   notify(notification: RuntimeNotification, kind: NotificationKind = 'turnEnd'): void {
     const panelId =
       notification.sessionId !== undefined ? this.host.panelOfSession?.(notification.sessionId) : undefined
-    const published = { ...notification, ...(panelId !== undefined ? { panelId } : {}) }
-    this.broker.publish(NOTIFICATIONS_TOPIC, published, { type: kind })
-    raiseToastForClosedWindow(published, {
-      connections: () => this.connections.list(),
-      host: () => this.context.host,
-      defaultPanelId: DEFAULT_PANEL_ID,
-    })
+    this.broker.publish(
+      NOTIFICATIONS_TOPIC,
+      { ...notification, ...(panelId !== undefined ? { panelId } : {}) },
+      { type: kind },
+    )
   }
 
   publish(id: TopicId, payload: unknown, opts?: PublishOptions): number {

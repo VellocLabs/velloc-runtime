@@ -4,8 +4,10 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 
-import { isDesktopWindow, raiseToastForClosedWindow } from '../browser/runtimeHub/closedWindowStandIn'
-import { PresenceTable } from '../browser/runtimeHub/presence'
+import { DESKTOP_TOASTS_LOCK, desktopToastsServed, serveDesktopToasts } from '../browser/boot/runtimeHostToasts'
+import type { RuntimeConnection } from '../browser/runtimeClient/RuntimeConnection'
+import { isDesktopWindow, PresenceTable } from '../browser/runtimeHub/presence'
+import { isOtherClient } from '../browser/runtimeHub/restartReadiness'
 import type { ConnectionInfo } from '../browser/runtimeHub/types'
 import { ownByPage, watchPage } from '../browser/worker/pageGoneWatch'
 import { MarkdownParseClient } from '../components/assistant-ui/off-thread-markdown'
@@ -17,42 +19,46 @@ const connection = (over: Partial<ConnectionInfo> = {}): ConnectionInfo =>
     clientId: 'client',
     kind: 'desktop',
     scope: { mode: 'full', sessions: 'all' },
-    transport: 'port',
+    transport: 'message-port',
     connectedAt: 0,
     ...over,
   }) as ConnectionInfo
 
 const turnEnd = { message: 'waiting for your input', title: 'A session', notificationType: 'turn_complete' }
 
-function toast(connections: ConnectionInfo[], notification: Parameters<typeof raiseToastForClosedWindow>[0]) {
-  const request = vi.fn(async () => ({ ok: true }))
-  raiseToastForClosedWindow(notification, {
-    connections: () => connections,
-    host: () => ({ request }),
-    defaultPanelId: 'panel',
-  })
-  return request
-}
-
-describe('the toast for a closed window', () => {
-  it('is asked of the host when no desktop window is connected', () => {
-    const request = toast([connection({ transport: 'websocket' }), connection({ delegated: true })], turnEnd)
-    expect(request).toHaveBeenCalledTimes(1)
-    expect(request.mock.calls[0]).toEqual([expect.objectContaining({ capability: 'ui', action: 'showNotification' }), turnEnd])
-  })
-
-  it('is left to the window that owns the panel', () => {
-    expect(toast([connection()], turnEnd)).not.toHaveBeenCalled()
-    expect(toast([connection({ panelId: 'other' })], { ...turnEnd, panelId: 'panel' })).toHaveBeenCalledTimes(1)
-  })
-
-  it('is not raised for a mod state line, which a client words', () => {
-    expect(toast([], { ...turnEnd, mod: { plugin: 'p', state: 'dead' } })).not.toHaveBeenCalled()
+describe('the toasts of the runtime host page', () => {
+  it('hands every notification on and says it serves them', async () => {
+    let publish: ((event: { payload: unknown }) => void) | undefined
+    const subscribed = {
+      subscribe: vi.fn((_topic: string, listener: (event: { payload: unknown }) => void) => {
+        publish = listener
+        return () => {}
+      }),
+    }
+    const request = vi.fn((..._args: unknown[]) => Promise.resolve())
+    const show = vi.fn()
+    serveDesktopToasts({
+      connection: async () => subscribed as unknown as RuntimeConnection,
+      show,
+      locks: { request } as unknown as LockManager,
+    })
+    await vi.waitFor(() => expect(publish).toBeDefined())
+    publish?.({ payload: turnEnd })
+    expect(show).toHaveBeenCalledWith(turnEnd)
+    expect(request.mock.calls[0]?.[0]).toBe(DESKTOP_TOASTS_LOCK)
   })
 
-  it('counts only a full port client as a desktop window', () => {
+  it('is known to windows by that lock', async () => {
+    const holding = (name: string) => ({ query: async () => ({ held: [{ name }] }) }) as unknown as LockManager
+    expect(await desktopToastsServed(holding(DESKTOP_TOASTS_LOCK))).toBe(true)
+    expect(await desktopToastsServed(holding('another'))).toBe(false)
+  })
+
+  it('is no window, and no client that holds back a restart', () => {
+    const observer = connection({ connectionId: 'c2', delegated: true, scope: { mode: 'observe', sessions: 'all' } })
     expect(isDesktopWindow(connection())).toBe(true)
-    expect(isDesktopWindow(connection({ scope: { mode: 'control', sessions: 'all' } }))).toBe(false)
+    expect(isDesktopWindow(observer)).toBe(false)
+    expect(isOtherClient(connection(), observer)).toBe(false)
   })
 })
 

@@ -5,9 +5,9 @@
  * visible and whether its window is active, which the render-cache policy
  * reads as activity.
  */
+import type { ConnectionInfo } from './types'
 import { wireError } from '../runtimeProtocol'
 import type { CapabilityRegistry } from './CapabilityRegistry'
-import { isDesktopWindow } from './closedWindowStandIn'
 import { DEFAULT_PANEL_ID } from './shellCapability'
 
 export const PRESENCE_CAPABILITY = 'presence'
@@ -21,6 +21,11 @@ export type PresenceChange = {
 
 /** `used`: a person used or showed/hid a page. `closed`: a connection went away. */
 export type PresenceActivity = 'used' | 'closed'
+
+/** A window page of the desktop shell: not a remote client, a capped port or a scoped one. */
+export function isDesktopWindow(info: ConnectionInfo): boolean {
+  return info.transport !== 'websocket' && info.scope.mode === 'full' && !info.delegated
+}
 
 export class PresenceTable {
   private readonly byConnection = new Map<string, string>()

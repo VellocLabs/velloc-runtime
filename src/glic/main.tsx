@@ -7,6 +7,7 @@ import { getBuildTime, readBuildTimeFromDocument, setBuildTime } from '../brandi
 import { getProductName } from '../branding/productName'
 import { nexusBootAndRender } from '../browser/boot/nexusBoot'
 import { isRuntimeHostPage, runRuntimeHostPage } from '../browser/boot/runtimeHostPage'
+import { startRuntimeHostToasts } from '../browser/boot/runtimeHostToasts'
 import { followLiveRuntimeBuildOnce } from '../browser/boot/runtimeBuildFollow'
 import { watchRuntimeAlive } from '../browser/boot/runtimeLossReload'
 import {
@@ -164,7 +165,11 @@ async function main(): Promise<void> {
     worker.port.start()
     // A runtime that retired for an update, or ended alone, is replaced by loading again.
     void watchRuntimeAlive(worker.port, getBuildTime())
-    void runRuntimeHostPage({ workerPort: worker.port, installKernelHost: installKernelWindowHost })
+    void runRuntimeHostPage({
+      workerPort: worker.port,
+      installKernelHost: installKernelWindowHost,
+      serveToasts: hostPort => startRuntimeHostToasts(worker.port, hostPort),
+    })
     return
   }
 

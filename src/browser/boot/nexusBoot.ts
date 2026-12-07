@@ -63,6 +63,7 @@ import { attachProviderUsageStore } from '../webview/providerUsageStore'
 import { attachProviderStatusStore } from '../webview/providerStatusStore'
 import { showHostNotification } from '../webview/nexusBridgeActions'
 import { notificationIsForPanel, type RuntimeNotification } from '../runtimeProtocol'
+import { desktopToastsServed } from './runtimeHostToasts'
 import { hostEnvironmentOf } from '../runtimeHub/sessionSurface'
 import { DEFAULT_PANEL_ID } from '../runtimeHub/shellCapability'
 import { installPerClientTheme } from './perClientTheme'
@@ -889,10 +890,14 @@ async function prepareNexusBoot(
           // The page's own host call, so it rides the connection like every
           // other one (`ui.showNotification` is in the host-proxy table);
           // the raw port is not a client path.
-          void showHostNotification(hostBridgeTransport, {
-            message: notification.message,
-            ...(notification.title !== undefined ? { title: notification.title } : {}),
-            notificationType: notification.notificationType,
+          // A runtime host page, where there is one, raises it instead.
+          void desktopToastsServed().then(served => {
+            if (served) return
+            return showHostNotification(hostBridgeTransport, {
+              message: notification.message,
+              ...(notification.title !== undefined ? { title: notification.title } : {}),
+              notificationType: notification.notificationType,
+            })
           })
           return
         }
