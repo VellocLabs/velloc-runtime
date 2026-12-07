@@ -42,6 +42,7 @@ import {
   type OwnerRuntimeGlobals,
   type NexusTaskDeliveryResult,
   type SubAgentReportSettlement,
+  type SubAgentResult,
 } from './taskTypes'
 import {
   subAgentRunStats,
@@ -60,6 +61,10 @@ import {
   type TurnFileChange,
   type TurnFullDiff,
 } from '../../utils/turnDiffs'
+
+/** The parent's result for a background sub-agent stopped by the person's Deny (F-13). */
+export const SUBAGENT_STOPPED_BY_DENIAL =
+  'Stopped: the user denied a permission request from this sub-agent, so it was stopped before it finished. It returned no report.'
 
 // --- Types ---
 
@@ -408,6 +413,7 @@ export class SubAgentCoordinator {
       forkExactTools,
       forkNotOffered,
       routineOriginId,
+      background,
     } = params
 
     // Recursion cap. A top-level UI parent is absent from the live map
@@ -539,6 +545,7 @@ export class SubAgentCoordinator {
       messages: [],
       completed: false,
       depth: parentDepth + 1,
+      ...(background ? { background: true } : {}),
       startedAt: Date.now(),
       lastActivityAt: Date.now(),
       systemPrompt,
@@ -984,8 +991,21 @@ export class SubAgentCoordinator {
     // so it already knows); success/error deliver as before.
     const deliver = opts.deliver ?? status !== 'stopped'
     if (!deliver) return
-    // Once the report settled: one a hook took is delivered to nobody, and
-    // one whose run was resumed meanwhile is the new run's to make.
+    this.deliverAfterReport(record, status === 'error' ? 'error' : 'success', state.reports)
+  }
+
+  /**
+   * Deliver a finished record to its spawner once its report settled: one a
+   * hook took is delivered to nobody, and one whose run was resumed meanwhile
+   * is the new run's to make. A held result waits for its waiter and is
+   * delivered only if no waiter consumed it (`releaseResult`).
+   */
+  private deliverAfterReport(
+    record: FinishedSubAgentRecord,
+    status: SubAgentResult['status'],
+    reports: number | undefined,
+  ): void {
+    const sessionId = record.sessionId
     this.afterReport(sessionId, () => {
       if (record.reportConsumed !== undefined || this.registry.getFinished(sessionId) !== record) return
       const result: NexusTaskDeliveryResult = {
@@ -993,19 +1013,17 @@ export class SubAgentCoordinator {
         // Carry the PUBLIC `a…` taskId so the delivery turn (and the dedup + the
         // `acknowledgeSubAgentResult` filter) key on what the model sees, letting
         // it correlate to TaskOutput / AgentResume.
-        taskId: state.taskId,
-        agentId: state.agentId,
-        description: state.description,
-        agentType: state.agentType,
-        status: status === 'error' ? 'error' : 'success',
+        taskId: record.taskId,
+        agentId: record.agentId,
+        description: record.description,
+        agentType: record.agentType,
+        status,
         summary: record.summary,
-        ...(state.reports ? { report: state.reports + 1 } : {}),
+        ...(reports ? { report: reports + 1 } : {}),
       }
-      // A held result waits for its waiter: delivered only if no waiter
-      // consumed it (`releaseResult`).
       const hold = this.holds.get(sessionId)
-      if (hold) hold.withheld = { spawnerSessionId: state.spawnerSessionId, result }
-      else this.host.deliverTaskResult(state.spawnerSessionId, result)
+      if (hold) hold.withheld = { spawnerSessionId: record.spawnerSessionId, result }
+      else this.host.deliverTaskResult(record.spawnerSessionId, result)
     })
   }
 
@@ -1048,14 +1066,16 @@ export class SubAgentCoordinator {
   /**
    * Abort + reap a running background sub-agent (`TaskStop`, G1) — the
    * sub-agent branch of the Manager's kind-agnostic `stopSubAgent`. Records a
-   * `stopped` terminal state (readable via `TaskOutput`) and does NOT deliver
-   * a result to the parent. No-op-safe on a non-live id.
+   * `stopped` terminal state (readable via `TaskOutput`). A stop by request
+   * delivers nothing to the parent; `deniedAsk` (the person denied one of its
+   * relayed asks, F-13) delivers a `stopped` result that says so, with no
+   * report. No-op-safe on a non-live id.
    */
-  stopRun(nativeId: string): SubAgentStopResult {
+  stopRun(nativeId: string, opts: { deniedAsk?: boolean } = {}): SubAgentStopResult {
     const run = this.agentTask(nativeId)
     if (!run) return { status: 'not_found' }
     const description = run.description
-    const partial = extractFinalAssistantText(run.messages)
+    const partial = opts.deniedAsk ? '' : extractFinalAssistantText(run.messages)
     const record: FinishedSubAgentRecord = {
       type: 'local_agent',
       taskId: run.taskId,
@@ -1065,9 +1085,11 @@ export class SubAgentCoordinator {
       description: run.description,
       agentType: run.agentType,
       status: 'stopped',
-      summary: partial
-        ? `Stopped by request. Partial output:\n${partial}`
-        : 'Stopped by request (no output produced yet).',
+      summary: opts.deniedAsk
+        ? SUBAGENT_STOPPED_BY_DENIAL
+        : partial
+          ? `Stopped by request. Partial output:\n${partial}`
+          : 'Stopped by request (no output produced yet).',
       // Keep the partial transcript readable after the run is reaped.
       transcript: projectSubAgentTranscript(run.messages),
       stats: subAgentRunStats(run),
@@ -1108,6 +1130,7 @@ export class SubAgentCoordinator {
       }
     })
     this.recordFinishedSubAgent(record)
+    if (opts.deniedAsk) this.deliverAfterReport(record, 'stopped', run.reports)
     return { status: 'stopped', description }
   }
 

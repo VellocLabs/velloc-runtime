@@ -46,6 +46,9 @@ export type SubAgentRunState = {
   completed: boolean
   /** Nesting depth (parent sub-agent's depth + 1); caps runaway recursion. */
   depth: number
+  /** Started to run in the background; the person's Deny on one of its
+   *  relayed asks stops it (F-13). */
+  background?: boolean
   startedAt: number
   /** Liveness (G5): Unix ms of the last `worker.stream` event seen. */
   lastActivityAt: number
@@ -123,7 +126,8 @@ export type SubAgentResult = {
   agentId: string
   description: string
   agentType?: string
-  status: 'success' | 'error'
+  /** `stopped`: the run was stopped before it finished and sent no report. */
+  status: 'success' | 'error' | 'stopped'
   summary: string
   /** The run's report number, set once a run has reported more than once;
    *  part of the queue's dedup key. */

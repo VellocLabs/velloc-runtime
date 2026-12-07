@@ -1,6 +1,7 @@
 /**
  * Routes a sub-agent's or teammate's permission asks to the session that owns it, and an owner's
- * rule edits to its running descendants (F-13). Owner: the outermost session that is neither a
+ * rule edits to its running descendants (F-13). The person's Deny on a background sub-agent's ask
+ * stops that sub-agent. Owner: the outermost session that is neither a
  * sub-agent nor a teammate. Child sessions with their own thread are not relayed.
  */
 import type { ApprovalRelay } from './AgentPermissionCoordinator'
@@ -34,8 +35,13 @@ export interface PermissionRelayRouterHost {
   sessionIds(): Iterable<string>
   /** Whether the session is a headless run (no one can answer its asks). */
   isHeadless(sessionId: string): boolean
-  /** A sub-agent session's spawner and labels, while it runs or after it finished. */
-  subAgentOf(sessionId: string): { spawnerSessionId: string; taskId: string; description?: string; agentType?: string } | undefined
+  /** A sub-agent session's spawner and labels, while it runs or after it finished; `background`
+   *  while a run started in the background is live. */
+  subAgentOf(sessionId: string):
+    | { spawnerSessionId: string; taskId: string; description?: string; agentType?: string; background?: boolean }
+    | undefined
+  /** Stop a live background sub-agent whose relayed ask the person denied; its parent is told. */
+  stopForDeniedAsk?(sessionId: string): void
   /** A teammate session's lead and member name. */
   teammateOf(sessionId: string): { leadSessionId: string; name?: string } | undefined
 }
@@ -72,8 +78,20 @@ export class PermissionRelayRouter {
     return (item, options, signal) => {
       const target = this.host.workerOf(owner)
       if (!target?.relayAskFromChild || this.host.isHeadless(owner)) return null
-      return target.relayAskFromChild(item, this.originOf(childId, init), options, signal)
+      const answered = target.relayAskFromChild(item, this.originOf(childId, init), options, signal)
+      if (!init.isSubAgent) return answered
+      return answered.then(resolution => {
+        if (this.deniedByPerson(resolution) && this.host.subAgentOf(childId)?.background) {
+          this.host.stopForDeniedAsk?.(childId)
+        }
+        return resolution
+      })
     }
+  }
+
+  /** Whether the answer is the person's Deny: a hook's refusal or a withdrawal is not. */
+  private deniedByPerson(resolution: ToolUseConfirmResolution): boolean {
+    return resolution.behavior === 'reject' && resolution.decidedBy === undefined
   }
 
   /** Apply `edits` (already applied in `ownerSessionId`) to every loaded descendant of it. */

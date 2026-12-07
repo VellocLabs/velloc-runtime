@@ -327,7 +327,14 @@ export function formatTaskNotifications(
 ): string {
   return results
     .map((r) => {
-      const status = r.status === 'error' ? 'failed' : r.type === 'local_agent' && r.interim ? 'running' : 'completed'
+      const status =
+        r.status === 'error'
+          ? 'failed'
+          : r.status === 'stopped'
+            ? 'killed'
+            : r.type === 'local_agent' && r.interim
+              ? 'running'
+              : 'completed'
       const outputFileLine =
         r.type === 'local_bash' && r.outputFilePath
           ? `\n<output-file>${escapeTaskXml(r.outputFilePath)}</output-file>`

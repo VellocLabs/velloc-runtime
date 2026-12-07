@@ -714,9 +714,18 @@ export class SharedWorkerSessionManager {
       const run =
         this.taskRegistry.getLiveByType(sessionId, 'local_agent') ??
         this.taskRegistry.getFinishedByType(sessionId, 'local_agent')
-      return run
-        ? { spawnerSessionId: run.spawnerSessionId, taskId: run.taskId, description: run.description, agentType: run.agentType }
-        : undefined
+      if (!run) return undefined
+      const live = this.taskRegistry.getLiveByType(sessionId, 'local_agent')
+      return {
+        spawnerSessionId: run.spawnerSessionId,
+        taskId: run.taskId,
+        description: run.description,
+        agentType: run.agentType,
+        ...(live?.background ? { background: true } : {}),
+      }
+    },
+    stopForDeniedAsk: sessionId => {
+      this.subAgents.stopRun(sessionId, { deniedAsk: true })
     },
     teammateOf: sessionId => {
       const entry = this.sessions.get(sessionId)
