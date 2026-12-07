@@ -239,7 +239,7 @@ describe('useComposerDraftSync', () => {
     expect(onComposerEdit).toHaveBeenCalledWith('half typed', expect.any(Number))
   })
 
-  it('flushes a pending edit when the page is hidden, since a closed window's page is destroyed without unmounting', () => {
+  it('flushes a pending edit when the page is hidden, as a closed window page is destroyed without unmounting', () => {
     const composer = createComposer()
     const onComposerEdit = vi.fn()
     renderHook(() => useComposerDraftSync(composer, undefined, onComposerEdit))
