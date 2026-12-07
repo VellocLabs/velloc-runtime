@@ -83,7 +83,7 @@ describe('session row unread icon', () => {
     expect(b?.getAttribute('class')).not.toMatch(/\btext-/)
     expect(b?.getAttribute('stroke')).toBe('currentColor')
     expect(b?.getAttribute('class')).toContain('lucide-bot-message-square')
-    expect(b?.getAttribute('class')).toContain('size-5')
+    expect(b?.getAttribute('class')).toContain('size-4')
   })
 
   it('keeps the icon mounted when the count changes', () => {
