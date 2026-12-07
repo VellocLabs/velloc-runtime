@@ -9,6 +9,7 @@ import type { RuntimeConnection } from '../browser/runtimeClient/RuntimeConnecti
 import { isDesktopWindow, PresenceTable } from '../browser/runtimeHub/presence'
 import { isOtherClient } from '../browser/runtimeHub/restartReadiness'
 import type { ConnectionInfo } from '../browser/runtimeHub/types'
+import { BridgeRequestRouter } from '../browser/worker/BridgeRequestRouter'
 import { ownByPage, watchPage } from '../browser/worker/pageGoneWatch'
 import { MarkdownParseClient } from '../components/assistant-ui/off-thread-markdown'
 import { createParkedPageHold } from '../glic/parkedPageHold'
@@ -174,5 +175,24 @@ describe('a page that went away without saying so', () => {
     watchPage({} as MessagePort, 'velloc-runtime-alive:dev', () => {}, locks)
     watchPage({} as MessagePort, 42, () => {}, locks)
     expect(request).not.toHaveBeenCalled()
+  })
+})
+
+describe('the host port of a page that is gone', () => {
+  const port = () => ({ close: vi.fn(), start: vi.fn(), postMessage: vi.fn() }) as unknown as MessagePort
+
+  it('hands a running turn to the runtime host port that was held back', () => {
+    let turn = true
+    const attached: Array<MessagePort | null> = []
+    const router = new BridgeRequestRouter({ hasLiveTurn: () => turn, onDirectTransportChanged: () => {} } as never)
+    ;(router as unknown as { attachTransport(p: MessagePort): void }).attachTransport = p => void attached.push(p)
+    const windowPort = port()
+    const hostPort = port()
+    router.setHostPort(windowPort)
+    router.setHostPort(hostPort, { fromRuntimeHost: true })
+    expect(attached).toEqual([windowPort])
+    router.windowPortGone(windowPort)
+    expect(attached).toEqual([windowPort, hostPort])
+    turn = false
   })
 })
