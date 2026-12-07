@@ -103,6 +103,12 @@ export const CONTINUE_CONVERSATION_PROMPT = 'Continue from where you left off.'
 export const RESUME_INTERRUPTED_TOOLS_PROMPT =
   '[Resume interrupted tool execution]'
 
+/**
+ * Stream events reach listeners at most this often: each emit re-renders the whole thread,
+ * so a burst of deltas lands as one update instead of one per delta (F-22).
+ */
+export const STREAM_EMIT_INTERVAL_MS = 50
+
 export class BrowserRuntimeClient {
   private readonly createWorkerTransport: () => BrowserWorkerClientTransport
   private initPayload: AgentRuntimeWorkerInitPayload
@@ -135,6 +141,9 @@ export class BrowserRuntimeClient {
    */
   private catchUpPullPending = false
   private cachedExternalState: BrowserRuntimeClientState | null = null
+  /** A trailing emit for stream events that arrived inside the interval; see `emitStreamState`. */
+  private streamEmitTimer: ReturnType<typeof setTimeout> | null = null
+  private lastStreamEmitAt = Number.NEGATIVE_INFINITY
   /**
    * Open span for an in-progress `start()` call. Closed when the matching
    * `worker.ready` lands so the start latency is captured edge-to-edge
@@ -1215,7 +1224,8 @@ export class BrowserRuntimeClient {
           status: 'submitting',
           liveEvents: [...this.state.liveEvents, message.payload.event],
         }
-        this.emitState()
+        this.cachedExternalState = null
+        this.emitStreamState()
         return
 
       case 'worker.streamGap': {
@@ -1489,7 +1499,30 @@ export class BrowserRuntimeClient {
     })
   }
 
+  /**
+   * Emits for a stream event: at once when none went out in the last interval, else once at its
+   * end with every event since. Any other emit carries them sooner. State is current either way.
+   */
+  private emitStreamState(): void {
+    if (this.streamEmitTimer !== null) return
+    const wait = this.lastStreamEmitAt + STREAM_EMIT_INTERVAL_MS - performance.now()
+    if (wait <= 0) {
+      this.lastStreamEmitAt = performance.now()
+      this.emitState()
+      return
+    }
+    this.streamEmitTimer = setTimeout(() => {
+      this.streamEmitTimer = null
+      this.lastStreamEmitAt = performance.now()
+      this.emitState()
+    }, wait)
+  }
+
   private emitState(): void {
+    if (this.streamEmitTimer !== null) {
+      clearTimeout(this.streamEmitTimer)
+      this.streamEmitTimer = null
+    }
     if (this.parkedInput.injectDrafts.size > 0) this.parkedInput.pruneInjectDrafts()
     this.cachedExternalState = null
     const snapshot = this.getState()

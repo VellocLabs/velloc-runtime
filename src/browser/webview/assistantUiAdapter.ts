@@ -1,27 +1,27 @@
 import type { ThreadMessageLike } from '@assistant-ui/react'
-import type { ModelReplyRow, Message, UserRow } from '../../runtime/RuntimeTypes'
+import type { Message, UserRow } from '../../runtime/RuntimeTypes'
 import type { BrowserRuntimeClientState, InjectBubble } from './BrowserRuntimeClient'
 import type { OptimisticImages } from './browserRuntimeClientState'
 import { PRIOR_TODOS_KEY, readTodoWriteTodos, type PriorTodoStatus } from '../../utils/todoSections'
 import { CHECKLIST_TOOL_ID } from '../../toolkit/builtin/todoWrite'
 import {
-  INTERRUPTED_TOOL_RESULT,
   type ThreadPart,
   backgroundResultKind,
   collectToolCalls,
   collectToolResults,
-  extractPlainUserText,
   isInternalToolResultMessage,
   isInterruptMarkerMessage,
   applySkillBodyRefs,
-  collectSkillBodyRefs,
+  scanSkillBodyRefs,
 } from './assistantUiAdapterParts'
+import {
+  liveUpdatedToolParts,
+  transcriptIndexFor,
+  withUpdatedToolParts,
+} from './assistantUiAdapterIndex'
 import type { TranslateFn } from './i18n/translate'
 import { TURN_SETTLED_KEY } from './turnSettled'
-import {
-  contentToAssistantParts,
-  convertUserContentWithAttachments,
-} from './assistantUiAdapterContent'
+import { convertUserContentWithAttachments } from './assistantUiAdapterContent'
 import {
   backgroundResultsThreadMessage,
   isBackgroundResultsThreadMessage,
@@ -30,22 +30,15 @@ import {
   isProviderApiErrorThreadMessage,
   isTeamMessageThreadMessage,
 } from './assistantUiAdapterCards'
-import { parseTeamMessageEnvelope } from '../../team/parseTeamFrame'
 import { splitQuotedPrompt } from './replyQuote'
 import { mergeA2uiBlockKeys } from './a2ui/a2uiRowKeys'
 import {
   mergeLineRanges,
   mergePartLines,
   mergeTextLines,
-  lineOf,
-  collectToolLineRanges,
-  withLineRange,
-  TEXT_LINES_KEY,
-  PART_LINES_KEY,
-  TOOL_LINE_RANGES_KEY,
 } from './assistantUiAdapterLines'
 import { createLiveAssistantMessages } from './assistantUiAdapterLive'
-import { convertTranscriptMessage } from './assistantUiAdapterMessage'
+import { lastDerivation } from './rowDerivation'
 export {
   PROVIDER_API_ERROR_RESUME_PROMPT,
   type ProviderApiErrorRetryAction,
@@ -65,30 +58,6 @@ export {
   collectToolLineRanges,
   toolLineRange,
 } from './assistantUiAdapterLines'
-
-/** The prompt text `message` shows the user as their own turn, or undefined. */
-function visibleUserPromptText(message: Message | undefined): string | undefined {
-  if (!message || message.type !== 'user') return undefined
-  const userMessage = message as UserRow
-  if (
-    userMessage.isMeta ||
-    isInternalToolResultMessage(userMessage) ||
-    isInterruptMarkerMessage(userMessage)
-  ) {
-    return undefined
-  }
-  const text = extractPlainUserText(userMessage)
-  // Neither a background-task notification nor a peer's mailbox frame is
-  // something the USER asked for, even though both arrive as user turns.
-  if (
-    text &&
-    !backgroundResultKind(text) &&
-    !(userMessage.origin === 'mailbox' && parseTeamMessageEnvelope(text))
-  ) {
-    return text
-  }
-  return undefined
-}
 
 function mergeConsecutiveAssistantMessages(
   messages: readonly ThreadMessageLike[],
@@ -124,68 +93,7 @@ function mergeConsecutiveAssistantMessages(
       !isTeamMessageThreadMessage(message)
 
     if (canMerge && previous && Array.isArray(previous.content) && Array.isArray(message.content)) {
-      // Dedup tool-call parts by toolCallId across the merge: a duplicate key throws in
-      // assistant-ui and blanks the UI. The resolved part wins; otherwise the live (newer) one.
-      const toolId = (p: ThreadPart): string | undefined =>
-        p.type === 'tool-call'
-        && typeof (p as { toolCallId?: unknown }).toolCallId === 'string'
-          ? (p as { toolCallId: string }).toolCallId
-          : undefined
-      const isResolvedTool = (p: ThreadPart): boolean =>
-        p.type === 'tool-call' && (p as { result?: unknown }).result !== undefined
-      const prevParts = previous.content as ThreadPart[]
-      const liveParts = message.content as ThreadPart[]
-      const liveToolById = new Map<string, ThreadPart>()
-      for (const p of liveParts) {
-        const id = toolId(p)
-        if (id) liveToolById.set(id, p)
-      }
-      const prevToolById = new Map<string, ThreadPart>()
-      for (const p of prevParts) {
-        const id = toolId(p)
-        if (id) prevToolById.set(id, p)
-      }
-      const combinedContent: ThreadPart[] = [
-        // Keep prev parts; drop a tool-call duplicated in the live half UNLESS
-        // prev is the resolved one and live is not (then prev wins).
-        ...prevParts.filter(part => {
-          const id = toolId(part)
-          if (id === undefined) return true
-          const live = liveToolById.get(id)
-          if (!live) return true
-          return isResolvedTool(part) && !isResolvedTool(live)
-        }),
-        // Keep live parts; drop a tool-call where the resolved prev part won.
-        ...liveParts.filter(part => {
-          const id = toolId(part)
-          if (id === undefined) return true
-          const prev = prevToolById.get(id)
-          if (!prev) return true
-          return !(isResolvedTool(prev) && !isResolvedTool(part))
-        }),
-      ]
-      merged[merged.length - 1] = {
-        ...previous,
-        content: combinedContent,
-        // Inherit the live half's status: assistant-ui derives `thread.isRunning` from it, and the
-        // tool card's spinner follows the resolved PART, not this status.
-        status: message.status ?? previous.status,
-        metadata: {
-          ...previous.metadata,
-          ...message.metadata,
-          custom: {
-            ...previous.metadata?.custom,
-            ...message.metadata?.custom,
-            // A merged row covers BOTH halves' lines. Spreading alone
-            // keeps only the later half's range, and a hit in the earlier
-            // one would then find no row claiming it.
-            ...mergeLineRanges(previous, message),
-            ...mergePartLines(previous, message),
-            ...mergeTextLines(previous, message),
-            ...mergeA2uiBlockKeys(previous, message),
-          },
-        },
-      }
+      merged[merged.length - 1] = mergedPair(previous, message, () => mergeAssistantPair(previous, message))
       continue
     }
 
@@ -193,6 +101,76 @@ function mergeConsecutiveAssistantMessages(
   }
 
   return merged
+}
+
+const mergedPair = lastDerivation<ThreadMessageLike>()
+
+function mergeAssistantPair(
+  previous: ThreadMessageLike,
+  message: ThreadMessageLike,
+): ThreadMessageLike {
+  // Dedup tool-call parts by toolCallId across the merge: a duplicate key throws in
+  // assistant-ui and blanks the UI. The resolved part wins; otherwise the live (newer) one.
+  const toolId = (p: ThreadPart): string | undefined =>
+    p.type === 'tool-call'
+    && typeof (p as { toolCallId?: unknown }).toolCallId === 'string'
+      ? (p as { toolCallId: string }).toolCallId
+      : undefined
+  const isResolvedTool = (p: ThreadPart): boolean =>
+    p.type === 'tool-call' && (p as { result?: unknown }).result !== undefined
+  const prevParts = previous.content as ThreadPart[]
+  const liveParts = message.content as ThreadPart[]
+  const liveToolById = new Map<string, ThreadPart>()
+  for (const p of liveParts) {
+    const id = toolId(p)
+    if (id) liveToolById.set(id, p)
+  }
+  const prevToolById = new Map<string, ThreadPart>()
+  for (const p of prevParts) {
+    const id = toolId(p)
+    if (id) prevToolById.set(id, p)
+  }
+  const combinedContent: ThreadPart[] = [
+    // Keep prev parts; drop a tool-call duplicated in the live half UNLESS
+    // prev is the resolved one and live is not (then prev wins).
+    ...prevParts.filter(part => {
+      const id = toolId(part)
+      if (id === undefined) return true
+      const live = liveToolById.get(id)
+      if (!live) return true
+      return isResolvedTool(part) && !isResolvedTool(live)
+    }),
+    // Keep live parts; drop a tool-call where the resolved prev part won.
+    ...liveParts.filter(part => {
+      const id = toolId(part)
+      if (id === undefined) return true
+      const prev = prevToolById.get(id)
+      if (!prev) return true
+      return !(isResolvedTool(prev) && !isResolvedTool(part))
+    }),
+  ]
+  return {
+    ...previous,
+    content: combinedContent,
+    // Inherit the live half's status: assistant-ui derives `thread.isRunning` from it, and the
+    // tool card's spinner follows the resolved PART, not this status.
+    status: message.status ?? previous.status,
+    metadata: {
+      ...previous.metadata,
+      ...message.metadata,
+      custom: {
+        ...previous.metadata?.custom,
+        ...message.metadata?.custom,
+        // A merged row covers BOTH halves' lines. Spreading alone
+        // keeps only the later half's range, and a hit in the earlier
+        // one would then find no row claiming it.
+        ...mergeLineRanges(previous, message),
+        ...mergePartLines(previous, message),
+        ...mergeTextLines(previous, message),
+        ...mergeA2uiBlockKeys(previous, message),
+      },
+    },
+  }
 }
 
 /**
@@ -234,36 +212,49 @@ function stampPriorTodos(merged: ThreadMessageLike[]): void {
     if (message.role !== 'assistant' || !Array.isArray(message.content)) {
       continue
     }
-    let latestJson: string | undefined
-    for (const part of message.content as ReadonlyArray<{
-      type: string
-      toolName?: string
-      args?: unknown
-    }>) {
-      if (part.type !== 'tool-call' || part.toolName !== CHECKLIST_TOOL_ID) {
-        continue
-      }
-      const todos = readTodoWriteTodos(part.args)
-      if (!todos) continue
-      const state: PriorTodoStatus[] = todos.map(({ content, status }) => ({
-        content,
-        status,
-      }))
-      latestJson = JSON.stringify(state)
-    }
+    const latestJson = latestTodosJson(message)
     if (latestJson === undefined) continue
     if (priorJson !== undefined) {
+      const prior = priorJson
       const custom = message.metadata?.custom
-      merged[i] = {
+      merged[i] = stampedPriorTodos(message, prior, () => ({
         ...message,
         metadata: {
           ...message.metadata,
-          custom: { ...(custom ?? {}), [PRIOR_TODOS_KEY]: priorJson },
+          custom: { ...(custom ?? {}), [PRIOR_TODOS_KEY]: prior },
         },
-      }
+      }))
     }
     priorJson = latestJson
   }
+}
+
+const stampedPriorTodos = lastDerivation<ThreadMessageLike>()
+const todosJsonByRow = new WeakMap<ThreadMessageLike, string | null>()
+
+/** The JSON of the row's last TodoWrite todos, or undefined when it holds none. */
+function latestTodosJson(message: ThreadMessageLike): string | undefined {
+  const known = todosJsonByRow.get(message)
+  if (known !== undefined) return known ?? undefined
+  let latestJson: string | undefined
+  for (const part of message.content as ReadonlyArray<{
+    type: string
+    toolName?: string
+    args?: unknown
+  }>) {
+    if (part.type !== 'tool-call' || part.toolName !== CHECKLIST_TOOL_ID) {
+      continue
+    }
+    const todos = readTodoWriteTodos(part.args)
+    if (!todos) continue
+    const state: PriorTodoStatus[] = todos.map(({ content, status }) => ({
+      content,
+      status,
+    }))
+    latestJson = JSON.stringify(state)
+  }
+  todosJsonByRow.set(message, latestJson ?? null)
+  return latestJson
 }
 
 /**
@@ -330,11 +321,14 @@ function stabilizeTrailingAssistantId(
       if (isBackgroundResultsThreadMessage(m)) continue
       if (isProviderApiErrorThreadMessage(m)) continue
       if (isTeamMessageThreadMessage(m)) continue
-      merged[i] = { ...m, id: `turn:${anchor}:assistant` }
+      const id = `turn:${anchor}:assistant`
+      merged[i] = withRowId(m, id, () => ({ ...m, id }))
       break
     }
   }
 }
+
+const withRowId = lastDerivation<ThreadMessageLike>()
 
 function ensureUniqueThreadMessageIds(
   messages: readonly ThreadMessageLike[],
@@ -364,202 +358,21 @@ function ensureUniqueThreadMessageIds(
       nextId = `${id}:duplicate-${suffix}`
     }
     seen.add(nextId)
-    return { ...message, id: nextId }
+    const uniqueId = nextId
+    return withRowId(message, uniqueId, () => ({ ...message, id: uniqueId }))
   })
 
   return changed ? uniqueMessages : [...messages]
 }
 
-/**
- * The transcript half of the conversion (the O(N) passes), memoized on
- * `state.transcriptMessages` alone. `nextId` carries the fallback-id counter on to
- * {@link combineThreadMessages}.
- */
-export type ConvertedTranscript = {
-  messages: ThreadMessageLike[]
-  nextId: number
-}
-
-export function convertTranscriptToThreadMessages(
-  transcriptMessages: readonly Message[],
-  /**
-   * Tool calls the RUNNING turn is deliberately parked on — the worker
-   * snapshot's `pendingUserInteraction` keys (AskUserQuestion and any other
-   * `requiresUserInteraction` halt). These are unresolved on purpose and must
-   * NOT be stamped with the restart sentinel below; see the loop's comment.
-   */
-  liveHaltedToolCallIds?: ReadonlySet<string>,
-  /**
-   * Active-locale translator. Slash-command output carries `i18nContent`
-   * parts that are rendered here rather than in a component, because the copy
-   * button reads this function's output and not the DOM.
-   */
-  t?: TranslateFn,
-): ConvertedTranscript {
-  const idCounter = { value: 0 }
-  const toolCalls = collectToolCalls(transcriptMessages)
-  const toolResults = collectToolResults(transcriptMessages, toolCalls)
-  const skillBodyRefs = collectSkillBodyRefs(transcriptMessages, toolCalls)
-  applySkillBodyRefs(toolResults, skillBodyRefs)
-  // Convert, then attribute. A row covers its own line plus every
-  // following line that rendered nothing of its own — a tool result
-  // folded into its card, an internal marker, a line the loader dropped.
-  // That range is what a search hit is matched against, so it has to be
-  // recorded here where the correspondence is still known.
-  const messages: ThreadMessageLike[] = []
-  const rowFrom: number[] = []
-  const rowTo: number[] = []
-  const rowPartLines: number[][] = []
-  const rowTextLines: number[][] = []
-  // The nearest earlier visible user prompt, carried forward in one pass.
-  let previousPrompt: string | undefined
-  transcriptMessages.forEach(message => {
-    const converted = convertTranscriptMessage(
-      message,
-      toolResults,
-      toolCalls,
-      idCounter,
-      previousPrompt,
-      t,
-      skillBodyRefs.absorbedMessageIds,
-    )
-    previousPrompt = visibleUserPromptText(message) ?? previousPrompt
-    const line = lineOf(message)
-    if (converted !== null) {
-      messages.push(converted)
-      rowFrom.push(line ?? Number.NaN)
-      rowTo.push(line ?? Number.NaN)
-      // Bind the line to each PART OBJECT, not a positional list: later merges and dedup would
-      // drift an index-aligned array.
-      const content = Array.isArray(converted.content) ? converted.content : []
-      if (line !== null) {
-        for (const part of content) {
-          if (part && typeof part === 'object') {
-            ;(part as { sourceLine?: number }).sourceLine = line
-          }
-        }
-      }
-      rowPartLines.push(
-        line === null ? [] : content.map(() => line),
-      )
-      rowTextLines.push(
-        line === null
-          ? []
-          : content
-              .filter(part => (part as { type?: unknown }).type === 'text')
-              .map(() => line),
-      )
-      return
-    }
-    const last = messages.length - 1
-    if (last < 0 || line === null) return
-    if (Number.isNaN(rowFrom[last]!)) rowFrom[last] = line
-    rowTo[last] = Math.max(Number.isNaN(rowTo[last]!) ? line : rowTo[last]!, line)
-  })
-  // Whole-conversation tool ranges, indexed by tool-call id so each row
-  // can be stamped with ONLY the ranges for the tool calls it actually
-  // renders — not a copy of every tool call in the conversation.
-  const toolRangeById = collectToolLineRanges(transcriptMessages)
-  for (let at = 0; at < messages.length; at++) {
-    const from = rowFrom[at]
-    const to = rowTo[at]
-    if (from === undefined || to === undefined) continue
-    if (Number.isNaN(from) || Number.isNaN(to)) continue
-    messages[at] = withLineRange(messages[at]!, from, to)
-    const textLines = rowTextLines[at]
-    if (textLines && textLines.length > 0) {
-      const message = messages[at]!
-      const metadata = (message.metadata ?? {}) as Record<string, unknown>
-      const custom = (metadata.custom ?? {}) as Record<string, unknown>
-      messages[at] = {
-        ...message,
-        metadata: {
-          ...metadata,
-          custom: { ...custom, [TEXT_LINES_KEY]: textLines.join(' ') },
-        },
-      } as ThreadMessageLike
-    }
-    const partLines = rowPartLines[at]
-    if (partLines && partLines.length > 0) {
-      const message = messages[at]!
-      const metadata = (message.metadata ?? {}) as Record<string, unknown>
-      const custom = (metadata.custom ?? {}) as Record<string, unknown>
-      messages[at] = {
-        ...message,
-        metadata: {
-          ...metadata,
-          custom: { ...custom, [PART_LINES_KEY]: partLines.join(' ') },
-        },
-      } as ThreadMessageLike
-    }
-    if (toolRangeById.size > 0) {
-      const message = messages[at]!
-      const content = Array.isArray(message.content) ? message.content : []
-      const own: string[] = []
-      for (const part of content) {
-        const id = (part as { toolCallId?: unknown }).toolCallId
-        if (typeof id === 'string') {
-          const range = toolRangeById.get(id)
-          if (range !== undefined) own.push(range)
-        }
-      }
-      if (own.length > 0) {
-        const metadata = (message.metadata ?? {}) as Record<string, unknown>
-        const custom = (metadata.custom ?? {}) as Record<string, unknown>
-        messages[at] = {
-          ...message,
-          metadata: {
-            ...metadata,
-            custom: { ...custom, [TOOL_LINE_RANGES_KEY]: own.join(' ') },
-          },
-        } as ThreadMessageLike
-      }
-    }
-  }
-
-  // A restored transcript is never live: stamp the LAST assistant message's unresolved tool
-  // calls with a sentinel — except one the live turn is parked on (`liveHaltedToolCallIds`),
-  // which is waiting for the user.
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const msg = messages[i]!
-    if (msg.role !== 'assistant') continue
-    const parts = msg.content as ReadonlyArray<{
-      type: string
-      toolCallId?: string
-      result?: unknown
-    }> | undefined
-    if (!Array.isArray(parts)) break
-    let patched = false
-    const newParts = parts.map((part) => {
-      if (
-        part.type === 'tool-call' &&
-        part.result === undefined &&
-        !(
-          part.toolCallId !== undefined &&
-          liveHaltedToolCallIds?.has(part.toolCallId)
-        )
-      ) {
-        patched = true
-        return { ...part, result: INTERRUPTED_TOOL_RESULT }
-      }
-      return part
-    })
-    if (patched) {
-      // The status was computed as 'requires-action' during conversion (because
-      // hasPendingToolCalls saw result===undefined). Now that we've resolved
-      // them, downgrade to 'complete' so isBackgroundRunning stays false.
-      const status = (msg as { status?: { type?: string } }).status
-      const newStatus =
-        status?.type === 'requires-action'
-          ? { type: 'complete' as const, reason: 'stop' as const }
-          : status
-      messages[i] = { ...msg, content: newParts, status: newStatus } as typeof msg
-    }
-    break
-  }
-
-  return { messages, nextId: idCounter.value }
-}
+export {
+  convertTranscriptToThreadMessages,
+  type ConvertedTranscript,
+} from './assistantUiAdapterTranscript'
+import {
+  convertTranscriptToThreadMessages,
+  type ConvertedTranscript,
+} from './assistantUiAdapterTranscript'
 
 function pendingPromptContent(
   prompt: string,
@@ -626,54 +439,38 @@ export function combineThreadMessages(
   t?: TranslateFn,
 ): ThreadMessageLike[] {
   const idCounter = { value: transcript.nextId }
-  const persistedUuids = new Set(state.transcriptMessages.flatMap(message =>
-    typeof message.uuid === 'string' && message.uuid.length > 0 ? [message.uuid] : [],
-  ))
+  const index = transcriptIndexFor(state.transcriptMessages, transcript.messages, transcript.index)
+  const persistedUuids = index.persistedUuids
+  const calls = index.calls
   const anchor = findTurnAnchorUuid(state)
-  // Copy: `transcript.messages` is reused across renders by the memoizing
-  // caller, so it must never be mutated by the pushes below.
   const liveRows = state.liveEvents.filter((event): event is Message =>
     event !== null && typeof event === 'object' && (event as { type?: unknown }).type === 'user',
   )
-  const calls = collectToolCalls(state.transcriptMessages)
   const liveResults = collectToolResults(liveRows, calls)
-  const persistedRefs = collectSkillBodyRefs(state.transcriptMessages, calls)
-  const combinedRows = [
-    ...state.transcriptMessages,
-    ...state.liveEvents.filter((event): event is Message =>
-      event !== null && typeof event === 'object' &&
-      ['assistant', 'user'].includes((event as { type: string }).type) &&
-      !(event.uuid && persistedUuids.has(event.uuid)),
-    ),
-  ]
-  const missingRefs = collectSkillBodyRefs(combinedRows, calls)
-  for (const id of persistedRefs.byToolCallId.keys()) missingRefs.byToolCallId.delete(id)
-  const persistedResults = collectToolResults(state.transcriptMessages, calls)
+  const unpersistedLiveRows = state.liveEvents.filter((event): event is Message =>
+    event !== null && typeof event === 'object' &&
+    ['assistant', 'user'].includes((event as { type: string }).type) &&
+    !(event.uuid && persistedUuids.has(event.uuid)),
+  )
+  const missingRefs = scanSkillBodyRefs(unpersistedLiveRows, calls, index.skillRefs)
+  for (const id of [...missingRefs.byToolCallId.keys()]) {
+    if (index.skillRefs.byToolCallId.has(id)) missingRefs.byToolCallId.delete(id)
+  }
   const pendingLiveCalls = new Set(
     state.status === 'submitting'
       ? [...collectToolCalls(state.liveEvents.slice(state.liveEventsTurnStart ?? 0)
           .filter((event): event is Message => event.type === 'assistant')).keys()]
-          .filter(id => !persistedResults.has(id) && !liveResults.has(id) && !persistedRefs.byToolCallId.has(id))
+          .filter(id => !index.resultIds.has(id) && !liveResults.has(id) && !index.skillRefs.byToolCallId.has(id))
       : [],
   )
-  for (const id of persistedResults.keys()) liveResults.delete(id)
+  for (const id of [...liveResults.keys()]) if (index.resultIds.has(id)) liveResults.delete(id)
   applySkillBodyRefs(liveResults, missingRefs)
-  const updatedTools = new Map<string, ThreadPart>()
-  for (const message of state.transcriptMessages) {
-    if (message.type !== 'assistant') continue
-    const content = (message as ModelReplyRow).message.content
-    if (!Array.isArray(content)) continue
-    const matching = content.filter(block => block.type === 'tool-call' && typeof block.toolCallId === 'string' && (liveResults.has(block.toolCallId) || pendingLiveCalls.has(block.toolCallId)))
-    for (const part of contentToAssistantParts(matching, liveResults, calls, idCounter)) {
-      if (part.type === 'tool-call' && typeof part.toolCallId === 'string' && (liveResults.has(part.toolCallId) || pendingLiveCalls.has(part.toolCallId))) updatedTools.set(part.toolCallId, part)
-    }
-  }
-  const messages = transcript.messages.map(message => !Array.isArray(message.content) ? message : {
-    ...message,
-    content: message.content.map(part => part.type === 'tool-call' && updatedTools.has(part.toolCallId)
-      ? { ...part, ...updatedTools.get(part.toolCallId) }
-      : part),
-  })
+  // Copies only the rows whose tool parts the live tail changes; the caller appends to it.
+  const messages = withUpdatedToolParts(
+    transcript.messages,
+    index,
+    liveUpdatedToolParts(index, liveResults, pendingLiveCalls, idCounter),
+  )
 
   // Pre-split events (finished turns not yet reconciled) render ahead of the re-armed bubble,
   // from `liveEventsTurnStart`. Anchor `null`: they carry their own persisted uuids.

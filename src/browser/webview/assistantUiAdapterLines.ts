@@ -17,26 +17,6 @@ export function lineOf(message: unknown): number | null {
 }
 
 /**
- * Records the transcript lines a rendered row covers: rows are sparse, so a hit is located
- * by which declared range contains it.
- */
-export function withLineRange(
-  message: ThreadMessageLike,
-  from: number,
-  to: number,
-): ThreadMessageLike {
-  const metadata = (message.metadata ?? {}) as Record<string, unknown>
-  const custom = (metadata.custom ?? {}) as Record<string, unknown>
-  return {
-    ...message,
-    metadata: {
-      ...metadata,
-      custom: { ...custom, lineFrom: from, lineTo: to },
-    },
-  } as ThreadMessageLike
-}
-
-/**
  * Concatenates two rows' per-part line lists, in the order their content
  * is concatenated — so the combined list still lines up part for part.
  */

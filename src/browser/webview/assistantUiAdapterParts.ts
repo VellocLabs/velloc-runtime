@@ -115,11 +115,34 @@ export type SkillBodyRefs = {
 export function collectSkillBodyRefs(
   messages: readonly Message[],
   toolCalls: ReadonlyMap<string, ToolCallInfo>,
-): SkillBodyRefs {
+): SkillBodyScan {
+  return scanSkillBodyRefs(messages, toolCalls)
+}
+
+/** A {@link collectSkillBodyRefs} result plus the pairing state a later scan continues from. */
+export type SkillBodyScan = SkillBodyRefs & {
+  readonly skillCallsByAssistant: ReadonlyMap<string, readonly string[]>
+  readonly pairedPerAssistant: ReadonlyMap<string, number>
+}
+
+/**
+ * Pairs skill-invocation messages as {@link collectSkillBodyRefs} does. With `after`, the scan
+ * continues where that scan of the rows before `messages` stopped, and the result holds only
+ * what `messages` adds: the same pairs a scan of both lists in one go would find for them.
+ */
+export function scanSkillBodyRefs(
+  messages: readonly Message[],
+  toolCalls: ReadonlyMap<string, ToolCallInfo>,
+  after?: SkillBodyScan,
+): SkillBodyScan {
   const byToolCallId = new Map<string, SkillBodyRef>()
   const absorbedMessageIds = new Set<string>()
-  const skillCallsByAssistant = new Map<string, string[]>()
+  const skillCallsByAssistant = new Map<string, readonly string[]>()
   const pairedPerAssistant = new Map<string, number>()
+  const skillCallsOf = (uuid: string) =>
+    skillCallsByAssistant.get(uuid) ?? after?.skillCallsByAssistant.get(uuid)
+  const pairedOf = (uuid: string) =>
+    pairedPerAssistant.get(uuid) ?? after?.pairedPerAssistant.get(uuid) ?? 0
 
   for (const message of messages) {
     if (message.type === 'assistant') {
@@ -148,9 +171,9 @@ export function collectSkillBodyRefs(
     const source = (userMessage as { sourceToolAssistantUUID?: unknown })
       .sourceToolAssistantUUID
     if (typeof source !== 'string') continue
-    const ids = skillCallsByAssistant.get(source)
+    const ids = skillCallsOf(source)
     if (!ids) continue
-    const n = pairedPerAssistant.get(source) ?? 0
+    const n = pairedOf(source)
     const toolCallId = ids[n]
     if (!toolCallId) continue
     pairedPerAssistant.set(source, n + 1)
@@ -160,7 +183,7 @@ export function collectSkillBodyRefs(
     }
   }
 
-  return { byToolCallId, absorbedMessageIds }
+  return { byToolCallId, absorbedMessageIds, skillCallsByAssistant, pairedPerAssistant }
 }
 
 /** Fold the paired body refs into the tool-result map the part converter reads. */

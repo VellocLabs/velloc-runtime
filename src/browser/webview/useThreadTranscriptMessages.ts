@@ -5,6 +5,7 @@ import {
   combineThreadMessages,
   combineThreadMessagesDeps,
   convertTranscriptToThreadMessages,
+  type ConvertedTranscript,
 } from './assistantUiAdapter'
 import { shareRowsById } from './structuralSharing'
 import type { TranslateFn } from './i18n'
@@ -41,6 +42,8 @@ export function useThreadTranscriptMessages({
   const previousTranscriptRowsRef = useRef<readonly ThreadMessageLike[] | null>(
     null,
   )
+  // The last conversion: a transcript with rows appended converts only what they change.
+  const previousConversionRef = useRef<ConvertedTranscript | undefined>(undefined)
   const transcriptThreadMessages = useMemo(
     () => {
       // Boot instrumentation — Direction B3 (attribute ms_merged_to_unmount).
@@ -69,7 +72,9 @@ export function useThreadTranscriptMessages({
         state.transcriptMessages,
         liveHaltedToolCallIds,
         t,
+        previousConversionRef.current,
       )
+      previousConversionRef.current = converted
       // Every row comes back as a new object; hand back the previous ones
       // wherever nothing changed (see `structuralSharing.ts`), so a turn
       // boundary doesn't rebuild assistant-ui's clients for the whole history.

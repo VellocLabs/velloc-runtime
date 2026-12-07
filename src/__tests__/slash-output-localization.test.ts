@@ -423,7 +423,7 @@ describe('slash output — the call site that actually broke', () => {
       call![1],
       'useThreadTranscriptMessages must pass `t` to convertTranscriptToThreadMessages, '
         + 'or persisted slash output renders English in every locale.',
-    ).toMatch(/\bt,?\s*$/)
+    ).toMatch(/(^|,)\s*t\s*(,|$)/)
   })
 
   it('threads the translator into the combine layer', () => {

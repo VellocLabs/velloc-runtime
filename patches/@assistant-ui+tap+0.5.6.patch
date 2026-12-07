@@ -13,3 +13,238 @@ diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-effect-event.ts b/node
 +    ((...args: Parameters<T>) => callbackRef.current(...args)) as T,
 +    [callbackRef],
 +  );
+diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js b/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js
+--- a/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js
++++ b/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js
+@@ -5,6 +5,39 @@
+ import { tapConst } from "./tap-const.js";
+ import { tapRef } from "./tap-ref.js";
+ import { getCurrentResourceFiber } from "../core/helpers/execution-context.js";
++// VELLOC PATCH — skip unchanged children. See patches/@assistant-ui+tap+*.patch
++// and nexus_web/src/__tests__/tap-resources-skip-unchanged.test.ts.
++//
++// Upstream re-renders EVERY child on any update of the list, so a thread of N
++// messages pays N message-resource renders per streamed token. A child is now
++// rendered again only when it marked itself dirty (its own or a descendant's
++// state changed) or its element props differ: same keys, values identical or
++// plain objects / arrays equal by the same rule, two levels deep. Otherwise its
++// last output is reused and nothing of it is committed again.
++const vellocIsPlain = (value) => {
++    if (typeof value !== "object" || value === null)
++        return false;
++    const proto = Object.getPrototypeOf(value);
++    return proto === Object.prototype || proto === null || Array.isArray(value);
++};
++const vellocSameProps = (a, b, depth) => {
++    if (Object.is(a, b))
++        return true;
++    if (depth > 2 || !vellocIsPlain(a) || !vellocIsPlain(b))
++        return false;
++    if (Array.isArray(a) !== Array.isArray(b))
++        return false;
++    const keys = Object.keys(a);
++    if (keys.length !== Object.keys(b).length)
++        return false;
++    for (const key of keys) {
++        if (!Object.prototype.hasOwnProperty.call(b, key))
++            return false;
++        if (!vellocSameProps(a[key], b[key], depth + 1))
++            return false;
++    }
++    return true;
++};
+ export function tapResources(getElements, getElementsDeps) {
+     const versionRef = tapRef(0);
+     const version = versionRef.current;
+@@ -37,25 +70,43 @@
+             seenKeys.add(elementKey);
+             let state = fibers.get(elementKey);
+             if (!state) {
+-                const fiber = createResourceFiber(element.type, parentFiber.root, markDirty);
+-                const result = renderResourceFiber(fiber, element.props);
+-                state = {
+-                    fiber,
+-                    next: result,
+-                };
++                const created = { fiber: undefined, next: null, committed: null, dirty: false, props: element.props, output: undefined };
++                created.fiber = createResourceFiber(element.type, parentFiber.root, () => {
++                    created.dirty = true;
++                    markDirty();
++                });
++                const result = renderResourceFiber(created.fiber, element.props);
++                created.next = result;
++                created.output = result.output;
++                state = created;
+                 newCount++;
+                 fibers.set(elementKey, state);
+                 results.push(result.output);
+             }
+             else if (state.fiber.type !== element.type) {
+-                const fiber = createResourceFiber(element.type, parentFiber.root, markDirty);
++                const owner = state;
++                const fiber = createResourceFiber(element.type, parentFiber.root, () => {
++                    owner.dirty = true;
++                    markDirty();
++                });
++                state.dirty = false;
+                 const result = renderResourceFiber(fiber, element.props);
+                 state.next = [fiber, result];
++                state.props = element.props;
++                state.output = result.output;
+                 results.push(result.output);
+             }
++            else if (!state.dirty &&
++                state.next !== "delete" &&
++                vellocSameProps(state.props, element.props, 0)) {
++                results.push(state.output);
++            }
+             else {
++                state.dirty = false;
+                 state.next = renderResourceFiber(state.fiber, element.props);
+-                results.push(state.next.output);
++                state.props = element.props;
++                state.output = state.next.output;
++                results.push(state.output);
+             }
+         }
+         // Clean up removed fibers (only if there might be stale ones)
+@@ -89,10 +140,13 @@
+             else if (Array.isArray(state.next)) {
+                 unmountResourceFiber(state.fiber);
+                 state.fiber = state.next[0];
+-                commitResourceFiber(state.fiber, state.next[1]);
++                state.next = state.next[1];
++                commitResourceFiber(state.fiber, state.next);
++                state.committed = state.next;
+             }
+-            else {
++            else if (state.next !== state.committed || !state.fiber.isMounted) {
+                 commitResourceFiber(state.fiber, state.next);
++                state.committed = state.next;
+             }
+         }
+     }, [res]);
+diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts b/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts
+--- a/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts
++++ b/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts
+@@ -23,6 +23,39 @@
+     | RenderResult
+     | [ResourceFiber<unknown, unknown>, RenderResult]
+     | "delete";
++  /** The render result last committed to `fiber`; a reused child keeps it. */
++  committed: RenderResult | null;
++  dirty: boolean;
++  props: unknown;
++  output: unknown;
++};
++
++// VELLOC PATCH — skip unchanged children. See patches/@assistant-ui+tap+*.patch
++// and nexus_web/src/__tests__/tap-resources-skip-unchanged.test.ts.
++//
++// Upstream re-renders EVERY child on any update of the list, so a thread of N
++// messages pays N message-resource renders per streamed token. A child is now
++// rendered again only when it marked itself dirty (its own or a descendant's
++// state changed) or its element props differ: same keys, values identical or
++// plain objects / arrays equal by the same rule, two levels deep. Otherwise its
++// last output is reused and nothing of it is committed again.
++const vellocIsPlain = (value: unknown): value is Record<string, unknown> => {
++  if (typeof value !== "object" || value === null) return false;
++  const proto = Object.getPrototypeOf(value);
++  return proto === Object.prototype || proto === null || Array.isArray(value);
++};
++
++const vellocSameProps = (a: unknown, b: unknown, depth: number): boolean => {
++  if (Object.is(a, b)) return true;
++  if (depth > 2 || !vellocIsPlain(a) || !vellocIsPlain(b)) return false;
++  if (Array.isArray(a) !== Array.isArray(b)) return false;
++  const keys = Object.keys(a);
++  if (keys.length !== Object.keys(b).length) return false;
++  for (const key of keys) {
++    if (!Object.prototype.hasOwnProperty.call(b, key)) return false;
++    if (!vellocSameProps(a[key], b[key], depth + 1)) return false;
++  }
++  return true;
+ };
+ 
+ export function tapResources<E extends ResourceElement<any, any>>(
+@@ -74,31 +107,56 @@
+ 
+       let state = fibers.get(elementKey);
+       if (!state) {
+-        const fiber = createResourceFiber(
++        const created = {
++          next: null,
++          committed: null,
++          dirty: false,
++          props: element.props,
++          output: undefined,
++        } as unknown as FiberState;
++        created.fiber = createResourceFiber(
+           element.type,
+           parentFiber.root,
+-          markDirty,
++          () => {
++            created.dirty = true;
++            markDirty();
++          },
+         );
+-        const result = renderResourceFiber(fiber, element.props);
+-        state = {
+-          fiber,
+-          next: result,
+-        };
++        const result = renderResourceFiber(created.fiber, element.props);
++        created.next = result;
++        created.output = result.output;
++        state = created;
+         newCount++;
+         fibers.set(elementKey, state);
+         results.push(result.output);
+       } else if (state.fiber.type !== element.type) {
++        const owner = state;
+         const fiber = createResourceFiber(
+           element.type,
+           parentFiber.root,
+-          markDirty,
++          () => {
++            owner.dirty = true;
++            markDirty();
++          },
+         );
++        state.dirty = false;
+         const result = renderResourceFiber(fiber, element.props);
+         state.next = [fiber, result];
++        state.props = element.props;
++        state.output = result.output;
+         results.push(result.output);
++      } else if (
++        !state.dirty &&
++        state.next !== "delete" &&
++        vellocSameProps(state.props, element.props, 0)
++      ) {
++        results.push(state.output);
+       } else {
++        state.dirty = false;
+         state.next = renderResourceFiber(state.fiber, element.props);
+-        results.push(state.next.output);
++        state.props = element.props;
++        state.output = state.next.output;
++        results.push(state.output);
+       }
+     }
+ 
+@@ -137,9 +195,12 @@
+       } else if (Array.isArray(state.next)) {
+         unmountResourceFiber(state.fiber);
+         state.fiber = state.next[0];
+-        commitResourceFiber(state.fiber, state.next[1]);
+-      } else {
++        state.next = state.next[1];
++        commitResourceFiber(state.fiber, state.next);
++        state.committed = state.next;
++      } else if (state.next !== state.committed || !state.fiber.isMounted) {
+         commitResourceFiber(state.fiber, state.next);
++        state.committed = state.next;
+       }
+     }
+   }, [res]);
