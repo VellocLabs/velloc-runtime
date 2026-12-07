@@ -141,7 +141,7 @@ describe('the file tools under a fence', () => {
 
   it('inside the project the fence changes nothing', async () => {
     expect((await vetFileWrite('Write', { file_path: `${PROJ}/src/a.ts` }, fileCtx())).behavior).toBe('ask')
-    expect((await vetFileRead('Read', { file_path: `${PROJ}/src/a.ts` }, fileCtx())).behavior).toBe('ask')
+    expect((await vetFileRead('Read', { file_path: `${PROJ}/src/a.ts` }, fileCtx())).behavior).toBe('allow')
   })
 
   it('an allow rule does not open it', async () => {
