@@ -554,10 +554,10 @@ export class RuntimeHub {
   }
 
   /** `bridge.attachRuntimePort`: one `ClientConnection` over the transferred port. */
-  attachPort(port: MessagePort, homeDir: string, panelId?: string, delegate?: PortDelegation): void {
+  attachPort(port: MessagePort, homeDir: string, panelId?: string, delegate?: PortDelegation): ConnectionHandle {
     // Upgrade-only: never overwrite a known homeDir with an empty one.
     if (homeDir && !this.context.homeDir) this.setHomeDir(homeDir)
-    this.attachTransport(createMessagePortTransport(port), {
+    return this.attachTransport(createMessagePortTransport(port), {
       ...(panelId !== undefined ? { panelId } : {}),
       ...(delegate !== undefined ? { delegate } : {}),
     })

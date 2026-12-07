@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { isDesktopWindow, raiseToastForClosedWindow } from '../browser/runtimeHub/closedWindowStandIn'
 import { PresenceTable } from '../browser/runtimeHub/presence'
 import type { ConnectionInfo } from '../browser/runtimeHub/types'
+import { ownByPage, watchPage } from '../browser/worker/pageGoneWatch'
 import { MarkdownParseClient } from '../components/assistant-ui/off-thread-markdown'
 import { createParkedPageHold } from '../glic/parkedPageHold'
 
@@ -134,5 +135,38 @@ describe('the markdown worker of a hidden page', () => {
     expect(terminate).toHaveBeenCalledTimes(1)
     await client.parse('b')
     expect(spawn).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a page that went away without saying so', () => {
+  const lock = 'velloc-page-alive:11111111-2222-3333-4444-555555555555'
+
+  function fakeLocks() {
+    const waiting: Array<() => void> = []
+    const request = vi.fn((_name: string, granted: () => void) => {
+      waiting.push(granted)
+      return Promise.resolve()
+    })
+    return { locks: { request } as unknown as LockManager, request, die: () => waiting.splice(0).forEach(g => g()) }
+  }
+
+  it('has its port and everything it attached released once its lock is free', () => {
+    const port = {} as MessagePort
+    const { locks, request, die } = fakeLocks()
+    const released: string[] = []
+    watchPage(port, lock, () => released.push('port'), locks)
+    watchPage(port, lock, () => released.push('again'), locks)
+    ownByPage(port, () => released.push('connection'))
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(released).toEqual([])
+    die()
+    expect(released).toEqual(['port', 'connection'])
+  })
+
+  it('cannot make the runtime wait on another lock', () => {
+    const { locks, request } = fakeLocks()
+    watchPage({} as MessagePort, 'velloc-runtime-alive:dev', () => {}, locks)
+    watchPage({} as MessagePort, 42, () => {}, locks)
+    expect(request).not.toHaveBeenCalled()
   })
 })

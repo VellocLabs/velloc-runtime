@@ -65,6 +65,8 @@ export type SharedWorkerInboundMessage =
    * `session.ports` set it had attached to.
    */
   | { type: 'port.disconnect' }
+  /** The Web Lock the page behind this port holds for its life. */
+  | { type: 'port.pageLock'; lock: string }
   | { type: 'session.list' }
   | {
       type: 'session.transcript'

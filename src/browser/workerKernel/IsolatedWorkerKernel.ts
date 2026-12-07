@@ -227,6 +227,11 @@ export function setKernelControlPort(port: MessagePort, role: KernelPortRole = '
   for (const wake of [...attachWaiters]) wake()
 }
 
+/** The window behind `port` is gone and could not say so. */
+export function dropKernelControlPort(port: MessagePort): void {
+  if (attachedPorts.includes(port)) windowLeft(port)
+}
+
 /** A window is going away, and with it every worker its frames spawned: each
  *  run or instance spawned through it fails as a crashed worker would (a
  *  long-lived one's `closed` settles `crashed`, so its owner restarts it), and

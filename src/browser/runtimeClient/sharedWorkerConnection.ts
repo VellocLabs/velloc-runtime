@@ -6,6 +6,7 @@
  * SharedWorker, which hands it to the hub as a `ClientConnection`. Everything
  * after that is frames on the transferred port.
  */
+import { PAGE_ALIVE_LOCK_PREFIX } from '../worker/pageGoneWatch'
 import type { ClientDescriptor, ClientKind, ScopeMode } from '../runtimeProtocol'
 import {
   MESSAGE_PORT_TRANSPORT_LIMITS,
@@ -121,6 +122,24 @@ export function installPortDisconnectOnUnload(sharedWorkerPort: MessagePort): vo
   }
   target.addEventListener('pagehide', release)
   target.addEventListener('beforeunload', release)
+  holdPageAliveLock(sharedWorkerPort)
+}
+
+/**
+ * Hold a lock for the page's life and name it to the worker, which learns from
+ * it that a destroyed or crashed page is gone: such a page runs neither
+ * handler above (pageGoneWatch.ts).
+ */
+function holdPageAliveLock(sharedWorkerPort: MessagePort): void {
+  const locks = globalThis.navigator?.locks
+  if (!locks) return
+  const lock = `${PAGE_ALIVE_LOCK_PREFIX}${globalThis.crypto.randomUUID()}`
+  void locks
+    .request(lock, () => {
+      sharedWorkerPort.postMessage({ type: 'port.pageLock', lock })
+      return new Promise<never>(() => {})
+    })
+    .catch(error => console.warn('[page-alive] holding the page lock failed:', error))
 }
 
 export function connectRuntimeOverSharedWorker(
