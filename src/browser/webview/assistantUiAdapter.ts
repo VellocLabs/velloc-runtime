@@ -66,31 +66,26 @@ export {
   toolLineRange,
 } from './assistantUiAdapterLines'
 
-function findPreviousVisibleUserPrompt(
-  messages: readonly Message[],
-  beforeIndex: number,
-): string | undefined {
-  for (let i = beforeIndex - 1; i >= 0; i -= 1) {
-    const message = messages[i]
-    if (!message || message.type !== 'user') continue
-    const userMessage = message as UserRow
-    if (
-      userMessage.isMeta ||
-      isInternalToolResultMessage(userMessage) ||
-      isInterruptMarkerMessage(userMessage)
-    ) {
-      continue
-    }
-    const text = extractPlainUserText(userMessage)
-    // Neither a background-task notification nor a peer's mailbox frame is
-    // something the USER asked for, even though both arrive as user turns.
-    if (
-      text &&
-      !backgroundResultKind(text) &&
-      !(userMessage.origin === 'mailbox' && parseTeamMessageEnvelope(text))
-    ) {
-      return text
-    }
+/** The prompt text `message` shows the user as their own turn, or undefined. */
+function visibleUserPromptText(message: Message | undefined): string | undefined {
+  if (!message || message.type !== 'user') return undefined
+  const userMessage = message as UserRow
+  if (
+    userMessage.isMeta ||
+    isInternalToolResultMessage(userMessage) ||
+    isInterruptMarkerMessage(userMessage)
+  ) {
+    return undefined
+  }
+  const text = extractPlainUserText(userMessage)
+  // Neither a background-task notification nor a peer's mailbox frame is
+  // something the USER asked for, even though both arrive as user turns.
+  if (
+    text &&
+    !backgroundResultKind(text) &&
+    !(userMessage.origin === 'mailbox' && parseTeamMessageEnvelope(text))
+  ) {
+    return text
   }
   return undefined
 }
@@ -416,16 +411,19 @@ export function convertTranscriptToThreadMessages(
   const rowTo: number[] = []
   const rowPartLines: number[][] = []
   const rowTextLines: number[][] = []
-  transcriptMessages.forEach((message, index) => {
+  // The nearest earlier visible user prompt, carried forward in one pass.
+  let previousPrompt: string | undefined
+  transcriptMessages.forEach(message => {
     const converted = convertTranscriptMessage(
       message,
       toolResults,
       toolCalls,
       idCounter,
-      findPreviousVisibleUserPrompt(transcriptMessages, index),
+      previousPrompt,
       t,
       skillBodyRefs.absorbedMessageIds,
     )
+    previousPrompt = visibleUserPromptText(message) ?? previousPrompt
     const line = lineOf(message)
     if (converted !== null) {
       messages.push(converted)
@@ -461,11 +459,7 @@ export function convertTranscriptToThreadMessages(
   // Whole-conversation tool ranges, indexed by tool-call id so each row
   // can be stamped with ONLY the ranges for the tool calls it actually
   // renders — not a copy of every tool call in the conversation.
-  const toolRangeById = new Map<string, string>()
-  for (const chunk of collectToolLineRanges(transcriptMessages).split(' ')) {
-    const eq = chunk.indexOf('=')
-    if (eq > 0) toolRangeById.set(chunk.slice(0, eq), chunk)
-  }
+  const toolRangeById = collectToolLineRanges(transcriptMessages)
   for (let at = 0; at < messages.length; at++) {
     const from = rowFrom[at]
     const to = rowTo[at]

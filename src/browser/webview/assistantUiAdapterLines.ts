@@ -110,11 +110,13 @@ export const TOOL_LINE_RANGES_KEY = 'toolLineRanges'
 
 /**
  * The transcript lines behind each tool call, from the issuing assistant line to the result
- * line, so a collapsed card can declare them. A string, so per-message selectors stay stable.
+ * line, so a collapsed card can declare them: tool-call id → its `id=from:to` entry.
+ * Each entry is its own string: a row keeps only the entries it renders, never a slice that
+ * would hold the whole conversation's encoding in memory.
  */
 export function collectToolLineRanges(
   messages: readonly Message[],
-): string {
+): Map<string, string> {
   const callLine = new Map<string, number>()
   const resultLine = new Map<string, number>()
   for (const message of messages) {
@@ -139,12 +141,12 @@ export function collectToolLineRanges(
       }
     }
   }
-  const encoded: string[] = []
+  const encoded = new Map<string, string>()
   for (const [id, from] of callLine) {
     const to = Math.max(from, resultLine.get(id) ?? from)
-    encoded.push(`${id}=${from}:${to}`)
+    encoded.set(id, `${id}=${from}:${to}`)
   }
-  return encoded.join(' ')
+  return encoded
 }
 
 /** Reads one tool call's range out of the encoded map. */
