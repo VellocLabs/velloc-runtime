@@ -187,6 +187,18 @@ describe('reduced-motion functional-animation exemption (globals.css)', () => {
     ).toBe(true)
   })
 
+  // The unread mark breathes for five seconds each time it appears or the
+  // count changes, then rests; a functional signal, so no reduced-motion
+  // query may freeze it.
+  it('breathes the unread mark for five seconds, then rests', () => {
+    expect(GLOBALS_CSS).toMatch(/\.nexus-unread-reply \{[^}]*animation: nexus-unread-breathe 1\.25s ease-in-out 4;/)
+    for (const body of reducedMotionBlocks(GLOBALS_CSS)) {
+      expect(body).not.toContain('nexus-unread-reply')
+    }
+    const rule = /\.nexus-unread-reply \{([^}]*)\}/.exec(GLOBALS_CSS)?.[1] ?? ''
+    expect(rule).not.toContain('infinite')
+  })
+
   // On a session row the brain and wrench play once per status change, then
   // stand still: their row rules must not loop.
   it('plays the row brain and wrench once, not in a loop', () => {

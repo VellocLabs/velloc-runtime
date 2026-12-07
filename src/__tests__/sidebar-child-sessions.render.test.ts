@@ -287,6 +287,14 @@ describe('collapse', () => {
 })
 
 describe('aggregated state', () => {
+  it('an active collapsed parent shows the waiting mark for a hidden child', () => {
+    localStorage.setItem('nexus:sidebar:childrenCollapsed', JSON.stringify(['p']))
+    renderSidebar([item('p'), item('c', { ...under('p'), needsAnswer: true })], 'p')
+    const row = rowOf('p')
+    expect(row.querySelector('[data-slot="session-row-type-icon"]')).not.toBeNull()
+    expect(row.querySelector('[data-slot="session-status-icon"][data-status="awaiting"]')).not.toBeNull()
+  })
+
   it('a collapsed parent runs and needs an answer when a descendant does; expanded, each row has its own', () => {
     localStorage.setItem('nexus:sidebar:childrenCollapsed', JSON.stringify(['p']))
     renderSidebar([
@@ -298,7 +306,7 @@ describe('aggregated state', () => {
     expect(rowOf('p').dataset.runningBelow).toBe('true')
     expect(rowOf('p').dataset.needsAnswerBelow).toBe('true')
     expect(rowOf('p').querySelector('[data-needs-answer]')).not.toBeNull()
-    expect(document.querySelectorAll('[data-needs-answer] [data-status="awaiting"]')).toHaveLength(1)
+    expect(rowOf('p').querySelectorAll('[data-status="awaiting"]')).toHaveLength(1)
 
     act(() => {
       fireEvent.click(toggleOf('p')!)
@@ -307,7 +315,7 @@ describe('aggregated state', () => {
     expect(rowOf('p').querySelector('[data-needs-answer]')).toBeNull()
     expect(rowOf('g').dataset.running).toBe('true')
     expect(rowOf('g').querySelector('[data-needs-answer]')).not.toBeNull()
-    expect(document.querySelectorAll('[data-needs-answer] [data-status="awaiting"]')).toHaveLength(1)
+    expect(rowOf('g').querySelectorAll('[data-status="awaiting"]')).toHaveLength(1)
   })
 })
 

@@ -849,6 +849,20 @@
   100% { transform: scale(0.85) rotate(8deg); }
 }
 
+/* Unread-reply mark (F-17): breathes for five seconds each time it appears or
+ * the count changes (re-keyed by count), then rests. A functional "new
+ * replies" signal, not gated on reduced motion, which the release WebUI
+ * always reports. */
+.nexus-unread-reply {
+  overflow: visible;
+  transform-origin: center;
+  animation: nexus-unread-breathe 1.25s ease-in-out 4;
+}
+@keyframes nexus-unread-breathe {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(0.82); }
+}
+
 /* ---------------------------------------------------------------------------
  * Next-message strip "landed": a short pulse plus a bump on the `[N]` badge,
  * replayed once per append by re-keying the strip. Colour is `--primary`

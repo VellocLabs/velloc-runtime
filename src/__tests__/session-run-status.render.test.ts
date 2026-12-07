@@ -53,6 +53,13 @@ describe('sessionRunStatusOf', () => {
     expect(sessionRunStatusOf({ needsAnswer: true })).toBe('awaiting')
   })
 
+  it('can derive the run activity without the halt standing in for it', () => {
+    expect(sessionRunStatusOf({ needsAnswer: true, ignoreHalt: true })).toBeNull()
+    expect(
+      sessionRunStatusOf({ needsAnswer: true, ignoreHalt: true, activity: { kind: 'tool', tool: 'Bash' } }),
+    ).toBe('tools')
+  })
+
   it('is paused when the turn was stopped and could be continued', () => {
     expect(sessionRunStatusOf({ ending: 'stopped' })).toBe('paused')
     expect(sessionRunStatusOf({ ending: 'failed', resumable: true })).toBe('paused')
@@ -195,9 +202,12 @@ describe('session list row', () => {
     )
   const leading = (sessionId: string) => {
     const row = screen.getByTestId(`sidebar-row-${sessionId}`)
+    // The leading slot is the element before the title; a row needing an
+    // answer carries a second status icon after it.
+    const slot = row.querySelector('[data-slot="session-row-title"]')?.previousElementSibling
     return {
-      status: row.querySelector<HTMLElement>('[data-slot="session-status-icon"]')?.dataset.status ?? null,
-      typeIcon: row.querySelector('[data-slot="session-row-type-icon"]') !== null,
+      status: slot?.querySelector<HTMLElement>('[data-slot="session-status-icon"]')?.dataset.status ?? null,
+      typeIcon: !!slot?.querySelector('[data-slot="session-row-type-icon"]'),
     }
   }
 
@@ -218,7 +228,7 @@ describe('session list row', () => {
     ])
     expect(leading('a')).toEqual({ status: 'thinking', typeIcon: false })
     expect(leading('b')).toEqual({ status: 'tools', typeIcon: false })
-    expect(leading('c')).toEqual({ status: 'awaiting', typeIcon: false })
+    expect(leading('c')).toEqual({ status: null, typeIcon: true })
     expect(leading('d')).toEqual({ status: 'paused', typeIcon: false })
     expect(leading('e')).toEqual({ status: null, typeIcon: true })
     const rowIcon = screen.getByTestId('sidebar-row-a').querySelector('[data-slot="session-status-icon"]')!
@@ -239,16 +249,16 @@ describe('session list row', () => {
     expect(leading('p').status).toBe('tools')
   })
 
-  it('on a waiting background row, the row speaks "needs your response" and the icon stays quiet', () => {
+  it('on a waiting background row, the row speaks "needs your response" and the mark stays quiet', () => {
     publishSessionStatuses([{ sessionId: 'c', title: 'c', needsAnswer: true }])
     renderRows([item('c', { needsAnswer: true })])
     const row = screen.getByTestId('sidebar-row-c')
-    const icon = row.querySelector('[data-slot="session-status-icon"]')!
-    expect(icon.getAttribute('aria-hidden')).toBe('true')
+    const mark = row.querySelector('[data-slot="session-status-icon"][data-status="awaiting"]')!
+    expect(mark.getAttribute('aria-hidden')).toBe('true')
     expect(row.textContent).toContain('Needs your response')
   })
 
-  it('keeps the waiting icon named on the active row, where no needs-answer text is added', () => {
+  it('leaves the active row unmarked', () => {
     publishSessionStatuses([{ sessionId: 'c', title: 'c', needsAnswer: true }])
     render(
       createElement(Sidebar, {
@@ -258,8 +268,8 @@ describe('session list row', () => {
         sessions: [item('c', { needsAnswer: true })],
       }),
     )
-    const icon = screen.getByTestId('sidebar-row-c').querySelector('[data-slot="session-status-icon"]')!
-    expect(icon.getAttribute('aria-hidden')).toBeNull()
-    expect(icon.getAttribute('aria-label')).toBe('Waiting for your reply')
+    const row = screen.getByTestId('sidebar-row-c')
+    expect(row.querySelector('[data-slot="session-status-icon"][data-status="awaiting"]')).toBeNull()
+    expect(row.textContent).not.toContain('Needs your response')
   })
 })

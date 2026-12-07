@@ -15,7 +15,7 @@ export const UnreadReplyIcon: FC<{ count: number }> = ({ count }) => {
       aria-label={t('sidebar.unreadCount', { count })}
       data-slot="session-row-unread"
       data-count={count}
-      className="size-4 shrink-0"
+      className="nexus-unread-reply size-4 shrink-0"
     />
   )
 }

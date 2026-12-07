@@ -83,10 +83,11 @@ describe('session row unread icon', () => {
     expect(b?.getAttribute('class')).not.toMatch(/\btext-/)
     expect(b?.getAttribute('stroke')).toBe('currentColor')
     expect(b?.getAttribute('class')).toContain('lucide-bot-message-square')
+    expect(b?.getAttribute('class')).toContain('nexus-unread-reply')
     expect(b?.getAttribute('class')).toContain('size-4')
   })
 
-  it('keeps the icon mounted when the count changes', () => {
+  it('restarts the breathing intro when a reply arrives', () => {
     const view = renderSidebar([item('a'), item('b', { unreadCount: 1 })], 'a')
     const first = badge('b')
     view.rerender(
@@ -99,7 +100,18 @@ describe('session row unread icon', () => {
     )
     const second = badge('b')
     expect(second?.getAttribute('data-count')).toBe('2')
-    expect(second).toBe(first)
+    expect(second).not.toBe(first)
+    expect(first?.isConnected).toBe(false)
+  })
+
+  it('keeps the unread count spoken when the question bubble replaces the mark', () => {
+    renderSidebar(
+      [item('a'), item('b', { needsAnswer: true, unreadCount: 3 })],
+      'a',
+    )
+    const b = screen.getByTestId('sidebar-row-b')
+    expect(b.querySelector('[data-slot="session-row-unread"]')).toBeNull()
+    expect(b.textContent).toContain('Unread replies: 3')
   })
 
   it('shows no icon on the open session', () => {

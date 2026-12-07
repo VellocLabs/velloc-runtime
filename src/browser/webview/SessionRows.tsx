@@ -489,17 +489,21 @@ function SessionRow({
       ? aggregateDescendantState(session.sessionId, childrenOf)
       : { running: false, needsAnswer: false }
   const isRunning = !!session.running || below.running
-  // "Needs your response" — not on the active row (its control is already
-  // on screen there); shown as the asking question bubble.
+  // "Needs your response" — an active row's own halt is suppressed (its
+  // control is already on screen), but a halt below a collapsed parent still
+  // marks, since that control is out of sight. Shown after the title.
   const needsAnswer =
-    ((!!session.needsAnswer || !!session.askedInText || below.needsAnswer) && !isActive) ||
+    ((!!session.needsAnswer || !!session.askedInText) && !isActive) ||
+    below.needsAnswer ||
     !!session.sideChatNeedsAnswer
   const ownStatus = useSessionRunStatus(session.sessionId, {
     running: !!session.running,
     needsAnswer: !!session.needsAnswer,
+    ignoreHalt: true,
   })
-  const runStatus = collapsed ? collapsedRowStatus(ownStatus, below) : ownStatus
-  const leadStatus = needsAnswer ? 'awaiting' : runStatus
+  const runStatus = collapsed
+    ? collapsedRowStatus(ownStatus, { running: below.running, needsAnswer: false })
+    : ownStatus
   // This copy owns the editor only if the rename was opened HERE; the
   // other copy of the same session stays a plain row (see
   // `SessionRowEditing`).
@@ -673,13 +677,11 @@ function SessionRow({
                 className="relative flex shrink-0 items-center"
                 data-needs-answer={needsAnswer || undefined}
               >
-                {leadStatus ? (
+                {runStatus ? (
                   <SessionStatusIcon
-                    status={leadStatus}
+                    status={runStatus}
                     decorative={needsAnswer}
                     motionOnce
-                    // 20 px asking bubble in the row's 14 px slot: the title does not shift.
-                    className={leadStatus === 'awaiting' ? 'size-5 -m-[3px]' : undefined}
                   />
                 ) : session.starting && !session.startFailed ? (
                   <Loader2Icon
@@ -702,9 +704,10 @@ function SessionRow({
                 data-slot="session-row-title"
                 className={cn(
                   'relative inline-block min-w-0 truncate leading-tight',
-                  // With unread replies the title takes only its text's
-                  // width, so the icon follows it; the title truncates first.
-                  unreadCount > 0 ? 'flex-initial' : 'flex-1',
+                  // With unread replies or a pending question the title takes
+                  // only its text's width, so the mark follows it; the title
+                  // truncates first.
+                  unreadCount > 0 || needsAnswer ? 'flex-initial' : 'flex-1',
                 )}
               >
                 <span>{displayTitle(session)}</span>
@@ -718,7 +721,18 @@ function SessionRow({
                   </span>
                 )}
               </span>
-              {unreadCount > 0 && <UnreadReplyIcon count={unreadCount} />}
+              {needsAnswer ? (
+                <SessionStatusIcon
+                  status="awaiting"
+                  decorative
+                  className="size-4 shrink-0"
+                />
+              ) : unreadCount > 0 ? (
+                <UnreadReplyIcon key={unreadCount} count={unreadCount} />
+              ) : null}
+              {needsAnswer && unreadCount > 0 && (
+                <span className="sr-only">{t('sidebar.unreadCount', { count: unreadCount })}</span>
+              )}
               {session.startFailed ? (
                 <span
                   data-slot="session-row-start-state"

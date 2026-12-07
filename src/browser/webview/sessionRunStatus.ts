@@ -24,6 +24,11 @@ export type SessionRunStatus = 'thinking' | 'tools' | 'awaiting' | 'paused'
 export type SessionRunStatusInput = {
   running?: boolean
   needsAnswer?: boolean
+  /**
+   * Derive the run activity without letting a halt on the person stand in for
+   * it; the session row draws the halt as its own mark.
+   */
+  ignoreHalt?: boolean
   activity?: NexusSessionActivity
   ending?: NexusTurnEnding
   /** The open session's own resumability; absent, a stopped ending stands for it. */
@@ -32,7 +37,7 @@ export type SessionRunStatusInput = {
 
 /** Null when the session is done or idle: the caller shows no status. */
 export function sessionRunStatusOf(input: SessionRunStatusInput): SessionRunStatus | null {
-  if (input.needsAnswer) return 'awaiting'
+  if (input.needsAnswer && !input.ignoreHalt) return 'awaiting'
   const activity = input.activity
   if (activity) return activity.kind === 'tool' ? 'tools' : 'thinking'
   if (input.running) return 'tools'
@@ -40,7 +45,10 @@ export function sessionRunStatusOf(input: SessionRunStatusInput): SessionRunStat
   return resumable ? 'paused' : null
 }
 
-type KnownRunState = Pick<SessionRunStatusInput, 'running' | 'needsAnswer' | 'resumable'>
+type KnownRunState = Pick<
+  SessionRunStatusInput,
+  'running' | 'needsAnswer' | 'resumable' | 'ignoreHalt'
+>
 
 function statusFrom(entry: SessionStatusEntry | undefined, known: KnownRunState | undefined) {
   // A run the caller sees before the published list does is a turn that has
@@ -49,6 +57,7 @@ function statusFrom(entry: SessionStatusEntry | undefined, known: KnownRunState 
   return sessionRunStatusOf({
     running: known?.running || entry?.running,
     needsAnswer: known?.needsAnswer || entry?.needsAnswer,
+    ignoreHalt: known?.ignoreHalt,
     activity: entry?.activity ?? (justSubmitted ? { kind: 'responding' } : undefined),
     ending: entry?.ending,
     resumable: known?.resumable,

@@ -42,8 +42,10 @@ describe('Sidebar needs-answer mark', () => {
     // The mark's row is the waiting one; the anchor carries data-needs-answer.
     const anchors = document.querySelectorAll('[data-needs-answer]')
     expect(anchors.length).toBe(1)
-    expect(anchors[0]!.querySelector('[data-slot="session-status-icon"]')?.getAttribute('data-status'))
-      .toBe('awaiting')
+    // The leading slot keeps the run icon; the asking bubble sits after the title.
+    const row = document.querySelector('[data-testid="sidebar-row-bg-waiting"]')!
+    expect(row.querySelector('[data-slot="session-status-icon"][data-status="awaiting"]')).not.toBeNull()
+    expect(row.querySelector('[data-slot="session-row-type-icon"]')).not.toBeNull()
     // Its accessible label is present.
     expect(document.body.textContent).toContain('Needs your response')
   })
@@ -73,7 +75,7 @@ describe('Sidebar needs-answer mark', () => {
     expect(document.querySelectorAll('[data-needs-answer]').length).toBe(0)
   })
 
-  it('marks a background row whose turn ended on a plain-text question, at 20 px', () => {
+  it('marks a background row whose turn ended on a plain-text question, after the title', () => {
     render(
       createElement(Sidebar, {
         title: 'Conversation',
@@ -88,10 +90,11 @@ describe('Sidebar needs-answer mark', () => {
     )
     const anchors = document.querySelectorAll('[data-needs-answer]')
     expect(anchors.length).toBe(1)
-    const icon = anchors[0]!.querySelector('[data-slot="session-status-icon"]')
-    expect(icon?.getAttribute('data-status')).toBe('awaiting')
-    expect(icon?.getAttribute('class')).toContain('size-5')
-    expect(icon?.querySelector('.nexus-status-ask-curl')).not.toBeNull()
-    expect(document.querySelector('[data-testid="sidebar-row-active"] [data-needs-answer]')).toBeNull()
+    const row = document.querySelector('[data-testid="sidebar-row-asked"]')!
+    const mark = row.querySelector('[data-slot="session-status-icon"][data-status="awaiting"]')
+    expect(mark?.getAttribute('class')).toContain('size-4')
+    expect(mark?.getAttribute('class')).toContain('text-primary')
+    expect(mark?.querySelector('.nexus-status-ask-curl')).not.toBeNull()
+    expect(document.querySelector('[data-testid="sidebar-row-active"] [data-status="awaiting"]')).toBeNull()
   })
 })
