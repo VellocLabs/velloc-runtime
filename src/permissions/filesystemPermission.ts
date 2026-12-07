@@ -943,19 +943,14 @@ export async function vetFileRead(
     cwd: ctx.cwd,
   }
 
-<<<<<<< HEAD
-  // 1. Network path.
-  if (isNetworkPath(filePath)) {
-=======
   // 0. Security: the read fence, on the path as named, before anything
   //    resolves it (a UNC path would reach the network) (F-13).
   if (await outsideFence({ kind: 'lexicalOnly', lexical: resolveRuntimePath(ctx.cwd, filePath) }, 'read', ctx)) {
     return { behavior: 'deny', message: fenceDenialMessage(toolName, 'read', filePath) }
   }
 
-  // 1. UNC path defense-in-depth.
-  if (filePath.startsWith('\\\\') || filePath.startsWith('//')) {
->>>>>>> f61605f87 (Read and write fences and managed-rules-only: settings keys enforced by file tools and the shell path check in every mode)
+  // 1. Network path.
+  if (isNetworkPath(filePath)) {
     return {
       behavior: 'ask',
       message: `Permission required to read ${filePath} (UNC path).`,
