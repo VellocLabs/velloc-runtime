@@ -39,7 +39,8 @@ export class StopTraceRecorder {
   /** `payload` is a chunk that carries `usage`; its object is kept as sent. */
   noteUsage(payload: string): void {
     try {
-      const usage = (JSON.parse(payload) as { usage?: unknown }).usage
+      const text = payload.startsWith('\uFEFF') ? payload.slice(1) : payload
+      const usage = (JSON.parse(text) as { usage?: unknown }).usage
       if (usage && typeof usage === 'object' && !Array.isArray(usage)) {
         this.usage = usage as Record<string, unknown>
       }

@@ -44,11 +44,22 @@ export function userRejectMessage(toolName: string, options: { edit?: boolean; f
   )
 }
 
+/** The command a refusal repeats, clipped to one line. */
+const MAX_ECHOED_COMMAND = 200
+
+function oneLineCommand(command: string): string {
+  const text = command.replace(/\s+/g, ' ').trim()
+  if (text.length <= MAX_ECHOED_COMMAND) return text
+  // Count code points, so a character outside the BMP is never cut in half.
+  const chars = Array.from(text)
+  return chars.length <= MAX_ECHOED_COMMAND ? text : `${chars.slice(0, MAX_ECHOED_COMMAND).join('')}…`
+}
+
 /** A deny rule refused the call; names the rule, the tool and, when the
- *  input carries one, the command. */
+ *  input carries one, the command on one clipped line. */
 export function ruleDenialMessage(toolName: string, input: Record<string, unknown>, rule: string | undefined): string {
   const by = rule ? `rule "${rule}"` : 'a deny rule'
-  const command = typeof input.command === 'string' && input.command.trim() ? ` Command: ${input.command}` : ''
+  const command = typeof input.command === 'string' && input.command.trim() ? ` Command: ${oneLineCommand(input.command)}` : ''
   return `Permission denied by ${by}: ${toolName} did not run.${command}`
 }
 

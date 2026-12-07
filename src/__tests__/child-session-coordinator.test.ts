@@ -310,7 +310,7 @@ describe('ChildSessionCoordinator — launch permission ceiling', () => {
       parentSessionId: 'p', request: request({ from: 'fork', permissionMode: 'bypassPermissions', permissionModeRequested }),
       prepareWorktree: worktree,
     })
-    expect(result).toEqual({ ok: false, reason: expect.stringMatching(/ranks above the parent/) })
+    expect(result).toEqual({ ok: false, reason: expect.stringMatching(/is not allowed under the parent/) })
     expect(fake.written.size).toBe(0)
     expect(fake.registered).toEqual([])
     expect(fake.startStates).toEqual([])
@@ -360,7 +360,7 @@ describe('ChildSessionCoordinator — launch permission ceiling', () => {
       const result = await pending
       await settled()
       if (permissionModeRequested) {
-        expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/ranks above the parent/) })
+        expect(result).toMatchObject({ ok: false, reason: expect.stringMatching(/is not allowed under the parent/) })
         expect(fake.written.size).toBe(0)
         expect(fake.registered).toEqual([])
         expect(fake.firstTurns).toEqual([])

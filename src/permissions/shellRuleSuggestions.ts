@@ -9,7 +9,7 @@ import { formatRuleText } from './ruleText'
 import { isNeutralSegment, shellSegments, TEXT_RUNNERS, WRAPPERS, type ShellSegment } from './shellSegments'
 
 /** The most rules one ask offers; a line needing more is offered exactly. */
-export const MAX_SUGGESTED_SHELL_RULES = 5
+const MAX_SUGGESTED_SHELL_RULES = 5
 
 /** Tools whose second word names what they do (`git push`, `cargo build`),
  *  so a rule for the first two words is a useful grant. */
@@ -50,6 +50,13 @@ const PLAIN_WORD = /^[^-\s][^\s]*$/
 /** A word naming a file: a path or a name with an extension. */
 const FILE_LIKE = /[\\/]|\.[A-Za-z0-9]+$/
 
+/** `bun`'s own subcommands; any other second word runs a file of that name. */
+const BUN_SUBCOMMANDS: ReadonlySet<string> = new Set([
+  'add', 'install', 'i', 'remove', 'rm', 'update', 'link', 'unlink', 'run', 'test',
+  'x', 'exec', 'create', 'init', 'publish', 'build', 'patch', 'pm', 'outdated', 'why',
+  'repl', 'upgrade', 'help',
+])
+
 type Offer = { rule: string } | 'exact-line'
 
 function bareName(text: string): string {
@@ -68,6 +75,8 @@ function offerForCommand(toolName: string, segment: ShellSegment): Offer {
   }
   if (!LAUNCHERS.has(name) || !second?.literal || !PLAIN_WORD.test(second.text)) return exact
   const sub = second.text.toLowerCase()
+  // `bun <name>` runs a file; only its own subcommands are grants.
+  if (name === 'bun' && !BUN_SUBCOMMANDS.has(sub)) return 'exact-line'
   if (PACKAGE_MANAGERS.has(name) && SCRIPT_RUN_WORDS.has(sub)) {
     if (!third?.literal || !PLAIN_WORD.test(third.text)) return 'exact-line'
     return prefixRule(toolName, segment, [head.text, second.text, third.text]) ?? 'exact-line'

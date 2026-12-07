@@ -91,7 +91,7 @@ describe('checkChildSessionRequest — the gate', () => {
     expect(checkChildSessionRequest({ initiation: 'asked', title: 'Fix login', briefing: BRIEF }, caller())).toMatchObject({ ok: false, reason: expect.stringMatching(/^task is required/) })
     expect(checkChildSessionRequest({ initiation: 'asked', title: 'Fix login', task: 'Fix it.' }, caller())).toMatchObject({ ok: false, reason: expect.stringMatching(/^briefing must/) })
     expect(checkChildSessionRequest({ initiation: 'asked', title: 'Offer' }, caller(), { briefLater: true }).ok).toBe(true)
-    expect(checkChildSessionRequest({ ...minimal, permissionMode: 'bypassPermissions' }, caller())).toMatchObject({ ok: false, reason: expect.stringMatching(/ranks above this session's "acceptEdits"/) })
+    expect(checkChildSessionRequest({ ...minimal, permissionMode: 'bypassPermissions' }, caller())).toMatchObject({ ok: false, reason: expect.stringMatching(/is not allowed under this session's "acceptEdits"/) })
   })
 
   it('rejects malformed supplied fields before applying defaults', () => {
@@ -180,7 +180,7 @@ describe('checkChildSessionRequest — the gate', () => {
     expect(lowered.ok && lowered.request.permissionMode).toBe('default')
     for (const parentPermissionMode of ['plan', 'default', 'dontAsk', 'acceptEdits']) {
       expect(refusal({ permissionMode: 'bypassPermissions' }, { parentPermissionMode })).toBe(
-        `permissionMode "bypassPermissions" ranks above this session's "${parentPermissionMode}"; only a session in bypassPermissions may start a child in it.`,
+        `permissionMode "bypassPermissions" is not allowed under this session's "${parentPermissionMode}"; only a session in bypassPermissions may start a child in it.`,
       )
     }
     for (const parentPermissionMode of ['default', 'dontAsk']) {

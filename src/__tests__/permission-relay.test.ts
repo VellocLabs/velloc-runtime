@@ -297,13 +297,14 @@ describe('the relay router', () => {
   }
   function router(options: { headless?: string[] } = {}) {
     const workers = new Map<string, Fake>()
-    for (const id of ['main', 'child-session', 'subagent-a', 'subagent-b', 'subagent-c', 'teammate-t', 'other']) {
+    for (const id of ['main', 'child-session', 'subagent-a', 'subagent-b', 'subagent-c', 'subagent-d', 'teammate-t', 'other']) {
       workers.set(id, fakeWorker())
     }
     const subAgents: Record<string, { spawnerSessionId: string; taskId: string; description?: string; agentType?: string; background?: boolean }> = {
       'subagent-a': { spawnerSessionId: 'main', taskId: 'aA', description: 'Survey', agentType: 'Explore', background: true },
       'subagent-b': { spawnerSessionId: 'subagent-a', taskId: 'aB', agentType: 'Plan' },
       'subagent-c': { spawnerSessionId: 'child-session', taskId: 'aC', description: 'Under a child' },
+      'subagent-d': { spawnerSessionId: 'main', taskId: 'aD', description: 'Forked survey', agentType: 'fork' },
     }
     const stopped: string[] = []
     const host: PermissionRelayRouterHost = {
@@ -351,6 +352,13 @@ describe('the relay router', () => {
     await relay!(askItem('x'), undefined, signal)
     expect(workers.get('main')!.asks).toEqual(['subagent:Plan:x'])
     expect(workers.get('subagent-a')!.asks).toEqual([])
+  })
+
+  it('a fork\'s relayed ask says fork, not subagent', async () => {
+    const { router: r, workers } = router()
+    const relay = r.relayFor({ sessionId: 'subagent-d', isSubAgent: true, modParentSessionId: 'main' })
+    await relay!(askItem('f'), undefined, signal)
+    expect(workers.get('main')!.asks).toEqual(['fork:Forked survey:f'])
   })
 
   it('a teammate relays to its lead; a child session and a top-level session do not relay (5-4-12.12)', async () => {

@@ -114,16 +114,11 @@ export async function resolveRootFormsKeepingLeaf(
   if (!resolve) return literalRootForms(roots)
   const resolved = await Promise.all(
     roots.map(async root => {
-      const normalized = root.replace(/\\/g, '/').replace(/\/+$/, '')
-      const cut = normalized.lastIndexOf('/')
-      if (cut < 0) return root
-      const leaf = normalized.slice(cut + 1)
-      const head = normalized.slice(0, cut)
-      const parent = /^[A-Za-z]:$/.test(head) ? `${head}/` : head
+      const leaf = basenameRuntimePath(root)
+      const parent = dirnameRuntimePath(root)
+      if (!leaf || parent === root) return root
       const resolvedParent = await memoisedResolution(memo, parent, resolve)
-      return resolvedParent
-        ? `${resolvedParent.replace(/\\/g, '/').replace(/\/+$/, '')}/${leaf}`
-        : root
+      return resolvedParent ? joinRuntimePath(resolvedParent, leaf) : root
     }),
   )
   return { literal: [...roots], resolved: [...new Set(resolved)] }

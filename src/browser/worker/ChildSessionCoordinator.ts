@@ -135,7 +135,7 @@ export class ChildSessionCoordinator {
       }
       const mode = request.permissionModeRequested === false ? liveMode : request.permissionMode
       if (bypassRefused(liveMode, mode)) {
-        throw new Error('the child permission mode ranks above the parent current mode; retry with the current permission ceiling.')
+        throw new Error('the child permission mode is not allowed under the parent current mode; retry with the current permission ceiling.')
       }
       return mode
     }

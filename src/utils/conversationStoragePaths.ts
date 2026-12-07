@@ -174,8 +174,9 @@ export async function resolveScratchpadTempDir(
 
 /**
  * Per-session scratchpad directory under the host's system temp directory:
- * `<tempDir>/velloc/s/<key>/scratchpad`. The permission check `inFreeWriteDir`
- * in `permissions/filesystemPermission.ts` admits writes here without a prompt.
+ * `<tempDir>/velloc/s/<key>/scratchpad`. The permission checks
+ * `inCarveOutDir` and `isInternalWritePath` in
+ * `permissions/filesystemPermission.ts` admit writes here without a prompt.
  */
 export function getTempScratchpadDirectoryPath(
   tempDir: string,

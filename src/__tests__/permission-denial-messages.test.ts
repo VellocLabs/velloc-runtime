@@ -47,6 +47,18 @@ describe('deny rule', () => {
       'Permission denied by a deny rule: Bash did not run.',
     )
   })
+
+  it('keeps a multi-line command on one clipped line', () => {
+    const text = ruleDenialMessage('Bash', { command: `echo a\n${'x'.repeat(300)}` }, 'Bash(echo:*)')
+    expect(text).not.toContain('\n')
+    expect(text).toContain('Command: echo a x')
+    expect(text.endsWith('…')).toBe(true)
+  })
+
+  it('never splits a character outside the BMP when clipping', () => {
+    const text = ruleDenialMessage('Bash', { command: '😀'.repeat(201) }, 'Bash(echo:*)')
+    expect(text.isWellFormed()).toBe(true)
+  })
 })
 
 describe('no approval prompt can be shown', () => {

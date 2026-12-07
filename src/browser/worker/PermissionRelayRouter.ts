@@ -13,6 +13,7 @@ import type {
   ToolUseConfirmResolution,
 } from '../../runtime/RuntimeTypes'
 import { isSubAgentSessionId, isTeammateSessionId } from '../../utils/sidechainStoragePaths'
+import { FORK_ROUTE_KIND } from '../../toolkit/builtin/subagentFork'
 
 /** Bounds every walk up the spawn chain (sub-agent depth is capped well below this). */
 const MAX_OWNER_LINKS = 16
@@ -141,7 +142,7 @@ export class PermissionRelayRouter {
     return {
       sessionId: childId,
       ...(run?.taskId ? { taskId: run.taskId } : {}),
-      kind: 'subagent',
+      kind: run?.agentType === FORK_ROUTE_KIND ? 'fork' : 'subagent',
       name: run?.description || run?.agentType || childId,
       ...(run?.agentType ? { agentType: run.agentType } : {}),
     }

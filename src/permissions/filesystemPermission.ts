@@ -16,6 +16,7 @@ import { FIND_FILES_TOOL_ID } from '../prompting/processToolNames'
 import { dirnameRuntimePath, resolveRuntimePath } from '../utils/runtimePaths'
 import { extractFilePath, pathMatchesRuleWithRoot } from './filePathRuleMatching'
 import { fileToolTarget } from './chatLocalAccess'
+import { isExactPlanFilePath } from './planMode'
 import {
   parseRuleText,
   type ToolRuleSpec,
@@ -357,32 +358,17 @@ function isPlanFile(filePath: string, ctx: FilePermissionContext): boolean {
   return resolved.replace(/\\/g, '/').toLowerCase() === planResolved.replace(/\\/g, '/').toLowerCase()
 }
 
-/** Whether `filePath` is inside the memory dir (agent's own state). */
-function isMemoryPath(filePath: string, ctx: FilePermissionContext): boolean {
-  if (!ctx.memoryDir) return false
-  const resolved = resolveRuntimePath(ctx.cwd, filePath)
-  const normMem = ctx.memoryDir.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
-  const normTarget = resolved.replace(/\\/g, '/').toLowerCase()
-  return normTarget === normMem || normTarget.startsWith(normMem + '/')
+/** The agent-owned directories a write may enter without a prompt: memory,
+ *  the session scratchpad and the current turn's task workspaces. */
+function carveOutDirs(ctx: FilePermissionContext): string[] {
+  return [ctx.memoryDir, ctx.freeWriteDir, ...(ctx.taskWorkspaceDirs ?? [])]
+    .filter((dir): dir is string => typeof dir === 'string' && dir.length > 0)
 }
 
-/**
- * Whether `filePath` is inside the per-session scratchpad dir. The scratchpad is the agent's throwaway/intermediate-file
- * area — always writable without a prompt.
- */
-function inFreeWriteDir(filePath: string, ctx: FilePermissionContext): boolean {
-  return underDir(resolveRuntimePath(ctx.cwd, filePath), ctx.freeWriteDir)
-}
-
-/**
- * Whether `filePath` is inside one of the current turn's per-task workspace
- * dirs. Each background/side task gets its own writable workspace so
- * concurrent tasks don't collide.
- */
-function isTaskWorkspacePath(filePath: string, ctx: FilePermissionContext): boolean {
-  if (!ctx.taskWorkspaceDirs?.length) return false
+/** Whether `filePath` is inside one of the agent-owned carve-out directories. */
+function inCarveOutDir(filePath: string, ctx: FilePermissionContext): boolean {
   const resolved = resolveRuntimePath(ctx.cwd, filePath)
-  return ctx.taskWorkspaceDirs.some(ws => underDir(resolved, ws))
+  return carveOutDirs(ctx).some(dir => underDir(resolved, dir))
 }
 
 /**
@@ -451,12 +437,7 @@ export function isRuntimePrivatePath(filePath: string, ctx: FilePermissionContex
   const home = normPath(ctx.configHome)
   const target = normPath(resolved)
   if (target !== home && !target.startsWith(home + '/')) return false
-  if (
-    isPlanFile(resolved, ctx) ||
-    isMemoryPath(resolved, ctx) ||
-    inFreeWriteDir(resolved, ctx) ||
-    isTaskWorkspacePath(resolved, ctx)
-  ) {
+  if (isPlanFile(resolved, ctx) || inCarveOutDir(resolved, ctx)) {
     return false
   }
   const rest = target.slice(home.length + 1).split('/').filter(Boolean)
@@ -516,14 +497,7 @@ function isSessionSkillScopeAllowed(
 export function isReadableInternalPath(filePath: string, ctx: FilePermissionContext): boolean {
   const resolved = resolveRuntimePath(ctx.cwd, filePath)
   // Plan file + memory + scratchpad + task workspace (also write carve-outs).
-  if (
-    isPlanFile(filePath, ctx) ||
-    isMemoryPath(filePath, ctx) ||
-    inFreeWriteDir(filePath, ctx) ||
-    isTaskWorkspacePath(filePath, ctx)
-  ) {
-    return true
-  }
+  if (isPlanFile(filePath, ctx) || inCarveOutDir(filePath, ctx)) return true
   // Per-project storage: transcripts, tool-details, tasks, subagents, memory all
   // live under <configHome>/projects/<slug>/. Reading any of it is internal.
   if (ctx.configHome && underDir(resolved, `${ctx.configHome}/projects`)) return true
@@ -634,20 +608,7 @@ function matchWholeToolRule(
  * (the agent's working dir), so explicit ask/deny rules apply there.
  */
 export function isInternalWritePath(filePath: string, ctx: FilePermissionContext): boolean {
-  return (
-    isPlanFile(filePath, ctx) ||
-    isMemoryPath(filePath, ctx) ||
-    inFreeWriteDir(filePath, ctx) ||
-    isTaskWorkspacePath(filePath, ctx) ||
-    isVellocInternalStateForWrite(filePath, ctx)
-  )
-}
-
-/** The carve-out directories, excluding the plan file and `.velloc`
- *  internal state, in literal form. */
-function internalWriteDirs(ctx: FilePermissionContext): string[] {
-  return [ctx.freeWriteDir, ctx.memoryDir, ...(ctx.taskWorkspaceDirs ?? [])]
-    .filter((dir): dir is string => typeof dir === 'string' && dir.length > 0)
+  return isPlanFile(filePath, ctx) || inCarveOutDir(filePath, ctx) || isVellocInternalStateForWrite(filePath, ctx)
 }
 
 /**
@@ -668,14 +629,14 @@ async function isInternalWriteForms(
 ): Promise<boolean> {
   if (forms.kind !== 'resolved') return isInternalWritePath(forms.lexical, ctx)
   if (isInternalWritePath(forms.lexical, ctx) || normPath(forms.resolved) === normPath(forms.lexical)) {
-    const dirs = internalWriteDirs(ctx)
+    const dirs = carveOutDirs(ctx)
     if (dirs.length > 0) {
       const roots = await resolveRootFormsKeepingLeaf(dirs, ctx.fs, memo)
       if (roots.resolved.some(root => liesUnderRoot(forms.resolved, root, ctx.cwd))) return true
     }
     if (ctx.planFilePath) {
       const plan = await resolveRootFormsKeepingLeaf([ctx.planFilePath], ctx.fs, memo)
-      if (plan.resolved.some(file => normPath(forms.resolved) === normPath(file))) return true
+      if (plan.resolved.some(file => isExactPlanFilePath(forms.resolved, file))) return true
     }
   }
   return (
@@ -829,15 +790,9 @@ export async function vetFileWrite(
     }
   }
 
-  // 1.5. Internal carve-out: plan file + memory dir + scratchpad + per-task
-  // workspace + .velloc internal-state subdirs are writable without a prompt,
-  // except a sensitive file name. MUST come before the dangerous-dir check
-  // (`.velloc` is a dangerous dir, but plans/memory/sessions/worktrees/projects
-  // live under it). A target that follows a link must name a carve-out path
-  // too, and its resolved form must stay inside it; a target with no link of
-  // its own is matched on its resolved form, so a carve-out root's other host
-  // spelling (an 8.3 short name) still matches. The subdir list mirrors
-  // VELLOC_INTERNAL_STATE_DIRS.
+  // 1.5. Internal carve-out: the plan file, agent-owned dirs and `.velloc`
+  // internal-state subdirs are writable without a prompt (a sensitive name
+  // excepted). Security contract at isInternalWriteForms.
   if (!hasSensitiveFileName(forms.lexical) && await isInternalWriteForms(forms, ctx, memo)) {
     return { behavior: 'allow' }
   }

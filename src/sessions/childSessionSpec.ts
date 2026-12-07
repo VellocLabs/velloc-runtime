@@ -230,7 +230,7 @@ export function checkChildSessionRequest(
     if (bypassRefused(parentMode, permissionMode)) {
       return {
         ok: false,
-        reason: `permissionMode "${permissionMode}" ranks above this session's "${parentMode}"; only a session in bypassPermissions may start a child in it.`,
+        reason: `permissionMode "${permissionMode}" is not allowed under this session's "${parentMode}"; only a session in bypassPermissions may start a child in it.`,
       }
     }
   }

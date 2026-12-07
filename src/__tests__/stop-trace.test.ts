@@ -70,6 +70,12 @@ describe('stop trace: recorder', () => {
     expect(recorder.take('stop')).toEqual({ tail: [] })
   })
 
+  it('a BOM-prefixed usage payload is still read', () => {
+    const recorder = new StopTraceRecorder()
+    recorder.noteUsage('\uFEFF' + JSON.stringify({ choices: [], usage: USAGE }))
+    expect(recorder.take('stop')).toEqual({ tail: [], usage: USAGE })
+  })
+
   it('clips a long payload to its head and end, naming what was dropped', () => {
     const long = `${'a'.repeat(600)}${'m'.repeat(5000)}${'z'.repeat(400)}`
     expect(clipStopTracePayload(long)).toBe(`${'a'.repeat(600)}…[5000 chars]…${'z'.repeat(400)}`)
