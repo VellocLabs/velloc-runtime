@@ -687,7 +687,9 @@ async function isInternalWriteForms(
 /**
  * Check write safety against ANY of the given path representations: a network
  * path outside the working directories first, then the first protected-name
- * or shape reason on any representation, then the workspace boundary.
+ * or shape reason on any representation, then the workspace boundary. Under
+ * bypassPermissions only the suspicious and network shapes count: a sensitive
+ * name or folder and a write outside the bound project run (F-13).
  */
 function checkWriteSafetyAnyPath(
   namedPath: string,
@@ -696,10 +698,12 @@ function checkWriteSafetyAnyPath(
   ctx: FilePermissionContext,
 ): 'sensitive-path' | 'outside-workspace' | 'suspicious-path' | null {
   if (reachesNetworkOutsideRoots(namedPath, forms, ctx)) return 'suspicious-path'
-  for (const p of paths) {
-    const reason = checkWriteSafety(p, ctx)
-    if (reason) return reason
+  const reasons = paths.map(p => checkWriteSafety(p, ctx))
+  if (ctx.mode === 'bypassPermissions') {
+    return reasons.includes('suspicious-path') ? 'suspicious-path' : null
   }
+  const reason = reasons.find(r => r !== null)
+  if (reason) return reason
   return isOutsideBoundProject(forms, ctx) ? 'outside-workspace' : null
 }
 
@@ -726,7 +730,8 @@ function reachesNetworkOutsideRoots(namedPath: string, forms: PathForms, ctx: Fi
  * runtime-private path → deny; ask rule → ask; internal carve-out (a
  * sensitive file name excepted) and session `.velloc/skills/**` → allow;
  * safety → ask; acceptEdits in the working dir → allow; allow rule → allow;
- * else ask, inside the working dir as well (F-13). With `ctx.fs.realpath`, links are
+ * else ask, inside the working dir as well (F-13). Under bypassPermissions the
+ * safety step keeps only a link escape and a suspicious or network path. With `ctx.fs.realpath`, links are
  * resolved: a deny/safety hit on ANY of the original and resolved path wins,
  * the working dir needs the original under a literal root AND the resolved
  * path under a resolved root, and a path that cannot be resolved is denied.
@@ -845,8 +850,9 @@ export async function vetFileWrite(
   }
 
   // 1.7. Safety checks (protected files/dirs, suspicious patterns, network paths).
-  // MUST come before ask rules and acceptEdits: no mode or rule may skip a
-  // safety prompt. A safety hit on ANY representation wins.
+  // MUST come before acceptEdits and allow rules: no allow skips a safety
+  // prompt. A safety hit on ANY representation wins. Under bypassPermissions
+  // a protected name or folder and an outside-project write are not asked.
   // classifierApprovable: sensitive-file paths (.git/.velloc/shell
   // configs) are `true` — a future auto-mode classifier MAY approve them;
   // suspicious Windows patterns are `false` — always a hard prompt.

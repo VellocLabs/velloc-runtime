@@ -13,7 +13,7 @@ import {
 import { PermissionRelayRouter, type PermissionRelayRouterHost, type RelayTargetWorker } from '../browser/worker/PermissionRelayRouter'
 import { deriveChildToolContext } from '../agents/forkedRun'
 import type { QueryRuntimeDeps } from '../runtime/interfaces/QueryRuntimeDeps'
-import type { ApprovalOrigin, ModelReplyRow, PendingApproval, WorkingState } from '../runtime/RuntimeTypes'
+import type { ApprovalOrigin, ModelReplyRow, PendingApproval, ToolUseConfirmResolution, WorkingState } from '../runtime/RuntimeTypes'
 import type { RuleEdit } from '../permissions/ruleUpdates'
 import { NoopPlatformCapabilities, createEmptyAppState, createNoopToolUseContext } from '../runtime/testing/noopAdapters'
 import { attachTransientHook } from '../lifecycleHooks/sessionScopedHooks'
@@ -281,14 +281,15 @@ describe('a relayed ask in the owner queue', () => {
 })
 
 describe('the relay router', () => {
-  type Fake = RelayTargetWorker & { asks: string[]; edits: RuleEdit[][] }
+  type Fake = RelayTargetWorker & { asks: string[]; edits: RuleEdit[][]; answer: Partial<ToolUseConfirmResolution> }
   function fakeWorker(): Fake {
     const worker: Fake = {
       asks: [],
       edits: [],
+      answer: { behavior: 'allow' },
       relayAskFromChild: async (item, origin) => {
         worker.asks.push(`${origin.kind}:${origin.name}:${item.approvalCallId}`)
-        return { approvalCallId: item.approvalCallId, behavior: 'allow' }
+        return { approvalCallId: item.approvalCallId, behavior: 'allow', ...worker.answer }
       },
       applySharedRuleEdits: edits => worker.edits.push([...edits]),
     }
@@ -299,21 +300,50 @@ describe('the relay router', () => {
     for (const id of ['main', 'child-session', 'subagent-a', 'subagent-b', 'subagent-c', 'teammate-t', 'other']) {
       workers.set(id, fakeWorker())
     }
-    const subAgents: Record<string, { spawnerSessionId: string; taskId: string; description?: string; agentType?: string }> = {
-      'subagent-a': { spawnerSessionId: 'main', taskId: 'aA', description: 'Survey', agentType: 'Explore' },
+    const subAgents: Record<string, { spawnerSessionId: string; taskId: string; description?: string; agentType?: string; background?: boolean }> = {
+      'subagent-a': { spawnerSessionId: 'main', taskId: 'aA', description: 'Survey', agentType: 'Explore', background: true },
       'subagent-b': { spawnerSessionId: 'subagent-a', taskId: 'aB', agentType: 'Plan' },
       'subagent-c': { spawnerSessionId: 'child-session', taskId: 'aC', description: 'Under a child' },
     }
+    const stopped: string[] = []
     const host: PermissionRelayRouterHost = {
+      stopForDeniedAsk: id => stopped.push(id),
       workerOf: id => workers.get(id),
       sessionIds: () => workers.keys(),
       isHeadless: id => options.headless?.includes(id) ?? false,
       subAgentOf: id => subAgents[id],
       teammateOf: id => (id === 'teammate-t' ? { leadSessionId: 'main', name: 'reviewer' } : undefined),
     }
-    return { router: new PermissionRelayRouter(host), workers }
+    return { router: new PermissionRelayRouter(host), workers, stopped }
   }
   const signal = new AbortController().signal
+
+  it("the person's Deny on a background sub-agent's ask stops that sub-agent and still refuses the call", async () => {
+    const { router: r, workers, stopped } = router()
+    workers.get('main')!.answer = { behavior: 'reject' }
+    const relay = r.relayFor({ sessionId: 'subagent-a', isSubAgent: true, modParentSessionId: 'main' })
+    const resolution = await relay!(askItem('d'), undefined, signal)
+    expect(resolution?.behavior).toBe('reject')
+    expect(stopped).toEqual(['subagent-a'])
+  })
+
+  it("a hook's refusal, a withdrawal or an allow does not stop a background sub-agent", async () => {
+    for (const answer of [{ behavior: 'reject', decidedBy: 'hook' }, { behavior: 'abort' }, { behavior: 'allow' }] as const) {
+      const { router: r, workers, stopped } = router()
+      workers.get('main')!.answer = answer
+      const relay = r.relayFor({ sessionId: 'subagent-a', isSubAgent: true, modParentSessionId: 'main' })
+      await relay!(askItem('h'), undefined, signal)
+      expect(stopped, JSON.stringify(answer)).toEqual([])
+    }
+  })
+
+  it("the person's Deny on a foreground sub-agent's or a teammate's ask stops nothing", async () => {
+    const { router: r, workers, stopped } = router()
+    workers.get('main')!.answer = { behavior: 'reject' }
+    await r.relayFor({ sessionId: 'subagent-b', isSubAgent: true, modParentSessionId: 'subagent-a' })!(askItem('f'), undefined, signal)
+    await r.relayFor({ sessionId: 'teammate-t', isTeammate: true, spawnerSessionId: 'main' })!(askItem('t'), undefined, signal)
+    expect(stopped).toEqual([])
+  })
 
   it('a nested sub-agent relays to the outermost owner, not its spawner (5-4-12.6)', async () => {
     const { router: r, workers } = router()

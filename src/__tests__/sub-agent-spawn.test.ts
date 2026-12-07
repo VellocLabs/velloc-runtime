@@ -81,6 +81,8 @@ import {
 import type { AgentRuntimeWorkerHandle } from '../browser/worker/SharedWorkerSessionManager'
 import type { AgentRuntimeWorkerOptions } from '../browser/worker/AgentRuntimeWorker'
 import type { AgentWorkerOutboundMessage } from '../browser/worker/workerProtocol'
+import type { PendingApproval } from '../runtime/RuntimeTypes'
+import { SUBAGENT_STOPPED_BY_DENIAL } from '../browser/worker/SubAgentCoordinator'
 import {
   acknowledgeBackgroundShellResult,
   setBackgroundShellResultAcknowledger,
@@ -209,6 +211,8 @@ describe('SpawnAgentTool — background sub-agent spawn', () => {
     expect(calls[0]!.forkExactTools).toBeUndefined()
     // Ordinary user-driven turn → no routine provenance to carry.
     expect(calls[0]!.routineOriginId).toBeUndefined()
+    // Marked as started in the background (a Deny on its relayed ask stops it).
+    expect(calls[0]!.background).toBe(true)
   })
 
   // --- Routine provenance (recursion guard across the spawn boundary) ---
@@ -5113,6 +5117,79 @@ describe('SharedWorkerSessionManager — sub-agent control methods', () => {
     // Stopping again (now finished) reports already_finished; unknown → not_found.
     expect(manager.stopSubAgent(sid).status).toBe('already_finished')
     expect(manager.stopSubAgent('nope').status).toBe('not_found')
+  })
+
+  it("the person's Deny on a background sub-agent's relayed ask stops it and tells the parent it was stopped with no report", async () => {
+    const { manager, drive } = setup()
+    const parent = makeFakeWorker()
+    const answers: Array<'reject' | 'allow'> = []
+    Object.assign(parent.worker, {
+      relayAskFromChild: async (item: PendingApproval) => ({
+        approvalCallId: item.approvalCallId,
+        behavior: answers.shift() ?? 'reject',
+      }),
+    })
+    seedParentSession(manager, 'parent-deny', parent.worker, false)
+    const sid = manager.spawnSubAgentSession({
+      spawnerSessionId: 'parent-deny',
+      prompt: 'write two files',
+      description: 'two writes',
+      background: true,
+    })!
+    drive({
+      type: 'worker.stream',
+      payload: { event: assistantTextEvent('HALFWAY') },
+    } as unknown as AgentWorkerOutboundMessage)
+    const relay = manager.permissionRelayFor({ sessionId: nativeOf(manager, sid), isSubAgent: true, modParentSessionId: 'parent-deny' })!
+    const ask = { approvalCallId: 'w1', toolName: 'Write', input: {} } as unknown as PendingApproval
+
+    answers.push('allow')
+    expect((await relay(ask, undefined, new AbortController().signal))?.behavior).toBe('allow')
+    expect(hasLiveTask(manager, sid)).toBe(true)
+
+    const denied = await relay({ ...ask, approvalCallId: 'w2' }, undefined, new AbortController().signal)
+    expect(denied?.behavior).toBe('reject')
+    expect(hasLiveTask(manager, sid)).toBe(false)
+    const snap = manager.getSubAgentSnapshot(sid)
+    expect(snap?.status).toBe('stopped')
+    expect(snap?.output).toBe(SUBAGENT_STOPPED_BY_DENIAL)
+    expect(snap?.output).not.toContain('HALFWAY')
+    await new Promise<void>(resolve => setTimeout(resolve, 0))
+    expect(parent.submits).toHaveLength(1)
+    expect(parent.submits[0]).toContain('<status>killed</status>')
+    expect(parent.submits[0]).toContain('It returned no report.')
+  })
+
+  it("a resumed sub-agent runs in the background, so the person's Deny on its relayed ask stops it", async () => {
+    const { manager } = setup()
+    const parent = makeFakeWorker()
+    Object.assign(parent.worker, {
+      relayAskFromChild: async (item: PendingApproval) => ({ approvalCallId: item.approvalCallId, behavior: 'reject' }),
+    })
+    seedParentSession(manager, 'parent-resume-deny', parent.worker, false)
+    const sid = manager.spawnSubAgentSession({ spawnerSessionId: 'parent-resume-deny', prompt: 'p', description: 'resumable' })!
+    expect(manager.stopSubAgent(sid).status).toBe('stopped')
+    await vi.waitFor(() => expect(manager.resumeSubAgent(sid, 'go on')).toMatchObject({ ok: true }))
+    const relay = manager.permissionRelayFor({ sessionId: nativeOf(manager, sid), isSubAgent: true, modParentSessionId: 'parent-resume-deny' })!
+    const ask = { approvalCallId: 'w1', toolName: 'Write', input: {} } as unknown as PendingApproval
+    expect((await relay(ask, undefined, new AbortController().signal))?.behavior).toBe('reject')
+    expect(hasLiveTask(manager, sid)).toBe(false)
+    expect(manager.getSubAgentSnapshot(sid)?.output).toBe(SUBAGENT_STOPPED_BY_DENIAL)
+  })
+
+  it("the person's Deny on a foreground sub-agent's relayed ask refuses only that call", async () => {
+    const { manager } = setup()
+    const parent = makeFakeWorker()
+    Object.assign(parent.worker, {
+      relayAskFromChild: async (item: PendingApproval) => ({ approvalCallId: item.approvalCallId, behavior: 'reject' }),
+    })
+    seedParentSession(manager, 'parent-fg', parent.worker, false)
+    const sid = manager.spawnSubAgentSession({ spawnerSessionId: 'parent-fg', prompt: 'p', description: 'fg' })!
+    const relay = manager.permissionRelayFor({ sessionId: nativeOf(manager, sid), isSubAgent: true, modParentSessionId: 'parent-fg' })!
+    const ask = { approvalCallId: 'w1', toolName: 'Write', input: {} } as unknown as PendingApproval
+    expect((await relay(ask, undefined, new AbortController().signal))?.behavior).toBe('reject')
+    expect(hasLiveTask(manager, sid)).toBe(true)
+    expect(parent.submits).toHaveLength(0)
   })
 
   it('waitForSubAgentCompletion resolves on completion, on timeout, and null for unknown id', async () => {

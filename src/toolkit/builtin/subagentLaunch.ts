@@ -686,6 +686,7 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
       forkExactTools,
       ...(forkNotOffered && forkNotOffered.length > 0 ? { forkNotOffered } : {}),
       routineOriginId: routineOriginIdOf(context.options),
+      ...(runInBackground ? { background: true } : {}),
     })
     // No session was created: release the worktree, and run inline when possible.
     if (!sessionId) {

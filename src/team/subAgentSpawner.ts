@@ -86,6 +86,9 @@ export type SubAgentSpawnParams = {
    * spawning turn's context), stamped onto the sub-agent's init payload.
    */
   routineOriginId?: string
+  /** Started to run in the background (`run_in_background`), not waited on
+   *  by the call that launched it. */
+  background?: boolean
 }
 
 /** Returns the new sub-agent sessionId, or null if it couldn't spawn (no UI

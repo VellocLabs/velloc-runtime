@@ -1329,7 +1329,7 @@ describe('PermissionRequest hooks on the headless deny path', () => {
 })
 
 // The filesystem-safety gate in toolExecution — a file outside the
-// workspace (or a sensitive write) halts for a permission prompt, surviving
+// workspace (or a sensitive write) halts for a permission prompt, runs under
 // bypass, and denies under dontAsk.
 describe('filesystem safety gate (workspace boundary + sensitive paths)', () => {
   const PROJ = 'D:/work/proj'
@@ -1411,8 +1411,23 @@ describe('filesystem safety gate (workspace boundary + sensitive paths)', () => 
     expect(pending?.directory).toBe('D:\\other')
   })
 
-  it('the boundary ask SURVIVES bypass (safety is bypass-immune)', async () => {
-    const { called, updates } = await runWrite('D:/other/x.ts', 'bypassPermissions', 'tc-byp')
+  it('a Write outside the bound project runs under bypass, with no prompt', async () => {
+    const { called, updates, appState } = await runWrite('D:/other/x.ts', 'bypassPermissions', 'tc-byp')
+    expect(called).toBe(true)
+    expect(updates.some(u => u.pendingToolUse)).toBe(false)
+    expect(appState.pendingPermissions?.['tc-byp']).toBeUndefined()
+  })
+
+  it('a sensitive write (.git, a start-up file) runs under bypass, with no prompt', async () => {
+    for (const [path, id] of [[`${PROJ}/.git/hooks/x`, 'tc-byp-git'], [`${PROJ}/.npmrc`, 'tc-byp-npmrc'], [`${PROJ}/.bashrc`, 'tc-byp-rc']]) {
+      const { called, updates } = await runWrite(path, 'bypassPermissions', id)
+      expect(called, path).toBe(true)
+      expect(updates.some(u => u.pendingToolUse), path).toBe(false)
+    }
+  })
+
+  it('a suspicious Windows path still halts under bypass', async () => {
+    const { called, updates } = await runWrite(`${PROJ}/GIT~1/config`, 'bypassPermissions', 'tc-byp-ads')
     expect(called).toBe(false)
     expect(updates.some(u => u.pendingToolUse?.toolName === 'Write')).toBe(true)
   })
@@ -1483,9 +1498,7 @@ describe('filesystem safety gate (workspace boundary + sensitive paths)', () => 
       'tc-headless-byp',
       { suppressAsks: true },
     )
-    // The boundary ask IS a safetyCheck ask, so it survives bypass and — with
-    // no interactive surface — becomes a denial rather than a halt.
-    expect(called).toBe(false)
+    expect(called).toBe(true)
     expect(updates.some(u => u.pendingToolUse)).toBe(false)
   })
 })
