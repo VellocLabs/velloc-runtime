@@ -5140,7 +5140,7 @@ describe('SharedWorkerSessionManager — sub-agent control methods', () => {
       type: 'worker.stream',
       payload: { event: assistantTextEvent('HALFWAY') },
     } as unknown as AgentWorkerOutboundMessage)
-    const relay = manager.permissionRelayFor({ sessionId: sid, isSubAgent: true, modParentSessionId: 'parent-deny' })!
+    const relay = manager.permissionRelayFor({ sessionId: nativeOf(manager, sid), isSubAgent: true, modParentSessionId: 'parent-deny' })!
     const ask = { approvalCallId: 'w1', toolName: 'Write', input: {} } as unknown as PendingApproval
 
     answers.push('allow')
@@ -5168,7 +5168,7 @@ describe('SharedWorkerSessionManager — sub-agent control methods', () => {
     })
     seedParentSession(manager, 'parent-fg', parent.worker, false)
     const sid = manager.spawnSubAgentSession({ spawnerSessionId: 'parent-fg', prompt: 'p', description: 'fg' })!
-    const relay = manager.permissionRelayFor({ sessionId: sid, isSubAgent: true, modParentSessionId: 'parent-fg' })!
+    const relay = manager.permissionRelayFor({ sessionId: nativeOf(manager, sid), isSubAgent: true, modParentSessionId: 'parent-fg' })!
     const ask = { approvalCallId: 'w1', toolName: 'Write', input: {} } as unknown as PendingApproval
     expect((await relay(ask, undefined, new AbortController().signal))?.behavior).toBe('reject')
     expect(hasLiveTask(manager, sid)).toBe(true)
