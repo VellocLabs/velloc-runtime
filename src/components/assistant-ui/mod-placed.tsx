@@ -9,6 +9,7 @@
 import * as React from "react";
 import { useAssistantState } from "@assistant-ui/react";
 
+import { HistoryContentWindowContext } from "@/browser/webview/historyContentWindow";
 import type { ModsUiPlacedRow } from "@/browser/runtimeProtocol";
 
 import { ModPlacedSite } from "./mod-render";
@@ -73,6 +74,17 @@ export function placedAnchorsFor(sessionId: string): ModPlacedAnchors {
   return anchors;
 }
 
+/** The ids of the thread's messages: those assistant-ui holds and every row of the conversation. */
+export function threadMessageIds(
+  held: readonly { readonly id: string }[],
+  conversation: readonly { readonly id?: string }[] | undefined,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const message of held) ids.add(message.id);
+  if (conversation) for (const message of conversation) if (message.id) ids.add(message.id);
+  return ids;
+}
+
 const ModPlacedContext = React.createContext<ModPlacedAnchors | null>(null);
 
 /** Gives the thread's rows their anchors: the transcript's last message as
@@ -80,11 +92,13 @@ const ModPlacedContext = React.createContext<ModPlacedAnchors | null>(null);
 export function ModPlacedProvider({ sessionId, children }: { sessionId: string; children: React.ReactNode }) {
   const anchors = React.useMemo(() => placedAnchorsFor(sessionId), [sessionId]);
   const { placed } = useModUi();
-  const messages = useAssistantState((s) => s.thread.messages);
-  const last = messages.at(-1)?.id ?? null;
+  const held = useAssistantState((s) => s.thread.messages);
+  // A message assistant-ui does not hold is still in the conversation.
+  const conversation = React.useContext(HistoryContentWindowContext)?.messages;
+  const last = held.at(-1)?.id ?? null;
   React.useLayoutEffect(() => {
-    anchors.bind(placed, last, new Set(messages.map((message) => message.id)));
-  }, [anchors, placed, last, messages]);
+    anchors.bind(placed, last, threadMessageIds(held, conversation));
+  }, [anchors, placed, last, held, conversation]);
   return <ModPlacedContext.Provider value={anchors}>{children}</ModPlacedContext.Provider>;
 }
 

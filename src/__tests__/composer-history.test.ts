@@ -63,4 +63,13 @@ describe("composer history", () => {
     ]);
     expect(texts).toEqual(["a", "b\nc"]);
   });
+
+  it("reads a user message whose content is a plain string", () => {
+    const texts = userMessageTexts([
+      { role: "user", content: "plain ask" },
+      { role: "assistant", content: "reply" },
+      { role: "user", content: "" },
+    ]);
+    expect(texts).toEqual(["plain ask"]);
+  });
 });

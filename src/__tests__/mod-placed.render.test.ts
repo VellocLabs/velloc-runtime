@@ -5,7 +5,7 @@
  * stands before the first; anchors live per session across remounts.
  */
 import { describe, expect, it } from 'vitest'
-import { ModPlacedAnchors, placedAnchorsFor } from '../components/assistant-ui/mod-placed'
+import { ModPlacedAnchors, placedAnchorsFor, threadMessageIds } from '../components/assistant-ui/mod-placed'
 
 const row = (id: string) => ({ plugin: 'p', id, requestId: `placed:p:${id}` })
 
@@ -41,6 +41,23 @@ describe('placed row anchors', () => {
     expect(anchors.bind([], 'm4', new Set(['m2', 'm3', 'm4']))).toBe(true)
     anchors.bind([row('a')], 'm9', new Set(['m9']))
     expect(anchors.after([row('a')], 'm9')).toEqual([row('a')])
+  })
+
+  it('a row keeps its message while assistant-ui holds only the rows near the window', () => {
+    const conversation = [{ id: 'm1' }, { id: 'm2' }, { id: 'm3' }, { id: 'm4' }]
+    const anchors = new ModPlacedAnchors()
+    anchors.bind([row('a')], 'm2', threadMessageIds([{ id: 'm1' }, { id: 'm2' }], conversation))
+    // m2 scrolled out of what assistant-ui holds; it is still a row of the conversation.
+    expect(anchors.bind([row('a')], 'm4', threadMessageIds([{ id: 'm3' }, { id: 'm4' }], conversation))).toBe(false)
+    expect(anchors.after([row('a')], 'm2')).toEqual([row('a')])
+    // Without the conversation the same list reads as m2 having left the thread.
+    expect(anchors.bind([row('a')], 'm4', threadMessageIds([{ id: 'm3' }, { id: 'm4' }], undefined))).toBe(true)
+    expect(anchors.after([row('a')], 'm4')).toEqual([row('a')])
+  })
+
+  it('the thread ids are the held messages and every conversation row with an id', () => {
+    expect([...threadMessageIds([{ id: 'x' }], [{ id: 'm1' }, {}, { id: 'x' }])].sort()).toEqual(['m1', 'x'])
+    expect([...threadMessageIds([{ id: 'x' }], undefined)]).toEqual(['x'])
   })
 
   it("a session's anchors are the same object across the thread's remounts", () => {

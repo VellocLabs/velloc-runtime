@@ -1,5 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useComposerRuntime, useThreadRuntime } from "@assistant-ui/react";
+
+import { HistoryContentWindowContext } from "@/browser/webview/historyContentWindow";
 
 /**
  * Composer history browsing: on an empty composer ArrowUp opens the
@@ -51,17 +53,23 @@ export function historyStillActive(state: ComposerHistoryState, composerText: st
   return state !== null && composerText === state.shownText;
 }
 
-type MessageLike = { role: string; content: readonly { type: string; text?: string }[] };
+type MessageLike = {
+  role: string;
+  content: string | readonly { type: string; text?: string }[];
+};
 
 /** The session's user-typed message texts, oldest first; blank ones dropped. */
 export function userMessageTexts(messages: readonly MessageLike[]): string[] {
   const out: string[] = [];
   for (const m of messages) {
     if (m.role !== "user") continue;
-    const text = m.content
-      .filter((p) => p.type === "text" && typeof p.text === "string")
-      .map((p) => p.text)
-      .join("\n");
+    const text =
+      typeof m.content === "string"
+        ? m.content
+        : m.content
+            .filter((p) => p.type === "text" && typeof p.text === "string")
+            .map((p) => p.text)
+            .join("\n");
     if (text.trim().length > 0) out.push(text);
   }
   return out;
@@ -70,6 +78,10 @@ export function userMessageTexts(messages: readonly MessageLike[]): string[] {
 export function useComposerHistory() {
   const composer = useComposerRuntime();
   const thread = useThreadRuntime();
+  // The whole conversation: assistant-ui holds only the rows near the window.
+  const conversation = useContext(HistoryContentWindowContext)?.messages;
+  const conversationRef = useRef(conversation);
+  conversationRef.current = conversation;
   const [state, setState] = useState<ComposerHistoryState>(null);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -95,7 +107,9 @@ export function useComposerHistory() {
       if (current === null && composerState.attachments.length > 0) return false;
       const entries =
         current === null && key === "ArrowUp" && composerState.text.length === 0
-          ? userMessageTexts(thread.getState().messages as readonly MessageLike[])
+          ? userMessageTexts(
+              (conversationRef.current ?? thread.getState().messages) as readonly MessageLike[],
+            )
           : [];
       const next = stepHistory(entries, current, key, composerState.text, caret);
       if (next === "pass" || next === null) return false;

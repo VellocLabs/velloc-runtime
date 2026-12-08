@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadMessageLike } from '@assistant-ui/react'
-import { fromThreadMessageLike } from '@assistant-ui/core/internal'
 
 import {
-  CONTENT_STUB_KEY,
   HISTORY_MATERIALIZE_CHUNK,
   HISTORY_RELEASE_DISTANCE,
+  conversationRowIds,
   isRowMaterialized,
   nextWantedRows,
-  stubRowsKey,
-  windowMessageContent,
+  windowMessages,
 } from '../browser/webview/historyContentWindow'
 import {
   INITIAL_ACTIVE_TAIL,
@@ -22,8 +20,8 @@ import { convertTranscriptToThreadMessages } from '../browser/webview/assistantU
 import type { Message } from '../runtime/RuntimeTypes'
 
 /**
- * The UI's history-content window: rows outside the virtualizer's window reach assistant-ui as contentless stubs
- * that stay the same objects across renders, and a turn-boundary reconversion reuses every unchanged row object.
+ * The UI's history window: assistant-ui is handed only the rows the virtualizer keeps, as the same objects, and
+ * a turn-boundary reconversion reuses every unchanged row object.
  */
 
 const row = (id: string, parts = 3): ThreadMessageLike => ({
@@ -38,9 +36,6 @@ const row = (id: string, parts = 3): ThreadMessageLike => ({
 
 const rows = (count: number) =>
   Array.from({ length: count }, (_, i) => row(`m${i}`))
-
-const contentLength = (message: ThreadMessageLike) =>
-  Array.isArray(message.content) ? message.content.length : -1
 
 describe('isRowMaterialized', () => {
   it('always materializes the tail, published or not', () => {
@@ -60,85 +55,66 @@ describe('isRowMaterialized', () => {
   })
 })
 
-describe('windowMessageContent', () => {
-  it('stubs every row outside the window, keeping id and metadata', () => {
+describe('windowMessages', () => {
+  it('hands over only the rows in the window and the tail, in order, as the same objects', () => {
     const messages = rows(40)
-    const windowed = windowMessageContent(messages, new Set([5, 6]))
-    expect(windowed).toHaveLength(40)
-    windowed.forEach((message, index) => {
-      expect(message.id).toBe(messages[index]!.id)
-      const kept = index === 5 || index === 6 || index >= 40 - MESSAGE_TAIL_KEEP
-      if (kept) {
-        expect(message).toBe(messages[index])
-      } else {
-        expect(contentLength(message)).toBe(0)
-        const custom = message.metadata?.custom as Record<string, unknown>
-        expect(custom.lineFrom).toBe(1)
-        expect(custom[CONTENT_STUB_KEY]).toBe(true)
-      }
-    })
+    const windowed = windowMessages(messages, new Set([6, 5]))
+    const kept = [5, 6, ...Array.from({ length: MESSAGE_TAIL_KEEP }, (_, i) => 40 - MESSAGE_TAIL_KEEP + i)]
+    expect(windowed.map(message => message.id)).toEqual(kept.map(index => `m${index}`))
+    windowed.forEach((message, at) => expect(message).toBe(messages[kept[at]!]))
   })
 
-  it('returns the very same stub object for the same message across calls', () => {
-    const messages = rows(40)
-    const first = windowMessageContent(messages, new Set([5]))
-    const second = windowMessageContent(messages, new Set([6]))
-    expect(second[0]).toBe(first[0])
-    // 5 left the window: it is stubbed now, and stays the same stub after.
-    expect(contentLength(second[5]!)).toBe(0)
-    expect(windowMessageContent(messages, new Set([6]))[5]).toBe(second[5])
-  })
-
-  it('only produces stubs assistant-ui accepts, for every role', () => {
-    // A stub assistant-ui rejects throws inside the runtime and takes the
-    // whole thread down (a system row stubbed to `content: []` did exactly
-    // that: "System messages must have exactly one text message part").
+  it('leaves a system row out like any other', () => {
     const mixed: ThreadMessageLike[] = [
       { id: 's', role: 'system', content: [{ type: 'text', text: 'boundary' }] },
       { id: 'u', role: 'user', content: [{ type: 'text', text: 'hi' }] },
-      {
-        id: 'a',
-        role: 'assistant',
-        content: [
-          { type: 'reasoning', text: 'think' },
-          { type: 'tool-call', toolCallId: 't1', toolName: 'Read', args: {}, result: 'x' },
-        ],
-        status: { type: 'complete', reason: 'stop' },
-      },
       ...rows(MESSAGE_TAIL_KEEP),
     ]
-    const windowed = windowMessageContent(mixed, new Set())
-    expect(contentLength(windowed[1]!)).toBe(0)
-    expect(contentLength(windowed[2]!)).toBe(0)
-    expect(windowed[0]).toBe(mixed[0])
-    for (const message of windowed) {
-      expect(() => fromThreadMessageLike(message, 'fallback', { type: 'complete', reason: 'unknown' })).not.toThrow()
-    }
+    const windowed = windowMessages(mixed, new Set())
+    expect(windowed.map(message => message.id)).toEqual(rows(MESSAGE_TAIL_KEEP).map(message => message.id))
   })
 
-  it('returns the input array untouched when nothing is stubbed', () => {
+  it('returns the input array untouched when nothing is left out', () => {
     const messages = rows(MESSAGE_TAIL_KEEP)
-    expect(windowMessageContent(messages, new Set())).toBe(messages)
+    expect(windowMessages(messages, new Set())).toBe(messages)
+    const all = rows(40)
+    expect(windowMessages(all, new Set(all.map((_, index) => index)))).toBe(all)
+  })
+
+  it('hands over every row when a row has no id, or two rows share one', () => {
+    const unnamed = [...rows(40)]
+    unnamed[3] = { ...unnamed[3]!, id: undefined }
+    expect(windowMessages(unnamed, new Set([5]))).toBe(unnamed)
+    const twins = [...rows(40)]
+    twins[4] = { ...twins[4]!, id: 'm3' }
+    expect(windowMessages(twins, new Set([5]))).toBe(twins)
   })
 })
 
-describe('stubRowsKey', () => {
-  it('lists exactly the stubbed indices', () => {
-    const windowed = windowMessageContent(rows(20), new Set([2]))
-    const expected = [0, 1, 3, 4, 5, 6, 7].join(',')
-    expect(stubRowsKey(windowed)).toBe(expected)
-    expect(stubRowsKey(rows(5))).toBe('')
+describe('conversationRowIds', () => {
+  it('lists every id in order, and answers the same list for the same conversation', () => {
+    const messages = rows(5)
+    const ids = conversationRowIds(messages)
+    expect(ids).toEqual(['m0', 'm1', 'm2', 'm3', 'm4'])
+    expect(conversationRowIds(messages)).toBe(ids)
+  })
+
+  it('is null when rows cannot be told apart by id', () => {
+    expect(conversationRowIds([{ role: 'user', content: 'hi' }])).toBeNull()
+    expect(conversationRowIds([{ id: '', role: 'user', content: 'hi' }])).toBeNull()
+    expect(conversationRowIds([row('a'), row('a')])).toBeNull()
+    expect(conversationRowIds([])).toEqual([])
   })
 })
 
 describe('nextWantedRows', () => {
-  it('sends a row back to a stub once the window is past the release distance', () => {
+  it('drops a row from the list once the window is past the release distance', () => {
     const first = nextWantedRows(null, [1, 2])
     const second = nextWantedRows(first, [200], 0)
     expect([...second]).toEqual([200])
-    const windowed = windowMessageContent(rows(400), second)
-    expect(contentLength(windowed[1]!)).toBe(0)
-    expect(contentLength(windowed[200]!)).toBeGreaterThan(0)
+    const ids = windowMessages(rows(400), second).map(message => message.id)
+    expect(ids).not.toContain('m1')
+    expect(ids).toContain('m200')
   })
 
   it('returns the held set itself when nothing is new, so no state is set', () => {
@@ -271,7 +247,7 @@ describe('virtualizer materialization', () => {
     ).toEqual([2, 3, 9, ...Array.from({ length: MESSAGE_TAIL_KEEP }, (_, i) => 18 + i)])
   })
 
-  it('renders a kept row that has no content yet as spacer, never as an empty row', () => {
+  it('renders a kept row assistant-ui does not hold yet as spacer, never as an empty row', () => {
     const count = 30
     const heights = Array.from({ length: count }, () => 100)
     const segments = buildMessageSegments({

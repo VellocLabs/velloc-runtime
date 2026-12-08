@@ -1,0 +1,380 @@
+diff --git a/node_modules/@assistant-ui/core/dist/store/runtime-clients/composer-runtime-client.js b/node_modules/@assistant-ui/core/dist/store/runtime-clients/composer-runtime-client.js
+index c32819c..4800845 100644
+--- a/node_modules/@assistant-ui/core/dist/store/runtime-clients/composer-runtime-client.js
++++ b/node_modules/@assistant-ui/core/dist/store/runtime-clients/composer-runtime-client.js
+@@ -8,8 +8,8 @@ const ComposerAttachmentClientByIndex = resource(({ runtime, index }) => {
+         runtime: attachmentRuntime,
+     }));
+ });
+-export const ComposerClient = resource(({ threadIdRef, messageIdRef, runtime, }) => {
+-    const runtimeState = tapSubscribable(runtime);
++/** Forwards a composer runtime's send and attachment events to the assistant event bus. */
++export const tapComposerEvents = (runtime, threadIdRef, messageIdRef) => {
+     const emit = tapAssistantEmit();
+     // Bind composer events to event manager
+     tapEffect(() => {
+@@ -40,6 +40,10 @@ export const ComposerClient = resource(({ threadIdRef, messageIdRef, runtime, })
+                 unsub();
+         };
+     }, [runtime, emit, threadIdRef, messageIdRef]);
++};
++export const ComposerClient = resource(({ threadIdRef, messageIdRef, runtime, }) => {
++    const runtimeState = tapSubscribable(runtime);
++    tapComposerEvents(runtime, threadIdRef, messageIdRef);
+     const attachments = tapClientLookup(() => runtimeState.attachments.map((attachment, idx) => withKey(attachment.id, ComposerAttachmentClientByIndex({
+         runtime,
+         index: idx,
+diff --git a/node_modules/@assistant-ui/core/dist/store/runtime-clients/message-runtime-client.js b/node_modules/@assistant-ui/core/dist/store/runtime-clients/message-runtime-client.js
+index 56a670f..5e51064 100644
+--- a/node_modules/@assistant-ui/core/dist/store/runtime-clients/message-runtime-client.js
++++ b/node_modules/@assistant-ui/core/dist/store/runtime-clients/message-runtime-client.js
+@@ -1,7 +1,7 @@
+ import { withKey, resource, tapResource, tapMemo, tapState, } from "@assistant-ui/tap";
+ import { tapClientLookup, tapClientResource, } from "@assistant-ui/store";
+ import { tapSubscribable } from "./tap-subscribable.js";
+-import { ComposerClient } from "./composer-runtime-client.js";
++import { ComposerClient, tapComposerEvents } from "./composer-runtime-client.js";
+ import { MessagePartClient } from "./message-part-runtime-client.js";
+ import { AttachmentRuntimeClient } from "./attachment-runtime-client.js";
+ const MessageAttachmentClientByIndex = resource(({ runtime, index }) => {
+@@ -12,6 +12,56 @@ const MessagePartByIndex = resource(({ runtime, index }) => {
+     const partRuntime = tapMemo(() => runtime.getMessagePartByIndex(index), [runtime, index]);
+     return tapResource(MessagePartClient({ runtime: partRuntime }));
+ });
++const NO_ATTACHMENTS = Object.freeze([]);
++const noAttachment = (selector) => {
++    throw new Error("id" in selector
++        ? `tapClientLookup: Key "${selector.id}" not found`
++        : `tapClientLookup: Index ${selector.index} out of bounds (length: 0)`);
++};
++// A message's edit composer while it is not editing: the state, methods and
++// events ComposerClient gives an idle edit composer, without its attachment
++// lookup. MessageClient swaps in ComposerClient once editing starts.
++const IdleEditComposerClient = resource(({ runtime, threadIdRef, messageIdRef }) => {
++    const runtimeState = tapSubscribable(runtime);
++    tapComposerEvents(runtime, threadIdRef, messageIdRef);
++    const state = tapMemo(() => ({
++        text: runtimeState.text,
++        role: runtimeState.role,
++        attachments: NO_ATTACHMENTS,
++        runConfig: runtimeState.runConfig,
++        isEditing: runtimeState.isEditing,
++        canCancel: runtimeState.canCancel,
++        attachmentAccept: runtimeState.attachmentAccept,
++        isEmpty: runtimeState.isEmpty,
++        type: runtimeState.type ?? "thread",
++        dictation: runtimeState.dictation,
++        quote: runtimeState.quote,
++        queue: [],
++    }), [runtimeState]);
++    return {
++        getState: () => state,
++        setText: runtime.setText,
++        setRole: runtime.setRole,
++        setRunConfig: runtime.setRunConfig,
++        addAttachment: runtime.addAttachment,
++        reset: runtime.reset,
++        clearAttachments: runtime.clearAttachments,
++        send: runtime.send,
++        cancel: runtime.cancel,
++        beginEdit: runtime.beginEdit ??
++            (() => {
++                throw new Error("beginEdit is not supported in this runtime");
++            }),
++        startDictation: runtime.startDictation,
++        stopDictation: runtime.stopDictation,
++        setQuote: runtime.setQuote,
++        attachment: noAttachment,
++        queueItem: () => {
++            throw new Error("Queue is not supported in this runtime");
++        },
++        __internal_getRuntime: () => runtime,
++    };
++});
+ export const MessageClient = resource(({ runtime, threadIdRef, }) => {
+     const runtimeState = tapSubscribable(runtime);
+     const [isCopiedState, setIsCopied] = tapState(false);
+@@ -21,11 +71,18 @@ export const MessageClient = resource(({ runtime, threadIdRef, }) => {
+             return runtime.getState().id;
+         },
+     }), [runtime]);
+-    const composer = tapClientResource(ComposerClient({
+-        runtime: runtime.composer,
+-        threadIdRef,
+-        messageIdRef,
+-    }));
++    const composerRuntime = runtime.composer;
++    const composer = tapClientResource(composerRuntime.getState().isEditing
++        ? ComposerClient({
++            runtime: composerRuntime,
++            threadIdRef,
++            messageIdRef,
++        })
++        : IdleEditComposerClient({
++            runtime: composerRuntime,
++            threadIdRef,
++            messageIdRef,
++        }));
+     const parts = tapClientLookup(() => runtimeState.content.map((part, idx) => withKey("toolCallId" in part && part.toolCallId != null
+         ? `toolCallId-${part.toolCallId}`
+         : `index-${idx}`, MessagePartByIndex({ runtime, index: idx }))), [runtimeState.content, runtime]);
+diff --git a/node_modules/@assistant-ui/core/src/store/runtime-clients/composer-runtime-client.ts b/node_modules/@assistant-ui/core/src/store/runtime-clients/composer-runtime-client.ts
+index 2f22d6f..71e57a6 100644
+--- a/node_modules/@assistant-ui/core/src/store/runtime-clients/composer-runtime-client.ts
++++ b/node_modules/@assistant-ui/core/src/store/runtime-clients/composer-runtime-client.ts
+@@ -35,6 +35,52 @@ const ComposerAttachmentClientByIndex = resource(
+   },
+ );
+ 
++/** Forwards a composer runtime's send and attachment events to the assistant event bus. */
++export const tapComposerEvents = (
++  runtime: ComposerRuntime,
++  threadIdRef: tapRef.RefObject<string>,
++  messageIdRef: tapRef.RefObject<string> | undefined,
++): void => {
++  const emit = tapAssistantEmit();
++
++  // Bind composer events to event manager
++  tapEffect(() => {
++    const unsubscribers: Unsubscribe[] = [];
++
++    // Subscribe to composer events
++    for (const event of ["send", "attachmentAdd"] as const) {
++      const unsubscribe = runtime.unstable_on(event, () => {
++        emit(`composer.${event}`, {
++          threadId: threadIdRef.current,
++          ...(messageIdRef && { messageId: messageIdRef.current }),
++        });
++      });
++      unsubscribers.push(unsubscribe);
++    }
++
++    // attachmentAddError carries the failed attachment ID
++    unsubscribers.push(
++      runtime.unstable_on("attachmentAddError", () => {
++        const errorAttachment = runtime
++          .getState()
++          .attachments.findLast(
++            (a) =>
++              a.status.type === "incomplete" && a.status.reason === "error",
++          );
++        emit("composer.attachmentAddError", {
++          threadId: threadIdRef.current,
++          ...(messageIdRef && { messageId: messageIdRef.current }),
++          ...(errorAttachment && { attachmentId: errorAttachment.id }),
++        });
++      }),
++    );
++
++    return () => {
++      for (const unsub of unsubscribers) unsub();
++    };
++  }, [runtime, emit, threadIdRef, messageIdRef]);
++};
++
+ export const ComposerClient = resource(
+   ({
+     threadIdRef,
+@@ -46,44 +92,7 @@ export const ComposerClient = resource(
+     runtime: ComposerRuntime;
+   }): ClientOutput<"composer"> => {
+     const runtimeState = tapSubscribable(runtime);
+-    const emit = tapAssistantEmit();
+-
+-    // Bind composer events to event manager
+-    tapEffect(() => {
+-      const unsubscribers: Unsubscribe[] = [];
+-
+-      // Subscribe to composer events
+-      for (const event of ["send", "attachmentAdd"] as const) {
+-        const unsubscribe = runtime.unstable_on(event, () => {
+-          emit(`composer.${event}`, {
+-            threadId: threadIdRef.current,
+-            ...(messageIdRef && { messageId: messageIdRef.current }),
+-          });
+-        });
+-        unsubscribers.push(unsubscribe);
+-      }
+-
+-      // attachmentAddError carries the failed attachment ID
+-      unsubscribers.push(
+-        runtime.unstable_on("attachmentAddError", () => {
+-          const errorAttachment = runtime
+-            .getState()
+-            .attachments.findLast(
+-              (a) =>
+-                a.status.type === "incomplete" && a.status.reason === "error",
+-            );
+-          emit("composer.attachmentAddError", {
+-            threadId: threadIdRef.current,
+-            ...(messageIdRef && { messageId: messageIdRef.current }),
+-            ...(errorAttachment && { attachmentId: errorAttachment.id }),
+-          });
+-        }),
+-      );
+-
+-      return () => {
+-        for (const unsub of unsubscribers) unsub();
+-      };
+-    }, [runtime, emit, threadIdRef, messageIdRef]);
++    tapComposerEvents(runtime, threadIdRef, messageIdRef);
+ 
+     const attachments = tapClientLookup(
+       () =>
+diff --git a/node_modules/@assistant-ui/core/src/store/runtime-clients/message-runtime-client.ts b/node_modules/@assistant-ui/core/src/store/runtime-clients/message-runtime-client.ts
+index ee05746..a2397a9 100644
+--- a/node_modules/@assistant-ui/core/src/store/runtime-clients/message-runtime-client.ts
++++ b/node_modules/@assistant-ui/core/src/store/runtime-clients/message-runtime-client.ts
+@@ -13,7 +13,14 @@ import {
+ } from "@assistant-ui/store";
+ import { MessageRuntime } from "../../runtime/api/message-runtime";
+ import { tapSubscribable } from "./tap-subscribable";
+-import { ComposerClient } from "./composer-runtime-client";
++import {
++  ComposerClient,
++  tapComposerEvents,
++} from "./composer-runtime-client";
++import type {
++  ComposerRuntime,
++  EditComposerRuntime,
++} from "../../runtime/api/composer-runtime";
+ import { MessagePartClient } from "./message-part-runtime-client";
+ import { MessageState } from "../scopes/message";
+ import { AttachmentRuntimeClient } from "./attachment-runtime-client";
+@@ -38,6 +45,76 @@ const MessagePartByIndex = resource(
+   },
+ );
+ 
++const NO_ATTACHMENTS = Object.freeze([]) as readonly never[];
++
++const noAttachment = (selector: { id: string } | { index: number }): never => {
++  throw new Error(
++    "id" in selector
++      ? `tapClientLookup: Key "${selector.id}" not found`
++      : `tapClientLookup: Index ${selector.index} out of bounds (length: 0)`,
++  );
++};
++
++// A message's edit composer while it is not editing: the state, methods and
++// events ComposerClient gives an idle edit composer, without its attachment
++// lookup. MessageClient swaps in ComposerClient once editing starts.
++const IdleEditComposerClient = resource(
++  ({
++    runtime,
++    threadIdRef,
++    messageIdRef,
++  }: {
++    runtime: ComposerRuntime | EditComposerRuntime;
++    threadIdRef: tapRef.RefObject<string>;
++    messageIdRef: tapRef.RefObject<string>;
++  }): ClientOutput<"composer"> => {
++    const runtimeState = tapSubscribable(runtime);
++    tapComposerEvents(runtime, threadIdRef, messageIdRef);
++    const state = tapMemo(
++      () => ({
++        text: runtimeState.text,
++        role: runtimeState.role,
++        attachments: NO_ATTACHMENTS,
++        runConfig: runtimeState.runConfig,
++        isEditing: runtimeState.isEditing,
++        canCancel: runtimeState.canCancel,
++        attachmentAccept: runtimeState.attachmentAccept,
++        isEmpty: runtimeState.isEmpty,
++        type: runtimeState.type ?? "thread",
++        dictation: runtimeState.dictation,
++        quote: runtimeState.quote,
++        queue: [],
++      }),
++      [runtimeState],
++    );
++
++    return {
++      getState: () => state,
++      setText: runtime.setText,
++      setRole: runtime.setRole,
++      setRunConfig: runtime.setRunConfig,
++      addAttachment: runtime.addAttachment,
++      reset: runtime.reset,
++      clearAttachments: runtime.clearAttachments,
++      send: runtime.send,
++      cancel: runtime.cancel,
++      beginEdit:
++        (runtime as EditComposerRuntime).beginEdit ??
++        (() => {
++          throw new Error("beginEdit is not supported in this runtime");
++        }),
++      startDictation: runtime.startDictation,
++      stopDictation: runtime.stopDictation,
++      setQuote: runtime.setQuote,
++      attachment: noAttachment,
++      queueItem: () => {
++        throw new Error("Queue is not supported in this runtime");
++      },
++      __internal_getRuntime: () => runtime,
++    };
++  },
++);
++
+ export const MessageClient = resource(
+   ({
+     runtime,
+@@ -60,12 +137,19 @@ export const MessageClient = resource(
+       [runtime],
+     );
+ 
++    const composerRuntime = runtime.composer;
+     const composer = tapClientResource(
+-      ComposerClient({
+-        runtime: runtime.composer,
+-        threadIdRef,
+-        messageIdRef,
+-      }),
++      composerRuntime.getState().isEditing
++        ? ComposerClient({
++            runtime: composerRuntime,
++            threadIdRef,
++            messageIdRef,
++          })
++        : IdleEditComposerClient({
++            runtime: composerRuntime,
++            threadIdRef,
++            messageIdRef,
++          }),
+     );
+     const parts = tapClientLookup(
+       () =>
+diff --git a/node_modules/@assistant-ui/core/dist/runtimes/external-store/external-store-thread-runtime-core.js b/node_modules/@assistant-ui/core/dist/runtimes/external-store/external-store-thread-runtime-core.js
+index 7dc9519..052f59d 100644
+--- a/node_modules/@assistant-ui/core/dist/runtimes/external-store/external-store-thread-runtime-core.js
++++ b/node_modules/@assistant-ui/core/dist/runtimes/external-store/external-store-thread-runtime-core.js
+@@ -142,6 +142,30 @@ export class ExternalStoreThreadRuntimeCore extends BaseThreadRuntimeCore {
+                     bindExternalStoreMessage(newMessage, m);
+                     return newMessage;
+                 });
++            // VELLOC PATCH: a message that left the list leaves the repository
++            // too. Upstream only relinks, so a message dropped from the middle
++            // of the list stays behind as a sibling branch and is never freed.
++            // Rebuilding from the list keeps every message object, so the
++            // clients of the messages that stay are reused.
++            {
++                const held = new Set();
++                for (const message of messages)
++                    held.add(message.id);
++                let dropped = false;
++                if (this.__vellocHeldIds) {
++                    for (const id of this.__vellocHeldIds) {
++                        if (!held.has(id)) {
++                            dropped = true;
++                            break;
++                        }
++                    }
++                }
++                if (dropped) {
++                    this.repository.clear();
++                    this._assistantOptimisticId = null;
++                }
++                this.__vellocHeldIds = held;
++            }
+             for (let i = 0; i < messages.length; i++) {
+                 const message = messages[i];
+                 const parent = messages[i - 1];

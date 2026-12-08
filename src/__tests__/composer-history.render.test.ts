@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from '@assistant-ui/react'
 import { I18nProvider } from '../browser/webview/i18n'
+import { HistoryContentWindowContext } from '../browser/webview/historyContentWindow'
 import { createPassageDraftStore } from '../browser/webview/capturedPassages'
 import { ComposerPassagesProvider } from '../components/assistant-ui/composer-passages'
 import { Composer, SlashCommandsProvider } from '../components/assistant-ui/thread'
@@ -21,14 +22,17 @@ const SLASH_LAST: ThreadMessageLike[] = [
   { id: 'u3', role: 'user', content: [{ type: 'text', text: '/compact' }] },
 ]
 
-function Harness({ messages = MESSAGES }: { messages?: ThreadMessageLike[] }) {
+const NO_ROWS: ReadonlySet<number> = new Set()
+
+/** `held` is what assistant-ui gets when the thread windows its rows; `messages` stays the conversation. */
+function Harness({ messages = MESSAGES, held }: { messages?: ThreadMessageLike[]; held?: ThreadMessageLike[] }) {
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
-    messages,
+    messages: held ?? messages,
     convertMessage: m => m,
     isRunning: false,
     onNew: async () => {},
   })
-  return createElement(
+  const composer = createElement(
     TooltipProvider,
     null,
     createElement(
@@ -44,6 +48,12 @@ function Harness({ messages = MESSAGES }: { messages?: ThreadMessageLike[] }) {
         ),
       ),
     ),
+  )
+  if (!held) return composer
+  return createElement(
+    HistoryContentWindowContext.Provider,
+    { value: { messages, wanted: NO_ROWS, publish: () => {} } },
+    composer,
   )
 }
 
@@ -94,6 +104,16 @@ describe('composer history keys', () => {
     expect(container.querySelector('.aui-slash-popover')).toBeNull()
     press(box, 'ArrowUp')
     await shows(box, 'second ask', 'History 2/3')
+  })
+
+  it('recalls messages from the whole conversation, not only the rows assistant-ui holds', async () => {
+    const { container } = render(createElement(Harness, { held: MESSAGES.slice(1) }))
+    const box = input(container)
+    press(box, 'ArrowUp')
+    await shows(box, 'second ask', 'History 2/2')
+    box.setSelectionRange(0, 0)
+    press(box, 'ArrowUp')
+    await shows(box, 'first ask', 'History 1/2')
   })
 
   it('a modifier key never opens history', () => {

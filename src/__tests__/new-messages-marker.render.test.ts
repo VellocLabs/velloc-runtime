@@ -1,19 +1,26 @@
 // @vitest-environment happy-dom
-import { createElement } from 'react'
+import { createElement, type FC } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { AssistantRuntimeProvider, useExternalStoreRuntime, type ThreadMessageLike } from '@assistant-ui/react'
+import { HistoryContentWindowContext } from '../browser/webview/historyContentWindow'
+import { publishUnseenSince } from '../browser/webview/sessionReadMarks'
 import {
   NewMessagesDivider,
   NewMessagesDividerProvider,
   NewMessagesJumpButton,
   pendingNewMessages,
   revealNewMessagesDivider,
+  useNewMessagesMarker,
 } from '../components/assistant-ui/new-messages-marker'
 
 // The "New" divider is a labelled separator, and the "N new" pill names the
 // count, jumps to it, and stays until used once. (F-17)
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  publishUnseenSince(new Map())
+})
 
 const renderDivider = () =>
   render(
@@ -64,5 +71,57 @@ describe('NewMessagesJumpButton', () => {
     expect(button.getAttribute('aria-label')).toBe('Jump to the new messages')
     fireEvent.click(button)
     expect(onJump).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('useNewMessagesMarker', () => {
+  // Rows read from the transcript, one second apart.
+  const rowAt = (n: number): ThreadMessageLike => ({
+    id: `m${n}`,
+    role: 'assistant',
+    content: [{ type: 'text', text: `row ${n}` }],
+    createdAt: new Date(n * 1000),
+    metadata: { custom: { lineFrom: n, lineTo: n } },
+  })
+  const CONVERSATION = Array.from({ length: 8 }, (_, n) => rowAt(n))
+  const NO_ROWS: ReadonlySet<number> = new Set()
+
+  const Marker: FC = () => {
+    const marker = useNewMessagesMarker('s1')
+    return createElement('output', { 'data-testid': 'marker' }, marker ? `${marker.dividerId}:${marker.index}:${marker.count}` : 'none')
+  }
+
+  const Harness: FC<{ held: ThreadMessageLike[]; conversation?: ThreadMessageLike[] }> = ({ held, conversation }) => {
+    const runtime = useExternalStoreRuntime<ThreadMessageLike>({
+      messages: held,
+      convertMessage: m => m,
+      isRunning: false,
+      onNew: async () => {},
+    })
+    const marker = createElement(AssistantRuntimeProvider, { runtime }, createElement(Marker))
+    if (!conversation) return marker
+    return createElement(
+      HistoryContentWindowContext.Provider,
+      { value: { messages: conversation, wanted: NO_ROWS, publish: () => {} } },
+      marker,
+    )
+  }
+
+  const unseenAfter = (seconds: number) => act(() => publishUnseenSince(new Map([['s1', seconds * 1000]])))
+
+  const shows = (text: string) => waitFor(() => expect(screen.getByTestId('marker').textContent).toBe(text))
+
+  it('counts against the messages assistant-ui holds when the thread does not window them', async () => {
+    render(createElement(Harness, { held: CONVERSATION }))
+    await shows('none')
+    unseenAfter(4)
+    await shows('m5:5:3')
+  })
+
+  it('counts against the whole conversation when assistant-ui holds only its last rows', async () => {
+    render(createElement(Harness, { held: CONVERSATION.slice(6), conversation: CONVERSATION }))
+    unseenAfter(2)
+    // The first unseen row is one assistant-ui does not hold; its index is its row in the conversation.
+    await shows('m3:3:5')
   })
 })

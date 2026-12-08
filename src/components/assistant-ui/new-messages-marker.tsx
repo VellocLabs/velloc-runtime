@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, type FC, type ReactNode } from "rea
 import { useAssistantState } from "@assistant-ui/react";
 import { ArrowDownIcon } from "lucide-react";
 import { useT } from "@/browser/webview/i18n";
+import { HistoryContentWindowContext } from "@/browser/webview/historyContentWindow";
 import { firstMessageAfter, useUnseenSince } from "@/browser/webview/sessionReadMarks";
 import { cn } from "@/lib/utils";
 
@@ -30,13 +31,16 @@ export function useNewMessagesDividerId(): string | null {
 /** Where the open session's unseen messages start, and how many there are. */
 export function useNewMessagesMarker(sessionId: string | undefined): NewMessagesMarker | null {
   const since = useUnseenSince(sessionId);
+  // Counted against the whole conversation where the thread windows what
+  // assistant-ui holds; `index` is then a row of that conversation.
+  const conversation = useContext(HistoryContentWindowContext)?.messages;
   const index = useAssistantState((s) =>
-    since === null ? -1 : firstMessageAfter(s.thread.messages, since),
+    since === null ? -1 : firstMessageAfter(conversation ?? s.thread.messages, since),
   );
   const dividerId = useAssistantState((s) =>
-    index < 0 ? null : (s.thread.messages[index]?.id ?? null),
+    index < 0 ? null : ((conversation ?? s.thread.messages)[index]?.id ?? null),
   );
-  const total = useAssistantState((s) => s.thread.messages.length);
+  const total = useAssistantState((s) => (conversation ?? s.thread.messages).length);
   return useMemo(
     () => (dividerId === null ? null : { dividerId, index, count: total - index }),
     [dividerId, index, total],

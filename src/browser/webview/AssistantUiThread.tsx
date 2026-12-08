@@ -40,7 +40,7 @@ import { ComposerPassagesProvider } from '@/components/assistant-ui/composer-pas
 import {
   HistoryContentWindowContext,
   nextWantedRows,
-  windowMessageContent,
+  windowMessages,
 } from './historyContentWindow'
 import {
   AssistantRuntimeProvider,
@@ -1035,32 +1035,33 @@ function InteractiveAssistantUiThread({
     [isStopping, handleCancel],
   )
 
-  // Rows the virtualizer keeps get their content; the rest go to assistant-ui
-  // as contentless stubs, so its per-part clients exist only for the window
-  // (see `historyContentWindow.ts`). Everything above reads the full
-  // `messages`; only the runtime sees the windowed list.
+  // Only the rows the virtualizer keeps go to assistant-ui, so its message
+  // clients exist only for the window (see `historyContentWindow.ts`).
+  // Everything above reads the full `messages`; only the runtime sees the
+  // windowed list.
   const [wantedRows, setWantedRows] = useState<ReadonlySet<number> | null>(null)
   const publishWantedRows = useCallback((rows: readonly number[]) => {
     setWantedRows(current => nextWantedRows(current, rows))
   }, [])
-  const historyContentWindow = useMemo(
-    () => ({ wanted: wantedRows, publish: publishWantedRows }),
-    [wantedRows, publishWantedRows],
-  )
   // Settings · Appearance "Show reasoning": hiding it drops the reasoning
   // parts from what assistant-ui renders — and only there, so the boot gates,
   // search jumps and copy above all still read the full `messages`.
   const showReasoning = useShowReasoning()
+  const shownMessages = useMemo(
+    () => (showReasoning ? messages : withoutReasoningParts(messages)),
+    [messages, showReasoning],
+  )
   const runtimeMessages = useMemo(
-    () =>
-      windowMessageContent(
-        showReasoning ? messages : withoutReasoningParts(messages),
-        wantedRows,
-      ),
-    [messages, wantedRows, showReasoning],
+    () => windowMessages(shownMessages, wantedRows),
+    [shownMessages, wantedRows],
   )
 
-  runtimeMessagesRef.current = runtimeMessages
+  const historyContentWindow = useMemo(
+    () => ({ messages: shownMessages, wanted: wantedRows, publish: publishWantedRows }),
+    [shownMessages, wantedRows, publishWantedRows],
+  )
+
+  runtimeMessagesRef.current = shownMessages
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
     messages: runtimeMessages,
     convertMessage: message => message,

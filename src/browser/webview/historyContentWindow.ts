@@ -4,23 +4,25 @@ import type { ThreadMessageLike } from '@assistant-ui/react'
 import { INITIAL_ACTIVE_TAIL, MESSAGE_TAIL_KEEP } from './messageVirtualization'
 
 /**
- * Which conversation rows hand their content to assistant-ui. Rows the virtualizer does not keep go as
- * stubs (same id, role and metadata, empty content). A kept row renders only once assistant-ui holds its
- * content; the last `MESSAGE_TAIL_KEEP` rows always carry content.
+ * Which conversation rows assistant-ui holds. Rows the virtualizer does not keep are left out of the
+ * list it is given, so it builds no message client for them. A kept row renders only once assistant-ui
+ * holds it; the last `MESSAGE_TAIL_KEEP` rows are always held (F-22).
  */
 
 export type HistoryContentWindow = {
+  /** Every row of the conversation, in order; rows are indexed against this list. */
+  readonly messages: readonly ThreadMessageLike[]
   /** Rows the virtualizer last asked for; null until it first reports. */
   readonly wanted: ReadonlySet<number> | null
   /** Called by the virtualizer with the rows it keeps, ascending. */
   publish(rows: readonly number[]): void
 }
 
-/** Absent outside a thread that windows its content — every row is real. */
+/** Absent outside a thread that windows its rows: assistant-ui then holds every row. */
 export const HistoryContentWindowContext =
   createContext<HistoryContentWindow | null>(null)
 
-/** Whether row `index` of `count` carries its content. */
+/** Whether assistant-ui holds row `index` of `count`. */
 export function isRowMaterialized(
   index: number,
   count: number,
@@ -40,7 +42,7 @@ export const HISTORY_MATERIALIZE_CHUNK = 50
 
 /**
  * How far (in rows) a materialized row may sit from every row the virtualizer keeps before rows go back
- * to stubs. Twice the chunk, so a row materialized ahead is not released before the window has moved
+ * out of the list. Twice the chunk, so a row materialized ahead is not released before the window has moved
  * past it, and the held set stays bounded however far the reader scrolls (F-22).
  */
 export const HISTORY_RELEASE_DISTANCE = 2 * HISTORY_MATERIALIZE_CHUNK
@@ -49,7 +51,7 @@ export const HISTORY_RELEASE_DISTANCE = 2 * HISTORY_MATERIALIZE_CHUNK
  * The rows to materialize after the virtualizer publishes `rows`: `rows`, a chunk ahead of each newly
  * wanted run (none on the first publish or past the highest published row), and the rows of `current`
  * near `rows`. Once a held row is more than `release` rows from all of `rows`, every row more than
- * `release - chunk` away goes back to a stub at once, so releases, like materializations, happen about
+ * `release - chunk` away leaves the list at once, so releases, like materializations, happen about
  * once per chunk of travel. Returns `current` when the set is unchanged.
  */
 export function nextWantedRows(
@@ -131,67 +133,50 @@ function sameRows(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
   return true
 }
 
-/** `metadata.custom` key marking a stub; see `stubRowsKey`. */
-export const CONTENT_STUB_KEY = 'contentWindowStub'
+const rowIdsByConversation = new WeakMap<readonly ThreadMessageLike[], readonly string[] | null>()
 
-// One stub per message object, so a culled row hands assistant-ui the same
-// object on every render and its (contentless) client is reused, not rebuilt.
-const stubs = new WeakMap<ThreadMessageLike, ThreadMessageLike>()
-
-function stubOf(message: ThreadMessageLike): ThreadMessageLike {
-  let stub = stubs.get(message)
-  if (!stub) {
-    const metadata = message.metadata
-    stub = {
-      ...message,
-      content: [],
-      metadata: {
-        ...metadata,
-        custom: { ...metadata?.custom, [CONTENT_STUB_KEY]: true },
-      },
+/**
+ * The id of every row of `messages`, in order, or null when a row has no id or two rows share one.
+ * Rows are then told apart by position only, and assistant-ui has to hold all of them.
+ */
+export function conversationRowIds(
+  messages: readonly ThreadMessageLike[],
+): readonly string[] | null {
+  const known = rowIdsByConversation.get(messages)
+  if (known !== undefined) return known
+  let ids: string[] | null = []
+  const seen = new Set<string>()
+  for (const message of messages) {
+    const id = message.id
+    if (typeof id !== 'string' || id === '' || seen.has(id)) {
+      ids = null
+      break
     }
-    stubs.set(message, stub)
+    seen.add(id)
+    ids.push(id)
   }
-  return stub
+  rowIdsByConversation.set(messages, ids)
+  return ids
 }
 
 /**
- * `messages` with every row that is not materialized replaced by its stub
- * (system rows excepted — see the loop).
- * Returns `messages` itself when nothing is stubbed.
+ * The rows of `messages` handed to assistant-ui: the materialized ones, in order. A row that is left
+ * out has no message client there at all. Returns `messages` itself when nothing is left out, and
+ * when `conversationRowIds` has no ids for it.
  */
-export function windowMessageContent(
+export function windowMessages(
   messages: readonly ThreadMessageLike[],
   wanted: ReadonlySet<number> | null,
 ): readonly ThreadMessageLike[] {
+  if (conversationRowIds(messages) === null) return messages
   const count = messages.length
   let out: ThreadMessageLike[] | null = null
   for (let index = 0; index < count; index++) {
-    if (isRowMaterialized(index, count, wanted)) continue
-    // assistant-ui rejects a system message without exactly one text part
-    // (and the whole thread with it). One text part is all a system row has
-    // anyway — nothing to save by stubbing it.
-    if (messages[index]!.role === 'system') continue
-    out ??= messages.slice()
-    out[index] = stubOf(messages[index]!)
+    if (isRowMaterialized(index, count, wanted)) {
+      out?.push(messages[index]!)
+      continue
+    }
+    out ??= messages.slice(0, index)
   }
   return out ?? messages
-}
-
-/**
- * The stubbed row indices among assistant-ui's own messages, as a stable
- * string (`"3,4,9"`, `""` for none) — cheap to select per store update and
- * equal across updates that don't move it.
- */
-export function stubRowsKey(
-  messages: readonly { readonly metadata?: { readonly custom?: unknown } }[],
-): string {
-  let key = ''
-  for (let index = 0; index < messages.length; index++) {
-    const custom = messages[index]?.metadata?.custom as
-      | Record<string, unknown>
-      | undefined
-    if (custom?.[CONTENT_STUB_KEY] === true) key += key ? `,${index}` : `${index}`
-  }
-  return key
 }

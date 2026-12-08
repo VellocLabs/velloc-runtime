@@ -34,7 +34,7 @@ import { subscribeRowPin } from "@/browser/webview/rowPinRequests";
 import { ThreadForegroundContext } from "./thread-foreground";
 import {
   HistoryContentWindowContext,
-  stubRowsKey,
+  conversationRowIds,
 } from "@/browser/webview/historyContentWindow";
 
 /**
@@ -61,6 +61,19 @@ export type VirtualizedThreadMessagesProps = {
   components: ComponentProps<typeof ThreadPrimitive.MessageByIndex>["components"];
 };
 
+/** Joins message ids into one string a selector can return. */
+const ID_SEPARATOR = "\n";
+
+/** assistant-ui names the reply it adds on its own with this prefix. */
+const EXPECTED_REPLY_ID_PREFIX = "__optimistic__";
+
+function sameIds(a: readonly string[] | null, b: readonly string[] | null): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || a.length !== b.length) return false;
+  for (let at = 0; at < a.length; at++) if (a[at] !== b[at]) return false;
+  return true;
+}
+
 type RowRegistry = {
   attach(index: number, element: HTMLDivElement | null): void;
 };
@@ -74,7 +87,10 @@ const DORMANT_BASE_STYLE: CSSProperties = {
 } as CSSProperties;
 
 const MessageSlot: FC<{
+  /** The row's place in the whole conversation. */
   index: number;
+  /** The row's place among the messages assistant-ui holds. */
+  auiIndex: number;
   dormant: boolean;
   frozenHeight: number;
   restored: boolean;
@@ -82,6 +98,7 @@ const MessageSlot: FC<{
   components: VirtualizedThreadMessagesProps["components"];
 }> = memo(function MessageSlot({
   index,
+  auiIndex,
   dormant,
   frozenHeight,
   restored,
@@ -97,10 +114,10 @@ const MessageSlot: FC<{
   // primitive so this slot re-renders only when its own range changes;
   // the list must not re-render per streamed token.
   // The rows plugins placed after this message (`$.ui.place`) are part of its slot.
-  const messageId = useAssistantState((s) => s.thread.messages[index]?.id ?? null);
+  const messageId = useAssistantState((s) => s.thread.messages[auiIndex]?.id ?? null);
   const newMessagesStartHere = useNewMessagesDividerId() === messageId && messageId !== null;
   const lineRange = useAssistantState((s) => {
-    const custom = s.thread.messages[index]?.metadata?.custom as
+    const custom = s.thread.messages[auiIndex]?.metadata?.custom as
       | Record<string, unknown>
       | undefined;
     const from = custom?.lineFrom;
@@ -114,7 +131,7 @@ const MessageSlot: FC<{
   // part; the mixed part list cannot be matched positionally because
   // consecutive tool parts are grouped into wrappers.
   const textLines = useAssistantState((s) => {
-    const custom = s.thread.messages[index]?.metadata?.custom as
+    const custom = s.thread.messages[auiIndex]?.metadata?.custom as
       | Record<string, unknown>
       | undefined;
     const lines = custom?.textLines;
@@ -205,7 +222,7 @@ const MessageSlot: FC<{
     >
       {index === 0 ? <ModPlacedRows anchor={null} /> : null}
       {newMessagesStartHere ? <NewMessagesDivider /> : null}
-      <ThreadPrimitive.MessageByIndex index={index} components={components} />
+      <ThreadPrimitive.MessageByIndex index={auiIndex} components={components} />
       {messageId !== null ? <ModPlacedRows anchor={messageId} /> : null}
     </div>
   );
@@ -235,7 +252,45 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   compensateScroll,
   components,
 }) => {
-  const count = useAssistantState((s) => s.thread.messages.length);
+  // Where the thread windows what assistant-ui holds, rows are indexed against
+  // the whole conversation and a row is found in assistant-ui by its id (F-22).
+  // Anywhere else assistant-ui holds every row and the two indices are the same.
+  const contentWindow = useContext(HistoryContentWindowContext);
+  const givenIds = contentWindow ? conversationRowIds(contentWindow.messages) : null;
+  // The same list while the ids are the same, so a conversation that only
+  // changed inside its rows does not rebuild the segments.
+  const lastIdsRef = useRef(givenIds);
+  if (!sameIds(lastIdsRef.current, givenIds)) lastIdsRef.current = givenIds;
+  const conversationIds = lastIdsRef.current;
+  const windowed = conversationIds !== null;
+  const heldCount = useAssistantState((s) => s.thread.messages.length);
+  const heldKey = useAssistantState((s) => {
+    if (!windowed) return "";
+    let key = "";
+    for (const message of s.thread.messages) key += `${message.id}${ID_SEPARATOR}`;
+    return key;
+  });
+  const heldIndexById = useMemo(() => {
+    const ids = heldKey.split(ID_SEPARATOR);
+    const map = new Map<string, number>();
+    for (let at = 0; at < ids.length - 1; at++) map.set(ids[at]!, at);
+    return map;
+  }, [heldKey]);
+  // The reply assistant-ui expects while a turn runs is a row of its own, last.
+  const expectedReplyId = useAssistantState((s) => {
+    const last = windowed ? s.thread.messages.at(-1)?.id : undefined;
+    return last?.startsWith(EXPECTED_REPLY_ID_PREFIX) ? last : null;
+  });
+  const rowIds = useMemo(
+    () =>
+      conversationIds === null
+        ? null
+        : expectedReplyId === null
+          ? conversationIds
+          : [...conversationIds, expectedReplyId],
+    [conversationIds, expectedReplyId],
+  );
+  const count = rowIds === null ? heldCount : rowIds.length;
 
   const heightsRef = useRef<number[]>([]);
   // Which rows have reported a real height. A row that hasn't must render in
@@ -515,7 +570,6 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   // The rows kept mounted, before content availability — what this list asks
   // the thread to hand assistant-ui with content (`historyContentWindow.ts`).
   // A string key, so the publish effect runs only when the set really moves.
-  const contentWindow = useContext(HistoryContentWindowContext);
   const keptRowsKey = useMemo(
     () =>
       collectKeptRows({
@@ -532,13 +586,14 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   useLayoutEffect(() => {
     publishKeptRows?.(keptRowsKey ? keptRowsKey.split(",").map(Number) : []);
   }, [keptRowsKey, publishKeptRows]);
-  // What assistant-ui actually holds as a stub right now. Not the thread's
-  // `wanted` set: the runtime applies new messages a commit later, and a row
-  // rendered in that gap would mount (and be measured) empty.
-  const stubKey = useAssistantState((s) => stubRowsKey(s.thread.messages));
-  const stubRows = useMemo(
-    () => (stubKey ? new Set(stubKey.split(",").map(Number)) : null),
-    [stubKey],
+  // A kept row renders once assistant-ui holds it: the runtime applies new
+  // messages a commit later, and a row rendered in that gap would have no message.
+  const isHeld = useMemo(
+    () =>
+      rowIds === null
+        ? undefined
+        : (index: number) => heldIndexById.has(rowIds[index] ?? ""),
+    [heldIndexById, rowIds],
   );
 
   const segments = useMemo<VirtualSegment[]>(
@@ -549,7 +604,7 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
         heights: heightsRef.current,
         measured: measuredRef.current,
         pinned: pinnedRef.current,
-        materialized: stubRows ? (index) => !stubRows.has(index) : undefined,
+        materialized: isHeld,
       }),
     // The height/measured/pinned tables are mutable refs by design; the
     // revisions and the range/count changes are the signals that they moved.
@@ -560,7 +615,7 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
       effectiveRange.end,
       pinnedRevision,
       measuredRevision,
-      stubRows,
+      isHeld,
     ],
   );
 
@@ -580,6 +635,11 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
           <MessageSlot
             key={`row-${segment.index}`}
             index={segment.index}
+            auiIndex={
+              rowIds === null
+                ? segment.index
+                : (heldIndexById.get(rowIds[segment.index] ?? "") ?? -1)
+            }
             dormant={segment.dormant}
             frozenHeight={segment.frozenHeight}
             restored={segment.restored}

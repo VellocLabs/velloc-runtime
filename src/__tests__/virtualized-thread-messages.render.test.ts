@@ -9,9 +9,12 @@ import { act, cleanup, render } from '@testing-library/react'
  * backgrounded thread's window is frozen. Rows use a stubbed rect of `ESTIMATED_MESSAGE_HEIGHT_PX`.
  */
 
-// `stubs`: rows assistant-ui currently holds as contentless stubs (see
-// `historyContentWindow.ts`) — what the thread's windowing hands it.
-const thread = { count: 0, stubs: new Set<number>() }
+// `held`: the ids of the messages assistant-ui holds where the thread windows
+// its rows (see `historyContentWindow.ts`); null where it holds every row.
+const thread: { count: number; held: string[] | null } = { count: 0, held: null }
+
+const conversationIds = (count: number): string[] =>
+  Array.from({ length: count }, (_, index) => `m${index}`)
 
 vi.mock('@assistant-ui/react', async () => {
   const { createElement: h } = await import('react')
@@ -19,11 +22,9 @@ vi.mock('@assistant-ui/react', async () => {
     useAssistantState: (selector: (state: unknown) => unknown) =>
       selector({
         thread: {
-          messages: Array.from({ length: thread.count }, (_, index) =>
-            thread.stubs.has(index)
-              ? { metadata: { custom: { contentWindowStub: true } } }
-              : {},
-          ),
+          messages: thread.held
+            ? thread.held.map(id => ({ id }))
+            : Array.from({ length: thread.count }, () => ({})),
         },
       }),
     ThreadPrimitive: {
@@ -74,6 +75,7 @@ function mountList(
   compensateScroll: (deltaPx: number) => void = () => {},
 ): void {
   thread.count = count
+  if (withContentWindow) thread.held ??= conversationIds(count)
   const viewportRef = { current: viewport }
   const list = createElement(VirtualizedThreadMessages, {
     viewportRef,
@@ -88,6 +90,11 @@ function mountList(
             HistoryContentWindowContext.Provider,
             {
               value: {
+                messages: conversationIds(count).map(id => ({
+                  id,
+                  role: 'assistant' as const,
+                  content: [],
+                })),
                 wanted: null,
                 publish: rows => {
                   published.push([...rows])
@@ -125,7 +132,7 @@ const spacerHeights = (): number[] =>
   ).map(el => Number.parseFloat(el.style.height))
 
 beforeEach(() => {
-  thread.stubs = new Set()
+  thread.held = null
   published = []
   viewport = document.createElement('div')
   document.body.append(viewport)
@@ -305,22 +312,59 @@ describe('VirtualizedThreadMessages', () => {
     expect(new Set(last).size).toBe(last.length)
   })
 
-  it('never mounts a row assistant-ui still holds as a stub', () => {
+  it('never mounts a row assistant-ui does not hold yet', () => {
     const count = 100
     // The runtime applies new messages a commit behind the thread, so a row
-    // can be in the window while assistant-ui still has its stub.
-    thread.stubs = new Set(Array.from({ length: count - MESSAGE_TAIL_KEEP }, (_, i) => i))
+    // can be in the window before assistant-ui holds it.
+    thread.held = conversationIds(count).slice(count - MESSAGE_TAIL_KEEP)
     mountList(count, true, true)
     scrollTo(0)
     expect(renderedIndices()).not.toContain(0)
-    // The stubbed rows still occupy their height, inside a spacer.
+    // The rows still occupy their height, inside a spacer.
     const spacerTotal = spacerHeights().reduce((sum, h) => sum + h, 0)
     expect(spacerTotal + renderedIndices().length * ROW_HEIGHT).toBe(count * ROW_HEIGHT)
-    // Content arrives (the mock state isn't reactive, so a scroll that moves
+    // The rows arrive (the mock state isn't reactive, so a scroll that moves
     // the window stands in for the store update's re-render): the row mounts.
-    thread.stubs = new Set()
+    thread.held = conversationIds(count)
     scrollTo(2 * ROW_HEIGHT)
     expect(renderedIndices()).toContain(0)
+  })
+
+  it('keeps a row its conversation index, and finds it in assistant-ui by id', () => {
+    const count = 100
+    // assistant-ui holds row 0, row 1 and the tail: 14 messages.
+    const ids = conversationIds(count)
+    thread.held = [ids[0]!, ids[1]!, ...ids.slice(count - MESSAGE_TAIL_KEEP)]
+    mountList(count, true, true)
+    scrollTo(0)
+    const heldAt = (rowIndex: number) =>
+      viewport
+        .querySelector(`[data-message-index="${rowIndex}"] [data-testid]`)
+        ?.getAttribute('data-testid')
+    expect(heldAt(0)).toBe('msg-0')
+    expect(heldAt(1)).toBe('msg-1')
+    // The last row of 100 is the last of the 14 assistant-ui holds.
+    expect(heldAt(count - 1)).toBe(`msg-${2 + MESSAGE_TAIL_KEEP - 1}`)
+    // Total height still covers the whole conversation.
+    const spacerTotal = spacerHeights().reduce((sum, h) => sum + h, 0)
+    expect(spacerTotal + renderedIndices().length * ROW_HEIGHT).toBe(count * ROW_HEIGHT)
+  })
+
+  it('gives the reply assistant-ui expects a row of its own after the conversation', () => {
+    const count = MESSAGE_TAIL_KEEP
+    thread.held = [...conversationIds(count), '__optimistic__abc']
+    mountList(count, true, true)
+    expect(renderedIndices()).toContain(count)
+    expect(
+      viewport.querySelector(`[data-message-index="${count}"] [data-testid]`)?.getAttribute('data-testid'),
+    ).toBe(`msg-${count}`)
+  })
+
+  it('does not show a message that left the conversation while assistant-ui still holds it', () => {
+    // A rewind shortens the conversation a commit before assistant-ui follows.
+    thread.held = conversationIds(MESSAGE_TAIL_KEEP)
+    mountList(MESSAGE_TAIL_KEEP - 2, true, true)
+    expect(renderedIndices()).toEqual(Array.from({ length: MESSAGE_TAIL_KEEP - 2 }, (_, i) => i))
   })
 
   it('spreads a re-measure loop over tasks instead of exceeding the nested-update limit', () => {
