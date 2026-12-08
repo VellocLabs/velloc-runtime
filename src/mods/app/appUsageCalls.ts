@@ -14,6 +14,7 @@ import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeP
 import { INSIGHT_BY, SEND_BY } from '../../models/usage/requestLogInsights'
 import type { RequestLogQuery, RequestLogQueryResult } from '../../models/usage/requestLogStore'
 import type { SettingsAppBinding } from './appProviderCalls'
+import type { SessionFacts } from '../../browser/storage/SqliteSessionMetaStore'
 
 /** The groupings with no path, project root or agent id in them. */
 export const USAGE_ROUTER_BY: readonly string[] = Object.freeze([...SEND_BY])
@@ -81,20 +82,17 @@ export async function runtimeAppUsage(
   query: RequestLogQuery,
   transport: BrowserBridgeTransport | undefined,
 ): Promise<RequestLogQueryResult | undefined> {
-  const { openRequestLog, readSessionTitles } = await import('../../models/usage/requestLogWriter')
+  const { openRequestLog, readSessionFacts } = await import('../../models/usage/requestLogWriter')
   const answer = await (await openRequestLog(transport))?.query(query)
   if (answer?.by !== 'session' || !transport) return answer
-  return withSessionTitles(answer, await readSessionTitles(answer.sessions.map(row => row.sessionId), transport))
+  return withSessionFacts(answer, await readSessionFacts(answer.sessions.map(row => row.sessionId), transport))
 }
 
-/** A `session` answer with each session's title filled from `titles`; a session missing from it keeps none. */
-export function withSessionTitles(answer: Extract<RequestLogQueryResult, { by: 'session' }>, titles: ReadonlyMap<string, string>): RequestLogQueryResult {
+/** A `session` answer with each session's title, project and type filled from `facts`; a field missing there stays absent. */
+export function withSessionFacts(answer: Extract<RequestLogQueryResult, { by: 'session' }>, facts: ReadonlyMap<string, SessionFacts>): RequestLogQueryResult {
   return {
     ...answer,
-    sessions: answer.sessions.map(row => {
-      const title = titles.get(row.sessionId)
-      return title !== undefined ? { ...row, title } : row
-    }),
+    sessions: answer.sessions.map(row => ({ ...row, ...facts.get(row.sessionId) })),
   }
 }
 

@@ -26,7 +26,7 @@
 import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
 import { createBridgeRoute } from '../../browser/bridge/browserBridgeProtocol'
 import type { RuntimeConfig } from '../../runtime/interfaces/RuntimeConfig'
-import { SqliteSessionMetaStore } from '../../browser/storage/SqliteSessionMetaStore'
+import { SqliteSessionMetaStore, type SessionFacts } from '../../browser/storage/SqliteSessionMetaStore'
 import { getSessionMetaDbPath, projectsHome, userDataRoot } from '../../utils/conversationStoragePaths'
 import { traceLine } from '../../utils/debugLog'
 import { resolveHomeDirViaBridge } from '../../utils/resolveHomeDirViaBridge'
@@ -234,15 +234,23 @@ async function projectStep(opened: RequestLogStore, transport: BrowserBridgeTran
   }
 }
 
-/** The titles of `sessionIds` from the session metadata beside the transcripts,
- *  keyed by session id; a session with no title, or unknown, is left out.
+/** The title, project root and type of `sessionIds` from the session metadata
+ *  beside the transcripts, keyed by session id, the project as the log keys
+ *  it (`projectKeyOf`); an unknown session is left out.
  *  Empty while the log has not been opened or the metadata cannot be read. */
-export async function readSessionTitles(sessionIds: readonly string[], transport: BrowserBridgeTransport): Promise<Map<string, string>> {
+export async function readSessionFacts(sessionIds: readonly string[], transport: BrowserBridgeTransport): Promise<Map<string, SessionFacts>> {
   if (!storeHome || sessionIds.length === 0) return new Map()
   try {
-    return await new SqliteSessionMetaStore({ transport, dbPath: getSessionMetaDbPath(projectsHome(storeHome)) }).readTitles(sessionIds)
+    const facts = await new SqliteSessionMetaStore({ transport, dbPath: getSessionMetaDbPath(projectsHome(storeHome)) }).readSessionFacts(sessionIds)
+    // The project as the log keys it, so a row matches `by: 'project'` and the `project` filter.
+    for (const [sessionId, fact] of facts) {
+      const key = fact.project !== undefined ? projectKeyOf(fact.project) : undefined
+      const { project: _root, ...rest } = fact
+      facts.set(sessionId, key ? { ...rest, project: key } : rest)
+    }
+    return facts
   } catch (error) {
-    warn('the session titles were not read', error)
+    warn('the session facts were not read', error)
     return new Map()
   }
 }

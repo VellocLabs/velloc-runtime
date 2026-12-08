@@ -65,8 +65,9 @@ export type InsightTotal = TokenSums &
   FileSums & { filesRead: number; filesChanged: number; filesCreated: number; filesReadBeforeChange: number }
 /** `project` absent: requests or files of no known project. */
 export type InsightProject = TokenSums & FileSums & { project?: string }
-/** `title`: the session's title, filled by the caller from the session metadata; absent when it has none. */
-export type InsightSession = TokenSums & { sessionId: string; title?: string }
+/** `title`, `project` (the project root) and `type` (the template type: `chat`, `code`, `agent`, ...)
+ *  are filled by the caller from the session metadata; each is absent when the session has none. */
+export type InsightSession = TokenSums & { sessionId: string; title?: string; project?: string; type?: string }
 export type InsightPurpose = TokenSums & { purpose?: string; source?: string; subAgent: boolean }
 export type InsightFileBucket = FileSums & { start: number }
 /** `repo` absent: `path` is absolute, outside any repository. `partialReads`: reads given an offset or a limit.

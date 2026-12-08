@@ -2,10 +2,12 @@ import { DatabaseSync } from 'node:sqlite'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { SqliteSessionMetaStore } from '../browser/storage/SqliteSessionMetaStore'
+import { SESSION_META_FILE_SCHEMA_VERSION } from '../sessions/sessionRecords'
+import type { SessionMetaFile } from '../sessions/sessionStore'
 import { normalizeProjectPath } from '../utils/workspaceState'
 import { getSessionMetaDbPath, projectsHome } from '../utils/conversationStoragePaths'
 import { RequestLogStore, requestLogCallerOf, type RequestLogRow } from '../models/usage/requestLogStore'
-import { attachRequestLogBridge, recordRequest, requestLogIdle, requestLogPath, resetRequestLog } from '../models/usage/requestLogWriter'
+import { attachRequestLogBridge, readSessionFacts, recordRequest, requestLogIdle, requestLogPath, resetRequestLog } from '../models/usage/requestLogWriter'
 import { projectKeyOf, registerSessionProject, registerSessionProjectWhile, sessionProjectOf } from '../models/usage/sessionProjects'
 
 type SqlValue = null | number | string
@@ -188,6 +190,24 @@ describe("a session's project in the usage log", () => {
     ])
     const marked = bridge.dbOf(LOG, false)!.prepare("SELECT value FROM log_meta WHERE key = 'project_backfill'").all()
     expect(marked).toHaveLength(1)
+  })
+
+  it("answers a session's project in the form the log keys it, and none for a session without one", async () => {
+    const bridge = makeBridge()
+    const store = new SqliteSessionMetaStore({ transport: bridge.transport, dbPath: META })
+    const file = (sessionId: string, metadata: SessionMetaFile['metadata']): SessionMetaFile => ({ schemaVersion: SESSION_META_FILE_SCHEMA_VERSION, sessionId, updatedAt: 1, metadata })
+    await store.upsertMeta('a', file('a', { projectRoot: 'd:/ws/app/', templateType: 'code' }))
+    await store.upsertMeta('b', file('b', {}))
+    expect((await readSessionFacts(['a'], bridge.transport)).size).toBe(0)
+    attachRequestLogBridge(bridge.transport)
+    recordRequest(send('a'))
+    await requestLogIdle()
+    const facts = await readSessionFacts(['a', 'b', 'missing'], bridge.transport)
+    expect([...facts]).toEqual([
+      ['a', { project: projectKeyOf('d:/ws/app/'), type: 'code' }],
+      ['b', {}],
+    ])
+    expect(projectKeyOf('d:/ws/app/')).not.toBe('d:/ws/app/')
   })
 
   it('leaves earlier rows unfilled, and writes new ones, when there is no session metadata file', async () => {

@@ -4,7 +4,7 @@ import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProt
 import { HOUR_MS } from '../models/usage/requestLogSchema'
 import { FILE_ROWS_MAX, PROJECT_ROWS_MAX, PURPOSE_ROWS_MAX, SESSION_ROWS_MAX } from '../models/usage/requestLogInsights'
 import { RequestLogQueryError, RequestLogStore, type FileOpRow, type RequestLogRow } from '../models/usage/requestLogStore'
-import { readUsageQuery, refuseUsageCall, serveUsageCall, usageGrantOf, USAGE_ALL_BY, withSessionTitles } from '../mods/app/appUsageCalls'
+import { readUsageQuery, refuseUsageCall, serveUsageCall, usageGrantOf, USAGE_ALL_BY, withSessionFacts } from '../mods/app/appUsageCalls'
 
 type SqlValue = null | number | string
 
@@ -176,14 +176,22 @@ describe('usage log insights', () => {
     expect(answer.by === 'session' && [answer.sessions.length, answer.truncated]).toEqual([SESSION_ROWS_MAX, true])
   })
 
-  it('fills each listed session its title, leaving one without a title bare', () => {
+  it('fills each listed session its title, project and type, leaving what is unknown absent', () => {
     const zero = { requests: 1, failures: 0, inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
-    const filled = withSessionTitles({ by: 'session', sessions: [{ sessionId: 'a', ...zero }, { sessionId: 'b', ...zero }], truncated: false }, new Map([['a', 'Fix the login page']]))
-    expect(filled.by === 'session' && filled.sessions.map(row => [row.sessionId, row.title])).toEqual([
-      ['a', 'Fix the login page'],
-      ['b', undefined],
+    const filled = withSessionFacts(
+      { by: 'session', sessions: [{ sessionId: 'a', ...zero }, { sessionId: 'b', ...zero }, { sessionId: 'c', ...zero }], truncated: false },
+      new Map([
+        ['a', { title: 'Fix the login page', project: 'D:/ws', type: 'code' }],
+        ['b', { type: 'chat' }],
+      ]),
+    )
+    expect(filled.by === 'session' && filled.sessions.map(row => [row.sessionId, row.title, row.project, row.type])).toEqual([
+      ['a', 'Fix the login page', 'D:/ws', 'code'],
+      ['b', undefined, undefined, 'chat'],
+      ['c', undefined, undefined, undefined],
     ])
-    expect(filled.by === 'session' && 'title' in filled.sessions[1]!).toBe(false)
+    expect(filled.by === 'session' && ['title', 'project', 'type'].some(key => key in filled.sessions[2]!)).toBe(false)
+    expect(filled.by === 'session' && filled.sessions[0]!.inputTokens).toBe(1)
   })
 
   it('buckets file work by hour, and by day in the asked time zone', async () => {

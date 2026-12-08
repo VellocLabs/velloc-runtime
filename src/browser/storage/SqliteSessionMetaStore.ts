@@ -318,6 +318,9 @@ type MetaWriteJob = {
   promise: Promise<void>
 }
 
+/** What `readSessionFacts` answers for one session. */
+export type SessionFacts = { title?: string; project?: string; type?: string }
+
 /** A session's stored meta plus its routing dir (the `project_dir` column,
  *  which the reconstructed `SessionMetaFile` does not carry). */
 export type StoredSessionMeta = {
@@ -531,28 +534,41 @@ export class SqliteSessionMetaStore {
     }
   }
 
+  /** The title, project root and type of each of `sessionIds`, in one read.
+   *  `title`: the person's title, else the generated one. `type`: the stored
+   *  template type (`chat`, `code`, `agent`, ...). A field the session has no
+   *  value for is absent; an unknown id is left out. Reads only. */
+  async readSessionFacts(sessionIds: readonly string[]): Promise<Map<string, SessionFacts>> {
+    const facts = new Map<string, SessionFacts>()
+    if (sessionIds.length === 0) return facts
+    await this.ensureSchema()
+    const rows = await this.query(
+      `SELECT session_id, custom_title, ai_title, project_root, template_type FROM session_meta WHERE session_id IN (${sessionIds.map(() => '?').join(', ')})`,
+      [...sessionIds],
+    )
+    const filled = (value: SqlValue | undefined): string | undefined => {
+      const text = readText(value)
+      return text !== undefined && text.trim() !== '' ? text : undefined
+    }
+    for (const row of rows) {
+      const sessionId = readText(row[0])
+      if (!sessionId) continue
+      const title = filled(row[1]) ?? filled(row[2])
+      const project = filled(row[3])
+      const type = filled(row[4])
+      facts.set(sessionId, {
+        ...(title !== undefined ? { title } : {}),
+        ...(project !== undefined ? { project } : {}),
+        ...(type !== undefined ? { type } : {}),
+      })
+    }
+    return facts
+  }
+
   /** Every session's meta in one query — the sidebar's whole read. Sub-agent
    *  rows are filtered out (they live in the DB but never list). Each entry
    *  carries its stored routing dir (`project_dir`) so the router can restore a
    *  projectRoot-less session's folder without a per-folder scan. */
-  /** The title of each of `sessionIds` that has one, in one read: the person's
-   *  title, else the generated one. Unknown ids and untitled sessions are left out. */
-  async readTitles(sessionIds: readonly string[]): Promise<Map<string, string>> {
-    const titles = new Map<string, string>()
-    if (sessionIds.length === 0) return titles
-    await this.ensureSchema()
-    const rows = await this.query(
-      `SELECT session_id, custom_title, ai_title FROM session_meta WHERE session_id IN (${sessionIds.map(() => '?').join(', ')})`,
-      [...sessionIds],
-    )
-    for (const row of rows) {
-      const sessionId = readText(row[0])
-      const title = [readText(row[1]), readText(row[2])].find(text => text !== undefined && text.trim() !== '')
-      if (sessionId && title !== undefined) titles.set(sessionId, title)
-    }
-    return titles
-  }
-
   async listAll(): Promise<Array<{ sessionId: string } & StoredSessionMeta>> {
     await this.ensureSchema()
     const rows = await this.query(SELECT_ALL_SQL, [])
