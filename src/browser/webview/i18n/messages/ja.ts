@@ -1486,6 +1486,7 @@ export const ja: Messages = {
   'backgroundTasks.commandLabel': 'コマンド',
   'backgroundTasks.promptLabel': 'プロンプト',
   'backgroundTasks.taskLabel': 'タスク',
+  'backgroundTasks.summaryLabel': '概要',
   'backgroundTasks.modelLabel': 'モデル：',
   'backgroundTasks.effortLabel': '思考レベル：',
   'backgroundTasks.routedModel': '{router} → {member}',

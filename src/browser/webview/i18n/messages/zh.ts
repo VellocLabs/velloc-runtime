@@ -1478,6 +1478,7 @@ export const zh: Messages = {
   'backgroundTasks.commandLabel': '命令',
   'backgroundTasks.promptLabel': '提示词',
   'backgroundTasks.taskLabel': '任务',
+  'backgroundTasks.summaryLabel': '摘要',
   'backgroundTasks.modelLabel': '模型：',
   'backgroundTasks.effortLabel': '思考强度：',
   'backgroundTasks.routedModel': '{router} → {member}',

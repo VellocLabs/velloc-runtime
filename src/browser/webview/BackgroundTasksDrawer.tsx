@@ -574,6 +574,9 @@ export function BackgroundTasksDrawer({
   // `lastActivityAt` advance, and once more when it settles (the result is readable only
   // after the finish is recorded). Keyed by session id.
   const detailSessionId = view.kind === 'detail' ? view.sessionId : null
+  // Agent-like tasks show task and summary as collapsed rows; a shell command
+  // and a fast-call prompt stay open.
+  const collapsible = info?.type !== 'local_bash' && info?.type !== 'local_fast'
   const detailStatus = detailRow?.status
   const detailActivityAt = detailRow?.lastActivityAt
   const prevDetailStatusRef = useRef<{
@@ -748,6 +751,8 @@ export function BackgroundTasksDrawer({
               info.jsParams ||
               info.type === 'local_js')) ? (
               <div
+                // Keyed by task so each detail opens with its rows collapsed.
+                key={detailSessionId ?? undefined}
                 data-testid="background-tasks-detail-info"
                 // A flat list of header+content blocks that all flow at their
                 // natural height. The single scroll container is the outer
@@ -808,7 +813,17 @@ export function BackgroundTasksDrawer({
                     </pre>
                   </TranscriptDisclosure>
                 ) : null}
-                {info.task ? (
+                {info.task && collapsible ? (
+                  // An agent's task prompt; collapsed by default like the system prompt.
+                  <TranscriptDisclosure
+                    testId="background-tasks-detail-task"
+                    label={<span className="font-semibold">{t('backgroundTasks.taskLabel')}</span>}
+                  >
+                    <p className="whitespace-pre-wrap break-words text-muted-foreground">
+                      {info.task}
+                    </p>
+                  </TranscriptDisclosure>
+                ) : info.task ? (
                   <div>
                     <p className="mb-0.5 font-semibold">
                       {info.type === 'local_bash'
@@ -876,9 +891,18 @@ export function BackgroundTasksDrawer({
                       {detailOutputText}
                     </pre>
                   </div>
+                ) : info.summary && collapsible ? (
+                  <TranscriptDisclosure
+                    testId="background-tasks-detail-summary"
+                    label={<span className="font-semibold">{t('backgroundTasks.summaryLabel')}</span>}
+                  >
+                    <p className="whitespace-pre-wrap break-words text-foreground/90">
+                      {detailSummary}
+                    </p>
+                  </TranscriptDisclosure>
                 ) : info.summary ? (
                   <div>
-                    <p className="mb-0.5 font-semibold">Summary</p>
+                    <p className="mb-0.5 font-semibold">{t('backgroundTasks.summaryLabel')}</p>
                     <p className="whitespace-pre-wrap break-words text-foreground/90">
                       {detailSummary}
                     </p>

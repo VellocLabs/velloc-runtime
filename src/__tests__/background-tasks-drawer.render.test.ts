@@ -1066,13 +1066,49 @@ describe('BackgroundTasksDrawer side-task kinds', () => {
         document.querySelector('[data-testid="background-tasks-detail-info"]'),
       ).not.toBeNull(),
     )
+    // Task and summary are collapsed until their headers are opened.
+    const infoText = () =>
+      document.querySelector('[data-testid="background-tasks-detail-info"]')!.textContent ?? ''
+    expect(infoText()).not.toContain('extract memories from this session')
+    expect(infoText()).not.toContain('extracted 2 memories')
+    for (const id of ['background-tasks-detail-task', 'background-tasks-detail-summary']) {
+      const block = document.querySelector(`[data-testid="${id}"]`)!
+      expect(block.getAttribute('data-open')).toBe('false')
+      fireEvent.click(block.querySelector('button')!)
+      expect(block.getAttribute('data-open')).toBe('true')
+    }
+    expect(infoText()).toContain('extracted 2 memories')
     const text = document.body.textContent ?? ''
     expect(text).toContain('Task')
+    expect(text).toContain('Summary')
     expect(text).toContain('extract memories from this session')
     expect(text).toContain('claude-sonnet-4-6')
     expect(text).toContain('extracted 2 memories')
     // The entry's tool call shows as one collapsed summary row.
     expect(text).toContain('Used 1 tool')
+  })
+
+  it("a running shell's summary output stays open, not behind a toggle", async () => {
+    const detail: NexusTaskDetail = {
+      entries: [],
+      info: { type: 'local_bash', task: 'npm run dev', summary: 'listening on 5173' },
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({
+          rows: [runningRow()],
+          focusSessionId: 'b-run',
+          loadTranscript: async () => detail,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(document.body.textContent).toContain('listening on 5173'),
+    )
+    expect(document.body.textContent).toContain('npm run dev')
+    expect(document.querySelector('[data-testid="background-tasks-detail-summary"]')).toBeNull()
+    expect(document.querySelector('[data-testid="background-tasks-detail-task"]')).toBeNull()
   })
 
   it("a finished SuperEdit (local_js) detail shows the 3 parts in order: params, result, JS source", async () => {
@@ -1968,7 +2004,8 @@ describe('BackgroundTasksDrawer — code-review task rows', () => {
   const openWith = async (row: NexusTaskSummaryRow, summary: string) => {
     const loadTranscript = vi.fn(async (): Promise<NexusTaskDetail> => ({ entries: [], info: { type: 'local_fork', summary } }))
     render(createElement(BackgroundTasksDrawer, drawerProps({ rows: [row], focusSessionId: row.sessionId, loadTranscript })))
-    await waitFor(() => expect(document.querySelector('[data-testid="background-tasks-detail-info"]')).not.toBeNull())
+    await waitFor(() => expect(document.querySelector('[data-testid="background-tasks-detail-summary"]')).not.toBeNull())
+    fireEvent.click(document.querySelector('[data-testid="background-tasks-detail-summary"] button')!)
     return document.querySelector('[data-testid="background-tasks-detail-info"]')!.textContent ?? ''
   }
 

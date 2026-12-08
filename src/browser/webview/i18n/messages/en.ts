@@ -1534,6 +1534,7 @@ export const en = {
   'backgroundTasks.commandLabel': 'Command',
   'backgroundTasks.promptLabel': 'Prompt',
   'backgroundTasks.taskLabel': 'Task',
+  'backgroundTasks.summaryLabel': 'Summary',
   'backgroundTasks.modelLabel': 'Model:',
   'backgroundTasks.effortLabel': 'Effort:',
   'backgroundTasks.routedModel': '{router} → {member}',

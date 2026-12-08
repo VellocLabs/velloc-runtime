@@ -1497,6 +1497,7 @@ export const de: Messages = {
   'backgroundTasks.commandLabel': 'Befehl',
   'backgroundTasks.promptLabel': 'Prompt',
   'backgroundTasks.taskLabel': 'Aufgabe',
+  'backgroundTasks.summaryLabel': 'Zusammenfassung',
   'backgroundTasks.modelLabel': 'Modell:',
   'backgroundTasks.effortLabel': 'Denkaufwand:',
   'backgroundTasks.routedModel': '{router} → {member}',

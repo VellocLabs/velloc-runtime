@@ -1482,6 +1482,7 @@ export const ko: Messages = {
   'backgroundTasks.commandLabel': '명령',
   'backgroundTasks.promptLabel': '프롬프트',
   'backgroundTasks.taskLabel': '작업',
+  'backgroundTasks.summaryLabel': '요약',
   'backgroundTasks.modelLabel': '모델:',
   'backgroundTasks.effortLabel': '사고 수준:',
   'backgroundTasks.routedModel': '{router} → {member}',
