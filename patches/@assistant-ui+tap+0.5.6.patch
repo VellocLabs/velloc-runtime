@@ -1,22 +1,200 @@
+diff --git a/node_modules/@assistant-ui/tap/dist/core/helpers/root.js b/node_modules/@assistant-ui/tap/dist/core/helpers/root.js
+index a5624b8..589b2f0 100644
+--- a/node_modules/@assistant-ui/tap/dist/core/helpers/root.js
++++ b/node_modules/@assistant-ui/tap/dist/core/helpers/root.js
+@@ -10,7 +10,7 @@ export const createResourceFiberRoot = (dispatchUpdate) => {
+ export const commitRoot = (root) => {
+     for (const cell of root.dirtyCells) {
+         cell.dirty = false;
+-        cell.queue.clear();
++        cell.queue = null;
+         cell.current = cell.workInProgress;
+     }
+     root.committedVersion = root.version;
+@@ -23,7 +23,7 @@ export const setRootVersion = (root, version) => {
+     if (rollback) {
+         for (const cell of root.dirtyCells) {
+             cell.dirty = false;
+-            cell.queue.clear();
++            cell.queue = null;
+             cell.workInProgress = cell.current;
+         }
+         root.dirtyCells.length = 0;
+diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-const.js b/node_modules/@assistant-ui/tap/dist/hooks/tap-const.js
+index 28c3306..89ed913 100644
+--- a/node_modules/@assistant-ui/tap/dist/hooks/tap-const.js
++++ b/node_modules/@assistant-ui/tap/dist/hooks/tap-const.js
+@@ -1,6 +1,6 @@
+-import { tapState } from "./tap-state.js";
++import { tapStateValue } from "./tap-state.js";
+ export function tapConst(getValue, _deps) {
+-    const [state] = tapState(getValue);
++    const state = tapStateValue(getValue);
+     return state;
+ }
+ //# sourceMappingURL=tap-const.js.map
+\ No newline at end of file
 diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-effect-event.js b/node_modules/@assistant-ui/tap/dist/hooks/tap-effect-event.js
+index dcbf614..74851b0 100644
 --- a/node_modules/@assistant-ui/tap/dist/hooks/tap-effect-event.js
 +++ b/node_modules/@assistant-ui/tap/dist/hooks/tap-effect-event.js
-@@ -35,1 +35,1 @@
+@@ -32,6 +32,6 @@ export function tapEffectEvent(callback) {
+             return callbackRef.current(...args);
+         }), [fiber]);
+     }
 -    return callbackRef.current;
 +    return tapCallback((...args) => callbackRef.current(...args), [callbackRef]);
-diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-effect-event.ts b/node_modules/@assistant-ui/tap/src/hooks/tap-effect-event.ts
---- a/node_modules/@assistant-ui/tap/src/hooks/tap-effect-event.ts
-+++ b/node_modules/@assistant-ui/tap/src/hooks/tap-effect-event.ts
-@@ -44,1 +44,4 @@
--  return callbackRef.current;
-+  return tapCallback(
-+    ((...args: Parameters<T>) => callbackRef.current(...args)) as T,
-+    [callbackRef],
-+  );
+ }
+ //# sourceMappingURL=tap-effect-event.js.map
+\ No newline at end of file
+diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-memo.js b/node_modules/@assistant-ui/tap/dist/hooks/tap-memo.js
+index bc93aae..49a1211 100644
+--- a/node_modules/@assistant-ui/tap/dist/hooks/tap-memo.js
++++ b/node_modules/@assistant-ui/tap/dist/hooks/tap-memo.js
+@@ -1,13 +1,13 @@
+ import { isDevelopment } from "../core/helpers/env.js";
+ import { getCurrentResourceFiber } from "../core/helpers/execution-context.js";
+-import { tapReducerWithDerivedState } from "./tap-reducer.js";
++import { tapValueCell } from "./tap-reducer.js";
+ import { depsShallowEqual } from "./utils/depsShallowEqual.js";
+ const memoReducer = () => {
+     throw new Error("Memo reducer should not be called");
+ };
+ export const tapMemo = (fn, deps) => {
+     const fiber = getCurrentResourceFiber();
+-    const [state] = tapReducerWithDerivedState(memoReducer, (state) => {
++    const state = tapValueCell(memoReducer, (state) => {
+         if (state && depsShallowEqual(state.deps, deps))
+             return state;
+         const value = fn();
+diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-reducer.js b/node_modules/@assistant-ui/tap/dist/hooks/tap-reducer.js
+index a69ac6b..f0a2539 100644
+--- a/node_modules/@assistant-ui/tap/dist/hooks/tap-reducer.js
++++ b/node_modules/@assistant-ui/tap/dist/hooks/tap-reducer.js
+@@ -19,7 +19,28 @@ const dispatchOnFiber = (fiber, callback) => {
+         return false;
+     });
+ };
+-function tapReducerImpl(reducer, getDerivedState, initialArg, initFn) {
++// A cell's update queue exists only while it holds updates, and a cell read
++// only through its value (memo, ref, const) has no dispatch.
++const createDispatch = (fiber, cell, reducer) => (action) => {
++    const entry = {
++        action,
++        hasEagerState: false,
++        eagerState: undefined,
++    };
++    dispatchOnFiber(fiber, () => {
++        if (fiber.root.dirtyCells.length === 0 && !entry.hasEagerState) {
++            entry.eagerState = reducer(cell.workInProgress, action);
++            entry.hasEagerState = true;
++            if (Object.is(cell.current, entry.eagerState))
++                return null;
++        }
++        return () => {
++            markCellDirty(fiber, cell);
++            (cell.queue ??= new Set()).add(entry);
++        };
++    });
++};
++function tapReducerImpl(reducer, getDerivedState, initialArg, initFn, withDispatch = true) {
+     const cell = tapHook("reducer", () => {
+         const fiber = getCurrentResourceFiber();
+         // First render: compute initial state
+@@ -27,48 +48,35 @@ function tapReducerImpl(reducer, getDerivedState, initialArg, initFn) {
+         if (isDevelopment && fiber.devStrictMode && initFn) {
+             void initFn(initialArg);
+         }
+-        return {
++        const created = {
+             type: "reducer",
+-            queue: new Set(),
++            queue: null,
+             dirty: false,
+             workInProgress: initialState,
+             current: initialState,
+             reducer,
+-            dispatch: (action) => {
+-                const entry = {
+-                    action,
+-                    hasEagerState: false,
+-                    eagerState: undefined,
+-                };
+-                dispatchOnFiber(fiber, () => {
+-                    if (fiber.root.dirtyCells.length === 0 && !entry.hasEagerState) {
+-                        entry.eagerState = reducer(cell.workInProgress, action);
+-                        entry.hasEagerState = true;
+-                        if (Object.is(cell.current, entry.eagerState))
+-                            return null;
+-                    }
+-                    return () => {
+-                        markCellDirty(fiber, cell);
+-                        cell.queue.add(entry);
+-                    };
+-                });
+-            },
++            dispatch: null,
+         };
++        if (withDispatch)
++            created.dispatch = createDispatch(fiber, created, reducer);
++        return created;
+     });
+     const fiber = getCurrentResourceFiber();
+     const sameReducer = reducer === cell.reducer;
+     cell.reducer = reducer;
+-    for (const item of cell.queue) {
+-        if (!item.hasEagerState || !sameReducer) {
+-            item.eagerState = reducer(cell.workInProgress, item.action);
+-            item.hasEagerState = true;
+-        }
+-        if (isDevelopment && fiber.devStrictMode) {
+-            void reducer(cell.workInProgress, item.action);
++    if (cell.queue !== null) {
++        for (const item of cell.queue) {
++            if (!item.hasEagerState || !sameReducer) {
++                item.eagerState = reducer(cell.workInProgress, item.action);
++                item.hasEagerState = true;
++            }
++            if (isDevelopment && fiber.devStrictMode) {
++                void reducer(cell.workInProgress, item.action);
++            }
++            cell.workInProgress = item.eagerState;
+         }
+-        cell.workInProgress = item.eagerState;
++        cell.queue = null;
+     }
+-    cell.queue.clear();
+     if (getDerivedState) {
+         const derived = getDerivedState(cell.workInProgress);
+         if (!Object.is(derived, cell.workInProgress)) {
+@@ -84,4 +92,8 @@ export function tapReducer(reducer, initialArg, init) {
+ export function tapReducerWithDerivedState(reducer, getDerivedState, initialArg, init) {
+     return tapReducerImpl(reducer, getDerivedState, initialArg, init);
+ }
++/** A cell read only through its value: no dispatch, no update queue. */
++export function tapValueCell(reducer, getDerivedState, initialArg, init) {
++    return tapReducerImpl(reducer, getDerivedState, initialArg, init, false)[0];
++}
+ //# sourceMappingURL=tap-reducer.js.map
+\ No newline at end of file
+diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-ref.js b/node_modules/@assistant-ui/tap/dist/hooks/tap-ref.js
+index 473b274..7c74730 100644
+--- a/node_modules/@assistant-ui/tap/dist/hooks/tap-ref.js
++++ b/node_modules/@assistant-ui/tap/dist/hooks/tap-ref.js
+@@ -1,6 +1,6 @@
+-import { tapState } from "./tap-state.js";
++import { tapStateValue } from "./tap-state.js";
+ export function tapRef(initialValue) {
+-    const [state] = tapState(() => ({
++    const state = tapStateValue(() => ({
+         current: initialValue,
+     }));
+     return state;
 diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js b/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js
+index 39ca5fa..5618ebb 100644
 --- a/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js
 +++ b/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js
-@@ -5,6 +5,39 @@
+@@ -5,6 +5,39 @@ import { createResourceFiber, unmountResourceFiber, renderResourceFiber, commitR
  import { tapConst } from "./tap-const.js";
  import { tapRef } from "./tap-ref.js";
  import { getCurrentResourceFiber } from "../core/helpers/execution-context.js";
@@ -56,7 +234,7 @@ diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js b/node_m
  export function tapResources(getElements, getElementsDeps) {
      const versionRef = tapRef(0);
      const version = versionRef.current;
-@@ -37,25 +70,43 @@
+@@ -37,25 +70,43 @@ export function tapResources(getElements, getElementsDeps) {
              seenKeys.add(elementKey);
              let state = fibers.get(elementKey);
              if (!state) {
@@ -108,7 +286,7 @@ diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js b/node_m
              }
          }
          // Clean up removed fibers (only if there might be stale ones)
-@@ -89,10 +140,13 @@
+@@ -89,10 +140,13 @@ export function tapResources(getElements, getElementsDeps) {
              else if (Array.isArray(state.next)) {
                  unmountResourceFiber(state.fiber);
                  state.fiber = state.next[0];
@@ -124,10 +302,286 @@ diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-resources.js b/node_m
              }
          }
      }, [res]);
+diff --git a/node_modules/@assistant-ui/tap/dist/hooks/tap-state.js b/node_modules/@assistant-ui/tap/dist/hooks/tap-state.js
+index 82aeaae..a1d8525 100644
+--- a/node_modules/@assistant-ui/tap/dist/hooks/tap-state.js
++++ b/node_modules/@assistant-ui/tap/dist/hooks/tap-state.js
+@@ -1,8 +1,12 @@
+-import { tapReducer } from "./tap-reducer.js";
++import { tapReducer, tapValueCell } from "./tap-reducer.js";
+ const stateReducer = (state, action) => typeof action === "function"
+     ? action(state)
+     : action;
+ const stateInit = (initial) => typeof initial === "function" ? initial() : initial;
++/** `tapState`'s value without its setter: the cell has no dispatch. */
++export function tapStateValue(initial) {
++    return tapValueCell(stateReducer, undefined, initial, stateInit);
++}
+ export function tapState(initial) {
+     return tapReducer(stateReducer, initial, stateInit);
+ }
+diff --git a/node_modules/@assistant-ui/tap/src/core/helpers/root.ts b/node_modules/@assistant-ui/tap/src/core/helpers/root.ts
+index 83dcf78..65fb37c 100644
+--- a/node_modules/@assistant-ui/tap/src/core/helpers/root.ts
++++ b/node_modules/@assistant-ui/tap/src/core/helpers/root.ts
+@@ -15,7 +15,7 @@ export const createResourceFiberRoot = (
+ export const commitRoot = (root: ResourceFiberRoot): void => {
+   for (const cell of root.dirtyCells) {
+     cell.dirty = false;
+-    cell.queue.clear();
++    cell.queue = null;
+     cell.current = cell.workInProgress;
+   }
+   root.committedVersion = root.version;
+@@ -32,7 +32,7 @@ export const setRootVersion = (
+   if (rollback) {
+     for (const cell of root.dirtyCells) {
+       cell.dirty = false;
+-      cell.queue.clear();
++      cell.queue = null;
+       cell.workInProgress = cell.current;
+     }
+     root.dirtyCells.length = 0;
+diff --git a/node_modules/@assistant-ui/tap/src/core/types.ts b/node_modules/@assistant-ui/tap/src/core/types.ts
+index e2faa5b..88dcd4c 100644
+--- a/node_modules/@assistant-ui/tap/src/core/types.ts
++++ b/node_modules/@assistant-ui/tap/src/core/types.ts
+@@ -26,9 +26,9 @@ export interface ReducerQueueEntry {
+ export type Cell =
+   | {
+       readonly type: "reducer";
+-      readonly dispatch: (action: any) => void;
++      dispatch: ((action: any) => void) | null;
+ 
+-      readonly queue: Set<ReducerQueueEntry>;
++      queue: Set<ReducerQueueEntry> | null;
+       dirty: boolean;
+       workInProgress: any;
+       current: any;
+diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-const.ts b/node_modules/@assistant-ui/tap/src/hooks/tap-const.ts
+index 270897e..1a94830 100644
+--- a/node_modules/@assistant-ui/tap/src/hooks/tap-const.ts
++++ b/node_modules/@assistant-ui/tap/src/hooks/tap-const.ts
+@@ -1,6 +1,6 @@
+-import { tapState } from "./tap-state";
++import { tapStateValue } from "./tap-state";
+ 
+ export function tapConst<T>(getValue: () => T, _deps: readonly never[]): T {
+-  const [state] = tapState(getValue);
++  const state = tapStateValue(getValue);
+   return state;
+ }
+diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-effect-event.ts b/node_modules/@assistant-ui/tap/src/hooks/tap-effect-event.ts
+index 5029a4a..b2a36cf 100644
+--- a/node_modules/@assistant-ui/tap/src/hooks/tap-effect-event.ts
++++ b/node_modules/@assistant-ui/tap/src/hooks/tap-effect-event.ts
+@@ -41,5 +41,8 @@ export function tapEffectEvent<T extends (...args: any[]) => any>(
+     );
+   }
+ 
+-  return callbackRef.current;
++  return tapCallback(
++    ((...args: Parameters<T>) => callbackRef.current(...args)) as T,
++    [callbackRef],
++  );
+ }
+diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-memo.ts b/node_modules/@assistant-ui/tap/src/hooks/tap-memo.ts
+index 0482a25..2f6cc41 100644
+--- a/node_modules/@assistant-ui/tap/src/hooks/tap-memo.ts
++++ b/node_modules/@assistant-ui/tap/src/hooks/tap-memo.ts
+@@ -1,6 +1,6 @@
+ import { isDevelopment } from "../core/helpers/env";
+ import { getCurrentResourceFiber } from "../core/helpers/execution-context";
+-import { tapReducerWithDerivedState } from "./tap-reducer";
++import { tapValueCell } from "./tap-reducer";
+ import { depsShallowEqual } from "./utils/depsShallowEqual";
+ 
+ const memoReducer = () => {
+@@ -11,7 +11,7 @@ type MemoState<T> = { value: T; deps: readonly unknown[] };
+ 
+ export const tapMemo = <T>(fn: () => T, deps: readonly unknown[]): T => {
+   const fiber = getCurrentResourceFiber();
+-  const [state] = tapReducerWithDerivedState(
++  const state = tapValueCell(
+     memoReducer,
+     (state: MemoState<T> | null): MemoState<T> => {
+       if (state && depsShallowEqual(state.deps, deps)) return state;
+diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-reducer.ts b/node_modules/@assistant-ui/tap/src/hooks/tap-reducer.ts
+index 34d1f4f..f17cd2a 100644
+--- a/node_modules/@assistant-ui/tap/src/hooks/tap-reducer.ts
++++ b/node_modules/@assistant-ui/tap/src/hooks/tap-reducer.ts
+@@ -1,6 +1,6 @@
+ import { isDevelopment } from "../core/helpers/env";
+ import { getCurrentResourceFiber } from "../core/helpers/execution-context";
+-import { ReducerQueueEntry, ResourceFiber } from "../core/types";
++import { Cell, ReducerQueueEntry, ResourceFiber } from "../core/types";
+ import { markCellDirty } from "../core/helpers/root";
+ import { tapHook } from "./utils/tapHook";
+ 
+@@ -28,11 +28,44 @@ const dispatchOnFiber = (
+   });
+ };
+ 
++type ReducerCell = Extract<Cell, { type: "reducer" }>;
++
++// A cell's update queue exists only while it holds updates, and a cell read
++// only through its value (memo, ref, const) has no dispatch.
++const createDispatch =
++  <S, A>(
++    fiber: ResourceFiber<any, any>,
++    cell: ReducerCell,
++    reducer: (state: S, action: A) => S,
++  ): Dispatch<A> =>
++  (action: A) => {
++    const entry: ReducerQueueEntry = {
++      action,
++      hasEagerState: false,
++      eagerState: undefined,
++    };
++
++    dispatchOnFiber(fiber, () => {
++      if (fiber.root.dirtyCells.length === 0 && !entry.hasEagerState) {
++        entry.eagerState = reducer(cell.workInProgress, action);
++        entry.hasEagerState = true;
++
++        if (Object.is(cell.current, entry.eagerState)) return null;
++      }
++
++      return () => {
++        markCellDirty(fiber, cell);
++        (cell.queue ??= new Set()).add(entry);
++      };
++    });
++  };
++
+ function tapReducerImpl<S, A, I, R extends S>(
+   reducer: (state: S, action: A) => S,
+   getDerivedState: ((state: S) => R) | undefined,
+   initialArg: S | I,
+   initFn: ((arg: I) => S) | undefined,
++  withDispatch = true,
+ ): [R, Dispatch<A>] {
+   const cell = tapHook("reducer", () => {
+     const fiber = getCurrentResourceFiber();
+@@ -44,54 +77,38 @@ function tapReducerImpl<S, A, I, R extends S>(
+       void initFn(initialArg as I);
+     }
+ 
+-    return {
++    const created: ReducerCell = {
+       type: "reducer",
+-      queue: new Set(),
++      queue: null,
+       dirty: false,
+       workInProgress: initialState,
+       current: initialState,
+       reducer,
+-      dispatch: (action: A) => {
+-        const entry: ReducerQueueEntry = {
+-          action,
+-          hasEagerState: false,
+-          eagerState: undefined,
+-        };
+-
+-        dispatchOnFiber(fiber, () => {
+-          if (fiber.root.dirtyCells.length === 0 && !entry.hasEagerState) {
+-            entry.eagerState = reducer(cell.workInProgress, action);
+-            entry.hasEagerState = true;
+-
+-            if (Object.is(cell.current, entry.eagerState)) return null;
+-          }
+-
+-          return () => {
+-            markCellDirty(fiber, cell);
+-            cell.queue.add(entry);
+-          };
+-        });
+-      },
++      dispatch: null,
+     };
++    if (withDispatch) created.dispatch = createDispatch(fiber, created, reducer);
++    return created;
+   });
+ 
+   const fiber = getCurrentResourceFiber();
+   const sameReducer = reducer === cell.reducer;
+   cell.reducer = reducer;
+ 
+-  for (const item of cell.queue) {
+-    if (!item.hasEagerState || !sameReducer) {
+-      item.eagerState = reducer(cell.workInProgress, item.action);
+-      item.hasEagerState = true;
+-    }
++  if (cell.queue !== null) {
++    for (const item of cell.queue) {
++      if (!item.hasEagerState || !sameReducer) {
++        item.eagerState = reducer(cell.workInProgress, item.action);
++        item.hasEagerState = true;
++      }
+ 
+-    if (isDevelopment && fiber.devStrictMode) {
+-      void reducer(cell.workInProgress, item.action);
+-    }
++      if (isDevelopment && fiber.devStrictMode) {
++        void reducer(cell.workInProgress, item.action);
++      }
+ 
+-    cell.workInProgress = item.eagerState;
++      cell.workInProgress = item.eagerState;
++    }
++    cell.queue = null;
+   }
+-  cell.queue.clear();
+ 
+   if (getDerivedState) {
+     const derived = getDerivedState(cell.workInProgress);
+@@ -102,7 +119,7 @@ function tapReducerImpl<S, A, I, R extends S>(
+     }
+   }
+ 
+-  return [cell.workInProgress, cell.dispatch];
++  return [cell.workInProgress, cell.dispatch as Dispatch<A>];
+ }
+ 
+ export function tapReducer<S, A>(
+@@ -146,3 +163,13 @@ export function tapReducerWithDerivedState<S, A, I, R extends S>(
+ ): [R, Dispatch<A>] {
+   return tapReducerImpl(reducer, getDerivedState, initialArg, init);
+ }
++
++/** A cell read only through its value: no dispatch, no update queue. */
++export function tapValueCell<S, A, I, R extends S>(
++  reducer: (state: S, action: A) => S,
++  getDerivedState: ((state: S) => R) | undefined,
++  initialArg: S | I,
++  init?: (arg: I) => S,
++): R {
++  return tapReducerImpl(reducer, getDerivedState, initialArg, init, false)[0];
++}
+diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-ref.ts b/node_modules/@assistant-ui/tap/src/hooks/tap-ref.ts
+index 247e0ae..b706b23 100644
+--- a/node_modules/@assistant-ui/tap/src/hooks/tap-ref.ts
++++ b/node_modules/@assistant-ui/tap/src/hooks/tap-ref.ts
+@@ -1,4 +1,4 @@
+-import { tapState } from "./tap-state";
++import { tapStateValue } from "./tap-state";
+ 
+ export namespace tapRef {
+   export interface RefObject<T> {
+@@ -9,7 +9,7 @@ export namespace tapRef {
+ export function tapRef<T>(initialValue: T): tapRef.RefObject<T>;
+ export function tapRef<T = undefined>(): tapRef.RefObject<T | undefined>;
+ export function tapRef<T>(initialValue?: T): tapRef.RefObject<T | undefined> {
+-  const [state] = tapState(() => ({
++  const state = tapStateValue(() => ({
+     current: initialValue,
+   }));
+   return state;
 diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts b/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts
+index f3a2850..28ad315 100644
 --- a/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts
 +++ b/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts
-@@ -23,6 +23,39 @@
+@@ -23,6 +23,39 @@ type FiberState = {
      | RenderResult
      | [ResourceFiber<unknown, unknown>, RenderResult]
      | "delete";
@@ -167,7 +621,7 @@ diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts b/node_mo
  };
  
  export function tapResources<E extends ResourceElement<any, any>>(
-@@ -74,31 +107,56 @@
+@@ -74,31 +107,56 @@ export function tapResources<E extends ResourceElement<any, any>>(
  
        let state = fibers.get(elementKey);
        if (!state) {
@@ -233,7 +687,7 @@ diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts b/node_mo
        }
      }
  
-@@ -137,9 +195,12 @@
+@@ -137,9 +195,12 @@ export function tapResources<E extends ResourceElement<any, any>>(
        } else if (Array.isArray(state.next)) {
          unmountResourceFiber(state.fiber);
          state.fiber = state.next[0];
@@ -248,3 +702,25 @@ diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-resources.ts b/node_mo
        }
      }
    }, [res]);
+diff --git a/node_modules/@assistant-ui/tap/src/hooks/tap-state.ts b/node_modules/@assistant-ui/tap/src/hooks/tap-state.ts
+index 7aceafe..9eea94b 100644
+--- a/node_modules/@assistant-ui/tap/src/hooks/tap-state.ts
++++ b/node_modules/@assistant-ui/tap/src/hooks/tap-state.ts
+@@ -1,4 +1,4 @@
+-import { tapReducer } from "./tap-reducer";
++import { tapReducer, tapValueCell } from "./tap-reducer";
+ 
+ export namespace tapState {
+   export type StateUpdater<S> = S | ((prev: S) => S);
+@@ -15,6 +15,11 @@ const stateReducer = <S>(
+ const stateInit = <S>(initial: S | (() => S)): S =>
+   typeof initial === "function" ? (initial as () => S)() : initial;
+ 
++/** `tapState`'s value without its setter: the cell has no dispatch. */
++export function tapStateValue<S>(initial: S | (() => S)): S {
++  return tapValueCell(stateReducer, undefined, initial, stateInit) as S;
++}
++
+ export function tapState<S = undefined>(): [
+   S | undefined,
+   (updater: tapState.StateUpdater<S>) => void,
