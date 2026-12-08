@@ -225,6 +225,16 @@ describe('a page that went away without saying so', () => {
     expect(released).toEqual(['port', 'second'])
   })
 
+  it('releases at once what reaches the worker after its page is gone', () => {
+    const port = {} as MessagePort
+    const { locks, die } = fakeLocks()
+    const released: string[] = []
+    watchPage(port, lock, () => released.push('port'), locks)
+    die()
+    ownByPage(port, () => released.push('late'))
+    expect(released).toEqual(['port', 'late'])
+  })
+
   it('cannot make the runtime wait on another lock', () => {
     const { locks, request } = fakeLocks()
     watchPage({} as MessagePort, 'velloc-runtime-alive:dev', () => {}, locks)
