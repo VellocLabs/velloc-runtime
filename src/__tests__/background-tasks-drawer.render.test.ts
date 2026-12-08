@@ -925,6 +925,45 @@ describe('BackgroundTasksDrawer side-task kinds', () => {
     expect(text).not.toContain('No messages to show')
   })
 
+  it('the tool group label counts shell commands and other tools in one sentence', async () => {
+    const detail: NexusTaskDetail = {
+      entries: [
+        {
+          role: 'assistant',
+          text: '',
+          tools: ['Bash', 'PowerShell', 'Read'],
+          calls: [
+            { name: 'Bash', input: '{}' },
+            { name: 'PowerShell', input: '{}' },
+            { name: 'Read', input: '{}' },
+          ],
+        },
+      ],
+      info: { type: 'local_agent', model: 'm', task: 't' },
+    }
+    const row: NexusTaskSummaryRow = {
+      sessionId: 'a-groups',
+      spawnerSessionId: 'P',
+      status: 'success',
+      type: 'local_agent',
+      description: 'Explore',
+      startedAt: NOW - 9_000,
+      finishedAt: NOW - 8_000,
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({ rows: [row], focusSessionId: 'a-groups', loadTranscript: async () => detail }),
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="subagent-transcript-tool-group"]')).not.toBeNull(),
+    )
+    expect(
+      document.querySelector('[data-testid="subagent-transcript-tool-group"] button')!.textContent,
+    ).toBe('Ran 2 commands, used 1 tool')
+  })
+
   it("a sub-agent's transcript shows text and each tool call with its input and result", async () => {
     const detail: NexusTaskDetail = {
       entries: [
@@ -973,6 +1012,13 @@ describe('BackgroundTasksDrawer side-task kinds', () => {
     )
     // Assistant text renders as markdown.
     expect(list.querySelector('[data-role="assistant"] strong')!.textContent).toBe('now')
+    // Consecutive calls collapse into one summary row; no call is visible yet.
+    const groups = list.querySelectorAll('[data-testid="subagent-transcript-tool-group"]')
+    expect(groups).toHaveLength(1)
+    expect(groups[0].textContent).toContain('Used 2 tools')
+    expect(list.querySelector('[data-testid="subagent-transcript-tool"]')).toBeNull()
+    expect(groups[0].querySelector('[aria-label="Tool failed"]')).not.toBeNull()
+    fireEvent.click(groups[0].querySelector('button')!)
     const tools = list.querySelectorAll('[data-testid="subagent-transcript-tool"]')
     expect(tools).toHaveLength(2)
     // Collapsed: name and a one-line input summary, no result yet.
@@ -1025,8 +1071,8 @@ describe('BackgroundTasksDrawer side-task kinds', () => {
     expect(text).toContain('extract memories from this session')
     expect(text).toContain('claude-sonnet-4-6')
     expect(text).toContain('extracted 2 memories')
-    // Tool pill from the transcript entry.
-    expect(text).toContain('Write')
+    // The entry's tool call shows as one collapsed summary row.
+    expect(text).toContain('Used 1 tool')
   })
 
   it("a finished SuperEdit (local_js) detail shows the 3 parts in order: params, result, JS source", async () => {
