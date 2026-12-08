@@ -99,8 +99,9 @@ import { registerModsCapability } from './modsCapability'
 import { modSlotsClientGone } from '../../mods/modSlotRegistry'
 import { appViewClientGone } from '../../mods/app/appSurfaceRegistry'
 import { knownProjectRoots, type SessionProjectRoot } from './knownProjects'
-import { PresenceTable, registerPresenceCapability, type PresenceChange } from './presence'
+import { PresenceTable, isDesktopWindow, registerPresenceCapability, type PresenceChange } from './presence'
 import {
+  DEFAULT_PANEL_ID,
   SHELL_EVENT_OF,
   ShellStateTable,
   registerShellCapability,
@@ -304,7 +305,8 @@ export class RuntimeHub {
       bootstrap: () => this.bootstrap(),
       beforeRequest: () => this.ensureHomeDir(),
       onConnectionClosed: info => {
-        this.presence.remove(info.connectionId)
+        if (isDesktopWindow(info)) this.presence.removeWindow(info.connectionId, info.panelId ?? DEFAULT_PANEL_ID)
+        else this.presence.remove(info.connectionId)
         // Its mod drawings and their handles go with it (F-25).
         modSlotsClientGone(info.connectionId)
         // The apps it showed close unless another client shows them (F-40).
@@ -315,6 +317,7 @@ export class RuntimeHub {
         if (info.transport === 'websocket') this.publishRemoteState()
       },
       onConnectionOpened: info => {
+        if (isDesktopWindow(info)) this.presence.windowOpened()
         if (info.transport === 'websocket') this.publishRemoteState()
       },
       onHelloBuild: hello => this.noteHelloBuild(hello),
@@ -551,10 +554,10 @@ export class RuntimeHub {
   }
 
   /** `bridge.attachRuntimePort`: one `ClientConnection` over the transferred port. */
-  attachPort(port: MessagePort, homeDir: string, panelId?: string, delegate?: PortDelegation): void {
+  attachPort(port: MessagePort, homeDir: string, panelId?: string, delegate?: PortDelegation): ConnectionHandle {
     // Upgrade-only: never overwrite a known homeDir with an empty one.
     if (homeDir && !this.context.homeDir) this.setHomeDir(homeDir)
-    this.attachTransport(createMessagePortTransport(port), {
+    return this.attachTransport(createMessagePortTransport(port), {
       ...(panelId !== undefined ? { panelId } : {}),
       ...(delegate !== undefined ? { delegate } : {}),
     })
@@ -687,11 +690,11 @@ export class RuntimeHub {
   }
 
   /**
-   * Ask for the user's attention. Published, never dispatched: the desktop
-   * shell turns it into a host toast, another client shows it its own way, and
-   * a runtime nobody is connected to simply has no one to tell. A notification
-   * about a session names the panel that owns it, so that ONE desktop window
-   * asks the host rather than every window (`notificationIsForPanel`).
+   * Ask for the user's attention. Published to every client: the desktop
+   * shell turns it into a host toast and another client shows it its own way.
+   * A notification about a session names the panel that owns it, so that ONE
+   * desktop window asks the host rather than every window
+   * (`notificationIsForPanel`).
    */
   notify(notification: RuntimeNotification, kind: NotificationKind = 'turnEnd'): void {
     const panelId =

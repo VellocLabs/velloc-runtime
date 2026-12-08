@@ -213,6 +213,16 @@ export class BridgeRequestRouter {
     this.attachTransport(port)
   }
 
+  /** The window page that sent `port` is gone, which the port itself may never report. */
+  windowPortGone(port: MessagePort): void {
+    if (this.standbyWindowPort === port) {
+      this.standbyWindowPort = null
+      port.close()
+      return
+    }
+    this.liveWindowPortClosed(port)
+  }
+
   /**
    * The live window's port closed: a held runtime host page's port takes over now; with none held,
    * there is no host port until the next one attaches.

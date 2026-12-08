@@ -588,6 +588,7 @@ export class SharedWorkerSessionManager {
     handleSessionMessage: (port, message) =>
       this.frameRouter.handleSessionMessage(port, message),
     setHostBridgePort: (port, fromRuntimeHost) => this.bridgeRouter.setHostPort(port, { fromRuntimeHost }),
+    hostBridgePortGone: port => this.bridgeRouter.windowPortGone(port),
     handlePortDisconnect: port => this.handlePortDisconnect(port),
     attachRuntimePort: (port, homeDir, panelId, delegate) =>
       this.runtimeHub.attachPort(port, homeDir, panelId, delegate),

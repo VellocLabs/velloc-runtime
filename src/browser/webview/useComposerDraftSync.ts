@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 
+import { holdParkedPage } from '../../glic/parkedPageHold'
 import { registerUnsavedEdits } from '../../glic/unsavedEditsGate'
 import {
   passageAsQuoted,
@@ -74,7 +75,7 @@ export const COMPOSER_DRAFT_DEBOUNCE_MS = 500
 
 /**
  * Two-way composer-draft sync. Rehydrates the saved draft once per session mount, only into an empty
- * composer; pushes a debounced `onComposerEdit`, flushed on unmount. An edit to or from an empty
+ * composer; pushes a debounced `onComposerEdit`, flushed on unmount and when the page is hidden. An edit to or from an empty
  * composer (a send, a clear, a refused send's text handed back) is pushed at once, so a quit right
  * after it never leaves the saved draft out of step with the box. A restore is not an edit: it is
  * adopted as the baseline (`restoredTextRef`), never flushed.
@@ -158,7 +159,17 @@ export function useComposerDraftSync(
       pendingTimer = setTimeout(flush, COMPOSER_DRAFT_DEBOUNCE_MS)
     })
 
+    // A closed window's page is hidden, then destroyed with no unmount (P-2).
+    const doc = globalThis.document as Document | undefined
+    const flushWhenHidden = () => {
+      if (doc?.visibilityState !== 'hidden' || pendingTimer === null) return
+      clearTimeout(pendingTimer)
+      flush()
+    }
+    doc?.addEventListener('visibilitychange', flushWhenHidden)
+
     return () => {
+      doc?.removeEventListener('visibilitychange', flushWhenHidden)
       unsubscribe()
       if (pendingTimer !== null) {
         clearTimeout(pendingTimer)
@@ -174,15 +185,23 @@ export function useComposerDraftSync(
   // subscription, not React state, so typing never re-renders this host.
   useEffect(() => {
     let release: (() => void) | null = null
+    let releasePage: (() => void) | null = null
     const sync = () => {
       const state = composer.getState()
-      const hasDraft =
-        state.text.trim() !== '' || (state.attachments?.length ?? 0) > 0
+      const hasAttachments = (state.attachments?.length ?? 0) > 0
+      const hasDraft = state.text.trim() !== '' || hasAttachments
       if (hasDraft && !release) {
-        release = registerUnsavedEdits()
+        // The runtime keeps the text: only attachments hold a closed window's page.
+        release = registerUnsavedEdits(undefined, { savedElsewhere: true })
       } else if (!hasDraft && release) {
         release()
         release = null
+      }
+      if (hasAttachments && !releasePage) {
+        releasePage = holdParkedPage()
+      } else if (!hasAttachments && releasePage) {
+        releasePage()
+        releasePage = null
       }
     }
     sync()
@@ -190,6 +209,7 @@ export function useComposerDraftSync(
     return () => {
       unsubscribe()
       release?.()
+      releasePage?.()
     }
   }, [composer])
 }

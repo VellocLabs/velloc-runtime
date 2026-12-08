@@ -34,6 +34,9 @@ const EXEMPT: Record<string, readonly string[]> = {
   // its own (`bridge.setPort`). The page's own transport over the C++ port is
   // the boot-time catalog read, before a connection exists.
   'browser/boot/nexusBoot.ts': ['DirectPortBridgeTransport'],
+  // The runtime host page is the runtime's own page, no client: its host port
+  // raises the desktop toasts (`ui.showNotification`).
+  'browser/boot/runtimeHostToasts.ts': ['DirectPortBridgeTransport'],
 }
 
 /**

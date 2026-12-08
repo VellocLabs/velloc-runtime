@@ -11,7 +11,9 @@ import {
   type PortDelegation,
 } from '../runtimeHub/portDelegation'
 import { traceLine } from '../../utils/debugLog'
-import { setKernelControlPort } from '../workerKernel/IsolatedWorkerKernel'
+import type { ConnectionHandle } from '../runtimeHub/ConnectionHub'
+import { dropKernelControlPort, setKernelControlPort } from '../workerKernel/IsolatedWorkerKernel'
+import { ownByPage, watchPage } from './pageGoneWatch'
 import { runtimeAliveLock } from './runtimeAliveLock'
 import { normalizeHostFacts, rememberHostFacts } from '../bridge/hostFacts'
 
@@ -27,6 +29,8 @@ export interface PortMessageRouterHost {
   handleSessionMessage(port: MessagePort, message: SessionWorkerInboundMessage): void
   // Bridge plumbing.
   setHostBridgePort(port: MessagePort, fromRuntimeHost: boolean): void
+  /** The window page behind a `setHostBridgePort` port is gone. */
+  hostBridgePortGone(port: MessagePort): void
   // `port.disconnect`: the page is unloading — release everything this port
   // holds (hub subscriptions, session attachments, diagnostics).
   handlePortDisconnect(port: MessagePort): void
@@ -37,7 +41,7 @@ export interface PortMessageRouterHost {
     homeDir: string,
     panelId: string | undefined,
     delegate?: PortDelegation,
-  ): void
+  ): ConnectionHandle
   // Session registry queries + lifecycle.
   buildSessionInfoList(): SessionCard[]
   detachSessionPort(sessionId: string, port: MessagePort): void
@@ -165,6 +169,7 @@ export class PortMessageRouter {
           // Before the port: whatever the attach starts reads the facts.
           rememberHostFacts(normalizeHostFacts(message.hostFacts))
           this.host.setHostBridgePort(bridgePort, message.owner === 'runtime-host')
+          if (message.owner !== 'runtime-host') ownByPage(port, () => this.host.hostBridgePortGone(bridgePort))
         }
         return
       }
@@ -174,11 +179,17 @@ export class PortMessageRouter {
         return
       }
 
+      case 'port.pageLock': {
+        watchPage(port, message.lock, () => this.host.handlePortDisconnect(port))
+        return
+      }
+
       case 'bridge.attachRuntimePort': {
         const runtimePort = event.ports?.[0]
         if (!runtimePort) return
         if (message.delegate === undefined) {
-          this.host.attachRuntimePort(runtimePort, message.homeDir, message.panelId)
+          const handle = this.host.attachRuntimePort(runtimePort, message.homeDir, message.panelId)
+          ownByPage(port, () => handle.close('shutting_down'))
           return
         }
         const delegate = parsePortDelegation(message.delegate)
@@ -188,7 +199,8 @@ export class PortMessageRouter {
           this.reject(port, message, badField('delegate', `{ scope, topics } with a known scope and at most ${PORT_DELEGATION_MAX_TOPICS} topic ids`))
           return
         }
-        this.host.attachRuntimePort(runtimePort, message.homeDir, message.panelId, delegate)
+        const handle = this.host.attachRuntimePort(runtimePort, message.homeDir, message.panelId, delegate)
+        ownByPage(port, () => handle.close('shutting_down'))
         return
       }
 
@@ -202,6 +214,7 @@ export class PortMessageRouter {
         const controlPort = event.ports?.[0]
         if (controlPort) {
           setKernelControlPort(controlPort, message.role === 'runtime-host' ? 'runtime-host' : 'window')
+          ownByPage(port, () => dropKernelControlPort(controlPort))
         }
         return
       }

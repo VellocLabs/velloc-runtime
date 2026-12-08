@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { ShieldAlertIcon } from 'lucide-react'
 import { useT } from '@/browser/webview/i18n'
+import { useUnsavedEditsGate } from '@/glic/unsavedEditsGate'
 import {
   usePermissionAsk,
   type ApprovalPick,
@@ -19,6 +20,7 @@ export function PermissionAskFooterControl() {
   // Tab-to-amend feedback (spec 5-10-3): free-text the user types to steer
   // the model alongside their allow/deny decision. Empty = no feedback.
   const [feedback, setFeedback] = useState('')
+  useUnsavedEditsGate(Boolean(pending) && feedback.trim() !== '')
 
   if (!pending) return null
   const { request, origin } = pending
