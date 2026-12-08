@@ -234,6 +234,19 @@ async function projectStep(opened: RequestLogStore, transport: BrowserBridgeTran
   }
 }
 
+/** The titles of `sessionIds` from the session metadata beside the transcripts,
+ *  keyed by session id; a session with no title, or unknown, is left out.
+ *  Empty while the log has not been opened or the metadata cannot be read. */
+export async function readSessionTitles(sessionIds: readonly string[], transport: BrowserBridgeTransport): Promise<Map<string, string>> {
+  if (!storeHome || sessionIds.length === 0) return new Map()
+  try {
+    return await new SqliteSessionMetaStore({ transport, dbPath: getSessionMetaDbPath(projectsHome(storeHome)) }).readTitles(sessionIds)
+  } catch (error) {
+    warn('the session titles were not read', error)
+    return new Map()
+  }
+}
+
 /** Drops the waiting entries. A row-cap step among them comes again later. */
 function dropWaiting(entries: Waiting[]): void {
   if (entries.some(entry => 'cap' in entry && entry.cap !== 'projects')) armCap('count', ROW_RECHECK_MS)

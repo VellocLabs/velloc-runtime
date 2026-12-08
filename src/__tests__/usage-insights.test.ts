@@ -2,9 +2,9 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { HOUR_MS } from '../models/usage/requestLogSchema'
-import { FILE_ROWS_MAX, PROJECT_ROWS_MAX, PURPOSE_ROWS_MAX } from '../models/usage/requestLogInsights'
+import { FILE_ROWS_MAX, PROJECT_ROWS_MAX, PURPOSE_ROWS_MAX, SESSION_ROWS_MAX } from '../models/usage/requestLogInsights'
 import { RequestLogQueryError, RequestLogStore, type FileOpRow, type RequestLogRow } from '../models/usage/requestLogStore'
-import { readUsageQuery, refuseUsageCall, serveUsageCall, usageGrantOf, USAGE_ALL_BY } from '../mods/app/appUsageCalls'
+import { readUsageQuery, refuseUsageCall, serveUsageCall, usageGrantOf, USAGE_ALL_BY, withSessionTitles } from '../mods/app/appUsageCalls'
 
 type SqlValue = null | number | string
 
@@ -149,6 +149,41 @@ describe('usage log insights', () => {
       ['turn', 'agent_tool', true, 1],
       ['turn', 'sdk', false, 2],
     ])
+  })
+
+  it('ranks sessions by tokens, most first, within the range and project', async () => {
+    const { store } = makeStore()
+    await store.record(send(T0, { sessionId: 'small' }))
+    await store.record(send(T0 + 1, { sessionId: 'big', usage: { inputTokens: 5000, outputTokens: 500, cacheReadTokens: 0, cacheWriteTokens: 0 } }))
+    await store.record(send(T0 + 2, { sessionId: 'big', outcome: 'failed', failureKind: 'rate_limit', usage: {} }))
+    await store.record(send(T0 + 3, { sessionId: 'other', project: 'D:/elsewhere' }))
+    await store.record(send(T0 - 1, { sessionId: 'before', usage: { inputTokens: 99_999 } }))
+    const answer = await store.query({ ...range, by: 'session' })
+    expect(answer.by === 'session' && answer.sessions.map(row => [row.sessionId, row.requests, row.failures, row.inputTokens + row.outputTokens + row.cacheReadTokens])).toEqual([
+      ['big', 2, 1, 5500],
+      ['other', 1, 0, 1110],
+      ['small', 1, 0, 1110],
+    ])
+    expect(answer.by === 'session' && answer.truncated).toBe(false)
+    const narrow = await store.query({ ...range, by: 'session', project: 'D:/ws' })
+    expect(narrow.by === 'session' && narrow.sessions.map(row => row.sessionId)).toEqual(['big', 'small'])
+  })
+
+  it('says when the session list was cut at its cap', async () => {
+    const { store } = makeStore()
+    for (let i = 0; i <= SESSION_ROWS_MAX; i++) await store.record(send(T0 + i, { sessionId: `s${i}` }))
+    const answer = await store.query({ ...range, by: 'session' })
+    expect(answer.by === 'session' && [answer.sessions.length, answer.truncated]).toEqual([SESSION_ROWS_MAX, true])
+  })
+
+  it('fills each listed session its title, leaving one without a title bare', () => {
+    const zero = { requests: 1, failures: 0, inputTokens: 1, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
+    const filled = withSessionTitles({ by: 'session', sessions: [{ sessionId: 'a', ...zero }, { sessionId: 'b', ...zero }], truncated: false }, new Map([['a', 'Fix the login page']]))
+    expect(filled.by === 'session' && filled.sessions.map(row => [row.sessionId, row.title])).toEqual([
+      ['a', 'Fix the login page'],
+      ['b', undefined],
+    ])
+    expect(filled.by === 'session' && 'title' in filled.sessions[1]!).toBe(false)
   })
 
   it('buckets file work by hour, and by day in the asked time zone', async () => {
@@ -298,7 +333,7 @@ describe('$.usage grants', () => {
   it('reads every grouping without a path for a router, its own router forced, and no project', () => {
     const grant = { router: 'mod.sr.route' }
     expect(readUsageQuery({ from: 0, to: 1, by: 'switch', router: 'someone-else' }, grant)).toEqual({ from: 0, to: 1, by: 'switch', router: 'mod.sr.route' })
-    for (const by of ['total', 'project', 'purpose', 'file_hour', 'file_day', 'file_read', 'file_edit', 'reread']) {
+    for (const by of ['total', 'project', 'purpose', 'session', 'file_hour', 'file_day', 'file_read', 'file_edit', 'reread']) {
       expect(() => readUsageQuery({ from: 0, to: 1, by }, grant)).toThrow(expect.objectContaining({ name: 'NotAllowedError' }))
     }
     expect(() => readUsageQuery({ from: 0, to: 1, by: 'hour', project: 'D:/ws' }, grant)).toThrow(expect.objectContaining({ name: 'NotAllowedError' }))

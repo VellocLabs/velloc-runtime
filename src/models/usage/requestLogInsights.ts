@@ -14,13 +14,15 @@ import { FILE_OP_CODES, HOUR_MS, DAY_MS, NAME_ID, OUTCOME_FAILED, OUTCOME_OK } f
 export const SEND_BY = ['hour', 'day', 'switch', 'request'] as const
 
 /** The groupings that read file rows or project roots. */
-export const INSIGHT_BY = ['total', 'project', 'purpose', 'file_hour', 'file_day', 'file_read', 'file_edit', 'reread'] as const
+export const INSIGHT_BY = ['total', 'project', 'purpose', 'session', 'file_hour', 'file_day', 'file_read', 'file_edit', 'reread'] as const
 export type InsightBy = (typeof INSIGHT_BY)[number]
 
 /** Rows a ranking (`file_read`, `file_edit`, `reread`) lists at most. */
 export const FILE_ROWS_MAX = 50
 /** Projects a `project` answer lists at most, most tokens first. */
 export const PROJECT_ROWS_MAX = 500
+/** Sessions a `session` answer lists at most, most tokens first. */
+export const SESSION_ROWS_MAX = 50
 /** Purpose rows a `purpose` answer lists at most. */
 export const PURPOSE_ROWS_MAX = 500
 const FILE_BUCKET_ROWS_MAX = 5_000
@@ -63,6 +65,8 @@ export type InsightTotal = TokenSums &
   FileSums & { filesRead: number; filesChanged: number; filesCreated: number; filesReadBeforeChange: number }
 /** `project` absent: requests or files of no known project. */
 export type InsightProject = TokenSums & FileSums & { project?: string }
+/** `title`: the session's title, filled by the caller from the session metadata; absent when it has none. */
+export type InsightSession = TokenSums & { sessionId: string; title?: string }
 export type InsightPurpose = TokenSums & { purpose?: string; source?: string; subAgent: boolean }
 export type InsightFileBucket = FileSums & { start: number }
 /** `repo` absent: `path` is absolute, outside any repository. `partialReads`: reads given an offset or a limit.
@@ -74,6 +78,7 @@ export type InsightResult =
   | { by: 'total'; total: InsightTotal }
   | { by: 'project'; projects: InsightProject[]; truncated: boolean }
   | { by: 'purpose'; purposes: InsightPurpose[]; truncated: boolean }
+  | { by: 'session'; sessions: InsightSession[]; truncated: boolean }
   | { by: 'file_hour' | 'file_day'; buckets: InsightFileBucket[]; truncated: boolean }
   | { by: 'file_read' | 'file_edit'; files: InsightFile[] }
   | { by: 'reread'; rereads: InsightReread[] }
@@ -139,6 +144,8 @@ export async function insightQuery(read: InsightRead, query: InsightQuery): Prom
       return projects(read, query)
     case 'purpose':
       return purposes(read, query)
+    case 'session':
+      return sessions(read, query)
     case 'file_hour':
     case 'file_day':
       return fileBuckets(read, query)
@@ -238,6 +245,24 @@ async function purposes(read: InsightRead, query: InsightQuery): Promise<Insight
     }
   })
   return { by: 'purpose', purposes: list, truncated: result.rows.length > PURPOSE_ROWS_MAX }
+}
+
+async function sessions(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
+  const params: SqlValue[] = []
+  const result = await read(
+    `SELECT se.text, ${TOKEN_COLUMNS}
+    FROM sends s
+      JOIN names se ON se.id = s.session
+    WHERE ${where('s', query, params)}
+    GROUP BY s.session
+    ORDER BY TOTAL(s.input_tokens) + TOTAL(s.output_tokens) + TOTAL(s.cache_read_tokens) + TOTAL(s.cache_write_tokens) DESC, se.text
+    LIMIT ${SESSION_ROWS_MAX + 1}`,
+    params,
+  )
+  const list = result.rows
+    .slice(0, SESSION_ROWS_MAX)
+    .map((row): InsightSession => ({ sessionId: text(row[0]) ?? '', ...tokensAt(row, 1) }))
+  return { by: 'session', sessions: list, truncated: result.rows.length > SESSION_ROWS_MAX }
 }
 
 async function fileBuckets(read: InsightRead, query: InsightQuery): Promise<InsightResult> {

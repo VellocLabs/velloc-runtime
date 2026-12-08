@@ -535,6 +535,24 @@ export class SqliteSessionMetaStore {
    *  rows are filtered out (they live in the DB but never list). Each entry
    *  carries its stored routing dir (`project_dir`) so the router can restore a
    *  projectRoot-less session's folder without a per-folder scan. */
+  /** The title of each of `sessionIds` that has one, in one read: the person's
+   *  title, else the generated one. Unknown ids and untitled sessions are left out. */
+  async readTitles(sessionIds: readonly string[]): Promise<Map<string, string>> {
+    const titles = new Map<string, string>()
+    if (sessionIds.length === 0) return titles
+    await this.ensureSchema()
+    const rows = await this.query(
+      `SELECT session_id, custom_title, ai_title FROM session_meta WHERE session_id IN (${sessionIds.map(() => '?').join(', ')})`,
+      [...sessionIds],
+    )
+    for (const row of rows) {
+      const sessionId = readText(row[0])
+      const title = [readText(row[1]), readText(row[2])].find(text => text !== undefined && text.trim() !== '')
+      if (sessionId && title !== undefined) titles.set(sessionId, title)
+    }
+    return titles
+  }
+
   async listAll(): Promise<Array<{ sessionId: string } & StoredSessionMeta>> {
     await this.ensureSchema()
     const rows = await this.query(SELECT_ALL_SQL, [])

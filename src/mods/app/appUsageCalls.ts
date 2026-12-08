@@ -6,8 +6,8 @@
  * groupings of the requests made through that router alone, and never a
  * project. Any other app of a plugin in the person's own plugins folder, or
  * one installed from Velloc's built-in marketplace, reads every grouping
- * across all routers, including those that carry project roots and file
- * paths. Any other app is refused.
+ * across all routers, including those that carry project roots, file paths
+ * and session titles. Any other app is refused.
  */
 
 import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
@@ -81,8 +81,21 @@ export async function runtimeAppUsage(
   query: RequestLogQuery,
   transport: BrowserBridgeTransport | undefined,
 ): Promise<RequestLogQueryResult | undefined> {
-  const { openRequestLog } = await import('../../models/usage/requestLogWriter')
-  return (await openRequestLog(transport))?.query(query)
+  const { openRequestLog, readSessionTitles } = await import('../../models/usage/requestLogWriter')
+  const answer = await (await openRequestLog(transport))?.query(query)
+  if (answer?.by !== 'session' || !transport) return answer
+  return withSessionTitles(answer, await readSessionTitles(answer.sessions.map(row => row.sessionId), transport))
+}
+
+/** A `session` answer with each session's title filled from `titles`; a session missing from it keeps none. */
+export function withSessionTitles(answer: Extract<RequestLogQueryResult, { by: 'session' }>, titles: ReadonlyMap<string, string>): RequestLogQueryResult {
+  return {
+    ...answer,
+    sessions: answer.sessions.map(row => {
+      const title = titles.get(row.sessionId)
+      return title !== undefined ? { ...row, title } : row
+    }),
+  }
 }
 
 /** Serves one call; `read` absent, or answering nothing: the log is unavailable. */
