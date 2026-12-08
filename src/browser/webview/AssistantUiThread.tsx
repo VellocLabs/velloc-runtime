@@ -177,7 +177,11 @@ import { setAwaitingApp as setA2uiAwaitingApp } from './a2ui/a2uiPaneBus'
 import {
   revealChapterRow,
 } from './revealThreadMessage'
-import { useShowReasoning, withoutReasoningParts } from './showReasoning'
+import {
+  useShowReasoning,
+  withoutBlankReasoningParts,
+  withoutReasoningParts,
+} from './showReasoning'
 import { ComposerDraftSync, ComposerTextInsert, ComposerTextRestore } from './ThreadComposerSync'
 import { ProviderMissingDialog, WorkspaceProjectFolderDialog } from './ThreadDialogs'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
@@ -1048,7 +1052,10 @@ function InteractiveAssistantUiThread({
   // search jumps and copy above all still read the full `messages`.
   const showReasoning = useShowReasoning()
   const shownMessages = useMemo(
-    () => (showReasoning ? messages : withoutReasoningParts(messages)),
+    () =>
+      withoutBlankReasoningParts(
+        showReasoning ? messages : withoutReasoningParts(messages),
+      ),
     [messages, showReasoning],
   )
   const runtimeMessages = useMemo(

@@ -98,6 +98,69 @@ export function withoutReasoningParts(
   return messages.map(stripMessageCached)
 }
 
+/** A reasoning part with nothing to read: a thought summarized away or streamed empty. */
+function isBlankReasoningPart(part: { type?: unknown; text?: unknown } | undefined): boolean {
+  return (
+    part?.type === 'reasoning' &&
+    (typeof part.text !== 'string' || part.text.trim().length === 0)
+  )
+}
+
+/**
+ * The thread messages with every BLANK `reasoning` part removed; non-empty reasoning and rows
+ * without one are returned by identity. A row left with no parts is marked for the thread to
+ * collapse, as `withoutReasoningParts` does, so the list still indexes rows one-for-one.
+ */
+export function withoutBlankReasoningParts(
+  messages: readonly ThreadMessageLike[],
+): ThreadMessageLike[] {
+  return messages.map(withoutBlankReasoningCached)
+}
+
+const blankStripped = new WeakMap<ThreadMessageLike, ThreadMessageLike>()
+
+function withoutBlankReasoningCached(message: ThreadMessageLike): ThreadMessageLike {
+  const hit = blankStripped.get(message)
+  if (hit) return hit
+  const next = stripBlankReasoning(message)
+  blankStripped.set(message, next)
+  return next
+}
+
+function stripBlankReasoning(message: ThreadMessageLike): ThreadMessageLike {
+  if (message.role !== 'assistant' || !Array.isArray(message.content)) return message
+  const content = message.content as ReadonlyArray<{ type?: unknown; text?: unknown }>
+  if (!content.some(isBlankReasoningPart)) return message
+  const kept: number[] = []
+  for (let i = 0; i < content.length; i++) {
+    if (!isBlankReasoningPart(content[i])) kept.push(i)
+  }
+  const next = {
+    ...message,
+    content: kept.map((i) => content[i]),
+  } as unknown as ThreadMessageLike
+  const custom = (message.metadata as { custom?: Record<string, unknown> } | undefined)?.custom
+  const partLines = custom?.partLines
+  const nothingLeft = kept.length === 0
+  if (typeof partLines === 'string' || nothingLeft) {
+    const nextCustom: Record<string, unknown> = { ...custom }
+    if (typeof partLines === 'string') {
+      const lines = partLines.split(' ')
+      if (lines.length === content.length) {
+        nextCustom.partLines = kept.map((i) => lines[i]).join(' ')
+      } else {
+        delete nextCustom.partLines
+      }
+    }
+    if (nothingLeft) nextCustom[REASONING_ONLY_ROW_KEY] = true
+    ;(next as { metadata?: unknown }).metadata = {
+      ...message.metadata,
+      custom: nextCustom,
+    }
+  }
+  return next
+}
+
 // The thread's rows are structurally shared across renders (an unchanged row
 // keeps its identity), so caching by the source row keeps a stripped copy
 // stable too — a token streaming into the live row does not re-render every

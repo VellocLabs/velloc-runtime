@@ -11,6 +11,7 @@ import {
   readShowReasoning,
   subscribeShowReasoning,
   useShowReasoning,
+  withoutBlankReasoningParts,
   withoutReasoningParts,
   writeShowReasoning,
 } from '../browser/webview/showReasoning'
@@ -172,6 +173,51 @@ describe('withoutReasoningParts', () => {
     expect(custom(out[0]!)?.[REASONING_ONLY_ROW_KEY]).toBe(true)
     expect(custom(out[0]!)?.lineFrom).toBe(4)
     expect(custom(out[1]!)?.[REASONING_ONLY_ROW_KEY]).toBeUndefined()
+  })
+
+  it('drops a blank reasoning part and keeps the rest in order', () => {
+    const msg = assistant([
+      { type: 'reasoning', text: '' },
+      { type: 'text', text: 'Looking.' },
+      { type: 'reasoning', text: 'a real thought' },
+      { type: 'reasoning', text: '  \n ' },
+      { type: 'text', text: 'Done.' },
+    ])
+    const [out] = withoutBlankReasoningParts([msg])
+    expect((out!.content as unknown as Array<{ type: string; text?: string }>).map((p) => p.type)).toEqual([
+      'text',
+      'reasoning',
+      'text',
+    ])
+    expect((out!.content as unknown as Array<{ text?: string }>)[1]!.text).toBe('a real thought')
+    // The source row is not mutated.
+    expect((msg.content as unknown[]).length).toBe(5)
+  })
+
+  it('filters partLines in step and marks a row left with nothing', () => {
+    const mixed = assistant(
+      [
+        { type: 'reasoning', text: '' },
+        { type: 'text', text: 'b' },
+        { type: 'reasoning', text: 'c' },
+      ],
+      { partLines: '3 4 5' },
+    )
+    const onlyBlank = assistant([{ type: 'reasoning', text: '' }], { lineFrom: 7 })
+    const [kept, empty] = withoutBlankReasoningParts([mixed, onlyBlank])
+    expect((kept!.metadata as { custom: Record<string, unknown> }).custom.partLines).toBe('4 5')
+    expect(empty!.content).toEqual([])
+    const emptyCustom = (empty!.metadata as { custom: Record<string, unknown> }).custom
+    expect(emptyCustom[REASONING_ONLY_ROW_KEY]).toBe(true)
+    expect(emptyCustom.lineFrom).toBe(7)
+  })
+
+  it('returns rows without a blank reasoning part by identity', () => {
+    const plain = assistant([{ type: 'text', text: 'hello' }])
+    const thought = assistant([{ type: 'reasoning', text: 'kept' }])
+    const out = withoutBlankReasoningParts([plain, thought])
+    expect(out[0]).toBe(plain)
+    expect(out[1]).toBe(thought)
   })
 
   it('returns the same stripped copy for the same source row across calls', () => {
