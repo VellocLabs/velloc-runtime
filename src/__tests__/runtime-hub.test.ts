@@ -396,6 +396,19 @@ describe('topics', () => {
     expect(events.every(isFrame)).toBe(true)
   })
 
+  it('a ping sent after a subscribe is answered once the subscription is registered', async () => {
+    const state = new Map<string, unknown[]>([['t/order', [{ s: 1 }]]])
+    const { client, broker } = makeRig()
+    broker.registerProvider(simpleProvider(state))
+    await client.hello()
+    void client.request(TOPICS_SUBSCRIBE_ROUTE, { topics: [{ topic: 't/order' }] })
+    const ping = await client.request(SYS_PING_ROUTE, { t: 7 })
+    expect(ping.ok).toBe(true)
+    broker.publish('t/order', { live: 1 }, { type: 'updated' })
+    const events = await client.eventsFor('t/order', 2)
+    expect(events.some(e => e.form === 'delta' && (e.payload as { live?: number }).live === 1)).toBe(true)
+  })
+
   it('a multi-page snapshot marks every page but the last with more:true', async () => {
     const state = new Map<string, unknown[]>([['t/pages', ['p1', 'p2', 'p3']]])
     const { client, broker } = makeRig()
