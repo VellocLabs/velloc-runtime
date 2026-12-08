@@ -338,6 +338,7 @@ export class MCPPool {
     if (inFlight) return inFlight
     const run = work().finally(() => {
       this.connecting.delete(name)
+      if (!this.closed && this.servers.get(name)?.status === 'connected') this.notifyAuthorized()
       this.notifyServersChanged()
     })
     this.connecting.set(name, run)
@@ -479,9 +480,7 @@ export class MCPPool {
     this.nativeRetries.failed(name, () => {
       const current = this.servers.get(name)
       if (this.closed || current?.status !== 'failed' || current.nativeConfig !== config) return
-      void this.connectNative(bridge, name, config).then(() => {
-        if (!this.closed && this.servers.get(name)?.status === 'connected') this.notifyAuthorized()
-      }).catch(err => {
+      void this.connectNative(bridge, name, config).catch(err => {
         console.warn(`[mcp] Native server "${name}" retry threw:`, err)
       })
     })
@@ -695,9 +694,9 @@ export class MCPPool {
   }
 
   /**
-   * Hear a server that needed a sign-in connect with one, or a failed
-   * settings server connect on a retry, so a runtime can offer its tools
-   * mid-session (F-10). Returns the unsubscribe.
+   * Hear a server become connected — after a sign-in, a retry, or a connect
+   * that was still in flight when the runtime was built — so a runtime can
+   * offer its tools mid-session (F-10). Returns the unsubscribe.
    */
   onServersAuthorized(listener: () => void): () => void {
     this.authorizedListeners.add(listener)

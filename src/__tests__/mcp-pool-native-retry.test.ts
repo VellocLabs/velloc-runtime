@@ -1,10 +1,10 @@
 /**
- * A settings server whose connect failed is connected again on its own, a
- * bounded number of times, and stops once it connects, the pool shuts down,
- * or its config is replaced (F-10).
+ * A settings server that fails to connect is retried a bounded number of times
+ * and announces its tools whenever it connects, including a connect that was
+ * still in flight when the pool was built (F-10).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { McpBridgeOperations } from '../mcp/nativeBridge'
+import type { McpBridgeConnectResult, McpBridgeOperations } from '../mcp/nativeBridge'
 import type { MCPServerConfigWithName } from '../mcp/types'
 
 vi.mock('../mcp/config', () => ({
@@ -149,6 +149,31 @@ describe('native connect retry', () => {
     await pool.shutdown()
     await wait(60)
     expect(connects).toEqual(['gh'])
+  })
+})
+
+describe('native connect announcement', () => {
+  it('an initial connect still in flight when the pool is built tells the tool offer', async () => {
+    let finish!: (value: McpBridgeConnectResult) => void
+    const bridge: McpBridgeOperations = {
+      connect: () => new Promise<McpBridgeConnectResult>(resolve => {
+        finish = resolve
+      }),
+      async callTool() {
+        return { ok: true, result: {} }
+      },
+      async disconnect() {},
+    }
+    const pool = new MCPPool({ cwd: '/w', nativeBridge: bridge, loadNativeServers: nativeList })
+    void pool.init()
+    await until(() => finish !== undefined)
+    let offered = 0
+    pool.onServersAuthorized(() => {
+      offered++
+    })
+    finish({ ok: true, tools: [{ name: 'echo', description: 'Echo.' }] })
+    await until(() => pool.getServer('gh')?.status === 'connected' && offered === 1)
+    await pool.shutdown()
   })
 })
 
