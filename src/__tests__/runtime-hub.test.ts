@@ -281,6 +281,20 @@ describe('ConnectionHub requests', () => {
     expect(res.ok === true && res.result).toEqual({ id: 'req-42', clientId: 'client-A', mode: 'full' })
   })
 
+  it('a handle says when its connection ended, closed by the hub or by its transport', async () => {
+    const { client, handle, ends } = makeRig()
+    await client.hello()
+    expect(handle.closed()).toBe(false)
+    ends.client.close()
+    await flush()
+    expect(handle.closed()).toBe(true)
+
+    const second = makeRig()
+    await second.client.hello()
+    second.handle.close('shutting_down')
+    expect(second.handle.closed()).toBe(true)
+  })
+
   it('closing the transport aborts every in-flight request and forgets the connection', async () => {
     const { client, registry, hub, ends } = makeRig()
     const signals: AbortSignal[] = []

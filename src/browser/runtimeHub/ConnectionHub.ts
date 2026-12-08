@@ -120,6 +120,8 @@ export type ConnectionHandle = {
   /** Set once the handshake completed. */
   info(): ConnectionInfo | null
   close(code: ByeCode): void
+  /** Whether the connection has ended, by `close` or on its own. */
+  closed(): boolean
 }
 
 const LOCAL_SCOPE: Scope = { mode: 'full', sessions: 'all' }
@@ -212,6 +214,7 @@ export class ConnectionHub {
     return {
       info: () => connection.info,
       close: code => connection.close(code),
+      closed: () => connection.isClosed,
     }
   }
 
@@ -479,6 +482,10 @@ class ClientConnection implements TopicSubscriber {
     }
   }
   private state: 'handshake' | 'challenged' | 'ready' | 'closed' = 'handshake'
+
+  get isClosed(): boolean {
+    return this.state === 'closed'
+  }
   private readonly inflight = new Map<string, AbortController>()
   private readonly blobSends: BlobSendLoop
   private readonly inbox: BlobInbox

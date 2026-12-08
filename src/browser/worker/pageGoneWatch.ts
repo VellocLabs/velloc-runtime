@@ -11,14 +11,20 @@ const PAGE_ALIVE_LOCK = /^velloc-page-alive:[0-9a-f-]{36}$/
 
 type Locks = Pick<LockManager, 'request'>
 
-const owned = new WeakMap<MessagePort, Array<() => void>>()
+type Owned = { release: () => void; ended?: () => boolean }
+
+const owned = new WeakMap<MessagePort, Owned[]>()
 const watched = new WeakSet<MessagePort>()
 
-/** `release` runs if the page behind `port` goes away. */
-export function ownByPage(port: MessagePort, release: () => void): void {
-  const releases = owned.get(port)
-  if (releases) releases.push(release)
-  else owned.set(port, [release])
+/**
+ * `release` runs if the page behind `port` goes away. One that `ended` says
+ * is over already is dropped at the page's next registration, so a page that
+ * lives long keeps only what is still open.
+ */
+export function ownByPage(port: MessagePort, release: () => void, ended?: () => boolean): void {
+  const live = (owned.get(port) ?? []).filter(entry => !entry.ended?.())
+  live.push(ended ? { release, ended } : { release })
+  owned.set(port, live)
 }
 
 /** Wait for the page behind `port`; once per port. `disconnect` drops the port itself. */
@@ -32,7 +38,7 @@ export function watchPage(
   watched.add(port)
   void locks
     .request(lock, () => {
-      for (const release of [disconnect, ...(owned.get(port) ?? [])]) {
+      for (const release of [disconnect, ...(owned.get(port) ?? []).map(entry => entry.release)]) {
         try {
           release()
         } catch (error) {

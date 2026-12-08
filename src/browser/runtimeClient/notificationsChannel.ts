@@ -12,6 +12,8 @@ export type NotificationsSubscription = {
   /** Show it. Never awaited — a client's rendering must not hold the topic up. */
   show: (notification: RuntimeNotification) => void
   onError?: (error: unknown) => void
+  /** Called once, right after the subscribe is sent on `conn`. */
+  onSubscribed?: (conn: RuntimeConnection) => void
 }
 
 export function subscribeRuntimeNotifications(options: NotificationsSubscription): Unsubscribe {
@@ -26,6 +28,7 @@ export function subscribeRuntimeNotifications(options: NotificationsSubscription
       if (!isRuntimeNotification(event.payload)) return
       options.show(event.payload)
     })
+    options.onSubscribed?.(conn)
   }, report)
 
   return () => {

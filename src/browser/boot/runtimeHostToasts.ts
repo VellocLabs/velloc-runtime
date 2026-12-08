@@ -14,7 +14,7 @@ import {
   installPortDisconnectOnUnload,
   resolveRuntimeClientId,
 } from '../runtimeClient/sharedWorkerConnection'
-import { NOTIFICATIONS_TOPIC, type RuntimeNotification } from '../runtimeProtocol'
+import { NOTIFICATIONS_TOPIC, SYS_PING_ROUTE, type RuntimeNotification } from '../runtimeProtocol'
 import { createMessagePortTransport } from '../runtimeTransport'
 import { localizeRuntimeNotification } from '../webview/i18n/modNotification'
 import {
@@ -28,14 +28,17 @@ import { showHostNotification } from '../webview/nexusBridgeActions'
 
 export const DESKTOP_TOASTS_LOCK = 'velloc-desktop-toasts'
 
-/** Whether a runtime host page raises the desktop's toasts. */
+/**
+ * Whether a runtime host page raises the desktop's toasts. A request still
+ * waiting for its grant counts: it is made only once the page is subscribed.
+ */
 export async function desktopToastsServed(
   locks: Pick<LockManager, 'query'> | undefined = globalThis.navigator?.locks,
 ): Promise<boolean> {
   if (!locks) return false
   try {
-    const { held } = await locks.query()
-    return held?.some(lock => lock.name === DESKTOP_TOASTS_LOCK) ?? false
+    const { held, pending } = await locks.query()
+    return [...(held ?? []), ...(pending ?? [])].some(lock => lock.name === DESKTOP_TOASTS_LOCK)
   } catch {
     return false
   }
@@ -49,13 +52,17 @@ export function serveDesktopToasts(deps: {
 }): void {
   const locks = deps.locks ?? globalThis.navigator?.locks
   subscribeRuntimeNotifications({
-    connection: async () => {
-      const connection = await deps.connection()
-      // Held until the page is destroyed.
-      void locks?.request(DESKTOP_TOASTS_LOCK, { mode: 'shared' }, () => new Promise<never>(() => {}))
-      return connection
-    },
+    connection: deps.connection,
     show: deps.show,
+    // The runtime answers one port's requests in order: once the ping is
+    // answered the topic is held, so window pages may step back without a
+    // toast falling between the two. Held until the page is destroyed.
+    onSubscribed: connection => {
+      void connection
+        .request(SYS_PING_ROUTE, { t: Date.now() })
+        .then(() => locks?.request(DESKTOP_TOASTS_LOCK, { mode: 'shared' }, () => new Promise<never>(() => {})))
+        .catch(error => console.warn('[toasts] serving desktop toasts failed:', error))
+    },
   })
 }
 
