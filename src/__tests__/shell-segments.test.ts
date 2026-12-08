@@ -13,7 +13,7 @@ import {
   ruleMayMatchWholeLine,
   shellSegments,
 } from '../permissions/shellSegments'
-import { suggestShellRules } from '../permissions/shellRuleSuggestions'
+import { shellRulesLabel, suggestShellRules } from '../permissions/shellRuleSuggestions'
 import { formatRuleText } from '../permissions/ruleText'
 import { permissionSuggestionsOf } from '../lifecycleHooks/permissionRequestHooks'
 
@@ -61,67 +61,58 @@ describe('shellSegments', () => {
 })
 
 describe('suggestShellRules', () => {
-  it('offers <launcher> <subcommand>:* for a tool launcher and its subcommand', () => {
+  it('offers <command> <subcommand>:* when the second word names a subcommand', () => {
     expect(suggestShellRules('Bash', 'git push origin main')).toEqual(['Bash(git push:*)'])
-    expect(suggestShellRules('Bash', 'git status')).toEqual(['Bash(git status:*)'])
+    expect(suggestShellRules('Bash', 'npm run build --silent')).toEqual(['Bash(npm run:*)'])
     expect(suggestShellRules('Bash', 'docker compose up -d')).toEqual(['Bash(docker compose:*)'])
+    expect(suggestShellRules('Bash', 'rm -rf build')).toEqual(['Bash(rm:*)'])
+    expect(suggestShellRules('PowerShell', 'bun run dev')).toEqual(['PowerShell(bun run:*)'])
     expect(suggestShellRules('Bash', 'cd ./app && cargo build --release > b.log 2>&1; echo $?')).toEqual([
       'Bash(cargo build:*)',
     ])
   })
 
-  it("keeps a package manager's script name: <manager> run <script>:*", () => {
-    expect(suggestShellRules('Bash', 'npm run build')).toEqual(['Bash(npm run build:*)'])
-    expect(suggestShellRules('Bash', 'pnpm run lint -- --fix')).toEqual(['Bash(pnpm run lint:*)'])
-    expect(suggestShellRules('Bash', 'yarn run test:unit')).toEqual(['Bash(yarn run test:unit:*)'])
-    expect(suggestShellRules('Bash', 'npm run-script build')).toEqual(['Bash(npm run-script build:*)'])
-    expect(suggestShellRules('PowerShell', 'bun run dev')).toEqual(['PowerShell(bun run dev:*)'])
-    expect(suggestShellRules('Bash', 'npm run')).toEqual(['Bash(npm run)'])
-    expect(suggestShellRules('Bash', 'npm run --silent build')).toEqual(['Bash(npm run --silent build)'])
-    expect(suggestShellRules('Bash', 'npm test')).toEqual(['Bash(npm test:*)'])
+  it('offers <command>:* when the second word is not a subcommand', () => {
+    expect(suggestShellRules('Bash', 'python train.py --epochs 3')).toEqual(['Bash(python:*)'])
+    expect(suggestShellRules('Bash', 'node -e "1"')).toEqual(['Bash(node:*)'])
+    expect(suggestShellRules('Bash', 'mvn exec:java')).toEqual(['Bash(mvn:*)'])
+    expect(suggestShellRules('Bash', 'ls')).toEqual(['Bash(ls:*)'])
+    expect(suggestShellRules('PowerShell', 'Get-ChildItem C:\\work')).toEqual(['PowerShell(Get-ChildItem:*)'])
   })
 
-  it('offers only the exact line when a command runs code it names', () => {
-    const line = 'cd /d/work/app && node scripts/run.ts --ref main > logs/a.log 2>&1; echo exit $?'
-    expect(suggestShellRules('Bash', line)).toEqual([`Bash(${line})`])
+  it('steps over harmless leading settings and keeps the rest exact', () => {
+    expect(suggestShellRules('Bash', 'NODE_ENV=production npm run build')).toEqual(['Bash(NODE_ENV=production npm run:*)'])
+    expect(allowRuleBySegments('Bash', 'NODE_ENV=production npm run build && make', ['Bash(NODE_ENV=production npm run:*)', 'Bash(make:*)'], [])).toBe(
+      'Bash(NODE_ENV=production npm run:*)',
+    )
+    for (const command of ['FOO=1 npm run build', 'TERM=/x/y npm test', 'npm  run build']) {
+      expect(suggestShellRules('Bash', command), command).toEqual([formatRuleText({ toolName: 'Bash', ruleContent: command })])
+    }
+  })
+
+  it('offers only the exact line when a command is named by path or runs another command', () => {
     const cases: Array<[string, string]> = [
-      ['Bash', 'python -m pytest -q'],
       ['Bash', 'bash deploy.sh && git push'],
       ['Bash', './build.sh && git push'],
       ['Bash', 'timeout 5 make all'],
-      ['Bash', 'FOO=1 npm run build'],
-      ['Bash', 'npx prettier --write src && git add src'],
-      ['Bash', 'cargo run --release'],
-      ['Bash', 'npm exec tsc && npm run build'],
-      ['Bash', 'bun scripts/seed.ts'],
+      ['Bash', 'sudo apt install x'],
+      ['Bash', 'xargs rm < list'],
+      ['Bash', 'eval "$CMD"'],
       ['PowerShell', '.\\deploy.ps1; git push'],
       ['PowerShell', 'pwsh -File x.ps1'],
       ['PowerShell', 'git push; & .\\deploy.ps1'],
-      ['Bash', 'docker compose run web sh && git push'],
-      ['Bash', "git submodule foreach 'git pull' && git push"],
-      ['Bash', 'uv tool run ruff check'],
-      ['Bash', 'go tool cover -html=c.out'],
-      ['Bash', 'npm create vite@latest app'],
-      ['Bash', 'yarn node any.js'],
-      ['Bash', 'cargo +nightly build'],
-      ['Bash', 'mvn exec:java'],
+      ['PowerShell', 'Invoke-Expression $s'],
     ]
     for (const [tool, command] of cases) {
       expect(suggestShellRules(tool, command), command).toEqual([formatRuleText({ toolName: tool, ruleContent: command })])
     }
-  })
-
-  it('offers the exact command otherwise', () => {
-    expect(suggestShellRules('Bash', 'rm -rf build')).toEqual(['Bash(rm -rf build)'])
-    expect(suggestShellRules('Bash', 'node -e "1"')).toEqual(['Bash(node -e "1")'])
-    expect(suggestShellRules('Bash', 'ls $(pwd)')).toEqual(['Bash(ls $\\(pwd\\))'])
     expect(suggestShellRules('Bash', 'cd ./src && ls')).toEqual(['Bash(cd ./src && ls)'])
   })
 
   it('offers one rule per command that needs one, without repeats', () => {
     expect(suggestShellRules('Bash', 'npm test && rm -rf dist && npm test --watch')).toEqual([
       'Bash(npm test:*)',
-      'Bash(rm -rf dist)',
+      'Bash(rm:*)',
     ])
   })
 
@@ -132,17 +123,26 @@ describe('suggestShellRules', () => {
       'Bash(git commit:*)',
       'Bash(git push:*)',
       'Bash(gh pr:*)',
-      'Bash(npm run build:*)',
+      'Bash(npm run:*)',
     ])
-    const six = `${five} && rm -rf dist`
+    const six = `${five} && make dist`
     expect(suggestShellRules('Bash', six)).toEqual([`Bash(${six})`])
+  })
+
+  it('labels the rules as the ask shows them', () => {
+    expect(shellRulesLabel(['Bash(npm run:*)'])).toBe('npm run *')
+    expect(shellRulesLabel(['Bash(git add:*)', 'Bash(rm x)'])).toBe('git add *, rm x')
+    expect(shellRulesLabel(['PowerShell(Get-ChildItem:*)'])).toBe('Get-ChildItem *')
+    expect(shellRulesLabel(['Bash'])).toBeNull()
+    expect(shellRulesLabel(['WebFetch(domain:a.com)'])).toBeNull()
   })
 
   it('offers rules that allow the line they came from and not a different script', () => {
     const line = 'cd ./app && npm run build && git push'
     const rules = suggestShellRules('Bash', line)
-    expect(allowRuleBySegments('Bash', line, rules, [])).toBe('Bash(npm run build:*)')
-    expect(allowRuleBySegments('Bash', 'cd ./app && npm run deploy && git push', rules, [])).toBeUndefined()
+    expect(allowRuleBySegments('Bash', line, rules, [])).toBe('Bash(npm run:*)')
+    expect(allowRuleBySegments('Bash', 'cd ./app && npm run deploy && git push', rules, [])).toBe('Bash(npm run:*)')
+    expect(allowRuleBySegments('Bash', 'cd ./app && npm run deploy && rm -rf /', rules, [])).toBeUndefined()
   })
 
   it('hands every rule to PermissionRequest hooks as one addRules', () => {

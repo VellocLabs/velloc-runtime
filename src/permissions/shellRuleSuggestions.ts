@@ -1,61 +1,35 @@
 /**
  * Contract: the allow rules "Always allow" offers for a one-line `Bash` /
- * `PowerShell` call (F-13). One rule per command that needs one, at most
- * five; a command that runs code it names (an interpreter, a script named by
- * path, a wrapper, a launcher's run form) makes the offer the exact line
- * instead. Offering rules changes no verdict. Pure.
+ * `PowerShell` call (F-13). One `<command> [<subcommand>]:*` rule per
+ * command that needs one, at most five; a command named by path or one that
+ * runs another command makes the offer the exact line instead. Offering
+ * rules changes no verdict. Pure.
  */
-import { formatRuleText } from './ruleText'
-import { isNeutralSegment, shellSegments, TEXT_RUNNERS, WRAPPERS, type ShellSegment } from './shellSegments'
+import { formatRuleText, parseRuleText } from './ruleText'
+import { SHELL_TOOL_ID } from '../prompting/processToolNames'
+import { isNeutralSegment, isShellTool, shellSegments, TEXT_RUNNERS, WRAPPERS, type ShellSegment } from './shellSegments'
 
 /** The most rules one ask offers; a line needing more is offered exactly. */
 const MAX_SUGGESTED_SHELL_RULES = 5
 
-/** Tools whose second word names what they do (`git push`, `cargo build`),
- *  so a rule for the first two words is a useful grant. */
-const LAUNCHERS: ReadonlySet<string> = new Set([
-  'npm', 'pnpm', 'yarn', 'bun', 'uv', 'pip', 'pip3', 'git', 'gh', 'cargo', 'go',
-  'dotnet', 'make', 'docker', 'kubectl', 'mvn', 'gradle',
-])
-
-/** Launchers whose `run <script>` runs a script named in the project
- *  manifest; the grant keeps the script name. */
-const PACKAGE_MANAGERS: ReadonlySet<string> = new Set(['npm', 'pnpm', 'yarn', 'bun'])
-const SCRIPT_RUN_WORDS: ReadonlySet<string> = new Set(['run', 'run-script'])
-
-/** A launcher's second words that run arbitrary code (`cargo run`, `npm exec`, `go tool`). */
-const RUN_FORMS: ReadonlySet<string> = new Set(['run', 'run-script', 'exec', 'x', 'dlx', 'foreach', 'tool'])
-
-/** Third words that run arbitrary code (`docker compose run`, `git submodule foreach`). */
-const NESTED_RUN_FORMS: ReadonlySet<string> = new Set(['run', 'exec', 'foreach'])
-
-/** A package manager's second words that run a package or a file (`npm create`, `yarn node`). */
-const PACKAGE_RUN_FORMS: ReadonlySet<string> = new Set(['create', 'init', 'node'])
-
-/** Commands that run the program, script or text given to them. */
-const INTERPRETERS: ReadonlySet<string> = new Set([
-  'node', 'nodejs', 'deno', 'tsx', 'ts-node', 'python', 'python3', 'py', 'pythonw',
-  'ruby', 'perl', 'php', 'java', 'lua', 'bash', 'sh', 'zsh', 'dash', 'fish',
-  'pwsh', 'powershell', 'cmd', 'osascript',
-])
-
-/** Commands that run the command after them, beyond the shared wrapper list. */
-const MORE_WRAPPERS: ReadonlySet<string> = new Set([
-  'npx', 'pnpx', 'bunx', 'uvx', 'pipx', 'command', 'builtin', 'exec',
+/** Commands that hand their arguments to another command or shell; a prefix
+ *  rule for them would grant whatever runs next, so they are offered exactly. */
+const COMMAND_RUNNERS: ReadonlySet<string> = new Set([
+  'bash', 'sh', 'zsh', 'dash', 'fish', 'ksh', 'csh', 'tcsh', 'cmd', 'pwsh', 'powershell',
+  'doas', 'su', 'runuser', 'pkexec', 'command', 'builtin', 'exec', 'stdbuf', 'chroot',
   'invoke-expression', 'iex', 'start-process', 'invoke-command', 'icm', '&',
 ])
 
-const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/
-const PLAIN_WORD = /^[^-\s][^\s]*$/
-/** A word naming a file: a path or a name with an extension. */
-const FILE_LIKE = /[\\/]|\.[A-Za-z0-9]+$/
-
-/** `bun`'s own subcommands; any other second word runs a file of that name. */
-const BUN_SUBCOMMANDS: ReadonlySet<string> = new Set([
-  'add', 'install', 'i', 'remove', 'rm', 'update', 'link', 'unlink', 'run', 'test',
-  'x', 'exec', 'create', 'init', 'publish', 'build', 'patch', 'pm', 'outdated', 'why',
-  'repl', 'upgrade', 'help',
+/** Variables a leading `NAME=value` may set and still get a prefix rule. */
+const HARMLESS_VARIABLES: ReadonlySet<string> = new Set([
+  'NODE_ENV', 'CI', 'DEBUG', 'TZ', 'LANG', 'LANGUAGE', 'LC_ALL', 'LC_CTYPE', 'TERM',
+  'NO_COLOR', 'FORCE_COLOR', 'COLUMNS', 'GOOS', 'GOARCH', 'CGO_ENABLED',
+  'RUST_LOG', 'RUST_BACKTRACE', 'PYTHONUNBUFFERED', 'PYTHONDONTWRITEBYTECODE',
 ])
+
+const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s
+/** A second word that names a subcommand: lowercase, dash-separated. */
+const SUBCOMMAND_WORD = /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/
 
 type Offer = { rule: string } | 'exact-line'
 
@@ -63,34 +37,39 @@ function bareName(text: string): string {
   return text.toLowerCase().replace(/\.exe$/, '')
 }
 
-/** The rule one command needs, or `exact-line` when it runs code it names. */
-function offerForCommand(toolName: string, segment: ShellSegment): Offer {
-  const exact: Offer = { rule: formatRuleText({ toolName, ruleContent: segment.text }) }
-  const [head, second, third] = segment.words
-  if (!head) return exact
-  if (/[\\/]/.test(head.text) || ASSIGNMENT.test(head.text)) return 'exact-line'
-  const name = bareName(head.text)
-  if (INTERPRETERS.has(name) || WRAPPERS.has(name) || MORE_WRAPPERS.has(name) || TEXT_RUNNERS.has(name)) {
-    return 'exact-line'
+/** How many leading words are harmless `NAME=value` settings (Bash only);
+ *  null when a leading setting is not one of them. */
+function harmlessSettingCount(toolName: string, words: ShellSegment['words']): number | null {
+  if (toolName !== SHELL_TOOL_ID) return 0
+  let count = 0
+  for (const word of words) {
+    const match = ASSIGNMENT.exec(word.text)
+    if (!match) break
+    if (!word.literal || !HARMLESS_VARIABLES.has(match[1]!) || /[\\/]/.test(match[2]!)) return null
+    count++
   }
-  if (!LAUNCHERS.has(name) || !second?.literal || !PLAIN_WORD.test(second.text)) return exact
-  const sub = second.text.toLowerCase()
-  // `bun <name>` runs a file; only its own subcommands are grants.
-  if (name === 'bun' && !BUN_SUBCOMMANDS.has(sub)) return 'exact-line'
-  if (PACKAGE_MANAGERS.has(name) && SCRIPT_RUN_WORDS.has(sub)) {
-    if (!third?.literal || !PLAIN_WORD.test(third.text)) return 'exact-line'
-    return prefixRule(toolName, segment, [head.text, second.text, third.text]) ?? 'exact-line'
-  }
-  if (RUN_FORMS.has(sub) || FILE_LIKE.test(second.text) || /^\+|^exec:/.test(sub)) return 'exact-line'
-  if (PACKAGE_MANAGERS.has(name) && PACKAGE_RUN_FORMS.has(sub)) return 'exact-line'
-  if (third && NESTED_RUN_FORMS.has(third.text.toLowerCase())) return 'exact-line'
-  return prefixRule(toolName, segment, [head.text, second.text]) ?? exact
+  return count
 }
 
-/** `<words>:*` when the command is written as those words then more. */
-function prefixRule(toolName: string, segment: ShellSegment, words: string[]): Offer | null {
-  const lead = words.join(' ')
-  if (!segment.text.startsWith(lead)) return null
+/**
+ * The rule one command needs: `<command> <subcommand>:*` when its second word
+ * names a subcommand, else `<command>:*`, led by any harmless settings as
+ * written. The exact line when the command is named by path, runs another
+ * command, is preceded by a setting outside the harmless list, or is not
+ * written as its words joined by single spaces.
+ */
+function offerForCommand(toolName: string, segment: ShellSegment): Offer {
+  const skip = harmlessSettingCount(toolName, segment.words)
+  if (skip === null) return 'exact-line'
+  const [head, second] = segment.words.slice(skip)
+  if (!head || !head.literal) return 'exact-line'
+  if (/[\\/]/.test(head.text) || ASSIGNMENT.test(head.text)) return 'exact-line'
+  const name = bareName(head.text)
+  if (COMMAND_RUNNERS.has(name) || WRAPPERS.has(name) || TEXT_RUNNERS.has(name)) return 'exact-line'
+  const kept = second?.literal && SUBCOMMAND_WORD.test(second.text) ? skip + 2 : skip + 1
+  // The rule is matched against the command as written, so it must start the same way.
+  const lead = segment.words.slice(0, kept).map(w => w.text).join(' ')
+  if (!segment.text.startsWith(lead)) return 'exact-line'
   return { rule: formatRuleText({ toolName, ruleContent: `${lead}:*` }) }
 }
 
@@ -98,7 +77,7 @@ function prefixRule(toolName: string, segment: ShellSegment, words: string[]): O
  * The allow rules "Always allow" adds for a shell line: one per command that
  * is not a plain directory change or a read-only command. The exact line when
  * the line does not split, all its commands are neutral, a command needing a
- * rule runs code it names, or it needs more than five rules.
+ * rule is offered exactly, or it needs more than five rules.
  */
 export function suggestShellRules(toolName: string, command: string): string[] {
   const exact = [formatRuleText({ toolName, ruleContent: command })]
@@ -113,4 +92,17 @@ export function suggestShellRules(toolName: string, command: string): string[] {
     rules.add(offer.rule)
   }
   return rules.size > MAX_SUGGESTED_SHELL_RULES ? exact : [...rules]
+}
+
+/** What a shell ask's "Always allow" grants, as the user reads it: each
+ *  rule's command text, a prefix shown as `<words> *`, joined by commas.
+ *  Null for a rule that is not a shell content rule. */
+export function shellRulesLabel(rules: readonly string[]): string | null {
+  const parts: string[] = []
+  for (const rule of rules) {
+    const { toolName, ruleContent } = parseRuleText(rule)
+    if (!isShellTool(toolName) || ruleContent === undefined) return null
+    parts.push(ruleContent.replace(/:\*$/, ' *'))
+  }
+  return parts.length > 0 ? parts.join(', ') : null
 }

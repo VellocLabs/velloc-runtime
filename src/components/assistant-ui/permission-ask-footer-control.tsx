@@ -7,6 +7,7 @@ import {
   type ApprovalPick,
 } from './permission-ask-context'
 import { ModNoticeLine } from './mod-ui'
+import { shellRulesLabel } from '@/permissions/shellRuleSuggestions'
 
 /**
  * Permission ask control in the composer footer, for THIS session's pending permission
@@ -35,6 +36,10 @@ export function PermissionAskFooterControl() {
       setBusy(false)
     }
   }
+
+  const alwaysTarget = shellRulesLabel(
+    request.suggestedRules ?? (request.suggestedRule ? [request.suggestedRule] : []),
+  )
 
   // Split the translated template on `{tool}` so the tool name keeps its styled
   // <code> box while the surrounding words honor the locale's word order.
@@ -147,9 +152,10 @@ export function PermissionAskFooterControl() {
             data-slot="permission-allow-always"
             disabled={busy}
             onClick={() => act('allow-always')}
-            className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+            title={alwaysTarget ?? undefined}
+            className="max-w-full truncate rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
           >
-            {t('permission.alwaysAllow')}
+            {alwaysTarget ? t('permission.alwaysAllowFor', { rules: alwaysTarget }) : t('permission.alwaysAllow')}
           </button>
         ) : null}
       </div>

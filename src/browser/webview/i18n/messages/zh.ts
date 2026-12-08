@@ -1211,6 +1211,7 @@ export const zh: Messages = {
   'permission.deny': '拒绝',
   'permission.allowOnce': '允许一次',
   'permission.alwaysAllow': '始终允许',
+  'permission.alwaysAllowFor': '始终允许：{rules}',
   'permission.allowFolderForSession': '本会话允许此文件夹',
   'permission.acceptEditsForSession': '本会话自动接受编辑',
   'permission.allowReadFolder': '允许读取此文件夹',

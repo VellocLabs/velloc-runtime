@@ -1213,6 +1213,7 @@ export const ko: Messages = {
   'permission.deny': '거부',
   'permission.allowOnce': '한 번만 허용',
   'permission.alwaysAllow': '항상 허용',
+  'permission.alwaysAllowFor': '항상 허용: {rules}',
   'permission.allowFolderForSession': '이 세션에서 이 폴더 허용',
   'permission.acceptEditsForSession': '이 세션에서 편집 자동 수락',
   'permission.allowReadFolder': '이 폴더 읽기 허용',

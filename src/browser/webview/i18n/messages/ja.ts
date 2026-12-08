@@ -1216,6 +1216,7 @@ export const ja: Messages = {
   'permission.deny': '拒否',
   'permission.allowOnce': '1 回だけ許可',
   'permission.alwaysAllow': '常に許可',
+  'permission.alwaysAllowFor': '常に許可: {rules}',
   'permission.allowFolderForSession': 'このセッションでこのフォルダを許可',
   'permission.acceptEditsForSession': 'このセッションで編集を自動承認',
   'permission.allowReadFolder': 'このフォルダの読み取りを許可',

@@ -531,9 +531,9 @@ describe('suggestAllowRule (what the ask-modal "Allow" persists)', () => {
       suggestedRule: 'Bash(npm install:*)',
       summary: 'npm install',
     })
-    expect(suggestAllowRule('Bash', { command: 'rm -rf build' }).suggestedRule).toBe('Bash(rm -rf build)')
+    expect(suggestAllowRule('Bash', { command: 'rm -rf build' }).suggestedRule).toBe('Bash(rm:*)')
     expect(suggestAllowRule('PowerShell', { command: 'Get-Date' }).suggestedRule).toBe(
-      'PowerShell(Get-Date)',
+      'PowerShell(Get-Date:*)',
     )
     expect(suggestAllowRule('Bash', { command: 'git add a && cargo build; echo $?' })).toEqual({
       suggestedRule: 'Bash(git add:*)',
@@ -541,7 +541,8 @@ describe('suggestAllowRule (what the ask-modal "Allow" persists)', () => {
       summary: 'git add a && cargo build; echo $?',
     })
     expect(suggestAllowRule('Bash', { command: 'node a.js && python b.py; echo $?' })).toEqual({
-      suggestedRule: 'Bash(node a.js && python b.py; echo $?)',
+      suggestedRule: 'Bash(node:*)',
+      suggestedRules: ['Bash(node:*)', 'Bash(python:*)'],
       summary: 'node a.js && python b.py; echo $?',
     })
   })

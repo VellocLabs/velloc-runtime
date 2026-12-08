@@ -1257,6 +1257,7 @@ export const en = {
   'permission.deny': 'Deny',
   'permission.allowOnce': 'Allow once',
   'permission.alwaysAllow': 'Always allow',
+  'permission.alwaysAllowFor': 'Always allow {rules}',
   'permission.allowFolderForSession': 'Allow this folder for this session',
   'permission.acceptEditsForSession': 'Accept edits for this session',
   'permission.allowReadFolder': 'Allow reading this folder',

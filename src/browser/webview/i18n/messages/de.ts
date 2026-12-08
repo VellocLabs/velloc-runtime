@@ -1222,6 +1222,7 @@ export const de: Messages = {
   'permission.deny': 'Ablehnen',
   'permission.allowOnce': 'Einmal erlauben',
   'permission.alwaysAllow': 'Immer erlauben',
+  'permission.alwaysAllowFor': 'Immer erlauben: {rules}',
   'permission.allowFolderForSession': 'Diesen Ordner für diese Sitzung erlauben',
   'permission.acceptEditsForSession': 'Änderungen in dieser Sitzung übernehmen',
   'permission.allowReadFolder': 'Lesen in diesem Ordner erlauben',

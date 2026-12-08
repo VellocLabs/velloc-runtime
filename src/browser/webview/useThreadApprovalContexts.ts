@@ -138,6 +138,7 @@ export function useThreadApprovalContexts({
           queuedPermissionConfirm.permissionResult.summary ??
           queuedPermissionConfirm.permissionResult.message,
         suggestedRule,
+        suggestedRules: alwaysRules,
         reason: queuedPermissionConfirm.permissionResult.reason,
         directory: queuedPermissionConfirm.permissionResult.directory,
       }
