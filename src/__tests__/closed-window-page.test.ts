@@ -28,31 +28,68 @@ const connection = (over: Partial<ConnectionInfo> = {}): ConnectionInfo =>
 const turnEnd = { message: 'waiting for your input', title: 'A session', notificationType: 'turn_complete' }
 
 describe('the toasts of the runtime host page', () => {
-  it('hands every notification on and says it serves them', async () => {
+  it('hands every notification on and says it serves them only once its subscription is held', async () => {
+    const order: string[] = []
     let publish: ((event: { payload: unknown }) => void) | undefined
+    let answerPing: (() => void) | undefined
     const subscribed = {
       subscribe: vi.fn((_topic: string, listener: (event: { payload: unknown }) => void) => {
+        order.push('subscribe')
         publish = listener
         return () => {}
       }),
+      request: vi.fn((route: string) => {
+        order.push(route)
+        return new Promise<void>(resolve => {
+          answerPing = resolve
+        })
+      }),
     }
-    const request = vi.fn((..._args: unknown[]) => Promise.resolve())
+    const request = vi.fn((name: string, ..._rest: unknown[]) => {
+      order.push(name)
+      return new Promise<never>(() => {})
+    })
     const show = vi.fn()
     serveDesktopToasts({
       connection: async () => subscribed as unknown as RuntimeConnection,
       show,
       locks: { request } as unknown as LockManager,
     })
-    await vi.waitFor(() => expect(publish).toBeDefined())
+    await vi.waitFor(() => expect(answerPing).toBeDefined())
+    expect(request).not.toHaveBeenCalled()
     publish?.({ payload: turnEnd })
     expect(show).toHaveBeenCalledWith(turnEnd)
-    expect(request.mock.calls[0]?.[0]).toBe(DESKTOP_TOASTS_LOCK)
+
+    answerPing?.()
+    await vi.waitFor(() => expect(request).toHaveBeenCalled())
+    expect(order).toEqual(['subscribe', 'sys.ping', DESKTOP_TOASTS_LOCK])
   })
 
-  it('is known to windows by that lock', async () => {
-    const holding = (name: string) => ({ query: async () => ({ held: [{ name }] }) }) as unknown as LockManager
-    expect(await desktopToastsServed(holding(DESKTOP_TOASTS_LOCK))).toBe(true)
-    expect(await desktopToastsServed(holding('another'))).toBe(false)
+  it('takes no lock when the subscription cannot be confirmed', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const request = vi.fn()
+    serveDesktopToasts({
+      connection: async () =>
+        ({
+          subscribe: () => () => {},
+          request: () => Promise.reject(new Error('gone')),
+        }) as unknown as RuntimeConnection,
+      show: vi.fn(),
+      locks: { request } as unknown as LockManager,
+    })
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    expect(request).not.toHaveBeenCalled()
+    warn.mockRestore()
+  })
+
+  it('is known to windows by that lock, held or waiting for its grant', async () => {
+    const locks = (held: string[], pending: string[] = []) =>
+      ({
+        query: async () => ({ held: held.map(name => ({ name })), pending: pending.map(name => ({ name })) }),
+      }) as unknown as LockManager
+    expect(await desktopToastsServed(locks([DESKTOP_TOASTS_LOCK]))).toBe(true)
+    expect(await desktopToastsServed(locks([], [DESKTOP_TOASTS_LOCK]))).toBe(true)
+    expect(await desktopToastsServed(locks(['another'], ['another']))).toBe(false)
   })
 
   it('is no window, and no client that holds back a restart', () => {
@@ -173,6 +210,29 @@ describe('a page that went away without saying so', () => {
     expect(released).toEqual([])
     die()
     expect(released).toEqual(['port', 'connection'])
+  })
+
+  it('keeps only what is still open of what a long-lived page attached', () => {
+    const port = {} as MessagePort
+    const { locks, die } = fakeLocks()
+    const released: string[] = []
+    let firstEnded = false
+    watchPage(port, lock, () => released.push('port'), locks)
+    ownByPage(port, () => released.push('first'), () => firstEnded)
+    firstEnded = true
+    ownByPage(port, () => released.push('second'), () => false)
+    die()
+    expect(released).toEqual(['port', 'second'])
+  })
+
+  it('releases at once what reaches the worker after its page is gone', () => {
+    const port = {} as MessagePort
+    const { locks, die } = fakeLocks()
+    const released: string[] = []
+    watchPage(port, lock, () => released.push('port'), locks)
+    die()
+    ownByPage(port, () => released.push('late'))
+    expect(released).toEqual(['port', 'late'])
   })
 
   it('cannot make the runtime wait on another lock', () => {

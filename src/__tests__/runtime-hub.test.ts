@@ -281,6 +281,20 @@ describe('ConnectionHub requests', () => {
     expect(res.ok === true && res.result).toEqual({ id: 'req-42', clientId: 'client-A', mode: 'full' })
   })
 
+  it('a handle says when its connection ended, closed by the hub or by its transport', async () => {
+    const { client, handle, ends } = makeRig()
+    await client.hello()
+    expect(handle.closed()).toBe(false)
+    ends.client.close()
+    await flush()
+    expect(handle.closed()).toBe(true)
+
+    const second = makeRig()
+    await second.client.hello()
+    second.handle.close('shutting_down')
+    expect(second.handle.closed()).toBe(true)
+  })
+
   it('closing the transport aborts every in-flight request and forgets the connection', async () => {
     const { client, registry, hub, ends } = makeRig()
     const signals: AbortSignal[] = []
@@ -380,6 +394,19 @@ describe('topics', () => {
     expect(events[0]).toEqual({ kind: 'evt', topic: 't/one', seq: 2, payload: { a: 1 }, form: 'snapshot' })
     expect(events[1]).toEqual({ kind: 'evt', topic: 't/one', seq: 3, type: 'updated', payload: { live: 1 }, form: 'delta' })
     expect(events.every(isFrame)).toBe(true)
+  })
+
+  it('a ping sent after a subscribe is answered once the subscription is registered', async () => {
+    const state = new Map<string, unknown[]>([['t/order', [{ s: 1 }]]])
+    const { client, broker } = makeRig()
+    broker.registerProvider(simpleProvider(state))
+    await client.hello()
+    void client.request(TOPICS_SUBSCRIBE_ROUTE, { topics: [{ topic: 't/order' }] })
+    const ping = await client.request(SYS_PING_ROUTE, { t: 7 })
+    expect(ping.ok).toBe(true)
+    broker.publish('t/order', { live: 1 }, { type: 'updated' })
+    const events = await client.eventsFor('t/order', 2)
+    expect(events.some(e => e.form === 'delta' && (e.payload as { live?: number }).live === 1)).toBe(true)
   })
 
   it('a multi-page snapshot marks every page but the last with more:true', async () => {

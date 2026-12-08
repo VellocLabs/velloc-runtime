@@ -189,7 +189,7 @@ export class PortMessageRouter {
         if (!runtimePort) return
         if (message.delegate === undefined) {
           const handle = this.host.attachRuntimePort(runtimePort, message.homeDir, message.panelId)
-          ownByPage(port, () => handle.close('shutting_down'))
+          ownByPage(port, () => handle.close('shutting_down'), () => handle.closed())
           return
         }
         const delegate = parsePortDelegation(message.delegate)
@@ -200,7 +200,7 @@ export class PortMessageRouter {
           return
         }
         const handle = this.host.attachRuntimePort(runtimePort, message.homeDir, message.panelId, delegate)
-        ownByPage(port, () => handle.close('shutting_down'))
+        ownByPage(port, () => handle.close('shutting_down'), () => handle.closed())
         return
       }
 
