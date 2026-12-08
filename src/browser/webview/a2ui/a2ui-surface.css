@@ -34,6 +34,15 @@
   padding: 0;
 }
 
+/*
+ * The root of a studio surface in the pane sits centred: a root given a
+ * maxWidth narrower than the pane keeps equal space on both sides (F-1).
+ */
+[data-slot='a2ui-surface'] [data-generative-ui-root] > :not(style, [data-a2ui-accessibility]),
+[data-slot='a2ui-surface'] [data-generative-ui-root] > [data-a2ui-accessibility] > * {
+  margin-inline: auto;
+}
+
 /* A Card in a Grid cell fills the cell, so the cards of one row are one height (F-1). */
 [data-slot='a2ui-grid-cell'] > a2ui-card {
   display: flex;
