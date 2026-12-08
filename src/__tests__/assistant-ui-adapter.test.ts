@@ -4010,6 +4010,22 @@ describe('shouldDismissBootWelcome', () => {
     ).toBe(true)
   })
 
+  it('dismisses a session with a turn in flight once it has painted', () => {
+    // A page that opens on a running session never sees `ready` until the turn ends.
+    const midTurn = makeState({messageCount: 5}, transcriptOf(5), 'submitting')
+    expect(shouldDismissBootWelcome(midTurn, notPainted)).toBe(false)
+    expect(shouldDismissBootWelcome(midTurn, painted)).toBe(true)
+    expect(
+      shouldDismissBootWelcome(makeState({messageCount: 0}, transcriptOf(0), 'submitting'), notPainted),
+    ).toBe(true)
+  })
+
+  it('holds for a session in error', () => {
+    expect(
+      shouldDismissBootWelcome(makeState({messageCount: 5}, transcriptOf(5), 'error'), painted),
+    ).toBe(false)
+  })
+
   it('dismisses an all-internal transcript via the bodyHydrated signal', () => {
     // messageCount > 0 but the transcript converts to nothing (mirrors the
     // shouldShowLoadingSkeleton forever-skeleton guard). AssistantUiThread fires

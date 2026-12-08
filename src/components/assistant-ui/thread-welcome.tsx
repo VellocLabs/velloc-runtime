@@ -16,12 +16,9 @@ import { getBootDiagnosticTraceId, installSessionTracer } from "@/utils/sessionT
 
 // Exported so it can be rendered at the AssistantUiThread level as a
 // panel-wide overlay (covering ThreadHeader + main + Composer)
-// instead of being constrained to the Viewport's inner area. Lifecycle
-// effects (mount tracer, unmount CustomEvent that drives boot dispatch)
-// are unchanged regardless of where the component is mounted.
+// instead of being constrained to the Viewport's inner area.
 export const ThreadWelcome: FC = () => {
-  // Tracer events on mount/unmount, plus a one-shot DOM event on unmount that
-  // MultiSessionShell uses as the "conversation is now visible" signal.
+  // Tracer events and boot marks on mount/unmount.
   useEffect(() => {
     const tracer = installSessionTracer({ context: "ui" });
     tracer.event("boot.threadWelcome.mounted", {
@@ -42,25 +39,13 @@ export const ThreadWelcome: FC = () => {
       tracer.event("boot.threadWelcome.unmounted", {
         traceId: getBootDiagnosticTraceId(),
       });
-      // Capture the unmount moment too (only the first one — i.e. the
-      // real "messages now visible" transition; the early loading→ready
-      // transient unmount happens before threadWelcomeUnmountedMs is
-      // ever the right answer, but the listener-arming logic in
-      // MultiSessionShell ensures we only react to the right one).
-      try {
-        const um = (globalThis as { __nexusBootMarks?: Record<string, number> })
-          .__nexusBootMarks ?? {};
-        if (um.threadWelcomeFirstUnmountedMs == null) {
-          um.threadWelcomeFirstUnmountedMs = Date.now();
-          (globalThis as { __nexusBootMarks?: Record<string, number> })
-            .__nexusBootMarks = um;
-        }
-        globalThis.dispatchEvent(
-          new CustomEvent("nexus:threadWelcome:unmounted"),
-        );
-      } catch {
-        // CustomEvent unavailable — ignore. Fallback paths in
-        // MultiSessionShell handle a missed signal via timeout/other gates.
+      // The first unmount of the page life, for the boot timeline.
+      const um = (globalThis as { __nexusBootMarks?: Record<string, number> })
+        .__nexusBootMarks ?? {};
+      if (um.threadWelcomeFirstUnmountedMs == null) {
+        um.threadWelcomeFirstUnmountedMs = Date.now();
+        (globalThis as { __nexusBootMarks?: Record<string, number> })
+          .__nexusBootMarks = um;
       }
     };
   }, []);

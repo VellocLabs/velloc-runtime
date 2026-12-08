@@ -925,7 +925,7 @@ const AssistantMessageBodyImpl: FC = () => {
   // ToolFallback / Reasoning) until the second render scheduled by the
   // useEffect above. The cost-saving is in skipping the heavy render
   // work on the first commit so unrelated downstream effects
-  // (ThreadWelcome unmount → boot dispatch → parent overlay fade-out)
+  // (the loading skeleton's end → boot dispatch → parent overlay fade-out)
   // can run promptly.
   if (!hydrated) {
     return null;

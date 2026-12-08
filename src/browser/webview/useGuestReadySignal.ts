@@ -79,9 +79,9 @@ export function useGuestReadySignal({
     const snapshotReady = marks.workerSnapshotReadyMs ?? null
     const firstMsgs = marks.firstWorkerMessagesReceivedMs ?? null
     const transcriptMerged = marks.transcriptMergedMs ?? null
-    // Use the "real" unmount captured by the shell's gated listener —
-    // threadWelcomeFirstUnmountedMs would catch the loading→ready
-    // transient unmount that fires before snapshot is loaded.
+    // When the conversation first replaced the loading skeleton of an attached
+    // session; threadWelcomeFirstUnmountedMs also catches the transient unmount
+    // before the snapshot is loaded.
     const twUnmount = marks.threadWelcomeRealUnmountedMs ?? null
     // Keep the "first" unmount available for diagnostic purposes (so we
     // can see if the transient unmount happened at all and when).

@@ -57,6 +57,7 @@ import {
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
+import { LoadingSkeletonReport } from './LoadingSkeletonReport'
 import { InkRipple } from '@/components/assistant-ui/ink-ripple'
 import { SessionAttentionDot } from '@/components/assistant-ui/session-attention-dot'
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
@@ -1400,6 +1401,7 @@ function InteractiveAssistantUiThread({
               Loading overlay: while s.thread.isEmpty AND shouldShowLoadingSkeleton, which is false for
               an empty new thread and for a delivered transcript with no renderable messages.
             */}
+            <LoadingSkeletonReport sessionId={threadSessionId} loading={showLoadingSkeleton} />
             {showLoadingSkeleton && (
               <AuiIf condition={(s) => s.thread.isEmpty}>
                 <div

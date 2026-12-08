@@ -39,6 +39,7 @@ import {
 } from './assistantUiAdapterLines'
 import { createLiveAssistantMessages } from './assistantUiAdapterLive'
 import { lastDerivation } from './rowDerivation'
+import { sessionIsAttached } from './loadingSkeletonPresence'
 export {
   PROVIDER_API_ERROR_RESUME_PROMPT,
   type ProviderApiErrorRetryAction,
@@ -814,7 +815,7 @@ export function transcriptWillHydrateAssistantBody(
 /**
  * Whether the host boot-welcome overlay can be dismissed: the DISMISS half of the loading
  * contract, consistent with `shouldShowLoadingSkeleton` (the SHOW half). Event-driven, no
- * timer: ready status + snapshot; then, for a non-empty thread, `threadWelcomeUnmounted`
+ * timer: an attached session (idle or mid-turn) + snapshot; then, for a non-empty thread, `threadWelcomeUnmounted`
  * AND `bodyHydrated`.
  */
 export function shouldDismissBootWelcome(
@@ -824,7 +825,8 @@ export function shouldDismissBootWelcome(
   // A SETTLED transcript-only view dismisses immediately, before the status check (a failed
   // read leaves `status: 'error'`); the SHOW half is false for it too.
   if (state.transcriptOnly) return true
-  if (state.status !== 'ready') return false
+  // A turn in flight is no reason to hold: the session is attached and usable.
+  if (!sessionIsAttached(state.status)) return false
   if (state.snapshot == null) return false
   // Never dismiss on the bare pre-runtime snapshot (neither `initialized` nor `uiReady`); a
   // provisional `uiReady` snapshot is dismissal-worthy, the render gates still apply.

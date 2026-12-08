@@ -206,6 +206,8 @@ import {
 import { useSessionManager } from './useSessionManager'
 import { useMultiSessionClients } from './useMultiSessionClients'
 import { useGuestReadySignal } from './useGuestReadySignal'
+import { useConversationShown } from './useConversationShown'
+import { sessionIsAttached } from './loadingSkeletonPresence'
 import { useSessionAttention } from './useSessionAttention'
 import { withAskedInText } from './sessionAttention'
 import { useSessionChannelFeed } from './useSessionChannelFeed'
@@ -1144,7 +1146,7 @@ export function MultiSessionShell({
     let mutated = false
     if (
       bootMarks.workerSnapshotReadyMs == null &&
-      activeState.status === 'ready' &&
+      sessionIsAttached(activeState.status) &&
       activeState.snapshot != null
     ) {
       bootMarks.workerSnapshotReadyMs = Date.now()
@@ -1183,51 +1185,10 @@ export function MultiSessionShell({
 
   // -- BOOT-COMPLETE SIGNAL TO PARENT WEBUI --
   // Tell the parent to drop its welcome overlay once the shell is interactive: status ready,
-  // a snapshot, and — when messageCount > 0 — ThreadWelcome unmounted. Fires once per page.
-  const [threadWelcomeUnmounted, setThreadWelcomeUnmounted] = useState(false)
-  // Only listen for ThreadWelcome unmount AFTER the gate conditions have
-  // been met. Earlier unmounts (e.g. the loading→ready transition that
-  // briefly unmounts ThreadWelcome before snapshot arrives, around the
-  // 567 ms mark in the trace) are not the unmount we care about — we
-  // want the unmount that fires when assistant-ui finally swaps in the
-  // message list, which can only happen after snapshot + transcript are
-  // loaded.
-  const shouldArmThreadWelcomeUnmountListener =
-    !threadWelcomeUnmounted &&
-    activeState.status === 'ready' &&
-    activeState.snapshot != null &&
-    activeState.snapshot.messageCount > 0
-  useEffect(() => {
-    if (!shouldArmThreadWelcomeUnmountListener) return
-    const handler = () => {
-      setThreadWelcomeUnmounted(true)
-      // Boot instrumentation: capture the "real" ThreadWelcome unmount
-      // — i.e. the one that fires AFTER snapshot is loaded and assistant-
-      // ui has actually swapped to the message list. The earlier capture
-      // in thread.tsx fires on EVERY unmount including the loading→ready
-      // transient, which produced a negative ms_merged_to_unmount delta
-      // in the first run of this instrumentation. This listener is gated
-      // by `shouldArmThreadWelcomeUnmountListener` so it can only fire
-      // for the right unmount.
-      const m = (globalThis as { __nexusBootMarks?: Record<string, number> })
-        .__nexusBootMarks ?? {}
-      if (m.threadWelcomeRealUnmountedMs == null) {
-        m.threadWelcomeRealUnmountedMs = Date.now()
-        ;(globalThis as { __nexusBootMarks?: Record<string, number> })
-          .__nexusBootMarks = m
-      }
-    }
-    globalThis.addEventListener(
-      'nexus:threadWelcome:unmounted',
-      handler as EventListener,
-    )
-    return () => {
-      globalThis.removeEventListener(
-        'nexus:threadWelcome:unmounted',
-        handler as EventListener,
-      )
-    }
-  }, [shouldArmThreadWelcomeUnmountListener])
+  // a snapshot, and — when messageCount > 0 — the conversation shown in place of the loading
+  // skeleton. Fires once per page. The skeleton is read as a state, so a session whose
+  // snapshot and transcript arrive together, or whose skeleton never mounts, still counts.
+  const threadWelcomeUnmounted = useConversationShown(activeState, activeSessionId)
 
   // Body-hydration gate: hold the overlay until the first AssistantMessageBody hydrates.
   // Empty threads never fire it; the dispatch gate handles `messageCount === 0`.
