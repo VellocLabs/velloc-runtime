@@ -300,6 +300,7 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   const rowsRef = useRef(new Map<number, HTMLDivElement>());
   const pinnedRef = useRef(new Set<number>());
   const prevCountRef = useRef(0);
+  const prevConversationCountRef = useRef(0);
   const initializedRef = useRef(false);
   // See `updateRange`: the one first-pass head-window skip has been spent.
   const skippedFirstInitRef = useRef(false);
@@ -316,8 +317,11 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   // Keep the height table sized to the transcript. A SHRINKING count means the
   // transcript was rewritten (compaction, rewind, fork, edit-and-resend), so
   // index-keyed heights and pins no longer describe the same messages and are
-  // dropped; growth is an append and keeps everything measured so far.
-  if (count < prevCountRef.current) {
+  // dropped; growth is an append and keeps everything measured so far. The
+  // row of the reply assistant-ui expects is not part of the transcript: it
+  // going away is not a rewrite.
+  const conversationCount = conversationIds === null ? count : conversationIds.length;
+  if (conversationCount < prevConversationCountRef.current) {
     heightsRef.current = [];
     measuredRef.current = [];
     pinnedRef.current.clear();
@@ -336,6 +340,7 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
     }
   }
   prevCountRef.current = count;
+  prevConversationCountRef.current = conversationCount;
   offsetsRef.current = computeOffsets(heightsRef.current);
 
   // Before any scroll geometry exists, render the tail: the thread locks to the

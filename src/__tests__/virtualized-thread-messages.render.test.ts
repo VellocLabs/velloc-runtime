@@ -68,12 +68,14 @@ const rect = (top: number, height: number): DOMRect =>
     toJSON: () => ({}),
   }) as DOMRect
 
-function mountList(
+let rerenderList: (tree: ReturnType<typeof createElement>) => void = () => {}
+
+function listTree(
   count: number,
   isForeground = true,
   withContentWindow = false,
   compensateScroll: (deltaPx: number) => void = () => {},
-): void {
+): ReturnType<typeof createElement> {
   thread.count = count
   if (withContentWindow) thread.held ??= conversationIds(count)
   const viewportRef = { current: viewport }
@@ -83,9 +85,7 @@ function mountList(
     compensateScroll,
     components: {} as never,
   })
-  act(() => {
-    render(
-      withContentWindow
+  return withContentWindow
         ? createElement(
             HistoryContentWindowContext.Provider,
             {
@@ -103,10 +103,25 @@ function mountList(
             },
             list,
           )
-        : list,
-      { container: viewport, baseElement: document.body },
-    )
+        : list
+}
+
+function mountList(
+  count: number,
+  isForeground = true,
+  withContentWindow = false,
+  compensateScroll: (deltaPx: number) => void = () => {},
+): void {
+  const tree = listTree(count, isForeground, withContentWindow, compensateScroll)
+  act(() => {
+    rerenderList = render(tree, { container: viewport, baseElement: document.body }).rerender
   })
+}
+
+/** Renders the mounted list again for a conversation of `count` rows. */
+function remountList(count: number): void {
+  const tree = listTree(count, true, true)
+  act(() => rerenderList(tree))
 }
 
 function scrollTo(top: number): void {
@@ -358,6 +373,35 @@ describe('VirtualizedThreadMessages', () => {
     expect(
       viewport.querySelector(`[data-message-index="${count}"] [data-testid]`)?.getAttribute('data-testid'),
     ).toBe(`msg-${count}`)
+  })
+
+  it('keeps the measured heights when the expected reply gives way to the real one', () => {
+    // Rows taller than the estimate, so a forgotten height shows in the total.
+    const tall = ROW_HEIGHT * 2
+    Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
+      const index = (this as HTMLElement).dataset?.messageIndex
+      if (index === undefined) return rect(0, VIEWPORT_HEIGHT)
+      return rect(Number(index) * tall - viewport.scrollTop, tall)
+    }
+    const total = (): number =>
+      spacerHeights().reduce((sum, h) => sum + h, 0) + renderedIndices().length * tall
+    const count = 40
+    mountList(count, true, true)
+    scrollTo(0)
+    scrollTo(count * tall - VIEWPORT_HEIGHT)
+    expect(renderedIndices()).not.toContain(0)
+    const before = total()
+
+    // The reply lands in the conversation a commit before assistant-ui drops
+    // the row it showed while waiting for it.
+    thread.held = [...conversationIds(count + 1), '__optimistic__abc']
+    remountList(count + 1)
+    thread.held = conversationIds(count + 1)
+    remountList(count + 1)
+
+    expect(renderedIndices()).toContain(count)
+    expect(renderedIndices()).not.toContain(count + 1)
+    expect(total()).toBe(before + tall)
   })
 
   it('does not show a message that left the conversation while assistant-ui still holds it', () => {
