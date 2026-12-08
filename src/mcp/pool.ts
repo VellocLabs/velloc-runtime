@@ -631,9 +631,6 @@ export class MCPPool {
     if (signedIn) {
       const targets = stored ? matches.filter(server => server.status !== 'connected') : matches
       await Promise.all(targets.map(server => this.reconnectSignedIn(server)))
-      if (targets.some(server => this.servers.get(server.name)?.status === 'connected')) {
-        this.notifyAuthorized()
-      }
       return
     }
     await Promise.all(
