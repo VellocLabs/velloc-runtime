@@ -1451,6 +1451,9 @@ export const ko: Messages = {
   'backgroundTasks.reloadTranscript': '대화 기록 다시 불러오기',
   'backgroundTasks.taskActions': '작업 메뉴',
   'backgroundTasks.systemPrompt': '시스템 프롬프트',
+  'backgroundTasks.toolInput': '입력',
+  'backgroundTasks.toolResult': '결과',
+  'backgroundTasks.toolFailed': '도구 실패',
   'backgroundTasks.paramsHeader': '파라미터',
   'backgroundTasks.timeoutLabel': '제한 시간',
   'backgroundTasks.timeoutUnbounded':

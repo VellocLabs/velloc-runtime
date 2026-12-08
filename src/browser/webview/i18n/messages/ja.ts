@@ -1454,6 +1454,9 @@ export const ja: Messages = {
   'backgroundTasks.reloadTranscript': '会話ログを再読み込み',
   'backgroundTasks.taskActions': 'タスクの操作',
   'backgroundTasks.systemPrompt': 'システムプロンプト',
+  'backgroundTasks.toolInput': '入力',
+  'backgroundTasks.toolResult': '結果',
+  'backgroundTasks.toolFailed': 'ツールが失敗しました',
   'backgroundTasks.paramsHeader': 'パラメータ',
   'backgroundTasks.timeoutLabel': 'タイムアウト',
   'backgroundTasks.timeoutUnbounded':

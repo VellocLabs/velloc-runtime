@@ -317,6 +317,17 @@ export type NexusTaskTranscriptEntry = {
   text: string
   /** Tool names invoked in this (assistant) step, if any. */
   tools: string[]
+  /** The same step's tool calls with their input and, once it arrived, result. */
+  calls?: NexusTaskTranscriptCall[]
+}
+
+/** One tool call in a sub-agent transcript; text fields are capped. */
+export type NexusTaskTranscriptCall = {
+  name: string
+  /** Input rendered as JSON text. */
+  input: string
+  result?: string
+  isError?: boolean
 }
 
 /**

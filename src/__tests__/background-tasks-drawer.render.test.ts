@@ -907,15 +907,81 @@ describe('BackgroundTasksDrawer side-task kinds', () => {
     expect(text).toContain('Generate a short title')
     expect(text).toContain('Fixing The Build')
     expect(text).toContain('claude-haiku-4-5')
-    // The fixed system prompt sent with the call renders in its own block.
+    // The fixed system prompt renders in its own block, collapsed until its
+    // `>` toggle is pressed.
     const sysBlock = document.querySelector(
       '[data-testid="background-tasks-detail-system-prompt"]',
     )
     expect(sysBlock).not.toBeNull()
+    expect(sysBlock!.getAttribute('data-open')).toBe('false')
     expect(sysBlock!.textContent).toContain('System prompt')
+    expect(sysBlock!.textContent).not.toContain('Reply with ONLY the title.')
+    const toggle = sysBlock!.querySelector('button')!
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    fireEvent.click(toggle)
+    expect(sysBlock!.getAttribute('data-open')).toBe('true')
     expect(sysBlock!.textContent).toContain('Reply with ONLY the title.')
     // Empty transcript is by design — never the agent empty-state error.
     expect(text).not.toContain('No messages to show')
+  })
+
+  it("a sub-agent's transcript shows text and each tool call with its input and result", async () => {
+    const detail: NexusTaskDetail = {
+      entries: [
+        { role: 'user', text: 'find the config loader', tools: [] },
+        {
+          role: 'assistant',
+          text: 'Searching **now**',
+          tools: ['Grep', 'Read'],
+          calls: [
+            {
+              name: 'Grep',
+              input: '{\n  "pattern": "loadConfig"\n}',
+              result: 'src/config.ts:12',
+            },
+            { name: 'Read', input: '{}', result: 'ENOENT', isError: true },
+          ],
+        },
+      ],
+      info: { type: 'local_agent', model: 'm', task: 'find the config loader' },
+    }
+    const agentRow: NexusTaskSummaryRow = {
+      sessionId: 'a-agent1',
+      spawnerSessionId: 'P',
+      status: 'success',
+      type: 'local_agent',
+      description: 'Explore',
+      startedAt: NOW - 9_000,
+      finishedAt: NOW - 8_000,
+    }
+    render(
+      createElement(
+        BackgroundTasksDrawer,
+        drawerProps({
+          rows: [agentRow],
+          focusSessionId: 'a-agent1',
+          loadTranscript: async () => detail,
+        }),
+      ),
+    )
+    await waitFor(() =>
+      expect(document.querySelector('[data-testid="subagent-transcript"]')).not.toBeNull(),
+    )
+    const list = document.querySelector('[data-testid="subagent-transcript"]')!
+    expect(list.querySelector('[data-role="user"]')!.textContent).toBe(
+      'find the config loader',
+    )
+    // Assistant text renders as markdown.
+    expect(list.querySelector('[data-role="assistant"] strong')!.textContent).toBe('now')
+    const tools = list.querySelectorAll('[data-testid="subagent-transcript-tool"]')
+    expect(tools).toHaveLength(2)
+    // Collapsed: name and a one-line input summary, no result yet.
+    expect(tools[0].textContent).toContain('Grep')
+    expect(tools[0].textContent).toContain('loadConfig')
+    expect(tools[0].textContent).not.toContain('src/config.ts:12')
+    fireEvent.click(tools[0].querySelector('button')!)
+    expect(tools[0].textContent).toContain('src/config.ts:12')
+    expect(tools[1].querySelector('[aria-label="Tool failed"]')).not.toBeNull()
   })
 
   it("a FORK's detail renders its transcript below the Task/Model header", async () => {
@@ -1322,6 +1388,11 @@ describe('BackgroundTasksDrawer detail header (effort + no inner scrollbars)', (
           '[data-testid="background-tasks-detail-system-prompt"]',
         ),
       ).not.toBeNull(),
+    )
+    fireEvent.click(
+      document.querySelector<HTMLElement>(
+        '[data-testid="background-tasks-detail-system-prompt"] button',
+      )!,
     )
     const pre = document.querySelector<HTMLElement>(
       '[data-testid="background-tasks-detail-system-prompt"] pre',

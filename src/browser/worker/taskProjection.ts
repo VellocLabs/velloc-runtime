@@ -2,7 +2,11 @@
  * Pure projections for background tasks: transcript text/entries, finished-record snapshots, drawer
  * labels and `<task-notification>` formatting.
  */
-import type { NexusTaskRunStats, NexusTaskTranscriptEntry } from '../bridge/protocol/ui'
+import type {
+  NexusTaskRunStats,
+  NexusTaskTranscriptCall,
+  NexusTaskTranscriptEntry,
+} from '../bridge/protocol/ui'
 import type { SubAgentSnapshot } from '../../team/subAgentController'
 import type { ForkTaskStart } from '../../backgroundTasks/sideTaskSink'
 import type { FinishedSubAgentRecord, NexusTaskDeliveryResult } from './taskTypes'
@@ -66,14 +70,17 @@ export function extractFinalAssistantMessage(
  * Project a sub-agent's persisted transcript (raw `BrowserTranscriptEntry[]` or
  * a `BrowserConversationRecord`'s `messages`) into the compact read-only entries
  * the Background Tasks drawer's detail view renders: each user/assistant step's
- * text plus the names of any tools the assistant invoked. Skips meta/title
+ * text plus the tools the assistant invoked; with `withCalls` (the detail view
+ * only) also each call's input and the result a later tool-result block carried. Skips meta/title
  * entries and tool-result-only user turns. Tolerant of the SDK + provider
  * message shapes (mirrors `extractFinalAssistantText`'s block handling).
  */
 export function projectSubAgentTranscript(
   messages: readonly unknown[],
+  options: { withCalls?: boolean } = {},
 ): NexusTaskTranscriptEntry[] {
   const out: NexusTaskTranscriptEntry[] = []
+  const callsById = new Map<string, NexusTaskTranscriptCall>()
   for (const raw of messages) {
     const m = raw as {
       type?: string
@@ -90,6 +97,7 @@ export function projectSubAgentTranscript(
         : null
     const texts: string[] = []
     const tools: string[] = []
+    const calls: NexusTaskTranscriptCall[] = []
     if (blocks) {
       for (const b of blocks) {
         const block = b as {
@@ -97,9 +105,36 @@ export function projectSubAgentTranscript(
           text?: string
           name?: string
           toolName?: string
+          id?: string
+          toolCallId?: string
+          tool_use_id?: string
+          input?: unknown
+          args?: unknown
+          content?: unknown
+          result?: unknown
+          output?: unknown
+          is_error?: boolean
+          isError?: boolean
         }
         if (block?.type === 'text' && typeof block.text === 'string') {
           texts.push(block.text)
+        } else if (block?.type === 'tool_result' || block?.type === 'tool-result') {
+          const call = callsById.get(
+            String(block.tool_use_id ?? block.toolCallId ?? ''),
+          )
+          if (call && options.withCalls) {
+            call.result = capTranscriptText(
+              toolResultText(block.content ?? block.result ?? block.output),
+            )
+            const output = block.output as { type?: unknown } | undefined
+            if (
+              block.is_error === true ||
+              block.isError === true ||
+              (typeof output?.type === 'string' && output.type.startsWith('error'))
+            ) {
+              call.isError = true
+            }
+          }
         } else if (block?.type === 'tool-call' || block?.type === 'tool_use') {
           // Live stream messages carry the canonical Vercel shape
           // ({ type: 'tool-call', toolName }); persisted/bridge data carries the
@@ -111,6 +146,14 @@ export function projectSubAgentTranscript(
           const toolName = block.toolName ?? block.name
           if (typeof toolName === 'string') {
             tools.push(toolName)
+            if (!options.withCalls) continue
+            const call: NexusTaskTranscriptCall = {
+              name: toolName,
+              input: capTranscriptText(jsonText(block.input ?? block.args)),
+            }
+            calls.push(call)
+            const id = block.id ?? block.toolCallId
+            if (typeof id === 'string') callsById.set(id, call)
           }
         }
       }
@@ -121,9 +164,48 @@ export function projectSubAgentTranscript(
     }
     const text = texts.join('\n').trim()
     if (!text && tools.length === 0) continue
-    out.push({ role: m.type, text, tools })
+    out.push(
+      calls.length > 0
+        ? { role: m.type, text, tools, calls }
+        : { role: m.type, text, tools },
+    )
   }
   return out
+}
+
+/** Longest input or result text a transcript call carries. */
+export const TRANSCRIPT_CALL_TEXT_CAP = 2000
+
+function capTranscriptText(text: string): string {
+  return text.length > TRANSCRIPT_CALL_TEXT_CAP
+    ? `${text.slice(0, TRANSCRIPT_CALL_TEXT_CAP)}…`
+    : text
+}
+
+function jsonText(value: unknown): string {
+  if (value === undefined) return ''
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value, null, 2) ?? ''
+  } catch {
+    return String(value)
+  }
+}
+
+function toolResultText(value: unknown): string {
+  if (Array.isArray(value)) {
+    return value
+      .map((part) => {
+        const p = part as { type?: string; text?: unknown }
+        return typeof p?.text === 'string' ? p.text : jsonText(part)
+      })
+      .join('\n')
+  }
+  const wrapped = value as { type?: string; value?: unknown }
+  if (wrapped && typeof wrapped === 'object' && 'value' in wrapped) {
+    return jsonText(wrapped.value)
+  }
+  return jsonText(value)
 }
 
 type UsageFigures = Omit<NexusTaskRunStats, 'toolUses'>

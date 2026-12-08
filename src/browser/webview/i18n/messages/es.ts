@@ -1467,6 +1467,9 @@ export const es: Messages = {
   'backgroundTasks.reloadTranscript': 'Recargar la transcripción',
   'backgroundTasks.taskActions': 'Acciones de la tarea',
   'backgroundTasks.systemPrompt': 'Prompt del sistema',
+  'backgroundTasks.toolInput': 'Entrada',
+  'backgroundTasks.toolResult': 'Resultado',
+  'backgroundTasks.toolFailed': 'La herramienta falló',
   'backgroundTasks.paramsHeader': 'Parámetros',
   'backgroundTasks.timeoutLabel': 'Tiempo de espera',
   'backgroundTasks.timeoutUnbounded':

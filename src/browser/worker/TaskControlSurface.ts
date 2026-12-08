@@ -175,19 +175,19 @@ export class TaskControlSurface {
     const id = this.resolveNative(publicId)
     const agent = this.liveAgent(id)
     if (agent) {
-      return projectSubAgentTranscript(agent.messages)
+      return projectSubAgentTranscript(agent.messages, { withCalls: true })
     }
     const finishedAgent = this.finishedAgent(id)
     if (finishedAgent?.transcript) {
-      return finishedAgent.transcript
+      return (await this.loadStoredTranscript(id)) ?? finishedAgent.transcript
     }
     const fork = this.liveFork(id)
     if (fork) {
-      return projectSubAgentTranscript(fork.messages)
+      return projectSubAgentTranscript(fork.messages, { withCalls: true })
     }
     const finishedFork = this.finishedFork(id)
     if (finishedFork?.transcript) {
-      return finishedFork.transcript
+      return (await this.loadStoredTranscript(id)) ?? finishedFork.transcript
     }
     if (this.liveFastCall(id) || this.finishedFastCall(id)) {
       return []
@@ -204,13 +204,20 @@ export class TaskControlSurface {
     }
     const routine = this.routines.get(id)
     if (routine) {
-      return projectSubAgentTranscript(routine.messages)
+      return projectSubAgentTranscript(routine.messages, { withCalls: true })
     }
     const finishedRoutine = this.finishedRoutine(id)
     if (finishedRoutine?.transcript) {
-      return finishedRoutine.transcript
+      return (await this.loadStoredTranscript(id)) ?? finishedRoutine.transcript
     }
 
+    return this.loadStoredTranscript(id)
+  }
+
+  /** The persisted session's transcript with tool calls; null when unreadable. */
+  private async loadStoredTranscript(
+    id: string,
+  ): Promise<NexusTaskTranscriptEntry[] | null> {
     const storage = this.host.getStorage()
     if (!storage) {
       return null
@@ -222,7 +229,7 @@ export class TaskControlSurface {
       }
       const messages = Array.isArray(payload) ? payload : payload.messages
       return Array.isArray(messages)
-        ? projectSubAgentTranscript(messages)
+        ? projectSubAgentTranscript(messages, { withCalls: true })
         : null
     } catch {
       return null

@@ -52,6 +52,7 @@ import {
 } from './backgroundSubAgents'
 import { loopTimerCountdown, loopTimerScheduleText } from './loopTimers'
 import { useT } from "./i18n";
+import { SubAgentTranscriptView, TranscriptDisclosure } from './SubAgentTranscriptView'
 import { TaskRunStats } from "./TaskRunStats";
 import { TaskOutputCutNotice } from "./TaskOutputCutNotice";
 import { hasRunStats } from "../../utils/taskRunStats";
@@ -792,19 +793,20 @@ export function BackgroundTasksDrawer({
                   </div>
                 ) : null}
                 {info.systemPrompt ? (
-                  // The fixed system prompt sent with the model call (e.g. the
-                  // session-title namer directive, or a fork's custom/inherited
-                  // agent prompt). May be long — it flows at natural height so
-                  // the OUTER detail column owns the only scrollbar (no nested
-                  // scrollbox).
-                  <div data-testid="background-tasks-detail-system-prompt">
-                    <p className="mb-0.5 font-semibold">
-                      {t('backgroundTasks.systemPrompt')}
-                    </p>
+                  // The fixed system prompt sent with the model call; collapsed
+                  // by default, it flows at natural height when opened.
+                  <TranscriptDisclosure
+                    testId="background-tasks-detail-system-prompt"
+                    label={
+                      <span className="font-semibold">
+                        {t('backgroundTasks.systemPrompt')}
+                      </span>
+                    }
+                  >
                     <pre className="whitespace-pre-wrap break-words rounded bg-background/60 p-1.5 font-mono text-[11px] leading-4 text-foreground/90">
                       {info.systemPrompt}
                     </pre>
-                  </div>
+                  </TranscriptDisclosure>
                 ) : null}
                 {info.task ? (
                   <div>
@@ -925,38 +927,7 @@ export function BackgroundTasksDrawer({
                 </div>
               )
             ) : (
-              <ol className="flex flex-col gap-2">
-                {transcript.map((entry, i) => (
-                  <li
-                    key={i}
-                    className={cn(
-                      'rounded-md border px-2 py-1.5 text-xs',
-                      entry.role === 'user' ? 'bg-muted/40' : 'bg-card',
-                    )}
-                  >
-                    <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                      {entry.role}
-                    </div>
-                    {entry.text ? (
-                      <div className="whitespace-pre-wrap break-words text-foreground/90">
-                        {entry.text}
-                      </div>
-                    ) : null}
-                    {entry.tools.length > 0 ? (
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        {entry.tools.map((t, j) => (
-                          <span
-                            key={j}
-                            className="rounded border bg-background px-1.5 py-0.5 text-[10px] text-muted-foreground"
-                          >
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </li>
-                ))}
-              </ol>
+              <SubAgentTranscriptView entries={transcript} />
             )}
           </div>
         </>

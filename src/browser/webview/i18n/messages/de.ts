@@ -1465,6 +1465,9 @@ export const de: Messages = {
   'backgroundTasks.reloadTranscript': 'Verlauf neu laden',
   'backgroundTasks.taskActions': 'Aufgabenaktionen',
   'backgroundTasks.systemPrompt': 'System-Prompt',
+  'backgroundTasks.toolInput': 'Eingabe',
+  'backgroundTasks.toolResult': 'Ergebnis',
+  'backgroundTasks.toolFailed': 'Tool fehlgeschlagen',
   'backgroundTasks.paramsHeader': 'Parameter',
   'backgroundTasks.timeoutLabel': 'Zeitlimit',
   'backgroundTasks.timeoutUnbounded':

@@ -5229,6 +5229,50 @@ describe('SharedWorkerSessionManager — sub-agent control methods', () => {
     ])
   })
 
+  it("a FINISHED sub-agent's detail reads its stored session with tool calls, else the names-only record", async () => {
+    const { manager, subWorker, drive } = setup()
+    seedParentSession(manager, 'parent-calls', makeFakeWorker().worker, false)
+    const sid = manager.spawnSubAgentSession({
+      spawnerSessionId: 'parent-calls',
+      prompt: 'p',
+      description: 'task',
+    })!
+    const waitP = manager.waitForSubAgentCompletion(sid, 10_000)
+    drive({
+      type: 'worker.stream',
+      payload: { event: assistantTextEvent('DONE') },
+    } as unknown as AgentWorkerOutboundMessage)
+    drive({ type: 'worker.completed', payload: {} } as unknown as AgentWorkerOutboundMessage)
+    subWorker.releaseSubmit()
+    await waitP
+    const coordinator = (
+      manager as unknown as {
+        storageCoordinator: { storage: { load: (id: string) => Promise<unknown> } }
+      }
+    ).storageCoordinator
+    coordinator.storage = {
+      load: async () => [
+        {
+          type: 'assistant',
+          message: { content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: { pattern: 'p' } }] },
+        },
+        { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 'g1', content: 'hit' }] } },
+      ],
+    }
+    expect(await manager.loadSubAgentTranscript(sid)).toEqual([
+      {
+        role: 'assistant',
+        text: '',
+        tools: ['Grep'],
+        calls: [{ name: 'Grep', input: '{\n  "pattern": "p"\n}', result: 'hit' }],
+      },
+    ])
+    coordinator.storage = { load: async () => null }
+    expect(await manager.loadSubAgentTranscript(sid)).toEqual([
+      { role: 'assistant', text: 'DONE', tools: [] },
+    ])
+  })
+
   it('prepareWorkerStorage nests a sub-agent under <spawnerSessionId>/subagents/; non-sub-agents stay at the bare project dir', () => {
     const { manager } = setup()
     const routed: Array<{ sessionId: string; dir: string }> = []
@@ -5855,7 +5899,7 @@ describe('SharedWorkerSessionManager — human port control (Background Tasks dr
     const entries = await manager.loadSubAgentTranscript('subagent-x')
     expect(entries).toEqual([
       { role: 'user', text: 'do the thing', tools: [] },
-      { role: 'assistant', text: 'working on it', tools: ['Grep'] },
+      { role: 'assistant', text: 'working on it', tools: ['Grep'], calls: [{ name: 'Grep', input: '{}' }] },
       { role: 'assistant', text: 'done', tools: [] },
     ])
   })
@@ -5903,7 +5947,7 @@ describe('SharedWorkerSessionManager — human port control (Background Tasks dr
     const entries = await manager.loadSubAgentTranscript('subagent-live')
     expect(entries).toEqual([
       { role: 'user', text: 'investigate X', tools: [] },
-      { role: 'assistant', text: 'starting', tools: ['Grep'] },
+      { role: 'assistant', text: 'starting', tools: ['Grep'], calls: [{ name: 'Grep', input: '{}' }] },
     ])
   })
 
@@ -5957,7 +6001,7 @@ describe('SharedWorkerSessionManager — human port control (Background Tasks dr
     const entries = await manager.loadSubAgentTranscript('subagent-canon')
     expect(entries).toEqual([
       { role: 'user', text: 'investigate X', tools: [] },
-      { role: 'assistant', text: '', tools: ['Grep'] },
+      { role: 'assistant', text: '', tools: ['Grep'], calls: [{ name: 'Grep', input: '{}' }] },
       { role: 'assistant', text: 'done', tools: [] },
     ])
   })

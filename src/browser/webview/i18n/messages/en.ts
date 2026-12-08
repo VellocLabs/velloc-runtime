@@ -1502,6 +1502,9 @@ export const en = {
   'backgroundTasks.reloadTranscript': 'Reload transcript',
   'backgroundTasks.taskActions': 'Task actions',
   'backgroundTasks.systemPrompt': 'System prompt',
+  'backgroundTasks.toolInput': 'Input',
+  'backgroundTasks.toolResult': 'Result',
+  'backgroundTasks.toolFailed': 'Tool failed',
   'backgroundTasks.paramsHeader': 'Parameters',
   'backgroundTasks.timeoutLabel': 'Timeout',
   'backgroundTasks.timeoutUnbounded':
