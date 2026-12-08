@@ -54,20 +54,23 @@ export function nextFrame(): Promise<void> {
   })
 }
 
+/** The wheel events `releaseStickToBottom` dispatched: a reveal's own, not the person's. */
+const ownWheels = new WeakSet<Event>()
+
 /**
  * Releases the viewport's stick-to-bottom pin, which undoes programmatic `scrollTop` writes; a -1 wheel
  * delta counts as a user gesture without moving the viewport.
  */
-function releaseStickToBottom(viewport: HTMLElement): void {
+export function releaseStickToBottom(viewport: HTMLElement): void {
   const view = viewport.ownerDocument.defaultView
   if (!view) return
-  viewport.dispatchEvent(
-    new view.WheelEvent('wheel', {
-      deltaY: -1,
-      bubbles: true,
-      cancelable: true,
-    }),
-  )
+  const wheel = new view.WheelEvent('wheel', {
+    deltaY: -1,
+    bubbles: true,
+    cancelable: true,
+  })
+  ownWheels.add(wheel)
+  viewport.dispatchEvent(wheel)
 }
 
 /**
@@ -333,6 +336,7 @@ export async function descendToOrdinal(
 export async function revealRowForPart(
   root: HTMLElement,
   index: number,
+  ordinal?: number,
 ): Promise<boolean> {
   // Same supersession guard as revealThreadMessage: two rapid jumps race
   // on the row loop, and without this an older one could mark its row
@@ -351,14 +355,23 @@ export async function revealRowForPart(
       `[data-message-index="${index}"]`,
     )
     if (row) {
-      // Bring the row on screen as a baseline. The part scrolls itself
-      // once it renders — but it may need a beat to open, and landing the
-      // user on the right message meanwhile is better than leaving them
-      // where they were.
-      row.scrollIntoView({ block: 'center' })
-      await nextFrame()
-      if (superseded()) return false
+      // Hold the row on screen until the part marks itself, then hold the
+      // part: it may need a beat to open, and a part that never marks
+      // itself still leaves the person on the right message.
+      const rowSelector = `[data-message-index="${index}"]`
+      // With the line known, only the element carrying it: a line an
+      // earlier reveal flashed in this row keeps its mark for a while.
+      const marked =
+        ordinal === undefined
+          ? '[data-search-hit="true"]'
+          : `[data-search-hit="true"][data-line-ordinal="${ordinal}"]`
+      const landing = () => {
+        const mounted = root.querySelector<HTMLElement>(rowSelector)
+        return mounted?.querySelector<HTMLElement>(marked) ?? mounted
+      }
       markTargetRow(row)
+      await holdLanding(landing, 'center', viewport, superseded, row)
+      if (superseded()) return false
       markOutcome(root, 'line')
       return true
     }
@@ -366,6 +379,94 @@ export async function revealRowForPart(
   }
   if (!superseded()) markOutcome(root, 'missing')
   return false
+}
+
+/** Frames a landing must stay where it was put before the reveal stops watching it. */
+const LANDING_STILL_FRAMES = 6
+
+/** How long a landing is watched at most. */
+const LANDING_WATCH_MS = 1500
+
+/** A move smaller than this is not a move. */
+const LANDING_DRIFT_PX = 2
+
+/** What the person does to take the scroll position back. */
+const TAKEOVER_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const
+
+/** Whether `target` has a box that overlaps `viewport`'s. A viewport with no box cannot tell, and passes. */
+function isWithin(target: HTMLElement, viewport: HTMLElement | null): boolean {
+  if (!viewport) return true
+  const frame = viewport.getBoundingClientRect()
+  if (frame.height <= 0) return true
+  const box = target.getBoundingClientRect()
+  return box.height > 0 && box.bottom > frame.top && box.top < frame.bottom
+}
+
+/**
+ * Scrolls `target` into view (`block`) and keeps it there while the layout around it is still moving:
+ * rows near a row that was just mounted take their real height a few frames later and push it away.
+ * Each frame the target is not in `viewport`, or has moved, it is scrolled back. `target` may be a
+ * function, asked every frame, for a landing whose element appears late; a null answer ends the hold.
+ * `row` is the thread row holding the target: a row pushed off screen stops laying out its contents,
+ * and scrolling to something inside it then does nothing, so the row is brought back first. Ends once
+ * the target has stayed put in view for `LANDING_STILL_FRAMES`, after `LANDING_WATCH_MS`, when
+ * superseded, when the target leaves the document, or as soon as the person scrolls, presses or types
+ * in `viewport`: the position is theirs from then on. The wheel of `releaseStickToBottom` is not theirs.
+ */
+export async function holdLanding(
+  target: HTMLElement | (() => HTMLElement | null),
+  block: ScrollLogicalPosition,
+  viewport: HTMLElement | null,
+  superseded: () => boolean,
+  row: HTMLElement | null = null,
+): Promise<void> {
+  const current = typeof target === 'function' ? target : () => target
+  let takenOver = false
+  const takeOver = (event: Event) => {
+    if (!ownWheels.has(event)) takenOver = true
+  }
+  for (const type of TAKEOVER_EVENTS) {
+    viewport?.addEventListener(type, takeOver, { capture: true, passive: true })
+  }
+  const land = (el: HTMLElement): number => {
+    if (row && row !== el && row.isConnected && !isWithin(el, viewport)) {
+      row.scrollIntoView({ block })
+    }
+    el.scrollIntoView({ block })
+    return el.getBoundingClientRect().top
+  }
+  try {
+    const deadline = Date.now() + LANDING_WATCH_MS
+    let held = current()
+    if (!held) return
+    let top = land(held)
+    let still = 0
+    while (still < LANDING_STILL_FRAMES && Date.now() < deadline) {
+      await nextFrame()
+      if (superseded() || takenOver) return
+      const el = current()
+      if (!el || !el.isConnected) return
+      const now = el.getBoundingClientRect().top
+      if (el === held && isWithin(el, viewport) && Math.abs(now - top) < LANDING_DRIFT_PX) {
+        still += 1
+        continue
+      }
+      still = 0
+      held = el
+      top = land(el)
+    }
+  } finally {
+    for (const type of TAKEOVER_EVENTS) {
+      viewport?.removeEventListener(type, takeOver, { capture: true })
+    }
+  }
+}
+
+function threadViewportOf(root: HTMLElement): HTMLElement | null {
+  return (
+    root.querySelector<HTMLElement>('.aui-thread-viewport') ??
+    root.querySelector<HTMLElement>('[data-slot="thread-viewport"]')
+  )
 }
 
 /** Where a row walk ended: the row as it stands after the walk, and the line it reached (if asked for one). */
@@ -478,8 +579,8 @@ export async function revealThreadMessage(
   markTargetRow(settledRow)
   const settle =
     flashable && flashable.isConnected ? flashable : (found ?? settledRow)
-  settle.scrollIntoView({ block: 'center' })
-  await nextFrame()
+  await holdLanding(settle, 'center', threadViewportOf(root), superseded, settledRow)
+  if (superseded()) return false
   if (flashable && flashable.isConnected) {
     flashElement(flashable, term)
     markOutcome(root, 'line')
@@ -518,8 +619,9 @@ export async function revealChapterRow(
     return false
   }
   const { settledRow, found } = landing
-  if (found) found.scrollIntoView({ block: 'center' })
-  else settledRow.scrollIntoView({ block: 'start' })
+  if (found) await holdLanding(found, 'center', threadViewportOf(root), superseded, settledRow)
+  else await holdLanding(settledRow, 'start', threadViewportOf(root), superseded)
+  if (superseded()) return false
   const hit = flashTargetIn(found ?? settledRow, ordinal)
   clearChapterLanding?.()
   settledRow.setAttribute('data-chapter-target', 'true')

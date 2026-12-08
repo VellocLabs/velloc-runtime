@@ -8,8 +8,11 @@ import {
   descendToOrdinal,
   expandAllWithin,
   expandContainer,
+  holdLanding,
   MAX_FLASH_VIEWPORT_RATIO,
+  releaseStickToBottom,
   revealChapterRow,
+  revealRowForPart,
   revealThreadMessage,
 } from '../browser/webview/revealThreadMessage'
 import { requestRowPin, resetRowPinRequestsForTests, subscribeRowPin } from '../browser/webview/rowPinRequests'
@@ -652,6 +655,247 @@ describe('revealChapterRow', () => {
     expect(await search).toBe(true)
     expect(await chapter).toBe(false)
     expect(root.querySelector('[data-chapter-target]')).toBeNull()
+  })
+})
+
+const LANDED_TOP = 300
+
+/**
+ * Gives `el` a place on screen that moves the way late-measured rows above it move it. `scrollIntoView`
+ * puts it at `LANDED_TOP` and is counted. `pushes[n]` is how far the layout pushes it down after its
+ * n-th scroll: the first read after a scroll sees it where the scroll put it, the next one sees it pushed.
+ */
+function movable(el: HTMLElement, height: number, pushes: readonly number[]) {
+  const state = { top: 2000, scrolls: 0 }
+  let readsSinceScroll = -1
+  el.getBoundingClientRect = () => {
+    if (readsSinceScroll >= 0) {
+      readsSinceScroll += 1
+      if (readsSinceScroll === 2) state.top += pushes[state.scrolls - 1] ?? 0
+    }
+    return {
+      height,
+      width: 600,
+      top: state.top,
+      bottom: state.top + height,
+      left: 0,
+      right: 600,
+      x: 0,
+      y: state.top,
+      toJSON: () => ({}),
+    } as DOMRect
+  }
+  el.scrollIntoView = () => {
+    state.scrolls += 1
+    state.top = LANDED_TOP
+    readsSinceScroll = 0
+  }
+  return state
+}
+
+describe('holdLanding', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  function scene(pushes: readonly number[]) {
+    document.body.innerHTML = `<div class="viewport"><p class="target"></p></div>`
+    const viewport = document.querySelector<HTMLElement>('.viewport')!
+    const target = document.querySelector<HTMLElement>('.target')!
+    return { viewport, target, state: movable(target, 24, pushes) }
+  }
+
+  it('scrolls once when nothing moves afterwards', async () => {
+    const { viewport, target, state } = scene([])
+    await holdLanding(target, 'center', viewport, () => false)
+    expect(state.scrolls).toBe(1)
+    expect(state.top).toBe(LANDED_TOP)
+  })
+
+  it('scrolls the target back each time the layout pushes it away, then stops', async () => {
+    const { viewport, target, state } = scene([1500, 400])
+    await holdLanding(target, 'center', viewport, () => false)
+    expect(state.scrolls).toBe(3)
+    expect(state.top).toBe(LANDED_TOP)
+  })
+
+  it.each(['wheel', 'touchstart', 'pointerdown', 'keydown'])(
+    'lets go as soon as the person acts in the viewport (%s), and does not scroll back',
+    async type => {
+      const { viewport, target, state } = scene([900])
+      const held = holdLanding(target, 'center', viewport, () => false)
+      target.dispatchEvent(new Event(type, { bubbles: true }))
+      await held
+      expect(state.scrolls).toBe(1)
+    },
+  )
+
+  it('stops when the target leaves the document', async () => {
+    const { viewport, target, state } = scene([900])
+    const held = holdLanding(target, 'center', viewport, () => false)
+    target.remove()
+    await held
+    expect(state.scrolls).toBe(1)
+  })
+
+  it('does not take a reveal\'s own wheel for the person scrolling', async () => {
+    const { viewport, target, state } = scene([900])
+    const held = holdLanding(target, 'center', viewport, () => false)
+    releaseStickToBottom(viewport)
+    await held
+    expect(state.scrolls).toBe(2)
+    expect(state.top).toBe(LANDED_TOP)
+  })
+
+  it('stops when a newer reveal took over', async () => {
+    const { viewport, target, state } = scene([900])
+    let superseded = false
+    const held = holdLanding(target, 'center', viewport, () => superseded)
+    superseded = true
+    await held
+    expect(state.scrolls).toBe(1)
+  })
+
+  it('brings the row back first when it was pushed off screen and scrolling to its contents does nothing', async () => {
+    document.body.innerHTML = `<div class="viewport"><div class="row"><p class="target"></p></div></div>`
+    const viewport = document.querySelector<HTMLElement>('.viewport')!
+    const row = document.querySelector<HTMLElement>('.row')!
+    const target = document.querySelector<HTMLElement>('.target')!
+    stubHeight(viewport, 900)
+    // Off screen the row's contents are not laid out: the target has no box and cannot be scrolled to.
+    let laidOut = false
+    let rowScrolls = 0
+    let targetTop = 2400
+    row.scrollIntoView = () => {
+      rowScrolls += 1
+      laidOut = true
+    }
+    target.scrollIntoView = () => {
+      if (laidOut) targetTop = LANDED_TOP
+    }
+    target.getBoundingClientRect = () =>
+      ({
+        height: laidOut ? 24 : 0,
+        width: 600,
+        top: targetTop,
+        bottom: targetTop + (laidOut ? 24 : 0),
+        left: 0,
+        right: 600,
+        x: 0,
+        y: targetTop,
+        toJSON: () => ({}),
+      }) as DOMRect
+    await holdLanding(target, 'center', viewport, () => false, row)
+    expect(rowScrolls).toBe(1)
+    expect(targetTop).toBe(LANDED_TOP)
+  })
+
+  it('keeps trying while the target is out of view, even when it does not move', async () => {
+    const { viewport, target } = scene([])
+    stubHeight(viewport, 900)
+    let scrolls = 0
+    // Scrolling does not reach it until the third try.
+    target.scrollIntoView = () => {
+      scrolls += 1
+    }
+    target.getBoundingClientRect = () => {
+      const top = scrolls >= 3 ? LANDED_TOP : 2400
+      return { height: 24, width: 600, top, bottom: top + 24, left: 0, right: 600, x: 0, y: top, toJSON: () => ({}) } as DOMRect
+    }
+    await holdLanding(target, 'center', viewport, () => false)
+    expect(scrolls).toBe(3)
+  })
+
+  it('gives up on a layout that never settles', async () => {
+    const { viewport, target, state } = scene(Array.from({ length: 100000 }, () => 50))
+    await holdLanding(target, 'center', viewport, () => false)
+    expect(state.scrolls).toBeGreaterThan(2)
+  })
+})
+
+describe('a landing that the layout moves', () => {
+  beforeEach(() => {
+    document.body.innerHTML = ''
+    resetRowPinRequestsForTests()
+  })
+
+  function threadWithHit() {
+    const root = build(
+      `<div class="thread"><div class="aui-thread-viewport"><div data-message-index="0" class="row"></div></div></div>`,
+      { '.row': 200 },
+    )
+    const hit = line(34, 'the hit')
+    root.querySelector<HTMLElement>('.row')!.appendChild(hit)
+    return { root, hit, state: movable(hit, 24, [1500]) }
+  }
+
+  it('a search jump ends on the hit after rows above it grew', async () => {
+    const { root, hit, state } = threadWithHit()
+    expect(await revealThreadMessage(root, 0, 34)).toBe(true)
+    expect(state.scrolls).toBe(2)
+    expect(state.top).toBe(LANDED_TOP)
+    expect(hit.getAttribute('data-search-hit')).toBe('true')
+    expect(root.getAttribute('data-search-reveal')).toBe('line')
+  })
+
+  it('a jump served by the part keeps the row in view after rows above it grew', async () => {
+    const root = build(
+      `<div class="thread"><div class="aui-thread-viewport"><div data-message-index="0" class="row"></div></div></div>`,
+      {},
+    )
+    const row = root.querySelector<HTMLElement>('.row')!
+    const state = movable(row, 200, [1500])
+    expect(await revealRowForPart(root, 0)).toBe(true)
+    expect(state.scrolls).toBe(2)
+    expect(state.top).toBe(LANDED_TOP)
+    expect(row.getAttribute('data-search-target')).toBe('true')
+    expect(root.getAttribute('data-search-reveal')).toBe('line')
+  })
+
+  it('a jump served by the part follows the part once it marks itself', async () => {
+    const root = build(
+      `<div class="thread"><div class="aui-thread-viewport"><div data-message-index="0" class="row"></div></div></div>`,
+      {},
+    )
+    const row = root.querySelector<HTMLElement>('.row')!
+    const rowState = movable(row, 200, [])
+    const part = line(34, 'the hit')
+    const partState = movable(part, 24, [])
+    // The part marks itself on the row's first scroll, as it does once it has rendered.
+    const scrollRow = row.scrollIntoView
+    row.scrollIntoView = () => {
+      scrollRow.call(row)
+      part.setAttribute('data-search-hit', 'true')
+      row.appendChild(part)
+    }
+    expect(await revealRowForPart(root, 0)).toBe(true)
+    expect(rowState.scrolls).toBe(1)
+    expect(partState.scrolls).toBe(1)
+    expect(partState.top).toBe(LANDED_TOP)
+  })
+
+  it('a jump served by the part ignores a line an earlier reveal flashed in the same row', async () => {
+    const root = build(
+      `<div class="thread"><div class="aui-thread-viewport"><div data-message-index="0" class="row"></div></div></div>`,
+      {},
+    )
+    const row = root.querySelector<HTMLElement>('.row')!
+    const rowState = movable(row, 200, [])
+    const earlier = line(9, 'an earlier hit')
+    earlier.setAttribute('data-search-hit', 'true')
+    const earlierState = movable(earlier, 24, [])
+    row.appendChild(earlier)
+    expect(await revealRowForPart(root, 0, 34)).toBe(true)
+    expect(earlierState.scrolls).toBe(0)
+    expect(rowState.scrolls).toBe(1)
+  })
+
+  it('a chapter jump ends on its line after rows above it grew', async () => {
+    const { root, state } = threadWithHit()
+    expect(await revealChapterRow(root, 0, 34)).toBe(true)
+    expect(state.scrolls).toBe(2)
+    expect(state.top).toBe(LANDED_TOP)
+    expect(root.getAttribute('data-chapter-reveal')).toBe('landed')
   })
 })
 

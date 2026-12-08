@@ -2,6 +2,7 @@ import { useAui } from "@assistant-ui/react";
 import { pointSearchArrowAt } from "@/browser/webview/searchArrow";
 import { emphasizeTerm } from "@/browser/webview/searchEmphasis";
 import { getPartReveal } from "@/browser/webview/partRevealStore";
+import { releaseStickToBottom } from "@/browser/webview/revealThreadMessage";
 import {
   createContext,
   useContext,
@@ -123,15 +124,7 @@ export function useRevealSelf<T extends HTMLElement>() {
     const viewport =
       ref.current?.closest<HTMLElement>(".aui-thread-viewport") ??
       ref.current?.closest<HTMLElement>('[data-slot="thread-viewport"]');
-    if (viewport && view) {
-      viewport.dispatchEvent(
-        new view.WheelEvent("wheel", {
-          deltaY: -1,
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    }
+    if (viewport) releaseStickToBottom(viewport);
 
     let frames = 0;
     let arrowDrawn = false;

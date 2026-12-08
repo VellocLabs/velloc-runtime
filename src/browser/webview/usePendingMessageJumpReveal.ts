@@ -176,7 +176,7 @@ export function usePendingMessageJumpReveal({
     // part is not just redundant: it expands and re-queries while React
     // re-renders the subtree that just opened, and neither finishes.
     const reveal = servedByPart
-      ? revealRowForPart(root, index)
+      ? revealRowForPart(root, index, jump.lineOrdinal)
       : revealThreadMessage(root, index, jump.lineOrdinal, jump.term)
     // Taken right after the call: the reveal claims its generation before its first await.
     const generation = currentRevealGeneration()
