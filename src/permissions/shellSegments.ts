@@ -1,8 +1,9 @@
 /**
  * Contract: the top-level commands of a one-line `Bash` / `PowerShell` call
  * and how shell allow rules apply to them (F-13). A line splits at `&&`, `||`,
- * `;`, `|` and `&`; a line with a line break, a nested line (substitution,
- * script block), a subshell or a Bash command group does not split. A prefix
+ * `;`, `|`, `&` and a line break outside quotes; a line with a heredoc or a
+ * PowerShell here-string spanning lines, a nested line (substitution, script
+ * block), a subshell or a Bash command group does not split. A prefix
  * or wildcard allow rule covers one command, so a line of several commands is
  * allowed by rules only when each of its commands is covered by an allow rule
  * or is a plain directory change or a read-only command, at least one is
@@ -59,9 +60,13 @@ export function isShellTool(toolName: string): boolean {
   return toolName === SHELL_TOOL_ID || toolName === PWSH_TOOL_ID
 }
 
+const LINE_BREAK = /[\r\n]/
+
 /** The line's top-level commands, or null when it does not split plainly. */
 export function shellSegments(command: string, toolName: string): ShellSegment[] | null {
-  if (!isShellTool(toolName) || /[\r\n]/.test(command)) return null
+  if (!isShellTool(toolName)) return null
+  // Heredoc and here-string bodies are data on later lines, never commands.
+  if (LINE_BREAK.test(command) && (toolName === SHELL_TOOL_ID ? /<<(?!<)/ : /@["']\s*[\r\n]/).test(command)) return null
   let tokenized: Tokenized
   try {
     tokenized = toolName === SHELL_TOOL_ID ? tokenizeBash(command) : tokenizePowerShell(command)
@@ -79,6 +84,8 @@ export function shellSegments(command: string, toolName: string): ShellSegment[]
     const raw = command.slice(from, to)
     const text = raw.trim()
     if (text.length === 0) return false
+    // A comment line is no command.
+    if (words.length === 0 && operands.length === 0 && text.startsWith('#')) return true
     const start = from + raw.indexOf(text)
     segments.push({ text, start, end: start + text.length, words, operands })
     return true
@@ -96,7 +103,8 @@ export function shellSegments(command: string, toolName: string): ShellSegment[]
       continue
     }
     if (!SPLITTERS.has(token.text)) return null
-    if (!close(token.at)) return null
+    // A line break after an operator or another line break starts no new command.
+    if (!close(token.at) && !LINE_BREAK.test(command[token.at]!)) return null
     from = token.at + token.text.length
     words = []
     operands = []
@@ -135,7 +143,6 @@ function ruleCoversCommand(rule: string, toolName: string, command: string): boo
 export function ruleMayMatchWholeLine(rule: string, command: string, toolName: string): boolean {
   const content = parseRuleText(rule).ruleContent
   if (content === undefined || compileCommandPattern(content).kind === 'literal') return true
-  if (/[\r\n]/.test(command)) return false
   try {
     const { tokens } = toolName === SHELL_TOOL_ID ? tokenizeBash(command) : tokenizePowerShell(command)
     return tokens.every(t => t.kind !== 'op')

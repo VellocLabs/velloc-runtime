@@ -88,6 +88,9 @@ describe('evaluateRuleGate (full precedence + mode)', () => {
   })
   it('allow rule → allow; ask rule → ask', () => {
     expect(evaluateRuleGate(writeTool('Bash'), { command: 'npm test' }, { mode: 'default', ruleLists: { allow: ['Bash(npm:*)'], deny: [], ask: [] } }).behavior).toBe('allow')
+    const multiLine = 'python3 -c "\nimport os\nprint(1)\n"'
+    expect(evaluateRuleGate(writeTool('Bash'), { command: multiLine }, { mode: 'default', ruleLists: { allow: ['Bash(python3:*)'], deny: [], ask: [] } }).behavior).toBe('allow')
+    expect(evaluateRuleGate(writeTool('Bash'), { command: 'python3 -c "1"\nrm -rf x' }, { mode: 'default', ruleLists: { allow: ['Bash(python3:*)'], deny: [], ask: [] } }).behavior).not.toBe('allow')
     expect(evaluateRuleGate(writeTool('Bash'), { command: 'git push' }, { mode: 'default', ruleLists: { allow: [], deny: [], ask: ['Bash(git push:*)'] } }).behavior).toBe('ask')
   })
   it('an ask rule OUT-RANKS a matching allow rule', () => {

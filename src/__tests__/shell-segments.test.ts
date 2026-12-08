@@ -30,12 +30,35 @@ describe('shellSegments', () => {
     expect(texts('Get-Date; node a.js *> out.log', 'PowerShell')).toEqual(['Get-Date', 'node a.js *> out.log'])
   })
 
-  it('does not split a line with a nested line, a subshell, a line break or an empty command', () => {
+  it('does not split a line with a nested line, a subshell or an empty command', () => {
     expect(texts('ls $(pwd) | wc -l')).toBeNull()
     expect(texts('a; (b)')).toBeNull()
-    expect(texts('a\nb')).toBeNull()
     expect(texts('a;; b')).toBeNull()
     expect(texts('ls', 'Read')).toBeNull()
+  })
+
+  it('splits at an unquoted line break and keeps a quoted one inside its word', () => {
+    expect(texts('a\nb')).toEqual(['a', 'b'])
+    expect(texts('git add x\r\nrm y')).toEqual(['git add x', 'rm y'])
+    const code = 'python3 -c "\nimport pathlib\nprint(1)\n"'
+    expect(texts(code)).toEqual([code])
+    expect(texts(`${code} && git push`)).toEqual([code, 'git push'])
+    expect(texts("node -e '\nconsole.log(1)\n'")).toEqual(["node -e '\nconsole.log(1)\n'"])
+    expect(texts('python -c "\nprint(1)\n"; Get-Date', 'PowerShell')).toEqual(['python -c "\nprint(1)\n"', 'Get-Date'])
+  })
+
+  it('starts no command at a blank line, a line break after an operator, or a comment line', () => {
+    expect(texts('npm test &&\nnpm run build')).toEqual(['npm test', 'npm run build'])
+    expect(texts('git add x\n\ngit commit -m m\n')).toEqual(['git add x', 'git commit -m m'])
+    expect(texts('# build it\nnpm run build')).toEqual(['npm run build'])
+    expect(suggestShellRules('Bash', '# build it\nnpm run build')).toEqual(['Bash(npm run:*)'])
+  })
+
+  it('does not split a line whose heredoc or here-string body spans lines', () => {
+    expect(texts('cat <<EOF\nrm x\nEOF\ngit push --force')).toBeNull()
+    expect(allowRuleBySegments('Bash', 'cat <<EOF\nrm x\nEOF\ngit push --force', ['Bash(rm:*)'], [])).toBeUndefined()
+    expect(texts('$s = @"\nsay "hi"\nrm x\n"@; git push', 'PowerShell')).toBeNull()
+    expect(texts('cat <<< "a"; ls')).toEqual(['cat <<< "a"', 'ls'])
   })
 
   it('does not split a Bash command group; PowerShell braces are script blocks', () => {
@@ -127,6 +150,14 @@ describe('suggestShellRules', () => {
     ])
     const six = `${five} && make dist`
     expect(suggestShellRules('Bash', six)).toEqual([`Bash(${six})`])
+  })
+
+  it('offers a prefix for a command whose quoted argument spans lines, and that rule allows it', () => {
+    const code = "python3 -c \"\nimport pathlib\np=pathlib.Path(r'C:\\x\\a.js')\nprint(1)\n\""
+    expect(suggestShellRules('Bash', code)).toEqual(['Bash(python3:*)'])
+    expect(ruleMayMatchWholeLine('Bash(python3:*)', code, 'Bash')).toBe(true)
+    expect(ruleMayMatchWholeLine('Bash(python3:*)', 'python3 -c "1"\nrm -rf x', 'Bash')).toBe(false)
+    expect(suggestShellRules('Bash', 'npm test\nmake dist')).toEqual(['Bash(npm test:*)', 'Bash(make dist:*)'])
   })
 
   it('labels the rules as the ask shows them', () => {
@@ -233,7 +264,9 @@ describe('deny and ask rules one command at a time', () => {
     expect(meets('{ rm x; }')).toBe(false)
     expect(hides('{ rm x; }')).toBe(true)
     expect(hides('echo $(rm x)')).toBe(true)
-    expect(hides('ls\nrm x')).toBe(true)
+    expect(hides('ls\nrm x')).toBe(false)
+    expect(meets('ls\nrm x')).toBe(true)
+    expect(meets('ls\ngit push origin', 'Bash(git push:*)')).toBe(true)
     expect(hides("cmd /c rm x")).toBe(true)
     expect(hides("bash -c 'echo $(rm x)'")).toBe(true)
     expect(hides('{ ls; }')).toBe(false)
@@ -249,7 +282,7 @@ describe('deny and ask rules one command at a time', () => {
     const push = 'Bash(git push:*)'
     expect(hides('git commit -m "$(cat notes.txt)"', push)).toBe(false)
     expect(hides('echo $(git  push origin)', push)).toBe(true)
-    expect(hides('ls\ngit push', push)).toBe(true)
+    expect(hides('{ git push; }', push)).toBe(true)
     expect(hides('echo $(ls)', 'Bash(git * --force)')).toBe(false)
     expect(hides('echo $(git x --force)', 'Bash(git * --force)')).toBe(true)
   })
