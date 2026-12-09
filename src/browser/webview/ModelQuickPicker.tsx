@@ -157,6 +157,28 @@ export function steppedTriggerWidth(contentPx: number): number {
  *  chevron (`size-3.5`) after a `gap-1.5`. */
 const TRIGGER_CHROME_PX = 42;
 
+// How long after a label change the trigger's width may ease to its new step.
+export const WIDTH_EASE_WINDOW_MS = 400;
+
+/**
+ * True for `windowMs` after `label` changes from one model's to another's.
+ * `null` (no model resolved yet) is skipped: the first model label, and any
+ * label after a `null`, is a resolution, not a change.
+ */
+export function useLabelChangeWindow(label: string | null, windowMs: number): boolean {
+  const shown = React.useRef<string | null>(label);
+  const [open, setOpen] = React.useState(false);
+  React.useEffect(() => {
+    const before = shown.current;
+    shown.current = label;
+    if (label === null || before === null || before === label) return;
+    setOpen(true);
+    const timer = setTimeout(() => setOpen(false), windowMs);
+    return () => clearTimeout(timer);
+  }, [label, windowMs]);
+  return open;
+}
+
 export type ModelQuickPickerProviderMenu = {
   /** Add `family@version` to the provider's entries (and select it). */
   onAddVersion?: (
@@ -347,6 +369,10 @@ function ModelQuickPickerImpl({
 
   const active = findActiveModel(catalog, selection);
   const triggerLabel = active ? activeModelLabel(active) : t("modelPicker.selectModel");
+  // The width eases only when one model's label gives way to another's; the
+  // first model to resolve, and a re-measure of the same label (the page shown,
+  // a font loaded), take their width at once, so the bar beside it never slides.
+  const widthEases = useLabelChangeWindow(active ? triggerLabel : null, WIDTH_EASE_WINDOW_MS);
   // When the active selection is an alias-hidden snapshot row (e.g. a
   // persisted `claude-haiku-4-5-20251001`), the popover renders only its
   // curated twin — mark THAT row as active so the checkmark doesn't vanish.
@@ -450,8 +476,9 @@ function ModelQuickPickerImpl({
           style={stepped && steppedPx !== undefined ? { width: steppedPx } : undefined}
           className={cn(
             "inline-flex h-8 max-w-[16rem] items-center gap-1.5 rounded-md border bg-background px-2.5 text-sm outline-none transition-colors hover:surface-highlight hover:text-accent-foreground focus-visible:focus-ring-inset disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-background disabled:hover:bg-none",
-            stepped &&
-              "justify-between overflow-hidden motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
+            stepped && "justify-between overflow-hidden",
+            stepped && widthEases &&
+              "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
             triggerClassName,
           )}
         >

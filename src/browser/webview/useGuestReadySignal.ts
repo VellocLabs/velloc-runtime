@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useConversationLayoutQuiet } from './conversationLayoutQuiet'
 import type { BrowserRuntimeClientState } from './BrowserRuntimeClient'
 import type { LocalSessionEntry } from './useSessionManager'
 import { signalFirstScreen } from '../boot/firstScreenSignal'
 import { shouldDismissBootWelcome } from './assistantUiAdapter'
+import { REVEAL_SETTLE_CAP_MS } from './revealSettle'
 import { getBootDiagnosticTraceId, installSessionTracer } from '../../utils/sessionTrace'
 
 export type GuestReadySignalInput = {
@@ -11,31 +13,41 @@ export type GuestReadySignalInput = {
   bodyHydrated: boolean
   activeSessionId: string
   sessions: readonly LocalSessionEntry[]
+  /** The frame has its first values (`revealSettled`). */
+  frameSettled: boolean
   onGuestFullyReady?: () => void
 }
 
-// Contract: calls `onGuestFullyReady` at most once per mount, after the shown session's content has painted.
+// Contract: calls `onGuestFullyReady` at most once per mount, after the shown session's content has
+// painted and the frame has settled, or `REVEAL_SETTLE_CAP_MS` after the content without it.
 export function useGuestReadySignal({
   activeState,
   threadWelcomeUnmounted,
   bodyHydrated,
   activeSessionId,
   sessions,
+  frameSettled,
   onGuestFullyReady,
 }: GuestReadySignalInput): void {
   const guestReadyFiredRef = useRef(false)
+  const [settleWaitOver, setSettleWaitOver] = useState(false)
+  // The status / snapshot preconditions belong to `shouldDismissBootWelcome` alone: the content
+  // gate is event-driven, with no wall-clock cap. Only the wait for the frame after it is capped.
+  const contentShown = shouldDismissBootWelcome(activeState, {
+    threadWelcomeUnmounted,
+    bodyHydrated,
+  })
+  // The conversation lays out and scrolls into place after its first message paints.
+  const layoutQuiet = useConversationLayoutQuiet(contentShown, activeSessionId)
+  const waitingForFrame = contentShown && !(frameSettled && layoutQuiet) && !settleWaitOver
+  useEffect(() => {
+    if (!waitingForFrame || guestReadyFiredRef.current) return
+    const timer = setTimeout(() => setSettleWaitOver(true), REVEAL_SETTLE_CAP_MS)
+    return () => clearTimeout(timer)
+  }, [waitingForFrame])
   useEffect(() => {
     if (guestReadyFiredRef.current) return
-    // The status / snapshot preconditions belong to `shouldDismissBootWelcome` alone. Hold the
-    // host overlay until painted content shows; event-driven, no wall-clock cap.
-    if (
-      !shouldDismissBootWelcome(activeState, {
-        threadWelcomeUnmounted,
-        bodyHydrated,
-      })
-    ) {
-      return
-    }
+    if (!contentShown || waitingForFrame) return
 
     guestReadyFiredRef.current = true
     if (typeof window !== 'undefined') signalFirstScreen(window)
@@ -53,6 +65,8 @@ export function useGuestReadySignal({
       transcriptLength: activeState.transcriptMessages.length,
       threadWelcomeUnmounted,
       bodyHydrated,
+      frameSettled,
+      layoutQuiet,
     }
     // Boot instrumentation: absolute marks from earlier layers (C++ and JS) combined into
     // per-transition sub-deltas in one trace event.
@@ -227,6 +241,9 @@ export function useGuestReadySignal({
     activeSessionId,
     threadWelcomeUnmounted,
     bodyHydrated,
+    contentShown,
+    waitingForFrame,
+    frameSettled,
     onGuestFullyReady,
   ])
 }

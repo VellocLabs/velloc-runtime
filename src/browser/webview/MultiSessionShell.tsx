@@ -206,6 +206,7 @@ import {
 import { useSessionManager } from './useSessionManager'
 import { useMultiSessionClients } from './useMultiSessionClients'
 import { useGuestReadySignal } from './useGuestReadySignal'
+import { revealSettled } from './revealSettle'
 import { useConversationShown } from './useConversationShown'
 import { sessionIsAttached } from './loadingSkeletonPresence'
 import { useSessionAttention } from './useSessionAttention'
@@ -1208,15 +1209,6 @@ export function MultiSessionShell({
     }
   }, [bodyHydrated])
 
-  useGuestReadySignal({
-    activeState,
-    threadWelcomeUnmounted,
-    bodyHydrated,
-    activeSessionId,
-    sessions,
-    onGuestFullyReady,
-  })
-
   const activeCatalog = activeState.snapshot?.modelCatalog
   // Display fallback: while a freshly-switched / cold session's `worker.ready`
   // is still in flight (its snapshot is null), show the last-known shared
@@ -1230,6 +1222,22 @@ export function MultiSessionShell({
     () => createConfiguredModelCatalog(displayCatalog),
     [displayCatalog],
   )
+  useGuestReadySignal({
+    activeState,
+    threadWelcomeUnmounted,
+    bodyHydrated,
+    activeSessionId,
+    sessions,
+    frameSettled: revealSettled({
+      activeSessionId,
+      sessions,
+      catalog: configuredActiveCatalog,
+      selection: activeState.snapshot?.currentSelection,
+      catalogLoadEnded: activeState.snapshot?.modelCatalogLoadEnded === true,
+      initialized: activeState.snapshot?.initialized === true,
+    }),
+    onGuestFullyReady,
+  })
   // The user's provider order (Settings → Provider connection, drag to
   // reorder), applied for DISPLAY only: the topbar quick picker and the
   // settings pages get the ordered catalog; default adoption and the import

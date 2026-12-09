@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 
 import {
   ModelQuickPicker,
   TRIGGER_WIDTH_STEPS,
+  WIDTH_EASE_WINDOW_MS,
   steppedTriggerWidth,
 } from '../browser/webview/ModelQuickPicker'
 import { topbarModelSelection } from '../browser/webview/topbar/topbarModelSelection'
@@ -116,6 +117,41 @@ describe('stepped trigger', () => {
       catalog: CATALOG, selection: A, onSelect: () => {}, steppedWidth: true, testIdPrefix: 'top',
     }))
     expect(screen.getByTestId('top-model-picker-trigger').style.width).toBe('')
+  })
+
+  it('eases its width only for a little while after the label changes', () => {
+    vi.useFakeTimers()
+    try {
+      stubContentWidth(80)
+      const props = { catalog: CATALOG, onSelect: () => {}, steppedWidth: true, testIdPrefix: 'top' }
+      const view = render(createElement(ModelQuickPicker, { ...props, selection: A }))
+      const eases = () => screen.getByTestId('top-model-picker-trigger').className.includes('transition-[width]')
+      // The first label, and a re-measure of it, take their width at once.
+      expect(eases()).toBe(false)
+      view.rerender(createElement(ModelQuickPicker, { ...props, selection: A }))
+      expect(eases()).toBe(false)
+      view.rerender(createElement(ModelQuickPicker, { ...props, selection: B }))
+      expect(eases()).toBe(true)
+      act(() => { vi.advanceTimersByTime(WIDTH_EASE_WINDOW_MS) })
+      expect(eases()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("takes the first resolved model's width at once", () => {
+    vi.useFakeTimers()
+    try {
+      stubContentWidth(80)
+      const props = { catalog: CATALOG, onSelect: () => {}, steppedWidth: true, testIdPrefix: 'top' }
+      const view = render(createElement(ModelQuickPicker, { ...props, selection: undefined }))
+      const eases = () => screen.getByTestId('top-model-picker-trigger').className.includes('transition-[width]')
+      view.rerender(createElement(ModelQuickPicker, { ...props, selection: A }))
+      expect(screen.getByTestId('top-model-picker-trigger').textContent).toContain('Alpha')
+      expect(eases()).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps the label through a switch with the held selection', () => {
