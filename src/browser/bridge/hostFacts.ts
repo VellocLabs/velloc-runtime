@@ -27,6 +27,8 @@ export type HostFacts = {
   shells?: { bash: boolean; powershell: boolean }
   appVersion?: string
   hostName?: string
+  /** The CSS font-family list Chrome's WebUI pages use for the UI locale. */
+  fontFamily?: string
 }
 
 import { isAbsoluteRuntimePath } from '../../utils/runtimePaths'
@@ -42,6 +44,7 @@ const STRING_FACTS = [
   'powershell',
   'appVersion',
   'hostName',
+  'fontFamily',
 ] as const
 
 /**
@@ -62,6 +65,8 @@ export function normalizeHostFacts(value: unknown): HostFacts | undefined {
     // Security: the managed folder is on this machine; a network path is no
     // folder an administrator here locked (F-13).
     if (key === 'managedSettingsDir' && /^[\\/]{2}/.test(entry)) continue
+    // Security: the font list lands in a CSS custom property; nothing that could end the declaration.
+    if (key === 'fontFamily' && (entry.length > 512 || /[;{}<>\\]/.test(entry))) continue
     facts[key] = entry
   }
   const shells = record.shells

@@ -142,7 +142,7 @@ export function DesktopUnreachableCard({
         background: 'var(--card)',
         color: 'var(--card-foreground)',
         boxShadow: '0 16px 48px oklch(0 0 0 / 8%)',
-        fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+        fontFamily: 'var(--font-geist-sans, system-ui, sans-serif)',
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>

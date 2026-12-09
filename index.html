@@ -15,14 +15,14 @@
       }
     </script>
     <link rel="icon" type="image/png" href="/product_logo_128.png" />
-    <!-- Fonts are self-hosted (@fontsource-variable/geist{,-mono}, imported by
-         src/glic/main.tsx, emitted as content-hashed /assets/). No external font
-         origin may appear here: first paint must not wait on a third-party
-         origin. Pinned by guest-fonts-selfhosted.test.ts. -->
+    <!-- System fonts only, as in Chrome's own UI. The sans stack is the
+         fallback: at boot the host's WebUI font list replaces it
+         (boot/uiFonts.ts). No font is bundled or fetched. Pinned by
+         guest-fonts-system.test.ts. -->
     <style>
       :root {
-        --font-geist-sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-        --font-geist-mono: 'Geist Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+        --font-geist-sans: system-ui, 'Segoe UI', sans-serif;
+        --font-geist-mono: ui-monospace, monospace;
       }
       html, body, #app {
         height: 100%;

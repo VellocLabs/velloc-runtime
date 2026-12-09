@@ -200,7 +200,7 @@ export function RemoteConnectScreen({
         padding: 24,
         background: 'var(--background)',
         color: 'var(--foreground)',
-        fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+        fontFamily: 'var(--font-geist-sans, system-ui, sans-serif)',
       }}
     >
       <section

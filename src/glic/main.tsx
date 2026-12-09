@@ -1,8 +1,4 @@
 import '@/styles/globals.css'
-// Self-hosted Geist fonts, imported here (not from globals.css) so Vite emits
-// the woff2 files as content-hashed assets.
-import '@fontsource-variable/geist'
-import '@fontsource-variable/geist-mono'
 import { getBuildTime, readBuildTimeFromDocument, setBuildTime } from '../branding/buildInfo'
 import { getProductName } from '../branding/productName'
 import { nexusBootAndRender } from '../browser/boot/nexusBoot'
@@ -93,7 +89,7 @@ installGuestWindowErrorLogging(globalThis as unknown as Window)
 function renderError(container: HTMLElement, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
   container.innerHTML = `
-    <main style="min-height:100vh;display:grid;place-items:center;padding:24px;background:color-mix(in oklab, var(--destructive) 8%, var(--background));color:var(--foreground);font-family:ui-sans-serif,system-ui,sans-serif;">
+    <main style="min-height:100vh;display:grid;place-items:center;padding:24px;background:color-mix(in oklab, var(--destructive) 8%, var(--background));color:var(--foreground);font-family:var(--font-geist-sans,system-ui,sans-serif);">
       <section style="max-width:760px;width:100%;padding:24px 28px;border-radius:24px;background:var(--card);border:1px solid color-mix(in oklab, var(--destructive) 35%, transparent);box-shadow:0 16px 48px oklch(0 0 0 / 8%);display:grid;gap:12px;">
         <div style="font-size:12px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--destructive);">Boot Failed</div>
         <h1 style="margin:0;font-size:clamp(2rem,5vw,3.25rem);line-height:1.05;">Real bridge host not attached</h1>
@@ -117,7 +113,7 @@ function renderVersionBlock(
 ): void {
   const productName = getProductName()
   container.innerHTML = `
-    <main style="min-height:100vh;display:grid;place-items:center;padding:24px;background:color-mix(in oklab, var(--warning) 8%, var(--background));color:var(--foreground);font-family:ui-sans-serif,system-ui,sans-serif;">
+    <main style="min-height:100vh;display:grid;place-items:center;padding:24px;background:color-mix(in oklab, var(--warning) 8%, var(--background));color:var(--foreground);font-family:var(--font-geist-sans,system-ui,sans-serif);">
       <section style="max-width:760px;width:100%;padding:24px 28px;border-radius:24px;background:var(--card);border:1px solid color-mix(in oklab, var(--warning) 35%, transparent);box-shadow:0 16px 48px oklch(0 0 0 / 8%);display:grid;gap:12px;">
         <div style="font-size:12px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--warning-emphasis);">Version Mismatch</div>
         <h1 style="margin:0;font-size:clamp(2rem,5vw,3.25rem);line-height:1.05;">${productName} needs an update</h1>

@@ -69,6 +69,7 @@ import { DEFAULT_PANEL_ID } from '../runtimeHub/shellCapability'
 import { installPerClientTheme } from './perClientTheme'
 import { isTrustedHostOrigin } from './hostTheme'
 import { migrateAppearanceFromHostPrefs } from './appearanceMigration'
+import { applyUiFontFamily } from './uiFonts'
 import { startWindowChrome } from './windowChrome'
 import { renderShell } from './renderShell'
 import { createRuntimeConnections } from './runtimeConnections'
@@ -608,6 +609,7 @@ async function prepareNexusBoot(
 
   setHostE2eTestSurfaces(hostManifest?.e2eTestSurfaces === true)
   rememberHostFacts(hostManifest?.hostEnvironment)
+  if (typeof document !== 'undefined') applyUiFontFamily(document.documentElement, hostManifest?.hostEnvironment)
   installBridgeTracerIfEnabled({ direct: transport })
   installNativePrimitivesTestHookIfEnabled(transport, hostManifest ?? undefined)
 

@@ -132,7 +132,7 @@ export class ThreadErrorBoundary extends Component<
             placeItems: 'center',
             padding: '24px',
             color: 'var(--foreground)',
-            fontFamily: 'ui-sans-serif, system-ui, sans-serif',
+            fontFamily: 'var(--font-geist-sans, system-ui, sans-serif)',
           }}
         >
           <section
