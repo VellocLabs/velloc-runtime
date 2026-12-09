@@ -1224,6 +1224,7 @@ export const fr: Messages = {
   'permission.allowOnce': 'Autoriser une fois',
   'permission.alwaysAllow': 'Toujours autoriser',
   'permission.alwaysAllowFor': 'Toujours autoriser : {rules}',
+  'permission.reasonRepositoryConfig': 'La commande change de dossier avant d’exécuter git, ce qui peut charger des hooks ou des réglages de ce dépôt. N’approuvez que si vous lui faites confiance.',
   'permission.allowFolderForSession': 'Autoriser ce dossier pour cette session',
   'permission.acceptEditsForSession': 'Accepter les modifications pour cette session',
   'permission.allowReadFolder': 'Autoriser la lecture de ce dossier',

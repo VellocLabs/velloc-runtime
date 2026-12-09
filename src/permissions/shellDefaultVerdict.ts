@@ -33,7 +33,14 @@ export type ShellDefaultQuery = {
   pathsStayInside: () => Promise<boolean>
 }
 
-export type ShellDefaultVerdict = { behavior: 'allow' } | { behavior: 'ask'; reason: string }
+/** The ask reason the dialog explains and offers no allow rule for. */
+export const REPOSITORY_CONFIG_REASON = 'repository-config'
+
+/** `repositoryConfig`: the ask is `git` run after a directory change, which may load
+ *  hooks or configuration from the repository there; no allow rule is offered for it. */
+export type ShellDefaultVerdict =
+  | { behavior: 'allow' }
+  | { behavior: 'ask'; reason: string; repositoryConfig?: true }
 
 const DIRECTORY_CHANGES: ReadonlySet<string> = new Set([
   'cd', 'chdir', 'pushd', 'popd', 'sl', 'set-location', 'push-location', 'pop-location',
@@ -73,7 +80,7 @@ export async function shellDefaultVerdict(query: ShellDefaultQuery): Promise<She
   if (segments === null) return ask('runs a line that does not split into plain commands')
 
   const changeProblem = directoryChangeProblem(segments)
-  if (changeProblem) return ask(changeProblem)
+  if (changeProblem) return changeProblem
 
   for (const segment of segments) {
     const script = scriptRun(segment, dialect)
@@ -106,7 +113,7 @@ function headName(segment: ShellSegment): string {
 }
 
 /** More than one directory change, or `git` after a change away from the current directory. */
-function directoryChangeProblem(segments: readonly ShellSegment[]): string | undefined {
+function directoryChangeProblem(segments: readonly ShellSegment[]): ShellDefaultVerdict | undefined {
   let changes = 0
   for (const segment of segments) {
     const name = headName(segment)
@@ -114,9 +121,9 @@ function directoryChangeProblem(segments: readonly ShellSegment[]): string | und
       const operands = segment.words.slice(1)
       const stays = operands.length === 1 && operands[0]!.literal && CURRENT_DIRECTORY.has(operands[0]!.text)
       if (!stays) changes++
-      if (changes > 1) return 'changes directory more than once'
+      if (changes > 1) return ask('changes directory more than once')
     } else if (changes > 0 && name === 'git') {
-      return `runs git after changing directory: ${segment.text}`
+      return { behavior: 'ask', reason: `runs git after changing directory: ${segment.text}`, repositoryConfig: true }
     }
   }
   return undefined

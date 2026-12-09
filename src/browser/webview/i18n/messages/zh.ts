@@ -1212,6 +1212,7 @@ export const zh: Messages = {
   'permission.allowOnce': '允许一次',
   'permission.alwaysAllow': '始终允许',
   'permission.alwaysAllowFor': '始终允许：{rules}',
+  'permission.reasonRepositoryConfig': '该命令会先切换目录再运行 git，可能加载那个仓库里的钩子或配置。仅在信任该目录时批准。',
   'permission.allowFolderForSession': '本会话允许此文件夹',
   'permission.acceptEditsForSession': '本会话自动接受编辑',
   'permission.allowReadFolder': '允许读取此文件夹',

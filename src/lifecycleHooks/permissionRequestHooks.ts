@@ -179,11 +179,13 @@ export function confirmDecisionOf(decision: PermissionRequestDecision): ToolUseC
  * `permission_suggestions`:
  * the suggested rules (`suggestedRules`, else `suggestedRule`; `Tool(content)`
  * strings) as one `addRules` to the local settings, and the ask's mode /
- * directory suggestions for the session.
+ * directory suggestions for the session. No `addRules` when the ask offers
+ * no rule (`allowRulesOffered: false`).
  */
 export function permissionSuggestionsOf(metadata: {
   suggestedRule?: string
   suggestedRules?: string[]
+  allowRulesOffered?: false
   suggestions?: ReadonlyArray<
     { type: 'setMode'; mode: string } | { type: 'addDirectories'; directories: string[] }
   >
@@ -194,7 +196,7 @@ export function permissionSuggestionsOf(metadata: {
     const match = /^([^(]+)(?:\((.*)\))?$/s.exec(text)
     return match ? [{ toolName: match[1], ...(match[2] ? { ruleContent: match[2] } : {}) }] : []
   })
-  if (rules.length > 0) {
+  if (rules.length > 0 && metadata?.allowRulesOffered !== false) {
     out.push({ type: 'addRules', rules, behavior: 'allow', destination: 'localSettings' })
   }
   for (const suggestion of metadata?.suggestions ?? []) {

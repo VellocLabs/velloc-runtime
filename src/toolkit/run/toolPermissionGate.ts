@@ -11,8 +11,10 @@
 import type {
   ModelReplyRow,
   ApprovalMode,
+  PermissionAskReason,
   ToolUseConfirmResolution,
 } from '../../runtime/RuntimeTypes'
+import { REPOSITORY_CONFIG_REASON } from '../../permissions/shellDefaultVerdict'
 import type { ToolContract } from '../toolContract'
 import { emptyPermissionRuleSet, type ToolPermissionResult } from '../permissionVerdict'
 import type { ToolCallContext } from '../toolCallContext'
@@ -94,8 +96,10 @@ export type ToolUseConfirmMetadata = {
   suggestedRules?: string[]
   /** `outside-read`: a shell read outside the working directories; `directory`
    *  is the folder a session Read rule may open. */
-  reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
+  reason?: PermissionAskReason
   directory?: string
+  /** `false`: the dialog offers no rule to keep, only this one approval. */
+  allowRulesOffered?: false
   planText?: string
   planFilePath?: string
   restoreMode?: ApprovalMode
@@ -471,11 +475,19 @@ function selfVerdictOutcome(
   if (behavior === 'ask' && !tool.haltsForUser?.()) {
     const { suggestedRule, suggestedRules, summary } = suggestAllowRule(tool.name, rawInput)
     const message = (gateVerdict as { message?: string }).message
+    const cause = (gateVerdict as ToolPermissionResult).verdictReason
+    // Security: a git run after a directory change is approved one call at a time (F-13).
+    const repositoryConfig = cause?.type === 'other' && cause.reason === REPOSITORY_CONFIG_REASON
     return {
       decision: 'ask',
       requestedInput: runInputOf(gateVerdict, rawInput),
       message,
-      metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary },
+      metadata: {
+        suggestedRule,
+        ...(suggestedRules ? { suggestedRules } : {}),
+        summary,
+        ...(repositoryConfig ? { reason: REPOSITORY_CONFIG_REASON, allowRulesOffered: false as const } : {}),
+      },
       safety: false,
       resume: { stage: 'self', ruleSet },
       reason: message,
@@ -851,6 +863,7 @@ async function settlePermissionAsk(
           ...(ask.metadata?.suggestedRules ? { suggestedRules: ask.metadata.suggestedRules } : {}),
           reason: ask.metadata?.reason,
           directory: ask.metadata?.directory,
+          ...(ask.metadata?.allowRulesOffered === false ? { allowRulesOffered: false as const } : {}),
           suggestions: ask.metadata?.suggestions,
         },
       },

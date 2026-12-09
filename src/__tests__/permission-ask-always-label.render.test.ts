@@ -7,12 +7,12 @@ import { PermissionAskContext } from '../components/assistant-ui/permission-ask-
 
 afterEach(cleanup)
 
-function renderAsk(request: Record<string, unknown>) {
+function renderAsk(request: Record<string, unknown>, canAlwaysAllow?: boolean) {
   const pending = { toolCallId: 'tc-1', request: { summary: 'x', ...request } }
   render(
     createElement(
       PermissionAskContext.Provider,
-      { value: { pending: pending as never, resolve: async () => {} } },
+      { value: { pending: pending as never, resolve: async () => {}, ...(canAlwaysAllow === undefined ? {} : { canAlwaysAllow }) } },
       createElement(PermissionAskFooterControl),
     ),
   )
@@ -39,5 +39,15 @@ describe('the always-allow button of a permission ask', () => {
     cleanup()
     renderAsk({ toolName: 'Bash' })
     expect(alwaysButton().textContent).toBe('Always allow')
+  })
+
+  it('explains a git-after-directory-change ask and offers only this approval', () => {
+    renderAsk({ toolName: 'Bash', suggestedRule: 'Bash(cd sub && git diff)', reason: 'repository-config' }, false)
+    expect(alwaysButton()).toBeNull()
+    expect(document.querySelector('[data-slot="permission-allow-once"]')).not.toBeNull()
+    expect(document.querySelector('[data-slot="permission-reason"]')?.textContent).toContain('changes directory before running git')
+    cleanup()
+    renderAsk({ toolName: 'Bash', suggestedRule: 'Bash(npm test)' })
+    expect(document.querySelector('[data-slot="permission-reason"]')).toBeNull()
   })
 })

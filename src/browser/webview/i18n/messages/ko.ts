@@ -1214,6 +1214,7 @@ export const ko: Messages = {
   'permission.allowOnce': '한 번만 허용',
   'permission.alwaysAllow': '항상 허용',
   'permission.alwaysAllowFor': '항상 허용: {rules}',
+  'permission.reasonRepositoryConfig': 'git을 실행하기 전에 디렉터리를 바꾸므로 그 저장소의 훅이나 설정이 로드될 수 있습니다. 신뢰할 때만 허용하세요.',
   'permission.allowFolderForSession': '이 세션에서 이 폴더 허용',
   'permission.acceptEditsForSession': '이 세션에서 편집 자동 수락',
   'permission.allowReadFolder': '이 폴더 읽기 허용',

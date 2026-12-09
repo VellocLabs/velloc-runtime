@@ -50,7 +50,7 @@ import {
   outsideFence,
   type FilePermissionContext,
 } from './filesystemPermission'
-import { shellDefaultVerdict } from './shellDefaultVerdict'
+import { REPOSITORY_CONFIG_REASON, shellDefaultVerdict } from './shellDefaultVerdict'
 import { compileCommandPattern } from './commandPattern'
 import { newResolutionMemo, resolvePathForms, type ResolutionMemo } from './pathContainment'
 import { resolvePatternRoot } from './filePathRuleMatching'
@@ -367,7 +367,13 @@ async function foldFindingsIntoAsk(
     ...verdict,
     message,
     reason: message,
-    metadata: { ...verdict.metadata, ...offer, ...(suggestions.length > 0 ? { suggestions } : {}) },
+    metadata: {
+      ...verdict.metadata,
+      ...offer,
+      // The git-after-cd reason stays: it is why the dialog offers no rule.
+      ...(verdict.metadata?.reason === REPOSITORY_CONFIG_REASON ? { reason: REPOSITORY_CONFIG_REASON } : {}),
+      ...(suggestions.length > 0 ? { suggestions } : {}),
+    },
   }
 }
 
@@ -503,9 +509,13 @@ export async function shellToolSelfVerdict(
     mode: callContext.readAppState().permissionRules.mode,
     pathsStayInside: () => shellPathsStayInside(command, dialect, callContext, input.cwd),
   })
-  return verdict.behavior === 'allow'
-    ? { behavior: 'allow', updatedInput: input }
-    : { behavior: 'ask', message: `${toolName} ${verdict.reason}.`, updatedInput: input }
+  if (verdict.behavior === 'allow') return { behavior: 'allow', updatedInput: input }
+  return {
+    behavior: 'ask',
+    message: `${toolName} ${verdict.reason}.`,
+    updatedInput: input,
+    ...(verdict.repositoryConfig ? { verdictReason: { type: 'other' as const, reason: REPOSITORY_CONFIG_REASON } } : {}),
+  }
 }
 
 /** Whether the shell default would allow the line in acceptEdits. */

@@ -1223,6 +1223,7 @@ export const de: Messages = {
   'permission.allowOnce': 'Einmal erlauben',
   'permission.alwaysAllow': 'Immer erlauben',
   'permission.alwaysAllowFor': 'Immer erlauben: {rules}',
+  'permission.reasonRepositoryConfig': 'Der Befehl wechselt vor dem Ausführen von git das Verzeichnis und kann so Hooks oder Einstellungen aus diesem Repository laden. Nur zulassen, wenn du ihm vertraust.',
   'permission.allowFolderForSession': 'Diesen Ordner für diese Sitzung erlauben',
   'permission.acceptEditsForSession': 'Änderungen in dieser Sitzung übernehmen',
   'permission.allowReadFolder': 'Lesen in diesem Ordner erlauben',

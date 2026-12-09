@@ -102,4 +102,13 @@ describe('the answers to the session offers', () => {
     const value = askValue(askOf({ suggestions: [{ type: 'addDirectories', directories: ['E:\\data'] }] }), vi.fn())
     expect(value.canAcceptEdits).toBe(false)
   })
+
+  it('an ask that offers no rule offers neither Always allow nor reading the folder', () => {
+    const none = askValue(askOf({ reason: 'outside-read', directory: 'E:\\data', allowRulesOffered: false }), vi.fn())
+    expect(none.canAlwaysAllow).toBe(false)
+    expect(none.canAllowReadFolder).toBe(false)
+    const offered = askValue(askOf({ reason: 'outside-read', directory: 'E:\\data' }), vi.fn())
+    expect(offered.canAlwaysAllow).toBe(true)
+    expect(offered.canAllowReadFolder).toBe(true)
+  })
 })

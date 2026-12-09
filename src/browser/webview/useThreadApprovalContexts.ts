@@ -144,8 +144,9 @@ export function useThreadApprovalContexts({
       }
       const canAllowFolder =
         request.reason === 'outside-workspace' && Boolean(request.directory)
+      const rulesOffered = queuedPermissionConfirm.permissionResult.allowRulesOffered !== false
       const canAllowReadFolder =
-        request.reason === 'outside-read' && Boolean(request.directory)
+        rulesOffered && request.reason === 'outside-read' && Boolean(request.directory)
       const canAcceptEdits = (queuedPermissionConfirm.permissionResult.suggestions ?? []).some(
         s => s.type === 'setMode' && s.mode === 'acceptEdits',
       )
@@ -158,6 +159,7 @@ export function useThreadApprovalContexts({
         },
         canAllowFolder,
         canAllowReadFolder,
+        canAlwaysAllow: rulesOffered,
         canAcceptEdits,
         resolve: async (decision, feedback) => {
           const ruleEdits: RuleEdit[] = []

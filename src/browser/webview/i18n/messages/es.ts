@@ -1224,6 +1224,7 @@ export const es: Messages = {
   'permission.allowOnce': 'Permitir una vez',
   'permission.alwaysAllow': 'Permitir siempre',
   'permission.alwaysAllowFor': 'Permitir siempre: {rules}',
+  'permission.reasonRepositoryConfig': 'Cambia de directorio antes de ejecutar git, lo que puede cargar hooks o ajustes de ese repositorio. Apruébalo solo si confías en él.',
   'permission.allowFolderForSession': 'Permitir esta carpeta en esta sesión',
   'permission.acceptEditsForSession': 'Aceptar ediciones en esta sesión',
   'permission.allowReadFolder': 'Permitir leer esta carpeta',

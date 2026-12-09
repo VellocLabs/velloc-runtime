@@ -1258,6 +1258,7 @@ export const en = {
   'permission.allowOnce': 'Allow once',
   'permission.alwaysAllow': 'Always allow',
   'permission.alwaysAllowFor': 'Always allow {rules}',
+  'permission.reasonRepositoryConfig': 'It changes directory before running git, which can load hooks or settings from that repository. Approve only if you trust it.',
   'permission.allowFolderForSession': 'Allow this folder for this session',
   'permission.acceptEditsForSession': 'Accept edits for this session',
   'permission.allowReadFolder': 'Allow reading this folder',

@@ -55,8 +55,8 @@ function harmlessSettingCount(toolName: string, words: ShellSegment['words']): n
  * The rule one command needs: `<command> <subcommand>:*` when its second word
  * names a subcommand, else `<command>:*`, led by any harmless settings as
  * written. The exact line when the command is named by path, runs another
- * command, is preceded by a setting outside the harmless list, or is not
- * written as its words joined by single spaces.
+ * command, is preceded by a setting outside the harmless list, is `git` with an
+ * option before its subcommand, or is not written as its words joined by single spaces.
  */
 function offerForCommand(toolName: string, segment: ShellSegment): Offer {
   const skip = harmlessSettingCount(toolName, segment.words)
@@ -66,6 +66,8 @@ function offerForCommand(toolName: string, segment: ShellSegment): Offer {
   if (/[\\/]/.test(head.text) || ASSIGNMENT.test(head.text)) return 'exact-line'
   const name = bareName(head.text)
   if (COMMAND_RUNNERS.has(name) || WRAPPERS.has(name) || TEXT_RUNNERS.has(name)) return 'exact-line'
+  // A git option before the subcommand (`git -C <dir>`, `-c k=v`) changes what any later word means.
+  if (name === 'git' && second && /^-/.test(second.text)) return 'exact-line'
   const kept = second?.literal && SUBCOMMAND_WORD.test(second.text) ? skip + 2 : skip + 1
   // The rule is matched against the command as written, so it must start the same way.
   const lead = segment.words.slice(0, kept).map(w => w.text).join(' ')

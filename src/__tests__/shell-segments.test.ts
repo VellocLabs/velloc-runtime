@@ -84,6 +84,14 @@ describe('shellSegments', () => {
 })
 
 describe('suggestShellRules', () => {
+  it('offers the exact line for git with an option before its subcommand', () => {
+    const line = 'git -C "D:/work/sub" diff -- a.txt'
+    expect(suggestShellRules('Bash', line)).toEqual([`Bash(${line})`])
+    expect(suggestShellRules('Bash', 'git -c core.pager=x log')).toEqual(['Bash(git -c core.pager=x log)'])
+    expect(suggestShellRules('PowerShell', 'git -C sub push')).toEqual(['PowerShell(git -C sub push)'])
+    expect(suggestShellRules('Bash', 'rm -rf build')).toEqual(['Bash(rm:*)'])
+  })
+
   it('offers <command> <subcommand>:* when the second word names a subcommand', () => {
     expect(suggestShellRules('Bash', 'git push origin main')).toEqual(['Bash(git push:*)'])
     expect(suggestShellRules('Bash', 'npm run build --silent')).toEqual(['Bash(npm run:*)'])

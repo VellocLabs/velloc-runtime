@@ -178,6 +178,16 @@ describe('the PermissionRequest decision', () => {
     ])
   })
 
+  it('an ask that offers no rule gives the hook no rule to add', () => {
+    expect(
+      permissionSuggestionsOf({
+        suggestedRule: 'Bash(cd sub && git status)',
+        allowRulesOffered: false,
+        suggestions: [{ type: 'addDirectories', directories: ['E:/x'] }],
+      }),
+    ).toEqual([{ type: 'addDirectories', directories: ['E:/x'], destination: 'session' }])
+  })
+
   it('the hooks fold last-write-wins, and the stdin names the tool and its input', async () => {
     let n = 0
     const host = hookHost(() => (n++ === 0 ? deny({ message: 'first' }) : allow()))

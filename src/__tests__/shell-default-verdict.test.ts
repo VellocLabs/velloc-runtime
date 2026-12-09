@@ -277,3 +277,30 @@ describe('the shell default through the gate', () => {
     expect(await decide('npm test', 'dontAsk')).toMatchObject({ decision: 'ask' })
   })
 })
+
+describe('git after a directory change', () => {
+  it('marks only that ask as one that offers no rule', async () => {
+    expect(await verdict('cd sub && git status')).toMatchObject({ behavior: 'ask', repositoryConfig: true })
+    expect(await verdict('cd a && cd b && ls')).not.toHaveProperty('repositoryConfig')
+    expect(await verdict('git -C sub status')).not.toHaveProperty('repositoryConfig')
+    expect(await verdict('npm test')).not.toHaveProperty('repositoryConfig')
+  })
+
+  it('asks through the gate with the reason and no rule to keep, in every asking mode', async () => {
+    for (const mode of ['default', 'acceptEdits']) {
+      expect(await decide('cd sub && git diff -- a.txt | cat', mode)).toMatchObject({
+        decision: 'ask',
+        metadata: { reason: 'repository-config', allowRulesOffered: false },
+      })
+    }
+    // A folder offer folded in keeps the reason the dialog explains.
+    expect(await decide('cd E:/data && git status')).toMatchObject({
+      decision: 'ask',
+      metadata: { reason: 'repository-config', allowRulesOffered: false },
+    })
+    const plain = await decide('npm test')
+    if (plain.decision !== 'ask') throw new Error(`expected an ask, got ${plain.decision}`)
+    expect(plain.metadata?.allowRulesOffered).toBeUndefined()
+    expect(plain.metadata?.reason).toBeUndefined()
+  })
+})

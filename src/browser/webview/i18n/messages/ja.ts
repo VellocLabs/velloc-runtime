@@ -1217,6 +1217,7 @@ export const ja: Messages = {
   'permission.allowOnce': '1 回だけ許可',
   'permission.alwaysAllow': '常に許可',
   'permission.alwaysAllowFor': '常に許可: {rules}',
+  'permission.reasonRepositoryConfig': 'git の実行前にディレクトリを移動するため、そのリポジトリのフックや設定が読み込まれる可能性があります。信頼できる場合のみ許可してください。',
   'permission.allowFolderForSession': 'このセッションでこのフォルダを許可',
   'permission.acceptEditsForSession': 'このセッションで編集を自動承認',
   'permission.allowReadFolder': 'このフォルダの読み取りを許可',

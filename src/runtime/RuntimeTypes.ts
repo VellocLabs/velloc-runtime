@@ -523,6 +523,11 @@ export type TaskListEntry = {
   activeForm: string
 }
 
+/** Why an ask appeared, when the dialog tailors its options to it. `repository-config`:
+ *  `git` after a directory change, approved one call at a time. */
+export type PermissionAskReason =
+  | 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path' | 'repository-config'
+
 /** A tool call paused by an `ask` permission rule, awaiting a user decision. */
 export type PendingPermissionRequest = {
   /** The gated tool's name (e.g. `Bash`). */
@@ -535,7 +540,7 @@ export type PendingPermissionRequest = {
   suggestedRules?: string[]
   /** Why the prompt appeared — lets the banner tailor its options.
    *  Absent for an ordinary rule ask. */
-  reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
+  reason?: PermissionAskReason
   /** For an `outside-workspace` ask: the directory the user can grant. The
    *  banner's "Allow this folder" adds it as a working directory for this
    *  session, so EVERY file tool may operate there (broader than a per-tool
@@ -547,6 +552,8 @@ export type PendingPermissionRequest = {
     | { type: 'setMode'; mode: string }
     | { type: 'addDirectories'; directories: string[] }
   >
+  /** `false`: no rule is offered to keep, only this one approval. */
+  allowRulesOffered?: false
 }
 
 /**
@@ -573,7 +580,7 @@ export type ToolUseConfirmPermissionResult = {
   summary?: string
   suggestedRule?: string
   suggestedRules?: string[]
-  reason?: 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path'
+  reason?: PermissionAskReason
   directory?: string
   /** Permission updates the dialog offers (a switch to acceptEdits, folders). */
   suggestions?: PendingPermissionRequest['suggestions']

@@ -76,6 +76,11 @@ export function PermissionAskFooterControl() {
           {t('permission.startedBy', { name: origin.name })}
         </div>
       ) : null}
+      {request.reason === 'repository-config' ? (
+        <div data-slot="permission-reason" className="text-xs text-muted-foreground">
+          {t('permission.reasonRepositoryConfig')}
+        </div>
+      ) : null}
       {/* A mod's line under this dialog (F-25 `$.ui.notice`). */}
       <ModNoticeLine toolUseId={pending.toolCallId} />
       {request.summary ? (
