@@ -16,3 +16,14 @@ export function applyUiFontFamily(root: StyleTarget, facts: HostFacts | undefine
   root.style.setProperty(UI_SANS_FONT_PROPERTY, fontFamily)
   return true
 }
+
+export const FALLBACK_UI_LANGUAGE = 'en'
+
+/**
+ * The page `lang` follows the host's `uiLanguage` fact, as chrome://settings' does, so Blink picks
+ * the same CJK fallback font; `en` without one. Returns the language set. (P-2)
+ */
+export function applyUiLanguage(root: { lang: string }, facts: HostFacts | undefined): string {
+  root.lang = facts?.uiLanguage ?? FALLBACK_UI_LANGUAGE
+  return root.lang
+}

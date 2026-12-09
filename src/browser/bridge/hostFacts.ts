@@ -29,6 +29,8 @@ export type HostFacts = {
   hostName?: string
   /** The CSS font-family list Chrome's WebUI pages use for the UI locale. */
   fontFamily?: string
+  /** The UI locale's language subtag, the `lang` of Chrome's WebUI pages. */
+  uiLanguage?: string
 }
 
 import { isAbsoluteRuntimePath } from '../../utils/runtimePaths'
@@ -45,6 +47,7 @@ const STRING_FACTS = [
   'appVersion',
   'hostName',
   'fontFamily',
+  'uiLanguage',
 ] as const
 
 /**
@@ -67,6 +70,8 @@ export function normalizeHostFacts(value: unknown): HostFacts | undefined {
     if (key === 'managedSettingsDir' && /^[\\/]{2}/.test(entry)) continue
     // Security: the font list lands in a CSS custom property; nothing that could end the declaration.
     if (key === 'fontFamily' && (entry.length > 512 || /[;{}<>\\]/.test(entry))) continue
+    // Security: the language lands in `<html lang>`; a bare language subtag only.
+    if (key === 'uiLanguage' && !/^[A-Za-z]{2,8}$/.test(entry)) continue
     facts[key] = entry
   }
   const shells = record.shells

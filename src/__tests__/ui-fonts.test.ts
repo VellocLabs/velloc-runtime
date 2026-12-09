@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeHostFacts } from '../browser/bridge/hostFacts'
 import { normalizeBrowserHostManifest } from '../browser/bridge/protocol/manifest'
-import { applyUiFontFamily, UI_SANS_FONT_PROPERTY } from '../browser/boot/uiFonts'
+import { applyUiFontFamily, applyUiLanguage, UI_SANS_FONT_PROPERTY } from '../browser/boot/uiFonts'
 
 const CHROME_LIST = "system-ui, 'Segoe UI', 'Microsoft YaHei UI', sans-serif"
 
@@ -41,5 +41,32 @@ describe('UI font follows the host font list', () => {
     expect(applyUiFontFamily(root, undefined)).toBe(false)
     expect(applyUiFontFamily(root, { platform: 'win32' })).toBe(false)
     expect(set.size).toBe(0)
+  })
+})
+
+describe('page lang follows the UI language', () => {
+  it('the manifest keeps the UI language as a host fact', () => {
+    const manifest = normalizeBrowserHostManifest({
+      hostKind: 'desktop',
+      capabilities: [],
+      hostEnvironment: { platform: 'win32', uiLanguage: 'zh' },
+    })
+    expect(manifest?.hostEnvironment?.uiLanguage).toBe('zh')
+  })
+
+  it.each(['zh" onload="x', 'en-US', 'a', '<b>', 'x'.repeat(9)])('refuses a value that is not a language subtag: %s', (value) => {
+    expect(normalizeHostFacts({ platform: 'win32', uiLanguage: value })?.uiLanguage).toBeUndefined()
+  })
+
+  it('sets the page lang to the UI language', () => {
+    const root = { lang: 'en' }
+    expect(applyUiLanguage(root, { uiLanguage: 'ja' })).toBe('ja')
+    expect(root.lang).toBe('ja')
+  })
+
+  it('falls back to en without one', () => {
+    const root = { lang: 'zh' }
+    expect(applyUiLanguage(root, { platform: 'win32' })).toBe('en')
+    expect(applyUiLanguage({ lang: '' }, undefined)).toBe('en')
   })
 })
