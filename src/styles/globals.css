@@ -166,6 +166,13 @@
   --nx-code-size: calc(var(--nx-step-code-size) * var(--nx-type-scale, 1));
   --nx-code-leading: calc(var(--nx-step-code-leading) * var(--nx-type-scale, 1));
 }
+/* CJK prose reads denser than Latin at the same size: a chinese, japanese
+ * or korean UI (the `<html lang>` the boot sets) opens prose up to 1.6×. */
+:root:lang(zh),
+:root:lang(ja),
+:root:lang(ko) {
+  --nx-prose-leading: calc(var(--nx-prose-size) * 1.6);
+}
 :root,
 :root[data-text-size="2"] {
   --nx-step-prose-size: 15px;

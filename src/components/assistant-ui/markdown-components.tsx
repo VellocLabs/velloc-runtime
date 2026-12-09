@@ -90,7 +90,7 @@ export const sharedMarkdownComponents = {
   h1: ({ className, ...props }: React.ComponentPropsWithoutRef<"h1">) => (
     <h1
       className={cn(
-        "aui-md-h1 mt-[2.25em] mb-[0.5em] scroll-m-20 font-semibold text-[1.75em] leading-[1.25] first:mt-0 last:mb-0",
+        "aui-md-h1 mt-[2.25em] mb-[0.5em] scroll-m-20 font-semibold text-[calc(1em+2px)] leading-[calc(var(--nx-prose-leading)+3px)] first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -99,7 +99,7 @@ export const sharedMarkdownComponents = {
   h2: ({ className, ...props }: React.ComponentPropsWithoutRef<"h2">) => (
     <h2
       className={cn(
-        "aui-md-h2 mt-[1.875em] mb-[0.5em] scroll-m-20 font-semibold text-[1.375em] leading-[1.25] first:mt-0 last:mb-0",
+        "aui-md-h2 mt-[1.875em] mb-[0.5em] scroll-m-20 font-semibold text-[calc(1em+2px)] leading-[calc(var(--nx-prose-leading)+3px)] first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -108,7 +108,7 @@ export const sharedMarkdownComponents = {
   h3: ({ className, ...props }: React.ComponentPropsWithoutRef<"h3">) => (
     <h3
       className={cn(
-        "aui-md-h3 mt-[1.5em] mb-[0.5em] scroll-m-20 font-semibold text-[1.125em] leading-[1.3] first:mt-0 last:mb-0",
+        "aui-md-h3 mt-[1.5em] mb-[0.5em] scroll-m-20 font-semibold text-[1em] leading-[var(--nx-prose-leading)] first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -117,7 +117,7 @@ export const sharedMarkdownComponents = {
   h4: ({ className, ...props }: React.ComponentPropsWithoutRef<"h4">) => (
     <h4
       className={cn(
-        "aui-md-h4 mt-[1.25em] mb-[0.5em] scroll-m-20 font-semibold text-[1em] leading-[1.3] first:mt-0 last:mb-0",
+        "aui-md-h4 mt-[1.25em] mb-[0.5em] scroll-m-20 font-semibold text-[1em] leading-[var(--nx-prose-leading)] first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -126,7 +126,7 @@ export const sharedMarkdownComponents = {
   h5: ({ className, ...props }: React.ComponentPropsWithoutRef<"h5">) => (
     <h5
       className={cn(
-        "aui-md-h5 mt-[1.25em] mb-[0.5em] font-semibold text-[0.875em] leading-[1.3] first:mt-0 last:mb-0",
+        "aui-md-h5 mt-[1.25em] mb-[0.5em] font-semibold text-[1em] leading-[var(--nx-prose-leading)] first:mt-0 last:mb-0",
         className,
       )}
       {...props}
@@ -135,7 +135,7 @@ export const sharedMarkdownComponents = {
   h6: ({ className, ...props }: React.ComponentPropsWithoutRef<"h6">) => (
     <h6
       className={cn(
-        "aui-md-h6 mt-[1.25em] mb-[0.5em] font-semibold text-[0.875em] leading-[1.3] text-muted-foreground first:mt-0 last:mb-0",
+        "aui-md-h6 mt-[1.25em] mb-[0.5em] font-semibold text-[1em] leading-[var(--nx-prose-leading)] text-muted-foreground first:mt-0 last:mb-0",
         className,
       )}
       {...props}
