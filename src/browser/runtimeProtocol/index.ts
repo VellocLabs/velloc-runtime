@@ -20,6 +20,7 @@ export {
   FRAME_KEYS,
   FRAME_KINDS,
   RUNTIME_PROTOCOL_VERSION,
+  CLIENT_FEATURES,
   SCOPE_MODES,
   SYS_PING_ROUTE,
   SYS_PUT_BLOB_ROUTE,
@@ -35,6 +36,8 @@ export {
   type CapabilityAdvert,
   type ChallengeFrame,
   type ClientDescriptor,
+  type ClientFeature,
+  type PackedPayloadRef,
   type ClientKind,
   type EvtForm,
   type EvtFrame,
@@ -55,6 +58,7 @@ export {
   type TopicsUnsubscribePayload,
   type WelcomeFrame,
 } from './frames'
+export { PACKED_EVENT_MIN_BYTES, packPayload, unpackPayload } from './packedPayload'
 
 export {
   FSX_ACTION_SCOPES,

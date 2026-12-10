@@ -79,7 +79,16 @@ export type HelloFrame = {
    */
   scopeCeiling?: ScopeMode
   resume?: ResumeRequest
+  /** Optional wire behaviours this client understands; the hub uses one only when listed. */
+  features?: readonly ClientFeature[]
 }
+
+/**
+ * `packedEvents`: the hub may send a large `evt` as a gzip blob (`EvtFrame.packed`)
+ * instead of inline JSON.
+ */
+export const CLIENT_FEATURES = ['packedEvents'] as const
+export type ClientFeature = (typeof CLIENT_FEATURES)[number]
 
 export type ChallengeFrame = { kind: 'challenge'; nonce: string }
 
@@ -202,7 +211,15 @@ export type EvtFrame = {
   form: EvtForm
   /** Snapshot paging: another snapshot page follows before deltas resume. */
   more?: true
+  /**
+   * Contract: when present, `payload` is `null` and the real payload is the
+   * gzip-compressed UTF-8 JSON in blob `packed.$blob`, whose chunks follow this
+   * frame. Sent only to a client whose hello listed `packedEvents`.
+   */
+  packed?: PackedPayloadRef
 }
+
+export type PackedPayloadRef = { $blob: string; encoding: 'gzip-json' }
 
 // ---- blob flow control -------------------------------------------------------
 
@@ -250,7 +267,7 @@ void frameKindsCoverUnion
  * unknown keys, so an older runtime can talk to a newer client.
  */
 export const FRAME_KEYS = {
-  hello: ['kind', 'v', 'client', 'auth', 'scopeCeiling', 'resume'],
+  hello: ['kind', 'v', 'client', 'auth', 'scopeCeiling', 'resume', 'features'],
   challenge: ['kind', 'nonce'],
   auth: ['kind', 'proof'],
   welcome: ['kind', 'v', 'connectionId', 'resumed', 'scope', 'server', 'bootstrap'],
@@ -258,7 +275,7 @@ export const FRAME_KEYS = {
   req: ['kind', 'id', 'route', 'payload'],
   res: ['kind', 'id', 'ok', 'result', 'error'],
   cancel: ['kind', 'id'],
-  evt: ['kind', 'topic', 'seq', 'type', 'payload', 'form', 'more'],
+  evt: ['kind', 'topic', 'seq', 'type', 'payload', 'form', 'more', 'packed'],
   ack: ['kind', 'id', 'upTo'],
 } as const satisfies Record<FrameKind, readonly string[]>
 

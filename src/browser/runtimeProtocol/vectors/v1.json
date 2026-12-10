@@ -34,6 +34,53 @@
       }
     },
     {
+      "name": "hello-pair-browser-features",
+      "frame": {
+        "kind": "hello",
+        "v": 1,
+        "client": {
+          "clientId": "device-5b1e",
+          "kind": "browser"
+        },
+        "auth": {
+          "mode": "pair",
+          "pairId": "pair-3c"
+        },
+        "features": [
+          "packedEvents"
+        ]
+      }
+    },
+    {
+      "name": "evt-packed-delta",
+      "frame": {
+        "kind": "evt",
+        "topic": "session/s1/transcript",
+        "seq": 120,
+        "type": "worker.messages",
+        "payload": null,
+        "form": "delta",
+        "packed": {
+          "$blob": "b-77",
+          "encoding": "gzip-json"
+        }
+      }
+    },
+    {
+      "name": "evt-packed-deltas",
+      "frame": {
+        "kind": "evt",
+        "topic": "session/s1/stream",
+        "seq": 121,
+        "payload": null,
+        "form": "deltas",
+        "packed": {
+          "$blob": "b-78",
+          "encoding": "gzip-json"
+        }
+      }
+    },
+    {
       "name": "hello-pair-mobile-resume",
       "frame": {
         "kind": "hello",
@@ -357,6 +404,66 @@
     }
   ],
   "rejected": [
+    {
+      "name": "evt-packed-unknown-encoding",
+      "value": {
+        "kind": "evt",
+        "topic": "sessions",
+        "seq": 16,
+        "payload": null,
+        "form": "delta",
+        "packed": {
+          "$blob": "b-1",
+          "encoding": "zstd"
+        }
+      }
+    },
+    {
+      "name": "evt-packed-missing-blob",
+      "value": {
+        "kind": "evt",
+        "topic": "sessions",
+        "seq": 17,
+        "payload": null,
+        "form": "delta",
+        "packed": {
+          "encoding": "gzip-json"
+        }
+      }
+    },
+    {
+      "name": "hello-features-not-a-list",
+      "value": {
+        "kind": "hello",
+        "v": 1,
+        "client": {
+          "clientId": "c",
+          "kind": "browser"
+        },
+        "auth": {
+          "mode": "local"
+        },
+        "features": "packedEvents"
+      }
+    },
+    {
+      "name": "hello-unknown-feature",
+      "value": {
+        "kind": "hello",
+        "v": 1,
+        "client": {
+          "clientId": "c",
+          "kind": "browser"
+        },
+        "auth": {
+          "mode": "local"
+        },
+        "features": [
+          "packedEvents",
+          "teleport"
+        ]
+      }
+    },
     {
       "name": "evt-deltas-not-a-list",
       "value": {
@@ -882,6 +989,38 @@
       "reads": {
         "kind": "bye",
         "code": "shutting_down"
+      }
+    },
+    {
+      "name": "hello-unknown-feature",
+      "value": {
+        "kind": "hello",
+        "v": 1,
+        "client": {
+          "clientId": "c",
+          "kind": "browser"
+        },
+        "auth": {
+          "mode": "local"
+        },
+        "features": [
+          "packedEvents",
+          "teleport"
+        ]
+      },
+      "reads": {
+        "kind": "hello",
+        "v": 1,
+        "client": {
+          "clientId": "c",
+          "kind": "browser"
+        },
+        "auth": {
+          "mode": "local"
+        },
+        "features": [
+          "packedEvents"
+        ]
       }
     }
   ],

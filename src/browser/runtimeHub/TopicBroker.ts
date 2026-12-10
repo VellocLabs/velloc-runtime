@@ -63,7 +63,7 @@ const ESTIMATE_MAX_DEPTH = 32
  * `JSON.stringify` per event would serialize the hottest payload in the
  * system twice (structured clone to each subscriber is the first).
  */
-function estimateBytes(payload: unknown): number {
+export function estimateBytes(payload: unknown): number {
   return ENVELOPE_OVERHEAD_BYTES + estimateValue(payload, 0)
 }
 

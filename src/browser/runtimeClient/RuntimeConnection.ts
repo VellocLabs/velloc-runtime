@@ -15,6 +15,7 @@ import {
   TOPICS_SUBSCRIBE_ROUTE,
   TOPICS_UNSUBSCRIBE_ROUTE,
   routeKey,
+  unpackPayload,
   wireError,
   type BlobChunkHeader,
   type BlobRef,
@@ -253,7 +254,7 @@ type Subscription = {
   listeners: Set<(event: TopicEvent) => void>
   lastSeq: number | null
   resubscribing: boolean
-  /** Some event has reached the listeners: a later snapshot is a recovery (`TopicEvent.resync`). */
+  /** Some event has reached the listeners, or a packed one is due: a later snapshot is a recovery (`TopicEvent.resync`). */
   delivered: boolean
   /**
    * While a paged snapshot is arriving (its last page had `more`): whether it
@@ -262,6 +263,16 @@ type Subscription = {
    * "nothing missed" from the second page on. `null` outside a paged snapshot.
    */
   snapshotResync: boolean | null
+  /**
+   * Deliveries waiting on a packed event's blob, in seq order. Later events of
+   * this topic queue behind it; other topics do not. `null` when idle.
+   */
+  delivery: Promise<void> | null
+  /**
+   * Bumped when a packed event is lost: deliveries queued under an older value
+   * are dropped, since the topic is re-read from just before the lost seq.
+   */
+  generation: number
 }
 
 type BlobWaiter = {
@@ -459,6 +470,7 @@ class RuntimeConnectionImpl implements RuntimeConnection {
       auth: this.options.auth ?? { mode: 'local' },
       ...(this.options.scopeCeiling !== undefined ? { scopeCeiling: this.options.scopeCeiling } : {}),
       ...(resuming && this.lastWelcome ? { resume: this.resumeRequest(this.lastWelcome) } : {}),
+      ...(typeof DecompressionStream === 'function' ? { features: ['packedEvents'] as const } : {}),
     })
   }
 
@@ -973,6 +985,8 @@ class RuntimeConnectionImpl implements RuntimeConnection {
         resubscribing: false,
         delivered: false,
         snapshotResync: null,
+        delivery: null,
+        generation: 0,
       }
       this.subscriptions.set(topic, subscription)
     }
@@ -1041,9 +1055,50 @@ class RuntimeConnectionImpl implements RuntimeConnection {
       }
       subscription.lastSeq = evt.seq
     }
+    const packed = evt.packed
+    if (!packed && !subscription.delivery) {
+      this.deliverEvt(subscription, evt, evt.payload, resync)
+      return
+    }
+    // An event is due on this topic: a snapshot that lands before it unpacks is a recovery.
+    if (packed) subscription.delivered = true
+    const generation = subscription.generation
+    const current = (): boolean =>
+      this.subscriptions.get(evt.topic) === subscription && subscription.generation === generation
+    // Claimed now, so its chunks are never held as an unclaimed blob while an
+    // earlier delivery of this topic is still waiting.
+    const bytes = packed ? this.readBlob({ $blob: packed.$blob, bytes: 0 }) : null
+    bytes?.catch(() => {})
+    const run = (subscription.delivery ?? Promise.resolve())
+      .then(async () => {
+        if (!current()) return
+        const payload = bytes ? await unpackPayload(await bytes) : evt.payload
+        if (!current()) return
+        this.deliverEvt(subscription, evt, payload, resync)
+      })
+      .catch(error => {
+        if (!current()) return
+        console.warn(`[RuntimeConnection] packed event on '${evt.topic}' was lost`, error)
+        // Re-read the topic from just before the lost seq: the broker replays it
+        // (packed again) or sends a snapshot, which counts as a resync. While
+        // reconnecting, the rolled-back seq rides the resume instead.
+        subscription.generation += 1
+        subscription.lastSeq = evt.seq - 1
+        if (this.state.status === 'ready' && !subscription.resubscribing) {
+          subscription.resubscribing = true
+          this.sendSubscribe(evt.topic, evt.seq - 1)
+        }
+      })
+    const tracked = run.finally(() => {
+      if (subscription.delivery === tracked) subscription.delivery = null
+    })
+    subscription.delivery = tracked
+  }
+
+  private deliverEvt(subscription: Subscription, evt: EvtFrame, value: unknown, resync: boolean): void {
     // A batch is unfolded here, so a listener never has to know whether the
     // runtime sent its deltas one frame at a time or all at once.
-    const payloads = evt.form === 'deltas' && Array.isArray(evt.payload) ? evt.payload : [evt.payload]
+    const payloads = evt.form === 'deltas' && Array.isArray(value) ? value : [value]
     for (const payload of payloads) {
       const event: TopicEvent = {
         topic: evt.topic,
