@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement } from "react";
-import { Compartment, EditorState } from "@codemirror/state";
+import { Compartment, EditorSelection, EditorState } from "@codemirror/state";
 import {
   drawSelection,
   EditorView,
@@ -35,6 +35,7 @@ import { tags as t } from "@lezer/highlight";
 
 import { searchMatchCount } from "@/components/assistant-ui/codemirror-search-count";
 import { baseName } from "@/utils/paths";
+import { setFocusAdapter } from "@/browser/webview/sessionView/focusMemory";
 
 /**
  * Lazy CodeMirror 6 file viewer/editor for the right-panel Files view; `readOnly`
@@ -439,6 +440,28 @@ export default function CodeMirrorView({
       }),
     });
     viewRef.current = view;
+    // The session's view keeps the editor's caret (F-43).
+    setFocusAdapter(parent, {
+      getCaret: () => {
+        const { anchor, head } = view.state.selection.main;
+        return head < anchor
+          ? { start: head, end: anchor, backward: true }
+          : { start: anchor, end: head };
+      },
+      focus: (caret) => {
+        if (caret) {
+          const length = view.state.doc.length;
+          const start = Math.min(caret.start, length);
+          const end = Math.min(caret.end, length);
+          view.dispatch({
+            selection: caret.backward
+              ? EditorSelection.single(end, start)
+              : EditorSelection.single(start, end),
+          });
+        }
+        view.focus();
+      },
+    });
     onReadyRef.current?.({
       openSearch: () => {
         view.focus();
@@ -500,6 +523,7 @@ export default function CodeMirrorView({
         });
       }
       onReadyRef.current?.(null);
+      setFocusAdapter(parent, null);
       view.destroy();
       viewRef.current = null;
     };
@@ -574,6 +598,7 @@ export default function CodeMirrorView({
     <div
       ref={parentRef}
       data-testid="code-mirror-view"
+      data-view-focus="files-editor"
       className="aui-cm-host h-full overflow-hidden rounded-md border bg-muted/30"
     />
   );

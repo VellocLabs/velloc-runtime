@@ -14,11 +14,8 @@ import type { RuntimeConnection, TopicEvent } from '@/browser/runtimeClient/Runt
 import type { TerminalsState } from '@/terminal/protocol'
 import { useTerminalsState } from '@/browser/webview/terminal/useTerminals'
 import { TerminalPane } from '@/browser/webview/terminal/TerminalPane'
-import {
-  TERMINAL_LAYOUT_STORAGE_KEY,
-  loadTerminalLayout,
-  resetTerminalSlotsForTests,
-} from '@/browser/webview/terminal/terminalLayout'
+import { readSessionTerminals, resetTerminalSlotsForTests } from '@/browser/webview/terminal/terminalLayout'
+import { resetSessionViewsForTests, updateSessionView } from '@/browser/webview/sessionView/sessionViewStore'
 import { pendingTerminalFocus, requestTerminalFocus, resetTerminalFocusForTests } from '@/browser/webview/terminal/terminalFocus'
 
 vi.mock('@/browser/webview/terminal/XtermHost', () => ({
@@ -47,6 +44,7 @@ function fakeStorage(): Storage {
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', fakeStorage())
+  resetSessionViewsForTests()
 })
 afterEach(() => {
   cleanup()
@@ -303,17 +301,14 @@ describe('TerminalPane', () => {
     await flush()
     fake.publish('terminals', state([running('term_a', 's1'), { ...running('term_b', 's1'), shell: 'cmd' }]))
     await flush()
-    expect(loadTerminalLayout().sessions.s1).toMatchObject({ slots: [{ shell: 'pwsh' }, { shell: 'cmd' }], active: 1 })
+    expect(readSessionTerminals('s1')).toMatchObject({ slots: [{ shell: 'pwsh' }, { shell: 'cmd' }], active: 1 })
     fireEvent.click(screen.getByTestId('pane-terminal-tab:term_a'))
     await flush()
-    expect(loadTerminalLayout().sessions.s1?.active).toBe(0)
+    expect(readSessionTerminals('s1')?.active).toBe(0)
   })
 
   it('remembered tabs come back blank, start nothing, and a click starts that tab\'s shell in place', async () => {
-    localStorage.setItem(
-      TERMINAL_LAYOUT_STORAGE_KEY,
-      JSON.stringify({ sessions: { s1: { slots: [{ shell: 'pwsh' }, { shell: 'cmd' }], active: 1, at: 1 } } }),
-    )
+    updateSessionView('s1', 'terminal', { slots: [{ shell: 'pwsh' }, { shell: 'cmd' }], active: 1 })
     const fake = fakeConnection()
     renderPane(fake.conn)
     await flush()
@@ -340,14 +335,11 @@ describe('TerminalPane', () => {
     expect(screen.getByTestId('xterm-stub').getAttribute('data-terminal')).toBe('term_s1_1')
     const after = screen.getByTestId('pane-terminal-tabs').querySelectorAll('[role="tab"]')
     expect(Array.from(after).map(tab => tab.getAttribute('data-state'))).toEqual(['pending', 'running'])
-    expect(loadTerminalLayout().sessions.s1).toMatchObject({ slots: [{ shell: 'pwsh' }, { shell: 'cmd' }], active: 1 })
+    expect(readSessionTerminals('s1')).toMatchObject({ slots: [{ shell: 'pwsh' }, { shell: 'cmd' }], active: 1 })
   })
 
   it('× on a blank tab drops it, and the memory follows', async () => {
-    localStorage.setItem(
-      TERMINAL_LAYOUT_STORAGE_KEY,
-      JSON.stringify({ sessions: { s1: { slots: [{ shell: 'pwsh' }, { shell: 'pwsh' }], active: 0, at: 1 } } }),
-    )
+    updateSessionView('s1', 'terminal', { slots: [{ shell: 'pwsh' }, { shell: 'pwsh' }], active: 0 })
     const fake = fakeConnection()
     renderPane(fake.conn)
     await flush()
@@ -361,7 +353,7 @@ describe('TerminalPane', () => {
     expect(fake.request).not.toHaveBeenCalled()
     expect(screen.queryByTestId('pane-terminal-tabs')).toBeNull()
     expect(screen.getByTestId('pane-terminal-placeholder')).toBeTruthy()
-    expect(loadTerminalLayout().sessions.s1?.slots).toEqual([{ shell: 'pwsh' }])
+    expect(readSessionTerminals('s1')?.slots).toEqual([{ shell: 'pwsh' }])
   })
 
   it('closing a tab keeps the numbers of the others, and the next new tab counts on from the highest', async () => {

@@ -1,19 +1,19 @@
 /**
- * Where the window's scroll regions stood (F-43): the docked sidebar's list, and each session's
- * conversation. Each is saved as it scrolls into a localStorage item whose runtime copy is this
- * client's UI state. The sidebar's is put back when the window's page next shows; a session's
+ * Where the window's scroll regions stood (F-43): the docked sidebar's list, in a localStorage item
+ * whose runtime copy is this client's UI state, and each session's conversation, in that session's
+ * view (`sessionView/`). The sidebar's is put back when the window's page next shows; a session's
  * conversation whenever that session comes to the front again: after a switch, after its thread was
  * unmounted, and in a reopened window, where both land before its ready signal so the frame matches
  * the picture of its last one. (P-6)
- *
- * The conversation is virtualized, so its position is kept as a row, not a pixel offset: the message
- * at the viewport's top and how far its top sits from the viewport's top, or "at the bottom".
  */
 import { readStoredActiveSessionId } from './bootSessionPointer'
+import type { ConversationAnchor, ConversationPosition } from './sessionView/conversationPosition'
+import { getSessionView, updateSessionView } from './sessionView/sessionViewStore'
 import { noteUiStateItem } from './uiState/uiStateItems'
 
+export type { ConversationAnchor, ConversationPosition } from './sessionView/conversationPosition'
+
 export const SIDEBAR_SCROLL_STORAGE_KEY = 'nexus:sidebar:scrollTop'
-export const CONVERSATION_SCROLL_STORAGE_KEY = 'nexus:conversation:scroll'
 
 /** A scroll is saved once it has been still this long. */
 export const SCROLL_SAVE_DELAY_MS = 200
@@ -24,15 +24,6 @@ export const SCROLL_RESTORE_CONTENT_WAIT_MS = 5000
 /** How long a restored position is kept against loading content, unless the person acts first. */
 export const SCROLL_RESTORE_KEEP_MS = 10_000
 
-/** Sessions whose conversation position is kept; the least recently saved go first. */
-export const CONVERSATION_SCROLL_MAX_SESSIONS = 50
-
-/**
- * A row position also records the viewport width and the row's height when saved: a different
- * width rewraps the text, so the offset is then taken as the same fraction of the row.
- */
-export type ConversationAnchor = { messageId: string; offsetPx: number; rowHeightPx?: number; viewWidthPx?: number }
-export type ConversationPosition = { atBottom: true } | ConversationAnchor
 export type ConversationScroll = { sessionId: string } & ConversationPosition
 
 export type RowBox = { index: number; top: number; bottom: number }
@@ -60,41 +51,6 @@ export function parseSidebarScroll(raw: string | null): number | null {
   return Number.isFinite(value) && value > 0 ? Math.round(value) : null
 }
 
-function positiveNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0
-}
-
-function parsePosition(value: unknown): ConversationPosition | null {
-  if (!value || typeof value !== 'object') return null
-  const entry = value as Record<string, unknown>
-  if (entry.atBottom === true) return { atBottom: true }
-  if (typeof entry.messageId === 'string' && entry.messageId && typeof entry.offsetPx === 'number' &&
-      Number.isFinite(entry.offsetPx)) {
-    const anchor: ConversationAnchor = { messageId: entry.messageId, offsetPx: Math.round(entry.offsetPx) }
-    if (positiveNumber(entry.rowHeightPx)) anchor.rowHeightPx = Math.round(entry.rowHeightPx)
-    if (positiveNumber(entry.viewWidthPx)) anchor.viewWidthPx = Math.round(entry.viewWidthPx)
-    return anchor
-  }
-  return null
-}
-
-/** The saved conversation positions by session id, oldest first; damaged entries are left out. */
-export function parseConversationScrolls(raw: string | null): Map<string, ConversationPosition> {
-  const out = new Map<string, ConversationPosition>()
-  if (!raw) return out
-  try {
-    const value = JSON.parse(raw) as unknown
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return out
-    for (const [sessionId, entry] of Object.entries(value as Record<string, unknown>)) {
-      const position = parsePosition(entry)
-      if (sessionId && position) out.set(sessionId, position)
-    }
-  } catch {
-    // A damaged item is no position.
-  }
-  return out
-}
-
 export function readSidebarScroll(): number | null {
   return parseSidebarScroll(readItem(SIDEBAR_SCROLL_STORAGE_KEY))
 }
@@ -105,19 +61,13 @@ export function writeSidebarScroll(scrollTop: number): void {
 
 /** `sessionId`'s saved conversation position, or null. */
 export function readConversationScroll(sessionId: string): ConversationPosition | null {
-  return parseConversationScrolls(readItem(CONVERSATION_SCROLL_STORAGE_KEY)).get(sessionId) ?? null
+  return getSessionView(sessionId)?.scroll ?? null
 }
 
-/** Saves one session's position as the newest, dropping the oldest past the cap. */
+/** Saves one session's position in its view (`sessionView/`). */
 export function writeConversationScroll(position: ConversationScroll): void {
-  const all = parseConversationScrolls(readItem(CONVERSATION_SCROLL_STORAGE_KEY))
   const { sessionId, ...rest } = position
-  const saved = all.get(sessionId)
-  if (saved && JSON.stringify(saved) === JSON.stringify(rest) && [...all.keys()].pop() === sessionId) return
-  all.delete(sessionId)
-  all.set(sessionId, rest)
-  while (all.size > CONVERSATION_SCROLL_MAX_SESSIONS) all.delete(all.keys().next().value as string)
-  writeItem(CONVERSATION_SCROLL_STORAGE_KEY, JSON.stringify(Object.fromEntries(all)))
+  updateSessionView(sessionId, 'scroll', rest)
 }
 
 /**

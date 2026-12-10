@@ -6,6 +6,7 @@
  * desktop shell's UI (pinned by mobile-shell-imports.test). This phone browses on its own: its open
  * session is not the desktop's.
  */
+import { scheduleSessionViewPrune } from '../browser/webview/sessionView/sessionViewPrune'
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
 import { switchToDesktopShell } from '../browser/boot/mobileEntry'
@@ -186,6 +187,9 @@ export function MobileShell(props: MobileShellProps): ReactNode {
   useEffect(() => {
     writeStoredActiveSessionId(activeSessionId)
   }, [activeSessionId])
+
+  // The session views keep the most recently used; the rest go a while after start-up (F-43).
+  useEffect(() => scheduleSessionViewPrune(), [])
 
   const shutdownSessionIds = useMemo(
     () => new Set(sessions.filter(s => s.shutdown).map(s => s.sessionId)),

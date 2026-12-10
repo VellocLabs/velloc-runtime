@@ -47,11 +47,6 @@ const ALLOWLIST: Record<string, Row> = {
     kind: 'view',
     why: "this viewer's cursor style, cursor blink, copy-on-select and scrollback for the Terminal pane; display preferences only, never terminal output",
   },
-  'browser/webview/terminal/terminalLayout.ts': {
-    keys: ['nexus.terminal.layout'],
-    kind: 'view',
-    why: "how many terminal tabs this viewer's pane showed per session, each tab's shell id and which was active, so the pane can draw them again as blank tabs before any shell runs; counts and shell ids only, never titles, paths or output",
-  },
   'browser/boot/guestTextSize.ts': {
     keys: ['velloc.appearance.textSize'],
     kind: 'view',
@@ -95,7 +90,7 @@ const ALLOWLIST: Record<string, Row> = {
   'browser/webview/layout/layoutStorage.ts': {
     keys: ['nexus.layout', 'nexus.layout.v1'],
     kind: 'cache',
-    why: "pane layout per session, per-kind pane weights, session card prefs, for the first frame; the runtime holds them as this client's UI state (F-43); the retired `nexus.layout.v1` key is named only to remove it",
+    why: "per-kind pane weights, session card prefs, Files pane prefs, for the first frame; the runtime holds them as this client's UI state (F-43); the retired `nexus.layout.v1` key is named only to remove it",
   },
   'browser/webview/shellSidebarActions.ts': {
     keys: ['shift-sidebar-width'],
@@ -113,9 +108,14 @@ const ALLOWLIST: Record<string, Row> = {
     why: "the Projects section's collapsed state, for the first frame; the runtime holds it as this client's UI state (F-43). The project LIST is the runtime's `workspace`",
   },
   'browser/webview/scrollMemory.ts': {
-    keys: ['nexus:sidebar:scrollTop', 'nexus:conversation:scroll'],
+    keys: ['nexus:sidebar:scrollTop'],
     kind: 'cache',
-    why: "where the sidebar list and the shown conversation were scrolled, for the first frame; the runtime holds them as this client's UI state (F-43)",
+    why: "where the sidebar list was scrolled, for the first frame; the runtime holds it as this client's UI state (F-43)",
+  },
+  'browser/webview/sessionView/sessionViewStore.ts': {
+    keys: ['nexus:sessionView', 'nexus:conversation:scroll', 'nexus.terminal.layout'],
+    kind: 'cache',
+    why: "each session's view as THIS client left it — pane layout and side panels, conversation scroll row, terminal tab shells, focused element name and caret offsets — for the first frame, at most 50 sessions; the runtime holds it as this client's UI state (F-43). Never text, titles, paths or output. The two retired keys are named only to remove them",
   },
   'browser/webview/uiState/uiStateItems.ts': {
     keys: [
@@ -129,7 +129,6 @@ const ALLOWLIST: Record<string, Row> = {
       'nexus:sidebar:archivedCollapsed',
       'nexus:sidebar:childrenCollapsed',
       'nexus:sidebar:scrollTop',
-      'nexus:conversation:scroll',
     ],
     kind: 'cache',
     why: "reads each cached item to send its value to the runtime, and writes the runtime's value back into it at boot (F-43); owns no key of its own",

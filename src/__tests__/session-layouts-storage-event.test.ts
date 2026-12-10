@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 /**
- * Another window's write to the layout blob reaches this store through the
- * `storage` event: the snapshot takes the stored records (F-9).
+ * Another window's write reaches this store through the `storage` event: the
+ * session views' key brings its records, the layout blob's its weights (F-9).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { flushLayoutStorage, LAYOUT_STORAGE_KEY } from '@/browser/webview/layout/layoutStorage'
 import { defaultSessionPaneRecord, openPane, panesIn } from '@/browser/webview/layout/paneLayout'
 import { createSessionLayoutsStore } from '@/browser/webview/layout/sessionLayouts'
+import { resetSessionViewsForTests, SESSION_VIEW_STORAGE_KEY } from '@/browser/webview/sessionView/sessionViewStore'
 
 // This vitest realm's `localStorage` is not a working Storage; a Map-backed
 // stub stands in. The `storage` event itself comes from `window`.
@@ -28,6 +29,7 @@ function storageEvent(key: string): Event {
 describe('createSessionLayoutsStore — the storage event', () => {
   beforeEach(() => {
     memoryStorage.clear()
+    resetSessionViewsForTests(() => 1)
   })
   afterEach(() => {
     flushLayoutStorage()
@@ -41,18 +43,21 @@ describe('createSessionLayoutsStore — the storage event', () => {
     expect(store.getSnapshot().records.size).toBe(0)
     // What another window would have written.
     localStorage.setItem(
-      LAYOUT_STORAGE_KEY,
-      JSON.stringify({ sessions: { x: { ...openPane(defaultSessionPaneRecord(), 'diff', {}), usedAt: 5 } }, paneWeightByKind: { diff: 2 } }),
+      SESSION_VIEW_STORAGE_KEY,
+      JSON.stringify({ x: { usedAt: 5, layout: { ...openPane(defaultSessionPaneRecord(), 'diff', {}), usedAt: 5 } } }),
     )
-    window.dispatchEvent(storageEvent(LAYOUT_STORAGE_KEY))
+    window.dispatchEvent(storageEvent(SESSION_VIEW_STORAGE_KEY))
     expect(notified).toBe(1)
     expect(panesIn(store.get('x').layout)).toEqual(['diff'])
+    localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify({ paneWeightByKind: { diff: 2 } }))
+    window.dispatchEvent(storageEvent(LAYOUT_STORAGE_KEY))
+    expect(notified).toBe(2)
     expect(store.getSnapshot().weights).toEqual({ diff: 2 })
     // Another key is not ours.
     window.dispatchEvent(storageEvent('shift-sidebar-width'))
-    expect(notified).toBe(1)
+    expect(notified).toBe(2)
     store.dispose()
     window.dispatchEvent(storageEvent(LAYOUT_STORAGE_KEY))
-    expect(notified).toBe(1)
+    expect(notified).toBe(2)
   })
 })

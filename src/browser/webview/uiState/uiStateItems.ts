@@ -1,6 +1,6 @@
 /**
  * The single-value localStorage items whose runtime copy is this client's UI state (F-43): the
- * active session pointer, the sidebar's choices and where the sidebar and the conversation were scrolled. Each owner keeps writing its own key and then
+ * active session pointer, the sidebar's choices and where the sidebar was scrolled. Each owner keeps writing its own key and then
  * calls `noteUiStateItem`; at boot `seedUiStateItems` puts the runtime's values back into the keys.
  */
 import { UI_STATE_CLIENT_SCOPE, type UiStateValue } from '../../uiState/uiStateProtocol'
@@ -18,7 +18,6 @@ export const UI_STATE_ITEM_KEYS = {
   archivedCollapsed: 'nexus:sidebar:archivedCollapsed',
   childrenCollapsed: 'nexus:sidebar:childrenCollapsed',
   sidebarScroll: 'nexus:sidebar:scrollTop',
-  conversationScroll: 'nexus:conversation:scroll',
 } as const
 
 export type UiStateItemName = keyof typeof UI_STATE_ITEM_KEYS

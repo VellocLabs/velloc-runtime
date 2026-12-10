@@ -13,8 +13,6 @@ import {
   sanitizePaneLayout,
   sanitizePaneWeightByKind,
   sanitizeSessionPaneRecord,
-  sanitizeSessionRecords,
-  SESSION_RECORD_CAP,
 } from '@/browser/webview/layout/layoutSanitize'
 import { defaultPaneLayout, panesIn, placePane } from '@/browser/webview/layout/paneLayout'
 
@@ -28,11 +26,12 @@ describe('sanitizeLayoutStorage', () => {
   it('a bad field is its default and the rest is kept', () => {
     const out = sanitizeLayoutStorage({
       paneWeightByKind: 'nope',
-      sessions: { s1: { layout: placePane(defaultPaneLayout(), 'diff', { weight: 3 }), usedAt: 5 } },
+      sessions: { s1: { usedAt: 5 } },
       sessionCards: { hidden: ['changes'] },
     })
     expect(out.paneWeightByKind).toEqual({})
-    expect(panesIn(out.sessions.s1.layout)).toEqual(['diff'])
+    // Session records live in the session views, not in the blob.
+    expect(out).not.toHaveProperty('sessions')
     expect(out.sessionCards.hidden).toEqual(['changes'])
   })
 })
@@ -156,23 +155,5 @@ describe('sanitizeSessionPaneRecord', () => {
     const record = sanitizeSessionPaneRecord({})
     expect(record.layout).toEqual(defaultPaneLayout())
     expect(record).not.toHaveProperty('files')
-  })
-})
-
-describe('sanitizeSessionRecords', () => {
-  it('drops the least recently used past the cap', () => {
-    const raw: Record<string, unknown> = {}
-    for (let i = 0; i < SESSION_RECORD_CAP + 5; i++) raw[`s${i}`] = { usedAt: i }
-    const out = sanitizeSessionRecords(raw)
-    expect(Object.keys(out)).toHaveLength(SESSION_RECORD_CAP)
-    expect(out.s0).toBeUndefined()
-    expect(out.s4).toBeUndefined()
-    expect(out.s5).toBeDefined()
-    expect(out[`s${SESSION_RECORD_CAP + 4}`]).toBeDefined()
-  })
-
-  it('ignores non-object entries and arrays', () => {
-    expect(sanitizeSessionRecords([{ usedAt: 1 }])).toEqual({})
-    expect(Object.keys(sanitizeSessionRecords({ a: 'x', b: { usedAt: 1 }, '': { usedAt: 2 } }))).toEqual(['b'])
   })
 })

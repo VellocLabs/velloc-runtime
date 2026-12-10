@@ -1,7 +1,8 @@
 /**
  * localStorage I/O for the layout blob (F-9), the first-frame cache of this client's runtime-held
- * UI state (F-43): pane layouts per session, per-kind pane weights, session card prefs, the mod
- * panes the person asked for and the Files pane's tree and editor prefs, under one key. Writes
+ * UI state (F-43): per-kind pane weights, session card prefs, the mod panes the person asked for
+ * and the Files pane's tree and editor prefs, under one key; each session's own pane layout is in
+ * its view (`sessionView/`). Writes
  * are read-modify-write of the whole blob, coalesced to one `setItem` per task; `pagehide`
  * flushes. Best-effort: storage may be missing, and every read is sanitized.
  */

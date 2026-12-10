@@ -12,11 +12,15 @@ import {
   type UiStateValue,
 } from '../../uiState/uiStateProtocol'
 import { flushLayoutStorage, loadLayoutStorage, updateLayoutStorage } from '../layout/layoutStorage'
+import { SESSION_VIEW_UI_STATE_KEY, seedSessionViews } from '../sessionView/sessionViewStore'
 import { LAYOUT_UI_STATE_KEY, mergeRuntimeLayout } from './layoutMirror'
 import { UI_STATE_ITEM_NAMES, seedUiStateItems } from './uiStateItems'
-import { installUiStateSink, uninstallUiStateSink, type UiStateRequester } from './uiStateSink'
+import { installUiStateSink, noteUiStateWrite, uninstallUiStateSink, type UiStateRequester } from './uiStateSink'
 
 export const UI_STATE_SEED_TIMEOUT_MS = 500
+
+/** A retired client row; deleted when the load returns it. */
+const RETIRED_CLIENT_KEY = 'conversationScroll'
 
 export type UiStateSeedOutcome = 'seeded' | 'timeout' | 'failed'
 
@@ -37,7 +41,7 @@ export async function seedUiStateFromRuntime(
     timer = setTimeout(() => resolve('timeout'), timeoutMs)
   })
   const loaded = connection()
-    .then(c => c.request('uiState.load', { keys: [...UI_STATE_ITEM_NAMES, LAYOUT_UI_STATE_KEY] }))
+    .then(c => c.request('uiState.load', { keys: [...UI_STATE_ITEM_NAMES, LAYOUT_UI_STATE_KEY, SESSION_VIEW_UI_STATE_KEY, RETIRED_CLIENT_KEY] }))
     .then(result => ({ result: result as UiStateLoadResult }))
   let answer: { result: UiStateLoadResult } | 'timeout'
   try {
@@ -63,13 +67,21 @@ function stopIfUnknown(error: unknown): void {
 
 function applyRuntimeRows(entries: UiStateLoadResult['entries']): void {
   const client = new Map<string, UiStateValue>()
-  const sessionLayouts = new Map<string, UiStateValue>()
+  const sessionViews = new Map<string, UiStateValue>()
   for (const entry of entries) {
-    if (entry.scope === UI_STATE_CLIENT_SCOPE) client.set(entry.key, entry.value)
-    else if (entry.key === LAYOUT_UI_STATE_KEY) sessionLayouts.set(entry.scope, entry.value)
+    if (entry.scope === UI_STATE_CLIENT_SCOPE) {
+      if (entry.key === RETIRED_CLIENT_KEY) noteUiStateWrite({ scope: entry.scope, key: entry.key, value: null })
+      else client.set(entry.key, entry.value)
+    } else if (entry.key === SESSION_VIEW_UI_STATE_KEY) {
+      sessionViews.set(entry.scope, entry.value)
+    } else if (entry.key === LAYOUT_UI_STATE_KEY) {
+      // A retired session row: a session's pane record is part of its `view`.
+      noteUiStateWrite({ scope: entry.scope, key: entry.key, value: null })
+    }
   }
   seedUiStateItems(client)
-  const merged = mergeRuntimeLayout(loadLayoutStorage(), client.get(LAYOUT_UI_STATE_KEY), sessionLayouts)
+  const merged = mergeRuntimeLayout(loadLayoutStorage(), client.get(LAYOUT_UI_STATE_KEY))
   updateLayoutStorage(() => merged)
   flushLayoutStorage()
+  seedSessionViews(sessionViews)
 }
