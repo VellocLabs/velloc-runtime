@@ -160,7 +160,8 @@ function carriesAuthorization(headers: Record<string, string> | undefined): bool
  *  (an empty variable) or still naming an unresolved `${...}` variable. */
 function lacksCredential(value: string): boolean {
   if (/\$\{[^}]*\}/.test(value)) return true
-  return value.trim().replace(/^[A-Za-z][\w-]*(\s+|$)/, '').trim() === ''
+  if (value.trim() === '' || /^\S+\s+$/.test(value)) return true
+  return /^(bearer|basic)$/i.test(value.trim())
 }
 
 /** `headers` without an `Authorization` header that holds no credential, so

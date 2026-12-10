@@ -460,6 +460,7 @@ describe('MCPPool with an Authorization header that holds no credential', () => 
     ['an unresolved variable', 'Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}'],
     ['an empty variable', 'Bearer '],
     ['an empty value', ''],
+    ['a scheme alone', 'Bearer'],
   ])('connects with the sign-in instead when the header holds %s', async (_label, value) => {
     fakeService(SIGNED_IN)
     const b = bridge()
