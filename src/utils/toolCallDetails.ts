@@ -666,6 +666,7 @@ function sanitizeMessageToolPayloads(
   message: Message,
   options: {
     redactToolResults: boolean
+    dropModelOnlyReasoning?: boolean
   },
 ): Message {
   const cloned = cloneValue(message)
@@ -677,9 +678,11 @@ function sanitizeMessageToolPayloads(
       ...assistantMessage.message,
       content: assistantMessage.message.content.map(part => {
         const record = asRecord(part)
-        return record
-          ? sanitizeAssistantContentPartForLazyDetail(record)
-          : part
+        if (!record) return part
+        const sanitized = sanitizeAssistantContentPartForLazyDetail(record)
+        return options.dropModelOnlyReasoning
+          ? withoutModelOnlyReasoning(sanitized)
+          : sanitized
       }),
     }
   }
@@ -743,10 +746,29 @@ export function sanitizeMessageForPersistence(message: Message): Message {
   })
 }
 
+/**
+ * Contract: a display copy of a row. Thinking signatures and redacted-thinking
+ * payloads are opaque values only the model provider reads back, so display
+ * rows omit them; the engine and the persisted transcript keep them.
+ */
 export function sanitizeMessageForUi(message: Message): Message {
   return sanitizeMessageToolPayloads(message, {
     redactToolResults: true,
+    dropModelOnlyReasoning: true,
   })
+}
+
+function withoutModelOnlyReasoning<T>(part: T): T {
+  const record = asRecord(part)
+  if (record?.type === 'thinking' && 'signature' in record) {
+    const { signature: _signature, ...rest } = record
+    return rest as T
+  }
+  if (record?.type === 'redacted_thinking' && 'data' in record) {
+    const { data: _data, ...rest } = record
+    return rest as T
+  }
+  return part
 }
 
 function sanitizeStreamEvent(event: Record<string, unknown>): Record<string, unknown> {
