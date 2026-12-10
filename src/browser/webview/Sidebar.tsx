@@ -4,7 +4,9 @@ import { InkRipple } from '@/components/assistant-ui/ink-ripple'
 import {
   SessionAttentionDot,
 } from '@/components/assistant-ui/session-attention-dot'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { finishSidebarRestore } from './scrollMemory'
+import { useSidebarScrollMemory } from './useSidebarScrollMemory'
 
 import { DisclosureCaret } from './DisclosureCaret'
 import { useLocale, useT } from './i18n'
@@ -346,6 +348,8 @@ export function SessionListBody({
   )
 
   const showProjects = !titlesOnly && hasMultiSession
+  const listRef = useRef<HTMLDivElement | null>(null)
+  useSidebarScrollMemory(listRef, !titlesOnly)
 
   return (
     // Fills the docked sidebar wrapper (a flex column) and is its one
@@ -353,7 +357,11 @@ export function SessionListBody({
     // The 6px gutter plus pe-0.5 keeps every row 8px off the end edge.
     // In the narrow popover (a block parent) `flex-1` is inert, so this
     // sizes to content.
-    <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pe-0.5 [scrollbar-gutter:stable]">
+    <div
+      ref={listRef}
+      data-slot="sidebar-scroll"
+      className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pe-0.5 [scrollbar-gutter:stable]"
+    >
       {/* Thread launchers (docked sidebar only). Each item creates a
           session with its `templateType` (prompt + tools); the first item
           ("New Thread", type undefined) keeps the boot default + empty
@@ -744,6 +752,10 @@ export function Sidebar({
   //                hidden panel + a floating trigger.
   //  - expanded  → full SessionListBody.
   const showRail = !!collapsed
+  // The rail has no list to put a saved position back into.
+  useEffect(() => {
+    if (showRail) finishSidebarRestore()
+  }, [showRail])
   // How the rows are grouped and ordered (project rows take the order only); a
   // per-window view preference shared by the expanded list and the rail.
   const [view, setView] = useState<SessionListView>(readSessionListView)

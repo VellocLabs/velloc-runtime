@@ -594,6 +594,12 @@ export async function revealThreadMessage(
   return true
 }
 
+/** Starts a reveal of another kind: a newer reveal of any kind supersedes it. Returns its check. */
+export function beginReveal(): () => boolean {
+  const generation = ++revealGeneration
+  return () => generation !== revealGeneration
+}
+
 /** Clears the last chapter landing's markers early, when a newer one lands first. */
 let clearChapterLanding: (() => void) | null = null
 

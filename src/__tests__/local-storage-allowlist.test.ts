@@ -112,6 +112,11 @@ const ALLOWLIST: Record<string, Row> = {
     kind: 'cache',
     why: "the Projects section's collapsed state, for the first frame; the runtime holds it as this client's UI state (F-43). The project LIST is the runtime's `workspace`",
   },
+  'browser/webview/scrollMemory.ts': {
+    keys: ['nexus:sidebar:scrollTop', 'nexus:conversation:scroll'],
+    kind: 'cache',
+    why: "where the sidebar list and the shown conversation were scrolled, for the first frame; the runtime holds them as this client's UI state (F-43)",
+  },
   'browser/webview/uiState/uiStateItems.ts': {
     keys: [
       'shift-active-session',
@@ -123,6 +128,8 @@ const ALLOWLIST: Record<string, Row> = {
       'nexus:sidebar:recentsCollapsed',
       'nexus:sidebar:archivedCollapsed',
       'nexus:sidebar:childrenCollapsed',
+      'nexus:sidebar:scrollTop',
+      'nexus:conversation:scroll',
     ],
     kind: 'cache',
     why: "reads each cached item to send its value to the runtime, and writes the runtime's value back into it at boot (F-43); owns no key of its own",

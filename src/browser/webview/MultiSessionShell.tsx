@@ -8,6 +8,7 @@ import {
   useReducer,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import type { AppendMessage } from '@assistant-ui/react'
@@ -207,6 +208,7 @@ import { useSessionManager } from './useSessionManager'
 import { useMultiSessionClients } from './useMultiSessionClients'
 import { useGuestReadySignal } from './useGuestReadySignal'
 import { revealSettled } from './revealSettle'
+import { isScrollRestorePending, subscribeScrollRestore } from './scrollMemory'
 import { useConversationShown } from './useConversationShown'
 import { sessionIsAttached } from './loadingSkeletonPresence'
 import { useSessionAttention } from './useSessionAttention'
@@ -1222,13 +1224,14 @@ export function MultiSessionShell({
     () => createConfiguredModelCatalog(displayCatalog),
     [displayCatalog],
   )
+  const scrollRestorePending = useSyncExternalStore(subscribeScrollRestore, isScrollRestorePending)
   useGuestReadySignal({
     activeState,
     threadWelcomeUnmounted,
     bodyHydrated,
     activeSessionId,
     sessions,
-    frameSettled: revealSettled({
+    frameSettled: !scrollRestorePending && revealSettled({
       activeSessionId,
       sessions,
       catalog: configuredActiveCatalog,

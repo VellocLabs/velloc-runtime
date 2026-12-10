@@ -127,6 +127,7 @@ import {
 } from './modelCatalog'
 import { sessionTimeBucket, sessionActivityTime } from './sessionTimeBucket'
 import { useComposerDraftSync } from './useComposerDraftSync'
+import { useConversationScrollMemory } from './useConversationScrollMemory'
 import { useProviderMissingPrompt } from './useProviderMissingPrompt'
 import { useT } from './i18n'
 import {
@@ -984,6 +985,13 @@ function InteractiveAssistantUiThread({
     sessionId,
     isForegroundSession,
     threadRootRef,
+  })
+  useConversationScrollMemory({
+    sessionId,
+    messages,
+    isForegroundSession,
+    threadRootRef,
+    lockToBottomRef,
   })
 
   const {
