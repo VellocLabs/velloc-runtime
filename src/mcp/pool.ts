@@ -156,6 +156,33 @@ function carriesAuthorization(headers: Record<string, string> | undefined): bool
   return Object.keys(headers ?? {}).some(name => name.toLowerCase() === 'authorization')
 }
 
+/** An `Authorization` value holding no credential: empty after its scheme
+ *  (an empty variable) or still naming an unresolved `${...}` variable. */
+function lacksCredential(value: string): boolean {
+  if (/\$\{[^}]*\}/.test(value)) return true
+  return value.trim().replace(/^[A-Za-z][\w-]*(\s+|$)/, '').trim() === ''
+}
+
+/** `headers` without an `Authorization` header that holds no credential, so
+ *  the server is reached as unsigned and a sign-in applies (F-10). */
+export function withoutEmptyAuthorization(
+  headers: Record<string, string> | undefined,
+): Record<string, string> | undefined {
+  if (!headers) return headers
+  const kept = Object.entries(headers).filter(
+    ([name, value]) => name.toLowerCase() !== 'authorization' || !lacksCredential(value),
+  )
+  return kept.length === Object.keys(headers).length ? headers : Object.fromEntries(kept)
+}
+
+/** `config` with `withoutEmptyAuthorization` applied to its headers. */
+function withUsableHeaders<T extends { headers?: Record<string, string> }>(config: T): T {
+  const headers = withoutEmptyAuthorization(config.headers)
+  if (headers === config.headers) return config
+  const { headers: _dropped, ...rest } = config
+  return (Object.keys(headers ?? {}).length ? { ...rest, headers } : rest) as T
+}
+
 /** `config` with a sign-in's headers laid over its own. */
 function withSignInHeaders(
   config: NexusMcpServerLaunchConfig,
@@ -346,7 +373,8 @@ export class MCPPool {
   }
 
   private connect(entry: MCPServerConfigWithName): Promise<void> {
-    const { name, ...config } = entry
+    const { name, ...given } = entry
+    const config = given.type === 'http' ? withUsableHeaders(given) : given
     return this.connectOnce(name, async () => {
       const server = await this.withSignIn(
         config.type === 'http' ? config.url : undefined,
@@ -442,8 +470,9 @@ export class MCPPool {
   private connectNative(
     bridge: McpBridgeOperations,
     name: string,
-    config: NexusMcpServerLaunchConfig,
+    given: NexusMcpServerLaunchConfig,
   ): Promise<void> {
+    const config = launchTransportKind(given) === 'http' ? withUsableHeaders(given) : given
     return this.connectOnce(name, async () => {
       const server = await this.withSignIn(
         launchTransportKind(config) === 'http' ? config.url : undefined,

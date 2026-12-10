@@ -455,6 +455,46 @@ describe('MCPPool before the sign-in service exists', () => {
   })
 })
 
+describe('MCPPool with an Authorization header that holds no credential', () => {
+  it.each([
+    ['an unresolved variable', 'Bearer ${GITHUB_PERSONAL_ACCESS_TOKEN}'],
+    ['an empty variable', 'Bearer '],
+    ['an empty value', ''],
+  ])('connects with the sign-in instead when the header holds %s', async (_label, value) => {
+    fakeService(SIGNED_IN)
+    const b = bridge()
+    const p = pool(b, { ...HTTP, headers: { Authorization: value, 'X-Trace': 'on' } })
+    await p.init()
+    expect(b.connect).toHaveBeenCalledWith('notion', { ...HTTP, headers: { 'X-Trace': 'on', ...SIGNED_IN.headers } })
+    expect(p.getServer('notion')?.status).toBe('connected')
+  })
+
+  it('reaches the server unsigned when there is no sign-in, so a 401 offers one', async () => {
+    const service = fakeService(null)
+    const b = bridge({ connect: vi.fn(async () => ({ ok: false, tools: [], error: 'HTTP 401' })) })
+    const p = pool(b, { ...HTTP, headers: { authorization: 'Bearer ${TOKEN}' } })
+    await p.init()
+    expect(b.connect).toHaveBeenCalledWith('notion', HTTP)
+    expect(p.getServer('notion')?.status).toBe('needs-auth')
+    expect(service.markRequired).toHaveBeenCalledWith(URL_)
+  })
+
+  it('a module-added server sends the sign-in, not the empty header', async () => {
+    fakeService(SIGNED_IN)
+    browser.connect.mockImplementation(async (o: { name: string; config: MCPServerConfig }) => ({
+      name: o.name, config: o.config, status: 'connected', tools: [],
+    }))
+    installProcessFs(unconfiguredFs)
+    const p = new MCPPool({ cwd: '/w', projectServers: false })
+    await p.init()
+    const server = await p.addServer({ name: 'gh', type: 'http', url: URL_, headers: { Authorization: 'Bearer ${GH}' } })
+    expect(server.status).toBe('connected')
+    const sent = browser.connect.mock.calls.at(-1)![0] as { config: MCPServerConfig; auth?: McpConnectAuth }
+    expect((sent.config as { headers?: unknown }).headers).toBeUndefined()
+    expect(sent.auth).toBe(SIGNED_IN)
+  })
+})
+
 describe("MCPPool with the person's own credential", () => {
   const KEYED: NexusMcpServerLaunchConfig = { ...HTTP, headers: { Authorization: '{{secret:mcp:notion/header/authorization}}' } }
 
