@@ -3,6 +3,7 @@ import { CheckIcon, ChevronDownIcon, ClipboardListIcon } from "lucide-react";
 import {
   type FC,
   useContext,
+  useId,
   useEffect,
   useRef,
   useState,
@@ -42,6 +43,22 @@ function localizedModeTitle(t: TranslateFn, m: SessionMode): string {
       return t("permissionMode.title.bypassPermissions");
     default:
       return modeLabel(m);
+  }
+}
+
+// One-line explanation under each menu entry; null for modes without one.
+function localizedModeDescription(t: TranslateFn, m: SessionMode): string | null {
+  switch (m) {
+    case "default":
+      return t("permissionMode.desc.default");
+    case "acceptEdits":
+      return t("permissionMode.desc.acceptEdits");
+    case "plan":
+      return t("permissionMode.desc.plan");
+    case "bypassPermissions":
+      return t("permissionMode.desc.bypassPermissions");
+    default:
+      return null;
   }
 }
 
@@ -90,6 +107,7 @@ export const ComposerModePicker: FC = () => {
   const ctx = useContext(PermissionModeContext);
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const headingId = useId();
 
   // Coerce the raw snapshot string to a typed SessionMode (also guards
   // against an unexpected persisted value — unknown ⇒ default).
@@ -172,9 +190,19 @@ export const ComposerModePicker: FC = () => {
       {open && known && (
         <div
           role="menu"
-          className="aui-composer-mode-menu absolute bottom-full left-0 z-50 mb-1 min-w-48 overflow-hidden rounded-xl border bg-background p-1 shadow-md"
+          aria-labelledby={headingId}
+          className="aui-composer-mode-menu absolute bottom-full left-0 z-50 mb-1 w-80 overflow-hidden rounded-xl border bg-background p-1 shadow-md"
         >
-          {pickerModes(bypassDisabled).map((m) => (
+          <div
+            id={headingId}
+            role="presentation"
+            className="aui-composer-mode-heading px-2.5 pt-1.5 pb-1 text-caption text-muted-foreground"
+          >
+            {t("permissionMode.menuHeading")}
+          </div>
+          {pickerModes(bypassDisabled).map((m) => {
+            const description = localizedModeDescription(t, m);
+            return (
             <button
               key={m}
               type="button"
@@ -184,12 +212,20 @@ export const ComposerModePicker: FC = () => {
                 setMode(m);
                 setOpen(false);
               }}
-              className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
+              className={`aui-composer-mode-item flex w-full items-start justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left hover:bg-highlight ${m === mode ? "bg-highlight" : ""}`}
             >
-              <span>{localizedModeTitle(t, m)}</span>
-              {m === mode && <CheckIcon className="size-3.5 shrink-0" />}
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="aui-composer-mode-title text-sm">{localizedModeTitle(t, m)}</span>
+                {description && (
+                  <span className="aui-composer-mode-desc text-caption text-muted-foreground">
+                    {description}
+                  </span>
+                )}
+              </span>
+              {m === mode && <CheckIcon className="mt-0.5 size-3.5 shrink-0" />}
             </button>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

@@ -1713,6 +1713,15 @@ export const zh: Messages = {
   'permissionMode.short.acceptEdits': '接受',
   'permissionMode.short.plan': '计划',
   'permissionMode.short.bypassPermissions': '跳过',
+  'permissionMode.menuHeading': '权限模式',
+  'permissionMode.desc.default':
+    '编辑文件和运行大多数命令前先征求同意',
+  'permissionMode.desc.acceptEdits':
+    '无需询问即可编辑和删除项目文件',
+  'permissionMode.desc.plan':
+    '先探索并提出计划，再进行编辑',
+  'permissionMode.desc.bypassPermissions':
+    '不经询问直接运行，包括危险命令',
   'permissionMode.planBannerName': '计划模式',
   'permissionMode.planBannerBody':
     '· 智能体在探索和设计期间只读。它会先提出计划请你批准，然后才做改动。',

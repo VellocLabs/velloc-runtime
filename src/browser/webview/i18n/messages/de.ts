@@ -1734,6 +1734,15 @@ export const de: Messages = {
   'permissionMode.short.acceptEdits': 'Übernehmen',
   'permissionMode.short.plan': 'Planen',
   'permissionMode.short.bypassPermissions': 'Übergehen',
+  'permissionMode.menuHeading': 'Berechtigungsmodus',
+  'permissionMode.desc.default':
+    'Fragt vor dem Bearbeiten von Dateien und den meisten Befehlen nach.',
+  'permissionMode.desc.acceptEdits':
+    'Bearbeitet und löscht Projektdateien ohne Nachfrage.',
+  'permissionMode.desc.plan':
+    'Erkundet zuerst und schlägt einen Plan vor, bevor bearbeitet wird.',
+  'permissionMode.desc.bypassPermissions':
+    'Führt alles ohne Nachfrage aus, auch riskante Befehle.',
   'permissionMode.planBannerName': 'Planungsmodus',
   'permissionMode.planBannerBody':
     '· nur lesend, während der Agent erkundet und entwirft. Vor Änderungen legt er dir einen Plan zur Freigabe vor.',

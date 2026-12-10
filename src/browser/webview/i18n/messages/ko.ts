@@ -1719,6 +1719,15 @@ export const ko: Messages = {
   'permissionMode.short.acceptEdits': '수락',
   'permissionMode.short.plan': '계획',
   'permissionMode.short.bypassPermissions': '건너뛰기',
+  'permissionMode.menuHeading': '권한 모드',
+  'permissionMode.desc.default':
+    '파일 편집과 대부분의 명령 실행 전에 확인합니다',
+  'permissionMode.desc.acceptEdits':
+    '확인 없이 프로젝트 파일을 편집하고 삭제합니다',
+  'permissionMode.desc.plan':
+    '먼저 탐색하고 계획을 제안한 뒤 편집합니다',
+  'permissionMode.desc.bypassPermissions':
+    '위험한 명령도 포함해 확인 없이 실행합니다',
   'permissionMode.planBannerName': '계획 모드',
   'permissionMode.planBannerBody':
     '· 에이전트가 살펴보고 설계하는 동안에는 읽기 전용입니다. 변경하기 전에 계획을 제시하고 승인을 요청합니다.',

@@ -1792,6 +1792,15 @@ export const en = {
   'permissionMode.short.acceptEdits': 'Accept',
   'permissionMode.short.plan': 'Plan',
   'permissionMode.short.bypassPermissions': 'Bypass',
+  'permissionMode.menuHeading': 'Permission mode',
+  'permissionMode.desc.default':
+    'Asks before editing files or running most commands.',
+  'permissionMode.desc.acceptEdits':
+    'Edits and deletes project files without asking.',
+  'permissionMode.desc.plan':
+    'Explores and proposes a plan before making edits.',
+  'permissionMode.desc.bypassPermissions':
+    'Runs everything without asking, even risky commands.',
   'permissionMode.planBannerName': 'Plan mode',
   'permissionMode.planBannerBody':
     '· read-only while the agent explores and designs. It will present a plan for your approval before making changes.',

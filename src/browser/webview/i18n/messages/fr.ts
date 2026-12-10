@@ -1737,6 +1737,15 @@ export const fr: Messages = {
   'permissionMode.short.acceptEdits': 'Accepter',
   'permissionMode.short.plan': 'Planifier',
   'permissionMode.short.bypassPermissions': 'Ignorer',
+  'permissionMode.menuHeading': 'Mode d’autorisation',
+  'permissionMode.desc.default':
+    'Demande avant de modifier des fichiers ou d’exécuter la plupart des commandes.',
+  'permissionMode.desc.acceptEdits':
+    'Modifie et supprime les fichiers du projet sans demander.',
+  'permissionMode.desc.plan':
+    'Explore et propose un plan avant de modifier.',
+  'permissionMode.desc.bypassPermissions':
+    'Exécute tout sans demander, même les commandes risquées.',
   'permissionMode.planBannerName': 'Mode planification',
   'permissionMode.planBannerBody':
     '· lecture seule pendant que l’agent explore et conçoit. Il vous présentera un plan à valider avant toute modification.',

@@ -1723,6 +1723,15 @@ export const ja: Messages = {
   'permissionMode.short.acceptEdits': '承認',
   'permissionMode.short.plan': '計画',
   'permissionMode.short.bypassPermissions': 'スキップ',
+  'permissionMode.menuHeading': '権限モード',
+  'permissionMode.desc.default':
+    'ファイル編集やほとんどのコマンド実行の前に確認します',
+  'permissionMode.desc.acceptEdits':
+    '確認なしでプロジェクトのファイルを編集・削除します',
+  'permissionMode.desc.plan':
+    'まず調査して計画を提案し、その後に編集します',
+  'permissionMode.desc.bypassPermissions':
+    '危険なコマンドも含め、確認なしで実行します',
   'permissionMode.planBannerName': '計画モード',
   'permissionMode.planBannerBody':
     '· エージェントが調査と設計を行う間は読み取り専用です。変更する前に計画を提示し、承認を求めます。',
