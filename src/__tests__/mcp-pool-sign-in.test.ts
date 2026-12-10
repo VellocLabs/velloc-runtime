@@ -470,6 +470,26 @@ describe('MCPPool with an Authorization header that holds no credential', () => 
     expect(p.getServer('notion')?.status).toBe('connected')
   })
 
+  it('records the config as given, so a refresh with the same settings leaves the server alone', async () => {
+    fakeService(SIGNED_IN)
+    const given: NexusMcpServerLaunchConfig = { ...HTTP, headers: { Authorization: 'Bearer ${GH}' } }
+    const b = bridge()
+    const p = pool(b, given)
+    await p.init()
+    expect(p.getServer('notion')?.nativeConfig).toEqual(given)
+    await p.refreshNativeServers()
+    expect(b.connect).toHaveBeenCalledTimes(1)
+    expect(b.disconnect).not.toHaveBeenCalled()
+  })
+
+  it('keeps a one-word token that carries trailing whitespace', async () => {
+    const keyed: NexusMcpServerLaunchConfig = { ...HTTP, headers: { Authorization: 'ghp_abc\n' } }
+    const b = bridge()
+    const p = pool(b, keyed)
+    await p.init()
+    expect(b.connect).toHaveBeenCalledWith('notion', keyed)
+  })
+
   it('reaches the server unsigned when there is no sign-in, so a 401 offers one', async () => {
     const service = fakeService(null)
     const b = bridge({ connect: vi.fn(async () => ({ ok: false, tools: [], error: 'HTTP 401' })) })

@@ -160,13 +160,13 @@ function carriesAuthorization(headers: Record<string, string> | undefined): bool
  *  (an empty variable) or still naming an unresolved `${...}` variable. */
 function lacksCredential(value: string): boolean {
   if (/\$\{[^}]*\}/.test(value)) return true
-  if (value.trim() === '' || /^\S+\s+$/.test(value)) return true
-  return /^(bearer|basic)$/i.test(value.trim())
+  const trimmed = value.trim()
+  return trimmed === '' || /^(bearer|basic)$/i.test(trimmed)
 }
 
 /** `headers` without an `Authorization` header that holds no credential, so
  *  the server is reached as unsigned and a sign-in applies (F-10). */
-export function withoutEmptyAuthorization(
+function withoutEmptyAuthorization(
   headers: Record<string, string> | undefined,
 ): Record<string, string> | undefined {
   if (!headers) return headers
@@ -182,6 +182,12 @@ function withUsableHeaders<T extends { headers?: Record<string, string> }>(confi
   if (headers === config.headers) return config
   const { headers: _dropped, ...rest } = config
   return (Object.keys(headers ?? {}).length ? { ...rest, headers } : rest) as T
+}
+
+/** What a native connect sends for `config`: an http server's headers
+ *  without an `Authorization` that holds no credential. */
+function sentNativeConfig(config: NexusMcpServerLaunchConfig): NexusMcpServerLaunchConfig {
+  return launchTransportKind(config) === 'http' ? withUsableHeaders(config) : config
 }
 
 /** `config` with a sign-in's headers laid over its own. */
@@ -374,13 +380,16 @@ export class MCPPool {
   }
 
   private connect(entry: MCPServerConfigWithName): Promise<void> {
-    const { name, ...given } = entry
-    const config = given.type === 'http' ? withUsableHeaders(given) : given
+    const { name, ...config } = entry
+    // The recorded config stays as given; only what is sent drops a header with no credential.
+    const sent = config.type === 'http' ? withUsableHeaders(config) : config
     return this.connectOnce(name, async () => {
       const server = await this.withSignIn(
-        config.type === 'http' ? config.url : undefined,
-        config.type === 'http' && carriesAuthorization(config.headers),
-        auth => connectMCPServer({ cwd: this.cwd, name, config, fs: this.fs, ...(auth ? { auth } : {}) }),
+        sent.type === 'http' ? sent.url : undefined,
+        sent.type === 'http' && carriesAuthorization(sent.headers),
+        auth =>
+          connectMCPServer({ cwd: this.cwd, name, config: sent, fs: this.fs, ...(auth ? { auth } : {}) })
+            .then(server => ({ ...server, config })),
         () => ({ name, config, status: 'needs-auth', tools: [], error: mcpSignInRequiredMessage(name) }),
       )
       if (this.closed) {
@@ -471,13 +480,12 @@ export class MCPPool {
   private connectNative(
     bridge: McpBridgeOperations,
     name: string,
-    given: NexusMcpServerLaunchConfig,
+    config: NexusMcpServerLaunchConfig,
   ): Promise<void> {
-    const config = launchTransportKind(given) === 'http' ? withUsableHeaders(given) : given
     return this.connectOnce(name, async () => {
       const server = await this.withSignIn(
         launchTransportKind(config) === 'http' ? config.url : undefined,
-        carriesAuthorization(config.headers),
+        carriesAuthorization(sentNativeConfig(config).headers),
         auth => this.connectNativeAttempt(bridge, name, config, auth),
         () => ({
           name,
@@ -532,7 +540,7 @@ export class MCPPool {
       tools: [],
     }
     try {
-      const result = await bridge.connect(name, withSignInHeaders(config, auth))
+      const result = await bridge.connect(name, withSignInHeaders(sentNativeConfig(config), auth))
       if (result.ok) {
         server.status = 'connected'
         server.tools = result.tools
@@ -625,9 +633,10 @@ export class MCPPool {
   /** The launch config with the current sign-in's headers, if it has one. */
   private async signedInConfig(config: NexusMcpServerLaunchConfig): Promise<NexusMcpServerLaunchConfig> {
     const service = currentMcpOAuthService()
-    if (!service || !config.url || launchTransportKind(config) !== 'http') return config
+    const sent = sentNativeConfig(config)
+    if (!service || !config.url || launchTransportKind(config) !== 'http') return sent
     const auth = await service.connectAuth(config.url).catch(() => null)
-    return auth && auth !== 'required' ? withSignInHeaders(config, auth) : config
+    return auth && auth !== 'required' ? withSignInHeaders(sent, auth) : sent
   }
 
   /** Follows the realm's sign-in service: a server signed in to reconnects
