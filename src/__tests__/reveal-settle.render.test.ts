@@ -11,7 +11,9 @@ import {
   sessionListed,
 } from '../browser/webview/revealSettle'
 import { LAYOUT_QUIET_MS, useConversationLayoutQuiet } from '../browser/webview/conversationLayoutQuiet'
+import { registerLoadingSkeleton } from '../browser/webview/loadingSkeletonPresence'
 import { useGuestReadySignal, type GuestReadySignalInput } from '../browser/webview/useGuestReadySignal'
+import { afterFrameDrawn, FRAME_DRAWN_CAP_MS } from '../browser/webview/afterFrameDrawn'
 
 const catalog = (enabled = true): BrowserLlmCatalog => ({
   providers: [{
@@ -73,6 +75,8 @@ describe('revealSettled', () => {
 describe('useGuestReadySignal and the frame', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
+  // The page draws the frame that holds the content.
+  const drawFrame = () => act(() => { vi.advanceTimersByTime(FRAME_DRAWN_CAP_MS) })
 
   // An initialized, empty session: the content gate passes at once.
   const shownState = {
@@ -102,6 +106,7 @@ describe('useGuestReadySignal and the frame', () => {
     expect(onGuestFullyReady).not.toHaveBeenCalled()
     rerender(input({ onGuestFullyReady, frameSettled: true }))
     act(() => { vi.advanceTimersByTime(LAYOUT_QUIET_MS + 50) })
+    drawFrame()
     expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
   })
 
@@ -111,6 +116,7 @@ describe('useGuestReadySignal and the frame', () => {
     act(() => { vi.advanceTimersByTime(REVEAL_SETTLE_CAP_MS - 1) })
     expect(onGuestFullyReady).not.toHaveBeenCalled()
     act(() => { vi.advanceTimersByTime(1) })
+    drawFrame()
     expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
   })
 
@@ -125,7 +131,44 @@ describe('useGuestReadySignal and the frame', () => {
     rerender(input({ onGuestFullyReady }))
     expect(onGuestFullyReady).not.toHaveBeenCalled()
     act(() => { vi.advanceTimersByTime(REVEAL_SETTLE_CAP_MS) })
+    drawFrame()
     expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits while the shown session is back on its loading page', () => {
+    const onGuestFullyReady = vi.fn()
+    const skeleton = registerLoadingSkeleton('s1')
+    try {
+      skeleton.report(true)
+      renderHook(props => useGuestReadySignal(props), {
+        initialProps: input({ onGuestFullyReady, frameSettled: true }),
+      })
+      // Frames run every 16 ms under fake timers: a signal held only by the frame wait would go.
+      act(() => { vi.advanceTimersByTime(REVEAL_SETTLE_CAP_MS / 2) })
+      expect(onGuestFullyReady).not.toHaveBeenCalled()
+      act(() => { skeleton.report(false) })
+      act(() => { vi.advanceTimersByTime(LAYOUT_QUIET_MS + 50) })
+      drawFrame()
+      expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+    } finally {
+      skeleton.release()
+    }
+  })
+
+  it('signals at the cap even when the loading page stays', () => {
+    const onGuestFullyReady = vi.fn()
+    const skeleton = registerLoadingSkeleton('s1')
+    try {
+      skeleton.report(true)
+      renderHook(props => useGuestReadySignal(props), {
+        initialProps: input({ onGuestFullyReady, frameSettled: true }),
+      })
+      act(() => { vi.advanceTimersByTime(REVEAL_SETTLE_CAP_MS) })
+      drawFrame()
+      expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+    } finally {
+      skeleton.release()
+    }
   })
 
   it("signals once a settled frame's conversation has held still", () => {
@@ -135,7 +178,124 @@ describe('useGuestReadySignal and the frame', () => {
     })
     expect(onGuestFullyReady).not.toHaveBeenCalled()
     act(() => { vi.advanceTimersByTime(LAYOUT_QUIET_MS + 50) })
+    drawFrame()
     expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('afterFrameDrawn', () => {
+  let frames: FrameRequestCallback[]
+  beforeEach(() => {
+    vi.useFakeTimers()
+    frames = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+  const drawOne = () => frames.splice(0).forEach(cb => cb(0))
+
+  it('waits for the second frame from the call', () => {
+    const done = vi.fn()
+    afterFrameDrawn(done)
+    drawOne()
+    expect(done).not.toHaveBeenCalled()
+    drawOne()
+    expect(done).toHaveBeenCalledTimes(1)
+    expect(done).toHaveBeenCalledWith('frame')
+    vi.advanceTimersByTime(FRAME_DRAWN_CAP_MS)
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+
+  it('calls nothing once cancelled', () => {
+    const done = vi.fn()
+    const cancel = afterFrameDrawn(done)
+    cancel()
+    drawOne()
+    drawOne()
+    vi.advanceTimersByTime(FRAME_DRAWN_CAP_MS)
+    expect(done).not.toHaveBeenCalled()
+  })
+
+  it('goes on at the cap when the page draws no frame', () => {
+    const done = vi.fn()
+    afterFrameDrawn(done)
+    vi.advanceTimersByTime(FRAME_DRAWN_CAP_MS - 1)
+    expect(done).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1)
+    expect(done).toHaveBeenCalledTimes(1)
+    expect(done).toHaveBeenCalledWith('cap')
+    drawOne()
+    drawOne()
+    expect(done).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('useGuestReadySignal and the drawn frame', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.useRealTimers()
+  })
+
+  it('holds the signal until a frame with the content is drawn', () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+    const onGuestFullyReady = vi.fn()
+    renderHook(props => useGuestReadySignal(props), {
+      initialProps: {
+        activeState: {
+          status: 'ready',
+          snapshot: { initialized: true, messageCount: 0 },
+          transcriptMessages: [],
+          liveEvents: [],
+          lastError: null,
+          pendingPrompt: null,
+          pendingPromptId: null,
+        } as unknown as BrowserRuntimeClientState,
+        threadWelcomeUnmounted: true,
+        bodyHydrated: true,
+        activeSessionId: 's1',
+        sessions: [] as LocalSessionEntry[],
+        frameSettled: true,
+        onGuestFullyReady,
+      },
+    })
+    act(() => { vi.advanceTimersByTime(LAYOUT_QUIET_MS + 50) })
+    expect(onGuestFullyReady).not.toHaveBeenCalled()
+    act(() => { frames.splice(0).forEach(cb => cb(0)) })
+    expect(onGuestFullyReady).not.toHaveBeenCalled()
+    act(() => { frames.splice(0).forEach(cb => cb(0)) })
+    expect(onGuestFullyReady).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not signal from a page that went away while it waited for the frame', () => {
+    vi.stubGlobal('requestAnimationFrame', () => 0)
+    const onGuestFullyReady = vi.fn()
+    const { unmount } = renderHook(props => useGuestReadySignal(props), {
+      initialProps: {
+        activeState: {
+          status: 'ready',
+          snapshot: { initialized: true, messageCount: 0 },
+          transcriptMessages: [],
+          liveEvents: [],
+          lastError: null,
+          pendingPrompt: null,
+          pendingPromptId: null,
+        } as unknown as BrowserRuntimeClientState,
+        threadWelcomeUnmounted: true,
+        bodyHydrated: true,
+        activeSessionId: 's1',
+        sessions: [] as LocalSessionEntry[],
+        frameSettled: true,
+        onGuestFullyReady,
+      },
+    })
+    act(() => { vi.advanceTimersByTime(LAYOUT_QUIET_MS + 50) })
+    unmount()
+    act(() => { vi.advanceTimersByTime(FRAME_DRAWN_CAP_MS) })
+    expect(onGuestFullyReady).not.toHaveBeenCalled()
   })
 })
 
@@ -159,7 +319,7 @@ describe('useConversationLayoutQuiet', () => {
     return layout
   }
 
-  it('waits while the conversation still grows, then latches', () => {
+  it('waits while the conversation still grows, then holds while it watches', () => {
     const layout = mountViewport('s1')
     const { result, rerender } = renderHook(({ watching }) => useConversationLayoutQuiet(watching, 's1'), {
       initialProps: { watching: true },
@@ -175,6 +335,17 @@ describe('useConversationLayoutQuiet', () => {
     rerender({ watching: true })
     act(() => { vi.advanceTimersByTime(100) })
     expect(result.current).toBe(true)
+  })
+
+  it('turns false again when it stops watching', () => {
+    mountViewport('s1')
+    const { result, rerender } = renderHook(({ watching }) => useConversationLayoutQuiet(watching, 's1'), {
+      initialProps: { watching: true },
+    })
+    act(() => { vi.advanceTimersByTime(LAYOUT_QUIET_MS + 50) })
+    expect(result.current).toBe(true)
+    rerender({ watching: false })
+    expect(result.current).toBe(false)
   })
 
   it('does not start before it watches', () => {

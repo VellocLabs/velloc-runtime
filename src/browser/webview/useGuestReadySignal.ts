@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { afterFrameDrawn } from './afterFrameDrawn'
 import { useConversationLayoutQuiet } from './conversationLayoutQuiet'
+import { loadingSkeletonState, subscribeLoadingSkeleton } from './loadingSkeletonPresence'
 import type { BrowserRuntimeClientState } from './BrowserRuntimeClient'
 import type { LocalSessionEntry } from './useSessionManager'
 import { signalFirstScreen } from '../boot/firstScreenSignal'
@@ -19,7 +21,8 @@ export type GuestReadySignalInput = {
 }
 
 // Contract: calls `onGuestFullyReady` at most once per mount, after the shown session's content has
-// painted and the frame has settled, or `REVEAL_SETTLE_CAP_MS` after the content without it.
+// painted and the frame has settled, or `REVEAL_SETTLE_CAP_MS` after the content without it;
+// then once a frame holding that content is drawn (`afterFrameDrawn`).
 export function useGuestReadySignal({
   activeState,
   threadWelcomeUnmounted,
@@ -30,6 +33,11 @@ export function useGuestReadySignal({
   onGuestFullyReady,
 }: GuestReadySignalInput): void {
   const guestReadyFiredRef = useRef(false)
+  // The callback current when the drawn frame comes, and the wait to drop on unmount.
+  const onReadyRef = useRef(onGuestFullyReady)
+  onReadyRef.current = onGuestFullyReady
+  const cancelFrameWaitRef = useRef<(() => void) | null>(null)
+  useEffect(() => () => cancelFrameWaitRef.current?.(), [])
   const [settleWaitOver, setSettleWaitOver] = useState(false)
   // The status / snapshot preconditions belong to `shouldDismissBootWelcome` alone: the content
   // gate is event-driven, with no wall-clock cap. Only the wait for the frame after it is capped.
@@ -37,9 +45,15 @@ export function useGuestReadySignal({
     threadWelcomeUnmounted,
     bodyHydrated,
   })
+  // A conversation back on its loading page after it first showed is not content to hand over
+  // to: the capped wait below also waits for that page to go.
+  const skeletonNow = useSyncExternalStore(subscribeLoadingSkeleton, () =>
+    loadingSkeletonState(activeSessionId),
+  )
   // The conversation lays out and scrolls into place after its first message paints.
-  const layoutQuiet = useConversationLayoutQuiet(contentShown, activeSessionId)
-  const waitingForFrame = contentShown && !(frameSettled && layoutQuiet) && !settleWaitOver
+  const layoutQuiet = useConversationLayoutQuiet(contentShown && skeletonNow !== true, activeSessionId)
+  const waitingForFrame =
+    contentShown && !(frameSettled && layoutQuiet && skeletonNow !== true) && !settleWaitOver
   useEffect(() => {
     if (!waitingForFrame || guestReadyFiredRef.current) return
     const timer = setTimeout(() => setSettleWaitOver(true), REVEAL_SETTLE_CAP_MS)
@@ -232,7 +246,14 @@ export function useGuestReadySignal({
           delta(twUnmount, firstMessageMounted),
       },
     })
-    onGuestFullyReady?.()
+    // The hand-over shows the page as drawn, so the frame with this content must be drawn first.
+    cancelFrameWaitRef.current = afterFrameDrawn(end => {
+      // E2e seam: whether a drawn frame or the cap let the hand-over go.
+      const seam = (globalThis as { __NEXUS_E2E_BOOT_DISMISS__?: Record<string, unknown> })
+        .__NEXUS_E2E_BOOT_DISMISS__
+      if (seam) seam.handOverAfter = end
+      onReadyRef.current?.()
+    })
   }, [
     sessions.length,
     activeState.status,

@@ -17,14 +17,19 @@ function layoutKey(sessionId: string): string {
 }
 
 /**
- * Contract: false until `watching`, then true once the shown session's conversation has kept
- * its height and scroll position for `LAYOUT_QUIET_MS`; latches. A hidden page paints nothing,
- * so it counts as quiet at once. Callers cap the wait themselves.
+ * Contract: false while not `watching`; while it watches, true once the shown session's
+ * conversation has kept its height and scroll position for `LAYOUT_QUIET_MS`, and stays true
+ * until it stops watching. A hidden page paints nothing, so it counts as quiet at once. Callers
+ * cap the wait themselves.
  */
 export function useConversationLayoutQuiet(watching: boolean, sessionId: string): boolean {
   const [quiet, setQuiet] = useState(false)
   useEffect(() => {
-    if (!watching || quiet) return
+    if (!watching) {
+      setQuiet(false)
+      return
+    }
+    if (quiet) return
     if (typeof document === 'undefined' || document.visibilityState !== 'visible') {
       setQuiet(true)
       return
