@@ -78,6 +78,7 @@ describe('focus memory', () => {
 
   it('puts focus and the caret back, clamped to the text now there, only in a shown element', () => {
     const hidden = textarea('composer', 'abc')
+    hidden.getClientRects = () => [] as unknown as DOMRectList
     document.body.appendChild(hidden)
     const box = shown(textarea('composer', 'abcdef'))
     expect(applyFocusMemory(document, { target: 'composer', caret: { start: 4, end: 40 } })).toBe(true)
