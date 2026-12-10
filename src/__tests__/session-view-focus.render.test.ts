@@ -27,6 +27,13 @@ import { resetScrollRestoreForTesting } from '@/browser/webview/scrollMemory'
 
 const memoryStorage = new Map<string, string>()
 
+/** Timers, frames and the clock the restore reads, all under the test's hand. */
+function fakeClock(): void {
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'],
+  })
+}
+
 /** An element the page lays out: happy-dom gives none a box. */
 function shown<T extends HTMLElement>(element: T): T {
   element.getClientRects = () => [{}] as unknown as DOMRectList
@@ -95,13 +102,38 @@ describe('focus memory', () => {
   })
 
   it('falls back to the composer once the remembered element never shows up', () => {
-    vi.useFakeTimers()
+    fakeClock()
     const composer = shown(textarea('composer', 'draft'))
     updateSessionView('s1', 'focus', { target: 'terminal' })
     const stop = restoreSessionFocus('s1', document, () => false, 50)
     expect(document.activeElement).not.toBe(composer)
     vi.advanceTimersByTime(100)
     expect(document.activeElement).toBe(composer)
+    stop()
+  })
+})
+
+describe('restoreSessionFocus', () => {
+  it('waits for a draft put back after it, then puts the whole caret back', () => {
+    fakeClock()
+    const composer = shown(textarea('composer', ''))
+    updateSessionView('s1', 'focus', { target: 'composer', caret: { start: 6, end: 11 } })
+    const stop = restoreSessionFocus('s1', document, () => false, 500)
+    composer.value = 'hello world'
+    vi.advanceTimersByTime(50)
+    expect(document.activeElement).toBe(composer)
+    expect([composer.selectionStart, composer.selectionEnd]).toEqual([6, 11])
+    stop()
+  })
+
+  it('clamps the caret once the wait is over', () => {
+    fakeClock()
+    const composer = shown(textarea('composer', 'hey'))
+    updateSessionView('s1', 'focus', { target: 'composer', caret: { start: 6, end: 11 } })
+    const stop = restoreSessionFocus('s1', document, () => false, 50)
+    vi.advanceTimersByTime(100)
+    expect(document.activeElement).toBe(composer)
+    expect([composer.selectionStart, composer.selectionEnd]).toEqual([3, 3])
     stop()
   })
 })
@@ -130,7 +162,7 @@ describe('useSessionViewRestore', () => {
   })
 
   it("saves the focus and caret as they change, and at once when the session leaves", () => {
-    vi.useFakeTimers()
+    fakeClock()
     shown(textarea('composer', 'hello world'))
     const search = shown(textarea('transcript-search', 'find me'))
     const view = renderHook(({ fg }) => useSessionViewRestore(props(fg)), { initialProps: { fg: true } })

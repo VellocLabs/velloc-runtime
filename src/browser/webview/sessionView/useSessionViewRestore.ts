@@ -20,7 +20,8 @@ function savedFocus(sessionId: string): FocusMemory {
 
 /**
  * Put `sessionId`'s focus and caret back in `doc`, trying each frame until its element is shown
- * or `FOCUS_RESTORE_WAIT_MS` passes, then the composer. `cancelled` stops it (the person acted).
+ * and holds text up to the caret, or `FOCUS_RESTORE_WAIT_MS` passes: then the caret is clamped, and
+ * an element never shown gives way to the composer. `cancelled` stops it (the person acted).
  * Returns a stop function.
  */
 export function restoreSessionFocus(
@@ -36,8 +37,9 @@ export function restoreSessionFocus(
   const attempt = (): void => {
     frame = 0
     if (stopped || cancelled()) return
-    if (applyFocusMemory(doc, memory)) return
-    if (performance.now() < until) {
+    const waiting = performance.now() < until
+    if (applyFocusMemory(doc, memory, { waitForText: waiting })) return
+    if (waiting) {
       frame = requestAnimationFrame(attempt)
       return
     }

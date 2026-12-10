@@ -72,11 +72,20 @@ const FOCUSABLE = 'textarea, input, select, [contenteditable="true"], [tabindex]
 
 /**
  * Focus `memory`'s element inside `scope` and put its caret back (clamped to the text now there).
- * Returns false when no such element is shown or it would not take focus.
+ * With `waitForText`, a text control whose text is still shorter than the caret (a draft not yet
+ * put back) counts as not ready. Returns false when no such element is ready or it would not take
+ * focus.
  */
-export function applyFocusMemory(scope: ParentNode, memory: FocusMemory): boolean {
+export function applyFocusMemory(
+  scope: ParentNode,
+  memory: FocusMemory,
+  options: { waitForText?: boolean } = {},
+): boolean {
   const target = findFocusTarget(scope, memory.target)
   if (!target) return false
+  if (options.waitForText && memory.caret && isTextControl(target) && target.value.length < memory.caret.end) {
+    return false
+  }
   const adapter = adapters.get(target)
   if (adapter) {
     adapter.focus(memory.caret ?? null)
