@@ -193,9 +193,19 @@ export function subscribeScrollRestore(listener: () => void): () => void {
   }
 }
 
-/** The sidebar's saved position, once; null when there is none to put back. */
+let sidebarTaken = false
+
+/**
+ * The sidebar's saved position until a docked list has started putting it back
+ * (`markSidebarRestoreTaken`); null when there is none or it was taken. A rail, or a list unmounted
+ * before it was shown, does not take it, so a list docked later still gets it.
+ */
 export function sidebarRestoreTarget(): number | null {
-  return state().sidebar ? readSidebarScroll() : null
+  return sidebarTaken ? null : readSidebarScroll()
+}
+
+export function markSidebarRestoreTaken(): void {
+  sidebarTaken = true
 }
 
 export function finishSidebarRestore(): void {
@@ -222,5 +232,6 @@ export function finishConversationRestore(): void {
 /** Test seam: forget the bookkeeping, as in a fresh page. */
 export function resetScrollRestoreForTesting(): void {
   restore = null
+  sidebarTaken = false
   listeners.clear()
 }

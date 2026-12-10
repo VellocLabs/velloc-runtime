@@ -22,6 +22,11 @@ export type ScrollKeeperOptions = {
   onLanded: (landed: boolean) => void
   /** Called once when keeping ends. */
   onEnd: (reason: ScrollKeepEnd) => void
+  /**
+   * Whether the scroll region has a box. Until it first has one (a page or pane not yet sized or
+   * shown) nothing is corrected and neither clock runs; default: always.
+   */
+  shown?: () => boolean
   /** Whether an input event is the person's own; default: a trusted event. */
   isPersonInput?: (event: Event) => boolean
 }
@@ -33,19 +38,33 @@ export type ScrollKeeper = { stop(reason?: ScrollKeepEnd): void }
  * when the scroll region inside `scope` is replaced. It corrects once per frame after any size change
  * of a `watched` element, any element added or removed under `scope`, or any scroll the page makes,
  * and each frame until it has landed. It ends on the person's first wheel, touch, pointer press or
- * key anywhere in the document, after `SCROLL_RESTORE_KEEP_MS`, or on `stop()`. (P-6)
+ * key anywhere in the document, `SCROLL_RESTORE_KEEP_MS` after the region first has a box, or on
+ * `stop()`. (P-6)
  */
 export function keepScroll(options: ScrollKeeperOptions): ScrollKeeper {
   const { scope, watched, correct } = options
   const isPersonInput = options.isPersonInput ?? ((event: Event) => event.isTrusted)
+  const shown = options.shown ?? (() => true)
   const doc = scope.ownerDocument
   let ended = false
   let landedSent = false
   let correcting = false
   let scheduled = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let landingDeadline = 0
+
+  // Both clocks start the first time the region has a box.
+  const startClocks = (): boolean => {
+    if (timer !== undefined) return true
+    if (!shown()) return false
+    timer = setTimeout(() => end('time'), SCROLL_RESTORE_KEEP_MS)
+    landingDeadline = Date.now() + SCROLL_RESTORE_CONTENT_WAIT_MS
+    queueMicrotask(() => void land())
+    return true
+  }
 
   const run = (): number | null => {
-    if (ended || correcting) return null
+    if (ended || correcting || !startClocks() || !shown()) return null
     correcting = true
     try {
       return correct()
@@ -89,7 +108,6 @@ export function keepScroll(options: ScrollKeeperOptions): ScrollKeeper {
   const onInput = (event: Event) => {
     if (isPersonInput(event)) end('input')
   }
-  const timer = setTimeout(() => end('time'), SCROLL_RESTORE_KEEP_MS)
 
   function end(reason: ScrollKeepEnd): void {
     if (ended) return
@@ -110,10 +128,10 @@ export function keepScroll(options: ScrollKeeperOptions): ScrollKeeper {
     doc.addEventListener(type, onInput, { capture: true, passive: true })
   }
 
-  void (async () => {
-    const deadline = Date.now() + SCROLL_RESTORE_CONTENT_WAIT_MS
+  // Corrects every frame until the position holds, or the content wait runs out.
+  async function land(): Promise<void> {
     let still = 0
-    while (!ended && !landedSent && Date.now() < deadline) {
+    while (!ended && !landedSent && Date.now() < landingDeadline) {
       const drift = run()
       still = drift !== null && Math.abs(drift) < 2 ? still + 1 : 0
       if (still >= LANDED_STILL_FRAMES) {
@@ -123,7 +141,8 @@ export function keepScroll(options: ScrollKeeperOptions): ScrollKeeper {
       await nextFrame()
     }
     if (!ended) sendLanded(false)
-  })()
+  }
+  startClocks()
 
   return { stop: (reason: ScrollKeepEnd = 'stopped') => end(reason) }
 }

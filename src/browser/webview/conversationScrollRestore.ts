@@ -35,6 +35,7 @@ export function keepConversationRowAt(options: {
       const viewport = findConversationViewport(root)
       return viewport ? [viewport, ...Array.from(viewport.children)] : []
     },
+    shown: () => (findConversationViewport(root)?.clientHeight ?? 0) > 0,
     isPersonInput: options.isPersonInput,
     onLanded: options.onLanded,
     onEnd: options.onEnd,

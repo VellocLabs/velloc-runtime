@@ -29,8 +29,8 @@ type Phase = 'away' | 'restoring' | 'saving'
  * (`keepConversationRowAt`), exact in a viewport as wide as the one it was saved in and as the same
  * fraction of the row in another (`anchorOffsetFor`); "at the bottom" needs nothing. Once keeping ends (the person acted, the
  * page pinned the bottom, or time ran out), or when a transcript that is in lacks the saved message
- * for `SCROLL_RESTORE_MAX_MS`, the position is saved `SCROLL_SAVE_DELAY_MS` after each scroll, on
- * leaving the foreground and when the page goes; so neither a snap to the bottom nor a half-loaded
+ * for `SCROLL_RESTORE_MAX_MS`, the position is saved as each scroll ends (`SCROLL_SAVE_DELAY_MS`
+ * after a scroll that reports no end), on leaving the foreground and when the page is hidden or goes; so neither a snap to the bottom nor a half-loaded
  * position replaces the saved one. The boot's ready signal waits for the shown session's landing. (P-6)
  */
 export function useConversationScrollMemory({
@@ -94,7 +94,7 @@ export function useConversationScrollMemory({
         keeperRef.current = null
         // Ended by time: the lock follows where the conversation stands, as after a scroll.
         const viewport = findConversationViewport(root)
-        if (reason === 'time' && viewport) syncConversationLockFromViewport(lockToBottomRef, viewport)
+        if (reason === 'time' && viewport && viewport.clientHeight > 0) syncConversationLockFromViewport(lockToBottomRef, viewport)
         finishConversationRestore()
         if (reason !== 'stopped') setPhase('saving')
       },
@@ -149,14 +149,28 @@ export function useConversationScrollMemory({
       clearTimeout(timer)
       save()
     }
+    // A scroll that has ended is read and saved at once: the window may close right after it.
+    const onScrollEnd = (event: Event) => {
+      if (event.target !== findConversationViewport(root)) return
+      latest = read() ?? latest
+      clearTimeout(timer)
+      save()
+    }
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
     // Coming to the foreground is a position too: the session shown is the one a reopen restores.
     onScroll()
     root.addEventListener('scroll', onScroll, { capture: true, passive: true })
+    root.addEventListener('scrollend', onScrollEnd, { capture: true })
     window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onHidden)
     return () => {
       flush()
       root.removeEventListener('scroll', onScroll, { capture: true })
+      root.removeEventListener('scrollend', onScrollEnd, { capture: true })
       window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onHidden)
     }
   }, [phase, sessionId, threadRootRef])
 }

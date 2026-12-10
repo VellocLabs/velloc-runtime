@@ -20,6 +20,7 @@ import {
   parseSidebarScroll,
   resetScrollRestoreForTesting,
   scrollDeltaToAnchor,
+  markSidebarRestoreTaken,
   sidebarRestoreTarget,
   subscribeScrollRestore,
 } from '../browser/webview/scrollMemory'
@@ -119,6 +120,9 @@ describe('restore bookkeeping', () => {
     finishConversationRestore()
     expect(isScrollRestorePending()).toBe(false)
     expect(heard).toHaveBeenCalledTimes(2)
+    // Until a list starts putting it back.
+    expect(sidebarRestoreTarget()).toBe(200)
+    markSidebarRestoreTaken()
     expect(sidebarRestoreTarget()).toBeNull()
   })
 
@@ -136,14 +140,15 @@ describe('restore bookkeeping', () => {
 /** A scroll box whose content height can grow, with `scrollTop` clamped as a browser clamps it. */
 function scrollBox(clientHeight: number, scrollHeight: number) {
   const el = document.createElement('div')
-  const box = { scrollHeight, top: 0 }
-  Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => clientHeight })
+  const box = { scrollHeight, top: 0, clientHeight }
+  Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => box.clientHeight })
   Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => box.scrollHeight })
   Object.defineProperty(el, 'scrollTop', {
     configurable: true,
     get: () => box.top,
     set: (value: number) => {
-      const next = Math.max(0, Math.min(value, Math.max(0, box.scrollHeight - clientHeight)))
+      if (box.clientHeight === 0) return
+      const next = Math.max(0, Math.min(value, Math.max(0, box.scrollHeight - box.clientHeight)))
       if (next === box.top) return
       box.top = next
       el.dispatchEvent(new Event('scroll'))
@@ -208,6 +213,32 @@ describe('keepScroll', () => {
     expect(second.ended).not.toHaveBeenCalled()
     await vi.advanceTimersByTimeAsync(SCROLL_RESTORE_KEEP_MS)
     expect(second.ended).toHaveBeenCalledWith('time')
+
+    const fourth = { landed: vi.fn(), ended: vi.fn() }
+    const sizeless = scrollBox(0, 500)
+    keepScroll({
+      scope: sizeless.el,
+      watched: () => [sizeless.el],
+      shown: () => sizeless.el.clientHeight > 0,
+      isPersonInput: anyInput,
+      correct: () => {
+        sizeless.el.scrollTop = 50
+        return sizeless.el.scrollTop - 50
+      },
+      onLanded: fourth.landed,
+      onEnd: fourth.ended,
+    })
+    await vi.advanceTimersByTimeAsync(SCROLL_RESTORE_KEEP_MS + 1000)
+    // No box yet: nothing corrected, no clock running.
+    expect(fourth.landed).not.toHaveBeenCalled()
+    expect(fourth.ended).not.toHaveBeenCalled()
+    sizeless.box.clientHeight = 400
+    sizeless.el.dispatchEvent(new Event('scroll'))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(sizeless.el.scrollTop).toBe(50)
+    expect(fourth.landed).toHaveBeenCalledWith(true)
+    await vi.advanceTimersByTimeAsync(SCROLL_RESTORE_KEEP_MS)
+    expect(fourth.ended).toHaveBeenCalledWith('time')
 
     const third = { ended: vi.fn() }
     const keeper = keepScroll({ scope: el, watched: () => [el], isPersonInput: anyInput, correct, onLanded: () => {}, onEnd: third.ended })
@@ -326,6 +357,7 @@ describe('useSidebarScrollMemory', () => {
     localStorage.setItem(SIDEBAR_SCROLL_STORAGE_KEY, '240')
     const { el, box } = scrollBox(400, 450)
     renderHook(() => useSidebarScrollMemory({ current: el }, true, anyInput))
+    await vi.advanceTimersByTimeAsync(0)
     expect(el.scrollTop).toBe(50)
     await vi.advanceTimersByTimeAsync(500)
     expect(isScrollRestorePending()).toBe(true)
@@ -360,12 +392,53 @@ describe('useSidebarScrollMemory', () => {
     expect(localStorage.getItem(SIDEBAR_SCROLL_STORAGE_KEY)).toBe('130')
   })
 
-  it('leaves a hidden list alone and does not wait for it', () => {
-    localStorage.setItem(SIDEBAR_SCROLL_STORAGE_KEY, '240')
-    const { el } = scrollBox(0, 1200)
+  it('saves at once when a scroll ends or the page is hidden, before the still delay', async () => {
+    const { el } = scrollBox(400, 1200)
     renderHook(() => useSidebarScrollMemory({ current: el }, true, anyInput))
+    el.scrollTop = 130
+    el.dispatchEvent(new Event('scrollend'))
+    expect(localStorage.getItem(SIDEBAR_SCROLL_STORAGE_KEY)).toBe('130')
+    el.scrollTop = 170
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    document.dispatchEvent(new Event('visibilitychange'))
+    visibility.mockRestore()
+    expect(localStorage.getItem(SIDEBAR_SCROLL_STORAGE_KEY)).toBe('170')
+  })
+
+  it('waits for a list with no height yet, without a clock, and puts the offset back once it has one', async () => {
+    localStorage.setItem(SIDEBAR_SCROLL_STORAGE_KEY, '240')
+    const { el, box } = scrollBox(0, 1200)
+    renderHook(() => useSidebarScrollMemory({ current: el }, true, anyInput))
+    await vi.advanceTimersByTimeAsync(SCROLL_RESTORE_KEEP_MS + 1000)
     expect(el.scrollTop).toBe(0)
+    expect(isScrollRestorePending()).toBe(true)
+    expect(localStorage.getItem(SIDEBAR_SCROLL_STORAGE_KEY)).toBe('240')
+    // The page gets its size (a size change of the list is what the browser reports).
+    box.clientHeight = 400
+    el.append(document.createElement('div'))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(el.scrollTop).toBe(240)
     expect(isScrollRestorePending()).toBe(false)
+  })
+
+  it('keeps the saved offset for a list docked after one unmounted unshown', async () => {
+    localStorage.setItem(SIDEBAR_SCROLL_STORAGE_KEY, '240')
+    const hidden = scrollBox(0, 1200)
+    renderHook(() => useSidebarScrollMemory({ current: hidden.el }, true, anyInput)).unmount()
+    const { el } = scrollBox(400, 1200)
+    renderHook(() => useSidebarScrollMemory({ current: el }, true, anyInput))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(el.scrollTop).toBe(240)
+  })
+
+  it('keeps the saved offset for a list docked after the rail was shown first', async () => {
+    localStorage.setItem(SIDEBAR_SCROLL_STORAGE_KEY, '240')
+    // The rail releases the boot's wait, not the position.
+    finishSidebarRestore()
+    const { el } = scrollBox(400, 1200)
+    renderHook(() => useSidebarScrollMemory({ current: el }, true, anyInput))
+    await vi.advanceTimersByTimeAsync(300)
+    expect(el.scrollTop).toBe(240)
   })
 })
 
@@ -393,6 +466,18 @@ describe('useConversationScrollMemory', () => {
     return { root, viewport, rows }
   }
   const messages = ['u1', 'a1', 'u2', 'a2', 'u3'].map(id => ({ id, role: 'user', content: '' }) as never)
+
+  it('saves at once when a scroll in the conversation ends', async () => {
+    const first = thread()
+    renderHook(() => useConversationScrollMemory({
+      sessionId: 's1', messages, threadRootRef: { current: first.root }, lockToBottomRef: { current: false },
+      isForegroundSession: true,
+    }))
+    await vi.advanceTimersByTimeAsync(300)
+    first.viewport.scrollTop = 990
+    first.viewport.dispatchEvent(new Event('scrollend'))
+    expect(readConversationScroll('s1')).toMatchObject({ messageId: 'a2', offsetPx: -831 })
+  })
 
   it('saves on leaving, and puts the position back when the session returns in a fresh thread', async () => {
     const first = thread()

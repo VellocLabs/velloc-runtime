@@ -3,16 +3,18 @@ import { keepScroll, type ScrollKeeper } from './scrollKeeper'
 import {
   SCROLL_SAVE_DELAY_MS,
   finishSidebarRestore,
+  markSidebarRestoreTaken,
   sidebarRestoreTarget,
   writeSidebarScroll,
 } from './scrollMemory'
 
 /**
- * Contract: while `enabled`, the docked sidebar list's `scrollTop` is saved once it has been still
- * for `SCROLL_SAVE_DELAY_MS`, and when the page leaves. A saved position is put back once and kept
+ * Contract: while `enabled`, the docked sidebar list's `scrollTop` is saved as each scroll ends, once
+ * it has been still for `SCROLL_SAVE_DELAY_MS` where scrolls report no end, and when the page is
+ * hidden or leaves; a window closed right after a scroll keeps it. A saved position is put back once and kept
  * while the list fills (`keepScroll`); the ready signal waits for it to land, and saving starts once
  * keeping has ended, so a list still filling never saves a clamped position. A list with no height
- * (the sidebar hidden) has nothing to put back. (P-6)
+ * yet (a page not sized, the sidebar hidden) waits for one before anything is put back. (P-6)
  */
 export function useSidebarScrollMemory(
   listRef: RefObject<HTMLElement | null>,
@@ -33,16 +35,21 @@ export function useSidebarScrollMemory(
       clearTimeout(timer)
       timer = setTimeout(save, SCROLL_SAVE_DELAY_MS)
     }
-    const onPageHide = () => {
+    const flush = () => {
       if (saving && timer !== undefined) {
         clearTimeout(timer)
         save()
       }
     }
+    const onHidden = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
     list.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('pagehide', onPageHide)
+    list.addEventListener('scrollend', flush)
+    window.addEventListener('pagehide', flush)
+    document.addEventListener('visibilitychange', onHidden)
 
-    const target = list.clientHeight > 0 ? sidebarRestoreTarget() : null
+    const target = sidebarRestoreTarget()
     let keeper: ScrollKeeper | null = null
     if (target === null) {
       finishSidebarRestore()
@@ -51,8 +58,10 @@ export function useSidebarScrollMemory(
       keeper = keepScroll({
         scope: list,
         watched: () => [list, ...Array.from(list.children)],
+        shown: () => list.clientHeight > 0,
         isPersonInput,
         correct: () => {
+          markSidebarRestoreTaken()
           if (Math.abs(list.scrollTop - target) >= 1) list.scrollTop = target
           return list.scrollTop - target
         },
@@ -68,7 +77,9 @@ export function useSidebarScrollMemory(
       keeper?.stop()
       clearTimeout(timer)
       list.removeEventListener('scroll', onScroll)
-      window.removeEventListener('pagehide', onPageHide)
+      list.removeEventListener('scrollend', flush)
+      window.removeEventListener('pagehide', flush)
+      document.removeEventListener('visibilitychange', onHidden)
     }
   }, [listRef, enabled, isPersonInput])
 }
