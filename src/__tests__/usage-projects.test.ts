@@ -198,7 +198,6 @@ describe("a session's project in the usage log", () => {
     const file = (sessionId: string, metadata: SessionMetaFile['metadata']): SessionMetaFile => ({ schemaVersion: SESSION_META_FILE_SCHEMA_VERSION, sessionId, updatedAt: 1, metadata })
     await store.upsertMeta('a', file('a', { projectRoot: 'd:/ws/app/', templateType: 'code' }))
     await store.upsertMeta('b', file('b', {}))
-    expect((await readSessionFacts(['a'], bridge.transport)).size).toBe(0)
     attachRequestLogBridge(bridge.transport)
     recordRequest(send('a'))
     await requestLogIdle()
@@ -208,6 +207,13 @@ describe("a session's project in the usage log", () => {
       ['b', {}],
     ])
     expect(projectKeyOf('d:/ws/app/')).not.toBe('d:/ws/app/')
+  })
+
+  it("answers a session's facts to a reader before anything has been written to the log", async () => {
+    const bridge = makeBridge()
+    const store = new SqliteSessionMetaStore({ transport: bridge.transport, dbPath: META })
+    await store.upsertMeta('a', { schemaVersion: SESSION_META_FILE_SCHEMA_VERSION, sessionId: 'a', updatedAt: 1, aiTitle: 'Fix', metadata: { projectRoot: 'd:/ws/app/', templateType: 'code' } } as SessionMetaFile)
+    expect([...(await readSessionFacts(['a'], bridge.transport))]).toEqual([['a', { title: 'Fix', project: projectKeyOf('d:/ws/app/'), type: 'code' }]])
   })
 
   it('leaves earlier rows unfilled, and writes new ones, when there is no session metadata file', async () => {

@@ -236,12 +236,15 @@ async function projectStep(opened: RequestLogStore, transport: BrowserBridgeTran
 
 /** The title, project root and type of `sessionIds` from the session metadata
  *  beside the transcripts, keyed by session id, the project as the log keys
- *  it (`projectKeyOf`); an unknown session is left out.
- *  Empty while the log has not been opened or the metadata cannot be read. */
+ *  it (`projectKeyOf`); an unknown session is left out. The home is resolved
+ *  through `transport`, so a reader needs no write to have opened the log.
+ *  Empty when there is no home or the metadata cannot be read. */
 export async function readSessionFacts(sessionIds: readonly string[], transport: BrowserBridgeTransport): Promise<Map<string, SessionFacts>> {
-  if (!storeHome || sessionIds.length === 0) return new Map()
+  if (sessionIds.length === 0) return new Map()
   try {
-    const facts = await new SqliteSessionMetaStore({ transport, dbPath: getSessionMetaDbPath(projectsHome(storeHome)) }).readSessionFacts(sessionIds)
+    const home = storeHome ?? (await homeDir(transport))
+    if (!home) return new Map()
+    const facts = await new SqliteSessionMetaStore({ transport, dbPath: getSessionMetaDbPath(projectsHome(home)) }).readSessionFacts(sessionIds)
     // The project as the log keys it, so a row matches `by: 'project'` and the `project` filter.
     for (const [sessionId, fact] of facts) {
       const key = fact.project !== undefined ? projectKeyOf(fact.project) : undefined
