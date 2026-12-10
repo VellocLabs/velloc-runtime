@@ -25,6 +25,11 @@ describe('cn keeps the custom font-size utilities', () => {
     expect(cn('text-prose text-caption')).toBe('text-caption')
   })
 
+  it('sidebar sizes survive a following colour', () => {
+    expect(cn('text-sidebar-label text-muted-foreground')).toBe('text-sidebar-label text-muted-foreground')
+    expect(cn('text-sidebar-row text-muted-foreground')).toBe('text-sidebar-row text-muted-foreground')
+  })
+
   it('every name is registered, in both directions', () => {
     for (const name of CUSTOM_FONT_SIZE_NAMES) {
       expect(cn(`text-${name} text-primary`)).toBe(`text-${name} text-primary`)
@@ -36,7 +41,7 @@ describe('cn keeps the custom font-size utilities', () => {
     const css = readFileSync(join(__dirname, '..', 'styles', 'globals.css'), 'utf8')
     // A size is `var(--nx-…)` or a `max(…)` over such tokens (the composer's touch floor).
     const declared = new Set(
-      [...css.matchAll(/^\s*--text-([a-z]+):\s*(?:var|max)\(/gm)].map((m) => m[1]!),
+      [...css.matchAll(/^\s*--text-([a-z]+(?:-[a-z]+)*):\s*(?:var|max|calc)\(/gm)].map((m) => m[1]!),
     )
     expect([...declared].sort()).toEqual([...CUSTOM_FONT_SIZE_NAMES].sort())
   })

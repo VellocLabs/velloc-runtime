@@ -12,6 +12,8 @@ export const CUSTOM_FONT_SIZE_NAMES = [
   "caption",
   "code",
   "composer",
+  "sidebar-row",
+  "sidebar-label",
 ] as const;
 
 const twMerge = extendTailwindMerge({
