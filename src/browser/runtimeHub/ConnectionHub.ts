@@ -32,6 +32,8 @@ import {
   type ScopeMode,
   type TopicId,
   type WelcomeFrame,
+  PACKED_EVENT_MIN_BYTES,
+  packPayload,
 } from '../runtimeProtocol'
 import {
   BlobSendLoop,
@@ -45,7 +47,7 @@ import { BlobInbox, type BlobInboxLimits } from './BlobInbox'
 import { CapabilityRegistry, scopeAllows } from './CapabilityRegistry'
 import { toWireError } from './errors'
 import { delegatedTopicVerdict, type PortDelegation } from './portDelegation'
-import type { TopicBroker, TopicSubscriber } from './TopicBroker'
+import { estimateBytes, type TopicBroker, type TopicSubscriber } from './TopicBroker'
 import type { BlobOffers, ConnectionInfo, HandlerRequest, RuntimeContext } from './types'
 
 export type ConnectionHubOptions = {
@@ -493,6 +495,8 @@ class ClientConnection implements TopicSubscriber {
   /** Pair handshake state: set by onHello, consumed by onAuth. */
   private pairing: Pairing | null = null
   private pendingHello: HelloFrame | null = null
+  /** Set from hello: this client accepts large events as gzip blobs (websocket only). */
+  private packsEvents = false
   private nonce: string | null = null
   private challengeDeadline: number | null = null
   /** Last inbound frame time; the heartbeat reaper reads it (websocket only). */
@@ -521,7 +525,26 @@ class ClientConnection implements TopicSubscriber {
 
   send(evt: EvtFrame): void {
     if (this.state !== 'ready') return
+    if (this.packsEvents && evt.payload !== null && estimateBytes(evt.payload) >= PACKED_EVENT_MIN_BYTES) {
+      this.sendPacked(evt)
+      return
+    }
     this.transport.send(evt)
+  }
+
+  /**
+   * The envelope goes out now, holding the event's place in the frame order;
+   * the gzip blob follows in flow-controlled chunks, so frames of other topics
+   * are not queued behind it. A failed pack is logged; the client's blob
+   * deadline then re-subscribes the topic.
+   */
+  private sendPacked(evt: EvtFrame): void {
+    const id = this.hub.createId()
+    const { payload, ...envelope } = evt
+    this.transport.send({ ...envelope, payload: null, packed: { $blob: id, encoding: 'gzip-json' } })
+    packPayload(payload)
+      .then(bytes => (this.state === 'closed' ? undefined : this.blobSends.send(id, bytes)))
+      .catch(error => this.hub.log(`[runtimeHub] packing an event for '${evt.topic}' failed: ${String(error)}`))
   }
 
   bufferedBytes(): number {
@@ -702,6 +725,7 @@ class ClientConnection implements TopicSubscriber {
   private onHello(hello: HelloFrame): void {
     if (hello.v < RUNTIME_PROTOCOL_VERSION) return this.close('protocol_too_old')
     if (hello.v > RUNTIME_PROTOCOL_VERSION) return this.close('protocol_too_new')
+    this.packsEvents = this.transport.kind === 'websocket' && (hello.features ?? []).includes('packedEvents')
 
     if (hello.auth.mode === 'pair') {
       // `pair` is the remote handshake: only over a WebSocket, only with a live

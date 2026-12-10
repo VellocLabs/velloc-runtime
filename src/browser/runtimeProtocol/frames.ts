@@ -79,7 +79,16 @@ export type HelloFrame = {
    */
   scopeCeiling?: ScopeMode
   resume?: ResumeRequest
+  /** Optional wire behaviours this client understands; the hub uses one only when listed. */
+  features?: readonly ClientFeature[]
 }
+
+/**
+ * `packedEvents`: the hub may send a large `evt` as a gzip blob (`EvtFrame.packed`)
+ * instead of inline JSON.
+ */
+export const CLIENT_FEATURES = ['packedEvents'] as const
+export type ClientFeature = (typeof CLIENT_FEATURES)[number]
 
 export type ChallengeFrame = { kind: 'challenge'; nonce: string }
 
@@ -202,7 +211,15 @@ export type EvtFrame = {
   form: EvtForm
   /** Snapshot paging: another snapshot page follows before deltas resume. */
   more?: true
+  /**
+   * Contract: when present, `payload` is `null` and the real payload is the
+   * gzip-compressed UTF-8 JSON in blob `packed.$blob`, whose chunks follow this
+   * frame. Sent only to a client whose hello listed `packedEvents`.
+   */
+  packed?: PackedPayloadRef
 }
+
+export type PackedPayloadRef = { $blob: string; encoding: 'gzip-json' }
 
 // ---- blob flow control -------------------------------------------------------
 

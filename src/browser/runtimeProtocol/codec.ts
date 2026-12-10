@@ -9,6 +9,7 @@
 
 import {
   BYE_CODES,
+  CLIENT_FEATURES,
   CLIENT_KINDS,
   EVT_FORMS,
   FRAME_KINDS,
@@ -90,7 +91,8 @@ const REQUIRED: Record<FrameKind, (f: Dict) => boolean> = {
     isClientKind(dictAt(f, 'client')?.['kind']) &&
     isHelloAuth(f['auth']) &&
     (f['scopeCeiling'] === undefined || isScopeMode(f['scopeCeiling'])) &&
-    (f['resume'] === undefined || isResumeRequest(f['resume'])),
+    (f['resume'] === undefined || isResumeRequest(f['resume'])) &&
+    (f['features'] === undefined || (Array.isArray(f['features']) && f['features'].every(isStr))),
   challenge: f => isStr(f['nonce']),
   auth: f => isStr(f['proof']),
   welcome: f =>
@@ -112,7 +114,9 @@ const REQUIRED: Record<FrameKind, (f: Dict) => boolean> = {
     isEvtForm(f['form']) &&
     // A batch says so in `form`, so its payload must actually be a list.
     (f['form'] !== 'deltas' || Array.isArray(f['payload'])) &&
-    (f['more'] === undefined || f['more'] === true),
+    (f['more'] === undefined || f['more'] === true) &&
+    (f['packed'] === undefined ||
+      (isStr(dictAt(f, 'packed')?.['$blob']) && dictAt(f, 'packed')?.['encoding'] === 'gzip-json')),
   ack: f => isStr(f['id']) && isUint(f['upTo']),
 }
 
@@ -164,6 +168,10 @@ function tolerateUnknownValues(f: Dict): Dict {
         out = { ...out, client: { ...client, kind: 'browser' } }
       }
       if (unknownStr(f['scopeCeiling'], SCOPE_MODES)) out = { ...out, scopeCeiling: 'observe' }
+      const features = f['features']
+      if (Array.isArray(features) && features.some(feature => unknownStr(feature, CLIENT_FEATURES))) {
+        out = { ...out, features: features.filter(feature => !unknownStr(feature, CLIENT_FEATURES)) }
+      }
       const auth = dictAt(f, 'auth')
       if (auth && unknownStr(auth['mode'], ['local', 'pair'])) {
         out = { ...out, auth: { mode: 'pair', pairId: '' } }
