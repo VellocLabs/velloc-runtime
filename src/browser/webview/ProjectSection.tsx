@@ -193,7 +193,7 @@ export function ProjectSection({
               applyCollapsed(true)
             }
           }}
-          className="flex min-w-0 flex-1 select-none items-center rounded-md px-3 pb-1 pt-3 text-start text-caption font-medium uppercase tracking-wider text-muted-foreground/70 transition-colors hover:text-muted-foreground"
+          className="flex min-w-0 flex-1 select-none items-center rounded-md px-3 pb-1 pt-4 text-start text-sidebar-label font-normal text-muted-foreground transition-colors hover:text-foreground"
         >
           {t('sidebar.projects')}
           {collapsed && (
@@ -380,7 +380,7 @@ function ProjectRow({
           aria-expanded={expanded}
           onClick={onToggle}
           className={cn(
-            'relative flex w-full items-center gap-1.5 rounded-md px-3 text-start text-body transition-[background-color,padding] hover:bg-sidebar-row-hover group-hover:pr-8',
+            'relative flex w-full items-center gap-1.5 rounded-md px-3 text-start text-sidebar-row font-medium transition-[background-color,padding] hover:bg-sidebar-row-hover group-hover:pr-8',
             SIDEBAR_ROW_HEIGHT,
           )}
         >

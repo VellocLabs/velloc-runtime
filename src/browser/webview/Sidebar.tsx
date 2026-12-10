@@ -180,7 +180,7 @@ function SessionSectionToggle({
           onCollapsedChange(true)
         }
       }}
-      className="flex w-full shrink-0 select-none items-center rounded-md px-3 pb-1 pt-3 text-start text-caption font-medium uppercase tracking-wider text-muted-foreground/70 transition-colors hover:text-muted-foreground"
+      className="flex w-full shrink-0 select-none items-center rounded-md px-3 pb-1 pt-4 text-start text-sidebar-label font-normal text-muted-foreground transition-colors hover:text-foreground"
     >
       {label}
       {/* Caret only while collapsed (click to expand); no caret when
@@ -498,7 +498,7 @@ export function SessionListBody({
             <button
               type="button"
               className={cn(
-                'flex items-center gap-2 rounded-md bg-muted px-3 text-start text-sm transition-colors',
+                'flex items-center gap-2 rounded-md bg-muted px-3 text-start text-sidebar-row transition-colors',
                 SIDEBAR_ROW_HEIGHT,
               )}
               data-active="true"

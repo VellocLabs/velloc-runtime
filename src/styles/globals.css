@@ -49,6 +49,12 @@
   --text-body--line-height: var(--nx-body-leading);
   --text-caption: var(--nx-caption-size);
   --text-caption--line-height: var(--nx-caption-leading);
+  /* Sidebar rows and section labels: one px over body / caption (14/19 and
+   * 12/16px at the default step). */
+  --text-sidebar-row: calc(var(--nx-body-size) + 1px);
+  --text-sidebar-row--line-height: var(--nx-body-leading);
+  --text-sidebar-label: calc(var(--nx-caption-size) + 1px);
+  --text-sidebar-label--line-height: calc(var(--nx-caption-leading) - 1px);
   --text-code: var(--nx-code-size);
   --text-code--line-height: var(--nx-code-leading);
   --text-composer: max(var(--nx-entry-floor-size, 0px), var(--nx-prose-size));

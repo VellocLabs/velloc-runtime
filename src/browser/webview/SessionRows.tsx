@@ -344,7 +344,7 @@ export function SessionRowList({
             setVisibleCount(revealNextPage(sessions.length, effectiveCount))
           }
           className={cn(
-            'flex w-full shrink-0 items-center rounded-md px-3 text-start text-caption text-muted-foreground/70 transition-colors hover:bg-sidebar-row-hover hover:text-muted-foreground',
+            'flex w-full shrink-0 items-center rounded-md px-3 text-start text-sidebar-label text-muted-foreground transition-colors hover:bg-sidebar-row-hover hover:text-foreground',
             SIDEBAR_ROW_HEIGHT,
             indented && 'pl-7',
           )}
@@ -440,7 +440,7 @@ function SessionRowSubtree(props: SessionRowProps) {
                 onClick={() => nesting?.onToggle?.(session.sessionId)}
                 style={{ paddingLeft: connectorLeft + SESSION_ROW_INDENT_PX }}
                 className={cn(
-                  'w-full truncate rounded-md pr-3 text-start text-body text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground',
+                  'w-full truncate rounded-md pr-3 text-start text-sidebar-row text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground',
                   SIDEBAR_ROW_HEIGHT,
                 )}
               >
@@ -611,7 +611,7 @@ function SessionRow({
             onEditingChange?.(null)
           }}
           className={cn(
-            'w-full rounded-md border border-input bg-background px-3 text-body leading-tight outline-none focus-visible:focus-ring-inset',
+            'w-full rounded-md border border-input bg-background px-3 text-sidebar-row leading-tight outline-none focus-visible:focus-ring-inset',
             SIDEBAR_ROW_HEIGHT,
           )}
         />
@@ -637,7 +637,7 @@ function SessionRow({
               // sidebar and the narrow popover. Preview text + the relative timestamp
               // were dropped from the visible row; preview is
               // preserved screen-reader-only below.
-              'flex min-w-0 items-center rounded-md px-3 text-start text-body transition-[background-color,padding] after:absolute after:inset-0 after:rounded-md',
+              'flex min-w-0 items-center rounded-md px-3 text-start text-sidebar-row transition-[background-color,padding] after:absolute after:inset-0 after:rounded-md',
               hasChildren ? 'max-w-full pr-0' : 'w-full',
               SIDEBAR_ROW_HEIGHT,
               // Reserve right-side space for the absolutely-
