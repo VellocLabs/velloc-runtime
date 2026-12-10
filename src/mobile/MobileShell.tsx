@@ -24,6 +24,7 @@ import type {
 } from '../browser/runtimeClient'
 import {
   readStoredActiveSessionId,
+  bootSessionTemplateType,
   resolveBootSession,
   writeStoredActiveSessionId,
 } from '../browser/webview/bootSessionPointer'
@@ -163,6 +164,15 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     [],
   )
 
+  const bootTemplateType = useMemo(
+    () =>
+      bootSessionTemplateType(
+        bootSession,
+        bootSession.sessionId,
+        createInitPayload(bootSession.sessionId).templateType,
+      ),
+    [bootSession, createInitPayload],
+  )
   const {
     activeSessionId,
     sessions,
@@ -179,6 +189,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     applyRemoteRemoval,
   } = useSessionManager({
     openingSessionId: bootSession.sessionId,
+    openingTemplateType: bootTemplateType,
     onRequestDelete: handleRequestDelete,
     onRequestRename: handleRequestRename,
     onRequestFork: handleRequestFork,

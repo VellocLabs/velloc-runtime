@@ -22,7 +22,6 @@ function flushMerge() {
   })
 }
 
-
 // A session that names no type is agent on beta (stable makes it code).
 beforeEach(() => __setTemplateChannelForTest('beta'))
 afterEach(() => __setTemplateChannelForTest(null))

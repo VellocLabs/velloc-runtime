@@ -22,7 +22,6 @@ function flushMerge() {
   })
 }
 
-
 // A session that names no type is agent on beta (stable makes it code).
 beforeEach(() => __setTemplateChannelForTest('beta'))
 afterEach(() => __setTemplateChannelForTest(null))
@@ -299,5 +298,18 @@ describe('openNewSession on stable — a session that names no type is code', ()
     })
     flushMerge()
     expect(third, 'the empty code boot session is reused').toBe(BOOT)
+  })
+
+  it('the replacement after deleting the last session is code', () => {
+    const { result } = renderHook(() =>
+      useSessionManager({ openingSessionId: BOOT, openingTemplateType: 'code' }),
+    )
+    act(() => {
+      result.current.deleteSession(BOOT)
+    })
+    flushMerge()
+    const fallback = result.current.activeSessionId
+    expect(fallback).not.toBe(BOOT)
+    expect(result.current.sessions.find(s => s.sessionId === fallback)?.templateType).toBe('code')
   })
 })

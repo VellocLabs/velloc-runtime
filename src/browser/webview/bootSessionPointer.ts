@@ -4,6 +4,7 @@
  * that travels as `restoredSessionId` so the worker does not re-create a deleted session's directory.
  */
 import { noteUiStateItem } from './uiState/uiStateItems'
+import { defaultNewSessionType } from '../../prompting/templateCatalog'
 
 export const ACTIVE_SESSION_STORAGE_KEY = 'shift-active-session'
 
@@ -69,4 +70,18 @@ export function isRestoredSessionPointer(
   sessionId: string,
 ): boolean {
   return boot.restored && sessionId === boot.sessionId
+}
+
+/**
+ * The type `sessionId` opens as when nothing else names one: for the boot
+ * session this document minted, `namedType` (the page's own init type), else
+ * the channel's new-session default. Any other session, `namedType` as given.
+ */
+export function bootSessionTemplateType(
+  boot: BootSession,
+  sessionId: string,
+  namedType: string | undefined,
+): string | undefined {
+  if (namedType !== undefined) return namedType
+  return boot.minted && sessionId === boot.sessionId ? defaultNewSessionType() : undefined
 }

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import {
   isRestoredSessionPointer,
+  bootSessionTemplateType,
   resolveBootSession,
   type BootSession,
 } from '../browser/webview/bootSessionPointer'
@@ -95,5 +96,25 @@ describe('a minted boot session takes the channel default type', () => {
     expect(initPayloadFor({ sessionId: 's', restored: false }, 's')).toBeUndefined()
     expect(initPayloadFor({ sessionId: 's', restored: false, minted: true }, 'other')).toBeUndefined()
     expect(initPayloadFor({ sessionId: 's', restored: false, minted: true }, 's', 'chat')).toBe('chat')
+  })
+})
+
+describe('bootSessionTemplateType', () => {
+  afterEach(() => __setTemplateChannelForTest(null))
+  const minted: BootSession = { sessionId: 'b', restored: false, minted: true }
+
+  it('a minted boot session takes the named type, else the channel default', () => {
+    __setTemplateChannelForTest('stable')
+    expect(bootSessionTemplateType(minted, 'b', undefined)).toBe('code')
+    expect(bootSessionTemplateType(minted, 'b', 'chat')).toBe('chat')
+    __setTemplateChannelForTest('beta')
+    expect(bootSessionTemplateType(minted, 'b', undefined)).toBeUndefined()
+  })
+
+  it('never types a restored, host-named or other session', () => {
+    __setTemplateChannelForTest('stable')
+    expect(bootSessionTemplateType({ sessionId: 'b', restored: true }, 'b', undefined)).toBeUndefined()
+    expect(bootSessionTemplateType({ sessionId: 'b', restored: false }, 'b', undefined)).toBeUndefined()
+    expect(bootSessionTemplateType(minted, 'other', undefined)).toBeUndefined()
   })
 })
