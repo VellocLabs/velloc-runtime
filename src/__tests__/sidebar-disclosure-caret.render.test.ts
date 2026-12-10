@@ -165,7 +165,7 @@ describe('docked sidebar inset', () => {
       sessions: [item('p')], collapsed: false,
     }))
     const rowScroller = screen.getByTestId('sidebar-row-p').closest('.overflow-y-auto')!
-    const launcherScroller = screen.getByTestId('sidebar-new-thread').closest('.overflow-y-auto')
+    const launcherScroller = screen.getByTestId('launcher-code').closest('.overflow-y-auto')
     expect(launcherScroller).toBe(rowScroller)
     expect(rowScroller.parentElement).toBe(document.querySelector('[data-slot="sidebar-body"]'))
     const rowClasses = screen.getByTestId('sidebar-row-p').className.split(/\s+/)

@@ -29,10 +29,13 @@ types:
     title: Code
     title-i18n: launcher.code
     icon_lucide: code
+  # Beta only as a launcher: `index-beta.md` offers it; here it stays a
+  # known type (existing sessions, `?templateType=agent`) but is not offered.
   - type: agent
     title: Agent
     title-i18n: launcher.agent
     icon_lucide: bot
+    launcherHidden: both
   - type: chat
     title: Chat
     title-i18n: launcher.chat

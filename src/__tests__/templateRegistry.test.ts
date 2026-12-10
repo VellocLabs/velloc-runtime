@@ -282,17 +282,31 @@ describe('templateRegistry — manifest parse', () => {
     }
   })
 
-  it('launcherHidden: safe_code is launcher-hidden in index.md; every other listed type is visible', () => {
+  it('launcherHidden: safe_code and agent are launcher-hidden in index.md; every other listed type is visible', () => {
     expect(getLauncherMeta('safe_code')!.launcherHidden).toBe('both')
+    expect(getLauncherMeta('agent')!.launcherHidden).toBe('both')
     // The test realm has no location ⇒ the stable channel ⇒ `index.md`, which
     // does not list `team` at all (`index-beta.md` does; see the beta suite).
     expect(getLauncherMeta('team')).toBeUndefined()
-    for (const type of ['code', 'agent', 'chat']) {
+    for (const type of ['code', 'chat']) {
       expect(getLauncherMeta(type)!.launcherHidden, type).toBeUndefined()
     }
     // Hidden ≠ absent: the type is still fully registered and creatable.
-    expect(hasTemplate('safe_code')).toBe(true)
-    expect(getTemplate('safe_code')).toBeDefined()
+    for (const type of ['safe_code', 'agent']) {
+      expect(hasTemplate(type), type).toBe(true)
+      expect(getTemplate(type), type).toBeDefined()
+    }
+  })
+
+  it('agent is offered as a launcher on beta only', () => {
+    __setTemplateChannelForTest('beta')
+    try {
+      const agent = getLauncherMeta('agent')!
+      expect(agent.launcherHidden).toBeUndefined()
+      expect(agent.launcherMenu).toBeUndefined()
+    } finally {
+      __setTemplateChannelForTest(null)
+    }
   })
 
   it('launcherHidden honours only both/sidebar — a bare true does NOT hide; absent ⇒ visible', () => {
@@ -998,8 +1012,15 @@ describe('templateRegistry — beta variants (index-beta.md, template-beta.md)',
     expect(beta.find(m => m.type === 'team')!.launcherHidden).toBeUndefined()
     expect(getTemplateTitle('team')).toBe('Team')
     expect(getTemplateIcon('team')).toEqual({ kind: 'lucide', name: 'users' })
-    // Every other entry but the beta-only CLI session types is the same on both channels.
-    expect(beta.filter(m => m.type !== 'team' && m.kind !== 'terminal')).toEqual(stable)
+    // Every other entry but the beta-only CLI session types is the same on both
+    // channels, except that stable lists agent launcher-hidden.
+    const asOffered = stable.map(m => {
+      if (m.type !== 'agent') return m
+      const { launcherHidden: _hidden, ...offered } = m
+      return offered
+    })
+    expect(stable.find(m => m.type === 'agent')!.launcherHidden).toBe('both')
+    expect(beta.filter(m => m.type !== 'team' && m.kind !== 'terminal')).toEqual(asOffered)
     // Not in stable's catalog ≠ not a type: the template still resolves there
     // (`?templateType=team`, an existing team session), with no catalog
     // title/icon of its own.

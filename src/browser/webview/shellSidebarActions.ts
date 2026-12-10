@@ -8,6 +8,7 @@ import { writeSidebarCollapsed } from './sidebarCollapsedPref'
 import { clampSidebarWidth } from './layout/computeLayout'
 import type { SessionTabEntry } from '../bridge/protocol/session'
 import { isRestoredSessionPointer } from './bootSessionPointer'
+import { defaultNewSessionType } from '../../prompting/templateCatalog'
 import { noteUiStateItem } from './uiState/uiStateItems'
 
 /** Two tab lists the strip would draw identically. */
@@ -171,8 +172,13 @@ export function createShellCreateSessionInitPayload(
       globalDefaultSelectionRef.current ??
       defaultSelectionRef.current ??
       activeSelectionRef.current
+    // A boot session minted here takes the channel's new-session default.
     const effectiveTemplateType =
-      getSessionTemplateType(sessionId) ?? payload.templateType
+      getSessionTemplateType(sessionId) ??
+      payload.templateType ??
+      (bootSession.minted && sessionId === bootSession.sessionId
+        ? defaultNewSessionType()
+        : undefined)
     // The folder this page KNOWS for the session (one it persisted, or one it
     // was just created bound to). With none, the runtime decides at
     // `session.open`: a forced-folder type (`code`/`safe_code`) inherits the

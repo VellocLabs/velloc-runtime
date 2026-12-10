@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import {
   isRestoredSessionPointer,
   resolveBootSession,
+  type BootSession,
 } from '../browser/webview/bootSessionPointer'
+import { createShellCreateSessionInitPayload } from '../browser/webview/shellSidebarActions'
+import type { AgentRuntimeWorkerInitPayload } from '../browser/worker/workerProtocol'
+import { __setTemplateChannelForTest } from '../prompting/templateRegistry'
 
 /**
  * The boot pointer can be stale. An id restored from it is a hint (an absent record means stale); an id minted
@@ -27,7 +31,7 @@ describe('resolveBootSession', () => {
     // longer survive a restart.
     expect(
       resolveBootSession({ storedSessionId: null, mintSessionId: mint }),
-    ).toEqual({ sessionId: 'minted-id', restored: false })
+    ).toEqual({ sessionId: 'minted-id', restored: false, minted: true })
   })
 
   it('a host-supplied id wins over the pointer and is NOT restored', () => {
@@ -59,5 +63,37 @@ describe('isRestoredSessionPointer', () => {
 
     expect(isRestoredSessionPointer(boot, 'session-minted')).toBe(false)
     expect(isRestoredSessionPointer(boot, 'session-other')).toBe(false)
+  })
+})
+
+describe('a minted boot session takes the channel default type', () => {
+  afterEach(() => __setTemplateChannelForTest(null))
+
+  const initPayloadFor = (boot: BootSession, sessionId: string, known?: string) =>
+    createShellCreateSessionInitPayload(
+      id => ({ sessionId: id }) as AgentRuntimeWorkerInitPayload,
+      { current: null },
+      { current: null },
+      { current: null },
+      () => known,
+      () => undefined,
+      { current: null },
+      boot,
+    )(sessionId).templateType
+
+  it('stable: a minted boot session opens as code; beta keeps the agent default', () => {
+    const boot: BootSession = { sessionId: 'minted', restored: false, minted: true }
+    __setTemplateChannelForTest('stable')
+    expect(initPayloadFor(boot, 'minted')).toBe('code')
+    __setTemplateChannelForTest('beta')
+    expect(initPayloadFor(boot, 'minted')).toBeUndefined()
+  })
+
+  it('stable: a restored or host-named session, or any other id, is never retyped', () => {
+    __setTemplateChannelForTest('stable')
+    expect(initPayloadFor({ sessionId: 's', restored: true }, 's')).toBeUndefined()
+    expect(initPayloadFor({ sessionId: 's', restored: false }, 's')).toBeUndefined()
+    expect(initPayloadFor({ sessionId: 's', restored: false, minted: true }, 'other')).toBeUndefined()
+    expect(initPayloadFor({ sessionId: 's', restored: false, minted: true }, 's', 'chat')).toBe('chat')
   })
 })

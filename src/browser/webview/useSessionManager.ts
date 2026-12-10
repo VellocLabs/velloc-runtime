@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { sessionActivityTime } from './sessionTimeBucket'
 import { hiddenSessionIds, pickNeighborSession } from './sessionVisibility'
-import { cliOfTemplateType } from '../../prompting/templateCatalog'
+import { cliOfTemplateType, defaultNewSessionType } from '../../prompting/templateCatalog'
 import { randomUuid } from '../../utils/randomUuid'
 import type { ForkRetarget } from '../worker/sharedWorkerProtocol'
 import type { SessionLineageKind } from '../../sessions/sessionLineage'
@@ -130,6 +130,8 @@ export type RemoteSessionSummary = {
 
 export type SessionManagerOptions = {
   openingSessionId: string
+  /** The type the opening session's placeholder carries, when it is a new session. */
+  openingTemplateType?: string
   onRequestDelete?: (sessionId: string, requestId: string) => void
   onRequestRename?: (
     sessionId: string,
@@ -535,6 +537,7 @@ export function useSessionManager(
         createLocalSessionEntry(
           options.openingSessionId,
           initialUpdatedAt.current,
+          options.openingTemplateType,
         ),
       )
     }
@@ -574,7 +577,7 @@ export function useSessionManager(
     // (`onClick={openNewSession}`) would otherwise inject a React
     // SyntheticEvent here, which rides into the `worker.init` payload and
     // throws `DataCloneError`, wedging the new session's boot.
-    const safeTemplateType = normalizeTemplateType(templateType)
+    const safeTemplateType = normalizeTemplateType(templateType) ?? defaultNewSessionType()
     // Same defense for the folder: only a real string is a project binding.
     const safeProjectRoot = normalizeStringArg(projectRoot)
     const merged = mergeSessions(
@@ -696,7 +699,7 @@ export function useSessionManager(
           const fallbackId = createFallbackSessionId()
           localCacheRef.current.set(
             fallbackId,
-            createLocalSessionEntry(fallbackId, Date.now()),
+            createLocalSessionEntry(fallbackId, Date.now(), defaultNewSessionType()),
           )
           selectSession(fallbackId)
         }

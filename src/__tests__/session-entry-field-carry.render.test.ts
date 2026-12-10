@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useSessionManager } from '../browser/webview/useSessionManager'
+import { __setTemplateChannelForTest } from '../prompting/templateRegistry'
 
 // ---------------------------------------------------------------------------
 // `retitleSession` and `updateSessionMeta` spread a whole base `LocalSessionEntry` and override only what they
@@ -20,6 +21,11 @@ function flushMerge() {
     vi.advanceTimersByTime(20)
   })
 }
+
+
+// A session that names no type is agent on beta (stable makes it code).
+beforeEach(() => __setTemplateChannelForTest('beta'))
+afterEach(() => __setTemplateChannelForTest(null))
 
 describe('local session entry — fields survive the optimistic writers', () => {
   beforeEach(() => {

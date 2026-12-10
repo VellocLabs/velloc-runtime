@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useSessionManager } from '../browser/webview/useSessionManager'
+import { __setTemplateChannelForTest } from '../prompting/templateRegistry'
 import { createShellApplyDefaultToReusedSession } from '../browser/webview/shellSessionRequests'
 import type {
   BrowserLlmCatalog,
@@ -36,6 +37,11 @@ function flushMerge() {
     vi.advanceTimersByTime(20)
   })
 }
+
+
+// A session that names no type is agent on beta (stable makes it code).
+beforeEach(() => __setTemplateChannelForTest('beta'))
+afterEach(() => __setTemplateChannelForTest(null))
 
 describe('New Thread reusing an empty session takes the global default', () => {
   beforeEach(() => {

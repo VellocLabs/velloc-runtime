@@ -14,6 +14,8 @@ export type BootSession = {
    * minted by this document. Only ids minted here are known to be real.
    */
   restored: boolean
+  /** True when `sessionId` was minted here because nothing named one. */
+  minted?: true
 }
 
 /** Read the persisted pointer. `null` when unset or storage is unavailable. */
@@ -54,7 +56,7 @@ export function resolveBootSession(options: {
   if (options.storedSessionId) {
     return { sessionId: options.storedSessionId, restored: true }
   }
-  return { sessionId: options.mintSessionId(), restored: false }
+  return { sessionId: options.mintSessionId(), restored: false, minted: true }
 }
 
 /**

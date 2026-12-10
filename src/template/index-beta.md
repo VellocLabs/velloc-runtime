@@ -11,6 +11,8 @@
 #   team   listed here only — still soaking, so stable's catalog has no entry
 #          for it (a team session opened on stable shows the Agent icon and
 #          title; `?templateType=team` still works there).
+#   agent  offered as a launcher here only; `index.md` lists it with
+#          `launcherHidden: both`.
 #   cli-claude, cli-codex
 #          CLI session types (F-34), beta only. `kind: terminal` = the session
 #          is a terminal running the host CLI named by `cli`; no `<type>/`

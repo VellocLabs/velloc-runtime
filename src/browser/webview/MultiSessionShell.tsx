@@ -191,7 +191,7 @@ import {
   prefetchColdUi,
 } from './coldUi'
 import { useResolvedConnection, useTerminalsState } from './terminal/useTerminals'
-import { cliOfTemplateType, getTemplateTitle } from '../../prompting/templateCatalog'
+import { cliOfTemplateType, defaultNewSessionType, getTemplateTitle } from '../../prompting/templateCatalog'
 import { WorkspaceProjectFolderDialog } from './ThreadDialogs'
 
 const NO_CLIS: readonly string[] = []
@@ -536,6 +536,15 @@ export function MultiSessionShell({
     [openingSessionId],
   )
   const resolvedInitialSessionId = bootSession.sessionId
+  // A boot session minted here is a new session: the type it names, else the
+  // channel's new-session default.
+  const bootTemplateType = useMemo(
+    () =>
+      bootSession.minted
+        ? (createInitPayload(bootSession.sessionId).templateType ?? defaultNewSessionType())
+        : undefined,
+    [bootSession, createInitPayload],
+  )
   const [browserDefaultSelection, setBrowserDefaultSelection] =
     useState<BrowserLlmSelection | null>(null)
   const [sharedModelCatalog, setSharedModelCatalog] =
@@ -701,6 +710,7 @@ export function MultiSessionShell({
     applyRemoteRemoval,
   } = useSessionManager({
     openingSessionId: resolvedInitialSessionId,
+    openingTemplateType: bootTemplateType,
     onRequestDelete: handleRequestDelete,
     onRequestRename: handleRequestRename,
     onRequestFork: handleRequestFork,

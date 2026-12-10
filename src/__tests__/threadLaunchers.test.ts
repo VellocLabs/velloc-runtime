@@ -9,6 +9,7 @@ import {
   type ThreadLauncher,
 } from '../browser/webview/threadLaunchers'
 import { __setTemplateChannelForTest } from '../prompting/templateRegistry'
+import { defaultNewSessionType } from '../prompting/templateCatalog'
 import { CLI_AGENT_IDS } from '../terminal/cliAgents'
 
 // The sidebar launcher icon + title are now SOURCED from each template's
@@ -49,13 +50,14 @@ describe('threadLaunchers — icon + title sourced from the template', () => {
     expect(launcherTitle(chat, misses)).toBe('Chat')
   })
 
-  it('filterLaunchers: the catalog\'s launcherHidden hides safe_code on every surface', () => {
+  it('filterLaunchers: the catalog\'s launcherHidden hides safe_code and agent on every surface', () => {
     // No location in the test realm ⇒ the stable channel ⇒ `index.md`, which
     // does not list `team` (still soaking — only `index-beta.md` does).
     const all = getThreadLaunchers()
     expect(all.some(l => l.type === 'team')).toBe(false)
     expect(all.find(l => l.type === 'safe_code')!.launcherHidden).toBe('both')
-    expect(all.filter(l => l.launcherHidden).map(l => l.type)).toEqual(['safe_code'])
+    // agent's launcher carries `type: undefined` (the runtime default).
+    expect(all.filter(l => l.launcherHidden).map(l => l.type)).toEqual([undefined, 'safe_code'])
 
     // Nothing unhides a hidden type: safe_code stays off both surfaces. (The
     // old "SafeCode (Experimental)" toggle that could unhide it is gone.)
@@ -66,7 +68,7 @@ describe('threadLaunchers — icon + title sourced from the template', () => {
     }
   })
 
-  it('the launcher list follows the channel: team is offered on beta only, nothing else moves', () => {
+  it('the launcher list follows the channel: team and agent are offered on beta only, nothing else moves', () => {
     const offered = (surface: 'sidebar' | 'projectMenu') =>
       filterLaunchers(getThreadLaunchers(), surface).map(l => l.type)
     __setTemplateChannelForTest('stable')
@@ -76,8 +78,18 @@ describe('threadLaunchers — icon + title sourced from the template', () => {
     for (const surface of ['sidebar', 'menu'] as const) {
       expect(stable[surface], surface).not.toContain('team')
       expect(beta[surface], surface).toContain('team')
-      expect(beta[surface].filter(t => t !== 'team'), surface).toEqual(stable[surface])
+      expect(stable[surface], surface).not.toContain(undefined)
+      expect(beta[surface], surface).toContain(undefined)
+      expect(beta[surface].filter(t => t !== 'team' && t !== undefined), surface).toEqual(stable[surface])
     }
+  })
+
+  it('a session that names no type is code on stable and agent on beta', () => {
+    __setTemplateChannelForTest('stable')
+    expect(defaultNewSessionType()).toBe('code')
+    __setTemplateChannelForTest('beta')
+    expect(defaultNewSessionType()).toBeUndefined()
+    __setTemplateChannelForTest(null)
   })
 
   it('the call sites need no channel argument: the page origin and ?channel= pick the catalog', () => {

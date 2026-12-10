@@ -53,6 +53,16 @@ export function cliOfTypeInAnyChannel(type: string | undefined): string | undefi
   return meta?.kind === 'terminal' ? meta.cli : undefined
 }
 
+/**
+ * The type a new session gets when nothing names one: `undefined` (the
+ * runtime's `agent` default) while the channel's catalog offers `agent` as a
+ * launcher, else `code`.
+ */
+export function defaultNewSessionType(): string | undefined {
+  const agent = activeLauncherByType().get('agent')
+  return agent && !agent.launcherHidden ? undefined : 'code'
+}
+
 /** The launcher metadata for one type in the current channel's catalog. */
 export function getLauncherMeta(type: string): LauncherMeta | undefined {
   return activeLauncherByType().get(type)
