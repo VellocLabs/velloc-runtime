@@ -37,8 +37,8 @@ const listeners = new Set<() => void>()
 const dirty = new Set<string>()
 /** Sessions whose runtime row may exist: seeded from it, or sent to it. */
 const runtimeIds = new Set<string>()
-/** What the cache holds, as last read or written here; null once another window wrote it. */
-let storedCopy: Map<string, SessionView> | null = null
+/** The cache's text as last read or written here, and its views: parsed again only when it differs. */
+let storedCopy: { raw: string | null; views: Map<string, SessionView> } | null = null
 let flushQueued = false
 let clock: () => number = Date.now
 
@@ -47,12 +47,33 @@ function hasParts(view: SessionView): boolean {
 }
 
 function readStorage(): Map<string, SessionView> {
+  let raw: string | null = null
   try {
-    const raw = globalThis.localStorage?.getItem(SESSION_VIEW_STORAGE_KEY)
-    return sanitizeSessionViews(raw == null ? null : JSON.parse(raw))
+    raw = globalThis.localStorage?.getItem(SESSION_VIEW_STORAGE_KEY) ?? null
   } catch {
     return new Map()
   }
+  if (!storedCopy || storedCopy.raw !== raw) {
+    let parsed: unknown = null
+    try {
+      parsed = raw == null ? null : JSON.parse(raw)
+    } catch {
+      parsed = null
+    }
+    storedCopy = { raw, views: sanitizeSessionViews(parsed) }
+  }
+  return new Map(storedCopy.views)
+}
+
+function writeStorage(next: Map<string, SessionView>): void {
+  const raw = JSON.stringify(Object.fromEntries(next))
+  try {
+    globalThis.localStorage?.setItem(SESSION_VIEW_STORAGE_KEY, raw)
+  } catch {
+    // Storage may be unavailable or full; memory and the runtime's copy still hold the views.
+    return
+  }
+  storedCopy = { raw, views: new Map(next) }
 }
 
 function retireOldKeys(): void {
@@ -67,7 +88,6 @@ function snapshot(): Map<string, SessionView> {
   if (views === null) {
     retireOldKeys()
     views = readStorage()
-    storedCopy = new Map(views)
   }
   return views
 }
@@ -170,7 +190,7 @@ export function flushSessionViews(): void {
   flushQueued = false
   if (dirty.size === 0) return
   const mine = snapshot()
-  const stored = new Map(storedCopy ?? readStorage())
+  const stored = readStorage()
   const changed = [...dirty]
   dirty.clear()
   for (const sessionId of changed) {
@@ -180,12 +200,7 @@ export function flushSessionViews(): void {
   }
   const capped = leastRecentlyUsed(stored, SESSION_VIEW_MAX)
   for (const sessionId of capped) stored.delete(sessionId)
-  try {
-    globalThis.localStorage?.setItem(SESSION_VIEW_STORAGE_KEY, JSON.stringify(Object.fromEntries(stored)))
-  } catch {
-    // Storage may be unavailable or full; the runtime's copy is still sent.
-  }
-  storedCopy = stored
+  writeStorage(stored)
   for (const sessionId of new Set([...changed, ...capped])) {
     const view = stored.get(sessionId)
     if (view) {
@@ -215,12 +230,7 @@ export function seedSessionViews(runtimeRows: ReadonlyMap<string, UiStateValue>)
     else if (cached) dirty.add(sessionId)
   }
   for (const sessionId of next.keys()) if (!runtimeRows.has(sessionId)) dirty.add(sessionId)
-  try {
-    globalThis.localStorage?.setItem(SESSION_VIEW_STORAGE_KEY, JSON.stringify(Object.fromEntries(next)))
-  } catch {
-    // Storage may be unavailable; the snapshot still holds the seeded views.
-  }
-  storedCopy = new Map(next)
+  writeStorage(next)
   publish(next)
   if (dirty.size > 0) queueFlush()
 }
@@ -229,7 +239,6 @@ function onStorage(event: StorageEvent): void {
   if (event.key !== null && event.key !== SESSION_VIEW_STORAGE_KEY) return
   // Another window's write: take it, keeping this window's changes not yet flushed.
   const next = readStorage()
-  storedCopy = new Map(next)
   const mine = snapshot()
   for (const sessionId of dirty) {
     const view = mine.get(sessionId)
