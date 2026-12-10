@@ -31,7 +31,8 @@ function through(bytes: Uint8Array, transform: CompressionStream | Decompression
   return drain(source.pipeThrough(transform as unknown as ReadableWritablePair<Uint8Array, Uint8Array>))
 }
 
-export function packPayload(payload: unknown): Promise<Uint8Array> {
+/** Never throws synchronously: a failure (an unserializable payload, no compressor) is a rejection. */
+export async function packPayload(payload: unknown): Promise<Uint8Array> {
   const json = JSON.stringify(payload ?? null)
   return through(new TextEncoder().encode(json), new CompressionStream('gzip'))
 }
