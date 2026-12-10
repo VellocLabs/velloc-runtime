@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook } from '@testing-library/react'
 import { useSessionManager } from '../browser/webview/useSessionManager'
+import { __setTemplateChannelForTest } from '../prompting/templateRegistry'
 
 // ---------------------------------------------------------------------------
 // Thread launchers ("New agent" / "New chat" / "New code") route to `openNewSession(templateType)`: never reuse
@@ -20,6 +21,10 @@ function flushMerge() {
     vi.advanceTimersByTime(20)
   })
 }
+
+// A session that names no type is agent on beta (stable makes it code).
+beforeEach(() => __setTemplateChannelForTest('beta'))
+afterEach(() => __setTemplateChannelForTest(null))
 
 describe('openNewSession — thread launcher reuse', () => {
   beforeEach(() => {
@@ -264,5 +269,47 @@ describe('deleting the boot session', () => {
     flushMerge()
 
     expect(result.current.sessions.map(s => s.sessionId)).toEqual([second])
+  })
+})
+
+describe('openNewSession on stable — a session that names no type is code', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    __setTemplateChannelForTest('stable')
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('creates code sessions and reuses an empty code boot session', () => {
+    const { result } = renderHook(() =>
+      useSessionManager({ openingSessionId: BOOT, openingTemplateType: 'code' }),
+    )
+    let second = ''
+    act(() => {
+      second = result.current.openNewSession()
+    })
+    flushMerge()
+    expect(result.current.sessions.find(s => s.sessionId === second)?.templateType).toBe('code')
+
+    let third = ''
+    act(() => {
+      third = result.current.openNewSession()
+    })
+    flushMerge()
+    expect(third, 'the empty code boot session is reused').toBe(BOOT)
+  })
+
+  it('the replacement after deleting the last session is code', () => {
+    const { result } = renderHook(() =>
+      useSessionManager({ openingSessionId: BOOT, openingTemplateType: 'code' }),
+    )
+    act(() => {
+      result.current.deleteSession(BOOT)
+    })
+    flushMerge()
+    const fallback = result.current.activeSessionId
+    expect(fallback).not.toBe(BOOT)
+    expect(result.current.sessions.find(s => s.sessionId === fallback)?.templateType).toBe('code')
   })
 })

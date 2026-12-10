@@ -107,6 +107,13 @@ suffix **replaces** its plain counterpart on the beta channel:
 | `index-beta.md` | `index.md` | The **whole** launcher catalog — order, entries, `launcherHidden`, everything. Not merged: a type it omits is not offered on beta. |
 | `<type>/template-beta.md` | `<type>/template.md` | That type's **whole** manifest — frontmatter and skeleton. A type with no beta manifest uses `template.md` on both channels; a type with ONLY a beta manifest does not exist on stable. |
 
+**A new session's type when nothing names one** (`defaultNewSessionType`,
+`src/prompting/templateCatalog.ts`): the runtime default `agent` while the
+channel's catalog offers `agent` as a launcher, else `code`. Stable lists
+`agent` with `launcherHidden: both`, so there the New button, a freshly minted
+boot session and the replacement after deleting the last session are `code`;
+beta offers `agent` and keeps it the default. Existing sessions keep their type.
+
 Holders (`includes/`, `shared_includes/`) and `welcome*.md` have no beta
 variant: a beta manifest names the same holder files, and adds its own
 `<type>_…` holder when its prose has to differ. To try a change on beta, put it

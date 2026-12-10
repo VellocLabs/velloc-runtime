@@ -226,6 +226,7 @@ import {
 } from './sideChat'
 import { createForkSendRegistry } from './forkSend'
 import {
+  bootSessionTemplateType,
   readStoredActiveSessionId,
   resolveBootSession,
   writeStoredActiveSessionId,
@@ -536,6 +537,15 @@ export function MultiSessionShell({
     [openingSessionId],
   )
   const resolvedInitialSessionId = bootSession.sessionId
+  const bootTemplateType = useMemo(
+    () =>
+      bootSessionTemplateType(
+        bootSession,
+        bootSession.sessionId,
+        createInitPayload(bootSession.sessionId).templateType,
+      ),
+    [bootSession, createInitPayload],
+  )
   const [browserDefaultSelection, setBrowserDefaultSelection] =
     useState<BrowserLlmSelection | null>(null)
   const [sharedModelCatalog, setSharedModelCatalog] =
@@ -701,6 +711,7 @@ export function MultiSessionShell({
     applyRemoteRemoval,
   } = useSessionManager({
     openingSessionId: resolvedInitialSessionId,
+    openingTemplateType: bootTemplateType,
     onRequestDelete: handleRequestDelete,
     onRequestRename: handleRequestRename,
     onRequestFork: handleRequestFork,
