@@ -134,17 +134,20 @@ describe('session view store', () => {
     expect(store.has('nexus.terminal.layout')).toBe(false)
   })
 
-  it('seeds from the runtime: its rows win, and a view only the cache holds is sent up', async () => {
+  it('seeds from the runtime: its rows win, a view only the cache holds goes, a change made here stays', async () => {
     store.set('nexus:sessionView', JSON.stringify({
       both: { usedAt: 1, scroll: { atBottom: true } },
-      local: { usedAt: 2, scroll: { atBottom: true } },
+      deleted: { usedAt: 2, scroll: { atBottom: true } },
     }))
     const m = await load()
     const puts = installRuntime(m)
+    m.views.updateSessionView('mine', 'focus', { target: 'composer' })
     m.views.seedSessionViews(new Map([['both', { usedAt: 3, scroll: { messageId: 'm', offsetPx: 0 } }]]))
     await settle()
     expect(m.views.getSessionView('both')?.scroll).toEqual({ messageId: 'm', offsetPx: 0 })
-    expect(puts.map(w => w.scope)).toEqual(['local'])
+    expect(m.views.getSessionView('deleted')).toBeUndefined()
+    expect(Object.keys(stored()).sort()).toEqual(['both', 'mine'])
+    expect(puts.map(w => w.scope)).toEqual(['mine'])
   })
 })
 
