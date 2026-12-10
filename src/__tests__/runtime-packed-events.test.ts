@@ -25,6 +25,8 @@ const flush = async (rounds = 20) => {
 }
 
 type End = FrameTransport & {
+  /** Corrupts outgoing blob chunks while > 0, one blob at a time. */
+  corruptBlobs: number
   sent: Frame[]
   peer: End | null
   frames: ListenerSet<[Frame]>
@@ -36,6 +38,7 @@ function loopback(): { client: End; server: End } {
     const end = {
       kind: 'websocket' as const,
       limits: { chunkBytes: 4096, windowChunks: 8 },
+      corruptBlobs: 0,
       sent: [] as Frame[],
       peer: null as End | null,
       frames: new ListenerSet<[Frame]>(),
@@ -50,7 +53,8 @@ function loopback(): { client: End; server: End } {
       },
       sendBlobChunk(header: BlobChunkHeader, bytes: Uint8Array) {
         const peer = end.peer
-        const copy = bytes.slice()
+        const copy = end.corruptBlobs > 0 ? new Uint8Array(bytes.byteLength).fill(7) : bytes.slice()
+        if (header.last && end.corruptBlobs > 0) end.corruptBlobs -= 1
         queueMicrotask(() => peer?.chunks.emit(header, copy))
       },
       onFrame: (l: (f: Frame) => void) => end.frames.add(l),
@@ -155,6 +159,56 @@ describe('packed events over a paired websocket', () => {
     expect(evts[0]?.payload).toBeNull()
     expect(evts[1]?.packed).toBeUndefined()
     expect(evts[1]?.payload).toEqual({ small: 1 })
+  })
+
+  it('recovers a packed event whose blob does not inflate, delivering each event once and in order', async () => {
+    const { broker, connection, serverEnd } = await pairedClient()
+    const received: unknown[] = []
+    connection.subscribe(TOPIC, event => {
+      if (event.form !== 'snapshot') received.push(event.payload)
+    })
+    await flush()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      serverEnd.corruptBlobs = 1
+      const large = bigPayload()
+      broker.publish(TOPIC, large, { type: 'worker.messages' })
+      broker.publish(TOPIC, { after: 1 })
+      await flush(120)
+      expect(warn).toHaveBeenCalled()
+      // Re-read from just before the lost seq: the broker replays it (packed again, intact).
+      expect(received).toEqual([large, { after: 1 }])
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('a pack that fails on the hub reaches the client as a loss it recovers from', async () => {
+    const { broker, connection } = await pairedClient()
+    const received: unknown[] = []
+    connection.subscribe(TOPIC, event => {
+      if (event.form !== 'snapshot') received.push(event.payload)
+    })
+    await flush()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const original = globalThis.CompressionStream
+    let failures = 1
+    vi.stubGlobal('CompressionStream', function (this: unknown, format: CompressionFormat) {
+      if (failures > 0) {
+        failures -= 1
+        throw new Error('compression unavailable')
+      }
+      return new original(format)
+    })
+    try {
+      const large = bigPayload()
+      broker.publish(TOPIC, large)
+      await flush(120)
+      expect(received).toEqual([large])
+    } finally {
+      vi.unstubAllGlobals()
+      warn.mockRestore()
+    }
   })
 
   it('sends small events inline', async () => {

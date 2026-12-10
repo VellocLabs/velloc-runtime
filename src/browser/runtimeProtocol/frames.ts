@@ -267,7 +267,7 @@ void frameKindsCoverUnion
  * unknown keys, so an older runtime can talk to a newer client.
  */
 export const FRAME_KEYS = {
-  hello: ['kind', 'v', 'client', 'auth', 'scopeCeiling', 'resume'],
+  hello: ['kind', 'v', 'client', 'auth', 'scopeCeiling', 'resume', 'features'],
   challenge: ['kind', 'nonce'],
   auth: ['kind', 'proof'],
   welcome: ['kind', 'v', 'connectionId', 'resumed', 'scope', 'server', 'bootstrap'],
@@ -275,7 +275,7 @@ export const FRAME_KEYS = {
   req: ['kind', 'id', 'route', 'payload'],
   res: ['kind', 'id', 'ok', 'result', 'error'],
   cancel: ['kind', 'id'],
-  evt: ['kind', 'topic', 'seq', 'type', 'payload', 'form', 'more'],
+  evt: ['kind', 'topic', 'seq', 'type', 'payload', 'form', 'more', 'packed'],
   ack: ['kind', 'id', 'upTo'],
 } as const satisfies Record<FrameKind, readonly string[]>
 

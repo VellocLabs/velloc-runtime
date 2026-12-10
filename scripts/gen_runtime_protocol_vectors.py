@@ -50,6 +50,16 @@ frames = [
     {"name": "hello-local-control-ceiling", "frame": {"kind": "hello", "v": 1,
         "client": {"clientId": "install-7f3a", "kind": "desktop-shell"},
         "auth": {"mode": "local"}, "scopeCeiling": "control"}},
+    # A client lists the optional wire behaviours it understands.
+    {"name": "hello-pair-browser-features", "frame": {"kind": "hello", "v": 1,
+        "client": {"clientId": "device-5b1e", "kind": "browser"},
+        "auth": {"mode": "pair", "pairId": "pair-3c"}, "features": ["packedEvents"]}},
+    # A packed event: payload null, the gzip JSON in the named blob; any form, deltas included.
+    {"name": "evt-packed-delta", "frame": {"kind": "evt", "topic": "session/s1/transcript", "seq": 120,
+        "type": "worker.messages", "payload": None, "form": "delta",
+        "packed": {"$blob": "b-77", "encoding": "gzip-json"}}},
+    {"name": "evt-packed-deltas", "frame": {"kind": "evt", "topic": "session/s1/stream", "seq": 121,
+        "payload": None, "form": "deltas", "packed": {"$blob": "b-78", "encoding": "gzip-json"}}},
     {"name": "hello-pair-mobile-resume", "frame": {"kind": "hello", "v": 1,
         "client": {"clientId": "device-91c0", "kind": "mobile", "displayName": "Pixel"},
         "auth": {"mode": "pair", "pairId": "pair-2a"},
@@ -109,6 +119,15 @@ frames = [
 # ones), missing required fields, malformed nested elements, every enumeration,
 # and the two legacy envelopes that share a MessagePort with this protocol today.
 rejected = [
+    {"name": "evt-packed-unknown-encoding", "value": {"kind": "evt", "topic": "sessions", "seq": 16,
+        "payload": None, "form": "delta", "packed": {"$blob": "b-1", "encoding": "zstd"}}},
+    {"name": "evt-packed-missing-blob", "value": {"kind": "evt", "topic": "sessions", "seq": 17,
+        "payload": None, "form": "delta", "packed": {"encoding": "gzip-json"}}},
+    {"name": "hello-features-not-a-list", "value": {"kind": "hello", "v": 1,
+        "client": {"clientId": "c", "kind": "browser"}, "auth": {"mode": "local"}, "features": "packedEvents"}},
+    {"name": "hello-unknown-feature", "value": {"kind": "hello", "v": 1,
+        "client": {"clientId": "c", "kind": "browser"}, "auth": {"mode": "local"},
+        "features": ["packedEvents", "teleport"]}},
     # `deltas` promises a list; a single payload under that form is not one.
     {"name": "evt-deltas-not-a-list", "value": {"kind": "evt", "topic": "sessions", "seq": 15,
         "payload": {"session": {"sessionId": "s1"}}, "form": "deltas"}},
@@ -187,6 +206,9 @@ tolerated = [
         "resumed": False, "scope": {"mode": "observe", "sessions": "all"},
         "server": {"runtimeVersion": "x", "capabilities": []}}},
     {"name": "bye-unknown-code", "reads": {"kind": "bye", "code": "shutting_down"}},
+    {"name": "hello-unknown-feature", "reads": {"kind": "hello", "v": 1,
+        "client": {"clientId": "c", "kind": "browser"}, "auth": {"mode": "local"},
+        "features": ["packedEvents"]}},
 ]
 for t in tolerated:
     t["value"] = _rejected_by_name[t["name"]]

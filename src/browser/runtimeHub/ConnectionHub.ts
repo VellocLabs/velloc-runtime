@@ -535,8 +535,8 @@ class ClientConnection implements TopicSubscriber {
   /**
    * The envelope goes out now, holding the event's place in the frame order;
    * the gzip blob follows in flow-controlled chunks, so frames of other topics
-   * are not queued behind it. A failed pack is logged; the client's blob
-   * deadline then re-subscribes the topic.
+   * are not queued behind it. A failed pack sends an empty blob, which the
+   * client fails to inflate at once and recovers from by re-subscribing.
    */
   private sendPacked(evt: EvtFrame): void {
     const id = this.hub.createId()
@@ -544,7 +544,10 @@ class ClientConnection implements TopicSubscriber {
     this.transport.send({ ...envelope, payload: null, packed: { $blob: id, encoding: 'gzip-json' } })
     packPayload(payload)
       .then(bytes => (this.state === 'closed' ? undefined : this.blobSends.send(id, bytes)))
-      .catch(error => this.hub.log(`[runtimeHub] packing an event for '${evt.topic}' failed: ${String(error)}`))
+      .catch(error => {
+        this.hub.log(`[runtimeHub] packing an event for '${evt.topic}' failed: ${String(error)}`)
+        if (this.state !== 'closed') this.blobSends.send(id, new Uint8Array(0)).catch(() => {})
+      })
   }
 
   bufferedBytes(): number {

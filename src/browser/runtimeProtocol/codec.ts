@@ -92,7 +92,9 @@ const REQUIRED: Record<FrameKind, (f: Dict) => boolean> = {
     isHelloAuth(f['auth']) &&
     (f['scopeCeiling'] === undefined || isScopeMode(f['scopeCeiling'])) &&
     (f['resume'] === undefined || isResumeRequest(f['resume'])) &&
-    (f['features'] === undefined || (Array.isArray(f['features']) && f['features'].every(isStr))),
+    (f['features'] === undefined ||
+      (Array.isArray(f['features']) &&
+        f['features'].every(feature => isStr(feature) && (CLIENT_FEATURES as readonly string[]).includes(feature)))),
   challenge: f => isStr(f['nonce']),
   auth: f => isStr(f['proof']),
   welcome: f =>
@@ -112,8 +114,8 @@ const REQUIRED: Record<FrameKind, (f: Dict) => boolean> = {
     isUint(f['seq']) &&
     (f['type'] === undefined || isStr(f['type'])) &&
     isEvtForm(f['form']) &&
-    // A batch says so in `form`, so its payload must actually be a list.
-    (f['form'] !== 'deltas' || Array.isArray(f['payload'])) &&
+    // A batch says so in `form`, so its payload must actually be a list (or packed in a blob).
+    (f['form'] !== 'deltas' || Array.isArray(f['payload']) || f['packed'] !== undefined) &&
     (f['more'] === undefined || f['more'] === true) &&
     (f['packed'] === undefined ||
       (isStr(dictAt(f, 'packed')?.['$blob']) && dictAt(f, 'packed')?.['encoding'] === 'gzip-json')),
