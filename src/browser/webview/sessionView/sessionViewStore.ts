@@ -199,23 +199,22 @@ export function flushSessionViews(): void {
 }
 
 /**
- * Boot: the runtime's rows (session id → value) are the views; a view only the cache holds goes
- * (its session may have been deleted elsewhere), and one this page changed before the load is kept
- * and sent up.
+ * Boot: per session, the more recently used of the runtime's row (session id → value) and the
+ * cached view wins; a cached view that wins, or that the runtime lacks, is sent up. A change this
+ * page made before the load always wins.
  */
 export function seedSessionViews(runtimeRows: ReadonlyMap<string, UiStateValue>): void {
   const mine = snapshot()
-  const next = new Map<string, SessionView>()
+  const next = new Map(mine)
   for (const [sessionId, value] of runtimeRows) {
     runtimeIds.add(sessionId)
+    if (dirty.has(sessionId)) continue
     const view = sanitizeSessionView(value)
-    if (view) next.set(sessionId, view)
+    const cached = mine.get(sessionId)
+    if (view && (!cached || view.usedAt >= cached.usedAt)) next.set(sessionId, view)
+    else if (cached) dirty.add(sessionId)
   }
-  for (const sessionId of dirty) {
-    const view = mine.get(sessionId)
-    if (view) next.set(sessionId, view)
-    else next.delete(sessionId)
-  }
+  for (const sessionId of next.keys()) if (!runtimeRows.has(sessionId)) dirty.add(sessionId)
   try {
     globalThis.localStorage?.setItem(SESSION_VIEW_STORAGE_KEY, JSON.stringify(Object.fromEntries(next)))
   } catch {

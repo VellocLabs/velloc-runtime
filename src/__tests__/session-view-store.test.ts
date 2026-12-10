@@ -134,20 +134,26 @@ describe('session view store', () => {
     expect(store.has('nexus.terminal.layout')).toBe(false)
   })
 
-  it('seeds from the runtime: its rows win, a view only the cache holds goes, a change made here stays', async () => {
+  it('seeds per session from the more recently used copy, sending up what the runtime lacks', async () => {
     store.set('nexus:sessionView', JSON.stringify({
-      both: { usedAt: 1, scroll: { atBottom: true } },
-      deleted: { usedAt: 2, scroll: { atBottom: true } },
+      older: { usedAt: 1, scroll: { atBottom: true } },
+      newer: { usedAt: 9, scroll: { atBottom: true } },
+      local: { usedAt: 2, scroll: { atBottom: true } },
     }))
     const m = await load()
     const puts = installRuntime(m)
+    now = 20
     m.views.updateSessionView('mine', 'focus', { target: 'composer' })
-    m.views.seedSessionViews(new Map([['both', { usedAt: 3, scroll: { messageId: 'm', offsetPx: 0 } }]]))
+    m.views.seedSessionViews(new Map([
+      ['older', { usedAt: 3, scroll: { messageId: 'm', offsetPx: 0 } }],
+      ['newer', { usedAt: 4, scroll: { messageId: 'm', offsetPx: 0 } }],
+      ['mine', { usedAt: 5, scroll: { messageId: 'm', offsetPx: 0 } }],
+    ]))
     await settle()
-    expect(m.views.getSessionView('both')?.scroll).toEqual({ messageId: 'm', offsetPx: 0 })
-    expect(m.views.getSessionView('deleted')).toBeUndefined()
-    expect(Object.keys(stored()).sort()).toEqual(['both', 'mine'])
-    expect(puts.map(w => w.scope)).toEqual(['mine'])
+    expect(m.views.getSessionView('older')?.scroll).toEqual({ messageId: 'm', offsetPx: 0 })
+    expect(m.views.getSessionView('newer')?.scroll).toEqual({ atBottom: true })
+    expect(m.views.getSessionView('mine')?.focus).toEqual({ target: 'composer' })
+    expect(puts.map(w => w.scope).sort()).toEqual(['local', 'mine', 'newer'])
   })
 })
 
