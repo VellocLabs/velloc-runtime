@@ -1,31 +1,28 @@
 // @vitest-environment happy-dom
 /**
- * The remembered terminal layout and the page's slots (F-31): sanitizing,
- * the per-session memory with its eviction, blank tabs that turn into
+ * The remembered terminal tabs and the page's slots (F-31): sanitizing, the
+ * per-session memory in the session's view, blank tabs that turn into
  * terminals in place, and the tab order.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   EMPTY_SLOTS,
-  TERMINAL_LAYOUT_MAX_SESSIONS,
-  TERMINAL_LAYOUT_MAX_SLOTS,
-  TERMINAL_LAYOUT_STORAGE_KEY,
-  forgetSessionTerminals,
-  loadTerminalLayout,
   markPlaceholderStarting,
   numberTabs,
   orderedKeys,
   placeholderStarted,
+  readSessionTerminals,
   rememberSessionTerminals,
   rememberTabNumbers,
   removePlaceholder,
   resetTerminalSlotsForTests,
   restorePlaceholders,
-  sanitizeTerminalLayout,
   sessionSlots,
   subscribeTerminalSlots,
 } from '@/browser/webview/terminal/terminalLayout'
+import { TERMINAL_MEMORY_MAX_SLOTS, sanitizeSessionTerminals } from '@/browser/webview/terminal/terminalMemory'
+import { getSessionView, resetSessionViewsForTests } from '@/browser/webview/sessionView/sessionViewStore'
 
 /** A Storage stand-in: the environment's localStorage lacks the methods the store calls. */
 function fakeStorage(): Storage {
@@ -48,71 +45,45 @@ function fakeStorage(): Storage {
 
 beforeEach(() => {
   vi.stubGlobal('localStorage', fakeStorage())
+  resetSessionViewsForTests(() => 10)
 })
 afterEach(() => {
   vi.unstubAllGlobals()
   resetTerminalSlotsForTests()
 })
 
-describe('sanitizeTerminalLayout', () => {
-  it('keeps well-formed sessions and drops the rest', () => {
-    const out = sanitizeTerminalLayout({
-      sessions: {
-        a: { slots: [{ shell: 'pwsh' }, { shell: null }, { shell: 'Bad Shell!' }, 'junk'], active: 1, at: 5 },
-        b: { slots: 'nope' },
-        c: { slots: [{ shell: 'cmd' }], active: 9 },
-      },
-    })
-    expect(out.sessions.a).toEqual({ slots: [{ shell: 'pwsh' }, { shell: null }, { shell: null }], active: 1, at: 5 })
-    expect(out.sessions.b).toBeUndefined()
+describe('sanitizeSessionTerminals', () => {
+  it('keeps well-formed slots and drops the rest', () => {
+    expect(sanitizeSessionTerminals({ slots: [{ shell: 'pwsh' }, { shell: null }, { shell: 'Bad Shell!' }, 'junk'], active: 1 }))
+      .toEqual({ slots: [{ shell: 'pwsh' }, { shell: null }, { shell: null }], active: 1 })
     // An active index out of range falls back to the last slot.
-    expect(out.sessions.c).toEqual({ slots: [{ shell: 'cmd' }], active: 0, at: 0 })
+    expect(sanitizeSessionTerminals({ slots: [{ shell: 'cmd' }], active: 9 })).toEqual({ slots: [{ shell: 'cmd' }], active: 0 })
   })
 
-  it('anything that is not a layout is empty', () => {
-    expect(sanitizeTerminalLayout(null)).toEqual({ sessions: {} })
-    expect(sanitizeTerminalLayout('x')).toEqual({ sessions: {} })
-    expect(sanitizeTerminalLayout({ sessions: [] })).toEqual({ sessions: {} })
+  it('anything that is not a memory is null', () => {
+    expect(sanitizeSessionTerminals(null)).toBeNull()
+    expect(sanitizeSessionTerminals({ slots: 'nope' })).toBeNull()
   })
 
   it('caps the slots per session', () => {
-    const slots = Array.from({ length: TERMINAL_LAYOUT_MAX_SLOTS + 4 }, () => ({ shell: 'pwsh' }))
-    expect(sanitizeTerminalLayout({ sessions: { a: { slots } } }).sessions.a?.slots).toHaveLength(TERMINAL_LAYOUT_MAX_SLOTS)
+    const slots = Array.from({ length: TERMINAL_MEMORY_MAX_SLOTS + 4 }, () => ({ shell: 'pwsh' }))
+    expect(sanitizeSessionTerminals({ slots })?.slots).toHaveLength(TERMINAL_MEMORY_MAX_SLOTS)
   })
 })
 
 describe('the per-session memory', () => {
-  it('remembers, reads back, and forgets', () => {
-    rememberSessionTerminals('s1', [{ shell: 'pwsh' }, { shell: 'cmd' }], 1, 10)
-    expect(loadTerminalLayout().sessions.s1).toEqual({ slots: [{ shell: 'pwsh' }, { shell: 'cmd' }], active: 1, at: 10 })
-    expect(JSON.parse(localStorage.getItem(TERMINAL_LAYOUT_STORAGE_KEY) ?? '{}').sessions.s1.slots).toHaveLength(2)
-    forgetSessionTerminals('s1')
-    expect(loadTerminalLayout().sessions.s1).toBeUndefined()
+  it("remembers in the session's view and reads back", () => {
+    rememberSessionTerminals('s1', [{ shell: 'pwsh' }, { shell: 'cmd' }], 1)
+    expect(readSessionTerminals('s1')).toEqual({ slots: [{ shell: 'pwsh' }, { shell: 'cmd' }], active: 1 })
+    expect(getSessionView('s1')?.terminal).toEqual({ slots: [{ shell: 'pwsh' }, { shell: 'cmd' }], active: 1 })
+    expect(readSessionTerminals('s2')).toBeUndefined()
   })
 
-  it('an unchanged write leaves the stored entry alone', () => {
-    rememberSessionTerminals('s1', [{ shell: 'pwsh' }], 0, 10)
-    rememberSessionTerminals('s1', [{ shell: 'pwsh' }], 0, 20)
-    expect(loadTerminalLayout().sessions.s1?.at).toBe(10)
-    rememberSessionTerminals('s1', [{ shell: 'pwsh' }], 0, 30)
-  })
-
-  it('evicts the least recently touched sessions past the cap', () => {
-    for (let i = 0; i < TERMINAL_LAYOUT_MAX_SESSIONS + 3; i++) {
-      rememberSessionTerminals(`s${i}`, [{ shell: 'pwsh' }], 0, i)
-    }
-    const ids = Object.keys(loadTerminalLayout().sessions)
-    expect(ids).toHaveLength(TERMINAL_LAYOUT_MAX_SESSIONS)
-    expect(ids).not.toContain('s0')
-    expect(ids).not.toContain('s2')
-    expect(ids).toContain(`s${TERMINAL_LAYOUT_MAX_SESSIONS + 2}`)
-  })
-
-  it('a corrupt store reads as empty and is replaced on the next write', () => {
-    localStorage.setItem(TERMINAL_LAYOUT_STORAGE_KEY, '{not json')
-    expect(loadTerminalLayout()).toEqual({ sessions: {} })
-    rememberSessionTerminals('s1', [{ shell: null }], 0, 1)
-    expect(loadTerminalLayout().sessions.s1?.slots).toEqual([{ shell: null }])
+  it('an unchanged write leaves the view alone', () => {
+    rememberSessionTerminals('s1', [{ shell: 'pwsh' }], 0)
+    const before = getSessionView('s1')
+    rememberSessionTerminals('s1', [{ shell: 'pwsh' }], 0)
+    expect(getSessionView('s1')).toBe(before)
   })
 })
 

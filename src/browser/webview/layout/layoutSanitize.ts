@@ -2,7 +2,8 @@
  * Security: validation for the persisted layout blob (F-9). `localStorage` is
  * never trusted: each field is checked on its own, a field that does not
  * sanitize is its default and the rest is kept; every tree is rebuilt node by
- * node; records past the cap are dropped least recently used first.
+ * node. Each session's pane record is checked here too, though it is stored in
+ * that session's view (`sessionView/`).
  */
 import { defaultFilesEditorPrefs, sanitizeFilesEditorPrefs, type FilesEditorPrefs } from './filesEditor'
 import { sanitizeFilesPane } from './filesPane'
@@ -29,16 +30,12 @@ import {
 } from './sessionCards'
 import { ASKED_MEMORY_CAP, modPaneOfKey } from './modsPane'
 
-/** Per-session records kept; the least recently used go first. */
-export const SESSION_RECORD_CAP = 100
-
 const WEIGHT_MIN = 0.05
 const WEIGHT_MAX = 50
 
 export interface NexusLayoutStorage {
   /** Pane weights relative to the chat's 2, remembered per kind across sessions. */
   paneWeightByKind: PaneWeightByKind
-  sessions: Record<string, SessionPaneRecord>
   sessionCards: SessionCardPrefs
   /** The mod panes the person asked for and has not closed by hand (`modsPane.ts` keys). */
   modPanesAsked: readonly string[]
@@ -54,7 +51,6 @@ export function defaultLayoutStorage(): NexusLayoutStorage {
   const tree = defaultFilesTreePrefs()
   return {
     paneWeightByKind: {},
-    sessions: {},
     sessionCards: defaultSessionCardPrefs(),
     modPanesAsked: [],
     filesTreeVisible: tree.visible,
@@ -178,39 +174,12 @@ export function sanitizeSessionPaneRecord(raw: unknown): SessionPaneRecord {
   return files ? { layout, maximized, closedSlots, files, usedAt } : { layout, maximized, closedSlots, usedAt }
 }
 
-/** The records, each sanitized, the least recently used dropped past the cap. */
-export function sanitizeSessionRecords(raw: unknown, cap = SESSION_RECORD_CAP): Record<string, SessionPaneRecord> {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
-  const entries: [string, SessionPaneRecord][] = []
-  for (const [id, record] of Object.entries(raw as Record<string, unknown>)) {
-    if (!id || typeof record !== 'object' || record === null) continue
-    entries.push([id, sanitizeSessionPaneRecord(record)])
-  }
-  return Object.fromEntries(trimSessionRecords(entries, cap))
-}
-
-/** Keep the `cap` most recently used entries, in their given order. */
-export function trimSessionRecords(
-  entries: readonly [string, SessionPaneRecord][],
-  cap = SESSION_RECORD_CAP,
-): [string, SessionPaneRecord][] {
-  if (entries.length <= cap) return [...entries]
-  const kept = new Set(
-    [...entries]
-      .sort((a, b) => b[1].usedAt - a[1].usedAt)
-      .slice(0, cap)
-      .map(([id]) => id),
-  )
-  return entries.filter(([id]) => kept.has(id))
-}
-
 /** Coerce an arbitrary parsed value into a valid blob, field by field. */
 export function sanitizeLayoutStorage(raw: unknown): NexusLayoutStorage {
   if (typeof raw !== 'object' || raw === null) return defaultLayoutStorage()
   const obj = raw as Record<string, unknown>
   return {
     paneWeightByKind: sanitizePaneWeightByKind(obj.paneWeightByKind),
-    sessions: sanitizeSessionRecords(obj.sessions),
     sessionCards: sanitizeSessionCardPrefs(obj.sessionCards),
     modPanesAsked: sanitizeModPanesAsked(obj.modPanesAsked),
     filesTreeVisible: obj.filesTreeVisible === true,

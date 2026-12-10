@@ -32,11 +32,11 @@ import { PANE_LABEL_KEY } from '../panes/paneKinds'
 import { MENU_ITEM_CLASS } from '../menuItemClass'
 import {
   EMPTY_SLOTS,
-  loadTerminalLayout,
   markPlaceholderStarting,
   numberTabs,
   orderedKeys,
   placeholderStarted,
+  readSessionTerminals,
   rememberSessionTerminals,
   rememberTabNumbers,
   removePlaceholder,
@@ -201,7 +201,7 @@ export function TerminalPane(props: TerminalPaneProps): ReactElement {
     if (entered.current.has(sessionId)) return
     entered.current.add(sessionId)
     if (rows.length > 0 || slots.placeholders.length > 0) return
-    const memory = loadTerminalLayout().sessions[sessionId]
+    const memory = readSessionTerminals(sessionId)
     if (memory && memory.slots.length > 0) {
       const ids = restorePlaceholders(
         sessionId,

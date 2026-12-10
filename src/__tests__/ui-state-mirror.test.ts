@@ -1,7 +1,7 @@
 /**
  * The desktop shell's UI state on the runtime (F-43): at boot the runtime's rows replace the
- * cached ones and what only the cache holds is sent up; afterwards each change goes to the runtime,
- * the layout one changed row at a time; a runtime that answers late leaves the cache standing, and
+ * cached ones and what only the cache holds is sent up, and the rows of retired stores are deleted;
+ * afterwards each change goes to the runtime, the session views one changed session at a time; a runtime that answers late leaves the cache standing, and
  * one that refuses gets nothing sent. Nothing is sent before the boot installs the sink.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -14,6 +14,7 @@ type Modules = {
   pane: typeof import('@/browser/webview/layout/paneLayout')
   sidebar: typeof import('@/browser/webview/sidebarCollapsedPref')
   pointer: typeof import('@/browser/webview/bootSessionPointer')
+  views: typeof import('@/browser/webview/sessionView/sessionViewStore')
 }
 
 let store: Map<string, string>
@@ -27,6 +28,7 @@ async function load(): Promise<Modules> {
     pane: await import('@/browser/webview/layout/paneLayout'),
     sidebar: await import('@/browser/webview/sidebarCollapsedPref'),
     pointer: await import('@/browser/webview/bootSessionPointer'),
+    views: await import('@/browser/webview/sessionView/sessionViewStore'),
   }
 }
 
@@ -74,12 +76,12 @@ describe('UI state seed and mirror', () => {
     const record = m.pane.defaultSessionPaneRecord()
     store.set('shift-active-session', 's-cache')
     store.set('shift-sidebar-collapsed', '1')
-    store.set('nexus.layout', JSON.stringify({ ...m.sanitize.defaultLayoutStorage(), sessions: { s2: record } }))
+    store.set('nexus:sessionView', JSON.stringify({ s2: { usedAt: 2, layout: record } }))
     const rt = runtime([
       { scope: '', key: 'activeSession', value: 's-runtime' },
       { scope: '', key: 'sidebarWidth', value: '300' },
       { scope: '', key: 'layout', value: { filesTreeWidth: 333 } },
-      { scope: 's1', key: 'layout', value: record as never },
+      { scope: 's1', key: 'view', value: { usedAt: 1, layout: record } as never },
     ])
 
     expect(await m.seed.seedUiStateFromRuntime(rt.connection)).toBe('seeded')
@@ -87,16 +89,33 @@ describe('UI state seed and mirror', () => {
 
     expect(store.get('shift-active-session')).toBe('s-runtime')
     expect(store.get('shift-sidebar-width')).toBe('300')
-    const blob = m.layout.loadLayoutStorage()
-    expect(Object.keys(blob.sessions).sort()).toEqual(['s1', 's2'])
-    expect(blob.filesTreeWidth).toBe(
+    expect([...m.views.getSessionViews().keys()].sort()).toEqual(['s1', 's2'])
+    expect(Object.keys(JSON.parse(store.get('nexus:sessionView') ?? '{}')).sort()).toEqual(['s1', 's2'])
+    expect(m.layout.loadLayoutStorage().filesTreeWidth).toBe(
       m.sanitize.sanitizeLayoutStorage({ ...m.sanitize.defaultLayoutStorage(), filesTreeWidth: 333 }).filesTreeWidth,
     )
     const sent = rt.puts.map(w => `${w.scope}/${w.key}`).sort()
-    expect(sent).toEqual(['/sidebarCollapsed', 's2/layout'])
+    expect(sent).toEqual(['/sidebarCollapsed', 's2/view'])
   })
 
-  it('after boot sends each change, the layout one changed row at a time', async () => {
+  it("deletes the rows of the stores the session views replaced", async () => {
+    const m = await load()
+    const rt = runtime([
+      { scope: '', key: 'conversationScroll', value: '{}' },
+      { scope: 's1', key: 'layout', value: m.pane.defaultSessionPaneRecord() as never },
+    ])
+    await m.seed.seedUiStateFromRuntime(rt.connection)
+    await settle()
+    expect(rt.request).toHaveBeenCalledWith('uiState.load', {
+      keys: expect.arrayContaining(['view', 'conversationScroll', 'layout']),
+    })
+    expect(rt.puts).toEqual(expect.arrayContaining([
+      { scope: '', key: 'conversationScroll', value: null },
+      { scope: 's1', key: 'layout', value: null },
+    ]))
+  })
+
+  it('after boot sends each change: items, the layout blob, and each changed session view', async () => {
     const m = await load()
     const rt = runtime([])
     await m.seed.seedUiStateFromRuntime(rt.connection)
@@ -112,18 +131,20 @@ describe('UI state seed and mirror', () => {
     ])
 
     rt.puts.length = 0
-    const record = m.pane.defaultSessionPaneRecord()
-    m.layout.updateLayoutStorage(prev => ({ ...prev, sessions: { a: record, b: record } }))
+    m.layout.updateLayoutStorage(prev => ({ ...prev, filesTreeVisible: true }))
     await settle()
-    expect(rt.puts.filter(w => w.scope !== '').map(w => w.scope).sort()).toEqual(['a', 'b'])
+    expect(rt.puts.map(w => `${w.scope}/${w.key}`)).toEqual(['/layout'])
 
     rt.puts.length = 0
-    m.layout.updateLayoutStorage(prev => ({ ...prev, sessions: { a: { ...record, usedAt: 42 } } }))
+    m.views.updateSessionView('a', 'scroll', { atBottom: true })
+    m.views.updateSessionView('b', 'scroll', { atBottom: true })
     await settle()
-    expect(rt.puts).toEqual([
-      { scope: 'a', key: 'layout', value: { ...record, usedAt: 42 } },
-      { scope: 'b', key: 'layout', value: null },
-    ])
+    expect(rt.puts.map(w => `${w.scope}/${w.key}`).sort()).toEqual(['a/view', 'b/view'])
+
+    rt.puts.length = 0
+    m.views.removeSessionViews(['b'])
+    await settle()
+    expect(rt.puts).toEqual([{ scope: 'b', key: 'view', value: null }])
   })
 
   it('a runtime that answers late leaves the cache standing', async () => {

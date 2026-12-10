@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderHook } from '@testing-library/react'
 import {
-  CONVERSATION_SCROLL_STORAGE_KEY,
   SCROLL_RESTORE_CONTENT_WAIT_MS,
   SCROLL_RESTORE_KEEP_MS,
   SCROLL_SAVE_DELAY_MS,
@@ -12,9 +11,7 @@ import {
   finishConversationRestore,
   finishSidebarRestore,
   isScrollRestorePending,
-  CONVERSATION_SCROLL_MAX_SESSIONS,
   anchorOffsetFor,
-  parseConversationScrolls,
   readConversationScroll,
   writeConversationScroll,
   parseSidebarScroll,
@@ -31,10 +28,24 @@ import { useConversationScrollMemory } from '../browser/webview/useConversationS
 import { keepScroll } from '../browser/webview/scrollKeeper'
 import { keepConversationRowAt } from '../browser/webview/conversationScrollRestore'
 import { beginReveal } from '../browser/webview/revealThreadMessage'
+import { parseConversationPosition } from '../browser/webview/sessionView/conversationPosition'
+import {
+  SESSION_VIEW_STORAGE_KEY,
+  getSessionView,
+  resetSessionViewsForTests,
+} from '../browser/webview/sessionView/sessionViewStore'
+
+/** Stores session views as a previous page left them. */
+function storeScrolls(scrolls: Record<string, unknown>): void {
+  const views = Object.fromEntries(Object.entries(scrolls).map(([id, scroll]) => [id, { usedAt: 1, scroll }]))
+  localStorage.setItem(SESSION_VIEW_STORAGE_KEY, JSON.stringify(views))
+  resetSessionViewsForTests()
+}
 
 beforeEach(() => {
   localStorage.clear()
   resetScrollRestoreForTesting()
+  resetSessionViewsForTests()
 })
 
 describe('saved positions', () => {
@@ -45,35 +56,25 @@ describe('saved positions', () => {
     expect(parseSidebarScroll(null)).toBeNull()
   })
 
-  it('reads each session row anchor or bottom, and leaves damaged entries out', () => {
-    const all = parseConversationScrolls(JSON.stringify({
-      a: { messageId: 'm', offsetPx: -12.4, rowHeightPx: 300, viewWidthPx: 800 },
-      b: { atBottom: true },
-      c: { messageId: 'm' },
-    }))
-    expect(all.get('a')).toEqual({ messageId: 'm', offsetPx: -12, rowHeightPx: 300, viewWidthPx: 800 })
-    expect(all.get('b')).toEqual({ atBottom: true })
-    expect(all.has('c')).toBe(false)
-    expect(parseConversationScrolls('{').size).toBe(0)
+  it('reads a row anchor or bottom, and nothing for a damaged one', () => {
+    expect(parseConversationPosition({ messageId: 'm', offsetPx: -12.4, rowHeightPx: 300, viewWidthPx: 800 }))
+      .toEqual({ messageId: 'm', offsetPx: -12, rowHeightPx: 300, viewWidthPx: 800 })
+    expect(parseConversationPosition({ atBottom: true })).toEqual({ atBottom: true })
+    expect(parseConversationPosition({ messageId: 'm' })).toBeNull()
+    expect(parseConversationPosition('x')).toBeNull()
   })
 
-  it('keeps one position per session, the newest last, at most the cap', () => {
+  it("keeps one position per session, in the session's view", () => {
     writeConversationScroll({ sessionId: 'a', atBottom: true })
     writeConversationScroll({ sessionId: 'b', messageId: 'm', offsetPx: -5 })
     writeConversationScroll({ sessionId: 'a', messageId: 'n', offsetPx: -9 })
     expect(readConversationScroll('a')).toEqual({ messageId: 'n', offsetPx: -9 })
     expect(readConversationScroll('b')).toEqual({ messageId: 'm', offsetPx: -5 })
-    for (let i = 0; i < CONVERSATION_SCROLL_MAX_SESSIONS; i++) {
-      writeConversationScroll({ sessionId: `s${i}`, atBottom: true })
-    }
-    expect(readConversationScroll('b')).toBeNull()
-    expect(readConversationScroll('a')).toBeNull()
-    expect(readConversationScroll(`s${CONVERSATION_SCROLL_MAX_SESSIONS - 1}`)).toEqual({ atBottom: true })
+    expect(getSessionView('a')?.scroll).toEqual({ messageId: 'n', offsetPx: -9 })
   })
 
-  it('are UI-state items, so the runtime keeps them for the next window', () => {
+  it('keeps the sidebar offset as a UI-state item, so the runtime keeps it for the next window', () => {
     expect(UI_STATE_ITEM_KEYS.sidebarScroll).toBe(SIDEBAR_SCROLL_STORAGE_KEY)
-    expect(UI_STATE_ITEM_KEYS.conversationScroll).toBe(CONVERSATION_SCROLL_STORAGE_KEY)
   })
 })
 
@@ -108,7 +109,7 @@ describe('restore bookkeeping', () => {
   it('waits for both saved positions and tells its subscribers as each lands', () => {
     localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, 's1')
     localStorage.setItem(SIDEBAR_SCROLL_STORAGE_KEY, '200')
-    localStorage.setItem(CONVERSATION_SCROLL_STORAGE_KEY, '{"s1":{"messageId":"m","offsetPx":-8}}')
+    storeScrolls({ s1: { messageId: 'm', offsetPx: -8 } })
     const heard = vi.fn()
     subscribeScrollRestore(heard)
     expect(isScrollRestorePending()).toBe(true)
@@ -128,10 +129,10 @@ describe('restore bookkeeping', () => {
 
   it('has nothing to wait for at the bottom, at the top, or for another session', () => {
     localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, 's2')
-    localStorage.setItem(CONVERSATION_SCROLL_STORAGE_KEY, '{"s1":{"messageId":"m","offsetPx":0}}')
+    storeScrolls({ s1: { messageId: 'm', offsetPx: 0 } })
     expect(isScrollRestorePending()).toBe(false)
     resetScrollRestoreForTesting()
-    localStorage.setItem(CONVERSATION_SCROLL_STORAGE_KEY, '{"s2":{"atBottom":true}}')
+    storeScrolls({ s2: { atBottom: true } })
     localStorage.setItem(SIDEBAR_SCROLL_STORAGE_KEY, '0')
     expect(isScrollRestorePending()).toBe(false)
   })

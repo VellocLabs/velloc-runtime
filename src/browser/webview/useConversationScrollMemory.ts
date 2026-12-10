@@ -32,6 +32,7 @@ type Phase = 'away' | 'restoring' | 'saving'
  * for `SCROLL_RESTORE_MAX_MS`, the position is saved as each scroll ends (`SCROLL_SAVE_DELAY_MS`
  * after a scroll that reports no end), on leaving the foreground and when the page is hidden or goes; so neither a snap to the bottom nor a half-loaded
  * position replaces the saved one. The boot's ready signal waits for the shown session's landing. (P-6)
+ * Returns whether this foreground stay's position has settled: landed, given up, or nothing to put back.
  */
 export function useConversationScrollMemory({
   sessionId,
@@ -45,8 +46,9 @@ export function useConversationScrollMemory({
   isForegroundSession: boolean
   threadRootRef: RefObject<HTMLDivElement | null>
   lockToBottomRef: { current: boolean }
-}): void {
+}): boolean {
   const [phase, setPhase] = useState<Phase>('away')
+  const [landed, setLanded] = useState(false)
   const messagesRef = useRef(messages)
   messagesRef.current = messages
   const keeperRef = useRef<ScrollKeeper | null>(null)
@@ -56,6 +58,7 @@ export function useConversationScrollMemory({
     if (!isForegroundSession) {
       keeperRef.current?.stop()
       setPhase('away')
+      setLanded(false)
       return
     }
     const restoring = conversationRestoreTarget(sessionId) !== null
@@ -89,7 +92,10 @@ export function useConversationScrollMemory({
       offsetFor: row =>
         anchorOffsetFor(target, findConversationViewport(root)?.clientWidth ?? 0, row.getBoundingClientRect().height),
       lockToBottomRef,
-      onLanded: () => finishConversationRestore(),
+      onLanded: () => {
+        setLanded(true)
+        finishConversationRestore()
+      },
       onEnd: reason => {
         keeperRef.current = null
         // Ended by time: the lock follows where the conversation stands, as after a scroll.
@@ -173,4 +179,6 @@ export function useConversationScrollMemory({
       document.removeEventListener('visibilitychange', onHidden)
     }
   }, [phase, sessionId, threadRootRef])
+
+  return phase === 'saving' || (phase === 'restoring' && landed)
 }

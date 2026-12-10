@@ -345,7 +345,8 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId }) =>
               }
               className="aui-composer-input max-h-32 min-h-10 w-full resize-none bg-transparent px-1.75 py-1 text-composer outline-none placeholder:text-muted-foreground/80 disabled:cursor-not-allowed"
               rows={1}
-              autoFocus
+              // Focused by the session's view restore (F-43), the composer by default.
+              data-view-focus="composer"
               aria-label={t('composer.inputAria')}
             />
             {/* The mods' virtual text (F-25), drawn over the box after the

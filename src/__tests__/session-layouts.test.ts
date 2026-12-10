@@ -1,11 +1,10 @@
 /**
- * The per-session record store (F-9): seeded once from the blob, written
- * through on every change, stamped on switch, trimmed least recently used
- * past the cap, and emptied of deleted sessions.
+ * The per-session record store (F-9): each record is the `layout` part of its session's view,
+ * written through on every change, the session stamped as used on switch, and gone with a deleted
+ * session's view; the per-kind weights stay in the layout blob.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { SESSION_RECORD_CAP } from '@/browser/webview/layout/layoutSanitize'
 import { flushLayoutStorage, LAYOUT_STORAGE_KEY } from '@/browser/webview/layout/layoutStorage'
 import { sideRegionMetrics } from '@/browser/webview/layout/paneGeometry'
 import {
@@ -17,6 +16,12 @@ import {
 } from '@/browser/webview/layout/paneLayout'
 import { rootPaneWeightsByKind } from '@/browser/webview/layout/paneResize'
 import { createSessionLayoutsStore } from '@/browser/webview/layout/sessionLayouts'
+import {
+  flushSessionViews,
+  getSessionView,
+  resetSessionViewsForTests,
+  SESSION_VIEW_STORAGE_KEY,
+} from '@/browser/webview/sessionView/sessionViewStore'
 
 describe('createSessionLayoutsStore', () => {
   let store: Map<string, string>
@@ -31,17 +36,20 @@ describe('createSessionLayoutsStore', () => {
       removeItem: (k: string) => void store.delete(k),
       clear: () => store.clear(),
     }
+    resetSessionViewsForTests(() => now)
   })
 
   afterEach(() => {
     flushLayoutStorage()
+    flushSessionViews()
     delete (globalThis as { localStorage?: unknown }).localStorage
   })
 
-  const stored = () => JSON.parse(store.get(LAYOUT_STORAGE_KEY) ?? '{}') as { sessions: Record<string, { usedAt: number }> }
+  const storedViews = () => JSON.parse(store.get(SESSION_VIEW_STORAGE_KEY) ?? '{}') as Record<string, { layout?: unknown }>
 
-  it('seeds from the blob, serves defaults for unknown sessions, and writes through', () => {
-    store.set(LAYOUT_STORAGE_KEY, JSON.stringify({ sessions: { a: { ...openPane(defaultSessionPaneRecord(), 'diff', {}), usedAt: 3 } } }))
+  it("seeds from the session views, serves defaults for unknown sessions, and writes through", () => {
+    store.set(SESSION_VIEW_STORAGE_KEY, JSON.stringify({ a: { usedAt: 3, layout: { ...openPane(defaultSessionPaneRecord(), 'diff', {}), usedAt: 3 } } }))
+    resetSessionViewsForTests(() => now)
     const layouts = createSessionLayoutsStore(() => now)
     expect(panesIn(layouts.get('a').layout)).toEqual(['diff'])
     expect(layouts.get('b')).toEqual(defaultSessionPaneRecord())
@@ -52,11 +60,12 @@ describe('createSessionLayoutsStore', () => {
     layouts.put('b', openPane(defaultSessionPaneRecord(), 'tasks', {}))
     expect(notified).toBe(1)
     expect(layouts.get('b').usedAt).toBe(1000)
-    flushLayoutStorage()
-    expect(Object.keys(stored().sessions)).toEqual(['a', 'b'])
+    flushSessionViews()
+    expect(Object.keys(storedViews()).sort()).toEqual(['a', 'b'])
+    expect(store.get(LAYOUT_STORAGE_KEY) ?? '').not.toContain('sessions')
   })
 
-  it('an unchanged record writes nothing; touch stamps usedAt; remove forgets', () => {
+  it('an unchanged record writes nothing; touch marks the session used; remove forgets its view', () => {
     const layouts = createSessionLayoutsStore(() => now)
     const record = openPane(defaultSessionPaneRecord(), 'diff', {})
     layouts.put('a', record)
@@ -65,48 +74,30 @@ describe('createSessionLayoutsStore', () => {
     expect(layouts.getSnapshot()).toBe(before)
     now = 2000
     layouts.touch('a')
-    expect(layouts.get('a').usedAt).toBe(2000)
+    expect(getSessionView('a')?.usedAt).toBe(2000)
+    // A touch alone is no layout change: the snapshot the shell draws stays.
+    expect(layouts.getSnapshot()).toBe(before)
     layouts.touch('unknown')
-    expect(layouts.getSnapshot().records.has('unknown')).toBe(false)
+    expect(getSessionView('unknown')).toBeUndefined()
     layouts.remove(['a', 'zz'])
     expect(layouts.getSnapshot().records.size).toBe(0)
-    flushLayoutStorage()
-    expect(stored().sessions).toEqual({})
+    flushSessionViews()
+    expect(storedViews()).toEqual({})
   })
 
-  // Two windows share one storage: each writes only what it changed, so the
-  // other window's records survive.
-  it("two stores over one storage keep each other's records and weights", () => {
+  it("two stores in one page see each other's records and weights", () => {
     const a = createSessionLayoutsStore(() => now)
     const b = createSessionLayoutsStore(() => now)
     a.put('x', openPane(defaultSessionPaneRecord(), 'diff', {}))
-    flushLayoutStorage()
     b.put('y', openPane(defaultSessionPaneRecord(), 'tasks', {}))
-    flushLayoutStorage()
-    expect(Object.keys(stored().sessions).sort()).toEqual(['x', 'y'])
+    expect([...a.getSnapshot().records.keys()].sort()).toEqual(['x', 'y'])
     a.setWeight('diff', 2)
     flushLayoutStorage()
     b.setWeight('tasks', 1.5)
     flushLayoutStorage()
     expect(JSON.parse(store.get(LAYOUT_STORAGE_KEY)!).paneWeightByKind).toEqual({ diff: 2, tasks: 1.5 })
-    // A touch in one window keeps the other's record; a remove deletes only its keys.
-    a.touch('x')
-    flushLayoutStorage()
-    expect(Object.keys(stored().sessions).sort()).toEqual(['x', 'y'])
     b.remove(['y'])
-    flushLayoutStorage()
-    expect(Object.keys(stored().sessions)).toEqual(['x'])
-    // A write merges over the blob as stored, so the writer's snapshot then holds both.
-    expect([...b.getSnapshot().records.keys()]).toEqual(['x'])
-  })
-
-  it('keeps the most recently used records past the cap', () => {
-    const layouts = createSessionLayoutsStore(() => now++)
-    for (let i = 0; i < SESSION_RECORD_CAP + 3; i++) layouts.put(`s${i}`, openPane(defaultSessionPaneRecord(), 'tasks', {}))
-    const ids = [...layouts.getSnapshot().records.keys()]
-    expect(ids).toHaveLength(SESSION_RECORD_CAP)
-    expect(ids).not.toContain('s0')
-    expect(ids).toContain(`s${SESSION_RECORD_CAP + 2}`)
+    expect([...a.getSnapshot().records.keys()]).toEqual(['x'])
   })
 
   it('remembers a kind weight once, rounded', () => {
@@ -120,15 +111,15 @@ describe('createSessionLayoutsStore', () => {
   })
 
   // A separator run ends in the record's layout plus the root-row kinds'
-  // weights: every write of the run lands in one setItem, and the weight a
-  // kind was left at is what it opens at in another session.
-  it('a resize commit is one stored write, and the kind reopens at that weight', () => {
+  // weights: the run lands in one write of the session views and one of the
+  // blob, and the weight a kind was left at is what it opens at in another session.
+  it('a resize commit is one stored write per key, and the kind reopens at that weight', () => {
     const layouts = createSessionLayoutsStore(() => now)
-    const writes = { count: 0 }
+    const writes: string[] = []
     const raw = (globalThis as { localStorage: Storage }).localStorage
     const setItem = raw.setItem.bind(raw)
     raw.setItem = (k: string, v: string) => {
-      writes.count++
+      writes.push(k)
       setItem(k, v)
     }
     const resized: PaneLayout = {
@@ -138,14 +129,13 @@ describe('createSessionLayoutsStore', () => {
     for (const [kind, weight] of Object.entries(rootPaneWeightsByKind(resized))) {
       layouts.setWeight(kind as SidePaneKind, weight!)
     }
-    expect(writes.count).toBe(0)
+    expect(writes).toEqual([])
     flushLayoutStorage()
-    expect(writes.count).toBe(1)
-    const blob = JSON.parse(store.get(LAYOUT_STORAGE_KEY)!) as {
-      sessions: Record<string, { layout: PaneLayout }>
-      paneWeightByKind: Record<string, number>
-    }
-    expect(blob.sessions.a.layout.root.children[1].weight).toBe(2.6)
+    flushSessionViews()
+    expect(writes.sort()).toEqual([LAYOUT_STORAGE_KEY, SESSION_VIEW_STORAGE_KEY].sort())
+    const views = JSON.parse(store.get(SESSION_VIEW_STORAGE_KEY)!) as Record<string, { layout: { layout: PaneLayout } }>
+    const blob = JSON.parse(store.get(LAYOUT_STORAGE_KEY)!) as { paneWeightByKind: Record<string, number> }
+    expect(views.a.layout.layout.root.children[1].weight).toBe(2.6)
     expect(blob.paneWeightByKind.diff).toBeCloseTo((2.6 * 2) / 2.4, 4)
     // Another session opening Diff gets the same chat:pane share.
     const other = openPane(defaultSessionPaneRecord(), 'diff', layouts.getSnapshot().weights)

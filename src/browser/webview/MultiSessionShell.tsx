@@ -1,4 +1,5 @@
 import { latestRoutedVia } from './routeDisplay'
+import { scheduleSessionViewPrune } from './sessionView/sessionViewPrune'
 import { areE2eTestSurfacesEnabled } from '../bridge/e2eTestSurfaces'
 import {
   Suspense,
@@ -935,6 +936,9 @@ export function MultiSessionShell({
   useEffect(() => {
     writeStoredActiveSessionId(activeSessionId)
   }, [activeSessionId])
+
+  // The session views keep the most recently used; the rest go a while after start-up (F-43).
+  useEffect(() => scheduleSessionViewPrune(), [])
 
   useSessionChannelFeed({
     sessionChannel,

@@ -1,15 +1,12 @@
 /**
- * The in-memory per-session pane records (F-9), seeded from the layout blob
- * once at boot so a session switch reads nothing. A change writes only the
- * record or weight it touched into the blob as stored, so two windows sharing
- * the storage keep each other's records; another window's write refreshes the
- * snapshot through the `storage` event. Records past the cap go least recently
- * used first; a deleted session's record goes with it.
+ * The per-session pane records (F-9): each is the `layout` part of its session's view
+ * (`sessionView/`), so a session switch reads nothing from storage, another window's write arrives
+ * through that store, and a deleted session's record goes with its view. The per-kind pane weights
+ * stay in the layout blob, refreshed by the `storage` event.
  */
 import { useSyncExternalStore } from 'react'
 
 import { LAYOUT_STORAGE_KEY, loadLayoutStorage, updateLayoutStorage } from './layoutStorage'
-import { SESSION_RECORD_CAP, trimSessionRecords } from './layoutSanitize'
 import {
   defaultSessionPaneRecord,
   sessionPaneRecordEquals,
@@ -17,6 +14,14 @@ import {
   type SessionPaneRecord,
   type SidePaneKind,
 } from './paneLayout'
+import {
+  getSessionViews,
+  removeSessionViews,
+  subscribeSessionViews,
+  touchSessionView,
+  updateSessionView,
+} from '../sessionView/sessionViewStore'
+import type { SessionView } from '../sessionView/sessionViewRecord'
 
 export interface SessionLayoutsSnapshot {
   records: ReadonlyMap<string, SessionPaneRecord>
@@ -32,19 +37,22 @@ export interface SessionLayoutsStore {
   put(sessionId: string, record: SessionPaneRecord): void
   /** Stamp the session as just shown. */
   touch(sessionId: string): void
-  /** Forget deleted sessions. */
+  /** Forget deleted sessions: their whole view. */
   remove(sessionIds: Iterable<string>): void
   setWeight(kind: SidePaneKind, weight: number): void
   /** Stop following the storage; for tests and teardown. */
   dispose(): void
 }
 
+function recordsOf(views: ReadonlyMap<string, SessionView>): Map<string, SessionPaneRecord> {
+  const records = new Map<string, SessionPaneRecord>()
+  for (const [sessionId, view] of views) if (view.layout) records.set(sessionId, view.layout)
+  return records
+}
+
 export function createSessionLayoutsStore(now: () => number = Date.now): SessionLayoutsStore {
-  const seed = loadLayoutStorage()
-  let snapshot: SessionLayoutsSnapshot = {
-    records: new Map(Object.entries(seed.sessions)),
-    weights: seed.paneWeightByKind,
-  }
+  let views = getSessionViews()
+  let snapshot: SessionLayoutsSnapshot = { records: recordsOf(views), weights: loadLayoutStorage().paneWeightByKind }
   const listeners = new Set<() => void>()
 
   const publish = (next: SessionLayoutsSnapshot): void => {
@@ -52,23 +60,24 @@ export function createSessionLayoutsStore(now: () => number = Date.now): Session
     for (const listener of [...listeners]) listener()
   }
 
-  /** Merge one record into the blob as it is now; the cap trims the merged map. */
-  const writeRecord = (sessionId: string, record: SessionPaneRecord): void => {
-    const stored = updateLayoutStorage(prev => {
-      const entries: [string, SessionPaneRecord][] = Object.entries(prev.sessions).filter(
-        ([id]) => id !== sessionId,
-      )
-      entries.push([sessionId, record])
-      return { ...prev, sessions: Object.fromEntries(trimSessionRecords(entries, SESSION_RECORD_CAP)) }
-    })
-    publish({ ...snapshot, records: new Map(Object.entries(stored.sessions)) })
-  }
+  const unsubscribeViews = subscribeSessionViews(() => {
+    const next = getSessionViews()
+    if (next === views) return
+    views = next
+    const records = recordsOf(next)
+    const same =
+      records.size === snapshot.records.size &&
+      [...records].every(([id, record]) => {
+        const prev = snapshot.records.get(id)
+        return prev !== undefined && sessionPaneRecordEquals(prev, record)
+      })
+    if (!same) publish({ ...snapshot, records })
+  })
 
-  // Another window's write: take its blob as the snapshot.
+  // Another window's write of the weights.
   const onStorage = (event: StorageEvent): void => {
     if (event.key !== null && event.key !== LAYOUT_STORAGE_KEY) return
-    const blob = loadLayoutStorage()
-    publish({ records: new Map(Object.entries(blob.sessions)), weights: blob.paneWeightByKind })
+    publish({ ...snapshot, weights: loadLayoutStorage().paneWeightByKind })
   }
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('storage', onStorage)
@@ -87,25 +96,13 @@ export function createSessionLayoutsStore(now: () => number = Date.now): Session
       const prev = snapshot.records.get(sessionId)
       const stamped = { ...record, usedAt: now() }
       if (prev && sessionPaneRecordEquals({ ...prev, usedAt: stamped.usedAt }, stamped)) return
-      writeRecord(sessionId, stamped)
+      updateSessionView(sessionId, 'layout', stamped)
     },
     touch: sessionId => {
-      const prev = snapshot.records.get(sessionId)
-      if (!prev) return
-      writeRecord(sessionId, { ...prev, usedAt: now() })
+      touchSessionView(sessionId)
     },
     remove: sessionIds => {
-      const doomed = new Set(sessionIds)
-      if (doomed.size === 0) return
-      let changed = [...doomed].some(id => snapshot.records.has(id))
-      const stored = updateLayoutStorage(prev => {
-        if (![...doomed].some(id => id in prev.sessions)) return prev
-        changed = true
-        const sessions = { ...prev.sessions }
-        for (const id of doomed) delete sessions[id]
-        return { ...prev, sessions }
-      })
-      if (changed) publish({ ...snapshot, records: new Map(Object.entries(stored.sessions)) })
+      removeSessionViews(sessionIds)
     },
     setWeight: (kind, weight) => {
       if (!Number.isFinite(weight) || weight <= 0) return
@@ -119,6 +116,7 @@ export function createSessionLayoutsStore(now: () => number = Date.now): Session
       publish({ ...snapshot, weights: stored.paneWeightByKind })
     },
     dispose: () => {
+      unsubscribeViews()
       if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('storage', onStorage)
       }

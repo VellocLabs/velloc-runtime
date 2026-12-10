@@ -104,6 +104,7 @@ export function XtermHost(props: XtermHostProps): ReactElement {
       className="relative flex min-h-0 flex-1 flex-col"
       data-testid={`terminal-host-${props.terminalId}`}
       data-terminal-view={live ? 'live' : 'released'}
+      data-view-focus="terminal"
     >
       {live ? <XtermView {...props} autoFocus={autoFocus} /> : <div className="min-h-0 flex-1 bg-card" />}
     </div>
