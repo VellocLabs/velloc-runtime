@@ -1,7 +1,7 @@
 /**
  * The session views' clean-up (F-43): once per page, `SESSION_VIEW_PRUNE_DELAY_MS` after start-up
  * (off the boot's path), keep the `SESSION_VIEW_MAX` most recently used views and delete the rest
- * from the cache and the runtime. Writes keep to the cap from then on.
+ * from the cache and the runtime, with any runtime row the cache no longer holds.
  */
 import { pruneSessionViews, SESSION_VIEW_MAX } from './sessionViewStore'
 

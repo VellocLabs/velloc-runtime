@@ -76,7 +76,7 @@ export function sanitizeSessionView(value: unknown): SessionView | null {
   if (terminal) view.terminal = terminal
   const focus = sanitizeFocusMemory(entry.focus)
   if (focus) view.focus = focus
-  return view
+  return SESSION_VIEW_PARTS.some(part => view[part] !== undefined) ? view : null
 }
 
 /** The records of a stored map, each sanitized; damaged entries are left out. */

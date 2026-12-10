@@ -174,6 +174,8 @@ describe('useSessionViewRestore', () => {
     expect(getSessionView('s1')?.focus).toEqual({ target: 'transcript-search', caret: { start: 1, end: 4 } })
     search.setSelectionRange(5, 5)
     document.dispatchEvent(new Event('selectionchange'))
+    // The switch moves focus away before the session leaves: the caret read before is what is saved.
+    shown(document.createElement('button')).focus()
     view.rerender({ fg: false })
     expect(getSessionView('s1')?.focus).toEqual({ target: 'transcript-search', caret: { start: 5, end: 5 } })
   })
@@ -192,14 +194,21 @@ describe('useSessionViewRestore', () => {
     expect(document.activeElement).toBe(other)
   })
 
-  it('puts the focus back when the window is shown again with nothing focused', () => {
+  it('puts the focus back when the page is shown again with nothing focused', () => {
     const composer = shown(textarea('composer', 'hello'))
     updateSessionView('s1', 'focus', { target: 'composer', caret: { start: 2, end: 2 } })
     renderHook(() => useSessionViewRestore(props(true)))
     composer.blur()
     expect(document.activeElement).toBe(document.body)
-    window.dispatchEvent(new Event('focus'))
+    document.dispatchEvent(new Event('visibilitychange'))
     expect(document.activeElement).toBe(composer)
     expect(composer.selectionStart).toBe(2)
+  })
+
+  it('puts no focus back on a touch screen, where it would raise the keyboard', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(pointer: coarse)' }))
+    const composer = shown(textarea('composer', 'hello'))
+    renderHook(() => useSessionViewRestore(props(true)))
+    expect(document.activeElement).not.toBe(composer)
   })
 })

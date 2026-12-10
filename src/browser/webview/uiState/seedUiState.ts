@@ -19,7 +19,7 @@ import { installUiStateSink, noteUiStateWrite, uninstallUiStateSink, type UiStat
 
 export const UI_STATE_SEED_TIMEOUT_MS = 500
 
-/** A client row of a store the session views replaced; deleted when the load returns it. */
+/** A retired client row; deleted when the load returns it. */
 const RETIRED_CLIENT_KEY = 'conversationScroll'
 
 export type UiStateSeedOutcome = 'seeded' | 'timeout' | 'failed'
@@ -75,7 +75,7 @@ function applyRuntimeRows(entries: UiStateLoadResult['entries']): void {
     } else if (entry.key === SESSION_VIEW_UI_STATE_KEY) {
       sessionViews.set(entry.scope, entry.value)
     } else if (entry.key === LAYOUT_UI_STATE_KEY) {
-      // A session's pane record now lives in its view; the old row goes.
+      // A retired session row: a session's pane record is part of its `view`.
       noteUiStateWrite({ scope: entry.scope, key: entry.key, value: null })
     }
   }

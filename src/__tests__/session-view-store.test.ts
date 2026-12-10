@@ -1,8 +1,8 @@
 /**
  * Each session's view (F-43): one record per session holding its pane layout, conversation scroll,
  * terminal tabs and focus; written to the cache merged with other windows' writes and sent to the
- * runtime as that session's `view` row; the 50 most recently used kept once the prune has run,
- * two minutes after start-up, deleting the rest here and in the runtime.
+ * runtime as that session's `view` row; each write keeps the 50 most recently used, and two
+ * minutes after start-up the prune deletes the rest here and in the runtime.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { UiStateWrite } from '@/browser/uiState/uiStateProtocol'
@@ -92,8 +92,10 @@ describe('session view store', () => {
     now = 2000
     m.views.updateSessionView('a', 'focus', { target: 'composer', caret: { start: 1, end: 1 } })
     expect(m.views.getSessionView('a')?.usedAt).toBe(1000)
+    // A view with no part left is no view.
     m.views.updateSessionView('a', 'focus', undefined)
-    expect(m.views.getSessionView('a')).toEqual({ usedAt: 2000 })
+    expect(m.views.getSessionView('a')).toBeUndefined()
+    expect(m.record.sanitizeSessionView({ usedAt: 3, scroll: 'x' })).toBeNull()
   })
 
   it("merges its writes with another window's, session by session", async () => {
@@ -123,7 +125,7 @@ describe('session view store', () => {
     expect(puts.at(-1)).toEqual({ scope: 'a', key: 'view', value: null })
   })
 
-  it('removes the keys of the stores it replaced', async () => {
+  it('removes the retired keys', async () => {
     store.set('nexus:conversation:scroll', '{}')
     store.set('nexus.terminal.layout', '{}')
     const m = await load()
@@ -147,16 +149,14 @@ describe('session view store', () => {
 })
 
 describe('session view prune', () => {
-  it('keeps nothing from being dropped until it runs, two minutes after start-up', async () => {
+  it('runs two minutes after start-up and keeps the 50 most recently used', async () => {
     vi.useFakeTimers()
+    store.set('nexus:sessionView', JSON.stringify(Object.fromEntries(
+      Array.from({ length: 55 }, (_, i) => [`s${i}`, { usedAt: i, scroll: { atBottom: true } }]),
+    )))
     const m = await load()
     const puts = installRuntime(m)
-    for (let i = 0; i < 55; i++) {
-      now = i
-      m.views.updateSessionView(`s${i}`, 'scroll', { atBottom: true })
-    }
-    m.views.flushSessionViews()
-    expect(Object.keys(stored())).toHaveLength(55)
+    expect(m.views.getSessionViews().size).toBe(55)
 
     m.prune.scheduleSessionViewPrune()
     vi.advanceTimersByTime(m.prune.SESSION_VIEW_PRUNE_DELAY_MS - 1)
@@ -171,9 +171,8 @@ describe('session view prune', () => {
     expect(deleted).toEqual(['s0', 's1', 's2', 's3', 's4'])
   })
 
-  it('from then on every write keeps to the cap', async () => {
+  it('every write keeps to the cap', async () => {
     const m = await load()
-    m.views.pruneSessionViews()
     for (let i = 0; i < m.views.SESSION_VIEW_MAX + 3; i++) {
       now = i
       m.views.updateSessionView(`s${i}`, 'scroll', { atBottom: true })

@@ -1,13 +1,10 @@
 /**
- * Each session's view as this client left it (F-43): the one store every per-session part goes
- * through — pane layout and side panels, conversation scroll, terminal tabs, focus and caret.
- *
- * Contract: an in-memory snapshot, read synchronously (a session switch reads nothing from
- * storage); a change is written to the localStorage cache in a microtask, merged per session with
- * what other windows wrote, and sent to the runtime as that session's `view` row. `pagehide` and a
- * hidden page flush at once. Up to `SESSION_VIEW_MAX` sessions are kept, the least recently used
- * dropped first, from the first prune on (`sessionViewPrune.ts`); a dropped or deleted session's
- * runtime row is deleted with it.
+ * Contract: each session's view as this client left it (F-43) — pane layout and side panels,
+ * conversation scroll, terminal tabs, focus and caret — in one store. Reads are synchronous from
+ * memory; a change is written to the localStorage cache in a microtask, merged per session with
+ * what other windows wrote, and sent to the runtime as that session's `view` row; `pagehide` and a
+ * hidden page flush at once. Each write keeps the `SESSION_VIEW_MAX` most recently used sessions;
+ * a dropped or deleted session's runtime row is deleted with it.
  */
 import { useSyncExternalStore } from 'react'
 
@@ -17,6 +14,7 @@ import {
   leastRecentlyUsed,
   sanitizeSessionView,
   sanitizeSessionViews,
+  SESSION_VIEW_PARTS,
   type SessionView,
   type SessionViewPart,
   type SessionViewParts,
@@ -28,7 +26,7 @@ export const SESSION_VIEW_UI_STATE_KEY = 'view'
 /** Sessions whose view is kept. */
 export const SESSION_VIEW_MAX = 50
 
-/** Keys of the stores this one replaced; removed on the first read, their values are not carried. */
+/** Retired keys: removed on the first read, their values not carried. */
 const RETIRED_STORAGE_KEYS = ['nexus:conversation:scroll', 'nexus.terminal.layout']
 
 type Snapshot = ReadonlyMap<string, SessionView>
@@ -39,9 +37,14 @@ const listeners = new Set<() => void>()
 const dirty = new Set<string>()
 /** Sessions whose runtime row may exist: seeded from it, or sent to it. */
 const runtimeIds = new Set<string>()
+/** What the cache holds, as last read or written here; null once another window wrote it. */
+let storedCopy: Map<string, SessionView> | null = null
 let flushQueued = false
-let capOn = false
 let clock: () => number = Date.now
+
+function hasParts(view: SessionView): boolean {
+  return SESSION_VIEW_PARTS.some(part => view[part] !== undefined)
+}
 
 function readStorage(): Map<string, SessionView> {
   try {
@@ -64,6 +67,7 @@ function snapshot(): Map<string, SessionView> {
   if (views === null) {
     retireOldKeys()
     views = readStorage()
+    storedCopy = new Map(views)
   }
   return views
 }
@@ -124,7 +128,7 @@ export function updateSessionView<P extends SessionViewPart>(
   const next: SessionView = { ...(prev ?? {}), usedAt: clock() }
   if (value === undefined) delete next[part]
   else (next as SessionViewParts)[part] = value
-  commit(sessionId, next)
+  commit(sessionId, hasParts(next) ? next : undefined)
 }
 
 /** Mark a session as just shown; a session with no view stays without one. */
@@ -142,11 +146,10 @@ export function removeSessionViews(sessionIds: Iterable<string>): void {
 }
 
 /**
- * Keep the `keep` most recently used views and drop the rest, here and in the runtime; from now on
- * every write keeps to the cap. Returns the dropped session ids.
+ * Keep the `keep` most recently used views and drop the rest, here and in the runtime, with any
+ * runtime row the cache no longer holds. Returns the dropped session ids.
  */
 export function pruneSessionViews(keep = SESSION_VIEW_MAX): string[] {
-  capOn = true
   const current = snapshot()
   const dropped = leastRecentlyUsed(current, keep)
   // A runtime row whose session is no longer kept here (dropped by another window) goes too.
@@ -167,7 +170,7 @@ export function flushSessionViews(): void {
   flushQueued = false
   if (dirty.size === 0) return
   const mine = snapshot()
-  const stored = readStorage()
+  const stored = new Map(storedCopy ?? readStorage())
   const changed = [...dirty]
   dirty.clear()
   for (const sessionId of changed) {
@@ -175,13 +178,14 @@ export function flushSessionViews(): void {
     if (view) stored.set(sessionId, view)
     else stored.delete(sessionId)
   }
-  const capped = capOn ? leastRecentlyUsed(stored, SESSION_VIEW_MAX) : []
+  const capped = leastRecentlyUsed(stored, SESSION_VIEW_MAX)
   for (const sessionId of capped) stored.delete(sessionId)
   try {
     globalThis.localStorage?.setItem(SESSION_VIEW_STORAGE_KEY, JSON.stringify(Object.fromEntries(stored)))
   } catch {
     // Storage may be unavailable or full; the runtime's copy is still sent.
   }
+  storedCopy = stored
   for (const sessionId of new Set([...changed, ...capped])) {
     const view = stored.get(sessionId)
     if (view) {
@@ -211,6 +215,7 @@ export function seedSessionViews(runtimeRows: ReadonlyMap<string, UiStateValue>)
   } catch {
     // Storage may be unavailable; the snapshot still holds the seeded views.
   }
+  storedCopy = new Map(next)
   publish(next)
   if (dirty.size > 0) queueFlush()
 }
@@ -219,6 +224,7 @@ function onStorage(event: StorageEvent): void {
   if (event.key !== null && event.key !== SESSION_VIEW_STORAGE_KEY) return
   // Another window's write: take it, keeping this window's changes not yet flushed.
   const next = readStorage()
+  storedCopy = new Map(next)
   const mine = snapshot()
   for (const sessionId of dirty) {
     const view = mine.get(sessionId)
@@ -241,10 +247,10 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
 /** Test seam: forget everything, as in a fresh page, with an optional clock. */
 export function resetSessionViewsForTests(now: () => number = Date.now): void {
   views = null
+  storedCopy = null
   listeners.clear()
   dirty.clear()
   runtimeIds.clear()
   flushQueued = false
-  capOn = false
   clock = now
 }
