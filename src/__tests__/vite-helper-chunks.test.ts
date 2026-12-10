@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { HELPER_CHUNK_NAME, resolveHelperChunk, resolvePackageChunk } from '../../vite/helperChunks'
+import {
+  HELPER_CHUNK_NAME,
+  resolveHelperChunk,
+  resolvePackageChunk,
+  resolveThirdPartyChunk,
+} from '../../vite/helperChunks'
 
 describe('resolveHelperChunk', () => {
   it('pins the bundler helpers to one chunk', () => {
@@ -38,5 +43,28 @@ describe('resolvePackageChunk', () => {
 
   it('leaves app sources alone', () => {
     expect(resolvePackageChunk('/w/nexus_web/src/toolkit/run/toolPermissionGate.ts')).toBeUndefined()
+  })
+})
+
+describe('resolveThirdPartyChunk', () => {
+  const named = (id: string) => (id.includes('/node_modules/react/') ? 'vendor-react' : undefined)
+  const studioOnly = (id: string) => id.includes('/node_modules/studio-lib/')
+  const resolve = (id: string) => resolveThirdPartyChunk(id, named, studioOnly)
+
+  it('prefers a named group over the package chunk', () => {
+    expect(resolve('/w/node_modules/react/index.js')).toBe('vendor-react')
+    expect(resolve('/w/node_modules/clsx/dist/clsx.mjs')).toBe('vendor-clsx')
+  })
+
+  it('leaves a studio-only package to Rollup', () => {
+    expect(resolve('/w/node_modules/studio-lib/index.js')).toBeUndefined()
+  })
+
+  it('pins helpers even when only the studio reaches them', () => {
+    expect(resolveThirdPartyChunk('\0commonjsHelpers.js', named, () => true)).toBe(HELPER_CHUNK_NAME)
+  })
+
+  it('leaves app sources alone', () => {
+    expect(resolve('/w/nexus_web/src/main.tsx')).toBeUndefined()
   })
 })

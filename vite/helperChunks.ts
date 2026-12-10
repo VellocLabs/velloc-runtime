@@ -42,3 +42,21 @@ export function resolvePackageChunk(id: string): string | undefined {
   const name = parts[0]?.startsWith('@') ? `${parts[0].slice(1)}-${parts[1] ?? ''}` : parts[0]
   return name ? `vendor-${name}` : undefined
 }
+
+/**
+ * The page build's chunk rule: a bundler helper goes to `HELPER_CHUNK_NAME`;
+ * a third-party module goes to its named group (`namedGroup`) or else to
+ * `vendor-<package>`, unless only the studio reaches it (F-1), when Rollup
+ * places it.
+ */
+export function resolveThirdPartyChunk(
+  id: string,
+  namedGroup: (id: string) => string | undefined,
+  reachedOnlyByStudio: (id: string) => boolean,
+): string | undefined {
+  const helper = resolveHelperChunk(id)
+  if (helper) return helper
+  const chunk = namedGroup(id) ?? resolvePackageChunk(id)
+  if (chunk && reachedOnlyByStudio(id)) return undefined
+  return chunk
+}

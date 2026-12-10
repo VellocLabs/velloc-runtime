@@ -20,7 +20,7 @@ import {
 } from './vite/domFreeWorkerEntriesPlugin'
 import { thirdPartyNotices } from './vite/thirdPartyNoticesPlugin'
 import { normalizeModuleId, studioReach, type ModuleGraph } from './vite/studioChunks'
-import { resolveHelperChunk, resolvePackageChunk } from './vite/helperChunks'
+import { resolveHelperChunk, resolvePackageChunk, resolveThirdPartyChunk } from './vite/helperChunks'
 import { asciiRegexLiteralsPlugin, BUNDLE_ESBUILD_OPTIONS } from './vite/bundleCharset'
 import { NEXUS_INTERFACE_VERSION } from './src/browser/bridge/protocol/interfaceVersion'
 import { BUILD_TIME_META_NAME, buildTimeFromCommit } from './src/branding/buildInfo'
@@ -134,11 +134,11 @@ function injectWarmSharedWorkerPlugin(): Plugin {
 }
 
 function resolveManualChunk(id: string, graph?: ModuleGraph): string | undefined {
-  const helper = resolveHelperChunk(id)
-  if (helper) return helper
-  const chunk = resolveVendorChunk(id)
-  if (chunk && graph && studio.reachedOnlyByStudio(id, graph)) return undefined
-  return chunk
+  return resolveThirdPartyChunk(
+    id,
+    resolveVendorChunk,
+    moduleId => graph !== undefined && studio.reachedOnlyByStudio(moduleId, graph),
+  )
 }
 
 function resolveVendorChunk(id: string): string | undefined {
@@ -199,7 +199,7 @@ function resolveVendorChunk(id: string): string | undefined {
     return 'vendor-zod'
   }
 
-  return resolvePackageChunk(id)
+  return undefined
 }
 
 // Build-time asset manifest — emits assets-manifest.json listing every
