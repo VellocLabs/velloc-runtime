@@ -211,7 +211,7 @@ export const UserMessage: FC = () => {
       data-inject-uuid={inject?.uuid}
     >
       <div
-        className="aui-user-message-content-wrapper group relative col-start-2 flex min-w-0 flex-col items-end"
+        className="aui-user-message-content-wrapper group relative col-start-2 flex min-w-0 flex-col items-end justify-self-end"
       >
         <ChapterMarkBadge messageId={messageId} className="absolute -left-5 top-2.5" />
         <UserMessageAttachments />
@@ -241,7 +241,7 @@ export const UserMessage: FC = () => {
           </button>
         )}
       </div>
-      <MessageActionRow align="end" className="aui-user-action-bar-wrapper aui-user-action-bar-root">
+      <MessageActionRow align="end" className="aui-user-action-bar-wrapper aui-user-action-bar-root col-start-2">
         <RowClock />
         {offersCutActions && <ForkFromPromptAction />}
         {offersCutActions && <RewindToPromptAction />}

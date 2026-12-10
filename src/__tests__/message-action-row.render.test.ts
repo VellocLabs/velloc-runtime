@@ -95,6 +95,11 @@ describe('message action line', () => {
     }))
     const row = line(container)
     expect(row.className).toContain('justify-end')
+    // Same grid column as the bubble, so its right edge lines up with the bubble's.
+    expect(row.className.split(/\s+/)).toContain('col-start-2')
+    // The bubble hugs its own width, so a wider line never pulls the inject × off its corner.
+    const wrapper = container.querySelector('.aui-user-message-content-wrapper')!
+    expect(wrapper.className.split(/\s+/)).toEqual(expect.arrayContaining(['col-start-2', 'justify-self-end']))
     expect(row.className).not.toContain('absolute')
     expect(row.firstElementChild?.className).toContain('aui-message-timestamp')
     expect(labels(container)).toEqual(['action.fork', 'action.rewind', 'action.edit', 'action.copy'])
