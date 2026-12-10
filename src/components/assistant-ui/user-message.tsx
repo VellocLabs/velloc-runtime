@@ -34,18 +34,18 @@ import {
   userMessagePlainText,
 } from './message-row-shared';
 
-// The web-default image part is a bare `<img src={dataUrl}>` with no loading
-// hints, so every pasted screenshot in the transcript decodes eagerly — a full
-// 4-bytes/px bitmap per image, viewport or not. Same element, same (absent)
-// styling, plus the two decode-memory attributes: `lazy` defers decode until
-// the image nears the viewport (and lets the browser drop decoded data for
-// scrolled-away history, compounding with the virtualized list's culling),
-// `async` keeps the decode off the paint-critical path. Zero visual change.
+// A sent image: lazy/async decode keeps off-screen screenshots from holding a
+// full bitmap each; capped at 400px tall and the column's width.
 const LazyUserImagePart: FC = () => (
-  <MessagePartPrimitive.Image loading="lazy" decoding="async" />
+  <MessagePartPrimitive.Image
+    loading="lazy"
+    decoding="async"
+    data-testid="user-message-image"
+    className="aui-user-message-image block h-auto max-h-[400px] w-auto max-w-full rounded-lg border border-border object-contain"
+  />
 );
-const USER_PART_COMPONENTS = { Image: LazyUserImagePart } as const;
-// A mod's `text` rewrite stands in for the text parts; an image still draws.
+// Images draw in their own block above the bubble; the bubble holds only text.
+const USER_PART_COMPONENTS = { Image: () => null } as const;
 const USER_NON_TEXT_PART_COMPONENTS = { Text: () => null, Image: LazyUserImagePart } as const;
 
 function userMessageHasNonTextParts(content: unknown): boolean {
@@ -165,10 +165,7 @@ export const UserMessage: FC = () => {
     <PartLineProvider line={line}>
       <UserMessageQuote />
       {rewrite ? (
-        <>
-          <CollapsibleUserMessageText text={rewrite.text} expanded={expanded} onExpandedChange={setExpanded} />
-          {hasNonTextParts ? <MessagePrimitive.Parts components={USER_NON_TEXT_PART_COMPONENTS} /> : null}
-        </>
+        <CollapsibleUserMessageText text={rewrite.text} expanded={expanded} onExpandedChange={setExpanded} />
       ) : collapsibleText ? (
         <CollapsibleUserMessageText text={collapsibleText} expanded={expanded} onExpandedChange={setExpanded} />
       ) : (
@@ -215,6 +212,11 @@ export const UserMessage: FC = () => {
       >
         <ChapterMarkBadge messageId={messageId} className="absolute -left-5 top-2.5" />
         <UserMessageAttachments />
+        {hasNonTextParts ? (
+          <div className="aui-user-message-images mb-1 flex max-w-full min-w-0 flex-col items-end gap-1">
+            <MessagePrimitive.Parts components={USER_NON_TEXT_PART_COMPONENTS} />
+          </div>
+        ) : null}
         {/* The bubble declares the line so the reveal lands ON it: a short
             message flashes as one box, with the arrow at its left edge. The
             long-message renderer stamps its visible text too, one level

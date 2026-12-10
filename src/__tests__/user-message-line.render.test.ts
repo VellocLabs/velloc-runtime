@@ -179,6 +179,17 @@ describe('user message rows declare their transcript line', () => {
     const { container } = render(h(Harness, { index: 3 }))
     expect(bubble(container)?.getAttribute('data-line-ordinal')).toBe('5')
   })
+
+  it('draws a sent image apart from the text bubble, capped in size', () => {
+    const { container } = render(h(Harness, { index: 3 }))
+    const el = bubble(container)!
+    expect(el.querySelector('img')).toBeNull()
+    expect(el.textContent).toContain('what is this')
+    const img = container.querySelector<HTMLImageElement>('[data-testid="user-message-image"]')
+    expect(img).not.toBeNull()
+    expect(img!.className).toContain('max-h-[400px]')
+    expect(img!.className).toContain('max-w-full')
+  })
 })
 
 // Same row routing, for the assistant row Show reasoning (off) strips to
