@@ -223,7 +223,7 @@ export const sharedMarkdownComponents = {
   th: ({ className, ...props }: React.ComponentPropsWithoutRef<"th">) => (
     <th
       className={cn(
-        "aui-md-th bg-muted px-2 py-1 text-left font-medium first:rounded-tl-lg last:rounded-tr-lg [[align=center]]:text-center [[align=right]]:text-right",
+        "aui-md-th bg-muted px-2 py-1 text-left font-semibold first:rounded-tl-lg last:rounded-tr-lg [[align=center]]:text-center [[align=right]]:text-right",
         className,
       )}
       {...props}
@@ -258,6 +258,9 @@ export const sharedMarkdownComponents = {
       className={cn("aui-md-sup [&>a]:text-caption [&>a]:no-underline", className)}
       {...props}
     />
+  ),
+  strong: ({ className, ...props }: React.ComponentPropsWithoutRef<"strong">) => (
+    <strong className={cn("aui-md-strong font-semibold", className)} {...props} />
   ),
   pre: ({ className, ...props }: React.ComponentPropsWithoutRef<"pre">) => (
     <pre className={cn(MARKDOWN_PRE_CLASS, className)} {...props} />
