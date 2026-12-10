@@ -200,6 +200,7 @@ export function renderShellSessionThread(
                 onSendInForkedSession={messageCallbacks.onSendInFork}
                 onContinueInCode={messageCallbacks.onContinueInCode}
                 onRewindToMessage={messageCallbacks.onRewind}
+                onEditFromMessage={messageCallbacks.onEdit}
                 onStartSideChat={inPane ? undefined : messageCallbacks.onStartSideChat}
                 onPendingQuestionsChange={handlePendingQuestionsChange}
                 onNewThread={openNewSession}

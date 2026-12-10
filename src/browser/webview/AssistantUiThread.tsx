@@ -272,6 +272,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   onSendInForkedSession,
   onContinueInCode,
   onRewindToMessage,
+  onEditFromMessage,
   onStartSideChat,
   sessions,
   activeSessionId,
@@ -340,6 +341,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       onSendInForkedSession={readOnly ? undefined : onSendInForkedSession}
       onContinueInCode={readOnly ? undefined : onContinueInCode}
       onRewindToMessage={readOnly ? undefined : onRewindToMessage}
+      onEditFromMessage={readOnly ? undefined : onEditFromMessage}
       onStartSideChat={readOnly ? undefined : onStartSideChat}
       sessions={sessions}
       activeSessionId={activeSessionId}
@@ -407,6 +409,7 @@ function InteractiveAssistantUiThread({
   onSendInForkedSession,
   onContinueInCode,
   onRewindToMessage,
+  onEditFromMessage,
   onStartSideChat,
   sessions,
   activeSessionId,
@@ -544,6 +547,7 @@ function InteractiveAssistantUiThread({
       resolveForkAfterResponse: readOnly || !onForkAfterMessage ? undefined : resolveForkAfterResponse,
       onForkAfterResponse: readOnly ? undefined : onForkAfterMessage,
       onRewindToMessage: readOnly || archived ? undefined : onRewindToMessage,
+      onEditFromMessage: readOnly || archived ? undefined : onEditFromMessage,
       onStartSideChat: readOnly ? undefined : onStartSideChat,
       onRetryProviderApiError: readOnly || archived ? undefined : handleRetryProviderApiError,
       onRequestContinueInCode:
@@ -557,6 +561,7 @@ function InteractiveAssistantUiThread({
       onForkAfterMessage,
       resolveForkAfterResponse,
       onRewindToMessage,
+      onEditFromMessage,
       handleRetryProviderApiError,
       onContinueInCode,
       handleRequestContinueInCode,

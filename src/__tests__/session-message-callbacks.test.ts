@@ -45,6 +45,18 @@ describe('createSessionMessageCallbackFactory', () => {
     expect(rewindSession).toHaveBeenCalledWith('session-b', 'uuid-2')
   })
 
+  it('an edit rewinds with the cut prompt moved to the draft; a plain rewind keeps it', () => {
+    const rewindSession = vi.fn()
+    const get = createSessionMessageCallbackFactory(() => {}, rewindSession)
+
+    get('session-a').onEdit('uuid-4')
+    get('session-a').onRewind('uuid-5')
+
+    expect(rewindSession).toHaveBeenNthCalledWith(1, 'session-a', 'uuid-4', true)
+    expect(rewindSession).toHaveBeenNthCalledWith(2, 'session-a', 'uuid-5')
+    expect(get('session-a').onEdit).toBe(get('session-a').onEdit)
+  })
+
   it('binds the sessionId for a fork-send and keeps it referentially stable', async () => {
     const sendInForkedSession = vi.fn(async () => true)
     const get = createSessionMessageCallbackFactory(

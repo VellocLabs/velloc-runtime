@@ -447,6 +447,8 @@ export const es: Messages = {
   'action.rewind': 'Retroceder hasta aquí',
   'action.rewindConfirm':
     '¿Retroceder hasta aquí? Se descartarán los mensajes posteriores.',
+  'action.askSideChat': 'Preguntar en un chat lateral',
+  'action.editConfirm': '¿Editar este mensaje? Vuelve al editor y se descartan los mensajes desde aquí.',
   'action.rewindConfirmAction': 'Retroceder',
   'action.refresh': 'Regenerar',
   'action.more': 'Más',

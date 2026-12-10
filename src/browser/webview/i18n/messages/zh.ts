@@ -444,6 +444,8 @@ export const zh: Messages = {
   'session.forkTitle': '{title}（分叉）',
   'action.rewind': '回退到这里',
   'action.rewindConfirm': '回退到这里？此后的消息将被丢弃。',
+  'action.askSideChat': '在支线对话中提问',
+  'action.editConfirm': '编辑这条消息？它会回到输入框，从这里开始的消息将被丢弃。',
   'action.rewindConfirmAction': '回退',
   'action.refresh': '重新生成',
   'action.more': '更多',

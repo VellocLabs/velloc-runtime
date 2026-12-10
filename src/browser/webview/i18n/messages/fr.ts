@@ -443,6 +443,8 @@ export const fr: Messages = {
   'action.rewind': 'Revenir à ce point',
   'action.rewindConfirm':
     'Revenir à ce point ? Les messages suivants seront supprimés.',
+  'action.askSideChat': 'Demander dans une discussion annexe',
+  'action.editConfirm': 'Modifier ce message ? Il revient dans la zone de saisie et les messages à partir d’ici sont supprimés.',
   'action.rewindConfirmAction': 'Revenir',
   'action.refresh': 'Regénérer',
   'action.more': 'Plus',

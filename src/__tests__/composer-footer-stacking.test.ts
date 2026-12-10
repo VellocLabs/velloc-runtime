@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { IN_FLOW_WITHOUT_HOVER } from '../components/assistant-ui/touch-reveal'
 
 // The composer footer (permission / plan / question cards, send, stop) is sticky over
 // the transcript, so a row's overlay scrolling beneath it must paint below it and leave
@@ -38,9 +37,7 @@ describe('composer footer stacking', () => {
 
   // Equal z with the footer later in the tree still puts the footer on top.
   const overlays: Array<[string, string, string]> = [
-    ['user action bar', 'user-message.tsx', 'aui-user-action-bar-wrapper'],
     ['user inject remove', 'user-message.tsx', 'absolute -top-2 -left-2'],
-    ['assistant action bar', 'reply-row.tsx', 'aui-assistant-message-footer absolute'],
   ]
   for (const [name, file, marker] of overlays) {
     it(`a row's ${name} never stacks above the footer`, () => {
@@ -48,8 +45,4 @@ describe('composer footer stacking', () => {
       if (z !== 'auto') expect(z).toBeLessThanOrEqual(footerZ as number)
     })
   }
-
-  it('an action bar placed in flow on a touch screen drops its overlay z-index', () => {
-    expect(IN_FLOW_WITHOUT_HOVER.split(' ')).toContain('[@media(hover:none)]:z-auto')
-  })
 })

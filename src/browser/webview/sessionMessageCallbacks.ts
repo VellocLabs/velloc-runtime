@@ -5,6 +5,8 @@ export type SessionMessageCallbacks = {
   onFork: (cutUuid: string) => void
   /** Rewind the session by truncating at a message (destructive in place). */
   onRewind: (cutUuid: string) => void
+  /** Rewind to just before a prompt, the prompt moved into the composer (Edit). */
+  onEdit: (cutUuid: string) => void
   /** Send a composer message into a forked copy (the composer's Ctrl/Cmd+Alt+Enter). */
   onSendInFork?: (cutUuid: string, message: AppendMessage) => Promise<boolean>
   /** Continue the conversation in a new Code session bound to `folder` (or the one the user picks). */
@@ -25,7 +27,7 @@ export type ContinueInCodeFolder = { path: string } | { pick: true }
  */
 export function createSessionMessageCallbackFactory(
   forkSession: (sessionId: string, cutUuid: string) => void,
-  rewindSession: (sessionId: string, cutUuid: string) => void,
+  rewindSession: (sessionId: string, cutUuid: string, moveCutMessageToDraft?: boolean) => void,
   sendInForkedSession?: (
     sessionId: string,
     cutUuid: string,
@@ -46,6 +48,7 @@ export function createSessionMessageCallbackFactory(
       entry = {
         onFork: (cutUuid: string) => forkSession(sessionId, cutUuid),
         onRewind: (cutUuid: string) => rewindSession(sessionId, cutUuid),
+        onEdit: (cutUuid: string) => rewindSession(sessionId, cutUuid, true),
         ...(sendInForkedSession
           ? {
               onSendInFork: (cutUuid: string, message: AppendMessage) =>

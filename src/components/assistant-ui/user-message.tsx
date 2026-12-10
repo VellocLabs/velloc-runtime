@@ -1,19 +1,17 @@
-import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
-import { RewindButton } from "@/components/assistant-ui/rewind-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PartLineProvider } from "@/components/assistant-ui/part-line-context";
 import { CollapsibleUserMessageText, getCollapsibleUserMessageText, userMessageTranscriptLine } from "@/components/assistant-ui/user-message-text";
 import { UserMessageAttachments } from "@/components/assistant-ui/attachment";
 import { cn } from "@/lib/utils";
-import { HIDDEN_WITHOUT_HOVER, IN_FLOW_WITHOUT_HOVER, SHOWN_WITHOUT_HOVER } from "./touch-reveal";
+import { SHOWN_WITHOUT_HOVER } from "./touch-reveal";
+import { EditPromptAction, ForkFromPromptAction, MessageActionRow, RewindToPromptAction } from "./message-action-row";
 import {
-  ActionBarPrimitive,
   MessagePartPrimitive,
   MessagePrimitive,
   useAssistantState,
   useThreadRuntime,
 } from "@assistant-ui/react";
-import { GitBranchIcon, XIcon } from "lucide-react";
+import { XIcon } from "lucide-react";
 import {
   type FC,
   useContext,
@@ -29,7 +27,6 @@ import { ModUserMessageSite, type ModUserMessageProps } from "./mod-render";
 import { restoreNextMessageIntoComposer } from "./next-message-strip";
 import { injectStateOfCustom, InjectMessagesContext, userMessageOffersCutActions } from "./inject-message-context";
 import { useT } from "@/browser/webview/i18n";
-import { useMessageActionsContext } from "@/components/assistant-ui/message-actions-context";
 import {
   MessageCopyButton,
   RowClock,
@@ -138,13 +135,6 @@ export const UserMessage: FC = () => {
   useEffect(() => {
     recordFirstMessageMounted("user");
   }, []);
-  // Hover-retention bridge — same rationale as AssistantMessage. The bar floats
-  // BELOW the bubble (top-full): the actions belong to the message you are
-  // pointing at, and an above-bubble bar reads as belonging to the PREVIOUS
-  // turn. It is absolutely positioned and only takes pointer events while this
-  // message is hovered, so it still can't steal clicks from the next message's
-  // code-block copy button when idle.
-  const [actionsOpen, setActionsOpen] = useState(false);
   // The props a mod's `UserMessage` site reads (F-25); asked for only
   // while some loaded hook selects the site.
   const [expanded, setExpanded] = useState(false);
@@ -214,7 +204,7 @@ export const UserMessage: FC = () => {
 
   return (
     <MessagePrimitive.Root
-      className="aui-user-message-root fade-in slide-in-from-bottom-1 mx-auto grid w-full max-w-(--thread-max-width) animate-in auto-rows-auto grid-cols-[minmax(72px,1fr)_minmax(0,auto)] content-start gap-y-2 px-2 py-2 text-prose duration-150 [&:where(>*)]:col-start-2"
+      className="aui-user-message-root fade-in slide-in-from-bottom-1 mx-auto grid w-full max-w-(--thread-max-width) animate-in auto-rows-auto group/row grid-cols-[minmax(72px,1fr)_minmax(0,auto)] content-start gap-y-0.5 px-2 pt-2 text-prose duration-150 [&:where(>*)]:col-start-2"
       data-role="user"
       data-testid={inject ? "inject-message" : undefined}
       data-inject-state={inject?.state}
@@ -222,8 +212,6 @@ export const UserMessage: FC = () => {
     >
       <div
         className="aui-user-message-content-wrapper group relative col-start-2 flex min-w-0 flex-col items-end"
-        onMouseEnter={() => setActionsOpen(true)}
-        onMouseLeave={() => setActionsOpen(false)}
       >
         <ChapterMarkBadge messageId={messageId} className="absolute -left-5 top-2.5" />
         <UserMessageAttachments />
@@ -252,89 +240,15 @@ export const UserMessage: FC = () => {
             <XIcon className="size-3" />
           </button>
         )}
-        {/* Hover bridge (user): transparent strip between the bubble and the action bar
-            below it. Interactive only while this message is hovered (`group-hover`), so
-            it never sits live over the next message's clicks. */}
-        <div
-          className={cn(
-            "aui-user-action-bar-bridge pointer-events-none group-hover:pointer-events-auto absolute top-full right-0 h-2.5 w-12 opacity-0",
-            HIDDEN_WITHOUT_HOVER,
-          )}
-          onMouseEnter={() => setActionsOpen(true)}
-          onMouseLeave={() => setActionsOpen(false)}
-        />
-        {/* Absolute (not in flow) so it never shifts the next message, anchored
-            just BELOW the bubble (top-full) — the bar reads as belonging to the
-            message it is attached to. `z-10` keeps it above the next message it
-            overhangs, and it stays `pointer-events-none` until this message is
-            hovered so it can't steal clicks from that message's own controls.
-            Visibility is driven by the hover bridge above (content OR bar
-            hovered); the CSS group-hover classes are kept as a no-JS
-            fallback. */}
-        <div
-          className={cn(
-            "aui-user-action-bar-wrapper absolute top-full right-0 z-10 flex opacity-0 transition-opacity pointer-events-none group-hover:pointer-events-auto group-hover:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100 peer-empty:hidden",
-            // Without hover: always shown, on its own line (F-24).
-            IN_FLOW_WITHOUT_HOVER,
-            SHOWN_WITHOUT_HOVER,
-            actionsOpen && "opacity-100 pointer-events-auto",
-          )}
-          onMouseEnter={() => setActionsOpen(true)}
-          onMouseLeave={() => setActionsOpen(false)}
-        >
-          <UserActionBar cutActions={offersCutActions} />
-        </div>
       </div>
+      <MessageActionRow align="end" className="aui-user-action-bar-wrapper aui-user-action-bar-root">
+        <RowClock />
+        {offersCutActions && <ForkFromPromptAction />}
+        {offersCutActions && <RewindToPromptAction />}
+        {offersCutActions && <EditPromptAction />}
+        <MessageCopyButton />
+      </MessageActionRow>
     </MessagePrimitive.Root>
   );
 };
 
-// "Fork from here" — a custom (non-primitive) action. Reads the message's id
-// (=== transcript uuid, set by the adapter) and calls the host's fork handler,
-// which copies the transcript prefix into a new session. Renders nothing when
-// no handler is wired (e.g. tests / storybook).
-// "Rewind to here" — restore the conversation to this point, discarding what
-// came after (confirmed in `RewindButton`). Implemented host-side as
-// fork-to-cut + switch + delete-original; here it just calls the handler.
-const RewindAction: FC = () => {
-  const { onRewindToMessage } = useMessageActionsContext();
-  const messageId = useAssistantState((s) => s.message.id);
-  if (!onRewindToMessage || !messageId) return null;
-  return <RewindButton onRewind={() => onRewindToMessage(messageId)} />;
-};
-
-const ForkAction: FC = () => {
-  const t = useT();
-  const { onForkFromMessage } = useMessageActionsContext();
-  const messageId = useAssistantState((s) => s.message.id);
-  if (!onForkFromMessage || !messageId) return null;
-  return (
-    <TooltipIconButton
-      tooltip={t('action.fork')}
-      onClick={() => onForkFromMessage(messageId)}
-    >
-      <GitBranchIcon />
-    </TooltipIconButton>
-  );
-};
-
-// NOT `hideWhenRunning`: these actions (copy / rewind / fork) act on a message
-// that is already committed to the transcript, so they stay usable while the
-// turn streams — hiding them meant hovering a user message during a run showed
-// nothing at all, and "fork this prompt into a new thread" is exactly what you
-// reach for while the current answer is still coming.
-// `cutActions` is false on a mid-turn inject row: Rewind / Fork would cut at an
-// id that is not a transcript entry there (see `userMessageOffersCutActions`).
-const UserActionBar: FC<{ cutActions?: boolean }> = ({ cutActions = true }) => {
-  const t = useT();
-  return (
-    <ActionBarPrimitive.Root
-      className="aui-user-action-bar-root flex items-center gap-1 text-muted-foreground/70 [&_button]:size-5 [&_button]:p-0.5 [&_svg]:size-3.5"
-    >
-      <MessageCopyButton />
-      {cutActions && <RewindAction />}
-      {cutActions && <ForkAction />}
-      <RowClock />
-    </ActionBarPrimitive.Root>
-  );
-};

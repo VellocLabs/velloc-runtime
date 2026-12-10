@@ -1,4 +1,4 @@
-import { useState, type FC } from "react";
+import { useState, type FC, type ReactNode } from "react";
 import { HistoryIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
@@ -18,22 +18,30 @@ import { useT } from "@/browser/webview/i18n";
  * message, so it asks first through an in-app modal: `window.confirm` is
  * suppressed in the webview guest and returns false without showing anything.
  */
-export const RewindButton: FC<{ onRewind: () => void }> = ({ onRewind }) => {
+export const RewindButton: FC<{
+  onRewind: () => void;
+  /** Overrides for an action built on rewind (Edit). */
+  icon?: ReactNode;
+  label?: string;
+  description?: string;
+  confirmLabel?: string;
+  testId?: string;
+}> = ({ onRewind, icon, label, description, confirmLabel, testId }) => {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
   return (
     <>
       <TooltipIconButton
-        tooltip={t("action.rewind")}
+        tooltip={label ?? t("action.rewind")}
         onClick={() => setConfirming(true)}
       >
-        <HistoryIcon />
+        {icon ?? <HistoryIcon />}
       </TooltipIconButton>
       <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{t("action.rewind")}</DialogTitle>
-            <DialogDescription>{t("action.rewindConfirm")}</DialogDescription>
+            <DialogTitle>{label ?? t("action.rewind")}</DialogTitle>
+            <DialogDescription>{description ?? t("action.rewindConfirm")}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button
@@ -46,13 +54,13 @@ export const RewindButton: FC<{ onRewind: () => void }> = ({ onRewind }) => {
             <Button
               variant="destructive"
               size="sm"
-              data-testid="confirm-rewind"
+              data-testid={testId ?? "confirm-rewind"}
               onClick={() => {
                 setConfirming(false);
                 onRewind();
               }}
             >
-              {t("action.rewindConfirmAction")}
+              {confirmLabel ?? t("action.rewindConfirmAction")}
             </Button>
           </DialogFooter>
         </DialogContent>

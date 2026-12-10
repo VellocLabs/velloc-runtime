@@ -24,6 +24,11 @@ export type MessageActionsContextValue = {
    */
   onRewindToMessage?: (cutUuid: string) => void
   /**
+   * Edit a prompt: rewind to just before it, the prompt (with its quoted passages) moved into the
+   * composer of the rewound copy.
+   */
+  onEditFromMessage?: (cutUuid: string) => void
+  /**
    * Open a side chat cut at the given message uuid, with the selected text
    * quoted in its composer (F-36). Absent in a side chat itself.
    */

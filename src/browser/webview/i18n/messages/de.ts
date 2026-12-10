@@ -446,6 +446,8 @@ export const de: Messages = {
   'action.rewind': 'Hierher zurückspulen',
   'action.rewindConfirm':
     'Hierher zurückspulen? Nachrichten danach werden verworfen.',
+  'action.askSideChat': 'In einem Nebenchat fragen',
+  'action.editConfirm': 'Diese Nachricht bearbeiten? Sie kommt zurück in die Eingabe, und die Nachrichten ab hier werden verworfen.',
   'action.rewindConfirmAction': 'Zurückspulen',
   'action.refresh': 'Neu generieren',
   'action.more': 'Mehr',

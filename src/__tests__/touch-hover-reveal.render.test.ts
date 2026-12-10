@@ -18,11 +18,7 @@ import {
 import { TRANSCRIPT_MESSAGE_COMPONENTS } from '../components/assistant-ui/thread'
 import { InjectMessagesContext } from '../components/assistant-ui/inject-message-context'
 import { CopyButton } from '../components/assistant-ui/file-content-view'
-import {
-  HIDDEN_WITHOUT_HOVER,
-  IN_FLOW_WITHOUT_HOVER,
-  SHOWN_WITHOUT_HOVER,
-} from '../components/assistant-ui/touch-reveal'
+import { SHOWN_WITHOUT_HOVER } from '../components/assistant-ui/touch-reveal'
 import { TooltipProvider } from '../components/ui/tooltip'
 
 vi.mock('../browser/webview/i18n', () => ({
@@ -73,18 +69,18 @@ function expectHas(el: Element | null, ...sets: string[]) {
 }
 
 describe('hover-only conversation controls on a touch screen', () => {
-  it("a user row's action bar (Copy, Rewind, Fork) is shown in flow; its hover bridge is dropped", () => {
+  it("a user row's action line is shown; it sits in the row's flow", () => {
     const { container } = render(h(Harness, { index: 0 }))
-    const bar = container.querySelector('.aui-user-action-bar-wrapper')
-    expectHas(bar, IN_FLOW_WITHOUT_HOVER, SHOWN_WITHOUT_HOVER, 'opacity-0 group-hover:opacity-100')
-    expectHas(container.querySelector('.aui-user-action-bar-bridge'), HIDDEN_WITHOUT_HOVER)
+    const line = container.querySelector('.aui-user-action-bar-wrapper')
+    expectHas(line, SHOWN_WITHOUT_HOVER, 'opacity-0 group-hover/row:opacity-100')
+    expect(classesOf(line)).not.toContain('absolute')
   })
 
-  it("an assistant row's action bar is shown in flow; its hover bridge is dropped", () => {
+  it("an assistant row's action line is shown; it sits in the row's flow", () => {
     const { container } = render(h(Harness, { index: 1 }))
-    const bar = container.querySelector('.aui-assistant-message-footer')
-    expectHas(bar, IN_FLOW_WITHOUT_HOVER, SHOWN_WITHOUT_HOVER, 'opacity-0 group-hover:opacity-100')
-    expectHas(container.querySelector('.aui-assistant-message-footer-bridge'), HIDDEN_WITHOUT_HOVER)
+    const line = container.querySelector('.aui-assistant-message-footer')
+    expectHas(line, SHOWN_WITHOUT_HOVER, 'opacity-0 group-hover/row:opacity-100')
+    expect(classesOf(line)).not.toContain('absolute')
   })
 
   it("a pending inject's remove button is shown", () => {

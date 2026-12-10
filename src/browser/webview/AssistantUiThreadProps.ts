@@ -167,6 +167,8 @@ export type AssistantUiThreadProps = {
   onContinueInCode?: (cutUuid: string, folder: ContinueInCodeFolder) => Promise<boolean>
   /** Rewind the conversation to a message uuid (restore + discard after). */
   onRewindToMessage?: (cutUuid: string) => void
+  /** Rewind to just before the prompt `cutUuid` and put the prompt in the composer. */
+  onEditFromMessage?: (cutUuid: string) => void
   /** Open a side chat cut at a message, quoting the selection (F-36). */
   onStartSideChat?: (cutUuid: string, selection: string) => void
   /**

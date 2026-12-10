@@ -216,7 +216,8 @@ export function createShellHandleRewindFromMessage(
   pendingRewindRef: RefObject<Map<string, string>>,
   sessionChannelRef: RefObject<SessionListChannel | null>,
 ) {
-  return (fromSessionId: string, cutUuid: string) => {
+  /** `moveCutMessageToDraft`: the copy ends before the cut prompt, which goes to its composer (Edit). */
+  return (fromSessionId: string, cutUuid: string, moveCutMessageToDraft?: boolean) => {
     const requestId = randomUuid()
     pendingRewindRef.current.set(requestId, fromSessionId)
     sessionChannelRef.current?.request('session.fork', {
@@ -224,6 +225,7 @@ export function createShellHandleRewindFromMessage(
       cutUuid,
       requestId,
       replacesSource: true,
+      ...(moveCutMessageToDraft ? { moveCutMessageToDraft: true } : {}),
     })
   }
 }

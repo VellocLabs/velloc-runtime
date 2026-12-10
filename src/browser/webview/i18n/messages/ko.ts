@@ -442,6 +442,8 @@ export const ko: Messages = {
   'session.forkTitle': '{title} (포크)',
   'action.rewind': '여기로 되감기',
   'action.rewindConfirm': '여기로 되감을까요? 이후의 메시지는 버려집니다.',
+  'action.askSideChat': '사이드 채팅에서 질문',
+  'action.editConfirm': '이 메시지를 편집할까요? 입력창으로 돌아가고 여기부터의 메시지는 버려집니다.',
   'action.rewindConfirmAction': '되감기',
   'action.refresh': '다시 생성',
   'action.more': '더 보기',

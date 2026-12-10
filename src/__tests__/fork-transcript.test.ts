@@ -193,6 +193,21 @@ describe('buildForkedTranscriptEntries', () => {
     expect(meta.previewText).toBe('reply one')
   })
 
+  it('an edit (rewind with the draft move) drops the prompt into the draft', () => {
+    const res = buildForkedTranscriptEntries(
+      source,
+      'u2',
+      'new',
+      1000,
+      undefined,
+      undefined,
+      { moveCutMessageToDraft: true, as: 'rewind' },
+    )
+    expect(res).not.toBeNull()
+    expect(forkedMessages(res!.entries).map(m => m.uuid)).toEqual(['u1', 'a1'])
+    expect(forkMeta(res!).composerDraft).toBe('second prompt')
+  })
+
   it('forks an empty session with the draft when cutting at the first prompt', () => {
     const res = buildForkedTranscriptEntries(
       source,

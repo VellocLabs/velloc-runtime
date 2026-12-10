@@ -471,6 +471,8 @@ export const en = {
   'action.rewind': 'Rewind to here',
   'action.rewindConfirm':
     'Rewind to here? Messages after this point will be discarded.',
+  'action.askSideChat': 'Ask in a side chat',
+  'action.editConfirm': 'Edit this message? It goes back into the composer, and the messages from it onward are discarded.',
   'action.rewindConfirmAction': 'Rewind',
   'action.refresh': 'Refresh',
   'action.more': 'More',
