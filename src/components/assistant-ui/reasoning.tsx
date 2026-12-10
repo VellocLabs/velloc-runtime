@@ -133,7 +133,7 @@ function ReasoningTrigger({
             data-slot="reasoning-trigger-shimmer"
             className="aui-reasoning-trigger-shimmer shimmer pointer-events-none absolute inset-0 motion-reduce:animate-none"
           >
-            Reasoning{durationText}
+            {t('reasoning.label')}{durationText}
           </span>
         ) : null}
       </span>
