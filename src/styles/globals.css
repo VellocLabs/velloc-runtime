@@ -1,9 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "tw-shimmer";
-/* Geist is imported from TS (src/glic/main.tsx), not a css `@import` here: the
- * Tailwind pipeline would not rebase its `url(./files/…)` paths. Pinned by
- * guest-fonts-selfhosted.test.ts. */
+/* No font `@import` here: the desktop UI font is the host's own list, applied
+ * to --font-geist-sans at boot (src/browser/boot/uiFonts.ts). The phone shell and
+ * the studio dev page import their fonts in TS. Pinned by
+ * src/__tests__/guest-fonts-system.test.ts. */
 
 /* Every import stays above every other statement, Tailwind at-rules included:
  * CSS honours `@import` only in the prologue, and `@source` ends it. See
@@ -51,10 +52,10 @@
   --text-caption--line-height: var(--nx-caption-leading);
   /* Sidebar rows and section labels: one px over body / caption (14/19 and
    * 12/16px at the default step). */
-  --text-sidebar-row: calc(var(--nx-body-size) + 1px);
+  --text-sidebar-row: calc(var(--nx-body-size) + 1px * var(--nx-type-scale, 1));
   --text-sidebar-row--line-height: var(--nx-body-leading);
-  --text-sidebar-label: calc(var(--nx-caption-size) + 1px);
-  --text-sidebar-label--line-height: calc(var(--nx-caption-leading) - 1px);
+  --text-sidebar-label: calc(var(--nx-caption-size) + 1px * var(--nx-type-scale, 1));
+  --text-sidebar-label--line-height: calc(var(--nx-caption-leading) - 1px * var(--nx-type-scale, 1));
   --text-code: var(--nx-code-size);
   --text-code--line-height: var(--nx-code-leading);
   --text-composer: max(var(--nx-entry-floor-size, 0px), var(--nx-prose-size));

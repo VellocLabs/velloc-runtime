@@ -1062,9 +1062,7 @@ function InteractiveAssistantUiThread({
   const showReasoning = useShowReasoning()
   const shownMessages = useMemo(
     () =>
-      withoutBlankReasoningParts(
-        showReasoning ? messages : withoutReasoningParts(messages),
-      ),
+      showReasoning ? withoutBlankReasoningParts(messages) : withoutReasoningParts(messages),
     [messages, showReasoning],
   )
   const runtimeMessages = useMemo(

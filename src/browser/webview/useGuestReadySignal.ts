@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { afterFrameDrawn } from './afterFrameDrawn'
 import { useConversationLayoutQuiet } from './conversationLayoutQuiet'
 import { loadingSkeletonState, subscribeLoadingSkeleton } from './loadingSkeletonPresence'
@@ -35,7 +35,9 @@ export function useGuestReadySignal({
   const guestReadyFiredRef = useRef(false)
   // The callback current when the drawn frame comes, and the wait to drop on unmount.
   const onReadyRef = useRef(onGuestFullyReady)
-  onReadyRef.current = onGuestFullyReady
+  useLayoutEffect(() => {
+    onReadyRef.current = onGuestFullyReady
+  })
   const cancelFrameWaitRef = useRef<(() => void) | null>(null)
   useEffect(() => () => cancelFrameWaitRef.current?.(), [])
   const [settleWaitOver, setSettleWaitOver] = useState(false)

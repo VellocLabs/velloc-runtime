@@ -60,7 +60,7 @@ export function resolveProviderApiErrorRetryAction(
     const message = transcriptMessages[i]
     if (!message || message.type !== 'user') continue
     const userMessage = message as UserRow
-    // Same visibility filter as findPreviousVisibleUserPrompt — the card's
+    // Same visibility filter as visibleUserPromptText — the card's
     // retryPrompt is derived from visible user prompts only, so a hidden
     // (meta/internal) message with matching text is not evidence the
     // prompt persisted.

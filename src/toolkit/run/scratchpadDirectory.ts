@@ -8,15 +8,12 @@
  * the call's file system before the tool runs; a failure is left for the tool to
  * report, as it would on any missing folder.
  */
+import { escapeRegExp } from '../../config/nexusModelConfig/patterns'
 import { fsForContext } from '../../utils/fs/runtimeFs'
 import type { ToolCallContext } from '../toolCallContext'
 import type { ToolContract } from '../toolContract'
 import type { AdmittedRun, DeferredMessageUpdate, StageStep } from './executeToolCall'
 import { runInputOf } from './toolResultShaping'
-
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
 
 /**
  * `dir` as a whole path: either separator, any case, not followed by more of

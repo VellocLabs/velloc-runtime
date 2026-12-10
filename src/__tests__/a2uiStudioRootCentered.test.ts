@@ -47,4 +47,16 @@ describe('the root of a studio app page is centred in the pane (F-1)', () => {
     expect(hits).toHaveLength(1)
     expect(hits[0]!.style.maxWidth).toBe('600px')
   })
+
+  it('selects a root the accessibility wrapper holds, not the wrapper', () => {
+    const pane = document.createElement('div')
+    pane.dataset.slot = 'a2ui-surface'
+    pane.innerHTML =
+      '<div data-generative-ui-root><div data-a2ui-accessibility>' +
+      '<div id="wrapped-root" style="max-width: 320px"></div></div></div>'
+    document.body.appendChild(pane)
+    const hits = Array.from(pane.querySelectorAll<HTMLElement>(centredSelector()))
+    expect(hits).toHaveLength(1)
+    expect(hits[0]!.id).toBe('wrapped-root')
+  })
 })

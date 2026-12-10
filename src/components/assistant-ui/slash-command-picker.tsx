@@ -471,7 +471,7 @@ const SlashCommandPickerSurface: FC<{
                 </span>
               ) : null}
               {(entry.item.kind === "skill" || entry.item.kind === "mod") && entry.item.source ? (
-                <span className="ml-2 text-xs text-muted-foreground">
+                <span data-slot="slash-popover-item-source" className="ml-2 text-xs text-muted-foreground">
                   {entry.item.source}
                 </span>
               ) : null}

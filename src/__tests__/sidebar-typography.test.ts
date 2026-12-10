@@ -6,11 +6,11 @@ const read = (rel: string) => readFileSync(join(__dirname, '..', rel), 'utf8')
 const css = read('styles/globals.css')
 
 describe('sidebar typography', () => {
-  it('defines row and label sizes one px over body and caption, on the text-size step', () => {
-    expect(css).toContain('--text-sidebar-row: calc(var(--nx-body-size) + 1px);')
+  it('defines row and label sizes one px over body and caption, with the offset inside the text-size scale', () => {
+    expect(css).toContain('--text-sidebar-row: calc(var(--nx-body-size) + 1px * var(--nx-type-scale, 1));')
     expect(css).toContain('--text-sidebar-row--line-height: var(--nx-body-leading);')
-    expect(css).toContain('--text-sidebar-label: calc(var(--nx-caption-size) + 1px);')
-    expect(css).toContain('--text-sidebar-label--line-height: calc(var(--nx-caption-leading) - 1px);')
+    expect(css).toContain('--text-sidebar-label: calc(var(--nx-caption-size) + 1px * var(--nx-type-scale, 1));')
+    expect(css).toContain('--text-sidebar-label--line-height: calc(var(--nx-caption-leading) - 1px * var(--nx-type-scale, 1));')
   })
 
   it('session, project and rename rows use the row size; project rows are medium weight', () => {

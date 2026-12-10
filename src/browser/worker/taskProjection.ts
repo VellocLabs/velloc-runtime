@@ -177,9 +177,12 @@ export function projectSubAgentTranscript(
 export const TRANSCRIPT_CALL_TEXT_CAP = 2000
 
 function capTranscriptText(text: string): string {
-  return text.length > TRANSCRIPT_CALL_TEXT_CAP
-    ? `${text.slice(0, TRANSCRIPT_CALL_TEXT_CAP)}…`
-    : text
+  if (text.length <= TRANSCRIPT_CALL_TEXT_CAP) return text
+  const end = text.charCodeAt(TRANSCRIPT_CALL_TEXT_CAP - 1) >= 0xd800
+    && text.charCodeAt(TRANSCRIPT_CALL_TEXT_CAP - 1) <= 0xdbff
+    ? TRANSCRIPT_CALL_TEXT_CAP - 1
+    : TRANSCRIPT_CALL_TEXT_CAP
+  return `${text.slice(0, end)}…`
 }
 
 function jsonText(value: unknown): string {

@@ -45,7 +45,10 @@ describe('CJK prose leading', () => {
     expect(base).toBeGreaterThan(-1)
     expect(cjk).toBeGreaterThan(base)
   })
-  it('draws markdown headings on the small scale in every language', () => {
+})
+
+describe('markdown headings', () => {
+  it('draw on the small scale in every language', () => {
     const src = readFileSync(
       join(__dirname, '../components/assistant-ui/markdown-components.tsx'),
       'utf8',

@@ -90,6 +90,21 @@ describe('projectSubAgentTranscript tool calls', () => {
     expect(call.result).toHaveLength(TRANSCRIPT_CALL_TEXT_CAP + 1)
   })
 
+  it('never splits a surrogate pair at the cap', () => {
+    const astral = 'a'.repeat(TRANSCRIPT_CALL_TEXT_CAP - 1) + '\u{1F600}' + 'tail'
+    const entries = projectSubAgentTranscript([
+      {
+        type: 'assistant',
+        content: [{ type: 'tool_use', id: 's', name: 'Write', input: astral }],
+      },
+      { type: 'user', content: [{ type: 'tool_result', tool_use_id: 's', content: 'ok' }] },
+    ], WITH_CALLS)
+    const call = entries[0].calls![0]
+    expect(call.input.endsWith('…')).toBe(true)
+    expect(call.input).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+    expect(call.input).toHaveLength(TRANSCRIPT_CALL_TEXT_CAP)
+  })
+
   it('marks a live error output as failed', () => {
     const entries = projectSubAgentTranscript([
       { type: 'assistant', content: [{ type: 'tool-call', toolCallId: 'e', toolName: 'Bash', args: {} }] },
