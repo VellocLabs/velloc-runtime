@@ -14,6 +14,7 @@ import {
 import { XIcon } from "lucide-react";
 import {
   type FC,
+  createContext,
   useContext,
   useEffect,
   useMemo,
@@ -34,22 +35,44 @@ import {
   userMessagePlainText,
 } from './message-row-shared';
 
-// A sent image: lazy/async decode keeps off-screen screenshots from holding a
-// full bitmap each; capped at 400px tall and the column's width.
-const LazyUserImagePart: FC = () => (
-  <MessagePartPrimitive.Image
-    loading="lazy"
-    decoding="async"
-    data-testid="user-message-image"
-    className="aui-user-message-image block h-auto max-h-[400px] w-auto max-w-full rounded-lg border border-border object-contain"
-  />
-);
-// Images draw in their own block above the bubble; the bubble holds only text.
+// A sent image draws as a framed tile in a right-aligned row above the bubble.
+// One image: tile up to 480px wide, picture up to 320px tall. Several: each
+// tile up to 240px (or half the row), picture up to 160px tall, so they wrap
+// two or more to a row. Lazy/async decode keeps off-screen screenshots cheap.
+const UserImageCountContext = createContext(1);
+const USER_IMAGE_TILE =
+  "aui-user-message-image-tile relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted shadow-sm shadow-black/5";
+const LazyUserImagePart: FC = () => {
+  const several = useContext(UserImageCountContext) > 1;
+  return (
+    <div
+      data-testid="user-message-image-tile"
+      className={cn(
+        USER_IMAGE_TILE,
+        several ? "max-w-[min(100%,240px,calc(50%-0.25rem))]" : "max-w-[min(100%,480px)]",
+      )}
+    >
+      <MessagePartPrimitive.Image
+        loading="lazy"
+        decoding="async"
+        data-testid="user-message-image"
+        className={cn("aui-user-message-image block max-w-full", several ? "max-h-40" : "max-h-80")}
+      />
+    </div>
+  );
+};
+// The bubble holds only text; images draw in their own row.
 const USER_PART_COMPONENTS = { Image: () => null } as const;
 const USER_NON_TEXT_PART_COMPONENTS = { Text: () => null, Image: LazyUserImagePart } as const;
 
 function userMessageHasNonTextParts(content: unknown): boolean {
   return Array.isArray(content) && content.some((part) => (part as { type?: unknown } | null)?.type !== "text");
+}
+
+function userMessageImageCount(content: unknown): number {
+  return Array.isArray(content)
+    ? content.filter((part) => (part as { type?: unknown } | null)?.type === "image").length
+    : 0;
 }
 
 /** The quotes a sent prompt carried, each with its reply under it, drawn above the person's words, in order. */
@@ -140,6 +163,7 @@ export const UserMessage: FC = () => {
   const [expanded, setExpanded] = useState(false);
   const plainText = useAssistantState((s) => userMessagePlainText(s.message.content));
   const hasNonTextParts = useAssistantState((s) => userMessageHasNonTextParts(s.message.content));
+  const imageCount = useAssistantState((s) => userMessageImageCount(s.message.content));
   const promptPlugin = useAssistantState((s) => {
     const stamp = (s.message.metadata as { custom?: { pluginPrompt?: { plugin?: unknown; asUser?: unknown } } } | undefined)
       ?.custom?.pluginPrompt;
@@ -213,9 +237,14 @@ export const UserMessage: FC = () => {
         <ChapterMarkBadge messageId={messageId} className="absolute -left-5 top-2.5" />
         <UserMessageAttachments />
         {hasNonTextParts ? (
-          <div className="aui-user-message-images mb-1 flex max-w-full min-w-0 flex-col items-end gap-1">
-            <MessagePrimitive.Parts components={USER_NON_TEXT_PART_COMPONENTS} />
-          </div>
+          <UserImageCountContext.Provider value={imageCount}>
+            <div
+              data-testid="user-message-images"
+              className="aui-user-message-images mb-1 flex w-full max-w-full min-w-0 flex-wrap justify-end gap-2"
+            >
+              <MessagePrimitive.Parts components={USER_NON_TEXT_PART_COMPONENTS} />
+            </div>
+          </UserImageCountContext.Provider>
         ) : null}
         {/* The bubble declares the line so the reveal lands ON it: a short
             message flashes as one box, with the arrow at its left edge. The

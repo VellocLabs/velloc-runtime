@@ -69,6 +69,16 @@ const MESSAGES: ThreadMessageLike[] = [
     ],
     metadata: { custom: { lineFrom: 5, lineTo: 5 } },
   },
+  {
+    id: 'u-images',
+    role: 'user',
+    content: [
+      { type: 'image', image: 'data:image/png;base64,AA==' } as never,
+      { type: 'image', image: 'data:image/png;base64,AB==' } as never,
+      { type: 'image', image: 'data:image/png;base64,AC==' } as never,
+      { type: 'text', text: 'compare these' } as never,
+    ],
+  },
 ]
 
 const Harness: FC<{ index: number }> = ({ index }) => {
@@ -187,8 +197,21 @@ describe('user message rows declare their transcript line', () => {
     expect(el.textContent).toContain('what is this')
     const img = container.querySelector<HTMLImageElement>('[data-testid="user-message-image"]')
     expect(img).not.toBeNull()
-    expect(img!.className).toContain('max-h-[400px]')
-    expect(img!.className).toContain('max-w-full')
+    expect(img!.className).toContain('max-h-80')
+    const tile = container.querySelector<HTMLElement>('[data-testid="user-message-image-tile"]')
+    expect(tile!.className).toContain('max-w-[min(100%,480px)]')
+  })
+
+  it('lays several images out in a wrapping row of smaller tiles', () => {
+    const { container } = render(h(Harness, { index: 4 }))
+    const row = container.querySelector<HTMLElement>('[data-testid="user-message-images"]')
+    expect(row!.className).toContain('flex-wrap')
+    const imgs = container.querySelectorAll<HTMLImageElement>('[data-testid="user-message-image"]')
+    expect(imgs).toHaveLength(3)
+    for (const img of imgs) expect(img.className).toContain('max-h-40')
+    const tiles = container.querySelectorAll<HTMLElement>('[data-testid="user-message-image-tile"]')
+    for (const tile of tiles) expect(tile.className).toContain('240px')
+    expect(bubble(container)!.querySelector('img')).toBeNull()
   })
 })
 
