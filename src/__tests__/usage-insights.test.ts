@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { HOUR_MS } from '../models/usage/requestLogSchema'
-import { FILE_ROWS_MAX, PROJECT_ROWS_MAX, PURPOSE_ROWS_MAX, SESSION_ROWS_MAX } from '../models/usage/requestLogInsights'
+import { FILE_ROWS_MAX, PROJECT_ROWS_MAX, PURPOSE_ROWS_MAX, SESSION_ROWS_MAX, type FileSums } from '../models/usage/requestLogInsights'
 import { RequestLogQueryError, RequestLogStore, type FileOpRow, type RequestLogRow } from '../models/usage/requestLogStore'
 import { readUsageQuery, refuseUsageCall, serveUsageCall, usageGrantOf, USAGE_ALL_BY, withSessionFacts } from '../mods/app/appUsageCalls'
 
@@ -222,6 +222,8 @@ describe('usage log insights', () => {
       ['lib/c.ts', 1, 0, 30, 0],
       ['src/a.ts', 2, 1, 5, 2],
     ])
+    expect(read).toMatchObject({ truncated: false, total: { files: 3, reads: 5, readLines: 293 } })
+    expect(edit).toMatchObject({ truncated: false, total: { files: 2, edits: 3, failedEdits: 1, added: 35, removed: 2 } })
   })
 
   it('counts files created and files read before their first applied change', async () => {
@@ -279,11 +281,12 @@ describe('usage log insights', () => {
     })
   })
 
-  it('caps a ranking at its row limit', async () => {
+  it('caps a ranking at its row limit and says more exist', async () => {
     const { store } = makeStore()
     await store.recordFileOps(Array.from({ length: FILE_ROWS_MAX + 5 }, (_, i) => op(T0 + i, { path: `f${i}.ts` })))
     const answer = await store.query({ ...range, by: 'file_read' })
     expect(answer.by === 'file_read' && answer.files).toHaveLength(FILE_ROWS_MAX)
+    expect(answer).toMatchObject({ truncated: true, total: { files: FILE_ROWS_MAX + 5, reads: FILE_ROWS_MAX + 5 } })
   })
 
   it('says when a project or purpose list was cut at its cap, and not when it fits', async () => {
@@ -302,7 +305,7 @@ describe('usage log insights', () => {
   it('walks file rows by time, or by project when narrowed, never by the file index', async () => {
     const { db, store, queries } = await seeded()
     for (const project of [undefined, 'D:/ws']) {
-      for (const by of ['total', 'project', 'file_hour', 'file_read', 'file_edit', 'reread'] as const) {
+      for (const by of ['total', 'project', 'file_hour', 'file_read', 'file_edit', 'file_type', 'reread'] as const) {
         queries.length = 0
         await store.query({ ...range, by, ...(project ? { project } : {}) })
         const fileReads = queries.filter(q => q.sql.includes('FROM file_ops'))
@@ -324,6 +327,172 @@ describe('usage log insights', () => {
   })
 })
 
+type FileModel = FileSums & { repo?: string; path: string }
+
+/** 130 files under three extensions (one upper-cased), none, and dot names; reads, lines and edits repeat so ties are common. */
+function rankingFixture(): FileOpRow[] {
+  const ops: FileOpRow[] = []
+  const edit = { tool: 'Edit', op: 'edit', bytes: undefined, lines: undefined } as const
+  const shapes = [(i: number) => `src/m${i}.TS`, (i: number) => `lib/m${i}.py`, (i: number) => `bin/m${i}`, (i: number) => `cfg/.rc${i}`, (i: number) => `C:\\x\\n${i}.Json`]
+  for (let i = 0; i < 130; i++) {
+    const path = shapes[i % shapes.length]!(i)
+    const repo = i % 5 === 4 ? undefined : i % 2 === 0 ? 'D:/ws' : 'D:/ws2'
+    const at = T0 + i * 1000
+    for (let r = 0; r < 1 + (i % 4); r++) ops.push(op(at + r, { repo, path, lines: (i % 10) * 10, bytes: (i % 10) * 250 }))
+    if (i % 5 === 0) ops.push(op(at + 10, { repo, path, outcome: 'failed', failureKind: 'not_found', lines: 99, bytes: 999 }))
+    if (i % 2 === 0) ops.push(op(at + 20, { repo, path, ...edit, added: i % 6, removed: 1 }))
+    if (i % 4 === 0) ops.push(op(at + 30, { repo, path, ...edit, op: 'write', outcome: 'failed', failureKind: 'denied', added: 7, removed: 7 }))
+    if (i % 12 === 0) ops.push(op(at + 40, { repo, path, ...edit, added: 2, removed: 0 }))
+  }
+  return ops
+}
+
+/** The per-file sums of the fixture, computed apart from SQL. */
+function fileModels(ops: FileOpRow[]): FileModel[] {
+  const byKey = new Map<string, FileModel>()
+  for (const o of ops) {
+    const key = `${o.repo ?? ''}\u0000${o.path}`
+    const m = byKey.get(key) ?? { ...(o.repo !== undefined ? { repo: o.repo } : {}), path: o.path, reads: 0, readBytes: 0, readLines: 0, edits: 0, failedEdits: 0, added: 0, removed: 0 }
+    byKey.set(key, m)
+    const ok = o.outcome === 'ok'
+    if (o.op === 'read') {
+      m.reads++
+      if (ok) (m.readBytes += o.bytes ?? 0), (m.readLines += o.lines ?? 0)
+    } else {
+      m.edits++
+      if (!ok) m.failedEdits++
+      else (m.added += o.added ?? 0), (m.removed += o.removed ?? 0)
+    }
+  }
+  return [...byKey.values()]
+}
+
+const changedOf = (m: FileSums) => m.added + m.removed
+const byText = (a: string | undefined, b: string | undefined) => (a === b ? 0 : a === undefined ? -1 : b === undefined ? 1 : a < b ? -1 : 1)
+const ranked = <T,>(rows: T[], keys: Array<(row: T) => number>, names: (a: T, b: T) => number) =>
+  [...rows].sort((a, b) => {
+    for (const key of keys) if (key(b) !== key(a)) return key(b) - key(a)
+    return names(a, b)
+  })
+const byFile = (a: FileModel, b: FileModel) => byText(a.repo, b.repo) || byText(a.path, b.path)
+const extOf = (path: string) => {
+  const name = path.replace(/\\/g, '/').split('/').pop()!
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot).toLowerCase() : ''
+}
+const sumAll = (rows: FileSums[]) =>
+  rows.reduce((t, m) => ({ reads: t.reads + m.reads, readBytes: t.readBytes + m.readBytes, readLines: t.readLines + m.readLines, edits: t.edits + m.edits, failedEdits: t.failedEdits + m.failedEdits, added: t.added + m.added, removed: t.removed + m.removed }), { reads: 0, readBytes: 0, readLines: 0, edits: 0, failedEdits: 0, added: 0, removed: 0 })
+const fileKey = (f: { repo?: string; path: string; reads: number; readLines: number; edits: number; added: number; removed: number }) => [f.repo, f.path, f.reads, f.readLines, f.edits, f.added, f.removed]
+
+describe('usage log rankings', () => {
+  async function ranking() {
+    const world = makeStore()
+    const ops = rankingFixture()
+    await world.store.recordFileOps(ops)
+    return { ...world, models: fileModels(ops) }
+  }
+
+  it('ranks the files read by read lines, 100 to a page, with the total of every file read', async () => {
+    const { store, models } = await ranking()
+    const read = models.filter(m => m.reads > 0)
+    const expected = ranked(read, [m => m.readLines, m => m.reads, m => m.readBytes], byFile)
+    const answer = await store.query({ ...range, by: 'file_read', order: 'readLines', limit: 100 })
+    expect(answer.by === 'file_read' && answer.files.map(fileKey)).toEqual(expected.slice(0, 100).map(fileKey))
+    expect(answer).toMatchObject({ truncated: true, total: { files: read.length, ...sumAll(read) } })
+    const rest = await store.query({ ...range, by: 'file_read', order: 'readLines', limit: 100, offset: 100 })
+    expect(rest.by === 'file_read' && [rest.files.length, rest.truncated]).toEqual([30, false])
+  })
+
+  it('ranks by reads then read bytes when no order is given, as it always has', async () => {
+    const { store, models } = await ranking()
+    const expected = ranked(models.filter(m => m.reads > 0), [m => m.reads, m => m.readBytes], byFile)
+    const answer = await store.query({ ...range, by: 'file_read' })
+    expect(answer.by === 'file_read' && answer.files.map(fileKey)).toEqual(expected.slice(0, FILE_ROWS_MAX).map(fileKey))
+    const edited = ranked(models.filter(m => m.edits > 0), [changedOf, m => m.edits], byFile)
+    const edits = await store.query({ ...range, by: 'file_edit' })
+    expect(edits.by === 'file_edit' && edits.files.map(fileKey)).toEqual(edited.slice(0, FILE_ROWS_MAX).map(fileKey))
+    expect(edits).toMatchObject({ truncated: true, total: { files: edited.length, ...sumAll(edited) } })
+  })
+
+  it('keeps only files read exactly the asked number of times, failed reads counted, still in order', async () => {
+    const { store, models } = await ranking()
+    const once = models.filter(m => m.reads === 1)
+    expect(once.length).toBeGreaterThan(10)
+    const answer = await store.query({ ...range, by: 'file_read', reads: 1, order: 'readLines', limit: 10 })
+    expect(answer.by === 'file_read' && answer.files.map(fileKey)).toEqual(ranked(once, [m => m.readLines, m => m.reads, m => m.readBytes], byFile).slice(0, 10).map(fileKey))
+    expect(answer).toMatchObject({ truncated: true, total: { files: once.length, reads: once.length } })
+    const none = await store.query({ ...range, by: 'file_read', reads: 0 })
+    expect(none).toMatchObject({ files: [], truncated: false, total: { files: 0, reads: 0 } })
+  })
+
+  it('ranks files by writes with failed writes counted, and by lines added or removed', async () => {
+    const { store, models } = await ranking()
+    const edited = models.filter(m => m.edits > 0)
+    const byEdits = await store.query({ ...range, by: 'file_edit', order: 'edits', limit: 100 })
+    expect(byEdits.by === 'file_edit' && byEdits.files.map(fileKey)).toEqual(ranked(edited, [m => m.edits, changedOf], byFile).slice(0, 100).map(fileKey))
+    expect(byEdits.by === 'file_edit' && byEdits.files[0]!.failedEdits).toBeGreaterThan(0)
+    const byAdded = await store.query({ ...range, by: 'file_edit', order: 'added', limit: 20 })
+    expect(byAdded.by === 'file_edit' && byAdded.files.map(fileKey)).toEqual(ranked(edited, [m => m.added, m => m.edits, changedOf], byFile).slice(0, 20).map(fileKey))
+    const byChanged = await store.query({ ...range, by: 'file_edit', order: 'changed', limit: 100 })
+    expect(byChanged.by === 'file_edit' && byChanged.files.map(fileKey)).toEqual(ranked(edited, [changedOf, m => m.edits], byFile).slice(0, 100).map(fileKey))
+  })
+
+  it('sums files by lower-cased extension, none for a bare or dot-led name, the types adding up to the total', async () => {
+    const { store, models } = await ranking()
+    const types = new Map<string, FileSums & { ext: string; files: number }>()
+    for (const m of models) {
+      const ext = extOf(m.path)
+      const t = types.get(ext) ?? { ext, files: 0, ...sumAll([]) }
+      types.set(ext, { ext, files: t.files + 1, ...sumAll([t, m]) })
+    }
+    const expected = ranked([...types.values()], [t => t.edits, t => t.files], (a, b) => byText(a.ext, b.ext))
+    const answer = await store.query({ ...range, by: 'file_type', order: 'edits', limit: 10 })
+    expect(answer).toEqual({ by: 'file_type', types: expected, truncated: false, total: { files: models.length, ...sumAll(models) } })
+    expect(expected.map(t => t.ext).sort()).toEqual(['', '.json', '.py', '.ts'])
+    const all = await store.query({ ...range, by: 'total' })
+    expect(all).toMatchObject({ total: sumAll(models) })
+    const first = await store.query({ ...range, by: 'file_type', limit: 1 })
+    expect(first.by === 'file_type' && [first.types.map(t => t.ext), first.truncated]).toEqual([[ranked(expected, [t => t.reads, t => t.files], (a, b) => byText(a.ext, b.ext))[0]!.ext], true])
+  })
+
+  it('pages with offset exactly as a longer page lists the same rows', async () => {
+    const { store } = await ranking()
+    for (const by of ['file_read', 'file_edit'] as const) {
+      const long = await store.query({ ...range, by, limit: 60 })
+      const page = await store.query({ ...range, by, limit: 30, offset: 30 })
+      expect('files' in page && page.files).toEqual('files' in long && long.files.slice(30, 60))
+    }
+  })
+
+  it('refuses a ranking field out of range, naming what it takes', async () => {
+    const { store } = makeStore()
+    const bad: Array<[Record<string, unknown>, RegExp]> = [
+      [{ by: 'file_read', limit: 0 }, /limit must be a whole number from 1 to 500/],
+      [{ by: 'file_read', limit: 501 }, /limit must be a whole number from 1 to 500/],
+      [{ by: 'file_read', limit: 1.5 }, /limit must be a whole number/],
+      [{ by: 'file_read', order: 'nope' }, /order of by file_read must be one of reads, readLines, readBytes/],
+      [{ by: 'file_edit', order: 'reads' }, /order of by file_edit must be one of changed, edits, added, removed/],
+      [{ by: 'file_read', reads: -1 }, /reads must be a whole number, 0 or more/],
+      [{ by: 'file_read', offset: -1 }, /offset must be a whole number, 0 or more/],
+      [{ by: 'file_read', offset: 9_600, limit: 500 }, /offset \+ limit must be at most 10000/],
+      [{ by: 'file_edit', reads: 1 }, /reads applies to by file_read only/],
+      [{ by: 'hour', limit: 10 }, /apply to by file_read, file_edit, file_type only/],
+    ]
+    for (const [fields, message] of bad) {
+      expect(() => readUsageQuery({ ...range, ...fields }, { all: true })).toThrow(message)
+      await expect(store.query({ ...range, ...fields } as never)).rejects.toThrow(message)
+    }
+    expect(readUsageQuery({ ...range, by: 'file_read', order: 'readLines', limit: 500, offset: 9_500, reads: 0 }, { all: true })).toEqual({
+      ...range,
+      by: 'file_read',
+      order: 'readLines',
+      limit: 500,
+      offset: 9_500,
+      reads: 0,
+    })
+  })
+})
+
 describe('$.usage grants', () => {
   const router = { providerId: 'mod.sr.route', router: true }
 
@@ -341,7 +510,7 @@ describe('$.usage grants', () => {
   it('reads every grouping without a path for a router, its own router forced, and no project', () => {
     const grant = { router: 'mod.sr.route' }
     expect(readUsageQuery({ from: 0, to: 1, by: 'switch', router: 'someone-else' }, grant)).toEqual({ from: 0, to: 1, by: 'switch', router: 'mod.sr.route' })
-    for (const by of ['total', 'project', 'purpose', 'session', 'file_hour', 'file_day', 'file_read', 'file_edit', 'reread']) {
+    for (const by of ['total', 'project', 'purpose', 'session', 'file_hour', 'file_day', 'file_read', 'file_edit', 'file_type', 'reread']) {
       expect(() => readUsageQuery({ from: 0, to: 1, by }, grant)).toThrow(expect.objectContaining({ name: 'NotAllowedError' }))
     }
     expect(() => readUsageQuery({ from: 0, to: 1, by: 'hour', project: 'D:/ws' }, grant)).toThrow(expect.objectContaining({ name: 'NotAllowedError' }))

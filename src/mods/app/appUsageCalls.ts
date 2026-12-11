@@ -1,4 +1,4 @@
-/** `$.usage.query({ from, to, by, project?, tzOffsetMinutes? })` of an app's background module or script: the usage log, summed (F-27, F-40). */
+/** `$.usage.query({ from, to, by, project?, tzOffsetMinutes?, order?, limit?, offset?, reads? })` of an app's background module or script: the usage log, summed (F-27, F-40). */
 
 /**
  * Security: what a module may read is fixed by the host, never by the module.
@@ -11,7 +11,7 @@
  */
 
 import type { BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
-import { INSIGHT_BY, SEND_BY } from '../../models/usage/requestLogInsights'
+import { INSIGHT_BY, rankingOf, SEND_BY } from '../../models/usage/requestLogInsights'
 import type { RequestLogQuery, RequestLogQueryResult } from '../../models/usage/requestLogStore'
 import type { SettingsAppBinding } from './appProviderCalls'
 import type { SessionFacts } from '../../browser/storage/SqliteSessionMetaStore'
@@ -55,11 +55,12 @@ export function readUsageQuery(value: unknown, grant: UsageGrant): RequestLogQue
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new TypeError('$.usage.query({ from, to, by }): expected an object')
   }
-  const { from, to, by, project, tzOffsetMinutes } = value as Record<string, unknown>
+  const { from, to, by, project, tzOffsetMinutes, order, limit, offset, reads } = value as Record<string, unknown>
   if (typeof from !== 'number' || typeof to !== 'number') throw new TypeError('$.usage.query: from and to must be times in epoch milliseconds')
   if (typeof by !== 'string' || !USAGE_ALL_BY.includes(by)) throw new TypeError(`$.usage.query: by must be one of ${USAGE_ALL_BY.join(', ')}`)
   if (tzOffsetMinutes !== undefined && typeof tzOffsetMinutes !== 'number') throw new TypeError('$.usage.query: tzOffsetMinutes must be a number of minutes')
   if (project !== undefined && (typeof project !== 'string' || project === '')) throw new TypeError('$.usage.query: project must be a project root path')
+  rankingOf(by, { order, limit, offset, reads })
   if ('router' in grant) {
     if (!USAGE_ROUTER_BY.includes(by)) {
       throw notAllowed(`$.usage.query: a settings app reads by ${USAGE_ROUTER_BY.join(', ')} only`)
@@ -72,6 +73,10 @@ export function readUsageQuery(value: unknown, grant: UsageGrant): RequestLogQue
     by: by as RequestLogQuery['by'],
     ...(tzOffsetMinutes !== undefined ? { tzOffsetMinutes } : {}),
     ...(project !== undefined ? { project: project as string } : {}),
+    ...(order !== undefined ? { order: order as RequestLogQuery['order'] } : {}),
+    ...(limit !== undefined ? { limit: limit as number } : {}),
+    ...(offset !== undefined ? { offset: offset as number } : {}),
+    ...(reads !== undefined ? { reads: reads as number } : {}),
     // The router comes from the grant, whatever the module passed.
     ...('router' in grant ? { router: grant.router } : {}),
   }
