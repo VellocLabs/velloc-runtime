@@ -1,6 +1,7 @@
 import * as React from "react";
 import {
   BrainIcon,
+  CopyIcon,
   FolderIcon,
   GitBranchIcon,
   LaptopIcon,
@@ -40,6 +41,7 @@ function Row({
   title,
   onClick,
   trailing,
+  dataPath,
 }: {
   icon: LucideIcon;
   testId: string;
@@ -48,10 +50,12 @@ function Row({
   title?: string;
   onClick?: () => void;
   trailing?: React.ReactNode;
+  /** The full path the row names, for anything that reads it back. */
+  dataPath?: string;
 }) {
   return (
     <div className="flex min-w-0 items-center gap-1">
-      <button type="button" data-testid={testId} title={title} disabled={!onClick} onClick={onClick} className={ROW_CLASS}>
+      <button type="button" data-testid={testId} data-path={dataPath} title={title} disabled={!onClick} onClick={onClick} className={ROW_CLASS}>
         <Icon aria-hidden strokeWidth={1.75} className={ICON_CLASS} />
         <span className="shrink-0 truncate">{label}</span>
         {detail ? <span className="min-w-0 truncate text-muted-foreground">· {detail}</span> : null}
@@ -132,6 +136,21 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
               testId="session-env-folder"
               label={projectName}
               detail={projectRoot}
+              dataPath={projectRoot}
+              trailing={
+                <button
+                  type="button"
+                  data-testid="session-env-copy-path"
+                  aria-label={t("projectFolder.copyPath")}
+                  title={t("projectFolder.copyPath")}
+                  onClick={() => {
+                    void writeClipboard(projectRoot).catch(() => {});
+                  }}
+                  className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-highlight hover:text-foreground focus-visible:focus-ring"
+                >
+                  <CopyIcon aria-hidden strokeWidth={1.75} className="size-3.5" />
+                </button>
+              }
               title={reveal ? t("projectFolder.showInExplorer") : projectRoot}
               onClick={reveal ? () => reveal(projectRoot) : undefined}
             />
