@@ -80,19 +80,20 @@ describe('what "Always allow" offers', () => {
     expect(offered(verdict)).toBeNull()
   })
 
+  // A write outside the working directories asks by default.
+  const OUTSIDE = 'rm E:/elsewhere/x'
+
   it('offers no rule under managed rules only', async () => {
-    expect(offered(await decide('Bash', { command: 'npm install' }), true)).toBeNull()
+    expect(offered(await decide('Bash', { command: OUTSIDE }), true)).toBeNull()
   })
 
   it('still offers the rule that settles an ordinary ask, and that rule lets the call run', async () => {
-    expect(offered(await decide('Bash', { command: 'npm install' }))).toEqual(['Bash(npm install:*)'])
-    expect(await decide('Bash', { command: 'npm install' }, { allow: ['Bash(npm install:*)'] })).toMatchObject({
-      decision: 'allow',
-    })
+    expect(offered(await decide('Bash', { command: OUTSIDE }))).toEqual(['Bash(rm:*)'])
+    expect(await decide('Bash', { command: OUTSIDE }, { allow: ['Bash(rm:*)'] })).toMatchObject({ decision: 'allow' })
   })
 
   it('offers no rule for a shell line only the exact line would fit', async () => {
-    const verdict = await decide('Bash', { command: './build.sh --release && git push' })
+    const verdict = await decide('Bash', { command: `./build.sh --release && ${OUTSIDE}` })
     expect(offered(verdict)).toBeNull()
   })
 })

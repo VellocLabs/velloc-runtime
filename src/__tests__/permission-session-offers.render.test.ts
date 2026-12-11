@@ -107,8 +107,14 @@ describe('the answers to the session offers', () => {
     const none = askValue(askOf({ reason: 'outside-read', directory: 'E:\\data', allowRulesOffered: false }), vi.fn())
     expect(none.canAlwaysAllow).toBe(false)
     expect(none.canAllowReadFolder).toBe(false)
-    const offered = askValue(askOf({ reason: 'outside-read', directory: 'E:\\data' }), vi.fn())
+    const offered = askValue(askOf({ reason: 'outside-read', directory: 'E:\\data', suggestedRule: 'Bash(cat:*)' }), vi.fn())
     expect(offered.canAlwaysAllow).toBe(true)
     expect(offered.canAllowReadFolder).toBe(true)
+  })
+
+  it('an ask that names no rule offers no Always allow, never the whole tool, but may offer reading the folder', () => {
+    const unnamed = askValue(askOf({ reason: 'outside-read', directory: 'E:\\data' }), vi.fn())
+    expect(unnamed.canAlwaysAllow).toBe(false)
+    expect(unnamed.canAllowReadFolder).toBe(true)
   })
 })
