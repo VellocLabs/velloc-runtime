@@ -295,6 +295,7 @@ export const de: Messages = {
   'sidebar.showNestedSessions': 'Untersitzungen anzeigen',
   'sidebar.hideNestedSessions': 'Untersitzungen ausblenden',
   'sidebar.expandSection': 'Aufklappen',
+  'sidebar.collapseSection': 'Zuklappen',
   'sidebar.expandProject': 'Arbeitsbereich aufklappen',
   'sidebar.collapseProject': 'Arbeitsbereich zuklappen',
   // Client update: the bottom-of-sidebar restart notice.

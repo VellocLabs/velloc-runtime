@@ -183,11 +183,11 @@ function SessionSectionToggle({
       className="flex w-full shrink-0 select-none items-center rounded-md px-3 pb-1 pt-4 text-start text-sidebar-label font-normal text-muted-foreground transition-colors hover:text-foreground"
     >
       {label}
-      {/* Caret only while collapsed (click to expand); no caret when
-          expanded. */}
-      {collapsed && (
-        <DisclosureCaret expanded={false} title={t('sidebar.expandSection')} className="ms-0.5" />
-      )}
+      <DisclosureCaret
+        expanded={!collapsed}
+        title={t(collapsed ? 'sidebar.expandSection' : 'sidebar.collapseSection')}
+        className="ms-0.5"
+      />
     </button>
   )
 }

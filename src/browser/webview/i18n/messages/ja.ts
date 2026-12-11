@@ -293,6 +293,7 @@ export const ja: Messages = {
   'sidebar.showNestedSessions': 'サブセッションを表示',
   'sidebar.hideNestedSessions': 'サブセッションを隠す',
   'sidebar.expandSection': '展開',
+  'sidebar.collapseSection': '折りたたむ',
   'sidebar.expandProject': 'ワークスペースを展開',
   'sidebar.collapseProject': 'ワークスペースを折りたたむ',
   // Client update: the bottom-of-sidebar restart notice.
