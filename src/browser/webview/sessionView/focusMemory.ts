@@ -31,6 +31,14 @@ function isTextControl(element: Element): element is HTMLInputElement | HTMLText
     (element instanceof HTMLInputElement && ['text', 'search', 'url', 'email', ''].includes(element.type))
 }
 
+/**
+ * Whether a saved caret belongs to the file now focused. A caret that names no file
+ * (an older record) or a view that knows none is unknown, so it applies.
+ */
+export function caretAppliesToFile(caret: CaretMemory, file: string | undefined): boolean {
+  return file === undefined || caret.file === undefined || caret.file === file
+}
+
 /** The remembered target holding `element`, or null when it is in none. */
 export function focusTargetOf(element: Element | null): HTMLElement | null {
   const target = element?.closest<HTMLElement>(`[${FOCUS_TARGET_ATTRIBUTE}]`) ?? null

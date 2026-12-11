@@ -1868,6 +1868,11 @@ export class SharedWorkerSessionManager {
     return entry.worker.getSnapshot()?.projectRoot ?? entry.projectRoot
   }
 
+  /** The environment the engine sessions were started with; the host publishes one for all of them. */
+  getHostEnvironmentEnv(): Record<string, string> | undefined {
+    return this.hostEnvironment?.env ?? this.lastInitTemplate?.env
+  }
+
   /**
    * A live session's own project binding, the seed for what it spawns. `cwd` only when the session is
    * itself worktree-isolated (else it would flip isolation on for its child). Null when unknown.

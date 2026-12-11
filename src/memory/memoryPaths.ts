@@ -178,10 +178,13 @@ export function defaultMemoryDir(where: {
   return asDirectory(joinPath(where.cwd, RUNTIME_DIR_NAME, 'memory'))
 }
 
+/** The part of `RuntimeConfig` directory resolution reads. */
+export type MemoryEnvConfig = Pick<RuntimeConfig, 'getEnv'>
+
 /** First usable location wins: explicit override, configured directory, remote base, default. */
 export function getMemoryDir(
   cwd: string,
-  rc: RuntimeConfig,
+  rc: MemoryEnvConfig,
   opts: MemoryDirOptions = {},
 ): string {
   const forced = checkNotesDir(rc.getEnv('VELLOC_MEMORY_PIN_DIR'), false)
@@ -207,7 +210,7 @@ export function getMemoryDir(
  */
 export async function resolveMemoryDir(
   cwd: string,
-  rc: RuntimeConfig,
+  rc: MemoryEnvConfig,
   fs: RuntimeFs,
   opts: MemoryDirOptions = {},
 ): Promise<string> {

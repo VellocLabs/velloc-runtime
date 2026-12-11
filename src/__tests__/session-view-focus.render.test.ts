@@ -10,6 +10,7 @@ import { renderHook } from '@testing-library/react'
 
 import {
   applyFocusMemory,
+  caretAppliesToFile,
   readFocusMemory,
   setFocusAdapter,
 } from '@/browser/webview/sessionView/focusMemory'
@@ -74,6 +75,13 @@ describe('focus memory', () => {
     expect(readFocusMemory(document.activeElement)).toEqual({ target: 'composer', caret: { start: 2, end: 5, backward: true } })
     const button = shown(document.createElement('button'))
     expect(readFocusMemory(button)).toBeNull()
+  })
+
+  it('applies a caret only to the file it was saved in, and to an unknown file', () => {
+    expect(caretAppliesToFile({ start: 1, end: 1, file: '/a.ts' }, '/a.ts')).toBe(true)
+    expect(caretAppliesToFile({ start: 1, end: 1, file: '/a.ts' }, '/b.ts')).toBe(false)
+    expect(caretAppliesToFile({ start: 1, end: 1 }, '/b.ts')).toBe(true)
+    expect(caretAppliesToFile({ start: 1, end: 1, file: '/a.ts' }, undefined)).toBe(true)
   })
 
   it('puts focus and the caret back, clamped to the text now there, only in a shown element', () => {

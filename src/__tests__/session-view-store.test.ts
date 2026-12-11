@@ -80,6 +80,22 @@ describe('session view record', () => {
     expect(m.record.sanitizeFocusMemory({ target: 'Bad Name' })).toBeNull()
     expect(m.record.sanitizeSessionView([])).toBeNull()
   })
+
+  it('keeps the file a caret was saved for, and drops a damaged one', async () => {
+    const m = await load()
+    expect(
+      m.record.sanitizeSessionView({
+        usedAt: 5,
+        focus: { target: 'files', caret: { start: 1, end: 2, file: '/src/a.ts' } },
+      }),
+    ).toEqual({ usedAt: 5, focus: { target: 'files', caret: { start: 1, end: 2, file: '/src/a.ts' } } })
+    expect(
+      m.record.sanitizeSessionView({
+        usedAt: 5,
+        focus: { target: 'files', caret: { start: 1, end: 2, file: 7 } },
+      }),
+    ).toEqual({ usedAt: 5, focus: { target: 'files', caret: { start: 1, end: 2 } } })
+  })
 })
 
 describe('session view store', () => {
