@@ -15,6 +15,7 @@ import {
   initBuiltinWebUiBridgeHandlers,
 } from '../browser/worker/webUiBridge/initBuiltinHandlers'
 import * as sessionManager from '../browser/worker/SharedWorkerSessionManager'
+import { wipeSettingsMemos } from '../settings/settingsStore'
 
 /**
  * The memory dialog's session directory follows the environment the engine runs
@@ -26,11 +27,13 @@ import * as sessionManager from '../browser/worker/SharedWorkerSessionManager'
 const HOME = '/home/u'
 const PROJECT = '/work/proj'
 
-function makeFs(): RuntimeFs {
+function makeFs(files: Record<string, string> = {}): RuntimeFs {
   const missing = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
   return {
-    readFile: vi.fn(async () => {
-      throw missing()
+    readFile: vi.fn(async (path: string) => {
+      const content = files[path]
+      if (content === undefined) throw missing()
+      return content
     }),
     readdir: vi.fn(async () => []),
     stat: vi.fn(async () => {
@@ -88,6 +91,7 @@ async function sessionDir(fs: RuntimeFs): Promise<string | null> {
 }
 
 beforeEach(() => {
+  wipeSettingsMemos()
   __resetWebUiBridgeRegistryForTests()
   __resetBuiltinWebUiBridgeHandlersForTests()
   initBuiltinWebUiBridgeHandlers()
@@ -112,6 +116,29 @@ describe('memory session dir', () => {
   it('still resolves a pinned dir for a session with no project root', async () => {
     mockHostEnv({ VELLOC_MEMORY_PIN_DIR: '/var/lib/memory' }, { projectRoot: undefined, cwd: '/sandbox' })
     expect(await sessionDir(makeFs())).toBe('/var/lib/memory/')
+  })
+
+  it('leaves an unbound session with no env root without a directory', async () => {
+    mockHostEnv({}, { projectRoot: undefined, cwd: '/sandbox' })
+    expect(await sessionDir(makeFs())).toBeNull()
+  })
+
+  it('follows a project localSettings autoMemoryDirectory in the dir, list and write gate', async () => {
+    mockHostEnv({})
+    const custom = '/work/proj/custom-mem'
+    const fs = makeFs({
+      [`${PROJECT}/.velloc/settings.local.json`]: JSON.stringify({ autoMemoryDirectory: custom }),
+    })
+    vi.mocked(fs.readdir as unknown as (path: string) => Promise<unknown[]>).mockImplementation(async (path: string) =>
+      path.replace(/[\\/]+$/, '') === custom
+        ? [{ name: 'MEMORY.md', isFile: () => true, isDirectory: () => false }]
+        : [],
+    )
+    expect(await sessionDir(fs)).toBe(`${custom}/`)
+    const listed = await callMemory(fs, 'list', {})
+    expect((listed.projects as Array<{ dir: string }>).map(project => project.dir)).toContain(`${custom}/`)
+    const written = await callMemory(fs, 'writeMemoryFile', { dir: custom, name: 'MEMORY.md', content: '# Memory\n' })
+    expect(written.ok).toBe(true)
   })
 
   it('lists and admits the pinned dir for the settings page', async () => {
