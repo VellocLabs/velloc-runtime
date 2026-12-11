@@ -403,7 +403,7 @@ describe('usage log rankings', () => {
     expect(rest.by === 'file_read' && [rest.files.length, rest.truncated]).toEqual([30, false])
   })
 
-  it('ranks by reads then read bytes when no order is given, as it always has', async () => {
+  it('ranks by reads then read bytes when no order is given', async () => {
     const { store, models } = await ranking()
     const expected = ranked(models.filter(m => m.reads > 0), [m => m.reads, m => m.readBytes], byFile)
     const answer = await store.query({ ...range, by: 'file_read' })
