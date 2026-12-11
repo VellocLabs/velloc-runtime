@@ -222,6 +222,10 @@ describe('user message rows declare their transcript line', () => {
     expect(img!.className).toContain('max-h-80')
     const tile = container.querySelector<HTMLElement>('[data-testid="user-message-image-tile"]')
     expect(tile!.className).toContain('max-w-[min(100%,480px)]')
+    const row = container.querySelector<HTMLElement>('[data-testid="user-message-images"]')!
+    expect(row.querySelectorAll('img')).toHaveLength(1)
+    expect(row.textContent).toBe('')
+    expect(row.className).not.toContain('opacity-70')
   })
 
   it('lays several images out in a wrapping row of smaller tiles', () => {
@@ -247,13 +251,6 @@ describe('user message rows declare their transcript line', () => {
   it('draws no image row for a text-only message', () => {
     const { container } = render(h(Harness, { index: 0 }))
     expect(container.querySelector('[data-testid="user-message-images"]')).toBeNull()
-  })
-
-  it('draws images and nothing else in the row', () => {
-    const { container } = render(h(Harness, { index: 3 }))
-    const row = container.querySelector<HTMLElement>('[data-testid="user-message-images"]')!
-    expect(row.querySelectorAll('img')).toHaveLength(1)
-    expect(row.textContent).toBe('')
   })
 
   it('dims the image row while the message is pending', () => {
