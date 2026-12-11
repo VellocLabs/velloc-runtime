@@ -236,6 +236,56 @@ describe('shell directory guard', () => {
     expect(await decide('python script.py -c cfg')).toMatchObject({ decision: 'allow' })
   })
 
+  describe('what "Always allow" offers on a path-check ask', () => {
+    const offeredOf = (verdict: Awaited<ReturnType<typeof decide>>) => {
+      expect(verdict.decision).toBe('ask')
+      if (verdict.decision !== 'ask') return []
+      if (verdict.metadata?.allowRulesOffered === false) return null
+      return verdict.metadata?.suggestedRules ?? [verdict.metadata?.suggestedRule]
+    }
+
+    it('offers the exact line for a nested line a prefix rule allowed, and that rule lets it run', async () => {
+      const line = 'cd D:/work/project/sub && node -e "console.log(1)" | head -5'
+      const allow = ['Bash(node:*)']
+      const offered = offeredOf(await decide(line, { allow }))
+      expect(offered).toEqual([`Bash(${line})`])
+      expect(await decide(line, { allow: [...allow, ...offered!] })).toMatchObject({ decision: 'allow' })
+    })
+
+    it('offers the exact line for a nested line no rule allowed, and that rule lets it run', async () => {
+      for (const line of ['python -c "print(1)"', 'node -e "1"']) {
+        const offered = offeredOf(await decide(line))
+        expect(offered, line).toEqual([`Bash(${line})`])
+        expect(await decide(line, { allow: offered! }), line).toMatchObject({ decision: 'allow' })
+      }
+    })
+
+    it('offers no rule for a nested line that reads as a wildcard pattern', async () => {
+      expect(offeredOf(await decide('node -e "2*3"', { allow: ['Bash(node:*)'] }))).toBeNull()
+    })
+
+    it('keeps the per-command rules when they let the line run', async () => {
+      const allow = ['Bash(node tool.js:*)']
+      const line = 'node tool.js --x; rm E:/elsewhere/x'
+      const offered = offeredOf(await decide(line, { allow }))
+      expect(offered).toEqual(['Bash(node:*)', 'Bash(rm:*)'])
+      expect(await decide(line, { allow: [...allow, ...offered!] })).toMatchObject({ decision: 'allow' })
+    })
+
+    it('offers the exact line when the per-command rules would leave the line asking', async () => {
+      // The read-only `cat` gets no rule of its own, so `node:*` alone would leave its outside read asking.
+      const line = 'cat E:/elsewhere/a.txt && node tool.js'
+      expect((await decide(line, { allow: ['Bash(node:*)'] })).decision).toBe('ask')
+      const offered = offeredOf(await decide(line))
+      expect(offered).toEqual([`Bash(${line})`])
+      expect(await decide(line, { allow: offered! })).toMatchObject({ decision: 'allow' })
+    })
+
+    it('offers no rule on a safety ask', async () => {
+      expect(offeredOf(await decide('rm -rf /c', { allow: ['Bash(rm:*)'] }))).toBeNull()
+    })
+  })
+
   it('denies a walk over a folder that holds a denied path, and a glob a pattern rule covers', async () => {
     expect(await decide('grep -r KEY .', { deny: ['Read(./secrets/**)'] })).toMatchObject({ decision: 'deny' })
     expect(await decide('find .', { deny: ['Read(D:/work/project/secrets/**)'] })).toMatchObject({ decision: 'deny' })

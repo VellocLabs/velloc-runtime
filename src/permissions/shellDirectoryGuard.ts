@@ -55,7 +55,7 @@ import { compileCommandPattern } from './commandPattern'
 import { newResolutionMemo, resolvePathForms, type ResolutionMemo } from './pathContainment'
 import { resolvePatternRoot } from './filePathRuleMatching'
 import { suggestAllowRule } from './ruleEngine'
-import { parseRuleText } from './ruleText'
+import { formatRuleText, parseRuleText } from './ruleText'
 import { lineWithoutCoveredCommands, ruleCoversLine } from './shellSegments'
 import { readShellLine, type ShellDialect, type ShellLineReading, type ShellReach } from './shellPathReach'
 
@@ -211,6 +211,50 @@ function isExactCommandRule(rule: string): boolean {
   return content !== undefined && compileCommandPattern(content).kind === 'literal'
 }
 
+type RuleOffer = Pick<ToolUseConfirmMetadata, 'suggestedRule' | 'suggestedRules' | 'allowRulesOffered'>
+
+/** No rule to keep: an allow rule never settles a safety ask. */
+const NO_RULE_OFFER: RuleOffer = { allowRulesOffered: false }
+
+function offerOfRules(rules: readonly string[]): RuleOffer {
+  return { suggestedRule: rules[0], ...(rules.length > 1 ? { suggestedRules: [...rules] } : {}) }
+}
+
+/** The line as an exact allow rule; none when the line would read as a wildcard pattern. */
+function exactLineOffer(toolName: string, command: string): RuleOffer {
+  const rule = formatRuleText({ toolName, ruleContent: command })
+  return isExactCommandRule(rule) ? { suggestedRule: rule } : NO_RULE_OFFER
+}
+
+/**
+ * What "Always allow" offers on an ask the path findings made or joined:
+ * `offered` when, saved beside the allow rules already kept, those rules let
+ * the line pass this check; else the exact line, the only rule that does
+ * for a nested line (F-13).
+ */
+async function settlingOffer(
+  toolName: string,
+  command: string,
+  cwdArg: unknown,
+  offered: readonly string[],
+  found: Assessment,
+  ctx: FilePermissionContext,
+  callContext: ToolCallContext,
+): Promise<RuleOffer> {
+  if (found.nested.length === 0 && offered.length > 0) {
+    if (offered.some(rule => ruleCoversLine(rule, command, toolName))) return offerOfRules(offered)
+    const rest = lineWithoutCoveredCommands(toolName, command, [...keptAllowRules(callContext), ...offered])
+    const after = await assess(readCallLine(rest, DIALECT_OF[toolName]!, callContext, cwdArg), ctx, newResolutionMemo())
+    if (findingParts(after).length === 0) return offerOfRules(offered)
+  }
+  return exactLineOffer(toolName, command)
+}
+
+function keptAllowRules(callContext: ToolCallContext): string[] {
+  const ruleSet = callContext.readAppState().permissionRules
+  return [...(ruleSet.ruleLists?.allow ?? []), ...Object.values(ruleSet.allowRuleBook ?? {}).flatMap(rules => rules ?? [])]
+}
+
 function askVerdict(
   toolName: string,
   input: Record<string, unknown>,
@@ -218,14 +262,15 @@ function askVerdict(
   offer: Pick<ToolUseConfirmMetadata, 'reason' | 'directory' | 'suggestions'>,
   safety: boolean,
   callContext: ToolCallContext,
+  rules: RuleOffer,
 ): ToolPermissionVerdict {
   const message = `${toolName} ${parts.join('; and ')}.`
-  const { suggestedRule, suggestedRules, summary } = suggestAllowRule(toolName, input)
+  const { summary } = suggestAllowRule(toolName, input)
   return {
     decision: 'ask',
     requestedInput: input,
     message,
-    metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary, ...offer },
+    metadata: { ...rules, summary, ...offer },
     safety,
     resume: { stage: 'hook', ruleSet: callContext.readAppState().permissionRules },
     reason: message,
@@ -345,11 +390,13 @@ function findingParts(found: Assessment): string[] {
  *  dialog can offer folded in: the folder to add, and the switch to
  *  acceptEdits when that alone would settle the line's commands. */
 async function foldFindingsIntoAsk(
+  toolName: string,
   verdict: Extract<ToolPermissionVerdict, { decision: 'ask' }>,
   input: Record<string, unknown> & { command: string },
   dialect: ShellDialect,
   found: Assessment,
   mode: string | undefined,
+  ctx: FilePermissionContext,
   callContext: ToolCallContext,
 ): Promise<ToolPermissionVerdict> {
   const parts = findingParts(found)
@@ -359,6 +406,12 @@ async function foldFindingsIntoAsk(
     suggestions.unshift({ type: 'setMode', mode: 'acceptEdits' })
   }
   if (parts.length === 0 && offer.reason === undefined && suggestions.length === 0) return verdict
+  const { suggestedRule, suggestedRules, ...kept } = verdict.metadata ?? {}
+  const offered = suggestedRules ?? (suggestedRule ? [suggestedRule] : [])
+  const rules =
+    parts.length === 0 || kept.allowRulesOffered === false
+      ? { ...(suggestedRule ? { suggestedRule } : {}), ...(suggestedRules ? { suggestedRules } : {}) }
+      : await settlingOffer(toolName, input.command, input.cwd, offered, found, ctx, callContext)
   const message =
     parts.length === 0 || verdict.message === undefined
       ? verdict.message
@@ -368,7 +421,8 @@ async function foldFindingsIntoAsk(
     message,
     reason: message,
     metadata: {
-      ...verdict.metadata,
+      ...kept,
+      ...rules,
       ...offer,
       // The git-after-cd reason stays: it is why the dialog offers no rule.
       ...(verdict.metadata?.reason === REPOSITORY_CONFIG_REASON ? { reason: REPOSITORY_CONFIG_REASON } : {}),
@@ -416,15 +470,15 @@ export async function checkShellPaths(
   const dangerous = [...new Set(reading.reach.filter(r => r.dangerous).map(r => r.word))]
   if (dangerous.length > 0 && !(verdict.decision === 'ask' && verdict.safety)) {
     const part = `removes a filesystem root, a drive root or the home directory: ${dangerous.join(', ')}`
-    return askVerdict(toolName, input, [part], {}, true, callContext)
+    return askVerdict(toolName, input, [part], {}, true, callContext, NO_RULE_OFFER)
   }
   if (fence && 'ask' in fence && !(verdict.decision === 'ask' && verdict.safety)) {
-    return askVerdict(toolName, input, fence.ask, {}, true, callContext)
+    return askVerdict(toolName, input, fence.ask, {}, true, callContext, NO_RULE_OFFER)
   }
   if (verdict.decision === 'ask') {
     if (verdict.safety || verdict.resume.stage !== 'self') return verdict
     const found = await assess(reading, ctx, newResolutionMemo())
-    return foldFindingsIntoAsk(verdict, { ...input, command: input.command }, dialect, found, ruleSet.mode, callContext)
+    return foldFindingsIntoAsk(toolName, verdict, { ...input, command: input.command }, dialect, found, ruleSet.mode, ctx, callContext)
   }
   if (reading.reach.length === 0 && reading.nested.length === 0) return verdict
   if (verdict.decision !== 'allow') return verdict
@@ -433,18 +487,20 @@ export async function checkShellPaths(
   let found = await assess(reading, ctx, memo)
   if (verdict.rule !== undefined) {
     if (found.nested.length > 0 && !isExactCommandRule(verdict.rule)) {
-      return askVerdict(toolName, input, [nestedPart(found.nested)], {}, false, callContext)
+      const rules = exactLineOffer(toolName, input.command)
+      return askVerdict(toolName, input, [nestedPart(found.nested)], {}, false, callContext, rules)
     }
     if (ruleCoversLine(verdict.rule, input.command, toolName)) return verdict
     // Allowed one command at a time: the commands no allow rule covers are checked as usual.
-    const allow = [...(ruleSet.ruleLists?.allow ?? []), ...Object.values(ruleSet.allowRuleBook ?? {}).flatMap(rules => rules ?? [])]
-    const rest = lineWithoutCoveredCommands(toolName, input.command, allow)
+    const rest = lineWithoutCoveredCommands(toolName, input.command, keptAllowRules(callContext))
     found = await assess(readCallLine(rest, dialect, callContext, input.cwd), ctx, memo)
   }
 
   const parts = findingParts(found)
   if (parts.length === 0) return verdict
-  return askVerdict(toolName, input, parts, folderOffer(found.outside), false, callContext)
+  const { suggestedRule, suggestedRules } = suggestAllowRule(toolName, input)
+  const rules = await settlingOffer(toolName, input.command, input.cwd, suggestedRules ?? [suggestedRule], found, ctx, callContext)
+  return askVerdict(toolName, input, parts, folderOffer(found.outside), false, callContext, rules)
 }
 
 /**
