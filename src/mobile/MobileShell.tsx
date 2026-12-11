@@ -449,6 +449,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     handleAdoptDefaultSelection: clients.setModelSelection,
     handleSessionSelectModel,
     handleSetAutoCompactWindow,
+    loadContextPanelForSession: undefined,
     handleSelectProjectFolder,
     handleOpenProjectFolder: undefined,
     handleRevealProjectFolder: undefined,

@@ -1666,7 +1666,7 @@ export const ko: Messages = {
   'sessionRail.context.messages': '메시지',
   'sessionRail.context.memoryFiles': '메모리 파일',
   'sessionRail.context.systemPrompt': '시스템 프롬프트',
-  'sessionRail.context.skills': 'Skills',
+  'sessionRail.context.skills': '스킬',
   'sessionRail.context.mcpInstructions': 'MCP 서버 지침',
   'sessionRail.context.buffer': '자동 압축 버퍼',
   'sessionRail.context.free': '여유 공간',

@@ -68,15 +68,14 @@ function tree(rail: Partial<SessionRail>, usage: Partial<TokenUsageContextValue>
   return createElement(
     SessionCardsPopoverContext.Provider,
     { value: { docked: true, open: false, onClose: () => {} } },
-    createElement(
-      TokenUsageProvider,
-      { value: { messages: [], liveEvents: [], modelId: 'model-a', isStreaming: false, ...usage } },
-      createElement(
+    createElement(TokenUsageProvider, {
+      value: { messages: [], liveEvents: [], modelId: 'model-a', isStreaming: false, ...usage },
+      children: createElement(
         ProjectFolderContext.Provider,
         { value: folder },
         createElement(SessionRailContext.Provider, { value }, createElement(SessionCardStack, { history: null })),
       ),
-    ),
+    }),
   )
 }
 

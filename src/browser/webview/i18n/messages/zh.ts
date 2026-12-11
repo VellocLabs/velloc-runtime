@@ -1661,7 +1661,7 @@ export const zh: Messages = {
   'sessionRail.context.messages': '消息',
   'sessionRail.context.memoryFiles': '记忆文件',
   'sessionRail.context.systemPrompt': '系统提示词',
-  'sessionRail.context.skills': 'Skills',
+  'sessionRail.context.skills': '技能',
   'sessionRail.context.mcpInstructions': 'MCP 服务器指令',
   'sessionRail.context.buffer': '自动压缩缓冲区',
   'sessionRail.context.free': '可用空间',

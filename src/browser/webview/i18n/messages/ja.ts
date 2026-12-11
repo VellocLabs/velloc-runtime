@@ -1670,7 +1670,7 @@ export const ja: Messages = {
   'sessionRail.context.messages': 'メッセージ',
   'sessionRail.context.memoryFiles': 'メモリファイル',
   'sessionRail.context.systemPrompt': 'システムプロンプト',
-  'sessionRail.context.skills': 'Skills',
+  'sessionRail.context.skills': 'スキル',
   'sessionRail.context.mcpInstructions': 'MCP サーバーの指示',
   'sessionRail.context.buffer': '自動圧縮バッファ',
   'sessionRail.context.free': '空き容量',

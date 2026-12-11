@@ -27,10 +27,10 @@ import { useSessionRail } from "./session-rail-context";
  */
 
 const SWATCH_CLASS: Record<ContextSwatch, string> = {
-  c1: "bg-blue-500",
-  c2: "bg-orange-500",
-  c3: "bg-teal-500",
-  c4: "bg-amber-400",
+  c1: "bg-chart-3",
+  c2: "bg-chart-1",
+  c3: "bg-chart-2",
+  c4: "bg-chart-4",
   other: "bg-muted-foreground/70",
   buffer: "bg-muted-foreground/35",
   free: "bg-muted",
