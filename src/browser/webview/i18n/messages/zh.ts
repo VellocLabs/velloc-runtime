@@ -450,6 +450,9 @@ export const zh: Messages = {
   'action.refresh': '重新生成',
   'action.more': '更多',
   'action.edit': '编辑',
+  'action.forkDescription': '从这一处开一个新会话，当前会话保持原样。',
+  'action.rewindBusy': '{product} 正在处理，暂时无法回退',
+  'action.editBusy': '{product} 正在处理，暂时无法编辑',
   'action.exportMarkdown': '导出为 Markdown',
   'statusBar.collapseAll': '全部收起',
   'statusBar.lockToBottom': '锁定到底部',
@@ -2747,6 +2750,9 @@ export const zh: Messages = {
   'settings.time.hoursAgo': '{n} 小时前',
   'settings.time.dayAgo': '{n} 天前',
   'settings.time.daysAgo': '{n} 天前',
+  'thread.messageAge.now': '现在',
+  'thread.messageAge.yesterday': '昨天',
+  'thread.messageAge.dayBeforeYesterday': '前天',
 
   // ── 设置 — 关于 ───────────────────────────────────────────────────────
   'settings.about.title': '{product} 运行时',

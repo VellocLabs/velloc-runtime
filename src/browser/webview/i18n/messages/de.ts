@@ -452,6 +452,9 @@ export const de: Messages = {
   'action.refresh': 'Neu generieren',
   'action.more': 'Mehr',
   'action.edit': 'Bearbeiten',
+  'action.forkDescription': 'Startet ab hier eine neue Sitzung. Die aktuelle bleibt unverändert.',
+  'action.rewindBusy': 'Zurückspulen ist nicht möglich, während {product} arbeitet',
+  'action.editBusy': 'Bearbeiten ist nicht möglich, während {product} arbeitet',
   'action.exportMarkdown': 'Als Markdown exportieren',
   'statusBar.collapseAll': 'Alle einklappen',
   'statusBar.lockToBottom': 'Am unteren Rand fixieren',
@@ -2810,6 +2813,9 @@ export const de: Messages = {
   'settings.time.hoursAgo': 'vor {n} Stunden',
   'settings.time.dayAgo': 'vor {n} Tag',
   'settings.time.daysAgo': 'vor {n} Tagen',
+  'thread.messageAge.now': 'jetzt',
+  'thread.messageAge.yesterday': 'gestern',
+  'thread.messageAge.dayBeforeYesterday': 'vorgestern',
 
   // ── Einstellungen — Über ───────────────────────────────────────────────
   'settings.about.title': '{product} Runtime',

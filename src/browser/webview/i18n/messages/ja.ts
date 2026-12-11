@@ -449,6 +449,9 @@ export const ja: Messages = {
   'action.refresh': '再生成',
   'action.more': 'その他',
   'action.edit': '編集',
+  'action.forkDescription': 'ここから新しいセッションを始めます。今のセッションはそのまま残ります。',
+  'action.rewindBusy': '{product} の処理中は巻き戻せません',
+  'action.editBusy': '{product} の処理中は編集できません',
   'action.exportMarkdown': 'Markdown としてエクスポート',
   'statusBar.collapseAll': 'すべて折りたたむ',
   'statusBar.lockToBottom': '最下部に固定',
@@ -2779,6 +2782,9 @@ export const ja: Messages = {
   'settings.time.hoursAgo': '{n} 時間前',
   'settings.time.dayAgo': '{n} 日前',
   'settings.time.daysAgo': '{n} 日前',
+  'thread.messageAge.now': '今',
+  'thread.messageAge.yesterday': '昨日',
+  'thread.messageAge.dayBeforeYesterday': '一昨日',
 
   // ── 設定 — このアプリについて ─────────────────────────────────────────
   'settings.about.title': '{product} ランタイム',

@@ -448,6 +448,9 @@ export const ko: Messages = {
   'action.refresh': '다시 생성',
   'action.more': '더 보기',
   'action.edit': '편집',
+  'action.forkDescription': '여기서 새 세션을 시작합니다. 현재 세션은 그대로 유지됩니다.',
+  'action.rewindBusy': '{product}이(가) 작업하는 동안에는 되감기할 수 없습니다',
+  'action.editBusy': '{product}이(가) 작업하는 동안에는 편집할 수 없습니다',
   'action.exportMarkdown': 'Markdown으로 내보내기',
   'statusBar.collapseAll': '모두 접기',
   'statusBar.lockToBottom': '맨 아래에 고정',
@@ -2773,6 +2776,9 @@ export const ko: Messages = {
   'settings.time.hoursAgo': '{n}시간 전',
   'settings.time.dayAgo': '{n}일 전',
   'settings.time.daysAgo': '{n}일 전',
+  'thread.messageAge.now': '지금',
+  'thread.messageAge.yesterday': '어제',
+  'thread.messageAge.dayBeforeYesterday': '그저께',
 
   // ── 설정 — 정보 ───────────────────────────────────────────────────────
   'settings.about.title': '{product} 런타임',

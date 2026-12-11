@@ -449,6 +449,9 @@ export const fr: Messages = {
   'action.refresh': 'Regénérer',
   'action.more': 'Plus',
   'action.edit': 'Modifier',
+  'action.forkDescription': 'Démarre une nouvelle session à partir d’ici. La session actuelle reste telle quelle.',
+  'action.rewindBusy': 'Impossible de revenir en arrière pendant que {product} travaille',
+  'action.editBusy': 'Impossible de modifier pendant que {product} travaille',
   'action.exportMarkdown': 'Exporter en Markdown',
   'statusBar.collapseAll': 'Tout replier',
   'statusBar.lockToBottom': 'Rester en bas',
@@ -2819,6 +2822,9 @@ export const fr: Messages = {
   'settings.time.hoursAgo': 'il y a {n} heures',
   'settings.time.dayAgo': 'il y a {n} jour',
   'settings.time.daysAgo': 'il y a {n} jours',
+  'thread.messageAge.now': 'maintenant',
+  'thread.messageAge.yesterday': 'hier',
+  'thread.messageAge.dayBeforeYesterday': 'avant-hier',
 
   // ── Paramètres — À propos ──────────────────────────────────────────────
   'settings.about.title': 'Runtime {product}',

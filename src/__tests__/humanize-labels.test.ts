@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compactCount } from '../utils/humanize/compactCount'
 import { durationLabel } from '../utils/humanize/durationLabel'
-import { timeAgoLabel } from '../utils/humanize/timeAgoLabel'
+import { messageAge, messageTimeText } from '../utils/humanize/messageAge'
 
 // Short human labels shown in the transcript, status bar, Background Tasks
 // drawer and debug dumps: token counts ("159.2k"), elapsed spans ("1m 11s")
@@ -89,48 +89,42 @@ describe('durationLabel', () => {
   })
 })
 
-describe('timeAgoLabel', () => {
+describe('messageAge', () => {
   const now = new Date(2026, 5, 4, 12, 0, 0)
+  const ago = (ms: number) => new Date(now.getTime() - ms)
   const S = 1000
   const M = 60 * S
   const H = 60 * M
-  const D = 24 * H
-  const ago = (ms: number) => new Date(now.getTime() - ms)
-  const ahead = (ms: number) => new Date(now.getTime() + ms)
 
-  it('uses the largest whole unit, truncated', () => {
-    expect(timeAgoLabel(ago(5 * S), now)).toBe('5s ago')
-    expect(timeAgoLabel(ago(2 * M), now)).toBe('2m ago')
-    expect(timeAgoLabel(ago(119 * S), now)).toBe('1m ago')
-    expect(timeAgoLabel(ago(1 * H), now)).toBe('1h ago')
-    expect(timeAgoLabel(ago(23 * H + 59 * M), now)).toBe('23h ago')
-    expect(timeAgoLabel(ago(3 * D), now)).toBe('3d ago')
+  it('reads under a minute, and a clock ahead, as now', () => {
+    expect(messageAge(now, now)).toEqual({ kind: 'now' })
+    expect(messageAge(ago(59 * S), now)).toEqual({ kind: 'now' })
+    expect(messageAge(ago(-2 * H), now)).toEqual({ kind: 'now' })
   })
 
-  it('rolls up to weeks, 30-day months and 365-day years', () => {
-    expect(timeAgoLabel(ago(7 * D), now)).toBe('1w ago')
-    expect(timeAgoLabel(ago(8 * D), now)).toBe('1w ago')
-    expect(timeAgoLabel(ago(29 * D), now)).toBe('4w ago')
-    expect(timeAgoLabel(ago(30 * D), now)).toBe('1mo ago')
-    expect(timeAgoLabel(ago(40 * D), now)).toBe('1mo ago')
-    expect(timeAgoLabel(ago(364 * D), now)).toBe('12mo ago')
-    expect(timeAgoLabel(ago(365 * D), now)).toBe('1y ago')
-    expect(timeAgoLabel(ago(800 * D), now)).toBe('2y ago')
+  it('counts whole minutes, then whole hours within the day', () => {
+    expect(messageAge(ago(1 * M), now)).toEqual({ kind: 'minutes', n: 1 })
+    expect(messageAge(ago(59 * M + 59 * S), now)).toEqual({ kind: 'minutes', n: 59 })
+    expect(messageAge(ago(1 * H), now)).toEqual({ kind: 'hours', n: 1 })
+    expect(messageAge(ago(11 * H + 59 * M), now)).toEqual({ kind: 'hours', n: 11 })
   })
 
-  it('reads less than a second either way as "0s ago"', () => {
-    expect(timeAgoLabel(now, now)).toBe('0s ago')
-    expect(timeAgoLabel(ago(999), now)).toBe('0s ago')
-    expect(timeAgoLabel(ahead(999), now)).toBe('0s ago')
+  it('names the previous two calendar days, then counts days', () => {
+    expect(messageAge(new Date(2026, 5, 3, 23, 0), now)).toEqual({ kind: 'yesterday' })
+    expect(messageAge(new Date(2026, 5, 2, 1, 0), now)).toEqual({ kind: 'dayBeforeYesterday' })
+    expect(messageAge(new Date(2026, 5, 1, 23, 0), now)).toEqual({ kind: 'days', n: 3 })
+    expect(messageAge(new Date(2025, 5, 4, 12, 0), now)).toEqual({ kind: 'days', n: 365 })
   })
 
-  it('labels future timestamps (clock skew) as "in N<unit>"', () => {
-    expect(timeAgoLabel(ahead(2 * H), now)).toBe('in 2h')
-    expect(timeAgoLabel(ahead(90 * S), now)).toBe('in 1m')
-    expect(timeAgoLabel(ahead(5 * S), now)).toBe('in 5s')
+  it('words the hover time as date and minute in the locale', () => {
+    const text = messageTimeText(new Date(2026, 11, 11, 9, 47, 30), 'zh')
+    expect(text).toContain('2026年12月11日')
+    expect(text).toContain('9:47')
+    expect(text, 'no seconds').not.toContain(':30')
   })
 
-  it('defaults "now" to the current clock', () => {
-    expect(timeAgoLabel(new Date(Date.now() - 3 * H))).toBe('3h ago')
+  it('stays in minutes just after midnight', () => {
+    const midnight = new Date(2026, 5, 4, 0, 10)
+    expect(messageAge(new Date(2026, 5, 3, 23, 40), midnight)).toEqual({ kind: 'minutes', n: 30 })
   })
 })

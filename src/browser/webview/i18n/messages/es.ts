@@ -453,6 +453,9 @@ export const es: Messages = {
   'action.refresh': 'Regenerar',
   'action.more': 'Más',
   'action.edit': 'Editar',
+  'action.forkDescription': 'Inicia una sesión nueva desde aquí. La actual queda igual.',
+  'action.rewindBusy': 'No se puede retroceder mientras {product} está trabajando',
+  'action.editBusy': 'No se puede editar mientras {product} está trabajando',
   'action.exportMarkdown': 'Exportar como Markdown',
   'statusBar.collapseAll': 'Contraer todo',
   'statusBar.lockToBottom': 'Fijar abajo',
@@ -2814,6 +2817,9 @@ export const es: Messages = {
   'settings.time.hoursAgo': 'hace {n} horas',
   'settings.time.dayAgo': 'hace {n} día',
   'settings.time.daysAgo': 'hace {n} días',
+  'thread.messageAge.now': 'ahora',
+  'thread.messageAge.yesterday': 'ayer',
+  'thread.messageAge.dayBeforeYesterday': 'anteayer',
 
   // ── Configuración — Acerca de ──────────────────────────────────────────
   'settings.about.title': 'Runtime de {product}',

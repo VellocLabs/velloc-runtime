@@ -1,10 +1,12 @@
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAssistantState } from "@assistant-ui/react";
 import { useActionBarCopy } from "@assistant-ui/core/react";
 import { CheckIcon, CopyIcon } from "lucide-react";
-import { type FC } from "react";
-import { useT } from "@/browser/webview/i18n";
-import { timeAgoLabel } from "@/utils/humanize/timeAgoLabel";
+import { type FC, useSyncExternalStore } from "react";
+import { useLocale, useT } from "@/browser/webview/i18n";
+import { ageClockNow, subscribeAgeClock } from "@/utils/humanize/ageClock";
+import { messageAge, messageTimeText, type MessageAge } from "@/utils/humanize/messageAge";
 import { writeClipboard } from "@/utils/clipboard";
 
 // Boot instrumentation — capture the first message component to mount.
@@ -23,21 +25,46 @@ export function recordFirstMessageMounted(role: "user" | "assistant"): void {
   }
 }
 
-// Relative-time label ("1h ago") shown at the end of each message's action
+function ageText(age: MessageAge, t: ReturnType<typeof useT>): string {
+  switch (age.kind) {
+    case "now":
+      return t("thread.messageAge.now");
+    case "minutes":
+      return t(age.n === 1 ? "settings.time.minuteAgo" : "settings.time.minutesAgo", { n: age.n });
+    case "hours":
+      return t(age.n === 1 ? "settings.time.hourAgo" : "settings.time.hoursAgo", { n: age.n });
+    case "yesterday":
+      return t("thread.messageAge.yesterday");
+    case "dayBeforeYesterday":
+      return t("thread.messageAge.dayBeforeYesterday");
+    case "days":
+      return t("settings.time.daysAgo", { n: age.n });
+  }
+}
+
+// Relative-time label ("1 hour ago") shown at the end of each message's action
 // bar. Reads the message's `createdAt` (set by the assistant-ui adapter from
-// the transcript timestamp); the absolute time is in the `title` tooltip.
+// the transcript timestamp); hovering it shows the date and time.
 export const RowClock: FC = () => {
+  const t = useT();
+  const locale = useLocale();
   const createdAt = useAssistantState((s) => s.message.createdAt);
-  if (!createdAt) return null;
-  const date = createdAt instanceof Date ? createdAt : new Date(createdAt);
-  if (Number.isNaN(date.getTime())) return null;
+  const date = createdAt ? new Date(createdAt) : undefined;
+  const valid = date && !Number.isNaN(date.getTime()) ? date : undefined;
+  // The snapshot is the label itself, so a tick re-renders only rows whose text changed.
+  const label = useSyncExternalStore(subscribeAgeClock, () =>
+    valid ? ageText(messageAge(valid, ageClockNow()), t) : "",
+  );
+  if (!valid) return null;
   return (
-    <span
-      className="aui-message-timestamp self-center whitespace-nowrap px-1 text-xs text-muted-foreground/60"
-      title={date.toLocaleString()}
-    >
-      {timeAgoLabel(date)}
-    </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className="aui-message-timestamp self-center whitespace-nowrap px-1 text-xs text-muted-foreground/60">
+          {label}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top">{messageTimeText(valid, locale)}</TooltipContent>
+    </Tooltip>
   );
 };
 
@@ -60,7 +87,7 @@ export const MessageCopyButton: FC = () => {
   });
   if (disabled) return null;
   return (
-    <TooltipIconButton tooltip={t('action.copy')} onClick={() => copy()}>
+    <TooltipIconButton side="top" tooltip={t('action.copy')} onClick={() => copy()}>
       {isCopied ? <CheckIcon /> : <CopyIcon />}
     </TooltipIconButton>
   );

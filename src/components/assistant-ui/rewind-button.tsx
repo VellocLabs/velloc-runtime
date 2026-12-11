@@ -26,14 +26,25 @@ export const RewindButton: FC<{
   description?: string;
   confirmLabel?: string;
   testId?: string;
-}> = ({ onRewind, icon, label, description, confirmLabel, testId }) => {
+  /** Why the action is unavailable now: the button is dimmed and says so. */
+  blockedReason?: string;
+}> = ({ onRewind, icon, label, description, confirmLabel, testId, blockedReason }) => {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
+  // Becoming blocked closes an open question, so it never reopens on its own.
+  if (blockedReason !== undefined && confirming) setConfirming(false);
   return (
     <>
       <TooltipIconButton
+        side="top"
         tooltip={label ?? t("action.rewind")}
-        onClick={() => setConfirming(true)}
+        reason={blockedReason}
+        // `aria-disabled` rather than `disabled`, so hovering still shows the reason.
+        aria-disabled={blockedReason !== undefined || undefined}
+        className="aria-disabled:opacity-50"
+        onClick={() => {
+          if (blockedReason === undefined) setConfirming(true);
+        }}
       >
         {icon ?? <HistoryIcon />}
       </TooltipIconButton>

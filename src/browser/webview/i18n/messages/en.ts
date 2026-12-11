@@ -477,6 +477,9 @@ export const en = {
   'action.refresh': 'Refresh',
   'action.more': 'More',
   'action.edit': 'Edit',
+  'action.forkDescription': 'Start a new session from this point. The current one stays as it is.',
+  'action.rewindBusy': "Can't rewind while {product} is working",
+  'action.editBusy': "Can't edit while {product} is working",
   'action.exportMarkdown': 'Export as Markdown',
   'statusBar.collapseAll': 'Collapse all',
   'statusBar.lockToBottom': 'Lock to bottom',
@@ -2857,6 +2860,9 @@ export const en = {
   'settings.time.hoursAgo': '{n} hours ago',
   'settings.time.dayAgo': '{n} day ago',
   'settings.time.daysAgo': '{n} days ago',
+  'thread.messageAge.now': 'now',
+  'thread.messageAge.yesterday': 'yesterday',
+  'thread.messageAge.dayBeforeYesterday': 'the day before yesterday',
 
   // ── Settings — About ───────────────────────────────────────────────────
   'settings.about.title': '{product} Runtime',

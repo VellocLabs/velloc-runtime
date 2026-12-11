@@ -20,6 +20,7 @@ import { withoutReasoningParts } from '../browser/webview/showReasoning'
 // The row's labels go through i18n; echo the key.
 vi.mock('../browser/webview/i18n', () => ({
   useT: () => (key: string) => key,
+  useLocale: () => 'en',
 }))
 
 afterEach(() => cleanup())
