@@ -1763,6 +1763,7 @@ export const en = {
   'sessionRail.dialog.back': 'Back',
   'sessionRail.env.remoteMenu': "Share link",
   'sessionRail.env.remoteOpenIn': "Open in {browser}",
+  'sessionRail.env.remoteOpenFailed': "Couldn't open the browser. Copy the link instead.",
   'sessionRail.env.remoteOpenInBrowser': "Open in browser",
   'sessionRail.context.percent': "{percent}%",
   'sessionRail.environment.title': "Edit environment",

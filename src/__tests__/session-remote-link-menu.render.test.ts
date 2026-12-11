@@ -40,11 +40,15 @@ function access(over: Partial<RemoteAccessState> = {}): RemoteAccessState {
   }
 }
 
-function connection(browser: string | null, pairing: unknown = { pairId: 'p1', fragment: FRAGMENT }) {
+function connection(
+  browser: string | null,
+  pairing: unknown = { pairId: 'p1', fragment: FRAGMENT },
+  opened: unknown = { opened: true },
+) {
   const request = vi.fn(async (route: string) => {
     if (route === 'remote.currentPairing') return pairing
     if (route === 'remote.defaultBrowser') return { name: browser }
-    if (route === 'remote.openShareLink') return { opened: true }
+    if (route === 'remote.openShareLink') return opened
     return null
   })
   return { request, conn: { request } as unknown as Pick<RuntimeConnection, 'request'> }
@@ -73,6 +77,18 @@ describe('the Remote Control menu', () => {
     expect(screen.getByTestId('session-env-remote-open').textContent).toBe('Open in browser')
     fireEvent.click(screen.getByTestId('session-env-remote-open'))
     expect(request).toHaveBeenCalledWith('remote.openShareLink', {})
+    await waitFor(() => expect(screen.queryByTestId('session-env-remote-menu-content')).toBeNull())
+  })
+
+  it('a failed open keeps the menu open and says so', async () => {
+    const { conn } = connection(null, undefined, { opened: false, reason: 'no_host' })
+    open(access(), conn)
+    await screen.findByTestId('session-env-remote-qr')
+    fireEvent.click(screen.getByTestId('session-env-remote-open'))
+    expect((await screen.findByTestId('session-env-remote-open-failed')).textContent).toBe(
+      "Couldn't open the browser. Copy the link instead.",
+    )
+    expect(screen.getByTestId('session-env-remote-menu-content')).toBeTruthy()
   })
 
   it('Copy link copies the recommended link', async () => {

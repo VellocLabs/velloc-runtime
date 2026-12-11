@@ -1708,6 +1708,7 @@ export const fr: Messages = {
   'sessionRail.dialog.back': 'Retour',
   'sessionRail.env.remoteMenu': "Partager le lien",
   'sessionRail.env.remoteOpenIn': "Ouvrir dans {browser}",
+  'sessionRail.env.remoteOpenFailed': "Impossible d'ouvrir le navigateur. Copiez plutôt le lien.",
   'sessionRail.env.remoteOpenInBrowser': "Ouvrir dans le navigateur",
   'sessionRail.context.percent': "{percent} %",
   'sessionRail.environment.title': "Modifier l'environnement",

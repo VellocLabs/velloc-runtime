@@ -1694,6 +1694,7 @@ export const ja: Messages = {
   'sessionRail.dialog.back': '戻る',
   'sessionRail.env.remoteMenu': "共有リンク",
   'sessionRail.env.remoteOpenIn': "{browser} で開く",
+  'sessionRail.env.remoteOpenFailed': "ブラウザーを開けませんでした。代わりにリンクをコピーしてください。",
   'sessionRail.env.remoteOpenInBrowser': "ブラウザーで開く",
   'sessionRail.context.percent': "{percent}%",
   'sessionRail.environment.title': "環境を編集",
