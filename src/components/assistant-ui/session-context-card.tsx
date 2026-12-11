@@ -10,6 +10,7 @@ import { useTokenUsageContext } from "@/browser/webview/TokenUsageIndicator";
 import { baseName } from "@/utils/paths";
 import type { ContextPanelFigures } from "@/engine/contextPanel";
 import {
+  autoThresholdFigure,
   contextRowViews,
   contextThresholdOptions,
   formatPercent,
@@ -133,7 +134,7 @@ function ThresholdPicker({ modelWindow, locale }: { modelWindow: number; locale:
   const current = autoCompact?.windowTokens ?? "auto";
   const options = contextThresholdOptions(modelWindow);
   const editable = !!choose && autoCompact?.enabled !== false && !autoCompact?.lockedBy && autoCompact?.canSave !== false;
-  const autoLabel = t("sessionRail.context.thresholdAuto", { value: formatTokens(modelWindow, locale) });
+  const autoLabel = t("sessionRail.context.thresholdAuto", { value: formatTokens(autoThresholdFigure(modelWindow), locale) });
   const currentLabel = current === "auto" ? autoLabel : formatTokens(current, locale);
   if (autoCompact?.enabled === false) {
     return (

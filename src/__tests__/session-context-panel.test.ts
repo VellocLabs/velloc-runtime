@@ -8,6 +8,7 @@ import { breakdownWindow, type WindowBreakdownInput } from '../mods/windowBreakd
 import { contextPanelFigures } from '../engine/contextPanel'
 import {
   contextRowViews,
+  autoThresholdFigure,
   contextThresholdOptions,
   formatPercent,
   formatTokens,
@@ -94,6 +95,12 @@ describe('the Context card model', () => {
     expect(contextThresholdOptions(400_000)).toEqual([400_000, 300_000, 200_000, 100_000])
     expect(contextThresholdOptions(2_000_000)).toEqual([1_000_000, 500_000, 400_000, 300_000, 200_000, 100_000])
     expect(contextThresholdOptions(64_000)).toEqual([])
+  })
+
+  it('names the 400K default as Auto on a window above 500K', () => {
+    expect(autoThresholdFigure(1_000_000)).toBe(400_000)
+    expect(autoThresholdFigure(500_000)).toBe(500_000)
+    expect(autoThresholdFigure(200_000)).toBe(200_000)
   })
 
   it('colours the four largest categories and greys the rest; the reserve rows come last', () => {
