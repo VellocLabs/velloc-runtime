@@ -402,7 +402,7 @@ export function fileAskMetadata(
   const searches = !isWrite && toolName !== 'Read'
   const target = (isWrite ? extractFilePath(rawInput) : fileToolTarget(toolName, rawInput, callContext.options.cwd)) ?? ''
   // An ask rule outranks every allow rule, and a read whose path cannot be told is asked before any (F-13).
-  const ruleOffer =
+  const ruleOffer: Pick<ToolUseConfirmMetadata, 'suggestedRule' | 'suggestedRules' | 'allowRulesOffered'> =
     decision.verdictReason?.type === 'rule' || (!isWrite && target === '')
       ? { allowRulesOffered: false as const }
       : suggestAllowRule(toolName, rawInput)
