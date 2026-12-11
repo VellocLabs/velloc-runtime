@@ -7,12 +7,12 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   browserNameOfProgId,
   createSystemBrowser,
-  progIdOfRegOutput,
+  progIdOfOutput,
   type ArgvSpawner,
 } from '../browser/runtimeHub/systemBrowser'
 
 function spawnerAnswering(stdout: string, exitCode = 0) {
-  const calls: Array<{ file: string; args: string[] }> = []
+  const calls: Array<{ file: string; args: string[]; env?: Record<string, string> }> = []
   const spawn: ArgvSpawner = async (spec, handlers) => {
     calls.push(spec)
     queueMicrotask(() => {
@@ -32,17 +32,18 @@ describe('the default browser', () => {
     expect(browserNameOfProgId('SomethingElse')).toBeNull()
   })
 
-  it('reads the ProgId from reg query output', () => {
-    const out = '\r\nHKEY_CURRENT_USER\\...\\UserChoice\r\n    ProgId    REG_SZ    ChromeHTML\r\n\r\n'
-    expect(progIdOfRegOutput(out)).toBe('ChromeHTML')
-    expect(progIdOfRegOutput('ERROR: not found')).toBeNull()
+  it('reads the ProgId from the first printed line', () => {
+    expect(progIdOfOutput('\r\nChromeHTML\r\n')).toBe('ChromeHTML')
+    expect(progIdOfOutput('  \r\n')).toBeNull()
   })
 
-  it('name() queries the https association', async () => {
-    const { spawn, calls } = spawnerAnswering('    ProgId    REG_SZ    MSEdgeHTM\r\n')
+  // The host's shell service runs only allow-listed tool ids (powershell, pwsh, cmd, …):
+  // anything else, such as reg.exe or rundll32.exe, is refused before it starts.
+  it('name() reads the https association through powershell', async () => {
+    const { spawn, calls } = spawnerAnswering('MSEdgeHTM\r\n')
     expect(await createSystemBrowser(() => spawn).name()).toBe('Microsoft Edge')
-    expect(calls[0]!.file).toBe('reg.exe')
-    expect(calls[0]!.args).toContain('ProgId')
+    expect(calls[0]!.file).toBe('powershell')
+    expect(calls[0]!.args.at(-1)).toContain('UrlAssociations\\https\\UserChoice')
   })
 
   it('name() is null without a host or when the query fails', async () => {
@@ -51,10 +52,19 @@ describe('the default browser', () => {
     expect(await createSystemBrowser(() => spawn).name()).toBeNull()
   })
 
-  it('open() hands an http(s) URL to the shell URL handler as one argument', async () => {
+  it('open() passes the URL only in the environment, never in the command text', async () => {
     const { spawn, calls } = spawnerAnswering('')
-    expect(await createSystemBrowser(() => spawn).open('https://example.test/x?y=1#k')).toBe(true)
-    expect(calls).toEqual([{ file: 'rundll32.exe', args: ['url.dll,FileProtocolHandler', 'https://example.test/x?y=1#k'] }])
+    const url = "https://example.test/x?y=1&z='a';calc#k"
+    expect(await createSystemBrowser(() => spawn).open(url)).toBe(true)
+    expect(calls[0]!.file).toBe('powershell')
+    expect(calls[0]!.env).toEqual({ VELLOC_OPEN_URL: new URL(url).href })
+    expect(calls[0]!.args.join(' ')).not.toContain('example.test')
+    expect(calls[0]!.args.at(-1)).toBe('Start-Process -FilePath $env:VELLOC_OPEN_URL -ErrorAction Stop')
+  })
+
+  it('open() is false when the child fails', async () => {
+    const { spawn } = spawnerAnswering('', 1)
+    expect(await createSystemBrowser(() => spawn).open('https://example.test/')).toBe(false)
   })
 
   it('a child still running at the timeout is killed and released', async () => {
@@ -64,7 +74,7 @@ describe('the default browser', () => {
       const detach = vi.fn()
       const spawn: ArgvSpawner = async () => ({ kill, detach }) as never
       const pending = createSystemBrowser(() => spawn).name()
-      await vi.advanceTimersByTimeAsync(5_000)
+      await vi.advanceTimersByTimeAsync(10_000)
       expect(await pending).toBeNull()
       await vi.runAllTimersAsync()
       expect(kill).toHaveBeenCalledTimes(1)

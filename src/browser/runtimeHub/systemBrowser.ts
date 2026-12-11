@@ -2,13 +2,15 @@
  * The operating system's default web browser, reached from the runtime (F-24):
  * its display name, and opening a URL in it rather than in Velloc's own
  * windows. Windows only; elsewhere both answer "not available".
- * Security: every call is an argv spawn (no shell), so a URL is one argument
- * and never parsed as a command. Callers pass only URLs they built.
+ * Both run Windows PowerShell, a tool id the host's shell service allows.
+ * Security: the scripts are constants; the URL reaches the child only as the
+ * `VELLOC_OPEN_URL` environment variable, never in the command text, so it is
+ * never parsed as code. Callers pass only URLs they built.
  */
 import type { NativeStreamChild, NativeStreamHandlers } from '../bridge/nativePrimitives'
 
 export type ArgvSpawner = (
-  spec: { file: string; args: string[] },
+  spec: { file: string; args: string[]; env?: Record<string, string> },
   handlers: NativeStreamHandlers,
 ) => Promise<NativeStreamChild>
 
@@ -19,8 +21,15 @@ export type SystemBrowser = {
   open(url: string): Promise<boolean>
 }
 
-const USER_CHOICE_KEY =
-  'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice'
+const POWERSHELL = 'powershell'
+const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']
+const OPEN_URL_VAR = 'VELLOC_OPEN_URL'
+
+/** Prints the ProgId of the https association. */
+const READ_PROG_ID =
+  "(Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice' -Name ProgId -ErrorAction Stop).ProgId"
+/** Hands the URL in the environment to the shell's URL handler. */
+const OPEN_URL = `Start-Process -FilePath $env:${OPEN_URL_VAR} -ErrorAction Stop`
 
 /** ProgId prefixes of common browsers, longest match first by listing order. */
 const BROWSER_NAMES: ReadonlyArray<readonly [string, string]> = [
@@ -44,18 +53,18 @@ export function browserNameOfProgId(progId: string): string | null {
   return prefixed ? prefixed[1] : null
 }
 
-/** The ProgId value in `reg query … /v ProgId` output, or null. */
-export function progIdOfRegOutput(output: string): string | null {
-  const match = /^\s*ProgId\s+REG_SZ\s+(\S.*?)\s*$/m.exec(output)
-  return match ? match[1]! : null
+/** The ProgId the read script printed, or null when it printed nothing. */
+export function progIdOfOutput(output: string): string | null {
+  const line = output.split(/\r?\n/).map(part => part.trim()).find(part => part.length > 0)
+  return line ?? null
 }
 
 /** Runs one argv child to its exit; its stdout text and exit code. A child
  *  still running at the timeout is killed and its stream released. */
 async function runToExit(
   spawn: ArgvSpawner,
-  spec: { file: string; args: string[] },
-  timeoutMs = 5_000,
+  spec: { file: string; args: string[]; env?: Record<string, string> },
+  timeoutMs = 10_000,
 ): Promise<{ code: number | null; stdout: string }> {
   const decoder = new TextDecoder()
   let stdout = ''
@@ -99,11 +108,11 @@ export function createSystemBrowser(spawner: () => ArgvSpawner | null): SystemBr
       const spawn = spawner()
       if (!spawn) return null
       const { code, stdout } = await runToExit(spawn, {
-        file: 'reg.exe',
-        args: ['query', USER_CHOICE_KEY, '/v', 'ProgId'],
+        file: POWERSHELL,
+        args: [...POWERSHELL_ARGS, READ_PROG_ID],
       })
       if (code !== 0) return null
-      const progId = progIdOfRegOutput(stdout)
+      const progId = progIdOfOutput(stdout)
       return progId ? browserNameOfProgId(progId) : null
     },
     async open(url) {
@@ -117,8 +126,9 @@ export function createSystemBrowser(spawner: () => ArgvSpawner | null): SystemBr
       const spawn = spawner()
       if (!spawn) return false
       const { code } = await runToExit(spawn, {
-        file: 'rundll32.exe',
-        args: ['url.dll,FileProtocolHandler', parsed.href],
+        file: POWERSHELL,
+        args: [...POWERSHELL_ARGS, OPEN_URL],
+        env: { [OPEN_URL_VAR]: parsed.href },
       })
       return code === 0
     },
