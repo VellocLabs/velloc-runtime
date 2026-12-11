@@ -293,6 +293,7 @@ export const ko: Messages = {
   'sidebar.showNestedSessions': '하위 세션 표시',
   'sidebar.hideNestedSessions': '하위 세션 숨기기',
   'sidebar.expandSection': '펼치기',
+  'sidebar.collapseSection': '접기',
   'sidebar.expandProject': '워크스페이스 펼치기',
   'sidebar.collapseProject': '워크스페이스 접기',
   // Client update: the bottom-of-sidebar restart notice.

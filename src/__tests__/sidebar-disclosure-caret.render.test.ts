@@ -70,15 +70,30 @@ describe('nested-session toggle', () => {
     expect(toggle().getAttribute('title')).toBe(en['sidebar.showNestedSessions'])
   })
 
-  it('draws the Recents header caret after its label, tipped "Expand", only while collapsed', () => {
+  it('draws the Recents header caret after its label: down tipped "Collapse", right tipped "Expand"', () => {
     renderTree()
     const header = screen.getByTestId('sidebar-recents-toggle')
-    expect(header.querySelector('[data-slot="disclosure-caret"]')).toBeNull()
+    const open = header.querySelector('[data-slot="disclosure-caret"]')!
+    expect(open.getAttribute('title')).toBe(en['sidebar.collapseSection'])
+    expect(header.lastElementChild).toBe(open)
+    expectChevron(open, 'down')
     fireEvent.click(header)
     const caret = header.querySelector('[data-slot="disclosure-caret"]')!
     expect(caret.getAttribute('title')).toBe(en['sidebar.expandSection'])
     expect(header.lastElementChild).toBe(caret)
     expectChevron(caret, 'right')
+  })
+
+  it('draws the Pinned header caret down while expanded, right once collapsed', () => {
+    render(createElement(Sidebar, {
+      title: 'Conversation', sessionId: 'none', activeSessionId: 'none',
+      sessions: [item('a', { pinned: true }), item('b')],
+      collapsed: false,
+    }))
+    const header = screen.getByTestId('sidebar-pinned-toggle')
+    expectChevron(header.querySelector('[data-slot="disclosure-caret"]')!, 'down')
+    fireEvent.click(header)
+    expectChevron(header.querySelector('[data-slot="disclosure-caret"]')!, 'right')
   })
 
   it('draws the nested-session toggle as a down chevron, right once collapsed', () => {
@@ -106,6 +121,10 @@ describe('workspace disclosure', () => {
     expect(caret.getAttribute('title')).toBe(en['sidebar.expandSection'])
     expect(header.lastElementChild).toBe(caret)
     expectChevron(caret, 'right')
+    fireEvent.click(header)
+    const open = header.querySelector('[data-slot="disclosure-caret"]')!
+    expect(open.getAttribute('title')).toBe(en['sidebar.collapseSection'])
+    expectChevron(open, 'down')
   })
 
   it('puts the project caret after the name and flips its tip on toggle', () => {

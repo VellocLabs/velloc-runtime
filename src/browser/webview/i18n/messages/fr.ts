@@ -292,6 +292,7 @@ export const fr: Messages = {
   'sidebar.showNestedSessions': 'Afficher les sous-sessions',
   'sidebar.hideNestedSessions': 'Masquer les sous-sessions',
   'sidebar.expandSection': 'Développer',
+  'sidebar.collapseSection': 'Réduire',
   'sidebar.expandProject': 'Développer l’espace de travail',
   'sidebar.collapseProject': 'Réduire l’espace de travail',
   // Client update: the bottom-of-sidebar restart notice.

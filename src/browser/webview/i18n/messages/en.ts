@@ -298,6 +298,7 @@ export const en = {
   'sidebar.showNestedSessions': 'Show nested sessions',
   'sidebar.hideNestedSessions': 'Hide nested sessions',
   'sidebar.expandSection': 'Expand',
+  'sidebar.collapseSection': 'Collapse',
   'sidebar.expandProject': 'Expand workspace',
   'sidebar.collapseProject': 'Collapse workspace',
   // Client update: the bottom-of-sidebar restart notice.
