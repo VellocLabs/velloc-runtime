@@ -13,6 +13,7 @@ import {
   type ToolCheckResult,
 } from '../../mods/toolCallEvent'
 import { suggestAllowRule } from '../../permissions/ruleEngine'
+import { offerOnlySettlingRules, withoutRuleOffer } from '../../permissions/askRuleOffers'
 import { traceLine } from '../../utils/debugLog'
 import type { ToolCallExtensions } from '../toolExtensionSeam'
 import type { ToolPermissionVerdict } from './toolPermissionGate'
@@ -79,14 +80,18 @@ export function verdictOfToolCheck(
       }
     }
     case 'ask': {
-      const { suggestedRule, suggestedRules, summary } = suggestAllowRule(tool.name, input)
+      // Over core's allow no kept rule stops a hook's ask; over core's ask, core's offer stands (F-13).
+      const metadata =
+        verdict.decision === 'ask'
+          ? offerOnlySettlingRules(verdict, false)
+          : withoutRuleOffer({ summary: suggestAllowRule(tool.name, input).summary })
       return {
         decision: 'ask',
         // On core's allow, the input it settled on (a tool's check may have
         // normalized it) is the one asked about and run.
         requestedInput: verdict.decision === 'allow' ? verdict.updatedInput : input,
         message: answer.reason ?? 'Permission required',
-        metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary },
+        metadata,
         safety: false,
         resume: { stage: 'hook', ruleSet: undefined as never },
         ...(answer.reason !== undefined ? { reason: answer.reason } : {}),

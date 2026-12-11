@@ -237,41 +237,33 @@ describe('shell directory guard', () => {
   })
 
   describe('what "Always allow" offers on a path-check ask', () => {
+    /** The rules the ask offers to keep; null when it offers none. */
     const offeredOf = (verdict: Awaited<ReturnType<typeof decide>>): string[] | null => {
       expect(verdict.decision).toBe('ask')
       if (verdict.decision !== 'ask') return []
-      if (verdict.metadata?.allowRulesOffered === false) return null
-      return verdict.metadata?.suggestedRules ?? [verdict.metadata?.suggestedRule ?? '']
+      const rule = verdict.metadata?.suggestedRule
+      if (verdict.metadata?.allowRulesOffered === false || !rule) return null
+      return verdict.metadata?.suggestedRules ?? [rule]
     }
     const exactRule = (line: string) => formatRuleText({ toolName: 'Bash', ruleContent: line })
 
-    it('offers the exact line for a nested line a prefix rule allowed, and that rule lets it run', async () => {
+    it('offers no rule for a nested line, with a prefix rule kept or none', async () => {
       const line = 'cd D:/work/project/sub && node -e "console.log(1)" | head -5'
-      const allow = ['Bash(node:*)']
-      const offered = offeredOf(await decide(line, { allow }))
-      expect(offered).toEqual([exactRule(line)])
-      expect(await decide(line, { allow: [...allow, ...offered!] })).toMatchObject({ decision: 'allow' })
-    })
-
-    it('offers the exact line for a nested line no rule allowed, and that rule lets it run', async () => {
-      for (const line of ['python -c "print(1)"', 'node -e "1"']) {
-        const offered = offeredOf(await decide(line))
-        expect(offered, line).toEqual([exactRule(line)])
-        expect(await decide(line, { allow: offered! }), line).toMatchObject({ decision: 'allow' })
+      expect(offeredOf(await decide(line, { allow: ['Bash(node:*)'] }))).toBeNull()
+      for (const one of ['python -c "print(1)"', 'node -e "1"', 'node -e "2*3"']) {
+        expect(offeredOf(await decide(one)), one).toBeNull()
+        expect(offeredOf(await decide(one, { allow: ['Bash(node:*)', 'Bash(python:*)'] })), one).toBeNull()
       }
     })
 
-    it('lets a kept exact rule run a one-command nested line a prefix rule matches first', async () => {
+    it('still runs a nested line on an exact rule already kept, beside a prefix rule that matches first', async () => {
       const line = 'node -e "1"'
       const allow = ['Bash(node:*)']
-      expect(offeredOf(await decide(line, { allow }))).toEqual([exactRule(line)])
       expect(await decide(line, { allow: [...allow, exactRule(line)] })).toMatchObject({ decision: 'allow' })
+      const piped = 'cd D:/work/project/sub && node -e "console.log(1)" | head -5'
+      expect(await decide(piped, { allow: [...allow, exactRule(piped)] })).toMatchObject({ decision: 'allow' })
       expect((await decide('node -e "2"', { allow: [...allow, exactRule(line)] })).decision).toBe('ask')
       expect((await decide(line, { allow: [...allow, `PowerShell(${line})`] })).decision).toBe('ask')
-    })
-
-    it('offers no rule for a nested line that reads as a wildcard pattern', async () => {
-      expect(offeredOf(await decide('node -e "2*3"', { allow: ['Bash(node:*)'] }))).toBeNull()
     })
 
     it('keeps the per-command rules when they let the line run', async () => {
@@ -282,13 +274,11 @@ describe('shell directory guard', () => {
       expect(await decide(line, { allow: [...allow, ...offered!] })).toMatchObject({ decision: 'allow' })
     })
 
-    it('offers the exact line when the per-command rules would leave the line asking', async () => {
+    it('offers no rule when the per-command rules would leave the line asking', async () => {
       // The read-only `cat` gets no rule of its own, so `node:*` alone would leave its outside read asking.
       const line = 'cat E:/elsewhere/a.txt && node tool.js'
       expect((await decide(line, { allow: ['Bash(node:*)'] })).decision).toBe('ask')
-      const offered = offeredOf(await decide(line))
-      expect(offered).toEqual([exactRule(line)])
-      expect(await decide(line, { allow: offered! })).toMatchObject({ decision: 'allow' })
+      expect(offeredOf(await decide(line))).toBeNull()
     })
 
     it('offers no rule on a safety ask', async () => {

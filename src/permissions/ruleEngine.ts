@@ -368,19 +368,26 @@ export function evaluateRuleGate(
   return { behavior: 'passthrough' }
 }
 
+/** What "Always allow" offers for a call: the rule(s) it adds to
+ *  `permissions.allow`; no `suggestedRule` when it offers none. */
+export type AllowRuleOffer = {
+  suggestedRule?: string
+  suggestedRules?: string[]
+  summary?: string
+}
+
 /**
  * The rule "Always allow" adds to `permissions.allow` for a call, plus a short
  * summary for the prompt. Shell tools: one rule per command (`suggestShellRules`;
- * `suggestedRules` when several). WebFetch: the URL's host, so one site is not
- * every site. Other tools: the tool-wide rule.
+ * `suggestedRules` when several), none when only the exact line would fit.
+ * WebFetch: the URL's host, so one site is not every site. Other tools: the
+ * tool-wide rule.
  */
-export function suggestAllowRule(
-  toolName: string,
-  input: Record<string, unknown>,
-): { suggestedRule: string; suggestedRules?: string[]; summary?: string } {
+export function suggestAllowRule(toolName: string, input: Record<string, unknown>): AllowRuleOffer {
   if (isShellTool(toolName) && typeof input.command === 'string' && input.command.length > 0) {
     const command = input.command
     const rules = suggestShellRules(toolName, command)
+    if (rules.length === 0) return { summary: command }
     return {
       suggestedRule: rules[0]!,
       ...(rules.length > 1 ? { suggestedRules: rules } : {}),

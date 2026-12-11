@@ -30,6 +30,7 @@ import {
   vetFileWrite,
 } from '../../permissions/filesystemPermission'
 import { evaluateRuleGate, suggestAllowRule } from '../../permissions/ruleEngine'
+import { offerOnlySettlingRules, withoutRuleOffer } from '../../permissions/askRuleOffers'
 import { isShellTool } from '../../permissions/shellSegments'
 import { checkShellPaths } from '../../permissions/shellDirectoryGuard'
 import { dontAskRejectMessage, ruleDenialMessage } from '../../permissions/denialMessages'
@@ -175,6 +176,8 @@ async function runNestedToolCore(
     // Security: with managed rules only, no hook allows and no allow rule is
     // offered (F-13).
     const managedRulesOnly = context.readAppState?.().permissionRules?.managedRulesOnly === true
+    // An ask with no metadata (a fence, rule or path-safety ask) offers no rule: none settles it (F-13).
+    const offer = metadata ?? withoutRuleOffer(undefined)
     const hookOptions = managedRulesOnly ? { allowFromHooks: false } : undefined
     if (context.readAppState?.().permissionRules?.mode === 'dontAsk') {
       denialMessage = dontAskRejectMessage(name)
@@ -217,13 +220,13 @@ async function runNestedToolCore(
           behavior: 'ask',
           message,
           updatedInput: askInput,
+          ...offer,
           ...(managedRulesOnly ? { allowRulesOffered: false as const } : {}),
-          ...metadata,
         },
         askedAtMs: Date.now(),
       },
       context,
-      permissionSuggestionsOf(metadata),
+      permissionSuggestionsOf(managedRulesOnly ? withoutRuleOffer(offer) : offer),
       hookOptions,
     )
     if (resolution.behavior !== 'allow') {
@@ -310,7 +313,12 @@ async function runNestedToolCore(
       const verdict = await nestedShellVerdict(tool, input, ruleDecision, context, planModeContext, options?.registeredCommand)
       if (verdict.decision === 'deny') return { ok: false, data: verdict.message }
       if (verdict.decision === 'ask') {
-        const allowed = await askNested(verdict.requestedInput, verdict.message ?? 'Permission required', verdict.metadata)
+        const managed = context.readAppState?.().permissionRules?.managedRulesOnly === true
+        const allowed = await askNested(
+          verdict.requestedInput,
+          verdict.message ?? 'Permission required',
+          offerOnlySettlingRules(verdict, managed),
+        )
         if (!allowed) return { ok: false, data: denialMessage! }
         finalInput = allowed
       } else {
@@ -372,7 +380,8 @@ async function runNestedToolCore(
       }
     }
     if (permission.behavior === 'ask') {
-      const allowed = await askNested(finalInput, permission.message)
+      // A tool-wide allow rule skips this self-gate, so that is what it offers.
+      const allowed = await askNested(finalInput, permission.message, suggestAllowRule(name, finalInput))
       if (!allowed) return { ok: false, data: denialMessage! }
       finalInput = allowed
     } else if ('updatedInput' in permission && permission.updatedInput) {

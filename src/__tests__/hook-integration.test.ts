@@ -560,6 +560,8 @@ describe('rule-based permission gate through runToolUse', () => {
     const pending = context.readAppState().pendingPermissions ?? {}
     expect(Object.values(pending)[0]?.toolName).toBe('EchoTool')
     expect(Object.values(pending)[0]?.suggestedRule).toBe('EchoTool')
+    // An ask rule outranks every allow rule, so the banner offers none to keep.
+    expect(Object.values(pending)[0]?.allowRulesOffered).toBe(false)
   })
 })
 
@@ -891,6 +893,7 @@ describe('tool checkPermissions ask → permission banner (not a dead-end)', () 
     const pending = appState.pendingPermissions?.['tc-ask']
     expect(pending?.toolName).toBe('AskingTool')
     expect(pending?.suggestedRule).toBeDefined()
+    expect(pending?.allowRulesOffered).toBeUndefined()
   })
 
   it('queues a tool permission ask and continues the same call on allow', async () => {
