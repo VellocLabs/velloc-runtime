@@ -126,8 +126,8 @@ const TOKEN_COLUMNS = `COUNT(*), SUM(CASE WHEN s.outcome = ${OUTCOME_FAILED} THE
 
 const FILE_SUMS = [
   `SUM(f.op = ${READ})`,
-  `TOTAL(CASE WHEN f.op = ${READ} THEN f.bytes END)`,
-  `TOTAL(CASE WHEN f.op = ${READ} THEN f.lines END)`,
+  `TOTAL(CASE WHEN f.op = ${READ} AND f.outcome = ${OUTCOME_OK} THEN f.bytes END)`,
+  `TOTAL(CASE WHEN f.op = ${READ} AND f.outcome = ${OUTCOME_OK} THEN f.lines END)`,
   `SUM(f.op <> ${READ})`,
   `SUM(f.op <> ${READ} AND f.outcome = ${OUTCOME_FAILED})`,
   `TOTAL(CASE WHEN f.op <> ${READ} AND f.outcome = ${OUTCOME_OK} THEN f.added END)`,
