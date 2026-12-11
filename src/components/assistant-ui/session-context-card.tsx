@@ -11,10 +11,12 @@ import { baseName } from "@/utils/paths";
 import type { ContextPanelFigures } from "@/engine/contextPanel";
 import {
   autoThresholdFigure,
+  contextFill,
   contextRowViews,
   contextThresholdOptions,
   formatPercent,
   formatTokens,
+  type ContextFill,
   type ContextRowView,
   type ContextSwatch,
 } from "@/browser/webview/layout/contextCardModel";
@@ -36,6 +38,12 @@ const SWATCH_CLASS: Record<ContextSwatch, string> = {
   other: "bg-context-other",
   buffer: "bg-muted-foreground/35",
   free: "bg-muted",
+};
+
+const FILL_CLASS: Record<ContextFill, string> = {
+  normal: "bg-context-1",
+  high: "bg-context-2",
+  critical: "bg-destructive",
 };
 
 const ROW_LABEL: Record<ContextRowView["key"], MessageKey> = {
@@ -237,7 +245,7 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
             <span>{t("sessionRail.context.percent", { percent: Math.round(percent) })}</span>
             <span aria-hidden className="h-1.5 w-10 overflow-hidden rounded-full bg-muted">
               <span
-                className="block h-full rounded-full bg-foreground/60"
+                className={cn("block h-full rounded-full", FILL_CLASS[contextFill(percent)])}
                 style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
               />
             </span>

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import { breakdownWindow, type WindowBreakdownInput } from '../mods/windowBreakdown'
 import { contextPanelFigures } from '../engine/contextPanel'
 import {
+  contextFill,
   contextRowViews,
   autoThresholdFigure,
   contextThresholdOptions,
@@ -112,6 +113,10 @@ describe('the Context card model', () => {
     expect(views.used.findIndex(row => row.key === 'messages')).toBeGreaterThan(0)
     expect(views.reserve.map(row => row.key)).toEqual(['buffer', 'free'])
     expect(views.used.find(row => row.key === 'messages')!.percent).toBeCloseTo(0.25)
+  })
+
+  it('raises the summary bar level at 60% and 80% of the percent shown', () => {
+    expect([0, 59.4, 59.5, 79.4, 79.5, 120].map(contextFill)).toEqual(['normal', 'normal', 'high', 'high', 'critical', 'critical'])
   })
 
   it('formats percentages to one decimal and token counts compactly per locale', () => {
