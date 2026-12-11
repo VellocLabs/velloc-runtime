@@ -24,9 +24,6 @@ export function recordFirstMessageMounted(role: "user" | "assistant"): void {
   }
 }
 
-// Relative-time label ("1 hour ago") shown at the end of each message's action
-// bar. Reads the message's `createdAt` (set by the assistant-ui adapter from
-// the transcript timestamp); the absolute time is in the `title` tooltip.
 function ageText(age: MessageAge, t: ReturnType<typeof useT>): string {
   switch (age.kind) {
     case "now":
@@ -44,6 +41,9 @@ function ageText(age: MessageAge, t: ReturnType<typeof useT>): string {
   }
 }
 
+// Relative-time label ("1 hour ago") shown at the end of each message's action
+// bar. Reads the message's `createdAt` (set by the assistant-ui adapter from
+// the transcript timestamp); the absolute time is in the `title` tooltip.
 export const RowClock: FC = () => {
   const t = useT();
   const createdAt = useAssistantState((s) => s.message.createdAt);
