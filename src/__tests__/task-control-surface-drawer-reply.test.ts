@@ -26,13 +26,15 @@ describe('drawer transcript reply', () => {
   afterEach(() => vi.useRealTimers())
 
   it('replies with null entries when the storage read rejects', async () => {
-    const surface = surfaceWithStorage(async () => {
+    const load = vi.fn(async () => {
       throw new Error('boom')
     })
+    const surface = surfaceWithStorage(load)
     const port = { postMessage: vi.fn() }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     surface.handleDrawerTranscript(port as any, message as any)
     await vi.waitFor(() => expect(port.postMessage).toHaveBeenCalledTimes(1))
+    expect(load).toHaveBeenCalledWith('sess-1')
     expect(port.postMessage.mock.calls[0]![0].payload).toMatchObject({
       requestId: 'req-1',
       entries: null,

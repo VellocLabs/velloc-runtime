@@ -85,13 +85,11 @@ export async function settleDrawerLoad<T>(
       }),
     ])
   } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    const elapsedMs = Date.now() - started
+    console.warn('[task] drawer %s load failed for %s after %d ms: %s', part, sessionId, elapsedMs, reason)
     getSessionTracer().event('worker.task.drawerLoadFailed', {
-      attrs: {
-        part,
-        sessionId,
-        reason: error instanceof Error ? error.message : String(error),
-        elapsedMs: Date.now() - started,
-      },
+      attrs: { part, sessionId, reason, elapsedMs },
     })
     return null
   } finally {
@@ -602,10 +600,14 @@ export class TaskControlSurface {
     message: Extract<SharedWorkerInboundMessage, { type: 'task.transcript' }>,
   ): void {
     const { sessionId, requestId } = message
-    const id = this.resolveNative(sessionId)
-    const viewedShell = this.liveShell(id)
-    if (viewedShell && !viewedShell.finalized) {
-      this.shells.kickPoll(id)
+    try {
+      const id = this.resolveNative(sessionId)
+      const viewedShell = this.liveShell(id)
+      if (viewedShell && !viewedShell.finalized) {
+        this.shells.kickPoll(id)
+      }
+    } catch (error) {
+      console.warn('[task] drawer shell refresh failed for %s: %s', sessionId, error instanceof Error ? error.message : String(error))
     }
     // Contract: always posts one reply. A load that rejects or outlasts the
     // deadline yields null for its half, so the client never waits out its own
