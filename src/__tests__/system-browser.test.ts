@@ -1,7 +1,7 @@
 /**
- * The system's default browser (F-24): its name read from the URL
- * association, and a URL opened through an argv spawn — never a shell, and
- * only for http and https.
+ * The system's default browser (F-24): its name read from the URL association
+ * through PowerShell, and a URL opened by the host's `ui.openExternal` — only
+ * http and https.
  */
 import { describe, expect, it, vi } from 'vitest'
 import {
@@ -9,12 +9,13 @@ import {
   createSystemBrowser,
   progIdOfOutput,
   type ArgvSpawner,
+  type ExternalOpener,
 } from '../browser/runtimeHub/systemBrowser'
 
 const HOME = () => 'C:\\Users\\u'
 
 function spawnerAnswering(stdout: string, exitCode = 0) {
-  const calls: Array<{ file: string; args: string[]; cwd: string; env?: Record<string, string> }> = []
+  const calls: Array<{ file: string; args: string[]; cwd: string }> = []
   const spawn: ArgvSpawner = async (spec, handlers) => {
     calls.push(spec)
     queueMicrotask(() => {
@@ -24,6 +25,18 @@ function spawnerAnswering(stdout: string, exitCode = 0) {
     return {} as never
   }
   return { spawn, calls }
+}
+
+function browserWith(over: {
+  spawn?: ArgvSpawner | null
+  home?: string | null
+  open?: ExternalOpener | null
+}) {
+  return createSystemBrowser({
+    spawner: () => over.spawn ?? null,
+    homeDir: () => (over.home === undefined ? HOME() : over.home),
+    opener: () => over.open ?? null,
+  })
 }
 
 describe('the default browser', () => {
@@ -39,48 +52,41 @@ describe('the default browser', () => {
     expect(progIdOfOutput('  \r\n')).toBeNull()
   })
 
-  // The host's shell service runs only allow-listed tool ids (powershell, pwsh, cmd, …):
-  // anything else, such as reg.exe or rundll32.exe, is refused before it starts.
-  it('name() reads the https association through powershell', async () => {
+  // The host's shell service runs only allow-listed tool ids (powershell, pwsh, cmd, …)
+  // and refuses a spawn without a valid cwd.
+  it('name() reads the https association through powershell, in the home folder', async () => {
     const { spawn, calls } = spawnerAnswering('MSEdgeHTM\r\n')
-    expect(await createSystemBrowser(() => spawn, HOME).name()).toBe('Microsoft Edge')
+    expect(await browserWith({ spawn }).name()).toBe('Microsoft Edge')
     expect(calls[0]!.file).toBe('powershell')
+    expect(calls[0]!.cwd).toBe('C:\\Users\\u')
     expect(calls[0]!.args.at(-1)).toContain('UrlAssociations\\https\\UserChoice')
   })
 
-  it('name() is null without a host or when the query fails', async () => {
-    expect(await createSystemBrowser(() => null, HOME).name()).toBeNull()
-    const { spawn } = spawnerAnswering('', 1)
-    expect(await createSystemBrowser(() => spawn, HOME).name()).toBeNull()
+  it('name() is null without a host, without a home, or when the query fails', async () => {
+    expect(await browserWith({}).name()).toBeNull()
+    const { spawn, calls } = spawnerAnswering('ChromeHTML')
+    expect(await browserWith({ spawn, home: null }).name()).toBeNull()
+    expect(calls).toEqual([])
+    expect(await browserWith({ spawn: spawnerAnswering('', 1).spawn }).name()).toBeNull()
   })
 
-  it('open() passes the URL only in the environment, never in the command text', async () => {
-    const { spawn, calls } = spawnerAnswering('')
-    const url = "https://example.test/x?y=1&z='a';calc#k"
-    expect(await createSystemBrowser(() => spawn, HOME).open(url)).toEqual({ opened: true })
-    expect(calls[0]!.file).toBe('powershell')
-    // The host's shell service refuses a spawn without a valid cwd.
-    expect(calls[0]!.cwd).toBe('C:\\Users\\u')
-    expect(calls[0]!.env).toEqual({ VELLOC_OPEN_URL: new URL(url).href })
-    expect(calls[0]!.args.join(' ')).not.toContain('example.test')
-    expect(calls[0]!.args.at(-1)).toBe('Start-Process -FilePath $env:VELLOC_OPEN_URL -ErrorAction Stop')
+  it('open() hands the URL to the host, never to a shell child', async () => {
+    const open = vi.fn(async () => {})
+    const spawn = vi.fn() as unknown as ArgvSpawner
+    expect(await browserWith({ open, spawn }).open('https://example.test/x?y=1#k')).toEqual({ opened: true })
+    expect(open).toHaveBeenCalledWith('https://example.test/x?y=1#k')
+    expect(spawn).not.toHaveBeenCalled()
   })
 
   it('open() says why it failed, without the URL', async () => {
-    const { spawn } = spawnerAnswering('', 1)
-    expect(await createSystemBrowser(() => spawn, HOME).open('https://example.test/')).toEqual({ opened: false, reason: 'exit:1' })
-    const refused: ArgvSpawner = async () => {
-      throw Object.assign(new Error('not allowed'), { code: 'COMMAND_NOT_ALLOWED' })
+    expect(await browserWith({}).open('https://example.test/')).toEqual({ opened: false, reason: 'no_host' })
+    const open: ExternalOpener = async () => {
+      throw Object.assign(new Error('only http'), { code: 'INVALID_ARGS' })
     }
-    expect(await createSystemBrowser(() => refused, HOME).open('https://example.test/')).toEqual({
+    expect(await browserWith({ open }).open('https://example.test/')).toEqual({
       opened: false,
-      reason: 'refused:COMMAND_NOT_ALLOWED',
+      reason: 'refused:INVALID_ARGS',
     })
-    expect(await createSystemBrowser(() => null, HOME).open('https://example.test/')).toEqual({ opened: false, reason: 'no_host' })
-    const { spawn: unused, calls } = spawnerAnswering('')
-    expect(await createSystemBrowser(() => unused, () => null).open('https://example.test/')).toEqual({ opened: false, reason: 'no_host' })
-    expect(await createSystemBrowser(() => unused, () => null).name()).toBeNull()
-    expect(calls).toEqual([])
   })
 
   it('a child still running at the timeout is killed and released', async () => {
@@ -89,7 +95,7 @@ describe('the default browser', () => {
       const kill = vi.fn(async () => true)
       const detach = vi.fn()
       const spawn: ArgvSpawner = async () => ({ kill, detach }) as never
-      const pending = createSystemBrowser(() => spawn, HOME).name()
+      const pending = browserWith({ spawn }).name()
       await vi.advanceTimersByTimeAsync(10_000)
       expect(await pending).toBeNull()
       await vi.runAllTimersAsync()
@@ -100,11 +106,11 @@ describe('the default browser', () => {
     }
   })
 
-  it('open() refuses any other scheme without spawning', async () => {
-    const spawn = vi.fn() as unknown as ArgvSpawner
-    const browser = createSystemBrowser(() => spawn, HOME)
+  it('open() refuses any other scheme without reaching the host', async () => {
+    const open = vi.fn(async () => {})
+    const browser = browserWith({ open })
     expect(await browser.open('file:///C:/Windows/System32/calc.exe')).toEqual({ opened: false, reason: 'bad_url' })
     expect(await browser.open('not a url')).toEqual({ opened: false, reason: 'bad_url' })
-    expect(spawn).not.toHaveBeenCalled()
+    expect(open).not.toHaveBeenCalled()
   })
 })

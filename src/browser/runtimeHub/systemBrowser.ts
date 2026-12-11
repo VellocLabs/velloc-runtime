@@ -1,26 +1,29 @@
 /**
  * The operating system's default web browser, reached from the runtime (F-24):
  * its display name, and opening a URL in it rather than in Velloc's own
- * windows. Windows only; elsewhere both answer "not available".
- * Both run Windows PowerShell, a tool id the host's shell service allows, in
- * the user's home folder (the service refuses a spawn without a valid cwd).
- * Security: the scripts are constants; the URL reaches the child only as the
- * `VELLOC_OPEN_URL` environment variable, never in the command text, so it is
- * never parsed as code. Callers pass only URLs they built.
+ * windows. Opening is the host's `ui.openExternal`: the browser process
+ * launches it, so a browser it starts is no child of the shell service (whose
+ * children die with their job). The name is read through Windows PowerShell,
+ * a tool id the shell service allows, in the user's home folder (it refuses a
+ * spawn without a valid cwd); elsewhere it is null.
+ * Security: the read script is a constant. Only http/https URLs are opened,
+ * and callers pass only URLs they built.
  */
 import type { NativeStreamChild, NativeStreamHandlers } from '../bridge/nativePrimitives'
 
-type ChildSpec = { file: string; args: string[]; cwd: string; env?: Record<string, string> }
+type ChildSpec = { file: string; args: string[]; cwd: string }
 
 export type ArgvSpawner = (
   spec: ChildSpec,
   handlers: NativeStreamHandlers,
 ) => Promise<NativeStreamChild>
 
+/** Hands an http/https URL to the host's `ui.openExternal`; rejects with the host's error. */
+export type ExternalOpener = (url: string) => Promise<void>
+
 /**
- * Why an open failed, never carrying the URL or the child's output:
- * `bad_url`, `no_host`, `refused:<host error code>` (the spawn was not
- * started), `exit:<code>`, `timeout`.
+ * Why an open failed, never carrying the URL: `bad_url`, `no_host` (no host,
+ * or one without `ui.openExternal`), `refused:<host error code>`.
  */
 export type OpenResult = { opened: true } | { opened: false; reason: string }
 
@@ -33,13 +36,10 @@ export type SystemBrowser = {
 
 const POWERSHELL = 'powershell'
 const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']
-const OPEN_URL_VAR = 'VELLOC_OPEN_URL'
 
 /** Prints the ProgId of the https association. */
 const READ_PROG_ID =
   "(Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice' -Name ProgId -ErrorAction Stop).ProgId"
-/** Hands the URL in the environment to the shell's URL handler. */
-const OPEN_URL = `Start-Process -FilePath $env:${OPEN_URL_VAR} -ErrorAction Stop`
 
 /** ProgId prefixes of common browsers, longest match first by listing order. */
 const BROWSER_NAMES: ReadonlyArray<readonly [string, string]> = [
@@ -120,11 +120,14 @@ async function runToExit(
   })
 }
 
-/** `spawner` answers null while no host is attached, `homeDir` while the user's home is unknown. */
-export function createSystemBrowser(
-  spawner: () => ArgvSpawner | null,
-  homeDir: () => string | null,
-): SystemBrowser {
+/** Each source answers null while it is unavailable: no host attached, the
+ *  user's home unknown, or a host without `ui.openExternal`. */
+export function createSystemBrowser(sources: {
+  spawner: () => ArgvSpawner | null
+  homeDir: () => string | null
+  opener: () => ExternalOpener | null
+}): SystemBrowser {
+  const { spawner, homeDir, opener } = sources
   return {
     async name() {
       const spawn = spawner()
@@ -147,17 +150,14 @@ export function createSystemBrowser(
         return { opened: false, reason: 'bad_url' }
       }
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { opened: false, reason: 'bad_url' }
-      const spawn = spawner()
-      const cwd = homeDir()
-      if (!spawn || !cwd) return { opened: false, reason: 'no_host' }
-      const { code, failure } = await runToExit(spawn, {
-        file: POWERSHELL,
-        cwd,
-        args: [...POWERSHELL_ARGS, OPEN_URL],
-        env: { [OPEN_URL_VAR]: parsed.href },
-      })
-      if (code === 0) return { opened: true }
-      return { opened: false, reason: failure ?? `exit:${code ?? 'none'}` }
+      const open = opener()
+      if (!open) return { opened: false, reason: 'no_host' }
+      try {
+        await open(parsed.href)
+        return { opened: true }
+      } catch (error) {
+        return { opened: false, reason: `refused:${refusalOf(error)}` }
+      }
     },
   }
 }

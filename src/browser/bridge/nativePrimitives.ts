@@ -1051,5 +1051,17 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     },
   }
 
-  return { fs, shell, network, secrets, alarms, model, webWindow, pageScript, appInfo }
+  const ui = {
+    /**
+     * Open an http/https URL in the desktop's default browser, launched by the
+     * host itself (never a Velloc window, never a shell child). Needs
+     * `ui.openExternal` listed: an older host has no such action.
+     */
+    async openExternal(url: string): Promise<void> {
+      requireListed('ui.openExternal')
+      await send('ui.openExternal', 'ui', 'openExternal', { url })
+    },
+  }
+
+  return { fs, shell, network, secrets, alarms, model, webWindow, pageScript, appInfo, ui }
 }

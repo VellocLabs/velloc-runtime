@@ -742,5 +742,15 @@ export type UiBridgeCapabilityMap = {
       payload: { path: string }
       result: { ok: true }
     }
+    /**
+     * Open an http/https URL in the desktop's default browser, launched by the
+     * host (manifest primitive `ui.openExternal`). Test seam:
+     * `NEXUS_E2E_OPEN_EXTERNAL_SINK` records the URL to a file instead; a
+     * release build honours it only with `--velloc-release-e2e`.
+     */
+    openExternal: {
+      payload: { url: string }
+      result: { ok: true }
+    }
   }
 }
