@@ -289,6 +289,35 @@ export type MemoryBridgeActionMap = {
     payload: { sessionId: string; content: string; expected?: string | null }
     result: { ok: boolean; path: string | null; content: string; conflict?: true }
   }
+  /**
+   * The named session's project environment (F-9), from the user's
+   * `~/.velloc/environments.json`: its saved name and variables, its folders
+   * (the project root, then the added folders) each with its instruction
+   * file's name, and how many memory files the session's memory holds.
+   */
+  sessionEnvironment: {
+    payload: { sessionId: string }
+    result: {
+      /** null when the session has no project folder. */
+      projectRoot: string | null
+      name: string | null
+      folders: Array<{ path: string; instructionFile: string; instructionExists: boolean }>
+      memoryCount: number
+      env: Record<string, string>
+    }
+  }
+  /** Only the saved name of the session's project environment, or null. */
+  sessionEnvironmentName: {
+    payload: { sessionId: string }
+    result: { name: string | null }
+  }
+  /** Replace the project environment's name, variables and added folders.
+   *  Names must be shell variable names other than PATH / PATHEXT; folders
+   *  must be absolute. */
+  writeSessionEnvironment: {
+    payload: { sessionId: string; name: string; env: Record<string, string>; folders: string[] }
+    result: { ok: true }
+  }
   /** List another agent product's per-project memory (Claude Code:
    *  `~/.claude/projects/<slug>/memory/`) that can be imported into Velloc's
    *  matching per-project memory store. Backs the Import dialog's Memory tab. A

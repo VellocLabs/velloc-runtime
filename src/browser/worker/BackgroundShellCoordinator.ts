@@ -154,6 +154,7 @@ export type PersistentShellSpawnSpec = {
   command: string
   cwd?: string
   logPath: string
+  env?: Record<string, string>
 }
 
 export type PersistentShellListResult =
@@ -333,6 +334,7 @@ export class BackgroundShellCoordinator {
           command: request.command,
           cwd: request.cwd,
           logPath: request.logPath,
+          ...(request.env ? { env: request.env } : {}),
         })
         // A list taken before this child existed must not answer for it.
         this.listCache = null

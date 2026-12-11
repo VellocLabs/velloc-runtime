@@ -236,6 +236,27 @@ export function memoryWriteProjectInstructions(
   return bridge.request(createBridgeRoute('memory', 'writeProjectInstructions'), payload)
 }
 
+export function memorySessionEnvironment(
+  bridge: NexusSettingsBridge,
+  payload: { sessionId: string },
+): Promise<BrowserBridgeResult<'memory', 'sessionEnvironment'>> {
+  return bridge.request(createBridgeRoute('memory', 'sessionEnvironment'), payload)
+}
+
+export function memorySessionEnvironmentName(
+  bridge: NexusSettingsBridge,
+  payload: { sessionId: string },
+): Promise<BrowserBridgeResult<'memory', 'sessionEnvironmentName'>> {
+  return bridge.request(createBridgeRoute('memory', 'sessionEnvironmentName'), payload)
+}
+
+export function memoryWriteSessionEnvironment(
+  bridge: NexusSettingsBridge,
+  payload: { sessionId: string; name: string; env: Record<string, string>; folders: string[] },
+): Promise<BrowserBridgeResult<'memory', 'writeSessionEnvironment'>> {
+  return bridge.request(createBridgeRoute('memory', 'writeSessionEnvironment'), payload)
+}
+
 // --- mcpSettings (settings.json `mcp.servers` — persistence only) ----------
 
 export function mcpSettingsList(

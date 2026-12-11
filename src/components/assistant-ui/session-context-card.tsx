@@ -195,7 +195,7 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
   const locale = useLocale();
   const rail = useSessionRail();
   const usage = useTokenUsageContext();
-  const [open, toggleOpen] = useCardOpen("context", true);
+  const [open, toggleOpen] = useCardOpen("context", false);
   const [figures, setFigures] = React.useState<ContextPanelFigures | null>(null);
   const [unavailable, setUnavailable] = React.useState(false);
   const load = rail?.loadContextPanel;
@@ -230,7 +230,19 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
       handle={handle}
       expanded={open}
       onActivate={toggleOpen}
-      summary={open || !figures ? null : t("sessionRail.context.usedPercent", { percent: Math.round(percent) })}
+      summary={
+        open || !figures ? null : (
+          <span data-testid="session-context-summary" className="inline-flex items-center gap-2">
+            <span>{t("sessionRail.context.percent", { percent: Math.round(percent) })}</span>
+            <span aria-hidden className="h-1.5 w-10 overflow-hidden rounded-full bg-muted">
+              <span
+                className="block h-full rounded-full bg-foreground/60"
+                style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+              />
+            </span>
+          </span>
+        )
+      }
     >
       {open && figures && views ? (
         <TooltipProvider delayDuration={400}>

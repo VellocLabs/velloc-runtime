@@ -17,6 +17,8 @@ export type SessionRail = {
   loadContextPanel?: () => Promise<ContextPanelFigures | null>;
   openSettings?: (section: InAppSettingsSection) => void;
   runtimeConnection?: () => Promise<RuntimeConnection>;
+  /** The host's folder picker; absent where the page may not raise it. */
+  pickFolder?: () => Promise<string | null>;
 };
 
 export const SessionRailContext = React.createContext<SessionRail | null>(null);

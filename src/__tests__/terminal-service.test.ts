@@ -18,6 +18,7 @@ type RigOptions = FakePtyHostOptions & {
   coalesceWindowMs?: number
   runSettleMs?: number
   runStartMaxMs?: number
+  sessionEnv?: (sessionId: string) => Promise<Record<string, string> | undefined>
 }
 
 function rig(options: RigOptions = {}) {
@@ -36,6 +37,7 @@ function rig(options: RigOptions = {}) {
     newId: () => `${++ids}`,
     runSettleMs: options.runSettleMs ?? 5,
     runStartMaxMs: options.runStartMaxMs,
+    ...(options.sessionEnv ? { sessionEnv: options.sessionEnv } : {}),
   })
   service.subscribe(event => events.push(event))
   const setHost = (host: TerminalHost) => {
@@ -105,6 +107,20 @@ describe('TerminalService create', () => {
     ])
     expect(r.states(id)).toEqual([{ kind: 'running' }])
     expect(await r.service.snapshot(id)).toEqual({ cols: 120, rows: 40, title: 'pwsh', state: { kind: 'running' }, scrollback: '' })
+  })
+
+  it('starts the shell with the project environment\'s variables; a failed read starts it without them', async () => {
+    const r = await ready({ sessionEnv: async id => (id === 's1' ? { API_BASE: 'http://x' } : undefined) })
+    await r.service.create({ sessionId: 's1', cols: 80, rows: 24 })
+    await settle()
+    expect(r.shellRequests('spawn')[0]!.payload).toMatchObject({ env: { API_BASE: 'http://x' } })
+    await r.service.create({ sessionId: 's2', cols: 80, rows: 24 })
+    await settle()
+    expect(r.shellRequests('spawn')[1]!.payload).not.toHaveProperty('env')
+    const failing = await ready({ sessionEnv: async () => { throw new Error('unreadable') } })
+    await failing.service.create({ sessionId: 's1', cols: 80, rows: 24 })
+    await settle()
+    expect(failing.shellRequests('spawn')[0]!.payload).not.toHaveProperty('env')
   })
 
   it('refuses an unknown session, an unknown shell and a size outside the bounds', async () => {

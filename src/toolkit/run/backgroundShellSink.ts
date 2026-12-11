@@ -53,6 +53,8 @@ export type BackgroundShellSpawnRequest = {
   cwd: string
   /** Absolute path of the task's output file — the child's log. */
   logPath: string
+  /** The project environment's variables (F-9), added to the child's. */
+  env?: Record<string, string>
 }
 
 /**

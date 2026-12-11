@@ -76,6 +76,7 @@ export interface ShellSessionThreadInputs {
   handleSessionSelectModel: ThreadProps['onSelectSessionModel']
   handleSetAutoCompactWindow: ThreadProps['onSetAutoCompactWindow']
   loadContextPanelForSession: ThreadProps['loadContextPanel']
+  pickFolder?: ThreadProps['pickFolder']
   handleSelectProjectFolder: ThreadProps['onSelectProjectFolder']
   handleOpenProjectFolder: ThreadProps['onOpenProjectFolder']
   handleRevealProjectFolder: ThreadProps['onRevealProjectFolder']
@@ -110,7 +111,7 @@ export function renderShellSessionThread(
     handleOpenSettings, handleOpenPluginSettings, modPanesDocked, sessionCardsDocked,
     sessionCardsFit, sessionCardsPopoverOpen, closeSessionCardsPopover,
     handleLoadProviderMissingPrompt, handleAdoptDefaultSelection, handleSessionSelectModel,
-    handleSetAutoCompactWindow, loadContextPanelForSession, handleSelectProjectFolder, handleOpenProjectFolder,
+    handleSetAutoCompactWindow, loadContextPanelForSession, pickFolder, handleSelectProjectFolder, handleOpenProjectFolder,
     handleRevealProjectFolder, sessionDraftBySessionId, composerInsert, handleComposerEdit,
     composerEnterSends, interceptComposerText,
   } = inputs
@@ -217,6 +218,7 @@ export function renderShellSessionThread(
                 onSelectSessionModel={mount.lightControls ? undefined : handleSessionSelectModel}
                 onSetAutoCompactWindow={handleSetAutoCompactWindow}
                 loadContextPanel={loadContextPanelForSession}
+                pickFolder={mount.lightControls ? undefined : pickFolder}
                 onSelectProjectFolder={mount.lightControls ? undefined : handleSelectProjectFolder}
                 onOpenProjectFolder={mount.lightControls ? undefined : handleOpenProjectFolder}
                 onRevealProjectFolder={mount.lightControls ? undefined : handleRevealProjectFolder}

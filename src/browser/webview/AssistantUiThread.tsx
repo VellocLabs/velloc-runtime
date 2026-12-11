@@ -304,6 +304,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   onSelectSessionModel,
   onSetAutoCompactWindow,
   loadContextPanel,
+  pickFolder,
   onSelectProjectFolder,
   onOpenProjectFolder,
   onRevealProjectFolder,
@@ -374,6 +375,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       onSelectSessionModel={readOnly ? undefined : onSelectSessionModel}
       onSetAutoCompactWindow={readOnly ? undefined : onSetAutoCompactWindow}
       loadContextPanel={loadContextPanel}
+      pickFolder={readOnly ? undefined : pickFolder}
       onSelectProjectFolder={onSelectProjectFolder}
       onOpenProjectFolder={onOpenProjectFolder}
       onRevealProjectFolder={onRevealProjectFolder}
@@ -443,6 +445,7 @@ function InteractiveAssistantUiThread({
   onSelectSessionModel,
   onSetAutoCompactWindow,
   loadContextPanel,
+  pickFolder,
   onSelectProjectFolder,
   onOpenProjectFolder,
   onRevealProjectFolder,
@@ -666,6 +669,7 @@ function InteractiveAssistantUiThread({
     loadContextPanel: loadContextPanel && railSessionId ? () => loadContextPanel(railSessionId) : undefined,
     openSettings: openSettings ? section => void openSettings(section).catch(() => {}) : undefined,
     runtimeConnection,
+    pickFolder,
   }), [
     railSessionId,
     railMessageCount,
@@ -675,6 +679,7 @@ function InteractiveAssistantUiThread({
     loadContextPanel,
     openSettings,
     runtimeConnection,
+    pickFolder,
   ])
 
   const {

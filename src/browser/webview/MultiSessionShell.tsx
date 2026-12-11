@@ -385,6 +385,7 @@ import {
   createShellHandleRevealProjectFolder,
   createShellOpenTerminalLink,
   createShellOnSessionStateChange,
+  createShellPickHostFolder,
 } from './shellThreadActions'
 
 const EMPTY_TAB_LIST: readonly SessionTabEntry[] = []
@@ -2472,6 +2473,9 @@ export function MultiSessionShell({
     [setAutoCompactWindowForSession],
   )
 
+  // The Edit environment dialog's "Add" folder (F-9): the host's folder picker.
+  const pickHostFolder = useMemo(() => createShellPickHostFolder(hostBridgeTransport), [hostBridgeTransport])
+
   // An AUTOMATIC fallback for the active session (the send gate's
   // adopt-default, the post-settings heal below) is not a topbar pick: it
   // fixes that session and leaves the user's global default and settings.json
@@ -3093,7 +3097,7 @@ export function MultiSessionShell({
     handleOpenSettings, handleOpenPluginSettings, modPanesDocked, sessionCardsDocked,
     sessionCardsFit, sessionCardsPopoverOpen, closeSessionCardsPopover,
     handleLoadProviderMissingPrompt, handleAdoptDefaultSelection, handleSessionSelectModel,
-    handleSetAutoCompactWindow, loadContextPanelForSession, handleSelectProjectFolder, handleOpenProjectFolder,
+    handleSetAutoCompactWindow, loadContextPanelForSession, pickFolder: pickHostFolder, handleSelectProjectFolder, handleOpenProjectFolder,
     handleRevealProjectFolder, sessionDraftBySessionId, composerInsert, handleComposerEdit,
     interceptComposerText,
   }

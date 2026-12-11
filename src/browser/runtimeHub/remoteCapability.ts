@@ -1,5 +1,6 @@
 /**
- * Security: the `remote` capability (F-24). Every action is `manager` except `connectRelay` (`full`).
+ * Security: the `remote` capability (F-24). Every action is `manager` except `connectRelay`,
+ * `defaultBrowser` and `openShareLink` (`full`: they act on the desktop machine).
  * State is published on `remote/state`, also `manager`. The caller assembles the remote URL from
  * `pairStart`'s `fragment`.
  */
@@ -12,6 +13,8 @@ import type { Pairing, PairingTable } from './pairingTable'
 import type { RelayDialer, RelayDialerState } from './relayDialer'
 import type { RemoteAccessDriver, RemoteAccessState } from './remoteAccessDriver'
 import { SHARING_PAIRING_LABEL, isSharingPairing, type SharingPairing } from './sharingPairing'
+import type { SystemBrowser } from './systemBrowser'
+import { preferredShareLink } from '../webview/remote/shareLink'
 import type { TopicProvider, SnapshotPage } from './types'
 
 /** `remote/state`: the dialer's relay state, the (secret-less) pairing list, and
@@ -72,6 +75,8 @@ export type RemoteCapabilityOptions = {
   sharing: SharingPairing
   /** Injected clock for expiry checks (stopSharing's live set). */
   now?(): number
+  /** The desktop's default browser. Absent: both browser actions answer "unavailable". */
+  systemBrowser?(): SystemBrowser | null
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -153,6 +158,11 @@ export function registerRemoteCapability(
       // enabled listener with no link. A manager remote resetting the link
       // it connected through drops itself — the same thing pairRevoke does.
       resetSharing: { scope: 'manager' },
+      // The desktop's default browser by name, for the "Open in …" item.
+      defaultBrowser: { scope: 'full' },
+      // Open the share link in the desktop's default browser, not in Velloc's
+      // own windows. The runtime builds the link itself: no URL is accepted.
+      openShareLink: { scope: 'full' },
     },
     handle: async request => {
       const act = request.route.act
@@ -277,6 +287,19 @@ export function registerRemoteCapability(
             : null
           publishState()
           return { revoked, pairId: fresh?.pairId ?? null }
+        }
+        case 'defaultBrowser': {
+          const name = (await options.systemBrowser?.()?.name()) ?? null
+          return { name }
+        }
+        case 'openShareLink': {
+          const browser = options.systemBrowser?.()
+          const access = options.remoteAccess.access()
+          if (!browser || !access.enabled) return { opened: false }
+          const live = options.sharing.ensure(true)
+          const url = live ? preferredShareLink(access, fragmentOf(live)) : null
+          if (!url) return { opened: false }
+          return { opened: await browser.open(url) }
         }
         default:
           throw wireError('unknown_route', `remote has no action '${act}'`)

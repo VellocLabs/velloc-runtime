@@ -204,18 +204,18 @@ describe('resolveShellLayout — Right Panel width', () => {
 })
 
 describe('resolveShellLayout — card stack', () => {
-  it('docks when the chat is at least 651 wide, otherwise a popover', () => {
-    expect(resolveShellLayout(input({ areaW: 935 })).stack).toBe('docked') // chat 651
-    expect(resolveShellLayout(input({ areaW: 934 })).stack).toBe('popover')
-    expect(resolveShellLayout(input({ areaW: 1300, panel: TASKS }))).toMatchObject({ chatW: 675, stack: 'docked' })
-    expect(resolveShellLayout(input({ areaW: 1250, panel: TASKS }))).toMatchObject({ chatW: 641, stack: 'popover' })
+  it('docks when the chat is at least 711 wide, otherwise a popover', () => {
+    expect(resolveShellLayout(input({ areaW: 995 })).stack).toBe('docked') // chat 711
+    expect(resolveShellLayout(input({ areaW: 994 })).stack).toBe('popover')
+    expect(resolveShellLayout(input({ areaW: 1450, panel: TASKS })).stack).toBe('docked')
+    expect(resolveShellLayout(input({ areaW: 1300, panel: TASKS }))).toMatchObject({ chatW: 675, stack: 'popover' })
   })
 
   it('a maximized panel leaves the stack where the chat beside the panel has it', () => {
-    expect(resolveShellLayout(input({ areaW: 1300, panel: open(1 / 3, { maximized: true }) }))).toMatchObject({
+    expect(resolveShellLayout(input({ areaW: 1450, panel: open(1 / 3, { maximized: true }) }))).toMatchObject({
       panel: 'maximized', chatW: 0, stack: 'docked',
     })
-    expect(resolveShellLayout(input({ areaW: 1250, panel: open(1 / 3, { maximized: true }) })).stack).toBe('popover')
+    expect(resolveShellLayout(input({ areaW: 1300, panel: open(1 / 3, { maximized: true }) })).stack).toBe('popover')
   })
 })
 

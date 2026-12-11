@@ -251,6 +251,8 @@ export type AssistantUiThreadProps = {
   onSetAutoCompactWindow?: (sessionId: string, value: number | 'auto') => void
   /** The NAMED session's rail Context card figures (F-9); null when unavailable. */
   loadContextPanel?: (sessionId: string) => Promise<ContextPanelFigures | null>
+  /** The host's folder picker: the chosen absolute folder, or null when dismissed. */
+  pickFolder?: () => Promise<string | null>
   /**
    * Re-bind a code session to an already-known recent project folder (picked
    * from the composer chip's dropdown). Bound to a sessionId by

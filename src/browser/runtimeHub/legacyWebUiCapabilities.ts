@@ -49,6 +49,10 @@ export const LEGACY_WEBUI_CAPABILITIES = {
     deleteMemoryFile: 'full',
     projectInstructions: 'full',
     writeProjectInstructions: 'full',
+    // The project environment: its variables reach every shell of its sessions.
+    sessionEnvironment: 'full',
+    sessionEnvironmentName: 'full',
+    writeSessionEnvironment: 'full',
     // Import (user decision: a remote page imports the HOST's
     // data): each reads only its source's fixed root (`~/.claude/projects`,
     // `~/.codex`) and adds to the Velloc store add-only; `importProject`'s

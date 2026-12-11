@@ -563,7 +563,7 @@ export const Thread: FC<{
         conversation and its composer end above it (F-24). */}
     <ThreadPrimitive.Root
       data-thread-session={sessionId}
-      className={cn("aui-root aui-thread-root @container relative flex h-full flex-col bg-background pb-[var(--thread-bottom-inset,0px)] has-[[data-slot=session-card-stack]]:[--thread-end-reserve:clamp(24px,calc(var(--thread-max-width)+654px-100cqw),315px)]", hasUnderlay && "isolate", modThemeLook.className)}
+      className={cn("aui-root aui-thread-root @container relative flex h-full flex-col bg-background pb-[var(--thread-bottom-inset,0px)] has-[[data-slot=session-card-stack]]:[--thread-end-reserve:clamp(24px,calc(var(--thread-max-width)+774px-100cqw),375px)]", hasUnderlay && "isolate", modThemeLook.className)}
       {...modThemeLook.attributes}
       style={{
         ...modThemeLook.style,
@@ -582,10 +582,10 @@ export const Thread: FC<{
           mods' docked panes are its last cards, F-25), then the mods' toasts
           (`$.ui.toast`) beneath it. While the stack shows, the column keeps
           clear of it: centred when there is room, else moved left (and then
-          narrowed) so its end stays 24px short of the 280px stack. */}
+          narrowed) so its end stays 24px short of the 340px stack. */}
       <div
         data-slot="thread-top-right"
-        className="pointer-events-none absolute top-3 right-[11px] z-20 flex max-h-[calc(100%-1.5rem)] w-[280px] max-w-[calc(100%-1.5rem)] flex-col gap-2.5"
+        className="pointer-events-none absolute top-3 right-[11px] z-20 flex max-h-[calc(100%-1.5rem)] w-[340px] max-w-[calc(100%-1.5rem)] flex-col gap-2.5"
       >
         <SessionCardStack history={turnDiffHistory ?? null} />
         <ModToasts />

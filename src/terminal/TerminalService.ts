@@ -85,6 +85,8 @@ export type TerminalServiceDeps = {
   createRequestId(): string
   /** Where a session's terminal starts — its worktree when it runs in one; undefined for a session the runtime does not hold. */
   sessionCwd(sessionId: string): string | undefined
+  /** The project environment's variables a session's terminal starts with (F-9); undefined for none. */
+  sessionEnv?(sessionId: string): Promise<Record<string, string> | undefined>
   /** Which shells the host has. Default: `exec.listShells` and `fs.systemInfo`. */
   probeShells?(host: TerminalHost, createRequestId: () => string): Promise<TerminalShellInfo[]>
   /** Which coding-agent CLIs the host has (F-34). Default: `probeCliAgents`. */
@@ -749,6 +751,8 @@ export class TerminalService {
         if (record.spawn === spawn) this.onExit(record, exit)
       },
     }
+    const env = await this.deps.sessionEnv?.(record.sessionId).catch(() => undefined)
+    if (record.spawn !== spawn) return
     let spawnedSize = { cols: record.cols, rows: record.rows }
     const start = (shell: TerminalShellId | CliAgentId) => {
       spawnedSize = { cols: record.cols, rows: record.rows }
@@ -758,6 +762,7 @@ export class TerminalService {
             ? cliAgentArgv(record.cli.id, record.cli.conversation)
             : TERMINAL_SHELL_ARGV[shell as TerminalShellId]),
           cwd: record.cwd,
+          ...(env ? { env } : {}),
         },
         spawnedSize,
         handlers,

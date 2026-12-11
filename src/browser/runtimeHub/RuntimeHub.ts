@@ -9,6 +9,7 @@ import type {
 } from '../bridge/protocol/core'
 import type { DirectPortBridgeTransport } from '../bridge/DirectPortBridgeTransport'
 import { hostFacts } from '../bridge/hostFacts'
+import type { SystemBrowser } from './systemBrowser'
 import type { WebUiBridgeContext } from '../worker/webUiBridge/registry'
 import {
   getWebUiBridgeHandler,
@@ -233,6 +234,7 @@ export class RuntimeHub {
   readonly pairings = createPairingTable()
   /** The relay dialer: the runtime's outbound leg to a relay. */
   readonly relay: RelayDialer
+  private systemBrowser: SystemBrowser | null = null
   /** The remote-access driver: manifest-gated host remoteAccess calls. */
   readonly remoteAccess: RemoteAccessDriver
   /** Pairing persistence: rehydrate on boot, write back on mutation. */
@@ -510,6 +512,7 @@ export class RuntimeHub {
       entryPath: () => this.bootBuildEntryPath(),
       persistPairings: () => this.pairingPersistence.persist(),
       sharing: this.sharing,
+      systemBrowser: () => this.systemBrowser,
     })
     this.broker.registerProvider(remoteStateTopicProvider(() => ({
       relay: this.relay.state,
@@ -524,6 +527,11 @@ export class RuntimeHub {
   /** The installed or enabled plugins changed: topics derived from them are read again. */
   pluginSetChanged(): void {
     void this.themeMods?.publish().catch(() => undefined)
+  }
+
+  /** The desktop's default browser, for `remote.defaultBrowser` / `remote.openShareLink`. */
+  setSystemBrowser(browser: SystemBrowser | null): void {
+    this.systemBrowser = browser
   }
 
   /**

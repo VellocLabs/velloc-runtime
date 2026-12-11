@@ -39,6 +39,11 @@ import {
   type SessionFilesContext,
 } from './memorySessionFiles'
 import {
+  handleSessionEnvironment,
+  handleSessionEnvironmentName,
+  handleWriteSessionEnvironment,
+} from './memorySessionEnvironment'
+import {
   readUserLayer,
   updateMemorySettings,
   type MemorySettingsPatch,
@@ -515,6 +520,24 @@ export async function handleMemoryBridgeRequest(
         break
       case 'projectInstructions':
         result = await handleProjectInstructions(request.payload as MemoryBridgeActionMap['projectInstructions']['payload'], ctx)
+        break
+      case 'sessionEnvironment':
+        result = await handleSessionEnvironment(
+          request.payload as MemoryBridgeActionMap['sessionEnvironment']['payload'],
+          ctx,
+        )
+        break
+      case 'sessionEnvironmentName':
+        result = await handleSessionEnvironmentName(
+          request.payload as MemoryBridgeActionMap['sessionEnvironmentName']['payload'],
+          ctx,
+        )
+        break
+      case 'writeSessionEnvironment':
+        result = await handleWriteSessionEnvironment(
+          request.payload as MemoryBridgeActionMap['writeSessionEnvironment']['payload'],
+          ctx,
+        )
         break
       case 'writeProjectInstructions':
         result = await handleWriteProjectInstructions(

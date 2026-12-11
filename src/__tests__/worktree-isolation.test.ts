@@ -1153,6 +1153,26 @@ describe('hosted-tool dispatch wiring — converts cwd + fs paths before browser
       )
     })
 
+    it('starts with the project environment\'s variables (F-9)', async () => {
+      const envFile = JSON.stringify({
+        version: 1,
+        environments: [{ id: 'e', name: 'ws', target: { kind: 'local', cwd: '/ws', additionalFolders: [] }, settings: {}, env: { API_BASE: 'http://x' } }],
+      })
+      installProcessFs({
+        readFile: async (path: string) => {
+          if (path.replace(/\\/g, '/') === '/home/u/.velloc/environments.json') return envFile
+          throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+        },
+      } as never)
+      const { spawn } = withSpawner()
+      setSubAgentController(fakeController({ waitForCompletion: async () => null }))
+      const callTool = vi.fn(async () => ({ output: 'ok' }))
+      const context = dispatchCtx('/ws', callTool)
+      ;(context.options as { homeDir?: string }).homeDir = '/home/u'
+      await (hostedTool('Bash').call as CallFn)({ command: 'npm run build', run_in_background: true }, context)
+      expect(spawn.mock.calls[0]![0].env).toEqual({ API_BASE: 'http://x' })
+    })
+
     it('a host not known yet (reload, port swap) is waited for: run_in_background still backgrounds', async () => {
       let known = false
       const spawn = vi.fn(async (_req: BackgroundShellSpawnRequest) => ({ shellId: 'persist-1' }))

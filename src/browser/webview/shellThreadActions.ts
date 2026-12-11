@@ -214,6 +214,14 @@ export function createShellHandleSelectProjectFolder(
     })
   }
 }
+/** The host's folder picker: the chosen absolute folder, or null when dismissed or failed. */
+export function createShellPickHostFolder(hostBridgeTransport: BrowserBridgeTransport) {
+  return async (): Promise<string | null> => {
+    const result = await pickProjectFolder(hostBridgeTransport).catch(() => null)
+    return result && !result.canceled && result.path ? result.path.trim() || null : null
+  }
+}
+
 export function createShellHandleOpenProjectFolder(
   hostBridgeTransport: BrowserBridgeTransport,
   handleSelectProjectFolder: (sessionId: string, path: string) => void,

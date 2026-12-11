@@ -3,6 +3,7 @@ import type {
 } from '../bridge/browserBridgeProtocol'
 import { createBridgeRoute } from '../bridge/protocol/core'
 import { createNativePrimitives } from '../bridge/nativePrimitives'
+import { createSystemBrowser } from '../runtimeHub/systemBrowser'
 import {
   setBackgroundShellResultAcknowledger,
   setBackgroundShellSink,
@@ -1085,6 +1086,17 @@ export class SharedWorkerSessionManager {
       connections: () => this.runtimeHub.list(),
     })
     this.runtimeHub.broker.registerProvider(this.fsxSearch.topicProvider())
+    this.runtimeHub.setSystemBrowser(createSystemBrowser(() => {
+      const transport = this.bridgeRouter.getDirectTransport()
+      if (!transport) return null
+      const manifest = this.hostEnvironment?.hostManifest ?? this.lastInitTemplate?.hostManifest ?? undefined
+      const primitives = createNativePrimitives({
+        transport,
+        createRequestId: () => this.generateBridgeRequestId(),
+        manifest,
+      })
+      return (spec, handlers) => primitives.shell.spawnArgvStream(spec, handlers)
+    }))
     // `fsx`: client file access, resolved against the session's own cwd,
     // project root and scratchpad as its worker last reported them.
     registerFsxCapability(this.runtimeHub.registry, {
@@ -1245,6 +1257,7 @@ export class SharedWorkerSessionManager {
         this.taskRegistry.compactSharedText()
       },
       getSessionCwd: sessionId => this.sessionTerminalCwd(sessionId),
+      getSessionProjectRoot: sessionId => this.getSessionProjectRoot(sessionId),
       cliConversations: this.cliConversationStore(),
       trace: (event, data) =>
         this.tracer.event(event, { attrs: data ?? {} }),

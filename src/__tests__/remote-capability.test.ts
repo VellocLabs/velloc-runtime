@@ -13,6 +13,7 @@ import {
   createSharingPairing,
   SHARING_PAIRING_TTL_MS,
 } from '../browser/runtimeHub/sharingPairing'
+import type { SystemBrowser } from '../browser/runtimeHub/systemBrowser'
 import {
   REMOTE_STATE_TOPIC,
   registerRemoteCapability,
@@ -28,7 +29,7 @@ type Mode = 'full' | 'manager' | 'control' | 'observe'
 const conn = (mode: Mode): ConnectionInfo =>
   ({ connectionId: 'c', clientId: 'c', kind: 'desktop-shell', scope: { mode, sessions: 'all' }, transport: 'message-port', connectedAt: 0 })
 
-function makeRig(options: { now?: () => number; settled?: boolean } = {}) {
+function makeRig(options: { now?: () => number; settled?: boolean; systemBrowser?: SystemBrowser | null } = {}) {
   const registry = new CapabilityRegistry()
   const broker = new TopicBroker()
   const now = options.now ?? (() => Date.now())
@@ -87,6 +88,7 @@ function makeRig(options: { now?: () => number; settled?: boolean } = {}) {
     persistPairings,
     sharing,
     now,
+    systemBrowser: () => options.systemBrowser ?? null,
   })
   const stateOf = (): RemoteState => ({ relay: dialer.state, pairings: pairings.list(), access: accessState })
   broker.registerProvider(remoteStateTopicProvider(stateOf))
@@ -244,6 +246,54 @@ describe('remote capability (WP-3)', () => {
     expect(rig.broker.authorize(REMOTE_STATE_TOPIC, conn('full'))).toBe('ok')
     expect(rig.broker.authorize(REMOTE_STATE_TOPIC, conn('manager'))).toBe('ok')
     expect(rig.broker.authorize(REMOTE_STATE_TOPIC, conn('control'))).not.toBe('ok')
+  })
+})
+
+describe('the share link in the default browser (F-24)', () => {
+  const browser = () => {
+    const opened: string[] = []
+    const value: SystemBrowser = {
+      name: vi.fn(async () => 'Google Chrome'),
+      open: vi.fn(async (url: string) => {
+        opened.push(url)
+        return true
+      }),
+    }
+    return { value, opened }
+  }
+
+  it('both actions are the desktop\'s alone', () => {
+    const rig = makeRig()
+    const manager = rig.registry.advertise({ mode: 'manager', sessions: 'all' }).find(c => c.cap === 'remote')?.acts ?? []
+    expect(manager).not.toContain('defaultBrowser')
+    expect(manager).not.toContain('openShareLink')
+    expect(rig.registry.resolve('remote', 'openShareLink')?.spec.scope).toBe('full')
+    expect(rig.registry.resolve('remote', 'defaultBrowser')?.spec.scope).toBe('full')
+  })
+
+  it('defaultBrowser names it, or null without one', async () => {
+    expect(await call(makeRig({ systemBrowser: browser().value }), 'defaultBrowser', {})).toEqual({ name: 'Google Chrome' })
+    expect(await call(makeRig(), 'defaultBrowser', {})).toEqual({ name: null })
+  })
+
+  it('openShareLink opens the link the runtime builds, ignoring any URL in the payload', async () => {
+    const { value, opened } = browser()
+    const rig = makeRig({ systemBrowser: value })
+    rig.accessState.addresses = [{ address: '192.168.1.10', interfaceName: 'Ethernet' }]
+    await call(rig, 'setAccess', { enabled: true })
+    const current = (await call(rig, 'currentPairing', {})) as { fragment: string }
+    expect(await call(rig, 'openShareLink', { url: 'https://evil.test/' })).toEqual({ opened: true })
+    expect(opened).toHaveLength(1)
+    expect(opened[0]!.startsWith('http://192.168.1.10:47615/#')).toBe(true)
+    expect(opened[0]!.endsWith(`#${current.fragment}`)).toBe(true)
+  })
+
+  it('openShareLink opens nothing while remote access is off', async () => {
+    const { value, opened } = browser()
+    const rig = makeRig({ systemBrowser: value })
+    rig.accessState.enabled = false
+    expect(await call(rig, 'openShareLink', {})).toEqual({ opened: false })
+    expect(opened).toEqual([])
   })
 })
 

@@ -39,6 +39,8 @@ import { getLiveCwd, interceptBashCd, type BashCommandArgs } from '../glic/bashC
 import { nativizeForHost } from '../../../utils/hostPathForm'
 import { resolveRuntimePath } from '../../../utils/runtimePaths'
 import { fsForContext } from '../../../utils/fs/runtimeFs'
+import { readProjectEnvironment, sessionEnvInput } from '../../../settings/projectEnvironment'
+import { hostServesPrimitive } from '../../../models/drivers/hostPrimitives'
 import { snapshotTurnForCall } from '../../../utils/turnDiffs'
 import {
   beginShellMutationProbe,
@@ -136,6 +138,32 @@ function unwrapData(rawResult: unknown): unknown {
     return wrapped.data ?? rawResult
   }
   return rawResult
+}
+
+/** The project environment's variables (F-9) for this session's shells; undefined when none. */
+async function projectShellEnv(context: ToolCallContext): Promise<Record<string, string> | undefined> {
+  const { projectRoot, homeDir } = context.options
+  if (!projectRoot || !homeDir) return undefined
+  try {
+    return (await readProjectEnvironment(fsForContext(context), { homeDir, projectRoot })).env
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * A shell call's host args with the project variables as `session_env`, sent
+ * only to a host that lists `exec.sessionEnv`. Security: a `session_env` in
+ * the model's own args is dropped; only the saved environment sets it.
+ */
+export function withSessionEnv(
+  args: Record<string, unknown>,
+  env: Record<string, string> | undefined,
+  hostServes: (primitive: string) => boolean = hostServesPrimitive,
+): Record<string, unknown> {
+  const { session_env: _fromModel, ...rest } = args
+  const input = sessionEnvInput(env)
+  return input && hostServes('exec.sessionEnv') ? { ...rest, session_env: input } : rest
 }
 
 /**
@@ -429,6 +457,7 @@ function buildHostTool(
       // The public task id is minted first because it names that log
       // (`<taskId>.output`) — which is also how a restarted worker
       // finds the child's owner again.
+      const projectEnv = isShellTool ? await projectShellEnv(context) : undefined
       let workerShell: { taskId: string; outputFilePath: string } | null = null
       let rawResult: unknown
       const mutationPath = (callArgs as Record<string, unknown>).file_path
@@ -453,13 +482,14 @@ function buildHostTool(
               ? args.cwd
               : nativizeForHost(getLiveCwd(context), hostRef),
           logPath: outputFilePath,
+          ...(projectEnv ? { env: projectEnv } : {}),
         })
         workerShell = { taskId, outputFilePath }
         rawResult = { shell_id: shellId, status: 'running' }
       } else {
         rawResult = await browser.callTool({
           name: definition.name,
-          args: callArgs,
+          args: isShellTool ? withSessionEnv(callArgs as Record<string, unknown>, projectEnv) : callArgs,
           executionContext: buildHostToolExecutionContext(context),
           onProgress: onProgress
             ? progress => {

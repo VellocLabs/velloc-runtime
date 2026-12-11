@@ -66,9 +66,9 @@ export const CHAT_SLOT_MIN_WIDTH_PX = 100
 /**
  * Drawn chat width the session card stack needs to dock at the transcript's
  * top right: the transcript keeps the column it has in a bare minimum-width
- * chat (its 24px start padding plus 312) beside the stack's 315px reserve.
+ * chat (its 24px start padding plus 312) beside the stack's 375px reserve.
  */
-export const STACK_DOCK_MIN_CHAT_PX = 651
+export const STACK_DOCK_MIN_CHAT_PX = 711
 
 /**
  * Fallback viewport width when `window.innerWidth` is unavailable (SSR / the
