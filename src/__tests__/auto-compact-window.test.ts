@@ -147,8 +147,9 @@ describe('chooseAutoCompactWindow', () => {
 describe('threshold with a user window', () => {
   it('compacts at the window itself', () => {
     expect(foldTriggerTokens(ONE_M, undefined, 400_000)).toBe(400_000)
-    // no window = the model's own (1M − 20K reserve − 13K headroom)
-    expect(foldTriggerTokens(ONE_M)).toBe(967_000)
+    // no window on a >500K model = the 400K default
+    expect(foldTriggerTokens(ONE_M)).toBe(400_000)
+    expect(foldTriggerTokens(ONE_M, undefined, 700_000)).toBe(700_000)
   })
 
   it("never exceeds the model's own threshold", () => {
@@ -292,10 +293,10 @@ describe('/autocompact', () => {
     expect(out).toContain('/autocompact auto')
   })
 
-  it('reports auto at the model window when nothing is set', async () => {
+  it('reports auto at the 400K default when nothing is set', async () => {
     const { fs } = memoryFs()
     const out = await slash('/autocompact', contextFor(fs))
-    expect(out).toContain(`Auto-compact window for ${ONE_M}: auto (compacts at about 967k tokens).`)
+    expect(out).toContain(`Auto-compact window for ${ONE_M}: auto (compacts at about 400k tokens).`)
   })
 
   it('rejects an out-of-range size without writing', async () => {
@@ -427,10 +428,11 @@ async function gateFires(settingsSeed: object, contextTokens: number, compactAtM
 
 describe('autocompact trigger and the window settings', () => {
   it('fires at the per-model window, far below the model window', async () => {
-    // 1M model: default threshold 967K; a 400K window compacts at 400K.
-    expect(await gateFires({}, 400_000)).toBe(false)
-    expect(await gateFires({ modelSettings: { [ONE_M]: { autoCompactWindow: 400_000 } } }, 399_000)).toBe(false)
-    expect(await gateFires({ modelSettings: { [ONE_M]: { autoCompactWindow: 400_000 } } }, 400_000)).toBe(true)
+    // 1M model: default threshold 400K; a user 700K window replaces it.
+    expect(await gateFires({}, 399_000)).toBe(false)
+    expect(await gateFires({}, 400_000)).toBe(true)
+    expect(await gateFires({ modelSettings: { [ONE_M]: { autoCompactWindow: 700_000 } } }, 400_000)).toBe(false)
+    expect(await gateFires({ modelSettings: { [ONE_M]: { autoCompactWindow: 700_000 } } }, 700_000)).toBe(true)
   })
 
   it('fires at the every-model window', async () => {
@@ -440,8 +442,8 @@ describe('autocompact trigger and the window settings', () => {
 
   it('ignores the user window for a run that compacts at the model window, but keeps the off switch', async () => {
     const threshold = foldTriggerTokens(ONE_M, undefined, undefined)
-    expect(await gateFires({ autoCompactWindow: 345_000 }, 400_000, true)).toBe(false)
-    expect(await gateFires({ autoCompactWindow: 345_000 }, 400_000)).toBe(true)
+    expect(await gateFires({ autoCompactWindow: 345_000 }, 380_000, true)).toBe(false)
+    expect(await gateFires({ autoCompactWindow: 345_000 }, 380_000)).toBe(true)
     expect(await gateFires({ autoCompactWindow: 345_000 }, threshold, true)).toBe(true)
     expect(await gateFires({ autoCompaction: false }, threshold, true)).toBe(false)
   })

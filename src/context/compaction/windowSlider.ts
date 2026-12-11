@@ -1,13 +1,14 @@
 // Math for the composer's auto-compact handle (pure, UI-safe). Range: from
-// MIN_AUTO_COMPACT_WINDOW to `auto` (the model's own threshold); fixed windows
-// stop below it and at MAX_AUTO_COMPACT_WINDOW. Disabled when the model's
-// threshold is not above the minimum.
+// MIN_AUTO_COMPACT_WINDOW to the model's ceiling, capped at
+// MAX_AUTO_COMPACT_WINDOW. `auto` sits at the default threshold: the widest
+// end when that is the ceiling, inside the range on a large-window model.
+// Disabled when the widest fixed window is not above the minimum.
 import { contextWindowOf } from '../../engine/contextWindow.js'
 import {
   MAX_AUTO_COMPACT_WINDOW,
   MIN_AUTO_COMPACT_WINDOW,
 } from '../../settings/modelSettings.js'
-import { foldTriggerTokens } from './triggerThreshold.js'
+import { foldCeilingTokens, foldTriggerTokens } from './triggerThreshold.js'
 
 /** Window values the handle lands on. */
 export const WINDOW_SLIDER_STEP = 5_000
@@ -24,11 +25,14 @@ export type WindowChoice = number | 'auto'
 export type WindowSliderScale = {
   /** The bar's full width in tokens: the model's context window. */
   modelWindow: number
-  /** Where `auto` compacts: the model's own threshold. */
+  /** Where `auto` compacts: the model's default threshold. */
   autoThreshold: number
+  /** The highest point the model can compact at. */
+  ceiling: number
   /** Narrowest window the handle offers. */
   minWindow: number
-  /** Widest fixed window; anything at or beyond it is `auto`. */
+  /** Widest fixed window. When `auto` is the ceiling, anything at or beyond
+   *  it is `auto`. */
   maxFixedWindow: number
   /** False when the model leaves nothing to choose. */
   usable: boolean
@@ -41,19 +45,27 @@ export function windowSliderScale(
   return windowSliderScaleFor(
     contextWindowOf(model, providerId),
     foldTriggerTokens(model, providerId),
+    foldCeilingTokens(model, providerId),
   )
 }
 
+/** True when `auto` sits at the widest end of the bar. */
+function autoIsWidest(scale: WindowSliderScale): boolean {
+  return scale.autoThreshold >= scale.ceiling
+}
+
 /** The handle's range on a bar `modelWindow` tokens wide whose `auto`
- *  compacts at `autoThreshold`. */
+ *  compacts at `autoThreshold` and whose windows stop at `ceiling`. */
 export function windowSliderScaleFor(
   modelWindow: number,
   autoThreshold: number,
+  ceiling: number = autoThreshold,
 ): WindowSliderScale {
-  const maxFixedWindow = Math.min(autoThreshold, MAX_AUTO_COMPACT_WINDOW)
+  const maxFixedWindow = Math.min(ceiling, MAX_AUTO_COMPACT_WINDOW)
   return {
     modelWindow,
     autoThreshold,
+    ceiling,
     minWindow: MIN_AUTO_COMPACT_WINDOW,
     maxFixedWindow,
     usable: maxFixedWindow > MIN_AUTO_COMPACT_WINDOW,
@@ -74,10 +86,16 @@ export function normalizeWindowChoice(
   window: number,
   scale: WindowSliderScale,
 ): WindowChoice {
-  if (window >= scale.maxFixedWindow) return 'auto'
-  const stepped = Math.round(window / WINDOW_SLIDER_STEP) * WINDOW_SLIDER_STEP
-  if (stepped >= scale.maxFixedWindow) return 'auto'
-  return Math.max(scale.minWindow, stepped)
+  if (autoIsWidest(scale)) {
+    if (window >= scale.maxFixedWindow) return 'auto'
+    const stepped = Math.round(window / WINDOW_SLIDER_STEP) * WINDOW_SLIDER_STEP
+    if (stepped >= scale.maxFixedWindow) return 'auto'
+    return Math.max(scale.minWindow, stepped)
+  }
+  const top = Math.floor(scale.maxFixedWindow / WINDOW_SLIDER_STEP) * WINDOW_SLIDER_STEP
+  const stepped = Math.min(top, Math.round(window / WINDOW_SLIDER_STEP) * WINDOW_SLIDER_STEP)
+  const clamped = Math.max(scale.minWindow, stepped)
+  return clamped === scale.autoThreshold ? 'auto' : clamped
 }
 
 /**
@@ -92,7 +110,9 @@ export function choiceAtFraction(
 ): WindowChoice {
   const f = Math.min(1, Math.max(0, fraction))
   const autoFraction = scale.autoThreshold / scale.modelWindow
-  if (f >= autoFraction - AUTO_SNAP_FRACTION) return 'auto'
+  if (autoIsWidest(scale)
+    ? f >= autoFraction - AUTO_SNAP_FRACTION
+    : Math.abs(f - autoFraction) <= AUTO_SNAP_FRACTION) return 'auto'
   const usedFraction = usedTokens / scale.modelWindow
   if (Math.abs(f - usedFraction) <= USAGE_DETENT_FRACTION) {
     // The first step above the usage: compacts on the message after next.
@@ -109,7 +129,7 @@ export function fractionForChoice(
 ): number {
   const threshold = choice === 'auto'
     ? scale.autoThreshold
-    : Math.min(choice, scale.autoThreshold)
+    : Math.min(choice, scale.ceiling)
   return Math.min(1, threshold / scale.modelWindow)
 }
 
@@ -120,8 +140,13 @@ export function stepChoice(
   delta: number,
   scale: WindowSliderScale,
 ): WindowChoice {
-  if (delta === Infinity) return 'auto'
   if (delta === -Infinity) return scale.minWindow
+  if (!autoIsWidest(scale)) {
+    if (delta === Infinity) return normalizeWindowChoice(scale.maxFixedWindow, scale)
+    const from = choice === 'auto' ? scale.autoThreshold : choice
+    return normalizeWindowChoice(from + delta, scale)
+  }
+  if (delta === Infinity) return 'auto'
   if (choice !== 'auto') return normalizeWindowChoice(choice + delta, scale)
   if (delta >= 0) return 'auto'
   // Down from `auto`: the first step is the widest fixed window.

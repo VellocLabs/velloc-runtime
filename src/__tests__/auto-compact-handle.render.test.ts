@@ -64,8 +64,8 @@ const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 450)))
 describe('auto-compact handle', () => {
   it('sits at the threshold and tells it in its value text', () => {
     openPopover({ onSet: vi.fn() })
-    expect(handle().getAttribute('aria-valuetext')).toBe('Auto · compacts at 967k')
-    expect(until()).toBe('967k until auto-compact')
+    expect(handle().getAttribute('aria-valuetext')).toBe('Auto · compacts at 400k')
+    expect(until()).toBe('400k until auto-compact')
   })
 
   it('updates the figure live while dragging and saves once on release', () => {
@@ -73,19 +73,19 @@ describe('auto-compact handle', () => {
     openPopover({ onSet })
     const track = layTrack()
 
-    fireEvent.pointerDown(track, { pointerId: 1, button: 0, clientX: 400 })
-    expect(until()).toBe('400k until auto-compact')
+    fireEvent.pointerDown(track, { pointerId: 1, button: 0, clientX: 300 })
+    expect(until()).toBe('300k until auto-compact')
     expect(screen.getByTestId('composer-auto-compact-bubble').textContent)
-      .toBe('Compacts at 400k')
+      .toBe('Compacts at 300k')
     // No scope hint under the bar while dragging: it reflowed the card.
     expect(screen.queryByTestId('composer-auto-compact-scope')).toBeNull()
 
-    fireEvent.pointerMove(track, { pointerId: 1, clientX: 500 })
-    const expected = 500_000
-    expect(until()).toBe('500k until auto-compact')
+    fireEvent.pointerMove(track, { pointerId: 1, clientX: 700 })
+    const expected = 700_000
+    expect(until()).toBe('700k until auto-compact')
     expect(onSet).not.toHaveBeenCalled()
 
-    fireEvent.pointerUp(track, { pointerId: 1, clientX: 500 })
+    fireEvent.pointerUp(track, { pointerId: 1, clientX: 700 })
     expect(onSet).toHaveBeenCalledTimes(1)
     expect(onSet).toHaveBeenCalledWith(expected)
     expect(screen.queryByTestId('composer-auto-compact-bubble')).toBeNull()
@@ -99,7 +99,7 @@ describe('auto-compact handle', () => {
     const track = layTrack()
     fireEvent.pointerDown(track, { pointerId: 1, button: 0, clientX: 367 })
     fireEvent.keyDown(handle(), { key: 'Escape' })
-    expect(until()).toBe('967k until auto-compact')
+    expect(until()).toBe('400k until auto-compact')
     fireEvent.pointerUp(track, { pointerId: 1, clientX: 367 })
     expect(onSet).not.toHaveBeenCalled()
     // The popover stays open.
@@ -119,12 +119,12 @@ describe('auto-compact handle', () => {
     fireEvent.keyDown(handle(), { key: 'End' })
     fireEvent.keyDown(handle(), { key: 'PageDown' })
     fireEvent.keyDown(handle(), { key: 'ArrowLeft' })
-    // auto (967K) → 920K (widest fixed 965K, less 50K + one step) → 915K.
-    expect(until()).toBe('915k until auto-compact')
+    // End = widest fixed 965K → 915K → 910K.
+    expect(until()).toBe('910k until auto-compact')
     expect(onSet).not.toHaveBeenCalled()
     await settle()
     expect(onSet).toHaveBeenCalledTimes(1)
-    expect(onSet).toHaveBeenCalledWith(915_000)
+    expect(onSet).toHaveBeenCalledWith(910_000)
   })
 
   it('drops unsaved keys on Escape', async () => {
@@ -133,7 +133,7 @@ describe('auto-compact handle', () => {
     fireEvent.keyDown(handle(), { key: 'Home' })
     expect(until()).toBe('100k until auto-compact')
     fireEvent.keyDown(handle(), { key: 'Escape' })
-    expect(until()).toBe('967k until auto-compact')
+    expect(until()).toBe('400k until auto-compact')
     await settle()
     expect(onSet).not.toHaveBeenCalled()
   })
