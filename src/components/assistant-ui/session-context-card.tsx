@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useCardExpanded, useCardOpen } from "./session-card-view";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 import { CheckIcon, ChevronDownIcon, ChevronRightIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -96,14 +97,14 @@ function ListSection({
   items: { name: string; detail?: string; tokens: number }[];
   locale: string;
 }) {
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = useCardExpanded(`context.${testId}`);
   return (
     <div data-testid={testId}>
       <button
         type="button"
         aria-expanded={open}
         disabled={items.length === 0}
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => setOpen(!open)}
         className={cn(LINE_CLASS, "w-full rounded-lg text-start outline-none hover:bg-highlight focus-visible:focus-ring disabled:hover:bg-transparent")}
       >
         <ChevronRightIcon aria-hidden strokeWidth={1.75} className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} />
@@ -194,7 +195,7 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
   const locale = useLocale();
   const rail = useSessionRail();
   const usage = useTokenUsageContext();
-  const [open, setOpen] = React.useState(true);
+  const [open, toggleOpen] = useCardOpen("context", true);
   const [figures, setFigures] = React.useState<ContextPanelFigures | null>(null);
   const [unavailable, setUnavailable] = React.useState(false);
   const load = rail?.loadContextPanel;
@@ -228,7 +229,7 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
       label={label}
       handle={handle}
       expanded={open}
-      onActivate={() => setOpen((o) => !o)}
+      onActivate={toggleOpen}
       summary={open || !figures ? null : t("sessionRail.context.usedPercent", { percent: Math.round(percent) })}
     >
       {open && figures && views ? (

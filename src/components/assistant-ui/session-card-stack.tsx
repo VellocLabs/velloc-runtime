@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useCardExpanded, useCardOpen } from "./session-card-view";
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import {
   BotIcon,
@@ -183,7 +184,7 @@ function CardStack({
   const { openFile, openDiff } = useRightPanelContent();
   const { runningTaskCount } = useBackgroundTasksContext();
   const [prefs, writePrefs] = useSessionCardPrefs();
-  const [connectorsOpen, setConnectorsOpen] = React.useState(false);
+  const [connectorsOpen, toggleConnectors] = useCardOpen("connectors", false);
   const { servers, openMcpSettings, auth } = useSessionConnectors();
   // The detail is open exactly while its server is listed.
   const detailServer =
@@ -208,11 +209,11 @@ function CardStack({
     () => servers.filter((server) => server.status === "failed").map((server) => server.name),
     [servers],
   );
-  const [outputsOpen, setOutputsOpen] = React.useState(true);
-  const [outputsAll, setOutputsAll] = React.useState(false);
-  const [tasksOpen, setTasksOpen] = React.useState(false);
-  const [changesOpen, setChangesOpen] = React.useState(true);
-  const [changesAll, setChangesAll] = React.useState(false);
+  const [outputsOpen, toggleOutputs] = useCardOpen("outputs", true);
+  const [outputsAll, setOutputsAll] = useCardExpanded("outputs.all");
+  const [tasksOpen, toggleTasks] = useCardOpen("tasks", false);
+  const [changesOpen, toggleChanges] = useCardOpen("changes", true);
+  const [changesAll, setChangesAll] = useCardExpanded("changes.all");
   const storedFigures = React.useContext(SessionChangeFiguresContext);
   const figures = React.useMemo(
     () => (history ? sessionChangeFigures(history) : (storedFigures ?? sessionChangeFigures(null))),
@@ -262,7 +263,7 @@ function CardStack({
           label={label}
           handle={handle}
           expanded={outputsOpen}
-          onActivate={() => setOutputsOpen((open) => !open)}
+          onActivate={toggleOutputs}
           summary={
             outputsOpen ? null : count === 1 ? t("sessionCards.outputsOne") : t("sessionCards.outputsMany", { count })
           }
@@ -306,7 +307,7 @@ function CardStack({
                   type="button"
                   data-testid="session-card-outputs-more"
                   aria-expanded={outputsAll}
-                  onClick={() => setOutputsAll((all) => !all)}
+                  onClick={() => setOutputsAll(!outputsAll)}
                   className={SHOW_MORE_CLASS}
                 >
                   {outputsAll ? t("sessionCards.showLess") : t("sessionCards.showMore")}
@@ -351,7 +352,7 @@ function CardStack({
           label={label}
           handle={handle}
           expanded={changesOpen}
-          onActivate={() => setChangesOpen((open) => !open)}
+          onActivate={toggleChanges}
           summary={foldedSummary}
         >
           {changesOpen ? (
@@ -398,7 +399,7 @@ function CardStack({
                   type="button"
                   data-testid="session-card-changes-more"
                   aria-expanded={changesAll}
-                  onClick={() => setChangesAll((all) => !all)}
+                  onClick={() => setChangesAll(!changesAll)}
                   className={SHOW_MORE_CLASS}
                 >
                   {changesAll ? t("sessionCards.showLess") : t("sessionCards.showMore")}
@@ -417,7 +418,7 @@ function CardStack({
           label={label}
           handle={handle}
           expanded={connectorsOpen}
-          onActivate={() => setConnectorsOpen((open) => !open)}
+          onActivate={toggleConnectors}
           summary={
             connected.length === 0
               ? waiting.length > 0
@@ -472,7 +473,7 @@ function CardStack({
         label={label}
         handle={handle}
         expanded={tasksOpen}
-        onActivate={() => setTasksOpen((open) => !open)}
+        onActivate={toggleTasks}
         summary={
           tasksOpen
             ? null

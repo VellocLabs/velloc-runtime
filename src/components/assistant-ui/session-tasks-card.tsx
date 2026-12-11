@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useCardExpanded } from "./session-card-view";
 import { CheckCheckIcon, Loader2Icon, SquareIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -34,7 +35,7 @@ export function SessionTasksList() {
   const t = useT();
   const { taskRows, openTasksList } = useBackgroundTasksContext();
   const { running, finished } = React.useMemo(() => sessionTaskCardRows(taskRows), [taskRows]);
-  const [showAll, setShowAll] = React.useState(false);
+  const [showAll, setShowAll] = useCardExpanded("tasks.all");
   const [stopping, setStopping] = React.useState<ReadonlySet<string>>(() => new Set());
   // A row a hook hides keeps its place in the tree (so it can come back) but
   // not one of the five places, nor a Show more.
@@ -101,7 +102,7 @@ export function SessionTasksList() {
           type="button"
           data-testid="session-card-tasks-more"
           aria-expanded={showAll}
-          onClick={() => setShowAll((all) => !all)}
+          onClick={() => setShowAll(!showAll)}
           className={cn(ROW_CLASS, "text-muted-foreground")}
         >
           {showAll ? t("sessionCards.tasksShowLess") : t("sessionCards.tasksShowMore")}

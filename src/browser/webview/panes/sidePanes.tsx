@@ -99,6 +99,7 @@ function SessionPaneBody({ kind, ...props }: SidePaneBodyProps): ReactElement {
           onStop={props.onTaskStop}
           onResume={props.onTaskResume}
           loadTranscript={props.loadTaskTranscript}
+          sessionId={props.activeSessionId ?? null}
         />
       )
     case 'plan':

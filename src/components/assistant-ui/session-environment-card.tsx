@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useCardOpen } from "./session-card-view";
 import {
   BrainIcon,
   CopyIcon,
@@ -69,7 +70,7 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
   const t = useT();
   const rail = useSessionRail();
   const folder = React.useContext(ProjectFolderContext);
-  const [open, setOpen] = React.useState(true);
+  const [open, toggleOpen] = useCardOpen("environment", true);
   const [dialog, setDialog] = React.useState<"instructions" | "memory" | null>(null);
   const [copied, setCopied] = React.useState(false);
   const remotePage = React.useContext(RemoteClientPageContext);
@@ -106,7 +107,7 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
       label={label}
       handle={handle}
       expanded={open}
-      onActivate={() => setOpen((o) => !o)}
+      onActivate={toggleOpen}
       summary={open ? null : projectName}
     >
       {open ? (

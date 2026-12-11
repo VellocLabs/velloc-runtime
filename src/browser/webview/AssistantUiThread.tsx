@@ -129,6 +129,7 @@ import {
 import { sessionTimeBucket, sessionActivityTime } from './sessionTimeBucket'
 import { useComposerDraftSync } from './useComposerDraftSync'
 import { useSessionViewRestore } from './sessionView/useSessionViewRestore'
+import { ViewSessionContext } from './sessionView/viewPart'
 import { useProviderMissingPrompt } from './useProviderMissingPrompt'
 import { useT } from './i18n'
 import {
@@ -1359,6 +1360,7 @@ function InteractiveAssistantUiThread({
                   <TurnBoardContext.Provider value={sessionTurnBoard}>
                   <SessionCardsPopoverContext.Provider value={sessionCardsPopover}>
                   <SessionRailContext.Provider value={sessionRail}>
+                  <ViewSessionContext.Provider value={railSessionId}>
                   <SessionChangeFiguresContext.Provider value={state.sessionChangeFigures ?? null}>
                   <AgentChangesContext.Provider value={state.agentChanges ?? NO_AGENT_CHANGES}>
                   <ComposerAttachmentPickerProvider
@@ -1413,6 +1415,7 @@ function InteractiveAssistantUiThread({
                   </ComposerAttachmentPickerProvider>
                   </AgentChangesContext.Provider>
                   </SessionChangeFiguresContext.Provider>
+                  </ViewSessionContext.Provider>
                   </SessionRailContext.Provider>
                   </SessionCardsPopoverContext.Provider>
                   </TurnBoardContext.Provider>

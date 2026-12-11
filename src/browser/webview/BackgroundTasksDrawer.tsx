@@ -60,6 +60,8 @@ import { AgentTypePill, TaskMetaLine } from "./TaskRowMeta";
 import { reviewTaskSummaryMessage } from '@/codeReview/messages'
 import { useSessionAreaVisible } from './sessionAreaVisibility'
 import { PANE_BODY } from './panes/paneSurface'
+import { BACKGROUND_TASKS_VIEW } from './backgroundTasksView'
+import { useViewState } from './sessionView/viewPart'
 
 /** Static icon + tint for each TERMINAL status. A `running` task instead shows
  *  the ink-drop ripple busy indicator (see `StatusIcon`). */
@@ -342,6 +344,8 @@ export type BackgroundTasksDrawerProps = {
   loadTranscript: (
     subAgentSessionId: string,
   ) => Promise<NexusTaskDetail | null>
+  /** The session the drawer lists; its open detail and sections are kept in its view. */
+  sessionId?: string | null
 }
 
 /** A pending in-flight control action, cleared once the feed reflects it. */
@@ -357,6 +361,7 @@ export function BackgroundTasksDrawer({
   focusSessionId,
   onFocusConsumed,
   listRequest,
+  sessionId = null,
 }: BackgroundTasksDrawerProps): ReactElement {
   const t = useT()
   // The drawer is already scoped to one session, so it groups active work into
@@ -365,18 +370,40 @@ export function BackgroundTasksDrawer({
   const groups = useMemo(() => groupSubAgentsByCategory(rows), [rows])
   // Per-category collapse. Default (SUB_AGENT_CATEGORY_DEFAULT_EXPANDED): only
   // Running starts open; the terminal kind sections (Sub-agents / Shell / Super
-  // Shell / Super Edit) start collapsed. A user toggle wins for the session,
-  // except Running, which the render pins open (`pinnedOpen`).
-  const [expanded, setExpanded] = useState<
-    Record<SubAgentCategory, boolean>
-  >(() => ({ ...SUB_AGENT_CATEGORY_DEFAULT_EXPANDED }))
+  // Shell / Super Edit) start collapsed. A user toggle wins for the session and
+  // is kept in its view, except Running, which the render pins open (`pinnedOpen`).
+  const [taskView, setTaskView] = useViewState(BACKGROUND_TASKS_VIEW, sessionId)
+  const expanded = useMemo<Record<SubAgentCategory, boolean>>(
+    () => ({ ...SUB_AGENT_CATEGORY_DEFAULT_EXPANDED, ...taskView.sections }),
+    [taskView.sections],
+  )
   const toggleCategory = useCallback(
     (status: SubAgentCategory) =>
-      setExpanded((prev) => ({ ...prev, [status]: !prev[status] })),
-    [],
+      setTaskView((prev) => {
+        const sections = { ...prev.sections }
+        const open = !(prev.sections[status] ?? SUB_AGENT_CATEGORY_DEFAULT_EXPANDED[status])
+        if (open === SUB_AGENT_CATEGORY_DEFAULT_EXPANDED[status]) delete sections[status]
+        else sections[status] = open
+        return { ...prev, sections }
+      }),
+    [setTaskView],
   )
 
-  const [view, setView] = useState<ViewState>({ kind: 'list' })
+  // The list, or one task's detail; kept in the session's view.
+  const view = useMemo<ViewState>(
+    () => (taskView.detail ? { kind: 'detail', sessionId: taskView.detail } : { kind: 'list' }),
+    [taskView.detail],
+  )
+  // Stable, and always the shown session's: the callbacks below keep it across a session switch.
+  const setTaskViewRef = useRef(setTaskView)
+  setTaskViewRef.current = setTaskView
+  const setView = useCallback(
+    (next: ViewState) =>
+      setTaskViewRef.current((prev) =>
+        next.kind === 'detail' ? { ...prev, detail: next.sessionId } : { sections: prev.sections },
+      ),
+    [],
+  )
   const [pending, setPending] = useState<ReadonlyMap<string, PendingAction>>(
     () => new Map(),
   )
@@ -502,6 +529,13 @@ export function BackgroundTasksDrawer({
     setInfo(null)
     setTranscriptLoading(false)
   }, [])
+
+  // A detail kept in the session's view (a reopened window, a session switch) loads its transcript.
+  // A focus request being consumed wins: it opens its own detail.
+  useEffect(() => {
+    if (consumedFocusRef.current !== null) return
+    if (view.kind === 'detail' && detailReqRef.current !== view.sessionId) loadDetail(view.sessionId)
+  }, [view, loadDetail])
 
   const seenListRequestRef = useRef(listRequest)
   useEffect(() => {

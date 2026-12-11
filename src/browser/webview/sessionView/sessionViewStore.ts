@@ -1,6 +1,6 @@
 /**
  * Contract: each session's view as this client left it (F-43) — pane layout and side panels,
- * conversation scroll, terminal tabs, focus and caret — in one store. Reads are synchronous from
+ * conversation scroll, terminal tabs, focus and caret, and every registered part — in one store. Reads are synchronous from
  * memory; a change is written to the localStorage cache in a microtask, merged per session with
  * what other windows wrote, and sent to the runtime as that session's `view` row; `pagehide` and a
  * hidden page flush at once. Each write keeps the `SESSION_VIEW_MAX` most recently used sessions;
@@ -11,10 +11,10 @@ import { useSyncExternalStore } from 'react'
 import { noteUiStateWrite } from '../uiState/uiStateSink'
 import type { UiStateValue } from '../../uiState/uiStateProtocol'
 import {
+  hasViewParts,
   leastRecentlyUsed,
   sanitizeSessionView,
   sanitizeSessionViews,
-  SESSION_VIEW_PARTS,
   type SessionView,
   type SessionViewPart,
   type SessionViewParts,
@@ -41,10 +41,6 @@ const runtimeIds = new Set<string>()
 let storedCopy: { raw: string | null; views: Map<string, SessionView> } | null = null
 let flushQueued = false
 let clock: () => number = Date.now
-
-function hasParts(view: SessionView): boolean {
-  return SESSION_VIEW_PARTS.some(part => view[part] !== undefined)
-}
 
 function readStorage(): Map<string, SessionView> {
   let raw: string | null = null
@@ -141,14 +137,16 @@ export function updateSessionView<P extends SessionViewPart>(
   sessionId: string,
   part: P,
   value: SessionViewParts[P] | undefined,
-): void {
-  if (!sessionId) return
+): void
+export function updateSessionView(sessionId: string, part: string, value: unknown): void
+export function updateSessionView(sessionId: string, part: string, value: unknown): void {
+  if (!sessionId || part === 'usedAt') return
   const prev = snapshot().get(sessionId)
   if (JSON.stringify(prev?.[part]) === JSON.stringify(value)) return
   const next: SessionView = { ...(prev ?? {}), usedAt: clock() }
   if (value === undefined) delete next[part]
-  else (next as SessionViewParts)[part] = value
-  commit(sessionId, hasParts(next) ? next : undefined)
+  else next[part] = value
+  commit(sessionId, hasViewParts(next) ? next : undefined)
 }
 
 /** Mark a session as just shown; a session with no view stays without one. */
