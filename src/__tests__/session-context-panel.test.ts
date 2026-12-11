@@ -103,12 +103,15 @@ describe('the Context card model', () => {
     expect(autoThresholdFigure(200_000)).toBe(200_000)
   })
 
-  it('colours the four largest categories and greys the rest; the reserve rows come last', () => {
-    const figures = contextPanelFigures(breakdownWindow(input), { modelWindowTokens: 400_000, mcpInstructionChars: 4_000, deferred: [] })
+  it('gives Messages its own colour whatever its size, ranks three others and greys the rest', () => {
+    const figures = contextPanelFigures(breakdownWindow({ ...input, messageChars: 4_000 }), { modelWindowTokens: 400_000, mcpInstructionChars: 4_000, deferred: [] })
     const views = contextRowViews(figures)
-    expect(views.used.map(row => row.swatch)).toEqual(['c1', 'c2', 'c3', 'c4', 'other', 'other', 'other'])
+    const swatches = views.used.map(row => [row.key, row.swatch])
+    expect(swatches.find(([key]) => key === 'messages')![1]).toBe('c1')
+    expect(swatches.filter(([key]) => key !== 'messages').map(([, swatch]) => swatch)).toEqual(['c2', 'c3', 'c4', 'other', 'other', 'other'])
+    expect(views.used.findIndex(row => row.key === 'messages')).toBeGreaterThan(0)
     expect(views.reserve.map(row => row.key)).toEqual(['buffer', 'free'])
-    expect(views.used[0]!.percent).toBeCloseTo(5)
+    expect(views.used.find(row => row.key === 'messages')!.percent).toBeCloseTo(0.25)
   })
 
   it('formats percentages to one decimal and token counts compactly per locale', () => {

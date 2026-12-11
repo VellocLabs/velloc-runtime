@@ -94,6 +94,11 @@
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-context-1: var(--context-1);
+  --color-context-2: var(--context-2);
+  --color-context-3: var(--context-3);
+  --color-context-4: var(--context-4);
+  --color-context-other: var(--context-other);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);
@@ -279,6 +284,12 @@
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
+  /* The Context card's category swatches, the same in both themes. */
+  --context-1: #257de0;
+  --context-2: #f47230;
+  --context-3: #00b894;
+  --context-4: #f2a600;
+  --context-other: #878787;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.141 0.005 285.823);
   --sidebar-primary: oklch(0.21 0.006 285.885);

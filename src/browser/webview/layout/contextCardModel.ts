@@ -24,7 +24,7 @@ export function contextThresholdOptions(modelWindow: number): number[] {
   return FIXED_THRESHOLDS.filter(value => value <= widest && value >= MIN_AUTO_COMPACT_WINDOW)
 }
 
-/** The bar's swatches: the four largest categories in colour, the rest grey. */
+/** The bar's swatches: `c1` is Messages, `c2`–`c4` the three largest other categories, the rest grey. */
 export type ContextSwatch = 'c1' | 'c2' | 'c3' | 'c4' | 'other' | 'buffer' | 'free'
 
 export type ContextRowView = {
@@ -35,14 +35,15 @@ export type ContextRowView = {
   percent: number
 }
 
-const RANKED: ContextSwatch[] = ['c1', 'c2', 'c3', 'c4']
+const RANKED: ContextSwatch[] = ['c2', 'c3', 'c4']
 
 export function contextRowViews(figures: ContextPanelFigures): { used: ContextRowView[]; reserve: ContextRowView[] } {
   const window = figures.windowTokens
   const percentOf = (tokens: number) => (window > 0 ? (tokens / window) * 100 : 0)
-  const used = figures.rows.map((row, index) => ({
+  let rank = 0
+  const used = figures.rows.map(row => ({
     key: row.category,
-    swatch: RANKED[index] ?? 'other',
+    swatch: row.category === 'messages' ? 'c1' : (RANKED[rank++] ?? 'other'),
     tokens: row.tokens,
     percent: percentOf(row.tokens),
   }))
