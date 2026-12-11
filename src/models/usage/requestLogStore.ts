@@ -25,7 +25,7 @@ import { createBridgeRoute } from '../../browser/bridge/browserBridgeProtocol'
 import type { SqlValue } from '../../browser/bridge/protocol/sqlite'
 import { isContendedSqliteError } from '../../browser/storage/SqliteSessionMetaStore'
 import { dirnameRuntimePath } from '../../utils/runtimePaths'
-import { insightQuery, SEND_BY, type InsightBy, type InsightResult } from './requestLogInsights'
+import { insightQuery, rankingOf, SEND_BY, type InsightBy, type InsightResult, type RankingOptions } from './requestLogInsights'
 import {
   COUNT_ROWS_SQL,
   CREATE_META_SQL,
@@ -173,7 +173,7 @@ export type RequestLogQuery = {
   /** `day` and `file_day` only: minutes east of UTC of the days to sum into. An hour belongs
    *  to the day its first minute falls in. */
   tzOffsetMinutes?: number
-}
+} & RankingOptions
 
 export type RequestLogBucket = {
   /** Epoch ms of the bucket's first instant. */
@@ -444,6 +444,7 @@ function checkedRange(query: RequestLogQuery): void {
   if (query.router !== undefined && !(SEND_BY as readonly string[]).includes(query.by)) {
     throw new RequestLogQueryError(`a ${query.by} answer is not narrowed by router`)
   }
+  rankingOf(query.by, query)
   const offset = query.tzOffsetMinutes ?? 0
   if (!Number.isInteger(offset) || Math.abs(offset) > 24 * 60) {
     throw new RequestLogQueryError('the time-zone offset is not a whole number of minutes within a day')
