@@ -14,11 +14,36 @@ import { FILE_OP_CODES, HOUR_MS, DAY_MS, NAME_ID, OUTCOME_FAILED, OUTCOME_OK } f
 export const SEND_BY = ['hour', 'day', 'switch', 'request'] as const
 
 /** The groupings that read file rows or project roots. */
-export const INSIGHT_BY = ['total', 'project', 'purpose', 'session', 'file_hour', 'file_day', 'file_read', 'file_edit', 'reread'] as const
+export const INSIGHT_BY = ['total', 'project', 'purpose', 'session', 'file_hour', 'file_day', 'file_read', 'file_edit', 'file_type', 'reread'] as const
 export type InsightBy = (typeof INSIGHT_BY)[number]
 
-/** Rows a ranking (`file_read`, `file_edit`, `reread`) lists at most. */
+/** Rows a `reread` answer lists at most, and a ranking's default page size. */
 export const FILE_ROWS_MAX = 50
+/** The largest page a ranking (`file_read`, `file_edit`, `file_type`) answers. */
+export const RANKING_LIMIT_MAX = 500
+/** How deep `offset + limit` may page into a ranking. */
+export const RANKING_DEPTH_MAX = 10_000
+
+/** The `order` each ranking takes; the first is its default. */
+export const RANKING_ORDERS = {
+  file_read: ['reads', 'readLines', 'readBytes'],
+  file_edit: ['changed', 'edits', 'added', 'removed'],
+  file_type: ['reads', 'files', 'readLines', 'edits', 'changed'],
+} as const
+export type RankingBy = keyof typeof RANKING_ORDERS
+export type RankingOrder = (typeof RANKING_ORDERS)[RankingBy][number]
+
+/** The paging and filter fields of a ranking query, as a caller may pass them. */
+export type RankingOptions = {
+  /** The sum to rank by, most first; one of `RANKING_ORDERS[by]`. */
+  order?: RankingOrder
+  /** 1..`RANKING_LIMIT_MAX`; `FILE_ROWS_MAX` when absent. */
+  limit?: number
+  /** Rows to skip, 0 when absent. */
+  offset?: number
+  /** `file_read` only: only files read exactly this many times. */
+  reads?: number
+}
 /** Projects a `project` answer lists at most, most tokens first. */
 export const PROJECT_ROWS_MAX = 500
 /** Sessions a `session` answer lists at most, most tokens first. */
@@ -35,7 +60,7 @@ export type InsightQuery = {
   project?: string
   /** `file_day` only: minutes east of UTC of the days to sum into. */
   tzOffsetMinutes?: number
-}
+} & RankingOptions
 
 export type TokenSums = {
   requests: number
@@ -74,6 +99,10 @@ export type InsightFileBucket = FileSums & { start: number }
  *  `maxReadBytes`: the largest applied whole-file read, 0 when none. */
 export type InsightFile = FileSums & { repo?: string; path: string; partialReads: number; maxReadBytes: number }
 export type InsightReread = { sessionId: string; repo?: string; path: string; reads: number; readBytes: number; extraBytes: number }
+/** `ext`: the lower-cased extension of the path's last segment with its dot (`.ts`), `''` when it has none. */
+export type InsightFileType = FileSums & { ext: string; files: number }
+/** The sums of every file the ranking would list at any offset; `files` counts them. */
+export type InsightRankingTotal = FileSums & { files: number }
 
 export type InsightResult =
   | { by: 'total'; total: InsightTotal }
@@ -81,7 +110,8 @@ export type InsightResult =
   | { by: 'purpose'; purposes: InsightPurpose[]; truncated: boolean }
   | { by: 'session'; sessions: InsightSession[]; truncated: boolean }
   | { by: 'file_hour' | 'file_day'; buckets: InsightFileBucket[]; truncated: boolean }
-  | { by: 'file_read' | 'file_edit'; files: InsightFile[] }
+  | { by: 'file_read' | 'file_edit'; files: InsightFile[]; truncated: boolean; total: InsightRankingTotal }
+  | { by: 'file_type'; types: InsightFileType[]; truncated: boolean; total: InsightRankingTotal }
   | { by: 'reread'; rereads: InsightReread[] }
 
 export type InsightRead = (sql: string, params: SqlValue[], maxRows?: number) => Promise<{ rows: SqlValue[][]; truncated: boolean }>
@@ -96,8 +126,8 @@ const TOKEN_COLUMNS = `COUNT(*), SUM(CASE WHEN s.outcome = ${OUTCOME_FAILED} THE
 
 const FILE_SUMS = [
   `SUM(f.op = ${READ})`,
-  `TOTAL(CASE WHEN f.op = ${READ} THEN f.bytes END)`,
-  `TOTAL(CASE WHEN f.op = ${READ} THEN f.lines END)`,
+  `TOTAL(CASE WHEN f.op = ${READ} AND f.outcome = ${OUTCOME_OK} THEN f.bytes END)`,
+  `TOTAL(CASE WHEN f.op = ${READ} AND f.outcome = ${OUTCOME_OK} THEN f.lines END)`,
   `SUM(f.op <> ${READ})`,
   `SUM(f.op <> ${READ} AND f.outcome = ${OUTCOME_FAILED})`,
   `TOTAL(CASE WHEN f.op <> ${READ} AND f.outcome = ${OUTCOME_OK} THEN f.added END)`,
@@ -153,6 +183,8 @@ export async function insightQuery(read: InsightRead, query: InsightQuery): Prom
     case 'file_read':
     case 'file_edit':
       return files(read, query)
+    case 'file_type':
+      return fileTypes(read, query)
     case 'reread':
       return rereads(read, query)
   }
@@ -283,29 +315,116 @@ async function fileBuckets(read: InsightRead, query: InsightQuery): Promise<Insi
   return { by: query.by as 'file_hour' | 'file_day', buckets, truncated: result.truncated }
 }
 
-async function files(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
-  const params: SqlValue[] = []
-  const reading = query.by === 'file_read'
-  const result = await read(
-    `SELECT r.text, p.text, ${FILE_COLUMNS},
-      SUM(f.op = ${READ} AND f.partial = 1),
-      MAX(CASE WHEN ${WHOLE_READ} THEN f.bytes END)
+const isWhole = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
+
+/** A ranking query's fields with their defaults filled. */
+export type Ranking = { order: RankingOrder; limit: number; offset: number; reads?: number }
+
+/**
+ * Contract: checks the ranking fields of a query of grouping `by`; returns them with their
+ * defaults for a ranking, null for any other grouping. Throws a `TypeError` naming the field
+ * and what it takes, also for a ranking field passed to a grouping that is not a ranking.
+ */
+export function rankingOf(by: string, options: { order?: unknown; limit?: unknown; offset?: unknown; reads?: unknown }): Ranking | null {
+  const { order, limit, offset, reads } = options
+  if (!Object.hasOwn(RANKING_ORDERS, by)) {
+    if (order !== undefined || limit !== undefined || offset !== undefined || reads !== undefined) {
+      throw new TypeError(`$.usage.query: order, limit, offset and reads apply to by ${Object.keys(RANKING_ORDERS).join(', ')} only`)
+    }
+    return null
+  }
+  const orders: readonly string[] = RANKING_ORDERS[by as RankingBy]
+  if (order !== undefined && (typeof order !== 'string' || !orders.includes(order))) {
+    throw new TypeError(`$.usage.query: order of by ${by} must be one of ${orders.join(', ')}`)
+  }
+  if (limit !== undefined && (!isWhole(limit) || limit < 1 || limit > RANKING_LIMIT_MAX)) {
+    throw new TypeError(`$.usage.query: limit must be a whole number from 1 to ${RANKING_LIMIT_MAX}`)
+  }
+  if (offset !== undefined && !isWhole(offset)) throw new TypeError('$.usage.query: offset must be a whole number, 0 or more')
+  const page = { limit: (limit as number | undefined) ?? FILE_ROWS_MAX, offset: (offset as number | undefined) ?? 0 }
+  if (page.offset + page.limit > RANKING_DEPTH_MAX) {
+    const counted = limit === undefined ? ` (limit counts as ${FILE_ROWS_MAX} when absent)` : ''
+    throw new TypeError(`$.usage.query: offset + limit must be at most ${RANKING_DEPTH_MAX}${counted}`)
+  }
+  if (reads !== undefined) {
+    if (by !== 'file_read') throw new TypeError('$.usage.query: reads applies to by file_read only')
+    if (!isWhole(reads)) throw new TypeError('$.usage.query: reads must be a whole number, 0 or more')
+  }
+  return { order: (order as RankingOrder | undefined) ?? (orders[0] as RankingOrder), ...page, ...(reads !== undefined ? { reads: reads as number } : {}) }
+}
+
+/** The column of one file group (`g`) each order ranks by. */
+const ORDER_COLUMN: Record<RankingOrder, string> = {
+  reads: 's0',
+  readBytes: 's1',
+  readLines: 's2',
+  edits: 's3',
+  added: 's5',
+  removed: 's6',
+  changed: 'changed',
+  files: 'files',
+}
+/** The orders that break ties after the asked one, before the names. */
+const TIE_ORDERS: Record<RankingBy, readonly RankingOrder[]> = {
+  file_read: ['reads', 'readBytes'],
+  file_edit: ['edits', 'changed'],
+  file_type: ['files'],
+}
+const orderBy = (by: RankingBy, ranking: Ranking, names: string): string =>
+  [...new Set([ranking.order, ...TIE_ORDERS[by]])].map(order => `${ORDER_COLUMN[order]} DESC`).join(', ') + `, ${names}`
+
+/** The length of `x` up to and including its last `ch`, 0 when it has none. */
+const upToLast = (x: string, ch: string): string => `length(rtrim(${x}, replace(${x}, '${ch}', '')))`
+const SLASHED_PATH = `replace(p.text, '\\', '/')`
+const FILE_NAME = `substr(${SLASHED_PATH}, ${upToLast(SLASHED_PATH, '/')} + 1)`
+/** Of a file name column `name`: from its last dot on, lower-cased; '' with no dot or only a leading one. */
+const extensionOf = (name: string): string => `CASE WHEN ${upToLast(name, '.')} > 1 THEN lower(substr(${name}, ${upToLast(name, '.')})) ELSE '' END`
+
+/** One row per file in the range the ranking keeps (`file_ops` read through its range index), with its params appended. */
+function fileGroups(query: InsightQuery, ranking: Ranking, params: SqlValue[]): string {
+  const range = where('f', query, params)
+  const having = [query.by === 'file_edit' ? `SUM(f.op <> ${READ}) > 0` : query.by === 'file_read' ? `SUM(f.op = ${READ}) > 0` : '']
+  if (ranking.reads !== undefined) {
+    having.push(`SUM(f.op = ${READ}) = ?`)
+    params.push(ranking.reads)
+  }
+  const kept = having.filter(Boolean)
+  return `SELECT r.text AS repo, p.text AS path, ${FILE_SUMS.map((sum, i) => `${sum} AS s${i}`).join(', ')},
+      TOTAL(CASE WHEN f.op <> ${READ} AND f.outcome = ${OUTCOME_OK} THEN f.added + f.removed END) AS changed,
+      SUM(f.op = ${READ} AND f.partial = 1) AS partial_reads,
+      MAX(CASE WHEN ${WHOLE_READ} THEN f.bytes END) AS max_read_bytes${query.by === 'file_type' ? `,\n      ${FILE_NAME} AS name` : ''}
     FROM file_ops f INDEXED BY ${fileIndex(query)}
       LEFT JOIN names r ON r.id = f.repo
       JOIN names p ON p.id = f.path
-    WHERE ${where('f', query, params)}
-    GROUP BY f.repo, f.path
-    HAVING ${reading ? `SUM(f.op = ${READ}) > 0` : `SUM(f.op <> ${READ}) > 0`}
-    ORDER BY ${
-      reading
-        ? `SUM(f.op = ${READ}) DESC, TOTAL(CASE WHEN f.op = ${READ} THEN f.bytes END) DESC`
-        : `TOTAL(CASE WHEN f.op <> ${READ} AND f.outcome = ${OUTCOME_OK} THEN f.added + f.removed END) DESC, SUM(f.op <> ${READ}) DESC`
-    }, r.text, p.text
-    LIMIT ${FILE_ROWS_MAX}`,
-    params,
-    FILE_ROWS_MAX,
-  )
-  const list = result.rows.map((row): InsightFile => {
+    WHERE ${range}
+    GROUP BY f.repo, f.path${kept.length > 0 ? `\n    HAVING ${kept.join(' AND ')}` : ''}`
+}
+
+/** The sums of every group `fileGroups` keeps, at any offset. */
+async function rankingTotal(read: InsightRead, query: InsightQuery, ranking: Ranking): Promise<InsightRankingTotal> {
+  const params: SqlValue[] = []
+  const result = await read(`SELECT COUNT(*), ${FILE_SUMS.map((_, i) => `TOTAL(g.s${i})`).join(', ')} FROM (${fileGroups(query, ranking, params)}) g`, params, 1)
+  const row = result.rows[0] ?? []
+  return { files: num(row[0]), ...filesAt(row, 1) }
+}
+
+async function files(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
+  const by = query.by as 'file_read' | 'file_edit'
+  const ranking = rankingOf(by, query) as Ranking
+  const params: SqlValue[] = []
+  const groups = fileGroups(query, ranking, params)
+  const [result, total] = await Promise.all([
+    read(
+      `SELECT g.repo, g.path, ${FILE_SUMS.map((_, i) => `g.s${i}`).join(', ')}, g.partial_reads, g.max_read_bytes
+      FROM (${groups}) g
+      ORDER BY ${orderBy(by, ranking, 'g.repo, g.path')}
+      LIMIT ${ranking.limit + 1} OFFSET ${ranking.offset}`,
+      params,
+      ranking.limit + 1,
+    ),
+    rankingTotal(read, query, ranking),
+  ])
+  const list = result.rows.slice(0, ranking.limit).map((row): InsightFile => {
     const repo = text(row[0])
     return {
       ...(repo !== undefined ? { repo } : {}),
@@ -315,7 +434,27 @@ async function files(read: InsightRead, query: InsightQuery): Promise<InsightRes
       maxReadBytes: num(row[3 + FILE_SUMS.length]),
     }
   })
-  return { by: query.by as 'file_read' | 'file_edit', files: list }
+  return { by, files: list, truncated: result.rows.length > ranking.limit, total }
+}
+
+async function fileTypes(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
+  const ranking = rankingOf('file_type', query) as Ranking
+  const params: SqlValue[] = []
+  const groups = fileGroups(query, ranking, params)
+  const [result, total] = await Promise.all([
+    read(
+      `SELECT t.ext, COUNT(*) AS files, ${FILE_SUMS.map((_, i) => `TOTAL(t.s${i}) AS s${i}`).join(', ')}, TOTAL(t.changed) AS changed
+      FROM (SELECT ${extensionOf('g.name')} AS ext, g.* FROM (${groups}) g) t
+      GROUP BY t.ext
+      ORDER BY ${orderBy('file_type', ranking, 't.ext')}
+      LIMIT ${ranking.limit + 1} OFFSET ${ranking.offset}`,
+      params,
+      ranking.limit + 1,
+    ),
+    rankingTotal(read, query, ranking),
+  ])
+  const types = result.rows.slice(0, ranking.limit).map((row): InsightFileType => ({ ext: text(row[0]) ?? '', files: num(row[1]), ...filesAt(row, 2) }))
+  return { by: 'file_type', types, truncated: result.rows.length > ranking.limit, total }
 }
 
 async function rereads(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
