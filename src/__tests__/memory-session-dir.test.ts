@@ -36,16 +36,17 @@ function makeFs(): RuntimeFs {
     stat: vi.fn(async () => {
       throw missing()
     }),
+    writeFile: vi.fn(async () => {}),
   } as unknown as RuntimeFs
 }
 
-function makeRequest(payload: Record<string, unknown>): BrowserBridgeRequest {
+function makeRequest(action: string, payload: Record<string, unknown>): BrowserBridgeRequest {
   return {
     id: 'req-1',
     route: {
       namespace: 'nexus',
       capability: 'memory',
-      action: 'sessionMemory',
+      action,
     } as unknown as BrowserBridgeRoute,
     payload: payload as never,
   }
@@ -55,20 +56,35 @@ function makeCtx(fs: RuntimeFs): WebUiBridgeContext {
   return { homeDir: HOME, fs, broadcastEvent: vi.fn(), directBridge: null }
 }
 
-function mockHostEnv(env: Record<string, string>): void {
+function mockHostEnv(
+  env: Record<string, string>,
+  options: { projectRoot?: string; cwd?: string } = {},
+): void {
+  const projectRoot = 'projectRoot' in options ? options.projectRoot : PROJECT
   vi.spyOn(sessionManager, 'getActiveSessionManager').mockReturnValue({
-    getSessionProjectRoot: () => PROJECT,
+    getSessionProjectRoot: () => projectRoot,
+    getSessionCwd: () => options.cwd,
+    getKnownSessionProjectRoots: () => (projectRoot ? [projectRoot] : []),
     getHostEnvironmentEnv: () => env,
   } as never)
 }
 
-async function sessionDir(fs: RuntimeFs): Promise<string | null> {
+async function callMemory(
+  fs: RuntimeFs,
+  action: string,
+  payload: Record<string, unknown>,
+): Promise<Record<string, unknown>> {
   const handler = getWebUiBridgeHandler('memory')
   if (!handler) throw new Error('the memory handler is not registered')
-  const response = await handler(makeRequest({ sessionId: 's1' }), makeCtx(fs))
-  expect(response.ok).toBe(true)
-  const result = (response as BrowserBridgeResponse & { result?: { dir: string | null } }).result
-  return result?.dir ?? null
+  const response = await handler(makeRequest(action, payload), makeCtx(fs))
+  const failed = response as BrowserBridgeResponse & { error?: { message?: string } }
+  expect(response.ok, failed.error?.message).toBe(true)
+  return (response as BrowserBridgeResponse & { result: Record<string, unknown> }).result
+}
+
+async function sessionDir(fs: RuntimeFs): Promise<string | null> {
+  const result = await callMemory(fs, 'sessionMemory', { sessionId: 's1' })
+  return (result.dir as string | null) ?? null
 }
 
 beforeEach(() => {
@@ -91,5 +107,24 @@ describe('memory session dir', () => {
   it('uses VELLOC_MEMORY_ROOT, keyed by the project', async () => {
     mockHostEnv({ VELLOC_MEMORY_ROOT: '/remote' })
     expect(await sessionDir(makeFs())).toBe('/remote/projects/work-proj/memory/')
+  })
+
+  it('still resolves a pinned dir for a session with no project root', async () => {
+    mockHostEnv({ VELLOC_MEMORY_PIN_DIR: '/var/lib/memory' }, { projectRoot: undefined, cwd: '/sandbox' })
+    expect(await sessionDir(makeFs())).toBe('/var/lib/memory/')
+  })
+
+  it('lists and admits the pinned dir for the settings page', async () => {
+    mockHostEnv({ VELLOC_MEMORY_PIN_DIR: '/var/lib/memory' })
+    const fs = makeFs()
+    vi.mocked(fs.readdir as unknown as (path: string) => Promise<unknown[]>).mockImplementation(async (path: string) =>
+      path.replace(/[\\/]+$/, '') === '/var/lib/memory'
+        ? [{ name: 'MEMORY.md', isFile: () => true, isDirectory: () => false }]
+        : [],
+    )
+    const listed = await callMemory(fs, 'list', {})
+    expect((listed.projects as Array<{ dir: string }>).map(project => project.dir)).toContain('/var/lib/memory/')
+    const written = await callMemory(fs, 'writeMemoryFile', { dir: '/var/lib/memory', name: 'MEMORY.md', content: '# Memory\n' })
+    expect(written.ok).toBe(true)
   })
 })

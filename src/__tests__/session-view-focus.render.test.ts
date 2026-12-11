@@ -82,6 +82,7 @@ describe('focus memory', () => {
     expect(caretAppliesToFile({ start: 1, end: 1, file: '/a.ts' }, '/b.ts')).toBe(false)
     expect(caretAppliesToFile({ start: 1, end: 1 }, '/b.ts')).toBe(true)
     expect(caretAppliesToFile({ start: 1, end: 1, file: '/a.ts' }, undefined)).toBe(true)
+    expect(caretAppliesToFile({ start: 1, end: 1, file: 'C:\\work\\a.ts' }, 'c:/work/a.ts')).toBe(true)
   })
 
   it('puts focus and the caret back, clamped to the text now there, only in a shown element', () => {

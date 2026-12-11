@@ -6,7 +6,7 @@
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import { RUNTIME_DIR_NAME } from '../branding/runtimeDir'
-import { projectHomeFor } from '../utils/conversationStoragePaths'
+import { projectHomeFor, projectsHome } from '../utils/conversationStoragePaths'
 
 /** Background memory mode. The string values are stored in settings.json. */
 export type MemoryMaintenanceMode = 'off' | 'periodic' | 'dailyLog'
@@ -180,6 +180,12 @@ export function defaultMemoryDir(where: {
 
 /** The part of `RuntimeConfig` directory resolution reads. */
 export type MemoryEnvConfig = Pick<RuntimeConfig, 'getEnv'>
+
+/** The directory per-project memory folders live under: the remote root's `projects`, else the home's. */
+export function memoryProjectsBase(rc: MemoryEnvConfig, homeDir: string): string {
+  const remoteBase = checkNotesDir(rc.getEnv('VELLOC_MEMORY_ROOT'), false)
+  return remoteBase ? joinPath(remoteBase, 'projects') : projectsHome(homeDir)
+}
 
 /** First usable location wins: explicit override, configured directory, remote base, default. */
 export function getMemoryDir(

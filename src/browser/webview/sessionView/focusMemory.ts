@@ -4,6 +4,7 @@
  * textarea with the attribute keeps its selection, and any other element can keep one through an
  * adapter (`setFocusAdapter`). Only the shown element of that name is ever focused again.
  */
+import { pathCompareKey } from '../../../utils/runtimePaths'
 import type { CaretMemory, FocusMemory } from './sessionViewRecord'
 import { isFocusTargetName } from './sessionViewRecord'
 
@@ -36,7 +37,8 @@ function isTextControl(element: Element): element is HTMLInputElement | HTMLText
  * (an older record) or a view that knows none is unknown, so it applies.
  */
 export function caretAppliesToFile(caret: CaretMemory, file: string | undefined): boolean {
-  return file === undefined || caret.file === undefined || caret.file === file
+  if (file === undefined || caret.file === undefined) return true
+  return pathCompareKey(caret.file) === pathCompareKey(file)
 }
 
 /** The remembered target holding `element`, or null when it is in none. */

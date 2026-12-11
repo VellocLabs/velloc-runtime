@@ -459,7 +459,10 @@ export default function CodeMirrorView({
         return file ? { ...caret, file } : caret;
       },
       focus: (caret) => {
-        if (caret && caretAppliesToFile(caret, filenameRef.current)) {
+        // Another file's caret is not a reason to take focus: leaving the target unfocused
+        // lets the restore retry, and keeps the right file's caret until it is shown.
+        if (caret && !caretAppliesToFile(caret, filenameRef.current)) return;
+        if (caret) {
           const length = view.state.doc.length;
           const start = Math.min(caret.start, length);
           const end = Math.min(caret.end, length);
