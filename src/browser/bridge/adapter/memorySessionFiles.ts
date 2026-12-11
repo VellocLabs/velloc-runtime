@@ -12,7 +12,7 @@ import type { MemoryBridgeActionMap, SessionMemoryFile } from '../protocol'
 import type { RuntimeFs } from '../../../utils/fs/runtimeFs'
 import { joinPath } from '../../../memory/memoryPaths'
 import { resolveProjectInstructionPath } from '../../../memory/instructionFiles'
-import { pathCompareKey } from '../../../utils/runtimePaths'
+import { basenameRuntimePath, dirnameRuntimePath, pathCompareKey } from '../../../utils/runtimePaths'
 
 export type SessionFilesContext = {
   fs: RuntimeFs
@@ -152,13 +152,18 @@ async function projectInstructionFile(ctx: SessionFilesContext, sessionId: unkno
   const root = ctx.sessionProjectRoot?.(sessionId)
   if (!root) return null
   const path = await resolveProjectInstructionPath(ctx.fs, root)
-  let realPath = path
-  try {
-    realPath = (await ctx.fs.realpath?.(path, { resolveLinks: true })) ?? path
-  } catch {
-    /* missing file: its own path */
+  // Only the file itself counts as a link: a project reached through a linked
+  // folder, or spelled in another case, still edits in place.
+  const resolve = async (target: string) => {
+    try {
+      return (await ctx.fs.realpath?.(target, { resolveLinks: true })) ?? target
+    } catch {
+      return target
+    }
   }
-  return { path, realPath, linked: pathCompareKey(realPath) !== pathCompareKey(path) }
+  const realPath = await resolve(path)
+  const viaFolder = joinPath(await resolve(dirnameRuntimePath(path)), basenameRuntimePath(path))
+  return { path, realPath, linked: pathCompareKey(realPath).toLowerCase() !== pathCompareKey(viaFolder).toLowerCase() }
 }
 
 export async function handleProjectInstructions(

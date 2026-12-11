@@ -1678,6 +1678,7 @@ export const zh: Messages = {
   'sessionRail.context.thresholdHint': '设置越低，消耗的使用额度越少：会更早地总结较早的消息。',
   'sessionRail.context.usedPercent': '已使用 {percent}%',
   'sessionRail.context.measuring': '正在计算…',
+  'sessionRail.context.unavailable': '此会话不可用',
   'sessionRail.dialog.back': '返回',
   'sessionRail.instructions.title': '{name} 的指令',
   'sessionRail.instructions.description': '编辑智能体在此项目中读取的指令。',

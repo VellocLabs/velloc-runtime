@@ -654,7 +654,7 @@ function InteractiveAssistantUiThread({
   ])
 
   // The rail's Environment and Context cards (F-9), shown once the first message is sent.
-  const railSessionId = activeSessionId ?? null
+  const railSessionId = state.snapshot?.sessionId ?? null
   const railMessageCount = state.snapshot?.messageCount ?? 0
   const sessionRail = useMemo<SessionRail>(() => ({
     sessionId: railSessionId,

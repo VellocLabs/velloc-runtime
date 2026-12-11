@@ -196,6 +196,7 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
   const usage = useTokenUsageContext();
   const [open, setOpen] = React.useState(true);
   const [figures, setFigures] = React.useState<ContextPanelFigures | null>(null);
+  const [unavailable, setUnavailable] = React.useState(false);
   const load = rail?.loadContextPanel;
   const windowChoice = usage?.autoCompact?.windowTokens ?? "auto";
   const refreshKey = `${rail?.refreshKey ?? ""}|${windowChoice}|${usage?.modelId ?? ""}`;
@@ -205,9 +206,13 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
     let live = true;
     void load().then(
       (next) => {
-        if (live && next) setFigures(next);
+        if (!live) return;
+        if (next) setFigures(next);
+        setUnavailable(next === null);
       },
-      () => {},
+      () => {
+        if (live) setUnavailable(true);
+      },
     );
     return () => {
       live = false;
@@ -306,7 +311,9 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
         </div>
         </TooltipProvider>
       ) : open ? (
-        <p className="px-1 py-1 text-[12px] text-muted-foreground">{t("sessionRail.context.measuring")}</p>
+        <p className="px-1 py-1 text-[12px] text-muted-foreground">
+          {t(unavailable ? "sessionRail.context.unavailable" : "sessionRail.context.measuring")}
+        </p>
       ) : null}
     </InfoCard>
   );

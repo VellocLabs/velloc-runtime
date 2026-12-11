@@ -122,6 +122,11 @@ describe('the Environment and Context cards', () => {
     expect(memory.textContent).toContain('AGENTS.md')
   })
 
+  it('says when the session cannot be measured', async () => {
+    render(tree({ loadContextPanel: async () => null }))
+    await waitFor(() => expect(screen.getByTestId('session-card-context').textContent).toContain('Not available for this session'))
+  })
+
   it('measures again when a turn ends', async () => {
     const load = vi.fn(async () => FIGURES)
     const { rerender } = render(tree({ loadContextPanel: load }))

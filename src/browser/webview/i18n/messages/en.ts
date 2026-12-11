@@ -1756,6 +1756,7 @@ export const en = {
   'sessionRail.context.thresholdHint': 'Lower values use less of your usage limit: earlier messages are summarized sooner.',
   'sessionRail.context.usedPercent': '{percent}% used',
   'sessionRail.context.measuring': 'Measuring…',
+  'sessionRail.context.unavailable': 'Not available for this session',
   'sessionRail.dialog.back': 'Back',
   'sessionRail.instructions.title': 'Instructions for {name}',
   'sessionRail.instructions.description': 'Edit the instructions the agent reads in this project.',

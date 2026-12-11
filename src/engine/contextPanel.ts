@@ -5,6 +5,7 @@
  * characters a token, like `$.session.usage({ breakdown })`. Stores nothing.
  */
 import { contextWindowOf } from './contextWindow'
+import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
 import { measureSessionWindow } from './windowBreakdownInput'
 import { tokensOfChars, WINDOW_ROW_LABEL, type WindowBreakdown } from '../mods/windowBreakdown'
 import { augmentedAppStateForDeferral, deferralKeyFromContext, shouldHideToolFromModel } from '../toolkit/run/deferredTools'
@@ -96,7 +97,10 @@ export async function measureContextPanel(ledger: SessionLedger, model: string):
   const providerId = config.userSpecifiedProviderId
   const modelWindowTokens = contextWindowOf(model, providerId)
   const choice = config.queryRuntimeDeps?.autoCompactWindows?.current(model, providerId) ?? { enabled: true }
-  const window = choice.enabled && choice.windowTokens !== undefined ? choice.windowTokens : modelWindowTokens
+  // The same window the composer's context ring measures against.
+  const window = choice.enabled && choice.windowTokens !== undefined
+    ? Math.min(foldTriggerTokens(model, providerId, choice.windowTokens), modelWindowTokens)
+    : modelWindowTokens
   const breakdown = await measureSessionWindow(ledger, { model, window })
 
   const context = ledger.callContext(model)

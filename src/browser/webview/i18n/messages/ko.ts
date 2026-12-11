@@ -1683,6 +1683,7 @@ export const ko: Messages = {
   'sessionRail.context.thresholdHint': '값이 낮을수록 사용 한도를 덜 소모하며 이전 메시지를 더 일찍 요약합니다.',
   'sessionRail.context.usedPercent': '{percent}% 사용',
   'sessionRail.context.measuring': '측정 중…',
+  'sessionRail.context.unavailable': '이 세션에서는 사용할 수 없습니다',
   'sessionRail.dialog.back': '뒤로',
   'sessionRail.instructions.title': '{name} 지침',
   'sessionRail.instructions.description': '이 프로젝트에서 에이전트가 읽는 지침을 편집합니다.',

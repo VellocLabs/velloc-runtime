@@ -151,6 +151,11 @@ describe('memory.projectInstructions', () => {
     expect(files.get('/work/AGENTS.md')).toBe('Shared')
   })
 
+  it('a project reached through a linked folder is not itself linked', async () => {
+    const { fs } = makeFs({ '/work/AGENTS.md': 'Rules' }, { '/work': '/real/Work', '/work/AGENTS.md': '/real/work/AGENTS.md' })
+    expect((await call(ctxOf(fs), 'projectInstructions', { sessionId: 's1' })).result).toMatchObject({ linked: false })
+  })
+
   it('writes the project file, conflict-checked', async () => {
     const { fs, files } = makeFs({ '/work/AGENTS.md': 'v1' })
     const ctx = ctxOf(fs)

@@ -1687,6 +1687,7 @@ export const ja: Messages = {
   'sessionRail.context.thresholdHint': '低くするほど使用量の消費が減り、古いメッセージが早めに要約されます。',
   'sessionRail.context.usedPercent': '{percent}% 使用中',
   'sessionRail.context.measuring': '計測中…',
+  'sessionRail.context.unavailable': 'このセッションでは利用できません',
   'sessionRail.dialog.back': '戻る',
   'sessionRail.instructions.title': '{name} の指示',
   'sessionRail.instructions.description': 'このプロジェクトでエージェントが読む指示を編集します。',

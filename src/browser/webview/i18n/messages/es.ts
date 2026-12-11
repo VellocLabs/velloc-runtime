@@ -1701,6 +1701,7 @@ export const es: Messages = {
   'sessionRail.context.thresholdHint': 'Los valores bajos consumen menos de tu límite de uso: los mensajes anteriores se resumen antes.',
   'sessionRail.context.usedPercent': '{percent} % usado',
   'sessionRail.context.measuring': 'Midiendo…',
+  'sessionRail.context.unavailable': 'No disponible para esta sesión',
   'sessionRail.dialog.back': 'Atrás',
   'sessionRail.instructions.title': 'Instrucciones de {name}',
   'sessionRail.instructions.description': 'Edita las instrucciones que el agente lee en este proyecto.',

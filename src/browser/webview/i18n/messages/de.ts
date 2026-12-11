@@ -1698,6 +1698,7 @@ export const de: Messages = {
   'sessionRail.context.thresholdHint': 'Niedrigere Werte verbrauchen weniger von deinem Nutzungslimit: Ältere Nachrichten werden früher zusammengefasst.',
   'sessionRail.context.usedPercent': '{percent} % belegt',
   'sessionRail.context.measuring': 'Wird gemessen…',
+  'sessionRail.context.unavailable': 'Für diese Sitzung nicht verfügbar',
   'sessionRail.dialog.back': 'Zurück',
   'sessionRail.instructions.title': 'Anweisungen für {name}',
   'sessionRail.instructions.description': 'Bearbeite die Anweisungen, die der Agent in diesem Projekt liest.',
