@@ -489,7 +489,9 @@ export async function checkShellPaths(
     if (found.nested.length > 0 && !isExactCommandRule(verdict.rule)) {
       // The engine names the first rule that matches; a kept exact rule for the line still settles it.
       const command = input.command
-      if (keptAllowRules(callContext).some(rule => isExactCommandRule(rule) && ruleCoversLine(rule, command, toolName))) {
+      if (keptAllowRules(callContext).some(
+          rule => parseRuleText(rule).toolName === toolName && isExactCommandRule(rule) && ruleCoversLine(rule, command, toolName),
+        )) {
         return verdict
       }
       const rules = exactLineOffer(toolName, command)

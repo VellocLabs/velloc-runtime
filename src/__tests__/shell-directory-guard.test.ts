@@ -267,6 +267,7 @@ describe('shell directory guard', () => {
       expect(offeredOf(await decide(line, { allow }))).toEqual([exactRule(line)])
       expect(await decide(line, { allow: [...allow, exactRule(line)] })).toMatchObject({ decision: 'allow' })
       expect((await decide('node -e "2"', { allow: [...allow, exactRule(line)] })).decision).toBe('ask')
+      expect((await decide(line, { allow: [...allow, `PowerShell(${line})`] })).decision).toBe('ask')
     })
 
     it('offers no rule for a nested line that reads as a wildcard pattern', async () => {
