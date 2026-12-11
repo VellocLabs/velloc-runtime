@@ -66,11 +66,13 @@ export function RemoteLinkMenu({
 }) {
   const t = useT();
   const [open, setOpen] = React.useState(false);
+  const [openFailed, setOpenFailed] = React.useState(false);
   const url = useShareLink(open, access, connection);
   const browser = useDefaultBrowser(open, connection);
 
   React.useEffect(() => {
     if (open) void loadQrCodeSvg();
+    setOpenFailed(false);
   }, [open]);
 
   return (
@@ -112,8 +114,18 @@ export function RemoteLinkMenu({
           <DropdownMenuPrimitive.Item
             data-testid="session-env-remote-open"
             disabled={!url}
-            onSelect={() => {
-              void connection.request("remote.openShareLink", {}).catch(() => {});
+            onSelect={(event) => {
+              // The menu stays open until the runtime says the browser started,
+              // so a failure can be shown in place.
+              event.preventDefault();
+              setOpenFailed(false);
+              void connection.request("remote.openShareLink", {}).then(
+                (answer) => {
+                  if ((answer as { opened?: unknown } | null)?.opened === true) setOpen(false);
+                  else setOpenFailed(true);
+                },
+                () => setOpenFailed(true),
+              );
             }}
             className={ITEM_CLASS}
           >
@@ -133,6 +145,11 @@ export function RemoteLinkMenu({
             <CopyIcon aria-hidden strokeWidth={1.75} className="size-4 text-muted-foreground" />
             {t("topbar.remoteConnect.copyLink")}
           </DropdownMenuPrimitive.Item>
+          {openFailed ? (
+            <p role="status" data-testid="session-env-remote-open-failed" className="px-2 pb-1 pt-0.5 text-[12px] text-destructive">
+              {t("sessionRail.env.remoteOpenFailed")}
+            </p>
+          ) : null}
         </DropdownMenuPrimitive.Content>
       </DropdownMenuPrimitive.Portal>
     </DropdownMenuPrimitive.Root>

@@ -1086,16 +1086,30 @@ export class SharedWorkerSessionManager {
       connections: () => this.runtimeHub.list(),
     })
     this.runtimeHub.broker.registerProvider(this.fsxSearch.topicProvider())
-    this.runtimeHub.setSystemBrowser(createSystemBrowser(() => {
+    const hostPrimitives = () => {
       const transport = this.bridgeRouter.getDirectTransport()
       if (!transport) return null
       const manifest = this.hostEnvironment?.hostManifest ?? this.lastInitTemplate?.hostManifest ?? undefined
-      const primitives = createNativePrimitives({
-        transport,
-        createRequestId: () => this.generateBridgeRequestId(),
+      return {
         manifest,
-      })
-      return (spec, handlers) => primitives.shell.spawnArgvStream(spec, handlers)
+        primitives: createNativePrimitives({
+          transport,
+          createRequestId: () => this.generateBridgeRequestId(),
+          manifest,
+        }),
+      }
+    }
+    this.runtimeHub.setSystemBrowser(createSystemBrowser({
+      spawner: () => {
+        const host = hostPrimitives()
+        return host ? (spec, handlers) => host.primitives.shell.spawnArgvStream(spec, handlers) : null
+      },
+      homeDir: () => this.homeDir ?? null,
+      opener: () => {
+        const host = hostPrimitives()
+        if (!host?.manifest?.primitives?.includes('ui.openExternal')) return null
+        return url => host.primitives.ui.openExternal(url)
+      },
     }))
     // `fsx`: client file access, resolved against the session's own cwd,
     // project root and scratchpad as its worker last reported them.

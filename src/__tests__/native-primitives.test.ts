@@ -279,6 +279,19 @@ describe('shell', () => {
     })
   })
 
+  it('ui.openExternal is sent only to a host that lists it', async () => {
+    const without = make(() => ok({ ok: true }))
+    await expect(without.primitives.ui.openExternal('https://example.test/')).rejects.toSatisfy(isNativePrimitiveUnsupported)
+    expect(without.requests).toHaveLength(0)
+    const listed = make(() => ok({ ok: true }), {
+      capabilities: ['fs', 'shell', 'network', 'secrets', 'alarms', 'ui'],
+      primitives: [...ALL_PRIMITIVES, 'ui.openExternal'],
+    })
+    await listed.primitives.ui.openExternal('https://example.test/')
+    expect(listed.requests.map(routeOf)).toEqual(['ui.openExternal'])
+    expect(listed.requests[0]!.payload).toEqual({ url: 'https://example.test/' })
+  })
+
   it('an env {{secret:NAME}} needs shell.spawn.secretEnv listed, on every spawn form', async () => {
     const answer = (request: BrowserBridgeRequest) =>
       (request.payload as { persist?: unknown }).persist ? ok({ persistentId: 'p' }) : ok({ streamId: 's' })

@@ -1690,6 +1690,7 @@ export const ko: Messages = {
   'sessionRail.dialog.back': '뒤로',
   'sessionRail.env.remoteMenu': "공유 링크",
   'sessionRail.env.remoteOpenIn': "{browser}에서 열기",
+  'sessionRail.env.remoteOpenFailed': "브라우저를 열 수 없습니다. 대신 링크를 복사하세요.",
   'sessionRail.env.remoteOpenInBrowser': "브라우저에서 열기",
   'sessionRail.context.percent': "{percent}%",
   'sessionRail.environment.title': "환경 편집",

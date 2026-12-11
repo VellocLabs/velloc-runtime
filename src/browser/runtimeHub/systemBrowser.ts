@@ -1,26 +1,45 @@
 /**
  * The operating system's default web browser, reached from the runtime (F-24):
  * its display name, and opening a URL in it rather than in Velloc's own
- * windows. Windows only; elsewhere both answer "not available".
- * Security: every call is an argv spawn (no shell), so a URL is one argument
- * and never parsed as a command. Callers pass only URLs they built.
+ * windows. Opening is the host's `ui.openExternal`: the browser process
+ * launches it, so a browser it starts is no child of the shell service (whose
+ * children die with their job). The name is read through Windows PowerShell,
+ * a tool id the shell service allows, in the user's home folder (it refuses a
+ * spawn without a valid cwd); elsewhere it is null.
+ * Security: the read script is a constant. Only http/https URLs are opened,
+ * and callers pass only URLs they built.
  */
 import type { NativeStreamChild, NativeStreamHandlers } from '../bridge/nativePrimitives'
 
+type ChildSpec = { file: string; args: string[]; cwd: string }
+
 export type ArgvSpawner = (
-  spec: { file: string; args: string[] },
+  spec: ChildSpec,
   handlers: NativeStreamHandlers,
 ) => Promise<NativeStreamChild>
+
+/** Hands an http/https URL to the host's `ui.openExternal`; rejects with the host's error. */
+export type ExternalOpener = (url: string) => Promise<void>
+
+/**
+ * Why an open failed, never carrying the URL: `bad_url`, `no_host` (no host,
+ * or one without `ui.openExternal`), `refused:<host error code>`.
+ */
+export type OpenResult = { opened: true } | { opened: false; reason: string }
 
 export type SystemBrowser = {
   /** The default browser's product name, or null when it cannot be told. */
   name(): Promise<string | null>
-  /** Opens `url` (http or https) in the default browser; false when it could not start. */
-  open(url: string): Promise<boolean>
+  /** Opens `url` (http or https) in the default browser. */
+  open(url: string): Promise<OpenResult>
 }
 
-const USER_CHOICE_KEY =
-  'HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice'
+const POWERSHELL = 'powershell'
+const POWERSHELL_ARGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']
+
+/** Prints the ProgId of the https association. */
+const READ_PROG_ID =
+  "(Get-ItemProperty -LiteralPath 'HKCU:\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\https\\UserChoice' -Name ProgId -ErrorAction Stop).ProgId"
 
 /** ProgId prefixes of common browsers, longest match first by listing order. */
 const BROWSER_NAMES: ReadonlyArray<readonly [string, string]> = [
@@ -44,30 +63,39 @@ export function browserNameOfProgId(progId: string): string | null {
   return prefixed ? prefixed[1] : null
 }
 
-/** The ProgId value in `reg query … /v ProgId` output, or null. */
-export function progIdOfRegOutput(output: string): string | null {
-  const match = /^\s*ProgId\s+REG_SZ\s+(\S.*?)\s*$/m.exec(output)
-  return match ? match[1]! : null
+/** The ProgId the read script printed, or null when it printed nothing. */
+export function progIdOfOutput(output: string): string | null {
+  const line = output.split(/\r?\n/).map(part => part.trim()).find(part => part.length > 0)
+  return line ?? null
+}
+
+type ChildOutcome = { code: number | null; stdout: string; failure?: string }
+
+/** The host's code for a refused spawn, or the error's name. */
+function refusalOf(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  if (typeof code === 'string' && code) return code
+  return error instanceof Error ? error.name : 'unknown'
 }
 
 /** Runs one argv child to its exit; its stdout text and exit code. A child
  *  still running at the timeout is killed and its stream released. */
 async function runToExit(
   spawn: ArgvSpawner,
-  spec: { file: string; args: string[] },
-  timeoutMs = 5_000,
-): Promise<{ code: number | null; stdout: string }> {
+  spec: ChildSpec,
+  timeoutMs = 10_000,
+): Promise<ChildOutcome> {
   const decoder = new TextDecoder()
   let stdout = ''
   let child: NativeStreamChild | null = null
   let timedOut = false
   return new Promise(resolve => {
     let done = false
-    const finish = (code: number | null) => {
+    const finish = (code: number | null, failure?: string) => {
       if (done) return
       done = true
       clearTimeout(timer)
-      resolve({ code, stdout: stdout + decoder.decode() })
+      resolve({ code, stdout: stdout + decoder.decode(), ...(failure ? { failure } : {}) })
     }
     const stop = (running: NativeStreamChild) => {
       void running.kill().catch(() => false).finally(() => running.detach())
@@ -75,7 +103,7 @@ async function runToExit(
     const timer = setTimeout(() => {
       timedOut = true
       if (child) stop(child)
-      finish(null)
+      finish(null, 'timeout')
     }, timeoutMs)
     spawn(spec, {
       onOutput: (stream, data) => {
@@ -87,23 +115,31 @@ async function runToExit(
         child = started
         if (timedOut) stop(started)
       },
-      () => finish(null),
+      error => finish(null, `refused:${refusalOf(error)}`),
     )
   })
 }
 
-/** `spawner` answers null while no host is attached. */
-export function createSystemBrowser(spawner: () => ArgvSpawner | null): SystemBrowser {
+/** Each source answers null while it is unavailable: no host attached, the
+ *  user's home unknown, or a host without `ui.openExternal`. */
+export function createSystemBrowser(sources: {
+  spawner: () => ArgvSpawner | null
+  homeDir: () => string | null
+  opener: () => ExternalOpener | null
+}): SystemBrowser {
+  const { spawner, homeDir, opener } = sources
   return {
     async name() {
       const spawn = spawner()
-      if (!spawn) return null
+      const cwd = homeDir()
+      if (!spawn || !cwd) return null
       const { code, stdout } = await runToExit(spawn, {
-        file: 'reg.exe',
-        args: ['query', USER_CHOICE_KEY, '/v', 'ProgId'],
+        file: POWERSHELL,
+        cwd,
+        args: [...POWERSHELL_ARGS, READ_PROG_ID],
       })
       if (code !== 0) return null
-      const progId = progIdOfRegOutput(stdout)
+      const progId = progIdOfOutput(stdout)
       return progId ? browserNameOfProgId(progId) : null
     },
     async open(url) {
@@ -111,16 +147,17 @@ export function createSystemBrowser(spawner: () => ArgvSpawner | null): SystemBr
       try {
         parsed = new URL(url)
       } catch {
-        return false
+        return { opened: false, reason: 'bad_url' }
       }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
-      const spawn = spawner()
-      if (!spawn) return false
-      const { code } = await runToExit(spawn, {
-        file: 'rundll32.exe',
-        args: ['url.dll,FileProtocolHandler', parsed.href],
-      })
-      return code === 0
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { opened: false, reason: 'bad_url' }
+      const open = opener()
+      if (!open) return { opened: false, reason: 'no_host' }
+      try {
+        await open(parsed.href)
+        return { opened: true }
+      } catch (error) {
+        return { opened: false, reason: `refused:${refusalOf(error)}` }
+      }
     },
   }
 }

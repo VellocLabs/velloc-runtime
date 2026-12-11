@@ -1685,6 +1685,7 @@ export const zh: Messages = {
   'sessionRail.dialog.back': '返回',
   'sessionRail.env.remoteMenu': "分享链接",
   'sessionRail.env.remoteOpenIn': "在 {browser} 中打开",
+  'sessionRail.env.remoteOpenFailed': "无法打开浏览器，请改为复制链接。",
   'sessionRail.env.remoteOpenInBrowser': "在浏览器中打开",
   'sessionRail.context.percent': "{percent}%",
   'sessionRail.environment.title': "编辑环境",
