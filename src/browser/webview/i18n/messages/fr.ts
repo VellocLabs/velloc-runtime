@@ -2819,6 +2819,9 @@ export const fr: Messages = {
   'settings.time.hoursAgo': 'il y a {n} heures',
   'settings.time.dayAgo': 'il y a {n} jour',
   'settings.time.daysAgo': 'il y a {n} jours',
+  'thread.messageAge.now': 'maintenant',
+  'thread.messageAge.yesterday': 'hier',
+  'thread.messageAge.dayBeforeYesterday': 'avant-hier',
 
   // ── Paramètres — À propos ──────────────────────────────────────────────
   'settings.about.title': 'Runtime {product}',

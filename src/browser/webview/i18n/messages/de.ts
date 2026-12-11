@@ -2810,6 +2810,9 @@ export const de: Messages = {
   'settings.time.hoursAgo': 'vor {n} Stunden',
   'settings.time.dayAgo': 'vor {n} Tag',
   'settings.time.daysAgo': 'vor {n} Tagen',
+  'thread.messageAge.now': 'jetzt',
+  'thread.messageAge.yesterday': 'gestern',
+  'thread.messageAge.dayBeforeYesterday': 'vorgestern',
 
   // ── Einstellungen — Über ───────────────────────────────────────────────
   'settings.about.title': '{product} Runtime',

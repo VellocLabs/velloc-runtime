@@ -2857,6 +2857,9 @@ export const en = {
   'settings.time.hoursAgo': '{n} hours ago',
   'settings.time.dayAgo': '{n} day ago',
   'settings.time.daysAgo': '{n} days ago',
+  'thread.messageAge.now': 'now',
+  'thread.messageAge.yesterday': 'yesterday',
+  'thread.messageAge.dayBeforeYesterday': 'the day before yesterday',
 
   // ── Settings — About ───────────────────────────────────────────────────
   'settings.about.title': '{product} Runtime',

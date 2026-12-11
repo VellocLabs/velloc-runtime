@@ -2773,6 +2773,9 @@ export const ko: Messages = {
   'settings.time.hoursAgo': '{n}시간 전',
   'settings.time.dayAgo': '{n}일 전',
   'settings.time.daysAgo': '{n}일 전',
+  'thread.messageAge.now': '지금',
+  'thread.messageAge.yesterday': '어제',
+  'thread.messageAge.dayBeforeYesterday': '그저께',
 
   // ── 설정 — 정보 ───────────────────────────────────────────────────────
   'settings.about.title': '{product} 런타임',

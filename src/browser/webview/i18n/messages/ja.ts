@@ -2779,6 +2779,9 @@ export const ja: Messages = {
   'settings.time.hoursAgo': '{n} 時間前',
   'settings.time.dayAgo': '{n} 日前',
   'settings.time.daysAgo': '{n} 日前',
+  'thread.messageAge.now': '今',
+  'thread.messageAge.yesterday': '昨日',
+  'thread.messageAge.dayBeforeYesterday': '一昨日',
 
   // ── 設定 — このアプリについて ─────────────────────────────────────────
   'settings.about.title': '{product} ランタイム',

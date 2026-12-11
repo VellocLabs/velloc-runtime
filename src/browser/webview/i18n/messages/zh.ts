@@ -2747,6 +2747,9 @@ export const zh: Messages = {
   'settings.time.hoursAgo': '{n} 小时前',
   'settings.time.dayAgo': '{n} 天前',
   'settings.time.daysAgo': '{n} 天前',
+  'thread.messageAge.now': '现在',
+  'thread.messageAge.yesterday': '昨天',
+  'thread.messageAge.dayBeforeYesterday': '前天',
 
   // ── 设置 — 关于 ───────────────────────────────────────────────────────
   'settings.about.title': '{product} 运行时',
