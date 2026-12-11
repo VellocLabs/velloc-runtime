@@ -6,7 +6,14 @@
 import { describe, expect, it } from 'vitest'
 import type { WorkingState } from '../runtime/RuntimeTypes'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
-import { decideToolPermission, type ToolPermissionVerdict } from '../toolkit/run/toolPermissionGate'
+import {
+  buildFilePermissionContext,
+  decideToolPermission,
+  fileAskMetadata,
+  type ToolPermissionVerdict,
+} from '../toolkit/run/toolPermissionGate'
+import { verdictOfToolCheck } from '../toolkit/run/toolCheckThroughMods'
+import type { ToolCallContext } from '../toolkit/toolCallContext'
 import { offerOnlySettlingRules } from '../permissions/askRuleOffers'
 import { buildNativeHooks } from '../nativeFeatures'
 import {
@@ -27,12 +34,7 @@ function makeTool(name: string): ToolContract {
   }) as unknown as ToolContract
 }
 
-async function decide(
-  name: string,
-  input: Record<string, unknown>,
-  rules: { allow?: string[]; ask?: string[] } = {},
-): Promise<ToolPermissionVerdict> {
-  const tool = makeTool(name)
+function contextFor(tool: ToolContract, rules: { allow?: string[]; ask?: string[] } = {}): ToolCallContext {
   const base = createEmptyAppState()
   const appState: WorkingState = {
     ...base,
@@ -53,7 +55,23 @@ async function decide(
     sessionId: 'sess-ask-offers',
   })
   context.readAppState = () => appState
-  return decideToolPermission(tool, input, Object.assign(context, { nativeHooks: buildNativeHooks() }))
+  return Object.assign(context, { nativeHooks: buildNativeHooks() })
+}
+
+async function decide(
+  name: string,
+  input: Record<string, unknown>,
+  rules: { allow?: string[]; ask?: string[] } = {},
+): Promise<ToolPermissionVerdict> {
+  const tool = makeTool(name)
+  return decideToolPermission(tool, input, contextFor(tool, rules))
+}
+
+/** `fileAskMetadata` for a file ask the pipeline made for the reason given. */
+function fileOffer(name: string, input: Record<string, unknown>, verdictReason: { type: string; reason?: string }) {
+  const context = contextFor(makeTool(name))
+  const fileContext = buildFilePermissionContext(context, context.readAppState().permissionRules)
+  return fileAskMetadata(name, input, { message: 'asked', verdictReason }, context, fileContext)
 }
 
 /** The rules the dialog offers to keep for `verdict`; null when it offers none. */
@@ -97,5 +115,26 @@ describe('what "Always allow" offers', () => {
   it('offers no rule for a shell line only the exact line would fit', async () => {
     const verdict = await decide('Bash', { command: `./build.sh --release && ${OUTSIDE}` })
     expect(offered(verdict)).toBeNull()
+  })
+
+  it('a file ask offers its tool-wide rule only where that rule settles it', () => {
+    const outside = { file_path: 'E:/elsewhere/a.txt' }
+    expect(fileOffer('Read', outside, { type: 'workingDir' })).toMatchObject({ suggestedRule: 'Read' })
+    for (const reason of [{ type: 'rule' }, { type: 'safetyCheck', reason: 'sensitive-path' }]) {
+      const metadata = fileOffer('Edit', { file_path: 'D:/work/project/.git/config' }, reason)
+      expect(metadata.allowRulesOffered, reason.type).toBe(false)
+      expect(metadata.suggestedRule, reason.type).toBeUndefined()
+    }
+    // A search whose folder cannot be told asks before any allow rule.
+    expect(fileOffer('Glob', { pattern: '../other/**/*.ts' }, { type: 'workingDir' }).allowRulesOffered).toBe(false)
+  })
+
+  it("a mod's ask over core's allow offers no rule; over core's ask, core's settling offer stands", () => {
+    const tool = makeTool('Bash')
+    const input = { command: 'git push origin main' }
+    const allowed: ToolPermissionVerdict = { decision: 'allow', updatedInput: input, permissionResult: undefined }
+    const overAllow = verdictOfToolCheck(allowed, { decision: 'ask' }, tool, input, () => {})
+    expect(overAllow).toMatchObject({ decision: 'ask', metadata: { allowRulesOffered: false } })
+    if (overAllow.decision === 'ask') expect(overAllow.metadata?.suggestedRule).toBeUndefined()
   })
 })

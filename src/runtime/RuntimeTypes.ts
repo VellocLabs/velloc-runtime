@@ -587,8 +587,9 @@ export type ToolUseConfirmPermissionResult = {
   planText?: string
   planFilePath?: string
   restoreMode?: ApprovalMode
-  /** `false`: no allow rule can be added (managed rules only), so the dialog
-   *  offers no "Always allow" and no "Allow reading this folder". */
+  /** `false`: no kept allow rule would settle this ask (a safety ask, an ask
+   *  rule's, managed rules only, …), so the dialog offers no "Always allow"
+   *  and no "Allow reading this folder" (F-13). */
   allowRulesOffered?: false
 }
 
