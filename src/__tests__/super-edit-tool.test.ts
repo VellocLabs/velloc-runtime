@@ -858,6 +858,8 @@ describe('commitOverlay — writes gated at commit', () => {
         permissionResult: expect.objectContaining({
           reason: 'outside-workspace',
           directory: '/outside',
+          // A path-safety ask: no kept rule settles it, so none is offered.
+          allowRulesOffered: false,
         }),
       }),
       expect.objectContaining({ decided: expect.any(Promise) }),
@@ -2440,6 +2442,8 @@ describe('reads outside the workspace', () => {
         toolName: 'Read',
         permissionResult: expect.objectContaining({
           suggestions: expect.arrayContaining([expect.objectContaining({ type: 'addDirectories' })]),
+          // A kept `Read` rule settles this read, so Always allow offers it.
+          suggestedRule: 'Read',
         }),
       }),
       expect.anything(),

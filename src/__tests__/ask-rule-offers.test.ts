@@ -78,6 +78,8 @@ describe('what "Always allow" offers', () => {
     const verdict = await decide('Edit', { file_path: 'D:/work/project/.git/config', old_string: 'a', new_string: 'b' })
     expect(verdict).toMatchObject({ decision: 'ask', safety: true })
     expect(offered(verdict)).toBeNull()
+    // The file ask's own metadata offers none either, as a nested exec ask passes it on unfiltered.
+    if (verdict.decision === 'ask') expect(verdict.metadata?.allowRulesOffered).toBe(false)
   })
 
   // A write outside the working directories asks by default.

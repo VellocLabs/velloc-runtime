@@ -451,6 +451,11 @@ async function gatePermission(
         behavior: 'ask',
         message,
         updatedInput: { file_path: gated },
+        // The gate tool's own rule settles the pipeline's plain ask; none settles a safety ask, an
+        // ask rule's, or a mod's ask over the pipeline's allow (F-13).
+        ...(isSafetyAsk || decision.behavior !== 'ask' || decision.verdictReason?.type === 'rule'
+          ? { allowRulesOffered: false as const }
+          : { suggestedRule: gateToolName }),
         reason: pathSafetyReason,
         directory,
         suggestions,
