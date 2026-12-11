@@ -20,6 +20,20 @@ import { createTranslate } from '../browser/webview/i18n'
  */
 const t = createTranslate('en')
 
+describe('RunningIndicatorView line box', () => {
+  // A truncating span hides overflow, so a line as tall as the font cuts descenders off.
+  it('gives the clipped status text room below the baseline', () => {
+    for (const props of [
+      { running: true, elapsed: '15m 52s', statusText: 'thinking' },
+      { running: false, elapsed: '', statusText: '', idleNotice: 'stopped, ready to go' },
+    ]) {
+      const html = renderToStaticMarkup(createElement(RunningIndicatorView, props))
+      expect(html).toContain('truncate')
+      expect(html).not.toContain('leading-none')
+    }
+  })
+})
+
 describe('runningStatusText', () => {
   it('escalates the thinking verb by elapsed time', () => {
     expect(thinkingVerb(t, 0)).toBe('thinking')

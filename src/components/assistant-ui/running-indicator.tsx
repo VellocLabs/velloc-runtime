@@ -262,7 +262,7 @@ export const RunningIndicatorView: FC<{
         <>
           <SessionStatusIcon status={status ?? "thinking"} decorative />
           {/* Order: [status icon] [elapsed time] [status text]. */}
-          <span className="flex min-w-0 items-center gap-1.5 text-[13px] leading-none text-muted-foreground">
+          <span className="flex min-w-0 items-center gap-1.5 text-[13px] leading-normal text-muted-foreground">
             {/* Never shrinks or wraps: as a flex item its min-content width is
                 its longest word, so a long status text would break "16m 51s". */}
             <span className="shrink-0 whitespace-nowrap tabular-nums">
@@ -290,7 +290,7 @@ export const RunningIndicatorView: FC<{
         <SessionStatusIcon status="paused" decorative />
         <span
           data-testid="status-bar-idle-notice"
-          className="min-w-0 truncate text-[13px] leading-none text-muted-foreground"
+          className="min-w-0 truncate text-[13px] leading-normal text-muted-foreground"
           title={idleNotice}
         >
           {idleNotice}
