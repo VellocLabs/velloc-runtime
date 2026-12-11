@@ -29,9 +29,15 @@ describe('resolvePackageChunk', () => {
 
   it('joins a scoped name and uses the innermost node_modules', () => {
     expect(resolvePackageChunk('/w/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js'))
-      .toBe('vendor-modelcontextprotocol-sdk')
+      .toBe('vendor-modelcontextprotocol~sdk')
     expect(resolvePackageChunk('/w/node_modules/radix-ui/node_modules/@radix-ui/react-avatar/dist/index.mjs'))
-      .toBe('vendor-radix-ui-react-avatar')
+      .toBe('vendor-radix-ui~react-avatar')
+  })
+
+  it('keeps a scoped name apart from an unscoped one and a package off the helper chunk', () => {
+    expect(resolvePackageChunk('/w/node_modules/@a/b/index.js')).toBe('vendor-a~b')
+    expect(resolvePackageChunk('/w/node_modules/a-b/index.js')).toBe('vendor-a-b')
+    expect(resolvePackageChunk('/w/node_modules/helpers/index.js')).toBe(`${HELPER_CHUNK_NAME}-pkg`)
   })
 
   it('puts CommonJS wrappers with their package', () => {

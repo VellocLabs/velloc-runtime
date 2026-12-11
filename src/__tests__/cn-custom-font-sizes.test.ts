@@ -39,7 +39,8 @@ describe('cn keeps the custom font-size utilities', () => {
 
   it('lists exactly the `--text-<name>` sizes declared in globals.css', () => {
     const css = readFileSync(join(__dirname, '..', 'styles', 'globals.css'), 'utf8')
-    // A size is `var(--nx-…)` or a `max(…)` over such tokens (the composer's touch floor).
+    // A size is `var(--nx-…)`, `max(…)` over such tokens (the composer's touch
+    // floor), or `calc(…)`; names may be hyphenated.
     const declared = new Set(
       [...css.matchAll(/^\s*--text-([a-z]+(?:-[a-z]+)*):\s*(?:var|max|calc)\(/gm)].map((m) => m[1]!),
     )

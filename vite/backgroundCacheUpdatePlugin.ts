@@ -52,7 +52,8 @@ export function backgroundCacheUpdateTag(
         `<script defer>, so it must be import- and export-free, but it imports ` +
         `[${imports.join(', ')}] and exports [${entry.exports.join(', ')}]. Every module ` +
         `${BACKGROUND_CACHE_UPDATE_SOURCE} imports must be reachable from no other ` +
-        `entry — see src/glic/manifestAssetBase.ts.`,
+        `entry, and an npm package it imports is split into a shared vendor chunk, ` +
+        `which leaves this entry with an import. See src/glic/manifestAssetBase.ts.`,
     )
   }
   return {
