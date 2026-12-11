@@ -159,7 +159,8 @@ export function useThreadApprovalContexts({
         },
         canAllowFolder,
         canAllowReadFolder,
-        canAlwaysAllow: rulesOffered,
+        // No rule named, nothing to keep: the dialog never falls back to the whole tool (F-13).
+        canAlwaysAllow: rulesOffered && Boolean(queuedPermissionConfirm.permissionResult.suggestedRule),
         canAcceptEdits,
         resolve: async (decision, feedback) => {
           const ruleEdits: RuleEdit[] = []

@@ -55,7 +55,7 @@ import { compileCommandPattern } from './commandPattern'
 import { newResolutionMemo, resolvePathForms, type ResolutionMemo } from './pathContainment'
 import { resolvePatternRoot } from './filePathRuleMatching'
 import { suggestAllowRule } from './ruleEngine'
-import { formatRuleText, parseRuleText } from './ruleText'
+import { parseRuleText } from './ruleText'
 import { lineWithoutCoveredCommands, ruleCoversLine } from './shellSegments'
 import { readShellLine, type ShellDialect, type ShellLineReading, type ShellReach } from './shellPathReach'
 
@@ -213,24 +213,18 @@ function isExactCommandRule(rule: string): boolean {
 
 type RuleOffer = Pick<ToolUseConfirmMetadata, 'suggestedRule' | 'suggestedRules' | 'allowRulesOffered'>
 
-/** No rule to keep: an allow rule never settles a safety ask. */
+/** No rule of any kind to keep: none settles the ask, or only the exact line would, and an exact line is not run again. */
 const NO_RULE_OFFER: RuleOffer = { allowRulesOffered: false }
 
 function offerOfRules(rules: readonly string[]): RuleOffer {
   return { suggestedRule: rules[0], ...(rules.length > 1 ? { suggestedRules: [...rules] } : {}) }
 }
 
-/** The line as an exact allow rule; none when the line would read as a wildcard pattern. */
-function exactLineOffer(toolName: string, command: string): RuleOffer {
-  const rule = formatRuleText({ toolName, ruleContent: command })
-  return isExactCommandRule(rule) ? { suggestedRule: rule } : NO_RULE_OFFER
-}
-
 /**
  * What "Always allow" offers on an ask the path findings made or joined:
  * `offered` when, saved beside the allow rules already kept, those rules let
- * the line pass this check; else the exact line, the only rule that does
- * for a nested line (F-13).
+ * the line pass this check; else no rule. A nested line passes only on an
+ * exact rule, so it is offered none (F-13).
  */
 async function settlingOffer(
   toolName: string,
@@ -247,7 +241,7 @@ async function settlingOffer(
     const after = await assess(readCallLine(rest, DIALECT_OF[toolName]!, callContext, cwdArg), ctx, newResolutionMemo())
     if (findingParts(after).length === 0) return offerOfRules(offered)
   }
-  return exactLineOffer(toolName, command)
+  return {}
 }
 
 function keptAllowRules(callContext: ToolCallContext): string[] {
@@ -494,8 +488,7 @@ export async function checkShellPaths(
         )) {
         return verdict
       }
-      const rules = exactLineOffer(toolName, command)
-      return askVerdict(toolName, input, [nestedPart(found.nested)], {}, false, callContext, rules)
+      return askVerdict(toolName, input, [nestedPart(found.nested)], {}, false, callContext, NO_RULE_OFFER)
     }
     if (ruleCoversLine(verdict.rule, input.command, toolName)) return verdict
     // Allowed one command at a time: the commands no allow rule covers are checked as usual.
@@ -506,7 +499,8 @@ export async function checkShellPaths(
   const parts = findingParts(found)
   if (parts.length === 0) return verdict
   const { suggestedRule, suggestedRules } = suggestAllowRule(toolName, input)
-  const rules = await settlingOffer(toolName, input.command, input.cwd, suggestedRules ?? [suggestedRule], found, ctx, callContext)
+  const offered = suggestedRules ?? (suggestedRule ? [suggestedRule] : [])
+  const rules = await settlingOffer(toolName, input.command, input.cwd, offered, found, ctx, callContext)
   return askVerdict(toolName, input, parts, folderOffer(found.outside), false, callContext, rules)
 }
 
