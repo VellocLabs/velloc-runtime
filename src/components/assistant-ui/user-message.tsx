@@ -14,6 +14,7 @@ import {
 import { XIcon } from "lucide-react";
 import {
   type FC,
+  createContext,
   useContext,
   useEffect,
   useMemo,
@@ -34,22 +35,47 @@ import {
   userMessagePlainText,
 } from './message-row-shared';
 
-// The web-default image part is a bare `<img src={dataUrl}>` with no loading
-// hints, so every pasted screenshot in the transcript decodes eagerly — a full
-// 4-bytes/px bitmap per image, viewport or not. Same element, same (absent)
-// styling, plus the two decode-memory attributes: `lazy` defers decode until
-// the image nears the viewport (and lets the browser drop decoded data for
-// scrolled-away history, compounding with the virtualized list's culling),
-// `async` keeps the decode off the paint-critical path. Zero visual change.
-const LazyUserImagePart: FC = () => (
-  <MessagePartPrimitive.Image loading="lazy" decoding="async" />
-);
-const USER_PART_COMPONENTS = { Image: LazyUserImagePart } as const;
-// A mod's `text` rewrite stands in for the text parts; an image still draws.
-const USER_NON_TEXT_PART_COMPONENTS = { Text: () => null, Image: LazyUserImagePart } as const;
+// A sent image draws as a framed tile in a right-aligned row above the bubble.
+// One image: tile up to 480px wide, picture up to 320px tall. Several: each
+// tile up to 240px (or half the row), picture up to 160px tall, so they wrap
+// two or more to a row. Lazy/async decode keeps off-screen screenshots cheap.
+const UserImageCountContext = createContext(1);
+const USER_IMAGE_TILE =
+  "aui-user-message-image-tile relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted shadow-sm shadow-black/5";
+const LazyUserImagePart: FC = () => {
+  const several = useContext(UserImageCountContext) > 1;
+  return (
+    <div
+      data-testid="user-message-image-tile"
+      className={cn(
+        USER_IMAGE_TILE,
+        several ? "max-w-[min(100%,240px,calc(50%-0.25rem))]" : "max-w-[min(100%,480px)]",
+      )}
+    >
+      <MessagePartPrimitive.Image
+        loading="lazy"
+        decoding="async"
+        data-testid="user-message-image"
+        className={cn("aui-user-message-image block max-w-full", several ? "max-h-40" : "max-h-80")}
+      />
+    </div>
+  );
+};
+// The bubble holds only text; images draw in their own row.
+const USER_PART_COMPONENTS = { Image: () => null } as const;
+// The image row draws the image parts and nothing else.
+const USER_IMAGE_ROW_COMPONENTS = {
+  Text: () => null,
+  Reasoning: () => null,
+  Source: () => null,
+  File: () => null,
+  Image: LazyUserImagePart,
+} as const;
 
-function userMessageHasNonTextParts(content: unknown): boolean {
-  return Array.isArray(content) && content.some((part) => (part as { type?: unknown } | null)?.type !== "text");
+function userMessageImageCount(content: unknown): number {
+  return Array.isArray(content)
+    ? content.filter((part) => (part as { type?: unknown } | null)?.type === "image").length
+    : 0;
 }
 
 /** The quotes a sent prompt carried, each with its reply under it, drawn above the person's words, in order. */
@@ -139,7 +165,7 @@ export const UserMessage: FC = () => {
   // while some loaded hook selects the site.
   const [expanded, setExpanded] = useState(false);
   const plainText = useAssistantState((s) => userMessagePlainText(s.message.content));
-  const hasNonTextParts = useAssistantState((s) => userMessageHasNonTextParts(s.message.content));
+  const imageCount = useAssistantState((s) => userMessageImageCount(s.message.content));
   const promptPlugin = useAssistantState((s) => {
     const stamp = (s.message.metadata as { custom?: { pluginPrompt?: { plugin?: unknown; asUser?: unknown } } } | undefined)
       ?.custom?.pluginPrompt;
@@ -165,10 +191,7 @@ export const UserMessage: FC = () => {
     <PartLineProvider line={line}>
       <UserMessageQuote />
       {rewrite ? (
-        <>
-          <CollapsibleUserMessageText text={rewrite.text} expanded={expanded} onExpandedChange={setExpanded} />
-          {hasNonTextParts ? <MessagePrimitive.Parts components={USER_NON_TEXT_PART_COMPONENTS} /> : null}
-        </>
+        <CollapsibleUserMessageText text={rewrite.text} expanded={expanded} onExpandedChange={setExpanded} />
       ) : collapsibleText ? (
         <CollapsibleUserMessageText text={collapsibleText} expanded={expanded} onExpandedChange={setExpanded} />
       ) : (
@@ -176,7 +199,23 @@ export const UserMessage: FC = () => {
       )}
     </PartLineProvider>
   );
-  const userBubble = (rewrite?: { text: string }) =>
+  // The images draw in their own row above the bubble, inside the draw engine,
+  // so a mod that draws the row itself replaces them too.
+  const userImageRow =
+    imageCount > 0 ? (
+      <UserImageCountContext.Provider value={imageCount}>
+        <div
+          data-testid="user-message-images"
+          className={cn(
+            "aui-user-message-images mb-1 flex w-full max-w-full min-w-0 flex-wrap justify-end gap-2",
+            injectPending && "opacity-70",
+          )}
+        >
+          <MessagePrimitive.Parts components={USER_IMAGE_ROW_COMPONENTS} />
+        </div>
+      </UserImageCountContext.Provider>
+    ) : null;
+  const userTextBubble = (rewrite?: { text: string }) =>
     injectPending ? (
       // Pending (not yet handed to the model): the bubble itself says so —
       // dashed outline, dimmed — and the explanation is a hover tooltip,
@@ -201,6 +240,12 @@ export const UserMessage: FC = () => {
         {userBubbleBody(rewrite)}
       </div>
     );
+  const userBubble = (rewrite?: { text: string }) => (
+    <>
+      {userImageRow}
+      {userTextBubble(rewrite)}
+    </>
+  );
 
   return (
     <MessagePrimitive.Root
