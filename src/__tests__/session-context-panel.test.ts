@@ -116,7 +116,7 @@ describe('the Context card model', () => {
   })
 
   it('raises the summary bar level at 60% and 80% of the percent shown', () => {
-    expect([0, 59.4, 59.5, 79.4, 79.5, 120].map(contextFill)).toEqual(['normal', 'normal', 'high', 'high', 'critical', 'critical'])
+    expect([0, 74.4, 74.5, 89.4, 89.5, 120].map(contextFill)).toEqual(['normal', 'normal', 'high', 'high', 'critical', 'critical'])
   })
 
   it('formats percentages to one decimal and token counts compactly per locale', () => {

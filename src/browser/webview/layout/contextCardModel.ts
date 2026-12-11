@@ -57,11 +57,11 @@ export function contextRowViews(figures: ContextPanelFigures): { used: ContextRo
 
 export type ContextFill = 'normal' | 'high' | 'critical'
 
-/** The summary bar's level, judged on the whole percent the label shows: high from 60, critical from 80. */
+/** The summary bar's level, judged on the whole percent the label shows: high from 75, critical from 90. */
 export function contextFill(percent: number): ContextFill {
   const shown = Math.round(percent)
-  if (shown >= 80) return 'critical'
-  return shown >= 60 ? 'high' : 'normal'
+  if (shown >= 90) return 'critical'
+  return shown >= 75 ? 'high' : 'normal'
 }
 
 /** One decimal, `<0.1%` kept from reading as zero. */
