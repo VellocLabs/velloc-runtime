@@ -3,6 +3,7 @@
  * See docs F-14 "Markdown trees".
  */
 import { processFs, type RuntimeFs } from '../utils/fs/runtimeFs'
+import { readSettled } from '../utils/fs/readSettled'
 import { joinRuntimePath } from '../utils/runtimePaths'
 
 export type MarkdownVisitor = (
@@ -29,7 +30,7 @@ export async function visitMarkdownFiles(
   async function walk(dir: string, folders: string[]): Promise<void> {
     let entries
     try {
-      entries = await fs.readdir(dir)
+      entries = await readSettled(() => fs.readdir(dir))
     } catch {
       return
     }

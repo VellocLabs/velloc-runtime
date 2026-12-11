@@ -85,6 +85,66 @@ afterEach(() => {
 })
 
 describe('loadLocalPromptCommands', () => {
+  describe('a plugin skill file that fails a transient read', () => {
+    const pluginDir = '/home/u/.velloc/plugins/cache/m/test-plugin/1.0.0'
+
+    it('loads the skill once a retry succeeds instead of dropping it', async () => {
+      const skillPath = `${pluginDir}/skills/test-skill/SKILL.md`
+      const base = makeFakeFs({
+        [`${pluginDir}/skills`]: { kind: 'dir' },
+        [`${pluginDir}/skills/test-skill`]: { kind: 'dir' },
+        [skillPath]: { kind: 'file', content: '---\ndescription: Plugin skill\n---\nBody.\n' },
+      })
+      const baseReadFile = base.readFile.bind(base)
+      let failed = false
+      installProcessFs({
+        ...base,
+        async readFile(path: string, options: { encoding: string }) {
+          if (path === skillPath && !failed) {
+            failed = true
+            throw Object.assign(new Error('EBUSY: the file is locked'), { code: 'EBUSY' })
+          }
+          return baseReadFile(path, options)
+        },
+      } as RuntimeFs)
+
+      const commands = await loadLocalPromptCommands({
+        cwd: '/workspace',
+        runtimeConfig: new BrowserRuntimeConfig(),
+        includeBundled: false,
+        pluginSkillDirs: [{ dirPath: `${pluginDir}/skills`, pluginName: 'test-plugin', kind: 'skills' }],
+      })
+
+      expect(commands.map(command => command.name)).toEqual(['test-plugin:test-skill'])
+    })
+
+    it('drops the skill when the file stays unreadable', async () => {
+      const skillPath = `${pluginDir}/skills/test-skill/SKILL.md`
+      const base = makeFakeFs({
+        [`${pluginDir}/skills`]: { kind: 'dir' },
+        [`${pluginDir}/skills/test-skill`]: { kind: 'dir' },
+        [skillPath]: { kind: 'file', content: '---\ndescription: Plugin skill\n---\nBody.\n' },
+      })
+      const baseReadFile = base.readFile.bind(base)
+      installProcessFs({
+        ...base,
+        async readFile(path: string, options: { encoding: string }) {
+          if (path === skillPath) throw Object.assign(new Error('EACCES: denied'), { code: 'EACCES' })
+          return baseReadFile(path, options)
+        },
+      } as RuntimeFs)
+
+      const commands = await loadLocalPromptCommands({
+        cwd: '/workspace',
+        runtimeConfig: new BrowserRuntimeConfig(),
+        includeBundled: false,
+        pluginSkillDirs: [{ dirPath: `${pluginDir}/skills`, pluginName: 'test-plugin', kind: 'skills' }],
+      })
+
+      expect(commands).toEqual([])
+    })
+  })
+
   beforeEach(() => {
     resetProcessFs()
   })

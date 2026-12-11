@@ -7,6 +7,7 @@ import type {
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import { processFs, type RuntimeFs } from '../utils/fs/runtimeFs'
+import { readSettled } from '../utils/fs/readSettled'
 import { RUNTIME_DIR_NAME } from '../branding/runtimeDir'
 import { hasTemplate, templateAllowsSkill } from '../prompting/templateRegistry'
 import type { TemplateConfig } from '../prompting/templateParsing'
@@ -361,7 +362,7 @@ async function loadPluginCommandsTree(params: {
       : [...namespace, base.replace(/\.md$/i, '')]
     const name = [params.pluginName, ...segments].join(':')
     try {
-      const content = await fs.readFile(fullPath, { encoding: 'utf-8' })
+      const content = await readSettled(() => fs.readFile(fullPath, { encoding: 'utf-8' }))
       const command = toCommand(
         name,
         fullPath,
@@ -417,7 +418,7 @@ async function scanSkillFolder(params: {
 
   let entries
   try {
-    entries = await fs.readdir(params.dirPath)
+    entries = await readSettled(() => fs.readdir(params.dirPath))
   } catch {
     return []
   }
@@ -431,7 +432,7 @@ async function scanSkillFolder(params: {
       const skillDir = joinRuntimePath(params.dirPath, entry.name)
       const skillPath = joinRuntimePath(skillDir, SKILL_FILE_NAME)
       try {
-        const content = await fs.readFile(skillPath, { encoding: 'utf-8' })
+        const content = await readSettled(() => fs.readFile(skillPath, { encoding: 'utf-8' }))
         commands.push(
           toCommand(
             prefixName(entry.name),
@@ -467,7 +468,7 @@ async function scanSkillFolder(params: {
     const baseDir = dirnameRuntimePath(filePath)
 
     try {
-      const content = await fs.readFile(filePath, { encoding: 'utf-8' })
+      const content = await readSettled(() => fs.readFile(filePath, { encoding: 'utf-8' }))
       commands.push(
         toCommand(
           name,
