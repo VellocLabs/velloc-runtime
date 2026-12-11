@@ -22,6 +22,17 @@ function calendarDay(at: Date): number {
   return Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / (24 * HOUR)
 }
 
+/** The date and minute a message was sent, worded for `locale`. */
+export function messageTimeText(at: Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(at)
+}
+
 export function messageAge(at: Date, now: Date = new Date()): MessageAge {
   const elapsed = now.getTime() - at.getTime()
   if (elapsed < MINUTE) return { kind: 'now' }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compactCount } from '../utils/humanize/compactCount'
 import { durationLabel } from '../utils/humanize/durationLabel'
-import { messageAge } from '../utils/humanize/messageAge'
+import { messageAge, messageTimeText } from '../utils/humanize/messageAge'
 
 // Short human labels shown in the transcript, status bar, Background Tasks
 // drawer and debug dumps: token counts ("159.2k"), elapsed spans ("1m 11s")
@@ -114,6 +114,10 @@ describe('messageAge', () => {
     expect(messageAge(new Date(2026, 5, 2, 1, 0), now)).toEqual({ kind: 'dayBeforeYesterday' })
     expect(messageAge(new Date(2026, 5, 1, 23, 0), now)).toEqual({ kind: 'days', n: 3 })
     expect(messageAge(new Date(2025, 5, 4, 12, 0), now)).toEqual({ kind: 'days', n: 365 })
+  })
+
+  it('words the hover time as date and minute in the locale', () => {
+    expect(messageTimeText(new Date(2026, 11, 11, 9, 47, 30), 'zh')).toBe('2026年12月11日 9:47')
   })
 
   it('stays in minutes just after midnight', () => {
