@@ -118,16 +118,25 @@ describe('memory session dir', () => {
     expect(await sessionDir(makeFs())).toBe('/var/lib/memory/')
   })
 
-  it('leaves an unbound session with no env root without a directory', async () => {
+  it('leaves an unbound session with no env root or override without a directory', async () => {
     mockHostEnv({}, { projectRoot: undefined, cwd: '/sandbox' })
     expect(await sessionDir(makeFs())).toBeNull()
+  })
+
+  it('follows a user autoMemoryDirectory for an unbound session', async () => {
+    mockHostEnv({}, { projectRoot: undefined, cwd: '/sandbox' })
+    const custom = '/home/u/custom-mem'
+    const fs = makeFs({
+      [`${HOME}/.velloc/settings.json`]: JSON.stringify({ version: 1, autoMemoryDirectory: custom }),
+    })
+    expect(await sessionDir(fs)).toBe(`${custom}/`)
   })
 
   it('follows a project localSettings autoMemoryDirectory in the dir, list and write gate', async () => {
     mockHostEnv({})
     const custom = '/work/proj/custom-mem'
     const fs = makeFs({
-      [`${PROJECT}/.velloc/settings.local.json`]: JSON.stringify({ autoMemoryDirectory: custom }),
+      [`${PROJECT}/.velloc/settings.local.json`]: JSON.stringify({ version: 1, autoMemoryDirectory: custom }),
     })
     vi.mocked(fs.readdir as unknown as (path: string) => Promise<unknown[]>).mockImplementation(async (path: string) =>
       path.replace(/[\\/]+$/, '') === custom

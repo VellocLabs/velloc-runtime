@@ -292,13 +292,14 @@ export function initBuiltinWebUiBridgeHandlers(): void {
       const envRoot =
         checkNotesDir(env.getEnv('VELLOC_MEMORY_PIN_DIR'), false) ??
         checkNotesDir(env.getEnv('VELLOC_MEMORY_ROOT'), false)
-      if (!projectRoot && !envRoot) return null
+      const configured = await memoryOverride(projectRoot)
+      if (!projectRoot && !envRoot && !configured) return null
       const cwd = getActiveSessionManager()?.getSessionCwd(sessionId) ?? projectRoot
       if (!cwd) return null
       return resolveMemoryDir(cwd, env, ctx.fs, {
         projectRoot,
         homeDir: settingsRoot,
-        memorySettings: { autoMemoryDirectory: (await memoryOverride(projectRoot)) ?? undefined },
+        memorySettings: { autoMemoryDirectory: configured ?? undefined },
       })
     }
     return handleMemoryBridgeRequest(request, {
