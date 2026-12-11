@@ -8,7 +8,7 @@ import {
   _resetBashCwdInterceptorForTests,
   interceptBashCd,
 } from '../toolkit/builtin/glic/bashCwdInterceptor'
-import { readFolderRule } from '../permissions/ruleText'
+import { formatRuleText, readFolderRule } from '../permissions/ruleText'
 import type { WorkingState } from '../runtime/RuntimeTypes'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
@@ -237,25 +237,26 @@ describe('shell directory guard', () => {
   })
 
   describe('what "Always allow" offers on a path-check ask', () => {
-    const offeredOf = (verdict: Awaited<ReturnType<typeof decide>>) => {
+    const offeredOf = (verdict: Awaited<ReturnType<typeof decide>>): string[] | null => {
       expect(verdict.decision).toBe('ask')
       if (verdict.decision !== 'ask') return []
       if (verdict.metadata?.allowRulesOffered === false) return null
-      return verdict.metadata?.suggestedRules ?? [verdict.metadata?.suggestedRule]
+      return verdict.metadata?.suggestedRules ?? [verdict.metadata?.suggestedRule ?? '']
     }
+    const exactRule = (line: string) => formatRuleText({ toolName: 'Bash', ruleContent: line })
 
     it('offers the exact line for a nested line a prefix rule allowed, and that rule lets it run', async () => {
       const line = 'cd D:/work/project/sub && node -e "console.log(1)" | head -5'
       const allow = ['Bash(node:*)']
       const offered = offeredOf(await decide(line, { allow }))
-      expect(offered).toEqual([`Bash(${line})`])
+      expect(offered).toEqual([exactRule(line)])
       expect(await decide(line, { allow: [...allow, ...offered!] })).toMatchObject({ decision: 'allow' })
     })
 
     it('offers the exact line for a nested line no rule allowed, and that rule lets it run', async () => {
       for (const line of ['python -c "print(1)"', 'node -e "1"']) {
         const offered = offeredOf(await decide(line))
-        expect(offered, line).toEqual([`Bash(${line})`])
+        expect(offered, line).toEqual([exactRule(line)])
         expect(await decide(line, { allow: offered! }), line).toMatchObject({ decision: 'allow' })
       }
     })
@@ -277,7 +278,7 @@ describe('shell directory guard', () => {
       const line = 'cat E:/elsewhere/a.txt && node tool.js'
       expect((await decide(line, { allow: ['Bash(node:*)'] })).decision).toBe('ask')
       const offered = offeredOf(await decide(line))
-      expect(offered).toEqual([`Bash(${line})`])
+      expect(offered).toEqual([exactRule(line)])
       expect(await decide(line, { allow: offered! })).toMatchObject({ decision: 'allow' })
     })
 
