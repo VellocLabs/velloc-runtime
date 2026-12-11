@@ -1096,7 +1096,7 @@ export class SharedWorkerSessionManager {
         manifest,
       })
       return (spec, handlers) => primitives.shell.spawnArgvStream(spec, handlers)
-    }))
+    }, () => this.homeDir ?? null))
     // `fsx`: client file access, resolved against the session's own cwd,
     // project root and scratchpad as its worker last reported them.
     registerFsxCapability(this.runtimeHub.registry, {

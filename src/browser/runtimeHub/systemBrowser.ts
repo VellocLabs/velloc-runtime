@@ -2,15 +2,18 @@
  * The operating system's default web browser, reached from the runtime (F-24):
  * its display name, and opening a URL in it rather than in Velloc's own
  * windows. Windows only; elsewhere both answer "not available".
- * Both run Windows PowerShell, a tool id the host's shell service allows.
+ * Both run Windows PowerShell, a tool id the host's shell service allows, in
+ * the user's home folder (the service refuses a spawn without a valid cwd).
  * Security: the scripts are constants; the URL reaches the child only as the
  * `VELLOC_OPEN_URL` environment variable, never in the command text, so it is
  * never parsed as code. Callers pass only URLs they built.
  */
 import type { NativeStreamChild, NativeStreamHandlers } from '../bridge/nativePrimitives'
 
+type ChildSpec = { file: string; args: string[]; cwd: string; env?: Record<string, string> }
+
 export type ArgvSpawner = (
-  spec: { file: string; args: string[]; env?: Record<string, string> },
+  spec: ChildSpec,
   handlers: NativeStreamHandlers,
 ) => Promise<NativeStreamChild>
 
@@ -79,7 +82,7 @@ function refusalOf(error: unknown): string {
  *  still running at the timeout is killed and its stream released. */
 async function runToExit(
   spawn: ArgvSpawner,
-  spec: { file: string; args: string[]; env?: Record<string, string> },
+  spec: ChildSpec,
   timeoutMs = 10_000,
 ): Promise<ChildOutcome> {
   const decoder = new TextDecoder()
@@ -117,14 +120,19 @@ async function runToExit(
   })
 }
 
-/** `spawner` answers null while no host is attached. */
-export function createSystemBrowser(spawner: () => ArgvSpawner | null): SystemBrowser {
+/** `spawner` answers null while no host is attached, `homeDir` while the user's home is unknown. */
+export function createSystemBrowser(
+  spawner: () => ArgvSpawner | null,
+  homeDir: () => string | null,
+): SystemBrowser {
   return {
     async name() {
       const spawn = spawner()
-      if (!spawn) return null
+      const cwd = homeDir()
+      if (!spawn || !cwd) return null
       const { code, stdout } = await runToExit(spawn, {
         file: POWERSHELL,
+        cwd,
         args: [...POWERSHELL_ARGS, READ_PROG_ID],
       })
       if (code !== 0) return null
@@ -140,9 +148,11 @@ export function createSystemBrowser(spawner: () => ArgvSpawner | null): SystemBr
       }
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { opened: false, reason: 'bad_url' }
       const spawn = spawner()
-      if (!spawn) return { opened: false, reason: 'no_host' }
+      const cwd = homeDir()
+      if (!spawn || !cwd) return { opened: false, reason: 'no_host' }
       const { code, failure } = await runToExit(spawn, {
         file: POWERSHELL,
+        cwd,
         args: [...POWERSHELL_ARGS, OPEN_URL],
         env: { [OPEN_URL_VAR]: parsed.href },
       })
