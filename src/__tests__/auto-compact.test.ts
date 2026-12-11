@@ -558,7 +558,7 @@ describe('autocompact threshold', () => {
 
   it('scales with the per-model context window (1M variant)', () => {
     // `[1m]` → 1_000_000 window, 20K reserve, 13K buffer.
-    expect(foldTriggerTokens('claude-opus[1m]')).toBe(967_000)
+    expect(foldTriggerTokens('claude-opus[1m]')).toBe(400_000)
   })
 
   // Regression: small local-model windows (ollama llama3 = 8_192,

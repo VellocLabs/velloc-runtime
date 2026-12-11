@@ -29,21 +29,37 @@ export function usableWindowTokens(
   return contextWindowOf(model, providerId) - reserved
 }
 
+// The highest point compaction can fire at: effective window − buffer, floored
+// at 80% of the effective window.
+export function foldCeilingTokens(
+  model: string | undefined,
+  providerId?: string,
+): number {
+  const effectiveContextWindow = usableWindowTokens(model, providerId)
+  return Math.max(
+    effectiveContextWindow - FOLD_HEADROOM_TOKENS,
+    Math.floor(effectiveContextWindow * 0.8),
+  )
+}
+
+// A model whose context window is above this compacts by default at
+// LARGE_WINDOW_DEFAULT_TRIGGER instead of near its full window.
+export const LARGE_WINDOW_MIN_TOKENS = 500_000
+export const LARGE_WINDOW_DEFAULT_TRIGGER = 400_000
+
 // Token count at which autocompact fires: effective window − buffer, floored at
 // 80% of the effective window (small windows would otherwise go negative and
-// compact every turn). `windowTokens`, the user's auto-compact window, is used
-// as is, capped only by the model's own threshold.
+// compact every turn); a window above LARGE_WINDOW_MIN_TOKENS defaults to
+// LARGE_WINDOW_DEFAULT_TRIGGER. `windowTokens`, the user's auto-compact
+// window, replaces that default, capped only by the model's own threshold.
 export function foldTriggerTokens(
   model: string | undefined,
   providerId?: string,
   windowTokens?: number,
 ): number {
-  const effectiveContextWindow = usableWindowTokens(model, providerId)
-  const modelThreshold = Math.max(
-    effectiveContextWindow - FOLD_HEADROOM_TOKENS,
-    Math.floor(effectiveContextWindow * 0.8),
-  )
-  return windowTokens === undefined
-    ? modelThreshold
-    : Math.min(windowTokens, modelThreshold)
+  const modelThreshold = foldCeilingTokens(model, providerId)
+  if (windowTokens !== undefined) return Math.min(windowTokens, modelThreshold)
+  return contextWindowOf(model, providerId) > LARGE_WINDOW_MIN_TOKENS
+    ? Math.min(LARGE_WINDOW_DEFAULT_TRIGGER, modelThreshold)
+    : modelThreshold
 }

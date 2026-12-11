@@ -16,7 +16,7 @@ import {
 import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
 import { pickAutoCompactView } from '../browser/worker/workerSnapshot'
 
-const ONE_M = 'claude-opus[1m]' // 1M window, 20K reserve: auto fires at 967K
+const ONE_M = 'claude-opus[1m]' // 1M window, 20K reserve: ceiling 967K, auto 400K
 const FALLBACK = undefined // no model → the 200K fallback window: auto at 167K
 
 describe('auto-compact window as the compaction point', () => {
@@ -26,8 +26,9 @@ describe('auto-compact window as the compaction point', () => {
     expect(thresholdForChoice(400_000, ONE_M)).toBe(400_000)
   })
 
-  it("is capped at the model's own threshold, which auto uses", () => {
-    expect(foldTriggerTokens(ONE_M)).toBe(967_000)
+  it("is capped at the model's own threshold; auto is 400K on a >500K model", () => {
+    expect(foldTriggerTokens(ONE_M)).toBe(400_000)
+    expect(thresholdForChoice('auto', ONE_M)).toBe(400_000)
     expect(foldTriggerTokens(ONE_M, undefined, 1_000_000)).toBe(967_000)
     expect(foldTriggerTokens(FALLBACK, undefined, 500_000)).toBe(167_000)
     expect(thresholdForChoice('auto', FALLBACK)).toBe(167_000)
@@ -35,15 +36,33 @@ describe('auto-compact window as the compaction point', () => {
 })
 
 describe('auto-compact handle range', () => {
-  it("runs from the 100K window to auto at the model's threshold", () => {
+  it("runs from the 100K window to the model's ceiling, auto at the default", () => {
     expect(windowSliderScale(ONE_M)).toEqual({
       modelWindow: 1_000_000,
-      autoThreshold: 967_000,
+      autoThreshold: 400_000,
+      ceiling: 967_000,
       minWindow: 100_000,
       maxFixedWindow: 967_000,
       usable: true,
     })
     expect(windowSliderScale(FALLBACK).maxFixedWindow).toBe(167_000)
+    expect(windowSliderScale(FALLBACK).autoThreshold).toBe(167_000)
+  })
+
+  it('offers fixed windows above auto on a >500K model', () => {
+    const scale = windowSliderScale(ONE_M)
+    expect(normalizeWindowChoice(700_000, scale)).toBe(700_000)
+    expect(normalizeWindowChoice(990_000, scale)).toBe(965_000)
+    expect(normalizeWindowChoice(400_000, scale)).toBe('auto')
+    expect(choiceAtFraction(0.7, scale, 0)).toBe(700_000)
+    expect(choiceAtFraction(0.41, scale, 0)).toBe('auto')
+    expect(fractionForChoice('auto', scale)).toBeCloseTo(0.4)
+    expect(fractionForChoice(700_000, scale)).toBeCloseTo(0.7)
+    expect(stepChoice('auto', 5_000, scale)).toBe(405_000)
+    expect(stepChoice('auto', -5_000, scale)).toBe(395_000)
+    expect(stepChoice(405_000, -5_000, scale)).toBe('auto')
+    expect(stepChoice(500_000, Infinity, scale)).toBe(965_000)
+    expect(stepChoice(500_000, -Infinity, scale)).toBe(100_000)
   })
 
   it('is unusable when the model threshold leaves nothing to choose', () => {
@@ -65,19 +84,22 @@ describe('auto-compact handle range', () => {
     expect(normalizeWindowChoice(40_000, scale)).toBe(100_000)
     expect(normalizeWindowChoice(301_234, scale)).toBe(300_000)
     expect(normalizeWindowChoice(960_000, scale)).toBe(960_000)
-    expect(normalizeWindowChoice(966_000, scale)).toBe(965_000)
-    expect(normalizeWindowChoice(967_000, scale)).toBe('auto')
+    const small = windowSliderScale(FALLBACK)
+    expect(normalizeWindowChoice(166_000, small)).toBe(165_000)
+    expect(normalizeWindowChoice(167_000, small)).toBe('auto')
   })
 
   it('sits at the window on the bar and reads it back', () => {
     const scale = windowSliderScale(ONE_M)
     expect(fractionForChoice(400_000, scale)).toBeCloseTo(0.4)
-    expect(fractionForChoice('auto', scale)).toBeCloseTo(0.967)
-    expect(choiceAtFraction(0.4, scale, 0)).toBe(400_000)
+    expect(fractionForChoice(300_000, scale)).toBeCloseTo(0.3)
+    expect(fractionForChoice('auto', scale)).toBeCloseTo(0.4)
+    expect(choiceAtFraction(0.6, scale, 0)).toBe(600_000)
     expect(choiceAtFraction(0.272, scale, 0)).toBe(270_000)
     // Off the left end → the minimum; near the auto position → auto.
     expect(choiceAtFraction(0, scale, 0)).toBe(100_000)
-    expect(choiceAtFraction(0.95, scale, 0)).toBe('auto')
+    expect(choiceAtFraction(0.39, scale, 0)).toBe('auto')
+    expect(choiceAtFraction(0.95, scale, 0)).toBe(950_000)
   })
 
   it('holds just above the current usage when the pointer is near it', () => {
