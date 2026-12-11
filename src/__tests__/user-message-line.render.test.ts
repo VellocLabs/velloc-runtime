@@ -1,7 +1,12 @@
 // @vitest-environment happy-dom
 import { createElement as h, type FC } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import {
+  EMPTY_MOD_UI,
+  ModUiContext,
+  type ModUiContextValue,
+} from '../components/assistant-ui/mod-ui-context'
 import {
   AssistantRuntimeProvider,
   ThreadPrimitive,
@@ -84,16 +89,25 @@ const MESSAGES: ThreadMessageLike[] = [
     role: 'user',
     content: [{ type: 'image', image: 'data:image/png;base64,AA==' } as never],
   },
+  {
+    id: 'u-image-pending',
+    role: 'user',
+    content: [
+      { type: 'image', image: 'data:image/png;base64,AA==' } as never,
+      { type: 'text', text: 'queued with an image' } as never,
+    ],
+    metadata: { custom: { injectState: 'pending' } },
+  },
 ]
 
-const Harness: FC<{ index: number }> = ({ index }) => {
+const Harness: FC<{ index: number; mod?: Partial<ModUiContextValue> }> = ({ index, mod }) => {
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
     messages: MESSAGES,
     convertMessage: m => m,
     isRunning: false,
     onNew: async () => {},
   })
-  return h(
+  const thread = h(
     TooltipProvider,
     null,
     h(
@@ -109,6 +123,9 @@ const Harness: FC<{ index: number }> = ({ index }) => {
       ),
     ),
   )
+  return mod
+    ? h(ModUiContext.Provider, { value: { ...EMPTY_MOD_UI, ...mod } }, thread)
+    : thread
 }
 
 const bubble = (container: HTMLElement) =>
@@ -229,6 +246,36 @@ describe('user message rows declare their transcript line', () => {
 
   it('draws no image row for a text-only message', () => {
     const { container } = render(h(Harness, { index: 0 }))
+    expect(container.querySelector('[data-testid="user-message-images"]')).toBeNull()
+  })
+
+  it('draws images and nothing else in the row', () => {
+    const { container } = render(h(Harness, { index: 3 }))
+    const row = container.querySelector<HTMLElement>('[data-testid="user-message-images"]')!
+    expect(row.querySelectorAll('img')).toHaveLength(1)
+    expect(row.textContent).toBe('')
+  })
+
+  it('dims the image row while the message is pending', () => {
+    const { container } = render(h(Harness, { index: 6 }))
+    const row = container.querySelector<HTMLElement>('[data-testid="user-message-images"]')!
+    expect(row.querySelector('[data-testid="user-message-image"]')).not.toBeNull()
+    expect(row.className).toContain('opacity-70')
+  })
+
+  it('draws the image row through the mod site, so a hook that draws the row replaces it', async () => {
+    const renderSite = vi.fn(async () => ({
+      kind: 'tree' as const,
+      tree: { type: 'Text', children: ['MOD ROW'] },
+      plugin: 'p',
+    }))
+    const { container } = render(
+      h(Harness, {
+        index: 3,
+        mod: { render: renderSite, hooked: [{ plugin: 'p', component: 'UserMessage' }] },
+      }),
+    )
+    await waitFor(() => expect(container.textContent).toContain('MOD ROW'))
     expect(container.querySelector('[data-testid="user-message-images"]')).toBeNull()
   })
 })
