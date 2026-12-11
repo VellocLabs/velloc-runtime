@@ -487,7 +487,12 @@ export async function checkShellPaths(
   let found = await assess(reading, ctx, memo)
   if (verdict.rule !== undefined) {
     if (found.nested.length > 0 && !isExactCommandRule(verdict.rule)) {
-      const rules = exactLineOffer(toolName, input.command)
+      // The engine names the first rule that matches; a kept exact rule for the line still settles it.
+      const command = input.command
+      if (keptAllowRules(callContext).some(rule => isExactCommandRule(rule) && ruleCoversLine(rule, command, toolName))) {
+        return verdict
+      }
+      const rules = exactLineOffer(toolName, command)
       return askVerdict(toolName, input, [nestedPart(found.nested)], {}, false, callContext, rules)
     }
     if (ruleCoversLine(verdict.rule, input.command, toolName)) return verdict

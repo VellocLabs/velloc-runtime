@@ -261,6 +261,14 @@ describe('shell directory guard', () => {
       }
     })
 
+    it('lets a kept exact rule run a one-command nested line a prefix rule matches first', async () => {
+      const line = 'node -e "1"'
+      const allow = ['Bash(node:*)']
+      expect(offeredOf(await decide(line, { allow }))).toEqual([exactRule(line)])
+      expect(await decide(line, { allow: [...allow, exactRule(line)] })).toMatchObject({ decision: 'allow' })
+      expect((await decide('node -e "2"', { allow: [...allow, exactRule(line)] })).decision).toBe('ask')
+    })
+
     it('offers no rule for a nested line that reads as a wildcard pattern', async () => {
       expect(offeredOf(await decide('node -e "2*3"', { allow: ['Bash(node:*)'] }))).toBeNull()
     })
