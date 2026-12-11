@@ -55,16 +55,24 @@ describe('the default browser', () => {
   it('open() passes the URL only in the environment, never in the command text', async () => {
     const { spawn, calls } = spawnerAnswering('')
     const url = "https://example.test/x?y=1&z='a';calc#k"
-    expect(await createSystemBrowser(() => spawn).open(url)).toBe(true)
+    expect(await createSystemBrowser(() => spawn).open(url)).toEqual({ opened: true })
     expect(calls[0]!.file).toBe('powershell')
     expect(calls[0]!.env).toEqual({ VELLOC_OPEN_URL: new URL(url).href })
     expect(calls[0]!.args.join(' ')).not.toContain('example.test')
     expect(calls[0]!.args.at(-1)).toBe('Start-Process -FilePath $env:VELLOC_OPEN_URL -ErrorAction Stop')
   })
 
-  it('open() is false when the child fails', async () => {
+  it('open() says why it failed, without the URL', async () => {
     const { spawn } = spawnerAnswering('', 1)
-    expect(await createSystemBrowser(() => spawn).open('https://example.test/')).toBe(false)
+    expect(await createSystemBrowser(() => spawn).open('https://example.test/')).toEqual({ opened: false, reason: 'exit:1' })
+    const refused: ArgvSpawner = async () => {
+      throw Object.assign(new Error('not allowed'), { code: 'COMMAND_NOT_ALLOWED' })
+    }
+    expect(await createSystemBrowser(() => refused).open('https://example.test/')).toEqual({
+      opened: false,
+      reason: 'refused:COMMAND_NOT_ALLOWED',
+    })
+    expect(await createSystemBrowser(() => null).open('https://example.test/')).toEqual({ opened: false, reason: 'no_host' })
   })
 
   it('a child still running at the timeout is killed and released', async () => {
@@ -87,8 +95,8 @@ describe('the default browser', () => {
   it('open() refuses any other scheme without spawning', async () => {
     const spawn = vi.fn() as unknown as ArgvSpawner
     const browser = createSystemBrowser(() => spawn)
-    expect(await browser.open('file:///C:/Windows/System32/calc.exe')).toBe(false)
-    expect(await browser.open('not a url')).toBe(false)
+    expect(await browser.open('file:///C:/Windows/System32/calc.exe')).toEqual({ opened: false, reason: 'bad_url' })
+    expect(await browser.open('not a url')).toEqual({ opened: false, reason: 'bad_url' })
     expect(spawn).not.toHaveBeenCalled()
   })
 })

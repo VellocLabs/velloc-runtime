@@ -256,7 +256,7 @@ describe('the share link in the default browser (F-24)', () => {
       name: vi.fn(async () => 'Google Chrome'),
       open: vi.fn(async (url: string) => {
         opened.push(url)
-        return true
+        return { opened: true as const }
       }),
     }
     return { value, opened }
@@ -292,8 +292,9 @@ describe('the share link in the default browser (F-24)', () => {
     const { value, opened } = browser()
     const rig = makeRig({ systemBrowser: value })
     rig.accessState.enabled = false
-    expect(await call(rig, 'openShareLink', {})).toEqual({ opened: false })
+    expect(await call(rig, 'openShareLink', {})).toEqual({ opened: false, reason: 'disabled' })
     expect(opened).toEqual([])
+    expect(await call(makeRig(), 'openShareLink', {})).toEqual({ opened: false, reason: 'unavailable' })
   })
 })
 

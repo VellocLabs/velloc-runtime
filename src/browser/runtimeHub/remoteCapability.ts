@@ -295,11 +295,12 @@ export function registerRemoteCapability(
         case 'openShareLink': {
           const browser = options.systemBrowser?.()
           const access = options.remoteAccess.access()
-          if (!browser || !access.enabled) return { opened: false }
+          if (!browser) return { opened: false, reason: 'unavailable' }
+          if (!access.enabled) return { opened: false, reason: 'disabled' }
           const live = options.sharing.ensure(true)
           const url = live ? preferredShareLink(access, fragmentOf(live)) : null
-          if (!url) return { opened: false }
-          return { opened: await browser.open(url) }
+          if (!url) return { opened: false, reason: 'no_link' }
+          return browser.open(url)
         }
         default:
           throw wireError('unknown_route', `remote has no action '${act}'`)

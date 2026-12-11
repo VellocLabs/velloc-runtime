@@ -14,11 +14,18 @@ export type ArgvSpawner = (
   handlers: NativeStreamHandlers,
 ) => Promise<NativeStreamChild>
 
+/**
+ * Why an open failed, never carrying the URL or the child's output:
+ * `bad_url`, `no_host`, `refused:<host error code>` (the spawn was not
+ * started), `exit:<code>`, `timeout`.
+ */
+export type OpenResult = { opened: true } | { opened: false; reason: string }
+
 export type SystemBrowser = {
   /** The default browser's product name, or null when it cannot be told. */
   name(): Promise<string | null>
-  /** Opens `url` (http or https) in the default browser; false when it could not start. */
-  open(url: string): Promise<boolean>
+  /** Opens `url` (http or https) in the default browser. */
+  open(url: string): Promise<OpenResult>
 }
 
 const POWERSHELL = 'powershell'
@@ -59,24 +66,33 @@ export function progIdOfOutput(output: string): string | null {
   return line ?? null
 }
 
+type ChildOutcome = { code: number | null; stdout: string; failure?: string }
+
+/** The host's code for a refused spawn, or the error's name. */
+function refusalOf(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  if (typeof code === 'string' && code) return code
+  return error instanceof Error ? error.name : 'unknown'
+}
+
 /** Runs one argv child to its exit; its stdout text and exit code. A child
  *  still running at the timeout is killed and its stream released. */
 async function runToExit(
   spawn: ArgvSpawner,
   spec: { file: string; args: string[]; env?: Record<string, string> },
   timeoutMs = 10_000,
-): Promise<{ code: number | null; stdout: string }> {
+): Promise<ChildOutcome> {
   const decoder = new TextDecoder()
   let stdout = ''
   let child: NativeStreamChild | null = null
   let timedOut = false
   return new Promise(resolve => {
     let done = false
-    const finish = (code: number | null) => {
+    const finish = (code: number | null, failure?: string) => {
       if (done) return
       done = true
       clearTimeout(timer)
-      resolve({ code, stdout: stdout + decoder.decode() })
+      resolve({ code, stdout: stdout + decoder.decode(), ...(failure ? { failure } : {}) })
     }
     const stop = (running: NativeStreamChild) => {
       void running.kill().catch(() => false).finally(() => running.detach())
@@ -84,7 +100,7 @@ async function runToExit(
     const timer = setTimeout(() => {
       timedOut = true
       if (child) stop(child)
-      finish(null)
+      finish(null, 'timeout')
     }, timeoutMs)
     spawn(spec, {
       onOutput: (stream, data) => {
@@ -96,7 +112,7 @@ async function runToExit(
         child = started
         if (timedOut) stop(started)
       },
-      () => finish(null),
+      error => finish(null, `refused:${refusalOf(error)}`),
     )
   })
 }
@@ -120,17 +136,18 @@ export function createSystemBrowser(spawner: () => ArgvSpawner | null): SystemBr
       try {
         parsed = new URL(url)
       } catch {
-        return false
+        return { opened: false, reason: 'bad_url' }
       }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { opened: false, reason: 'bad_url' }
       const spawn = spawner()
-      if (!spawn) return false
-      const { code } = await runToExit(spawn, {
+      if (!spawn) return { opened: false, reason: 'no_host' }
+      const { code, failure } = await runToExit(spawn, {
         file: POWERSHELL,
         args: [...POWERSHELL_ARGS, OPEN_URL],
         env: { [OPEN_URL_VAR]: parsed.href },
       })
-      return code === 0
+      if (code === 0) return { opened: true }
+      return { opened: false, reason: failure ?? `exit:${code ?? 'none'}` }
     },
   }
 }
