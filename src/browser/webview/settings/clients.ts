@@ -196,6 +196,46 @@ export function memoryWriteUserInstructions(
   )
 }
 
+/** The named session's memory directory and its files, read in full. */
+export function memorySessionFiles(
+  bridge: NexusSettingsBridge,
+  sessionId: string,
+): Promise<BrowserBridgeResult<'memory', 'sessionMemory'>> {
+  return bridge.request(createBridgeRoute('memory', 'sessionMemory'), { sessionId })
+}
+
+/** Replace one memory file's text, conflict-checked against `expected`. */
+export function memoryWriteFile(
+  bridge: NexusSettingsBridge,
+  payload: { dir: string; name: string; content: string; expected?: string | null },
+): Promise<BrowserBridgeResult<'memory', 'writeMemoryFile'>> {
+  return bridge.request(createBridgeRoute('memory', 'writeMemoryFile'), payload)
+}
+
+/** Delete one memory file. Destructive: the UI confirms first. */
+export function memoryDeleteFile(
+  bridge: NexusSettingsBridge,
+  payload: { dir: string; name: string },
+): Promise<BrowserBridgeResult<'memory', 'deleteMemoryFile'>> {
+  return bridge.request(createBridgeRoute('memory', 'deleteMemoryFile'), payload)
+}
+
+/** The named session's project-tier instruction file. */
+export function memoryProjectInstructions(
+  bridge: NexusSettingsBridge,
+  sessionId: string,
+): Promise<BrowserBridgeResult<'memory', 'projectInstructions'>> {
+  return bridge.request(createBridgeRoute('memory', 'projectInstructions'), { sessionId })
+}
+
+/** Write it, conflict-checked against `expected`. */
+export function memoryWriteProjectInstructions(
+  bridge: NexusSettingsBridge,
+  payload: { sessionId: string; content: string; expected?: string | null },
+): Promise<BrowserBridgeResult<'memory', 'writeProjectInstructions'>> {
+  return bridge.request(createBridgeRoute('memory', 'writeProjectInstructions'), payload)
+}
+
 // --- mcpSettings (settings.json `mcp.servers` — persistence only) ----------
 
 export function mcpSettingsList(

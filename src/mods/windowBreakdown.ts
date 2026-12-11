@@ -71,7 +71,7 @@ export type WindowBreakdownInput = {
   columns?: number
 }
 
-const LABEL = {
+export const WINDOW_ROW_LABEL = {
   system: 'System prompt',
   tools: 'System tools',
   mcp: 'MCP tools',
@@ -159,7 +159,7 @@ export function breakdownWindow(input: WindowBreakdownInput): WindowBreakdown {
   const memoryFiles = input.memoryFiles.map(file => ({ path: file.path, type: file.type, tokens: tokensOfChars(file.chars) }))
   const skillTokens = input.skillListings.reduce((sum, listing) => sum + tokensOfChars(listing.text.length), 0)
 
-  const sized: [keyof typeof LABEL, number][] = [
+  const sized: [keyof typeof WINDOW_ROW_LABEL, number][] = [
     ['system', tokensOfChars(input.systemChars)],
     ['tools', systemTools.reduce((sum, tool) => sum + tokensOfChars(tool.chars), 0)],
     ['mcp', mcpTools.reduce((sum, tool) => sum + tokensOfChars(tool.chars), 0)],
@@ -175,15 +175,15 @@ export function breakdownWindow(input: WindowBreakdownInput): WindowBreakdown {
 
   const categories: WindowRow[] = sized
     .filter(([, tokens]) => tokens > 0)
-    .map(([key, tokens]) => ({ name: LABEL[key], tokens, color: COLOR[key], isDeferred: false, kind: 'used' }))
+    .map(([key, tokens]) => ({ name: WINDOW_ROW_LABEL[key], tokens, color: COLOR[key], isDeferred: false, kind: 'used' }))
   const totalTokens = categories.reduce((sum, row) => sum + row.tokens, 0)
   const threshold = input.compaction.enabled ? input.compaction.threshold : undefined
   const reserved = threshold !== undefined ? Math.max(0, window - threshold) : 0
   if (reserved > 0) {
-    categories.push({ name: LABEL.buffer, tokens: reserved, color: COLOR.buffer, isDeferred: false, kind: 'buffer' })
+    categories.push({ name: WINDOW_ROW_LABEL.buffer, tokens: reserved, color: COLOR.buffer, isDeferred: false, kind: 'buffer' })
   }
   categories.push({
-    name: LABEL.free,
+    name: WINDOW_ROW_LABEL.free,
     tokens: Math.max(0, window - totalTokens - reserved),
     color: COLOR.free,
     isDeferred: false,

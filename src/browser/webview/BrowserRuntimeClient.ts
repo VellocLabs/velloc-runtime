@@ -1,3 +1,4 @@
+import type { ContextPanelFigures } from '../../engine/contextPanel'
 import type { BrowserBridgeTransport, BrowserLlmSelection } from '../bridge/browserBridgeProtocol'
 import type { RuleEdit } from '../../permissions/ruleUpdates'
 import type {
@@ -528,6 +529,10 @@ export class BrowserRuntimeClient {
     name: string,
   ): Promise<BundledSkillBodyResult | null> {
     return (await this.loadDetailRequests())?.loadBundledSkillBody(name) ?? null
+  }
+
+  async loadContextPanel(): Promise<ContextPanelFigures | null> {
+    return (await this.loadDetailRequests())?.loadContextPanel() ?? null
   }
 
   private async submitInput(
@@ -1421,6 +1426,13 @@ export class BrowserRuntimeClient {
         this.detailRequests?.resolveSkillBodyWaiters(
           message.payload.name,
           message.payload.result,
+        )
+        return
+
+      case 'worker.contextPanel':
+        this.detailRequests?.resolveContextPanelWaiter(
+          message.payload.requestId,
+          message.payload.figures,
         )
         return
 

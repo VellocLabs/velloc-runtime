@@ -5,6 +5,7 @@ import type {
   NexusSettingsSection,
   ProviderMissingPrompt,
 } from '../bridge/browserBridgeProtocol'
+import type { InAppSettingsSection } from './AssistantUiThreadProps'
 import { CHAT_WEIGHT as PANE_CHAT_WEIGHT } from './layout/paneLayout'
 import { type SessionLayoutsStore } from './layout/sessionLayouts'
 import type { OpenSidePane } from './openSidePane'
@@ -214,13 +215,15 @@ export function createShellHandleSetAutoCompactWindow(
 export function createShellHandleOpenSettings(
   setSettingsSection: Dispatch<SetStateAction<SettingsSectionId | null>>,
 ) {
-  return async (section?: NexusSettingsSection): Promise<void> => {
+  return async (section?: NexusSettingsSection | InAppSettingsSection): Promise<void> => {
     // Settings render IN-APP (React) instead of the separate Lit
     // panel pane. Map the legacy bridge sections onto the React nav: the
     // webapp-URL field now lives under "About".
     const legacySection = section as string | undefined
     const mapped: SettingsSectionId =
-      legacySection === 'mcp'
+      legacySection === 'remoteAccess' || legacySection === 'memory' || legacySection === 'instructions' || legacySection === 'general'
+        ? legacySection
+        : legacySection === 'mcp'
         ? 'mcp'
         : legacySection === 'webapp'
           ? 'about'

@@ -106,8 +106,8 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
 
 // Composer-top chip showing the current project folder for a `code` session.
 // Click opens a dropdown of recent folders (✓ on the current) + "Open folder…".
-// Locked (read-only, no dropdown) once the session has messages — to switch
-// folders the user starts a new session. Mirrors `ComposerModePicker`'s
+// Hidden once the session has messages — to switch folders the user starts a
+// new session. Mirrors `ComposerModePicker`'s
 // custom-popover (outside-click / Escape dismiss, active-checkmark) pattern.
 // Exported for its render test.
 export const CurrentProjectFolderChip: FC = () => {
@@ -158,7 +158,9 @@ export const CurrentProjectFolderChip: FC = () => {
   // *forced* to bind (needsProjectFolder); agent/chat/project default to their
   // per-type `<type>` root and may pick a different folder before the
   // first message. Mock/dev hosts (no native picker) still get no chip.
-  if (!controls || !controls.canPick) {
+  // Once the session has messages the folder and branch show in the rail's
+  // Environment card instead (F-9).
+  if (!controls || !controls.canPick || controls.locked) {
     return null;
   }
 

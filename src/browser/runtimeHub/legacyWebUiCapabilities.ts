@@ -43,6 +43,12 @@ export const LEGACY_WEBUI_CAPABILITIES = {
     instructions: 'full',
     userInstructions: 'full',
     writeUserInstructions: 'full',
+    // The session's memory files and its project instruction file: host paths.
+    sessionMemory: 'full',
+    writeMemoryFile: 'full',
+    deleteMemoryFile: 'full',
+    projectInstructions: 'full',
+    writeProjectInstructions: 'full',
     // Import (user decision: a remote page imports the HOST's
     // data): each reads only its source's fixed root (`~/.claude/projects`,
     // `~/.codex`) and adds to the Velloc store add-only; `importProject`'s

@@ -1,3 +1,4 @@
+import { SessionRailContext, type SessionRail } from '@/components/assistant-ui/session-rail-context'
 import { latestRoutedVia, liveRouteMemberReader, RouteNamesContext } from './routeDisplay'
 import { ModUiContext } from '../../components/assistant-ui/mod-ui-context'
 import {
@@ -301,6 +302,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   onAdoptDefaultSelection,
   onSelectSessionModel,
   onSetAutoCompactWindow,
+  loadContextPanel,
   onSelectProjectFolder,
   onOpenProjectFolder,
   onRevealProjectFolder,
@@ -370,6 +372,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       onAdoptDefaultSelection={onAdoptDefaultSelection}
       onSelectSessionModel={readOnly ? undefined : onSelectSessionModel}
       onSetAutoCompactWindow={readOnly ? undefined : onSetAutoCompactWindow}
+      loadContextPanel={loadContextPanel}
       onSelectProjectFolder={onSelectProjectFolder}
       onOpenProjectFolder={onOpenProjectFolder}
       onRevealProjectFolder={onRevealProjectFolder}
@@ -438,6 +441,7 @@ function InteractiveAssistantUiThread({
   onAdoptDefaultSelection,
   onSelectSessionModel,
   onSetAutoCompactWindow,
+  loadContextPanel,
   onSelectProjectFolder,
   onOpenProjectFolder,
   onRevealProjectFolder,
@@ -647,6 +651,29 @@ function InteractiveAssistantUiThread({
     onSelectProjectFolder,
     onOpenProjectFolder,
     onRevealProjectFolder,
+  ])
+
+  // The rail's Environment and Context cards (F-9), shown once the first message is sent.
+  const railSessionId = activeSessionId ?? null
+  const railMessageCount = state.snapshot?.messageCount ?? 0
+  const sessionRail = useMemo<SessionRail>(() => ({
+    sessionId: railSessionId,
+    started: railMessageCount > 0,
+    projectRoot: state.snapshot?.projectRoot,
+    branch: state.snapshot?.projectBranch,
+    refreshKey: `${railMessageCount}|${state.status}`,
+    loadContextPanel: loadContextPanel && railSessionId ? () => loadContextPanel(railSessionId) : undefined,
+    openSettings: openSettings ? section => void openSettings(section).catch(() => {}) : undefined,
+    runtimeConnection,
+  }), [
+    railSessionId,
+    railMessageCount,
+    state.snapshot?.projectRoot,
+    state.snapshot?.projectBranch,
+    state.status,
+    loadContextPanel,
+    openSettings,
+    runtimeConnection,
   ])
 
   const {
@@ -1331,6 +1358,7 @@ function InteractiveAssistantUiThread({
                   <SessionProposalsContext.Provider value={sessionProposals}>
                   <TurnBoardContext.Provider value={sessionTurnBoard}>
                   <SessionCardsPopoverContext.Provider value={sessionCardsPopover}>
+                  <SessionRailContext.Provider value={sessionRail}>
                   <SessionChangeFiguresContext.Provider value={state.sessionChangeFigures ?? null}>
                   <AgentChangesContext.Provider value={state.agentChanges ?? NO_AGENT_CHANGES}>
                   <ComposerAttachmentPickerProvider
@@ -1385,6 +1413,7 @@ function InteractiveAssistantUiThread({
                   </ComposerAttachmentPickerProvider>
                   </AgentChangesContext.Provider>
                   </SessionChangeFiguresContext.Provider>
+                  </SessionRailContext.Provider>
                   </SessionCardsPopoverContext.Provider>
                   </TurnBoardContext.Provider>
                   </SessionProposalsContext.Provider>

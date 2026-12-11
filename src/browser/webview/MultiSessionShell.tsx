@@ -33,6 +33,7 @@ import { SidebarPeek } from './SidebarPeek'
 import { resolveShellLayout, rightPanelWantWidth } from './layout/shellLayout'
 import { initialRightPanelPresence, stepRightPanelPresence } from './layout/rightPanelPresence'
 import { useSessionCardPrefs } from '@/components/assistant-ui/session-card-stack'
+import { RemoteClientPageContext } from '@/components/assistant-ui/session-rail-context'
 import { dropPlanFeedbackDraft } from '@/components/assistant-ui/planFeedbackDrafts'
 import {
   PANE_GUTTER_PX,
@@ -1096,6 +1097,7 @@ export function MultiSessionShell({
     setModelSelection,
     setModelSelectionForSession,
     setAutoCompactWindowForSession,
+    loadContextPanelForSession,
     setPermissionMode,
     setSkipDangerousMode,
     clearPendingMessage,
@@ -3091,7 +3093,7 @@ export function MultiSessionShell({
     handleOpenSettings, handleOpenPluginSettings, modPanesDocked, sessionCardsDocked,
     sessionCardsFit, sessionCardsPopoverOpen, closeSessionCardsPopover,
     handleLoadProviderMissingPrompt, handleAdoptDefaultSelection, handleSessionSelectModel,
-    handleSetAutoCompactWindow, handleSelectProjectFolder, handleOpenProjectFolder,
+    handleSetAutoCompactWindow, loadContextPanelForSession, handleSelectProjectFolder, handleOpenProjectFolder,
     handleRevealProjectFolder, sessionDraftBySessionId, composerInsert, handleComposerEdit,
     interceptComposerText,
   }
@@ -3126,6 +3128,7 @@ export function MultiSessionShell({
     <RuntimeReadyContext.Provider value={isRuntimeReady(connectionState)}>
     <SessionStatusChannelContext.Provider value={sessionStatusChannel ?? null}>
     <SettingsBridgeContext.Provider value={settingsBridge ?? null}>
+    <RemoteClientPageContext.Provider value={remoteHost !== undefined}>
     <>
     <SettingsHostActionsContext.Provider value={settingsHostActions}>
     <SettingsSessionContext.Provider value={activeSessionId ?? null}>
@@ -3466,6 +3469,7 @@ export function MultiSessionShell({
     </SettingsSessionContext.Provider>
     </SettingsHostActionsContext.Provider>
     </>
+    </RemoteClientPageContext.Provider>
     </SettingsBridgeContext.Provider>
     </SessionStatusChannelContext.Provider>
     </RuntimeReadyContext.Provider>

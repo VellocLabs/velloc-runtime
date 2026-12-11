@@ -3,11 +3,9 @@ import { ContextMenu as ContextMenuPrimitive } from "radix-ui";
 import {
   BotIcon,
   CheckIcon,
-  ChevronRightIcon,
   CodeXmlIcon,
   FileDiffIcon,
   FileIcon,
-  GripVerticalIcon,
   PlugIcon,
   ImageIcon,
   StickyNoteIcon,
@@ -42,11 +40,15 @@ import { useSessionConnectors } from "./session-connectors-context";
 import { McpServerDetailDialog } from "./mcp-server-detail-dialog";
 import { SessionTasksList } from "./session-tasks-card";
 import { useRightPanelContent } from "./right-panel-content-context";
+import { InfoCard, type HandleProps } from "./session-info-card";
+import { EnvironmentCard } from "./session-environment-card";
+import { ContextCard } from "./session-context-card";
+import { useSessionRail } from "./session-rail-context";
 import type { NexusAgentChangeSection } from "@/browser/bridge/protocol/ui";
 
 /**
  * The session card stack (F-9) at the transcript's top right: information
- * cards (Outputs, Changes, Connectors, Background tasks), each drawn only while it has
+ * cards (Environment, Context, Outputs, Changes, Connectors, Background tasks), each drawn only while it has
  * something to show, in the person's order and Show choices. Docked only
  * while the chat is wide enough; otherwise the cards open as a popover from
  * the topbar toggle.
@@ -92,6 +94,8 @@ const OUTPUT_ICON: Record<OutputFileKind, LucideIcon> = {
 };
 
 const CARD_LABEL_KEY: Record<SessionCardId, MessageKey> = {
+  environment: "sessionCards.environment",
+  context: "sessionCards.context",
   outputs: "sessionCards.outputs",
   changes: "sessionCards.changes",
   connectors: "sessionCards.connectors",
@@ -117,16 +121,6 @@ export function useSessionCardPrefs(): [SessionCardPrefs, (next: SessionCardPref
   return [prefs, write];
 }
 
-// Sizes are CSS px: an 8px card inset around a 26px header row.
-const CARD_CLASS =
-  "group/card pointer-events-auto flex flex-col rounded-[10px] border border-border bg-background p-2 text-foreground";
-const HEADER_CLASS = "relative flex min-h-[26px] items-center";
-const HEADER_BUTTON_CLASS =
-  "flex min-h-[26px] min-w-0 flex-1 items-center gap-1 rounded-md px-1 text-start outline-none focus-visible:focus-ring disabled:cursor-default";
-const TITLE_CLASS = "shrink-0 truncate font-medium text-[12px] leading-[15px]";
-const CHEVRON_CLASS = "size-3 shrink-0 text-muted-foreground transition-transform";
-const SUMMARY_CLASS =
-  "ms-auto min-w-0 truncate ps-1.5 font-normal text-[12px] text-muted-foreground leading-[15px]";
 const SHOW_MORE_CLASS =
   "mt-0.5 flex h-8 w-full items-center rounded-lg px-1 text-start text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:focus-ring";
 const CHANGES_ROW_CLASS =
@@ -141,8 +135,6 @@ export function SessionCardStack({ history }: { history: TurnDiffMeta[] | null }
   return null;
 }
 
-/** Card style in the popover: one card, the information cards in it divided by rules. */
-const FLAT_CARD_CLASS = "group/card flex flex-col p-2 text-foreground";
 
 function CardStack({
   history,
@@ -230,7 +222,12 @@ function CardStack({
   const agentSections = React.useContext(AgentChangesContext);
   const agentLines = React.useMemo(() => agentChangeLines(agentSections), [agentSections]);
 
+  const rail = useSessionRail();
+  // Environment and Context appear once the first message is sent.
+  const started = rail?.started === true;
   const hasContent: Record<SessionCardId, boolean> = {
+    environment: started,
+    context: started && !!rail?.loadContextPanel,
     outputs: figures.createdFiles.length > 0,
     changes: figures.plusLines > 0 || figures.minusLines > 0 || agentLines.length > 0,
     connectors: connected.length > 0 || waiting.length > 0 || failed.length > 0,
@@ -252,6 +249,8 @@ function CardStack({
   const renderCard = (id: SessionCardId): React.ReactNode => {
     const label = t(CARD_LABEL_KEY[id]);
     const handle = drag.handleProps(id, label, t);
+    if (id === "environment") return <EnvironmentCard flat={flat} label={label} handle={handle} />;
+    if (id === "context") return <ContextCard flat={flat} label={label} handle={handle} />;
     if (id === "outputs") {
       const files = figures.createdFiles;
       const count = files.length;
@@ -590,70 +589,6 @@ function LineCounts({ plusLines, minusLines }: { plusLines: number; minusLines: 
     </span>
   );
 }
-
-type HandleProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { "data-testid"?: string };
-
-function InfoCard({
-  id,
-  flat,
-  label,
-  summary,
-  handle,
-  expanded,
-  onActivate,
-  activateLabel,
-  children,
-}: {
-  id: SessionCardId;
-  flat?: boolean;
-  label: string;
-  summary: React.ReactNode;
-  handle: HandleProps;
-  /** Set on a card that unfolds in place; absent on one that opens a view. */
-  expanded?: boolean;
-  onActivate?: () => void;
-  activateLabel?: string;
-  children?: React.ReactNode;
-}) {
-  return (
-    <section data-testid={`session-card-${id}`} className={flat ? FLAT_CARD_CLASS : CARD_CLASS}>
-      <div className={HEADER_CLASS}>
-        <button
-          type="button"
-          data-testid={`session-card-${id}-header`}
-          aria-expanded={expanded}
-          title={activateLabel}
-          disabled={!onActivate}
-          onClick={onActivate}
-          className={HEADER_BUTTON_CLASS}
-        >
-          <span className={TITLE_CLASS}>{label}</span>
-          {expanded === undefined ? null : (
-            <ChevronRightIcon aria-hidden strokeWidth={1.75} className={cn(CHEVRON_CLASS, expanded && "rotate-90")} />
-          )}
-          <span
-            data-testid={`session-card-${id}-summary`}
-            className={cn(SUMMARY_CLASS, "group-hover/card:invisible group-has-[[data-grip]:focus-visible]/card:invisible")}
-          >
-            {summary}
-          </span>
-        </button>
-        <button
-          type="button"
-          data-grip=""
-          {...handle}
-          className="absolute inset-y-0 right-0 flex w-12 cursor-grab touch-none items-center justify-end pe-0.5 text-muted-foreground opacity-0 outline-none transition-opacity hover:text-foreground focus-visible:opacity-100 active:cursor-grabbing group-hover/card:opacity-100 [&:focus-visible>span]:focus-ring"
-        >
-          <span className="flex size-5 items-center justify-center rounded">
-            <GripVerticalIcon aria-hidden strokeWidth={2} className="size-3.5" />
-          </span>
-        </button>
-      </div>
-      {children}
-    </section>
-  );
-}
-
 
 /**
  * Reordering the information cards: a press on a card's grip drags it among

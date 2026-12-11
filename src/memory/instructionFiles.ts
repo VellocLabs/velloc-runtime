@@ -579,6 +579,18 @@ export async function resolveUserInstructionPath(
   return (await resolveInstructionSlot(fs, candidates)) ?? candidates[0]!
 }
 
+/**
+ * The project-tier instruction file an editor reads and writes for `projectRoot`:
+ * the first file of its first slot the loader would load, else `<root>/AGENTS.md`.
+ */
+export async function resolveProjectInstructionPath(
+  fs: RuntimeFs,
+  projectRoot: string,
+): Promise<string> {
+  const candidates = projectInstructionSlots(projectRoot)[0]!
+  return (await resolveInstructionSlot(fs, candidates)) ?? candidates[0]!
+}
+
 /** Resolve a slot then process the chosen file (+ its @includes). */
 async function loadInstructionSlot(
   fs: RuntimeFs,

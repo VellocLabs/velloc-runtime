@@ -34,6 +34,7 @@ import {
   type MemoryMaintenanceMode,
   joinPath,
   checkNotesDir,
+  defaultMemoryDir,
 } from '../../../memory/memoryPaths'
 import {
   getNexusWorkspaceDir,
@@ -254,9 +255,48 @@ export function initBuiltinWebUiBridgeHandlers(): void {
   // and fans the toggles to every running session under `memorySettings`.
   registerWebUiBridgeHandler('memory', async (request, ctx) => {
     const settingsRoot = await resolveSettingsRoot(ctx, ctx.directBridge)
+    const projectRootOf = (sessionId: string) => getActiveSessionManager()?.getSessionProjectRoot(sessionId)
+    const memoryOverride = async (): Promise<string | null> => {
+      try {
+        const { settings } = await readUserLayer(settingsRoot, ctx.fs)
+        return checkNotesDir(settings.autoMemoryDirectory, { expandTilde: true, homeDir: settingsRoot }) || null
+      } catch {
+        return null
+      }
+    }
+    const sessionMemoryDir = async (sessionId: string): Promise<string | null> => {
+      const projectRoot = projectRootOf(sessionId)
+      if (!projectRoot) return null
+      return (await memoryOverride()) ?? defaultMemoryDir({ cwd: projectRoot, projectRoot, homeDir: settingsRoot })
+    }
     return handleMemoryBridgeRequest(request, {
       homeDir: settingsRoot,
       fs: ctx.fs,
+      sessionMemoryDir,
+      sessionProjectRoot: projectRootOf,
+      autoMemoryEnabled: async () => {
+        try {
+          const { settings } = await readUserLayer(settingsRoot, ctx.fs)
+          return settings.autoMemoryEnabled !== false
+        } catch {
+          return true
+        }
+      },
+      // A write or delete may target only a memory dir the list could show.
+      knownMemoryDirs: async () => {
+        const dirs: string[] = []
+        const override = await memoryOverride()
+        if (override) dirs.push(override)
+        try {
+          const projectsDir = projectsHome(settingsRoot)
+          for (const entry of await ctx.fs.readdir(projectsDir)) {
+            if (entry.isDirectory()) dirs.push(joinPath(projectsDir, entry.name, 'memory'))
+          }
+        } catch {
+          /* projects dir missing */
+        }
+        return dirs
+      },
       // Enumerate EVERY memory dir for list/clear. Memory is per-project, so a
       // global settings page that resolved one dir (the focused session's) was
       // misleading — and for an unbound session it fell through to the bogus

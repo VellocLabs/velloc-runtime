@@ -60,6 +60,22 @@ export type MemoryProjectEntry = {
   files: MemoryFileEntry[]
 }
 
+/** One memory file of a session's memory directory, as `memory/sessionMemory` reads it. */
+export type SessionMemoryFile = {
+  name: string
+  /** Frontmatter `name`, else the file name without `.md`. */
+  title: string
+  /** Frontmatter `description`, else ''. */
+  description: string
+  type?: string
+  /** The text after the frontmatter. */
+  body: string
+  /** The whole file, the baseline a write is checked against. */
+  content: string
+  /** Last modified, epoch ms; 0 when unknown. */
+  modifiedMs: number
+}
+
 /** One user-authored instruction file surfaced by `memory/instructions`. */
 export type InstructionFileEntry = {
   /** Absolute path on disk. */
@@ -225,6 +241,53 @@ export type MemoryBridgeActionMap = {
       /** Present only when the write was refused. */
       conflict?: true
     }
+  }
+  /**
+   * The named session's memory directory and each memory file in it, read in
+   * full for the rail's Memory dialog. `dir` is null when the session has no
+   * project to key memory on.
+   */
+  sessionMemory: {
+    payload: { sessionId: string }
+    result: {
+      dir: string | null
+      autoMemoryEnabled: boolean
+      files: SessionMemoryFile[]
+    }
+  }
+  /** Replace one memory file's text. Conflict-checked like `writeUserInstructions`.
+   *  Security: `dir` must be a known memory directory and `name` one plain `.md` file name. */
+  writeMemoryFile: {
+    payload: { dir: string; name: string; content: string; expected?: string | null }
+    result: { ok: boolean; content: string; conflict?: true }
+  }
+  /** Delete one memory file. Same `dir` / `name` checks as `writeMemoryFile`. */
+  deleteMemoryFile: {
+    payload: { dir: string; name: string }
+    result: { ok: true }
+  }
+  /**
+   * The project-tier instruction file of the named session's project, resolved
+   * like the loader resolves it; `AGENTS.md` at the project root when none
+   * exists yet. `linked` marks a file whose real path is elsewhere (a link or
+   * junction): the UI does not edit it in place.
+   */
+  projectInstructions: {
+    payload: { sessionId: string }
+    result: {
+      /** null when the session has no project folder. */
+      path: string | null
+      realPath: string | null
+      content: string
+      exists: boolean
+      readable: boolean
+      linked: boolean
+    }
+  }
+  /** Write it. Conflict-checked; refused when the file is linked elsewhere. */
+  writeProjectInstructions: {
+    payload: { sessionId: string; content: string; expected?: string | null }
+    result: { ok: boolean; path: string | null; content: string; conflict?: true }
   }
   /** List another agent product's per-project memory (Claude Code:
    *  `~/.claude/projects/<slug>/memory/`) that can be imported into Velloc's
