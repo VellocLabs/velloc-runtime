@@ -401,9 +401,11 @@ export function fileAskMetadata(
   const isWrite = FILE_WRITE_TOOLS.has(toolName)
   const searches = !isWrite && toolName !== 'Read'
   const target = (isWrite ? extractFilePath(rawInput) : fileToolTarget(toolName, rawInput, callContext.options.cwd)) ?? ''
-  // An ask rule outranks every allow rule, and a read whose path cannot be told is asked before any (F-13).
+  // No allow rule settles a safety ask or an ask rule's, and a read whose path cannot be told is asked before any (F-13).
+  const settledByNoRule =
+    decision.verdictReason?.type === 'safetyCheck' || decision.verdictReason?.type === 'rule' || (!isWrite && target === '')
   const ruleOffer: Pick<ToolUseConfirmMetadata, 'suggestedRule' | 'suggestedRules' | 'allowRulesOffered'> =
-    decision.verdictReason?.type === 'rule' || (!isWrite && target === '')
+    settledByNoRule
       ? { allowRulesOffered: false as const }
       : suggestAllowRule(toolName, rawInput)
   const { suggestedRule, suggestedRules, allowRulesOffered } = ruleOffer
