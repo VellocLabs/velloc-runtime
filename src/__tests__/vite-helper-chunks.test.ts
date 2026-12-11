@@ -23,22 +23,30 @@ describe('resolveHelperChunk', () => {
 
 describe('resolvePackageChunk', () => {
   it('names a chunk after the package', () => {
-    expect(resolvePackageChunk('/w/nexus_web/node_modules/clsx/dist/clsx.mjs')).toBe('vendor-clsx')
-    expect(resolvePackageChunk('C:\\w\\nexus_web\\node_modules\\luxon\\build\\node\\luxon.js')).toBe('vendor-luxon')
+    expect(resolvePackageChunk('/w/nexus_web/node_modules/clsx/dist/clsx.mjs')).toBe('vendor-pkg-clsx')
+    expect(resolvePackageChunk('C:\\w\\nexus_web\\node_modules\\luxon\\build\\node\\luxon.js')).toBe('vendor-pkg-luxon')
   })
 
   it('joins a scoped name and uses the innermost node_modules', () => {
     expect(resolvePackageChunk('/w/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js'))
-      .toBe('vendor-modelcontextprotocol-sdk')
+      .toBe('vendor-pkg-modelcontextprotocol~sdk')
     expect(resolvePackageChunk('/w/node_modules/radix-ui/node_modules/@radix-ui/react-avatar/dist/index.mjs'))
-      .toBe('vendor-radix-ui-react-avatar')
+      .toBe('vendor-pkg-radix-ui~react-avatar')
+  })
+
+  it('gives every package its own name, apart from scoped spellings and the helper chunk', () => {
+    expect(resolvePackageChunk('/w/node_modules/@a/b/index.js')).toBe('vendor-pkg-a~b')
+    expect(resolvePackageChunk('/w/node_modules/a-b/index.js')).toBe('vendor-pkg-a-b')
+    expect(resolvePackageChunk('/w/node_modules/helpers/index.js')).toBe('vendor-pkg-helpers')
+    expect(resolvePackageChunk('/w/node_modules/helpers-pkg/index.js')).toBe('vendor-pkg-helpers-pkg')
+    expect(resolvePackageChunk('/w/node_modules/helpers/index.js')).not.toBe(HELPER_CHUNK_NAME)
   })
 
   it('puts CommonJS wrappers with their package', () => {
     expect(resolvePackageChunk('\0/w/node_modules/cron-parser/lib/parser.js?commonjs-es-import'))
-      .toBe('vendor-cron-parser')
+      .toBe('vendor-pkg-cron-parser')
     expect(resolvePackageChunk('/w/node_modules/luxon/build/node/luxon.js?commonjs-exports'))
-      .toBe('vendor-luxon')
+      .toBe('vendor-pkg-luxon')
   })
 
   it('leaves app sources alone', () => {
@@ -53,7 +61,7 @@ describe('resolveThirdPartyChunk', () => {
 
   it('prefers a named group over the package chunk', () => {
     expect(resolve('/w/node_modules/react/index.js')).toBe('vendor-react')
-    expect(resolve('/w/node_modules/clsx/dist/clsx.mjs')).toBe('vendor-clsx')
+    expect(resolve('/w/node_modules/clsx/dist/clsx.mjs')).toBe('vendor-pkg-clsx')
   })
 
   it('leaves a studio-only package to Rollup', () => {

@@ -15,8 +15,8 @@ import {
   VIEW_PART_MAX_UNREGISTERED,
 } from './viewPartRegistry'
 
-/** A text selection; `backward` when the caret sits at `start`. */
-export type CaretMemory = { start: number; end: number; backward?: boolean }
+/** A text selection; `backward` when the caret sits at `start`, `file` when a file editor saved it. */
+export type CaretMemory = { start: number; end: number; backward?: boolean; file?: string }
 
 /** The focused element, by its `data-view-focus` name, and the caret in it when it has one. */
 export type FocusMemory = { target: string; caret?: CaretMemory }
@@ -42,8 +42,15 @@ const FOCUS_TARGET = /^[a-z][a-z0-9-]{0,39}$/
 
 const CARET_MAX = 10_000_000
 
+const CARET_FILE_MAX = 4096
+
 function caretOffset(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= CARET_MAX ? value : null
+}
+
+/** The file a caret was saved for; a stored value is untrusted, so a damaged one is dropped. */
+function caretFile(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 && value.length <= CARET_FILE_MAX ? value : undefined
 }
 
 export function isFocusTargetName(value: unknown): value is string {
@@ -61,7 +68,11 @@ export function sanitizeFocusMemory(value: unknown): FocusMemory | null {
     const start = caretOffset(caret.start)
     const end = caretOffset(caret.end)
     if (start !== null && end !== null && start <= end) {
-      focus.caret = caret.backward === true ? { start, end, backward: true } : { start, end }
+      const file = caretFile(caret.file)
+      const selection: CaretMemory = { start, end }
+      if (caret.backward === true) selection.backward = true
+      if (file !== undefined) selection.file = file
+      focus.caret = selection
     }
   }
   return focus

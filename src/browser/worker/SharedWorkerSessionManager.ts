@@ -1868,6 +1868,22 @@ export class SharedWorkerSessionManager {
     return entry.worker.getSnapshot()?.projectRoot ?? entry.projectRoot
   }
 
+  /** The environment the engine sessions were started with; the host publishes one for all of them. */
+  getHostEnvironmentEnv(): Record<string, string> | undefined {
+    return this.hostEnvironment?.env ?? this.lastInitTemplate?.env
+  }
+
+  /** The working directory a live session's engine runs in, or undefined when it holds none. */
+  getSessionCwd(sessionId: string): string | undefined {
+    const entry = this.sessions.get(sessionId)
+    return entry ? entry.worker.getSnapshot()?.cwd : undefined
+  }
+
+  /** Every session's bound project root this runtime holds, live and persisted. */
+  getKnownSessionProjectRoots(): string[] {
+    return [...new Set(this.sessionProjectRoots().map(entry => entry.projectRoot))]
+  }
+
   /**
    * A live session's own project binding, the seed for what it spawns. `cwd` only when the session is
    * itself worktree-isolated (else it would flip isolation on for its child). Null when unknown.

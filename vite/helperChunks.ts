@@ -29,9 +29,13 @@ export function resolveHelperChunk(id: string): string | undefined {
 }
 
 /**
- * `vendor-<package>` for a module under node_modules (scoped names joined with
- * `-`), else undefined. Query suffixes and the `\0` marker of CommonJS wrapper
- * modules are ignored, so a package and its wrappers share one chunk.
+ * `vendor-pkg-<package>` for a module under node_modules, else undefined. A
+ * scoped name joins its two parts with `~`, which npm names cannot contain, so
+ * `@a/b` and `a-b` keep separate chunks. The `pkg-` namespace keeps a package
+ * named `helpers` out of `HELPER_CHUNK_NAME` and cannot be produced twice, so
+ * the mapping from package to chunk name is injective. Query suffixes and the
+ * `\0` marker of CommonJS wrapper modules are ignored, so a package and its
+ * wrappers share one chunk.
  */
 export function resolvePackageChunk(id: string): string | undefined {
   const normalized = normalizeModuleId(id).replace(/^\0+/, '').split('?')[0] ?? ''
@@ -39,8 +43,8 @@ export function resolvePackageChunk(id: string): string | undefined {
   const at = normalized.lastIndexOf(marker)
   if (at < 0) return undefined
   const parts = normalized.slice(at + marker.length).split('/')
-  const name = parts[0]?.startsWith('@') ? `${parts[0].slice(1)}-${parts[1] ?? ''}` : parts[0]
-  return name ? `vendor-${name}` : undefined
+  const name = parts[0]?.startsWith('@') ? `${parts[0].slice(1)}~${parts[1] ?? ''}` : parts[0]
+  return name ? `vendor-pkg-${name}` : undefined
 }
 
 /**

@@ -47,7 +47,7 @@ import { BlobInbox, type BlobInboxLimits } from './BlobInbox'
 import { CapabilityRegistry, scopeAllows } from './CapabilityRegistry'
 import { toWireError } from './errors'
 import { delegatedTopicVerdict, type PortDelegation } from './portDelegation'
-import { estimateBytes, type TopicBroker, type TopicSubscriber } from './TopicBroker'
+import { estimateBytes, frameBytes, type TopicBroker, type TopicSubscriber } from './TopicBroker'
 import type { BlobOffers, ConnectionInfo, HandlerRequest, RuntimeContext } from './types'
 
 export type ConnectionHubOptions = {
@@ -525,9 +525,12 @@ class ClientConnection implements TopicSubscriber {
 
   send(evt: EvtFrame): void {
     if (this.state !== 'ready') return
-    if (this.packsEvents && evt.payload !== null && estimateBytes(evt.payload) >= PACKED_EVENT_MIN_BYTES) {
-      this.sendPacked(evt)
-      return
+    if (this.packsEvents && evt.payload !== null) {
+      const bytes = frameBytes(evt) ?? estimateBytes(evt.payload)
+      if (bytes >= PACKED_EVENT_MIN_BYTES) {
+        this.sendPacked(evt)
+        return
+      }
     }
     this.transport.send(evt)
   }

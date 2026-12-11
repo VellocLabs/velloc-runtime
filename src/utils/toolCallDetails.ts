@@ -15,6 +15,8 @@ import {
   PART_TOOL_CALL,
   PART_TOOL_RESULT_CANONICAL,
   STREAM_CONTENT_BLOCK_START,
+  STREAM_CONTENT_BLOCK_DELTA,
+  DELTA_SIGNATURE,
   DELTA_TOOL_CALL,
   STREAM_MESSAGE_DELTA,
   isAssistantMessage,
@@ -778,8 +780,15 @@ function sanitizeStreamEvent(event: Record<string, unknown>): Record<string, unk
     if (contentBlock) {
       return {
         ...event,
-        content_block: sanitizeAssistantContentPartForLazyDetail(contentBlock),
+        content_block: withoutModelOnlyReasoning(sanitizeAssistantContentPartForLazyDetail(contentBlock)),
       }
+    }
+  }
+
+  if (eventType === STREAM_CONTENT_BLOCK_DELTA) {
+    const delta = asRecord(event.delta)
+    if (delta?.type === DELTA_SIGNATURE) {
+      return { ...event, delta: { type: DELTA_SIGNATURE } }
     }
   }
 

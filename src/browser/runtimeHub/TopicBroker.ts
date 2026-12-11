@@ -67,6 +67,13 @@ export function estimateBytes(payload: unknown): number {
   return ENVELOPE_OVERHEAD_BYTES + estimateValue(payload, 0)
 }
 
+const frameBytesByEvent = new WeakMap<EvtFrame, number>()
+
+/** The wire estimate the broker computed for `evt` when it recorded it, if any. */
+export function frameBytes(evt: EvtFrame): number | undefined {
+  return frameBytesByEvent.get(evt)
+}
+
 function estimateValue(value: unknown, depth: number): number {
   if (value === null || value === undefined) return 4
   switch (typeof value) {
@@ -260,6 +267,7 @@ export class TopicBroker {
 
   private record(state: TopicState, evt: EvtFrame): void {
     const bytes = estimateBytes(evt.payload)
+    frameBytesByEvent.set(evt, bytes)
     state.ring.push({ evt, bytes })
     state.ringBytes += bytes
     while (

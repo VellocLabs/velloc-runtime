@@ -32,14 +32,15 @@ import { getRoutineRegistry } from '../../../routines/RoutineRegistry'
 import { reconcileNightlyTidyCron } from '../../../routines/nightlyTidyCron'
 import {
   type MemoryMaintenanceMode,
+  type MemoryEnvConfig,
   joinPath,
   checkNotesDir,
-  defaultMemoryDir,
+  memoryProjectsBase,
+  resolveMemoryDir,
 } from '../../../memory/memoryPaths'
-import {
-  getNexusWorkspaceDir,
-  projectsHome,
-} from '../../../utils/conversationStoragePaths'
+import { resolveMemorySettings } from '../../../memory/resolveMemorySettings'
+import { basenameRuntimePath } from '../../../utils/runtimePaths'
+import { getNexusWorkspaceDir } from '../../../utils/conversationStoragePaths'
 import { readUserLayer } from '../../../settings/settingsStore'
 import type { NexusProviderConfig } from '../../../settings/settingsTypes'
 import { setCustomProviderRecords } from '../../../config/customProviderRegistry'
@@ -256,18 +257,49 @@ export function initBuiltinWebUiBridgeHandlers(): void {
   registerWebUiBridgeHandler('memory', async (request, ctx) => {
     const settingsRoot = await resolveSettingsRoot(ctx, ctx.directBridge)
     const projectRootOf = (sessionId: string) => getActiveSessionManager()?.getSessionProjectRoot(sessionId)
-    const memoryOverride = async (): Promise<string | null> => {
+    // The published host environment — the SharedWorker has no env of its own, and the
+    // engine resolves its memory dir from this one.
+    const memoryEnv = (): MemoryEnvConfig => {
+      const env = getActiveSessionManager()?.getHostEnvironmentEnv() ?? {}
+      return { getEnv: (name: string) => env[name] }
+    }
+    // The engine's trusted directory sources: a project's localSettings may override the user's.
+    const memoryOverride = async (projectRoot?: string): Promise<string | null> => {
       try {
-        const { settings } = await readUserLayer(settingsRoot, ctx.fs)
-        return checkNotesDir(settings.autoMemoryDirectory, { expandTilde: true, homeDir: settingsRoot }) || null
+        const { autoMemoryDirectory } = await resolveMemorySettings({ homeDir: settingsRoot, projectRoot }, ctx.fs)
+        return checkNotesDir(autoMemoryDirectory, { expandTilde: true, homeDir: settingsRoot }) || null
       } catch {
         return null
       }
     }
+    const knownProjectRoots = (): string[] =>
+      getActiveSessionManager()?.getKnownSessionProjectRoots() ?? []
+    // The user's directory first, then each known project's local override, deduped: the
+    // allowlist and the list must name the same dirs.
+    const overrideDirs = async (): Promise<string[]> => {
+      const dirs: string[] = []
+      for (const projectRoot of [undefined, ...knownProjectRoots()]) {
+        const dir = await memoryOverride(projectRoot)
+        if (dir && !dirs.includes(dir)) dirs.push(dir)
+      }
+      return dirs
+    }
     const sessionMemoryDir = async (sessionId: string): Promise<string | null> => {
       const projectRoot = projectRootOf(sessionId)
-      if (!projectRoot) return null
-      return (await memoryOverride()) ?? defaultMemoryDir({ cwd: projectRoot, projectRoot, homeDir: settingsRoot })
+      const env = memoryEnv()
+      const pinned = checkNotesDir(env.getEnv('VELLOC_MEMORY_PIN_DIR'), false)
+      const remote = checkNotesDir(env.getEnv('VELLOC_MEMORY_ROOT'), false)
+      const configured = await memoryOverride(projectRoot)
+      // A project, a pinned dir and the configured autoMemoryDirectory each name a real dir on
+      // their own; only the remote root and the plain layout need the session's cwd.
+      if (!projectRoot && !pinned && !remote && !configured) return null
+      const cwd = getActiveSessionManager()?.getSessionCwd(sessionId) ?? projectRoot
+      if (!cwd && !pinned && !configured) return null
+      return resolveMemoryDir(cwd ?? '', env, ctx.fs, {
+        projectRoot,
+        homeDir: settingsRoot,
+        memorySettings: { autoMemoryDirectory: configured ?? undefined },
+      })
     }
     return handleMemoryBridgeRequest(request, {
       homeDir: settingsRoot,
@@ -285,10 +317,11 @@ export function initBuiltinWebUiBridgeHandlers(): void {
       // A write or delete may target only a memory dir the list could show.
       knownMemoryDirs: async () => {
         const dirs: string[] = []
-        const override = await memoryOverride()
-        if (override) dirs.push(override)
+        const pinned = checkNotesDir(memoryEnv().getEnv('VELLOC_MEMORY_PIN_DIR'), false)
+        if (pinned) dirs.push(pinned)
+        dirs.push(...(await overrideDirs()))
         try {
-          const projectsDir = projectsHome(settingsRoot)
+          const projectsDir = memoryProjectsBase(memoryEnv(), settingsRoot)
           for (const entry of await ctx.fs.readdir(projectsDir)) {
             if (entry.isDirectory()) dirs.push(joinPath(projectsDir, entry.name, 'memory'))
           }
@@ -323,8 +356,11 @@ export function initBuiltinWebUiBridgeHandlers(): void {
         } catch {
           /* no settings / bad override — skip the custom entry */
         }
+        const pinned = checkNotesDir(memoryEnv().getEnv('VELLOC_MEMORY_PIN_DIR'), false)
+        if (pinned) add(basenameRuntimePath(pinned), pinned)
+        for (const override of await overrideDirs()) add(basenameRuntimePath(override), override)
         try {
-          const projectsDir = projectsHome(settingsRoot)
+          const projectsDir = memoryProjectsBase(memoryEnv(), settingsRoot)
           for (const entry of await ctx.fs.readdir(projectsDir)) {
             if (!entry.isDirectory()) continue
             add(entry.name, joinPath(projectsDir, entry.name, 'memory'))

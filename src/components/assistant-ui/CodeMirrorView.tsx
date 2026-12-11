@@ -35,7 +35,10 @@ import { tags as t } from "@lezer/highlight";
 
 import { searchMatchCount } from "@/components/assistant-ui/codemirror-search-count";
 import { baseName } from "@/utils/paths";
-import { setFocusAdapter } from "@/browser/webview/sessionView/focusMemory";
+import {
+  caretAppliesToFile,
+  setFocusAdapter,
+} from "@/browser/webview/sessionView/focusMemory";
 
 /**
  * Lazy CodeMirror 6 file viewer/editor for the right-panel Files view; `readOnly`
@@ -377,6 +380,10 @@ export default function CodeMirrorView({
 }: CodeMirrorViewProps): ReactElement {
   const parentRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
+  // The editor instance is reused across files, so the adapter reads the file now
+  // shown from here rather than the value captured when it was created.
+  const filenameRef = useRef(filename);
+  filenameRef.current = filename;
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   const onDirtyChangeRef = useRef(onDirtyChange);
@@ -444,11 +451,17 @@ export default function CodeMirrorView({
     setFocusAdapter(parent, {
       getCaret: () => {
         const { anchor, head } = view.state.selection.main;
-        return head < anchor
-          ? { start: head, end: anchor, backward: true }
-          : { start: anchor, end: head };
+        const caret =
+          head < anchor
+            ? { start: head, end: anchor, backward: true }
+            : { start: anchor, end: head };
+        const file = filenameRef.current;
+        return file ? { ...caret, file } : caret;
       },
       focus: (caret) => {
+        // Another file's caret is not a reason to take focus: leaving the target unfocused
+        // lets the restore retry, and keeps the right file's caret until it is shown.
+        if (caret && !caretAppliesToFile(caret, filenameRef.current)) return;
         if (caret) {
           const length = view.state.doc.length;
           const start = Math.min(caret.start, length);
