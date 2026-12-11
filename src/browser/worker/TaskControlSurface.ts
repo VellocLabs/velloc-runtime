@@ -29,6 +29,7 @@ import type { TaskDeliveryQueue } from './TaskDeliveryQueue'
 import type { TaskRegistry } from './TaskRegistry'
 import { SESSION_TITLE_QUERY_SOURCE } from './recoverTitleRows'
 import { readTaskOutputTail } from './taskOutputTail'
+import { getSessionTracer } from '../../utils/sessionTrace'
 import {
   extractFinalAssistantText,
   fastCallDisplayLabel,
@@ -62,6 +63,40 @@ export type TaskStopResult = {
   status: TaskStopStatus
   /** The task label, when the id resolved. */
   description?: string
+}
+
+/** Under the drawer client's own 10 s deadline, so the reply lands first. */
+const DRAWER_LOAD_DEADLINE_MS = 7_000
+
+/** Runs `load`; null when it rejects or passes the deadline (traced either way). */
+export async function settleDrawerLoad<T>(
+  part: 'info' | 'transcript',
+  sessionId: string,
+  load: () => Promise<T | null>,
+  deadlineMs: number = DRAWER_LOAD_DEADLINE_MS,
+): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const started = Date.now()
+  try {
+    return await Promise.race([
+      load(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('deadline')), deadlineMs)
+      }),
+    ])
+  } catch (error) {
+    getSessionTracer().event('worker.task.drawerLoadFailed', {
+      attrs: {
+        part,
+        sessionId,
+        reason: error instanceof Error ? error.message : String(error),
+        elapsedMs: Date.now() - started,
+      },
+    })
+    return null
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
 }
 
 /** The run_js source + result recovered from the persisted tool-detail sidecar,
@@ -572,9 +607,12 @@ export class TaskControlSurface {
     if (viewedShell && !viewedShell.finalized) {
       this.shells.kickPoll(id)
     }
+    // Contract: always posts one reply. A load that rejects or outlasts the
+    // deadline yields null for its half, so the client never waits out its own
+    // timeout; the failure is traced.
     void Promise.all([
-      this.loadInfoWithOutput(sessionId),
-      this.loadTranscript(sessionId),
+      settleDrawerLoad('info', sessionId, () => this.loadInfoWithOutput(sessionId)),
+      settleDrawerLoad('transcript', sessionId, () => this.loadTranscript(sessionId)),
     ]).then(([info, entries]) => {
       port.postMessage({
         type: 'task.transcript',
