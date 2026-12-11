@@ -6,7 +6,7 @@ import { TaskRegistry } from '../browser/worker/TaskRegistry'
 import { TaskControlSurface, settleDrawerLoad } from '../browser/worker/TaskControlSurface'
 import type { NexusFinishedTaskRecord, NexusTaskState } from '../browser/worker/taskTypes'
 
-function surfaceWithStorage(load: () => Promise<unknown>) {
+function surfaceWithStorage(load: () => Promise<unknown>, hostExtra: Record<string, unknown> = {}) {
   const registry = new TaskRegistry<NexusTaskState, NexusFinishedTaskRecord>()
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const stub = {} as any
@@ -17,6 +17,7 @@ function surfaceWithStorage(load: () => Promise<unknown>) {
     getStorage: () => ({ load }) as any,
     dropSessionRouting: () => {},
     scheduleSummary: () => {},
+    ...hostExtra,
   })
 }
 
@@ -25,11 +26,15 @@ const message = { type: 'task.transcript', sessionId: 'sess-1', requestId: 'req-
 describe('drawer transcript reply', () => {
   afterEach(() => vi.useRealTimers())
 
-  it('replies with null entries when the storage read rejects', async () => {
-    const load = vi.fn(async () => {
-      throw new Error('boom')
+  // `loadInfoWithOutput` has no catch of its own on this path, so a throw
+  // there rejects the info half of the reply.
+  it('replies when the info load rejects', async () => {
+    const load = vi.fn(async () => null)
+    const surface = surfaceWithStorage(load, {
+      loadRecoveredShell: () => {
+        throw new Error('boom')
+      },
     })
-    const surface = surfaceWithStorage(load)
     const port = { postMessage: vi.fn() }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     surface.handleDrawerTranscript(port as any, message as any)
@@ -38,6 +43,7 @@ describe('drawer transcript reply', () => {
     expect(port.postMessage.mock.calls[0]![0].payload).toMatchObject({
       requestId: 'req-1',
       entries: null,
+      info: null,
     })
   })
 
