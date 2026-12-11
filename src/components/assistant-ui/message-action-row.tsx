@@ -140,6 +140,7 @@ export const PinAction: FC = () => {
   const label = existing ? t("chapters.unmark") : t("chapters.mark");
   return (
     <TooltipIconButton
+      side="top"
       tooltip={label}
       aria-pressed={existing !== undefined}
       data-testid="message-pin"
@@ -163,6 +164,7 @@ export const AskInSideChatAction: FC = () => {
   if (!onStartSideChat || !messageId || !text.trim() || !sideChatCutForRow(messageId, running)) return null;
   return (
     <TooltipIconButton
+      side="top"
       tooltip={t("action.askSideChat")}
       data-testid="message-side-chat"
       onClick={() => onStartSideChat(messageId, text)}

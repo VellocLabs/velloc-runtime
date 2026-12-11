@@ -20,9 +20,11 @@ import {
 } from '../components/assistant-ui/message-actions-context'
 import { ChapterMarksProvider, type ChapterMarksValue } from '../components/assistant-ui/chapter-marks'
 import { TooltipProvider } from '../components/ui/tooltip'
+import { AGE_TICK_MS } from '../utils/humanize/ageClock'
 
 vi.mock('../browser/webview/i18n', () => ({
   useT: () => (key: string) => key,
+  useLocale: () => 'en',
 }))
 
 afterEach(() => cleanup())
@@ -130,6 +132,58 @@ describe('message action line', () => {
     }
     expect(screen.queryByRole('dialog')).toBeNull()
     expect(button(container, 'action.fork').getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('the time label reads now, then minutes as the clock ticks', () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 5, 4, 12, 0, 50))
+      const messages: ThreadMessageLike[] = [
+        { id: 'u1', role: 'user', content: 'hello', createdAt: new Date(2026, 5, 4, 12, 0, 0) },
+      ]
+      const { container } = render(h(Harness, { index: 0, actions: {}, messages }))
+      const clock = () => container.querySelector('.aui-message-timestamp')!.textContent
+      expect(clock()).toBe('thread.messageAge.now')
+      act(() => { vi.advanceTimersByTime(AGE_TICK_MS) })
+      expect(clock()).toBe('settings.time.minuteAgo')
+      cleanup()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('hovering the time label shows the date and minute', async () => {
+    const messages: ThreadMessageLike[] = [
+      { id: 'u1', role: 'user', content: 'hello', createdAt: new Date(2026, 5, 4, 9, 47, 30) },
+    ]
+    const { container } = render(h(Harness, { index: 0, actions: {}, messages }))
+    fireEvent.focus(container.querySelector('.aui-message-timestamp')!)
+    const tip = (await screen.findByRole('tooltip')).textContent ?? ''
+    expect(tip).toContain('2026')
+    expect(tip).toContain('9:47')
+    expect(tip, 'no seconds').not.toContain('9:47:30')
+  })
+
+  it("fork's tooltip adds the description line", async () => {
+    const { container } = render(h(Harness, {
+      index: 0,
+      actions: { onForkFromMessage: vi.fn(), onRewindToMessage: vi.fn() },
+    }))
+    fireEvent.focus(button(container, 'action.fork'))
+    const tip = (await screen.findByRole('tooltip')).textContent ?? ''
+    expect(tip).toContain('action.fork')
+    expect(tip).toContain('action.forkDescription')
+  })
+
+  it("a blocked rewind's tooltip gives the reason instead of the label", async () => {
+    const { container } = render(h(Harness, {
+      index: 0,
+      running: true,
+      actions: { onRewindToMessage: vi.fn() },
+    }))
+    fireEvent.focus(button(container, 'action.rewind'))
+    const tip = (await screen.findByRole('tooltip')).textContent ?? ''
+    expect(tip).toBe('action.rewindBusy')
   })
 
   it("an assistant row's fork forks after the reply at the resolved cut", () => {

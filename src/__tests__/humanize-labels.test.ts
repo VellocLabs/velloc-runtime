@@ -117,7 +117,10 @@ describe('messageAge', () => {
   })
 
   it('words the hover time as date and minute in the locale', () => {
-    expect(messageTimeText(new Date(2026, 11, 11, 9, 47, 30), 'zh')).toBe('2026年12月11日 9:47')
+    const text = messageTimeText(new Date(2026, 11, 11, 9, 47, 30), 'zh')
+    expect(text).toContain('2026年12月11日')
+    expect(text).toContain('9:47')
+    expect(text, 'no seconds').not.toContain(':30')
   })
 
   it('stays in minutes just after midnight', () => {

@@ -31,6 +31,8 @@ export const RewindButton: FC<{
 }> = ({ onRewind, icon, label, description, confirmLabel, testId, blockedReason }) => {
   const t = useT();
   const [confirming, setConfirming] = useState(false);
+  // Becoming blocked closes an open question, so it never reopens on its own.
+  if (blockedReason !== undefined && confirming) setConfirming(false);
   return (
     <>
       <TooltipIconButton
@@ -46,7 +48,7 @@ export const RewindButton: FC<{
       >
         {icon ?? <HistoryIcon />}
       </TooltipIconButton>
-      <Dialog open={confirming && blockedReason === undefined} onOpenChange={setConfirming}>
+      <Dialog open={confirming} onOpenChange={setConfirming}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{label ?? t("action.rewind")}</DialogTitle>

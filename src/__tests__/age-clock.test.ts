@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AGE_TICK_MS, subscribeAgeClock } from '../utils/humanize/ageClock'
+import { AGE_TICK_MS, ageClockNow, subscribeAgeClock } from '../utils/humanize/ageClock'
 
 describe('subscribeAgeClock', () => {
   afterEach(() => {
@@ -25,5 +25,17 @@ describe('subscribeAgeClock', () => {
 
     stopSecond()
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('reads one time between ticks, and moves with each tick', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 5, 4, 12, 0, 0))
+    const stop = subscribeAgeClock(() => {})
+    const before = ageClockNow().getTime()
+    vi.setSystemTime(new Date(2026, 5, 4, 12, 0, 5))
+    expect(ageClockNow().getTime(), 'no tick yet').toBe(before)
+    vi.advanceTimersByTime(AGE_TICK_MS)
+    expect(ageClockNow().getTime()).toBe(Date.now())
+    stop()
   })
 })

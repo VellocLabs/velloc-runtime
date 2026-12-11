@@ -453,7 +453,7 @@ export const de: Messages = {
   'action.more': 'Mehr',
   'action.edit': 'Bearbeiten',
   'action.forkDescription': 'Startet ab hier eine neue Sitzung. Die aktuelle bleibt unverändert.',
-  'action.rewindBusy': 'Zurücksetzen ist nicht möglich, während {product} arbeitet',
+  'action.rewindBusy': 'Zurückspulen ist nicht möglich, während {product} arbeitet',
   'action.editBusy': 'Bearbeiten ist nicht möglich, während {product} arbeitet',
   'action.exportMarkdown': 'Als Markdown exportieren',
   'statusBar.collapseAll': 'Alle einklappen',

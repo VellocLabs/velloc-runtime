@@ -5,7 +5,7 @@ import { useActionBarCopy } from "@assistant-ui/core/react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { type FC, useSyncExternalStore } from "react";
 import { useLocale, useT } from "@/browser/webview/i18n";
-import { subscribeAgeClock } from "@/utils/humanize/ageClock";
+import { ageClockNow, subscribeAgeClock } from "@/utils/humanize/ageClock";
 import { messageAge, messageTimeText, type MessageAge } from "@/utils/humanize/messageAge";
 import { writeClipboard } from "@/utils/clipboard";
 
@@ -53,7 +53,7 @@ export const RowClock: FC = () => {
   const valid = date && !Number.isNaN(date.getTime()) ? date : undefined;
   // The snapshot is the label itself, so a tick re-renders only rows whose text changed.
   const label = useSyncExternalStore(subscribeAgeClock, () =>
-    valid ? ageText(messageAge(valid), t) : "",
+    valid ? ageText(messageAge(valid, ageClockNow()), t) : "",
   );
   if (!valid) return null;
   return (
@@ -87,7 +87,7 @@ export const MessageCopyButton: FC = () => {
   });
   if (disabled) return null;
   return (
-    <TooltipIconButton tooltip={t('action.copy')} onClick={() => copy()}>
+    <TooltipIconButton side="top" tooltip={t('action.copy')} onClick={() => copy()}>
       {isCopied ? <CheckIcon /> : <CopyIcon />}
     </TooltipIconButton>
   );

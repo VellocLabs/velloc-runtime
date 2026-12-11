@@ -23,6 +23,7 @@ import { TooltipProvider } from '../components/ui/tooltip'
 
 vi.mock('../browser/webview/i18n', () => ({
   useT: () => (key: string) => key,
+  useLocale: () => 'en',
 }))
 
 afterEach(() => cleanup())
