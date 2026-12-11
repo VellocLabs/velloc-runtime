@@ -287,16 +287,15 @@ export function initBuiltinWebUiBridgeHandlers(): void {
     const sessionMemoryDir = async (sessionId: string): Promise<string | null> => {
       const projectRoot = projectRootOf(sessionId)
       const env = memoryEnv()
-      // Without a project the engine's own layout is the bogus cwd fallback, which the
-      // settings list deliberately does not show; a pin or remote root still names a real dir.
-      const envRoot =
-        checkNotesDir(env.getEnv('VELLOC_MEMORY_PIN_DIR'), false) ??
-        checkNotesDir(env.getEnv('VELLOC_MEMORY_ROOT'), false)
+      const pinned = checkNotesDir(env.getEnv('VELLOC_MEMORY_PIN_DIR'), false)
+      const remote = checkNotesDir(env.getEnv('VELLOC_MEMORY_ROOT'), false)
       const configured = await memoryOverride(projectRoot)
-      if (!projectRoot && !envRoot && !configured) return null
+      // A project, a pinned dir and the configured autoMemoryDirectory each name a real dir on
+      // their own; only the remote root and the plain layout need the session's cwd.
+      if (!projectRoot && !pinned && !remote && !configured) return null
       const cwd = getActiveSessionManager()?.getSessionCwd(sessionId) ?? projectRoot
-      if (!cwd) return null
-      return resolveMemoryDir(cwd, env, ctx.fs, {
+      if (!cwd && !pinned && !configured) return null
+      return resolveMemoryDir(cwd ?? '', env, ctx.fs, {
         projectRoot,
         homeDir: settingsRoot,
         memorySettings: { autoMemoryDirectory: configured ?? undefined },

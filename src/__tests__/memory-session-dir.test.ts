@@ -123,8 +123,8 @@ describe('memory session dir', () => {
     expect(await sessionDir(makeFs())).toBeNull()
   })
 
-  it('follows a user autoMemoryDirectory for an unbound session', async () => {
-    mockHostEnv({}, { projectRoot: undefined, cwd: '/sandbox' })
+  it('follows a user autoMemoryDirectory for an unbound session without a cwd', async () => {
+    mockHostEnv({}, { projectRoot: undefined })
     const custom = '/home/u/custom-mem'
     const fs = makeFs({
       [`${HOME}/.velloc/settings.json`]: JSON.stringify({ version: 1, autoMemoryDirectory: custom }),
