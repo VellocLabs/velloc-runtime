@@ -14,7 +14,6 @@ import {
   shellSegments,
 } from '../permissions/shellSegments'
 import { shellRulesLabel, suggestShellRules } from '../permissions/shellRuleSuggestions'
-import { formatRuleText } from '../permissions/ruleText'
 import { permissionSuggestionsOf } from '../lifecycleHooks/permissionRequestHooks'
 
 const texts = (command: string, tool = 'Bash') => shellSegments(command, tool)?.map(s => s.text) ?? null
@@ -84,11 +83,10 @@ describe('shellSegments', () => {
 })
 
 describe('suggestShellRules', () => {
-  it('offers the exact line for git with an option before its subcommand', () => {
-    const line = 'git -C "D:/work/sub" diff -- a.txt'
-    expect(suggestShellRules('Bash', line)).toEqual([`Bash(${line})`])
-    expect(suggestShellRules('Bash', 'git -c core.pager=x log')).toEqual(['Bash(git -c core.pager=x log)'])
-    expect(suggestShellRules('PowerShell', 'git -C sub push')).toEqual(['PowerShell(git -C sub push)'])
+  it('offers no rule for git with an option before its subcommand', () => {
+    expect(suggestShellRules('Bash', 'git -C "D:/work/sub" diff -- a.txt')).toEqual([])
+    expect(suggestShellRules('Bash', 'git -c core.pager=x log')).toEqual([])
+    expect(suggestShellRules('PowerShell', 'git -C sub push')).toEqual([])
     expect(suggestShellRules('Bash', 'rm -rf build')).toEqual(['Bash(rm:*)'])
   })
 
@@ -111,17 +109,17 @@ describe('suggestShellRules', () => {
     expect(suggestShellRules('PowerShell', 'Get-ChildItem C:\\work')).toEqual(['PowerShell(Get-ChildItem:*)'])
   })
 
-  it('steps over harmless leading settings and keeps the rest exact', () => {
+  it('steps over harmless leading settings and offers no rule past another setting', () => {
     expect(suggestShellRules('Bash', 'NODE_ENV=production npm run build')).toEqual(['Bash(NODE_ENV=production npm run:*)'])
     expect(allowRuleBySegments('Bash', 'NODE_ENV=production npm run build && make', ['Bash(NODE_ENV=production npm run:*)', 'Bash(make:*)'], [])).toBe(
       'Bash(NODE_ENV=production npm run:*)',
     )
     for (const command of ['FOO=1 npm run build', 'TERM=/x/y npm test', 'npm  run build']) {
-      expect(suggestShellRules('Bash', command), command).toEqual([formatRuleText({ toolName: 'Bash', ruleContent: command })])
+      expect(suggestShellRules('Bash', command), command).toEqual([])
     }
   })
 
-  it('offers only the exact line when a command is named by path or runs another command', () => {
+  it('offers no rule when a command is named by path or runs another command', () => {
     const cases: Array<[string, string]> = [
       ['Bash', 'bash deploy.sh && git push'],
       ['Bash', './build.sh && git push'],
@@ -135,9 +133,9 @@ describe('suggestShellRules', () => {
       ['PowerShell', 'Invoke-Expression $s'],
     ]
     for (const [tool, command] of cases) {
-      expect(suggestShellRules(tool, command), command).toEqual([formatRuleText({ toolName: tool, ruleContent: command })])
+      expect(suggestShellRules(tool, command), command).toEqual([])
     }
-    expect(suggestShellRules('Bash', 'cd ./src && ls')).toEqual(['Bash(cd ./src && ls)'])
+    expect(suggestShellRules('Bash', 'cd ./src && ls')).toEqual([])
   })
 
   it('offers one rule per command that needs one, without repeats', () => {
@@ -147,7 +145,7 @@ describe('suggestShellRules', () => {
     ])
   })
 
-  it('offers at most five rules; a line needing more gets the exact line', () => {
+  it('offers at most five rules; a line needing more gets none', () => {
     const five = 'git add x && git commit -m m && git push && gh pr create && npm run build'
     expect(suggestShellRules('Bash', five)).toEqual([
       'Bash(git add:*)',
@@ -157,7 +155,7 @@ describe('suggestShellRules', () => {
       'Bash(npm run:*)',
     ])
     const six = `${five} && make dist`
-    expect(suggestShellRules('Bash', six)).toEqual([`Bash(${six})`])
+    expect(suggestShellRules('Bash', six)).toEqual([])
   })
 
   it('offers a prefix for a command whose quoted argument spans lines, and that rule allows it', () => {

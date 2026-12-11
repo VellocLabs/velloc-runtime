@@ -64,6 +64,7 @@ import { checkToolThroughMods } from './toolCheckThroughMods'
 import { toolCheckApproverOf } from '../../mods/toolCallEvent'
 import { raisesToolCall } from './toolCallThroughMods'
 import { runInputOf, toolOutcomeMessage } from './toolResultShaping'
+import { offerOnlySettlingRules } from '../../permissions/askRuleOffers'
 import type { AdmittedRun, DeferredMessageUpdate, StageStep } from './executeToolCall'
 import { hostFacts } from '../../browser/bridge/hostFacts'
 
@@ -400,7 +401,12 @@ export function fileAskMetadata(
   const isWrite = FILE_WRITE_TOOLS.has(toolName)
   const searches = !isWrite && toolName !== 'Read'
   const target = (isWrite ? extractFilePath(rawInput) : fileToolTarget(toolName, rawInput, callContext.options.cwd)) ?? ''
-  const { suggestedRule, suggestedRules } = suggestAllowRule(toolName, rawInput)
+  // An ask rule outranks every allow rule, and a read whose path cannot be told is asked before any (F-13).
+  const ruleOffer =
+    decision.verdictReason?.type === 'rule' || (!isWrite && target === '')
+      ? { allowRulesOffered: false as const }
+      : suggestAllowRule(toolName, rawInput)
+  const { suggestedRule, suggestedRules, allowRulesOffered } = ruleOffer
   // A read the default refuses is a read outside the working directories (F-13).
   const safetyReason =
     decision.verdictReason?.type === 'safetyCheck'
@@ -409,8 +415,9 @@ export function fileAskMetadata(
       ? 'outside-read'
     : undefined
   return {
-    suggestedRule,
+    ...(suggestedRule ? { suggestedRule } : {}),
     ...(suggestedRules ? { suggestedRules } : {}),
+    ...(allowRulesOffered === false ? { allowRulesOffered } : {}),
     summary: decision.message,
     reason: safetyReason,
     directory: folderToOffer(safetyReason, target, callContext, searches),
@@ -835,11 +842,13 @@ async function settlePermissionAsk(
       ? { kind: 'allow', updatedInput: decision.updatedInput ?? ask.requestedInput }
       : { kind: 'deny', message: decision.message }
   }
+  // "Always allow" offers a rule only where a kept rule would stop this ask (F-13).
+  const metadata = offerOnlySettlingRules(ask, ruleSet.managedRulesOnly === true)
   const resolution = await requestQueuedToolUseConfirm({
     tool,
     input: ask.requestedInput,
     message: ask.message,
-    metadata: ask.metadata,
+    metadata,
     callRef: run.block.toolCallId,
     modelReply: run.modelReply,
     callContext,
@@ -858,13 +867,13 @@ async function settlePermissionAsk(
         ...prev.pendingPermissions,
         [run.block.toolCallId]: {
           toolName: tool.name,
-          summary: ask.metadata?.summary,
-          suggestedRule: ask.metadata?.suggestedRule ?? tool.name,
-          ...(ask.metadata?.suggestedRules ? { suggestedRules: ask.metadata.suggestedRules } : {}),
-          reason: ask.metadata?.reason,
-          directory: ask.metadata?.directory,
-          ...(ask.metadata?.allowRulesOffered === false ? { allowRulesOffered: false as const } : {}),
-          suggestions: ask.metadata?.suggestions,
+          summary: metadata.summary,
+          suggestedRule: metadata.suggestedRule ?? tool.name,
+          ...(metadata.suggestedRules ? { suggestedRules: metadata.suggestedRules } : {}),
+          reason: metadata.reason,
+          directory: metadata.directory,
+          ...(metadata.allowRulesOffered === false ? { allowRulesOffered: false as const } : {}),
+          suggestions: metadata.suggestions,
         },
       },
     }))

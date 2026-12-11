@@ -549,6 +549,10 @@ describe('suggestAllowRule (what the ask-modal "Allow" persists)', () => {
       summary: 'node a.js && python b.py; echo $?',
     })
   })
+  it('suggests no rule when only the exact line would fit', () => {
+    expect(suggestAllowRule('Bash', { command: './build.sh && git push' })).toEqual({ summary: './build.sh && git push' })
+    expect(suggestAllowRule('Bash', { command: 'cd ./src && ls' })).toEqual({ summary: 'cd ./src && ls' })
+  })
   it('lets a prefix allow rule match only a line of one command; the rest go one command at a time', () => {
     const gate = (command: string, ruleLists: { allow: string[]; deny: string[]; ask: string[] }) =>
       evaluateRuleGate(writeTool('Bash'), { command }, { mode: 'plan', ruleLists }).behavior
