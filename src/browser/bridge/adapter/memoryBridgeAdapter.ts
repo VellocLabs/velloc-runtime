@@ -30,12 +30,21 @@ import {
   listImportableGlobalMemory,
 } from '../../../memory/import/globalMemoryImport'
 import {
+  SessionFilesPayloadError,
+  handleDeleteMemoryFile,
+  handleProjectInstructions,
+  handleSessionMemory,
+  handleWriteMemoryFile,
+  handleWriteProjectInstructions,
+  type SessionFilesContext,
+} from './memorySessionFiles'
+import {
   readUserLayer,
   updateMemorySettings,
   type MemorySettingsPatch,
 } from '../../../settings/settingsStore'
 
-export type MemoryAdapterContext = {
+export type MemoryAdapterContext = SessionFilesContext & {
   /** User home directory the settings file anchors to (same chain
    *  features/agent/profile use — one `settings.json`). */
   homeDir: string
@@ -495,6 +504,24 @@ export async function handleMemoryBridgeRequest(
           ctx,
         )
         break
+      case 'sessionMemory':
+        result = await handleSessionMemory(request.payload as MemoryBridgeActionMap['sessionMemory']['payload'], ctx)
+        break
+      case 'writeMemoryFile':
+        result = await handleWriteMemoryFile(request.payload as MemoryBridgeActionMap['writeMemoryFile']['payload'], ctx)
+        break
+      case 'deleteMemoryFile':
+        result = await handleDeleteMemoryFile(request.payload as MemoryBridgeActionMap['deleteMemoryFile']['payload'], ctx)
+        break
+      case 'projectInstructions':
+        result = await handleProjectInstructions(request.payload as MemoryBridgeActionMap['projectInstructions']['payload'], ctx)
+        break
+      case 'writeProjectInstructions':
+        result = await handleWriteProjectInstructions(
+          request.payload as MemoryBridgeActionMap['writeProjectInstructions']['payload'],
+          ctx,
+        )
+        break
       case 'listImportableProjects':
         result = await handleListImportableProjects(
           request.payload as MemoryBridgeActionMap['listImportableProjects']['payload'],
@@ -545,7 +572,7 @@ export async function handleMemoryBridgeRequest(
       ok: false,
       error: {
         code:
-          e instanceof MemoryPayloadError
+          e instanceof MemoryPayloadError || e instanceof SessionFilesPayloadError
             ? 'invalid_payload'
             : 'memory_handler_error',
         message: e instanceof Error ? e.message : String(e),

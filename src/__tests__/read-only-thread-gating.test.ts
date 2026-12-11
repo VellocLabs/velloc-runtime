@@ -36,6 +36,7 @@ const EXEMPT: ReadonlySet<string> = new Set([
   // turn and are safe on a dead session.
   'loadToolCallDetail',
   'loadTurnDiffDetail',
+  'loadContextPanel',
   'loadProviderMissingPrompt',
   'onOpenBackgroundTasks',
   'onOpenBackgroundTasksList',

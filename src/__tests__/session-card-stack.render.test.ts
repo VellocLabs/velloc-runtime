@@ -436,6 +436,8 @@ describe('SessionCardStack — Show menu and order', () => {
       node => node.getAttribute('data-testid'),
     )
     expect(items).toEqual([
+      'session-card-menu-environment',
+      'session-card-menu-context',
       'session-card-menu-outputs',
       'session-card-menu-changes',
       'session-card-menu-connectors',
@@ -452,10 +454,12 @@ describe('SessionCardStack — Show menu and order', () => {
     expect(cardIds()).toEqual(['session-card-changes', 'session-card-outputs', 'session-card-tasks'])
     fireEvent.keyDown(screen.getByTestId('session-card-outputs-grip'), { key: 'ArrowDown' })
     expect(cardIds()).toEqual(['session-card-changes', 'session-card-tasks', 'session-card-outputs'])
-    expect(loadSessionCardPrefs().order).toEqual(['changes', 'tasks', 'connectors', 'outputs'])
+    expect(loadSessionCardPrefs().order).toEqual(['environment', 'context', 'changes', 'tasks', 'connectors', 'outputs'])
     // The blob is written once per task; flush it to read the stored copy.
     flushLayoutStorage()
     expect(JSON.parse(localStorage.getItem(LAYOUT_STORAGE_KEY) ?? '{}').sessionCards.order).toEqual([
+      'environment',
+      'context',
       'changes',
       'tasks',
       'connectors',
@@ -484,7 +488,7 @@ describe('SessionCardStack — Show menu and order', () => {
     fireEvent.pointerMove(document.body, { pointerId: 1, clientY: 110 })
     fireEvent.pointerUp(document.body, { pointerId: 1, clientY: 110 })
     expect(cardIds()).toEqual(['session-card-changes', 'session-card-tasks', 'session-card-outputs'])
-    expect(loadSessionCardPrefs().order).toEqual(['changes', 'tasks', 'connectors', 'outputs'])
+    expect(loadSessionCardPrefs().order).toEqual(['environment', 'context', 'changes', 'tasks', 'connectors', 'outputs'])
     expect(screen.getByTestId('session-card-outputs').parentElement?.className ?? '').not.toContain('opacity-60')
   })
 })

@@ -1,0 +1,56 @@
+/**
+ * The rail's Context card model (F-9): the auto-compact threshold choices and
+ * how the window's categories map to the bar and the rows. Pure.
+ */
+import { MAX_AUTO_COMPACT_WINDOW, MIN_AUTO_COMPACT_WINDOW } from '../../../settings/modelSettings'
+import type { ContextPanelCategory, ContextPanelFigures } from '../../../engine/contextPanel'
+
+/** Fixed thresholds offered under "Auto", widest first. */
+const FIXED_THRESHOLDS = [1_000_000, 500_000, 400_000, 300_000, 200_000, 100_000] as const
+
+/** The fixed thresholds a model with `modelWindow` tokens can use. */
+export function contextThresholdOptions(modelWindow: number): number[] {
+  const widest = Math.min(modelWindow, MAX_AUTO_COMPACT_WINDOW)
+  return FIXED_THRESHOLDS.filter(value => value <= widest && value >= MIN_AUTO_COMPACT_WINDOW)
+}
+
+/** The bar's swatches: the four largest categories in colour, the rest grey. */
+export type ContextSwatch = 'c1' | 'c2' | 'c3' | 'c4' | 'other' | 'buffer' | 'free'
+
+export type ContextRowView = {
+  key: ContextPanelCategory | 'buffer' | 'free'
+  swatch: ContextSwatch
+  tokens: number
+  /** 0–100 of the window. */
+  percent: number
+}
+
+const RANKED: ContextSwatch[] = ['c1', 'c2', 'c3', 'c4']
+
+export function contextRowViews(figures: ContextPanelFigures): { used: ContextRowView[]; reserve: ContextRowView[] } {
+  const window = figures.windowTokens
+  const percentOf = (tokens: number) => (window > 0 ? (tokens / window) * 100 : 0)
+  const used = figures.rows.map((row, index) => ({
+    key: row.category,
+    swatch: RANKED[index] ?? 'other',
+    tokens: row.tokens,
+    percent: percentOf(row.tokens),
+  }))
+  const reserve: ContextRowView[] = []
+  if (figures.bufferTokens > 0) {
+    reserve.push({ key: 'buffer', swatch: 'buffer', tokens: figures.bufferTokens, percent: percentOf(figures.bufferTokens) })
+  }
+  reserve.push({ key: 'free', swatch: 'free', tokens: figures.freeTokens, percent: percentOf(figures.freeTokens) })
+  return { used, reserve }
+}
+
+/** One decimal, `<0.1%` kept from reading as zero. */
+export function formatPercent(percent: number): string {
+  if (percent > 0 && percent < 0.1) return '<0.1%'
+  return `${percent.toFixed(1)}%`
+}
+
+/** A token count in the locale's compact form (`22K`, `2.2万`). */
+export function formatTokens(tokens: number, locale: string): string {
+  return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(tokens)
+}

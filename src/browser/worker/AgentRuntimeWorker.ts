@@ -1,3 +1,4 @@
+import type { ContextPanelFigures } from '../../engine/contextPanel'
 import type { BrowserLlmSelection } from '../bridge/browserBridgeProtocol'
 import { haltRecordsHaltOnUser } from '../../utils/sessionNeedsAnswer'
 import type { HookNotification } from '../../lifecycleHooks/sessionLifecycleHooks'
@@ -894,6 +895,22 @@ export class AgentRuntimeWorker {
             ),
           },
         })
+        return
+      }
+
+      case 'worker.getContextPanel': {
+        const { requestId } = message.payload
+        let figures: ContextPanelFigures | null = null
+        await this.runWithRuntime(
+          async runtime => {
+            const engine = runtime.engine
+            const model = engine.getCurrentModel()
+            if (!model || model === 'inherit') return
+            figures = await engine.measureContextPanel(model).catch(() => null)
+          },
+          { onMissing: 'ignore' },
+        )
+        this.emit({ type: 'worker.contextPanel', payload: { requestId, figures } })
         return
       }
 

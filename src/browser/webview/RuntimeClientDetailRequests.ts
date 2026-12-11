@@ -1,3 +1,4 @@
+import type { ContextPanelFigures } from '../../engine/contextPanel'
 import type { AgentRuntimeWorkerInitPayload } from '../worker/workerProtocol'
 import type { BrowserToolCallDetailRecord } from '../../utils/toolCallDetails'
 import type { BundledSkillBodyResult } from '../../skillLibrary/builtinSkillBody'
@@ -39,6 +40,12 @@ export class RuntimeClientDetailRequests {
     string,
     Array<(result: BundledSkillBodyResult | null) => void>
   >()
+  /** Pending `worker.getContextPanel` requests, keyed by request id. */
+  private readonly contextPanelWaiters = new Map<
+    string,
+    (figures: ContextPanelFigures | null) => void
+  >()
+  private contextPanelSeq = 0
   /** Per-turn hunks, cached after first fetch; cleared on each history push. */
   private readonly turnDiffDetailCache = new Map<
     number,
@@ -166,6 +173,26 @@ export class RuntimeClientDetailRequests {
     }
   }
 
+  /** The rail's Context card figures: `worker.getContextPanel` → `worker.contextPanel`, uncached. */
+  async loadContextPanel(): Promise<ContextPanelFigures | null> {
+    await this.host.startOnce()
+    const requestId = `context-${++this.contextPanelSeq}`
+    const promise = new Promise<ContextPanelFigures | null>(resolve => {
+      this.contextPanelWaiters.set(requestId, resolve)
+    })
+    await this.host.transport?.postMessage({
+      type: 'worker.getContextPanel',
+      payload: { requestId },
+    })
+    return promise
+  }
+
+  resolveContextPanelWaiter(requestId: string, figures: ContextPanelFigures | null): void {
+    const waiter = this.contextPanelWaiters.get(requestId)
+    this.contextPanelWaiters.delete(requestId)
+    waiter?.(figures)
+  }
+
   private async legacyRequestToolCallDetail(
     toolCallId: string,
   ): Promise<BrowserToolCallDetailRecord | null> {
@@ -210,6 +237,10 @@ export class RuntimeClientDetailRequests {
       for (const waiter of waiters) {
         waiter(null)
       }
+    }
+    for (const [requestId, waiter] of this.contextPanelWaiters) {
+      this.contextPanelWaiters.delete(requestId)
+      waiter(null)
     }
   }
 }

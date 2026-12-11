@@ -257,7 +257,7 @@ describe('session surface over the hub', () => {
     expect(rig.registry.advertise({ mode: 'observe', sessions: 'all' }).find(c => c.cap === 'task')?.acts).toEqual(['transcript', 'recoverBackground', 'turnDiff'])
     expect(caps.find(c => c.cap === 'diag')?.acts).toEqual(['traceFlush'])
     expect(rig.registry.advertise({ mode: 'observe', sessions: 'all' }).find(c => c.cap === 'session')?.acts).toEqual([
-      'getMessages', 'getMessagesSince', 'getState', 'getToolCallDetail', 'getTurnDiffDetail', 'getTurnDiffHistory', 'getSkillBody', 'list', 'getToolDetail', 'transcript',
+      'getMessages', 'getMessagesSince', 'getState', 'getToolCallDetail', 'getTurnDiffDetail', 'getTurnDiffHistory', 'getSkillBody', 'getContextPanel', 'list', 'getToolDetail', 'transcript',
     ])
     // No per-client detach: the shared virtual port leaves a session with its last topic subscriber.
     expect(caps.find(c => c.cap === 'session')?.acts).not.toContain('detach')

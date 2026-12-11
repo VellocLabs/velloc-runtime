@@ -283,6 +283,7 @@ export const WORKER_ACTION_SCOPES = {
   getTurnDiffDetail: 'observe',
   getTurnDiffHistory: 'observe',
   getSkillBody: 'observe',
+  getContextPanel: 'observe',
 } as const satisfies Record<Exclude<WorkerAct, 'init' | 'bridgeResponse' | 'bridgeEvent' | 'hostTransportChanged'>, ScopeMode>
 
 /** Manager-level session actions that are not `worker.*` messages. */

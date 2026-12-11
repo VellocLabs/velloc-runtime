@@ -1,3 +1,4 @@
+import type { ContextPanelFigures } from '../../engine/contextPanel'
 import type { MessageKey } from '../webview/i18n/messages/en'
 import type { ContentBlockParam, StreamRecord } from '../../runtime/RuntimeTypes'
 import type {
@@ -755,6 +756,12 @@ export type AgentWorkerInboundMessage =
       }
     }
   | {
+      // The session rail's Context card (F-9): the live window by category.
+      // Replies with worker.contextPanel carrying the same requestId.
+      type: 'worker.getContextPanel'
+      payload: { requestId: string }
+    }
+  | {
       type: 'worker.bridgeResponse'
       payload: BrowserBridgeResponse
     }
@@ -879,6 +886,12 @@ export type AgentWorkerOutboundMessage =
         name: string
         result: BundledSkillBodyResult
       }
+    }
+  | {
+      // Reply to worker.getContextPanel; `figures` is null when the session
+      // has no runtime or model to measure.
+      type: 'worker.contextPanel'
+      payload: { requestId: string; figures: ContextPanelFigures | null }
     }
   | {
       // Fired once, proactively, the moment a sidecar lands on disk.

@@ -1123,7 +1123,7 @@ describe('legacy WebUI capabilities on the new hub', () => {
     expect(manager.find(a => a.cap === 'sessionImport')?.acts).toHaveLength(4)
     expect(manager.find(a => a.cap === 'skills')?.acts).toEqual(['listInstalled', 'rescan', 'listImportable', 'importLocal'])
     const full = registry.advertise({ mode: 'full', sessions: 'all' })
-    expect(full.find(a => a.cap === 'memory')?.acts).toHaveLength(11)
+    expect(full.find(a => a.cap === 'memory')?.acts).toHaveLength(16)
 
     await client.hello()
     const res = await client.request(routeKey({ cap: 'features', act: 'setEnabled' }), { id: 'x', enabled: true }, 'legacy-1')

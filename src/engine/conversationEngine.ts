@@ -20,6 +20,7 @@ import { cancelledHaltRows } from './turnRows'
 import { createGeneratedUuid } from '../messages/messageFactories'
 import { TERMINAL_ABORTED } from '../runtime/VercelModelConstants'
 import { movedCwdForSession } from '../toolkit/builtin/glic/bashCwdInterceptor'
+import { measureContextPanel, type ContextPanelFigures } from './contextPanel'
 
 export type { ConversationEngineConfig, ModelSelection, SubmitTurnOptions } from './engineConfig'
 
@@ -327,6 +328,11 @@ export class ConversationEngine {
 
   get modPrompt(): ExtensionHosts['prompt'] {
     return this.hosts.prompt
+  }
+
+  /** The session rail's Context card figures for `model` (F-9). */
+  measureContextPanel(model: string): Promise<ContextPanelFigures> {
+    return measureContextPanel(this.ledger, model)
   }
 
   /** Told when an extension changed the conversation outside the stream. */

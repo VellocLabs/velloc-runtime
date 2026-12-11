@@ -1,3 +1,4 @@
+import type { ContextPanelFigures } from '../../engine/contextPanel'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { AppendMessage } from '@assistant-ui/react'
 import type { BrowserBridgeTransport } from '../bridge/browserBridgeProtocol'
@@ -339,6 +340,8 @@ export type MultiSessionClientsResult = {
   loadBundledSkillBody: (
     name: string,
   ) => Promise<BundledSkillBodyResult | null>
+  /** The NAMED session's Context card figures; null without a client. */
+  loadContextPanelForSession: (sessionId: string) => Promise<ContextPanelFigures | null>
   /** Read a file's full UTF-8 contents from the host fs bridge (right-panel
    *  Files view). Resolves null when no active client; rejects on bridge error. */
   readFileText: (path: string) => Promise<string | null>
@@ -816,6 +819,11 @@ export function useMultiSessionClients(
     [],
   )
 
+  const loadContextPanelForSession = useCallback(
+    async (sessionId: string) => (await clientsRef.current.get(sessionId)?.loadContextPanel()) ?? null,
+    [],
+  )
+
   // Read a file from the host fs bridge via the ACTIVE session's client (any
   // client can read any absolute path — fs is host-global). Rejections
   // propagate so the FilePanel can render its own error state.
@@ -1125,6 +1133,7 @@ export function useMultiSessionClients(
     loadTurnDiffDetail,
     requestTurnDiffHistory,
     loadBundledSkillBody,
+    loadContextPanelForSession,
     readFileText,
     openFileInWindow,
     listDir,

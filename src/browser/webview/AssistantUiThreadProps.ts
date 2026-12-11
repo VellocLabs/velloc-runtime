@@ -1,3 +1,4 @@
+import type { ContextPanelFigures } from '../../engine/contextPanel'
 import type { AppendMessage } from '@assistant-ui/react'
 import type { RuntimeConnection } from '../runtimeClient/RuntimeConnection'
 import type {
@@ -23,6 +24,9 @@ import type { RuleEdit } from '@/permissions/ruleUpdates'
 import type { BrowserToolCallDetailRecord } from '../../utils/toolCallDetails'
 import type { TurnFileChange } from '../../utils/turnDiffs'
 import type { SessionListItem } from './Sidebar'
+
+/** In-app settings pages a thread may open directly (no host-bridge equivalent). */
+export type InAppSettingsSection = 'remoteAccess' | 'memory' | 'instructions' | 'general'
 
 export type AssistantUiThreadProps = {
   state: BrowserRuntimeClientState
@@ -211,7 +215,7 @@ export type AssistantUiThreadProps = {
   onRenameThread?: (sessionId: string, title: string) => void
   onNewThread?: () => void
   onLaunchThread?: (templateType?: string) => void
-  openSettings?: (section?: NexusSettingsSection) => Promise<void>
+  openSettings?: (section?: NexusSettingsSection | InAppSettingsSection) => Promise<void>
   /** Open Settings → Plugins & Mods at one plugin's row — the icon on a
    *  mod's rows above the prompt (F-25). */
   onOpenPluginSettings?: (plugin: string) => void
@@ -245,6 +249,8 @@ export type AssistantUiThreadProps = {
   /** Save (tokens) or clear (`'auto'`) the NAMED session's active model's
    *  auto-compact window — the context popover's drag handle. */
   onSetAutoCompactWindow?: (sessionId: string, value: number | 'auto') => void
+  /** The NAMED session's rail Context card figures (F-9); null when unavailable. */
+  loadContextPanel?: (sessionId: string) => Promise<ContextPanelFigures | null>
   /**
    * Re-bind a code session to an already-known recent project folder (picked
    * from the composer chip's dropdown). Bound to a sessionId by

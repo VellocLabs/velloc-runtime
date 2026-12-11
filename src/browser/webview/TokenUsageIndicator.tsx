@@ -103,6 +103,11 @@ export type TokenUsageContextValue = {
 
 const TokenUsageContext = createContext<TokenUsageContextValue | null>(null)
 
+/** The thread's token-usage inputs; null outside a provider. */
+export function useTokenUsageContext(): TokenUsageContextValue | null {
+  return useContext(TokenUsageContext)
+}
+
 export function TokenUsageProvider({
   value,
   children,
