@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compactCount } from '../utils/humanize/compactCount'
 import { durationLabel } from '../utils/humanize/durationLabel'
-import { timeAgoLabel } from '../utils/humanize/timeAgoLabel'
+import { isJustNow, timeAgoLabel } from '../utils/humanize/timeAgoLabel'
 
 // Short human labels shown in the transcript, status bar, Background Tasks
 // drawer and debug dumps: token counts ("159.2k"), elapsed spans ("1m 11s")
@@ -122,6 +122,14 @@ describe('timeAgoLabel', () => {
     expect(timeAgoLabel(now, now)).toBe('0s ago')
     expect(timeAgoLabel(ago(999), now)).toBe('0s ago')
     expect(timeAgoLabel(ahead(999), now)).toBe('0s ago')
+  })
+
+  it('isJustNow is true only inside one second either way', () => {
+    expect(isJustNow(now, now)).toBe(true)
+    expect(isJustNow(ago(999), now)).toBe(true)
+    expect(isJustNow(ahead(999), now)).toBe(true)
+    expect(isJustNow(ago(1 * S), now)).toBe(false)
+    expect(isJustNow(ahead(2 * S), now)).toBe(false)
   })
 
   it('labels future timestamps (clock skew) as "in N<unit>"', () => {

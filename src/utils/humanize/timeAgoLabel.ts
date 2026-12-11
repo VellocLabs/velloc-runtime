@@ -5,6 +5,8 @@
  * One unit only — the largest whole unit that fits, counted down (8 days is
  * "1w", never "1w 1d"). Months are 30 days and years 365. Under a second in
  * either direction reads "0s ago". The unit letters are not localized.
+ * Views that show a message age check `isJustNow` first and show their
+ * localized "just now" text instead.
  */
 const STEPS: ReadonlyArray<readonly [suffix: string, seconds: number]> = [
   ['s', 1],
@@ -15,6 +17,11 @@ const STEPS: ReadonlyArray<readonly [suffix: string, seconds: number]> = [
   ['mo', 30 * 86_400],
   ['y', 365 * 86_400],
 ]
+
+/** True when `at` is less than one second from `now` in either direction. */
+export function isJustNow(at: Date, now: Date = new Date()): boolean {
+  return Math.abs(at.getTime() - now.getTime()) < 1_000
+}
 
 export function timeAgoLabel(at: Date, now: Date = new Date()): string {
   const offset = Math.trunc((at.getTime() - now.getTime()) / 1000)

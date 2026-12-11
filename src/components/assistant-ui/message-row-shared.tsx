@@ -4,7 +4,7 @@ import { useActionBarCopy } from "@assistant-ui/core/react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { type FC } from "react";
 import { useT } from "@/browser/webview/i18n";
-import { timeAgoLabel } from "@/utils/humanize/timeAgoLabel";
+import { isJustNow, timeAgoLabel } from "@/utils/humanize/timeAgoLabel";
 import { writeClipboard } from "@/utils/clipboard";
 
 // Boot instrumentation — capture the first message component to mount.
@@ -27,6 +27,7 @@ export function recordFirstMessageMounted(role: "user" | "assistant"): void {
 // bar. Reads the message's `createdAt` (set by the assistant-ui adapter from
 // the transcript timestamp); the absolute time is in the `title` tooltip.
 export const RowClock: FC = () => {
+  const t = useT();
   const createdAt = useAssistantState((s) => s.message.createdAt);
   if (!createdAt) return null;
   const date = createdAt instanceof Date ? createdAt : new Date(createdAt);
@@ -36,7 +37,7 @@ export const RowClock: FC = () => {
       className="aui-message-timestamp self-center whitespace-nowrap px-1 text-xs text-muted-foreground/60"
       title={date.toLocaleString()}
     >
-      {timeAgoLabel(date)}
+      {isJustNow(date) ? t("settings.time.justNow") : timeAgoLabel(date)}
     </span>
   );
 };
