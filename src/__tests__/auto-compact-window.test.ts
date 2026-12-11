@@ -293,10 +293,10 @@ describe('/autocompact', () => {
     expect(out).toContain('/autocompact auto')
   })
 
-  it('reports auto at the model window when nothing is set', async () => {
+  it('reports auto at the 400K default when nothing is set', async () => {
     const { fs } = memoryFs()
     const out = await slash('/autocompact', contextFor(fs))
-    expect(out).toContain(`Auto-compact window for ${ONE_M}: auto (compacts at about 967k tokens).`)
+    expect(out).toContain(`Auto-compact window for ${ONE_M}: auto (compacts at about 400k tokens).`)
   })
 
   it('rejects an out-of-range size without writing', async () => {
