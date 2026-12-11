@@ -444,7 +444,11 @@ function checkedRange(query: RequestLogQuery): void {
   if (query.router !== undefined && !(SEND_BY as readonly string[]).includes(query.by)) {
     throw new RequestLogQueryError(`a ${query.by} answer is not narrowed by router`)
   }
-  rankingOf(query.by, query)
+  try {
+    rankingOf(query.by, query)
+  } catch (error) {
+    throw new RequestLogQueryError(error instanceof Error ? error.message : String(error))
+  }
   const offset = query.tzOffsetMinutes ?? 0
   if (!Number.isInteger(offset) || Math.abs(offset) > 24 * 60) {
     throw new RequestLogQueryError('the time-zone offset is not a whole number of minutes within a day')

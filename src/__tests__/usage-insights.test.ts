@@ -477,11 +477,15 @@ describe('usage log rankings', () => {
       [{ by: 'file_read', offset: 9_600, limit: 500 }, /offset \+ limit must be at most 10000/],
       [{ by: 'file_edit', reads: 1 }, /reads applies to by file_read only/],
       [{ by: 'hour', limit: 10 }, /apply to by file_read, file_edit, file_type only/],
+      [{ by: 'file_read', offset: 9_960 }, /offset \+ limit must be at most 10000 \(limit counts as 50 when absent\)/],
     ]
     for (const [fields, message] of bad) {
       expect(() => readUsageQuery({ ...range, ...fields }, { all: true })).toThrow(message)
       await expect(store.query({ ...range, ...fields } as never)).rejects.toThrow(message)
+      await expect(store.query({ ...range, ...fields } as never)).rejects.toBeInstanceOf(RequestLogQueryError)
     }
+    expect(() => readUsageQuery({ ...range, by: 'constructor', limit: 5 }, { all: true })).toThrow(/by must be one of/)
+    await expect(store.query({ ...range, by: 'constructor', limit: 5 } as never)).rejects.toThrow(/apply to by file_read, file_edit, file_type only/)
     expect(readUsageQuery({ ...range, by: 'file_read', order: 'readLines', limit: 500, offset: 9_500, reads: 0 }, { all: true })).toEqual({
       ...range,
       by: 'file_read',

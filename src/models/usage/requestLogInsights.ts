@@ -327,7 +327,7 @@ export type Ranking = { order: RankingOrder; limit: number; offset: number; read
  */
 export function rankingOf(by: string, options: { order?: unknown; limit?: unknown; offset?: unknown; reads?: unknown }): Ranking | null {
   const { order, limit, offset, reads } = options
-  if (!(by in RANKING_ORDERS)) {
+  if (!Object.hasOwn(RANKING_ORDERS, by)) {
     if (order !== undefined || limit !== undefined || offset !== undefined || reads !== undefined) {
       throw new TypeError(`$.usage.query: order, limit, offset and reads apply to by ${Object.keys(RANKING_ORDERS).join(', ')} only`)
     }
@@ -343,7 +343,8 @@ export function rankingOf(by: string, options: { order?: unknown; limit?: unknow
   if (offset !== undefined && !isWhole(offset)) throw new TypeError('$.usage.query: offset must be a whole number, 0 or more')
   const page = { limit: (limit as number | undefined) ?? FILE_ROWS_MAX, offset: (offset as number | undefined) ?? 0 }
   if (page.offset + page.limit > RANKING_DEPTH_MAX) {
-    throw new TypeError(`$.usage.query: offset + limit must be at most ${RANKING_DEPTH_MAX}`)
+    const counted = limit === undefined ? ` (limit counts as ${FILE_ROWS_MAX} when absent)` : ''
+    throw new TypeError(`$.usage.query: offset + limit must be at most ${RANKING_DEPTH_MAX}${counted}`)
   }
   if (reads !== undefined) {
     if (by !== 'file_read') throw new TypeError('$.usage.query: reads applies to by file_read only')
