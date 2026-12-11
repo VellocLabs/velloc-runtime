@@ -79,6 +79,11 @@ const MESSAGES: ThreadMessageLike[] = [
       { type: 'text', text: 'compare these' } as never,
     ],
   },
+  {
+    id: 'u-image-only',
+    role: 'user',
+    content: [{ type: 'image', image: 'data:image/png;base64,AA==' } as never],
+  },
 ]
 
 const Harness: FC<{ index: number }> = ({ index }) => {
@@ -212,6 +217,19 @@ describe('user message rows declare their transcript line', () => {
     const tiles = container.querySelectorAll<HTMLElement>('[data-testid="user-message-image-tile"]')
     for (const tile of tiles) expect(tile.className).toContain('240px')
     expect(bubble(container)!.querySelector('img')).toBeNull()
+  })
+
+  it('draws an image-only message as the tile alone, with an empty bubble', () => {
+    const { container } = render(h(Harness, { index: 5 }))
+    expect(container.querySelectorAll('[data-testid="user-message-image-tile"]')).toHaveLength(1)
+    const el = bubble(container)!
+    expect(el.childElementCount).toBe(0)
+    expect(el.textContent).toBe('')
+  })
+
+  it('draws no image row for a text-only message', () => {
+    const { container } = render(h(Harness, { index: 0 }))
+    expect(container.querySelector('[data-testid="user-message-images"]')).toBeNull()
   })
 })
 

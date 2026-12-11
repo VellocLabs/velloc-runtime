@@ -63,11 +63,14 @@ const LazyUserImagePart: FC = () => {
 };
 // The bubble holds only text; images draw in their own row.
 const USER_PART_COMPONENTS = { Image: () => null } as const;
-const USER_NON_TEXT_PART_COMPONENTS = { Text: () => null, Image: LazyUserImagePart } as const;
-
-function userMessageHasNonTextParts(content: unknown): boolean {
-  return Array.isArray(content) && content.some((part) => (part as { type?: unknown } | null)?.type !== "text");
-}
+// The image row draws the image parts and nothing else.
+const USER_IMAGE_ROW_COMPONENTS = {
+  Text: () => null,
+  Reasoning: () => null,
+  Source: () => null,
+  File: () => null,
+  Image: LazyUserImagePart,
+} as const;
 
 function userMessageImageCount(content: unknown): number {
   return Array.isArray(content)
@@ -162,7 +165,6 @@ export const UserMessage: FC = () => {
   // while some loaded hook selects the site.
   const [expanded, setExpanded] = useState(false);
   const plainText = useAssistantState((s) => userMessagePlainText(s.message.content));
-  const hasNonTextParts = useAssistantState((s) => userMessageHasNonTextParts(s.message.content));
   const imageCount = useAssistantState((s) => userMessageImageCount(s.message.content));
   const promptPlugin = useAssistantState((s) => {
     const stamp = (s.message.metadata as { custom?: { pluginPrompt?: { plugin?: unknown; asUser?: unknown } } } | undefined)
@@ -197,7 +199,23 @@ export const UserMessage: FC = () => {
       )}
     </PartLineProvider>
   );
-  const userBubble = (rewrite?: { text: string }) =>
+  // The images draw in their own row above the bubble, inside the draw engine,
+  // so a mod that draws the row itself replaces them too.
+  const userImageRow =
+    imageCount > 0 ? (
+      <UserImageCountContext.Provider value={imageCount}>
+        <div
+          data-testid="user-message-images"
+          className={cn(
+            "aui-user-message-images mb-1 flex w-full max-w-full min-w-0 flex-wrap justify-end gap-2",
+            injectPending && "opacity-70",
+          )}
+        >
+          <MessagePrimitive.Parts components={USER_IMAGE_ROW_COMPONENTS} />
+        </div>
+      </UserImageCountContext.Provider>
+    ) : null;
+  const userTextBubble = (rewrite?: { text: string }) =>
     injectPending ? (
       // Pending (not yet handed to the model): the bubble itself says so —
       // dashed outline, dimmed — and the explanation is a hover tooltip,
@@ -222,6 +240,12 @@ export const UserMessage: FC = () => {
         {userBubbleBody(rewrite)}
       </div>
     );
+  const userBubble = (rewrite?: { text: string }) => (
+    <>
+      {userImageRow}
+      {userTextBubble(rewrite)}
+    </>
+  );
 
   return (
     <MessagePrimitive.Root
@@ -236,16 +260,6 @@ export const UserMessage: FC = () => {
       >
         <ChapterMarkBadge messageId={messageId} className="absolute -left-5 top-2.5" />
         <UserMessageAttachments />
-        {hasNonTextParts ? (
-          <UserImageCountContext.Provider value={imageCount}>
-            <div
-              data-testid="user-message-images"
-              className="aui-user-message-images mb-1 flex w-full max-w-full min-w-0 flex-wrap justify-end gap-2"
-            >
-              <MessagePrimitive.Parts components={USER_NON_TEXT_PART_COMPONENTS} />
-            </div>
-          </UserImageCountContext.Provider>
-        ) : null}
         {/* The bubble declares the line so the reveal lands ON it: a short
             message flashes as one box, with the arrow at its left edge. The
             long-message renderer stamps its visible text too, one level
