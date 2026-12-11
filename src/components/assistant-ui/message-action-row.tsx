@@ -45,7 +45,12 @@ export const ForkFromPromptAction: FC = () => {
   const messageId = useAssistantState((s) => s.message.id);
   if (!onForkFromMessage || !messageId) return null;
   return (
-    <TooltipIconButton tooltip={t("action.fork")} onClick={() => onForkFromMessage(messageId)}>
+    <TooltipIconButton
+      side="top"
+      tooltip={t("action.fork")}
+      description={t("action.forkDescription")}
+      onClick={() => onForkFromMessage(messageId)}
+    >
       <GitBranchIcon />
     </TooltipIconButton>
   );
@@ -65,7 +70,9 @@ export const ForkAfterReplyAction: FC = () => {
   const cut = resolveForkAfterResponse(messageId);
   return (
     <TooltipIconButton
+      side="top"
       tooltip={cut === null ? t("messageMenu.forkNotSaved") : t("action.fork")}
+      description={cut === null ? undefined : t("action.forkDescription")}
       aria-disabled={cut === null || undefined}
       data-testid="message-fork-after"
       className="aria-disabled:opacity-50"
@@ -84,9 +91,16 @@ export const ForkAfterReplyAction: FC = () => {
 /** Rewind to this prompt, after a confirmation. */
 export const RewindToPromptAction: FC = () => {
   const { onRewindToMessage } = useMessageActionsContext();
+  const t = useT();
   const messageId = useAssistantState((s) => s.message.id);
+  const running = useAssistantState((s) => s.thread.isRunning);
   if (!onRewindToMessage || !messageId) return null;
-  return <RewindButton onRewind={() => onRewindToMessage(messageId)} />;
+  return (
+    <RewindButton
+      blockedReason={running ? t("action.rewindBusy") : undefined}
+      onRewind={() => onRewindToMessage(messageId)}
+    />
+  );
 };
 
 /**
@@ -99,6 +113,7 @@ export const EditPromptAction: FC = () => {
   const messageId = useAssistantState((s) => s.message.id);
   // Only text moves to the composer; a prompt without any would just be rewound.
   const hasText = useAssistantState((s) => userMessagePlainText(s.message.content).trim() !== "");
+  const running = useAssistantState((s) => s.thread.isRunning);
   if (!onEditFromMessage || !messageId || !hasText) return null;
   return (
     <RewindButton
@@ -107,6 +122,7 @@ export const EditPromptAction: FC = () => {
       description={t("action.editConfirm")}
       confirmLabel={t("action.edit")}
       testId="confirm-edit"
+      blockedReason={running ? t("action.editBusy") : undefined}
       onRewind={() => onEditFromMessage(messageId)}
     />
   );

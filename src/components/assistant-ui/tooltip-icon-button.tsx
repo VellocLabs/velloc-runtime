@@ -11,13 +11,17 @@ import { cn } from "@/lib/utils";
 
 export type TooltipIconButtonProps = ComponentPropsWithRef<typeof Button> & {
   tooltip: string;
+  /** A second line under the label in the bubble. */
+  description?: string;
+  /** Shown in the bubble instead of the label, which stays the accessible name. */
+  reason?: string;
   side?: "top" | "bottom" | "left" | "right";
 };
 
 export const TooltipIconButton = forwardRef<
   HTMLButtonElement,
   TooltipIconButtonProps
->(({ children, tooltip, side = "bottom", className, ...rest }, ref) => {
+>(({ children, tooltip, description, reason, side = "bottom", className, ...rest }, ref) => {
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -32,7 +36,10 @@ export const TooltipIconButton = forwardRef<
           <span className="aui-sr-only sr-only">{tooltip}</span>
         </Button>
       </TooltipTrigger>
-      <TooltipContent side={side}>{tooltip}</TooltipContent>
+      <TooltipContent side={side} className={description ? "max-w-72 text-left" : undefined}>
+        {reason ?? tooltip}
+        {description && !reason && <span className="block opacity-70">{description}</span>}
+      </TooltipContent>
     </Tooltip>
   );
 });

@@ -116,6 +116,22 @@ describe('message action line', () => {
     expect(line(container).lastElementChild?.className).toContain('aui-message-timestamp')
   })
 
+  it('while the thread runs, rewind and edit are dimmed and do not ask', () => {
+    const onRewindToMessage = vi.fn()
+    const { container } = render(h(Harness, {
+      index: 0,
+      running: true,
+      actions: { onForkFromMessage: vi.fn(), onRewindToMessage, onEditFromMessage: vi.fn() },
+    }))
+    for (const name of ['action.rewind', 'action.edit']) {
+      const blocked = button(container, name)
+      expect(blocked.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(blocked)
+    }
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(button(container, 'action.fork').getAttribute('aria-disabled')).toBeNull()
+  })
+
   it("an assistant row's fork forks after the reply at the resolved cut", () => {
     const onForkAfterResponse = vi.fn()
     const { container } = render(h(Harness, {
