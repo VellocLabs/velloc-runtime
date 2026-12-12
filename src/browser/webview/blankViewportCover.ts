@@ -51,8 +51,8 @@ export function rowsInView(
 /**
  * What the cover does next. Blank means a spacer is in view and no row is. Then the cover shows the
  * mounted rows of `range`, stacked from the top until the viewport is full; with none mounted, it keeps
- * what it shows, or, showing nothing, the rows of `lastSeen` where they were. With a row in view the
- * cover goes.
+ * what it shows, or, showing nothing, the rows of `lastSeen` where they were, or with none seen yet any
+ * mounted rows, stacked. With a row in view the cover goes.
  */
 export function planBlankCover(params: {
   /** Every mounted row. */
@@ -74,13 +74,10 @@ export function planBlankCover(params: {
     spacers.some(spacer => intersects(spacer.top, spacer.bottom, viewportHeight))
   if (!blank) return shown === null ? { action: 'none' } : { action: 'hide' }
 
-  const windowRows = rows
-    .filter(row => row.index >= range.start && row.index < range.end && row.bottom > row.top)
-    .sort((a, b) => a.index - b.index)
-  if (windowRows.length > 0) {
+  const stack = (stacked: readonly CoverRowBox[]): CoverDecision => {
     const placed: CoverPlacement[] = []
     let top = 0
-    for (const row of windowRows) {
+    for (const row of stacked) {
       if (top >= viewportHeight) break
       placed.push({ index: row.index, top })
       top += row.bottom - row.top
@@ -89,8 +86,12 @@ export function planBlankCover(params: {
     if (key === shown) return { action: 'none' }
     return { action: 'show', plan: { key, source: 'window', rows: placed } }
   }
+  const mounted = rows.filter(row => row.bottom > row.top).sort((a, b) => a.index - b.index)
+  const windowRows = mounted.filter(row => row.index >= range.start && row.index < range.end)
+  if (windowRows.length > 0) return stack(windowRows)
 
-  if (shown !== null || lastSeen.length === 0) return { action: 'none' }
+  if (shown !== null) return { action: 'none' }
+  if (lastSeen.length === 0) return mounted.length > 0 ? stack(mounted) : { action: 'none' }
   return {
     action: 'show',
     plan: {

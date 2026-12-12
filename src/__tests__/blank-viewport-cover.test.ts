@@ -94,6 +94,29 @@ describe('planBlankCover', () => {
     })
   })
 
+  it('stacks any mounted rows when the window has none and no row was seen yet', () => {
+    expect(
+      planBlankCover({
+        rows: [box(99, 40000), box(98, 39800)],
+        spacers: spacerInView,
+        viewportHeight: HEIGHT,
+        range: { start: 50, end: 60 },
+        shown: null,
+        lastSeen: [],
+      }),
+    ).toEqual({
+      action: 'show',
+      plan: {
+        key: 'window:98,99',
+        source: 'window',
+        rows: [
+          { index: 98, top: 0 },
+          { index: 99, top: 200 },
+        ],
+      },
+    })
+  })
+
   it('keeps a cover it shows while the window has no mounted row', () => {
     expect(
       planBlankCover({
