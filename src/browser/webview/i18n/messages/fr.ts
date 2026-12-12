@@ -1693,7 +1693,6 @@ export const fr: Messages = {
   'sessionRail.context.systemPrompt': 'Prompt système',
   'sessionRail.context.skills': 'Skills',
   'sessionRail.context.mcpInstructions': 'Instructions des serveurs MCP',
-  'sessionRail.context.buffer': 'Tampon de compactage auto',
   'sessionRail.context.free': 'Espace libre',
   'sessionRail.context.mcpToolsHint': 'Définitions des outils proposés par vos serveurs MCP connectés.',
   'sessionRail.context.memoryFilesHint': 'Fichiers d’instructions et mémoire enregistrée envoyés avec chaque requête.',

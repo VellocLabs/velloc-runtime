@@ -1670,7 +1670,6 @@ export const zh: Messages = {
   'sessionRail.context.systemPrompt': '系统提示词',
   'sessionRail.context.skills': '技能',
   'sessionRail.context.mcpInstructions': 'MCP 服务器指令',
-  'sessionRail.context.buffer': '自动压缩缓冲区',
   'sessionRail.context.free': '可用空间',
   'sessionRail.context.mcpToolsHint': '已连接的 MCP 服务器所提供工具的定义。',
   'sessionRail.context.memoryFilesHint': '每次请求都会发送的指令文件和已保存的记忆。',

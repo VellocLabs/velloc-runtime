@@ -1748,7 +1748,6 @@ export const en = {
   'sessionRail.context.systemPrompt': 'System prompt',
   'sessionRail.context.skills': 'Skills',
   'sessionRail.context.mcpInstructions': 'MCP server instructions',
-  'sessionRail.context.buffer': 'Auto-compact buffer',
   'sessionRail.context.free': 'Free space',
   'sessionRail.context.mcpToolsHint': 'Definitions of the tools your connected MCP servers offer.',
   'sessionRail.context.memoryFilesHint': 'Instruction files and saved memory sent with every request.',

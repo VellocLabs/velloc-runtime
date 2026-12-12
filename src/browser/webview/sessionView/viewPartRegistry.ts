@@ -16,13 +16,16 @@ const VIEW_PART_NAME = /^[a-z][a-zA-Z0-9.-]{0,39}$/
 /** The most JSON characters kept for a part no module has registered. */
 export const VIEW_PART_MAX_CHARS = 8192
 
+/** Names every object inherits; a part with one would read an inherited member, not a value. */
+const INHERITED_NAMES = new Set(Object.getOwnPropertyNames(Object.prototype))
+
 /** The most unregistered parts kept in one session's view. */
 export const VIEW_PART_MAX_UNREGISTERED = 16
 
 const loaders = new Map<string, ViewPartLoad<unknown>>()
 
 export function isViewPartName(name: unknown): name is string {
-  return typeof name === 'string' && name !== 'usedAt' && VIEW_PART_NAME.test(name)
+  return typeof name === 'string' && name !== 'usedAt' && !INHERITED_NAMES.has(name) && VIEW_PART_NAME.test(name)
 }
 
 /** Register a part's loader; a second registration of the same name replaces the first. */

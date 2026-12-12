@@ -1675,7 +1675,6 @@ export const ko: Messages = {
   'sessionRail.context.systemPrompt': '시스템 프롬프트',
   'sessionRail.context.skills': '스킬',
   'sessionRail.context.mcpInstructions': 'MCP 서버 지침',
-  'sessionRail.context.buffer': '자동 압축 버퍼',
   'sessionRail.context.free': '여유 공간',
   'sessionRail.context.mcpToolsHint': '연결된 MCP 서버가 제공하는 도구의 정의입니다.',
   'sessionRail.context.memoryFilesHint': '매 요청과 함께 전송되는 지침 파일과 저장된 메모리입니다.',

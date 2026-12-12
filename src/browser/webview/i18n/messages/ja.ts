@@ -1679,7 +1679,6 @@ export const ja: Messages = {
   'sessionRail.context.systemPrompt': 'システムプロンプト',
   'sessionRail.context.skills': 'スキル',
   'sessionRail.context.mcpInstructions': 'MCP サーバーの指示',
-  'sessionRail.context.buffer': '自動圧縮バッファ',
   'sessionRail.context.free': '空き容量',
   'sessionRail.context.mcpToolsHint': '接続中の MCP サーバーが提供するツールの定義。',
   'sessionRail.context.memoryFilesHint': '毎回のリクエストで送られる指示ファイルと保存済みメモリ。',

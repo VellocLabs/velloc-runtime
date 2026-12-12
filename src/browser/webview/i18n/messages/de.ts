@@ -1690,7 +1690,6 @@ export const de: Messages = {
   'sessionRail.context.systemPrompt': 'Systemprompt',
   'sessionRail.context.skills': 'Skills',
   'sessionRail.context.mcpInstructions': 'Anweisungen der MCP-Server',
-  'sessionRail.context.buffer': 'Puffer für Auto-Komprimierung',
   'sessionRail.context.free': 'Freier Platz',
   'sessionRail.context.mcpToolsHint': 'Definitionen der Tools, die deine verbundenen MCP-Server anbieten.',
   'sessionRail.context.memoryFilesHint': 'Anweisungsdateien und gespeichertes Gedächtnis, die mit jeder Anfrage gesendet werden.',

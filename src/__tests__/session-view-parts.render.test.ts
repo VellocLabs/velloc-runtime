@@ -18,7 +18,12 @@ import {
 } from '@/browser/webview/sessionView/sessionViewStore'
 import { sanitizeSessionView } from '@/browser/webview/sessionView/sessionViewRecord'
 import { defineViewPart, useViewState, ViewSessionContext, type ViewPart } from '@/browser/webview/sessionView/viewPart'
-import { VIEW_PART_MAX_CHARS, VIEW_PART_MAX_UNREGISTERED } from '@/browser/webview/sessionView/viewPartRegistry'
+import {
+  isViewPartName,
+  registerViewPart,
+  VIEW_PART_MAX_CHARS,
+  VIEW_PART_MAX_UNREGISTERED,
+} from '@/browser/webview/sessionView/viewPartRegistry'
 import { loadBackgroundTasksView } from '@/browser/webview/backgroundTasksView'
 import { SessionCardStack, SessionCardsPopoverContext } from '@/components/assistant-ui/session-card-stack'
 import { loadSessionCardView } from '@/components/assistant-ui/session-card-view'
@@ -55,6 +60,12 @@ function stored(sessionId: string): Record<string, unknown> | undefined {
 }
 
 describe('the parts of a session view', () => {
+  it('refuses a name every object inherits, so a read cannot reach an inherited member', () => {
+    expect(isViewPartName('toString')).toBe(false)
+    expect(isViewPartName('constructor')).toBe(false)
+    expect(() => registerViewPart('valueOf', () => undefined)).toThrow(/invalid view part name/)
+  })
+
   it('a registered part goes through its loader; a damaged one is dropped and the rest kept', () => {
     defineViewPart<number>({ name: 'test.count', defaultValue: 0, load: raw => (typeof raw === 'number' ? raw : undefined) })
     expect(sanitizeSessionView({ usedAt: 1, 'test.count': 3 })).toEqual({ usedAt: 1, 'test.count': 3 })
