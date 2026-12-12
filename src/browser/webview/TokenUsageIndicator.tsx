@@ -331,9 +331,9 @@ export function TokenUsageIndicator({
   // catalog is a new object on every state push, changed or not.
   const used = useMemo(() => contextTokensUsed(messages, liveEvents), [messages, liveEvents])
   // The ring, its tooltip and the popover's headline measure usage against
-  // the user's auto-compact window — the point it compacts at (the model's
-  // window while auto or off): 200k used reads 20% on a 1M model, 40% at a
-  // 500k window. It follows the handle while dragging.
+  // the point auto-compaction fires (auto too; the model's window only while
+  // compaction is off): 200k used reads 50% at a 1M model's 400k auto
+  // threshold. It follows the handle while dragging.
   const effectiveWindow = contextMeasureWindow(modelId, providerId, autoCompact, shownChoice)
   const { pct, barPct, warning, untilAutoCompact } = useMemo(() => {
     const { usedPercentage } = contextUsageShares(used, effectiveWindow)

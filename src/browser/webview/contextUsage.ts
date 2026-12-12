@@ -55,14 +55,15 @@ export function contextTokensUsed(messages: Message[], liveEvents: StreamRecord[
   return estimateTranscriptTokens(messages)
 }
 
-/** The window usage is measured against: the auto-compact window `choice`, or the model's own. */
+/** The window usage is measured against: the point auto-compaction fires at `choice` (`auto` too),
+ *  or the model's own window while compaction is off. */
 export function contextMeasureWindow(
   modelId: string | undefined,
   providerId: string | undefined,
   autoCompact: AutoCompactView | undefined,
   choice: WindowChoice,
 ): number {
-  return autoCompact?.enabled !== false && choice !== 'auto'
+  return autoCompact?.enabled !== false
     ? thresholdForChoice(choice, modelId, providerId)
     : contextWindowOf(modelId, providerId)
 }

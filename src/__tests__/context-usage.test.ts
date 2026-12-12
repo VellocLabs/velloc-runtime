@@ -25,9 +25,11 @@ describe('contextUsage', () => {
     expect(contextTokensUsed(messages, [])).toBe(estimateTranscriptTokens(messages))
   })
 
-  it('measures against the saved auto-compact window, or the model window while off or auto', () => {
+  it('measures against the auto-compact threshold, auto included; the model window only while off', () => {
     const model = contextWindowOf('mock', 'demo')
-    expect(contextMeasureWindow('mock', 'demo', undefined, 'auto')).toBe(model)
+    expect(contextMeasureWindow('mock', 'demo', undefined, 'auto')).toBe(thresholdForChoice('auto', 'mock', 'demo'))
+    expect(contextMeasureWindow('mock', 'demo', { enabled: true, canSave: true }, 'auto')).toBeLessThan(model)
+    expect(contextMeasureWindow('mock', 'demo', { enabled: false, canSave: true }, 'auto')).toBe(model)
     expect(contextMeasureWindow('mock', 'demo', { enabled: true, canSave: true }, 100_000)).toBe(
       thresholdForChoice(100_000, 'mock', 'demo'),
     )
