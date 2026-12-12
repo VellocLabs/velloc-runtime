@@ -360,6 +360,8 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   // The cover over a viewport that shows only spacers (`blankViewportCover.ts`).
   const coverHostRef = useRef<HTMLDivElement | null>(null);
   const coverShownRef = useRef<string | null>(null);
+  // Every mounted row's box from the last `reconcileHeights`, or undefined.
+  const measuredBoxesRef = useRef<CoverRowBox[] | undefined>(undefined);
   const lastSeenRef = useRef<{
     boxes: CoverRowBox[];
     elements: Map<number, HTMLElement>;
@@ -371,8 +373,11 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
     coverHostRef.current?.replaceChildren();
   }, []);
 
-  /** Show, refresh or hide the cover for the viewport as it is now. */
-  const syncCover = useCallback(() => {
+  /**
+   * Show, refresh or hide the cover for the viewport as it is now. `measured` is
+   * every mounted row's box when the caller has just read them; absent, they are read here.
+   */
+  const syncCover = useCallback((measured?: readonly CoverRowBox[]) => {
     const viewport = viewportRef.current;
     const host = coverHostRef.current;
     if (!viewport || !host) return;
@@ -383,10 +388,14 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
     const viewportHeight = viewport.clientHeight;
     if (viewportHeight <= 0) return;
     const viewportTop = viewport.getBoundingClientRect().top;
-    const boxes: CoverRowBox[] = [];
-    for (const [index, element] of rowsRef.current) {
-      const rect = element.getBoundingClientRect();
-      boxes.push({ index, top: rect.top - viewportTop, bottom: rect.bottom - viewportTop });
+    let boxes: readonly CoverRowBox[] | undefined = measured;
+    if (boxes === undefined) {
+      const read: CoverRowBox[] = [];
+      for (const [index, element] of rowsRef.current) {
+        const rect = element.getBoundingClientRect();
+        read.push({ index, top: rect.top - viewportTop, bottom: rect.bottom - viewportTop });
+      }
+      boxes = read;
     }
     const spacers: { top: number; bottom: number }[] = [];
     for (const element of viewport.querySelectorAll<HTMLElement>(
@@ -473,6 +482,7 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
    * ResizeObserver. Returns true when a height changed.
    */
   const reconcileHeights = useCallback((): boolean => {
+    measuredBoxesRef.current = undefined;
     const viewport = viewportRef.current;
     if (!viewport || !isForegroundRef.current) return false;
     const viewportTop = viewport.getBoundingClientRect().top;
@@ -481,9 +491,11 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
     let changed = false;
     let newlyMeasured = false;
     let deltaAbove = 0;
+    const boxes: CoverRowBox[] = [];
     for (const [index, element] of rowsRef.current) {
       if (index >= heights.length) continue;
       const rect = element.getBoundingClientRect();
+      boxes.push({ index, top: rect.top - viewportTop, bottom: rect.bottom - viewportTop });
       const height = rect.height;
       // A hidden thread measures 0 for everything — never overwrite real
       // heights with that, or returning to it would collapse the transcript.
@@ -504,6 +516,12 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
       offsetsRef.current = computeOffsets(heights);
       if (deltaAbove !== 0) compensateScroll(deltaAbove);
     }
+    // Compensating scrolls every row up by `deltaAbove`.
+    measuredBoxesRef.current = boxes.map((box) => ({
+      index: box.index,
+      top: box.top - deltaAbove,
+      bottom: box.bottom - deltaAbove,
+    }));
     if (newlyMeasured) setMeasuredRevision(revision => revision + 1);
     return changed;
   }, [compensateScroll, viewportRef]);
@@ -518,7 +536,7 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   passRef.current = () => {
     reconcileHeights();
     updateRange();
-    syncCover();
+    syncCover(measuredBoxesRef.current);
   };
 
   // After every commit: re-measure, repair the scroll position, re-window.
