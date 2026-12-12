@@ -1,9 +1,9 @@
 /**
  * The desktop top bar's remote-access control (F-24). While remote access is
- * off it is a monitor icon whose popover holds the *Remote access* switch;
- * once on, a QR-code icon (with the device count as a badge) whose wider
- * popover keeps the switch and adds the share link's QR code, opening it in
- * the desktop's default browser, Copy link and a way into settings.
+ * off it is a monitor icon whose popover holds the switch row (the *Remote
+ * access* switch and a settings icon); once on, a QR-code icon (with the
+ * device count as a badge) whose wider popover puts the share link's QR code,
+ * opening it in the desktop's default browser and Copy link above that row.
  * Switching on asks once, in place, with the same warning as the Remote access
  * settings page; switching off with devices connected says they drop.
  * Security: the link carries the pairing secret. It is read only while the
@@ -97,7 +97,7 @@ function useDefaultBrowser(enabled: boolean, connection: Pick<RuntimeConnection,
 }
 
 /** The switch row, and the confirmation it asks for in place. */
-function AccessSwitch({ source }: { source: RemoteConnectSource }) {
+function AccessSwitch({ source, onOpenSettings }: { source: RemoteConnectSource; onOpenSettings: () => void }) {
   const t = useT()
   const { access, connection, canSetAccess } = source
   const [pending, setPending] = React.useState<Pending>(null)
@@ -145,6 +145,18 @@ function AccessSwitch({ source }: { source: RemoteConnectSource }) {
           onCheckedChange={onChange}
           aria-label={t('settings.remoteAccess.title')}
         />
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="-mr-1 shrink-0"
+          data-testid="topbar-remote-connect-settings"
+          aria-label={t('topbar.remoteConnect.settings')}
+          title={t('topbar.remoteConnect.settings')}
+          onClick={onOpenSettings}
+        >
+          <SettingsIcon className="size-4 text-muted-foreground" aria-hidden />
+        </Button>
       </div>
       {pending ? (
         <div
@@ -301,29 +313,17 @@ function RemoteConnectPanel({
   onOpenSettings: () => void
   onClose: () => void
 }) {
-  const t = useT()
   const enabled = source.access.enabled
   return (
     <div className="flex flex-col gap-1 p-1">
-      <AccessSwitch source={source} />
       {enabled && devicesLabel ? (
         <span className="px-2 text-muted-foreground text-xs" data-testid="topbar-remote-connect-devices">
           {devicesLabel}
         </span>
       ) : null}
       {enabled ? <SharePanel source={source} onClose={onClose} /> : null}
-      <div className="-mx-1 my-1 h-px bg-border" />
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        className={ROW_CLASS}
-        data-testid="topbar-remote-connect-settings"
-        onClick={onOpenSettings}
-      >
-        <SettingsIcon className="size-4 text-muted-foreground" aria-hidden />
-        {t('topbar.remoteConnect.settings')}
-      </Button>
+      {enabled ? <div className="-mx-1 my-1 h-px bg-border" /> : null}
+      <AccessSwitch source={source} onOpenSettings={onOpenSettings} />
     </div>
   )
 }

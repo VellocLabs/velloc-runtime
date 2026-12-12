@@ -222,6 +222,20 @@ describe('NexusTopBar remote connect control', () => {
     await waitFor(() => expect(screen.queryByTestId('topbar-remote-connect')).toBeNull())
   })
 
+  it('ends with the switch row, whose settings entry is an icon beside the switch', async () => {
+    renderBar({ remoteConnect: source() })
+    openPopover()
+    const copy = await screen.findByTestId('topbar-remote-connect-copy')
+    const toggle = screen.getByTestId('topbar-remote-toggle')
+    const settings = screen.getByTestId('topbar-remote-connect-settings')
+    expect(copy.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(toggle.compareDocumentPosition(settings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(settings.parentElement).toBe(toggle.parentElement)
+    expect(settings.textContent).toBe('')
+    expect(settings.getAttribute('aria-label')).toBe('Remote access settings')
+    expect(screen.getByText('Remote access').parentElement).toBe(toggle.parentElement)
+  })
+
   it('while off, is a monitor icon offering to enable remote access, with only the switch inside', async () => {
     const src = source(OFF)
     renderBar({ remoteConnect: src })
