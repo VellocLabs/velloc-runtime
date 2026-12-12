@@ -14,6 +14,7 @@ import { declareTool, type ToolContract } from '../toolkit/toolContract'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import { decideToolPermission } from '../toolkit/run/toolPermissionGate'
 import { buildNativeHooks } from '../nativeFeatures'
+import { unconfiguredFs } from '../utils/fs/runtimeFs'
 import {
   NoopPlatformCapabilities,
   createEmptyAppState,
@@ -22,8 +23,15 @@ import {
 
 type Dialect = 'bash' | 'powershell'
 
-async function verdict(command: string, dialect: Dialect = 'bash', mode = 'default', inside = true) {
+async function verdict(
+  command: string,
+  dialect: Dialect = 'bash',
+  mode = 'default',
+  inside = true,
+  insideWorkingDirs = inside,
+) {
   let asked = 0
+  let askedWorkingDirs = 0
   const result = await shellDefaultVerdict({
     command,
     dialect,
@@ -32,8 +40,12 @@ async function verdict(command: string, dialect: Dialect = 'bash', mode = 'defau
       asked++
       return inside
     },
+    pathsInsideWorkingDirs: async () => {
+      askedWorkingDirs++
+      return insideWorkingDirs
+    },
   })
-  return { ...result, asked }
+  return { ...result, asked, askedWorkingDirs }
 }
 
 describe('shellDefaultVerdict', () => {
@@ -286,13 +298,67 @@ describe('git after a directory change', () => {
     expect(await verdict('npm test')).not.toHaveProperty('repositoryConfig')
   })
 
-  it('asks through the gate with the reason and no rule to keep, in every asking mode', async () => {
-    for (const mode of ['default', 'acceptEdits']) {
-      expect(await decide('cd sub && git diff -- a.txt | cat', mode)).toMatchObject({
-        decision: 'ask',
-        metadata: { reason: 'repository-config', allowRulesOffered: false },
-      })
+  it('goes on in acceptEdits when every path is inside the working directories', async () => {
+    const inside = await verdict('cd sub && git status', 'bash', 'acceptEdits', true, true)
+    expect(inside).toMatchObject({ behavior: 'allow', askedWorkingDirs: 1 })
+    // The later steps still decide: a git command that is not read-only asks.
+    expect(await verdict('cd sub && git commit -m x', 'bash', 'acceptEdits', true, true)).toMatchObject({
+      behavior: 'ask',
+      reason: expect.stringContaining('not read-only'),
+    })
+    expect(await verdict('cd sub && git status', 'bash', 'acceptEdits', true, false)).toMatchObject({
+      behavior: 'ask',
+      repositoryConfig: true,
+    })
+    const plain = await verdict('cd sub && git status', 'bash', 'default', true, true)
+    expect(plain).toMatchObject({ behavior: 'ask', repositoryConfig: true, askedWorkingDirs: 0 })
+    expect(await verdict('cd a && cd b && git status', 'bash', 'acceptEdits', true, true)).toMatchObject({
+      behavior: 'ask',
+      reason: 'changes directory more than once',
+    })
+  })
+
+  it('allows a read-only git after a change inside the working directories in acceptEdits, through the gate', async () => {
+    expect(await decide('cd sub && git diff -- a.txt | cat', 'acceptEdits')).toMatchObject({ decision: 'allow' })
+    expect(await decide('cd D:/work/project/sub && git status', 'acceptEdits')).toMatchObject({ decision: 'allow' })
+  })
+
+  it('still asks in acceptEdits when the folder entered is laid out as a repository', async () => {
+    const tool = shellTool('Bash')
+    const context = contextFor(tool, 'acceptEdits')
+    const layout = new Set(['d:/work/project/sub/head', 'd:/work/project/sub/objects'])
+    const stat = async (path: string) => {
+      const key = path.replace(/\\/g, '/').toLowerCase()
+      const base = await unconfiguredFs.stat(path)
+      return { ...base, isFile: () => key.endsWith('/head') && layout.has(key), isDirectory: () => key.endsWith('/objects') && layout.has(key) }
     }
+    Object.assign(context.options, { fsOperations: { ...unconfiguredFs, stat } })
+    expect(await decideToolPermission(tool, { command: 'cd sub && git status' }, context)).toMatchObject({
+      decision: 'ask',
+      metadata: { reason: 'repository-config', allowRulesOffered: false },
+    })
+    expect(await decideToolPermission(tool, { command: 'cd other && git status' }, context)).toMatchObject({
+      decision: 'allow',
+    })
+  })
+
+  it('still asks in acceptEdits for a change outside, one let in only by a read rule, or a write after it', async () => {
+    expect(await decide('cd E:/data && git status', 'acceptEdits')).toMatchObject({
+      decision: 'ask',
+      metadata: { reason: 'repository-config', allowRulesOffered: false },
+    })
+    expect(await decide('cd E:/data && git status', 'acceptEdits', ['Read(E:/data/**)'])).toMatchObject({
+      decision: 'ask',
+      metadata: { reason: 'repository-config', allowRulesOffered: false },
+    })
+    expect(await decide('cd sub && git status > out.txt', 'acceptEdits')).toMatchObject({ decision: 'ask' })
+  })
+
+  it('asks through the gate with the reason and no rule to keep in the default mode', async () => {
+    expect(await decide('cd sub && git diff -- a.txt | cat')).toMatchObject({
+      decision: 'ask',
+      metadata: { reason: 'repository-config', allowRulesOffered: false },
+    })
     // A folder offer folded in keeps the reason the dialog explains.
     expect(await decide('cd E:/data && git status')).toMatchObject({
       decision: 'ask',

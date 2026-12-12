@@ -52,6 +52,7 @@ import {
 } from './filesystemPermission'
 import { REPOSITORY_CONFIG_REASON, shellDefaultVerdict } from './shellDefaultVerdict'
 import { compileCommandPattern } from './commandPattern'
+import { gitFindsOnlyDotGit } from './gitRepositoryProbe'
 import { newResolutionMemo, resolvePathForms, type ResolutionMemo } from './pathContainment'
 import { resolvePatternRoot } from './filePathRuleMatching'
 import { suggestAllowRule } from './ruleEngine'
@@ -507,14 +508,17 @@ export async function checkShellPaths(
 /**
  * Whether every path `command` names lies inside the working directories
  * (a read may also lie in a readable internal folder or under a Read allow
- * rule), none it writes is sensitive or a root, it runs no nested line, and
- * it writes nothing after a directory change. Links are resolved.
+ * rule, unless `forGit`), none it writes is sensitive or a root, it runs no
+ * nested line, and it writes nothing after a directory change. With `forGit`,
+ * `git` started in any folder the line walks into finds its repository only
+ * through a `.git` entry (gitRepositoryProbe.ts). Links are resolved.
  */
 export async function shellPathsStayInside(
   command: string,
   dialect: ShellDialect,
   callContext: ToolCallContext,
   cwdArg?: unknown,
+  forGit = false,
 ): Promise<boolean> {
   const reading = readCallLine(command, dialect, callContext, cwdArg)
   if (reading.nested.length > 0) return false
@@ -525,7 +529,13 @@ export async function shellPathsStayInside(
   for (const reach of every) {
     if (reach.path === null || reach.foreign || reach.dangerous) return false
     if (reach.op === 'read') {
-      if (!(await isReadAllowed(reach, ctx, memo))) return false
+      if (!forGit) {
+        if (!(await isReadAllowed(reach, ctx, memo))) return false
+        continue
+      }
+      const absolute = resolveRuntimePath(ctx.cwd, reach.path)
+      if (!(await isInWorkingDirResolved(absolute, ctx, memo, 'read'))) return false
+      if (reach.walks && !(ctx.fs && (await gitFindsOnlyDotGit(absolute, ctx.fs)))) return false
       continue
     }
     const absolute = resolveRuntimePath(ctx.cwd, reach.path)
@@ -565,6 +575,7 @@ export async function shellToolSelfVerdict(
     dialect,
     mode: callContext.readAppState().permissionRules.mode,
     pathsStayInside: () => shellPathsStayInside(command, dialect, callContext, input.cwd),
+    pathsInsideWorkingDirs: () => shellPathsStayInside(command, dialect, callContext, input.cwd, true),
   })
   if (verdict.behavior === 'allow') return { behavior: 'allow', updatedInput: input }
   return {
@@ -586,6 +597,7 @@ async function acceptEditsSettles(
     dialect,
     mode: 'acceptEdits',
     pathsStayInside: () => shellPathsStayInside(input.command, dialect, callContext, input.cwd),
+    pathsInsideWorkingDirs: () => shellPathsStayInside(input.command, dialect, callContext, input.cwd, true),
   })
   return verdict.behavior === 'allow'
 }

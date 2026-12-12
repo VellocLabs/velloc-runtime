@@ -4,7 +4,8 @@
  * answer that is neither deny nor ask as an allow. In order:
  *   1. a line that does not split into plain commands, more than one
  *      directory change, or `git` after a change away from the current
- *      directory → ask (`cd .` changes nothing);
+ *      directory → ask (`cd .` changes nothing); in acceptEdits that `git`
+ *      case goes on to step 2 when `pathsInsideWorkingDirs` holds;
  *   2. a script file run (`node x.js`, `./x`, `. ./x.ps1`) → ask;
  *   3. a `sed` that writes, runs or reads files beyond its operands → ask;
  *   4. PowerShell: a `#requires` directive, the call or background operator
@@ -17,7 +18,8 @@
  * Write commands: `mkdir touch rm rmdir mv cp sed`; PowerShell
  * `Set-Content Add-Content Remove-Item Clear-Content` and their aliases, and
  * `mkdir`. `mv` and `cp` with any option are not write commands here.
- * Pure but for `pathsStayInside`, which is asked only in step 5.
+ * Pure but for `pathsStayInside` (asked only in step 5) and
+ * `pathsInsideWorkingDirs` (asked only in step 1).
  */
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
 import { commandName, commandWords, tokenizePowerShell, type ShellKind, type Word } from '../utils/shellWords'
@@ -31,6 +33,11 @@ export type ShellDefaultQuery = {
   /** Whether every path the line names lies inside the working directories,
    *  none written is sensitive, and nothing is written after a directory change. */
   pathsStayInside: () => Promise<boolean>
+  /** As `pathsStayInside`, but every path, each directory change included, lies
+   *  inside the working directories themselves (no read rule or internal path
+   *  counts), and `git` run in a folder the line enters finds its repository
+   *  only through a `.git` entry. */
+  pathsInsideWorkingDirs: () => Promise<boolean>
 }
 
 /** The ask reason the dialog explains and offers no allow rule for. */
@@ -80,7 +87,14 @@ export async function shellDefaultVerdict(query: ShellDefaultQuery): Promise<She
   if (segments === null) return ask('runs a line that does not split into plain commands')
 
   const changeProblem = directoryChangeProblem(segments)
-  if (changeProblem) return changeProblem
+  if (changeProblem) {
+    const settled =
+      changeProblem.behavior === 'ask' &&
+      changeProblem.repositoryConfig === true &&
+      query.mode === 'acceptEdits' &&
+      (await query.pathsInsideWorkingDirs())
+    if (!settled) return changeProblem
+  }
 
   for (const segment of segments) {
     const script = scriptRun(segment, dialect)
