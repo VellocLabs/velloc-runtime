@@ -25,6 +25,7 @@ export function useTopbarRemoteAccess(
     capabilities.can('remote', 'pairList'),
   )
   const canSetAccess = capabilities.can('remote', 'setAccess')
+  const canOpenLink = capabilities.can('remote', 'openShareLink')
   const sectionVisible =
     !!view &&
     isSettingsSectionVisible(
@@ -42,9 +43,9 @@ export function useTopbarRemoteAccess(
   const remoteConnect = React.useMemo(
     () =>
       reachable && view && connection
-        ? { access: view.access, pairingKey, connection, canSetAccess }
+        ? { access: view.access, pairingKey, connection, canSetAccess, canOpenLink }
         : undefined,
-    [reachable, view, connection, pairingKey, canSetAccess],
+    [reachable, view, connection, pairingKey, canSetAccess, canOpenLink],
   )
   return { remoteDeviceCount: reachable && enabled && view ? view.access.clients : 0, remoteConnect }
 }

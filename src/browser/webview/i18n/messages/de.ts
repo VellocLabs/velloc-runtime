@@ -1129,7 +1129,7 @@ export const de: Messages = {
   'topbar.remoteConnect.loading': 'Zugangslink wird gelesen…',
   'topbar.remoteConnect.noLink': 'Der Zugangslink ist nicht verfügbar. Öffne die Einstellungen für Remote-Zugriff, um einen zu erstellen.',
   'topbar.remoteConnect.qrLabel': 'QR-Code des Zugangslinks',
-  'topbar.remoteConnect.toggleFailed': "Der Fernzugriff konnte nicht geändert werden. Öffne die Einstellungen für Details.",
+  'topbar.remoteConnect.toggleFailed': "Remote-Zugriff konnte nicht geändert werden. Öffne die Einstellungen für Details.",
   'topbar.remoteConnect.openIn': "In {browser} öffnen",
   'topbar.remoteConnect.openFailed': "Der Browser konnte nicht geöffnet werden. Kopiere stattdessen den Link.",
   'topbar.remoteConnect.openInBrowser': "Im Browser öffnen",

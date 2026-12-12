@@ -37,6 +37,8 @@ export type RemoteConnectSource = {
   connection: Pick<RuntimeConnection, 'request'>
   /** Whether this connection may switch remote access on or off. */
   canSetAccess: boolean
+  /** Whether this connection may open the link in the desktop's browser. */
+  canOpenLink: boolean
 }
 
 type LinkRead =
@@ -197,7 +199,7 @@ function SharePanel({ source, onClose }: { source: RemoteConnectSource; onClose:
   const t = useT()
   const { access, connection } = source
   const read = useShareLink(source)
-  const browser = useDefaultBrowser(true, connection)
+  const browser = useDefaultBrowser(source.canOpenLink, connection)
   const [feedback, setFeedback] = React.useState<'idle' | 'copied' | 'failed'>('idle')
   const [openFailed, setOpenFailed] = React.useState(false)
 
@@ -264,10 +266,12 @@ function SharePanel({ source, onClose }: { source: RemoteConnectSource; onClose:
         <p className="text-center text-muted-foreground text-xs">{t('topbar.remoteConnect.hint')}</p>
       </div>
       <div className="-mx-1 my-1 h-px bg-border" />
-      <Button type="button" variant="ghost" size="sm" className={ROW_CLASS} data-testid="topbar-remote-connect-open" onClick={open}>
-        <ExternalLinkIcon className="size-4 text-muted-foreground" aria-hidden />
-        {browser ? t('topbar.remoteConnect.openIn', { browser }) : t('topbar.remoteConnect.openInBrowser')}
-      </Button>
+      {source.canOpenLink ? (
+        <Button type="button" variant="ghost" size="sm" className={ROW_CLASS} data-testid="topbar-remote-connect-open" onClick={open}>
+          <ExternalLinkIcon className="size-4 text-muted-foreground" aria-hidden />
+          {browser ? t('topbar.remoteConnect.openIn', { browser }) : t('topbar.remoteConnect.openInBrowser')}
+        </Button>
+      ) : null}
       <Button type="button" variant="ghost" size="sm" className={ROW_CLASS} data-testid="topbar-remote-connect-copy" onClick={() => void copy()}>
         <CopyIcon className="size-4 text-muted-foreground" aria-hidden />
         {feedback === 'copied'

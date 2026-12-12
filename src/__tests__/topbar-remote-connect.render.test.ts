@@ -45,7 +45,7 @@ function access(over: Partial<RemoteAccessState> = {}): RemoteAccessState {
 function source(
   over: Partial<RemoteAccessState> = {},
   pairing: unknown = { pairId: 'p1', fragment: FRAGMENT },
-  answers: { browser?: string | null; opened?: unknown; canSetAccess?: boolean } = {},
+  answers: { browser?: string | null; opened?: unknown; canSetAccess?: boolean; canOpenLink?: boolean } = {},
 ): RemoteConnectSource & { request: ReturnType<typeof vi.fn> } {
   const request = vi.fn(async (route: string) => {
     if (route === 'remote.currentPairing') return pairing
@@ -58,6 +58,7 @@ function source(
     pairingKey: 'p1',
     connection: { request } as unknown as RemoteConnectSource['connection'],
     canSetAccess: answers.canSetAccess ?? true,
+    canOpenLink: answers.canOpenLink ?? true,
     request,
   }
 }
@@ -315,6 +316,15 @@ describe('NexusTopBar remote connect control', () => {
     fireEvent.click(open)
     expect(src.request).toHaveBeenCalledWith('remote.openShareLink', {})
     await waitFor(() => expect(screen.queryByTestId('topbar-remote-connect')).toBeNull())
+  })
+
+  it('offers no Open item, and asks no browser name, to a connection that may not open the link', async () => {
+    const src = source({}, undefined, { canOpenLink: false })
+    renderBar({ remoteConnect: src })
+    openPopover()
+    await screen.findByTestId('topbar-remote-connect-copy')
+    expect(screen.queryByTestId('topbar-remote-connect-open')).toBeNull()
+    expect(src.request).not.toHaveBeenCalledWith('remote.defaultBrowser', {})
   })
 
   it('a failed open keeps the popover open and says so', async () => {
