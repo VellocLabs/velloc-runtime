@@ -5,11 +5,12 @@
  */
 import { describe, expect, it } from 'vitest'
 import { breakdownWindow, type WindowBreakdownInput } from '../mods/windowBreakdown'
-import { contextPanelFigures } from '../engine/contextPanel'
+import { contextPanelFigures, contextPanelWindow } from '../engine/contextPanel'
+import { contextWindowOf } from '../engine/contextWindow'
+import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
 import {
   contextFill,
   contextRowViews,
-  autoThresholdFigure,
   contextThresholdOptions,
   formatPercent,
   formatTokens,
@@ -80,6 +81,17 @@ describe('contextPanelFigures', () => {
     expect(small.rows.find(row => row.category === 'mcpInstructions')?.tokens).toBe(100)
   })
 
+  it('measures against the auto-compact threshold, auto included; the model window only while off', () => {
+    const model = contextWindowOf('mock', 'demo')
+    const auto = contextPanelWindow('mock', 'demo', { enabled: true })
+    expect(auto).toBe(foldTriggerTokens('mock', 'demo'))
+    expect(auto).toBeLessThan(model)
+    expect(contextPanelWindow('mock', 'demo', { enabled: true, windowTokens: 100_000 })).toBe(
+      foldTriggerTokens('mock', 'demo', 100_000),
+    )
+    expect(contextPanelWindow('mock', 'demo', { enabled: false })).toBe(model)
+  })
+
   it('with auto-compaction off has no buffer', () => {
     const off = contextPanelFigures(breakdownWindow({ ...input, compaction: { enabled: false } }), {
       modelWindowTokens: 400_000,
@@ -98,10 +110,11 @@ describe('the Context card model', () => {
     expect(contextThresholdOptions(64_000)).toEqual([])
   })
 
-  it('names the 400K default as Auto on a window above 500K', () => {
-    expect(autoThresholdFigure(1_000_000)).toBe(400_000)
-    expect(autoThresholdFigure(500_000)).toBe(500_000)
-    expect(autoThresholdFigure(200_000)).toBe(200_000)
+  it('names Auto by the point auto compacts at, not the model window', () => {
+    const extra = { modelWindowTokens: 400_000, mcpInstructionChars: 0, deferred: [] }
+    const breakdown = breakdownWindow(input)
+    expect(contextPanelFigures(breakdown, { ...extra, autoThresholdTokens: 367_000 }).autoThresholdTokens).toBe(367_000)
+    expect(contextPanelFigures(breakdown, extra).autoThresholdTokens).toBe(400_000)
   })
 
   it('gives Messages its own colour whatever its size, ranks three others and greys the rest', () => {

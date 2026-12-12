@@ -628,13 +628,15 @@ describe('composer context ring — catalog figures that land after mount', () =
       )
     const { rerender } = render(ring(early))
     fireEvent.click(screen.getByTestId('composer-context-usage'))
-    expect(screen.getByTestId('composer-context-popover').textContent).toContain('200k')
+    // Measured against the auto-compact threshold: 167k on the 200k default window.
+    expect(screen.getByTestId('composer-context-popover').textContent).toContain('190k / 167k')
 
     const listed = createConfiguredModelCatalog(catalogWith(1_048_576))
     rerender(ring(listed))
     const popover = screen.getByTestId('composer-context-popover')
-    expect(popover.textContent).toContain('1.05M')
-    expect(popover.textContent).not.toContain('200k')
+    // A 1.05M window compacts at its 400k default threshold.
+    expect(popover.textContent).toContain('190k / 400k')
+    expect(popover.textContent).not.toContain('167k')
   })
 
   it('does not re-walk the transcript when a catalog arrives — it is a new object on every state push', () => {

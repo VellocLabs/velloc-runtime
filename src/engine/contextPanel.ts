@@ -24,10 +24,13 @@ export type ContextPanelCategory =
 export type ContextPanelTool = { name: string; serverName?: string; tokens: number }
 
 export type ContextPanelFigures = {
-  /** The window usage is measured against: the chosen auto-compact window, or the model's own. */
+  /** The window usage is measured against: the auto-compact threshold while compaction is on (auto or a
+   *  chosen window), else the model's own window. */
   windowTokens: number
   /** The model's own context window. */
   modelWindowTokens: number
+  /** Where `auto` compacts on this model: the picker's *Auto* figure. */
+  autoThresholdTokens: number
   usedTokens: number
   /** Used categories, largest first; empty ones left out. */
   rows: { category: ContextPanelCategory; tokens: number }[]
@@ -54,7 +57,13 @@ const LABEL_CATEGORY: Record<string, ContextPanelCategory> = {
 /** Pure: the panel figures from a breakdown measured against `windowTokens`. */
 export function contextPanelFigures(
   breakdown: WindowBreakdown,
-  extra: { modelWindowTokens: number; mcpInstructionChars: number; deferred: readonly ContextPanelTool[] },
+  extra: {
+    modelWindowTokens: number
+    /** Defaults to the model window. */
+    autoThresholdTokens?: number
+    mcpInstructionChars: number
+    deferred: readonly ContextPanelTool[]
+  },
 ): ContextPanelFigures {
   const instructionTokens = tokensOfChars(extra.mcpInstructionChars)
   const rows: ContextPanelFigures['rows'] = []
@@ -78,6 +87,7 @@ export function contextPanelFigures(
   return {
     windowTokens,
     modelWindowTokens: extra.modelWindowTokens,
+    autoThresholdTokens: extra.autoThresholdTokens ?? extra.modelWindowTokens,
     usedTokens,
     rows,
     bufferTokens,
@@ -91,16 +101,28 @@ export function contextPanelFigures(
   }
 }
 
-/** The session's Context card figures, measured against the auto-compact window that applies. */
+/**
+ * The window the Context card measures against, the same as the composer's context ring: the point
+ * auto-compaction fires (for `auto` too), or the model's window while compaction is off.
+ */
+export function contextPanelWindow(
+  model: string,
+  providerId: string | undefined,
+  choice: { enabled: boolean; windowTokens?: number },
+): number {
+  const modelWindowTokens = contextWindowOf(model, providerId)
+  return choice.enabled
+    ? Math.min(foldTriggerTokens(model, providerId, choice.windowTokens), modelWindowTokens)
+    : modelWindowTokens
+}
+
+/** The session's Context card figures, measured against the auto-compact threshold that applies. */
 export async function measureContextPanel(ledger: SessionLedger, model: string): Promise<ContextPanelFigures> {
   const { config } = ledger
   const providerId = config.userSpecifiedProviderId
   const modelWindowTokens = contextWindowOf(model, providerId)
   const choice = config.queryRuntimeDeps?.autoCompactWindows?.current(model, providerId) ?? { enabled: true }
-  // The same window the composer's context ring measures against.
-  const window = choice.enabled && choice.windowTokens !== undefined
-    ? Math.min(foldTriggerTokens(model, providerId, choice.windowTokens), modelWindowTokens)
-    : modelWindowTokens
+  const window = contextPanelWindow(model, providerId, choice)
   const breakdown = await measureSessionWindow(ledger, { model, window })
 
   const context = ledger.callContext(model)
@@ -118,5 +140,6 @@ export async function measureContextPanel(ledger: SessionLedger, model: string):
     (sum, entry) => sum + entry.name.length + entry.instructions.length,
     0,
   )
-  return contextPanelFigures(breakdown, { modelWindowTokens, mcpInstructionChars, deferred })
+  const autoThresholdTokens = contextPanelWindow(model, providerId, { enabled: true })
+  return contextPanelFigures(breakdown, { modelWindowTokens, autoThresholdTokens, mcpInstructionChars, deferred })
 }
