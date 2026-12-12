@@ -171,8 +171,8 @@ describe('auto-compact handle', () => {
   it('measures the ring and headline against the auto-compact window', () => {
     openPopover({ onSet: vi.fn(), used: 200_000 })
     const popover = () => screen.getByTestId('composer-context-popover').textContent
-    // Auto on a 1M model: 200k of 1M.
-    expect(popover()).toContain('200k / 1.00M (20%)')
+    // Auto on a 1M model: 200k of its 400k default threshold.
+    expect(popover()).toContain('200k / 400k (50%)')
     cleanup()
     openPopover({
       onSet: vi.fn(),
