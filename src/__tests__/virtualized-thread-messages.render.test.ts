@@ -345,6 +345,29 @@ describe('VirtualizedThreadMessages', () => {
     expect(renderedIndices()).toContain(0)
   })
 
+  it('covers a viewport of spacers with copies of the rows last seen, until a row is in view', () => {
+    const count = 100
+    thread.held = conversationIds(count).slice(count - MESSAGE_TAIL_KEEP)
+    mountList(count, true, true)
+    const cover = (): HTMLElement =>
+      viewport.querySelector<HTMLElement>('[data-slot="blank-viewport-cover"]')!
+    const copies = (): number => cover().querySelectorAll('.aui-message-slot').length
+    // At the tail its rows are in view: no cover.
+    scrollTo((count - 4) * ROW_HEIGHT)
+    expect(copies()).toBe(0)
+    // A jump to rows assistant-ui does not hold yet: only spacers are in view.
+    scrollTo(0)
+    expect(renderedIndices()).not.toContain(0)
+    expect(copies()).toBeGreaterThan(0)
+    expect(cover().querySelector('[data-message-index]')).toBeNull()
+    expect(cover().getAttribute('aria-hidden')).toBe('true')
+    // The rows arrive and are in view: the cover goes.
+    thread.held = conversationIds(count)
+    scrollTo(2 * ROW_HEIGHT)
+    expect(renderedIndices()).toContain(2)
+    expect(copies()).toBe(0)
+  })
+
   it('keeps a row its conversation index, and finds it in assistant-ui by id', () => {
     const count = 100
     // assistant-ui holds row 0, row 1 and the tail: 14 messages.
