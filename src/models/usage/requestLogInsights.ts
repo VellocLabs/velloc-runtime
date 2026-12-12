@@ -413,17 +413,15 @@ async function files(read: InsightRead, query: InsightQuery): Promise<InsightRes
   const ranking = rankingOf(by, query) as Ranking
   const params: SqlValue[] = []
   const groups = fileGroups(query, ranking, params)
-  const [result, total] = await Promise.all([
-    read(
-      `SELECT g.repo, g.path, ${FILE_SUMS.map((_, i) => `g.s${i}`).join(', ')}, g.partial_reads, g.max_read_bytes
+  const result = await read(
+    `SELECT g.repo, g.path, ${FILE_SUMS.map((_, i) => `g.s${i}`).join(', ')}, g.partial_reads, g.max_read_bytes,
+      COUNT(*) OVER () AS total_files, ${FILE_SUMS.map((_, i) => `TOTAL(g.s${i}) OVER () AS t${i}`).join(', ')}
       FROM (${groups}) g
       ORDER BY ${orderBy(by, ranking, 'g.repo, g.path')}
       LIMIT ${ranking.limit + 1} OFFSET ${ranking.offset}`,
-      params,
-      ranking.limit + 1,
-    ),
-    rankingTotal(read, query, ranking),
-  ])
+    params,
+    ranking.limit + 1,
+  )
   const list = result.rows.slice(0, ranking.limit).map((row): InsightFile => {
     const repo = text(row[0])
     return {
@@ -434,6 +432,10 @@ async function files(read: InsightRead, query: InsightQuery): Promise<InsightRes
       maxReadBytes: num(row[3 + FILE_SUMS.length]),
     }
   })
+  const first = result.rows[0]
+  const total = first
+    ? { files: num(first[2 + FILE_SUMS.length + 2]), ...filesAt(first, 3 + FILE_SUMS.length + 2) }
+    : await rankingTotal(read, query, ranking)
   return { by, files: list, truncated: result.rows.length > ranking.limit, total }
 }
 
@@ -441,19 +443,25 @@ async function fileTypes(read: InsightRead, query: InsightQuery): Promise<Insigh
   const ranking = rankingOf('file_type', query) as Ranking
   const params: SqlValue[] = []
   const groups = fileGroups(query, ranking, params)
-  const [result, total] = await Promise.all([
-    read(
-      `SELECT t.ext, COUNT(*) AS files, ${FILE_SUMS.map((_, i) => `TOTAL(t.s${i}) AS s${i}`).join(', ')}, TOTAL(t.changed) AS changed
-      FROM (SELECT ${extensionOf('g.name')} AS ext, g.* FROM (${groups}) g) t
+  const result = await read(
+    `SELECT t.ext, COUNT(*) AS files, ${FILE_SUMS.map((_, i) => `TOTAL(t.s${i}) AS s${i}`).join(', ')}, TOTAL(t.changed) AS changed,
+      MAX(t.total_files) AS total_files, ${FILE_SUMS.map((_, i) => `MAX(t.t${i}) AS t${i}`).join(', ')}
+      FROM (
+        SELECT ${extensionOf('g.name')} AS ext, g.*,
+          COUNT(*) OVER () AS total_files, ${FILE_SUMS.map((_, i) => `TOTAL(g.s${i}) OVER () AS t${i}`).join(', ')}
+        FROM (${groups}) g
+      ) t
       GROUP BY t.ext
       ORDER BY ${orderBy('file_type', ranking, 't.ext')}
       LIMIT ${ranking.limit + 1} OFFSET ${ranking.offset}`,
-      params,
-      ranking.limit + 1,
-    ),
-    rankingTotal(read, query, ranking),
-  ])
+    params,
+    ranking.limit + 1,
+  )
   const types = result.rows.slice(0, ranking.limit).map((row): InsightFileType => ({ ext: text(row[0]) ?? '', files: num(row[1]), ...filesAt(row, 2) }))
+  const first = result.rows[0]
+  const total = first
+    ? { files: num(first[2 + FILE_SUMS.length + 1]), ...filesAt(first, 3 + FILE_SUMS.length + 1) }
+    : await rankingTotal(read, query, ranking)
   return { by: 'file_type', types, truncated: result.rows.length > ranking.limit, total }
 }
 

@@ -311,6 +311,8 @@ describe('usage log insights', () => {
         const fileReads = queries.filter(q => q.sql.includes('FROM file_ops'))
         expect(fileReads.length).toBeGreaterThan(0)
         if (by === 'total') expect(fileReads).toHaveLength(1)
+        // The page and its totals come from the one scan.
+        if (by === 'file_read' || by === 'file_edit' || by === 'file_type') expect(fileReads).toHaveLength(1)
         for (const q of fileReads) {
           const plan = db.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).all(...q.params) as Array<{ detail: string }>
           const details = plan.map(row => row.detail).filter(detail => /file_ops/.test(detail))
