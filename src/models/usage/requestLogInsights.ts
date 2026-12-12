@@ -400,6 +400,11 @@ function fileGroups(query: InsightQuery, ranking: Ranking, params: SqlValue[]): 
     GROUP BY f.repo, f.path${kept.length > 0 ? `\n    HAVING ${kept.join(' AND ')}` : ''}`
 }
 
+/** A ranking's totals when no group is kept. */
+const NO_FILE_TOTALS: InsightRankingTotal = {
+  files: 0, reads: 0, readBytes: 0, readLines: 0, edits: 0, failedEdits: 0, added: 0, removed: 0,
+}
+
 /** The sums of every group `fileGroups` keeps, at any offset. */
 async function rankingTotal(read: InsightRead, query: InsightQuery, ranking: Ranking): Promise<InsightRankingTotal> {
   const params: SqlValue[] = []
@@ -435,7 +440,7 @@ async function files(read: InsightRead, query: InsightQuery): Promise<InsightRes
   const first = result.rows[0]
   const total = first
     ? { files: num(first[2 + FILE_SUMS.length + 2]), ...filesAt(first, 3 + FILE_SUMS.length + 2) }
-    : await rankingTotal(read, query, ranking)
+    : ranking.offset === 0 ? NO_FILE_TOTALS : await rankingTotal(read, query, ranking)
   return { by, files: list, truncated: result.rows.length > ranking.limit, total }
 }
 
@@ -461,7 +466,7 @@ async function fileTypes(read: InsightRead, query: InsightQuery): Promise<Insigh
   const first = result.rows[0]
   const total = first
     ? { files: num(first[2 + FILE_SUMS.length + 1]), ...filesAt(first, 3 + FILE_SUMS.length + 1) }
-    : await rankingTotal(read, query, ranking)
+    : ranking.offset === 0 ? NO_FILE_TOTALS : await rankingTotal(read, query, ranking)
   return { by: 'file_type', types, truncated: result.rows.length > ranking.limit, total }
 }
 

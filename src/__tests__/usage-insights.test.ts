@@ -417,14 +417,17 @@ describe('usage log rankings', () => {
   })
 
   it('keeps only files read exactly the asked number of times, failed reads counted, still in order', async () => {
-    const { store, models } = await ranking()
+    const { store, models, queries } = await ranking()
     const once = models.filter(m => m.reads === 1)
     expect(once.length).toBeGreaterThan(10)
     const answer = await store.query({ ...range, by: 'file_read', reads: 1, order: 'readLines', limit: 10 })
     expect(answer.by === 'file_read' && answer.files.map(fileKey)).toEqual(ranked(once, [m => m.readLines, m => m.reads, m => m.readBytes], byFile).slice(0, 10).map(fileKey))
     expect(answer).toMatchObject({ truncated: true, total: { files: once.length, reads: once.length } })
+    queries.length = 0
     const none = await store.query({ ...range, by: 'file_read', reads: 0 })
     expect(none).toMatchObject({ files: [], truncated: false, total: { files: 0, reads: 0 } })
+    // An empty first page is already the totals: one file scan, not two.
+    expect(queries.filter(q => q.sql.includes('FROM file_ops'))).toHaveLength(1)
   })
 
   it('ranks files by writes with failed writes counted, and by lines added or removed', async () => {
