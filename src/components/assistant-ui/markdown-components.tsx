@@ -20,8 +20,12 @@ import { useT } from "@/browser/webview/i18n";
  * assistant-ui's PreContext, so `StaticMarkdown` must override `code`/`pre`.
  */
 
+// The markdown renderer passes this placeholder for a fence with no language.
+const NO_LANGUAGE = "unknown";
+
 export const CodeHeader: FC<CodeHeaderProps> = ({ language, code }) => {
   const t = useT();
+  const label = language === NO_LANGUAGE ? "" : language;
   const { isCopied, copyToClipboard } = useCopyToClipboard();
   const onCopy = () => {
     if (!code) return;
@@ -31,7 +35,7 @@ export const CodeHeader: FC<CodeHeaderProps> = ({ language, code }) => {
   return (
     <div className="aui-code-header-root mt-[0.75em] flex items-center justify-between rounded-t-lg border border-border/50 border-b-0 bg-muted/50 px-3 py-1.5 text-caption">
       <span className="aui-code-header-language font-medium text-muted-foreground lowercase">
-        {language}
+        {label}
       </span>
       <TooltipIconButton tooltip={t('action.copy')} onClick={onCopy}>
         {!isCopied && <CopyIcon />}
