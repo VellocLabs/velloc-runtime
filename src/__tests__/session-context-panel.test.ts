@@ -5,7 +5,9 @@
  */
 import { describe, expect, it } from 'vitest'
 import { breakdownWindow, type WindowBreakdownInput } from '../mods/windowBreakdown'
-import { contextPanelFigures } from '../engine/contextPanel'
+import { contextPanelFigures, contextPanelWindow } from '../engine/contextPanel'
+import { contextWindowOf } from '../engine/contextWindow'
+import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
 import {
   contextFill,
   contextRowViews,
@@ -78,6 +80,17 @@ describe('contextPanelFigures', () => {
     })
     expect(small.rows.find(row => row.category === 'systemPrompt')).toBeUndefined()
     expect(small.rows.find(row => row.category === 'mcpInstructions')?.tokens).toBe(100)
+  })
+
+  it('measures against the auto-compact threshold, auto included; the model window only while off', () => {
+    const model = contextWindowOf('mock', 'demo')
+    const auto = contextPanelWindow('mock', 'demo', { enabled: true })
+    expect(auto).toBe(foldTriggerTokens('mock', 'demo'))
+    expect(auto).toBeLessThan(model)
+    expect(contextPanelWindow('mock', 'demo', { enabled: true, windowTokens: 100_000 })).toBe(
+      foldTriggerTokens('mock', 'demo', 100_000),
+    )
+    expect(contextPanelWindow('mock', 'demo', { enabled: false })).toBe(model)
   })
 
   it('with auto-compaction off has no buffer', () => {
