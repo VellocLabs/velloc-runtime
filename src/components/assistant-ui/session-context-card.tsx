@@ -10,7 +10,6 @@ import { useTokenUsageContext } from "@/browser/webview/TokenUsageIndicator";
 import { baseName } from "@/utils/paths";
 import type { ContextPanelFigures } from "@/engine/contextPanel";
 import {
-  autoThresholdFigure,
   contextFill,
   contextRowViews,
   contextThresholdOptions,
@@ -134,7 +133,7 @@ function ListSection({
   );
 }
 
-function ThresholdPicker({ modelWindow, locale }: { modelWindow: number; locale: string }) {
+function ThresholdPicker({ modelWindow, autoThreshold, locale }: { modelWindow: number; autoThreshold: number; locale: string }) {
   const t = useT();
   const usage = useTokenUsageContext();
   const autoCompact = usage?.autoCompact;
@@ -142,7 +141,7 @@ function ThresholdPicker({ modelWindow, locale }: { modelWindow: number; locale:
   const current = autoCompact?.windowTokens ?? "auto";
   const options = contextThresholdOptions(modelWindow);
   const editable = !!choose && autoCompact?.enabled !== false && !autoCompact?.lockedBy && autoCompact?.canSave !== false;
-  const autoLabel = t("sessionRail.context.thresholdAuto", { value: formatTokens(autoThresholdFigure(modelWindow), locale) });
+  const autoLabel = t("sessionRail.context.thresholdAuto", { value: formatTokens(autoThreshold, locale) });
   const currentLabel = current === "auto" ? autoLabel : formatTokens(current, locale);
   if (autoCompact?.enabled === false) {
     return (
@@ -269,7 +268,7 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
               <span key={row.key} className={SWATCH_CLASS[row.swatch]} style={{ width: `${row.percent}%`, minWidth: row.tokens > 0 ? 2 : 0 }} />
             ))}
           </div>
-          <ThresholdPicker modelWindow={figures.modelWindowTokens} locale={locale} />
+          <ThresholdPicker modelWindow={figures.modelWindowTokens} autoThreshold={figures.autoThresholdTokens} locale={locale} />
           <div className="flex flex-col">
             {views.used.map((row) => (
               <div key={row.key} data-testid={`session-context-row-${row.key}`} className={LINE_CLASS}>

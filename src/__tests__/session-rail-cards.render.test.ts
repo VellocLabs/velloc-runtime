@@ -37,6 +37,7 @@ afterEach(() => {
 const FIGURES: ContextPanelFigures = {
   windowTokens: 400_000,
   modelWindowTokens: 400_000,
+  autoThresholdTokens: 367_000,
   usedTokens: 97_000,
   rows: [
     { category: 'mcpTools', tokens: 22_000 },
@@ -318,11 +319,11 @@ describe('the Environment and Context cards', () => {
     render(tree({ loadContextPanel: async () => FIGURES }, { onSetAutoCompactWindow: choose, autoCompact: { enabled: true, canSave: true } }))
     unfold('context')
     const trigger = await screen.findByTestId('session-context-threshold')
-    expect(trigger.textContent).toBe('Auto (400K)')
+    expect(trigger.textContent).toBe('Auto (367K)')
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
     const menu = await screen.findByTestId('session-context-threshold-menu')
     expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map(item => item.textContent)).toEqual([
-      'Auto (400K)Recommended',
+      'Auto (367K)Recommended',
       '400K',
       '300K',
       '200K',

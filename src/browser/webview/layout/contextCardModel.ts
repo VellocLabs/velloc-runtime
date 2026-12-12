@@ -4,19 +4,9 @@
  */
 import { MAX_AUTO_COMPACT_WINDOW, MIN_AUTO_COMPACT_WINDOW } from '../../../settings/modelSettings'
 import type { ContextPanelCategory, ContextPanelFigures } from '../../../engine/contextPanel'
-import {
-  LARGE_WINDOW_DEFAULT_TRIGGER,
-  LARGE_WINDOW_MIN_TOKENS,
-} from '../../../context/compaction/triggerThreshold'
 
 /** Fixed thresholds offered under "Auto", widest first. */
 const FIXED_THRESHOLDS = [1_000_000, 500_000, 400_000, 300_000, 200_000, 100_000] as const
-
-/** The figure "Auto" names: the 400K default on a window above 500K,
- *  else the model's window. */
-export function autoThresholdFigure(modelWindow: number): number {
-  return modelWindow > LARGE_WINDOW_MIN_TOKENS ? LARGE_WINDOW_DEFAULT_TRIGGER : modelWindow
-}
 
 /** The fixed thresholds a model with `modelWindow` tokens can use. */
 export function contextThresholdOptions(modelWindow: number): number[] {

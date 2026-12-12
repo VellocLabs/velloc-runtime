@@ -29,6 +29,8 @@ export type ContextPanelFigures = {
   windowTokens: number
   /** The model's own context window. */
   modelWindowTokens: number
+  /** Where `auto` compacts on this model: the picker's *Auto* figure. */
+  autoThresholdTokens: number
   usedTokens: number
   /** Used categories, largest first; empty ones left out. */
   rows: { category: ContextPanelCategory; tokens: number }[]
@@ -55,7 +57,13 @@ const LABEL_CATEGORY: Record<string, ContextPanelCategory> = {
 /** Pure: the panel figures from a breakdown measured against `windowTokens`. */
 export function contextPanelFigures(
   breakdown: WindowBreakdown,
-  extra: { modelWindowTokens: number; mcpInstructionChars: number; deferred: readonly ContextPanelTool[] },
+  extra: {
+    modelWindowTokens: number
+    /** Defaults to the model window. */
+    autoThresholdTokens?: number
+    mcpInstructionChars: number
+    deferred: readonly ContextPanelTool[]
+  },
 ): ContextPanelFigures {
   const instructionTokens = tokensOfChars(extra.mcpInstructionChars)
   const rows: ContextPanelFigures['rows'] = []
@@ -79,6 +87,7 @@ export function contextPanelFigures(
   return {
     windowTokens,
     modelWindowTokens: extra.modelWindowTokens,
+    autoThresholdTokens: extra.autoThresholdTokens ?? extra.modelWindowTokens,
     usedTokens,
     rows,
     bufferTokens,
@@ -131,5 +140,6 @@ export async function measureContextPanel(ledger: SessionLedger, model: string):
     (sum, entry) => sum + entry.name.length + entry.instructions.length,
     0,
   )
-  return contextPanelFigures(breakdown, { modelWindowTokens, mcpInstructionChars, deferred })
+  const autoThresholdTokens = contextPanelWindow(model, providerId, { enabled: true })
+  return contextPanelFigures(breakdown, { modelWindowTokens, autoThresholdTokens, mcpInstructionChars, deferred })
 }

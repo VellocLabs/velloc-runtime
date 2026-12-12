@@ -11,7 +11,6 @@ import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
 import {
   contextFill,
   contextRowViews,
-  autoThresholdFigure,
   contextThresholdOptions,
   formatPercent,
   formatTokens,
@@ -111,10 +110,11 @@ describe('the Context card model', () => {
     expect(contextThresholdOptions(64_000)).toEqual([])
   })
 
-  it('names the 400K default as Auto on a window above 500K', () => {
-    expect(autoThresholdFigure(1_000_000)).toBe(400_000)
-    expect(autoThresholdFigure(500_000)).toBe(500_000)
-    expect(autoThresholdFigure(200_000)).toBe(200_000)
+  it('names Auto by the point auto compacts at, not the model window', () => {
+    const extra = { modelWindowTokens: 400_000, mcpInstructionChars: 0, deferred: [] }
+    const breakdown = breakdownWindow(input)
+    expect(contextPanelFigures(breakdown, { ...extra, autoThresholdTokens: 367_000 }).autoThresholdTokens).toBe(367_000)
+    expect(contextPanelFigures(breakdown, extra).autoThresholdTokens).toBe(400_000)
   })
 
   it('gives Messages its own colour whatever its size, ranks three others and greys the rest', () => {
