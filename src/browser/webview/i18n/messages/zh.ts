@@ -1118,6 +1118,7 @@ export const zh: Messages = {
   'topbar.remoteConnect.loading': '正在读取访问链接…',
   'topbar.remoteConnect.noLink': '访问链接暂不可用。请打开远程访问设置来生成一个。',
   'topbar.remoteConnect.qrLabel': '访问链接的二维码',
+  'topbar.remoteConnect.toggleFailed': "无法更改远程访问。请打开其设置查看详情。",
   'topbar.remoteConnect.openIn': "在 {browser} 中打开",
   'topbar.remoteConnect.openFailed': "无法打开浏览器，请改为复制链接。",
   'topbar.remoteConnect.openInBrowser': "在浏览器中打开",

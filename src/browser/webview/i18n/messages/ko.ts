@@ -1120,6 +1120,7 @@ export const ko: Messages = {
   'topbar.remoteConnect.loading': '액세스 링크를 읽는 중…',
   'topbar.remoteConnect.noLink': '액세스 링크를 사용할 수 없습니다. 원격 액세스 설정을 열어 링크를 만드세요.',
   'topbar.remoteConnect.qrLabel': '액세스 링크 QR 코드',
+  'topbar.remoteConnect.toggleFailed': "원격 액세스를 변경할 수 없습니다. 자세한 내용은 설정을 여세요.",
   'topbar.remoteConnect.openIn': "{browser}에서 열기",
   'topbar.remoteConnect.openFailed': "브라우저를 열 수 없습니다. 대신 링크를 복사하세요.",
   'topbar.remoteConnect.openInBrowser': "브라우저에서 열기",

@@ -1160,6 +1160,7 @@ export const en = {
   'topbar.remoteConnect.loading': 'Reading the access link…',
   'topbar.remoteConnect.noLink': 'The access link isn\'t available. Open Remote access settings to create one.',
   'topbar.remoteConnect.qrLabel': 'QR code of the access link',
+  'topbar.remoteConnect.toggleFailed': "Couldn't change remote access. Open its settings for details.",
   'topbar.remoteConnect.openIn': "Open in {browser}",
   'topbar.remoteConnect.openFailed': "Couldn't open the browser. Copy the link instead.",
   'topbar.remoteConnect.openInBrowser': "Open in browser",

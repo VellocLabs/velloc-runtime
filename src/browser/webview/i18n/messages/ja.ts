@@ -1123,6 +1123,7 @@ export const ja: Messages = {
   'topbar.remoteConnect.loading': 'アクセスリンクを読み込んでいます…',
   'topbar.remoteConnect.noLink': 'アクセスリンクを利用できません。リモートアクセスの設定を開いて作成してください。',
   'topbar.remoteConnect.qrLabel': 'アクセスリンクの QR コード',
+  'topbar.remoteConnect.toggleFailed': "リモートアクセスを変更できませんでした。詳しくは設定を開いてください。",
   'topbar.remoteConnect.openIn': "{browser} で開く",
   'topbar.remoteConnect.openFailed': "ブラウザーを開けませんでした。代わりにリンクをコピーしてください。",
   'topbar.remoteConnect.openInBrowser': "ブラウザーで開く",

@@ -1130,6 +1130,7 @@ export const es: Messages = {
   'topbar.remoteConnect.loading': 'Leyendo el enlace de acceso…',
   'topbar.remoteConnect.noLink': 'El enlace de acceso no está disponible. Abra la configuración de acceso remoto para crear uno.',
   'topbar.remoteConnect.qrLabel': 'Código QR del enlace de acceso',
+  'topbar.remoteConnect.toggleFailed': "No se pudo cambiar el acceso remoto. Abra su configuración para ver los detalles.",
   'topbar.remoteConnect.openIn': "Abrir en {browser}",
   'topbar.remoteConnect.openFailed': "No se pudo abrir el navegador. Copie el enlace en su lugar.",
   'topbar.remoteConnect.openInBrowser': "Abrir en el navegador",

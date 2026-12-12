@@ -248,6 +248,13 @@ describe('NexusTopBar remote connect control', () => {
     fireEvent.click(screen.getByText('Cancel'))
     expect(screen.queryByTestId('topbar-remote-enable-confirm')).toBeNull()
     expect(src.request).not.toHaveBeenCalled()
+    // Switching back while the warning shows cancels it too, sending nothing.
+    fireEvent.click(screen.getByTestId('topbar-remote-toggle'))
+    await screen.findByTestId('topbar-remote-enable-confirm')
+    expect(document.activeElement).toBe(screen.getByTestId('topbar-remote-enable-confirm-button'))
+    fireEvent.click(screen.getByTestId('topbar-remote-toggle'))
+    expect(screen.queryByTestId('topbar-remote-enable-confirm')).toBeNull()
+    expect(src.request).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByTestId('topbar-remote-toggle'))
     fireEvent.click(await screen.findByTestId('topbar-remote-enable-confirm-button'))
@@ -283,6 +290,20 @@ describe('NexusTopBar remote connect control', () => {
     expect(busy.request).not.toHaveBeenCalledWith('remote.setAccess', { enabled: false })
     fireEvent.click(screen.getByTestId('topbar-remote-disable-confirm-button'))
     await waitFor(() => expect(busy.request).toHaveBeenCalledWith('remote.setAccess', { enabled: false }))
+  })
+
+  it('says so when the switch request fails', async () => {
+    const src = source()
+    src.request.mockImplementation(async (route: string) => {
+      if (route === 'remote.setAccess') throw new Error('denied')
+      return route === 'remote.currentPairing' ? { pairId: 'p1', fragment: FRAGMENT } : {}
+    })
+    renderBar({ remoteConnect: src })
+    openPopover()
+    fireEvent.click(await screen.findByTestId('topbar-remote-toggle'))
+    expect((await screen.findByTestId('topbar-remote-toggle-failed')).textContent).toBe(
+      "Couldn't change remote access. Open its settings for details.",
+    )
   })
 
   it('opens the link in the default browser through the runtime, sending no URL', async () => {

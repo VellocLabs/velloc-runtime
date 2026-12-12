@@ -116,6 +116,11 @@ function AccessSwitch({ source }: { source: RemoteConnectSource }) {
   }
 
   const onChange = (next: boolean) => {
+    // Switching back while the enable warning shows cancels it.
+    if (!next && pending?.kind === 'enable') {
+      setPending(null)
+      return
+    }
     if (next) {
       setPending({ kind: 'enable' })
       return
@@ -141,7 +146,7 @@ function AccessSwitch({ source }: { source: RemoteConnectSource }) {
       </div>
       {pending ? (
         <div
-          role="alertdialog"
+          role="group"
           aria-label={
             pending.kind === 'enable'
               ? t('settings.remoteAccess.confirmEnableTitle')
@@ -164,6 +169,7 @@ function AccessSwitch({ source }: { source: RemoteConnectSource }) {
             <Button
               type="button"
               size="sm"
+              autoFocus
               variant={pending.kind === 'enable' ? 'default' : 'destructive'}
               data-testid={
                 pending.kind === 'enable' ? 'topbar-remote-enable-confirm-button' : 'topbar-remote-disable-confirm-button'
@@ -179,7 +185,7 @@ function AccessSwitch({ source }: { source: RemoteConnectSource }) {
       ) : null}
       {failed ? (
         <p role="status" className="px-2 text-xs text-destructive" data-testid="topbar-remote-toggle-failed">
-          {t('topbar.remoteConnect.error')}
+          {t('topbar.remoteConnect.toggleFailed')}
         </p>
       ) : null}
     </div>
