@@ -91,13 +91,14 @@ describe('contextPanelFigures', () => {
     expect(contextPanelWindow('mock', 'demo', { enabled: false })).toBe(model)
   })
 
-  it('with auto-compaction off measures against the model window', () => {
+  it('with auto-compaction off nothing is reserved, so the free space is the rest of the window', () => {
     const off = contextPanelFigures(breakdownWindow({ ...input, compaction: { enabled: false } }), {
       modelWindowTokens: 400_000,
       mcpInstructionChars: 0,
       deferred: [],
     })
-    expect(off.freeTokens).toBe(400_000 - off.usedTokens)
+    expect(off.windowTokens).toBe(400_000)
+    expect(off.freeTokens).toBe(off.windowTokens - off.usedTokens)
   })
 })
 
