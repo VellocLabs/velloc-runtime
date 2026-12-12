@@ -1160,6 +1160,9 @@ export const en = {
   'topbar.remoteConnect.loading': 'Reading the access link…',
   'topbar.remoteConnect.noLink': 'The access link isn\'t available. Open Remote access settings to create one.',
   'topbar.remoteConnect.qrLabel': 'QR code of the access link',
+  'topbar.remoteConnect.openIn': "Open in {browser}",
+  'topbar.remoteConnect.openFailed': "Couldn't open the browser. Copy the link instead.",
+  'topbar.remoteConnect.openInBrowser': "Open in browser",
 
   // ── Import dialog (sessionImport/ImportDialog) ────────────────────────
   // `{source}` is the third-party product's proper name, passed as data.
@@ -1737,7 +1740,6 @@ export const en = {
   'sessionRail.env.copied': 'Copied',
   'sessionRail.env.instructions': 'Instructions',
   'sessionRail.env.memory': 'Memory',
-  'sessionRail.env.remoteControl': 'Remote Control',
   'sessionRail.context.mcpTools': 'MCP tools',
   'sessionRail.context.systemTools': 'System tools',
   'sessionRail.context.messages': 'Messages',
@@ -1762,10 +1764,6 @@ export const en = {
   'sessionRail.context.measuring': 'Measuring…',
   'sessionRail.context.unavailable': 'Not available for this session',
   'sessionRail.dialog.back': 'Back',
-  'sessionRail.env.remoteMenu': "Share link",
-  'sessionRail.env.remoteOpenIn': "Open in {browser}",
-  'sessionRail.env.remoteOpenFailed': "Couldn't open the browser. Copy the link instead.",
-  'sessionRail.env.remoteOpenInBrowser': "Open in browser",
   'sessionRail.context.percent': "{percent}%",
   'sessionRail.environment.title': "Edit environment",
   'sessionRail.environment.description': "Name, folders, memory and variables of this project's environment.",

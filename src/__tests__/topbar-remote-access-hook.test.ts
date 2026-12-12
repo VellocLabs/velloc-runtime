@@ -53,7 +53,7 @@ describe('useTopbarRemoteAccess', () => {
   beforeEach(() => __setUiChannelForTest('stable'))
   afterEach(() => __setUiChannelForTest(null))
 
-  it('gives the count and the source while remote access is on, and nothing once off', async () => {
+  it('gives the count and the source while on; once off, the source alone, to switch it back on', async () => {
     const fake = fakeConnection()
     const { result } = renderHook(() => useTopbarRemoteAccess(fake.connect, all, false))
     await waitFor(() => expect(fake.connection.subscribe).toHaveBeenCalled())
@@ -66,7 +66,19 @@ describe('useTopbarRemoteAccess', () => {
 
     fake.publish({ access: access({ enabled: false, clients: 0 }), pairings })
     expect(result.current.remoteDeviceCount).toBe(0)
+    expect(result.current.remoteConnect?.access.enabled).toBe(false)
+    expect(result.current.remoteConnect?.canSetAccess).toBe(true)
+  })
+
+  it('gives no source while off to a connection that may not switch it on', async () => {
+    const readOnly: CapabilityQuery = { can: (cap, action) => !(cap === 'remote' && action === 'setAccess') && all.can(cap, action) }
+    const fake = fakeConnection()
+    const { result } = renderHook(() => useTopbarRemoteAccess(fake.connect, readOnly, false))
+    await waitFor(() => expect(fake.connection.subscribe).toHaveBeenCalled())
+    fake.publish({ access: access({ enabled: false, clients: 0 }), pairings })
     expect(result.current.remoteConnect).toBeUndefined()
+    fake.publish({ access: access(), pairings })
+    expect(result.current.remoteConnect?.canSetAccess).toBe(false)
   })
 
   it('gives nothing on a remote client page, or without the grant', async () => {

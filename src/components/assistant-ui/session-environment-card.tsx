@@ -6,23 +6,19 @@ import {
   FolderIcon,
   GitBranchIcon,
   LaptopIcon,
-  MonitorIcon,
   SettingsIcon,
   StickyNoteIcon,
   type LucideIcon,
 } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
 import { useT } from "@/browser/webview/i18n";
 import { writeClipboard } from "@/utils/clipboard";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
-import { useRemoteAccessView } from "@/browser/webview/remote/remoteAccessView";
-import { mayIssue, useCan, useCapabilities } from "@/browser/webview/useCan";
+import { mayIssue, useCapabilities } from "@/browser/webview/useCan";
 import { InfoCard, type HandleProps } from "./session-info-card";
-import { RemoteClientPageContext, useSessionRail } from "./session-rail-context";
+import { useSessionRail } from "./session-rail-context";
 import { ProjectFolderContext } from "./thread-contexts";
 import { InstructionsDialog } from "./session-instructions-dialog";
 import { MemoryDialog } from "./session-memory-dialog";
-import { RemoteLinkMenu } from "./session-remote-link-menu";
 import { EnvironmentDialog } from "./session-environment-dialog";
 import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
 import { memorySessionEnvironmentName } from "@/browser/webview/settings/clients";
@@ -81,17 +77,13 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
   const [nameGeneration, setNameGeneration] = React.useState(0);
   const bridge = useSettingsBridge();
   const [copied, setCopied] = React.useState(false);
-  const remotePage = React.useContext(RemoteClientPageContext);
   // Showing the folder acts on the host machine (`full`): a scoped connection gets plain text.
   const capabilities = useCapabilities();
   const reveal = capabilities.can("ui", "revealProjectFolder") ? folder?.onRevealFolder : undefined;
-  const canRemote = useCan("remote", "setAccess") && !remotePage;
-  const { view, connection } = useRemoteAccessView(rail?.runtimeConnection, canRemote);
   const projectRoot = rail?.projectRoot;
   const branch = rail?.branch;
   const projectName = projectRoot ? basenameRuntimePath(projectRoot) : "";
   const environmentName = savedName || projectName;
-  const access = view?.access;
   const sessionId = rail?.sessionId ?? null;
   // The environment actions are `full`: a scoped page keeps the settings link.
   const canEditEnvironment =
@@ -120,16 +112,6 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
     const timer = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(timer);
   }, [copied]);
-
-  const onRemoteChange = (next: boolean) => {
-    // Turning remote access on, or off with devices attached, goes through the
-    // Remote access page's own confirmations.
-    if (next || (access?.clients ?? 0) > 0 || !connection) {
-      rail?.openSettings?.("remoteAccess");
-      return;
-    }
-    void connection.request("remote.setAccess", { enabled: false }).catch(() => {});
-  };
 
   return (
     <InfoCard
@@ -214,19 +196,6 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
               label={t("sessionRail.env.memory")}
               onClick={() => setDialog("memory")}
             />
-          ) : null}
-          {canRemote && access?.supported ? (
-            <div className="flex h-8 min-w-0 items-center gap-2 px-1 text-[13px]">
-              <MonitorIcon aria-hidden strokeWidth={1.75} className={ICON_CLASS} />
-              <span className="min-w-0 flex-1 truncate">{t("sessionRail.env.remoteControl")}</span>
-              {access.enabled && connection ? <RemoteLinkMenu access={access} connection={connection} /> : null}
-              <Switch
-                data-testid="session-env-remote"
-                checked={access.enabled}
-                onCheckedChange={onRemoteChange}
-                aria-label={t("sessionRail.env.remoteControl")}
-              />
-            </div>
           ) : null}
         </div>
       ) : null}
