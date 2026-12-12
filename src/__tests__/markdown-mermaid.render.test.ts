@@ -243,6 +243,17 @@ describe('MarkdownText (chat messages) componentsByLanguage hook', () => {
     expect(header!.textContent).toContain('ts')
   })
 
+  it('a fence with no language shows no language label, only the copy button', () => {
+    render(createElement(makeChatHarness('```\nAll files  [Reads | Edits]\n```')))
+    const code = document.querySelector('pre > code')
+    expect(code!.textContent).toContain('All files')
+    const header = document.querySelector('.aui-code-header-root')
+    expect(header).not.toBeNull()
+    expect(header!.querySelector('.aui-code-header-language')!.textContent).toBe('')
+    expect(header!.textContent).not.toContain('unknown')
+    expect(header!.querySelector('button')).not.toBeNull()
+  })
+
   it('code-block copy uses the robust clipboard util and gates on success', async () => {
     const util = await import('../utils/clipboard')
     const writeSpy = vi.spyOn(util, 'writeClipboard')
