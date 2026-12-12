@@ -161,6 +161,8 @@ describe('the Environment and Context cards', () => {
     expect(screen.getByTestId('session-env-branch').textContent).toBe('main')
     expect(screen.getByTestId('session-env-instructions').textContent).toBe('Instructions')
     expect(screen.getByTestId('session-env-memory').textContent).toBe('Memory')
+    // Remote access is switched from the top bar, not here.
+    expect(screen.queryByTestId('session-env-remote')).toBeNull()
     expect(screen.getByTestId('session-env-folder').getAttribute('data-path')).toBe('D:\\work\\velloc')
     expect(screen.getByTestId('session-env-copy-path').getAttribute('aria-label')).toBe('Copy path')
     fireEvent.click(screen.getByTestId('session-env-folder'))

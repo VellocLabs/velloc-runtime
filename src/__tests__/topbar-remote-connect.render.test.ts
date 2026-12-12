@@ -16,9 +16,10 @@ vi.mock('../utils/clipboard', async importOriginal => ({
 }))
 
 /**
- * The desktop top bar's remote-access connect control (F-24): shown while
- * remote access is enabled, even with no device connected; its popover draws
- * the share link as a QR code and copies it.
+ * The desktop top bar's remote-access control (F-24): a monitor icon while
+ * remote access is off, whose popover switches it on after the warning; once
+ * on, a QR-code icon whose wider popover keeps the switch, draws the share
+ * link as a QR code, opens it in the default browser and copies it.
  */
 
 const FRAGMENT = 'pair=p1.s3cr3t'
@@ -44,15 +45,25 @@ function access(over: Partial<RemoteAccessState> = {}): RemoteAccessState {
 function source(
   over: Partial<RemoteAccessState> = {},
   pairing: unknown = { pairId: 'p1', fragment: FRAGMENT },
+  answers: { browser?: string | null; opened?: unknown; canSetAccess?: boolean; canOpenLink?: boolean } = {},
 ): RemoteConnectSource & { request: ReturnType<typeof vi.fn> } {
-  const request = vi.fn(async () => pairing)
+  const request = vi.fn(async (route: string) => {
+    if (route === 'remote.currentPairing') return pairing
+    if (route === 'remote.defaultBrowser') return { name: answers.browser ?? null }
+    if (route === 'remote.openShareLink') return answers.opened ?? { opened: true }
+    return {}
+  })
   return {
     access: access(over),
     pairingKey: 'p1',
     connection: { request } as unknown as RemoteConnectSource['connection'],
+    canSetAccess: answers.canSetAccess ?? true,
+    canOpenLink: answers.canOpenLink ?? true,
     request,
   }
 }
+
+const OFF = { enabled: false, state: 'off' as const, addresses: [] }
 
 function renderBar(props: Record<string, unknown>) {
   const onOpenSettings = vi.fn()
@@ -99,8 +110,8 @@ describe('NexusTopBar remote connect control', () => {
     expect(button.hasAttribute('data-count')).toBe(false)
   })
 
-  it('is absent while remote access is off, and on a remote client page', () => {
-    renderBar({ remoteConnect: source({ enabled: false, state: 'off' }) })
+  it('is absent while off to a connection that may not switch it on, and on a remote client page', () => {
+    renderBar({ remoteConnect: source(OFF, undefined, { canSetAccess: false }) })
     expect(screen.queryByTestId('topbar-remote-devices')).toBeNull()
     cleanup()
     renderBar({
@@ -209,6 +220,121 @@ describe('NexusTopBar remote connect control', () => {
     fireEvent.click(screen.getByTestId('topbar-remote-connect-settings'))
     expect(onOpenSettings).toHaveBeenCalledWith('remoteAccess')
     await waitFor(() => expect(screen.queryByTestId('topbar-remote-connect')).toBeNull())
+  })
+
+  it('while off, is a monitor icon offering to enable remote access, with only the switch inside', async () => {
+    const src = source(OFF)
+    renderBar({ remoteConnect: src })
+    const button = screen.getByTestId('topbar-remote-devices')
+    expect(button.getAttribute('aria-label')).toBe('Enable remote access')
+    expect(button.getAttribute('data-remote')).toBe('off')
+    expect(button.querySelector('.lucide-monitor')).not.toBeNull()
+    openPopover()
+    const toggle = await screen.findByTestId('topbar-remote-toggle')
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByTestId('topbar-remote-connect').getAttribute('data-remote')).toBe('off')
+    expect(screen.queryByTestId('topbar-remote-connect-qr')).toBeNull()
+    expect(screen.queryByTestId('topbar-remote-connect-copy')).toBeNull()
+    expect(src.request).not.toHaveBeenCalled()
+  })
+
+  it('switches on only after the warning, then grows into the share panel and changes the icon', async () => {
+    const src = source(OFF)
+    const { rerender } = renderBar({ remoteConnect: src })
+    openPopover()
+    fireEvent.click(await screen.findByTestId('topbar-remote-toggle'))
+    const confirm = await screen.findByTestId('topbar-remote-enable-confirm')
+    expect(confirm.textContent).toContain('Enable')
+    // Cancel leaves it off and sends nothing.
+    fireEvent.click(screen.getByText('Cancel'))
+    expect(screen.queryByTestId('topbar-remote-enable-confirm')).toBeNull()
+    expect(src.request).not.toHaveBeenCalled()
+    // Switching back while the warning shows cancels it too, sending nothing.
+    fireEvent.click(screen.getByTestId('topbar-remote-toggle'))
+    await screen.findByTestId('topbar-remote-enable-confirm')
+    expect(document.activeElement).toBe(screen.getByTestId('topbar-remote-enable-confirm-button'))
+    fireEvent.click(screen.getByTestId('topbar-remote-toggle'))
+    expect(screen.queryByTestId('topbar-remote-enable-confirm')).toBeNull()
+    expect(src.request).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByTestId('topbar-remote-toggle'))
+    fireEvent.click(await screen.findByTestId('topbar-remote-enable-confirm-button'))
+    await waitFor(() => expect(src.request).toHaveBeenCalledWith('remote.setAccess', { enabled: true }))
+
+    // The published state turns it on: same popover, now the share panel.
+    const on = source({}, undefined, { browser: 'Google Chrome' })
+    rerender({ remoteConnect: on })
+    await screen.findByTestId('topbar-remote-connect-qr')
+    expect(screen.getByTestId('topbar-remote-connect').getAttribute('data-remote')).toBe('on')
+    expect(screen.getByTestId('topbar-remote-toggle').getAttribute('aria-checked')).toBe('true')
+    const button = screen.getByTestId('topbar-remote-devices')
+    expect(button.getAttribute('data-remote')).toBe('on')
+    expect(button.querySelector('.lucide-qr-code')).not.toBeNull()
+    await waitFor(() =>
+      expect(screen.getByTestId('topbar-remote-connect-open').textContent).toBe('Open in Google Chrome'),
+    )
+  })
+
+  it('switches off at once with nobody connected, and asks first with devices connected', async () => {
+    const idle = source()
+    renderBar({ remoteConnect: idle })
+    openPopover()
+    fireEvent.click(await screen.findByTestId('topbar-remote-toggle'))
+    await waitFor(() => expect(idle.request).toHaveBeenCalledWith('remote.setAccess', { enabled: false }))
+    cleanup()
+
+    const busy = source({ clients: 2 })
+    renderBar({ remoteConnect: busy, remoteDeviceCount: 2 })
+    openPopover()
+    fireEvent.click(await screen.findByTestId('topbar-remote-toggle'))
+    await screen.findByTestId('topbar-remote-disable-confirm')
+    expect(busy.request).not.toHaveBeenCalledWith('remote.setAccess', { enabled: false })
+    fireEvent.click(screen.getByTestId('topbar-remote-disable-confirm-button'))
+    await waitFor(() => expect(busy.request).toHaveBeenCalledWith('remote.setAccess', { enabled: false }))
+  })
+
+  it('says so when the switch request fails', async () => {
+    const src = source()
+    src.request.mockImplementation(async (route: string) => {
+      if (route === 'remote.setAccess') throw new Error('denied')
+      return route === 'remote.currentPairing' ? { pairId: 'p1', fragment: FRAGMENT } : {}
+    })
+    renderBar({ remoteConnect: src })
+    openPopover()
+    fireEvent.click(await screen.findByTestId('topbar-remote-toggle'))
+    expect((await screen.findByTestId('topbar-remote-toggle-failed')).textContent).toBe(
+      "Couldn't change remote access. Open its settings for details.",
+    )
+  })
+
+  it('opens the link in the default browser through the runtime, sending no URL', async () => {
+    const src = source()
+    renderBar({ remoteConnect: src })
+    openPopover()
+    const open = await screen.findByTestId('topbar-remote-connect-open')
+    expect(open.textContent).toBe('Open in browser')
+    fireEvent.click(open)
+    expect(src.request).toHaveBeenCalledWith('remote.openShareLink', {})
+    await waitFor(() => expect(screen.queryByTestId('topbar-remote-connect')).toBeNull())
+  })
+
+  it('offers no Open item, and asks no browser name, to a connection that may not open the link', async () => {
+    const src = source({}, undefined, { canOpenLink: false })
+    renderBar({ remoteConnect: src })
+    openPopover()
+    await screen.findByTestId('topbar-remote-connect-copy')
+    expect(screen.queryByTestId('topbar-remote-connect-open')).toBeNull()
+    expect(src.request).not.toHaveBeenCalledWith('remote.defaultBrowser', {})
+  })
+
+  it('a failed open keeps the popover open and says so', async () => {
+    renderBar({ remoteConnect: source({}, undefined, { opened: { opened: false, reason: 'no_host' } }) })
+    openPopover()
+    fireEvent.click(await screen.findByTestId('topbar-remote-connect-open'))
+    expect((await screen.findByTestId('topbar-remote-connect-open-failed')).textContent).toBe(
+      "Couldn't open the browser. Copy the link instead.",
+    )
+    expect(screen.getByTestId('topbar-remote-connect')).toBeTruthy()
   })
 
   it('closes on Escape and returns focus to the button', async () => {

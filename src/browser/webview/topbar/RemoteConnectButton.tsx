@@ -1,16 +1,23 @@
 /**
- * The desktop top bar's remote-access connect control (F-24): shown while
- * remote access is enabled, with the device count as a badge; its popover
- * holds the share link's QR code, Copy link and a way into settings.
+ * The desktop top bar's remote-access control (F-24). While remote access is
+ * off it is a monitor icon whose popover holds the *Remote access* switch;
+ * once on, a QR-code icon (with the device count as a badge) whose wider
+ * popover keeps the switch and adds the share link's QR code, opening it in
+ * the desktop's default browser, Copy link and a way into settings.
+ * Switching on asks once, in place, with the same warning as the Remote access
+ * settings page; switching off with devices connected says they drop.
  * Security: the link carries the pairing secret. It is read only while the
- * popover is open, and only drawn as a QR code or copied.
+ * popover is open and access is on, and only drawn as a QR code, handed to the
+ * runtime's `remote.openShareLink` (which builds the link itself) or copied.
  */
 import * as React from 'react'
-import { CopyIcon, QrCodeIcon, SettingsIcon } from 'lucide-react'
+import { CopyIcon, ExternalLinkIcon, MonitorIcon, QrCodeIcon, SettingsIcon } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 
 import { writeClipboard } from '../../../utils/clipboard'
 import type { RuntimeConnection } from '../../runtimeClient/RuntimeConnection'
@@ -22,12 +29,16 @@ import { preferredShareLink, readCurrentPairing } from '../remote/shareLink'
 const loadQrCodeSvg = () => import('../remote/QrCodeSvg')
 const QrCodeSvg = React.lazy(async () => ({ default: (await loadQrCodeSvg()).QrCodeSvg }))
 
-/** What the control needs to find the share link. */
+/** What the control needs to show, switch and share remote access. */
 export type RemoteConnectSource = {
   access: RemoteAccessState
   /** The live pairing's id; a new one (Regenerate link) re-reads the link. */
   pairingKey: string | null
   connection: Pick<RuntimeConnection, 'request'>
+  /** Whether this connection may switch remote access on or off. */
+  canSetAccess: boolean
+  /** Whether this connection may open the link in the desktop's browser. */
+  canOpenLink: boolean
 }
 
 type LinkRead =
@@ -35,26 +46,17 @@ type LinkRead =
   | { kind: 'unavailable' }
   | { kind: 'link'; url: string }
 
-/** The popover body. Mounted only while open, so the link lives no longer. */
-function RemoteConnectPanel({
-  source,
-  devicesLabel,
-  onOpenSettings,
-}: {
-  source: RemoteConnectSource
-  devicesLabel: string | null
-  onOpenSettings: () => void
-}) {
-  const t = useT()
+/** A pending switch: the warning before on, or the device count before off. */
+type Pending = { kind: 'enable' } | { kind: 'disable'; clients: number } | null
+
+const ROW_CLASS = 'w-full justify-start gap-2 px-2 font-normal'
+
+/** The share link while access is on and reachable; re-read on a new pairing. */
+function useShareLink(source: RemoteConnectSource): LinkRead | null {
   const { access, connection, pairingKey } = source
-  const listening = access.state === 'listening'
+  const listening = access.enabled && access.state === 'listening'
   const hasAddress = access.addresses.length > 0
   const [fragment, setFragment] = React.useState<string | null | undefined>(undefined)
-  const [feedback, setFeedback] = React.useState<'idle' | 'copied' | 'failed'>('idle')
-
-  React.useEffect(() => {
-    void loadQrCodeSvg()
-  }, [])
 
   React.useEffect(() => {
     if (!listening || !hasAddress) return
@@ -68,34 +70,163 @@ function RemoteConnectPanel({
     }
   }, [connection, listening, hasAddress, pairingKey])
 
+  if (!listening || !hasAddress) return null
+  if (fragment === undefined) return { kind: 'loading' }
+  if (fragment === null) return { kind: 'unavailable' }
+  const url = preferredShareLink(access, fragment)
+  return url ? { kind: 'link', url } : { kind: 'unavailable' }
+}
+
+/** The default browser's name, asked once per open; null when unknown. */
+function useDefaultBrowser(enabled: boolean, connection: Pick<RuntimeConnection, 'request'>): string | null {
+  const [name, setName] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (!enabled) return
+    let live = true
+    void connection
+      .request<{ name: string | null }>('remote.defaultBrowser', {})
+      .then(r => {
+        if (live) setName(typeof r?.name === 'string' && r.name ? r.name : null)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [enabled, connection])
+  return name
+}
+
+/** The switch row, and the confirmation it asks for in place. */
+function AccessSwitch({ source }: { source: RemoteConnectSource }) {
+  const t = useT()
+  const { access, connection, canSetAccess } = source
+  const [pending, setPending] = React.useState<Pending>(null)
+  const [busy, setBusy] = React.useState(false)
+  const [failed, setFailed] = React.useState(false)
+
+  const apply = async (enabled: boolean) => {
+    setPending(null)
+    setBusy(true)
+    setFailed(false)
+    try {
+      await connection.request('remote.setAccess', { enabled })
+    } catch {
+      setFailed(true)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onChange = (next: boolean) => {
+    // Switching back while the enable warning shows cancels it.
+    if (!next && pending?.kind === 'enable') {
+      setPending(null)
+      return
+    }
+    if (next) {
+      setPending({ kind: 'enable' })
+      return
+    }
+    if (access.clients > 0) {
+      setPending({ kind: 'disable', clients: access.clients })
+      return
+    }
+    void apply(false)
+  }
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex h-8 items-center gap-2 px-2">
+        <span className="min-w-0 flex-1 truncate text-sm font-medium">{t('settings.remoteAccess.title')}</span>
+        <Switch
+          data-testid="topbar-remote-toggle"
+          checked={access.enabled || pending?.kind === 'enable'}
+          disabled={!canSetAccess || busy}
+          onCheckedChange={onChange}
+          aria-label={t('settings.remoteAccess.title')}
+        />
+      </div>
+      {pending ? (
+        <div
+          role="group"
+          aria-label={
+            pending.kind === 'enable'
+              ? t('settings.remoteAccess.confirmEnableTitle')
+              : t('settings.remoteAccess.disableConfirmTitle')
+          }
+          data-testid={pending.kind === 'enable' ? 'topbar-remote-enable-confirm' : 'topbar-remote-disable-confirm'}
+          className="flex flex-col gap-2 rounded-md bg-muted/60 p-2"
+        >
+          <p className="text-xs text-muted-foreground">
+            {pending.kind === 'enable'
+              ? t('settings.remoteAccess.confirmEnableBody')
+              : pending.clients === 1
+                ? t('settings.remoteAccess.disableConfirmBodyOne')
+                : t('settings.remoteAccess.disableConfirmBody', { count: pending.clients })}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="ghost" size="sm" onClick={() => setPending(null)}>
+              {t('settings.remoteAccess.cancel')}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              autoFocus
+              variant={pending.kind === 'enable' ? 'default' : 'destructive'}
+              data-testid={
+                pending.kind === 'enable' ? 'topbar-remote-enable-confirm-button' : 'topbar-remote-disable-confirm-button'
+              }
+              onClick={() => void apply(pending.kind === 'enable')}
+            >
+              {pending.kind === 'enable'
+                ? t('settings.remoteAccess.confirmEnableButton')
+                : t('settings.remoteAccess.disableConfirmButton')}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {failed ? (
+        <p role="status" className="px-2 text-xs text-destructive" data-testid="topbar-remote-toggle-failed">
+          {t('topbar.remoteConnect.toggleFailed')}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** The share link, while access is on: QR code, open in the browser, copy. */
+function SharePanel({ source, onClose }: { source: RemoteConnectSource; onClose: () => void }) {
+  const t = useT()
+  const { access, connection } = source
+  const read = useShareLink(source)
+  const browser = useDefaultBrowser(source.canOpenLink, connection)
+  const [feedback, setFeedback] = React.useState<'idle' | 'copied' | 'failed'>('idle')
+  const [openFailed, setOpenFailed] = React.useState(false)
+
+  React.useEffect(() => {
+    void loadQrCodeSvg()
+  }, [])
+
   React.useEffect(() => {
     if (feedback === 'idle') return
     const timer = setTimeout(() => setFeedback('idle'), 2000)
     return () => clearTimeout(timer)
   }, [feedback])
 
-  const read: LinkRead =
-    fragment === undefined
-      ? { kind: 'loading' }
-      : fragment === null
-        ? { kind: 'unavailable' }
-        : (() => {
-            const url = preferredShareLink(access, fragment)
-            return url ? { kind: 'link' as const, url } : { kind: 'unavailable' as const }
-          })()
-
+  const listening = access.state === 'listening'
+  const hasAddress = access.addresses.length > 0
   const note = !listening
     ? access.state === 'error'
       ? t('topbar.remoteConnect.error')
       : t('topbar.remoteConnect.starting')
     : !hasAddress
       ? t('topbar.remoteConnect.noAddress')
-      : read.kind === 'loading'
+      : read?.kind === 'loading'
         ? t('topbar.remoteConnect.loading')
-        : read.kind === 'unavailable'
+        : read?.kind === 'unavailable'
           ? t('topbar.remoteConnect.noLink')
           : null
-  const url = listening && hasAddress && read.kind === 'link' ? read.url : null
+  const url = read?.kind === 'link' ? read.url : null
 
   const copy = async () => {
     if (!url) return
@@ -103,55 +234,94 @@ function RemoteConnectPanel({
     setFeedback(ok ? 'copied' : 'failed')
   }
 
+  const open = () => {
+    setOpenFailed(false)
+    void connection.request<{ opened?: unknown }>('remote.openShareLink', {}).then(
+      answer => {
+        if (answer?.opened === true) onClose()
+        else setOpenFailed(true)
+      },
+      () => setOpenFailed(true),
+    )
+  }
+
+  if (!url) {
+    return (
+      <p className="px-2 text-muted-foreground text-sm" data-testid="topbar-remote-connect-note">
+        {note}
+      </p>
+    )
+  }
   return (
-    <div className="flex flex-col gap-3 p-2">
-      <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-medium">{t('topbar.remoteConnect.title')}</span>
-        {devicesLabel ? (
-          <span className="text-muted-foreground text-xs" data-testid="topbar-remote-connect-devices">
-            {devicesLabel}
-          </span>
-        ) : null}
+    <div className="flex flex-col gap-1">
+      <div className="flex flex-col items-center gap-1 px-2 pb-1">
+        <React.Suspense fallback={<div aria-hidden className="size-48" />}>
+          <QrCodeSvg
+            text={url}
+            label={t('topbar.remoteConnect.qrLabel')}
+            testId="topbar-remote-connect-qr"
+            className="size-48 rounded-sm"
+          />
+        </React.Suspense>
+        <p className="text-center text-muted-foreground text-xs">{t('topbar.remoteConnect.hint')}</p>
       </div>
-      {url ? (
-        <>
-          <React.Suspense fallback={<div aria-hidden className="mx-auto size-48" />}>
-            <QrCodeSvg
-              text={url}
-              label={t('topbar.remoteConnect.qrLabel')}
-              testId="topbar-remote-connect-qr"
-              className="mx-auto size-48 rounded-sm"
-            />
-          </React.Suspense>
-          <p className="text-muted-foreground text-center text-xs">{t('topbar.remoteConnect.hint')}</p>
-          <Button
-            type="button"
-            size="sm"
-            data-testid="topbar-remote-connect-copy"
-            onClick={() => void copy()}
-          >
-            <CopyIcon className="size-4" aria-hidden />
-            {feedback === 'copied'
-              ? t('topbar.remoteConnect.copied')
-              : feedback === 'failed'
-                ? t('topbar.remoteConnect.copyFailed')
-                : t('topbar.remoteConnect.copyLink')}
-          </Button>
-        </>
-      ) : (
-        <p className="text-muted-foreground text-sm" data-testid="topbar-remote-connect-note">
-          {note}
+      <div className="-mx-1 my-1 h-px bg-border" />
+      {source.canOpenLink ? (
+        <Button type="button" variant="ghost" size="sm" className={ROW_CLASS} data-testid="topbar-remote-connect-open" onClick={open}>
+          <ExternalLinkIcon className="size-4 text-muted-foreground" aria-hidden />
+          {browser ? t('topbar.remoteConnect.openIn', { browser }) : t('topbar.remoteConnect.openInBrowser')}
+        </Button>
+      ) : null}
+      <Button type="button" variant="ghost" size="sm" className={ROW_CLASS} data-testid="topbar-remote-connect-copy" onClick={() => void copy()}>
+        <CopyIcon className="size-4 text-muted-foreground" aria-hidden />
+        {feedback === 'copied'
+          ? t('topbar.remoteConnect.copied')
+          : feedback === 'failed'
+            ? t('topbar.remoteConnect.copyFailed')
+            : t('topbar.remoteConnect.copyLink')}
+      </Button>
+      {openFailed ? (
+        <p role="status" data-testid="topbar-remote-connect-open-failed" className="px-2 text-xs text-destructive">
+          {t('topbar.remoteConnect.openFailed')}
         </p>
-      )}
+      ) : null}
+    </div>
+  )
+}
+
+/** The popover body. Mounted only while open, so the link lives no longer. */
+function RemoteConnectPanel({
+  source,
+  devicesLabel,
+  onOpenSettings,
+  onClose,
+}: {
+  source: RemoteConnectSource
+  devicesLabel: string | null
+  onOpenSettings: () => void
+  onClose: () => void
+}) {
+  const t = useT()
+  const enabled = source.access.enabled
+  return (
+    <div className="flex flex-col gap-1 p-1">
+      <AccessSwitch source={source} />
+      {enabled && devicesLabel ? (
+        <span className="px-2 text-muted-foreground text-xs" data-testid="topbar-remote-connect-devices">
+          {devicesLabel}
+        </span>
+      ) : null}
+      {enabled ? <SharePanel source={source} onClose={onClose} /> : null}
+      <div className="-mx-1 my-1 h-px bg-border" />
       <Button
         type="button"
         variant="ghost"
         size="sm"
-        className="justify-start"
+        className={ROW_CLASS}
         data-testid="topbar-remote-connect-settings"
         onClick={onOpenSettings}
       >
-        <SettingsIcon className="size-4" aria-hidden />
+        <SettingsIcon className="size-4 text-muted-foreground" aria-hidden />
         {t('topbar.remoteConnect.settings')}
       </Button>
     </div>
@@ -175,7 +345,9 @@ export function RemoteConnectButton({
 }) {
   const t = useT()
   const [open, setOpen] = React.useState(false)
-  const label = devicesLabel ?? t('topbar.remoteConnect.title')
+  const enabled = source.access.enabled
+  const label = enabled ? (devicesLabel ?? t('topbar.remoteConnect.title')) : t('settings.remoteAccess.enable')
+  const Icon = enabled ? QrCodeIcon : MonitorIcon
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <Tooltip>
@@ -186,14 +358,15 @@ export function RemoteConnectButton({
               variant="ghost"
               size="icon-sm"
               data-testid="topbar-remote-devices"
-              data-count={deviceCount > 0 ? deviceCount : undefined}
+              data-remote={enabled ? 'on' : 'off'}
+              data-count={enabled && deviceCount > 0 ? deviceCount : undefined}
               {...foldProps}
               aria-label={label}
               aria-expanded={open}
               className="relative"
             >
-              <QrCodeIcon className="size-4" />
-              {deviceCount > 0 ? (
+              <Icon className="size-4" />
+              {enabled && deviceCount > 0 ? (
                 <span
                   aria-hidden
                   className="absolute right-0.5 top-0.5 flex min-w-3.5 items-center justify-center rounded-full bg-primary px-1 text-[9px] font-medium leading-none text-primary-foreground"
@@ -209,13 +382,15 @@ export function RemoteConnectButton({
       <PopoverContent
         side="bottom"
         align="start"
-        className="w-64 p-1"
+        className={cn('p-1 transition-[width]', enabled ? 'w-72' : 'w-60')}
         data-testid="topbar-remote-connect"
+        data-remote={enabled ? 'on' : 'off'}
       >
         {open ? (
           <RemoteConnectPanel
             source={source}
             devicesLabel={devicesLabel}
+            onClose={() => setOpen(false)}
             onOpenSettings={() => {
               setOpen(false)
               onOpenSettings()

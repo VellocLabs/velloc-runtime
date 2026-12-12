@@ -5,6 +5,7 @@ import {
   DownloadIcon,
   EllipsisVerticalIcon,
   PanelLeftIcon,
+  MonitorIcon,
   QrCodeIcon,
   SettingsIcon,
   SquareChartGanttIcon,
@@ -288,7 +289,12 @@ export function NexusTopBar({
           !(kind === "mods" && !hasModPanes && !open.has(kind)),
       )
     : [];
-  const remoteConnectSource = !remoteHost && remoteConnect?.access.enabled ? remoteConnect : null;
+  // Shown while remote access is on, or off to a connection that may switch it on.
+  const remoteConnectSource =
+    !remoteHost && remoteConnect && (remoteConnect.access.enabled || remoteConnect.canSetAccess)
+      ? remoteConnect
+      : null;
+  const remoteOff = remoteConnectSource !== null && !remoteConnectSource.access.enabled;
   const deviceCount = remoteDeviceCount && remoteDeviceCount > 0 ? remoteDeviceCount : 0;
   const showRemoteDevices = !remoteHost && (remoteConnectSource !== null || deviceCount > 0);
   const importEntries = onOpenImport && importSources ? importSources : [];
@@ -329,8 +335,9 @@ export function NexusTopBar({
   const foldedPlugins = (plugins?.items ?? []).filter((item) =>
     folded.has(pluginFoldKey(item.id)),
   );
-  const remoteDevicesLabel =
-    deviceCount === 0
+  const remoteDevicesLabel = remoteOff
+    ? t("settings.remoteAccess.enable")
+    : deviceCount === 0
       ? t("topbar.remoteConnect.title")
       : deviceCount === 1
         ? t("topbar.remoteDevicesOne")
@@ -478,8 +485,8 @@ export function NexusTopBar({
             <TooltipContent side="bottom">{t("topbar.customize")}</TooltipContent>
           </Tooltip>
         ) : null}
-        {/* Remote access: the connect popover while it is enabled, else the
-            connected-device count alone. Just before the search control, so
+        {/* Remote access: the switch-and-connect popover (a monitor icon while
+            off, the QR code once on), else the connected-device count alone. Just before the search control, so
             its appearing and going never shifts the buttons to its left. */}
         {showRemoteDevices && !remoteFolded && remoteConnectSource ? (
           <RemoteConnectButton
@@ -776,7 +783,11 @@ export function NexusTopBar({
                     data-testid="topbar-folded-remote-devices"
                     className={MENU_ITEM_CLASS}
                   >
-                    <QrCodeIcon aria-hidden className="size-4 text-muted-foreground" />
+                    {remoteOff ? (
+                      <MonitorIcon aria-hidden className="size-4 text-muted-foreground" />
+                    ) : (
+                      <QrCodeIcon aria-hidden className="size-4 text-muted-foreground" />
+                    )}
                     <span className="flex-1">{remoteDevicesLabel}</span>
                   </DropdownMenuPrimitive.Item>
                 ) : null}

@@ -2,9 +2,10 @@
  * The desktop top bar's remote-access inputs (F-24): the connected-device
  * count and the connect button's link source. Read from the page's shared
  * `remote/state` store, and only by a connection that may read the topic at
- * all (the desktop, a manager). Both are empty unless remote access is on and
- * the Remote access settings section is one this connection may open: the
- * control's settings entry leads there, and must not land anywhere else.
+ * all (the desktop, a manager). Both are empty unless the Remote access
+ * settings section is one this connection may open (the control's settings
+ * entry leads there, and must not land anywhere else), and while remote access
+ * is off the source is given only to a connection that may switch it on.
  */
 import * as React from 'react'
 
@@ -23,8 +24,10 @@ export function useTopbarRemoteAccess(
     runtimeConnection,
     capabilities.can('remote', 'pairList'),
   )
-  const reachable =
-    !!view?.access.enabled &&
+  const canSetAccess = capabilities.can('remote', 'setAccess')
+  const canOpenLink = capabilities.can('remote', 'openShareLink')
+  const sectionVisible =
+    !!view &&
     isSettingsSectionVisible(
       'remoteAccess',
       capabilities,
@@ -32,15 +35,17 @@ export function useTopbarRemoteAccess(
       undefined,
       remoteClient,
     )
+  const enabled = !!view?.access.enabled
+  const reachable = sectionVisible && (enabled || canSetAccess)
   // The live pairing's id: a new one (Regenerate) re-reads the link.
   const pairingKey =
     view?.pairings.find(p => !p.revoked && p.expiresAt > Date.now())?.pairId ?? null
   const remoteConnect = React.useMemo(
     () =>
       reachable && view && connection
-        ? { access: view.access, pairingKey, connection }
+        ? { access: view.access, pairingKey, connection, canSetAccess, canOpenLink }
         : undefined,
-    [reachable, view, connection, pairingKey],
+    [reachable, view, connection, pairingKey, canSetAccess, canOpenLink],
   )
-  return { remoteDeviceCount: reachable && view ? view.access.clients : 0, remoteConnect }
+  return { remoteDeviceCount: reachable && enabled && view ? view.access.clients : 0, remoteConnect }
 }
