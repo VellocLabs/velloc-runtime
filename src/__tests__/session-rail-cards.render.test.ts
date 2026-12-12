@@ -48,8 +48,7 @@ const FIGURES: ContextPanelFigures = {
     { category: 'skills', tokens: 8_000 },
     { category: 'mcpInstructions', tokens: 4_000 },
   ],
-  bufferTokens: 33_000,
-  freeTokens: 270_000,
+  freeTokens: 303_000,
   deferredMcpTokens: 168_000,
   deferredSystemTokens: 22_000,
   mcpTools: [{ name: 'mcp__docs__search', serverName: 'docs', tokens: 1_000 }],
@@ -293,8 +292,7 @@ describe('the Environment and Context cards', () => {
     unfold('context')
     await waitFor(() => expect(screen.getByTestId('session-context-used').textContent).toBe('24% used'))
     expect(screen.getByTestId('session-context-row-mcpTools').textContent).toBe('MCP tools22K5.5%')
-    expect(screen.getByTestId('session-context-row-buffer').textContent).toBe('Auto-compact buffer33K8.3%')
-    expect(screen.getByTestId('session-context-row-free').textContent).toBe('Free space270K67.5%')
+    expect(screen.getByTestId('session-context-row-free').textContent).toBe('Free space303K75.8%')
     expect(screen.getByTestId('session-context-row-deferredMcp').textContent).toBe('MCP tools (deferred)168K—')
     const memory = screen.getByTestId('session-context-list-memory')
     expect(memory.textContent).toBe('Memory files2')

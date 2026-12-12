@@ -35,7 +35,6 @@ const SWATCH_CLASS: Record<ContextSwatch, string> = {
   c3: "bg-context-3",
   c4: "bg-context-4",
   other: "bg-context-other",
-  buffer: "bg-muted-foreground/35",
   free: "bg-muted",
 };
 
@@ -53,7 +52,6 @@ const ROW_LABEL: Record<ContextRowView["key"], MessageKey> = {
   systemPrompt: "sessionRail.context.systemPrompt",
   skills: "sessionRail.context.skills",
   mcpInstructions: "sessionRail.context.mcpInstructions",
-  buffer: "sessionRail.context.buffer",
   free: "sessionRail.context.free",
 };
 
@@ -264,7 +262,7 @@ export function ContextCard({ flat, label, handle }: { flat: boolean; label: str
             </span>
           </div>
           <div aria-hidden className="mx-1 flex h-1.5 gap-px overflow-hidden rounded-full bg-muted">
-            {[...views.used, ...views.reserve.filter((row) => row.key === "buffer")].map((row) => (
+            {views.used.map((row) => (
               <span key={row.key} className={SWATCH_CLASS[row.swatch]} style={{ width: `${row.percent}%`, minWidth: row.tokens > 0 ? 2 : 0 }} />
             ))}
           </div>

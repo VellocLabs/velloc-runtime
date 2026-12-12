@@ -34,8 +34,6 @@ export type ContextPanelFigures = {
   usedTokens: number
   /** Used categories, largest first; empty ones left out. */
   rows: { category: ContextPanelCategory; tokens: number }[]
-  /** Reserved below the window for the summary auto-compaction writes; 0 when it is off. */
-  bufferTokens: number
   freeTokens: number
   deferredMcpTokens: number
   deferredSystemTokens: number
@@ -67,9 +65,7 @@ export function contextPanelFigures(
 ): ContextPanelFigures {
   const instructionTokens = tokensOfChars(extra.mcpInstructionChars)
   const rows: ContextPanelFigures['rows'] = []
-  let bufferTokens = 0
   for (const row of breakdown.categories) {
-    if (row.kind === 'buffer') bufferTokens = row.tokens
     const category = row.kind === 'used' ? LABEL_CATEGORY[row.name] : undefined
     if (!category) continue
     // MCP server instructions are part of the system prompt render; shown apart.
@@ -90,8 +86,7 @@ export function contextPanelFigures(
     autoThresholdTokens: extra.autoThresholdTokens ?? extra.modelWindowTokens,
     usedTokens,
     rows,
-    bufferTokens,
-    freeTokens: Math.max(0, windowTokens - usedTokens - bufferTokens),
+    freeTokens: Math.max(0, windowTokens - usedTokens),
     deferredMcpTokens: deferredMcpTools.reduce((sum, tool) => sum + tool.tokens, 0),
     deferredSystemTokens: deferredSystem.reduce((sum, tool) => sum + tool.tokens, 0),
     mcpTools: breakdown.mcpTools.map(tool => ({ name: tool.name, serverName: tool.serverName, tokens: tool.tokens })),

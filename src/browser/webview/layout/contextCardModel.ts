@@ -15,10 +15,10 @@ export function contextThresholdOptions(modelWindow: number): number[] {
 }
 
 /** The bar's swatches: `c1` is Messages, `c2`–`c4` the three largest other categories, the rest grey. */
-export type ContextSwatch = 'c1' | 'c2' | 'c3' | 'c4' | 'other' | 'buffer' | 'free'
+export type ContextSwatch = 'c1' | 'c2' | 'c3' | 'c4' | 'other' | 'free'
 
 export type ContextRowView = {
-  key: ContextPanelCategory | 'buffer' | 'free'
+  key: ContextPanelCategory | 'free'
   swatch: ContextSwatch
   tokens: number
   /** 0–100 of the window. */
@@ -37,11 +37,9 @@ export function contextRowViews(figures: ContextPanelFigures): { used: ContextRo
     tokens: row.tokens,
     percent: percentOf(row.tokens),
   }))
-  const reserve: ContextRowView[] = []
-  if (figures.bufferTokens > 0) {
-    reserve.push({ key: 'buffer', swatch: 'buffer', tokens: figures.bufferTokens, percent: percentOf(figures.bufferTokens) })
-  }
-  reserve.push({ key: 'free', swatch: 'free', tokens: figures.freeTokens, percent: percentOf(figures.freeTokens) })
+  const reserve: ContextRowView[] = [
+    { key: 'free', swatch: 'free', tokens: figures.freeTokens, percent: percentOf(figures.freeTokens) },
+  ]
   return { used, reserve }
 }
 

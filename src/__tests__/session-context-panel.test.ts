@@ -55,11 +55,10 @@ describe('contextPanelFigures', () => {
     expect(figures.usedTokens).toBe(33_506)
   })
 
-  it('measures against the window it was given, with the buffer and the free space adding up to it', () => {
+  it('measures against the window it was given, with the free space adding up to it', () => {
     expect(figures.windowTokens).toBe(400_000)
     expect(figures.modelWindowTokens).toBe(1_000_000)
-    expect(figures.bufferTokens).toBe(33_000)
-    expect(figures.usedTokens + figures.bufferTokens + figures.freeTokens).toBe(400_000)
+    expect(figures.usedTokens + figures.freeTokens).toBe(400_000)
   })
 
   it('splits the deferred tools into MCP and system, and keeps the lists', () => {
@@ -92,13 +91,12 @@ describe('contextPanelFigures', () => {
     expect(contextPanelWindow('mock', 'demo', { enabled: false })).toBe(model)
   })
 
-  it('with auto-compaction off has no buffer', () => {
+  it('with auto-compaction off measures against the model window', () => {
     const off = contextPanelFigures(breakdownWindow({ ...input, compaction: { enabled: false } }), {
       modelWindowTokens: 400_000,
       mcpInstructionChars: 0,
       deferred: [],
     })
-    expect(off.bufferTokens).toBe(0)
     expect(off.freeTokens).toBe(400_000 - off.usedTokens)
   })
 })
@@ -124,7 +122,7 @@ describe('the Context card model', () => {
     expect(swatches.find(([key]) => key === 'messages')![1]).toBe('c1')
     expect(swatches.filter(([key]) => key !== 'messages').map(([, swatch]) => swatch)).toEqual(['c2', 'c3', 'c4', 'other', 'other', 'other'])
     expect(views.used.findIndex(row => row.key === 'messages')).toBeGreaterThan(0)
-    expect(views.reserve.map(row => row.key)).toEqual(['buffer', 'free'])
+    expect(views.reserve.map(row => row.key)).toEqual(['free'])
     expect(views.used.find(row => row.key === 'messages')!.percent).toBeCloseTo(0.25)
   })
 
