@@ -523,9 +523,11 @@
 
 /* ---------------------------------------------------------------------------
  * A virtualized row remounted on scroll (`data-restored`) does not replay its
- * arrival animation; a new message still animates.
+ * arrival animation; a new message still animates. Copies drawn on the
+ * blank-viewport cover never animate (F-22).
  * ------------------------------------------------------------------------- */
-[data-slot='message-slot'][data-restored='true'] .animate-in {
+[data-slot='message-slot'][data-restored='true'] .animate-in,
+.aui-blank-cover-layer .animate-in {
   animation: none;
 }
 

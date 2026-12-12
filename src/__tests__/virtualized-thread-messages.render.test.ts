@@ -3,6 +3,8 @@ import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 
+import { COVER_HOLD_MS } from '../browser/webview/blankViewportCover'
+
 /**
  * The virtualized list's wiring: a short transcript renders every row; a long one renders a window plus spacers of
  * the same total height; culled rows come back without their entry animation; a touched row keeps its DOM; a
@@ -161,14 +163,22 @@ beforeEach(() => {
     writable: true,
   })
   Element.prototype.getBoundingClientRect = function (this: Element): DOMRect {
-    const index = (this as HTMLElement).dataset?.messageIndex
-    if (index === undefined) return rect(0, VIEWPORT_HEIGHT)
-    return rect(Number(index) * ROW_HEIGHT - viewport.scrollTop, ROW_HEIGHT)
+    const data = (this as HTMLElement).dataset
+    const index = data?.messageIndex
+    if (index !== undefined) return rect(Number(index) * ROW_HEIGHT - viewport.scrollTop, ROW_HEIGHT)
+    if (data?.spacerFrom !== undefined) {
+      return rect(
+        Number(data.spacerFrom) * ROW_HEIGHT - viewport.scrollTop,
+        Number.parseFloat((this as HTMLElement).style.height),
+      )
+    }
+    return rect(0, VIEWPORT_HEIGHT)
   }
 })
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
   Element.prototype.getBoundingClientRect = originalGetRect
   viewport.remove()
 })
@@ -343,6 +353,48 @@ describe('VirtualizedThreadMessages', () => {
     thread.held = conversationIds(count)
     scrollTo(2 * ROW_HEIGHT)
     expect(renderedIndices()).toContain(0)
+  })
+
+  it('covers a viewport of spacers with copies of the rows last seen, until a row is in view', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const count = 100
+    thread.held = conversationIds(count).slice(count - MESSAGE_TAIL_KEEP)
+    mountList(count, true, true)
+    Object.defineProperty(viewport, 'scrollHeight', { value: count * ROW_HEIGHT, configurable: true })
+    const cover = (): HTMLElement =>
+      viewport.querySelector<HTMLElement>('[data-slot="blank-viewport-cover"]')!
+    const copies = (): number => cover().querySelectorAll('.aui-message-slot').length
+    // At the tail its rows are in view: no cover.
+    scrollTo((count - 4) * ROW_HEIGHT)
+    expect(copies()).toBe(0)
+    // A jump to rows assistant-ui does not hold yet: only spacers are in view.
+    scrollTo(0)
+    expect(renderedIndices()).not.toContain(0)
+    expect(copies()).toBeGreaterThan(0)
+    expect(cover().querySelector('[data-message-index]')).toBeNull()
+    expect(cover().getAttribute('aria-hidden')).toBe('true')
+    // The rows arrive and fill the view, but the jump is still in progress: the cover holds copies
+    // of the rows in view.
+    thread.held = conversationIds(count)
+    scrollTo(2 * ROW_HEIGHT)
+    expect(renderedIndices()).toContain(2)
+    expect(copies()).toBeGreaterThan(0)
+    // The jump settles: the cover goes.
+    act(() => vi.advanceTimersByTime(COVER_HOLD_MS))
+    expect(copies()).toBe(0)
+  })
+
+  it('never covers a jump through a transcript with every row rendered', () => {
+    mountList(MESSAGE_TAIL_KEEP)
+    Object.defineProperty(viewport, 'scrollHeight', {
+      value: MESSAGE_TAIL_KEEP * ROW_HEIGHT,
+      configurable: true,
+    })
+    expect(spacerHeights()).toEqual([])
+    scrollTo(0)
+    scrollTo(VIEWPORT_HEIGHT)
+    const cover = viewport.querySelector<HTMLElement>('[data-slot="blank-viewport-cover"]')!
+    expect(cover.children).toHaveLength(0)
   })
 
   it('keeps a row its conversation index, and finds it in assistant-ui by id', () => {

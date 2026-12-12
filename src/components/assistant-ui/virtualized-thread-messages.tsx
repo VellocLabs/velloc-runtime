@@ -36,6 +36,17 @@ import {
   HistoryContentWindowContext,
   conversationRowIds,
 } from "@/browser/webview/historyContentWindow";
+import {
+  COVER_HOLD_MS,
+  type CoverBand,
+  type CoverPlan,
+  type CoverRowBox,
+  blankBands,
+  fillCover,
+  isCoverJump,
+  planBlankCover,
+  rowsInView,
+} from "@/browser/webview/blankViewportCover";
 
 /**
  * Windowed replacement for `ThreadPrimitive.Messages`: renders rows near the viewport
@@ -348,6 +359,106 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   const effectiveRange: MessageRange = initializedRef.current
     ? { start: Math.min(range.start, Math.max(0, count - 1)), end: Math.min(range.end, count) }
     : { start: Math.max(0, count - INITIAL_ACTIVE_TAIL), end: count };
+  const renderedRangeRef = useRef(effectiveRange);
+  renderedRangeRef.current = effectiveRange;
+
+  // The cover over the parts of the viewport that show spacers (`blankViewportCover.ts`).
+  const coverHostRef = useRef<HTMLDivElement | null>(null);
+  const coverShownRef = useRef<CoverPlan | null>(null);
+  // A jump is in progress until `COVER_HOLD_MS` after the last one.
+  const coverHoldingRef = useRef(false);
+  const coverHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastScrollTopRef = useRef<number | null>(null);
+  // Every mounted row's box from the last `reconcileHeights`, or undefined.
+  const measuredBoxesRef = useRef<CoverRowBox[] | undefined>(undefined);
+  const lastSeenRef = useRef<{
+    boxes: CoverRowBox[];
+    elements: Map<number, HTMLElement>;
+  }>({ boxes: [], elements: new Map() });
+
+  const hideCover = useCallback(() => {
+    coverHoldingRef.current = false;
+    if (!isForegroundRef.current) lastSeenRef.current = { boxes: [], elements: new Map() };
+    if (coverHoldTimerRef.current !== null) {
+      clearTimeout(coverHoldTimerRef.current);
+      coverHoldTimerRef.current = null;
+    }
+    if (coverShownRef.current === null) return;
+    coverShownRef.current = null;
+    coverHostRef.current?.replaceChildren();
+  }, []);
+
+  /**
+   * Show, refresh or hide the cover for the viewport as it is now. `measured` is
+   * every mounted row's box when the caller has just read them; absent, they are read here.
+   */
+  const syncCover = useCallback((measured?: readonly CoverRowBox[]) => {
+    const viewport = viewportRef.current;
+    const host = coverHostRef.current;
+    if (!viewport || !host) return;
+    if (!isForegroundRef.current) {
+      hideCover();
+      return;
+    }
+    const viewportHeight = viewport.clientHeight;
+    if (viewportHeight <= 0) return;
+    const viewportTop = viewport.getBoundingClientRect().top;
+    const spacers: CoverBand[] = [];
+    for (const element of viewport.querySelectorAll<HTMLElement>(
+      '[data-slot="message-spacer"]',
+    )) {
+      const rect = element.getBoundingClientRect();
+      spacers.push({ top: rect.top - viewportTop, bottom: rect.bottom - viewportTop });
+    }
+    const spacerInView = blankBands(spacers, viewportHeight).length > 0;
+    // Nothing to show or take down: skip reading every row.
+    if (
+      measured === undefined &&
+      !spacerInView &&
+      coverShownRef.current === null &&
+      !coverHoldingRef.current
+    ) {
+      return;
+    }
+    let boxes: readonly CoverRowBox[] | undefined = measured;
+    if (boxes === undefined) {
+      const read: CoverRowBox[] = [];
+      for (const [index, element] of rowsRef.current) {
+        const rect = element.getBoundingClientRect();
+        read.push({ index, top: rect.top - viewportTop, bottom: rect.bottom - viewportTop });
+      }
+      boxes = read;
+    }
+    const inView = rowsInView(boxes, viewportHeight);
+    if (inView.length > 0 && !spacerInView) {
+      const elements = new Map<number, HTMLElement>();
+      for (const box of inView) {
+        const element = rowsRef.current.get(box.index);
+        if (element) elements.set(box.index, element);
+      }
+      lastSeenRef.current = { boxes: inView, elements };
+    }
+    const decision = planBlankCover({
+      rows: boxes,
+      spacers,
+      viewportHeight,
+      range: renderedRangeRef.current,
+      shown: coverShownRef.current,
+      lastSeen: lastSeenRef.current.boxes,
+      holding: coverHoldingRef.current,
+    });
+    if (decision.action === "hide") {
+      hideCover();
+    } else if (decision.action === "show") {
+      fillCover(
+        host,
+        decision.plan,
+        { window: rowsRef.current, seen: lastSeenRef.current.elements },
+        viewportHeight,
+      );
+      coverShownRef.current = decision.plan;
+    }
+  }, [hideCover, viewportRef]);
 
   const registry = useMemo<RowRegistry>(
     () => ({
@@ -400,6 +511,7 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
    * ResizeObserver. Returns true when a height changed.
    */
   const reconcileHeights = useCallback((): boolean => {
+    measuredBoxesRef.current = undefined;
     const viewport = viewportRef.current;
     if (!viewport || !isForegroundRef.current) return false;
     const viewportTop = viewport.getBoundingClientRect().top;
@@ -408,9 +520,11 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
     let changed = false;
     let newlyMeasured = false;
     let deltaAbove = 0;
+    const boxes: CoverRowBox[] = [];
     for (const [index, element] of rowsRef.current) {
-      if (index >= heights.length) continue;
       const rect = element.getBoundingClientRect();
+      boxes.push({ index, top: rect.top - viewportTop, bottom: rect.bottom - viewportTop });
+      if (index >= heights.length) continue;
       const height = rect.height;
       // A hidden thread measures 0 for everything — never overwrite real
       // heights with that, or returning to it would collapse the transcript.
@@ -429,8 +543,18 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
     }
     if (changed) {
       offsetsRef.current = computeOffsets(heights);
-      if (deltaAbove !== 0) compensateScroll(deltaAbove);
+      if (deltaAbove !== 0) {
+        compensateScroll(deltaAbove);
+        // The list's own write is not a jump.
+        lastScrollTopRef.current = viewport.scrollTop;
+      }
     }
+    // Compensating scrolls every row up by `deltaAbove`.
+    measuredBoxesRef.current = boxes.map((box) => ({
+      index: box.index,
+      top: box.top - deltaAbove,
+      bottom: box.bottom - deltaAbove,
+    }));
     if (newlyMeasured) setMeasuredRevision(revision => revision + 1);
     return changed;
   }, [compensateScroll, viewportRef]);
@@ -445,6 +569,7 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   passRef.current = () => {
     reconcileHeights();
     updateRange();
+    syncCover(measuredBoxesRef.current);
   };
 
   // After every commit: re-measure, repair the scroll position, re-window.
@@ -488,10 +613,38 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   useEffect(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
-    const onScroll = () => updateRange();
+    const onScroll = () => {
+      const top = viewport.scrollTop;
+      const previousTop = lastScrollTopRef.current;
+      lastScrollTopRef.current = top;
+      if (
+        isForegroundRef.current &&
+        previousTop !== null &&
+        isCoverJump(previousTop, top, viewport.clientHeight, viewport.scrollHeight) &&
+        // With every row rendered nothing can go blank: no hold.
+        viewport.querySelector('[data-slot="message-spacer"]') !== null
+      ) {
+        coverHoldingRef.current = true;
+        if (coverHoldTimerRef.current !== null) clearTimeout(coverHoldTimerRef.current);
+        coverHoldTimerRef.current = setTimeout(() => {
+          coverHoldTimerRef.current = null;
+          coverHoldingRef.current = false;
+          syncCover();
+        }, COVER_HOLD_MS);
+      }
+      updateRange();
+      syncCover();
+    };
     viewport.addEventListener("scroll", onScroll, { passive: true });
-    return () => viewport.removeEventListener("scroll", onScroll);
-  }, [updateRange, viewportRef]);
+    return () => {
+      viewport.removeEventListener("scroll", onScroll);
+      if (coverHoldTimerRef.current !== null) {
+        clearTimeout(coverHoldTimerRef.current);
+        coverHoldTimerRef.current = null;
+      }
+      coverHoldingRef.current = false;
+    };
+  }, [syncCover, updateRange, viewportRef]);
 
   // Rows can grow after mount (mermaid renders, images decode, CodeMirror
   // measures). Repair scroll and re-window when they do.
@@ -523,9 +676,12 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   // Re-window on foreground entry: the window was frozen while hidden, and the
   // viewport may have been resized (or the transcript grown) in the meantime.
   useEffect(() => {
-    if (!isForeground) return;
+    if (!isForeground) {
+      hideCover();
+      return;
+    }
     updateRange();
-  }, [isForeground, updateRange]);
+  }, [hideCover, isForeground, updateRange]);
 
   // A reveal (a search hit, a chapter) asks for its target row to be mounted; a request scoped to
   // another thread is ignored. Same pin table as the interaction pins below — the row then exists no matter where the
@@ -628,6 +784,15 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
 
   return (
     <ThreadForegroundContext.Provider value={isForeground}>
+      {/* Sticky at the viewport's top, zero height: the blank-viewport cover's
+          layer hangs from it and never changes the scroll height. */}
+      <div
+        ref={coverHostRef}
+        aria-hidden="true"
+        inert
+        className="aui-blank-cover pointer-events-none sticky top-0 z-10 h-0 shrink-0 overflow-visible select-none"
+        data-slot="blank-viewport-cover"
+      />
       {segments.map((segment) =>
         segment.kind === "spacer" ? (
           <MessageSpacer
