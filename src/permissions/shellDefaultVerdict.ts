@@ -46,7 +46,8 @@ export const REPOSITORY_CONFIG_REASON = 'repository-config'
 /** `repositoryConfig`: the ask is `git` run after a directory change, which may load
  *  hooks or configuration from the repository there; no allow rule is offered for it. */
 export type ShellDefaultVerdict =
-  | { behavior: 'allow' }
+  /** `acceptEditsWrite`: allowed by step 5, on a line holding a write command. */
+  | { behavior: 'allow'; acceptEditsWrite?: true }
   | { behavior: 'ask'; reason: string; repositoryConfig?: true }
 
 const DIRECTORY_CHANGES: ReadonlySet<string> = new Set([
@@ -113,7 +114,7 @@ export async function shellDefaultVerdict(query: ShellDefaultQuery): Promise<She
   if (query.mode === 'acceptEdits') {
     const writes = segments.filter((s, i) => !neutral[i])
     if (writes.length > 0 && writes.every(s => isWriteCommand(s, dialect)) && (await query.pathsStayInside())) {
-      return { behavior: 'allow' }
+      return { behavior: 'allow', acceptEditsWrite: true }
     }
   }
   if (neutral.every(Boolean)) return { behavior: 'allow' }

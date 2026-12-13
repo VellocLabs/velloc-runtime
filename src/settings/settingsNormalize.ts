@@ -615,6 +615,13 @@ export function normalizeSettings(
   const modelMasking = normalizeModelMasking(rawAny.modelMasking)
   if (modelMasking) out.modelMasking = modelMasking
 
+  // The shell write sandbox (F-44): only a real boolean is kept.
+  const sandbox = rawAny.shellSandbox
+  if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox)) {
+    const enabled = (sandbox as Record<string, unknown>).enabled
+    if (typeof enabled === 'boolean') out.shellSandbox = { enabled }
+  }
+
   return out
 }
 

@@ -9,6 +9,7 @@ import type { PageFingerprint } from '../engine/loop/agentLoopState'
 import type { FileChangeDiff } from '../utils/fileChangeHunks'
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import type { ToolCallContext } from './toolCallContext'
+import type { ShellAdmission } from '../permissions/confinementPolicy'
 import type {
   PermissionDecider,
   PermissionRuleSet,
@@ -72,7 +73,11 @@ export type ToolOutcome<T> = {
 export type ToolCallStepUpdate<P = unknown> = (progress: P) => void
 
 /** Contract: what the executor knows about the call being run; absent when a wrapper or helper invokes the tool directly. */
-export type ToolInvocation = { toolCallId: string }
+export type ToolInvocation = {
+  toolCallId: string
+  /** How the permission checks let a shell call through (F-44); absent when nothing recorded it. */
+  shellAdmission?: ShellAdmission
+}
 
 export type ToolContractList = readonly ToolContract[]
 

@@ -4,6 +4,23 @@
 
 export type BridgeConfinementLevel = 'none' | 'read-only' | 'workspace-write'
 
+/**
+ * The policy of one confined shell call (F-44): the `confinement` input of
+ * `exec.bash`, `exec.powerShell` and `shell.spawn`. Sent only to a host that
+ * lists the matching primitive; a host that does not would run the command
+ * unconfined, so the runtime refuses the call instead.
+ */
+export type BridgeConfinementPolicy = {
+  level: BridgeConfinementLevel
+  /** Host-native absolute path. */
+  workspace_root: string
+  session_id: string
+}
+
+/** The primitives a host lists when it honours `confinement` on a shell call. */
+export const EXEC_CONFINEMENT_PRIMITIVE = 'exec.confinement'
+export const SPAWN_CONFINEMENT_PRIMITIVE = 'shell.spawn.confinement'
+
 /** The host's confinement backend, as it describes itself (F-44 R5). */
 export type BridgeConfinementBackend = {
   /** A label for logs and diagnostics; no behaviour keys off it (R1). */

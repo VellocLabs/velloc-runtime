@@ -58,6 +58,7 @@ import type {
 import type { RoutineCoordinator } from './RoutineCoordinator'
 import { installRuntimeRenderCache } from '../../renderCache/runtimeRenderCache'
 import { readIdlePurgeEnabled } from '../../renderCache/idlePurgeFlag'
+import { installRuntimeShellSandbox } from '../../shellSandbox/runtimeShellSandbox'
 import { TerminalService, type CliConversationStore } from '../../terminal/TerminalService'
 import { readProjectEnvironment } from '../../settings/projectEnvironment'
 import { settleWithoutSettings, startModelMasking } from '../../models/masking/maskingBoot'
@@ -153,7 +154,10 @@ export class ManagerBootServices {
     void this.installModelCatalogOnce()
     // MCP server sign-in (F-10) needs the home, which storage may learn after
     // the port attached; its records are read through that port.
-    if (this.host.getDirectBridgeTransport()) this.installMcpOAuth()
+    if (this.host.getDirectBridgeTransport()) {
+      this.installMcpOAuth()
+      this.installShellSandbox()
+    }
   }
 
   onDirectTransportAttached(transport: DirectPortBridgeTransport): void {
@@ -180,6 +184,8 @@ export class ManagerBootServices {
     this.installRenderCache()
     // MCP server sign-in (F-10): its availability follows the manifest.
     this.installMcpOAuth()
+    // …and the shell write sandbox (F-44): its backend is asked of each new port.
+    this.installShellSandbox()
     // …and the terminals: availability follows the manifest's primitives and the
     // shell list is asked of each new port.
     this.terminals.refreshHost()
@@ -192,6 +198,7 @@ export class ManagerBootServices {
     void this.installAppUpdate()
     this.installRenderCache()
     this.installMcpOAuth()
+    this.installShellSandbox()
   }
 
   /** The host port went away: the streams it carried died with it. */
@@ -353,6 +360,19 @@ export class ManagerBootServices {
       createRequestId: () => this.host.createBridgeRequestId(),
     })
     void service.load().catch(() => {})
+  }
+
+  /** Once a home, a port and a manifest are known; later calls reload the service (F-44). */
+  private installShellSandbox(): void {
+    const manifest = this.host.getHostManifest?.() ?? null
+    if (!this.host.getHomeDir() || !this.host.getDirectBridgeTransport() || !manifest) return
+    installRuntimeShellSandbox({
+      transport: () => this.host.getDirectBridgeTransport(),
+      manifest: () => this.host.getHostManifest?.() ?? null,
+      createRequestId: () => this.host.createBridgeRequestId(),
+      homeDir: () => this.host.getHomeDir(),
+      fs: () => this.createTransportResolvingFs(),
+    })
   }
 
   private async installAppUpdate(): Promise<void> {

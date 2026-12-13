@@ -27,6 +27,7 @@ import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import { formatLocalISODate } from '../utils/dateFormat'
 import { resolveModelId } from '../config/nexusModelConfig/modelEntryResolution'
 import { buildEnvironmentInfo } from '../utils/environmentInfo'
+import { promptShellUnderSandbox } from '../shellSandbox/shellCallConfinement'
 
 export type BrowserPromptContextProviderOptions = {
   hostBridge: BrowserHostBridge
@@ -130,7 +131,7 @@ export async function gatherSystemPromptSources(
     gitRepository: params.gitRepository,
     platform: snapshot.session.platform,
     osVersion: snapshot.session.osVersion,
-    shell: snapshot.session.shell,
+    shell: promptShellUnderSandbox(snapshot.session.shell),
     powershell: snapshot.session.powershell,
     // A model ENTRY (`claude-haiku-*@latest`) is a virtual id; the model is
     // told the concrete one it resolves to.

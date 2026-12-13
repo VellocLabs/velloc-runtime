@@ -527,6 +527,18 @@ export type TaskListEntry = {
  *  `git` after a directory change, approved one call at a time. */
 export type PermissionAskReason =
   | 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path' | 'repository-config'
+  | 'sandboxOverride'
+
+/**
+ * What a sandbox escalation ask shows beside the command (F-44), from the
+ * runtime's own records. Security: `unconfinedReason` is model-written text,
+ * folded onto one line; a dialog marks it as the model's words.
+ */
+export type SandboxEscalation = {
+  unconfinedReason: string
+  /** The line the sandbox stopped in the earlier run of the same command. */
+  deniedLine?: string
+}
 
 /**
  * One cause of an ask that the dialog names (F-13). `rule`: an ask rule
@@ -569,6 +581,8 @@ export type PendingPermissionRequest = {
   >
   /** `false`: no rule is offered to keep, only this one approval. */
   allowRulesOffered?: false
+  /** With reason `sandboxOverride`: what the escalation shows. */
+  sandbox?: SandboxEscalation
 }
 
 /**
@@ -607,6 +621,8 @@ export type ToolUseConfirmPermissionResult = {
    *  rule's, managed rules only, …), so the dialog offers no "Always allow"
    *  and no "Allow reading this folder" (F-13). */
   allowRulesOffered?: false
+  /** With reason `sandboxOverride`: what the escalation shows (F-44). */
+  sandbox?: SandboxEscalation
 }
 
 /** Who started an ask shown in another session's queue (F-13): a sub-agent, a fork or a teammate. */

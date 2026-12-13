@@ -3,8 +3,8 @@
  * allow, deny, or the ONE next ask, with no side effect or wait, in a fixed order:
  * nested step-list call → confined session → resume → plan-mode gate → file
  * pipeline or rule gate → path-safety ask → explicit allow → the tool's
- * selfVerdict; then the `tool.permission` native hook links. `settlePermissionAsk`
- * settles an ask.
+ * selfVerdict; then the `tool.permission` native hook links, then the sandbox
+ * escalation of a shell call (F-44). `settlePermissionAsk` settles an ask.
  * Security: a path-safety ask is never cleared by an extension's allow
  * (`assertSafetyAskStands` fails closed).
  */
@@ -13,8 +13,18 @@ import type {
   ApprovalMode,
   PermissionAskCause,
   PermissionAskReason,
+  SandboxEscalation,
   ToolUseConfirmResolution,
 } from '../../runtime/RuntimeTypes'
+import type { ShellAdmission } from '../../permissions/confinementPolicy'
+import { readUnconfinedRequest } from '../../permissions/unconfinedRequest'
+import {
+  currentSandboxView,
+  decideShellCall,
+  recalledSandboxDenial,
+  shellOfTool,
+  type SandboxView,
+} from '../../shellSandbox/shellCallConfinement'
 import { REPOSITORY_CONFIG_REASON } from '../../permissions/shellDefaultVerdict'
 import type { ToolContract } from '../toolContract'
 import { emptyPermissionRuleSet, type ToolPermissionResult } from '../permissionVerdict'
@@ -104,6 +114,8 @@ export type ToolUseConfirmMetadata = {
   directory?: string
   /** `false`: the dialog offers no rule to keep, only this one approval. */
   allowRulesOffered?: false
+  /** With reason `sandboxOverride`: what the escalation shows (F-44). */
+  sandbox?: SandboxEscalation
   planText?: string
   planFilePath?: string
   restoreMode?: ApprovalMode
@@ -129,6 +141,9 @@ export type ToolPermissionVerdict =
       permissionResult: ToolPermissionResult | undefined
       reason?: string
       rule?: string
+      /** How the call was let through, where a shell call's confinement
+       *  depends on it (F-44); absent means none of the named ways. */
+      admission?: ShellAdmission
     }
   | { decision: 'deny'; message: string; log?: string; reason?: string; rule?: string }
   | {
@@ -519,11 +534,14 @@ function selfVerdictOutcome(
     }
   }
   // Allowed — or an interactive tool's own ask, which rides on to its halt.
+  const admission: ShellAdmission | undefined =
+    rule !== undefined ? 'allowRule' : behavior === 'allow' && gateVerdict?.acceptEditsWrite ? 'acceptEditsWrite' : undefined
   return {
     decision: 'allow',
     updatedInput: runInputOf(gateVerdict, rawInput),
     permissionResult: gateVerdict,
     ...(rule !== undefined ? { rule } : {}),
+    ...(admission ? { admission } : {}),
   }
 }
 
@@ -556,7 +574,63 @@ export async function decideToolPermission(
     { agentId: callContext.agentId },
   )
   // On a resume the person already allowed this call once.
-  return askFirstWhileSettingsUnread(tool, rawInput, callContext, verdict, after !== undefined)
+  return askFirstWhileSettingsUnread(
+    tool,
+    rawInput,
+    callContext,
+    sandboxEscalation(tool, rawInput, callContext, verdict),
+    after !== undefined,
+  )
+}
+
+/**
+ * The verdict after a shell call's escalation arguments are read (F-44).
+ * With the sandbox setting off, and for any other tool, `verdict` unchanged.
+ * Malformed arguments refuse the call. A well-formed request on a call that
+ * would run confined, or that the sandbox would refuse, becomes the one ask,
+ * with reason `sandboxOverride`; on a call that asks anyway or runs
+ * unconfined anyway it changes nothing.
+ * Security: a deny is never lifted, and the ask shows the runtime's record of
+ * the earlier denial, not text the model wrote into other arguments.
+ */
+export function sandboxEscalation(
+  tool: ToolContract,
+  rawInput: Record<string, unknown>,
+  callContext: ToolCallContext,
+  verdict: ToolPermissionVerdict,
+  view: Pick<SandboxView, 'enabled' | 'backend'> = currentSandboxView(),
+): ToolPermissionVerdict {
+  if (!view.enabled || !shellOfTool(tool.name) || verdict.decision === 'deny') return verdict
+  const ruleSet = callContext.readAppState().permissionRules
+  const request = readUnconfinedRequest(rawInput, {
+    enabled: true,
+    // A call that asks anyway runs unconfined once approved.
+    decision:
+      verdict.decision === 'allow'
+        ? decideShellCall(view, tool.name, ruleSet.mode, verdict.admission ?? 'other')
+        : { kind: 'run', level: 'none' },
+  })
+  if (request.kind === 'invalid') return { decision: 'deny', message: request.message, reason: request.message }
+  if (request.kind !== 'ask' || verdict.decision !== 'allow') return verdict
+  const command = typeof rawInput.command === 'string' ? rawInput.command : ''
+  const deniedLine = recalledSandboxDenial(callContext.options.sessionId, command)
+  const { suggestedRule, suggestedRules, summary } = suggestAllowRule(tool.name, verdict.updatedInput)
+  const message = approvalPromptText(tool.name, { type: 'sandboxOverride' })
+  return {
+    decision: 'ask',
+    requestedInput: verdict.updatedInput,
+    message,
+    metadata: {
+      suggestedRule,
+      ...(suggestedRules ? { suggestedRules } : {}),
+      summary,
+      reason: 'sandboxOverride',
+      sandbox: { unconfinedReason: request.reason, ...(deniedLine ? { deniedLine } : {}) },
+    },
+    safety: false,
+    resume: { stage: 'self', ruleSet },
+    reason: message,
+  }
 }
 
 /**
@@ -633,6 +707,7 @@ async function decideByRulesAndTool(
       decision: 'allow',
       updatedInput: after.askedInput,
       permissionResult: { behavior: 'allow', updatedInput: after.askedInput },
+      admission: 'personApproved',
     }
   }
 
@@ -892,6 +967,7 @@ async function settlePermissionAsk(
           ...(metadata.causes ? { causes: metadata.causes } : {}),
           directory: metadata.directory,
           ...(metadata.allowRulesOffered === false ? { allowRulesOffered: false as const } : {}),
+          ...(metadata.sandbox ? { sandbox: metadata.sandbox } : {}),
           suggestions: metadata.suggestions,
         },
       },

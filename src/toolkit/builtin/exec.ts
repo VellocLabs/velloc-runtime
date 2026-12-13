@@ -8,7 +8,8 @@
 
 import type { ModelReplyRow, Message } from '../../runtime/RuntimeTypes'
 import type { PermissionDecider, ToolPermissionResult } from '../permissionVerdict'
-import type { ToolContract, InputCheck } from '../toolContract'
+import type { ToolContract, InputCheck, ToolInvocation } from '../toolContract'
+import type { ShellAdmission } from '../../permissions/confinementPolicy'
 import type { ToolCallContext } from '../toolCallContext'
 import { declareTool, resolveToolByName } from '../toolContract'
 import {
@@ -169,7 +170,19 @@ async function runNestedToolCore(
   // One interactive ask (phase 4). Returns null on refusal (with the user's
   // feedback in `denialMessage`), or the possibly-updated input on allow.
   let denialMessage: string | undefined
+  // How a shell step was let through, for the sandbox (F-44).
+  let askApproved = false
+  let shellAdmission: ShellAdmission | undefined
   const askNested = async (
+    askInput: Record<string, unknown>,
+    message: string | undefined,
+    metadata?: ToolUseConfirmMetadata,
+  ): Promise<Record<string, unknown> | null> => {
+    const allowed = await askNestedOnce(askInput, message, metadata)
+    if (allowed) askApproved = true
+    return allowed
+  }
+  const askNestedOnce = async (
     askInput: Record<string, unknown>,
     message: string | undefined,
     metadata?: ToolUseConfirmMetadata,
@@ -324,6 +337,7 @@ async function runNestedToolCore(
         finalInput = allowed
       } else {
         finalInput = (verdict.updatedInput as Record<string, unknown> | undefined) ?? finalInput
+        shellAdmission = verdict.admission
       }
       runSelfGate = false
     } else if (ruleDecision.behavior === 'ask') {
@@ -410,6 +424,11 @@ async function runNestedToolCore(
   }
 
   const callInput = options?.prepareCall ? options.prepareCall(finalInput) : finalInput
+  // Security: a step the checks let through unasked carries how, so the
+  // sandbox confines it as it would the same direct call (F-44).
+  const admission: ShellAdmission | undefined = askApproved ? 'personApproved' : shellAdmission
+  const invocation: ToolInvocation | undefined =
+    isShellTool(name) && admission ? { toolCallId: `exec-${name}-run-${nestedConfirmSeq}`, shellAdmission: admission } : undefined
   // `tool.run`: the step is about to run, on the input every gate above saw.
   // A step's answer has no `content` and ends no turn.
   const settled = await runToolThroughRunHooks({
@@ -424,14 +443,14 @@ async function runNestedToolCore(
     invoke: async signal => {
       // The step's run stops with the turn, or when the chain settled without it.
       const parent = context.cancelSource
-      if (signal === parent.signal) return tool.call(callInput, context, canUseTool, invokingRow)
+      if (signal === parent.signal) return tool.call(callInput, context, canUseTool, invokingRow, undefined, invocation)
       const child = new AbortController()
       const stop = (): void => child.abort()
       if (parent.signal.aborted || signal.aborted) child.abort()
       parent.signal.addEventListener('abort', stop)
       signal.addEventListener('abort', stop)
       try {
-        return await tool.call(callInput, { ...context, cancelSource: child }, canUseTool, invokingRow)
+        return await tool.call(callInput, { ...context, cancelSource: child }, canUseTool, invokingRow, undefined, invocation)
       } finally {
         parent.signal.removeEventListener('abort', stop)
         signal.removeEventListener('abort', stop)
@@ -501,12 +520,17 @@ async function nestedShellVerdict(
       reason: message,
     }
   }
-  const allow = (updatedInput: Record<string, unknown>): ToolPermissionVerdict => ({
-    decision: 'allow',
-    updatedInput,
-    permissionResult: { behavior: 'allow', updatedInput },
-    ...(rule.behavior === 'allow' && rule.ruleString ? { rule: rule.ruleString } : {}),
-  })
+  const allow = (updatedInput: Record<string, unknown>, acceptEditsWrite = false): ToolPermissionVerdict => {
+    const admission: ShellAdmission | undefined =
+      rule.behavior === 'allow' ? 'allowRule' : acceptEditsWrite ? 'acceptEditsWrite' : undefined
+    return {
+      decision: 'allow',
+      updatedInput,
+      permissionResult: { behavior: 'allow', updatedInput },
+      ...(rule.behavior === 'allow' && rule.ruleString ? { rule: rule.ruleString } : {}),
+      ...(admission ? { admission } : {}),
+    }
+  }
   let verdict: ToolPermissionVerdict
   if (rule.behavior === 'ask') {
     verdict = askFor('Permission required', 'rule')
@@ -520,7 +544,10 @@ async function nestedShellVerdict(
     verdict =
       own.behavior === 'ask'
         ? askFor(own.message, 'self')
-        : allow((own.behavior === 'allow' && (own.updatedInput as Record<string, unknown> | undefined)) || input)
+        : allow(
+            (own.behavior === 'allow' && (own.updatedInput as Record<string, unknown> | undefined)) || input,
+            own.behavior === 'allow' && own.acceptEditsWrite === true,
+          )
   }
   return checkShellPaths(tool.name, verdict, context)
 }

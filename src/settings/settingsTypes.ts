@@ -540,8 +540,15 @@ export type NexusSettingsV1 = {
   modelSettings?: NexusModelSettings
   /** Model egress masking (F-39). Written by `/masking`. */
   modelMasking?: NexusModelMaskingSettings
+  /** The shell write sandbox (F-44). Honoured from the user settings file only. */
+  shellSandbox?: NexusShellSandboxSettings
   // Future top-level sections (browserTools, host, …) land here.
   // Keep them optional so older builds ignoring them stay no-op loads.
+}
+
+/** The shell write sandbox (F-44). Absent or `false`: off. */
+export type NexusShellSandboxSettings = {
+  enabled?: boolean
 }
 
 /** Model egress masking (F-39): replace each rule's `match` with its

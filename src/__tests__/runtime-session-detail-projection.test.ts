@@ -252,6 +252,22 @@ describe('session detail projection on a delegated port', () => {
     expect(JSON.stringify(projected)).not.toContain(LEAK)
   })
 
+  it('a sandbox escalation ask crosses with its reason id and without the model\'s words', () => {
+    const projected = sessionDetailSnapshot({
+      pendingPermissions: {
+        call1: {
+          toolName: 'PowerShell',
+          reason: 'sandboxOverride',
+          summary: `${LEAK}-summary`,
+          sandbox: { unconfinedReason: `${LEAK}-reason`, deniedLine: `${LEAK}-denied` },
+          shell: { command: `${LEAK}-command` },
+        },
+      },
+    })
+    expect(projected).toEqual({ pendingPermissions: { call1: { toolName: 'PowerShell', reason: 'sandboxOverride' } } })
+    expect(JSON.stringify(projected)).not.toContain(LEAK)
+  })
+
   it('sessionDetailSnapshot keeps nothing of a value that is not a snapshot', () => {
     expect(sessionDetailSnapshot(null)).toEqual({})
     expect(sessionDetailSnapshot({ pendingPermissions: { a: 'x' }, approvalQueue: [1] })).toEqual({ pendingPermissions: {}, approvalQueue: [] })

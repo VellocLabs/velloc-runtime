@@ -5,6 +5,7 @@
  * Default is a no-op.
  */
 
+import type { BridgeConfinementPolicy } from '../../browser/bridge/protocol/confinement'
 import type { NexusShellInvokeParams } from '../../browser/bridge/protocol/ui'
 
 export type BackgroundShellLaunch = {
@@ -55,6 +56,8 @@ export type BackgroundShellSpawnRequest = {
   logPath: string
   /** The project environment's variables (F-9), added to the child's. */
   env?: Record<string, string>
+  /** Start the child confined (F-44). A host that cannot refuses the start. */
+  confinement?: BridgeConfinementPolicy
 }
 
 /**

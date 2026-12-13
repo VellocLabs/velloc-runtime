@@ -53,6 +53,9 @@ export type ToolPermissionResult = {
   message?: string
   updatedInput?: unknown
   verdictReason?: VerdictReason
+  /** A shell tool's allow of a line holding a write command, given because
+   *  the mode is acceptEdits (F-44). */
+  acceptEditsWrite?: true
 }
 
 /** The function a tool call asks for permission through. */

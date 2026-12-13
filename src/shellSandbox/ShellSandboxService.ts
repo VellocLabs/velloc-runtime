@@ -1,0 +1,432 @@
+/**
+ * Contract: the realm's shell-sandbox state (F-44): the setting, the host's
+ * backend description and each workspace root's readiness. Everything a
+ * client sees is `getState()`, published on every change; every host call is
+ * made here. One prepare or revoke runs per root at a time; a host answer of
+ * `workspace-busy` is retried here and never shown. A host that reports no
+ * backend, or cannot be asked, counts as a backend that is not available.
+ */
+import type {
+  BridgeConfinementBackend,
+  BridgeWorkspacePrepareResult,
+  BridgeWorkspaceProgress,
+} from '../browser/bridge/protocol/confinement'
+import type { ConfinementBackend, EnforcedLevel } from '../permissions/confinementBackend'
+import type { ShellKind } from '../utils/shellWords'
+import { normalizePathKey } from '../utils/paths'
+import type {
+  ShellSandboxBackendView,
+  ShellSandboxState,
+  WorkspaceReadiness,
+  WorkspaceReadinessState,
+} from './shellSandboxProtocol'
+
+/** The host calls the service makes. */
+export type ShellSandboxHost = {
+  backend(): Promise<BridgeConfinementBackend>
+  readiness(root: string): Promise<{ prepared: boolean }>
+  prepare(root: string, onProgress: (progress: BridgeWorkspaceProgress) => void): Promise<BridgeWorkspacePrepareResult>
+  revoke(root: string, onProgress: (progress: BridgeWorkspaceProgress) => void): Promise<BridgeWorkspacePrepareResult>
+  cancelPrepare(root: string): Promise<unknown>
+}
+
+export type ShellSandboxDeps = {
+  host: ShellSandboxHost
+  /** The setting in the user settings file. A failed read rejects. */
+  readEnabled(): Promise<boolean>
+  writeEnabled(enabled: boolean): Promise<void>
+  /** Default: a timer. */
+  delay?: (ms: number) => Promise<void>
+}
+
+/** Why a workspace is not ready for a confined call. */
+export type WorkspaceNotReady = { ready: false; reason: string }
+export type WorkspaceWait = { ready: true } | WorkspaceNotReady
+
+const BUSY_REASON = 'workspace-busy'
+const CANCELLED_REASON = 'cancelled'
+const BUSY_RETRY_MS = 500
+/** A root the host keeps answering busy for this long has failed. */
+const BUSY_RETRY_LIMIT = 240
+
+type Workspace = {
+  root: string
+  state: WorkspaceReadiness['state']
+  progress?: { done: number; failed: number }
+  error?: { reason: string; systemError?: number }
+  revoked: boolean
+  /** The prepare or revoke now running on this root. */
+  running: Promise<void> | null
+  /** One entry per shell call waiting for this root, by session. */
+  waiting: string[]
+}
+
+const ENFORCED_LEVELS: readonly string[] = ['read-only', 'workspace-write']
+const SHELL_IDS: readonly string[] = ['bash', 'powershell']
+
+/**
+ * The host's description as the policy reads it. Security: it crosses the
+ * host boundary, so every field is checked; an unknown level or shell id is
+ * dropped, and a description that is not one is no backend.
+ */
+export function backendFromHost(value: unknown): ConfinementBackend | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const raw = value as Record<string, unknown>
+  const strings = (entry: unknown): string[] =>
+    Array.isArray(entry) ? entry.filter((item): item is string => typeof item === 'string') : []
+  const confines = (raw.confines ?? {}) as Record<string, unknown>
+  if (typeof raw.id !== 'string' || typeof raw.available !== 'boolean') return undefined
+  return {
+    id: raw.id,
+    available: raw.available,
+    ...(typeof raw.unavailableReason === 'string' && raw.unavailableReason
+      ? { unavailableReason: raw.unavailableReason }
+      : {}),
+    levels: strings(raw.levels).filter(level => ENFORCED_LEVELS.includes(level)) as EnforcedLevel[],
+    unsupportedShells: strings(raw.unsupportedShells).filter(shell => SHELL_IDS.includes(shell)) as ShellKind[],
+    enforcement: raw.enforcement === 'full' ? 'full' : 'partial',
+    gaps: strings(raw.gaps),
+    confines: {
+      writes: confines.writes === true,
+      reads: confines.reads === true,
+      network: confines.network === true,
+    },
+    preparation: raw.preparation === 'instant' ? 'instant' : 'persistent',
+    denialSignatures: strings(raw.denialSignatures),
+    modelNotes: strings(raw.modelNotes),
+    denialHints: [],
+    tempVariables: strings(raw.tempVariables),
+  }
+}
+
+/** The description of a host that has none. */
+export const NO_BACKEND: ConfinementBackend = {
+  id: 'none',
+  available: false,
+  unavailableReason: 'no-backend-for-platform',
+  levels: [],
+  unsupportedShells: [],
+  enforcement: 'partial',
+  gaps: [],
+  confines: { writes: false, reads: false, network: false },
+  preparation: 'instant',
+  denialSignatures: [],
+  modelNotes: [],
+  denialHints: [],
+  tempVariables: [],
+}
+
+function backendView(backend: ConfinementBackend): ShellSandboxBackendView {
+  return {
+    id: backend.id,
+    available: backend.available,
+    ...(backend.unavailableReason ? { unavailableReason: backend.unavailableReason } : {}),
+    levels: [...backend.levels],
+    unsupportedShells: [...backend.unsupportedShells],
+    enforcement: backend.enforcement,
+    gaps: [...backend.gaps],
+    confines: { ...backend.confines },
+    preparation: backend.preparation,
+  }
+}
+
+const rootKey = (root: string): string => normalizePathKey(root).replace(/\/+$/, '').toLowerCase()
+
+export class ShellSandboxService {
+  private enabled = false
+  private backend: ConfinementBackend | undefined
+  private readonly workspaces = new Map<string, Workspace>()
+  private readonly listeners = new Set<(state: ShellSandboxState) => void>()
+  private loading: Promise<void> | null = null
+  /** A load was asked for while one was in flight; it runs next. */
+  private loadAgain = false
+
+  constructor(private readonly deps: ShellSandboxDeps) {}
+
+  /** Reads the setting and asks the host for its backend. Never rejects. */
+  load(): Promise<void> {
+    if (this.loading) {
+      // The load in flight may have asked a host port that is gone since.
+      this.loadAgain = true
+      return this.loading
+    }
+    const settle = async (): Promise<void> => {
+      do {
+        this.loadAgain = false
+        await this.loadNow()
+      } while (this.loadAgain)
+    }
+    this.loading = settle().finally(() => {
+      this.loading = null
+    })
+    return this.loading
+  }
+
+  /** Settles once the load in flight, if any, has. */
+  whenLoaded(): Promise<void> {
+    return this.loading ?? Promise.resolve()
+  }
+
+  private async loadNow(): Promise<void> {
+    const [enabled, backend] = await Promise.all([
+      this.deps.readEnabled().catch(() => this.enabled),
+      this.deps.host
+        .backend()
+        .then(backendFromHost)
+        .catch(() => undefined),
+    ])
+    this.enabled = enabled
+    this.backend = backend ?? NO_BACKEND
+    this.publish()
+    if (this.enabled) this.prepareOpenWorkspaces()
+  }
+
+  /** The setting, as last read. */
+  isEnabled(): boolean {
+    return this.enabled
+  }
+
+  /** The host's backend; undefined until the first answer. */
+  backendDescription(): ConfinementBackend | undefined {
+    return this.backend
+  }
+
+  /** Reads the setting again; a failed read keeps the value held. */
+  async refreshSetting(): Promise<boolean> {
+    const before = this.enabled
+    this.enabled = await this.deps.readEnabled().catch(() => before)
+    if (this.enabled !== before) {
+      this.publish()
+      if (this.enabled) this.prepareOpenWorkspaces()
+    }
+    return this.enabled
+  }
+
+  /**
+   * Writes the setting. Turning it on with a backend that is not available
+   * is refused with `unavailable`.
+   */
+  async setEnabled(enabled: boolean): Promise<'ok' | 'unavailable'> {
+    if (enabled && !this.backend?.available) return 'unavailable'
+    await this.deps.writeEnabled(enabled)
+    this.enabled = enabled
+    this.publish()
+    if (enabled) this.prepareOpenWorkspaces()
+    return 'ok'
+  }
+
+  /**
+   * A project was opened or added. With the setting on its preparation
+   * starts in the background, unless the person revoked it.
+   */
+  projectOpened(root: string): void {
+    if (!root) return
+    const workspace = this.track(root)
+    if (!this.enabled || !this.backend?.available) return
+    if (workspace.revoked || workspace.running || workspace.state === 'ready' || workspace.state === 'failed') return
+    this.start(workspace, 'prepare', true)
+  }
+
+  /**
+   * Resolves when `root` is ready for a confined call, preparing it if it is
+   * not. A failed preparation is not tried again here. `signal` ends the
+   * wait, not the preparation. `sessionId` names the waiting session in the
+   * published state for as long as the wait lasts.
+   */
+  async whenReady(root: string, signal?: AbortSignal, sessionId?: string): Promise<WorkspaceWait> {
+    if (!this.backend?.available) return { ready: false, reason: this.backend?.unavailableReason || 'unavailable' }
+    const workspace = this.track(root)
+    // A running revoke leaves the state as it was until it ends: wait for it.
+    if (workspace.state === 'ready' && !workspace.running) return { ready: true }
+    if (!workspace.running) {
+      if (workspace.state === 'failed') return notReady(workspace)
+      this.start(workspace, 'prepare', true)
+    }
+    if (sessionId) {
+      workspace.waiting.push(sessionId)
+      this.publish()
+    }
+    let stopped: boolean
+    try {
+      stopped = await raceAbort(workspace.running ?? Promise.resolve(), signal)
+    } finally {
+      const at = sessionId ? workspace.waiting.indexOf(sessionId) : -1
+      if (at >= 0) {
+        workspace.waiting.splice(at, 1)
+        this.publish()
+      }
+    }
+    if (stopped) return { ready: false, reason: 'stopped' }
+    // The preparation awaited above has moved the state on.
+    const settled = workspace.state as WorkspaceReadinessState
+    return settled === 'ready' ? { ready: true } : notReady(workspace)
+  }
+
+  /** Whether `root` is one the service was shown: an opened project or a waiting call's. */
+  knows(root: string): boolean {
+    return this.workspaces.has(rootKey(root))
+  }
+
+  /** The person asks for a preparation: a failed or revoked root is tried again. */
+  prepare(root: string): void {
+    const workspace = this.track(root)
+    if (workspace.running) return
+    workspace.revoked = false
+    this.start(workspace, 'prepare', false)
+  }
+
+  /** Takes back what preparation added; the root is not prepared again on open. */
+  revoke(root: string): void {
+    const workspace = this.track(root)
+    workspace.revoked = true
+    if (workspace.running) {
+      // The preparation in flight is stopped first; the revoke follows it.
+      void this.deps.host.cancelPrepare(workspace.root).catch(() => {})
+      void workspace.running.then(() => {
+        if (workspace.revoked && !workspace.running) this.start(workspace, 'revoke', false)
+      })
+      this.publish()
+      return
+    }
+    this.start(workspace, 'revoke', false)
+  }
+
+  async cancelPrepare(root: string): Promise<void> {
+    const workspace = this.workspaces.get(rootKey(root))
+    if (!workspace?.running) return
+    await this.deps.host.cancelPrepare(workspace.root)
+  }
+
+  getState(): ShellSandboxState {
+    return {
+      enabled: this.enabled,
+      backend: this.backend ? backendView(this.backend) : null,
+      workspaces: [...this.workspaces.values()].map(workspace => ({
+        root: workspace.root,
+        state: workspace.state,
+        ...(workspace.progress ? { progress: { ...workspace.progress } } : {}),
+        ...(workspace.error ? { error: { ...workspace.error } } : {}),
+        ...(workspace.revoked ? { revoked: true as const } : {}),
+        ...(workspace.waiting.length > 0 ? { waitingSessions: [...new Set(workspace.waiting)] } : {}),
+      })),
+    }
+  }
+
+  onStateChange(listener: (state: ShellSandboxState) => void): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  private track(root: string): Workspace {
+    const key = rootKey(root)
+    let workspace = this.workspaces.get(key)
+    if (!workspace) {
+      workspace = { root, state: 'unprepared', revoked: false, running: null, waiting: [] }
+      this.workspaces.set(key, workspace)
+    }
+    return workspace
+  }
+
+  private prepareOpenWorkspaces(): void {
+    for (const workspace of [...this.workspaces.values()]) this.projectOpened(workspace.root)
+  }
+
+  private start(workspace: Workspace, operation: 'prepare' | 'revoke', probeFirst: boolean): void {
+    workspace.state = operation === 'prepare' ? 'preparing' : workspace.state
+    workspace.error = undefined
+    workspace.progress = undefined
+    const run = this.run(workspace, operation, probeFirst).finally(() => {
+      if (workspace.running === run) workspace.running = null
+      workspace.progress = undefined
+      this.publish()
+    })
+    workspace.running = run
+    this.publish()
+  }
+
+  private async run(workspace: Workspace, operation: 'prepare' | 'revoke', probeFirst: boolean): Promise<void> {
+    const { host } = this.deps
+    try {
+      if (
+        operation === 'prepare' &&
+        (this.backend?.preparation === 'instant' || (probeFirst && (await host.readiness(workspace.root)).prepared))
+      ) {
+        workspace.state = 'ready'
+        workspace.revoked = false
+        return
+      }
+      const onProgress = (progress: BridgeWorkspaceProgress): void => {
+        workspace.progress = { done: progress.done, failed: progress.failed }
+        this.publish()
+      }
+      let result = await host[operation](workspace.root, onProgress)
+      for (let tries = 0; !result.ready && result.reason === BUSY_REASON && tries < BUSY_RETRY_LIMIT; tries++) {
+        await (this.deps.delay ?? wait)(BUSY_RETRY_MS)
+        result = await host[operation](workspace.root, onProgress)
+      }
+      if (operation === 'revoke') {
+        // `ready` on a revoke's answer says the revoke was carried out.
+        if (result.ready) {
+          workspace.state = 'unprepared'
+        } else {
+          workspace.state = 'failed'
+          workspace.error = failure(result)
+        }
+        return
+      }
+      if (result.ready) {
+        workspace.state = 'ready'
+        workspace.revoked = false
+      } else if (result.reason === CANCELLED_REASON) {
+        workspace.state = 'unprepared'
+      } else {
+        workspace.state = 'failed'
+        workspace.error = failure(result)
+      }
+    } catch (error) {
+      workspace.state = 'failed'
+      workspace.error = { reason: 'host-error' }
+      console.warn('[shellSandbox] workspace operation failed:', error instanceof Error ? error.message : error)
+    }
+  }
+
+  private publish(): void {
+    const state = this.getState()
+    for (const listener of [...this.listeners]) {
+      try {
+        listener(state)
+      } catch (error) {
+        console.warn('[shellSandbox] a state listener failed:', error)
+      }
+    }
+  }
+}
+
+function failure(result: BridgeWorkspacePrepareResult): { reason: string; systemError?: number } {
+  return {
+    reason: result.reason || 'failed',
+    ...(result.systemError ? { systemError: result.systemError } : {}),
+  }
+}
+
+function notReady(workspace: Workspace): WorkspaceNotReady {
+  return { ready: false, reason: workspace.error?.reason ?? workspace.state }
+}
+
+const wait = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+
+/** Whether `signal` fired before `work` settled. */
+function raceAbort(work: Promise<void>, signal: AbortSignal | undefined): Promise<boolean> {
+  if (!signal) return work.then(() => false)
+  if (signal.aborted) return Promise.resolve(true)
+  return new Promise(resolve => {
+    const stop = (): void => resolve(true)
+    signal.addEventListener('abort', stop, { once: true })
+    void work.then(() => {
+      signal.removeEventListener('abort', stop)
+      resolve(false)
+    })
+  })
+}

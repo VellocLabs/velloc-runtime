@@ -113,6 +113,7 @@ export class BackgroundShellHostBridge implements BackgroundShellBridge {
       cwd: spec.cwd,
       logPath: spec.logPath,
       ...(spec.env ? { env: spec.env } : {}),
+      ...(spec.confinement ? { confinement: spec.confinement } : {}),
       // The model's command never reads stdin: a child that tries gets EOF
       // instead of hanging.
       closeStdin: true,

@@ -87,6 +87,7 @@ import { registerAppUpdateCapability } from './appUpdateCapability'
 import { registerThemeCapability } from './themeCapability'
 import { registerThemeSwitchTopic } from './themeSwitchTopic'
 import { registerMcpAuthCapability } from './mcpAuthCapability'
+import { registerShellSandboxCapability } from './shellSandboxCapability'
 import { registerRenderCacheCapability } from './renderCacheCapability'
 import { registerUiStateCapability } from './uiStateCapability'
 import { UiStateStore, uiStateDbPath } from '../uiState/uiStateStore'
@@ -437,6 +438,10 @@ export class RuntimeHub {
     // MCP server sign-in (F-10): `mcpAuth/status` (`manager`), `mcpAuth.signIn`
     // (`full`), `cancel` / `signOut` (`manager`); the service comes from `mcp/oauth/mcpOAuthHolder.ts`.
     registerMcpAuthCapability(this.registry, this.broker)
+    // Shell write sandbox (F-44): `shellSandbox/status` (`manager`) and
+    // `shellSandbox.setEnabled` / `prepare` / `revoke` / `cancelPrepare` (`full`);
+    // the service comes from `shellSandbox/shellSandboxHolder.ts`.
+    registerShellSandboxCapability(this.registry, this.broker)
     // Render-cache purge (P-3): `renderCache/status` (`observe`) and
     // `renderCache.purgeNow` (`manager`); `presence.reportActivity` re-arms the idle purge.
     this.renderCache = registerRenderCacheCapability(this.registry, this.broker, this.presence)

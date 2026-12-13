@@ -597,7 +597,9 @@ export async function shellToolSelfVerdict(
     pathsStayInside: () => shellPathsStayInside(command, dialect, callContext, input.cwd, false, probeMemo),
     pathsInsideWorkingDirs: () => shellPathsStayInside(command, dialect, callContext, input.cwd, true, probeMemo),
   })
-  if (verdict.behavior === 'allow') return { behavior: 'allow', updatedInput: input }
+  if (verdict.behavior === 'allow') {
+    return { behavior: 'allow', updatedInput: input, ...(verdict.acceptEditsWrite ? { acceptEditsWrite: true as const } : {}) }
+  }
   return {
     behavior: 'ask',
     message: `${toolName} ${verdict.reason}.`,

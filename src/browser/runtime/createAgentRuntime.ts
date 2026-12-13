@@ -52,6 +52,7 @@ import {
   createInitialBrowserAppState,
 } from './AgentRuntimeState'
 import { resolveRuntimeCwd } from '../../utils/resolveRuntimeCwd'
+import { shellSandboxAtBuild } from '../../shellSandbox/shellSandboxAtBuild'
 import {
   projectRootIsSandbox,
   resolveProjectRoot,
@@ -817,6 +818,12 @@ export async function createBrowserRuntime(
       builtinOffering,
     )
   let mcpOffering = readMcpOffering()
+  // The shell sandbox (F-44) as this run-time is built: the setting is read
+  // again, the project's preparation starts, and the shell tools are fixed
+  // from this view until the run-time is next built.
+  const shellSandbox = await shellSandboxAtBuild(
+    projectRootIsSandbox(options.projectRoot) ? undefined : resolvedProjectRoot,
+  )
   // Deferrable skills: the template's `deferredTools` decides which defer by default; MCP servers defer
   // by default.
   const deferrableSkills = resolveDeferrableSkills(
@@ -862,7 +869,7 @@ export async function createBrowserRuntime(
   const discoveredTools = getToolsForHostManifestOrPreset(
     resolvedOptions.hostManifest,
     effectiveToolPreset,
-    { runtimeConfig },
+    { runtimeConfig, shellSandbox },
   )
   // The template `tools:` allowlist narrows to the eager-visible tools (absent ⇒ full set). Also
   // kept: tools of deferred skills, of deferred groups, and of skills loaded via `tools:`; the

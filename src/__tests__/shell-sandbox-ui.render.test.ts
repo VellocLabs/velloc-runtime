@@ -353,7 +353,8 @@ describe('the escalation ask', () => {
 
   it('reads escalation details only for the sandboxOverride reason', () => {
     expect(sandboxOverrideOf({ reason: 'repository-config', sandbox: { unconfinedReason: 'x' } })).toBeNull()
-    expect(sandboxOverrideOf({ reason: 'sandboxOverride' })).toEqual({ unconfinedReason: '' })
+    expect(sandboxOverrideOf({ reason: 'sandboxOverride' })).toEqual({ unconfinedReason: '', detailsWithheld: true })
+    expect(sandboxOverrideOf({ reason: 'sandboxOverride', sandbox: {} })).toEqual({ unconfinedReason: '' })
     expect(sandboxOverrideOf(null)).toBeNull()
   })
 })

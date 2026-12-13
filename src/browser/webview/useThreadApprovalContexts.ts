@@ -155,6 +155,9 @@ export function useThreadApprovalContexts({
         reason: queuedPermissionConfirm.permissionResult.reason,
         causes: queuedPermissionConfirm.permissionResult.causes,
         directory: queuedPermissionConfirm.permissionResult.directory,
+        ...(queuedPermissionConfirm.permissionResult.sandbox
+          ? { sandbox: queuedPermissionConfirm.permissionResult.sandbox }
+          : {}),
         ...(shell ? { shell } : {}),
       }
       const canAllowFolder =

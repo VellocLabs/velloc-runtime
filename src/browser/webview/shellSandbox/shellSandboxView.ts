@@ -115,6 +115,8 @@ export type SandboxOverrideDetails = {
   unconfinedReason: string
   /** The denied line of the earlier sandbox-denied result of the same command. */
   deniedLine?: string
+  /** The ask reached this client without its details: neither string is known here. */
+  detailsWithheld?: true
 }
 
 /**
@@ -126,7 +128,8 @@ export function sandboxOverrideOf(request: unknown): SandboxOverrideDetails | nu
   if (typeof request !== 'object' || request === null) return null
   const { reason, sandbox } = request as { reason?: unknown; sandbox?: unknown }
   if (reason !== 'sandboxOverride') return null
-  const details = typeof sandbox === 'object' && sandbox !== null ? (sandbox as Record<string, unknown>) : {}
+  if (typeof sandbox !== 'object' || sandbox === null) return { unconfinedReason: '', detailsWithheld: true }
+  const details = sandbox as Record<string, unknown>
   const unconfinedReason = typeof details.unconfinedReason === 'string' ? details.unconfinedReason : ''
   const deniedLine = typeof details.deniedLine === 'string' && details.deniedLine ? details.deniedLine : undefined
   return deniedLine === undefined ? { unconfinedReason } : { unconfinedReason, deniedLine }

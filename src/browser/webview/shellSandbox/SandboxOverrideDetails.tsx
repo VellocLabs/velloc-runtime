@@ -26,6 +26,7 @@ export function SandboxOverrideDetails({ details }: { details: Details }) {
           </code>
         </div>
       ) : null}
+      {details.detailsWithheld ? null : (
       <div className="flex flex-col gap-0.5">
         <span className="text-muted-foreground">{t('shellSandbox.ask.reasonLabel')}</span>
         <blockquote
@@ -35,6 +36,7 @@ export function SandboxOverrideDetails({ details }: { details: Details }) {
           {details.unconfinedReason || t('shellSandbox.ask.noReason')}
         </blockquote>
       </div>
+      )}
     </div>
   )
 }

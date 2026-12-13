@@ -279,6 +279,20 @@ describe('shell', () => {
     })
   })
 
+  it('a confined persistent spawn is sent only to a host that lists shell.spawn.confinement', async () => {
+    const confinement = { level: 'workspace-write' as const, workspace_root: 'D:\\work\\project', session_id: 's1' }
+    const spec = { file: 'node', logPath: '/logs/a.log', confinement }
+    const without = make(() => ok({ persistentId: 'p' }))
+    await expect(without.primitives.shell.spawnPersistent(spec)).rejects.toSatisfy(isNativePrimitiveUnsupported)
+    expect(without.requests).toHaveLength(0)
+    const listed = make(() => ok({ persistentId: 'p' }), {
+      capabilities: ['fs', 'shell', 'network', 'secrets', 'alarms'],
+      primitives: [...ALL_PRIMITIVES, 'shell.spawn.confinement'],
+    })
+    await listed.primitives.shell.spawnPersistent(spec)
+    expect(listed.requests[0]!.payload).toEqual({ file: 'node', persist: { logPath: '/logs/a.log' }, confinement })
+  })
+
   it('ui.openExternal is sent only to a host that lists it', async () => {
     const without = make(() => ok({ ok: true }))
     await expect(without.primitives.ui.openExternal('https://example.test/')).rejects.toSatisfy(isNativePrimitiveUnsupported)

@@ -9,6 +9,7 @@
  * - the worker never writes the output file
  */
 import type { BridgeShellPersistentRecord } from '../bridge/browserBridgeProtocol'
+import type { BridgeConfinementPolicy } from '../bridge/protocol/confinement'
 import { NativePrimitiveError } from '../bridge/nativePrimitives'
 import { taskKindFromId } from '../../backgroundTasks/taskId'
 import {
@@ -155,6 +156,8 @@ export type PersistentShellSpawnSpec = {
   cwd?: string
   logPath: string
   env?: Record<string, string>
+  /** Start the child confined (F-44). */
+  confinement?: BridgeConfinementPolicy
 }
 
 export type PersistentShellListResult =
@@ -335,6 +338,7 @@ export class BackgroundShellCoordinator {
           cwd: request.cwd,
           logPath: request.logPath,
           ...(request.env ? { env: request.env } : {}),
+          ...(request.confinement ? { confinement: request.confinement } : {}),
         })
         // A list taken before this child existed must not answer for it.
         this.listCache = null

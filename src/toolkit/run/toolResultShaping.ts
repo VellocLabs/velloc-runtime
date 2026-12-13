@@ -192,7 +192,10 @@ export async function* invokeStage(run: AdmittedRun): AsyncGenerator<DeferredMes
           data: event.data,
         },
       } as Message)
-    }, { toolCallId: block.toolCallId })
+    }, {
+      toolCallId: block.toolCallId,
+      ...(run.verdict?.decision === 'allow' && run.verdict.admission ? { shellAdmission: run.verdict.admission } : {}),
+    })
   const mods = callContext.options.mods
   if (!raisesToolRun(mods, tool)) {
     run.outcome = yield* drainWithProgress(callTool(callContext), progress)

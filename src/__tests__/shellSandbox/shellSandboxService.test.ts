@@ -1,0 +1,375 @@
+/**
+ * The realm's shell-sandbox service (F-44): the setting, the host's backend
+ * description and workspace readiness, against a fake host.
+ */
+import { describe, expect, it } from 'vitest'
+import type { BridgeWorkspacePrepareResult } from '../../browser/bridge/protocol/confinement'
+import { NO_BACKEND, ShellSandboxService, backendFromHost, type ShellSandboxHost } from '../../shellSandbox/ShellSandboxService'
+import { readShellSandboxState, type ShellSandboxState } from '../../shellSandbox/shellSandboxProtocol'
+
+const HOST_BACKEND = {
+  id: 'test-backend',
+  available: true,
+  unavailableReason: '',
+  levels: ['workspace-write'],
+  unsupportedShells: ['bash'],
+  enforcement: 'partial',
+  confines: { writes: true, reads: false, network: false },
+  preparation: 'persistent',
+  gaps: ['hard-links'],
+  denialSignatures: ['Access is denied'],
+  modelNotes: [],
+  tempVariables: ['TMP', 'TEMP'],
+}
+
+const done = (over: Partial<BridgeWorkspacePrepareResult> = {}): BridgeWorkspacePrepareResult => ({
+  ready: true,
+  reason: '',
+  systemError: 0,
+  changed: true,
+  objectsDone: 3,
+  objectsFailed: 0,
+  failedObjects: [],
+  ...over,
+})
+
+type Gate = { resolve: (result: BridgeWorkspacePrepareResult) => void }
+
+function rig(options: { enabled?: boolean; backend?: unknown; prepared?: boolean } = {}) {
+  let enabled = options.enabled ?? true
+  const calls: string[] = []
+  const gates: Gate[] = []
+  const answers: BridgeWorkspacePrepareResult[] = []
+  const progress: Array<(p: { request_id: string; done: number; failed: number }) => void> = []
+  const operation = (name: string) => (root: string, onProgress: (p: never) => void) => {
+    calls.push(`${name} ${root}`)
+    progress.push(onProgress as never)
+    const queued = answers.shift()
+    if (queued) return Promise.resolve(queued)
+    return new Promise<BridgeWorkspacePrepareResult>(resolve => gates.push({ resolve }))
+  }
+  const host: ShellSandboxHost = {
+    backend: async () => {
+      if (options.backend === 'throw') throw new Error('no capability')
+      return (options.backend ?? HOST_BACKEND) as never
+    },
+    readiness: async root => {
+      calls.push(`readiness ${root}`)
+      return { prepared: options.prepared === true }
+    },
+    prepare: operation('prepare'),
+    revoke: operation('revoke'),
+    cancelPrepare: async root => {
+      calls.push(`cancel ${root}`)
+    },
+  }
+  const service = new ShellSandboxService({
+    host,
+    readEnabled: async () => enabled,
+    writeEnabled: async next => {
+      calls.push(`write ${next}`)
+      enabled = next
+    },
+    delay: async () => {
+      calls.push('delay')
+    },
+  })
+  const states: ShellSandboxState[] = []
+  service.onStateChange(state => states.push(state))
+  return { service, calls, gates, answers, progress, states, setFile: (next: boolean) => (enabled = next) }
+}
+
+const settle = async (): Promise<void> => {
+  for (let i = 0; i < 8; i++) await Promise.resolve()
+}
+const ROOT = 'D:\\work\\project'
+const workspace = (service: ShellSandboxService) => service.getState().workspaces[0]
+
+describe('backend description from the host', () => {
+  it('keeps the fields the policy reads and drops ids it does not know', () => {
+    const backend = backendFromHost({ ...HOST_BACKEND, levels: ['workspace-write', 'strict'], unsupportedShells: ['bash', 'fish'] })
+    expect(backend).toMatchObject({
+      id: 'test-backend',
+      available: true,
+      levels: ['workspace-write'],
+      unsupportedShells: ['bash'],
+      enforcement: 'partial',
+      preparation: 'persistent',
+      denialSignatures: ['Access is denied'],
+      tempVariables: ['TMP', 'TEMP'],
+    })
+    expect(backend).not.toHaveProperty('unavailableReason')
+  })
+
+  it('is no backend when the answer is not a description', () => {
+    expect(backendFromHost(null)).toBeUndefined()
+    expect(backendFromHost({ id: 7, available: true })).toBeUndefined()
+    expect(backendFromHost({ id: 'x' })).toBeUndefined()
+  })
+
+  it('a host that cannot be asked counts as a backend that is not available', async () => {
+    const { service } = rig({ backend: 'throw' })
+    await service.load()
+    expect(service.backendDescription()).toEqual(NO_BACKEND)
+    expect(service.getState().backend).toMatchObject({ available: false, unavailableReason: 'no-backend-for-platform' })
+  })
+})
+
+describe('the setting', () => {
+  it('is off until loaded and follows the file after', async () => {
+    const { service, setFile } = rig({ enabled: true })
+    expect(service.isEnabled()).toBe(false)
+    await service.load()
+    expect(service.isEnabled()).toBe(true)
+    setFile(false)
+    expect(await service.refreshSetting()).toBe(false)
+  })
+
+  it('turning it on with a backend that is not available is refused and writes nothing', async () => {
+    const { service, calls } = rig({ enabled: false, backend: { ...HOST_BACKEND, available: false, unavailableReason: 'start-refused' } })
+    await service.load()
+    expect(await service.setEnabled(true)).toBe('unavailable')
+    expect(calls.filter(call => call.startsWith('write'))).toEqual([])
+    expect(service.isEnabled()).toBe(false)
+    expect(await service.setEnabled(false)).toBe('ok')
+  })
+
+  it('turning it on prepares the projects already open', async () => {
+    const { service, calls } = rig({ enabled: false })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    expect(calls).toEqual([])
+    expect(await service.setEnabled(true)).toBe('ok')
+    await settle()
+    expect(calls).toEqual(['write true', `readiness ${ROOT}`, `prepare ${ROOT}`])
+  })
+})
+
+describe('workspace readiness', () => {
+  it('prepares a project when it opens with the setting on, publishing progress', async () => {
+    const { service, calls, gates, progress, states } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    expect(calls).toEqual([`readiness ${ROOT}`, `prepare ${ROOT}`])
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'preparing' })
+    progress[0]!({ request_id: 'r', done: 2, failed: 0 })
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'preparing', progress: { done: 2, failed: 0 } })
+    gates[0]!.resolve(done())
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+    expect(states.every(state => readShellSandboxState(state) !== null)).toBe(true)
+  })
+
+  it('a root the host already holds prepared is ready without a prepare', async () => {
+    const { service, calls } = rig({ prepared: true })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    expect(calls).toEqual([`readiness ${ROOT}`])
+    expect(workspace(service)?.state).toBe('ready')
+  })
+
+  it('does nothing for an opened project while the setting is off', async () => {
+    const { service, calls } = rig({ enabled: false })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    expect(calls).toEqual([])
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared' })
+  })
+
+  it('an instant backend is ready at once, with no host call', async () => {
+    const { service, calls } = rig({ backend: { ...HOST_BACKEND, preparation: 'instant' } })
+    await service.load()
+    expect(await service.whenReady(ROOT)).toEqual({ ready: true })
+    expect(calls).toEqual([])
+  })
+
+  it('a confined call queues until the workspace is ready', async () => {
+    const { service, gates } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    let answered: unknown
+    void service.whenReady('d:/work/project/').then(answer => (answered = answer))
+    await settle()
+    expect(answered).toBeUndefined()
+    gates[0]!.resolve(done())
+    await settle()
+    expect(answered).toEqual({ ready: true })
+  })
+
+  it('a call on a root nobody opened prepares it', async () => {
+    const { service, calls, answers } = rig()
+    await service.load()
+    answers.push(done())
+    expect(await service.whenReady(ROOT)).toEqual({ ready: true })
+    expect(calls).toEqual([`readiness ${ROOT}`, `prepare ${ROOT}`])
+  })
+
+  it('a failed preparation is failed with the host reason, and a call there is not ready', async () => {
+    const { service, answers, calls } = rig()
+    await service.load()
+    answers.push(done({ ready: false, reason: 'owner-rights-missing', systemError: 5 }))
+    expect(await service.whenReady(ROOT)).toEqual({ ready: false, reason: 'owner-rights-missing' })
+    expect(workspace(service)).toEqual({
+      root: ROOT,
+      state: 'failed',
+      error: { reason: 'owner-rights-missing', systemError: 5 },
+    })
+    // Not tried again by a call; the person asks for it.
+    expect(await service.whenReady(ROOT)).toEqual({ ready: false, reason: 'owner-rights-missing' })
+    expect(calls.filter(call => call.startsWith('prepare'))).toHaveLength(1)
+    answers.push(done())
+    service.prepare(ROOT)
+    await settle()
+    expect(workspace(service)?.state).toBe('ready')
+  })
+
+  it('retries a prepare the host answers busy, and never shows the busy answer', async () => {
+    const { service, answers, calls, states } = rig()
+    await service.load()
+    answers.push(done({ ready: false, reason: 'workspace-busy' }), done({ ready: false, reason: 'workspace-busy' }), done())
+    expect(await service.whenReady(ROOT)).toEqual({ ready: true })
+    expect(calls.filter(call => call === 'delay')).toHaveLength(2)
+    expect(calls.filter(call => call.startsWith('prepare'))).toHaveLength(3)
+    expect(JSON.stringify(states)).not.toContain('workspace-busy')
+  })
+
+  it('a cancelled preparation leaves the root unprepared', async () => {
+    const { service, gates, calls } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    await service.cancelPrepare(ROOT)
+    expect(calls).toContain(`cancel ${ROOT}`)
+    gates[0]!.resolve(done({ ready: false, reason: 'cancelled' }))
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared' })
+  })
+
+  it('names the sessions waiting for a root while they wait', async () => {
+    const { service, gates } = rig()
+    await service.load()
+    const stop = new AbortController()
+    const first = service.whenReady(ROOT, stop.signal, 'session-a')
+    const second = service.whenReady(ROOT, undefined, 'session-b')
+    void service.whenReady(ROOT, undefined, 'session-b')
+    await settle()
+    expect(workspace(service)?.waitingSessions).toEqual(['session-a', 'session-b'])
+    stop.abort()
+    await first
+    expect(workspace(service)?.waitingSessions).toEqual(['session-b'])
+    gates[0]!.resolve(done())
+    expect(await second).toEqual({ ready: true })
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+  })
+
+  it('a confined call waits for a running revoke instead of answering from the old state', async () => {
+    const { service, gates } = rig({ prepared: true })
+    await service.load()
+    expect(await service.whenReady(ROOT)).toEqual({ ready: true })
+    service.revoke(ROOT)
+    let answered: unknown
+    void service.whenReady(ROOT).then(answer => (answered = answer))
+    await settle()
+    expect(answered).toBeUndefined()
+    gates[0]!.resolve(done())
+    await settle()
+    expect(answered).toEqual({ ready: false, reason: 'unprepared' })
+  })
+
+  it('knows the roots it was shown and no other', async () => {
+    const { service } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    expect(service.knows('d:/work/project/')).toBe(true)
+    expect(service.knows('D:\\work')).toBe(false)
+  })
+
+  it('Stop ends the wait, not the preparation', async () => {
+    const { service, gates } = rig()
+    await service.load()
+    const stop = new AbortController()
+    const waiting = service.whenReady(ROOT, stop.signal)
+    await settle()
+    stop.abort()
+    expect(await waiting).toEqual({ ready: false, reason: 'stopped' })
+    expect(workspace(service)?.state).toBe('preparing')
+    gates[0]!.resolve(done())
+    await settle()
+    expect(workspace(service)?.state).toBe('ready')
+  })
+
+  it('a revoked project is not prepared when opened, and the next confined call prepares it again', async () => {
+    const { service, answers, calls } = rig({ prepared: true })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    answers.push(done())
+    service.revoke(ROOT)
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared', revoked: true })
+    service.projectOpened(ROOT)
+    await settle()
+    expect(calls.filter(call => call.startsWith('prepare'))).toEqual([])
+    answers.push(done())
+    expect(await service.whenReady(ROOT)).toEqual({ ready: true })
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+  })
+
+  it('a revoke during a preparation stops it first', async () => {
+    const { service, gates, calls, answers } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    service.revoke(ROOT)
+    expect(calls).toContain(`cancel ${ROOT}`)
+    answers.push(done())
+    gates[0]!.resolve(done({ ready: false, reason: 'cancelled' }))
+    await settle()
+    expect(calls.at(-1)).toBe(`revoke ${ROOT}`)
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared', revoked: true })
+  })
+
+  it('with a backend that is not available a call is not ready and nothing is prepared', async () => {
+    const { service, calls } = rig({ backend: { ...HOST_BACKEND, available: false, unavailableReason: 'start-refused' } })
+    await service.load()
+    service.projectOpened(ROOT)
+    expect(await service.whenReady(ROOT)).toEqual({ ready: false, reason: 'start-refused' })
+    expect(calls).toEqual([])
+  })
+})
+
+describe('a load asked for during a load', () => {
+  it('runs after it, so the answer of a host port that came later is the one kept', async () => {
+    let release: (() => void) | undefined
+    let asked = 0
+    const service = new ShellSandboxService({
+      host: {
+        backend: async () => {
+          asked += 1
+          if (asked > 1) return HOST_BACKEND as never
+          await new Promise<void>(resolve => (release = resolve))
+          throw new Error('the port is gone')
+        },
+        readiness: async () => ({ prepared: false }),
+        prepare: async () => done(),
+        revoke: async () => done(),
+        cancelPrepare: async () => {},
+      },
+      readEnabled: async () => false,
+      writeEnabled: async () => {},
+    })
+    const first = service.load()
+    await settle()
+    const second = service.load()
+    release!()
+    await Promise.all([first, second])
+    expect(asked).toBe(2)
+    expect(service.backendDescription()?.available).toBe(true)
+  })
+})

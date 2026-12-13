@@ -1,5 +1,7 @@
 /** `shell` bridge capability: the streaming / persistent / pseudoconsole spawns below, `resize` and `env`. */
 
+import type { BridgeConfinementPolicy } from './confinement'
+
 /**
  * The streaming surface (F-25): `shell.spawn` output arrives as base64
  * `shell.onStreamOutput` events (decode with a streaming `TextDecoder`), exit as
@@ -55,6 +57,12 @@ export type BridgeShellSpawnPayload = (
    * ignore the field and run a pipe child, so never send it without that entry.
    */
   pty?: BridgeShellPtySize
+  /**
+   * Start the child confined (F-44). Manifest primitive
+   * `shell.spawn.confinement`: an older host would ignore the field and run
+   * the child unconfined, so never send it without that entry.
+   */
+  confinement?: BridgeConfinementPolicy
 }
 
 /** Console size for a pseudoconsole child; both 1..1000. */

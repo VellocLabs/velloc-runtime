@@ -57,6 +57,8 @@ import { SESSION_FAMILY_TOOLS } from './builtin/sessionFamilyTools'
 import { ProposeSessionTool, WithdrawProposalTool } from './builtin/proposeSession'
 import { HandOffSessionTool } from './builtin/handOffSession'
 import { buildHostTools } from './builtin/host/hostTools'
+import { hostToolsUnderSandbox, type ShellSandboxToolView } from './builtin/host/shellSandboxTools'
+import { SHELL_TOOL_ID } from '../prompting/processToolNames'
 
 /** The named tool sets a runtime can start with. */
 export const TOOL_SETS = ['default', 'glic', 'nexus'] as const
@@ -204,6 +206,12 @@ export function allBundledTools(preset: ToolSetName = 'default'): ToolContractLi
   return setMembers(preset)
 }
 
+export type HostManifestToolOptions = {
+  runtimeConfig?: RuntimeConfig
+  /** The sandbox setting and backend as the session is built; absent = off. */
+  shellSandbox?: ShellSandboxToolView
+}
+
 /**
  * The tools for a host manifest. With a hosted catalog: the host's tools
  * (wrapped for dispatch) first, then every script-side tool. Without one: the
@@ -212,15 +220,23 @@ export function allBundledTools(preset: ToolSetName = 'default'): ToolContractLi
  */
 export function getToolsForHostManifest(
   manifest: BrowserHostManifest,
-  options: { runtimeConfig?: RuntimeConfig } = {},
+  options: HostManifestToolOptions = {},
 ): ToolContractList {
-  const hosted = manifest.hostedTools
+  // The sandbox setting (F-44) withdraws a shell tool the backend cannot confine.
+  const hosted = hostToolsUnderSandbox(manifest.hostedTools, options.shellSandbox)
 
   if (hosted.length > 0) {
+    // A script tool that runs its steps through a withdrawn shell tool goes with it.
+    const withdrawn = new Set(
+      manifest.hostedTools.filter(tool => !hosted.some(kept => kept.name === tool.name)).map(tool => tool.name),
+    )
+    const workspaceTools = withdrawn.has(SHELL_TOOL_ID)
+      ? WORKSPACE_TOOLS.filter(tool => tool.name !== SuperShellTool.name)
+      : WORKSPACE_TOOLS
     return dropDeniedTools(
       firstOfEachName([
         ...buildHostTools(hosted, options),
-        ...WORKSPACE_TOOLS,
+        ...workspaceTools,
         ...SESSION_TOOLS,
         ...SCHEDULE_TOOLS,
         ...TEAM_TOOLS,
@@ -253,7 +269,7 @@ export function getToolsForHostManifest(
 export function getToolsForHostManifestOrPreset(
   manifest: BrowserHostManifest | null | undefined,
   preset: ToolSetName = 'default',
-  options: { runtimeConfig?: RuntimeConfig } = {},
+  options: HostManifestToolOptions = {},
 ): ToolContractList {
   if (!manifest) {
     return getBrowserTools(preset)

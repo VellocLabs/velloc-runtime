@@ -9,6 +9,7 @@ import {
   type AgentToolMeta,
   type ToolContract,
   type ToolCallStepUpdate,
+  type ToolInvocation,
   type ToolArgsJsonShape,
   type ToolOutcome,
 } from '../../toolContract'
@@ -41,6 +42,14 @@ import { resolveRuntimePath } from '../../../utils/runtimePaths'
 import { fsForContext } from '../../../utils/fs/runtimeFs'
 import { readProjectEnvironment, sessionEnvInput } from '../../../settings/projectEnvironment'
 import { hostServesPrimitive } from '../../../models/drivers/hostPrimitives'
+import { currentSandboxView, withoutUnconfinedArgs } from '../../../shellSandbox/shellCallConfinement'
+import {
+  hostRefusedStart,
+  planHostShellCall,
+  setupFailedResult,
+  withConfinement,
+  withConfinementResult,
+} from './shellSandboxCall'
 import { snapshotTurnForCall } from '../../../utils/turnDiffs'
 import {
   beginShellMutationProbe,
@@ -285,6 +294,7 @@ function buildHostTool(
       _canUseTool,
       parentMessage,
       onProgress?: ToolCallStepUpdate,
+      invocation?: ToolInvocation,
     ) => {
       // A pure `cd <path>` is handled JS-side so it persists across Bash calls;
       // compound and non-cd commands fall through to the host.
@@ -398,6 +408,14 @@ function buildHostTool(
           effectiveInput as Record<string, unknown>
         effectiveInput = foreground
       }
+      // The sandbox (F-44): with the setting off `sandbox` is null and nothing
+      // below changes. The escalation arguments are the gate's to read and
+      // never reach the host.
+      const sandboxNow = isShellTool ? currentSandboxView() : null
+      const sandbox = sandboxNow?.enabled ? sandboxNow : null
+      if (sandbox) {
+        effectiveInput = withoutUnconfinedArgs((effectiveInput ?? {}) as Record<string, unknown>)
+      }
 
       const hostRef = context.options.cwd
       const callArgs = coerceReadRangeArgsForHost(
@@ -440,6 +458,31 @@ function buildHostTool(
         if (restoredStub) return { data: restoredStub }
       }
 
+      const viaSpawn =
+        !!shellSpawner &&
+        !!shellController &&
+        (effectiveInput as Record<string, unknown> | undefined)?.run_in_background === true
+      // Security: a call the sandbox confines waits here for its workspace
+      // and is refused, never run unconfined, when the sandbox cannot be set up.
+      const shellPlan = sandbox
+        ? await planHostShellCall({
+            view: sandbox,
+            toolName: definition.name,
+            mode: context.readAppState().permissionRules.mode,
+            admission: invocation?.shellAdmission,
+            sessionId: context.options.sessionId || undefined,
+            workspaceRoot: context.options.projectRoot
+              ? nativizeForHost(context.options.projectRoot, hostRef)
+              : undefined,
+            viaSpawn,
+            signal: context.cancelSource?.signal,
+          })
+        : null
+      if (shellPlan?.kind === 'refused') {
+        return { data: setupFailedResult(shellPlan.text, shellPlan.facts) }
+      }
+      const shellPolicy = shellPlan?.kind === 'confined' ? shellPlan.policy : undefined
+
       let progressCounter = 0
       // Shell write capture (F-6): snapshot the files the command line names
       // as write targets before it runs; the unchanged ones are discarded
@@ -464,11 +507,7 @@ function buildHostTool(
       const beforeMutation = (definition.name === EDIT_TOOL_ID || definition.name === WRITE_TOOL_ID) && typeof mutationPath === 'string'
         ? await captureWorkspaceMutation(context, [mutationPath]) : undefined
       try {
-      if (
-        shellSpawner &&
-        shellController &&
-        (effectiveInput as Record<string, unknown> | undefined)?.run_in_background === true
-      ) {
+      if (viaSpawn && shellSpawner) {
         const args = callArgs as Record<string, unknown>
         const taskId = mintTaskHandle('local_bash')
         const outputFilePath = getBackgroundShellOutputPath(context, taskId)
@@ -483,13 +522,16 @@ function buildHostTool(
               : nativizeForHost(getLiveCwd(context), hostRef),
           logPath: outputFilePath,
           ...(projectEnv ? { env: projectEnv } : {}),
+          ...(shellPolicy ? { confinement: shellPolicy } : {}),
         })
         workerShell = { taskId, outputFilePath }
         rawResult = { shell_id: shellId, status: 'running' }
       } else {
         rawResult = await browser.callTool({
           name: definition.name,
-          args: isShellTool ? withSessionEnv(callArgs as Record<string, unknown>, projectEnv) : callArgs,
+          args: isShellTool
+            ? withConfinement(withSessionEnv(callArgs as Record<string, unknown>, projectEnv), shellPolicy)
+            : callArgs,
           executionContext: buildHostToolExecutionContext(context),
           onProgress: onProgress
             ? progress => {
@@ -504,6 +546,8 @@ function buildHostTool(
       } catch (err) {
         // The command may have run before the failure: keep what changed.
         await shellProbe?.settle()
+        const refusedStart = hostRefusedStart(shellPlan, err)
+        if (refusedStart) return { data: refusedStart }
         if (isFileActivityTool(definition.name)) recordFileFailure(context, definition.name, (callArgs as Record<string, unknown>).file_path, err, parentMessage)
         throw err
       }
@@ -666,6 +710,13 @@ function buildHostTool(
       }
       } finally {
         if (shellProbe && !shellProbeHeld) await shellProbe.settle()
+      }
+      if (shellPlan && sandbox) {
+        data = (hostRefusedStart(shellPlan, unwrapData(rawResult)) ??
+          withConfinementResult(data, unwrapData(rawResult), shellPlan, sandbox, {
+            sessionId: context.options.sessionId || undefined,
+            command: displayCommand ?? (callArgs as Record<string, unknown>).command,
+          })) as typeof data
       }
       // Conditional-rules trigger: a successful Read adds its path to
       // `nestedMemoryAttachmentTriggers`. Record the read file path so the query
