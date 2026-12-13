@@ -13,6 +13,8 @@ import type {
 import type { RuntimeConfig } from '../../runtime/interfaces/RuntimeConfig'
 import type {
   BridgeConfinementBackend,
+  BridgeConfinementShape,
+  BridgeWorkspacePrepareRequest,
   BridgeWorkspacePrepareResult,
   BridgeWorkspaceProgress,
   BridgeWorkspaceReadiness,
@@ -332,17 +334,30 @@ export class BrowserHostBridge implements PlatformCapabilities {
       this.requireCapability('confinement')
       return this.send(createBridgeRoute('confinement', 'backend'), {})
     },
-    readiness: async (root: string): Promise<BridgeWorkspaceReadiness> => {
+    // `shape` is sent only when given, so a call without one reads the same
+    // to an older host.
+    readiness: async (
+      root: string,
+      options: { shape?: BridgeConfinementShape } = {},
+    ): Promise<BridgeWorkspaceReadiness> => {
       this.requireCapability('confinement')
-      return this.send(createBridgeRoute('confinement', 'readiness'), { root })
+      return this.send(createBridgeRoute('confinement', 'readiness'), {
+        root,
+        ...(options.shape !== undefined ? { shape: options.shape } : {}),
+      })
     },
     // Progress arrives as `onWorkspaceProgress` events carrying this call's
     // request id; the subscription lives only while the call runs.
     prepare: async (
       root: string,
-      options: { onProgress?: (progress: BridgeWorkspaceProgress) => void } = {},
+      options: BridgeWorkspacePrepareRequest & {
+        onProgress?: (progress: BridgeWorkspaceProgress) => void
+      } = {},
     ): Promise<BridgeWorkspacePrepareResult> =>
-      this.runWorkspaceOp('prepare', root, options),
+      this.runWorkspaceOp('prepare', root, options, {
+        ...(options.shape !== undefined ? { shape: options.shape } : {}),
+        ...(options.options !== undefined ? { options: options.options } : {}),
+      }),
     revoke: async (
       root: string,
       options: { onProgress?: (progress: BridgeWorkspaceProgress) => void } = {},
@@ -360,6 +375,7 @@ export class BrowserHostBridge implements PlatformCapabilities {
     action: 'prepare' | 'revoke',
     root: string,
     options: { onProgress?: (progress: BridgeWorkspaceProgress) => void },
+    request: BridgeWorkspacePrepareRequest = {},
   ): Promise<BridgeWorkspacePrepareResult> {
     this.requireCapability('confinement')
     const requestId = this.createRequestId()
@@ -380,7 +396,7 @@ export class BrowserHostBridge implements PlatformCapabilities {
       const response = (await this.transport.request({
         id: requestId,
         route: createBridgeRoute('confinement', action),
-        payload: { root },
+        payload: { root, ...request },
       })) as
         | { ok: true; result: BridgeWorkspacePrepareResult }
         | { ok: false; error: { code: string; message: string } }

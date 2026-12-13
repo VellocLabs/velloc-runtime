@@ -112,6 +112,49 @@ describe('confinement bridge capability', () => {
     expect(requests[0]!.payload).toEqual({ root: 'C:\\work' })
   })
 
+  it('sends a readiness shape only when one is asked for', async () => {
+    const answer = {
+      prepared: false,
+      reason: 'workspace-shape-mismatch',
+      preparedShapes: ['relaxed', 'strict'],
+      options: [],
+    }
+    const { transport, requests, release } = fakeTransport(answer)
+    const call = bridgeWith(transport).confinement.readiness('C:\\work', {
+      shape: 'fence',
+    })
+    await release()
+    await expect(call).resolves.toEqual(answer)
+    expect(requests[0]!.payload).toEqual({ root: 'C:\\work', shape: 'fence' })
+  })
+
+  it('sends the prepare shape and options beside the root', async () => {
+    const { transport, requests, release } = fakeTransport({
+      ...PREPARE_OK,
+      shape: 'fence',
+    })
+    const call = bridgeWith(transport).confinement.prepare('C:\\work', {
+      shape: 'fence',
+      options: ['deny-local-low'],
+      onProgress: () => {},
+    })
+    await release()
+    await expect(call).resolves.toEqual({ ...PREPARE_OK, shape: 'fence' })
+    expect(requests[0]!.payload).toEqual({
+      root: 'C:\\work',
+      shape: 'fence',
+      options: ['deny-local-low'],
+    })
+  })
+
+  it('leaves the shape off a revoke', async () => {
+    const { transport, requests, release } = fakeTransport(PREPARE_OK)
+    const call = bridgeWith(transport).confinement.revoke('C:\\work')
+    await release()
+    await call
+    expect(requests[0]!.payload).toEqual({ root: 'C:\\work' })
+  })
+
   it('prepares a root and forwards only this call progress', async () => {
     const { transport, events, requests, release } = fakeTransport(PREPARE_OK)
     const progress: Array<{ done: number; failed: number }> = []
