@@ -34,7 +34,10 @@ function makeTool(name: string): ToolContract {
   }) as unknown as ToolContract
 }
 
-function contextFor(tool: ToolContract, rules: { allow?: string[]; ask?: string[] } = {}): ToolCallContext {
+function contextFor(
+  tool: ToolContract,
+  rules: { allow?: string[]; ask?: string[]; managedAsk?: string[] } = {},
+): ToolCallContext {
   const base = createEmptyAppState()
   const appState: WorkingState = {
     ...base,
@@ -43,6 +46,7 @@ function contextFor(tool: ToolContract, rules: { allow?: string[]; ask?: string[
       mode: 'default',
       extraWorkspaceRoots: new Map(),
       ruleLists: { allow: rules.allow ?? [], deny: [], ask: rules.ask ?? [] },
+      ...(rules.managedAsk ? { askRuleBook: { policySettings: rules.managedAsk } } : {}),
     },
   } as WorkingState
   const context = createNoopToolUseContext({
@@ -61,14 +65,18 @@ function contextFor(tool: ToolContract, rules: { allow?: string[]; ask?: string[
 async function decide(
   name: string,
   input: Record<string, unknown>,
-  rules: { allow?: string[]; ask?: string[] } = {},
+  rules: { allow?: string[]; ask?: string[]; managedAsk?: string[] } = {},
 ): Promise<ToolPermissionVerdict> {
   const tool = makeTool(name)
   return decideToolPermission(tool, input, contextFor(tool, rules))
 }
 
 /** `fileAskMetadata` for a file ask the pipeline made for the reason given. */
-function fileOffer(name: string, input: Record<string, unknown>, verdictReason: { type: string; reason?: string }) {
+function fileOffer(
+  name: string,
+  input: Record<string, unknown>,
+  verdictReason: { type: string; reason?: string; rule?: string; source?: string },
+) {
   const context = contextFor(makeTool(name))
   const fileContext = buildFilePermissionContext(context, context.readAppState().permissionRules)
   return fileAskMetadata(name, input, { message: 'asked', verdictReason }, context, fileContext)
@@ -90,6 +98,34 @@ describe('what "Always allow" offers', () => {
     expect(offered(await decide('Edit', edit, { ask: ['Edit(src/secrets/**)'] }))).toBeNull()
     const read = { file_path: 'D:/work/project/src/secrets/a.ts' }
     expect(offered(await decide('Read', read, { ask: ['Read(src/secrets/**)'] }))).toBeNull()
+  })
+
+  it('names the ask rule as the cause, for a shell line or a file', async () => {
+    const causes = async (name: string, input: Record<string, unknown>, ask: string[]) => {
+      const verdict = await decide(name, input, { ask })
+      return verdict.decision === 'ask' ? verdict.metadata?.causes : 'not an ask'
+    }
+    expect(await causes('Bash', { command: 'git push origin main' }, ['Bash(git push:*)'])).toEqual([
+      { kind: 'rule', rule: 'Bash(git push:*)', managed: false },
+    ])
+    const edit = { file_path: 'D:/work/project/src/secrets/a.ts', old_string: 'a', new_string: 'b' }
+    expect(await causes('Edit', edit, ['Edit(src/secrets/**)'])).toEqual([
+      { kind: 'rule', rule: 'Edit(src/secrets/**)', managed: false },
+    ])
+  })
+
+  it('marks a managed ask rule that the rule gate matched', async () => {
+    const verdict = await decide('Bash', { command: 'git push origin main' }, { managedAsk: ['Bash(git push:*)'] })
+    expect(verdict.decision).toBe('ask')
+    if (verdict.decision !== 'ask') return
+    expect(verdict.metadata?.causes).toEqual([{ kind: 'rule', rule: 'Bash(git push:*)', managed: true }])
+  })
+
+  it('marks an ask rule from managed settings', () => {
+    const edit = { file_path: 'D:/work/project/a.ts', old_string: 'a', new_string: 'b' }
+    const reason = { type: 'rule', rule: 'Edit', source: 'policySettings' }
+    expect(fileOffer('Edit', edit, reason).causes).toEqual([{ kind: 'rule', rule: 'Edit', managed: true }])
+    expect(fileOffer('Edit', edit, { type: 'safetyCheck', reason: 'sensitive-path' }).causes).toBeUndefined()
   })
 
   it('offers no rule on a safety ask', async () => {

@@ -16,6 +16,7 @@ import { toolCheckApproverOf } from '../../mods/toolCallEvent'
 import {
   buildFilePermissionContext,
   dialogRefusalMessage,
+  ruleCause,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
 import { dontAskRejectMessage } from '../../permissions/denialMessages'
@@ -474,6 +475,9 @@ async function gatePermission(
           ? { allowRulesOffered: false as const }
           : { suggestedRule: gateToolName }),
         reason: pathSafetyReason,
+        ...(decision.verdictReason?.type === 'rule'
+          ? { causes: [ruleCause(decision.verdictReason.rule, decision.verdictReason.source)] }
+          : {}),
         directory,
         suggestions,
       },

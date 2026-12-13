@@ -26,6 +26,7 @@ import {
   type ToolPermissionEvent,
 } from '../toolkit/nativeHookEvents'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
+import type { PermissionAskCause } from '../runtime/RuntimeTypes'
 import {
   buildFilePermissionContext,
   type ToolPermissionVerdict,
@@ -258,6 +259,7 @@ function askVerdict(
   safety: boolean,
   callContext: ToolCallContext,
   rules: RuleOffer,
+  causes: PermissionAskCause[] = [],
 ): ToolPermissionVerdict {
   const message = `${toolName} ${parts.join('; and ')}.`
   const { summary } = suggestAllowRule(toolName, input)
@@ -265,7 +267,7 @@ function askVerdict(
     decision: 'ask',
     requestedInput: input,
     message,
-    metadata: { ...rules, summary, ...offer },
+    metadata: { ...rules, summary, ...offer, ...(causes.length > 0 ? { causes } : {}) },
     safety,
     resume: { stage: 'hook', ruleSet: callContext.readAppState().permissionRules },
     reason: message,
@@ -381,6 +383,19 @@ function findingParts(found: Assessment): string[] {
   return parts
 }
 
+/** The path findings as the causes the dialog names, in the order of {@link findingParts}. */
+function findingCauses(found: Assessment): PermissionAskCause[] {
+  const causes: PermissionAskCause[] = []
+  if (found.nested.length > 0) causes.push({ kind: 'nested-line', lines: [...found.nested] })
+  if (found.outside.length > 0) {
+    causes.push({ kind: 'outside-paths', paths: [...new Set(found.outside.map(r => r.path!))] })
+  }
+  if (found.unknown.length > 0) causes.push({ kind: 'runtime-paths', names: [...found.unknown] })
+  if (found.writesAfterChange) causes.push({ kind: 'writes-after-cd' })
+  if (found.relativeReadAfterChange) causes.push({ kind: 'relative-read-after-cd' })
+  return causes
+}
+
 /** The ask the shell's default made, with the path findings and what the
  *  dialog can offer folded in: the folder to add, and the switch to
  *  acceptEdits when that alone would settle the line's commands. */
@@ -419,6 +434,7 @@ async function foldFindingsIntoAsk(
       ...kept,
       ...rules,
       ...offer,
+      ...(parts.length > 0 ? { causes: [...(kept.causes ?? []), ...findingCauses(found)] } : {}),
       // The git-after-cd reason stays: it is why the dialog offers no rule.
       ...(verdict.metadata?.reason === REPOSITORY_CONFIG_REASON ? { reason: REPOSITORY_CONFIG_REASON } : {}),
       ...(suggestions.length > 0 ? { suggestions } : {}),
@@ -489,7 +505,9 @@ export async function checkShellPaths(
         )) {
         return verdict
       }
-      return askVerdict(toolName, input, [nestedPart(found.nested)], {}, false, callContext, NO_RULE_OFFER)
+      return askVerdict(toolName, input, [nestedPart(found.nested)], {}, false, callContext, NO_RULE_OFFER, [
+        { kind: 'nested-line', lines: [...found.nested] },
+      ])
     }
     if (ruleCoversLine(verdict.rule, input.command, toolName)) return verdict
     // Allowed one command at a time: the commands no allow rule covers are checked as usual.
@@ -502,7 +520,7 @@ export async function checkShellPaths(
   const { suggestedRule, suggestedRules } = suggestAllowRule(toolName, input)
   const offered = suggestedRules ?? (suggestedRule ? [suggestedRule] : [])
   const rules = await settlingOffer(toolName, input.command, input.cwd, offered, found, ctx, callContext)
-  return askVerdict(toolName, input, parts, folderOffer(found.outside), false, callContext, rules)
+  return askVerdict(toolName, input, parts, folderOffer(found.outside), false, callContext, rules, findingCauses(found))
 }
 
 /**

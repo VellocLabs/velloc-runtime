@@ -528,6 +528,19 @@ export type TaskListEntry = {
 export type PermissionAskReason =
   | 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path' | 'repository-config'
 
+/**
+ * One cause of an ask that the dialog names (F-13). `rule`: an ask rule
+ * matched, `managed` when it comes from managed settings. The others are what
+ * the shell path check found in the line; their lists are never empty.
+ */
+export type PermissionAskCause =
+  | { kind: 'rule'; rule: string; managed: boolean }
+  | { kind: 'nested-line'; lines: string[] }
+  | { kind: 'outside-paths'; paths: string[] }
+  | { kind: 'runtime-paths'; names: string[] }
+  | { kind: 'writes-after-cd' }
+  | { kind: 'relative-read-after-cd' }
+
 /** A tool call paused by an `ask` permission rule, awaiting a user decision. */
 export type PendingPermissionRequest = {
   /** The gated tool's name (e.g. `Bash`). */
@@ -541,6 +554,8 @@ export type PendingPermissionRequest = {
   /** Why the prompt appeared — lets the banner tailor its options.
    *  Absent for an ordinary rule ask. */
   reason?: PermissionAskReason
+  /** What made the ask appear, in the order the dialog lists it. */
+  causes?: PermissionAskCause[]
   /** For an `outside-workspace` ask: the directory the user can grant. The
    *  banner's "Allow this folder" adds it as a working directory for this
    *  session, so EVERY file tool may operate there (broader than a per-tool
@@ -581,6 +596,7 @@ export type ToolUseConfirmPermissionResult = {
   suggestedRule?: string
   suggestedRules?: string[]
   reason?: PermissionAskReason
+  causes?: PermissionAskCause[]
   directory?: string
   /** Permission updates the dialog offers (a switch to acceptEdits, folders). */
   suggestions?: PendingPermissionRequest['suggestions']

@@ -182,6 +182,24 @@ describe('runNestedTool — the nested permission gate', () => {
     expect(onCall).toHaveBeenCalled()
   })
 
+  it('names the ask rule on a nested rule ask and offers no rule', async () => {
+    const confirm = vi.fn(async () => ({ behavior: 'deny' }) as unknown as ToolUseConfirmResolution)
+    const ctx = makeContext([fakeTool('Foo')], {
+      requestToolUseConfirm: confirm,
+      readAppState: makeAppState('default', { ruleLists: { allow: [], deny: [], ask: ['Foo'] } }),
+    } as never)
+    await runNestedTool('Foo', {}, ctx, canUseTool, invokingRow)
+    expect(confirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        permissionResult: expect.objectContaining({
+          causes: [{ kind: 'rule', rule: 'Foo', managed: false }],
+          allowRulesOffered: false,
+        }),
+      }),
+      expect.anything(),
+    )
+  })
+
   it('nested hosted Write inside the cwd asks in the default mode, offering acceptEdits', async () => {
     const onCall = vi.fn()
     const confirm = vi.fn(async () => ({ behavior: 'deny' }) as unknown as ToolUseConfirmResolution)

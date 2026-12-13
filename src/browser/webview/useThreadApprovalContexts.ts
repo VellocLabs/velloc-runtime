@@ -153,6 +153,7 @@ export function useThreadApprovalContexts({
         suggestedRule,
         suggestedRules: alwaysRules,
         reason: queuedPermissionConfirm.permissionResult.reason,
+        causes: queuedPermissionConfirm.permissionResult.causes,
         directory: queuedPermissionConfirm.permissionResult.directory,
         ...(shell ? { shell } : {}),
       }

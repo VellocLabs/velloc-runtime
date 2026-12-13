@@ -19,6 +19,7 @@ import {
   dialogRefusalMessage,
   type ToolPermissionVerdict,
   type ToolUseConfirmMetadata,
+  ruleCause,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
 import {
@@ -326,7 +327,13 @@ async function runNestedToolCore(
       }
       runSelfGate = false
     } else if (ruleDecision.behavior === 'ask') {
-      const allowed = await askNested(input, 'Permission required')
+      const allowed = await askNested(
+        input,
+        'Permission required',
+        ruleDecision.ruleString
+          ? withoutRuleOffer({ causes: [ruleCause(ruleDecision.ruleString, ruleDecision.ruleSource)] })
+          : undefined,
+      )
       if (!allowed) return { ok: false, data: denialMessage! }
       finalInput = allowed
     }
@@ -483,7 +490,12 @@ async function nestedShellVerdict(
       decision: 'ask',
       requestedInput: input,
       message,
-      metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary },
+      metadata: {
+        suggestedRule,
+        ...(suggestedRules ? { suggestedRules } : {}),
+        summary,
+        ...(stage === 'rule' && rule.ruleString ? { causes: [ruleCause(rule.ruleString, rule.ruleSource)] } : {}),
+      },
       safety: false,
       resume: { ...resume, stage },
       reason: message,

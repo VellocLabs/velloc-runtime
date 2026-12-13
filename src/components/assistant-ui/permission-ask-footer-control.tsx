@@ -7,6 +7,7 @@ import {
   type ApprovalPick,
 } from './permission-ask-context'
 import { ModNoticeLine } from './mod-ui'
+import { PermissionAskCauses } from './permission-ask-causes'
 import { shellRulesLabel } from '@/permissions/shellRuleSuggestions'
 import { shellDontAskOffer, type ShellDontAskOffer } from '@/permissions/shellAskOffer'
 
@@ -186,6 +187,7 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
             {t('permission.reasonRepositoryConfig')}
           </div>
         ) : null}
+        <PermissionAskCauses causes={request.causes} />
         {shell.description ? (
           <div data-slot="permission-description" className="text-xs text-muted-foreground">
             {shell.description}
@@ -349,6 +351,7 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
           {t('permission.reasonRepositoryConfig')}
         </div>
       ) : null}
+      <PermissionAskCauses causes={request.causes} />
       {/* A mod's line under this dialog (F-25 `$.ui.notice`). */}
       <ModNoticeLine toolUseId={pending.toolCallId} />
       {request.summary ? (

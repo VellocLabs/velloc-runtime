@@ -338,6 +338,22 @@ describe('shell directory guard', () => {
     expect(await decide('cat *.log')).toMatchObject({ decision: 'allow' })
   })
 
+  it('names what the path check found as the causes of its ask', async () => {
+    const causesOf = async (command: string, rules?: Parameters<typeof contextFor>[1]) => {
+      const verdict = await decide(command, rules)
+      return verdict.decision === 'ask' ? verdict.metadata?.causes : 'not an ask'
+    }
+    expect(await causesOf('bash -c "ls"')).toEqual([{ kind: 'nested-line', lines: [expect.any(String)] }])
+    expect(await causesOf('find /e/shared/data -name x')).toEqual([
+      { kind: 'outside-paths', paths: [expect.stringContaining('shared')] },
+    ])
+    expect(await causesOf('cd "$TARGET" && find .')).toEqual([{ kind: 'runtime-paths', names: ['$TARGET', '.'] }])
+    expect(await causesOf('cd src && rm x')).toContainEqual({ kind: 'writes-after-cd' })
+    expect(await causesOf('cd src && cat a.txt', { deny: ['Read(F:/private/**)'] })).toEqual([
+      { kind: 'relative-read-after-cd' },
+    ])
+  })
+
   it('asks for a directory known only at run time', async () => {
     const verdict = await decide('cd "$TARGET" && find .')
     expect(verdict.decision).toBe('ask')

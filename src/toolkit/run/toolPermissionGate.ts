@@ -11,6 +11,7 @@
 import type {
   ModelReplyRow,
   ApprovalMode,
+  PermissionAskCause,
   PermissionAskReason,
   ToolUseConfirmResolution,
 } from '../../runtime/RuntimeTypes'
@@ -98,6 +99,8 @@ export type ToolUseConfirmMetadata = {
   /** `outside-read`: a shell read outside the working directories; `directory`
    *  is the folder a session Read rule may open. */
   reason?: PermissionAskReason
+  /** What made the ask appear, for the dialog to name. */
+  causes?: PermissionAskCause[]
   directory?: string
   /** `false`: the dialog offers no rule to keep, only this one approval. */
   allowRulesOffered?: false
@@ -394,7 +397,7 @@ async function fileToolGate(
 export function fileAskMetadata(
   toolName: string,
   rawInput: Record<string, unknown>,
-  decision: { message?: string; verdictReason?: { type: string; reason?: string } },
+  decision: { message?: string; verdictReason?: { type: string; reason?: string; rule?: string; source?: string } },
   callContext: ToolCallContext,
   fileContext: FilePermissionContext,
 ): ToolUseConfirmMetadata {
@@ -422,12 +425,20 @@ export function fileAskMetadata(
     ...(allowRulesOffered === false ? { allowRulesOffered } : {}),
     summary: decision.message,
     reason: safetyReason,
+    ...(decision.verdictReason?.type === 'rule' && decision.verdictReason.rule
+      ? { causes: [ruleCause(decision.verdictReason.rule, decision.verdictReason.source)] }
+      : {}),
     directory: folderToOffer(safetyReason, target, callContext, searches),
     suggestions: fileAskSuggestions(target, isWrite ? 'write' : 'read', decision.verdictReason?.type, fileContext),
   }
 }
 
 type RuleOutcome = { behavior: string; ruleString?: string; ruleSource?: string }
+
+/** The cause an ask rule gives its ask; a rule from managed settings is marked. */
+export function ruleCause(rule: string, source: string | undefined): PermissionAskCause {
+  return { kind: 'rule', rule, managed: source === 'policySettings' }
+}
 
 /** The declarative allow / deny / ask rules and the mode, for tools the file
  *  pipeline did not settle. */
@@ -456,7 +467,12 @@ function ruleGateVerdict(inputs: GateInputs, rule: RuleOutcome): ToolPermissionV
       decision: 'ask',
       requestedInput: rawInput,
       message,
-      metadata: { suggestedRule, ...(suggestedRules ? { suggestedRules } : {}), summary },
+      metadata: {
+        suggestedRule,
+        ...(suggestedRules ? { suggestedRules } : {}),
+        summary,
+        ...(rule.ruleString ? { causes: [ruleCause(rule.ruleString, rule.ruleSource)] } : {}),
+      },
       safety: false,
       resume: { stage: 'rule', ruleSet },
       reason: message,
@@ -873,6 +889,7 @@ async function settlePermissionAsk(
           suggestedRule: metadata.suggestedRule ?? tool.name,
           ...(metadata.suggestedRules ? { suggestedRules: metadata.suggestedRules } : {}),
           reason: metadata.reason,
+          ...(metadata.causes ? { causes: metadata.causes } : {}),
           directory: metadata.directory,
           ...(metadata.allowRulesOffered === false ? { allowRulesOffered: false as const } : {}),
           suggestions: metadata.suggestions,
