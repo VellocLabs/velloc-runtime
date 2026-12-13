@@ -26,7 +26,7 @@ export const MessageActionRow: FC<{ align: "start" | "end"; className?: string; 
   <div
     data-testid="message-action-row"
     className={cn(
-      "aui-message-action-row flex h-7 items-center gap-1 text-muted-foreground/70 opacity-0 transition-opacity",
+      "aui-message-action-row flex h-7 items-center gap-1 text-message-action opacity-0 transition-opacity",
       "group-hover/row:opacity-100 focus-within:opacity-100",
       "[&_button]:size-6 [&_button]:p-1 [&_svg]:size-3.5",
       align === "end" ? "justify-end" : "justify-start",

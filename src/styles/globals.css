@@ -116,6 +116,10 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-accent: var(--accent);
   --color-muted-foreground: var(--muted-foreground);
+  /* Idle icons and time of the per-message action row: secondary text a tenth
+   * toward the foreground (#666 on the default light palette). Resolved where
+   * used, so host and mod theme palettes carry over. */
+  --color-message-action: color-mix(in oklab, var(--muted-foreground) 90%, var(--foreground));
   --color-muted: var(--muted);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-secondary: var(--secondary);

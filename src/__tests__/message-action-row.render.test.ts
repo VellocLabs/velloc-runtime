@@ -3,6 +3,8 @@
  * The action line under each transcript row (F-22): its actions, their order, and what each one
  * calls. The line is part of the row's flow, so the row reserves its height.
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { createElement as h, type FC } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -116,6 +118,19 @@ describe('message action line', () => {
     expect(line(container).className).toContain('justify-start')
     expect(labels(container)).toEqual(['action.copy', 'action.fork', 'chapters.mark', 'action.askSideChat'])
     expect(line(container).lastElementChild?.className).toContain('aui-message-timestamp')
+  })
+
+  it('idle icons and time use the solid action color, derived from the theme text tokens', () => {
+    const { container } = render(h(Harness, { index: 1, actions: {} }))
+    const classes = line(container).className.split(/\s+/)
+    expect(classes).toContain('text-message-action')
+    expect(classes.some(c => c.startsWith('text-muted-foreground'))).toBe(false)
+    // Defined in the inline theme from the live text tokens, so a host or mod palette carries over.
+    const css = readFileSync(join(__dirname, '../styles/globals.css'), 'utf8')
+    const mapping = /--color-message-action:\s*([^;]+);/.exec(css)?.[1] ?? ''
+    expect(mapping).toMatch(/var\(--muted-foreground\)/)
+    expect(mapping).toMatch(/var\(--foreground\)/)
+    expect(css).not.toMatch(/^\s*--message-action:/m)
   })
 
   it('while the thread runs, rewind and edit are dimmed and do not ask', () => {
