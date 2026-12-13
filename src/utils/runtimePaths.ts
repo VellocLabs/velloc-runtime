@@ -179,6 +179,39 @@ export function isAbsoluteRuntimePath(value: string): boolean {
   return parseRuntimePath(value).isAbsolute
 }
 
+/**
+ * Contract: a rooted path that names no drive (`/d/work/a.txt`, `\tmp\a`), as
+ * the path it stands for on a host whose folders carry drive letters. A
+ * one-letter first segment is the drive (`D:/work/a.txt`); any other names no
+ * place on that host and is null. Every other path, and every path on a host
+ * without drive letters, comes back unchanged. `hostPath` is any absolute path
+ * of the host, a drive or a network one; its drive, when it has one, supplies
+ * the letter's case when they match.
+ */
+export function driveRootedPath(hostPath: string, value: string): string | null {
+  if (!isWindowsStylePath(hostPath)) {
+    return value
+  }
+
+  const slashed = value.replace(/\\/g, '/')
+  if (!slashed.startsWith('/') || slashed.startsWith('//')) {
+    return value
+  }
+
+  const drive = /^\/([A-Za-z])(?:\/(.*))?$/.exec(slashed)
+  if (!drive) {
+    return null
+  }
+
+  const letter = drive[1]!
+  const hostLetter = hasWindowsDrivePrefix(hostPath) ? hostPath[0]! : ''
+  return `${
+    letter.toLowerCase() === hostLetter.toLowerCase()
+      ? hostLetter
+      : letter.toUpperCase()
+  }:/${drive[2] ?? ''}`
+}
+
 export function resolveRuntimePath(cwd: string, targetPath: string): string {
   if (!targetPath) {
     return normalizeRuntimePath(cwd)

@@ -774,6 +774,40 @@ describe('handleScriptFsOp — script-phase reads', () => {
     expect(statMock).not.toHaveBeenCalled()
   })
 
+  it('on a drive-letter host a rooted path with a drive segment is that drive, for the gate and the disk alike', async () => {
+    const ctx = overlayCtx()
+    ;(ctx.options as { cwd: string }).cwd = 'D:\\proj'
+    statMock.mockRejectedValue(NF())
+    writeFileMock.mockResolvedValue(undefined)
+    const bytes = new Uint8Array([1])
+    const outcome = await scriptThenCommit(
+      [['writeFile', { path: 'a.txt', root: '/d/proj/sub', bytes }]],
+      ctx,
+    )
+    expect(outcome.status).toBe('ok')
+    expect(writeFileMock).toHaveBeenCalledWith('D:/proj/sub/a.txt', bytes)
+    expect(statMock.mock.calls.some(([p]) => /^[\\/]/.test(String(p)))).toBe(false)
+  })
+
+  it('on a drive-letter host a rooted path with no drive segment is refused before any disk access', async () => {
+    const ctx = overlayCtx()
+    ;(ctx.options as { cwd: string }).cwd = 'D:\\proj'
+    for (const payload of [
+      { path: 'a.txt', root: '/tmp/out' },
+      { path: 'a.txt', root: '/' },
+    ]) {
+      await expect(
+        handleScriptFsOp(newOverlay(), 'stat', payload, ctx, invokingRow),
+      ).rejects.toMatchObject({ name: 'NotAllowedError' })
+    }
+    await expect(
+      handleScriptFsOp(
+        newOverlay(), 'move', { path: 'a.txt', newPath: 'b.txt', newRoot: '/tmp/out' }, ctx, invokingRow,
+      ),
+    ).rejects.toMatchObject({ name: 'NotAllowedError' })
+    expect(statMock).not.toHaveBeenCalled()
+  })
+
   it('a readFile fires a Read PreToolUse hook; stat does NOT', async () => {
     const ctx = overlayCtx()
     statMock.mockResolvedValue(FILE_STAT)

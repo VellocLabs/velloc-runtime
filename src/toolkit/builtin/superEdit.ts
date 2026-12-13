@@ -40,7 +40,11 @@ import {
   isFsNotFoundError,
   isFsTransportFailure,
 } from '../../utils/fsTransportFailure'
-import { dirnameRuntimePath, resolveRuntimePath } from '../../utils/runtimePaths'
+import {
+  dirnameRuntimePath,
+  driveRootedPath,
+  resolveRuntimePath,
+} from '../../utils/runtimePaths'
 import { isRunJsAvailable, runJs, RunJsFailure } from '../../browser/runJs/RunJsBroker'
 import {
   SUPER_EDIT_TOOL_NAME,
@@ -248,6 +252,25 @@ type ResolvedFsPaths = {
 }
 
 /**
+ * The directory a primitive is anchored at: the session cwd when the payload
+ * names none. Security: on a drive-letter host a rooted path without a drive is
+ * read as its drive path or refused, so the path that is gated is the path the
+ * host writes.
+ */
+function handleRoot(value: unknown, context: ToolCallContext): string {
+  const cwd = context.options.cwd
+  if (typeof value !== 'string' || value.length === 0) return cwd
+  const root = driveRootedPath(cwd, value)
+  if (root === null) {
+    throw fsError(
+      'NotAllowedError',
+      `Path names no drive: ${value}. Give the full path with its drive letter.`,
+    )
+  }
+  return root
+}
+
+/**
  * Absolute normalized paths for `path`/`root` (and a move's `newPath`/`newRoot`).
  * Security: each must stay inside its handle and a move's destination outside its
  * source; defense-in-depth, as the permission pipeline gates the absolute path.
@@ -258,10 +281,7 @@ function resolveFsPaths(
   context: ToolCallContext,
 ): ResolvedFsPaths {
   const rel = typeof payload.path === 'string' ? payload.path : ''
-  const root =
-    typeof payload.root === 'string' && payload.root.length > 0
-      ? payload.root
-      : context.options.cwd
+  const root = handleRoot(payload.root, context)
   const rootNorm = normSlash(root)
   const resolved = normSlash(resolveRuntimePath(root, rel))
   if (resolved !== rootNorm && !resolved.startsWith(`${rootNorm}/`)) {
@@ -271,10 +291,7 @@ function resolveFsPaths(
   let resolvedNew: string | null = null
   if (op === 'move') {
     const relNew = typeof payload.newPath === 'string' ? payload.newPath : ''
-    const rootNew =
-      typeof payload.newRoot === 'string' && payload.newRoot.length > 0
-        ? payload.newRoot
-        : context.options.cwd
+    const rootNew = handleRoot(payload.newRoot, context)
     const rootNewNorm = normSlash(rootNew)
     resolvedNew = normSlash(resolveRuntimePath(rootNew, relNew))
     if (resolvedNew !== rootNewNorm && !resolvedNew.startsWith(`${rootNewNorm}/`)) {

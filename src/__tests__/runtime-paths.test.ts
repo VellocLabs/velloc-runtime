@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   basenameRuntimePath,
   dirnameRuntimePath,
+  driveRootedPath,
   extnameRuntimePath,
   isAbsoluteRuntimePath,
   joinRuntimePath,
@@ -59,6 +60,34 @@ describe('runtimePaths', () => {
         'C:\\workspace\\demo\\.velloc\\skills\\SKILL.md',
       ),
     ).toBe('.velloc\\skills\\SKILL.md')
+  })
+
+  it('reads a rooted path without a drive as its drive path on a drive-letter host', () => {
+    expect(driveRootedPath('D:\\proj', '/d/proj/a.txt')).toBe('D:/proj/a.txt')
+    expect(driveRootedPath('d:\\proj', '/d/proj/a.txt')).toBe('d:/proj/a.txt')
+    expect(driveRootedPath('D:\\proj', '\\c\\tools')).toBe('C:/tools')
+    expect(driveRootedPath('D:\\proj', '/e')).toBe('E:/')
+    expect(driveRootedPath('D:\\proj', '/e/')).toBe('E:/')
+  })
+
+  it('treats a host whose folder is a network path as a drive-letter host', () => {
+    expect(driveRootedPath('\\\\nas\\work\\proj', '/d/out/a.txt')).toBe('D:/out/a.txt')
+    expect(driveRootedPath('\\\\nas\\work\\proj', '/tmp/a.txt')).toBeNull()
+    expect(driveRootedPath('\\\\nas\\work\\proj', '\\\\nas\\work\\b')).toBe('\\\\nas\\work\\b')
+  })
+
+  it('has no drive path for a rooted path whose first segment is not a drive', () => {
+    expect(driveRootedPath('D:\\proj', '/tmp/a.txt')).toBeNull()
+    expect(driveRootedPath('D:\\proj', '/')).toBeNull()
+    expect(driveRootedPath('D:\\proj', '\\Users\\me')).toBeNull()
+  })
+
+  it('leaves drive, network and relative paths, and every path on a host without drives', () => {
+    for (const value of ['C:\\a\\b', 'C:/a/b', '\\\\server\\share\\a', '//server/share/a', 'a/b', 'd/proj']) {
+      expect(driveRootedPath('D:\\proj', value)).toBe(value)
+    }
+    expect(driveRootedPath('/home/me', '/d/proj/a.txt')).toBe('/d/proj/a.txt')
+    expect(driveRootedPath('/home/me', '/tmp/a.txt')).toBe('/tmp/a.txt')
   })
 
   it('returns the destination path when roots differ', () => {
