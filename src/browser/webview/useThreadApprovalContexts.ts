@@ -4,6 +4,8 @@ import type { PermissionAskContextValue } from '@/components/assistant-ui/permis
 import type { PlanPanelContextValue } from '@/components/assistant-ui/plan-panel-context'
 import { resolvePlanApproval } from '@/permissions/planApproval'
 import { readFolderRule } from '@/permissions/ruleText'
+import { isShellTool } from '@/permissions/shellSegments'
+import { shellRuleFromText } from '@/permissions/shellAskOffer'
 import type { RuleEdit } from '@/permissions/ruleUpdates'
 import type { PendingApproval } from '@/runtime/RuntimeTypes'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
@@ -132,6 +134,17 @@ export function useThreadApprovalContexts({
         queuedPermissionConfirm.permissionResult.suggestedRule ??
         queuedPermissionConfirm.toolName
       const alwaysRules = queuedPermissionConfirm.permissionResult.suggestedRules ?? [suggestedRule]
+      const input = queuedPermissionConfirm.input
+      const command =
+        typeof input.command === 'string' && input.command.length > 0 ? input.command : undefined
+      const description =
+        typeof input.description === 'string' && input.description.trim()
+          ? input.description
+          : undefined
+      const shell =
+        command && isShellTool(queuedPermissionConfirm.toolName)
+          ? { command, ...(description ? { description } : {}) }
+          : undefined
       const request = {
         toolName: queuedPermissionConfirm.toolName,
         summary:
@@ -141,6 +154,7 @@ export function useThreadApprovalContexts({
         suggestedRules: alwaysRules,
         reason: queuedPermissionConfirm.permissionResult.reason,
         directory: queuedPermissionConfirm.permissionResult.directory,
+        ...(shell ? { shell } : {}),
       }
       const canAllowFolder =
         request.reason === 'outside-workspace' && Boolean(request.directory)
@@ -162,7 +176,7 @@ export function useThreadApprovalContexts({
         // No rule named, nothing to keep: the dialog never falls back to the whole tool (F-13).
         canAlwaysAllow: rulesOffered && Boolean(queuedPermissionConfirm.permissionResult.suggestedRule),
         canAcceptEdits,
-        resolve: async (decision, feedback) => {
+        resolve: async (decision, feedback, ruleText) => {
           const ruleEdits: RuleEdit[] = []
           if (decision === 'allow-folder' && request.directory) {
             ruleEdits.push({
@@ -180,12 +194,24 @@ export function useThreadApprovalContexts({
               destination: 'session',
             })
           } else if (decision === 'allow-always') {
-            ruleEdits.push({
-              type: 'addRules',
-              behavior: 'allow',
-              rules: alwaysRules,
-              destination: 'localSettings',
-            })
+            // An edited shell prefix replaces the suggestion; empty text keeps
+            // no rule, so the call is allowed once (F-13).
+            const edited = ruleText?.trim()
+            if (ruleText !== undefined && edited) {
+              ruleEdits.push({
+                type: 'addRules',
+                behavior: 'allow',
+                rules: [shellRuleFromText(queuedPermissionConfirm.toolName, edited)],
+                destination: 'localSettings',
+              })
+            } else if (ruleText === undefined) {
+              ruleEdits.push({
+                type: 'addRules',
+                behavior: 'allow',
+                rules: alwaysRules,
+                destination: 'localSettings',
+              })
+            }
           }
           await resolveToolUseConfirm?.({
             approvalCallId: queuedPermissionConfirm.approvalCallId,

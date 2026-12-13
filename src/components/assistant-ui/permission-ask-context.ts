@@ -13,9 +13,18 @@ export type ApprovalPick =
   | 'allow-read-folder'
   | 'accept-edits'
 
+/** A shell ask's own detail: the line to show and what it does. */
+export type PermissionAskShell = {
+  command: string
+  description?: string
+}
+
+/** The engine's pending entry, plus what only a shell ask carries. */
+export type PermissionAskRequest = PendingPermissionRequest & { shell?: PermissionAskShell }
+
 export type PermissionAskEntry = {
   toolCallId: string
-  request: PendingPermissionRequest
+  request: PermissionAskRequest
   /** Who started the ask, when a sub-agent, fork or teammate did (F-13). */
   origin?: Pick<ApprovalOrigin, 'kind' | 'name'>
 }
@@ -28,8 +37,10 @@ export type PermissionAskContextValue = {
    * optional `feedback` is free-text the user types to steer the model (spec
    * 5-10-3 "tab-to-amend"): on deny it becomes the rejection note, on
    * allow it's appended so the model knows what to do differently.
+   * `ruleText` overrides the offered rule for an allow-always of a shell ask
+   * whose prefix the user edited; empty text keeps no rule.
    */
-  resolve?: (decision: ApprovalPick, feedback?: string) => void | Promise<void>
+  resolve?: (decision: ApprovalPick, feedback?: string, ruleText?: string) => void | Promise<void>
   /** Whether the "Allow this folder" affordance applies (outside-workspace
    *  ask + a directory + an applyPermissionUpdate handler). */
   canAllowFolder?: boolean
