@@ -26,6 +26,7 @@ import type { SystemPrefsBridgeActionMap } from './systemPrefs'
 import type { AppInfoBridgeActionMap } from './appInfo'
 import type { AppearanceBridgeActionMap } from './appearance'
 import type { BrowserToolsBridgeActionMap } from './browserTools'
+import type { ConfinementBridgeActionMap } from './confinement'
 import type { ProviderAuthBridgeActionMap } from './providerAuth'
 import type { RemoteAccessBridgeActionMap } from './remoteAccess'
 import type { UiBridgeCapabilityMap } from './ui'
@@ -45,6 +46,9 @@ export type NativeCapabilityMap =
   {
     files: FilesBridgeActionMap
     exec: ExecBridgeActionMap
+    // F-44: the host's confinement backend and the workspace operations.
+    // The level of a shell call is the runtime's; this only asks the host.
+    confinement: ConfinementBridgeActionMap
     fs: FsBridgeActionMap
     network: NetworkBridgeActionMap
     // Observe/kill BACKGROUND shells the model spawned via Bash
@@ -156,6 +160,7 @@ export const NATIVE_CAPABILITY_DECLARATION_DIRS: Readonly<
   // `BrowserTool::DefineTools`, not declared as *.api.json.
   browser: 'browser',
   files: 'files',
+  confinement: 'confinement',
   exec: 'exec',
 }
 

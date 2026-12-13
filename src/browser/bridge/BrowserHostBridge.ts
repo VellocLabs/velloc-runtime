@@ -12,6 +12,12 @@ import type {
 } from './protocol/shell'
 import type { RuntimeConfig } from '../../runtime/interfaces/RuntimeConfig'
 import type {
+  BridgeConfinementBackend,
+  BridgeWorkspacePrepareResult,
+  BridgeWorkspaceProgress,
+  BridgeWorkspaceReadiness,
+} from './protocol/confinement'
+import type {
   BrowserHostedToolExecutionContext,
   BrowserBridgeAction,
   BrowserBridgeCapability,
@@ -316,6 +322,75 @@ export class BrowserHostBridge implements PlatformCapabilities {
       this.requireCapability('ui')
       return this.send(createBridgeRoute('ui', 'setInspectMenuEnabled'), payload)
     },
+  }
+
+  // `confinement.*` (F-44): the host's confinement backend and the three
+  // workspace operations behind a confined shell call. The level is the
+  // runtime's decision; the host only carries it out or refuses it.
+  readonly confinement = {
+    backend: async (): Promise<BridgeConfinementBackend> => {
+      this.requireCapability('confinement')
+      return this.send(createBridgeRoute('confinement', 'backend'), {})
+    },
+    readiness: async (root: string): Promise<BridgeWorkspaceReadiness> => {
+      this.requireCapability('confinement')
+      return this.send(createBridgeRoute('confinement', 'readiness'), { root })
+    },
+    // Progress arrives as `onWorkspaceProgress` events carrying this call's
+    // request id; the subscription lives only while the call runs.
+    prepare: async (
+      root: string,
+      options: { onProgress?: (progress: BridgeWorkspaceProgress) => void } = {},
+    ): Promise<BridgeWorkspacePrepareResult> =>
+      this.runWorkspaceOp('prepare', root, options),
+    revoke: async (
+      root: string,
+      options: { onProgress?: (progress: BridgeWorkspaceProgress) => void } = {},
+    ): Promise<BridgeWorkspacePrepareResult> =>
+      this.runWorkspaceOp('revoke', root, options),
+    cancelPrepare: async (root: string): Promise<{ ok: true }> => {
+      this.requireCapability('confinement')
+      return this.send(createBridgeRoute('confinement', 'cancelPrepare'), {
+        root,
+      })
+    },
+  }
+
+  private async runWorkspaceOp(
+    action: 'prepare' | 'revoke',
+    root: string,
+    options: { onProgress?: (progress: BridgeWorkspaceProgress) => void },
+  ): Promise<BridgeWorkspacePrepareResult> {
+    this.requireCapability('confinement')
+    const requestId = this.createRequestId()
+    const unsubscribe = options.onProgress && this.transport.subscribeEvents
+      ? this.transport.subscribeEvents((event) => {
+          if (
+            event.route.capability !== 'confinement' ||
+            event.route.action !== 'onWorkspaceProgress'
+          ) {
+            return
+          }
+          const payload = event.payload as { request_id?: unknown } | null
+          if (payload?.request_id !== requestId) return
+          options.onProgress?.(event.payload as BridgeWorkspaceProgress)
+        })
+      : undefined
+    try {
+      const response = (await this.transport.request({
+        id: requestId,
+        route: createBridgeRoute('confinement', action),
+        payload: { root },
+      })) as
+        | { ok: true; result: BridgeWorkspacePrepareResult }
+        | { ok: false; error: { code: string; message: string } }
+      if (!response.ok) {
+        throw new Error(`${response.error.code}: ${response.error.message}`)
+      }
+      return response.result
+    } finally {
+      unsubscribe?.()
+    }
   }
 
   // `shell.status` / `shell.kill` (the C++ background-shell registry) were

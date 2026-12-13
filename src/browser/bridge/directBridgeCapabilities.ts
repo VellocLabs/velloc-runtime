@@ -10,6 +10,7 @@ export const NEXUS_DIRECT_BRIDGE_CAPABILITIES: ReadonlySet<BrowserBridgeCapabili
     'browser',
     'files',
     'exec',
+    'confinement',
     'fs',
     'model',
     'network',
