@@ -102,6 +102,16 @@ describe('readRetainedInterfaces — the committed config', () => {
     }
   })
 
+  it('the committed config keeps serving the previous interface version', () => {
+    // Released binaries pin /runtime/v<N-1>/ and 404 on reload without it.
+    // Ending its support is a deliberate change to this test (G-3).
+    if (NEXUS_INTERFACE_VERSION < 2) return
+    const result = readRetainedInterfaces(
+      join(repoRoot, 'deploy', 'retained-interfaces.json'), NEXUS_INTERFACE_VERSION)
+    expect(result.entries.map((e: { version: number }) => e.version))
+      .toContain(NEXUS_INTERFACE_VERSION - 1)
+  })
+
   it('an empty map retains nothing', () => {
     expect(readRetainedInterfaces(config({ retained: {} }), 2)).toEqual({ entries: [] })
     expect(readRetainedInterfaces(config({}), 2)).toEqual({ entries: [] })

@@ -1,4 +1,4 @@
 {
   "$comment": "Older interface versions every deploy keeps serving, each pinned to the published runtime-v<K>-* release whose site/runtime/v<K>/ is copied verbatim (scripts/stage_deploy.mjs readRetainedInterfaces; Workflow A downloads each). Keys must be below the current NEXUS_INTERFACE_VERSION. Empty = serve only the current version.",
-  "retained": {}
+  "retained": {"2": "runtime-v2-2026.12.04.1"}
 }
