@@ -2,9 +2,15 @@
  * The realm's shell-sandbox service (F-44): the setting, the host's backend
  * description and workspace readiness, against a fake host.
  */
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BridgeWorkspacePrepareResult } from '../../browser/bridge/protocol/confinement'
-import { NO_BACKEND, ShellSandboxService, backendFromHost, type ShellSandboxHost } from '../../shellSandbox/ShellSandboxService'
+import {
+  NO_BACKEND,
+  PROGRESS_PUBLISH_INTERVAL_MS,
+  ShellSandboxService,
+  backendFromHost,
+  type ShellSandboxHost,
+} from '../../shellSandbox/ShellSandboxService'
 import { readShellSandboxState, type ShellSandboxState } from '../../shellSandbox/shellSandboxProtocol'
 
 const HOST_BACKEND = {
@@ -75,8 +81,8 @@ function rig(options: { enabled?: boolean; backend?: unknown; prepared?: boolean
     },
   })
   const states: ShellSandboxState[] = []
-  service.onStateChange(state => states.push(state))
-  return { service, calls, gates, answers, progress, states, setFile: (next: boolean) => (enabled = next) }
+  const unsubscribe = service.onStateChange(state => states.push(state))
+  return { service, calls, gates, answers, progress, states, unsubscribe, setFile: (next: boolean) => (enabled = next) }
 }
 
 const settle = async (): Promise<void> => {
@@ -371,5 +377,164 @@ describe('a load asked for during a load', () => {
     await Promise.all([first, second])
     expect(asked).toBe(2)
     expect(service.backendDescription()?.available).toBe(true)
+  })
+})
+
+describe('progress publications', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const report = (onProgress: (p: { request_id: string; done: number; failed: number }) => void, done: number, failed = 0) =>
+    onProgress({ request_id: 'r', done, failed })
+  const preparingStates = (states: ShellSandboxState[]) => states.filter(state => state.workspaces[0]?.state === 'preparing')
+
+  async function preparing() {
+    vi.useFakeTimers()
+    const harness = rig()
+    await harness.service.load()
+    harness.service.projectOpened(ROOT)
+    await settle()
+    harness.states.length = 0
+    return harness
+  }
+
+  it('a steady stream of reports is published at most once per interval, the last count exact', async () => {
+    const { progress, gates, states } = await preparing()
+    const reports = 5000
+    for (let n = 1; n <= reports; n++) {
+      vi.advanceTimersByTime(1)
+      report(progress[0]!, n, Math.floor(n / 1000))
+    }
+    expect(preparingStates(states).length).toBeLessThanOrEqual(Math.ceil(reports / PROGRESS_PUBLISH_INTERVAL_MS) + 2)
+    gates[0]!.resolve(done())
+    await settle()
+    const last = states.at(-1)!.workspaces[0]
+    const beforeLast = states.at(-2)!.workspaces[0]
+    expect(beforeLast).toEqual({ root: ROOT, state: 'preparing', progress: { done: reports, failed: 5 } })
+    expect(last).toEqual({ root: ROOT, state: 'ready' })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a burst with no time passing is held back, and the ready state is not delayed', async () => {
+    const { progress, gates, states } = await preparing()
+    for (let n = 1; n <= 20000; n++) report(progress[0]!, n)
+    expect(preparingStates(states).length).toBeLessThanOrEqual(1)
+    gates[0]!.resolve(done())
+    await settle()
+    expect(states.map(state => state.workspaces[0]!.state).slice(-2)).toEqual(['preparing', 'ready'])
+    expect(states.at(-2)!.workspaces[0]!.progress).toEqual({ done: 20000, failed: 0 })
+    expect(states.length).toBeLessThanOrEqual(3)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a held-back count is published when the interval is over', async () => {
+    const { progress, states } = await preparing()
+    report(progress[0]!, 1)
+    report(progress[0]!, 2)
+    const published = states.length
+    vi.advanceTimersByTime(PROGRESS_PUBLISH_INTERVAL_MS)
+    expect(states.length).toBe(published + 1)
+    expect(states.at(-1)!.workspaces[0]!.progress).toEqual({ done: 2, failed: 0 })
+  })
+
+  it('a failed preparation is published at once after the last count', async () => {
+    const { progress, gates, states } = await preparing()
+    for (let n = 1; n <= 3000; n++) report(progress[0]!, n, n)
+    gates[0]!.resolve(done({ ready: false, reason: 'access-denied', systemError: 5 }))
+    await settle()
+    expect(states.at(-2)!.workspaces[0]).toMatchObject({ state: 'preparing', progress: { done: 3000, failed: 3000 } })
+    expect(states.at(-1)!.workspaces[0]).toMatchObject({ state: 'failed', error: { reason: 'access-denied' } })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a cancel during a flood publishes the last count, then unprepared, at once', async () => {
+    const { service, progress, gates, states, calls } = await preparing()
+    for (let n = 1; n <= 10000; n++) {
+      if (n % 7 === 0) vi.advanceTimersByTime(1)
+      report(progress[0]!, n)
+    }
+    await service.cancelPrepare(ROOT)
+    expect(calls).toContain(`cancel ${ROOT}`)
+    gates[0]!.resolve(done({ ready: false, reason: 'cancelled' }))
+    await settle()
+    expect(states.at(-2)!.workspaces[0]!.progress).toEqual({ done: 10000, failed: 0 })
+    expect(states.at(-1)!.workspaces[0]).toEqual({ root: ROOT, state: 'unprepared' })
+    expect(preparingStates(states).length).toBeLessThanOrEqual(Math.ceil(10000 / 7 / PROGRESS_PUBLISH_INTERVAL_MS) + 2)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a change of state is published at once, carrying the latest count', async () => {
+    const { service, progress, states } = await preparing()
+    report(progress[0]!, 1)
+    report(progress[0]!, 2)
+    void service.whenReady(ROOT, undefined, 'session-1')
+    expect(states.at(-1)!.workspaces[0]).toMatchObject({ progress: { done: 2, failed: 0 }, waitingSessions: ['session-1'] })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('no timer is left once the last listener is gone, and none is started after', async () => {
+    const { progress, unsubscribe } = await preparing()
+    report(progress[0]!, 1)
+    report(progress[0]!, 2)
+    expect(vi.getTimerCount()).toBe(1)
+    unsubscribe()
+    expect(vi.getTimerCount()).toBe(0)
+    report(progress[0]!, 3)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a wall clock set back never holds the counts longer than the interval', async () => {
+    const { progress, states } = await preparing()
+    vi.setSystemTime(Date.now() - 60 * 60 * 1000)
+    report(progress[0]!, 1)
+    vi.advanceTimersByTime(PROGRESS_PUBLISH_INTERVAL_MS)
+    expect(states.at(-1)!.workspaces[0]!.progress).toEqual({ done: 1, failed: 0 })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a revoke publishes its last count, then unprepared, at once', async () => {
+    const { service, progress, gates, states } = await preparing()
+    gates[0]!.resolve(done())
+    await settle()
+    service.revoke(ROOT)
+    await settle()
+    for (let n = 1; n <= 4000; n++) report(progress[1]!, n)
+    gates[1]!.resolve(done())
+    await settle()
+    expect(states.at(-2)!.workspaces[0]).toMatchObject({ state: 'ready', progress: { done: 4000, failed: 0 } })
+    expect(states.at(-1)!.workspaces[0]).toEqual({ root: ROOT, state: 'unprepared', revoked: true })
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('a host error publishes the last count, then failed, at once', async () => {
+    vi.useFakeTimers()
+    let onProgress: ((p: { request_id: string; done: number; failed: number }) => void) | undefined
+    let reject: ((error: Error) => void) | undefined
+    const service = new ShellSandboxService({
+      host: {
+        backend: async () => HOST_BACKEND as never,
+        readiness: async () => ({ prepared: false }),
+        prepare: (_root, report) => {
+          onProgress = report as never
+          return new Promise((_resolve, fail) => (reject = fail))
+        },
+        revoke: async () => done(),
+        cancelPrepare: async () => {},
+      },
+      readEnabled: async () => true,
+      writeEnabled: async () => {},
+    })
+    const states: ShellSandboxState[] = []
+    service.onStateChange(state => states.push(state))
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    for (let n = 1; n <= 2000; n++) report(onProgress!, n)
+    reject!(new Error('port closed'))
+    await settle()
+    expect(states.at(-2)!.workspaces[0]).toMatchObject({ state: 'preparing', progress: { done: 2000, failed: 0 } })
+    expect(states.at(-1)!.workspaces[0]).toMatchObject({ state: 'failed', error: { reason: 'host-error' } })
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

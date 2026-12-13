@@ -1,8 +1,9 @@
 /**
  * Contract: the realm's shell-sandbox state (F-44): the setting, the host's
  * backend description and each workspace root's readiness. Everything a
- * client sees is `getState()`, published on every change; every host call is
- * made here. One prepare or revoke runs per root at a time; a host answer of
+ * client sees is `getState()`, published on every change of state at once and
+ * on progress at most once per `PROGRESS_PUBLISH_INTERVAL_MS`; every host call
+ * is made here. One prepare or revoke runs per root at a time; a host answer of
  * `workspace-busy` is retried here and never shown. A host that reports no
  * backend, or cannot be asked, counts as a backend that is not available.
  */
@@ -48,6 +49,8 @@ const CANCELLED_REASON = 'cancelled'
 const BUSY_RETRY_MS = 500
 /** A root the host keeps answering busy for this long has failed. */
 const BUSY_RETRY_LIMIT = 240
+/** The shortest time between two publications that only move progress counts. */
+export const PROGRESS_PUBLISH_INTERVAL_MS = 250
 
 type Workspace = {
   root: string
@@ -140,6 +143,9 @@ export class ShellSandboxService {
   private loading: Promise<void> | null = null
   /** A load was asked for while one was in flight; it runs next. */
   private loadAgain = false
+  /** A progress publication held back by the interval; cleared by any publication. */
+  private progressTimer: ReturnType<typeof setTimeout> | null = null
+  private lastPublishedAt = Number.NEGATIVE_INFINITY
 
   constructor(private readonly deps: ShellSandboxDeps) {}
 
@@ -316,6 +322,7 @@ export class ShellSandboxService {
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
+      if (this.listeners.size === 0) this.cancelProgressTimer()
     }
   }
 
@@ -359,13 +366,15 @@ export class ShellSandboxService {
       }
       const onProgress = (progress: BridgeWorkspaceProgress): void => {
         workspace.progress = { done: progress.done, failed: progress.failed }
-        this.publish()
+        this.publishProgress()
       }
       let result = await host[operation](workspace.root, onProgress)
       for (let tries = 0; !result.ready && result.reason === BUSY_REASON && tries < BUSY_RETRY_LIMIT; tries++) {
         await (this.deps.delay ?? wait)(BUSY_RETRY_MS)
         result = await host[operation](workspace.root, onProgress)
       }
+      // The last counts reach clients before the state that ends the operation.
+      this.flushProgress()
       if (operation === 'revoke') {
         // `ready` on a revoke's answer says the revoke was carried out.
         if (result.ready) {
@@ -386,13 +395,42 @@ export class ShellSandboxService {
         workspace.error = failure(result)
       }
     } catch (error) {
+      this.flushProgress()
       workspace.state = 'failed'
       workspace.error = { reason: 'host-error' }
       console.warn('[shellSandbox] workspace operation failed:', error instanceof Error ? error.message : error)
     }
   }
 
+  /** Publishes a progress-only change now, or once the interval since the last publication is over. */
+  private publishProgress(): void {
+    if (this.progressTimer || this.listeners.size === 0) return
+    // Clamped, so a wall clock set back never holds the counts longer than the interval.
+    const wait = Math.min(PROGRESS_PUBLISH_INTERVAL_MS, this.lastPublishedAt + PROGRESS_PUBLISH_INTERVAL_MS - Date.now())
+    if (wait <= 0) {
+      this.publish()
+      return
+    }
+    this.progressTimer = setTimeout(() => {
+      this.progressTimer = null
+      this.publish()
+    }, wait)
+  }
+
+  /** Publishes a held-back progress change at once. */
+  private flushProgress(): void {
+    if (this.progressTimer) this.publish()
+  }
+
+  private cancelProgressTimer(): void {
+    if (!this.progressTimer) return
+    clearTimeout(this.progressTimer)
+    this.progressTimer = null
+  }
+
   private publish(): void {
+    this.cancelProgressTimer()
+    this.lastPublishedAt = Date.now()
     const state = this.getState()
     for (const listener of [...this.listeners]) {
       try {
