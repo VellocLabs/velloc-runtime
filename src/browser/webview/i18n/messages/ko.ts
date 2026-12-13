@@ -1235,6 +1235,7 @@ export const ko: Messages = {
   'permission.causeRuntimePaths': '실행 시점에만 알 수 있는 경로를 사용합니다: {names}',
   'permission.causeWritesAfterCd': '디렉터리를 변경한 뒤 쓰기 때문에 쓰는 위치를 확인할 수 없습니다.',
   'permission.causeRelativeReadAfterCd': '일부 읽기를 거부하는 규칙이 있는 상태에서 디렉터리 변경 후 상대 경로를 읽습니다.',
+  'permission.causeListSeparator': ', ',
   'permission.allowFolderForSession': '이 세션에서 이 폴더 허용',
   'permission.acceptEditsForSession': '이 세션에서 편집 자동 수락',
   'permission.allowReadFolder': '이 폴더 읽기 허용',

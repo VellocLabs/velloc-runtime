@@ -53,7 +53,7 @@ import {
 } from './filesystemPermission'
 import { REPOSITORY_CONFIG_REASON, shellDefaultVerdict } from './shellDefaultVerdict'
 import { compileCommandPattern } from './commandPattern'
-import { gitFindsOnlyDotGit } from './gitRepositoryProbe'
+import { gitFindsOnlyDotGit, newProbeMemo, type ProbeMemo } from './gitRepositoryProbe'
 import { newResolutionMemo, resolvePathForms, type ResolutionMemo } from './pathContainment'
 import { resolvePatternRoot } from './filePathRuleMatching'
 import { suggestAllowRule } from './ruleEngine'
@@ -537,6 +537,7 @@ export async function shellPathsStayInside(
   callContext: ToolCallContext,
   cwdArg?: unknown,
   forGit = false,
+  probeMemo: ProbeMemo = newProbeMemo(),
 ): Promise<boolean> {
   const reading = readCallLine(command, dialect, callContext, cwdArg)
   if (reading.nested.length > 0) return false
@@ -553,7 +554,7 @@ export async function shellPathsStayInside(
       }
       const absolute = resolveRuntimePath(ctx.cwd, reach.path)
       if (!(await isInWorkingDirResolved(absolute, ctx, memo, 'read'))) return false
-      if (reach.walks && !(ctx.fs && (await gitFindsOnlyDotGit(absolute, ctx.fs)))) return false
+      if (reach.walks && !(ctx.fs && (await gitFindsOnlyDotGit(absolute, ctx.fs, probeMemo)))) return false
       continue
     }
     const absolute = resolveRuntimePath(ctx.cwd, reach.path)
@@ -588,12 +589,13 @@ export async function shellToolSelfVerdict(
   if (!dialect) {
     return { behavior: 'ask', message: `${toolName} runs a command that cannot be checked.`, updatedInput: input }
   }
+  const probeMemo = newProbeMemo()
   const verdict = await shellDefaultVerdict({
     command,
     dialect,
     mode: callContext.readAppState().permissionRules.mode,
-    pathsStayInside: () => shellPathsStayInside(command, dialect, callContext, input.cwd),
-    pathsInsideWorkingDirs: () => shellPathsStayInside(command, dialect, callContext, input.cwd, true),
+    pathsStayInside: () => shellPathsStayInside(command, dialect, callContext, input.cwd, false, probeMemo),
+    pathsInsideWorkingDirs: () => shellPathsStayInside(command, dialect, callContext, input.cwd, true, probeMemo),
   })
   if (verdict.behavior === 'allow') return { behavior: 'allow', updatedInput: input }
   return {
@@ -610,12 +612,13 @@ async function acceptEditsSettles(
   dialect: ShellDialect,
   callContext: ToolCallContext,
 ): Promise<boolean> {
+  const probeMemo = newProbeMemo()
   const verdict = await shellDefaultVerdict({
     command: input.command,
     dialect,
     mode: 'acceptEdits',
-    pathsStayInside: () => shellPathsStayInside(input.command, dialect, callContext, input.cwd),
-    pathsInsideWorkingDirs: () => shellPathsStayInside(input.command, dialect, callContext, input.cwd, true),
+    pathsStayInside: () => shellPathsStayInside(input.command, dialect, callContext, input.cwd, false, probeMemo),
+    pathsInsideWorkingDirs: () => shellPathsStayInside(input.command, dialect, callContext, input.cwd, true, probeMemo),
   })
   return verdict.behavior === 'allow'
 }

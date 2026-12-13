@@ -233,6 +233,9 @@ describe('NexusTopBar remote connect control', () => {
     expect(settings.parentElement).toBe(toggle.parentElement)
     expect(settings.textContent).toBe('')
     expect(settings.getAttribute('aria-label')).toBe('Remote access settings')
+    expect(settings.getAttribute('title')).toBeNull()
+    fireEvent.focus(settings)
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Remote access settings')
     expect(screen.getByText('Remote access').parentElement).toBe(toggle.parentElement)
   })
 

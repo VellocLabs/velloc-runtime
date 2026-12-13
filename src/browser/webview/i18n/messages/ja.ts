@@ -1238,6 +1238,7 @@ export const ja: Messages = {
   'permission.causeRuntimePaths': '実行時にしか分からないパスを指定しています: {names}',
   'permission.causeWritesAfterCd': 'ディレクトリを変更してから書き込むため、書き込み先を確認できません。',
   'permission.causeRelativeReadAfterCd': '一部の読み取りを拒否するルールがある状態で、ディレクトリ変更後に相対パスを読み取ります。',
+  'permission.causeListSeparator': '、',
   'permission.allowFolderForSession': 'このセッションでこのフォルダを許可',
   'permission.acceptEditsForSession': 'このセッションで編集を自動承認',
   'permission.allowReadFolder': 'このフォルダの読み取りを許可',

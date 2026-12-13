@@ -1233,6 +1233,7 @@ export const zh: Messages = {
   'permission.causeRuntimePaths': '它使用了运行时才能确定的路径：{names}',
   'permission.causeWritesAfterCd': '它先切换目录再写入，因此无法检查写入的位置。',
   'permission.causeRelativeReadAfterCd': '它在切换目录后读取相对路径，而有规则禁止部分读取。',
+  'permission.causeListSeparator': '、',
   'permission.allowFolderForSession': '本会话允许此文件夹',
   'permission.acceptEditsForSession': '本会话自动接受编辑',
   'permission.allowReadFolder': '允许读取此文件夹',

@@ -9,6 +9,8 @@ import {
   interceptBashCd,
 } from '../toolkit/builtin/glic/bashCwdInterceptor'
 import { formatRuleText, readFolderRule } from '../permissions/ruleText'
+import { newProbeMemo } from '../permissions/gitRepositoryProbe'
+import { shellPathsStayInside } from '../permissions/shellDirectoryGuard'
 import type { WorkingState } from '../runtime/RuntimeTypes'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
@@ -534,5 +536,40 @@ describe('shell directory guard with links resolved', () => {
     const fs = linkFs({}, ['D:/work/project/src/a.txt'])
     expect(await decideWithFs('touch src/a.txt', fs)).toMatchObject({ decision: 'ask' })
     expect(await decideWithFs('cat src/a.txt', fs)).toMatchObject({ decision: 'allow' })
+  })
+})
+
+describe('shell paths with one probe memo', () => {
+  it('asks each folder for its git repository once across two runs', async () => {
+    const asked = new Map<string, number>()
+    const dirStat = {
+      size: 0,
+      isFile: () => false,
+      isDirectory: () => true,
+      isSymbolicLink: () => false,
+      isFIFO: () => false,
+      isSocket: () => false,
+      isCharacterDevice: () => false,
+      isBlockDevice: () => false,
+    }
+    const fs = {
+      realpath: async (path: string) => path,
+      stat: async (path: string) => {
+        const key = path.replace(/\\/g, '/')
+        asked.set(key, (asked.get(key) ?? 0) + 1)
+        if (key === 'D:/work/project/.git') return dirStat
+        throw Object.assign(new Error('missing'), { name: 'NotFoundError' })
+      },
+    }
+    const tool = shellTool('Bash')
+    const context = contextFor(tool)
+    context.options.fsOperations = fs as unknown as NonNullable<ToolCallContext['options']['fsOperations']>
+    const memo = newProbeMemo()
+    const first = await shellPathsStayInside('cd sub && find . -name x', 'bash', context, undefined, true, memo)
+    const second = await shellPathsStayInside('cd sub && find . -name x', 'bash', context, undefined, true, memo)
+    expect([first, second]).toEqual([true, true])
+    expect(asked.get('D:/work/project/.git')).toBe(1)
+    // Two walked reaches per run, so a rejected folder is asked once each.
+    expect(asked.get('D:/work/project/HEAD')).toBe(4)
   })
 })

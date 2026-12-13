@@ -145,18 +145,22 @@ function AccessSwitch({ source, onOpenSettings }: { source: RemoteConnectSource;
           onCheckedChange={onChange}
           aria-label={t('settings.remoteAccess.title')}
         />
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="-mr-1 shrink-0"
-          data-testid="topbar-remote-connect-settings"
-          aria-label={t('topbar.remoteConnect.settings')}
-          title={t('topbar.remoteConnect.settings')}
-          onClick={onOpenSettings}
-        >
-          <SettingsIcon className="size-4 text-muted-foreground" aria-hidden />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className="-mr-1 shrink-0"
+              data-testid="topbar-remote-connect-settings"
+              aria-label={t('topbar.remoteConnect.settings')}
+              onClick={onOpenSettings}
+            >
+              <SettingsIcon className="size-4 text-muted-foreground" aria-hidden />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{t('topbar.remoteConnect.settings')}</TooltipContent>
+        </Tooltip>
       </div>
       {pending ? (
         <div

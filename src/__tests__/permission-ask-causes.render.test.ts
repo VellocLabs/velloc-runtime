@@ -2,6 +2,9 @@
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
+import { I18nProvider, setCatalog } from '../browser/webview/i18n'
+import { ja } from '../browser/webview/i18n/messages/ja'
+import { PermissionAskCauses } from '../components/assistant-ui/permission-ask-causes'
 import { PermissionAskFooterControl } from '../components/assistant-ui/permission-ask-footer-control'
 import { PermissionAskContext } from '../components/assistant-ui/permission-ask-context'
 import type { PermissionAskCause } from '../runtime/RuntimeTypes'
@@ -63,6 +66,20 @@ describe('the causes an ask names', () => {
     renderAsk({ shell: { command: 'x' }, causes: [{ kind: 'runtime-paths', names: ['<b>$X</b>'] }] })
     expect(document.querySelector('[data-slot="permission-cause"] b')).toBeNull()
     expect(lines()[0]![1]).toContain('<b>$X</b>')
+  })
+
+  it("joins a list with the locale's own mark", () => {
+    setCatalog('ja', ja)
+    render(
+      createElement(
+        I18nProvider,
+        { locale: 'ja' },
+        createElement(PermissionAskCauses, {
+          causes: [{ kind: 'outside-paths', paths: ['E:\\a', 'F:\\b'] }],
+        }),
+      ),
+    )
+    expect(lines()[0]![1]).toContain('E:\\a、F:\\b')
   })
 
   it('shows no list for an ask with no named cause', () => {

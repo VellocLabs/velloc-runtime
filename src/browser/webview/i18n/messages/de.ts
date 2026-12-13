@@ -1244,6 +1244,7 @@ export const de: Messages = {
   'permission.causeRuntimePaths': 'Er nennt einen Pfad, der erst zur Laufzeit bekannt ist: {names}',
   'permission.causeWritesAfterCd': 'Er wechselt das Verzeichnis und schreibt dann, sodass nicht geprüft werden kann, wohin geschrieben wird.',
   'permission.causeRelativeReadAfterCd': 'Er liest nach einem Verzeichniswechsel einen relativen Pfad, während eine Regel manche Lesezugriffe verweigert.',
+  'permission.causeListSeparator': ', ',
   'permission.allowFolderForSession': 'Diesen Ordner für diese Sitzung erlauben',
   'permission.acceptEditsForSession': 'Änderungen in dieser Sitzung übernehmen',
   'permission.allowReadFolder': 'Lesen in diesem Ordner erlauben',

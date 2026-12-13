@@ -1245,6 +1245,7 @@ export const fr: Messages = {
   'permission.causeRuntimePaths': 'Il désigne un chemin connu seulement à l’exécution : {names}',
   'permission.causeWritesAfterCd': 'Il change de répertoire puis écrit, si bien que l’emplacement des écritures ne peut pas être vérifié.',
   'permission.causeRelativeReadAfterCd': 'Il lit un chemin relatif après un changement de répertoire alors qu’une règle refuse certaines lectures.',
+  'permission.causeListSeparator': ', ',
   'permission.allowFolderForSession': 'Autoriser ce dossier pour cette session',
   'permission.acceptEditsForSession': 'Accepter les modifications pour cette session',
   'permission.allowReadFolder': 'Autoriser la lecture de ce dossier',

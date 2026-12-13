@@ -1279,6 +1279,7 @@ export const en = {
   'permission.causeRuntimePaths': 'It names a path known only at run time: {names}',
   'permission.causeWritesAfterCd': 'It changes directory and then writes, so where the writes land cannot be checked.',
   'permission.causeRelativeReadAfterCd': 'It reads a relative path after changing directory while a rule denies some reads.',
+  'permission.causeListSeparator': ', ',
   'permission.allowFolderForSession': 'Allow this folder for this session',
   'permission.acceptEditsForSession': 'Accept edits for this session',
   'permission.allowReadFolder': 'Allow reading this folder',

@@ -1,8 +1,6 @@
 import { useT } from '@/browser/webview/i18n'
 import type { PermissionAskCause } from '@/runtime/RuntimeTypes'
 
-const joined = (values: readonly string[]) => values.join(', ')
-
 /**
  * Why an ask appeared: one line per cause, in the order given (F-13).
  * Security: rule text, paths and command lines come from settings and the
@@ -10,6 +8,7 @@ const joined = (values: readonly string[]) => values.join(', ')
  */
 export function PermissionAskCauses({ causes }: { causes?: readonly PermissionAskCause[] }) {
   const t = useT()
+  const joined = (values: readonly string[]) => values.join(t('permission.causeListSeparator'))
   if (!causes || causes.length === 0) return null
   const lineOf = (cause: PermissionAskCause): string => {
     switch (cause.kind) {

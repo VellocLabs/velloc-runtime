@@ -1245,6 +1245,7 @@ export const es: Messages = {
   'permission.causeRuntimePaths': 'Nombra una ruta que solo se conoce en tiempo de ejecución: {names}',
   'permission.causeWritesAfterCd': 'Cambia de directorio y luego escribe, por lo que no se puede comprobar dónde se escribe.',
   'permission.causeRelativeReadAfterCd': 'Lee una ruta relativa tras cambiar de directorio mientras una regla deniega algunas lecturas.',
+  'permission.causeListSeparator': ', ',
   'permission.allowFolderForSession': 'Permitir esta carpeta en esta sesión',
   'permission.acceptEditsForSession': 'Aceptar ediciones en esta sesión',
   'permission.allowReadFolder': 'Permitir leer esta carpeta',
