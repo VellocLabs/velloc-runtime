@@ -60,7 +60,10 @@ function run(
   })
 }
 
-/** Installs a loaded service; its backend needs no preparation unless `prepare` is given. */
+/**
+ * Installs a loaded service with the test project opened by the test session;
+ * its backend needs no preparation unless `prepare` is given.
+ */
 async function installSandbox(
   enabled: boolean,
   options: { prepare?: () => Promise<never>; backend?: Record<string, unknown> } = {},
@@ -93,6 +96,8 @@ async function installSandbox(
   })
   await service.load()
   configureShellSandboxService(service)
+  service.projectOpened(PROJECT, SESSION)
+  await service.settledSoon(PROJECT, 20)
 }
 
 const argsOf = (spy: { mock: { calls: unknown[][] } }): Record<string, unknown> =>
@@ -188,44 +193,69 @@ describe('with the setting on', () => {
     expect(recalledSandboxDenial(SESSION, 'mkdir C:\\other')).toBe('mkdir : Access is denied')
   })
 
-  const refusals: Array<[string, () => Promise<void>, 'Bash' | 'PowerShell', string]> = [
-    [
-      'a host that takes no policy',
-      async () => installSandbox(true),
-      'PowerShell',
-      'cannot start a confined command',
-    ],
+  it('runs a command the auto-run admitted with the policy', async () => {
+    await installSandbox(true)
+    setHostPrimitives([EXEC_CONFINEMENT_PRIMITIVE])
+    const spy = vi.fn(async () => ({ output: '10.9.0', exit_code: 0 }))
+    const result = await run(spy, 'sandboxAutoRun', { command: 'npm --version' })
+    expect(argsOf(spy).confinement).toEqual({
+      level: 'workspace-write',
+      workspace_root: PROJECT,
+      session_id: SESSION,
+    })
+    expect(result.data).toMatchObject({
+      output: '10.9.0',
+      confinement: { level: 'workspace-write', denied: false, setupFailed: false },
+    })
+  })
+
+  const notInEffect: Array<[string, () => Promise<void>]> = [
+    ['a host that takes no policy', async () => installSandbox(true)],
     [
       'a backend that is not available',
       async () => {
         await installSandbox(true, { backend: { available: false, unavailableReason: 'integrity-unsupported' } })
         setHostPrimitives([EXEC_CONFINEMENT_PRIMITIVE])
       },
-      'PowerShell',
-      'integrity-unsupported',
-    ],
-    [
-      'a shell the backend cannot confine',
-      async () => {
-        await installSandbox(true)
-        setHostPrimitives([EXEC_CONFINEMENT_PRIMITIVE])
-      },
-      'Bash',
-      'cannot confine this shell',
     ],
   ]
 
-  it.each(refusals)('does not run a confined command with %s', async (_name, arrange, tool, words) => {
+  it.each(notInEffect)('runs what acceptEdits admitted as with the setting off with %s', async (_name, arrange) => {
+    const answer = { output: 'Access is denied', exit_code: 1 }
+    const bare = vi.fn(async () => ({ ...answer }))
+    const bareResult = await run(bare, 'acceptEditsWrite')
+    await arrange()
+    const spy = vi.fn(async () => ({ ...answer }))
+    const result = await run(spy, 'acceptEditsWrite')
+    expect(spy.mock.calls).toEqual(bare.mock.calls)
+    expect(result).toEqual(bareResult)
+    expect(JSON.stringify(result)).not.toContain('confinement')
+  })
+
+  it.each(notInEffect)('does not run a command the auto-run admitted with %s', async (_name, arrange) => {
     await arrange()
     const spy = vi.fn(async () => ({ output: 'ran unconfined', exit_code: 0 }))
-    const result = await run(spy, 'acceptEditsWrite', { command: 'mkdir build' }, tool)
+    const result = await run(spy, 'sandboxAutoRun', { command: 'npm test' })
     expect(spy).not.toHaveBeenCalled()
     expect(result.data).toMatchObject({
       exit_code: 1,
       confinement: { level: 'workspace-write', denied: false, setupFailed: true },
     })
     expect((result.data as { output: string }).output).toContain('[sandbox] The command was not run.')
-    expect((result.data as { output: string }).output).toContain(words)
+  })
+
+  it('runs a call through a shell the backend cannot confine without a policy, and refuses it from the auto-run', async () => {
+    await installSandbox(true)
+    setHostPrimitives([EXEC_CONFINEMENT_PRIMITIVE])
+    const spy = vi.fn(async () => ({ output: 'made', exit_code: 0 }))
+    const ran = await run(spy, 'acceptEditsWrite', { command: 'mkdir build' }, 'Bash')
+    expect(argsOf(spy)).not.toHaveProperty('confinement')
+    expect(ran.data).toMatchObject({ output: 'made', confinement: { level: 'none', denied: false, setupFailed: false } })
+
+    const refusedSpy = vi.fn(async () => ({ output: 'ran unconfined', exit_code: 0 }))
+    const refused = await run(refusedSpy, 'sandboxAutoRun', { command: 'npm test' }, 'Bash')
+    expect(refusedSpy).not.toHaveBeenCalled()
+    expect((refused.data as { output: string }).output).toContain('cannot confine this shell')
   })
 
   it('reports a start the host refused as a setup failure, from a thrown error or an answer', async () => {
@@ -300,7 +330,7 @@ describe('a command the worker starts in the background', () => {
 
   it('carries the policy on the spawn when the host takes one there', async () => {
     await installSandbox(true)
-    setHostPrimitives([SPAWN_CONFINEMENT_PRIMITIVE])
+    setHostPrimitives([EXEC_CONFINEMENT_PRIMITIVE, SPAWN_CONFINEMENT_PRIMITIVE])
     const spawn = withSpawner()
     const callTool = vi.fn(async () => ({ output: 'host must not run it' }))
     await run(callTool, 'acceptEditsWrite', { command: 'npm run build', run_in_background: true })

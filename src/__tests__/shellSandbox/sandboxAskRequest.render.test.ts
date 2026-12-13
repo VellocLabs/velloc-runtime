@@ -64,6 +64,36 @@ describe('the pending ask the footer reads', () => {
   })
 })
 
+describe('the escalation ask after a denial inside the project', () => {
+  const slot = (name: string) => document.querySelector(`[data-slot="${name}"]`) as HTMLElement | null
+  const ask = (sandbox: Record<string, unknown>) =>
+    render(
+      createElement(
+        PermissionAskContext.Provider,
+        {
+          value: {
+            pending: { toolCallId: 'tc-1', request: { toolName: 'PowerShell', reason: 'sandboxOverride', sandbox } } as never,
+            resolve: vi.fn(),
+          },
+        },
+        createElement(PermissionAskFooterControl),
+      ),
+    )
+
+  it('says a moved-in file may be the cause and how to repair it', () => {
+    ask({ unconfinedReason: 'needs it', deniedLine: 'Access to the path C:\\proj\\a.txt is denied.', insideWorkspace: true })
+    expect(slot('sandbox-override-moved-in')?.textContent).toContain('Revoking the project’s sandbox access and preparing it again')
+  })
+
+  it('says nothing of it after a denial elsewhere, or without a denied line', () => {
+    ask({ unconfinedReason: 'needs it', deniedLine: 'Access to the path C:\\other\\a.txt is denied.' })
+    expect(slot('sandbox-override-moved-in')).toBeNull()
+    cleanup()
+    ask({ unconfinedReason: 'needs it', insideWorkspace: true })
+    expect(slot('sandbox-override-moved-in')).toBeNull()
+  })
+})
+
 describe('the escalation ask on a client that gets no details', () => {
   const slot = (name: string) => document.querySelector(`[data-slot="${name}"]`) as HTMLElement | null
 

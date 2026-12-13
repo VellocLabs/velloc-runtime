@@ -73,9 +73,7 @@ export function registerShellSandboxCapability(
       switch (request.route.act) {
         case 'setEnabled': {
           const { enabled } = request.payload as { enabled: boolean }
-          if ((await service.setEnabled(enabled)) === 'unavailable') {
-            throw wireError('conflict', 'shellSandbox: this host cannot confine a command, so the setting stays off')
-          }
+          await service.setEnabled(enabled)
           return { ok: true }
         }
         case 'prepare':

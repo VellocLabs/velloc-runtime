@@ -26,6 +26,7 @@ const PUBLISHED: ShellSandboxState = {
     { root: 'D:/work/a', state: 'preparing', progress: { done: 3, failed: 0 }, waitingSessions: ['s1'] },
     { root: 'D:/work/b', state: 'failed', error: { reason: 'state-dir-inside-workspace', systemError: 5 } },
     { root: 'D:/work/c', state: 'unprepared', revoked: true },
+    { root: 'D:/work/d', state: 'preparing', sessions: ['s2', 's3'] },
   ],
 }
 
@@ -57,6 +58,7 @@ describe('shell sandbox status for the page', () => {
       { root: 'D:/work/a', state: 'preparing', progress: { done: 3, failed: 0 }, waitingSessions: ['s1'] },
       { root: 'D:/work/b', state: 'failed', error: 'state-dir-inside-workspace' },
       { root: 'D:/work/c', state: 'unprepared', revoked: true },
+      { root: 'D:/work/d', state: 'preparing', sessions: ['s2', 's3'] },
     ])
     expect(shellSandboxViewState({ enabled: false, backend: null, workspaces: [] })).toEqual({
       enabled: false,
@@ -103,7 +105,7 @@ describe('shell sandbox status for the page', () => {
       ['shellSandbox.revoke', { root: 'D:/work/a' }],
     ])
     failure = Object.assign(new Error('shellSandbox.setEnabled: conflict'), { code: 'conflict' })
-    await expect(actions.setEnabled(true)).rejects.toThrow(/^unavailable$/)
+    await expect(actions.setEnabled(true)).rejects.toThrow(/^conflict$/)
     failure = Object.assign(new Error('x'), { code: 'forbidden' })
     await expect(actions.prepare('D:/work/a')).rejects.toThrow(/^forbidden$/)
     expect(shellSandboxRefusalReason(new Error('lost'))).toBe('host-error')

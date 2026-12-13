@@ -14,6 +14,7 @@ import { TOP_BAR_HEIGHT_CLASS } from "../topbar/barHeight";
 import type { RuntimeConnection } from "../../runtimeClient/RuntimeConnection";
 import { useRemoteAccessView } from "../remote/remoteAccessView";
 import { AboutSection } from "./sections/AboutSection";
+import { DebugSection } from "./sections/DebugSection";
 import { FeaturesSection } from "./sections/FeaturesSection";
 import { GeneralSection } from "./sections/GeneralSection";
 import { InstructionsSection } from "./sections/InstructionsSection";
@@ -153,6 +154,8 @@ function SectionContent({
           focusRemoteAccess={focusRemoteAccess}
         />
       );
+    case "debug":
+      return <DebugSection />;
     case "about":
       return <AboutSection transport={transport} />;
     default: {

@@ -13,14 +13,17 @@ import {
   planShellCall,
   promptShellUnderSandbox,
   recalledSandboxDenial,
+  recalledDenialInsideWorkspace,
   rememberSandboxDenial,
+  sandboxInEffect,
   sandboxSetupFailedText,
+  sessionWorkspaceRoot,
   withoutUnconfinedArgs,
   type SandboxView,
   type ShellCallPlan,
   type ShellCallQuery,
 } from '../../shellSandbox/shellCallConfinement'
-import type { WorkspaceWait } from '../../shellSandbox/ShellSandboxService'
+import type { WorkspaceStanding, WorkspaceWait } from '../../shellSandbox/ShellSandboxService'
 import {
   hostRefusedStart,
   planHostShellCall,
@@ -36,6 +39,8 @@ function view(over: Partial<SandboxView> = {}, wait: WorkspaceWait = { ready: tr
   return {
     enabled: true,
     backend: BACKEND,
+    hostConfines: true,
+    standing: () => 'ready',
     whenReady: async root => {
       waited.push(root)
       return wait
@@ -62,12 +67,6 @@ const CONFINED: ShellCallPlan = {
 }
 
 describe('planShellCall', () => {
-  it('leaves a call alone while the setting is off, without facts and without a wait', async () => {
-    const off = view({ enabled: false })
-    expect(await planShellCall(off, query())).toEqual({ kind: 'unconfined' })
-    expect(off.waited).toEqual([])
-  })
-
   it('confines a command acceptEdits ran without asking, after the workspace is ready', async () => {
     const on = view()
     expect(await planShellCall(on, query())).toEqual(CONFINED)
@@ -95,31 +94,71 @@ describe('planShellCall', () => {
     expect((await planShellCall(view(), query({ toolName: 'Read' }))).kind).toBe('unconfined')
   })
 
-  const refusals: Array<[string, SandboxView, Partial<ShellCallQuery>, string]> = [
-    ['no backend', view({ backend: undefined }), {}, 'no sandbox that can confine'],
-    [
-      'an unavailable backend',
-      view({ backend: { ...BACKEND, available: false, unavailableReason: 'integrity-unsupported' } }),
-      {},
-      'integrity-unsupported',
-    ],
-    ['a backend without the level', view({ backend: { ...BACKEND, levels: [] } }), {}, 'cannot hold a command to the workspace'],
-    ['a shell the backend cannot confine', view(), { toolName: 'Bash' }, 'cannot confine this shell'],
-    ['a host that takes no policy', view(), { hostTakesPolicy: false }, 'cannot start a confined command'],
-    ['a call without a session', view(), { sessionId: undefined }, 'belongs to no session'],
-    ['a session without a project folder', view(), { workspaceRoot: undefined }, 'no project folder'],
-    ['a workspace that failed to prepare', view({}, { ready: false, reason: 'too-wide' }), {}, '(too-wide)'],
-    ['a stopped wait', view({}, { ready: false, reason: 'stopped' }), {}, 'was stopped'],
+  const notInEffect: Array<[string, SandboxView, Partial<ShellCallQuery>]> = [
+    ['the setting off', view({ enabled: false }), {}],
+    ['no backend', view({ backend: undefined }), {}],
+    ['an unavailable backend', view({ backend: { ...BACKEND, available: false, unavailableReason: 'start-refused' } }), {}],
+    ['a backend without the level', view({ backend: { ...BACKEND, levels: [] } }), {}],
+    ['a host that takes no policy on any shell call', view({ hostConfines: false }), {}],
+    ['a session without a project folder', view(), { workspaceRoot: undefined }],
+    ['a project whose preparation failed', view({ standing: () => 'failed' }), {}],
+    ['a project the person declined', view({ standing: () => 'declined' }), {}],
+    ['a folder no session was built for', view({ standing: () => 'unknown' }), {}],
   ]
 
-  it.each(refusals)('refuses instead of running unconfined with %s', async (_name, sandbox, over, words) => {
-    const plan = await planShellCall(sandbox, query(over))
+  it.each(notInEffect)('runs what acceptEdits runs on its own as with the setting off with %s', async (_name, sandbox, over) => {
+    const waited = (sandbox as SandboxView & { waited: string[] }).waited
+    waited.length = 0
+    expect(await planShellCall(sandbox, query(over))).toEqual({ kind: 'unconfined' })
+    expect(await planShellCall(sandbox, query({ ...over, admission: 'personApproved' }))).toEqual({ kind: 'unconfined' })
+    expect(waited).toEqual([])
+  })
+
+  it.each(notInEffect)('refuses a call the auto-run admitted with %s', async (_name, sandbox, over) => {
+    const plan = await planShellCall(sandbox, query({ ...over, admission: 'sandboxAutoRun' }))
     expect(plan.kind).toBe('refused')
     if (plan.kind !== 'refused') return
     expect(plan.facts).toEqual({ level: 'workspace-write', denied: false, setupFailed: true })
     expect(plan.text).toContain('[sandbox] The command was not run.')
-    expect(plan.text).toContain(words)
-    expect(plan.text).toContain('`unconfined` set to true')
+  })
+
+  it('runs a call through a shell the backend cannot confine as with the setting off, and refuses it from the auto-run', async () => {
+    expect(await planShellCall(view(), query({ toolName: 'Bash' }))).toEqual({
+      kind: 'unconfined',
+      facts: { level: 'none', denied: false, setupFailed: false },
+    })
+    const plan = await planShellCall(view(), query({ toolName: 'Bash', admission: 'sandboxAutoRun' }))
+    expect(plan.kind).toBe('refused')
+    if (plan.kind === 'refused') expect(plan.text).toContain('cannot confine this shell')
+  })
+
+  it.each<[WorkspaceStanding]>([['ready'], ['preparing'], ['pending']])(
+    'confines a call the auto-run admitted while the project is %s',
+    async standing => {
+      const on = view({ standing: () => standing })
+      expect(await planShellCall(on, query({ admission: 'sandboxAutoRun' }))).toEqual(CONFINED)
+      expect(on.waited).toEqual(['C:\\work\\project'])
+    },
+  )
+
+  const refusals: Array<[string, SandboxView, Partial<ShellCallQuery>, string]> = [
+    ['a host that takes no policy on this path', view(), { hostTakesPolicy: false }, 'cannot start a confined command'],
+    ['a call without a session', view(), { sessionId: undefined }, 'belongs to no session'],
+    ['a workspace that failed while the call waited', view({}, { ready: false, reason: 'too-wide' }), {}, '(too-wide)'],
+    ['a workspace declined while the call waited', view({}, { ready: false, reason: 'declined' }), {}, 'no longer in use'],
+    ['a stopped wait', view({}, { ready: false, reason: 'stopped' }), {}, 'was stopped'],
+  ]
+
+  it.each(refusals)('refuses a call admitted as confined instead of running it unconfined with %s', async (_name, sandbox, over, words) => {
+    for (const admission of ['acceptEditsWrite', 'sandboxAutoRun'] as const) {
+      const plan = await planShellCall(sandbox, query({ ...over, admission }))
+      expect(plan.kind).toBe('refused')
+      if (plan.kind !== 'refused') return
+      expect(plan.facts).toEqual({ level: 'workspace-write', denied: false, setupFailed: true })
+      expect(plan.text).toContain('[sandbox] The command was not run.')
+      expect(plan.text).toContain(words)
+      expect(plan.text).toContain('`unconfined` set to true')
+    }
   })
 
   it('does not wait for a workspace when the host cannot take the policy', async () => {
@@ -187,6 +226,15 @@ describe('finishShellCall', () => {
     expect(finished.note).toContain('unconfined')
   })
 
+  it('marks a denial under the workspace root the call was confined to', () => {
+    const policy = { workspace_root: 'C:\\work\\proj' }
+    const errorOutput = 'Set-Content : Access to the path C:\\work\\proj\\a.txt is denied.'
+    const finished = finishShellCall({ ...confined, policy }, BACKEND, { exitCode: 1, errorOutput })
+    expect(finished.insideWorkspace).toBe(true)
+    expect(finished.note).toContain('moved into the workspace')
+    expect(finishShellCall(confined, BACKEND, { exitCode: 1, errorOutput })).not.toHaveProperty('insideWorkspace')
+  })
+
   it('leaves a clean run, a failure of another kind and an unconfined run unmarked', () => {
     expect(finishShellCall(confined, BACKEND, { exitCode: 0, errorOutput: 'Access is denied' })).toEqual({
       facts: confined.facts,
@@ -213,6 +261,12 @@ describe('remembered denials', () => {
 
   it('recalls the denied line by session and command', () => {
     rememberSandboxDenial('s1', 'npm ci', 'EPERM: operation not permitted')
+    expect(recalledDenialInsideWorkspace('s1', 'npm ci')).toBe(false)
+    rememberSandboxDenial('s1', 'npm ci', 'EPERM: operation not permitted', true)
+    expect(recalledDenialInsideWorkspace('s1', 'npm ci')).toBe(true)
+    expect(recalledDenialInsideWorkspace('s2', 'npm ci')).toBe(false)
+    rememberSandboxDenial('s1', 'npm ci', 'EPERM: operation not permitted')
+    expect(recalledDenialInsideWorkspace('s1', 'npm ci')).toBe(false)
     expect(recalledSandboxDenial('s1', 'npm ci')).toBe('EPERM: operation not permitted')
     expect(recalledSandboxDenial('s2', 'npm ci')).toBeUndefined()
     expect(recalledSandboxDenial('s1', 'npm test')).toBeUndefined()
@@ -375,16 +429,65 @@ describe('setupFailedResult', () => {
 })
 
 describe('promptShellUnderSandbox', () => {
-  const backend = (unsupportedShells: string[]) => ({ ...WINDOWS_NATIVE_BACKEND, unsupportedShells }) as never
+  const plain = (name: string) => ({ name, argsSchema: { properties: { command: {} } } })
+  const sandboxed = (name: string) => ({ name, argsSchema: { properties: { command: {}, unconfined: {} } } })
 
-  it('states the host shell with the setting off, whatever the backend', () => {
-    expect(promptShellUnderSandbox('bash', { enabled: false, backend: backend(['bash']) })).toBe('bash')
-    expect(promptShellUnderSandbox(undefined, { enabled: false, backend: undefined })).toBeUndefined()
+  it('withholds the host shell from a session whose shell tools are sandboxed and include no Bash', () => {
+    expect(promptShellUnderSandbox('bash', [plain('Read'), sandboxed('PowerShell')])).toBeUndefined()
   })
 
-  it('withholds it while the setting hides the tool that runs that shell', () => {
-    expect(promptShellUnderSandbox('bash', { enabled: true, backend: backend(['bash']) })).toBeUndefined()
-    expect(promptShellUnderSandbox('bash', { enabled: true, backend: backend([]) })).toBe('bash')
-    expect(promptShellUnderSandbox('bash', { enabled: true, backend: undefined })).toBe('bash')
+  it('states it for a sandboxed session that has its Bash tool', () => {
+    expect(promptShellUnderSandbox('bash', [sandboxed('Bash'), sandboxed('PowerShell')])).toBe('bash')
+  })
+
+  it('states it for a session the sandbox changed no tool of, with or without a Bash tool', () => {
+    expect(promptShellUnderSandbox('bash', [plain('Bash'), plain('PowerShell')])).toBe('bash')
+    expect(promptShellUnderSandbox('bash', [plain('PowerShell')])).toBe('bash')
+    expect(promptShellUnderSandbox('bash', [plain('Read')])).toBe('bash')
+    expect(promptShellUnderSandbox('bash', [{ name: 'Read' }])).toBe('bash')
+    expect(promptShellUnderSandbox(undefined, [])).toBeUndefined()
+  })
+
+  it('takes a tool for sandboxed only when it is a shell tool', () => {
+    expect(promptShellUnderSandbox('bash', [sandboxed('Read')])).toBe('bash')
+  })
+})
+
+describe('sandboxInEffect', () => {
+  const root = 'C:\\work\\project'
+
+  it.each<[WorkspaceStanding, boolean]>([
+    ['ready', true],
+    ['preparing', true],
+    ['pending', true],
+    ['failed', false],
+    ['declined', false],
+    ['unknown', false],
+  ])('for a project that is %s: %s', (standing, expected) => {
+    expect(sandboxInEffect(view({ standing: () => standing }), root)).toBe(expected)
+  })
+
+  it('needs the setting, a backend with the level, a host that takes the policy and a project', () => {
+    expect(sandboxInEffect(view(), root)).toBe(true)
+    expect(sandboxInEffect(view({ enabled: false }), root)).toBe(false)
+    expect(sandboxInEffect(view({ backend: undefined }), root)).toBe(false)
+    expect(sandboxInEffect(view({ backend: { ...BACKEND, available: false } }), root)).toBe(false)
+    expect(sandboxInEffect(view({ backend: { ...BACKEND, levels: [] } }), root)).toBe(false)
+    expect(sandboxInEffect(view({ hostConfines: false }), root)).toBe(false)
+    expect(sandboxInEffect(view(), undefined)).toBe(false)
+  })
+
+  it('asks the standing of the project it is given', () => {
+    const asked: string[] = []
+    sandboxInEffect(view({ standing: r => (asked.push(r), 'ready') }), root)
+    expect(asked).toEqual([root])
+  })
+})
+
+describe('sessionWorkspaceRoot', () => {
+  it('is the project folder in the host form, and undefined without one', () => {
+    expect(sessionWorkspaceRoot({ projectRoot: 'C:\\work\\project', cwd: 'C:\\work\\project' })).toBe('C:\\work\\project')
+    expect(sessionWorkspaceRoot({ projectRoot: undefined, cwd: 'C:\\work' })).toBeUndefined()
+    expect(sessionWorkspaceRoot({ projectRoot: '', cwd: 'C:\\work' })).toBeUndefined()
   })
 })

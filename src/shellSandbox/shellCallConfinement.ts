@@ -4,23 +4,28 @@
  * confined with the policy the host is handed, or do not run. `finishShellCall`
  * adds the confinement facts to the result and, after a sandbox denial, the
  * note the model reads.
- * Security: fails closed. A call the policy confines never runs unconfined:
- * a missing backend, a host that does not take a policy, a workspace that is
- * not ready and a missing session each refuse the call.
+ * Where the sandbox is not in effect for the call's project
+ * (`sandboxInEffect`) the call runs as with the setting off.
+ * Security: a call admitted as confined never runs unconfined: a host that
+ * does not take the policy, a workspace that does not become ready and a
+ * missing session each refuse it, and a call the auto-run admitted is refused
+ * wherever the sandbox is not in effect.
  */
 import type { BridgeConfinementPolicy } from '../browser/bridge/protocol/confinement'
 import type { ConfinementBackend, ConfinementLevel } from '../permissions/confinementBackend'
+import { EXEC_CONFINEMENT_PRIMITIVE } from '../browser/bridge/protocol/confinement'
+import { hostServesPrimitive } from '../models/drivers/hostPrimitives'
 import {
   decideConfinement,
-  isShellToolOffered,
   type ConfinementDecision,
   type ShellAdmission,
 } from '../permissions/confinementPolicy'
 import { classifySandboxDenial, sandboxDenialNote } from '../permissions/sandboxDenial'
 import { UNCONFINED_ARG, UNCONFINED_REASON_ARG } from '../permissions/unconfinedRequest'
+import { nativizeForHost } from '../utils/hostPathForm'
 import type { ShellKind } from '../utils/shellWords'
 import { currentShellSandboxService } from './shellSandboxHolder'
-import type { WorkspaceWait } from './ShellSandboxService'
+import type { WorkspaceStanding, WorkspaceWait } from './ShellSandboxService'
 
 /** What a shell result records about its confinement. */
 export type ConfinementFacts = {
@@ -31,16 +36,25 @@ export type ConfinementFacts = {
   setupFailed: boolean
 }
 
-/** The setting and the backend, as a call reads them. */
+/** The setting, the backend and the workspaces, as a call reads them. */
 export type SandboxView = {
+  /** The setting. */
   enabled: boolean
   backend: ConfinementBackend | undefined
+  /** Whether the host takes a policy on a shell call. */
+  hostConfines: boolean
+  standing(root: string): WorkspaceStanding
   whenReady(root: string, signal?: AbortSignal, sessionId?: string): Promise<WorkspaceWait>
 }
+
+/** What deciding, as opposed to running, a call reads of the view. */
+export type SandboxScope = Pick<SandboxView, 'enabled' | 'backend' | 'hostConfines' | 'standing'>
 
 const SANDBOX_OFF: SandboxView = {
   enabled: false,
   backend: undefined,
+  hostConfines: false,
+  standing: () => 'unknown',
   whenReady: async () => ({ ready: false, reason: 'unavailable' }),
 }
 
@@ -51,8 +65,30 @@ export function currentSandboxView(): SandboxView {
   return {
     enabled: service.isEnabled(),
     backend: service.backendDescription(),
+    hostConfines: hostServesPrimitive(EXEC_CONFINEMENT_PRIMITIVE),
+    standing: root => service.standing(root),
     whenReady: (root, signal, sessionId) => service.whenReady(root, signal, sessionId),
   }
+}
+
+/** A session's project folder in the host's form, as the sandbox names a workspace; undefined without one. */
+export function sessionWorkspaceRoot(options: { projectRoot?: string | null; cwd: string }): string | undefined {
+  return options.projectRoot ? nativizeForHost(options.projectRoot, options.cwd) : undefined
+}
+
+const USABLE_STANDINGS: ReadonlySet<WorkspaceStanding> = new Set(['ready', 'preparing', 'pending'])
+
+/**
+ * Whether the sandbox is in effect for a session whose project is
+ * `workspaceRoot`: the setting is on, the backend can hold a command to a
+ * workspace, the host takes the policy, and the project is prepared, being
+ * prepared or about to be. Where it is not, the session behaves as with the
+ * setting off.
+ */
+export function sandboxInEffect(view: SandboxScope, workspaceRoot: string | undefined): boolean {
+  if (!view.enabled || !view.hostConfines || !workspaceRoot) return false
+  if (!view.backend?.available || !view.backend.levels.includes('workspace-write')) return false
+  return USABLE_STANDINGS.has(view.standing(workspaceRoot))
 }
 
 const SHELL_OF_TOOL: Readonly<Record<string, ShellKind>> = { Bash: 'bash', PowerShell: 'powershell' }
@@ -62,33 +98,49 @@ export function shellOfTool(toolName: string): ShellKind | undefined {
   return SHELL_OF_TOOL[toolName]
 }
 
+/** Whether `tool` is a shell tool as a session built with the sandbox in effect has it: with the escalation arguments. */
+export function isSandboxedShellTool(tool: { name: string; argsSchema?: { properties?: Record<string, unknown> } }): boolean {
+  return shellOfTool(tool.name) !== undefined && tool.argsSchema?.properties?.[UNCONFINED_ARG] !== undefined
+}
+
 /**
  * The host's shell name as the prompt's environment may state it: the name of
- * the shell the Bash tool runs. Withheld while the setting is on and that
- * tool is hidden, so the prompt names only a shell the model can use.
+ * the shell the Bash tool runs. Withheld from a session the sandbox withdrew
+ * that tool from, one whose shell tools are sandboxed and include no Bash, so
+ * the prompt names only a shell the model can use.
  */
 export function promptShellUnderSandbox(
   shell: string | undefined,
-  view: Pick<SandboxView, 'enabled' | 'backend'> = currentSandboxView(),
+  tools: ReadonlyArray<{ name: string; argsSchema?: { properties?: Record<string, unknown> } }>,
 ): string | undefined {
-  if (!view.enabled) return shell
-  return isShellToolOffered({ enabled: true, backend: view.backend, shell: 'bash' }) ? shell : undefined
+  const withdrawn = tools.some(isSandboxedShellTool) && !tools.some(tool => shellOfTool(tool.name) === 'bash')
+  return withdrawn ? undefined : shell
 }
 
-/** The level decision for an allowed call of `toolName`, admitted as `admission`. */
+/**
+ * The level decision for an allowed call of `toolName`, admitted as
+ * `admission`, in a session whose project is `workspaceRoot`.
+ */
 export function decideShellCall(
-  view: Pick<SandboxView, 'enabled' | 'backend'>,
+  view: SandboxScope,
   toolName: string,
   mode: string | undefined,
   admission: ShellAdmission,
+  workspaceRoot: string | undefined,
 ): ConfinementDecision {
   const shell = shellOfTool(toolName)
   if (!shell) return { kind: 'run', level: 'none' }
-  return decideConfinement({ enabled: view.enabled, mode, admission, shell, backend: view.backend })
+  return decideConfinement({
+    inEffect: sandboxInEffect(view, workspaceRoot),
+    mode,
+    admission,
+    shell,
+    backend: view.backend,
+  })
 }
 
 export type ShellCallPlan =
-  /** Run as without the feature. `facts` is absent while the setting is off. */
+  /** Run as without the feature. `facts` is absent while the sandbox is not in effect. */
   | { kind: 'unconfined'; facts?: ConfinementFacts }
   | { kind: 'confined'; policy: BridgeConfinementPolicy; facts: ConfinementFacts }
   /** Do not run; `text` is the result the model reads. */
@@ -110,6 +162,8 @@ export type ShellCallQuery = {
 const SETUP_FAILED: ConfinementFacts = { level: 'workspace-write', denied: false, setupFailed: true }
 
 const REFUSAL_CAUSE: Readonly<Record<string, string>> = {
+  'not-in-effect': 'the sandbox is no longer in use for this project',
+  declined: 'the sandbox is no longer in use for this project',
   'backend-unavailable': 'this machine has no sandbox that can confine a command',
   'level-unsupported': 'the sandbox on this machine cannot hold a command to the workspace',
   'shell-not-confined': 'the sandbox on this machine cannot confine this shell',
@@ -128,7 +182,8 @@ export function sandboxSetupFailedText(cause: string, detail?: string): string {
   return (
     `[sandbox] The command was not run. It would have run inside the sandbox, and the sandbox could not be set up: ${why}` +
     `${detail ? ` (${detail})` : ''}. Nothing was started and nothing was changed. ` +
-    `If the command is needed, call this tool again with the same command, \`${UNCONFINED_ARG}\` set to true and ` +
+    `If the command is needed, call this tool again with the same command: it is then decided afresh, and the user may be asked. ` +
+    `If it is refused in the same way, add \`${UNCONFINED_ARG}\` set to true and ` +
     `\`${UNCONFINED_REASON_ARG}\` set to one sentence saying why. That asks the user; the command runs outside the sandbox only if they approve.`
   )
 }
@@ -141,11 +196,12 @@ const refused = (cause: string, detail?: string): ShellCallPlan => ({
 
 /** The plan for one allowed shell call. Waits for the workspace when the call is confined. */
 export async function planShellCall(view: SandboxView, query: ShellCallQuery): Promise<ShellCallPlan> {
-  if (!view.enabled) return { kind: 'unconfined' }
-  const decision = decideShellCall(view, query.toolName, query.mode, query.admission ?? 'other')
+  const decision = decideShellCall(view, query.toolName, query.mode, query.admission ?? 'other', query.workspaceRoot)
   if (decision.kind === 'refuse') return refused(decision.reason, view.backend?.unavailableReason)
   if (decision.level === 'none') {
-    return { kind: 'unconfined', facts: { level: 'none', denied: false, setupFailed: false } }
+    return sandboxInEffect(view, query.workspaceRoot)
+      ? { kind: 'unconfined', facts: { level: 'none', denied: false, setupFailed: false } }
+      : { kind: 'unconfined' }
   }
   if (!query.hostTakesPolicy) return refused('host-cannot-confine')
   if (!query.sessionId) return refused('no-session')
@@ -187,34 +243,59 @@ export type FinishedConfinement = {
   note?: string
   /** The denied line, kept for a later escalation ask. */
   deniedLine?: string
+  /** The denial named a path under the workspace root. */
+  insideWorkspace?: true
 }
 
 /** The facts of a finished call and, for a sandbox-denied one, its note. */
 export function finishShellCall(
-  plan: { kind: ShellCallPlan['kind']; facts: ConfinementFacts },
+  plan: { kind: ShellCallPlan['kind']; facts: ConfinementFacts; policy?: { workspace_root: string } },
   backend: ConfinementBackend | undefined,
   run: FinishedShellCall | undefined,
 ): FinishedConfinement {
   if (plan.kind !== 'confined' || !backend || !run) return { facts: plan.facts }
   const denial = classifySandboxDenial(
-    { exitCode: run.exitCode, stderr: run.errorOutput, level: plan.facts.level },
+    { exitCode: run.exitCode, stderr: run.errorOutput, level: plan.facts.level, workspaceRoot: plan.policy?.workspace_root },
     backend,
   )
   if (!denial.denied) return { facts: plan.facts }
-  return { facts: { ...plan.facts, denied: true }, note: sandboxDenialNote(denial), deniedLine: denial.line }
+  return {
+    facts: { ...plan.facts, denied: true },
+    note: sandboxDenialNote(denial),
+    deniedLine: denial.line,
+    ...(denial.insideWorkspace ? { insideWorkspace: true as const } : {}),
+  }
 }
 
 const DENIALS_KEPT = 200
 const deniedLines = new Map<string, string>()
+/** The remembered denials that named a path under the workspace root. */
+const deniedInsideWorkspace = new Set<string>()
 const denialKey = (sessionId: string, command: string): string => `${sessionId}\u0000${command}`
 
 /** Remembers the denied line of a sandbox-denied command; the oldest entry goes first. */
-export function rememberSandboxDenial(sessionId: string | undefined, command: string, line: string): void {
+export function rememberSandboxDenial(
+  sessionId: string | undefined,
+  command: string,
+  line: string,
+  insideWorkspace = false,
+): void {
   if (!sessionId || !command) return
   const key = denialKey(sessionId, command)
   deniedLines.delete(key)
   deniedLines.set(key, line)
-  if (deniedLines.size > DENIALS_KEPT) deniedLines.delete(deniedLines.keys().next().value as string)
+  if (insideWorkspace) deniedInsideWorkspace.add(key)
+  else deniedInsideWorkspace.delete(key)
+  if (deniedLines.size > DENIALS_KEPT) {
+    const oldest = deniedLines.keys().next().value as string
+    deniedLines.delete(oldest)
+    deniedInsideWorkspace.delete(oldest)
+  }
+}
+
+/** Whether the remembered denial of `command` named a path under the workspace root. */
+export function recalledDenialInsideWorkspace(sessionId: string | undefined, command: string): boolean {
+  return sessionId !== undefined && deniedInsideWorkspace.has(denialKey(sessionId, command))
 }
 
 /** The denied line of the last sandbox-denied run of `command` in the session, if any. */
@@ -225,4 +306,5 @@ export function recalledSandboxDenial(sessionId: string | undefined, command: st
 /** Test seam: forget every remembered denial. */
 export function forgetSandboxDenialsForTesting(): void {
   deniedLines.clear()
+  deniedInsideWorkspace.clear()
 }

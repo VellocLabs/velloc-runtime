@@ -6,6 +6,8 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { BridgeConfinementBackend } from '../browser/bridge/protocol/confinement'
 import { ShellSandboxSettings } from '../browser/webview/shellSandbox/ShellSandboxSettings'
 import { ShellSandboxSessionNotice } from '../browser/webview/shellSandbox/ShellSandboxSessionNotice'
+import { ShellSandboxSwitch } from '../browser/webview/shellSandbox/ShellSandboxSwitch'
+import { DebugSection } from '../browser/webview/settings/sections/DebugSection'
 import {
   ShellSandboxContext,
   sandboxOverrideOf,
@@ -64,27 +66,40 @@ const toggle = () => document.querySelector('[data-testid="shell-sandbox-enabled
 const row = (root: string) => slots('shell-sandbox-workspace').find(el => el.getAttribute('data-root') === root)
 
 describe('the sandbox settings group', () => {
+  const on = (overrides: Partial<ShellSandboxState> = {}) => state({ enabled: true, ...overrides })
+
   it('renders nothing without sandbox state', () => {
     withSandbox(null, createElement(ShellSandboxSettings))
     expect(document.querySelector('[data-testid="settings-shell-sandbox"]')).toBeNull()
   })
 
-  it('says what is limited, what is left open and which shell tool goes away, from the description', () => {
-    withSandbox({ state: state(), actions: actions() }, createElement(ShellSandboxSettings))
+  it('has no switch of its own', () => {
+    withSandbox({ state: on(), actions: actions() }, createElement(ShellSandboxSettings))
+    expect(document.querySelector('[data-testid="settings-shell-sandbox"]')).not.toBeNull()
+    expect(toggle()).toBeNull()
+  })
+
+  it('says what it does in Accept edits, what is limited, what is left open and which shell tool goes away', () => {
+    withSandbox({ state: on(), actions: actions() }, createElement(ShellSandboxSettings))
+    expect(slot('shell-sandbox-description')?.textContent).toContain('In Accept edits mode, shell commands run without asking, inside a sandbox')
+    expect(slot('shell-sandbox-description')?.textContent).toContain('Deny and ask rules still apply.')
     expect(slot('shell-sandbox-limits')?.textContent).toContain('It limits where a command can write.')
     expect(slot('shell-sandbox-limits')?.textContent).toContain('It does not limit reading')
     expect(slot('shell-sandbox-limits')?.textContent).toContain('It does not limit the network')
     const gaps = [...document.querySelectorAll('[data-gap]')].map(el => el.getAttribute('data-gap'))
     expect(gaps).toEqual(['other-prepared-workspaces', 'shared-low-trust-folders', 'hard-links'])
     expect(slot('shell-sandbox-hidden-shell')?.textContent).toBe(
-      'While this is on, the Bash tool is not offered, because its commands cannot be sandboxed.',
+      'While the sandbox is in use for a project, the Bash tool is not offered there, because its commands cannot be sandboxed.',
     )
-    expect(document.querySelector('[data-testid="shell-sandbox-persistent-notice"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="shell-sandbox-persistent-notice"]')?.textContent).toContain(
+      'When you open a project, its folder is prepared for the sandbox.',
+    )
+    expect(slot('shell-sandbox-off')).toBeNull()
   })
 
   it('names a gap id it has no words for instead of dropping it', () => {
     withSandbox(
-      { state: state({ backend: backend({ gaps: ['future-gap'] }) }) },
+      { state: on({ backend: backend({ gaps: ['future-gap'] }) }) },
       createElement(ShellSandboxSettings),
     )
     expect(document.querySelector('[data-gap="future-gap"]')?.textContent).toContain('future-gap')
@@ -93,7 +108,7 @@ describe('the sandbox settings group', () => {
   it('lists no gaps for a full backend, and no notice or projects when preparation is instant', () => {
     withSandbox(
       {
-        state: state({
+        state: on({
           backend: backend({ enforcement: 'full', preparation: 'instant', unsupportedShells: [], confines: { writes: true, reads: false, network: true } }),
           workspaces: [{ root: 'C:\\p', state: 'ready' }],
         }),
@@ -107,33 +122,32 @@ describe('the sandbox settings group', () => {
     expect(slot('shell-sandbox-workspace')).toBeNull()
   })
 
-  it('turns the setting on through the action', async () => {
-    const acts = actions()
-    withSandbox({ state: state(), actions: acts }, createElement(ShellSandboxSettings))
-    await act(async () => {
-      fireEvent.click(toggle())
-    })
-    expect(acts.setEnabled).toHaveBeenCalledWith(true)
-  })
-
-  it('says when the setting could not be saved', async () => {
-    const acts = actions({ setEnabled: vi.fn(() => Promise.reject(new Error('x'))) })
-    withSandbox({ state: state(), actions: acts }, createElement(ShellSandboxSettings))
-    await act(async () => {
-      fireEvent.click(toggle())
-    })
-    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The setting could not be saved.')
-  })
-
-  it('cannot be turned on when the backend is not available, and says why', () => {
+  it('says where to turn it on while it is off, and keeps the prepared projects with Revoke', () => {
     withSandbox(
-      { state: state({ backend: backend({ available: false, unavailableReason: 'start-refused' }) }), actions: actions() },
+      { state: state({ workspaces: [{ root: 'C:\\p', state: 'ready' }] }), actions: actions() },
       createElement(ShellSandboxSettings),
     )
-    expect(toggle().disabled).toBe(true)
+    expect(slot('shell-sandbox-off')?.textContent).toBe('The sandbox is switched off. You can turn it on in Settings → Debug.')
+    expect(slot('shell-sandbox-description')).toBeNull()
+    expect(slot('shell-sandbox-limits')).toBeNull()
+    expect(slot('shell-sandbox-gaps')).toBeNull()
+    expect(slot('shell-sandbox-hidden-shell')).toBeNull()
+    expect(document.querySelector('[data-testid="shell-sandbox-persistent-notice"]')).toBeNull()
+    expect(slot('shell-sandbox-revoke')).not.toBeNull()
+  })
+
+  it('says why the backend is not available, and that commands then run as without the sandbox', () => {
+    withSandbox(
+      { state: on({ backend: backend({ available: false, unavailableReason: 'start-refused' }) }), actions: actions() },
+      createElement(ShellSandboxSettings),
+    )
     expect(slot('shell-sandbox-unavailable')?.textContent).toContain(
       'the system or a policy refuses to start sandboxed commands.',
     )
+    expect(slot('shell-sandbox-on-unavailable')?.textContent).toBe(
+      'Until it is available, shell commands run and ask as they do without the sandbox.',
+    )
+    expect(slot('shell-sandbox-description')).toBeNull()
     expect(slot('shell-sandbox-hidden-shell')).toBeNull()
     expect(slot('shell-sandbox-gaps')).toBeNull()
     expect(document.querySelector('[data-testid="shell-sandbox-persistent-notice"]')).toBeNull()
@@ -142,7 +156,7 @@ describe('the sandbox settings group', () => {
   it('keeps the prepared projects and Revoke when the backend becomes unavailable', () => {
     withSandbox(
       {
-        state: state({ backend: backend({ available: false, unavailableReason: 'start-refused' }), workspaces: [{ root: 'C:\\p', state: 'ready' }] }),
+        state: on({ backend: backend({ available: false, unavailableReason: 'start-refused' }), workspaces: [{ root: 'C:\\p', state: 'ready' }] }),
         actions: actions(),
       },
       createElement(ShellSandboxSettings),
@@ -151,32 +165,92 @@ describe('the sandbox settings group', () => {
   })
 
   it('treats a missing description as not available', () => {
-    withSandbox({ state: state({ backend: null }), actions: actions() }, createElement(ShellSandboxSettings))
-    expect(toggle().disabled).toBe(true)
+    withSandbox({ state: on({ backend: null }), actions: actions() }, createElement(ShellSandboxSettings))
     expect(slot('shell-sandbox-unavailable')?.textContent).toContain('there is no sandbox for this platform.')
-  })
-
-  it('lets a setting that is on with no backend be turned off, and says what that means', async () => {
-    const acts = actions()
-    withSandbox(
-      { state: state({ enabled: true, backend: backend({ available: false, unavailableReason: 'unsupported-os-version' }) }), actions: acts },
-      createElement(ShellSandboxSettings),
-    )
-    expect(toggle().disabled).toBe(false)
     expect(slot('shell-sandbox-on-unavailable')).not.toBeNull()
-    await act(async () => {
-      fireEvent.click(toggle())
-    })
-    expect(acts.setEnabled).toHaveBeenCalledWith(false)
   })
 
   it('is read-only without actions', () => {
     withSandbox(
-      { state: state({ workspaces: [{ root: 'C:\\p', state: 'ready' }] }) },
+      { state: on({ workspaces: [{ root: 'C:\\p', state: 'ready' }] }) },
       createElement(ShellSandboxSettings),
     )
-    expect(toggle().disabled).toBe(true)
     expect(slot('shell-sandbox-revoke')).toBeNull()
+  })
+})
+
+describe('the sandbox switch on the Debug page', () => {
+  it('renders nothing without sandbox state', () => {
+    withSandbox(null, createElement(ShellSandboxSwitch))
+    expect(toggle()).toBeNull()
+  })
+
+  it('is the Debug page\'s one control', () => {
+    withSandbox({ state: state({ enabled: true }), actions: actions() }, createElement(DebugSection))
+    const page = document.querySelector('[data-testid="settings-debug"]')
+    expect(page).not.toBeNull()
+    expect(page?.contains(toggle())).toBe(true)
+    expect(toggle().getAttribute('aria-checked')).toBe('true')
+    expect(toggle().getAttribute('aria-label')).toBe('Shell sandbox')
+    expect(page?.textContent).toContain('On by default.')
+    expect(page?.textContent).toContain('Settings → General')
+  })
+
+  it('turns the setting off and on through the action', async () => {
+    const acts = actions()
+    const { rerender } = withSandbox({ state: state({ enabled: true }), actions: acts }, createElement(ShellSandboxSwitch))
+    await act(async () => {
+      fireEvent.click(toggle())
+    })
+    expect(acts.setEnabled).toHaveBeenLastCalledWith(false)
+    rerender(
+      createElement(ShellSandboxContext.Provider, { value: { state: state(), actions: acts } }, createElement(ShellSandboxSwitch)),
+    )
+    expect(toggle().getAttribute('aria-checked')).toBe('false')
+    await act(async () => {
+      fireEvent.click(toggle())
+    })
+    expect(acts.setEnabled).toHaveBeenLastCalledWith(true)
+  })
+
+  it('says when the setting could not be saved', async () => {
+    const acts = actions({ setEnabled: vi.fn(() => Promise.reject(new Error('x'))) })
+    withSandbox({ state: state(), actions: acts }, createElement(ShellSandboxSwitch))
+    await act(async () => {
+      fireEvent.click(toggle())
+    })
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('The setting could not be saved.')
+  })
+
+  it('works when the backend is not available or missing, and says why it changes nothing', async () => {
+    const acts = actions()
+    withSandbox(
+      { state: state({ backend: backend({ available: false, unavailableReason: 'start-refused' }) }), actions: acts },
+      createElement(ShellSandboxSwitch),
+    )
+    expect(toggle().disabled).toBe(false)
+    expect(slot('shell-sandbox-unavailable')?.textContent).toContain(
+      'the system or a policy refuses to start sandboxed commands.',
+    )
+    await act(async () => {
+      fireEvent.click(toggle())
+    })
+    expect(acts.setEnabled).toHaveBeenCalledWith(true)
+    cleanup()
+    withSandbox({ state: state({ enabled: true, backend: null }), actions: acts }, createElement(ShellSandboxSwitch))
+    expect(toggle().disabled).toBe(false)
+    expect(slot('shell-sandbox-unavailable')?.textContent).toContain('there is no sandbox for this platform.')
+  })
+
+  it('says nothing more with an available backend', () => {
+    withSandbox({ state: state({ enabled: true }), actions: actions() }, createElement(ShellSandboxSwitch))
+    expect(slot('shell-sandbox-unavailable')).toBeNull()
+    expect(document.querySelector('[role="alert"]')).toBeNull()
+  })
+
+  it('is read-only without actions', () => {
+    withSandbox({ state: state({ enabled: true }) }, createElement(ShellSandboxSwitch))
+    expect(toggle().disabled).toBe(true)
   })
 })
 
@@ -272,26 +346,76 @@ describe('the prepared projects', () => {
 })
 
 describe('the session notice', () => {
-  const waiting = (workspace: Partial<ShellSandboxWorkspace>) =>
-    state({ enabled: true, workspaces: [{ root: 'C:\\p', state: 'preparing', waitingSessions: ['s1'], ...workspace }] })
+  const project = (workspace: Partial<ShellSandboxWorkspace>, overrides: Partial<ShellSandboxState> = {}) =>
+    state({ enabled: true, workspaces: [{ root: 'C:\\p', state: 'preparing', sessions: ['s1'], ...workspace }], ...overrides })
+  const show = (value: ShellSandboxState, sessionId = 's1') =>
+    withSandbox({ state: value }, createElement(ShellSandboxSessionNotice, { sessionId }))
 
-  it('shows progress and the lasting change while this session waits', () => {
-    withSandbox({ state: waiting({ progress: { done: 7, failed: 0 } }) }, createElement(ShellSandboxSessionNotice, { sessionId: 's1' }))
+  it('shows progress and the lasting change while this session\'s project is prepared', () => {
+    show(project({ progress: { done: 7, failed: 0 } }))
     const notice = slot('shell-sandbox-session-notice')
     expect(notice?.getAttribute('data-state')).toBe('preparing')
-    expect(notice?.textContent).toContain('7 items done')
-    expect(notice?.textContent).toContain('Stop ends the wait')
+    expect(notice?.textContent).toContain('Preparing this project for the shell sandbox: 7 items done.')
     expect(notice?.textContent).toContain('lasting change')
+    expect(slot('shell-sandbox-session-waiting')).toBeNull()
+    expect(slot('shell-sandbox-session-dismiss')).toBeNull()
   })
 
-  it('names the folder and the cause when preparation failed', () => {
-    withSandbox({ state: waiting({ state: 'failed', error: 'too-wide' }) }, createElement(ShellSandboxSessionNotice, { sessionId: 's1' }))
-    expect(slot('shell-sandbox-session-notice')?.textContent).toContain('C:\\p could not be prepared')
-    expect(slot('shell-sandbox-session-notice')?.textContent).toContain('too broad to prepare')
+  it('says that Stop ends the wait while a command of this session waits', () => {
+    show(project({ waitingSessions: ['s1'] }))
+    expect(slot('shell-sandbox-session-waiting')?.textContent).toBe(
+      'A command is waiting until the project is ready; Stop ends the wait.',
+    )
   })
 
-  it('shows nothing for a session that is not waiting', () => {
-    withSandbox({ state: waiting({}) }, createElement(ShellSandboxSessionNotice, { sessionId: 's2' }))
+  it('shows for a session that only waits, and not the waiting line to another session of the project', () => {
+    show(project({ sessions: undefined, waitingSessions: ['s1'] }))
+    expect(slot('shell-sandbox-session-waiting')).not.toBeNull()
+    cleanup()
+    show(project({ sessions: ['s1', 's2'], waitingSessions: ['s2'] }))
+    expect(slot('shell-sandbox-session-notice')).not.toBeNull()
+    expect(slot('shell-sandbox-session-waiting')).toBeNull()
+  })
+
+  it('leaves the lasting change unsaid for a backend whose preparation is instant', () => {
+    show(project({}, { backend: backend({ preparation: 'instant' }) }))
+    expect(slot('shell-sandbox-session-notice')?.textContent).not.toContain('lasting change')
+  })
+
+  it('names the folder and the cause when preparation failed, and what that means', () => {
+    show(project({ state: 'failed', error: 'too-wide' }))
+    const notice = slot('shell-sandbox-session-notice')
+    expect(notice?.textContent).toContain('C:\\p could not be prepared')
+    expect(notice?.textContent).toContain('too broad to prepare')
+    expect(notice?.textContent).toContain('Shell commands in this project run and ask as they do without the sandbox.')
+  })
+
+  it.each([['state-dir-inside-workspace'], ['record-unavailable']])('has words for the failure %s', cause => {
+    show(project({ state: 'failed', error: cause }))
+    expect(slot('shell-sandbox-session-notice')?.textContent).not.toContain(cause)
+  })
+
+  it('goes away when the failure is dismissed', async () => {
+    show(project({ state: 'failed', error: 'too-wide' }))
+    const dismiss = slot('shell-sandbox-session-dismiss') as HTMLButtonElement
+    expect(dismiss.getAttribute('aria-label')).toBe('Dismiss')
+    await act(async () => {
+      fireEvent.click(dismiss)
+    })
+    expect(slot('shell-sandbox-session-notice')).toBeNull()
+  })
+
+  it('shows nothing for another session, a prepared project, or with the setting off', () => {
+    show(project({}), 's2')
+    expect(slot('shell-sandbox-session-notice')).toBeNull()
+    cleanup()
+    show(project({ state: 'ready' }))
+    expect(slot('shell-sandbox-session-notice')).toBeNull()
+    cleanup()
+    show(project({ state: 'unprepared', revoked: true }))
+    expect(slot('shell-sandbox-session-notice')).toBeNull()
+    cleanup()
+    show(project({}, { enabled: false }))
     expect(slot('shell-sandbox-session-notice')).toBeNull()
   })
 })

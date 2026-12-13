@@ -131,13 +131,35 @@ describe('the setting', () => {
     expect(await service.refreshSetting()).toBe(false)
   })
 
-  it('turning it on with a backend that is not available is refused and writes nothing', async () => {
+  it('is written with a backend that is not available too, and prepares nothing there', async () => {
     const { service, calls } = rig({ enabled: false, backend: { ...HOST_BACKEND, available: false, unavailableReason: 'start-refused' } })
     await service.load()
-    expect(await service.setEnabled(true)).toBe('unavailable')
-    expect(calls.filter(call => call.startsWith('write'))).toEqual([])
+    service.projectOpened(ROOT)
+    await service.setEnabled(true)
+    await settle()
+    expect(calls).toEqual(['write true'])
+    expect(service.isEnabled()).toBe(true)
+    await service.setEnabled(false)
     expect(service.isEnabled()).toBe(false)
-    expect(await service.setEnabled(false)).toBe('ok')
+  })
+
+  it('keeps the value held when the write fails', async () => {
+    const service = new ShellSandboxService({
+      host: {
+        backend: async () => HOST_BACKEND as never,
+        readiness: async () => ({ prepared: true }),
+        prepare: () => new Promise<never>(() => {}),
+        revoke: () => new Promise<never>(() => {}),
+        cancelPrepare: async () => {},
+      },
+      readEnabled: async () => false,
+      writeEnabled: async () => {
+        throw new Error('disk full')
+      },
+    })
+    await service.load()
+    await expect(service.setEnabled(true)).rejects.toThrow('disk full')
+    expect(service.isEnabled()).toBe(false)
   })
 
   it('turning it on prepares the projects already open', async () => {
@@ -146,7 +168,7 @@ describe('the setting', () => {
     service.projectOpened(ROOT)
     await settle()
     expect(calls).toEqual([])
-    expect(await service.setEnabled(true)).toBe('ok')
+    await service.setEnabled(true)
     await settle()
     expect(calls).toEqual(['write true', `readiness ${ROOT}`, `prepare ${ROOT}`])
   })
@@ -310,7 +332,7 @@ describe('workspace readiness', () => {
     expect(workspace(service)?.state).toBe('ready')
   })
 
-  it('a revoked project is not prepared when opened, and the next confined call prepares it again', async () => {
+  it('a revoked project is prepared by no session and no call, until the person asks for it', async () => {
     const { service, answers, calls } = rig({ prepared: true })
     await service.load()
     service.projectOpened(ROOT)
@@ -319,12 +341,39 @@ describe('workspace readiness', () => {
     service.revoke(ROOT)
     await settle()
     expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared', revoked: true })
+    expect(service.standing(ROOT)).toBe('declined')
     service.projectOpened(ROOT)
+    await settle()
+    expect(await service.whenReady(ROOT)).toEqual({ ready: false, reason: 'declined' })
+    expect(calls.filter(call => call.startsWith('prepare'))).toEqual([])
+    answers.push(done())
+    service.prepare(ROOT)
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+    expect(service.standing(ROOT)).toBe('ready')
+    expect(await service.whenReady(ROOT)).toEqual({ ready: true })
+  })
+
+  it('a project whose preparation the person cancelled is declined until they ask for it', async () => {
+    const { service, gates, calls, answers } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    await service.cancelPrepare(ROOT)
+    gates[0]!.resolve(done({ ready: false, reason: 'cancelled' }))
+    await settle()
+    expect(service.standing(ROOT)).toBe('declined')
+    calls.length = 0
+    service.projectOpened(ROOT, 'another-session')
+    expect(await service.whenReady(ROOT)).toEqual({ ready: false, reason: 'declined' })
+    await service.setEnabled(false)
+    await service.setEnabled(true)
     await settle()
     expect(calls.filter(call => call.startsWith('prepare'))).toEqual([])
     answers.push(done())
-    expect(await service.whenReady(ROOT)).toEqual({ ready: true })
-    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+    service.prepare(ROOT)
+    await settle()
+    expect(service.standing(ROOT)).toBe('ready')
   })
 
   it('a revoke during a preparation stops it first', async () => {
@@ -536,5 +585,134 @@ describe('progress publications', () => {
     expect(states.at(-2)!.workspaces[0]).toMatchObject({ state: 'preparing', progress: { done: 2000, failed: 0 } })
     expect(states.at(-1)!.workspaces[0]).toMatchObject({ state: 'failed', error: { reason: 'host-error' } })
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('where a project stands', () => {
+  it('is unknown for a root no session was built for, also one a call waited on', async () => {
+    const { service, answers } = rig()
+    await service.load()
+    expect(service.standing(ROOT)).toBe('unknown')
+    answers.push(done())
+    await service.whenReady(ROOT)
+    expect(service.standing(ROOT)).toBe('unknown')
+  })
+
+  it('goes from preparing to ready, and to failed when the host refuses', async () => {
+    const { service, gates, answers } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    expect(service.standing(ROOT)).toBe('preparing')
+    await settle()
+    gates[0]!.resolve(done())
+    await settle()
+    expect(service.standing(ROOT)).toBe('ready')
+
+    const other = 'D:\\'
+    answers.push(done({ ready: false, reason: 'too-wide' }))
+    service.projectOpened(other)
+    await settle()
+    expect(service.standing(other)).toBe('failed')
+  })
+
+  it('is pending for a project opened while nothing prepares it', async () => {
+    const { service } = rig({ enabled: false })
+    await service.load()
+    service.projectOpened(ROOT)
+    expect(service.standing(ROOT)).toBe('pending')
+  })
+
+  it('matches a root whatever its case and trailing separator', async () => {
+    const { service } = rig({ prepared: true })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    expect(service.standing('d:\\WORK\\project\\')).toBe('ready')
+  })
+})
+
+describe('settledSoon', () => {
+  it('settles at once for a root with no operation running', async () => {
+    const { service, calls } = rig({ prepared: true })
+    await service.load()
+    await service.settledSoon(ROOT, 1000)
+    service.projectOpened(ROOT)
+    await settle()
+    await service.settledSoon(ROOT, 1000)
+    expect(calls).not.toContain('delay')
+  })
+
+  it('waits for a preparation the host refuses outright', async () => {
+    const service = new ShellSandboxService({
+      host: {
+        backend: async () => HOST_BACKEND as never,
+        readiness: async () => ({ prepared: false }),
+        prepare: async () => done({ ready: false, reason: 'too-wide' }),
+        revoke: () => new Promise<never>(() => {}),
+        cancelPrepare: async () => {},
+      },
+      readEnabled: async () => true,
+      writeEnabled: async () => {},
+    })
+    await service.load()
+    service.projectOpened(ROOT)
+    await service.settledSoon(ROOT, 200)
+    expect(service.standing(ROOT)).toBe('failed')
+  })
+
+  it('gives up after the time given while a preparation goes on', async () => {
+    const { service, calls } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    await service.settledSoon(ROOT, 1000)
+    expect(calls).toContain('delay')
+    expect(service.standing(ROOT)).toBe('preparing')
+  })
+})
+
+describe('the sessions of a project', () => {
+  it('are published with the project, each once', async () => {
+    const { service } = rig({ prepared: true })
+    await service.load()
+    service.projectOpened(ROOT, 'session-a')
+    service.projectOpened(ROOT, 'session-a')
+    service.projectOpened(ROOT, 'session-b')
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready', sessions: ['session-a', 'session-b'] })
+    expect(readShellSandboxState(service.getState())?.workspaces[0]?.sessions).toEqual(['session-a', 'session-b'])
+  })
+
+  it('lose a session when its last run-time for the project has ended', async () => {
+    const { service, states } = rig({ prepared: true })
+    await service.load()
+    service.projectOpened(ROOT, 'session-a')
+    service.projectOpened(ROOT, 'session-a')
+    service.projectOpened(ROOT, 'session-b')
+    await settle()
+    service.sessionLeft(ROOT, 'session-a')
+    expect(workspace(service)?.sessions).toEqual(['session-a', 'session-b'])
+    const before = states.length
+    service.sessionLeft(ROOT, 'session-a')
+    expect(workspace(service)?.sessions).toEqual(['session-b'])
+    expect(states.length).toBe(before + 1)
+    service.sessionLeft(ROOT, 'session-b')
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+    // A session that was never named, and a root never shown, change nothing.
+    service.sessionLeft(ROOT, 'session-c')
+    service.sessionLeft('C:\\elsewhere', 'session-a')
+    expect(states.length).toBe(before + 2)
+    expect(service.standing(ROOT)).toBe('ready')
+  })
+
+  it('publish when a second session opens a project already prepared', async () => {
+    const { service, states } = rig({ prepared: true })
+    await service.load()
+    service.projectOpened(ROOT, 'session-a')
+    await settle()
+    const before = states.length
+    service.projectOpened(ROOT, 'session-b')
+    expect(states.length).toBe(before + 1)
+    service.projectOpened(ROOT, 'session-b')
+    expect(states.length).toBe(before + 1)
   })
 })

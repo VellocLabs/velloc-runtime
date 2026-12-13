@@ -4,7 +4,7 @@
  * nested step-list call → confined session → resume → plan-mode gate → file
  * pipeline or rule gate → path-safety ask → explicit allow → the tool's
  * selfVerdict; then the `tool.permission` native hook links, then the sandbox
- * escalation of a shell call (F-44). `settlePermissionAsk` settles an ask.
+ * auto-run and escalation of a shell call (F-44). `settlePermissionAsk` settles an ask.
  * Security: a path-safety ask is never cleared by an extension's allow
  * (`assertSafetyAskStands` fails closed).
  */
@@ -16,14 +16,17 @@ import type {
   SandboxEscalation,
   ToolUseConfirmResolution,
 } from '../../runtime/RuntimeTypes'
-import type { ShellAdmission } from '../../permissions/confinementPolicy'
+import { canConfineShell, type ShellAdmission } from '../../permissions/confinementPolicy'
 import { readUnconfinedRequest } from '../../permissions/unconfinedRequest'
 import {
   currentSandboxView,
   decideShellCall,
   recalledSandboxDenial,
+  recalledDenialInsideWorkspace,
+  sandboxInEffect,
+  sessionWorkspaceRoot,
   shellOfTool,
-  type SandboxView,
+  type SandboxScope,
 } from '../../shellSandbox/shellCallConfinement'
 import { REPOSITORY_CONFIG_REASON } from '../../permissions/shellDefaultVerdict'
 import type { ToolContract } from '../toolContract'
@@ -578,14 +581,58 @@ export async function decideToolPermission(
     tool,
     rawInput,
     callContext,
-    sandboxEscalation(tool, rawInput, callContext, verdict),
+    sandboxEscalation(tool, rawInput, callContext, sandboxAutoRun(tool, callContext, verdict)),
     after !== undefined,
   )
 }
 
+/** The path-check findings an ask may name and still be one the sandbox stands in for. */
+const SANDBOX_SETTLED_CAUSES: ReadonlySet<string> = new Set(['nested-line', 'runtime-paths', 'writes-after-cd'])
+
+/**
+ * The verdict after the sandbox auto-run (F-44). In acceptEdits, with the
+ * sandbox in effect for the call, an ask made only because the runtime cannot
+ * tell what the command writes becomes an allow admitted as `sandboxAutoRun`,
+ * which runs confined or not at all. Such an ask is the shell tool's own, or
+ * the path check's with no finding but a nested line, a path known at run
+ * time or a write after a directory change. Every other verdict is returned
+ * as it came.
+ * Security: a deny, an ask rule's ask, a safety ask, an ask only the person
+ * can allow, an extension's ask, the ask for a git run after a directory
+ * change (F-13) and an ask naming a path outside the working directories all
+ * stand.
+ */
+export function sandboxAutoRun(
+  tool: ToolContract,
+  callContext: ToolCallContext,
+  verdict: ToolPermissionVerdict,
+  view: SandboxScope = currentSandboxView(),
+): ToolPermissionVerdict {
+  if (verdict.decision !== 'ask' || verdict.safety || verdict.userOnly || verdict.plugin !== undefined) return verdict
+  const shell = shellOfTool(tool.name)
+  if (!shell) return verdict
+  const { stage } = verdict.resume
+  if (stage !== 'self' && stage !== 'hook') return verdict
+  if (verdict.metadata?.reason === REPOSITORY_CONFIG_REASON) return verdict
+  if (callContext.readAppState().permissionRules.mode !== 'acceptEdits') return verdict
+  const causes = verdict.metadata?.causes ?? []
+  // An ask made past the tool's own stage is the path check's only when it names a finding.
+  if (stage === 'hook' && causes.length === 0) return verdict
+  if (!causes.every(cause => SANDBOX_SETTLED_CAUSES.has(cause.kind))) return verdict
+  const inEffect = sandboxInEffect(view, sessionWorkspaceRoot(callContext.options))
+  if (!canConfineShell({ inEffect, shell, backend: view.backend })) return verdict
+  return {
+    decision: 'allow',
+    updatedInput: verdict.requestedInput,
+    permissionResult: { behavior: 'allow', updatedInput: verdict.requestedInput },
+    admission: 'sandboxAutoRun',
+  }
+}
+
 /**
  * The verdict after a shell call's escalation arguments are read (F-44).
- * With the sandbox setting off, and for any other tool, `verdict` unchanged.
+ * Where the sandbox cannot confine the call, and for any other tool,
+ * `verdict` unchanged.
  * Malformed arguments refuse the call. A well-formed request on a call that
  * would run confined, or that the sandbox would refuse, becomes the one ask,
  * with reason `sandboxOverride`; on a call that asks anyway or runs
@@ -598,16 +645,19 @@ export function sandboxEscalation(
   rawInput: Record<string, unknown>,
   callContext: ToolCallContext,
   verdict: ToolPermissionVerdict,
-  view: Pick<SandboxView, 'enabled' | 'backend'> = currentSandboxView(),
+  view: SandboxScope = currentSandboxView(),
 ): ToolPermissionVerdict {
-  if (!view.enabled || !shellOfTool(tool.name) || verdict.decision === 'deny') return verdict
+  const shell = shellOfTool(tool.name)
+  if (!shell || verdict.decision === 'deny') return verdict
+  const workspaceRoot = sessionWorkspaceRoot(callContext.options)
+  if (!canConfineShell({ inEffect: sandboxInEffect(view, workspaceRoot), shell, backend: view.backend })) return verdict
   const ruleSet = callContext.readAppState().permissionRules
   const request = readUnconfinedRequest(rawInput, {
     enabled: true,
     // A call that asks anyway runs unconfined once approved.
     decision:
       verdict.decision === 'allow'
-        ? decideShellCall(view, tool.name, ruleSet.mode, verdict.admission ?? 'other')
+        ? decideShellCall(view, tool.name, ruleSet.mode, verdict.admission ?? 'other', workspaceRoot)
         : { kind: 'run', level: 'none' },
   })
   if (request.kind === 'invalid') return { decision: 'deny', message: request.message, reason: request.message }
@@ -625,7 +675,13 @@ export function sandboxEscalation(
       ...(suggestedRules ? { suggestedRules } : {}),
       summary,
       reason: 'sandboxOverride',
-      sandbox: { unconfinedReason: request.reason, ...(deniedLine ? { deniedLine } : {}) },
+      sandbox: {
+        unconfinedReason: request.reason,
+        ...(deniedLine ? { deniedLine } : {}),
+        ...(deniedLine && recalledDenialInsideWorkspace(callContext.options.sessionId, command)
+          ? { insideWorkspace: true as const }
+          : {}),
+      },
     },
     safety: false,
     resume: { stage: 'self', ruleSet },

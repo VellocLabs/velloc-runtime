@@ -78,15 +78,15 @@ export function shellSandboxViewState(published: PublishedState): ShellSandboxSt
       ...(workspace.progress ? { progress: workspace.progress } : {}),
       ...(workspace.error ? { error: workspace.error.reason } : {}),
       ...(workspace.revoked ? { revoked: true } : {}),
+      ...(workspace.sessions ? { sessions: workspace.sessions } : {}),
       ...(workspace.waitingSessions ? { waitingSessions: workspace.waitingSessions } : {}),
     })),
   }
 }
 
-/** The reason id of a refused request: the host has no backend, or the wire's own code. */
+/** The reason id of a refused request: the wire's own code. */
 export function shellSandboxRefusalReason(error: unknown): string {
   const code = (error as { code?: unknown } | null)?.code
-  if (code === 'conflict') return 'unavailable'
   return typeof code === 'string' && code ? code : 'host-error'
 }
 

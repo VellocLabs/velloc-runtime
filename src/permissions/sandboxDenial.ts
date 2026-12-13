@@ -20,6 +20,8 @@ export type SandboxDenial =
       line: string
       /** Note ids of the backend's hints that the same error matched. */
       notes: readonly string[]
+      /** The matched line names a path under the prepared workspace root, where the level allows writing. */
+      insideWorkspace?: true
     }
 
 export type FinishedShellRun = {
@@ -27,6 +29,8 @@ export type FinishedShellRun = {
   stderr: string
   /** The level the call ran at. */
   level: ConfinementLevel
+  /** The workspace root the call was confined to, host-native. */
+  workspaceRoot?: string
 }
 
 /**
@@ -66,7 +70,20 @@ export function classifySandboxDenial(run: FinishedShellRun, backend: Confinemen
   ]
   const line = lines[at]!
   const quoted = line.length > LINE_LIMIT ? `${line.slice(0, LINE_LIMIT)}…` : line
-  return { denied: true, level, line: quoted, notes }
+  const insideWorkspace =
+    level === 'workspace-write' && backend.preparation === 'persistent' && namesPathUnder(line, run.workspaceRoot)
+  return { denied: true, level, line: quoted, notes, ...(insideWorkspace ? { insideWorkspace: true as const } : {}) }
+}
+
+const pathText = (text: string): string => text.replace(/[\\/]+/g, '/').toLowerCase()
+
+/**
+ * Whether the matched line holds an absolute path below `root`, whichever separator and letter case it uses.
+ * Only that line is read: the lines after it name the script that failed, not what was refused.
+ */
+function namesPathUnder(line: string, root: string | undefined): boolean {
+  const base = root ? pathText(root).replace(/\/+$/, '') : ''
+  return base !== '' && pathText(line).includes(`${base}/`)
 }
 
 /**
@@ -94,6 +111,13 @@ const NOTE_TEXT: Readonly<Record<string, string>> = {
     'a child process started with inherited or ignored streams works.',
 }
 
+/** Said when the stopped path lies where the level allows writing (F-44). */
+const INSIDE_WORKSPACE_TEXT =
+  'The stopped path is inside the workspace root, where this level allows writing. A file or folder that was moved ' +
+  'into the workspace after it was prepared can keep its earlier permissions, and the sandbox then cannot write it; ' +
+  'preparing the project again does not change that. If that may be the cause, tell the user: revoking the ' +
+  "project's sandbox access and preparing it again in the shell sandbox settings repairs it."
+
 function noteText(id: string): string {
   return NOTE_TEXT[id] ?? `The sandbox reports a further limit for this error that has no description here (${id}).`
 }
@@ -108,6 +132,7 @@ export function sandboxDenialNote(denial: Extract<SandboxDenial, { denied: true 
     `Stopped: ${denial.line}`,
     LEVEL_PLACES[denial.level],
     ...denial.notes.map(noteText),
+    ...(denial.insideWorkspace ? [INSIDE_WORKSPACE_TEXT] : []),
     'Do not try another way of making the same change (a different command, tool, path or script). ' +
       'Either do the work within those locations, or, if the stopped step is needed, call this tool again ' +
       `with the same command, \`${UNCONFINED_ARG}\` set to true and \`${UNCONFINED_REASON_ARG}\` ` +

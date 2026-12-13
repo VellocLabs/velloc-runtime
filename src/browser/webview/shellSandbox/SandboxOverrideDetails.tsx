@@ -24,6 +24,11 @@ export function SandboxOverrideDetails({ details }: { details: Details }) {
           >
             {details.deniedLine}
           </code>
+          {details.insideWorkspace ? (
+            <span data-slot="sandbox-override-moved-in" className="text-muted-foreground">
+              {t('shellSandbox.ask.movedIn')}
+            </span>
+          ) : null}
         </div>
       ) : null}
       {details.detailsWithheld ? null : (

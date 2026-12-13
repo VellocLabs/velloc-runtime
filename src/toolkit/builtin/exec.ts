@@ -21,8 +21,10 @@ import {
   type ToolPermissionVerdict,
   type ToolUseConfirmMetadata,
   ruleCause,
+  sandboxAutoRun,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
+import { REPOSITORY_CONFIG_REASON } from '../../permissions/shellDefaultVerdict'
 import {
   confirmWithPermissionRequestHooks,
   permissionSuggestionsOf,
@@ -503,7 +505,7 @@ async function nestedShellVerdict(
   registeredCommand: true | undefined,
 ): Promise<ToolPermissionVerdict> {
   const resume = { ruleSet }
-  const askFor = (message: string | undefined, stage: 'rule' | 'self'): ToolPermissionVerdict => {
+  const askFor = (message: string | undefined, stage: 'rule' | 'self', repositoryConfig = false): ToolPermissionVerdict => {
     const { suggestedRule, suggestedRules, summary } = suggestAllowRule(tool.name, input)
     return {
       decision: 'ask',
@@ -514,6 +516,8 @@ async function nestedShellVerdict(
         ...(suggestedRules ? { suggestedRules } : {}),
         summary,
         ...(stage === 'rule' && rule.ruleString ? { causes: [ruleCause(rule.ruleString, rule.ruleSource)] } : {}),
+        // Security: a git run after a directory change is approved one call at a time (F-13).
+        ...(repositoryConfig ? { reason: REPOSITORY_CONFIG_REASON, allowRulesOffered: false as const } : {}),
       },
       safety: false,
       resume: { ...resume, stage },
@@ -543,13 +547,18 @@ async function nestedShellVerdict(
     }
     verdict =
       own.behavior === 'ask'
-        ? askFor(own.message, 'self')
+        ? askFor(
+            own.message,
+            'self',
+            own.verdictReason?.type === 'other' && own.verdictReason.reason === REPOSITORY_CONFIG_REASON,
+          )
         : allow(
             (own.behavior === 'allow' && (own.updatedInput as Record<string, unknown> | undefined)) || input,
             own.behavior === 'allow' && own.acceptEditsWrite === true,
           )
   }
-  return checkShellPaths(tool.name, verdict, context)
+  // The sandbox stands in for the same asks as on a direct call (F-44).
+  return sandboxAutoRun(tool, context, await checkShellPaths(tool.name, verdict, context))
 }
 
 // Security: the allowlist. Excluded on purpose: shells / interpreters, generic file

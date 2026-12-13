@@ -19,14 +19,16 @@ export type ShellSandboxWorkspace = {
   progress?: { done: number; failed: number }
   /** A stable reason id when `state` is `failed`. */
   error?: string
-  /** Revoked by the person: not prepared again when the project opens (R46). */
+  /** Revoked by the person: not prepared again until they ask (R46, R56). */
   revoked?: boolean
+  /** Sessions whose run-time was built for this root (R41). */
+  sessions?: string[]
   /** Sessions whose shell call waits for this root to be ready (R40). */
   waitingSessions?: string[]
 }
 
 export type ShellSandboxState = {
-  /** `shellSandbox.enabled` from the user settings file. */
+  /** The setting: on unless the user settings file says off. */
   enabled: boolean
   /** The host's backend description; `null` when none was reported (R6). */
   backend: BridgeConfinementBackend | null
@@ -85,6 +87,8 @@ export function gapText(t: TranslateFn, id: string): string {
 
 const FAILURE_KEYS: Record<string, MessageKey> = {
   'too-wide': 'shellSandbox.failure.tooWide',
+  'state-dir-inside-workspace': 'shellSandbox.failure.stateDirInside',
+  'record-unavailable': 'shellSandbox.failure.recordUnavailable',
   unavailable: 'shellSandbox.failure.unavailable',
   'workspace-busy': 'shellSandbox.failure.workspaceBusy',
   cancelled: 'shellSandbox.failure.cancelled',
@@ -95,6 +99,38 @@ export function failureText(t: TranslateFn, id: string | undefined): string {
   if (!id) return t('shellSandbox.failure.unknown')
   const key = FAILURE_KEYS[id]
   return key ? t(key) : t('shellSandbox.failure.other', { id })
+}
+
+/** A project's readiness in words: its progress while preparing, the cause of a failure, a revoke (R39, R42, R46). */
+export function workspaceStatusText(t: TranslateFn, workspace: ShellSandboxWorkspace): string {
+  const done = workspace.progress?.done ?? 0
+  const failed = workspace.progress?.failed ?? 0
+  switch (workspace.state) {
+    case 'preparing':
+      return failed > 0
+        ? t('shellSandbox.workspace.preparingWithFailures', { done, failed })
+        : t('shellSandbox.workspace.preparing', { done })
+    case 'ready':
+      return t('shellSandbox.workspace.ready')
+    case 'failed':
+      return t('shellSandbox.workspace.failed', { cause: failureText(t, workspace.error) })
+    default:
+      return t(workspace.revoked ? 'shellSandbox.workspace.revoked' : 'shellSandbox.workspace.unprepared')
+  }
+}
+
+/** The one action a project's row offers in its state; `retry` is a preparation after a failure. */
+export function workspaceAction(workspace: ShellSandboxWorkspace): 'cancelPrepare' | 'retry' | 'prepare' | 'revoke' {
+  switch (workspace.state) {
+    case 'preparing':
+      return 'cancelPrepare'
+    case 'failed':
+      return 'retry'
+    case 'ready':
+      return 'revoke'
+    default:
+      return 'prepare'
+  }
 }
 
 /** Shell ids the sandbox cannot confine, as the tool names the person sees. */
@@ -115,6 +151,8 @@ export type SandboxOverrideDetails = {
   unconfinedReason: string
   /** The denied line of the earlier sandbox-denied result of the same command. */
   deniedLine?: string
+  /** The denied line names a path inside the project: a moved-in file may be the cause. */
+  insideWorkspace?: true
   /** The ask reached this client without its details: neither string is known here. */
   detailsWithheld?: true
 }
@@ -132,5 +170,6 @@ export function sandboxOverrideOf(request: unknown): SandboxOverrideDetails | nu
   const details = sandbox as Record<string, unknown>
   const unconfinedReason = typeof details.unconfinedReason === 'string' ? details.unconfinedReason : ''
   const deniedLine = typeof details.deniedLine === 'string' && details.deniedLine ? details.deniedLine : undefined
-  return deniedLine === undefined ? { unconfinedReason } : { unconfinedReason, deniedLine }
+  if (deniedLine === undefined) return { unconfinedReason }
+  return { unconfinedReason, deniedLine, ...(details.insideWorkspace === true ? { insideWorkspace: true as const } : {}) }
 }

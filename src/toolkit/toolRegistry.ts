@@ -208,7 +208,7 @@ export function allBundledTools(preset: ToolSetName = 'default'): ToolContractLi
 
 export type HostManifestToolOptions = {
   runtimeConfig?: RuntimeConfig
-  /** The sandbox setting and backend as the session is built; absent = off. */
+  /** The sandbox as the session is built, while it is in effect for it; absent = not in effect. */
   shellSandbox?: ShellSandboxToolView
 }
 
@@ -222,7 +222,7 @@ export function getToolsForHostManifest(
   manifest: BrowserHostManifest,
   options: HostManifestToolOptions = {},
 ): ToolContractList {
-  // The sandbox setting (F-44) withdraws a shell tool the backend cannot confine.
+  // The sandbox in effect (F-44) withdraws a shell tool the backend cannot confine.
   const hosted = hostToolsUnderSandbox(manifest.hostedTools, options.shellSandbox)
 
   if (hosted.length > 0) {

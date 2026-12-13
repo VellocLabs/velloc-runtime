@@ -823,6 +823,8 @@ export async function createBrowserRuntime(
   // from this view until the run-time is next built.
   const shellSandbox = await shellSandboxAtBuild(
     projectRootIsSandbox(options.projectRoot) ? undefined : resolvedProjectRoot,
+    resolvedSessionId,
+    options.runtimeScopeSignal,
   )
   // Deferrable skills: the template's `deferredTools` decides which defer by default; MCP servers defer
   // by default.

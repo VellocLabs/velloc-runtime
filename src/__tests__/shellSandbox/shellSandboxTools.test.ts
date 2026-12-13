@@ -1,7 +1,8 @@
 /**
  * The setting and the model's shell tools (F-44): `shellSandbox.enabled` is
- * read from the user settings file only, and with it on a shell the backend
- * cannot confine has no tool while the others carry the escalation arguments.
+ * read from the user settings file only and is on unless that file says
+ * false, and with the sandbox in effect a shell the backend cannot confine
+ * has no tool while the others carry the escalation arguments.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserHostManifest, HostedToolDefinition } from '../../browser/bridge/protocol/manifest'
@@ -61,19 +62,20 @@ describe('the setting', () => {
 
     beforeEach(() => wipeSettingsMemos())
 
-    it('is on only when the user settings file says true', async () => {
+    it('is on unless the user settings file says false', async () => {
       const user = `${HOME}/.velloc/${NEXUS_SETTINGS_FILE_NAME}`
       expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"enabled":true}}' }))).toBe(true)
       expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"enabled":false}}' }))).toBe(false)
-      expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1}' }))).toBe(false)
-      expect(await readShellSandboxEnabled(HOME, fsOf({}))).toBe(false)
+      expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1}' }))).toBe(true)
+      expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"enabled":"no"}}' }))).toBe(true)
+      expect(await readShellSandboxEnabled(HOME, fsOf({}))).toBe(true)
     })
 
     it('reads no other file than the user settings file', async () => {
       const fs = fsOf({
-        [`/work/project/.velloc/${NEXUS_SETTINGS_FILE_NAME}`]: '{"version":1,"shellSandbox":{"enabled":true}}',
+        [`/work/project/.velloc/${NEXUS_SETTINGS_FILE_NAME}`]: '{"version":1,"shellSandbox":{"enabled":false}}',
       })
-      expect(await readShellSandboxEnabled(HOME, fs)).toBe(false)
+      expect(await readShellSandboxEnabled(HOME, fs)).toBe(true)
       const read = (fs.readFile as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(call => String(call[0]))
       expect(read.every(path => path.startsWith(`${HOME}/`))).toBe(true)
     })
@@ -81,27 +83,27 @@ describe('the setting', () => {
 })
 
 describe('hostToolsUnderSandbox', () => {
-  it('returns the same array while the setting is off or no view is given', () => {
+  it('returns the same array while the sandbox is not in effect or no view is given', () => {
     expect(hostToolsUnderSandbox(HOSTED, undefined)).toBe(HOSTED)
-    expect(hostToolsUnderSandbox(HOSTED, { enabled: false, backend: BACKEND })).toBe(HOSTED)
+    expect(hostToolsUnderSandbox(HOSTED, { inEffect: false, backend: BACKEND })).toBe(HOSTED)
   })
 
   it('withdraws the shell the backend cannot confine and leaves other tools untouched', () => {
-    const out = hostToolsUnderSandbox(HOSTED, { enabled: true, backend: BACKEND })
+    const out = hostToolsUnderSandbox(HOSTED, { inEffect: true, backend: BACKEND })
     expect(out.map(definition => definition.name)).toEqual(['PowerShell', 'Read'])
     expect(out[1]).toBe(HOSTED[2])
   })
 
   it('withdraws nothing when the backend is missing or unavailable', () => {
     const names = (backend: ConfinementBackend | undefined) =>
-      hostToolsUnderSandbox(HOSTED, { enabled: true, backend }).map(definition => definition.name)
+      hostToolsUnderSandbox(HOSTED, { inEffect: true, backend }).map(definition => definition.name)
     expect(names(undefined)).toEqual(['Bash', 'PowerShell', 'Read'])
     expect(names({ ...BACKEND, available: false })).toEqual(['Bash', 'PowerShell', 'Read'])
   })
 
   it('decides from the description, not from a shell name', () => {
     const other: ConfinementBackend = { ...BACKEND, unsupportedShells: ['powershell'] }
-    expect(hostToolsUnderSandbox(HOSTED, { enabled: true, backend: other }).map(d => d.name)).toEqual(['Bash', 'Read'])
+    expect(hostToolsUnderSandbox(HOSTED, { inEffect: true, backend: other }).map(d => d.name)).toEqual(['Bash', 'Read'])
   })
 })
 
@@ -165,14 +167,14 @@ describe('the session tool pool', () => {
   const names = (options?: Parameters<typeof getToolsForHostManifest>[1]) =>
     getToolsForHostManifest(manifest, options).map(entry => entry.name)
 
-  it('is the same with the setting off as without the option', () => {
+  it('is the same with the sandbox not in effect as without the option', () => {
     expect(names({ shellSandbox: undefined })).toEqual(names())
     expect(names()).toContain('Bash')
     expect(names()).toContain('PowerShell')
   })
 
-  it('has no Bash tool with the setting on, nor the script tool that runs through it', () => {
-    const on = names({ shellSandbox: { enabled: true, backend: BACKEND } })
+  it('has no Bash tool with the sandbox in effect, nor the script tool that runs through it', () => {
+    const on = names({ shellSandbox: { inEffect: true, backend: BACKEND } })
     expect(on).not.toContain('Bash')
     expect(on).not.toContain('SuperShell')
     expect(on).toEqual(names().filter(name => name !== 'Bash' && name !== 'SuperShell'))
@@ -180,18 +182,18 @@ describe('the session tool pool', () => {
 
   it('keeps the script tool while its shell tool is offered', () => {
     const offered = { ...BACKEND, unsupportedShells: [] }
-    expect(names({ shellSandbox: { enabled: true, backend: offered } })).toEqual(names())
-    expect(names({ shellSandbox: { enabled: true, backend: { ...BACKEND, available: false } } })).toEqual(names())
+    expect(names({ shellSandbox: { inEffect: true, backend: offered } })).toEqual(names())
+    expect(names({ shellSandbox: { inEffect: true, backend: { ...BACKEND, available: false } } })).toEqual(names())
   })
 
-  it('gives the remaining shell tool the escalation arguments only with the setting on', () => {
+  it('gives the remaining shell tool the escalation arguments only with the sandbox in effect', () => {
     const schemaOf = (options?: Parameters<typeof getToolsForHostManifest>[1]) =>
       JSON.stringify(
         (getToolsForHostManifest(manifest, options).find(entry => entry.name === 'PowerShell') as
           | { argsSchema?: unknown }
           | undefined)?.argsSchema ?? null,
       )
-    expect(schemaOf({ shellSandbox: { enabled: true, backend: BACKEND } })).toContain('unconfined_reason')
+    expect(schemaOf({ shellSandbox: { inEffect: true, backend: BACKEND } })).toContain('unconfined_reason')
     expect(schemaOf()).not.toContain('unconfined_reason')
   })
 })

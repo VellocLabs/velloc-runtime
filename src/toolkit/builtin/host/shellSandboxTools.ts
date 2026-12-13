@@ -1,8 +1,8 @@
 /**
- * The shell tools as the model sees them while the sandbox setting is on
- * (F-44): a shell the backend cannot confine has no tool, and the remaining
- * shell tools carry the two escalation arguments and a paragraph on the
- * sandbox. With the setting off the definitions are returned as they came.
+ * The shell tools as the model sees them while the sandbox is in effect for
+ * the session (F-44): a shell the backend cannot confine has no tool, and the
+ * remaining shell tools carry the two escalation arguments and a paragraph on
+ * the sandbox. Otherwise the definitions are returned as they came.
  * Everything is read off the backend description; nothing here knows a platform.
  */
 import type { HostedToolDefinition } from '../../../browser/bridge/protocol/manifest'
@@ -11,7 +11,7 @@ import { isShellToolOffered } from '../../../permissions/confinementPolicy'
 import { UNCONFINED_ARG, UNCONFINED_REASON_ARG } from '../../../permissions/unconfinedRequest'
 import { shellOfTool } from '../../../shellSandbox/shellCallConfinement'
 
-export type ShellSandboxToolView = { enabled: boolean; backend: ConfinementBackend | undefined }
+export type ShellSandboxToolView = { inEffect: boolean; backend: ConfinementBackend | undefined }
 
 /** The words for each limit a backend may list in `modelNotes`. */
 const MODEL_NOTE_TEXT: Readonly<Record<string, string>> = {
@@ -37,14 +37,14 @@ function unconfinedSentence(confines: ConfinementBackend['confines']): string {
   return open.length > 0 ? `The sandbox does not stop a command from doing the rest: it can still ${open.join(' and ')}.` : ''
 }
 
-/** The paragraph a shell tool's description gains while the setting is on. */
+/** The paragraph a shell tool's description gains while the sandbox is in effect. */
 export function sandboxDescription(backend: ConfinementBackend | undefined): string {
   const temp = backend?.tempVariables.length
     ? ` (${backend.tempVariables.join(', ')} point there)`
     : ''
   return [
     'Sandbox:',
-    '- A command that runs without the user having approved it may run inside a write sandbox. ' +
+    '- A command that runs without the user having approved it runs inside a write sandbox. ' +
       `There it can create, change and delete files only under the workspace root and in the session's private temporary directory${temp}. ` +
       'A command the user approved, or one an allow rule admits, runs outside the sandbox.',
     ...(backend ? [unconfinedSentence(backend.confines)].filter(Boolean).map(line => `- ${line}`) : []),
@@ -93,21 +93,21 @@ export function sandboxedShellTool(
 }
 
 /**
- * The host tool definitions a session is built from. Setting off: the same
- * array. Setting on: without the shell tools the available backend cannot
+ * The host tool definitions a session is built from. Sandbox not in effect:
+ * the same array. In effect: without the shell tools the backend cannot
  * confine, the other shell tools sandboxed.
  */
 export function hostToolsUnderSandbox(
   definitions: readonly HostedToolDefinition[],
   view: ShellSandboxToolView | undefined,
 ): readonly HostedToolDefinition[] {
-  if (!view?.enabled) return definitions
+  if (!view?.inEffect) return definitions
   const out: HostedToolDefinition[] = []
   for (const definition of definitions) {
     const shell = shellOfTool(definition.name)
     if (!shell) {
       out.push(definition)
-    } else if (isShellToolOffered({ enabled: true, backend: view.backend, shell })) {
+    } else if (isShellToolOffered({ inEffect: true, backend: view.backend, shell })) {
       out.push(sandboxedShellTool(definition, view.backend))
     }
   }

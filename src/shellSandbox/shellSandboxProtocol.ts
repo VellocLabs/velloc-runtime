@@ -33,6 +33,8 @@ export type WorkspaceReadiness = {
   error?: { reason: string; systemError?: number }
   /** The person revoked it: opening the project does not prepare it again. */
   revoked?: true
+  /** Sessions whose run-time was built for this root. */
+  sessions?: string[]
   /** Sessions with a shell call waiting for this root to be ready. */
   waitingSessions?: string[]
 }
@@ -131,6 +133,8 @@ function readWorkspace(value: unknown): WorkspaceReadiness | null {
     }
   }
   if (value.revoked === true) out.revoked = true
+  const sessions = stringList(value.sessions)
+  if (sessions && sessions.length > 0) out.sessions = sessions
   const waiting = stringList(value.waitingSessions)
   if (waiting && waiting.length > 0) out.waitingSessions = waiting
   return out

@@ -2,7 +2,7 @@
  * The phone shell of the remote page (F-24). It drives the desktop runtime's sessions through the
  * same session hooks and the same conversation view as the desktop shell, and draws its own
  * chrome around them: the top bar, the session drawer, the session menu and the open session's
- * sheets (usage, details, background tasks, model). It never imports the
+ * sheets (usage, details, background tasks, model), and the shell sandbox sheet. It never imports the
  * desktop shell's UI (pinned by mobile-shell-imports.test). This phone browses on its own: its open
  * session is not the desktop's.
  */
@@ -75,7 +75,9 @@ import { useSessionManager } from '../browser/webview/useSessionManager'
 import { randomUuid } from '../utils/randomUuid'
 import { snapshotNeedsAnswer } from '../utils/sessionNeedsAnswer'
 import { CompactThreadChromeContext } from '../components/assistant-ui/compactThreadChrome'
+import { ShellSandboxProvider } from '../browser/webview/shellSandbox/ShellSandboxProvider'
 import { MobileDrawer } from './MobileDrawer'
+import { MobileSandboxSheet } from './MobileSandboxSheet'
 import { namedTitle, nextLiveSessionId } from './mobileSessionGroups'
 import { MobileRenameSheet, MobileSessionMenu, type MobileMenuTarget } from './MobileSessionMenu'
 import { MobileShellSheets, type MobileSheetKind } from './MobileShellSheets'
@@ -478,6 +480,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
   const projectName = projectRoot && !isSandboxProjectRoot(projectRoot) ? folderName(projectRoot) : undefined
 
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [sandboxOpen, setSandboxOpen] = useState(false)
   const [menuTarget, setMenuTarget] = useState<MobileMenuTarget | null>(null)
   const [renameTarget, setRenameTarget] = useState<MobileMenuTarget | null>(null)
   const [sheet, setSheet] = useState<MobileSheetKind | null>(null)
@@ -532,6 +535,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     <RuntimeCapabilitiesContext.Provider value={runtimeCapabilities}>
       <RuntimeReadyContext.Provider value={isRuntimeReady(connectionState)}>
         <SessionStatusChannelContext.Provider value={sessionStatusChannel ?? null}>
+          <ShellSandboxProvider runtimeConnection={runtimeConnection}>
           <main data-testid="mobile-shell" className="flex h-full w-full flex-col bg-background text-foreground">
             <MobileTopBar
               title={title}
@@ -565,6 +569,10 @@ export function MobileShell(props: MobileShellProps): ReactNode {
               onSelectSession={selectSession}
               onSessionMenu={openRowMenu}
               onNewSession={startNewSession}
+              onShellSandbox={() => {
+                setDrawerOpen(false)
+                setSandboxOpen(true)
+              }}
               onDesktopView={() => switchToDesktopShell({ win: window, baseUri: document.baseURI })}
             />
             <MobileSessionMenu
@@ -595,7 +603,9 @@ export function MobileShell(props: MobileShellProps): ReactNode {
               projectRoot={projectName ? projectRoot : undefined}
               sessionChannel={sessionChannel}
             />
+            <MobileSandboxSheet open={sandboxOpen} onOpenChange={setSandboxOpen} />
           </main>
+          </ShellSandboxProvider>
         </SessionStatusChannelContext.Provider>
       </RuntimeReadyContext.Provider>
     </RuntimeCapabilitiesContext.Provider>

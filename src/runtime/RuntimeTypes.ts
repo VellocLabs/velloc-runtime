@@ -538,6 +538,8 @@ export type SandboxEscalation = {
   unconfinedReason: string
   /** The line the sandbox stopped in the earlier run of the same command. */
   deniedLine?: string
+  /** That line names a path under the project's prepared root. */
+  insideWorkspace?: true
 }
 
 /**

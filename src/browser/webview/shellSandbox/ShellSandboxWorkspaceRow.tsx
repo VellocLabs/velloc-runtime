@@ -6,6 +6,7 @@ import { useT } from '../i18n'
 import {
   failureText,
   reasonOf,
+  workspaceStatusText,
   type ShellSandboxActions,
   type ShellSandboxWorkspace,
 } from './shellSandboxView'
@@ -45,20 +46,7 @@ export function ShellSandboxWorkspaceRow({
     )
   }
 
-  const done = workspace.progress?.done ?? 0
-  const failed = workspace.progress?.failed ?? 0
-  const status =
-    state === 'preparing'
-      ? failed > 0
-        ? t('shellSandbox.workspace.preparingWithFailures', { done, failed })
-        : t('shellSandbox.workspace.preparing', { done })
-      : state === 'ready'
-        ? t('shellSandbox.workspace.ready')
-        : state === 'failed'
-          ? t('shellSandbox.workspace.failed', { cause: failureText(t, workspace.error) })
-          : workspace.revoked
-            ? t('shellSandbox.workspace.revoked')
-            : t('shellSandbox.workspace.unprepared')
+  const status = workspaceStatusText(t, workspace)
 
   const button = (action: RowAction, label: string, aria: string) => (
     <Button

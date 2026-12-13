@@ -39,7 +39,7 @@ const ON: ShellSandboxState = {
   workspaces: [{ root: ROOT, state: 'preparing', progress: { done: 3, failed: 0 } }],
 }
 
-function fakeService(initial: ShellSandboxState, setEnabledAnswer: 'ok' | 'unavailable' = 'ok') {
+function fakeService(initial: ShellSandboxState) {
   let state = initial
   const listeners = new Set<(s: ShellSandboxState) => void>()
   const calls: string[] = []
@@ -51,7 +51,6 @@ function fakeService(initial: ShellSandboxState, setEnabledAnswer: 'ok' | 'unava
     },
     setEnabled: async (enabled: boolean) => {
       calls.push(`setEnabled ${enabled}`)
-      return setEnabledAnswer
     },
     knows: (root: string) => root === ROOT,
     prepare: (root: string) => void calls.push(`prepare ${root}`),
@@ -167,10 +166,12 @@ describe('shellSandbox capability', () => {
     expect(fake.calls).toEqual([])
   })
 
-  it('answers conflict when the host cannot confine and the setting stays off', async () => {
-    const fake = fakeService(SHELL_SANDBOX_OFF, 'unavailable')
+  it('writes the setting where the host cannot confine too', async () => {
+    const fake = fakeService(SHELL_SANDBOX_OFF)
     const r = rig(() => fake.service)
-    await expect(r.act('setEnabled', { enabled: true })).rejects.toMatchObject({ code: 'conflict' })
+    await r.act('setEnabled', { enabled: true })
+    await r.act('setEnabled', { enabled: false })
+    expect(fake.calls).toEqual(['setEnabled true', 'setEnabled false'])
   })
 
   it('follows the holder: a service configured later is published and watched', async () => {

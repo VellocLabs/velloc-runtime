@@ -6,6 +6,8 @@
  * is made here. One prepare or revoke runs per root at a time; a host answer of
  * `workspace-busy` is retried here and never shown. A host that reports no
  * backend, or cannot be asked, counts as a backend that is not available.
+ * A root whose preparation the person cancelled, or that they revoked, is
+ * declined: nothing prepares it again but the person's own request.
  */
 import type {
   BridgeConfinementBackend,
@@ -40,12 +42,20 @@ export type ShellSandboxDeps = {
   delay?: (ms: number) => Promise<void>
 }
 
+/**
+ * Where a root stands for the sandbox. `pending`: known and not yet prepared,
+ * with a preparation still owed. `declined`: cancelled or revoked by the
+ * person. `unknown`: no session's run-time was built for it.
+ */
+export type WorkspaceStanding = 'ready' | 'preparing' | 'pending' | 'failed' | 'declined' | 'unknown'
+
 /** Why a workspace is not ready for a confined call. */
 export type WorkspaceNotReady = { ready: false; reason: string }
 export type WorkspaceWait = { ready: true } | WorkspaceNotReady
 
 const BUSY_REASON = 'workspace-busy'
 const CANCELLED_REASON = 'cancelled'
+const DECLINED_REASON = 'declined'
 const BUSY_RETRY_MS = 500
 /** A root the host keeps answering busy for this long has failed. */
 const BUSY_RETRY_LIMIT = 240
@@ -58,8 +68,14 @@ type Workspace = {
   progress?: { done: number; failed: number }
   error?: { reason: string; systemError?: number }
   revoked: boolean
+  /** The person cancelled its preparation. */
+  cancelled: boolean
+  /** A session's run-time was built for this root. */
+  opened: boolean
   /** The prepare or revoke now running on this root. */
   running: Promise<void> | null
+  /** The sessions with a run-time built for this root, each with how many it has. */
+  sessions: Map<string, number>
   /** One entry per shell call waiting for this root, by session. */
   waiting: string[]
 }
@@ -208,35 +224,70 @@ export class ShellSandboxService {
     return this.enabled
   }
 
-  /**
-   * Writes the setting. Turning it on with a backend that is not available
-   * is refused with `unavailable`.
-   */
-  async setEnabled(enabled: boolean): Promise<'ok' | 'unavailable'> {
-    if (enabled && !this.backend?.available) return 'unavailable'
+  /** Writes the setting. With a backend that is not available it changes nothing else. */
+  async setEnabled(enabled: boolean): Promise<void> {
     await this.deps.writeEnabled(enabled)
     this.enabled = enabled
     this.publish()
     if (enabled) this.prepareOpenWorkspaces()
-    return 'ok'
   }
 
   /**
-   * A project was opened or added. With the setting on its preparation
-   * starts in the background, unless the person revoked it.
+   * A session's run-time was built for the project at `root`. With the
+   * setting on its preparation starts in the background, unless the person
+   * declined it. `sessionId` names the session in the published state.
    */
-  projectOpened(root: string): void {
+  projectOpened(root: string, sessionId?: string): void {
     if (!root) return
     const workspace = this.track(root)
-    if (!this.enabled || !this.backend?.available) return
-    if (workspace.revoked || workspace.running || workspace.state === 'ready' || workspace.state === 'failed') return
-    this.start(workspace, 'prepare', true)
+    const news = !workspace.opened || (sessionId !== undefined && !workspace.sessions.has(sessionId))
+    workspace.opened = true
+    if (sessionId) workspace.sessions.set(sessionId, (workspace.sessions.get(sessionId) ?? 0) + 1)
+    if (this.owesPreparation(workspace)) this.start(workspace, 'prepare', true)
+    else if (news) this.publish()
+  }
+
+  /** A run-time built for `root` in `sessionId` has ended. The session stays named for the root while another of its run-times holds it. */
+  sessionLeft(root: string, sessionId: string): void {
+    const workspace = this.workspaces.get(rootKey(root))
+    const held = workspace?.sessions.get(sessionId)
+    if (!workspace || held === undefined) return
+    if (held > 1) {
+      workspace.sessions.set(sessionId, held - 1)
+      return
+    }
+    workspace.sessions.delete(sessionId)
+    this.publish()
+  }
+
+  /**
+   * Settles when no operation runs on `root`, or after `ms`: long enough for
+   * a preparation that is refused outright to have said so.
+   */
+  async settledSoon(root: string, ms: number): Promise<void> {
+    const running = this.workspaces.get(rootKey(root))?.running
+    if (running) await Promise.race([running, (this.deps.delay ?? wait)(ms)])
+  }
+
+  /** Where `root` stands; `unknown` for a root no session was built for. */
+  standing(root: string): WorkspaceStanding {
+    const workspace = this.workspaces.get(rootKey(root))
+    if (!workspace?.opened) return 'unknown'
+    if (workspace.revoked || workspace.cancelled) return 'declined'
+    if (workspace.state === 'unprepared') return 'pending'
+    return workspace.state
+  }
+
+  private owesPreparation(workspace: Workspace): boolean {
+    if (!this.enabled || !this.backend?.available) return false
+    if (workspace.revoked || workspace.cancelled || workspace.running) return false
+    return workspace.state !== 'ready' && workspace.state !== 'failed'
   }
 
   /**
    * Resolves when `root` is ready for a confined call, preparing it if it is
-   * not. A failed preparation is not tried again here. `signal` ends the
-   * wait, not the preparation. `sessionId` names the waiting session in the
+   * not. A failed preparation is not tried again here, and a declined root
+   * is not prepared. `signal` ends the wait, not the preparation. `sessionId` names the waiting session in the
    * published state for as long as the wait lasts.
    */
   async whenReady(root: string, signal?: AbortSignal, sessionId?: string): Promise<WorkspaceWait> {
@@ -246,6 +297,7 @@ export class ShellSandboxService {
     if (workspace.state === 'ready' && !workspace.running) return { ready: true }
     if (!workspace.running) {
       if (workspace.state === 'failed') return notReady(workspace)
+      if (workspace.revoked || workspace.cancelled) return { ready: false, reason: DECLINED_REASON }
       this.start(workspace, 'prepare', true)
     }
     if (sessionId) {
@@ -278,6 +330,7 @@ export class ShellSandboxService {
     const workspace = this.track(root)
     if (workspace.running) return
     workspace.revoked = false
+    workspace.cancelled = false
     this.start(workspace, 'prepare', false)
   }
 
@@ -313,6 +366,7 @@ export class ShellSandboxService {
         ...(workspace.progress ? { progress: { ...workspace.progress } } : {}),
         ...(workspace.error ? { error: { ...workspace.error } } : {}),
         ...(workspace.revoked ? { revoked: true as const } : {}),
+        ...(workspace.sessions.size > 0 ? { sessions: [...workspace.sessions.keys()] } : {}),
         ...(workspace.waiting.length > 0 ? { waitingSessions: [...new Set(workspace.waiting)] } : {}),
       })),
     }
@@ -330,14 +384,25 @@ export class ShellSandboxService {
     const key = rootKey(root)
     let workspace = this.workspaces.get(key)
     if (!workspace) {
-      workspace = { root, state: 'unprepared', revoked: false, running: null, waiting: [] }
+      workspace = {
+        root,
+        state: 'unprepared',
+        revoked: false,
+        cancelled: false,
+        opened: false,
+        running: null,
+        sessions: new Map(),
+        waiting: [],
+      }
       this.workspaces.set(key, workspace)
     }
     return workspace
   }
 
   private prepareOpenWorkspaces(): void {
-    for (const workspace of [...this.workspaces.values()]) this.projectOpened(workspace.root)
+    for (const workspace of [...this.workspaces.values()]) {
+      if (workspace.opened && this.owesPreparation(workspace)) this.start(workspace, 'prepare', true)
+    }
   }
 
   private start(workspace: Workspace, operation: 'prepare' | 'revoke', probeFirst: boolean): void {
@@ -362,6 +427,7 @@ export class ShellSandboxService {
       ) {
         workspace.state = 'ready'
         workspace.revoked = false
+        workspace.cancelled = false
         return
       }
       const onProgress = (progress: BridgeWorkspaceProgress): void => {
@@ -388,8 +454,10 @@ export class ShellSandboxService {
       if (result.ready) {
         workspace.state = 'ready'
         workspace.revoked = false
+        workspace.cancelled = false
       } else if (result.reason === CANCELLED_REASON) {
         workspace.state = 'unprepared'
+        workspace.cancelled = true
       } else {
         workspace.state = 'failed'
         workspace.error = failure(result)

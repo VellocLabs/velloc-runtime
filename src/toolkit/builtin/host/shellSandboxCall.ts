@@ -125,9 +125,13 @@ export function withConfinementResult(
     const streams = readShellStreams(raw)
     if (streams) run = { exitCode: streams.exitCode, errorOutput: streams.stderr }
   }
-  const finished = finishShellCall({ kind: plan.kind, facts: plan.facts }, view.backend, run)
+  const finished = finishShellCall(
+    { kind: plan.kind, facts: plan.facts, ...(plan.kind === 'confined' ? { policy: plan.policy } : {}) },
+    view.backend,
+    run,
+  )
   if (finished.deniedLine && typeof record.command === 'string') {
-    rememberSandboxDenial(record.sessionId, record.command, finished.deniedLine)
+    rememberSandboxDenial(record.sessionId, record.command, finished.deniedLine, finished.insideWorkspace === true)
   }
   if (typeof data === 'string') return finished.note ? `${data}\n\n${finished.note}` : data
   if (!isRecord(data)) return data

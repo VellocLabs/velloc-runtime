@@ -409,7 +409,8 @@ function buildHostTool(
         effectiveInput = foreground
       }
       // The sandbox (F-44): with the setting off `sandbox` is null and nothing
-      // below changes. The escalation arguments are the gate's to read and
+      // below changes; with it on, a call it is not in effect for gets a plan
+      // that changes nothing either. The escalation arguments are the gate's to read and
       // never reach the host.
       const sandboxNow = isShellTool ? currentSandboxView() : null
       const sandbox = sandboxNow?.enabled ? sandboxNow : null

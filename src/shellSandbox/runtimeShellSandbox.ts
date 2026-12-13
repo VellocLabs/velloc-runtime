@@ -24,10 +24,13 @@ export type RuntimeShellSandboxDeps = {
   fs: () => RuntimeFs
 }
 
-/** The setting: `shellSandbox.enabled` of the user settings file, and of no other layer. */
+/**
+ * The setting: `shellSandbox.enabled` of the user settings file, and of no
+ * other layer. On unless that file says `false`.
+ */
 export async function readShellSandboxEnabled(homeDir: string, fs: RuntimeFs): Promise<boolean> {
   const { settings } = await readLayerFresh('userSettings', { homeDir }, fs)
-  return settings.shellSandbox?.enabled === true
+  return settings.shellSandbox?.enabled !== false
 }
 
 /** The `confinement` capability over the runtime's own host port. */

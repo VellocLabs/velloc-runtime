@@ -11,6 +11,7 @@ import {
   type ConfinementLevel,
 } from '../permissions/confinementBackend'
 import {
+  canConfineShell,
   decideConfinement,
   isShellToolOffered,
   type ConfinementQuery,
@@ -45,7 +46,7 @@ const ADMISSIONS: ShellAdmission[] = ['personApproved', 'allowRule', 'acceptEdit
 const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions', 'dontAsk', 'auto', undefined]
 
 const query = (over: Partial<ConfinementQuery>): ConfinementQuery => ({
-  enabled: true,
+  inEffect: true,
   mode: 'acceptEdits',
   admission: 'acceptEditsWrite',
   shell: 'powershell',
@@ -92,31 +93,44 @@ describe.each(BACKENDS)('decideConfinement with $id', backend => {
     }
   })
 
-  it('confines nothing with the setting off', () => {
+  it('confines nothing while the sandbox is not in effect', () => {
     for (const admission of ADMISSIONS) {
       for (const s of SHELLS) {
-        expect(decideConfinement(query({ backend, shell: s, admission, enabled: false }))).toEqual(runAt('none'))
+        expect(decideConfinement(query({ backend, shell: s, admission, inEffect: false }))).toEqual(runAt('none'))
       }
     }
   })
 
-  it('refuses a confined call when the backend is not available or absent', () => {
-    expect(decideConfinement(query({ backend: { ...backend, available: false }, shell }))).toEqual({
-      kind: 'refuse',
-      reason: 'backend-unavailable',
-    })
-    expect(decideConfinement(query({ backend: undefined, shell }))).toEqual({
-      kind: 'refuse',
-      reason: 'backend-unavailable',
-    })
-    expect(decideConfinement(query({ backend: undefined, shell, admission: 'readOnly' }))).toEqual(runAt('none'))
+  it('runs what acceptEdits runs on its own unconfined when the backend is not available or absent', () => {
+    for (const admission of ADMISSIONS) {
+      expect(decideConfinement(query({ backend: { ...backend, available: false }, shell, admission }))).toEqual(
+        runAt('none'),
+      )
+      expect(decideConfinement(query({ backend: undefined, shell, admission }))).toEqual(runAt('none'))
+    }
   })
 
-  it('refuses a confined call at a level the backend lacks', () => {
-    expect(decideConfinement(query({ backend: { ...backend, levels: ['read-only'] }, shell }))).toEqual({
-      kind: 'refuse',
-      reason: 'level-unsupported',
-    })
+  it('runs it unconfined at a level the backend lacks', () => {
+    expect(decideConfinement(query({ backend: { ...backend, levels: ['read-only'] }, shell }))).toEqual(runAt('none'))
+  })
+
+  it('confines a call the auto-run admitted, in every mode', () => {
+    for (const mode of MODES) {
+      expect(decideConfinement(query({ backend, shell, mode, admission: 'sandboxAutoRun' }))).toEqual(
+        runAt('workspace-write'),
+      )
+    }
+  })
+
+  it('refuses, never runs unconfined, a call the auto-run admitted that cannot be confined', () => {
+    const refuse = (reason: string) => ({ kind: 'refuse', reason })
+    const auto = (over: Partial<ConfinementQuery>) =>
+      decideConfinement(query({ backend, shell, admission: 'sandboxAutoRun', ...over }))
+    expect(auto({ inEffect: false })).toEqual(refuse('not-in-effect'))
+    expect(auto({ backend: undefined })).toEqual(refuse('backend-unavailable'))
+    expect(auto({ backend: { ...backend, available: false } })).toEqual(refuse('backend-unavailable'))
+    expect(auto({ backend: { ...backend, levels: ['read-only'] } })).toEqual(refuse('level-unsupported'))
+    expect(auto({ backend: { ...backend, unsupportedShells: [shell] } })).toEqual(refuse('shell-not-confined'))
   })
 
   it('never returns the reserved read-only level', () => {
@@ -125,6 +139,9 @@ describe.each(BACKENDS)('decideConfinement with $id', backend => {
         for (const s of SHELLS) {
           const decision = decideConfinement(query({ backend, shell: s, admission, mode }))
           expect(decision).not.toEqual(runAt('read-only'))
+          expect(decideConfinement(query({ backend, shell: s, admission: 'sandboxAutoRun', mode }))).not.toEqual(
+            runAt('read-only'),
+          )
         }
       }
     }
@@ -132,17 +149,19 @@ describe.each(BACKENDS)('decideConfinement with $id', backend => {
 })
 
 describe('decideConfinement and a shell the backend does not confine', () => {
-  it('refuses, never runs unconfined, when such a call would be confined', () => {
+  it('runs what acceptEdits runs on its own through such a shell unconfined, as with the setting off', () => {
     expect(WINDOWS_NATIVE_BACKEND.unsupportedShells).toContain('bash')
-    expect(decideConfinement(query({ backend: WINDOWS_NATIVE_BACKEND, shell: 'bash' }))).toEqual({
-      kind: 'refuse',
-      reason: 'shell-not-confined',
-    })
+    expect(decideConfinement(query({ backend: WINDOWS_NATIVE_BACKEND, shell: 'bash' }))).toEqual(runAt('none'))
     const powershellOnly = { ...READ_ONLY_FS_BACKEND, unsupportedShells: ['bash'] as ShellKind[] }
-    expect(decideConfinement(query({ backend: powershellOnly, shell: 'bash' }))).toEqual({
-      kind: 'refuse',
-      reason: 'shell-not-confined',
-    })
+    expect(decideConfinement(query({ backend: powershellOnly, shell: 'bash' }))).toEqual(runAt('none'))
+    expect(decideConfinement(query({ backend: powershellOnly, shell: 'powershell' }))).toEqual(runAt('workspace-write'))
+  })
+
+  it('says whether a call through a shell can be confined', () => {
+    expect(canConfineShell({ inEffect: true, backend: WINDOWS_NATIVE_BACKEND, shell: 'powershell' })).toBe(true)
+    expect(canConfineShell({ inEffect: true, backend: WINDOWS_NATIVE_BACKEND, shell: 'bash' })).toBe(false)
+    expect(canConfineShell({ inEffect: false, backend: WINDOWS_NATIVE_BACKEND, shell: 'powershell' })).toBe(false)
+    expect(canConfineShell({ inEffect: true, backend: undefined, shell: 'powershell' })).toBe(false)
   })
 
   it('leaves its calls that would not be confined unconfined', () => {
@@ -153,25 +172,25 @@ describe('decideConfinement and a shell the backend does not confine', () => {
 })
 
 describe('isShellToolOffered', () => {
-  it('offers every shell tool with the setting off', () => {
+  it('offers every shell tool while the sandbox is not in effect', () => {
     for (const backend of [...BACKENDS, undefined]) {
-      for (const shell of SHELLS) expect(isShellToolOffered({ enabled: false, backend, shell })).toBe(true)
+      for (const shell of SHELLS) expect(isShellToolOffered({ inEffect: false, backend, shell })).toBe(true)
     }
   })
 
-  it('withdraws a shell the backend does not confine while the setting is on', () => {
-    expect(isShellToolOffered({ enabled: true, backend: WINDOWS_NATIVE_BACKEND, shell: 'bash' })).toBe(false)
-    expect(isShellToolOffered({ enabled: true, backend: WINDOWS_NATIVE_BACKEND, shell: 'powershell' })).toBe(true)
+  it('withdraws a shell the backend does not confine while the sandbox is in effect', () => {
+    expect(isShellToolOffered({ inEffect: true, backend: WINDOWS_NATIVE_BACKEND, shell: 'bash' })).toBe(false)
+    expect(isShellToolOffered({ inEffect: true, backend: WINDOWS_NATIVE_BACKEND, shell: 'powershell' })).toBe(true)
     for (const shell of SHELLS) {
-      expect(isShellToolOffered({ enabled: true, backend: READ_ONLY_FS_BACKEND, shell })).toBe(true)
+      expect(isShellToolOffered({ inEffect: true, backend: READ_ONLY_FS_BACKEND, shell })).toBe(true)
     }
   })
 
   it('withdraws nothing when the backend is missing or not available', () => {
     for (const shell of SHELLS) {
-      expect(isShellToolOffered({ enabled: true, backend: undefined, shell })).toBe(true)
+      expect(isShellToolOffered({ inEffect: true, backend: undefined, shell })).toBe(true)
       expect(
-        isShellToolOffered({ enabled: true, backend: { ...WINDOWS_NATIVE_BACKEND, available: false }, shell }),
+        isShellToolOffered({ inEffect: true, backend: { ...WINDOWS_NATIVE_BACKEND, available: false }, shell }),
       ).toBe(true)
     }
   })
@@ -325,6 +344,55 @@ describe('classifySandboxDenial hints', () => {
 })
 
 type Denied = Extract<SandboxDenial, { denied: true }>
+
+describe('a denial that names a path under the workspace root', () => {
+  const ROOT = 'C:\\work\\proj'
+  const denied = (stderr: string, workspaceRoot: string | undefined = ROOT, backend = WINDOWS_NATIVE_BACKEND) =>
+    classifySandboxDenial({ exitCode: 1, stderr, level: 'workspace-write', workspaceRoot }, backend)
+
+  it('is marked, whichever separator and letter case the error uses', () => {
+    expect(denied('Set-Content : Access to the path C:\\work\\proj\\src\\a.txt is denied.')).toMatchObject({
+      denied: true,
+      insideWorkspace: true,
+    })
+    expect(denied("Access to the path 'c:/WORK/proj/a.txt' is denied.")).toMatchObject({ insideWorkspace: true })
+  })
+
+  it('is not marked for a path elsewhere, a sibling folder, the root itself or an unknown root', () => {
+    for (const stderr of [
+      'Access to the path C:\\other\\a.txt is denied.',
+      'Access to the path C:\\work\\proj-two\\a.txt is denied.',
+      'Access to the path C:\\work\\proj is denied.',
+    ]) {
+      expect(denied(stderr)).toMatchObject({ denied: true })
+      expect(denied(stderr)).not.toHaveProperty('insideWorkspace')
+    }
+    expect(denied('Access to the path C:\\work\\proj\\a.txt is denied.', '')).not.toHaveProperty('insideWorkspace')
+  })
+
+  it('is not marked by the path of the failing script in the lines after the matched one', () => {
+    const stderr = ["Set-Content : Access to the path 'C:\\other\\a.txt' is denied.", 'At C:\\work\\proj\\build.ps1:3 char:1'].join('\n')
+    expect(denied(stderr)).not.toHaveProperty('insideWorkspace')
+  })
+
+  it('is not marked on a backend that prepares nothing lasting', () => {
+    const instant = { ...WINDOWS_NATIVE_BACKEND, preparation: 'instant' as const }
+    expect(denied('Access to the path C:\\work\\proj\\a.txt is denied.', ROOT, instant)).not.toHaveProperty(
+      'insideWorkspace',
+    )
+  })
+
+  it('adds to the note that a moved-in file may be the cause and that revoking and preparing again repairs it', () => {
+    const found = denied('Access to the path C:\\work\\proj\\a.txt is denied.')
+    if (!found.denied) throw new Error('expected a denial')
+    const note = sandboxDenialNote(found)
+    expect(note).toContain('moved into the workspace after it was prepared')
+    expect(note).toContain('revoking the project')
+    expect(note).toContain('tell the user')
+    const { insideWorkspace: _marked, ...elsewhere } = found
+    expect(sandboxDenialNote(elsewhere)).not.toContain('moved into the workspace')
+  })
+})
 
 describe('sandboxDenialNote', () => {
   const plain: Denied = { denied: true, level: 'workspace-write', line: 'Read-only file system', notes: [] }

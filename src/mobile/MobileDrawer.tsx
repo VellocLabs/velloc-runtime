@@ -2,14 +2,16 @@
  * The phone shell's session drawer (F-24): a full-height modal panel from the left edge,
  * min(85vw, 320px) wide, over a dimmed backdrop. It closes on a backdrop tap, Escape, choosing a
  * session, or a leftward swipe on the panel; scrolling the list does not close it. Holds a title
- * filter, the session list, New session, and the switch to the desktop shell.
+ * filter, the session list, New session, the shell sandbox sheet's entry where the runtime reports
+ * a sandbox (F-44), and the switch to the desktop shell.
  */
 import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { Dialog as DialogPrimitive } from 'radix-ui'
-import { MonitorIcon, PlusIcon } from 'lucide-react'
+import { MonitorIcon, PlusIcon, ShieldIcon } from 'lucide-react'
 
 import type { ShellSwitchOutcome } from '../browser/boot/mobileEntry'
 import { useT } from '../browser/webview/i18n'
+import { useShellSandbox } from '../browser/webview/shellSandbox/shellSandboxView'
 import { buildMobileSessionGroups, type MobileListSession } from './mobileSessionGroups'
 import { MobileSessionList } from './MobileSessionList'
 import { useClickSwallow } from './useClickSwallow'
@@ -27,6 +29,8 @@ export type MobileDrawerProps = {
   onSelectSession: (sessionId: string) => void
   onSessionMenu: (sessionId: string) => void
   onNewSession: () => void
+  /** Opens the shell sandbox sheet; the entry shows only while the runtime reports a sandbox. */
+  onShellSandbox?: () => void
   /** The switch to the desktop shell; `storage-blocked` is reported under the button. */
   onDesktopView: () => ShellSwitchOutcome
 }
@@ -34,6 +38,7 @@ export type MobileDrawerProps = {
 export function MobileDrawer(props: MobileDrawerProps) {
   const { open, onOpenChange, sessions, running, needsAnswer } = props
   const t = useT()
+  const sandbox = useShellSandbox()
   const [query, setQuery] = useState('')
   const [desktopViewBlocked, setDesktopViewBlocked] = useState(false)
   // The filter and the switch's message belong to one opening: a closed drawer starts from the whole list.
@@ -133,6 +138,17 @@ export function MobileDrawer(props: MobileDrawerProps) {
               <PlusIcon aria-hidden className="size-5 shrink-0" />
               {t('mobile.drawer.newSession')}
             </button>
+            {sandbox && props.onShellSandbox ? (
+              <button
+                type="button"
+                data-testid="mobile-drawer-shell-sandbox"
+                onClick={props.onShellSandbox}
+                className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-muted-foreground text-sm active:bg-accent"
+              >
+                <ShieldIcon aria-hidden className="size-5 shrink-0" />
+                {t('shellSandbox.settings.title')}
+              </button>
+            ) : null}
             <button
               type="button"
               data-testid="mobile-drawer-desktop-view"

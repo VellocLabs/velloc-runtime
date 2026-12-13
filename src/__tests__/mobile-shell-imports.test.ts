@@ -26,6 +26,7 @@ const ALLOWED_WEBVIEW_TSX = new Set([
   'src/browser/webview/shellSessionThread.tsx',
   'src/browser/webview/i18n/index.tsx',
   'src/browser/webview/RuntimeConnectionBanner.tsx',
+  'src/browser/webview/shellSandbox/ShellSandboxProvider.tsx',
 ])
 
 function sourceFiles(dir: string): string[] {
