@@ -1,0 +1,111 @@
+/**
+ * Contract: tells whether a finished confined shell call was stopped by the
+ * sandbox, and writes the note added to its result (F-44). A denial is a
+ * non-zero exit code together with an error-output line that holds one of
+ * the backend's denial signatures, from a call that ran confined. A zero
+ * exit, a missing exit code and a call at level none are never denials. The
+ * match is by text, so it can be wrong either way; the only consequence is
+ * the note. Nothing here knows a platform: every signature and hint comes
+ * from the backend description. Pure.
+ */
+import type { ConfinementBackend, ConfinementLevel, EnforcedLevel } from './confinementBackend'
+import { UNCONFINED_ARG, UNCONFINED_REASON_ARG } from './unconfinedRequest'
+
+export type SandboxDenial =
+  | { denied: false }
+  | {
+      denied: true
+      level: EnforcedLevel
+      /** The first error-output line holding a signature. */
+      line: string
+      /** Note ids of the backend's hints that the same error matched. */
+      notes: readonly string[]
+    }
+
+export type FinishedShellRun = {
+  exitCode: number | null | undefined
+  stderr: string
+  /** The level the call ran at. */
+  level: ConfinementLevel
+}
+
+/** A literal signature, `…` standing for any run of characters on one line. */
+function signaturePattern(signature: string): RegExp {
+  const escaped = signature.split('…').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  return new RegExp(escaped.join('.*'), 'i')
+}
+
+const TERMINAL_CONTROLS = new RegExp('\\u001b\\[[0-9;?]*[ -/]*[@-~]', 'g')
+const LINE_LIMIT = 300
+
+export function classifySandboxDenial(run: FinishedShellRun, backend: ConfinementBackend): SandboxDenial {
+  const { level } = run
+  if (level === 'none') return { denied: false }
+  if (typeof run.exitCode !== 'number' || run.exitCode === 0) return { denied: false }
+
+  const signatures = backend.denialSignatures.map(signaturePattern)
+  const lines = run.stderr
+    .replace(TERMINAL_CONTROLS, '')
+    .split(/\r?\n/)
+    .map(line => line.trim())
+  const at = lines.findIndex(line => signatures.some(signature => signature.test(line)))
+  if (at < 0) return { denied: false }
+
+  const block = errorBlock(lines, at, signatures)
+  const notes = [
+    ...new Set(
+      backend.denialHints
+        .filter(hint => block.some(line => signaturePattern(hint.signature).test(line)))
+        .map(hint => hint.note),
+    ),
+  ]
+  const line = lines[at]!
+  const quoted = line.length > LINE_LIMIT ? `${line.slice(0, LINE_LIMIT)}…` : line
+  return { denied: true, level, line: quoted, notes }
+}
+
+/**
+ * The matched line and the lines of the same error after it: up to the next
+ * line holding a signature that is not a continuation (`+ …`, `at …`) of it.
+ */
+function errorBlock(lines: readonly string[], at: number, signatures: readonly RegExp[]): readonly string[] {
+  let end = at + 1
+  while (end < lines.length && (CONTINUATION.test(lines[end]!) || !signatures.some(s => s.test(lines[end]!)))) end++
+  return lines.slice(at, end)
+}
+
+const CONTINUATION = /^(?:\+|at\s)/i
+
+const LEVEL_PLACES: Record<EnforcedLevel, string> = {
+  'read-only': 'At this level the command may not create, change or delete any file.',
+  'workspace-write':
+    "At this level the command may create, change and delete files only under the workspace root and in the session's private temporary directory.",
+}
+
+/** The words for each note id a denial hint may carry. */
+const NOTE_TEXT: Readonly<Record<string, string>> = {
+  'piped-child-processes-fail':
+    'Inside the sandbox a program cannot start a child process whose standard streams are piped to it; ' +
+    'a child process started with inherited or ignored streams works.',
+}
+
+function noteText(id: string): string {
+  return NOTE_TEXT[id] ?? `The sandbox reports a further limit for this error that has no description here (${id}).`
+}
+
+/**
+ * The note appended to the tool result of a denied call, after the command's
+ * own output. Model-facing.
+ */
+export function sandboxDenialNote(denial: Extract<SandboxDenial, { denied: true }>): string {
+  return [
+    `[sandbox] This command ran inside the sandbox at the ${denial.level} level, and the sandbox stopped an operation it attempted.`,
+    `Stopped: ${denial.line}`,
+    LEVEL_PLACES[denial.level],
+    ...denial.notes.map(noteText),
+    'Do not try another way of making the same change (a different command, tool, path or script). ' +
+      'Either do the work within those locations, or, if the stopped step is needed, call this tool again ' +
+      `with the same command, \`${UNCONFINED_ARG}\` set to true and \`${UNCONFINED_REASON_ARG}\` ` +
+      'set to one sentence saying why. That asks the user; the command runs outside the sandbox only if they approve.',
+  ].join('\n')
+}
