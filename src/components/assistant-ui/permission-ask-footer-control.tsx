@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react'
 import { ShieldAlertIcon } from 'lucide-react'
 import { useT } from '@/browser/webview/i18n'
 import { useUnsavedEditsGate } from '@/glic/unsavedEditsGate'
@@ -10,36 +10,76 @@ import { ModNoticeLine } from './mod-ui'
 import { shellRulesLabel } from '@/permissions/shellRuleSuggestions'
 import { shellDontAskOffer, type ShellDontAskOffer } from '@/permissions/shellAskOffer'
 
+type NoteSide = 'allow' | 'deny'
+const NOTE_SIDES: readonly NoteSide[] = ['allow', 'deny']
+
+/** True while an input method is still composing the key's text. */
+const composing = (e: KeyboardEvent) => e.nativeEvent.isComposing || e.keyCode === 229
+const plainKey = (e: KeyboardEvent) => !e.altKey && !e.ctrlKey && !e.metaKey
+
 /**
  * Permission ask control in the composer footer, for THIS session's pending permission
  * only. The `data-slot` names (`permission-banner`, `permission-*` buttons) stay stable
  * because the e2e specs key on them.
  */
 export function PermissionAskFooterControl() {
+  const { pending } = usePermissionAsk()
+  const heldAction = useRef<string | null>(null)
+  if (!pending) return null
+  // Keyed by the ask: a note, an edited rule or a busy state never carries
+  // over to the next one.
+  return <PendingAsk key={pending.toolCallId} heldAction={heldAction} />
+}
+
+/**
+ * One ask. `heldAction` names the action button that had the focus when the
+ * previous ask went away; the same action takes it here unless the focus has
+ * moved somewhere else since.
+ */
+function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null> }) {
   const t = useT()
   const { pending, resolve, canAllowFolder, canAllowReadFolder, canAlwaysAllow = true, canAcceptEdits } = usePermissionAsk()
   const [busy, setBusy] = useState(false)
   // Tab-to-amend feedback (spec 5-10-3): free-text the user types to steer
   // the model alongside their allow/deny decision. Empty = no feedback.
   const [feedback, setFeedback] = useState('')
-  // A shell ask expands an allow or deny note only on Tab, and keeps a note
-  // per action; blurring an empty one collapses it (F-13).
+  // A shell ask opens an allow or deny note on Tab and keeps a note per
+  // action; a note stays open while it has text or the focus (F-13).
   const [notes, setNotes] = useState({ allow: '', deny: '' })
-  const [amend, setAmend] = useState<'allow' | 'deny' | null>(null)
-  // The prefix the user edited for "allow and don't ask again", per ask.
-  const [editedRule, setEditedRule] = useState<{ id: string; text: string } | null>(null)
-  const askId = pending?.toolCallId
+  const [amend, setAmend] = useState<NoteSide | null>(null)
+  // The prefix the user edited for "allow and don't ask again".
+  const [editedRule, setEditedRule] = useState<string | null>(null)
+  const noteInputs = useRef<Record<NoteSide, HTMLInputElement | null>>({ allow: null, deny: null })
+  const noteButtons = useRef<Record<NoteSide, HTMLButtonElement | null>>({ allow: null, deny: null })
+  const banner = useRef<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    const root = banner.current
+    const held = heldAction.current
+    heldAction.current = null
+    const active = document.activeElement
+    if (root && held && (!active || active === document.body)) {
+      for (const button of root.querySelectorAll('button')) {
+        if (button.getAttribute('data-slot') === held) {
+          button.focus()
+          break
+        }
+      }
+    }
+    return () => {
+      const focused = document.activeElement
+      heldAction.current =
+        root && focused instanceof HTMLButtonElement && root.contains(focused)
+          ? focused.getAttribute('data-slot')
+          : null
+    }
+  }, [heldAction])
   useUnsavedEditsGate(
     Boolean(pending) &&
-      (feedback.trim() !== '' || notes.allow.trim() !== '' || notes.deny.trim() !== ''),
+      (feedback.trim() !== '' ||
+        notes.allow.trim() !== '' ||
+        notes.deny.trim() !== '' ||
+        editedRule !== null),
   )
-  useEffect(() => {
-    setBusy(false)
-    setFeedback('')
-    setNotes({ allow: '', deny: '' })
-    setAmend(null)
-    setEditedRule(null)
-  }, [askId])
 
   if (!pending) return null
   const { request, origin } = pending
@@ -65,25 +105,26 @@ export function PermissionAskFooterControl() {
   const dontAsk: ShellDontAskOffer | null = shell
     ? shellDontAskOffer(request.toolName, alwaysRules, canAlwaysAllow)
     : null
-  const ruleDraft =
-    dontAsk?.kind === 'editable'
-      ? editedRule?.id === pending.toolCallId
-        ? editedRule.text
-        : dontAsk.prefill
-      : ''
-  const shellNote = (side: 'allow' | 'deny') => (amend === side ? notes[side] : undefined)
-  const note = amend ? notes[amend] : ''
-  const amendOnTab = (side: 'allow' | 'deny') => (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === 'Tab' && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
+  const ruleDraft = dontAsk?.kind === 'editable' ? (editedRule ?? dontAsk.prefill) : ''
+  const noteOpen = (side: NoteSide) => amend === side || notes[side].trim() !== ''
+  // Tab on Allow once or Deny goes to that action's note, opening it first.
+  const amendOnTab = (side: NoteSide) => (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key !== 'Tab' || e.shiftKey || !plainKey(e)) return
+    e.preventDefault()
+    if (noteOpen(side)) noteInputs.current[side]?.focus()
+    setAmend(side)
+  }
+  const onNoteKey = (side: NoteSide) => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (composing(e) || !plainKey(e)) return
+    if (e.key === 'Enter') {
       e.preventDefault()
-      setAmend(side)
+      void act(side === 'allow' ? 'allow-once' : 'deny', notes[side])
+    } else if (e.key === 'Tab') {
+      // Focus returns to the note's action; a forward Tab then continues
+      // from there, so the note never holds the keyboard.
+      noteButtons.current[side]?.focus()
+      if (e.shiftKey) e.preventDefault()
     }
-  }
-  const updateNote = (value: string) => {
-    if (amend) setNotes(current => ({ ...current, [amend]: value }))
-  }
-  const collapseEmpty = () => {
-    if (note.trim() === '') setAmend(null)
   }
   const applyAllTarget = dontAsk?.kind === 'apply-all' ? shellRulesLabel(dontAsk.rules) : null
   const applyAllText =
@@ -109,6 +150,7 @@ export function PermissionAskFooterControl() {
         : null
     return (
       <div
+        ref={banner}
         data-slot="permission-banner"
         data-tool-name={request.toolName}
         data-shell="true"
@@ -119,7 +161,7 @@ export function PermissionAskFooterControl() {
         onKeyDown={e => {
           // Esc declines without a reason even when a note was typed; the
           // handler sees keys from the ask's own controls (F-13).
-          if (e.key === 'Escape') {
+          if (e.key === 'Escape' && !composing(e)) {
             e.preventDefault()
             e.stopPropagation()
             void act('deny')
@@ -157,35 +199,44 @@ export function PermissionAskFooterControl() {
         </pre>
         {/* A mod's line under this dialog (F-25 `$.ui.notice`). */}
         <ModNoticeLine toolUseId={pending.toolCallId} />
-        {amend ? (
-          <input
-            type="text"
-            data-slot="permission-feedback"
-            aria-label={
-              amend === 'allow'
-                ? t('permission.feedbackAllowPlaceholder')
-                : t('permission.feedbackPlaceholder')
-            }
-            autoFocus
-            value={note}
-            disabled={busy}
-            onChange={e => updateNote(e.target.value)}
-            onBlur={collapseEmpty}
-            placeholder={
-              amend === 'allow'
-                ? t('permission.feedbackAllowPlaceholder')
-                : t('permission.feedbackPlaceholder')
-            }
-            className="w-full rounded-md border bg-background px-2 py-1 text-xs outline-none focus-visible:focus-ring-inset disabled:opacity-50"
-          />
-        ) : null}
+        {NOTE_SIDES.filter(noteOpen).map(side => {
+          const label =
+            side === 'allow'
+              ? t('permission.feedbackAllowPlaceholder')
+              : t('permission.feedbackPlaceholder')
+          return (
+            <input
+              key={side}
+              ref={el => {
+                noteInputs.current[side] = el
+              }}
+              type="text"
+              // Reached by Tab on its action, so it stays out of the tab order.
+              tabIndex={-1}
+              data-slot="permission-feedback"
+              data-note-for={side}
+              aria-label={label}
+              autoFocus={amend === side}
+              value={notes[side]}
+              disabled={busy}
+              onChange={e => setNotes(current => ({ ...current, [side]: e.target.value }))}
+              onKeyDown={onNoteKey(side)}
+              onBlur={() => setAmend(current => (current === side ? null : current))}
+              placeholder={label}
+              className="w-full rounded-md border bg-background px-2 py-1 text-xs outline-none focus-visible:focus-ring-inset disabled:opacity-50"
+            />
+          )
+        })}
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             data-slot="permission-allow-once"
+            ref={el => {
+              noteButtons.current.allow = el
+            }}
             disabled={busy}
             onKeyDown={amendOnTab('allow')}
-            onClick={() => act('allow-once', shellNote('allow'))}
+            onClick={() => act('allow-once', notes.allow)}
             className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-highlight disabled:opacity-50"
           >
             {t('permission.allowOnce')}
@@ -198,11 +249,11 @@ export function PermissionAskFooterControl() {
                 aria-label={t('permission.alwaysAllowRule')}
                 value={ruleDraft}
                 disabled={busy}
-                onChange={e => setEditedRule({ id: pending.toolCallId, text: e.target.value })}
+                onChange={e => setEditedRule(e.target.value)}
                 onKeyDown={e => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'Enter' && !composing(e)) {
                     e.preventDefault()
-                    void act('allow-always', shellNote('allow'), ruleDraft)
+                    void act('allow-always', notes.allow, ruleDraft)
                   }
                 }}
                 className="w-56 rounded-md border bg-background px-2 py-1 font-mono text-xs outline-none focus-visible:focus-ring-inset disabled:opacity-50"
@@ -211,7 +262,7 @@ export function PermissionAskFooterControl() {
                 type="button"
                 data-slot="permission-allow-always"
                 disabled={busy}
-                onClick={() => act('allow-always', shellNote('allow'), ruleDraft)}
+                onClick={() => act('allow-always', notes.allow, ruleDraft)}
                 className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
               >
                 {t('permission.alwaysAllow')}
@@ -222,7 +273,7 @@ export function PermissionAskFooterControl() {
               type="button"
               data-slot="permission-allow-always"
               disabled={busy}
-              onClick={() => act('allow-always', shellNote('allow'))}
+              onClick={() => act('allow-always', notes.allow)}
               title={applyAllText}
               className="max-w-full truncate rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
@@ -232,9 +283,12 @@ export function PermissionAskFooterControl() {
           <button
             type="button"
             data-slot="permission-deny"
+            ref={el => {
+              noteButtons.current.deny = el
+            }}
             disabled={busy}
             onKeyDown={amendOnTab('deny')}
-            onClick={() => act('deny', shellNote('deny'))}
+            onClick={() => act('deny', notes.deny)}
             className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-highlight disabled:opacity-50"
           >
             {t('permission.deny')}
@@ -244,13 +298,13 @@ export function PermissionAskFooterControl() {
               type="button"
               data-slot={folderOffer.slot}
               disabled={busy}
-              onClick={() => act(folderOffer.pick, shellNote('allow'))}
+              onClick={() => act(folderOffer.pick, notes.allow)}
               className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-highlight disabled:opacity-50"
             >
               {folderOffer.label}
             </button>
           ) : null}
-          {amend ? null : (
+          {NOTE_SIDES.some(noteOpen) ? null : (
             <span className="text-xs text-muted-foreground">{t('permission.tabToAmend')}</span>
           )}
         </div>
@@ -260,6 +314,7 @@ export function PermissionAskFooterControl() {
 
   return (
     <div
+      ref={banner}
       data-slot="permission-banner"
       data-tool-name={request.toolName}
       // The session is HALTED on this control, so it is what an attention

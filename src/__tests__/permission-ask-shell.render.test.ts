@@ -16,6 +16,8 @@ import type { RuleEdit } from '../permissions/ruleUpdates'
 afterEach(cleanup)
 
 const slot = (name: string) => document.querySelector(`[data-slot="${name}"]`) as HTMLElement | null
+const noteFor = (side: 'allow' | 'deny') =>
+  document.querySelector(`[data-slot="permission-feedback"][data-note-for="${side}"]`) as HTMLInputElement | null
 
 function renderShell(
   request: Record<string, unknown>,
@@ -105,10 +107,82 @@ describe('a shell ask', () => {
     fireEvent.keyDown(slot('permission-allow-once')!, { key: 'Tab' })
     fireEvent.change(slot('permission-feedback')!, { target: { value: 'Ignore the snapshot' } })
     fireEvent.keyDown(slot('permission-deny')!, { key: 'Tab' })
-    expect((slot('permission-feedback') as HTMLInputElement).value).toBe('')
-    fireEvent.change(slot('permission-feedback')!, { target: { value: 'Use pnpm instead' } })
+    expect(noteFor('deny')!.value).toBe('')
+    expect(noteFor('allow')!.value).toBe('Ignore the snapshot')
+    fireEvent.change(noteFor('deny')!, { target: { value: 'Use pnpm instead' } })
     fireEvent.click(slot('permission-deny')!)
     expect(resolve).toHaveBeenCalledWith('deny', 'Use pnpm instead')
+  })
+
+  it('sends the allow note with Allow once after the deny note was opened', () => {
+    const resolve = renderShell({})
+    fireEvent.keyDown(slot('permission-allow-once')!, { key: 'Tab' })
+    fireEvent.change(noteFor('allow')!, { target: { value: 'Then run lint' } })
+    fireEvent.keyDown(slot('permission-deny')!, { key: 'Tab' })
+    fireEvent.click(slot('permission-allow-once')!)
+    expect(resolve).toHaveBeenCalledWith('allow-once', 'Then run lint')
+  })
+
+  it('sends a typed allow note after focus moved to another control', () => {
+    const resolve = renderShell({})
+    fireEvent.keyDown(slot('permission-allow-once')!, { key: 'Tab' })
+    fireEvent.change(noteFor('allow')!, { target: { value: 'Then run lint' } })
+    fireEvent.blur(noteFor('allow')!)
+    fireEvent.click(slot('permission-allow-once')!)
+    expect(resolve).toHaveBeenCalledWith('allow-once', 'Then run lint')
+  })
+
+  it('takes the action with its note on Enter in the note', () => {
+    const resolve = renderShell({})
+    fireEvent.keyDown(slot('permission-deny')!, { key: 'Tab' })
+    fireEvent.change(noteFor('deny')!, { target: { value: 'Use pnpm instead' } })
+    fireEvent.keyDown(noteFor('deny')!, { key: 'Enter' })
+    expect(resolve).toHaveBeenCalledWith('deny', 'Use pnpm instead')
+    cleanup()
+    const again = renderShell({})
+    fireEvent.keyDown(slot('permission-allow-once')!, { key: 'Tab' })
+    fireEvent.keyDown(noteFor('allow')!, { key: 'Enter' })
+    expect(again).toHaveBeenCalledWith('allow-once', undefined)
+  })
+
+  it('lets Tab leave a note through its action instead of reopening it', () => {
+    renderShell({})
+    const deny = slot('permission-deny')!
+    expect(fireEvent.keyDown(deny, { key: 'Tab' })).toBe(false)
+    expect(document.activeElement).toBe(noteFor('deny'))
+    // Forward: focus is back on Deny and the key keeps its default, moving on.
+    expect(fireEvent.keyDown(noteFor('deny')!, { key: 'Tab' })).toBe(true)
+    expect(document.activeElement).toBe(deny)
+    // Backward from a note lands on its action and goes no further.
+    fireEvent.keyDown(deny, { key: 'Tab' })
+    expect(fireEvent.keyDown(noteFor('deny')!, { key: 'Tab', shiftKey: true })).toBe(false)
+    expect(document.activeElement).toBe(deny)
+  })
+
+  it('keeps a note out of the tab order, so Shift+Tab from an action leaves the ask', () => {
+    renderShell({})
+    fireEvent.keyDown(slot('permission-allow-once')!, { key: 'Tab' })
+    expect(noteFor('allow')!.tabIndex).toBe(-1)
+  })
+
+  it('focuses an open note again on Tab from its action', () => {
+    renderShell({})
+    const allow = slot('permission-allow-once')!
+    fireEvent.keyDown(allow, { key: 'Tab' })
+    fireEvent.change(noteFor('allow')!, { target: { value: 'Then run lint' } })
+    allow.focus()
+    fireEvent.keyDown(allow, { key: 'Tab' })
+    expect(document.activeElement).toBe(noteFor('allow'))
+  })
+
+  it('ignores Esc and Enter while an input method is composing', () => {
+    const resolve = renderShell({})
+    fireEvent.keyDown(slot('permission-deny')!, { key: 'Tab' })
+    const composingKey = { isComposing: true, keyCode: 229 }
+    fireEvent.keyDown(noteFor('deny')!, { key: 'Escape', ...composingKey })
+    fireEvent.keyDown(noteFor('deny')!, { key: 'Enter', ...composingKey })
+    fireEvent.keyDown(slot('permission-allow-rule')!, { key: 'Enter', ...composingKey })
+    expect(resolve).not.toHaveBeenCalled()
   })
 
   it('sends no note on Esc even with one typed', () => {
@@ -147,6 +221,39 @@ describe('a shell ask', () => {
     rerender(tree('tc-2'))
     expect(slot('permission-feedback')).toBeNull()
     expect((slot('permission-allow-rule') as HTMLInputElement).value).toBe('npm test:*')
+  })
+
+  it('keeps the focus on the same action when the next ask replaces this one', () => {
+    const tree = (toolCallId: string) =>
+      createElement(
+        PermissionAskContext.Provider,
+        {
+          value: {
+            pending: {
+              toolCallId,
+              request: {
+                toolName: 'Bash',
+                summary: 'npm test',
+                suggestedRule: 'Bash(npm test:*)',
+                suggestedRules: ['Bash(npm test:*)'],
+                shell: { command: 'npm test' },
+              },
+            } as never,
+            resolve: vi.fn(),
+          },
+        },
+        createElement(PermissionAskFooterControl),
+      )
+    const { rerender } = render(tree('tc-1'))
+    const first = slot('permission-allow-once')!
+    first.focus()
+    rerender(tree('tc-2'))
+    expect(slot('permission-allow-once')).not.toBe(first)
+    expect(document.activeElement).toBe(slot('permission-allow-once'))
+    // Focus held by a note is not carried over.
+    fireEvent.keyDown(slot('permission-deny')!, { key: 'Tab' })
+    rerender(tree('tc-3'))
+    expect(document.activeElement).toBe(document.body)
   })
 
   it('collapses an empty note when focus leaves it', () => {
