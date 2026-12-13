@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MutableRefObject } from 'react'
-import { ShieldAlertIcon } from 'lucide-react'
+import { ShieldAlertIcon, ShieldOffIcon } from 'lucide-react'
 import { useT } from '@/browser/webview/i18n'
 import { useUnsavedEditsGate } from '@/glic/unsavedEditsGate'
 import {
@@ -10,6 +10,8 @@ import { ModNoticeLine } from './mod-ui'
 import { PermissionAskCauses } from './permission-ask-causes'
 import { shellRulesLabel } from '@/permissions/shellRuleSuggestions'
 import { shellDontAskOffer, type ShellDontAskOffer } from '@/permissions/shellAskOffer'
+import { SandboxOverrideDetails } from '@/browser/webview/shellSandbox/SandboxOverrideDetails'
+import { sandboxOverrideOf } from '@/browser/webview/shellSandbox/shellSandboxView'
 
 type NoteSide = 'allow' | 'deny'
 const NOTE_SIDES: readonly NoteSide[] = ['allow', 'deny']
@@ -133,7 +135,10 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
 
   // Split the translated template on `{tool}` so the tool name keeps its styled
   // <code> box while the surrounding words honor the locale's word order.
-  const [allowBefore, allowAfter] = t('permission.allowToRun').split('{tool}')
+  const sandboxOverride = sandboxOverrideOf(request)
+  const [allowBefore, allowAfter] = t(
+    sandboxOverride ? 'shellSandbox.ask.title' : 'permission.allowToRun',
+  ).split('{tool}')
 
   if (shell) {
     const folderOffer = canAllowFolder
@@ -155,6 +160,7 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
         data-slot="permission-banner"
         data-tool-name={request.toolName}
         data-shell="true"
+        data-reason={sandboxOverride ? 'sandboxOverride' : undefined}
         data-attention-source="permission"
         data-origin-kind={origin?.kind}
         data-origin-name={origin?.name}
@@ -170,13 +176,18 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
         }}
       >
         <div className="flex items-center gap-2">
-          <ShieldAlertIcon className="size-4 shrink-0 text-warning" aria-hidden="true" />
+          {sandboxOverride ? (
+            <ShieldOffIcon className="size-4 shrink-0 text-warning" aria-hidden="true" />
+          ) : (
+            <ShieldAlertIcon className="size-4 shrink-0 text-warning" aria-hidden="true" />
+          )}
           <span className="font-medium text-warning-emphasis">
             {allowBefore}
             <code className="rounded bg-warning/20 px-1">{request.toolName}</code>
             {allowAfter}
           </span>
         </div>
+        {sandboxOverride ? <SandboxOverrideDetails details={sandboxOverride} /> : null}
         {origin ? (
           <div data-slot="permission-origin" className="truncate text-xs text-muted-foreground">
             {t('permission.startedBy', { name: origin.name })}
@@ -324,6 +335,7 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
       data-attention-source="permission"
       data-origin-kind={origin?.kind}
       data-origin-name={origin?.name}
+      data-reason={sandboxOverride ? 'sandboxOverride' : undefined}
       // Full width so its edges align with the composer, like the plan-approval control;
       // amber/warning scheme.
       className="flex w-full flex-col gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-1.5 text-sm"
@@ -341,6 +353,7 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
           {allowAfter}
         </span>
       </div>
+      {sandboxOverride ? <SandboxOverrideDetails details={sandboxOverride} /> : null}
       {origin ? (
         <div data-slot="permission-origin" className="truncate text-xs text-muted-foreground">
           {t('permission.startedBy', { name: origin.name })}

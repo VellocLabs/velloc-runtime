@@ -33,6 +33,7 @@ import { PendingQuestionsContext, createPendingQuestionsStore, usePendingQuestio
 import { useNexusSessionStatus, useSessionStatusChannel } from "@/browser/webview/topbar/useNexusSessionStatus";
 import { PlanApprovalFooterControl, PlanGatedComposer } from "./plan-approval-footer-control";
 import { PermissionAskFooterControl } from "./permission-ask-footer-control";
+import { ShellSandboxSessionNotice } from "@/browser/webview/shellSandbox/ShellSandboxSessionNotice";
 import {
   ModAsks,
   ModBarLine,
@@ -697,6 +698,10 @@ export const Thread: FC<{
           {/* Permission prompts keep the app's own look under a mod theme. */}
           <ModAppLook>
             <PermissionAskFooterControl />
+          </ModAppLook>
+          {/* A shell call waiting for its project to be prepared for the sandbox. */}
+          <ModAppLook>
+            <ShellSandboxSessionNotice sessionId={sessionId} />
           </ModAppLook>
           <AwaitingOwnerApprovalNotice />
           <PlanApprovalFooterControl />
