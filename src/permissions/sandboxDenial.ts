@@ -29,10 +29,15 @@ export type FinishedShellRun = {
   level: ConfinementLevel
 }
 
-/** A literal signature, `…` standing for any run of characters on one line. */
+/**
+ * A literal signature, `…` standing for any run of characters on one line; a
+ * trailing `$` holds it to the end of a (trimmed) line, a final full stop aside.
+ */
 function signaturePattern(signature: string): RegExp {
-  const escaped = signature.split('…').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
-  return new RegExp(escaped.join('.*'), 'i')
+  const atLineEnd = signature.endsWith('$')
+  const text = atLineEnd ? signature.slice(0, -1) : signature
+  const escaped = text.split('…').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  return new RegExp(escaped.join('.*') + (atLineEnd ? '\\.?$' : ''), 'i')
 }
 
 const TERMINAL_CONTROLS = new RegExp('\\u001b\\[[0-9;?]*[ -/]*[@-~]', 'g')

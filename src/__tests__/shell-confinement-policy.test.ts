@@ -196,6 +196,21 @@ const WINDOWS_SAMPLES: Record<string, Sample> = {
     line: "Set-Content: Access to the path 'C:\\Users\\dev\\notes.txt' is denied.",
     notes: [],
   },
+  'a Git for Windows tool': {
+    stderr: "cp: cannot create regular file 'C:/Users/dev/x.txt': Permission denied\n",
+    line: "cp: cannot create regular file 'C:/Users/dev/x.txt': Permission denied",
+    notes: [],
+  },
+  'git, with a final full stop': {
+    stderr: 'error: unable to create file out/a.txt: Permission denied.\n',
+    line: 'error: unable to create file out/a.txt: Permission denied.',
+    notes: [],
+  },
+  Python: {
+    stderr: ['Traceback (most recent call last):', "PermissionError: [Errno 13] Permission denied: 'C:\\Users\\dev\\x.txt'"].join('\n'),
+    line: "PermissionError: [Errno 13] Permission denied: 'C:\\Users\\dev\\x.txt'",
+    notes: [],
+  },
   Node: {
     stderr: ['node:internal/child_process:420', '', 'Error: spawn EPERM', "  errno: -4048, code: 'EPERM'"].join('\n'),
     line: 'Error: spawn EPERM',
@@ -263,6 +278,17 @@ describe.each([
     const stderr = `${Object.values(samples)[0]!.line} ${'x'.repeat(500)}`
     const found = classifySandboxDenial({ exitCode: 5, stderr, level }, backend)
     expect(found.denied && found.line.length).toBe(301)
+  })
+})
+
+describe('classifySandboxDenial and a signature held to the line end', () => {
+  const level = 'workspace-write'
+
+  it('does not take an ssh sign-in refusal for a denial', () => {
+    const signIn = ['git@github.com: Permission denied (publickey).', 'fatal: Could not read from remote repository.'].join('\n')
+    expect(classifySandboxDenial({ exitCode: 128, stderr: signIn, level }, WINDOWS_NATIVE_BACKEND)).toEqual({ denied: false })
+    const retry = 'Permission denied, please try again.\n'
+    expect(classifySandboxDenial({ exitCode: 255, stderr: retry, level }, WINDOWS_NATIVE_BACKEND)).toEqual({ denied: false })
   })
 })
 
