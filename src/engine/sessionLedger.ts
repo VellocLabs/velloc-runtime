@@ -12,6 +12,7 @@ import type {
   Message,
 } from '../runtime/RuntimeTypes'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
+import type { ToolContractList } from '../toolkit/toolContract'
 import { isMemoryMaintenanceMode, type ResolvedMemorySettings } from '../memory/memoryPaths'
 import { applyPermissionUpdate, type RuleEdit } from '../permissions/ruleUpdates'
 import { withPermissionMode } from '../permissions/sessionModes'
@@ -81,6 +82,8 @@ export class SessionLedger {
   modsArriving: Promise<void> | undefined
   /** Told of every submit before anything is awaited. */
   afterSubmit: (() => void) | undefined
+  /** Tool list rewrites held back while a submitted turn runs, by key, oldest first. */
+  private readonly owedToolRewrites = new Map<string, (tools: ToolContractList) => ToolContractList>()
   private readonly fixedCeiling: boolean
   /** Whether host settings were pushed yet. The first push of every engine
    *  drops the host's page-observation baseline, which may belong to an
@@ -250,6 +253,25 @@ export class SessionLedger {
       ...prev,
       permissionRules: applyPermissionUpdate(prev.permissionRules, update),
     }))
+  }
+
+  /**
+   * Applies `rewrite` to the tool list now when no submitted turn runs, else
+   * once that turn has ended, so a turn keeps the list it opened with. A later
+   * rewrite under the same `key` replaces one still held back.
+   */
+  rewriteToolsBetweenTurns(key: string, rewrite: (tools: ToolContractList) => ToolContractList): void {
+    this.owedToolRewrites.delete(key)
+    this.owedToolRewrites.set(key, rewrite)
+    if (this.submitEnded === undefined && this.turnEnded === undefined) this.settleToolRewrites()
+  }
+
+  /** Applies the rewrites held back, oldest first. */
+  settleToolRewrites(): void {
+    if (this.owedToolRewrites.size === 0) return
+    const owed = [...this.owedToolRewrites.values()]
+    this.owedToolRewrites.clear()
+    for (const rewrite of owed) this.config.tools = rewrite(this.config.tools)
   }
 
   pending<F extends HaltField>(field: F): WorkingState[F] | undefined {

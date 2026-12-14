@@ -58,6 +58,7 @@ import { ProposeSessionTool, WithdrawProposalTool } from './builtin/proposeSessi
 import { HandOffSessionTool } from './builtin/handOffSession'
 import { buildHostTools } from './builtin/host/hostTools'
 import { hostToolsUnderSandbox, type ShellSandboxToolView } from './builtin/host/shellSandboxTools'
+import { shellOfTool } from '../shellSandbox/shellCallConfinement'
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
 
 /** The named tool sets a runtime can start with. */
@@ -259,6 +260,34 @@ export function getToolsForHostManifest(
     picked,
     emptyPermissionRuleSet(),
   ).filter(tool => tool.offeredNow())
+}
+
+/**
+ * Whether the sandbox view decides a tool's presence or definition (F-44):
+ * a host shell tool, or the script tool that runs its steps through `Bash`.
+ */
+export function followsSandboxView(name: string): boolean {
+  return shellOfTool(name) !== undefined || name === SuperShellTool.name
+}
+
+/**
+ * `current` with its tools that follow the sandbox view replaced by `fresh`.
+ * Each fresh tool is placed where `order`, a build's list, has it relative
+ * to the tools kept; a tool `order` does not name sorts after those it does.
+ */
+export function withSandboxToolsReplaced<T extends { name: string }>(
+  current: readonly T[],
+  fresh: readonly T[],
+  order: readonly { name: string }[],
+): T[] {
+  const rank = new Map(order.map((tool, index) => [tool.name, index]))
+  const rankOf = (tool: { name: string }): number => rank.get(tool.name) ?? Number.POSITIVE_INFINITY
+  const out = current.filter(tool => !followsSandboxView(tool.name))
+  for (const tool of fresh) {
+    const at = out.findIndex(kept => rankOf(kept) > rankOf(tool))
+    out.splice(at < 0 ? out.length : at, 0, tool)
+  }
+  return out
 }
 
 /**

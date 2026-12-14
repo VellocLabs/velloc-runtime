@@ -53,6 +53,7 @@ import {
 } from './AgentRuntimeState'
 import { resolveRuntimeCwd } from '../../utils/resolveRuntimeCwd'
 import { shellSandboxAtBuild } from '../../shellSandbox/shellSandboxAtBuild'
+import { followSandboxInSessionTools } from '../../shellSandbox/shellSandboxFollow'
 import {
   projectRootIsSandbox,
   resolveProjectRoot,
@@ -819,8 +820,8 @@ export async function createBrowserRuntime(
     )
   let mcpOffering = readMcpOffering()
   // The shell sandbox (F-44) as this run-time is built: the setting is read
-  // again, the project's preparation starts, and the shell tools are fixed
-  // from this view until the run-time is next built.
+  // again, the project's preparation starts, and the shell tools are built
+  // from this view; they follow its later changes once the engine exists.
   const shellSandbox = await shellSandboxAtBuild(
     projectRootIsSandbox(options.projectRoot) ? undefined : resolvedProjectRoot,
     resolvedSessionId,
@@ -885,13 +886,10 @@ export async function createBrowserRuntime(
     (sessionTemplate?.config.tools ?? []).filter(n => !isToolGroup(n)),
   )
   const keptSkillNames = new Set([...deferrableSkillNames, ...loadedSkillNames])
-  const allowlistedTools = applyTemplateToolAllowlist(
-    discoveredTools,
-    sessionTemplate?.config,
-    tool =>
-      (typeof tool.skill === 'string' && keptSkillNames.has(tool.skill)) ||
-      deferredGroupToolNames.has(tool.name),
-  )
+  const keptPastAllowlist = (tool: (typeof discoveredTools)[number]): boolean =>
+    (typeof tool.skill === 'string' && keptSkillNames.has(tool.skill)) ||
+    deferredGroupToolNames.has(tool.name)
+  const allowlistedTools = applyTemplateToolAllowlist(discoveredTools, sessionTemplate?.config, keptPastAllowlist)
   // A TEAMMATE takes part in the team's shared task list whatever its type —
   // an untrusted child runs `safe_code`, whose allowlist (no `agent-teams`)
   // would drop TaskCreate / TaskUpdate / TaskList, and with them the one
@@ -1011,7 +1009,20 @@ export async function createBrowserRuntime(
         subAgentScope.subAgentDisallowTools,
         subAgentScope.isSubAgent === true,
       )
-  const tools = appAgentRun ? (await import('../../mods/app/appRunTools')).appRunTools(scopedTools) : scopedTools
+  const appRunNarrowing = appAgentRun ? (await import('../../mods/app/appRunTools')).appRunTools : undefined
+  const tools = appRunNarrowing ? appRunNarrowing(scopedTools) : scopedTools
+  // A built tool list narrowed as this session's own was: the template
+  // allowlist, the sub-agent scope and an app run's set.
+  const narrowToSession = (list: typeof discoveredTools) => {
+    const allowed = applyTemplateToolAllowlist(list, sessionTemplate?.config, keptPastAllowlist)
+    const scoped = applySubAgentToolScope(
+      allowed,
+      subAgentScope.subAgentAllowTools,
+      subAgentScope.subAgentDisallowTools,
+      subAgentScope.isSubAgent === true,
+    )
+    return appRunNarrowing ? appRunNarrowing(scoped) : scoped
+  }
   const readFileCache = createBrowserReadFileCache()
   // A background FORK seeds the parent's conversation here as the engine's
   // initial messages so it continues the parent's context (the QueryEngine
@@ -1505,6 +1516,24 @@ ${teammateAddendum}`
   // F-10) is read from the pool here, so its tools are offered after all.
   mcpEngineReady = true
   if (mcpLease) offerLaunchedMcpServer()
+  // The shell tools follow the sandbox view of the session's project (F-44):
+  // after a change the session lists, from its next turn on, the shell tools
+  // a build would give it now. A fork keeps its parent's list.
+  const sandboxRoot = projectRootIsSandbox(options.projectRoot) ? undefined : resolvedProjectRoot
+  if (sandboxRoot && resolvedOptions.hostManifest && !subAgentScope.forkExactTools) {
+    followSandboxInSessionTools({
+      session: engine,
+      projectRoot: sandboxRoot,
+      built: shellSandbox,
+      build: view =>
+        getToolsForHostManifestOrPreset(resolvedOptions.hostManifest, effectiveToolPreset, {
+          runtimeConfig,
+          shellSandbox: view,
+        }),
+      narrow: narrowToSession,
+      scope: options.runtimeScopeSignal,
+    })
+  }
   modSlot.bindEngine(engine)
   // A loop under a slot answers the slot's `$.agent.call` made as it, on
   // its own tool path.

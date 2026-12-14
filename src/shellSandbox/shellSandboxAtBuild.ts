@@ -33,6 +33,13 @@ export async function shellSandboxAtBuild(
     }
     await service.settledSoon(projectRoot, REFUSAL_WAIT_MS)
   }
+  return sandboxToolView(projectRoot)
+}
+
+/** The view a session's shell tools are built from now; `undefined` while the sandbox is not in effect for its project. */
+export function sandboxToolView(
+  projectRoot: string | undefined,
+): { inEffect: true; backend: ConfinementBackend | undefined } | undefined {
   const view = currentSandboxView()
   return sandboxInEffect(view, projectRoot) ? { inEffect: true, backend: view.backend } : undefined
 }
