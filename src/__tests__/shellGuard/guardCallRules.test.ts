@@ -115,4 +115,18 @@ describe('the limits of one call (G1)', () => {
     expect(omitted.every(entry => entry.source === 'settings' && entry.reason === 'limit')).toBe(true)
     expect(guardRuleBytes(long(1))).toBeGreaterThan(long(1).length)
   })
+
+  it('cuts the list at the first rule over a limit: a shorter later rule is left out too', () => {
+    const huge = `E:\\${'x'.repeat(GUARD_MAX_RULE_BYTES - 40)}`
+    const tooBig = `F:\\${'y'.repeat(100)}`
+    const { allow, omitted } = guardRulesForCall({
+      projectRoot: ROOT,
+      userSettings: { allowWrite: [huge, tooBig, 'G:\\short'] },
+      environment: ENV,
+    })
+    expect(allow).toEqual([ROOT, huge])
+    expect(omitted.map(entry => entry.path).slice(0, 2)).toEqual([tooBig, 'G:\\short'])
+    expect(omitted.some(entry => entry.source === 'default')).toBe(true)
+    expect(omitted.every(entry => entry.reason === 'limit')).toBe(true)
+  })
 })

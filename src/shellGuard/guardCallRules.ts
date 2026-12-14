@@ -61,6 +61,8 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
   const omitted: GuardOmission[] = []
   const seen = new Set<string>()
   let bytes = 0
+  // Past a limit every later rule is left out, so the list is a cut in source order.
+  let full = false
   for (const { path: raw, source } of candidates) {
     const path = raw.trim()
     if (!isGuardRuleForm(path)) {
@@ -71,7 +73,8 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
     if (seen.has(key)) continue
     seen.add(key)
     const size = guardRuleBytes(path)
-    if (allow.length >= GUARD_MAX_RULES || bytes + size > GUARD_MAX_RULE_BYTES) {
+    if (full || allow.length >= GUARD_MAX_RULES || bytes + size > GUARD_MAX_RULE_BYTES) {
+      full = true
       omitted.push({ path, source, reason: 'limit' })
       continue
     }
