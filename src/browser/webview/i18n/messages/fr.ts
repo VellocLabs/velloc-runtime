@@ -1269,7 +1269,7 @@ export const fr: Messages = {
   'shellGuard.settings.allowWrite.invalid': 'Saisissez un chemin complet qui commence par une lettre de lecteur ou un partage réseau, comme D:\\builds, sans « .. ».',
   'shellGuard.settings.allowWrite.duplicate': 'Ce dossier est déjà dans la liste.',
   'shellGuard.settings.defaults.title': 'Dossiers par défaut',
-  'shellGuard.settings.defaults.description': 'Caches, magasins de paquets et dossiers d’outils trouvés sur cet ordinateur, par outil. Désactivez un groupe pour empêcher les commandes protégées d’y écrire.',
+  'shellGuard.settings.defaults.description': 'Caches, magasins de paquets et dossiers d’outils trouvés sur cet ordinateur, par outil. Désactivez un groupe pour empêcher les commandes protégées d’y écrire ; un dossier qu’un autre groupe liste aussi reste autorisé tant que ce groupe est activé.',
   'shellGuard.settings.defaults.none': 'Aucun sur cet ordinateur.',
   'shellGuard.settings.defaults.toggleAria': 'Autoriser les écritures dans les dossiers {group}',
   'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',

@@ -1258,7 +1258,7 @@ export const ko: Messages = {
   'shellGuard.settings.allowWrite.invalid': 'D:\\builds처럼 드라이브 문자나 네트워크 공유로 시작하는 전체 경로를 ".." 없이 입력하세요.',
   'shellGuard.settings.allowWrite.duplicate': '이 폴더는 이미 목록에 있습니다.',
   'shellGuard.settings.defaults.title': '기본 폴더',
-  'shellGuard.settings.defaults.description': '이 컴퓨터에서 찾은 캐시, 패키지 저장소, 도구 폴더를 도구별로 보여 줍니다. 그룹을 끄면 가드가 적용된 명령은 그곳에 쓸 수 없습니다.',
+  'shellGuard.settings.defaults.description': '이 컴퓨터에서 찾은 캐시, 패키지 저장소, 도구 폴더를 도구별로 보여 줍니다. 그룹을 끄면 가드가 적용된 명령은 그곳에 쓸 수 없습니다. 다만 다른 그룹에도 있는 폴더는 그 그룹이 켜져 있는 동안 계속 허용됩니다.',
   'shellGuard.settings.defaults.none': '이 컴퓨터에는 없습니다.',
   'shellGuard.settings.defaults.toggleAria': '{group} 폴더에 쓰기 허용',
   'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',

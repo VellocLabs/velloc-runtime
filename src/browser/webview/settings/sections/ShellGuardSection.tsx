@@ -109,8 +109,8 @@ export function ShellGuardSection() {
           setSaveFailed(false);
         }
       } catch {
-        setSaveFailed(true);
         if (write === lastWrite.current) {
+          setSaveFailed(true);
           const snap = await shellGuardSnapshot(bridge).catch(() => null);
           if (snap && write === lastWrite.current) setValues(snap.values);
         }

@@ -1261,7 +1261,7 @@ export const ja: Messages = {
   'shellGuard.settings.allowWrite.invalid': 'D:\\builds のように、ドライブ文字またはネットワーク共有で始まる完全なパスを「..」なしで入力してください。',
   'shellGuard.settings.allowWrite.duplicate': 'このフォルダはすでに一覧にあります。',
   'shellGuard.settings.defaults.title': 'デフォルトのフォルダ',
-  'shellGuard.settings.defaults.description': 'このコンピューターで見つかったキャッシュ、パッケージストア、ツールのフォルダをツールごとに表示します。グループをオフにすると、ガード付きのコマンドはそこに書き込めなくなります。',
+  'shellGuard.settings.defaults.description': 'このコンピューターで見つかったキャッシュ、パッケージストア、ツールのフォルダをツールごとに表示します。グループをオフにすると、ガード付きのコマンドはそこに書き込めなくなります。ただし、ほかのグループにも含まれるフォルダは、そのグループがオンの間は許可されたままです。',
   'shellGuard.settings.defaults.none': 'このコンピューターにはありません。',
   'shellGuard.settings.defaults.toggleAria': '{group} のフォルダへの書き込みを許可',
   'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',
