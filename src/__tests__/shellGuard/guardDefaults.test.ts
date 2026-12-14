@@ -39,7 +39,7 @@ describe('generated defaults from the environment', () => {
     expect(paths).toContain(`${LOCAL}\\Temp`)
     expect(paths).toContain(`${HOME}\\.cache`)
     expect(paths).toContain(`${LOCAL}\\npm-cache`)
-    expect(paths).toContain(`${ROAMING}\\nvm`)
+    expect(paths).toContain(`${ROAMING}\\nvm\\v*`)
     expect(paths).toContain(`${HOME}\\.cargo\\registry`)
     expect(paths).toContain(`${LOCAL}\\Temp\\MSBuildTemp*`)
     expect(paths).toContain(`${HOME}\\_bazel_*`)
@@ -93,7 +93,8 @@ describe('generated defaults from the environment', () => {
 
   it('splits the multi-folder variables on semicolons', () => {
     const paths = pathsOf({ ...BASE, GOPATH: 'D:\\go1; D:\\go2', NLTK_DATA: 'D:\\nltk;E:\\nltk;' })
-    expect(paths).toEqual(expect.arrayContaining(['D:\\go1\\pkg', 'D:\\go2\\pkg', 'D:\\go1\\bin', 'D:\\go2\\bin']))
+    expect(paths).toEqual(expect.arrayContaining(['D:\\go1\\pkg', 'D:\\go2\\pkg']))
+    expect(paths).not.toContain('D:\\go1\\bin')
     expect(paths).not.toContain(`${HOME}\\go\\pkg`)
     expect(paths).toEqual(expect.arrayContaining(['D:\\nltk', 'E:\\nltk']))
   })
@@ -138,6 +139,23 @@ describe('what no default covers', () => {
     `${HOME}\\.cargo\\config.toml`,
     `${HOME}\\.gem\\credentials`,
     `${HOME}\\.bundle\\config`,
+    `${HOME}\\.cargo\\bin\\git.exe`,
+    `${HOME}\\go\\bin\\git.exe`,
+    `${HOME}\\.bun\\bin\\git.exe`,
+    `${HOME}\\.local\\bin\\git.exe`,
+    `${HOME}\\.dotnet\\tools\\git.exe`,
+    `${HOME}\\.ghcup\\bin\\git.exe`,
+    `${HOME}\\.jbang\\bin\\git.cmd`,
+    `${HOME}\\.mix\\escripts\\git`,
+    `${HOME}\\.julia\\bin\\git.bat`,
+    `${HOME}\\.julia\\config\\startup.jl`,
+    `${HOME}\\.nimble\\bin\\git.exe`,
+    `${HOME}\\scoop\\shims\\git.exe`,
+    `${LOCAL}\\Volta\\bin\\git.exe`,
+    `${LOCAL}\\pnpm\\git.cmd`,
+    `${LOCAL}\\Microsoft\\dotnet\\dotnet.exe`,
+    `${LOCAL}\\Microsoft\\WindowsApps\\git.exe`,
+    `${ROAMING}\\nvm\\nvm.exe`,
     `${HOME}\\.android\\adbkey`,
     `${HOME}\\.android\\debug.keystore`,
     `${HOME}\\.bazelrc`,
@@ -256,7 +274,7 @@ describe('what no default covers', () => {
       `${HOME}\\.gem`, `${HOME}\\.bundle`, `${HOME}\\.android`]) {
       expect(paths, whole).not.toContain(whole.toLowerCase())
     }
-    for (const part of [`${HOME}\\.cargo\\registry`, `${HOME}\\.cargo\\bin`, `${ROAMING}\\terraform.d\\plugins`,
+    for (const part of [`${HOME}\\.cargo\\registry`, `${ROAMING}\\terraform.d\\plugins`,
       `${ROAMING}\\Composer\\vendor`, `${LOCAL}\\Composer`, `${LOCAL}\\NuGet`, `${HOME}\\.gem\\specs`, `${HOME}\\.gem\\ruby`,
       `${HOME}\\.bundle\\cache`, `${HOME}\\.android\\avd`]) {
       expect(paths, part).toContain(part.toLowerCase())
@@ -285,6 +303,27 @@ describe('what no default covers', () => {
     const paths = pathsOf({ ...BASE, OneDrive: `${HOME}\\OneDrive` })
     expect(paths.some(path => path.toLowerCase().includes('modules'))).toBe(false)
     expect(paths.some(path => /\\\.bazel/i.test(path))).toBe(false)
+  })
+
+  it('lists no folder that is on PATH, and keeps the caches of those tool homes', () => {
+    const paths = lower(pathsOf(BASE))
+    for (const gone of [`${HOME}\\.cargo\\bin`, `${HOME}\\go\\bin`, `${HOME}\\.bun`, `${LOCAL}\\pnpm`, `${LOCAL}\\Volta`,
+      `${ROAMING}\\nvm`, `${HOME}\\.dotnet`, `${LOCAL}\\Microsoft\\dotnet`, `${HOME}\\.ghcup`, `${HOME}\\.jbang`, `${HOME}\\.mix`,
+      `${HOME}\\.julia`, `${HOME}\\.nimble`]) {
+      expect(paths, gone).not.toContain(gone.toLowerCase())
+    }
+    for (const kept of [`${HOME}\\.bun\\install\\cache`, `${LOCAL}\\pnpm\\store`, `${LOCAL}\\Volta\\cache`, `${HOME}\\.dotnet\\toolResolverCache`,
+      `${HOME}\\.ghcup\\cache`, `${HOME}\\.jbang\\cache`, `${HOME}\\.julia\\packages`, `${HOME}\\.nimble\\pkgs2`, `${HOME}\\go\\pkg`]) {
+      expect(paths, kept).toContain(kept.toLowerCase())
+    }
+    const relocated = pathsOf({ ...BASE, GOBIN: 'D:\\gobin', PNPM_HOME: 'D:\\pnpm', NVM_SYMLINK: 'D:\\nodejs', NVM_HOME: 'D:\\nvm',
+      VOLTA_HOME: 'D:\\volta', DOTNET_CLI_HOME: 'D:\\dn', XDG_DATA_HOME: 'D:\\nodejs' })
+    for (const gone of ['D:\\gobin', 'D:\\pnpm', 'D:\\nodejs', 'D:\\nvm', 'D:\\volta', 'D:\\volta\\bin', 'D:\\dn\\.dotnet']) {
+      expect(relocated, gone).not.toContain(gone)
+    }
+    expect(relocated).toContain('D:\\nvm\\v*')
+    expect(relocated).toContain('D:\\volta\\cache')
+    expect(relocated).toContain('D:\\dn\\.dotnet\\toolResolverCache')
   })
 })
 

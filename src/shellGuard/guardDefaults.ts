@@ -86,8 +86,15 @@ function homeRows(base: Base, home: string, folders: readonly string[], by?: str
   return folders.map((folder): Row => (by ? { at: [base, `${home}\\${folder}`], by, under: [folder] } : { at: [base, `${home}\\${folder}`] }))
 }
 
-/** Cargo's home without credentials.toml or config.toml: caches, installed tools and their records. */
-const CARGO_FOLDERS = ['registry', 'git', 'bin', '.package-cache', '.package-cache-mutate', '.global-cache', '.crates.toml', '.crates2.json']
+/** Cargo's home without credentials.toml, config.toml or bin: its caches. */
+const CARGO_FOLDERS = ['registry', 'git', '.package-cache', '.package-cache-mutate', '.global-cache']
+/**
+ * The folders under a tool home that hold no program on PATH: a folder on
+ * PATH would let a guarded call leave a program that runs later by name.
+ */
+const DOTNET_FOLDERS = ['TelemetryStorageService', 'toolResolverCache', '*.dotnetFirstUseSentinel', '*.aspNetCertificateSentinel', '*.toolpath.sentinel']
+const GHCUP_FOLDERS = ['cache', 'tmp', 'logs', 'db', 'ghc']
+const JULIA_FOLDERS = ['packages', 'artifacts', 'compiled', 'registries', 'scratchspaces', 'logs', 'clones', 'environments']
 /** The Android user home without adbkey or debug.keystore. */
 const ANDROID_FOLDERS = ['avd', 'cache', 'build-cache', 'breakpad']
 
@@ -103,10 +110,9 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
     { at: [L, 'node-gyp'] },
     { at: [L, 'Yarn'], by: 'YARN_CACHE_FOLDER' },
     { at: [U, '.yarn\\berry'] },
-    { at: [L, 'pnpm'], by: 'PNPM_HOME' },
     { at: [L, 'pnpm-store'] },
     { at: [L, 'pnpm-cache'] },
-    { at: [U, '.bun'], by: 'BUN_INSTALL' },
+    ...homeRows(U, '.bun', ['install\\cache'], 'BUN_INSTALL'),
     { at: [L, 'deno'], by: 'DENO_DIR' },
     { at: [L, 'electron\\Cache'], by: 'ELECTRON_CACHE' },
     { at: [L, 'electron-builder\\Cache'] },
@@ -115,10 +121,9 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
     { at: [U, '.cache\\puppeteer'], by: 'PUPPETEER_CACHE_DIR' },
     { at: [U, '.node-gyp'] },
     { at: [U, '.npm'] },
-    { at: [R, 'nvm'], by: 'NVM_HOME' },
-    { by: 'NVM_SYMLINK' },
+    ...homeRows(R, 'nvm', ['v*'], 'NVM_HOME'),
     { at: [R, 'fnm'], by: 'FNM_DIR' },
-    { at: [L, 'Volta'], by: 'VOLTA_HOME' },
+    ...homeRows(L, 'Volta', ['cache', 'tmp', 'log', 'tools'], 'VOLTA_HOME'),
     { at: [L, 'node\\corepack'], by: 'COREPACK_HOME' },
     { at: [U, '.pnpm-store'] },
     { at: [L, 'pnpm\\store'], by: 'PNPM_STORE_PATH' },
@@ -167,7 +172,7 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
     { at: [U, '.konan'], by: 'KONAN_DATA_DIR' },
     { at: [U, '.java\\.userPrefs'] },
     { at: [U, '.groovy'] },
-    { at: [U, '.jbang'], by: 'JBANG_DIR' },
+    ...homeRows(U, '.jbang', ['cache'], 'JBANG_DIR'),
     { at: [U, '.sdkman'] },
   ],
   android: [
@@ -195,8 +200,7 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
     { at: [U, '.nuget\\packages'], by: 'NUGET_PACKAGES' },
     { at: [L, 'NuGet'] },
     { by: 'NUGET_HTTP_CACHE_PATH' },
-    { at: [U, '.dotnet'], by: 'DOTNET_CLI_HOME', under: ['.dotnet'] },
-    { at: [L, 'Microsoft\\dotnet'] },
+    ...DOTNET_FOLDERS.map((folder): Row => ({ at: [U, `.dotnet\\${folder}`], by: 'DOTNET_CLI_HOME', under: [`.dotnet\\${folder}`] })),
     { at: [U, '.templateengine'] },
     { at: [L, 'Temp\\MSBuildTemp*'] },
   ],
@@ -210,8 +214,6 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
     { by: 'GOMODCACHE' },
     { at: [L, 'go-build'], by: 'GOCACHE' },
     { at: [R, 'go'], by: 'GOENV' },
-    { at: [U, 'go\\bin'], by: 'GOBIN' },
-    { by: 'GOPATH', under: ['bin'] },
   ],
   ruby: [
     { at: [U, '.gem\\specs'] },
@@ -228,9 +230,9 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
     { at: [R, 'cabal'], by: 'CABAL_DIR' },
     { at: [L, 'cabal'] },
     { at: [R, 'stack'], by: 'STACK_ROOT' },
-    { at: [U, '.ghcup'], by: 'GHCUP_INSTALL_BASE_PREFIX', under: ['.ghcup'] },
+    ...GHCUP_FOLDERS.map((folder): Row => ({ at: [U, `.ghcup\\${folder}`], by: 'GHCUP_INSTALL_BASE_PREFIX', under: [`.ghcup\\${folder}`] })),
     { at: [U, '.opam'], by: 'OPAMROOT' },
-    { at: [U, '.mix'], by: 'MIX_HOME' },
+    ...homeRows(U, '.mix', ['archives', 'elixir'], 'MIX_HOME'),
     { at: [U, '.hex'], by: 'HEX_HOME' },
     { at: [U, '.cache\\rebar3'] },
     { at: [L, 'swiftpm'] },
@@ -259,9 +261,9 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
   ],
   otherLanguages: [
     { at: [L, 'zig'], by: 'ZIG_GLOBAL_CACHE_DIR' },
-    { at: [U, '.julia'], by: 'JULIA_DEPOT_PATH' },
+    ...homeRows(U, '.julia', JULIA_FOLDERS, 'JULIA_DEPOT_PATH'),
     { at: [L, 'R\\win-library'], by: 'R_LIBS_USER' },
-    { at: [U, '.nimble'], by: 'NIMBLE_DIR' },
+    ...homeRows(U, '.nimble', ['pkgs2', 'pkgs', 'packages_official.json'], 'NIMBLE_DIR'),
   ],
   toolManagers: [
     { at: [U, 'scoop\\cache'], by: 'SCOOP', under: ['cache'] },
@@ -347,7 +349,29 @@ const NEVER_UNDER_PROFILE = [
   '.android\\adbkey.pub',
   '.android\\debug.keystore',
   '.bazelrc',
+  // Folders on PATH: a program left there runs later by name.
+  '.cargo\\bin',
+  'go\\bin',
+  '.bun\\bin',
+  '.deno\\bin',
+  '.local\\bin',
+  '.dotnet\\tools',
+  '.ghcup\\bin',
+  '.jbang\\bin',
+  '.mix\\escripts',
+  '.julia\\bin',
+  '.julia\\config',
+  '.nimble\\bin',
+  'scoop\\shims',
   ...POWERSHELL_ITEMS.map(item => `Documents\\${item}`),
+]
+
+/** Items under LOCALAPPDATA no default may cover (G30): folders on PATH. */
+const NEVER_UNDER_LOCAL = [
+  'Volta\\bin',
+  'pnpm\\pnpm.exe',
+  'Microsoft\\dotnet\\dotnet.exe',
+  'Microsoft\\WindowsApps',
 ]
 
 /** Items under APPDATA no default may cover (G30). */
@@ -358,6 +382,7 @@ const NEVER_UNDER_ROAMING = [
   'Composer\\config.json',
   'NuGet\\NuGet.Config',
   'NuGet\\config',
+  'nvm\\nvm.exe',
 ]
 
 /** Joins a base folder and a relative path with one backslash; `/` becomes `\`. */
@@ -466,8 +491,14 @@ function forbiddenItems(env: (name: string) => string | undefined): string[] {
     const value = env(base)
     if (value) out.push(joinPath(value, ''))
   }
+  const local = env(L)
+  if (local) for (const item of NEVER_UNDER_LOCAL) out.push(joinPath(local, item))
   const roaming = env(R)
   if (roaming) for (const item of NEVER_UNDER_ROAMING) out.push(joinPath(roaming, item))
+  for (const name of ['NVM_HOME', 'NVM_SYMLINK', 'PNPM_HOME', 'GOBIN']) {
+    const value = env(name)
+    if (value) out.push(joinPath(value, ''))
+  }
   const oneDrive = env('OneDrive')
   if (oneDrive) for (const item of POWERSHELL_ITEMS) out.push(joinPath(oneDrive, `Documents\\${item}`))
   return out
