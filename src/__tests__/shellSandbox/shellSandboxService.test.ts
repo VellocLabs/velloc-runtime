@@ -12,6 +12,7 @@ import {
   type ShellSandboxHost,
 } from '../../shellSandbox/ShellSandboxService'
 import { readShellSandboxState, type ShellSandboxState } from '../../shellSandbox/shellSandboxProtocol'
+import type { ConfinementChoice } from '../../shellSandbox/confinementShape'
 
 const HOST_BACKEND = {
   id: 'test-backend',
@@ -41,18 +42,29 @@ const done = (over: Partial<BridgeWorkspacePrepareResult> = {}): BridgeWorkspace
 
 type Gate = { resolve: (result: BridgeWorkspacePrepareResult) => void }
 
-function rig(options: { enabled?: boolean; backend?: unknown; prepared?: boolean } = {}) {
+function rig(options: { enabled?: boolean; backend?: unknown; prepared?: boolean; delay?: () => Promise<void> } = {}) {
   let enabled = options.enabled ?? true
   const calls: string[] = []
   const gates: Gate[] = []
   const answers: BridgeWorkspacePrepareResult[] = []
   const progress: Array<(p: { request_id: string; done: number; failed: number }) => void> = []
+  let inFlight = 0
+  let mostInFlight = 0
   const operation = (name: string) => (root: string, onProgress: (p: never) => void) => {
     calls.push(`${name} ${root}`)
     progress.push(onProgress as never)
+    mostInFlight = Math.max(mostInFlight, inFlight + 1)
     const queued = answers.shift()
     if (queued) return Promise.resolve(queued)
-    return new Promise<BridgeWorkspacePrepareResult>(resolve => gates.push({ resolve }))
+    inFlight++
+    return new Promise<BridgeWorkspacePrepareResult>(resolve =>
+      gates.push({
+        resolve: result => {
+          inFlight--
+          resolve(result)
+        },
+      }),
+    )
   }
   const host: ShellSandboxHost = {
     backend: async () => {
@@ -76,13 +88,26 @@ function rig(options: { enabled?: boolean; backend?: unknown; prepared?: boolean
       calls.push(`write ${next}`)
       enabled = next
     },
-    delay: async () => {
-      calls.push('delay')
-    },
+    delay:
+      options.delay ??
+      (async () => {
+        calls.push('delay')
+      }),
   })
   const states: ShellSandboxState[] = []
   const unsubscribe = service.onStateChange(state => states.push(state))
-  return { service, calls, gates, answers, progress, states, unsubscribe, setFile: (next: boolean) => (enabled = next) }
+  return {
+    service,
+    calls,
+    gates,
+    answers,
+    progress,
+    states,
+    unsubscribe,
+    setFile: (next: boolean) => (enabled = next),
+    /** The most prepares and revokes the host had unanswered at once. */
+    mostInFlight: () => mostInFlight,
+  }
 }
 
 const settle = async (): Promise<void> => {
@@ -399,6 +424,188 @@ describe('workspace readiness', () => {
   })
 })
 
+describe('a request while an operation runs on the root', () => {
+  const shown = (states: ShellSandboxState[], from: number): string[] =>
+    states
+      .slice(from)
+      .map(state => state.workspaces[0]!)
+      .map(entry => `${entry.state}${entry.revoked ? ' revoked' : ''}`)
+      .filter((entry, at, all) => at === 0 || all[at - 1] !== entry)
+
+  it('a prepare asked for during a revoke runs once the revoke has ended', async () => {
+    const { service, gates, calls, states, progress, mostInFlight } = rig({ prepared: true })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+    const from = states.length
+    service.revoke(ROOT)
+    await settle()
+    service.prepare(ROOT)
+    await settle()
+    progress[0]!({ request_id: 'r', done: 5, failed: 0 })
+    expect(calls.filter(call => call.startsWith('prepare'))).toEqual([])
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'preparing' })
+    gates[0]!.resolve(done())
+    await settle()
+    expect(calls.slice(-2)).toEqual([`revoke ${ROOT}`, `prepare ${ROOT}`])
+    gates[1]!.resolve(done())
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+    expect(service.standing(ROOT)).toBe('ready')
+    expect(shown(states, from)).toEqual(['ready revoked', 'preparing', 'ready'])
+    expect(mostInFlight()).toBe(1)
+  })
+
+  it('a revoke asked for as a preparation finishes is carried out after it', async () => {
+    const { service, gates, calls, states, mostInFlight } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    const from = states.length
+    service.revoke(ROOT)
+    expect(calls).toContain(`cancel ${ROOT}`)
+    // The cancel reached the host after the walk: the prepare answers ready.
+    gates[0]!.resolve(done())
+    await settle()
+    expect(calls.at(-1)).toBe(`revoke ${ROOT}`)
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready', revoked: true })
+    gates[1]!.resolve(done())
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared', revoked: true })
+    expect(service.standing(ROOT)).toBe('declined')
+    expect(await service.whenReady(ROOT)).toEqual({ ready: false, reason: 'declined' })
+    expect(shown(states, from)).toEqual(['preparing revoked', 'ready revoked', 'unprepared revoked'])
+    expect(mostInFlight()).toBe(1)
+  })
+
+  it('after several switches in a row the last request holds, one operation at a time', async () => {
+    const { service, gates, calls, states, mostInFlight } = rig()
+    const revokes = () => calls.filter(call => call.startsWith('revoke')).length
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+
+    // Preparing, then revoke and prepare: prepared.
+    service.revoke(ROOT)
+    service.prepare(ROOT)
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'preparing' })
+    gates[0]!.resolve(done({ ready: false, reason: 'cancelled' }))
+    await settle()
+    expect(calls.at(-1)).toBe(`prepare ${ROOT}`)
+    gates[1]!.resolve(done())
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+    expect(revokes()).toBe(0)
+
+    // Revoking, then prepare, revoke, prepare, revoke: revoked, by the one revoke.
+    service.revoke(ROOT)
+    await settle()
+    for (const request of ['prepare', 'revoke', 'prepare', 'revoke'] as const) service[request](ROOT)
+    gates[2]!.resolve(done())
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared', revoked: true })
+    expect(revokes()).toBe(1)
+
+    // Preparing, then revoke, prepare, revoke, prepare: prepared.
+    service.prepare(ROOT)
+    await settle()
+    for (const request of ['revoke', 'prepare', 'revoke', 'prepare'] as const) service[request](ROOT)
+    gates[3]!.resolve(done({ ready: false, reason: 'cancelled' }))
+    await settle()
+    gates[4]!.resolve(done())
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+    expect(revokes()).toBe(1)
+    expect(gates).toHaveLength(5)
+    expect(mostInFlight()).toBe(1)
+    expect(states.every(state => readShellSandboxState(state) !== null)).toBe(true)
+  })
+
+  it('a prepare waiting behind a revoke is dropped by Cancel, and the root is declined', async () => {
+    const { service, gates, calls } = rig({ prepared: true })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    service.revoke(ROOT)
+    await settle()
+    service.prepare(ROOT)
+    await service.cancelPrepare(ROOT)
+    expect(calls).not.toContain(`cancel ${ROOT}`)
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready', revoked: true })
+    gates[0]!.resolve(done())
+    await settle()
+    expect(calls.filter(call => call.startsWith('prepare'))).toEqual([])
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared', revoked: true })
+    expect(service.standing(ROOT)).toBe('declined')
+  })
+
+  it('a Prepare during a preparation for an earlier shape prepares again for the new one', async () => {
+    let choice: ConfinementChoice = { shape: 'fence', options: [] }
+    const gates: Array<(result: BridgeWorkspacePrepareResult) => void> = []
+    const asked: string[] = []
+    const service = new ShellSandboxService({
+      host: {
+        backend: async () => ({ ...HOST_BACKEND, shapes: ['fence', 'relaxed'], defaultShape: 'fence' }) as never,
+        readiness: async () => ({ prepared: false }),
+        prepare: (_root, _onProgress, request) => {
+          asked.push(request?.shape ?? '')
+          return new Promise(resolve => gates.push(resolve))
+        },
+        revoke: () => new Promise<never>(() => {}),
+        cancelPrepare: async () => {},
+      },
+      readEnabled: async () => false,
+      writeEnabled: async () => {},
+      readChoice: async () => choice,
+      writeChoice: async next => {
+        choice = next
+      },
+    })
+    await service.load()
+    service.prepare(ROOT)
+    await settle()
+    await service.setConfinement({ shape: 'relaxed', options: [] })
+    service.prepare(ROOT)
+    gates[0]!({ ...done(), shape: 'fence' })
+    await settle()
+    expect(asked).toEqual(['fence', 'relaxed'])
+    gates[1]!({ ...done(), shape: 'relaxed' })
+    await settle()
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'ready' })
+  })
+
+  it('a Revoke during the readiness probe stops the preparation before the host prepares', async () => {
+    const { service, calls, gates, answers } = rig()
+    await service.load()
+    service.projectOpened(ROOT)
+    answers.push(done())
+    service.revoke(ROOT)
+    await settle()
+    expect(calls).toEqual([`readiness ${ROOT}`, `cancel ${ROOT}`, `revoke ${ROOT}`])
+    expect(gates).toHaveLength(0)
+    expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared', revoked: true })
+  })
+
+  it('a confined call during a revoke with a prepare waiting behind it is ready once that prepare is', async () => {
+    const { service, gates } = rig({ prepared: true })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    service.revoke(ROOT)
+    await settle()
+    service.prepare(ROOT)
+    let answered: unknown
+    void service.whenReady(ROOT).then(answer => (answered = answer))
+    gates[0]!.resolve(done())
+    await settle()
+    expect(answered).toBeUndefined()
+    gates[1]!.resolve(done())
+    await settle()
+    expect(answered).toEqual({ ready: true })
+  })
+})
+
 describe('a load asked for during a load', () => {
   it('runs after it, so the answer of a host port that came later is the one kept', async () => {
     let release: (() => void) | undefined
@@ -632,6 +839,23 @@ describe('where a project stands', () => {
 })
 
 describe('settledSoon', () => {
+  it('waits for a prepare queued behind a revoke as well', async () => {
+    const { service, gates } = rig({ prepared: true, delay: () => new Promise<void>(() => {}) })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    service.revoke(ROOT)
+    service.prepare(ROOT)
+    let settled = false
+    void service.settledSoon(ROOT, 1000).then(() => (settled = true))
+    gates[0]!.resolve(done())
+    await settle()
+    expect(settled).toBe(false)
+    gates[1]!.resolve(done())
+    await settle()
+    expect(settled).toBe(true)
+  })
+
   it('settles at once for a root with no operation running', async () => {
     const { service, calls } = rig({ prepared: true })
     await service.load()
