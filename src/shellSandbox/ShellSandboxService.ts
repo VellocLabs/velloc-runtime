@@ -3,8 +3,10 @@
  * backend description and each workspace root's readiness. Everything a
  * client sees is `getState()`, published on every change of state at once and
  * on progress at most once per `PROGRESS_PUBLISH_INTERVAL_MS`; every host call
- * is made here. One prepare or revoke runs per root at a time; a host answer of
- * `workspace-busy` is retried here and never shown. A host that reports no
+ * is made here. One prepare or revoke runs per root at a time; a prepare or
+ * revoke the person asks for while one runs waits for it, and only the latest
+ * of those runs next, unless the one running already serves it. A host answer
+ * of `workspace-busy` is retried here and never shown. A host that reports no
  * backend, or cannot be asked, counts as a backend that is not available.
  * A root whose preparation the person cancelled, or that they revoked, is
  * declined: nothing prepares it again but the person's own request.
@@ -73,10 +75,21 @@ export type WorkspaceStanding = 'ready' | 'preparing' | 'pending' | 'failed' | '
 export type WorkspaceNotReady = { ready: false; reason: string }
 export type WorkspaceWait = { ready: true } | WorkspaceNotReady
 
+type Operation = 'prepare' | 'revoke'
+
 const BUSY_REASON = 'workspace-busy'
 const CANCELLED_REASON = 'cancelled'
 const DECLINED_REASON = 'declined'
 const BUSY_RETRY_MS = 500
+const CANCELLED_HERE: BridgeWorkspacePrepareResult = {
+  ready: false,
+  reason: CANCELLED_REASON,
+  systemError: 0,
+  changed: false,
+  objectsDone: 0,
+  objectsFailed: 0,
+  failedObjects: [],
+}
 /** A root the host keeps answering busy for this long has failed. */
 const BUSY_RETRY_LIMIT = 240
 /** The shortest time between two publications that only move progress counts. */
@@ -94,6 +107,15 @@ type Workspace = {
   opened: boolean
   /** The prepare or revoke now running on this root. */
   running: Promise<void> | null
+  operation: Operation | null
+  /** The request (`requestKey`) the prepare now running prepares for. */
+  operationFor?: string
+  /** A cancel was sent for the prepare now running. */
+  cancelling: boolean
+  /** The person's latest request made while `running`, to run once it ends. */
+  next: Operation | null
+  /** The state a running revoke shows while a prepare waits behind it. */
+  stateUnderQueued?: WorkspaceReadiness['state']
   /** The sessions with a run-time built for this root, each with how many it has. */
   sessions: Map<string, number>
   /** One entry per shell call waiting for this root, by session. */
@@ -354,8 +376,18 @@ export class ShellSandboxService {
    * a preparation that is refused outright to have said so.
    */
   async settledSoon(root: string, ms: number): Promise<void> {
-    const running = this.workspaces.get(rootKey(root))?.running
-    if (running) await Promise.race([running, (this.deps.delay ?? wait)(ms)])
+    const workspace = this.workspaces.get(rootKey(root))
+    let running = workspace?.running
+    if (!workspace || !running) return
+    let late = false
+    const timer = (this.deps.delay ?? wait)(ms).then(() => {
+      late = true
+    })
+    // A request that waited behind the operation runs next; the wait covers it.
+    while (running && !late) {
+      await Promise.race([running, timer])
+      running = workspace.running
+    }
   }
 
   /** Where `root` stands; `unknown` for a root no session was built for. */
@@ -439,32 +471,68 @@ export class ShellSandboxService {
   /** The person asks for a preparation: a failed or revoked root is tried again. */
   prepare(root: string): void {
     const workspace = this.track(root)
-    if (workspace.running) return
     workspace.revoked = false
     workspace.cancelled = false
-    this.start(workspace, 'prepare', false)
+    if (workspace.running) this.queue(workspace, 'prepare')
+    else this.start(workspace, 'prepare', false)
   }
 
   /** Takes back what preparation added; the root is not prepared again on open. */
   revoke(root: string): void {
     const workspace = this.track(root)
     workspace.revoked = true
-    if (workspace.running) {
-      // The preparation in flight is stopped first; the revoke follows it.
-      void this.deps.host.cancelPrepare(workspace.root).catch(() => {})
-      void workspace.running.then(() => {
-        if (workspace.revoked && !workspace.running) this.start(workspace, 'revoke', false)
-      })
-      this.publish()
-      return
-    }
-    this.start(workspace, 'revoke', false)
+    if (workspace.running) this.queue(workspace, 'revoke')
+    else this.start(workspace, 'revoke', false)
   }
 
+  /**
+   * The person cancels the preparation of `root`: the one running, and one
+   * waiting behind a revoke, which then does not run.
+   */
   async cancelPrepare(root: string): Promise<void> {
     const workspace = this.workspaces.get(rootKey(root))
     if (!workspace?.running) return
+    if (workspace.next === 'prepare') {
+      workspace.next = null
+      workspace.cancelled = true
+      // The revoke running is still carried out.
+      if (workspace.operation === 'revoke') workspace.revoked = true
+      this.dropQueuedPrepare(workspace)
+      this.publish()
+    }
+    if (workspace.operation !== 'prepare') return
+    workspace.cancelling = true
     await this.deps.host.cancelPrepare(workspace.root)
+  }
+
+  /**
+   * A request made while an operation runs on the root. It replaces any
+   * request waiting, and none waits when the operation running serves it. A
+   * revoke stops a running preparation first.
+   */
+  private queue(workspace: Workspace, request: Operation): void {
+    if (request === 'revoke') this.dropQueuedPrepare(workspace)
+    const served =
+      workspace.operation === request &&
+      !workspace.cancelling &&
+      (request === 'revoke' || workspace.operationFor === requestKey(this.confinementRequest()))
+    workspace.next = served ? null : request
+    if (request === 'revoke' && workspace.operation === 'prepare' && !workspace.cancelling) {
+      workspace.cancelling = true
+      void this.deps.host.cancelPrepare(workspace.root).catch(() => {})
+    }
+    if (workspace.next === 'prepare' && workspace.operation === 'revoke' && !workspace.stateUnderQueued) {
+      workspace.stateUnderQueued = workspace.state
+      workspace.state = 'preparing'
+    }
+    this.publish()
+  }
+
+  /** Gives a running revoke back the state it showed before a prepare was queued behind it. */
+  private dropQueuedPrepare(workspace: Workspace): void {
+    if (!workspace.stateUnderQueued) return
+    workspace.state = workspace.stateUnderQueued
+    workspace.stateUnderQueued = undefined
   }
 
   getState(): ShellSandboxState {
@@ -473,16 +541,20 @@ export class ShellSandboxService {
       enabled: this.enabled,
       backend: backend ? backendView(backend) : null,
       confinement: { shape: this.choice.shape, options: [...this.choice.options] },
-      workspaces: [...this.workspaces.values()].map(workspace => ({
-        root: workspace.root,
-        state: workspace.state,
-        ...(workspace.state === 'preparing' && workspace.preparedBefore ? { preparedBefore: true as const } : {}),
-        ...(workspace.progress ? { progress: { ...workspace.progress } } : {}),
-        ...(workspace.error ? { error: { ...workspace.error } } : {}),
-        ...(workspace.revoked ? { revoked: true as const } : {}),
-        ...(workspace.sessions.size > 0 ? { sessions: [...workspace.sessions.keys()] } : {}),
-        ...(workspace.waiting.length > 0 ? { waitingSessions: [...new Set(workspace.waiting)] } : {}),
-      })),
+      workspaces: [...this.workspaces.values()].map(workspace => {
+        // A prepare waiting behind a revoke has no counts and no folder state of its own yet.
+        const queued = workspace.stateUnderQueued !== undefined
+        return {
+          root: workspace.root,
+          state: workspace.state,
+          ...(workspace.state === 'preparing' && workspace.preparedBefore && !queued ? { preparedBefore: true as const } : {}),
+          ...(workspace.progress && !queued ? { progress: { ...workspace.progress } } : {}),
+          ...(workspace.error ? { error: { ...workspace.error } } : {}),
+          ...(workspace.revoked ? { revoked: true as const } : {}),
+          ...(workspace.sessions.size > 0 ? { sessions: [...workspace.sessions.keys()] } : {}),
+          ...(workspace.waiting.length > 0 ? { waitingSessions: [...new Set(workspace.waiting)] } : {}),
+        }
+      }),
     }
   }
 
@@ -505,6 +577,9 @@ export class ShellSandboxService {
         cancelled: false,
         opened: false,
         running: null,
+        operation: null,
+        cancelling: false,
+        next: null,
         sessions: new Map(),
         waiting: [],
         preparedBefore: false,
@@ -520,13 +595,30 @@ export class ShellSandboxService {
     }
   }
 
-  private start(workspace: Workspace, operation: 'prepare' | 'revoke', probeFirst: boolean): void {
+  private start(workspace: Workspace, operation: Operation, probeFirst: boolean): void {
     workspace.state = operation === 'prepare' ? 'preparing' : workspace.state
     workspace.error = undefined
     workspace.progress = undefined
+    workspace.operation = operation
+    workspace.operationFor = requestKey(this.confinementRequest())
+    workspace.cancelling = false
+    workspace.stateUnderQueued = undefined
     const run = this.run(workspace, operation, probeFirst).finally(() => {
-      if (workspace.running === run) workspace.running = null
+      if (workspace.running === run) {
+        workspace.running = null
+        workspace.operation = null
+      }
       workspace.progress = undefined
+      const next = workspace.next
+      workspace.next = null
+      if (next === 'revoke' || (next === 'prepare' && !this.readyNow(workspace))) {
+        if (next === 'prepare') {
+          workspace.revoked = false
+          workspace.cancelled = false
+        }
+        this.start(workspace, next, false)
+        return
+      }
       // The shape or options changed while it ran: prepare once more for the new ones.
       if (operation === 'prepare' && workspace.state === 'ready' && workspace.opened && this.owesPreparation(workspace)) {
         this.start(workspace, 'prepare', true)
@@ -538,15 +630,18 @@ export class ShellSandboxService {
     this.publish()
   }
 
-  private async run(workspace: Workspace, operation: 'prepare' | 'revoke', probeFirst: boolean): Promise<void> {
+  private async run(workspace: Workspace, operation: Operation, probeFirst: boolean): Promise<void> {
     const { host } = this.deps
     const request = this.confinementRequest()
     const ready = (): void => {
       workspace.state = 'ready'
       workspace.readyFor = requestKey(request)
       workspace.preparedBefore = true
-      workspace.revoked = false
-      workspace.cancelled = false
+      // A revoke asked for while it ran still runs, and keeps the root declined.
+      if (workspace.next !== 'revoke') {
+        workspace.revoked = false
+        workspace.cancelled = false
+      }
     }
     try {
       if (operation === 'prepare' && this.backend?.preparation === 'instant') {
@@ -572,10 +667,13 @@ export class ShellSandboxService {
         operation === 'prepare'
           ? host.prepare(workspace.root, onProgress, request.shape ? request : {})
           : host.revoke(workspace.root, onProgress)
-      let result = await call()
+      // A cancel sent before the host had a prepare to stop ends the preparation here.
+      const next = (): Promise<BridgeWorkspacePrepareResult> =>
+        operation === 'prepare' && workspace.cancelling ? Promise.resolve(CANCELLED_HERE) : call()
+      let result = await next()
       for (let tries = 0; !result.ready && result.reason === BUSY_REASON && tries < BUSY_RETRY_LIMIT; tries++) {
         await (this.deps.delay ?? wait)(BUSY_RETRY_MS)
-        result = await call()
+        result = await next()
       }
       // The last counts reach clients before the state that ends the operation.
       this.flushProgress()
