@@ -157,6 +157,13 @@ export class ConversationEngine {
     return this.ledger.config.tools
   }
 
+  /** Rewrites the tool list where no turn sees it change: at once between
+   *  turns, else when the submitted turn in flight ends. A later rewrite
+   *  under the same `key` replaces one not yet applied. */
+  rewriteToolsBetweenTurns(key: string, rewrite: (tools: readonly ToolContract[]) => readonly ToolContract[]): void {
+    this.ledger.rewriteToolsBetweenTurns(key, rewrite)
+  }
+
   // Settings
 
   applyRuntimeSettings(settings: Record<string, unknown>): void {
