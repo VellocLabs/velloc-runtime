@@ -24,6 +24,7 @@ import type { ModelsLandingRequest } from "./sections/models/modelsPageLanding";
 import { ModelDataSection } from "./sections/ModelDataSection";
 import { NetworkSection } from "./sections/NetworkSection";
 import { SessionModelsSection } from "./sections/SessionModelsSection";
+import { ShellGuardSection } from "./sections/ShellGuardSection";
 import { PluginsSection } from "./sections/PluginsSection";
 import type {
   RemoteAccessConnection,
@@ -135,6 +136,8 @@ function SectionContent({
       return <SessionModelsSection catalog={catalog} />;
     case "memory":
       return <MemorySection />;
+    case "shellGuard":
+      return <ShellGuardSection />;
     case "plugins":
       return (
         <PluginsSection

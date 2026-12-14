@@ -17,6 +17,7 @@ import type {
 import type { UserModelDef } from '../../../config/nexusModelConfig/userModels'
 import type { SkillCatalogInput } from '../../bridge/protocol/skills'
 import type { AgentGlobalModel } from '../../bridge/protocol/agent'
+import type { ShellGuardFieldPatch } from '../../bridge/protocol/shellGuard'
 import type { NexusSettingsBridge } from '../nexusSettingsBridge'
 
 // --- features -------------------------------------------------------------
@@ -111,6 +112,21 @@ export function memorySetField(
   patch: MemoryFieldPatch,
 ): Promise<BrowserBridgeResult<'memory', 'setField'>> {
   return bridge.request(createBridgeRoute('memory', 'setField'), { patch })
+}
+
+// --- shellGuard (Settings → Write guard) ------------------------------------
+
+export function shellGuardSnapshot(
+  bridge: NexusSettingsBridge,
+): Promise<BrowserBridgeResult<'shellGuard', 'snapshot'>> {
+  return bridge.request(createBridgeRoute('shellGuard', 'snapshot'), {})
+}
+
+export function shellGuardSetField(
+  bridge: NexusSettingsBridge,
+  patch: ShellGuardFieldPatch,
+): Promise<BrowserBridgeResult<'shellGuard', 'setField'>> {
+  return bridge.request(createBridgeRoute('shellGuard', 'setField'), { patch })
 }
 
 // --- sessionModels (Settings → Session models: tier dictionary + router) ---

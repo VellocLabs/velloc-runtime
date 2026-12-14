@@ -19,6 +19,7 @@ import type { SearchBridgeActionMap } from './search'
 import type { SecretsBridgeActionMap } from './secrets'
 import type { SessionBridgeCapabilityMap } from './session'
 import type { ShellBridgeActionMap } from './shell'
+import type { ShellGuardBridgeActionMap } from './shellGuard'
 import type { SqliteBridgeActionMap } from './sqlite'
 import type { SkillsBridgeActionMap } from './skills'
 import type { SessionImportBridgeActionMap } from './sessionImport'
@@ -123,6 +124,9 @@ export type WorkerCapabilityMap = {
   // Provider persistence in settings.json. Not the C++ providers adapter —
   // that one is `providerAuth` above.
   providers: ProvidersBridgeActionMap
+  // The Settings → Write guard page: the user layer's `shellGuard` section and
+  // the generated default folders. See ./shellGuard.ts.
+  shellGuard: ShellGuardBridgeActionMap
 }
 
 export type BrowserBridgeCapabilityMap = NativeCapabilityMap & WorkerCapabilityMap
@@ -180,6 +184,7 @@ const WORKER_CAPABILITY_SET: Readonly<Record<WorkerCapability, true>> = {
   skills: true,
   sessionImport: true,
   providers: true,
+  shellGuard: true,
 }
 
 export const WORKER_CAPABILITIES = Object.keys(

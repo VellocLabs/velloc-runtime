@@ -1,6 +1,7 @@
 /**
  * The settings capabilities (`providers`, `features`, `agent`, `profile`,
- * `memory`, `sessionModels`, `mcpSettings`, `plugins`, `skills`, `sessionImport`)
+ * `memory`, `sessionModels`, `shellGuard`, `mcpSettings`, `plugins`, `skills`,
+ * `sessionImport`)
  * on the runtime connection (P-3): requests through the hub, `*.changed`
  * broadcasts as `settings/<cap>` deltas. Same `request` / `subscribeEvents` /
  * `dispose` shape as the bridge; this app opens no WebUI settings port.
