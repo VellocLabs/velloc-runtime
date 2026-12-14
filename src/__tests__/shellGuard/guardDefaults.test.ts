@@ -172,6 +172,33 @@ describe('what no default covers', () => {
     }
   })
 
+  it('drops a relocation inside .ssh or .gnupg, keeping only known_hosts', () => {
+    const paths = lower(pathsOf({
+      ...BASE,
+      HISTFILE: `${HOME}\\.ssh\\authorized_keys`,
+      XDG_CACHE_HOME: `${HOME}\\.gnupg\\cache`,
+      XDG_STATE_HOME: `${HOME}\\.SSH\\state`,
+    }))
+    for (const dropped of ['.ssh\\authorized_keys', '.gnupg\\cache', '.ssh\\state']) {
+      expect(paths, dropped).not.toContain(`${HOME}\\${dropped}`.toLowerCase())
+    }
+    expect(lower(pathsOf({ ...BASE, HISTFILE: `${HOME}\\.ssh\\known_hosts` })))
+      .toContain(`${HOME}\\.ssh\\known_hosts`.toLowerCase())
+  })
+
+  it('reads a name with trailing dots or spaces as Windows does, and drops device paths', () => {
+    const paths = lower(pathsOf({
+      ...BASE,
+      XDG_DATA_HOME: `${HOME}\\.ssh.`,
+      XDG_CACHE_HOME: `${HOME}\\.gnupg \\cache`,
+      CARGO_HOME: `\\\\?\\${HOME}`,
+      RUSTUP_HOME: '\\\\.\\D:\\rustup',
+    }))
+    expect(paths).not.toContain(`${HOME}\\.ssh.`.toLowerCase())
+    expect(paths).not.toContain(`${HOME}\\.gnupg \\cache`.toLowerCase())
+    expect(paths.some(path => path.startsWith('\\\\?\\') || path.startsWith('\\\\.\\'))).toBe(false)
+  })
+
   it('lists the PowerShell module folders under OneDrive only when it is set', () => {
     expect(pathsOf(BASE).some(path => path.includes('OneDrive'))).toBe(false)
     expect(pathsOf({ ...BASE, OneDrive: 'C:\\Users\\max\\OneDrive' })).toContain(

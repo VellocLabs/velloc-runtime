@@ -327,8 +327,10 @@ function joinPath(base: string, rest: string): string {
   return head.endsWith('\\') ? head + rest : `${head}\\${rest}`
 }
 
+/** Windows drops trailing dots and spaces from a name, so `.ssh.` is `.ssh`. */
 function folded(path: string): string[] {
   return path.replace(/\//g, '\\').replace(/\\+$/, '').toLowerCase().split('\\')
+      .map(component => component.replace(/[. ]+$/, '') || component)
 }
 
 /** `*` within one component, case-insensitive (G18). */
@@ -344,6 +346,32 @@ function covers(folder: string, item: string): boolean {
   const target = folded(item)
   if (rule.length > target.length) return false
   return rule.every((pattern, i) => componentMatches(pattern, target[i]!))
+}
+
+/** Profile folders no default may lie inside, apart from `KNOWN_HOSTS` (G30). */
+const NEVER_INSIDE_PROFILE = ['.ssh', '.gnupg']
+const KNOWN_HOSTS = '.ssh\\known_hosts'
+
+/** The folders no default may lie inside in this environment. */
+function forbiddenInside(env: (name: string) => string | undefined): { folders: string[]; except: string[] } {
+  const profile = env(U)
+  if (!profile) return { folders: [], except: [] }
+  return {
+    folders: NEVER_INSIDE_PROFILE.map(item => joinPath(profile, item)),
+    except: [joinPath(profile, KNOWN_HOSTS)],
+  }
+}
+
+/** True when `path` is the same folder as `other`. */
+function sameFolder(path: string, other: string): boolean {
+  const a = folded(path)
+  const b = folded(other)
+  return a.length === b.length && a.every((component, i) => component === b[i])
+}
+
+/** `\\?\` and `\\.\` name the same folders by another spelling, past the checks here. */
+function isDevicePath(path: string): boolean {
+  return /^[\\/]{2}[?.][\\/]/.test(path)
 }
 
 /** The folders no default may cover in this environment. */
@@ -399,10 +427,13 @@ export type GuardDefaultsOptions = {
 export function guardDefaults(environment: GuardEnvironment, options: GuardDefaultsOptions = {}): GuardDefault[] {
   const env = readerOf(environment)
   const forbidden = forbiddenItems(env)
+  const inside = forbiddenInside(env)
   const out: GuardDefault[] = []
   const add = (ecosystem: GuardEcosystem, path: string, relocatedBy?: string) => {
-    if (!isGuardRuleForm(path) || isRoot(path)) return
+    if (!isGuardRuleForm(path) || isRoot(path) || isDevicePath(path)) return
     if (forbidden.some(item => covers(path, item))) return
+    const insideSecret = inside.folders.some(folder => covers(folder, path))
+    if (insideSecret && !inside.except.some(item => sameFolder(path, item))) return
     out.push(relocatedBy ? { ecosystem, path, relocatedBy } : { ecosystem, path })
   }
   for (const ecosystem of GUARD_ECOSYSTEMS) {
