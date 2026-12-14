@@ -49,3 +49,12 @@ export function isGuardRuleForm(rule: string): boolean {
 export function guardRuleBytes(rule: string): number {
   return new TextEncoder().encode(rule).length
 }
+
+/**
+ * One key per folder: case, `/` or `\` and trailing separators aside, as
+ * Windows names it. A drive root keeps its separator.
+ */
+export function guardFolderKey(rule: string): string {
+  const folded = rule.trim().replace(/\//g, '\\').toLowerCase()
+  return /^[a-z]:\\$/.test(folded) ? folded : folded.replace(/\\+$/, '')
+}

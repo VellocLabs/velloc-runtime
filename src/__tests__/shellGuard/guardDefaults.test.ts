@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import { normalizeSettings } from '../../settings/settingsNormalize'
 import { GUARD_ECOSYSTEMS, guardDefaults, type GuardEnvironment } from '../../shellGuard/guardDefaults'
-import { isGuardRuleForm } from '../../shellGuard/guardRuleForm'
+import { guardFolderKey, isGuardRuleForm } from '../../shellGuard/guardRuleForm'
 
 const HOME = 'C:\\Users\\max'
 const LOCAL = 'C:\\Users\\max\\AppData\\Local'
@@ -218,6 +218,14 @@ describe('rule form (G1)', () => {
     for (const rule of ['', 'work', '\\work', 'C:work', 'C:\\a\\..\\b', 'C:\\a\\.. \\b', 'C:\\a\0b', '*:\\x', '\\\\ser*\\share\\x', '\\\\server\\sh*\\x', '\\\\server']) {
       expect(isGuardRuleForm(rule), JSON.stringify(rule)).toBe(false)
     }
+  })
+})
+
+describe('one key per folder', () => {
+  it('ignores case, separators, trailing separators and surrounding space', () => {
+    expect(guardFolderKey(' D:/Work/Build/ ')).toBe(guardFolderKey('d:\\work\\build'))
+    expect(guardFolderKey('D:\\')).toBe('d:\\')
+    expect(guardFolderKey('D:\\work')).not.toBe(guardFolderKey('D:\\work2'))
   })
 })
 
