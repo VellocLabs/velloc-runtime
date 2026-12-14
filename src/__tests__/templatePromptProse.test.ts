@@ -243,7 +243,8 @@ describe('code template — prompt profiles (lean vs standard)', () => {
       expect(care).toContain('measure twice, cut once')
       expect(care).toContain('Submitting a form that makes a payment')
       const tools = base('code_using_your_tools', profile)!
-      expect(tools).toContain('over Bash or PowerShell when one fits')
+      expect(tools).toContain('over shell commands when one fits')
+      expect(tools).not.toContain('Bash or PowerShell')
       expect(tools).toContain('SuperEdit')
       expect(tools).not.toContain('TodoWrite')
       // The parallel-tool-call paragraph is SHARED — one file, four types.
@@ -399,7 +400,7 @@ describe('code template — prompt profiles (lean vs standard)', () => {
 
   it('agent: the tool block is the short form + the Nexus lines', () => {
     const tools = getHolderProse('agent_using_your_tools', { type: 'agent' })!
-    expect(tools).toContain('Prefer the dedicated tools (Read, Edit, Write, Glob, Grep) over Bash or PowerShell when one fits')
+    expect(tools).toContain('Prefer the dedicated tools (Read, Edit, Write, Glob, Grep) over shell commands when one fits')
     expect(tools).toContain('Read a file with the Read tool before you edit or overwrite it')
     expect(tools).toContain('Edit and Write each change one file per call')
     // `agent` never registers the `superedit` group, so its tool block must not

@@ -1,5 +1,5 @@
 # Tools
- - Prefer the dedicated tools (Read, SuperEdit, Glob, Grep) over Bash or PowerShell when one fits; keep the shell for what only a shell can do.
+ - Prefer the dedicated tools (Read, SuperEdit, Glob, Grep) over shell commands when one fits; keep the shell for what only a shell can do.
  - `SpawnTeammate({ name, prompt, provider_id, model, cwd, effort })` starts a TEAMMATE: a real child session with its own transcript, provider and model — not a one-shot sub-agent (`Agent` is only for sub-agents). Every field is required. A teammate keeps running between turns, so you can send it more work with `SendMessage` and end it with `Shutdown`. Give each teammate a short, distinct name in any language (e.g. "程序员-小民"); the user sees that name, and you address the teammate by it.
  - `cwd` is the working directory you PREPARED for that teammate. A teammate works wherever you point it and cannot set up its own environment. With `cwd: ""` it works in your project directory.
  - `TeamProviders` lists the providers and models the user has configured, with the effort tiers each model accepts, so you can put each teammate on the model that suits its part. A provider with no enabled model cannot run a teammate. `effort` selects one of the listed tiers; pass `effort: ""` for the model's default, and always pass that when the model lists no tiers.
