@@ -542,6 +542,8 @@ export type NexusSettingsV1 = {
   modelMasking?: NexusModelMaskingSettings
   /** The shell write sandbox (F-44). Honoured from the user settings file only. */
   shellSandbox?: NexusShellSandboxSettings
+  /** The shell write guard (F-45). Honoured from the user settings file only. */
+  shellGuard?: NexusShellGuardSettings
   // Future top-level sections (browserTools, host, …) land here.
   // Keep them optional so older builds ignoring them stay no-op loads.
 }
@@ -559,6 +561,15 @@ export type NexusShellSandboxSettings = {
 
 /** A declined project root (F-44). */
 export type NexusShellSandboxDeclined = { root: string; by: 'revoke' | 'cancel' }
+
+/** The shell write guard (F-45). On unless `enabled` is `false`. */
+export type NexusShellGuardSettings = {
+  enabled?: boolean
+  /** Folders a guarded shell call may also write, as written (G21). */
+  allowWrite?: string[]
+  /** Generated-default ecosystems switched off, by id (G31); only `false` is stored. */
+  defaults?: Record<string, false>
+}
 
 /** Model egress masking (F-39): replace each rule's `match` with its
  *  `alias` in what is sent to a model provider, and back in the reply. The

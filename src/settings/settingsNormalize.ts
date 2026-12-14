@@ -16,6 +16,7 @@ import {
   type NexusModelMaskingSettings,
   type NexusShellSandboxDeclined,
   type NexusShellSandboxSettings,
+  type NexusShellGuardSettings,
   type NexusSettingsV1,
 } from './settingsTypes'
 import { normalizeModelTiers, normalizeSessionModelPolicy } from './sessionModelSettings'
@@ -632,7 +633,28 @@ export function normalizeSettings(
     if (Object.keys(section).length > 0) out.shellSandbox = section
   }
 
+  const shellGuard = normalizeShellGuard(rawAny.shellGuard)
+  if (shellGuard) out.shellGuard = shellGuard
+
   return out
+}
+
+/** The `shellGuard` section (F-45): a real boolean, non-empty folder strings, and ecosystems set to `false`. */
+function normalizeShellGuard(raw: unknown): NexusShellGuardSettings | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const { enabled, allowWrite, defaults } = raw as Record<string, unknown>
+  const out: NexusShellGuardSettings = {}
+  if (typeof enabled === 'boolean') out.enabled = enabled
+  if (Array.isArray(allowWrite)) {
+    const folders = allowWrite.filter((folder): folder is string => typeof folder === 'string' && folder.trim() !== '')
+    if (folders.length > 0) out.allowWrite = folders
+  }
+  if (defaults && typeof defaults === 'object' && !Array.isArray(defaults)) {
+    const off: Record<string, false> = {}
+    for (const [id, value] of Object.entries(defaults)) if (value === false) off[id] = false
+    if (Object.keys(off).length > 0) out.defaults = off
+  }
+  return Object.keys(out).length > 0 ? out : undefined
 }
 
 /** `shellSandbox.declined` (F-44): entries with a root and a known `by`, first entry per root kept. */

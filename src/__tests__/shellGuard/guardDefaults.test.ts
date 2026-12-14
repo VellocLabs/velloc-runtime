@@ -1,0 +1,279 @@
+/**
+ * The write guard's generated default folders (F-45 G28-G30) and the
+ * `shellGuard` settings section.
+ */
+import { describe, expect, it } from 'vitest'
+import { normalizeSettings } from '../../settings/settingsNormalize'
+import { GUARD_ECOSYSTEMS, guardDefaults, type GuardEnvironment } from '../../shellGuard/guardDefaults'
+import { guardFolderKey, isGuardRuleForm } from '../../shellGuard/guardRuleForm'
+
+const HOME = 'C:\\Users\\max'
+const LOCAL = 'C:\\Users\\max\\AppData\\Local'
+const ROAMING = 'C:\\Users\\max\\AppData\\Roaming'
+
+const BASE: GuardEnvironment = {
+  USERPROFILE: HOME,
+  LOCALAPPDATA: LOCAL,
+  APPDATA: ROAMING,
+  TEMP: `${LOCAL}\\Temp`,
+  TMP: `${LOCAL}\\Temp`,
+}
+
+function pathsOf(env: GuardEnvironment, off?: string[]): string[] {
+  return guardDefaults(env, off ? { off: new Set(off) } : {}).map(entry => entry.path)
+}
+
+const lower = (paths: string[]) => paths.map(path => path.toLowerCase())
+
+describe('generated defaults from the environment', () => {
+  it('lists folders for every ecosystem, each in the form the host accepts', () => {
+    const entries = guardDefaults(BASE)
+    for (const ecosystem of GUARD_ECOSYSTEMS) {
+      expect(entries.some(entry => entry.ecosystem === ecosystem), ecosystem).toBe(true)
+    }
+    for (const entry of entries) expect(isGuardRuleForm(entry.path), entry.path).toBe(true)
+  })
+
+  it('resolves USERPROFILE, LOCALAPPDATA, APPDATA and the temporary folders', () => {
+    const paths = pathsOf(BASE)
+    expect(paths).toContain(`${LOCAL}\\Temp`)
+    expect(paths).toContain(`${HOME}\\.cache`)
+    expect(paths).toContain(`${LOCAL}\\npm-cache`)
+    expect(paths).toContain(`${ROAMING}\\nvm`)
+    expect(paths).toContain(`${HOME}\\.cargo`)
+    expect(paths).toContain(`${LOCAL}\\Temp\\MSBuildTemp*`)
+    expect(paths).toContain(`${HOME}\\_bazel_*`)
+    expect(paths).toContain(`${LOCAL}\\Microsoft\\TypeScript`)
+  })
+
+  it('leaves out the rows whose base variable is unset', () => {
+    const paths = pathsOf({ USERPROFILE: HOME })
+    expect(paths).toContain(`${HOME}\\.cargo`)
+    expect(paths.some(path => path.startsWith(LOCAL))).toBe(false)
+    expect(paths.some(path => path.startsWith(ROAMING))).toBe(false)
+    expect(pathsOf({})).toEqual([])
+  })
+
+  it('reads variable names case-insensitively and ignores trailing separators', () => {
+    const paths = pathsOf({ userprofile: `${HOME}\\`, localappdata: `${LOCAL}/` })
+    expect(paths).toContain(`${HOME}\\.rustup`)
+    expect(paths).toContain(`${LOCAL}\\npm-cache`)
+  })
+
+  it('lets a set relocation variable replace its default', () => {
+    const entries = guardDefaults({ ...BASE, npm_config_cache: 'D:\\caches\\npm', CARGO_HOME: 'E:/rust/cargo' })
+    const paths = entries.map(entry => entry.path)
+    expect(paths).not.toContain(`${LOCAL}\\npm-cache`)
+    expect(entries).toContainEqual({ ecosystem: 'node', path: 'D:\\caches\\npm', relocatedBy: 'npm_config_cache' })
+    expect(paths).not.toContain(`${HOME}\\.cargo`)
+    expect(paths).toContain('E:\\rust\\cargo')
+  })
+
+  it('adds a folder for a variable with no default only when it is set', () => {
+    expect(pathsOf(BASE).some(path => path.startsWith('D:\\target'))).toBe(false)
+    expect(guardDefaults({ ...BASE, CARGO_TARGET_DIR: 'D:\\target' })).toContainEqual({
+      ecosystem: 'rust',
+      path: 'D:\\target',
+      relocatedBy: 'CARGO_TARGET_DIR',
+    })
+  })
+
+  it('allows only the named folders under FLUTTER_ROOT, VCPKG_ROOT and SCOOP', () => {
+    const paths = pathsOf({ ...BASE, FLUTTER_ROOT: 'C:\\flutter', VCPKG_ROOT: 'C:\\vcpkg', SCOOP: 'D:\\scoop' })
+    expect(paths).toContain('C:\\flutter\\bin\\cache')
+    expect(paths).not.toContain('C:\\flutter')
+    expect(paths.filter(path => path.startsWith('C:\\vcpkg'))).toEqual([
+      'C:\\vcpkg\\downloads',
+      'C:\\vcpkg\\buildtrees',
+      'C:\\vcpkg\\packages',
+    ])
+    expect(paths.filter(path => path.toLowerCase().includes('scoop'))).toEqual(['D:\\scoop\\cache', 'D:\\scoop\\persist'])
+  })
+
+  it('splits the multi-folder variables on semicolons', () => {
+    const paths = pathsOf({ ...BASE, GOPATH: 'D:\\go1; D:\\go2', NLTK_DATA: 'D:\\nltk;E:\\nltk;' })
+    expect(paths).toEqual(expect.arrayContaining(['D:\\go1\\pkg', 'D:\\go2\\pkg', 'D:\\go1\\bin', 'D:\\go2\\bin']))
+    expect(paths).not.toContain(`${HOME}\\go\\pkg`)
+    expect(paths).toEqual(expect.arrayContaining(['D:\\nltk', 'E:\\nltk']))
+  })
+
+  it('drops a relocation that is not an absolute path', () => {
+    const entries = guardDefaults({ ...BASE, PIP_CACHE_DIR: 'cache\\pip', PLAYWRIGHT_BROWSERS_PATH: '0', GOCACHE: 'D:\\a\\..\\b' })
+    const paths = entries.map(entry => entry.path)
+    expect(paths).not.toContain('cache\\pip')
+    expect(paths).not.toContain('0')
+    expect(paths).not.toContain('D:\\a\\..\\b')
+    expect(entries.every(entry => isGuardRuleForm(entry.path))).toBe(true)
+  })
+
+  it('leaves out every folder of an ecosystem switched off', () => {
+    const entries = guardDefaults(BASE, { off: new Set(['node', 'rust']) })
+    expect(entries.some(entry => entry.ecosystem === 'node' || entry.ecosystem === 'rust')).toBe(false)
+    expect(entries.some(entry => entry.ecosystem === 'python')).toBe(true)
+  })
+})
+
+describe('what no default covers', () => {
+  const SECRETS = [
+    `${HOME}\\.ssh\\id_ed25519`,
+    `${HOME}\\.gnupg\\pubring.kbx`,
+    `${HOME}\\.git-credentials`,
+    `${HOME}\\.gitconfig`,
+    `${HOME}\\.npmrc`,
+    `${HOME}\\.pypirc`,
+    `${HOME}\\.docker\\config.json`,
+    `${HOME}\\.kube\\config`,
+    `${HOME}\\.aws\\credentials`,
+    `${HOME}\\.aws\\config`,
+    `${HOME}\\.netrc`,
+    `${HOME}\\.m2\\settings.xml`,
+    `${HOME}\\.gradle\\gradle.properties`,
+    `${HOME}\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1`,
+    `${HOME}\\Documents\\WindowsPowerShell\\profile.ps1`,
+  ]
+
+  const coversItem = (rule: string, item: string) => {
+    const a = rule.toLowerCase().split('\\')
+    const b = item.toLowerCase().split('\\')
+    return a.length <= b.length && a.every((part, i) => new RegExp(`^${part.replace(/[.]/g, '\\.').replace(/\*/g, '.*')}$`).test(b[i]!))
+  }
+
+  it('never covers a credential, a tool configuration with secrets, or a shell profile', () => {
+    for (const rule of pathsOf({ ...BASE, OneDrive: `${HOME}\\OneDrive` })) {
+      for (const secret of SECRETS) expect(coversItem(rule, secret), `${rule} covers ${secret}`).toBe(false)
+    }
+  })
+
+  it('lists Maven and Gradle homes by sub-folder, and known_hosts as one file', () => {
+    const paths = lower(pathsOf(BASE))
+    expect(paths).not.toContain(`${HOME}\\.m2`.toLowerCase())
+    expect(paths).not.toContain(`${HOME}\\.gradle`.toLowerCase())
+    expect(paths).toContain(`${HOME}\\.m2\\repository`.toLowerCase())
+    expect(paths).toContain(`${HOME}\\.gradle\\caches`.toLowerCase())
+    expect(paths).toContain(`${HOME}\\.ssh\\known_hosts`.toLowerCase())
+    const relocated = pathsOf({ ...BASE, GRADLE_USER_HOME: 'D:\\gradle' })
+    expect(relocated).toContain('D:\\gradle\\caches')
+    expect(relocated).not.toContain('D:\\gradle')
+  })
+
+  it('drops a relocation to the profile, a secret folder, a base folder or a drive root', () => {
+    const paths = lower(pathsOf({
+      ...BASE,
+      CARGO_HOME: HOME,
+      XDG_DATA_HOME: `${HOME}\\.ssh`,
+      YARN_CACHE_FOLDER: LOCAL,
+      COMPOSER_HOME: ROAMING,
+      CARGO_TARGET_DIR: 'D:\\',
+      BUN_INSTALL: '\\\\server\\share',
+      HF_HOME: `${HOME}\\Documents`,
+    }))
+    for (const dropped of [HOME, `${HOME}\\.ssh`, LOCAL, ROAMING, 'D:\\', '\\\\server\\share', `${HOME}\\Documents`]) {
+      expect(paths, dropped).not.toContain(dropped.toLowerCase())
+    }
+  })
+
+  it('drops a relocation inside .ssh or .gnupg, keeping only known_hosts', () => {
+    const paths = lower(pathsOf({
+      ...BASE,
+      HISTFILE: `${HOME}\\.ssh\\authorized_keys`,
+      XDG_CACHE_HOME: `${HOME}\\.gnupg\\cache`,
+      XDG_STATE_HOME: `${HOME}\\.SSH\\state`,
+    }))
+    for (const dropped of ['.ssh\\authorized_keys', '.gnupg\\cache', '.ssh\\state']) {
+      expect(paths, dropped).not.toContain(`${HOME}\\${dropped}`.toLowerCase())
+    }
+    expect(lower(pathsOf({ ...BASE, HISTFILE: `${HOME}\\.ssh\\known_hosts` })))
+      .toContain(`${HOME}\\.ssh\\known_hosts`.toLowerCase())
+  })
+
+  it('reads a name with trailing dots or spaces as Windows does, and drops device paths', () => {
+    const paths = lower(pathsOf({
+      ...BASE,
+      XDG_DATA_HOME: `${HOME}\\.ssh.`,
+      XDG_CACHE_HOME: `${HOME}\\.gnupg \\cache`,
+      CARGO_HOME: `\\\\?\\${HOME}`,
+      RUSTUP_HOME: '\\\\.\\D:\\rustup',
+    }))
+    expect(paths).not.toContain(`${HOME}\\.ssh.`.toLowerCase())
+    expect(paths).not.toContain(`${HOME}\\.gnupg \\cache`.toLowerCase())
+    expect(paths.some(path => path.startsWith('\\\\?\\') || path.startsWith('\\\\.\\'))).toBe(false)
+  })
+
+  it('drops a relocation spelt another way: a dot or empty component, an admin or local share, a short name', () => {
+    const paths = lower(pathsOf({
+      ...BASE,
+      CARGO_HOME: `${HOME}\\.\\.ssh`,
+      RUSTUP_HOME: 'C:\\Users\\\\max',
+      GOCACHE: '\\\\localhost\\C$\\Users\\max',
+      DENO_DIR: '\\\\fileserver\\D$\\deno',
+      BUN_INSTALL: 'C:\\Users\\MAXIMI~1',
+    }))
+    for (const dropped of [`${HOME}\\.\\.ssh`, 'C:\\Users\\\\max', '\\\\localhost\\C$\\Users\\max',
+      '\\\\fileserver\\D$\\deno', 'C:\\Users\\MAXIMI~1']) {
+      expect(paths, dropped).not.toContain(dropped.toLowerCase())
+    }
+    const shortTemp = 'C:\\Users\\MAXIMI~1\\AppData\\Local\\Temp'
+    expect(pathsOf({ ...BASE, TEMP: shortTemp })).toContain(shortTemp)
+  })
+
+  it('drops a relocation inside the Start menu or a system folder, and guards the profile from HOMEPATH', () => {
+    const env: GuardEnvironment = {
+      ...BASE,
+      SystemRoot: 'C:\\Windows',
+      ProgramFiles: 'C:\\Program Files',
+      GOBIN: `${ROAMING}\\Microsoft\\Windows\\Start Menu\\Programs\\Startup`,
+      GOMODCACHE: 'C:\\Windows\\System32\\cache',
+      NIMBLE_DIR: 'C:\\Program Files',
+    }
+    const paths = lower(pathsOf(env))
+    for (const dropped of [env.GOBIN!, env.GOMODCACHE!, env.NIMBLE_DIR!]) {
+      expect(paths, dropped).not.toContain(dropped.toLowerCase())
+    }
+    const { USERPROFILE: _, ...noProfile } = BASE
+    const fromHome = lower(pathsOf({ ...noProfile, HOMEDRIVE: 'C:', HOMEPATH: '\\Users\\max', XDG_CACHE_HOME: `${HOME}\\.ssh` }))
+    expect(fromHome).not.toContain(`${HOME}\\.ssh`.toLowerCase())
+  })
+
+  it('lists the PowerShell module folders under OneDrive only when it is set', () => {
+    expect(pathsOf(BASE).some(path => path.includes('OneDrive'))).toBe(false)
+    expect(pathsOf({ ...BASE, OneDrive: 'C:\\Users\\max\\OneDrive' })).toContain(
+      'C:\\Users\\max\\OneDrive\\Documents\\PowerShell\\Modules',
+    )
+  })
+})
+
+describe('rule form (G1)', () => {
+  it('accepts absolute drive and share paths with a wildcard after the root', () => {
+    for (const rule of ['C:\\work', 'c:/work/x', 'D:\\a\\b*c', '\\\\server\\share\\x', '\\\\server\\share\\*']) {
+      expect(isGuardRuleForm(rule), rule).toBe(true)
+    }
+  })
+
+  it('refuses relative paths, parent components, NUL, and a wildcard in the drive or share', () => {
+    for (const rule of ['', 'work', '\\work', 'C:work', 'C:\\a\\..\\b', 'C:\\a\\.. \\b', 'C:\\a\0b', '*:\\x', '\\\\ser*\\share\\x', '\\\\server\\sh*\\x', '\\\\server']) {
+      expect(isGuardRuleForm(rule), JSON.stringify(rule)).toBe(false)
+    }
+  })
+})
+
+describe('one key per folder', () => {
+  it('ignores case, separators, trailing separators and surrounding space', () => {
+    expect(guardFolderKey(' D:/Work/Build/ ')).toBe(guardFolderKey('d:\\work\\build'))
+    expect(guardFolderKey('D:\\')).toBe('d:\\')
+    expect(guardFolderKey('D:\\work')).not.toBe(guardFolderKey('D:\\work2'))
+  })
+})
+
+describe('the shellGuard settings section', () => {
+  it('keeps a real boolean, non-empty folder strings and ecosystems set to false', () => {
+    const settings = normalizeSettings({
+      shellGuard: { enabled: false, allowWrite: ['D:\\shared', '', 3, ' '], defaults: { node: false, rust: true, go: 'no' }, extra: 1 },
+    } as never)
+    expect(settings.shellGuard).toEqual({ enabled: false, allowWrite: ['D:\\shared'], defaults: { node: false } })
+  })
+
+  it('drops a section with nothing well-formed in it', () => {
+    expect(normalizeSettings({ shellGuard: { enabled: 'yes', allowWrite: 'D:\\x' } } as never).shellGuard).toBeUndefined()
+    expect(normalizeSettings({ shellGuard: [] } as never).shellGuard).toBeUndefined()
+  })
+})
