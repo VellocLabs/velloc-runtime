@@ -1,11 +1,13 @@
 /**
  * The shell write sandbox on the runtime protocol (F-44). Clients read topic
  * `shellSandbox/status` (`manager`: it lists the person's project folders) and
- * ask `shellSandbox.setEnabled` / `prepare` / `revoke` / `cancelPrepare` at
- * `full`: each changes the user's settings file or what a folder on the host
+ * ask `shellSandbox.setEnabled` / `setConfinement` / `prepare` / `revoke` /
+ * `cancelPrepare` at `full`: each changes the user's settings file or what a folder on the host
  * lets a confined command write, which a remote client must not do.
  */
 import type { ScopeMode } from '../browser/runtimeProtocol'
+import type { BridgeConfinementOption, BridgeConfinementShape } from '../browser/bridge/protocol/confinement'
+import { CONFINEMENT_OPTIONS, isConfinementOption, isConfinementShape } from './confinementShape'
 
 export const SHELL_SANDBOX_CAPABILITY = 'shellSandbox'
 export const SHELL_SANDBOX_STATUS_TOPIC = 'shellSandbox/status'
@@ -14,6 +16,7 @@ export const SHELL_SANDBOX_STATUS_EVENT = 'state'
 
 export const SHELL_SANDBOX_ACTION_SCOPES = {
   setEnabled: 'full',
+  setConfinement: 'full',
   prepare: 'full',
   revoke: 'full',
   cancelPrepare: 'full',
@@ -37,6 +40,8 @@ export type WorkspaceReadiness = {
   sessions?: string[]
   /** Sessions with a shell call waiting for this root to be ready. */
   waitingSessions?: string[]
+  /** While preparing: the folder was prepared before, so this is no first-time change. */
+  preparedBefore?: true
 }
 
 /** The backend description, as a page reads it. Ids, never prose. */
@@ -50,16 +55,32 @@ export type ShellSandboxBackendView = {
   gaps: string[]
   confines: { writes: boolean; reads: boolean; network: boolean }
   preparation: 'persistent' | 'instant'
+  /** The shapes the host can confine with; absent on a host that takes none. */
+  shapes?: string[]
+  /** The prepare options the host takes. */
+  options?: string[]
+}
+
+/** The configured shape and options (R39a, R39b). */
+export type ShellSandboxConfinement = {
+  shape: BridgeConfinementShape
+  options: BridgeConfinementOption[]
 }
 
 /** The whole state, published on every change. `backend` is null until the host answered. */
 export type ShellSandboxState = {
   enabled: boolean
   backend: ShellSandboxBackendView | null
+  confinement: ShellSandboxConfinement
   workspaces: WorkspaceReadiness[]
 }
 
-export const SHELL_SANDBOX_OFF: ShellSandboxState = { enabled: false, backend: null, workspaces: [] }
+export const SHELL_SANDBOX_OFF: ShellSandboxState = {
+  enabled: false,
+  backend: null,
+  confinement: { shape: 'fence', options: [] },
+  workspaces: [],
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -68,6 +89,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** `{ enabled }` and nothing else. */
 export function isSetEnabledPayload(value: unknown): value is { enabled: boolean } {
   return isRecord(value) && typeof value.enabled === 'boolean' && Object.keys(value).length === 1
+}
+
+/** `{ shape, options }` and nothing else: a known shape and known options, each once. */
+export function isSetConfinementPayload(value: unknown): value is ShellSandboxConfinement {
+  if (!isRecord(value) || Object.keys(value).length !== 2 || !isConfinementShape(value.shape)) return false
+  const { options } = value
+  return (
+    Array.isArray(options) &&
+    options.length <= CONFINEMENT_OPTIONS.length &&
+    options.every(isConfinementOption) &&
+    new Set(options).size === options.length
+  )
 }
 
 const ROOT_LIMIT = 4096
@@ -115,7 +148,16 @@ function readBackend(value: unknown): ShellSandboxBackendView | null {
     gaps,
     confines: { writes: confines.writes, reads: confines.reads, network: confines.network },
     preparation: value.preparation,
+    ...(stringList(value.shapes) ? { shapes: stringList(value.shapes) as string[] } : {}),
+    ...(stringList(value.options) ? { options: stringList(value.options) as string[] } : {}),
   }
+}
+
+/** The configured shape; a runtime that publishes none is read as the default, so a page newer than it still shows its state. */
+function readConfinement(value: unknown): ShellSandboxConfinement | null {
+  if (value === undefined) return { shape: 'fence', options: [] }
+  if (!isRecord(value) || !isConfinementShape(value.shape) || !Array.isArray(value.options)) return null
+  return { shape: value.shape, options: value.options.filter(isConfinementOption) }
 }
 
 function readWorkspace(value: unknown): WorkspaceReadiness | null {
@@ -137,6 +179,7 @@ function readWorkspace(value: unknown): WorkspaceReadiness | null {
   if (sessions && sessions.length > 0) out.sessions = sessions
   const waiting = stringList(value.waitingSessions)
   if (waiting && waiting.length > 0) out.waitingSessions = waiting
+  if (value.preparedBefore === true) out.preparedBefore = true
   return out
 }
 
@@ -145,11 +188,13 @@ export function readShellSandboxState(value: unknown): ShellSandboxState | null 
   if (!isRecord(value) || typeof value.enabled !== 'boolean' || !Array.isArray(value.workspaces)) return null
   const backend = value.backend === null ? null : readBackend(value.backend)
   if (value.backend !== null && !backend) return null
+  const confinement = readConfinement(value.confinement)
+  if (!confinement) return null
   const workspaces: WorkspaceReadiness[] = []
   for (const entry of value.workspaces) {
     const workspace = readWorkspace(entry)
     if (!workspace) return null
     workspaces.push(workspace)
   }
-  return { enabled: value.enabled, backend, workspaces }
+  return { enabled: value.enabled, backend, confinement, workspaces }
 }

@@ -439,7 +439,7 @@ export class RuntimeHub {
     // (`full`), `cancel` / `signOut` (`manager`); the service comes from `mcp/oauth/mcpOAuthHolder.ts`.
     registerMcpAuthCapability(this.registry, this.broker)
     // Shell write sandbox (F-44): `shellSandbox/status` (`manager`) and
-    // `shellSandbox.setEnabled` / `prepare` / `revoke` / `cancelPrepare` (`full`);
+    // `shellSandbox.setEnabled` / `setConfinement` / `prepare` / `revoke` / `cancelPrepare` (`full`);
     // the service comes from `shellSandbox/shellSandboxHolder.ts`.
     registerShellSandboxCapability(this.registry, this.broker)
     // Render-cache purge (P-3): `renderCache/status` (`observe`) and

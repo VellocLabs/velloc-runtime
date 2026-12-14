@@ -45,6 +45,7 @@ function backend(overrides: Partial<BridgeConfinementBackend> = {}): BridgeConfi
 function actions(overrides: Partial<ShellSandboxActions> = {}): ShellSandboxActions {
   return {
     setEnabled: vi.fn(() => Promise.resolve()),
+    setConfinement: vi.fn(() => Promise.resolve()),
     prepare: vi.fn(() => Promise.resolve()),
     cancelPrepare: vi.fn(() => Promise.resolve()),
     revoke: vi.fn(() => Promise.resolve()),
@@ -57,7 +58,7 @@ function withSandbox(value: ShellSandboxContextValue | null, child: ReactElement
 }
 
 function state(overrides: Partial<ShellSandboxState> = {}): ShellSandboxState {
-  return { enabled: false, backend: backend(), workspaces: [], ...overrides }
+  return { enabled: false, backend: backend(), confinement: { shape: 'fence', options: [] }, workspaces: [], ...overrides }
 }
 
 const slot = (name: string) => document.querySelector(`[data-slot="${name}"]`)
@@ -345,6 +346,52 @@ describe('the prepared projects', () => {
   })
 })
 
+describe('the Debug override of the shape', () => {
+  const shapeHost = backend({
+    shapes: ['fence', 'relaxed', 'strict'],
+    defaultShape: 'fence',
+    options: ['deny-local-low'],
+  })
+  const byTestId = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement | null
+
+  it('is not offered by a host that lists no shapes', () => {
+    withSandbox({ state: state({ enabled: true }), actions: actions() }, createElement(ShellSandboxSwitch))
+    expect(byTestId('shell-sandbox-shape')).toBeNull()
+    expect(byTestId('shell-sandbox-deny-local-low')).toBeNull()
+  })
+
+  it('shows the chosen shape and saves the LocalLow option through the action', async () => {
+    const acts = actions()
+    withSandbox({ state: state({ enabled: true, backend: shapeHost }), actions: acts }, createElement(ShellSandboxSwitch))
+    expect(byTestId('shell-sandbox-shape')?.textContent).toContain('Fence (default)')
+    await act(async () => {
+      fireEvent.click(byTestId('shell-sandbox-deny-local-low') as HTMLButtonElement)
+    })
+    expect(acts.setConfinement).toHaveBeenLastCalledWith({ shape: 'fence', options: ['deny-local-low'] })
+  })
+
+  it('takes the LocalLow option only with the fence shape, and is read-only without actions', () => {
+    withSandbox(
+      { state: state({ enabled: true, backend: shapeHost, confinement: { shape: 'relaxed', options: [] } }), actions: actions() },
+      createElement(ShellSandboxSwitch),
+    )
+    expect(byTestId('shell-sandbox-shape')?.textContent).toContain('Relaxed')
+    expect(byTestId('shell-sandbox-deny-local-low')?.disabled).toBe(true)
+    cleanup()
+    withSandbox({ state: state({ enabled: true, backend: shapeHost }) }, createElement(ShellSandboxSwitch))
+    expect(byTestId('shell-sandbox-shape')?.disabled).toBe(true)
+  })
+
+  it('names the fence limit in its own sentence in Settings → General', () => {
+    withSandbox(
+      { state: state({ enabled: true, backend: backend({ gaps: ['hard-links', 'edited-permissions-close-workspace'] }) }) },
+      createElement(ShellSandboxSettings),
+    )
+    expect(slot('shell-sandbox-limit-gap')?.textContent).toContain('prepared again')
+    expect(document.querySelector('[data-gap="edited-permissions-close-workspace"]')?.tagName).toBe('P')
+  })
+})
+
 describe('the session notice', () => {
   const project = (workspace: Partial<ShellSandboxWorkspace>, overrides: Partial<ShellSandboxState> = {}) =>
     state({ enabled: true, workspaces: [{ root: 'C:\\p', state: 'preparing', sessions: ['s1'], ...workspace }], ...overrides })
@@ -359,6 +406,13 @@ describe('the session notice', () => {
     expect(notice?.textContent).toContain('lasting change')
     expect(slot('shell-sandbox-session-waiting')).toBeNull()
     expect(slot('shell-sandbox-session-dismiss')).toBeNull()
+  })
+
+  it('does not repeat the lasting change for a folder prepared before', () => {
+    show(project({ progress: { done: 2, failed: 0 }, preparedBefore: true }))
+    const notice = slot('shell-sandbox-session-notice')
+    expect(notice?.textContent).toContain('Preparing this project for the shell sandbox: 2 items done.')
+    expect(notice?.textContent).not.toContain('lasting change')
   })
 
   it('says that Stop ends the wait while a command of this session waits', () => {

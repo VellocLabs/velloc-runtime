@@ -15,6 +15,7 @@ import {
   finishShellCall,
   hostSetupFailureCode,
   planShellCall,
+  refusalNeedsReprepare,
   rememberSandboxDenial,
   sandboxSetupFailedText,
   type ConfinementFacts,
@@ -36,6 +37,8 @@ export type ShellSandboxCall = {
   viaSpawn: boolean
   signal?: AbortSignal
   hostServes?: (primitive: string) => boolean
+  /** Prepare the workspace again before planning: the host refused the call as not prepared for its shape. */
+  reprepare?: boolean
 }
 
 /** The plan for the call; a confined one has waited for its workspace. */
@@ -49,7 +52,55 @@ export function planHostShellCall(call: ShellSandboxCall): Promise<ShellCallPlan
     workspaceRoot: call.workspaceRoot,
     hostTakesPolicy: serves(call.viaSpawn ? SPAWN_CONFINEMENT_PRIMITIVE : EXEC_CONFINEMENT_PRIMITIVE),
     signal: call.signal,
+    ...(call.reprepare ? { reprepare: true } : {}),
   })
+}
+
+/** A started call: the plan it ran under and the host's answer; or the result of a call that did not run. */
+export type ShellCallStart<T> = { plan: ShellCallPlan | null; raw: T } | { refused: Record<string, unknown> }
+
+/**
+ * Starts a planned call with `start`. When the host refuses a confined start
+ * because the root is not prepared for the call's shape, the root is prepared
+ * again (with the progress and waiting of any preparation) and the call
+ * started once more under a fresh plan. Security: a call admitted as confined
+ * is never started without a policy here; a root that cannot be prepared
+ * ends the call refused. A thrown failure that is not such a refusal is
+ * rethrown for the caller to read against the plan it planned.
+ */
+export async function startShellCall<T>(
+  call: ShellSandboxCall,
+  plan: ShellCallPlan | null,
+  start: (policy: BridgeConfinementPolicy | undefined) => Promise<T>,
+  answerOf: (raw: T) => unknown,
+): Promise<ShellCallStart<T>> {
+  const policyOf = (planned: ShellCallPlan | null) => (planned?.kind === 'confined' ? planned.policy : undefined)
+  const attempt = async (planned: ShellCallPlan | null): Promise<{ raw: T } | { error: unknown }> => {
+    try {
+      return { raw: await start(policyOf(planned)) }
+    } catch (error) {
+      return { error }
+    }
+  }
+  const first = await attempt(plan)
+  const firstFailure = 'error' in first ? first.error : answerOf(first.raw)
+  const code = plan?.kind === 'confined' ? hostSetupFailureCode(failureCodes(firstFailure)) : undefined
+  if (plan?.kind !== 'confined' || !refusalNeedsReprepare(code)) {
+    if ('error' in first) throw first.error
+    return { plan, raw: first.raw }
+  }
+  const again = await planHostShellCall({ ...call, reprepare: true })
+  if (again.kind !== 'confined') {
+    const text = again.kind === 'refused' ? again.text : sandboxSetupFailedText(code as string)
+    return { refused: setupFailedResult(text, { ...plan.facts, setupFailed: true }) }
+  }
+  const second = await attempt(again)
+  if ('error' in second) {
+    const refusedAgain = hostRefusedStart(again, second.error)
+    if (refusedAgain) return { refused: refusedAgain }
+    throw second.error
+  }
+  return { plan: again, raw: second.raw }
 }
 
 /**

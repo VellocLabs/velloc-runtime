@@ -43,6 +43,7 @@ function backend(overrides: Partial<BridgeConfinementBackend> = {}): BridgeConfi
 function actions(overrides: Partial<ShellSandboxActions> = {}): ShellSandboxActions {
   return {
     setEnabled: vi.fn(() => Promise.resolve()),
+    setConfinement: vi.fn(() => Promise.resolve()),
     prepare: vi.fn(() => Promise.resolve()),
     cancelPrepare: vi.fn(() => Promise.resolve()),
     revoke: vi.fn(() => Promise.resolve()),
@@ -53,6 +54,7 @@ function actions(overrides: Partial<ShellSandboxActions> = {}): ShellSandboxActi
 const state = (over: Partial<ShellSandboxState> = {}): ShellSandboxState => ({
   enabled: true,
   backend: backend(),
+  confinement: { shape: 'fence', options: [] },
   workspaces: [],
   ...over,
 })
@@ -83,6 +85,20 @@ describe('MobileSandboxSheet', () => {
     expect(screen.getByTestId('mobile-sandbox-sheet').textContent).toContain('It does not limit reading')
     expect(screen.getByTestId('mobile-sandbox-persistent-notice').textContent).toContain('lasting change')
     expect(screen.getByTestId('mobile-sandbox-projects-empty')).toBeTruthy()
+  })
+
+  it('offers the shape and the LocalLow option only for a host that lists shapes, and saves through the action', async () => {
+    renderWith({ state: state(), actions: actions() }, sheet())
+    expect(screen.queryByTestId('mobile-sandbox-shape')).toBeNull()
+    cleanup()
+    const setConfinement = vi.fn(() => Promise.resolve())
+    const shapes = backend({ shapes: ['fence', 'relaxed', 'strict'], defaultShape: 'fence', options: ['deny-local-low'] })
+    renderWith({ state: state({ backend: shapes }), actions: actions({ setConfinement }) }, sheet())
+    expect(screen.getByTestId('mobile-sandbox-shape').textContent).toContain('Fence (default)')
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('mobile-sandbox-deny-local-low'))
+    })
+    expect(setConfinement).toHaveBeenCalledWith({ shape: 'fence', options: ['deny-local-low'] })
   })
 
   it('turns the setting off through the switch, and says when it could not be saved', async () => {

@@ -9,6 +9,8 @@ import { ShellSandboxWorkspaceRow } from './ShellSandboxWorkspaceRow'
 import {
   backendAvailable,
   gapText,
+  isLimitGap,
+  limitGapText,
   shellToolName,
   unavailableText,
   useShellSandbox,
@@ -36,7 +38,9 @@ export function ShellSandboxSettings() {
   if (confines?.writes) limits.push(t('shellSandbox.settings.limitsWrites'))
   limits.push(t(confines?.reads ? 'shellSandbox.settings.limitsReads' : 'shellSandbox.settings.notReads'))
   limits.push(t(confines?.network ? 'shellSandbox.settings.limitsNetwork' : 'shellSandbox.settings.notNetwork'))
-  const gaps = inUse && backend?.enforcement === 'partial' ? backend.gaps : []
+  const allGaps = inUse && backend?.enforcement === 'partial' ? backend.gaps : []
+  const gaps = allGaps.filter(id => !isLimitGap(id))
+  const limitGaps = allGaps.filter(isLimitGap)
   const hiddenShells = inUse ? (backend?.unsupportedShells ?? []) : []
   // Prepared projects keep their change while the sandbox is off or the
   // backend is unavailable, so the list and Revoke stay (R46).
@@ -81,6 +85,11 @@ export function ShellSandboxSettings() {
               </ul>
             </div>
           ) : null}
+          {limitGaps.map(id => (
+            <p key={id} data-slot="shell-sandbox-limit-gap" data-gap={id}>
+              {limitGapText(t, id)}
+            </p>
+          ))}
           {hiddenShells.map(id => (
             <p key={id} data-slot="shell-sandbox-hidden-shell" data-shell={id}>
               {t('shellSandbox.settings.shellHidden', { tool: shellToolName(id) })}

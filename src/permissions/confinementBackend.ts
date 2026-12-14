@@ -47,7 +47,20 @@ export type ConfinementBackend = {
   denialHints: readonly DenialHint[]
   /** Environment variables that name the temporary directory. */
   tempVariables: readonly string[]
+  /** The shapes the host can confine with; absent on a host that takes none. */
+  shapes?: readonly ConfinementShapeId[]
+  defaultShape?: ConfinementShapeId
+  /** The prepare options the host takes. */
+  options?: readonly ConfinementOptionId[]
+  /** `gaps` and `modelNotes` per shape; the top-level lists are the default shape's. */
+  gapsByShape?: Readonly<Partial<Record<ConfinementShapeId, readonly string[]>>>
+  modelNotesByShape?: Readonly<Partial<Record<ConfinementShapeId, readonly string[]>>>
 }
+
+/** A way of holding a command to its workspace (R39a). */
+export type ConfinementShapeId = 'fence' | 'relaxed' | 'strict'
+/** A prepare option (R39b). */
+export type ConfinementOptionId = 'deny-local-low'
 
 /** The Windows backend's description: writes only, PowerShell only, workspace-write only. */
 export const WINDOWS_NATIVE_BACKEND: ConfinementBackend = {

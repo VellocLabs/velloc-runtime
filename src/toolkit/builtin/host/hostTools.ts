@@ -42,11 +42,13 @@ import { resolveRuntimePath } from '../../../utils/runtimePaths'
 import { fsForContext } from '../../../utils/fs/runtimeFs'
 import { readProjectEnvironment, sessionEnvInput } from '../../../settings/projectEnvironment'
 import { hostServesPrimitive } from '../../../models/drivers/hostPrimitives'
+import type { BridgeConfinementPolicy } from '../../../browser/bridge/protocol/confinement'
 import { currentSandboxView, withoutUnconfinedArgs } from '../../../shellSandbox/shellCallConfinement'
 import {
   hostRefusedStart,
   planHostShellCall,
   setupFailedResult,
+  startShellCall,
   withConfinement,
   withConfinementResult,
 } from './shellSandboxCall'
@@ -465,8 +467,8 @@ function buildHostTool(
         (effectiveInput as Record<string, unknown> | undefined)?.run_in_background === true
       // Security: a call the sandbox confines waits here for its workspace
       // and is refused, never run unconfined, when the sandbox cannot be set up.
-      const shellPlan = sandbox
-        ? await planHostShellCall({
+      const shellCall = sandbox
+        ? {
             view: sandbox,
             toolName: definition.name,
             mode: context.readAppState().permissionRules.mode,
@@ -477,12 +479,12 @@ function buildHostTool(
               : undefined,
             viaSpawn,
             signal: context.cancelSource?.signal,
-          })
+          }
         : null
+      let shellPlan = shellCall ? await planHostShellCall(shellCall) : null
       if (shellPlan?.kind === 'refused') {
         return { data: setupFailedResult(shellPlan.text, shellPlan.facts) }
       }
-      const shellPolicy = shellPlan?.kind === 'confined' ? shellPlan.policy : undefined
 
       let progressCounter = 0
       // Shell write capture (F-6): snapshot the files the command line names
@@ -502,33 +504,34 @@ function buildHostTool(
       // (`<taskId>.output`) — which is also how a restarted worker
       // finds the child's owner again.
       const projectEnv = isShellTool ? await projectShellEnv(context) : undefined
-      let workerShell: { taskId: string; outputFilePath: string } | null = null
+      // Set by the start below; typed wide so the closure's assignment is seen.
+      let workerShell = null as { taskId: string; outputFilePath: string } | null
       let rawResult: unknown
       const mutationPath = (callArgs as Record<string, unknown>).file_path
       const beforeMutation = (definition.name === EDIT_TOOL_ID || definition.name === WRITE_TOOL_ID) && typeof mutationPath === 'string'
         ? await captureWorkspaceMutation(context, [mutationPath]) : undefined
-      try {
-      if (viaSpawn && shellSpawner) {
-        const args = callArgs as Record<string, unknown>
-        const taskId = mintTaskHandle('local_bash')
-        const outputFilePath = getBackgroundShellOutputPath(context, taskId)
-        const { shellId } = await shellSpawner.spawn({
-          tool: definition.name === PWSH_TOOL_ID ? 'PowerShell' : 'Bash',
-          command: typeof args.command === 'string' ? args.command : '',
-          // The C++ tool ran an unset cwd in the session's: the live one, which
-          // a `cd` (bashCwdInterceptor) may have moved past the snapshot.
-          cwd:
-            typeof args.cwd === 'string' && args.cwd.length > 0
-              ? args.cwd
-              : nativizeForHost(getLiveCwd(context), hostRef),
-          logPath: outputFilePath,
-          ...(projectEnv ? { env: projectEnv } : {}),
-          ...(shellPolicy ? { confinement: shellPolicy } : {}),
-        })
-        workerShell = { taskId, outputFilePath }
-        rawResult = { shell_id: shellId, status: 'running' }
-      } else {
-        rawResult = await browser.callTool({
+      const startOnHost = async (shellPolicy: BridgeConfinementPolicy | undefined): Promise<unknown> => {
+        if (viaSpawn && shellSpawner) {
+          const args = callArgs as Record<string, unknown>
+          const taskId = mintTaskHandle('local_bash')
+          const outputFilePath = getBackgroundShellOutputPath(context, taskId)
+          const { shellId } = await shellSpawner.spawn({
+            tool: definition.name === PWSH_TOOL_ID ? 'PowerShell' : 'Bash',
+            command: typeof args.command === 'string' ? args.command : '',
+            // The C++ tool ran an unset cwd in the session's: the live one, which
+            // a `cd` (bashCwdInterceptor) may have moved past the snapshot.
+            cwd:
+              typeof args.cwd === 'string' && args.cwd.length > 0
+                ? args.cwd
+                : nativizeForHost(getLiveCwd(context), hostRef),
+            logPath: outputFilePath,
+            ...(projectEnv ? { env: projectEnv } : {}),
+            ...(shellPolicy ? { confinement: shellPolicy } : {}),
+          })
+          workerShell = { taskId, outputFilePath }
+          return { shell_id: shellId, status: 'running' }
+        }
+        return await browser.callTool({
           name: definition.name,
           args: isShellTool
             ? withConfinement(withSessionEnv(callArgs as Record<string, unknown>, projectEnv), shellPolicy)
@@ -544,6 +547,19 @@ function buildHostTool(
             : undefined,
         })
       }
+      try {
+        if (shellCall) {
+          // A confined start the host refuses as not prepared for its shape is prepared again and retried once.
+          const started = await startShellCall(shellCall, shellPlan, startOnHost, unwrapData)
+          if ('refused' in started) {
+            await shellProbe?.settle()
+            return { data: started.refused }
+          }
+          shellPlan = started.plan
+          rawResult = started.raw
+        } else {
+          rawResult = await startOnHost(undefined)
+        }
       } catch (err) {
         // The command may have run before the failure: keep what changed.
         await shellProbe?.settle()

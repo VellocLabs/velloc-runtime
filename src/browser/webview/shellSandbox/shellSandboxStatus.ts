@@ -1,5 +1,5 @@
 /**
- * The page's read of `shellSandbox/status` and its four requests (F-44). One
+ * The page's read of `shellSandbox/status` and its five requests (F-44). One
  * store per connection (the snapshot goes to the first listener only); nothing
  * is kept in client storage (P-3).
  */
@@ -14,6 +14,7 @@ import {
   type ShellSandboxBackendView,
   type ShellSandboxState as PublishedState,
 } from '../../../shellSandbox/shellSandboxProtocol'
+import { isConfinementOption, isConfinementShape } from '../../../shellSandbox/confinementShape'
 import type { ShellSandboxActions, ShellSandboxState } from './shellSandboxView'
 
 type Listener = (state: PublishedState) => void
@@ -60,6 +61,8 @@ function backendForView(backend: ShellSandboxBackendView): BridgeConfinementBack
     confines: backend.confines,
     preparation: backend.preparation,
     gaps: backend.gaps,
+    ...(backend.shapes ? { shapes: backend.shapes.filter(isConfinementShape) } : {}),
+    ...(backend.options ? { options: backend.options.filter(isConfinementOption) } : {}),
     // Not published to a page: these shape the model's tools, not the UI.
     denialSignatures: [],
     modelNotes: [],
@@ -72,6 +75,7 @@ export function shellSandboxViewState(published: PublishedState): ShellSandboxSt
   return {
     enabled: published.enabled,
     backend: published.backend ? backendForView(published.backend) : null,
+    confinement: { shape: published.confinement.shape, options: [...published.confinement.options] },
     workspaces: published.workspaces.map(workspace => ({
       root: workspace.root,
       state: workspace.state,
@@ -80,6 +84,7 @@ export function shellSandboxViewState(published: PublishedState): ShellSandboxSt
       ...(workspace.revoked ? { revoked: true } : {}),
       ...(workspace.sessions ? { sessions: workspace.sessions } : {}),
       ...(workspace.waitingSessions ? { waitingSessions: workspace.waitingSessions } : {}),
+      ...(workspace.preparedBefore ? { preparedBefore: true } : {}),
     })),
   }
 }
@@ -90,7 +95,7 @@ export function shellSandboxRefusalReason(error: unknown): string {
   return typeof code === 'string' && code ? code : 'host-error'
 }
 
-/** The four requests; each rejects with an `Error` whose message is a reason id. */
+/** The five requests; each rejects with an `Error` whose message is a reason id. */
 export function shellSandboxActions(connection: () => Promise<Pick<RuntimeConnection, 'request'>>): ShellSandboxActions {
   const ask = async (action: ShellSandboxAction, payload: Record<string, unknown>): Promise<void> => {
     try {
@@ -102,6 +107,7 @@ export function shellSandboxActions(connection: () => Promise<Pick<RuntimeConnec
   }
   return {
     setEnabled: enabled => ask('setEnabled', { enabled }),
+    setConfinement: ({ shape, options }) => ask('setConfinement', { shape, options: [...options] }),
     prepare: root => ask('prepare', { root }),
     cancelPrepare: root => ask('cancelPrepare', { root }),
     revoke: root => ask('revoke', { root }),

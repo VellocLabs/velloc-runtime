@@ -36,6 +36,7 @@ const ON: ShellSandboxState = {
     confines: { writes: true, reads: false, network: false },
     preparation: 'persistent',
   },
+  confinement: { shape: 'fence', options: [] },
   workspaces: [{ root: ROOT, state: 'preparing', progress: { done: 3, failed: 0 } }],
 }
 
@@ -193,14 +194,22 @@ describe('shellSandbox capability', () => {
       readShellSandboxState({
         enabled: true,
         backend: null,
+        confinement: { shape: 'relaxed', options: [] },
         workspaces: [{ root: ROOT, state: 'failed', error: { reason: 'too-wide', systemError: 5 }, revoked: true }],
       }),
     ).toEqual({
       enabled: true,
       backend: null,
+      confinement: { shape: 'relaxed', options: [] },
       workspaces: [{ root: ROOT, state: 'failed', error: { reason: 'too-wide', systemError: 5 }, revoked: true }],
     })
     expect(readShellSandboxState({ enabled: true, backend: null })).toBeNull()
+    // A runtime that publishes no shape is read as the default one, not dropped.
+    expect(readShellSandboxState({ enabled: true, backend: null, workspaces: [] })?.confinement).toEqual({
+      shape: 'fence',
+      options: [],
+    })
+    expect(readShellSandboxState({ enabled: true, backend: null, confinement: { shape: 'open' }, workspaces: [] })).toBeNull()
     expect(readShellSandboxState({ enabled: 'yes', backend: null, workspaces: [] })).toBeNull()
     expect(readShellSandboxState({ enabled: true, backend: { id: 'x' }, workspaces: [] })).toBeNull()
     expect(readShellSandboxState({ enabled: true, backend: null, workspaces: [{ root: ROOT, state: 'melting' }] })).toBeNull()

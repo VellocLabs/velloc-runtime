@@ -23,7 +23,8 @@ export function ShellSandboxSessionNotice({ sessionId }: { sessionId: string | n
   )
   if (!workspace || (workspace.state !== 'preparing' && workspace.state !== 'failed')) return null
   if (workspace.state === 'failed' && dismissed.includes(workspace.root)) return null
-  const persistent = sandbox.state.backend?.preparation === 'persistent'
+  // A folder prepared before (another shape, moved entries) is no first-time change.
+  const persistent = sandbox.state.backend?.preparation === 'persistent' && !workspace.preparedBefore
   const waiting = workspace.waitingSessions?.includes(sessionId) === true
   const done = workspace.progress?.done ?? 0
   return (

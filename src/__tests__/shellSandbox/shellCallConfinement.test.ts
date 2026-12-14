@@ -45,6 +45,11 @@ function view(over: Partial<SandboxView> = {}, wait: WorkspaceWait = { ready: tr
       waited.push(root)
       return wait
     },
+    callShape: () => undefined,
+    reprepare: async root => {
+      waited.push(`reprepare ${root}`)
+      return wait
+    },
     waited,
     ...over,
   }

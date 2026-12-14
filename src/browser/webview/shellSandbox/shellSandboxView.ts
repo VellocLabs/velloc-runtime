@@ -5,7 +5,11 @@
  */
 import { createContext, useContext } from 'react'
 
-import type { BridgeConfinementBackend } from '@/browser/bridge/protocol/confinement'
+import type {
+  BridgeConfinementBackend,
+  BridgeConfinementOption,
+  BridgeConfinementShape,
+} from '@/browser/bridge/protocol/confinement'
 import type { MessageKey } from '../i18n/messages/en'
 import type { TranslateFn } from '../i18n/translate'
 
@@ -25,6 +29,14 @@ export type ShellSandboxWorkspace = {
   sessions?: string[]
   /** Sessions whose shell call waits for this root to be ready (R40). */
   waitingSessions?: string[]
+  /** While preparing: the folder was prepared before, so the lasting-change notice is not repeated (R41). */
+  preparedBefore?: boolean
+}
+
+/** The configured shape and options (R39a, R39b). */
+export type ShellSandboxConfinement = {
+  shape: BridgeConfinementShape
+  options: BridgeConfinementOption[]
 }
 
 export type ShellSandboxState = {
@@ -32,12 +44,15 @@ export type ShellSandboxState = {
   enabled: boolean
   /** The host's backend description; `null` when none was reported (R6). */
   backend: BridgeConfinementBackend | null
+  confinement: ShellSandboxConfinement
   workspaces: ShellSandboxWorkspace[]
 }
 
 /** Each rejects with an `Error` whose message is a reason id. */
 export type ShellSandboxActions = {
   setEnabled(enabled: boolean): Promise<void>
+  /** Saves the shape and options; the runtime prepares open projects again. */
+  setConfinement(confinement: ShellSandboxConfinement): Promise<void>
   prepare(root: string): Promise<void>
   cancelPrepare(root: string): Promise<void>
   revoke(root: string): Promise<void>
@@ -77,6 +92,21 @@ const GAP_KEYS: Record<string, MessageKey> = {
   'other-prepared-workspaces': 'shellSandbox.gap.otherPreparedWorkspaces',
   'shared-low-trust-folders': 'shellSandbox.gap.sharedLowTrustFolders',
   'hard-links': 'shellSandbox.gap.hardLinks',
+}
+
+/** Gap ids that name a limit rather than a place a command can write to (R44). */
+const LIMIT_GAP_KEYS: Record<string, MessageKey> = {
+  'edited-permissions-close-workspace': 'shellSandbox.gap.editedPermissionsCloseWorkspace',
+}
+
+/** Whether a gap id is a limit, said in its own sentence, rather than a place left open. */
+export function isLimitGap(id: string): boolean {
+  return id in LIMIT_GAP_KEYS
+}
+
+/** The sentence for a limit gap. */
+export function limitGapText(t: TranslateFn, id: string): string {
+  return t(LIMIT_GAP_KEYS[id] as MessageKey)
 }
 
 /** One line per gap the backend leaves open (R44); an unknown id is an unnamed limit (R7). */

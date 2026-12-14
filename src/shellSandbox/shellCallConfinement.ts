@@ -11,7 +11,7 @@
  * missing session each refuse it, and a call the auto-run admitted is refused
  * wherever the sandbox is not in effect.
  */
-import type { BridgeConfinementPolicy } from '../browser/bridge/protocol/confinement'
+import type { BridgeConfinementPolicy, BridgeConfinementShape } from '../browser/bridge/protocol/confinement'
 import type { ConfinementBackend, ConfinementLevel } from '../permissions/confinementBackend'
 import { EXEC_CONFINEMENT_PRIMITIVE } from '../browser/bridge/protocol/confinement'
 import { hostServesPrimitive } from '../models/drivers/hostPrimitives'
@@ -45,6 +45,10 @@ export type SandboxView = {
   hostConfines: boolean
   standing(root: string): WorkspaceStanding
   whenReady(root: string, signal?: AbortSignal, sessionId?: string): Promise<WorkspaceWait>
+  /** The shape a confined call asks for; undefined for a host that lists no shapes. */
+  callShape(): BridgeConfinementShape | undefined
+  /** Prepares `root` again after the host refused a call on it as not prepared for the call's shape. */
+  reprepare(root: string, signal?: AbortSignal, sessionId?: string): Promise<WorkspaceWait>
 }
 
 /** What deciding, as opposed to running, a call reads of the view. */
@@ -56,6 +60,8 @@ const SANDBOX_OFF: SandboxView = {
   hostConfines: false,
   standing: () => 'unknown',
   whenReady: async () => ({ ready: false, reason: 'unavailable' }),
+  callShape: () => undefined,
+  reprepare: async () => ({ ready: false, reason: 'unavailable' }),
 }
 
 /** The realm's sandbox; off where no service is installed. */
@@ -68,6 +74,8 @@ export function currentSandboxView(): SandboxView {
     hostConfines: hostServesPrimitive(EXEC_CONFINEMENT_PRIMITIVE),
     standing: root => service.standing(root),
     whenReady: (root, signal, sessionId) => service.whenReady(root, signal, sessionId),
+    callShape: () => service.confinementRequest().shape,
+    reprepare: (root, signal, sessionId) => service.reprepare(root, signal, sessionId),
   }
 }
 
@@ -157,6 +165,8 @@ export type ShellCallQuery = {
   /** Whether the host takes a policy on the call about to be made. */
   hostTakesPolicy: boolean
   signal?: AbortSignal
+  /** The host refused this call's first start as not prepared for its shape: prepare the root again first. */
+  reprepare?: boolean
 }
 
 const SETUP_FAILED: ConfinementFacts = { level: 'workspace-write', denied: false, setupFailed: true }
@@ -206,11 +216,20 @@ export async function planShellCall(view: SandboxView, query: ShellCallQuery): P
   if (!query.hostTakesPolicy) return refused('host-cannot-confine')
   if (!query.sessionId) return refused('no-session')
   if (!query.workspaceRoot) return refused('no-workspace')
-  const wait = await view.whenReady(query.workspaceRoot, query.signal, query.sessionId)
+  const wait = query.reprepare
+    ? await view.reprepare(query.workspaceRoot, query.signal, query.sessionId)
+    : await view.whenReady(query.workspaceRoot, query.signal, query.sessionId)
   if (!wait.ready) return refused(wait.reason)
+  // Read after the wait: a shape changed while it lasted is the one the root was prepared for.
+  const shape = view.callShape()
   return {
     kind: 'confined',
-    policy: { level: decision.level, workspace_root: query.workspaceRoot, session_id: query.sessionId },
+    policy: {
+      level: decision.level,
+      workspace_root: query.workspaceRoot,
+      session_id: query.sessionId,
+      ...(shape ? { shape } : {}),
+    },
     facts: { level: decision.level, denied: false, setupFailed: false },
   }
 }
@@ -223,7 +242,20 @@ export function withoutUnconfinedArgs<T extends Record<string, unknown>>(input: 
 }
 
 /** The host's codes for a confined start it refused. */
-const HOST_SETUP_FAILURE = /\b(CONFINEMENT_SETUP_FAILED|CONFINEMENT_UNAVAILABLE|WORKSPACE_NOT_PREPARED)\b/
+const HOST_SETUP_FAILURE =
+  /\b(CONFINEMENT_SETUP_FAILED|CONFINEMENT_UNAVAILABLE|WORKSPACE_NOT_PREPARED|WORKSPACE_SHAPE_MISMATCH)\b/
+
+/**
+ * The codes of a start refused because the root is not prepared for the
+ * call's shape: prepared in another shape, or its entries moved by another
+ * tool. The runtime prepares the root again and starts the call once more.
+ */
+const REPREPARE_CODES: ReadonlySet<string> = new Set(['WORKSPACE_NOT_PREPARED', 'WORKSPACE_SHAPE_MISMATCH'])
+
+/** Whether a host refusal code asks for the root to be prepared again. */
+export function refusalNeedsReprepare(code: string | undefined): boolean {
+  return code !== undefined && REPREPARE_CODES.has(code)
+}
 
 /** The host code in `text` that says a confined start was refused, or undefined. */
 export function hostSetupFailureCode(text: string): string | undefined {

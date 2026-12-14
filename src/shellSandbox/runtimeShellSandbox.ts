@@ -8,11 +8,19 @@ import type {
   BridgeConfinementBackend,
   BridgeWorkspacePrepareResult,
   BridgeWorkspaceProgress,
+  BridgeWorkspaceReadiness,
 } from '../browser/bridge/protocol/confinement'
 import type { BrowserBridgeTransport } from '../browser/bridge/protocol/core'
 import type { BrowserHostManifest } from '../browser/bridge/protocol/manifest'
 import { readLayerFresh, updateSectionInSource } from '../settings/settingsStore'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
+import {
+  DEFAULT_CONFINEMENT_SHAPE,
+  isConfinementOption,
+  isConfinementShape,
+  type ConfinementChoice,
+  type ConfinementRequest,
+} from './confinementShape'
 import { configureShellSandboxService, currentShellSandboxService } from './shellSandboxHolder'
 import { ShellSandboxService, type ShellSandboxHost } from './ShellSandboxService'
 
@@ -31,6 +39,20 @@ export type RuntimeShellSandboxDeps = {
 export async function readShellSandboxEnabled(homeDir: string, fs: RuntimeFs): Promise<boolean> {
   const { settings } = await readLayerFresh('userSettings', { homeDir }, fs)
   return settings.shellSandbox?.enabled !== false
+}
+
+/**
+ * The shape and options: `shellSandbox.shape` and `shellSandbox.options` of
+ * the user settings file, and of no other layer. The runtime's default
+ * where the file names none; an unknown id is dropped.
+ */
+export async function readShellSandboxChoice(homeDir: string, fs: RuntimeFs): Promise<ConfinementChoice> {
+  const { settings } = await readLayerFresh('userSettings', { homeDir }, fs)
+  const section = settings.shellSandbox
+  return {
+    shape: isConfinementShape(section?.shape) ? section.shape : DEFAULT_CONFINEMENT_SHAPE,
+    options: (section?.options ?? []).filter(isConfinementOption),
+  }
 }
 
 /** The `confinement` capability over the runtime's own host port. */
@@ -58,6 +80,7 @@ export function bridgeShellSandboxHost(deps: Pick<RuntimeShellSandboxDeps, 'tran
     action: 'prepare' | 'revoke',
     root: string,
     onProgress: (progress: BridgeWorkspaceProgress) => void,
+    asked: ConfinementRequest = {},
   ): Promise<BridgeWorkspacePrepareResult> => {
     const id = deps.createRequestId()
     const unsubscribe = deps.transport()?.subscribeEvents?.(event => {
@@ -66,18 +89,25 @@ export function bridgeShellSandboxHost(deps: Pick<RuntimeShellSandboxDeps, 'tran
       if (progress?.request_id === id) onProgress(progress)
     })
     try {
-      return await request<BridgeWorkspacePrepareResult>(action, { root }, id)
+      // Shape and options go only where the service names them: to a host that lists shapes.
+      return await request<BridgeWorkspacePrepareResult>(action, { root, ...shapePayload(asked) }, id)
     } finally {
       unsubscribe?.()
     }
   }
   return {
     backend: () => request<BridgeConfinementBackend>('backend', {}),
-    readiness: root => request<{ prepared: boolean }>('readiness', { root }),
-    prepare: (root, onProgress) => withProgress('prepare', root, onProgress),
+    readiness: (root, asked = {}) =>
+      request<BridgeWorkspaceReadiness>('readiness', { root, ...(asked.shape ? { shape: asked.shape } : {}) }),
+    prepare: (root, onProgress, asked) => withProgress('prepare', root, onProgress, asked),
     revoke: (root, onProgress) => withProgress('revoke', root, onProgress),
     cancelPrepare: root => request('cancelPrepare', { root }),
   }
+}
+
+function shapePayload(request: ConfinementRequest): Record<string, unknown> {
+  if (!request.shape) return {}
+  return { shape: request.shape, ...(request.options ? { options: [...request.options] } : {}) }
 }
 
 /**
@@ -102,6 +132,14 @@ export function installRuntimeShellSandbox(deps: RuntimeShellSandboxDeps): Shell
       await updateSectionInSource('userSettings', { homeDir: home() }, deps.fs(), 'shellSandbox', previous => ({
         ...previous,
         enabled,
+      }))
+    },
+    readChoice: async () => readShellSandboxChoice(home(), deps.fs()),
+    writeChoice: async choice => {
+      await updateSectionInSource('userSettings', { homeDir: home() }, deps.fs(), 'shellSandbox', previous => ({
+        ...previous,
+        shape: choice.shape,
+        options: [...choice.options],
       }))
     },
   })

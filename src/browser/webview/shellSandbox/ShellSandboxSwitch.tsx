@@ -4,11 +4,13 @@ import { Switch } from '@/components/ui/switch'
 
 import { useT } from '../i18n'
 import { SettingsCard, SettingsRow, SettingsSection } from '../settings/SettingsSubpageLayout'
+import { ShellSandboxShapeControls } from './ShellSandboxShapeControls'
 import { backendAvailable, unavailableText, useShellSandbox } from './shellSandboxView'
 
 /**
  * The one switch of the shell write sandbox (F-44 R44, R45): on or off, and
- * a line when the backend cannot confine. It works without a backend, since
+ * a line when the backend cannot confine; below it the Debug override of the
+ * shape and options (R39a, R39b). It works without a backend, since
  * the setting then changes nothing. Without a sandbox context it renders
  * nothing; without actions it is read-only.
  */
@@ -51,6 +53,7 @@ export function ShellSandboxSwitch() {
             />
           }
         />
+        <ShellSandboxShapeControls sandbox={sandbox} />
         {!available || saveFailed ? (
           <div className="flex flex-col gap-2 px-4 pb-3 text-[13px] text-muted-foreground leading-relaxed">
             {!available ? (

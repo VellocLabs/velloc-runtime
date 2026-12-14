@@ -549,6 +549,10 @@ export type NexusSettingsV1 = {
 /** The shell write sandbox (F-44). On unless `enabled` is `false`. */
 export type NexusShellSandboxSettings = {
   enabled?: boolean
+  /** The confinement shape the runtime asks for (R39a); the runtime's default when absent. */
+  shape?: string
+  /** Prepare option ids (R39b); none when absent. */
+  options?: string[]
 }
 
 /** Model egress masking (F-39): replace each rule's `match` with its

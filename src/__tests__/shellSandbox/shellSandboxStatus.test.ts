@@ -22,6 +22,7 @@ const BACKEND = {
 const PUBLISHED: ShellSandboxState = {
   enabled: true,
   backend: BACKEND,
+  confinement: { shape: 'fence', options: [] },
   workspaces: [
     { root: 'D:/work/a', state: 'preparing', progress: { done: 3, failed: 0 }, waitingSessions: ['s1'] },
     { root: 'D:/work/b', state: 'failed', error: { reason: 'state-dir-inside-workspace', systemError: 5 } },
@@ -60,9 +61,12 @@ describe('shell sandbox status for the page', () => {
       { root: 'D:/work/c', state: 'unprepared', revoked: true },
       { root: 'D:/work/d', state: 'preparing', sessions: ['s2', 's3'] },
     ])
-    expect(shellSandboxViewState({ enabled: false, backend: null, workspaces: [] })).toEqual({
+    expect(
+      shellSandboxViewState({ enabled: false, backend: null, confinement: { shape: 'strict', options: [] }, workspaces: [] }),
+    ).toEqual({
       enabled: false,
       backend: null,
+      confinement: { shape: 'strict', options: [] },
       workspaces: [],
     })
   })

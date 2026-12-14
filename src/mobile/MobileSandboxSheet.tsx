@@ -20,6 +20,7 @@ import {
   type ShellSandboxActions,
   type ShellSandboxWorkspace,
 } from '../browser/webview/shellSandbox/shellSandboxView'
+import { MobileSandboxShape } from './MobileSandboxShape'
 import { MobileSheet } from './MobileSheet'
 
 export type MobileSandboxSheetProps = {
@@ -140,6 +141,7 @@ export function MobileSandboxSheet({ open, onOpenChange }: MobileSandboxSheetPro
           data-testid="mobile-sandbox-enabled"
         />
       </label>
+      <MobileSandboxShape sandbox={sandbox} />
       <div className="flex flex-col gap-2 px-3 pb-2 text-muted-foreground text-sm leading-relaxed">
         {saveFailed ? (
           <p role="alert" className="text-warning">

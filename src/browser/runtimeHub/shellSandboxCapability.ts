@@ -1,6 +1,6 @@
 /**
  * The shell write sandbox on the runtime protocol: the `shellSandbox/status`
- * topic and `shellSandbox.setEnabled` / `prepare` / `revoke` /
+ * topic and `shellSandbox.setEnabled` / `setConfinement` / `prepare` / `revoke` /
  * `cancelPrepare`; shapes and scopes in `shellSandbox/shellSandboxProtocol.ts` (F-44).
  */
 import { wireError, type TopicId } from '../runtimeProtocol'
@@ -10,7 +10,9 @@ import {
   SHELL_SANDBOX_OFF,
   SHELL_SANDBOX_STATUS_EVENT,
   SHELL_SANDBOX_STATUS_TOPIC,
+  isSetConfinementPayload,
   isSetEnabledPayload,
+  type ShellSandboxConfinement,
   isWorkspaceRootPayload,
   type ShellSandboxState,
 } from '../../shellSandbox/shellSandboxProtocol'
@@ -63,6 +65,7 @@ export function registerShellSandboxCapability(
     cap: SHELL_SANDBOX_CAPABILITY,
     actions: {
       setEnabled: { scope: SHELL_SANDBOX_ACTION_SCOPES.setEnabled, guard: isSetEnabledPayload },
+      setConfinement: { scope: SHELL_SANDBOX_ACTION_SCOPES.setConfinement, guard: isSetConfinementPayload },
       prepare: { scope: SHELL_SANDBOX_ACTION_SCOPES.prepare, guard: isWorkspaceRootPayload },
       revoke: { scope: SHELL_SANDBOX_ACTION_SCOPES.revoke, guard: isWorkspaceRootPayload },
       cancelPrepare: { scope: SHELL_SANDBOX_ACTION_SCOPES.cancelPrepare, guard: isWorkspaceRootPayload },
@@ -74,6 +77,11 @@ export function registerShellSandboxCapability(
         case 'setEnabled': {
           const { enabled } = request.payload as { enabled: boolean }
           await service.setEnabled(enabled)
+          return { ok: true }
+        }
+        case 'setConfinement': {
+          const { shape, options } = request.payload as ShellSandboxConfinement
+          await service.setConfinement({ shape, options })
           return { ok: true }
         }
         case 'prepare':

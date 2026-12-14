@@ -11,24 +11,41 @@
  */
 import type {
   BridgeConfinementBackend,
+  BridgeConfinementShape,
   BridgeWorkspacePrepareResult,
   BridgeWorkspaceProgress,
+  BridgeWorkspaceReadiness,
 } from '../browser/bridge/protocol/confinement'
 import type { ConfinementBackend, EnforcedLevel } from '../permissions/confinementBackend'
+import {
+  DEFAULT_CONFINEMENT_CHOICE,
+  backendForShape,
+  confinementRequestFor,
+  isConfinementOption,
+  isConfinementShape,
+  optionsTakenBy,
+  sameOptions,
+  type ConfinementChoice,
+  type ConfinementRequest,
+} from './confinementShape'
 import type { ShellKind } from '../utils/shellWords'
 import { normalizePathKey } from '../utils/paths'
 import type {
   ShellSandboxBackendView,
   ShellSandboxState,
   WorkspaceReadiness,
-  WorkspaceReadinessState,
 } from './shellSandboxProtocol'
 
 /** The host calls the service makes. */
 export type ShellSandboxHost = {
   backend(): Promise<BridgeConfinementBackend>
-  readiness(root: string): Promise<{ prepared: boolean }>
-  prepare(root: string, onProgress: (progress: BridgeWorkspaceProgress) => void): Promise<BridgeWorkspacePrepareResult>
+  /** `request` is empty for a host that lists no shapes. */
+  readiness(root: string, request?: ConfinementRequest): Promise<BridgeWorkspaceReadiness>
+  prepare(
+    root: string,
+    onProgress: (progress: BridgeWorkspaceProgress) => void,
+    request?: ConfinementRequest,
+  ): Promise<BridgeWorkspacePrepareResult>
   revoke(root: string, onProgress: (progress: BridgeWorkspaceProgress) => void): Promise<BridgeWorkspacePrepareResult>
   cancelPrepare(root: string): Promise<unknown>
 }
@@ -38,6 +55,9 @@ export type ShellSandboxDeps = {
   /** The setting in the user settings file. A failed read rejects. */
   readEnabled(): Promise<boolean>
   writeEnabled(enabled: boolean): Promise<void>
+  /** The shape and options in the user settings file. A failed read rejects. Default: the runtime's default. */
+  readChoice?(): Promise<ConfinementChoice>
+  writeChoice?(choice: ConfinementChoice): Promise<void>
   /** Default: a timer. */
   delay?: (ms: number) => Promise<void>
 }
@@ -78,7 +98,16 @@ type Workspace = {
   sessions: Map<string, number>
   /** One entry per shell call waiting for this root, by session. */
   waiting: string[]
+  /** The request (`requestKey`) the root was last made ready for. */
+  readyFor?: string
+  /** The folder was prepared before, in another shape or before another tool moved its entries. */
+  preparedBefore: boolean
 }
+
+const READINESS_SEEN_PREPARED: ReadonlySet<string> = new Set(['workspace-shape-mismatch', 'acl-reordered'])
+
+const requestKey = (request: ConfinementRequest): string =>
+  `${request.shape ?? ''}|${[...(request.options ?? [])].sort().join(',')}`
 
 const ENFORCED_LEVELS: readonly string[] = ['read-only', 'workspace-write']
 const SHELL_IDS: readonly string[] = ['bash', 'powershell']
@@ -115,6 +144,31 @@ export function backendFromHost(value: unknown): ConfinementBackend | undefined 
     modelNotes: strings(raw.modelNotes),
     denialHints: [],
     tempVariables: strings(raw.tempVariables),
+    ...shapeFields(raw, strings),
+  }
+}
+
+/** The shape fields of a host description: known ids only, and none from a host that lists no shapes. */
+function shapeFields(
+  raw: Record<string, unknown>,
+  strings: (entry: unknown) => string[],
+): Pick<ConfinementBackend, 'shapes' | 'defaultShape' | 'options' | 'gapsByShape' | 'modelNotesByShape'> {
+  if (!Array.isArray(raw.shapes)) return {}
+  const shapes = strings(raw.shapes).filter(isConfinementShape)
+  const byShape = (entry: unknown): Partial<Record<BridgeConfinementShape, string[]>> => {
+    const out: Partial<Record<BridgeConfinementShape, string[]>> = {}
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return out
+    for (const [shape, list] of Object.entries(entry as Record<string, unknown>)) {
+      if (isConfinementShape(shape) && Array.isArray(list)) out[shape] = strings(list)
+    }
+    return out
+  }
+  return {
+    shapes,
+    ...(isConfinementShape(raw.defaultShape) ? { defaultShape: raw.defaultShape } : {}),
+    options: strings(raw.options).filter(isConfinementOption),
+    gapsByShape: byShape(raw.gapsByShape),
+    modelNotesByShape: byShape(raw.modelNotesByShape),
   }
 }
 
@@ -146,6 +200,8 @@ function backendView(backend: ConfinementBackend): ShellSandboxBackendView {
     gaps: [...backend.gaps],
     confines: { ...backend.confines },
     preparation: backend.preparation,
+    ...(backend.shapes ? { shapes: [...backend.shapes] } : {}),
+    ...(backend.options ? { options: [...backend.options] } : {}),
   }
 }
 
@@ -153,6 +209,7 @@ const rootKey = (root: string): string => normalizePathKey(root).replace(/\/+$/,
 
 export class ShellSandboxService {
   private enabled = false
+  private choice: ConfinementChoice = DEFAULT_CONFINEMENT_CHOICE
   private backend: ConfinementBackend | undefined
   private readonly workspaces = new Map<string, Workspace>()
   private readonly listeners = new Set<(state: ShellSandboxState) => void>()
@@ -190,17 +247,33 @@ export class ShellSandboxService {
   }
 
   private async loadNow(): Promise<void> {
-    const [enabled, backend] = await Promise.all([
+    const [enabled, choice, backend] = await Promise.all([
       this.deps.readEnabled().catch(() => this.enabled),
+      this.readChoice(),
       this.deps.host
         .backend()
         .then(backendFromHost)
         .catch(() => undefined),
     ])
     this.enabled = enabled
+    this.choice = choice
     this.backend = backend ?? NO_BACKEND
     this.publish()
     if (this.enabled) this.prepareOpenWorkspaces()
+  }
+
+  private readChoice(): Promise<ConfinementChoice> {
+    return this.deps.readChoice ? this.deps.readChoice().catch(() => this.choice) : Promise.resolve(this.choice)
+  }
+
+  /** The shape and options a call, a prepare and a readiness ask for now; empty for a host that lists no shapes. */
+  confinementRequest(): ConfinementRequest {
+    return confinementRequestFor(this.backend, this.choice)
+  }
+
+  /** The configured shape and options. */
+  confinementChoice(): ConfinementChoice {
+    return this.choice
   }
 
   /** The setting, as last read. */
@@ -208,20 +281,36 @@ export class ShellSandboxService {
     return this.enabled
   }
 
-  /** The host's backend; undefined until the first answer. */
+  /** The host's backend as calls in the chosen shape meet it; undefined until the first answer. */
   backendDescription(): ConfinementBackend | undefined {
-    return this.backend
+    return this.backend && backendForShape(this.backend, this.confinementRequest().shape)
   }
 
   /** Reads the setting again; a failed read keeps the value held. */
   async refreshSetting(): Promise<boolean> {
     const before = this.enabled
-    this.enabled = await this.deps.readEnabled().catch(() => before)
-    if (this.enabled !== before) {
+    const beforeKey = requestKey(this.confinementRequest())
+    const [enabled, choice] = await Promise.all([this.deps.readEnabled().catch(() => before), this.readChoice()])
+    this.enabled = enabled
+    this.choice = choice
+    if (this.enabled !== before || requestKey(this.confinementRequest()) !== beforeKey) {
       this.publish()
       if (this.enabled) this.prepareOpenWorkspaces()
     }
     return this.enabled
+  }
+
+  /**
+   * Writes the shape and options. Each opened project that is not ready for
+   * them is prepared for them once, without asking: a project the person
+   * declined stays declined.
+   */
+  async setConfinement(choice: ConfinementChoice): Promise<void> {
+    if (!this.deps.writeChoice) throw new Error('shellSandbox: the shape cannot be saved')
+    await this.deps.writeChoice(choice)
+    this.choice = { shape: choice.shape, options: [...choice.options] }
+    this.publish()
+    if (this.enabled) this.prepareOpenWorkspaces(true)
   }
 
   /** Writes the setting. With a backend that is not available it changes nothing else. */
@@ -278,10 +367,16 @@ export class ShellSandboxService {
     return workspace.state
   }
 
-  private owesPreparation(workspace: Workspace): boolean {
+  private owesPreparation(workspace: Workspace, retryFailed = false): boolean {
     if (!this.enabled || !this.backend?.available) return false
     if (workspace.revoked || workspace.cancelled || workspace.running) return false
-    return workspace.state !== 'ready' && workspace.state !== 'failed'
+    if (workspace.state === 'failed') return retryFailed
+    return !this.readyNow(workspace)
+  }
+
+  /** Ready for the shape and options asked for now. */
+  private readyNow(workspace: Workspace): boolean {
+    return workspace.state === 'ready' && workspace.readyFor === requestKey(this.confinementRequest())
   }
 
   /**
@@ -294,7 +389,7 @@ export class ShellSandboxService {
     if (!this.backend?.available) return { ready: false, reason: this.backend?.unavailableReason || 'unavailable' }
     const workspace = this.track(root)
     // A running revoke leaves the state as it was until it ends: wait for it.
-    if (workspace.state === 'ready' && !workspace.running) return { ready: true }
+    if (this.readyNow(workspace) && !workspace.running) return { ready: true }
     if (!workspace.running) {
       if (workspace.state === 'failed') return notReady(workspace)
       if (workspace.revoked || workspace.cancelled) return { ready: false, reason: DECLINED_REASON }
@@ -304,9 +399,10 @@ export class ShellSandboxService {
       workspace.waiting.push(sessionId)
       this.publish()
     }
-    let stopped: boolean
+    let stopped = false
     try {
-      stopped = await raceAbort(workspace.running ?? Promise.resolve(), signal)
+      // A preparation for a shape changed meanwhile is followed by one for the new shape.
+      while (workspace.running && !stopped) stopped = await raceAbort(workspace.running, signal)
     } finally {
       const at = sessionId ? workspace.waiting.indexOf(sessionId) : -1
       if (at >= 0) {
@@ -316,8 +412,23 @@ export class ShellSandboxService {
     }
     if (stopped) return { ready: false, reason: 'stopped' }
     // The preparation awaited above has moved the state on.
-    const settled = workspace.state as WorkspaceReadinessState
-    return settled === 'ready' ? { ready: true } : notReady(workspace)
+    return this.readyNow(workspace) ? { ready: true } : notReady(workspace)
+  }
+
+  /**
+   * The host refused a confined call on `root` because the root is not
+   * prepared for the call's shape (another shape, or entries another tool
+   * moved). Prepares it for the shape asked for now and waits as `whenReady`
+   * does; a declined root is not prepared.
+   */
+  async reprepare(root: string, signal?: AbortSignal, sessionId?: string): Promise<WorkspaceWait> {
+    const workspace = this.track(root)
+    if (!workspace.running && workspace.state === 'ready') {
+      workspace.state = 'unprepared'
+      workspace.readyFor = undefined
+      workspace.preparedBefore = true
+    }
+    return this.whenReady(root, signal, sessionId)
   }
 
   /** Whether `root` is one the service was shown: an opened project or a waiting call's. */
@@ -357,12 +468,15 @@ export class ShellSandboxService {
   }
 
   getState(): ShellSandboxState {
+    const backend = this.backendDescription()
     return {
       enabled: this.enabled,
-      backend: this.backend ? backendView(this.backend) : null,
+      backend: backend ? backendView(backend) : null,
+      confinement: { shape: this.choice.shape, options: [...this.choice.options] },
       workspaces: [...this.workspaces.values()].map(workspace => ({
         root: workspace.root,
         state: workspace.state,
+        ...(workspace.state === 'preparing' && workspace.preparedBefore ? { preparedBefore: true as const } : {}),
         ...(workspace.progress ? { progress: { ...workspace.progress } } : {}),
         ...(workspace.error ? { error: { ...workspace.error } } : {}),
         ...(workspace.revoked ? { revoked: true as const } : {}),
@@ -393,15 +507,16 @@ export class ShellSandboxService {
         running: null,
         sessions: new Map(),
         waiting: [],
+        preparedBefore: false,
       }
       this.workspaces.set(key, workspace)
     }
     return workspace
   }
 
-  private prepareOpenWorkspaces(): void {
+  private prepareOpenWorkspaces(retryFailed = false): void {
     for (const workspace of [...this.workspaces.values()]) {
-      if (workspace.opened && this.owesPreparation(workspace)) this.start(workspace, 'prepare', true)
+      if (workspace.opened && this.owesPreparation(workspace, retryFailed)) this.start(workspace, 'prepare', true)
     }
   }
 
@@ -412,6 +527,11 @@ export class ShellSandboxService {
     const run = this.run(workspace, operation, probeFirst).finally(() => {
       if (workspace.running === run) workspace.running = null
       workspace.progress = undefined
+      // The shape or options changed while it ran: prepare once more for the new ones.
+      if (operation === 'prepare' && workspace.state === 'ready' && workspace.opened && this.owesPreparation(workspace)) {
+        this.start(workspace, 'prepare', true)
+        return
+      }
       this.publish()
     })
     workspace.running = run
@@ -420,24 +540,42 @@ export class ShellSandboxService {
 
   private async run(workspace: Workspace, operation: 'prepare' | 'revoke', probeFirst: boolean): Promise<void> {
     const { host } = this.deps
+    const request = this.confinementRequest()
+    const ready = (): void => {
+      workspace.state = 'ready'
+      workspace.readyFor = requestKey(request)
+      workspace.preparedBefore = true
+      workspace.revoked = false
+      workspace.cancelled = false
+    }
     try {
-      if (
-        operation === 'prepare' &&
-        (this.backend?.preparation === 'instant' || (probeFirst && (await host.readiness(workspace.root)).prepared))
-      ) {
-        workspace.state = 'ready'
-        workspace.revoked = false
-        workspace.cancelled = false
+      if (operation === 'prepare' && this.backend?.preparation === 'instant') {
+        ready()
         return
+      }
+      if (operation === 'prepare' && probeFirst) {
+        const readiness = await host.readiness(workspace.root, request.shape ? { shape: request.shape } : {})
+        if (readinessServes(readiness, request)) {
+          ready()
+          return
+        }
+        if (seenPrepared(readiness)) {
+          workspace.preparedBefore = true
+          this.publish()
+        }
       }
       const onProgress = (progress: BridgeWorkspaceProgress): void => {
         workspace.progress = { done: progress.done, failed: progress.failed }
         this.publishProgress()
       }
-      let result = await host[operation](workspace.root, onProgress)
+      const call = (): Promise<BridgeWorkspacePrepareResult> =>
+        operation === 'prepare'
+          ? host.prepare(workspace.root, onProgress, request.shape ? request : {})
+          : host.revoke(workspace.root, onProgress)
+      let result = await call()
       for (let tries = 0; !result.ready && result.reason === BUSY_REASON && tries < BUSY_RETRY_LIMIT; tries++) {
         await (this.deps.delay ?? wait)(BUSY_RETRY_MS)
-        result = await host[operation](workspace.root, onProgress)
+        result = await call()
       }
       // The last counts reach clients before the state that ends the operation.
       this.flushProgress()
@@ -445,6 +583,8 @@ export class ShellSandboxService {
         // `ready` on a revoke's answer says the revoke was carried out.
         if (result.ready) {
           workspace.state = 'unprepared'
+          workspace.readyFor = undefined
+          workspace.preparedBefore = false
         } else {
           workspace.state = 'failed'
           workspace.error = failure(result)
@@ -452,9 +592,7 @@ export class ShellSandboxService {
         return
       }
       if (result.ready) {
-        workspace.state = 'ready'
-        workspace.revoked = false
-        workspace.cancelled = false
+        ready()
       } else if (result.reason === CANCELLED_REASON) {
         workspace.state = 'unprepared'
         workspace.cancelled = true
@@ -515,6 +653,18 @@ function failure(result: BridgeWorkspacePrepareResult): { reason: string; system
     reason: result.reason || 'failed',
     ...(result.systemError ? { systemError: result.systemError } : {}),
   }
+}
+
+/** Whether a readiness answer says the root is ready for `request`, options in force included. */
+function readinessServes(readiness: BridgeWorkspaceReadiness, request: ConfinementRequest): boolean {
+  if (!readiness.prepared) return false
+  if (!request.shape || !readiness.options) return true
+  return sameOptions(optionsTakenBy(request.shape, readiness.options), request.options ?? [])
+}
+
+/** Whether a readiness answer shows the root was prepared before, in some shape. */
+function seenPrepared(readiness: BridgeWorkspaceReadiness): boolean {
+  return (readiness.preparedShapes?.length ?? 0) > 0 || READINESS_SEEN_PREPARED.has(readiness.reason ?? '')
 }
 
 function notReady(workspace: Workspace): WorkspaceNotReady {

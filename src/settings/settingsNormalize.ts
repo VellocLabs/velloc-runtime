@@ -14,6 +14,7 @@ import {
   type NexusPermissionsSettings,
   type NexusPluginConfig,
   type NexusModelMaskingSettings,
+  type NexusShellSandboxSettings,
   type NexusSettingsV1,
 } from './settingsTypes'
 import { normalizeModelTiers, normalizeSessionModelPolicy } from './sessionModelSettings'
@@ -618,8 +619,12 @@ export function normalizeSettings(
   // The shell write sandbox (F-44): only a real boolean is kept.
   const sandbox = rawAny.shellSandbox
   if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox)) {
-    const enabled = (sandbox as Record<string, unknown>).enabled
-    if (typeof enabled === 'boolean') out.shellSandbox = { enabled }
+    const { enabled, shape, options } = sandbox as Record<string, unknown>
+    const section: NexusShellSandboxSettings = {}
+    if (typeof enabled === 'boolean') section.enabled = enabled
+    if (typeof shape === 'string') section.shape = shape
+    if (Array.isArray(options)) section.options = options.filter((option): option is string => typeof option === 'string')
+    if (Object.keys(section).length > 0) out.shellSandbox = section
   }
 
   return out
