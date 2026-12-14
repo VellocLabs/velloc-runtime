@@ -1247,6 +1247,7 @@ export const ko: Messages = {
   'shellGuard.settings.enable': '셸 명령에 가드 적용',
   'shellGuard.settings.enableDescription': '끄면 "편집 자동 수락" 모드의 셸 명령은 쓰기 가드가 없을 때와 같이 실행되고 확인을 요청합니다.',
   'shellGuard.settings.saveFailed': '변경 사항을 저장할 수 없습니다.',
+  'shellGuard.settings.loadFailed': '쓰기 가드 설정을 읽을 수 없습니다.',
   'shellGuard.settings.allowWrite.title': '허용한 폴더',
   'shellGuard.settings.allowWrite.description': '가드가 적용된 명령은 이 폴더와 그 안의 모든 항목에도 쓸 수 있습니다. 프로젝트는 여기에 폴더를 추가할 수 없습니다.',
   'shellGuard.settings.allowWrite.empty': '아직 폴더가 없습니다.',

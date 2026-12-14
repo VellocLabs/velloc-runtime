@@ -174,6 +174,10 @@ describe('handleShellGuardBridgeRequest', () => {
     ['an unknown ecosystem', { defaults: { cobol: false } }],
     ['a switch that is not a boolean', { defaults: { node: 'off' } }],
     ['an enabled that is not a boolean', { enabled: 'no' }],
+    ['one folder listed twice', { allowWrite: ['D:\\Builds\\', 'd:/builds'] }],
+    ['a misspelt field', { allowwrite: ['D:\\builds'] }],
+    ['a patch that is a list', ['D:\\builds']],
+    ['a patch that is null', null],
   ])('refuses %s and writes nothing', async (_name, patch) => {
     const before = JSON.stringify({ version: 1, shellGuard: { allowWrite: ['D:\\keep'] } })
     const { fs, files } = makeMemoryFs({ [SETTINGS_PATH]: before })

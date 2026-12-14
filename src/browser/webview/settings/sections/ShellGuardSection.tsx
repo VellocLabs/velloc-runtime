@@ -10,7 +10,7 @@ import type {
   ShellGuardValues,
 } from "../../../bridge/protocol/shellGuard";
 import { isGuardEcosystem, type GuardEcosystem } from "../../../../shellGuard/guardDefaults";
-import { isGuardRuleForm } from "../../../../shellGuard/guardRuleForm";
+import { guardFolderKey, isGuardRuleForm } from "../../../../shellGuard/guardRuleForm";
 import { useT } from "../../i18n";
 import type { MessageKey } from "../../i18n/messages/en";
 import { useSettingsBridge } from "../../nexusSettingsBridge";
@@ -57,16 +57,17 @@ const ECOSYSTEM_LABEL: Record<GuardEcosystem, MessageKey> = {
 /** A folder the add field refuses before it reaches the bridge. */
 type DraftProblem = "invalid" | "duplicate";
 
-/** Same folder for the duplicate check: case and separators folded. */
-function folderKey(path: string): string {
-  return path.trim().replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
-}
-
 export function ShellGuardSection() {
   const t = useT();
   const bridge = useSettingsBridge();
   const [values, setValues] = React.useState<ShellGuardValues | null>(null);
+  const [loadFailed, setLoadFailed] = React.useState(false);
   const [saveFailed, setSaveFailed] = React.useState(false);
+  // Each write sends a whole list built from the page's state, so only the
+  // newest write's answer may replace that state: an older answer, or a
+  // broadcast while a write is out, would bring back a folder just removed.
+  const lastWrite = React.useRef(0);
+  const writesOut = React.useRef(0);
   const [draft, setDraft] = React.useState("");
   const [draftProblem, setDraftProblem] = React.useState<DraftProblem | null>(null);
 
@@ -78,7 +79,7 @@ export function ShellGuardSection() {
         const snap = await shellGuardSnapshot(bridge);
         if (!cancelled) setValues(snap.values);
       } catch {
-        // Leave null → the loading note stays.
+        if (!cancelled) setLoadFailed(true);
       }
     })();
     // Another window's write lands here too.
@@ -86,7 +87,7 @@ export function ShellGuardSection() {
       const route = envelope.route as { capability?: string; action?: string };
       if (route?.capability !== "shellGuard" || route?.action !== "changed") return;
       const payload = envelope.payload as { values?: ShellGuardValues };
-      if (payload.values) setValues(payload.values);
+      if (payload.values && writesOut.current === 0) setValues(payload.values);
     });
     return () => {
       cancelled = true;
@@ -99,14 +100,22 @@ export function ShellGuardSection() {
   const persist = React.useCallback(
     async (patch: ShellGuardFieldPatch) => {
       if (!bridge) return;
+      const write = ++lastWrite.current;
+      writesOut.current += 1;
       try {
         const result = await shellGuardSetField(bridge, patch);
-        setValues(result.values);
-        setSaveFailed(false);
+        if (write === lastWrite.current) {
+          setValues(result.values);
+          setSaveFailed(false);
+        }
       } catch {
         setSaveFailed(true);
-        const snap = await shellGuardSnapshot(bridge).catch(() => null);
-        if (snap) setValues(snap.values);
+        if (write === lastWrite.current) {
+          const snap = await shellGuardSnapshot(bridge).catch(() => null);
+          if (snap && write === lastWrite.current) setValues(snap.values);
+        }
+      } finally {
+        writesOut.current -= 1;
       }
     },
     [bridge],
@@ -116,7 +125,13 @@ export function ShellGuardSection() {
     return (
       <SettingsSubpageLayout title={t("shellGuard.settings.title")}>
         <p className="text-muted-foreground text-sm">
-          {t(bridge ? "settings.loading" : "settings.bridgeUnavailable")}
+          {t(
+            !bridge
+              ? "settings.bridgeUnavailable"
+              : loadFailed
+                ? "shellGuard.settings.loadFailed"
+                : "settings.loading",
+          )}
         </p>
       </SettingsSubpageLayout>
     );
@@ -138,7 +153,7 @@ export function ShellGuardSection() {
       setDraftProblem("invalid");
       return;
     }
-    if (values.allowWrite.some((entry) => folderKey(entry) === folderKey(folder))) {
+    if (values.allowWrite.some((entry) => guardFolderKey(entry) === guardFolderKey(folder))) {
       setDraftProblem("duplicate");
       return;
     }

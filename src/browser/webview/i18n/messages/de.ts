@@ -1257,6 +1257,7 @@ export const de: Messages = {
   'shellGuard.settings.enable': 'Schreibsperre für Shell-Befehle',
   'shellGuard.settings.enableDescription': 'Wenn sie aus ist, laufen Shell-Befehle im Modus „Änderungen übernehmen“ wie ohne Schreibsperre und fragen wie ohne Schreibsperre nach.',
   'shellGuard.settings.saveFailed': 'Die Änderung konnte nicht gespeichert werden.',
+  'shellGuard.settings.loadFailed': 'Die Einstellungen der Schreibsperre konnten nicht gelesen werden.',
   'shellGuard.settings.allowWrite.title': 'Ordner, die du erlaubst',
   'shellGuard.settings.allowWrite.description': 'Befehle mit Schreibsperre dürfen auch in diese Ordner und alles darin schreiben. Ein Projekt kann hier keine Ordner hinzufügen.',
   'shellGuard.settings.allowWrite.empty': 'Noch keine Ordner.',
