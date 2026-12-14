@@ -12,7 +12,7 @@ import type {
 } from '../browser/bridge/protocol/confinement'
 import type { BrowserBridgeTransport } from '../browser/bridge/protocol/core'
 import type { BrowserHostManifest } from '../browser/bridge/protocol/manifest'
-import { readLayerFresh, updateSectionInSource } from '../settings/settingsStore'
+import { layerFilePath, readLayerFresh, SettingsUnreadableError, updateSectionInSource } from '../settings/settingsStore'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import {
   DEFAULT_CONFINEMENT_SHAPE,
@@ -22,7 +22,7 @@ import {
   type ConfinementRequest,
 } from './confinementShape'
 import { configureShellSandboxService, currentShellSandboxService } from './shellSandboxHolder'
-import { ShellSandboxService, type ShellSandboxHost } from './ShellSandboxService'
+import { ShellSandboxService, type DeclinedRoot, type ShellSandboxHost } from './ShellSandboxService'
 
 export type RuntimeShellSandboxDeps = {
   transport: () => BrowserBridgeTransport | null
@@ -53,6 +53,26 @@ export async function readShellSandboxChoice(homeDir: string, fs: RuntimeFs): Pr
     shape: isConfinementShape(section?.shape) ? section.shape : DEFAULT_CONFINEMENT_SHAPE,
     options: (section?.options ?? []).filter(isConfinementOption),
   }
+}
+
+/**
+ * The declined project roots: `shellSandbox.declined` of the user settings
+ * file (R56a). Rejects when the file exists but could not be read, parsed or
+ * understood; a missing file has none.
+ */
+export async function readShellSandboxDeclined(homeDir: string, fs: RuntimeFs): Promise<DeclinedRoot[]> {
+  const { settings, unread } = await readLayerFresh('userSettings', { homeDir }, fs)
+  if (unread) throw new SettingsUnreadableError(layerFilePath('userSettings', { homeDir }))
+  return (settings.shellSandbox?.declined ?? []).map(entry => ({ root: entry.root, by: entry.by }))
+}
+
+/** Replaces `shellSandbox.declined` of the user settings file; an empty list removes the field. */
+export async function writeShellSandboxDeclined(homeDir: string, fs: RuntimeFs, roots: DeclinedRoot[]): Promise<void> {
+  await updateSectionInSource('userSettings', { homeDir }, fs, 'shellSandbox', previous => {
+    const { declined: _held, ...rest } = previous ?? {}
+    if (roots.length > 0) return { ...rest, declined: roots.map(entry => ({ root: entry.root, by: entry.by })) }
+    return previous?.declined === undefined ? previous : rest
+  })
 }
 
 /** The `confinement` capability over the runtime's own host port. */
@@ -142,6 +162,8 @@ export function installRuntimeShellSandbox(deps: RuntimeShellSandboxDeps): Shell
         options: [...choice.options],
       }))
     },
+    readDeclined: async () => readShellSandboxDeclined(home(), deps.fs()),
+    writeDeclined: async roots => writeShellSandboxDeclined(home(), deps.fs(), roots),
   })
   configureShellSandboxService(service)
   void service.load()

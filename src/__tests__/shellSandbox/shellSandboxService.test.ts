@@ -2,15 +2,20 @@
  * The realm's shell-sandbox service (F-44): the setting, the host's backend
  * description and workspace readiness, against a fake host.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { BridgeWorkspacePrepareResult } from '../../browser/bridge/protocol/confinement'
+import { NEXUS_SETTINGS_FILE_NAME, wipeSettingsMemos } from '../../settings/settingsStore'
+import { normalizeSettings } from '../../settings/settingsNormalize'
+import { readShellSandboxDeclined, writeShellSandboxDeclined } from '../../shellSandbox/runtimeShellSandbox'
 import {
   NO_BACKEND,
   PROGRESS_PUBLISH_INTERVAL_MS,
   ShellSandboxService,
   backendFromHost,
+  type DeclinedRoot,
   type ShellSandboxHost,
 } from '../../shellSandbox/ShellSandboxService'
+import type { RuntimeFs } from '../../utils/fs/runtimeFs'
 import { readShellSandboxState, type ShellSandboxState } from '../../shellSandbox/shellSandboxProtocol'
 
 const HOST_BACKEND = {
@@ -41,7 +46,10 @@ const done = (over: Partial<BridgeWorkspacePrepareResult> = {}): BridgeWorkspace
 
 type Gate = { resolve: (result: BridgeWorkspacePrepareResult) => void }
 
-function rig(options: { enabled?: boolean; backend?: unknown; prepared?: boolean } = {}) {
+/** The declined roots as the user's data holds them, shared by the services of one test. */
+type SavedDeclined = { roots: DeclinedRoot[]; writes: number; failRead?: boolean; failWrite?: boolean }
+
+function rig(options: { enabled?: boolean; backend?: unknown; prepared?: boolean; saved?: SavedDeclined } = {}) {
   let enabled = options.enabled ?? true
   const calls: string[] = []
   const gates: Gate[] = []
@@ -79,6 +87,19 @@ function rig(options: { enabled?: boolean; backend?: unknown; prepared?: boolean
     delay: async () => {
       calls.push('delay')
     },
+    ...(options.saved
+      ? {
+          readDeclined: async () => {
+            if (options.saved!.failRead) throw new Error('unreadable')
+            return options.saved!.roots.map(entry => ({ ...entry }))
+          },
+          writeDeclined: async (roots: DeclinedRoot[]) => {
+            if (options.saved!.failWrite) throw new Error('not saved')
+            options.saved!.roots = roots.map(entry => ({ ...entry }))
+            options.saved!.writes += 1
+          },
+        }
+      : {}),
   })
   const states: ShellSandboxState[] = []
   const unsubscribe = service.onStateChange(state => states.push(state))
@@ -714,5 +735,221 @@ describe('the sessions of a project', () => {
     expect(states.length).toBe(before + 1)
     service.projectOpened(ROOT, 'session-b')
     expect(states.length).toBe(before + 1)
+  })
+})
+
+describe('a declined project across a restart', () => {
+  const KEY = 'd:/work/project'
+  const prepares = (calls: string[]) => calls.filter(call => call.startsWith('prepare') || call.startsWith('readiness'))
+
+  it('a revoked project stays declined after a restart: opening it prepares nothing', async () => {
+    const saved: SavedDeclined = { roots: [], writes: 0 }
+    const before = rig({ prepared: true, saved })
+    await before.service.load()
+    before.service.projectOpened(ROOT)
+    await settle()
+    before.answers.push(done())
+    before.service.revoke(ROOT)
+    await settle()
+    expect(saved.roots).toEqual([{ root: KEY, by: 'revoke' }])
+
+    const after = rig({ saved })
+    await after.service.load()
+    after.service.projectOpened(ROOT, 'session-a')
+    await settle()
+    expect(workspace(after.service)).toEqual({ root: ROOT, state: 'unprepared', revoked: true, sessions: ['session-a'] })
+    expect(after.service.standing(ROOT)).toBe('declined')
+    expect(await after.service.whenReady(ROOT)).toEqual({ ready: false, reason: 'declined' })
+    expect(prepares(after.calls)).toEqual([])
+  })
+
+  it('a project whose preparation the person cancelled stays declined after a restart, shown as before', async () => {
+    const saved: SavedDeclined = { roots: [], writes: 0 }
+    const before = rig({ saved })
+    await before.service.load()
+    before.service.projectOpened(ROOT)
+    await settle()
+    await before.service.cancelPrepare(ROOT)
+    before.gates[0]!.resolve(done({ ready: false, reason: 'cancelled' }))
+    await settle()
+    const shown = workspace(before.service)
+    expect(saved.roots).toEqual([{ root: KEY, by: 'cancel' }])
+
+    const after = rig({ saved })
+    await after.service.load()
+    after.service.projectOpened(ROOT)
+    await settle()
+    expect(workspace(after.service)).toEqual(shown)
+    expect(after.service.standing(ROOT)).toBe('declined')
+    expect(prepares(after.calls)).toEqual([])
+  })
+
+  it('a Prepare after the restart that makes it ready takes it off the list; the next start prepares it on open', async () => {
+    const saved: SavedDeclined = { roots: [{ root: KEY, by: 'revoke' }], writes: 0 }
+    const after = rig({ saved })
+    await after.service.load()
+    after.service.projectOpened(ROOT)
+    await settle()
+    after.service.prepare(ROOT)
+    await settle()
+    expect(saved.roots).toEqual([{ root: KEY, by: 'revoke' }])
+    after.gates[0]!.resolve(done())
+    await settle()
+    expect(after.service.standing(ROOT)).toBe('ready')
+    expect(saved.roots).toEqual([])
+
+    const next = rig({ saved })
+    await next.service.load()
+    next.service.projectOpened(ROOT)
+    await settle()
+    expect(prepares(next.calls)).toEqual([`readiness ${ROOT}`, `prepare ${ROOT}`])
+  })
+
+  it('a Prepare that fails leaves it on the list', async () => {
+    const saved: SavedDeclined = { roots: [{ root: KEY, by: 'cancel' }], writes: 0 }
+    const after = rig({ saved })
+    await after.service.load()
+    after.service.projectOpened(ROOT)
+    after.answers.push(done({ ready: false, reason: 'too-wide' }))
+    after.service.prepare(ROOT)
+    await settle()
+    expect(workspace(after.service)?.state).toBe('failed')
+    expect(saved.roots).toEqual([{ root: KEY, by: 'cancel' }])
+    expect(saved.writes).toBe(0)
+  })
+
+  it('a call on a declined root a restart has not opened yet is refused, not prepared', async () => {
+    const saved: SavedDeclined = { roots: [{ root: KEY, by: 'revoke' }], writes: 0 }
+    const after = rig({ saved })
+    await after.service.load()
+    expect(await after.service.whenReady('d:/work/project/')).toEqual({ ready: false, reason: 'declined' })
+    expect(prepares(after.calls)).toEqual([])
+  })
+
+  it('a project opened before the list is read is not prepared once it is', async () => {
+    const saved: SavedDeclined = { roots: [{ root: KEY, by: 'revoke' }], writes: 0 }
+    const after = rig({ saved })
+    after.service.projectOpened(ROOT)
+    await after.service.load()
+    await settle()
+    expect(after.service.standing(ROOT)).toBe('declined')
+    expect(prepares(after.calls)).toEqual([])
+  })
+
+  it('writes nothing while the list cannot be read, and keeps the saved roots once it can', async () => {
+    const saved: SavedDeclined = { roots: [{ root: 'd:/other', by: 'cancel' }], writes: 0, failRead: true }
+    const { service, answers } = rig({ prepared: true, saved })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    answers.push(done())
+    service.revoke(ROOT)
+    await settle()
+    expect(saved.writes).toBe(0)
+    saved.failRead = false
+    await service.load()
+    await settle()
+    expect(saved.roots).toEqual([
+      { root: 'd:/other', by: 'cancel' },
+      { root: KEY, by: 'revoke' },
+    ])
+  })
+
+  it('prepares nothing on open while the list cannot be read; a later setting read takes it and prepares what is not declined', async () => {
+    const saved: SavedDeclined = { roots: [{ root: 'd:/other', by: 'revoke' }], writes: 0, failRead: true }
+    const { service, calls } = rig({ saved })
+    await service.load()
+    service.projectOpened(ROOT)
+    service.projectOpened('D:\\other')
+    await settle()
+    expect(prepares(calls)).toEqual([])
+    saved.failRead = false
+    await service.refreshSetting()
+    await settle()
+    expect(prepares(calls)).toEqual([`readiness ${ROOT}`, `prepare ${ROOT}`])
+    expect(service.standing('D:\\other')).toBe('declined')
+  })
+
+  it('a write that fails is made again at the next publication', async () => {
+    const saved: SavedDeclined = { roots: [], writes: 0, failWrite: true }
+    const { service, answers } = rig({ prepared: true, saved })
+    await service.load()
+    service.projectOpened(ROOT)
+    await settle()
+    answers.push(done())
+    service.revoke(ROOT)
+    await settle()
+    expect(saved.writes).toBe(0)
+    saved.failWrite = false
+    service.projectOpened(ROOT, 'session-b')
+    await settle()
+    expect(saved.roots).toEqual([{ root: KEY, by: 'revoke' }])
+  })
+})
+
+describe('the declined roots in the user settings file', () => {
+  const HOME = '/home/test'
+  const path = `${HOME}/.velloc/${NEXUS_SETTINGS_FILE_NAME}`
+  const memoryFs = (initial?: unknown) => {
+    const files = new Map<string, string>(initial ? [[path, JSON.stringify(initial)]] : [])
+    const fs = {
+      readFile: vi.fn(async (at: string) => {
+        const content = files.get(at)
+        if (content === undefined) throw Object.assign(new Error(`ENOENT: ${at}`), { code: 'ENOENT' })
+        return content
+      }),
+      writeFile: vi.fn(async (at: string, data: string) => {
+        files.set(at, data)
+      }),
+      mkdir: vi.fn(async () => {}),
+    } as unknown as RuntimeFs
+    return { fs, file: () => JSON.parse(files.get(path) ?? 'null') as Record<string, unknown> | null }
+  }
+
+  beforeEach(() => wipeSettingsMemos())
+
+  it('keeps entries with a root and a known way, once per root', () => {
+    expect(
+      normalizeSettings({
+        shellSandbox: {
+          declined: [
+            { root: 'd:/a', by: 'revoke' },
+            { root: 'd:/a', by: 'cancel' },
+            { root: 'd:/b', by: 'other' },
+            { root: '', by: 'cancel' },
+            'd:/c',
+            { root: 'd:/d', by: 'cancel' },
+          ],
+        },
+      } as never).shellSandbox,
+    ).toEqual({
+      declined: [
+        { root: 'd:/a', by: 'revoke' },
+        { root: 'd:/d', by: 'cancel' },
+      ],
+    })
+  })
+
+  it('is written beside the other fields of the section and read back', async () => {
+    const { fs, file } = memoryFs({ version: 1, shellSandbox: { enabled: true, shape: 'fence' } })
+    await writeShellSandboxDeclined(HOME, fs, [{ root: 'd:/work/project', by: 'revoke' }])
+    expect(file()?.shellSandbox).toEqual({ enabled: true, shape: 'fence', declined: [{ root: 'd:/work/project', by: 'revoke' }] })
+    wipeSettingsMemos()
+    expect(await readShellSandboxDeclined(HOME, fs)).toEqual([{ root: 'd:/work/project', by: 'revoke' }])
+    await writeShellSandboxDeclined(HOME, fs, [])
+    expect(file()?.shellSandbox).toEqual({ enabled: true, shape: 'fence' })
+  })
+
+  it('cannot be read from a file that exists but does not parse', async () => {
+    const { fs } = memoryFs()
+    await fs.writeFile(path, '{"version": 1, "shellSandbox":', { encoding: 'utf-8' } as never)
+    await expect(readShellSandboxDeclined(HOME, fs)).rejects.toThrow()
+  })
+
+  it('is empty with no file, and an empty list writes no section', async () => {
+    const { fs, file } = memoryFs()
+    expect(await readShellSandboxDeclined(HOME, fs)).toEqual([])
+    await writeShellSandboxDeclined(HOME, fs, [])
+    expect(file()?.shellSandbox).toBeUndefined()
   })
 })

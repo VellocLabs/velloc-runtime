@@ -7,7 +7,10 @@
  * `workspace-busy` is retried here and never shown. A host that reports no
  * backend, or cannot be asked, counts as a backend that is not available.
  * A root whose preparation the person cancelled, or that they revoked, is
- * declined: nothing prepares it again but the person's own request.
+ * declined: nothing prepares it again but the person's own request. Declined
+ * roots are saved through `writeDeclined` and read back on the first load, so
+ * a root stays declined across a restart until a preparation the person asked
+ * for makes it ready.
  */
 import type {
   BridgeConfinementBackend,
@@ -50,6 +53,9 @@ export type ShellSandboxHost = {
   cancelPrepare(root: string): Promise<unknown>
 }
 
+/** A root the person declined, by its normalized path, and how. */
+export type DeclinedRoot = { root: string; by: 'revoke' | 'cancel' }
+
 export type ShellSandboxDeps = {
   host: ShellSandboxHost
   /** The setting in the user settings file. A failed read rejects. */
@@ -58,6 +64,14 @@ export type ShellSandboxDeps = {
   /** The shape and options in the user settings file. A failed read rejects. Default: the runtime's default. */
   readChoice?(): Promise<ConfinementChoice>
   writeChoice?(choice: ConfinementChoice): Promise<void>
+  /**
+   * The declined roots in the user's data. A failed read rejects; until a
+   * read succeeds no root is prepared on open, and the read is tried again at
+   * the next load, setting read and confined call.
+   */
+  readDeclined?(): Promise<DeclinedRoot[]>
+  /** Replaces the declined roots in the user's data. */
+  writeDeclined?(roots: DeclinedRoot[]): Promise<void>
   /** Default: a timer. */
   delay?: (ms: number) => Promise<void>
 }
@@ -219,6 +233,12 @@ export class ShellSandboxService {
   /** A progress publication held back by the interval; cleared by any publication. */
   private progressTimer: ReturnType<typeof setTimeout> | null = null
   private lastPublishedAt = Number.NEGATIVE_INFINITY
+  /** The declined roots as saved, by root key; held only once the saved list was read. */
+  private readonly declined = new Map<string, DeclinedRoot['by']>()
+  private declinedRead = false
+  /** The last write of the declined roots failed; the next publication writes them again. */
+  private declinedUnsaved = false
+  private savingDeclined: Promise<void> = Promise.resolve()
 
   constructor(private readonly deps: ShellSandboxDeps) {}
 
@@ -254,6 +274,7 @@ export class ShellSandboxService {
         .backend()
         .then(backendFromHost)
         .catch(() => undefined),
+      this.readDeclinedNow(),
     ])
     this.enabled = enabled
     this.choice = choice
@@ -286,14 +307,19 @@ export class ShellSandboxService {
     return this.backend && backendForShape(this.backend, this.confinementRequest().shape)
   }
 
-  /** Reads the setting again; a failed read keeps the value held. */
+  /** Reads the setting again, and the saved declined roots while they are unread; a failed read keeps the value held. */
   async refreshSetting(): Promise<boolean> {
     const before = this.enabled
     const beforeKey = requestKey(this.confinementRequest())
-    const [enabled, choice] = await Promise.all([this.deps.readEnabled().catch(() => before), this.readChoice()])
+    const owed = this.declinedOwed()
+    const [enabled, choice] = await Promise.all([
+      this.deps.readEnabled().catch(() => before),
+      this.readChoice(),
+      this.readDeclinedNow(),
+    ])
     this.enabled = enabled
     this.choice = choice
-    if (this.enabled !== before || requestKey(this.confinementRequest()) !== beforeKey) {
+    if (this.enabled !== before || requestKey(this.confinementRequest()) !== beforeKey || (owed && !this.declinedOwed())) {
       this.publish()
       if (this.enabled) this.prepareOpenWorkspaces()
     }
@@ -368,7 +394,7 @@ export class ShellSandboxService {
   }
 
   private owesPreparation(workspace: Workspace, retryFailed = false): boolean {
-    if (!this.enabled || !this.backend?.available) return false
+    if (!this.enabled || !this.backend?.available || this.declinedOwed()) return false
     if (workspace.revoked || workspace.cancelled || workspace.running) return false
     if (workspace.state === 'failed') return retryFailed
     return !this.readyNow(workspace)
@@ -387,6 +413,7 @@ export class ShellSandboxService {
    */
   async whenReady(root: string, signal?: AbortSignal, sessionId?: string): Promise<WorkspaceWait> {
     if (!this.backend?.available) return { ready: false, reason: this.backend?.unavailableReason || 'unavailable' }
+    if (this.declinedOwed()) await this.readDeclinedNow()
     const workspace = this.track(root)
     // A running revoke leaves the state as it was until it ends: wait for it.
     if (this.readyNow(workspace) && !workspace.running) return { ready: true }
@@ -510,8 +537,75 @@ export class ShellSandboxService {
         preparedBefore: false,
       }
       this.workspaces.set(key, workspace)
+      this.restoreDeclined(workspace)
     }
     return workspace
+  }
+
+  /** The saved declined roots are wired in and not read yet: nothing is prepared without being asked. */
+  private declinedOwed(): boolean {
+    return Boolean(this.deps.readDeclined) && !this.declinedRead
+  }
+
+  /** Reads the saved declined roots once; a failed read leaves them owed. */
+  private async readDeclinedNow(): Promise<void> {
+    const read = this.deps.readDeclined
+    if (!read || this.declinedRead) return
+    const saved = await read().catch(() => undefined)
+    if (saved && !this.declinedRead) this.takeDeclined(saved)
+  }
+
+  /** Takes the saved declined roots; a root already known is declined only while nothing has happened to it. */
+  private takeDeclined(saved: DeclinedRoot[]): void {
+    for (const entry of saved) {
+      const key = rootKey(entry.root)
+      if (!key || this.declined.has(key)) continue
+      this.declined.set(key, entry.by)
+      const workspace = this.workspaces.get(key)
+      if (workspace) this.restoreDeclined(workspace)
+    }
+    this.declinedRead = true
+  }
+
+  private restoreDeclined(workspace: Workspace): void {
+    const by = this.declined.get(rootKey(workspace.root))
+    if (!by || workspace.running || workspace.state !== 'unprepared' || workspace.revoked || workspace.cancelled) return
+    if (by === 'revoke') workspace.revoked = true
+    else workspace.cancelled = true
+  }
+
+  /**
+   * Brings the saved declined roots in line with the workspaces: a declined
+   * root is added, and one leaves only once it is ready. Nothing is written
+   * before the saved list was read.
+   */
+  private recordDeclined(): void {
+    if (!this.declinedRead || !this.deps.writeDeclined) return
+    let changed = this.declinedUnsaved
+    for (const [key, workspace] of this.workspaces) {
+      const by = workspace.revoked ? 'revoke' : workspace.cancelled ? 'cancel' : undefined
+      if (by) {
+        if (this.declined.get(key) === by) continue
+        this.declined.set(key, by)
+        changed = true
+      } else if (workspace.state === 'ready' && this.declined.delete(key)) {
+        changed = true
+      }
+    }
+    if (changed) this.saveDeclined()
+  }
+
+  /** Writes the declined roots as they are when the write before it has ended. */
+  private saveDeclined(): void {
+    const write = this.deps.writeDeclined
+    if (!write) return
+    this.declinedUnsaved = false
+    this.savingDeclined = this.savingDeclined
+      .then(() => write([...this.declined].map(([root, by]) => ({ root, by }))))
+      .catch(error => {
+        this.declinedUnsaved = true
+        console.warn('[shellSandbox] the declined projects were not saved:', error instanceof Error ? error.message : error)
+      })
   }
 
   private prepareOpenWorkspaces(retryFailed = false): void {
@@ -635,6 +729,7 @@ export class ShellSandboxService {
   }
 
   private publish(): void {
+    this.recordDeclined()
     this.cancelProgressTimer()
     this.lastPublishedAt = Date.now()
     const state = this.getState()
