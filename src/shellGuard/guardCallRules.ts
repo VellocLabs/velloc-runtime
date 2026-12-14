@@ -42,7 +42,8 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
     return { allow: [], omitted: root ? [{ path: root, source: 'projectRoot', reason: 'form' }] : [] }
   }
   const settings = input.userSettings ?? {}
-  const off = new Set(Object.keys(settings.defaults ?? {}))
+  // Only `false` switches an ecosystem off, as on the settings page.
+  const off = new Set(Object.entries(settings.defaults ?? {}).filter(([, on]) => on === false).map(([id]) => id))
   const candidates: Array<{ path: string; source: GuardRuleSource }> = [
     { path: root, source: 'projectRoot' },
     ...(input.additionalDirectories ?? []).map(path => ({ path, source: 'additionalDirectory' as const })),
