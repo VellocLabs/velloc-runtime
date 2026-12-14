@@ -230,6 +230,47 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: src/package-lock.json
+      # The stage refuses a commit whose deploy/retained-interfaces.json names a
+      # version it is not given, so the retained trees are fetched as Workflow A
+      # fetches them: the pinned release, checksum-verified. A commit without
+      # the file retains nothing.
+      - if: ${{ steps.candidate.outputs.found != 'true' }}
+        id: legacy
+        name: Fetch retained legacy interfaces (pinned releases)
+        shell: bash
+        working-directory: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.plan.outputs.interface_version }}
+        run: |
+          set -euo pipefail
+          ENTRIES=''
+          if [ -f deploy/retained-interfaces.json ]; then
+            ENTRIES=$(jq -r '(.retained // {}) | to_entries[] | "\(.key) \(.value)"' \
+                        deploy/retained-interfaces.json)
+          fi
+          LEGACY=''
+          if [ -n "$ENTRIES" ]; then
+            while read -r K TAG; do
+              case "$K" in
+                ''|*[!0-9]*) echo "::error::retained-interfaces.json key '$K' is not a version"; exit 1 ;;
+              esac
+              case "$TAG" in
+                "runtime-v$K-"*) : ;;
+                *) echo "::error::v$K must pin a runtime-v$K-* release, got '$TAG'"; exit 1 ;;
+              esac
+              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+                --pattern runtime.zip --pattern manifest.json --pattern SHA256SUMS \
+                --dir "../legacy-dl/v$K"
+              (cd "../legacy-dl/v$K" && sha256sum -c SHA256SUMS)
+              mkdir -p "../legacy/v$K"
+              unzip -q "../legacy-dl/v$K/runtime.zip" -d "../legacy/v$K"
+              test -f "../legacy/v$K/site/runtime/v$K/index.html"
+              echo "Runtime site: retained /runtime/v$K/ from $TAG"
+              LEGACY="$LEGACY $K=../legacy/v$K/site"
+            done <<< "$ENTRIES"
+          fi
+          echo "args=${LEGACY# }" >> "$GITHUB_OUTPUT"
       - if: ${{ steps.candidate.outputs.found != 'true' }}
         name: Build the commit
         shell: bash
@@ -237,14 +278,19 @@ jobs:
         env:
           SHA: ${{ needs.plan.outputs.runtime }}
           V: ${{ needs.plan.outputs.interface_version }}
+          LEGACY_SITES: ${{ steps.legacy.outputs.args }}
         run: |
           set -euo pipefail
           npm ci
           npm run catalog:snapshot -- \
             --fallback-base "https://beta.velloc.app/runtime/v$V" \
             --fallback-base "https://app.velloc.app/runtime/v$V"
-          node scripts/pack_artifact.mjs --out artifact --source-ref "$SHA" --source-commit "$SHA" \
-            --run-id "$GITHUB_RUN_ID" --note "release-e2e build"
+          ARGS=(--out artifact --source-ref "$SHA" --source-commit "$SHA"
+                --run-id "$GITHUB_RUN_ID" --note "release-e2e build")
+          for L in $LEGACY_SITES; do
+            ARGS+=(--legacy "$L")
+          done
+          node scripts/pack_artifact.mjs "${ARGS[@]}"
           mkdir -p ../out && mv artifact/runtime.zip ../out/runtime.zip
       - uses: actions/upload-artifact@v7
         with:

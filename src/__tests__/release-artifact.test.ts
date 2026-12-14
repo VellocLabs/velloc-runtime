@@ -1,5 +1,5 @@
 import {
-  mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -1213,6 +1213,121 @@ describe('release workflow contract', () => {
       const r = runStep([])
       expect(r.found).toBe('found=false')
       expect(r.taken).toBeNull()
+    })
+  })
+
+  describe('release-e2e builds a commit with the interfaces it retains', () => {
+    const has = (cmd: string) => spawnSync('bash', ['-c', `[ "$LEGACY_PROBE" = 1 ] && command -v ${cmd}`], {
+      env: { ...process.env, LEGACY_PROBE: '1' },
+    }).status === 0
+    const canRun = has('jq') && has('sha256sum')
+    const steps = () => parse(read('release-e2e.yml')).jobs.runtime.steps as Array<{
+      id?: string, name?: string, if?: string, run: string, env?: Record<string, string>,
+    }>
+
+    // Runs the fetch step in <dir>/src against fake `gh` and `unzip`; each
+    // release in `releases` holds a site with runtime/v<K>/index.html unless
+    // `noIndex`, and `corrupt` breaks its checksum.
+    const runFetch = (config: string | null, releases: Record<string, { noIndex?: boolean, corrupt?: boolean }>) => {
+      const dir = mkdtempSync(join(tmpdir(), 'release-e2e-legacy-'))
+      const src = join(dir, 'src')
+      const bin = join(dir, 'bin')
+      mkdirSync(join(src, 'deploy'), { recursive: true })
+      mkdirSync(bin)
+      if (config !== null) writeFileSync(join(src, 'deploy', 'retained-interfaces.json'), config)
+      for (const [tag, r] of Object.entries(releases)) {
+        const rel = join(dir, 'releases', tag)
+        mkdirSync(rel, { recursive: true })
+        writeFileSync(join(rel, 'runtime.zip'), r.noIndex ? 'empty' : 'site')
+        writeFileSync(join(rel, 'manifest.json'), '{}')
+        const sum = (f: string) => createHash('sha256').update(readFileSync(join(rel, f))).digest('hex')
+        writeFileSync(join(rel, 'SHA256SUMS'),
+          `${r.corrupt ? '0'.repeat(64) : sum('runtime.zip')}  runtime.zip\n${sum('manifest.json')}  manifest.json\n`)
+      }
+      writeFileSync(join(bin, 'gh'), [
+        '#!/usr/bin/env bash',
+        'echo "gh $*" >> "$FAKE_LOG"',
+        '[ "$1 $2" = "release download" ] || exit 2',
+        'out=; prev=; for a in "$@"; do [ "$prev" = --dir ] && out=$a; prev=$a; done',
+        '[ -d "$FAKE_ROOT/$3" ] || exit 1',
+        'mkdir -p "$out" && cp "$FAKE_ROOT/$3"/* "$out"/',
+      ].join('\n') + '\n', { mode: 0o755 })
+      // unzip -q <zip> -d <dir>: a "site" zip unpacks to site/runtime/v<K>/index.html.
+      writeFileSync(join(bin, 'unzip'), [
+        '#!/usr/bin/env bash',
+        'zip=$2; out=$4; k=${out##*/v}',
+        'mkdir -p "$out/site/runtime/v$k"',
+        '[ "$(cat "$zip")" = site ] && echo ok > "$out/site/runtime/v$k/index.html"',
+        'exit 0',
+      ].join('\n') + '\n', { mode: 0o755 })
+      const output = join(dir, 'github-output')
+      const log = join(dir, 'gh.log')
+      writeFileSync(output, '')
+      writeFileSync(log, '')
+      const step = steps().find(s => s.id === 'legacy')!
+      const ran = spawnSync('bash', ['-c', step.run], {
+        cwd: src,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}${delimiter}${process.env.PATH}`,
+          FAKE_ROOT: join(dir, 'releases'),
+          FAKE_LOG: log,
+          GITHUB_OUTPUT: output,
+          GITHUB_REPOSITORY: 'owner/runtime',
+          V: '3',
+        },
+      })
+      const result = {
+        status: ran.status,
+        out: ran.stdout + ran.stderr,
+        args: readFileSync(output, 'utf8').trim(),
+        gh: readFileSync(log, 'utf8'),
+        sites: (readFileSync(output, 'utf8').match(/^args=(.*)$/m)?.[1] ?? '').split(' ').filter(Boolean)
+          .map(entry => existsSync(join(src, entry.replace(/^\d+=/, ''), 'runtime', `v${entry.split('=')[0]}`, 'index.html'))),
+      }
+      rmSync(dir, { recursive: true, force: true })
+      return result
+    }
+
+    it('fetches before the build, only when no candidate was taken, and hands every site to pack_artifact', () => {
+      const all = steps()
+      const legacyIndex = all.findIndex(s => s.id === 'legacy')
+      const buildIndex = all.findIndex(s => s.name === 'Build the commit')
+      expect(legacyIndex).toBeGreaterThanOrEqual(0)
+      expect(legacyIndex).toBeLessThan(buildIndex)
+      expect(all[legacyIndex].if).toContain("steps.candidate.outputs.found != 'true'")
+      expect(all[buildIndex].env?.LEGACY_SITES).toBe('${{ steps.legacy.outputs.args }}')
+      expect(all[buildIndex].run).toMatch(/for L in \$LEGACY_SITES; do\s+ARGS\+=\(--legacy "\$L"\)/)
+      expect(all[buildIndex].run).toMatch(/pack_artifact\.mjs "\$\{ARGS\[@\]\}"/)
+    })
+
+    it.skipIf(!canRun)('passes each pinned release as <K>=<unzipped site>', () => {
+      const r = runFetch(JSON.stringify({ retained: { 2: 'runtime-v2-2026.12.04.1' } }),
+        { 'runtime-v2-2026.12.04.1': {} })
+      expect(r.status).toBe(0)
+      expect(r.args).toBe('args=2=../legacy/v2/site')
+      expect(r.sites).toEqual([true])
+      expect(r.gh).toContain('release download runtime-v2-2026.12.04.1 --repo owner/runtime')
+    })
+
+    it.skipIf(!canRun)('retains nothing for a commit without the config or with an empty one', () => {
+      for (const config of [null, JSON.stringify({ retained: {} })]) {
+        const r = runFetch(config, {})
+        expect(r.status).toBe(0)
+        expect(r.args).toBe('args=')
+        expect(r.gh).toBe('')
+      }
+    })
+
+    it.skipIf(!canRun)('fails on a missing release, a bad checksum, a site without its index and a mismatched tag', () => {
+      const cfg = (tag: string) => JSON.stringify({ retained: { 2: tag } })
+      expect(runFetch(cfg('runtime-v2-x'), {}).status).not.toBe(0)
+      expect(runFetch(cfg('runtime-v2-x'), { 'runtime-v2-x': { corrupt: true } }).status).not.toBe(0)
+      expect(runFetch(cfg('runtime-v2-x'), { 'runtime-v2-x': { noIndex: true } }).status).not.toBe(0)
+      const wrong = runFetch(cfg('runtime-v1-x'), { 'runtime-v1-x': {} })
+      expect(wrong.status).not.toBe(0)
+      expect(wrong.gh).toBe('')
     })
   })
 
