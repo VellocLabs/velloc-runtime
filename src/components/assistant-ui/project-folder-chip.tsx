@@ -14,7 +14,7 @@ import {
   useState,
 } from "react";
 import { useT } from "@/browser/webview/i18n";
-import { readRecentFolders, type RecentFolder } from "@/browser/webview/recentFoldersStorage";
+import { useWorkspaceState } from "@/browser/webview/workspaceStore";
 import { resolveChipFolder } from "@/components/assistant-ui/resolveChipFolder";
 import { useCapabilities } from "@/browser/webview/useCan";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
@@ -127,13 +127,9 @@ export const CurrentProjectFolderChip: FC = () => {
   // against transient snapshot flips (see `resolveChipFolder`).
   const rememberedRootRef = useRef<string | undefined>(undefined);
   const [open, setOpen] = useState(false);
-  const [recent, setRecent] = useState<readonly RecentFolder[]>([]);
-
-  // Refresh the recent list whenever the menu opens — it lives in
-  // localStorage, so another session may have added entries since last render.
-  useEffect(() => {
-    if (open) setRecent(readRecentFolders());
-  }, [open]);
+  // The runtime's index, mirrored on the page: subscribing means a state that
+  // lands after the menu opened still reaches it.
+  const recent = useWorkspaceState(workspace => workspace.recentFolders);
 
   // Dismiss on outside-click / Escape (same as ComposerModePicker).
   useEffect(() => {

@@ -27,6 +27,15 @@ import type { RuntimeConnection } from '../runtimeClient/RuntimeConnection'
 /** The last state the runtime sent this page (a cache: view it as disposable). */
 export const WORKSPACE_CACHE_STORAGE_KEY = 'nexus:workspace-cache'
 
+/**
+ * How long each attempt waits for the runtime's first snapshot before
+ * subscribing again. A subscribe the runtime cannot answer — its own first
+ * read of the index waits ~5 s for the host at boot — fails silently at the
+ * connection, which otherwise left the page on the seeded (empty) index for
+ * the rest of its life (F-17).
+ */
+export const MIRROR_RETRY_DELAYS_MS: readonly number[] = [6000, 6000, 12000, 24000]
+
 type Listener = () => void
 
 function defaultStorage(): Storage | undefined {
@@ -131,7 +140,24 @@ export class WorkspaceStore {
   private async start(open: () => Promise<RuntimeConnection>, generation: number): Promise<void> {
     const connection = await open()
     if (generation !== this.attachGeneration) return
-    this.unsubscribe = connection.subscribe(topic.workspace(), event => this.replace(event.payload))
+    this.mirror(connection, generation, 0)
+  }
+
+  /** Subscribe, and subscribe again while no snapshot arrives. */
+  private mirror(connection: RuntimeConnection, generation: number, attempt: number): void {
+    let delivered = false
+    const unsubscribe = connection.subscribe(topic.workspace(), event => {
+      delivered = true
+      this.replace(event.payload)
+    })
+    this.unsubscribe = unsubscribe
+    if (attempt >= MIRROR_RETRY_DELAYS_MS.length) return
+    setTimeout(() => {
+      if (delivered || generation !== this.attachGeneration) return
+      unsubscribe()
+      if (generation !== this.attachGeneration) return
+      this.mirror(connection, generation, attempt + 1)
+    }, MIRROR_RETRY_DELAYS_MS[attempt])
   }
 
   /**
