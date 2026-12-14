@@ -553,7 +553,12 @@ export type NexusShellSandboxSettings = {
   shape?: string
   /** Prepare option ids (R39b); none when absent. */
   options?: string[]
+  /** Project roots the person revoked or whose preparation they cancelled (R56a), by normalized path. */
+  declined?: NexusShellSandboxDeclined[]
 }
+
+/** A declined project root (F-44). */
+export type NexusShellSandboxDeclined = { root: string; by: 'revoke' | 'cancel' }
 
 /** Model egress masking (F-39): replace each rule's `match` with its
  *  `alias` in what is sent to a model provider, and back in the reply. The

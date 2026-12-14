@@ -14,6 +14,7 @@ import {
   type NexusPermissionsSettings,
   type NexusPluginConfig,
   type NexusModelMaskingSettings,
+  type NexusShellSandboxDeclined,
   type NexusShellSandboxSettings,
   type NexusSettingsV1,
 } from './settingsTypes'
@@ -616,17 +617,34 @@ export function normalizeSettings(
   const modelMasking = normalizeModelMasking(rawAny.modelMasking)
   if (modelMasking) out.modelMasking = modelMasking
 
-  // The shell write sandbox (F-44): only a real boolean is kept.
+  // The shell write sandbox (F-44): a real boolean, string shape and options, and well-formed declined roots are kept.
   const sandbox = rawAny.shellSandbox
   if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox)) {
-    const { enabled, shape, options } = sandbox as Record<string, unknown>
+    const { enabled, shape, options, declined } = sandbox as Record<string, unknown>
     const section: NexusShellSandboxSettings = {}
     if (typeof enabled === 'boolean') section.enabled = enabled
     if (typeof shape === 'string') section.shape = shape
     if (Array.isArray(options)) section.options = options.filter((option): option is string => typeof option === 'string')
+    if (Array.isArray(declined)) {
+      const roots = normalizeDeclinedRoots(declined)
+      if (roots.length > 0) section.declined = roots
+    }
     if (Object.keys(section).length > 0) out.shellSandbox = section
   }
 
+  return out
+}
+
+/** `shellSandbox.declined` (F-44): entries with a root and a known `by`, first entry per root kept. */
+function normalizeDeclinedRoots(raw: unknown[]): NexusShellSandboxDeclined[] {
+  const out: NexusShellSandboxDeclined[] = []
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const { root, by } = entry as Record<string, unknown>
+    if (typeof root !== 'string' || root.length === 0 || (by !== 'revoke' && by !== 'cancel')) continue
+    if (out.some(kept => kept.root === root)) continue
+    out.push({ root, by })
+  }
   return out
 }
 
