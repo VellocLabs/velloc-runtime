@@ -12,7 +12,7 @@
  */
 import type { NexusShellGuardSettings } from '../settings/settingsTypes'
 import { guardDefaults, type GuardEnvironment } from './guardDefaults'
-import { GUARD_MAX_RULE_BYTES, GUARD_MAX_RULES, guardRuleBytes, isGuardRuleForm } from './guardRuleForm'
+import { GUARD_MAX_RULE_BYTES, GUARD_MAX_RULES, guardFolderKey, guardRuleBytes, isGuardRuleForm } from './guardRuleForm'
 
 export type GuardRuleSource = 'projectRoot' | 'additionalDirectory' | 'alwaysAllow' | 'settings' | 'default'
 
@@ -34,12 +34,6 @@ export type GuardCallRules = {
   /** The rules to send, project root first; empty when the call cannot be guarded. */
   allow: string[]
   omitted: GuardOmission[]
-}
-
-/** The key two rules naming the same folder share: case and separators folded, trailing separators dropped. */
-function sameFolderKey(rule: string): string {
-  const folded = rule.replace(/\//g, '\\').toLowerCase()
-  return /^[a-z]:\\$/.test(folded) ? folded : folded.replace(/\\+$/, '')
 }
 
 export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
@@ -69,7 +63,7 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
       omitted.push({ path: raw, source, reason: 'form' })
       continue
     }
-    const key = sameFolderKey(path)
+    const key = guardFolderKey(path)
     if (seen.has(key)) continue
     seen.add(key)
     const size = guardRuleBytes(path)
