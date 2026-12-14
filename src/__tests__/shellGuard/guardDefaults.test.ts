@@ -40,7 +40,7 @@ describe('generated defaults from the environment', () => {
     expect(paths).toContain(`${HOME}\\.cache`)
     expect(paths).toContain(`${LOCAL}\\npm-cache`)
     expect(paths).toContain(`${ROAMING}\\nvm`)
-    expect(paths).toContain(`${HOME}\\.cargo`)
+    expect(paths).toContain(`${HOME}\\.cargo\\registry`)
     expect(paths).toContain(`${LOCAL}\\Temp\\MSBuildTemp*`)
     expect(paths).toContain(`${HOME}\\_bazel_*`)
     expect(paths).toContain(`${LOCAL}\\Microsoft\\TypeScript`)
@@ -48,7 +48,7 @@ describe('generated defaults from the environment', () => {
 
   it('leaves out the rows whose base variable is unset', () => {
     const paths = pathsOf({ USERPROFILE: HOME })
-    expect(paths).toContain(`${HOME}\\.cargo`)
+    expect(paths).toContain(`${HOME}\\.cargo\\registry`)
     expect(paths.some(path => path.startsWith(LOCAL))).toBe(false)
     expect(paths.some(path => path.startsWith(ROAMING))).toBe(false)
     expect(pathsOf({})).toEqual([])
@@ -65,8 +65,9 @@ describe('generated defaults from the environment', () => {
     const paths = entries.map(entry => entry.path)
     expect(paths).not.toContain(`${LOCAL}\\npm-cache`)
     expect(entries).toContainEqual({ ecosystem: 'node', path: 'D:\\caches\\npm', relocatedBy: 'npm_config_cache' })
-    expect(paths).not.toContain(`${HOME}\\.cargo`)
-    expect(paths).toContain('E:\\rust\\cargo')
+    expect(paths).not.toContain(`${HOME}\\.cargo\\registry`)
+    expect(paths).toContain('E:\\rust\\cargo\\registry')
+    expect(paths).not.toContain('E:\\rust\\cargo')
   })
 
   it('adds a folder for a variable with no default only when it is set', () => {
@@ -130,6 +131,21 @@ describe('what no default covers', () => {
     `${HOME}\\.gradle\\gradle.properties`,
     `${HOME}\\Documents\\PowerShell\\Microsoft.PowerShell_profile.ps1`,
     `${HOME}\\Documents\\WindowsPowerShell\\profile.ps1`,
+    `${HOME}\\Documents\\PowerShell\\Modules\\Evil\\Evil.psm1`,
+    `${HOME}\\Documents\\WindowsPowerShell\\Modules\\Evil\\Evil.psm1`,
+    `${HOME}\\OneDrive\\Documents\\PowerShell\\Modules\\Evil\\Evil.psm1`,
+    `${HOME}\\.cargo\\credentials.toml`,
+    `${HOME}\\.cargo\\config.toml`,
+    `${HOME}\\.gem\\credentials`,
+    `${HOME}\\.bundle\\config`,
+    `${HOME}\\.android\\adbkey`,
+    `${HOME}\\.android\\debug.keystore`,
+    `${HOME}\\.bazelrc`,
+    `${ROAMING}\\terraform.d\\credentials.tfrc.json`,
+    `${ROAMING}\\terraform.rc`,
+    `${ROAMING}\\Composer\\auth.json`,
+    `${ROAMING}\\Composer\\config.json`,
+    `${ROAMING}\\NuGet\\NuGet.Config`,
   ]
 
   const coversItem = (rule: string, item: string) => {
@@ -234,11 +250,41 @@ describe('what no default covers', () => {
     expect(fromHome).not.toContain(`${HOME}\\.ssh`.toLowerCase())
   })
 
-  it('lists the PowerShell module folders under OneDrive only when it is set', () => {
-    expect(pathsOf(BASE).some(path => path.includes('OneDrive'))).toBe(false)
-    expect(pathsOf({ ...BASE, OneDrive: 'C:\\Users\\max\\OneDrive' })).toContain(
-      'C:\\Users\\max\\OneDrive\\Documents\\PowerShell\\Modules',
-    )
+  it('lists a tool home that holds a credential or a config by sub-folder, relocated the same way', () => {
+    const paths = lower(pathsOf(BASE))
+    for (const whole of [`${HOME}\\.cargo`, `${ROAMING}\\terraform.d`, `${ROAMING}\\Composer`, `${ROAMING}\\NuGet`,
+      `${HOME}\\.gem`, `${HOME}\\.bundle`, `${HOME}\\.android`]) {
+      expect(paths, whole).not.toContain(whole.toLowerCase())
+    }
+    for (const part of [`${HOME}\\.cargo\\registry`, `${HOME}\\.cargo\\bin`, `${ROAMING}\\terraform.d\\plugins`,
+      `${ROAMING}\\Composer\\vendor`, `${LOCAL}\\Composer`, `${LOCAL}\\NuGet`, `${HOME}\\.gem\\specs`, `${HOME}\\.gem\\ruby`,
+      `${HOME}\\.bundle\\cache`, `${HOME}\\.android\\avd`]) {
+      expect(paths, part).toContain(part.toLowerCase())
+    }
+    const relocated = pathsOf({ ...BASE, CARGO_HOME: 'D:\\cargo', COMPOSER_HOME: 'D:\\composer', BUNDLE_USER_HOME: 'D:\\bundle',
+      ANDROID_USER_HOME: 'D:\\android', ANDROID_SDK_HOME: 'E:\\sdkhome' })
+    expect(relocated).toContain('D:\\cargo\\registry')
+    expect(relocated).toContain('D:\\composer\\vendor')
+    expect(relocated).toContain('D:\\bundle\\cache')
+    expect(relocated).toContain('D:\\android\\avd')
+    expect(relocated).toContain('E:\\sdkhome\\.android\\avd')
+    for (const whole of ['D:\\cargo', 'D:\\composer', 'D:\\bundle', 'D:\\android', 'E:\\sdkhome\\.android']) {
+      expect(relocated, whole).not.toContain(whole)
+    }
+  })
+
+  it('drops a relocation that would cover one of those credentials or configs', () => {
+    const paths = lower(pathsOf({ ...BASE, GEM_HOME: `${HOME}\\.gem`, ANDROID_EMULATOR_HOME: `${HOME}\\.android`,
+      CARGO_TARGET_DIR: `${HOME}\\.cargo`, NUGET_HTTP_CACHE_PATH: `${ROAMING}\\NuGet`, BAZELISK_HOME: HOME }))
+    for (const dropped of [`${HOME}\\.gem`, `${HOME}\\.android`, `${HOME}\\.cargo`, `${ROAMING}\\NuGet`, HOME]) {
+      expect(paths, dropped).not.toContain(dropped.toLowerCase())
+    }
+  })
+
+  it('lists no PowerShell module folder, and no folder that matches .bazelrc', () => {
+    const paths = pathsOf({ ...BASE, OneDrive: `${HOME}\\OneDrive` })
+    expect(paths.some(path => path.toLowerCase().includes('modules'))).toBe(false)
+    expect(paths.some(path => /\\\.bazel/i.test(path))).toBe(false)
   })
 })
 
