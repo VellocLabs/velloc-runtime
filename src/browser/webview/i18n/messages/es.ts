@@ -1258,6 +1258,7 @@ export const es: Messages = {
   'shellGuard.settings.enable': 'Proteger los comandos de shell',
   'shellGuard.settings.enableDescription': 'Si está desactivada, los comandos de shell en el modo Aceptar ediciones se ejecutan y se consultan como sin la protección de escritura.',
   'shellGuard.settings.saveFailed': 'No se pudo guardar el cambio.',
+  'shellGuard.settings.loadFailed': 'No se pudo leer la configuración de la protección de escritura.',
   'shellGuard.settings.allowWrite.title': 'Carpetas que usted permite',
   'shellGuard.settings.allowWrite.description': 'Los comandos protegidos también pueden escribir en estas carpetas y en todo lo que contienen. Un proyecto no puede añadir carpetas aquí.',
   'shellGuard.settings.allowWrite.empty': 'Todavía no hay carpetas.',

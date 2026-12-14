@@ -1258,6 +1258,7 @@ export const fr: Messages = {
   'shellGuard.settings.enable': 'Protéger les commandes shell',
   'shellGuard.settings.enableDescription': 'Désactivée, les commandes shell en mode Accepter les modifications s’exécutent et font l’objet de demandes comme sans la protection en écriture.',
   'shellGuard.settings.saveFailed': 'Impossible d’enregistrer la modification.',
+  'shellGuard.settings.loadFailed': 'Impossible de lire les paramètres de la protection en écriture.',
   'shellGuard.settings.allowWrite.title': 'Dossiers que vous autorisez',
   'shellGuard.settings.allowWrite.description': 'Les commandes protégées peuvent aussi écrire dans ces dossiers et dans tout ce qu’ils contiennent. Un projet ne peut pas ajouter de dossiers ici.',
   'shellGuard.settings.allowWrite.empty': 'Aucun dossier pour l’instant.',

@@ -1245,6 +1245,7 @@ export const zh: Messages = {
   'shellGuard.settings.enable': '防护 shell 命令',
   'shellGuard.settings.enableDescription': '关闭后，“自动接受编辑”模式下 shell 命令的运行和询问方式与没有写入防护时相同。',
   'shellGuard.settings.saveFailed': '无法保存此更改。',
+  'shellGuard.settings.loadFailed': '无法读取写入防护设置。',
   'shellGuard.settings.allowWrite.title': '你允许的文件夹',
   'shellGuard.settings.allowWrite.description': '受防护的命令也可以写入这些文件夹及其中的所有内容。项目无法在此添加文件夹。',
   'shellGuard.settings.allowWrite.empty': '还没有文件夹。',

@@ -1250,6 +1250,7 @@ export const ja: Messages = {
   'shellGuard.settings.enable': 'シェルコマンドをガードする',
   'shellGuard.settings.enableDescription': 'オフにすると、「編集を自動承認」モードのシェルコマンドは書き込みガードがない場合と同じように実行・確認されます。',
   'shellGuard.settings.saveFailed': '変更を保存できませんでした。',
+  'shellGuard.settings.loadFailed': '書き込みガードの設定を読み込めませんでした。',
   'shellGuard.settings.allowWrite.title': '許可したフォルダ',
   'shellGuard.settings.allowWrite.description': 'ガード付きのコマンドは、これらのフォルダとその中のすべてにも書き込めます。プロジェクトからここにフォルダを追加することはできません。',
   'shellGuard.settings.allowWrite.empty': 'フォルダはまだありません。',

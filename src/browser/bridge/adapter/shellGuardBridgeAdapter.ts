@@ -22,7 +22,7 @@ import {
   isGuardEcosystem,
   type GuardEnvironment,
 } from '../../../shellGuard/guardDefaults'
-import { GUARD_MAX_RULES, isGuardRuleForm } from '../../../shellGuard/guardRuleForm'
+import { GUARD_MAX_RULES, guardFolderKey, isGuardRuleForm } from '../../../shellGuard/guardRuleForm'
 
 export type ShellGuardAdapterContext = {
   /** User home directory the settings file anchors to (`resolveSettingsRoot`). */
@@ -59,7 +59,15 @@ function valuesOf(section: NexusShellGuardSettings | undefined, environment: Gua
 }
 
 /** Throws `ShellGuardPatchError` for a patch that must write nothing. */
+const PATCH_KEYS = new Set(['enabled', 'allowWrite', 'defaults'])
+
 function checkPatch(patch: ShellGuardFieldPatch): void {
+  if (!patch || typeof patch !== 'object' || Array.isArray(patch)) {
+    throw new ShellGuardPatchError('patch must be an object')
+  }
+  for (const key of Object.keys(patch)) {
+    if (!PATCH_KEYS.has(key)) throw new ShellGuardPatchError(`unknown field: ${key}`)
+  }
   if (patch.enabled !== undefined && patch.enabled !== null && typeof patch.enabled !== 'boolean') {
     throw new ShellGuardPatchError('enabled must be a boolean or null')
   }
@@ -68,10 +76,14 @@ function checkPatch(patch: ShellGuardFieldPatch): void {
     if (patch.allowWrite.length > GUARD_MAX_RULES) {
       throw new ShellGuardPatchError(`allowWrite holds more than ${GUARD_MAX_RULES} folders`)
     }
+    const seen = new Set<string>()
     for (const folder of patch.allowWrite) {
       if (typeof folder !== 'string' || !isGuardRuleForm(folder.trim())) {
         throw new ShellGuardPatchError(`not a full folder path: ${String(folder)}`)
       }
+      const key = guardFolderKey(folder)
+      if (seen.has(key)) throw new ShellGuardPatchError(`folder listed twice: ${folder}`)
+      seen.add(key)
     }
   }
   if (patch.defaults !== undefined) {
@@ -122,7 +134,7 @@ async function handleSetField(
   payload: ShellGuardBridgeActionMap['setField']['payload'],
   ctx: ShellGuardAdapterContext,
 ): Promise<ShellGuardBridgeActionMap['setField']['result']> {
-  const patch = payload?.patch ?? {}
+  const patch = payload?.patch === undefined ? {} : payload.patch
   checkPatch(patch)
   const updated = await updateSectionInSource('userSettings', { homeDir: ctx.homeDir }, ctx.fs, 'shellGuard', prev =>
     applyPatch(prev, patch),

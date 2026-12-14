@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { ShellGuardSection } from '../browser/webview/settings/sections/ShellGuardSection'
 import { SettingsBridgeContext } from '../browser/webview/nexusSettingsBridge'
@@ -27,12 +27,17 @@ function initialValues(): ShellGuardValues {
   }
 }
 
-function makeBridge(opts: { failSetField?: boolean } = {}) {
+function makeBridge(opts: { failSetField?: boolean; failSnapshot?: boolean; holdAnswers?: boolean } = {}) {
   let values = initialValues()
   const patches: ShellGuardFieldPatch[] = []
+  // With holdAnswers, each setField answer waits until the test releases it.
+  const held: Array<() => void> = []
   const bridge = {
     request: vi.fn(async (route: { action: string }, payload: { patch?: ShellGuardFieldPatch }) => {
-      if (route.action === 'snapshot') return { values: structuredClone(values) }
+      if (route.action === 'snapshot') {
+        if (opts.failSnapshot) throw new Error('shellGuard_handler_error: unreadable')
+        return { values: structuredClone(values) }
+      }
       const patch = payload.patch ?? {}
       patches.push(patch)
       if (opts.failSetField) throw new Error('shellGuard_handler_error: disk full')
@@ -46,11 +51,13 @@ function makeBridge(opts: { failSetField?: boolean } = {}) {
           ),
         }
       }
-      return { ok: true, values: structuredClone(values) }
+      const answer = { ok: true, values: structuredClone(values) }
+      if (opts.holdAnswers) await new Promise<void>(release => held.push(release))
+      return answer
     }),
     subscribeEvents: () => () => {},
   } as unknown as NexusSettingsBridge
-  return { bridge, patches }
+  return { bridge, patches, held }
 }
 
 function renderSection(bridge: NexusSettingsBridge) {
@@ -112,6 +119,30 @@ describe('ShellGuardSection', () => {
     fireEvent.click(screen.getByTestId('shell-guard-allow-write-add'))
     expect((await screen.findByRole('alert')).textContent).toContain(message)
     expect(patches).toEqual([])
+  })
+
+  it('an older answer does not bring back a folder removed after it', async () => {
+    const { bridge, patches, held } = makeBridge({ holdAnswers: true })
+    renderSection(bridge)
+    const input = await screen.findByTestId('shell-guard-allow-write-input')
+    fireEvent.change(input, { target: { value: 'E:\\cache' } })
+    fireEvent.click(screen.getByTestId('shell-guard-allow-write-add'))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove D:\\builds' }))
+    await waitFor(() => expect(held).toHaveLength(2))
+    await act(async () => {
+      held[0]!()
+    })
+    expect(screen.queryByText('D:\\builds')).toBeNull()
+    fireEvent.change(input, { target: { value: 'G:\\out' } })
+    fireEvent.click(screen.getByTestId('shell-guard-allow-write-add'))
+    await waitFor(() => expect(patches[2]).toEqual({ allowWrite: ['E:\\cache', 'G:\\out'] }))
+    for (const release of held) release()
+  })
+
+  it('says so when the settings cannot be read', async () => {
+    const { bridge } = makeBridge({ failSnapshot: true })
+    renderSection(bridge)
+    expect(await screen.findByText("Couldn't read the write guard settings.")).toBeTruthy()
   })
 
   it('a refused write shows the save notice and falls back to the file', async () => {

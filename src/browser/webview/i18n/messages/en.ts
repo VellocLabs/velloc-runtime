@@ -1293,6 +1293,7 @@ export const en = {
   'shellGuard.settings.enable': 'Guard shell commands',
   'shellGuard.settings.enableDescription': 'When off, shell commands in Accept edits mode run and ask as they do without the write guard.',
   'shellGuard.settings.saveFailed': 'The change could not be saved.',
+  'shellGuard.settings.loadFailed': "Couldn't read the write guard settings.",
   'shellGuard.settings.allowWrite.title': 'Folders you allow',
   'shellGuard.settings.allowWrite.description': 'Guarded commands may also write in these folders and everything inside them. A project cannot add folders here.',
   'shellGuard.settings.allowWrite.empty': 'No folders yet.',
