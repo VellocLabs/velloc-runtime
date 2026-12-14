@@ -1280,7 +1280,6 @@ export const zh: Messages = {
   'shellSandbox.failure.recordUnavailable': '无法更新已准备文件夹的列表',
   'shellSandbox.failure.unavailable': '这台电脑上沙盒不可用',
   'shellSandbox.failure.workspaceBusy': '此文件夹上的另一个操作仍在进行，请稍后重试',
-  'shellSandbox.failure.cancelled': '已取消',
   'shellSandbox.failure.other': '无法修改该文件夹（{id}）',
   'shellSandbox.failure.unknown': '无法修改该文件夹',
   'shellSandbox.workspace.preparing': '正在准备… 已完成 {done} 项',

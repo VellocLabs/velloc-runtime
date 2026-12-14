@@ -36,6 +36,8 @@ export type ShellSandboxWorkspace = {
 /** The configured shape and options (R39a, R39b). */
 export type ShellSandboxConfinement = {
   shape: BridgeConfinementShape
+  /** The shape calls actually run under, when the host lists shapes; absent otherwise. */
+  effectiveShape?: BridgeConfinementShape
   options: BridgeConfinementOption[]
 }
 
@@ -81,10 +83,15 @@ const UNAVAILABLE_KEYS: Record<string, MessageKey> = {
   'no-backend-for-platform': 'shellSandbox.unavailable.noBackend',
 }
 
+/** The record's own entry, never an inherited name such as `toString`. */
+function ownValue<T>(record: Readonly<Record<string, T>>, key: string): T | undefined {
+  return Object.hasOwn(record, key) ? record[key] : undefined
+}
+
 /** Why the backend cannot confine, in words; an unknown id is named, never dropped (R7). */
 export function unavailableText(t: TranslateFn, backend: BridgeConfinementBackend | null): string {
   const id = backend?.unavailableReason || 'no-backend-for-platform'
-  const key = UNAVAILABLE_KEYS[id]
+  const key = ownValue(UNAVAILABLE_KEYS, id)
   return key ? t(key) : t('shellSandbox.unavailable.unknown', { id })
 }
 
@@ -101,12 +108,13 @@ const LIMIT_GAP_KEYS: Record<string, MessageKey> = {
 
 /** Whether a gap id is a limit, said in its own sentence, rather than a place left open. */
 export function isLimitGap(id: string): boolean {
-  return id in LIMIT_GAP_KEYS
+  return Object.hasOwn(LIMIT_GAP_KEYS, id)
 }
 
 /** The sentence for a limit gap. */
 export function limitGapText(t: TranslateFn, id: string): string {
-  return t(LIMIT_GAP_KEYS[id] as MessageKey)
+  const key = ownValue(LIMIT_GAP_KEYS, id)
+  return key ? t(key) : t('shellSandbox.gap.unknown', { id })
 }
 
 /**
@@ -118,7 +126,7 @@ export function gapText(t: TranslateFn, id: string, context: { localLowClosed?: 
   if (id === 'shared-low-trust-folders' && context.localLowClosed) {
     return t('shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed')
   }
-  const key = GAP_KEYS[id]
+  const key = ownValue(GAP_KEYS, id)
   return key ? t(key) : t('shellSandbox.gap.unknown', { id })
 }
 
@@ -128,13 +136,12 @@ const FAILURE_KEYS: Record<string, MessageKey> = {
   'record-unavailable': 'shellSandbox.failure.recordUnavailable',
   unavailable: 'shellSandbox.failure.unavailable',
   'workspace-busy': 'shellSandbox.failure.workspaceBusy',
-  cancelled: 'shellSandbox.failure.cancelled',
 }
 
 /** The cause of a failed preparation or workspace action (R42). */
 export function failureText(t: TranslateFn, id: string | undefined): string {
   if (!id) return t('shellSandbox.failure.unknown')
-  const key = FAILURE_KEYS[id]
+  const key = ownValue(FAILURE_KEYS, id)
   return key ? t(key) : t('shellSandbox.failure.other', { id })
 }
 

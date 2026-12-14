@@ -95,8 +95,11 @@ describe('workspace mirror', () => {
     vi.useFakeTimers()
     const { connection, attempts } = fakeConnection(() => undefined)
     const store = await attach(connection)
+    // The retry is armed, and detaching ends it rather than leaving it to fire later.
+    expect(vi.getTimerCount()).toBeGreaterThan(0)
 
     store.detach()
+    expect(vi.getTimerCount()).toBe(0)
     await vi.advanceTimersByTimeAsync(100_000)
 
     expect(attempts()).toBe(1)

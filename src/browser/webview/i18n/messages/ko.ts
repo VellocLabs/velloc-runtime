@@ -1282,7 +1282,6 @@ export const ko: Messages = {
   'shellSandbox.failure.recordUnavailable': '준비된 폴더 목록을 업데이트할 수 없습니다',
   'shellSandbox.failure.unavailable': '이 컴퓨터에서는 격리 환경을 사용할 수 없습니다',
   'shellSandbox.failure.workspaceBusy': '이 폴더에 대한 다른 작업이 아직 실행 중입니다. 잠시 후 다시 시도하세요',
-  'shellSandbox.failure.cancelled': '취소되었습니다',
   'shellSandbox.failure.other': '폴더를 변경할 수 없습니다({id})',
   'shellSandbox.failure.unknown': '폴더를 변경할 수 없습니다',
   'shellSandbox.workspace.preparing': '준비 중… {done}개 완료',

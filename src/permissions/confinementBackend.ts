@@ -79,6 +79,7 @@ export const WINDOWS_NATIVE_BACKEND: ConfinementBackend = {
     'EPERM: operation not permitted',
     'EACCES: permission denied',
     'Permission denied$',
+    'Permission denied at … line ',
     '[Errno 13] Permission denied',
     'UnauthorizedAccessException',
   ],

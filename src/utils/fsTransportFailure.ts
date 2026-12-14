@@ -23,6 +23,7 @@ export function isFsTransportFailure(err: unknown): boolean {
  * never an open substring: "absent" is the dangerous verdict), and one exact
  * legacy literal from older hosts.
  */
+const LEGACY_FS_NOT_FOUND_PATTERN = /^(?:[A-Z_]+: )?File not found or permission denied$/
 const FS_NOT_FOUND_PATTERN =
   /^(?:[A-Z_]+: )?(?:ENOENT\b|ENOTDIR\b|File not found or permission denied$)/
 
@@ -31,4 +32,13 @@ export function isFsNotFoundError(err: unknown): boolean {
   if (name === 'NotFoundError') return true
   const message = (err as { message?: unknown } | null)?.message
   return typeof message === 'string' && FS_NOT_FOUND_PATTERN.test(message)
+}
+
+/**
+ * True for the one legacy wording that reports a missing path and a denied one
+ * alike, so a caller that must tell them apart reads it as present rather than absent.
+ */
+export function isLegacyFsNotFoundError(err: unknown): boolean {
+  const message = (err as { message?: unknown } | null)?.message
+  return typeof message === 'string' && LEGACY_FS_NOT_FOUND_PATTERN.test(message)
 }

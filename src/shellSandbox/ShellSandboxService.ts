@@ -470,8 +470,12 @@ export class ShellSandboxService {
       }
     }
     if (stopped) return { ready: false, reason: 'stopped' }
-    // The preparation awaited above has moved the state on.
-    return this.readyNow(workspace) ? { ready: true } : notReady(workspace)
+    // The operation awaited above has moved the state on: a revoke it carried out leaves the
+    // root declined, and one that failed leaves its cause there.
+    if (this.readyNow(workspace)) return { ready: true }
+    if (workspace.state === 'failed') return notReady(workspace)
+    if (workspace.revoked || workspace.cancelled) return { ready: false, reason: DECLINED_REASON }
+    return notReady(workspace)
   }
 
   /**
@@ -564,10 +568,15 @@ export class ShellSandboxService {
 
   getState(): ShellSandboxState {
     const backend = this.backendDescription()
+    const request = this.confinementRequest()
     return {
       enabled: this.enabled,
       backend: backend ? backendView(backend) : null,
-      confinement: { shape: this.choice.shape, options: [...this.choice.options] },
+      confinement: {
+        shape: this.choice.shape,
+        ...(request.shape ? { effectiveShape: request.shape } : {}),
+        options: [...this.choice.options],
+      },
       workspaces: [...this.workspaces.values()].map(workspace => {
         // A prepare waiting behind a revoke has no counts and no folder state of its own yet.
         const queued = workspace.stateUnderQueued !== undefined

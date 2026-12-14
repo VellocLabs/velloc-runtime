@@ -1292,7 +1292,6 @@ export const de: Messages = {
   'shellSandbox.failure.recordUnavailable': 'die Liste der vorbereiteten Ordner konnte nicht aktualisiert werden',
   'shellSandbox.failure.unavailable': 'die Sandbox ist auf diesem Computer nicht verfügbar',
   'shellSandbox.failure.workspaceBusy': 'ein anderer Vorgang auf diesem Ordner läuft noch; versuch es gleich noch einmal',
-  'shellSandbox.failure.cancelled': 'Vorgang abgebrochen',
   'shellSandbox.failure.other': 'der Ordner konnte nicht geändert werden ({id})',
   'shellSandbox.failure.unknown': 'der Ordner konnte nicht geändert werden',
   'shellSandbox.workspace.preparing': 'Wird vorbereitet … {done} Elemente erledigt',

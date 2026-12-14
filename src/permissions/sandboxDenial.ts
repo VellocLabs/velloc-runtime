@@ -44,8 +44,18 @@ function signaturePattern(signature: string): RegExp {
   return new RegExp(escaped.join('.*') + (atLineEnd ? '\\.?$' : ''), 'i')
 }
 
-const TERMINAL_CONTROLS = new RegExp('\\u001b\\[[0-9;?]*[ -/]*[@-~]', 'g')
+// OSC (BEL or ST terminated) and CSI, both held inside one line so a strip can never eat an error line.
+const TERMINAL_CONTROLS = /\u001b\][^\u0007\u001b\r\n]*(?:\u0007|\u001b\\)|\u001b\[[0-?]*[ -/]*[@-~]/g
 const LINE_LIMIT = 300
+
+/** `line` cut to the limit, never between the two halves of a surrogate pair. */
+function shorten(line: string): string {
+  if (line.length <= LINE_LIMIT) return line
+  let end = LINE_LIMIT
+  const last = line.charCodeAt(end - 1)
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1
+  return `${line.slice(0, end)}…`
+}
 
 export function classifySandboxDenial(run: FinishedShellRun, backend: ConfinementBackend): SandboxDenial {
   const { level } = run
@@ -69,7 +79,7 @@ export function classifySandboxDenial(run: FinishedShellRun, backend: Confinemen
     ),
   ]
   const line = lines[at]!
-  const quoted = line.length > LINE_LIMIT ? `${line.slice(0, LINE_LIMIT)}…` : line
+  const quoted = shorten(line)
   const insideWorkspace =
     level === 'workspace-write' && backend.preparation === 'persistent' && namesPathUnder(line, run.workspaceRoot)
   return { denied: true, level, line: quoted, notes, ...(insideWorkspace ? { insideWorkspace: true as const } : {}) }

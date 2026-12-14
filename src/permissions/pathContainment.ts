@@ -15,18 +15,27 @@ export function newResolutionMemo(): ResolutionMemo {
   return new Map()
 }
 
+/** `create(key)`, asked at most once per key for the life of `memo`. */
+export function memoisedLookup<K, V>(
+  memo: Map<K, Promise<V>>,
+  key: K,
+  create: (key: K) => Promise<V>,
+): Promise<V> {
+  let pending = memo.get(key)
+  if (!pending) {
+    pending = create(key)
+    memo.set(key, pending)
+  }
+  return pending
+}
+
 /** `resolve(path)`, asked at most once per path for the life of `memo`. */
 export function memoisedResolution(
   memo: ResolutionMemo,
   path: string,
   resolve: (path: string) => Promise<string | null>,
 ): Promise<string | null> {
-  let pending = memo.get(path)
-  if (!pending) {
-    pending = resolve(path)
-    memo.set(path, pending)
-  }
-  return pending
+  return memoisedLookup(memo, path, resolve)
 }
 
 /**

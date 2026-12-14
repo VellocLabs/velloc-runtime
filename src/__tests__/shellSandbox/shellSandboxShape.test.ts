@@ -255,7 +255,7 @@ describe('the service and the shape', () => {
     expect(prepared).toEqual([{ shape: 'relaxed', options: [] }])
     expect(service.standing('D:\\work\\other')).toBe('declined')
     const published = service.getState()
-    expect(published.confinement).toEqual({ shape: 'relaxed', options: [] })
+    expect(published.confinement).toEqual({ shape: 'relaxed', effectiveShape: 'relaxed', options: [] })
   })
 
   it('prepares again when the options in force differ from the chosen ones', async () => {

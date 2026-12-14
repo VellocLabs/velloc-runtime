@@ -1293,7 +1293,6 @@ export const fr: Messages = {
   'shellSandbox.failure.recordUnavailable': 'la liste des dossiers préparés n’a pas pu être mise à jour',
   'shellSandbox.failure.unavailable': 'l’environnement isolé n’est pas disponible sur cet ordinateur',
   'shellSandbox.failure.workspaceBusy': 'une autre opération sur ce dossier est encore en cours ; réessayez dans un instant',
-  'shellSandbox.failure.cancelled': 'l’opération a été annulée',
   'shellSandbox.failure.other': 'impossible de modifier le dossier ({id})',
   'shellSandbox.failure.unknown': 'impossible de modifier le dossier',
   'shellSandbox.workspace.preparing': 'Préparation… {done} éléments traités',

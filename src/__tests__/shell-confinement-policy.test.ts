@@ -235,6 +235,11 @@ const WINDOWS_SAMPLES: Record<string, Sample> = {
     line: 'Error: spawn EPERM',
     notes: [],
   },
+  'a Perl script': {
+    stderr: 'Permission denied at /home/dev/tool.pl line 42.\n',
+    line: 'Permission denied at /home/dev/tool.pl line 42.',
+    notes: [],
+  },
 }
 
 const READ_ONLY_FS_SAMPLES: Record<string, Sample> = {
@@ -297,6 +302,33 @@ describe.each([
     const stderr = `${Object.values(samples)[0]!.line} ${'x'.repeat(500)}`
     const found = classifySandboxDenial({ exitCode: 5, stderr, level }, backend)
     expect(found.denied && found.line.length).toBe(301)
+  })
+
+  it('strips terminal control sequences beyond colour codes', () => {
+    const base = Object.values(samples)[0]!.line
+    const stderr = `\u001b]0;a title\u0007\u001b[?25l${base}\u001b[?25h\n`
+    expect(classifySandboxDenial({ exitCode: 1, stderr, level }, backend)).toMatchObject({
+      denied: true,
+      line: base,
+    })
+  })
+
+  it('never strips a control sequence across a line break', () => {
+    const base = Object.values(samples)[0]!.line
+    const stderr = `\u001b]0;an unterminated title\n${base}\n`
+    expect(classifySandboxDenial({ exitCode: 1, stderr, level }, backend)).toMatchObject({
+      denied: true,
+      line: base,
+    })
+  })
+
+  it('does not cut a surrogate pair in half', () => {
+    const base = Object.values(samples)[0]!.line
+    const filler = `${base} ${'x'.repeat(299 - base.length - 1)}`
+    const stderr = `${filler}\u{1F600}tail`
+    const found = classifySandboxDenial({ exitCode: 1, stderr, level }, backend)
+    if (!found.denied) throw new Error('expected a denial')
+    expect(found.line).toBe(`${filler}…`)
   })
 })
 

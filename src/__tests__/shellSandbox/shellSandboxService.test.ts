@@ -54,6 +54,7 @@ function rig(options: {
   enabled?: boolean
   backend?: unknown
   prepared?: boolean
+  choice?: ConfinementChoice
   delay?: () => Promise<void>
   saved?: SavedDeclined
 } = {}) {
@@ -97,6 +98,7 @@ function rig(options: {
   }
   const service = new ShellSandboxService({
     host,
+    ...(options.choice ? { readChoice: async () => ({ ...options.choice! }) } : {}),
     readEnabled: async () => enabled,
     writeEnabled: async next => {
       calls.push(`write ${next}`)
@@ -359,7 +361,35 @@ describe('workspace readiness', () => {
     expect(answered).toBeUndefined()
     gates[0]!.resolve(done())
     await settle()
-    expect(answered).toEqual({ ready: false, reason: 'unprepared' })
+    // The person revoked the project, so the refused call says declined, not unprepared.
+    expect(answered).toEqual({ ready: false, reason: 'declined' })
+  })
+
+  it('publishes the shape calls actually run under, beside the saved one', async () => {
+    const { service } = rig({
+      backend: { ...HOST_BACKEND, shapes: ['fence', 'relaxed'], defaultShape: 'fence' },
+      choice: { shape: 'strict', options: [] },
+    })
+    await service.load()
+    expect(service.getState().confinement).toEqual({
+      shape: 'strict',
+      effectiveShape: 'fence',
+      options: [],
+    })
+  })
+
+  it('a call that waited for a failed revoke hears the cause, not declined', async () => {
+    const { service, gates } = rig({ prepared: true })
+    await service.load()
+    expect(await service.whenReady(ROOT)).toEqual({ ready: true })
+    service.revoke(ROOT)
+    let answered: unknown
+    void service.whenReady(ROOT).then(answer => (answered = answer))
+    await settle()
+    expect(answered).toBeUndefined()
+    gates[0]!.resolve({ ready: false, reason: 'too-wide', systemError: 5, changed: false, objectsDone: 0, objectsFailed: 0, failedObjects: [] })
+    await settle()
+    expect(answered).toEqual({ ready: false, reason: 'too-wide' })
   })
 
   it('knows the roots it was shown and no other', async () => {

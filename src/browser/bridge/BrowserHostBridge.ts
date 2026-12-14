@@ -23,6 +23,7 @@ import type {
   BrowserHostedToolExecutionContext,
   BrowserBridgeAction,
   BrowserBridgeCapability,
+  BrowserBridgeRequest,
   BrowserBridgeRequestPayload,
   BrowserBridgeResult,
   BrowserBridgeRoute,
@@ -183,20 +184,11 @@ export class BrowserHostBridge implements PlatformCapabilities {
         })
       }
       const requestId = this.createRequestId()
-      const unsubscribe = params.onProgress && this.transport.subscribeEvents
-        ? this.transport.subscribeEvents(event => {
-            if (
-              event.route.capability !== capability ||
-              event.route.action !== action
-            ) {
-              return
-            }
-            const payload = event.payload as { request_id?: unknown } | null
-            if (payload?.request_id === requestId) {
-              params.onProgress?.(event.payload)
-            }
-          })
-        : undefined
+      const unsubscribe = this.subscribeCallProgress(
+        { capability, action },
+        requestId,
+        params.onProgress,
+      )
       const sessionId = params.executionContext?.sessionId
       try {
       const response = await this.transport.request({
@@ -379,31 +371,20 @@ export class BrowserHostBridge implements PlatformCapabilities {
   ): Promise<BridgeWorkspacePrepareResult> {
     this.requireCapability('confinement')
     const requestId = this.createRequestId()
-    const unsubscribe = options.onProgress && this.transport.subscribeEvents
-      ? this.transport.subscribeEvents((event) => {
-          if (
-            event.route.capability !== 'confinement' ||
-            event.route.action !== 'onWorkspaceProgress'
-          ) {
-            return
-          }
-          const payload = event.payload as { request_id?: unknown } | null
-          if (payload?.request_id !== requestId) return
-          options.onProgress?.(event.payload as BridgeWorkspaceProgress)
-        })
+    const onProgress = options.onProgress
+    const unsubscribe = onProgress
+      ? this.subscribeCallProgress(
+          { capability: 'confinement', action: 'onWorkspaceProgress' },
+          requestId,
+          progress => onProgress(progress as BridgeWorkspaceProgress),
+        )
       : undefined
     try {
-      const response = (await this.transport.request({
+      return await this.replyOf({
         id: requestId,
         route: createBridgeRoute('confinement', action),
         payload: { root, ...request },
-      })) as
-        | { ok: true; result: BridgeWorkspacePrepareResult }
-        | { ok: false; error: { code: string; message: string } }
-      if (!response.ok) {
-        throw new Error(`${response.error.code}: ${response.error.message}`)
-      }
-      return response.result
+      })
     } finally {
       unsubscribe?.()
     }
@@ -583,21 +564,44 @@ export class BrowserHostBridge implements PlatformCapabilities {
     payload: BrowserBridgeRequestPayload<C, A>,
     context?: BridgeCallContext,
   ): Promise<BrowserBridgeResult<C, A>> {
-    const response = await this.transport.request({
+    return this.replyOf({
       id: this.createRequestId(),
       route,
       payload,
       ...(context ? { context } : {}),
-    }) as { ok: true; result: BrowserBridgeResult<C, A> } | {
-      ok: false
-      error: { code: string; message: string }
-    }
+    })
+  }
 
+  /** The answer to one call, unwrapped; a refusal throws as `code: message`. */
+  private async replyOf<C extends BrowserBridgeCapability, A extends BrowserBridgeAction<C>>(
+    request: BrowserBridgeRequest<C, A>,
+  ): Promise<BrowserBridgeResult<C, A>> {
+    const response = (await this.transport.request(request)) as
+      | { ok: true; result: BrowserBridgeResult<C, A> }
+      | { ok: false; error: { code: string; message: string } }
     if (!response.ok) {
       throw new Error(`${response.error.code}: ${response.error.message}`)
     }
-
     return response.result
+  }
+
+  /** The progress events of one call, matched by its route and request id; none without a handler. */
+  private subscribeCallProgress(
+    route: { capability: string; action: string },
+    requestId: string,
+    onProgress: ((progress: unknown) => void) | undefined,
+  ): (() => void) | undefined {
+    if (!onProgress || !this.transport.subscribeEvents) return undefined
+    return this.transport.subscribeEvents(event => {
+      if (
+        event.route.capability !== route.capability ||
+        event.route.action !== route.action
+      ) {
+        return
+      }
+      const payload = event.payload as { request_id?: unknown } | null
+      if (payload?.request_id === requestId) onProgress(event.payload)
+    })
   }
 
   private createRequestId(): string {

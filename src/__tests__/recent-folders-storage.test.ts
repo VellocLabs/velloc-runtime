@@ -2,9 +2,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   MAX_RECENT_FOLDERS,
   addRecentFolder,
-  readRecentFolders,
 } from '../browser/webview/recentFoldersStorage'
-import { WorkspaceStore, resetWorkspaceStoreForTests } from '../browser/webview/workspaceStore'
+import {
+  WorkspaceStore,
+  getWorkspaceStore,
+  resetWorkspaceStoreForTests,
+} from '../browser/webview/workspaceStore'
+
+/** The list as the store holds it; the chip reads it by subscription. */
+const readRecentFolders = () => [...getWorkspaceStore().getState().recentFolders]
 
 // The list lives in the workspace store (the runtime's state, mirrored); a
 // fresh store per test, seeded from this test's storage, with a clock the test

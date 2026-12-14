@@ -1328,7 +1328,6 @@ export const en = {
   'shellSandbox.failure.recordUnavailable': 'the list of prepared folders could not be updated',
   'shellSandbox.failure.unavailable': 'the sandbox is not available on this computer',
   'shellSandbox.failure.workspaceBusy': 'another operation on this folder is still running; try again in a moment',
-  'shellSandbox.failure.cancelled': 'it was cancelled',
   'shellSandbox.failure.other': 'the folder could not be changed ({id})',
   'shellSandbox.failure.unknown': 'the folder could not be changed',
   'shellSandbox.workspace.preparing': 'Preparing… {done} items done',

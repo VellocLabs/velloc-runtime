@@ -11,12 +11,14 @@
  * too. False when a folder on the way looks like a repository itself, or
  * when links cannot be resolved. A path whose `stat` reports it missing counts
  * as absent, except the `.git` entry itself: one whose `stat` fails any other
- * way stops the walk there and is asked again by a later probe. Paths are
+ * way — the legacy wording that cannot tell a missing path from a denied one
+ * included — stops the walk there and is asked again by a later probe. Paths are
  * host paths, either separator. A memo served to several probes answers each
  * folder once; a rejection is dropped rather than remembered.
  */
-import { isFsNotFoundError } from '../utils/fsTransportFailure'
+import { isFsNotFoundError, isLegacyFsNotFoundError } from '../utils/fsTransportFailure'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
+import { memoisedLookup, newResolutionMemo, resolvePathForms, type ResolutionMemo } from './pathContainment'
 
 /** Reading the `.git` entry itself needs `readdir` / `readFileBytes`; a host without
  * them keeps an entry it cannot judge, so the probe stops there as it always did. */
@@ -31,10 +33,12 @@ export type ProbeMemo = {
   kinds: Map<string, Promise<Kind>>
   /** Whether git stops at the `.git` entry at each path. */
   dotGit: Map<string, Promise<boolean>>
+  /** The start folder's link-resolved form, as the containment memo holds it. */
+  resolved: ResolutionMemo
 }
 
 export function newProbeMemo(): ProbeMemo {
-  return { kinds: new Map(), dotGit: new Map() }
+  return { kinds: new Map(), dotGit: new Map(), resolved: newResolutionMemo() }
 }
 
 const MAX_DEPTH = 128
@@ -45,14 +49,9 @@ export async function gitFindsOnlyDotGit(
   fs: ProbeFs,
   memo: ProbeMemo = newProbeMemo(),
 ): Promise<boolean> {
-  let at: string | undefined = dir
-  if (fs.realpath) {
-    try {
-      at = await fs.realpath(dir, { resolveLinks: true })
-    } catch {
-      return false
-    }
-  }
+  const form = await resolvePathForms(dir, fs, memo.resolved)
+  if (form.kind === 'unresolvable') return false
+  let at: string | undefined = form.kind === 'resolved' ? form.resolved : dir
   for (let depth = 0; at !== undefined && depth < MAX_DEPTH; depth++) {
     if (await looksLikeRepository(at, fs, memo)) return false
     if (await dotGitStops(childOf(at, '.git'), fs, memo)) return true
@@ -64,21 +63,19 @@ export async function gitFindsOnlyDotGit(
 /** Whether git stops at this entry: a folder holding a repository, or a file
  * naming one. Git skips an empty folder and a file that names no git dir. */
 function dotGitStops(path: string, fs: ProbeFs, memo: ProbeMemo): Promise<boolean> {
-  let pending = memo.dotGit.get(path)
-  if (!pending) {
-    // An entry the probe cannot judge stops the walk; it is not remembered, so a
-    // later probe asks again.
-    pending = readDotGitVerdict(path, fs, memo).catch(() => {
+  // An entry the probe cannot judge stops the walk; it is not remembered, so a
+  // later probe asks again.
+  return memoisedLookup(memo.dotGit, path, () =>
+    readDotGitVerdict(path, fs, memo).catch(() => {
       memo.dotGit.delete(path)
       return true
-    })
-    memo.dotGit.set(path, pending)
-  }
-  return pending
+    }),
+  )
 }
 
 async function readDotGitVerdict(path: string, fs: ProbeFs, memo: ProbeMemo): Promise<boolean> {
-  const kind = await kindOf(path, fs, memo)
+  // The legacy host wording cannot tell a missing `.git` from a denied one, so it stops the walk.
+  const kind = await kindOf(path, fs, memo, true)
   // A stat that failed stops the walk rather than pass over the entry.
   if (kind === 'unknown') throw new Error('unreadable .git entry')
   if (kind === 'absent') return false
@@ -107,17 +104,17 @@ async function looksLikeRepository(dir: string, fs: ProbeFs, memo: ProbeMemo): P
   return false
 }
 
-function kindOf(path: string, fs: ProbeFs, memo: ProbeMemo): Promise<Kind> {
-  let pending = memo.kinds.get(path)
-  if (!pending) {
-    // A rejected stat is dropped from the memo, so a later ask is made again.
-    pending = statKind(path, fs).catch((error: unknown): Kind => {
-      memo.kinds.delete(path)
-      return isFsNotFoundError(error) ? 'absent' : 'unknown'
-    })
-    memo.kinds.set(path, pending)
-  }
-  return pending
+function kindOf(path: string, fs: ProbeFs, memo: ProbeMemo, legacyDeniedIsPresent = false): Promise<Kind> {
+  // The legacy reading is a different answer for the same path, so it gets its own memo key.
+  const key = legacyDeniedIsPresent ? `${path}\u0000legacy-present` : path
+  // A rejected stat is dropped from the memo, so a later ask is made again.
+  return memoisedLookup(memo.kinds, key, () =>
+    statKind(path, fs).catch((error: unknown): Kind => {
+      memo.kinds.delete(key)
+      if (!isFsNotFoundError(error)) return 'unknown'
+      return legacyDeniedIsPresent && isLegacyFsNotFoundError(error) ? 'unknown' : 'absent'
+    }),
+  )
 }
 
 async function statKind(path: string, fs: ProbeFs): Promise<'file' | 'directory' | 'absent'> {

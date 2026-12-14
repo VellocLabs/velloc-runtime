@@ -75,7 +75,11 @@ export function shellSandboxViewState(published: PublishedState): ShellSandboxSt
   return {
     enabled: published.enabled,
     backend: published.backend ? backendForView(published.backend) : null,
-    confinement: { shape: published.confinement.shape, options: [...published.confinement.options] },
+    confinement: {
+      shape: published.confinement.shape,
+      ...(published.confinement.effectiveShape ? { effectiveShape: published.confinement.effectiveShape } : {}),
+      options: [...published.confinement.options],
+    },
     workspaces: published.workspaces.map(workspace => ({
       root: workspace.root,
       state: workspace.state,

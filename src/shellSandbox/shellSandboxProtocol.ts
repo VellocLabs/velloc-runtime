@@ -64,6 +64,8 @@ export type ShellSandboxBackendView = {
 /** The configured shape and options (R39a, R39b). */
 export type ShellSandboxConfinement = {
   shape: BridgeConfinementShape
+  /** The shape calls actually run under, when the host lists shapes; absent otherwise. */
+  effectiveShape?: BridgeConfinementShape
   options: BridgeConfinementOption[]
 }
 
@@ -157,7 +159,11 @@ function readBackend(value: unknown): ShellSandboxBackendView | null {
 function readConfinement(value: unknown): ShellSandboxConfinement | null {
   if (value === undefined) return { shape: 'fence', options: [] }
   if (!isRecord(value) || !isConfinementShape(value.shape) || !Array.isArray(value.options)) return null
-  return { shape: value.shape, options: value.options.filter(isConfinementOption) }
+  return {
+    shape: value.shape,
+    ...(isConfinementShape(value.effectiveShape) ? { effectiveShape: value.effectiveShape } : {}),
+    options: value.options.filter(isConfinementOption),
+  }
 }
 
 function readWorkspace(value: unknown): WorkspaceReadiness | null {

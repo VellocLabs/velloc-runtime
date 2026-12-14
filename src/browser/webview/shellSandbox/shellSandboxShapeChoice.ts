@@ -37,9 +37,13 @@ export function useShellSandboxShapeChoice(sandbox: ShellSandboxContextValue): S
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
   const { state, actions } = sandbox
-  const shapes = (state.backend?.shapes ?? []).filter((shape): shape is BridgeConfinementShape => shape in SHAPE_LABEL_KEYS)
+  const shapes = (state.backend?.shapes ?? []).filter((shape): shape is BridgeConfinementShape => Object.hasOwn(SHAPE_LABEL_KEYS, shape))
   if (shapes.length === 0) return null
-  const { shape, options } = state.confinement
+  // The select shows what calls run under, not the saved choice the host may not list.
+  const { shape, options } = {
+    ...state.confinement,
+    shape: state.confinement.effectiveShape ?? state.confinement.shape,
+  }
   const save = (next: { shape: BridgeConfinementShape; options: BridgeConfinementOption[] }) => {
     if (!actions) return
     setSaving(true)
@@ -62,7 +66,7 @@ export function useShellSandboxShapeChoice(sandbox: ShellSandboxContextValue): S
     disabled: !actions || saving,
     saveFailed,
     pickShape: value => {
-      if (!(value in SHAPE_LABEL_KEYS) || value === shape) return
+      if (!Object.hasOwn(SHAPE_LABEL_KEYS, value) || value === shape) return
       save({ shape: value as BridgeConfinementShape, options: [...options] })
     },
     setDenyLocalLow: on => save({ shape, options: on ? [...others, DENY_LOCAL_LOW] : others }),

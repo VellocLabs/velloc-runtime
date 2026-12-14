@@ -1285,7 +1285,6 @@ export const ja: Messages = {
   'shellSandbox.failure.recordUnavailable': '準備済みフォルダの一覧を更新できませんでした',
   'shellSandbox.failure.unavailable': 'このコンピュータではサンドボックスを使えません',
   'shellSandbox.failure.workspaceBusy': 'このフォルダに対する別の操作がまだ実行中です。しばらくしてから再試行してください',
-  'shellSandbox.failure.cancelled': 'キャンセルされました',
   'shellSandbox.failure.other': 'フォルダを変更できませんでした（{id}）',
   'shellSandbox.failure.unknown': 'フォルダを変更できませんでした',
   'shellSandbox.workspace.preparing': '準備中… {done} 件完了',

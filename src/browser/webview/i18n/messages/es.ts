@@ -1293,7 +1293,6 @@ export const es: Messages = {
   'shellSandbox.failure.recordUnavailable': 'no se pudo actualizar la lista de carpetas preparadas',
   'shellSandbox.failure.unavailable': 'el entorno aislado no está disponible en este equipo',
   'shellSandbox.failure.workspaceBusy': 'otra operación en esta carpeta sigue en curso; vuelva a intentarlo en un momento',
-  'shellSandbox.failure.cancelled': 'se canceló',
   'shellSandbox.failure.other': 'no se pudo modificar la carpeta ({id})',
   'shellSandbox.failure.unknown': 'no se pudo modificar la carpeta',
   'shellSandbox.workspace.preparing': 'Preparando… {done} elementos listos',

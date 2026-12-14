@@ -108,6 +108,7 @@ describe('readRetainedInterfaces — the committed config', () => {
     if (NEXUS_INTERFACE_VERSION < 2) return
     const result = readRetainedInterfaces(
       join(repoRoot, 'deploy', 'retained-interfaces.json'), NEXUS_INTERFACE_VERSION)
+    expect(result.error).toBeUndefined()
     expect(result.entries.map((e: { version: number }) => e.version))
       .toContain(NEXUS_INTERFACE_VERSION - 1)
   })

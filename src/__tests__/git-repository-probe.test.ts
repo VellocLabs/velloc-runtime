@@ -18,12 +18,15 @@ function fakeFs(
     contents?: Record<string, string>
     /** Folders whose listing is empty; any other folder holds one entry. */
     empty?: string[]
+    /** Paths whose stat fails with this error instead of the entry's kind. */
+    errors?: Record<string, Error>
   } = {},
 ) {
   const key = (path: string) => path.replace(/\\/g, '/')
   const table = new Map(Object.entries(entries).map(([path, kind]) => [key(path), kind]))
   const contents = new Map(Object.entries(options.contents ?? {}).map(([path, text]) => [key(path), text]))
   const empty = new Set((options.empty ?? []).map(key))
+  const errors = new Map(Object.entries(options.errors ?? {}).map(([path, error]) => [key(path), error]))
   const statOf = (kind: Kind): RuntimeFsStat => ({
     size: 0,
     isFile: () => kind === 'file',
@@ -36,6 +39,8 @@ function fakeFs(
   })
   return {
     stat: async (path: string) => {
+      const failure = errors.get(key(path))
+      if (failure) throw failure
       const kind = table.get(key(path))
       if (!kind) throw missing()
       return statOf(kind)
@@ -150,6 +155,16 @@ describe('gitFindsOnlyDotGit', () => {
     expect(await gitFindsOnlyDotGit('D:/w/c/d', fs, memo)).toBe(true)
     expect(asked.get('D:/w/.git')).toBe(1)
     expect(asked.get('D:/w/HEAD')).toBe(2)
+  })
+
+  it('stops at a .git entry the legacy wording cannot tell from a missing one', async () => {
+    // Above it, HEAD beside refs would make the folder look like a repository; the walk must
+    // stop at the `.git` entry rather than pass over it and reach that ancestor.
+    const fs = fakeFs(
+      { 'D:/w/HEAD': 'file', 'D:/w/refs': 'dir', 'D:/w/sub/.git': 'dir' },
+      { errors: { 'D:/w/sub/.git': new Error('FS_ERROR: File not found or permission denied') } },
+    )
+    expect(await gitFindsOnlyDotGit('D:/w/sub', fs)).toBe(true)
   })
 
   it('stops at a .git entry it cannot read and asks again on a later probe', async () => {

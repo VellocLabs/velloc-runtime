@@ -7,10 +7,6 @@ import { getWorkspaceStore } from './workspaceStore'
 
 export { MAX_RECENT_FOLDERS, type RecentFolder }
 
-export function readRecentFolders(): RecentFolder[] {
-  return [...getWorkspaceStore().getState().recentFolders]
-}
-
 /**
  * Record a bind: the folder moves to the front with a refreshed timestamp
  * (deduped by exact trimmed path). A blank path changes nothing. Returns the

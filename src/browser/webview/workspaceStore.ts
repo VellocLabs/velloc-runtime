@@ -64,6 +64,8 @@ export class WorkspaceStore {
   /** Bumped by every attach / detach: a `start` still in flight for an older
    *  attachment must not subscribe on the connection it was given. */
   private attachGeneration = 0
+  /** The armed retry attempt, so `detach` can end it instead of holding the old connection. */
+  private retryTimer: ReturnType<typeof setTimeout> | null = null
   /** The last state the RUNTIME said (an answer or a topic event) — what a refused change rolls back to. */
   private confirmed: WorkspaceState | null = null
 
@@ -107,6 +109,10 @@ export class WorkspaceStore {
     this.unsubscribe?.()
     this.unsubscribe = null
     this.connection = null
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    }
   }
 
   addProject(path: string): WorkspaceState {
@@ -152,10 +158,10 @@ export class WorkspaceStore {
     })
     this.unsubscribe = unsubscribe
     if (attempt >= MIRROR_RETRY_DELAYS_MS.length) return
-    setTimeout(() => {
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
       if (delivered || generation !== this.attachGeneration) return
       unsubscribe()
-      if (generation !== this.attachGeneration) return
       this.mirror(connection, generation, attempt + 1)
     }, MIRROR_RETRY_DELAYS_MS[attempt])
   }
