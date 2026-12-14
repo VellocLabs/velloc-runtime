@@ -1304,7 +1304,7 @@ export const en = {
   'shellGuard.settings.allowWrite.invalid': 'Enter a full path that starts with a drive letter or a network share, such as D:\\builds, without "..".',
   'shellGuard.settings.allowWrite.duplicate': 'This folder is already in the list.',
   'shellGuard.settings.defaults.title': 'Default folders',
-  'shellGuard.settings.defaults.description': 'Caches, package stores and tool folders found on this computer, by tool. Turn a group off to keep guarded commands from writing there.',
+  'shellGuard.settings.defaults.description': 'Caches, package stores and tool folders found on this computer, by tool. Turn a group off to keep guarded commands from writing there; a folder that another group also lists stays allowed while that group is on.',
   'shellGuard.settings.defaults.none': 'None on this computer.',
   'shellGuard.settings.defaults.toggleAria': 'Allow writes in the {group} folders',
   'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',

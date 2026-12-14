@@ -43,13 +43,30 @@ export class ShellGuardPatchError extends Error {
   }
 }
 
+/**
+ * The stored folders a call can use: trimmed, in G1 form, each folder once.
+ * A hand-edited entry that fails is never sent (G21), and listing it would
+ * make every later save of the whole list fail; the next save drops it.
+ */
+function usableFolders(stored: readonly string[]): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of stored) {
+    const folder = typeof raw === 'string' ? raw.trim() : ''
+    if (!isGuardRuleForm(folder) || seen.has(guardFolderKey(folder))) continue
+    seen.add(guardFolderKey(folder))
+    out.push(folder)
+  }
+  return out
+}
+
 function valuesOf(section: NexusShellGuardSettings | undefined, environment: GuardEnvironment): ShellGuardValues {
   // `%TEMP%` and `%TMP%` are often one folder: each group lists a path once.
   const folders = new Map<string, Set<string>>(GUARD_ECOSYSTEMS.map(id => [id, new Set()]))
   for (const entry of guardDefaults(environment)) folders.get(entry.ecosystem)!.add(entry.path)
   return {
     enabled: section?.enabled !== false,
-    allowWrite: [...(section?.allowWrite ?? [])],
+    allowWrite: usableFolders(section?.allowWrite ?? []),
     defaults: GUARD_ECOSYSTEMS.map(ecosystem => ({
       ecosystem,
       on: section?.defaults?.[ecosystem] !== false,
@@ -114,7 +131,9 @@ function applyPatch(
     else delete next.allowWrite
   }
   if (patch.defaults !== undefined) {
-    const off: Record<string, false> = { ...(prev?.defaults ?? {}) }
+    // A hand-written `true` is the default too, so only `false` is kept.
+    const off: Record<string, false> = {}
+    for (const [id, on] of Object.entries(prev?.defaults ?? {})) if (on === false) off[id] = false
     for (const [id, on] of Object.entries(patch.defaults)) {
       if (on) delete off[id]
       else off[id] = false

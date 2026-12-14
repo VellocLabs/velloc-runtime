@@ -1268,7 +1268,7 @@ export const de: Messages = {
   'shellGuard.settings.allowWrite.invalid': 'Gib einen vollständigen Pfad ein, der mit einem Laufwerksbuchstaben oder einer Netzwerkfreigabe beginnt, etwa D:\\builds, ohne „..“.',
   'shellGuard.settings.allowWrite.duplicate': 'Dieser Ordner ist schon in der Liste.',
   'shellGuard.settings.defaults.title': 'Standardordner',
-  'shellGuard.settings.defaults.description': 'Caches, Paketspeicher und Tool-Ordner auf diesem Computer, nach Tool. Schalte eine Gruppe aus, damit Befehle mit Schreibsperre dort nicht schreiben.',
+  'shellGuard.settings.defaults.description': 'Caches, Paketspeicher und Tool-Ordner auf diesem Computer, nach Tool. Schalte eine Gruppe aus, damit Befehle mit Schreibsperre dort nicht schreiben; ein Ordner, den auch eine andere Gruppe enthält, bleibt erlaubt, solange diese Gruppe an ist.',
   'shellGuard.settings.defaults.none': 'Keine auf diesem Computer.',
   'shellGuard.settings.defaults.toggleAria': 'Schreibzugriffe in den Ordnern von {group} erlauben',
   'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',

@@ -1256,7 +1256,7 @@ export const zh: Messages = {
   'shellGuard.settings.allowWrite.invalid': '请输入以盘符或网络共享开头的完整路径，例如 D:\\builds，且不含“..”。',
   'shellGuard.settings.allowWrite.duplicate': '此文件夹已在列表中。',
   'shellGuard.settings.defaults.title': '默认文件夹',
-  'shellGuard.settings.defaults.description': '在这台电脑上找到的缓存、包存储和工具文件夹，按工具分组。关闭某一组后，受防护的命令将不能写入其中。',
+  'shellGuard.settings.defaults.description': '在这台电脑上找到的缓存、包存储和工具文件夹，按工具分组。关闭某一组后，受防护的命令将不能写入其中；另一组也列出的文件夹，在那一组开启时仍然允许写入。',
   'shellGuard.settings.defaults.none': '这台电脑上没有。',
   'shellGuard.settings.defaults.toggleAria': '允许写入 {group} 文件夹',
   'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',

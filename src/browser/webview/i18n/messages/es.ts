@@ -1269,7 +1269,7 @@ export const es: Messages = {
   'shellGuard.settings.allowWrite.invalid': 'Escriba una ruta completa que empiece por una letra de unidad o un recurso compartido de red, como D:\\builds, sin "..".',
   'shellGuard.settings.allowWrite.duplicate': 'Esta carpeta ya está en la lista.',
   'shellGuard.settings.defaults.title': 'Carpetas predeterminadas',
-  'shellGuard.settings.defaults.description': 'Cachés, almacenes de paquetes y carpetas de herramientas encontrados en este equipo, por herramienta. Desactive un grupo para que los comandos protegidos no escriban allí.',
+  'shellGuard.settings.defaults.description': 'Cachés, almacenes de paquetes y carpetas de herramientas encontrados en este equipo, por herramienta. Desactive un grupo para que los comandos protegidos no escriban allí; una carpeta que también figura en otro grupo sigue permitida mientras ese grupo esté activado.',
   'shellGuard.settings.defaults.none': 'Ninguna en este equipo.',
   'shellGuard.settings.defaults.toggleAria': 'Permitir escrituras en las carpetas de {group}',
   'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',

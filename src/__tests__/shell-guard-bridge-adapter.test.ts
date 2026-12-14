@@ -91,6 +91,24 @@ describe('shellGuardHandlers.snapshot', () => {
     expect(group(values, 'python')?.on).toBe(true)
   })
 
+  it('lists only the stored folders a call can use, each once, so the next save of the list succeeds', async () => {
+    const { fs, files } = makeMemoryFs({
+      [SETTINGS_PATH]: JSON.stringify({
+        version: 1,
+        shellGuard: { allowWrite: ['builds', 'D:\\x', 'd:/X/', ' E:\\y '], defaults: { node: true, go: false } },
+      }),
+    })
+    const { values } = await shellGuardHandlers.snapshot(context(fs))
+    expect(values.allowWrite).toEqual(['D:\\x', 'E:\\y'])
+    expect(group(values, 'node')?.on).toBe(true)
+    await shellGuardHandlers.setField({ patch: { allowWrite: [...values.allowWrite, 'F:\\z'] } }, context(fs))
+    await shellGuardHandlers.setField({ patch: { defaults: { python: false } } }, context(fs))
+    expect(stored(files).shellGuard).toEqual({
+      allowWrite: ['D:\\x', 'E:\\y', 'F:\\z'],
+      defaults: { go: false, python: false },
+    })
+  })
+
   it('reads the user settings file only', async () => {
     const { fs } = makeMemoryFs()
     await shellGuardHandlers.snapshot(context(fs))
