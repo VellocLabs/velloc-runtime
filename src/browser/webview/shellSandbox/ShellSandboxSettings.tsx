@@ -41,6 +41,10 @@ export function ShellSandboxSettings() {
   const allGaps = inUse && backend?.enforcement === 'partial' ? backend.gaps : []
   const gaps = allGaps.filter(id => !isLimitGap(id))
   const limitGaps = allGaps.filter(isLimitGap)
+  const localLowClosed =
+    state.confinement.shape === 'fence' &&
+    state.confinement.options.includes('deny-local-low') &&
+    backend?.options?.includes('deny-local-low') === true
   const hiddenShells = inUse ? (backend?.unsupportedShells ?? []) : []
   // Prepared projects keep their change while the sandbox is off or the
   // backend is unavailable, so the list and Revoke stay (R46).
@@ -79,7 +83,7 @@ export function ShellSandboxSettings() {
               <ul className="list-disc pl-5">
                 {gaps.map(id => (
                   <li key={id} data-gap={id}>
-                    {gapText(t, id)}
+                    {gapText(t, id, { localLowClosed })}
                   </li>
                 ))}
               </ul>

@@ -24,7 +24,13 @@ export type ConfinementChoice = {
   options: readonly BridgeConfinementOption[]
 }
 
-export const DEFAULT_CONFINEMENT_CHOICE: ConfinementChoice = { shape: DEFAULT_CONFINEMENT_SHAPE, options: [] }
+/** The runtime's options when the settings name none: `fence` keeps fenced commands out of AppData\LocalLow (F-44 W2b). */
+export const DEFAULT_CONFINEMENT_OPTIONS: readonly BridgeConfinementOption[] = ['deny-local-low']
+
+export const DEFAULT_CONFINEMENT_CHOICE: ConfinementChoice = {
+  shape: DEFAULT_CONFINEMENT_SHAPE,
+  options: DEFAULT_CONFINEMENT_OPTIONS,
+}
 
 export function isConfinementShape(value: unknown): value is BridgeConfinementShape {
   return typeof value === 'string' && (CONFINEMENT_SHAPES as readonly string[]).includes(value)

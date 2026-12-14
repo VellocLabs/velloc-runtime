@@ -1266,6 +1266,7 @@ export const ko: Messages = {
   'shellSandbox.unavailable.unknown': '알 수 없는 이유입니다({id}).',
   'shellSandbox.gap.otherPreparedWorkspaces': '격리 환경용으로 준비된 다른 프로젝트와 다른 세션의 임시 폴더',
   'shellSandbox.gap.sharedLowTrustFolders': '신뢰도가 낮은 프로그램에 열려 있는 폴더(예: AppData\\LocalLow)',
+  'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': '신뢰도가 낮은 프로그램에 열려 있는 그 밖의 폴더(AppData\\LocalLow는 샌드박스 안의 명령에 닫혀 있음)',
   'shellSandbox.gap.hardLinks': '프로젝트 안의 하드 링크를 통한 프로젝트 밖의 파일',
   'shellSandbox.gap.unknown': '이 플랫폼이 보호하지 않는 위치({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': '다른 프로그램이 이 프로젝트 폴더의 권한을 바꾸면, 프로젝트를 다시 준비할 때까지 샌드박스 안의 명령은 이 폴더에 쓸 수 없습니다.',

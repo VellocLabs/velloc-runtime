@@ -1277,6 +1277,7 @@ export const es: Messages = {
   'shellSandbox.unavailable.unknown': 'motivo desconocido ({id}).',
   'shellSandbox.gap.otherPreparedWorkspaces': 'otros proyectos preparados para el entorno aislado y las carpetas temporales de otras sesiones',
   'shellSandbox.gap.sharedLowTrustFolders': 'carpetas abiertas a programas de baja confianza, como AppData\\LocalLow',
+  'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': 'otras carpetas abiertas a programas de baja confianza; AppData\\LocalLow está cerrada para los comandos del sandbox',
   'shellSandbox.gap.hardLinks': 'un archivo fuera del proyecto, a través de un vínculo físico a él dentro del proyecto',
   'shellSandbox.gap.unknown': 'un lugar que esta plataforma deja abierto ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'Si otro programa cambia los permisos de esta carpeta de proyecto, los comandos en el sandbox no podrán escribir en ella hasta que el proyecto se prepare de nuevo.',

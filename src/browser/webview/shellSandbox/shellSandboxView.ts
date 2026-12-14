@@ -109,8 +109,15 @@ export function limitGapText(t: TranslateFn, id: string): string {
   return t(LIMIT_GAP_KEYS[id] as MessageKey)
 }
 
-/** One line per gap the backend leaves open (R44); an unknown id is an unnamed limit (R7). */
-export function gapText(t: TranslateFn, id: string): string {
+/**
+ * One line per gap the backend leaves open (R44); an unknown id is an unnamed
+ * limit (R7). `localLowClosed`: the `deny-local-low` option is in effect, so
+ * the low-trust gap no longer names AppData\LocalLow (W2b).
+ */
+export function gapText(t: TranslateFn, id: string, context: { localLowClosed?: boolean } = {}): string {
+  if (id === 'shared-low-trust-folders' && context.localLowClosed) {
+    return t('shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed')
+  }
   const key = GAP_KEYS[id]
   return key ? t(key) : t('shellSandbox.gap.unknown', { id })
 }

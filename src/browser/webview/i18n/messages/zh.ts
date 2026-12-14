@@ -1264,6 +1264,7 @@ export const zh: Messages = {
   'shellSandbox.unavailable.unknown': '原因未知（{id}）。',
   'shellSandbox.gap.otherPreparedWorkspaces': '其他已为沙盒准备的项目，以及其他会话的临时文件夹',
   'shellSandbox.gap.sharedLowTrustFolders': '向低信任程序开放的文件夹，例如 AppData\\LocalLow',
+  'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': '其他向低信任程序开放的文件夹；AppData\\LocalLow 已对沙盒中的命令关闭',
   'shellSandbox.gap.hardLinks': '项目外的文件，通过项目内指向它的硬链接',
   'shellSandbox.gap.unknown': '此平台未加保护的位置（{id}）',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': '如果其他程序更改了此项目文件夹的权限，在重新准备项目之前，沙盒中的命令无法写入该文件夹。',

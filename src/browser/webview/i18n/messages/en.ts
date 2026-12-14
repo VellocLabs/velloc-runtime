@@ -1312,6 +1312,7 @@ export const en = {
   'shellSandbox.unavailable.unknown': 'unknown reason ({id}).',
   'shellSandbox.gap.otherPreparedWorkspaces': 'other projects prepared for the sandbox, and other sessions’ temporary folders',
   'shellSandbox.gap.sharedLowTrustFolders': 'folders shared with low-trust programs, such as AppData\\LocalLow',
+  'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': 'other folders shared with low-trust programs; AppData\\LocalLow is closed to sandboxed commands',
   'shellSandbox.gap.hardLinks': 'a file outside the project, through a hard link to it inside the project',
   'shellSandbox.gap.unknown': 'a place this platform leaves open ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'If another program changes this project folder’s permissions, sandboxed commands can’t write to it until the project is prepared again.',

@@ -438,8 +438,14 @@ describe('the shape setting', () => {
     ).toEqual({ enabled: true, shape: 'relaxed', options: ['deny-local-low'] })
   })
 
-  it('is fence with no options unless the user settings file names known ids', async () => {
-    expect(await readShellSandboxChoice(HOME, fsOf({}))).toEqual({ shape: 'fence', options: [] })
+  it('is fence with LocalLow closed unless the user settings file names known ids', async () => {
+    expect(await readShellSandboxChoice(HOME, fsOf({}))).toEqual({ shape: 'fence', options: ['deny-local-low'] })
+    expect(
+      await readShellSandboxChoice(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"enabled":true}}' })),
+    ).toEqual({ shape: 'fence', options: ['deny-local-low'] })
+    expect(
+      await readShellSandboxChoice(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"shape":"fence","options":[]}}' })),
+    ).toEqual({ shape: 'fence', options: [] })
     expect(
       await readShellSandboxChoice(
         HOME,
@@ -448,7 +454,7 @@ describe('the shape setting', () => {
     ).toEqual({ shape: 'strict', options: ['deny-local-low'] })
     expect(
       await readShellSandboxChoice(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"shape":"open"}}' })),
-    ).toEqual({ shape: 'fence', options: [] })
+    ).toEqual({ shape: 'fence', options: ['deny-local-low'] })
   })
 
   it('takes a known shape and known options, each once, and nothing else on the protocol', () => {

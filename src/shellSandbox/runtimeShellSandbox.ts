@@ -15,6 +15,7 @@ import type { BrowserHostManifest } from '../browser/bridge/protocol/manifest'
 import { layerFilePath, readLayerFresh, SettingsUnreadableError, updateSectionInSource } from '../settings/settingsStore'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import {
+  DEFAULT_CONFINEMENT_OPTIONS,
   DEFAULT_CONFINEMENT_SHAPE,
   isConfinementOption,
   isConfinementShape,
@@ -44,14 +45,15 @@ export async function readShellSandboxEnabled(homeDir: string, fs: RuntimeFs): P
 /**
  * The shape and options: `shellSandbox.shape` and `shellSandbox.options` of
  * the user settings file, and of no other layer. The runtime's default
- * where the file names none; an unknown id is dropped.
+ * where the file names none; an empty `options` list is no options. An
+ * unknown id is dropped.
  */
 export async function readShellSandboxChoice(homeDir: string, fs: RuntimeFs): Promise<ConfinementChoice> {
   const { settings } = await readLayerFresh('userSettings', { homeDir }, fs)
   const section = settings.shellSandbox
   return {
     shape: isConfinementShape(section?.shape) ? section.shape : DEFAULT_CONFINEMENT_SHAPE,
-    options: (section?.options ?? []).filter(isConfinementOption),
+    options: Array.isArray(section?.options) ? section.options.filter(isConfinementOption) : [...DEFAULT_CONFINEMENT_OPTIONS],
   }
 }
 

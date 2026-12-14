@@ -98,6 +98,34 @@ describe('the sandbox settings group', () => {
     expect(slot('shell-sandbox-off')).toBeNull()
   })
 
+  it('says AppData\\LocalLow is closed only while the fence takes the LocalLow option', () => {
+    const lowTrust = () => document.querySelector('[data-gap="shared-low-trust-folders"]')?.textContent ?? ''
+    const offering = backend({ shapes: ['fence', 'relaxed'], options: ['deny-local-low'] })
+    withSandbox(
+      { state: on({ backend: offering, confinement: { shape: 'fence', options: ['deny-local-low'] } }) },
+      createElement(ShellSandboxSettings),
+    )
+    expect(lowTrust()).toContain('AppData\\LocalLow is closed to sandboxed commands')
+    cleanup()
+    withSandbox(
+      { state: on({ backend: offering, confinement: { shape: 'fence', options: [] } }) },
+      createElement(ShellSandboxSettings),
+    )
+    expect(lowTrust()).toContain('such as AppData\\LocalLow')
+    cleanup()
+    withSandbox(
+      { state: on({ backend: offering, confinement: { shape: 'relaxed', options: ['deny-local-low'] } }) },
+      createElement(ShellSandboxSettings),
+    )
+    expect(lowTrust()).toContain('such as AppData\\LocalLow')
+    cleanup()
+    withSandbox(
+      { state: on({ backend: backend(), confinement: { shape: 'fence', options: ['deny-local-low'] } }) },
+      createElement(ShellSandboxSettings),
+    )
+    expect(lowTrust()).toContain('such as AppData\\LocalLow')
+  })
+
   it('names a gap id it has no words for instead of dropping it', () => {
     withSandbox(
       { state: on({ backend: backend({ gaps: ['future-gap'] }) }) },

@@ -1277,6 +1277,7 @@ export const fr: Messages = {
   'shellSandbox.unavailable.unknown': 'raison inconnue ({id}).',
   'shellSandbox.gap.otherPreparedWorkspaces': 'd’autres projets préparés pour l’environnement isolé, et les dossiers temporaires d’autres sessions',
   'shellSandbox.gap.sharedLowTrustFolders': 'des dossiers ouverts aux programmes de faible confiance, comme AppData\\LocalLow',
+  'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': 'd’autres dossiers ouverts aux programmes de faible confiance ; AppData\\LocalLow est fermé aux commandes du bac à sable',
   'shellSandbox.gap.hardLinks': 'un fichier hors du projet, par un lien physique vers lui dans le projet',
   'shellSandbox.gap.unknown': 'un emplacement que cette plateforme laisse ouvert ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'Si un autre programme modifie les autorisations de ce dossier de projet, les commandes du bac à sable ne peuvent plus y écrire tant que le projet n’a pas été préparé de nouveau.',
