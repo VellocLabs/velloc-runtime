@@ -1,5 +1,5 @@
 /**
- * Security: the ten settings capabilities of the WebUI handlers, wrapped onto the hub. Every action
+ * Security: the eleven settings capabilities of the WebUI handlers, wrapped onto the hub. Every action
  * declares a scope: `observe` to read and `control` to write by default; `manager` for provider and
  * MCP secrets; `full` for what needs the local machine (walking its directories, plugin/skill
  * installs, session imports, host code). Action lists are typed against `BrowserBridgeCapabilityMap`.
@@ -64,6 +64,10 @@ export const LEGACY_WEBUI_CAPABILITIES = {
   },
   // The tier dictionary and which model each session type routes to.
   sessionModels: { snapshot: 'observe', autoTiers: 'observe', setField: 'control' },
+  // What a guarded shell command may write (F-45): the read names host folders
+  // outside any session, and the write widens what every guarded command may
+  // change on the host's disk.
+  shellGuard: { snapshot: 'full', setField: 'full' },
   // A server config carries its launch command and env — where MCP secrets
   // live. A manager may hold them (a remote the owner trusts with providers).
   // `testConnect` connects the config the form holds: a manager may already

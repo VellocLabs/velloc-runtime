@@ -1124,6 +1124,12 @@ describe('legacy WebUI capabilities on the new hub', () => {
     expect(manager.find(a => a.cap === 'skills')?.acts).toEqual(['listInstalled', 'rescan', 'listImportable', 'importLocal'])
     const full = registry.advertise({ mode: 'full', sessions: 'all' })
     expect(full.find(a => a.cap === 'memory')?.acts).toHaveLength(19)
+    // The write guard's folders are host paths, and a write widens what every
+    // guarded command may change: neither half below `full`.
+    for (const below of [observe, control, manager]) {
+      expect(below.find(a => a.cap === 'shellGuard')).toBeUndefined()
+    }
+    expect(full.find(a => a.cap === 'shellGuard')?.acts).toEqual(['snapshot', 'setField'])
 
     await client.hello()
     const res = await client.request(routeKey({ cap: 'features', act: 'setEnabled' }), { id: 'x', enabled: true }, 'legacy-1')
