@@ -354,12 +354,52 @@ const KNOWN_HOSTS = '.ssh\\known_hosts'
 
 /** The folders no default may lie inside in this environment. */
 function forbiddenInside(env: (name: string) => string | undefined): { folders: string[]; except: string[] } {
-  const profile = env(U)
-  if (!profile) return { folders: [], except: [] }
-  return {
-    folders: NEVER_INSIDE_PROFILE.map(item => joinPath(profile, item)),
-    except: [joinPath(profile, KNOWN_HOSTS)],
+  const folders: string[] = []
+  const except: string[] = []
+  const profile = profileOf(env)
+  if (profile) {
+    folders.push(...NEVER_INSIDE_PROFILE.map(item => joinPath(profile, item)))
+    except.push(joinPath(profile, KNOWN_HOSTS))
   }
+  // What runs at logon, and the system's own folders.
+  const roaming = env(R)
+  if (roaming) folders.push(joinPath(roaming, 'Microsoft\\Windows\\Start Menu'))
+  for (const name of SYSTEM_FOLDERS) {
+    const value = env(name)
+    if (value) folders.push(joinPath(value, ''))
+  }
+  return { folders, except }
+}
+
+/** Folders of the system no default may cover or lie inside. */
+const SYSTEM_FOLDERS = ['SystemRoot', 'windir', 'ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'ProgramData']
+
+/** USERPROFILE, or HOMEDRIVE and HOMEPATH when it is not published. */
+function profileOf(env: (name: string) => string | undefined): string | undefined {
+  const profile = env(U)
+  if (profile) return profile
+  const drive = env('HOMEDRIVE')
+  const path = env('HOMEPATH')
+  return drive && path ? `${drive}${path}` : undefined
+}
+
+/**
+ * A folder named only the plain way: no `.` or empty component, no admin
+ * share (`C$`) or share on this computer, and, for a relocation, no 8.3 short
+ * name (`MAXIMI~1`; Windows itself often sets TEMP that way). Any other
+ * spelling of a folder would pass the comparisons here unseen.
+ */
+function isPlainSpelling(path: string, relocated: boolean): boolean {
+  const normalized = path.replace(/\//g, '\\')
+  const share = /^\\\\([^\\]+)\\([^\\]+)/.exec(normalized)
+  if (share) {
+    const host = share[1]!.toLowerCase()
+    if (host === 'localhost' || host === '::1' || host.startsWith('127.') || share[2]!.endsWith('$')) return false
+  }
+  const rest = (share ? normalized.slice(share[0].length) : normalized.slice(2)).replace(/^\\/, '').replace(/\\$/, '')
+  if (rest === '') return true
+  return rest.split('\\').every(component =>
+    component !== '' && component !== '.' && !(relocated && /~\d/.test(component)))
 }
 
 /** True when `path` is the same folder as `other`. */
@@ -377,7 +417,7 @@ function isDevicePath(path: string): boolean {
 /** The folders no default may cover in this environment. */
 function forbiddenItems(env: (name: string) => string | undefined): string[] {
   const out: string[] = []
-  const profile = env(U)
+  const profile = profileOf(env)
   if (profile) {
     for (const item of NEVER_UNDER_PROFILE) out.push(joinPath(profile, item))
     out.push(joinPath(profile, 'Documents'))
@@ -430,7 +470,7 @@ export function guardDefaults(environment: GuardEnvironment, options: GuardDefau
   const inside = forbiddenInside(env)
   const out: GuardDefault[] = []
   const add = (ecosystem: GuardEcosystem, path: string, relocatedBy?: string) => {
-    if (!isGuardRuleForm(path) || isRoot(path) || isDevicePath(path)) return
+    if (!isGuardRuleForm(path) || isRoot(path) || isDevicePath(path) || !isPlainSpelling(path, !!relocatedBy)) return
     if (forbidden.some(item => covers(path, item))) return
     const insideSecret = inside.folders.some(folder => covers(folder, path))
     if (insideSecret && !inside.except.some(item => sameFolder(path, item))) return

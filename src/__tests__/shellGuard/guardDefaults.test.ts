@@ -199,6 +199,41 @@ describe('what no default covers', () => {
     expect(paths.some(path => path.startsWith('\\\\?\\') || path.startsWith('\\\\.\\'))).toBe(false)
   })
 
+  it('drops a relocation spelt another way: a dot or empty component, an admin or local share, a short name', () => {
+    const paths = lower(pathsOf({
+      ...BASE,
+      CARGO_HOME: `${HOME}\\.\\.ssh`,
+      RUSTUP_HOME: 'C:\\Users\\\\max',
+      GOCACHE: '\\\\localhost\\C$\\Users\\max',
+      DENO_DIR: '\\\\fileserver\\D$\\deno',
+      BUN_INSTALL: 'C:\\Users\\MAXIMI~1',
+    }))
+    for (const dropped of [`${HOME}\\.\\.ssh`, 'C:\\Users\\\\max', '\\\\localhost\\C$\\Users\\max',
+      '\\\\fileserver\\D$\\deno', 'C:\\Users\\MAXIMI~1']) {
+      expect(paths, dropped).not.toContain(dropped.toLowerCase())
+    }
+    const shortTemp = 'C:\\Users\\MAXIMI~1\\AppData\\Local\\Temp'
+    expect(pathsOf({ ...BASE, TEMP: shortTemp })).toContain(shortTemp)
+  })
+
+  it('drops a relocation inside the Start menu or a system folder, and guards the profile from HOMEPATH', () => {
+    const env: GuardEnvironment = {
+      ...BASE,
+      SystemRoot: 'C:\\Windows',
+      ProgramFiles: 'C:\\Program Files',
+      GOBIN: `${ROAMING}\\Microsoft\\Windows\\Start Menu\\Programs\\Startup`,
+      GOMODCACHE: 'C:\\Windows\\System32\\cache',
+      NIMBLE_DIR: 'C:\\Program Files',
+    }
+    const paths = lower(pathsOf(env))
+    for (const dropped of [env.GOBIN!, env.GOMODCACHE!, env.NIMBLE_DIR!]) {
+      expect(paths, dropped).not.toContain(dropped.toLowerCase())
+    }
+    const { USERPROFILE: _, ...noProfile } = BASE
+    const fromHome = lower(pathsOf({ ...noProfile, HOMEDRIVE: 'C:', HOMEPATH: '\\Users\\max', XDG_CACHE_HOME: `${HOME}\\.ssh` }))
+    expect(fromHome).not.toContain(`${HOME}\\.ssh`.toLowerCase())
+  })
+
   it('lists the PowerShell module folders under OneDrive only when it is set', () => {
     expect(pathsOf(BASE).some(path => path.includes('OneDrive'))).toBe(false)
     expect(pathsOf({ ...BASE, OneDrive: 'C:\\Users\\max\\OneDrive' })).toContain(
