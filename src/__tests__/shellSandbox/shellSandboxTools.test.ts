@@ -62,20 +62,20 @@ describe('the setting', () => {
 
     beforeEach(() => wipeSettingsMemos())
 
-    it('is on unless the user settings file says false', async () => {
+    it('is off unless the user settings file says true', async () => {
       const user = `${HOME}/.velloc/${NEXUS_SETTINGS_FILE_NAME}`
       expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"enabled":true}}' }))).toBe(true)
       expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"enabled":false}}' }))).toBe(false)
-      expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1}' }))).toBe(true)
-      expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"enabled":"no"}}' }))).toBe(true)
-      expect(await readShellSandboxEnabled(HOME, fsOf({}))).toBe(true)
+      expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1}' }))).toBe(false)
+      expect(await readShellSandboxEnabled(HOME, fsOf({ [user]: '{"version":1,"shellSandbox":{"enabled":"yes"}}' }))).toBe(false)
+      expect(await readShellSandboxEnabled(HOME, fsOf({}))).toBe(false)
     })
 
     it('reads no other file than the user settings file', async () => {
       const fs = fsOf({
-        [`/work/project/.velloc/${NEXUS_SETTINGS_FILE_NAME}`]: '{"version":1,"shellSandbox":{"enabled":false}}',
+        [`/work/project/.velloc/${NEXUS_SETTINGS_FILE_NAME}`]: '{"version":1,"shellSandbox":{"enabled":true}}',
       })
-      expect(await readShellSandboxEnabled(HOME, fs)).toBe(true)
+      expect(await readShellSandboxEnabled(HOME, fs)).toBe(false)
       const read = (fs.readFile as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(call => String(call[0]))
       expect(read.every(path => path.startsWith(`${HOME}/`))).toBe(true)
     })

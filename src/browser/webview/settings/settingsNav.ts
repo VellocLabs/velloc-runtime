@@ -1,7 +1,6 @@
 import {
   BoxIcon,
   BrainIcon,
-  BugIcon,
   CpuIcon,
   FileTextIcon,
   InfoIcon,
@@ -35,7 +34,6 @@ export type SettingsSectionId =
   | "plugins"
   | "network"
   | "remoteAccess"
-  | "debug"
   | "about";
 
 /** The gates a nav entry or an embedded part may carry. */
@@ -120,8 +118,6 @@ export const NAV: Array<
   { id: "plugins", labelKey: "settings.nav.plugins", icon: PuzzleIcon },
   // Proxy and Remote access, one section each — see `NETWORK_PARTS`.
   { id: "network", labelKey: "settings.nav.network", icon: NetworkIcon, desktopOnly: true, parts: NETWORK_PARTS },
-  // The shell sandbox switch: `shellSandbox.setEnabled` is `full`, and the page holds nothing else.
-  { id: "debug", labelKey: "settings.nav.debug", icon: BugIcon, needs: { cap: "shellSandbox", act: "setEnabled" } },
   { id: "about", labelKey: "settings.nav.about", icon: InfoIcon },
 ];
 

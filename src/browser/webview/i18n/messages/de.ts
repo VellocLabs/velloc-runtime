@@ -1254,16 +1254,9 @@ export const de: Messages = {
   'permission.awaitingLead': 'Wartet auf Freigabe in der Leitsitzung',
   'shellSandbox.settings.title': 'Shell-Sandbox',
   'shellSandbox.settings.description': 'Im Modus „Änderungen übernehmen“ laufen Shell-Befehle ohne Nachfrage in einer Sandbox: Ein Befehl darf nur in den Projektordner und einen privaten temporären Ordner schreiben. Wenn die Sandbox einen Befehl stoppt, wirst du gefragt, bevor er außerhalb der Sandbox läuft. Befehle, die du freigibst oder die eine Erlauben-Regel zulässt, laufen außerhalb der Sandbox. Ablehnen- und Nachfragen-Regeln gelten weiterhin.',
-  'shellSandbox.settings.off': 'Die Sandbox ist ausgeschaltet. Du kannst sie unter Einstellungen → {debug} einschalten.',
   'shellSandbox.debug.toggle': 'Shell-Sandbox',
-  'shellSandbox.debug.toggleDescription': 'Standardmäßig aktiviert. Schalte sie aus, damit Shell-Befehle wie ohne Sandbox laufen und nachfragen. Was die Sandbox tut, steht unter Einstellungen → {general}.',
-  'shellSandbox.settings.limitsWrites': 'Sie begrenzt, wohin ein Befehl schreiben kann.',
-  'shellSandbox.settings.limitsReads': 'Sie begrenzt, was ein Befehl lesen kann.',
   'shellSandbox.settings.notReads': 'Sie begrenzt das Lesen nicht: Ein Befehl kann jede Datei lesen, die du lesen kannst.',
-  'shellSandbox.settings.limitsNetwork': 'Sie begrenzt den Netzwerkzugriff.',
   'shellSandbox.settings.notNetwork': 'Sie begrenzt das Netzwerk nicht: Ein Befehl kann weiterhin Dateien hochladen oder zu einem Remote pushen.',
-  'shellSandbox.settings.gapsIntro': 'Ein Befehl in der Sandbox kann außerdem schreiben in:',
-  'shellSandbox.settings.shellHidden': 'Solange die Sandbox für ein Projekt in Gebrauch ist, wird das Tool {tool} dort nicht angeboten, weil seine Befehle nicht in die Sandbox gesetzt werden können.',
   'shellSandbox.settings.persistentNotice': 'Beim Öffnen eines Projekts wird sein Ordner für die Sandbox vorbereitet. Das ändert den Projektordner dauerhaft; du kannst es hier rückgängig machen, indem du den Zugriff widerrufst. Bei einem großen Projekt kann das eine Weile dauern.',
   'shellSandbox.settings.unavailable': 'Die Sandbox ist auf diesem Computer nicht verfügbar: {reason}',
   'shellSandbox.settings.onButUnavailable': 'Bis sie verfügbar ist, laufen Shell-Befehle wie ohne Sandbox und fragen wie ohne Sandbox nach.',
@@ -1281,12 +1274,10 @@ export const de: Messages = {
   'shellSandbox.gap.unknown': 'ein Ort, den diese Plattform offen lässt ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'Ändert ein anderes Programm die Berechtigungen dieses Projektordners, können Befehle in der Sandbox nicht mehr hineinschreiben, bis das Projekt erneut vorbereitet ist.',
   'shellSandbox.shape.label': 'Sandbox-Form',
-  'shellSandbox.shape.description': 'Wie ein Befehl in der Sandbox auf seinen Projektordner beschränkt wird. Eine Änderung bereitet die geöffneten Projekte erneut vor.',
   'shellSandbox.shape.fence': 'Zaun (Standard): Projekte voneinander getrennt',
   'shellSandbox.shape.relaxed': 'Locker: andere vorbereitete Projekte bleiben beschreibbar',
   'shellSandbox.shape.strict': 'Streng: manche Programme mit Pipes schlagen fehl',
   'shellSandbox.option.denyLocalLow': 'Gemeinsamen Ordner für wenig vertrauenswürdige Programme sperren',
-  'shellSandbox.option.denyLocalLowDescription': 'Befehle in der Sandbox können nicht in AppData\\LocalLow schreiben, den wenig vertrauenswürdige Programme gemeinsam nutzen. Nur mit der Form „Zaun“.',
   'shellSandbox.failure.tooWide': 'der Ordner ist zu weit gefasst, etwa ein ganzes Laufwerk oder dein Benutzerordner',
   'shellSandbox.failure.stateDirInside': 'der Ordner enthält den Datenordner der App selbst',
   'shellSandbox.failure.recordUnavailable': 'die Liste der vorbereiteten Ordner konnte nicht aktualisiert werden',
@@ -1312,7 +1303,7 @@ export const de: Messages = {
   'shellSandbox.session.preparing': 'Dieses Projekt wird für die Shell-Sandbox vorbereitet: {done} Elemente erledigt.',
   'shellSandbox.session.waiting': 'Ein Befehl wartet, bis das Projekt bereit ist; „Stopp“ beendet das Warten.',
   'shellSandbox.session.dismiss': 'Schließen',
-  'shellSandbox.session.persistentHint': 'Das ändert den Projektordner dauerhaft; du kannst es in den Einstellungen rückgängig machen.',
+  'shellSandbox.session.persistentHint': 'Das ändert den Projektordner dauerhaft; /debug sandbox revoke macht es rückgängig.',
   'shellSandbox.session.failed': '{root} konnte nicht für die Shell-Sandbox vorbereitet werden: {cause}. Shell-Befehle in diesem Projekt laufen wie ohne Sandbox und fragen wie ohne Sandbox nach.',
   'shellSandbox.ask.title': '{tool} außerhalb der Sandbox ausführen?',
   'shellSandbox.ask.effect': 'Wenn du es erlaubst, läuft dieser Befehl ohne Sandbox und kann überall schreiben, wo du schreiben kannst.',
@@ -1943,10 +1934,7 @@ export const de: Messages = {
   'settings.nav.features': 'Skills',
   'settings.nav.plugins': 'Plugins & Mods',
   'settings.nav.network': 'Netzwerk',
-  'settings.nav.debug': 'Debug',
   'settings.nav.about': 'Über',
-  'settings.debug.title': 'Debug',
-  'settings.debug.description': 'Schalter für die Fehlersuche. Ihre Standardwerte passen für den Alltag.',
 
   // ── Einstellungen — Allgemein (Profil) ─────────────────────────────────
   'settings.general.title': 'Allgemein',
@@ -3449,6 +3437,58 @@ export const de: Messages = {
     'das Rechtsklick-Menü „Inspect“ des Panels anzeigen/setzen (öffnet die DevTools)',
   'slash.out.debug.usage.internal':
     'internen Benutzermodus anzeigen/setzen: on = Sub-Agents dürfen verschachtelte Agents starten, off = nicht (Standard); in settings.json gespeichert, gilt ab dem nächsten Start',
+  'slash.out.debug.usage.sandbox':
+    'Shell-Sandbox-Schalter, Form, Optionen und vorbereitete Ordner anzeigen/setzen (in settings.json gespeichert, gilt ab dem nächsten Shell-Aufruf); einen Ordner vorbereiten oder die Vorbereitung zurücknehmen',
+  'slash.out.debug.sandbox.title':
+    'Shell-Sandbox',
+  'slash.out.debug.sandbox.switchOn':
+    '**Schalter:** an (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.switchOff':
+    '**Schalter:** aus (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.shape':
+    '**Form:** {shape} (Optionen: {options})',
+  'slash.out.debug.sandbox.shapeNoOptions':
+    '**Form:** {shape} (keine Optionen)',
+  'slash.out.debug.sandbox.backendAvailable':
+    '**Backend:** {id}, verfügbar',
+  'slash.out.debug.sandbox.backendUnavailable':
+    '**Backend:** nicht verfügbar ({reason})',
+  'slash.out.debug.sandbox.folders':
+    '**Ordner, die dieser Lauf kennt:**',
+  'slash.out.debug.sandbox.foldersNone':
+    'keine',
+  'slash.out.debug.sandbox.done':
+    '{count} erledigt',
+  'slash.out.debug.sandbox.revoked':
+    'zurückgenommen',
+  'slash.out.debug.sandbox.hint':
+    'Mit /debug sandbox on|off umschalten; /debug sandbox revoke <Ordner> nimmt die Vorbereitung eines Ordners zurück, /debug sandbox prepare <Ordner> bereitet ihn erneut vor; /debug sandbox shape {shapes} und /debug sandbox option {options} on|off ändern, wie sie begrenzt.',
+  'slash.out.debug.sandbox.unavailable':
+    '/debug sandbox ist nicht verfügbar: Diese Laufzeit hat keine Shell-Sandbox.',
+  'slash.out.debug.sandbox.switchedOn':
+    'Shell-Sandbox eingeschaltet (in settings.json gespeichert). Shell-Aufrufe laufen ab jetzt darin; die Werkzeugliste einer Sitzung folgt bei ihrem nächsten Start.',
+  'slash.out.debug.sandbox.switchedOnNoBackend':
+    'Shell-Sandbox eingeschaltet (in settings.json gespeichert), aber das Backend ist nicht verfügbar ({reason}): Shell-Befehle laufen weiter wie ohne Sandbox.',
+  'slash.out.debug.sandbox.switchedOff':
+    'Shell-Sandbox ausgeschaltet (in settings.json gespeichert). Shell-Aufrufe laufen ab jetzt ohne sie; vorbereitete Ordner bleiben vorbereitet, bis die Vorbereitung zurückgenommen wird.',
+  'slash.out.debug.sandbox.unknownShape':
+    'Unbekannte Form {shape}; die Formen sind {shapes}.',
+  'slash.out.debug.sandbox.shapeSet':
+    'Form der Shell-Sandbox auf {shape} gesetzt (in settings.json gespeichert); offene Projekte werden neu vorbereitet.',
+  'slash.out.debug.sandbox.unknownOption':
+    'Unbekannte Option {option}; die Optionen sind {options}.',
+  'slash.out.debug.sandbox.optionOn':
+    'Option {option} der Shell-Sandbox an (in settings.json gespeichert); offene Projekte werden neu vorbereitet.',
+  'slash.out.debug.sandbox.optionOff':
+    'Option {option} der Shell-Sandbox aus (in settings.json gespeichert); offene Projekte werden neu vorbereitet.',
+  'slash.out.debug.sandbox.notAbsolute':
+    '{folder} ist kein absoluter Ordnerpfad; gib einen vollständigen Pfad an, etwa C:\\\\work\\\\project.',
+  'slash.out.debug.sandbox.preparing':
+    '{folder} wird für die Shell-Sandbox vorbereitet. Mit /debug sandbox den Fortschritt verfolgen.',
+  'slash.out.debug.sandbox.revoking':
+    'Die Vorbereitung von {folder} für die Shell-Sandbox wird zurückgenommen. Ein großer Ordner dauert eine Weile; mit /debug sandbox den Fortschritt verfolgen.',
+  'slash.out.debug.sandbox.failed':
+    '/debug sandbox fehlgeschlagen: {error}',
   'slash.out.plugins.empty':
     'Keine Plugins gefunden. Lege ein Plugin unter ~/{dir}/plugins/<name>/ oder <cwd>/{dir}/plugins/<name>/ ab (mit .claude-plugin/plugin.json) und aktiviere es dann mit `/plugins enable <name>` — das speichert die Wahl in ~/{dir}/enabled-plugins.json für ein Plugin im Nutzer-Geltungsbereich bzw. in <cwd>/{dir}/enabled-plugins.json für eines im Projekt-Geltungsbereich.',
   'slash.out.plugins.header': 'Plugins: {enabled} aktiviert, {disabled} deaktiviert',

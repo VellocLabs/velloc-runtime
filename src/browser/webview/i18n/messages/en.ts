@@ -1290,16 +1290,9 @@ export const en = {
   // ── Shell sandbox (F-44) ──────────────────────────────────────────────
   'shellSandbox.settings.title': 'Shell sandbox',
   'shellSandbox.settings.description': 'In Accept edits mode, shell commands run without asking, inside a sandbox: a command may write only in the project folder and a private temporary folder. When the sandbox stops a command, you are asked before it runs outside the sandbox. Commands you approve, or that an allow rule admits, run outside the sandbox. Deny and ask rules still apply.',
-  'shellSandbox.settings.off': 'The sandbox is switched off. You can turn it on in Settings → {debug}.',
   'shellSandbox.debug.toggle': 'Shell sandbox',
-  'shellSandbox.debug.toggleDescription': 'On by default. Turn it off to run and ask about shell commands as without the sandbox. What the sandbox does is described in Settings → {general}.',
-  'shellSandbox.settings.limitsWrites': 'It limits where a command can write.',
-  'shellSandbox.settings.limitsReads': 'It limits what a command can read.',
   'shellSandbox.settings.notReads': 'It does not limit reading: a command can read any file you can.',
-  'shellSandbox.settings.limitsNetwork': 'It limits network access.',
   'shellSandbox.settings.notNetwork': 'It does not limit the network: a command can still upload files or push to a remote.',
-  'shellSandbox.settings.gapsIntro': 'A sandboxed command can also write to:',
-  'shellSandbox.settings.shellHidden': 'While the sandbox is in use for a project, the {tool} tool is not offered there, because its commands cannot be sandboxed.',
   'shellSandbox.settings.persistentNotice': 'When you open a project, its folder is prepared for the sandbox. This makes a lasting change to the project folder, which you can undo here by revoking access. A large project can take a while.',
   'shellSandbox.settings.unavailable': 'The sandbox is not available on this computer: {reason}',
   'shellSandbox.settings.onButUnavailable': 'Until it is available, shell commands run and ask as they do without the sandbox.',
@@ -1317,12 +1310,10 @@ export const en = {
   'shellSandbox.gap.unknown': 'a place this platform leaves open ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'If another program changes this project folder’s permissions, sandboxed commands can’t write to it until the project is prepared again.',
   'shellSandbox.shape.label': 'Sandbox shape',
-  'shellSandbox.shape.description': 'How a sandboxed command is held to its project folder. Changing it prepares the open projects again.',
   'shellSandbox.shape.fence': 'Fence (default): projects kept apart',
   'shellSandbox.shape.relaxed': 'Relaxed: other prepared projects stay writable',
   'shellSandbox.shape.strict': 'Strict: some piped programs fail',
   'shellSandbox.option.denyLocalLow': 'Block the shared low-trust folder',
-  'shellSandbox.option.denyLocalLowDescription': 'Sandboxed commands can’t write to AppData\\LocalLow, which low-trust programs share. Fence shape only.',
   'shellSandbox.failure.tooWide': 'the folder is too broad to prepare, such as a whole drive or your home folder',
   'shellSandbox.failure.stateDirInside': 'the folder holds the app’s own data folder',
   'shellSandbox.failure.recordUnavailable': 'the list of prepared folders could not be updated',
@@ -1348,7 +1339,7 @@ export const en = {
   'shellSandbox.session.preparing': 'Preparing this project for the shell sandbox: {done} items done.',
   'shellSandbox.session.waiting': 'A command is waiting until the project is ready; Stop ends the wait.',
   'shellSandbox.session.dismiss': 'Dismiss',
-  'shellSandbox.session.persistentHint': 'This makes a lasting change to the project folder, which you can undo in Settings.',
+  'shellSandbox.session.persistentHint': 'This makes a lasting change to the project folder; /debug sandbox revoke undoes it.',
   'shellSandbox.session.failed': '{root} could not be prepared for the shell sandbox: {cause}. Shell commands in this project run and ask as they do without the sandbox.',
   'shellSandbox.ask.title': 'Run {tool} outside the sandbox?',
   'shellSandbox.ask.effect': 'If you allow it, this command runs without the sandbox and can write anywhere you can.',
@@ -2002,10 +1993,7 @@ export const en = {
   'settings.nav.features': 'Skills',
   'settings.nav.plugins': 'Plugins & Mods',
   'settings.nav.network': 'Network',
-  'settings.nav.debug': 'Debug',
   'settings.nav.about': 'About',
-  'settings.debug.title': 'Debug',
-  'settings.debug.description': 'Switches for diagnosing a problem. Their defaults are right for everyday use.',
 
   // ── Settings — General (Profile) ───────────────────────────────────────
   'settings.general.title': 'General',
@@ -3506,6 +3494,58 @@ export const en = {
     'show/set the panel right-click "Inspect" menu (opens DevTools)',
   'slash.out.debug.usage.internal':
     'show/set internal-user mode: on = sub-agents may spawn nested agents, off = they cannot (default); saved to settings.json, applies to the next spawn',
+  'slash.out.debug.usage.sandbox':
+    'show/set the shell sandbox switch, its shape and options, and the folders it prepared (saved to settings.json, applies to the next shell call); prepare or revoke a folder',
+  'slash.out.debug.sandbox.title':
+    'Shell sandbox',
+  'slash.out.debug.sandbox.switchOn':
+    '**Switch:** on (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.switchOff':
+    '**Switch:** off (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.shape':
+    '**Shape:** {shape} (options: {options})',
+  'slash.out.debug.sandbox.shapeNoOptions':
+    '**Shape:** {shape} (no options)',
+  'slash.out.debug.sandbox.backendAvailable':
+    '**Backend:** {id}, available',
+  'slash.out.debug.sandbox.backendUnavailable':
+    '**Backend:** not available ({reason})',
+  'slash.out.debug.sandbox.folders':
+    '**Folders this run knows:**',
+  'slash.out.debug.sandbox.foldersNone':
+    'none',
+  'slash.out.debug.sandbox.done':
+    '{count} done',
+  'slash.out.debug.sandbox.revoked':
+    'revoked',
+  'slash.out.debug.sandbox.hint':
+    'Use /debug sandbox on|off to switch it; /debug sandbox revoke <folder> takes back a folder\'s preparation and /debug sandbox prepare <folder> prepares it again; /debug sandbox shape {shapes} and /debug sandbox option {options} on|off change how it confines.',
+  'slash.out.debug.sandbox.unavailable':
+    '/debug sandbox is unavailable: this runtime has no shell sandbox.',
+  'slash.out.debug.sandbox.switchedOn':
+    'Shell sandbox switched on (saved to settings.json). Shell calls from now on run inside it; a session\'s tool list follows from its next start.',
+  'slash.out.debug.sandbox.switchedOnNoBackend':
+    'Shell sandbox switched on (saved to settings.json), but the backend is not available ({reason}): shell commands keep running as without the sandbox.',
+  'slash.out.debug.sandbox.switchedOff':
+    'Shell sandbox switched off (saved to settings.json). Shell calls from now on run without it; prepared folders keep their preparation until revoked.',
+  'slash.out.debug.sandbox.unknownShape':
+    'Unknown shape {shape}; the shapes are {shapes}.',
+  'slash.out.debug.sandbox.shapeSet':
+    'Shell sandbox shape set to {shape} (saved to settings.json); open projects are prepared again.',
+  'slash.out.debug.sandbox.unknownOption':
+    'Unknown option {option}; the options are {options}.',
+  'slash.out.debug.sandbox.optionOn':
+    'Shell sandbox option {option} on (saved to settings.json); open projects are prepared again.',
+  'slash.out.debug.sandbox.optionOff':
+    'Shell sandbox option {option} off (saved to settings.json); open projects are prepared again.',
+  'slash.out.debug.sandbox.notAbsolute':
+    '{folder} is not an absolute folder path; give a full path such as C:\\\\work\\\\project.',
+  'slash.out.debug.sandbox.preparing':
+    'Preparing {folder} for the shell sandbox. Run /debug sandbox to follow it.',
+  'slash.out.debug.sandbox.revoking':
+    'Revoking the shell sandbox\'s preparation of {folder}. A large folder takes a while; run /debug sandbox to follow it.',
+  'slash.out.debug.sandbox.failed':
+    '/debug sandbox failed: {error}',
   'slash.out.plugins.empty':
     'No plugins discovered. Place a plugin under ~/{dir}/plugins/<name>/ or <cwd>/{dir}/plugins/<name>/ (with .claude-plugin/plugin.json), then enable it with `/plugins enable <name>` — which records the choice in ~/{dir}/enabled-plugins.json for a user-scope plugin, or <cwd>/{dir}/enabled-plugins.json for a project-scope one.',
   'slash.out.plugins.header': 'Plugins: {enabled} enabled, {disabled} disabled',

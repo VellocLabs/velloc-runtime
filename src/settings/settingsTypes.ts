@@ -546,7 +546,7 @@ export type NexusSettingsV1 = {
   // Keep them optional so older builds ignoring them stay no-op loads.
 }
 
-/** The shell write sandbox (F-44). On unless `enabled` is `false`. */
+/** The shell write sandbox (F-44). Off unless `enabled` is `true`. */
 export type NexusShellSandboxSettings = {
   enabled?: boolean
   /** The confinement shape the runtime asks for (R39a); the runtime's default when absent. */

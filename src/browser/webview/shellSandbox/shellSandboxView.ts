@@ -42,7 +42,7 @@ export type ShellSandboxConfinement = {
 }
 
 export type ShellSandboxState = {
-  /** The setting: on unless the user settings file says off. */
+  /** The setting: off unless the user settings file says on. */
   enabled: boolean
   /** The host's backend description; `null` when none was reported (R6). */
   backend: BridgeConfinementBackend | null

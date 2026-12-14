@@ -35,11 +35,11 @@ export type RuntimeShellSandboxDeps = {
 
 /**
  * The setting: `shellSandbox.enabled` of the user settings file, and of no
- * other layer. On unless that file says `false`.
+ * other layer. Off unless that file says `true`.
  */
 export async function readShellSandboxEnabled(homeDir: string, fs: RuntimeFs): Promise<boolean> {
   const { settings } = await readLayerFresh('userSettings', { homeDir }, fs)
-  return settings.shellSandbox?.enabled !== false
+  return settings.shellSandbox?.enabled === true
 }
 
 /**

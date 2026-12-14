@@ -1255,16 +1255,9 @@ export const es: Messages = {
   'permission.awaitingLead': 'Esperando aprobación en la sesión principal',
   'shellSandbox.settings.title': 'Entorno aislado de la shell',
   'shellSandbox.settings.description': 'En el modo Aceptar ediciones, los comandos de shell se ejecutan sin preguntar, dentro de un entorno aislado: un comando solo puede escribir en la carpeta del proyecto y en una carpeta temporal privada. Cuando el entorno aislado detiene un comando, se le pregunta antes de ejecutarlo fuera de él. Los comandos que usted aprueba, o que admite una regla de permiso, se ejecutan fuera del entorno aislado. Las reglas de denegación y de pregunta siguen aplicándose.',
-  'shellSandbox.settings.off': 'El entorno aislado está desactivado. Puede activarlo en Ajustes → {debug}.',
   'shellSandbox.debug.toggle': 'Entorno aislado de la shell',
-  'shellSandbox.debug.toggleDescription': 'Activado de forma predeterminada. Desactívelo para que los comandos de shell se ejecuten y se consulten como sin el entorno aislado. Lo que hace el entorno aislado se describe en Ajustes → {general}.',
-  'shellSandbox.settings.limitsWrites': 'Limita dónde puede escribir un comando.',
-  'shellSandbox.settings.limitsReads': 'Limita lo que puede leer un comando.',
   'shellSandbox.settings.notReads': 'No limita la lectura: un comando puede leer cualquier archivo que usted pueda leer.',
-  'shellSandbox.settings.limitsNetwork': 'Limita el acceso a la red.',
   'shellSandbox.settings.notNetwork': 'No limita la red: un comando aún puede subir archivos o enviar cambios a un repositorio remoto.',
-  'shellSandbox.settings.gapsIntro': 'Un comando en el entorno aislado también puede escribir en:',
-  'shellSandbox.settings.shellHidden': 'Mientras el entorno aislado está en uso en un proyecto, allí no se ofrece la herramienta {tool}, porque sus comandos no pueden aislarse.',
   'shellSandbox.settings.persistentNotice': 'Al abrir un proyecto, su carpeta se prepara para el entorno aislado. Esto hace un cambio duradero en la carpeta del proyecto, que puede deshacer aquí revocando el acceso. Un proyecto grande puede tardar un poco.',
   'shellSandbox.settings.unavailable': 'El entorno aislado no está disponible en este equipo: {reason}',
   'shellSandbox.settings.onButUnavailable': 'Hasta que esté disponible, los comandos de shell se ejecutan y se consultan como sin el entorno aislado.',
@@ -1282,12 +1275,10 @@ export const es: Messages = {
   'shellSandbox.gap.unknown': 'un lugar que esta plataforma deja abierto ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'Si otro programa cambia los permisos de esta carpeta de proyecto, los comandos en el sandbox no podrán escribir en ella hasta que el proyecto se prepare de nuevo.',
   'shellSandbox.shape.label': 'Forma del sandbox',
-  'shellSandbox.shape.description': 'Cómo se limita un comando del sandbox a su carpeta de proyecto. Cambiarla vuelve a preparar los proyectos abiertos.',
   'shellSandbox.shape.fence': 'Valla (predeterminada): proyectos separados entre sí',
   'shellSandbox.shape.relaxed': 'Relajada: otros proyectos preparados siguen siendo editables',
   'shellSandbox.shape.strict': 'Estricta: algunos programas con tuberías fallan',
   'shellSandbox.option.denyLocalLow': 'Bloquear la carpeta compartida de baja confianza',
-  'shellSandbox.option.denyLocalLowDescription': 'Los comandos del sandbox no pueden escribir en AppData\\LocalLow, que comparten los programas de baja confianza. Solo con la forma Valla.',
   'shellSandbox.failure.tooWide': 'la carpeta es demasiado amplia para prepararla, como una unidad entera o su carpeta personal',
   'shellSandbox.failure.stateDirInside': 'la carpeta contiene la carpeta de datos de la propia aplicación',
   'shellSandbox.failure.recordUnavailable': 'no se pudo actualizar la lista de carpetas preparadas',
@@ -1313,7 +1304,7 @@ export const es: Messages = {
   'shellSandbox.session.preparing': 'Preparando este proyecto para el entorno aislado de la shell: {done} elementos listos.',
   'shellSandbox.session.waiting': 'Un comando espera hasta que el proyecto esté listo; Detener termina la espera.',
   'shellSandbox.session.dismiss': 'Cerrar',
-  'shellSandbox.session.persistentHint': 'Esto hace un cambio duradero en la carpeta del proyecto, que puede deshacer en Ajustes.',
+  'shellSandbox.session.persistentHint': 'Esto hace un cambio duradero en la carpeta del proyecto; /debug sandbox revoke lo deshace.',
   'shellSandbox.session.failed': 'No se pudo preparar {root} para el entorno aislado de la shell: {cause}. Los comandos de shell en este proyecto se ejecutan y se consultan como sin el entorno aislado.',
   'shellSandbox.ask.title': '¿Ejecutar {tool} fuera del entorno aislado?',
   'shellSandbox.ask.effect': 'Si lo permite, este comando se ejecuta sin el entorno aislado y puede escribir en cualquier lugar donde usted pueda.',
@@ -1946,10 +1937,7 @@ export const es: Messages = {
   'settings.nav.features': 'Skills',
   'settings.nav.plugins': 'Complementos y mods',
   'settings.nav.network': 'Red',
-  'settings.nav.debug': 'Depuración',
   'settings.nav.about': 'Acerca de',
-  'settings.debug.title': 'Depuración',
-  'settings.debug.description': 'Interruptores para diagnosticar un problema. Sus valores predeterminados son los adecuados para el uso diario.',
 
   // ── Configuración — General (perfil) ───────────────────────────────────
   'settings.general.title': 'General',
@@ -3455,6 +3443,58 @@ export const es: Messages = {
     'mostrar/configurar el menú «Inspect» del clic derecho en el panel (abre DevTools)',
   'slash.out.debug.usage.internal':
     'mostrar/configurar el modo de usuario interno: on = los subagentes pueden iniciar agentes anidados, off = no pueden (predeterminado); se guarda en settings.json y se aplica en el próximo inicio',
+  'slash.out.debug.usage.sandbox':
+    'mostrar/configurar el interruptor del sandbox de shell, su forma, sus opciones y las carpetas que preparó (se guarda en settings.json y se aplica en la próxima llamada de shell); preparar una carpeta o revocar su preparación',
+  'slash.out.debug.sandbox.title':
+    'Sandbox de shell',
+  'slash.out.debug.sandbox.switchOn':
+    '**Interruptor:** activado (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.switchOff':
+    '**Interruptor:** desactivado (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.shape':
+    '**Forma:** {shape} (opciones: {options})',
+  'slash.out.debug.sandbox.shapeNoOptions':
+    '**Forma:** {shape} (sin opciones)',
+  'slash.out.debug.sandbox.backendAvailable':
+    '**Backend:** {id}, disponible',
+  'slash.out.debug.sandbox.backendUnavailable':
+    '**Backend:** no disponible ({reason})',
+  'slash.out.debug.sandbox.folders':
+    '**Carpetas que conoce esta ejecución:**',
+  'slash.out.debug.sandbox.foldersNone':
+    'ninguna',
+  'slash.out.debug.sandbox.done':
+    '{count} hechos',
+  'slash.out.debug.sandbox.revoked':
+    'revocada',
+  'slash.out.debug.sandbox.hint':
+    'Use /debug sandbox on|off para cambiarlo; /debug sandbox revoke <carpeta> revoca la preparación de una carpeta y /debug sandbox prepare <carpeta> la prepara de nuevo; /debug sandbox shape {shapes} y /debug sandbox option {options} on|off cambian cómo limita.',
+  'slash.out.debug.sandbox.unavailable':
+    '/debug sandbox no está disponible: este runtime no tiene sandbox de shell.',
+  'slash.out.debug.sandbox.switchedOn':
+    'Sandbox de shell activado (guardado en settings.json). Las llamadas de shell se ejecutan dentro a partir de ahora; la lista de herramientas de una sesión cambia en su próximo inicio.',
+  'slash.out.debug.sandbox.switchedOnNoBackend':
+    'Sandbox de shell activado (guardado en settings.json), pero el backend no está disponible ({reason}): los comandos de shell siguen ejecutándose como sin el sandbox.',
+  'slash.out.debug.sandbox.switchedOff':
+    'Sandbox de shell desactivado (guardado en settings.json). Las llamadas de shell se ejecutan sin él a partir de ahora; las carpetas preparadas siguen preparadas hasta que se revoquen.',
+  'slash.out.debug.sandbox.unknownShape':
+    'Forma desconocida {shape}; las formas son {shapes}.',
+  'slash.out.debug.sandbox.shapeSet':
+    'Forma del sandbox de shell establecida en {shape} (guardado en settings.json); los proyectos abiertos se preparan de nuevo.',
+  'slash.out.debug.sandbox.unknownOption':
+    'Opción desconocida {option}; las opciones son {options}.',
+  'slash.out.debug.sandbox.optionOn':
+    'Opción {option} del sandbox de shell activada (guardado en settings.json); los proyectos abiertos se preparan de nuevo.',
+  'slash.out.debug.sandbox.optionOff':
+    'Opción {option} del sandbox de shell desactivada (guardado en settings.json); los proyectos abiertos se preparan de nuevo.',
+  'slash.out.debug.sandbox.notAbsolute':
+    '{folder} no es una ruta de carpeta absoluta; indique una ruta completa como C:\\\\work\\\\project.',
+  'slash.out.debug.sandbox.preparing':
+    'Preparando {folder} para el sandbox de shell. Ejecute /debug sandbox para seguirlo.',
+  'slash.out.debug.sandbox.revoking':
+    'Revocando la preparación de {folder} para el sandbox de shell. Una carpeta grande tarda un poco; ejecute /debug sandbox para seguirlo.',
+  'slash.out.debug.sandbox.failed':
+    '/debug sandbox falló: {error}',
   'slash.out.plugins.empty':
     'No se ha encontrado ningún complemento. Coloque un complemento en ~/{dir}/plugins/<name>/ o <cwd>/{dir}/plugins/<name>/ (con .claude-plugin/plugin.json) y actívelo con `/plugins enable <name>` — lo que registra la elección en ~/{dir}/enabled-plugins.json si el complemento es de ámbito de usuario, o en <cwd>/{dir}/enabled-plugins.json si es de ámbito de proyecto.',
   'slash.out.plugins.header': 'Complementos: {enabled} activados, {disabled} desactivados',

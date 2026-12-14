@@ -4,7 +4,6 @@ import { PowerIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AppearanceSection } from "./AppearanceSection";
 import { SystemSection } from "./SystemSection";
-import { ShellSandboxSettings } from "../../shellSandbox/ShellSandboxSettings";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { useUnsavedEditsGate } from "@/glic/unsavedEditsGate";
@@ -361,9 +360,6 @@ export function GeneralSection({
             transport, no mount-time snapshot, no host capability to gate on.
             It renders unconditionally. */}
         <AppearanceSection />
-
-        {/* The shell write sandbox (F-44); renders nothing without its state. */}
-        <ShellSandboxSettings />
 
         {/* System comes LAST: its language row needs a restart. The language control
             is handed in even while the read is in flight (select disabled); only a

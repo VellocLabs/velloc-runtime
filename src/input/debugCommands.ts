@@ -38,6 +38,8 @@ import { getWorkerLogBuffer } from '../utils/workerLogBuffer'
 import { isInternalUser, setInternalUser } from '../utils/internalUser'
 import { fsForContext, type RuntimeFs } from '../utils/fs/runtimeFs'
 import { readUserLayer, updateAgentSettings } from '../settings/settingsStore'
+import { currentShellSandboxService } from '../shellSandbox/shellSandboxHolder'
+import { handleDebugSandboxSubcommand, parseDebugSandboxSubcommand } from './debugSandboxCommand'
 import { dispatchSkillSlashCommand } from './skillSlashCommand'
 import type { HiddenBrowserSlashCommand } from './slashCommandCatalog'
 import { key, text, title } from './systemMessageParts'
@@ -515,6 +517,14 @@ async function handleDebugStatusSubcommand(
     lines.push('- **inspect menu:** (unavailable on this host)')
   }
 
+  // 3b. Shell sandbox switch (settings.json, immediate)
+  const sandbox = currentShellSandboxService()
+  lines.push(
+    sandbox
+      ? `- **shell sandbox:** ${sandbox.getState().enabled ? 'ON' : 'off'} (immediate; /debug sandbox for details)`
+      : '- **shell sandbox:** (unavailable in this runtime)',
+  )
+
   // 4. Ring buffer time range
   if (entries.length > 0) {
     const oldest = new Date(entries[0]!.timeMs).toLocaleTimeString()
@@ -551,6 +561,7 @@ const DEBUG_USAGE_ROWS: ReadonlyArray<readonly [syntax: string, description: Mes
   ['/debug trace [on|off]', 'slash.out.debug.usage.trace'],
   ['/debug inspect [on|off]', 'slash.out.debug.usage.inspect'],
   ['/debug internal [on|off]', 'slash.out.debug.usage.internal'],
+  ['/debug sandbox [on|off|prepare <folder>|revoke <folder>|shape <id>|option <id> on|off]', 'slash.out.debug.usage.sandbox'],
 ]
 
 /** Usage listing shown when `/debug` can't dispatch (skill unavailable). */
@@ -663,6 +674,13 @@ async function handleDebugSlashCommand(
       rawInput,
       options,
     )
+  }
+
+  if (first === 'sandbox') {
+    const sandboxAction = parseDebugSandboxSubcommand(args.trim().slice('sandbox'.length))
+    if (sandboxAction) {
+      return await handleDebugSandboxSubcommand(sandboxAction, rawInput, options.runtimeConfig)
+    }
   }
 
   // Default: the bundled `debug` skill (registered in

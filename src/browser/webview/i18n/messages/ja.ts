@@ -1247,16 +1247,9 @@ export const ja: Messages = {
   'permission.awaitingLead': 'リードセッションで承認待ち',
   'shellSandbox.settings.title': 'シェルのサンドボックス',
   'shellSandbox.settings.description': '「編集を自動承認」モードでは、シェルコマンドは確認なしでサンドボックス内で実行されます。コマンドが書き込めるのはプロジェクトフォルダと専用の一時フォルダだけです。サンドボックスがコマンドを止めた場合は、サンドボックスの外で実行する前に確認します。あなたが承認したコマンドや、許可ルールで通ったコマンドはサンドボックスの外で実行されます。拒否ルールと確認ルールは引き続き適用されます。',
-  'shellSandbox.settings.off': 'サンドボックスはオフです。設定 → {debug} でオンにできます。',
   'shellSandbox.debug.toggle': 'シェルのサンドボックス',
-  'shellSandbox.debug.toggleDescription': '既定でオンです。オフにすると、シェルコマンドはサンドボックスがない場合と同じように実行・確認されます。サンドボックスの働きは 設定 → {general} に説明があります。',
-  'shellSandbox.settings.limitsWrites': 'コマンドが書き込める場所を制限します。',
-  'shellSandbox.settings.limitsReads': 'コマンドが読み取れる内容を制限します。',
   'shellSandbox.settings.notReads': '読み取りは制限しません。コマンドはあなたが読めるファイルをすべて読めます。',
-  'shellSandbox.settings.limitsNetwork': 'ネットワークアクセスを制限します。',
   'shellSandbox.settings.notNetwork': 'ネットワークは制限しません。コマンドはファイルのアップロードやリモートへのプッシュができます。',
-  'shellSandbox.settings.gapsIntro': 'サンドボックス内のコマンドは次の場所にも書き込めます:',
-  'shellSandbox.settings.shellHidden': 'プロジェクトでサンドボックスが使われている間、そのプロジェクトでは {tool} ツールを提供しません。そのコマンドはサンドボックスに入れられないためです。',
   'shellSandbox.settings.persistentNotice': 'プロジェクトを開くと、そのフォルダをサンドボックス用に準備します。これはプロジェクトフォルダへの永続的な変更で、ここでアクセスを取り消すと元に戻せます。大きなプロジェクトでは時間がかかることがあります。',
   'shellSandbox.settings.unavailable': 'このコンピュータではサンドボックスを使えません: {reason}',
   'shellSandbox.settings.onButUnavailable': '使えるようになるまで、シェルコマンドはサンドボックスがない場合と同じように実行・確認されます。',
@@ -1274,12 +1267,10 @@ export const ja: Messages = {
   'shellSandbox.gap.unknown': 'このプラットフォームが保護しない場所（{id}）',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': '他のプログラムがこのプロジェクトフォルダーの権限を変更すると、プロジェクトを再度準備するまでサンドボックス内のコマンドはそこに書き込めません。',
   'shellSandbox.shape.label': 'サンドボックスの形式',
-  'shellSandbox.shape.description': 'サンドボックス内のコマンドをプロジェクトフォルダーに制限する方法です。変更すると、開いているプロジェクトを再度準備します。',
   'shellSandbox.shape.fence': 'フェンス（既定）: プロジェクト同士を分離',
   'shellSandbox.shape.relaxed': '緩和: 準備済みの他のプロジェクトにも書き込み可能',
   'shellSandbox.shape.strict': '厳格: パイプを使う一部のプログラムが失敗',
   'shellSandbox.option.denyLocalLow': '低信頼の共有フォルダーをブロック',
-  'shellSandbox.option.denyLocalLowDescription': 'サンドボックス内のコマンドは、低信頼のプログラムが共有する AppData\\LocalLow に書き込めません。フェンス形式のみ。',
   'shellSandbox.failure.tooWide': 'フォルダの範囲が広すぎて準備できません（ドライブ全体やホームフォルダなど）',
   'shellSandbox.failure.stateDirInside': 'フォルダにアプリ自身のデータフォルダが含まれています',
   'shellSandbox.failure.recordUnavailable': '準備済みフォルダの一覧を更新できませんでした',
@@ -1305,7 +1296,7 @@ export const ja: Messages = {
   'shellSandbox.session.preparing': 'このプロジェクトをシェルのサンドボックス用に準備しています: {done} 件完了。',
   'shellSandbox.session.waiting': 'コマンドがプロジェクトの準備完了を待っています。「停止」で待機を終了できます。',
   'shellSandbox.session.dismiss': '閉じる',
-  'shellSandbox.session.persistentHint': 'これはプロジェクトフォルダへの永続的な変更で、設定で元に戻せます。',
+  'shellSandbox.session.persistentHint': 'これはプロジェクトフォルダへの永続的な変更です。/debug sandbox revoke で元に戻せます。',
   'shellSandbox.session.failed': '{root} をシェルのサンドボックス用に準備できませんでした: {cause}。このプロジェクトのシェルコマンドは、サンドボックスがない場合と同じように実行・確認されます。',
   'shellSandbox.ask.title': '{tool} をサンドボックスの外で実行しますか？',
   'shellSandbox.ask.effect': '許可すると、このコマンドはサンドボックスなしで実行され、あなたが書き込める場所ならどこにでも書き込めます。',
@@ -1931,10 +1922,7 @@ export const ja: Messages = {
   'settings.nav.features': 'スキル',
   'settings.nav.plugins': 'プラグインと Mods',
   'settings.nav.network': 'ネットワーク',
-  'settings.nav.debug': 'デバッグ',
   'settings.nav.about': 'このアプリについて',
-  'settings.debug.title': 'デバッグ',
-  'settings.debug.description': '問題を調べるためのスイッチです。普段は既定のままで構いません。',
 
   // ── 設定 — 全般（プロフィール） ───────────────────────────────────────
   'settings.general.title': '全般',
@@ -3383,6 +3371,58 @@ export const ja: Messages = {
     'パネルの右クリック「Inspect」メニューを表示／設定（DevTools を開く）',
   'slash.out.debug.usage.internal':
     '内部ユーザーモードを表示／設定：on = サブエージェントがネストしたエージェントを起動できる、off = 起動できない（デフォルト）。settings.json に保存され、次の起動から反映',
+  'slash.out.debug.usage.sandbox':
+    'シェルサンドボックスのスイッチ、形状、オプション、準備したフォルダーを表示／設定（settings.json に保存され、次のシェル呼び出しから反映）。フォルダーの準備や準備の取り消しも行う',
+  'slash.out.debug.sandbox.title':
+    'シェルサンドボックス',
+  'slash.out.debug.sandbox.switchOn':
+    '**スイッチ:** オン (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.switchOff':
+    '**スイッチ:** オフ (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.shape':
+    '**形状:** {shape}（オプション: {options}）',
+  'slash.out.debug.sandbox.shapeNoOptions':
+    '**形状:** {shape}（オプションなし）',
+  'slash.out.debug.sandbox.backendAvailable':
+    '**バックエンド:** {id}、利用可能',
+  'slash.out.debug.sandbox.backendUnavailable':
+    '**バックエンド:** 利用不可（{reason}）',
+  'slash.out.debug.sandbox.folders':
+    '**この実行で認識しているフォルダー:**',
+  'slash.out.debug.sandbox.foldersNone':
+    'なし',
+  'slash.out.debug.sandbox.done':
+    '{count} 件完了',
+  'slash.out.debug.sandbox.revoked':
+    '取り消し済み',
+  'slash.out.debug.sandbox.hint':
+    '/debug sandbox on|off で切り替え、/debug sandbox revoke <フォルダー> でフォルダーの準備を取り消し、/debug sandbox prepare <フォルダー> で再準備します。/debug sandbox shape {shapes} と /debug sandbox option {options} on|off で制限方法を変更します。',
+  'slash.out.debug.sandbox.unavailable':
+    '/debug sandbox は使用できません: このランタイムにはシェルサンドボックスがありません。',
+  'slash.out.debug.sandbox.switchedOn':
+    'シェルサンドボックスをオンにしました（settings.json に保存）。以降のシェル呼び出しはサンドボックス内で実行されます。セッションのツール一覧は次回の開始時に反映されます。',
+  'slash.out.debug.sandbox.switchedOnNoBackend':
+    'シェルサンドボックスをオンにしました（settings.json に保存）が、バックエンドが利用できません（{reason}）: シェルコマンドはサンドボックスなしと同じように実行されます。',
+  'slash.out.debug.sandbox.switchedOff':
+    'シェルサンドボックスをオフにしました（settings.json に保存）。以降のシェル呼び出しはサンドボックスなしで実行されます。準備済みのフォルダーは取り消すまで準備されたままです。',
+  'slash.out.debug.sandbox.unknownShape':
+    '不明な形状 {shape}。形状は {shapes} です。',
+  'slash.out.debug.sandbox.shapeSet':
+    'シェルサンドボックスの形状を {shape} にしました（settings.json に保存）。開いているプロジェクトは再準備されます。',
+  'slash.out.debug.sandbox.unknownOption':
+    '不明なオプション {option}。オプションは {options} です。',
+  'slash.out.debug.sandbox.optionOn':
+    'シェルサンドボックスのオプション {option} をオンにしました（settings.json に保存）。開いているプロジェクトは再準備されます。',
+  'slash.out.debug.sandbox.optionOff':
+    'シェルサンドボックスのオプション {option} をオフにしました（settings.json に保存）。開いているプロジェクトは再準備されます。',
+  'slash.out.debug.sandbox.notAbsolute':
+    '{folder} は絶対パスではありません。C:\\\\work\\\\project のような完全なパスを指定してください。',
+  'slash.out.debug.sandbox.preparing':
+    '{folder} をシェルサンドボックス用に準備しています。/debug sandbox で進行状況を確認できます。',
+  'slash.out.debug.sandbox.revoking':
+    '{folder} のシェルサンドボックス準備を取り消しています。大きなフォルダーは時間がかかります。/debug sandbox で進行状況を確認できます。',
+  'slash.out.debug.sandbox.failed':
+    '/debug sandbox に失敗しました: {error}',
   'slash.out.plugins.empty':
     'プラグインが見つかりません。~/{dir}/plugins/<name>/ または <cwd>/{dir}/plugins/<name>/ の下に（.claude-plugin/plugin.json とともに）配置し、`/plugins enable <name>` で有効化してください — ユーザースコープのプラグインは ~/{dir}/enabled-plugins.json に、プロジェクトスコープのプラグインは <cwd>/{dir}/enabled-plugins.json に、その選択が記録されます。',
   'slash.out.plugins.header': 'プラグイン：有効 {enabled} 件、無効 {disabled} 件',

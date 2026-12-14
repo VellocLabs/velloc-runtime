@@ -322,6 +322,58 @@ export const BOOTSTRAP_MESSAGES: Partial<Record<MessageKey, string>> = {
     'show/set the panel right-click "Inspect" menu (opens DevTools)',
   'slash.out.debug.usage.internal':
     'show/set internal-user mode: on = sub-agents may spawn nested agents, off = they cannot (default); saved to settings.json, applies to the next spawn',
+  'slash.out.debug.usage.sandbox':
+    'show/set the shell sandbox switch, its shape and options, and the folders it prepared (saved to settings.json, applies to the next shell call); prepare or revoke a folder',
+  'slash.out.debug.sandbox.title':
+    'Shell sandbox',
+  'slash.out.debug.sandbox.switchOn':
+    '**Switch:** on (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.switchOff':
+    '**Switch:** off (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.shape':
+    '**Shape:** {shape} (options: {options})',
+  'slash.out.debug.sandbox.shapeNoOptions':
+    '**Shape:** {shape} (no options)',
+  'slash.out.debug.sandbox.backendAvailable':
+    '**Backend:** {id}, available',
+  'slash.out.debug.sandbox.backendUnavailable':
+    '**Backend:** not available ({reason})',
+  'slash.out.debug.sandbox.folders':
+    '**Folders this run knows:**',
+  'slash.out.debug.sandbox.foldersNone':
+    'none',
+  'slash.out.debug.sandbox.done':
+    '{count} done',
+  'slash.out.debug.sandbox.revoked':
+    'revoked',
+  'slash.out.debug.sandbox.hint':
+    'Use /debug sandbox on|off to switch it; /debug sandbox revoke <folder> takes back a folder\'s preparation and /debug sandbox prepare <folder> prepares it again; /debug sandbox shape {shapes} and /debug sandbox option {options} on|off change how it confines.',
+  'slash.out.debug.sandbox.unavailable':
+    '/debug sandbox is unavailable: this runtime has no shell sandbox.',
+  'slash.out.debug.sandbox.switchedOn':
+    'Shell sandbox switched on (saved to settings.json). Shell calls from now on run inside it; a session\'s tool list follows from its next start.',
+  'slash.out.debug.sandbox.switchedOnNoBackend':
+    'Shell sandbox switched on (saved to settings.json), but the backend is not available ({reason}): shell commands keep running as without the sandbox.',
+  'slash.out.debug.sandbox.switchedOff':
+    'Shell sandbox switched off (saved to settings.json). Shell calls from now on run without it; prepared folders keep their preparation until revoked.',
+  'slash.out.debug.sandbox.unknownShape':
+    'Unknown shape {shape}; the shapes are {shapes}.',
+  'slash.out.debug.sandbox.shapeSet':
+    'Shell sandbox shape set to {shape} (saved to settings.json); open projects are prepared again.',
+  'slash.out.debug.sandbox.unknownOption':
+    'Unknown option {option}; the options are {options}.',
+  'slash.out.debug.sandbox.optionOn':
+    'Shell sandbox option {option} on (saved to settings.json); open projects are prepared again.',
+  'slash.out.debug.sandbox.optionOff':
+    'Shell sandbox option {option} off (saved to settings.json); open projects are prepared again.',
+  'slash.out.debug.sandbox.notAbsolute':
+    '{folder} is not an absolute folder path; give a full path such as C:\\\\work\\\\project.',
+  'slash.out.debug.sandbox.preparing':
+    'Preparing {folder} for the shell sandbox. Run /debug sandbox to follow it.',
+  'slash.out.debug.sandbox.revoking':
+    'Revoking the shell sandbox\'s preparation of {folder}. A large folder takes a while; run /debug sandbox to follow it.',
+  'slash.out.debug.sandbox.failed':
+    '/debug sandbox failed: {error}',
   'slash.out.plugins.empty':
     'No plugins discovered. Place a plugin under ~/{dir}/plugins/<name>/ or <cwd>/{dir}/plugins/<name>/ (with .claude-plugin/plugin.json), then enable it with `/plugins enable <name>` — which records the choice in ~/{dir}/enabled-plugins.json for a user-scope plugin, or <cwd>/{dir}/enabled-plugins.json for a project-scope one.',
   'slash.out.plugins.header': 'Plugins: {enabled} enabled, {disabled} disabled',

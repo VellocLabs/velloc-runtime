@@ -1,7 +1,6 @@
 /**
- * The state and handlers of the Debug override of the sandbox's shape and
- * options (F-44 R39a, R39b, R39e), shared by the desktop Debug page and the
- * phone sheet. `null` for a host that lists no shapes: no override is shown.
+ * The state and handlers of the phone sheet's override of the sandbox's
+ * shape and options (F-44 R39a, R39b, R39e). `null` for a host that lists no shapes: no override is shown.
  */
 import { useState } from 'react'
 

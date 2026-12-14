@@ -63,7 +63,7 @@ const DESKTOP_CAPABILITIES: CapabilityAdvert[] = [
   { cap: 'remote', acts: ['pairList', 'pairStart', 'pairRevoke', 'getAccess', 'setAccess'] },
   // The proxy setting of the host: both actions are full.
   { cap: 'network', acts: ['proxyGet', 'proxySet'] },
-  // The shell sandbox switch on the Debug page: the action is full.
+  // The shell sandbox's actions: no Settings page is built on them.
   { cap: 'shellSandbox', acts: ['setEnabled', 'prepare', 'cancelPrepare', 'revoke'] },
 ]
 
@@ -84,7 +84,6 @@ const NAV_IDS = [
   'features',
   'plugins',
   'network',
-  'debug',
   'about',
 ]
 
@@ -282,10 +281,10 @@ describe('the Network page is desktop-only (never on a remote client page)', () 
 
   // The host's proxy setting is the desktop's own too: a remote client with
   // a full grant would otherwise reroute the machine it is connected to.
-  it('has no Debug page on a connection that cannot set the sandbox switch', () => {
+  it('has no Debug page, even on a connection that may set the sandbox switch', () => {
+    expect(visibleNav(queryFor(DESKTOP_CAPABILITIES)).map(e => e.id)).toEqual(NAV_IDS)
     const without = queryFor(DESKTOP_CAPABILITIES.filter(advert => advert.cap !== 'shellSandbox'))
-    expect(visibleNav(without).map(e => e.id)).toEqual(NAV_IDS.filter(id => id !== 'debug'))
-    expect(visibleNav(queryFor(REMOTE_CAPABILITIES)).map(e => e.id)).not.toContain('debug')
+    expect(visibleNav(without).map(e => e.id)).toEqual(NAV_IDS)
   })
 
   it('drops only the Network page on a remote client', () => {

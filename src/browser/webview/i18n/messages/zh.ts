@@ -1242,16 +1242,9 @@ export const zh: Messages = {
   'permission.awaitingLead': '等待主导会话批准',
   'shellSandbox.settings.title': 'Shell 沙盒',
   'shellSandbox.settings.description': '在“自动接受编辑”模式下，shell 命令不经询问直接在沙盒中运行：命令只能写入项目文件夹和一个私有临时文件夹。沙盒拦下某条命令后，在沙盒外运行它之前会先询问你。你批准的命令，或允许规则放行的命令，在沙盒外运行。拒绝规则和询问规则仍然有效。',
-  'shellSandbox.settings.off': '沙盒已关闭。可在 设置 → {debug} 中开启。',
   'shellSandbox.debug.toggle': 'Shell 沙盒',
-  'shellSandbox.debug.toggleDescription': '默认开启。关闭后，shell 命令的运行和询问方式与没有沙盒时相同。沙盒的作用见 设置 → {general}。',
-  'shellSandbox.settings.limitsWrites': '它限制命令能写入的位置。',
-  'shellSandbox.settings.limitsReads': '它限制命令能读取的内容。',
   'shellSandbox.settings.notReads': '它不限制读取：命令能读取你能读取的任何文件。',
-  'shellSandbox.settings.limitsNetwork': '它限制网络访问。',
   'shellSandbox.settings.notNetwork': '它不限制网络：命令仍可上传文件或推送到远程仓库。',
-  'shellSandbox.settings.gapsIntro': '沙盒中的命令还能写入：',
-  'shellSandbox.settings.shellHidden': '沙盒在某个项目中生效期间，该项目不提供 {tool} 工具，因为它的命令无法放入沙盒。',
   'shellSandbox.settings.persistentNotice': '打开项目时，会为沙盒准备其文件夹。这会对项目文件夹做持久的修改，你可以在这里撤销访问来还原。大型项目可能需要一段时间。',
   'shellSandbox.settings.unavailable': '这台电脑上沙盒不可用：{reason}',
   'shellSandbox.settings.onButUnavailable': '在沙盒可用之前，shell 命令的运行和询问方式与没有沙盒时相同。',
@@ -1269,12 +1262,10 @@ export const zh: Messages = {
   'shellSandbox.gap.unknown': '此平台未加保护的位置（{id}）',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': '如果其他程序更改了此项目文件夹的权限，在重新准备项目之前，沙盒中的命令无法写入该文件夹。',
   'shellSandbox.shape.label': '沙盒形态',
-  'shellSandbox.shape.description': '沙盒中的命令如何被限制在其项目文件夹内。更改后会重新准备已打开的项目。',
   'shellSandbox.shape.fence': '围栏（默认）：项目彼此隔离',
   'shellSandbox.shape.relaxed': '宽松：其他已准备的项目仍可写入',
   'shellSandbox.shape.strict': '严格：部分使用管道的程序会失败',
   'shellSandbox.option.denyLocalLow': '阻止低信任共享文件夹',
-  'shellSandbox.option.denyLocalLowDescription': '沙盒中的命令无法写入低信任程序共用的 AppData\\LocalLow。仅限围栏形态。',
   'shellSandbox.failure.tooWide': '文件夹范围太大，无法准备，例如整个磁盘或你的主文件夹',
   'shellSandbox.failure.stateDirInside': '该文件夹包含应用自身的数据文件夹',
   'shellSandbox.failure.recordUnavailable': '无法更新已准备文件夹的列表',
@@ -1300,7 +1291,7 @@ export const zh: Messages = {
   'shellSandbox.session.preparing': '正在为 shell 沙盒准备此项目：已完成 {done} 项。',
   'shellSandbox.session.waiting': '有一条命令正在等待项目准备完成；“停止”可结束等待。',
   'shellSandbox.session.dismiss': '关闭',
-  'shellSandbox.session.persistentHint': '这会对项目文件夹做持久的修改，你可以在设置中撤销。',
+  'shellSandbox.session.persistentHint': '这会对项目文件夹做持久的修改，可用 /debug sandbox revoke 撤销。',
   'shellSandbox.session.failed': '无法为 shell 沙盒准备 {root}：{cause}。此项目中 shell 命令的运行和询问方式与没有沙盒时相同。',
   'shellSandbox.ask.title': '在沙盒外运行 {tool}？',
   'shellSandbox.ask.effect': '如果允许，此命令将在沙盒外运行，可以写入你能写入的任何位置。',
@@ -1920,10 +1911,7 @@ export const zh: Messages = {
   'settings.nav.features': '技能',
   'settings.nav.plugins': '插件与模组',
   'settings.nav.network': '网络',
-  'settings.nav.debug': '调试',
   'settings.nav.about': '关于',
-  'settings.debug.title': '调试',
-  'settings.debug.description': '用于排查问题的开关。日常使用保持默认即可。',
 
   // ── 设置 — 通用（个人资料） ───────────────────────────────────────────
   'settings.general.title': '通用',
@@ -3327,6 +3315,58 @@ export const zh: Messages = {
     '查看/设置面板右键的“Inspect”菜单（打开 DevTools）',
   'slash.out.debug.usage.internal':
     '查看/设置内部用户模式：on = 子智能体可以生成嵌套智能体，off = 不能（默认）；保存到 settings.json，在下一次生成时生效',
+  'slash.out.debug.usage.sandbox':
+    '查看/设置 shell 沙盒开关、形态、选项及已准备的文件夹（保存到 settings.json，下一次 shell 调用生效）；准备某个文件夹或撤销其准备',
+  'slash.out.debug.sandbox.title':
+    'Shell 沙盒',
+  'slash.out.debug.sandbox.switchOn':
+    '**开关：** 开（shellSandbox.enabled）',
+  'slash.out.debug.sandbox.switchOff':
+    '**开关：** 关（shellSandbox.enabled）',
+  'slash.out.debug.sandbox.shape':
+    '**形态：** {shape}（选项：{options}）',
+  'slash.out.debug.sandbox.shapeNoOptions':
+    '**形态：** {shape}（无选项）',
+  'slash.out.debug.sandbox.backendAvailable':
+    '**后端：** {id}，可用',
+  'slash.out.debug.sandbox.backendUnavailable':
+    '**后端：** 不可用（{reason}）',
+  'slash.out.debug.sandbox.folders':
+    '**本次运行已知的文件夹：**',
+  'slash.out.debug.sandbox.foldersNone':
+    '无',
+  'slash.out.debug.sandbox.done':
+    '已完成 {count} 项',
+  'slash.out.debug.sandbox.revoked':
+    '已撤销',
+  'slash.out.debug.sandbox.hint':
+    '用 /debug sandbox on|off 开关沙盒；/debug sandbox revoke <文件夹> 撤销某个文件夹的准备，/debug sandbox prepare <文件夹> 重新准备；/debug sandbox shape {shapes} 和 /debug sandbox option {options} on|off 改变限制方式。',
+  'slash.out.debug.sandbox.unavailable':
+    '/debug sandbox 不可用：此运行时没有 shell 沙盒。',
+  'slash.out.debug.sandbox.switchedOn':
+    'Shell 沙盒已开启（已保存到 settings.json）。之后的 shell 调用在沙盒内运行；会话的工具列表在下次启动时随之变化。',
+  'slash.out.debug.sandbox.switchedOnNoBackend':
+    'Shell 沙盒已开启（已保存到 settings.json），但后端不可用（{reason}）：shell 命令仍按没有沙盒时的方式运行。',
+  'slash.out.debug.sandbox.switchedOff':
+    'Shell 沙盒已关闭（已保存到 settings.json）。之后的 shell 调用不再使用沙盒；已准备的文件夹在撤销前保持准备状态。',
+  'slash.out.debug.sandbox.unknownShape':
+    '未知形态 {shape}；可用形态为 {shapes}。',
+  'slash.out.debug.sandbox.shapeSet':
+    'Shell 沙盒形态已设为 {shape}（已保存到 settings.json）；已打开的项目会重新准备。',
+  'slash.out.debug.sandbox.unknownOption':
+    '未知选项 {option}；可用选项为 {options}。',
+  'slash.out.debug.sandbox.optionOn':
+    'Shell 沙盒选项 {option} 已开启（已保存到 settings.json）；已打开的项目会重新准备。',
+  'slash.out.debug.sandbox.optionOff':
+    'Shell 沙盒选项 {option} 已关闭（已保存到 settings.json）；已打开的项目会重新准备。',
+  'slash.out.debug.sandbox.notAbsolute':
+    '{folder} 不是绝对路径；请给出完整路径，例如 C:\\\\work\\\\project。',
+  'slash.out.debug.sandbox.preparing':
+    '正在为 shell 沙盒准备 {folder}。运行 /debug sandbox 查看进度。',
+  'slash.out.debug.sandbox.revoking':
+    '正在撤销 shell 沙盒对 {folder} 的准备。大文件夹需要一些时间；运行 /debug sandbox 查看进度。',
+  'slash.out.debug.sandbox.failed':
+    '/debug sandbox 失败：{error}',
   'slash.out.plugins.empty':
     '未发现任何插件。请将插件放到 ~/{dir}/plugins/<name>/ 或 <cwd>/{dir}/plugins/<name>/ 下（需包含 .claude-plugin/plugin.json），然后用 `/plugins enable <name>` 启用它 — 用户范围的插件会记录在 ~/{dir}/enabled-plugins.json 中，项目范围的插件则记录在 <cwd>/{dir}/enabled-plugins.json 中。',
   'slash.out.plugins.header': '插件：已启用 {enabled} 个，已禁用 {disabled} 个',

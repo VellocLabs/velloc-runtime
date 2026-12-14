@@ -1255,16 +1255,9 @@ export const fr: Messages = {
   'permission.awaitingLead': 'En attente de validation dans la session principale',
   'shellSandbox.settings.title': 'Environnement isolé du shell',
   'shellSandbox.settings.description': 'En mode Accepter les modifications, les commandes shell s’exécutent sans demander, dans un environnement isolé : une commande ne peut écrire que dans le dossier du projet et dans un dossier temporaire privé. Lorsque l’environnement isolé arrête une commande, on vous demande avant de l’exécuter en dehors. Les commandes que vous approuvez, ou qu’une règle d’autorisation admet, s’exécutent hors de l’environnement isolé. Les règles de refus et de demande s’appliquent toujours.',
-  'shellSandbox.settings.off': 'L’environnement isolé est désactivé. Vous pouvez l’activer dans Paramètres → {debug}.',
   'shellSandbox.debug.toggle': 'Environnement isolé du shell',
-  'shellSandbox.debug.toggleDescription': 'Activé par défaut. Désactivez-le pour que les commandes shell s’exécutent et fassent l’objet de demandes comme sans l’environnement isolé. Ce que fait l’environnement isolé est décrit dans Paramètres → {general}.',
-  'shellSandbox.settings.limitsWrites': 'Il limite les emplacements où une commande peut écrire.',
-  'shellSandbox.settings.limitsReads': 'Il limite ce qu’une commande peut lire.',
   'shellSandbox.settings.notReads': 'Il ne limite pas la lecture : une commande peut lire tout fichier que vous pouvez lire.',
-  'shellSandbox.settings.limitsNetwork': 'Il limite l’accès au réseau.',
   'shellSandbox.settings.notNetwork': 'Il ne limite pas le réseau : une commande peut toujours téléverser des fichiers ou pousser vers un dépôt distant.',
-  'shellSandbox.settings.gapsIntro': 'Une commande isolée peut aussi écrire dans :',
-  'shellSandbox.settings.shellHidden': 'Tant que l’environnement isolé est utilisé pour un projet, l’outil {tool} n’y est pas proposé, car ses commandes ne peuvent pas être isolées.',
   'shellSandbox.settings.persistentNotice': 'À l’ouverture d’un projet, son dossier est préparé pour l’environnement isolé. Cela modifie durablement le dossier du projet ; vous pouvez l’annuler ici en révoquant l’accès. Un grand projet peut prendre un moment.',
   'shellSandbox.settings.unavailable': 'L’environnement isolé n’est pas disponible sur cet ordinateur : {reason}',
   'shellSandbox.settings.onButUnavailable': 'Tant qu’il n’est pas disponible, les commandes shell s’exécutent et font l’objet de demandes comme sans l’environnement isolé.',
@@ -1282,12 +1275,10 @@ export const fr: Messages = {
   'shellSandbox.gap.unknown': 'un emplacement que cette plateforme laisse ouvert ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'Si un autre programme modifie les autorisations de ce dossier de projet, les commandes du bac à sable ne peuvent plus y écrire tant que le projet n’a pas été préparé de nouveau.',
   'shellSandbox.shape.label': 'Forme du bac à sable',
-  'shellSandbox.shape.description': 'La façon dont une commande du bac à sable est limitée à son dossier de projet. La modifier prépare de nouveau les projets ouverts.',
   'shellSandbox.shape.fence': 'Clôture (par défaut) : projets séparés les uns des autres',
   'shellSandbox.shape.relaxed': 'Souple : les autres projets préparés restent modifiables',
   'shellSandbox.shape.strict': 'Stricte : certains programmes à tubes échouent',
   'shellSandbox.option.denyLocalLow': 'Bloquer le dossier partagé à faible confiance',
-  'shellSandbox.option.denyLocalLowDescription': 'Les commandes du bac à sable ne peuvent pas écrire dans AppData\\LocalLow, que partagent les programmes à faible confiance. Forme Clôture uniquement.',
   'shellSandbox.failure.tooWide': 'le dossier est trop large pour être préparé, comme un lecteur entier ou votre dossier personnel',
   'shellSandbox.failure.stateDirInside': 'le dossier contient le dossier de données de l’application',
   'shellSandbox.failure.recordUnavailable': 'la liste des dossiers préparés n’a pas pu être mise à jour',
@@ -1313,7 +1304,7 @@ export const fr: Messages = {
   'shellSandbox.session.preparing': 'Préparation de ce projet pour l’environnement isolé du shell : {done} éléments traités.',
   'shellSandbox.session.waiting': 'Une commande attend que le projet soit prêt ; Arrêter met fin à l’attente.',
   'shellSandbox.session.dismiss': 'Fermer',
-  'shellSandbox.session.persistentHint': 'Cela modifie durablement le dossier du projet ; vous pouvez l’annuler dans les paramètres.',
+  'shellSandbox.session.persistentHint': 'Cela modifie durablement le dossier du projet ; /debug sandbox revoke l’annule.',
   'shellSandbox.session.failed': 'Impossible de préparer {root} pour l’environnement isolé du shell : {cause}. Les commandes shell de ce projet s’exécutent et font l’objet de demandes comme sans l’environnement isolé.',
   'shellSandbox.ask.title': 'Exécuter {tool} hors de l’environnement isolé ?',
   'shellSandbox.ask.effect': 'Si vous l’autorisez, cette commande s’exécute sans environnement isolé et peut écrire partout où vous le pouvez.',
@@ -1947,10 +1938,7 @@ export const fr: Messages = {
   'settings.nav.features': 'Compétences',
   'settings.nav.plugins': 'Extensions et mods',
   'settings.nav.network': 'Réseau',
-  'settings.nav.debug': 'Débogage',
   'settings.nav.about': 'À propos',
-  'settings.debug.title': 'Débogage',
-  'settings.debug.description': 'Des réglages pour diagnostiquer un problème. Leurs valeurs par défaut conviennent à l’usage courant.',
 
   // ── Paramètres — Général (profil) ──────────────────────────────────────
   'settings.general.title': 'Général',
@@ -3460,6 +3448,58 @@ export const fr: Messages = {
     'afficher/définir le menu « Inspect » du clic droit sur le panneau (ouvre les DevTools)',
   'slash.out.debug.usage.internal':
     'afficher/définir le mode utilisateur interne : on = les sous-agents peuvent lancer des agents imbriqués, off = ils ne le peuvent pas (par défaut) ; enregistré dans settings.json, prend effet au prochain lancement',
+  'slash.out.debug.usage.sandbox':
+    'afficher/définir l’interrupteur du bac à sable du shell, sa forme, ses options et les dossiers qu’il a préparés (enregistré dans settings.json, prend effet au prochain appel shell) ; préparer un dossier ou révoquer sa préparation',
+  'slash.out.debug.sandbox.title':
+    'Bac à sable du shell',
+  'slash.out.debug.sandbox.switchOn':
+    '**Interrupteur :** activé (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.switchOff':
+    '**Interrupteur :** désactivé (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.shape':
+    '**Forme :** {shape} (options : {options})',
+  'slash.out.debug.sandbox.shapeNoOptions':
+    '**Forme :** {shape} (aucune option)',
+  'slash.out.debug.sandbox.backendAvailable':
+    '**Backend :** {id}, disponible',
+  'slash.out.debug.sandbox.backendUnavailable':
+    '**Backend :** indisponible ({reason})',
+  'slash.out.debug.sandbox.folders':
+    '**Dossiers connus de cette exécution :**',
+  'slash.out.debug.sandbox.foldersNone':
+    'aucun',
+  'slash.out.debug.sandbox.done':
+    '{count} faits',
+  'slash.out.debug.sandbox.revoked':
+    'révoqué',
+  'slash.out.debug.sandbox.hint':
+    'Utilisez /debug sandbox on|off pour le basculer ; /debug sandbox revoke <dossier> révoque la préparation d’un dossier et /debug sandbox prepare <dossier> le prépare à nouveau ; /debug sandbox shape {shapes} et /debug sandbox option {options} on|off changent sa façon de limiter.',
+  'slash.out.debug.sandbox.unavailable':
+    '/debug sandbox est indisponible : ce runtime n’a pas de bac à sable du shell.',
+  'slash.out.debug.sandbox.switchedOn':
+    'Bac à sable du shell activé (enregistré dans settings.json). Les appels shell s’exécutent désormais à l’intérieur ; la liste d’outils d’une session suit à son prochain démarrage.',
+  'slash.out.debug.sandbox.switchedOnNoBackend':
+    'Bac à sable du shell activé (enregistré dans settings.json), mais le backend est indisponible ({reason}) : les commandes shell s’exécutent toujours comme sans bac à sable.',
+  'slash.out.debug.sandbox.switchedOff':
+    'Bac à sable du shell désactivé (enregistré dans settings.json). Les appels shell s’exécutent désormais sans lui ; les dossiers préparés le restent jusqu’à leur révocation.',
+  'slash.out.debug.sandbox.unknownShape':
+    'Forme inconnue {shape} ; les formes sont {shapes}.',
+  'slash.out.debug.sandbox.shapeSet':
+    'Forme du bac à sable du shell définie sur {shape} (enregistré dans settings.json) ; les projets ouverts sont préparés à nouveau.',
+  'slash.out.debug.sandbox.unknownOption':
+    'Option inconnue {option} ; les options sont {options}.',
+  'slash.out.debug.sandbox.optionOn':
+    'Option {option} du bac à sable du shell activée (enregistré dans settings.json) ; les projets ouverts sont préparés à nouveau.',
+  'slash.out.debug.sandbox.optionOff':
+    'Option {option} du bac à sable du shell désactivée (enregistré dans settings.json) ; les projets ouverts sont préparés à nouveau.',
+  'slash.out.debug.sandbox.notAbsolute':
+    '{folder} n’est pas un chemin de dossier absolu ; indiquez un chemin complet comme C:\\\\work\\\\project.',
+  'slash.out.debug.sandbox.preparing':
+    'Préparation de {folder} pour le bac à sable du shell. Lancez /debug sandbox pour suivre.',
+  'slash.out.debug.sandbox.revoking':
+    'Révocation de la préparation de {folder} pour le bac à sable du shell. Un grand dossier prend du temps ; lancez /debug sandbox pour suivre.',
+  'slash.out.debug.sandbox.failed':
+    '/debug sandbox a échoué : {error}',
   'slash.out.plugins.empty':
     'Aucune extension détectée. Placez une extension dans ~/{dir}/plugins/<name>/ ou <cwd>/{dir}/plugins/<name>/ (avec .claude-plugin/plugin.json), puis activez-la avec `/plugins enable <name>` — ce qui enregistre le choix dans ~/{dir}/enabled-plugins.json pour une extension à portée utilisateur, ou <cwd>/{dir}/enabled-plugins.json pour une extension à portée projet.',
   'slash.out.plugins.header': 'Extensions : {enabled} activées, {disabled} désactivées',

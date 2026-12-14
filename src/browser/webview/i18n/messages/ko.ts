@@ -1244,16 +1244,9 @@ export const ko: Messages = {
   'permission.awaitingLead': '리드 세션에서 승인 대기 중',
   'shellSandbox.settings.title': '셸 격리 환경',
   'shellSandbox.settings.description': '"편집 자동 수락" 모드에서는 셸 명령이 묻지 않고 격리 환경 안에서 실행됩니다. 명령은 프로젝트 폴더와 전용 임시 폴더에만 쓸 수 있습니다. 격리 환경이 명령을 막으면, 격리 환경 밖에서 실행하기 전에 묻습니다. 직접 승인한 명령이나 허용 규칙이 통과시킨 명령은 격리 환경 밖에서 실행됩니다. 거부 규칙과 확인 규칙은 계속 적용됩니다.',
-  'shellSandbox.settings.off': '격리 환경이 꺼져 있습니다. 설정 → {debug}에서 켤 수 있습니다.',
   'shellSandbox.debug.toggle': '셸 격리 환경',
-  'shellSandbox.debug.toggleDescription': '기본적으로 켜져 있습니다. 끄면 셸 명령이 격리 환경이 없을 때와 같이 실행되고 확인을 요청합니다. 격리 환경이 하는 일은 설정 → {general}에 설명되어 있습니다.',
-  'shellSandbox.settings.limitsWrites': '명령이 쓸 수 있는 위치를 제한합니다.',
-  'shellSandbox.settings.limitsReads': '명령이 읽을 수 있는 내용을 제한합니다.',
   'shellSandbox.settings.notReads': '읽기는 제한하지 않습니다. 명령은 사용자가 읽을 수 있는 모든 파일을 읽을 수 있습니다.',
-  'shellSandbox.settings.limitsNetwork': '네트워크 접근을 제한합니다.',
   'shellSandbox.settings.notNetwork': '네트워크는 제한하지 않습니다. 명령은 여전히 파일을 업로드하거나 원격 저장소로 푸시할 수 있습니다.',
-  'shellSandbox.settings.gapsIntro': '격리 환경의 명령은 다음 위치에도 쓸 수 있습니다:',
-  'shellSandbox.settings.shellHidden': '프로젝트에서 격리 환경을 사용하는 동안 그 프로젝트에서는 {tool} 도구를 제공하지 않습니다. 그 명령은 격리 환경에서 실행할 수 없기 때문입니다.',
   'shellSandbox.settings.persistentNotice': '프로젝트를 열면 그 폴더를 격리 환경용으로 준비합니다. 이는 프로젝트 폴더에 대한 영구적인 변경이며, 여기에서 접근을 취소해 되돌릴 수 있습니다. 큰 프로젝트는 시간이 걸릴 수 있습니다.',
   'shellSandbox.settings.unavailable': '이 컴퓨터에서는 격리 환경을 사용할 수 없습니다: {reason}',
   'shellSandbox.settings.onButUnavailable': '사용할 수 있게 될 때까지 셸 명령은 격리 환경이 없을 때와 같이 실행되고 확인을 요청합니다.',
@@ -1271,12 +1264,10 @@ export const ko: Messages = {
   'shellSandbox.gap.unknown': '이 플랫폼이 보호하지 않는 위치({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': '다른 프로그램이 이 프로젝트 폴더의 권한을 바꾸면, 프로젝트를 다시 준비할 때까지 샌드박스 안의 명령은 이 폴더에 쓸 수 없습니다.',
   'shellSandbox.shape.label': '샌드박스 형태',
-  'shellSandbox.shape.description': '샌드박스 안의 명령을 프로젝트 폴더로 제한하는 방식입니다. 바꾸면 열려 있는 프로젝트를 다시 준비합니다.',
   'shellSandbox.shape.fence': '펜스(기본값): 프로젝트끼리 분리',
   'shellSandbox.shape.relaxed': '완화: 준비된 다른 프로젝트에도 쓸 수 있음',
   'shellSandbox.shape.strict': '엄격: 파이프를 쓰는 일부 프로그램이 실패',
   'shellSandbox.option.denyLocalLow': '낮은 신뢰 공유 폴더 차단',
-  'shellSandbox.option.denyLocalLowDescription': '샌드박스 안의 명령은 낮은 신뢰 프로그램이 함께 쓰는 AppData\\LocalLow에 쓸 수 없습니다. 펜스 형태에서만.',
   'shellSandbox.failure.tooWide': '폴더 범위가 너무 넓어 준비할 수 없습니다(예: 드라이브 전체나 홈 폴더)',
   'shellSandbox.failure.stateDirInside': '폴더에 앱 자체의 데이터 폴더가 들어 있습니다',
   'shellSandbox.failure.recordUnavailable': '준비된 폴더 목록을 업데이트할 수 없습니다',
@@ -1302,7 +1293,7 @@ export const ko: Messages = {
   'shellSandbox.session.preparing': '이 프로젝트를 셸 격리 환경용으로 준비하는 중입니다: {done}개 완료.',
   'shellSandbox.session.waiting': '명령이 프로젝트 준비가 끝나기를 기다리고 있습니다. "중지"로 대기를 끝낼 수 있습니다.',
   'shellSandbox.session.dismiss': '닫기',
-  'shellSandbox.session.persistentHint': '이는 프로젝트 폴더에 대한 영구적인 변경이며, 설정에서 되돌릴 수 있습니다.',
+  'shellSandbox.session.persistentHint': '이는 프로젝트 폴더에 대한 영구적인 변경이며, /debug sandbox revoke로 되돌릴 수 있습니다.',
   'shellSandbox.session.failed': '{root}을(를) 셸 격리 환경용으로 준비할 수 없습니다: {cause}. 이 프로젝트의 셸 명령은 격리 환경이 없을 때와 같이 실행되고 확인을 요청합니다.',
   'shellSandbox.ask.title': '{tool}을(를) 격리 환경 밖에서 실행할까요?',
   'shellSandbox.ask.effect': '허용하면 이 명령은 격리 환경 없이 실행되며, 사용자가 쓸 수 있는 모든 위치에 쓸 수 있습니다.',
@@ -1927,10 +1918,7 @@ export const ko: Messages = {
   'settings.nav.features': '스킬',
   'settings.nav.plugins': '플러그인 및 Mods',
   'settings.nav.network': '네트워크',
-  'settings.nav.debug': '디버그',
   'settings.nav.about': '정보',
-  'settings.debug.title': '디버그',
-  'settings.debug.description': '문제를 진단하기 위한 스위치입니다. 평소에는 기본값 그대로 두면 됩니다.',
 
   // ── 설정 — 일반(프로필) ───────────────────────────────────────────────
   'settings.general.title': '일반',
@@ -3373,6 +3361,58 @@ export const ko: Messages = {
     '패널 우클릭 "Inspect" 메뉴 표시/설정(DevTools 열기)',
   'slash.out.debug.usage.internal':
     '내부 사용자 모드 표시/설정: on = 하위 에이전트가 중첩 에이전트를 생성할 수 있음, off = 생성할 수 없음(기본값), settings.json에 저장되며 다음 생성부터 적용',
+  'slash.out.debug.usage.sandbox':
+    '셸 샌드박스 스위치, 형태, 옵션, 준비한 폴더 표시/설정(settings.json에 저장되며 다음 셸 호출부터 적용), 폴더 준비 또는 준비 취소',
+  'slash.out.debug.sandbox.title':
+    '셸 샌드박스',
+  'slash.out.debug.sandbox.switchOn':
+    '**스위치:** 켜짐 (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.switchOff':
+    '**스위치:** 꺼짐 (shellSandbox.enabled)',
+  'slash.out.debug.sandbox.shape':
+    '**형태:** {shape} (옵션: {options})',
+  'slash.out.debug.sandbox.shapeNoOptions':
+    '**형태:** {shape} (옵션 없음)',
+  'slash.out.debug.sandbox.backendAvailable':
+    '**백엔드:** {id}, 사용 가능',
+  'slash.out.debug.sandbox.backendUnavailable':
+    '**백엔드:** 사용 불가 ({reason})',
+  'slash.out.debug.sandbox.folders':
+    '**이번 실행에서 알고 있는 폴더:**',
+  'slash.out.debug.sandbox.foldersNone':
+    '없음',
+  'slash.out.debug.sandbox.done':
+    '{count}개 완료',
+  'slash.out.debug.sandbox.revoked':
+    '취소됨',
+  'slash.out.debug.sandbox.hint':
+    '/debug sandbox on|off로 전환하고, /debug sandbox revoke <폴더>로 폴더 준비를 취소하며, /debug sandbox prepare <폴더>로 다시 준비합니다. /debug sandbox shape {shapes}와 /debug sandbox option {options} on|off로 제한 방식을 바꿉니다.',
+  'slash.out.debug.sandbox.unavailable':
+    '/debug sandbox를 사용할 수 없습니다: 이 런타임에는 셸 샌드박스가 없습니다.',
+  'slash.out.debug.sandbox.switchedOn':
+    '셸 샌드박스를 켰습니다(settings.json에 저장). 이후 셸 호출은 샌드박스 안에서 실행되며, 세션의 도구 목록은 다음 시작 시 반영됩니다.',
+  'slash.out.debug.sandbox.switchedOnNoBackend':
+    '셸 샌드박스를 켰지만(settings.json에 저장) 백엔드를 사용할 수 없습니다({reason}). 셸 명령은 샌드박스가 없을 때처럼 실행됩니다.',
+  'slash.out.debug.sandbox.switchedOff':
+    '셸 샌드박스를 껐습니다(settings.json에 저장). 이후 셸 호출은 샌드박스 없이 실행되며, 준비된 폴더는 취소할 때까지 준비 상태로 남습니다.',
+  'slash.out.debug.sandbox.unknownShape':
+    '알 수 없는 형태 {shape}. 형태는 {shapes}입니다.',
+  'slash.out.debug.sandbox.shapeSet':
+    '셸 샌드박스 형태를 {shape}(으)로 설정했습니다(settings.json에 저장). 열린 프로젝트를 다시 준비합니다.',
+  'slash.out.debug.sandbox.unknownOption':
+    '알 수 없는 옵션 {option}. 옵션은 {options}입니다.',
+  'slash.out.debug.sandbox.optionOn':
+    '셸 샌드박스 옵션 {option}을(를) 켰습니다(settings.json에 저장). 열린 프로젝트를 다시 준비합니다.',
+  'slash.out.debug.sandbox.optionOff':
+    '셸 샌드박스 옵션 {option}을(를) 껐습니다(settings.json에 저장). 열린 프로젝트를 다시 준비합니다.',
+  'slash.out.debug.sandbox.notAbsolute':
+    '{folder}은(는) 절대 경로가 아닙니다. C:\\\\work\\\\project처럼 전체 경로를 입력하세요.',
+  'slash.out.debug.sandbox.preparing':
+    '셸 샌드박스용으로 {folder}을(를) 준비하는 중입니다. /debug sandbox로 진행 상황을 확인하세요.',
+  'slash.out.debug.sandbox.revoking':
+    '{folder}의 셸 샌드박스 준비를 취소하는 중입니다. 큰 폴더는 시간이 걸립니다. /debug sandbox로 진행 상황을 확인하세요.',
+  'slash.out.debug.sandbox.failed':
+    '/debug sandbox 실패: {error}',
   'slash.out.plugins.empty':
     '발견된 플러그인이 없습니다. ~/{dir}/plugins/<name>/ 또는 <cwd>/{dir}/plugins/<name>/ 아래에 플러그인을 배치하고(.claude-plugin/plugin.json 포함) `/plugins enable <name>`으로 사용 설정하세요 — 이 선택은 사용자 범위 플러그인이면 ~/{dir}/enabled-plugins.json에, 프로젝트 범위 플러그인이면 <cwd>/{dir}/enabled-plugins.json에 기록됩니다.',
   'slash.out.plugins.header': '플러그인: 사용 {enabled}개, 사용 안 함 {disabled}개',
