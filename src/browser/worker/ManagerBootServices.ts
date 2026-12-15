@@ -59,6 +59,7 @@ import type { RoutineCoordinator } from './RoutineCoordinator'
 import { installRuntimeRenderCache } from '../../renderCache/runtimeRenderCache'
 import { readIdlePurgeEnabled } from '../../renderCache/idlePurgeFlag'
 import { installRuntimeShellSandbox } from '../../shellSandbox/runtimeShellSandbox'
+import { configureGuardEnvironment } from '../../shellGuard/guardEnvironmentHolder'
 import { TerminalService, type CliConversationStore } from '../../terminal/TerminalService'
 import { readProjectEnvironment } from '../../settings/projectEnvironment'
 import { settleWithoutSettings, startModelMasking } from '../../models/masking/maskingBoot'
@@ -364,6 +365,9 @@ export class ManagerBootServices {
 
   /** Once a home, a port and a manifest are known; later calls reload the service (F-44). */
   private installShellSandbox(): void {
+    // The write guard (F-45) resolves its default folders from the host's
+    // published environment, read when a call is planned.
+    configureGuardEnvironment(() => this.host.getHostEnvironment?.()?.env)
     const manifest = this.host.getHostManifest?.() ?? null
     if (!this.host.getHomeDir() || !this.host.getDirectBridgeTransport() || !manifest) return
     installRuntimeShellSandbox({

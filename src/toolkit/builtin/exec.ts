@@ -21,7 +21,7 @@ import {
   type ToolPermissionVerdict,
   type ToolUseConfirmMetadata,
   ruleCause,
-  sandboxAutoRun,
+  shellAutoRun,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
 import { REPOSITORY_CONFIG_REASON } from '../../permissions/shellDefaultVerdict'
@@ -557,8 +557,8 @@ async function nestedShellVerdict(
             own.behavior === 'allow' && own.acceptEditsWrite === true,
           )
   }
-  // The sandbox stands in for the same asks as on a direct call (F-44).
-  return sandboxAutoRun(tool, context, await checkShellPaths(tool.name, verdict, context))
+  // The sandbox or the write guard stands in for the same asks as on a direct call (F-44, F-45).
+  return shellAutoRun(tool, context, await checkShellPaths(tool.name, verdict, context))
 }
 
 // Security: the allowlist. Excluded on purpose: shells / interpreters, generic file

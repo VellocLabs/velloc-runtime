@@ -44,6 +44,8 @@ import { readProjectEnvironment, sessionEnvInput } from '../../../settings/proje
 import { hostServesPrimitive } from '../../../models/drivers/hostPrimitives'
 import type { BridgeConfinementPolicy } from '../../../browser/bridge/protocol/confinement'
 import { currentSandboxView, withoutUnconfinedArgs } from '../../../shellSandbox/shellCallConfinement'
+import { withGuard } from '../../../shellGuard/guardCallPlan'
+import { planHostShellGuard } from '../../../shellGuard/shellGuardCall'
 import {
   hostRefusedStart,
   planHostShellCall,
@@ -485,6 +487,16 @@ function buildHostTool(
       if (shellPlan?.kind === 'refused') {
         return { data: setupFailedResult(shellPlan.text, shellPlan.facts) }
       }
+      // The write guard (F-45) holds a call acceptEdits ran without an ask,
+      // unless the sandbox confines it; a call it cannot hold runs unguarded.
+      const guardPlan = isShellTool
+        ? await planHostShellGuard(context, {
+            admission: invocation?.shellAdmission,
+            sandboxInEffect: shellPlan?.kind === 'confined',
+            viaSpawn,
+          })
+        : null
+      const shellGuard = guardPlan?.kind === 'guarded' ? guardPlan.guard : undefined
 
       let progressCounter = 0
       // Shell write capture (F-6): snapshot the files the command line names
@@ -511,6 +523,7 @@ function buildHostTool(
       const beforeMutation = (definition.name === EDIT_TOOL_ID || definition.name === WRITE_TOOL_ID) && typeof mutationPath === 'string'
         ? await captureWorkspaceMutation(context, [mutationPath]) : undefined
       const startOnHost = async (shellPolicy: BridgeConfinementPolicy | undefined): Promise<unknown> => {
+        const guard = !shellPolicy || shellPolicy.level === 'none' ? shellGuard : undefined
         if (viaSpawn && shellSpawner) {
           const args = callArgs as Record<string, unknown>
           const taskId = mintTaskHandle('local_bash')
@@ -527,6 +540,7 @@ function buildHostTool(
             logPath: outputFilePath,
             ...(projectEnv ? { env: projectEnv } : {}),
             ...(shellPolicy ? { confinement: shellPolicy } : {}),
+            ...(guard ? { guard } : {}),
           })
           workerShell = { taskId, outputFilePath }
           return { shell_id: shellId, status: 'running' }
@@ -534,7 +548,7 @@ function buildHostTool(
         return await browser.callTool({
           name: definition.name,
           args: isShellTool
-            ? withConfinement(withSessionEnv(callArgs as Record<string, unknown>, projectEnv), shellPolicy)
+            ? withGuard(withConfinement(withSessionEnv(callArgs as Record<string, unknown>, projectEnv), shellPolicy), guard)
             : callArgs,
           executionContext: buildHostToolExecutionContext(context),
           onProgress: onProgress

@@ -46,6 +46,7 @@ import type {
 } from './browserBridgeProtocol'
 import { createBridgeRoute } from './browserBridgeProtocol'
 import { SPAWN_CONFINEMENT_PRIMITIVE, type BridgeConfinementPolicy } from './protocol/confinement'
+import { SPAWN_GUARD_PRIMITIVE, type BridgeShellGuardInput } from './protocol/shellGuard'
 
 /** The primitive is not served by this host (manifest, or NOT_IMPLEMENTED). */
 export class NativePrimitiveUnsupportedError extends Error {
@@ -590,15 +591,20 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
         /** Security: sent only to a host that lists the primitive; any other
          *  would start the child unconfined (F-44). */
         confinement?: BridgeConfinementPolicy
+        /** Sent only to a host that lists the primitive (F-45 G4); to any
+         *  other it is dropped and the child runs unguarded (the guard
+         *  fails open). */
+        guard?: BridgeShellGuardInput
       },
     ): Promise<{ persistentId: string }> {
       requireListed('shell.spawn.persist')
       if ('file' in spec) requireListed('shell.spawn.argv')
       if (spec.confinement) requireListed(SPAWN_CONFINEMENT_PRIMITIVE)
       envSecretsGate(spec.env)
-      const { logPath, ...rest } = spec
+      const { logPath, guard, ...rest } = spec
       const result = await send('shell.spawn.persist', 'shell', 'spawn', {
         ...rest,
+        ...(guard && listed(SPAWN_GUARD_PRIMITIVE) ? { guard } : {}),
         persist: { logPath },
       } as BrowserBridgeRequestPayload<'shell', 'spawn'>)
       if (!result.persistentId) {

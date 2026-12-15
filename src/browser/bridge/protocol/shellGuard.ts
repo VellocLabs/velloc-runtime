@@ -43,3 +43,20 @@ export type ShellGuardBridgeActionMap = {
     result: { ok: true; values: ShellGuardValues }
   }
 }
+
+/**
+ * The `guard` input of `exec.bash`, `exec.powerShell` and `shell.spawn`
+ * (F-45 G1): the folders every process of the call may write. Sent only to a
+ * host that lists the matching primitive; an older host would ignore it and
+ * run the command unguarded.
+ */
+export type BridgeShellGuardInput = {
+  /** Non-empty, at most 256 bytes. */
+  session_id: string
+  /** 1..256 absolute folders, at most 32 KiB in all. */
+  allow: string[]
+}
+
+/** The primitives a host lists when it honours `guard` on a shell call (G4). */
+export const EXEC_GUARD_PRIMITIVE = 'exec.guard'
+export const SPAWN_GUARD_PRIMITIVE = 'shell.spawn.guard'

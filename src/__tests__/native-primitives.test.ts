@@ -293,6 +293,20 @@ describe('shell', () => {
     expect(listed.requests[0]!.payload).toEqual({ file: 'node', persist: { logPath: '/logs/a.log' }, confinement })
   })
 
+  it('a persistent spawn carries guard only to a host that lists shell.spawn.guard, and starts either way', async () => {
+    const guard = { session_id: 's1', allow: ['D:\\work\\project'] }
+    const spec = { file: 'node', logPath: '/logs/a.log', guard }
+    const without = make(() => ok({ persistentId: 'p' }))
+    await expect(without.primitives.shell.spawnPersistent(spec)).resolves.toEqual({ persistentId: 'p' })
+    expect(without.requests[0]!.payload).toEqual({ file: 'node', persist: { logPath: '/logs/a.log' } })
+    const listed = make(() => ok({ persistentId: 'p' }), {
+      capabilities: ['fs', 'shell', 'network', 'secrets', 'alarms'],
+      primitives: [...ALL_PRIMITIVES, 'shell.spawn.guard'],
+    })
+    await listed.primitives.shell.spawnPersistent(spec)
+    expect(listed.requests[0]!.payload).toEqual({ file: 'node', persist: { logPath: '/logs/a.log' }, guard })
+  })
+
   it('ui.openExternal is sent only to a host that lists it', async () => {
     const without = make(() => ok({ ok: true }))
     await expect(without.primitives.ui.openExternal('https://example.test/')).rejects.toSatisfy(isNativePrimitiveUnsupported)

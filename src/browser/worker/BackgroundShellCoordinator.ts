@@ -10,6 +10,7 @@
  */
 import type { BridgeShellPersistentRecord } from '../bridge/browserBridgeProtocol'
 import type { BridgeConfinementPolicy } from '../bridge/protocol/confinement'
+import type { BridgeShellGuardInput } from '../bridge/protocol/shellGuard'
 import { NativePrimitiveError } from '../bridge/nativePrimitives'
 import { taskKindFromId } from '../../backgroundTasks/taskId'
 import {
@@ -158,6 +159,8 @@ export type PersistentShellSpawnSpec = {
   env?: Record<string, string>
   /** Start the child confined (F-44). */
   confinement?: BridgeConfinementPolicy
+  /** Start the child under the write guard (F-45). */
+  guard?: BridgeShellGuardInput
 }
 
 export type PersistentShellListResult =
@@ -339,6 +342,7 @@ export class BackgroundShellCoordinator {
           logPath: request.logPath,
           ...(request.env ? { env: request.env } : {}),
           ...(request.confinement ? { confinement: request.confinement } : {}),
+          ...(request.guard ? { guard: request.guard } : {}),
         })
         // A list taken before this child existed must not answer for it.
         this.listCache = null

@@ -10,7 +10,8 @@
  *      sandbox cannot confine the call;
  *   2. the sandbox cannot confine the call → none, as with the setting off;
  *   3. mode bypassPermissions or dontAsk → none;
- *   4. acceptEdits ran it without an ask through its write-command step →
+ *   4. acceptEdits ran it without an ask through its write-command step, or
+ *      in place of an ask because the write guard would hold it (F-45) →
  *      workspace-write;
  *   5. anything else (approved on an ask, an allow rule, plan mode, read-only
  *      commands, a hook or mod allow) → none.
@@ -22,12 +23,11 @@
 import type { ShellKind } from '../utils/shellWords'
 import type { ConfinementBackend, ConfinementLevel } from './confinementBackend'
 
-/**
- * How a shell call got past the permission checks.
+/** How a shell call got past the permission checks.
  * - `personApproved`: allowed on an ask, by the person or by a hook answering it.
  * - `allowRule`: an allow rule matched, one "always allow" kept included.
  * - `acceptEditsWrite`: acceptEdits ran a line holding a write command without asking.
- * - `sandboxAutoRun`: acceptEdits ran the call in place of an ask, because the sandbox confines it.
+ * - `sandboxAutoRun`, `guardAutoRun`: acceptEdits ran the call in place of an ask, because the sandbox confines it or the write guard (F-45) holds it.
  * - `readOnly`: plan mode, or a line of read-only or neutral commands only.
  * - `other`: none of the above.
  */
@@ -36,6 +36,7 @@ export type ShellAdmission =
   | 'allowRule'
   | 'acceptEditsWrite'
   | 'sandboxAutoRun'
+  | 'guardAutoRun'
   | 'readOnly'
   | 'other'
 
@@ -77,7 +78,7 @@ export function decideConfinement(query: ConfinementQuery): ConfinementDecision 
   if (admission === 'sandboxAutoRun') return obstacle ? { kind: 'refuse', reason: obstacle } : RUN_CONFINED
   if (obstacle) return RUN_UNCONFINED
   if (mode !== undefined && UNCONFINED_MODES.has(mode)) return RUN_UNCONFINED
-  return admission === 'acceptEditsWrite' ? RUN_CONFINED : RUN_UNCONFINED
+  return admission === 'acceptEditsWrite' || admission === 'guardAutoRun' ? RUN_CONFINED : RUN_UNCONFINED
 }
 
 /** Whether the sandbox can confine a call through `shell`. */
