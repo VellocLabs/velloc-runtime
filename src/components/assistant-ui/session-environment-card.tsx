@@ -20,6 +20,7 @@ import { ProjectFolderContext } from "./thread-contexts";
 import { InstructionsDialog } from "./session-instructions-dialog";
 import { MemoryDialog } from "./session-memory-dialog";
 import { EnvironmentDialog } from "./session-environment-dialog";
+import { onEnvironmentSaved } from "./environment-saved-signal";
 import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
 import { memorySessionEnvironmentName } from "@/browser/webview/settings/clients";
 
@@ -106,6 +107,13 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
       live = false;
     };
   }, [canEditEnvironment, mayReadName, bridge, sessionId, nameGeneration]);
+
+  React.useEffect(() => {
+    if (!sessionId) return;
+    return onEnvironmentSaved((saved) => {
+      if (saved === sessionId) setNameGeneration((n) => n + 1);
+    });
+  }, [sessionId]);
 
   React.useEffect(() => {
     if (!copied) return;

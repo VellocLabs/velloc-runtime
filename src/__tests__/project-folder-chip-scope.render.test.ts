@@ -101,6 +101,23 @@ describe('CurrentProjectFolderChip — host-machine items follow the grant', () 
     },
   )
 
+  it('the search field filters the folders by name or path', () => {
+    addRecentFolder('/work/gamma')
+    const menu = openMenu()
+    const search = screen.getByRole('searchbox', { name: 'Search folders' })
+    expect(menu.contains(search), 'the field sits outside the menu role').toBe(false)
+    fireEvent.change(search, { target: { value: 'gam' } })
+    expect(itemLabels(menu)).toEqual(['Show in Explorer', 'Copy path', 'gamma', 'Open folder…'])
+    fireEvent.change(search, { target: { value: '/work/' } })
+    expect(itemLabels(menu)).toEqual(['Show in Explorer', 'Copy path', 'alpha', 'gamma', 'beta', 'Open folder…'])
+  })
+
+  it('has no search field when the current folder is the only one', () => {
+    resetWorkspaceStoreForTests(new WorkspaceStore(() => undefined))
+    openMenu()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
   it('shows a folder the index gains while its menu is open', () => {
     const menu = openMenu()
     expect(itemLabels(menu)).not.toContain('gamma')

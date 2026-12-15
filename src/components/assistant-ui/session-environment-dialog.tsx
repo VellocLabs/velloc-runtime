@@ -34,7 +34,7 @@ const LINK_CARD_CLASS = cn(
 );
 
 /** Sends one folder edit to the session, applied live and saved in the project's local settings. */
-async function applyFolders(
+export async function applyFolders(
   connection: () => Promise<RuntimeConnection>,
   sessionId: string,
   type: "addDirectories" | "removeDirectories",

@@ -2,7 +2,7 @@
 /**
  * The session rail's Environment card (F-9): drawn only once the first
  * message is sent, folded by default, what it shows, the Edit environment
- * dialog, and the composer's folder chip giving way to it. The rail draws no
+ * dialog, and the composer's folder chip once the session has started. The rail draws no
  * Context card: the window's breakdown lives in the composer context popover.
  */
 import { createElement, type ReactNode } from 'react'
@@ -19,6 +19,7 @@ import { SettingsBridgeContext, type NexusSettingsBridge } from '@/browser/webvi
 import type { MemoryBridgeActionMap } from '@/browser/bridge/protocol'
 import type { RuntimeConnection } from '@/browser/runtimeClient/RuntimeConnection'
 import { RuntimeCapabilitiesContext, type CapabilityQuery } from '@/browser/webview/useCan'
+import { advertsForScope, queryFor } from './_helpers/capabilityQuery'
 
 const memoryStorage = new Map<string, string>()
 vi.stubGlobal('localStorage', {
@@ -286,12 +287,116 @@ describe('the Environment card', () => {
 
 })
 
+function chipTree(
+  folder: ProjectFolderControls,
+  rail: Partial<SessionRail> = {},
+  bridge: NexusSettingsBridge | null = null,
+  capabilities?: CapabilityQuery,
+): ReactNode {
+  const value: SessionRail = { sessionId: 's1', started: folder.locked, refreshKey: '1', projectRoot: folder.projectRoot, branch: folder.branch, ...rail }
+  const chip = createElement(
+    SettingsBridgeContext.Provider,
+    { value: bridge },
+    createElement(
+      ProjectFolderContext.Provider,
+      { value: folder },
+      createElement(SessionRailContext.Provider, { value }, createElement(CurrentProjectFolderChip)),
+    ),
+  )
+  return capabilities ? createElement(RuntimeCapabilitiesContext.Provider, { value: capabilities }, chip) : chip
+}
+
+const STARTED: ProjectFolderControls = { ...FOLDER, locked: true }
+const menuLabels = () =>
+  Array.from(screen.getByRole('menu').querySelectorAll('[role="menuitem"], [role="menuitemradio"]')).map(el => el.textContent)
+
 describe('the composer folder chip', () => {
-  it('is hidden once the session has messages; the rail shows the folder instead', () => {
-    render(createElement(ProjectFolderContext.Provider, { value: FOLDER }, createElement(CurrentProjectFolderChip)))
-    expect(document.querySelector('.aui-project-folder-row')).not.toBeNull()
-    cleanup()
-    render(createElement(ProjectFolderContext.Provider, { value: { ...FOLDER, locked: true } }, createElement(CurrentProjectFolderChip)))
+  it('stays once the session has messages, with the folder and branch at the body text size', () => {
+    render(chipTree(STARTED))
+    const chip = screen.getByRole('button', { name: /velloc/ })
+    expect(chip.className).toContain('text-body')
+    expect(chip.className).not.toContain('text-caption')
+    expect(screen.getByRole('button', { name: /main/ }).className).toContain('text-body')
+  })
+
+  it('a started session with no folder to show draws no chip', () => {
+    render(chipTree({ ...STARTED, projectRoot: undefined }))
     expect(document.querySelector('.aui-project-folder-row')).toBeNull()
+  })
+
+  it('a name saved from the chip\'s dialog renames the Environment card', async () => {
+    const { bridge } = environmentBridge({ ...ENVIRONMENT, name: null })
+    render(tree({}, {}, STARTED, bridge))
+    render(chipTree(STARTED, {}, bridge))
+    await waitFor(() => expect(screen.getByTestId('session-card-environment-summary').textContent).toBe('velloc'))
+    const renamed = vi.mocked(bridge.request)
+    renamed.mockImplementation((async (route: { action: string }) => {
+      if (route.action === 'sessionEnvironment') return ENVIRONMENT
+      if (route.action === 'sessionEnvironmentName') return { name: 'renamed-env' }
+      return { ok: true }
+    }) as never)
+    fireEvent.click(screen.getByRole('button', { name: /Project folder/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit environment' }))
+    const name = (await screen.findByTestId('session-environment-name')) as HTMLInputElement
+    await waitFor(() => expect(name.value).toBe('velloc-bootstrap'))
+    fireEvent.change(name, { target: { value: 'renamed-env' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.getByTestId('session-card-environment-summary').textContent).toBe('renamed-env'))
+  })
+
+  it('a started session offers Edit environment, Show in Explorer, Copy path and Add folder, and no folder switch', () => {
+    const { bridge } = environmentBridge()
+    const runtimeConnection = async () => ({ request: vi.fn(), subscribe: () => () => {} }) as unknown as RuntimeConnection
+    render(chipTree(STARTED, { pickFolder: vi.fn(async () => null), runtimeConnection }, bridge))
+    fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
+    expect(menuLabels()).toEqual(['Edit environment', 'Show in Explorer', 'Copy path', 'Add folder…'])
+    expect(screen.queryByRole('searchbox')).toBeNull()
+  })
+
+  it('a started session without a bridge, a picker or the host grants keeps only Copy path', () => {
+    render(chipTree(STARTED, { pickFolder: vi.fn(async () => null) }, null, queryFor(advertsForScope('observe'))))
+    fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
+    expect(menuLabels()).toEqual(['Copy path'])
+  })
+
+  it('Edit environment opens the environment dialog from the composer', async () => {
+    const { bridge } = environmentBridge()
+    render(chipTree(STARTED, {}, bridge))
+    fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit environment' }))
+    const name = (await screen.findByTestId('session-environment-name')) as HTMLInputElement
+    await waitFor(() => expect(name.value).toBe('velloc-bootstrap'))
+  })
+
+  it('Add folder adds the picked folder to the session at once', async () => {
+    const request = vi.fn(async () => ({}))
+    const runtimeConnection = async () => ({ request, subscribe: () => () => {} }) as unknown as RuntimeConnection
+    const pickFolder = vi.fn(async () => 'D:\\work\\tools')
+    render(chipTree(STARTED, { pickFolder, runtimeConnection }))
+    fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder…' }))
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('session.applyPermissionUpdate', {
+        sessionId: 's1',
+        payload: { update: { type: 'addDirectories', directories: ['D:\\work\\tools'], destination: 'localSettings' } },
+      }),
+    )
+  })
+
+  it('a cancelled pick adds nothing; a failed add says so', async () => {
+    const request = vi.fn(async () => {
+      throw new Error('refused')
+    })
+    const runtimeConnection = async () => ({ request, subscribe: () => () => {} }) as unknown as RuntimeConnection
+    const pickFolder = vi.fn(async (): Promise<string | null> => null)
+    render(chipTree(STARTED, { pickFolder, runtimeConnection }))
+    fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder…' }))
+    await waitFor(() => expect(pickFolder).toHaveBeenCalled())
+    expect(request).not.toHaveBeenCalled()
+    pickFolder.mockResolvedValueOnce('D:\\work\\tools')
+    fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder…' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not add the folder.')
   })
 })

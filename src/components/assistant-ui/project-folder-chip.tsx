@@ -4,7 +4,10 @@ import {
   CopyIcon,
   FolderIcon,
   FolderOpenIcon,
+  FolderPlusIcon,
   GitBranchIcon,
+  SearchIcon,
+  SettingsIcon,
 } from "lucide-react";
 import {
   type FC,
@@ -17,8 +20,17 @@ import { useT } from "@/browser/webview/i18n";
 import { useWorkspaceState } from "@/browser/webview/workspaceStore";
 import { resolveChipFolder } from "@/components/assistant-ui/resolveChipFolder";
 import { useCapabilities } from "@/browser/webview/useCan";
+import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
 import { ProjectFolderContext } from './thread-contexts';
+import { useSessionRail } from "./session-rail-context";
+import { applyFolders, EnvironmentDialog } from "./session-environment-dialog";
+import { InstructionsDialog } from "./session-instructions-dialog";
+import { MemoryDialog } from "./session-memory-dialog";
+import { notifyEnvironmentSaved } from "./environment-saved-signal";
+
+const ITEM_CLASS = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight";
+const SEPARATOR = <div className="mx-1 my-1 h-px bg-border" aria-hidden="true" />;
 
 // Normalize a path for display-time equality (trailing-separator + slash-style
 // differences): the resolved `projectRoot` carries a trailing separator while a
@@ -79,7 +91,7 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
         aria-expanded={open}
         aria-label={t("projectFolder.branchLabel", { name: branch })}
         title={branch}
-        className="aui-project-branch-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-muted-foreground text-caption transition-colors hover:bg-highlight hover:text-foreground"
+        className="aui-project-branch-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-muted-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
       >
         <GitBranchIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
         <span className="max-w-80 truncate">{branch}</span>
@@ -104,12 +116,11 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
   );
 };
 
-// Composer-top chip showing the current project folder for a `code` session.
-// Click opens a dropdown of recent folders (✓ on the current) + "Open folder…".
-// Hidden once the session has messages — to switch folders the user starts a
-// new session. Mirrors `ComposerModePicker`'s
-// custom-popover (outside-click / Escape dismiss, active-checkmark) pattern.
-// Exported for its render test.
+// Composer-bottom chip showing the session's project folder (F-9). Before the
+// first message its menu switches folders (search, recent folders with a ✓ on
+// the current, "Open folder…"); once the session has messages the folder is
+// fixed and the menu acts on the environment instead (Edit environment,
+// Show in Explorer, Copy path, Add folder…). Exported for its render test.
 export const CurrentProjectFolderChip: FC = () => {
   const t = useT();
   const controls = useContext(ProjectFolderContext);
@@ -130,6 +141,24 @@ export const CurrentProjectFolderChip: FC = () => {
   // The runtime's index, mirrored on the page: subscribing means a state that
   // lands after the menu opened still reaches it.
   const recent = useWorkspaceState(workspace => workspace.recentFolders);
+  const [query, setQuery] = useState("");
+  const [dialog, setDialog] = useState<"environment" | "instructions" | "memory" | null>(null);
+  const [addFailed, setAddFailed] = useState(false);
+  const rail = useSessionRail();
+  const bridge = useSettingsBridge();
+  const sessionId = rail?.sessionId ?? null;
+  const railPickFolder = capabilities.can("ui", "pickProjectFolder") ? rail?.pickFolder : undefined;
+  const railConnection = rail?.runtimeConnection;
+
+  useEffect(() => {
+    if (!open) setQuery("");
+  }, [open]);
+
+  useEffect(() => {
+    if (!addFailed) return;
+    const timer = setTimeout(() => setAddFailed(false), 4000);
+    return () => clearTimeout(timer);
+  }, [addFailed]);
 
   // Dismiss on outside-click / Escape (same as ComposerModePicker).
   useEffect(() => {
@@ -154,9 +183,7 @@ export const CurrentProjectFolderChip: FC = () => {
   // *forced* to bind (needsProjectFolder); agent/chat/project default to their
   // per-type `<type>` root and may pick a different folder before the
   // first message. Mock/dev hosts (no native picker) still get no chip.
-  // Once the session has messages the folder and branch show in the rail's
-  // Environment card instead (F-9).
-  if (!controls || !controls.canPick || controls.locked) {
+  if (!controls || !controls.canPick) {
     return null;
   }
 
@@ -174,6 +201,10 @@ export const CurrentProjectFolderChip: FC = () => {
     : "";
   // Show the "Open folder…" call-to-action only when genuinely unbound — never
   // for a locked (bound) session, even if a stray snapshot says otherwise.
+  // A started session cannot open a folder, so it has nothing to show yet.
+  if (controls.locked && showOpenCta) {
+    return null;
+  }
   const label = showOpenCta ? t("projectFolder.openFolder") : folderName;
   const ariaLabel = t("projectFolder.chipLabel", { name: label });
 
@@ -187,6 +218,27 @@ export const CurrentProjectFolderChip: FC = () => {
   const otherRecent = displayProjectRoot
     ? recent.filter((f) => !isSameFolderPath(f.path, displayProjectRoot))
     : recent;
+  const needle = query.trim().toLowerCase();
+  const matches = (name: string, path: string) =>
+    !needle || name.toLowerCase().includes(needle) || path.toLowerCase().includes(needle);
+  const showCurrent = !!displayProjectRoot && matches(folderName, displayProjectRoot);
+  const shownRecent = otherRecent.filter((f) => matches(f.name, f.path));
+  // The environment actions need the session and the settings bridge; the
+  // Edit environment dialog is `full`, like the rail card's.
+  const canEditEnvironment =
+    controls.locked && !!bridge && !!sessionId && hasFolderActions &&
+    capabilities.can("memory", "sessionEnvironment");
+  const canAddFolder =
+    controls.locked && !!sessionId && hasFolderActions && !!railPickFolder && !!railConnection;
+  const handleAddFolder = () => {
+    setOpen(false);
+    if (!sessionId || !railPickFolder || !railConnection) return;
+    void (async () => {
+      const path = await railPickFolder();
+      if (!path) return;
+      await applyFolders(railConnection, sessionId, "addDirectories", [path]);
+    })().catch(() => setAddFailed(true));
+  };
   const handleReveal = () => {
     if (displayProjectRoot) controls.onRevealFolder?.(displayProjectRoot);
     setOpen(false);
@@ -202,9 +254,6 @@ export const CurrentProjectFolderChip: FC = () => {
     setOpen(false);
   };
 
-  // Folder chip — always clickable, even when the folder is locked, so its
-  // folder actions stay reachable. Menu = folder actions (Show in Explorer / Copy path) and, while
-  // unlocked, the switcher (recent folders + Open folder…).
   const folderChip = (
     <div
       ref={rootRef}
@@ -219,51 +268,88 @@ export const CurrentProjectFolderChip: FC = () => {
         data-locked={controls.locked ? "true" : undefined}
         data-needs-folder={controls.needsProjectFolder ? "true" : undefined}
         title={displayProjectRoot}
-        className="aui-project-folder-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-medium text-muted-foreground text-caption transition-colors hover:bg-highlight hover:text-foreground"
+        className="aui-project-folder-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-medium text-muted-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
       >
         <FolderIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
         <span className="max-w-40 truncate">{label}</span>
         <ChevronDownIcon className="size-3 shrink-0 opacity-60" aria-hidden="true" />
       </button>
       {open && (
-        <div
-          role="menu"
-          className="aui-project-folder-menu absolute bottom-full left-0 z-50 mb-1 min-w-56 overflow-hidden rounded-xl border bg-background p-1 shadow-md"
-        >
-          {hasFolderActions && (
+        <div className="aui-project-folder-menu absolute bottom-full left-0 z-50 mb-1 min-w-56 overflow-hidden rounded-xl border bg-background p-1 shadow-md">
+          {!controls.locked && otherRecent.length > 0 && (
             <>
-              {canRevealFolder && (
+              <div className="flex items-center gap-2 px-2.5 py-1.5">
+                <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+                <input
+                  type="search"
+                  autoFocus
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t("projectFolder.search")}
+                  aria-label={t("projectFolder.search")}
+                  className="aui-project-folder-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                />
+              </div>
+              {SEPARATOR}
+            </>
+          )}
+          <div role="menu">
+          {controls.locked ? (
+            <>
+              {canEditEnvironment && (
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={handleReveal}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
+                  onClick={() => {
+                    setOpen(false);
+                    setDialog("environment");
+                  }}
+                  className={ITEM_CLASS}
                 >
+                  <SettingsIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                  <span>{t("projectFolder.editEnvironment")}</span>
+                </button>
+              )}
+              {hasFolderActions && canRevealFolder && (
+                <button type="button" role="menuitem" onClick={handleReveal} className={ITEM_CLASS}>
                   <FolderOpenIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                   <span>{t("projectFolder.showInExplorer")}</span>
                 </button>
               )}
-              <button
-                type="button"
-                role="menuitem"
-                onClick={handleCopyPath}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
-              >
-                <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
-                <span>{t("projectFolder.copyPath")}</span>
-              </button>
+              {hasFolderActions && (canEditEnvironment || canRevealFolder) && SEPARATOR}
+              {hasFolderActions && (
+                <button type="button" role="menuitem" onClick={handleCopyPath} className={ITEM_CLASS}>
+                  <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                  <span>{t("projectFolder.copyPath")}</span>
+                </button>
+              )}
+              {canAddFolder && (
+                <button type="button" role="menuitem" onClick={handleAddFolder} className={ITEM_CLASS}>
+                  <FolderPlusIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                  <span>{t("projectFolder.addFolder")}</span>
+                </button>
+              )}
             </>
-          )}
-          {!controls.locked && (
+          ) : (
             <>
               {hasFolderActions && (
-                <div className="mx-1 my-1 h-px bg-border" aria-hidden="true" />
+                <>
+                  {canRevealFolder && (
+                    <button type="button" role="menuitem" onClick={handleReveal} className={ITEM_CLASS}>
+                      <FolderOpenIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                      <span>{t("projectFolder.showInExplorer")}</span>
+                    </button>
+                  )}
+                  <button type="button" role="menuitem" onClick={handleCopyPath} className={ITEM_CLASS}>
+                    <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                    <span>{t("projectFolder.copyPath")}</span>
+                  </button>
+                  {(showCurrent || shownRecent.length > 0 || canPickFolder) && SEPARATOR}
+                </>
               )}
-              {/* Current folder — always shown (checked) so the active folder
-                  is visible in the switcher, including the per-type default
-                  (`shared-workspace/<type>`) that never enters the recents MRU.
-                  Clicking it is a no-op (already active); just close. */}
-              {displayProjectRoot && (
+              {/* The current folder is always listed (checked), including the
+                  per-type default that never enters the recents index. */}
+              {showCurrent && (
                 <button
                   type="button"
                   role="menuitemradio"
@@ -276,12 +362,12 @@ export const CurrentProjectFolderChip: FC = () => {
                   <CheckIcon className="size-3.5 shrink-0" />
                 </button>
               )}
-              {otherRecent.length > 0 && (
+              {shownRecent.length > 0 && (
                 <>
                   <div className="px-2.5 py-1 text-muted-foreground text-xs select-none">
                     {t("projectFolder.recent")}
                   </div>
-                  {otherRecent.map((folder) => (
+                  {shownRecent.map((folder) => (
                     <button
                       key={folder.path}
                       type="button"
@@ -301,9 +387,7 @@ export const CurrentProjectFolderChip: FC = () => {
               )}
               {canPickFolder && (
                 <>
-                  {(displayProjectRoot || otherRecent.length > 0) && (
-                    <div className="mx-1 my-1 h-px bg-border" aria-hidden="true" />
-                  )}
+                  {(showCurrent || shownRecent.length > 0) && SEPARATOR}
                   <button
                     type="button"
                     role="menuitem"
@@ -311,7 +395,7 @@ export const CurrentProjectFolderChip: FC = () => {
                       controls.onOpenFolder?.();
                       setOpen(false);
                     }}
-                    className="aui-project-folder-menu-open flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
+                    className={`aui-project-folder-menu-open ${ITEM_CLASS}`}
                   >
                     <FolderIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                     <span>{t("projectFolder.openFolder")}</span>
@@ -320,6 +404,15 @@ export const CurrentProjectFolderChip: FC = () => {
               )}
             </>
           )}
+          </div>
+        </div>
+      )}
+      {addFailed && (
+        <div
+          role="alert"
+          className="absolute bottom-full left-0 z-50 mb-1 whitespace-nowrap rounded-lg border bg-background px-2.5 py-1.5 text-sm text-destructive shadow-md"
+        >
+          {t("projectFolder.addFolderFailed")}
         </div>
       )}
     </div>
@@ -334,6 +427,34 @@ export const CurrentProjectFolderChip: FC = () => {
     <div className="aui-project-folder-row flex max-w-full items-center gap-1.5 ml-5">
       {folderChip}
       {controls.branch ? <ProjectBranchChip branch={controls.branch} /> : null}
+      {canEditEnvironment && sessionId ? (
+        <>
+          <EnvironmentDialog
+            open={dialog === "environment"}
+            onOpenChange={(next) => setDialog(next ? "environment" : null)}
+            sessionId={sessionId}
+            projectName={folderName}
+            branch={controls.branch}
+            onOpenInstructions={() => setDialog("instructions")}
+            onOpenMemory={() => setDialog("memory")}
+            pickFolder={railPickFolder}
+            runtimeConnection={railConnection}
+            onSaved={() => notifyEnvironmentSaved(sessionId)}
+          />
+          <InstructionsDialog
+            open={dialog === "instructions"}
+            onOpenChange={(next) => setDialog(next ? "instructions" : null)}
+            sessionId={sessionId}
+            projectName={folderName}
+          />
+          <MemoryDialog
+            open={dialog === "memory"}
+            onOpenChange={(next) => setDialog(next ? "memory" : null)}
+            sessionId={sessionId}
+            onOpenSettings={rail?.openSettings ? () => rail.openSettings?.("memory") : undefined}
+          />
+        </>
+      ) : null}
     </div>
   );
 };
