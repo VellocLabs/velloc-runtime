@@ -247,7 +247,7 @@ export type AssistantUiThreadProps = {
    */
   onSelectSessionModel?: (sessionId: string, selection: BrowserLlmSelection) => void
   /** Save (tokens) or clear (`'auto'`) the NAMED session's active model's
-   *  auto-compact window — the context popover's drag handle. */
+   *  auto-compact window — the context popover's "Auto-compact at" picker. */
   onSetAutoCompactWindow?: (sessionId: string, value: number | 'auto') => void
   /** The NAMED session's context breakdown figures (F-3); null when unavailable. */
   loadContextPanel?: (sessionId: string) => Promise<ContextPanelFigures | null>

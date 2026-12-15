@@ -681,7 +681,7 @@ export class BrowserRuntimeClient {
 
   /**
    * Save (a token count) or clear (`'auto'`) the active model's auto-compact
-   * window — the composer popover's drag handle. The result arrives on the
+   * window — the composer popover's "Auto-compact at" picker. The result arrives on the
    * snapshot (`autoCompact`, with `saveError` on a failed write).
    */
   async setAutoCompactWindow(value: number | 'auto'): Promise<BrowserRuntimeClientState> {

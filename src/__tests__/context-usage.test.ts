@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest'
 
 import { contextUsageShares, contextWindowOf } from '../engine/contextWindow'
 import { estimateTranscriptTokens } from '../engine/tokenCounts'
-import { thresholdForChoice } from '../context/compaction/windowSlider'
+import { thresholdForChoice } from '../context/compaction/windowChoice'
 import { contextMeasureWindow, contextTokensUsed, contextUsageFigures } from '../browser/webview/contextUsage'
 
 const liveEvents = [

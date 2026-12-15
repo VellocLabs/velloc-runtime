@@ -10,7 +10,7 @@ import {
   tokenWarningLevel,
 } from '../../engine/tokenCounts'
 import { contextUsageShares, contextWindowOf } from '../../engine/contextWindow'
-import { thresholdForChoice, type WindowChoice } from '../../context/compaction/windowSlider'
+import { thresholdForChoice, type WindowChoice } from '../../context/compaction/windowChoice'
 import type { AutoCompactView } from '../worker/workerProtocol'
 
 function asRecord(value: unknown): Record<string, unknown> | undefined {

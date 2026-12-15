@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
-// The composer context popover's breakdown and threshold marks, rendered:
-// the window by category is measured when the popover opens (once the first
-// message is sent) and again when the rail's refresh key moves; the marks
-// under the handle's bar save Default or a fixed window in one press.
+// The composer context popover's breakdown and "Auto-compact at" picker,
+// rendered: one bar, by category once the window is measured (on open, once
+// the first message is sent, and again when the rail's refresh key moves);
+// the picker saves Auto or a fixed window, and offers but refuses a window
+// that would compact now.
 // Behaviour spec: F-3.
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -103,16 +104,17 @@ describe('context popover breakdown', () => {
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
   })
 
-  it('fills the bar to the live usage, split by the measured shares', async () => {
-    // 200K live on a 1M bar (the handle's span); the estimate says 97K.
-    render(ring({ loadContextPanel: async () => FIGURES }, { used: 200_000, onSet: vi.fn() }))
+  it('draws one bar: the live usage over the auto-compact window, split by the measured shares', async () => {
+    // 100K live against auto's 400K; the estimate says 97K.
+    render(ring({ loadContextPanel: async () => FIGURES }, { used: 100_000, onSet: vi.fn() }))
     open()
     const bar = await screen.findByTestId('composer-context-breakdown-bar')
-    expect(bar.getAttribute('aria-valuenow')).toBe('20')
+    expect(screen.getAllByRole('progressbar')).toHaveLength(1)
+    expect(bar.getAttribute('aria-valuenow')).toBe('25')
     const widths = Array.from(bar.children).map(el => parseFloat((el as HTMLElement).style.width))
-    expect(widths.reduce((a, b) => a + b, 0)).toBeCloseTo(20)
+    expect(widths.reduce((a, b) => a + b, 0)).toBeCloseTo(25)
     // MCP tools: 22K of the 97K measured.
-    expect(widths[0]).toBeCloseTo((22 / 97) * 20)
+    expect(widths[0]).toBeCloseTo((22 / 97) * 25)
   })
 
   it('keeps the warning colour on the headline figure once the bar is by category', async () => {
@@ -150,40 +152,105 @@ describe('context popover breakdown', () => {
   })
 })
 
-describe('auto-compact marks', () => {
-  it('marks Default and the fixed windows; Default is pressed while auto', () => {
+const openMenu = () => {
+  fireEvent.pointerDown(screen.getByTestId('composer-auto-compact-picker'), { button: 0, ctrlKey: false })
+  return screen.getByTestId('composer-auto-compact-menu')
+}
+
+describe('auto-compact picker', () => {
+  it('offers Auto and the windows the model holds, checked on the current one', () => {
     render(ring({}, { onSet: vi.fn() }))
     open()
-    const marks = screen.getByTestId('composer-auto-compact-marks')
-    expect(Array.from(marks.querySelectorAll('button')).map(b => b.textContent)).toEqual(['Default', '200k', '300k', '500k'])
-    expect(screen.getByTestId('composer-auto-compact-mark-auto').getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByTestId('composer-auto-compact-mark-auto').getAttribute('aria-label'))
-      .toBe('Back to default · compacts at 400k')
+    expect(screen.getByTestId('composer-auto-compact-picker').textContent).toBe('Auto')
+    const menu = openMenu()
+    expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map(item => item.textContent))
+      .toEqual(['Auto', '1M', '500K', '400K', '300K', '200K', '100K'])
     expect(screen.getByTestId('composer-auto-compact-hint').textContent)
       .toBe('Lower values use less of your usage limit: earlier messages are summarized sooner.')
+    expect(screen.queryByTestId('composer-auto-compact-handle')).toBeNull()
   })
 
-  it('one press goes back to Default or saves a fixed window', () => {
+  it('saves a fixed window or Auto', () => {
     const onSet = vi.fn()
     render(ring({}, { onSet, autoCompact: { enabled: true, windowTokens: 300_000, canSave: true } }))
     open()
-    expect(screen.getByTestId('composer-auto-compact-mark-300000').getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(screen.getByTestId('composer-auto-compact-mark-300000'))
-    expect(onSet).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByTestId('composer-auto-compact-mark-auto'))
+    expect(screen.getByTestId('composer-auto-compact-picker').textContent).toBe('300K')
+    openMenu()
+    fireEvent.click(screen.getByTestId('composer-auto-compact-option-500000'))
+    expect(onSet).toHaveBeenLastCalledWith(500_000)
+    expect(screen.getByTestId('composer-auto-compact-picker').textContent).toBe('500K')
+    openMenu()
+    fireEvent.click(screen.getByTestId('composer-auto-compact-option-auto'))
     expect(onSet).toHaveBeenLastCalledWith('auto')
-    fireEvent.click(screen.getByTestId('composer-auto-compact-mark-200000'))
-    expect(onSet).toHaveBeenLastCalledWith(200_000)
   })
 
-  it('cannot be pressed when another settings file decides the window', () => {
+  it('refuses a window at or below the current usage: it would compact now', () => {
     const onSet = vi.fn()
-    render(ring({}, { onSet, autoCompact: { enabled: true, windowTokens: 300_000, canSave: true, lockedBy: 'policySettings' } }))
+    render(ring({}, { onSet, used: 250_000 }))
     open()
-    const mark = screen.getByTestId('composer-auto-compact-mark-auto') as HTMLButtonElement
-    expect(mark.disabled).toBe(true)
-    fireEvent.click(mark)
+    openMenu()
+    const low = screen.getByTestId('composer-auto-compact-option-200000')
+    expect(low.getAttribute('data-disabled')).not.toBeNull()
+    expect(low.textContent).toBe('200KWould compact now')
+    fireEvent.click(low)
     expect(onSet).not.toHaveBeenCalled()
+    expect(screen.getByTestId('composer-auto-compact-option-300000').getAttribute('data-disabled')).toBeNull()
+  })
+
+  it('is read-only and says why when another settings file decides the window', () => {
+    render(ring({}, { onSet: vi.fn(), autoCompact: { enabled: true, windowTokens: 300_000, canSave: true, lockedBy: 'projectSettings' } }))
+    open()
+    expect((screen.getByTestId('composer-auto-compact-picker') as HTMLButtonElement).disabled).toBe(true)
+    expect(screen.getByTestId('composer-auto-compact-locked').textContent)
+      .toBe('Auto-compact window is set by project settings')
     expect(screen.queryByTestId('composer-auto-compact-hint')).toBeNull()
+  })
+
+  it('shows a failed save, and no picker with auto-compact off or no save path', () => {
+    render(ring({}, { onSet: vi.fn(), autoCompact: { enabled: true, canSave: true, saveError: 'EACCES' } }))
+    open()
+    expect(screen.getByTestId('composer-auto-compact-error').textContent)
+      .toBe("Couldn't save the auto-compact window: EACCES")
+    cleanup()
+    render(ring({}, { onSet: vi.fn(), autoCompact: { enabled: false, canSave: true } }))
+    open()
+    expect(screen.queryByTestId('composer-auto-compact-picker')).toBeNull()
+    expect(screen.getByTestId('composer-until-auto-compact').textContent).toBe('Auto-compact is off')
+    cleanup()
+    render(ring({}, { autoCompact: { enabled: true, canSave: true } }))
+    open()
+    expect(screen.queryByTestId('composer-auto-compact-picker')).toBeNull()
+  })
+})
+
+describe('context popover measure', () => {
+  const popover = () => screen.getByTestId('composer-context-popover').textContent
+
+  it('measures the headline and the bar against the auto-compact window', () => {
+    // Auto on a 1M model: 200k of its 400k default threshold.
+    render(ring({}, { onSet: vi.fn(), used: 200_000 }))
+    open()
+    expect(popover()).toContain('200k / 400k (50%)')
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50')
+    cleanup()
+    render(ring({}, { onSet: vi.fn(), used: 200_000, autoCompact: { enabled: true, windowTokens: 500_000, canSave: true } }))
+    open()
+    expect(popover()).toContain('200k / 500k (40%)')
+    expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40')
+  })
+
+  it('keeps the model window while auto-compact is off', () => {
+    render(ring({}, { onSet: vi.fn(), used: 200_000, autoCompact: { enabled: false, windowTokens: 500_000, canSave: true } }))
+    open()
+    expect(popover()).toContain('200k / 1.00M (20%)')
+  })
+
+  it('follows a picked window at once', () => {
+    render(ring({}, { onSet: vi.fn(), used: 200_000 }))
+    open()
+    openMenu()
+    fireEvent.click(screen.getByTestId('composer-auto-compact-option-300000'))
+    expect(popover()).toContain('200k / 300k (67%)')
+    expect(screen.getByTestId('composer-until-auto-compact').textContent).toBe('100k until auto-compact')
   })
 })

@@ -385,7 +385,7 @@ export type MultiSessionClientsResult = {
     selection: BrowserLlmSelection,
   ) => Promise<void>
   /** Save (tokens) or clear (`'auto'`) the NAMED session's active model's
-   *  auto-compact window (the composer popover's drag handle). */
+   *  auto-compact window (the composer popover's "Auto-compact at" picker). */
   setAutoCompactWindowForSession: (
     sessionId: string,
     value: number | 'auto',

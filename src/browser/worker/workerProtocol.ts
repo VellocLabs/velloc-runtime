@@ -360,7 +360,7 @@ export type AgentRuntimeWorkerSnapshot = {
    * The user's auto-compact switch and window (settings.json /
    * `/autocompact`) for the active model. `windowTokens` absent = the
    * model's own window. Drives the composer's "until auto-compact" figure
-   * and its drag handle (`worker.setAutoCompactWindow`).
+   * and its "Auto-compact at" picker (`worker.setAutoCompactWindow`).
    */
   autoCompact?: AutoCompactView
   /**

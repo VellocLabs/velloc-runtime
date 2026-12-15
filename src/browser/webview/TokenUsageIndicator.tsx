@@ -2,10 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { Message, StreamRecord } from '../../runtime/RuntimeTypes'
 import type { BrowserLlmCatalog } from '../bridge/browserBridgeProtocol'
 import { tokenWarningLevel } from '../../engine/tokenCounts'
-import {
-  contextUsageShares,
-  contextWindowOf,
-} from '../../engine/contextWindow'
+import { contextUsageShares } from '../../engine/contextWindow'
 import { isAssistantMessage } from '../../runtime/VercelModelConstants'
 import { contextMeasureWindow, contextTokensUsed, liveTurnUsage } from './contextUsage'
 import { getCacheRatio } from '../../utils/cacheUsage'
@@ -25,11 +22,11 @@ import { HelpCircleIcon, ZapIcon } from 'lucide-react'
 import { useT } from './i18n'
 import {
   thresholdForChoice,
-  windowSliderScale,
+  fixedWindowOptions,
   type WindowChoice,
-} from '../../context/compaction/windowSlider'
+} from '../../context/compaction/windowChoice'
 import type { AutoCompactView } from '../worker/workerProtocol'
-import { AutoCompactHandle, AutoCompactMarks } from './AutoCompactHandle'
+import { AutoCompactPicker } from './AutoCompactPicker'
 import { BreakdownBar, ContextBreakdownRows, useContextPanelFigures } from './ContextBreakdown'
 import { usageForModel, usageSummary } from '../../config/nexusModelConfig/modelDisplay'
 import {
@@ -98,7 +95,7 @@ export type TokenUsageContextValue = {
    *  snapshot). Absent = on, at the model's own window. */
   autoCompact?: AutoCompactView
   /** Save (tokens) or clear (`'auto'`) the active model's window — the
-   *  popover's drag handle. Absent = no handle (read-only thread). */
+   *  popover's "Auto-compact at" picker. Absent = no picker (read-only thread). */
   onSetAutoCompactWindow?: (value: WindowChoice) => void
 }
 
@@ -228,10 +225,9 @@ function ProgressBar({
 
 /**
  * Composer context ring with the last turn's cache ratio (hidden at 0%). Hover: a summary;
- * click: a popover with the context bar (by category once measured), the auto-compact
- * handle and its marks, the distance to auto-compact, Compact session (only while
- * stopped), the breakdown rows and lists, and every plan-usage window (none without
- * `planUsage`).
+ * click: a popover with the context bar (by category once measured), the "Auto-compact at"
+ * picker, the breakdown rows and lists, the distance to auto-compact with Compact session
+ * (only while stopped), and every plan-usage window (none without `planUsage`).
  */
 export function TokenUsageIndicator({
   messages,
@@ -294,16 +290,12 @@ export function TokenUsageIndicator({
     setOpenState(false)
     setTooltipOpen(false)
   }, [isForeground])
-  // Read every render, not memoized: the figures table is mutated in place
-  // when a catalog is configured (see `catalog`), and each lookup is O(1).
-  const window = contextWindowOf(modelId, providerId)
   // The trigger's threshold at the user's window (settings / `/autocompact`)
   // when one is set. The test-only `autoCompactTokenThreshold` override lives
   // in worker settings the composer does not see.
   const savedChoice: WindowChoice = autoCompact?.windowTokens ?? 'auto'
-  // The handle's drag preview, then the value just saved until the snapshot
-  // carries it (or the save fails) — so the handle does not jump back.
-  const [previewChoice, setPreviewChoice] = useState<WindowChoice | null>(null)
+  // The value just picked until the snapshot carries it (or the save fails),
+  // so the picker does not jump back.
   const [pendingChoice, setPendingChoice] = useState<WindowChoice | null>(null)
   const saveError = autoCompact?.saveError
   useEffect(() => {
@@ -313,22 +305,21 @@ export function TokenUsageIndicator({
       return
     }
     // A save the snapshot never reflects (failed, or another file decides)
-    // stops holding the handle after a moment.
+    // stops holding the picker after a moment.
     const timer = setTimeout(() => setPendingChoice(null), 3_000)
     return () => clearTimeout(timer)
   }, [pendingChoice, savedChoice, saveError])
-  const shownChoice = previewChoice ?? pendingChoice ?? savedChoice
+  const shownChoice = pendingChoice ?? savedChoice
   const autoCompactThreshold = thresholdForChoice(shownChoice, modelId, providerId)
   const autoCompactOn = autoCompact?.enabled !== false
-  const handleScale = windowSliderScale(modelId, providerId)
-  // The handle shows only where a save can take effect, or — read-only — to
-  // place a window another settings file decides.
-  const showHandle =
+  // The picker shows only where a save can take effect, or — read-only — to
+  // name a window another settings file decides.
+  const showPicker =
     !!onSetAutoCompactWindow
     && !!autoCompact?.canSave
     && autoCompactOn
-    && handleScale.usable
-  const handleLocked = !!autoCompact?.lockedBy
+    && fixedWindowOptions(modelId, providerId).length > 0
+  const pickerLocked = !!autoCompact?.lockedBy
   const commitChoice = (choice: WindowChoice) => {
     setPendingChoice(choice)
     onSetAutoCompactWindow?.(choice)
@@ -343,23 +334,18 @@ export function TokenUsageIndicator({
   // The ring, its tooltip and the popover's headline measure usage against
   // the point auto-compaction fires (auto too; the model's window only while
   // compaction is off): 200k used reads 50% at a 1M model's 400k auto
-  // threshold. It follows the handle while dragging.
+  // threshold.
   const effectiveWindow = contextMeasureWindow(modelId, providerId, autoCompact, shownChoice)
-  const { pct, barPct, warning, untilAutoCompact } = useMemo(() => {
+  const { pct, warning, untilAutoCompact } = useMemo(() => {
     const { usedPercentage } = contextUsageShares(used, effectiveWindow)
     return {
       pct: usedPercentage,
-      // With the handle, the bar spans the model's whole window so every
-      // window can be picked on it; the fill reaching the handle compacts.
-      barPct: showHandle
-        ? contextUsageShares(used, window).usedPercentage
-        : usedPercentage,
       warning: tokenWarningLevel(used, {
         modelOptions: { contextWindowSize: effectiveWindow },
       }),
       untilAutoCompact: Math.max(0, autoCompactThreshold - used),
     }
-  }, [used, window, effectiveWindow, showHandle, autoCompactThreshold])
+  }, [used, effectiveWindow, autoCompactThreshold])
 
   const cachePct = useMemo(
     () => getLastTurnCachePct(messages, liveEvents, isStreaming),
@@ -582,11 +568,6 @@ export function TokenUsageIndicator({
         // translation) rows wrap, so the 24rem floor yields to the cap.
         className="w-auto min-w-[min(24rem,calc(100vw_-_2rem))] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0 text-[13px] font-normal leading-5"
         data-testid="composer-context-popover"
-        // Escape mid-drag (or over unsaved keys) cancels the handle's preview,
-        // not the popover. The layer hears Escape first (document, capture).
-        onEscapeKeyDown={e => {
-          if (previewChoice !== null) e.preventDefault()
-        }}
       >
         <div className="space-y-2.5 px-4 py-3.5">
           <div className="flex items-baseline justify-between gap-3">
@@ -607,83 +588,33 @@ export function TokenUsageIndicator({
               {t('tokenUsage.contextFraction', fraction)}
             </span>
           </div>
-          <div className="relative">
-            {figures ? (
-              <BreakdownBar
-                figures={figures}
-                usedTokens={used}
-                // Under the handle the bar spans the model's whole window.
-                spanTokens={showHandle ? window : figures.windowTokens}
-                label={t('tokenUsage.contextWindow')}
-              />
-            ) : (
-              <ProgressBar
-                pct={barPct}
-                tone={barTone}
-                label={t('tokenUsage.contextWindow')}
-              />
-            )}
-            {showHandle && (
-              <AutoCompactHandle
-                scale={handleScale}
-                modelId={modelId}
-                providerId={providerId}
-                usedTokens={used}
-                value={pendingChoice ?? savedChoice}
-                disabled={handleLocked}
-                format={compactTokenCount}
-                onPreview={setPreviewChoice}
-                onCommit={commitChoice}
-              />
-            )}
-          </div>
-          {showHandle && (
-            // Clear of the handle's hit strip, which reaches 8px under the bar.
-            <div className="pt-1">
-              <AutoCompactMarks
-                scale={handleScale}
-                modelId={modelId}
-                providerId={providerId}
-                value={pendingChoice ?? savedChoice}
-                disabled={handleLocked}
-                format={compactTokenCount}
-                onCommit={commitChoice}
-              />
-            </div>
+          {/* One bar: by category once measured, else a single colour. Both
+              span the window usage is measured against, so full is compaction. */}
+          {figures ? (
+            <BreakdownBar
+              figures={figures}
+              usedTokens={used}
+              spanTokens={effectiveWindow}
+              label={t('tokenUsage.contextWindow')}
+            />
+          ) : (
+            <ProgressBar
+              pct={pct}
+              tone={barTone}
+              label={t('tokenUsage.contextWindow')}
+            />
           )}
-          <div className="flex items-center justify-between gap-3">
-            <span
-              className={cn(
-                'tabular-nums',
-                autoCompactOn && untilAutoCompact === 0 && 'text-warning',
-              )}
-              data-testid="composer-until-auto-compact"
-            >
-              {!autoCompactOn
-                ? t('tokenUsage.autoCompactOff')
-                : untilAutoCompact === 0
-                  ? t('tokenUsage.autoCompactNextMessage')
-                  : t('tokenUsage.untilAutoCompact', {
-                      amount: compactTokenCount(untilAutoCompact),
-                    })}
-            </span>
-            {onCompact && (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={!canCompact}
-                data-testid="composer-compact-session"
-                onClick={() => {
-                  setOpen(false)
-                  onCompact()
-                }}
-              >
-                {t('tokenUsage.compactSession')}
-              </Button>
-            )}
-          </div>
-          {showHandle && handleLocked && (
+          {showPicker && (
+            <AutoCompactPicker
+              modelId={modelId}
+              providerId={providerId}
+              value={shownChoice}
+              usedTokens={used}
+              disabled={pickerLocked}
+              onChoose={commitChoice}
+            />
+          )}
+          {showPicker && pickerLocked && (
             <div
               className="text-xs text-muted-foreground"
               data-testid="composer-auto-compact-locked"
@@ -697,7 +628,7 @@ export function TokenUsageIndicator({
               )}
             </div>
           )}
-          {showHandle && !handleLocked && (
+          {showPicker && !pickerLocked && (
             <div
               className="text-xs text-muted-foreground"
               data-testid="composer-auto-compact-hint"
@@ -705,7 +636,7 @@ export function TokenUsageIndicator({
               {t('contextBreakdown.thresholdHint')}
             </div>
           )}
-          {showHandle && saveError && (
+          {showPicker && saveError && (
             <div
               className="text-xs text-destructive"
               data-testid="composer-auto-compact-error"
@@ -715,6 +646,38 @@ export function TokenUsageIndicator({
           )}
         </div>
         {figures && <ContextBreakdownRows figures={figures} />}
+        <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
+          <span
+            className={cn(
+              'tabular-nums',
+              autoCompactOn && untilAutoCompact === 0 && 'text-warning',
+            )}
+            data-testid="composer-until-auto-compact"
+          >
+            {!autoCompactOn
+              ? t('tokenUsage.autoCompactOff')
+              : untilAutoCompact === 0
+                ? t('tokenUsage.autoCompactNextMessage')
+                : t('tokenUsage.untilAutoCompact', {
+                    amount: compactTokenCount(untilAutoCompact),
+                  })}
+          </span>
+          {onCompact && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!canCompact}
+              data-testid="composer-compact-session"
+              onClick={() => {
+                setOpen(false)
+                onCompact()
+              }}
+            >
+              {t('tokenUsage.compactSession')}
+            </Button>
+          )}
+        </div>
         {(windows.length > 0 || amounts.length > 0 || balanceNote) && (
           <div
             className="space-y-3 border-t px-4 py-3.5"
