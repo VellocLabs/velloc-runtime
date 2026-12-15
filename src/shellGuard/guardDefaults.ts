@@ -522,6 +522,14 @@ function valuesOf(name: string, value: string): string[] {
   return parts.map(part => part.trim()).filter(part => part !== '')
 }
 
+/** Every variable `guardDefaults` reads: the bases, the relocations and the folders it keeps out. */
+export const GUARD_ENVIRONMENT_NAMES: readonly string[] = [...new Set([
+  U, L, R, 'TEMP', 'TMP', 'HOMEDRIVE', 'HOMEPATH', 'OneDrive',
+  'NVM_HOME', 'NVM_SYMLINK', 'PNPM_HOME', 'GOBIN',
+  ...SYSTEM_FOLDERS,
+  ...Object.values(TABLE).flatMap(rows => rows.flatMap(row => (row.by ? [row.by] : []))),
+])]
+
 export type GuardDefaultsOptions = {
   /** Ecosystems switched off (`shellGuard.defaults.<id>: false`); their folders are left out. */
   off?: ReadonlySet<string>

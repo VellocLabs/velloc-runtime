@@ -156,6 +156,10 @@ export function permissionUpdatesOfHook(updates: readonly unknown[] | undefined)
         if (!isStringArray(update.directories)) continue
         out.push({ type: update.type, directories: update.directories, destination })
         break
+      case 'addGuardFolders':
+        if (!isStringArray(update.folders)) continue
+        out.push({ type: 'addGuardFolders', folders: update.folders, destination })
+        break
     }
   }
   return out

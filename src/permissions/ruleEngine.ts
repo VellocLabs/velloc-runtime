@@ -681,6 +681,9 @@ export function approvalPromptText(
     case 'sandboxOverride':
       return `Run outside of the sandbox.`
 
+    case 'guardOverride':
+      return `Run without the write guard.`
+
     default:
       return `The agent requested permission to use ${toolName}, which has not been granted yet.`
   }

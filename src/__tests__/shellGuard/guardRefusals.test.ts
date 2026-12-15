@@ -90,8 +90,10 @@ describe('the note the model gets (G25)', () => {
     expect(guardRefusalNote({ count: 9, paths: paths(4) })).not.toMatch(/\+\d+ more/)
   })
 
-  it('offers no escalation argument yet', () => {
-    expect(guardRefusalNote({ count: 2, paths: ['C:\\a'] })).not.toMatch(/unconfined/)
+  it('tells the model to escalate with unconfined, or to tell the user where the tool cannot', () => {
+    expect(guardRefusalNote({ count: 1, paths: ['C:\\a'] }, false)).not.toMatch(/unconfined/)
+    expect(guardRefusalNote({ count: 1, paths: ['C:\\a'] }, false)).toMatch(/tell the user which path/)
+    expect(guardRefusalNote({ count: 2, paths: ['C:\\a'] })).toMatch(/`unconfined` set to true and `unconfined_reason`/)
   })
 })
 

@@ -47,6 +47,7 @@ import { currentSandboxView, withoutUnconfinedArgs } from '../../../shellSandbox
 import { withGuard } from '../../../shellGuard/guardCallPlan'
 import { planHostShellGuard } from '../../../shellGuard/shellGuardCall'
 import { noteUnguardedCall } from '../../../shellGuard/guardUnguarded'
+import { rememberGuardRefusals } from '../../../shellGuard/guardEscalation'
 import {
   guardRefusals,
   readShellGuardFacts,
@@ -425,7 +426,7 @@ function buildHostTool(
       // never reach the host.
       const sandboxNow = isShellTool ? currentSandboxView() : null
       const sandbox = sandboxNow?.enabled ? sandboxNow : null
-      if (sandbox) {
+      if (isShellTool) {
         effectiveInput = withoutUnconfinedArgs((effectiveInput ?? {}) as Record<string, unknown>)
       }
 
@@ -771,7 +772,12 @@ function buildHostTool(
         const facts = readShellGuardFacts(raw && typeof raw === 'object' ? (raw as { guard?: unknown }).guard : undefined)
         noteUnguardedCall(context.options.sessionId || undefined, facts)
         const refusals = guardRefusals(facts)
-        const noted = withGuardRefusalNote(data, refusals)
+        rememberGuardRefusals(
+          context.options.sessionId || undefined,
+          displayCommand ?? (callArgs as Record<string, unknown>).command,
+          refusals,
+        )
+        const noted = withGuardRefusalNote(data, refusals, definition.parameters.properties?.unconfined !== undefined)
         // The card shows only what the model was told.
         if (noted !== data) {
           data = noted as typeof data

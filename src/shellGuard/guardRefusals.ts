@@ -73,7 +73,7 @@ export function guardRefusals(
  * "+M more" is said only when the host's list is full: below 20 every
  * refused path is listed, and the count's remainder is repeats.
  */
-export function guardRefusalNote(refusals: ShellGuardRefusals): string {
+export function guardRefusalNote(refusals: ShellGuardRefusals, canEscalate = true): string {
   const { count, paths } = refusals
   const more =
     paths.length >= GUARD_REFUSED_PATH_LIMIT && count > paths.length
@@ -86,7 +86,10 @@ export function guardRefusalNote(refusals: ShellGuardRefusals): string {
     ...more,
     'Writes inside the allowed folders were made, and nothing was rolled back. ' +
       'If a refused write is needed, do not try another command, tool or path for the same change; ' +
-      'tell the user which path and why.',
+      (canEscalate
+        ? 'call this tool again with the same command, `unconfined` set to true and `unconfined_reason` ' +
+          'saying in one sentence why it has to write there, and the user is asked.'
+        : 'tell the user which path and why instead.'),
   ].join('\n')
 }
 
@@ -94,9 +97,10 @@ export function guardRefusalNote(refusals: ShellGuardRefusals): string {
 export function appendGuardRefusalNote(
   text: string,
   refusals: ShellGuardRefusals | null,
+  canEscalate = true,
 ): string {
   if (!refusals) return text
-  const note = guardRefusalNote(refusals)
+  const note = guardRefusalNote(refusals, canEscalate)
   return text ? `${text}\n\n${note}` : note
 }
 
@@ -108,11 +112,12 @@ export function appendGuardRefusalNote(
 export function withGuardRefusalNote(
   data: unknown,
   refusals: ShellGuardRefusals | null,
+  canEscalate = true,
 ): unknown {
   if (!refusals) return data
-  if (typeof data === 'string') return appendGuardRefusalNote(data, refusals)
+  if (typeof data === 'string') return appendGuardRefusalNote(data, refusals, canEscalate)
   if (isRecord(data) && typeof data.output === 'string') {
-    return { ...data, output: appendGuardRefusalNote(data.output, refusals) }
+    return { ...data, output: appendGuardRefusalNote(data.output, refusals, canEscalate) }
   }
   return data
 }

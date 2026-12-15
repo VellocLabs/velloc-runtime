@@ -1361,6 +1361,13 @@ export const es: Messages = {
   'shellSandbox.ask.movedIn': 'Esa ruta está dentro de este proyecto. Un archivo o una carpeta que se movió al proyecto después de prepararlo puede conservar sus permisos anteriores, y entonces el entorno aislado no puede escribir en él. Se soluciona revocando el acceso del entorno aislado al proyecto y preparándolo de nuevo en Configuración.',
   'shellSandbox.ask.reasonLabel': 'El motivo del modelo, en sus propias palabras:',
   'shellSandbox.ask.noReason': 'El modelo no dio ningún motivo.',
+  'shellGuard.ask.title': '¿Ejecutar {tool} sin la protección de escritura?',
+  'shellGuard.ask.effect': 'La protección de escritura bloqueó escrituras de este comando. Sin ella, el comando puede escribir en cualquier lugar donde usted pueda.',
+  'shellGuard.ask.refusedLabel': 'Bloqueado en su última ejecución:',
+  'shellGuard.ask.folder': 'Carpeta que se permitirá: {folder}',
+  'shellGuard.ask.runOnce': 'Ejecutar una vez sin la protección',
+  'shellGuard.ask.allowFolderSession': 'Permitir esta carpeta en la sesión',
+  'shellGuard.ask.allowFolderAlways': 'Permitir siempre esta carpeta',
 
   // ── Banner de aprobación del plan (modo de planificación) ──────────────
   'planEnter.title': '¿Entrar en el modo de planificación?',

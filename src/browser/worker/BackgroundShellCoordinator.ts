@@ -26,6 +26,7 @@ import {
   type ShellGuardRefusals,
 } from '../../shellGuard/guardRefusals'
 import { noteUnguardedCall } from '../../shellGuard/guardUnguarded'
+import { rememberGuardRefusals } from '../../shellGuard/guardEscalation'
 import type { TaskRegistry } from './TaskRegistry'
 import type { BackgroundShellSpawnRequest } from '../../toolkit/run/backgroundShellSink'
 import {
@@ -731,6 +732,7 @@ export class BackgroundShellCoordinator {
     const run = this.registry.getLiveByType(shellId, 'local_bash') as
       | BackgroundShellRunState | undefined
     if (!run) return
+    rememberGuardRefusals(run.spawnerSessionId || undefined, run.command, refusals ?? null)
     run.finalized = true
     this.clearTimers(run)
     this.registry.deleteLive(shellId)

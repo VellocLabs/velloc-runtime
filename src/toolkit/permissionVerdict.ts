@@ -39,6 +39,7 @@ export type VerdictReason =
   | { type: 'hook'; hookName: string }
   | { type: 'asyncAgent'; reason?: string }
   | { type: 'sandboxOverride'; reason?: string }
+  | { type: 'guardOverride'; reason?: string }
   | { type: 'classifier'; classifier: string; reason: string }
   | { type: 'workingDir'; reason?: string }
   | { type: 'safetyCheck'; classifierApprovable?: boolean; reason?: string }

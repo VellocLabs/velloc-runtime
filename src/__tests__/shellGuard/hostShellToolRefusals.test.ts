@@ -109,7 +109,7 @@ describe('a guarded exec call', () => {
       expect(typeof outcome.data).toBe('string')
       const text = outcome.data as string
       const head = exit_code === 0 ? 'added 3 packages' : 'Command exited with code 1.\nadded 3 packages'
-      expect(text).toBe(`${head}\n\n${guardRefusalNote({ count: 3, paths: OUTSIDE })}`)
+      expect(text).toBe(`${head}\n\n${guardRefusalNote({ count: 3, paths: OUTSIDE }, false)}`)
       expect(text).toContain('refused 3 writes')
       expect(outcome.uiGuardRefusals).toEqual({ count: 3, paths: OUTSIDE })
     }

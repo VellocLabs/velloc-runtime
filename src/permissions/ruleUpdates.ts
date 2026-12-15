@@ -4,6 +4,7 @@
 
 import type { WorkingState, ApprovalMode } from '../runtime/RuntimeTypes'
 import type { NexusPermissionsSettings } from '../settings/settingsTypes'
+import { withGuardFolders } from '../shellGuard/guardEscalation'
 
 type PermCtx = WorkingState['permissionRules']
 
@@ -43,6 +44,8 @@ export type RuleEdit =
     }
   | { type: 'setMode'; mode: ApprovalMode; destination?: RuleTarget }
   | { type: 'addDirectories'; directories: string[]; destination: RuleTarget }
+  /** Folders the write guard lets commands write (F-45 G27); `userSettings` also saves them to `shellGuard.allowWrite`. */
+  | { type: 'addGuardFolders'; folders: string[]; destination: RuleTarget }
   | {
       type: 'removeDirectories'
       directories: string[]
@@ -119,6 +122,8 @@ export function applyPermissionUpdate(
       for (const d of update.directories) if (d && !dirs.has(d)) dirs.set(d, { path: d, source: 'session' })
       return { ...ctx, extraWorkspaceRoots: dirs }
     }
+    case 'addGuardFolders':
+      return { ...ctx, guardFolders: withGuardFolders(ctx.guardFolders ?? [], update.folders) }
     case 'removeDirectories': {
       const dirs = new Map(ctx.extraWorkspaceRoots)
       for (const d of update.directories) dirs.delete(d)

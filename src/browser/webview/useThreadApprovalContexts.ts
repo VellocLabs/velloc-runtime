@@ -158,6 +158,9 @@ export function useThreadApprovalContexts({
         ...(queuedPermissionConfirm.permissionResult.sandbox
           ? { sandbox: queuedPermissionConfirm.permissionResult.sandbox }
           : {}),
+        ...(queuedPermissionConfirm.permissionResult.guard
+          ? { guard: queuedPermissionConfirm.permissionResult.guard }
+          : {}),
         ...(shell ? { shell } : {}),
       }
       const canAllowFolder =
@@ -187,6 +190,16 @@ export function useThreadApprovalContexts({
               type: 'addDirectories',
               directories: [request.directory],
               destination: 'session',
+            })
+          } else if (
+            (decision === 'allow-guard-folder' || decision === 'allow-guard-folder-always') &&
+            request.reason === 'guardOverride' &&
+            request.guard?.folder
+          ) {
+            ruleEdits.push({
+              type: 'addGuardFolders',
+              folders: [request.guard.folder],
+              destination: decision === 'allow-guard-folder' ? 'session' : 'userSettings',
             })
           } else if (decision === 'accept-edits') {
             ruleEdits.push({ type: 'setMode', mode: 'acceptEdits', destination: 'session' })

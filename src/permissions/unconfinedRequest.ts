@@ -26,7 +26,7 @@ export type UnconfinedRequest =
 const TOGETHER =
   `\`${UNCONFINED_ARG}\` and \`${UNCONFINED_REASON_ARG}\` go together: ` +
   `set \`${UNCONFINED_ARG}\` to true and give \`${UNCONFINED_REASON_ARG}\` one sentence saying why ` +
-  `the command has to run outside the sandbox. The command did not run.`
+  `the command has to write where it is not allowed. The command did not run.`
 
 const invalid = (problem: string): UnconfinedRequest => ({ kind: 'invalid', message: `${problem} ${TOGETHER}` })
 

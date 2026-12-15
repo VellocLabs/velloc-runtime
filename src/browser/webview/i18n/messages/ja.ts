@@ -1353,6 +1353,13 @@ export const ja: Messages = {
   'shellSandbox.ask.movedIn': 'このパスはこのプロジェクト内にあります。準備の後でプロジェクトに移動したファイルやフォルダは以前の権限のままになることがあり、その場合サンドボックスからは書き込めません。設定でプロジェクトのサンドボックスのアクセスを取り消し、もう一度準備すると解決します。',
   'shellSandbox.ask.reasonLabel': 'モデルの理由（モデル自身の言葉）:',
   'shellSandbox.ask.noReason': 'モデルは理由を示していません。',
+  'shellGuard.ask.title': '書き込みガードなしで {tool} を実行しますか？',
+  'shellGuard.ask.effect': '書き込みガードがこのコマンドの書き込みをブロックしました。ガードがないと、このコマンドはあなたが書き込める場所ならどこにでも書き込めます。',
+  'shellGuard.ask.refusedLabel': '前回の実行でブロックされた場所：',
+  'shellGuard.ask.folder': '許可するフォルダー：{folder}',
+  'shellGuard.ask.runOnce': 'ガードなしで 1 回実行',
+  'shellGuard.ask.allowFolderSession': 'このセッションでこのフォルダーを許可',
+  'shellGuard.ask.allowFolderAlways': 'このフォルダーを常に許可',
 
   // ── 計画承認バナー（計画モードのハンドシェイク） ──────────────────────
   'planEnter.title': '計画モードに入りますか？',

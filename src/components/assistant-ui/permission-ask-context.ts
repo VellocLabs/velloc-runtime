@@ -12,6 +12,9 @@ export type ApprovalPick =
   | 'allow-folder'
   | 'allow-read-folder'
   | 'accept-edits'
+  /** A write-guard ask: let the guard allow the refused folder, for the session or in settings (F-45 G27). */
+  | 'allow-guard-folder'
+  | 'allow-guard-folder-always'
 
 /** A shell ask's own detail: the line to show and what it does. */
 export type PermissionAskShell = {

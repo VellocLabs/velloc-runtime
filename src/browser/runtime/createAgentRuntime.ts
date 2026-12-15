@@ -53,6 +53,7 @@ import {
 } from './AgentRuntimeState'
 import { resolveRuntimeCwd } from '../../utils/resolveRuntimeCwd'
 import { shellSandboxAtBuild } from '../../shellSandbox/shellSandboxAtBuild'
+import { shellGuardEnabledAtBuild } from '../../shellGuard/shellGuardCall'
 import { followSandboxInSessionTools } from '../../shellSandbox/shellSandboxFollow'
 import {
   projectRootIsSandbox,
@@ -827,6 +828,8 @@ export async function createBrowserRuntime(
     resolvedSessionId,
     options.runtimeScopeSignal,
   )
+  // The write guard's switch (F-45 G22), read as the shell tools are built.
+  const shellGuardEnabled = await shellGuardEnabledAtBuild(homeDir, installedFs)
   // Deferrable skills: the template's `deferredTools` decides which defer by default; MCP servers defer
   // by default.
   const deferrableSkills = resolveDeferrableSkills(
@@ -872,7 +875,7 @@ export async function createBrowserRuntime(
   const discoveredTools = getToolsForHostManifestOrPreset(
     resolvedOptions.hostManifest,
     effectiveToolPreset,
-    { runtimeConfig, shellSandbox },
+    { runtimeConfig, shellSandbox, shellGuardEnabled },
   )
   // The template `tools:` allowlist narrows to the eager-visible tools (absent ⇒ full set). Also
   // kept: tools of deferred skills, of deferred groups, and of skills loaded via `tools:`; the
@@ -1529,6 +1532,7 @@ ${teammateAddendum}`
         getToolsForHostManifestOrPreset(resolvedOptions.hostManifest, effectiveToolPreset, {
           runtimeConfig,
           shellSandbox: view,
+          shellGuardEnabled,
         }),
       narrow: narrowToSession,
       scope: options.runtimeScopeSignal,

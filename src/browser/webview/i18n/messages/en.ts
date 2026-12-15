@@ -1397,6 +1397,13 @@ export const en = {
   'shellSandbox.ask.movedIn': 'That path is inside this project. A file or folder moved into the project after it was prepared can keep its old permissions, and the sandbox then cannot write it. Revoking the project’s sandbox access and preparing it again in Settings fixes that.',
   'shellSandbox.ask.reasonLabel': 'The model’s reason, in its own words:',
   'shellSandbox.ask.noReason': 'The model gave no reason.',
+  'shellGuard.ask.title': 'Run {tool} without the write guard?',
+  'shellGuard.ask.effect': 'The write guard blocked writes of this command. Without it, the command can write anywhere you can.',
+  'shellGuard.ask.refusedLabel': 'Blocked in its last run:',
+  'shellGuard.ask.folder': 'Folder to allow: {folder}',
+  'shellGuard.ask.runOnce': 'Run once without the guard',
+  'shellGuard.ask.allowFolderSession': 'Allow this folder for the session',
+  'shellGuard.ask.allowFolderAlways': 'Always allow this folder',
 
   // ── Plan-approval banner (plan-mode handshake) ─────────────────────────
   'planEnter.title': 'Enter plan mode?',

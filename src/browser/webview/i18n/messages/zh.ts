@@ -1348,6 +1348,13 @@ export const zh: Messages = {
   'shellSandbox.ask.movedIn': '该路径位于此项目内。项目准备完成后才移入的文件或文件夹可能保留原有权限，沙盒因此无法写入。在设置中撤销该项目的沙盒访问并重新准备即可解决。',
   'shellSandbox.ask.reasonLabel': '模型给出的理由（原话）：',
   'shellSandbox.ask.noReason': '模型没有给出理由。',
+  'shellGuard.ask.title': '在没有写入防护的情况下运行 {tool}？',
+  'shellGuard.ask.effect': '写入防护阻止了此命令的写入。没有它，该命令可以写入你能写入的任何位置。',
+  'shellGuard.ask.refusedLabel': '上次运行时被阻止：',
+  'shellGuard.ask.folder': '要允许的文件夹：{folder}',
+  'shellGuard.ask.runOnce': '不使用防护运行一次',
+  'shellGuard.ask.allowFolderSession': '在此会话中允许此文件夹',
+  'shellGuard.ask.allowFolderAlways': '始终允许此文件夹',
 
   // ── 计划审批提示条（计划模式握手） ────────────────────────────────────
   'planEnter.title': '进入计划模式？',

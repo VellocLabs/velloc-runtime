@@ -527,7 +527,7 @@ export type TaskListEntry = {
  *  `git` after a directory change, approved one call at a time. */
 export type PermissionAskReason =
   | 'sensitive-path' | 'outside-workspace' | 'outside-read' | 'suspicious-path' | 'repository-config'
-  | 'sandboxOverride'
+  | 'sandboxOverride' | 'guardOverride'
 
 /**
  * What a sandbox escalation ask shows beside the command (F-44), from the
@@ -540,6 +540,20 @@ export type SandboxEscalation = {
   deniedLine?: string
   /** That line names a path under the project's prepared root. */
   insideWorkspace?: true
+}
+
+/**
+ * What a write-guard escalation ask shows beside the command (F-45 G27),
+ * from the runtime's own records. Security: `unconfinedReason` is
+ * model-written text, folded onto one line; `refused` and `folder` come from
+ * the guard's report of the command's last run.
+ */
+export type GuardEscalation = {
+  unconfinedReason: string
+  /** The paths the guard refused in the command's last run. */
+  refused?: string[]
+  /** The folder the "allow" choices add; absent when none can be offered. */
+  folder?: string
 }
 
 /**
@@ -585,6 +599,8 @@ export type PendingPermissionRequest = {
   allowRulesOffered?: false
   /** With reason `sandboxOverride`: what the escalation shows. */
   sandbox?: SandboxEscalation
+  /** With reason `guardOverride`: what the escalation shows (F-45). */
+  guard?: GuardEscalation
 }
 
 /**
@@ -625,6 +641,8 @@ export type ToolUseConfirmPermissionResult = {
   allowRulesOffered?: false
   /** With reason `sandboxOverride`: what the escalation shows (F-44). */
   sandbox?: SandboxEscalation
+  /** With reason `guardOverride`: what the escalation shows (F-45). */
+  guard?: GuardEscalation
 }
 
 /** Who started an ask shown in another session's queue (F-13): a sub-agent, a fork or a teammate. */
@@ -689,6 +707,8 @@ export type WorkingState = {
     mode: ApprovalMode
     modeBeforePlan?: ApprovalMode
     extraWorkspaceRoots?: Map<string, { path: string; source: string }>
+    /** Folders the person allowed the write guard to let commands write, for this session (F-45 G27). */
+    guardFolders?: string[]
     allowRuleBook?: Record<string, string[]>
     denyRuleBook?: Record<string, string[]>
     askRuleBook?: Record<string, string[]>

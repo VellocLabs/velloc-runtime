@@ -20,7 +20,7 @@ import {
 } from './guardCallPlan'
 import { currentGuardEnvironment } from './guardEnvironmentHolder'
 import { nativizeForHost } from '../utils/hostPathForm'
-import { fsForContext } from '../utils/fs/runtimeFs'
+import { fsForContext, type RuntimeFs } from '../utils/fs/runtimeFs'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 
 type GuardContext = Pick<ToolCallContext, 'options' | 'readAppState'>
@@ -35,6 +35,17 @@ export async function readGuardSettings(context: Pick<ToolCallContext, 'options'
     return { kind: 'read', section: result.settings.shellGuard }
   } catch {
     return { kind: 'unreadable' }
+  }
+}
+
+/** Whether the write guard is switched on in the user settings; on when the file cannot be read. */
+export async function shellGuardEnabledAtBuild(homeDir: string | undefined, fs: RuntimeFs): Promise<boolean> {
+  if (!homeDir) return true
+  try {
+    const result = await readUserLayer(homeDir, fs)
+    return result.unread ? true : result.settings.shellGuard?.enabled !== false
+  } catch {
+    return true
   }
 }
 
@@ -65,8 +76,7 @@ async function planFor(context: GuardContext, facts: GuardFacts): Promise<GuardC
     sessionId: sessionId || undefined,
     projectRoot: projectRoot ? nativizeForHost(projectRoot, cwd) : undefined,
     additionalDirectories: additionalDirectoriesOf(context),
-    // The session's "always allow" folders arrive with the escalation ask (G27).
-    alwaysAllow: [],
+    alwaysAllow: permissionRulesOf(context)?.guardFolders ?? [],
   })
 }
 

@@ -51,6 +51,11 @@ export const ruleEditSchema = z.discriminatedUnion('type', [
     directories: z.array(z.string()),
     destination: ruleTargetSchema,
   }),
+  z.object({
+    type: z.literal('addGuardFolders'),
+    folders: z.array(z.string()),
+    destination: ruleTargetSchema,
+  }),
 ])
 
 export type PermissionUpdateInput = z.input<typeof ruleEditSchema>

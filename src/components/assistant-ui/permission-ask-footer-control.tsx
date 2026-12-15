@@ -12,6 +12,7 @@ import { shellRulesLabel } from '@/permissions/shellRuleSuggestions'
 import { shellDontAskOffer, type ShellDontAskOffer } from '@/permissions/shellAskOffer'
 import { SandboxOverrideDetails } from '@/browser/webview/shellSandbox/SandboxOverrideDetails'
 import { sandboxOverrideOf } from '@/browser/webview/shellSandbox/shellSandboxView'
+import { GuardOverrideDetails, guardOverrideOf } from '@/browser/webview/shellGuard/GuardOverrideDetails'
 
 type NoteSide = 'allow' | 'deny'
 const NOTE_SIDES: readonly NoteSide[] = ['allow', 'deny']
@@ -136,12 +137,16 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
   // Split the translated template on `{tool}` so the tool name keeps its styled
   // <code> box while the surrounding words honor the locale's word order.
   const sandboxOverride = sandboxOverrideOf(request)
+  const guardOverride = guardOverrideOf(request)
+  const overrideReason = sandboxOverride ? 'sandboxOverride' : guardOverride ? 'guardOverride' : undefined
   const [allowBefore, allowAfter] = t(
-    sandboxOverride ? 'shellSandbox.ask.title' : 'permission.allowToRun',
+    sandboxOverride ? 'shellSandbox.ask.title' : guardOverride ? 'shellGuard.ask.title' : 'permission.allowToRun',
   ).split('{tool}')
 
   if (shell) {
-    const folderOffer = canAllowFolder
+    const folderOffer = guardOverride
+      ? null
+      : canAllowFolder
       ? {
           slot: 'permission-allow-folder',
           label: t('permission.allowFolderForSession'),
@@ -160,7 +165,7 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
         data-slot="permission-banner"
         data-tool-name={request.toolName}
         data-shell="true"
-        data-reason={sandboxOverride ? 'sandboxOverride' : undefined}
+        data-reason={overrideReason}
         data-attention-source="permission"
         data-origin-kind={origin?.kind}
         data-origin-name={origin?.name}
@@ -176,7 +181,7 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
         }}
       >
         <div className="flex items-center gap-2">
-          {sandboxOverride ? (
+          {overrideReason ? (
             <ShieldOffIcon className="size-4 shrink-0 text-warning" aria-hidden="true" />
           ) : (
             <ShieldAlertIcon className="size-4 shrink-0 text-warning" aria-hidden="true" />
@@ -188,6 +193,7 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
           </span>
         </div>
         {sandboxOverride ? <SandboxOverrideDetails details={sandboxOverride} /> : null}
+        {guardOverride ? <GuardOverrideDetails details={guardOverride} /> : null}
         {origin ? (
           <div data-slot="permission-origin" className="truncate text-xs text-muted-foreground">
             {t('permission.startedBy', { name: origin.name })}
@@ -252,9 +258,31 @@ function PendingAsk({ heldAction }: { heldAction: MutableRefObject<string | null
             onClick={() => act('allow-once', notes.allow)}
             className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-highlight disabled:opacity-50"
           >
-            {t('permission.allowOnce')}
+            {guardOverride ? t('shellGuard.ask.runOnce') : t('permission.allowOnce')}
           </button>
-          {dontAsk?.kind === 'editable' ? (
+          {guardOverride?.folder ? (
+            <>
+              <button
+                type="button"
+                data-slot="permission-allow-guard-folder"
+                disabled={busy}
+                onClick={() => act('allow-guard-folder', notes.allow)}
+                className="rounded-md bg-primary px-3 py-1 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+              >
+                {t('shellGuard.ask.allowFolderSession')}
+              </button>
+              <button
+                type="button"
+                data-slot="permission-allow-guard-folder-always"
+                disabled={busy}
+                onClick={() => act('allow-guard-folder-always', notes.allow)}
+                className="rounded-md border px-3 py-1 text-xs font-medium hover:bg-highlight disabled:opacity-50"
+              >
+                {t('shellGuard.ask.allowFolderAlways')}
+              </button>
+            </>
+          ) : null}
+          {guardOverride ? null : dontAsk?.kind === 'editable' ? (
             <span className="flex max-w-full flex-wrap items-center gap-1">
               <input
                 type="text"

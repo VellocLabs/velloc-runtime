@@ -14,10 +14,12 @@ import type {
   PermissionAskCause,
   PermissionAskReason,
   SandboxEscalation,
+  GuardEscalation,
   ToolUseConfirmResolution,
 } from '../../runtime/RuntimeTypes'
 import { canConfineShell, type ShellAdmission } from '../../permissions/confinementPolicy'
 import { isGuardAvailable } from '../../shellGuard/shellGuardCall'
+import { guardEscalation, resumeAdmission } from '../../shellGuard/guardEscalationGate'
 import { readUnconfinedRequest } from '../../permissions/unconfinedRequest'
 import {
   currentSandboxView,
@@ -95,7 +97,7 @@ type RuleSetSnapshot = ReturnType<ToolCallContext['readAppState']>['permissionRu
 
 /** Where the verdict stopped for an ask. `hook`: an ask a `tool.check`
  *  extension forced. */
-export type PermissionAskStage = 'file' | 'rule' | 'fsSafety' | 'self' | 'hook'
+export type PermissionAskStage = 'file' | 'rule' | 'fsSafety' | 'self' | 'hook' | 'guard'
 
 /** What an allowed ask resumes with: its stage, the snapshot, the input the
  *  user approved. */
@@ -103,6 +105,8 @@ export type PermissionAskResume = {
   stage: PermissionAskStage
   ruleSet: RuleSetSnapshot
   askedInput: Record<string, unknown>
+  /** A `guard` ask: the folder its "allow" choices add (F-45 G27). */
+  guardFolder?: string
 }
 
 /** What the confirm dialog and the pending banner show beside an ask. */
@@ -121,6 +125,8 @@ export type ToolUseConfirmMetadata = {
   allowRulesOffered?: false
   /** With reason `sandboxOverride`: what the escalation shows (F-44). */
   sandbox?: SandboxEscalation
+  /** With reason `guardOverride`: what the escalation shows (F-45). */
+  guard?: GuardEscalation
   planText?: string
   planFilePath?: string
   restoreMode?: ApprovalMode
@@ -583,7 +589,13 @@ export async function decideToolPermission(
     tool,
     rawInput,
     callContext,
-    sandboxEscalation(tool, rawInput, callContext, await shellAutoRun(tool, callContext, verdict)),
+    guardEscalation(
+      tool,
+      rawInput,
+      callContext,
+      sandboxEscalation(tool, rawInput, callContext, await shellAutoRun(tool, callContext, verdict)),
+      after !== undefined,
+    ),
     after !== undefined,
   )
 }
@@ -819,7 +831,7 @@ async function decideByRulesAndTool(
       decision: 'allow',
       updatedInput: after.askedInput,
       permissionResult: { behavior: 'allow', updatedInput: after.askedInput },
-      admission: 'personApproved',
+      admission: resumeAdmission(after, callContext),
     }
   }
 
@@ -1080,6 +1092,7 @@ async function settlePermissionAsk(
           directory: metadata.directory,
           ...(metadata.allowRulesOffered === false ? { allowRulesOffered: false as const } : {}),
           ...(metadata.sandbox ? { sandbox: metadata.sandbox } : {}),
+          ...(metadata.guard ? { guard: metadata.guard } : {}),
           suggestions: metadata.suggestions,
         },
       },

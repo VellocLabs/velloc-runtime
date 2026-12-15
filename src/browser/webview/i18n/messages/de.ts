@@ -1360,6 +1360,13 @@ export const de: Messages = {
   'shellSandbox.ask.movedIn': 'Dieser Pfad liegt in diesem Projekt. Eine Datei oder ein Ordner, die nach der Vorbereitung in das Projekt verschoben wurden, können ihre alten Berechtigungen behalten; die Sandbox kann dann nicht darauf schreiben. Das lässt sich beheben, indem du in den Einstellungen den Sandbox-Zugriff des Projekts widerrufst und es erneut vorbereitest.',
   'shellSandbox.ask.reasonLabel': 'Die Begründung des Modells, in seinen eigenen Worten:',
   'shellSandbox.ask.noReason': 'Das Modell hat keine Begründung angegeben.',
+  'shellGuard.ask.title': '{tool} ohne Schreibsperre ausführen?',
+  'shellGuard.ask.effect': 'Die Schreibsperre hat Schreibzugriffe dieses Befehls blockiert. Ohne sie kann er überall schreiben, wo Sie schreiben können.',
+  'shellGuard.ask.refusedLabel': 'Blockiert beim letzten Lauf:',
+  'shellGuard.ask.folder': 'Ordner zum Erlauben: {folder}',
+  'shellGuard.ask.runOnce': 'Einmal ohne Sperre ausführen',
+  'shellGuard.ask.allowFolderSession': 'Ordner für diese Sitzung erlauben',
+  'shellGuard.ask.allowFolderAlways': 'Ordner immer erlauben',
 
   // ── Plan-Freigabebanner (Handshake im Planungsmodus) ───────────────────
   'planEnter.title': 'Planungsmodus starten?',

@@ -1361,6 +1361,13 @@ export const fr: Messages = {
   'shellSandbox.ask.movedIn': 'Ce chemin se trouve dans ce projet. Un fichier ou un dossier déplacé dans le projet après sa préparation peut conserver ses anciennes autorisations, et l’environnement isolé ne peut alors pas y écrire. Pour corriger cela, révoquez l’accès de l’environnement isolé au projet puis préparez-le de nouveau dans les Paramètres.',
   'shellSandbox.ask.reasonLabel': 'La raison du modèle, dans ses propres mots :',
   'shellSandbox.ask.noReason': 'Le modèle n’a donné aucune raison.',
+  'shellGuard.ask.title': 'Exécuter {tool} sans la protection en écriture ?',
+  'shellGuard.ask.effect': 'La protection en écriture a bloqué des écritures de cette commande. Sans elle, la commande peut écrire partout où vous le pouvez.',
+  'shellGuard.ask.refusedLabel': 'Bloqué lors de sa dernière exécution :',
+  'shellGuard.ask.folder': 'Dossier à autoriser : {folder}',
+  'shellGuard.ask.runOnce': 'Exécuter une fois sans la protection',
+  'shellGuard.ask.allowFolderSession': 'Autoriser ce dossier pour la session',
+  'shellGuard.ask.allowFolderAlways': 'Toujours autoriser ce dossier',
 
   // ── Bandeau de validation du plan (mode planification) ─────────────────
   'planEnter.title': 'Passer en mode planification ?',

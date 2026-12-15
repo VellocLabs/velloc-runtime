@@ -16,6 +16,7 @@ import {
   type RuleEdit,
 } from '../../permissions/ruleUpdates'
 import { coerceSessionMode, type SessionMode } from '../../permissions/sessionModes'
+import { guardFoldersSettingsPatch } from '../../shellGuard/guardEscalation'
 import type { BrowserSessionMetadata } from '../../sessions/sessionStore'
 import { PLAN_OFF_TOOL_ID } from '../../toolkit/builtin/planExit'
 import {
@@ -359,6 +360,21 @@ export class AgentPermissionCoordinator {
     if (shared.length > 0) this.host.shareRuleEdits?.(shared)
     for (const update of updates) {
       const dest = 'destination' in update ? update.destination : undefined
+      if (update.type === 'addGuardFolders') {
+        if (dest !== 'userSettings') continue
+        try {
+          await updateSectionInSource(
+            'userSettings',
+            { homeDir: runtime.options.settingsHomeDir ?? '', projectRoot: runtime.options.projectRoot },
+            runtime.installedFs,
+            'shellGuard',
+            prev => guardFoldersSettingsPatch(prev, update.folders),
+          )
+        } catch {
+          /* non-fatal — the in-session update still applies */
+        }
+        continue
+      }
       if (
         dest !== 'userSettings' &&
         dest !== 'projectSettings' &&

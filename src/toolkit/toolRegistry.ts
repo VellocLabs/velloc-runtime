@@ -58,6 +58,7 @@ import { ProposeSessionTool, WithdrawProposalTool } from './builtin/proposeSessi
 import { HandOffSessionTool } from './builtin/handOffSession'
 import { buildHostTools } from './builtin/host/hostTools'
 import { hostToolsUnderSandbox, type ShellSandboxToolView } from './builtin/host/shellSandboxTools'
+import { hostToolsUnderGuard } from './builtin/host/shellGuardTools'
 import { shellOfTool } from '../shellSandbox/shellCallConfinement'
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
 
@@ -211,6 +212,8 @@ export type HostManifestToolOptions = {
   runtimeConfig?: RuntimeConfig
   /** The sandbox as the session is built, while it is in effect for it; absent = not in effect. */
   shellSandbox?: ShellSandboxToolView
+  /** False when the user switched the write guard off (F-45 G22). */
+  shellGuardEnabled?: boolean
 }
 
 /**
@@ -224,7 +227,12 @@ export function getToolsForHostManifest(
   options: HostManifestToolOptions = {},
 ): ToolContractList {
   // The sandbox in effect (F-44) withdraws a shell tool the backend cannot confine.
-  const hosted = hostToolsUnderSandbox(manifest.hostedTools, options.shellSandbox)
+  const hosted = hostToolsUnderGuard(
+    hostToolsUnderSandbox(manifest.hostedTools, options.shellSandbox),
+    manifest.primitives,
+    options.shellSandbox,
+    options.shellGuardEnabled ?? true,
+  )
 
   if (hosted.length > 0) {
     // A script tool that runs its steps through a withdrawn shell tool goes with it.

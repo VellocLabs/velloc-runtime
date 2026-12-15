@@ -59,17 +59,20 @@ export function sandboxDescription(backend: ConfinementBackend | undefined): str
 
 const UNCONFINED_TEXT =
   'Set to true to ask the user to run this command outside the sandbox. ' + `Needs \`${UNCONFINED_REASON_ARG}\`.`
+const GUARD_UNCONFINED_TEXT =
+  'Set to true to ask the user to run this command without the write guard, or to allow the refused folder. ' +
+  `Needs \`${UNCONFINED_REASON_ARG}\`.`
 const UNCONFINED_REASON_TEXT =
   `With \`${UNCONFINED_ARG}\`: one sentence, shown to the user, saying why the command has to write outside the allowed locations.`
 
 type Parameters = HostedToolDefinition['parameters']
 
-function withEscalationArguments(parameters: Parameters, strict: boolean): Parameters {
+export function withEscalationArguments(parameters: Parameters, strict: boolean, guard = false): Parameters {
   return {
     ...parameters,
     properties: {
       ...parameters.properties,
-      [UNCONFINED_ARG]: { type: strict ? ['boolean', 'null'] : 'boolean', description: UNCONFINED_TEXT },
+      [UNCONFINED_ARG]: { type: strict ? ['boolean', 'null'] : 'boolean', description: guard ? GUARD_UNCONFINED_TEXT : UNCONFINED_TEXT },
       [UNCONFINED_REASON_ARG]: { type: strict ? ['string', 'null'] : 'string', description: UNCONFINED_REASON_TEXT },
     },
     // A strict schema lists every property as required; the two are nullable there.

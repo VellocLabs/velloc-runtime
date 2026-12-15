@@ -60,6 +60,8 @@ import { installRuntimeRenderCache } from '../../renderCache/runtimeRenderCache'
 import { readIdlePurgeEnabled } from '../../renderCache/idlePurgeFlag'
 import { installRuntimeShellSandbox } from '../../shellSandbox/runtimeShellSandbox'
 import { configureGuardEnvironment } from '../../shellGuard/guardEnvironmentHolder'
+import { readGuardHostVariables } from '../../shellGuard/guardHostEnvironment'
+import { createNativePrimitives } from '../bridge/nativePrimitives'
 import { TerminalService, type CliConversationStore } from '../../terminal/TerminalService'
 import { readProjectEnvironment } from '../../settings/projectEnvironment'
 import { settleWithoutSettings, startModelMasking } from '../../models/masking/maskingBoot'
@@ -110,6 +112,9 @@ export class ManagerBootServices {
   private managerFs: RuntimeFs | null = null
   private routineRuntimeHandle: RoutineRuntimeHandle | null = null
   private teamRegistryBooted = false
+  /** The write guard's variables as the host process holds them (F-45 G28). */
+  private guardHostVariables: Record<string, string> = {}
+  private guardVariablesReadOn: DirectPortBridgeTransport | null = null
   private storageReady = false
   private maskingBoot: Promise<void> | null = null
   /** Counts masking boots; only the latest acts on its home answer. */
@@ -367,9 +372,19 @@ export class ManagerBootServices {
   private installShellSandbox(): void {
     // The write guard (F-45) resolves its default folders from the host's
     // published environment, read when a call is planned.
-    configureGuardEnvironment(() => this.host.getHostEnvironment?.()?.env)
+    configureGuardEnvironment(() => ({ ...this.guardHostVariables, ...(this.host.getHostEnvironment?.()?.env ?? {}) }))
     const manifest = this.host.getHostManifest?.() ?? null
-    if (!this.host.getHomeDir() || !this.host.getDirectBridgeTransport() || !manifest) return
+    const transport = this.host.getDirectBridgeTransport()
+    if (transport && manifest && this.guardVariablesReadOn !== transport) {
+      this.guardVariablesReadOn = transport
+      void readGuardHostVariables(createNativePrimitives({ transport, createRequestId: () => this.host.createBridgeRequestId(), manifest }).shell)
+        .then(values => {
+          // A failed read keeps what an earlier one found; the variables are the host process's own.
+          if (Object.keys(values).length > 0) this.guardHostVariables = values
+          else if (this.guardVariablesReadOn === transport) this.guardVariablesReadOn = null
+        })
+    }
+    if (!this.host.getHomeDir() || !transport || !manifest) return
     installRuntimeShellSandbox({
       transport: () => this.host.getDirectBridgeTransport(),
       manifest: () => this.host.getHostManifest?.() ?? null,

@@ -1350,6 +1350,13 @@ export const ko: Messages = {
   'shellSandbox.ask.movedIn': '이 경로는 이 프로젝트 안에 있습니다. 준비한 뒤에 프로젝트로 옮긴 파일이나 폴더는 이전 권한을 그대로 유지할 수 있으며, 그러면 격리 환경에서 쓸 수 없습니다. 설정에서 프로젝트의 격리 환경 접근을 취소한 뒤 다시 준비하면 해결됩니다.',
   'shellSandbox.ask.reasonLabel': '모델이 직접 밝힌 이유:',
   'shellSandbox.ask.noReason': '모델이 이유를 밝히지 않았습니다.',
+  'shellGuard.ask.title': '쓰기 가드 없이 {tool}을(를) 실행할까요?',
+  'shellGuard.ask.effect': '쓰기 가드가 이 명령의 쓰기를 차단했습니다. 가드가 없으면 이 명령은 사용자가 쓸 수 있는 모든 곳에 쓸 수 있습니다.',
+  'shellGuard.ask.refusedLabel': '마지막 실행에서 차단됨:',
+  'shellGuard.ask.folder': '허용할 폴더: {folder}',
+  'shellGuard.ask.runOnce': '가드 없이 한 번 실행',
+  'shellGuard.ask.allowFolderSession': '이 세션에서 이 폴더 허용',
+  'shellGuard.ask.allowFolderAlways': '이 폴더를 항상 허용',
 
   // ── 계획 승인 배너(계획 모드 핸드셰이크) ──────────────────────────────
   'planEnter.title': '계획 모드로 전환할까요?',
