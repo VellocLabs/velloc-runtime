@@ -38,7 +38,7 @@ describe('the allowed folders of one call', () => {
       environment: ENV,
     })
     expect(allow).not.toContain('C:\\Users\\max\\AppData\\Local\\npm-cache')
-    expect(allow).toContain('C:\\Users\\max\\.cargo')
+    expect(allow).toContain('C:\\Users\\max\\.cargo\\registry')
     const stillOn = guardRulesForCall({
       projectRoot: ROOT,
       userSettings: { defaults: { node: true } as unknown as Record<string, false> },
