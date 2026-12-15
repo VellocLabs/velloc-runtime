@@ -14,7 +14,9 @@ import { isMessageKey, type TranslateFn } from './i18n/translate'
 import {
   extractBackgroundShellResultPreview,
   isBackgroundShellToolName,
+  readPartWritesBlocked,
   shouldLazyLoadToolDetail,
+  withShellWritesBlocked,
 } from '../../utils/toolCallDetails'
 import {
   STOPPED_BY_USER_TEXT,
@@ -471,6 +473,8 @@ export function extractToolResultBlocks(message: UserRow): Array<{
   toolUseId: string
   rawValue: unknown
   isError: boolean
+  /** A guarded shell call's refused-write count (F-45 G26). */
+  writesBlocked?: number
 }> {
   const content = message.message.content
   if (!Array.isArray(content)) {
@@ -481,6 +485,7 @@ export function extractToolResultBlocks(message: UserRow): Array<{
     toolUseId: string
     rawValue: unknown
     isError: boolean
+    writesBlocked?: number
   }> = []
 
   for (const part of content) {
@@ -495,10 +500,12 @@ export function extractToolResultBlocks(message: UserRow): Array<{
       continue
     }
 
+    const writesBlocked = readPartWritesBlocked(record)
     results.push({
       toolUseId,
       rawValue: record.result,
       isError: record.isError === true,
+      ...(writesBlocked !== null ? { writesBlocked } : {}),
     })
   }
 
@@ -640,7 +647,10 @@ export function collectToolResults(
           lazyDetail &&
           toolCallInfo?.toolName &&
           isBackgroundShellToolName(toolCallInfo.toolName)
-            ? extractBackgroundShellResultPreview(result.rawValue) ?? undefined
+            ? withShellWritesBlocked(
+                extractBackgroundShellResultPreview(result.rawValue),
+                result.writesBlocked ?? null,
+              )
             : undefined,
         isError: result.isError,
       })

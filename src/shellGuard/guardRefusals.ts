@@ -1,0 +1,118 @@
+/**
+ * Contract: what a guarded shell call's refused writes become (F-45 G25,
+ * G26). Pure. The host's result facts (G5) are read defensively, and only
+ * they are used: the command's own output never adds or hides a refusal
+ * (G6). A call with no refused write gets nothing: no note, no card line.
+ *   - `readShellGuardFacts`: the facts as the host sent them, or null.
+ *   - `guardRefusals`: the count and paths the tool card shows (G26).
+ *   - `guardRefusalNote`: the note the model gets after the command's own
+ *     output and exit code, whatever the exit code (G25).
+ *   - `appendGuardRefusalNote`, `withGuardRefusalNote`: a shell result's text,
+ *     or the result, with that note appended.
+ */
+import type { BridgeShellGuardFacts } from '../browser/bridge/protocol/shellGuard'
+
+/** The host lists at most this many distinct refused paths (G5). */
+export const GUARD_REFUSED_PATH_LIMIT = 20
+
+/**
+ * The tool-result part field holding a shell call's refused-write count, for
+ * the card's collapsed label (G26). UI only: the model request keeps a tool
+ * result's `result` alone, and the persisted transcript keeps the field
+ * beside its slim preview.
+ */
+export const SHELL_WRITES_BLOCKED_KEY = 'writesBlocked'
+
+/** The refused writes of one call, as the tool card shows them (G26). */
+export type ShellGuardRefusals = {
+  /** Every refused write, repeats included; at least 1. */
+  count: number
+  /** Up to 20 distinct refused paths, in the order first refused. */
+  paths: string[]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * The `guard` facts of a host result or exit record, or null when there are
+ * none. Paths that are not non-empty strings are dropped and the list is cut
+ * at 20; a count below the number of listed paths is raised to it.
+ */
+export function readShellGuardFacts(value: unknown): BridgeShellGuardFacts | null {
+  if (!isRecord(value)) return null
+  const refused = Array.isArray(value.refused)
+    ? value.refused
+        .filter((path): path is string => typeof path === 'string' && path.length > 0)
+        .slice(0, GUARD_REFUSED_PATH_LIMIT)
+    : []
+  const rawCount = value.refusedCount
+  const count =
+    typeof rawCount === 'number' && Number.isFinite(rawCount) && rawCount > 0
+      ? Math.floor(rawCount)
+      : 0
+  return {
+    applied: value.applied === true,
+    reason: typeof value.reason === 'string' ? value.reason : '',
+    refused,
+    refusedCount: Math.max(count, refused.length),
+  }
+}
+
+/** The refused writes of a call, or null when it refused none. */
+export function guardRefusals(
+  facts: BridgeShellGuardFacts | null | undefined,
+): ShellGuardRefusals | null {
+  if (!facts || facts.refusedCount <= 0) return null
+  return { count: facts.refusedCount, paths: [...facts.refused] }
+}
+
+/**
+ * The note appended after a guarded call's own output (G25). Model-facing.
+ * "+M more" is said only when the host's list is full: below 20 every
+ * refused path is listed, and the count's remainder is repeats.
+ */
+export function guardRefusalNote(refusals: ShellGuardRefusals): string {
+  const { count, paths } = refusals
+  const more =
+    paths.length >= GUARD_REFUSED_PATH_LIMIT && count > paths.length
+      ? [`+${count - paths.length} more`]
+      : []
+  return [
+    `[write guard] This command ran under the write guard, which refused ${count} ` +
+      `${count === 1 ? 'write' : 'writes'} outside the folders it may write (each failed as "access denied"):`,
+    ...paths,
+    ...more,
+    'Writes inside the allowed folders were made, and nothing was rolled back. ' +
+      'If a refused write is needed, do not try another command, tool or path for the same change; ' +
+      'tell the user which path and why.',
+  ].join('\n')
+}
+
+/** A result's text with the note after it; unchanged when nothing was refused. */
+export function appendGuardRefusalNote(
+  text: string,
+  refusals: ShellGuardRefusals | null,
+): string {
+  if (!refusals) return text
+  const note = guardRefusalNote(refusals)
+  return text ? `${text}\n\n${note}` : note
+}
+
+/**
+ * A shell result with the note appended: to a string result, or to the
+ * `output` of a `{ output, exit_code }` result. Any other result, or no
+ * refused write, comes back unchanged.
+ */
+export function withGuardRefusalNote(
+  data: unknown,
+  refusals: ShellGuardRefusals | null,
+): unknown {
+  if (!refusals) return data
+  if (typeof data === 'string') return appendGuardRefusalNote(data, refusals)
+  if (isRecord(data) && typeof data.output === 'string') {
+    return { ...data, output: appendGuardRefusalNote(data.output, refusals) }
+  }
+  return data
+}

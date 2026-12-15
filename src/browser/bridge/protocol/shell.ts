@@ -1,7 +1,7 @@
 /** `shell` bridge capability: the streaming / persistent / pseudoconsole spawns below, `resize` and `env`. */
 
 import type { BridgeConfinementPolicy } from './confinement'
-import type { BridgeShellGuardInput } from './shellGuard'
+import type { BridgeShellGuardFacts, BridgeShellGuardInput } from './shellGuard'
 
 /**
  * The streaming surface (F-25): `shell.spawn` output arrives as base64
@@ -93,6 +93,9 @@ export type BridgeShellPersistentRecord = {
   timedOut?: boolean
   endedMs?: number
   durationMs?: number
+  /** The guard's facts for an ended child that was spawned with `guard`
+   *  (F-45 G5), on a host that reports them here. */
+  guard?: BridgeShellGuardFacts
 }
 
 export type BridgeShellStreamFoundResult = { found: boolean }
@@ -112,6 +115,8 @@ export type BridgeShellOnStreamExitPayload = {
   timedOut: boolean
   killed: boolean
   durationMs: number
+  /** Present when the spawn sent `guard` (F-45 G5). */
+  guard?: BridgeShellGuardFacts
 }
 
 export type ShellBridgeActionMap = {

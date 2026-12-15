@@ -1531,6 +1531,10 @@ export const fr: Messages = {
   'toolDetail.noStoredDetails':
     'Aucun détail d’outil enregistré n’a été trouvé pour cet appel.',
   'toolDetail.emptyFile': 'Fichier vide.',
+  'toolDetail.writesBlockedOne': '1 écriture bloquée',
+  'toolDetail.writesBlockedMany': '{count} écritures bloquées',
+  'toolDetail.writesBlockedLabel': 'Écritures bloquées :',
+  'toolDetail.writesBlockedMore': '+{count} autres écritures',
 
   // ── Surfaces de différences ────────────────────────────────────────────
   'diff.noChanges': 'Aucune modification.',

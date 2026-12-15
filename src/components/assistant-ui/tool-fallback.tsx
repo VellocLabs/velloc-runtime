@@ -35,9 +35,14 @@ import { useBackgroundTasksContext } from "@/components/assistant-ui/background-
 import { useToolGroupContext } from "@/components/assistant-ui/tool-group-context";
 import {
   extractBackgroundShellResultPreview,
+  extractShellWritesBlocked,
   isBackgroundShellToolName,
   shouldLazyLoadToolDetail,
 } from "../../utils/toolCallDetails";
+import {
+  GUARD_REFUSED_PATH_LIMIT,
+  type ShellGuardRefusals,
+} from "../../shellGuard/guardRefusals";
 import type { BrowserToolCallDetailRecord } from "../../utils/toolCallDetails";
 import {
   EDIT_TOOL_ID,
@@ -184,6 +189,7 @@ function ToolFallbackTrigger({
   descriptionTense,
   labelOverride,
   onTitleClick,
+  notice,
   trailingAction,
   className,
   ...props
@@ -199,6 +205,9 @@ function ToolFallbackTrigger({
   /** When set, the label becomes a link that runs this instead of toggling the
    *  card (e.g. open the Edit diff in the right panel). */
   onTitleClick?: () => void;
+  /** A short fact after the label that shows while the card is collapsed
+   *  (a shell call's "N writes blocked"). */
+  notice?: string;
   /** Inline action between the label and the ">" chevron: the ">>" jump affordance
    *  (PanelJumpChevron / BackgroundTaskJumpButton). Must stop click propagation so it
    *  doesn't toggle the card. */
@@ -285,6 +294,14 @@ function ToolFallbackTrigger({
           </span>
         )}
       </span>
+      {notice ? (
+        <span
+          data-slot="tool-fallback-trigger-notice"
+          className="aui-tool-fallback-trigger-notice shrink-0 text-muted-foreground"
+        >
+          {notice}
+        </span>
+      ) : null}
       {trailingAction}
       <ChevronDownIcon
         data-slot="tool-fallback-trigger-chevron"
@@ -342,6 +359,41 @@ function ToolFallbackArgs({
     >
       <p className="mb-2 font-semibold">Args:</p>
       <ToolDetailTree value={value} />
+    </div>
+  );
+}
+
+/** A shell call's refused writes under the write guard, expanded (F-45 G26):
+ *  the paths the host listed and, when its list is full, how many more
+ *  writes it refused (below the cap every path is listed). */
+export function ToolFallbackWritesBlocked({
+  refusals,
+  className,
+}: {
+  refusals: ShellGuardRefusals;
+  className?: string;
+}) {
+  const t = useT();
+  const more =
+    refusals.paths.length >= GUARD_REFUSED_PATH_LIMIT
+      ? refusals.count - refusals.paths.length
+      : 0;
+  return (
+    <div
+      data-slot="tool-fallback-writes-blocked"
+      className={cn("aui-tool-fallback-writes-blocked px-4", className)}
+    >
+      <p className="mb-2 font-semibold">{t("toolDetail.writesBlockedLabel")}</p>
+      <ul className="flex flex-col gap-0.5 font-mono text-xs break-all">
+        {refusals.paths.map((path, index) => (
+          <li key={`${index}:${path}`}>{path}</li>
+        ))}
+      </ul>
+      {more > 0 ? (
+        <p className="mt-1 text-muted-foreground">
+          {t("toolDetail.writesBlockedMore", { count: more })}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -821,6 +873,19 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
     ? extractBackgroundShellResultPreview(backgroundShellResult)
     : null;
   const shellBackgroundTaskId = shellPreview?.shell_id ?? null;
+  // The write guard's refused writes (F-45 G26): the paths come with the
+  // detail; the count is on the slim preview so the collapsed card shows it.
+  const guardRefusals = isBackgroundShellToolName(toolName)
+    ? detail?.guardRefusals
+    : undefined;
+  const writesBlocked = isBackgroundShellToolName(toolName)
+    ? (guardRefusals?.count ?? extractShellWritesBlocked(result))
+    : null;
+  const writesBlockedNotice = writesBlocked
+    ? writesBlocked === 1
+      ? t("toolDetail.writesBlockedOne")
+      : t("toolDetail.writesBlockedMany", { count: writesBlocked })
+    : undefined;
   const isShellBackgroundRequest = isBackgroundShellRequest(toolName, args);
   const isShellRunningHandoff = Boolean(
     shellPreview?.status === "running" ||
@@ -1010,6 +1075,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
                 )
               : undefined)
         }
+        notice={writesBlockedNotice}
         onTitleClick={
           isEdit && openDiff
             ? handleOpenEditDiff
@@ -1076,6 +1142,12 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
             ) : null}
             {lazyDetail && detailError ? (
               <div className="px-4 text-body text-destructive">{detailError}</div>
+            ) : null}
+            {guardRefusals ? (
+              <ToolFallbackWritesBlocked
+                refusals={guardRefusals}
+                className={cn(isCancelled && "opacity-60")}
+              />
             ) : null}
             {isAgent ? (
               <AgentToolDetail

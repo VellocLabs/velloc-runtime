@@ -7,6 +7,7 @@ import type { QueryRuntimeDeps } from '../../runtime/interfaces/QueryRuntimeDeps
 import type { ModelReplyRow, Message } from '../../runtime/RuntimeTypes'
 import type { ToolOutcome } from '../toolContract'
 import type { FileChangeDiff } from '../../utils/fileChangeHunks'
+import { SHELL_WRITES_BLOCKED_KEY, type ShellGuardRefusals } from '../../shellGuard/guardRefusals'
 import {
   MSG_TYPE_USER,
   ROLE_USER,
@@ -57,6 +58,10 @@ export function toolOutcomeMessage(params: {
   toolResultData?: unknown
   /** UI-only diff for file edits; kept on the detail record, never sent. */
   editDiff?: FileChangeDiff
+  /** UI-only refused writes of a guarded shell call (F-45 G26): the count
+   *  rides the result part for the collapsed card, the paths the detail
+   *  record. Never sent. */
+  guardRefusals?: ShellGuardRefusals
   /** `content` when an answer supplied it in place of the result: kept on
    *  the detail record so a reloaded row reads the same. */
   modelContent?: ToolResultContentPart[]
@@ -75,6 +80,9 @@ export function toolOutcomeMessage(params: {
           result: params.content,
           ...(params.isError ? { isError: true } : {}),
           toolCallId: params.callRef,
+          ...(params.guardRefusals
+            ? { [SHELL_WRITES_BLOCKED_KEY]: params.guardRefusals.count }
+            : {}),
         },
       ],
     },
@@ -89,6 +97,7 @@ export function toolOutcomeMessage(params: {
             args: params.toolArgs,
             result: params.toolResultData,
             ...(params.editDiff ? { editDiff: params.editDiff } : {}),
+            ...(params.guardRefusals ? { guardRefusals: params.guardRefusals } : {}),
             ...(params.modelContent ? { modelContent: params.modelContent } : {}),
             ...(params.isError ? { isError: true } : {}),
           },
@@ -270,6 +279,7 @@ export async function* shapeStage(run: AdmittedRun): AsyncGenerator<DeferredMess
       toolArgs: run.runInput,
       toolResultData: result.data,
       editDiff: result.uiEditDiff,
+      guardRefusals: result.uiGuardRefusals,
       isError: softFailure,
     }),
     contextPatch: result.contextPatch

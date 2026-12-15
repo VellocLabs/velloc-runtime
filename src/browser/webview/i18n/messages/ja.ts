@@ -1521,6 +1521,10 @@ export const ja: Messages = {
   'toolDetail.concurrentBatch': '並行バッチ',
   'toolDetail.noStoredDetails': 'この呼び出しのツール詳細は保存されていません。',
   'toolDetail.emptyFile': '空のファイルです。',
+  'toolDetail.writesBlockedOne': '1 件の書き込みをブロック',
+  'toolDetail.writesBlockedMany': '{count} 件の書き込みをブロック',
+  'toolDetail.writesBlockedLabel': 'ブロックされた書き込み：',
+  'toolDetail.writesBlockedMore': 'ほかに {count} 件の書き込み',
 
   // ── 差分サーフェス（DiffPanel、TurnDiffSummary、編集ツールの差分） ─────
   'diff.noChanges': '変更はありません。',

@@ -1515,6 +1515,10 @@ export const zh: Messages = {
   'toolDetail.concurrentBatch': '并发批次',
   'toolDetail.noStoredDetails': '没有找到这次调用的工具详情。',
   'toolDetail.emptyFile': '空文件。',
+  'toolDetail.writesBlockedOne': '已拦截 1 次写入',
+  'toolDetail.writesBlockedMany': '已拦截 {count} 次写入',
+  'toolDetail.writesBlockedLabel': '被拦截的写入：',
+  'toolDetail.writesBlockedMore': '另有 {count} 次写入',
 
   // ── 差异界面（DiffPanel、TurnDiffSummary、编辑工具差异） ───────────────
   'diff.noChanges': '没有变更。',

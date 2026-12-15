@@ -1531,6 +1531,10 @@ export const es: Messages = {
   'toolDetail.noStoredDetails':
     'No se encontraron detalles de herramienta guardados para esta llamada.',
   'toolDetail.emptyFile': 'Archivo vacío.',
+  'toolDetail.writesBlockedOne': '1 escritura bloqueada',
+  'toolDetail.writesBlockedMany': '{count} escrituras bloqueadas',
+  'toolDetail.writesBlockedLabel': 'Escrituras bloqueadas:',
+  'toolDetail.writesBlockedMore': '+{count} escrituras más',
 
   // ── Superficies de diferencias ─────────────────────────────────────────
   'diff.noChanges': 'Sin cambios.',

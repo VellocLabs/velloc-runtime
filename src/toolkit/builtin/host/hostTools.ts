@@ -47,6 +47,12 @@ import { currentSandboxView, withoutUnconfinedArgs } from '../../../shellSandbox
 import { withGuard } from '../../../shellGuard/guardCallPlan'
 import { planHostShellGuard } from '../../../shellGuard/shellGuardCall'
 import {
+  guardRefusals,
+  readShellGuardFacts,
+  withGuardRefusalNote,
+  type ShellGuardRefusals,
+} from '../../../shellGuard/guardRefusals'
+import {
   hostRefusedStart,
   planHostShellCall,
   setupFailedResult,
@@ -600,6 +606,8 @@ function buildHostTool(
       }
       let shellProbeHeld = false
       let data: ReturnType<typeof renderHostResult>
+      // The write guard's refused writes (F-45 G26), for the tool card.
+      let shellRefusals: ShellGuardRefusals | null = null
       const agentMeta = extractAgentMeta(rawResult)
       try {
       // The host answers with data; the sentences the model reads are the
@@ -707,6 +715,8 @@ function buildHostTool(
               // (the model is seeing the result right now).
               shellController.acknowledgeResult?.(taskId)
               data = buildForegroundShellResult(snap, taskId)
+              // A spawned child's guard note is already in its output.
+              shellRefusals = snap.guardRefusals ?? null
             } else {
               if (shellProbe) {
                 holdShellMutationProbe(taskId, shellProbe, context.options.sessionId)
@@ -748,6 +758,15 @@ function buildHostTool(
             sessionId: context.options.sessionId || undefined,
             command: displayCommand ?? (callArgs as Record<string, unknown>).command,
           })) as typeof data
+      }
+      // A guarded `exec.*` call: the host's facts become the note after the
+      // command's output, whatever its exit code (F-45 G25, G6).
+      if (shellGuard && !workerShell) {
+        const raw = unwrapData(rawResult)
+        shellRefusals = guardRefusals(
+          readShellGuardFacts(raw && typeof raw === 'object' ? (raw as { guard?: unknown }).guard : undefined),
+        )
+        data = withGuardRefusalNote(data, shellRefusals) as typeof data
       }
       // Conditional-rules trigger: a successful Read adds its path to
       // `nestedMemoryAttachmentTriggers`. Record the read file path so the query
@@ -796,7 +815,11 @@ function buildHostTool(
             : { data: enriched.modelData, uiEditDiff: enriched.editDiff }
         }
       }
-      return agentMeta ? { data, agentMeta } : { data }
+      return {
+        data,
+        ...(agentMeta ? { agentMeta } : {}),
+        ...(shellRefusals ? { uiGuardRefusals: shellRefusals } : {}),
+      }
     },
     readsOnly: input => isHostedToolReadOnly(definition.name, definition.readOnly, input),
     parallelSafe: () => definition.concurrencySafe === true,

@@ -6,6 +6,11 @@ import type {
 } from '../runtime/RuntimeTypes'
 import type { FileChangeDiff } from './fileChangeHunks'
 import {
+  GUARD_REFUSED_PATH_LIMIT,
+  SHELL_WRITES_BLOCKED_KEY,
+  type ShellGuardRefusals,
+} from '../shellGuard/guardRefusals'
+import {
   MSG_TYPE_ASSISTANT,
   MSG_TYPE_USER,
   MSG_TYPE_SYSTEM,
@@ -79,6 +84,45 @@ export type BackgroundShellResultPreview = {
   //               jump to the drawer item AND keeps its normal (lazy) output
   //               body. See buildForegroundShellResult in toolkit/builtin/host/shellArgs.ts.
   status: 'running' | 'completed'
+}
+
+/** The card's slim result preview with the count folded in. */
+export type ShellWritesBlockedPreview = { writes_blocked: number }
+
+function positiveCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null
+}
+
+/** A tool-result part's refused-write count, or null. */
+export function readPartWritesBlocked(part: Record<string, unknown>): number | null {
+  return positiveCount(part[SHELL_WRITES_BLOCKED_KEY])
+}
+
+/** A shell card's preview with the refused-write count added; the preview
+ *  alone (or undefined) when there is none. */
+export function withShellWritesBlocked<T extends object>(
+  preview: T | null | undefined,
+  count: number | null,
+): (T & Partial<ShellWritesBlockedPreview>) | ShellWritesBlockedPreview | undefined {
+  if (count === null) return preview ?? undefined
+  return { ...(preview ?? {}), writes_blocked: count } as T & ShellWritesBlockedPreview
+}
+
+/** The refused-write count a shell card's preview carries, or null. */
+export function extractShellWritesBlocked(source: unknown): number | null {
+  const obj = asRecord(source)
+  return obj ? positiveCount(obj.writes_blocked) : null
+}
+
+/** A detail record's refused writes, or undefined when malformed. */
+export function readShellGuardRefusals(value: unknown): ShellGuardRefusals | undefined {
+  const obj = asRecord(value)
+  const count = obj ? positiveCount(obj.count) : null
+  if (!obj || count === null || !Array.isArray(obj.paths)) return undefined
+  const paths = obj.paths
+    .filter((path): path is string => typeof path === 'string' && path.length > 0)
+    .slice(0, GUARD_REFUSED_PATH_LIMIT)
+  return { count: Math.max(count, paths.length), paths }
 }
 
 export function isBackgroundShellToolName(toolName: string): boolean {
@@ -229,6 +273,8 @@ export type BrowserToolCallDetailRecord = BrowserToolCallDetailRef & {
   // rides the detail record only — it is never folded into the model-facing
   // `result` by hydrateMessageToolPayloads, so it can't bloat the transcript.
   editDiff?: FileChangeDiff
+  /** UI-only: a shell call's refused writes under the write guard (F-45 G26). */
+  guardRefusals?: ShellGuardRefusals
   /** The parts the model reads in place of `result`, when the call's answer
    *  supplied them; `result` stays the record the UI and hooks read. */
   modelContent?: ToolResultContentPart[]
@@ -331,12 +377,14 @@ export function getToolCallDetailsFromMessage(
 
     const detailRef = toToolCallDetailRef(toolCallId, toolName)
     if (detailRef) {
+      const guardRefusals = readShellGuardRefusals(detailRecord.guardRefusals)
       details.push({
         toolCallId: detailRef.toolCallId,
         toolName: detailRef.toolName,
         args: detailRecord.args,
         result: detailRecord.result,
         editDiff: detailRecord.editDiff as FileChangeDiff | undefined,
+        ...(guardRefusals ? { guardRefusals } : {}),
         ...(Array.isArray(detailRecord.modelContent)
           ? { modelContent: detailRecord.modelContent as ToolResultContentPart[] }
           : {}),
@@ -446,6 +494,11 @@ export function mergeToolCallDetails(
         : current?.editDiff !== undefined
           ? cloneValue(current.editDiff)
           : undefined,
+    ...(incoming.guardRefusals !== undefined
+      ? { guardRefusals: cloneValue(incoming.guardRefusals) }
+      : current?.guardRefusals !== undefined
+        ? { guardRefusals: cloneValue(current.guardRefusals) }
+        : {}),
     // One answer's parts: a later record of the call without them drops them.
     ...(incoming.modelContent !== undefined
       ? { modelContent: cloneValue(incoming.modelContent) }

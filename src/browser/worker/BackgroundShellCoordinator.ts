@@ -19,6 +19,12 @@ import {
   classifyShellExit,
   type ShellRunObservation,
 } from './shellFormatting'
+import {
+  appendGuardRefusalNote,
+  guardRefusals,
+  readShellGuardFacts,
+  type ShellGuardRefusals,
+} from '../../shellGuard/guardRefusals'
 import type { TaskRegistry } from './TaskRegistry'
 import type { BackgroundShellSpawnRequest } from '../../toolkit/run/backgroundShellSink'
 import {
@@ -112,6 +118,8 @@ export type FinishedBackgroundShellRecord = {
   status: 'success' | 'error' | 'stopped'
   summary: string
   exitCode?: number | null
+  /** The write guard's refused writes, when it refused any (F-45 G26). */
+  guardRefusals?: ShellGuardRefusals
   startedAt: number
   finishedAt: number
 }
@@ -140,6 +148,8 @@ export type SubAgentSnapshot = {
   taskType?: 'local_agent' | 'local_bash' | 'local_supershell'
   output: string
   exitCode?: number | null
+  /** A finished shell's refused writes (F-45 G26); `output` already holds the note. */
+  guardRefusals?: ShellGuardRefusals
   startedAt: number
   updates?: number
   lastActivityAt?: number
@@ -289,6 +299,7 @@ export function finishedShellToSnapshot(
     taskType: 'local_bash',
     output: rec.summary,
     exitCode: rec.exitCode,
+    ...(rec.guardRefusals ? { guardRefusals: rec.guardRefusals } : {}),
     startedAt: rec.startedAt,
   }
 }
@@ -558,6 +569,7 @@ export class BackgroundShellCoordinator {
     // deadline counts only when the host's record says the kill landed: a
     // child that exited on its own just before is reported as it exited.
     const killed = Boolean(record.killed)
+    const guard = readShellGuardFacts(record.guard)
     const deadlineKilled = killed && Boolean(run.timedOut)
     return {
       ok: true,
@@ -570,6 +582,7 @@ export class BackgroundShellCoordinator {
         timedOut: Boolean(record.timedOut) || deadlineKilled,
         killed: Boolean(record.killed),
         ...(typeof record.durationMs === 'number' ? { durationMs: record.durationMs } : {}),
+        ...(guard ? { guard } : {}),
       },
     }
   }
@@ -662,7 +675,8 @@ export class BackgroundShellCoordinator {
       return
     }
     if (!result.running) {
-      this.finalize(shellId, classifyShellExit(result), formatShellSummary(result), result.exitCode)
+      this.finalize(shellId, classifyShellExit(result), formatShellSummary(result), result.exitCode,
+        guardRefusals(result.guard))
       return
     }
     this.host.scheduleSummary()
@@ -710,6 +724,7 @@ export class BackgroundShellCoordinator {
     status: 'success' | 'error' | 'stopped',
     summary: string,
     exitCode?: number | null,
+    refusals?: ShellGuardRefusals | null,
   ): void {
     const run = this.registry.getLiveByType(shellId, 'local_bash') as
       | BackgroundShellRunState | undefined
@@ -732,6 +747,7 @@ export class BackgroundShellCoordinator {
       status,
       summary,
       exitCode,
+      ...(refusals ? { guardRefusals: refusals } : {}),
       startedAt: run.startedAt,
       finishedAt: Date.now(),
     }
@@ -803,7 +819,8 @@ export class BackgroundShellCoordinator {
       if (!status.result.found) return 'not_found'
       if (!status.result.running) {
         this.finalize(shellId, classifyShellExit(status.result),
-          formatShellSummary(status.result), status.result.exitCode)
+          formatShellSummary(status.result), status.result.exitCode,
+          guardRefusals(status.result.guard))
         const fin = this.registry.getFinishedByType(shellId, 'local_bash') as
           | { status: string } | undefined
         return fin?.status === 'stopped' ? 'stopped' : 'already_finished'
@@ -821,13 +838,15 @@ export class BackgroundShellCoordinator {
     if (!terminal.found) return 'not_found'
 
     if (terminal.killed && !terminal.timedOut) {
+      const refusals = guardRefusals(terminal.guard)
       this.finalize(shellId, 'stopped',
-        joinShellOutput(terminal) || run.output || 'Stopped by request.', terminal.exitCode)
+        appendGuardRefusalNote(joinShellOutput(terminal) || run.output || 'Stopped by request.', refusals),
+        terminal.exitCode, refusals)
       return 'stopped'
     }
 
     this.finalize(shellId, classifyShellExit(terminal),
-      formatShellSummary(terminal), terminal.exitCode)
+      formatShellSummary(terminal), terminal.exitCode, guardRefusals(terminal.guard))
     const fin = this.registry.getFinishedByType(shellId, 'local_bash') as
       | { status: string } | undefined
     return fin?.status === 'stopped' ? 'stopped' : 'already_finished'

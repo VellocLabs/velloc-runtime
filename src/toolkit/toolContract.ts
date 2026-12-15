@@ -7,6 +7,7 @@ import type { AdmittedRun, DeferredMessageUpdate, StageStep } from './run/execut
 import type { AgentProfile, Message } from '../runtime/RuntimeTypes'
 import type { PageFingerprint } from '../engine/loop/agentLoopState'
 import type { FileChangeDiff } from '../utils/fileChangeHunks'
+import type { ShellGuardRefusals } from '../shellGuard/guardRefusals'
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import type { ToolCallContext } from './toolCallContext'
 import type { ShellAdmission } from '../permissions/confinementPolicy'
@@ -61,6 +62,9 @@ export type ToolOutcome<T> = {
   agentMeta?: AgentToolMeta
   /** A file diff for the UI only; never part of what the model reads. */
   uiEditDiff?: FileChangeDiff
+  /** A shell call's refused writes under the write guard, for the tool card
+   *  only (F-45 G26); the model reads the note in `data`. */
+  uiGuardRefusals?: ShellGuardRefusals
   /**
    * The call failed but still returns a normal body. The result block is
    * flagged as an error (`isError` is the provider's error flag) while
