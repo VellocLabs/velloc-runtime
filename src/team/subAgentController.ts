@@ -4,6 +4,8 @@
  * `getSubAgentController()`, null outside the background runtime.
  */
 
+import type { ShellGuardRefusals } from '../shellGuard/guardRefusals'
+
 /** A point-in-time view of a background task, for `TaskOutput`. */
 export type SubAgentSnapshot = {
   /** The task id — `subagent-…` for agents, or the shell_id for local_bash. */
@@ -28,6 +30,9 @@ export type SubAgentSnapshot = {
    *  the raw foreground `Exec` result `{output, exit_code}` carries). Absent for agents /
    *  while running; -1 / null when the host reported no code. */
   exitCode?: number | null
+  /** `local_bash` only: a finished shell's refused writes under the write
+   *  guard (F-45 G26); `output` already holds the note. */
+  guardRefusals?: ShellGuardRefusals
   /** Unix ms when the (current) run started. */
   startedAt: number
   /** Liveness: count of stream/poll updates seen so far. Present while running. */

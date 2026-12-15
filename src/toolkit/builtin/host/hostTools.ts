@@ -47,6 +47,12 @@ import { currentSandboxView, withoutUnconfinedArgs } from '../../../shellSandbox
 import { withGuard } from '../../../shellGuard/guardCallPlan'
 import { planHostShellGuard } from '../../../shellGuard/shellGuardCall'
 import {
+  guardRefusals,
+  readShellGuardFacts,
+  withGuardRefusalNote,
+  type ShellGuardRefusals,
+} from '../../../shellGuard/guardRefusals'
+import {
   hostRefusedStart,
   planHostShellCall,
   setupFailedResult,
@@ -600,6 +606,11 @@ function buildHostTool(
       }
       let shellProbeHeld = false
       let data: ReturnType<typeof renderHostResult>
+      // The write guard's refused writes (F-45 G26), for the tool card.
+      let shellRefusals: ShellGuardRefusals | null = null
+      // Set once the call became a background shell; its facts come from the
+      // shell's record, not from the start's answer.
+      let backgroundShell = false
       const agentMeta = extractAgentMeta(rawResult)
       try {
       // The host answers with data; the sentences the model reads are the
@@ -643,6 +654,7 @@ function buildHostTool(
           // `taskId → shell_id`). The model/drawer/TaskOutput/TaskStop all speak
           // this taskId; the native shell_id stays the internal bridge handle.
           const taskId = workerShell?.taskId ?? mintTaskHandle('local_bash')
+          backgroundShell = true
           // Capture the invoke parameters for the detail view. `effectiveInput`
           // is the args actually dispatched to C++, so its `timeout` is the real
           // host kill-ceiling. Both background paths are now uncapped (the
@@ -707,6 +719,8 @@ function buildHostTool(
               // (the model is seeing the result right now).
               shellController.acknowledgeResult?.(taskId)
               data = buildForegroundShellResult(snap, taskId)
+              // A spawned child's guard note is already in its output.
+              shellRefusals = snap.guardRefusals ?? null
             } else {
               if (shellProbe) {
                 holdShellMutationProbe(taskId, shellProbe, context.options.sessionId)
@@ -748,6 +762,20 @@ function buildHostTool(
             sessionId: context.options.sessionId || undefined,
             command: displayCommand ?? (callArgs as Record<string, unknown>).command,
           })) as typeof data
+      }
+      // A guarded `exec.*` call: the host's facts become the note after the
+      // command's output, whatever its exit code (F-45 G25, G6).
+      if (shellGuard && !workerShell && !backgroundShell) {
+        const raw = unwrapData(rawResult)
+        const refusals = guardRefusals(
+          readShellGuardFacts(raw && typeof raw === 'object' ? (raw as { guard?: unknown }).guard : undefined),
+        )
+        const noted = withGuardRefusalNote(data, refusals)
+        // The card shows only what the model was told.
+        if (noted !== data) {
+          data = noted as typeof data
+          shellRefusals = refusals
+        }
       }
       // Conditional-rules trigger: a successful Read adds its path to
       // `nestedMemoryAttachmentTriggers`. Record the read file path so the query
@@ -796,7 +824,11 @@ function buildHostTool(
             : { data: enriched.modelData, uiEditDiff: enriched.editDiff }
         }
       }
-      return agentMeta ? { data, agentMeta } : { data }
+      return {
+        data,
+        ...(agentMeta ? { agentMeta } : {}),
+        ...(shellRefusals ? { uiGuardRefusals: shellRefusals } : {}),
+      }
     },
     readsOnly: input => isHostedToolReadOnly(definition.name, definition.readOnly, input),
     parallelSafe: () => definition.concurrencySafe === true,

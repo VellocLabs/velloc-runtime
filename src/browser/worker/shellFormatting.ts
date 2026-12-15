@@ -4,6 +4,8 @@
  * These are stateless formatting/classification functions used by the
  * BackgroundShellCoordinator and task summary builders.
  */
+import type { BridgeShellGuardFacts } from '../bridge/protocol/shellGuard'
+import { appendGuardRefusalNote, guardRefusals } from '../../shellGuard/guardRefusals'
 import { stripAnsiControlSequences } from '../../utils/ansi'
 
 /**
@@ -26,6 +28,8 @@ export type ShellRunObservation = {
   timedOut?: boolean
   killed?: boolean
   durationMs?: number
+  /** The write guard's facts for a child spawned with `guard` (F-45 G5). */
+  guard?: BridgeShellGuardFacts
 }
 
 /** Combine a status poll's stdout/stderr into one display blob. */
@@ -56,11 +60,13 @@ export function formatShellExit(s: ShellRunObservation): string {
   return 'Completed.'
 }
 
+/** The output and how it ended, then the write guard's note when it refused
+ *  a write (F-45 G25). */
 export function formatShellSummary(s: ShellRunObservation): string {
   const output = joinShellOutput(s)
   const exit = formatShellExit(s)
-  if (output && exit !== 'Completed.') return `${output}\n${exit}`
-  return output || exit
+  const summary = output && exit !== 'Completed.' ? `${output}\n${exit}` : output || exit
+  return appendGuardRefusalNote(summary, guardRefusals(s.guard))
 }
 
 /** Classify a terminal observation into a task status. `timedOut` first, then `killed` before

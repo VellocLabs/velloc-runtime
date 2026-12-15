@@ -1529,6 +1529,11 @@ export const de: Messages = {
   'toolDetail.noStoredDetails':
     'Für diesen Aufruf wurden keine gespeicherten Tool-Details gefunden.',
   'toolDetail.emptyFile': 'Leere Datei.',
+  'toolDetail.writesBlockedOne': '1 Schreibvorgang blockiert',
+  'toolDetail.writesBlockedMany': '{count} Schreibvorgänge blockiert',
+  'toolDetail.writesBlockedLabel': 'Blockierte Schreibvorgänge:',
+  'toolDetail.writesBlockedMoreOne': '+1 weiterer Schreibvorgang',
+  'toolDetail.writesBlockedMoreMany': '+{count} weitere Schreibvorgänge',
 
   // ── Diff-Oberflächen ───────────────────────────────────────────────────
   'diff.noChanges': 'Keine Änderungen.',

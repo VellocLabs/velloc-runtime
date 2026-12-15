@@ -1566,6 +1566,11 @@ export const en = {
   'toolDetail.concurrentBatch': 'Concurrent batch',
   'toolDetail.noStoredDetails': 'No stored tool details were found for this call.',
   'toolDetail.emptyFile': 'Empty file.',
+  'toolDetail.writesBlockedOne': '1 write blocked',
+  'toolDetail.writesBlockedMany': '{count} writes blocked',
+  'toolDetail.writesBlockedLabel': 'Blocked writes:',
+  'toolDetail.writesBlockedMoreOne': '+1 more write',
+  'toolDetail.writesBlockedMoreMany': '+{count} more writes',
 
   // ── Diff surfaces (DiffPanel, TurnDiffSummary, edit-tool diff) ─────────
   'diff.noChanges': 'No changes.',

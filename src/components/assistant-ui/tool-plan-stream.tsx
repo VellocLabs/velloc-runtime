@@ -61,9 +61,11 @@ import { useToolLabelArgs } from "./use-tool-label-args";
 import { tenseForCallStatus } from "../../utils/descriptionTense";
 import {
   extractBackgroundShellResultPreview,
+  extractShellWritesBlocked,
   isBackgroundShellToolName,
   type BrowserToolCallDetailRecord,
 } from "../../utils/toolCallDetails";
+import { useShellWritesBlockedNotice } from "./shell-writes-blocked";
 import { BackgroundTaskJumpButton } from "./background-task-jump";
 import { PanelJumpChevron } from "./panel-jump-chevron";
 import { TeammateSpawnCard } from "./teammate-spawn-card";
@@ -1180,6 +1182,13 @@ function ToolCallPlanRow({ row, isLast, isNew }: ToolCallPlanRowProps) {
     ? extractBackgroundShellResultPreview(row.result)
     : null;
   const shellTaskId = shellPreview?.shell_id ?? null;
+  // The write guard's "N writes blocked" (F-45 G26), as on the single card;
+  // the opened row's detail body lists the paths.
+  const writesBlockedNotice = useShellWritesBlockedNotice(
+    isBackgroundShellToolName(row.toolName)
+      ? extractShellWritesBlocked(row.result)
+      : null,
+  );
   const isShellRunningHandoff = Boolean(
     shellPreview?.status === "running" ||
       (isBackgroundShellRequest(row.toolName, row.args) &&
@@ -1305,6 +1314,14 @@ function ToolCallPlanRow({ row, isLast, isNew }: ToolCallPlanRowProps) {
           {labelText}
         </span>
       )}
+      {writesBlockedNotice ? (
+        <span
+          data-slot="plan-tool-row-notice"
+          className="ml-2 shrink-0 text-muted-foreground"
+        >
+          {writesBlockedNotice}
+        </span>
+      ) : null}
     </span>
   );
 

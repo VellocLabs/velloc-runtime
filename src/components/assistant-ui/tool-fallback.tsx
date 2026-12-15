@@ -35,9 +35,14 @@ import { useBackgroundTasksContext } from "@/components/assistant-ui/background-
 import { useToolGroupContext } from "@/components/assistant-ui/tool-group-context";
 import {
   extractBackgroundShellResultPreview,
+  extractShellWritesBlocked,
   isBackgroundShellToolName,
   shouldLazyLoadToolDetail,
 } from "../../utils/toolCallDetails";
+import {
+  ShellWritesBlocked,
+  useShellWritesBlockedNotice,
+} from "@/components/assistant-ui/shell-writes-blocked";
 import type { BrowserToolCallDetailRecord } from "../../utils/toolCallDetails";
 import {
   EDIT_TOOL_ID,
@@ -184,6 +189,7 @@ function ToolFallbackTrigger({
   descriptionTense,
   labelOverride,
   onTitleClick,
+  notice,
   trailingAction,
   className,
   ...props
@@ -199,6 +205,9 @@ function ToolFallbackTrigger({
   /** When set, the label becomes a link that runs this instead of toggling the
    *  card (e.g. open the Edit diff in the right panel). */
   onTitleClick?: () => void;
+  /** A short fact after the label that shows while the card is collapsed
+   *  (a shell call's "N writes blocked"). */
+  notice?: string;
   /** Inline action between the label and the ">" chevron: the ">>" jump affordance
    *  (PanelJumpChevron / BackgroundTaskJumpButton). Must stop click propagation so it
    *  doesn't toggle the card. */
@@ -285,6 +294,14 @@ function ToolFallbackTrigger({
           </span>
         )}
       </span>
+      {notice ? (
+        <span
+          data-slot="tool-fallback-trigger-notice"
+          className="aui-tool-fallback-trigger-notice shrink-0 text-muted-foreground"
+        >
+          {notice}
+        </span>
+      ) : null}
       {trailingAction}
       <ChevronDownIcon
         data-slot="tool-fallback-trigger-chevron"
@@ -821,6 +838,15 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
     ? extractBackgroundShellResultPreview(backgroundShellResult)
     : null;
   const shellBackgroundTaskId = shellPreview?.shell_id ?? null;
+  // The write guard's refused writes (F-45 G26): the paths come with the
+  // detail; the count is on the slim preview so the collapsed card shows it.
+  const guardRefusals = isBackgroundShellToolName(toolName)
+    ? detail?.guardRefusals
+    : undefined;
+  const writesBlocked = isBackgroundShellToolName(toolName)
+    ? (guardRefusals?.count ?? extractShellWritesBlocked(result))
+    : null;
+  const writesBlockedNotice = useShellWritesBlockedNotice(writesBlocked);
   const isShellBackgroundRequest = isBackgroundShellRequest(toolName, args);
   const isShellRunningHandoff = Boolean(
     shellPreview?.status === "running" ||
@@ -1010,6 +1036,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
                 )
               : undefined)
         }
+        notice={writesBlockedNotice}
         onTitleClick={
           isEdit && openDiff
             ? handleOpenEditDiff
@@ -1076,6 +1103,12 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
             ) : null}
             {lazyDetail && detailError ? (
               <div className="px-4 text-body text-destructive">{detailError}</div>
+            ) : null}
+            {guardRefusals ? (
+              <ShellWritesBlocked
+                refusals={guardRefusals}
+                className={cn("px-4", isCancelled && "opacity-60")}
+              />
             ) : null}
             {isAgent ? (
               <AgentToolDetail

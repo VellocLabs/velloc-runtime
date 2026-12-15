@@ -1518,6 +1518,11 @@ export const ko: Messages = {
   'toolDetail.concurrentBatch': '동시 실행 묶음',
   'toolDetail.noStoredDetails': '이 호출에 저장된 도구 세부 정보가 없습니다.',
   'toolDetail.emptyFile': '빈 파일입니다.',
+  'toolDetail.writesBlockedOne': '쓰기 1건 차단됨',
+  'toolDetail.writesBlockedMany': '쓰기 {count}건 차단됨',
+  'toolDetail.writesBlockedLabel': '차단된 쓰기:',
+  'toolDetail.writesBlockedMoreOne': '쓰기 1건 더',
+  'toolDetail.writesBlockedMoreMany': '쓰기 {count}건 더',
 
   // ── 차이 표면(DiffPanel, TurnDiffSummary, 편집 도구 차이) ──────────────
   'diff.noChanges': '변경사항이 없습니다.',
