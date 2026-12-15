@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { Ban } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLocale, useT } from "@/browser/webview/i18n";
-import { PlanCard } from "./plan-card";
+import { PlanCard, usePlanCardOpen } from "./plan-card";
 import {
   NarrationPart,
   type ToolRunState,
@@ -115,8 +115,15 @@ export const ToolCallLine: FC<ToolCallLineProps> = ({
   );
 
   // The collapsed line is all a lone call shows: the count goes on it, as on
-  // a plan row (F-45 G26).
+  // a plan row (F-45 G26). Opened, the call's own card shows it instead.
   const writesBlockedNotice = useShellWritesBlockedNotice(snapshot.writesBlocked);
+  const [open, setOpen] = usePlanCardOpen({
+    persistKey:
+      snapshot.toolCallId === undefined
+        ? undefined
+        : `line:${snapshot.toolCallId}`,
+    forceOpen,
+  });
 
   const state: ToolRunState =
     snapshot.statusType === "running"
@@ -165,12 +172,9 @@ export const ToolCallLine: FC<ToolCallLineProps> = ({
         look="line"
         data-line-from={lineFrom}
         data-line-to={lineTo}
-        persistKey={
-          snapshot.toolCallId === undefined
-            ? undefined
-            : `line:${snapshot.toolCallId}`
-        }
-        forceOpen={forceOpen}
+        persistKey={undefined}
+        open={open}
+        onOpenChange={setOpen}
         leadingIcon={
           state === "cancelled" ? (
             <Ban aria-hidden className="size-4 shrink-0 text-muted-foreground" />
@@ -195,7 +199,7 @@ export const ToolCallLine: FC<ToolCallLineProps> = ({
             >
               {title}
             </span>
-            {writesBlockedNotice ? (
+            {writesBlockedNotice && !open ? (
               <span
                 data-slot="tool-call-line-notice"
                 className="shrink-0 text-muted-foreground"

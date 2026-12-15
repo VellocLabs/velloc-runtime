@@ -5,7 +5,7 @@
  */
 import { createElement, type FC } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import {
   AssistantRuntimeProvider,
   ThreadPrimitive,
@@ -56,6 +56,16 @@ describe('a lone shell call line', () => {
     const notice = document.querySelector('[data-slot="tool-call-line-notice"]')
     expect(notice?.textContent).toBe('3 writes blocked')
     expect(notice?.closest('[data-slot="tool-call-line-trigger-label"]')).not.toBeNull()
+  })
+
+  it('leaves the count to the call\'s own card once the line is opened', () => {
+    render(createElement(harness(call('PowerShell', { shell_id: 'b5678abcd', status: 'completed', writes_blocked: 2 }))))
+    expect(document.querySelector('[data-slot="tool-call-line-notice"]')).not.toBeNull()
+    const trigger = document.querySelector('[data-slot="tool-call-line-trigger-label"]')!.closest('button')!
+    fireEvent.click(trigger)
+    expect(document.querySelector('[data-slot="tool-call-line-notice"]')).toBeNull()
+    fireEvent.click(trigger)
+    expect(document.querySelector('[data-slot="tool-call-line-notice"]')?.textContent).toBe('2 writes blocked')
   })
 
   it('says it for one write in the singular', () => {
