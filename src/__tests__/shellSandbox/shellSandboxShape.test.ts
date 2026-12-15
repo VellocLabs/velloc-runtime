@@ -449,6 +449,18 @@ describe('the shape setting', () => {
     expect(
       await readShellSandboxChoice(
         HOME,
+        fsOf({ [user]: '{"version":1,"shellSandbox":{"shape":"fence","options":["future-option"]}}' }),
+      ),
+    ).toEqual({ shape: 'fence', options: ['deny-local-low'] })
+    expect(
+      await readShellSandboxChoice(
+        HOME,
+        fsOf({ [user]: '{"version":1,"shellSandbox":{"shape":"fence","options":[3]}}' }),
+      ),
+    ).toEqual({ shape: 'fence', options: ['deny-local-low'] })
+    expect(
+      await readShellSandboxChoice(
+        HOME,
         fsOf({ [user]: '{"version":1,"shellSandbox":{"shape":"strict","options":["deny-local-low","other"]}}' }),
       ),
     ).toEqual({ shape: 'strict', options: ['deny-local-low'] })

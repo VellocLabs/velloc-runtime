@@ -625,7 +625,10 @@ export function normalizeSettings(
     const section: NexusShellSandboxSettings = {}
     if (typeof enabled === 'boolean') section.enabled = enabled
     if (typeof shape === 'string') section.shape = shape
-    if (Array.isArray(options)) section.options = options.filter((option): option is string => typeof option === 'string')
+    if (Array.isArray(options)) {
+      const ids = options.filter((option): option is string => typeof option === 'string')
+      if (ids.length > 0 || options.length === 0) section.options = ids
+    }
     if (Array.isArray(declined)) {
       const roots = normalizeDeclinedRoots(declined)
       if (roots.length > 0) section.declined = roots

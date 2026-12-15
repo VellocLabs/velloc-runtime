@@ -6,6 +6,7 @@
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
 import type {
   BridgeConfinementBackend,
+  BridgeConfinementOption,
   BridgeWorkspacePrepareResult,
   BridgeWorkspaceProgress,
   BridgeWorkspaceReadiness,
@@ -45,15 +46,24 @@ export async function readShellSandboxEnabled(homeDir: string, fs: RuntimeFs): P
 /**
  * The shape and options: `shellSandbox.shape` and `shellSandbox.options` of
  * the user settings file, and of no other layer. The runtime's default
- * where the file names none; an empty `options` list is no options. An
- * unknown id is dropped.
+ * where the file names none; an empty `options` list is no options; a
+ * non-empty list whose ids are all unknown is the default. An unknown id
+ * beside a known one is dropped.
  */
 export async function readShellSandboxChoice(homeDir: string, fs: RuntimeFs): Promise<ConfinementChoice> {
   const { settings } = await readLayerFresh('userSettings', { homeDir }, fs)
   const section = settings.shellSandbox
+  const rawOptions = section?.options
+  let options: BridgeConfinementOption[]
+  if (!Array.isArray(rawOptions)) options = [...DEFAULT_CONFINEMENT_OPTIONS]
+  else if (rawOptions.length === 0) options = []
+  else {
+    const known = rawOptions.filter(isConfinementOption)
+    options = known.length > 0 ? known : [...DEFAULT_CONFINEMENT_OPTIONS]
+  }
   return {
     shape: isConfinementShape(section?.shape) ? section.shape : DEFAULT_CONFINEMENT_SHAPE,
-    options: Array.isArray(section?.options) ? section.options.filter(isConfinementOption) : [...DEFAULT_CONFINEMENT_OPTIONS],
+    options,
   }
 }
 
