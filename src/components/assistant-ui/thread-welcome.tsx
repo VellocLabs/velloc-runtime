@@ -65,6 +65,11 @@ const ConversationSkeleton: FC = () => {
   );
 };
 
+// Not drawn: a new session centers its composer instead of a welcome
+// (F-17). The catalog content and the layout below are kept; listed in the
+// deferred-cleanup doc.
+const SHOW_WELCOME = false;
+
 // Per-type welcome page — prompt-starter chips from
 // `src/template/<type>/welcome.md`, locale-resolved via `getWelcome` (a
 // plugin type's from its contribution, `pluginWelcome`). Rendered
@@ -73,15 +78,7 @@ const ConversationSkeleton: FC = () => {
 // default type). Clicking a chip loads its `prompt` (or `title`) into the
 // composer to edit + send — prompts may be intentionally incomplete (e.g.
 // "…sourced summary: "), so the chip fills rather than auto-sends.
-// Not drawn: a new session centers its composer instead of a welcome
-// (F-17). The catalog content and the layout below are kept; listed in the
-// deferred-cleanup doc.
-const SHOW_WELCOME = false;
-
-export const ThreadSuggestions: FC<{ templateType?: string; centered?: boolean }> = ({
-  templateType,
-  centered = false,
-}) => {
+export const ThreadSuggestions: FC<{ templateType?: string }> = ({ templateType }) => {
   const locale = useLocale();
   const contributions = useModContributions();
   const welcome = isPluginTemplateId(templateType)
