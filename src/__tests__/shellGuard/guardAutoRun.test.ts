@@ -1,6 +1,7 @@
 /**
  * The permission gate and the write guard (F-45 G20, G22, G24, G4): which
- * asks acceptEdits runs without, guarded, while the guard is available.
+ * asks acceptEdits runs without, guarded, while the guard is available,
+ * the git-after-cd ask (F-13) among them.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { EXEC_CONFINEMENT_PRIMITIVE } from '../../browser/bridge/protocol/confinement'
@@ -10,6 +11,7 @@ import { buildNativeHooks } from '../../nativeFeatures'
 import { WINDOWS_NATIVE_BACKEND } from '../../permissions/confinementBackend'
 import { decideConfinement } from '../../permissions/confinementPolicy'
 import { isHostedToolReadOnly } from '../../permissions/hostedToolReadOnly'
+import { REPOSITORY_CONFIG_REASON } from '../../permissions/shellDefaultVerdict'
 import { shellToolSelfVerdict } from '../../permissions/shellDirectoryGuard'
 import type { WorkingState } from '../../runtime/RuntimeTypes'
 import {
@@ -62,7 +64,7 @@ const fs = {
   },
 } as unknown as RuntimeFs
 
-type Lists = { allow?: string[]; deny?: string[]; ask?: string[] }
+type Lists = { allow?: string[]; deny?: string[]; ask?: string[]; fences?: { blockReadsOutside?: true; blockWritesOutside?: true } }
 
 function contextFor(tool: ToolContract, mode: string, lists: Lists = {}): ToolCallContext {
   const base = createEmptyAppState()
@@ -73,6 +75,7 @@ function contextFor(tool: ToolContract, mode: string, lists: Lists = {}): ToolCa
       mode,
       extraWorkspaceRoots: new Map(),
       ruleLists: { allow: lists.allow ?? [], deny: lists.deny ?? [], ask: lists.ask ?? [] },
+      ...lists.fences,
     },
   } as WorkingState
   const context = createNoopToolUseContext({
@@ -239,14 +242,14 @@ describe('guardAutoRun', () => {
     expect(seen).toEqual([true])
   })
 
-  it.each([[['nested-line']], [['runtime-paths']], [['writes-after-cd']]])(
+  it.each([[['nested-line']], [['runtime-paths']], [['writes-after-cd']], [['outside-paths']], [['nested-line', 'outside-paths']]])(
     'admits a path-check ask whose only findings are %j',
     async causes => {
       expect(await run(ask(hook, causes))).toMatchObject({ decision: 'allow', admission: 'guardAutoRun' })
     },
   )
 
-  it.each([[['outside-paths']], [['relative-read-after-cd']], [['rule']]])('leaves a path-check ask that names %j', async causes => {
+  it.each([[['relative-read-after-cd']], [['outside-paths', 'relative-read-after-cd']], [['rule']]])('leaves a path-check ask that names %j', async causes => {
     const verdict = ask(hook, causes)
     expect(await run(verdict)).toBe(verdict)
   })
@@ -264,9 +267,173 @@ describe('guardAutoRun', () => {
     expect(seen).toEqual([])
   })
 
+  describe('the ask for a git run after a directory change', () => {
+    const repo = (over: Partial<Ask> = {}, causes?: string[]): Ask => {
+      const base = ask(over, causes)
+      return { ...base, metadata: { ...base.metadata, reason: REPOSITORY_CONFIG_REASON, allowRulesOffered: false } }
+    }
+
+    it('is admitted as guarded on its own or with findings the guard settles', async () => {
+      for (const verdict of [repo(), repo(hook, ['nested-line']), repo(hook, ['nested-line', 'writes-after-cd', 'runtime-paths', 'outside-paths'])]) {
+        expect(await run(verdict)).toMatchObject({ decision: 'allow', admission: 'guardAutoRun' })
+      }
+    })
+
+    it('stands with a finding the guard does not settle', async () => {
+      for (const causes of [['relative-read-after-cd'], ['nested-line', 'relative-read-after-cd'], ['rule']]) {
+        const verdict = repo(hook, causes)
+        expect(await run(verdict), JSON.stringify(causes)).toBe(verdict)
+      }
+    })
+
+    it('stands as a safety ask, an ask only the person can allow, an extension\'s ask or an ask rule\'s ask', async () => {
+      for (const over of [
+        { safety: true },
+        { userOnly: true },
+        { plugin: 'some-plugin' },
+        { resume: { stage: 'rule', ruleSet: {} } },
+      ] as Array<Partial<Ask>>) {
+        const verdict = repo(over)
+        expect(await run(verdict), JSON.stringify(over)).toBe(verdict)
+      }
+    })
+
+    it('stands where the guard is not available, and in any other mode', async () => {
+      const verdict = repo()
+      expect(await run(verdict, 'acceptEdits', inEffect)).toBe(verdict)
+      expect(await run(verdict, 'default')).toBe(verdict)
+    })
+  })
+
+  it('admits the write fence\'s ask, and no other safety ask', async () => {
+    expect(await run(ask({ safety: true, writeFence: true, ...hook }))).toMatchObject({ decision: 'allow', admission: 'guardAutoRun' })
+    const other = ask({ safety: true, ...hook }, ['outside-paths'])
+    expect(await run(other)).toBe(other)
+    const inDefault = ask({ safety: true, writeFence: true, ...hook })
+    expect(await run(inDefault, 'default')).toBe(inDefault)
+  })
+
   it('leaves an ask in any other mode', async () => {
     const verdict = ask()
     expect(await run(verdict, 'default')).toBe(verdict)
+  })
+})
+
+describe('git after a directory change, in acceptEdits while the guard is available', () => {
+  const bash = (command: string, over: Call = {}) => decide({ name: 'Bash', command, ...over })
+
+  const READ_DATA = { allow: ['Read(E:/data/**)'] }
+
+  it('runs guarded without an ask, into a folder only a read rule lets in or one known at run time', async () => {
+    expect(await bash('cd E:/data && git status', READ_DATA)).toMatchObject({ decision: 'allow', admission: 'guardAutoRun' })
+    expect(await bash('cd "$dir" && git status')).toMatchObject({ decision: 'allow', admission: 'guardAutoRun' })
+    expect(await decide({ command: 'cd $env:USERPROFILE\\outside; git log --oneline -3' })).toMatchObject({
+      decision: 'allow',
+      admission: 'guardAutoRun',
+    })
+  })
+
+  it('runs guarded with a nested line and a write after the change beside it', async () => {
+    const command = 'cd "$dir" && python -c "print(1)"; git -C sub log --oneline -3 > log.txt'
+    expect(await bash(command)).toMatchObject({ decision: 'allow', admission: 'guardAutoRun' })
+  })
+
+  it('runs guarded for a change into a folder outside the working directories', async () => {
+    expect(await bash('cd E:/data && git status')).toMatchObject({ decision: 'allow', admission: 'guardAutoRun' })
+  })
+
+  it('still asks with the guard switched off, or on a host without it', async () => {
+    settingsFile = JSON.stringify({ version: 1, shellGuard: { enabled: false } })
+    expect(await bash('cd E:/data && git status', READ_DATA)).toMatchObject({
+      decision: 'ask',
+      metadata: { reason: 'repository-config', allowRulesOffered: false },
+    })
+    wipeSettingsMemos()
+    settingsFile = 'missing'
+    setHostPrimitives([])
+    expect(await bash('cd E:/data && git status', READ_DATA)).toMatchObject({
+      decision: 'ask',
+      metadata: { reason: 'repository-config' },
+    })
+  })
+
+  it('still asks in the default mode', async () => {
+    expect(await bash('cd E:/data && git status', { ...READ_DATA, mode: 'default' })).toMatchObject({
+      decision: 'ask',
+      metadata: { reason: 'repository-config' },
+    })
+  })
+
+  it('runs guarded beside a write outside the working directories, which the guard refuses', async () => {
+    expect(await bash('cd E:/data && git status > E:/data/out.txt', READ_DATA)).toMatchObject({
+      decision: 'allow',
+      admission: 'guardAutoRun',
+    })
+  })
+
+  it('still asks on an ask rule', async () => {
+    expect(await bash('cd E:/data && git status', { ...READ_DATA, ask: ['Bash(cd:*)'] })).toMatchObject({
+      decision: 'ask',
+      resume: { stage: 'rule' },
+    })
+  })
+})
+
+describe('the path check\'s asks in acceptEdits while the guard is available', () => {
+  const bash = (command: string, over: Call = {}) => decide({ name: 'Bash', command, ...over })
+  const guarded = { decision: 'allow', admission: 'guardAutoRun' }
+
+  it('runs a write or a removal outside the working directories guarded', async () => {
+    expect(await bash('cp a.txt E:/data/a.txt')).toMatchObject(guarded)
+    expect(await bash('rm -rf E:/data/build')).toMatchObject(guarded)
+    expect(await decide({ command: 'Set-Content -Path E:\\data\\x.txt -Value 1' })).toMatchObject(guarded)
+  })
+
+  it('runs a read outside the working directories guarded', async () => {
+    expect(await bash('cat E:/data/notes.txt | grep x')).toMatchObject(guarded)
+    expect(await decide({ command: 'Get-Content E:\\data\\notes.txt' })).toMatchObject(guarded)
+  })
+
+  it('runs the write fence\'s asks guarded while the read fence is off', async () => {
+    const fences = { blockWritesOutside: true } as const
+    expect(await bash('bash -c "echo hi"', { fences })).toMatchObject(guarded)
+    expect(await bash('cat "$file"', { fences })).toMatchObject(guarded)
+    expect(await bash('cd "$dir" && touch x.txt', { fences })).toMatchObject(guarded)
+  })
+
+  it('still asks on an ask rule under the write fence', async () => {
+    const fences = { blockWritesOutside: true } as const
+    expect(await bash('bash -c "echo hi"', { fences, ask: ['Bash(bash:*)'] })).toMatchObject({ decision: 'ask' })
+  })
+
+  it('still asks the read fence\'s asks', async () => {
+    const fences = { blockReadsOutside: true, blockWritesOutside: true } as const
+    expect(await bash('cat "$file"', { fences })).toMatchObject({ decision: 'ask', safety: true })
+    expect(await bash('cat "$file"', { fences: { blockReadsOutside: true } })).toMatchObject({ decision: 'ask', safety: true })
+  })
+
+  it('still asks to remove a filesystem root or the home directory', async () => {
+    for (const command of ['rm -rf /', 'rm -rf ~', 'rm -rf $HOME']) {
+      expect(await bash(command), command).toMatchObject({ decision: 'ask', safety: true })
+    }
+    expect(await decide({ command: 'Remove-Item -Recurse -Force C:\\' })).toMatchObject({ decision: 'ask', safety: true })
+  })
+
+  it('still asks for a relative read after a directory change under a Read deny rule', async () => {
+    const verdict = await bash('cd "$dir" && cat notes.txt', { deny: ['Read(**/.env)'] })
+    expect(verdict).toMatchObject({ decision: 'ask' })
+    if (verdict.decision === 'ask') expect(verdict.metadata?.causes?.map(c => c.kind)).toContain('relative-read-after-cd')
+  })
+
+  it('still asks on an ask rule, and in the default mode', async () => {
+    expect(await bash('cp a.txt E:/data/a.txt', { ask: ['Bash(cp:*)'] })).toMatchObject({ decision: 'ask', resume: { stage: 'rule' } })
+    expect(await bash('cp a.txt E:/data/a.txt', { mode: 'default' })).toMatchObject({ decision: 'ask' })
+  })
+
+  it('still asks with the guard switched off', async () => {
+    settingsFile = JSON.stringify({ version: 1, shellGuard: { enabled: false } })
+    expect(await bash('cp a.txt E:/data/a.txt')).toMatchObject({ decision: 'ask' })
+    expect(await bash('bash -c "echo hi"', { fences: { blockWritesOutside: true } })).toMatchObject({ decision: 'ask', safety: true })
   })
 })
 

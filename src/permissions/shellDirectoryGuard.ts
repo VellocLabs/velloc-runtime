@@ -306,7 +306,7 @@ async function fenceOnLine(
   reading: ShellLineReading,
   ctx: FilePermissionContext,
   memo: ResolutionMemo,
-): Promise<{ deny: string } | { ask: string[] } | null> {
+): Promise<{ deny: string } | { ask: string[]; causes: PermissionAskCause[]; writesOnly: boolean } | null> {
   const every = [...reading.reach, ...(reading.withoutChange ?? [])]
   for (const reach of every) {
     if (reach.path === null || reach.foreign) continue
@@ -325,13 +325,21 @@ async function fenceOnLine(
   if (!fenceIsOn('read', ctx) && !fenceIsOn('write', ctx)) return null
   const found = await assess(reading, ctx, memo)
   const parts: string[] = []
-  if (found.nested.length > 0) parts.push(`runs a nested command line that is not checked: ${found.nested.join(', ')}`)
+  const causes: PermissionAskCause[] = []
+  if (found.nested.length > 0) {
+    parts.push(`runs a nested command line that is not checked: ${found.nested.join(', ')}`)
+    causes.push({ kind: 'nested-line', lines: [...found.nested] })
+  }
   const unknown = [...found.unknown, ...new Set(every.filter(r => r.foreign).map(r => r.word))]
-  if (unknown.length > 0) parts.push(`names a path that cannot be checked against the working directories: ${unknown.join(', ')}`)
+  if (unknown.length > 0) {
+    parts.push(`names a path that cannot be checked against the working directories: ${unknown.join(', ')}`)
+    causes.push({ kind: 'runtime-paths', names: unknown })
+  }
   if (found.writesAfterChange && fenceIsOn('write', ctx)) {
     parts.push('changes directory and then writes, so where the writes land cannot be checked')
+    causes.push({ kind: 'writes-after-cd' })
   }
-  return parts.length > 0 ? { ask: parts } : null
+  return parts.length > 0 ? { ask: parts, causes, writesOnly: !fenceIsOn('read', ctx) } : null
 }
 
 /**
@@ -484,7 +492,11 @@ export async function checkShellPaths(
     return askVerdict(toolName, input, [part], {}, true, callContext, NO_RULE_OFFER)
   }
   if (fence && 'ask' in fence && !(verdict.decision === 'ask' && verdict.safety)) {
-    return askVerdict(toolName, input, fence.ask, {}, true, callContext, NO_RULE_OFFER)
+    const ask = askVerdict(toolName, input, fence.ask, {}, true, callContext, NO_RULE_OFFER)
+    // Only the write fence asked over an allow or the tool's own ask: the
+    // write guard may stand in for it (F-45 G20). An ask rule's ask is kept.
+    const standIn = verdict.decision === 'allow' || verdict.resume.stage === 'self'
+    return fence.writesOnly && standIn && ask.decision === 'ask' ? { ...ask, writeFence: true } : ask
   }
   if (verdict.decision === 'ask') {
     if (verdict.safety || verdict.resume.stage !== 'self') return verdict
