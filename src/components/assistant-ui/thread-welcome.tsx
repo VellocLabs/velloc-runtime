@@ -73,7 +73,19 @@ const ConversationSkeleton: FC = () => {
 // default type). Clicking a chip loads its `prompt` (or `title`) into the
 // composer to edit + send — prompts may be intentionally incomplete (e.g.
 // "…sourced summary: "), so the chip fills rather than auto-sends.
-export const ThreadSuggestions: FC<{ templateType?: string }> = ({ templateType }) => {
+// The suggestion cards are not drawn: a new session's composer sits at mid-view
+// and the greeting alone stands above it (F-17). Their catalog content and
+// layout are kept unchanged.
+const SHOW_SUGGESTION_CARDS = false;
+
+/**
+ * The empty session's welcome. `centered`: the greeting ends at the middle of
+ * the thread view, right above the mid-view composer.
+ */
+export const ThreadSuggestions: FC<{ templateType?: string; centered?: boolean }> = ({
+  templateType,
+  centered = false,
+}) => {
   const locale = useLocale();
   const contributions = useModContributions();
   const welcome = isPluginTemplateId(templateType)
@@ -114,6 +126,23 @@ export const ThreadSuggestions: FC<{ templateType?: string }> = ({ templateType 
     };
   }, []);
 
+  if (!SHOW_SUGGESTION_CARDS) {
+    if (!welcome?.greeting) return null;
+    return (
+      <div
+        data-testid="thread-welcome-greeting"
+        className={
+          centered
+            ? "aui-thread-welcome-root mx-auto flex h-[calc(50cqh-1rem)] w-full max-w-(--thread-max-width) shrink-0 flex-col items-center justify-end px-4 pb-6"
+            : "aui-thread-welcome-root mx-auto flex w-full max-w-(--thread-max-width) flex-1 flex-col items-center justify-center px-4 pb-4"
+        }
+      >
+        <h2 className="aui-thread-welcome-message text-center font-semibold text-foreground text-2xl">
+          {welcome.greeting}
+        </h2>
+      </div>
+    );
+  }
   if (!welcome || welcome.suggestions.length === 0) return null;
 
   // Truncate to what fits (6 / 4 / 2) instead of overflowing the scroller,

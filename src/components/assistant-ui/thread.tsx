@@ -668,7 +668,7 @@ export const Thread: FC<{
             under the last answer, until the next turn starts. */}
         <ModTurnNote />
 
-        {isEmpty && <ThreadSuggestions templateType={templateType} />}
+        {isEmpty && <ThreadSuggestions templateType={templateType} centered={centerComposer} />}
 
         {/* Room below the last message for its `absolute top-full` action bar, so it
             does not overlap the composer. Static height: the footer is sticky-in-flow. */}
