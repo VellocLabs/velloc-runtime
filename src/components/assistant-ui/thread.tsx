@@ -189,6 +189,8 @@ export const Thread: FC<{
   ) => Promise<{ ok: boolean; text?: string }>;
   /** Whether a plain Enter sends (the composer's `enterSends`). */
   composerEnterSends?: boolean;
+  /** A loaded session with no messages yet: seat the composer at mid-view. */
+  centerComposer?: boolean;
 }> = ({
   templateType,
   sessionId,
@@ -202,6 +204,7 @@ export const Thread: FC<{
   injectRestore,
   onRemoveInjectMessage,
   composerEnterSends,
+  centerComposer = false,
 }) => {
   // Boot marks after each commit: `auiThreadFirstCommitMs` (first commit after a
   // non-empty transcript) and `auiThreadCommitCount` (commits until welcome unmount).
@@ -618,7 +621,7 @@ export const Thread: FC<{
         scrollToBottomOnRunStart={false}
         scrollToBottomOnInitialize={false}
         scrollToBottomOnThreadSwitch={false}
-        className="aui-thread-viewport relative flex flex-1 flex-col overflow-x-auto overflow-y-auto ps-6 pe-(--thread-end-reserve,24px) pt-4 [overflow-anchor:none]"
+        className="aui-thread-viewport relative flex flex-1 flex-col overflow-x-auto overflow-y-auto [container-type:size] ps-6 pe-(--thread-end-reserve,24px) pt-4 [overflow-anchor:none]"
       >
         {/*
           ThreadWelcome rendering moved to AssistantUiThread level so the
@@ -674,7 +677,9 @@ export const Thread: FC<{
         {/* `z-10`: rows scroll beneath the sticky footer, and a row's `z-10`
             overlay (action bar, inject remove) must not paint over or take taps
             from its cards and buttons; at equal z the later footer wins. */}
-        <ThreadPrimitive.ViewportFooter className="aui-thread-viewport-footer sticky bottom-0 z-10 mx-auto mt-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
+        {/* An empty session seats the composer with its top edge at the middle
+            of the view; the first message returns it to the bottom. */}
+        <ThreadPrimitive.ViewportFooter data-centered={centerComposer ? "true" : undefined} className="aui-thread-viewport-footer sticky bottom-0 mt-auto data-[centered=true]:top-1/2 data-[centered=true]:bottom-auto data-[centered=true]:mt-0 z-10 mx-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
           {/* The mods' cells beside the prompt (F-25 `ui.render` for
               `BesidePrompt`), in the gutter right of this footer. */}
           <ModBesidePrompt isWorking={sessionPhase.kind !== "idle"} />
@@ -727,7 +732,7 @@ export const Thread: FC<{
               person answers or dismisses it. */}
           <ModAsks />
           <PlanGatedComposer>
-            <Composer enterSends={composerEnterSends} sessionId={sessionId} />
+            <Composer enterSends={composerEnterSends} sessionId={sessionId} centered={centerComposer} />
           </PlanGatedComposer>
           {/* Folder chip (left) and context ring (right) on one line below the
               composer, centred with 3px above and below: the negative

@@ -379,6 +379,8 @@ import {
   createShellHandleLaunchInProject,
   createShellRequestSessionDelete,
   createShellHandleLaunchThread,
+  createShellStartInNewProject,
+  createShellCanStartInNewProject,
   createShellLaunchCliIn,
   createShellPickCliFolder,
   createShellHandleCopyTranscriptPath,
@@ -2999,13 +3001,6 @@ export function MultiSessionShell({
     [handleDeleteThread],
   )
 
-  // "+" on the Projects header: native folder picker → registered project.
-  // A cancel (no path) is a silent no-op, as with the composer chip's picker.
-  const handleAddProject = useMemo(
-    () => createShellHandleAddProject(hostBridgeTransport),
-    [hostBridgeTransport],
-  )
-
   // Launch a session of `templateType` bound to `projectRoot`, from a project
   // node's ⋯ menu. The folder is bound AT CREATION (`openNewSession`'s second
   // argument), which is what makes a `code` session created this way skip the
@@ -3017,13 +3012,28 @@ export function MultiSessionShell({
     () => createShellHandleLaunchInProject(openNewSession),
     [openNewSession],
   )
+  // "+" on the Projects header: native folder picker → registered project, then
+  // a code session in it. A cancel (no path) is a silent no-op.
+  const handleAddProject = useMemo(
+    () => createShellHandleAddProject(hostBridgeTransport, handleLaunchInProject),
+    [hostBridgeTransport, handleLaunchInProject],
+  )
+  // A folder template with no project yet opens the folder picker first.
+  const startInNewProject = useMemo(
+    () => createShellStartInNewProject(hostBridgeTransport, handleLaunchInProject),
+    [hostBridgeTransport, handleLaunchInProject],
+  )
+  const canStartInNewProject = useMemo(
+    () => createShellCanStartInNewProject(runtimeCapabilities, sessionItemsRef),
+    [runtimeCapabilities],
+  )
 
   // The sidebar launcher row: a CLI type first asks for its folder (F-34);
   // a cancel creates nothing. Every other type opens at once.
   const [cliLaunchType, setCliLaunchType] = useState<string | null>(null)
   const handleLaunchThread = useMemo(
-    () => createShellHandleLaunchThread(setCliLaunchType, openNewSession),
-    [openNewSession],
+    () => createShellHandleLaunchThread(setCliLaunchType, openNewSession, canStartInNewProject, startInNewProject),
+    [openNewSession, canStartInNewProject, startInNewProject],
   )
   const launchCliIn = useMemo(
     () => createShellLaunchCliIn(cliLaunchType, setCliLaunchType, handleLaunchInProject),

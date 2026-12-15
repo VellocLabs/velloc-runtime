@@ -19,7 +19,8 @@ import {
 import { addRecentFolder } from './recentFoldersStorage'
 import { writeLastFolderForType } from './lastFolderByTypeStorage'
 import { isForcedFolderTemplateType } from '../../utils/conversationStoragePaths'
-import { addProject } from './projectsStorage'
+import { addProject, readAddedProjects } from './projectsStorage'
+import { isSandboxProjectRoot } from './projectTree'
 import {
   SESSION_REMOVAL_TIMEOUT_MS,
   type SessionDeleteOrigin,
@@ -238,23 +239,48 @@ export function createShellHandleOpenProjectFolder(
     handleSelectProjectFolder(sessionId, result.path)
   }
 }
+/** The template a new project opens in: adding a project starts a session of it there. */
+export const ADD_PROJECT_TEMPLATE = 'code'
+
+/**
+ * A launcher type that works in a project folder: everything but the
+ * folderless chat and the default agent (`undefined`).
+ */
+export function isFolderTemplate(templateType: string | undefined): boolean {
+  return templateType !== undefined && templateType !== 'chat' && templateType !== 'agent'
+}
+
+/**
+ * Native folder picker, then `launch(path)`. A cancel or a picker failure
+ * creates nothing.
+ */
+async function pickFolderThen(
+  hostBridgeTransport: BrowserBridgeTransport,
+  launch: (path: string) => void,
+): Promise<void> {
+  let result: Awaited<ReturnType<typeof pickProjectFolder>>
+  try {
+    result = await pickProjectFolder(hostBridgeTransport)
+  } catch (error) {
+    console.warn('Failed to open the project-folder picker:', error)
+    return
+  }
+  if (result.canceled || !result.path) return
+  launch(result.path)
+}
+
+/**
+ * Projects header "+": pick a folder, register it, and open a
+ * `ADD_PROJECT_TEMPLATE` session in it ready for the first message.
+ */
 export function createShellHandleAddProject(
   hostBridgeTransport: BrowserBridgeTransport,
+  handleLaunchInProject: (projectRoot: string, templateType: string | undefined) => void,
 ) {
-  return async () => {
-    let result: Awaited<ReturnType<typeof pickProjectFolder>>
-    try {
-      result = await pickProjectFolder(hostBridgeTransport)
-    } catch (error) {
-      console.warn('Failed to open the project-folder picker:', error)
-      return
-    }
-    if (result.canceled || !result.path) return
-    addProject(result.path)
-    // Also feed the type-agnostic MRU the composer chip's quick-picks read, so
-    // a folder added here is offered there too.
-    addRecentFolder(result.path)
-  }
+  return () => pickFolderThen(hostBridgeTransport, path => {
+    addProject(path)
+    handleLaunchInProject(path, ADD_PROJECT_TEMPLATE)
+  })
 }
 export function createShellHandleLaunchInProject(
   openNewSession: (templateType?: string, projectRoot?: string) => string,
@@ -279,11 +305,42 @@ export function createShellRequestSessionDelete(
 export function createShellHandleLaunchThread(
   setCliLaunchType: Dispatch<SetStateAction<string | null>>,
   openNewSession: (templateType?: string, projectRoot?: string) => string,
+  canStartInNewProject: () => boolean = () => false,
+  startInNewProject?: (templateType: string | undefined) => Promise<void>,
 ) {
   return (templateType?: string) => {
     if (cliOfTemplateType(templateType)) setCliLaunchType(templateType ?? null)
-    else openNewSession(templateType)
+    else if (startInNewProject && isFolderTemplate(templateType) && canStartInNewProject()) {
+      void startInNewProject(templateType)
+    } else openNewSession(templateType)
   }
+}
+/**
+ * A folder template launched with no project yet: pick a folder, register it
+ * as a project, and open the template's session there.
+ */
+export function createShellStartInNewProject(
+  hostBridgeTransport: BrowserBridgeTransport,
+  handleLaunchInProject: (projectRoot: string, templateType: string | undefined) => void,
+) {
+  return (templateType: string | undefined) => pickFolderThen(hostBridgeTransport, path => {
+    addProject(path)
+    handleLaunchInProject(path, templateType)
+  })
+}
+/**
+ * Whether a folder template starts with the folder picker: only while there is
+ * no project (no added one, no session in a non-sandbox folder), and only where
+ * this client may open the picker and add a project.
+ */
+export function createShellCanStartInNewProject(
+  capabilities: CapabilityQuery,
+  sessionItemsRef: RefObject<readonly { projectRoot?: string }[]>,
+) {
+  return () => capabilities.can('ui', 'pickProjectFolder')
+    && capabilities.can('workspace', 'addProject')
+    && readAddedProjects().length === 0
+    && !sessionItemsRef.current.some(item => !!item.projectRoot && !isSandboxProjectRoot(item.projectRoot))
 }
 export function createShellLaunchCliIn(
   cliLaunchType: string | null,

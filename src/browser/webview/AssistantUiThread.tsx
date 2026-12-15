@@ -895,6 +895,9 @@ function InteractiveAssistantUiThread({
     t,
   })
   const showLoadingSkeleton = shouldShowLoadingSkeleton(state, messages.length)
+  // Only a loaded session that has never had a message seats its composer at mid-view.
+  const centerComposer = !showLoadingSkeleton && !state.transcriptOnly
+    && state.snapshot?.messageCount === 0 && messages.length === 0
 
   // No-hydratable-body terminal state: when no `AssistantMessageBody` will mount in a
   // delivered transcript, emit `nexus:assistantMessageBody:firstHydrated` here, or the boot
@@ -1387,7 +1390,7 @@ function InteractiveAssistantUiThread({
                         <ContinueConversationProvider value={{ onContinueConversation: handleContinueConversation }}>
                         <IsResumableProvider value={isResumable}>
                         <LastTerminalReasonProvider value={state.snapshot?.lastTerminalReason}>
-                          <Thread templateType={activeTemplateType} sessionId={sessionId} isForeground={isForegroundSession} lockToBottomRef={lockToBottomRef} turnDiffHistory={state.turnDiffHistory} onPendingQuestionsChange={onPendingQuestionsChange} pendingMessage={state.pendingMessage} pendingMessageEntries={state.pendingMessageEntries} onClearPendingMessage={onClearPendingMessage} injectRestore={state.injectRestore} onRemoveInjectMessage={removeInjectMessageRestoringFiles} composerEnterSends={composerEnterSends} />
+                          <Thread templateType={activeTemplateType} sessionId={sessionId} isForeground={isForegroundSession} lockToBottomRef={lockToBottomRef} turnDiffHistory={state.turnDiffHistory} onPendingQuestionsChange={onPendingQuestionsChange} pendingMessage={state.pendingMessage} pendingMessageEntries={state.pendingMessageEntries} onClearPendingMessage={onClearPendingMessage} injectRestore={state.injectRestore} onRemoveInjectMessage={removeInjectMessageRestoringFiles} composerEnterSends={composerEnterSends} centerComposer={centerComposer} />
                         </LastTerminalReasonProvider>
                         </IsResumableProvider>
                         </ContinueConversationProvider>
@@ -1402,7 +1405,7 @@ function InteractiveAssistantUiThread({
                           <ContinueConversationProvider value={{ onContinueConversation: handleContinueConversation }}>
                           <IsResumableProvider value={isResumable}>
                           <LastTerminalReasonProvider value={state.snapshot?.lastTerminalReason}>
-                            <Thread templateType={activeTemplateType} sessionId={sessionId} isForeground={isForegroundSession} lockToBottomRef={lockToBottomRef} turnDiffHistory={state.turnDiffHistory} onPendingQuestionsChange={onPendingQuestionsChange} pendingMessage={state.pendingMessage} pendingMessageEntries={state.pendingMessageEntries} onClearPendingMessage={onClearPendingMessage} injectRestore={state.injectRestore} onRemoveInjectMessage={removeInjectMessageRestoringFiles} composerEnterSends={composerEnterSends} />
+                            <Thread templateType={activeTemplateType} sessionId={sessionId} isForeground={isForegroundSession} lockToBottomRef={lockToBottomRef} turnDiffHistory={state.turnDiffHistory} onPendingQuestionsChange={onPendingQuestionsChange} pendingMessage={state.pendingMessage} pendingMessageEntries={state.pendingMessageEntries} onClearPendingMessage={onClearPendingMessage} injectRestore={state.injectRestore} onRemoveInjectMessage={removeInjectMessageRestoringFiles} composerEnterSends={composerEnterSends} centerComposer={centerComposer} />
                           </LastTerminalReasonProvider>
                           </IsResumableProvider>
                           </ContinueConversationProvider>
@@ -1412,7 +1415,7 @@ function InteractiveAssistantUiThread({
                       <ContinueConversationProvider value={{ onContinueConversation: handleContinueConversation }}>
                       <IsResumableProvider value={isResumable}>
                       <LastTerminalReasonProvider value={state.snapshot?.lastTerminalReason}>
-                        <Thread templateType={activeTemplateType} sessionId={sessionId} isForeground={isForegroundSession} lockToBottomRef={lockToBottomRef} turnDiffHistory={state.turnDiffHistory} onPendingQuestionsChange={onPendingQuestionsChange} pendingMessage={state.pendingMessage} pendingMessageEntries={state.pendingMessageEntries} onClearPendingMessage={onClearPendingMessage} injectRestore={state.injectRestore} onRemoveInjectMessage={removeInjectMessageRestoringFiles} composerEnterSends={composerEnterSends} />
+                        <Thread templateType={activeTemplateType} sessionId={sessionId} isForeground={isForegroundSession} lockToBottomRef={lockToBottomRef} turnDiffHistory={state.turnDiffHistory} onPendingQuestionsChange={onPendingQuestionsChange} pendingMessage={state.pendingMessage} pendingMessageEntries={state.pendingMessageEntries} onClearPendingMessage={onClearPendingMessage} injectRestore={state.injectRestore} onRemoveInjectMessage={removeInjectMessageRestoringFiles} composerEnterSends={composerEnterSends} centerComposer={centerComposer} />
                       </LastTerminalReasonProvider>
                       </IsResumableProvider>
                       </ContinueConversationProvider>

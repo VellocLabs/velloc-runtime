@@ -81,12 +81,17 @@ export const ComposerContextUsage: FC<{ isForeground?: boolean }> = ({ isForegro
  * shortcuts (Ctrl/Cmd+Enter, Ctrl/Cmd+Alt+Enter) keep working. A key pressed
  * during IME composition never sends.
  */
-export type ComposerProps = { enterSends?: boolean; sessionId?: string };
+export type ComposerProps = {
+  enterSends?: boolean;
+  sessionId?: string;
+  /** Mid-view seat of a new session: three rows, growing toward the view's bottom. */
+  centered?: boolean;
+};
 
 // Exported for `remote-client-can-trimming.render.test.ts`, which mounts it to
 // pin that the runtime gate EXPLAINS itself (`remote.composer.disabled`) rather
 // than just going inert. Not part of the public surface — Thread renders it.
-export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId }) => {  const t = useT();
+export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, centered = false }) => {  const t = useT();
   const slashCommands = useContext(SlashCommandsContext);
   // Per-model gate for image paste. When the ACTIVE model is text-only
   // (`supportsImageInput: false` in the curated catalog) the library's
@@ -343,8 +348,9 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId }) =>
                       ? t('composer.placeholder')
                       : emptyThreadPlaceholder))
               }
-              className="aui-composer-input max-h-32 min-h-10 w-full resize-none bg-transparent px-1.75 py-1 text-composer outline-none placeholder:text-muted-foreground/80 disabled:cursor-not-allowed"
-              rows={1}
+              data-centered={centered ? "true" : undefined}
+              className="aui-composer-input max-h-32 min-h-10 data-[centered=true]:max-h-[calc(50cqh-7rem)] data-[centered=true]:min-h-18 w-full resize-none bg-transparent px-1.75 py-1 text-composer outline-none placeholder:text-muted-foreground/80 disabled:cursor-not-allowed"
+              rows={centered ? 3 : 1}
               // Focused by the session's view restore (F-43), the composer by default.
               data-view-focus="composer"
               aria-label={t('composer.inputAria')}
