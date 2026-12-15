@@ -6,6 +6,7 @@
  */
 
 import type { BridgeConfinementPolicy } from '../../browser/bridge/protocol/confinement'
+import type { BridgeShellGuardInput } from '../../browser/bridge/protocol/shellGuard'
 import type { NexusShellInvokeParams } from '../../browser/bridge/protocol/ui'
 
 export type BackgroundShellLaunch = {
@@ -58,6 +59,8 @@ export type BackgroundShellSpawnRequest = {
   env?: Record<string, string>
   /** Start the child confined (F-44). A host that cannot refuses the start. */
   confinement?: BridgeConfinementPolicy
+  /** Start the child under the write guard (F-45); sent only to a host that lists it. */
+  guard?: BridgeShellGuardInput
 }
 
 /**

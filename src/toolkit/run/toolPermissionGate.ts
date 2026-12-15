@@ -17,6 +17,7 @@ import type {
   ToolUseConfirmResolution,
 } from '../../runtime/RuntimeTypes'
 import { canConfineShell, type ShellAdmission } from '../../permissions/confinementPolicy'
+import { isGuardAvailable } from '../../shellGuard/shellGuardCall'
 import { readUnconfinedRequest } from '../../permissions/unconfinedRequest'
 import {
   currentSandboxView,
@@ -29,6 +30,7 @@ import {
   type SandboxScope,
 } from '../../shellSandbox/shellCallConfinement'
 import { REPOSITORY_CONFIG_REASON } from '../../permissions/shellDefaultVerdict'
+import type { ShellKind } from '../../utils/shellWords'
 import type { ToolContract } from '../toolContract'
 import { emptyPermissionRuleSet, type ToolPermissionResult } from '../permissionVerdict'
 import type { ToolCallContext } from '../toolCallContext'
@@ -581,7 +583,7 @@ export async function decideToolPermission(
     tool,
     rawInput,
     callContext,
-    sandboxEscalation(tool, rawInput, callContext, sandboxAutoRun(tool, callContext, verdict)),
+    sandboxEscalation(tool, rawInput, callContext, await shellAutoRun(tool, callContext, verdict)),
     after !== undefined,
   )
 }
@@ -608,25 +610,79 @@ export function sandboxAutoRun(
   verdict: ToolPermissionVerdict,
   view: SandboxScope = currentSandboxView(),
 ): ToolPermissionVerdict {
-  if (verdict.decision !== 'ask' || verdict.safety || verdict.userOnly || verdict.plugin !== undefined) return verdict
-  const shell = shellOfTool(tool.name)
-  if (!shell) return verdict
-  const { stage } = verdict.resume
-  if (stage !== 'self' && stage !== 'hook') return verdict
-  if (verdict.metadata?.reason === REPOSITORY_CONFIG_REASON) return verdict
-  if (callContext.readAppState().permissionRules.mode !== 'acceptEdits') return verdict
-  const causes = verdict.metadata?.causes ?? []
-  // An ask made past the tool's own stage is the path check's only when it names a finding.
-  if (stage === 'hook' && causes.length === 0) return verdict
-  if (!causes.every(cause => SANDBOX_SETTLED_CAUSES.has(cause.kind))) return verdict
+  const shell = autoRunShell(tool, callContext, verdict)
+  if (!shell || verdict.decision !== 'ask') return verdict
   const inEffect = sandboxInEffect(view, sessionWorkspaceRoot(callContext.options))
   if (!canConfineShell({ inEffect, shell, backend: view.backend })) return verdict
+  return autoRunAllow(verdict, 'sandboxAutoRun')
+}
+
+/**
+ * The shell of a call whose ask an auto-run may stand in for: a shell tool's
+ * ask in acceptEdits made only because the runtime cannot tell what the
+ * command writes. Undefined for any other verdict.
+ */
+function autoRunShell(
+  tool: ToolContract,
+  callContext: ToolCallContext,
+  verdict: ToolPermissionVerdict,
+): ShellKind | undefined {
+  if (verdict.decision !== 'ask' || verdict.safety || verdict.userOnly || verdict.plugin !== undefined) return undefined
+  const shell = shellOfTool(tool.name)
+  if (!shell) return undefined
+  const { stage } = verdict.resume
+  if (stage !== 'self' && stage !== 'hook') return undefined
+  if (verdict.metadata?.reason === REPOSITORY_CONFIG_REASON) return undefined
+  if (callContext.readAppState().permissionRules.mode !== 'acceptEdits') return undefined
+  const causes = verdict.metadata?.causes ?? []
+  // An ask made past the tool's own stage is the path check's only when it names a finding.
+  if (stage === 'hook' && causes.length === 0) return undefined
+  if (!causes.every(cause => SANDBOX_SETTLED_CAUSES.has(cause.kind))) return undefined
+  return shell
+}
+
+function autoRunAllow(
+  verdict: Extract<ToolPermissionVerdict, { decision: 'ask' }>,
+  admission: 'sandboxAutoRun' | 'guardAutoRun',
+): ToolPermissionVerdict {
   return {
     decision: 'allow',
     updatedInput: verdict.requestedInput,
     permissionResult: { behavior: 'allow', updatedInput: verdict.requestedInput },
-    admission: 'sandboxAutoRun',
+    admission,
   }
+}
+
+/**
+ * Security: the write guard's auto-run (F-45 G20). In acceptEdits, with the
+ * sandbox not in effect for the session and the guard available, an ask the
+ * sandbox auto-run would stand in for becomes an allow admitted as
+ * `guardAutoRun`, which runs guarded. The asks that stand against the
+ * sandbox auto-run stand here too, and with the guard switched off, an
+ * unreadable user settings file or a host without the guard, the ask
+ * stands. Every other verdict is returned as it came.
+ */
+export async function guardAutoRun(
+  tool: ToolContract,
+  callContext: ToolCallContext,
+  verdict: ToolPermissionVerdict,
+  view: SandboxScope = currentSandboxView(),
+  available: typeof isGuardAvailable = isGuardAvailable,
+): Promise<ToolPermissionVerdict> {
+  if (!autoRunShell(tool, callContext, verdict) || verdict.decision !== 'ask') return verdict
+  const inEffect = sandboxInEffect(view, sessionWorkspaceRoot(callContext.options))
+  if (!(await available(callContext, inEffect))) return verdict
+  return autoRunAllow(verdict, 'guardAutoRun')
+}
+
+/** The verdict after the sandbox auto-run and, where it changed nothing, the write guard's. */
+export async function shellAutoRun(
+  tool: ToolContract,
+  callContext: ToolCallContext,
+  verdict: ToolPermissionVerdict,
+): Promise<ToolPermissionVerdict> {
+  const sandboxed = sandboxAutoRun(tool, callContext, verdict)
+  return sandboxed === verdict ? guardAutoRun(tool, callContext, verdict) : sandboxed
 }
 
 /**
