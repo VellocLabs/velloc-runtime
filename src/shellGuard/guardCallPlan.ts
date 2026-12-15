@@ -31,6 +31,8 @@ export type GuardAvailabilityQuery = {
   settings: GuardSettingsRead
   /** The host's published environment. */
   environment: GuardEnvironment
+  /** The variables the call passes to the shell (G28). */
+  shellEnvironment?: GuardEnvironment
   /** Whether the host lists the guard primitive the call goes out through (G4). */
   hostGuards: boolean
 }
@@ -108,6 +110,7 @@ export function planGuardCall(query: GuardCallQuery): GuardCallPlan {
     alwaysAllow: query.alwaysAllow,
     userSettings: section,
     environment: query.environment,
+    shellEnvironment: query.shellEnvironment,
   })
   if (allow.length === 0) return { kind: 'unguarded', reason: 'no-rules', omitted }
   return { kind: 'guarded', guard: { session_id: sessionId, allow }, omitted }
