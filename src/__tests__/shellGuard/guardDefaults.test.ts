@@ -60,6 +60,16 @@ describe('generated defaults from the environment', () => {
     expect(paths).toContain(`${LOCAL}\\npm-cache`)
   })
 
+  it('reads relocations only from the variables the shell gets, when given', () => {
+    const host = { ...BASE, npm_config_cache: 'D:\\caches\\npm' }
+    const unmoved = guardDefaults(host, { relocations: {} }).map(entry => entry.path)
+    expect(unmoved).toContain(`${LOCAL}\\npm-cache`)
+    expect(unmoved).not.toContain('D:\\caches\\npm')
+    const moved = guardDefaults(BASE, { relocations: { npm_config_cache: 'E:\\npm' } }).map(entry => entry.path)
+    expect(moved).toContain('E:\\npm')
+    expect(moved).not.toContain(`${LOCAL}\\npm-cache`)
+  })
+
   it('lets a set relocation variable replace its default', () => {
     const entries = guardDefaults({ ...BASE, npm_config_cache: 'D:\\caches\\npm', CARGO_HOME: 'E:/rust/cargo' })
     const paths = entries.map(entry => entry.path)

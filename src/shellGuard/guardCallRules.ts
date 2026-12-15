@@ -25,6 +25,8 @@ export type GuardCallRulesInput = {
   userSettings?: NexusShellGuardSettings
   /** The host's published environment, for the generated defaults. */
   environment: GuardEnvironment
+  /** The variables the call passes to the shell; relocations are read here (G28). */
+  shellEnvironment?: GuardEnvironment
 }
 
 /** A rule left out: `form` fails G1, `limit` would pass 256 rules or 32 KiB. */
@@ -49,7 +51,7 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
     ...(input.additionalDirectories ?? []).map(path => ({ path, source: 'additionalDirectory' as const })),
     ...(input.alwaysAllow ?? []).map(path => ({ path, source: 'alwaysAllow' as const })),
     ...(settings.allowWrite ?? []).map(path => ({ path, source: 'settings' as const })),
-    ...guardDefaults(input.environment, { off }).map(entry => ({ path: entry.path, source: 'default' as const })),
+    ...guardDefaults(input.environment, { off, relocations: input.shellEnvironment ?? {} }).map(entry => ({ path: entry.path, source: 'default' as const })),
   ]
 
   const allow: string[] = []

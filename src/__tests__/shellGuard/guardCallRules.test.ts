@@ -31,6 +31,25 @@ describe('the allowed folders of one call', () => {
     expect(omitted).toEqual([])
   })
 
+  it('ignores a relocation the host process has but the shell does not get', () => {
+    const { allow } = guardRulesForCall({
+      projectRoot: ROOT,
+      environment: { ...ENV, npm_config_cache: 'C:\\npm\\cache' },
+    })
+    expect(allow).toContain('C:\\Users\\max\\AppData\\Local\\npm-cache')
+    expect(allow).not.toContain('C:\\npm\\cache')
+  })
+
+  it('follows a relocation the call passes to the shell', () => {
+    const { allow } = guardRulesForCall({
+      projectRoot: ROOT,
+      environment: ENV,
+      shellEnvironment: { npm_config_cache: 'D:\\npm-cache' },
+    })
+    expect(allow).toContain('D:\\npm-cache')
+    expect(allow).not.toContain('C:\\Users\\max\\AppData\\Local\\npm-cache')
+  })
+
   it('leaves out the defaults of an ecosystem switched off, and only those', () => {
     const { allow } = guardRulesForCall({
       projectRoot: ROOT,

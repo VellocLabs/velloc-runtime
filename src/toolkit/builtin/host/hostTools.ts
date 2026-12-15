@@ -495,6 +495,7 @@ function buildHostTool(
       if (shellPlan?.kind === 'refused') {
         return { data: setupFailedResult(shellPlan.text, shellPlan.facts) }
       }
+      const projectEnv = isShellTool ? await projectShellEnv(context) : undefined
       // The write guard (F-45) holds a call acceptEdits ran without an ask,
       // unless the sandbox confines it; a call it cannot hold runs unguarded.
       const guardPlan = isShellTool
@@ -502,6 +503,8 @@ function buildHostTool(
             admission: invocation?.shellAdmission,
             sandboxInEffect: shellPlan?.kind === 'confined',
             viaSpawn,
+            // What reaches the shell: the spawn's `env`, or `session_env` on a host that takes it.
+            shellEnvironment: (viaSpawn && shellSpawner) || hostServesPrimitive('exec.sessionEnv') ? projectEnv ?? {} : {},
           })
         : null
       const shellGuard = guardPlan?.kind === 'guarded' ? guardPlan.guard : undefined
@@ -523,7 +526,6 @@ function buildHostTool(
       // The public task id is minted first because it names that log
       // (`<taskId>.output`) — which is also how a restarted worker
       // finds the child's owner again.
-      const projectEnv = isShellTool ? await projectShellEnv(context) : undefined
       // Set by the start below; typed wide so the closure's assignment is seen.
       let workerShell = null as { taskId: string; outputFilePath: string } | null
       let rawResult: unknown

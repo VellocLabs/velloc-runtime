@@ -533,6 +533,12 @@ export const GUARD_ENVIRONMENT_NAMES: readonly string[] = [...new Set([
 export type GuardDefaultsOptions = {
   /** Ecosystems switched off (`shellGuard.defaults.<id>: false`); their folders are left out. */
   off?: ReadonlySet<string>
+  /**
+   * The variables the shell itself gets, where a relocation is read: a
+   * variable of the host process that the shell does not inherit moves
+   * nothing. Absent: `environment`.
+   */
+  relocations?: GuardEnvironment
 }
 
 /**
@@ -542,6 +548,7 @@ export type GuardDefaultsOptions = {
  */
 export function guardDefaults(environment: GuardEnvironment, options: GuardDefaultsOptions = {}): GuardDefault[] {
   const env = readerOf(environment)
+  const relocationOf = options.relocations ? readerOf(options.relocations) : env
   const forbidden = forbiddenItems(env)
   const inside = forbiddenInside(env)
   const out: GuardDefault[] = []
@@ -555,7 +562,7 @@ export function guardDefaults(environment: GuardEnvironment, options: GuardDefau
   for (const ecosystem of GUARD_ECOSYSTEMS) {
     if (options.off?.has(ecosystem)) continue
     for (const row of TABLE[ecosystem]) {
-      const relocated = row.by ? env(row.by) : undefined
+      const relocated = row.by ? relocationOf(row.by) : undefined
       if (row.by && relocated !== undefined) {
         for (const value of valuesOf(row.by, relocated)) {
           for (const sub of row.under ?? ['']) add(ecosystem, joinPath(value, sub), row.by)

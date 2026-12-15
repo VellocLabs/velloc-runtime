@@ -29,9 +29,13 @@ const TEMP = 'C:\\Users\\me\\AppData\\Local\\Temp'
 const ENV = { TEMP, USERPROFILE: 'C:\\Users\\me' }
 
 let settingsText: string | undefined
+let environmentsText: string | undefined
 
 const fs = {
   async readFile(path: string) {
+    if (environmentsText !== undefined && path.replace(/\\/g, '/').endsWith('/.velloc/environments.json')) {
+      return environmentsText
+    }
     if (settingsText === undefined || !path.replace(/\\/g, '/').endsWith('/.velloc/settings.json')) {
       throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
     }
@@ -92,6 +96,7 @@ const answered = () => vi.fn(async () => ({ output: 'ok', exit_code: 0 }))
 beforeEach(() => {
   wipeSettingsMemos()
   settingsText = undefined
+  environmentsText = undefined
   setHostPrimitives([EXEC_GUARD_PRIMITIVE, SPAWN_GUARD_PRIMITIVE])
   configureGuardEnvironment(() => ENV)
 })
@@ -119,6 +124,35 @@ describe('a call acceptEdits ran without an ask', () => {
       expect(argsOf(spy)).not.toHaveProperty('confinement')
     },
   )
+
+  it('moves a default only by a variable the shell gets (G28)', async () => {
+    const NPM = 'C:\\Users\\me\\AppData\\Local\\npm-cache'
+    const base = { ...ENV, LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }
+    configureGuardEnvironment(() => ({ ...base, npm_config_cache: 'C:\\npm\\cache' }))
+    const hostOnly = answered()
+    await run(hostOnly, 'acceptEditsWrite')
+    expect((argsOf(hostOnly).guard as { allow: string[] }).allow).toContain(NPM)
+    expect((argsOf(hostOnly).guard as { allow: string[] }).allow).not.toContain('C:\\npm\\cache')
+
+    configureGuardEnvironment(() => base)
+    environmentsText = JSON.stringify({
+      version: 1,
+      environments: [{ id: 'e1', name: 'dev', target: { kind: 'local', cwd: PROJECT, additionalFolders: [] }, settings: {}, env: { npm_config_cache: 'E:\\npm' } }],
+    })
+    setHostPrimitives([EXEC_GUARD_PRIMITIVE, SPAWN_GUARD_PRIMITIVE, 'exec.sessionEnv'])
+    const passed = answered()
+    await run(passed, 'acceptEditsWrite')
+    expect(argsOf(passed)).toHaveProperty('session_env')
+    expect((argsOf(passed).guard as { allow: string[] }).allow).toContain('E:\\npm')
+    expect((argsOf(passed).guard as { allow: string[] }).allow).not.toContain(NPM)
+
+    // A host that takes no session environment never gives the shell the variable.
+    setHostPrimitives([EXEC_GUARD_PRIMITIVE, SPAWN_GUARD_PRIMITIVE])
+    const dropped = answered()
+    await run(dropped, 'acceptEditsWrite')
+    expect(argsOf(dropped)).not.toHaveProperty('session_env')
+    expect((argsOf(dropped).guard as { allow: string[] }).allow).toContain(NPM)
+  })
 
   it('takes the folders the user settings add', async () => {
     settingsText = JSON.stringify({ version: 1, shellGuard: { allowWrite: ['F:\\builds'] } })

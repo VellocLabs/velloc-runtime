@@ -63,7 +63,9 @@ function usableFolders(stored: readonly string[]): string[] {
 function valuesOf(section: NexusShellGuardSettings | undefined, environment: GuardEnvironment): ShellGuardValues {
   // `%TEMP%` and `%TMP%` are often one folder: each group lists a path once.
   const folders = new Map<string, Set<string>>(GUARD_ECOSYSTEMS.map(id => [id, new Set()]))
-  for (const entry of guardDefaults(environment)) folders.get(entry.ecosystem)!.add(entry.path)
+  // The folders a call gets without a project environment (G28): a host
+  // variable the shell does not inherit relocates nothing.
+  for (const entry of guardDefaults(environment, { relocations: {} })) folders.get(entry.ecosystem)!.add(entry.path)
   return {
     enabled: section?.enabled !== false,
     allowWrite: usableFolders(section?.allowWrite ?? []),

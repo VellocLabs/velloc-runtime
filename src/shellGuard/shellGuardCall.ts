@@ -19,6 +19,7 @@ import {
   type GuardSettingsRead,
 } from './guardCallPlan'
 import { currentGuardEnvironment } from './guardEnvironmentHolder'
+import type { GuardEnvironment } from './guardDefaults'
 import { nativizeForHost } from '../utils/hostPathForm'
 import { fsForContext, type RuntimeFs } from '../utils/fs/runtimeFs'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
@@ -61,7 +62,12 @@ function additionalDirectoriesOf(context: GuardContext): string[] {
   return [...roots.keys()].map(root => nativizeForHost(root, context.options.cwd))
 }
 
-type GuardFacts = { sandboxInEffect: boolean; hostGuards: boolean; admission: ShellAdmission | undefined }
+type GuardFacts = {
+  sandboxInEffect: boolean
+  hostGuards: boolean
+  admission: ShellAdmission | undefined
+  shellEnvironment?: GuardEnvironment
+}
 
 /** The plan for a call of this session with these facts. */
 async function planFor(context: GuardContext, facts: GuardFacts): Promise<GuardCallPlan> {
@@ -72,6 +78,7 @@ async function planFor(context: GuardContext, facts: GuardFacts): Promise<GuardC
     sandboxInEffect: facts.sandboxInEffect,
     settings: await readGuardSettings(context),
     environment: currentGuardEnvironment(),
+    shellEnvironment: facts.shellEnvironment,
     hostGuards: facts.hostGuards,
     sessionId: sessionId || undefined,
     projectRoot: projectRoot ? nativizeForHost(projectRoot, cwd) : undefined,
@@ -102,6 +109,12 @@ export type ShellGuardCall = {
   sandboxInEffect: boolean
   /** The call goes out as a persistent spawn, not through the host's shell tool. */
   viaSpawn: boolean
+  /**
+   * The variables the call sends with the command. The host passes the shell
+   * only a fixed set of its own, so a tool's relocation variable reaches the
+   * shell only from here (G28).
+   */
+  shellEnvironment?: GuardEnvironment
   hostServes?: (primitive: string) => boolean
 }
 
@@ -118,6 +131,7 @@ export async function planHostShellGuard(context: GuardContext, call: ShellGuard
     admission: call.admission,
     sandboxInEffect: call.sandboxInEffect,
     hostGuards: serves(call.viaSpawn ? SPAWN_GUARD_PRIMITIVE : EXEC_GUARD_PRIMITIVE),
+    shellEnvironment: call.shellEnvironment,
   })
   // Logged once per distinct list: the same folders are left out of every call.
   const omitted = JSON.stringify(plan.omitted)

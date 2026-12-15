@@ -70,6 +70,14 @@ describe('shellGuardHandlers.snapshot', () => {
     expect(group(values, 'node')?.folders).toContain('C:\\Users\\ada\\AppData\\Local\\npm-cache')
   })
 
+  it('lists the default a call uses, not a host variable the shell does not inherit', async () => {
+    const { fs } = makeMemoryFs()
+    const environment = () => ({ ...ENV, npm_config_cache: 'D:\\npm\\cache' })
+    const { values } = await shellGuardHandlers.snapshot(context(fs, { environment }))
+    expect(group(values, 'node')?.folders).toContain('C:\\Users\\ada\\AppData\\Local\\npm-cache')
+    expect(group(values, 'node')?.folders).not.toContain('D:\\npm\\cache')
+  })
+
   it('lists no folders where the environment names no base folder', async () => {
     const { fs } = makeMemoryFs()
     const { values } = await shellGuardHandlers.snapshot(context(fs, { environment: () => ({}) }))
