@@ -88,6 +88,7 @@ import { registerThemeCapability } from './themeCapability'
 import { registerThemeSwitchTopic } from './themeSwitchTopic'
 import { registerMcpAuthCapability } from './mcpAuthCapability'
 import { registerShellSandboxCapability } from './shellSandboxCapability'
+import { registerShellGuardUnguardedTopic } from './shellGuardUnguardedTopic'
 import { registerRenderCacheCapability } from './renderCacheCapability'
 import { registerUiStateCapability } from './uiStateCapability'
 import { UiStateStore, uiStateDbPath } from '../uiState/uiStateStore'
@@ -250,6 +251,7 @@ export class RuntimeHub {
   private relayErrorText: string | undefined
   private readonly pluginUpdates: { dispose(): void }
   private readonly renderCache: { dispose(): void }
+  private readonly unguardedTopic: { dispose(): void }
   /** Each client's own UI state (F-43). */
   private readonly uiState: UiStateStore
   private readonly review: { dispose(): void }
@@ -442,6 +444,9 @@ export class RuntimeHub {
     // `shellSandbox.setEnabled` / `setConfinement` / `prepare` / `revoke` / `cancelPrepare` (`full`);
     // the service comes from `shellSandbox/shellSandboxHolder.ts`.
     registerShellSandboxCapability(this.registry, this.broker)
+    // Write guard (F-45 G23): `shellGuard/unguarded` (`observe`), each session's
+    // reasons a call ran without the guard.
+    this.unguardedTopic = registerShellGuardUnguardedTopic(this.broker)
     // Render-cache purge (P-3): `renderCache/status` (`observe`) and
     // `renderCache.purgeNow` (`manager`); `presence.reportActivity` re-arms the idle purge.
     this.renderCache = registerRenderCacheCapability(this.registry, this.broker, this.presence)
@@ -761,6 +766,7 @@ export class RuntimeHub {
   dispose(code: ByeCode = 'shutting_down'): void {
     this.pluginUpdates.dispose()
     this.renderCache.dispose()
+    this.unguardedTopic.dispose()
     // Best effort: the host may already be gone.
     void this.uiState.flush().catch(() => {})
     this.uiState.dispose()

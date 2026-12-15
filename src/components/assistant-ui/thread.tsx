@@ -34,6 +34,7 @@ import { useNexusSessionStatus, useSessionStatusChannel } from "@/browser/webvie
 import { PlanApprovalFooterControl, PlanGatedComposer } from "./plan-approval-footer-control";
 import { PermissionAskFooterControl } from "./permission-ask-footer-control";
 import { ShellSandboxSessionNotice } from "@/browser/webview/shellSandbox/ShellSandboxSessionNotice";
+import { ShellGuardUnguardedNotice } from "@/browser/webview/shellGuard/ShellGuardUnguardedNotice";
 import {
   ModAsks,
   ModBarLine,
@@ -702,6 +703,10 @@ export const Thread: FC<{
           {/* A shell call waiting for its project to be prepared for the sandbox. */}
           <ModAppLook>
             <ShellSandboxSessionNotice sessionId={sessionId} />
+          </ModAppLook>
+          {/* Shell calls of this session that ran without the write guard. */}
+          <ModAppLook>
+            <ShellGuardUnguardedNotice sessionId={sessionId} />
           </ModAppLook>
           <AwaitingOwnerApprovalNotice />
           <PlanApprovalFooterControl />

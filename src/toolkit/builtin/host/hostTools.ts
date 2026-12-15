@@ -46,6 +46,7 @@ import type { BridgeConfinementPolicy } from '../../../browser/bridge/protocol/c
 import { currentSandboxView, withoutUnconfinedArgs } from '../../../shellSandbox/shellCallConfinement'
 import { withGuard } from '../../../shellGuard/guardCallPlan'
 import { planHostShellGuard } from '../../../shellGuard/shellGuardCall'
+import { noteUnguardedCall } from '../../../shellGuard/guardUnguarded'
 import {
   guardRefusals,
   readShellGuardFacts,
@@ -767,9 +768,9 @@ function buildHostTool(
       // command's output, whatever its exit code (F-45 G25, G6).
       if (shellGuard && !workerShell && !backgroundShell) {
         const raw = unwrapData(rawResult)
-        const refusals = guardRefusals(
-          readShellGuardFacts(raw && typeof raw === 'object' ? (raw as { guard?: unknown }).guard : undefined),
-        )
+        const facts = readShellGuardFacts(raw && typeof raw === 'object' ? (raw as { guard?: unknown }).guard : undefined)
+        noteUnguardedCall(context.options.sessionId || undefined, facts)
+        const refusals = guardRefusals(facts)
         const noted = withGuardRefusalNote(data, refusals)
         // The card shows only what the model was told.
         if (noted !== data) {

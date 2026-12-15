@@ -76,6 +76,7 @@ import { randomUuid } from '../utils/randomUuid'
 import { snapshotNeedsAnswer } from '../utils/sessionNeedsAnswer'
 import { CompactThreadChromeContext } from '../components/assistant-ui/compactThreadChrome'
 import { ShellSandboxProvider } from '../browser/webview/shellSandbox/ShellSandboxProvider'
+import { ShellGuardUnguardedProvider } from '../browser/webview/shellGuard/ShellGuardUnguardedProvider'
 import { MobileDrawer } from './MobileDrawer'
 import { MobileSandboxSheet } from './MobileSandboxSheet'
 import { namedTitle, nextLiveSessionId } from './mobileSessionGroups'
@@ -536,6 +537,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
       <RuntimeReadyContext.Provider value={isRuntimeReady(connectionState)}>
         <SessionStatusChannelContext.Provider value={sessionStatusChannel ?? null}>
           <ShellSandboxProvider runtimeConnection={runtimeConnection}>
+          <ShellGuardUnguardedProvider runtimeConnection={runtimeConnection}>
           <main data-testid="mobile-shell" className="flex h-full w-full flex-col bg-background text-foreground">
             <MobileTopBar
               title={title}
@@ -605,6 +607,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
             />
             <MobileSandboxSheet open={sandboxOpen} onOpenChange={setSandboxOpen} />
           </main>
+          </ShellGuardUnguardedProvider>
           </ShellSandboxProvider>
         </SessionStatusChannelContext.Provider>
       </RuntimeReadyContext.Provider>

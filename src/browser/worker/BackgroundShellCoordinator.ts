@@ -25,6 +25,7 @@ import {
   readShellGuardFacts,
   type ShellGuardRefusals,
 } from '../../shellGuard/guardRefusals'
+import { noteUnguardedCall } from '../../shellGuard/guardUnguarded'
 import type { TaskRegistry } from './TaskRegistry'
 import type { BackgroundShellSpawnRequest } from '../../toolkit/run/backgroundShellSink'
 import {
@@ -570,6 +571,7 @@ export class BackgroundShellCoordinator {
     // child that exited on its own just before is reported as it exited.
     const killed = Boolean(record.killed)
     const guard = readShellGuardFacts(record.guard)
+    noteUnguardedCall(run.spawnerSessionId || undefined, guard)
     const deadlineKilled = killed && Boolean(run.timedOut)
     return {
       ok: true,

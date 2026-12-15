@@ -20,6 +20,7 @@ import type { ShellAdmission } from '../../permissions/confinementPolicy'
 import { wipeSettingsMemos } from '../../settings/settingsStore'
 import { configureGuardEnvironment } from '../../shellGuard/guardEnvironmentHolder'
 import { guardRefusalNote } from '../../shellGuard/guardRefusals'
+import { resetUnguardedCallsForTest, unguardedState } from '../../shellGuard/guardUnguarded'
 import { setSubAgentController, type SubAgentController } from '../../team/subAgentController'
 import { buildHostTools } from '../../toolkit/builtin/host/hostTools'
 import {
@@ -97,6 +98,7 @@ afterEach(() => {
   setSubAgentController(null)
   setBackgroundShellSpawner(null)
   setBackgroundShellSink(null)
+  resetUnguardedCallsForTest()
 })
 
 describe('a guarded exec call', () => {
@@ -123,6 +125,12 @@ describe('a guarded exec call', () => {
       expect(outcome.data).toBe('ok')
       expect(outcome).not.toHaveProperty('uiGuardRefusals')
     }
+  })
+
+  it('records an unguarded run for the session strip, and tells the model nothing more', async () => {
+    const outcome = await run(vi.fn(async () => ({ stdout: 'ok', stderr: '', exit_code: 0, guard: { applied: false, reason: 'dll-missing', refused: [], refusedCount: 0 } })))
+    expect(outcome.data).toBe('ok')
+    expect(unguardedState().sessions[SESSION]).toEqual(['dll-missing'])
   })
 
   it('takes no facts from a call it did not guard', async () => {
@@ -234,6 +242,15 @@ describe('the worker registry', () => {
     expect(snap.output).toContain(guardRefusalNote({ count: 5, paths: OUTSIDE }))
     expect(snap.guardRefusals).toEqual({ count: 5, paths: OUTSIDE })
     expect(h.delivered[0]!.summary).toContain('[write guard]')
+  })
+
+  it('records a child the guard could not hold for its session strip', async () => {
+    const h = harness()
+    const { shellId } = await h.coordinator.spawn({ tool: 'Bash', command: 'make', cwd: '/r', logPath: LOG })
+    h.coordinator.register({ shellId, taskId: 'b1234abcd', command: 'make', spawnerSessionId: 'P', outputFilePath: LOG })
+    h.exit({ exitCode: 0, guard: { applied: false, reason: 'inject-failed', refused: [], refusedCount: 0 } })
+    await tick()
+    expect(unguardedState().sessions.P).toEqual(['inject-failed'])
   })
 
   it('adds nothing for a child that ended without refusals', async () => {

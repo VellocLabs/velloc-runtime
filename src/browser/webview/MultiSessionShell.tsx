@@ -122,6 +122,7 @@ import {
 import { RemoteInstallTip } from './remote/RemoteInstallTip'
 import { RemoteOfflineOverlay } from './remote/RemoteOfflineOverlay'
 import { ShellSandboxProvider } from './shellSandbox/ShellSandboxProvider'
+import { ShellGuardUnguardedProvider } from './shellGuard/ShellGuardUnguardedProvider'
 import { RuntimeCapabilitiesContext, useCapabilityQuery } from './useCan'
 import { createAppSignIn, useMcpAuthLatest, type AppSignInContext } from './mcpAuthView'
 import { createAppPressPort, type AppPressContext } from './apps/appPress'
@@ -3131,6 +3132,7 @@ export function MultiSessionShell({
     // `ready` for its whole life.
     <RuntimeCapabilitiesContext.Provider value={runtimeCapabilities}>
     <ShellSandboxProvider runtimeConnection={runtimeConnection}>
+    <ShellGuardUnguardedProvider runtimeConnection={runtimeConnection}>
     <RuntimeReadyContext.Provider value={isRuntimeReady(connectionState)}>
     <SessionStatusChannelContext.Provider value={sessionStatusChannel ?? null}>
     <SettingsBridgeContext.Provider value={settingsBridge ?? null}>
@@ -3479,6 +3481,7 @@ export function MultiSessionShell({
     </SettingsBridgeContext.Provider>
     </SessionStatusChannelContext.Provider>
     </RuntimeReadyContext.Provider>
+    </ShellGuardUnguardedProvider>
     </ShellSandboxProvider>
     </RuntimeCapabilitiesContext.Provider>
   )
