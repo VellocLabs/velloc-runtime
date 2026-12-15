@@ -43,13 +43,12 @@ import { SessionTasksList } from "./session-tasks-card";
 import { useRightPanelContent } from "./right-panel-content-context";
 import { InfoCard, type HandleProps } from "./session-info-card";
 import { EnvironmentCard } from "./session-environment-card";
-import { ContextCard } from "./session-context-card";
 import { useSessionRail } from "./session-rail-context";
 import type { NexusAgentChangeSection } from "@/browser/bridge/protocol/ui";
 
 /**
  * The session card stack (F-9) at the transcript's top right: information
- * cards (Environment, Context, Outputs, Changes, Connectors, Background tasks), each drawn only while it has
+ * cards (Environment, Outputs, Changes, Connectors, Background tasks), each drawn only while it has
  * something to show, in the person's order and Show choices. Docked only
  * while the chat is wide enough; otherwise the cards open as a popover from
  * the topbar toggle.
@@ -96,7 +95,6 @@ const OUTPUT_ICON: Record<OutputFileKind, LucideIcon> = {
 
 const CARD_LABEL_KEY: Record<SessionCardId, MessageKey> = {
   environment: "sessionCards.environment",
-  context: "sessionCards.context",
   outputs: "sessionCards.outputs",
   changes: "sessionCards.changes",
   connectors: "sessionCards.connectors",
@@ -224,11 +222,10 @@ function CardStack({
   const agentLines = React.useMemo(() => agentChangeLines(agentSections), [agentSections]);
 
   const rail = useSessionRail();
-  // Environment and Context appear once the first message is sent.
+  // Environment appears once the first message is sent.
   const started = rail?.started === true;
   const hasContent: Record<SessionCardId, boolean> = {
     environment: started,
-    context: started && !!rail?.loadContextPanel,
     outputs: figures.createdFiles.length > 0,
     changes: figures.plusLines > 0 || figures.minusLines > 0 || agentLines.length > 0,
     connectors: connected.length > 0 || waiting.length > 0 || failed.length > 0,
@@ -251,7 +248,6 @@ function CardStack({
     const label = t(CARD_LABEL_KEY[id]);
     const handle = drag.handleProps(id, label, t);
     if (id === "environment") return <EnvironmentCard flat={flat} label={label} handle={handle} />;
-    if (id === "context") return <ContextCard flat={flat} label={label} handle={handle} />;
     if (id === "outputs") {
       const files = figures.createdFiles;
       const count = files.length;

@@ -29,7 +29,8 @@ import {
   type WindowChoice,
 } from '../../context/compaction/windowSlider'
 import type { AutoCompactView } from '../worker/workerProtocol'
-import { AutoCompactHandle } from './AutoCompactHandle'
+import { AutoCompactHandle, AutoCompactMarks } from './AutoCompactHandle'
+import { BreakdownBar, ContextBreakdownRows, useContextPanelFigures } from './ContextBreakdown'
 import { usageForModel, usageSummary } from '../../config/nexusModelConfig/modelDisplay'
 import {
   isAmountExhausted,
@@ -227,8 +228,10 @@ function ProgressBar({
 
 /**
  * Composer context ring with the last turn's cache ratio (hidden at 0%). Hover: a summary;
- * click: a popover with the context bar, the distance to auto-compact, Compact session
- * (only while stopped) and every plan-usage window (none without `planUsage`).
+ * click: a popover with the context bar (by category once measured), the auto-compact
+ * handle and its marks, the distance to auto-compact, Compact session (only while
+ * stopped), the breakdown rows and lists, and every plan-usage window (none without
+ * `planUsage`).
  */
 export function TokenUsageIndicator({
   messages,
@@ -326,6 +329,13 @@ export function TokenUsageIndicator({
     && autoCompactOn
     && handleScale.usable
   const handleLocked = !!autoCompact?.lockedBy
+  const commitChoice = (choice: WindowChoice) => {
+    setPendingChoice(choice)
+    onSetAutoCompactWindow?.(choice)
+  }
+  // The measured breakdown (bar segments and rows); null falls back to the
+  // single-colour bar.
+  const figures = useContextPanelFigures(open && isForeground, savedChoice, modelId)
   // The O(messages) walk, keyed on what it reads alone. A catalog arriving is
   // no reason to re-run it — worker snapshots are structured-cloned, so the
   // catalog is a new object on every state push, changed or not.
@@ -570,7 +580,7 @@ export function TokenUsageIndicator({
         // max-content`, so w-auto already lays each row out on one line; at
         // the viewport cap (a narrow window, the remote client, a long
         // translation) rows wrap, so the 24rem floor yields to the cap.
-        className="w-auto min-w-[min(24rem,calc(100vw_-_2rem))] max-w-[calc(100vw-2rem)] p-0 text-[13px] font-normal leading-5"
+        className="w-auto min-w-[min(24rem,calc(100vw_-_2rem))] max-w-[calc(100vw-2rem)] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto p-0 text-[13px] font-normal leading-5"
         data-testid="composer-context-popover"
         // Escape mid-drag (or over unsaved keys) cancels the handle's preview,
         // not the popover. The layer hears Escape first (document, capture).
@@ -584,18 +594,35 @@ export function TokenUsageIndicator({
               {t('tokenUsage.contextWindow')}
             </span>
             <span
-              className="tabular-nums text-muted-foreground"
+              className={cn(
+                'tabular-nums',
+                barTone === 'destructive'
+                  ? 'text-destructive'
+                  : barTone === 'warning'
+                    ? 'text-warning'
+                    : 'text-muted-foreground',
+              )}
               data-testid="composer-context-fraction"
             >
               {t('tokenUsage.contextFraction', fraction)}
             </span>
           </div>
           <div className="relative">
-            <ProgressBar
-              pct={barPct}
-              tone={barTone}
-              label={t('tokenUsage.contextWindow')}
-            />
+            {figures ? (
+              <BreakdownBar
+                figures={figures}
+                usedTokens={used}
+                // Under the handle the bar spans the model's whole window.
+                spanTokens={showHandle ? window : figures.windowTokens}
+                label={t('tokenUsage.contextWindow')}
+              />
+            ) : (
+              <ProgressBar
+                pct={barPct}
+                tone={barTone}
+                label={t('tokenUsage.contextWindow')}
+              />
+            )}
             {showHandle && (
               <AutoCompactHandle
                 scale={handleScale}
@@ -606,13 +633,24 @@ export function TokenUsageIndicator({
                 disabled={handleLocked}
                 format={compactTokenCount}
                 onPreview={setPreviewChoice}
-                onCommit={choice => {
-                  setPendingChoice(choice)
-                  onSetAutoCompactWindow?.(choice)
-                }}
+                onCommit={commitChoice}
               />
             )}
           </div>
+          {showHandle && (
+            // Clear of the handle's hit strip, which reaches 8px under the bar.
+            <div className="pt-1">
+              <AutoCompactMarks
+                scale={handleScale}
+                modelId={modelId}
+                providerId={providerId}
+                value={pendingChoice ?? savedChoice}
+                disabled={handleLocked}
+                format={compactTokenCount}
+                onCommit={commitChoice}
+              />
+            </div>
+          )}
           <div className="flex items-center justify-between gap-3">
             <span
               className={cn(
@@ -659,6 +697,14 @@ export function TokenUsageIndicator({
               )}
             </div>
           )}
+          {showHandle && !handleLocked && (
+            <div
+              className="text-xs text-muted-foreground"
+              data-testid="composer-auto-compact-hint"
+            >
+              {t('contextBreakdown.thresholdHint')}
+            </div>
+          )}
           {showHandle && saveError && (
             <div
               className="text-xs text-destructive"
@@ -668,6 +714,7 @@ export function TokenUsageIndicator({
             </div>
           )}
         </div>
+        {figures && <ContextBreakdownRows figures={figures} />}
         {(windows.length > 0 || amounts.length > 0 || balanceNote) && (
           <div
             className="space-y-3 border-t px-4 py-3.5"

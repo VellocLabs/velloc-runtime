@@ -337,7 +337,7 @@ export class ConversationEngine {
     return this.hosts.prompt
   }
 
-  /** The session rail's Context card figures for `model` (F-9). */
+  /** The context breakdown figures for `model` (F-3). */
   measureContextPanel(model: string): Promise<ContextPanelFigures> {
     return measureContextPanel(this.ledger, model)
   }

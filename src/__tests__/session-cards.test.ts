@@ -36,21 +36,24 @@ describe('sanitizeSessionCardPrefs', () => {
   it('defaults when nothing usable is stored', () => {
     expect(sanitizeSessionCardPrefs(undefined)).toEqual(defaultSessionCardPrefs())
     expect(sanitizeSessionCardPrefs('x')).toEqual(defaultSessionCardPrefs())
-    expect(defaultSessionCardPrefs()).toEqual({ order: ['environment', 'context', 'outputs', 'changes', 'connectors', 'tasks'], hidden: [], shown: true })
+    expect(defaultSessionCardPrefs()).toEqual({ order: ['environment', 'outputs', 'changes', 'connectors', 'tasks'], hidden: [], shown: true })
   })
 
   it('drops unknown ids and repeats, and puts a missing card back at its default place', () => {
     expect(
       sanitizeSessionCardPrefs({ order: ['tasks', 'bogus', 'tasks', 'outputs'], hidden: ['changes', 7, 'changes'] }),
-    ).toEqual({ order: ['environment', 'context', 'tasks', 'changes', 'connectors', 'outputs'], hidden: ['changes'], shown: true })
-    expect(sanitizeSessionCardPrefs({ order: ['changes'] }).order).toEqual(['environment', 'context', 'outputs', 'changes', 'connectors', 'tasks'])
+    ).toEqual({ order: ['environment', 'tasks', 'changes', 'connectors', 'outputs'], hidden: ['changes'], shown: true })
+    expect(sanitizeSessionCardPrefs({ order: ['changes'] }).order).toEqual(['environment', 'outputs', 'changes', 'connectors', 'tasks'])
+    // `context` is not a card: dropped from a stored order and Show choices.
+    expect(sanitizeSessionCardPrefs({ order: ['context', 'tasks'], hidden: ['context'] }))
+      .toEqual({ order: ['environment', 'outputs', 'changes', 'connectors', 'tasks'], hidden: [], shown: true })
   })
 
   it('an order stored before the Connectors card gains it at its default place', () => {
     expect(sanitizeSessionCardPrefs({ order: ['outputs', 'changes', 'tasks'] }).order)
-      .toEqual(['environment', 'context', 'outputs', 'changes', 'connectors', 'tasks'])
+      .toEqual(['environment', 'outputs', 'changes', 'connectors', 'tasks'])
     expect(sanitizeSessionCardPrefs({ order: ['tasks', 'outputs', 'changes'] }).order)
-      .toEqual(['environment', 'context', 'tasks', 'outputs', 'connectors', 'changes'])
+      .toEqual(['environment', 'tasks', 'outputs', 'connectors', 'changes'])
   })
 
   it('rides in the layout blob, which an older blob without it still reads', () => {
@@ -58,7 +61,7 @@ describe('sanitizeSessionCardPrefs', () => {
     const old = { ...defaultLayoutStorage(), sessionCards: undefined }
     expect(sanitizeLayoutStorage(old).sessionCards).toEqual(defaultSessionCardPrefs())
     const stored = sanitizeLayoutStorage({ ...defaultLayoutStorage(), sessionCards: { order: ['tasks'], hidden: ['outputs'] } })
-    expect(stored.sessionCards).toEqual({ order: ['environment', 'context', 'outputs', 'changes', 'connectors', 'tasks'], hidden: ['outputs'], shown: true })
+    expect(stored.sessionCards).toEqual({ order: ['environment', 'outputs', 'changes', 'connectors', 'tasks'], hidden: ['outputs'], shown: true })
   })
 
   it('keeps the topbar toggle: only an explicit false hides the stack', () => {
@@ -86,8 +89,8 @@ describe('moveShownSessionCard', () => {
     const prefs = defaultSessionCardPrefs()
     // `changes` is empty now: only outputs and tasks are drawn.
     const moved = moveShownSessionCard(prefs, ['outputs', 'tasks'], 1, 0)
-    expect(moved.order).toEqual(['environment', 'context', 'tasks', 'changes', 'connectors', 'outputs'])
-    expect(moveShownSessionCard(prefs, ['outputs', 'changes', 'tasks'], 0, 2).order).toEqual(['environment', 'context', 'changes', 'tasks', 'connectors', 'outputs'])
+    expect(moved.order).toEqual(['environment', 'tasks', 'changes', 'connectors', 'outputs'])
+    expect(moveShownSessionCard(prefs, ['outputs', 'changes', 'tasks'], 0, 2).order).toEqual(['environment', 'changes', 'tasks', 'connectors', 'outputs'])
   })
 
   it('ignores a move out of range or onto itself', () => {

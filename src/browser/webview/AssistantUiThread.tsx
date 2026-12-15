@@ -657,7 +657,7 @@ function InteractiveAssistantUiThread({
     onRevealProjectFolder,
   ])
 
-  // The rail's Environment and Context cards (F-9), shown once the first message is sent.
+  // The rail's Environment card (F-9) and the composer popover's context breakdown (F-3), shown once the first message is sent.
   const railSessionId = state.snapshot?.sessionId ?? null
   const railMessageCount = state.snapshot?.messageCount ?? 0
   const sessionRail = useMemo<SessionRail>(() => ({

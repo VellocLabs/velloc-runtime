@@ -133,6 +133,35 @@ export function fractionForChoice(
   return Math.min(1, threshold / scale.modelWindow)
 }
 
+/** Fixed windows marked under the bar. */
+export const WINDOW_SLIDER_TICKS = [200_000, 300_000, 400_000, 500_000] as const
+/** Closest two marks may sit, as a fraction of the bar, before the later one
+ *  is dropped (labels would overlap). */
+const MARK_MIN_GAP_FRACTION = 0.08
+
+export type WindowSliderMark = {
+  choice: WindowChoice
+  /** 0–1 along the bar. */
+  fraction: number
+}
+
+/**
+ * The marks under the bar: `auto` (the default) first, then each tick the
+ * range holds as a fixed window. A tick that would be `auto`, or that sits
+ * too close to a mark already placed, is left out.
+ */
+export function windowSliderMarks(scale: WindowSliderScale): WindowSliderMark[] {
+  if (!scale.usable) return []
+  const marks: WindowSliderMark[] = [{ choice: 'auto', fraction: fractionForChoice('auto', scale) }]
+  for (const tick of WINDOW_SLIDER_TICKS) {
+    if (normalizeWindowChoice(tick, scale) !== tick) continue
+    const fraction = fractionForChoice(tick, scale)
+    if (marks.some(mark => Math.abs(mark.fraction - fraction) < MARK_MIN_GAP_FRACTION)) continue
+    marks.push({ choice: tick, fraction })
+  }
+  return marks
+}
+
 /** The choice one keyboard step away (`delta` in tokens; End / Home are
  *  `Infinity` / `-Infinity`). */
 export function stepChoice(

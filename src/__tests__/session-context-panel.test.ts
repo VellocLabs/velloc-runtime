@@ -1,5 +1,5 @@
 /**
- * The rail's Context card figures (F-9): categories against the chosen window,
+ * The context breakdown figures (F-3): categories against the chosen window,
  * MCP server instructions shown apart from the system prompt, deferred tools,
  * and the card model's threshold choices and rows.
  */
@@ -9,9 +9,7 @@ import { contextPanelFigures, contextPanelWindow } from '../engine/contextPanel'
 import { contextWindowOf } from '../engine/contextWindow'
 import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
 import {
-  contextFill,
   contextRowViews,
-  contextThresholdOptions,
   formatPercent,
   formatTokens,
 } from '../browser/webview/layout/contextCardModel'
@@ -102,13 +100,7 @@ describe('contextPanelFigures', () => {
   })
 })
 
-describe('the Context card model', () => {
-  it('offers the fixed thresholds the model window can hold', () => {
-    expect(contextThresholdOptions(400_000)).toEqual([400_000, 300_000, 200_000, 100_000])
-    expect(contextThresholdOptions(2_000_000)).toEqual([1_000_000, 500_000, 400_000, 300_000, 200_000, 100_000])
-    expect(contextThresholdOptions(64_000)).toEqual([])
-  })
-
+describe('the context breakdown model', () => {
   it('names Auto by the point auto compacts at, not the model window', () => {
     const extra = { modelWindowTokens: 400_000, mcpInstructionChars: 0, deferred: [] }
     const breakdown = breakdownWindow(input)
@@ -125,10 +117,6 @@ describe('the Context card model', () => {
     expect(views.used.findIndex(row => row.key === 'messages')).toBeGreaterThan(0)
     expect(views.reserve.map(row => row.key)).toEqual(['free'])
     expect(views.used.find(row => row.key === 'messages')!.percent).toBeCloseTo(0.25)
-  })
-
-  it('raises the summary bar level at 60% and 80% of the percent shown', () => {
-    expect([0, 74.4, 74.5, 89.4, 89.5, 120].map(contextFill)).toEqual(['normal', 'normal', 'high', 'high', 'critical', 'critical'])
   })
 
   it('formats percentages to one decimal and token counts compactly per locale', () => {

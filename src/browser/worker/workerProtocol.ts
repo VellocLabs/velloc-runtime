@@ -756,7 +756,7 @@ export type AgentWorkerInboundMessage =
       }
     }
   | {
-      // The session rail's Context card (F-9): the live window by category.
+      // The composer popover's context breakdown (F-3): the live window by category.
       // Replies with worker.contextPanel carrying the same requestId.
       type: 'worker.getContextPanel'
       payload: { requestId: string }

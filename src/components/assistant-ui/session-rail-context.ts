@@ -4,8 +4,9 @@ import type { RuntimeConnection } from "@/browser/runtimeClient/RuntimeConnectio
 import type { InAppSettingsSection } from "@/browser/webview/AssistantUiThreadProps";
 
 /**
- * What the session rail's Environment and Context cards (F-9) read for one
- * thread. `started` gates both: they appear once the first message is sent.
+ * What the session rail's Environment card (F-9) and the composer context
+ * popover's breakdown (F-3) read for one thread. `started` gates both: they
+ * appear once the first message is sent.
  */
 export type SessionRail = {
   sessionId: string | null;

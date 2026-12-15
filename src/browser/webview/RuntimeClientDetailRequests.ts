@@ -173,7 +173,7 @@ export class RuntimeClientDetailRequests {
     }
   }
 
-  /** The rail's Context card figures: `worker.getContextPanel` → `worker.contextPanel`, uncached. */
+  /** The context breakdown figures: `worker.getContextPanel` → `worker.contextPanel`, uncached. */
   async loadContextPanel(): Promise<ContextPanelFigures | null> {
     await this.host.startOnce()
     const requestId = `context-${++this.contextPanelSeq}`

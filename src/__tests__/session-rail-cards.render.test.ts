@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /**
- * The session rail's Environment and Context cards (F-9): drawn only once the
- * first message is sent, folded by default, what each shows, the Edit
- * environment dialog, the auto-compact threshold picker, and the composer's
- * folder chip giving way to them.
+ * The session rail's Environment card (F-9): drawn only once the first
+ * message is sent, folded by default, what it shows, the Edit environment
+ * dialog, and the composer's folder chip giving way to it. The rail draws no
+ * Context card: the window's breakdown lives in the composer context popover.
  */
 import { createElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -126,23 +126,20 @@ function environmentBridge(environment: Environment = ENVIRONMENT) {
   return { bridge, writes }
 }
 
-describe('the Environment and Context cards', () => {
-  it('appear only once the first message is sent', () => {
+describe('the Environment card', () => {
+  it('appears only once the first message is sent; no Context card is drawn', () => {
     render(tree({ started: false, loadContextPanel: async () => FIGURES }))
     expect(screen.queryByTestId('session-card-environment')).toBeNull()
-    expect(screen.queryByTestId('session-card-context')).toBeNull()
     cleanup()
     render(tree({ loadContextPanel: async () => FIGURES }))
     expect(screen.getByTestId('session-card-environment')).toBeTruthy()
-    expect(screen.getByTestId('session-card-context')).toBeTruthy()
+    expect(screen.queryByTestId('session-card-context')).toBeNull()
   })
 
-  it('both cards start folded: Environment to its name, Context to the share used and a bar', async () => {
+  it('starts folded to its name', () => {
     render(tree({ loadContextPanel: async () => FIGURES }))
     expect(screen.queryByTestId('session-card-environment-rows')).toBeNull()
     expect(screen.getByTestId('session-card-environment-summary').textContent).toBe('velloc')
-    expect(screen.queryByTestId('session-card-context-body')).toBeNull()
-    await waitFor(() => expect(screen.getByTestId('session-context-summary').textContent).toBe('24%'))
   })
 
   it('a saved environment name replaces the folder name', async () => {
@@ -287,57 +284,6 @@ describe('the Environment and Context cards', () => {
     })
   })
 
-  it('Context shows the usage, each category with its share, the reserve and the deferred tools', async () => {
-    render(tree({ loadContextPanel: async () => FIGURES }))
-    unfold('context')
-    await waitFor(() => expect(screen.getByTestId('session-context-used').textContent).toBe('24% used'))
-    expect(screen.getByTestId('session-context-row-mcpTools').textContent).toBe('MCP tools22K5.5%')
-    expect(screen.getByTestId('session-context-row-free').textContent).toBe('Free space303K75.8%')
-    expect(screen.getByTestId('session-context-row-deferredMcp').textContent).toBe('MCP tools (deferred)168K—')
-    const memory = screen.getByTestId('session-context-list-memory')
-    expect(memory.textContent).toBe('Memory files2')
-    fireEvent.click(memory.querySelector('button')!)
-    expect(memory.textContent).toContain('AGENTS.md')
-  })
-
-  it('says when the session cannot be measured', async () => {
-    render(tree({ loadContextPanel: async () => null }))
-    unfold('context')
-    await waitFor(() => expect(screen.getByTestId('session-card-context').textContent).toContain('Not available for this session'))
-  })
-
-  it('measures again when a turn ends', async () => {
-    const load = vi.fn(async () => FIGURES)
-    const { rerender } = render(tree({ loadContextPanel: load }))
-    await waitFor(() => expect(load).toHaveBeenCalledTimes(1))
-    rerender(tree({ loadContextPanel: load, refreshKey: '2' }))
-    await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
-  })
-
-  it('the threshold picker offers Auto and the windows the model holds, and saves the choice', async () => {
-    const choose = vi.fn()
-    render(tree({ loadContextPanel: async () => FIGURES }, { onSetAutoCompactWindow: choose, autoCompact: { enabled: true, canSave: true } }))
-    unfold('context')
-    const trigger = await screen.findByTestId('session-context-threshold')
-    expect(trigger.textContent).toBe('Auto (367K)')
-    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
-    const menu = await screen.findByTestId('session-context-threshold-menu')
-    expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map(item => item.textContent)).toEqual([
-      'Auto (367K)Recommended',
-      '400K',
-      '300K',
-      '200K',
-      '100K',
-    ])
-    fireEvent.click(screen.getByTestId('session-context-threshold-300000'))
-    expect(choose).toHaveBeenCalledWith(300_000)
-  })
-
-  it('the threshold is read-only when another settings file sets it', async () => {
-    render(tree({ loadContextPanel: async () => FIGURES }, { onSetAutoCompactWindow: vi.fn(), autoCompact: { enabled: true, canSave: true, lockedBy: 'policySettings' } }))
-    unfold('context')
-    expect((await screen.findByTestId('session-context-threshold')).hasAttribute('disabled')).toBe(true)
-  })
 })
 
 describe('the composer folder chip', () => {

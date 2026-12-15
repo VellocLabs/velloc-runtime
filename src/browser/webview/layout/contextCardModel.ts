@@ -1,18 +1,8 @@
 /**
- * The rail's Context card model (F-9): the auto-compact threshold choices and
- * how the window's categories map to the bar and the rows. Pure.
+ * The composer context popover's breakdown model (F-3): how the window's
+ * categories map to the bar and the rows. Pure.
  */
-import { MAX_AUTO_COMPACT_WINDOW, MIN_AUTO_COMPACT_WINDOW } from '../../../settings/modelSettings'
 import type { ContextPanelCategory, ContextPanelFigures } from '../../../engine/contextPanel'
-
-/** Fixed thresholds offered under "Auto", widest first. */
-const FIXED_THRESHOLDS = [1_000_000, 500_000, 400_000, 300_000, 200_000, 100_000] as const
-
-/** The fixed thresholds a model with `modelWindow` tokens can use. */
-export function contextThresholdOptions(modelWindow: number): number[] {
-  const widest = Math.min(modelWindow, MAX_AUTO_COMPACT_WINDOW)
-  return FIXED_THRESHOLDS.filter(value => value <= widest && value >= MIN_AUTO_COMPACT_WINDOW)
-}
 
 /** The bar's swatches: `c1` is Messages, `c2`–`c4` the three largest other categories, the rest grey. */
 export type ContextSwatch = 'c1' | 'c2' | 'c3' | 'c4' | 'other' | 'free'
@@ -41,15 +31,6 @@ export function contextRowViews(figures: ContextPanelFigures): { used: ContextRo
     { key: 'free', swatch: 'free', tokens: figures.freeTokens, percent: percentOf(figures.freeTokens) },
   ]
   return { used, reserve }
-}
-
-export type ContextFill = 'normal' | 'high' | 'critical'
-
-/** The summary bar's level, judged on the whole percent the label shows: high from 75, critical from 90. */
-export function contextFill(percent: number): ContextFill {
-  const shown = Math.round(percent)
-  if (shown >= 90) return 'critical'
-  return shown >= 75 ? 'high' : 'normal'
 }
 
 /** One decimal, `<0.1%` kept from reading as zero. */

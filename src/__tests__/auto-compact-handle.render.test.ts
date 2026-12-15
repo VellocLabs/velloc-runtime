@@ -64,7 +64,7 @@ const settle = () => act(() => new Promise(resolve => setTimeout(resolve, 450)))
 describe('auto-compact handle', () => {
   it('sits at the threshold and tells it in its value text', () => {
     openPopover({ onSet: vi.fn() })
-    expect(handle().getAttribute('aria-valuetext')).toBe('Auto · compacts at 400k')
+    expect(handle().getAttribute('aria-valuetext')).toBe('Default · compacts at 400k')
     expect(until()).toBe('400k until auto-compact')
   })
 

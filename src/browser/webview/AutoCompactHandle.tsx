@@ -12,6 +12,7 @@ import {
   fractionForChoice,
   stepChoice,
   thresholdForChoice,
+  windowSliderMarks,
   WINDOW_SLIDER_PAGE_STEP,
   WINDOW_SLIDER_STEP,
   type WindowChoice,
@@ -194,6 +195,69 @@ export function AutoCompactHandle({
           {valueText}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * The marks under the handle's bar: Default (`auto`) and the fixed windows
+ * of `windowSliderMarks`. A press saves that choice at once, as a drag would.
+ */
+export function AutoCompactMarks({
+  scale,
+  modelId,
+  providerId,
+  value,
+  disabled,
+  format,
+  onCommit,
+}: {
+  scale: WindowSliderScale
+  modelId: string | undefined
+  providerId?: string
+  /** The saved (or just-saved, pending) choice. */
+  value: WindowChoice
+  disabled?: boolean
+  format: (tokens: number) => string
+  onCommit: (choice: WindowChoice) => void
+}) {
+  const t = useT()
+  const marks = windowSliderMarks(scale)
+  if (marks.length === 0) return null
+  return (
+    <div className="relative h-6 text-[11px] leading-4" data-testid="composer-auto-compact-marks">
+      {marks.map(mark => {
+        const isDefault = mark.choice === 'auto'
+        const threshold = format(thresholdForChoice(mark.choice, modelId, providerId))
+        const active = mark.choice === value
+        // Labels at the ends grow inward so they stay inside the card.
+        const edge = mark.fraction > 0.92 ? 'end' : mark.fraction < 0.08 ? 'start' : 'center'
+        return (
+          <button
+            key={String(mark.choice)}
+            type="button"
+            disabled={disabled}
+            aria-pressed={active}
+            aria-label={isDefault
+              ? t('tokenUsage.autoCompactBackToDefault', { threshold })
+              : t('tokenUsage.autoCompactHandleFixed', { threshold })}
+            data-testid={`composer-auto-compact-mark-${mark.choice}`}
+            className={cn(
+              'absolute top-0 flex cursor-pointer flex-col whitespace-nowrap rounded-sm px-0.5 tabular-nums outline-none',
+              'focus-visible:focus-ring disabled:cursor-default',
+              edge === 'end' ? 'items-end -translate-x-full' : edge === 'start' ? 'items-start' : 'items-center -translate-x-1/2',
+              active ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground disabled:hover:text-muted-foreground',
+            )}
+            style={{ left: `${mark.fraction * 100}%` }}
+            onClick={() => {
+              if (!active) onCommit(mark.choice)
+            }}
+          >
+            <span aria-hidden className={cn('h-1 w-px', active ? 'bg-foreground' : 'bg-muted-foreground/60')} />
+            <span>{isDefault ? t('tokenUsage.autoCompactDefault') : format(mark.choice as number)}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }

@@ -11,6 +11,7 @@ import {
   stepChoice,
   thresholdForChoice,
   windowSliderScale,
+  windowSliderMarks,
   windowSliderScaleFor,
 } from '../context/compaction/windowSlider'
 import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
@@ -63,6 +64,22 @@ describe('auto-compact handle range', () => {
     expect(stepChoice(405_000, -5_000, scale)).toBe('auto')
     expect(stepChoice(500_000, Infinity, scale)).toBe(965_000)
     expect(stepChoice(500_000, -Infinity, scale)).toBe(100_000)
+  })
+
+  it('marks Default first, then the 200K–500K windows the range holds as fixed', () => {
+    // 1M: 400K is where auto compacts, so that tick is Default itself.
+    expect(windowSliderMarks(windowSliderScale(ONE_M))).toEqual([
+      { choice: 'auto', fraction: 0.4 },
+      { choice: 200_000, fraction: 0.2 },
+      { choice: 300_000, fraction: 0.3 },
+      { choice: 500_000, fraction: 0.5 },
+    ])
+    // 200K: every tick is at or past auto, so Default alone.
+    expect(windowSliderMarks(windowSliderScale(FALLBACK)).map(mark => mark.choice)).toEqual(['auto'])
+    // 2M: ticks 5% apart, so every other one gives way to keep labels apart.
+    expect(windowSliderMarks(windowSliderScaleFor(2_000_000, 1_967_000)).map(mark => mark.choice))
+      .toEqual(['auto', 200_000, 400_000])
+    expect(windowSliderMarks(windowSliderScaleFor(128_000, 95_000))).toEqual([])
   })
 
   it('is unusable when the model threshold leaves nothing to choose', () => {

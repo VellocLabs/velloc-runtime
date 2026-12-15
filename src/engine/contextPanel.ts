@@ -1,5 +1,5 @@
 /**
- * The session rail's Context card figures (F-9): the live window by category
+ * The composer context popover's breakdown figures (F-3): the live window by category
  * against the auto-compact window that applies, plus the tools held back from
  * the model (deferred) and what each list row holds. Estimated locally at four
  * characters a token, like `$.session.usage({ breakdown })`. Stores nothing.
@@ -97,7 +97,7 @@ export function contextPanelFigures(
 }
 
 /**
- * The window the Context card measures against, the same as the composer's context ring: the point
+ * The window the context breakdown measures against, the same as the composer's context ring: the point
  * auto-compaction fires (for `auto` too), or the model's window while compaction is off.
  */
 export function contextPanelWindow(
@@ -111,7 +111,7 @@ export function contextPanelWindow(
     : modelWindowTokens
 }
 
-/** The session's Context card figures, measured against the auto-compact threshold that applies. */
+/** The session's context breakdown figures, measured against the auto-compact threshold that applies. */
 export async function measureContextPanel(ledger: SessionLedger, model: string): Promise<ContextPanelFigures> {
   const { config } = ledger
   const providerId = config.userSpecifiedProviderId

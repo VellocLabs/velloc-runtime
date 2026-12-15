@@ -249,7 +249,7 @@ export type AssistantUiThreadProps = {
   /** Save (tokens) or clear (`'auto'`) the NAMED session's active model's
    *  auto-compact window — the context popover's drag handle. */
   onSetAutoCompactWindow?: (sessionId: string, value: number | 'auto') => void
-  /** The NAMED session's rail Context card figures (F-9); null when unavailable. */
+  /** The NAMED session's context breakdown figures (F-3); null when unavailable. */
   loadContextPanel?: (sessionId: string) => Promise<ContextPanelFigures | null>
   /** The host's folder picker: the chosen absolute folder, or null when dismissed. */
   pickFolder?: () => Promise<string | null>

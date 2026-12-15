@@ -340,7 +340,7 @@ export type MultiSessionClientsResult = {
   loadBundledSkillBody: (
     name: string,
   ) => Promise<BundledSkillBodyResult | null>
-  /** The NAMED session's Context card figures; null without a client. */
+  /** The NAMED session's context breakdown figures; null without a client. */
   loadContextPanelForSession: (sessionId: string) => Promise<ContextPanelFigures | null>
   /** Read a file's full UTF-8 contents from the host fs bridge (right-panel
    *  Files view). Resolves null when no active client; rejects on bridge error. */
