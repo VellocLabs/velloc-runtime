@@ -19,9 +19,11 @@ import { toolCallDescription } from "../../utils/toolLabels";
 import { tenseForCallStatus } from "../../utils/descriptionTense";
 import {
   extractBackgroundShellResultPreview,
+  extractShellWritesBlocked,
   isBackgroundShellToolName,
 } from "../../utils/toolCallDetails";
 import { ToolCardOpenDefault } from "./tool-card-open-default";
+import { useShellWritesBlockedNotice } from "./shell-writes-blocked";
 
 type ToolCallLineSnapshot = {
   toolName: string | undefined;
@@ -30,6 +32,8 @@ type ToolCallLineSnapshot = {
   description: string;
   cancelled: boolean;
   failed: boolean;
+  /** A shell call's refused writes under the write guard (F-45 G26). */
+  writesBlocked: number | null;
 };
 
 export type ToolCallLineProps = {
@@ -85,10 +89,11 @@ export const ToolCallLine: FC<ToolCallLineProps> = ({
       const statusType = part?.status?.type;
       const cancelled =
         statusType === "incomplete" && part?.status?.reason === "cancelled";
+      const isShell =
+        part?.toolName !== undefined && isBackgroundShellToolName(part.toolName);
       const runsInBackground =
-        part?.toolName !== undefined &&
-        isBackgroundShellToolName(part.toolName) &&
-        extractBackgroundShellResultPreview(part.result)?.status === "running";
+        isShell &&
+        extractBackgroundShellResultPreview(part?.result)?.status === "running";
       return {
         toolName: part?.toolName,
         toolCallId: part?.toolCallId,
@@ -104,9 +109,14 @@ export const ToolCallLine: FC<ToolCallLineProps> = ({
           part?.status?.reason,
           part?.isError,
         ),
+        writesBlocked: isShell ? extractShellWritesBlocked(part?.result) : null,
       };
     }),
   );
+
+  // The collapsed line is all a lone call shows: the count goes on it, as on
+  // a plan row (F-45 G26).
+  const writesBlockedNotice = useShellWritesBlockedNotice(snapshot.writesBlocked);
 
   const state: ToolRunState =
     snapshot.statusType === "running"
@@ -185,6 +195,14 @@ export const ToolCallLine: FC<ToolCallLineProps> = ({
             >
               {title}
             </span>
+            {writesBlockedNotice ? (
+              <span
+                data-slot="tool-call-line-notice"
+                className="shrink-0 text-muted-foreground"
+              >
+                {writesBlockedNotice}
+              </span>
+            ) : null}
           </span>
         }
       >
