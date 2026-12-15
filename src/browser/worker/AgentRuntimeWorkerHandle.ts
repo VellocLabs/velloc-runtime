@@ -39,6 +39,9 @@ export interface AgentRuntimeWorkerHandle {
   reinitialize(
     payload: AgentRuntimeWorkerInitPayload,
   ): Promise<AgentRuntimeInitResult>
+  /** Resolves once no init is running, whether the last one succeeded or not; until
+   *  then the snapshot may be provisional and the session's store unbound. */
+  waitForInit?(): Promise<void>
   getSnapshot(): AgentRuntimeWorkerSnapshot
   /** The snapshot's `currentPermissionMode` without building the snapshot. */
   getPermissionMode?(): string | undefined

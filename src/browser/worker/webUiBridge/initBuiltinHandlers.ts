@@ -329,6 +329,13 @@ export function initBuiltinWebUiBridgeHandlers(): void {
       fs: ctx.fs,
       sessionMemoryDir,
       sessionProjectRoot: projectRootOf,
+      readSessionEnvironment: async sessionId => getActiveSessionManager()?.readSessionEnvironment(sessionId),
+      writeSessionEnvironment: async (sessionId, next) => {
+        const manager = getActiveSessionManager()
+        if (!manager) throw new Error('no session manager')
+        await manager.writeSessionEnvironment(sessionId, next)
+      },
+      sessionHasMessages: sessionId => getActiveSessionManager()?.sessionHasMessages(sessionId),
       autoMemoryEnabled: async () => {
         try {
           const { settings } = await readUserLayer(settingsRoot, ctx.fs)

@@ -60,6 +60,7 @@ function rewindChapterMarks(
 
 function pickForkCarryOverMetadata(
   source: BrowserSessionMetadata | undefined,
+  as: 'rewind' | 'import' | undefined,
 ): Partial<BrowserSessionMetadata> {
   const carried: Partial<BrowserSessionMetadata> = {}
   if (!source) {
@@ -88,6 +89,10 @@ function pickForkCarryOverMetadata(
     source.permissionMode.length > 0
   ) {
     carried.permissionMode = source.permissionMode
+  }
+  // Security: an imported session never brings variables for the shells here.
+  if (source.environment && as !== 'import') {
+    carried.environment = cloneValue(source.environment)
   }
   return carried
 }
@@ -362,7 +367,7 @@ export function buildForkedTranscriptEntries(
   }
 
   const { customTitle: carriedTitle, ...carried } =
-    pickForkCarryOverMetadata(sourceMetadata)
+    pickForkCarryOverMetadata(sourceMetadata, options?.as)
   const inheritedTitle = nonEmptyTitle(options?.title?.trim()) ?? carriedTitle
   const metadata: BrowserSessionMetadata = {
     ...carried,

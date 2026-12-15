@@ -125,8 +125,8 @@ export type ProjectFolderControls = {
   locked: boolean;
   /** Current git branch of the folder, shown as a second chip. */
   branch?: string;
-  /** Re-bind to an already-known recent folder. */
-  onSelectFolder: (path: string) => void;
+  /** Re-bind to an already-known folder; resolves once the session runs in it, false when it was refused. */
+  onSelectFolder: (path: string) => Promise<boolean> | void;
   /** Open the native picker to choose a new folder; absent → "Open folder…" is hidden. */
   onOpenFolder?: () => void;
   /** Reveal a folder in the native OS file manager ("Show in Explorer"); absent → hidden. */

@@ -258,7 +258,7 @@ export type AssistantUiThreadProps = {
    * from the composer chip's dropdown). Bound to a sessionId by
    * MultiSessionShell. No-op once the session has messages (folder is locked).
    */
-  onSelectProjectFolder?: (sessionId: string, path: string) => void
+  onSelectProjectFolder?: (sessionId: string, path: string) => Promise<boolean> | void
   /**
    * Open the native folder picker for a code session and bind the chosen
    * folder (the chip's "Open folder…" item + the forced first-run dialog).

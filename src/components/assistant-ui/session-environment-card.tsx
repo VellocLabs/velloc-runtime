@@ -13,16 +13,16 @@ import {
 import { useT } from "@/browser/webview/i18n";
 import { writeClipboard } from "@/utils/clipboard";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
-import { mayIssue, useCapabilities } from "@/browser/webview/useCan";
+import { useCapabilities } from "@/browser/webview/useCan";
 import { InfoCard, type HandleProps } from "./session-info-card";
 import { useSessionRail } from "./session-rail-context";
 import { ProjectFolderContext } from "./thread-contexts";
 import { InstructionsDialog } from "./session-instructions-dialog";
 import { MemoryDialog } from "./session-memory-dialog";
 import { EnvironmentDialog } from "./session-environment-dialog";
-import { onEnvironmentSaved } from "./environment-saved-signal";
+import { notifyEnvironmentSaved } from "./environment-saved-signal";
+import { useSessionEnvironmentSummary } from "./use-environments";
 import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
-import { memorySessionEnvironmentName } from "@/browser/webview/settings/clients";
 
 /**
  * The rail's Environment card (F-9): where the session runs — this computer,
@@ -74,8 +74,6 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
   const folder = React.useContext(ProjectFolderContext);
   const [open, toggleOpen] = useCardOpen("environment", false);
   const [dialog, setDialog] = React.useState<"environment" | "instructions" | "memory" | null>(null);
-  const [savedName, setSavedName] = React.useState<string | null>(null);
-  const [nameGeneration, setNameGeneration] = React.useState(0);
   const bridge = useSettingsBridge();
   const [copied, setCopied] = React.useState(false);
   // Showing the folder acts on the host machine (`full`): a scoped connection gets plain text.
@@ -84,36 +82,12 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
   const projectRoot = rail?.projectRoot;
   const branch = rail?.branch;
   const projectName = projectRoot ? basenameRuntimePath(projectRoot) : "";
-  const environmentName = savedName || projectName;
   const sessionId = rail?.sessionId ?? null;
+  const environmentName = useSessionEnvironmentSummary(sessionId, projectRoot).name || projectName;
   // The environment actions are `full`: a scoped page keeps the settings link.
   const canEditEnvironment =
     !!bridge && !!sessionId && !!projectRoot && capabilities.can("memory", "sessionEnvironment");
   const pickFolder = capabilities.can("ui", "pickProjectFolder") ? rail?.pickFolder : undefined;
-  // Sent by the card itself, so it waits for a pending grant.
-  const mayReadName = mayIssue(capabilities, "memory", "sessionEnvironmentName");
-
-  React.useEffect(() => {
-    setSavedName(null);
-    if (!canEditEnvironment || !mayReadName || !bridge || !sessionId) return;
-    let live = true;
-    void memorySessionEnvironmentName(bridge, { sessionId }).then(
-      (env) => {
-        if (live) setSavedName(env.name);
-      },
-      () => {},
-    );
-    return () => {
-      live = false;
-    };
-  }, [canEditEnvironment, mayReadName, bridge, sessionId, nameGeneration]);
-
-  React.useEffect(() => {
-    if (!sessionId) return;
-    return onEnvironmentSaved((saved) => {
-      if (saved === sessionId) setNameGeneration((n) => n + 1);
-    });
-  }, [sessionId]);
 
   React.useEffect(() => {
     if (!copied) return;
@@ -213,14 +187,12 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
             <EnvironmentDialog
               open={dialog === "environment"}
               onOpenChange={(next) => setDialog(next ? "environment" : null)}
-              sessionId={rail.sessionId}
-              projectName={projectName}
+              target={{ kind: "session", sessionId: rail.sessionId }}
               branch={branch}
               onOpenInstructions={() => setDialog("instructions")}
               onOpenMemory={() => setDialog("memory")}
               pickFolder={pickFolder}
-              runtimeConnection={rail.runtimeConnection}
-              onSaved={() => setNameGeneration((n) => n + 1)}
+              onSaved={() => sessionId && notifyEnvironmentSaved(sessionId)}
             />
           ) : null}
           <InstructionsDialog

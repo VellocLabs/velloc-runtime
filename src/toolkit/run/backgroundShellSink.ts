@@ -55,7 +55,7 @@ export type BackgroundShellSpawnRequest = {
   cwd: string
   /** Absolute path of the task's output file — the child's log. */
   logPath: string
-  /** The project environment's variables (F-9), added to the child's. */
+  /** The variables of the session's environment (F-9), added to the child's. */
   env?: Record<string, string>
   /** Start the child confined (F-44). A host that cannot refuses the start. */
   confinement?: BridgeConfinementPolicy

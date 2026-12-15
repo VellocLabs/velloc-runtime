@@ -1,15 +1,15 @@
 /**
- * Limits and name rules of a project environment (F-9), with no dependency on
+ * Limits and name rules of an environment (F-9), with no dependency on
  * storage so the dialog model can share them.
  */
 
 /** A variable name a shell accepts on every platform. */
 export const ENV_VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
-/** Names the host's shell lookup owns; a project may not replace them. */
+/** Names the host's shell lookup owns; an environment may not replace them. */
 const RESERVED_ENV_NAMES = new Set(['PATH', 'PATHEXT'])
 
-/** A variable a project environment may set: a shell name the host does not own. */
+/** A variable an environment may set: a shell name the host does not own. */
 export function isProjectEnvName(name: string): boolean {
   return ENV_VAR_NAME.test(name) && !RESERVED_ENV_NAMES.has(name.toUpperCase())
 }

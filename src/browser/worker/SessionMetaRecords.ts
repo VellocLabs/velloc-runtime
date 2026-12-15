@@ -3,6 +3,9 @@ import { type BrowserSessionMetadata, applyDiskOnlyMetadataPatch } from '../../s
 import { lineageInputFromRelationFields, type SessionLineageInput } from '../../sessions/sessionLineage'
 import { sanitizeChildReportText } from '../../sessions/childReports'
 import type { ChapterMark } from '../../sessions/chapterMarks'
+import { sessionEnvironmentFrom, type SessionEnvironment } from '../../sessions/sessionEnvironment'
+import { folderChanges } from '../../settings/folderChanges'
+import type { RuleEdit } from '../../permissions/ruleUpdates'
 import type { SessionWorkerInboundMessage } from './sharedWorkerProtocol'
 import type { ChildReportHost } from './ChildReportCoordinator'
 import { modSlotFor } from '../../mods/modSlotRegistry'
@@ -97,6 +100,38 @@ export class SessionMetaRecords {
     const opened = this.deps.sessions.get(sessionId)
     if (opened?.conversationStore) await opened.conversationStore.updateSessionMetadata({ chapterMarks })
     else if (opened && this.deps.awaitsStoreBind(opened)) opened.pendingChapterMarks = chapterMarks
+  }
+
+  /** The session's own environment copy, or undefined when it has none for the
+   *  folder it is bound to (F-9). */
+  async readEnvironment(sessionId: string, boundRoot: string | undefined): Promise<SessionEnvironment | undefined> {
+    const store = this.deps.sessions.get(sessionId)?.conversationStore
+    const metadata = store
+      ? await store.getSessionMetadata()
+      : (await (await this.routedStorageFor(sessionId)).readSessionMeta(sessionId))?.metadata
+    return sessionEnvironmentFrom(metadata, boundRoot ?? metadata?.projectRoot)
+  }
+
+  /** Replaces a live session's environment copy (null drops it) and gives its
+   *  running engine the folders that changed, which that engine shares with its
+   *  sub-agents and teammates. Throws when the session is not live (F-9). */
+  async writeEnvironment(sessionId: string, boundRoot: string, next: SessionEnvironment | null): Promise<void> {
+    const entry = this.deps.sessions.get(sessionId)
+    const store = entry?.conversationStore
+    if (!entry || !store) throw new Error(`session ${sessionId} is not open`)
+    const before = sessionEnvironmentFrom(await store.getSessionMetadata(), boundRoot)?.folders ?? []
+    await store.updateSessionMetadata({ environment: next })
+    const { added, removed } = folderChanges(before, next?.folders ?? [])
+    const send = (update: RuleEdit) =>
+      entry.worker.receiveFrame({
+        type: 'worker.applyPermissionUpdate',
+        sessionId,
+        payload: { update },
+      } as SessionWorkerInboundMessage)
+    if (added.length > 0) await send({ type: 'addDirectories', directories: added, destination: 'session' })
+    if (removed.length > 0) {
+      await send({ type: 'removeDirectories', directories: removed, destination: 'session', grantedBy: 'session' })
+    }
   }
 
   /** Session storage brought up and routed for `sessionId`, for a disk read or

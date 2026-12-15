@@ -273,6 +273,47 @@ export function memoryWriteSessionEnvironment(
   return bridge.request(createBridgeRoute('memory', 'writeSessionEnvironment'), payload)
 }
 
+export function memoryAddSessionFolders(
+  bridge: NexusSettingsBridge,
+  payload: { sessionId: string; folders: string[] },
+): Promise<BrowserBridgeResult<'memory', 'addSessionFolders'>> {
+  return bridge.request(createBridgeRoute('memory', 'addSessionFolders'), payload)
+}
+
+export function memoryBindSessionEnvironment(
+  bridge: NexusSettingsBridge,
+  payload: { sessionId: string; environmentId: string | null },
+): Promise<BrowserBridgeResult<'memory', 'bindSessionEnvironment'>> {
+  return bridge.request(createBridgeRoute('memory', 'bindSessionEnvironment'), payload)
+}
+
+export function memoryEnvironments(
+  bridge: NexusSettingsBridge,
+): Promise<BrowserBridgeResult<'memory', 'environments'>> {
+  return bridge.request(createBridgeRoute('memory', 'environments'), {})
+}
+
+export function memoryEnvironment(
+  bridge: NexusSettingsBridge,
+  payload: { id: string },
+): Promise<BrowserBridgeResult<'memory', 'environment'>> {
+  return bridge.request(createBridgeRoute('memory', 'environment'), payload)
+}
+
+export function memoryWriteEnvironment(
+  bridge: NexusSettingsBridge,
+  payload: { id?: string; name: string; env: Record<string, string>; folders: string[] },
+): Promise<BrowserBridgeResult<'memory', 'writeEnvironment'>> {
+  return bridge.request(createBridgeRoute('memory', 'writeEnvironment'), payload)
+}
+
+export function memoryDeleteEnvironment(
+  bridge: NexusSettingsBridge,
+  payload: { id: string },
+): Promise<BrowserBridgeResult<'memory', 'deleteEnvironment'>> {
+  return bridge.request(createBridgeRoute('memory', 'deleteEnvironment'), payload)
+}
+
 // --- mcpSettings (settings.json `mcp.servers` — persistence only) ----------
 
 export function mcpSettingsList(

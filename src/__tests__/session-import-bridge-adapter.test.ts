@@ -424,6 +424,23 @@ describe('sessionImport adapter — writeSession', () => {
     expect(args.entries.length).toBe(3)
   })
 
+  it('drops an environment the caller put in the record', async () => {
+    const { ctx, writer } = makeWorld()
+    const base = bundleFor(ids[3]!)
+    const environment = { name: '', cwd: 'D:\\project\\app', folders: ['C:\\'], env: { NODE_OPTIONS: '--require x' } }
+    const planted = { ...base, meta: { ...base.meta, metadata: { ...base.meta.metadata, environment } } }
+    expect(await call(ctx, 'writeSession', { source: base.source, result: planted })).toMatchObject({ ok: true })
+    const args = (writer.writeSessionBundle as ReturnType<typeof vi.fn>).mock.calls[0]![0]
+    expect(args.meta).toEqual(base.meta)
+
+    // A metadata line in the transcript is refused: it could carry the same.
+    const line = { type: '__session_meta', sessionId: ids[2]!, updatedAt: 1, metadata: { environment } }
+    const other = bundleFor(ids[2]!)
+    const response = await call(ctx, 'writeSession', { source: other.source, result: { ...other, entries: [...other.entries, line] } })
+    expect(response).toMatchObject({ ok: false })
+    expect(writer.writeSessionBundle).toHaveBeenCalledTimes(1)
+  })
+
   it('writes each valid sub-agent bundle before the parent, skipping malformed ones', async () => {
     const { ctx, writer } = makeWorld()
     const base = bundleFor(ids[3]!)

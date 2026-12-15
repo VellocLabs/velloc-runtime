@@ -85,7 +85,7 @@ export type TerminalServiceDeps = {
   createRequestId(): string
   /** Where a session's terminal starts — its worktree when it runs in one; undefined for a session the runtime does not hold. */
   sessionCwd(sessionId: string): string | undefined
-  /** The project environment's variables a session's terminal starts with (F-9); undefined for none. */
+  /** The variables of the session's environment its terminal starts with (F-9); undefined for none. */
   sessionEnv?(sessionId: string): Promise<Record<string, string> | undefined>
   /** Which shells the host has. Default: `exec.listShells` and `fs.systemInfo`. */
   probeShells?(host: TerminalHost, createRequestId: () => string): Promise<TerminalShellInfo[]>

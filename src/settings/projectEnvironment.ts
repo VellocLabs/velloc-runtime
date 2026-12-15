@@ -1,8 +1,10 @@
 /**
- * Project environments (F-9): one per project folder, kept in the user's
- * `~/.velloc/environments.json`. An environment names the folder it runs in
- * (`target.cwd`), the extra folders it may reach (`target.additionalFolders`),
- * a display name, and the variables every shell of its sessions starts with.
+ * Saved environments (F-9), kept in the user's `~/.velloc/environments.json`.
+ * An environment names the folder it runs in (`target.cwd`), the extra folders
+ * it may reach (`target.additionalFolders`), a display name, and the variables
+ * every shell of its sessions starts with. A folder may have several. A
+ * session copies one when it is bound (`sessions/sessionEnvironment.ts`) and
+ * never reads this file again.
  * Security: the file lives in the user's home, never in a project folder, so
  * a cloned repository cannot set what the agent's shells run with.
  */
@@ -37,11 +39,13 @@ export type StoredEnvironment = {
   env: Record<string, string>
 }
 
-/** What a session's project environment holds; empty when none is saved. */
-export type ProjectEnvironment = {
-  name?: string
-  env?: Record<string, string>
-  additionalFolders?: string[]
+/** What a save names; `id` replaces that entry, without it a new one is made. */
+export type EnvironmentDraft = {
+  id?: string
+  name: string
+  cwd: string
+  additionalFolders: string[]
+  env: Record<string, string>
 }
 
 /** The file as parsed: `raw` keeps every entry and top-level key untouched, so a
@@ -62,7 +66,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function cleanEnv(raw: unknown): Record<string, string> {
+export function cleanEnv(raw: unknown): Record<string, string> {
   const env: Record<string, string> = {}
   if (!isObject(raw)) return env
   let count = 0
@@ -75,7 +79,7 @@ function cleanEnv(raw: unknown): Record<string, string> {
   return env
 }
 
-function cleanFolders(raw: unknown, cwd: string): string[] {
+export function cleanFolders(raw: unknown, cwd: string): string[] {
   if (!Array.isArray(raw)) return []
   const seen = new Set([folderKey(cwd)])
   const out: string[] = []
@@ -101,7 +105,8 @@ function cleanEntry(raw: unknown): StoredEnvironment | null {
   const cwd = raw.target.cwd
   if (typeof cwd !== 'string' || !cwd.trim()) return null
   return {
-    id: typeof raw.id === 'string' && raw.id ? raw.id : newId(),
+    // An entry written without an id gets one that every read agrees on.
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `folder:${folderKey(cwd)}`,
     name: typeof raw.name === 'string' ? raw.name.trim().slice(0, ENV_NAME_MAX) : '',
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : 0,
     lastUsedAt: typeof raw.lastUsedAt === 'number' ? raw.lastUsedAt : 0,
@@ -129,77 +134,123 @@ async function readEnvironmentsFile(fs: RuntimeFs, homeDir: string): Promise<Env
   return { raw: parsed, entries: Array.isArray(parsed.environments) ? parsed.environments : [] }
 }
 
-/** The index and cleaned entry of the local environment for `projectRoot`, or index -1. */
-function findEntry(file: EnvironmentsFile, projectRoot: string): { index: number; entry?: StoredEnvironment } {
-  const key = folderKey(projectRoot)
-  for (let index = 0; index < file.entries.length; index += 1) {
-    const raw = file.entries[index]
-    if (!isObject(raw) || !isObject(raw.target)) continue
-    if (raw.target.kind !== undefined && raw.target.kind !== 'local') continue
+/** The local environments of the file, each with its index; anything else in it is passed over. */
+function localEntries(file: EnvironmentsFile): Array<{ index: number; entry: StoredEnvironment }> {
+  const out: Array<{ index: number; entry: StoredEnvironment }> = []
+  file.entries.forEach((raw, index) => {
+    if (!isObject(raw) || !isObject(raw.target)) return
+    if (raw.target.kind !== undefined && raw.target.kind !== 'local') return
     const entry = cleanEntry(raw)
-    if (entry && folderKey(entry.target.cwd) === key) return { index, entry }
-  }
-  return { index: -1 }
+    if (entry) out.push({ index, entry })
+  })
+  return out
 }
 
-/** The environment saved for `projectRoot`; `{}` when none is. A missing file is no environment;
- *  an unreadable or malformed one throws. */
-export async function readProjectEnvironment(
+/** Every saved environment, most recently used first. A missing file is none; an
+ *  unreadable or malformed one throws. */
+export async function listEnvironments(fs: RuntimeFs, homeDir: string): Promise<StoredEnvironment[]> {
+  return localEntries(await readEnvironmentsFile(fs, homeDir))
+    .map(item => item.entry)
+    .sort((a, b) => b.lastUsedAt - a.lastUsedAt)
+}
+
+/** The saved environment with this id, or undefined. Throws as `listEnvironments` does. */
+export async function readEnvironment(
   fs: RuntimeFs,
-  ctx: { homeDir?: string; projectRoot?: string },
-): Promise<ProjectEnvironment> {
-  if (!ctx.homeDir || !ctx.projectRoot) return {}
-  const { entry } = findEntry(await readEnvironmentsFile(fs, ctx.homeDir), ctx.projectRoot)
-  if (!entry) return {}
-  return {
-    ...(entry.name ? { name: entry.name } : {}),
-    ...(Object.keys(entry.env).length > 0 ? { env: entry.env } : {}),
-    ...(entry.target.additionalFolders.length > 0 ? { additionalFolders: entry.target.additionalFolders } : {}),
-  }
+  homeDir: string,
+  id: string,
+): Promise<StoredEnvironment | undefined> {
+  return localEntries(await readEnvironmentsFile(fs, homeDir)).find(item => item.entry.id === id)?.entry
 }
 
 let writes: Promise<unknown> = Promise.resolve()
 
 /**
- * Replaces the environment of `projectRoot` (created when missing); its id,
- * creation time and other settings are kept. Writes are serialized within
- * this runtime. A malformed file is refused rather than overwritten.
+ * One read-change-write of the file, serialized within this runtime. `change`
+ * returns the new entries, or null to leave the file alone. A malformed file
+ * is refused rather than overwritten.
  */
-export function writeProjectEnvironment(
+function changeFile<T>(
   fs: RuntimeFs,
-  ctx: { homeDir: string; projectRoot: string },
-  next: { name: string; env: Record<string, string>; additionalFolders: string[] },
-  now: () => number = Date.now,
-): Promise<void> {
+  homeDir: string,
+  change: (file: EnvironmentsFile) => { entries: unknown[] | null; result: T },
+): Promise<T> {
   const run = writes.then(async () => {
-    const file = await readEnvironmentsFile(fs, ctx.homeDir)
-    const at = now()
-    const { index, entry: existing } = findEntry(file, ctx.projectRoot)
-    const entry: StoredEnvironment = {
-      id: existing?.id ?? newId(),
-      name: next.name.trim().slice(0, ENV_NAME_MAX),
-      createdAt: existing?.createdAt || at,
-      lastUsedAt: at,
-      target: {
-        kind: 'local',
-        cwd: existing?.target.cwd ?? ctx.projectRoot,
-        additionalFolders: cleanFolders(next.additionalFolders, ctx.projectRoot),
-      },
-      settings: existing?.settings ?? {},
-      env: cleanEnv(next.env),
+    const file = await readEnvironmentsFile(fs, homeDir)
+    const { entries, result } = change(file)
+    if (entries) {
+      // An existing folder is fine; the write below reports a real failure.
+      await fs.mkdir(joinPath(homeDir, RUNTIME_DIR_NAME)).catch(() => {})
+      await fs.writeFile(
+        environmentsFilePath(homeDir),
+        `${JSON.stringify({ ...file.raw, version: 1, environments: entries }, null, 2)}\n`,
+      )
     }
-    const environments = index >= 0
-      ? file.entries.map((item, at) => (at === index ? { ...(item as object), ...entry } : item))
-      : [...file.entries, entry]
-    // An existing folder is fine; the write below reports a real failure.
-    await fs.mkdir(joinPath(ctx.homeDir, RUNTIME_DIR_NAME)).catch(() => {})
-    await fs.writeFile(
-      environmentsFilePath(ctx.homeDir),
-      `${JSON.stringify({ ...file.raw, version: 1, environments }, null, 2)}\n`,
-    )
+    return result
   })
   writes = run.catch(() => {})
   return run
+}
+
+/**
+ * Saves an environment and returns it as stored. `draft` is given the entry
+ * its id names (undefined for a new one, or one deleted since), so a caller
+ * can merge into what is stored now. The entry's creation time, other
+ * settings and unknown keys are kept.
+ */
+export function saveEnvironment(
+  fs: RuntimeFs,
+  homeDir: string,
+  id: string | undefined,
+  draft: (stored: StoredEnvironment | undefined) => Omit<EnvironmentDraft, 'id'>,
+  now: () => number = Date.now,
+): Promise<StoredEnvironment> {
+  return changeFile(fs, homeDir, file => {
+    const found = id === undefined ? undefined : localEntries(file).find(item => item.entry.id === id)
+    const next = draft(found?.entry)
+    const at = now()
+    const cwd = next.cwd.trim()
+    const entry: StoredEnvironment = {
+      id: found?.entry.id ?? newId(),
+      name: next.name.trim().slice(0, ENV_NAME_MAX),
+      createdAt: found?.entry.createdAt || at,
+      lastUsedAt: at,
+      target: { kind: 'local', cwd, additionalFolders: cleanFolders(next.additionalFolders, cwd) },
+      settings: found?.entry.settings ?? {},
+      env: cleanEnv(next.env),
+    }
+    const entries = found
+      ? file.entries.map((item, index) => (index === found.index ? { ...(item as object), ...entry } : item))
+      : [...file.entries, entry]
+    return { entries, result: entry }
+  })
+}
+
+/** Marks an environment as used now and returns it, or undefined when none has this id. */
+export function touchEnvironment(
+  fs: RuntimeFs,
+  homeDir: string,
+  id: string,
+  now: () => number = Date.now,
+): Promise<StoredEnvironment | undefined> {
+  return changeFile(fs, homeDir, file => {
+    const found = localEntries(file).find(item => item.entry.id === id)
+    if (!found) return { entries: null, result: undefined }
+    const lastUsedAt = now()
+    const entries = file.entries.map((item, index) =>
+      index === found.index ? { ...(item as object), id, lastUsedAt } : item,
+    )
+    return { entries, result: { ...found.entry, lastUsedAt } }
+  })
+}
+
+/** Removes an environment; false when none has this id. Sessions bound to it keep their copy. */
+export function deleteEnvironment(fs: RuntimeFs, homeDir: string, id: string): Promise<boolean> {
+  return changeFile(fs, homeDir, file => {
+    const found = localEntries(file).find(item => item.entry.id === id)
+    if (!found) return { entries: null, result: false }
+    return { entries: file.entries.filter((_, index) => index !== found.index), result: true }
+  })
 }
 
 /** The variables as the host's `session_env` input, or undefined when there are none. */

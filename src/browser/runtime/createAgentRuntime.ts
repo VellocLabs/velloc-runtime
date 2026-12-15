@@ -131,6 +131,7 @@ import { loadMarketplaceDiscovery, rescanSessionPlugins } from './sessionPluginD
 import {
   applyAgentSettingsOverlay,
   buildSettingsPromptSuffix,
+  seedEnvironmentFolders,
   seedSessionModelSettings,
 } from './sessionSettingsOverlays'
 import { assembleSessionTurnDependencies } from './sessionTurnDependencies'
@@ -1197,6 +1198,13 @@ export async function createBrowserRuntime(
     settingsHome,
     installedFs,
     permissionSettings,
+  })
+  await seedEnvironmentFolders({
+    coreState,
+    projectRoot: resolvedProjectRoot,
+    conversationStore,
+    ownerSessionId:
+      (resolvedOptions as { modParentSessionId?: string }).modParentSessionId ?? options.spawnerSessionId,
   })
   if (appSurface) effectiveAppendSystemPrompt = [effectiveAppendSystemPrompt, appSurface.promptBlock].filter(Boolean).join('\n\n')
 

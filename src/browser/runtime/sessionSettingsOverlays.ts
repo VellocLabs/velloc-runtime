@@ -8,6 +8,9 @@ import {
   permissionSettingsUnknown,
   type PermissionSettingsBySource,
 } from '../../permissions/seedPermissionContext'
+import { applyPermissionUpdate } from '../../permissions/ruleUpdates'
+import { readSessionEnvironment, sessionEnvironmentFrom } from '../../sessions/sessionEnvironment'
+import type { BrowserSessionMetadata } from '../../sessions/sessionRecords'
 import { resolveOutputStyleSection } from '../../prompting/responseStyles'
 import type { WorkingState } from '../../runtime/RuntimeTypes'
 import { loadEffectiveSettings, readUserLayer } from '../../settings/settingsStore'
@@ -110,6 +113,40 @@ export async function buildSettingsPromptSuffix({
     /* keep the caller's appendSystemPrompt — non-fatal, same as the agent overlay */
   }
   return effectiveAppendSystemPrompt
+}
+
+/**
+ * Gives the session the folders of its environment copy (F-9), as session
+ * grants. A sub-agent or teammate takes its owner's. A copy that cannot be
+ * read grants nothing.
+ */
+export async function seedEnvironmentFolders({
+  coreState,
+  projectRoot,
+  conversationStore,
+  ownerSessionId,
+}: {
+  coreState: Pick<SettingsOverlayState, 'setAppState'>
+  projectRoot: string
+  conversationStore: { getSessionMetadata(): Promise<BrowserSessionMetadata | undefined> }
+  ownerSessionId?: string
+}): Promise<void> {
+  try {
+    const environment = ownerSessionId
+      ? await readSessionEnvironment(ownerSessionId)
+      : sessionEnvironmentFrom(await conversationStore.getSessionMetadata(), projectRoot)
+    if (!environment || environment.folders.length === 0) return
+    coreState.setAppState(prev => ({
+      ...prev,
+      permissionRules: applyPermissionUpdate(prev.permissionRules, {
+        type: 'addDirectories',
+        directories: environment.folders,
+        destination: 'session',
+      }),
+    }))
+  } catch (error) {
+    console.warn(`[environment] folders not applied: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 /**

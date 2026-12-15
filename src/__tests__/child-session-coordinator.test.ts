@@ -11,6 +11,7 @@ import type { BrowserLlmSelection } from '../browser/bridge/protocol/nexus_llm'
 import type { SessionMode } from '../permissions/sessionModes'
 import { derivedModeReader, sessionStateReader } from '../permissions/childMode'
 import { getParentPermissionMode, setParentPermissionModeGetter } from '../sessions/childSessionSpawner'
+import { setSessionEnvironmentReader } from '../sessions/sessionEnvironment'
 
 // The runtime's half of starting a child session (F-36): the record exists
 // before the worker, a failed start stays on record with its reason, a
@@ -269,6 +270,24 @@ describe('ChildSessionCoordinator — a fresh child', () => {
     expect(ok.written.get(outcome.sessionId)!.metadata.projectRoot).toBe('/other')
     await settled()
     expect(ok.inits[0]).toMatchObject({ projectRoot: '/other', cwdOverride: '/other' })
+  })
+
+  it("a fresh child in its parent's folder takes the parent's environment; in another folder it has none", async () => {
+    const environment = { name: 'dev', cwd: 'D:\\repo', folders: ['D:\\lib'], env: { A: '1' } }
+    setSessionEnvironmentReader(async id => (id === 'p' ? environment : undefined))
+    try {
+      const spawnIn = async (cwd?: string) => {
+        const fake = fakeHost({ parent: { projectRoot: 'D:\\repo', templateType: 'code', cwd: 'D:\\repo' }, trusted: ['d:/repo', '/other'] })
+        const outcome = await new ChildSessionCoordinator(fake.host).spawn({ parentSessionId: 'p', request: request(cwd ? { cwd } : {}) })
+        await settled()
+        return outcome?.ok ? fake.written.get(outcome.sessionId)!.metadata.environment : 'refused'
+      }
+      expect(await spawnIn()).toEqual(environment)
+      expect(await spawnIn('d:/repo')).toEqual(environment)
+      expect(await spawnIn('/other')).toBeUndefined()
+    } finally {
+      setSessionEnvironmentReader(null)
+    }
   })
 
   it('refuses a fresh child when neither parent nor request has a project folder', async () => {

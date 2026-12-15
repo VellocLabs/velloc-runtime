@@ -180,11 +180,11 @@ export function createShellHandleSelectProjectFolder(
   getSessionTemplateType: (sessionId: string) => string | undefined,
   updateSessionMetadata: (sessionId: string, metadata: Partial<BrowserSessionMetadata>) => Promise<void>,
 ) {
-  return (sessionId: string, path: string) => {
+  return (sessionId: string, path: string): Promise<boolean> => {
     const trimmed = path.trim()
-    if (!trimmed) return
-    void rebindProjectFolder(sessionId, trimmed).then(bound => {
-      if (!bound) return
+    if (!trimmed) return Promise.resolve(false)
+    return rebindProjectFolder(sessionId, trimmed).then(bound => {
+      if (!bound) return false
       addRecentFolder(trimmed)
       // Remember this folder as the default for a NEW session of the SAME
       // forced-folder type (`code`/`safe_code`, or a plugin type that
@@ -212,6 +212,7 @@ export function createShellHandleSelectProjectFolder(
           )
         },
       )
+      return true
     })
   }
 }

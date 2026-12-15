@@ -597,6 +597,8 @@ function isWellFormedTranscriptEntry(entry: unknown): boolean {
     entry !== null &&
     !Array.isArray(entry) &&
     typeof (entry as { type?: unknown }).type === 'string' &&
+    // Security: a metadata line would stand in for the checked record once that is lost.
+    (entry as { type: string }).type !== '__session_meta' &&
     typeof (entry as { sessionId?: unknown }).sessionId === 'string'
   )
 }
@@ -616,6 +618,14 @@ function isSafeSubAgentSessionId(sessionId: string): boolean {
     !agentId.includes('\0') &&
     !agentId.includes('..')
   )
+}
+
+/** Security: the caller supplies the record, and a session's environment sets
+ *  its shells' variables and folders, so an import never brings one (F-9). */
+function withoutEnvironment(meta: ImportConvertResult['meta']): ImportConvertResult['meta'] {
+  if (!meta.metadata) return meta
+  const { environment: _fromCaller, ...metadata } = meta.metadata
+  return { ...meta, metadata }
 }
 
 async function handleWriteSession(
@@ -694,7 +704,7 @@ async function handleWriteSession(
   await writer.writeSessionBundle({
     sessionId: result.sessionId,
     entries: result.entries,
-    meta: result.meta,
+    meta: withoutEnvironment(result.meta),
     toolDetails: Array.isArray(result.toolDetails) ? result.toolDetails : [],
     projectRoot: result.projectRoot,
     templateType: result.meta.metadata?.templateType,

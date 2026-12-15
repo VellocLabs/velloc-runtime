@@ -37,6 +37,8 @@ import { deriveChildInitPayload, type ParentSessionBinding } from './childInitPa
 import type { installSessionTracer } from '../../utils/sessionTrace'
 import { bypassRefused } from '../../permissions/childMode'
 import type { SessionMode } from '../../permissions/sessionModes'
+import { readSessionEnvironment } from '../../sessions/sessionEnvironment'
+import { folderKey } from '../../settings/projectEnvironment'
 import { relativeRuntimePath } from '../../utils/runtimePaths'
 
 type SessionTracer = ReturnType<typeof installSessionTracer>
@@ -220,6 +222,12 @@ export class ChildSessionCoordinator {
       sessionId = forked.sessionId
     } else {
       sessionId = newSessionId()
+      // A child in its parent's folder starts with the parent's environment;
+      // in another folder the copy would name the wrong one.
+      const environment =
+        projectRoot && parent.projectRoot && folderKey(projectRoot) === folderKey(parent.projectRoot)
+          ? await readSessionEnvironment(parentSessionId).catch(() => undefined)
+          : undefined
       const meta: SessionMetaFile = {
         schemaVersion: SESSION_META_FILE_SCHEMA_VERSION,
         sessionId,
@@ -232,6 +240,7 @@ export class ChildSessionCoordinator {
           createdAt: now,
           ...(parent.templateType ? { templateType: parent.templateType } : {}),
           ...(projectRoot ? { projectRoot } : {}),
+          ...(environment ? { environment } : {}),
         },
       }
       try {

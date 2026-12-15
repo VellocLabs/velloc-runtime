@@ -36,12 +36,18 @@ import {
   handleSessionMemory,
   handleWriteMemoryFile,
   handleWriteProjectInstructions,
-  type SessionFilesContext,
 } from './memorySessionFiles'
 import {
+  handleAddSessionFolders,
+  handleBindSessionEnvironment,
+  handleDeleteEnvironment,
+  handleEnvironment,
+  handleEnvironments,
   handleSessionEnvironment,
   handleSessionEnvironmentName,
+  handleWriteEnvironment,
   handleWriteSessionEnvironment,
+  type SessionEnvironmentContext,
 } from './memorySessionEnvironment'
 import {
   readUserLayer,
@@ -49,7 +55,7 @@ import {
   type MemorySettingsPatch,
 } from '../../../settings/settingsStore'
 
-export type MemoryAdapterContext = SessionFilesContext & {
+export type MemoryAdapterContext = SessionEnvironmentContext & {
   /** User home directory the settings file anchors to (same chain
    *  features/agent/profile use — one `settings.json`). */
   homeDir: string
@@ -538,6 +544,24 @@ export async function handleMemoryBridgeRequest(
           request.payload as MemoryBridgeActionMap['writeSessionEnvironment']['payload'],
           ctx,
         )
+        break
+      case 'environments':
+        result = await handleEnvironments(ctx)
+        break
+      case 'environment':
+        result = await handleEnvironment(request.payload as MemoryBridgeActionMap['environment']['payload'], ctx)
+        break
+      case 'writeEnvironment':
+        result = await handleWriteEnvironment(request.payload as MemoryBridgeActionMap['writeEnvironment']['payload'], ctx)
+        break
+      case 'deleteEnvironment':
+        result = await handleDeleteEnvironment(request.payload as MemoryBridgeActionMap['deleteEnvironment']['payload'], ctx)
+        break
+      case 'bindSessionEnvironment':
+        result = await handleBindSessionEnvironment(request.payload as MemoryBridgeActionMap['bindSessionEnvironment']['payload'], ctx)
+        break
+      case 'addSessionFolders':
+        result = await handleAddSessionFolders(request.payload as MemoryBridgeActionMap['addSessionFolders']['payload'], ctx)
         break
       case 'writeProjectInstructions':
         result = await handleWriteProjectInstructions(

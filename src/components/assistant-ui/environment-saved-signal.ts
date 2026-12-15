@@ -1,6 +1,6 @@
 /**
- * Page-local signal that a session's environment was saved from a dialog the
- * rail's Environment card does not own, so the card re-reads its name (F-9).
+ * Page-local signal that a session's environment changed, so the rail's
+ * Environment card and the composer's folder chip read its name again (F-9).
  */
 type Listener = (sessionId: string) => void;
 

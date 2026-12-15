@@ -130,6 +130,11 @@ export type ImportableGlobalMemoryRow = {
   status: 'import' | 'update' | 'imported'
 }
 
+/** A folder of an environment and the instruction file a session reads there. */
+export type EnvironmentFolder = { path: string; instructionFile: string; instructionExists: boolean }
+
+export type SavedEnvironmentRow = { id: string; name: string; cwd: string }
+
 export type MemoryBridgeActionMap = {
   snapshot: {
     payload: Record<string, never>
@@ -290,32 +295,66 @@ export type MemoryBridgeActionMap = {
     result: { ok: boolean; path: string | null; content: string; conflict?: true }
   }
   /**
-   * The named session's project environment (F-9), from the user's
-   * `~/.velloc/environments.json`: its saved name and variables, its folders
-   * (the project root, then the added folders) each with its instruction
-   * file's name, and how many memory files the session's memory holds.
+   * The named session's own environment (F-9): the copy it took when it was
+   * bound, with any change made in the session since. Its folders are the
+   * project root, then the added folders, each with its instruction file's
+   * name; `memoryCount` is how many memory files the session's memory holds.
    */
   sessionEnvironment: {
     payload: { sessionId: string }
     result: {
       /** null when the session has no project folder. */
       projectRoot: string | null
+      /** The saved environment it came from; null when there is none (any more). */
+      environmentId: string | null
       name: string | null
-      folders: Array<{ path: string; instructionFile: string; instructionExists: boolean }>
+      folders: EnvironmentFolder[]
       memoryCount: number
       env: Record<string, string>
     }
   }
-  /** Only the saved name of the session's project environment, or null. */
+  /** Only the name and the saved environment's id of the session's environment. */
   sessionEnvironmentName: {
     payload: { sessionId: string }
-    result: { name: string | null }
+    result: { name: string | null; environmentId: string | null }
   }
-  /** Replace the project environment's name, variables and added folders.
-   *  Names must be shell variable names other than PATH / PATHEXT; folders
-   *  must be absolute. */
+  /** Save the session's environment (a new one when it has none) and change the
+   *  session's copy the same way; no other session changes. Names must be
+   *  shell variable names other than PATH / PATHEXT; folders must be absolute. */
   writeSessionEnvironment: {
     payload: { sessionId: string; name: string; env: Record<string, string>; folders: string[] }
+    result: { ok: true }
+  }
+  /** Add folders to the session's copy alone. */
+  addSessionFolders: {
+    payload: { sessionId: string; folders: string[] }
+    result: { ok: true }
+  }
+  /** Copy a saved environment into an open session without messages that is
+   *  already in its folder; null drops the session's copy. */
+  bindSessionEnvironment: {
+    payload: { sessionId: string; environmentId: string | null }
+    result: { ok: true }
+  }
+  /** The saved environments, most recently used first; a blank name reads as the folder's. */
+  environments: {
+    payload: Record<string, never>
+    result: { environments: SavedEnvironmentRow[] }
+  }
+  /** One saved environment; `folders[0]` is the folder its sessions run in. */
+  environment: {
+    payload: { id: string }
+    result: { name: string; folders: EnvironmentFolder[]; env: Record<string, string> }
+  }
+  /** Create (no id) or replace a saved environment, checked as
+   *  `writeSessionEnvironment`; `folders[0]` is the folder its sessions run in. */
+  writeEnvironment: {
+    payload: { id?: string; name: string; env: Record<string, string>; folders: string[] }
+    result: { id: string }
+  }
+  /** Delete a saved environment; sessions keep their copy. */
+  deleteEnvironment: {
+    payload: { id: string }
     result: { ok: true }
   }
   /** List another agent product's per-project memory (Claude Code:

@@ -21,10 +21,13 @@ import { useWorkspaceState } from "@/browser/webview/workspaceStore";
 import { resolveChipFolder } from "@/components/assistant-ui/resolveChipFolder";
 import { useCapabilities } from "@/browser/webview/useCan";
 import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
+import { memoryAddSessionFolders, memoryBindSessionEnvironment } from "@/browser/webview/settings/clients";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
 import { ProjectFolderContext } from './thread-contexts';
 import { useSessionRail } from "./session-rail-context";
-import { applyFolders, EnvironmentDialog } from "./session-environment-dialog";
+import { EnvironmentDialog, type EnvironmentDialogTarget } from "./session-environment-dialog";
+import { EnvironmentMenuSection } from "./environment-menu-section";
+import { useSavedEnvironments, useSessionEnvironmentSummary } from "./use-environments";
 import { InstructionsDialog } from "./session-instructions-dialog";
 import { MemoryDialog } from "./session-memory-dialog";
 import { notifyEnvironmentSaved } from "./environment-saved-signal";
@@ -117,10 +120,11 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
 };
 
 // Composer-bottom chip showing the session's project folder (F-9). Before the
-// first message its menu switches folders (search, recent folders with a ✓ on
-// the current, "Open folder…"); once the session has messages the folder is
-// fixed and the menu acts on the environment instead (Edit environment,
-// Show in Explorer, Copy path, Add folder…). Exported for its render test.
+// first message its menu switches folders and saved environments (search,
+// environments, recent folders with a ✓ on the current, "Open folder…");
+// once the session has messages the folder is fixed and the menu acts on the
+// environment instead (Edit environment, Show in Explorer, Copy path, Add
+// folder…). Exported for its render test.
 export const CurrentProjectFolderChip: FC = () => {
   const t = useT();
   const controls = useContext(ProjectFolderContext);
@@ -142,23 +146,27 @@ export const CurrentProjectFolderChip: FC = () => {
   // lands after the menu opened still reaches it.
   const recent = useWorkspaceState(workspace => workspace.recentFolders);
   const [query, setQuery] = useState("");
-  const [dialog, setDialog] = useState<"environment" | "instructions" | "memory" | null>(null);
-  const [addFailed, setAddFailed] = useState(false);
+  const [dialog, setDialog] = useState<"instructions" | "memory" | null>(null);
+  const [environmentTarget, setEnvironmentTarget] = useState<EnvironmentDialogTarget | null>(null);
+  const [failure, setFailure] = useState<"addFolder" | "environment" | null>(null);
   const rail = useSessionRail();
   const bridge = useSettingsBridge();
   const sessionId = rail?.sessionId ?? null;
   const railPickFolder = capabilities.can("ui", "pickProjectFolder") ? rail?.pickFolder : undefined;
-  const railConnection = rail?.runtimeConnection;
+  const current = useSessionEnvironmentSummary(controls?.canPick ? sessionId : null, controls?.projectRoot);
+  const canUseEnvironments =
+    !!controls && !controls.locked && !!bridge && !!sessionId && capabilities.can("memory", "environments");
+  const environments = useSavedEnvironments(open && canUseEnvironments);
 
   useEffect(() => {
     if (!open) setQuery("");
   }, [open]);
 
   useEffect(() => {
-    if (!addFailed) return;
-    const timer = setTimeout(() => setAddFailed(false), 4000);
+    if (!failure) return;
+    const timer = setTimeout(() => setFailure(null), 4000);
     return () => clearTimeout(timer);
-  }, [addFailed]);
+  }, [failure]);
 
   // Dismiss on outside-click / Escape (same as ComposerModePicker).
   useEffect(() => {
@@ -205,7 +213,7 @@ export const CurrentProjectFolderChip: FC = () => {
   if (controls.locked && showOpenCta) {
     return null;
   }
-  const label = showOpenCta ? t("projectFolder.openFolder") : folderName;
+  const label = showOpenCta ? t("projectFolder.openFolder") : current.name || folderName;
   const ariaLabel = t("projectFolder.chipLabel", { name: label });
 
   // The folder has revealable/copyable actions whenever a real folder is bound.
@@ -229,16 +237,44 @@ export const CurrentProjectFolderChip: FC = () => {
     controls.locked && !!bridge && !!sessionId && hasFolderActions &&
     capabilities.can("memory", "sessionEnvironment");
   const canAddFolder =
-    controls.locked && !!sessionId && hasFolderActions && !!railPickFolder && !!railConnection;
+    controls.locked && !!bridge && !!sessionId && hasFolderActions && !!railPickFolder &&
+    capabilities.can("memory", "addSessionFolders");
   const handleAddFolder = () => {
     setOpen(false);
-    if (!sessionId || !railPickFolder || !railConnection) return;
+    if (!bridge || !sessionId || !railPickFolder) return;
     void (async () => {
       const path = await railPickFolder();
       if (!path) return;
-      await applyFolders(railConnection, sessionId, "addDirectories", [path]);
-    })().catch(() => setAddFailed(true));
+      await memoryAddSessionFolders(bridge, { sessionId, folders: [path] });
+    })().catch(() => setFailure("addFolder"));
   };
+  // The session moves to the folder first: an environment is copied only into
+  // a session that already runs in its folder.
+  const switchTo = (path: string, environmentId: string | null) => {
+    setOpen(false);
+    void (async () => {
+      if (!isSameFolderPath(path, displayProjectRoot)) {
+        if ((await controls.onSelectFolder(path)) === false) {
+          if (environmentId !== null) setFailure("environment");
+          return;
+        }
+      }
+      if (!bridge || !sessionId || !canUseEnvironments) return;
+      if (environmentId === null && current.environmentId === null) return;
+      await memoryBindSessionEnvironment(bridge, { sessionId, environmentId });
+      notifyEnvironmentSaved(sessionId);
+    })().catch(() => setFailure("environment"));
+  };
+  const openSessionDialog = (next: "instructions" | "memory") => {
+    setEnvironmentTarget(null);
+    setDialog(next);
+  };
+  const editEnvironment = (target: EnvironmentDialogTarget) => {
+    setOpen(false);
+    setEnvironmentTarget(target);
+  };
+  const searchLabel = t(environments.length > 0 ? "projectFolder.searchWithEnvironments" : "projectFolder.search");
+  const shownEnvironments = environments.filter((e) => matches(e.name, e.cwd));
   const handleReveal = () => {
     if (displayProjectRoot) controls.onRevealFolder?.(displayProjectRoot);
     setOpen(false);
@@ -276,7 +312,7 @@ export const CurrentProjectFolderChip: FC = () => {
       </button>
       {open && (
         <div className="aui-project-folder-menu absolute bottom-full left-0 z-50 mb-1 min-w-56 overflow-hidden rounded-xl border bg-background p-1 shadow-md">
-          {!controls.locked && otherRecent.length > 0 && (
+          {!controls.locked && (otherRecent.length > 0 || environments.length > 0) && (
             <>
               <div className="flex items-center gap-2 px-2.5 py-1.5">
                 <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
@@ -285,8 +321,8 @@ export const CurrentProjectFolderChip: FC = () => {
                   autoFocus
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t("projectFolder.search")}
-                  aria-label={t("projectFolder.search")}
+                  placeholder={searchLabel}
+                  aria-label={searchLabel}
                   className="aui-project-folder-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
                 />
               </div>
@@ -300,10 +336,7 @@ export const CurrentProjectFolderChip: FC = () => {
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => {
-                    setOpen(false);
-                    setDialog("environment");
-                  }}
+                  onClick={() => editEnvironment({ kind: "session", sessionId })}
                   className={ITEM_CLASS}
                 >
                   <SettingsIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
@@ -347,19 +380,28 @@ export const CurrentProjectFolderChip: FC = () => {
                   {(showCurrent || shownRecent.length > 0 || canPickFolder) && SEPARATOR}
                 </>
               )}
+              {canUseEnvironments && (
+                <EnvironmentMenuSection
+                  environments={shownEnvironments}
+                  currentId={current.environmentId}
+                  onSelect={(environment) => switchTo(environment.cwd, environment.id)}
+                  onEdit={(id) => editEnvironment({ kind: "saved", id })}
+                  onNew={() => editEnvironment({ kind: "new", folder: showOpenCta ? undefined : displayProjectRoot })}
+                />
+              )}
               {/* The current folder is always listed (checked), including the
                   per-type default that never enters the recents index. */}
               {showCurrent && (
                 <button
                   type="button"
                   role="menuitemradio"
-                  aria-checked={true}
+                  aria-checked={current.environmentId === null}
                   title={displayProjectRoot}
-                  onClick={() => setOpen(false)}
+                  onClick={() => switchTo(displayProjectRoot, null)}
                   className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
                 >
                   <span className="truncate">{folderName}</span>
-                  <CheckIcon className="size-3.5 shrink-0" />
+                  {current.environmentId === null && <CheckIcon className="size-3.5 shrink-0" />}
                 </button>
               )}
               {shownRecent.length > 0 && (
@@ -374,10 +416,7 @@ export const CurrentProjectFolderChip: FC = () => {
                       role="menuitemradio"
                       aria-checked={false}
                       title={folder.path}
-                      onClick={() => {
-                        controls.onSelectFolder(folder.path);
-                        setOpen(false);
-                      }}
+                      onClick={() => switchTo(folder.path, null)}
                       className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
                     >
                       <span className="truncate">{folder.name}</span>
@@ -407,12 +446,12 @@ export const CurrentProjectFolderChip: FC = () => {
           </div>
         </div>
       )}
-      {addFailed && (
+      {failure && (
         <div
           role="alert"
           className="absolute bottom-full left-0 z-50 mb-1 whitespace-nowrap rounded-lg border bg-background px-2.5 py-1.5 text-sm text-destructive shadow-md"
         >
-          {t("projectFolder.addFolderFailed")}
+          {t(failure === "addFolder" ? "projectFolder.addFolderFailed" : "projectFolder.environmentFailed")}
         </div>
       )}
     </div>
@@ -427,20 +466,32 @@ export const CurrentProjectFolderChip: FC = () => {
     <div className="aui-project-folder-row flex max-w-full items-center gap-1.5 ml-5">
       {folderChip}
       {controls.branch ? <ProjectBranchChip branch={controls.branch} /> : null}
+      {environmentTarget && sessionId ? (
+        <EnvironmentDialog
+          open
+          onOpenChange={(next) => {
+            if (!next) setEnvironmentTarget(null);
+          }}
+          target={environmentTarget}
+          {...(environmentTarget.kind === "session"
+            ? {
+                branch: controls.branch,
+                onOpenInstructions: () => openSessionDialog("instructions"),
+                onOpenMemory: () => openSessionDialog("memory"),
+              }
+            : {})}
+          pickFolder={railPickFolder}
+          onSaved={(saved) => {
+            if (!saved) notifyEnvironmentSaved(sessionId);
+            // A new environment is used at once; an edit reaches this session only when it uses that one.
+            else if (environmentTarget.kind === "new" || saved.id === current.environmentId) {
+              switchTo(saved.cwd, saved.id);
+            }
+          }}
+        />
+      ) : null}
       {canEditEnvironment && sessionId ? (
         <>
-          <EnvironmentDialog
-            open={dialog === "environment"}
-            onOpenChange={(next) => setDialog(next ? "environment" : null)}
-            sessionId={sessionId}
-            projectName={folderName}
-            branch={controls.branch}
-            onOpenInstructions={() => setDialog("instructions")}
-            onOpenMemory={() => setDialog("memory")}
-            pickFolder={railPickFolder}
-            runtimeConnection={railConnection}
-            onSaved={() => notifyEnvironmentSaved(sessionId)}
-          />
           <InstructionsDialog
             open={dialog === "instructions"}
             onOpenChange={(next) => setDialog(next ? "instructions" : null)}

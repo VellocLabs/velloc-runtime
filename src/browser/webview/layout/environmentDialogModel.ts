@@ -1,10 +1,8 @@
 /**
- * Pure helpers of the rail's Edit environment dialog (F-9): the variable
- * rows as typed, checked into the map that is saved, and which folders a
- * save adds or removes.
+ * Pure helpers of the environment dialog (F-9): the variable rows as typed,
+ * checked into the map that is saved.
  */
 import { isProjectEnvName } from '../../../settings/projectEnvironmentShape'
-import { folderKey } from '../../../settings/projectEnvironment'
 
 export type EnvRow = { key: string; value: string }
 
@@ -34,21 +32,4 @@ export function checkEnvRows(rows: readonly EnvRow[]): EnvRowsCheck {
 /** The rows a saved map shows as, in its order. */
 export function envRowsOf(env: Record<string, string>): EnvRow[] {
   return Object.entries(env).map(([key, value]) => ({ key, value }))
-}
-
-/** Whether `path` names one of `folders` (separators aside; case aside for drive paths). */
-export function hasFolder(folders: readonly string[], path: string): boolean {
-  const key = folderKey(path)
-  return folders.some(folder => folderKey(folder) === key)
-}
-
-/** The folders a save adds and removes, going from `before` to `after`. */
-export function folderChanges(
-  before: readonly string[],
-  after: readonly string[],
-): { added: string[]; removed: string[] } {
-  return {
-    added: after.filter(path => !hasFolder(before, path)),
-    removed: before.filter(path => !hasFolder(after, path)),
-  }
 }

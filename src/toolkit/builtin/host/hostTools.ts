@@ -40,7 +40,8 @@ import { getLiveCwd, interceptBashCd, type BashCommandArgs } from '../glic/bashC
 import { nativizeForHost } from '../../../utils/hostPathForm'
 import { resolveRuntimePath } from '../../../utils/runtimePaths'
 import { fsForContext } from '../../../utils/fs/runtimeFs'
-import { readProjectEnvironment, sessionEnvInput } from '../../../settings/projectEnvironment'
+import { sessionEnvInput } from '../../../settings/projectEnvironment'
+import { readSessionEnvironment } from '../../../sessions/sessionEnvironment'
 import { hostServesPrimitive } from '../../../models/drivers/hostPrimitives'
 import type { BridgeConfinementPolicy } from '../../../browser/bridge/protocol/confinement'
 import { currentSandboxView, withoutUnconfinedArgs } from '../../../shellSandbox/shellCallConfinement'
@@ -161,21 +162,19 @@ function unwrapData(rawResult: unknown): unknown {
   return rawResult
 }
 
-/** The project environment's variables (F-9) for this session's shells; undefined when none. */
-async function projectShellEnv(context: ToolCallContext): Promise<Record<string, string> | undefined> {
-  const { projectRoot, homeDir } = context.options
-  if (!projectRoot || !homeDir) return undefined
+/** The variables of the session's environment (F-9) for its shells; undefined when none. */
+async function sessionShellEnv(context: ToolCallContext): Promise<Record<string, string> | undefined> {
   try {
-    return (await readProjectEnvironment(fsForContext(context), { homeDir, projectRoot })).env
+    return (await readSessionEnvironment(context.options.sessionId))?.env
   } catch {
     return undefined
   }
 }
 
 /**
- * A shell call's host args with the project variables as `session_env`, sent
+ * A shell call's host args with the environment's variables as `session_env`, sent
  * only to a host that lists `exec.sessionEnv`. Security: a `session_env` in
- * the model's own args is dropped; only the saved environment sets it.
+ * the model's own args is dropped; only the session's environment sets it.
  */
 export function withSessionEnv(
   args: Record<string, unknown>,
@@ -495,7 +494,7 @@ function buildHostTool(
       if (shellPlan?.kind === 'refused') {
         return { data: setupFailedResult(shellPlan.text, shellPlan.facts) }
       }
-      const projectEnv = isShellTool ? await projectShellEnv(context) : undefined
+      const shellEnv = isShellTool ? await sessionShellEnv(context) : undefined
       // The write guard (F-45) holds a call acceptEdits ran without an ask,
       // unless the sandbox confines it; a call it cannot hold runs unguarded.
       const guardPlan = isShellTool
@@ -504,7 +503,7 @@ function buildHostTool(
             sandboxInEffect: shellPlan?.kind === 'confined',
             viaSpawn,
             // What reaches the shell: the spawn's `env`, or `session_env` on a host that takes it.
-            shellEnvironment: (viaSpawn && shellSpawner) || hostServesPrimitive('exec.sessionEnv') ? projectEnv ?? {} : {},
+            shellEnvironment: (viaSpawn && shellSpawner) || hostServesPrimitive('exec.sessionEnv') ? shellEnv ?? {} : {},
           })
         : null
       const shellGuard = guardPlan?.kind === 'guarded' ? guardPlan.guard : undefined
@@ -548,7 +547,7 @@ function buildHostTool(
                 ? args.cwd
                 : nativizeForHost(getLiveCwd(context), hostRef),
             logPath: outputFilePath,
-            ...(projectEnv ? { env: projectEnv } : {}),
+            ...(shellEnv ? { env: shellEnv } : {}),
             ...(shellPolicy ? { confinement: shellPolicy } : {}),
             ...(guard ? { guard } : {}),
           })
@@ -558,7 +557,7 @@ function buildHostTool(
         return await browser.callTool({
           name: definition.name,
           args: isShellTool
-            ? withGuard(withConfinement(withSessionEnv(callArgs as Record<string, unknown>, projectEnv), shellPolicy), guard)
+            ? withGuard(withConfinement(withSessionEnv(callArgs as Record<string, unknown>, shellEnv), shellPolicy), guard)
             : callArgs,
           executionContext: buildHostToolExecutionContext(context),
           onProgress: onProgress

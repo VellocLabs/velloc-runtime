@@ -50,6 +50,8 @@ export type RuleEdit =
       type: 'removeDirectories'
       directories: string[]
       destination: RuleTarget
+      /** Set: a folder another source (a settings file) grants stays. */
+      grantedBy?: 'session'
     }
 
 const emptyRules = (): { allow: string[]; deny: string[]; ask: string[] } => ({
@@ -126,7 +128,9 @@ export function applyPermissionUpdate(
       return { ...ctx, guardFolders: withGuardFolders(ctx.guardFolders ?? [], update.folders) }
     case 'removeDirectories': {
       const dirs = new Map(ctx.extraWorkspaceRoots)
-      for (const d of update.directories) dirs.delete(d)
+      for (const d of update.directories) {
+        if (!update.grantedBy || dirs.get(d)?.source === update.grantedBy) dirs.delete(d)
+      }
       return { ...ctx, extraWorkspaceRoots: dirs }
     }
     default:

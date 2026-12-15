@@ -8,6 +8,7 @@ import type { HostedToolDefinition } from '../../browser/bridge/protocol/manifes
 import { EXEC_GUARD_PRIMITIVE, SPAWN_GUARD_PRIMITIVE } from '../../browser/bridge/protocol/shellGuard'
 import { setHostPrimitives } from '../../models/drivers/hostPrimitives'
 import type { ShellAdmission } from '../../permissions/confinementPolicy'
+import { setSessionEnvironmentReader } from '../../sessions/sessionEnvironment'
 import { wipeSettingsMemos } from '../../settings/settingsStore'
 import { configureGuardEnvironment } from '../../shellGuard/guardEnvironmentHolder'
 import { configureShellSandboxService } from '../../shellSandbox/shellSandboxHolder'
@@ -29,13 +30,9 @@ const TEMP = 'C:\\Users\\me\\AppData\\Local\\Temp'
 const ENV = { TEMP, USERPROFILE: 'C:\\Users\\me' }
 
 let settingsText: string | undefined
-let environmentsText: string | undefined
 
 const fs = {
   async readFile(path: string) {
-    if (environmentsText !== undefined && path.replace(/\\/g, '/').endsWith('/.velloc/environments.json')) {
-      return environmentsText
-    }
     if (settingsText === undefined || !path.replace(/\\/g, '/').endsWith('/.velloc/settings.json')) {
       throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
     }
@@ -96,7 +93,6 @@ const answered = () => vi.fn(async () => ({ output: 'ok', exit_code: 0 }))
 beforeEach(() => {
   wipeSettingsMemos()
   settingsText = undefined
-  environmentsText = undefined
   setHostPrimitives([EXEC_GUARD_PRIMITIVE, SPAWN_GUARD_PRIMITIVE])
   configureGuardEnvironment(() => ENV)
 })
@@ -106,6 +102,7 @@ afterEach(() => {
   configureGuardEnvironment(null)
   configureShellSandboxService(null)
   setHostPrimitives(undefined)
+  setSessionEnvironmentReader(null)
   setSubAgentController(null)
   setBackgroundShellSpawner(null)
   setBackgroundShellSink(null)
@@ -135,10 +132,8 @@ describe('a call acceptEdits ran without an ask', () => {
     expect((argsOf(hostOnly).guard as { allow: string[] }).allow).not.toContain('C:\\npm\\cache')
 
     configureGuardEnvironment(() => base)
-    environmentsText = JSON.stringify({
-      version: 1,
-      environments: [{ id: 'e1', name: 'dev', target: { kind: 'local', cwd: PROJECT, additionalFolders: [] }, settings: {}, env: { npm_config_cache: 'E:\\npm' } }],
-    })
+    setSessionEnvironmentReader(async id =>
+      id === SESSION ? { name: 'dev', cwd: PROJECT, folders: [], env: { npm_config_cache: 'E:\\npm' } } : undefined)
     setHostPrimitives([EXEC_GUARD_PRIMITIVE, SPAWN_GUARD_PRIMITIVE, 'exec.sessionEnv'])
     const passed = answered()
     await run(passed, 'acceptEditsWrite')

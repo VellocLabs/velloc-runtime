@@ -112,7 +112,7 @@ export class PermissionRelayRouter {
   }
 
   /** Walks up from `sessionId` to the first session that is neither a sub-agent nor a teammate. */
-  private outermost(sessionId: string): string | undefined {
+  outermost(sessionId: string): string | undefined {
     let current = sessionId
     for (let step = 0; step < MAX_OWNER_LINKS; step++) {
       if (!isSubAgentSessionId(current) && !isTeammateSessionId(current)) return current

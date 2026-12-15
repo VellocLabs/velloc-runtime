@@ -31,6 +31,7 @@ import type {
 import type { PeerInboxEntry } from './sessionFamilyRules'
 import type { ChildProposal } from './childProposals'
 import type { ChapterMark } from './chapterMarks'
+import type { SessionEnvironment } from './sessionEnvironment'
 
 export function cloneValue<T>(value: T): T {
   return clonePlain(value)
@@ -119,6 +120,9 @@ export type BrowserSessionMetadata = Record<string, unknown> & {
   createdAt?: number
   /** Pinned to the top of the session list by the user. */
   pinned?: boolean
+  /** The session's own copy of its environment, null once it was dropped; the
+   *  runtime alone writes it (`sessionEnvironment.ts`). (F-9) */
+  environment?: SessionEnvironment | null
   /** Places in the conversation a person marked; the runtime's chapter book owns them. (F-37) */
   chapterMarks?: ChapterMark[]
 }

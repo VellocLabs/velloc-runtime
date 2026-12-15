@@ -954,7 +954,7 @@ export class AgentRuntimeWorker {
    * dispatch. Idempotent: once init has resolved this is a single
    * already-resolved-promise microtask.
    */
-  private async waitForInit(): Promise<void> {
+  async waitForInit(): Promise<void> {
     // A newer init can replace the awaited one mid-flight (a project-folder
     // bind during boot); the superseded one settles with the newer scope still
     // building, so wait until the latest init is the one that settled.

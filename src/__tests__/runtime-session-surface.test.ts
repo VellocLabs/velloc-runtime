@@ -369,6 +369,13 @@ describe('session surface over the hub', () => {
     const full = await connect(rig)
     await full.request('session.updateSessionMetadata', { sessionId: 's1', payload: { metadata: { projectRoot: '/anywhere' } } })
     expect(metadataWrites().at(-1)).toMatchObject({ payload: { metadata: { projectRoot: '/anywhere' } } })
+    // A session's environment sets its shells' variables: the runtime alone writes it.
+    await full.request('session.updateSessionMetadata', {
+      sessionId: 's1',
+      payload: { metadata: { composerDraft: 'y', environment: { cwd: '/repo', env: { A: '1' } } } },
+    })
+    expect(metadataWrites().at(-1)).toMatchObject({ payload: { metadata: { composerDraft: 'y' } } })
+    expect(JSON.stringify(metadataWrites())).not.toContain('environment')
     control.close()
     full.close()
   })

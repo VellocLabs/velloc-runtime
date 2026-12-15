@@ -101,6 +101,7 @@ type Environment = MemoryBridgeActionMap['sessionEnvironment']['result']
 
 const ENVIRONMENT: Environment = {
   projectRoot: 'D:\\work\\velloc',
+  environmentId: 'e1',
   name: 'velloc-bootstrap',
   folders: [
     { path: 'D:\\work\\velloc', instructionFile: 'AGENTS.md', instructionExists: true },
@@ -115,7 +116,7 @@ function environmentBridge(environment: Environment = ENVIRONMENT) {
   const bridge = {
     request: vi.fn(async (route: { capability: string; action: string }, payload: unknown) => {
       if (route.action === 'sessionEnvironment') return environment
-      if (route.action === 'sessionEnvironmentName') return { name: environment.name }
+      if (route.action === 'sessionEnvironmentName') return { name: environment.name, environmentId: environment.environmentId }
       if (route.action === 'writeSessionEnvironment') {
         writes.push(payload)
         return { ok: true }
@@ -249,12 +250,10 @@ describe('the Environment card', () => {
     expect(openSettings).toHaveBeenCalledWith('general')
   })
 
-  it('Save writes the name and the checked variables, and sends the folder changes to the session', async () => {
+  it('Save writes the name, the checked variables and the folders for the session', async () => {
     const { bridge, writes } = environmentBridge({ ...ENVIRONMENT, env: {} })
-    const request = vi.fn(async () => ({}))
-    const runtimeConnection = async () => ({ request, subscribe: () => () => {} }) as unknown as RuntimeConnection
     const pickFolder = vi.fn(async () => 'D:\\work\\tools')
-    render(tree({ runtimeConnection, pickFolder }, {}, FOLDER, bridge))
+    render(tree({ pickFolder }, {}, FOLDER, bridge))
     unfold('environment')
     fireEvent.click(screen.getByTestId('session-env-settings'))
     const name = (await screen.findByTestId('session-environment-name')) as HTMLInputElement
@@ -275,14 +274,18 @@ describe('the Environment card', () => {
     expect(writes).toEqual([
       { sessionId: 's1', name: 'main env', env: { API_BASE: 'http://localhost:8080' }, folders: ['D:\\work\\tools'] },
     ])
-    expect(request).toHaveBeenCalledWith('session.applyPermissionUpdate', {
-      sessionId: 's1',
-      payload: { update: { type: 'addDirectories', directories: ['D:\\work\\tools'], destination: 'localSettings' } },
-    })
-    expect(request).toHaveBeenCalledWith('session.applyPermissionUpdate', {
-      sessionId: 's1',
-      payload: { update: { type: 'removeDirectories', directories: ['D:\\work\\docs'], destination: 'localSettings' } },
-    })
+  })
+
+  it('Delete environment asks once more, then deletes the saved environment', async () => {
+    const { bridge } = environmentBridge()
+    render(tree({}, {}, FOLDER, bridge))
+    unfold('environment')
+    fireEvent.click(screen.getByTestId('session-env-settings'))
+    fireEvent.click(await screen.findByTestId('session-environment-delete'))
+    expect(bridge.request).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'deleteEnvironment' }), expect.anything())
+    fireEvent.click(screen.getByTestId('session-environment-delete-confirm'))
+    await waitFor(() => expect(screen.queryByTestId('session-environment-dialog')).toBeNull())
+    expect(bridge.request).toHaveBeenCalledWith(expect.objectContaining({ action: 'deleteEnvironment' }), { id: 'e1' })
   })
 
 })
@@ -369,31 +372,31 @@ describe('the composer folder chip', () => {
   })
 
   it('Add folder adds the picked folder to the session at once', async () => {
-    const request = vi.fn(async () => ({}))
-    const runtimeConnection = async () => ({ request, subscribe: () => () => {} }) as unknown as RuntimeConnection
+    const { bridge } = environmentBridge()
     const pickFolder = vi.fn(async () => 'D:\\work\\tools')
-    render(chipTree(STARTED, { pickFolder, runtimeConnection }))
+    render(chipTree(STARTED, { pickFolder }, bridge))
     fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder…' }))
     await waitFor(() =>
-      expect(request).toHaveBeenCalledWith('session.applyPermissionUpdate', {
+      expect(bridge.request).toHaveBeenCalledWith(expect.objectContaining({ action: 'addSessionFolders' }), {
         sessionId: 's1',
-        payload: { update: { type: 'addDirectories', directories: ['D:\\work\\tools'], destination: 'localSettings' } },
+        folders: ['D:\\work\\tools'],
       }),
     )
   })
 
   it('a cancelled pick adds nothing; a failed add says so', async () => {
-    const request = vi.fn(async () => {
-      throw new Error('refused')
+    const request = vi.fn(async (route: { action: string }) => {
+      if (route.action === 'addSessionFolders') throw new Error('refused')
+      return { name: null, environmentId: null }
     })
-    const runtimeConnection = async () => ({ request, subscribe: () => () => {} }) as unknown as RuntimeConnection
+    const bridge = { request, subscribeEvents: () => () => {} } as unknown as NexusSettingsBridge
     const pickFolder = vi.fn(async (): Promise<string | null> => null)
-    render(chipTree(STARTED, { pickFolder, runtimeConnection }))
+    render(chipTree(STARTED, { pickFolder }, bridge))
     fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder…' }))
     await waitFor(() => expect(pickFolder).toHaveBeenCalled())
-    expect(request).not.toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'addSessionFolders' }), expect.anything())
     pickFolder.mockResolvedValueOnce('D:\\work\\tools')
     fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder…' }))

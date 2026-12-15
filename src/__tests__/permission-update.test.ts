@@ -98,6 +98,23 @@ describe('applyPermissionUpdate — runtime context transform', () => {
     expect([...(removed.extraWorkspaceRoots?.keys() ?? [])]).toEqual(['/b'])
   })
 
+  it('removeDirectories with grantedBy keeps a directory a settings file grants', () => {
+    const seeded = {
+      ...ctx(),
+      extraWorkspaceRoots: new Map([
+        ['/settings', { path: '/settings', source: 'localSettings' }],
+        ['/own', { path: '/own', source: 'session' }],
+      ]),
+    } as ReturnType<typeof ctx>
+    const next = applyPermissionUpdate(seeded, {
+      type: 'removeDirectories',
+      directories: ['/settings', '/own'],
+      destination: 'session',
+      grantedBy: 'session',
+    })
+    expect([...(next.extraWorkspaceRoots?.keys() ?? [])]).toEqual(['/settings'])
+  })
+
   it('addDirectories keeps the source of a directory already granted', () => {
     const seeded = {
       ...ctx(),

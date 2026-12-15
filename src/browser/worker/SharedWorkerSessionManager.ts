@@ -69,6 +69,7 @@ import {
   notifyChaptersChanged,
   setChapterBook,
 } from '../../sessions/chapterBook'
+import { setSessionEnvironmentReader, type SessionEnvironment } from '../../sessions/sessionEnvironment'
 import type { ChapterMark } from '../../sessions/chapterMarks'
 import { matchKnownProjectRoot } from '../runtimeHub/knownProjects'
 import type { CliConversationRecord, CliConversationStore } from '../../terminal/TerminalService'
@@ -1271,7 +1272,6 @@ export class SharedWorkerSessionManager {
         this.taskRegistry.compactSharedText()
       },
       getSessionCwd: sessionId => this.sessionTerminalCwd(sessionId),
-      getSessionProjectRoot: sessionId => this.getSessionProjectRoot(sessionId),
       cliConversations: this.cliConversationStore(),
       trace: (event, data) =>
         this.tracer.event(event, { attrs: data ?? {} }),
@@ -1734,6 +1734,7 @@ export class SharedWorkerSessionManager {
       onChange: sessionId => notifyChaptersChanged(sessionId),
     })
     setChapterBook(this.chapters)
+    setSessionEnvironmentReader(sessionId => this.readSessionEnvironment(sessionId))
     // Register the background sub-agent spawner (worker-hosted Agent tool) on
     // the same leaf pattern — the Agent tool reaches it via getSubAgentSpawner()
     // without importing this manager. See team/subAgentSpawner.ts.
@@ -1893,6 +1894,28 @@ export class SharedWorkerSessionManager {
     const entry = this.sessions.get(sessionId)
     if (!entry) return undefined
     return entry.worker.getSnapshot()?.projectRoot ?? entry.projectRoot
+  }
+
+  /** The environment a session runs with (F-9): its own copy, or its owner's for a sub-agent or teammate. */
+  async readSessionEnvironment(sessionId: string): Promise<SessionEnvironment | undefined> {
+    const owner = this.permissionRelay.outermost(sessionId)
+    return owner ? this.metaRecords.readEnvironment(owner, this.getSessionProjectRoot(owner)) : undefined
+  }
+
+  /** Replaces the environment copy `readSessionEnvironment` reads, once a session still starting has its
+   *  store; null leaves the session with its project folder alone (F-9). */
+  async writeSessionEnvironment(sessionId: string, next: SessionEnvironment | null): Promise<void> {
+    const owner = this.permissionRelay.outermost(sessionId)
+    if (owner) await this.sessions.get(owner)?.worker.waitForInit?.()
+    const projectRoot = owner && this.getSessionProjectRoot(owner)
+    if (!projectRoot) throw new Error(`session ${sessionId} has no project folder`)
+    await this.metaRecords.writeEnvironment(owner, projectRoot, next && { ...next, cwd: projectRoot })
+  }
+
+  /** Whether an open session holds messages; undefined for a session that is not open. */
+  sessionHasMessages(sessionId: string): boolean | undefined {
+    const worker = this.sessions.get(sessionId)?.worker
+    return worker ? worker.isBusy() || worker.getSnapshot().messageCount > 0 : undefined
   }
 
   /** The environment the engine sessions were started with; the host publishes one for all of them. */

@@ -708,20 +708,24 @@ export function installSessionSurface(
           // The persisted folder is what the next open of this session binds
           // (`SessionSummaryRepository.reconcilePersistedSessionBinding`), so
           // writing it is binding it: the same known-project rule as `open`.
-          const metadata = (payload.payload as { metadata?: Record<string, unknown> } | undefined)?.metadata
-          if (request.conn.scope.mode !== 'full' && metadata?.projectRoot !== undefined) {
+          // Security: `environment` sets what the session's shells run with; only the
+          // runtime writes it, so a client's is dropped at every scope.
+          const { environment: _fromClient, ...metadata } =
+            (payload.payload as { metadata?: Record<string, unknown> } | undefined)?.metadata ?? {}
+          const inner = payload.payload as Record<string, unknown>
+          if (request.conn.scope.mode !== 'full' && metadata.projectRoot !== undefined) {
             const known = await host.knownProjectRoots(request.conn.scope.sessions)
             const projectRoot = knownProjectRootOrRefuse(metadata.projectRoot, known, 'session.updateSessionMetadata')
             host.dispatch(
               port,
               managerMessage('worker.updateSessionMetadata', {
                 ...payload,
-                payload: { ...(payload.payload as Record<string, unknown>), metadata: { ...metadata, projectRoot } },
+                payload: { ...inner, metadata: { ...metadata, projectRoot } },
               }),
             )
             return undefined
           }
-          host.dispatch(port, managerMessage('worker.updateSessionMetadata', payload))
+          host.dispatch(port, managerMessage('worker.updateSessionMetadata', { ...payload, payload: { ...inner, metadata } }))
           return undefined
         }
         case 'list': {

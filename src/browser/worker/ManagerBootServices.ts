@@ -63,7 +63,7 @@ import { configureGuardEnvironment } from '../../shellGuard/guardEnvironmentHold
 import { readGuardHostVariables } from '../../shellGuard/guardHostEnvironment'
 import { createNativePrimitives } from '../bridge/nativePrimitives'
 import { TerminalService, type CliConversationStore } from '../../terminal/TerminalService'
-import { readProjectEnvironment } from '../../settings/projectEnvironment'
+import { readSessionEnvironment } from '../../sessions/sessionEnvironment'
 import { settleWithoutSettings, startModelMasking } from '../../models/masking/maskingBoot'
 import { MASKING_READ_RETRY_MS, modelMasking } from '../../models/masking/maskingHolder'
 
@@ -97,8 +97,6 @@ export interface ManagerBootServicesHost {
   /** Where a session's terminal starts (F-31): its worktree when it runs in one, else its project
    *  root; undefined for a session the runtime does not hold. Absent: no terminal can be created. */
   getSessionCwd?(sessionId: string): string | undefined
-  /** The project folder a session is bound to; undefined for none. */
-  getSessionProjectRoot?(sessionId: string): string | undefined
   /** Where a CLI session's conversation id is kept (F-34). Absent: no CLI can be started. */
   cliConversations?: CliConversationStore
   trace(event: string, data?: Record<string, unknown>): void
@@ -139,12 +137,7 @@ export class ManagerBootServices {
       }),
       createRequestId: () => host.createBridgeRequestId(),
       sessionCwd: sessionId => host.getSessionCwd?.(sessionId),
-      sessionEnv: async sessionId => {
-        const projectRoot = host.getSessionProjectRoot?.(sessionId)
-        const homeDir = host.getHomeDir()
-        if (!projectRoot || !homeDir) return undefined
-        return (await readProjectEnvironment(this.getManagerFs(), { homeDir, projectRoot })).env
-      },
+      sessionEnv: async sessionId => (await readSessionEnvironment(sessionId))?.env,
       cliConversations: host.cliConversations,
     })
   }
