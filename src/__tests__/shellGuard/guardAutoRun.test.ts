@@ -64,7 +64,7 @@ const fs = {
 
 type Lists = { allow?: string[]; deny?: string[]; ask?: string[] }
 
-function contextFor(tool: ToolContract, mode: string, lists: Lists = {}, homeDir: string | undefined = HOME): ToolCallContext {
+function contextFor(tool: ToolContract, mode: string, lists: Lists = {}): ToolCallContext {
   const base = createEmptyAppState()
   const appState: WorkingState = {
     ...base,
@@ -85,19 +85,17 @@ function contextFor(tool: ToolContract, mode: string, lists: Lists = {}, homeDir
     sessionId: SESSION,
   })
   context.readAppState = () => appState
-  Object.assign(context.options, { homeDir, fsOperations: fs })
+  Object.assign(context.options, { homeDir: HOME, fsOperations: fs })
   return Object.assign(context, { nativeHooks: buildNativeHooks() })
 }
 
-type Call = { command?: string; mode?: string; name?: ShellName; homeDir?: string } & Lists
+type Call = { command?: string; mode?: string; name?: ShellName; options?: Record<string, unknown> } & Lists
 
 function decide(call: Call = {}): Promise<ToolPermissionVerdict> {
   const tool = shellTool(call.name ?? 'PowerShell')
-  return decideToolPermission(
-    tool,
-    { command: call.command ?? 'npm test' },
-    contextFor(tool, call.mode ?? 'acceptEdits', call, 'homeDir' in call ? call.homeDir : HOME),
-  )
+  const context = contextFor(tool, call.mode ?? 'acceptEdits', call)
+  Object.assign(context.options, call.options)
+  return decideToolPermission(tool, { command: call.command ?? 'npm test' }, context)
 }
 
 const GUARD_HOST = [EXEC_GUARD_PRIMITIVE, SPAWN_GUARD_PRIMITIVE]
@@ -166,7 +164,7 @@ describe('the ask stands where the guard is unavailable', () => {
     await asks()
     wipeSettingsMemos()
     settingsFile = 'missing'
-    await asks({ homeDir: undefined })
+    await asks({ options: { homeDir: undefined } })
   })
 
   it('with no published environment', async () => {
@@ -174,6 +172,13 @@ describe('the ask stands where the guard is unavailable', () => {
     await asks()
     configureGuardEnvironment(() => ({}))
     await asks()
+  })
+
+  it('where the call could not be guarded: no session id, or no usable project root', async () => {
+    for (const options of [{ sessionId: '' }, { projectRoot: undefined }, { projectRoot: 'relative\\project' }]) {
+      const verdict = await decide({ options })
+      expect(verdict.decision, JSON.stringify(options)).not.toBe('allow')
+    }
   })
 
   it('on a host that lists neither guard primitive, or only one', async () => {

@@ -3,9 +3,10 @@
  * (F-45 G20, G22, G24, G4) and, when it does, the `guard` input the host is
  * handed. Pure. Read top to bottom:
  *   1. not admitted for the guard: guarded are only calls acceptEdits ran
- *      without an ask (`acceptEditsWrite`, `sandboxAutoRun`, `guardAutoRun`) while the mode is
- *      still acceptEdits; an approval, an allow rule, a read-only line and
- *      every other mode run unguarded;
+ *      without an ask (`acceptEditsWrite`, `sandboxAutoRun`, `guardAutoRun`),
+ *      as the sandbox confines them, unless the mode is now bypassPermissions
+ *      or dontAsk; an approval, an allow rule and a read-only line run
+ *      unguarded;
  *   2. the guard is unavailable (`guardUnavailable`) → unguarded;
  *   3. no session id within the host's limit → unguarded;
  *   4. no rules (no usable project root, G21) → unguarded;
@@ -59,9 +60,16 @@ export function guardUnavailable(query: GuardAvailabilityQuery): GuardUnavailabl
 // guarded rather than run open.
 const GUARDED_ADMISSIONS: ReadonlySet<ShellAdmission> = new Set(['acceptEditsWrite', 'sandboxAutoRun', 'guardAutoRun'])
 
-/** Whether a call admitted as `admission` in `mode` is one the guard holds (G20). */
+const UNGUARDED_MODES: ReadonlySet<string> = new Set(['bypassPermissions', 'dontAsk'])
+
+/**
+ * Whether a call admitted as `admission` is one the guard holds (G20) when
+ * it runs in `mode`. A switch out of acceptEdits after the admission leaves
+ * it held, as the sandbox leaves it confined.
+ */
 export function isGuardedAdmission(mode: string | undefined, admission: ShellAdmission | undefined): boolean {
-  return mode === 'acceptEdits' && admission !== undefined && GUARDED_ADMISSIONS.has(admission)
+  if (mode !== undefined && UNGUARDED_MODES.has(mode)) return false
+  return admission !== undefined && GUARDED_ADMISSIONS.has(admission)
 }
 
 /** The host's limit on `guard.session_id` (G1). */

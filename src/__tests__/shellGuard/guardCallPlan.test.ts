@@ -35,11 +35,19 @@ const query = (over: Partial<GuardCallQuery> = {}): GuardCallQuery => ({
 })
 
 describe('which calls the guard holds', () => {
-  it('holds a call acceptEdits ran without an ask, and only in acceptEdits', () => {
+  it('holds a call acceptEdits ran without an ask, also after a switch out of acceptEdits', () => {
     for (const admission of ['acceptEditsWrite', 'sandboxAutoRun', 'guardAutoRun'] as const) {
-      expect(isGuardedAdmission('acceptEdits', admission), admission).toBe(true)
-      for (const mode of ['default', 'plan', 'bypassPermissions', 'dontAsk', undefined]) {
+      for (const mode of ['acceptEdits', 'default', 'plan', undefined]) {
+        expect(isGuardedAdmission(mode, admission), `${admission} in ${mode}`).toBe(true)
+      }
+    }
+  })
+
+  it('leaves every call unguarded in bypassPermissions and dontAsk', () => {
+    for (const admission of ['acceptEditsWrite', 'sandboxAutoRun', 'guardAutoRun'] as const) {
+      for (const mode of ['bypassPermissions', 'dontAsk']) {
         expect(isGuardedAdmission(mode, admission), `${admission} in ${mode}`).toBe(false)
+        expect(planGuardCall(query({ mode, admission }))).toMatchObject({ kind: 'unguarded', reason: 'not-admitted' })
       }
     }
   })

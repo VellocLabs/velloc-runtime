@@ -159,10 +159,16 @@ describe('every other call', () => {
     },
   )
 
-  it.each([['default'], ['plan'], ['bypassPermissions']])('runs unguarded in %s mode', async mode => {
+  it.each([['bypassPermissions'], ['dontAsk']])('runs unguarded in %s mode', async mode => {
     const spy = answered()
     await run(spy, 'acceptEditsWrite', { command: 'npm test' }, mode)
     expect(argsOf(spy)).not.toHaveProperty('guard')
+  })
+
+  it.each([['default'], ['plan']])('stays guarded after a switch to %s mode', async mode => {
+    const spy = answered()
+    await run(spy, 'guardAutoRun', { command: 'npm test' }, mode)
+    expect((argsOf(spy).guard as { session_id: string }).session_id).toBe(SESSION)
   })
 
   it('never carries a guard the model wrote', async () => {
