@@ -92,7 +92,8 @@ const CARGO_FOLDERS = ['registry', 'git', '.package-cache', '.package-cache-muta
  * The folders under a tool home that hold no program on PATH: a folder on
  * PATH would let a guarded call leave a program that runs later by name.
  */
-const DOTNET_FOLDERS = ['TelemetryStorageService', 'toolResolverCache', '*.dotnetFirstUseSentinel', '*.aspNetCertificateSentinel', '*.toolpath.sentinel']
+const DOTNET_FOLDERS = ['TelemetryStorageService', 'toolResolverCache', 'sdk-vulnerability-cache', 'sdk-advertising',
+  '*.dotnetFirstUseSentinel', '*.aspNetCertificateSentinel', '*.toolpath.sentinel', '.workloadAdvertisingManifestSentinel*']
 const GHCUP_FOLDERS = ['cache', 'tmp', 'logs', 'db', 'ghc']
 const JULIA_FOLDERS = ['packages', 'artifacts', 'compiled', 'registries', 'scratchspaces', 'logs', 'clones', 'environments']
 /** The Android user home without adbkey or debug.keystore. */
@@ -104,6 +105,9 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
     { at: [U, '.cache'], by: 'XDG_CACHE_HOME' },
     { at: [U, '.local\\share'], by: 'XDG_DATA_HOME' },
     { at: [U, '.local\\state'], by: 'XDG_STATE_HOME' },
+    // The OS certificate-revocation cache an HTTPS download fills; the key
+    // store beside it (Crypto) is not a default.
+    { at: [U, 'AppData\\LocalLow\\Microsoft\\CryptnetUrlCache'] },
   ],
   node: [
     { at: [L, 'npm-cache'], by: 'npm_config_cache' },

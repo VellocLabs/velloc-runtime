@@ -49,8 +49,8 @@ describe('generated defaults from the environment', () => {
   it('leaves out the rows whose base variable is unset', () => {
     const paths = pathsOf({ USERPROFILE: HOME })
     expect(paths).toContain(`${HOME}\\.cargo\\registry`)
-    expect(paths.some(path => path.startsWith(LOCAL))).toBe(false)
-    expect(paths.some(path => path.startsWith(ROAMING))).toBe(false)
+    expect(paths.some(path => path.startsWith(`${LOCAL}\\`))).toBe(false)
+    expect(paths.some(path => path.startsWith(`${ROAMING}\\`))).toBe(false)
     expect(pathsOf({})).toEqual([])
   })
 
@@ -334,6 +334,24 @@ describe('what no default covers', () => {
     expect(relocated).toContain('D:\\nvm\\v*')
     expect(relocated).toContain('D:\\volta\\cache')
     expect(relocated).toContain('D:\\dn\\.dotnet\\toolResolverCache')
+  })
+
+  it('lists the OS revocation cache under LocalLow, and nothing of the key store beside it', () => {
+    const paths = lower(pathsOf(BASE))
+    expect(paths).toContain(`${HOME}\\AppData\\LocalLow\\Microsoft\\CryptnetUrlCache`.toLowerCase())
+    expect(paths.some(path => /\\microsoft\\crypto(\\|$)/.test(path))).toBe(false)
+  })
+
+  it('keeps the SDK\'s vulnerability and advertising caches under .dotnet, and follows DOTNET_CLI_HOME', () => {
+    const paths = lower(pathsOf(BASE))
+    for (const kept of [`${HOME}\\.dotnet\\sdk-vulnerability-cache`, `${HOME}\\.dotnet\\sdk-advertising`,
+      `${HOME}\\.dotnet\\.workloadAdvertisingManifestSentinel*`]) {
+      expect(paths, kept).toContain(kept.toLowerCase())
+    }
+    const relocated = pathsOf({ ...BASE, DOTNET_CLI_HOME: 'D:\\dn' })
+    expect(relocated).toContain('D:\\dn\\.dotnet\\sdk-vulnerability-cache')
+    expect(relocated).toContain('D:\\dn\\.dotnet\\.workloadAdvertisingManifestSentinel*')
+    expect(relocated).not.toContain(`${HOME}\\.dotnet\\sdk-advertising`)
   })
 })
 
