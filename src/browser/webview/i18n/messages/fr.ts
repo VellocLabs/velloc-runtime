@@ -1534,7 +1534,8 @@ export const fr: Messages = {
   'toolDetail.writesBlockedOne': '1 écriture bloquée',
   'toolDetail.writesBlockedMany': '{count} écritures bloquées',
   'toolDetail.writesBlockedLabel': 'Écritures bloquées :',
-  'toolDetail.writesBlockedMore': '+{count} autres écritures',
+  'toolDetail.writesBlockedMoreOne': '+1 autre écriture',
+  'toolDetail.writesBlockedMoreMany': '+{count} autres écritures',
 
   // ── Surfaces de différences ────────────────────────────────────────────
   'diff.noChanges': 'Aucune modification.',

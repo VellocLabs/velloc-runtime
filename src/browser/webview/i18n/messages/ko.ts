@@ -1521,7 +1521,8 @@ export const ko: Messages = {
   'toolDetail.writesBlockedOne': '쓰기 1건 차단됨',
   'toolDetail.writesBlockedMany': '쓰기 {count}건 차단됨',
   'toolDetail.writesBlockedLabel': '차단된 쓰기:',
-  'toolDetail.writesBlockedMore': '쓰기 {count}건 더',
+  'toolDetail.writesBlockedMoreOne': '쓰기 1건 더',
+  'toolDetail.writesBlockedMoreMany': '쓰기 {count}건 더',
 
   // ── 차이 표면(DiffPanel, TurnDiffSummary, 편집 도구 차이) ──────────────
   'diff.noChanges': '변경사항이 없습니다.',

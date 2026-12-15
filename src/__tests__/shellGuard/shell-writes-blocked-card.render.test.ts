@@ -7,7 +7,8 @@ import { describe, expect, it } from 'vitest'
 import { createElement, type ComponentType } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 
-import { ToolFallback, ToolFallbackWritesBlocked } from '../../components/assistant-ui/tool-fallback'
+import { ToolFallback } from '../../components/assistant-ui/tool-fallback'
+import { ShellWritesBlocked } from '../../components/assistant-ui/shell-writes-blocked'
 
 type Props = {
   toolCallId: string
@@ -57,19 +58,20 @@ describe('the collapsed shell card', () => {
 
 describe('the opened list of blocked writes', () => {
   const list = (count: number, paths: string[]) =>
-    renderToStaticMarkup(createElement(ToolFallbackWritesBlocked, { refusals: { count, paths } }))
+    renderToStaticMarkup(createElement(ShellWritesBlocked, { refusals: { count, paths } }))
 
   it('lists every refused path', () => {
     const html = list(4, ['C:\\Users\\me\\.npmrc', 'D:\\shared\\lock'])
     expect(html).toContain('Blocked writes:')
     expect(html).toContain('C:\\Users\\me\\.npmrc')
     expect(html).toContain('D:\\shared\\lock')
-    expect(html).not.toContain('more writes')
+    expect(html).not.toContain('more write')
   })
 
   it('counts the rest only when the host list is full', () => {
     const paths = Array.from({ length: 20 }, (_, i) => `C:\\out\\f${i}`)
     expect(list(26, paths)).toContain('+6 more writes')
-    expect(list(20, paths)).not.toContain('more writes')
+    expect(list(21, paths)).toContain('+1 more write<')
+    expect(list(20, paths)).not.toContain('more write')
   })
 })

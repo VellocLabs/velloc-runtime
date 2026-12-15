@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LoaderIcon } from "lucide-react";
 import type { ToolCallMessagePartStatus } from "@assistant-ui/react";
 import { useToolCallDetailContext } from "@/components/assistant-ui/tool-call-detail-context";
-import { shouldLazyLoadToolDetail } from "../../utils/toolCallDetails";
+import {
+  isBackgroundShellToolName,
+  shouldLazyLoadToolDetail,
+} from "../../utils/toolCallDetails";
 import type { BrowserToolCallDetailRecord } from "../../utils/toolCallDetails";
 import { modToolUseValue, useModToolUseRewrite } from "@/components/assistant-ui/mod-ui-context";
 import { cn } from "@/lib/utils";
@@ -20,6 +23,7 @@ import { StaticMarkdown } from "@/components/assistant-ui/static-markdown";
 import { MAIL_TOOL_ID } from "@/utils/toolLabels";
 import { SPAWN_TOOL_ID, extractBackgroundTaskId, isBackgroundAgentRequest, isPendingBackgroundAgentResult } from "./tool-fallback";
 import { useT } from "@/browser/webview/i18n";
+import { ShellWritesBlocked } from "@/components/assistant-ui/shell-writes-blocked";
 
 const DETAIL_RETRY_DELAY_MS = 2000;
 const DETAIL_MAX_RETRIES = 2;
@@ -217,6 +221,13 @@ export function ToolCallDetailBody({
           </p>
           <p className="text-muted-foreground">{errorText}</p>
         </div>
+      ) : null}
+
+      {isBackgroundShellToolName(toolName) && detail?.guardRefusals ? (
+        <ShellWritesBlocked
+          refusals={detail.guardRefusals}
+          className={cn(isCancelled && "opacity-60")}
+        />
       ) : null}
 
       {/* Read gets the dedicated inline file view (path header → Files panel +

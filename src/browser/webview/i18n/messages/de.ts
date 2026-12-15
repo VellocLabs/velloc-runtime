@@ -1532,7 +1532,8 @@ export const de: Messages = {
   'toolDetail.writesBlockedOne': '1 Schreibvorgang blockiert',
   'toolDetail.writesBlockedMany': '{count} Schreibvorgänge blockiert',
   'toolDetail.writesBlockedLabel': 'Blockierte Schreibvorgänge:',
-  'toolDetail.writesBlockedMore': '+{count} weitere Schreibvorgänge',
+  'toolDetail.writesBlockedMoreOne': '+1 weiterer Schreibvorgang',
+  'toolDetail.writesBlockedMoreMany': '+{count} weitere Schreibvorgänge',
 
   // ── Diff-Oberflächen ───────────────────────────────────────────────────
   'diff.noChanges': 'Keine Änderungen.',

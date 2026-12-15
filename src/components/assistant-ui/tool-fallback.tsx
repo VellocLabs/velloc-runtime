@@ -40,9 +40,9 @@ import {
   shouldLazyLoadToolDetail,
 } from "../../utils/toolCallDetails";
 import {
-  GUARD_REFUSED_PATH_LIMIT,
-  type ShellGuardRefusals,
-} from "../../shellGuard/guardRefusals";
+  ShellWritesBlocked,
+  useShellWritesBlockedNotice,
+} from "@/components/assistant-ui/shell-writes-blocked";
 import type { BrowserToolCallDetailRecord } from "../../utils/toolCallDetails";
 import {
   EDIT_TOOL_ID,
@@ -359,41 +359,6 @@ function ToolFallbackArgs({
     >
       <p className="mb-2 font-semibold">Args:</p>
       <ToolDetailTree value={value} />
-    </div>
-  );
-}
-
-/** A shell call's refused writes under the write guard, expanded (F-45 G26):
- *  the paths the host listed and, when its list is full, how many more
- *  writes it refused (below the cap every path is listed). */
-export function ToolFallbackWritesBlocked({
-  refusals,
-  className,
-}: {
-  refusals: ShellGuardRefusals;
-  className?: string;
-}) {
-  const t = useT();
-  const more =
-    refusals.paths.length >= GUARD_REFUSED_PATH_LIMIT
-      ? refusals.count - refusals.paths.length
-      : 0;
-  return (
-    <div
-      data-slot="tool-fallback-writes-blocked"
-      className={cn("aui-tool-fallback-writes-blocked px-4", className)}
-    >
-      <p className="mb-2 font-semibold">{t("toolDetail.writesBlockedLabel")}</p>
-      <ul className="flex flex-col gap-0.5 font-mono text-xs break-all">
-        {refusals.paths.map((path, index) => (
-          <li key={`${index}:${path}`}>{path}</li>
-        ))}
-      </ul>
-      {more > 0 ? (
-        <p className="mt-1 text-muted-foreground">
-          {t("toolDetail.writesBlockedMore", { count: more })}
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -881,11 +846,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
   const writesBlocked = isBackgroundShellToolName(toolName)
     ? (guardRefusals?.count ?? extractShellWritesBlocked(result))
     : null;
-  const writesBlockedNotice = writesBlocked
-    ? writesBlocked === 1
-      ? t("toolDetail.writesBlockedOne")
-      : t("toolDetail.writesBlockedMany", { count: writesBlocked })
-    : undefined;
+  const writesBlockedNotice = useShellWritesBlockedNotice(writesBlocked);
   const isShellBackgroundRequest = isBackgroundShellRequest(toolName, args);
   const isShellRunningHandoff = Boolean(
     shellPreview?.status === "running" ||
@@ -1144,9 +1105,9 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
               <div className="px-4 text-body text-destructive">{detailError}</div>
             ) : null}
             {guardRefusals ? (
-              <ToolFallbackWritesBlocked
+              <ShellWritesBlocked
                 refusals={guardRefusals}
-                className={cn(isCancelled && "opacity-60")}
+                className={cn("px-4", isCancelled && "opacity-60")}
               />
             ) : null}
             {isAgent ? (

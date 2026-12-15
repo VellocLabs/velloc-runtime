@@ -1518,7 +1518,8 @@ export const zh: Messages = {
   'toolDetail.writesBlockedOne': '已拦截 1 次写入',
   'toolDetail.writesBlockedMany': '已拦截 {count} 次写入',
   'toolDetail.writesBlockedLabel': '被拦截的写入：',
-  'toolDetail.writesBlockedMore': '另有 {count} 次写入',
+  'toolDetail.writesBlockedMoreOne': '另有 1 次写入',
+  'toolDetail.writesBlockedMoreMany': '另有 {count} 次写入',
 
   // ── 差异界面（DiffPanel、TurnDiffSummary、编辑工具差异） ───────────────
   'diff.noChanges': '没有变更。',

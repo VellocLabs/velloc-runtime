@@ -1569,7 +1569,8 @@ export const en = {
   'toolDetail.writesBlockedOne': '1 write blocked',
   'toolDetail.writesBlockedMany': '{count} writes blocked',
   'toolDetail.writesBlockedLabel': 'Blocked writes:',
-  'toolDetail.writesBlockedMore': '+{count} more writes',
+  'toolDetail.writesBlockedMoreOne': '+1 more write',
+  'toolDetail.writesBlockedMoreMany': '+{count} more writes',
 
   // ── Diff surfaces (DiffPanel, TurnDiffSummary, edit-tool diff) ─────────
   'diff.noChanges': 'No changes.',

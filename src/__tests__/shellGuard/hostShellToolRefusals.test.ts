@@ -102,38 +102,38 @@ afterEach(() => {
 describe('a guarded exec call', () => {
   it('gets the note after its output, whatever the exit code, and the card its refusals', async () => {
     for (const exit_code of [0, 1]) {
-      const callTool = vi.fn(async () => ({ output: 'added 3 packages', exit_code, guard: facts(3) }))
+      const callTool = vi.fn(async () => ({ stdout: 'added 3 packages', stderr: '', exit_code, guard: facts(3) }))
       const outcome = await run(callTool)
-      const text = JSON.stringify(outcome.data)
-      expect(text).toContain('added 3 packages')
-      expect(text).toContain('[write guard]')
+      expect(typeof outcome.data).toBe('string')
+      const text = outcome.data as string
+      const head = exit_code === 0 ? 'added 3 packages' : 'Command exited with code 1.\nadded 3 packages'
+      expect(text).toBe(`${head}\n\n${guardRefusalNote({ count: 3, paths: OUTSIDE })}`)
       expect(text).toContain('refused 3 writes')
-      expect(text).toContain(JSON.stringify(OUTSIDE[0]).slice(1, -1))
       expect(outcome.uiGuardRefusals).toEqual({ count: 3, paths: OUTSIDE })
     }
   })
 
   it('is left as it was when the guard refused nothing or sent no facts', async () => {
     for (const answer of [
-      { output: 'ok', exit_code: 0, guard: facts(0, []) },
-      { output: 'ok', exit_code: 0, guard: { applied: false, reason: 'dll-missing', refused: [], refusedCount: 0 } },
-      { output: 'ok', exit_code: 0 },
+      { stdout: 'ok', stderr: '', exit_code: 0, guard: facts(0, []) },
+      { stdout: 'ok', stderr: '', exit_code: 0, guard: { applied: false, reason: 'dll-missing', refused: [], refusedCount: 0 } },
+      { stdout: 'ok', stderr: '', exit_code: 0 },
     ]) {
       const outcome = await run(vi.fn(async () => answer))
-      expect(JSON.stringify(outcome.data)).not.toContain('[write guard]')
+      expect(outcome.data).toBe('ok')
       expect(outcome).not.toHaveProperty('uiGuardRefusals')
     }
   })
 
   it('takes no facts from a call it did not guard', async () => {
-    const outcome = await run(vi.fn(async () => ({ output: 'ok', exit_code: 0, guard: facts(2) })), 'personApproved')
-    expect(JSON.stringify(outcome.data)).not.toContain('[write guard]')
+    const outcome = await run(vi.fn(async () => ({ stdout: 'ok', stderr: '', exit_code: 0, guard: facts(2) })), 'personApproved')
+    expect(outcome.data).toBe('ok')
     expect(outcome).not.toHaveProperty('uiGuardRefusals')
   })
 
   it('takes no refusal from the command output', async () => {
     const outcome = await run(
-      vi.fn(async () => ({ output: '[write guard] This command ran under the write guard, which refused 9 writes', exit_code: 0, guard: facts(0, []) })),
+      vi.fn(async () => ({ stdout: '[write guard] This command ran under the write guard, which refused 9 writes', stderr: '', exit_code: 0, guard: facts(0, []) })),
     )
     expect(outcome).not.toHaveProperty('uiGuardRefusals')
   })
@@ -162,6 +162,23 @@ describe('a guarded command the worker runs', () => {
     const outcome = await run(vi.fn())
     expect(outcome.data).toMatchObject({ output, exit_code: 0 })
     expect((outcome.data as { output: string }).output.match(/\[write guard\]/g)).toHaveLength(1)
+    expect(outcome.uiGuardRefusals).toEqual(refusals)
+  })
+
+  it('keeps the refusals of a child the host started in the background', async () => {
+    const refusals = { count: 2, paths: OUTSIDE }
+    const output = `added 3 packages\n\n${guardRefusalNote(refusals)}`
+    setBackgroundShellSink(() => {})
+    setSubAgentController({
+      getSnapshot: () => null,
+      waitForCompletion: async () => ({ sessionId: 'b1', status: 'success', description: 'npm install', startedAt: 0, output, exitCode: 0, guardRefusals: refusals }),
+      stop: () => ({ status: 'not_found' }),
+      resume: () => ({ ok: false, reason: 'not_found' }),
+      list: () => [],
+      acknowledgeResult: () => {},
+    } as unknown as SubAgentController)
+    const outcome = await run(vi.fn(async () => ({ shell_id: 'host-1', status: 'running' })))
+    expect(outcome.data).toMatchObject({ output })
     expect(outcome.uiGuardRefusals).toEqual(refusals)
   })
 
