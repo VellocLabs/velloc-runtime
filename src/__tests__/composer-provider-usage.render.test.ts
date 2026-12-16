@@ -334,9 +334,9 @@ describe('composer provider usage', () => {
       const trigger = mountUsage(props)
       expect(trigger.className, name).not.toMatch(/bg-destructive/)
       expect(trigger.className.includes('text-destructive'), name).toBe(red)
-      for (const circle of trigger.querySelectorAll('[data-testid="composer-provider-usage-ring"] circle')) {
-        expect(circle.getAttribute('class')!.includes('stroke-destructive'), name).toBe(red)
-      }
+      // The arc follows the used share; only a used-up limit reddens the track.
+      const track = trigger.querySelector('[data-testid="composer-provider-usage-ring"] circle')
+      if (track) expect(track.getAttribute('class')!.includes('stroke-destructive/30'), name).toBe(red)
       expect(trigger.hasAttribute('data-limit-reached'), name).toBe(red)
       expect(trigger.getAttribute('aria-label')!.endsWith(' · Usage limit reached'), name).toBe(red)
       cleanup()
