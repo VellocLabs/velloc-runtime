@@ -270,6 +270,9 @@ export const SessionPlaceMenu: FC<{
       aria-expanded={list === name}
       data-testid={`folder-menu-${name}`}
       onClick={() => setList(name)}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") setList(name);
+      }}
       className={`${ITEM_CLASS} ${list === name ? "bg-highlight" : ""}`}
     >
       {icon}
@@ -279,8 +282,17 @@ export const SessionPlaceMenu: FC<{
   );
   const latest = (
     <>
-      <OpenFolderRow actions={actions} />
-      {places.map((place) => row(place, false))}
+      {/* Moving onto another row closes the second menu that hovering opened. */}
+      <div
+        role="none"
+        data-testid="folder-menu-latest"
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") setList(null);
+        }}
+      >
+        <OpenFolderRow actions={actions} />
+        {places.map((place) => row(place, false))}
+      </div>
       {hidden > 0 ? (
         <button
           type="button"

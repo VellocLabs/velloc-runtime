@@ -275,10 +275,11 @@ export const CurrentProjectFolderChip: FC = () => {
   }, [open]);
 
   // Gate: any session on a folder-picker-capable host gets the chip. `code` is
-  // *forced* to bind (needsProjectFolder); agent/chat/project default to their
+  // *forced* to bind (needsProjectFolder); agent/project default to their
   // per-type `<type>` root and may pick a different folder before the
   // first message. Mock/dev hosts (no native picker) still get no chip.
-  if (!controls || !controls.canPick) {
+  // A chat session has no folder or environment to choose (F-9).
+  if (!controls || !controls.canPick || controls.templateType === "chat") {
     return null;
   }
 

@@ -44,6 +44,7 @@ import { useRightPanelContent } from "./right-panel-content-context";
 import { InfoCard, type HandleProps } from "./session-info-card";
 import { EnvironmentCard } from "./session-environment-card";
 import { useSessionRail } from "./session-rail-context";
+import { ProjectFolderContext } from "./thread-contexts";
 import type { NexusAgentChangeSection } from "@/browser/bridge/protocol/ui";
 
 /**
@@ -222,10 +223,12 @@ function CardStack({
   const agentLines = React.useMemo(() => agentChangeLines(agentSections), [agentSections]);
 
   const rail = useSessionRail();
-  // Environment appears once the first message is sent.
+  // Environment appears once the first message is sent, never in a chat session.
   const started = rail?.started === true;
+  const isChat = React.useContext(ProjectFolderContext)?.templateType === "chat";
+  const cardIds = isChat ? SESSION_CARD_IDS.filter((id) => id !== "environment") : SESSION_CARD_IDS;
   const hasContent: Record<SessionCardId, boolean> = {
-    environment: started,
+    environment: started && !isChat,
     outputs: figures.createdFiles.length > 0,
     changes: figures.plusLines > 0 || figures.minusLines > 0 || agentLines.length > 0,
     connectors: connected.length > 0 || waiting.length > 0 || failed.length > 0,
@@ -523,7 +526,7 @@ function CardStack({
           <ContextMenuPrimitive.Label className="px-1.5 py-1 font-medium text-[12px] text-muted-foreground">
             {t("sessionCards.show")}
           </ContextMenuPrimitive.Label>
-          {SESSION_CARD_IDS.map((id) => (
+          {cardIds.map((id) => (
             <ContextMenuPrimitive.CheckboxItem
               key={id}
               data-testid={`session-card-menu-${id}`}

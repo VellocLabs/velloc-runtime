@@ -38,6 +38,7 @@ function rig(
     ownWorkspaceRoot?: string
     /** Holds the bind back until it settles. */
     binds?: Promise<void>
+    templateType?: string
   } = {},
 ) {
   const calls: Array<[string, unknown]> = []
@@ -69,7 +70,7 @@ function rig(
     subscribeEvents: () => () => {},
   } as unknown as NexusSettingsBridge
   const controls: ProjectFolderControls = {
-    templateType: options.ownWorkspaceRoot ? 'agent' : 'code',
+    templateType: options.templateType ?? (options.ownWorkspaceRoot ? 'agent' : 'code'),
     canPick: true,
     projectRoot: options.root ?? ALPHA,
     ...(options.ownWorkspaceRoot ? { ownWorkspaceRoot: options.ownWorkspaceRoot } : {}),
@@ -112,6 +113,34 @@ const listed = () =>
   within(screen.getByTestId('folder-menu-list'))
     .getAllByTestId('folder-menu-item')
     .map(row => `${row.textContent}${row.getAttribute('aria-checked') === 'true' ? '✓' : ''}${within(row).queryByTestId('main-folder-dot') ? '•' : ''}`)
+
+describe('the second menu and the chat template', () => {
+  const hover = (el: Element) => fireEvent.pointerOver(el, { pointerType: 'mouse' })
+
+  it('hovering Folders or Environments opens its list, hovering a row above closes it', async () => {
+    rig()
+    openMenu()
+    hover(await screen.findByTestId('folder-menu-environments'))
+    expect(screen.getByTestId('environment-menu-list')).toBeTruthy()
+    hover(screen.getByTestId('folder-menu-folders'))
+    expect(screen.queryByTestId('environment-menu-list')).toBeNull()
+    expect(screen.getByTestId('folder-menu-list')).toBeTruthy()
+    hover(screen.getByTestId('folder-menu-latest').firstElementChild!)
+    expect(screen.queryByTestId('folder-menu-list')).toBeNull()
+  })
+
+  it('a touch on the row does not open the list before the press', async () => {
+    rig()
+    openMenu()
+    fireEvent.pointerOver(await screen.findByTestId('folder-menu-environments'), { pointerType: 'touch' })
+    expect(screen.queryByTestId('environment-menu-list')).toBeNull()
+  })
+
+  it('a chat session has no folder chip', () => {
+    rig({ templateType: 'chat' })
+    expect(screen.queryByRole('button', { name: /Project folder/ })).toBeNull()
+  })
+})
 
 describe('saved environments in the folder menu', () => {
   it('one in another folder moves the session there first, then binds it', async () => {
