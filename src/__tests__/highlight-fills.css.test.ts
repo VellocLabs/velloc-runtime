@@ -28,11 +28,6 @@ function ruleOf(utility: string): string {
   return ''
 }
 
-/** Every `background-color` value the stylesheet emits for exactly this class. */
-function fillsOf(utility: string): string[] {
-  return [...ruleOf(utility).matchAll(/background-color:\s*([^;]+);/g)].map(m => m[1])
-}
-
 /** Resolves `var(--name, fallback)` against `vars`, innermost first. */
 function resolve(value: string, vars: Record<string, string>): string {
   let out = value
@@ -51,50 +46,72 @@ function themeTokens(): Record<string, string> {
   return tokens
 }
 
-const TIERS: ReadonlyArray<[string, string, number]> = [
-  ['highlight-30', 'hover', 30],
-  ['highlight-40', 'hover', 40],
-  ['highlight-50', 'hover', 50],
-  ['highlight-60', 'hover', 60],
-  ['highlight-strong-40', 'pressed', 40],
-  ['highlight-strong-50', 'pressed', 50],
+const TIERS: ReadonlyArray<[string, 'hover' | 'pressed']> = [
+  ['control-hover', 'hover'],
+  ['highlight', 'hover'],
+  ['highlight-30', 'hover'],
+  ['highlight-40', 'hover'],
+  ['highlight-50', 'hover'],
+  ['highlight-60', 'hover'],
+  ['control-pressed', 'pressed'],
+  ['highlight-strong', 'pressed'],
+  ['highlight-strong-40', 'pressed'],
+  ['highlight-strong-50', 'pressed'],
 ]
 
-describe('highlight tiers', () => {
+describe('one hover fill and one pressed fill', () => {
   const tokens = themeTokens()
 
-  it.each(TIERS)('%s (%s fill) is the accent at %i%% without a theme', (tier, _fill, share) => {
-    expect(resolve(tokens[`--color-${tier}`], { '--accent': 'ACCENT' })).toBe(
-      `color-mix(in oklab, ACCENT ${share}%, transparent)`,
+  it.each(TIERS)('%s is the text colour at the %s share without a theme', (tier, fill) => {
+    expect(resolve(tokens[`--color-${tier}`], { '--foreground': 'FG', [`--control-${fill}-share`]: 'S' })).toBe(
+      'color-mix(in oklab, FG S, transparent)',
     )
   })
 
-  it.each(TIERS)("%s is the theme's full control fill under a theme", (tier, fill) => {
-    const themed = { '--accent': 'ACCENT', '--control-hover': 'HOVER', '--control-pressed': 'PRESSED' }
+  it.each(TIERS)("%s is the theme's %s fill under a theme", (tier, fill) => {
+    const themed = { '--foreground': 'FG', '--control-hover': 'HOVER', '--control-pressed': 'PRESSED' }
     expect(resolve(tokens[`--color-${tier}`], themed)).toBe(fill === 'hover' ? 'HOVER' : 'PRESSED')
   })
 
-  it.each(TIERS)('hover:bg-%s emits the same fill as bg-accent at its share, behind the control fill', (tier, fill, share) => {
-    const control = fill === 'hover' ? '--control-hover' : '--control-pressed'
-    const accent = fillsOf(`hover:bg-accent/${share}`)
-    expect(accent.length).toBeGreaterThan(0)
-    expect(fillsOf(`hover:bg-${tier}`)).toEqual(accent.map(value => `var(${control}, ${value})`))
+  it('sidebar rows take the control fills in every scheme unless a theme sets their own', () => {
+    for (const [name, fill] of [['hover', 'hover'], ['selected', 'pressed']] as const) {
+      const token = tokens[`--color-sidebar-row-${name}`]
+      expect(resolve(token, { '--foreground': 'FG', [`--control-${fill}-share`]: 'S' })).toBe('color-mix(in oklab, FG S, transparent)')
+      expect(resolve(token, { '--foreground': 'FG', [`--sidebar-row-${name}`]: 'ROW' })).toBe('ROW')
+    }
+    expect(css).not.toMatch(/^\s*--sidebar-row-(hover|selected):/m)
   })
 
-  it('a control on its own surface takes the highlight fill without control fills, and keeps its surface under them', () => {
-    const base = ruleOf('hover:surface-highlight')
-    const share40 = ruleOf('hover:surface-highlight-40')
-    expect(base).toMatch(/&:where\(:not\(\[data-mod-control-fills\] \*\)\)\s*\{\s*background-color: var\(--control-hover, var\(--accent\)\);/)
-    // The share tier's color-mix carries a full-accent fallback under @supports.
-    const tier40 = 'var(--control-hover, color-mix(in oklab, var(--accent) 40%, transparent))'
-    expect(share40).toContain(`background-color: ${tier40};`)
-    expect(share40).toContain(`background-image: linear-gradient(${tier40}, ${tier40});`)
-    const out = base + share40
-    // Under control fills the control's own background-color is left standing.
-    const themed = out.match(/:where\(\[data-mod-control-fills\]\) &\s*\{[^}]*\}/g) ?? []
-    expect(themed.length).toBe(2)
-    for (const rule of themed) expect(rule).not.toContain('background-color')
-    // Resolved on the element, not from :root, so a theme's own scheme reaches it.
-    expect(out).not.toContain('--color-highlight')
+  it('a control on its own surface lays the hover fill over that surface', () => {
+    const fill = 'var(--control-hover, color-mix(in oklab, var(--foreground) var(--control-hover-share, 8%), transparent))'
+    for (const u of ['hover:surface-highlight', 'hover:surface-highlight-40']) {
+      const rule = ruleOf(u)
+      expect(rule).toContain(`background-image: linear-gradient(${fill}, ${fill});`)
+      expect(rule).not.toContain('background-color')
+      expect(rule).not.toContain('--color-highlight')
+    }
+  })
+})
+
+describe('ghost control fills', () => {
+  const tokens = themeTokens()
+
+  it.each([
+    ['control-hover', '--control-hover', '--control-hover-share', '8%'],
+    ['control-pressed', '--control-pressed', '--control-pressed-share', '11%'],
+  ])('%s is the text colour at its share without a theme, and the theme fill under one', (name, themeVar, shareVar, share) => {
+    const token = tokens[`--color-${name}`]
+    expect(resolve(token, { '--foreground': 'FG', [shareVar]: 'S' })).toBe('color-mix(in oklab, FG S, transparent)')
+    expect(resolve(token, { '--foreground': 'FG' })).toBe(`color-mix(in oklab, FG ${share}, transparent)`)
+    expect(resolve(token, { '--foreground': 'FG', [themeVar]: 'THEME' })).toBe('THEME')
+  })
+
+  it('each scheme sets a pressed share above its hover share', () => {
+    const shares = [...css.matchAll(/--control-(hover|pressed)-share:\s*(\d+)%/g)].map(m => [m[1], Number(m[2])] as const)
+    expect(shares.length).toBe(4)
+    for (let i = 0; i < shares.length; i += 2) {
+      expect(shares[i][0]).toBe('hover')
+      expect(shares[i + 1][1]).toBeGreaterThan(shares[i][1])
+    }
   })
 })

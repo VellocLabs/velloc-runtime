@@ -116,10 +116,12 @@ describe('item highlight fills', () => {
     expect(hidesSelectedFillOnHover("'rounded-md hover:bg-highlight', open && 'bg-accent-foreground'")).toBe(false)
   })
 
-  it("follows a theme's control fills and is the app's accent without one", () => {
+  it("follows a theme's control fills and is the text colour without one", () => {
     const css = readFileSync(join(SRC, 'styles/globals.css'), 'utf8')
-    expect(css).toContain('--color-highlight: var(--control-hover, var(--accent));')
-    expect(css).toContain('--color-highlight-strong: var(--control-pressed, var(--accent));')
-    expect(css).toContain('--color-highlight-40: var(--control-hover, color-mix(in oklab, var(--accent) 40%, transparent));')
+    const hover = 'var(--control-hover, color-mix(in oklab, var(--foreground) var(--control-hover-share, 8%), transparent))'
+    const pressed = 'var(--control-pressed, color-mix(in oklab, var(--foreground) var(--control-pressed-share, 11%), transparent))'
+    expect(css).toContain(`--color-highlight: ${hover};`)
+    expect(css).toContain(`--color-highlight-strong: ${pressed};`)
+    expect(css).toContain(`--color-highlight-40: ${hover};`)
   })
 })
