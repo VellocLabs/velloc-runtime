@@ -17,7 +17,8 @@ vi.mock('../mcp/transport', () => ({
 }))
 
 import { connectMCPServer, disconnectMCPServer, invokeServerTool } from '../mcp/client'
-import { createTolerantSchemaValidator } from '../mcp/schemaValidator'
+import Ajv from 'ajv'
+import { COMPILED_SCHEMA_LIMIT, createTolerantSchemaValidator } from '../mcp/schemaValidator'
 
 const HTTPS_PATTERN = '^https\\://'
 
@@ -170,5 +171,80 @@ describe('createTolerantSchemaValidator', () => {
     expect(afterFirst).toBeGreaterThan(0)
     validate(probe)
     expect(reads).toBe(afterFirst)
+  })
+})
+
+describe('MCP output-schema compilation is shared across clients', () => {
+  it('compiles one schema once for every server that declares it', () => {
+    const compile = vi.spyOn(Ajv.prototype, 'compile')
+    try {
+      const schema = { type: 'object', properties: { shared: { type: 'number' } } }
+      const warnA = vi.fn()
+      const warnB = vi.fn()
+      const a = createTolerantSchemaValidator('a', warnA).getValidator(schema)
+      const b = createTolerantSchemaValidator('b', warnB).getValidator({ ...schema })
+      expect(compile).toHaveBeenCalledTimes(1)
+
+      expect(a({ shared: 'x' }).valid).toBe(true)
+      expect(b({ shared: 'x' }).valid).toBe(true)
+      expect(warnA.mock.calls[0][0]).toContain('[mcp] Server "a":')
+      expect(warnB.mock.calls[0][0]).toContain('[mcp] Server "b":')
+    } finally {
+      compile.mockRestore()
+    }
+  })
+
+  it('checks two different schemas that carry the same $id against their own rules', () => {
+    const warn = vi.fn()
+    const v = createTolerantSchemaValidator('ids', warn)
+    const first = v.getValidator({ $id: 'https://example.test/same', type: 'object', properties: { n: { type: 'number' } } })
+    const second = v.getValidator({ $id: 'https://example.test/same', type: 'object', properties: { s: { type: 'string' } } })
+    expect(warn).not.toHaveBeenCalled()
+    first({ n: 'no' })
+    second({ s: 1 })
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(warn.mock.calls.every(([m]) => m.includes('does not match'))).toBe(true)
+  })
+})
+
+describe('MCP output-schema cache bounds', () => {
+  it('keeps two servers\' nested $id subschemas apart', () => {
+    const warn = vi.fn()
+    const a = createTolerantSchemaValidator('a', warn).getValidator({
+      type: 'object',
+      properties: { item: { $id: 'https://example.test/nested-item', type: 'number' } },
+    })
+    const b = createTolerantSchemaValidator('b', warn).getValidator({
+      type: 'object',
+      properties: { item: { $id: 'https://example.test/nested-item', type: 'string' } },
+    })
+    const c = createTolerantSchemaValidator('c', warn).getValidator({
+      type: 'object',
+      properties: { item: { $ref: 'https://example.test/nested-item' } },
+    })
+    a({ item: 1 })
+    b({ item: 'x' })
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toContain('[mcp] Server "c": a tool\'s output schema does not compile')
+    c({ item: 1 })
+  })
+
+  it('recompiles a schema once it falls out of the cache, and old validators keep working', () => {
+    const warn = vi.fn()
+    const v = createTolerantSchemaValidator('lru', warn)
+    const first = { type: 'object', properties: { lruFirst: { type: 'number' } } }
+    const early = v.getValidator(first)
+    for (let i = 0; i <= COMPILED_SCHEMA_LIMIT; i++) {
+      v.getValidator({ type: 'object', properties: { [`lruFill${i}`]: { type: 'number' } } })
+    }
+    const compile = vi.spyOn(Ajv.prototype, 'compile')
+    try {
+      v.getValidator(first)
+      expect(compile).toHaveBeenCalledTimes(1)
+    } finally {
+      compile.mockRestore()
+    }
+    early({ lruFirst: 'no' })
+    expect(warn).toHaveBeenCalledTimes(1)
   })
 })
