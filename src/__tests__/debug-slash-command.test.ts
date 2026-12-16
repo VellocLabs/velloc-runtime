@@ -433,7 +433,6 @@ describe('processUserInput — /debug status (one-glance switch summary)', () =>
     expect(report).toContain('- **log capture:** ON')
     expect(report).toContain('- **verbose (log):** ON')
     expect(report).toContain('- **trace overlay:** off')
-    expect(report).toContain('- **composer hint:** off')
     expect(report).toContain('Capture is ON')
   })
 
@@ -458,14 +457,6 @@ describe('processUserInput — /debug status (one-glance switch summary)', () =>
       settingsHomeDir: '/home/u',
     })
     expect(reportOf(out)).toContain('- **inspect menu:** ON')
-  })
-
-  it('reports the composer hint switch when it is on', async () => {
-    stubSettingsFs(JSON.stringify({ version: 1, features: { 'composer.hint': true } }))
-    const out = await run('/debug status', makeContext([]), {
-      settingsHomeDir: '/home/u',
-    })
-    expect(reportOf(out)).toContain('- **composer hint:** ON')
   })
 })
 

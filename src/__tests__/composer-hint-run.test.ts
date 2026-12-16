@@ -178,6 +178,38 @@ describe('hintSkipReason', () => {
   })
 })
 
+describe('hintSkipReason and the reply\'s model', () => {
+  const fromModel = (model: string) =>
+    ({
+      type: 'assistant',
+      uuid: 'a2',
+      message: { role: 'assistant', model, content: [{ type: 'text', text: 'Fixed.' }], usage: { input_tokens: 12 } },
+    }) as unknown as Message
+
+  it('lets through a reply from the model the kept request named', () => {
+    const base = scene()
+    const params = { ...base.params, assistantMessages: [fromModel('m')] }
+    expect(hintSkipReason({ ...base, params, closingQuestion: false })).toBeNull()
+  })
+
+  it('skips a reply that a backup model wrote', () => {
+    const base = scene()
+    const params = { ...base.params, assistantMessages: [fromModel('backup')] }
+    expect(hintSkipReason({ ...base, params, closingQuestion: false })).toBe('request_moved')
+  })
+})
+
+describe('personWroteOverHint and slash commands', () => {
+  it('leaves the shown hint up, uncounted, for a slash command', () => {
+    composerHintBoard.show('s-1', 'run the tests')
+    for (let i = 0; i < 3; i++) personWroteOverHint('s-1', '  /debug status')
+    expect(composerHintBoard.read('s-1')).toBe('run the tests')
+    personWroteOverHint('s-1', 'something else')
+    expect(composerHintBoard.read('s-1')).toBeNull()
+    expect(composerHintBoard.takeTurn('s-1')).toBe(true)
+  })
+})
+
 describe('hintRequestOf', () => {
   it('continues the kept request with the replies and one asking message', () => {
     const { witness, params } = scene()

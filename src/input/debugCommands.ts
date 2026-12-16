@@ -42,7 +42,6 @@ import { currentShellSandboxService } from '../shellSandbox/shellSandboxHolder'
 import { handleDebugSandboxSubcommand, parseDebugSandboxSubcommand } from './debugSandboxCommand'
 import { handleDebugGuardSubcommand, parseDebugGuardSubcommand } from './debugGuardCommand'
 import { handleDebugHintSubcommand, parseDebugHintSubcommand } from './debugHintCommand'
-import { COMPOSER_HINT_FLAG } from '../composerHint/hintSwitch'
 import { dispatchSkillSlashCommand } from './skillSlashCommand'
 import type { HiddenBrowserSlashCommand } from './slashCommandCatalog'
 import { key, text, title } from './systemMessageParts'
@@ -540,20 +539,6 @@ async function handleDebugStatusSubcommand(
     }
   } else {
     lines.push('- **shell write guard:** (no settings folder in this runtime)')
-  }
-
-  // 3d. Composer hint switch (settings.json, next message sent)
-  if (options.settingsHomeDir) {
-    try {
-      const { settings } = await readUserLayer(options.settingsHomeDir, fs)
-      lines.push(
-        `- **composer hint:** ${settings.features?.[COMPOSER_HINT_FLAG] === true ? 'ON' : 'off'} (next message sent; /debug hint to switch)`,
-      )
-    } catch {
-      lines.push('- **composer hint:** (read failed)')
-    }
-  } else {
-    lines.push('- **composer hint:** (no settings folder in this runtime)')
   }
 
   // 4. Ring buffer time range

@@ -256,6 +256,7 @@ export class RuntimeHub {
   /** Each client's own UI state (F-43). */
   private readonly uiState: UiStateStore
   private readonly review: { dispose(): void }
+  private readonly composerHint: { dispose(): void }
   private readonly stopNotingProviderConfigs: () => void
   /** The ISO build stamp of the page that started this runtime (first-writer-wins). */
   private _bootBuild: string | null = null
@@ -390,7 +391,7 @@ export class RuntimeHub {
     registerTurnTopic(this.broker)
     // Composer hint (F-46): one session's suggested next message on
     // `hint/<sessionId>`; a topic with no actions.
-    registerComposerHintTopic(this.broker)
+    this.composerHint = registerComposerHintTopic(this.broker)
     this.review = registerReviewCapability(this.registry, this.broker, { readStoredSnapshot: sessionId => host.readStoredReviewSnapshot?.(sessionId) ?? Promise.resolve(undefined) })
     // Marketplace plugin updates (F-14): `plugins/updates` and the
     // check / update / rollback / setAutoUpdate actions, all `full`; the
@@ -775,6 +776,7 @@ export class RuntimeHub {
     void this.uiState.flush().catch(() => {})
     this.uiState.dispose()
     this.review.dispose()
+    this.composerHint.dispose()
     this.stopNotingProviderConfigs()
     this.connections.dispose(code)
   }
