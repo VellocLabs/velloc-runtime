@@ -22,6 +22,7 @@ import {
   type ToolUseConfirmMetadata,
   ruleCause,
   shellAutoRun,
+  guardStandsIn,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
 import { REPOSITORY_CONFIG_REASON } from '../../permissions/shellDefaultVerdict'
@@ -356,7 +357,11 @@ async function runNestedToolCore(
     // Security: the fences hold for a nested shell call too (F-13).
     const fence = await shellFenceVerdict(name, finalInput, context)
     if (fence?.decision === 'deny') return { ok: false, data: fence.message }
-    if (fence?.decision === 'ask') {
+    if (fence?.decision === 'ask' && !askApproved && (await guardStandsIn(context))) {
+      // A step nobody was asked about: the write guard stands in for the
+      // fence's ask, as on a direct call (F-45 G20).
+      shellAdmission = 'guardAutoRun'
+    } else if (fence?.decision === 'ask') {
       const allowed = await askNested(finalInput, fence.message)
       if (!allowed) return { ok: false, data: denialMessage! }
       // An amended input is checked again; only what was asked about runs unasked.

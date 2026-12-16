@@ -712,6 +712,20 @@ export async function guardAutoRun(
   return autoRunAllow(verdict, 'guardAutoRun')
 }
 
+/**
+ * Security: whether the write guard stands in for a fence's ask on a shell
+ * call now (F-45 G20): acceptEdits, the sandbox not in effect and the guard
+ * available, as for {@link guardAutoRun}.
+ */
+export async function guardStandsIn(
+  callContext: ToolCallContext,
+  view: SandboxScope = currentSandboxView(),
+  available: typeof isGuardAvailable = isGuardAvailable,
+): Promise<boolean> {
+  if (callContext.readAppState().permissionRules.mode !== 'acceptEdits') return false
+  return available(callContext, sandboxInEffect(view, sessionWorkspaceRoot(callContext.options)))
+}
+
 /** The verdict after the sandbox auto-run and, where it changed nothing, the write guard's. */
 export async function shellAutoRun(
   tool: ToolContract,
