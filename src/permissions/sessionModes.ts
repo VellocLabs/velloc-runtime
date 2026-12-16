@@ -100,6 +100,19 @@ export function withPermissionMode<
   return { ...context, mode, modeBeforePlan }
 }
 
+/**
+ * The permission context after restoring a session's saved `mode`. A saved
+ * `plan` does not record the mode plan was entered from, so plan exit
+ * returns to `default`: the restore never widens what runs without asking.
+ */
+export function withRestoredPermissionMode<
+  T extends { mode: string; modeBeforePlan?: string; bypassPermissionsModeDisabled?: boolean },
+>(context: T, mode: string): T {
+  const next = withPermissionMode(context, mode)
+  if (mode !== 'plan' || context.mode === 'plan' || next.mode !== 'plan') return next
+  return { ...next, modeBeforePlan: 'default' }
+}
+
 export type CycleOptions = {
   /** The host offers bypass on the shortcut ring at all. */
   bypassOffered?: boolean

@@ -13,7 +13,7 @@ import {
   type PermissionSettingsBySource,
 } from '../../permissions/seedPermissionContext'
 import type { UnreadSettingsFile } from '../../settings/settingsReadFailure'
-import { withPermissionMode } from '../../permissions/sessionModes'
+import { withRestoredPermissionMode } from '../../permissions/sessionModes'
 import type { Message, PendingPlanApproval } from '../../runtime/RuntimeTypes'
 import type { BrowserSessionMetadata } from '../../sessions/sessionStore'
 import type { RuntimeFs } from '../../utils/fs/runtimeFs'
@@ -105,7 +105,7 @@ export async function resolveSessionDisplayState(
   if (hasPermissionSettingsToApply(permissionSources)) {
     rules = applyPermissionRulesBySource(rules, permissionSources)
   }
-  if (persistedMode.mode) rules = withPermissionMode(rules, persistedMode.mode)
+  if (persistedMode.mode) rules = withRestoredPermissionMode(rules, persistedMode.mode)
 
   const planApproval = await resolvePendingPlanApproval({
     metadata,

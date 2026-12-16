@@ -244,8 +244,8 @@ export class AgentRuntimeRecovery {
       return
     }
     // The restore mode is the permission mode plan mode was entered from.
-    // After a restart, applyPersistedPermissionMode re-applies 'plan', which
-    // records the engine's initial mode ('acceptEdits') as modeBeforePlan.
+    // After a restart, applyPersistedMode re-applies 'plan' with 'default'
+    // as modeBeforePlan (withRestoredPermissionMode).
     const runtimeWithAppState = runtime as unknown as {
       getAppState?: () => {
         permissionRules?: { modeBeforePlan?: string }
