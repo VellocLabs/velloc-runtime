@@ -202,7 +202,7 @@ export type BrowserRuntimeState = BrowserRuntimeCoreState & {
 export function createInitialBrowserAppState(): WorkingState {
   return {
     permissionRules: {
-      mode: 'default',
+      mode: 'acceptEdits',
       extraWorkspaceRoots: new Map<string, { path: string; source: string }>(),
       allowRuleBook: {},
       denyRuleBook: {},
@@ -219,7 +219,7 @@ export function createInitialBrowserAppState(): WorkingState {
     attachmentState: {
       sentSkillNames: [],
       discoveredSkillNames: [],
-      lastPermissionMode: 'default',
+      lastPermissionMode: 'acceptEdits',
       hasExitedPlanModeInSession: false,
     },
   }
