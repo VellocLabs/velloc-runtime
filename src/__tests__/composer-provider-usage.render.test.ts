@@ -324,6 +324,7 @@ describe('composer provider usage', () => {
       ['99% is not used up', { providerId: 'plan-only', planUsage: { windows: [{ kind: 'five_hour', usedPercent: 99 }] } }, false],
       // OpenRouter's free-request quota meters free models only.
       ['free quota out, paid model', { providerId: 'openrouter', planUsage: { windows: [
+        { kind: 'daily', usedPercent: 10 },
         { kind: 'daily', subject: 'free_requests', usedPercent: 100 },
       ] } }, false],
       ['free quota out, free model', { providerId: 'openrouter', modelFree: true, planUsage: { windows: [
