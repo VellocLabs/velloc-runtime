@@ -173,10 +173,9 @@ export type ToolPermissionVerdict =
       /** Security: only the person can allow this ask. A hook's allow does
        *  not count, and a session that cannot ask refuses the call. */
       userOnly?: boolean
-      /** A safety ask made only because the write fence cannot check the
-       *  line, with the read fence off: the write guard may stand in for it
-       *  (F-45 G20). */
-      writeFence?: true
+      /** A safety ask made only because a fence cannot check the line:
+       *  the write guard may stand in for it (F-45 G20). */
+      fenceAsk?: true
     }
 
 /** The session scratchpad at the address the system prompt advertises. */
@@ -607,9 +606,14 @@ export async function decideToolPermission(
 /** The path-check findings an ask may name and still be one the sandbox stands in for. */
 const SANDBOX_SETTLED_CAUSES: ReadonlySet<string> = new Set(['nested-line', 'runtime-paths', 'writes-after-cd'])
 
-/** The findings the write guard stands in for: the sandbox's, and a path
- *  outside the working directories, whose write the guard refuses. */
-const GUARD_SETTLED_CAUSES: ReadonlySet<string> = new Set([...SANDBOX_SETTLED_CAUSES, 'outside-paths'])
+/** The findings the write guard stands in for: the sandbox's, a path outside
+ *  the working directories, whose write the guard refuses, and a relative
+ *  read after a directory change, since reads are not limited. */
+const GUARD_SETTLED_CAUSES: ReadonlySet<string> = new Set([
+  ...SANDBOX_SETTLED_CAUSES,
+  'outside-paths',
+  'relative-read-after-cd',
+])
 
 /**
  * The verdict after the sandbox auto-run (F-44). In acceptEdits, with the
@@ -642,7 +646,7 @@ export function sandboxAutoRun(
  * ask in acceptEdits made only because the runtime cannot tell what the
  * command writes. For the write guard (`byGuard`) also the ask for a git run
  * after a directory change, a path outside the working directories and the
- * write fence's ask (F-45 G20). Undefined for any other verdict.
+ * fences' asks (F-45 G20). Undefined for any other verdict.
  */
 function autoRunShell(
   tool: ToolContract,
@@ -651,7 +655,7 @@ function autoRunShell(
   byGuard = false,
 ): ShellKind | undefined {
   if (verdict.decision !== 'ask' || verdict.userOnly || verdict.plugin !== undefined) return undefined
-  if (verdict.safety && !(byGuard && verdict.writeFence)) return undefined
+  if (verdict.safety && !(byGuard && verdict.fenceAsk)) return undefined
   const shell = shellOfTool(tool.name)
   if (!shell) return undefined
   const { stage } = verdict.resume
@@ -686,12 +690,12 @@ function autoRunAllow(
  * `guardAutoRun`, which runs guarded. So do, where every other cause is one
  * of those: the ask for a git run after a directory change (F-13), whose
  * hooks and configuration run guarded too; a path outside the working
- * directories, read freely or written only where the guard allows; and the
- * write fence's ask for a line it cannot check while the read fence is off.
+ * directories, read freely or written only where the guard allows; a
+ * relative read after a directory change under a Read deny rule; and the
+ * read or write fence's ask for a line it cannot check.
  * A deny, an ask rule's ask, an extension's ask, an ask only the person can
- * allow, any other safety ask (removing a root or the home directory, an
- * unread settings file) and a relative read after a directory change under a
- * Read deny rule stand. With the guard switched off, an unreadable user
+ * allow and any other safety ask (removing a root or the home directory, an
+ * unread settings file) stand. With the guard switched off, an unreadable user
  * settings file or a host without the guard, the ask stands. Every other
  * verdict is returned as it came.
  */

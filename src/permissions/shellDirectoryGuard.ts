@@ -306,7 +306,7 @@ async function fenceOnLine(
   reading: ShellLineReading,
   ctx: FilePermissionContext,
   memo: ResolutionMemo,
-): Promise<{ deny: string } | { ask: string[]; causes: PermissionAskCause[]; writesOnly: boolean } | null> {
+): Promise<{ deny: string } | { ask: string[]; causes: PermissionAskCause[] } | null> {
   const every = [...reading.reach, ...(reading.withoutChange ?? [])]
   for (const reach of every) {
     if (reach.path === null || reach.foreign) continue
@@ -339,7 +339,7 @@ async function fenceOnLine(
     parts.push('changes directory and then writes, so where the writes land cannot be checked')
     causes.push({ kind: 'writes-after-cd' })
   }
-  return parts.length > 0 ? { ask: parts, causes, writesOnly: !fenceIsOn('read', ctx) } : null
+  return parts.length > 0 ? { ask: parts, causes } : null
 }
 
 /**
@@ -493,10 +493,10 @@ export async function checkShellPaths(
   }
   if (fence && 'ask' in fence && !(verdict.decision === 'ask' && verdict.safety)) {
     const ask = askVerdict(toolName, input, fence.ask, {}, true, callContext, NO_RULE_OFFER)
-    // Only the write fence asked over an allow or the tool's own ask: the
-    // write guard may stand in for it (F-45 G20). An ask rule's ask is kept.
+    // A fence asked over an allow or the tool's own ask: the write guard may
+    // stand in for it (F-45 G20). An ask rule's ask is kept.
     const standIn = verdict.decision === 'allow' || verdict.resume.stage === 'self'
-    return fence.writesOnly && standIn && ask.decision === 'ask' ? { ...ask, writeFence: true } : ask
+    return standIn && ask.decision === 'ask' ? { ...ask, fenceAsk: true } : ask
   }
   if (verdict.decision === 'ask') {
     if (verdict.safety || verdict.resume.stage !== 'self') return verdict
