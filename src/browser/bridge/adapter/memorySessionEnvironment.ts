@@ -15,6 +15,7 @@ import {
   ENV_NAME_MAX,
   ENV_VARS_MAX,
   folderKey,
+  forgetEnvironmentUse,
   isProjectEnvName,
   listEnvironments,
   readEnvironment,
@@ -138,7 +139,13 @@ export async function handleSessionEnvironment(
   }
   const own = await ctx.readSessionEnvironment?.(sessionId)
   const saved = own?.environmentId ? await readEnvironment(ctx.fs, ctx.homeDir, own.environmentId) : undefined
-  const folders = await Promise.all([projectRoot, ...(own?.folders ?? [])].map(path => instructionFileOf(ctx, path)))
+  const inSaved = (path: string) => !saved || hasFolder([projectRoot, ...saved.target.additionalFolders], path)
+  const folders = await Promise.all(
+    [projectRoot, ...(own?.folders ?? [])].map(async path => ({
+      ...(await instructionFileOf(ctx, path)),
+      ...(inSaved(path) ? {} : { sessionOnly: true as const }),
+    })),
+  )
   const memory = await handleSessionMemory({ sessionId }, ctx)
   return {
     projectRoot,
@@ -150,13 +157,13 @@ export async function handleSessionEnvironment(
   }
 }
 
-/** Only the name and the saved environment's id: what the card and the composer show, without the folder reads. */
+/** What the card and the composer show, without the folder reads. */
 export async function handleSessionEnvironmentName(
   payload: MemoryBridgeActionMap['sessionEnvironmentName']['payload'],
   ctx: SessionEnvironmentContext,
 ): Promise<MemoryBridgeActionMap['sessionEnvironmentName']['result']> {
   const own = await ctx.readSessionEnvironment?.(sessionIdOf(payload, 'sessionEnvironmentName'))
-  return { name: own?.name || null, environmentId: own?.environmentId ?? null }
+  return { name: own?.name || null, environmentId: own?.environmentId ?? null, folders: own?.folders ?? [] }
 }
 
 /** Saves the session's environment and makes the same change in the session; no other session changes. */
@@ -167,6 +174,9 @@ export async function handleWriteSessionEnvironment(
   const action = 'writeSessionEnvironment'
   const sessionId = sessionIdOf(payload, action)
   const after = checkedFields(payload, action)
+  const sessionOnly = payload.sessionOnly ?? []
+  checkFolders(sessionOnly, action)
+  const lasting = { ...after, folders: after.folders.filter(path => !hasFolder(sessionOnly, path)) }
   const projectRoot = ctx.sessionProjectRoot?.(sessionId)
   if (!projectRoot || !ctx.homeDir || !ctx.writeSessionEnvironment) {
     throw new SessionFilesPayloadError(`memory.${action}: the session has no project folder`)
@@ -175,7 +185,13 @@ export async function handleWriteSessionEnvironment(
   let created = false
   const saved = await saveEnvironment(ctx.fs, ctx.homeDir, before?.environmentId, stored => {
     created = !stored
-    const next = before && stored ? mergeSessionEdit(before, after, fieldsOf(stored)) : after
+    const kept = stored && fieldsOf(stored)
+    // With `sessionOnly` told, a folder the saved environment lacks and the save does not mark is added to it.
+    const from =
+      before && kept && payload.sessionOnly
+        ? { ...before, folders: before.folders.filter(path => hasFolder(kept.folders, path)) }
+        : before
+    const next = from && kept ? mergeSessionEdit(from, lasting, kept) : lasting
     return { name: next.name, env: next.env, cwd: stored?.target.cwd ?? projectRoot, additionalFolders: next.folders }
   })
   try {
@@ -221,6 +237,8 @@ export async function handleEnvironments(
     id: saved.id,
     name: saved.name || basenameRuntimePath(saved.target.cwd),
     cwd: saved.target.cwd,
+    folders: saved.target.additionalFolders,
+    lastUsedAt: saved.lastUsedAt,
   }))
   return { environments }
 }
@@ -263,7 +281,8 @@ export async function handleDeleteEnvironment(
 
 /**
  * Copies a saved environment into a session that has no messages yet, or
- * drops the session's copy (`environmentId: null`). The session must already
+ * drops the session's copy (`environmentId: null`), leaving it the given
+ * folders if any. The session must already
  * be bound to the environment's folder.
  */
 export async function handleBindSessionEnvironment(
@@ -277,7 +296,14 @@ export async function handleBindSessionEnvironment(
     throw refuse('only an open session without messages can take an environment')
   }
   if (payload.environmentId === null) {
-    await ctx.writeSessionEnvironment(sessionId, null)
+    const folders = payload.folders ?? []
+    checkFolders(folders, action)
+    const projectRoot = ctx.sessionProjectRoot?.(sessionId)
+    if (folders.length > 0 && !projectRoot) throw refuse('the session has no project folder')
+    await ctx.writeSessionEnvironment(
+      sessionId,
+      projectRoot && folders.length > 0 ? { name: '', cwd: projectRoot, folders, env: {} } : null,
+    )
     await rememberPick(ctx, sessionId, null)
     return { ok: true }
   }
@@ -292,6 +318,15 @@ export async function handleBindSessionEnvironment(
   // The order of the list is a convenience: the session is bound whether or not it is recorded.
   await touchEnvironment(ctx.fs, homeOf(ctx, action), id).catch(() => {})
   await rememberPick(ctx, sessionId, id)
+  return { ok: true }
+}
+
+export async function handleForgetEnvironmentUse(
+  payload: MemoryBridgeActionMap['forgetEnvironmentUse']['payload'],
+  ctx: SessionEnvironmentContext,
+): Promise<MemoryBridgeActionMap['forgetEnvironmentUse']['result']> {
+  const action = 'forgetEnvironmentUse'
+  await forgetEnvironmentUse(ctx.fs, homeOf(ctx, action), idOf(payload?.id, action))
   return { ok: true }
 }
 

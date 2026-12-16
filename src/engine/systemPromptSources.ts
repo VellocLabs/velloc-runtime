@@ -24,6 +24,7 @@ import {
   isAssistantMessage,
 } from '../runtime/VercelModelConstants'
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
+import { promptFolders } from '../messages/folderNotices'
 import { formatLocalISODate } from '../utils/dateFormat'
 import { resolveModelId } from '../config/nexusModelConfig/modelEntryResolution'
 import { buildEnvironmentInfo } from '../utils/environmentInfo'
@@ -189,8 +190,10 @@ export async function sideQuestionFallbackInput(
   const appState = params.callContext.readAppState()
   const additionalWorkingDirectories =
     appState.permissionRules.extraWorkspaceRoots instanceof Map
-      ? Array.from(
-          appState.permissionRules.extraWorkspaceRoots.keys(),
+      ? promptFolders(
+          appState.attachmentState,
+          Array.from(appState.permissionRules.extraWorkspaceRoots.keys()),
+          params.messages,
         )
       : []
 

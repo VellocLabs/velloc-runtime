@@ -43,6 +43,7 @@ import {
   handleDeleteEnvironment,
   handleEnvironment,
   handleEnvironments,
+  handleForgetEnvironmentUse,
   handleSessionEnvironment,
   handleSessionEnvironmentName,
   handleWriteEnvironment,
@@ -547,6 +548,9 @@ export async function handleMemoryBridgeRequest(
         break
       case 'environments':
         result = await handleEnvironments(ctx)
+        break
+      case 'forgetEnvironmentUse':
+        result = await handleForgetEnvironmentUse(request.payload as MemoryBridgeActionMap['forgetEnvironmentUse']['payload'], ctx)
         break
       case 'environment':
         result = await handleEnvironment(request.payload as MemoryBridgeActionMap['environment']['payload'], ctx)

@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
 /**
  * The project-folder chip menu, gated by capability: "Show in Explorer" (`ui.revealProjectFolder`) and "Open
- * folder…" (`ui.pickProjectFolder`) are `full` and hidden from a scoped connection, which keeps Copy path and the
- * folders. Grants come from the real scope tables (`advertsForScope`).
+ * folder…" (`ui.pickProjectFolder`) are `full` and hidden from a scoped connection, which keeps the folders. Grants come from the real scope tables (`advertsForScope`).
  */
 import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -72,7 +71,7 @@ function openMenu(capabilities?: CapabilityQuery): HTMLElement {
 
 function itemLabels(menu: HTMLElement): string[] {
   return Array.from(
-    menu.querySelectorAll('[role="menuitem"], [role="menuitemradio"]'),
+    menu.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]'),
   ).map(el => el.textContent ?? '')
 }
 
@@ -80,24 +79,16 @@ describe('CurrentProjectFolderChip — host-machine items follow the grant', () 
   it.each([
     ['with no capability provider (the desktop tree)', undefined],
     ['for a full grant', queryFor(advertsForScope('full'))],
-  ])('lists Show in Explorer and Open folder %s', (_label, capabilities) => {
+  ])('lists Open folder first %s', (_label, capabilities) => {
     const menu = openMenu(capabilities)
-    expect(itemLabels(menu)).toEqual([
-      'Show in Explorer',
-      'Copy path',
-      'alpha',
-      'beta',
-      'Open folder…',
-    ])
+    expect(itemLabels(menu)).toEqual(['Open folder…', 'alpha', 'beta', 'Folders'])
   })
 
   it.each<ScopeMode>(['manager', 'control', 'observe'])(
-    'lists neither for a %s grant, and keeps Copy path and the folders',
+    'does not for a %s grant, and keeps the folders',
     mode => {
       const menu = openMenu(queryFor(advertsForScope(mode)))
-      expect(itemLabels(menu)).toEqual(['Copy path', 'alpha', 'beta'])
-      // No rule is left dangling where "Open folder…" used to follow one.
-      expect(menu.lastElementChild?.getAttribute('aria-hidden')).not.toBe('true')
+      expect(itemLabels(menu)).toEqual(['alpha', 'beta', 'Folders'])
     },
   )
 
@@ -107,15 +98,11 @@ describe('CurrentProjectFolderChip — host-machine items follow the grant', () 
     const search = screen.getByRole('searchbox', { name: 'Search folders' })
     expect(menu.contains(search), 'the field sits outside the menu role').toBe(false)
     fireEvent.change(search, { target: { value: 'gam' } })
-    expect(itemLabels(menu)).toEqual(['Show in Explorer', 'Copy path', 'gamma', 'Open folder…'])
+    expect(itemLabels(menu)).toEqual(['gamma'])
     fireEvent.change(search, { target: { value: '/work/' } })
-    expect(itemLabels(menu)).toEqual(['Show in Explorer', 'Copy path', 'alpha', 'gamma', 'beta', 'Open folder…'])
-  })
-
-  it('has no search field when the current folder is the only one', () => {
-    resetWorkspaceStoreForTests(new WorkspaceStore(() => undefined))
-    openMenu()
-    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(itemLabels(menu)).toEqual(['gamma', 'beta', 'alpha'])
+    fireEvent.change(search, { target: { value: 'nothing' } })
+    expect(menu.textContent).toBe('No matches')
   })
 
   it('shows a folder the index gains while its menu is open', () => {

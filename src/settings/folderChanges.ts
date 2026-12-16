@@ -1,5 +1,5 @@
 /** Comparing the folder lists of an environment (F-9). */
-import { folderKey } from './projectEnvironment'
+import { folderKey } from '../utils/folderKey'
 
 /** Whether `path` names one of `folders` (separators aside; case aside for drive paths). */
 export function hasFolder(folders: readonly string[], path: string): boolean {

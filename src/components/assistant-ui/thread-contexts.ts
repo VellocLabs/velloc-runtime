@@ -129,8 +129,9 @@ export type ProjectFolderControls = {
   branch?: string;
   /** The folder this session type works in by default; offered while the session is elsewhere (F-9). */
   ownWorkspaceRoot?: string;
-  /** Re-bind to an already-known folder; resolves once the session runs in it, false when it was refused. */
-  onSelectFolder: (path: string) => Promise<boolean> | void;
+  /** Re-bind to an already-known folder; resolves once the session runs in it, false when it was refused.
+   *  `notRecent`: the move does not make the folder a recent one. */
+  onSelectFolder: (path: string, options?: { notRecent?: boolean }) => Promise<boolean> | void;
   /** Open the native picker to choose a new folder; absent → "Open folder…" is hidden. */
   onOpenFolder?: () => void;
   /** Reveal a folder in the native OS file manager ("Show in Explorer"); absent → hidden. */

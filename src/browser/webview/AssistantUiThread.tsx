@@ -651,8 +651,8 @@ function InteractiveAssistantUiThread({
       ...(snapshot.ownWorkspaceRoot ? { ownWorkspaceRoot: snapshot.ownWorkspaceRoot } : {}),
       needsProjectFolder: snapshot.needsProjectFolder === true,
       locked: snapshot.messageCount > 0,
-      onSelectFolder: (path: string) =>
-        onSelectProjectFolder?.(activeSessionId, path),
+      onSelectFolder: (path, options) =>
+        onSelectProjectFolder?.(activeSessionId, path, options),
       onOpenFolder: onOpenProjectFolder ? () => onOpenProjectFolder(activeSessionId) : undefined,
       onRevealFolder: onRevealProjectFolder,
       onOpenExternalUrl,

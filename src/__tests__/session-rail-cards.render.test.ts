@@ -272,7 +272,7 @@ describe('the Environment card', () => {
     fireEvent.click(screen.getByTestId('session-environment-save'))
     await waitFor(() => expect(screen.queryByTestId('session-environment-dialog')).toBeNull())
     expect(writes).toEqual([
-      { sessionId: 's1', name: 'main env', env: { API_BASE: 'http://localhost:8080' }, folders: ['D:\\work\\tools'] },
+      { sessionId: 's1', name: 'main env', env: { API_BASE: 'http://localhost:8080' }, folders: ['D:\\work\\tools'], sessionOnly: [] },
     ])
   })
 
@@ -383,6 +383,25 @@ describe('the composer folder chip', () => {
         folders: ['D:\\work\\tools'],
       }),
     )
+  })
+
+  it('the chip counts a folder added to a started session once it is added', async () => {
+    const folders: string[] = []
+    const request = vi.fn(async (route: { action: string }, payload: { folders?: string[] }) => {
+      if (route.action === 'addSessionFolders') folders.push(...(payload.folders ?? []))
+      return { name: null, environmentId: null, folders: [...folders] }
+    })
+    const reads = () => request.mock.calls.filter(([route]) => route.action === 'sessionEnvironmentName').length
+    const bridge = { request, subscribeEvents: () => () => {} } as unknown as NexusSettingsBridge
+    let pick = (_path: string) => {}
+    const pickFolder = vi.fn(() => new Promise<string | null>(resolve => (pick = resolve)))
+    render(chipTree(STARTED, { pickFolder }, bridge))
+    fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder…' }))
+    // Read at the start, when the menu opened and when it closed: all before the pick.
+    await waitFor(() => expect(reads()).toBe(3))
+    pick('D:\\work\\tools')
+    await waitFor(() => expect(screen.getByRole('button', { name: /velloc/ }).textContent).toMatch(/ \+1$/))
   })
 
   it('a cancelled pick adds nothing; a failed add says so', async () => {

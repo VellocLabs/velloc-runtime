@@ -9,6 +9,7 @@
  * a cloned repository cannot set what the agent's shells run with.
  */
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
+import { folderKey } from '../utils/folderKey'
 import { joinPath } from '../memory/memoryPaths'
 import { RUNTIME_DIR_NAME } from '../branding/runtimeDir'
 import {
@@ -25,6 +26,8 @@ export {
   ENV_VARS_MAX,
   isProjectEnvName,
 } from './projectEnvironmentShape'
+
+export { folderKey }
 
 export const ENVIRONMENTS_FILE_NAME = 'environments.json'
 
@@ -54,12 +57,6 @@ type EnvironmentsFile = { raw: Record<string, unknown>; entries: unknown[] }
 
 export function environmentsFilePath(homeDir: string): string {
   return joinPath(homeDir, RUNTIME_DIR_NAME, ENVIRONMENTS_FILE_NAME)
-}
-
-/** Folder identity: separators and a trailing separator aside; case aside for drive paths. */
-export function folderKey(path: string): string {
-  const slashed = path.trim().replace(/\\/g, '/').replace(/(?<=.)\/+$/, '')
-  return /^[A-Za-z]:/.test(slashed) ? slashed.toLowerCase() : slashed
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -214,7 +211,8 @@ export function saveEnvironment(
       id: found?.entry.id ?? newId(),
       name: next.name.trim().slice(0, ENV_NAME_MAX),
       createdAt: found?.entry.createdAt || at,
-      lastUsedAt: at,
+      // An edit is not a use: only a new one, or a pick, is recent.
+      lastUsedAt: found ? found.entry.lastUsedAt : at,
       target: { kind: 'local', cwd, additionalFolders: cleanFolders(next.additionalFolders, cwd) },
       settings: found?.entry.settings ?? {},
       env: cleanEnv(next.env),
@@ -242,6 +240,11 @@ export function touchEnvironment(
     )
     return { entries, result: { ...found.entry, lastUsedAt } }
   })
+}
+
+/** Takes an environment off the recent list until its next use; it stays saved. */
+export function forgetEnvironmentUse(fs: RuntimeFs, homeDir: string, id: string): Promise<void> {
+  return touchEnvironment(fs, homeDir, id, () => 0).then(() => {})
 }
 
 /** Removes an environment; false when none has this id. Sessions bound to it keep their copy. */

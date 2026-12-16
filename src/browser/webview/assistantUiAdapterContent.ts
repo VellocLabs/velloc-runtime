@@ -479,6 +479,12 @@ export function attachmentToText(message: ContextRow): string {
     case 'date_change':
       return `Date changed to ${attachment.newDate}.`
 
+    case 'folder_change':
+      return [
+        ...attachment.added.map(path => `Folder added: ${path}`),
+        ...attachment.removed.map(path => `Folder removed: ${path}`),
+      ].join('\n')
+
     case 'git_state': {
       const count = attachment.changes.length + attachment.more
       return `Git snapshot at session start: ${attachment.branch ?? 'detached HEAD'}, ${count} changed path${count === 1 ? '' : 's'}.`

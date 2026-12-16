@@ -3,7 +3,7 @@
  * the runtime; the topic carries the whole state and each action answers it too.
  * Security: bringing a NEW host path in (add project) is `full`; recording a
  * recent or last folder is `control`, but below `full` the folder must be a project
- * the runtime already knows (`runtimeHub/knownProjects.ts`). Forgetting a project is
+ * the runtime already knows (`runtimeHub/knownProjects.ts`). Forgetting a project or a recent folder is
  * `manager`; the search history is `control`; reading is `observe` via the topic.
  */
 import type { ScopeMode } from './frames'
@@ -14,6 +14,7 @@ export const WORKSPACE_ACTION_SCOPES = {
   addProject: 'full',
   removeProject: 'manager',
   addRecentFolder: 'control',
+  removeRecentFolder: 'manager',
   setLastFolderForType: 'control',
   rememberSearchQuery: 'control',
   clearSearchHistory: 'control',

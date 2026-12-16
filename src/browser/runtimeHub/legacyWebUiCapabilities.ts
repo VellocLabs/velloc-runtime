@@ -56,6 +56,7 @@ export const LEGACY_WEBUI_CAPABILITIES = {
     addSessionFolders: 'full',
     bindSessionEnvironment: 'full',
     environments: 'full',
+    forgetEnvironmentUse: 'full',
     environment: 'full',
     writeEnvironment: 'full',
     deleteEnvironment: 'full',

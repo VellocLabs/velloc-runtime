@@ -4,7 +4,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { breakdownWindow, tokensOfChars, type WindowBreakdownInput } from '../mods/windowBreakdown'
-import { liveWindowRows, measureLiveRows } from '../engine/windowBreakdownInput'
+import { measureLiveRows } from '../engine/windowBreakdownInput'
+import { liveWindowRows } from '../messages/liveWindowRows'
 import type { Message } from '../runtime/RuntimeTypes'
 
 const base: WindowBreakdownInput = {

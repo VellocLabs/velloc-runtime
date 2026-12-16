@@ -17,6 +17,8 @@ import {
   gatherInstructionDocs,
   instructionPersistenceFallbackPrompt,
 } from '../memory/instructionFiles'
+import { promptFolders } from '../messages/folderNotices'
+import { readSessionEnvironment, startingFoldersOf } from '../sessions/sessionEnvironment'
 import { gatherSystemPromptSources } from './systemPromptSources'
 import { resolvePromptProfile } from '../prompting/promptProfile'
 import { composeSectionsOf, instructionKindOf, memoryTypeOf } from '../mods/promptEvents'
@@ -97,12 +99,14 @@ function loadMemory(ledger: SessionLedger): Promise<[string | null, InstructionF
 }
 
 /** The instruction files a render of this session loads. */
-export function instructionFilesOf(ledger: SessionLedger): Promise<InstructionFile[]> {
+export async function instructionFilesOf(ledger: SessionLedger): Promise<InstructionFile[]> {
   const { config } = ledger
+  const environment = await readSessionEnvironment(ledger.sessionId()).catch(() => undefined)
   return gatherInstructionDocs({
     cwd: config.cwd,
     fs: config.fsOperations,
     projectRoot: config.projectRoot,
+    extraRoots: environment ? startingFoldersOf(environment) : [],
     homeDir: config.homeDir,
     memorySettings: config.memorySettings,
     // An untrusted child reads its instructions from inside its boundary.
@@ -186,7 +190,7 @@ export async function assemblePrompt(
       mcpServerFailures: config.mcpServerFailures?.() ?? [],
       visibleToolNames: tools,
       mainLoopModel: model,
-      extraWorkspaceRoots: roots instanceof Map ? Array.from(roots.keys()) : [],
+      extraWorkspaceRoots: promptFolders(appState.attachmentState, roots instanceof Map ? Array.from(roots.keys()) : [], rows),
       gitRepository: appState.attachmentState?.gitRepository,
       mcpClients: config.mcpClients,
       customSystemPrompt: config.promptOverride,

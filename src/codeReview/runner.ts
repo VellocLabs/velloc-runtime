@@ -8,7 +8,7 @@ import type { ToolContractList } from '../toolkit/toolContract'
 import type { PermissionDecider } from '../toolkit/permissionVerdict'
 import { REVIEW_FORK_LABEL } from '../backgroundTasks/sideTaskSink'
 import { createSidechainAgentId, getContextSidechainStore } from '../utils/sidechainTranscripts'
-import { liveWindowRows } from '../engine/windowBreakdownInput'
+import { liveWindowRows } from '../messages/liveWindowRows'
 import type { ReviewPromptBlock } from './composer'
 import type { ReviewRunEnd, ReviewTaskRole } from './contracts'
 

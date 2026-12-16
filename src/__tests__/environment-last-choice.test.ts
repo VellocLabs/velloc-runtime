@@ -108,6 +108,7 @@ describe('a new session takes the picked environment', () => {
     let started = () => {}
     const init = new Promise<void>(resolve => (started = resolve))
     const written: Array<[string, SessionEnvironment | null]> = []
+    const noted: string[] = []
     const atOpen = new EnvironmentAtOpen({
       fs: () => fs,
       homeDir: () => HOME,
@@ -115,8 +116,9 @@ describe('a new session takes the picked environment', () => {
       projectRoot: () => options.root ?? `${ROOT}\\`,
       hasMessages: () => options.messages ?? false,
       write: async (id, copy) => void written.push([id, copy]),
+      noteFolder: async path => void noted.push(path),
     })
-    return { dev, atOpen, started, written }
+    return { fs, dev, atOpen, started, written, noted }
   }
 
   it('once the session runs in its folder, and readers wait for the copy', async () => {
@@ -130,6 +132,26 @@ describe('a new session takes the picked environment', () => {
     await atOpen.settled('s1')
     expect(written).toEqual([['s1', { environmentId: dev.id, name: 'dev', cwd: ROOT, folders: [], env: { A: 'dev' } }]])
     await expect(atOpen.settled('other')).resolves.toBeUndefined()
+  })
+
+  it('a launch that takes none makes its folder recent; one that takes the pick does not', async () => {
+    for (const [type, expected] of [['agent', [`${ROOT}\\`]], ['code', []]] as const) {
+      const { atOpen, started, noted } = await rig()
+      atOpen.start('s1', type)
+      started()
+      await atOpen.settled('s1')
+      expect(noted).toEqual(expected)
+    }
+  })
+
+  it('takes a pick that reached the file while the session was starting', async () => {
+    const { fs, dev, atOpen, started, written } = await rig()
+    atOpen.start('s1', 'agent')
+    await flush()
+    await rememberPickedForType(fs, HOME, 'agent', dev.id)
+    started()
+    await atOpen.settled('s1')
+    expect(written.map(([, copy]) => copy?.environmentId)).toEqual([dev.id])
   })
 
   it('waits for the session to be built before it looks at its folder', async () => {

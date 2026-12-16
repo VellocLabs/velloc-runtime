@@ -236,12 +236,14 @@ describe('workspace — the runtime store', () => {
       'forbidden_scope',
     )
     expect(await codeOf(control.request('workspace.removeProject', { path: '/x' }))).toBe('forbidden_scope')
+    expect(await codeOf(control.request('workspace.removeRecentFolder', { path: '/x' }))).toBe('forbidden_scope')
     expect(await codeOf(control.request('workspace.rememberSearchQuery', { query: 'q' }))).toBe('ok')
 
     // A manager cannot produce a picker path, but may forget one it already knows.
     const manager = await connect(server, 'manager')
     expect(await codeOf(manager.request('workspace.addProject', { path: '/x' }))).toBe('forbidden_scope')
     expect(await codeOf(manager.request('workspace.removeProject', { path: '/x' }))).toBe('ok')
+    expect(await codeOf(manager.request('workspace.removeRecentFolder', { path: '/x' }))).toBe('ok')
 
     const observe = await connect(server, 'observe')
     expect(await codeOf(observe.request('workspace.clearSearchHistory', {}))).toBe('forbidden_scope')
@@ -312,7 +314,7 @@ describe('workspace — the runtime store', () => {
     expect(seen.slice(1).map(e => e.payload)).toEqual([
       mine,
       mine,
-      { ...mine, recentFolders: [{ path: 'C:\\Work\\Api', name: 'Api', lastUsedAt: 1002 }, ...mine.recentFolders] },
+      { ...mine, recentFolders: [{ path: 'C:\\Work\\Api', name: 'Api', lastUsedAt: 1002 }] },
     ])
     // The desktop, and any connection with every session, reads it whole.
     expect((await nextState(full, () => true)).searchHistory).toEqual(['another private search', 'what the user searched for'])

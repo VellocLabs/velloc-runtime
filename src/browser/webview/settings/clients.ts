@@ -252,7 +252,7 @@ export function memorySessionEnvironmentName(
 
 export function memoryWriteSessionEnvironment(
   bridge: NexusSettingsBridge,
-  payload: { sessionId: string; name: string; env: Record<string, string>; folders: string[] },
+  payload: { sessionId: string; name: string; env: Record<string, string>; folders: string[]; sessionOnly?: string[] },
 ): Promise<BrowserBridgeResult<'memory', 'writeSessionEnvironment'>> {
   return bridge.request(createBridgeRoute('memory', 'writeSessionEnvironment'), payload)
 }
@@ -266,7 +266,7 @@ export function memoryAddSessionFolders(
 
 export function memoryBindSessionEnvironment(
   bridge: NexusSettingsBridge,
-  payload: { sessionId: string; environmentId: string | null },
+  payload: { sessionId: string; environmentId: string | null; folders?: string[] },
 ): Promise<BrowserBridgeResult<'memory', 'bindSessionEnvironment'>> {
   return bridge.request(createBridgeRoute('memory', 'bindSessionEnvironment'), payload)
 }
@@ -275,6 +275,13 @@ export function memoryEnvironments(
   bridge: NexusSettingsBridge,
 ): Promise<BrowserBridgeResult<'memory', 'environments'>> {
   return bridge.request(createBridgeRoute('memory', 'environments'), {})
+}
+
+export function memoryForgetEnvironmentUse(
+  bridge: NexusSettingsBridge,
+  payload: { id: string },
+): Promise<BrowserBridgeResult<'memory', 'forgetEnvironmentUse'>> {
+  return bridge.request(createBridgeRoute('memory', 'forgetEnvironmentUse'), payload)
 }
 
 export function memoryEnvironment(

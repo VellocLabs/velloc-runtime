@@ -636,6 +636,29 @@ describe('gatherInstructionDocs', () => {
   // projectRoot anchor
   // ==========================================================================
 
+  it("loads the other starting folders' files after the project's, and none under a read boundary", async () => {
+    installProcessFs(
+      makeFs({
+        '/home/u/work/app/AGENTS.md': 'app rules',
+        '/home/u/work/lib/AGENTS.md': 'lib rules',
+        '/home/u/work/AGENTS.md': 'shared rules',
+      }),
+    )
+    const load = (readRoot?: string) =>
+      gatherInstructionDocs({
+        cwd: '/home/u/work/app',
+        projectRoot: '/home/u/work/app',
+        extraRoots: ['/home/u/work/lib'],
+        homeDir: '/home/u',
+        runtimeConfig: makeRuntimeConfig(),
+        ...(readRoot ? { readRoot } : {}),
+      })
+    const paths = (await load()).map(file => file.path)
+    expect(paths.filter(path => path === '/home/u/work/AGENTS.md')).toHaveLength(1)
+    expect(paths.indexOf('/home/u/work/lib/AGENTS.md')).toBeGreaterThan(paths.indexOf('/home/u/work/app/AGENTS.md'))
+    expect((await load('/home/u/work/app')).map(file => file.path)).toEqual(['/home/u/work/app/AGENTS.md'])
+  })
+
   // ── Read boundary (untrusted child): the hierarchy is assembled from INSIDE
   // the root only. These reads are made by the runtime, not a tool, so the
   // tool-level boundary never sees them — this is where they are scoped.

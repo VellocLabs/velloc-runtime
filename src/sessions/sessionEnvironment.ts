@@ -20,7 +20,14 @@ export type SessionEnvironment = {
   /** The project folder it belongs to; a session bound to another folder ignores the copy. */
   cwd: string
   folders: string[]
+  /** The extra folders at the session's first message, once `folders` changed after it. */
+  startFolders?: string[]
   env: Record<string, string>
+}
+
+/** The extra folders whose instruction files and memory the session loads: those it started with. */
+export function startingFoldersOf(environment: SessionEnvironment): string[] {
+  return environment.startFolders ?? environment.folders
 }
 
 /** The copy a session bound to `saved` starts with. */
@@ -41,13 +48,14 @@ export function sessionEnvironmentFrom(
 ): SessionEnvironment | undefined {
   const raw = metadata?.environment
   if (typeof raw !== 'object' || raw === null || !projectRoot) return undefined
-  const { environmentId, name, cwd, folders, env } = raw as Record<string, unknown>
+  const { environmentId, name, cwd, folders, startFolders, env } = raw as Record<string, unknown>
   if (typeof cwd !== 'string' || folderKey(cwd) !== folderKey(projectRoot)) return undefined
   return {
     ...(typeof environmentId === 'string' && environmentId ? { environmentId } : {}),
     name: typeof name === 'string' ? name.slice(0, ENV_NAME_MAX) : '',
     cwd,
     folders: cleanFolders(folders, cwd),
+    ...(Array.isArray(startFolders) ? { startFolders: cleanFolders(startFolders, cwd) } : {}),
     env: cleanEnv(env),
   }
 }

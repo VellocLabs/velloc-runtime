@@ -58,6 +58,9 @@ export type GetMemoryFilesParams = {
    * omitted, the walk falls back to `cwd` for back-compat.
    */
   projectRoot?: string
+  /** Other folders the session started with (F-9): their project, local and
+   *  memory tiers follow the project's. Never read under a `readRoot`. */
+  extraRoots?: readonly string[]
   /**
    * Host-resolved user home dir (`resolveHomeDirViaBridge`). Preferred over
    * the worker env `HOME`/`USERPROFILE` (empty in production). Anchors the
@@ -1094,7 +1097,21 @@ export async function gatherInstructionDocs(
         memorySettings: params.memorySettings,
       })
 
-  return [...user, ...project, ...local, ...autoMem]
+  const extra: InstructionDoc[] = []
+  const extraMem: InstructionDoc[] = []
+  for (const root of readRoot ? [] : params.extraRoots ?? []) {
+    const tiers = await loadProjectAndLocalTiers(fs, root, homeDir, visitedDocs, undefined)
+    extra.push(...tiers.project, ...tiers.local)
+    extraMem.push(
+      ...(await loadAutoMemTier(fs, root, params.runtimeConfig, visitedDocs, {
+        projectRoot: root,
+        homeDir,
+        memorySettings: params.memorySettings,
+      })),
+    )
+  }
+
+  return [...user, ...project, ...local, ...extra, ...autoMem, ...extraMem]
 }
 
 /**

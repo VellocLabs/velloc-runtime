@@ -11,6 +11,7 @@ import {
   withProjectAdded,
   withProjectRemoved,
   withRecentFolder,
+  withRecentFolderRemoved,
   withSearchHistoryCleared,
   withSearchQuery,
   workspaceStatesEqual,
@@ -125,6 +126,10 @@ export class WorkspaceStore {
 
   addRecentFolder(path: string): WorkspaceState {
     return this.change(state => withRecentFolder(state, path, this.now()), 'addRecentFolder', { path })
+  }
+
+  removeRecentFolder(path: string): WorkspaceState {
+    return this.change(state => withRecentFolderRemoved(state, path), 'removeRecentFolder', { path })
   }
 
   setLastFolderForType(templateType: string, path: string): WorkspaceState {

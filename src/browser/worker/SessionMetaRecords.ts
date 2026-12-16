@@ -3,7 +3,7 @@ import { type BrowserSessionMetadata, applyDiskOnlyMetadataPatch } from '../../s
 import { lineageInputFromRelationFields, type SessionLineageInput } from '../../sessions/sessionLineage'
 import { sanitizeChildReportText } from '../../sessions/childReports'
 import type { ChapterMark } from '../../sessions/chapterMarks'
-import { sessionEnvironmentFrom, type SessionEnvironment } from '../../sessions/sessionEnvironment'
+import { sessionEnvironmentFrom, startingFoldersOf, type SessionEnvironment } from '../../sessions/sessionEnvironment'
 import { folderChanges } from '../../settings/folderChanges'
 import type { RuleEdit } from '../../permissions/ruleUpdates'
 import type { SessionWorkerInboundMessage } from './sharedWorkerProtocol'
@@ -114,13 +114,26 @@ export class SessionMetaRecords {
 
   /** Replaces a live session's environment copy (null drops it) and gives its
    *  running engine the folders that changed, which that engine shares with its
-   *  sub-agents and teammates. Throws when the session is not live (F-9). */
-  async writeEnvironment(sessionId: string, boundRoot: string, next: SessionEnvironment | null): Promise<void> {
+   *  sub-agents and teammates. `started`: the session holds messages, so the
+   *  folders it began with are kept beside the new ones. Throws when the session is not live (F-9). */
+  async writeEnvironment(
+    sessionId: string,
+    boundRoot: string,
+    next: SessionEnvironment | null,
+    started = false,
+  ): Promise<void> {
     const entry = this.deps.sessions.get(sessionId)
     const store = entry?.conversationStore
     if (!entry || !store) throw new Error(`session ${sessionId} is not open`)
-    const before = sessionEnvironmentFrom(await store.getSessionMetadata(), boundRoot)?.folders ?? []
-    await store.updateSessionMetadata({ environment: next })
+    const held = sessionEnvironmentFrom(await store.getSessionMetadata(), boundRoot)
+    const before = held?.folders ?? []
+    const { startFolders: _stale, ...rest } = next ?? {}
+    const environment = !next
+      ? null
+      : started
+        ? { ...next, startFolders: held ? startingFoldersOf(held) : [] }
+        : (rest as SessionEnvironment)
+    await store.updateSessionMetadata({ environment })
     const { added, removed } = folderChanges(before, next?.folders ?? [])
     const send = (update: RuleEdit) =>
       entry.worker.receiveFrame({

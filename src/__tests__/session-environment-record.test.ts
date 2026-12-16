@@ -5,6 +5,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { SessionMetaRecords } from '../browser/worker/SessionMetaRecords'
 import { SharedWorkerSessionManager } from '../browser/worker/SharedWorkerSessionManager'
+import { startingFoldersOf } from '../sessions/sessionEnvironment'
 import type { BrowserSessionMetadata } from '../sessions/sessionRecords'
 
 const ROOT = '/work/app'
@@ -42,12 +43,21 @@ describe("a live session's environment copy", () => {
     ])
   })
 
+  it('once the session has messages, keeps the folders it started with beside the new ones', async () => {
+    const { records, stored } = rig()
+    await records.writeEnvironment('s1', ROOT, next, true)
+    expect(stored()).toEqual({ ...next, startFolders: ['/lib', '/old'] })
+    await records.writeEnvironment('s1', ROOT, { ...next, folders: [] }, true)
+    expect(startingFoldersOf((await records.readEnvironment('s1', ROOT))!)).toEqual(['/lib', '/old'])
+  })
+
   it("a teammate reads and changes its owner's", async () => {
     const { records, sessions, stored } = rig()
     const manager = {
       sessions,
       permissionRelay: { outermost: (id: string) => (id === 'mate' ? 's1' : id) },
       environmentAtOpen: { settled: async () => {} },
+      sessionHasMessages: () => false,
       writeEnvironmentNow: Reflect.get(SharedWorkerSessionManager.prototype, 'writeEnvironmentNow'),
       getSessionProjectRoot: (id: string) => (id === 's1' ? ROOT : '/elsewhere'),
       metaRecords: records,
@@ -68,6 +78,7 @@ describe("a live session's environment copy", () => {
       sessions,
       permissionRelay: { outermost: (id: string) => id },
       environmentAtOpen: { settled: async () => {} },
+      sessionHasMessages: () => false,
       writeEnvironmentNow: Reflect.get(SharedWorkerSessionManager.prototype, 'writeEnvironmentNow'),
       getSessionProjectRoot: () => ROOT,
       metaRecords: records,

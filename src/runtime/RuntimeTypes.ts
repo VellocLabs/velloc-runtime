@@ -168,6 +168,13 @@ export type DateChangeAttachment = {
   newDate: string
 }
 
+/** Folders the session gained or lost since the model was last told (F-9). */
+export type FolderChangeAttachment = {
+  type: 'folder_change'
+  added: string[]
+  removed: string[]
+}
+
 /** The working folder's git state when the session began: one row on the
  *  first turn, never updated (F-19). */
 export type GitStateAttachment = {
@@ -294,6 +301,7 @@ export type AttachmentPayload =
   | PlanModeExitAttachment
   | MaxTurnsReachedAttachment
   | DateChangeAttachment
+  | FolderChangeAttachment
   | GitStateAttachment
   | FolderTreeAttachment
   | InvokedSkillsAttachment
@@ -793,6 +801,8 @@ export type WorkingState = {
      * in the cached system prompt covers that case.
      */
     lastReportedDate?: string
+    /** The extra folders the system prompt lists, fixed at the first turn (F-9). */
+    promptFolders?: string[]
     /**
      * Whether the working folder was a git repository when the session's
      * first turn read it; the environment block's `Git repository` line.

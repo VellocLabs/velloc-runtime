@@ -240,7 +240,7 @@ export class ChildSessionCoordinator {
           createdAt: now,
           ...(parent.templateType ? { templateType: parent.templateType } : {}),
           ...(projectRoot ? { projectRoot } : {}),
-          ...(environment ? { environment } : {}),
+          ...(environment ? { environment: { ...environment, startFolders: undefined } } : {}),
         },
       }
       try {

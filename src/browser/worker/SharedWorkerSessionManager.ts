@@ -70,6 +70,8 @@ import {
   setChapterBook,
 } from '../../sessions/chapterBook'
 import { setSessionEnvironmentReader, type SessionEnvironment } from '../../sessions/sessionEnvironment'
+import { withRecentFolder } from '../../utils/workspaceState'
+import { isSandboxProjectRoot } from '../webview/projectTree'
 import { EnvironmentAtOpen } from './environmentAtOpen'
 import type { ChapterMark } from '../../sessions/chapterMarks'
 import { matchKnownProjectRoot } from '../runtimeHub/knownProjects'
@@ -890,6 +892,9 @@ export class SharedWorkerSessionManager {
     projectRoot: sessionId => this.getSessionProjectRoot(sessionId),
     hasMessages: sessionId => this.sessionHasMessages(sessionId),
     write: (sessionId, copy) => this.writeEnvironmentNow(sessionId, copy),
+    noteFolder: async path => {
+      if (!isSandboxProjectRoot(path)) await this.runtimeHub.workspace.update(state => withRecentFolder(state, path, Date.now()))
+    },
   })
 
   /** Session-list mutations and the shared session disposal (`SessionListMutations`). */
@@ -1942,7 +1947,8 @@ export class SharedWorkerSessionManager {
     if (owner) await this.sessions.get(owner)?.worker.waitForInit?.()
     const projectRoot = owner && this.getSessionProjectRoot(owner)
     if (!projectRoot) throw new Error(`session ${owner} has no project folder`)
-    await this.metaRecords.writeEnvironment(owner, projectRoot, next && { ...next, cwd: projectRoot })
+    const started = this.sessionHasMessages(owner) === true
+    await this.metaRecords.writeEnvironment(owner, projectRoot, next && { ...next, cwd: projectRoot }, started)
   }
 
   /** Whether an open session holds messages; undefined for a session that is not open. */

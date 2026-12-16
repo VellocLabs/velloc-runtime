@@ -13,6 +13,7 @@ import {
   withProjectAdded,
   withProjectRemoved,
   withRecentFolder,
+  withRecentFolderRemoved,
   withSearchHistoryCleared,
   withSearchQuery,
   workspaceStatesEqual,
@@ -166,6 +167,7 @@ const GUARDS: Record<WorkspaceAction, (payload: unknown) => boolean> = {
   addProject: payload => isDict(payload) && isString(payload.path),
   removeProject: payload => isDict(payload) && isString(payload.path),
   addRecentFolder: payload => isDict(payload) && isString(payload.path),
+  removeRecentFolder: payload => isDict(payload) && isString(payload.path),
   setLastFolderForType: payload =>
     isDict(payload) && isString(payload.templateType) && isString(payload.path),
   rememberSearchQuery: payload => isDict(payload) && isString(payload.query),
@@ -254,6 +256,8 @@ export function registerWorkspaceCapability(
           const path = await recordablePath(request, (payload as WorkspacePathPayload).path)
           return store.update(state => withRecentFolder(state, path, now()))
         }
+        case 'removeRecentFolder':
+          return store.update(state => withRecentFolderRemoved(state, (payload as WorkspacePathPayload).path))
         case 'setLastFolderForType': {
           const { templateType } = payload as WorkspaceLastFolderPayload
           const path = await recordablePath(request, (payload as WorkspaceLastFolderPayload).path)

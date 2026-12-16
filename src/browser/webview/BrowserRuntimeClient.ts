@@ -45,6 +45,7 @@ import { RuntimeClientFileRequests } from './RuntimeClientFileRequests'
 import { RuntimeClientTurnDiffHistory } from './RuntimeClientTurnDiffHistory'
 import type { RuntimeClientDetailRequests } from './RuntimeClientDetailRequests'
 import { routeWorkerDebugLog } from './workerDebugLog'
+import { placeSettled } from './pendingSessionPlace'
 
 export {
   createSharedWorkerTransport,
@@ -317,6 +318,10 @@ export class BrowserRuntimeClient {
     restoreDraft?: InjectRestoreDraft,
     textless = false,
   ): Promise<void> {
+    // A folder choice still being applied comes first, so the session starts with it.
+    const sessionId = this.state.snapshot?.sessionId ?? this.initPayload.sessionId
+    const place = sessionId ? placeSettled(sessionId) : null
+    if (place) await place
     const promptUuid = randomUuid()
     const display = displayPrompt ?? (typeof prompt === 'string' ? prompt : '')
     await this.submitInput(prompt, {

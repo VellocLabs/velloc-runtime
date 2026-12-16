@@ -131,9 +131,16 @@ export type ImportableGlobalMemoryRow = {
 }
 
 /** A folder of an environment and the instruction file a session reads there. */
-export type EnvironmentFolder = { path: string; instructionFile: string; instructionExists: boolean }
+export type EnvironmentFolder = {
+  path: string
+  instructionFile: string
+  instructionExists: boolean
+  /** The session has it and its saved environment does not. */
+  sessionOnly?: true
+}
 
-export type SavedEnvironmentRow = { id: string; name: string; cwd: string }
+/** `folders` are the added ones; `lastUsedAt` is 0 for one taken off the recent list. */
+export type SavedEnvironmentRow = { id: string; name: string; cwd: string; folders: string[]; lastUsedAt: number }
 
 export type MemoryBridgeActionMap = {
   snapshot: {
@@ -313,16 +320,17 @@ export type MemoryBridgeActionMap = {
       env: Record<string, string>
     }
   }
-  /** Only the name and the saved environment's id of the session's environment. */
+  /** What the composer shows of the session's environment: its name, the saved environment's id and the added folders. */
   sessionEnvironmentName: {
     payload: { sessionId: string }
-    result: { name: string | null; environmentId: string | null }
+    result: { name: string | null; environmentId: string | null; folders: string[] }
   }
   /** Save the session's environment (a new one when it has none) and change the
    *  session's copy the same way; no other session changes. Names must be
-   *  shell variable names other than PATH / PATHEXT; folders must be absolute. */
+   *  shell variable names other than PATH / PATHEXT; folders must be absolute.
+   *  `sessionOnly`: those of `folders` the saved environment does not take. */
   writeSessionEnvironment: {
-    payload: { sessionId: string; name: string; env: Record<string, string>; folders: string[] }
+    payload: { sessionId: string; name: string; env: Record<string, string>; folders: string[]; sessionOnly?: string[] }
     result: { ok: true }
   }
   /** Add folders to the session's copy alone. */
@@ -331,15 +339,21 @@ export type MemoryBridgeActionMap = {
     result: { ok: true }
   }
   /** Copy a saved environment into an open session without messages that is
-   *  already in its folder; null drops the session's copy. */
+   *  already in its folder; null drops the session's copy, and `folders`
+   *  (with null only) are then the folders added to the session's own. */
   bindSessionEnvironment: {
-    payload: { sessionId: string; environmentId: string | null }
+    payload: { sessionId: string; environmentId: string | null; folders?: string[] }
     result: { ok: true }
   }
   /** The saved environments, most recently used first; a blank name reads as the folder's. */
   environments: {
     payload: Record<string, never>
     result: { environments: SavedEnvironmentRow[] }
+  }
+  /** Take a saved environment off the recent list until its next use. */
+  forgetEnvironmentUse: {
+    payload: { id: string }
+    result: { ok: true }
   }
   /** One saved environment; `folders[0]` is the folder its sessions run in. */
   environment: {

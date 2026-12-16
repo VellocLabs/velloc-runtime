@@ -28,6 +28,7 @@ import type {
 import { READ_TOOL_ID } from '../prompting/fileToolNames'
 import { SHELL_TOOL_ID } from '../prompting/processToolNames'
 import { SKILL_TOOL_NAME } from '../prompting/skillToolName'
+import { renderFolderChangeReminder } from './folderNotices'
 import { createGeneratedUserMessage } from './messageFactories'
 import { PART_DOCUMENT, PART_IMAGE, PART_TEXT } from '../runtime/VercelModelConstants'
 
@@ -527,6 +528,8 @@ ${message.attachment.text}
           `<system-reminder>\nThe date has changed. Today's date is now ${message.attachment.newDate}. DO NOT mention this to the user explicitly because they are already aware.\n</system-reminder>`,
         ),
       ]
+    case 'folder_change':
+      return [createGeneratedUserMessage(renderFolderChangeReminder(message.attachment))]
     case 'git_state':
       return [createGeneratedUserMessage(renderGitStateReminder(message.attachment))]
     case 'folder_tree':

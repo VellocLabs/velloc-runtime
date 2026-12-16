@@ -114,19 +114,19 @@ describe('folder chip without host folder actions', () => {
     render(createElement(ProjectFolderProvider, { value: controls }, createElement(CurrentProjectFolderChip)))
     fireEvent.click(screen.getByRole('button', { name: /alpha/ }))
     return Array.from(
-      screen.getByRole('menu').querySelectorAll('[role="menuitem"], [role="menuitemradio"]'),
+      screen.getByRole('menu').querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]'),
     ).map(el => el.textContent ?? '')
   }
 
-  it('drops Show in Explorer and Open folder… when the host offers neither', () => {
+  it('drops Open folder… when the host offers no picker', () => {
     expect(openMenu({ onOpenFolder: undefined, onRevealFolder: undefined })).toEqual([
-      'Copy path',
       'alpha',
       'beta',
+      'Folders',
     ])
   })
 
-  it('keeps both when the host offers them', () => {
-    expect(openMenu({})).toEqual(['Show in Explorer', 'Copy path', 'alpha', 'beta', 'Open folder…'])
+  it('keeps it when the host offers one', () => {
+    expect(openMenu({})).toEqual(['Open folder…', 'alpha', 'beta', 'Folders'])
   })
 })

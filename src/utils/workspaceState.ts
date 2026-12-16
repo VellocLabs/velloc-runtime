@@ -5,6 +5,7 @@
  * sanitises whatever shape comes in rather than rejecting it.
  */
 import type { AddedProject, RecentFolder, WorkspaceState } from '../browser/runtimeProtocol/workspace'
+import { folderKey } from './folderKey'
 import { basenameRuntimePath, normalizeRuntimePath } from './runtimePaths'
 
 export type { AddedProject, RecentFolder, WorkspaceState }
@@ -64,7 +65,8 @@ export function sanitizeRecentFolders(value: unknown): RecentFolder[] {
   const out: RecentFolder[] = []
   for (const entry of value) {
     if (!isDict(entry) || typeof entry.path !== 'string' || entry.path.length === 0) continue
-    if (out.some(existing => existing.path === entry.path)) continue
+    const key = folderKey(entry.path)
+    if (out.some(existing => folderKey(existing.path) === key)) continue
     out.push({
       path: entry.path,
       // Re-derived when absent so an older / hand-edited entry still renders.
@@ -121,15 +123,21 @@ export function withProjectRemoved(state: WorkspaceState, path: string): Workspa
   return { ...state, projects: state.projects.filter(entry => entry.path !== key) }
 }
 
-/** Promote a folder in the MRU (deduped by exact trimmed path). A blank path changes nothing. */
+/** Promote a folder in the MRU (deduped by `folderKey`). A blank path changes nothing. */
 export function withRecentFolder(state: WorkspaceState, path: string, now: number): WorkspaceState {
   const trimmed = path.trim()
   if (!trimmed) return state
   const recentFolders = [
     { path: trimmed, name: basenameRuntimePath(trimmed), lastUsedAt: now },
-    ...state.recentFolders.filter(entry => entry.path !== trimmed),
+    ...state.recentFolders.filter(entry => folderKey(entry.path) !== folderKey(trimmed)),
   ]
   return { ...state, recentFolders: recentFolders.slice(0, MAX_RECENT_FOLDERS) }
+}
+
+/** Take a folder off the MRU; the folder itself and its project are untouched. */
+export function withRecentFolderRemoved(state: WorkspaceState, path: string): WorkspaceState {
+  const key = folderKey(path)
+  return { ...state, recentFolders: state.recentFolders.filter(entry => folderKey(entry.path) !== key) }
 }
 
 /** Remember `path` as the last folder of `templateType`; other types are untouched. */

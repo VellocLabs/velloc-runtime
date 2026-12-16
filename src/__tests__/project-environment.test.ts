@@ -34,6 +34,7 @@ import {
   handleDeleteEnvironment,
   handleEnvironment,
   handleEnvironments,
+  handleForgetEnvironmentUse,
   handleSessionEnvironment,
   handleSessionEnvironmentName,
   handleWriteEnvironment,
@@ -123,7 +124,7 @@ describe('the environments file', () => {
     const file = stored(files)
     expect(file.owner).toBe('kept')
     expect(file.environments.slice(0, 2)).toEqual([remote, 'junk'])
-    expect(file.environments[2]).toMatchObject({ id: 'e1', name: 'dev', createdAt: 1, lastUsedAt: 9, settings: { effort: 'high' }, note: 'kept' })
+    expect(file.environments[2]).toMatchObject({ id: 'e1', name: 'dev', createdAt: 1, lastUsedAt: 0, settings: { effort: 'high' }, note: 'kept' })
   })
 
   it('an entry stored without an id answers to the same id on every read', async () => {
@@ -235,13 +236,13 @@ describe('the environment bridge actions', () => {
       memoryCount: 0,
       env: {},
     })
-    expect(await handleSessionEnvironmentName({ sessionId: 's1' }, ctx)).toEqual({ name: null, environmentId: null })
+    expect(await handleSessionEnvironmentName({ sessionId: 's1' }, ctx)).toEqual({ name: null, environmentId: null, folders: [] })
   })
 
   it('binding copies the environment once: a later edit reaches only sessions bound after it', async () => {
     const { ctx, copies } = rig()
     const { id } = await handleWriteEnvironment(FIELDS, ctx)
-    expect(await handleEnvironments(ctx)).toEqual({ environments: [{ id, name: 'dev', cwd: ROOT }] })
+    expect(await handleEnvironments(ctx)).toMatchObject({ environments: [{ id, name: 'dev', cwd: ROOT }] })
     await handleBindSessionEnvironment({ sessionId: 's1', environmentId: id }, ctx)
     const first = { environmentId: id, name: 'dev', cwd: ROOT, folders: ['/work/lib'], env: { A: '1' } }
     expect(copies.get('s1')).toEqual(first)
@@ -306,6 +307,43 @@ describe('the environment bridge actions', () => {
     const failing = { ...ctx, writeSessionEnvironment: async () => Promise.reject(new Error('disk full')) }
     await expect(handleWriteSessionEnvironment({ sessionId: 's1', ...FIELDS, folders: [] }, failing)).rejects.toThrow('disk full')
     expect(await handleEnvironments(ctx)).toEqual({ environments: [] })
+  })
+
+  it('several folders without an environment are the session\'s own, in its project folder', async () => {
+    const { ctx, copies, files } = rig()
+    await handleBindSessionEnvironment({ sessionId: 's1', environmentId: null, folders: ['/work/x', ROOT] }, ctx)
+    expect(copies.get('s1')).toMatchObject({ name: '', cwd: ROOT, env: {} })
+    expect(copies.get('s1')?.environmentId).toBeUndefined()
+    expect(files.has(FILE)).toBe(false)
+    await expect(
+      handleBindSessionEnvironment({ sessionId: 's1', environmentId: null, folders: ['lib'] }, ctx),
+    ).rejects.toThrow(/absolute path/)
+  })
+
+  it('a folder of the session alone is marked, and joins the saved environment only when asked', async () => {
+    const { ctx, copies } = rig()
+    const { id } = await handleWriteEnvironment(FIELDS, ctx)
+    await handleBindSessionEnvironment({ sessionId: 's1', environmentId: id }, ctx)
+    await handleAddSessionFolders({ sessionId: 's1', folders: ['/work/x'] }, ctx)
+    const shown = await handleSessionEnvironment({ sessionId: 's1' }, ctx)
+    expect(shown.folders.filter(folder => folder.sessionOnly).map(folder => folder.path)).toEqual(['/work/x'])
+    const save = { sessionId: 's1', name: 'dev', env: { A: '1' }, folders: ['/work/lib', '/work/x'] }
+    const savedFolders = async () => (await handleEnvironment({ id }, ctx)).folders.map(folder => folder.path)
+    await handleWriteSessionEnvironment({ ...save, sessionOnly: ['/work/x'] }, ctx)
+    expect(await savedFolders()).toEqual([ROOT, '/work/lib'])
+    expect(copies.get('s1')?.folders).toEqual(['/work/lib', '/work/x'])
+    await handleWriteSessionEnvironment({ ...save, sessionOnly: [] }, ctx)
+    expect(await savedFolders()).toEqual([ROOT, '/work/lib', '/work/x'])
+  })
+
+  it('one taken off the recent list stays saved, and an edit does not bring it back', async () => {
+    const { ctx } = rig()
+    const { id } = await handleWriteEnvironment(FIELDS, ctx)
+    const row = async () => (await handleEnvironments(ctx)).environments[0]
+    expect((await row())?.lastUsedAt).toBeGreaterThan(0)
+    await handleForgetEnvironmentUse({ id }, ctx)
+    await handleWriteEnvironment({ id, ...FIELDS }, ctx)
+    expect(await row()).toMatchObject({ id, folders: ['/work/lib'], lastUsedAt: 0 })
   })
 
   it('a folder added to a session stays out of the saved environment', async () => {

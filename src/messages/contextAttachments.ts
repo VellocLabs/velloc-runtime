@@ -44,6 +44,7 @@ import { fsForContext, processFs } from '../utils/fs/runtimeFs'
 import { untilCut } from '../utils/deadline'
 import { readFolderTree } from '../utils/folderTree'
 import { readGitState } from '../utils/gitState'
+import { collectFolderChangeAttachments } from './folderNotices'
 import { NEXUS_WORKSPACE_DIR_NAME } from '../utils/conversationStoragePaths'
 import { makeContextRow, createGeneratedUserMessage } from './messageFactories'
 import { findMentionedPaths, toMentionTarget, type MentionTarget } from './mentionParsing'
@@ -1001,6 +1002,7 @@ export async function collectPromptAttachments(
   attachments.push(...collectSkillDiscoveryAttachments(params.input, params.context))
   attachments.push(...(await collectPlanModeAttachments(params.context)))
   attachments.push(...collectDateChangeAttachments(params.context, params.runtimeConfig))
+  attachments.push(...collectFolderChangeAttachments(params.context))
   const [gitState, folderTree] = await Promise.all([
     collectGitStateAttachments(params.context, params.hostBridge),
     collectFolderTreeAttachments(params.context),
@@ -1135,6 +1137,7 @@ export async function* collectQueuedAttachmentMessages(
   reminders.push(...collectSkillListingAttachments(params.toolUseContext))
   reminders.push(...(await collectPlanModeAttachments(params.toolUseContext)))
   reminders.push(...collectDateChangeAttachments(params.toolUseContext, params.runtimeConfig))
+  reminders.push(...collectFolderChangeAttachments(params.toolUseContext))
   const modFaults = params.querySource === MAIN_LOOP_QUERY_SOURCE ? params.takeModFaults?.() : undefined
   if (modFaults) reminders.push(modFaults)
   const attachments = [...(await collectQueuedThroughMods(params)), ...reminders]

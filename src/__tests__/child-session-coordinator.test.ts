@@ -274,7 +274,8 @@ describe('ChildSessionCoordinator — a fresh child', () => {
 
   it("a fresh child in its parent's folder takes the parent's environment; in another folder it has none", async () => {
     const environment = { name: 'dev', cwd: 'D:\\repo', folders: ['D:\\lib'], env: { A: '1' } }
-    setSessionEnvironmentReader(async id => (id === 'p' ? environment : undefined))
+    // The child starts with all the parent has now, also what the parent was given later.
+    setSessionEnvironmentReader(async id => (id === 'p' ? { ...environment, startFolders: [] } : undefined))
     try {
       const spawnIn = async (cwd?: string) => {
         const fake = fakeHost({ parent: { projectRoot: 'D:\\repo', templateType: 'code', cwd: 'D:\\repo' }, trusted: ['d:/repo', '/other'] })

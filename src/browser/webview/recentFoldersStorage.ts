@@ -9,7 +9,7 @@ export { MAX_RECENT_FOLDERS, type RecentFolder }
 
 /**
  * Record a bind: the folder moves to the front with a refreshed timestamp
- * (deduped by exact trimmed path). A blank path changes nothing. Returns the
+ * (deduped by folder identity). A blank path changes nothing. Returns the
  * new list so callers can update UI state without a re-read.
  */
 export function addRecentFolder(path: string): RecentFolder[] {

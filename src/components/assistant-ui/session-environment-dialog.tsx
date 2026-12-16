@@ -3,7 +3,7 @@ import {
   ArrowLeftIcon,
   ChevronRightIcon,
   FolderIcon,
-  LaptopIcon,
+  BoxIcon,
   PlusIcon,
   Trash2Icon,
   XIcon,
@@ -45,12 +45,12 @@ const FAILURE_KEYS = {
 
 /**
  * What the dialog edits: a session's environment (the save also changes that
- * session), a saved environment, or a new one, starting from `folder`.
+ * session), a saved environment, or a new one, starting from `folders`.
  */
 export type EnvironmentDialogTarget =
   | { kind: "session"; sessionId: string }
   | { kind: "saved"; id: string }
-  | { kind: "new"; folder?: string };
+  | { kind: "new"; folders?: string[] };
 
 const EMPTY: Loaded = { environmentId: null, name: null, folders: [], memoryCount: 0, env: {} };
 
@@ -89,7 +89,7 @@ export function EnvironmentDialog({
   onOpenMemory?: () => void;
   pickFolder?: () => Promise<string | null>;
   /** After a save, with the environment as saved (null for a session's), or after a delete (null). */
-  onSaved: (saved: { id: string; cwd: string } | null) => void;
+  onSaved: (saved: { id: string; name: string; cwd: string; folders: string[] } | null) => void;
 }) {
   const t = useT();
   const bridge = useSettingsBridge();
@@ -97,6 +97,8 @@ export function EnvironmentDialog({
   const [name, setName] = React.useState("");
   // The folder the sessions run in, then the added ones.
   const [folders, setFolders] = React.useState<string[]>([]);
+  // Folders this session has and its saved environment does not.
+  const [sessionOnly, setSessionOnly] = React.useState<string[]>([]);
   const [rows, setRows] = React.useState<EnvRow[]>([]);
   const [view, setView] = React.useState<"main" | "variables">("main");
   const [saving, setSaving] = React.useState(false);
@@ -117,6 +119,7 @@ export function EnvironmentDialog({
     setLoaded(null);
     setName("");
     setFolders([]);
+    setSessionOnly([]);
     setRows([]);
     void loadTarget(bridge, asked).then(
       (next) => {
@@ -125,11 +128,10 @@ export function EnvironmentDialog({
         setName(next.name ?? "");
         setFolders(
           asked.kind === "new"
-            ? asked.folder
-              ? [asked.folder]
-              : []
+            ? (asked.folders ?? [])
             : next.folders.map((folder) => folder.path),
         );
+        setSessionOnly(next.folders.filter((folder) => folder.sessionOnly).map((folder) => folder.path));
         setRows(envRowsOf(next.env));
       },
       () => {
@@ -161,12 +163,12 @@ export function EnvironmentDialog({
     try {
       const fields = { name: name.trim(), env: check.env };
       if (target.kind === "session") {
-        await memoryWriteSessionEnvironment(bridge, { sessionId: target.sessionId, ...fields, folders: added });
+        await memoryWriteSessionEnvironment(bridge, { sessionId: target.sessionId, ...fields, folders: added, sessionOnly });
         onSaved(null);
       } else {
         const id = target.kind === "saved" ? target.id : undefined;
         const saved = await memoryWriteEnvironment(bridge, { ...(id ? { id } : {}), ...fields, folders });
-        onSaved({ id: saved.id, cwd: primary });
+        onSaved({ id: saved.id, name: fields.name || basenameRuntimePath(primary), cwd: primary, folders: added });
       }
       onOpenChange(false);
     } catch {
@@ -197,7 +199,10 @@ export function EnvironmentDialog({
       type="button"
       aria-label={t("sessionRail.environment.removeFolder")}
       title={t("sessionRail.environment.removeFolder")}
-      onClick={() => setFolders((prev) => prev.filter((p) => p !== path))}
+      onClick={() => {
+        setFolders((prev) => prev.filter((p) => p !== path));
+        setSessionOnly((prev) => prev.filter((p) => p !== path));
+      }}
       className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-highlight hover:text-foreground focus-visible:focus-ring"
     >
       <XIcon aria-hidden className="size-4" />
@@ -285,7 +290,7 @@ export function EnvironmentDialog({
               <span className="font-medium text-[14px]">{t("sessionRail.environment.name")}</span>
               <span className="flex h-12 items-center gap-3 rounded-xl bg-muted px-2">
                 <span className="flex size-8 items-center justify-center rounded-md bg-background/60">
-                  <LaptopIcon aria-hidden strokeWidth={1.75} className="size-4" />
+                  <BoxIcon aria-hidden strokeWidth={1.75} className="size-4" />
                 </span>
                 <input
                   data-testid="session-environment-name"
@@ -357,6 +362,20 @@ export function EnvironmentDialog({
                       {loadedFolder(path)?.instructionFile ?? path}
                     </span>
                   </span>
+                  {sessionOnly.includes(path) ? (
+                    <span className="flex shrink-0 items-center gap-2" data-testid="session-environment-session-only">
+                      <span className="text-[13px] text-muted-foreground">{t("sessionRail.environment.sessionOnly")}</span>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        data-testid="session-environment-keep-folder"
+                        onClick={() => setSessionOnly((prev) => prev.filter((p) => p !== path))}
+                      >
+                        {t("sessionRail.environment.keepFolder")}
+                      </Button>
+                    </span>
+                  ) : null}
                   {canEditFolders ? removeButton(path) : null}
                 </div>
               ))}

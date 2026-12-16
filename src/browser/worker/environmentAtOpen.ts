@@ -10,14 +10,17 @@ export type EnvironmentAtOpenDeps = {
   projectRoot: (sessionId: string) => string | undefined
   hasMessages: (sessionId: string) => boolean | undefined
   write: (sessionId: string, copy: SessionEnvironment | null) => Promise<void>
+  /** Records the folder of a launch that took no environment as recent. */
+  noteFolder?: (path: string) => Promise<void>
 }
 
 /**
  * Contract: copies the environment last picked for a session type into a
  * session of that type once it runs (F-9), only when the session is in that
  * environment's folder and has no messages. With `replace`, a session given
- * none drops the copy it has. A failure leaves the session as it was. `settled` lets readers of the session's environment wait for
- * the copy, so a first read never misses it.
+ * none drops the copy it has. A failure leaves the session as it was. `settled`
+ * lets readers of the session's environment wait for the copy, so a first read
+ * never misses it.
  */
 export class EnvironmentAtOpen {
   private readonly pending = new Map<string, Promise<void>>()
@@ -43,15 +46,16 @@ export class EnvironmentAtOpen {
     const fs = this.deps.fs()
     const homeDir = this.deps.homeDir()
     if (!fs || !homeDir) return
-    const picked = await readPickedForType(fs, homeDir, templateType)
-    if (!picked && !replace) return
     await built.catch(() => {})
     await this.deps.waitForInit(sessionId)
+    // Read last: a pick made just before this launch may still be on its way to the file.
+    const picked = await readPickedForType(fs, homeDir, templateType)
     const projectRoot = this.deps.projectRoot(sessionId)
     if (!projectRoot || this.deps.hasMessages(sessionId) !== false) return
     const saved = picked && folderKey(projectRoot) === folderKey(picked.target.cwd) ? picked : undefined
     if (!saved) {
       if (replace) await this.deps.write(sessionId, null)
+      await this.deps.noteFolder?.(projectRoot).catch(() => {})
       return
     }
     await this.deps.write(sessionId, copyOfEnvironment(saved))

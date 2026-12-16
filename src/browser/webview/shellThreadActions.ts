@@ -182,13 +182,13 @@ export function createShellHandleSelectProjectFolder(
   getSessionTemplateType: (sessionId: string) => string | undefined,
   updateSessionMetadata: (sessionId: string, metadata: Partial<BrowserSessionMetadata>) => Promise<void>,
 ) {
-  return (sessionId: string, path: string): Promise<boolean> => {
+  return (sessionId: string, path: string, options?: { notRecent?: boolean }): Promise<boolean> => {
     const trimmed = path.trim()
     if (!trimmed) return Promise.resolve(false)
     return rebindProjectFolder(sessionId, trimmed).then(bound => {
       if (!bound) return false
       // The type's own workspace is offered on its own row, not as a recent folder.
-      if (!isSandboxProjectRoot(trimmed)) addRecentFolder(trimmed)
+      if (!options?.notRecent && !isSandboxProjectRoot(trimmed)) addRecentFolder(trimmed)
       // Remember this folder as the default for a NEW session of the SAME
       // forced-folder type (`code`/`safe_code`, or a plugin type that
       // requires a folder) — the only types that inherit their last-bound

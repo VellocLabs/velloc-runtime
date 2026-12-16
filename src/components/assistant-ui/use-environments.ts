@@ -5,9 +5,11 @@ import { memoryEnvironments, memorySessionEnvironmentName } from "@/browser/webv
 import { mayIssue, useCapabilities } from "@/browser/webview/useCan";
 import { onEnvironmentSaved } from "./environment-saved-signal";
 
-export type SessionEnvironmentSummary = { name: string | null; environmentId: string | null };
+/** `folders` are those added to the session's project folder. */
+export type SessionEnvironmentSummary = { name: string | null; environmentId: string | null; folders: string[] };
 
-const NONE: SessionEnvironmentSummary = { name: null, environmentId: null };
+/** Shown until the session's own has been read. */
+export const NONE: SessionEnvironmentSummary = { name: null, environmentId: null, folders: [] };
 
 /**
  * The name and saved environment of a session's environment (F-9), read again
@@ -34,7 +36,7 @@ export function useSessionEnvironmentSummary(
     let live = true;
     void memorySessionEnvironmentName(bridge, { sessionId }).then(
       (next) => {
-        if (live) setSummary({ name: next.name, environmentId: next.environmentId ?? null });
+        if (live) setSummary({ name: next.name, environmentId: next.environmentId ?? null, folders: next.folders ?? [] });
       },
       () => {},
     );
@@ -53,8 +55,8 @@ export function useSessionEnvironmentSummary(
   return summary;
 }
 
-/** The saved environments, read each time `active` turns on; empty without the grant or on a failed read. */
-export function useSavedEnvironments(active: boolean): SavedEnvironmentRow[] {
+/** The saved environments, read each time `active` turns on or `readAgain` changes; empty without the grant or on a failed read. */
+export function useSavedEnvironments(active: boolean, readAgain?: unknown): SavedEnvironmentRow[] {
   const bridge = useSettingsBridge();
   const mayRead = mayIssue(useCapabilities(), "memory", "environments");
   const [rows, setRows] = React.useState<SavedEnvironmentRow[]>([]);
@@ -72,6 +74,6 @@ export function useSavedEnvironments(active: boolean): SavedEnvironmentRow[] {
     return () => {
       live = false;
     };
-  }, [active, mayRead, bridge]);
+  }, [active, mayRead, bridge, readAgain]);
   return rows;
 }

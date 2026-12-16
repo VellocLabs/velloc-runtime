@@ -1123,7 +1123,7 @@ describe('legacy WebUI capabilities on the new hub', () => {
     expect(manager.find(a => a.cap === 'sessionImport')?.acts).toHaveLength(4)
     expect(manager.find(a => a.cap === 'skills')?.acts).toEqual(['listInstalled', 'rescan', 'listImportable', 'importLocal'])
     const full = registry.advertise({ mode: 'full', sessions: 'all' })
-    expect(full.find(a => a.cap === 'memory')?.acts).toHaveLength(25)
+    expect(full.find(a => a.cap === 'memory')?.acts).toHaveLength(26)
     // The write guard's settings are written by the runtime's /debug guard, never through a client.
     for (const scope of [observe, control, manager, full]) {
       expect(scope.find(a => a.cap === 'shellGuard')).toBeUndefined()

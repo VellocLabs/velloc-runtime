@@ -6,6 +6,7 @@
 import type { Message } from '../runtime/RuntimeTypes'
 import { isAssistantMessage, isAttachmentMessage } from '../runtime/VercelModelConstants'
 import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
+import { liveWindowRows } from '../messages/liveWindowRows'
 import { estimateMessageChars } from './tokenCounts'
 import { serializeToolsForModel } from './turn/bridgeSerialization'
 import { assemblePrompt, instructionFilesOf } from './promptAssembly'
@@ -21,15 +22,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function count(value: unknown): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
-}
-
-/** The rows from the last compaction on. */
-export function liveWindowRows(rows: readonly Message[]): readonly Message[] {
-  for (let i = rows.length - 1; i >= 0; i--) {
-    const row = rows[i] as { type?: unknown; subtype?: unknown }
-    if (row.type === 'system' && row.subtype === 'compact_boundary') return rows.slice(i)
-  }
-  return rows
 }
 
 /** A skill-listing note's text and the names it lists, or undefined. */
