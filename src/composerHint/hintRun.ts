@@ -56,11 +56,6 @@ const isFailedReply = (row: Message): boolean => {
 
 const uuidOf = (row: Message | undefined): unknown => (row as Marked | undefined)?.uuid
 
-const modelOf = (row: Message): string | undefined => {
-  const model = (row as { message?: { model?: unknown } }).message?.model
-  return typeof model === 'string' && model !== '' ? model : undefined
-}
-
 function uncachedInputOf(row: Message): number {
   const usage = (row as { message?: { usage?: Record<string, unknown> } }).message?.usage
   const input = usage?.input_tokens
@@ -100,11 +95,6 @@ export function hintSkipReason(input: HintGateInput): HintSkip | null {
   if (providerId && providerRouterBoundsFor(providerId)) return 'routed_provider'
   const replies = params.assistantMessages.filter(isAssistantMessage)
   if (replies.length === 0) return 'no_reply'
-  // A reply from a backup model answered another request than the one kept.
-  const keptModel = witness.sent.payload.model
-  if (typeof keptModel === 'string' && replies.some(reply => modelOf(reply) !== undefined && modelOf(reply) !== keptModel)) {
-    return 'request_moved'
-  }
   if (replies.some(isFailedReply)) return 'failed_reply'
   if (!replies.some(reply => (extractAssistantText(reply) ?? '').trim() !== '')) return 'no_reply'
   const earlier = sent.filter(row => isAssistantMessage(row) && !isFailedReply(row)).length

@@ -178,27 +178,6 @@ describe('hintSkipReason', () => {
   })
 })
 
-describe('hintSkipReason and the reply\'s model', () => {
-  const fromModel = (model: string) =>
-    ({
-      type: 'assistant',
-      uuid: 'a2',
-      message: { role: 'assistant', model, content: [{ type: 'text', text: 'Fixed.' }], usage: { input_tokens: 12 } },
-    }) as unknown as Message
-
-  it('lets through a reply from the model the kept request named', () => {
-    const base = scene()
-    const params = { ...base.params, assistantMessages: [fromModel('m')] }
-    expect(hintSkipReason({ ...base, params, closingQuestion: false })).toBeNull()
-  })
-
-  it('skips a reply that a backup model wrote', () => {
-    const base = scene()
-    const params = { ...base.params, assistantMessages: [fromModel('backup')] }
-    expect(hintSkipReason({ ...base, params, closingQuestion: false })).toBe('request_moved')
-  })
-})
-
 describe('personWroteOverHint and slash commands', () => {
   it('leaves the shown hint up, uncounted, for a slash command', () => {
     composerHintBoard.show('s-1', 'run the tests')
