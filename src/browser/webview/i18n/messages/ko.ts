@@ -297,7 +297,7 @@ export const ko: Messages = {
   'sidebar.expandProject': '워크스페이스 펼치기',
   'sidebar.collapseProject': '워크스페이스 접기',
   // Client update: the bottom-of-sidebar restart notice.
-  'appUpdate.ready': '{product} {version} 준비 완료',
+  'appUpdate.versionTip': 'v{version}',
   'appUpdate.restart': '다시 시작하여 업데이트',
   'appUpdate.restarting': '다시 시작하는 중...',
   'appUpdate.restartAria': '다시 시작하여 {version}(으)로 업데이트',

@@ -300,7 +300,7 @@ export const es: Messages = {
   'sidebar.expandProject': 'Expandir espacio de trabajo',
   'sidebar.collapseProject': 'Contraer espacio de trabajo',
   // Client update: the bottom-of-sidebar restart notice.
-  'appUpdate.ready': '{product} {version} está listo',
+  'appUpdate.versionTip': 'v{version}',
   'appUpdate.restart': 'Reiniciar para actualizar',
   'appUpdate.restarting': 'Reiniciando...',
   'appUpdate.restartAria': 'Reiniciar para actualizar a {version}',

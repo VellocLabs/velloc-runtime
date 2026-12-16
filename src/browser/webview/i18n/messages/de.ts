@@ -299,7 +299,7 @@ export const de: Messages = {
   'sidebar.expandProject': 'Arbeitsbereich aufklappen',
   'sidebar.collapseProject': 'Arbeitsbereich zuklappen',
   // Client update: the bottom-of-sidebar restart notice.
-  'appUpdate.ready': '{product} {version} ist bereit',
+  'appUpdate.versionTip': 'v{version}',
   'appUpdate.restart': 'Neu starten zum Aktualisieren',
   'appUpdate.restarting': 'Wird neu gestartet...',
   'appUpdate.restartAria': 'Neu starten, um auf {version} zu aktualisieren',

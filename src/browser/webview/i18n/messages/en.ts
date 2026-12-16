@@ -302,11 +302,11 @@ export const en = {
   'sidebar.expandProject': 'Expand workspace',
   'sidebar.collapseProject': 'Collapse workspace',
   // Client update: the bottom-of-sidebar restart notice.
-  'appUpdate.ready': '{product} {version} is ready',
-  'appUpdate.restart': 'Restart to update',
-  'appUpdate.restarting': 'Restarting...',
-  'appUpdate.restartAria': 'Restart to update to {version}',
-  'appUpdate.restartFailed': 'Could not restart. Quit and reopen {product} to finish the update.',
+  'appUpdate.versionTip': 'v{version}',
+  'appUpdate.restart': 'Relaunch to update',
+  'appUpdate.restarting': 'Relaunching...',
+  'appUpdate.restartAria': 'Relaunch to update to {version}',
+  'appUpdate.restartFailed': 'Could not relaunch. Quit and reopen {product} to finish the update.',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} sessions need you',
   'attention.expand': 'Show all',

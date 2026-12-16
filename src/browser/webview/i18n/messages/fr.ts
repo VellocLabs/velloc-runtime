@@ -296,11 +296,11 @@ export const fr: Messages = {
   'sidebar.expandProject': 'Développer l’espace de travail',
   'sidebar.collapseProject': 'Réduire l’espace de travail',
   // Client update: the bottom-of-sidebar restart notice.
-  'appUpdate.ready': '{product} {version} est prêt',
-  'appUpdate.restart': 'Redémarrer pour mettre à jour',
-  'appUpdate.restarting': 'Redémarrage...',
-  'appUpdate.restartAria': 'Redémarrer pour passer à la version {version}',
-  'appUpdate.restartFailed': 'Le redémarrage a échoué. Quittez et rouvrez {product} pour terminer la mise à jour.',
+  'appUpdate.versionTip': 'v{version}',
+  'appUpdate.restart': 'Relancer pour mettre à jour',
+  'appUpdate.restarting': 'Relancement...',
+  'appUpdate.restartAria': 'Relancer pour passer à la version {version}',
+  'appUpdate.restartFailed': 'Impossible de relancer. Quittez et rouvrez {product} pour terminer la mise à jour.',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} sessions ont besoin de vous',
   'attention.expand': 'Tout afficher',

@@ -57,8 +57,10 @@ describe('AppUpdateBar', () => {
     expect(screen.queryByTestId('app-update-bar')).toBeNull()
     r.push(READY)
     await waitFor(() => expect(screen.getByTestId('app-update-bar')).toBeTruthy())
-    expect(screen.getByTestId('app-update-bar').textContent).toContain('1.149.2.5 is ready')
-    expect(screen.getByTestId('app-update-restart').textContent).toBe('Restart to update')
+    const button = screen.getByTestId('app-update-restart')
+    expect(button.textContent).toBe('Relaunch to update')
+    expect(button.getAttribute('aria-label')).toBe('Relaunch to update to 1.149.2.5')
+    expect(screen.queryByTestId('app-update-version')).toBeNull()
   })
 
   it('the button asks appUpdate.relaunch with no payload', async () => {
@@ -66,14 +68,22 @@ describe('AppUpdateBar', () => {
     show(r)
     fireEvent.click(await screen.findByTestId('app-update-restart'))
     await waitFor(() => expect(r.requests).toEqual([{ route: 'appUpdate.relaunch', payload: {} }]))
-    expect(screen.getByTestId('app-update-restart').textContent).toBe('Restarting...')
+    expect(screen.getByTestId('app-update-restart').textContent).toBe('Relaunching...')
+    expect(screen.getByTestId('app-update-restart').getAttribute('aria-label')).toBeNull()
+  })
+
+  it('focusing the button shows the new version in a tooltip', async () => {
+    const r = rig(READY)
+    show(r)
+    fireEvent.focusIn(await screen.findByTestId('app-update-restart'))
+    await waitFor(() => expect(screen.getAllByText('v1.149.2.5').length).toBeGreaterThan(0))
   })
 
   it('a refused restart says so and lets the person try again', async () => {
     const r = rig(READY, () => Promise.reject(new Error('conflict')))
     show(r)
     fireEvent.click(await screen.findByTestId('app-update-restart'))
-    await waitFor(() => expect(screen.getByTestId('app-update-bar').textContent).toContain('Could not restart.'))
+    await waitFor(() => expect(screen.getByTestId('app-update-bar').textContent).toContain('Could not relaunch.'))
     expect((screen.getByTestId('app-update-restart') as HTMLButtonElement).disabled).toBe(false)
   })
 
@@ -88,7 +98,7 @@ describe('AppUpdateBar', () => {
     const r = rig(READY)
     show(r, 'rail')
     const button = await screen.findByTestId('app-update-rail')
-    expect(button.getAttribute('aria-label')).toBe('Restart to update to 1.149.2.5')
+    expect(button.getAttribute('aria-label')).toBe('Relaunch to update to 1.149.2.5')
     fireEvent.click(button)
     await waitFor(() => expect(r.requests).toHaveLength(1))
   })

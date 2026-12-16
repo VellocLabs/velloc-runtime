@@ -297,10 +297,10 @@ export const ja: Messages = {
   'sidebar.expandProject': 'ワークスペースを展開',
   'sidebar.collapseProject': 'ワークスペースを折りたたむ',
   // Client update: the bottom-of-sidebar restart notice.
-  'appUpdate.ready': '{product} {version} の準備ができました',
-  'appUpdate.restart': '再起動して更新',
+  'appUpdate.versionTip': 'v{version}',
+  'appUpdate.restart': '再起動してアップデート',
   'appUpdate.restarting': '再起動しています...',
-  'appUpdate.restartAria': '再起動して {version} に更新',
+  'appUpdate.restartAria': '再起動して {version} にアップデート',
   'appUpdate.restartFailed': '再起動できませんでした。{product} を終了して開き直すと更新が完了します。',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} 件のセッションが対応を待っています',
