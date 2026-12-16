@@ -1,4 +1,5 @@
 import {
+  BoxIcon,
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
@@ -313,7 +314,7 @@ export const CurrentProjectFolderChip: FC = () => {
         title={displayProjectRoot}
         className="aui-project-folder-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-medium text-muted-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
       >
-        <FolderIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+        <BoxIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
         <span className="max-w-40 truncate">{label}</span>
         <ChevronDownIcon className="size-3 shrink-0 opacity-60" aria-hidden="true" />
       </button>

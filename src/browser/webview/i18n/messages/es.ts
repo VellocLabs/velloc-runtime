@@ -1374,6 +1374,8 @@ export const es: Messages = {
   'tokenUsage.autoCompactSaveFailed': 'No se pudo guardar la ventana de compactación: {error}',
   'tokenUsage.compactSession': 'Compactar sesión',
   'tokenUsage.lastCompacted': 'Compactada {age}',
+  'tokenUsage.providerUsage': '{model} · uso',
+  'tokenUsage.providerUsageFiveHourLeft': '{model} · queda el {pct} % del límite de 5 horas',
   'tokenUsage.planUsageLimits': 'Límites de uso del plan',
   'tokenUsage.planUsageLimitsNamed': 'Límites de uso del plan · {plan}',
   'tokenUsage.planSummary': '{pct} % del {window}',

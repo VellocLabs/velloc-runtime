@@ -1366,6 +1366,8 @@ export const ja: Messages = {
   'tokenUsage.autoCompactSaveFailed': '自動圧縮ウィンドウを保存できませんでした: {error}',
   'tokenUsage.compactSession': 'セッションを圧縮',
   'tokenUsage.lastCompacted': '{age}に圧縮',
+  'tokenUsage.providerUsage': '{model} · 使用量',
+  'tokenUsage.providerUsageFiveHourLeft': '{model} · 5 時間の上限の残り {pct}%',
   'tokenUsage.planUsageLimits': 'プランの使用量上限',
   'tokenUsage.planUsageLimitsNamed': 'プランの使用量上限 · {plan}',
   'tokenUsage.planSummary': '{window}の {pct}% を使用',

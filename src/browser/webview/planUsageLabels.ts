@@ -1,6 +1,6 @@
 /**
  * How a `PlanUsageSnapshot`'s figures are named and formatted — shared by the
- * composer's context popover (TokenUsageIndicator), the phone shell's usage
+ * composer's usage popover (ProviderUsageIndicator), the phone shell's usage
  * sheet and the provider settings page, so a figure reads the same in each.
  */
 import {

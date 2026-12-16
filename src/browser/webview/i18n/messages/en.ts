@@ -1410,6 +1410,8 @@ export const en = {
   'tokenUsage.autoCompactSaveFailed': 'Couldn\'t save the auto-compact window: {error}',
   'tokenUsage.compactSession': 'Compact session',
   'tokenUsage.lastCompacted': 'Compacted {age}',
+  'tokenUsage.providerUsage': '{model} · usage',
+  'tokenUsage.providerUsageFiveHourLeft': '{model} · {pct}% of 5-hour limit left',
   'tokenUsage.planUsageLimits': 'Plan usage limits',
   'tokenUsage.planUsageLimitsNamed': 'Plan usage limits · {plan}',
   'tokenUsage.planSummary': '{pct}% of {window}',

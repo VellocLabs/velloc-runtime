@@ -17,6 +17,7 @@ import { useT, type TranslateFn } from "./i18n";
 import { activeModelLabel, findActiveModel } from "./activeModel";
 import type { RoutedVia } from "../../models/drivers/providerRouter";
 import { servingRouteMember } from "./routeDisplay";
+import { ComposerProviderUsage } from "./ProviderUsageIndicator";
 import type {
   BrowserLlmCatalog,
   BrowserLlmModel,
@@ -149,17 +150,15 @@ export function ComposerEffortPicker({
   if (!ctx || !active) return null;
 
   const modelLabel = (
-    <span
-      className="max-w-[10rem] truncate text-xs text-muted-foreground"
-      data-testid="composer-effort-model"
+    <ComposerProviderUsage
+      label={activeModelLabel(member ?? active)}
       title={
         member
           ? t("composerEffort.viaRoute", { route: activeModelLabel(active) })
           : undefined
       }
-    >
-      {activeModelLabel(member ?? active)}
-    </span>
+      isForeground={isForeground}
+    />
   );
   // A model with nothing to choose (fewer than two tiers) still names itself;
   // only the effort trigger is left out.
