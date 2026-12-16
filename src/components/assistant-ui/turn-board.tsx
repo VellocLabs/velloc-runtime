@@ -61,7 +61,8 @@ export const TurnPlanCardView: FC<{
       ? t("turnBoard.tasksRunningOne")
       : t("turnBoard.tasksRunning", { count: runningTaskCount });
   return (
-    <div className="mx-auto mt-4 w-full max-w-(--thread-max-width) shrink-0 px-2">
+    // No top margin: the last row's action line, kept while the turn runs, is the gap.
+    <div data-testid="turn-plan-card-frame" className="mx-auto w-full max-w-(--thread-max-width) shrink-0 px-2">
       <ol
         data-testid="turn-plan-card"
         aria-label={t("turnBoard.planLabel")}

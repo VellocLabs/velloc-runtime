@@ -57,6 +57,12 @@ describe('TurnPlanCardView', () => {
     expect(getAllByTestId('turn-step-spinner')).toHaveLength(1)
   })
 
+  it('adds no top margin of its own: the last row\'s action line is the gap, and nothing overlaps it', () => {
+    const { getByTestId } = card()
+    const classes = getByTestId('turn-plan-card-frame').className.split(/\s+/)
+    expect(classes.some(c => /^-?m[ty]-/.test(c))).toBe(false)
+  })
+
   it('draws nothing once the turn has ended, finished or not', () => {
     expect(card({ running: false }).container.firstChild).toBeNull()
     cleanup()
