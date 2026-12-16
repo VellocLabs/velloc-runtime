@@ -151,6 +151,7 @@ export function ComposerTokenUsage({
       liveEvents={ctx.liveEvents}
       modelId={ctx.modelId}
       providerId={ctx.providerId}
+      onPlanUsageOpen={ctx.onPlanUsageOpen}
       catalog={ctx.catalog}
       isStreaming={ctx.isStreaming}
       autoCompact={ctx.autoCompact}
@@ -190,6 +191,7 @@ export function TokenUsageIndicator({
   modelId,
   providerId,
   isStreaming,
+  onPlanUsageOpen,
   autoCompact,
   onSetAutoCompactWindow,
   canCompact = false,
@@ -207,6 +209,8 @@ export function TokenUsageIndicator({
    */
   catalog?: BrowserLlmCatalog | null
   isStreaming: boolean
+  /** See TokenUsageContextValue.onPlanUsageOpen. */
+  onPlanUsageOpen?: () => void
   /** See TokenUsageContextValue.autoCompact. */
   autoCompact?: AutoCompactView
   onSetAutoCompactWindow?: (value: WindowChoice) => void
@@ -222,13 +226,19 @@ export function TokenUsageIndicator({
 }) {
   const t = useT()
   const lastCompactedAt = useMemo(() => lastCompactTime(messages), [messages])
-  const [open, setOpen] = useState(false)
+  const [open, setOpenState] = useState(false)
+  // Also re-reads the provider's usage: after a failed read the model name
+  // has no button to retry from.
+  const setOpen = (next: boolean) => {
+    if (next && !open) onPlanUsageOpen?.()
+    setOpenState(next)
+  }
   const [tooltipOpen, setTooltipOpen] = useState(false)
   // Hidden thread: close both (see `isForeground`), so switching back does
   // not resurrect them either.
   useEffect(() => {
     if (isForeground) return
-    setOpen(false)
+    setOpenState(false)
     setTooltipOpen(false)
   }, [isForeground])
   // The trigger's threshold at the user's window (settings / `/autocompact`)

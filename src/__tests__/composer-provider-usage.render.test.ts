@@ -112,6 +112,21 @@ describe('composer provider usage', () => {
     expect(screen.queryByTestId('composer-provider-usage-popover')).toBeNull()
   })
 
+  it('does not reopen by itself when usage goes away and comes back', () => {
+    const props: UsageProps = { planUsage: { windows: [{ kind: 'weekly', usedPercent: 6 }] } }
+    const { rerender } = render(element(props))
+    fireEvent.click(screen.getByTestId('composer-provider-usage'))
+    rerender(element({}))
+    rerender(element(props))
+    expect(screen.getByTestId('composer-provider-usage')).toBeTruthy()
+    expect(screen.queryByTestId('composer-provider-usage-popover')).toBeNull()
+  })
+
+  it('draws the track alone when nothing is left', () => {
+    mountUsage({ planUsage: { windows: [{ kind: 'five_hour', usedPercent: 100 }] } })
+    expect(screen.getByTestId('composer-provider-usage-ring').querySelectorAll('circle')).toHaveLength(1)
+  })
+
   it('asks for fresh figures when the popover opens', () => {
     const onPlanUsageOpen = vi.fn()
     openUsage({ onPlanUsageOpen, planUsage: { windows: [{ kind: 'weekly', usedPercent: 6 }] } })
@@ -283,7 +298,7 @@ describe('composer provider usage', () => {
 
   it('turns the trigger red when a limit metering this model is used up — and only then', () => {
     const usd = 'USD' as const
-    const cases: Array<[string, Partial<RingProps>, boolean]> = [
+    const cases: Array<[string, UsageProps, boolean]> = [
       ['openrouter balance spent', { providerId: 'openrouter', planUsage: { windows: [], amounts: [
         { kind: 'balance', amount: 0, currency: usd },
         { kind: 'limit_remaining', amount: 99.93, currency: usd },

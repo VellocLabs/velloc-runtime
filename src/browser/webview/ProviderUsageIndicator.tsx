@@ -52,11 +52,6 @@ export function ComposerProviderUsage({
   const formatAmount = useFormatAmount()
   const [open, setOpenState] = useState(false)
   const [tooltipOpen, setTooltipOpen] = useState(false)
-  useEffect(() => {
-    if (isForeground) return
-    setOpenState(false)
-    setTooltipOpen(false)
-  }, [isForeground])
   const setOpen = (next: boolean) => {
     if (next && !open) ctx?.onPlanUsageOpen?.()
     setOpenState(next)
@@ -72,7 +67,16 @@ export function ComposerProviderUsage({
   const amounts = modelUsage?.amounts ?? []
   const balanceNote = modelUsage?.balanceNote
 
-  if (!modelUsage || (windows.length === 0 && amounts.length === 0 && !balanceNote)) {
+  const hasUsage = windows.length > 0 || amounts.length > 0 || !!balanceNote
+  // Closed while hidden or while there is no button, so neither pop-up comes
+  // back by itself.
+  useEffect(() => {
+    if (isForeground && hasUsage) return
+    setOpenState(false)
+    setTooltipOpen(false)
+  }, [isForeground, hasUsage])
+
+  if (!modelUsage || !hasUsage) {
     return (
       <span
         className={cn(LABEL_CLASS, 'text-muted-foreground')}

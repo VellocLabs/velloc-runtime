@@ -47,6 +47,8 @@ export function UsageRing({
         strokeWidth={STROKE}
         className={limitReached ? 'stroke-destructive/30' : 'stroke-muted'}
       />
+      {/* No arc at zero: a round cap would still paint a dot. */}
+      {fill > 0 && (
       <circle
         cx={SIZE / 2}
         cy={SIZE / 2}
@@ -65,6 +67,7 @@ export function UsageRing({
               : 'stroke-primary',
         )}
       />
+      )}
     </svg>
   )
 }

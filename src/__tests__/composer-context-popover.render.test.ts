@@ -134,6 +134,28 @@ describe('composer context popover', () => {
     expect(screen.getByTestId('composer-last-compacted').textContent).toBe('Compacted 14 minutes ago')
   })
 
+  it('asks for fresh figures when the popover opens, with no usage read yet', () => {
+    const onPlanUsageOpen = vi.fn()
+    render(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(TokenUsageProvider, {
+          value: {
+            messages: [],
+            liveEvents: [],
+            modelId: undefined,
+            isStreaming: false,
+            onPlanUsageOpen,
+          },
+          children: createElement(ComposerTokenUsage, {}),
+        }),
+      ),
+    )
+    fireEvent.click(screen.getByTestId('composer-context-usage'))
+    expect(onPlanUsageOpen).toHaveBeenCalledTimes(1)
+  })
+
   it('carries no provider quota or money figures, used up or not', () => {
     render(
       createElement(

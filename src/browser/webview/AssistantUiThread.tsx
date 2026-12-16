@@ -988,7 +988,7 @@ function InteractiveAssistantUiThread({
     usageProviderId,
     state.status === 'submitting' ? 'busy' : state.transcriptMessages.length,
   )
-  // Whether the active model is a free one — the ring's limit-reached warning
+  // Whether the active model is a free one — the quota button's limit-reached warning
   // counts only the limits that meter it (OpenRouter: free-request quota).
   // The same configured row the model picker and the effort control read.
   const activeModelFree = findActiveModel(configuredCatalog, currentSelection)
