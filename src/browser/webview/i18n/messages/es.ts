@@ -3593,6 +3593,20 @@ export const es: Messages = {
     '/debug guard falló: {error}',
   'slash.out.debug.guard.tooMany':
     'Ya permites {max} carpetas, el máximo que admite una llamada; quita una primero.',
+  'slash.out.debug.usage.hint':
+    'mostrar/cambiar el interruptor de la sugerencia de entrada: tras una respuesta, un siguiente mensaje sugerido en el cuadro de entrada vacío (se guarda en settings.json y se aplica desde el siguiente mensaje que envíes)',
+  'slash.out.debug.hint.on':
+    '**Sugerencia de entrada:** activada (features: composer.hint). Tras una respuesta, el cuadro de entrada vacío puede mostrar un siguiente mensaje sugerido; Tab o → lo acepta. Usa `/debug hint off` para desactivarla.',
+  'slash.out.debug.hint.off':
+    '**Sugerencia de entrada:** desactivada (features: composer.hint). Usa `/debug hint on` para activarla.',
+  'slash.out.debug.hint.switchedOn':
+    'Sugerencia de entrada activada (guardado en settings.json). Desde el siguiente mensaje que envíes, a una respuesta le puede seguir una solicitud más al modelo que sugiere tu siguiente mensaje.',
+  'slash.out.debug.hint.switchedOff':
+    'Sugerencia de entrada desactivada (guardado en settings.json). Desde el siguiente mensaje que envíes, no se pide ninguna sugerencia.',
+  'slash.out.debug.hint.unavailable':
+    '/debug hint no está disponible: este entorno de ejecución no tiene carpeta de configuración.',
+  'slash.out.debug.hint.failed':
+    '/debug hint falló: {error}',
   'slash.out.plugins.empty':
     'No se ha encontrado ningún complemento. Coloque un complemento en ~/{dir}/plugins/<name>/ o <cwd>/{dir}/plugins/<name>/ (con .claude-plugin/plugin.json) y actívelo con `/plugins enable <name>` — lo que registra la elección en ~/{dir}/enabled-plugins.json si el complemento es de ámbito de usuario, o en <cwd>/{dir}/enabled-plugins.json si es de ámbito de proyecto.',
   'slash.out.plugins.header': 'Complementos: {enabled} activados, {disabled} desactivados',

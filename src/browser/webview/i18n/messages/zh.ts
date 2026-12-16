@@ -3465,6 +3465,20 @@ export const zh: Messages = {
     '/debug guard 失败：{error}',
   'slash.out.debug.guard.tooMany':
     '你允许的文件夹已有 {max} 个，这是一次调用可接受的上限；请先移除一个。',
+  'slash.out.debug.usage.hint':
+    '显示/设置输入框提示开关：回复之后在空输入框里显示一条建议的下一条消息（保存到 settings.json，从你发送的下一条消息起生效）',
+  'slash.out.debug.hint.on':
+    '**输入框提示：**开（features: composer.hint）。回复之后，空输入框里可能显示一条建议的下一条消息；按 Tab 或 → 采用。用 `/debug hint off` 关闭。',
+  'slash.out.debug.hint.off':
+    '**输入框提示：**关（features: composer.hint）。用 `/debug hint on` 开启。',
+  'slash.out.debug.hint.switchedOn':
+    '输入框提示已开启（已保存到 settings.json）。从你发送的下一条消息起，回复之后可能多发一次模型请求，用来建议你的下一条消息。',
+  'slash.out.debug.hint.switchedOff':
+    '输入框提示已关闭（已保存到 settings.json）。从你发送的下一条消息起，不再请求建议。',
+  'slash.out.debug.hint.unavailable':
+    '/debug hint 不可用：此运行时没有设置文件夹。',
+  'slash.out.debug.hint.failed':
+    '/debug hint 失败：{error}',
   'slash.out.plugins.empty':
     '未发现任何插件。请将插件放到 ~/{dir}/plugins/<name>/ 或 <cwd>/{dir}/plugins/<name>/ 下（需包含 .claude-plugin/plugin.json），然后用 `/plugins enable <name>` 启用它 — 用户范围的插件会记录在 ~/{dir}/enabled-plugins.json 中，项目范围的插件则记录在 <cwd>/{dir}/enabled-plugins.json 中。',
   'slash.out.plugins.header': '插件：已启用 {enabled} 个，已禁用 {disabled} 个',

@@ -137,6 +137,7 @@ describe('built-in registrations', () => {
         ],
         "rows.gather": [
           "memory",
+          "composerHint",
         ],
         "shell.cwd": [
           "shellDirectory",
@@ -155,6 +156,7 @@ describe('built-in registrations', () => {
         ],
         "turn.end": [
           "memory",
+          "composerHint",
         ],
         "turn.streamEnd": [
           "sessionActivity",

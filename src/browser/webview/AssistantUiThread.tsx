@@ -9,6 +9,7 @@ import {
 import { useSessionModUi } from './mods/useSessionModUi'
 import { useSessionProposals } from './proposalsView'
 import { useSessionTurnBoard } from './turnBoardView'
+import { useSessionComposerHint } from './composerHintView'
 import { CodeReviewProvider } from '@/components/assistant-ui/code-review-card'
 import { useSessionChapters } from './chaptersView'
 import {
@@ -25,6 +26,7 @@ import {
 } from '../../components/assistant-ui/chapter-marks'
 import { SessionProposalsContext } from '../../components/assistant-ui/session-proposals-context'
 import { TurnBoardContext } from '../../components/assistant-ui/turn-board-context'
+import { ComposerHintContext } from '../../components/assistant-ui/composer-hint-context'
 import { useCan } from './useCan'
 import { permissionStateKnown } from '../../permissions/sessionModes'
 import type {
@@ -472,6 +474,8 @@ function InteractiveAssistantUiThread({
   const sessionProposals = useSessionProposals(runtimeConnection, modSessionId, canAnswerProposals)
   // The session's step list and closing box (F-41); a read-only thread shows them without replies.
   const sessionTurnBoard = useSessionTurnBoard(runtimeConnection, modSessionId, !readOnly)
+  // The session's suggested next message for the empty composer (F-46).
+  const sessionComposerHint = useSessionComposerHint(runtimeConnection, modSessionId, !readOnly)
   // The session's chapter marks (F-37); a read-only thread shows them too.
   const canMarkChapters = useCan('chapters', 'mark') && !readOnly
   const sessionChapters = useSessionChapters(
@@ -1386,6 +1390,7 @@ function InteractiveAssistantUiThread({
                   <CodeReviewProvider value={{ connection: runtimeConnection, sessionId: modSessionId ?? threadSessionId, readOnly }}>
                   <SessionProposalsContext.Provider value={sessionProposals}>
                   <TurnBoardContext.Provider value={sessionTurnBoard}>
+                  <ComposerHintContext.Provider value={sessionComposerHint}>
                   <SessionCardsPopoverContext.Provider value={sessionCardsPopover}>
                   <SessionRailContext.Provider value={sessionRail}>
                   <ViewSessionContext.Provider value={railSessionId}>
@@ -1446,6 +1451,7 @@ function InteractiveAssistantUiThread({
                   </ViewSessionContext.Provider>
                   </SessionRailContext.Provider>
                   </SessionCardsPopoverContext.Provider>
+                  </ComposerHintContext.Provider>
                   </TurnBoardContext.Provider>
                   </SessionProposalsContext.Provider>
                   </CodeReviewProvider>

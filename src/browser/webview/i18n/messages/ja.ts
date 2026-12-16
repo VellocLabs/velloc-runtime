@@ -3521,6 +3521,20 @@ export const ja: Messages = {
     '/debug guard に失敗しました: {error}',
   'slash.out.debug.guard.tooMany':
     '許可したフォルダーはすでに {max} 件で、1 回の呼び出しが受け付ける上限です。先に 1 つ外してください。',
+  'slash.out.debug.usage.hint':
+    '入力欄ヒントのスイッチを表示/設定します: 返信のあと、空の入力欄に次のメッセージの候補を表示します（settings.json に保存、次に送信するメッセージから適用）',
+  'slash.out.debug.hint.on':
+    '**入力欄ヒント:** オン（features: composer.hint）。返信のあと、空の入力欄に次のメッセージの候補が表示されることがあります。Tab または → で採用します。オフにするには `/debug hint off` を使います。',
+  'slash.out.debug.hint.off':
+    '**入力欄ヒント:** オフ（features: composer.hint）。オンにするには `/debug hint on` を使います。',
+  'slash.out.debug.hint.switchedOn':
+    '入力欄ヒントをオンにしました（settings.json に保存）。次に送信するメッセージから、返信のあとに次のメッセージを提案するモデルリクエストが 1 回追加されることがあります。',
+  'slash.out.debug.hint.switchedOff':
+    '入力欄ヒントをオフにしました（settings.json に保存）。次に送信するメッセージから、候補はリクエストされません。',
+  'slash.out.debug.hint.unavailable':
+    '/debug hint は使用できません: このランタイムには設定フォルダーがありません。',
+  'slash.out.debug.hint.failed':
+    '/debug hint に失敗しました: {error}',
   'slash.out.plugins.empty':
     'プラグインが見つかりません。~/{dir}/plugins/<name>/ または <cwd>/{dir}/plugins/<name>/ の下に（.claude-plugin/plugin.json とともに）配置し、`/plugins enable <name>` で有効化してください — ユーザースコープのプラグインは ~/{dir}/enabled-plugins.json に、プロジェクトスコープのプラグインは <cwd>/{dir}/enabled-plugins.json に、その選択が記録されます。',
   'slash.out.plugins.header': 'プラグイン：有効 {enabled} 件、無効 {disabled} 件',

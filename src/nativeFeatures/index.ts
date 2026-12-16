@@ -14,6 +14,7 @@ import { SESSION_ACTIVITY_MODULE, sessionActivityHooks } from '../browser/worker
 import { MEMORY_MODULE, memoryHooks } from '../memory/memoryHooks'
 import { BROWSER_MODULE, browserHooks } from '../toolkit/builtin/host/browserHooks'
 import { SHELL_DIRECTORY_MODULE, shellDirectoryHooks } from '../permissions/shellDirectoryGuard'
+import { COMPOSER_HINT_MODULE, composerHintHooks } from '../composerHint/hintHooks'
 
 /** Per event, the modules whose links run, outermost first. */
 export const NATIVE_HOOK_ORDER: NativeHookOrder = Object.freeze({
@@ -22,8 +23,8 @@ export const NATIVE_HOOK_ORDER: NativeHookOrder = Object.freeze({
   [NATIVE_EVENTS.turnStreamStart]: [SESSION_ACTIVITY_MODULE],
   [NATIVE_EVENTS.turnStreamEnd]: [SESSION_ACTIVITY_MODULE],
   [NATIVE_EVENTS.turnBackground]: [MEMORY_MODULE],
-  [NATIVE_EVENTS.rowsGather]: [MEMORY_MODULE],
-  [NATIVE_EVENTS.turnEnd]: [MEMORY_MODULE],
+  [NATIVE_EVENTS.rowsGather]: [MEMORY_MODULE, COMPOSER_HINT_MODULE],
+  [NATIVE_EVENTS.turnEnd]: [MEMORY_MODULE, COMPOSER_HINT_MODULE],
   [NATIVE_EVENTS.promptRerender]: [BROWSER_MODULE],
   [NATIVE_EVENTS.toolPermission]: [SHELL_DIRECTORY_MODULE],
   [NATIVE_EVENTS.shellCwd]: [SHELL_DIRECTORY_MODULE],
@@ -31,7 +32,13 @@ export const NATIVE_HOOK_ORDER: NativeHookOrder = Object.freeze({
 
 /** Every built-in registration, in no particular order. */
 export function nativeHookRegistrations(): NativeHookRegistration[] {
-  return [...sessionActivityHooks(), ...memoryHooks(), ...browserHooks(), ...shellDirectoryHooks()]
+  return [
+    ...sessionActivityHooks(),
+    ...memoryHooks(),
+    ...browserHooks(),
+    ...shellDirectoryHooks(),
+    ...composerHintHooks(),
+  ]
 }
 
 export function buildNativeHooks(): NativeHooks {

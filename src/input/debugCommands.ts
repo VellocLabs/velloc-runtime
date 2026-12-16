@@ -41,6 +41,7 @@ import { readUserLayer, updateAgentSettings } from '../settings/settingsStore'
 import { currentShellSandboxService } from '../shellSandbox/shellSandboxHolder'
 import { handleDebugSandboxSubcommand, parseDebugSandboxSubcommand } from './debugSandboxCommand'
 import { handleDebugGuardSubcommand, parseDebugGuardSubcommand } from './debugGuardCommand'
+import { handleDebugHintSubcommand, parseDebugHintSubcommand } from './debugHintCommand'
 import { dispatchSkillSlashCommand } from './skillSlashCommand'
 import type { HiddenBrowserSlashCommand } from './slashCommandCatalog'
 import { key, text, title } from './systemMessageParts'
@@ -578,6 +579,7 @@ const DEBUG_USAGE_ROWS: ReadonlyArray<readonly [syntax: string, description: Mes
   ['/debug internal [on|off]', 'slash.out.debug.usage.internal'],
   ['/debug sandbox [on|off|prepare <folder>|revoke <folder>|shape <id>|option <id> on|off]', 'slash.out.debug.usage.sandbox'],
   ['/debug guard [on|off|allow <folder>|disallow <folder>|defaults <group> on|off]', 'slash.out.debug.usage.guard'],
+  ['/debug hint [on|off]', 'slash.out.debug.usage.hint'],
 ]
 
 /** Usage listing shown when `/debug` can't dispatch (skill unavailable). */
@@ -703,6 +705,13 @@ async function handleDebugSlashCommand(
     const guardAction = parseDebugGuardSubcommand(args.trim().slice('guard'.length))
     if (guardAction) {
       return await handleDebugGuardSubcommand(guardAction, rawInput, options.runtimeConfig, options.settingsHomeDir, fs)
+    }
+  }
+
+  if (first === 'hint') {
+    const hintAction = parseDebugHintSubcommand(args.trim().slice('hint'.length))
+    if (hintAction) {
+      return await handleDebugHintSubcommand(hintAction, rawInput, options.runtimeConfig, options.settingsHomeDir, fs)
     }
   }
 

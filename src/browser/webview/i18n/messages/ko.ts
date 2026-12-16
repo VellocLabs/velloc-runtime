@@ -3511,6 +3511,20 @@ export const ko: Messages = {
     '/debug guard 실패: {error}',
   'slash.out.debug.guard.tooMany':
     '허용한 폴더가 이미 {max}개로, 한 번의 호출이 받는 최대치입니다. 먼저 하나를 빼세요.',
+  'slash.out.debug.usage.hint':
+    '입력창 힌트 스위치를 표시/설정합니다: 응답 뒤에 빈 입력창에 다음 메시지 제안을 표시합니다(settings.json에 저장, 다음에 보내는 메시지부터 적용)',
+  'slash.out.debug.hint.on':
+    '**입력창 힌트:** 켜짐(features: composer.hint). 응답 뒤에 빈 입력창에 다음 메시지 제안이 표시될 수 있습니다. Tab 또는 →로 적용합니다. 끄려면 `/debug hint off`를 사용하세요.',
+  'slash.out.debug.hint.off':
+    '**입력창 힌트:** 꺼짐(features: composer.hint). 켜려면 `/debug hint on`을 사용하세요.',
+  'slash.out.debug.hint.switchedOn':
+    '입력창 힌트를 켰습니다(settings.json에 저장). 다음에 보내는 메시지부터, 응답 뒤에 다음 메시지를 제안하는 모델 요청이 한 번 더 이어질 수 있습니다.',
+  'slash.out.debug.hint.switchedOff':
+    '입력창 힌트를 껐습니다(settings.json에 저장). 다음에 보내는 메시지부터 제안을 요청하지 않습니다.',
+  'slash.out.debug.hint.unavailable':
+    '/debug hint를 사용할 수 없습니다: 이 런타임에는 설정 폴더가 없습니다.',
+  'slash.out.debug.hint.failed':
+    '/debug hint 실패: {error}',
   'slash.out.plugins.empty':
     '발견된 플러그인이 없습니다. ~/{dir}/plugins/<name>/ 또는 <cwd>/{dir}/plugins/<name>/ 아래에 플러그인을 배치하고(.claude-plugin/plugin.json 포함) `/plugins enable <name>`으로 사용 설정하세요 — 이 선택은 사용자 범위 플러그인이면 ~/{dir}/enabled-plugins.json에, 프로젝트 범위 플러그인이면 <cwd>/{dir}/enabled-plugins.json에 기록됩니다.',
   'slash.out.plugins.header': '플러그인: 사용 {enabled}개, 사용 안 함 {disabled}개',

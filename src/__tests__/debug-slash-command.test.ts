@@ -793,6 +793,7 @@ describe('/debug internal and the usage listing — catalog text', () => {
       'slash.out.debug.usage.internal',
       'slash.out.debug.usage.sandbox',
       'slash.out.debug.usage.guard',
+      'slash.out.debug.usage.hint',
     ] as const
     const product = getProductName()
     expect(row.message).toBe(
@@ -814,6 +815,7 @@ describe('/debug internal and the usage listing — catalog text', () => {
           + en['slash.out.debug.usage.sandbox'],
         `- \`/debug guard [on|off|allow <folder>|disallow <folder>|defaults <group> on|off]\` — `
           + en['slash.out.debug.usage.guard'],
+        `- \`/debug hint [on|off]\` — ${en['slash.out.debug.usage.hint']}`,
       ].join('\n'),
     )
     expect(keysOf(row)).toEqual([

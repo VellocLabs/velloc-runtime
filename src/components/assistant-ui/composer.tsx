@@ -14,6 +14,7 @@ import {
   useRef,
 } from "react";
 import { useModComposer } from "./use-mod-composer";
+import { composerHintOffered, takesComposerHint, useComposerHintContext } from "./composer-hint-context";
 import { ComposerPassageStrip } from "./composer-passages";
 import { ModPromptVirtualText } from "./mod-prompt-virtual-text";
 import { useModPlaceholder } from "./mod-surface-sites";
@@ -177,6 +178,15 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
     isRunning,
     isBlocked: awaitingAnswer,
   });
+  // The session's guess at the next message (F-46) shows dim in the empty
+  // box the same way; a mod's own suggestion comes first.
+  const composerHint = composerHintOffered({
+    hint: useComposerHintContext(),
+    isRunning,
+    isBlocked: awaitingAnswer,
+    modSuggestion,
+    modVirtualText,
+  });
   const history = useComposerHistory();
   const handleComposerKeyDown = (
     e: ReactKeyboardEvent<HTMLTextAreaElement>,
@@ -205,6 +215,11 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
       plainKey &&
       takeSuggestion()
     ) {
+      e.preventDefault();
+      return;
+    }
+    if (plainKey && takesComposerHint(e.key, state.text, composerHint)) {
+      composer.setText(composerHint);
       e.preventDefault();
       return;
     }
@@ -315,6 +330,7 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
               ref={composerInput}
               data-testid="composer-input"
               data-mod-suggestion={modSuggestion !== null ? "true" : undefined}
+              data-composer-hint={composerHint !== null ? "true" : undefined}
               disabled={composerDisabled}
               // Say WHY the box is dead. `awaitingAnswer` explains itself on
               // screen (the question card is auto-revealed above); a wire that
@@ -339,11 +355,13 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
               // The send shortcuts live in the Send button's tooltip and the
               // hint line; the empty composer invites a first task in a new
               // thread and points at slash commands after that.
-              // A mod's suggestion (`$.prompt.suggest`) shows dim in its place.
+              // A mod's suggestion (`$.prompt.suggest`) shows dim in its place,
+              // and after it the session's composer hint.
               placeholder={
                 modVirtualText !== null
                   ? undefined
                   : (modSuggestion ??
+                    composerHint ??
                     (hasMessages
                       ? t('composer.placeholder')
                       : emptyThreadPlaceholder))

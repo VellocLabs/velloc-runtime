@@ -34,6 +34,8 @@ import type { TopicBroker } from './TopicBroker'
 import { modRosterAttach, modRosterDetach } from '../../mods/modSlotRegistry'
 import { turnBoard } from '../../sessions/turnBoard'
 import { turnTopic } from '../../sessions/turnProtocol'
+import { forgetComposerHint } from '../../composerHint/hintRun'
+import { hintTopic } from '../../composerHint/hintProtocol'
 import { sessionDetailEvent, sessionDetailSnapshot } from './sessionDetailProjection'
 import type { ActionSpec, ConnectionInfo, HandlerRequest, TopicProvider } from './types'
 
@@ -889,6 +891,8 @@ export function installSessionSurface(
       }
       broker.dropTopic(turnTopic(sessionId))
       turnBoard.forget(sessionId)
+      broker.dropTopic(hintTopic(sessionId))
+      forgetComposerHint(sessionId)
       attachedKinds.delete(sessionId)
     },
     submit: (sessionId, payload) => {

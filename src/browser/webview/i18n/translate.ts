@@ -422,6 +422,20 @@ export const BOOTSTRAP_MESSAGES: Partial<Record<MessageKey, string>> = {
     '/debug guard failed: {error}',
   'slash.out.debug.guard.tooMany':
     'The folders you allow already number {max}, the most a call takes; disallow one first.',
+  'slash.out.debug.usage.hint':
+    'show/set the composer hint switch: a suggested next message in the empty input box after a reply (saved to settings.json, applies from the next message you send)',
+  'slash.out.debug.hint.on':
+    '**Composer hint:** on (features: composer.hint). After a reply, the empty input box may show a suggested next message; Tab or → takes it. Use `/debug hint off` to switch it off.',
+  'slash.out.debug.hint.off':
+    '**Composer hint:** off (features: composer.hint). Use `/debug hint on` to switch it on.',
+  'slash.out.debug.hint.switchedOn':
+    'Composer hint switched on (saved to settings.json). From the next message you send, a reply may be followed by one more model request that suggests your next message.',
+  'slash.out.debug.hint.switchedOff':
+    'Composer hint switched off (saved to settings.json). From the next message you send, no suggestion is requested.',
+  'slash.out.debug.hint.unavailable':
+    '/debug hint is unavailable: this runtime has no settings folder.',
+  'slash.out.debug.hint.failed':
+    '/debug hint failed: {error}',
   'slash.out.plugins.empty':
     'No plugins discovered. Place a plugin under ~/{dir}/plugins/<name>/ or <cwd>/{dir}/plugins/<name>/ (with .claude-plugin/plugin.json), then enable it with `/plugins enable <name>` — which records the choice in ~/{dir}/enabled-plugins.json for a user-scope plugin, or <cwd>/{dir}/enabled-plugins.json for a project-scope one.',
   'slash.out.plugins.header': 'Plugins: {enabled} enabled, {disabled} disabled',
