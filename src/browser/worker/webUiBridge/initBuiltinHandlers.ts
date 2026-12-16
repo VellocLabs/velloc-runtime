@@ -5,7 +5,6 @@
 
 import { handleAgentBridgeRequest } from '../../bridge/adapter/agentBridgeAdapter'
 import { handleProfileBridgeRequest } from '../../bridge/adapter/profileBridgeAdapter'
-import { handleShellGuardBridgeRequest } from '../../bridge/adapter/shellGuardBridgeAdapter'
 import { handleMemoryBridgeRequest } from '../../bridge/adapter/memoryBridgeAdapter'
 import { handleSessionModelsBridgeRequest } from '../../bridge/adapter/sessionModelsBridgeAdapter'
 import { handleFeaturesBridgeRequest } from '../../bridge/adapter/featuresBridgeAdapter'
@@ -244,28 +243,6 @@ export function initBuiltinWebUiBridgeHandlers(): void {
           {
             namespace: 'nexus',
             capability: 'profile',
-            action: 'changed',
-          } as never,
-          payload as unknown as Record<string, unknown>,
-        )
-      },
-    })
-  })
-
-  // ---- shellGuard -----------------------------------------------------
-  // The user layer's `shellGuard` section; the default folders resolve from the published host
-  // environment. Broadcasts `shellGuard.changed`.
-  registerWebUiBridgeHandler('shellGuard', async (request, ctx) => {
-    const settingsRoot = await resolveSettingsRoot(ctx, ctx.directBridge)
-    return handleShellGuardBridgeRequest(request, {
-      homeDir: settingsRoot,
-      fs: ctx.fs,
-      environment: () => getActiveSessionManager()?.getHostEnvironmentEnv() ?? {},
-      broadcastChanged: payload => {
-        ctx.broadcastEvent(
-          {
-            namespace: 'nexus',
-            capability: 'shellGuard',
             action: 'changed',
           } as never,
           payload as unknown as Record<string, unknown>,

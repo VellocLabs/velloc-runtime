@@ -44,7 +44,7 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
     return { allow: [], omitted: root ? [{ path: root, source: 'projectRoot', reason: 'form' }] : [] }
   }
   const settings = input.userSettings ?? {}
-  // Only `false` switches an ecosystem off, as on the settings page.
+  // Only `false` switches an ecosystem off, as `/debug guard defaults` writes it.
   const off = new Set(Object.entries(settings.defaults ?? {}).filter(([, on]) => on === false).map(([id]) => id))
   const candidates: Array<{ path: string; source: GuardRuleSource }> = [
     { path: root, source: 'projectRoot' },

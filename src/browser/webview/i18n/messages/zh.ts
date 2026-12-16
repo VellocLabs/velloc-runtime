@@ -1250,47 +1250,6 @@ export const zh: Messages = {
   'permission.feedbackPlaceholder': '可选：告诉模型该怎么改…',
   'permission.startedBy': '由 {name} 发起',
   'permission.awaitingLead': '等待主导会话批准',
-  'shellGuard.settings.title': 'Shell 写入防护',
-  'shellGuard.settings.description': '在 Windows 上，“自动接受编辑”模式下原本不经询问直接运行的 shell 命令会在写入防护下运行：命令只能写入项目文件夹、你允许的文件夹以及下方的默认文件夹。写入其他位置会被阻止并报告，命令继续运行。',
-  'shellGuard.settings.enable': '防护 shell 命令',
-  'shellGuard.settings.enableDescription': '关闭后，“自动接受编辑”模式下 shell 命令的运行和询问方式与没有写入防护时相同。',
-  'shellGuard.settings.saveFailed': '无法保存此更改。',
-  'shellGuard.settings.loadFailed': '无法读取写入防护设置。',
-  'shellGuard.settings.allowWrite.title': '你允许的文件夹',
-  'shellGuard.settings.allowWrite.description': '受防护的命令也可以写入这些文件夹及其中的所有内容。项目无法在此添加文件夹。',
-  'shellGuard.settings.allowWrite.empty': '还没有文件夹。',
-  'shellGuard.settings.allowWrite.inputAria': '要允许的文件夹',
-  'shellGuard.settings.allowWrite.add': '添加',
-  'shellGuard.settings.allowWrite.remove': '移除',
-  'shellGuard.settings.allowWrite.removeAria': '移除 {path}',
-  'shellGuard.settings.allowWrite.invalid': '请输入以盘符或网络共享开头的完整路径，例如 D:\\builds，且不含“..”。',
-  'shellGuard.settings.allowWrite.duplicate': '此文件夹已在列表中。',
-  'shellGuard.settings.defaults.title': '默认文件夹',
-  'shellGuard.settings.defaults.description': '在这台电脑上找到的缓存、包存储和工具文件夹，按工具分组。关闭某一组后，受防护的命令将不能写入其中；另一组也列出的文件夹，在那一组开启时仍然允许写入。',
-  'shellGuard.settings.defaults.none': '这台电脑上没有。',
-  'shellGuard.settings.defaults.toggleAria': '允许写入 {group} 文件夹',
-  'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',
-  'shellGuard.ecosystem.temp': '临时文件夹',
-  'shellGuard.ecosystem.generic': '通用缓存',
-  'shellGuard.ecosystem.node': 'Node.js',
-  'shellGuard.ecosystem.python': 'Python',
-  'shellGuard.ecosystem.jvm': 'Java / JVM',
-  'shellGuard.ecosystem.android': 'Android',
-  'shellGuard.ecosystem.flutter': 'Flutter / Dart',
-  'shellGuard.ecosystem.dotnet': '.NET',
-  'shellGuard.ecosystem.rust': 'Rust',
-  'shellGuard.ecosystem.go': 'Go',
-  'shellGuard.ecosystem.ruby': 'Ruby',
-  'shellGuard.ecosystem.php': 'PHP',
-  'shellGuard.ecosystem.functional': 'Haskell、OCaml、Elixir、Erlang、Swift',
-  'shellGuard.ecosystem.cpp': 'C / C++',
-  'shellGuard.ecosystem.buildSystems': '构建系统',
-  'shellGuard.ecosystem.otherLanguages': '其他语言',
-  'shellGuard.ecosystem.toolManagers': '工具包管理器',
-  'shellGuard.ecosystem.localAi': '本地 AI 工具',
-  'shellGuard.ecosystem.shellsVcs': 'Shell 与版本控制',
-  'shellGuard.ecosystem.cloud': '容器与云工具',
-  'shellGuard.ecosystem.typescript': 'TypeScript',
   'shellGuard.unguarded.message': '此会话中的一条 shell 命令在没有写入防护的情况下运行：{cause}。它的写入未受限制。',
   'shellGuard.unguarded.dismiss': '关闭',
   'shellGuard.unguarded.cause.dllMissing': '此客户端未安装防护组件',
@@ -1977,7 +1936,6 @@ export const zh: Messages = {
   'settings.nav.mcp': 'MCP',
   'settings.nav.instructions': '指令',
   'settings.nav.memory': '记忆',
-  'settings.nav.shellGuard': '写入防护',
   'settings.nav.features': '技能',
   'settings.nav.plugins': '插件与模组',
   'settings.nav.network': '网络',
@@ -3437,6 +3395,54 @@ export const zh: Messages = {
     '正在撤销 shell 沙盒对 {folder} 的准备。大文件夹需要一些时间；运行 /debug sandbox 查看进度。',
   'slash.out.debug.sandbox.failed':
     '/debug sandbox 失败：{error}',
+  'slash.out.debug.usage.guard':
+    '显示/设置 shell 写入防护开关、你允许的文件夹和默认文件夹组（保存到 settings.json，从下一次 shell 调用起生效）',
+  'slash.out.debug.guard.title':
+    'Shell 写入防护',
+  'slash.out.debug.guard.switchOn':
+    '**开关：** 开 (shellGuard.enabled)',
+  'slash.out.debug.guard.switchOff':
+    '**开关：** 关 (shellGuard.enabled)',
+  'slash.out.debug.guard.allowedHeading':
+    '**你允许的文件夹** (shellGuard.allowWrite)：',
+  'slash.out.debug.guard.none':
+    '无',
+  'slash.out.debug.guard.defaultsHeading':
+    '**默认文件夹组** (shellGuard.defaults)：',
+  'slash.out.debug.guard.groupOn':
+    '开',
+  'slash.out.debug.guard.groupOff':
+    '关',
+  'slash.out.debug.guard.groupNoFolders':
+    '此电脑上没有',
+  'slash.out.debug.guard.hint':
+    '用 `/debug guard on|off` 切换；`/debug guard allow <文件夹>` 和 `/debug guard disallow <文件夹>` 修改你允许的文件夹；`/debug guard defaults <组> on|off` 切换一个默认文件夹组。',
+  'slash.out.debug.guard.unavailable':
+    '/debug guard 不可用：此运行时没有设置文件夹。',
+  'slash.out.debug.guard.switchedOn':
+    'Shell 写入防护已开启（已保存到 settings.json）。在“接受编辑”模式下，此后的 shell 调用都在防护下运行；会话的工具说明从其下次启动起跟随。',
+  'slash.out.debug.guard.switchedOff':
+    'Shell 写入防护已关闭（已保存到 settings.json）。在“接受编辑”模式下，此后的 shell 调用会像没有防护时一样询问并运行；会话的工具说明从其下次启动起跟随。',
+  'slash.out.debug.guard.unknownGroup':
+    '未知的组 {group}；可用的组为 {groups}。',
+  'slash.out.debug.guard.groupSwitchedOn':
+    '默认文件夹组 {group} 已开启（已保存到 settings.json）。从下一次 shell 调用起，受防护的命令可以写入其文件夹。',
+  'slash.out.debug.guard.groupSwitchedOff':
+    '默认文件夹组 {group} 已关闭（已保存到 settings.json）。从下一次 shell 调用起，受防护的命令不能写入其文件夹，除非另一个开启的组也列出了它们。',
+  'slash.out.debug.guard.notAbsolute':
+    '{folder} 不是完整的文件夹路径；请输入以驱动器号或网络共享开头、不含 ".." 的路径，例如 D:\\builds。',
+  'slash.out.debug.guard.alreadyAllowed':
+    '{folder} 已在你允许的文件夹中。',
+  'slash.out.debug.guard.allowedNow':
+    '受防护的命令现在可以写入 {folder} 及其中的所有内容（已保存到 settings.json）。',
+  'slash.out.debug.guard.notListed':
+    '{folder} 不在你允许的文件夹中。',
+  'slash.out.debug.guard.disallowed':
+    '已从你允许的文件夹中移除 {folder}（已保存到 settings.json）。',
+  'slash.out.debug.guard.failed':
+    '/debug guard 失败：{error}',
+  'slash.out.debug.guard.tooMany':
+    '你允许的文件夹已有 {max} 个，这是一次调用可接受的上限；请先移除一个。',
   'slash.out.plugins.empty':
     '未发现任何插件。请将插件放到 ~/{dir}/plugins/<name>/ 或 <cwd>/{dir}/plugins/<name>/ 下（需包含 .claude-plugin/plugin.json），然后用 `/plugins enable <name>` 启用它 — 用户范围的插件会记录在 ~/{dir}/enabled-plugins.json 中，项目范围的插件则记录在 <cwd>/{dir}/enabled-plugins.json 中。',
   'slash.out.plugins.header': '插件：已启用 {enabled} 个，已禁用 {disabled} 个',

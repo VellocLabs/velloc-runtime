@@ -1,40 +1,57 @@
 /**
- * Worker-side handlers for the `shellGuard` bridge namespace; owns the
- * `shellGuard` section of the USER settings file only (F-45 G21: a repository
- * cannot widen what a guarded command may write). Security: `setField` refuses
- * a folder that is not in rule form (G1) and an unknown ecosystem id, and
- * writes nothing then.
+ * Reads and writes the `shellGuard` section of the USER settings file only
+ * (F-45 G21: a repository cannot widen what a guarded command may write); the
+ * runtime's `/debug guard` uses it. Security: `writeGuardSettings` refuses a
+ * folder that is not in rule form (G1) and an unknown ecosystem id, and writes
+ * nothing then.
  */
 
-import type {
-  BrowserBridgeRequest,
-  BrowserBridgeResponse,
-  ShellGuardBridgeActionMap,
-  ShellGuardFieldPatch,
-  ShellGuardValues,
-} from '../protocol'
-import type { RuntimeFs } from '../../../utils/fs/runtimeFs'
-import type { NexusShellGuardSettings } from '../../../settings/settingsTypes'
-import { readUserLayer, updateSectionInSource } from '../../../settings/settingsStore'
+import type { RuntimeFs } from '../utils/fs/runtimeFs'
+import type { NexusShellGuardSettings } from '../settings/settingsTypes'
+import { readUserLayer, updateSectionInSource } from '../settings/settingsStore'
 import {
   GUARD_ECOSYSTEMS,
   guardDefaults,
   isGuardEcosystem,
   type GuardEnvironment,
-} from '../../../shellGuard/guardDefaults'
-import { GUARD_MAX_RULES, guardFolderKey, isGuardRuleForm } from '../../../shellGuard/guardRuleForm'
+} from './guardDefaults'
+import { GUARD_MAX_RULES, guardFolderKey, isGuardRuleForm } from './guardRuleForm'
 
-export type ShellGuardAdapterContext = {
-  /** User home directory the settings file anchors to (`resolveSettingsRoot`). */
+/** One ecosystem's generated default folders and its switch. */
+export type ShellGuardDefaultsGroup = {
+  /** A `GuardEcosystem` id. */
+  ecosystem: string
+  /** False when `shellGuard.defaults.<ecosystem>` is `false`. */
+  on: boolean
+  /** The folders this computer's environment resolves, listed even when off. */
+  folders: string[]
+}
+
+export type ShellGuardValues = {
+  /** `shellGuard.enabled`, default true. */
+  enabled: boolean
+  /** `shellGuard.allowWrite`, the entries a call can use. */
+  allowWrite: string[]
+  /** Every ecosystem, in table order. */
+  defaults: ShellGuardDefaultsGroup[]
+}
+
+export type ShellGuardFieldPatch = {
+  /** `null` clears the field (back to on). */
+  enabled?: boolean | null
+  /** Replaces the list; `null` or `[]` clears it. Every entry must be in rule form. */
+  allowWrite?: string[] | null
+  /** Per ecosystem: `false` switches its defaults off, `true` back on. */
+  defaults?: Record<string, boolean>
+}
+
+export type ShellGuardSettingsContext = {
+  /** User home directory the settings file anchors to. */
   homeDir: string
   fs: RuntimeFs
   /** The published host environment the default folders resolve from. */
   environment: () => GuardEnvironment
-  /** Fires after a successful `setField`; broadcasts `shellGuard.changed`. */
-  broadcastChanged?: (payload: { values: ShellGuardValues }) => void
 }
-
-export type ShellGuardAction = keyof ShellGuardBridgeActionMap
 
 export class ShellGuardPatchError extends Error {
   constructor(message: string) {
@@ -146,66 +163,39 @@ function applyPatch(
   return Object.keys(next).length > 0 ? next : undefined
 }
 
-async function handleSnapshot(ctx: ShellGuardAdapterContext): Promise<ShellGuardBridgeActionMap['snapshot']['result']> {
+/** The section as a call reads it, with the default folders this environment resolves. */
+export async function readGuardSettings(ctx: ShellGuardSettingsContext): Promise<ShellGuardValues> {
   const { settings } = await readUserLayer(ctx.homeDir, ctx.fs)
-  return { values: valuesOf(settings.shellGuard, ctx.environment()) }
+  return valuesOf(settings.shellGuard, ctx.environment())
 }
 
-async function handleSetField(
-  payload: ShellGuardBridgeActionMap['setField']['payload'],
-  ctx: ShellGuardAdapterContext,
-): Promise<ShellGuardBridgeActionMap['setField']['result']> {
-  const patch = payload?.patch === undefined ? {} : payload.patch
+/** Applies `patch` to the user layer; throws `ShellGuardPatchError` and writes nothing for a bad patch. */
+export async function writeGuardSettings(
+  patch: ShellGuardFieldPatch,
+  ctx: ShellGuardSettingsContext,
+): Promise<ShellGuardValues> {
   checkPatch(patch)
   const updated = await updateSectionInSource('userSettings', { homeDir: ctx.homeDir }, ctx.fs, 'shellGuard', prev =>
     applyPatch(prev, patch),
   )
-  const values = valuesOf(updated.shellGuard, ctx.environment())
-  ctx.broadcastChanged?.({ values })
-  return { ok: true, values }
+  return valuesOf(updated.shellGuard, ctx.environment())
 }
 
-/** Exported for unit tests that call the handlers without a request envelope. */
-export const shellGuardHandlers = {
-  snapshot: handleSnapshot,
-  setField: handleSetField,
-}
-
-/** Dispatches a `shellGuard/*` request; a handler's error answers `{ ok: false }`. */
-export async function handleShellGuardBridgeRequest(
-  request: BrowserBridgeRequest,
-  ctx: ShellGuardAdapterContext,
-): Promise<BrowserBridgeResponse> {
-  const action = request.route.action as ShellGuardAction
-  try {
-    let result: unknown
-    switch (action) {
-      case 'snapshot':
-        result = await handleSnapshot(ctx)
-        break
-      case 'setField':
-        result = await handleSetField(request.payload as ShellGuardBridgeActionMap['setField']['payload'], ctx)
-        break
-      default: {
-        const _exhaustive: never = action
-        return {
-          id: request.id,
-          route: request.route,
-          ok: false,
-          error: { code: 'unknown_action', message: `Unknown shellGuard action: ${String(_exhaustive)}` },
-        }
-      }
-    }
-    return { id: request.id, route: request.route, ok: true, result } as BrowserBridgeResponse
-  } catch (e) {
-    return {
-      id: request.id,
-      route: request.route,
-      ok: false,
-      error: {
-        code: e instanceof ShellGuardPatchError ? 'invalid_payload' : 'shellGuard_handler_error',
-        message: e instanceof Error ? e.message : String(e),
-      },
-    }
-  }
+/**
+ * Builds the patch from the stored folders a call can use, inside the same
+ * serialized read-modify-write, so a write that lands between a read and this
+ * one is never lost. `plan` returning `null` writes nothing; a bad patch
+ * throws `ShellGuardPatchError` and writes nothing.
+ */
+export async function editGuardSettings(
+  plan: (current: { allowWrite: string[] }) => ShellGuardFieldPatch | null,
+  ctx: ShellGuardSettingsContext,
+): Promise<ShellGuardValues> {
+  const updated = await updateSectionInSource('userSettings', { homeDir: ctx.homeDir }, ctx.fs, 'shellGuard', prev => {
+    const patch = plan({ allowWrite: usableFolders(prev?.allowWrite ?? []) })
+    if (patch === null) return prev
+    checkPatch(patch)
+    return applyPatch(prev, patch)
+  })
+  return valuesOf(updated.shellGuard, ctx.environment())
 }

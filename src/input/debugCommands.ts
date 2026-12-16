@@ -40,6 +40,7 @@ import { fsForContext, type RuntimeFs } from '../utils/fs/runtimeFs'
 import { readUserLayer, updateAgentSettings } from '../settings/settingsStore'
 import { currentShellSandboxService } from '../shellSandbox/shellSandboxHolder'
 import { handleDebugSandboxSubcommand, parseDebugSandboxSubcommand } from './debugSandboxCommand'
+import { handleDebugGuardSubcommand, parseDebugGuardSubcommand } from './debugGuardCommand'
 import { dispatchSkillSlashCommand } from './skillSlashCommand'
 import type { HiddenBrowserSlashCommand } from './slashCommandCatalog'
 import { key, text, title } from './systemMessageParts'
@@ -525,6 +526,20 @@ async function handleDebugStatusSubcommand(
       : '- **shell sandbox:** (unavailable in this runtime)',
   )
 
+  // 3c. Shell write guard switch (settings.json, next shell call)
+  if (options.settingsHomeDir) {
+    try {
+      const { settings } = await readUserLayer(options.settingsHomeDir, fs)
+      lines.push(
+        `- **shell write guard:** ${settings.shellGuard?.enabled === false ? 'off' : 'ON'} (next shell call; /debug guard for details)`,
+      )
+    } catch {
+      lines.push('- **shell write guard:** (read failed)')
+    }
+  } else {
+    lines.push('- **shell write guard:** (no settings folder in this runtime)')
+  }
+
   // 4. Ring buffer time range
   if (entries.length > 0) {
     const oldest = new Date(entries[0]!.timeMs).toLocaleTimeString()
@@ -562,6 +577,7 @@ const DEBUG_USAGE_ROWS: ReadonlyArray<readonly [syntax: string, description: Mes
   ['/debug inspect [on|off]', 'slash.out.debug.usage.inspect'],
   ['/debug internal [on|off]', 'slash.out.debug.usage.internal'],
   ['/debug sandbox [on|off|prepare <folder>|revoke <folder>|shape <id>|option <id> on|off]', 'slash.out.debug.usage.sandbox'],
+  ['/debug guard [on|off|allow <folder>|disallow <folder>|defaults <group> on|off]', 'slash.out.debug.usage.guard'],
 ]
 
 /** Usage listing shown when `/debug` can't dispatch (skill unavailable). */
@@ -680,6 +696,13 @@ async function handleDebugSlashCommand(
     const sandboxAction = parseDebugSandboxSubcommand(args.trim().slice('sandbox'.length))
     if (sandboxAction) {
       return await handleDebugSandboxSubcommand(sandboxAction, rawInput, options.runtimeConfig)
+    }
+  }
+
+  if (first === 'guard') {
+    const guardAction = parseDebugGuardSubcommand(args.trim().slice('guard'.length))
+    if (guardAction) {
+      return await handleDebugGuardSubcommand(guardAction, rawInput, options.runtimeConfig, options.settingsHomeDir, fs)
     }
   }
 

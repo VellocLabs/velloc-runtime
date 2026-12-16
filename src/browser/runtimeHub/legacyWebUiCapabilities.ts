@@ -70,10 +70,6 @@ export const LEGACY_WEBUI_CAPABILITIES = {
   },
   // The tier dictionary and which model each session type routes to.
   sessionModels: { snapshot: 'observe', autoTiers: 'observe', setField: 'control' },
-  // What a guarded shell command may write (F-45): the read names host folders
-  // outside any session, and the write widens what every guarded command may
-  // change on the host's disk.
-  shellGuard: { snapshot: 'full', setField: 'full' },
   // A server config carries its launch command and env — where MCP secrets
   // live. A manager may hold them (a remote the owner trusts with providers).
   // `testConnect` connects the config the form holds: a manager may already

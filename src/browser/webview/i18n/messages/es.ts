@@ -1263,47 +1263,6 @@ export const es: Messages = {
     'Opcional: indique al modelo qué debería hacer de otra manera…',
   'permission.startedBy': 'Iniciado por {name}',
   'permission.awaitingLead': 'Esperando aprobación en la sesión principal',
-  'shellGuard.settings.title': 'Protección de escritura de la shell',
-  'shellGuard.settings.description': 'En Windows, en el modo Aceptar ediciones, los comandos de shell que se ejecutarían sin preguntar se ejecutan con la protección de escritura: un comando solo puede escribir en la carpeta del proyecto, en las carpetas que usted permita y en las carpetas predeterminadas de abajo. Las escrituras en cualquier otro lugar se bloquean y se informan, y el comando sigue ejecutándose.',
-  'shellGuard.settings.enable': 'Proteger los comandos de shell',
-  'shellGuard.settings.enableDescription': 'Si está desactivada, los comandos de shell en el modo Aceptar ediciones se ejecutan y se consultan como sin la protección de escritura.',
-  'shellGuard.settings.saveFailed': 'No se pudo guardar el cambio.',
-  'shellGuard.settings.loadFailed': 'No se pudo leer la configuración de la protección de escritura.',
-  'shellGuard.settings.allowWrite.title': 'Carpetas que usted permite',
-  'shellGuard.settings.allowWrite.description': 'Los comandos protegidos también pueden escribir en estas carpetas y en todo lo que contienen. Un proyecto no puede añadir carpetas aquí.',
-  'shellGuard.settings.allowWrite.empty': 'Todavía no hay carpetas.',
-  'shellGuard.settings.allowWrite.inputAria': 'Carpeta que permitir',
-  'shellGuard.settings.allowWrite.add': 'Añadir',
-  'shellGuard.settings.allowWrite.remove': 'Quitar',
-  'shellGuard.settings.allowWrite.removeAria': 'Quitar {path}',
-  'shellGuard.settings.allowWrite.invalid': 'Escriba una ruta completa que empiece por una letra de unidad o un recurso compartido de red, como D:\\builds, sin "..".',
-  'shellGuard.settings.allowWrite.duplicate': 'Esta carpeta ya está en la lista.',
-  'shellGuard.settings.defaults.title': 'Carpetas predeterminadas',
-  'shellGuard.settings.defaults.description': 'Cachés, almacenes de paquetes y carpetas de herramientas encontrados en este equipo, por herramienta. Desactive un grupo para que los comandos protegidos no escriban allí; una carpeta que también figura en otro grupo sigue permitida mientras ese grupo esté activado.',
-  'shellGuard.settings.defaults.none': 'Ninguna en este equipo.',
-  'shellGuard.settings.defaults.toggleAria': 'Permitir escrituras en las carpetas de {group}',
-  'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',
-  'shellGuard.ecosystem.temp': 'Carpetas temporales',
-  'shellGuard.ecosystem.generic': 'Cachés generales',
-  'shellGuard.ecosystem.node': 'Node.js',
-  'shellGuard.ecosystem.python': 'Python',
-  'shellGuard.ecosystem.jvm': 'Java / JVM',
-  'shellGuard.ecosystem.android': 'Android',
-  'shellGuard.ecosystem.flutter': 'Flutter / Dart',
-  'shellGuard.ecosystem.dotnet': '.NET',
-  'shellGuard.ecosystem.rust': 'Rust',
-  'shellGuard.ecosystem.go': 'Go',
-  'shellGuard.ecosystem.ruby': 'Ruby',
-  'shellGuard.ecosystem.php': 'PHP',
-  'shellGuard.ecosystem.functional': 'Haskell, OCaml, Elixir, Erlang, Swift',
-  'shellGuard.ecosystem.cpp': 'C / C++',
-  'shellGuard.ecosystem.buildSystems': 'Sistemas de compilación',
-  'shellGuard.ecosystem.otherLanguages': 'Otros lenguajes',
-  'shellGuard.ecosystem.toolManagers': 'Gestores de paquetes de herramientas',
-  'shellGuard.ecosystem.localAi': 'Herramientas de IA local',
-  'shellGuard.ecosystem.shellsVcs': 'Shells y control de versiones',
-  'shellGuard.ecosystem.cloud': 'Contenedores y herramientas de la nube',
-  'shellGuard.ecosystem.typescript': 'TypeScript',
   'shellGuard.unguarded.message': 'Un comando de shell de esta sesión se ejecutó sin la protección de escritura: {cause}. Sus escrituras no se limitaron.',
   'shellGuard.unguarded.dismiss': 'Cerrar',
   'shellGuard.unguarded.cause.dllMissing': 'la protección no está instalada con este cliente',
@@ -2003,7 +1962,6 @@ export const es: Messages = {
   'settings.nav.mcp': 'MCP',
   'settings.nav.instructions': 'Instrucciones',
   'settings.nav.memory': 'Memoria',
-  'settings.nav.shellGuard': 'Protección de escritura',
   'settings.nav.features': 'Skills',
   'settings.nav.plugins': 'Complementos y mods',
   'settings.nav.network': 'Red',
@@ -3565,6 +3523,54 @@ export const es: Messages = {
     'Revocando la preparación de {folder} para el sandbox de shell. Una carpeta grande tarda un poco; ejecute /debug sandbox para seguirlo.',
   'slash.out.debug.sandbox.failed':
     '/debug sandbox falló: {error}',
+  'slash.out.debug.usage.guard':
+    'mostrar/cambiar el interruptor de la protección de escritura del shell, las carpetas que permites y los grupos de carpetas predeterminados (se guarda en settings.json y se aplica a la siguiente llamada al shell)',
+  'slash.out.debug.guard.title':
+    'Protección de escritura del shell',
+  'slash.out.debug.guard.switchOn':
+    '**Interruptor:** activado (shellGuard.enabled)',
+  'slash.out.debug.guard.switchOff':
+    '**Interruptor:** desactivado (shellGuard.enabled)',
+  'slash.out.debug.guard.allowedHeading':
+    '**Carpetas que permites** (shellGuard.allowWrite):',
+  'slash.out.debug.guard.none':
+    'ninguna',
+  'slash.out.debug.guard.defaultsHeading':
+    '**Grupos de carpetas predeterminados** (shellGuard.defaults):',
+  'slash.out.debug.guard.groupOn':
+    'activado',
+  'slash.out.debug.guard.groupOff':
+    'desactivado',
+  'slash.out.debug.guard.groupNoFolders':
+    'ninguna en este equipo',
+  'slash.out.debug.guard.hint':
+    'Usa `/debug guard on|off` para cambiarla; `/debug guard allow <carpeta>` y `/debug guard disallow <carpeta>` cambian las carpetas que permites; `/debug guard defaults <grupo> on|off` cambia un grupo de carpetas predeterminado.',
+  'slash.out.debug.guard.unavailable':
+    '/debug guard no está disponible: este entorno de ejecución no tiene carpeta de configuración.',
+  'slash.out.debug.guard.switchedOn':
+    'Protección de escritura del shell activada (guardado en settings.json). En el modo Aceptar ediciones, las llamadas al shell se ejecutan con ella a partir de ahora; las descripciones de herramientas de una sesión la siguen desde su próximo inicio.',
+  'slash.out.debug.guard.switchedOff':
+    'Protección de escritura del shell desactivada (guardado en settings.json). En el modo Aceptar ediciones, las llamadas al shell preguntan y se ejecutan a partir de ahora como sin ella; las descripciones de herramientas de una sesión la siguen desde su próximo inicio.',
+  'slash.out.debug.guard.unknownGroup':
+    'Grupo desconocido {group}; los grupos son {groups}.',
+  'slash.out.debug.guard.groupSwitchedOn':
+    'Grupo de carpetas predeterminado {group} activado (guardado en settings.json). Los comandos protegidos pueden escribir en sus carpetas desde la siguiente llamada al shell.',
+  'slash.out.debug.guard.groupSwitchedOff':
+    'Grupo de carpetas predeterminado {group} desactivado (guardado en settings.json). Desde la siguiente llamada al shell, los comandos protegidos no pueden escribir en sus carpetas salvo que otro grupo activado las incluya.',
+  'slash.out.debug.guard.notAbsolute':
+    '{folder} no es una ruta de carpeta completa; indica una ruta que empiece por una letra de unidad o un recurso compartido de red, como D:\\builds, sin "..".',
+  'slash.out.debug.guard.alreadyAllowed':
+    '{folder} ya está entre las carpetas que permites.',
+  'slash.out.debug.guard.allowedNow':
+    'Los comandos protegidos ya pueden escribir en {folder} y en todo su contenido (guardado en settings.json).',
+  'slash.out.debug.guard.notListed':
+    '{folder} no está entre las carpetas que permites.',
+  'slash.out.debug.guard.disallowed':
+    '{folder} ya no está entre las carpetas que permites (guardado en settings.json).',
+  'slash.out.debug.guard.failed':
+    '/debug guard falló: {error}',
+  'slash.out.debug.guard.tooMany':
+    'Ya permites {max} carpetas, el máximo que admite una llamada; quita una primero.',
   'slash.out.plugins.empty':
     'No se ha encontrado ningún complemento. Coloque un complemento en ~/{dir}/plugins/<name>/ o <cwd>/{dir}/plugins/<name>/ (con .claude-plugin/plugin.json) y actívelo con `/plugins enable <name>` — lo que registra la elección en ~/{dir}/enabled-plugins.json si el complemento es de ámbito de usuario, o en <cwd>/{dir}/enabled-plugins.json si es de ámbito de proyecto.',
   'slash.out.plugins.header': 'Complementos: {enabled} activados, {disabled} desactivados',

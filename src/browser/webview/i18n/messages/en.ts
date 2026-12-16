@@ -1298,47 +1298,6 @@ export const en = {
   'permission.awaitingLead': 'Waiting for approval in the lead session',
 
   // ── Shell write guard (F-45) ─────────────────────────────────────────
-  'shellGuard.settings.title': 'Shell write guard',
-  'shellGuard.settings.description': 'On Windows, in Accept edits mode, shell commands that would run without asking run with the write guard: a command may write only in the project folder, the folders you allow and the default folders below. Writes anywhere else are blocked and reported, and the command keeps running.',
-  'shellGuard.settings.enable': 'Guard shell commands',
-  'shellGuard.settings.enableDescription': 'When off, shell commands in Accept edits mode run and ask as they do without the write guard.',
-  'shellGuard.settings.saveFailed': 'The change could not be saved.',
-  'shellGuard.settings.loadFailed': "Couldn't read the write guard settings.",
-  'shellGuard.settings.allowWrite.title': 'Folders you allow',
-  'shellGuard.settings.allowWrite.description': 'Guarded commands may also write in these folders and everything inside them. A project cannot add folders here.',
-  'shellGuard.settings.allowWrite.empty': 'No folders yet.',
-  'shellGuard.settings.allowWrite.inputAria': 'Folder to allow',
-  'shellGuard.settings.allowWrite.add': 'Add',
-  'shellGuard.settings.allowWrite.remove': 'Remove',
-  'shellGuard.settings.allowWrite.removeAria': 'Remove {path}',
-  'shellGuard.settings.allowWrite.invalid': 'Enter a full path that starts with a drive letter or a network share, such as D:\\builds, without "..".',
-  'shellGuard.settings.allowWrite.duplicate': 'This folder is already in the list.',
-  'shellGuard.settings.defaults.title': 'Default folders',
-  'shellGuard.settings.defaults.description': 'Caches, package stores and tool folders found on this computer, by tool. Turn a group off to keep guarded commands from writing there; a folder that another group also lists stays allowed while that group is on.',
-  'shellGuard.settings.defaults.none': 'None on this computer.',
-  'shellGuard.settings.defaults.toggleAria': 'Allow writes in the {group} folders',
-  'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',
-  'shellGuard.ecosystem.temp': 'Temporary folders',
-  'shellGuard.ecosystem.generic': 'General caches',
-  'shellGuard.ecosystem.node': 'Node.js',
-  'shellGuard.ecosystem.python': 'Python',
-  'shellGuard.ecosystem.jvm': 'Java / JVM',
-  'shellGuard.ecosystem.android': 'Android',
-  'shellGuard.ecosystem.flutter': 'Flutter / Dart',
-  'shellGuard.ecosystem.dotnet': '.NET',
-  'shellGuard.ecosystem.rust': 'Rust',
-  'shellGuard.ecosystem.go': 'Go',
-  'shellGuard.ecosystem.ruby': 'Ruby',
-  'shellGuard.ecosystem.php': 'PHP',
-  'shellGuard.ecosystem.functional': 'Haskell, OCaml, Elixir, Erlang, Swift',
-  'shellGuard.ecosystem.cpp': 'C / C++',
-  'shellGuard.ecosystem.buildSystems': 'Build systems',
-  'shellGuard.ecosystem.otherLanguages': 'Other languages',
-  'shellGuard.ecosystem.toolManagers': 'Tool package managers',
-  'shellGuard.ecosystem.localAi': 'Local AI tools',
-  'shellGuard.ecosystem.shellsVcs': 'Shells and version control',
-  'shellGuard.ecosystem.cloud': 'Containers and cloud tools',
-  'shellGuard.ecosystem.typescript': 'TypeScript',
   'shellGuard.unguarded.message': 'A shell command in this session ran without the write guard: {cause}. Its writes were not limited.',
   'shellGuard.unguarded.dismiss': 'Dismiss',
   'shellGuard.unguarded.cause.dllMissing': 'the guard is not installed with this client',
@@ -2060,7 +2019,6 @@ export const en = {
   'settings.nav.mcp': 'MCP',
   'settings.nav.instructions': 'Instructions',
   'settings.nav.memory': 'Memory',
-  'settings.nav.shellGuard': 'Write guard',
   'settings.nav.features': 'Skills',
   'settings.nav.plugins': 'Plugins & Mods',
   'settings.nav.network': 'Network',
@@ -3617,6 +3575,54 @@ export const en = {
     'Revoking the shell sandbox\'s preparation of {folder}. A large folder takes a while; run /debug sandbox to follow it.',
   'slash.out.debug.sandbox.failed':
     '/debug sandbox failed: {error}',
+  'slash.out.debug.usage.guard':
+    'show/set the shell write guard switch, the folders you allow and the default folder groups (saved to settings.json, applies to the next shell call)',
+  'slash.out.debug.guard.title':
+    'Shell write guard',
+  'slash.out.debug.guard.switchOn':
+    '**Switch:** on (shellGuard.enabled)',
+  'slash.out.debug.guard.switchOff':
+    '**Switch:** off (shellGuard.enabled)',
+  'slash.out.debug.guard.allowedHeading':
+    '**Folders you allow** (shellGuard.allowWrite):',
+  'slash.out.debug.guard.none':
+    'none',
+  'slash.out.debug.guard.defaultsHeading':
+    '**Default folder groups** (shellGuard.defaults):',
+  'slash.out.debug.guard.groupOn':
+    'on',
+  'slash.out.debug.guard.groupOff':
+    'off',
+  'slash.out.debug.guard.groupNoFolders':
+    'none on this computer',
+  'slash.out.debug.guard.hint':
+    'Use `/debug guard on|off` to switch it; `/debug guard allow <folder>` and `/debug guard disallow <folder>` change the folders you allow; `/debug guard defaults <group> on|off` switches a default folder group.',
+  'slash.out.debug.guard.unavailable':
+    '/debug guard is unavailable: this runtime has no settings folder.',
+  'slash.out.debug.guard.switchedOn':
+    'Shell write guard switched on (saved to settings.json). In Accept edits mode, shell calls from now on run with it; a session\'s tool descriptions follow from its next start.',
+  'slash.out.debug.guard.switchedOff':
+    'Shell write guard switched off (saved to settings.json). In Accept edits mode, shell calls from now on ask and run as without it; a session\'s tool descriptions follow from its next start.',
+  'slash.out.debug.guard.unknownGroup':
+    'Unknown group {group}; the groups are {groups}.',
+  'slash.out.debug.guard.groupSwitchedOn':
+    'Default folder group {group} on (saved to settings.json). Guarded commands may write in its folders from the next shell call.',
+  'slash.out.debug.guard.groupSwitchedOff':
+    'Default folder group {group} off (saved to settings.json). From the next shell call, guarded commands may not write in its folders unless another group that is on lists them.',
+  'slash.out.debug.guard.notAbsolute':
+    '{folder} is not a full folder path; give a path that starts with a drive letter or a network share, such as D:\\builds, without "..".',
+  'slash.out.debug.guard.alreadyAllowed':
+    '{folder} is already in the folders you allow.',
+  'slash.out.debug.guard.allowedNow':
+    'Guarded commands may now write in {folder} and everything inside it (saved to settings.json).',
+  'slash.out.debug.guard.notListed':
+    '{folder} is not in the folders you allow.',
+  'slash.out.debug.guard.disallowed':
+    '{folder} is no longer in the folders you allow (saved to settings.json).',
+  'slash.out.debug.guard.failed':
+    '/debug guard failed: {error}',
+  'slash.out.debug.guard.tooMany':
+    'The folders you allow already number {max}, the most a call takes; disallow one first.',
   'slash.out.plugins.empty':
     'No plugins discovered. Place a plugin under ~/{dir}/plugins/<name>/ or <cwd>/{dir}/plugins/<name>/ (with .claude-plugin/plugin.json), then enable it with `/plugins enable <name>` — which records the choice in ~/{dir}/enabled-plugins.json for a user-scope plugin, or <cwd>/{dir}/enabled-plugins.json for a project-scope one.',
   'slash.out.plugins.header': 'Plugins: {enabled} enabled, {disabled} disabled',

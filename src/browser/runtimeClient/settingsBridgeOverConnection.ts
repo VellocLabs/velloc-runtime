@@ -1,6 +1,6 @@
 /**
  * The settings capabilities (`providers`, `features`, `agent`, `profile`,
- * `memory`, `sessionModels`, `shellGuard`, `mcpSettings`, `plugins`, `skills`,
+ * `memory`, `sessionModels`, `mcpSettings`, `plugins`, `skills`,
  * `sessionImport`)
  * on the runtime connection (P-3): requests through the hub, `*.changed`
  * broadcasts as `settings/<cap>` deltas. Same `request` / `subscribeEvents` /

@@ -1263,47 +1263,6 @@ export const fr: Messages = {
     'Facultatif : indiquez au modèle ce qu’il doit faire autrement…',
   'permission.startedBy': 'Lancé par {name}',
   'permission.awaitingLead': 'En attente de validation dans la session principale',
-  'shellGuard.settings.title': 'Protection en écriture du shell',
-  'shellGuard.settings.description': 'Sous Windows, en mode Accepter les modifications, les commandes shell qui s’exécuteraient sans demander s’exécutent avec la protection en écriture : une commande ne peut écrire que dans le dossier du projet, dans les dossiers que vous autorisez et dans les dossiers par défaut ci-dessous. Les écritures ailleurs sont bloquées et signalées, et la commande continue de s’exécuter.',
-  'shellGuard.settings.enable': 'Protéger les commandes shell',
-  'shellGuard.settings.enableDescription': 'Désactivée, les commandes shell en mode Accepter les modifications s’exécutent et font l’objet de demandes comme sans la protection en écriture.',
-  'shellGuard.settings.saveFailed': 'Impossible d’enregistrer la modification.',
-  'shellGuard.settings.loadFailed': 'Impossible de lire les paramètres de la protection en écriture.',
-  'shellGuard.settings.allowWrite.title': 'Dossiers que vous autorisez',
-  'shellGuard.settings.allowWrite.description': 'Les commandes protégées peuvent aussi écrire dans ces dossiers et dans tout ce qu’ils contiennent. Un projet ne peut pas ajouter de dossiers ici.',
-  'shellGuard.settings.allowWrite.empty': 'Aucun dossier pour l’instant.',
-  'shellGuard.settings.allowWrite.inputAria': 'Dossier à autoriser',
-  'shellGuard.settings.allowWrite.add': 'Ajouter',
-  'shellGuard.settings.allowWrite.remove': 'Retirer',
-  'shellGuard.settings.allowWrite.removeAria': 'Retirer {path}',
-  'shellGuard.settings.allowWrite.invalid': 'Saisissez un chemin complet qui commence par une lettre de lecteur ou un partage réseau, comme D:\\builds, sans « .. ».',
-  'shellGuard.settings.allowWrite.duplicate': 'Ce dossier est déjà dans la liste.',
-  'shellGuard.settings.defaults.title': 'Dossiers par défaut',
-  'shellGuard.settings.defaults.description': 'Caches, magasins de paquets et dossiers d’outils trouvés sur cet ordinateur, par outil. Désactivez un groupe pour empêcher les commandes protégées d’y écrire ; un dossier qu’un autre groupe liste aussi reste autorisé tant que ce groupe est activé.',
-  'shellGuard.settings.defaults.none': 'Aucun sur cet ordinateur.',
-  'shellGuard.settings.defaults.toggleAria': 'Autoriser les écritures dans les dossiers {group}',
-  'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',
-  'shellGuard.ecosystem.temp': 'Dossiers temporaires',
-  'shellGuard.ecosystem.generic': 'Caches généraux',
-  'shellGuard.ecosystem.node': 'Node.js',
-  'shellGuard.ecosystem.python': 'Python',
-  'shellGuard.ecosystem.jvm': 'Java / JVM',
-  'shellGuard.ecosystem.android': 'Android',
-  'shellGuard.ecosystem.flutter': 'Flutter / Dart',
-  'shellGuard.ecosystem.dotnet': '.NET',
-  'shellGuard.ecosystem.rust': 'Rust',
-  'shellGuard.ecosystem.go': 'Go',
-  'shellGuard.ecosystem.ruby': 'Ruby',
-  'shellGuard.ecosystem.php': 'PHP',
-  'shellGuard.ecosystem.functional': 'Haskell, OCaml, Elixir, Erlang, Swift',
-  'shellGuard.ecosystem.cpp': 'C / C++',
-  'shellGuard.ecosystem.buildSystems': 'Systèmes de build',
-  'shellGuard.ecosystem.otherLanguages': 'Autres langages',
-  'shellGuard.ecosystem.toolManagers': 'Gestionnaires de paquets d’outils',
-  'shellGuard.ecosystem.localAi': 'Outils d’IA locaux',
-  'shellGuard.ecosystem.shellsVcs': 'Shells et gestion de versions',
-  'shellGuard.ecosystem.cloud': 'Conteneurs et outils cloud',
-  'shellGuard.ecosystem.typescript': 'TypeScript',
   'shellGuard.unguarded.message': 'Une commande shell de cette session s’est exécutée sans la protection d’écriture : {cause}. Ses écritures n’ont pas été limitées.',
   'shellGuard.unguarded.dismiss': 'Fermer',
   'shellGuard.unguarded.cause.dllMissing': 'la protection n’est pas installée avec ce client',
@@ -2004,7 +1963,6 @@ export const fr: Messages = {
   'settings.nav.mcp': 'MCP',
   'settings.nav.instructions': 'Instructions',
   'settings.nav.memory': 'Mémoire',
-  'settings.nav.shellGuard': 'Protection en écriture',
   'settings.nav.features': 'Compétences',
   'settings.nav.plugins': 'Extensions et mods',
   'settings.nav.network': 'Réseau',
@@ -3570,6 +3528,54 @@ export const fr: Messages = {
     'Révocation de la préparation de {folder} pour le bac à sable du shell. Un grand dossier prend du temps ; lancez /debug sandbox pour suivre.',
   'slash.out.debug.sandbox.failed':
     '/debug sandbox a échoué : {error}',
+  'slash.out.debug.usage.guard':
+    'afficher/régler l\'interrupteur de la protection en écriture du shell, les dossiers que vous autorisez et les groupes de dossiers par défaut (enregistré dans settings.json, s\'applique au prochain appel du shell)',
+  'slash.out.debug.guard.title':
+    'Protection en écriture du shell',
+  'slash.out.debug.guard.switchOn':
+    '**Interrupteur :** activé (shellGuard.enabled)',
+  'slash.out.debug.guard.switchOff':
+    '**Interrupteur :** désactivé (shellGuard.enabled)',
+  'slash.out.debug.guard.allowedHeading':
+    '**Dossiers que vous autorisez** (shellGuard.allowWrite) :',
+  'slash.out.debug.guard.none':
+    'aucun',
+  'slash.out.debug.guard.defaultsHeading':
+    '**Groupes de dossiers par défaut** (shellGuard.defaults) :',
+  'slash.out.debug.guard.groupOn':
+    'activé',
+  'slash.out.debug.guard.groupOff':
+    'désactivé',
+  'slash.out.debug.guard.groupNoFolders':
+    'aucun sur cet ordinateur',
+  'slash.out.debug.guard.hint':
+    'Utilisez `/debug guard on|off` pour l\'activer ou la désactiver ; `/debug guard allow <dossier>` et `/debug guard disallow <dossier>` modifient les dossiers que vous autorisez ; `/debug guard defaults <groupe> on|off` active ou désactive un groupe de dossiers par défaut.',
+  'slash.out.debug.guard.unavailable':
+    '/debug guard n\'est pas disponible : ce runtime n\'a pas de dossier de paramètres.',
+  'slash.out.debug.guard.switchedOn':
+    'Protection en écriture du shell activée (enregistré dans settings.json). En mode Accepter les modifications, les appels du shell s\'exécutent désormais avec elle ; les descriptions d\'outils d\'une session suivent à partir de son prochain démarrage.',
+  'slash.out.debug.guard.switchedOff':
+    'Protection en écriture du shell désactivée (enregistré dans settings.json). En mode Accepter les modifications, les appels du shell demandent et s\'exécutent désormais comme sans elle ; les descriptions d\'outils d\'une session suivent à partir de son prochain démarrage.',
+  'slash.out.debug.guard.unknownGroup':
+    'Groupe inconnu {group} ; les groupes sont {groups}.',
+  'slash.out.debug.guard.groupSwitchedOn':
+    'Groupe de dossiers par défaut {group} activé (enregistré dans settings.json). Les commandes protégées peuvent écrire dans ses dossiers dès le prochain appel du shell.',
+  'slash.out.debug.guard.groupSwitchedOff':
+    'Groupe de dossiers par défaut {group} désactivé (enregistré dans settings.json). Dès le prochain appel du shell, les commandes protégées ne peuvent plus écrire dans ses dossiers, sauf si un autre groupe activé les liste.',
+  'slash.out.debug.guard.notAbsolute':
+    '{folder} n\'est pas un chemin de dossier complet ; indiquez un chemin qui commence par une lettre de lecteur ou un partage réseau, comme D:\\builds, sans "..".',
+  'slash.out.debug.guard.alreadyAllowed':
+    '{folder} fait déjà partie des dossiers que vous autorisez.',
+  'slash.out.debug.guard.allowedNow':
+    'Les commandes protégées peuvent désormais écrire dans {folder} et tout son contenu (enregistré dans settings.json).',
+  'slash.out.debug.guard.notListed':
+    '{folder} ne fait pas partie des dossiers que vous autorisez.',
+  'slash.out.debug.guard.disallowed':
+    '{folder} ne fait plus partie des dossiers que vous autorisez (enregistré dans settings.json).',
+  'slash.out.debug.guard.failed':
+    'Échec de /debug guard : {error}',
+  'slash.out.debug.guard.tooMany':
+    'Vous autorisez déjà {max} dossiers, le maximum qu\'accepte un appel ; retirez-en un d\'abord.',
   'slash.out.plugins.empty':
     'Aucune extension détectée. Placez une extension dans ~/{dir}/plugins/<name>/ ou <cwd>/{dir}/plugins/<name>/ (avec .claude-plugin/plugin.json), puis activez-la avec `/plugins enable <name>` — ce qui enregistre le choix dans ~/{dir}/enabled-plugins.json pour une extension à portée utilisateur, ou <cwd>/{dir}/enabled-plugins.json pour une extension à portée projet.',
   'slash.out.plugins.header': 'Extensions : {enabled} activées, {disabled} désactivées',

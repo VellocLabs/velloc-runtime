@@ -374,6 +374,54 @@ export const BOOTSTRAP_MESSAGES: Partial<Record<MessageKey, string>> = {
     'Revoking the shell sandbox\'s preparation of {folder}. A large folder takes a while; run /debug sandbox to follow it.',
   'slash.out.debug.sandbox.failed':
     '/debug sandbox failed: {error}',
+  'slash.out.debug.usage.guard':
+    'show/set the shell write guard switch, the folders you allow and the default folder groups (saved to settings.json, applies to the next shell call)',
+  'slash.out.debug.guard.title':
+    'Shell write guard',
+  'slash.out.debug.guard.switchOn':
+    '**Switch:** on (shellGuard.enabled)',
+  'slash.out.debug.guard.switchOff':
+    '**Switch:** off (shellGuard.enabled)',
+  'slash.out.debug.guard.allowedHeading':
+    '**Folders you allow** (shellGuard.allowWrite):',
+  'slash.out.debug.guard.none':
+    'none',
+  'slash.out.debug.guard.defaultsHeading':
+    '**Default folder groups** (shellGuard.defaults):',
+  'slash.out.debug.guard.groupOn':
+    'on',
+  'slash.out.debug.guard.groupOff':
+    'off',
+  'slash.out.debug.guard.groupNoFolders':
+    'none on this computer',
+  'slash.out.debug.guard.hint':
+    'Use `/debug guard on|off` to switch it; `/debug guard allow <folder>` and `/debug guard disallow <folder>` change the folders you allow; `/debug guard defaults <group> on|off` switches a default folder group.',
+  'slash.out.debug.guard.unavailable':
+    '/debug guard is unavailable: this runtime has no settings folder.',
+  'slash.out.debug.guard.switchedOn':
+    'Shell write guard switched on (saved to settings.json). In Accept edits mode, shell calls from now on run with it; a session\'s tool descriptions follow from its next start.',
+  'slash.out.debug.guard.switchedOff':
+    'Shell write guard switched off (saved to settings.json). In Accept edits mode, shell calls from now on ask and run as without it; a session\'s tool descriptions follow from its next start.',
+  'slash.out.debug.guard.unknownGroup':
+    'Unknown group {group}; the groups are {groups}.',
+  'slash.out.debug.guard.groupSwitchedOn':
+    'Default folder group {group} on (saved to settings.json). Guarded commands may write in its folders from the next shell call.',
+  'slash.out.debug.guard.groupSwitchedOff':
+    'Default folder group {group} off (saved to settings.json). From the next shell call, guarded commands may not write in its folders unless another group that is on lists them.',
+  'slash.out.debug.guard.notAbsolute':
+    '{folder} is not a full folder path; give a path that starts with a drive letter or a network share, such as D:\\builds, without "..".',
+  'slash.out.debug.guard.alreadyAllowed':
+    '{folder} is already in the folders you allow.',
+  'slash.out.debug.guard.allowedNow':
+    'Guarded commands may now write in {folder} and everything inside it (saved to settings.json).',
+  'slash.out.debug.guard.notListed':
+    '{folder} is not in the folders you allow.',
+  'slash.out.debug.guard.disallowed':
+    '{folder} is no longer in the folders you allow (saved to settings.json).',
+  'slash.out.debug.guard.failed':
+    '/debug guard failed: {error}',
+  'slash.out.debug.guard.tooMany':
+    'The folders you allow already number {max}, the most a call takes; disallow one first.',
   'slash.out.plugins.empty':
     'No plugins discovered. Place a plugin under ~/{dir}/plugins/<name>/ or <cwd>/{dir}/plugins/<name>/ (with .claude-plugin/plugin.json), then enable it with `/plugins enable <name>` — which records the choice in ~/{dir}/enabled-plugins.json for a user-scope plugin, or <cwd>/{dir}/enabled-plugins.json for a project-scope one.',
   'slash.out.plugins.header': 'Plugins: {enabled} enabled, {disabled} disabled',

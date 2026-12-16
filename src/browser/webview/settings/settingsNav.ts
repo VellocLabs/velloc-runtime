@@ -7,7 +7,6 @@ import {
   NetworkIcon,
   PuzzleIcon,
   RouteIcon,
-  ShieldIcon,
   SlidersHorizontalIcon,
   UserIcon,
   type LucideIcon,
@@ -31,7 +30,6 @@ export type SettingsSectionId =
   | "mcp"
   | "instructions"
   | "memory"
-  | "shellGuard"
   | "features"
   | "plugins"
   | "network"
@@ -116,15 +114,6 @@ export const NAV: Array<
   // Instruction files are read AND written from disk; `memory.userInstructions` is `full`.
   { id: "instructions", labelKey: "settings.nav.instructions", icon: FileTextIcon, needs: { cap: "memory", act: "userInstructions" } },
   { id: "memory", labelKey: "settings.nav.memory", icon: BrainIcon },
-  // Both `shellGuard` actions are `full` (host folders, what commands may write
-  // on the host), and the folders are the desktop's own.
-  {
-    id: "shellGuard",
-    labelKey: "settings.nav.shellGuard",
-    icon: ShieldIcon,
-    needs: { cap: "shellGuard", act: "snapshot" },
-    desktopOnly: true,
-  },
   { id: "features", labelKey: "settings.nav.features", icon: SlidersHorizontalIcon },
   { id: "plugins", labelKey: "settings.nav.plugins", icon: PuzzleIcon },
   // Proxy and Remote access, one section each — see `NETWORK_PARTS`.

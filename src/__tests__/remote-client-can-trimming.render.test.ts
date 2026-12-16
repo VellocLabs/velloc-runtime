@@ -63,8 +63,6 @@ const DESKTOP_CAPABILITIES: CapabilityAdvert[] = [
   { cap: 'remote', acts: ['pairList', 'pairStart', 'pairRevoke', 'getAccess', 'setAccess'] },
   // The proxy setting of the host: both actions are full.
   { cap: 'network', acts: ['proxyGet', 'proxySet'] },
-  // The write guard page's reads and writes: both full.
-  { cap: 'shellGuard', acts: ['snapshot', 'setField'] },
   // The shell sandbox's actions: no Settings page is built on them.
   { cap: 'shellSandbox', acts: ['setEnabled', 'prepare', 'cancelPrepare', 'revoke'] },
 ]
@@ -83,7 +81,6 @@ const NAV_IDS = [
   'mcp',
   'instructions',
   'memory',
-  'shellGuard',
   'features',
   'plugins',
   'network',
@@ -295,15 +292,11 @@ describe('the Network page is desktop-only (never on a remote client page)', () 
     const desktop = visibleNav(full, true, 'beta', false).map(e => e.id)
     const remote = visibleNav(full, true, 'beta', true).map(e => e.id)
     expect(desktop).toContain('network')
-    expect(desktop).toContain('shellGuard')
-    // The write guard's folders are the desktop's own, even on a full remote grant.
-    expect(remote).toEqual(desktop.filter(id => id !== 'network' && id !== 'shellGuard'))
+    expect(remote).toEqual(desktop.filter(id => id !== 'network'))
   })
 
-  it('shows the write guard page only where shellGuard.snapshot is granted', () => {
-    const without = queryFor(DESKTOP_CAPABILITIES.filter(advert => advert.cap !== 'shellGuard'))
-    expect(visibleNav(without).map(e => e.id)).toEqual(NAV_IDS.filter(id => id !== 'shellGuard'))
-    expect(isSettingsSectionVisible('shellGuard', without)).toBe(false)
+  it('has no write guard page: its settings live in /debug guard', () => {
+    expect(visibleNav(queryFor(DESKTOP_CAPABILITIES)).map(e => e.id)).not.toContain('shellGuard')
   })
 })
 

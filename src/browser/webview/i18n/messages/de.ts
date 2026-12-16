@@ -1262,47 +1262,6 @@ export const de: Messages = {
     'Optional: Sag dem Modell, was es anders machen soll …',
   'permission.startedBy': 'Gestartet von {name}',
   'permission.awaitingLead': 'Wartet auf Freigabe in der Leitsitzung',
-  'shellGuard.settings.title': 'Shell-Schreibsperre',
-  'shellGuard.settings.description': 'Unter Windows laufen im Modus „Änderungen übernehmen“ Shell-Befehle, die ohne Nachfrage laufen würden, mit der Schreibsperre: Ein Befehl darf nur in den Projektordner, in die Ordner, die du erlaubst, und in die Standardordner unten schreiben. Schreibzugriffe anderswo werden blockiert und gemeldet, und der Befehl läuft weiter.',
-  'shellGuard.settings.enable': 'Schreibsperre für Shell-Befehle',
-  'shellGuard.settings.enableDescription': 'Wenn sie aus ist, laufen Shell-Befehle im Modus „Änderungen übernehmen“ wie ohne Schreibsperre und fragen wie ohne Schreibsperre nach.',
-  'shellGuard.settings.saveFailed': 'Die Änderung konnte nicht gespeichert werden.',
-  'shellGuard.settings.loadFailed': 'Die Einstellungen der Schreibsperre konnten nicht gelesen werden.',
-  'shellGuard.settings.allowWrite.title': 'Ordner, die du erlaubst',
-  'shellGuard.settings.allowWrite.description': 'Befehle mit Schreibsperre dürfen auch in diese Ordner und alles darin schreiben. Ein Projekt kann hier keine Ordner hinzufügen.',
-  'shellGuard.settings.allowWrite.empty': 'Noch keine Ordner.',
-  'shellGuard.settings.allowWrite.inputAria': 'Zu erlaubender Ordner',
-  'shellGuard.settings.allowWrite.add': 'Hinzufügen',
-  'shellGuard.settings.allowWrite.remove': 'Entfernen',
-  'shellGuard.settings.allowWrite.removeAria': '{path} entfernen',
-  'shellGuard.settings.allowWrite.invalid': 'Gib einen vollständigen Pfad ein, der mit einem Laufwerksbuchstaben oder einer Netzwerkfreigabe beginnt, etwa D:\\builds, ohne „..“.',
-  'shellGuard.settings.allowWrite.duplicate': 'Dieser Ordner ist schon in der Liste.',
-  'shellGuard.settings.defaults.title': 'Standardordner',
-  'shellGuard.settings.defaults.description': 'Caches, Paketspeicher und Tool-Ordner auf diesem Computer, nach Tool. Schalte eine Gruppe aus, damit Befehle mit Schreibsperre dort nicht schreiben; ein Ordner, den auch eine andere Gruppe enthält, bleibt erlaubt, solange diese Gruppe an ist.',
-  'shellGuard.settings.defaults.none': 'Keine auf diesem Computer.',
-  'shellGuard.settings.defaults.toggleAria': 'Schreibzugriffe in den Ordnern von {group} erlauben',
-  'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',
-  'shellGuard.ecosystem.temp': 'Temporäre Ordner',
-  'shellGuard.ecosystem.generic': 'Allgemeine Caches',
-  'shellGuard.ecosystem.node': 'Node.js',
-  'shellGuard.ecosystem.python': 'Python',
-  'shellGuard.ecosystem.jvm': 'Java / JVM',
-  'shellGuard.ecosystem.android': 'Android',
-  'shellGuard.ecosystem.flutter': 'Flutter / Dart',
-  'shellGuard.ecosystem.dotnet': '.NET',
-  'shellGuard.ecosystem.rust': 'Rust',
-  'shellGuard.ecosystem.go': 'Go',
-  'shellGuard.ecosystem.ruby': 'Ruby',
-  'shellGuard.ecosystem.php': 'PHP',
-  'shellGuard.ecosystem.functional': 'Haskell, OCaml, Elixir, Erlang, Swift',
-  'shellGuard.ecosystem.cpp': 'C / C++',
-  'shellGuard.ecosystem.buildSystems': 'Build-Systeme',
-  'shellGuard.ecosystem.otherLanguages': 'Andere Sprachen',
-  'shellGuard.ecosystem.toolManagers': 'Paketmanager für Tools',
-  'shellGuard.ecosystem.localAi': 'Lokale KI-Tools',
-  'shellGuard.ecosystem.shellsVcs': 'Shells und Versionsverwaltung',
-  'shellGuard.ecosystem.cloud': 'Container und Cloud-Tools',
-  'shellGuard.ecosystem.typescript': 'TypeScript',
   'shellGuard.unguarded.message': 'Ein Shell-Befehl in dieser Sitzung lief ohne Schreibsperre: {cause}. Seine Schreibzugriffe wurden nicht begrenzt.',
   'shellGuard.unguarded.dismiss': 'Schließen',
   'shellGuard.unguarded.cause.dllMissing': 'die Schreibsperre ist mit diesem Client nicht installiert',
@@ -2000,7 +1959,6 @@ export const de: Messages = {
   'settings.nav.mcp': 'MCP',
   'settings.nav.instructions': 'Anweisungen',
   'settings.nav.memory': 'Gedächtnis',
-  'settings.nav.shellGuard': 'Schreibsperre',
   'settings.nav.features': 'Skills',
   'settings.nav.plugins': 'Plugins & Mods',
   'settings.nav.network': 'Netzwerk',
@@ -3559,6 +3517,54 @@ export const de: Messages = {
     'Die Vorbereitung von {folder} für die Shell-Sandbox wird zurückgenommen. Ein großer Ordner dauert eine Weile; mit /debug sandbox den Fortschritt verfolgen.',
   'slash.out.debug.sandbox.failed':
     '/debug sandbox fehlgeschlagen: {error}',
+  'slash.out.debug.usage.guard':
+    'Schalter der Shell-Schreibsperre, erlaubte Ordner und Standard-Ordnergruppen anzeigen/setzen (in settings.json gespeichert, gilt ab dem nächsten Shell-Aufruf)',
+  'slash.out.debug.guard.title':
+    'Shell-Schreibsperre',
+  'slash.out.debug.guard.switchOn':
+    '**Schalter:** an (shellGuard.enabled)',
+  'slash.out.debug.guard.switchOff':
+    '**Schalter:** aus (shellGuard.enabled)',
+  'slash.out.debug.guard.allowedHeading':
+    '**Von dir erlaubte Ordner** (shellGuard.allowWrite):',
+  'slash.out.debug.guard.none':
+    'keine',
+  'slash.out.debug.guard.defaultsHeading':
+    '**Standard-Ordnergruppen** (shellGuard.defaults):',
+  'slash.out.debug.guard.groupOn':
+    'an',
+  'slash.out.debug.guard.groupOff':
+    'aus',
+  'slash.out.debug.guard.groupNoFolders':
+    'keine auf diesem Computer',
+  'slash.out.debug.guard.hint':
+    'Mit `/debug guard on|off` schaltest du sie; `/debug guard allow <Ordner>` und `/debug guard disallow <Ordner>` ändern die erlaubten Ordner; `/debug guard defaults <Gruppe> on|off` schaltet eine Standard-Ordnergruppe.',
+  'slash.out.debug.guard.unavailable':
+    '/debug guard ist nicht verfügbar: Diese Laufzeit hat keinen Einstellungsordner.',
+  'slash.out.debug.guard.switchedOn':
+    'Shell-Schreibsperre eingeschaltet (in settings.json gespeichert). Im Modus „Bearbeitungen annehmen“ laufen Shell-Aufrufe ab jetzt mit ihr; die Tool-Beschreibungen einer Sitzung folgen ab ihrem nächsten Start.',
+  'slash.out.debug.guard.switchedOff':
+    'Shell-Schreibsperre ausgeschaltet (in settings.json gespeichert). Im Modus „Bearbeitungen annehmen“ fragen und laufen Shell-Aufrufe ab jetzt wie ohne sie; die Tool-Beschreibungen einer Sitzung folgen ab ihrem nächsten Start.',
+  'slash.out.debug.guard.unknownGroup':
+    'Unbekannte Gruppe {group}; die Gruppen sind {groups}.',
+  'slash.out.debug.guard.groupSwitchedOn':
+    'Standard-Ordnergruppe {group} an (in settings.json gespeichert). Geschützte Befehle dürfen ab dem nächsten Shell-Aufruf in ihre Ordner schreiben.',
+  'slash.out.debug.guard.groupSwitchedOff':
+    'Standard-Ordnergruppe {group} aus (in settings.json gespeichert). Ab dem nächsten Shell-Aufruf dürfen geschützte Befehle nicht mehr in ihre Ordner schreiben, außer eine eingeschaltete andere Gruppe führt sie.',
+  'slash.out.debug.guard.notAbsolute':
+    '{folder} ist kein vollständiger Ordnerpfad; gib einen Pfad an, der mit einem Laufwerksbuchstaben oder einer Netzwerkfreigabe beginnt, etwa D:\\builds, ohne "..".',
+  'slash.out.debug.guard.alreadyAllowed':
+    '{folder} ist bereits unter den erlaubten Ordnern.',
+  'slash.out.debug.guard.allowedNow':
+    'Geschützte Befehle dürfen jetzt in {folder} und allem darin schreiben (in settings.json gespeichert).',
+  'slash.out.debug.guard.notListed':
+    '{folder} ist nicht unter den erlaubten Ordnern.',
+  'slash.out.debug.guard.disallowed':
+    '{folder} ist nicht mehr unter den erlaubten Ordnern (in settings.json gespeichert).',
+  'slash.out.debug.guard.failed':
+    '/debug guard fehlgeschlagen: {error}',
+  'slash.out.debug.guard.tooMany':
+    'Es sind bereits {max} Ordner erlaubt, mehr nimmt ein Aufruf nicht an; entferne zuerst einen.',
   'slash.out.plugins.empty':
     'Keine Plugins gefunden. Lege ein Plugin unter ~/{dir}/plugins/<name>/ oder <cwd>/{dir}/plugins/<name>/ ab (mit .claude-plugin/plugin.json) und aktiviere es dann mit `/plugins enable <name>` — das speichert die Wahl in ~/{dir}/enabled-plugins.json für ein Plugin im Nutzer-Geltungsbereich bzw. in <cwd>/{dir}/enabled-plugins.json für eines im Projekt-Geltungsbereich.',
   'slash.out.plugins.header': 'Plugins: {enabled} aktiviert, {disabled} deaktiviert',

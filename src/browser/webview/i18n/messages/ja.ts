@@ -1255,47 +1255,6 @@ export const ja: Messages = {
   'permission.feedbackPlaceholder': '任意：どう変えてほしいかをモデルに伝える…',
   'permission.startedBy': '{name} が起動',
   'permission.awaitingLead': 'リードセッションで承認待ち',
-  'shellGuard.settings.title': 'シェルの書き込みガード',
-  'shellGuard.settings.description': 'Windows の「編集を自動承認」モードでは、確認なしで実行されるシェルコマンドが書き込みガード付きで実行されます。コマンドが書き込めるのは、プロジェクトフォルダ、許可したフォルダ、下のデフォルトのフォルダだけです。それ以外への書き込みはブロックされて報告され、コマンドは実行を続けます。',
-  'shellGuard.settings.enable': 'シェルコマンドをガードする',
-  'shellGuard.settings.enableDescription': 'オフにすると、「編集を自動承認」モードのシェルコマンドは書き込みガードがない場合と同じように実行・確認されます。',
-  'shellGuard.settings.saveFailed': '変更を保存できませんでした。',
-  'shellGuard.settings.loadFailed': '書き込みガードの設定を読み込めませんでした。',
-  'shellGuard.settings.allowWrite.title': '許可したフォルダ',
-  'shellGuard.settings.allowWrite.description': 'ガード付きのコマンドは、これらのフォルダとその中のすべてにも書き込めます。プロジェクトからここにフォルダを追加することはできません。',
-  'shellGuard.settings.allowWrite.empty': 'フォルダはまだありません。',
-  'shellGuard.settings.allowWrite.inputAria': '許可するフォルダ',
-  'shellGuard.settings.allowWrite.add': '追加',
-  'shellGuard.settings.allowWrite.remove': '削除',
-  'shellGuard.settings.allowWrite.removeAria': '{path} を削除',
-  'shellGuard.settings.allowWrite.invalid': 'D:\\builds のように、ドライブ文字またはネットワーク共有で始まる完全なパスを「..」なしで入力してください。',
-  'shellGuard.settings.allowWrite.duplicate': 'このフォルダはすでに一覧にあります。',
-  'shellGuard.settings.defaults.title': 'デフォルトのフォルダ',
-  'shellGuard.settings.defaults.description': 'このコンピューターで見つかったキャッシュ、パッケージストア、ツールのフォルダをツールごとに表示します。グループをオフにすると、ガード付きのコマンドはそこに書き込めなくなります。ただし、ほかのグループにも含まれるフォルダは、そのグループがオンの間は許可されたままです。',
-  'shellGuard.settings.defaults.none': 'このコンピューターにはありません。',
-  'shellGuard.settings.defaults.toggleAria': '{group} のフォルダへの書き込みを許可',
-  'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',
-  'shellGuard.ecosystem.temp': '一時フォルダ',
-  'shellGuard.ecosystem.generic': '汎用キャッシュ',
-  'shellGuard.ecosystem.node': 'Node.js',
-  'shellGuard.ecosystem.python': 'Python',
-  'shellGuard.ecosystem.jvm': 'Java / JVM',
-  'shellGuard.ecosystem.android': 'Android',
-  'shellGuard.ecosystem.flutter': 'Flutter / Dart',
-  'shellGuard.ecosystem.dotnet': '.NET',
-  'shellGuard.ecosystem.rust': 'Rust',
-  'shellGuard.ecosystem.go': 'Go',
-  'shellGuard.ecosystem.ruby': 'Ruby',
-  'shellGuard.ecosystem.php': 'PHP',
-  'shellGuard.ecosystem.functional': 'Haskell・OCaml・Elixir・Erlang・Swift',
-  'shellGuard.ecosystem.cpp': 'C / C++',
-  'shellGuard.ecosystem.buildSystems': 'ビルドシステム',
-  'shellGuard.ecosystem.otherLanguages': 'その他の言語',
-  'shellGuard.ecosystem.toolManagers': 'ツールのパッケージマネージャー',
-  'shellGuard.ecosystem.localAi': 'ローカル AI ツール',
-  'shellGuard.ecosystem.shellsVcs': 'シェルとバージョン管理',
-  'shellGuard.ecosystem.cloud': 'コンテナとクラウドツール',
-  'shellGuard.ecosystem.typescript': 'TypeScript',
   'shellGuard.unguarded.message': 'このセッションのシェルコマンドが書き込みガードなしで実行されました：{cause}。書き込みは制限されていません。',
   'shellGuard.unguarded.dismiss': '閉じる',
   'shellGuard.unguarded.cause.dllMissing': 'このクライアントにはガードがインストールされていません',
@@ -1988,7 +1947,6 @@ export const ja: Messages = {
   'settings.nav.mcp': 'MCP',
   'settings.nav.instructions': '指示',
   'settings.nav.memory': 'メモリ',
-  'settings.nav.shellGuard': '書き込みガード',
   'settings.nav.features': 'スキル',
   'settings.nav.plugins': 'プラグインと Mods',
   'settings.nav.network': 'ネットワーク',
@@ -3493,6 +3451,54 @@ export const ja: Messages = {
     '{folder} のシェルサンドボックス準備を取り消しています。大きなフォルダーは時間がかかります。/debug sandbox で進行状況を確認できます。',
   'slash.out.debug.sandbox.failed':
     '/debug sandbox に失敗しました: {error}',
+  'slash.out.debug.usage.guard':
+    'シェル書き込みガードのスイッチ、許可したフォルダー、既定のフォルダーグループを表示/設定します（settings.json に保存、次のシェル呼び出しから適用）',
+  'slash.out.debug.guard.title':
+    'シェル書き込みガード',
+  'slash.out.debug.guard.switchOn':
+    '**スイッチ:** オン (shellGuard.enabled)',
+  'slash.out.debug.guard.switchOff':
+    '**スイッチ:** オフ (shellGuard.enabled)',
+  'slash.out.debug.guard.allowedHeading':
+    '**許可したフォルダー** (shellGuard.allowWrite):',
+  'slash.out.debug.guard.none':
+    'なし',
+  'slash.out.debug.guard.defaultsHeading':
+    '**既定のフォルダーグループ** (shellGuard.defaults):',
+  'slash.out.debug.guard.groupOn':
+    'オン',
+  'slash.out.debug.guard.groupOff':
+    'オフ',
+  'slash.out.debug.guard.groupNoFolders':
+    'このコンピューターにはありません',
+  'slash.out.debug.guard.hint':
+    '`/debug guard on|off` で切り替えます。`/debug guard allow <フォルダー>` と `/debug guard disallow <フォルダー>` で許可したフォルダーを変更し、`/debug guard defaults <グループ> on|off` で既定のフォルダーグループを切り替えます。',
+  'slash.out.debug.guard.unavailable':
+    '/debug guard は使用できません: このランタイムには設定フォルダーがありません。',
+  'slash.out.debug.guard.switchedOn':
+    'シェル書き込みガードをオンにしました（settings.json に保存）。編集の承認モードでは、これ以降のシェル呼び出しはガード付きで実行されます。セッションのツール説明は次回の起動から反映されます。',
+  'slash.out.debug.guard.switchedOff':
+    'シェル書き込みガードをオフにしました（settings.json に保存）。編集の承認モードでは、これ以降のシェル呼び出しはガードなしと同じように確認して実行されます。セッションのツール説明は次回の起動から反映されます。',
+  'slash.out.debug.guard.unknownGroup':
+    '不明なグループ {group} です。グループは {groups} です。',
+  'slash.out.debug.guard.groupSwitchedOn':
+    '既定のフォルダーグループ {group} をオンにしました（settings.json に保存）。次のシェル呼び出しから、ガード付きのコマンドはそのフォルダーに書き込めます。',
+  'slash.out.debug.guard.groupSwitchedOff':
+    '既定のフォルダーグループ {group} をオフにしました（settings.json に保存）。次のシェル呼び出しから、オンの別のグループに含まれない限り、ガード付きのコマンドはそのフォルダーに書き込めません。',
+  'slash.out.debug.guard.notAbsolute':
+    '{folder} は完全なフォルダーパスではありません。D:\\builds のように、ドライブ文字またはネットワーク共有で始まり ".." を含まないパスを指定してください。',
+  'slash.out.debug.guard.alreadyAllowed':
+    '{folder} はすでに許可したフォルダーにあります。',
+  'slash.out.debug.guard.allowedNow':
+    'ガード付きのコマンドは {folder} とその中のすべてに書き込めるようになりました（settings.json に保存）。',
+  'slash.out.debug.guard.notListed':
+    '{folder} は許可したフォルダーにありません。',
+  'slash.out.debug.guard.disallowed':
+    '{folder} を許可したフォルダーから外しました（settings.json に保存）。',
+  'slash.out.debug.guard.failed':
+    '/debug guard に失敗しました: {error}',
+  'slash.out.debug.guard.tooMany':
+    '許可したフォルダーはすでに {max} 件で、1 回の呼び出しが受け付ける上限です。先に 1 つ外してください。',
   'slash.out.plugins.empty':
     'プラグインが見つかりません。~/{dir}/plugins/<name>/ または <cwd>/{dir}/plugins/<name>/ の下に（.claude-plugin/plugin.json とともに）配置し、`/plugins enable <name>` で有効化してください — ユーザースコープのプラグインは ~/{dir}/enabled-plugins.json に、プロジェクトスコープのプラグインは <cwd>/{dir}/enabled-plugins.json に、その選択が記録されます。',
   'slash.out.plugins.header': 'プラグイン：有効 {enabled} 件、無効 {disabled} 件',

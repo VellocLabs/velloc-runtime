@@ -1252,47 +1252,6 @@ export const ko: Messages = {
   'permission.feedbackPlaceholder': '선택 사항: 무엇을 다르게 할지 모델에 알려주세요…',
   'permission.startedBy': '{name}에서 시작됨',
   'permission.awaitingLead': '리드 세션에서 승인 대기 중',
-  'shellGuard.settings.title': '셸 쓰기 가드',
-  'shellGuard.settings.description': 'Windows의 "편집 자동 수락" 모드에서는 묻지 않고 실행될 셸 명령이 쓰기 가드를 적용한 채 실행됩니다. 명령은 프로젝트 폴더, 허용한 폴더, 아래의 기본 폴더에만 쓸 수 있습니다. 그 밖의 위치에 쓰는 것은 차단되고 보고되며, 명령은 계속 실행됩니다.',
-  'shellGuard.settings.enable': '셸 명령에 가드 적용',
-  'shellGuard.settings.enableDescription': '끄면 "편집 자동 수락" 모드의 셸 명령은 쓰기 가드가 없을 때와 같이 실행되고 확인을 요청합니다.',
-  'shellGuard.settings.saveFailed': '변경 사항을 저장할 수 없습니다.',
-  'shellGuard.settings.loadFailed': '쓰기 가드 설정을 읽을 수 없습니다.',
-  'shellGuard.settings.allowWrite.title': '허용한 폴더',
-  'shellGuard.settings.allowWrite.description': '가드가 적용된 명령은 이 폴더와 그 안의 모든 항목에도 쓸 수 있습니다. 프로젝트는 여기에 폴더를 추가할 수 없습니다.',
-  'shellGuard.settings.allowWrite.empty': '아직 폴더가 없습니다.',
-  'shellGuard.settings.allowWrite.inputAria': '허용할 폴더',
-  'shellGuard.settings.allowWrite.add': '추가',
-  'shellGuard.settings.allowWrite.remove': '제거',
-  'shellGuard.settings.allowWrite.removeAria': '{path} 제거',
-  'shellGuard.settings.allowWrite.invalid': 'D:\\builds처럼 드라이브 문자나 네트워크 공유로 시작하는 전체 경로를 ".." 없이 입력하세요.',
-  'shellGuard.settings.allowWrite.duplicate': '이 폴더는 이미 목록에 있습니다.',
-  'shellGuard.settings.defaults.title': '기본 폴더',
-  'shellGuard.settings.defaults.description': '이 컴퓨터에서 찾은 캐시, 패키지 저장소, 도구 폴더를 도구별로 보여 줍니다. 그룹을 끄면 가드가 적용된 명령은 그곳에 쓸 수 없습니다. 다만 다른 그룹에도 있는 폴더는 그 그룹이 켜져 있는 동안 계속 허용됩니다.',
-  'shellGuard.settings.defaults.none': '이 컴퓨터에는 없습니다.',
-  'shellGuard.settings.defaults.toggleAria': '{group} 폴더에 쓰기 허용',
-  'shellGuard.settings.allowWrite.placeholder': 'D:\\builds',
-  'shellGuard.ecosystem.temp': '임시 폴더',
-  'shellGuard.ecosystem.generic': '일반 캐시',
-  'shellGuard.ecosystem.node': 'Node.js',
-  'shellGuard.ecosystem.python': 'Python',
-  'shellGuard.ecosystem.jvm': 'Java / JVM',
-  'shellGuard.ecosystem.android': 'Android',
-  'shellGuard.ecosystem.flutter': 'Flutter / Dart',
-  'shellGuard.ecosystem.dotnet': '.NET',
-  'shellGuard.ecosystem.rust': 'Rust',
-  'shellGuard.ecosystem.go': 'Go',
-  'shellGuard.ecosystem.ruby': 'Ruby',
-  'shellGuard.ecosystem.php': 'PHP',
-  'shellGuard.ecosystem.functional': 'Haskell, OCaml, Elixir, Erlang, Swift',
-  'shellGuard.ecosystem.cpp': 'C / C++',
-  'shellGuard.ecosystem.buildSystems': '빌드 시스템',
-  'shellGuard.ecosystem.otherLanguages': '기타 언어',
-  'shellGuard.ecosystem.toolManagers': '도구 패키지 관리자',
-  'shellGuard.ecosystem.localAi': '로컬 AI 도구',
-  'shellGuard.ecosystem.shellsVcs': '셸과 버전 관리',
-  'shellGuard.ecosystem.cloud': '컨테이너와 클라우드 도구',
-  'shellGuard.ecosystem.typescript': 'TypeScript',
   'shellGuard.unguarded.message': '이 세션의 셸 명령이 쓰기 가드 없이 실행되었습니다: {cause}. 쓰기가 제한되지 않았습니다.',
   'shellGuard.unguarded.dismiss': '닫기',
   'shellGuard.unguarded.cause.dllMissing': '이 클라이언트에 쓰기 가드가 설치되어 있지 않습니다',
@@ -1984,7 +1943,6 @@ export const ko: Messages = {
   'settings.nav.mcp': 'MCP',
   'settings.nav.instructions': '지침',
   'settings.nav.memory': '메모리',
-  'settings.nav.shellGuard': '쓰기 가드',
   'settings.nav.features': '스킬',
   'settings.nav.plugins': '플러그인 및 Mods',
   'settings.nav.network': '네트워크',
@@ -3483,6 +3441,54 @@ export const ko: Messages = {
     '{folder}의 셸 샌드박스 준비를 취소하는 중입니다. 큰 폴더는 시간이 걸립니다. /debug sandbox로 진행 상황을 확인하세요.',
   'slash.out.debug.sandbox.failed':
     '/debug sandbox 실패: {error}',
+  'slash.out.debug.usage.guard':
+    '셸 쓰기 가드 스위치, 허용한 폴더, 기본 폴더 그룹을 표시/설정합니다(settings.json에 저장, 다음 셸 호출부터 적용)',
+  'slash.out.debug.guard.title':
+    '셸 쓰기 가드',
+  'slash.out.debug.guard.switchOn':
+    '**스위치:** 켜짐 (shellGuard.enabled)',
+  'slash.out.debug.guard.switchOff':
+    '**스위치:** 꺼짐 (shellGuard.enabled)',
+  'slash.out.debug.guard.allowedHeading':
+    '**허용한 폴더** (shellGuard.allowWrite):',
+  'slash.out.debug.guard.none':
+    '없음',
+  'slash.out.debug.guard.defaultsHeading':
+    '**기본 폴더 그룹** (shellGuard.defaults):',
+  'slash.out.debug.guard.groupOn':
+    '켜짐',
+  'slash.out.debug.guard.groupOff':
+    '꺼짐',
+  'slash.out.debug.guard.groupNoFolders':
+    '이 컴퓨터에 없음',
+  'slash.out.debug.guard.hint':
+    '`/debug guard on|off`로 전환합니다. `/debug guard allow <폴더>`와 `/debug guard disallow <폴더>`로 허용한 폴더를 바꾸고, `/debug guard defaults <그룹> on|off`로 기본 폴더 그룹을 전환합니다.',
+  'slash.out.debug.guard.unavailable':
+    '/debug guard를 사용할 수 없습니다: 이 런타임에는 설정 폴더가 없습니다.',
+  'slash.out.debug.guard.switchedOn':
+    '셸 쓰기 가드를 켰습니다(settings.json에 저장). 편집 수락 모드에서 이제부터 셸 호출은 가드와 함께 실행됩니다. 세션의 도구 설명은 다음 시작부터 반영됩니다.',
+  'slash.out.debug.guard.switchedOff':
+    '셸 쓰기 가드를 껐습니다(settings.json에 저장). 편집 수락 모드에서 이제부터 셸 호출은 가드 없이처럼 묻고 실행됩니다. 세션의 도구 설명은 다음 시작부터 반영됩니다.',
+  'slash.out.debug.guard.unknownGroup':
+    '알 수 없는 그룹 {group}입니다. 그룹은 {groups}입니다.',
+  'slash.out.debug.guard.groupSwitchedOn':
+    '기본 폴더 그룹 {group}을(를) 켰습니다(settings.json에 저장). 다음 셸 호출부터 가드가 적용된 명령이 해당 폴더에 쓸 수 있습니다.',
+  'slash.out.debug.guard.groupSwitchedOff':
+    '기본 폴더 그룹 {group}을(를) 껐습니다(settings.json에 저장). 다음 셸 호출부터 켜져 있는 다른 그룹이 포함하지 않는 한 가드가 적용된 명령은 해당 폴더에 쓸 수 없습니다.',
+  'slash.out.debug.guard.notAbsolute':
+    '{folder}은(는) 전체 폴더 경로가 아닙니다. D:\\builds처럼 드라이브 문자나 네트워크 공유로 시작하고 ".."가 없는 경로를 입력하세요.',
+  'slash.out.debug.guard.alreadyAllowed':
+    '{folder}은(는) 이미 허용한 폴더에 있습니다.',
+  'slash.out.debug.guard.allowedNow':
+    '이제 가드가 적용된 명령이 {folder}와(과) 그 안의 모든 항목에 쓸 수 있습니다(settings.json에 저장).',
+  'slash.out.debug.guard.notListed':
+    '{folder}은(는) 허용한 폴더에 없습니다.',
+  'slash.out.debug.guard.disallowed':
+    '{folder}을(를) 허용한 폴더에서 뺐습니다(settings.json에 저장).',
+  'slash.out.debug.guard.failed':
+    '/debug guard 실패: {error}',
+  'slash.out.debug.guard.tooMany':
+    '허용한 폴더가 이미 {max}개로, 한 번의 호출이 받는 최대치입니다. 먼저 하나를 빼세요.',
   'slash.out.plugins.empty':
     '발견된 플러그인이 없습니다. ~/{dir}/plugins/<name>/ 또는 <cwd>/{dir}/plugins/<name>/ 아래에 플러그인을 배치하고(.claude-plugin/plugin.json 포함) `/plugins enable <name>`으로 사용 설정하세요 — 이 선택은 사용자 범위 플러그인이면 ~/{dir}/enabled-plugins.json에, 프로젝트 범위 플러그인이면 <cwd>/{dir}/enabled-plugins.json에 기록됩니다.',
   'slash.out.plugins.header': '플러그인: 사용 {enabled}개, 사용 안 함 {disabled}개',
