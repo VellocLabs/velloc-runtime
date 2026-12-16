@@ -15,7 +15,7 @@ import {
   permissionUpdateToSettingsPatch,
   type RuleEdit,
 } from '../../permissions/ruleUpdates'
-import { coerceSessionMode, type SessionMode, withRestoredPermissionMode } from '../../permissions/sessionModes'
+import { coerceSessionMode, type SessionMode } from '../../permissions/sessionModes'
 import { guardFoldersSettingsPatch } from '../../shellGuard/guardEscalation'
 import type { BrowserSessionMetadata } from '../../sessions/sessionStore'
 import { PLAN_OFF_TOOL_ID } from '../../toolkit/builtin/planExit'
@@ -513,12 +513,9 @@ export class AgentPermissionCoordinator {
     const { mode } =
       resolved ??
       this.resolvePersistedMode(await runtime.conversationStore.getSessionMetadata?.())
-    if (!mode) return
-    runtime.setAppState(prev => ({
-      ...prev,
-      permissionRules: withRestoredPermissionMode(prev.permissionRules, mode),
-    }))
-    runtime.engine.setPermissionMode(mode)
+    if (mode) {
+      runtime.engine.setPermissionMode(mode)
+    }
   }
 
   // --- Permission rules / updates ---

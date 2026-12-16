@@ -6,7 +6,7 @@ describe('initial permission mode (F-13)', () => {
   it('a new session starts in acceptEdits', () => {
     const state = createInitialBrowserAppState()
     expect(state.permissionRules.mode).toBe('acceptEdits')
-    expect(state.attachmentState.lastPermissionMode).toBe('acceptEdits')
+    expect(state.attachmentState?.lastPermissionMode).toBe('acceptEdits')
   })
 
   it('a settings defaultMode still wins over the initial mode', () => {
