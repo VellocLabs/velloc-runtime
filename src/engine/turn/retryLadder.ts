@@ -32,6 +32,7 @@ const BACKGROUND_CALLERS = new Set<string>([
   'memory_recall',
   'rename_generate_name',
   'web_fetch_apply',
+  'composer_hint',
 ])
 
 export function isBackgroundCaller(caller: string | undefined): boolean {

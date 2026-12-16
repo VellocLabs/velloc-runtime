@@ -56,6 +56,19 @@ export type QueryModelCallParams = {
    * selection now stands. A call that does not fail is left to finish.
    */
   superseded?: AbortSignal
+  /**
+   * Send this call as a continuation of a request the session already sent:
+   * that request's payload goes out again as it is, with `messages` (the
+   * rows that came after it) appended. Instructions, tools and the earlier
+   * messages are not built a second time, so the provider's prompt cache for
+   * that request serves this one.
+   */
+  continues?: SentModelRequest
+}
+
+/** A model request as it went out. */
+export type SentModelRequest = {
+  readonly payload: Readonly<Record<string, unknown>>
 }
 
 /** Sends one request and streams back the assistant messages. */

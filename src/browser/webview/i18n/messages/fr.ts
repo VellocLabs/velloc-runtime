@@ -3598,6 +3598,20 @@ export const fr: Messages = {
     'Échec de /debug guard : {error}',
   'slash.out.debug.guard.tooMany':
     'Vous autorisez déjà {max} dossiers, le maximum qu\'accepte un appel ; retirez-en un d\'abord.',
+  'slash.out.debug.usage.hint':
+    'afficher/régler l\'interrupteur de la suggestion de saisie : après une réponse, un prochain message suggéré dans la zone de saisie vide (enregistré dans settings.json, s\'applique à partir du prochain message envoyé)',
+  'slash.out.debug.hint.on':
+    '**Suggestion de saisie :** activée (features: composer.hint). Après une réponse, la zone de saisie vide peut afficher un prochain message suggéré ; Tab ou → l\'accepte. Utilisez `/debug hint off` pour la désactiver.',
+  'slash.out.debug.hint.off':
+    '**Suggestion de saisie :** désactivée (features: composer.hint). Utilisez `/debug hint on` pour l\'activer.',
+  'slash.out.debug.hint.switchedOn':
+    'Suggestion de saisie activée (enregistré dans settings.json). À partir du prochain message envoyé, une réponse peut être suivie d\'une requête de plus au modèle, qui suggère votre prochain message.',
+  'slash.out.debug.hint.switchedOff':
+    'Suggestion de saisie désactivée (enregistré dans settings.json). À partir du prochain message envoyé, aucune suggestion n\'est demandée.',
+  'slash.out.debug.hint.unavailable':
+    '/debug hint n\'est pas disponible : ce runtime n\'a pas de dossier de paramètres.',
+  'slash.out.debug.hint.failed':
+    'Échec de /debug hint : {error}',
   'slash.out.plugins.empty':
     'Aucune extension détectée. Placez une extension dans ~/{dir}/plugins/<name>/ ou <cwd>/{dir}/plugins/<name>/ (avec .claude-plugin/plugin.json), puis activez-la avec `/plugins enable <name>` — ce qui enregistre le choix dans ~/{dir}/enabled-plugins.json pour une extension à portée utilisateur, ou <cwd>/{dir}/enabled-plugins.json pour une extension à portée projet.',
   'slash.out.plugins.header': 'Extensions : {enabled} activées, {disabled} désactivées',

@@ -3587,6 +3587,20 @@ export const de: Messages = {
     '/debug guard fehlgeschlagen: {error}',
   'slash.out.debug.guard.tooMany':
     'Es sind bereits {max} Ordner erlaubt, mehr nimmt ein Aufruf nicht an; entferne zuerst einen.',
+  'slash.out.debug.usage.hint':
+    'Schalter für den Eingabevorschlag anzeigen/setzen: nach einer Antwort ein Vorschlag für die nächste Nachricht im leeren Eingabefeld (in settings.json gespeichert, gilt ab der nächsten gesendeten Nachricht)',
+  'slash.out.debug.hint.on':
+    '**Eingabevorschlag:** ein (features: composer.hint). Nach einer Antwort kann das leere Eingabefeld einen Vorschlag für die nächste Nachricht zeigen; Tab oder → übernimmt ihn. Mit `/debug hint off` ausschalten.',
+  'slash.out.debug.hint.off':
+    '**Eingabevorschlag:** aus (features: composer.hint). Mit `/debug hint on` einschalten.',
+  'slash.out.debug.hint.switchedOn':
+    'Eingabevorschlag eingeschaltet (in settings.json gespeichert). Ab der nächsten gesendeten Nachricht kann auf eine Antwort eine weitere Modellanfrage folgen, die deine nächste Nachricht vorschlägt.',
+  'slash.out.debug.hint.switchedOff':
+    'Eingabevorschlag ausgeschaltet (in settings.json gespeichert). Ab der nächsten gesendeten Nachricht wird kein Vorschlag mehr angefordert.',
+  'slash.out.debug.hint.unavailable':
+    '/debug hint ist nicht verfügbar: Diese Laufzeit hat keinen Einstellungsordner.',
+  'slash.out.debug.hint.failed':
+    '/debug hint fehlgeschlagen: {error}',
   'slash.out.plugins.empty':
     'Keine Plugins gefunden. Lege ein Plugin unter ~/{dir}/plugins/<name>/ oder <cwd>/{dir}/plugins/<name>/ ab (mit .claude-plugin/plugin.json) und aktiviere es dann mit `/plugins enable <name>` — das speichert die Wahl in ~/{dir}/enabled-plugins.json für ein Plugin im Nutzer-Geltungsbereich bzw. in <cwd>/{dir}/enabled-plugins.json für eines im Projekt-Geltungsbereich.',
   'slash.out.plugins.header': 'Plugins: {enabled} aktiviert, {disabled} deaktiviert',

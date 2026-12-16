@@ -28,6 +28,7 @@ const PURPOSE_BY_QUERY_SOURCE: Readonly<Record<string, BridgeModelRequestPurpose
   hook_agent: 'fork',
   extract_memories: 'fork',
   periodic_tidy: 'fork',
+  composer_hint: 'fork',
   memory_recall: 'other',
   web_fetch_apply: 'other',
   fast_model_call: 'other',

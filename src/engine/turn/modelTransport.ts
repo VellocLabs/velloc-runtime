@@ -36,6 +36,7 @@ import {
 import { traceLine } from '../../utils/debugLog'
 import { MSG_TYPE_ASSISTANT, MSG_TYPE_STREAM_EVENT } from '../../runtime/VercelModelConstants'
 import { resolveModelRequestFields } from './modelRequestFields'
+import { witnessRequest } from './requestWitness'
 import {
   isCallModelLogEnabled,
   logCallModelEvent,
@@ -205,6 +206,72 @@ export function buildModelRequest(
       toolCount: tools.length,
       transcriptLength: messages.length,
       inputMessageCount: prepared.length,
+    },
+  }
+}
+
+/** A continuation with nothing to follow: its rows left no message, or the first one is not a reply. */
+export class ContinuationError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ContinuationError'
+  }
+}
+
+/**
+ * Build the request for a call that continues one already sent: that
+ * request's payload, unchanged, with the call's rows prepared, serialised and
+ * appended to its messages. Only the request context is the call's own; it
+ * names the caller and never reaches a provider. The appended rows must open
+ * with a reply, since the sent request ended on the person's side.
+ */
+export function buildContinuationRequest(
+  params: QueryModelCallParams,
+  sent: Readonly<Record<string, unknown>>,
+): ModelRequest {
+  const effectiveModel = typeof sent.model === 'string' ? sent.model : effectiveModelOf(params)
+  const earlier = Array.isArray(sent.messages) ? (sent.messages as BridgeModelInputMessage[]) : []
+  const prepared = prepareHistoryForModel(params.messages) as BridgeModelInputMessage[]
+  const appended = serializeMessagesForBridge(
+    prepared,
+    params.callContext.options.tools,
+    { allowImageParts: getSupportsImageInputForModel(effectiveModel, params.providerId) },
+  )
+  if (earlier.length === 0 || appended.length < 2 || appended[0]?.role !== 'assistant') {
+    throw new ContinuationError('continuation needs a sent request and rows that open with a reply')
+  }
+  const messages = [...earlier, ...appended]
+  const tools = Array.isArray(sent.tools) ? sent.tools : []
+  const maxOutputTokens = typeof sent.maxOutputTokens === 'number' ? sent.maxOutputTokens : undefined
+  const payload = {
+    ...sent,
+    messages,
+    requestContext: buildRequestContext(
+      {
+        sessionId: params.callContext.options.sessionId,
+        spawnerSessionId: params.callContext.options.spawnerSessionId,
+        agentId: params.callContext.agentId,
+      },
+      params.querySource,
+    ),
+  }
+  return {
+    payload,
+    facts: {
+      effectiveModel,
+      thinkingTier: sent.thinkingTier,
+      ...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
+      toolCount: tools.length,
+      transcriptLength: messages.length,
+    },
+    trace: {
+      sessionId: params.callContext.options.sessionId,
+      turnCaller: params.querySource,
+      providerId: params.providerId,
+      model: effectiveModel,
+      toolCount: tools.length,
+      transcriptLength: messages.length,
+      inputMessageCount: earlier.length + prepared.length,
     },
   }
 }
@@ -578,6 +645,16 @@ async function* notingReplies(messages: AsyncGenerator<Message, void, unknown>, 
   }
 }
 
+/** The request of an ordinary call: built from its rows and tools, then settled by `turn.request`. */
+async function settleModelRequest(params: QueryModelCallParams): Promise<ModelRequest> {
+  const tools = await serializeToolsForModel(params)
+  const built = buildModelRequest(params, tools)
+  // `turn.request`: once per call; every attempt sends what it settled on.
+  return raisesTurnRequest(params)
+    ? requestThroughTurnRequest(built, params, rebuilt => buildModelRequest(rebuilt, tools))
+    : built
+}
+
 /**
  * The bridge-backed `callModel`. Providers served by in-runtime drivers are
  * layered over the transport here, so retries, idle handling, cancellation
@@ -596,12 +673,10 @@ export function bridgeModelTransport(
   return async function* callModel(params) {
     const sessionTag = `sid=${params.callContext.options.sessionId ?? '?'}`
     const callId = logCallStart(params, sessionTag)
-    const tools = await serializeToolsForModel(params)
-    const built = buildModelRequest(params, tools)
-    // `turn.request`: once per call; every attempt sends what it settled on.
-    const settled = raisesTurnRequest(params)
-      ? await requestThroughTurnRequest(built, params, rebuilt => buildModelRequest(rebuilt, tools))
-      : built
+    const settled = params.continues
+      ? buildContinuationRequest(params, params.continues.payload)
+      : await settleModelRequest(params)
+    witnessRequest(params, settled.payload)
     // A provider whose module watches its requests is told when this call is over.
     const observed = observeProviderCall(params.providerId, settled.facts.effectiveModel)
     const request = observed ? { ...settled, payload: observed.mark(settled.payload) } : settled

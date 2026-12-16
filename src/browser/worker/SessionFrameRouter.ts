@@ -1,4 +1,5 @@
 import { turnBoard } from '../../sessions/turnBoard'
+import { personWroteOverHint } from '../../composerHint/hintRun'
 import type { SessionWorkerInboundMessage } from './sharedWorkerProtocol'
 import { DEFAULT_PANEL_ID, type SessionOpenPayload } from '../runtimeHub'
 import { wireError } from '../runtimeProtocol'
@@ -161,6 +162,8 @@ export class SessionFrameRouter {
       this.deps.getProposals().supersedeOpenOffers(sessionId)
       // It also answers the turn's closing; one that starts a turn drops the plan (F-41).
       turnBoard.personWrote(sessionId, !session.worker.isBusy() && !session.worker.isHaltedOnUser())
+      // It also settles the composer hint: used or not, the hint comes down (F-46).
+      personWroteOverHint(sessionId, message.payload.prompt)
     }
 
     // The worker owns the submit queue and the pending message; the router

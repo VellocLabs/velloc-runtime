@@ -41,6 +41,8 @@ import { readUserLayer, updateAgentSettings } from '../settings/settingsStore'
 import { currentShellSandboxService } from '../shellSandbox/shellSandboxHolder'
 import { handleDebugSandboxSubcommand, parseDebugSandboxSubcommand } from './debugSandboxCommand'
 import { handleDebugGuardSubcommand, parseDebugGuardSubcommand } from './debugGuardCommand'
+import { handleDebugHintSubcommand, parseDebugHintSubcommand } from './debugHintCommand'
+import { COMPOSER_HINT_FLAG } from '../composerHint/hintSwitch'
 import { dispatchSkillSlashCommand } from './skillSlashCommand'
 import type { HiddenBrowserSlashCommand } from './slashCommandCatalog'
 import { key, text, title } from './systemMessageParts'
@@ -540,6 +542,20 @@ async function handleDebugStatusSubcommand(
     lines.push('- **shell write guard:** (no settings folder in this runtime)')
   }
 
+  // 3d. Composer hint switch (settings.json, next message sent)
+  if (options.settingsHomeDir) {
+    try {
+      const { settings } = await readUserLayer(options.settingsHomeDir, fs)
+      lines.push(
+        `- **composer hint:** ${settings.features?.[COMPOSER_HINT_FLAG] === true ? 'ON' : 'off'} (next message sent; /debug hint to switch)`,
+      )
+    } catch {
+      lines.push('- **composer hint:** (read failed)')
+    }
+  } else {
+    lines.push('- **composer hint:** (no settings folder in this runtime)')
+  }
+
   // 4. Ring buffer time range
   if (entries.length > 0) {
     const oldest = new Date(entries[0]!.timeMs).toLocaleTimeString()
@@ -578,6 +594,7 @@ const DEBUG_USAGE_ROWS: ReadonlyArray<readonly [syntax: string, description: Mes
   ['/debug internal [on|off]', 'slash.out.debug.usage.internal'],
   ['/debug sandbox [on|off|prepare <folder>|revoke <folder>|shape <id>|option <id> on|off]', 'slash.out.debug.usage.sandbox'],
   ['/debug guard [on|off|allow <folder>|disallow <folder>|defaults <group> on|off]', 'slash.out.debug.usage.guard'],
+  ['/debug hint [on|off]', 'slash.out.debug.usage.hint'],
 ]
 
 /** Usage listing shown when `/debug` can't dispatch (skill unavailable). */
@@ -703,6 +720,13 @@ async function handleDebugSlashCommand(
     const guardAction = parseDebugGuardSubcommand(args.trim().slice('guard'.length))
     if (guardAction) {
       return await handleDebugGuardSubcommand(guardAction, rawInput, options.runtimeConfig, options.settingsHomeDir, fs)
+    }
+  }
+
+  if (first === 'hint') {
+    const hintAction = parseDebugHintSubcommand(args.trim().slice('hint'.length))
+    if (hintAction) {
+      return await handleDebugHintSubcommand(hintAction, rawInput, options.runtimeConfig, options.settingsHomeDir, fs)
     }
   }
 
