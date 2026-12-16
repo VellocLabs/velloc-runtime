@@ -84,7 +84,7 @@ export const ComposerContextUsage: FC<{ isForeground?: boolean }> = ({ isForegro
 export type ComposerProps = {
   enterSends?: boolean;
   sessionId?: string;
-  /** Mid-view seat of a new session: three rows, growing toward the view's bottom. */
+  /** Mid-view seat of a new session: two rows, growing toward the view's bottom. */
   centered?: boolean;
 };
 
@@ -349,8 +349,8 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
                       : emptyThreadPlaceholder))
               }
               data-centered={centered ? "true" : undefined}
-              className="aui-composer-input max-h-32 min-h-10 data-[centered=true]:max-h-[calc(50cqh-7rem)] data-[centered=true]:min-h-18 w-full resize-none bg-transparent px-1.75 py-1 text-composer outline-none placeholder:text-muted-foreground/80 disabled:cursor-not-allowed"
-              rows={centered ? 3 : 1}
+              className="aui-composer-input max-h-32 min-h-10 data-[centered=true]:max-h-[calc(50cqh-7rem)] data-[centered=true]:min-h-12.5 w-full resize-none bg-transparent px-1.75 py-1 text-composer outline-none placeholder:text-muted-foreground/80 disabled:cursor-not-allowed"
+              rows={centered ? 2 : 1}
               // Focused by the session's view restore (F-43), the composer by default.
               data-view-focus="composer"
               aria-label={t('composer.inputAria')}
