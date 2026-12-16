@@ -10,7 +10,7 @@ import {
   SettingsIcon,
   XIcon,
 } from "lucide-react";
-import { type FC, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type FC, type ReactNode, useRef, useState } from "react";
 import { useT } from "@/browser/webview/i18n";
 import {
   environmentPlaces,
@@ -22,7 +22,7 @@ import {
   type Place,
   type PlaceSources,
 } from "./sessionPlaceModel";
-import { MENU_VIEWPORT_MARGIN, useMenuRoomAbove } from "./use-menu-room-above";
+import { useMenuBeside, useMenuRoomAbove } from "./use-menu-room-above";
 
 const PANEL_CLASS =
   "absolute bottom-full z-50 mb-1 w-64 max-w-[calc(100vw-1rem)] overflow-x-hidden rounded-xl border bg-background p-1 shadow-md";
@@ -210,21 +210,6 @@ const OpenFolderRow: FC<{ actions: PlaceMenuActions }> = ({ actions }) => {
 
 type ListName = "folders" | "environments";
 
-/** Puts the second menu beside the first, or over it when the window has no room. */
-function useBesideMenu(
-  menuRef: RefObject<HTMLElement | null>,
-  panelRef: RefObject<HTMLElement | null>,
-  list: ListName | null,
-): void {
-  useLayoutEffect(() => {
-    const menu = menuRef.current;
-    const panel = panelRef.current;
-    if (!menu || !panel) return;
-    const right = menu.getBoundingClientRect().right + panel.offsetWidth + MENU_VIEWPORT_MARGIN;
-    panel.style.left = right <= window.innerWidth ? `${menu.offsetWidth + 4}px` : "0px";
-  }, [menuRef, panelRef, list]);
-}
-
 /**
  * The composer's folder menu before the first message (F-9): search, open a
  * folder, what is chosen with the latest others, and the Folders and
@@ -244,7 +229,7 @@ export const SessionPlaceMenu: FC<{
   const [list, setList] = useState<ListName | null>(null);
   useMenuRoomAbove(menuRef, true);
   useMenuRoomAbove(panelRef, list !== null);
-  useBesideMenu(menuRef, panelRef, list);
+  useMenuBeside(menuRef, panelRef, list);
 
   const only = sources.chosen.folders.length <= 1;
   const row = (place: Place, inList: boolean) =>

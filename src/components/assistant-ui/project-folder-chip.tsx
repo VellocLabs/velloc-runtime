@@ -42,7 +42,7 @@ import { useSavedEnvironments, useSessionEnvironmentSummary } from "./use-enviro
 import { InstructionsDialog } from "./session-instructions-dialog";
 import { MemoryDialog } from "./session-memory-dialog";
 import { notifyEnvironmentSaved } from "./environment-saved-signal";
-import { useMenuRoomAbove } from "./use-menu-room-above";
+import { useMenuBeside, useMenuRoomAbove } from "./use-menu-room-above";
 
 const ITEM_CLASS = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight";
 const SEPARATOR = <div className="mx-1 my-1 h-px bg-border" aria-hidden="true" />;
@@ -61,6 +61,9 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
   const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   useMenuRoomAbove(menuRef, open);
+  const switchRef = useRef<HTMLDivElement>(null);
+  useMenuRoomAbove(switchRef, open && switching);
+  useMenuBeside(menuRef, switchRef, open && switching);
   useEffect(() => {
     if (!open) {
       setSwitching(false);
@@ -133,6 +136,9 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
               aria-haspopup="menu"
               aria-expanded={switching}
               onClick={() => setSwitching((s) => !s)}
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") setSwitching(true);
+              }}
               className="aui-project-branch-switch flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
             >
               <GitBranchIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
@@ -144,13 +150,23 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
             type="button"
             role="menuitem"
             onClick={handleCopy}
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse") setSwitching(false);
+            }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
           >
             <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
             <span>{t("projectFolder.copyBranch")}</span>
           </button>
-          {switching && canSwitch && (
-            <div className="aui-project-branch-switch-menu absolute bottom-0 left-full z-50 ml-1 w-72 rounded-xl border bg-background p-1 shadow-md">
+        </div>
+      )}
+      {/* Beside the menu, not inside it: the menu scrolls and would clip it. */}
+      {open && switching && canSwitch && (
+            <div
+              ref={switchRef}
+              data-testid="branch-switch-menu"
+              className="aui-project-branch-switch-menu absolute bottom-full z-50 mb-1 w-72 max-w-[calc(100vw-1rem)] rounded-xl border bg-background p-1 shadow-md"
+            >
               <div className="flex items-center gap-2 px-2.5 py-1.5">
                 <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
                 <input
@@ -181,8 +197,6 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
                 ))}
               </div>
             </div>
-          )}
-        </div>
       )}
     </div>
   );

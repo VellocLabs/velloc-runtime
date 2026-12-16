@@ -52,6 +52,16 @@ describe('ProjectBranchChip — Switch branch', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('hovering Switch branch opens the list beside the menu, hovering Copy closes it', () => {
+    openSwitch(['feature-a', 'main'])
+    const mainMenu = screen.getAllByRole('menu')[0]
+    fireEvent.pointerOver(screen.getByRole('menuitem', { name: /Switch branch/ }), { pointerType: 'mouse' })
+    const list = screen.getByTestId('branch-switch-menu')
+    expect(mainMenu.contains(list), 'the scrolling menu would clip it').toBe(false)
+    fireEvent.pointerOver(screen.getByRole('menuitem', { name: /Copy branch name/ }), { pointerType: 'mouse' })
+    expect(screen.queryByTestId('branch-switch-menu')).toBeNull()
+  })
+
   it('has no Switch branch without a branch list', () => {
     openSwitch(undefined)
     expect(screen.queryByRole('menuitem', { name: /Switch branch/ })).toBeNull()

@@ -4,6 +4,25 @@ import { type RefObject, useLayoutEffect } from "react";
 export const MENU_VIEWPORT_MARGIN = 8;
 
 /**
+ * Puts a second menu beside the first, or over it when the window has no room
+ * on the right. Contract: both are positioned in the same parent; `key`
+ * changes whenever the second menu opens or changes.
+ */
+export function useMenuBeside(
+  menuRef: RefObject<HTMLElement | null>,
+  panelRef: RefObject<HTMLElement | null>,
+  key: unknown,
+): void {
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const panel = panelRef.current;
+    if (!menu || !panel) return;
+    const right = menu.getBoundingClientRect().right + panel.offsetWidth + MENU_VIEWPORT_MARGIN;
+    panel.style.left = right <= window.innerWidth ? `${menu.offsetWidth + 4}px` : "0px";
+  }, [menuRef, panelRef, key]);
+}
+
+/**
  * Caps an upward-opening (`bottom-full`) menu to the room between its
  * positioned parent's top edge and the viewport top, so a long menu scrolls
  * instead of being clipped. Contract: `menuRef` is the menu element, its
