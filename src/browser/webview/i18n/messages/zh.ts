@@ -359,6 +359,7 @@ export const zh: Messages = {
   'composer.settingsUnread.malformed': '{path} 不是有效的 JSON。其中的权限规则未生效，因此本会话已关闭“跳过权限确认”模式，忽略允许规则，所有非只读操作都会先询问。请修正该文件后重新打开会话。',
   'composer.settingsUnread.version': '{path} 是为此版本无法识别的应用版本编写的。其中的权限规则未生效，因此本会话已关闭“跳过权限确认”模式，忽略允许规则，所有非只读操作都会先询问。请修正该文件后重新打开会话。',
   'composer.settingsUnread.unavailable': '此会话开始时尚未读到 {path}。其中的权限规则未生效，因此本会话已关闭“跳过权限确认”模式，忽略允许规则，所有非只读操作都会先询问。请重新打开会话。',
+  'composer.settingsUnread.guard': '在“自动接受编辑”模式下，在写入防护下运行的 shell 命令不会先询问，因此上述文件的规则可能不适用于它。',
   'composer.removeNextMessage': '移除下一条消息',
   'composer.nextMessagePosition': '已排队 {count} 条消息中的第 {index} 条',
   'composer.injectPending': '将在当前步骤完成后发送',

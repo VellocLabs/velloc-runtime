@@ -29,6 +29,8 @@ export type SettingsReadFailure =
 export type UnreadSettingsFile = {
   path: string
   reason: 'access' | 'io' | 'malformed' | 'version' | 'unavailable'
+  /** The file is the user settings file (F-45 G20). */
+  user?: true
 }
 
 export function unreadSettingsFile(failure: SettingsReadFailure): UnreadSettingsFile {

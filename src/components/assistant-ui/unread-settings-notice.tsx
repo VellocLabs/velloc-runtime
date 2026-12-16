@@ -14,7 +14,9 @@ const REASON_KEYS = {
 /**
  * The lines above the composer of a session that started with a settings
  * file it could not read: which file, what is wrong with it, and that its
- * permission rules are not applied. Renders nothing otherwise.
+ * permission rules are not applied, and, when none of them is the user
+ * settings file, that a shell command the write guard holds still runs
+ * without asking (F-45 G20). Renders nothing otherwise.
  */
 export const UnreadSettingsNotice: FC = () => {
   const t = useT();
@@ -36,6 +38,12 @@ export const UnreadSettingsNotice: FC = () => {
           </span>
         </div>
       ))}
+      {files.every((file) => file.user !== true) ? (
+        <div className="flex items-start gap-2" data-slot="unread-settings-guard">
+          <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{t("composer.settingsUnread.guard")}</span>
+        </div>
+      ) : null}
     </div>
   );
 };

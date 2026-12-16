@@ -20,6 +20,7 @@ import type {
 import { canConfineShell, type ShellAdmission } from '../../permissions/confinementPolicy'
 import { isGuardAvailable } from '../../shellGuard/shellGuardCall'
 import { guardEscalation, resumeAdmission } from '../../shellGuard/guardEscalationGate'
+import { isGuardedAdmission } from '../../shellGuard/guardCallPlan'
 import { readUnconfinedRequest } from '../../permissions/unconfinedRequest'
 import {
   currentSandboxView,
@@ -587,6 +588,7 @@ export async function decideToolPermission(
     () => decideByRulesAndTool(tool, rawInput, callContext, after),
     { agentId: callContext.agentId },
   )
+  const settled = await shellAutoRun(tool, callContext, verdict)
   // On a resume the person already allowed this call once.
   return askFirstWhileSettingsUnread(
     tool,
@@ -596,10 +598,11 @@ export async function decideToolPermission(
       tool,
       rawInput,
       callContext,
-      sandboxEscalation(tool, rawInput, callContext, await shellAutoRun(tool, callContext, verdict)),
+      sandboxEscalation(tool, rawInput, callContext, settled),
       after !== undefined,
     ),
     after !== undefined,
+    await unreadSettingsLeftToGuard(tool, callContext),
   )
 }
 
@@ -797,10 +800,29 @@ export function sandboxEscalation(
 }
 
 /**
+ * Security: whether a shell call's unread settings files are left to the
+ * write guard (F-45 G20): acceptEdits, none of them the
+ * user settings file, the sandbox not in effect and the guard available.
+ */
+export async function unreadSettingsLeftToGuard(
+  tool: ToolContract,
+  callContext: ToolCallContext,
+  view: SandboxScope = currentSandboxView(),
+  available: typeof isGuardAvailable = isGuardAvailable,
+): Promise<boolean> {
+  const ruleSet = callContext.readAppState().permissionRules
+  if (!asksBeforeChanges(ruleSet) || ruleSet.mode !== 'acceptEdits' || !shellOfTool(tool.name)) return false
+  if ((ruleSet.unreadSettings ?? []).some(file => file.user === true)) return false
+  return available(callContext, sandboxInEffect(view, sessionWorkspaceRoot(callContext.options)))
+}
+
+/**
  * Security: `verdict` as it stands in a session with an unread settings
  * file. For a call that is not read-only, an allow becomes an ask (unless
  * `alreadyAsked`) and every ask is one only the person can allow. A deny,
- * a read-only call and a tool that halts for the user are left as they are.
+ * a read-only call and a tool that halts for the user are left as they are,
+ * and so is a shell call that will run guarded when `leftToGuard`
+ * ({@link unreadSettingsLeftToGuard}).
  */
 export function askFirstWhileSettingsUnread(
   tool: ToolContract,
@@ -808,10 +830,14 @@ export function askFirstWhileSettingsUnread(
   callContext: ToolCallContext,
   verdict: ToolPermissionVerdict,
   alreadyAsked = false,
+  leftToGuard = false,
 ): ToolPermissionVerdict {
   if (verdict.decision === 'deny') return verdict
   const ruleSet = callContext.readAppState().permissionRules
   if (!asksBeforeChanges(ruleSet) || tool.haltsForUser?.() || readsOnlyFor(tool, rawInput)) {
+    return verdict
+  }
+  if (leftToGuard && verdict.decision === 'allow' && isGuardedAdmission(ruleSet.mode, verdict.admission)) {
     return verdict
   }
   if (verdict.decision === 'ask') return { ...verdict, safety: true, userOnly: true }
@@ -1192,7 +1218,14 @@ export async function* extensionCheckStage(run: AdmittedRun): AsyncGenerator<Def
   })
   // An extension that lifted a deny, or asked over one, does not answer for
   // the person either.
-  run.verdict = askFirstWhileSettingsUnread(tool, rawInput, callContext, assertSafetyAskStands(before, settled))
+  run.verdict = askFirstWhileSettingsUnread(
+    tool,
+    rawInput,
+    callContext,
+    assertSafetyAskStands(before, settled),
+    false,
+    await unreadSettingsLeftToGuard(tool, callContext),
+  )
   return 'continue'
 }
 

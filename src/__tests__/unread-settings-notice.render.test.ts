@@ -33,6 +33,18 @@ describe('unread settings notice', () => {
     expect(notice.textContent?.split('every action that is not read-only asks first').length).toBe(3)
   })
 
+  it('says a guarded shell command still runs unasked only when the user file is not among them', () => {
+    const show = (files: Array<{ path: string; reason: 'malformed'; user?: true }>) => {
+      cleanup()
+      render(createElement(UnreadSettingsProvider, { value: files }, createElement(UnreadSettingsNotice)))
+      return screen.getByTestId('unread-settings-notice').querySelectorAll('[data-slot="unread-settings-guard"]')
+    }
+    const lines = show([{ path: '/work/app/.velloc/settings.json', reason: 'malformed' }])
+    expect(lines.length).toBe(1)
+    expect(lines[0]!.textContent).toContain('runs under the write guard does not ask first')
+    expect(show([{ path: '/home/u/.velloc/settings.json', reason: 'malformed', user: true }]).length).toBe(0)
+  })
+
   it('has words for every cause', () => {
     for (const reason of ['access', 'io', 'malformed', 'version', 'unavailable'] as const) {
       render(

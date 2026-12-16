@@ -43,16 +43,17 @@ export function fencesBySettings(perSource: PermissionSettingsBySource): { reads
 
 /**
  * The sources whose content is unknown, as the person is told about them: one
- * entry per file, since two sources can name the same one.
+ * entry per file, since two sources can name the same one, marked `user` when
+ * the user settings source names it.
  */
 export function unreadPermissionSettings(
   perSource: PermissionSettingsBySource,
 ): UnreadSettingsFile[] {
   const byPath = new Map<string, UnreadSettingsFile>()
   for (const entry of perSource) {
-    if (entry.unread && !byPath.has(entry.unread.path)) {
-      byPath.set(entry.unread.path, unreadSettingsFile(entry.unread))
-    }
+    if (!entry.unread) continue
+    const file = byPath.get(entry.unread.path) ?? unreadSettingsFile(entry.unread)
+    byPath.set(entry.unread.path, entry.source === 'userSettings' ? { ...file, user: true } : file)
   }
   return [...byPath.values()]
 }

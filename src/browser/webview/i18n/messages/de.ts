@@ -359,6 +359,7 @@ export const de: Messages = {
   'composer.settingsUnread.malformed': '{path} ist kein gültiges JSON. Die Berechtigungsregeln der Datei werden nicht angewendet, daher ist in dieser Sitzung der Modus „Berechtigungen übergehen“ aus, Erlauben-Regeln werden ignoriert, und jede Aktion, die nicht nur liest, fragt zuerst nach. Korrigiere die Datei und öffne die Sitzung erneut.',
   'composer.settingsUnread.version': '{path} wurde für eine Version der App geschrieben, die diese Version nicht versteht. Die Berechtigungsregeln der Datei werden nicht angewendet, daher ist in dieser Sitzung der Modus „Berechtigungen übergehen“ aus, Erlauben-Regeln werden ignoriert, und jede Aktion, die nicht nur liest, fragt zuerst nach. Korrigiere die Datei und öffne die Sitzung erneut.',
   'composer.settingsUnread.unavailable': '{path} war beim Start dieser Sitzung noch nicht gelesen. Die Berechtigungsregeln der Datei werden nicht angewendet, daher ist in dieser Sitzung der Modus „Berechtigungen übergehen“ aus, Erlauben-Regeln werden ignoriert, und jede Aktion, die nicht nur liest, fragt zuerst nach. Öffne die Sitzung erneut.',
+  'composer.settingsUnread.guard': 'Im Modus „Änderungen übernehmen“ fragt ein Shell-Befehl, der unter der Schreibsperre läuft, nicht vorher nach; die Regeln der obigen Dateien gelten für ihn daher möglicherweise nicht.',
   'composer.removeNextMessage': 'Nächste Nachricht entfernen',
   'composer.nextMessagePosition': 'Nachricht {index} von {count} in der Warteschlange',
   'composer.injectPending': 'Wird nach dem aktuellen Schritt gesendet',

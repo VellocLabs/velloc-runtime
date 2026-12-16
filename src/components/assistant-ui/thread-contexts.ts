@@ -49,6 +49,8 @@ export const ArchivedSessionProvider = ArchivedSessionContext.Provider;
 export type UnreadSettingsNoticeFile = {
   path: string;
   reason: 'access' | 'io' | 'malformed' | 'version' | 'unavailable';
+  /** The user settings file (F-45 G20). */
+  user?: true;
 };
 export const NO_UNREAD_SETTINGS: ReadonlyArray<UnreadSettingsNoticeFile> = [];
 export const UnreadSettingsContext = createContext<ReadonlyArray<UnreadSettingsNoticeFile>>(NO_UNREAD_SETTINGS);

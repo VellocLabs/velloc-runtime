@@ -144,7 +144,7 @@ describe('seeding with a settings file that could not be read', () => {
 
     expect(rules.bypassPermissionsModeDisabled).toBe(true)
     expect(rules.mode).toBe('default')
-    expect(rules.unreadSettings).toEqual([{ path: USER_FILE, reason: 'access' }])
+    expect(rules.unreadSettings).toEqual([{ path: USER_FILE, reason: 'access', user: true }])
     expect(rules.denyRuleBook).toEqual({ projectSettings: ['Bash(rm:*)'] })
     expect(rules.askRuleBook).toEqual({ projectSettings: ['WebFetch'] })
     expect(rules.allowRuleBook).toEqual({})
@@ -171,7 +171,7 @@ describe('seeding with a settings file that could not be read', () => {
     ])
 
     expect(rules.bypassPermissionsModeDisabled).toBe(true)
-    expect(rules.unreadSettings).toEqual([{ path: USER_FILE, reason: 'unavailable' }])
+    expect(rules.unreadSettings).toEqual([{ path: USER_FILE, reason: 'unavailable', user: true }])
   })
 
   it('names a file once when two sources resolve to it', () => {
@@ -181,7 +181,7 @@ describe('seeding with a settings file that could not be read', () => {
       { source: 'projectSettings', permissions: undefined, unread },
     ])
 
-    expect(rules.unreadSettings).toEqual([{ path: USER_FILE, reason: 'malformed' }])
+    expect(rules.unreadSettings).toEqual([{ path: USER_FILE, reason: 'malformed', user: true }])
   })
 
   it('a wait ends with the scope that started it', async () => {
@@ -209,12 +209,12 @@ describe('seeding with a settings file that could not be read', () => {
     )
 
     expect(rules.bypassPermissionsModeDisabled).toBe(true)
-    expect(rules.unreadSettings).toEqual([{ path: '/home/user/.velloc/settings.json', reason: 'io' }])
+    expect(rules.unreadSettings).toEqual([{ path: '/home/user/.velloc/settings.json', reason: 'io', user: true }])
     const noHome = applyPermissionRulesBySource(
       createInitialBrowserAppState().permissionRules,
       permissionSettingsUnknown('', new Error('no home')),
     )
-    expect(noHome.unreadSettings).toEqual([{ path: 'settings.json', reason: 'io' }])
+    expect(noHome.unreadSettings).toEqual([{ path: 'settings.json', reason: 'io', user: true }])
   })
 
   it('the runtime seeds it before the engine starts, even when the prompt overlays cannot be read', async () => {
@@ -235,7 +235,7 @@ describe('seeding with a settings file that could not be read', () => {
     })
 
     expect(state.permissionRules.bypassPermissionsModeDisabled).toBe(true)
-    expect(state.permissionRules.unreadSettings).toEqual([{ path: USER_FILE, reason: 'access' }])
+    expect(state.permissionRules.unreadSettings).toEqual([{ path: USER_FILE, reason: 'access', user: true }])
   })
 
   it('a block that cannot be applied opens the session with bypass off, not unseeded', async () => {
@@ -276,6 +276,6 @@ describe('seeding with a settings file that could not be read', () => {
 
     expect(display.view.permissionMode).toBe('default')
     expect(display.view.bypassPermissionsModeDisabled).toBe(true)
-    expect(display.view.unreadSettings).toEqual([{ path: USER_FILE, reason: 'access' }])
+    expect(display.view.unreadSettings).toEqual([{ path: USER_FILE, reason: 'access', user: true }])
   })
 })

@@ -4,6 +4,8 @@
  * the git-after-cd ask (F-13) among them.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import type { UnreadSettingsFile } from '../../settings/settingsReadFailure'
+import { unreadPermissionSettings } from '../../permissions/seedPermissionContext'
 import { EXEC_CONFINEMENT_PRIMITIVE } from '../../browser/bridge/protocol/confinement'
 import { EXEC_GUARD_PRIMITIVE, SPAWN_GUARD_PRIMITIVE } from '../../browser/bridge/protocol/shellGuard'
 import { setHostPrimitives } from '../../models/drivers/hostPrimitives'
@@ -64,7 +66,13 @@ const fs = {
   },
 } as unknown as RuntimeFs
 
-type Lists = { allow?: string[]; deny?: string[]; ask?: string[]; fences?: { blockReadsOutside?: true; blockWritesOutside?: true } }
+type Lists = {
+  allow?: string[]
+  deny?: string[]
+  ask?: string[]
+  fences?: { blockReadsOutside?: true; blockWritesOutside?: true }
+  unread?: UnreadSettingsFile[]
+}
 
 function contextFor(tool: ToolContract, mode: string, lists: Lists = {}): ToolCallContext {
   const base = createEmptyAppState()
@@ -76,6 +84,7 @@ function contextFor(tool: ToolContract, mode: string, lists: Lists = {}): ToolCa
       extraWorkspaceRoots: new Map(),
       ruleLists: { allow: lists.allow ?? [], deny: lists.deny ?? [], ask: lists.ask ?? [] },
       ...lists.fences,
+      ...(lists.unread ? { unreadSettings: lists.unread } : {}),
     },
   } as WorkingState
   const context = createNoopToolUseContext({
@@ -468,5 +477,45 @@ describe('a guarded auto-run once the sandbox is in effect', () => {
     expect(decideConfinement({ ...query, inEffect: true })).toEqual({ kind: 'run', level: 'workspace-write' })
     expect(decideConfinement({ ...query, inEffect: false })).toEqual({ kind: 'run', level: 'none' })
     expect(decideConfinement({ ...query, mode: 'bypassPermissions', inEffect: true })).toEqual({ kind: 'run', level: 'none' })
+  })
+})
+
+describe('an unread settings file in acceptEdits while the guard is available (F-45 G20)', () => {
+  const PROJECT_FILE: UnreadSettingsFile = { path: 'D:\\work\\project\\.velloc\\settings.json', reason: 'malformed' }
+  const USER_FILE: UnreadSettingsFile = { path: 'C:\\Users\\max\\.velloc\\settings.json', reason: 'malformed', user: true }
+  const userOnlyAsk = { decision: 'ask', safety: true, userOnly: true }
+
+  it('runs a shell call guarded when the unread file is the project, local or managed one', async () => {
+    expect(await decide({ unread: [PROJECT_FILE] })).toMatchObject({ decision: 'allow', admission: 'guardAutoRun' })
+    expect(await decide({ name: 'Bash', command: 'touch a.txt', unread: [PROJECT_FILE] })).toMatchObject({ decision: 'allow' })
+  })
+
+  it('still asks when the user settings file is among the unread', async () => {
+    expect(await decide({ unread: [PROJECT_FILE, USER_FILE] })).toMatchObject(userOnlyAsk)
+  })
+
+  it('still asks with the guard switched off, on a host without it, or in the default mode', async () => {
+    settingsFile = JSON.stringify({ version: 1, shellGuard: { enabled: false } })
+    expect(await decide({ unread: [PROJECT_FILE] })).toMatchObject(userOnlyAsk)
+    wipeSettingsMemos()
+    settingsFile = 'missing'
+    setHostPrimitives([])
+    expect(await decide({ unread: [PROJECT_FILE] })).toMatchObject(userOnlyAsk)
+    setHostPrimitives(GUARD_HOST)
+    expect(await decide({ mode: 'default', unread: [PROJECT_FILE] })).toMatchObject(userOnlyAsk)
+  })
+
+  it('marks the file the user settings source names as the user one', () => {
+    const failure = (path: string) => ({ kind: 'permanent' as const, path, reason: 'malformed' as const, detail: 'x' })
+    expect(
+      unreadPermissionSettings([
+        { source: 'projectSettings', permissions: undefined, unread: failure('/p/s.json') },
+        { source: 'userSettings', permissions: undefined, unread: failure('/u/s.json') },
+        { source: 'localSettings', permissions: undefined, unread: failure('/u/s.json') },
+      ]),
+    ).toEqual([
+      { path: '/p/s.json', reason: 'malformed' },
+      { path: '/u/s.json', reason: 'malformed', user: true },
+    ])
   })
 })

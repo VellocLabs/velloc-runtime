@@ -360,6 +360,7 @@ export const es: Messages = {
   'composer.settingsUnread.malformed': '{path} no es un JSON válido. Sus reglas de permisos no se aplican, por lo que en esta sesión el modo «Omitir permisos» está desactivado, las reglas que permiten se ignoran y toda acción que no sea de solo lectura pregunta antes. Corrija el archivo y vuelva a abrir la sesión.',
   'composer.settingsUnread.version': '{path} se escribió para una versión de la aplicación que esta no entiende. Sus reglas de permisos no se aplican, por lo que en esta sesión el modo «Omitir permisos» está desactivado, las reglas que permiten se ignoran y toda acción que no sea de solo lectura pregunta antes. Corrija el archivo y vuelva a abrir la sesión.',
   'composer.settingsUnread.unavailable': '{path} aún no se había leído cuando empezó esta sesión. Sus reglas de permisos no se aplican, por lo que en esta sesión el modo «Omitir permisos» está desactivado, las reglas que permiten se ignoran y toda acción que no sea de solo lectura pregunta antes. Vuelva a abrir la sesión.',
+  'composer.settingsUnread.guard': 'En el modo Aceptar ediciones, un comando de shell que se ejecuta con la protección de escritura no pregunta antes, así que las reglas de los archivos anteriores pueden no aplicarse a él.',
   'composer.removeNextMessage': 'Quitar el mensaje siguiente',
   'composer.nextMessagePosition': 'Mensaje {index} de {count} en cola',
   'composer.injectPending': 'Se enviará después del paso actual',
