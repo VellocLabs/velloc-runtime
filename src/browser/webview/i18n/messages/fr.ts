@@ -1390,7 +1390,7 @@ export const fr: Messages = {
   'tokenUsage.compactSession': 'Compacter la session',
   'tokenUsage.lastCompacted': 'Compactée {age}',
   'tokenUsage.providerUsage': '{model} · utilisation',
-  'tokenUsage.providerUsageFiveHourLeft': '{model} · {pct} % de la limite de 5 heures restants',
+  'tokenUsage.providerUsageFiveHourUsed': '{model} · {pct} % de la limite de 5 heures utilisés',
   'tokenUsage.planUsageLimits': 'Limites d\'utilisation du forfait',
   'tokenUsage.planUsageLimitsNamed': 'Limites d\'utilisation du forfait · {plan}',
   'tokenUsage.planSummary': '{pct} % de la {window}',

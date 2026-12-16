@@ -33,7 +33,7 @@ const LABEL_CLASS = 'max-w-[10rem] truncate text-xs'
 /**
  * The composer's model name and, when the provider reports usage that meters
  * this model, its quota: the name becomes a button with a ring of the 5-hour
- * window's remaining share (no ring without that window). Hover: a summary;
+ * window's used share (no ring without that window). Hover: a summary;
  * click: every window and money figure. Without usage it is a plain label.
  */
 export function ComposerProviderUsage({
@@ -92,7 +92,6 @@ export function ComposerProviderUsage({
   // figure out, and a used-up limit still fails the request.
   const limitReached = isUsageExhausted(modelUsage)
   const fiveHour = windows.find((w) => w.kind === 'five_hour' && !w.subject)
-  const fiveHourLeft = fiveHour ? 100 - fiveHour.usedPercent : undefined
   // Reset countdowns are minute-grained; a render-time clock is fresh enough.
   const now = Date.now()
 
@@ -125,10 +124,10 @@ export function ComposerProviderUsage({
     .join(' · ')
 
   const triggerLabel =
-    fiveHourLeft !== undefined
-      ? t('tokenUsage.providerUsageFiveHourLeft', {
+    fiveHour
+      ? t('tokenUsage.providerUsageFiveHourUsed', {
           model: label,
-          pct: fiveHourLeft.toFixed(0),
+          pct: fiveHour.usedPercent.toFixed(0),
         })
       : t('tokenUsage.providerUsage', { model: label })
 
@@ -161,9 +160,9 @@ export function ComposerProviderUsage({
               >
                 {label}
               </span>
-              {fiveHour && fiveHourLeft !== undefined && (
+              {fiveHour && (
                 <UsageRing
-                  fillPercent={fiveHourLeft}
+                  fillPercent={fiveHour.usedPercent}
                   level={usedPercentLevel(fiveHour.usedPercent)}
                   limitReached={limitReached}
                   testId="composer-provider-usage-ring"

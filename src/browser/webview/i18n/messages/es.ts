@@ -1390,7 +1390,7 @@ export const es: Messages = {
   'tokenUsage.compactSession': 'Compactar sesión',
   'tokenUsage.lastCompacted': 'Compactada {age}',
   'tokenUsage.providerUsage': '{model} · uso',
-  'tokenUsage.providerUsageFiveHourLeft': '{model} · queda el {pct} % del límite de 5 horas',
+  'tokenUsage.providerUsageFiveHourUsed': '{model} · {pct} % del límite de 5 horas usado',
   'tokenUsage.planUsageLimits': 'Límites de uso del plan',
   'tokenUsage.planUsageLimitsNamed': 'Límites de uso del plan · {plan}',
   'tokenUsage.planSummary': '{pct} % del {window}',

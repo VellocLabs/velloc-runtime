@@ -65,7 +65,7 @@ describe('composer provider usage', () => {
     }
   })
 
-  it("draws the 5-hour window's remaining share, coloured on the context ring's thresholds", () => {
+  it("draws the 5-hour window's used share, coloured on the context ring's thresholds", () => {
     const cases: Array<[number, string]> = [
       [25, 'stroke-primary'],
       [80, 'stroke-primary'],
@@ -84,15 +84,15 @@ describe('composer provider usage', () => {
       const arc = screen.getByTestId('composer-provider-usage-ring').querySelectorAll('circle')[1]
       const length = Number(arc.getAttribute('stroke-dasharray'))
       const offset = Number(arc.getAttribute('stroke-dashoffset'))
-      expect(1 - offset / length).toBeCloseTo((100 - usedPercent) / 100)
+      expect(1 - offset / length).toBeCloseTo(usedPercent / 100)
       expect(arc.getAttribute('class')).toContain(stroke)
       cleanup()
     }
   })
 
-  it('names the remaining share for assistive technology', () => {
+  it('names the used share for assistive technology', () => {
     const trigger = mountUsage({ planUsage: { windows: [{ kind: 'five_hour', usedPercent: 37 }] } })
-    expect(trigger.getAttribute('aria-label')).toBe('Model X · 63% of 5-hour limit left')
+    expect(trigger.getAttribute('aria-label')).toBe('Model X · 37% of 5-hour limit used')
   })
 
   it('has no ring without a 5-hour window', () => {
@@ -122,8 +122,8 @@ describe('composer provider usage', () => {
     expect(screen.queryByTestId('composer-provider-usage-popover')).toBeNull()
   })
 
-  it('draws the track alone when nothing is left', () => {
-    mountUsage({ planUsage: { windows: [{ kind: 'five_hour', usedPercent: 100 }] } })
+  it('draws the track alone when nothing is used', () => {
+    mountUsage({ planUsage: { windows: [{ kind: 'five_hour', usedPercent: 0 }] } })
     expect(screen.getByTestId('composer-provider-usage-ring').querySelectorAll('circle')).toHaveLength(1)
   })
 
