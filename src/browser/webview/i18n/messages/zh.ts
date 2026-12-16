@@ -653,6 +653,8 @@ export const zh: Messages = {
   'projectFolder.editNamedEnvironment': "编辑 {name}",
   'projectFolder.environmentFailed': "无法使用该环境。",
   'projectFolder.showInExplorer': '在资源管理器中显示',
+  'projectFolder.openRepository': '在 GitHub 上打开仓库',
+  'projectFolder.openInTerminal': '在终端面板中打开',
   'projectFolder.copyPath': '复制路径',
   'projectFolder.binding': '正在打开文件夹…',
   'projectFolder.error': '无法打开该文件夹，请另选一个。',

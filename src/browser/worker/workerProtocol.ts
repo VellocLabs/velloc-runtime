@@ -338,6 +338,8 @@ export type AgentRuntimeWorkerSnapshot = {
    * resolved.
    */
   projectBranch?: string
+  /** `https://github.com/<owner>/<repo>` when the project folder's `origin` is on github.com; resolved with the branch. */
+  projectRepositoryUrl?: string
   /**
    * True when the host can open a native folder picker (`ui.pickProjectFolder`),
    * independent of whether a folder is bound yet. Gates the composer's

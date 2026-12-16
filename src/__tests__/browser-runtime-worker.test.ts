@@ -1469,6 +1469,50 @@ describe('AgentRuntimeWorker — resume projectRoot restore', () => {
     expect(worker.getSnapshot().projectBranch).toBeUndefined()
   })
 
+  it('publishes only the GitHub page of the origin remote, and keeps it when no shell answers', async () => {
+    const loadSessionSummary = vi.fn(async () => ({
+      sessionId: 'resume-1',
+      projectRoot: '/home/me/projA',
+    }))
+    let remote = 'https://user:secret@github.com/acme/widgets.git\n'
+    let failRemote = false
+    const callTool = vi.fn(async (req: { args: { command: string } }) => {
+      if (!req.args.command.includes('remote.origin.url')) return 'main\n'
+      if (failRemote) throw new Error('bridge capability "browser" is not available')
+      return remote
+    })
+    const worker = new AgentRuntimeWorker({
+      emit: () => {},
+      conversationStorageBackend: { loadSessionSummary } as never,
+    })
+    vi.mocked(createAgentRuntime).mockImplementationOnce(
+      async (opts: { projectRoot?: string }) => {
+        const rt = fakeRuntime(opts.projectRoot)
+        rt.hostBridge = { ...rt.hostBridge, browser: { callTool } } as never
+        return rt as never
+      },
+    )
+
+    await worker.receiveFrame({
+      type: 'worker.init',
+      payload: { sessionId: 'resume-1', cwd: '/workspace', templateType: 'code' } as never,
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(worker.getSnapshot().projectRepositoryUrl).toBe('https://github.com/acme/widgets')
+    expect(JSON.stringify(worker.getSnapshot())).not.toContain('secret')
+
+    failRemote = true
+    await worker.receiveFrame({ type: 'worker.getState' } as never)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(worker.getSnapshot().projectRepositoryUrl).toBe('https://github.com/acme/widgets')
+
+    failRemote = false
+    remote = 'git@gitlab.com:acme/widgets.git\n'
+    await worker.receiveFrame({ type: 'worker.getState' } as never)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(worker.getSnapshot().projectRepositoryUrl).toBeUndefined()
+  })
+
   it('re-resolves the branch after a turn in which the AGENT ran git checkout', async () => {
     // The "agent switched the branch" half of the stale-chip bug. Before this,
     // `refreshProjectBranch` ran only at init and on `worker.getState` — which

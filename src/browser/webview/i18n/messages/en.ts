@@ -691,6 +691,8 @@ export const en = {
   'projectFolder.editNamedEnvironment': "Edit {name}",
   'projectFolder.environmentFailed': "Could not use the environment.",
   'projectFolder.showInExplorer': 'Show in Explorer',
+  'projectFolder.openRepository': 'Open repository on GitHub',
+  'projectFolder.openInTerminal': 'Open in terminal pane',
   'projectFolder.copyPath': 'Copy path',
   'projectFolder.binding': 'Opening folder…',
   'projectFolder.error': 'Couldn’t open that folder. Please choose another.',

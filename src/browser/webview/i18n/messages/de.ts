@@ -663,6 +663,8 @@ export const de: Messages = {
   'projectFolder.editNamedEnvironment': "{name} bearbeiten",
   'projectFolder.environmentFailed': "Die Umgebung konnte nicht verwendet werden.",
   'projectFolder.showInExplorer': 'Im Explorer anzeigen',
+  'projectFolder.openRepository': 'Repository auf GitHub öffnen',
+  'projectFolder.openInTerminal': 'Im Terminalbereich öffnen',
   'projectFolder.copyPath': 'Pfad kopieren',
   'projectFolder.binding': 'Ordner wird geöffnet …',
   'projectFolder.error':

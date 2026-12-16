@@ -55,6 +55,7 @@ const EXEMPT: ReadonlySet<string> = new Set([
   'onSelectProjectFolder',
   'onOpenProjectFolder',
   'onRevealProjectFolder',
+  'onOpenExternalUrl',
   'onPendingQuestionsChange',
   // Which docked mod pane card is open: this page's view state, not a write.
   'onModDockFrontChange',

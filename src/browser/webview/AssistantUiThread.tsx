@@ -308,6 +308,8 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   onSelectProjectFolder,
   onOpenProjectFolder,
   onRevealProjectFolder,
+  onOpenExternalUrl,
+  onOpenTerminalPane,
   initialComposerDraft,
   composerEnterSends,
   composerInsert,
@@ -379,6 +381,8 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       onSelectProjectFolder={onSelectProjectFolder}
       onOpenProjectFolder={onOpenProjectFolder}
       onRevealProjectFolder={onRevealProjectFolder}
+      onOpenExternalUrl={onOpenExternalUrl}
+      onOpenTerminalPane={readOnly ? undefined : onOpenTerminalPane}
       initialComposerDraft={initialComposerDraft}
       composerEnterSends={composerEnterSends}
       onComposerEdit={readOnly ? undefined : onComposerEdit}
@@ -449,6 +453,8 @@ function InteractiveAssistantUiThread({
   onSelectProjectFolder,
   onOpenProjectFolder,
   onRevealProjectFolder,
+  onOpenExternalUrl,
+  onOpenTerminalPane,
   initialComposerDraft,
   composerEnterSends,
   composerInsert,
@@ -641,6 +647,7 @@ function InteractiveAssistantUiThread({
       canPick: snapshot.canPickProjectFolder === true,
       projectRoot: snapshot.projectRoot,
       branch: snapshot.projectBranch,
+      ...(snapshot.projectRepositoryUrl ? { repositoryUrl: snapshot.projectRepositoryUrl } : {}),
       ...(snapshot.ownWorkspaceRoot ? { ownWorkspaceRoot: snapshot.ownWorkspaceRoot } : {}),
       needsProjectFolder: snapshot.needsProjectFolder === true,
       locked: snapshot.messageCount > 0,
@@ -648,6 +655,7 @@ function InteractiveAssistantUiThread({
         onSelectProjectFolder?.(activeSessionId, path),
       onOpenFolder: onOpenProjectFolder ? () => onOpenProjectFolder(activeSessionId) : undefined,
       onRevealFolder: onRevealProjectFolder,
+      onOpenExternalUrl,
     }
   }, [
     state.snapshot,
@@ -656,6 +664,7 @@ function InteractiveAssistantUiThread({
     onSelectProjectFolder,
     onOpenProjectFolder,
     onRevealProjectFolder,
+    onOpenExternalUrl,
   ])
 
   // The rail's Environment card (F-9) and the composer popover's context breakdown (F-3), shown once the first message is sent.
@@ -955,6 +964,7 @@ function InteractiveAssistantUiThread({
     rightPanelContentValue,
     shellCommandValue,
     filePathContextValue,
+    terminalsAvailable,
   } = useThreadPanelContexts({
     state,
     readOnly,
@@ -972,6 +982,14 @@ function InteractiveAssistantUiThread({
     onOpenTerminalInPanel,
     statFilePaths,
   })
+  // "Open in terminal pane" only where this connection has terminals.
+  const folderControls = useMemo<ProjectFolderControls | null>(
+    () =>
+      projectFolderControls && onOpenTerminalPane && terminalsAvailable
+        ? { ...projectFolderControls, onOpenTerminalPane }
+        : projectFolderControls,
+    [projectFolderControls, onOpenTerminalPane, terminalsAvailable],
+  )
   const handleComposerEdit = useCallback(
     (composerDraft: string, editedAt: number) => {
       if (!sessionId || sessionId === 'pending') return
@@ -1356,7 +1374,7 @@ function InteractiveAssistantUiThread({
                         : null
                     }
                   >
-                  <ProjectFolderProvider value={projectFolderControls}>
+                  <ProjectFolderProvider value={folderControls}>
                   <PlanPanelContext.Provider value={planPanelValue}>
                   <EnterPlanApprovalContext.Provider value={enterPlanApprovalValue}>
                   <PermissionAskContext.Provider value={permissionAskValue}>

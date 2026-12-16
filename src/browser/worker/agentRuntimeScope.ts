@@ -29,6 +29,8 @@ export type RuntimeScope = {
   display?: Promise<SessionDisplayState | null>
   /** Git branch of the bound project folder (per-scope, cleared on reinit). */
   projectBranch: string | undefined
+  /** GitHub page of the bound folder's `origin` (per-scope, cleared on reinit). */
+  projectRepositoryUrl?: string
   /** Whether this scope's critical bind-metadata write landed before ready. */
   bindPersisted?: boolean
   /** Release for this scope's call-model trace lease, when active. */

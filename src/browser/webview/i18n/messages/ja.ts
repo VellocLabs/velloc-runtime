@@ -658,6 +658,8 @@ export const ja: Messages = {
   'projectFolder.editNamedEnvironment': "{name} を編集",
   'projectFolder.environmentFailed': "環境を使用できませんでした。",
   'projectFolder.showInExplorer': 'エクスプローラーで表示',
+  'projectFolder.openRepository': 'GitHub でリポジトリを開く',
+  'projectFolder.openInTerminal': 'ターミナルペインで開く',
   'projectFolder.copyPath': 'パスをコピー',
   'projectFolder.binding': 'フォルダを開いています…',
   'projectFolder.error': 'そのフォルダを開けませんでした。別のフォルダを選んでください。',

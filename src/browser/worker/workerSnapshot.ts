@@ -102,6 +102,7 @@ export type WorkerSnapshotSources = {
   /** Set only while `runtime` is null mid-build; see ProvisionalBootSources. */
   provisional?: ProvisionalBootSources | null
   projectBranch: string | undefined
+  projectRepositoryUrl?: string
   modelCatalog: BrowserLlmCatalog | null
   modelCatalogLoadEnded?: boolean
   skipDangerousModePermissionPrompt: boolean | undefined
@@ -238,6 +239,7 @@ export function buildWorkerSnapshot(
       ? { scratchpadDir: runtime.options.sessionScratchpadDir }
       : {}),
     projectBranch: src.projectBranch,
+    ...(src.projectRepositoryUrl ? { projectRepositoryUrl: src.projectRepositoryUrl } : {}),
     // Gate for the composer's project-folder chip + dropdown — true whenever
     // the host can pick a folder, regardless of whether one is bound yet (so
     // the chip stays visible after binding, when `needsProjectFolder` is

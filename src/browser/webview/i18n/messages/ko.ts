@@ -655,6 +655,8 @@ export const ko: Messages = {
   'projectFolder.editNamedEnvironment': "{name} 편집",
   'projectFolder.environmentFailed': "환경을 사용할 수 없습니다.",
   'projectFolder.showInExplorer': '탐색기에서 보기',
+  'projectFolder.openRepository': 'GitHub에서 저장소 열기',
+  'projectFolder.openInTerminal': '터미널 창에서 열기',
   'projectFolder.copyPath': '경로 복사',
   'projectFolder.binding': '폴더를 여는 중…',
   'projectFolder.error': '해당 폴더를 열 수 없습니다. 다른 폴더를 선택하세요.',

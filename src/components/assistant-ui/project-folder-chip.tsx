@@ -3,12 +3,14 @@ import {
   CheckIcon,
   ChevronDownIcon,
   CopyIcon,
+  ExternalLinkIcon,
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
   GitBranchIcon,
   SearchIcon,
   SettingsIcon,
+  SquareTerminalIcon,
 } from "lucide-react";
 import {
   type FC,
@@ -129,7 +131,8 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
 // environments, recent folders with a ✓ on the current, "Open folder…");
 // once the session has messages the folder is fixed and the menu acts on the
 // environment instead (Edit environment, Show in Explorer, Copy path, Add
-// folder…). Exported for its render test.
+// folder…, plus Open repository on GitHub for a github.com `origin` and Open
+// in terminal pane). Exported for its render test.
 export const CurrentProjectFolderChip: FC = () => {
   const t = useT();
   const controls = useContext(ProjectFolderContext);
@@ -293,6 +296,16 @@ export const CurrentProjectFolderChip: FC = () => {
     if (displayProjectRoot) controls.onRevealFolder?.(displayProjectRoot);
     setOpen(false);
   };
+  const repositoryUrl = controls.onOpenExternalUrl ? controls.repositoryUrl : undefined;
+  const handleOpenRepository = () => {
+    if (repositoryUrl) controls.onOpenExternalUrl?.(repositoryUrl);
+    setOpen(false);
+  };
+  const canOpenTerminal = hasFolderActions && !!controls.onOpenTerminalPane;
+  const handleOpenTerminal = () => {
+    controls.onOpenTerminalPane?.();
+    setOpen(false);
+  };
   const handleCopyPath = () => {
     if (displayProjectRoot) {
       try {
@@ -363,7 +376,13 @@ export const CurrentProjectFolderChip: FC = () => {
                   <span>{t("projectFolder.showInExplorer")}</span>
                 </button>
               )}
-              {hasFolderActions && (canEditEnvironment || canRevealFolder) && SEPARATOR}
+              {hasFolderActions && repositoryUrl && (
+                <button type="button" role="menuitem" onClick={handleOpenRepository} className={ITEM_CLASS}>
+                  <ExternalLinkIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                  <span>{t("projectFolder.openRepository")}</span>
+                </button>
+              )}
+              {hasFolderActions && (canEditEnvironment || canRevealFolder || !!repositoryUrl) && SEPARATOR}
               {hasFolderActions && (
                 <button type="button" role="menuitem" onClick={handleCopyPath} className={ITEM_CLASS}>
                   <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
@@ -375,6 +394,15 @@ export const CurrentProjectFolderChip: FC = () => {
                   <FolderPlusIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                   <span>{t("projectFolder.addFolder")}</span>
                 </button>
+              )}
+              {canOpenTerminal && (
+                <>
+                  {SEPARATOR}
+                  <button type="button" role="menuitem" onClick={handleOpenTerminal} className={ITEM_CLASS}>
+                    <SquareTerminalIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                    <span>{t("projectFolder.openInTerminal")}</span>
+                  </button>
+                </>
               )}
             </>
           ) : (

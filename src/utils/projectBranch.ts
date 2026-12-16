@@ -104,3 +104,30 @@ export async function readProjectBranch(
   }
   return { shellResponded }
 }
+
+/** The folder's `origin` remote URL (`git config --get remote.origin.url`),
+ *  via the same host shell candidates. `url` is absent when there is none;
+ *  `responded` is false when no shell answered at all. */
+export async function readProjectRemoteUrl(
+  callTool: BranchToolCaller,
+  projectRoot: string,
+  sessionId?: string,
+): Promise<{ url?: string; responded: boolean }> {
+  for (const name of SHELL_TOOL_CANDIDATES) {
+    try {
+      const raw = await callTool({
+        name,
+        args: { command: 'git config --get remote.origin.url', cwd: projectRoot },
+        executionContext: { sessionId },
+      })
+      const text = unwrapShellOutput(raw).trim()
+      if (!text) continue
+      const last = text.split(/\r?\n/).map(line => line.trim()).filter(Boolean).pop()
+      // A remote is a URL or an scp-like `host:path`; anything else is an error line.
+      return last && !/\s/.test(last) && /[:/]/.test(last) ? { url: last, responded: true } : { responded: true }
+    } catch {
+      // This shell tool isn't on the host; try the next candidate.
+    }
+  }
+  return { responded: false }
+}

@@ -222,6 +222,8 @@ export function renderShellSessionThread(
                 onSelectProjectFolder={mount.lightControls ? undefined : handleSelectProjectFolder}
                 onOpenProjectFolder={mount.lightControls ? undefined : handleOpenProjectFolder}
                 onRevealProjectFolder={mount.lightControls ? undefined : handleRevealProjectFolder}
+                onOpenExternalUrl={mount.lightControls ? undefined : openTerminalLink}
+                onOpenTerminalPane={mount.lightControls || !openSidePane ? undefined : () => openSidePane('terminal')}
                 initialComposerDraft={sessionDraftBySessionId.get(sessionId)}
                 composerInsert={composerInsert?.sessionId === sessionId ? composerInsert : null}
                 onComposerEdit={handleComposerEdit}

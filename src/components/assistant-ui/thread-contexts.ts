@@ -135,6 +135,12 @@ export type ProjectFolderControls = {
   onOpenFolder?: () => void;
   /** Reveal a folder in the native OS file manager ("Show in Explorer"); absent → hidden. */
   onRevealFolder?: (path: string) => void;
+  /** The folder's GitHub page (`https://github.com/<owner>/<repo>`); present → "Open repository on GitHub". */
+  repositoryUrl?: string;
+  /** Open an http(s) URL in the desktop browser; absent → the repository item is hidden. */
+  onOpenExternalUrl?: (url: string) => void;
+  /** Open the session's terminal pane; absent → "Open in terminal pane" is hidden. */
+  onOpenTerminalPane?: () => void;
 };
 export const ProjectFolderContext = createContext<ProjectFolderControls | null>(null);
 export const ProjectFolderProvider = ProjectFolderContext.Provider;

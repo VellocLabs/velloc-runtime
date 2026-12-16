@@ -665,6 +665,8 @@ export const es: Messages = {
   'projectFolder.editNamedEnvironment': "Editar {name}",
   'projectFolder.environmentFailed': "No se pudo usar el entorno.",
   'projectFolder.showInExplorer': 'Mostrar en el Explorador',
+  'projectFolder.openRepository': 'Abrir repositorio en GitHub',
+  'projectFolder.openInTerminal': 'Abrir en el panel de terminal',
   'projectFolder.copyPath': 'Copiar la ruta',
   'projectFolder.binding': 'Abriendo la carpeta…',
   'projectFolder.error': 'No se pudo abrir esa carpeta. Elija otra.',

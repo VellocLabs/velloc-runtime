@@ -173,5 +173,5 @@ export function useThreadPanelContexts({
     [state.snapshot?.projectRoot, filePathProbe],
   )
 
-  return { backgroundTasksValue, sessionConnectors, rightPanelContentValue, shellCommandValue, filePathContextValue }
+  return { backgroundTasksValue, sessionConnectors, rightPanelContentValue, shellCommandValue, filePathContextValue, terminalsAvailable }
 }

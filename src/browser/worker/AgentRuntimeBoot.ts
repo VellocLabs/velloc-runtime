@@ -13,7 +13,8 @@ import type {
   BrowserConversationStorageBackend,
   BrowserConversationStore,
 } from '../../sessions/sessionStore'
-import { readProjectBranch } from '../../utils/projectBranch'
+import { readProjectBranch, readProjectRemoteUrl } from '../../utils/projectBranch'
+import { githubRepoUrl } from '../../utils/githubRepoUrl'
 import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 import type { ProvisionalBootSources } from './workerSnapshot'
 import type { Message } from '../../runtime/RuntimeTypes'
@@ -95,6 +96,7 @@ export interface AgentRuntimeBootHost {
   displayReadyPromise: Promise<void> | null
   boundSessionId: string | null
   projectBranch: string | undefined
+  projectRepositoryUrl: string | undefined
   transcriptRewrittenInTurn: boolean
   emitError(code: string, message: string): void
   getSnapshot(): AgentRuntimeWorkerSnapshot
@@ -537,6 +539,7 @@ export class AgentRuntimeBoot {
     // only ever SETS a truthy branch (never re-clears here), so a transient
     // resolve failure on a later reload can't wipe an already-shown branch.
     this.worker.projectBranch = undefined
+    this.worker.projectRepositoryUrl = undefined
 
     // Apply the boot snapshot of the unified agent config (maxTurns,
     // …) once, now that the engine exists. Live changes
@@ -708,8 +711,16 @@ export class AgentRuntimeBoot {
     // or not a repo) and must clear the stale name. When nothing answered, the
     // resolve failed in transport and the last known branch stays put.
     const resolved = branch ?? (shellResponded ? undefined : this.worker.projectBranch)
-    if (resolved !== this.worker.projectBranch) {
+    // Only the derived github.com page is kept: the raw remote may carry credentials.
+    let repositoryUrl = shellResponded && !branch ? undefined : this.worker.projectRepositoryUrl
+    if (branch) {
+      const remote = await readProjectRemoteUrl(request => callTool(request), projectRoot, runtime.engine.boundSessionId())
+      if (!this.worker.isCurrentScope(scope)) return true
+      if (remote.responded) repositoryUrl = githubRepoUrl(remote.url)
+    }
+    if (resolved !== this.worker.projectBranch || repositoryUrl !== this.worker.projectRepositoryUrl) {
       this.worker.projectBranch = resolved
+      this.worker.projectRepositoryUrl = repositoryUrl
       this.worker.emit({ type: 'worker.state', payload: this.worker.getSnapshot() })
     }
     return !!branch || shellResponded

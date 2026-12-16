@@ -270,6 +270,10 @@ export type AssistantUiThreadProps = {
    * Explorer" action). Operates on the folder path, not a session.
    */
   onRevealProjectFolder?: (path: string) => void
+  /** Open an http(s) URL in the desktop browser (the folder chip's repository link). */
+  onOpenExternalUrl?: (url: string) => void
+  /** Open this session's terminal pane. */
+  onOpenTerminalPane?: () => void
   /**
    * Report whether THIS session currently has an unanswered AskUserQuestion.
    * That pending state lives only in the per-thread pending-questions store

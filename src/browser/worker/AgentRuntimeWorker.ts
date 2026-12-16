@@ -220,6 +220,12 @@ export class AgentRuntimeWorker {
   private set projectBranch(v: string | undefined) {
     if (this.runtimeScope) this.runtimeScope.projectBranch = v
   }
+  private get projectRepositoryUrl(): string | undefined {
+    return this.runtimeScope?.projectRepositoryUrl
+  }
+  private set projectRepositoryUrl(v: string | undefined) {
+    if (this.runtimeScope) this.runtimeScope.projectRepositoryUrl = v
+  }
   // --- Turn controller (PR 4A: extracted from inline fields) ---
   private readonly turns: AgentTurnController
   /** See `scheduleIdlePayloadRelease`. */
@@ -324,6 +330,8 @@ export class AgentRuntimeWorker {
       set boundSessionId(v) { worker.boundSessionId = v },
       get projectBranch() { return worker.projectBranch },
       set projectBranch(v) { worker.projectBranch = v },
+      get projectRepositoryUrl() { return worker.projectRepositoryUrl },
+      set projectRepositoryUrl(v) { worker.projectRepositoryUrl = v },
       get transcriptRewrittenInTurn() { return worker.transcriptRewrittenInTurn },
       set transcriptRewrittenInTurn(v) { worker.transcriptRewrittenInTurn = v },
       emitError: (code, message) => worker.emitError(code, message),
@@ -1062,6 +1070,7 @@ export class AgentRuntimeWorker {
       runtime: this.runtime,
       provisional: this.provisionalBoot?.snapshot ?? null,
       projectBranch: this.projectBranch,
+      projectRepositoryUrl: this.projectRepositoryUrl,
       modelCatalog: this.scopeModels.getCatalog(),
       modelCatalogLoadEnded: this.scopeModels.getCatalogLoadEnded(),
       skipDangerousModePermissionPrompt:
