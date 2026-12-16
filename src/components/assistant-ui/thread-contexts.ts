@@ -127,6 +127,8 @@ export type ProjectFolderControls = {
   locked: boolean;
   /** Current git branch of the folder, shown as a second chip. */
   branch?: string;
+  /** The folder's local branches; present → the branch chip offers Switch branch. */
+  branches?: string[];
   /** The folder this session type works in by default; offered while the session is elsewhere (F-9). */
   ownWorkspaceRoot?: string;
   /** Re-bind to an already-known folder; resolves once the session runs in it, false when it was refused.

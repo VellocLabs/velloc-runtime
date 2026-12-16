@@ -13,7 +13,7 @@ import type {
   BrowserConversationStorageBackend,
   BrowserConversationStore,
 } from '../../sessions/sessionStore'
-import { readProjectBranch, readProjectRemoteUrl } from '../../utils/projectBranch'
+import { readLocalBranches, readProjectBranch, readProjectRemoteUrl } from '../../utils/projectBranch'
 import { githubRepoUrl } from '../../utils/githubRepoUrl'
 import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 import type { ProvisionalBootSources } from './workerSnapshot'
@@ -97,6 +97,7 @@ export interface AgentRuntimeBootHost {
   boundSessionId: string | null
   projectBranch: string | undefined
   projectRepositoryUrl: string | undefined
+  projectBranches: string[] | undefined
   transcriptRewrittenInTurn: boolean
   emitError(code: string, message: string): void
   getSnapshot(): AgentRuntimeWorkerSnapshot
@@ -540,6 +541,7 @@ export class AgentRuntimeBoot {
     // resolve failure on a later reload can't wipe an already-shown branch.
     this.worker.projectBranch = undefined
     this.worker.projectRepositoryUrl = undefined
+    this.worker.projectBranches = undefined
 
     // Apply the boot snapshot of the unified agent config (maxTurns,
     // …) once, now that the engine exists. Live changes
@@ -713,6 +715,7 @@ export class AgentRuntimeBoot {
     const resolved = branch ?? (shellResponded ? undefined : this.worker.projectBranch)
     // Only the derived github.com page is kept: the raw remote may carry credentials.
     let repositoryUrl = shellResponded && !branch ? undefined : this.worker.projectRepositoryUrl
+    let branches = shellResponded && !branch ? undefined : this.worker.projectBranches
     if (branch) {
       const remote = await readProjectRemoteUrl(request => callTool(request), projectRoot, runtime.engine.boundSessionId())
       if (!this.worker.isCurrentScope(scope)) return true
@@ -721,6 +724,16 @@ export class AgentRuntimeBoot {
     if (resolved !== this.worker.projectBranch || repositoryUrl !== this.worker.projectRepositoryUrl) {
       this.worker.projectBranch = resolved
       this.worker.projectRepositoryUrl = repositoryUrl
+      this.worker.emit({ type: 'worker.state', payload: this.worker.getSnapshot() })
+    }
+    // The branch list is published after the chip, so the chip never waits on it.
+    if (branch) {
+      const local = await readLocalBranches(request => callTool(request), projectRoot, runtime.engine.boundSessionId())
+      if (!this.worker.isCurrentScope(scope)) return true
+      if (local) branches = local
+    }
+    if (branches?.join('\n') !== this.worker.projectBranches?.join('\n')) {
+      this.worker.projectBranches = branches
       this.worker.emit({ type: 'worker.state', payload: this.worker.getSnapshot() })
     }
     return !!branch || shellResponded

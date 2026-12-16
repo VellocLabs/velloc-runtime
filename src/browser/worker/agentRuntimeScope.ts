@@ -31,6 +31,8 @@ export type RuntimeScope = {
   projectBranch: string | undefined
   /** GitHub page of the bound folder's `origin` (per-scope, cleared on reinit). */
   projectRepositoryUrl?: string
+  /** Local branches of the bound folder, resolved with the branch. */
+  projectBranches?: string[]
   /** Whether this scope's critical bind-metadata write landed before ready. */
   bindPersisted?: boolean
   /** Release for this scope's call-model trace lease, when active. */

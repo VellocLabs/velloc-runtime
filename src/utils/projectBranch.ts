@@ -105,6 +105,39 @@ export async function readProjectBranch(
   return { shellResponded }
 }
 
+/** Parse `git for-each-ref` output into sorted, de-duplicated branch names.
+ *  A ref name has no whitespace, so lines with it (shell notices, git errors)
+ *  are skipped; `undefined` when no name is left. */
+export function parseLocalBranches(text: string): string[] | undefined {
+  const names = text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !/\s/.test(line))
+  if (names.length === 0) return undefined
+  return [...new Set(names)].sort((a, b) => a.localeCompare(b))
+}
+
+/** The folder's local branch names, via the same host shell candidates;
+ *  `undefined` when no shell gave a usable list. The format is quoted so
+ *  bash and PowerShell both pass it to git unchanged. */
+export async function readLocalBranches(
+  callTool: BranchToolCaller,
+  projectRoot: string,
+  sessionId?: string,
+): Promise<string[] | undefined> {
+  for (const name of SHELL_TOOL_CANDIDATES) {
+    try {
+      const raw = await callTool({
+        name,
+        args: { command: 'git for-each-ref "--format=%(refname:short)" refs/heads', cwd: projectRoot },
+        executionContext: { sessionId },
+      })
+      const branches = parseLocalBranches(unwrapShellOutput(raw))
+      if (branches) return branches
+    } catch {
+      // This shell tool isn't on the host; try the next candidate.
+    }
+  }
+  return undefined
+}
+
 /** The folder's `origin` remote URL (`git config --get remote.origin.url`),
  *  via the same host shell candidates. `url` is absent when there is none;
  *  `responded` is false when no shell answered at all. */

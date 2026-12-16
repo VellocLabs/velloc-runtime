@@ -1,12 +1,15 @@
 import {
   BoxIcon,
+  CheckIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   CopyIcon,
   ExternalLinkIcon,
   FolderIcon,
   FolderOpenIcon,
   FolderPlusIcon,
   GitBranchIcon,
+  SearchIcon,
   SettingsIcon,
   SquareTerminalIcon,
 } from "lucide-react";
@@ -18,6 +21,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { useComposerRuntime } from "@assistant-ui/react";
 import { useT } from "@/browser/webview/i18n";
 import { getWorkspaceStore, useWorkspaceState } from "@/browser/webview/workspaceStore";
 import { addRecentFolder } from "@/browser/webview/recentFoldersStorage";
@@ -43,15 +47,33 @@ import { useMenuRoomAbove } from "./use-menu-room-above";
 const ITEM_CLASS = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight";
 const SEPARATOR = <div className="mx-1 my-1 h-px bg-border" aria-hidden="true" />;
 
+
 // Git-branch chip shown next to the folder chip (folder name + current
-// branch). Click → a small "Copy branch name" menu. The branch comes from the runtime snapshot
-// (`projectBranch`, resolved via the host Bash tool).
-const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
+// branch). Click → Switch branch (when the runtime published the local
+// branches) and Copy branch name. A pick does not switch: it puts a request
+// in the composer for the person to send. Exported for its render test.
+export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({ branch, branches }) => {
   const t = useT();
+  const composer = useComposerRuntime({ optional: true });
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   useMenuRoomAbove(menuRef, open);
+  useEffect(() => {
+    if (!open) {
+      setSwitching(false);
+      setQuery("");
+    }
+  }, [open]);
+  const canSwitch = !!composer && !!branches && branches.length > 0;
+  const needle = query.trim().toLowerCase();
+  const shownBranches = (branches ?? []).filter((name) => !needle || name.toLowerCase().includes(needle));
+  const handlePick = (name: string) => {
+    composer?.setText(t("projectFolder.switchBranchRequest", { name: "`" + name + "`" }));
+    setOpen(false);
+  };
 
   // Dismiss on outside-click / Escape (same pattern as the folder chip).
   useEffect(() => {
@@ -102,8 +124,22 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
         <div
           ref={menuRef}
           role="menu"
-          className="aui-project-branch-menu absolute bottom-full left-0 z-50 mb-1 min-w-44 overflow-x-hidden rounded-xl border bg-background p-1 shadow-md"
+          className="aui-project-branch-menu absolute bottom-full left-0 z-50 mb-1 min-w-44 rounded-xl border bg-background p-1 shadow-md"
         >
+          {canSwitch && (
+            <button
+              type="button"
+              role="menuitem"
+              aria-haspopup="menu"
+              aria-expanded={switching}
+              onClick={() => setSwitching((s) => !s)}
+              className="aui-project-branch-switch flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
+            >
+              <GitBranchIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+              <span className="flex-1">{t("projectFolder.switchBranch")}</span>
+              <ChevronRightIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -113,6 +149,39 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
             <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
             <span>{t("projectFolder.copyBranch")}</span>
           </button>
+          {switching && canSwitch && (
+            <div className="aui-project-branch-switch-menu absolute bottom-0 left-full z-50 ml-1 w-72 rounded-xl border bg-background p-1 shadow-md">
+              <div className="flex items-center gap-2 px-2.5 py-1.5">
+                <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+                <input
+                  type="search"
+                  autoFocus
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder={t("projectFolder.searchBranches")}
+                  aria-label={t("projectFolder.searchBranches")}
+                  className="aui-project-branch-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+                />
+              </div>
+              {SEPARATOR}
+              <div role="menu" className="max-h-64 overflow-y-auto">
+                {shownBranches.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={name === branch}
+                    title={name}
+                    onClick={() => handlePick(name)}
+                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
+                  >
+                    <span className="truncate">{name}</span>
+                    {name === branch && <CheckIcon className="size-3.5 shrink-0" />}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -467,7 +536,7 @@ export const CurrentProjectFolderChip: FC = () => {
   return (
     <div className="aui-project-folder-row flex max-w-full items-center gap-1.5 ml-5">
       {folderChip}
-      {controls.branch ? <ProjectBranchChip branch={controls.branch} /> : null}
+      {controls.branch ? <ProjectBranchChip branch={controls.branch} branches={controls.branches} /> : null}
       {environmentTarget && sessionId ? (
         <EnvironmentDialog
           open

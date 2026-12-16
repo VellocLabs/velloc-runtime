@@ -647,6 +647,7 @@ function InteractiveAssistantUiThread({
       canPick: snapshot.canPickProjectFolder === true,
       projectRoot: snapshot.projectRoot,
       branch: snapshot.projectBranch,
+      ...(snapshot.projectBranches ? { branches: snapshot.projectBranches } : {}),
       ...(snapshot.projectRepositoryUrl ? { repositoryUrl: snapshot.projectRepositoryUrl } : {}),
       ...(snapshot.ownWorkspaceRoot ? { ownWorkspaceRoot: snapshot.ownWorkspaceRoot } : {}),
       needsProjectFolder: snapshot.needsProjectFolder === true,

@@ -103,6 +103,7 @@ export type WorkerSnapshotSources = {
   provisional?: ProvisionalBootSources | null
   projectBranch: string | undefined
   projectRepositoryUrl?: string
+  projectBranches?: string[]
   modelCatalog: BrowserLlmCatalog | null
   modelCatalogLoadEnded?: boolean
   skipDangerousModePermissionPrompt: boolean | undefined
@@ -240,6 +241,7 @@ export function buildWorkerSnapshot(
       : {}),
     projectBranch: src.projectBranch,
     ...(src.projectRepositoryUrl ? { projectRepositoryUrl: src.projectRepositoryUrl } : {}),
+    ...(src.projectBranches?.length ? { projectBranches: src.projectBranches } : {}),
     // Gate for the composer's project-folder chip + dropdown — true whenever
     // the host can pick a folder, regardless of whether one is bound yet (so
     // the chip stays visible after binding, when `needsProjectFolder` is
