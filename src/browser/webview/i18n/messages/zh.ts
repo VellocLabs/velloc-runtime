@@ -1361,6 +1361,8 @@ export const zh: Messages = {
   'tokenUsage.autoCompactSaveFailed': '无法保存自动压缩窗口：{error}',
   'tokenUsage.compactSession': '压缩会话',
   'tokenUsage.lastCompacted': '{age}压缩过',
+  'tokenUsage.providerUsage': '{model} · 用量',
+  'tokenUsage.providerUsageFiveHourLeft': '{model} · 5 小时额度剩余 {pct}%',
   'tokenUsage.planUsageLimits': '套餐用量限制',
   'tokenUsage.planUsageLimitsNamed': '套餐用量限制 · {plan}',
   'tokenUsage.planSummary': '已用{window}的 {pct}%',

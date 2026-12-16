@@ -1373,6 +1373,8 @@ export const de: Messages = {
   'tokenUsage.autoCompactSaveFailed': 'Das Verdichtungsfenster konnte nicht gespeichert werden: {error}',
   'tokenUsage.compactSession': 'Sitzung verdichten',
   'tokenUsage.lastCompacted': 'Verdichtet {age}',
+  'tokenUsage.providerUsage': '{model} · Nutzung',
+  'tokenUsage.providerUsageFiveHourLeft': '{model} · {pct} % des 5-Stunden-Limits übrig',
   'tokenUsage.planUsageLimits': 'Nutzungslimits des Tarifs',
   'tokenUsage.planUsageLimitsNamed': 'Nutzungslimits des Tarifs · {plan}',
   'tokenUsage.planSummary': '{pct} % des {window}',

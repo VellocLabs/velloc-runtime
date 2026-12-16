@@ -22,7 +22,8 @@ import {
 } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import { HelpCircleIcon, ZapIcon } from 'lucide-react'
+import { ZapIcon } from 'lucide-react'
+import { ProgressBar, UsageRing } from './UsageMeters'
 import { useT } from './i18n'
 import {
   thresholdForChoice,
@@ -32,20 +33,7 @@ import {
 import type { AutoCompactView } from '../worker/workerProtocol'
 import { AutoCompactPicker } from './AutoCompactPicker'
 import { BreakdownBar, ContextBreakdownRows, useContextPanelFigures } from './ContextBreakdown'
-import { usageForModel, usageSummary } from '../../config/nexusModelConfig/modelDisplay'
-import {
-  isAmountExhausted,
-  isUsageExhausted,
-  isWindowExhausted,
-} from '../../models/usage/planUsage'
 import type { PlanUsageSnapshot } from '../../models/usage/planUsage'
-import {
-  amountLabelKey,
-  balanceNoteKey,
-  useFormatAmount,
-  usePlanResetText,
-  windowLabelKey,
-} from './planUsageLabels'
 
 import { compactTokenCount } from '../../utils/taskRunStats'
 
@@ -84,9 +72,9 @@ export type TokenUsageContextValue = {
   catalog?: BrowserLlmCatalog | null
   isStreaming: boolean
   /**
-   * The current provider's plan quota windows (5-hour, weekly, …). Absent —
-   * the provider reports none, or nothing has fetched them — hides every
-   * plan-usage line in the context ring's tooltip and popover.
+   * The current provider's plan quota windows (5-hour, weekly, …), shown by
+   * `ComposerProviderUsage`. Absent — the provider reports none, or nothing
+   * has fetched them — leaves the model name a plain label.
    */
   planUsage?: PlanUsageSnapshot
   /** The active model is a free one — picks the part of `planUsage` that
@@ -165,9 +153,6 @@ export function ComposerTokenUsage({
       providerId={ctx.providerId}
       catalog={ctx.catalog}
       isStreaming={ctx.isStreaming}
-      planUsage={ctx.planUsage}
-      modelFree={ctx.modelFree}
-      onPlanUsageOpen={ctx.onPlanUsageOpen}
       autoCompact={ctx.autoCompact}
       onSetAutoCompactWindow={ctx.onSetAutoCompactWindow}
       canCompact={canCompact}
@@ -193,45 +178,11 @@ function getLastTurnCachePct(
   return Math.round(getCacheRatio(usage) * 100)
 }
 
-function ProgressBar({
-  pct,
-  tone = 'normal',
-  label,
-}: {
-  pct: number
-  tone?: 'normal' | 'warning' | 'destructive'
-  label: string
-}) {
-  const clamped = Math.min(100, Math.max(0, pct))
-  return (
-    <div
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(clamped)}
-      className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
-    >
-      <div
-        className={cn(
-          'h-full rounded-full transition-[width] duration-300',
-          tone === 'destructive'
-            ? 'bg-destructive'
-            : tone === 'warning'
-              ? 'bg-warning'
-              : 'bg-info',
-        )}
-        style={{ width: `${clamped}%` }}
-      />
-    </div>
-  )
-}
-
 /**
  * Composer context ring with the last turn's cache ratio (hidden at 0%). Hover: a summary;
  * click: a popover with the context bar (by category once measured), the "Auto-compact at"
  * picker, the breakdown rows and lists, the distance to auto-compact with Compact session
- * (only while stopped), and every plan-usage window (none without `planUsage`).
+ * (only while stopped). The provider's quota is `ComposerProviderUsage`'s, not shown here.
  */
 export function TokenUsageIndicator({
   messages,
@@ -239,9 +190,6 @@ export function TokenUsageIndicator({
   modelId,
   providerId,
   isStreaming,
-  planUsage,
-  modelFree,
-  onPlanUsageOpen,
   autoCompact,
   onSetAutoCompactWindow,
   canCompact = false,
@@ -259,12 +207,6 @@ export function TokenUsageIndicator({
    */
   catalog?: BrowserLlmCatalog | null
   isStreaming: boolean
-  /** The provider's plan quota windows and money figures; absent → no
-   *  plan-usage UI at all. */
-  planUsage?: PlanUsageSnapshot
-  /** The active model is free (see TokenUsageContextValue.modelFree). */
-  modelFree?: boolean
-  onPlanUsageOpen?: () => void
   /** See TokenUsageContextValue.autoCompact. */
   autoCompact?: AutoCompactView
   onSetAutoCompactWindow?: (value: WindowChoice) => void
@@ -280,19 +222,13 @@ export function TokenUsageIndicator({
 }) {
   const t = useT()
   const lastCompactedAt = useMemo(() => lastCompactTime(messages), [messages])
-  const resetText = usePlanResetText()
-  const formatAmount = useFormatAmount()
-  const [open, setOpenState] = useState(false)
-  const setOpen = (next: boolean) => {
-    if (next && !open) onPlanUsageOpen?.()
-    setOpenState(next)
-  }
+  const [open, setOpen] = useState(false)
   const [tooltipOpen, setTooltipOpen] = useState(false)
   // Hidden thread: close both (see `isForeground`), so switching back does
   // not resurrect them either.
   useEffect(() => {
     if (isForeground) return
-    setOpenState(false)
+    setOpen(false)
     setTooltipOpen(false)
   }, [isForeground])
   // The trigger's threshold at the user's window (settings / `/autocompact`)
@@ -365,86 +301,14 @@ export function TokenUsageIndicator({
         ? 'warning'
         : 'normal'
 
-  // Only the part of the usage that meters THIS model, on every surface —
-  // the trigger, its tooltip and the popover. OpenRouter's free-request
-  // allowance meters free models alone: shown beside a paid model it reads
-  // as if the paid model were free (and a free model shows that allowance
-  // only). A provider without the rule passes through whole.
-  const modelUsage = planUsage
-    ? usageForModel(providerId, planUsage, { free: modelFree })
-    : undefined
-  // A limit that meters THIS model is used up — a quota window at 100%
-  // (5-hour, daily, weekly, monthly) or a money figure known to be at or
-  // below zero (OpenRouter: the balance or the key limit). The next request
-  // will fail, so the trigger's ring turns red before it is opened. Unknown is not
-  // zero, and a quota that meters other models (OpenRouter's free-request
-  // allowance, for a paid model) does not count. Read from the model's whole
-  // usage, not the summary: a summary may leave a figure out (OpenRouter
-  // drops a lone key limit), and a used-up limit still fails the request.
-  const limitReached = modelUsage ? isUsageExhausted(modelUsage) : false
-  const strokeColor =
-    limitReached || warning === 'danger'
-      ? 'stroke-destructive'
-      : warning === 'warning'
-        ? 'stroke-warning'
-        : 'stroke-primary'
-  const windows = modelUsage?.windows ?? []
-  const amounts = modelUsage?.amounts ?? []
-  const balanceNote = modelUsage?.balanceNote
-  // Reset countdowns are minute-grained; a render-time clock is fresh enough
-  // (the surface re-renders on open and on every transcript/live update).
+  // Minute-grained "compacted … ago"; a render-time clock is fresh enough.
   const now = Date.now()
-
-  const size = 14.4
-  const stroke = 2
-  const radius = (size - stroke) / 2
-  const circumference = 2 * Math.PI * radius
-  const dashOffset = circumference * (1 - Math.min(1, pct / 100))
 
   const fraction = {
     used: compactTokenCount(used),
     window: compactTokenCount(effectiveWindow),
     pct: pct.toFixed(0),
   }
-  // The hover summary is at most three short lines; the popover (a click
-  // away) carries every window and figure with its bar.
-  //   1. the quota that matters most — the most-used window, the soonest
-  //      reset breaking a tie — with when it resets;
-  //   2. context · last-turn cache;
-  //   3. the money figures as the provider summarises them (OpenRouter:
-  //      balance and key limit as one Available), then spend. Why a balance
-  //      is missing stays in the popover's (?).
-  const headlineWindow = [...windows].sort(
-    (a, b) =>
-      b.usedPercent - a.usedPercent ||
-      (a.resetsAt ?? Number.POSITIVE_INFINITY) -
-        (b.resetsAt ?? Number.POSITIVE_INFINITY),
-  )[0]
-  const quotaLine = headlineWindow
-    ? [
-        t('tokenUsage.windowHeadline', {
-          pct: headlineWindow.usedPercent.toFixed(0),
-          window: t(windowLabelKey(headlineWindow, true)),
-        }),
-        resetText(headlineWindow.resetsAt, now),
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : undefined
-  // The tooltip shows the provider's one-line summary of the money figures
-  // (OpenRouter: balance and key limit as one Available); the popover below
-  // keeps every figure.
-  const summaryAmounts = modelUsage
-    ? usageSummary(providerId, modelUsage).amounts ?? []
-    : []
-  const moneyLine = summaryAmounts
-    .map((a) =>
-      t('tokenUsage.amountSummary', {
-        label: t(amountLabelKey(a)),
-        amount: formatAmount(a),
-      }),
-    )
-    .join(' · ')
   const triggerLabel = showCache
     ? t('tokenUsage.contextUsedCached', {
         pct: fraction.pct,
@@ -462,27 +326,16 @@ export function TokenUsageIndicator({
               className={cn(
                 'group flex h-8 items-center justify-center gap-1.5 rounded-full cursor-pointer select-none transition-colors',
                 'hover:bg-highlight hover:text-accent-foreground',
-                limitReached && 'text-destructive',
                 showCache ? 'pl-2.5 pr-[7px]' : 'w-8',
                 isStreaming && 'animate-pulse',
                 className,
               )}
-              aria-label={
-                limitReached
-                  ? t('tokenUsage.withLimitReached', { label: triggerLabel })
-                  : triggerLabel
-              }
-              data-limit-reached={limitReached || undefined}
+              aria-label={triggerLabel}
               data-testid="composer-context-usage"
             >
               {showCache && (
                 <span
-                  className={cn(
-                    'flex items-center gap-1 text-xs font-medium tabular-nums',
-                    limitReached
-                      ? 'text-destructive'
-                      : 'text-muted-foreground group-hover:text-accent-foreground',
-                  )}
+                  className="flex items-center gap-1 text-xs font-medium tabular-nums text-muted-foreground group-hover:text-accent-foreground"
                   aria-hidden="true"
                   data-testid="composer-cache-ratio"
                 >
@@ -490,36 +343,7 @@ export function TokenUsageIndicator({
                   {t('tokenUsage.percent', { pct: String(cachePct) })}
                 </span>
               )}
-              <svg
-                width={size}
-                height={size}
-                viewBox={`0 0 ${size} ${size}`}
-                className="-rotate-90"
-                aria-hidden="true"
-              >
-                <circle
-                  cx={size / 2}
-                  cy={size / 2}
-                  r={radius}
-                  fill="none"
-                  strokeWidth={stroke}
-                  className={limitReached ? 'stroke-destructive/30' : 'stroke-muted'}
-                />
-                <circle
-                  cx={size / 2}
-                  cy={size / 2}
-                  r={radius}
-                  fill="none"
-                  strokeWidth={stroke}
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={dashOffset}
-                  className={cn(
-                    'transition-[stroke-dashoffset] duration-300',
-                    strokeColor,
-                  )}
-                />
-              </svg>
+              <UsageRing fillPercent={pct} level={warning} />
             </button>
           </PopoverTrigger>
         </TooltipTrigger>
@@ -531,16 +355,8 @@ export function TokenUsageIndicator({
             className="text-xs"
             data-testid="composer-context-tooltip"
           >
-            {quotaLine && (
-              <div
-                className="font-medium tabular-nums"
-                data-testid="composer-plan-tooltip-line"
-              >
-                {quotaLine}
-              </div>
-            )}
             <div
-              className={cn('tabular-nums', quotaLine ? 'opacity-70' : 'font-medium')}
+              className="font-medium tabular-nums"
               data-testid="composer-context-tooltip-line"
             >
               {t('tokenUsage.contextSummary', fraction)}
@@ -551,14 +367,6 @@ export function TokenUsageIndicator({
                 </span>
               )}
             </div>
-            {moneyLine && (
-              <div
-                className="opacity-70 tabular-nums"
-                data-testid="composer-money-tooltip-line"
-              >
-                {moneyLine}
-              </div>
-            )}
           </TooltipContent>
         )}
       </Tooltip>
@@ -690,109 +498,6 @@ export function TokenUsageIndicator({
           </div>
         )}
         </div>
-        {(windows.length > 0 || amounts.length > 0 || balanceNote) && (
-          <div
-            className="space-y-3 border-t px-4 py-3.5"
-            data-testid="composer-plan-usage"
-          >
-            <div className="text-muted-foreground">
-              {planUsage?.planName
-                ? t('tokenUsage.planUsageLimitsNamed', {
-                    plan: planUsage.planName,
-                  })
-                : windows.length > 0
-                  ? t('tokenUsage.planUsageLimits')
-                  : t('tokenUsage.credits')}
-            </div>
-            {windows.map((w) => {
-              const name = t(windowLabelKey(w, false))
-              const reset = resetText(w.resetsAt, now)
-              const percent = t('tokenUsage.percent', {
-                pct: w.usedPercent.toFixed(0),
-              })
-              // Used up: the row goes red — name, reset, figure and bar.
-              const exhausted = isWindowExhausted(w)
-              const rowKey = `${w.kind}-${w.subject ?? 'plan'}`
-              const testId = `composer-plan-window-${w.kind}${w.subject ? `-${w.subject}` : ''}`
-              const figureClass = cn(
-                'tabular-nums',
-                exhausted ? 'font-medium' : 'text-muted-foreground',
-              )
-              return (
-                <div
-                  key={rowKey}
-                  className={cn('space-y-1.5', exhausted && 'text-destructive')}
-                  data-exhausted={exhausted || undefined}
-                  data-testid={testId}
-                >
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span>{name}</span>
-                    <span className={figureClass}>
-                      {reset ? `${reset}  ${percent}` : percent}
-                    </span>
-                  </div>
-                  <ProgressBar
-                    pct={w.usedPercent}
-                    tone={exhausted ? 'destructive' : 'normal'}
-                    label={name}
-                  />
-                </div>
-              )
-            })}
-            {balanceNote ? (
-              <div className="space-y-0.5" data-testid="composer-plan-balance-note">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span>{t('tokenUsage.amount.balance')}</span>
-                  <span className="flex items-center gap-1 tabular-nums text-muted-foreground">
-                    {t('tokenUsage.notAvailable')}
-                    {/* Why the balance is missing sits one click away, not
-                        inline — it is long and rarely needed twice. */}
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          className="cursor-pointer rounded-full hover:text-foreground"
-                          aria-label={t('tokenUsage.balanceNote.help')}
-                          data-testid="composer-plan-balance-help"
-                        >
-                          <HelpCircleIcon className="size-3.5" />
-                        </button>
-                      </PopoverTrigger>
-                      <PopoverContent
-                        side="top"
-                        align="end"
-                        className="w-64 p-2 text-xs text-muted-foreground"
-                        data-testid="composer-plan-balance-help-content"
-                      >
-                        {t(balanceNoteKey(balanceNote))}
-                      </PopoverContent>
-                    </Popover>
-                  </span>
-                </div>
-              </div>
-            ) : null}
-            {amounts.map((a) => {
-              // A balance or limit at or below zero: the row goes red.
-              const exhausted = isAmountExhausted(a)
-              return (
-                <div
-                  key={`${a.kind}-${a.period ?? ''}`}
-                  className={cn(
-                    'flex items-baseline justify-between gap-3',
-                    exhausted && 'text-destructive',
-                  )}
-                  data-exhausted={exhausted || undefined}
-                  data-testid={`composer-plan-amount-${a.kind}${a.period ? `-${a.period}` : ''}`}
-                >
-                  <span>{t(amountLabelKey(a))}</span>
-                  <span className={cn('tabular-nums', exhausted && 'font-medium')}>
-                    {formatAmount(a)}
-                  </span>
-                </div>
-              )
-            })}
-          </div>
-        )}
       </PopoverContent>
     </Popover>
   )

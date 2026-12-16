@@ -3,18 +3,20 @@ import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
-import { TokenUsageIndicator } from '../browser/webview/TokenUsageIndicator'
+import {
+  ComposerTokenUsage,
+  TokenUsageIndicator,
+  TokenUsageProvider,
+} from '../browser/webview/TokenUsageIndicator'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import type { PlanUsageSnapshot } from '../models/usage/planUsage'
 import type { Message, StreamRecord } from '../runtime/RuntimeTypes'
 import type { BrowserLlmCatalog } from '../browser/bridge/browserBridgeProtocol'
 import { createConfiguredModelCatalog } from '../browser/webview/modelCatalog'
 import { resetEntryResolutions } from '../config/nexusModelConfig/modelEntryResolution'
 
 /**
- * The composer context ring's popover: Compact follows `canCompact` and calls `onCompact` once; Plan usage limits
- * render only with a snapshot. The trigger carries the last turn's cache ratio, its tooltip is at most three
- * lines, and at 0% the trigger and cache segments are absent.
+ * The composer context ring's popover: Compact follows `canCompact` and calls `onCompact` once; provider quota
+ * never renders here. The trigger carries the last turn's cache ratio, and at 0% its cache segments are absent.
  */
 
 afterEach(cleanup)
@@ -22,13 +24,9 @@ afterEach(cleanup)
 type RingProps = {
   canCompact?: boolean
   onCompact?: () => void
-  planUsage?: PlanUsageSnapshot
-  onPlanUsageOpen?: () => void
   messages?: Message[]
   liveEvents?: StreamRecord[]
   isStreaming?: boolean
-  providerId?: string
-  modelFree?: boolean
 }
 
 function assistant(usage: Record<string, number>): Message {
@@ -136,51 +134,52 @@ describe('composer context popover', () => {
     expect(screen.getByTestId('composer-last-compacted').textContent).toBe('Compacted 14 minutes ago')
   })
 
-  it('hides the plan section without a snapshot', () => {
-    renderRing({ canCompact: true, onCompact: () => {} })
+  it('carries no provider quota or money figures, used up or not', () => {
+    render(
+      createElement(
+        TooltipProvider,
+        null,
+        createElement(TokenUsageProvider, {
+          value: {
+            messages: [],
+            liveEvents: [],
+            modelId: undefined,
+            isStreaming: false,
+            planUsage: {
+              windows: [{ kind: 'five_hour', usedPercent: 100 }],
+              amounts: [{ kind: 'balance', amount: 0, currency: 'USD' }],
+            },
+          },
+          children: createElement(ComposerTokenUsage, {}),
+        }),
+      ),
+    )
+    const trigger = screen.getByTestId('composer-context-usage')
+    expect(trigger.className).not.toContain('text-destructive')
+    expect(trigger.getAttribute('aria-label')).toMatch(/^Context \d+% used$/)
+    const tooltip = hoverSummary(trigger)
+    expect(tooltip.textContent).not.toContain('5-hour')
+    expect(tooltip.textContent).not.toContain('Credit balance')
+    fireEvent.click(trigger)
+    expect(screen.getByTestId('composer-context-popover')).toBeTruthy()
     expect(screen.queryByTestId('composer-plan-usage')).toBeNull()
   })
 
-  it('renders one row per plan window with the plan name', () => {
-    const now = Date.now()
-    renderRing({
-      canCompact: true,
-      onCompact: () => {},
-      planUsage: {
-        planName: 'Max (5x)',
-        windows: [
-          { kind: 'five_hour', usedPercent: 37, resetsAt: now + 2 * 3600_000 },
-          { kind: 'weekly', usedPercent: 6 },
-        ],
-      },
-    })
-    const section = screen.getByTestId('composer-plan-usage')
-    expect(section.textContent).toContain('Plan usage limits · Max (5x)')
-    expect(section.textContent).toContain('5-hour limit')
-    expect(section.textContent).toContain('Resets in 2 hr 0 min')
-    expect(section.textContent).toContain('37%')
-    expect(section.textContent).toContain('Weekly · all models')
-    expect(section.textContent).toContain('6%')
-  })
-
   it('lays the card out at 13px regular weight with a 24rem floor that yields to the viewport cap', () => {
-    const popover = renderRing({
-      planUsage: { windows: [{ kind: 'five_hour', usedPercent: 26 }] },
-    })
+    const popover = renderRing({})
     expect(popover.className).toContain('min-w-[min(24rem,calc(100vw_-_2rem))]')
     expect(popover.className).toContain('max-w-[calc(100vw-2rem)]')
     expect(popover.className).toContain('text-[13px]')
     expect(popover.className).toContain('font-normal')
     const bars = popover.querySelectorAll('[role="progressbar"]')
-    expect(bars.length).toBe(2)
+    expect(bars.length).toBe(1)
     for (const bar of bars) {
       expect((bar.firstElementChild as HTMLElement).className).toContain('bg-info')
     }
   })
 
-  it('keeps the warning and destructive fills distinct from the normal blue', () => {
+  it('keeps the destructive fill distinct from the normal blue', () => {
     const popover = renderRing({
-      planUsage: { windows: [{ kind: 'five_hour', usedPercent: 26 }] },
       isStreaming: true,
       liveEvents: [
         {
@@ -191,85 +190,12 @@ describe('composer context popover', () => {
     })
     const bars = popover.querySelectorAll('[role="progressbar"]')
     const contextFill = bars[0].firstElementChild as HTMLElement
-    const planFill = bars[1].firstElementChild as HTMLElement
     expect(contextFill.className).toContain('bg-destructive')
     expect(contextFill.className).not.toContain('bg-info')
-    expect(planFill.className).toContain('bg-info')
-  })
-
-  it('renders money figures — a prepaid balance has no windows, so the section reads Credits', () => {
-    renderRing({
-      planUsage: {
-        windows: [],
-        amounts: [
-          { kind: 'balance', amount: 95.5, currency: 'USD' },
-          { kind: 'spent', amount: 4.5, currency: 'USD', period: 'total' },
-        ],
-      },
-    })
-    const section = screen.getByTestId('composer-plan-usage')
-    expect(section.textContent).toContain('Credits')
-    expect(section.textContent).not.toContain('Plan usage limits')
-    expect(screen.getByTestId('composer-plan-amount-balance').textContent).toBe('Credit balance$95.50')
-    expect(screen.getByTestId('composer-plan-amount-spent-total').textContent).toBe('Total spent$4.50')
-  })
-
-  it('labels a free-request window apart from the plan quota, next to a key limit', () => {
-    renderRing({
-      planUsage: {
-        windows: [
-          { kind: 'daily', usedPercent: 25 },
-          { kind: 'daily', subject: 'free_requests', usedPercent: 80 },
-        ],
-        amounts: [
-          { kind: 'limit_remaining', amount: 15, currency: 'USD' },
-          { kind: 'spent', amount: 1.25, currency: 'USD', period: 'day' },
-        ],
-      },
-    })
-    const section = screen.getByTestId('composer-plan-usage')
-    expect(section.textContent).toContain('Plan usage limits')
-    expect(section.textContent).toContain('Daily limit')
-    expect(section.textContent).toContain('Free-model requests today')
-    expect(screen.getByTestId('composer-plan-amount-limit_remaining').textContent).toBe('Key limit remaining$15.00')
-    expect(screen.getByTestId('composer-plan-amount-spent-day').textContent).toBe('Spent today$1.25')
-  })
-
-  it('says why the account balance is missing instead of leaving the key cap alone', () => {
-    renderRing({
-      planUsage: {
-        windows: [],
-        amounts: [{ kind: 'limit_remaining', amount: 100, currency: 'USD' }],
-        balanceNote: 'unavailable',
-      },
-    })
-    const note = screen.getByTestId('composer-plan-balance-note')
-    expect(note.textContent).toContain('Credit balance')
-    expect(note.textContent).toContain('n/a')
-    // The explanation sits behind the (?) beside n/a, not inline.
-    expect(note.textContent).not.toContain("Couldn't read the account balance")
-    expect(screen.queryByTestId('composer-plan-balance-help-content')).toBeNull()
-    fireEvent.click(screen.getByTestId('composer-plan-balance-help'))
-    expect(screen.getByTestId('composer-plan-balance-help-content').textContent).toContain(
-      "Couldn't read the account balance",
-    )
-    // The note leads the money figures.
-    const section = screen.getByTestId('composer-plan-usage')
-    expect(section.textContent!.indexOf('n/a')).toBeLessThan(section.textContent!.indexOf('Key limit remaining'))
-  })
-
-  it('a balance note alone still opens the money section', () => {
-    renderRing({ planUsage: { windows: [], balanceNote: 'needs_key' } })
-    expect(screen.getByTestId('composer-plan-usage').textContent).toContain('n/a')
-    expect(screen.getByTestId('composer-plan-balance-help').getAttribute('aria-label')).toBe(
-      'Why is the balance unavailable?',
-    )
-    fireEvent.click(screen.getByTestId('composer-plan-balance-help'))
-    expect(screen.getByTestId('composer-plan-balance-help-content').textContent).toContain('management key')
   })
 
   it('grows the card to fit its rows, wrapping only at the viewport cap', () => {
-    const popover = renderRing({ planUsage: { windows: [{ kind: 'weekly', usedPercent: 18 }] } })
+    const popover = renderRing({})
     expect(popover.className).not.toMatch(/(^|\s)w-80(\s|$)/)
     expect(popover.className).toContain('max-w-[calc(100vw-2rem)]')
     // A forced nowrap pushes a row's figure out of a card held at the cap
@@ -277,11 +203,6 @@ describe('composer context popover', () => {
     expect(popover.className).not.toContain('whitespace-nowrap')
   })
 
-  it('asks for fresh figures when the popover opens', () => {
-    const onPlanUsageOpen = vi.fn()
-    renderRing({ onPlanUsageOpen })
-    expect(onPlanUsageOpen).toHaveBeenCalledTimes(1)
-  })
 })
 
 describe('composer context trigger — last-turn cache ratio', () => {
@@ -312,228 +233,6 @@ describe('composer context trigger — last-turn cache ratio', () => {
     expect(texts.length).toBeLessThanOrEqual(1)
     return texts[0]
   }
-
-  it('puts the quota first, then context · cache on one line', () => {
-    const tooltip = hoverSummary(
-      mountRing({
-        messages,
-        planUsage: { windows: [{ kind: 'weekly', usedPercent: 6 }] },
-      }),
-    )
-    expect(tooltipLine(tooltip, 'composer-plan-tooltip-line')).toBe('6% of weekly limit')
-    expect(tooltipLine(tooltip, 'composer-context-tooltip-line')).toMatch(
-      /^Context .+ \(\d+%\) · cache 75%$/,
-    )
-    expect(tooltipLine(tooltip, 'composer-money-tooltip-line')).toBeUndefined()
-    const text = tooltip.textContent ?? ''
-    expect(text.indexOf('6% of weekly limit')).toBeLessThan(text.indexOf('Context '))
-    expect(text).not.toContain('Total cache read')
-  })
-
-  it('shows only the most-used window with its reset, then balance and spend on one line', () => {
-    const now = Date.now()
-    const tooltip = hoverSummary(
-      mountRing({
-        planUsage: {
-          windows: [
-            { kind: 'weekly', usedPercent: 10 },
-            { kind: 'five_hour', usedPercent: 32, resetsAt: now + 2 * 3_600_000 + 10 * 60_000 },
-            { kind: 'monthly', usedPercent: 8 },
-          ],
-          amounts: [
-            { kind: 'balance', amount: 95.5, currency: 'USD' },
-            { kind: 'spent', period: 'day', amount: 0.03, currency: 'USD' },
-          ],
-        },
-      }),
-    )
-    expect(tooltipLine(tooltip, 'composer-plan-tooltip-line')).toMatch(/^32% of 5-hour limit · .*2.*10/)
-    expect(tooltip.textContent).not.toContain('weekly limit')
-    expect(tooltip.textContent).not.toContain('monthly limit')
-    expect(tooltipLine(tooltip, 'composer-money-tooltip-line')).toBe(
-      'Credit balance $95.50 · Spent today $0.03',
-    )
-  })
-
-  it('breaks a usage tie on the soonest reset', () => {
-    const now = Date.now()
-    const tooltip = hoverSummary(
-      mountRing({
-        planUsage: {
-          windows: [
-            { kind: 'weekly', usedPercent: 40, resetsAt: now + 5 * 86_400_000 },
-            { kind: 'five_hour', usedPercent: 40, resetsAt: now + 3_600_000 },
-          ],
-        },
-      }),
-    )
-    expect(tooltipLine(tooltip, 'composer-plan-tooltip-line')).toMatch(/^40% of 5-hour limit/)
-  })
-
-  it('leaves the balance explanation out of the hover summary', () => {
-    const tooltip = hoverSummary(
-      mountRing({
-        planUsage: {
-          windows: [{ kind: 'daily', usedPercent: 72 }],
-          amounts: [{ kind: 'limit_remaining', amount: 99.93, currency: 'USD' }],
-          balanceNote: 'needs_key',
-        },
-      }),
-    )
-    expect(tooltip.textContent).not.toContain('management key')
-    expect(tooltipLine(tooltip, 'composer-money-tooltip-line')).toBe('Key limit remaining $99.93')
-  })
-
-  it('turns the trigger red when a limit metering this model is used up — and only then', () => {
-    const usd = 'USD' as const
-    const cases: Array<[string, Partial<RingProps>, boolean]> = [
-      ['openrouter balance spent', { providerId: 'openrouter', planUsage: { windows: [], amounts: [
-        { kind: 'balance', amount: 0, currency: usd },
-        { kind: 'limit_remaining', amount: 99.93, currency: usd },
-      ] } }, true],
-      ['openrouter balance negative', { providerId: 'openrouter', planUsage: { windows: [], amounts: [
-        { kind: 'balance', amount: -0.4, currency: usd },
-      ] } }, true],
-      ['openrouter key limit used up, balance unknown', { providerId: 'openrouter', planUsage: { windows: [], amounts: [
-        { kind: 'limit_remaining', amount: 0, currency: usd },
-      ], balanceNote: 'needs_key' } }, true],
-      ['credit left', { providerId: 'openrouter', planUsage: { windows: [], amounts: [
-        { kind: 'balance', amount: 4.2, currency: usd },
-      ] } }, false],
-      ['unknown is not zero', { providerId: 'openrouter', planUsage: { windows: [], balanceNote: 'needs_key' } }, false],
-      ['spend is not a limit', { providerId: 'kimi', planUsage: { windows: [], amounts: [
-        { kind: 'spent', period: 'day', amount: 0, currency: usd },
-      ] } }, false],
-      ['5-hour window used up', { providerId: 'kimi', planUsage: { windows: [
-        { kind: 'five_hour', usedPercent: 100 }, { kind: 'weekly', usedPercent: 40 },
-      ] } }, true],
-      ['weekly window used up', { providerId: 'kimi', planUsage: { windows: [{ kind: 'weekly', usedPercent: 100 }] } }, true],
-      ['monthly window used up', { providerId: 'kimi', planUsage: { windows: [{ kind: 'monthly', usedPercent: 100 }] } }, true],
-      ['99% is not used up', { providerId: 'kimi', planUsage: { windows: [{ kind: 'five_hour', usedPercent: 99 }] } }, false],
-      // OpenRouter's free-request quota meters free models only.
-      ['free quota out, paid model', { providerId: 'openrouter', planUsage: { windows: [
-        { kind: 'daily', subject: 'free_requests', usedPercent: 100 },
-      ] } }, false],
-      ['free quota out, free model', { providerId: 'openrouter', modelFree: true, planUsage: { windows: [
-        { kind: 'daily', subject: 'free_requests', usedPercent: 100 },
-      ] } }, true],
-      ['no usage', {}, false],
-    ]
-    for (const [name, props, red] of cases) {
-      const trigger = mountRing(props)
-      expect(trigger.className, name).not.toMatch(/bg-destructive/)
-      expect(trigger.className.includes('text-destructive'), name).toBe(red)
-      const [track, arc] = trigger.querySelectorAll('circle')
-      expect(track.getAttribute('class')!.includes('stroke-destructive/30'), name).toBe(red)
-      expect(arc.getAttribute('class')!.includes('stroke-destructive'), name).toBe(red)
-      expect(trigger.hasAttribute('data-limit-reached'), name).toBe(red)
-      expect(trigger.getAttribute('aria-label')!.endsWith(' · Usage limit reached'), name).toBe(red)
-      cleanup()
-    }
-  })
-
-  it('marks each used-up window and money row red in the popover, leaving the rest', () => {
-    renderRing({
-      planUsage: {
-        windows: [
-          { kind: 'five_hour', usedPercent: 100 },
-          { kind: 'weekly', usedPercent: 40 },
-        ],
-        amounts: [
-          { kind: 'balance', amount: 0, currency: 'USD' },
-          { kind: 'limit_remaining', amount: 99.93, currency: 'USD' },
-          { kind: 'spent', period: 'day', amount: 0.07, currency: 'USD' },
-        ],
-      },
-    })
-    const fiveHour = screen.getByTestId('composer-plan-window-five_hour')
-    expect(fiveHour.hasAttribute('data-exhausted')).toBe(true)
-    expect(fiveHour.className).toContain('text-destructive')
-    expect(fiveHour.querySelector('[role="progressbar"] > div')!.className).toContain('bg-destructive')
-    const weekly = screen.getByTestId('composer-plan-window-weekly')
-    expect(weekly.hasAttribute('data-exhausted')).toBe(false)
-    expect(weekly.className).not.toContain('text-destructive')
-    expect(screen.getByTestId('composer-plan-amount-balance').hasAttribute('data-exhausted')).toBe(true)
-    expect(screen.getByTestId('composer-plan-amount-limit_remaining').hasAttribute('data-exhausted')).toBe(false)
-    expect(screen.getByTestId('composer-plan-amount-spent-day').hasAttribute('data-exhausted')).toBe(false)
-  })
-
-  it('openrouter: the tooltip folds balance and key limit into one Available; the popover keeps both', () => {
-    const planUsage: PlanUsageSnapshot = {
-      windows: [],
-      amounts: [
-        { kind: 'balance', amount: 4.2, currency: 'USD' },
-        { kind: 'limit_remaining', amount: 99.93, currency: 'USD' },
-        { kind: 'spent', period: 'day', amount: 0.07, currency: 'USD' },
-      ],
-    }
-    const trigger = mountRing({ providerId: 'openrouter', planUsage })
-    expect(tooltipLine(hoverSummary(trigger), 'composer-money-tooltip-line')).toBe(
-      'Available $4.20 · Spent today $0.07',
-    )
-    fireEvent.click(trigger)
-    expect(screen.getByTestId('composer-plan-amount-balance').textContent).toBe('Credit balance$4.20')
-    expect(screen.getByTestId('composer-plan-amount-limit_remaining').textContent).toBe('Key limit remaining$99.93')
-  })
-
-  // Regression: with no management key the tooltip read "Available $99.93"
-  // off the key limit alone, on an account that may hold nothing.
-  it('openrouter: no balance, no Available in the tooltip — the popover still has the key limit', () => {
-    const trigger = mountRing({
-      providerId: 'openrouter',
-      planUsage: {
-        windows: [],
-        amounts: [
-          { kind: 'limit_remaining', amount: 99.93, currency: 'USD' },
-          { kind: 'spent', period: 'day', amount: 0.07, currency: 'USD' },
-        ],
-        balanceNote: 'needs_key',
-      },
-    })
-    const tooltip = hoverSummary(trigger)
-    expect(tooltip.textContent).not.toContain('Available')
-    expect(tooltipLine(tooltip, 'composer-money-tooltip-line')).toBe('Spent today $0.07')
-    fireEvent.click(trigger)
-    expect(screen.getByTestId('composer-plan-amount-limit_remaining').textContent).toBe('Key limit remaining$99.93')
-    expect(screen.getByTestId('composer-plan-balance-note').textContent).toContain('n/a')
-  })
-
-  // Regression: a paid OpenRouter model on a free-tier key showed the
-  // free-model request allowance as its headline quota and in the popover,
-  // reading as if the paid model were free.
-  it('openrouter: the free-request quota shows on a free model only', () => {
-    const planUsage: PlanUsageSnapshot = {
-      windows: [
-        { kind: 'daily', usedPercent: 10 },
-        { kind: 'daily', subject: 'free_requests', usedPercent: 60 },
-      ],
-      amounts: [
-        { kind: 'balance', amount: 4.2, currency: 'USD' },
-        { kind: 'spent', period: 'day', amount: 0.07, currency: 'USD' },
-      ],
-    }
-
-    const paid = mountRing({ providerId: 'openrouter', planUsage })
-    const paidTooltip = hoverSummary(paid)
-    expect(paidTooltip.textContent).not.toContain('Free-model')
-    expect(tooltipLine(paidTooltip, 'composer-plan-tooltip-line')).toMatch(/^10% of /)
-    expect(tooltipLine(paidTooltip, 'composer-money-tooltip-line')).toBe(
-      'Available $4.20 · Spent today $0.07',
-    )
-    fireEvent.click(paid)
-    const paidSection = screen.getByTestId('composer-plan-usage')
-    expect(paidSection.textContent).not.toContain('Free-model requests today')
-    expect(screen.queryByTestId('composer-plan-window-daily-free_requests')).toBeNull()
-    expect(screen.getByTestId('composer-plan-window-daily')).toBeTruthy()
-    cleanup()
-
-    const free = mountRing({ providerId: 'openrouter', modelFree: true, planUsage })
-    expect(tooltipLine(hoverSummary(free), 'composer-plan-tooltip-line')).toMatch(/^60% of /)
-    fireEvent.click(free)
-    expect(screen.getByTestId('composer-plan-usage').textContent).toContain('Free-model requests today')
-    expect(screen.getByTestId('composer-plan-window-daily-free_requests')).toBeTruthy()
-    expect(screen.queryByTestId('composer-plan-window-daily')).toBeNull()
-  })
 
   it('without a plan, context leads and no quota or money line renders', () => {
     const tooltip = hoverSummary(mountRing({ messages }))

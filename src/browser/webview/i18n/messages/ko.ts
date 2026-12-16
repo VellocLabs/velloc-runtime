@@ -1363,6 +1363,8 @@ export const ko: Messages = {
   'tokenUsage.autoCompactSaveFailed': '자동 압축 창을 저장하지 못했습니다: {error}',
   'tokenUsage.compactSession': '세션 압축',
   'tokenUsage.lastCompacted': '{age} 압축됨',
+  'tokenUsage.providerUsage': '{model} · 사용량',
+  'tokenUsage.providerUsageFiveHourLeft': '{model} · 5시간 한도 {pct}% 남음',
   'tokenUsage.planUsageLimits': '플랜 사용량 한도',
   'tokenUsage.planUsageLimitsNamed': '플랜 사용량 한도 · {plan}',
   'tokenUsage.planSummary': '{window}의 {pct}% 사용',
