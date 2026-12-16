@@ -710,8 +710,7 @@ export async function guardAutoRun(
   available: typeof isGuardAvailable = isGuardAvailable,
 ): Promise<ToolPermissionVerdict> {
   if (!autoRunShell(tool, callContext, verdict, true) || verdict.decision !== 'ask') return verdict
-  const inEffect = sandboxInEffect(view, sessionWorkspaceRoot(callContext.options))
-  if (!(await available(callContext, inEffect))) return verdict
+  if (!(await guardStandsIn(callContext, view, available))) return verdict
   return autoRunAllow(verdict, 'guardAutoRun')
 }
 
