@@ -79,7 +79,7 @@ export function ComposerProviderUsage({
   if (!modelUsage || !hasUsage) {
     return (
       <span
-        className={cn(LABEL_CLASS, 'text-muted-foreground')}
+        className={cn(LABEL_CLASS, 'text-foreground')}
         data-testid="composer-effort-model"
         title={title}
       >
@@ -144,7 +144,7 @@ export function ComposerProviderUsage({
                 'hover:bg-highlight data-[state=open]:bg-highlight-strong',
                 limitReached
                   ? 'text-destructive'
-                  : 'text-muted-foreground hover:text-accent-foreground',
+                  : 'text-foreground hover:text-accent-foreground',
               )}
               aria-label={
                 limitReached

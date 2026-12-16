@@ -95,9 +95,9 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
         aria-expanded={open}
         aria-label={t("projectFolder.branchLabel", { name: branch })}
         title={branch}
-        className="aui-project-branch-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-muted-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
+        className="aui-project-branch-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
       >
-        <GitBranchIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+        <GitBranchIcon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="max-w-80 truncate">{branch}</span>
       </button>
       {open && (
@@ -312,11 +312,11 @@ export const CurrentProjectFolderChip: FC = () => {
         data-locked={controls.locked ? "true" : undefined}
         data-needs-folder={controls.needsProjectFolder ? "true" : undefined}
         title={displayProjectRoot}
-        className="aui-project-folder-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-medium text-muted-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
+        className="aui-project-folder-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-medium text-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
       >
-        <BoxIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
+        <BoxIcon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="max-w-40 truncate">{label}</span>
-        <ChevronDownIcon className="size-3 shrink-0 opacity-60" aria-hidden="true" />
+        <ChevronDownIcon className="size-3 shrink-0" aria-hidden="true" />
       </button>
       {open && (
         <div className="aui-project-folder-menu absolute bottom-full left-0 z-50 mb-1 min-w-56 overflow-hidden rounded-xl border bg-background p-1 shadow-md">
