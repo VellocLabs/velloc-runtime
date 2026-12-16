@@ -65,6 +65,11 @@ const ConversationSkeleton: FC = () => {
   );
 };
 
+// Not drawn: a new session centers its composer instead of a welcome
+// (F-17). The catalog content and the layout below are kept; listed in the
+// deferred-cleanup doc.
+const SHOW_WELCOME = false;
+
 // Per-type welcome page — prompt-starter chips from
 // `src/template/<type>/welcome.md`, locale-resolved via `getWelcome` (a
 // plugin type's from its contribution, `pluginWelcome`). Rendered
@@ -114,6 +119,7 @@ export const ThreadSuggestions: FC<{ templateType?: string }> = ({ templateType 
     };
   }, []);
 
+  if (!SHOW_WELCOME) return null;
   if (!welcome || welcome.suggestions.length === 0) return null;
 
   // Truncate to what fits (6 / 4 / 2) instead of overflowing the scroller,
