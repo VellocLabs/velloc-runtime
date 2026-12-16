@@ -74,6 +74,7 @@ import {
 } from './thread-contexts';
 import { CurrentProjectFolderChip } from './project-folder-chip';
 import { ThreadSuggestions } from './thread-welcome';
+import { NewSessionGreeting } from './new-session-greeting';
 import { continueReasonMessageKey } from './composer-logic';
 import { Composer, ComposerContextUsage } from './composer';
 import { ArchivedSessionNotice } from './archived-session-notice';
@@ -680,6 +681,7 @@ export const Thread: FC<{
         {/* An empty session seats the composer with its top edge at the middle
             of the view; the first message returns it to the bottom. */}
         <ThreadPrimitive.ViewportFooter data-centered={centerComposer ? "true" : undefined} className="aui-thread-viewport-footer sticky bottom-0 mt-auto data-[centered=true]:top-1/2 data-[centered=true]:bottom-auto data-[centered=true]:mt-0 z-10 mx-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
+          {centerComposer && <NewSessionGreeting />}
           {/* The mods' cells beside the prompt (F-25 `ui.render` for
               `BesidePrompt`), in the gutter right of this footer. */}
           <ModBesidePrompt isWorking={sessionPhase.kind !== "idle"} />

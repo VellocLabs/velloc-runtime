@@ -634,6 +634,8 @@ export const es: Messages = {
   'launcher.newCode': 'Nueva sesión de código',
   'launcher.newSafeCode': 'Nueva sesión de SafeCode',
   'launcher.newProject': 'Nuevo proyecto',
+  'thread.greeting': '¿Qué sigue?',
+  'thread.greetingNamed': '¿Qué sigue, {name}?',
   'projectFolder.chipLabel': 'Carpeta del proyecto: {name}',
   'projectFolder.openFolder': 'Abrir carpeta…',
   'projectFolder.title': 'Abrir una carpeta de proyecto',

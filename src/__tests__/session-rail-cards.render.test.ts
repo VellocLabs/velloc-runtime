@@ -391,7 +391,7 @@ describe('the composer folder chip', () => {
       if (route.action === 'addSessionFolders') folders.push(...(payload.folders ?? []))
       return { name: null, environmentId: null, folders: [...folders] }
     })
-    const reads = () => request.mock.calls.filter(([route]) => route.action === 'sessionEnvironmentName').length
+    const reads = () => request.mock.calls.filter(([route, payload]) => route.action === 'sessionEnvironmentName' && !(payload as { early?: boolean })?.early).length
     const bridge = { request, subscribeEvents: () => () => {} } as unknown as NexusSettingsBridge
     let pick = (_path: string) => {}
     const pickFolder = vi.fn(() => new Promise<string | null>(resolve => (pick = resolve)))

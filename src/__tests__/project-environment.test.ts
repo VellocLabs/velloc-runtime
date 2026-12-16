@@ -239,6 +239,14 @@ describe('the environment bridge actions', () => {
     expect(await handleSessionEnvironmentName({ sessionId: 's1' }, ctx)).toEqual({ name: null, environmentId: null, folders: [] })
   })
 
+  it('the early name read answers from the preview, the plain one from the session copy', async () => {
+    const { ctx } = rig()
+    const coming = { environmentId: 'e1', name: 'dev', cwd: ROOT, folders: ['/work/lib'], env: {} }
+    const early = { ...ctx, previewSessionEnvironment: async () => coming }
+    expect(await handleSessionEnvironmentName({ sessionId: 's1', early: true }, early)).toEqual({ name: 'dev', environmentId: 'e1', folders: ['/work/lib'] })
+    expect(await handleSessionEnvironmentName({ sessionId: 's1' }, early)).toEqual({ name: null, environmentId: null, folders: [] })
+  })
+
   it('binding copies the environment once: a later edit reaches only sessions bound after it', async () => {
     const { ctx, copies } = rig()
     const { id } = await handleWriteEnvironment(FIELDS, ctx)

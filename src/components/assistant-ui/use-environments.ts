@@ -34,9 +34,20 @@ export function useSessionEnvironmentSummary(
   React.useEffect(() => {
     if (!mayRead || !bridge || !sessionId || !projectRoot) return;
     let live = true;
+    let settled = false;
+    const take = (next: { name: string | null; environmentId?: string | null; folders?: string[] }) =>
+      setSummary({ name: next.name, environmentId: next.environmentId ?? null, folders: next.folders ?? [] });
+    // The early answer shows at once; the settled one, which waits for the session's start, has the last word.
+    void memorySessionEnvironmentName(bridge, { sessionId, early: true }).then(
+      (next) => {
+        if (live && !settled) take(next);
+      },
+      () => {},
+    );
     void memorySessionEnvironmentName(bridge, { sessionId }).then(
       (next) => {
-        if (live) setSummary({ name: next.name, environmentId: next.environmentId ?? null, folders: next.folders ?? [] });
+        settled = true;
+        if (live) take(next);
       },
       () => {},
     );

@@ -307,6 +307,7 @@ export function initBuiltinWebUiBridgeHandlers(): void {
       sessionMemoryDir,
       sessionProjectRoot: projectRootOf,
       readSessionEnvironment: async sessionId => getActiveSessionManager()?.readSessionEnvironment(sessionId),
+      previewSessionEnvironment: async sessionId => getActiveSessionManager()?.previewSessionEnvironment(sessionId),
       writeSessionEnvironment: async (sessionId, next) => {
         const manager = getActiveSessionManager()
         if (!manager) throw new Error('no session manager')

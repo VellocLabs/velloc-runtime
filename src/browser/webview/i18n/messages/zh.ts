@@ -623,6 +623,8 @@ export const zh: Messages = {
   'launcher.newCode': '新建编程会话',
   'launcher.newSafeCode': '新建 SafeCode 会话',
   'launcher.newProject': '新建项目',
+  'thread.greeting': '接下来做什么？',
+  'thread.greetingNamed': '{name}，接下来做什么？',
   'projectFolder.chipLabel': '项目文件夹：{name}',
   'projectFolder.openFolder': '打开文件夹…',
   'projectFolder.title': '打开项目文件夹',

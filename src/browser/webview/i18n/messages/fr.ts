@@ -633,6 +633,8 @@ export const fr: Messages = {
   'launcher.newCode': 'Nouvelle session de code',
   'launcher.newSafeCode': 'Nouvelle session SafeCode',
   'launcher.newProject': 'Nouveau projet',
+  'thread.greeting': 'Quelle est la suite ?',
+  'thread.greetingNamed': 'Quelle est la suite, {name} ?',
   'projectFolder.chipLabel': 'Dossier de projet : {name}',
   'projectFolder.openFolder': 'Ouvrir un dossier…',
   'projectFolder.title': 'Ouvrir un dossier de projet',

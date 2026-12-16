@@ -197,6 +197,51 @@ describe('a new session takes the picked environment', () => {
   })
 })
 
+describe('the early read of a session still starting', () => {
+  async function rig(options: { root?: string; messages?: boolean } = {}) {
+    const { fs } = makeFs()
+    const dev = await saveEnvironment(fs, HOME, undefined, draft('dev'))
+    await rememberPickedForType(fs, HOME, 'code', dev.id)
+    let started = () => {}
+    const init = new Promise<void>(resolve => (started = resolve))
+    const atOpen = new EnvironmentAtOpen({
+      fs: () => fs,
+      homeDir: () => HOME,
+      waitForInit: () => init,
+      projectRoot: () => options.root ?? ROOT,
+      hasMessages: () => options.messages ?? false,
+      write: async () => {},
+    })
+    return { dev, atOpen, started }
+  }
+
+  it('names the picked environment before the session has started', async () => {
+    const { dev, atOpen, started } = await rig()
+    atOpen.start('s1', 'code')
+    let settled = false
+    void atOpen.settled('s1').then(() => (settled = true))
+    const coming = await atOpen.preview('s1')
+    expect(settled).toBe(false)
+    expect(coming?.environmentId).toBe(dev.id)
+    expect(coming?.name).toBe('dev')
+    started()
+    await atOpen.settled('s1')
+    await expect(atOpen.preview('s1')).resolves.toBeUndefined()
+  })
+
+  it('names none for another folder, a session with messages, a type with no pick, or no copy being made', async () => {
+    for (const options of [{ root: '/work/else' }, { messages: true }]) {
+      const { atOpen } = await rig(options)
+      atOpen.start('s1', 'code')
+      await expect(atOpen.preview('s1')).resolves.toBeUndefined()
+    }
+    const { atOpen } = await rig()
+    atOpen.start('s1', 'agent')
+    await expect(atOpen.preview('s1')).resolves.toBeUndefined()
+    await expect(atOpen.preview('other')).resolves.toBeUndefined()
+  })
+})
+
 describe('session.open for a launch by the user', () => {
   const HOST = { cwd: '/nexus', locale: 'en', hostMode: 'nexus' }
   const compose = (open: Parameters<typeof composeSessionInit>[0]['open']) =>

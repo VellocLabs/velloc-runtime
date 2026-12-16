@@ -35,6 +35,8 @@ export type SessionEnvironmentContext = SessionFilesContext & {
   homeDir?: string
   /** The session's own environment copy. */
   readSessionEnvironment?: (sessionId: string) => Promise<SessionEnvironment | undefined>
+  /** The copy now, or the one a session still starting is about to take; never waits for the start. */
+  previewSessionEnvironment?: (sessionId: string) => Promise<SessionEnvironment | undefined>
   /** Replaces it and applies its folders to the running session; null drops it. */
   writeSessionEnvironment?: (sessionId: string, next: SessionEnvironment | null) => Promise<void>
   /** Whether the session holds messages; undefined when it is not open. */
@@ -162,7 +164,9 @@ export async function handleSessionEnvironmentName(
   payload: MemoryBridgeActionMap['sessionEnvironmentName']['payload'],
   ctx: SessionEnvironmentContext,
 ): Promise<MemoryBridgeActionMap['sessionEnvironmentName']['result']> {
-  const own = await ctx.readSessionEnvironment?.(sessionIdOf(payload, 'sessionEnvironmentName'))
+  const sessionId = sessionIdOf(payload, 'sessionEnvironmentName')
+  const read = payload.early === true && ctx.previewSessionEnvironment ? ctx.previewSessionEnvironment : ctx.readSessionEnvironment
+  const own = await read?.(sessionId)
   return { name: own?.name || null, environmentId: own?.environmentId ?? null, folders: own?.folders ?? [] }
 }
 

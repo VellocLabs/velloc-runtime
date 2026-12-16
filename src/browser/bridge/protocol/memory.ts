@@ -322,7 +322,8 @@ export type MemoryBridgeActionMap = {
   }
   /** What the composer shows of the session's environment: its name, the saved environment's id and the added folders. */
   sessionEnvironmentName: {
-    payload: { sessionId: string }
+    /** `early`: answer at once with the copy a session still starting is about to take, not waiting for its start. */
+    payload: { sessionId: string; early?: boolean }
     result: { name: string | null; environmentId: string | null; folders: string[] }
   }
   /** Save the session's environment (a new one when it has none) and change the

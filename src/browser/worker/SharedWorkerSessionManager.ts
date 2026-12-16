@@ -1929,6 +1929,15 @@ export class SharedWorkerSessionManager {
     return this.metaRecords.readEnvironment(owner, this.getSessionProjectRoot(owner))
   }
 
+  /** `readSessionEnvironment` without waiting for a session still starting: the copy it is about to take, else the one it holds now.
+   *  While a copy is being made its record is never read, so the read cannot hold the file the copy replaces. */
+  async previewSessionEnvironment(sessionId: string): Promise<SessionEnvironment | undefined> {
+    const owner = this.permissionRelay.outermost(sessionId)
+    if (!owner) return undefined
+    if (this.environmentAtOpen.isPending(owner)) return this.environmentAtOpen.preview(owner)
+    return this.metaRecords.readEnvironment(owner, this.getSessionProjectRoot(owner))
+  }
+
   /** Replaces the environment copy `readSessionEnvironment` reads, once a session still starting has its
    *  store; null leaves the session with its project folder alone (F-9). */
   async writeSessionEnvironment(sessionId: string, next: SessionEnvironment | null): Promise<void> {

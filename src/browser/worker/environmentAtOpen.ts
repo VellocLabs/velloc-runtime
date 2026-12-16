@@ -24,6 +24,7 @@ export type EnvironmentAtOpenDeps = {
  */
 export class EnvironmentAtOpen {
   private readonly pending = new Map<string, Promise<void>>()
+  private readonly types = new Map<string, string>()
 
   constructor(private readonly deps: EnvironmentAtOpenDeps) {}
 
@@ -32,14 +33,40 @@ export class EnvironmentAtOpen {
     const run: Promise<void> = this.apply(sessionId, templateType, replace, built)
       .catch(() => {})
       .finally(() => {
-        if (this.pending.get(sessionId) === run) this.pending.delete(sessionId)
+        if (this.pending.get(sessionId) !== run) return
+        this.pending.delete(sessionId)
+        this.types.delete(sessionId)
       })
     this.pending.set(sessionId, run)
+    this.types.set(sessionId, templateType)
+  }
+
+  /** Whether a copy is still being made for the session. */
+  isPending(sessionId: string): boolean {
+    return this.pending.has(sessionId)
   }
 
   /** Resolves once no copy is being made for the session. Never rejects. */
   settled(sessionId: string): Promise<void> {
     return this.pending.get(sessionId) ?? Promise.resolve()
+  }
+
+  /**
+   * The environment a copy still being made is expected to give the session,
+   * read without waiting for its start; undefined when none is being made, the
+   * session has messages, or the pick is for another folder. A display hint:
+   * the settled copy is the answer.
+   */
+  async preview(sessionId: string): Promise<SessionEnvironment | undefined> {
+    const templateType = this.types.get(sessionId)
+    const fs = this.deps.fs()
+    const homeDir = this.deps.homeDir()
+    if (templateType === undefined || !fs || !homeDir) return undefined
+    const projectRoot = this.deps.projectRoot(sessionId)
+    if (!projectRoot || this.deps.hasMessages(sessionId) === true) return undefined
+    const picked = await readPickedForType(fs, homeDir, templateType).catch(() => undefined)
+    if (!picked || folderKey(projectRoot) !== folderKey(picked.target.cwd)) return undefined
+    return copyOfEnvironment(picked)
   }
 
   private async apply(sessionId: string, templateType: string, replace: boolean, built: Promise<unknown>): Promise<void> {

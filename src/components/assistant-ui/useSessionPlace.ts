@@ -50,7 +50,13 @@ export function useSessionPlace({
   useEffect(() => {
     if (waiting.current === 0 && summary !== NONE) setWanted(null);
   }, [summary]);
-  useEffect(() => setWanted(null), [sessionId]);
+  // A session that re-opens in the chosen folder can drop its id for a moment; only another session clears the choice.
+  const lastSessionId = useRef(sessionId);
+  useEffect(() => {
+    if (sessionId === null || sessionId === lastSessionId.current) return;
+    lastSessionId.current = sessionId;
+    setWanted(null);
+  }, [sessionId]);
 
   const chosen = useMemo<ChosenPlace>(() => {
     if (wanted) {

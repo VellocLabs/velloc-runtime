@@ -627,6 +627,8 @@ export const ja: Messages = {
   'launcher.newCode': '新しいコードセッション',
   'launcher.newSafeCode': '新しい SafeCode セッション',
   'launcher.newProject': '新しいプロジェクト',
+  'thread.greeting': '次は何をしますか？',
+  'thread.greetingNamed': '{name}さん、次は何をしますか？',
   'projectFolder.chipLabel': 'プロジェクトフォルダ：{name}',
   'projectFolder.openFolder': 'フォルダを開く…',
   'projectFolder.title': 'プロジェクトフォルダを開く',

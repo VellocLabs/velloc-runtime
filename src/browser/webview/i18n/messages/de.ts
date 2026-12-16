@@ -632,6 +632,8 @@ export const de: Messages = {
   'launcher.newCode': 'Neue Code-Sitzung',
   'launcher.newSafeCode': 'Neue SafeCode-Sitzung',
   'launcher.newProject': 'Neues Projekt',
+  'thread.greeting': 'Was steht als Nächstes an?',
+  'thread.greetingNamed': 'Was steht als Nächstes an, {name}?',
   'projectFolder.chipLabel': 'Projektordner: {name}',
   'projectFolder.openFolder': 'Ordner öffnen …',
   'projectFolder.title': 'Projektordner öffnen',

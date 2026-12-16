@@ -245,7 +245,7 @@ export function memorySessionEnvironment(
 
 export function memorySessionEnvironmentName(
   bridge: NexusSettingsBridge,
-  payload: { sessionId: string },
+  payload: { sessionId: string; early?: boolean },
 ): Promise<BrowserBridgeResult<'memory', 'sessionEnvironmentName'>> {
   return bridge.request(createBridgeRoute('memory', 'sessionEnvironmentName'), payload)
 }

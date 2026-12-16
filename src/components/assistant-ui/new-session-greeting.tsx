@@ -1,0 +1,63 @@
+import { type FC, useEffect, useState } from "react";
+import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
+import { profileSnapshot } from "@/browser/webview/settings/clients";
+import { mayIssue, useCapabilities } from "@/browser/webview/useCan";
+import { useT } from "@/browser/webview/i18n";
+
+/** The name the greeting uses: the preferred name, else the full name, else none. */
+export function greetingName(values: { callName?: string; fullName?: string } | null | undefined): string {
+  return values?.callName?.trim() || values?.fullName?.trim() || "";
+}
+
+// The last name read, so a later new session greets at once.
+let lastName: string | null = null;
+
+/** Test seam: forget the remembered name. */
+export function resetGreetingNameForTest(): void {
+  lastName = null;
+}
+
+/**
+ * The greeting above a new session's centered composer (F-17). It waits for
+ * the profile read the first time, so the line never changes from the plain
+ * form to the named one in front of the user.
+ */
+export const NewSessionGreeting: FC = () => {
+  const t = useT();
+  const bridge = useSettingsBridge();
+  const capabilities = useCapabilities();
+  const mayRead = mayIssue(capabilities, "profile", "snapshot");
+  // Unknown (blank) until the grant and the bridge are known; plain only when the read is refused.
+  const refused = !capabilities.pending && !mayRead;
+  const [name, setName] = useState<string | null>(refused ? "" : lastName);
+
+  useEffect(() => {
+    if (refused) {
+      setName("");
+      return;
+    }
+    if (!mayRead || !bridge) return;
+    let live = true;
+    profileSnapshot(bridge).then(
+      (snap) => {
+        lastName = greetingName(snap.values);
+        if (live) setName(lastName);
+      },
+      () => {
+        if (live) setName((current) => current ?? "");
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [refused, mayRead, bridge]);
+
+  return (
+    <h1
+      data-testid="new-session-greeting"
+      className="aui-new-session-greeting pointer-events-none absolute inset-x-0 bottom-full mb-6 truncate px-4 text-center font-serif text-4xl text-foreground"
+    >
+      {name === null ? " " : name ? t("thread.greetingNamed", { name }) : t("thread.greeting")}
+    </h1>
+  );
+};

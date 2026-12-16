@@ -624,6 +624,8 @@ export const ko: Messages = {
   'launcher.newCode': '새 코드 세션',
   'launcher.newSafeCode': '새 SafeCode 세션',
   'launcher.newProject': '새 프로젝트',
+  'thread.greeting': '다음은 무엇을 할까요?',
+  'thread.greetingNamed': '{name}님, 다음은 무엇을 할까요?',
   'projectFolder.chipLabel': '프로젝트 폴더: {name}',
   'projectFolder.openFolder': '폴더 열기…',
   'projectFolder.title': '프로젝트 폴더 열기',

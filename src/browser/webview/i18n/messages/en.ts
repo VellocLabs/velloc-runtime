@@ -660,6 +660,8 @@ export const en = {
   'launcher.newCode': 'New code',
   'launcher.newSafeCode': 'New SafeCode',
   'launcher.newProject': 'New project',
+  'thread.greeting': 'What’s up next?',
+  'thread.greetingNamed': 'What’s up next, {name}?',
   'projectFolder.chipLabel': 'Project folder: {name}',
   'projectFolder.openFolder': 'Open folder…',
   'projectFolder.title': 'Open a project folder',
