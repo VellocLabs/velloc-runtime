@@ -17,6 +17,7 @@ import {
   revealProjectFolder,
 } from './nexusBridgeActions'
 import { addRecentFolder } from './recentFoldersStorage'
+import { getWorkspaceStore } from './workspaceStore'
 import { writeLastFolderForType } from './lastFolderByTypeStorage'
 import { markLastChoiceLaunch } from './lastChoiceLaunch'
 import { getModContributions } from './mods/modContributionsView'
@@ -335,7 +336,8 @@ export function createShellStartInNewProject(
 }
 /**
  * Whether a folder template starts with the folder picker: only while there is
- * no project (no added one, no session in a non-sandbox folder), and only where
+ * no project (no added one, no recent folder, no session in a non-sandbox
+ * folder), and only where
  * this client may open the picker and add a project.
  */
 export function createShellCanStartInNewProject(
@@ -345,6 +347,7 @@ export function createShellCanStartInNewProject(
   return () => capabilities.can('ui', 'pickProjectFolder')
     && capabilities.can('workspace', 'addProject')
     && readAddedProjects().length === 0
+    && getWorkspaceStore().getState().recentFolders.length === 0
     && !sessionItemsRef.current.some(item => !!item.projectRoot && !isSandboxProjectRoot(item.projectRoot))
 }
 export function createShellLaunchCliIn(

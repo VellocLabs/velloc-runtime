@@ -12,7 +12,9 @@ vi.mock('../browser/webview/projectsStorage', async importOriginal => ({
   addProject: (...args: unknown[]) => addProject(...args),
 }))
 
+const { WorkspaceStore, resetWorkspaceStoreForTests } = await import('../browser/webview/workspaceStore')
 const {
+  createShellCanStartInNewProject,
   createShellHandleAddProject,
   createShellHandleLaunchThread,
   createShellStartInNewProject,
@@ -81,5 +83,20 @@ describe('template start flow', () => {
     await createShellHandleAddProject(transport, launchInProject)()
     expect(addProject).toHaveBeenCalledWith('D:/work/new')
     expect(launchInProject).toHaveBeenCalledWith('D:/work/new', 'code')
+  })
+
+  it('starts with the folder picker only while there is no added project and no recent folder', () => {
+    const store = new WorkspaceStore(() => undefined)
+    resetWorkspaceStoreForTests(store)
+    try {
+      const capabilities = { can: () => true } as never
+      const sessions = { current: [] as { projectRoot?: string }[] }
+      const canStart = createShellCanStartInNewProject(capabilities, sessions)
+      expect(canStart()).toBe(true)
+      store.addRecentFolder('D:/work/known')
+      expect(canStart()).toBe(false)
+    } finally {
+      resetWorkspaceStoreForTests()
+    }
   })
 })
