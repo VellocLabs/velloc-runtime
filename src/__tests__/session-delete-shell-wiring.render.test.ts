@@ -114,7 +114,7 @@ describe('the sidebar delete, wired as the shell wires it', () => {
     expect(screen.queryByTestId('session-delete-dialog')).toBeNull()
   })
 
-  it('Delete all deletes the nested rows with the active one last, sparing a teammate and a detached row', async () => {
+  it('Delete all deletes the nested rows children first and the active one last, sparing a teammate and a detached row', async () => {
     const onDelete = vi.fn()
     render(createElement(ShellDelete, { sessions: family, activeSessionId: 'c', onDelete }))
     await clickRowDelete('p')
@@ -124,7 +124,7 @@ describe('the sidebar delete, wired as the shell wires it', () => {
     )
     fireEvent.click(screen.getByTestId('session-delete-all'))
     await waitFor(() => expect(screen.queryByTestId('session-delete-progress')).toBeNull())
-    expect(onDelete.mock.calls.map(call => call[0])).toEqual(['p', 'g', 'c'])
+    expect(onDelete.mock.calls.map(call => call[0])).toEqual(['g', 'p', 'c'])
   })
 
   it('covers the page while it runs, starting each delete only after the previous one settled', async () => {
@@ -136,7 +136,7 @@ describe('the sidebar delete, wired as the shell wires it', () => {
     const cover = await screen.findByTestId('session-delete-progress')
     expect(screen.queryByTestId('session-delete-dialog')).toBeNull()
     expect(cover.dataset.total).toBe('3')
-    expect(onDelete.mock.calls.map(call => call[0])).toEqual(['p'])
+    expect(onDelete.mock.calls.map(call => call[0])).toEqual(['g'])
     settle.shift()!()
     await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(2))
     expect(screen.getByTestId('session-delete-progress').dataset.done).toBe('1')
@@ -144,7 +144,7 @@ describe('the sidebar delete, wired as the shell wires it', () => {
     await waitFor(() => expect(onDelete).toHaveBeenCalledTimes(3))
     settle.shift()!()
     await waitFor(() => expect(screen.queryByTestId('session-delete-progress')).toBeNull())
-    expect(onDelete.mock.calls.map(call => call[0])).toEqual(['p', 'g', 'c'])
+    expect(onDelete.mock.calls.map(call => call[0])).toEqual(['g', 'p', 'c'])
   })
 
   it('before the first delete, moves the screen to the surviving top-level row when the shown session goes', async () => {
@@ -238,7 +238,7 @@ describe('the sidebar delete, wired as the shell wires it', () => {
     expect(screen.queryByTestId('session-delete-busy')).toBeNull()
     fireEvent.click(screen.getByTestId('session-delete-all'))
     await waitFor(() => expect(screen.queryByTestId('session-delete-progress')).toBeNull())
-    expect(onDelete.mock.calls.map(call => call[0])).toEqual(['P', 'cA'])
+    expect(onDelete.mock.calls.map(call => call[0])).toEqual(['cA', 'P'])
   })
 
   it('from the Recents row, the same parent still takes every child it nests there', async () => {

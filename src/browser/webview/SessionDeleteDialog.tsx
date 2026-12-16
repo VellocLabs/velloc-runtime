@@ -66,7 +66,8 @@ export function sessionDeleteInfoFor<T extends DeletableSession>(
 /**
  * The sessions a confirmed delete of `sessionId` removes, in the order to
  * remove them: the session alone, or with every row nested under it in
- * `childrenOf` when `withChildren`. The active session always comes last,
+ * `childrenOf` when `withChildren`, deepest level first and the session
+ * itself after its descendants. The active session always comes last,
  * since deleting it re-points the shell and a later delete could take that
  * successor away.
  */
@@ -77,7 +78,7 @@ export function sessionDeletionOrder<T extends TreeableSession>(
   activeSessionId: string,
 ): string[] {
   const doomed = withChildren
-    ? [sessionId, ...descendantSessionIds(sessionId, childrenOf)]
+    ? [...descendantSessionIds(sessionId, childrenOf)].reverse().concat(sessionId)
     : [sessionId]
   return [
     ...doomed.filter(id => id !== activeSessionId),

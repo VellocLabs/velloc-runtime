@@ -333,7 +333,7 @@ describe('a delete from a Projects folder', () => {
   it("counts and deletes only the rows that folder nests: none from another folder", () => {
     const folderA = projectSessionTree(split, DEFAULT_SESSION_LIST_VIEW, A)
     expect(sessionDeleteInfoFor(split, folderA, 'p')).toMatchObject({ childCount: 1 })
-    expect(sessionDeletionOrder(folderA.childrenOf, 'p', true, 'none')).toEqual(['p', 'a'])
+    expect(sessionDeletionOrder(folderA.childrenOf, 'p', true, 'none')).toEqual(['a', 'p'])
   })
 
   it("nests a child whose parent sits in another folder at the top of its own folder", () => {
@@ -354,13 +354,13 @@ describe('sessionDeletionOrder', () => {
     expect(sessionDeletionOrder(childrenOf, 'p', false, 'q')).toEqual(['p'])
   })
 
-  it('takes every session under it when asked', () => {
-    expect(sessionDeletionOrder(childrenOf, 'p', true, 'q')).toEqual(['p', 'c1', 'c2', 'g1'])
+  it('takes every session under it when asked, children before their parent', () => {
+    expect(sessionDeletionOrder(childrenOf, 'p', true, 'q')).toEqual(['g1', 'c2', 'c1', 'p'])
   })
 
   it('puts the active session last, whether it is the parent or a child', () => {
-    expect(sessionDeletionOrder(childrenOf, 'p', true, 'p')).toEqual(['c1', 'c2', 'g1', 'p'])
-    expect(sessionDeletionOrder(childrenOf, 'p', true, 'c1')).toEqual(['p', 'c2', 'g1', 'c1'])
+    expect(sessionDeletionOrder(childrenOf, 'p', true, 'p')).toEqual(['g1', 'c2', 'c1', 'p'])
+    expect(sessionDeletionOrder(childrenOf, 'p', true, 'c1')).toEqual(['g1', 'c2', 'p', 'c1'])
   })
 })
 
