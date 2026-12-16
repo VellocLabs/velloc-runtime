@@ -117,9 +117,23 @@ describe('composer context popover', () => {
     renderRing({ canCompact: true, onCompact })
     const button = screen.getByTestId('composer-compact-session')
     expect((button as HTMLButtonElement).disabled).toBe(false)
-    expect(button.textContent).toBe('Compact')
+    expect(button.textContent).toBe('Compact session')
     fireEvent.click(button)
     expect(onCompact).toHaveBeenCalledTimes(1)
+  })
+
+  it('says when the session last compacted, and nothing before its first compact', () => {
+    renderRing({ canCompact: true, onCompact: () => {} })
+    expect(screen.queryByTestId('composer-last-compacted')).toBeNull()
+    cleanup()
+    const boundary = (at: number) =>
+      ({ type: 'system', subtype: 'compact_boundary', timestamp: new Date(at).toISOString() }) as unknown as Message
+    renderRing({
+      canCompact: true,
+      onCompact: () => {},
+      messages: [boundary(Date.now() - 60 * 60_000), boundary(Date.now() - 14 * 60_000)],
+    })
+    expect(screen.getByTestId('composer-last-compacted').textContent).toBe('Compacted 14 minutes ago')
   })
 
   it('hides the plan section without a snapshot', () => {

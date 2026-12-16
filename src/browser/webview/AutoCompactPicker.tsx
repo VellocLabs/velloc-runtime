@@ -1,12 +1,15 @@
-// The context popover's "Auto-compact at" picker (F-3): `auto` and the fixed
-// windows the model holds. Picking one saves the active model's window, as
-// `/autocompact` does; a window at or below the current usage is offered but
-// cannot be picked (it would compact now).
+// The context popover's "Auto-compact at" picker (F-3): the fixed windows the
+// model holds, one marked recommended and checked while no window is saved.
+// Picking one saves the active model's window, as `/autocompact` does; a window
+// at or below the current usage is offered but cannot be picked (it would
+// compact now).
 import { DropdownMenu as DropdownMenuPrimitive } from 'radix-ui'
 import { CheckIcon, ChevronDownIcon } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import {
   fixedWindowOptions,
+  recommendedWindow,
+  shownChoice,
   thresholdForChoice,
   type WindowChoice,
 } from '../../context/compaction/windowChoice'
@@ -36,6 +39,8 @@ export function AutoCompactPicker({
   const t = useT()
   const locale = useLocale()
   const options = fixedWindowOptions(modelId, providerId)
+  const recommended = recommendedWindow(modelId, providerId)
+  const shown = shownChoice(value, modelId, providerId)
   const label = (choice: WindowChoice) =>
     choice === 'auto' ? t('tokenUsage.autoCompactAuto') : formatTokens(choice, locale)
   return (
@@ -46,10 +51,10 @@ export function AutoCompactPicker({
           <button
             type="button"
             data-testid="composer-auto-compact-picker"
-            data-value={value}
+            data-value={shown}
             className="flex h-7 shrink-0 items-center gap-1 rounded-md border px-2 tabular-nums outline-none hover:bg-highlight focus-visible:focus-ring disabled:opacity-60 disabled:hover:bg-transparent"
           >
-            {label(value)}
+            {label(shown)}
             <ChevronDownIcon aria-hidden strokeWidth={1.75} className="size-3.5 text-muted-foreground" />
           </button>
         </DropdownMenuPrimitive.Trigger>
@@ -60,28 +65,28 @@ export function AutoCompactPicker({
             data-testid="composer-auto-compact-menu"
             className="z-50 min-w-[10rem] rounded-xl border bg-popover p-1 text-popover-foreground shadow-md"
           >
-            {(['auto', ...options] as WindowChoice[]).map(choice => {
-              // `auto` stays pickable: it is the way back to the default.
+            {options.map(choice => {
               const compactsNow =
-                choice !== 'auto' && choice !== value
-                && thresholdForChoice(choice, modelId, providerId) <= usedTokens
+                choice !== shown && thresholdForChoice(choice, modelId, providerId) <= usedTokens
               return (
                 <DropdownMenuPrimitive.Item
                   key={String(choice)}
                   disabled={compactsNow}
                   data-testid={`composer-auto-compact-option-${choice}`}
                   onSelect={() => {
-                    if (choice !== value) onChoose(choice)
+                    if (choice !== shown) onChoose(choice)
                   }}
                   className={ITEM_CLASS}
                 >
                   <span className="tabular-nums">{label(choice)}</span>
                   <span className="flex-1 text-[12px] text-muted-foreground/80">
-                    {compactsNow ? t('tokenUsage.wouldCompactNow') : null}
+                    {compactsNow
+                      ? t('tokenUsage.wouldCompactNow')
+                      : choice === recommended ? t('tokenUsage.autoCompactRecommended') : null}
                   </span>
                   <CheckIcon
                     aria-hidden
-                    className={cn('size-4 text-primary', choice === value ? 'visible' : 'invisible')}
+                    className={cn('size-4 text-primary', choice === shown ? 'visible' : 'invisible')}
                   />
                 </DropdownMenuPrimitive.Item>
               )

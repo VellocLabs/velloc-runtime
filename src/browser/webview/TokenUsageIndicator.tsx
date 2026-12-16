@@ -3,7 +3,11 @@ import type { Message, StreamRecord } from '../../runtime/RuntimeTypes'
 import type { BrowserLlmCatalog } from '../bridge/browserBridgeProtocol'
 import { tokenWarningLevel } from '../../engine/tokenCounts'
 import { contextUsageShares } from '../../engine/contextWindow'
-import { isAssistantMessage } from '../../runtime/VercelModelConstants'
+import {
+  isAssistantMessage,
+  SYSTEM_SUBTYPE_COMPACT_BOUNDARY,
+} from '../../runtime/VercelModelConstants'
+import { activityAge } from './childSessionStatus'
 import { contextMeasureWindow, contextTokensUsed, liveTurnUsage } from './contextUsage'
 import { getCacheRatio } from '../../utils/cacheUsage'
 import {
@@ -275,6 +279,7 @@ export function TokenUsageIndicator({
   isForeground?: boolean
 }) {
   const t = useT()
+  const lastCompactedAt = useMemo(() => lastCompactTime(messages), [messages])
   const resetText = usePlanResetText()
   const formatAmount = useFormatAmount()
   const [open, setOpenState] = useState(false)
@@ -646,7 +651,8 @@ export function TokenUsageIndicator({
           )}
         </div>
         {figures && <ContextBreakdownRows figures={figures} />}
-        <div className="flex items-center justify-between gap-3 border-t px-4 py-3">
+        <div className="space-y-2 border-t px-4 py-3">
+        <div className="flex items-center justify-between gap-3">
           <span
             className={cn(
               'tabular-nums',
@@ -665,7 +671,7 @@ export function TokenUsageIndicator({
           {onCompact && (
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               size="sm"
               disabled={!canCompact}
               data-testid="composer-compact-session"
@@ -677,6 +683,12 @@ export function TokenUsageIndicator({
               {t('tokenUsage.compactSession')}
             </Button>
           )}
+        </div>
+        {lastCompactedAt !== undefined && (
+          <div className="text-muted-foreground" data-testid="composer-last-compacted">
+            {t('tokenUsage.lastCompacted', { age: activityAge(lastCompactedAt, now, t) })}
+          </div>
+        )}
         </div>
         {(windows.length > 0 || amounts.length > 0 || balanceNote) && (
           <div
@@ -784,4 +796,15 @@ export function TokenUsageIndicator({
       </PopoverContent>
     </Popover>
   )
+}
+
+/** When the session last compacted: the newest compact boundary's time. */
+function lastCompactTime(messages: readonly Message[]): number | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i] as { subtype?: unknown; timestamp?: unknown }
+    if (message.subtype !== SYSTEM_SUBTYPE_COMPACT_BOUNDARY) continue
+    const at = typeof message.timestamp === 'string' ? Date.parse(message.timestamp) : NaN
+    return Number.isNaN(at) ? undefined : at
+  }
+  return undefined
 }

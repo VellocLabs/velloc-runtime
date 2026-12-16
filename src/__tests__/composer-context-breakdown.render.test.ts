@@ -158,19 +158,21 @@ const openMenu = () => {
 }
 
 describe('auto-compact picker', () => {
-  it('offers Auto and the windows the model holds, checked on the current one', () => {
+  it('offers the windows the model holds, 400K recommended and checked while none is saved', () => {
     render(ring({}, { onSet: vi.fn() }))
     open()
-    expect(screen.getByTestId('composer-auto-compact-picker').textContent).toBe('Auto')
+    expect(screen.getByTestId('composer-auto-compact-picker').textContent).toBe('400K')
     const menu = openMenu()
     expect(Array.from(menu.querySelectorAll('[role="menuitem"]')).map(item => item.textContent))
-      .toEqual(['Auto', '1M', '500K', '400K', '300K', '200K', '100K'])
+      .toEqual(['1M', '500K', '400KRecommended', '300K', '200K', '100K'])
+    expect(screen.getByTestId('composer-auto-compact-option-400000').querySelector('.visible')).not.toBeNull()
+    expect(screen.queryByTestId('composer-auto-compact-option-auto')).toBeNull()
     expect(screen.getByTestId('composer-auto-compact-hint').textContent)
       .toBe('Lower values use less of your usage limit: earlier messages are summarized sooner.')
     expect(screen.queryByTestId('composer-auto-compact-handle')).toBeNull()
   })
 
-  it('saves a fixed window or Auto', () => {
+  it('saves a fixed window, the recommended one included', () => {
     const onSet = vi.fn()
     render(ring({}, { onSet, autoCompact: { enabled: true, windowTokens: 300_000, canSave: true } }))
     open()
@@ -180,8 +182,8 @@ describe('auto-compact picker', () => {
     expect(onSet).toHaveBeenLastCalledWith(500_000)
     expect(screen.getByTestId('composer-auto-compact-picker').textContent).toBe('500K')
     openMenu()
-    fireEvent.click(screen.getByTestId('composer-auto-compact-option-auto'))
-    expect(onSet).toHaveBeenLastCalledWith('auto')
+    fireEvent.click(screen.getByTestId('composer-auto-compact-option-400000'))
+    expect(onSet).toHaveBeenLastCalledWith(400_000)
   })
 
   it('refuses a window at or below the current usage: it would compact now', () => {

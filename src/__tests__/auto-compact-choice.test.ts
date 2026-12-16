@@ -4,7 +4,7 @@
 // is the token count to compact at, capped at the model's own threshold.
 // Behaviour spec: F-3.
 import { describe, expect, it } from 'vitest'
-import { fixedWindowOptions, thresholdForChoice } from '../context/compaction/windowChoice'
+import { fixedWindowOptions, recommendedWindow, shownChoice, thresholdForChoice } from '../context/compaction/windowChoice'
 import { foldTriggerTokens } from '../context/compaction/triggerThreshold'
 import { pickAutoCompactView } from '../browser/worker/workerSnapshot'
 
@@ -31,6 +31,17 @@ describe('auto-compact window options', () => {
   it('offers the fixed windows the model holds, widest first', () => {
     expect(fixedWindowOptions(ONE_M)).toEqual([1_000_000, 500_000, 400_000, 300_000, 200_000, 100_000])
     expect(fixedWindowOptions(FALLBACK)).toEqual([200_000, 100_000])
+  })
+
+  it('recommends 400K, or the widest window a smaller model holds', () => {
+    expect(recommendedWindow(ONE_M)).toBe(400_000)
+    expect(recommendedWindow(FALLBACK)).toBe(200_000)
+  })
+
+  it('names the recommended window while unsaved only where it compacts at the model threshold', () => {
+    expect(shownChoice('auto', ONE_M)).toBe(400_000)
+    expect(shownChoice('auto', FALLBACK)).toBe(200_000)
+    expect(shownChoice(300_000, ONE_M)).toBe(300_000)
   })
 })
 
