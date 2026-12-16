@@ -2,6 +2,7 @@
 // `npm run deploy:stage`. A deploy replaces the whole site, so what is not
 // staged here is not served (G-3).
 //   site/index.html             deploy/root-index.html (bare-origin landing page)
+//   site/404.html               deploy/not-found.html (body of every unmatched path)
 //   site/runtime/v<N>/          the current interface version, built fresh from src/
 //   site/runtime/v<K>/ (K < N)  retained versions, byte copies of the release pinned
 //                               in deploy/retained-interfaces.json (STAGE_LEGACY_SITES);
@@ -426,6 +427,7 @@ export function retainBaselineEntries(baselineRoot, stagedName, stagedDir) {
  */
 export function assembleSite({
   siteDir, distDir, currentVersion, rootIndexPath, publicDir,
+  notFoundPath = path.join(deployDir, 'not-found.html'),
   baselines = [], legacySites = [], buildInfoExtra = {},
 }) {
   const stagedName = versionTreeName(currentVersion)
@@ -503,6 +505,8 @@ export function assembleSite({
   // (src/utils/binaryRegistry.ts) and is fleet-wide security-pin data, so it
   // is deliberately version-independent.
   fs.copyFileSync(rootIndexPath, path.join(siteDir, 'index.html'))
+  // Served for every unmatched path (wrangler.toml not_found_handling).
+  fs.copyFileSync(notFoundPath, path.join(siteDir, '404.html'))
   fs.copyFileSync(
     path.join(publicDir, 'managed-binaries.json'),
     path.join(siteDir, 'managed-binaries.json'))

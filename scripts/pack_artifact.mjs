@@ -427,12 +427,6 @@ function main() {
     fs.cpSync(siteDir, path.join(packRoot, 'site'), { recursive: true })
     fs.copyFileSync(
       path.join(repoRoot, 'wrangler.toml'), path.join(packRoot, 'wrangler.toml'))
-    // The gateway worker (wrangler.toml `main`) must sit next to the config
-    // in the artifact, or promote's `wrangler deploy --config <unzipped>/
-    // wrangler.toml` fails to resolve it — a candidate that cannot deploy.
-    fs.cpSync(
-      path.join(repoRoot, 'worker'), path.join(packRoot, 'worker'),
-      { recursive: true })
 
     const zipPath = path.join(outDir, 'runtime.zip')
     const { entryCount, bytes } = zipDirectory(packRoot, zipPath)

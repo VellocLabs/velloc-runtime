@@ -142,73 +142,37 @@ describe('public/_headers cache-control contract', () => {
 })
 
 /**
- * Error responses are never cacheable: the gateway worker enforces it because `_headers` rules cannot condition
- * on status, and a 404 under the catch-all's year-long max-age would never be repaired.
+ * Error responses are never cacheable. `_headers` rules cannot condition on status, so an unmatched path's 404 would
+ * carry the catch-all's year-long max-age; the zone's response header rule sets `no-store` on status >= 400 instead,
+ * and the deploy runs no Worker script at all (G-3).
  */
-describe('deploy 404s are never cacheable (gateway worker)', () => {
+describe('deploy 404s: static 404 page, no worker', () => {
   const repoRoot = join(here, '..', '..')
   const wrangler = readFileSync(join(repoRoot, 'wrangler.toml'), 'utf8')
 
-  it('wrangler.toml wires the gateway worker in front of the assets', () => {
-    expect(wrangler).toMatch(/^main = "worker\/asset_gateway\.mjs"$/m)
-    expect(wrangler).toMatch(/^binding = "ASSETS"$/m)
-    // Unset on purpose: matching assets must keep being served natively by
-    // Cloudflare (zero worker latency/cost), with the worker invoked only
-    // for requests no asset matched. Enabling it would put the worker on
-    // every request — a routing change this contract does not want.
+  it('wrangler.toml serves unmatched paths the static 404 page and has no worker script', () => {
+    expect(wrangler).toMatch(/^not_found_handling = "404-page"$/m)
+    expect(wrangler).not.toMatch(/^\s*main\s*=/m)
+    expect(wrangler).not.toMatch(/^\s*binding\s*=/m)
     expect(wrangler).not.toMatch(/^\s*run_worker_first/m)
   })
 
-  it('the release artifact ships the worker next to wrangler.toml', () => {
-    const pack = readFileSync(
-      join(repoRoot, 'scripts', 'pack_artifact.mjs'),
-      'utf8',
-    )
-    // promote runs `wrangler deploy --config <unzipped>/wrangler.toml`;
-    // `main` resolves relative to the config, so a pack without worker/ is a
-    // candidate that cannot deploy.
-    expect(pack).toMatch(/packRoot, 'worker'/)
-  })
+  it.each(['build-beta.yml', 'deploy-staging.yml', 'promote-production.yml'])(
+    '%s fails when the deployed origin serves a cacheable 404',
+    (workflow) => {
+      const text = readFileSync(join(repoRoot, '.github', 'workflows', workflow), 'utf8')
+      const deployAt = text.search(/wrangler\S*"? deploy|\$\{WRANGLER\[@\]\}" deploy|"\$WRANGLER_PKG" deploy/)
+      const checkAt = text.indexOf('- name: Check 404s are not cacheable')
+      expect(deployAt).toBeGreaterThan(-1)
+      expect(checkAt).toBeGreaterThan(deployAt)
+      expect(text.slice(checkAt)).toMatch(/grep -qx 'cache-control: no-store'/)
+    },
+  )
 
-  it('rewrites error responses to no-store and passes successes through untouched', async () => {
-    const { default: gateway } = await import(
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore -- plain .mjs worker module, no type declarations
-      '../../worker/asset_gateway.mjs'
-    )
-    const respond = (status: number) =>
-      new Response(status === 204 ? null : 'body', {
-        status,
-        headers: {
-          'Cache-Control': 'public, max-age=31536000, s-maxage=0',
-          'Access-Control-Allow-Origin': '*',
-        },
-      })
-    const envFor = (status: number) => ({
-      ASSETS: { fetch: async () => respond(status) },
-    })
-    const request = new Request('https://app.velloc.app/v9/index.html')
-
-    const notFound = await gateway.fetch(request, envFor(404))
-    expect(notFound.status).toBe(404)
-    expect(notFound.headers.get('Cache-Control')).toBe('no-store')
-    // The channel picker's cross-origin probe must be able to READ the 404
-    // (a CORS-blocked response is indistinguishable from "not deployed").
-    expect(notFound.headers.get('Access-Control-Allow-Origin')).toBe('*')
-
-    const serverError = await gateway.fetch(request, envFor(500))
-    expect(serverError.headers.get('Cache-Control')).toBe('no-store')
-
-    // Success and redirect responses pass through with headers UNTOUCHED —
-    // `_headers` stays the single source of truth for everything that
-    // exists, even if worker routing ever changes to run-first.
-    const ok = await gateway.fetch(request, envFor(200))
-    expect(ok.headers.get('Cache-Control')).toBe(
-      'public, max-age=31536000, s-maxage=0',
-    )
-    const redirect = await gateway.fetch(request, envFor(307))
-    expect(redirect.headers.get('Cache-Control')).toBe(
-      'public, max-age=31536000, s-maxage=0',
-    )
+  it('the staged site carries the 404 page', () => {
+    const stage = readFileSync(join(repoRoot, 'scripts', 'stage_deploy.mjs'), 'utf8')
+    expect(stage).toMatch(/'404\.html'/)
+    const page = readFileSync(join(repoRoot, 'deploy', 'not-found.html'), 'utf8')
+    expect(page).toMatch(/^<!doctype html>/i)
   })
 })

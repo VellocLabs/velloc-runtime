@@ -97,6 +97,25 @@ jobs:
           echo "::error::$STAGING_ORIGIN/runtime/v$V/build-info.json reports '${GOT:-nothing}', not $CANDIDATE_ID"
           exit 1
 
+      # Security: a 404 must never be cacheable; `_headers` cannot condition
+      # on status, so the zone's response header rule sets no-store (G-3).
+      - name: Check 404s are not cacheable
+        env:
+          ORIGIN: https://staging.velloc.app
+        run: |
+          set -uo pipefail
+          URL="$ORIGIN/runtime/v999999/"
+          for i in $(seq 12); do
+            H=$(curl -sS -o /dev/null -D - --max-time 20 "$URL" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+            if echo "$H" | grep -q '^http/[0-9.]* 404' && echo "$H" | grep -qx 'cache-control: no-store'; then
+              echo "$URL answers 404 with no-store"; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::$URL must answer 404 with Cache-Control: no-store (zone response header rule)"
+          echo "$H"
+          exit 1
+
       - name: Summary
         env:
           V: ${{ steps.meta.outputs.interface_version }}

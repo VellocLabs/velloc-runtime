@@ -309,6 +309,8 @@ describe('assembleSite — a whole local stage with a fake legacy release', () =
     write(join(publicDir, 'managed-binaries.json'), '{"current":true}')
     const rootIndexPath = join(root, 'deploy', 'root-index.html')
     write(rootIndexPath, 'CURRENT LANDING PAGE')
+    const notFoundPath = join(root, 'deploy', 'not-found.html')
+    write(notFoundPath, 'NOT FOUND PAGE')
     // Production's release AFTER the bump: carries /v2/ (the baseline) AND a
     // retained /v1/ — whose files must NOT donate to anything.
     const baselineSite = join(root, 'baseline', 'site')
@@ -316,7 +318,7 @@ describe('assembleSite — a whole local stage with a fake legacy release', () =
     write(join(baselineSite, 'runtime', 'v1', 'assets', 'baseline-v1-ZZZZZZZZ.js'), 'not the pinned v1')
     write(join(baselineSite, 'runtime', 'v1', 'index.html'), indexHtml(1))
     return {
-      siteDir: join(root, 'site'), dist, publicDir, rootIndexPath, baselineSite,
+      siteDir: join(root, 'site'), dist, publicDir, rootIndexPath, notFoundPath, baselineSite,
       legacySite: legacyRelease(1),
     }
   }
@@ -335,6 +337,7 @@ describe('assembleSite — a whole local stage with a fake legacy release', () =
       currentVersion: 2,
       rootIndexPath: f.rootIndexPath,
       publicDir: f.publicDir,
+      notFoundPath: f.notFoundPath,
       baselines: resolved.baselines,
       legacySites: legacy.sites,
       buildInfoExtra: { candidateId: 'candidate-v2-1234567-99' },
@@ -355,6 +358,7 @@ describe('assembleSite — a whole local stage with a fake legacy release', () =
 
     // Root files come from this checkout, never from the retained release.
     expect(readFileSync(join(f.siteDir, 'index.html'), 'utf8')).toBe('CURRENT LANDING PAGE')
+    expect(readFileSync(join(f.siteDir, '404.html'), 'utf8')).toBe('NOT FOUND PAGE')
     expect(readFileSync(join(f.siteDir, 'managed-binaries.json'), 'utf8')).toBe('{"current":true}')
     const headers = readFileSync(join(f.siteDir, '_headers'), 'utf8')
     expect(headers.startsWith('/*\n  X-Base: 1\n')).toBe(true)
@@ -363,7 +367,7 @@ describe('assembleSite — a whole local stage with a fake legacy release', () =
       expect(headers.split('\n')).toContain(path)
     }
     expect(readdirSync(f.siteDir).sort())
-      .toEqual(['_headers', 'index.html', 'managed-binaries.json', 'runtime'])
+      .toEqual(['404.html', '_headers', 'index.html', 'managed-binaries.json', 'runtime'])
 
     // build-info.json of the CURRENT version records what rode along.
     const info = JSON.parse(readFileSync(join(f.siteDir, 'runtime', 'v2', 'build-info.json'), 'utf8'))
