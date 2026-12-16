@@ -17,6 +17,10 @@ import { takeAutocompleteRow } from "../../mods/promptBoxEvents";
 import { completeReviewArguments, type ReviewArgumentCompletion } from "../../codeReview/completion";
 import { autocompleteQueryAt, autocompleteQueryKey } from "./mod-prompt-box";
 import { useModUi } from "./mod-ui-context";
+import { useMenuRoomAbove } from "./use-menu-room-above";
+
+/** The slash popover's own height limit (Tailwind `max-h-72`), in px. */
+const SLASH_POPOVER_MAX_HEIGHT = 288;
 import { ModCommandRowLabel, type ModCommandRowProps } from "./mod-surface-sites";
 import {
   isMessageKey,
@@ -391,6 +395,8 @@ const SlashCommandPickerSurface: FC<{
   // past the first handful (plugin-contributed ones sort last)
   // unreachable when the query was empty.
   const listRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  useMenuRoomAbove(popoverRef, open, SLASH_POPOVER_MAX_HEIGHT);
   useEffect(() => {
     if (!open) return;
     const row = listRef.current?.children[highlight];
@@ -402,7 +408,7 @@ const SlashCommandPickerSurface: FC<{
   if (!open) return null;
 
   return (
-    <div className="aui-slash-popover absolute bottom-full left-0 z-20 mb-2 max-h-72 w-[min(28rem,_calc(100%-1rem))] overflow-y-auto rounded-xl border bg-popover shadow-lg">
+    <div ref={popoverRef} className="aui-slash-popover absolute bottom-full left-0 z-20 mb-2 max-h-72 w-[min(28rem,_calc(100%-1rem))] overflow-y-auto rounded-xl border bg-popover shadow-lg">
       <div
         ref={listRef}
         className="aui-slash-popover-list flex flex-col py-1"

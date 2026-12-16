@@ -1236,3 +1236,19 @@
   background-color: transparent;
   backdrop-filter: none;
 }
+
+/* Every Radix dropdown or context menu (submenus too) fits the room the
+ * popper reports on its side of the trigger and scrolls past it. The height is
+ * layered so a menu's own smaller `max-h-*` still wins; the scroll is unlayered
+ * so it wins over a menu's own `overflow-hidden`. */
+@layer components {
+  [data-radix-menu-content] {
+    max-height: var(
+      --radix-dropdown-menu-content-available-height,
+      var(--radix-context-menu-content-available-height, var(--radix-menubar-content-available-height, none))
+    );
+  }
+}
+[data-radix-menu-content] {
+  overflow-y: auto;
+}

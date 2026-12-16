@@ -20,6 +20,7 @@ import {
   type SessionMode,
 } from "@/permissions/sessionModes";
 import { PermissionModeContext } from './thread-contexts';
+import { useMenuRoomAbove } from "./use-menu-room-above";
 
 // Concrete text class for each abstract mode tone on the composer pill.
 const MODE_TONE_CLASS: Record<ModeTone, string> = {
@@ -108,6 +109,7 @@ export const ComposerModePicker: FC = () => {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const headingId = useId();
+  const menuRef = useRef<HTMLDivElement>(null);
 
   // Coerce the raw snapshot string to a typed SessionMode (also guards
   // against an unexpected persisted value — unknown ⇒ default).
@@ -116,6 +118,7 @@ export const ComposerModePicker: FC = () => {
   const isActive = ctx?.isActive ?? false;
   const bypassDisabled = ctx?.bypassDisabled === true;
   const known = ctx?.known !== false;
+  useMenuRoomAbove(menuRef, open && known);
   // Foreground is not enough: the shell keeps the session area MOUNTED but
   // hidden while Settings is open, and the foreground thread's picker stayed
   // bound under it — Ctrl+Shift+M on the settings page cycled the hidden
@@ -190,8 +193,9 @@ export const ComposerModePicker: FC = () => {
       {open && known && (
         <div
           role="menu"
+          ref={menuRef}
           aria-labelledby={headingId}
-          className="aui-composer-mode-menu absolute bottom-full left-0 z-50 mb-1 w-80 overflow-hidden rounded-xl border bg-background p-1 shadow-md"
+          className="aui-composer-mode-menu absolute bottom-full left-0 z-50 mb-1 w-80 overflow-x-hidden rounded-xl border bg-background p-1 shadow-md"
         >
           <div
             id={headingId}

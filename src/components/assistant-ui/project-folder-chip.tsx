@@ -32,6 +32,7 @@ import { useSavedEnvironments, useSessionEnvironmentSummary } from "./use-enviro
 import { InstructionsDialog } from "./session-instructions-dialog";
 import { MemoryDialog } from "./session-memory-dialog";
 import { notifyEnvironmentSaved } from "./environment-saved-signal";
+import { useMenuRoomAbove } from "./use-menu-room-above";
 
 const ITEM_CLASS = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight";
 const SEPARATOR = <div className="mx-1 my-1 h-px bg-border" aria-hidden="true" />;
@@ -54,6 +55,8 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
   const t = useT();
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useMenuRoomAbove(menuRef, open);
 
   // Dismiss on outside-click / Escape (same pattern as the folder chip).
   useEffect(() => {
@@ -102,8 +105,9 @@ const ProjectBranchChip: FC<{ branch: string }> = ({ branch }) => {
       </button>
       {open && (
         <div
+          ref={menuRef}
           role="menu"
-          className="aui-project-branch-menu absolute bottom-full left-0 z-50 mb-1 min-w-44 overflow-hidden rounded-xl border bg-background p-1 shadow-md"
+          className="aui-project-branch-menu absolute bottom-full left-0 z-50 mb-1 min-w-44 overflow-x-hidden rounded-xl border bg-background p-1 shadow-md"
         >
           <button
             type="button"
@@ -143,6 +147,8 @@ export const CurrentProjectFolderChip: FC = () => {
   // against transient snapshot flips (see `resolveChipFolder`).
   const rememberedRootRef = useRef<string | undefined>(undefined);
   const [open, setOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useMenuRoomAbove(menuRef, open);
   // The runtime's index, mirrored on the page: subscribing means a state that
   // lands after the menu opened still reaches it.
   const recent = useWorkspaceState(workspace => workspace.recentFolders);
@@ -319,7 +325,7 @@ export const CurrentProjectFolderChip: FC = () => {
         <ChevronDownIcon className="size-3 shrink-0" aria-hidden="true" />
       </button>
       {open && (
-        <div className="aui-project-folder-menu absolute bottom-full left-0 z-50 mb-1 min-w-56 overflow-hidden rounded-xl border bg-background p-1 shadow-md">
+        <div ref={menuRef} className="aui-project-folder-menu absolute bottom-full left-0 z-50 mb-1 min-w-56 overflow-x-hidden rounded-xl border bg-background p-1 shadow-md">
           {!controls.locked && (otherRecent.length > 0 || environments.length > 0) && (
             <>
               <div className="flex items-center gap-2 px-2.5 py-1.5">
