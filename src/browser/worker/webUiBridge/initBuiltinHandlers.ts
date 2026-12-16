@@ -336,6 +336,7 @@ export function initBuiltinWebUiBridgeHandlers(): void {
         await manager.writeSessionEnvironment(sessionId, next)
       },
       sessionHasMessages: sessionId => getActiveSessionManager()?.sessionHasMessages(sessionId),
+      sessionTemplateType: sessionId => getActiveSessionManager()?.sessionTemplateType(sessionId),
       autoMemoryEnabled: async () => {
         try {
           const { settings } = await readUserLayer(settingsRoot, ctx.fs)

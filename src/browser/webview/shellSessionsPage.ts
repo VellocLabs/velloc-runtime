@@ -1,4 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react'
+import { markLastChoiceLaunch } from './lastChoiceLaunch'
 
 // The Sessions page's handlers (F-17), built outside the shell's render so no
 // handler keeps a render scope alive.
@@ -59,13 +60,13 @@ export function createShellHandleCloseBulkDelete(
   }
 }
 
-/** Starts a session and closes the page, also when the start reuses the active empty session. */
+/** Starts a session from the type's last choice (F-9) and closes the page, also when the start reuses an empty session. */
 export function createShellHandleNewSessionFromList(
   setSessionsPageOpen: Dispatch<SetStateAction<boolean>>,
-  openNewSession: () => void,
+  openNewSession: () => string,
 ) {
   return () => {
     setSessionsPageOpen(false)
-    openNewSession()
+    markLastChoiceLaunch(openNewSession())
   }
 }

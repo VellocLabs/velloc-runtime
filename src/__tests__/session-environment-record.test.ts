@@ -47,6 +47,8 @@ describe("a live session's environment copy", () => {
     const manager = {
       sessions,
       permissionRelay: { outermost: (id: string) => (id === 'mate' ? 's1' : id) },
+      environmentAtOpen: { settled: async () => {} },
+      writeEnvironmentNow: Reflect.get(SharedWorkerSessionManager.prototype, 'writeEnvironmentNow'),
       getSessionProjectRoot: (id: string) => (id === 's1' ? ROOT : '/elsewhere'),
       metaRecords: records,
     } as unknown as SharedWorkerSessionManager
@@ -65,6 +67,8 @@ describe("a live session's environment copy", () => {
     const manager = {
       sessions,
       permissionRelay: { outermost: (id: string) => id },
+      environmentAtOpen: { settled: async () => {} },
+      writeEnvironmentNow: Reflect.get(SharedWorkerSessionManager.prototype, 'writeEnvironmentNow'),
       getSessionProjectRoot: () => ROOT,
       metaRecords: records,
     } as unknown as SharedWorkerSessionManager

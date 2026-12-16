@@ -647,6 +647,7 @@ export const ko: Messages = {
   'projectFolder.addFolder': '폴더 추가…',
   'projectFolder.search': '폴더 검색',
   'projectFolder.searchWithEnvironments': '폴더 및 환경 검색',
+  'projectFolder.ownWorkspace': '기본 워크스페이스',
   'projectFolder.addFolderFailed': '폴더를 추가하지 못했습니다.',
   'projectFolder.environments': "환경",
   'projectFolder.newEnvironment': "새 환경…",

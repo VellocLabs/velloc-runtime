@@ -655,6 +655,7 @@ export const de: Messages = {
   'projectFolder.addFolder': 'Ordner hinzufügen…',
   'projectFolder.search': 'Ordner suchen',
   'projectFolder.searchWithEnvironments': 'Ordner und Umgebungen suchen',
+  'projectFolder.ownWorkspace': 'Standard-Arbeitsbereich',
   'projectFolder.addFolderFailed': 'Der Ordner konnte nicht hinzugefügt werden.',
   'projectFolder.environments': "Umgebungen",
   'projectFolder.newEnvironment': "Neue Umgebung…",

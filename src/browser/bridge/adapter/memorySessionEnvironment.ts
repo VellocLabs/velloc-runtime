@@ -18,12 +18,14 @@ import {
   isProjectEnvName,
   listEnvironments,
   readEnvironment,
+  rememberPickedForType,
   saveEnvironment,
   touchEnvironment,
   type StoredEnvironment,
 } from '../../../settings/projectEnvironment'
 import { hasFolder } from '../../../settings/folderChanges'
 import { copyOfEnvironment, type SessionEnvironment } from '../../../sessions/sessionEnvironment'
+import { takesLastChoice } from '../../../utils/conversationStoragePaths'
 import { basenameRuntimePath } from '../../../utils/runtimePaths'
 import { handleSessionMemory, SessionFilesPayloadError, type SessionFilesContext } from './memorySessionFiles'
 
@@ -36,6 +38,8 @@ export type SessionEnvironmentContext = SessionFilesContext & {
   writeSessionEnvironment?: (sessionId: string, next: SessionEnvironment | null) => Promise<void>
   /** Whether the session holds messages; undefined when it is not open. */
   sessionHasMessages?: (sessionId: string) => boolean | undefined
+  /** The type the session was opened as; undefined when it is not open. */
+  sessionTemplateType?: (sessionId: string) => string | undefined
 }
 
 type Fields = { name: string; env: Record<string, string>; folders: string[] }
@@ -274,6 +278,7 @@ export async function handleBindSessionEnvironment(
   }
   if (payload.environmentId === null) {
     await ctx.writeSessionEnvironment(sessionId, null)
+    await rememberPick(ctx, sessionId, null)
     return { ok: true }
   }
   const id = idOf(payload.environmentId, action)
@@ -286,5 +291,14 @@ export async function handleBindSessionEnvironment(
   await ctx.writeSessionEnvironment(sessionId, copyOfEnvironment(saved))
   // The order of the list is a convenience: the session is bound whether or not it is recorded.
   await touchEnvironment(ctx.fs, homeOf(ctx, action), id).catch(() => {})
+  await rememberPick(ctx, sessionId, id)
   return { ok: true }
+}
+
+/** Records the pick as the start of the next launch of the session's type; the
+ *  session is bound whether or not it is recorded (F-9). */
+async function rememberPick(ctx: SessionEnvironmentContext, sessionId: string, id: string | null): Promise<void> {
+  const templateType = ctx.sessionTemplateType?.(sessionId)
+  if (!ctx.homeDir || !takesLastChoice(templateType)) return
+  await rememberPickedForType(ctx.fs, ctx.homeDir, templateType, id).catch(() => {})
 }

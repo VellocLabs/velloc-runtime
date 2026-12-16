@@ -87,9 +87,10 @@ export class SessionInitOrchestrator {
 
   constructor(private readonly host: SessionInitOrchestratorHost) {}
 
-  handle(port: MessagePort, message: WorkerInitMessage): void {
+  /** Builds the session; the result settles once this init has run, whether it built or not. Never rejects. */
+  handle(port: MessagePort, message: WorkerInitMessage): Promise<void> {
     const { sessionId } = message
-    void this.runSerialized(sessionId, () =>
+    return this.runSerialized(sessionId, () =>
       this.runInit(port, sessionId, message),
     ).catch(error => {
       const messageText =
@@ -174,6 +175,7 @@ export class SessionInitOrchestrator {
         // would suppress its metadata writes — a routine / sub-agent /
         // teammate that records no message would then leave no session at all.
         restoredSessionId: undefined,
+        startFromLastChoice: undefined,
         // Background spawns must not steal the interactive call-model trace:
         // stated off, since an unstated gate is the published one.
         logCallModel: false,

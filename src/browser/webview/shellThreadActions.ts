@@ -18,6 +18,8 @@ import {
 } from './nexusBridgeActions'
 import { addRecentFolder } from './recentFoldersStorage'
 import { writeLastFolderForType } from './lastFolderByTypeStorage'
+import { markLastChoiceLaunch } from './lastChoiceLaunch'
+import { getModContributions } from './mods/modContributionsView'
 import { isForcedFolderTemplateType } from '../../utils/conversationStoragePaths'
 import { addProject, readAddedProjects } from './projectsStorage'
 import { isSandboxProjectRoot } from './projectTree'
@@ -31,7 +33,6 @@ import { markCliSessionFresh } from './terminal/freshCliSessions'
 import { cliOfTemplateType } from '../../prompting/templateCatalog'
 import type { ForkRetarget } from '../worker/sharedWorkerProtocol'
 import type { ContinueInCodeFolder } from './sessionMessageCallbacks'
-import { getModContributions } from './mods/modContributionsView'
 import type { PaneSessionUi } from './shellPaneActions'
 
 function getTranscriptUpdatedAt(state: BrowserRuntimeClientState): number {
@@ -185,7 +186,8 @@ export function createShellHandleSelectProjectFolder(
     if (!trimmed) return Promise.resolve(false)
     return rebindProjectFolder(sessionId, trimmed).then(bound => {
       if (!bound) return false
-      addRecentFolder(trimmed)
+      // The type's own workspace is offered on its own row, not as a recent folder.
+      if (!isSandboxProjectRoot(trimmed)) addRecentFolder(trimmed)
       // Remember this folder as the default for a NEW session of the SAME
       // forced-folder type (`code`/`safe_code`, or a plugin type that
       // requires a folder) — the only types that inherit their last-bound
@@ -193,7 +195,8 @@ export function createShellHandleSelectProjectFolder(
       // composer), each in its OWN bucket. Never for other types: an
       // agent/chat bind must not leak into the bucket new sessions read, and
       // defaulting an unknown type to `'agent'` here is exactly how the
-      // `'agent'` bucket got polluted and opened agent sessions blank.
+      // `'agent'` bucket got polluted and opened agent sessions blank. The
+      // runtime records every type's rebind itself, from the type it built (F-9).
       const boundType = getSessionTemplateType(sessionId)
       if (isForcedFolderTemplateType(boundType, getModContributions().templates)) {
         writeLastFolderForType(boundType, trimmed)
@@ -292,6 +295,7 @@ export function createShellHandleLaunchInProject(
     const sessionId = openNewSession(templateType, trimmed)
     // A CLI session launched here starts its CLI on first sight (F-34).
     if (cliOfTemplateType(templateType)) markCliSessionFresh(sessionId)
+    else markLastChoiceLaunch(sessionId)
     addRecentFolder(trimmed)
     // The type-keyed MRU has no entry for a session launched without a type.
     if (templateType) writeLastFolderForType(templateType, trimmed)
@@ -313,7 +317,7 @@ export function createShellHandleLaunchThread(
     if (cliOfTemplateType(templateType)) setCliLaunchType(templateType ?? null)
     else if (startInNewProject && isFolderTemplate(templateType) && canStartInNewProject()) {
       void startInNewProject(templateType)
-    } else openNewSession(templateType)
+    } else markLastChoiceLaunch(openNewSession(templateType))
   }
 }
 /**

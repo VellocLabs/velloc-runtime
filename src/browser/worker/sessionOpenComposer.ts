@@ -2,10 +2,12 @@
  * Security: build a worker init payload from a client's `session.open` (pure). Layers, lowest first:
  * the published host environment; `open.init` (`full` only); per-session answers; the folder (named —
  * any at `full`, below it a known project in the runtime's spelling — else the persisted binding, else
- * the last folder of a forced-folder type). Per-session keys never leak from a lower layer.
+ * the last folder of a forced-folder type, or of any type but chat for a launch by the user). Per-session
+ * keys never leak from a lower layer.
  */
 import {
   isForcedFolderTemplateType,
+  takesLastChoice,
   type PluginTemplateFolderDecl,
 } from '../../utils/conversationStoragePaths'
 import {
@@ -14,7 +16,7 @@ import {
   type SessionOpenPayload,
 } from '../runtimeHub/sessionSurface'
 import { withoutTraceGates } from './liveTraceGates'
-import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
+import { DEFAULT_TEMPLATE_TYPE, type AgentRuntimeWorkerInitPayload } from './workerProtocol'
 
 export { hostEnvironmentOf }
 
@@ -34,6 +36,8 @@ export type ComposedSessionInit =
       payload: AgentRuntimeWorkerInitPayload
       /** Set when the folder must come from the user's last folder of this type. */
       needsLastFolderFor: string | null
+      /** Set for a launch by the user: the type whose last picked environment a new session takes (F-9). */
+      lastChoiceFor: string | null
     }
   | { payload: null; reason: string }
 
@@ -54,7 +58,12 @@ export function composeSessionInit(input: ComposeSessionInitInput): ComposedSess
 
   const templateType =
     open.templateType ?? init.templateType ?? input.persisted?.templateType ?? (merged.templateType as string | undefined)
-  const explicitRoot = open.projectRoot ?? init.projectRoot ?? input.persisted?.projectRoot
+  // A launch by the user starts any type but chat where the last one of its
+  // type was set to start, its own workspace included (F-9); an empty session
+  // a launch reuses moves there too, from the folder it has.
+  const builtType = templateType ?? DEFAULT_TEMPLATE_TYPE
+  const lastChoiceFor = open.lastChoice && takesLastChoice(builtType) ? builtType : null
+  const explicitRoot = open.projectRoot ?? init.projectRoot ?? (lastChoiceFor ? undefined : input.persisted?.projectRoot)
   const payload: AgentRuntimeWorkerInitPayload = {
     ...(merged as AgentRuntimeWorkerInitPayload),
     sessionId: open.sessionId,
@@ -71,11 +80,13 @@ export function composeSessionInit(input: ComposeSessionInitInput): ComposedSess
     ...(open.reinit || init.forceReinit ? { forceReinit: true } : {}),
     ...(init.traceId ? { traceId: init.traceId } : {}),
   }
-  // Only a forced-folder type (`code` / `safe_code`, or a plugin type that
-  // requires a folder) inherits a folder; every other type opens in its
-  // per-type shared workspace. Applying it to other types is the "agent
-  // session opened blank" bug.
+  // With no folder named, a forced-folder type (`code` / `safe_code`, or a
+  // plugin type that requires a folder) inherits its last folder on any open;
+  // another type only on a launch by the user, and otherwise opens in its
+  // per-type shared workspace.
   const needsLastFolderFor =
-    !explicitRoot && isForcedFolderTemplateType(templateType, input.pluginTemplates) ? templateType : null
-  return { payload, needsLastFolderFor }
+    !explicitRoot && (lastChoiceFor || isForcedFolderTemplateType(templateType, input.pluginTemplates))
+      ? builtType
+      : null
+  return { payload, needsLastFolderFor, lastChoiceFor }
 }

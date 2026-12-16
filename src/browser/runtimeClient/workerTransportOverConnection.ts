@@ -59,6 +59,7 @@ export function sessionOpenFor(
       : {}),
     ...(init.restoredSessionId ? { restored: true } : {}),
     ...(init.forceReinit ? { reinit: true } : {}),
+    ...(init.startFromLastChoice ? { lastChoice: true } : {}),
   }
   if (conn.welcome?.scope.mode === 'full') return { ...common, init }
   return init.projectRoot ? { ...common, projectRoot: init.projectRoot } : common

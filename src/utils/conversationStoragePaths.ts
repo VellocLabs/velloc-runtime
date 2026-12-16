@@ -381,6 +381,11 @@ const SAFE_TEMPLATE_TYPE_SEGMENT = /^[a-z0-9][a-z0-9-]*$/
 /** The folder-name prefix of an app's folder under the shared workspace (F-40). */
 export const APP_FOLDER_PREFIX = 'app-'
 
+/** Whether a launch of `templateType` starts from the last choice of its type (F-9): every named type but chat. */
+export function takesLastChoice(templateType: string | undefined): templateType is string {
+  return !!templateType && templateType !== 'chat'
+}
+
 /**
  * True when `templateType` gets a per-type `~/.velloc/shared-workspace/<type>/`
  * default: any safe-named type except {@link FORCED_FOLDER_TEMPLATE_TYPES}. A

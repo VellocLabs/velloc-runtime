@@ -8,6 +8,7 @@ import { writeSidebarCollapsed } from './sidebarCollapsedPref'
 import { clampSidebarWidth } from './layout/computeLayout'
 import type { SessionTabEntry } from '../bridge/protocol/session'
 import { bootSessionTemplateType, isRestoredSessionPointer } from './bootSessionPointer'
+import { takeLastChoiceLaunch } from './lastChoiceLaunch'
 import { noteUiStateItem } from './uiState/uiStateItems'
 
 /** Two tab lists the strip would draw identically. */
@@ -176,9 +177,9 @@ export function createShellCreateSessionInitPayload(
       bootSessionTemplateType(bootSession, sessionId, payload.templateType)
     // The folder this page KNOWS for the session (one it persisted, or one it
     // was just created bound to). With none, the runtime decides at
-    // `session.open`: a forced-folder type (`code`/`safe_code`) inherits the
-    // user's last folder of that type, every other type opens in its per-type
-    // shared workspace (`worker/sessionOpenComposer.ts`).
+    // `session.open`: a forced-folder type (`code`/`safe_code`), and for a
+    // launch by the user any type but chat, inherits the user's last folder of
+    // that type; otherwise it opens in its per-type shared workspace (F-9).
     const autoProjectRoot = getSessionProjectRoot(sessionId)
     return {
       ...payload,
@@ -212,6 +213,7 @@ export function createShellCreateSessionInitPayload(
       ...(isRestoredSessionPointer(bootSession, sessionId)
         ? { restoredSessionId: true }
         : {}),
+      ...(takeLastChoiceLaunch(sessionId) ? { startFromLastChoice: true } : {}),
     }
   }
 }

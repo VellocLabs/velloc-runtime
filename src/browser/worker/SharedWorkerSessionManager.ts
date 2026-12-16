@@ -70,6 +70,7 @@ import {
   setChapterBook,
 } from '../../sessions/chapterBook'
 import { setSessionEnvironmentReader, type SessionEnvironment } from '../../sessions/sessionEnvironment'
+import { EnvironmentAtOpen } from './environmentAtOpen'
 import type { ChapterMark } from '../../sessions/chapterMarks'
 import { matchKnownProjectRoot } from '../runtimeHub/knownProjects'
 import type { CliConversationRecord, CliConversationStore } from '../../terminal/TerminalService'
@@ -91,6 +92,7 @@ import type {
   AgentWorkerOutboundMessage,
   AgentRuntimeWorkerSnapshot,
 } from './workerProtocol'
+import { DEFAULT_TEMPLATE_TYPE } from './workerProtocol'
 import type {
   SharedWorkerInboundMessage,
   SessionWorkerInboundMessage,
@@ -870,6 +872,24 @@ export class SharedWorkerSessionManager {
     interruptCascade: (...args) => this.interruptCascade(...args),
     stopAsked: sessionId =>
       noteModSessionStop(sessionId, { isTurnRunning: this.sessions.get(sessionId)?.worker.isBusy() === true }),
+    startEnvironmentAtOpen: (sessionId, templateType, replace, built) =>
+      this.environmentAtOpen.start(sessionId, templateType, replace, built),
+    folderExists: async path => {
+      const fs = this.bootServices.getManagerFs()
+      return fs ? (await fs.stat(path)).isDirectory() : true
+    },
+  })
+
+  /** The environment a launch copies into a new session (F-9). */
+  private readonly environmentAtOpen = new EnvironmentAtOpen({
+    fs: () => this.bootServices.getManagerFs(),
+    homeDir: () => this.homeDir ?? undefined,
+    waitForInit: async sessionId => {
+      await this.sessions.get(sessionId)?.worker.waitForInit?.()
+    },
+    projectRoot: sessionId => this.getSessionProjectRoot(sessionId),
+    hasMessages: sessionId => this.sessionHasMessages(sessionId),
+    write: (sessionId, copy) => this.writeEnvironmentNow(sessionId, copy),
   })
 
   /** Session-list mutations and the shared session disposal (`SessionListMutations`). */
@@ -1899,16 +1919,29 @@ export class SharedWorkerSessionManager {
   /** The environment a session runs with (F-9): its own copy, or its owner's for a sub-agent or teammate. */
   async readSessionEnvironment(sessionId: string): Promise<SessionEnvironment | undefined> {
     const owner = this.permissionRelay.outermost(sessionId)
-    return owner ? this.metaRecords.readEnvironment(owner, this.getSessionProjectRoot(owner)) : undefined
+    if (!owner) return undefined
+    await this.environmentAtOpen.settled(owner)
+    return this.metaRecords.readEnvironment(owner, this.getSessionProjectRoot(owner))
   }
 
   /** Replaces the environment copy `readSessionEnvironment` reads, once a session still starting has its
    *  store; null leaves the session with its project folder alone (F-9). */
   async writeSessionEnvironment(sessionId: string, next: SessionEnvironment | null): Promise<void> {
     const owner = this.permissionRelay.outermost(sessionId)
+    if (owner) await this.environmentAtOpen.settled(owner)
+    await this.writeEnvironmentNow(owner, next)
+  }
+
+  /** The type a live session was built as (one opened with none is built as the default); undefined for one that is not open. */
+  sessionTemplateType(sessionId: string): string | undefined {
+    const entry = this.sessions.get(sessionId)
+    return entry ? (entry.templateType ?? DEFAULT_TEMPLATE_TYPE) : undefined
+  }
+
+  private async writeEnvironmentNow(owner: string | undefined, next: SessionEnvironment | null): Promise<void> {
     if (owner) await this.sessions.get(owner)?.worker.waitForInit?.()
     const projectRoot = owner && this.getSessionProjectRoot(owner)
-    if (!projectRoot) throw new Error(`session ${sessionId} has no project folder`)
+    if (!projectRoot) throw new Error(`session ${owner} has no project folder`)
     await this.metaRecords.writeEnvironment(owner, projectRoot, next && { ...next, cwd: projectRoot })
   }
 

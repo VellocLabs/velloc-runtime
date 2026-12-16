@@ -454,6 +454,8 @@ export type MultiSessionClientsResult = {
     sessionId: string,
     projectRoot: string,
   ) => Promise<boolean>
+  /** Re-inits an empty session from its type's last choice (F-9); false when it has no client. */
+  reapplyLastChoice: (sessionId: string) => boolean
   interrupt: () => Promise<void>
   /**
    * The composer and approval actions bound to a NAMED mounted session, for a
@@ -1115,6 +1117,15 @@ export function useMultiSessionClients(
     [],
   )
 
+  const reapplyLastChoice = useCallback((sessionId: string): boolean => {
+    const client = clientsRef.current.get(sessionId)
+    if (!client) return false
+    // A session with messages keeps its folder and environment.
+    if ((client.getState().snapshot?.messageCount ?? 0) > 0) return true
+    void client.reinitFromLastChoice().catch(() => {})
+    return true
+  }, [])
+
 
   const activeState =
     sessionStates.get(options.activeSessionId) ?? BLANK_CLIENT_STATE
@@ -1159,6 +1170,7 @@ export function useMultiSessionClients(
     applyRuntimeSettings,
     restartRuntime,
     rebindProjectFolder,
+    reapplyLastChoice,
     interrupt,
     sessionActionsFor,
     updateSessionMetadata,

@@ -125,6 +125,8 @@ export type ProjectFolderControls = {
   locked: boolean;
   /** Current git branch of the folder, shown as a second chip. */
   branch?: string;
+  /** The folder this session type works in by default; offered while the session is elsewhere (F-9). */
+  ownWorkspaceRoot?: string;
   /** Re-bind to an already-known folder; resolves once the session runs in it, false when it was refused. */
   onSelectFolder: (path: string) => Promise<boolean> | void;
   /** Open the native picker to choose a new folder; absent → "Open folder…" is hidden. */

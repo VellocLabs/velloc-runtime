@@ -17,6 +17,8 @@ const NONE: SessionEnvironmentSummary = { name: null, environmentId: null };
 export function useSessionEnvironmentSummary(
   sessionId: string | null,
   projectRoot: string | undefined,
+  /** A change of this value reads the summary again. */
+  readAgain?: unknown,
 ): SessionEnvironmentSummary {
   const bridge = useSettingsBridge();
   const mayRead = mayIssue(useCapabilities(), "memory", "sessionEnvironmentName");
@@ -39,7 +41,7 @@ export function useSessionEnvironmentSummary(
     return () => {
       live = false;
     };
-  }, [mayRead, bridge, sessionId, projectRoot, generation]);
+  }, [mayRead, bridge, sessionId, projectRoot, generation, readAgain]);
 
   React.useEffect(() => {
     if (!sessionId) return;

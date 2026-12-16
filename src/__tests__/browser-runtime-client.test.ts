@@ -2563,3 +2563,32 @@ describe('BrowserRuntimeClient never executes host calls for the runtime', () =>
     expect(posted.some(m => m.type === 'worker.bridgeResponse')).toBe(false)
   })
 })
+
+describe('BrowserRuntimeClient and the last choice of a type (F-9)', () => {
+  it('sends the launch flag on the first open only, and re-inits a reused session from the last choice', async () => {
+    const fake = createFakeWorkerTransport()
+    const inits: Array<Record<string, unknown>> = []
+    const post = fake.transport.postMessage.bind(fake.transport)
+    fake.transport.postMessage = async message => {
+      if (message.type === 'worker.init') inits.push({ ...message.payload })
+      return post(message)
+    }
+    const client = new BrowserRuntimeClient({
+      createWorkerTransport: () => fake.transport,
+      hostBridgeTransport: {
+        async request(request) {
+          return { id: request.id, route: request.route, ok: true, result: {} as never }
+        },
+      },
+      initPayload: { cwd: '/workspace', sessionId: 's1', startFromLastChoice: true, projectRoot: '/work/a' },
+    })
+    await client.start()
+    await client.reinitWithProjectRoot('/work/b')
+    await client.reinitFromLastChoice()
+    expect(inits.map(init => [init.startFromLastChoice, init.forceReinit, init.projectRoot])).toEqual([
+      [true, undefined, '/work/a'],
+      [undefined, true, '/work/b'],
+      [true, true, undefined],
+    ])
+  })
+})

@@ -153,7 +153,8 @@ export const CurrentProjectFolderChip: FC = () => {
   const bridge = useSettingsBridge();
   const sessionId = rail?.sessionId ?? null;
   const railPickFolder = capabilities.can("ui", "pickProjectFolder") ? rail?.pickFolder : undefined;
-  const current = useSessionEnvironmentSummary(controls?.canPick ? sessionId : null, controls?.projectRoot);
+  // Read again each time the menu opens, so the check is on what the session uses now.
+  const current = useSessionEnvironmentSummary(controls?.canPick ? sessionId : null, controls?.projectRoot, open);
   const canUseEnvironments =
     !!controls && !controls.locked && !!bridge && !!sessionId && capabilities.can("memory", "environments");
   const environments = useSavedEnvironments(open && canUseEnvironments);
@@ -223,14 +224,20 @@ export const CurrentProjectFolderChip: FC = () => {
   // folder is always visible even when it is the per-type default
   // (`shared-workspace/<type>`), which never enters the bound-folders MRU. This
   // also de-dupes the current folder out of the "Recent" section.
-  const otherRecent = displayProjectRoot
-    ? recent.filter((f) => !isSameFolderPath(f.path, displayProjectRoot))
-    : recent;
+  const ownWorkspaceRoot = controls.ownWorkspaceRoot;
+  const otherRecent = recent.filter(
+    (f) => !isSameFolderPath(f.path, displayProjectRoot) && !isSameFolderPath(f.path, ownWorkspaceRoot),
+  );
   const needle = query.trim().toLowerCase();
   const matches = (name: string, path: string) =>
     !needle || name.toLowerCase().includes(needle) || path.toLowerCase().includes(needle);
   const showCurrent = !!displayProjectRoot && matches(folderName, displayProjectRoot);
   const shownRecent = otherRecent.filter((f) => matches(f.name, f.path));
+  // The type's own workspace, while the session is elsewhere (F-9).
+  const ownWorkspaceLabel = t("projectFolder.ownWorkspace");
+  const showOwnWorkspace =
+    !!ownWorkspaceRoot && !isSameFolderPath(ownWorkspaceRoot, displayProjectRoot) &&
+    matches(ownWorkspaceLabel, ownWorkspaceRoot);
   // The environment actions need the session and the settings bridge; the
   // Edit environment dialog is `full`, like the rail card's.
   const canEditEnvironment =
@@ -259,8 +266,8 @@ export const CurrentProjectFolderChip: FC = () => {
           return;
         }
       }
+      // A plain folder is bound too: it is the choice the next launch of this type starts from.
       if (!bridge || !sessionId || !canUseEnvironments) return;
-      if (environmentId === null && current.environmentId === null) return;
       await memoryBindSessionEnvironment(bridge, { sessionId, environmentId });
       notifyEnvironmentSaved(sessionId);
     })().catch(() => setFailure("environment"));
@@ -377,7 +384,7 @@ export const CurrentProjectFolderChip: FC = () => {
                     <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
                     <span>{t("projectFolder.copyPath")}</span>
                   </button>
-                  {(showCurrent || shownRecent.length > 0 || canPickFolder) && SEPARATOR}
+                  {(showCurrent || showOwnWorkspace || shownRecent.length > 0 || canPickFolder) && SEPARATOR}
                 </>
               )}
               {canUseEnvironments && (
@@ -404,6 +411,18 @@ export const CurrentProjectFolderChip: FC = () => {
                   {current.environmentId === null && <CheckIcon className="size-3.5 shrink-0" />}
                 </button>
               )}
+              {showOwnWorkspace && ownWorkspaceRoot && (
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={false}
+                  title={ownWorkspaceRoot}
+                  onClick={() => switchTo(ownWorkspaceRoot, null)}
+                  className="aui-project-folder-own-workspace flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
+                >
+                  <span className="truncate">{ownWorkspaceLabel}</span>
+                </button>
+              )}
               {shownRecent.length > 0 && (
                 <>
                   <div className="px-2.5 py-1 text-muted-foreground text-xs select-none">
@@ -426,7 +445,7 @@ export const CurrentProjectFolderChip: FC = () => {
               )}
               {canPickFolder && (
                 <>
-                  {(showCurrent || shownRecent.length > 0) && SEPARATOR}
+                  {(showCurrent || showOwnWorkspace || shownRecent.length > 0) && SEPARATOR}
                   <button
                     type="button"
                     role="menuitem"

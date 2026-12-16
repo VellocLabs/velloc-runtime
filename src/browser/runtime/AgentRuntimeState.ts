@@ -142,6 +142,8 @@ export type BrowserRuntimeCoreState = {
    * `code` sessions. See `createBrowserRuntime` / `projectRootIsSandbox`.
    */
   usedSandboxProjectRoot: boolean
+  /** The folder a session of this type works in by default; absent for a type that must have a folder. */
+  ownWorkspaceRoot?: string
   /** The user's auto-compact switch and windows; see
    *  context/compaction/windowSettings.ts. */
   autoCompactWindows: AutoCompactWindowSettings

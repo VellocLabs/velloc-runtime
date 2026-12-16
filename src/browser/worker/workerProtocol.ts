@@ -55,6 +55,12 @@ export type AgentRuntimeWorkerInitPayload = {
    * headless-spawn template.
    */
   restoredSessionId?: boolean
+  /**
+   * Opened from the launcher or a project's menu: the runtime starts the session
+   * where the last one of its type was set to start (F-9). Never persisted into
+   * the headless-spawn template.
+   */
+  startFromLastChoice?: boolean
   sessionStoragePath?: string
   /**
    * Path to the single session-meta SQLite DB (`~/.velloc/projects/sessions.sqlite`)
@@ -347,6 +353,9 @@ export type AgentRuntimeWorkerSnapshot = {
    * that can't pick a folder (they keep the sandbox, untrapped).
    */
   needsProjectFolder?: boolean
+  /** The folder a session of this type works in by default (F-9); absent for a
+   *  type that must have a folder, and until the runtime is built. */
+  ownWorkspaceRoot?: string
   currentProviderId?: string
   activeModelId?: string
   /**

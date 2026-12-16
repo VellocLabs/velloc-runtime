@@ -26,7 +26,11 @@ afterEach(() => {
   resetWorkspaceStoreForTests()
 })
 
-function rig(options: { bound?: boolean; opens?: boolean; scope?: 'full' | 'control' } = {}) {
+const OWN = 'C:\\Users\\u\\.velloc\\shared-workspace\\agent'
+
+function rig(
+  options: { bound?: boolean; opens?: boolean; scope?: 'full' | 'control'; root?: string; ownWorkspaceRoot?: string } = {},
+) {
   const calls: Array<[string, unknown]> = []
   let bound: string | null = options.bound ? 'a1' : null
   const bridge = {
@@ -45,9 +49,10 @@ function rig(options: { bound?: boolean; opens?: boolean; scope?: 'full' | 'cont
     subscribeEvents: () => () => {},
   } as unknown as NexusSettingsBridge
   const controls: ProjectFolderControls = {
-    templateType: 'code',
+    templateType: options.ownWorkspaceRoot ? 'agent' : 'code',
     canPick: true,
-    projectRoot: ALPHA,
+    projectRoot: options.root ?? ALPHA,
+    ...(options.ownWorkspaceRoot ? { ownWorkspaceRoot: options.ownWorkspaceRoot } : {}),
     needsProjectFolder: false,
     locked: false,
     onSelectFolder: async path => {
@@ -71,7 +76,7 @@ function rig(options: { bound?: boolean; opens?: boolean; scope?: 'full' | 'cont
       ),
     ),
   )
-  return { calls, bridge }
+  return { calls, bridge, bindElsewhere: (id: string) => void (bound = id) }
 }
 
 const openMenu = () => fireEvent.click(screen.getByRole('button', { name: /Project folder/ }))
@@ -166,6 +171,45 @@ describe('saved environments in the folder menu', () => {
     await screen.findByTestId('session-environment-folder')
     fireEvent.click(screen.getByTestId('session-environment-save'))
     await waitFor(() => expect(calls.at(-1)).toEqual(['bindSessionEnvironment', { sessionId: 's1', environmentId: 'a1' }]))
+  })
+
+  it('the menu checks what the session uses when it opens, also a copy made after the chip first read', async () => {
+    const { bindElsewhere } = rig()
+    await waitFor(() => expect(screen.getByRole('button', { name: /Project folder/ }).textContent).toBe('alpha'))
+    bindElsewhere('a1')
+    openMenu()
+    await waitFor(() =>
+      expect(screen.getByRole('menuitemradio', { name: 'alpha dev' }).getAttribute('aria-checked')).toBe('true'),
+    )
+    expect(screen.getByRole('menuitemradio', { name: 'alpha' }).getAttribute('aria-checked')).toBe('false')
+    expect(screen.getByRole('button', { name: /Project folder/ }).textContent).toBe('alpha dev')
+  })
+
+  it('a plain folder is bound as no environment, the choice the next launch starts from', async () => {
+    resetWorkspaceStoreForTests(new WorkspaceStore(() => undefined))
+    getWorkspaceStore().addRecentFolder(GAMMA)
+    const { calls } = rig()
+    openMenu()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'gamma' }))
+    await waitFor(() =>
+      expect(calls).toEqual([['select', GAMMA], ['bindSessionEnvironment', { sessionId: 's1', environmentId: null }]]),
+    )
+  })
+
+  it("offers the type's own workspace while the session is elsewhere, never as a recent folder", async () => {
+    resetWorkspaceStoreForTests(new WorkspaceStore(() => undefined))
+    getWorkspaceStore().addRecentFolder(OWN)
+    const { calls } = rig({ ownWorkspaceRoot: OWN })
+    openMenu()
+    expect(screen.queryByRole('menuitemradio', { name: 'agent' })).toBeNull()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Default workspace' }))
+    await waitFor(() =>
+      expect(calls).toEqual([['select', OWN], ['bindSessionEnvironment', { sessionId: 's1', environmentId: null }]]),
+    )
+    cleanup()
+    rig({ ownWorkspaceRoot: OWN, root: OWN })
+    openMenu()
+    expect(screen.queryByRole('menuitemradio', { name: 'Default workspace' })).toBeNull()
   })
 
   it('a scoped page is offered none and asks for none', () => {

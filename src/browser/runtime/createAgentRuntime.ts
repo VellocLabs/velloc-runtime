@@ -63,7 +63,9 @@ import {
   getConversationSessionDirectoryPath,
   getLegacyScratchpadDirectoryPath,
   getTempScratchpadDirectoryPath,
+  getNexusWorkspaceDirForType,
   isForcedFolderTemplateType,
+  isPerTypeSharedTemplateType,
   projectsHome,
   resolveScratchpadTempDir,
   resolveSessionStorageBase,
@@ -378,6 +380,11 @@ export async function createBrowserRuntime(
     isForcedFolderTemplateType(templateType) || pluginRequiresProjectFolder
   const usedSandboxProjectRoot =
     requiresProjectFolder && projectRootIsSandbox(options.projectRoot)
+  // The type's own workspace, offered in the folder menu while the session is elsewhere (F-9).
+  const ownWorkspaceRoot =
+    homeDir && isPerTypeSharedTemplateType(templateType)
+      ? getNexusWorkspaceDirForType(homeDir, templateType)
+      : undefined
 
   // WebFetch resolves its deps from its tool-use context at call() time (this runtime's scoped
   // `network`, and `projectRoot` for artifacts), never from a module-global slot.
@@ -1077,6 +1084,7 @@ export async function createBrowserRuntime(
     },
     requiresProjectFolder,
     usedSandboxProjectRoot,
+    ...(ownWorkspaceRoot ? { ownWorkspaceRoot } : {}),
     ...(appSession ? { appSession } : {}),
     runtimeConfig,
     hostBridge,

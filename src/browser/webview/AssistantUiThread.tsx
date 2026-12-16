@@ -641,6 +641,7 @@ function InteractiveAssistantUiThread({
       canPick: snapshot.canPickProjectFolder === true,
       projectRoot: snapshot.projectRoot,
       branch: snapshot.projectBranch,
+      ...(snapshot.ownWorkspaceRoot ? { ownWorkspaceRoot: snapshot.ownWorkspaceRoot } : {}),
       needsProjectFolder: snapshot.needsProjectFolder === true,
       locked: snapshot.messageCount > 0,
       onSelectFolder: (path: string) =>

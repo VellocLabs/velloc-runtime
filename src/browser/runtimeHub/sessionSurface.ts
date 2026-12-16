@@ -52,6 +52,9 @@ export type SessionOpenPayload = {
   restored?: boolean
   /** Re-run init on the live runtime (the folder re-bind; idle and empty sessions only). */
   reinit?: boolean
+  /** A launch by the user: a new session starts as the last one of its type was set to start (F-9).
+   *  `full` only: the last folder need not be one a narrower scope may bind; below it, ignored. */
+  lastChoice?: boolean
   /** Bind this host folder: any folder at `full`, a known project below it. */
   projectRoot?: string
   /** `full` only: init fields the desktop supplies itself. Per-session keys are ignored here. */
@@ -63,13 +66,38 @@ export const SESSION_OPEN_FULL_FIELDS = ['init'] as const
 /** The host half of an init payload: everything but the per-session keys. */
 export type HostEnvironment = Omit<
   AgentRuntimeWorkerInitPayload,
-  'sessionId' | 'projectRoot' | 'restoredSessionId' | 'forceReinit' | 'traceId'
+  'sessionId' | 'projectRoot' | 'restoredSessionId' | 'forceReinit' | 'traceId' | 'startFromLastChoice'
 >
 
 /** How long `retireForUpdate` waits for the UI-state write before ending the runtime anyway. */
 const RETIRE_FLUSH_WAIT_MS = 2000
 
-const PER_SESSION_INIT_KEYS = ['sessionId', 'projectRoot', 'restoredSessionId', 'forceReinit', 'traceId'] as const
+const PER_SESSION_INIT_KEYS = [
+  'sessionId',
+  'projectRoot',
+  'restoredSessionId',
+  'forceReinit',
+  'traceId',
+  'startFromLastChoice',
+] as const
+
+/**
+ * Security: a `session.open` from a client below `full`. `full`-only fields are refused, a named
+ * folder must be a known project (taken in the runtime's spelling), and the last choice of a type
+ * is dropped: the folder it would bind need not be one this scope may name.
+ */
+export async function sessionOpenBelowFull(
+  open: SessionOpenPayload,
+  knownRoots: () => Promise<readonly string[]>,
+): Promise<SessionOpenPayload> {
+  const named = SESSION_OPEN_FULL_FIELDS.filter(field => open[field] !== undefined)
+  if (named.length > 0) {
+    throw wireError('forbidden_scope', `session.open: '${named.join("', '")}' need scope 'full'`)
+  }
+  const { lastChoice: _dropped, ...narrowed } = open
+  if (narrowed.projectRoot === undefined) return narrowed
+  return { ...narrowed, projectRoot: knownProjectRootOrRefuse(narrowed.projectRoot, await knownRoots(), 'session.open') }
+}
 
 /** The host half of an init payload: the payload minus its per-session keys. */
 export function hostEnvironmentOf(payload: Partial<AgentRuntimeWorkerInitPayload>): HostEnvironment {
@@ -84,6 +112,7 @@ function isSessionOpenPayload(value: unknown): value is SessionOpenPayload {
   if (typeof p.sessionId !== 'string' || p.sessionId === '') return false
   if (p.templateType !== undefined && typeof p.templateType !== 'string') return false
   if (p.projectRoot !== undefined && typeof p.projectRoot !== 'string') return false
+  if (p.lastChoice !== undefined && typeof p.lastChoice !== 'boolean') return false
   if (p.init !== undefined && (!p.init || typeof p.init !== 'object')) return false
   if (p.selection !== undefined) {
     const sel = p.selection as Record<string, unknown> | null
@@ -692,14 +721,8 @@ export function installSessionSurface(
         case 'open': {
           let open = request.payload as SessionOpenPayload
           if (request.conn.scope.mode !== 'full') {
-            const named = SESSION_OPEN_FULL_FIELDS.filter(field => open[field] !== undefined)
-            if (named.length > 0) {
-              throw wireError('forbidden_scope', `session.open: '${named.join("', '")}' need scope 'full'`)
-            }
-            if (open.projectRoot !== undefined) {
-              const known = await host.knownProjectRoots(request.conn.scope.sessions)
-              open = { ...open, projectRoot: knownProjectRootOrRefuse(open.projectRoot, known, 'session.open') }
-            }
+            const scope = request.conn.scope.sessions
+            open = await sessionOpenBelowFull(open, () => host.knownProjectRoots(scope))
           }
           await host.openSession(port, open, request.conn.panelId)
           return undefined

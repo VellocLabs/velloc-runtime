@@ -656,6 +656,7 @@ export const fr: Messages = {
   'projectFolder.addFolder': 'Ajouter un dossier…',
   'projectFolder.search': 'Rechercher des dossiers',
   'projectFolder.searchWithEnvironments': 'Rechercher des dossiers et environnements',
+  'projectFolder.ownWorkspace': 'Espace de travail par défaut',
   'projectFolder.addFolderFailed': 'Impossible d’ajouter le dossier.',
   'projectFolder.environments': "Environnements",
   'projectFolder.newEnvironment': "Nouvel environnement…",

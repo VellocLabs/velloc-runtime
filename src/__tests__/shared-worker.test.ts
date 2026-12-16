@@ -1205,10 +1205,14 @@ describe('SharedWorkerSessionManager', () => {
     const internals = manager as unknown as {
       runtimeHub: { workspace: { current(): Promise<{ lastFolderByType: Record<string, string> }> } }
       runtimeSessionSurface: { port: MessagePort }
-      frameRouter: { openSession(port: MessagePort, open: Record<string, unknown>): Promise<void> }
+      frameRouter: {
+        openSession(port: MessagePort, open: Record<string, unknown>): Promise<void>
+        deps: { folderExists?: (path: string) => Promise<boolean> }
+      }
       hostEnvironment: unknown
     }
     internals.runtimeHub.workspace.current = async () => ({ lastFolderByType: { code: '/last/code', chat: '/never' } })
+    internals.frameRouter.deps.folderExists = async () => true
     const port = internals.runtimeSessionSurface.port
 
     // Before the desktop published anything, there is nothing to build from.

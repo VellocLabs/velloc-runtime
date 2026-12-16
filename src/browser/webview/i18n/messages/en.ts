@@ -683,6 +683,7 @@ export const en = {
   'projectFolder.addFolder': 'Add folder…',
   'projectFolder.search': 'Search folders',
   'projectFolder.searchWithEnvironments': 'Search folders and environments',
+  'projectFolder.ownWorkspace': 'Default workspace',
   'projectFolder.addFolderFailed': 'Could not add the folder.',
   'projectFolder.environments': "Environments",
   'projectFolder.newEnvironment': "New environment…",

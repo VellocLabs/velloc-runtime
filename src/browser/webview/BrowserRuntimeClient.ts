@@ -262,6 +262,8 @@ export class BrowserRuntimeClient {
       type: 'worker.init',
       payload: { ...this.initPayload, traceId: startSpan.traceId },
     })
+    // A launch's last choice is taken once; a later open keeps what the session has (F-9).
+    if (this.initPayload.startFromLastChoice) this.initPayload = withoutLastChoice(this.initPayload)
 
     // Race the init against a shutdown refusal: the manager gate
     // (SessionInitOrchestrator) answers worker.init for a session marked
@@ -898,8 +900,25 @@ export class BrowserRuntimeClient {
   ): Promise<BrowserRuntimeClientState> {
     const sessionId =
       this.state.snapshot?.sessionId ?? this.initPayload.sessionId
-    this.initPayload = { ...this.initPayload, projectRoot, sessionId }
+    this.initPayload = { ...withoutLastChoice(this.initPayload), projectRoot, sessionId }
+    return this.reinitInPlace()
+  }
+
+  /** Re-inits an empty session in place where the last session of its type was set to start (F-9):
+   *  that folder and environment, in place of its own. */
+  async reinitFromLastChoice(): Promise<BrowserRuntimeClientState> {
+    const sessionId =
+      this.state.snapshot?.sessionId ?? this.initPayload.sessionId
+    const { projectRoot: _folder, ...rest } = withoutLastChoice(this.initPayload)
+    this.initPayload = { ...rest, sessionId }
+    return this.reinitInPlace({ startFromLastChoice: true })
+  }
+
+  private async reinitInPlace(
+    once: Partial<AgentRuntimeWorkerInitPayload> = {},
+  ): Promise<BrowserRuntimeClientState> {
     if (!this.transport) {
+      this.initPayload = { ...this.initPayload, ...once }
       return this.start()
     }
     // Reset to the loading state so `waitForReady` actually waits for the NEW
@@ -913,7 +932,7 @@ export class BrowserRuntimeClient {
     this.emitState()
     await this.transport.postMessage({
       type: 'worker.init',
-      payload: { ...this.initPayload, forceReinit: true },
+      payload: { ...this.initPayload, ...once, forceReinit: true },
     })
     await this.waitForReady()
     void this.requestMessages()
@@ -1554,4 +1573,10 @@ function serializeToolResultContent(result: unknown): string {
   }
 
   return JSON.stringify(result)
+}
+
+/** The payload without the one-shot launch flag (F-9). */
+function withoutLastChoice(payload: AgentRuntimeWorkerInitPayload): AgentRuntimeWorkerInitPayload {
+  const { startFromLastChoice: _taken, ...rest } = payload
+  return rest
 }

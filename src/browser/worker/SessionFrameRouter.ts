@@ -4,6 +4,9 @@ import { DEFAULT_PANEL_ID, type SessionOpenPayload } from '../runtimeHub'
 import { wireError } from '../runtimeProtocol'
 import { composeSessionInit } from './sessionOpenComposer'
 import { modContributionsState } from '../../mods/ui/contributionsState'
+import { takesLastChoice } from '../../utils/conversationStoragePaths'
+import { withLastFolderForType } from '../../utils/workspaceState'
+import { DEFAULT_TEMPLATE_TYPE } from './workerProtocol'
 import type { SharedWorkerSessionManager } from './SharedWorkerSessionManager'
 
 type Manager = SharedWorkerSessionManager
@@ -25,6 +28,11 @@ export type SessionFrameRouterDeps = {
   interruptCascade: Manager['interruptCascade']
   /** The person's Stop on a session, told before the frame reaches its worker. */
   stopAsked: (sessionId: string) => void
+  /** Copies the environment last picked for `templateType` into a session once it runs; `replace`
+   *  drops a copy it has when there is none to give (F-9). */
+  startEnvironmentAtOpen?: (sessionId: string, templateType: string, replace: boolean, built: Promise<unknown>) => void
+  /** Whether a host folder is there now; an inherited folder that is not is passed over. */
+  folderExists?: (path: string) => Promise<boolean>
 }
 
 /**
@@ -39,8 +47,9 @@ export class SessionFrameRouter {
   /**
    * `session.open`: build the session's init payload here — from the published
    * host environment, the desktop's own fields when it sent them, the
-   * session's persisted binding and, for a forced-folder type with no folder,
-   * the user's last folder of that type (the runtime's workspace index) — then
+   * session's persisted binding and, with no folder, the user's last folder of
+   * the type (a forced-folder type always, another type on a launch by the user;
+   * the runtime's workspace index) — then
    * run it through the same init path a `worker.init` takes.
    */
   async openSession(
@@ -68,13 +77,25 @@ export class SessionFrameRouter {
     if (composed.needsLastFolderFor) {
       const workspace = await this.deps.runtimeHub.workspace.current().catch(() => null)
       const lastFolder = workspace?.lastFolderByType[composed.needsLastFolderFor]
-      if (lastFolder) payload.projectRoot = lastFolder
+      const there = lastFolder && (await this.deps.folderExists?.(lastFolder).catch(() => false)) !== false
+      if (lastFolder && there) payload.projectRoot = lastFolder
     }
-    this.deps.getInitOrchestrator().handle(port, {
+    const built = Promise.resolve(this.deps.getInitOrchestrator().handle(port, {
       type: 'worker.init',
       sessionId: open.sessionId,
       payload,
-    })
+    }))
+    // A new session, or an empty one a launch reuses (which drops a copy it has).
+    if (composed.lastChoiceFor && !open.restored) {
+      this.deps.startEnvironmentAtOpen?.(open.sessionId, composed.lastChoiceFor, open.reinit === true || !!summary, built)
+    }
+    // A folder an empty session moved to, or a launch was made in, is where the
+    // next launch of the type the runtime built starts (F-9).
+    const named = open.projectRoot ?? open.init?.projectRoot
+    const builtType = payload.templateType ?? DEFAULT_TEMPLATE_TYPE
+    if (named && (open.reinit || composed.lastChoiceFor) && takesLastChoice(builtType)) {
+      void this.deps.runtimeHub.workspace.update(state => withLastFolderForType(state, builtType, named)).catch(() => {})
+    }
   }
 
   handleSessionMessage(

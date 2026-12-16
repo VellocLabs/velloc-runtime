@@ -173,17 +173,17 @@ let writes: Promise<unknown> = Promise.resolve()
 function changeFile<T>(
   fs: RuntimeFs,
   homeDir: string,
-  change: (file: EnvironmentsFile) => { entries: unknown[] | null; result: T },
+  change: (file: EnvironmentsFile) => { entries: unknown[] | null; result: T; picked?: Record<string, string> },
 ): Promise<T> {
   const run = writes.then(async () => {
     const file = await readEnvironmentsFile(fs, homeDir)
-    const { entries, result } = change(file)
+    const { entries, result, picked } = change(file)
     if (entries) {
       // An existing folder is fine; the write below reports a real failure.
       await fs.mkdir(joinPath(homeDir, RUNTIME_DIR_NAME)).catch(() => {})
       await fs.writeFile(
         environmentsFilePath(homeDir),
-        `${JSON.stringify({ ...file.raw, version: 1, environments: entries }, null, 2)}\n`,
+        `${JSON.stringify({ ...file.raw, ...(picked ? { pickedByType: picked } : {}), version: 1, environments: entries }, null, 2)}\n`,
       )
     }
     return result
@@ -257,4 +257,37 @@ export function deleteEnvironment(fs: RuntimeFs, homeDir: string, id: string): P
 export function sessionEnvInput(env: Record<string, string> | undefined): string | undefined {
   if (!env || Object.keys(env).length === 0) return undefined
   return JSON.stringify(env)
+}
+
+/** The file's record of the environment last picked per session type. */
+function pickedByType(file: EnvironmentsFile): Record<string, string> {
+  const raw = file.raw.pickedByType
+  if (!isObject(raw)) return {}
+  return Object.fromEntries(Object.entries(raw).filter((pair): pair is [string, string] => typeof pair[1] === 'string'))
+}
+
+/** The saved environment last picked for sessions of `templateType`, or undefined
+ *  when none was or it was deleted since (F-9). Throws as `listEnvironments` does. */
+export async function readPickedForType(
+  fs: RuntimeFs,
+  homeDir: string,
+  templateType: string,
+): Promise<StoredEnvironment | undefined> {
+  const file = await readEnvironmentsFile(fs, homeDir)
+  const id = pickedByType(file)[templateType]
+  return id === undefined ? undefined : localEntries(file).find(item => item.entry.id === id)?.entry
+}
+
+/** Records the environment picked for sessions of `templateType`; null forgets the record (F-9). */
+export function rememberPickedForType(
+  fs: RuntimeFs,
+  homeDir: string,
+  templateType: string,
+  id: string | null,
+): Promise<void> {
+  return changeFile(fs, homeDir, file => {
+    const { [templateType]: before, ...others } = pickedByType(file)
+    if (before === (id ?? undefined)) return { entries: null, result: undefined }
+    return { entries: file.entries, result: undefined, picked: id === null ? others : { ...others, [templateType]: id } }
+  })
 }

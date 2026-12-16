@@ -1,4 +1,5 @@
 import { type RefObject, type Dispatch, type SetStateAction } from 'react'
+import { noteReusedSession } from './lastChoiceLaunch'
 import type { GlobalDefaultMirror } from './globalDefaultSelection'
 import type { SettingsBridge } from '../runtimeClient/settingsBridgeOverConnection'
 import type { TranslateFn } from './i18n/translate'
@@ -67,7 +68,10 @@ export function createShellApplyDefaultToReusedSession(
 export function createShellForwardReusedSession(
   target: RefObject<(sessionId: string) => void>,
 ) {
-  return (sessionId: string) => target.current(sessionId)
+  return (sessionId: string) => {
+    noteReusedSession(sessionId)
+    target.current(sessionId)
+  }
 }
 export function createShellHandleRequestDelete(
   sessionChannelRef: RefObject<SessionListChannel | null>,

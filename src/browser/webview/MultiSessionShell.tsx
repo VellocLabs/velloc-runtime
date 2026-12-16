@@ -312,6 +312,7 @@ import {
   createShellApplyDefaultToReusedSession,
   createShellForwardReusedSession,
 } from './shellSessionRequests'
+import { setLastChoiceReapply } from './lastChoiceLaunch'
 import {
   createShellSubAgentRowsForSession,
   createShellHandleStopBackgroundTask,
@@ -1120,6 +1121,7 @@ export function MultiSessionShell({
     // exposes the method for tests + any future direct caller.
     restartRuntime,
     rebindProjectFolder,
+    reapplyLastChoice,
     interrupt,
     sessionActionsFor,
     updateSessionMetadata,
@@ -1143,6 +1145,11 @@ export function MultiSessionShell({
     [setModelSelectionForSession],
   )
   applyDefaultToReusedSessionRef.current = applyDefaultToReusedSession
+  // An empty session a launch reuses takes the type's last choice too (F-9).
+  useEffect(() => {
+    setLastChoiceReapply(reapplyLastChoice)
+    return () => setLastChoiceReapply(null)
+  }, [reapplyLastChoice])
 
   // -- DIAGNOSTIC TRACING (no functional behavior — pure observation) --
   //

@@ -645,6 +645,7 @@ export const zh: Messages = {
   'projectFolder.addFolder': '添加文件夹…',
   'projectFolder.search': '搜索文件夹',
   'projectFolder.searchWithEnvironments': '搜索文件夹和环境',
+  'projectFolder.ownWorkspace': '默认工作区',
   'projectFolder.addFolderFailed': '无法添加文件夹。',
   'projectFolder.environments': "环境",
   'projectFolder.newEnvironment': "新建环境…",

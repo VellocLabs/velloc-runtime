@@ -657,6 +657,7 @@ export const es: Messages = {
   'projectFolder.addFolder': 'Añadir carpeta…',
   'projectFolder.search': 'Buscar carpetas',
   'projectFolder.searchWithEnvironments': 'Buscar carpetas y entornos',
+  'projectFolder.ownWorkspace': 'Espacio de trabajo predeterminado',
   'projectFolder.addFolderFailed': 'No se pudo añadir la carpeta.',
   'projectFolder.environments': "Entornos",
   'projectFolder.newEnvironment': "Nuevo entorno…",

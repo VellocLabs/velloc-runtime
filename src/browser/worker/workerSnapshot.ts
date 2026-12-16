@@ -247,6 +247,7 @@ export function buildWorkerSnapshot(
     // fell back to the sandbox (`usedSandboxProjectRoot`) AND the host can
     // actually open a native folder dialog. Mock/dev hosts therefore keep
     // the sandbox untrapped instead of showing a modal whose action fails.
+    ...(runtime?.ownWorkspaceRoot ? { ownWorkspaceRoot: runtime.ownWorkspaceRoot } : {}),
     needsProjectFolder:
       canPickProjectFolder &&
       (runtime

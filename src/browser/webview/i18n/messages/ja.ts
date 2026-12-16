@@ -650,6 +650,7 @@ export const ja: Messages = {
   'projectFolder.addFolder': 'フォルダーを追加…',
   'projectFolder.search': 'フォルダーを検索',
   'projectFolder.searchWithEnvironments': 'フォルダーと環境を検索',
+  'projectFolder.ownWorkspace': 'デフォルトのワークスペース',
   'projectFolder.addFolderFailed': 'フォルダーを追加できませんでした。',
   'projectFolder.environments': "環境",
   'projectFolder.newEnvironment': "新しい環境…",
