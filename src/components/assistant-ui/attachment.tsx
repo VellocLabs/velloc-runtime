@@ -115,7 +115,7 @@ export const ComposerAddAttachment: FC = () => {
           type="button"
           variant="ghost"
           size="icon"
-          className="aui-composer-add-attachment size-8 rounded-full text-muted-foreground hover:text-foreground"
+          className="aui-composer-add-attachment size-7 rounded-lg text-muted-foreground hover:bg-highlight hover:text-foreground"
           aria-label={t('attachment.add')}
         >
           <PaperclipIcon className="size-4" />
@@ -131,7 +131,7 @@ export const ComposerAddAttachment: FC = () => {
       size="icon"
       disabled={picking}
       onClick={handleHostPick}
-      className="aui-composer-add-attachment size-8 rounded-full text-muted-foreground hover:text-foreground"
+      className="aui-composer-add-attachment size-7 rounded-lg text-muted-foreground hover:bg-highlight hover:text-foreground"
       aria-label={t('attachment.add')}
     >
       <PaperclipIcon className="size-4" />

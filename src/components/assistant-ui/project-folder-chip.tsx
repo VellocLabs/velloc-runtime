@@ -115,7 +115,7 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
         aria-expanded={open}
         aria-label={t("projectFolder.branchLabel", { name: branch })}
         title={branch}
-        className="aui-project-branch-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
+        className="aui-project-branch-chip flex h-7 max-w-full items-center gap-1 rounded-lg px-2 text-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
       >
         <GitBranchIcon className="size-3.5 shrink-0" aria-hidden="true" />
         <span className="max-w-80 truncate">{branch}</span>
@@ -414,7 +414,7 @@ export const CurrentProjectFolderChip: FC = () => {
         data-locked={controls.locked ? "true" : undefined}
         data-needs-folder={controls.needsProjectFolder ? "true" : undefined}
         title={chosen.folders.join("\n") || displayProjectRoot}
-        className="aui-project-folder-chip flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 font-medium text-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
+        className="aui-project-folder-chip flex h-7 max-w-full items-center gap-1 rounded-lg px-2 font-medium text-foreground text-body transition-colors hover:bg-highlight hover:text-foreground"
       >
         {usesEnvironment ? (
           <BoxIcon className="size-3.5 shrink-0" data-testid="place-icon-environment" aria-hidden="true" />

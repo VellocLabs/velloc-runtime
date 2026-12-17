@@ -475,7 +475,7 @@ function ModelQuickPickerImpl({
           data-stepped-width={stepped ? steppedPx : undefined}
           style={stepped && steppedPx !== undefined ? { width: steppedPx } : undefined}
           className={cn(
-            "inline-flex h-8 max-w-[16rem] items-center gap-1.5 rounded-md border bg-background px-2.5 text-sm outline-none transition-colors hover:surface-highlight hover:text-accent-foreground focus-visible:focus-ring-inset disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-background disabled:hover:bg-none",
+            "inline-flex h-8 max-w-[16rem] items-center gap-1.5 rounded-lg border bg-background px-2.5 text-sm outline-none transition-colors hover:surface-highlight hover:text-accent-foreground focus-visible:focus-ring-inset disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-background disabled:hover:bg-none",
             stepped && "justify-between overflow-hidden",
             stepped && widthEases &&
               "motion-safe:transition-[width] motion-safe:duration-200 motion-safe:ease-out",
