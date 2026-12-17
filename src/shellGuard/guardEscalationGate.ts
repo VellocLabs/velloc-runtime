@@ -3,6 +3,7 @@
  * G27). A shell call carrying `unconfined` and a reason, that would run
  * guarded, becomes one ask: run once unguarded, allow the refused path's
  * folder (for the session or in the user settings) and run guarded, or deny.
+ * The folder choice is left out when the folder is too wide to allow.
  * The ask shows the runtime's record of the refused paths, never text the
  * model wrote beyond its one-line reason. A deny is never lifted.
  */
@@ -20,6 +21,8 @@ import {
   type SandboxScope,
 } from '../shellSandbox/shellCallConfinement'
 import { isGuardedAdmission } from './guardCallPlan'
+import { isGuardFolderTooWide } from './guardDefaults'
+import { currentGuardEnvironment } from './guardEnvironmentHolder'
 import { guardFolderOf, recalledGuardRefusals } from './guardEscalation'
 import { guardFolderKey } from './guardRuleForm'
 
@@ -27,6 +30,17 @@ import { guardFolderKey } from './guardRuleForm'
 function takesEscalation(tool: ToolContract): boolean {
   const properties = (tool.argsSchema as { properties?: Record<string, unknown> } | undefined)?.properties
   return shellOfTool(tool.name) !== undefined && properties?.[UNCONFINED_ARG] !== undefined
+}
+
+/**
+ * Security: the folder the ask offers to allow for a refused path, or
+ * undefined when that folder is too wide to offer: the user profile, a
+ * folder holding credentials or shell profiles, a system folder. Such a
+ * write can still run once unguarded.
+ */
+function offeredFolder(refusedPath: string): string | undefined {
+  const folder = guardFolderOf(refusedPath)
+  return folder && !isGuardFolderTooWide(folder, currentGuardEnvironment()) ? folder : undefined
 }
 
 /**
@@ -54,7 +68,7 @@ export function guardEscalation(
   if (request.kind !== 'ask' || verdict.decision !== 'allow') return verdict
   const command = typeof rawInput.command === 'string' ? rawInput.command : ''
   const refused = recalledGuardRefusals(callContext.options.sessionId || undefined, command)
-  const offered = refused?.[0] ? guardFolderOf(refused[0]) : undefined
+  const offered = refused?.[0] ? offeredFolder(refused[0]) : undefined
   // A folder already allowed cannot be added again, so a resume could not tell the answer apart from Run once.
   const folder = offered && !(ruleSet.guardFolders ?? []).some(f => guardFolderKey(f) === guardFolderKey(offered)) ? offered : undefined
   const message = approvalPromptText(tool.name, { type: 'guardOverride' })

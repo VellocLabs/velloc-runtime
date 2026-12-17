@@ -16,6 +16,7 @@ import {
   rememberGuardRefusals,
   withGuardFolders,
 } from '../../shellGuard/guardEscalation'
+import { configureGuardEnvironment } from '../../shellGuard/guardEnvironmentHolder'
 import { guardEscalation, resumeAdmission } from '../../shellGuard/guardEscalationGate'
 import type { SandboxScope } from '../../shellSandbox/shellCallConfinement'
 import { GUARD_DESCRIPTION, hostToolsUnderGuard } from '../../toolkit/builtin/host/shellGuardTools'
@@ -59,8 +60,17 @@ const allowed = (admission: string): ToolPermissionVerdict =>
 
 const asking = { command: COMMAND, unconfined: true, unconfined_reason: 'npm keeps its prefix there.' }
 
-beforeEach(() => forgetGuardRefusalsForTesting())
-afterEach(() => forgetGuardRefusalsForTesting())
+const HOME = 'C:\\Users\\max'
+const ENV = { USERPROFILE: HOME, LOCALAPPDATA: `${HOME}\\AppData\\Local`, APPDATA: `${HOME}\\AppData\\Roaming`, SystemRoot: 'C:\\Windows' }
+
+beforeEach(() => {
+  forgetGuardRefusalsForTesting()
+  configureGuardEnvironment(() => ENV)
+})
+afterEach(() => {
+  forgetGuardRefusalsForTesting()
+  configureGuardEnvironment(null)
+})
 
 describe('the refused paths the ask shows', () => {
   it('keeps the last run of each command per session, forgetting one that refused nothing', () => {
@@ -130,6 +140,24 @@ describe('the gate', () => {
       expect(verdict.metadata?.guard).not.toHaveProperty('folder')
       expect(verdict.resume).not.toHaveProperty('guardFolder')
     }
+  })
+
+  it('offers no folder that is too wide: the user profile, a folder of credentials, a system folder', () => {
+    for (const path of [`${HOME}\\notes.txt`, `${HOME}\\.ssh\\config`, `${HOME}\\AppData\\Roaming\\x.ini`, 'C:\\Windows\\win.ini', 'C:\\Users\\x.txt']) {
+      rememberGuardRefusals(SESSION, COMMAND, { count: 1, paths: [path] })
+      const verdict = guardEscalation(escalatingTool, asking, contextFor(), allowed('guardAutoRun'), false, NO_SANDBOX)
+      expect(verdict.decision, path).toBe('ask')
+      if (verdict.decision === 'ask') {
+        expect(verdict.metadata?.guard, path).toEqual({ unconfinedReason: 'npm keeps its prefix there.', refused: [path] })
+        expect(verdict.resume, path).not.toHaveProperty('guardFolder')
+      }
+    }
+  })
+
+  it('still offers a folder of work under the user profile', () => {
+    rememberGuardRefusals(SESSION, COMMAND, { count: 1, paths: [`${HOME}\\outside\\report.txt`] })
+    const verdict = guardEscalation(escalatingTool, asking, contextFor(), allowed('guardAutoRun'), false, NO_SANDBOX)
+    expect(verdict).toMatchObject({ decision: 'ask', resume: { stage: 'guard', guardFolder: `${HOME}\\outside` } })
   })
 
   it('does not ask for a call that runs unguarded anyway, or once the person answered', () => {

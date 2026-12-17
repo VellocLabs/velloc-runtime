@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { normalizeSettings } from '../../settings/settingsNormalize'
-import { GUARD_ECOSYSTEMS, guardDefaults, type GuardEnvironment } from '../../shellGuard/guardDefaults'
+import { GUARD_ECOSYSTEMS, guardDefaults, isGuardFolderTooWide, type GuardEnvironment } from '../../shellGuard/guardDefaults'
 import { guardFolderKey, isGuardRuleForm } from '../../shellGuard/guardRuleForm'
 
 const HOME = 'C:\\Users\\max'
@@ -352,6 +352,65 @@ describe('what no default covers', () => {
     expect(relocated).toContain('D:\\dn\\.dotnet\\sdk-vulnerability-cache')
     expect(relocated).toContain('D:\\dn\\.dotnet\\.workloadAdvertisingManifestSentinel*')
     expect(relocated).not.toContain(`${HOME}\\.dotnet\\sdk-advertising`)
+  })
+})
+
+describe('a folder too wide to offer (G27)', () => {
+  const env: GuardEnvironment = {
+    ...BASE,
+    SystemRoot: 'C:\\Windows',
+    ProgramFiles: 'C:\\Program Files',
+    ProgramData: 'C:\\ProgramData',
+  }
+  const wide = (folder: string) => isGuardFolderTooWide(folder, env)
+
+  it('is the user profile and every folder above it', () => {
+    expect(wide(HOME)).toBe(true)
+    expect(wide('c:/users/MAX/')).toBe(true)
+    expect(wide('C:\\Users')).toBe(true)
+    expect(wide('C:\\')).toBe(true)
+    expect(wide('\\\\srv\\share')).toBe(true)
+  })
+
+  it('is any other folder beside the profile, which is someone else\'s', () => {
+    expect(wide('C:\\Users\\maxine')).toBe(true)
+    expect(wide('C:\\Users\\Public')).toBe(true)
+    expect(wide('C:\\Users\\maxine\\work')).toBe(false)
+    // A profile directly on a drive has only the drive's own folders beside it.
+    expect(isGuardFolderTooWide('D:\\work', { USERPROFILE: 'D:\\max' })).toBe(false)
+  })
+
+  it('is a folder spelt another way: a short name, an admin share, a share on this computer', () => {
+    for (const folder of ['C:\\Users\\MAXIMI~1\\outside', '\\\\srv\\C$\\work', '\\\\localhost\\share\\work', 'D:\\work\\.\\out']) {
+      expect(wide(folder), folder).toBe(true)
+    }
+  })
+
+  it('is a base folder of the profile, or one that is or holds a never-allowed item', () => {
+    for (const folder of [LOCAL, ROAMING, `${HOME}\\AppData`, `${HOME}\\Documents`, `${HOME}\\Documents\\PowerShell`,
+      `${HOME}\\.ssh`, `${HOME}\\.aws`, `${HOME}\\.cargo`, `${HOME}\\.cargo\\bin`, `${ROAMING}\\NuGet`]) {
+      expect(wide(folder), folder).toBe(true)
+    }
+  })
+
+  it('is a system folder, the Start menu or a folder above them', () => {
+    for (const folder of ['C:\\Windows', 'C:\\Program Files', 'C:\\ProgramData', `${ROAMING}\\Microsoft\\Windows`]) {
+      expect(wide(folder), folder).toBe(true)
+    }
+  })
+
+  it('is not a folder of work beside them', () => {
+    for (const folder of [`${HOME}\\outside`, `${HOME}\\Desktop`, `${HOME}\\Documents\\reports`, `${HOME}\\.cargo\\registry`,
+      `${LOCAL}\\npm-cache`, 'C:\\tools\\npm\\etc', 'D:\\work', 'C:\\Users\\maxine\\work', '\\\\srv\\share\\dir']) {
+      expect(wide(folder), folder).toBe(false)
+    }
+  })
+
+  it('is every folder while the environment names no profile', () => {
+    expect(isGuardFolderTooWide(HOME, {})).toBe(true)
+    expect(isGuardFolderTooWide('D:\\work', {})).toBe(true)
+    expect(isGuardFolderTooWide('D:\\work', { SystemRoot: 'C:\\Windows' })).toBe(true)
+    expect(isGuardFolderTooWide('D:\\work', { HOMEDRIVE: 'C:', HOMEPATH: '\\Users\\max' })).toBe(false)
   })
 })
 

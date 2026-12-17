@@ -7,7 +7,8 @@
  * folder that is a drive or share root, a base folder of the user profile,
  * or that would cover one of the never-allowed items (credentials, shell
  * profiles, tool configuration with secrets) is dropped, so a relocation
- * variable cannot widen the guard to them (G30).
+ * variable cannot widen the guard to them (G30). `isGuardFolderTooWide`
+ * applies the same lists to a folder the escalation ask would offer (G27).
  */
 import { isGuardRuleForm } from './guardRuleForm'
 
@@ -511,6 +512,28 @@ function forbiddenItems(env: (name: string) => string | undefined): string[] {
 /** True for a drive or share root, which no default may be. */
 function isRoot(path: string): boolean {
   return /^[A-Za-z]:\\?$/.test(path) || /^\\\\[^\\]+\\[^\\]+\\?$/.test(path)
+}
+
+/**
+ * Security: true when allowing `folder` would open more than a folder of
+ * work: a drive or share root, or a folder that is, or holds, one of the
+ * items no default may cover (G30), the Start Menu or a system folder. The
+ * user profile and the folders above it hold such items, so they are wide
+ * too, and so is any other folder beside the profile, which is someone
+ * else's. A folder spelt another way, or any folder while the environment
+ * names no profile, counts as wide: the comparisons here could not tell.
+ * The escalation ask offers no such folder (G27).
+ */
+export function isGuardFolderTooWide(folder: string, environment: GuardEnvironment): boolean {
+  if (isRoot(folder) || isDevicePath(folder) || !isPlainSpelling(folder, true)) return true
+  const env = readerOf(environment)
+  const profile = profileOf(env)
+  if (!profile) return true
+  const profiles = folded(profile).slice(0, -1)
+  const named = folded(folder)
+  if (profiles.length > 1 && named.length === profiles.length + 1 && profiles.every((component, i) => component === named[i])) return true
+  const kept = [...forbiddenItems(env), ...forbiddenInside(env).folders]
+  return kept.some(item => covers(folder, item))
 }
 
 function readerOf(environment: GuardEnvironment): (name: string) => string | undefined {
