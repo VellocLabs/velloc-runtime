@@ -44,7 +44,7 @@ import { useRightPanelContent } from "./right-panel-content-context";
 import { InfoCard, type HandleProps } from "./session-info-card";
 import { EnvironmentCard } from "./session-environment-card";
 import { useSessionRail } from "./session-rail-context";
-import { ProjectFolderContext } from "./thread-contexts";
+import { ProjectFolderContext, isChatTemplate } from "./thread-contexts";
 import type { NexusAgentChangeSection } from "@/browser/bridge/protocol/ui";
 
 /**
@@ -225,7 +225,7 @@ function CardStack({
   const rail = useSessionRail();
   // Environment appears once the first message is sent, never in a chat session.
   const started = rail?.started === true;
-  const isChat = React.useContext(ProjectFolderContext)?.templateType === "chat";
+  const isChat = isChatTemplate(React.useContext(ProjectFolderContext)?.templateType);
   const cardIds = isChat ? SESSION_CARD_IDS.filter((id) => id !== "environment") : SESSION_CARD_IDS;
   const hasContent: Record<SessionCardId, boolean> = {
     environment: started && !isChat,

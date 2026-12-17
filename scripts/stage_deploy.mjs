@@ -23,12 +23,24 @@ import { isMainModule } from './lib/isMainModule.mjs'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const deployDir = path.join(repoRoot, 'deploy')
+const ROOT_INDEX_FILE = 'root-index.html'
+const NOT_FOUND_FILE = 'not-found.html'
 const siteDir = path.join(repoRoot, 'site')
 const publicDir = path.join(repoRoot, 'public')
 const retainedInterfacesPath = path.join(deployDir, 'retained-interfaces.json')
 
 /** The site-relative directory every interface version is served under. */
 export const RUNTIME_PATH = 'runtime'
+
+/** The first required deploy file missing under `dir`, with what it serves. */
+export function missingDeployFile(dir = deployDir) {
+  const required = [
+    [ROOT_INDEX_FILE, 'the static landing page served at the site root'],
+    [NOT_FOUND_FILE, 'the 404 page for unmatched paths'],
+  ]
+  const missing = required.find(([name]) => !fs.existsSync(path.join(dir, name)))
+  return missing && { file: path.join(dir, missing[0]), role: missing[1] }
+}
 
 /** Site-relative name of one interface version's tree: `runtime/v<N>`. */
 export function versionTreeName(version) {
@@ -427,7 +439,7 @@ export function retainBaselineEntries(baselineRoot, stagedName, stagedDir) {
  */
 export function assembleSite({
   siteDir, distDir, currentVersion, rootIndexPath, publicDir,
-  notFoundPath = path.join(deployDir, 'not-found.html'),
+  notFoundPath = path.join(deployDir, NOT_FOUND_FILE),
   baselines = [], legacySites = [], buildInfoExtra = {},
 }) {
   const stagedName = versionTreeName(currentVersion)
@@ -529,11 +541,9 @@ function main() {
 
   // Lives under deploy/, NOT public/: vite copies public/ verbatim into the
   // bundle, so a landing page there would also ship as /runtime/v<N>/root-index.html.
-  const rootIndexPath = path.join(deployDir, 'root-index.html')
-  if (!fs.existsSync(rootIndexPath)) {
-    fail(`missing ${rootIndexPath} — the static landing page served at the ` +
-         'site root')
-  }
+  const rootIndexPath = path.join(deployDir, ROOT_INDEX_FILE)
+  const missing = missingDeployFile()
+  if (missing) fail(`missing ${missing.file} — ${missing.role}`)
 
   // Everything that can refuse the stage is resolved BEFORE the (minutes-long)
   // build, so a misconfigured retention fails fast.

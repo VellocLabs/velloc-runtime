@@ -147,3 +147,5 @@ export type ProjectFolderControls = {
 };
 export const ProjectFolderContext = createContext<ProjectFolderControls | null>(null);
 export const ProjectFolderProvider = ProjectFolderContext.Provider;
+export const isChatTemplate = (templateType: string | undefined): boolean =>
+  templateType === "chat";

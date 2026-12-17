@@ -10,8 +10,9 @@ import { useAppUpdateStatus } from './appUpdateView'
 
 /**
  * The bottom-of-sidebar notice that an installed update waits for a restart
- * (F-30): one pill button whose tooltip names the new version. Renders only in phase `ready` and only for a connection allowed to
- * relaunch the host; no dismissal, it leaves when the app restarts.
+ * (F-30): one pill button whose tooltip names the new version. Renders only
+ * in phase `ready` and only for a connection allowed to relaunch the host;
+ * no dismissal, it leaves when the app restarts.
  */
 export function AppUpdateBar({
   runtimeConnection,

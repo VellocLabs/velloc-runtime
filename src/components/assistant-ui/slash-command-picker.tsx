@@ -18,15 +18,15 @@ import { completeReviewArguments, type ReviewArgumentCompletion } from "../../co
 import { autocompleteQueryAt, autocompleteQueryKey } from "./mod-prompt-box";
 import { useModUi } from "./mod-ui-context";
 import { useMenuRoomAbove } from "./use-menu-room-above";
-
-/** The slash popover's own height limit (Tailwind `max-h-72`), in px. */
-const SLASH_POPOVER_MAX_HEIGHT = 288;
 import { ModCommandRowLabel, type ModCommandRowProps } from "./mod-surface-sites";
 import {
   isMessageKey,
   useT,
   type TranslateFn,
 } from "../../browser/webview/i18n";
+
+/** The slash popover's own height limit (Tailwind `max-h-72`), in px. */
+const SLASH_POPOVER_MAX_HEIGHT = 288;
 
 /**
  * Slash command picker, implemented without assistant-ui's mention primitive, whose

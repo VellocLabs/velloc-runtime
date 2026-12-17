@@ -32,7 +32,7 @@ import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
 import { memoryAddSessionFolders, memoryForgetEnvironmentUse } from "@/browser/webview/settings/clients";
 import { folderKey } from "@/utils/folderKey";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
-import { ProjectFolderContext } from './thread-contexts';
+import { ProjectFolderContext, isChatTemplate } from './thread-contexts';
 import { useSessionRail } from "./session-rail-context";
 import { EnvironmentDialog, type EnvironmentDialogTarget } from "./session-environment-dialog";
 import { SessionPlaceMenu } from "./session-place-menu";
@@ -319,7 +319,7 @@ export const CurrentProjectFolderChip: FC = () => {
   // per-type `<type>` root and may pick a different folder before the
   // first message. Mock/dev hosts (no native picker) still get no chip.
   // A chat session has no folder or environment to choose (F-9).
-  if (!controls || !controls.canPick || controls.templateType === "chat") {
+  if (!controls || !controls.canPick || isChatTemplate(controls.templateType)) {
     return null;
   }
 

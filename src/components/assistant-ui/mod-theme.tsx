@@ -177,7 +177,6 @@ export function useThemeLookOf(theme: ModsUiTheme | undefined, backdropBehind = 
       style["--mod-glass-blur"] = `${glass.blur}px`;
       attributes["data-mod-glass"] = "";
     }
-    if (style["--control-hover"] !== undefined) attributes["data-mod-control-fills"] = "";
     if (override) {
       // Text inherits a resolved color, so the carrier states its own.
       style.color = "var(--foreground)";
@@ -188,7 +187,7 @@ export function useThemeLookOf(theme: ModsUiTheme | undefined, backdropBehind = 
   }, [theme, mode, override, glass?.blur, glass?.tint, glass?.opacity, own, backdropBehind]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-/** The control fill tokens unset, so the app's own accent fill stands. */
+/** The control fill tokens unset; surface-highlight falls back to the text colour at its share. */
 const APP_CONTROL_FILLS: Record<string, string> = Object.fromEntries(CONTROL_TOKENS.map(token => [token, "initial"]));
 
 /** Keeps the app's own look for what it wraps (permission prompts), under

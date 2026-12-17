@@ -470,43 +470,43 @@ export function TokenUsageIndicator({
         </div>
         {figures && <ContextBreakdownRows figures={figures} />}
         <div className="space-y-2 border-t px-4 py-3">
-        <div className="flex items-center justify-between gap-3">
-          <span
-            className={cn(
-              'tabular-nums',
-              autoCompactOn && untilAutoCompact === 0 && 'text-warning',
-            )}
-            data-testid="composer-until-auto-compact"
-          >
-            {!autoCompactOn
-              ? t('tokenUsage.autoCompactOff')
-              : untilAutoCompact === 0
-                ? t('tokenUsage.autoCompactNextMessage')
-                : t('tokenUsage.untilAutoCompact', {
-                    amount: compactTokenCount(untilAutoCompact),
-                  })}
-          </span>
-          {onCompact && (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={!canCompact}
-              data-testid="composer-compact-session"
-              onClick={() => {
-                setOpen(false)
-                onCompact()
-              }}
+          <div className="flex items-center justify-between gap-3">
+            <span
+              className={cn(
+                'tabular-nums',
+                autoCompactOn && untilAutoCompact === 0 && 'text-warning',
+              )}
+              data-testid="composer-until-auto-compact"
             >
-              {t('tokenUsage.compactSession')}
-            </Button>
-          )}
-        </div>
-        {lastCompactedAt !== undefined && (
-          <div className="text-muted-foreground" data-testid="composer-last-compacted">
-            {t('tokenUsage.lastCompacted', { age: activityAge(lastCompactedAt, now, t) })}
+              {!autoCompactOn
+                ? t('tokenUsage.autoCompactOff')
+                : untilAutoCompact === 0
+                  ? t('tokenUsage.autoCompactNextMessage')
+                  : t('tokenUsage.untilAutoCompact', {
+                      amount: compactTokenCount(untilAutoCompact),
+                    })}
+            </span>
+            {onCompact && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={!canCompact}
+                data-testid="composer-compact-session"
+                onClick={() => {
+                  setOpen(false)
+                  onCompact()
+                }}
+              >
+                {t('tokenUsage.compactSession')}
+              </Button>
+            )}
           </div>
-        )}
+          {lastCompactedAt !== undefined && (
+            <div className="text-muted-foreground" data-testid="composer-last-compacted">
+              {t('tokenUsage.lastCompacted', { age: activityAge(lastCompactedAt, now, t) })}
+            </div>
+          )}
         </div>
       </PopoverContent>
     </Popover>

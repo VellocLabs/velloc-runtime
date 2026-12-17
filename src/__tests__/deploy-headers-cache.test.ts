@@ -1,7 +1,12 @@
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore — plain .mjs build script, no type declarations
+import { missingDeployFile } from '../../scripts/stage_deploy.mjs'
 
 /**
  * Cache-Control contract for the deployed bundle (`public/_headers`, staged verbatim by scripts/stage_deploy.mjs).
@@ -170,9 +175,20 @@ describe('deploy 404s: static 404 page, no worker', () => {
   )
 
   it('the staged site carries the 404 page', () => {
-    const stage = readFileSync(join(repoRoot, 'scripts', 'stage_deploy.mjs'), 'utf8')
-    expect(stage).toMatch(/'404\.html'/)
     const page = readFileSync(join(repoRoot, 'deploy', 'not-found.html'), 'utf8')
     expect(page).toMatch(/^<!doctype html>/i)
+  })
+
+  it('names the first required deploy file that is missing', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'stage-deploy-'))
+    try {
+      expect(basename(missingDeployFile(dir)!.file)).toBe('root-index.html')
+      writeFileSync(join(dir, 'root-index.html'), '')
+      expect(basename(missingDeployFile(dir)!.file)).toBe('not-found.html')
+      writeFileSync(join(dir, 'not-found.html'), '')
+      expect(missingDeployFile(dir)).toBeUndefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })
