@@ -27,9 +27,8 @@ export const COMPOSER_HINT_CALLER = 'composer_hint'
 export const HINT_MIN_REPLIES = 2
 
 /**
- * Input tokens of the last reply billed at the full rate, above which a reply
- * that read fewer tokens from the provider's cache shows the provider is not
- * caching the conversation.
+ * Conversation size in input tokens up to which a provider that shows no
+ * caching is still asked: a resend that small is cheap at the full rate.
  */
 export const HINT_COLD_INPUT_TOKENS = 10_000
 
@@ -61,14 +60,16 @@ const tokenCount = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : 0
 
 /**
- * The reply's input was mostly not served from a cache: its full-rate input
- * is large and outweighs what it read from one. Full-rate input next to a
- * larger cache read is what the turn added, cached once the provider saw it.
+ * The provider shows no caching of the conversation and resending it is not
+ * cheap: the reply neither read from nor wrote to a cache, and its whole
+ * input exceeds `HINT_COLD_INPUT_TOKENS`. A provider that caches keeps the
+ * kept request's prefix, so the hint pays only for what follows it.
  */
 function coldInputOf(row: Message): boolean {
   const usage = (row as { message?: { usage?: Record<string, unknown> } }).message?.usage
-  const fullRate = tokenCount(usage?.input_tokens)
-  return fullRate > HINT_COLD_INPUT_TOKENS && fullRate > tokenCount(usage?.cache_read_input_tokens)
+  const read = tokenCount(usage?.cache_read_input_tokens)
+  if (read > 0 || tokenCount(usage?.cache_creation_input_tokens) > 0) return false
+  return tokenCount(usage?.input_tokens) > HINT_COLD_INPUT_TOKENS
 }
 
 export type HintGateInput = {
@@ -86,8 +87,7 @@ export type HintGateInput = {
  * with a reply to the request that was kept, sent to a provider that is not a
  * router, in a conversation with at least `HINT_MIN_REPLIES` replies,
  * outside plan mode, when no closing question waits, and unless the last
- * reply billed more than `HINT_COLD_INPUT_TOKENS` input tokens at the full
- * rate and more than it read from the provider's cache.
+ * reply shows no cache use with more than `HINT_COLD_INPUT_TOKENS` input.
  */
 export function hintSkipReason(input: HintGateInput): HintSkip | null {
   const { params, verdict, witness } = input
