@@ -72,6 +72,13 @@ export function assembleSessionTurnDependencies({
           },
         })
       },
+      // Turn diagnostics (turn-end hooks, composer hint) go to the session's trace.
+      logEvent: (event, data) => {
+        options.traceLogger?.({
+          level: 'info',
+          data: { trace: 'NexusTrace', scope: 'TurnEvent', event, sessionId: options.sessionId, ...data },
+        })
+      },
       async saveStrippedResults(strippedResults) {
         for (const [toolCallId, compactContent] of strippedResults) {
           await conversationStore.promoteToolCallDetailToOrigin(toolCallId, compactContent)

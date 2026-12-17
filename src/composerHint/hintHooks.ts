@@ -65,7 +65,7 @@ async function askAfterTurn(e: unknown, _live: unknown, next: (e: unknown) => Pr
     logEvent('nexus_composer_hint_skipped', { sessionId, reason: 'resting' })
     return verdict
   }
-  void runComposerHint({ sessionId, witness, replies: params.assistantMessages, callModel }).catch(error => {
+  void runComposerHint({ sessionId, witness, replies: params.assistantMessages, callModel, logEvent }).catch(error => {
     logEvent('nexus_composer_hint_failed', {
       sessionId,
       message: error instanceof Error ? error.message : String(error),

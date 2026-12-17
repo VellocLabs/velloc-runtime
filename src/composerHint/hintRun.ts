@@ -27,8 +27,9 @@ export const COMPOSER_HINT_CALLER = 'composer_hint'
 export const HINT_MIN_REPLIES = 2
 
 /**
- * Input tokens of the last reply billed at the full rate, above which the
- * provider is taken not to be caching the conversation.
+ * Tokens of the last reply billed at the full rate, input and output
+ * together, above which the hint is not asked: a continuation pays the full
+ * rate again for them, since neither is read from a cache yet.
  */
 export const HINT_COLD_INPUT_TOKENS = 10_000
 
@@ -56,10 +57,17 @@ const isFailedReply = (row: Message): boolean => {
 
 const uuidOf = (row: Message | undefined): unknown => (row as Marked | undefined)?.uuid
 
-function uncachedInputOf(row: Message): number {
+const tokenCount = (value: unknown): number =>
+  typeof value === 'number' && Number.isFinite(value) ? value : 0
+
+/**
+ * The hint would pay the full rate for too much: the last reply's full-rate
+ * input and its output exceed `HINT_COLD_INPUT_TOKENS`. Cached input is left
+ * out; the continuation reads it from the cache again.
+ */
+function coldInputOf(row: Message): boolean {
   const usage = (row as { message?: { usage?: Record<string, unknown> } }).message?.usage
-  const input = usage?.input_tokens
-  return typeof input === 'number' && Number.isFinite(input) ? input : 0
+  return tokenCount(usage?.input_tokens) + tokenCount(usage?.output_tokens) > HINT_COLD_INPUT_TOKENS
 }
 
 export type HintGateInput = {
@@ -76,8 +84,8 @@ export type HintGateInput = {
  * asked only for the session's own conversation, at a turn that really ended
  * with a reply to the request that was kept, sent to a provider that is not a
  * router, in a conversation with at least `HINT_MIN_REPLIES` replies,
- * outside plan mode, when no closing question waits, and when the last
- * reply's usage shows the provider cached its input.
+ * outside plan mode, when no closing question waits, and unless the last
+ * reply's full-rate input and output exceed `HINT_COLD_INPUT_TOKENS`.
  */
 export function hintSkipReason(input: HintGateInput): HintSkip | null {
   const { params, verdict, witness } = input
@@ -101,7 +109,7 @@ export function hintSkipReason(input: HintGateInput): HintSkip | null {
   if (earlier + 1 < HINT_MIN_REPLIES) return 'few_replies'
   if (ctx.readAppState().permissionRules.mode === 'plan') return 'plan_mode'
   if (input.closingQuestion) return 'closing_question'
-  if (uncachedInputOf(replies.at(-1)!) > HINT_COLD_INPUT_TOKENS) return 'cold_cache'
+  if (coldInputOf(replies.at(-1)!)) return 'cold_cache'
   return null
 }
 
@@ -153,12 +161,17 @@ export function forgetComposerHint(sessionId: string): void {
   forgetSessionRequests(sessionId)
 }
 
+/** Why a hint request that was sent shows nothing. */
+export type HintDrop = 'cancelled' | 'failed_reply' | 'too_long' | 'rejected'
+
 export type HintRunInput = {
   sessionId: string
   witness: WitnessedRequest
   replies: readonly Message[]
   callModel: QueryRuntimeDeps['callModel']
   board?: ComposerHintBoard
+  /** Receives `nexus_composer_hint_shown` and `nexus_composer_hint_dropped` with its `HintDrop` reason. */
+  logEvent?: QueryRuntimeDeps['logEvent']
 }
 
 /**
@@ -170,29 +183,35 @@ export type HintRunInput = {
 export async function runComposerHint(input: HintRunInput): Promise<string | null> {
   const { sessionId, callModel } = input
   const board = input.board ?? composerHintBoard
+  const dropped = (reason: HintDrop): null => {
+    input.logEvent?.('nexus_composer_hint_dropped', { sessionId, reason })
+    return null
+  }
   cancelComposerHint(sessionId)
   const cancel = new AbortController()
   inFlight.set(sessionId, cancel)
   let answer = ''
   try {
     for await (const row of callModel(hintRequestOf(input.witness, input.replies, cancel))) {
-      if (cancel.signal.aborted) return null
+      if (cancel.signal.aborted) return dropped('cancelled')
       // A system row is word of a retry: a hint is not worth the wait.
       if (isSystemMessage(row) || (isAssistantMessage(row) && isFailedReply(row))) {
         cancel.abort()
-        return null
+        return dropped('failed_reply')
       }
       if (!isAssistantMessage(row)) continue
       const text = extractAssistantText(row)
       if (text) answer = text
       if (answer.length > HINT_MAX_CHARS * 4) {
         cancel.abort()
-        return null
+        return dropped('too_long')
       }
     }
-    if (cancel.signal.aborted) return null
+    if (cancel.signal.aborted) return dropped('cancelled')
     const line = acceptHintText(answer)
-    if (line !== null) board.show(sessionId, line)
+    if (line === null) return dropped('rejected')
+    board.show(sessionId, line)
+    input.logEvent?.('nexus_composer_hint_shown', { sessionId, chars: line.length })
     return line
   } finally {
     if (inFlight.get(sessionId) === cancel) inFlight.delete(sessionId)
