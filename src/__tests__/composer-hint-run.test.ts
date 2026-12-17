@@ -179,7 +179,7 @@ describe('hintSkipReason', () => {
 
   it('asks whenever the last reply used the cache, however large its full-rate input', () => {
     const base = scene()
-    const usages = [
+    const usages: Array<Record<string, number>> = [
       { input_tokens: 50_270, cache_read_input_tokens: 51_456 },
       { input_tokens: 40_000, cache_read_input_tokens: 5_000 },
       { input_tokens: 150_000, cache_creation_input_tokens: 150_000 },
