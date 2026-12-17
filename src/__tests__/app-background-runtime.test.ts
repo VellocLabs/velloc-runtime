@@ -419,6 +419,18 @@ describe('AppBackgroundRuntime — app.action', () => {
     expect(await quiet.runtime.actionOutcome('pay-board', 'apply', null, 's1')).toEqual({ status: 'unavailable' })
   })
 
+  it('actionOutcome is a timeout when the answer comes after the deadline but before its timer has run', async () => {
+    const { runtime } = await ready(ACTOR, { actionTimeoutMs: 10_000 })
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const outcome = runtime.actionOutcome('pay-board', 'slow', null, 's1')
+      vi.setSystemTime(Date.now() + 60_000)
+      expect(await outcome).toEqual({ status: 'timeout' })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('$.app.reseed() runs the reseed of the open page, passes its build error by name, and is NotFoundError with no page', async () => {
     const asked: string[] = []
     let outcome: 'ok' | 'broken' | 'none' = 'ok'
