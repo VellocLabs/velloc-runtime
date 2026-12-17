@@ -20,7 +20,7 @@ import {
 } from '../components/assistant-ui/remarkFilePaths'
 
 /**
- * Detected file paths get a clickable `>>` only after the host confirms the file exists: an unconfirmed path
+ * Detected file paths become a clickable link only after the host confirms the file exists: an unconfirmed path
  * renders as plain text, probing is batched and cached, and a click opens the resolved absolute path.
  */
 
@@ -66,7 +66,7 @@ describe('PathChip', () => {
     expect(document.body.textContent).not.toContain('>>')
   })
 
-  it('adds the >> affordance once the host confirms a real file', async () => {
+  it('renders a confirmed file as an underlined link with no >> marker', async () => {
     renderLink({
       path: 'src/a.ts',
       projectRoot: '/repo',
@@ -78,9 +78,11 @@ describe('PathChip', () => {
         document.querySelector('[data-slot="file-path-link"]'),
       ).not.toBeNull(),
     )
-    expect(
-      document.querySelector('[data-slot="file-path-open-marker"]')?.textContent,
-    ).toBe('>>')
+    const link = document.querySelector('[data-slot="file-path-link"]')!
+    expect(link.className).toContain('underline')
+    expect(link.className).toContain('text-info')
+    expect(link.textContent).toBe('src/a.ts')
+    expect(document.body.textContent).not.toContain('>>')
   })
 
   it('opens the RESOLVED absolute path when clicked', async () => {
@@ -103,7 +105,7 @@ describe('PathChip', () => {
   })
 
   it('stays plain text on a host with no way to open files', async () => {
-    // No `openFile` in context (embedded harness) — offering `>>` would be a
+    // No `openFile` in context (embedded harness) — offering a link would be a
     // dead affordance, so the path renders exactly as written.
     renderLink({
       path: 'src/a.ts',
@@ -136,7 +138,7 @@ describe('TextWithFilePaths', () => {
 
   it('wraps only the path runs and keeps the surrounding text intact', async () => {
     // The user-message surface: raw text, not markdown. Once the probe
-    // confirms the file, the path run gains the >> affordance; the plain
+    // confirms the file, the path run becomes a link; the plain
     // segments around it are byte-identical.
     const probe = createFilePathProbe(
       async paths => paths.map(path => ({ path, isFile: true })),
@@ -160,9 +162,9 @@ describe('TextWithFilePaths', () => {
         container.querySelectorAll('[data-slot="file-path-link"]'),
       ).toHaveLength(2),
     )
-    // Text content = original + two markers appended to the path runs.
+    // Text content is byte-identical to the original.
     expect(container.textContent).toBe(
-      '看看 src/a.ts>>，还有 D:\\x\\b.cc>> 这两个',
+      '看看 src/a.ts，还有 D:\\x\\b.cc 这两个',
     )
   })
 })

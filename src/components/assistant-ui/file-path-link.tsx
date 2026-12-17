@@ -10,8 +10,8 @@ import { useRightPanelContent } from "@/components/assistant-ui/right-panel-cont
 
 /**
  * A model-mentioned file path, rendered as plain text until the host confirms the file
- * exists, then openable in the Files view via an appended `>>` marker (no link styling,
- * no layout shift), so a mis-detected path degrades to plain text.
+ * exists, then a blue underlined link that opens it in the Files view, so a
+ * mis-detected path degrades to plain text.
  */
 export const PathChip: FC<{
   /** Path as written, minus any `:line` suffix. */
@@ -70,18 +70,11 @@ export const PathChip: FC<{
         openFile?.({ path: resolved, line });
       }}
       className={cn(
-        "aui-file-path-link cursor-pointer rounded-sm hover:bg-highlight-60 hover:text-foreground focus-visible:focus-ring",
+        "aui-file-path-link cursor-pointer rounded-sm text-info underline underline-offset-2 hover:text-info/80 focus-visible:focus-ring [&_code]:text-inherit",
         className,
       )}
     >
       {children}
-      <span
-        aria-hidden="true"
-        data-slot="file-path-open-marker"
-        className="ml-0.5 select-none font-medium text-muted-foreground"
-      >
-        {">>"}
-      </span>
     </span>
   );
 };
