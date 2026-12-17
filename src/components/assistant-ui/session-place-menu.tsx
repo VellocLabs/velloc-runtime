@@ -10,7 +10,7 @@ import {
   SettingsIcon,
   XIcon,
 } from "lucide-react";
-import { type FC, type ReactNode, useRef, useState } from "react";
+import { type FC, type ReactNode, useEffect, useRef, useState } from "react";
 import { useT } from "@/browser/webview/i18n";
 import {
   environmentPlaces,
@@ -64,27 +64,34 @@ const RowAction: FC<{ label: string; testId: string; onPress: () => void; childr
   </button>
 );
 
-const SearchField: FC<{ label: string; value: string; onChange: (value: string) => void }> = ({
+const SearchField: FC<{ label: string; value: string; onChange: (value: string) => void; autoFocus?: boolean }> = ({
   label,
   value,
   onChange,
-}) => (
-  <>
-    <div className="flex items-center gap-2 px-2.5 py-1.5">
-      <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
-      <input
-        type="search"
-        autoFocus
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={label}
-        aria-label={label}
-        className="aui-project-folder-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-      />
-    </div>
-    {SEPARATOR}
-  </>
-);
+  autoFocus = true,
+}) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (autoFocus) inputRef.current?.focus();
+  }, [autoFocus]);
+  return (
+    <>
+      <div className="flex items-center gap-2 px-2.5 py-1.5">
+        <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+        <input
+          ref={inputRef}
+          type="search"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={label}
+          aria-label={label}
+          className="aui-project-folder-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+        />
+      </div>
+      {SEPARATOR}
+    </>
+  );
+};
 
 type RowProps<P extends Place> = {
   place: P;
@@ -227,6 +234,7 @@ export const SessionPlaceMenu: FC<{
   const [query, setQuery] = useState("");
   const [folderQuery, setFolderQuery] = useState("");
   const [list, setList] = useState<ListName | null>(null);
+  const [listFocus, setListFocus] = useState(false);
   useMenuRoomAbove(menuRef, true);
   useMenuRoomAbove(panelRef, list !== null);
   useMenuBeside(menuRef, panelRef, list);
@@ -254,9 +262,15 @@ export const SessionPlaceMenu: FC<{
       aria-haspopup="menu"
       aria-expanded={list === name}
       data-testid={`folder-menu-${name}`}
-      onClick={() => setList(name)}
+      onClick={() => {
+        setList(name);
+        setListFocus(true);
+      }}
       onPointerEnter={(event) => {
-        if (event.pointerType === "mouse") setList(name);
+        if (event.pointerType === "mouse") {
+          setList(name);
+          setListFocus(false);
+        }
       }}
       className={`${ITEM_CLASS} ${list === name ? "bg-highlight" : ""}`}
     >
@@ -272,7 +286,10 @@ export const SessionPlaceMenu: FC<{
         role="none"
         data-testid="folder-menu-latest"
         onPointerEnter={(event) => {
-          if (event.pointerType === "mouse") setList(null);
+          if (event.pointerType === "mouse") {
+            setList(null);
+            setListFocus(false);
+          }
         }}
       >
         <OpenFolderRow actions={actions} />
@@ -283,7 +300,10 @@ export const SessionPlaceMenu: FC<{
           type="button"
           role="menuitem"
           data-testid="folder-menu-more"
-          onClick={() => setList("folders")}
+          onClick={() => {
+            setList("folders");
+            setListFocus(true);
+          }}
           className={`${ITEM_CLASS} text-muted-foreground`}
         >
           {t("projectFolder.moreFolders", { count: hidden })}
@@ -314,6 +334,7 @@ export const SessionPlaceMenu: FC<{
           onChange={(value) => {
             setQuery(value);
             setList(null);
+            setListFocus(false);
           }}
         />
         <div role="menu" aria-label={t("projectFolder.placeMenu")}>
@@ -324,7 +345,12 @@ export const SessionPlaceMenu: FC<{
       </div>
       {list === "folders" ? (
         <div ref={panelRef} key="folders" data-testid="folder-menu-list" className={PANEL_CLASS}>
-          <SearchField label={t("projectFolder.search")} value={folderQuery} onChange={setFolderQuery} />
+          <SearchField
+            label={t("projectFolder.search")}
+            value={folderQuery}
+            onChange={setFolderQuery}
+            autoFocus={listFocus}
+          />
           <div role="menu" aria-label={t("projectFolder.folders")}>
             {rowsOrNone(folders.filter((place) => placeMatches(place, folderQuery)))}
             {actions.onOpenFolder ? SEPARATOR : null}

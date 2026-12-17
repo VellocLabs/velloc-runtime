@@ -143,6 +143,14 @@ describe('the Environment card', () => {
     expect(screen.queryByTestId('session-card-environment')).toBeNull()
   })
 
+  it('a chat session has no Environment entry in the cards Show menu', async () => {
+    render(tree({}, {}, { ...FOLDER, templateType: 'chat' }))
+    fireEvent.contextMenu(screen.getByTestId('session-card-stack'))
+    await screen.findByTestId('session-card-menu')
+    expect(screen.queryByTestId('session-card-menu-environment')).toBeNull()
+    expect(screen.getByTestId('session-card-menu-changes')).toBeTruthy()
+  })
+
   it('starts folded to its name', () => {
     render(tree({ loadContextPanel: async () => FIGURES }))
     expect(screen.queryByTestId('session-card-environment-rows')).toBeNull()

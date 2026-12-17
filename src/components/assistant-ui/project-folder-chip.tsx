@@ -58,18 +58,27 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [focusSwitch, setFocusSwitch] = useState(false);
   const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   useMenuRoomAbove(menuRef, open);
   const switchRef = useRef<HTMLDivElement>(null);
+  const switchInputRef = useRef<HTMLInputElement>(null);
   useMenuRoomAbove(switchRef, open && switching);
   useMenuBeside(menuRef, switchRef, open && switching);
   useEffect(() => {
     if (!open) {
       setSwitching(false);
+      setFocusSwitch(false);
       setQuery("");
     }
   }, [open]);
+  useEffect(() => {
+    if (open && switching && focusSwitch) {
+      switchInputRef.current?.focus();
+      setFocusSwitch(false);
+    }
+  }, [open, switching, focusSwitch]);
   const canSwitch = !!composer && !!branches && branches.length > 0;
   const needle = query.trim().toLowerCase();
   const shownBranches = (branches ?? []).filter((name) => !needle || name.toLowerCase().includes(needle));
@@ -135,7 +144,10 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
               role="menuitem"
               aria-haspopup="menu"
               aria-expanded={switching}
-              onClick={() => setSwitching((s) => !s)}
+              onClick={() => {
+                setSwitching(true);
+                setFocusSwitch(true);
+              }}
               onPointerEnter={(event) => {
                 if (event.pointerType === "mouse") setSwitching(true);
               }}
@@ -151,7 +163,10 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
             role="menuitem"
             onClick={handleCopy}
             onPointerEnter={(event) => {
-              if (event.pointerType === "mouse") setSwitching(false);
+              if (event.pointerType === "mouse") {
+                setSwitching(false);
+                setFocusSwitch(false);
+              }
             }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
           >
@@ -170,8 +185,8 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
           <div className="flex items-center gap-2 px-2.5 py-1.5">
             <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
             <input
+              ref={switchInputRef}
               type="search"
-              autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("projectFolder.searchBranches")}

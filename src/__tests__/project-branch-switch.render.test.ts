@@ -62,6 +62,16 @@ describe('ProjectBranchChip — Switch branch', () => {
     expect(screen.queryByTestId('branch-switch-menu')).toBeNull()
   })
 
+  it('a click after hovering keeps the list open and focuses the search box', () => {
+    openSwitch(['feature-a', 'main'])
+    const row = screen.getByRole('menuitem', { name: /Switch branch/ })
+    fireEvent.pointerOver(row, { pointerType: 'mouse' })
+    expect(screen.getByRole('searchbox')).not.toBe(document.activeElement)
+    fireEvent.click(row)
+    expect(screen.getByTestId('branch-switch-menu')).toBeTruthy()
+    expect(screen.getByRole('searchbox')).toBe(document.activeElement)
+  })
+
   it('has no Switch branch without a branch list', () => {
     openSwitch(undefined)
     expect(screen.queryByRole('menuitem', { name: /Switch branch/ })).toBeNull()

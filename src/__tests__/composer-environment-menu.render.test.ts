@@ -136,6 +136,17 @@ describe('the second menu and the chat template', () => {
     expect(screen.queryByTestId('environment-menu-list')).toBeNull()
   })
 
+  it('hovering Folders opens its list without stealing focus; a click focuses the search box', async () => {
+    rig()
+    openMenu()
+    const row = await screen.findByTestId('folder-menu-folders')
+    hover(row)
+    const search = within(screen.getByTestId('folder-menu-list')).getByRole('searchbox')
+    expect(search).not.toBe(document.activeElement)
+    fireEvent.click(row)
+    expect(search).toBe(document.activeElement)
+  })
+
   it('a chat session has no folder chip', () => {
     rig({ templateType: 'chat' })
     expect(screen.queryByRole('button', { name: /Project folder/ })).toBeNull()
