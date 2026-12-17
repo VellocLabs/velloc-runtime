@@ -58,4 +58,19 @@ describe('composer bottom strip', () => {
       expect(padBottom + bottom).toBe(3)
     })
   }
+
+  it('insets its ends to where the composer corners meet the bottom edge', () => {
+    expect(strip).toContain('pl-[calc(var(--composer-radius)-8px)]')
+    expect(strip).toContain('pr-[calc(var(--composer-radius)-5px)]')
+    const chip = readFileSync(
+      resolve(__dirname, '../components/assistant-ui/project-folder-chip.tsx'),
+      'utf8',
+    )
+    expect(chip).toMatch(/aui-project-folder-chip [^"]* px-2 /)
+    const ring = readFileSync(
+      resolve(__dirname, '../browser/webview/TokenUsageIndicator.tsx'),
+      'utf8',
+    )
+    expect(ring).toContain("showCache ? 'pl-2.5 pr-[5px]'")
+  })
 })

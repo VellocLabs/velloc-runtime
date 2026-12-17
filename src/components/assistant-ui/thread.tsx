@@ -738,8 +738,11 @@ export const Thread: FC<{
           </PlanGatedComposer>
           {/* Folder chip (left) and context ring (right) on one line below the
               composer, centred with 3px above and below: the negative
-              margins trim the footer's gap and bottom padding to 3px each. */}
-          <div data-slot="composer-bottom-strip" className="flex items-center gap-1.5 pr-1 -mt-[3px] -mb-[13px] md:-mb-[21px]">
+              margins trim the footer's gap and bottom padding to 3px each.
+              The side insets put the folder icon and the ring on the points
+              where the box's bottom corners meet its straight edge: the
+              corner radius less the chips' own padding (8px left, 5px right). */}
+          <div data-slot="composer-bottom-strip" className="flex items-center gap-1.5 pl-[calc(var(--composer-radius)-8px)] pr-[calc(var(--composer-radius)-5px)] -mt-[3px] -mb-[13px] md:-mb-[21px]">
             <CurrentProjectFolderChip />
             {/* A mod's bar line (`$.ui.toast` with `place: 'bar'`). */}
             <ModBarLine />
