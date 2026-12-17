@@ -334,9 +334,9 @@ export function TokenUsageIndicator({
             <button
               type="button"
               className={cn(
-                'group flex h-7 items-center justify-center gap-1.5 rounded-lg cursor-pointer select-none transition-colors',
+                'group flex h-6 items-center justify-center gap-1.5 rounded-lg cursor-pointer select-none transition-colors',
                 'hover:bg-highlight hover:text-accent-foreground',
-                showCache ? 'pl-2.5 pr-[5px]' : 'w-7',
+                showCache ? 'pl-2.5 pr-[5px]' : 'w-6',
                 isStreaming && 'animate-pulse',
                 className,
               )}

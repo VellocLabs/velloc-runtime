@@ -185,7 +185,7 @@ export const ComposerModePicker: FC = () => {
         aria-haspopup="menu"
         aria-expanded={open && known}
         title={t("thread.permissionMode")}
-        className={`aui-composer-mode-pill flex h-7 items-center gap-0.5 rounded-lg px-2 font-medium text-caption transition-colors hover:bg-highlight ${colorClass}`}
+        className={`aui-composer-mode-pill flex h-6 items-center gap-0.5 rounded-lg px-2 font-medium text-caption transition-colors hover:bg-highlight ${colorClass}`}
       >
         {localizedModeShortTitle(t, mode)}
         <ChevronDownIcon className="size-3 opacity-60" />

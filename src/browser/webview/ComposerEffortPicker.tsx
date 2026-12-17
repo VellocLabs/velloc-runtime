@@ -240,7 +240,7 @@ export function ComposerEffortPicker({
             aria-label={t("composerEffort.triggerAria", { name: currentName })}
             data-testid="composer-effort-trigger"
             data-tier={currentTier}
-            className="flex h-7 items-center rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-highlight hover:text-accent-foreground data-[state=open]:bg-highlight data-[state=open]:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
+            className="flex h-6 items-center rounded-lg px-2 text-xs text-muted-foreground transition-colors hover:bg-highlight hover:text-accent-foreground data-[state=open]:bg-highlight data-[state=open]:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
           >
             {currentName}
           </button>
