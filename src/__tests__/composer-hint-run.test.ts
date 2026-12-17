@@ -176,6 +176,18 @@ describe('hintSkipReason', () => {
       hintSkipReason({ ...base, params: { ...base.params, assistantMessages: [cold] }, closingQuestion: false }),
     ).toBe('cold_cache')
   })
+
+  it('asks when the last reply read from the cache, however much new input the turn added', () => {
+    const base = scene()
+    const warm = reply('a2', 'Fixed.')
+    ;(warm as unknown as { message: { usage: Record<string, number> } }).message.usage = {
+      input_tokens: HINT_COLD_INPUT_TOKENS * 5,
+      cache_read_input_tokens: 51_456,
+    }
+    expect(
+      hintSkipReason({ ...base, params: { ...base.params, assistantMessages: [warm] }, closingQuestion: false }),
+    ).toBeNull()
+  })
 })
 
 describe('personWroteOverHint and slash commands', () => {
@@ -308,6 +320,58 @@ describe('runComposerHint', () => {
     expect(await first).toBeNull()
     expect(board.read('s-1')).toBe('the new line')
     cancelComposerHint('s-1')
+  })
+})
+
+describe('runComposerHint events', () => {
+  const answering = (...rows: Message[]) =>
+    vi.fn(async function* (_params: QueryModelCallParams) {
+      for (const row of rows) yield row
+    })
+
+  it('reports a shown hint and why a sent request showed nothing', async () => {
+    const { witness, params } = scene()
+    const cases: Array<[Message[], string, Record<string, unknown>]> = [
+      [[reply('h1', 'run the tests')], 'nexus_composer_hint_shown', { sessionId: 's-1', chars: 13 }],
+      [[reply('h1', 'none')], 'nexus_composer_hint_dropped', { sessionId: 's-1', reason: 'rejected' }],
+      [[reply('h1', 'x'.repeat(2000))], 'nexus_composer_hint_dropped', { sessionId: 's-1', reason: 'too_long' }],
+      [
+        [{ type: 'system', uuid: 'n', content: 'retrying' } as unknown as Message],
+        'nexus_composer_hint_dropped',
+        { sessionId: 's-1', reason: 'failed_reply' },
+      ],
+    ]
+    for (const [rows, event, data] of cases) {
+      const logEvent = vi.fn()
+      await runComposerHint({
+        sessionId: 's-1',
+        witness,
+        replies: params.assistantMessages,
+        callModel: answering(...rows),
+        board: new ComposerHintBoard(),
+        logEvent,
+      })
+      expect(logEvent.mock.calls).toEqual([[event, data]])
+    }
+  })
+
+  it('reports a request given up because the person wrote first', async () => {
+    const { witness, params } = scene()
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const callModel = vi.fn(async function* (_params: QueryModelCallParams) {
+      await gate
+      yield reply('h1', 'run the tests')
+    })
+    const logEvent = vi.fn()
+    const running = runComposerHint({ sessionId: 's-1', witness, replies: params.assistantMessages, callModel, logEvent })
+    await Promise.resolve()
+    personWroteOverHint('s-1', 'something else')
+    release()
+    expect(await running).toBeNull()
+    expect(logEvent.mock.calls).toEqual([['nexus_composer_hint_dropped', { sessionId: 's-1', reason: 'cancelled' }]])
   })
 })
 
