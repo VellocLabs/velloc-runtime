@@ -70,6 +70,8 @@ describe('ProjectBranchChip — Switch branch', () => {
     fireEvent.click(row)
     expect(screen.getByTestId('branch-switch-menu')).toBeTruthy()
     expect(screen.getByRole('searchbox')).toBe(document.activeElement)
+    fireEvent.click(row)
+    expect(screen.queryByTestId('branch-switch-menu')).toBeNull()
   })
 
   it('has no Switch branch without a branch list', () => {

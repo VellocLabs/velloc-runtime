@@ -58,6 +58,7 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [hoverOpened, setHoverOpened] = useState(false);
   const [focusSwitch, setFocusSwitch] = useState(false);
   const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
@@ -69,6 +70,7 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
   useEffect(() => {
     if (!open) {
       setSwitching(false);
+      setHoverOpened(false);
       setFocusSwitch(false);
       setQuery("");
     }
@@ -145,11 +147,19 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
               aria-haspopup="menu"
               aria-expanded={switching}
               onClick={() => {
-                setSwitching(true);
-                setFocusSwitch(true);
+                if (switching && hoverOpened) {
+                  setFocusSwitch(true);
+                } else {
+                  setSwitching((s) => !s);
+                  if (!switching) setFocusSwitch(true);
+                }
+                setHoverOpened(false);
               }}
               onPointerEnter={(event) => {
-                if (event.pointerType === "mouse") setSwitching(true);
+                if (event.pointerType === "mouse") {
+                  setSwitching(true);
+                  setHoverOpened(true);
+                }
               }}
               className="aui-project-branch-switch flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
             >
@@ -165,6 +175,7 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
             onPointerEnter={(event) => {
               if (event.pointerType === "mouse") {
                 setSwitching(false);
+                setHoverOpened(false);
                 setFocusSwitch(false);
               }
             }}
