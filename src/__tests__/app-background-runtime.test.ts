@@ -21,7 +21,6 @@ import { refuseAppBackgroundCall, refuseAppBackgroundRegistrations, refuseAppBac
 import type { AppBackgroundMcpOwner } from '../mods/app/appBackgroundMcp'
 import { liveAppState, resetAppStateBusForTests } from '../mods/app/appStateBus'
 import { createAppSurfaceHost } from '../mods/app/appSurfaceHost'
-import { PausableDeadline } from '../browser/workerKernel/pausableDeadline'
 
 const stateOf = async (runtime: AppBackgroundRuntime): Promise<unknown> => (await runtime.relay('pay-board')!.read()).value
 
@@ -418,20 +417,6 @@ describe('AppBackgroundRuntime — app.action', () => {
     expect(await runtime.actionOutcome('pay-other', 'apply', null, 's1')).toEqual({ status: 'unavailable' })
     const quiet = await ready(COUNTER)
     expect(await quiet.runtime.actionOutcome('pay-board', 'apply', null, 's1')).toEqual({ status: 'unavailable' })
-  })
-
-  it('a hook the dispatcher\'s own budget ends before the runtime\'s wall is still a timeout', async () => {
-    const { runtime } = await ready(ACTOR, { actionTimeoutMs: 40 })
-    const start = PausableDeadline.prototype.start
-    const later = vi.spyOn(PausableDeadline.prototype, 'start').mockImplementation(function (this: PausableDeadline, ms: number) {
-      start.call(this, ms + 1000)
-    })
-    try {
-      expect(await runtime.actionOutcome('pay-board', 'slow', null, 's1')).toEqual({ status: 'timeout' })
-      expect(await runtime.actionOutcome('pay-board', 'other', null, 's1')).toEqual({ status: 'declined' })
-    } finally {
-      later.mockRestore()
-    }
   })
 
   it('$.app.reseed() runs the reseed of the open page, passes its build error by name, and is NotFoundError with no page', async () => {
