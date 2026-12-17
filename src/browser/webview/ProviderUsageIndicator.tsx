@@ -95,7 +95,8 @@ export function ComposerProviderUsage({
   // Reset countdowns are minute-grained; a render-time clock is fresh enough.
   const now = Date.now()
 
-  // Hover: the most-used window (soonest reset breaking a tie), then the
+  // Hover: the 5-hour window when there is one, then the most-used window
+  // (soonest reset breaking a tie) when that is another one, then the
   // provider's one-line summary of the money figures.
   const headlineWindow = [...windows].sort(
     (a, b) =>
@@ -103,17 +104,17 @@ export function ComposerProviderUsage({
       (a.resetsAt ?? Number.POSITIVE_INFINITY) -
         (b.resetsAt ?? Number.POSITIVE_INFINITY),
   )[0]
-  const quotaLine = headlineWindow
-    ? [
-        t('tokenUsage.windowHeadline', {
-          pct: headlineWindow.usedPercent.toFixed(0),
-          window: t(windowLabelKey(headlineWindow, true)),
-        }),
-        resetText(headlineWindow.resetsAt, now),
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : undefined
+  const quotaWindows = [fiveHour, headlineWindow].filter(
+    (w, i, all): w is NonNullable<typeof w> => !!w && all.indexOf(w) === i,
+  )
+  const quotaLines = quotaWindows.map((w) => ({
+    key: `${w.kind}-${w.subject ?? ''}`,
+    title: t('tokenUsage.windowUsed', {
+      pct: w.usedPercent.toFixed(0),
+      window: t(windowLabelKey(w, false)),
+    }),
+    reset: resetText(w.resetsAt, now),
+  }))
   const moneyLine = (usageSummary(providerId, modelUsage).amounts ?? [])
     .map((a) =>
       t('tokenUsage.amountSummary', {
@@ -171,24 +172,34 @@ export function ComposerProviderUsage({
             </button>
           </PopoverTrigger>
         </TooltipTrigger>
-        {!open && (quotaLine || moneyLine) && (
+        {!open && (quotaLines.length > 0 || moneyLine) && (
           <TooltipContent
             side="bottom"
             align="end"
             className="text-xs"
             data-testid="composer-provider-usage-tooltip"
           >
-            {quotaLine && (
-              <div
-                className="font-medium tabular-nums"
-                data-testid="composer-plan-tooltip-line"
-              >
-                {quotaLine}
+            {quotaLines.map((line) => (
+              <div key={line.key} className="[&+&]:mt-1.5">
+                <div
+                  className="font-medium tabular-nums"
+                  data-testid="composer-plan-tooltip-line"
+                >
+                  {line.title}
+                </div>
+                {line.reset && (
+                  <div
+                    className="tabular-nums opacity-70"
+                    data-testid="composer-plan-tooltip-reset"
+                  >
+                    {line.reset}
+                  </div>
+                )}
               </div>
-            )}
+            ))}
             {moneyLine && (
               <div
-                className={cn('tabular-nums', quotaLine ? 'opacity-70' : 'font-medium')}
+                className={cn('tabular-nums', quotaLines.length > 0 ? 'opacity-70' : 'font-medium')}
                 data-testid="composer-money-tooltip-line"
               >
                 {moneyLine}

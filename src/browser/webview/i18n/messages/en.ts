@@ -1432,7 +1432,7 @@ export const en = {
   'tokenUsage.planUsageLimits': 'Plan usage limits',
   'tokenUsage.planUsageLimitsNamed': 'Plan usage limits · {plan}',
   'tokenUsage.planSummary': '{pct}% of {window}',
-  'tokenUsage.windowHeadline': '{pct}% of {window}',
+  'tokenUsage.windowUsed': '{window}: {pct}%',
   'tokenUsage.percent': '{pct}%',
   'tokenUsage.resetsIn': 'Resets in {duration}',
   'tokenUsage.resetsAt': 'Resets {time}',

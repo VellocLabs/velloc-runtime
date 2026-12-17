@@ -1395,7 +1395,7 @@ export const de: Messages = {
   'tokenUsage.planUsageLimits': 'Nutzungslimits des Tarifs',
   'tokenUsage.planUsageLimitsNamed': 'Nutzungslimits des Tarifs · {plan}',
   'tokenUsage.planSummary': '{pct} % des {window}',
-  'tokenUsage.windowHeadline': '{pct} % des {window}',
+  'tokenUsage.windowUsed': '{window}: {pct} %',
   'tokenUsage.percent': '{pct} %',
   'tokenUsage.resetsIn': 'Zurückgesetzt in {duration}',
   'tokenUsage.resetsAt': 'Zurückgesetzt {time}',

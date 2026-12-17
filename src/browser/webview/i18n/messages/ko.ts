@@ -1385,7 +1385,7 @@ export const ko: Messages = {
   'tokenUsage.planUsageLimits': '플랜 사용량 한도',
   'tokenUsage.planUsageLimitsNamed': '플랜 사용량 한도 · {plan}',
   'tokenUsage.planSummary': '{window}의 {pct}% 사용',
-  'tokenUsage.windowHeadline': '{window} {pct}%',
+  'tokenUsage.windowUsed': '{window}: {pct}%',
   'tokenUsage.percent': '{pct}%',
   'tokenUsage.resetsIn': '{duration} 후 초기화',
   'tokenUsage.resetsAt': '{time}에 초기화',

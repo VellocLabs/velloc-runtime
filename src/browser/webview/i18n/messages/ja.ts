@@ -1388,7 +1388,7 @@ export const ja: Messages = {
   'tokenUsage.planUsageLimits': 'プランの使用量上限',
   'tokenUsage.planUsageLimitsNamed': 'プランの使用量上限 · {plan}',
   'tokenUsage.planSummary': '{window}の {pct}% を使用',
-  'tokenUsage.windowHeadline': '{window} {pct}%',
+  'tokenUsage.windowUsed': '{window}: {pct}%',
   'tokenUsage.percent': '{pct}%',
   'tokenUsage.resetsIn': '{duration}後にリセット',
   'tokenUsage.resetsAt': '{time}にリセット',

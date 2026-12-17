@@ -1396,7 +1396,7 @@ export const fr: Messages = {
   'tokenUsage.planUsageLimits': 'Limites d\'utilisation du forfait',
   'tokenUsage.planUsageLimitsNamed': 'Limites d\'utilisation du forfait · {plan}',
   'tokenUsage.planSummary': '{pct} % de la {window}',
-  'tokenUsage.windowHeadline': '{pct} % de la {window}',
+  'tokenUsage.windowUsed': '{window} : {pct} %',
   'tokenUsage.percent': '{pct} %',
   'tokenUsage.resetsIn': 'Réinitialisation dans {duration}',
   'tokenUsage.resetsAt': 'Réinitialisation {time}',

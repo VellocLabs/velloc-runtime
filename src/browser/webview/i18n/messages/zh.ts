@@ -1383,7 +1383,7 @@ export const zh: Messages = {
   'tokenUsage.planUsageLimits': '套餐用量限制',
   'tokenUsage.planUsageLimitsNamed': '套餐用量限制 · {plan}',
   'tokenUsage.planSummary': '已用{window}的 {pct}%',
-  'tokenUsage.windowHeadline': '{window} {pct}%',
+  'tokenUsage.windowUsed': '{window}：{pct}%',
   'tokenUsage.percent': '{pct}%',
   'tokenUsage.resetsIn': '{duration}后重置',
   'tokenUsage.resetsAt': '{time}重置',
