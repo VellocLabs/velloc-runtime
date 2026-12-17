@@ -26,6 +26,7 @@ import { useSettingsBridge } from "../../nexusSettingsBridge";
 import { useCapabilities } from "../../useCan";
 import { UI_LOCALE_OPTIONS, matchUiLocale } from "../appearanceOptions";
 import { profileSnapshot, profileSetField } from "../clients";
+import { noteGreetingProfile } from "@/components/assistant-ui/new-session-greeting";
 import type { ProfileFieldPatch } from "../clients";
 import { SETTINGS_SELECT_WIDTH,
   SettingsCard,
@@ -286,10 +287,14 @@ export function GeneralSection({
       try {
         const result = await profileSetField(bridge, patch);
         setValues(result.values);
+        noteGreetingProfile(result.values);
       } catch {
         // Re-read the authoritative disk state on a failed write.
         const snap = await profileSnapshot(bridge).catch(() => null);
-        if (snap) setValues(snap.values);
+        if (snap) {
+          setValues(snap.values);
+          noteGreetingProfile(snap.values);
+        }
       }
     },
     [bridge],

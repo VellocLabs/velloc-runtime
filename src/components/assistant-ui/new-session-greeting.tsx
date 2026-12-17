@@ -12,6 +12,16 @@ export function greetingName(values: { callName?: string; fullName?: string } | 
 // The last name read, so a later new session greets at once.
 let lastName: string | null = null;
 
+/** Takes the profile just saved, so the next new session greets with the new name at once. */
+export function noteGreetingProfile(values: { callName?: string; fullName?: string }): void {
+  lastName = greetingName(values);
+}
+
+/** The name the next new session starts with; null before any read. */
+export function rememberedGreetingName(): string | null {
+  return lastName;
+}
+
 /** Test seam: forget the remembered name. */
 export function resetGreetingNameForTest(): void {
   lastName = null;
