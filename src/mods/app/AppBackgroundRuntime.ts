@@ -747,7 +747,7 @@ export class AppBackgroundRuntime {
   /**
    * Raises an event on a loaded module under a budget, ended early when the
    * module goes. The hooks' answer, or undefined after a failure or the budget,
-   * reported unless the module is gone. `fate.late` is set when the budget ended it.
+   * reported unless the module is gone. `fate.late` is set when the budget ran out.
    */
   private async raise(
     module: Module,
@@ -784,7 +784,8 @@ export class AppBackgroundRuntime {
       }
       return undefined
     } finally {
-      if (fate) fate.late = controller.signal.aborted && !module.gone.signal.aborted
+      // Past the deadline counts as late even when the answer came in before the wall's timer ran.
+      if (fate) fate.late = (controller.signal.aborted || wall.remainingMs() === 0) && !module.gone.signal.aborted
       wall.stop()
       module.walls.delete(wall)
       module.gone.signal.removeEventListener('abort', onGone)
