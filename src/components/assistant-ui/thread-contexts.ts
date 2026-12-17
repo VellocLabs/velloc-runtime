@@ -114,8 +114,8 @@ export const PermissionModeProvider = PermissionModeContext.Provider;
 // callbacks; a null default ⇒ the chip renders nothing (agent/chat sessions,
 // mock/dev hosts, tests, storybook).
 export type ProjectFolderControls = {
-  /** Session template type. The chip renders for any type on a picker-capable
-   *  host; `'code'` is the only one that is *forced* to bind a folder. */
+  /** Session template type. A chat session renders no chip; `'code'` is the
+   *  only type that is *forced* to bind a folder. */
   templateType: string;
   /** Host can open a native folder picker — gates the whole chip. */
   canPick: boolean;

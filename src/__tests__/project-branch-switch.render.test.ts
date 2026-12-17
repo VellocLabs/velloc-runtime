@@ -52,6 +52,28 @@ describe('ProjectBranchChip — Switch branch', () => {
     expect(screen.queryByRole('menu')).toBeNull()
   })
 
+  it('hovering Switch branch opens the list beside the menu, hovering Copy closes it', () => {
+    openSwitch(['feature-a', 'main'])
+    const mainMenu = screen.getAllByRole('menu')[0]
+    fireEvent.pointerOver(screen.getByRole('menuitem', { name: /Switch branch/ }), { pointerType: 'mouse' })
+    const list = screen.getByTestId('branch-switch-menu')
+    expect(mainMenu.contains(list), 'the scrolling menu would clip it').toBe(false)
+    fireEvent.pointerOver(screen.getByRole('menuitem', { name: /Copy branch name/ }), { pointerType: 'mouse' })
+    expect(screen.queryByTestId('branch-switch-menu')).toBeNull()
+  })
+
+  it('a click after hovering keeps the list open and focuses the search box', () => {
+    openSwitch(['feature-a', 'main'])
+    const row = screen.getByRole('menuitem', { name: /Switch branch/ })
+    fireEvent.pointerOver(row, { pointerType: 'mouse' })
+    expect(screen.getByRole('searchbox')).not.toBe(document.activeElement)
+    fireEvent.click(row)
+    expect(screen.getByTestId('branch-switch-menu')).toBeTruthy()
+    expect(screen.getByRole('searchbox')).toBe(document.activeElement)
+    fireEvent.click(row)
+    expect(screen.queryByTestId('branch-switch-menu')).toBeNull()
+  })
+
   it('has no Switch branch without a branch list', () => {
     openSwitch(undefined)
     expect(screen.queryByRole('menuitem', { name: /Switch branch/ })).toBeNull()

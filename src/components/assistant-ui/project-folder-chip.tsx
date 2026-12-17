@@ -42,7 +42,7 @@ import { useSavedEnvironments, useSessionEnvironmentSummary } from "./use-enviro
 import { InstructionsDialog } from "./session-instructions-dialog";
 import { MemoryDialog } from "./session-memory-dialog";
 import { notifyEnvironmentSaved } from "./environment-saved-signal";
-import { useMenuRoomAbove } from "./use-menu-room-above";
+import { useMenuBeside, useMenuRoomAbove } from "./use-menu-room-above";
 
 const ITEM_CLASS = "flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight";
 const SEPARATOR = <div className="mx-1 my-1 h-px bg-border" aria-hidden="true" />;
@@ -58,15 +58,29 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
   const rootRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [switching, setSwitching] = useState(false);
+  const [hoverOpened, setHoverOpened] = useState(false);
+  const [focusSwitch, setFocusSwitch] = useState(false);
   const [query, setQuery] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   useMenuRoomAbove(menuRef, open);
+  const switchRef = useRef<HTMLDivElement>(null);
+  const switchInputRef = useRef<HTMLInputElement>(null);
+  useMenuRoomAbove(switchRef, open && switching);
+  useMenuBeside(menuRef, switchRef, open && switching);
   useEffect(() => {
     if (!open) {
       setSwitching(false);
+      setHoverOpened(false);
+      setFocusSwitch(false);
       setQuery("");
     }
   }, [open]);
+  useEffect(() => {
+    if (open && switching && focusSwitch) {
+      switchInputRef.current?.focus();
+      setFocusSwitch(false);
+    }
+  }, [open, switching, focusSwitch]);
   const canSwitch = !!composer && !!branches && branches.length > 0;
   const needle = query.trim().toLowerCase();
   const shownBranches = (branches ?? []).filter((name) => !needle || name.toLowerCase().includes(needle));
@@ -132,7 +146,21 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
               role="menuitem"
               aria-haspopup="menu"
               aria-expanded={switching}
-              onClick={() => setSwitching((s) => !s)}
+              onClick={() => {
+                if (switching && hoverOpened) {
+                  setFocusSwitch(true);
+                } else {
+                  setSwitching((s) => !s);
+                  if (!switching) setFocusSwitch(true);
+                }
+                setHoverOpened(false);
+              }}
+              onPointerEnter={(event) => {
+                if (event.pointerType === "mouse") {
+                  setSwitching(true);
+                  setHoverOpened(true);
+                }
+              }}
               className="aui-project-branch-switch flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
             >
               <GitBranchIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
@@ -144,44 +172,56 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
             type="button"
             role="menuitem"
             onClick={handleCopy}
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse") {
+                setSwitching(false);
+                setHoverOpened(false);
+                setFocusSwitch(false);
+              }
+            }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
           >
             <CopyIcon className="size-3.5 shrink-0 opacity-70" aria-hidden="true" />
             <span>{t("projectFolder.copyBranch")}</span>
           </button>
-          {switching && canSwitch && (
-            <div className="aui-project-branch-switch-menu absolute bottom-0 left-full z-50 ml-1 w-72 rounded-xl border bg-background p-1 shadow-md">
-              <div className="flex items-center gap-2 px-2.5 py-1.5">
-                <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
-                <input
-                  type="search"
-                  autoFocus
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t("projectFolder.searchBranches")}
-                  aria-label={t("projectFolder.searchBranches")}
-                  className="aui-project-branch-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                />
-              </div>
-              {SEPARATOR}
-              <div role="menu" className="max-h-64 overflow-y-auto">
-                {shownBranches.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={name === branch}
-                    title={name}
-                    onClick={() => handlePick(name)}
-                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
-                  >
-                    <span className="truncate">{name}</span>
-                    {name === branch && <CheckIcon className="size-3.5 shrink-0" />}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
+        </div>
+      )}
+      {/* Beside the menu, not inside it: the menu scrolls and would clip it. */}
+      {open && switching && canSwitch && (
+        <div
+          ref={switchRef}
+          data-testid="branch-switch-menu"
+          className="aui-project-branch-switch-menu absolute bottom-full z-50 mb-1 w-72 max-w-[calc(100vw-1rem)] rounded-xl border bg-background p-1 shadow-md"
+        >
+          <div className="flex items-center gap-2 px-2.5 py-1.5">
+            <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+            <input
+              ref={switchInputRef}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("projectFolder.searchBranches")}
+              aria-label={t("projectFolder.searchBranches")}
+              className="aui-project-branch-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            />
+          </div>
+          {SEPARATOR}
+          <div role="menu" className="max-h-64 overflow-y-auto">
+            {shownBranches.map((name) => (
+              <button
+                key={name}
+                type="button"
+                role="menuitemradio"
+                aria-checked={name === branch}
+                title={name}
+                onClick={() => handlePick(name)}
+                className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
+              >
+                <span className="truncate">{name}</span>
+                {name === branch && <CheckIcon className="size-3.5 shrink-0" />}
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>
@@ -275,10 +315,11 @@ export const CurrentProjectFolderChip: FC = () => {
   }, [open]);
 
   // Gate: any session on a folder-picker-capable host gets the chip. `code` is
-  // *forced* to bind (needsProjectFolder); agent/chat/project default to their
+  // *forced* to bind (needsProjectFolder); agent/project default to their
   // per-type `<type>` root and may pick a different folder before the
   // first message. Mock/dev hosts (no native picker) still get no chip.
-  if (!controls || !controls.canPick) {
+  // A chat session has no folder or environment to choose (F-9).
+  if (!controls || !controls.canPick || controls.templateType === "chat") {
     return null;
   }
 

@@ -10,7 +10,7 @@ import {
   SettingsIcon,
   XIcon,
 } from "lucide-react";
-import { type FC, type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
+import { type FC, type ReactNode, useEffect, useRef, useState } from "react";
 import { useT } from "@/browser/webview/i18n";
 import {
   environmentPlaces,
@@ -22,7 +22,7 @@ import {
   type Place,
   type PlaceSources,
 } from "./sessionPlaceModel";
-import { MENU_VIEWPORT_MARGIN, useMenuRoomAbove } from "./use-menu-room-above";
+import { useMenuBeside, useMenuRoomAbove } from "./use-menu-room-above";
 
 const PANEL_CLASS =
   "absolute bottom-full z-50 mb-1 w-64 max-w-[calc(100vw-1rem)] overflow-x-hidden rounded-xl border bg-background p-1 shadow-md";
@@ -64,27 +64,34 @@ const RowAction: FC<{ label: string; testId: string; onPress: () => void; childr
   </button>
 );
 
-const SearchField: FC<{ label: string; value: string; onChange: (value: string) => void }> = ({
+const SearchField: FC<{ label: string; value: string; onChange: (value: string) => void; autoFocus?: boolean }> = ({
   label,
   value,
   onChange,
-}) => (
-  <>
-    <div className="flex items-center gap-2 px-2.5 py-1.5">
-      <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
-      <input
-        type="search"
-        autoFocus
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={label}
-        aria-label={label}
-        className="aui-project-folder-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-      />
-    </div>
-    {SEPARATOR}
-  </>
-);
+  autoFocus = true,
+}) => {
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (autoFocus) inputRef.current?.focus();
+  }, [autoFocus]);
+  return (
+    <>
+      <div className="flex items-center gap-2 px-2.5 py-1.5">
+        <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+        <input
+          ref={inputRef}
+          type="search"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          placeholder={label}
+          aria-label={label}
+          className="aui-project-folder-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+        />
+      </div>
+      {SEPARATOR}
+    </>
+  );
+};
 
 type RowProps<P extends Place> = {
   place: P;
@@ -210,21 +217,6 @@ const OpenFolderRow: FC<{ actions: PlaceMenuActions }> = ({ actions }) => {
 
 type ListName = "folders" | "environments";
 
-/** Puts the second menu beside the first, or over it when the window has no room. */
-function useBesideMenu(
-  menuRef: RefObject<HTMLElement | null>,
-  panelRef: RefObject<HTMLElement | null>,
-  list: ListName | null,
-): void {
-  useLayoutEffect(() => {
-    const menu = menuRef.current;
-    const panel = panelRef.current;
-    if (!menu || !panel) return;
-    const right = menu.getBoundingClientRect().right + panel.offsetWidth + MENU_VIEWPORT_MARGIN;
-    panel.style.left = right <= window.innerWidth ? `${menu.offsetWidth + 4}px` : "0px";
-  }, [menuRef, panelRef, list]);
-}
-
 /**
  * The composer's folder menu before the first message (F-9): search, open a
  * folder, what is chosen with the latest others, and the Folders and
@@ -242,9 +234,10 @@ export const SessionPlaceMenu: FC<{
   const [query, setQuery] = useState("");
   const [folderQuery, setFolderQuery] = useState("");
   const [list, setList] = useState<ListName | null>(null);
+  const [listFocus, setListFocus] = useState(false);
   useMenuRoomAbove(menuRef, true);
   useMenuRoomAbove(panelRef, list !== null);
-  useBesideMenu(menuRef, panelRef, list);
+  useMenuBeside(menuRef, panelRef, list);
 
   const only = sources.chosen.folders.length <= 1;
   const row = (place: Place, inList: boolean) =>
@@ -269,7 +262,16 @@ export const SessionPlaceMenu: FC<{
       aria-haspopup="menu"
       aria-expanded={list === name}
       data-testid={`folder-menu-${name}`}
-      onClick={() => setList(name)}
+      onClick={() => {
+        setList(name);
+        setListFocus(true);
+      }}
+      onPointerEnter={(event) => {
+        if (event.pointerType === "mouse") {
+          setList(name);
+          setListFocus(false);
+        }
+      }}
       className={`${ITEM_CLASS} ${list === name ? "bg-highlight" : ""}`}
     >
       {icon}
@@ -279,14 +281,29 @@ export const SessionPlaceMenu: FC<{
   );
   const latest = (
     <>
-      <OpenFolderRow actions={actions} />
-      {places.map((place) => row(place, false))}
+      {/* Moving onto another row closes the second menu that hovering opened. */}
+      <div
+        role="none"
+        data-testid="folder-menu-latest"
+        onPointerEnter={(event) => {
+          if (event.pointerType === "mouse") {
+            setList(null);
+            setListFocus(false);
+          }
+        }}
+      >
+        <OpenFolderRow actions={actions} />
+        {places.map((place) => row(place, false))}
+      </div>
       {hidden > 0 ? (
         <button
           type="button"
           role="menuitem"
           data-testid="folder-menu-more"
-          onClick={() => setList("folders")}
+          onClick={() => {
+            setList("folders");
+            setListFocus(true);
+          }}
           className={`${ITEM_CLASS} text-muted-foreground`}
         >
           {t("projectFolder.moreFolders", { count: hidden })}
@@ -317,6 +334,7 @@ export const SessionPlaceMenu: FC<{
           onChange={(value) => {
             setQuery(value);
             setList(null);
+            setListFocus(false);
           }}
         />
         <div role="menu" aria-label={t("projectFolder.placeMenu")}>
@@ -327,7 +345,12 @@ export const SessionPlaceMenu: FC<{
       </div>
       {list === "folders" ? (
         <div ref={panelRef} key="folders" data-testid="folder-menu-list" className={PANEL_CLASS}>
-          <SearchField label={t("projectFolder.search")} value={folderQuery} onChange={setFolderQuery} />
+          <SearchField
+            label={t("projectFolder.search")}
+            value={folderQuery}
+            onChange={setFolderQuery}
+            autoFocus={listFocus}
+          />
           <div role="menu" aria-label={t("projectFolder.folders")}>
             {rowsOrNone(folders.filter((place) => placeMatches(place, folderQuery)))}
             {actions.onOpenFolder ? SEPARATOR : null}

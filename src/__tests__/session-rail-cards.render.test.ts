@@ -138,6 +138,12 @@ describe('the Environment card', () => {
     expect(screen.queryByTestId('session-card-context')).toBeNull()
   })
 
+  it('a chat session never draws it', () => {
+    render(tree({}, {}, { ...FOLDER, templateType: 'chat' }))
+    expect(screen.queryByTestId('session-card-environment')).toBeNull()
+  })
+
+
   it('starts folded to its name', () => {
     render(tree({ loadContextPanel: async () => FIGURES }))
     expect(screen.queryByTestId('session-card-environment-rows')).toBeNull()
