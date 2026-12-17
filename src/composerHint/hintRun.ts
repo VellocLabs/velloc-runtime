@@ -27,8 +27,9 @@ export const COMPOSER_HINT_CALLER = 'composer_hint'
 export const HINT_MIN_REPLIES = 2
 
 /**
- * Conversation size in input tokens up to which a provider that shows no
- * caching is still asked: a resend that small is cheap at the full rate.
+ * Tokens of the last reply billed at the full rate, input and output
+ * together, above which the hint is not asked: a continuation pays the full
+ * rate again for them, since neither is read from a cache yet.
  */
 export const HINT_COLD_INPUT_TOKENS = 10_000
 
@@ -60,16 +61,13 @@ const tokenCount = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : 0
 
 /**
- * The provider shows no caching of the conversation and resending it is not
- * cheap: the reply neither read from nor wrote to a cache, and its whole
- * input exceeds `HINT_COLD_INPUT_TOKENS`. A provider that caches keeps the
- * kept request's prefix, so the hint pays only for what follows it.
+ * The hint would pay the full rate for too much: the last reply's full-rate
+ * input and its output exceed `HINT_COLD_INPUT_TOKENS`. Cached input is left
+ * out; the continuation reads it from the cache again.
  */
 function coldInputOf(row: Message): boolean {
   const usage = (row as { message?: { usage?: Record<string, unknown> } }).message?.usage
-  const read = tokenCount(usage?.cache_read_input_tokens)
-  if (read > 0 || tokenCount(usage?.cache_creation_input_tokens) > 0) return false
-  return tokenCount(usage?.input_tokens) > HINT_COLD_INPUT_TOKENS
+  return tokenCount(usage?.input_tokens) + tokenCount(usage?.output_tokens) > HINT_COLD_INPUT_TOKENS
 }
 
 export type HintGateInput = {
@@ -87,7 +85,7 @@ export type HintGateInput = {
  * with a reply to the request that was kept, sent to a provider that is not a
  * router, in a conversation with at least `HINT_MIN_REPLIES` replies,
  * outside plan mode, when no closing question waits, and unless the last
- * reply shows no cache use with more than `HINT_COLD_INPUT_TOKENS` input.
+ * reply's full-rate input and output exceed `HINT_COLD_INPUT_TOKENS`.
  */
 export function hintSkipReason(input: HintGateInput): HintSkip | null {
   const { params, verdict, witness } = input

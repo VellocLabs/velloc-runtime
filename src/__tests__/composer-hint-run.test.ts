@@ -177,32 +177,21 @@ describe('hintSkipReason', () => {
     ).toBe('cold_cache')
   })
 
-  it('asks whenever the last reply used the cache, however large its full-rate input', () => {
+  it('counts the full-rate input and the output of the last reply, never its cached input', () => {
     const base = scene()
-    const usages: Array<Record<string, number>> = [
-      { input_tokens: 50_270, cache_read_input_tokens: 51_456 },
-      { input_tokens: 40_000, cache_read_input_tokens: 5_000 },
-      { input_tokens: 150_000, cache_creation_input_tokens: 150_000 },
+    const cases: Array<[Record<string, number>, string | null]> = [
+      [{ input_tokens: 300, output_tokens: 200, cache_read_input_tokens: 198_656 }, null],
+      [{ input_tokens: 50_270, output_tokens: 800, cache_read_input_tokens: 51_456 }, 'cold_cache'],
+      [{ input_tokens: 6_000, output_tokens: 6_000 }, 'cold_cache'],
+      [{ input_tokens: 2_000, cache_creation_input_tokens: 150_000 }, null],
     ]
-    for (const usage of usages) {
-      const warm = reply('a2', 'Fixed.')
-      ;(warm as unknown as { message: { usage: Record<string, number> } }).message.usage = usage
+    for (const [usage, expected] of cases) {
+      const last = reply('a2', 'Fixed.')
+      ;(last as unknown as { message: { usage: Record<string, number> } }).message.usage = usage
       expect(
-        hintSkipReason({ ...base, params: { ...base.params, assistantMessages: [warm] }, closingQuestion: false }),
-      ).toBeNull()
+        hintSkipReason({ ...base, params: { ...base.params, assistantMessages: [last] }, closingQuestion: false }),
+      ).toBe(expected)
     }
-  })
-
-  it('asks a provider with no cache use while the conversation is small', () => {
-    const base = scene()
-    const small = reply('a2', 'Fixed.')
-    ;(small as unknown as { message: { usage: Record<string, number> } }).message.usage = {
-      input_tokens: HINT_COLD_INPUT_TOKENS,
-      cache_read_input_tokens: 0,
-    }
-    expect(
-      hintSkipReason({ ...base, params: { ...base.params, assistantMessages: [small] }, closingQuestion: false }),
-    ).toBeNull()
   })
 })
 
