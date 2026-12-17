@@ -28,7 +28,7 @@ export const HINT_MIN_REPLIES = 2
 
 /**
  * Input tokens of the last reply billed at the full rate, above which a reply
- * that read nothing from the provider's cache shows the provider is not
+ * that read fewer tokens from the provider's cache shows the provider is not
  * caching the conversation.
  */
 export const HINT_COLD_INPUT_TOKENS = 10_000
@@ -61,14 +61,14 @@ const tokenCount = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) ? value : 0
 
 /**
- * The reply's input was not served from a cache: nothing was read from one
- * and the full-rate input is large. Full-rate input next to a cache read is
- * only what the turn added, which the provider caches once it has seen it.
+ * The reply's input was mostly not served from a cache: its full-rate input
+ * is large and outweighs what it read from one. Full-rate input next to a
+ * larger cache read is what the turn added, cached once the provider saw it.
  */
 function coldInputOf(row: Message): boolean {
   const usage = (row as { message?: { usage?: Record<string, unknown> } }).message?.usage
-  if (tokenCount(usage?.cache_read_input_tokens) > 0) return false
-  return tokenCount(usage?.input_tokens) > HINT_COLD_INPUT_TOKENS
+  const fullRate = tokenCount(usage?.input_tokens)
+  return fullRate > HINT_COLD_INPUT_TOKENS && fullRate > tokenCount(usage?.cache_read_input_tokens)
 }
 
 export type HintGateInput = {
@@ -86,8 +86,8 @@ export type HintGateInput = {
  * with a reply to the request that was kept, sent to a provider that is not a
  * router, in a conversation with at least `HINT_MIN_REPLIES` replies,
  * outside plan mode, when no closing question waits, and unless the last
- * reply read nothing from the provider's cache and billed more than
- * `HINT_COLD_INPUT_TOKENS` input tokens at the full rate.
+ * reply billed more than `HINT_COLD_INPUT_TOKENS` input tokens at the full
+ * rate and more than it read from the provider's cache.
  */
 export function hintSkipReason(input: HintGateInput): HintSkip | null {
   const { params, verdict, witness } = input
