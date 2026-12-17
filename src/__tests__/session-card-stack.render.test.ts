@@ -26,6 +26,7 @@ import {
   type BackgroundTasksContextValue,
 } from '@/components/assistant-ui/background-tasks-context'
 import { SessionConnectorsContext } from '@/components/assistant-ui/session-connectors-context'
+import { ProjectFolderContext, type ProjectFolderControls } from '@/components/assistant-ui/thread-contexts'
 import type { SessionMcpServerView } from '@/browser/worker/workerProtocol'
 import { LAYOUT_STORAGE_KEY, flushLayoutStorage, loadSessionCardPrefs } from '@/browser/webview/layout/layoutStorage'
 import type { TurnDiffMeta } from '@/utils/turnDiffs'
@@ -72,6 +73,7 @@ type Draw = {
   docked?: boolean
   popover?: Omit<SessionCardsPopover, 'docked'> | null
   figures?: SessionChangeFigures | null
+  folder?: ProjectFolderControls
 }
 
 function tree({
@@ -84,7 +86,12 @@ function tree({
   docked = true,
   popover = null,
   figures = null,
+  folder,
 }: Draw): ReactNode {
+  const stack = createElement(SessionCardStack, { history })
+  const folded = folder
+    ? createElement(ProjectFolderContext.Provider, { value: folder }, stack)
+    : stack
   return createElement(
     SessionCardsPopoverContext.Provider,
     { value: { docked, open: popover?.open ?? false, onClose: popover?.onClose ?? (() => {}) } },
@@ -103,7 +110,7 @@ function tree({
         createElement(
           SessionConnectorsContext.Provider,
           { value: { servers: connectors, openMcpSettings } },
-          createElement(SessionCardStack, { history }),
+          folded,
         ),
       ),
     ),
@@ -426,6 +433,21 @@ describe('SessionCardStack — Show menu and order', () => {
     fireEvent.click(screen.getByTestId('session-card-menu-reset'))
     await waitFor(() => expect(screen.queryAllByTestId('session-card-changes')).toHaveLength(2))
     expect(loadSessionCardPrefs().hidden).toEqual([])
+  })
+
+  it('a chat session has no Environment entry in its Show menu', async () => {
+    const folder: ProjectFolderControls = {
+      templateType: 'chat',
+      canPick: true,
+      needsProjectFolder: false,
+      locked: false,
+      onSelectFolder: () => {},
+    }
+    render(tree({ folder, tasks: { runningTaskCount: 1 } }))
+    fireEvent.contextMenu(screen.getByTestId('session-card-stack'))
+    await screen.findByTestId('session-card-menu')
+    expect(screen.queryByTestId('session-card-menu-environment')).toBeNull()
+    expect(screen.getByTestId('session-card-menu-tasks')).toBeTruthy()
   })
 
   it('the menu lists only the information cards, never a mod pane', async () => {
