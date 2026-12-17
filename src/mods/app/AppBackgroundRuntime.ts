@@ -765,11 +765,16 @@ export class AppBackgroundRuntime {
     module.walls.add(wall)
     const onGone = () => controller.abort()
     module.gone.signal.addEventListener('abort', onGone, { once: true })
+    // The dispatcher's own budget can end a hook before this wall does; that is late too.
+    let hookExpired = false
     try {
       const result: unknown = await module.dispatcher.dispatch(event, payload, () => undefined, {
         signal: controller.signal,
         accepts: () => true,
         budgetMs: timeoutMs,
+        trace: entries => {
+          hookExpired = entries.some(entry => entry.outcome === 'expired')
+        },
         // What a `$` call of the hook is told it was made during, and for whom.
         scope: by ? { event, by } : { event },
       })
@@ -784,7 +789,7 @@ export class AppBackgroundRuntime {
       }
       return undefined
     } finally {
-      if (fate) fate.late = controller.signal.aborted && !module.gone.signal.aborted
+      if (fate) fate.late = (controller.signal.aborted || hookExpired) && !module.gone.signal.aborted
       wall.stop()
       module.walls.delete(wall)
       module.gone.signal.removeEventListener('abort', onGone)

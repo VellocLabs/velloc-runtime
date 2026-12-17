@@ -162,41 +162,41 @@ export const ProjectBranchChip: FC<{ branch: string; branches?: string[] }> = ({
       )}
       {/* Beside the menu, not inside it: the menu scrolls and would clip it. */}
       {open && switching && canSwitch && (
-            <div
-              ref={switchRef}
-              data-testid="branch-switch-menu"
-              className="aui-project-branch-switch-menu absolute bottom-full z-50 mb-1 w-72 max-w-[calc(100vw-1rem)] rounded-xl border bg-background p-1 shadow-md"
-            >
-              <div className="flex items-center gap-2 px-2.5 py-1.5">
-                <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
-                <input
-                  type="search"
-                  autoFocus
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={t("projectFolder.searchBranches")}
-                  aria-label={t("projectFolder.searchBranches")}
-                  className="aui-project-branch-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-                />
-              </div>
-              {SEPARATOR}
-              <div role="menu" className="max-h-64 overflow-y-auto">
-                {shownBranches.map((name) => (
-                  <button
-                    key={name}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={name === branch}
-                    title={name}
-                    onClick={() => handlePick(name)}
-                    className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
-                  >
-                    <span className="truncate">{name}</span>
-                    {name === branch && <CheckIcon className="size-3.5 shrink-0" />}
-                  </button>
-                ))}
-              </div>
-            </div>
+        <div
+          ref={switchRef}
+          data-testid="branch-switch-menu"
+          className="aui-project-branch-switch-menu absolute bottom-full z-50 mb-1 w-72 max-w-[calc(100vw-1rem)] rounded-xl border bg-background p-1 shadow-md"
+        >
+          <div className="flex items-center gap-2 px-2.5 py-1.5">
+            <SearchIcon className="size-3.5 shrink-0 opacity-60" aria-hidden="true" />
+            <input
+              type="search"
+              autoFocus
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t("projectFolder.searchBranches")}
+              aria-label={t("projectFolder.searchBranches")}
+              className="aui-project-branch-search min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            />
+          </div>
+          {SEPARATOR}
+          <div role="menu" className="max-h-64 overflow-y-auto">
+            {shownBranches.map((name) => (
+              <button
+                key={name}
+                type="button"
+                role="menuitemradio"
+                aria-checked={name === branch}
+                title={name}
+                onClick={() => handlePick(name)}
+                className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-highlight"
+              >
+                <span className="truncate">{name}</span>
+                {name === branch && <CheckIcon className="size-3.5 shrink-0" />}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );
