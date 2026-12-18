@@ -31,6 +31,8 @@ export class PresenceTable {
   private readonly byConnection = new Map<string, string>()
   private readonly visibleByConnection = new Map<string, boolean>()
   private readonly activeByConnection = new Map<string, boolean>()
+  /** Connections that reported over the network: pages on another machine. */
+  private readonly remoteConnections = new Set<string>()
   private readonly activityListeners = new Set<(activity: PresenceActivity) => void>()
   /** By panel: what a desktop window viewed when it went away. */
   private readonly leftOpen = new Map<string, string>()
@@ -52,6 +54,7 @@ export class PresenceTable {
     this.set(connectionId, null)
     const reported = this.visibleByConnection.delete(connectionId)
     this.activeByConnection.delete(connectionId)
+    this.remoteConnections.delete(connectionId)
     if (reported) this.emitActivity('closed')
   }
 
@@ -83,11 +86,14 @@ export class PresenceTable {
   /**
    * `connectionId`'s person used its page, or its page was shown or hidden, or
    * its window gained or lost activation. A client that does not report
-   * `active` counts as active while visible.
+   * `active` counts as active while visible. `remote`: the page is on another
+   * machine.
    */
-  reportActivity(connectionId: string, visible: boolean, active: boolean = visible): void {
+  reportActivity(connectionId: string, visible: boolean, active: boolean = visible, remote = false): void {
     this.visibleByConnection.set(connectionId, visible)
     this.activeByConnection.set(connectionId, active)
+    if (remote) this.remoteConnections.add(connectionId)
+    else this.remoteConnections.delete(connectionId)
     this.emitActivity('used')
   }
 
@@ -100,6 +106,18 @@ export class PresenceTable {
   /** Some connection last reported its window active. */
   anyActive(): boolean {
     for (const active of this.activeByConnection.values()) if (active) return true
+    return false
+  }
+
+  /** Some page on this machine last reported itself visible. */
+  anyLocalVisible(): boolean {
+    for (const [id, visible] of this.visibleByConnection) if (visible && !this.remoteConnections.has(id)) return true
+    return false
+  }
+
+  /** Some page on this machine last reported its window active. */
+  anyLocalActive(): boolean {
+    for (const [id, active] of this.activeByConnection) if (active && !this.remoteConnections.has(id)) return true
     return false
   }
 
@@ -167,7 +185,12 @@ export function registerPresenceCapability(registry: CapabilityRegistry, table: 
     handle: async request => {
       if (request.route.act === 'reportActivity') {
         const { visible, active } = request.payload as ReportActivityPayload
-        table.reportActivity(request.conn.connectionId, visible, active ?? visible)
+        table.reportActivity(
+          request.conn.connectionId,
+          visible,
+          active ?? visible,
+          request.conn.transport === 'websocket',
+        )
         return undefined
       }
       if (request.route.act !== 'setViewing') {

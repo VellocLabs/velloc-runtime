@@ -73,4 +73,14 @@ export type AppInfoBridgeActionMap = {
       skipped?: 'app_active'
     }
   }
+  /**
+   * Host-pushed event, not a request: one of the host's windows took the
+   * foreground (`active: true`) or none holds it any more (P-3). `false` is
+   * repeated on later foreground changes; sent by a host that lists
+   * `appInfo.onAppActiveChanged`.
+   */
+  onAppActiveChanged: {
+    payload: { active: boolean }
+    result: never
+  }
 }

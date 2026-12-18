@@ -2,8 +2,10 @@
  * When the runtime asks the host to purge the desktop's render caches (P-3).
  * Idle: no turn and no activity for `RENDER_CACHE_IDLE_PURGE_MS` purges once;
  * activity or a turn end re-arms it. Inactive: the last active window losing
- * activation purges every target with a trim, once per transition, even during
- * a turn; a skipped purge is retried when the pages go hidden. Every purge
+ * activation, or the last visible page going away, purges every target with a
+ * trim, once per transition, even during a turn; a skipped purge is retried
+ * when the pages go hidden. A host that reports its own foreground state
+ * decides activation instead of the pages, a remote one included. Every purge
  * waits out the startup grace and keeps the minimum interval from the last.
  */
 import type { RenderCacheTarget, WorkingSetTrimOutcome } from '../browser/bridge/protocol/appInfo'
@@ -87,6 +89,12 @@ export class RenderCachePolicy {
   private idleTimer: unknown = null
   private settleTimer: unknown = null
   private gateTimer: unknown = null
+  /** The settle delay runs for pages that went away; a page shown again calls it off. */
+  private settleForGone = false
+  /** The host's last foreground report; null until it has reported. */
+  private hostActive: boolean | null = null
+  /** The pages' last activation report; null until one has reported. */
+  private pagesActive: boolean | null = null
   private busy = false
   private purgedSinceActivity = false
   /** Null until a client has reported. */
@@ -142,25 +150,64 @@ export class RenderCachePolicy {
   noteVisibility(anyVisible: boolean): void {
     this.visible = anyVisible
     if (!anyVisible) this.retrySkippedInactive()
+    else if (this.settleForGone) this.clearSettle()
   }
 
-  /** Whether any client window is active now; only an active-to-inactive change purges. */
-  noteActive(anyActive: boolean): void {
-    const was = this.active
-    this.active = anyActive
-    if (anyActive) {
-      this.clearSettle()
-      this.inactiveWaiting = false
-      this.inactiveSkipped = false
+  /**
+   * The host says whether one of its windows holds the foreground. From its
+   * first report on the host alone decides activation: every report of none
+   * purges, whether or not a page ever reported active and even while a
+   * remote page is in use. The host repeats a report of none; only the first
+   * after a window was in front, or the first ever, counts.
+   */
+  noteAppActive(active: boolean): void {
+    if (!active && this.hostActive === false) return
+    this.hostActive = active
+    if (active) {
+      this.activate()
       return
     }
-    if (was !== true || this.disposed) return
+    this.active = false
+    this.settleInactive()
+  }
+
+  /**
+   * Whether any client window is active now; only an active-to-inactive change
+   * purges. Ignored once the host reports its own foreground state.
+   */
+  noteActive(anyActive: boolean): void {
+    const was = this.pagesActive
+    this.pagesActive = anyActive
+    if (this.hostActive !== null) return
+    if (anyActive) {
+      this.activate()
+      return
+    }
+    this.active = false
+    if (was !== true) return
+    this.settleInactive()
+  }
+
+  private activate(): void {
+    this.active = true
     this.clearSettle()
-    this.settleTimer = this.setTimer(() => {
-      this.settleTimer = null
-      this.inactiveWaiting = true
-      void this.fireInactive()
-    }, this.inactiveSettleMs)
+    this.inactiveWaiting = false
+    this.inactiveSkipped = false
+  }
+
+  /**
+   * The last visible client page went away and no page is active. That is a
+   * deactivation whatever was reported before, by the pages or the host: a
+   * page never focused never reported its window active, and a window that
+   * closes need not move the foreground. An inactive purge already waiting or
+   * running covers it.
+   */
+  notePagesGone(): void {
+    this.pagesActive = false
+    if (this.inactiveWaiting || this.inactiveRunning) return
+    this.active = false
+    this.settleInactive()
+    this.settleForGone = true
   }
 
   /** Some session's turn state may have changed; only a transition counts. */
@@ -256,7 +303,20 @@ export class RenderCachePolicy {
     this.idleTimer = null
   }
 
+  /** Runs the inactive purge once the windows have stayed inactive for the settle delay. */
+  private settleInactive(): void {
+    if (this.disposed) return
+    this.clearSettle()
+    this.settleTimer = this.setTimer(() => {
+      this.settleTimer = null
+      this.settleForGone = false
+      this.inactiveWaiting = true
+      void this.fireInactive()
+    }, this.inactiveSettleMs)
+  }
+
   private clearSettle(): void {
+    this.settleForGone = false
     if (this.settleTimer === null) return
     this.clearTimer(this.settleTimer)
     this.settleTimer = null

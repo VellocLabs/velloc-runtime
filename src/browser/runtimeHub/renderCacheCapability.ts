@@ -2,7 +2,8 @@
  * Render-cache purge on the runtime protocol: the `renderCache/status` topic and
  * `renderCache.purgeNow`; shapes and scope in `renderCache/renderCacheProtocol.ts`
  * (P-3). Client activity reported through presence re-arms the idle purge; the
- * last active window losing activation runs the inactive purge.
+ * last active window losing activation, or the last visible page going away,
+ * runs the inactive purge.
  */
 import { wireError, type TopicId } from '../runtimeProtocol'
 import {
@@ -82,12 +83,21 @@ export function registerRenderCacheCapability(
     },
   })
 
+  // Activation and the last page going away are judged on this machine's
+  // pages: a remote page in use holds no purge of the desktop's memory back.
+  let wasVisible = presence.anyLocalVisible()
   const unwatchActivity = presence.onActivity(activity => {
     // The policy publishes its own state; visibility is ours to publish. A
     // closed connection changes visibility but is nobody using a page.
     const policy = getPolicy()
-    policy?.noteVisibility(presence.anyVisible())
-    policy?.noteActive(presence.anyActive())
+    const anyVisible = presence.anyLocalVisible()
+    const anyActive = presence.anyLocalActive()
+    // Only the close that took the last visible page away counts as pages gone.
+    const lastVisibleGone = activity === 'closed' && wasVisible && !anyVisible && !anyActive
+    wasVisible = anyVisible
+    policy?.noteVisibility(anyVisible)
+    if (lastVisibleGone) policy?.notePagesGone()
+    else policy?.noteActive(anyActive)
     if (policy && activity === 'used') policy.noteActivity()
     else publish()
   })
@@ -99,8 +109,8 @@ export function registerRenderCacheCapability(
     unwatchPolicy = policy ? policy.onStateChange(() => publish()) : null
     // A window reported active before this policy existed: its first deactivation counts.
     if (policy) {
-      policy.noteVisibility(presence.anyVisible())
-      if (presence.anyActive()) policy.noteActive(true)
+      policy.noteVisibility(presence.anyLocalVisible())
+      if (presence.anyLocalActive()) policy.noteActive(true)
     }
     publish()
   }

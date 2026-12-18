@@ -215,6 +215,65 @@ describe('renderCache capability over a connection', () => {
     expect(purge.mock.calls[0][0]).toEqual(['guest', 'gpu', 'agentTabs'])
   })
 
+  it('the last visible page going away runs the inactive purge though it never reported active', async () => {
+    const { policy, purge } = fakePolicy()
+    const { connect } = rig(policy)
+    const desktop = await connect('observe')
+    await desktop.request('presence.reportActivity', { visible: true, active: false })
+    desktop.close()
+    await until(() => purge.mock.calls.length === 1, 'the inactive purge')
+    expect(purge.mock.calls[0][0]).toEqual(['guest', 'gpu', 'agentTabs'])
+    expect(policy.getState().last?.reason).toBe('inactive')
+  })
+
+  it('a never-active page going away does not purge while another page is visible', async () => {
+    const { policy, purge } = fakePolicy()
+    const { connect } = rig(policy)
+    const desktop = await connect('observe')
+    const second = await connect('observe')
+    await desktop.request('presence.reportActivity', { visible: true, active: false })
+    await second.request('presence.reportActivity', { visible: true, active: false })
+    desktop.close()
+    await new Promise(resolve => setTimeout(resolve, 40))
+    expect(purge).not.toHaveBeenCalled()
+    second.close()
+    await until(() => purge.mock.calls.length === 1, 'the inactive purge')
+  })
+
+  it('a hidden client going away while nothing was visible does not purge', async () => {
+    const { policy, purge } = fakePolicy()
+    const { connect } = rig(policy)
+    const desktop = await connect('observe')
+    const phone = await connect('observe')
+    await desktop.request('presence.reportActivity', { visible: false, active: false })
+    await phone.request('presence.reportActivity', { visible: false, active: false })
+    phone.close()
+    await new Promise(resolve => setTimeout(resolve, 40))
+    expect(purge).not.toHaveBeenCalled()
+    expect(policy.getState().purges).toBe(0)
+  })
+
+  it('a remote page in use does not hold the purge back when the desktop window loses activation', async () => {
+    const { policy, purge } = fakePolicy()
+    const { table } = rig(policy)
+    table.reportActivity('desktop', true, true)
+    table.reportActivity('phone', true, true, true)
+    table.reportActivity('desktop', true, false)
+    await until(() => purge.mock.calls.length === 1, 'the inactive purge')
+    expect(policy.getState().last?.reason).toBe('inactive')
+  })
+
+  it('a remote page reporting after the last desktop page closed does not call the purge off', async () => {
+    const { policy, purge } = fakePolicy()
+    const { table } = rig(policy)
+    table.reportActivity('desktop', true, false)
+    table.reportActivity('phone', true, true, true)
+    table.remove('desktop')
+    table.reportActivity('phone', true, true, true)
+    await until(() => purge.mock.calls.length === 1, 'the inactive purge')
+    expect(policy.getState().last?.reason).toBe('inactive')
+  })
+
   it('purgeNow inside the startup grace is host_unavailable with the reason and retry time', async () => {
     const policy = new RenderCachePolicy({
       isAnyBusy: () => false,
@@ -266,6 +325,54 @@ describe('installRuntimeRenderCache', () => {
     })
     expect(skipped).toBe('host_unsupported')
     expect(currentRenderCachePolicy()).toBeNull()
+  })
+
+  it('a host that lists the foreground event drives the inactive purge; a replaced port takes over', async () => {
+    const port = () => {
+      const { bridge, requests } = transport()
+      const handlers = new Set<(event: never) => void>()
+      bridge.subscribeEvents = handler => {
+        handlers.add(handler as (event: never) => void)
+        return () => handlers.delete(handler as (event: never) => void)
+      }
+      const push = (payload: unknown) => {
+        for (const handler of [...handlers]) {
+          handler({ route: { namespace: 'nexus', capability: 'appInfo', action: 'onAppActiveChanged' }, payload } as never)
+        }
+      }
+      return { bridge, requests, handlers, push }
+    }
+    const first = port()
+    let current = first
+    const primitives = ['appInfo.purgeRenderCaches', 'appInfo.onAppActiveChanged']
+    const deps = {
+      transport: () => current.bridge,
+      manifest: () => ({ capabilities: [], primitives }),
+      createRequestId: () => 'r',
+      isAnyBusy: () => false,
+      idlePurgeEnabled: async () => true,
+      startupGraceMs: 0,
+      minIntervalMs: 0,
+      inactiveSettleMs: 0,
+    }
+    installRuntimeRenderCache(deps)
+    const purged = async (requests: BrowserBridgeRequest[], count: number) => {
+      for (let i = 0; i < 400 && requests.length < count; i += 1) await new Promise(resolve => setTimeout(resolve, 5))
+      return requests.length
+    }
+    first.push({ active: 'no' })
+    first.push({ active: false })
+    expect(await purged(first.requests, 1)).toBe(1)
+    expect(first.requests[0].payload).toMatchObject({ targets: ['guest', 'gpu', 'agentTabs'] })
+    expect(currentRenderCachePolicy()!.getState().last?.reason).toBe('inactive')
+
+    const second = port()
+    current = second
+    installRuntimeRenderCache(deps)
+    expect(first.handlers.size).toBe(0)
+    second.push({ active: true })
+    second.push({ active: false })
+    expect(await purged(second.requests, 1)).toBe(1)
   })
 
   it('keeps the startup grace, unless the host is a test build that lists the testing primitive', async () => {

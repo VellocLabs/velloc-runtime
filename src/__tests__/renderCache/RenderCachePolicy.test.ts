@@ -319,6 +319,102 @@ describe('RenderCachePolicy', () => {
     expect(h.purges).toHaveLength(0)
   })
 
+  it('the last visible page going away purges though no window was ever reported active', async () => {
+    const h = harness()
+    h.policy.start()
+    h.policy.noteVisibility(true)
+    h.policy.noteActive(false)
+    h.policy.noteVisibility(false)
+    h.policy.notePagesGone()
+    await h.fire(RENDER_CACHE_INACTIVE_SETTLE_MS)
+    expect(h.targets).toEqual([['guest', 'gpu', 'agentTabs']])
+    expect(h.trims).toEqual([true])
+    expect(h.appInactive).toEqual([true])
+    expect(h.policy.getState().last).toMatchObject({ reason: 'inactive' })
+  })
+
+  it('a page shown again within the settle delay calls off the purge for pages gone', async () => {
+    const h = harness()
+    h.policy.start()
+    h.policy.noteVisibility(false)
+    h.policy.notePagesGone()
+    const settleTimer = h.live().find(t => t.ms === RENDER_CACHE_INACTIVE_SETTLE_MS)
+    h.policy.noteVisibility(true)
+    h.policy.noteActive(false)
+    expect(settleTimer?.cleared).toBe(true)
+    await h.settle()
+    expect(h.purges).toHaveLength(0)
+  })
+
+  it('the host reporting its windows out of the foreground purges, though no page was ever active', async () => {
+    const h = harness()
+    h.policy.start()
+    h.policy.noteVisibility(true)
+    h.policy.noteActive(false)
+    h.policy.noteAppActive(false)
+    await h.fire(RENDER_CACHE_INACTIVE_SETTLE_MS)
+    expect(h.targets).toEqual([['guest', 'gpu', 'agentTabs']])
+    expect(h.trims).toEqual([true])
+    expect(h.policy.getState().last).toMatchObject({ reason: 'inactive' })
+
+    // A repeated report of none starts nothing.
+    h.policy.noteAppActive(false)
+    expect(h.live().filter(t => t.ms === RENDER_CACHE_INACTIVE_SETTLE_MS)).toHaveLength(0)
+
+    h.policy.noteAppActive(true)
+    h.policy.noteAppActive(false)
+    await h.fire(RENDER_CACHE_INACTIVE_SETTLE_MS)
+    expect(h.purges).toHaveLength(2)
+  })
+
+  it('the host back in the foreground within the settle delay cancels the purge', async () => {
+    const h = harness()
+    h.policy.start()
+    h.policy.noteAppActive(false)
+    const settleTimer = h.live().find(t => t.ms === RENDER_CACHE_INACTIVE_SETTLE_MS)
+    h.policy.noteAppActive(true)
+    expect(settleTimer?.cleared).toBe(true)
+    await h.settle()
+    expect(h.purges).toHaveLength(0)
+  })
+
+  it('while the host says a window is in front, a page losing activation does not purge', async () => {
+    const h = harness()
+    h.policy.start()
+    h.policy.noteAppActive(true)
+    h.policy.noteActive(true)
+    h.policy.noteActive(false)
+    await h.settle()
+    expect(h.live().filter(t => t.ms === RENDER_CACHE_INACTIVE_SETTLE_MS)).toHaveLength(0)
+    expect(h.purges).toHaveLength(0)
+  })
+
+  it('the host out of the foreground purges though a remote page is still active', async () => {
+    const h = harness()
+    h.policy.start()
+    h.policy.noteActive(true)
+    h.policy.noteAppActive(false)
+    h.policy.noteActive(true)
+    await h.fire(RENDER_CACHE_INACTIVE_SETTLE_MS)
+    expect(h.purges).toHaveLength(1)
+
+    h.policy.noteActive(false)
+    await h.settle()
+    expect(h.live().filter(t => t.ms === RENDER_CACHE_INACTIVE_SETTLE_MS)).toHaveLength(0)
+    expect(h.purges).toHaveLength(1)
+  })
+
+  it('the last visible page going away purges though the host last said a window was in front', async () => {
+    const h = harness()
+    h.policy.start()
+    h.policy.noteAppActive(true)
+    h.policy.noteVisibility(false)
+    h.policy.notePagesGone()
+    await h.fire(RENDER_CACHE_INACTIVE_SETTLE_MS)
+    expect(h.purges).toHaveLength(1)
+    expect(h.appInactive).toEqual([true])
+  })
+
   it('the settings flag off skips the inactive purge', async () => {
     const h = harness({ enabled: false })
     h.policy.start()

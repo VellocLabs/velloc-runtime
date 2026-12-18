@@ -19,12 +19,32 @@ export const RENDER_CACHE_PRIMITIVE = 'appInfo.purgeRenderCaches'
 export const RENDER_CACHE_TRIM_PRIMITIVE = 'appInfo.purgeRenderCaches.trimWorkingSet'
 /** Listed by a host that honours the purge's `onlyWhenAppInactive` input. */
 export const RENDER_CACHE_APP_INACTIVE_PRIMITIVE = 'appInfo.purgeRenderCaches.onlyWhenAppInactive'
+/** Listed by a host that pushes `appInfo.onAppActiveChanged` `{ active }`. */
+export const RENDER_CACHE_APP_ACTIVE_EVENT_PRIMITIVE = 'appInfo.onAppActiveChanged'
 /** Listed only by a test build started with the purge test switch: no startup grace. */
 export const RENDER_CACHE_FOR_TESTING_PRIMITIVE = 'appInfo.purgeRenderCaches.forTesting'
 
 const holder = createRealmHolder<RenderCachePolicy>('render-cache', {
   onReplace: previous => previous.dispose(),
 })
+
+/** The host port whose foreground events reach the policy, and how to stop them. */
+let appActiveSource: { transport: BrowserBridgeTransport; stop: () => void } | null = null
+
+/** Feeds the host's foreground reports on `transport` to the current policy; one port at a time. */
+function followAppActive(transport: BrowserBridgeTransport | null, listed: boolean): void {
+  const wanted = listed ? transport : null
+  if ((appActiveSource?.transport ?? null) === wanted) return
+  appActiveSource?.stop()
+  appActiveSource = null
+  if (!wanted?.subscribeEvents) return
+  const stop = wanted.subscribeEvents(event => {
+    if (event.route.capability !== 'appInfo' || event.route.action !== 'onAppActiveChanged') return
+    const active = (event.payload as { active?: unknown } | null)?.active
+    if (typeof active === 'boolean') holder.get()?.noteAppActive(active)
+  })
+  appActiveSource = { transport: wanted, stop }
+}
 
 /** Set (or, with `null`, clear) the policy; listeners hear of the change. */
 export function configureRenderCachePolicy(next: RenderCachePolicy | null): void {
@@ -54,8 +74,12 @@ export type RuntimeRenderCacheDeps = Pick<
  * Safe to call on every port attach.
  */
 export function installRuntimeRenderCache(deps: RuntimeRenderCacheDeps): string | null {
-  if (holder.get()) return null
   const manifest = deps.manifest()
+  followAppActive(
+    deps.transport(),
+    manifest?.primitives?.includes(RENDER_CACHE_APP_ACTIVE_EVENT_PRIMITIVE) === true,
+  )
+  if (holder.get()) return null
   if (!manifest?.primitives?.includes(RENDER_CACHE_PRIMITIVE)) return 'host_unsupported'
   if (!deps.transport()) return 'no_transport'
   const next = new RenderCachePolicy({
