@@ -5,7 +5,7 @@ import { cleanup, render, screen } from '@testing-library/react'
 import { Sidebar, type SessionListItem } from '../browser/webview/Sidebar'
 import { resetSessionTreeFallbackReports } from '../browser/webview/sessionTree'
 
-// A session with replies this client has not seen shows a bot-message icon
+// A session with replies this client has not seen shows a message icon
 // right after its title, never on the open session; the title truncates
 // before the icon does. (F-17)
 
@@ -77,12 +77,12 @@ describe('session row unread icon', () => {
     expect(plain?.className).toContain('flex-1')
   })
 
-  it('draws the bot-message icon in the title colour', () => {
+  it('draws the message-square-more icon in the title colour', () => {
     renderSidebar([item('a'), item('b', { unreadCount: 1 })], 'a')
     const b = badge('b')
     expect(b?.getAttribute('class')).not.toMatch(/\btext-/)
     expect(b?.getAttribute('stroke')).toBe('currentColor')
-    expect(b?.getAttribute('class')).toContain('lucide-bot-message-square')
+    expect(b?.getAttribute('class')).toContain('lucide-message-square-more')
     expect(b?.getAttribute('class')).toContain('nexus-unread-reply')
     expect(b?.getAttribute('class')).toContain('size-4')
   })
