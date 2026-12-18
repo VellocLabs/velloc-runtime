@@ -12,7 +12,9 @@ import {
   closePane,
   defaultPaneLayout,
   dropModsPane,
+  clearBrowserDismissal,
   defaultSessionPaneRecord,
+  dismissBrowserPane,
   findSlot,
   followBrowserTabs,
   hasPane,
@@ -31,7 +33,9 @@ import {
   setMaximized,
   type PaneGroup,
   type PaneLayout,
+  type SessionPaneRecord,
 } from '@/browser/webview/layout/paneLayout'
+import { sanitizeSessionPaneRecord } from '@/browser/webview/layout/layoutSanitize'
 
 const leaf = (pane: 'chat' | 'tasks' | 'diff' | 'plan' | 'browser', weight = 1) => ({ pane, weight })
 
@@ -316,39 +320,79 @@ describe('followBrowserTabs', () => {
   const chatOnly = defaultSessionPaneRecord()
 
   it('the first tab places the browser pane at its default (wide) weight', () => {
-    const placed = followBrowserTabs(chatOnly, { prevTabs: 0, nextTabs: 1, dismissedAt: null }, {})
+    const placed = followBrowserTabs(chatOnly, { prevTabs: 0, nextTabs: 1 }, {})
     expect(shape(placed.layout)).toEqual({ row: ['chat', 'browser'] })
     expect(findSlot(placed.layout, 'browser')?.weight).toBe(3)
   })
 
   it('a pane closed at a count stays closed for that count and returns on another, in its slot', () => {
     const withTasks = openPane(chatOnly, 'tasks', {})
-    const open = followBrowserTabs(withTasks, { prevTabs: 0, nextTabs: 1, dismissedAt: null }, {})
+    const open = followBrowserTabs(withTasks, { prevTabs: 0, nextTabs: 1 }, {})
     expect(shape(open.layout)).toEqual({ row: ['chat', { column: ['tasks', 'browser'] }] })
-    const closed = closePane(open, 'browser')
+    const closed = dismissBrowserPane(open, 1)
+    expect(closed.browserDismissedAt).toBe(1)
     // Another event at the dismissed count (the stale state replayed): nothing.
-    expect(followBrowserTabs(closed, { prevTabs: 0, nextTabs: 1, dismissedAt: 1 }, {})).toBe(closed)
-    // New tab activity: the pane returns where it sat.
-    const back = followBrowserTabs(closed, { prevTabs: 1, nextTabs: 2, dismissedAt: 1 }, {})
+    expect(followBrowserTabs(closed, { prevTabs: 0, nextTabs: 1 }, {})).toBe(closed)
+    // New tab activity: the pane returns where it sat, the dismissal spent.
+    const back = followBrowserTabs(closed, { prevTabs: 1, nextTabs: 2 }, {})
     expect(shape(back.layout)).toEqual({ row: ['chat', { column: ['tasks', 'browser'] }] })
     expect(back.closedSlots.browser).toBeUndefined()
+    expect(back.browserDismissedAt).toBeUndefined()
   })
 
   it('a count of zero, an unchanged count, or a pane already open change nothing (same reference)', () => {
     const open = openPane(chatOnly, 'browser', {})
-    expect(followBrowserTabs(open, { prevTabs: 1, nextTabs: 2, dismissedAt: null }, {})).toBe(open)
-    expect(followBrowserTabs(chatOnly, { prevTabs: 1, nextTabs: 0, dismissedAt: null }, {})).toBe(chatOnly)
-    expect(followBrowserTabs(chatOnly, { prevTabs: 2, nextTabs: 2, dismissedAt: null }, {})).toBe(chatOnly)
+    expect(followBrowserTabs(open, { prevTabs: 1, nextTabs: 2 }, {})).toBe(open)
+    expect(followBrowserTabs(chatOnly, { prevTabs: 1, nextTabs: 0 }, {})).toBe(chatOnly)
+    expect(followBrowserTabs(chatOnly, { prevTabs: 2, nextTabs: 2 }, {})).toBe(chatOnly)
   })
 
   it('round trip: 0→1 places, the prune hides at 0 keeping the slot, 0→1 places again in that slot', () => {
-    const placed = followBrowserTabs(openPane(chatOnly, 'diff', {}), { prevTabs: 0, nextTabs: 1, dismissedAt: null }, {})
+    const placed = followBrowserTabs(openPane(chatOnly, 'diff', {}), { prevTabs: 0, nextTabs: 1 }, {})
     const slot = findSlot(placed.layout, 'browser')
     const gone = pruneUnrestorable(placed, { browserTabs: 0 })
     expect(hasPane(gone.layout, 'browser')).toBe(false)
     expect(gone.closedSlots.browser).toEqual(slot)
-    const again = followBrowserTabs(gone, { prevTabs: 0, nextTabs: 1, dismissedAt: null }, {})
+    const again = followBrowserTabs(gone, { prevTabs: 0, nextTabs: 1 }, {})
     expect(findSlot(again.layout, 'browser')).toEqual(slot)
+  })
+})
+
+describe('browser pane dismissal across a window reopen', () => {
+  const reload = (r: SessionPaneRecord) => sanitizeSessionPaneRecord(JSON.parse(JSON.stringify(r)))
+  const withTab = followBrowserTabs(defaultSessionPaneRecord(), { prevTabs: 0, nextTabs: 1 }, {})
+
+  it('a pane the person closed stays closed when its tabs return to a reloaded view', () => {
+    // The window closes: its tabs leave (count to 0, the prune), the view reloads,
+    // then the same tabs come back (0 to 1).
+    const dismissed = pruneUnrestorable(dismissBrowserPane(withTab, 1), { browserTabs: 0 })
+    const back = followBrowserTabs(reload(dismissed), { prevTabs: 0, nextTabs: 1 }, {})
+    expect(hasPane(back.layout, 'browser')).toBe(false)
+  })
+
+  it('with several tabs, counts stepping down and back up one tab at a time leave it closed', () => {
+    const two = followBrowserTabs(withTab, { prevTabs: 1, nextTabs: 2 }, {})
+    let record = dismissBrowserPane(two, 2)
+    record = followBrowserTabs(record, { prevTabs: 2, nextTabs: 1 }, {})
+    record = reload(pruneUnrestorable(record, { browserTabs: 0 }))
+    record = followBrowserTabs(record, { prevTabs: 0, nextTabs: 1 }, {})
+    record = followBrowserTabs(record, { prevTabs: 1, nextTabs: 2 }, {})
+    expect(hasPane(record.layout, 'browser')).toBe(false)
+    // A tab beyond the dismissed count brings it back.
+    expect(hasPane(followBrowserTabs(record, { prevTabs: 2, nextTabs: 3 }, {}).layout, 'browser')).toBe(true)
+  })
+
+  it('a pane left open comes back with its tabs', () => {
+    const pruned = pruneUnrestorable(withTab, { browserTabs: 0 })
+    expect(pruned.browserDismissedAt).toBeUndefined()
+    const back = followBrowserTabs(reload(pruned), { prevTabs: 0, nextTabs: 1 }, {})
+    expect(hasPane(back.layout, 'browser')).toBe(true)
+  })
+
+  it('a new tab the person asks for clears the dismissal; clearing none keeps the reference', () => {
+    const dismissed = dismissBrowserPane(withTab, 1)
+    expect(clearBrowserDismissal(dismissed).browserDismissedAt).toBeUndefined()
+    expect(clearBrowserDismissal(withTab)).toBe(withTab)
   })
 })
 

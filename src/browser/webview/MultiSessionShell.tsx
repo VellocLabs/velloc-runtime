@@ -1497,10 +1497,6 @@ export function MultiSessionShell({
   }
   const appPressPort = useMemo(() => createAppPressPort(appPressContextRef), [])
   openSideChatPaneForRef.current = (parentId: string) => openSidePane('sidechat', { sessionId: parentId })
-  // The tab count a session's browser pane was closed at: the pane returns
-  // on new tab activity (another count), not for the state it was closed in.
-  // Transient, like the dismissal it replaces.
-  const browserDismissedAtRef = useRef(new Map<string, number>())
   // The sessions whose Plugins pane the person closed: a mod's own open
   // waits there until the person opens the pane or asks for a pane.
   const [modsPaneDismissed, setModsPaneDismissed] = useState<ReadonlySet<string>>(() => new Set())
@@ -1509,14 +1505,14 @@ export function MultiSessionShell({
     [],
   )
   const closePaneFor = useMemo(
-    () => createShellClosePaneFor(activeSessionIdRef, readPaneRecord, updatePaneRecord, lastClosedPaneRef, focusedPaneRef, browserDismissedAtRef, sessionTabCountsRef, setModsPaneDismissedFor),
+    () => createShellClosePaneFor(activeSessionIdRef, readPaneRecord, updatePaneRecord, lastClosedPaneRef, focusedPaneRef, sessionTabCountsRef, setModsPaneDismissedFor),
     [updatePaneRecord, readPaneRecord, setModsPaneDismissedFor],
   )
   /** A new session-owned tab inside the browser pane: the host creates it in
    *  this window; the count change then places the pane (`followBrowserTabs`). */
   const openBrowserTab = useMemo(
-    () => createShellOpenBrowserTab(browserDismissedAtRef, hostBridgeTransport),
-    [hostBridgeTransport],
+    () => createShellOpenBrowserTab(updatePaneRecord, hostBridgeTransport),
+    [updatePaneRecord, hostBridgeTransport],
   )
   /** The strip's tab press, close and the address field: each acts on one of
    *  this session's tabs; a refused one (the tab just closed) is left alone. */
@@ -1534,7 +1530,7 @@ export function MultiSessionShell({
   )
   /** The topbar toggle (`paneToggleAction` against the drawn record). */
   const togglePane = useMemo(
-    () => createShellTogglePane(activeSessionIdRef, activeCliRef, setBackgroundTaskFocusSessionId, readPaneRecord, sessionTabCountsRef, openBrowserTab, browserDismissedAtRef, setModsPaneDismissedFor, openSidePane, updatePaneRecord, focusPane, closePaneFor),
+    () => createShellTogglePane(activeSessionIdRef, activeCliRef, setBackgroundTaskFocusSessionId, readPaneRecord, sessionTabCountsRef, openBrowserTab, setModsPaneDismissedFor, openSidePane, updatePaneRecord, focusPane, closePaneFor),
     [readPaneRecord, openSidePane, closePaneFor, updatePaneRecord, focusPane, openBrowserTab, setModsPaneDismissedFor],
   )
   // The browser pane follows each session's tab count: a change above zero
@@ -1550,11 +1546,7 @@ export function MultiSessionShell({
         r =>
           followBrowserTabs(
             r,
-            {
-              prevTabs,
-              nextTabs: counts.nexus,
-              dismissedAt: browserDismissedAtRef.current.get(sessionId) ?? null,
-            },
+            { prevTabs, nextTabs: counts.nexus },
             sessionLayoutsStore.getSnapshot().weights,
           ),
         sessionId,

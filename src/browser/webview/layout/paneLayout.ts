@@ -467,6 +467,8 @@ export interface SessionPaneRecord {
   /** Where a closed pane sat, so it reopens in place. */
   closedSlots: Partial<Record<SidePaneKind, PaneSlot>>
   files?: FilesPaneState
+  /** The tab count the person closed the browser pane at; kept until the pane opens again. */
+  browserDismissedAt?: number
   /** When this session was last shown; the least recent records are dropped past the cap. */
   usedAt: number
 }
@@ -486,7 +488,22 @@ export function openPane(
   const layout = placePane(record.layout, kind, { slot, weight: paneWeightFor(kind, weights) })
   const closedSlots = { ...record.closedSlots }
   delete closedSlots[kind]
-  return { ...record, layout, closedSlots }
+  const next = { ...record, layout, closedSlots }
+  if (kind === 'browser') delete next.browserDismissedAt
+  return next
+}
+
+/** The person closed the browser pane with `tabs` tabs open: closed, and that count remembered. */
+export function dismissBrowserPane(record: SessionPaneRecord, tabs: number): SessionPaneRecord {
+  return { ...closePane(record, 'browser'), browserDismissedAt: Math.max(0, tabs) }
+}
+
+/** The record without a remembered browser dismissal; the same reference when it has none. */
+export function clearBrowserDismissal(record: SessionPaneRecord): SessionPaneRecord {
+  if (record.browserDismissedAt === undefined) return record
+  const next = { ...record }
+  delete next.browserDismissedAt
+  return next
 }
 
 /** Close `kind`, remembering its slot; an expanded pane closing restores the rest. */
@@ -567,7 +584,8 @@ export function sessionPaneRecordEquals(a: SessionPaneRecord, b: SessionPaneReco
     a.usedAt === b.usedAt &&
     paneLayoutEquals(a.layout, b.layout) &&
     JSON.stringify(a.closedSlots) === JSON.stringify(b.closedSlots) &&
-    JSON.stringify(a.files ?? null) === JSON.stringify(b.files ?? null)
+    JSON.stringify(a.files ?? null) === JSON.stringify(b.files ?? null) &&
+    a.browserDismissedAt === b.browserDismissedAt
   )
 }
 
@@ -602,18 +620,19 @@ export function browserToggleAction(
 
 /**
  * The browser pane follows the session's tabs: a change to a count above
- * zero places the pane (its remembered slot, else the default place) unless
- * the person closed it at exactly that count — `dismissedAt`, the count the
- * pane was closed at, so new tab activity brings it back and a repeat of the
- * dismissed state does not. A count of zero changes nothing here
+ * zero places the pane (its remembered slot, else the default place). After
+ * the person closed it (the record's `browserDismissedAt`), only a count
+ * above the one it was closed at places it: new tab activity brings it back,
+ * while tabs leaving and returning one by one (the window closing and
+ * reopening) do not. A count of zero changes nothing here
  * (`pruneUnrestorable` hides the pane). Same reference when nothing changes.
  */
 export function followBrowserTabs(
   record: SessionPaneRecord,
-  env: { prevTabs: number; nextTabs: number; dismissedAt: number | null },
+  env: { prevTabs: number; nextTabs: number },
   weights: PaneWeightByKind,
 ): SessionPaneRecord {
   if (env.nextTabs <= 0 || env.nextTabs === env.prevTabs) return record
-  if (env.dismissedAt === env.nextTabs) return record
+  if (record.browserDismissedAt !== undefined && env.nextTabs <= record.browserDismissedAt) return record
   return openPane(record, 'browser', weights)
 }

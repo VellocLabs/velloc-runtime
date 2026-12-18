@@ -5,7 +5,9 @@ import type { CapabilityQuery } from './useCan'
 import type { BrowserBridgeTransport } from '../bridge/browserBridgeProtocol'
 import { PANE_GUTTER_PX } from './layout/layoutConstants'
 import {
+  clearBrowserDismissal,
   closePane,
+  dismissBrowserPane,
   hasPane,
   browserToggleAction,
   movePane,
@@ -159,7 +161,6 @@ export function createShellClosePaneFor(
   updatePaneRecord: (fn: (prev: SessionPaneRecord) => SessionPaneRecord, sessionId?: string) => void,
   lastClosedPaneRef: RefObject<Map<string, SidePaneKind>>,
   focusedPaneRef: RefObject<Map<string, SidePaneKind>>,
-  browserDismissedAtRef: RefObject<Map<string, number>>,
   sessionTabCountsRef: RefObject<ReadonlyMap<string, { nexus: number; total: number; }>>,
   setModsPaneDismissedFor: (sessionId: string, dismissed: boolean) => void,
 ) {
@@ -167,22 +168,24 @@ export function createShellClosePaneFor(
     const id = activeSessionIdRef.current
     if (!id) return
     if (!hasPane(readPaneRecord(id).layout, kind)) return
-    updatePaneRecord(r => closePane(r, kind))
+    if (kind === 'browser') {
+      const tabs = sessionTabCountsRef.current.get(id)?.nexus ?? 0
+      updatePaneRecord(r => dismissBrowserPane(r, tabs))
+    } else {
+      updatePaneRecord(r => closePane(r, kind))
+    }
     lastClosedPaneRef.current.set(id, kind)
     if (focusedPaneRef.current.get(id) === kind) focusedPaneRef.current.delete(id)
-    if (kind === 'browser') {
-      browserDismissedAtRef.current.set(id, sessionTabCountsRef.current.get(id)?.nexus ?? 0)
-    }
     if (kind === 'mods') setModsPaneDismissedFor(id, true)
     if (kind === 'a2ui') notifyA2uiPaneClosed(id)
   }
 }
 export function createShellOpenBrowserTab(
-  browserDismissedAtRef: RefObject<Map<string, number>>,
+  updatePaneRecord: (fn: (prev: SessionPaneRecord) => SessionPaneRecord, sessionId?: string) => void,
   hostBridgeTransport: BrowserBridgeTransport,
 ) {
   return (sessionId: string) => {
-    browserDismissedAtRef.current.delete(sessionId)
+    updatePaneRecord(clearBrowserDismissal, sessionId)
     void openSessionTab(hostBridgeTransport, sessionId).catch(() => {
       /* no Nexus window (a remote page, the dev mock): nothing to show */
     })
@@ -222,7 +225,6 @@ export function createShellTogglePane(
   readPaneRecord: (sessionId: string) => SessionPaneRecord,
   sessionTabCountsRef: RefObject<ReadonlyMap<string, { nexus: number; total: number; }>>,
   openBrowserTab: (sessionId: string) => void,
-  browserDismissedAtRef: RefObject<Map<string, number>>,
   setModsPaneDismissedFor: (sessionId: string, dismissed: boolean) => void,
   openSidePane: OpenSidePane,
   updatePaneRecord: (fn: (prev: SessionPaneRecord) => SessionPaneRecord, sessionId?: string) => void,
@@ -245,7 +247,6 @@ export function createShellTogglePane(
         openBrowserTab(id)
         break
       case 'open':
-        if (kind === 'browser') browserDismissedAtRef.current.delete(id)
         if (kind === 'mods') setModsPaneDismissedFor(id, false)
         openSidePane(kind)
         break

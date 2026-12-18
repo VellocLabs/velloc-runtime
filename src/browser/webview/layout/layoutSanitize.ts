@@ -171,7 +171,12 @@ export function sanitizeSessionPaneRecord(raw: unknown): SessionPaneRecord {
   }
   const files = sanitizeFilesPane(obj.files)
   const usedAt = typeof obj.usedAt === 'number' && Number.isFinite(obj.usedAt) && obj.usedAt >= 0 ? obj.usedAt : 0
-  return files ? { layout, maximized, closedSlots, files, usedAt } : { layout, maximized, closedSlots, usedAt }
+  const record: SessionPaneRecord = files ? { layout, maximized, closedSlots, files, usedAt } : { layout, maximized, closedSlots, usedAt }
+  const dismissedAt = obj.browserDismissedAt
+  if (!present.has('browser') && typeof dismissedAt === 'number' && Number.isInteger(dismissedAt) && dismissedAt >= 0) {
+    record.browserDismissedAt = dismissedAt
+  }
+  return record
 }
 
 /** Coerce an arbitrary parsed value into a valid blob, field by field. */
