@@ -378,6 +378,27 @@ describe('runComposerHint events', () => {
     expect(await running).toBeNull()
     expect(logEvent.mock.calls).toEqual([['nexus_composer_hint_dropped', { sessionId: 's-1', reason: 'cancelled' }]])
   })
+
+  it('reports a transport abort after the person wrote first as cancelled', async () => {
+    const { witness, params } = scene()
+    let release: () => void = () => {}
+    const gate = new Promise<void>(resolve => {
+      release = resolve
+    })
+    const callModel = vi.fn(async function* (_params: QueryModelCallParams) {
+      await gate
+      const error = new Error('aborted') as Error & { name: string }
+      error.name = 'AbortError'
+      throw error
+    })
+    const logEvent = vi.fn()
+    const running = runComposerHint({ sessionId: 's-1', witness, replies: params.assistantMessages, callModel, logEvent })
+    await Promise.resolve()
+    personWroteOverHint('s-1', 'something else')
+    release()
+    expect(await running).toBeNull()
+    expect(logEvent.mock.calls).toEqual([['nexus_composer_hint_dropped', { sessionId: 's-1', reason: 'cancelled' }]])
+  })
 })
 
 describe('the kept request', () => {

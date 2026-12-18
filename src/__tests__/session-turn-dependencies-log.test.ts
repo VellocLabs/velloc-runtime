@@ -30,6 +30,27 @@ describe('session turn logEvent', () => {
     })
   })
 
+  it('keeps the envelope keys when metadata carries the same names', () => {
+    const traceLogger = vi.fn()
+    depsWith(traceLogger).logEvent('nexus_composer_hint_skipped', {
+      trace: 'other',
+      scope: 'other',
+      event: 'other',
+      sessionId: 'other',
+      reason: 'cold_cache',
+    })
+    expect(traceLogger).toHaveBeenCalledWith({
+      level: 'info',
+      data: {
+        reason: 'cold_cache',
+        trace: 'NexusTrace',
+        scope: 'TurnEvent',
+        event: 'nexus_composer_hint_skipped',
+        sessionId: 's-1',
+      },
+    })
+  })
+
   it('is quiet without a trace', () => {
     expect(() => depsWith(undefined).logEvent('nexus_composer_hint_skipped', {})).not.toThrow()
   })

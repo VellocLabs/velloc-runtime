@@ -213,6 +213,9 @@ export async function runComposerHint(input: HintRunInput): Promise<string | nul
     board.show(sessionId, line)
     input.logEvent?.('nexus_composer_hint_shown', { sessionId, chars: line.length })
     return line
+  } catch (error) {
+    if (cancel.signal.aborted) return dropped('cancelled')
+    throw error
   } finally {
     if (inFlight.get(sessionId) === cancel) inFlight.delete(sessionId)
   }

@@ -76,7 +76,7 @@ export function assembleSessionTurnDependencies({
       logEvent: (event, data) => {
         options.traceLogger?.({
           level: 'info',
-          data: { trace: 'NexusTrace', scope: 'TurnEvent', event, sessionId: options.sessionId, ...data },
+          data: { ...data, trace: 'NexusTrace', scope: 'TurnEvent', event, sessionId: options.sessionId },
         })
       },
       async saveStrippedResults(strippedResults) {

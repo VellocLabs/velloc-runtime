@@ -199,7 +199,7 @@ export function ComposerProviderUsage({
             ))}
             {moneyLine && (
               <div
-                className={cn('tabular-nums', quotaLines.length > 0 ? 'text-tooltip-muted-foreground' : 'font-medium')}
+                className={cn('tabular-nums', quotaLines.length > 0 ? 'mt-1.5 text-tooltip-muted-foreground' : 'font-medium')}
                 data-testid="composer-money-tooltip-line"
               >
                 {moneyLine}
