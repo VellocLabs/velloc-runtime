@@ -1973,8 +1973,8 @@ export const zh: Messages = {
   'settings.general.callName': '习惯的称呼',
   'settings.general.callNameDescription': '你希望被如何称呼。',
   'settings.general.callNamePlaceholder': '习惯的称呼',
-  'settings.general.workRole': '职能',
-  'settings.general.rolePlaceholder': '选择职能…',
+  'settings.general.workRole': '职业',
+  'settings.general.rolePlaceholder': '选择职业…',
   'settings.general.instructions': '所有项目',
   'settings.general.instructionsDescription': '在下一个会话中生效。',
   'settings.general.instructionsConflict':

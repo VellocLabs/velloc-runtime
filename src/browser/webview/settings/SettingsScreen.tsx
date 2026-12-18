@@ -283,7 +283,7 @@ export function SettingsScreen({
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <nav
           aria-label={t("settings.navAria")}
-          className="flex w-56 shrink-0 flex-col gap-0.5 border-r p-2"
+          className="flex w-[15.4rem] shrink-0 flex-col gap-0.5 border-r p-2"
         >
           {nav.map(({ id, labelKey, icon: Icon }) => (
             <button

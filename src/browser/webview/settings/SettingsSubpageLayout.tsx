@@ -56,13 +56,11 @@ export function SettingsSubpageLayout({
 }) {
   return (
     <div className="h-full overflow-y-auto" data-testid={testId}>
-      {/* Left-aligned, NOT centered in the remaining space. Centering put the
-          content a third of the way across a 2K window, which reads as a web
-          form rather than a desktop Settings pane; a fixed gap after the nav
-          keeps every width — 1440, 2K, 4K — looking the same. */}
+      {/* Centered in the space beside the nav. */}
       <div
         className={cn(
           settingsPageColumn,
+          "mx-auto px-8 lg:px-10",
           "pt-10 pb-16",
           className,
         )}
