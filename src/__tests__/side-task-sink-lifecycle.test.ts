@@ -313,7 +313,7 @@ describe('queryFastModel — sink lifecycle', () => {
     // No systemPrompt param passed → serialized to '' (block omitted downstream).
     expect(log.started[0]?.systemPrompt).toBe('')
     // The per-provider fast model, not the session main-loop model.
-    expect(log.started[0]?.model).toBe('claude-haiku-4-5')
+    expect(log.started[0]?.model).toBe('claude-haiku-5-5')
     expect(log.finished).toEqual([
       expect.objectContaining({
         callId: log.started[0]?.callId,
@@ -451,7 +451,7 @@ describe('queryFastModel — sink lifecycle', () => {
       })
       expect(text).toBe('working on it')
       // Started on the fast head, finished on the parent it fell back to.
-      expect(log.started[0]?.model).toBe('claude-haiku-4-5')
+      expect(log.started[0]?.model).toBe('claude-haiku-5-5')
       expect(log.finished[0]).toMatchObject({
         status: 'success',
         model: 'claude-sonnet-4-6',

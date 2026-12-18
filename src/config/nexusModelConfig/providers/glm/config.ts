@@ -25,8 +25,8 @@ export const GLM_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   fastModel: 'glm-*-flash',
   // Both upper tiers used to share glm-4.6, because it was the only row
   // with a usable output cap. The 5.x line gives them distinct targets for
-  // the first time: 5.3 is the current flagship, 5.2 the previous one.
-  balancedModel: 'glm-5.2',
+  // the first time: 5.4 is the current flagship, 5.3 the previous one.
+  balancedModel: 'glm-5.3',
   // Fast and best name families and follow their latest. Balanced is the
   // PREVIOUS flagship, a version of the same family as best — a fixed id,
   // or it would collapse into best.
@@ -42,27 +42,28 @@ export const GLM_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   models: [
     {
       family: 'glm-*',
-      // Verified: GLM-5.3. Reasoning is ALWAYS on and cannot be disabled;
-      // the effort knob is `low` / `high` / `max` (default `max`) — note
-      // there is no `medium`. No tier affordance is surfaced: this provider
-      // has no branch in `thinkingTierParams`, so no thinking params go out
-      // and the model's own default applies. Surfacing the three levels
-      // needs that branch first.
-      model: createExactModelPattern('glm-5\\.3'),
-      name: 'GLM-5.3',
+      // Verified: GLM-5.4 — the first plain GLM row that takes image input
+      // (`type: image_url`, URL or base64 data URL), so `supportsImageInput`
+      // stays at its default. `thinking.type` accepts only `enabled`. No
+      // tier affordance is surfaced: this provider has no reasoning mapper,
+      // so no thinking params go out and the model's own default applies.
+      model: createExactModelPattern('glm-5\\.4'),
+      name: 'GLM-5.4',
       minVersion: '4',
       defaultMaxOutputTokens: 65_536,
       supportsStrictTools: true,
-      // Text-only per its model page, like every plain GLM row.
-      supportsImageInput: false,
       versions: {
-        // Previous flagship, still served. Same figures.
-        '5.2': { id: 'glm-5.2', name: 'GLM-5.2' },
+        // GLM-5.3: previous flagship, still served. Text-only per its model
+        // page, like every older plain GLM version below. Reasoning is
+        // always on; the effort knob is `low` / `high` / `max` (default
+        // `max`).
+        '5.3': { id: 'glm-5.3', name: 'GLM-5.3', supportsImageInput: false },
+        '5.2': { id: 'glm-5.2', name: 'GLM-5.2', supportsImageInput: false },
         // GLM-4.6: 200K context, 128K output (the catalog's 131,072). Hybrid thinking on by default
         // at the model level, with only a binary `thinking.type` toggle — no
         // effort gradient to surface. Honours `strict: true` (Z.AI developer
         // docs). Text-only (docs.z.ai/guides/llm/glm-4.6).
-        '4.6': { id: 'glm-4.6', name: 'GLM-4.6', contextWindow: 200_000 },
+        '4.6': { id: 'glm-4.6', name: 'GLM-4.6', contextWindow: 200_000, supportsImageInput: false },
         // GLM-4: legacy, 4K output, no strict tools. Input modality: text
         // (docs.bigmodel.cn GLM-4 family page).
         '4': {
@@ -72,12 +73,13 @@ export const GLM_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
           defaultMaxOutputTokens: 4_096,
           maxOutputTokens: 4_096,
           supportsStrictTools: undefined,
+          supportsImageInput: false,
         },
       },
     },
     {
       family: 'glm-*-flash',
-      // Verified: GLM-5.3 Flash — the one GLM-5 row that takes image input
+      // Verified: GLM-5.3 Flash. Takes image input like GLM-5.4
       // (`type: image_url`, URL or base64 data URL). `thinking.type` accepts
       // only `enabled` here — thinking cannot be turned off.
       model: createExactModelPattern('glm-5\\.3-flash'),

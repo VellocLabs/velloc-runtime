@@ -30,7 +30,7 @@ const EMPTY: SessionModelsFieldValues = {
 
 /** Two enabled (verified) providers with pickable models (default selection
  *  = anthropic's fable, so "Auto" resolves on the anthropic ladder: fast →
- *  claude-haiku-4-5, balanced → claude-sonnet-5), plus one fully disabled
+ *  claude-haiku-5-5, balanced → claude-sonnet-5), plus one fully disabled
  *  provider. */
 const CATALOG: BrowserLlmCatalog = {
   providers: [
@@ -43,6 +43,7 @@ const CATALOG: BrowserLlmCatalog = {
       models: [
         { id: 'claude-fable-5', label: 'Fable 5', enabled: true },
         { id: 'claude-sonnet-5', label: 'Sonnet 5', enabled: true },
+        { id: 'claude-haiku-5-5', label: 'Haiku 5.5', enabled: true },
         { id: 'claude-haiku-4-5', label: 'Haiku 4.5', enabled: true },
       ],
     },
@@ -312,7 +313,7 @@ describe('SessionModelsSection', () => {
     fireEvent.click(trigger('session-models-tier-fast'))
     expect(
       (await screen.findByTestId('session-models-tier-fast-auto')).textContent,
-    ).toContain("Follows the session's provider · default: Haiku 4.5")
+    ).toContain("Follows the session's provider · default: Haiku 5.5")
     await closeMenu('session-models-tier-fast')
 
     // A pinned tier is a fixed choice: named on its row and on the feature

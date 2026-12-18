@@ -25,7 +25,7 @@ export const QWEN_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   // generational refresh. (This comment used to name `qwen-turbo`, a model
   // this catalog has never carried.)
   fastModel: 'qwen*-flash',
-  balancedModel: 'qwen3.7-max',
+  balancedModel: 'qwen3.8-max',
   // Fast and best name families and follow their latest. Balanced is the
   // PREVIOUS Max, a version of the same family as best — a fixed id, or it
   // would collapse into best.
@@ -41,22 +41,31 @@ export const QWEN_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   models: [
     {
       family: 'qwen*-max',
-      model: createExactModelPattern('qwen3\\.8-max'),
-      name: '3.8 Max',
+      // Verified: Qwen4 Max (model page read): 1M context, text / image /
+      // video input, thinking on by default. No tier set: its thinking
+      // params have not been probed, and without the field none are sent,
+      // which every model on this gateway accepts.
+      model: createExactModelPattern('qwen4-max'),
+      name: '4 Max',
       minVersion: '3.7',
       defaultMaxOutputTokens: 65_536,
       compactionTriggerCharCount: 60_000,
-      defaultThinkingTier: 'max',
-      // NO `none` pill: the DashScope / token-plan gateway RESTRICTS
-      // `enable_thinking` to True for this model (live-verified
-      // against token-plan.cn-beijing.maas.aliyuncs.com: `enable_thinking:
-      // false` → HTTP 400 "The value of the enable_thinking parameter is
-      // restricted to True."). Thinking cannot be turned off; a stale
-      // persisted `none` tier is dropped by the deps.ts `availableTiers`
-      // gate (no thinking params go out, which the endpoint accepts).
-      availableThinkingTiers: ['max'],
       supportsStrictTools: true,
       versions: {
+        // 3.8 Max: previous Max, still served. NO `none` pill: the
+        // DashScope / token-plan gateway RESTRICTS `enable_thinking` to
+        // True for this model (live-verified against
+        // token-plan.cn-beijing.maas.aliyuncs.com: `enable_thinking: false`
+        // → HTTP 400 "The value of the enable_thinking parameter is
+        // restricted to True."). Thinking cannot be turned off; a stale
+        // persisted `none` tier is dropped by the deps.ts `availableTiers`
+        // gate (no thinking params go out, which the endpoint accepts).
+        '3.8': {
+          id: 'qwen3.8-max',
+          name: '3.8 Max',
+          defaultThinkingTier: 'max',
+          availableThinkingTiers: ['max'],
+        },
         // 3.7 Max: no tier set — it has not been probed, and without the
         // field no thinking params are sent, which every model on this
         // gateway accepts. The floating alias equals
@@ -65,7 +74,7 @@ export const QWEN_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
         // Output cap: 131,072 per its model page (alibabacloud.com/help/en/
         // model-studio/qwen3-7-max, "Max Output Length 131072", verified);
         // the catalog's DashScope China record says 65,536.
-        '3.7': { id: 'qwen3.7-max', name: '3.7 Max', defaultThinkingTier: undefined, availableThinkingTiers: undefined, maxOutputTokens: 131_072 },
+        '3.7': { id: 'qwen3.7-max', name: '3.7 Max', maxOutputTokens: 131_072 },
       },
     },
     {

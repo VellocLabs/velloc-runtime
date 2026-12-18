@@ -283,14 +283,14 @@ describe('getModelForSessionType — kinds are isolated from each other', () => 
 // ── Agent tool matrix (shipped config; call-time tier axis) ───────────────
 
 /** `resolveModelTier` reads the SHIPPED config: anthropic's ladder is
- *  fast=claude-haiku-4-5, balanced=claude-sonnet-5-5, best=claude-fable-5-1
+ *  fast=claude-haiku-5-5, balanced=claude-sonnet-5-5, best=claude-fable-5-2
  *  (asserted in nexus-model-config.test.ts); ollama has no ladder. The
  *  parent runs claude-sonnet-5-5, so `balanced` resolves to the parent. */
 const SHIPPED_LADDER: Record<string, Partial<Record<ModelTierSlot, string>>> = {
   anthropic: {
-    fast: 'claude-haiku-4-5',
+    fast: 'claude-haiku-5-5',
     balanced: 'claude-sonnet-5-5',
-    best: 'claude-fable-5-1',
+    best: 'claude-fable-5-2',
   },
   ollama: {},
 }

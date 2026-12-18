@@ -24,14 +24,31 @@ const CASES: ReadonlyArray<readonly [string, string]> = [
   ['gemini-*-pro@3-preview', 'gemini-*-carbon@4'],
   ['gemini-*-flash-lite@3.1-preview', 'gemini-*-flash-lite@3.1'],
   ['gemini-*-flash-lite@3-preview', 'gemini-*-flash-lite@3.1'],
+  ['gemini-4-argon', 'gemini-4-carbon'],
+  ['gemini-*-argon@latest', 'gemini-*-carbon@4'],
+  ['gemini-2.5-pro', 'gemini-3.8-flash'],
+  ['gemini-*-pro@latest', 'gemini-*-flash@3.8'],
+  ['gemini-3.7-flash', 'gemini-3.8-flash'],
+  ['gemini-*-flash@3.5', 'gemini-*-flash@3.6'],
+  ['gemini-2.5-flash', 'gemini-3.5-flash-lite'],
+  ['gemini-2.5-flash-preview-09-2025', 'gemini-3.5-flash-lite'],
+]
+
+const KIMI_CASES: ReadonlyArray<readonly [string, string]> = [
+  ['k3', 'k3.1-pro'],
+  ['k3-256k', 'k3.1-pro'],
+  ['k*@latest', 'k*-pro@3.1'],
+  ['k*-256k@3', 'k*-pro@3.1'],
 ]
 
 const UNCHANGED = [
   'gemini-3.1-pro-preview',
   'gemini-3-flash-preview',
   'gemini-*-pro@3.1-preview',
-  'gemini-*-pro@latest',
   'gemini-3.1-flash-lite',
+  'gemini-2.5-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-*-flash@latest',
   'gemini-4-carbon',
 ]
 
@@ -42,6 +59,14 @@ describe('retired model successors', () => {
 
   it.each(UNCHANGED)('google %s is live and stays', id => {
     expect(successorModelId('google', id)).toBe(id)
+  })
+
+  it.each(KIMI_CASES)('kimi %s moves to %s', (retired, successor) => {
+    expect(successorModelId('kimi', retired)).toBe(successor)
+  })
+
+  it.each(['k3.1-pro', 'k3.1-pro-highspeed', 'kimi-for-coding', 'k*-pro@latest'])('kimi %s is live and stays', id => {
+    expect(successorModelId('kimi', id)).toBe(id)
   })
 
   it('applies under the provider that retired the id only', () => {
@@ -67,7 +92,7 @@ describe('retired model successors', () => {
       { family: 'gemini-*-flash-lite', version: '3.1', id: 'gemini-3.1-flash-lite' },
     ])).toEqual([
       { family: 'gemini-*-carbon', version: '4', id: 'gemini-4-carbon' },
-      { family: 'gemini-*-pro', version: 'latest' },
+      { family: 'gemini-*-flash', version: '3.8', id: 'gemini-3.8-flash' },
       { family: 'gemini-*-flash-lite', version: '3.1', id: 'gemini-3.1-flash-lite' },
     ])
   })

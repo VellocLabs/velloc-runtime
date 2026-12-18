@@ -78,13 +78,6 @@ describe('per-model output-token resolution', () => {
       ).toBe(64_000)
     })
 
-    it('returns 65_536 for Kimi K3 (half its cap, thinking always on)', () => {
-      // K3 is the kimi provider's balanced tier and always thinks with
-      // `reasoning_effort: max`, so reasoning is billed out of the same
-      // output envelope. See providers/kimi/config.ts.
-      expect(getDefaultMaxOutputTokensForModel('k3', 'kimi')).toBe(65_536)
-    })
-
     it('returns 65_536 for the Kimi K3.1 Pro rows (thinking cannot be turned off)', () => {
       expect(getDefaultMaxOutputTokensForModel('k3.1-pro', 'kimi')).toBe(65_536)
       expect(getDefaultMaxOutputTokensForModel('k3.1-pro-highspeed', 'kimi')).toBe(65_536)
@@ -144,26 +137,22 @@ describe('per-model output-token resolution', () => {
       ).toBe(65_536)
     })
 
-    it('returns 131_072 for Kimi K3 (platform quickstart default ceiling)', () => {
-      // https://platform.kimi.ai/docs/guide/kimi-k3-quickstart, verified
-      // "`max_completion_tokens` defaults to 131072 and can be
-      // set up to 1048576". We escalate to the vendor DEFAULT, not the hard
-      // maximum — see the rationale block in providers/kimi/config.ts.
-      expect(outputBudgetOf('k3', 'kimi')).toBe(131_072)
-    })
-
-    it('reads the same 131_072 ceiling for the K3.1 Pro rows from the catalog', () => {
+    it('returns 131_072 for the K3.1 Pro rows (the vendor default ceiling), whatever the catalog says', () => {
+      // `max_completion_tokens` defaults to 131072 and can be set up to
+      // 1048576. We escalate to the vendor DEFAULT, not the hard maximum;
+      // the rows state it, so a catalog record naming the maximum changes
+      // nothing.
       expect(outputBudgetOf('k3.1-pro', 'kimi')).toBe(131_072)
       expect(outputBudgetOf('k3.1-pro-highspeed', 'kimi')).toBe(131_072)
     })
 
-    it('keeps the K3 ceiling well under its own context window', () => {
-      // The documented 1,048,576 hard max is exactly K3's context window, so
-      // escalating there would reserve the entire window for output and
-      // leave nothing for the prompt. Guards against a later "just use the
-      // vendor max" edit.
-      const ceiling = outputBudgetOf('k3', 'kimi')
-      const window = contextWindowOf('k3', 'kimi')
+    it('keeps the K3.1 Pro ceiling well under its own context window', () => {
+      // The documented 1,048,576 hard max is exactly the model's context
+      // window, so escalating there would reserve the entire window for
+      // output and leave nothing for the prompt. Guards against a later
+      // "just use the vendor max" edit.
+      const ceiling = outputBudgetOf('k3.1-pro', 'kimi')
+      const window = contextWindowOf('k3.1-pro', 'kimi')
       expect(ceiling).toBeDefined()
       expect(ceiling!).toBeLessThan(window / 2)
     })
@@ -195,7 +184,6 @@ describe('per-model output-token resolution', () => {
       ['google', 'gemini-3.1-pro-preview'],
       ['qwen', 'qwen3.8-max'],
       ['qwen', 'qwen3.6-flash'],
-      ['kimi', 'k3'],
       ['kimi', 'k3.1-pro'],
       ['kimi', 'k3.1-pro-highspeed'],
       ['kimi', 'kimi-for-coding'],

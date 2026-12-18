@@ -21,9 +21,9 @@ import {
 afterEach(() => resetSessionModelSettingsSnapshot())
 
 // Anthropic ladder ids (asserted in nexus-model-config.test.ts).
-const HAIKU = 'claude-haiku-4-5'
+const HAIKU = 'claude-haiku-5-5'
 const SONNET = 'claude-sonnet-5-5'
-const FABLE = 'claude-fable-5-1'
+const FABLE = 'claude-fable-5-2'
 
 describe('resolveModelTier — tool-call tier only (no policy)', () => {
   it('no tier → none (frontmatter/inherit decides downstream)', () => {

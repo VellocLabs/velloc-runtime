@@ -363,7 +363,7 @@ describe('SpawnAgentTool — background sub-agent spawn', () => {
     // anthropic's fastModel (provider config) resolved against the parent's
     // provider, paired so the worker takes the exact requestedSelection path.
     expect(calls[0]).toMatchObject({
-      model: 'claude-haiku-4-5',
+      model: 'claude-haiku-5-5',
       modelProviderId: 'anthropic',
     })
     // Honored request → no warn suffix.
@@ -399,7 +399,7 @@ describe('SpawnAgentTool — background sub-agent spawn', () => {
       PARENT,
     )
     expect(calls[0]).toMatchObject({
-      model: 'claude-haiku-4-5',
+      model: 'claude-haiku-5-5',
       modelProviderId: 'anthropic',
     })
     // Param absent → frontmatter still wins (existing behavior, asserted by
@@ -414,7 +414,7 @@ describe('SpawnAgentTool — background sub-agent spawn', () => {
     })
     const c = ctx('parent-tier-3')
     c.options.mainLoopProviderId = 'anthropic'
-    c.options.mainLoopModel = 'claude-haiku-4-5'
+    c.options.mainLoopModel = 'claude-haiku-5-5'
     const r = await SpawnAgentTool.call(
       { description: 'tier check', prompt: 'p', model: 'fast', run_in_background: true },
       c,
@@ -517,7 +517,7 @@ describe('SpawnAgentTool — background sub-agent spawn', () => {
     // failure fallback) so the fork gets provider forwarding + retry-once;
     // the options override deliberately stays on the parent model.
     expect(forkParams.modelLadder).toEqual([
-      { providerId: 'anthropic', modelId: 'claude-haiku-4-5' },
+      { providerId: 'anthropic', modelId: 'claude-haiku-5-5' },
       { providerId: 'anthropic', modelId: 'claude-fable-5' },
     ])
     expect(forkParams.overrides?.options?.mainLoopModel).toBe('claude-fable-5')
@@ -626,7 +626,7 @@ describe('SpawnAgentTool — background sub-agent spawn', () => {
       PARENT,
     )
     expect(calls[1]).toMatchObject({
-      model: 'claude-haiku-4-5',
+      model: 'claude-haiku-5-5',
       modelProviderId: 'anthropic',
     })
   })

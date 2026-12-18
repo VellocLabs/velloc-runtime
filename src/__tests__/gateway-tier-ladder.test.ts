@@ -122,17 +122,18 @@ describe('the borrowed ladder over the gateways\' real listings', () => {
     // Google: balanced and best are FIXED Gemini 4 ids (Hydrogen, Carbon); a
     // listing without them borrows only the fast tier.
     [OR, 'google/gemini-3.8-flash', 'google/gemini-3.5-flash-lite', undefined, undefined],
-    [VC, 'google/gemini-2.5-pro', 'google/gemini-3.5-flash-lite', undefined, undefined],
+    [VC, 'google/gemini-3.8-flash', 'google/gemini-3.5-flash-lite', undefined, undefined],
     // GLM: one vendor, a different prefix on each gateway — the session's own
     // prefix is what is searched, no vendor-name table is involved.
-    [OR, 'z-ai/glm-5.3', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.2', 'z-ai/glm-5.3'],
-    [VC, 'zai/glm-5.1', 'zai/glm-5.3-flash', 'zai/glm-5.2', 'zai/glm-5.3'],
+    [OR, 'z-ai/glm-5.2', 'z-ai/glm-5.3-flash', 'z-ai/glm-5.3', 'z-ai/glm-5.3'],
+    [VC, 'zai/glm-5.1', 'zai/glm-5.3-flash', 'zai/glm-5.3', 'zai/glm-5.3'],
     // Qwen: `qwen/` vs `alibaba/`; OpenRouter lists 3.8 Max only as a dated
     // snapshot, which is then the id.
-    [OR, 'qwen/qwen3.7-max', 'qwen/qwen3.8-flash', 'qwen/qwen3.7-max', 'qwen/qwen3.8-max-0902'],
-    [VC, 'alibaba/qwen3.8-flash', 'alibaba/qwen3.8-flash', 'alibaba/qwen3.7-max', 'alibaba/qwen3.8-max'],
-    // MiniMax: the vendor writes `MiniMax-M3`, the gateways `minimax-m3`.
-    [OR, 'minimax/minimax-m3', 'minimax/minimax-m2.7', 'minimax/minimax-m2.7', 'minimax/minimax-m3'],
+    [OR, 'qwen/qwen3.7-max', 'qwen/qwen3.8-flash', 'qwen/qwen3.8-max-0902', 'qwen/qwen3.8-max-0902'],
+    [VC, 'alibaba/qwen3.8-flash', 'alibaba/qwen3.8-flash', 'alibaba/qwen3.8-max', 'alibaba/qwen3.8-max'],
+    // MiniMax: the vendor writes `MiniMax-M3`, the gateways `minimax-m3`. No
+    // Flash model is listed, so only best is borrowed.
+    [OR, 'minimax/minimax-m2.7', undefined, undefined, 'minimax/minimax-m3'],
     // DeepSeek: the gateways list the Pro line but no `deepseek-flash` — a
     // partial ladder: best is borrowed, fast and balanced are not.
     [OR, 'deepseek/deepseek-v4-pro', undefined, undefined, 'deepseek/deepseek-v4-pro'],
@@ -232,7 +233,7 @@ describe('the Auto chain', () => {
 
   it('a provider with a ladder of its own never borrows — even with a pool that would allow it', () => {
     list('anthropic', ['claude-fable-5-1', 'claude-haiku-9', 'gpt-6-luna'])
-    expect(auto('anthropic', 'claude-fable-5-1')).toEqual(['claude-haiku-4-5', 'claude-sonnet-5-5', 'claude-fable-5-1'])
+    expect(auto('anthropic', 'claude-fable-5-1')).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2'])
     // deepseek declares all three: `deepseek-flash` twice, never borrowed.
     list('deepseek', ['deepseek-flash', 'gpt-6-luna'])
     expect(auto('deepseek', 'gpt-6-luna')).toEqual(['deepseek-flash', 'deepseek-flash', 'deepseek-v4-pro'])
@@ -299,9 +300,9 @@ describe('the Auto chain', () => {
   })
 
   it('a FIXED ladder id is borrowed at that very version, or not at all', () => {
-    // GLM balanced is `glm-5.2`; a provider listing only 5.3 has no balanced.
-    list(OR, ['z-ai/glm-5.3', 'z-ai/glm-5.3-flash'])
-    expect(auto(OR, 'z-ai/glm-5.3')).toEqual(['z-ai/glm-5.3-flash', undefined, 'z-ai/glm-5.3'])
+    // GLM balanced is `glm-5.3`; a provider listing only 5.4 has no balanced.
+    list(OR, ['z-ai/glm-5.4', 'z-ai/glm-5.3-flash'])
+    expect(auto(OR, 'z-ai/glm-5.4')).toEqual(['z-ai/glm-5.3-flash', undefined, 'z-ai/glm-5.4'])
   })
 
   it('a session model that reads through no vendor table: an older version still names its vendor', () => {
@@ -421,8 +422,8 @@ describe('the Agent tool and the Settings page see the borrowed ladder', () => {
       .toEqual({ fast: { modelId: 'anthropic/claude-haiku-4.5', label: 'Claude Haiku 4.5' } })
     // A first-party provider answers with its own ladder.
     expect(sessionModelsHandlers.autoTiers({ providerId: 'anthropic', modelId: 'claude-sonnet-5-5' }).tiers).toEqual({
-      fast: { modelId: 'claude-haiku-4-5' },
-      best: { modelId: 'claude-fable-5-1' },
+      fast: { modelId: 'claude-haiku-5-5' },
+      best: { modelId: 'claude-fable-5-2' },
     })
     expect(sessionModelsHandlers.autoTiers({ providerId: 'ollama', modelId: 'qwen3.5' }).tiers).toEqual({})
   })

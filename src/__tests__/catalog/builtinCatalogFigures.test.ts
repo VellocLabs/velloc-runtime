@@ -64,9 +64,9 @@ const BEFORE: Record<string, Record<string, { contextWindow?: number; maxOutputT
     ...['', '-20251001'].map(suffix => [`claude-haiku-4-5${suffix}`, { contextWindow: 200_000, maxOutputTokens: 64_000 }]),
   ]),
   google: Object.fromEntries([
-    'gemini-3.8-flash', 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash',
-    'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-pro',
-    'gemini-3.1-pro-preview', 'gemini-3.1-pro-preview-customtools', 'gemini-3-pro-preview',
+    'gemini-3.8-flash', 'gemini-3.6-flash',
+    'gemini-3.5-flash-lite', 'gemini-2.5-flash-lite',
+    'gemini-3.1-pro-preview', 'gemini-3.1-pro-preview-customtools',
     'gemini-3-flash-preview', 'gemini-3.1-flash-lite', 'gemini-3.1-flash-lite-preview', 'gemini-3-flash-lite-preview',
   ].map(id => [id, { contextWindow: 1_048_576, maxOutputTokens: 65_536 }])),
   deepseek: {
@@ -79,8 +79,6 @@ const BEFORE: Record<string, Record<string, { contextWindow?: number; maxOutputT
     'glm-5.3-flash': { contextWindow: ONE_M },
   },
   kimi: {
-    k3: { contextWindow: 1_048_576, maxOutputTokens: 131_072 },
-    'k3-256k': { contextWindow: 262_144, maxOutputTokens: 131_072 },
     'kimi-for-coding': { contextWindow: 1_048_576 },
     'kimi-for-coding-highspeed': { contextWindow: 262_144 },
   },
@@ -190,9 +188,9 @@ describe('a family version the catalog does not list reads the verified version 
   it('a future version reads the figures its family row stands for, not the default', () => {
     installBuiltinCatalogFigures()
     // Unlisted versions of rows whose figures moved to the catalog.
-    expect(findConfiguredModel('anthropic', 'claude-fable-5-2')).toMatchObject({ contextWindow: ONE_M, maxOutputTokens: 128_000 })
-    expect(findConfiguredModel('openai', 'gpt-6.2-sol')).toMatchObject({ contextWindow: 1_050_000, maxOutputTokens: 128_000 })
-    expect(findConfiguredModel('qwen', 'qwen3.9-max')).toMatchObject({ contextWindow: ONE_M, maxOutputTokens: 131_072 })
+    expect(findConfiguredModel('anthropic', 'claude-fable-5-3')).toMatchObject({ contextWindow: ONE_M, maxOutputTokens: 128_000 })
+    expect(findConfiguredModel('openai', 'gpt-6.4-sol')).toMatchObject({ contextWindow: 1_050_000, maxOutputTokens: 128_000 })
+    expect(findConfiguredModel('qwen', 'qwen4.1-max')).toMatchObject({ contextWindow: ONE_M, maxOutputTokens: 262_144 })
     // A named version the catalog does not list: the M2.1 Highspeed twin.
     expect(findConfiguredModel('minimax', 'MiniMax-M2.1-highspeed')!.contextWindow).toBe(204_800)
     // A version's own override still wins over the verified record.

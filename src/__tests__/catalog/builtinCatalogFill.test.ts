@@ -108,14 +108,14 @@ describe('the catalog is the lowest layer', () => {
   })
 
   it('a family version the catalog does not list reads the record of its verified version', () => {
-    // The Sol row's verified version (6.1) is listed; 6.2 is not.
-    setCatalogFigures('openai', [layer({ 'gpt-6.1-sol': { contextWindow: 1_050_000, maxOutputTokens: 128_000 } })])
-    expect(findConfiguredModel('openai', 'gpt-6.2-sol')).toMatchObject({ contextWindow: 1_050_000, maxOutputTokens: 128_000 })
+    // The Sol row's verified version (6.2) is listed; 6.4 is not.
+    setCatalogFigures('openai', [layer({ 'gpt-6.2-sol': { contextWindow: 1_050_000, maxOutputTokens: 128_000 } })])
+    expect(findConfiguredModel('openai', 'gpt-6.4-sol')).toMatchObject({ contextWindow: 1_050_000, maxOutputTokens: 128_000 })
     // A version the catalog does list reads its own record.
-    setCatalogFigures('openai', [layer({ 'gpt-6.1-sol': { contextWindow: 1_050_000 }, 'gpt-6.2-sol': { contextWindow: 2_000_000 } })])
-    expect(findConfiguredModel('openai', 'gpt-6.2-sol')!.contextWindow).toBe(2_000_000)
+    setCatalogFigures('openai', [layer({ 'gpt-6.2-sol': { contextWindow: 1_050_000 }, 'gpt-6.4-sol': { contextWindow: 2_000_000 } })])
+    expect(findConfiguredModel('openai', 'gpt-6.4-sol')!.contextWindow).toBe(2_000_000)
     // Only the family's own verified version: a fixed row borrows nothing.
-    setCatalogFigures('openai', [layer({ 'gpt-6.1-sol': { contextWindow: 1_050_000 } })])
+    setCatalogFigures('openai', [layer({ 'gpt-6.2-sol': { contextWindow: 1_050_000 } })])
     expect(findConfiguredModel('openai', 'gpt-5.4-pro')!.contextWindow).toBeUndefined()
     // A named version absent from the catalog: MiniMax M2.1 Highspeed reads
     // the verified M2.7 twin, in the lookup and in the host copy alike.
@@ -461,7 +461,7 @@ describe('effort tiers from the catalog, for a provider that opts in', () => {
       google: {
         'gemini-3.8-flash': withEfforts(['low', 'medium', 'high']),
         'gemini-3.6-flash': withEfforts(['minimal', 'low', 'medium', 'high']),
-        'gemini-2.5-pro': withEfforts(),
+        'gemini-2.5-flash-lite': withEfforts(),
       },
     })
     const fill = startBuiltinCatalogFill({ catalog, publish: async () => {} })
@@ -471,14 +471,14 @@ describe('effort tiers from the catalog, for a provider that opts in', () => {
       defaultThinkingTier: 'high',
     })
     expect(findConfiguredModel('google', 'gemini-3.6-flash')!.availableThinkingTiers).toEqual(['minimal', 'low', 'medium', 'high'])
-    expect(findConfiguredModel('google', 'gemini-2.5-pro')!.availableThinkingTiers).toBeUndefined()
+    expect(findConfiguredModel('google', 'gemini-2.5-flash-lite')!.availableThinkingTiers).toBeUndefined()
 
     const fields = (model: string, thinkingTier: string) =>
       resolveModelRequestFields({ model, providerId: 'google', thinkingTier }).providerBodyExtension
     expect(fields('gemini-3.8-flash', 'low')).toEqual({ generationConfig: { thinkingConfig: { thinkingLevel: 'low' } } })
     // A tier the model does not offer is dropped, not sent.
     expect(fields('gemini-3.8-flash', 'minimal')).toBeUndefined()
-    expect(fields('gemini-2.5-pro', 'high')).toBeUndefined()
+    expect(fields('gemini-2.5-flash-lite', 'high')).toBeUndefined()
     fill.dispose()
   })
 

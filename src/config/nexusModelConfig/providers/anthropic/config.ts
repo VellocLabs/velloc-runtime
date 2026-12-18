@@ -27,9 +27,9 @@ export const ANTHROPIC_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   models: [
     {
       family: 'claude-fable-*',
-      // Verified: Fable 5.1. Fable 5 reads the same row.
-      model: createAnthropicModelPattern('claude-fable-5-1'),
-      name: 'Fable 5.1',
+      // Verified: Fable 5.2. Fable 5.1 and Fable 5 read the same row.
+      model: createAnthropicModelPattern('claude-fable-5-2'),
+      name: 'Fable 5.2',
       minVersion: '5',
       // Trained on the lean prompt.
       promptProfile: 'lean',
@@ -44,6 +44,7 @@ export const ANTHROPIC_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
       compactionTriggerCharCount: 200_000,
       supportsStrictTools: true,
       versions: {
+        '5.1': { id: 'claude-fable-5-1', name: 'Fable 5.1' },
         '5': { id: 'claude-fable-5', name: 'Fable 5' },
       },
     },
@@ -125,13 +126,28 @@ export const ANTHROPIC_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
     },
     {
       family: 'claude-haiku-*',
-      model: createAnthropicModelPattern('claude-haiku-4-5'),
-      name: 'Haiku 4.5',
+      // Verified: Haiku 5.5. Adaptive thinking is on by default and effort
+      // is the control: all five levels, API default `medium`, which is
+      // what we send. The legacy `enabled` + `budget_tokens` shape 400s.
+      model: createAnthropicModelPattern('claude-haiku-5-5'),
+      name: 'Haiku 5.5',
       minVersion: '4.5',
       promptProfile: 'standard',
+      defaultThinkingTier: 'medium',
+      availableThinkingTiers: ['low', 'medium', 'high', 'extra-high', 'max'],
       defaultMaxOutputTokens: 32_000,
       compactionTriggerCharCount: 40_000,
       supportsStrictTools: true,
+      versions: {
+        // Haiku 4.5 (still served) takes neither adaptive thinking nor
+        // `effort`: no tier is offered and no thinking params go out.
+        '4.5': {
+          id: 'claude-haiku-4-5',
+          name: 'Haiku 4.5',
+          defaultThinkingTier: undefined,
+          availableThinkingTiers: undefined,
+        },
+      },
     },
   ],
 }

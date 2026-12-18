@@ -62,7 +62,6 @@ const UNSHIPPED_VERSIONS: ReadonlyArray<readonly [string, string]> = [
   ['anthropic', 'claude-haiku-5'],
   ['openai', 'gpt-7-astra'],
   ['qwen', 'qwen3.9-max'],
-  ['kimi', 'k4'],
   ['kimi', 'k4-pro'],
   ['deepseek', 'deepseek-v5-pro'],
 ]
@@ -199,11 +198,9 @@ describe('provider request fields — every curated model × tier', () => {
   })
 
   it('an explicit output cap overrides the row and feeds the qwen clamp', () => {
-    const qwen = ROWS.find(r => r.providerId === 'qwen'
-      && (r.model.availableThinkingTiers ?? []).includes('max'))
-    expect(qwen, 'a qwen row offering max').toBeDefined()
+    // 3.8 Max: the qwen version that offers `max`.
     const fields = resolveModelRequestFields({
-      model: qwen!.model.id,
+      model: 'qwen3.8-max',
       providerId: 'qwen',
       thinkingTier: 'max',
       maxOutputTokensOverride: 1000,

@@ -10,9 +10,19 @@
       "maxOutputTokens": 128000,
       "supportsImageInput": true
     },
+    "claude-fable-5-2": {
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
+      "supportsImageInput": true
+    },
     "claude-haiku-4-5": {
       "contextWindow": 200000,
       "maxOutputTokens": 64000,
+      "supportsImageInput": true
+    },
+    "claude-haiku-5-5": {
+      "contextWindow": 1000000,
+      "maxOutputTokens": 128000,
       "supportsImageInput": true
     },
     "claude-opus-4-6": {
@@ -88,20 +98,15 @@
       "contextWindow": 1000000,
       "maxOutputTokens": 131072,
       "supportsImageInput": true
+    },
+    "glm-5.4": {
+      "contextWindow": 1000000,
+      "maxOutputTokens": 131072,
+      "supportsImageInput": true
     }
   },
   "google": {
-    "gemini-2.5-flash": {
-      "contextWindow": 1048576,
-      "maxOutputTokens": 65536,
-      "supportsImageInput": true
-    },
     "gemini-2.5-flash-lite": {
-      "contextWindow": 1048576,
-      "maxOutputTokens": 65536,
-      "supportsImageInput": true
-    },
-    "gemini-2.5-pro": {
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "supportsImageInput": true
@@ -111,27 +116,7 @@
       "maxOutputTokens": 65536,
       "supportsImageInput": true
     },
-    "gemini-3-pro-image": {
-      "contextWindow": 65536,
-      "maxOutputTokens": 32768,
-      "supportsImageInput": true
-    },
-    "gemini-3-pro-image-preview": {
-      "contextWindow": 131072,
-      "maxOutputTokens": 32768,
-      "supportsImageInput": true
-    },
     "gemini-3.1-flash-lite": {
-      "contextWindow": 1048576,
-      "maxOutputTokens": 65536,
-      "supportsImageInput": true
-    },
-    "gemini-3.1-flash-lite-image": {
-      "contextWindow": 65536,
-      "maxOutputTokens": 4096,
-      "supportsImageInput": true
-    },
-    "gemini-3.1-flash-lite-preview": {
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "supportsImageInput": true
@@ -146,22 +131,12 @@
       "maxOutputTokens": 65536,
       "supportsImageInput": true
     },
-    "gemini-3.5-flash": {
-      "contextWindow": 1048576,
-      "maxOutputTokens": 65536,
-      "supportsImageInput": true
-    },
     "gemini-3.5-flash-lite": {
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "supportsImageInput": true
     },
     "gemini-3.6-flash": {
-      "contextWindow": 1048576,
-      "maxOutputTokens": 65536,
-      "supportsImageInput": true
-    },
-    "gemini-3.7-flash": {
       "contextWindow": 1048576,
       "maxOutputTokens": 65536,
       "supportsImageInput": true
@@ -173,16 +148,6 @@
     }
   },
   "kimi": {
-    "k3": {
-      "contextWindow": 1048576,
-      "maxOutputTokens": 131072,
-      "supportsImageInput": true
-    },
-    "k3-256k": {
-      "contextWindow": 262144,
-      "maxOutputTokens": 131072,
-      "supportsImageInput": true
-    },
     "k3.1-pro": {
       "contextWindow": 1048576,
       "maxOutputTokens": 131072,
@@ -238,6 +203,21 @@
     "MiniMax-M3": {
       "contextWindow": 1000000,
       "maxOutputTokens": 512000,
+      "supportsImageInput": true
+    },
+    "MiniMax-M3.1-Flash": {
+      "contextWindow": 1000000,
+      "maxOutputTokens": 524288,
+      "supportsImageInput": true
+    },
+    "MiniMax-M4": {
+      "contextWindow": 1000000,
+      "maxOutputTokens": 262144,
+      "supportsImageInput": true
+    },
+    "MiniMax-M4-Highspeed": {
+      "contextWindow": 1000000,
+      "maxOutputTokens": 262144,
       "supportsImageInput": true
     }
   },
@@ -301,6 +281,26 @@
       "contextWindow": 1050000,
       "maxOutputTokens": 128000,
       "supportsImageInput": true
+    },
+    "gpt-6.1-terra": {
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "supportsImageInput": true
+    },
+    "gpt-6.2-astra": {
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "supportsImageInput": true
+    },
+    "gpt-6.2-sol": {
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "supportsImageInput": true
+    },
+    "gpt-6.3-astra": {
+      "contextWindow": 1050000,
+      "maxOutputTokens": 128000,
+      "supportsImageInput": true
     }
   },
   "qwen": {
@@ -327,6 +327,11 @@
     "qwen3.8-max": {
       "contextWindow": 1000000,
       "maxOutputTokens": 131072,
+      "supportsImageInput": true
+    },
+    "qwen4-max": {
+      "contextWindow": 1000000,
+      "maxOutputTokens": 262144,
       "supportsImageInput": true
     }
   }

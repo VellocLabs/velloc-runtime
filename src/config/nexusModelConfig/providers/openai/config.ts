@@ -25,11 +25,13 @@ export const OPENAI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   models: [
     {
       family: 'gpt-*-astra',
-      // Most capable — complex reasoning, computer use, research. $10/$50;
+      // Most capable — complex reasoning, computer use, research. Verified:
+      // GPT-6.3 Astra ($8/$40). GPT-6.2 Astra and GPT-6 Astra (still served)
+      // read the same row.
       // NOTE inputs past 272K tokens bill at 2x input / 1.5x output, which
       // the compaction trigger below keeps a typical session well under.
-      model: createOpenAiModelPattern('gpt-6-astra'),
-      name: 'GPT-6 Astra',
+      model: createOpenAiModelPattern('gpt-6\\.3-astra'),
+      name: 'GPT-6.3 Astra',
       minVersion: '6',
       defaultThinkingTier: 'medium',
       // No `none`: Astra rejects it with HTTP 400 (reasoning guide). A stale persisted `none` from another row is dropped by
@@ -38,17 +40,20 @@ export const OPENAI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
       defaultMaxOutputTokens: 64_000,
       compactionTriggerCharCount: 80_000,
       supportsStrictTools: true,
+      versions: {
+        '6.2': { id: 'gpt-6.2-astra', name: 'GPT-6.2 Astra' },
+        '6': { id: 'gpt-6-astra', name: 'GPT-6 Astra' },
+      },
     },
     {
       family: 'gpt-*-sol',
-      // Workhorse — coding and agentic workflows. Verified: GPT-6.1 Sol
-      // ("near-Astra performance … at a lower cost"; model page read):
-      // 1.05M context, 128K output, efforts `low`…`max`,
-      // default `medium` — and like Astra NO `none` ("'none' and 'minimal'
-      // reasoning efforts are not supported"). GPT-6 Sol and GPT-5.6 Sol
+      // Workhorse — coding and agentic workflows. Verified: GPT-6.2 Sol
+      // (model page read): 1.05M context, 128K output, and like Astra NO
+      // `none` (the API rejects it). GPT-6.1 Sol (efforts `low`…`max`,
+      // default `medium`) reads the same row; GPT-6 Sol and GPT-5.6 Sol
       // (still served) keep `none` under `versions`.
-      model: createOpenAiModelPattern('gpt-6\\.1-sol'),
-      name: 'GPT-6.1 Sol',
+      model: createOpenAiModelPattern('gpt-6\\.2-sol'),
+      name: 'GPT-6.2 Sol',
       minVersion: '5.6',
       defaultThinkingTier: 'medium',
       availableThinkingTiers: ['low', 'medium', 'high', 'xhigh', 'max'],
@@ -56,6 +61,7 @@ export const OPENAI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
       compactionTriggerCharCount: 80_000,
       supportsStrictTools: true,
       versions: {
+        '6.1': { id: 'gpt-6.1-sol', name: 'GPT-6.1 Sol' },
         '6': {
           id: 'gpt-6-sol',
           name: 'GPT-6 Sol',
@@ -86,16 +92,20 @@ export const OPENAI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
     },
     {
       family: 'gpt-*-terra',
-      // GPT-5.6 Terra — best cost/performance balance of the previous
-      // generation, still served; no GPT-6 Terra exists yet.
-      model: createOpenAiModelPattern('gpt-5\\.6-terra'),
-      name: 'GPT-5.6 Terra',
+      // Fast, efficient — visual reasoning and computer use. Verified:
+      // GPT-6.1 Terra (model page read): efforts `none`…`max`, default
+      // `medium`. GPT-5.6 Terra (still served) reads the same row.
+      model: createOpenAiModelPattern('gpt-6\\.1-terra'),
+      name: 'GPT-6.1 Terra',
       minVersion: '5.6',
       defaultThinkingTier: 'medium',
       availableThinkingTiers: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
       defaultMaxOutputTokens: 64_000,
       compactionTriggerCharCount: 80_000,
       supportsStrictTools: true,
+      versions: {
+        '5.6': { id: 'gpt-5.6-terra', name: 'GPT-5.6 Terra' },
+      },
     },
     {
       family: 'gpt-*',

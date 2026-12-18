@@ -60,8 +60,10 @@ type Frozen = {
 const FABLE: Frozen = { promptProfile: 'lean', defaultThinkingTier: 'high', availableThinkingTiers: FIVE_STEP_TIERS, contextWindow: 1_000_000, defaultMaxOutputTokens: 64_000, maxOutputTokens: 128_000, supportsStrictTools: true }
 const SONNET: Frozen = { promptProfile: 'standard', defaultThinkingTier: 'high', availableThinkingTiers: FIVE_STEP_TIERS, contextWindow: 1_000_000, defaultMaxOutputTokens: 32_000, maxOutputTokens: 128_000, supportsStrictTools: true }
 const HAIKU: Frozen = { promptProfile: 'standard', contextWindow: 200_000, defaultMaxOutputTokens: 32_000, maxOutputTokens: 64_000, supportsStrictTools: true }
+const HAIKU_5: Frozen = { promptProfile: 'standard', defaultThinkingTier: 'medium', availableThinkingTiers: FIVE_STEP_TIERS, contextWindow: 1_000_000, defaultMaxOutputTokens: 64_000, maxOutputTokens: 128_000, supportsStrictTools: true }
 const GPT: Frozen = { defaultThinkingTier: 'medium', availableThinkingTiers: GPT_TIERS, contextWindow: 1_050_000, defaultMaxOutputTokens: 32_000, maxOutputTokens: 128_000, supportsStrictTools: true }
 const GPT_LUNA = GPT
+const GPT_NO_NONE: Frozen = { ...GPT, availableThinkingTiers: ['low', 'medium', 'high', 'xhigh', 'max'] }
 
 // What every curated model read from its OWN row before the tables became
 // family rows — dumped from the pre-migration catalog (`findConfiguredModel`
@@ -88,6 +90,10 @@ const VENDOR_SINCE: Record<string, Record<string, Record<string, unknown>>> = {
     'glm-5.2': { maxOutputTokens: 131_072 },
     'glm-4.6': { maxOutputTokens: 131_072 },
   },
+  // M3 is a version of the M4 row: its cap is the catalog's (was 16,384).
+  minimax: {
+    'MiniMax-M3': { maxOutputTokens: 512_000 },
+  },
   qwen: {
     'qwen3.8-max': { contextWindow: 1_000_000, maxOutputTokens: 131_072, supportsImageInput: true },
     'qwen3.8-flash': { contextWindow: 1_000_000, maxOutputTokens: 131_072, supportsImageInput: true },
@@ -108,11 +114,18 @@ const withAllowance = <T extends { maxOutputTokens?: unknown; defaultMaxOutputTo
   typeof figures.maxOutputTokens === 'number' && figures.maxOutputTokens !== figures.defaultMaxOutputTokens
     ? { ...figures, defaultMaxOutputTokens: firstRequestOutputTokens(figures.maxOutputTokens) }
     : figures
-// Ids the vendor shut down: their own rows are gone, so each reads its
-// family's row, with no name of its own.
-const RETIRED: ReadonlyArray<readonly [string, string, string]> = [
-  ['google', 'gemini-3-pro-preview', 'gemini-*-pro'],
+// Ids the vendor shut down or deprecated: their own rows are gone, so each
+// reads its family's row with no name of its own, or no row at all once its
+// family row is gone too (`null`).
+const RETIRED: ReadonlyArray<readonly [string, string, string | null]> = [
+  ['google', 'gemini-3-pro-preview', null],
   ['google', 'gemini-3.1-flash-lite-preview', 'gemini-*-flash-lite'],
+  ['google', 'gemini-3.7-flash', 'gemini-*-flash'],
+  ['google', 'gemini-3.5-flash', null],
+  ['google', 'gemini-2.5-flash', null],
+  ['google', 'gemini-2.5-pro', null],
+  ['kimi', 'k3', null],
+  ['kimi', 'k3-256k', null],
 ]
 const isRetired = (providerId: string, id: string): boolean =>
   RETIRED.some(([p, retired]) => p === providerId && retired === id)
@@ -123,29 +136,29 @@ const SHIPPED = Object.entries(BEFORE).flatMap(([providerId, rows]) =>
 
 // Versions no table names: each must read its family's row, whole.
 const UNSHIPPED: ReadonlyArray<readonly [string, string, Frozen]> = [
-  ['anthropic', 'claude-fable-5-2', FABLE],
+  ['anthropic', 'claude-fable-5-3', FABLE],
   ['anthropic', 'claude-fable-6-20270301', FABLE],
   ['anthropic', 'claude-opus-5-7', { ...FABLE, defaultThinkingTier: 'medium' }],
   ['anthropic', 'claude-sonnet-5-6', SONNET],
-  ['anthropic', 'claude-haiku-5', HAIKU],
-  ['openai', 'gpt-6.2-sol', { ...GPT, availableThinkingTiers: ['low', 'medium', 'high', 'xhigh', 'max'] }],
+  ['anthropic', 'claude-haiku-6', HAIKU_5],
+  ['openai', 'gpt-6.4-sol', GPT_NO_NONE],
   ['openai', 'gpt-7-astra', { ...GPT, availableThinkingTiers: ['low', 'medium', 'high', 'xhigh', 'max'] }],
   ['openai', 'gpt-6-terra', GPT],
   ['openai', 'gpt-6.5-luna-2027-01-01', GPT_LUNA],
   ['chatgpt-pro', 'gpt-6-luna', { defaultThinkingTier: 'medium', availableThinkingTiers: GPT_TIERS, contextWindow: 272_000, defaultMaxOutputTokens: 32_000, maxOutputTokens: 128_000, supportsStrictTools: true }],
   ['deepseek', 'deepseek-v5-pro', { defaultThinkingTier: 'high', availableThinkingTiers: ['none', 'low', 'high', 'max'], contextWindow: 1_000_000, defaultMaxOutputTokens: 32_000, maxOutputTokens: 393_216 }], // The vendor's cap
   // The output caps below are the vendor's (131,072, was 128,000).
-  ['glm', 'glm-5.4', { contextWindow: 1_000_000, defaultMaxOutputTokens: 32_000, maxOutputTokens: 131_072, supportsStrictTools: true }],
+  ['glm', 'glm-5.5', { contextWindow: 1_000_000, defaultMaxOutputTokens: 32_000, maxOutputTokens: 131_072, supportsStrictTools: true }],
   ['glm', 'glm-6-flash', { contextWindow: 1_000_000, defaultMaxOutputTokens: 32_000, maxOutputTokens: 131_072, supportsStrictTools: true }],
   ['google', 'gemini-3.9-flash', { contextWindow: 1_048_576, defaultMaxOutputTokens: 32_000, maxOutputTokens: 65_536 }],
-  ['google', 'gemini-3.5-pro', { contextWindow: 1_048_576, defaultMaxOutputTokens: 32_000, maxOutputTokens: 65_536 }],
-  ['kimi', 'k4', { defaultThinkingTier: 'high', availableThinkingTiers: ['none', 'low', 'high', 'max'], contextWindow: 1_048_576, defaultMaxOutputTokens: 64_000, maxOutputTokens: 131_072 }],
   ['kimi', 'k4-pro', { defaultThinkingTier: 'high', availableThinkingTiers: ['low', 'high', 'max'], contextWindow: 1_048_576, defaultMaxOutputTokens: 64_000, maxOutputTokens: 131_072 }],
   ['kimi', 'k3.2-pro-highspeed', { defaultThinkingTier: 'high', availableThinkingTiers: ['low', 'high', 'max'], contextWindow: 1_048_576, defaultMaxOutputTokens: 64_000, maxOutputTokens: 131_072 }],
-  ['minimax', 'MiniMax-M3.5', { contextWindow: 1_000_000, defaultMaxOutputTokens: 8_192, maxOutputTokens: 16_384 }],
-  ['minimax', 'minimax-m4', { contextWindow: 1_000_000, defaultMaxOutputTokens: 8_192, maxOutputTokens: 16_384 }],
+  // A newer M reads the verified M4's catalog record.
+  ['minimax', 'MiniMax-M5', { contextWindow: 1_000_000, defaultMaxOutputTokens: 65_536, maxOutputTokens: 262_144 }],
+  ['minimax', 'minimax-m5', { contextWindow: 1_000_000, defaultMaxOutputTokens: 65_536, maxOutputTokens: 262_144 }],
   // The window and cap below are the vendor's (were 983,616 / 32,768).
-  ['qwen', 'qwen3.9-max', { defaultThinkingTier: 'max', availableThinkingTiers: ['max'], contextWindow: 1_000_000, defaultMaxOutputTokens: 16_384, maxOutputTokens: 131_072, supportsStrictTools: true }],
+  // A newer Max reads the Qwen4 Max row: no thinking tiers.
+  ['qwen', 'qwen4.1-max', { contextWindow: 1_000_000, defaultMaxOutputTokens: 16_384, maxOutputTokens: 262_144, supportsStrictTools: true }],
   ['qwen', 'qwen4-flash', { contextWindow: 1_000_000, defaultMaxOutputTokens: 16_384, maxOutputTokens: 131_072 }],
 ]
 
@@ -153,11 +166,22 @@ const UNSHIPPED: ReadonlyArray<readonly [string, string, Frozen]> = [
 // from its vendor's model page that day) — what each reads, whole. The
 // frozen copy above predates them.
 const ADDED: ReadonlyArray<readonly [string, string, Frozen & { name: string }]> = [
+  ['anthropic', 'claude-fable-5-2', { ...FABLE, name: 'Fable 5.2' }],
+  ['anthropic', 'claude-haiku-5-5', { ...HAIKU_5, name: 'Haiku 5.5' }],
   ['anthropic', 'claude-sonnet-5-5', { ...SONNET, name: 'Sonnet 5.5' }],
   ['anthropic', 'claude-sonnet-4-6', { ...SONNET, name: 'Sonnet 4.6', availableThinkingTiers: ['low', 'medium', 'high', 'max'] }],
   ['anthropic', 'claude-opus-4-7', { ...FABLE, name: 'Opus 4.7', promptProfile: undefined, defaultThinkingTier: 'high' }],
   ['anthropic', 'claude-opus-4-6', { ...FABLE, name: 'Opus 4.6', promptProfile: undefined, defaultThinkingTier: 'high', availableThinkingTiers: ['low', 'medium', 'high', 'max'] }],
-  ['openai', 'gpt-6.1-sol', { ...GPT, name: 'GPT-6.1 Sol', availableThinkingTiers: ['low', 'medium', 'high', 'xhigh', 'max'] }],
+  ['openai', 'gpt-6.3-astra', { ...GPT_NO_NONE, name: 'GPT-6.3 Astra' }],
+  ['openai', 'gpt-6.2-astra', { ...GPT_NO_NONE, name: 'GPT-6.2 Astra' }],
+  ['openai', 'gpt-6.2-sol', { ...GPT_NO_NONE, name: 'GPT-6.2 Sol' }],
+  ['openai', 'gpt-6.1-sol', { ...GPT_NO_NONE, name: 'GPT-6.1 Sol' }],
+  ['openai', 'gpt-6.1-terra', { ...GPT, name: 'GPT-6.1 Terra' }],
+  ['glm', 'glm-5.4', { name: 'GLM-5.4', contextWindow: 1_000_000, defaultMaxOutputTokens: 32_000, maxOutputTokens: 131_072, supportsStrictTools: true }],
+  ['minimax', 'MiniMax-M4', { name: 'MiniMax M4', contextWindow: 1_000_000, defaultMaxOutputTokens: 65_536, maxOutputTokens: 262_144 }],
+  ['minimax', 'MiniMax-M4-Highspeed', { name: 'MiniMax M4 Highspeed', contextWindow: 1_000_000, defaultMaxOutputTokens: 65_536, maxOutputTokens: 262_144 }],
+  ['minimax', 'MiniMax-M3.1-Flash', { name: 'MiniMax M3.1 Flash', contextWindow: 1_000_000, defaultMaxOutputTokens: 65_536, maxOutputTokens: 524_288 }],
+  ['qwen', 'qwen4-max', { name: '4 Max', contextWindow: 1_000_000, defaultMaxOutputTokens: 16_384, maxOutputTokens: 262_144, supportsStrictTools: true }],
   ['openai', 'gpt-5.5', { ...GPT_LUNA, name: 'GPT-5.5', availableThinkingTiers: ['none', 'low', 'medium', 'high', 'xhigh'] }],
   ['openai', 'gpt-5.4', { ...GPT_LUNA, name: 'GPT-5.4', defaultThinkingTier: 'none', availableThinkingTiers: ['none', 'low', 'medium', 'high', 'xhigh'] }],
   ['openai', 'gpt-5.4-mini', { ...GPT_LUNA, name: 'GPT-5.4 mini', defaultThinkingTier: 'none', availableThinkingTiers: ['none', 'low', 'medium', 'high', 'xhigh'], contextWindow: 400_000 }],
@@ -165,7 +189,6 @@ const ADDED: ReadonlyArray<readonly [string, string, Frozen & { name: string }]>
   ['kimi', 'k3.1-pro', { ...{ defaultThinkingTier: 'high', availableThinkingTiers: ['low', 'high', 'max'], contextWindow: 1_048_576, defaultMaxOutputTokens: 64_000, maxOutputTokens: 131_072 }, name: 'K3.1 Pro' }],
   ['kimi', 'k3.1-pro-highspeed', { ...{ defaultThinkingTier: 'high', availableThinkingTiers: ['low', 'high', 'max'], contextWindow: 1_048_576, defaultMaxOutputTokens: 64_000, maxOutputTokens: 131_072 }, name: 'K3.1 Pro Highspeed' }],
   ['google', 'gemini-4-carbon', { name: 'Gemini 4 Carbon', contextWindow: 1_048_576, defaultMaxOutputTokens: 32_768, maxOutputTokens: 65_536, availableThinkingTiers: ['low', 'medium', 'high'], defaultThinkingTier: 'medium' }],
-  ['google', 'gemini-4-argon', { name: 'Gemini 4 Argon', contextWindow: 1_048_576, defaultMaxOutputTokens: 32_768, maxOutputTokens: 65_536, availableThinkingTiers: ['low', 'medium', 'high'], defaultThinkingTier: 'medium' }],
   ['google', 'gemini-4-neon', { name: 'Gemini 4 Neon', contextWindow: 1_048_576, defaultMaxOutputTokens: 32_768, maxOutputTokens: 65_536, availableThinkingTiers: ['low', 'medium', 'high', 'xhigh'], defaultThinkingTier: 'high' }],
   ['google', 'gemini-4-hydrogen', { name: 'Gemini 4 Hydrogen', contextWindow: 1_048_576, defaultMaxOutputTokens: 32_768, maxOutputTokens: 65_536, availableThinkingTiers: ['low', 'medium', 'high', 'xhigh'], defaultThinkingTier: 'high' }],
 ]
@@ -194,7 +217,10 @@ const UNCOVERED: ReadonlyArray<readonly [string, string, string]> = [
   ['glm', 'glm-5v-turbo', 'no row'],
   ['google', 'gemini-2-flash', 'below minVersion 2.5'],
   ['google', 'gemini-4-ultra', 'no row'],
-  ['kimi', 'k2', 'below minVersion'],
+  ['google', 'gemini-4-argon', 'deprecated: no row'],
+  ['google', 'gemini-3.5-pro', 'no Pro family row'],
+  ['kimi', 'k2', 'no K family row'],
+  ['kimi', 'k4', 'no K family row'],
   ['kimi', 'k3-pro', 'below the Pro row (minVersion 3.1)'],
   ['kimi', 'kimi-for-coding-pro', 'a FIXED row is one id'],
   ['minimax', 'MiniMax-M1', 'below minVersion'],
@@ -234,7 +260,6 @@ describe('every provider table as family rows', () => {
       'glm/GLM-4V Plus',
       'deepseek/V4.1 Flash',
       'google/Gemini 4 Carbon',
-      'google/Gemini 4 Argon',
       'google/Gemini 4 Neon',
       'google/Gemini 4 Hydrogen',
       'google/Gemini 3.1 Pro Preview',
@@ -251,7 +276,7 @@ describe('every provider table as family rows', () => {
         .map(p => p.providerId)
         .sort(),
     )
-    expect(SHIPPED.length).toBeGreaterThan(60)
+    expect(SHIPPED.length).toBeGreaterThan(50)
   })
 
   it.each(SHIPPED)('%s/%s reads exactly what its own row said', (providerId, id, figures) => {
@@ -272,6 +297,10 @@ describe('every provider table as family rows', () => {
   it.each(RETIRED)('%s/%s — retired — reads the %s row', (providerId, id, family) => {
     expect(BEFORE[providerId]?.[id], 'in the frozen record').toBeDefined()
     const row = findConfiguredModel(providerId, id)
+    if (family === null) {
+      expect(row).toBeUndefined()
+      return
+    }
     expect(row?.family).toBe(family)
     expect(row?.name).toBeUndefined()
   })
@@ -312,18 +341,19 @@ describe('a family row names the versions it knows (`versions[<v>].id`)', () => 
 
   it('one row per known model: the verified version, then the named ones, newest first', () => {
     expect(idsOf('anthropic')).toEqual([
-      'claude-fable-5-1', 'claude-fable-5',
+      'claude-fable-5-2', 'claude-fable-5-1', 'claude-fable-5',
       'claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6',
       'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6',
-      'claude-haiku-4-5',
+      'claude-haiku-5-5', 'claude-haiku-4-5',
     ])
     expect(idsOf('minimax')).toEqual([
-      'MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.5', 'MiniMax-M2.1', 'MiniMax-M2',
-      'MiniMax-M2.7-highspeed', 'MiniMax-M2.5-highspeed', 'MiniMax-M2.1-highspeed',
+      'MiniMax-M4', 'MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.5', 'MiniMax-M2.1', 'MiniMax-M2',
+      'MiniMax-M3.1-Flash',
+      'MiniMax-M4-Highspeed', 'MiniMax-M2.7-highspeed', 'MiniMax-M2.5-highspeed', 'MiniMax-M2.1-highspeed',
     ])
     // A fixed row is itself, where it stands — pattern rows included.
-    expect(idsOf('google').slice(-6)).toEqual([
-      'gemini-4-carbon', 'gemini-4-argon', 'gemini-4-neon', 'gemini-4-hydrogen', undefined, undefined,
+    expect(idsOf('google').slice(-5)).toEqual([
+      'gemini-4-carbon', 'gemini-4-neon', 'gemini-4-hydrogen', undefined, undefined,
     ])
     expect(idsOf('deepseek')).toEqual(['deepseek-v4-pro', 'deepseek-flash'])
   })
@@ -358,7 +388,7 @@ describe('a family row names the versions it knows (`versions[<v>].id`)', () => 
       // The fixture also holds dated snapshots and ids only a pattern row
       // matches — neither is a published row.
       const expected = [
-        ...Object.keys(rows).filter(id => !/-\d{8}$|-\d{4}-\d{2}-\d{2}$|preview/.test(id)),
+        ...Object.keys(rows).filter(id => !/-\d{8}$|-\d{4}-\d{2}-\d{2}$|preview/.test(id) && !isRetired(providerId, id)),
         ...(ADDED_IDS[providerId] ?? []),
       ]
       expect([...ids].sort(), providerId).toEqual([...expected].sort())
@@ -366,12 +396,27 @@ describe('a family row names the versions it knows (`versions[<v>].id`)', () => 
   })
 
   it('a known version is offered with no listing at all: a tier pinned to one is a real row', () => {
-    // MiniMax's fast and balanced tiers are the fixed id `MiniMax-M2.7`.
+    // MiniMax's fast and balanced tiers follow the Flash family, whose
+    // verified version no listing names here.
     const row = builtInEntryRow(host('minimax'), undefined)
     expect(row.models.some(model => model.id === 'MiniMax-M2.7' && model.enabled)).toBe(true)
+    expect(row.models.some(model => model.id === 'MiniMax-M3.1-Flash' && model.enabled)).toBe(true)
     expect(row.entryFamilies!.find(f => f.family === 'MiniMax-M*')!.versions.map(v => v.versionLabel))
-      .toEqual(['3', '2.7', '2.5', '2.1', '2'])
-    expect(getTierModelForProvider('minimax', 'fast')).toBe('MiniMax-M2.7')
+      .toEqual(['4', '3', '2.7', '2.5', '2.1', '2'])
+    expect(getTierModelForProvider('minimax', 'fast')).toBe('MiniMax-M3.1-Flash')
+  })
+
+  it('both spellings of the MiniMax high-speed suffix form one family', () => {
+    const row = builtInEntryRow(host('minimax', 'MiniMax-M2.7-highspeed', 'MiniMax-M4-Highspeed', 'MiniMax-M2.5-highspeed'), undefined)
+    const families = row.entryFamilies!.filter(f => f.family.toLowerCase() === 'minimax-m*-highspeed')
+    expect(families.map(f => f.family)).toEqual(['MiniMax-M*-highspeed'])
+    expect(families[0]!.versions.map(v => v.versionLabel)).toEqual(['4', '2.7', '2.5', '2.1'])
+    expect(resolveModelId('minimax', 'MiniMax-M*-highspeed@latest')).toBe('MiniMax-M4-Highspeed')
+    // A stored pick of an M2.x twin still resolves.
+    const pinned = builtInEntryRow(host('minimax', 'MiniMax-M2.7-highspeed', 'MiniMax-M4-Highspeed'), {
+      modelEntries: [{ family: 'MiniMax-M*-highspeed', version: '2.7' }],
+    })
+    expect(pinned.models.find(m => m.id === 'MiniMax-M*-highspeed@2.7')?.entry?.resolvedId).toBe('MiniMax-M2.7-highspeed')
   })
 
   it('a version\'s id must be of that family and that version', () => {
@@ -397,7 +442,7 @@ describe('a migrated table in the entry catalog', () => {
   const openai = () => host(
     'openai',
     'gpt-6-astra', 'gpt-6-sol', 'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.5-pro',
-    'gpt-6.2-sol', // discovered: a newer Sol
+    'gpt-6.4-sol', // discovered: a newer Sol
     'gpt-5.5-sol', // below the Sol row's floor
     'gpt-6-pro', // a newer version of the FIXED row's family
     'gpt-6-nova', // no row at all
@@ -417,10 +462,10 @@ describe('a migrated table in the entry catalog', () => {
     const row = builtInEntryRow(openai(), undefined)
     const offered = row.models.filter(m => !m.pickerAliasId)
     expect(offered.map(m => [m.id, m.entry?.kind, m.entry?.resolvedId])).toEqual([
-      ['gpt-*-astra@latest', 'latest', 'gpt-6-astra'],
-      ['gpt-*-sol@latest', 'latest', 'gpt-6.2-sol'], // follows the discovered version
-      ['gpt-*-luna@latest', 'latest', 'gpt-6-luna'], // unlisted: the verified version
-      ['gpt-*-terra@latest', 'latest', 'gpt-5.6-terra'],
+      ['gpt-*-astra@latest', 'latest', 'gpt-6.3-astra'], // unlisted: the verified version
+      ['gpt-*-sol@latest', 'latest', 'gpt-6.4-sol'], // follows the discovered version
+      ['gpt-*-luna@latest', 'latest', 'gpt-6-luna'],
+      ['gpt-*-terra@latest', 'latest', 'gpt-6.1-terra'],
       ['gpt-*@latest', 'latest', 'gpt-5.5'],
       ['gpt-*-mini@latest', 'latest', 'gpt-5.4-mini'],
       ['gpt-*-pro@5.4', 'pinned', 'gpt-5.4-pro'],
@@ -430,16 +475,16 @@ describe('a migrated table in the entry catalog', () => {
 
   it('takes as candidates exactly the discovered versions a family row covers', () => {
     const { families, byId, uncurated } = builtInFamilies(openai())
-    expect(families.get('gpt-*-sol')!.versions.map(v => v.versionLabel)).toEqual(['6.2', '6.1', '6', '5.6'])
+    expect(families.get('gpt-*-sol')!.versions.map(v => v.versionLabel)).toEqual(['6.4', '6.2', '6.1', '6', '5.6'])
     expect(families.get('gpt-*-pro')!.versions.map(v => v.versionLabel)).toEqual(['5.5', '5.4'])
     expect(families.has('gpt-*-nova')).toBe(false)
     expect(uncurated.size).toBe(0)
     // What the table does not speak for is offered as an Other model.
     expect(uncuratedModels(openai()).map(m => m.id)).toEqual(['gpt-5.5-sol', 'gpt-6-pro', 'gpt-6-nova'])
     // A covered version carries its family row's figures; its label stays the listing's.
-    // (The catalog does not list 6.2: it reads the verified version's record.)
-    expect(byId.get('gpt-6.2-sol')).toMatchObject({
-      label: 'Listed gpt-6.2-sol',
+    // (The catalog does not list 6.4: it reads the verified version's record.)
+    expect(byId.get('gpt-6.4-sol')).toMatchObject({
+      label: 'Listed gpt-6.4-sol',
       contextWindow: 1_050_000,
       maxOutputTokens: 128_000,
       defaultThinkingTier: 'medium',
@@ -469,27 +514,27 @@ describe('a migrated table in the entry catalog', () => {
 
   it('`maxVersion` caps what Latest follows', () => {
     const sol = catalogRows('openai').find(row => row.family === 'gpt-*-sol')!
-    sol.maxVersion = '6.1'
+    sol.maxVersion = '6.2'
     try {
       const { families } = builtInFamilies(openai())
-      expect(families.get('gpt-*-sol')!.versions.map(v => v.versionLabel)).toEqual(['6.1', '6', '5.6'])
+      expect(families.get('gpt-*-sol')!.versions.map(v => v.versionLabel)).toEqual(['6.2', '6.1', '6', '5.6'])
       const row = builtInEntryRow(openai(), undefined)
-      expect(row.models.find(m => m.id === 'gpt-*-sol@latest')!.entry!.resolvedId).toBe('gpt-6.1-sol')
-      expect(findConfiguredModel('openai', 'gpt-6.2-sol')).toBeUndefined()
-      expect(uncuratedModels(openai()).map(m => m.id)).toContain('gpt-6.2-sol')
+      expect(row.models.find(m => m.id === 'gpt-*-sol@latest')!.entry!.resolvedId).toBe('gpt-6.2-sol')
+      expect(findConfiguredModel('openai', 'gpt-6.4-sol')).toBeUndefined()
+      expect(uncuratedModels(openai()).map(m => m.id)).toContain('gpt-6.4-sol')
     } finally {
       delete sol.maxVersion
     }
   })
 
   it('a family whose only listed versions are previews keeps Latest on the verified version', () => {
-    const row = builtInEntryRow(host('anthropic', 'claude-fable-5-1', 'claude-fable-5-2-preview'), undefined)
+    const row = builtInEntryRow(host('anthropic', 'claude-fable-5-2', 'claude-fable-5-3-preview'), undefined)
     const fable = row.models.find(m => m.id === 'claude-fable-*@latest')!
-    expect(fable.entry!.resolvedId).toBe('claude-fable-5-1')
+    expect(fable.entry!.resolvedId).toBe('claude-fable-5-2')
     // The preview is a candidate (pinnable), reading the family row.
     expect(row.entryFamilies!.find(f => f.family === 'claude-fable-*')!.versions.map(v => v.versionLabel))
-      .toEqual(['5.1', '5', '5.2-preview']) // 5: a known version, never listed here
-    expect(findConfiguredModel('anthropic', 'claude-fable-5-2-preview')?.promptProfile).toBe('lean')
+      .toEqual(['5.2', '5.1', '5', '5.3-preview']) // 5.1, 5: known versions, never listed here
+    expect(findConfiguredModel('anthropic', 'claude-fable-5-3-preview')?.promptProfile).toBe('lean')
   })
 })
 
@@ -515,10 +560,10 @@ describe('no table grafts a row for a discovered version', () => {
     'chatgpt-pro': ['gpt-6-sol', 'gpt-6.1-sol', 'gpt-6-luna'],
     glm: ['glm-5.3', 'glm-5.4', 'glm-6-flash'],
     deepseek: ['deepseek-v4-pro', 'deepseek-v5-pro'],
-    google: ['gemini-3.8-flash', 'gemini-3.9-flash', 'gemini-3.5-pro', 'gemini-3.1-pro-preview'],
-    kimi: ['k3', 'k4', 'k3.1-pro', 'k4-pro'],
-    minimax: ['MiniMax-M3', 'MiniMax-M3.5'],
-    qwen: ['qwen3.8-max', 'qwen3.9-max'],
+    google: ['gemini-3.8-flash', 'gemini-3.9-flash', 'gemini-3.6-flash', 'gemini-3.1-pro-preview'],
+    kimi: ['k3.1-pro', 'k4-pro', 'kimi-for-coding'],
+    minimax: ['MiniMax-M4', 'MiniMax-M5', 'MiniMax-M3.2-Flash'],
+    qwen: ['qwen4-max', 'qwen4.1-max'],
   }
   it.each(Object.entries(LISTED))('%s: the discovered versions are candidates read from the family row', (providerId, ids) => {
     const before = catalogRows(providerId).length
@@ -545,37 +590,37 @@ describe('no table grafts a row for a discovered version', () => {
 
 describe('the tier ladder names families', () => {
   it('before any catalog is built a family tier is its verified version', () => {
-    expect(getFastModelForProvider('anthropic')).toBe('claude-haiku-4-5')
+    expect(getFastModelForProvider('anthropic')).toBe('claude-haiku-5-5')
     expect(getTierModelForProvider('anthropic', 'balanced')).toBe('claude-sonnet-5-5')
-    expect(getTierModelForProvider('anthropic', 'best')).toBe('claude-fable-5-1')
+    expect(getTierModelForProvider('anthropic', 'best')).toBe('claude-fable-5-2')
     expect(getTierModelForProvider('openai', 'fast')).toBe('gpt-6-luna')
-    expect(getTierModelForProvider('openai', 'balanced')).toBe('gpt-6.1-sol')
-    expect(getTierModelForProvider('openai', 'best')).toBe('gpt-6-astra')
+    expect(getTierModelForProvider('openai', 'balanced')).toBe('gpt-6.2-sol')
+    expect(getTierModelForProvider('openai', 'best')).toBe('gpt-6.3-astra')
   })
 
   it('once the catalog is built it follows the family\'s Latest', () => {
-    builtInEntryRow(host('anthropic', 'claude-haiku-4-5-20251001', 'claude-haiku-5', 'claude-fable-5-1', 'claude-fable-5-2', 'claude-sonnet-5'), undefined)
-    expect(getTierModelForProvider('anthropic', 'fast')).toBe('claude-haiku-5')
-    expect(getTierModelForProvider('anthropic', 'best')).toBe('claude-fable-5-2')
+    builtInEntryRow(host('anthropic', 'claude-haiku-4-5-20251001', 'claude-haiku-6', 'claude-fable-5-2', 'claude-fable-5-3', 'claude-sonnet-5'), undefined)
+    expect(getTierModelForProvider('anthropic', 'fast')).toBe('claude-haiku-6')
+    expect(getTierModelForProvider('anthropic', 'best')).toBe('claude-fable-5-3')
     // Sonnet 5.5 is a known version newer than the listed 5: Latest is it.
     expect(getTierModelForProvider('anthropic', 'balanced')).toBe('claude-sonnet-5-5')
     // A rebuild against a listing that dropped the version moves back.
     builtInEntryRow(host('anthropic', 'claude-haiku-4-5-20251001', 'claude-fable-5-1'), undefined)
-    expect(getTierModelForProvider('anthropic', 'fast')).toBe('claude-haiku-4-5')
-    expect(getTierModelForProvider('anthropic', 'best')).toBe('claude-fable-5-1')
+    expect(getTierModelForProvider('anthropic', 'fast')).toBe('claude-haiku-5-5')
+    expect(getTierModelForProvider('anthropic', 'best')).toBe('claude-fable-5-2')
   })
 
   it('…whether or not the user keeps that family in the picker', () => {
     // The user's list holds Fable only: Haiku is still the fast tier.
     const row = builtInEntryRow(
-      host('anthropic', 'claude-haiku-5', 'claude-fable-5-1'),
+      host('anthropic', 'claude-haiku-6', 'claude-fable-5-1'),
       { modelEntries: [{ family: 'claude-fable-*', version: 'latest' }] },
     )
     expect(row.models.filter(m => !m.pickerAliasId).map(m => m.id)).toEqual(['claude-fable-*@latest'])
-    expect(resolveModelId('anthropic', 'claude-haiku-*@latest')).toBe('claude-haiku-5')
-    expect(getTierModelForProvider('anthropic', 'fast')).toBe('claude-haiku-5')
+    expect(resolveModelId('anthropic', 'claude-haiku-*@latest')).toBe('claude-haiku-6')
+    expect(getTierModelForProvider('anthropic', 'fast')).toBe('claude-haiku-6')
     // The tier's model is a selectable (hidden) row of the catalog.
-    expect(row.models.some(m => m.id === 'claude-haiku-5' && m.enabled)).toBe(true)
+    expect(row.models.some(m => m.id === 'claude-haiku-6' && m.enabled)).toBe(true)
   })
 
   it('a tier is one concrete id per provider: another provider\'s resolution is not read', () => {
@@ -584,19 +629,17 @@ describe('the tier ladder names families', () => {
   })
 
   it('every ladder means, before any listing, exactly the ids it named before', () => {
-    // [fast, balanced, best] as the tables had them written out — but for the
-    // two balanced families whose verified version moved
-    // (Sonnet 5 → 5.5, GPT-6 Sol → 6.1 Sol): a tier follows its family.
+    // [fast, balanced, best]: a family tier is its family's verified version.
     const LADDERS: Record<string, [string, string, string]> = {
-      openai: ['gpt-6-luna', 'gpt-6.1-sol', 'gpt-6-astra'],
+      openai: ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.3-astra'],
       'chatgpt-pro': ['gpt-5.6-luna', 'gpt-6-sol', 'gpt-6-astra'],
-      anthropic: ['claude-haiku-4-5', 'claude-sonnet-5-5', 'claude-fable-5-1'],
-      glm: ['glm-5.3-flash', 'glm-5.2', 'glm-5.3'],
+      anthropic: ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-fable-5-2'],
+      glm: ['glm-5.3-flash', 'glm-5.3', 'glm-5.4'],
       deepseek: ['deepseek-flash', 'deepseek-flash', 'deepseek-v4-pro'],
       google: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-4-carbon'],
-      kimi: ['kimi-for-coding', 'k3', 'k3.1-pro'],
-      minimax: ['MiniMax-M2.7', 'MiniMax-M2.7', 'MiniMax-M3'],
-      qwen: ['qwen3.8-flash', 'qwen3.7-max', 'qwen3.8-max'],
+      kimi: ['kimi-for-coding', 'kimi-for-coding', 'k3.1-pro'],
+      minimax: ['MiniMax-M3.1-Flash', 'MiniMax-M3.1-Flash', 'MiniMax-M4'],
+      qwen: ['qwen3.8-flash', 'qwen3.8-max', 'qwen4-max'],
     }
     for (const [providerId, [fast, balanced, best]] of Object.entries(LADDERS)) {
       expect([
@@ -608,36 +651,36 @@ describe('the tier ladder names families', () => {
   })
 
   it('a tier pinned to a version of its own family stays there while the family moves', () => {
-    // glm / qwen / minimax: balanced (and minimax fast) is a fixed id that is
-    // a version of the best tier's family.
-    builtInEntryRow(host('glm', 'glm-5.2', 'glm-5.3', 'glm-5.4', 'glm-5.3-flash', 'glm-6-flash'), undefined)
-    expect(getTierModelForProvider('glm', 'best')).toBe('glm-5.4')
-    expect(getTierModelForProvider('glm', 'balanced')).toBe('glm-5.2')
+    // glm / qwen: balanced is a fixed id that is a version of the best tier's
+    // family. minimax: fast follows its own (Flash) family, not the best one.
+    builtInEntryRow(host('glm', 'glm-5.2', 'glm-5.3', 'glm-5.4', 'glm-5.5', 'glm-5.3-flash', 'glm-6-flash'), undefined)
+    expect(getTierModelForProvider('glm', 'best')).toBe('glm-5.5')
+    expect(getTierModelForProvider('glm', 'balanced')).toBe('glm-5.3')
     expect(getTierModelForProvider('glm', 'fast')).toBe('glm-6-flash')
-    builtInEntryRow(host('qwen', 'qwen3.7-max', 'qwen3.8-max', 'qwen3.9-max'), undefined)
-    expect(getTierModelForProvider('qwen', 'best')).toBe('qwen3.9-max')
-    expect(getTierModelForProvider('qwen', 'balanced')).toBe('qwen3.7-max')
-    builtInEntryRow(host('minimax', 'MiniMax-M2.7', 'MiniMax-M3', 'MiniMax-M3.5'), undefined)
-    expect(getTierModelForProvider('minimax', 'best')).toBe('MiniMax-M3.5')
-    expect(getTierModelForProvider('minimax', 'fast')).toBe('MiniMax-M2.7')
+    builtInEntryRow(host('qwen', 'qwen3.7-max', 'qwen3.8-max', 'qwen4-max', 'qwen4.1-max'), undefined)
+    expect(getTierModelForProvider('qwen', 'best')).toBe('qwen4.1-max')
+    expect(getTierModelForProvider('qwen', 'balanced')).toBe('qwen3.8-max')
+    builtInEntryRow(host('minimax', 'MiniMax-M3', 'MiniMax-M4', 'MiniMax-M5'), undefined)
+    expect(getTierModelForProvider('minimax', 'best')).toBe('MiniMax-M5')
+    expect(getTierModelForProvider('minimax', 'fast')).toBe('MiniMax-M3.1-Flash')
   })
 
   it('a fixed tier id is that id, as before', () => {
     expect(getTierModelForProvider('kimi', 'fast')).toBe('kimi-for-coding')
-    expect(getTierModelForProvider('qwen', 'balanced')).toBe('qwen3.7-max')
+    expect(getTierModelForProvider('qwen', 'balanced')).toBe('qwen3.8-max')
     expect(getTierModelForProvider('openrouter', 'fast')).toBeUndefined() // a gateway declares no ladder
     expect(getTierModelForProvider(undefined, 'fast')).toBeUndefined()
   })
 
   it('the candidates a child session gets are the resolved model, then the parent', () => {
-    builtInEntryRow(host('anthropic', 'claude-haiku-5', 'claude-fable-5-2'), undefined)
+    builtInEntryRow(host('anthropic', 'claude-haiku-6', 'claude-fable-5-3'), undefined)
     expect(getFastModel('anthropic', 'claude-sonnet-5', 'agent_tool')).toEqual([
-      { providerId: 'anthropic', modelId: 'claude-haiku-5' },
+      { providerId: 'anthropic', modelId: 'claude-haiku-6' },
       { providerId: 'anthropic', modelId: 'claude-sonnet-5' },
     ])
     // The parent already runs the tier's model: no second candidate.
-    expect(topTierModel('anthropic', 'claude-fable-5-2', 'agent_tool')).toEqual([
-      { providerId: 'anthropic', modelId: 'claude-fable-5-2' },
+    expect(topTierModel('anthropic', 'claude-fable-5-3', 'agent_tool')).toEqual([
+      { providerId: 'anthropic', modelId: 'claude-fable-5-3' },
     ])
   })
 

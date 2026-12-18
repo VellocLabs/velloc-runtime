@@ -315,12 +315,24 @@ describe('nexus model config helpers', () => {
       label: model.label,
     }))).toEqual([
       {
+        id: 'gpt-6.3-astra',
+        label: 'GPT-6.3 Astra',
+      },
+      {
+        id: 'gpt-6.2-astra',
+        label: 'GPT-6.2 Astra',
+      },
+      {
         id: 'gpt-6-astra-2026-09-03',
         label: 'GPT-6 Astra',
       },
       {
         id: 'gpt-6-astra',
         label: 'GPT-6 Astra',
+      },
+      {
+        id: 'gpt-6.2-sol',
+        label: 'GPT-6.2 Sol',
       },
       {
         id: 'gpt-6.1-sol',
@@ -341,6 +353,10 @@ describe('nexus model config helpers', () => {
       {
         id: 'gpt-5.6-luna',
         label: 'GPT-5.6 Luna',
+      },
+      {
+        id: 'gpt-6.1-terra',
+        label: 'GPT-6.1 Terra',
       },
       {
         id: 'gpt-5.6-terra-2026-07-09',
@@ -384,10 +400,10 @@ describe('nexus model config helpers', () => {
       },
     ])
     // The host's default (`gpt-4.5-preview`) is uncurated, so the default
-    // selection falls to the first curated row — now the GPT-6 Astra snapshot.
+    // selection falls to the first curated row — now GPT-6.3 Astra.
     expect(configuredCatalog?.defaultSelection).toEqual({
       providerId: 'openai',
-      modelId: 'gpt-6-astra-2026-09-03',
+      modelId: 'gpt-6.3-astra',
     })
   })
 
@@ -477,6 +493,10 @@ describe('nexus model config helpers', () => {
         id: 'anthropic',
         models: [
           {
+            id: 'claude-fable-5-2',
+            label: 'Fable 5.2',
+          },
+          {
             id: 'claude-fable-5-1',
             label: 'Fable 5.1',
           },
@@ -517,6 +537,10 @@ describe('nexus model config helpers', () => {
             label: 'Sonnet 4.6',
           },
           {
+            id: 'claude-haiku-5-5',
+            label: 'Haiku 5.5',
+          },
+          {
             id: 'claude-haiku-4-5-20251001',
             label: 'Haiku 4.5',
           },
@@ -536,20 +560,8 @@ describe('nexus model config helpers', () => {
             label: 'Gemini 3.8 Flash',
           },
           {
-            id: 'gemini-3.7-flash',
-            label: 'Gemini 3.7 Flash',
-          },
-          {
             id: 'gemini-3.6-flash',
             label: 'Gemini 3.6 Flash',
-          },
-          {
-            id: 'gemini-3.5-flash',
-            label: 'Gemini 3.5 Flash',
-          },
-          {
-            id: 'gemini-2.5-flash',
-            label: 'Gemini 2.5 Flash',
           },
           {
             id: 'gemini-3.5-flash-lite',
@@ -564,16 +576,8 @@ describe('nexus model config helpers', () => {
             label: 'Gemini 2.5 Flash-Lite',
           },
           {
-            id: 'gemini-2.5-pro',
-            label: 'Gemini 2.5 Pro',
-          },
-          {
             id: 'gemini-4-carbon',
             label: 'Gemini 4 Carbon',
-          },
-          {
-            id: 'gemini-4-argon',
-            label: 'Gemini 4 Argon',
           },
           {
             id: 'gemini-4-neon',
@@ -795,37 +799,44 @@ describe('nexus model config helpers', () => {
     }
   })
 
-  it('carries the M2.x line plus M3, and keeps the retired rows out', () => {
+  it('carries the M line from M2 to M4, and keeps the retired rows out', () => {
     // `MiniMax-Text-01` and `abab6.5s-chat` are gone from MiniMax's served
     // catalog (verified against the release-notes and models-intro
     // pages). `abab6.5s-chat` had been the designated `fastModel`; the tiers
-    // now sit on the M2.7 line and M3, — a tier must always
+    // now sit on the Flash line and the M line — a tier must always
     // match a catalog entry, see the tier-resolution invariant below.
     const minimax = NEXUS_MODEL_CONFIG.providers.find(
       provider => provider.providerId === 'minimax',
     )
 
-    // Two FAMILY rows — the M line (verified at M3) and its `-highspeed`
-    // twins (verified at M2.7) — each stating its older versions' differences.
+    // Three FAMILY rows — the M line (verified at M4), the Flash line
+    // (M3.1 Flash) and the high-speed twins (verified at M4 Highspeed) —
+    // each stating its older versions' differences.
     expect(minimax?.models.map(model => [model.family, model.model.toString(), Object.keys(model.versions ?? {})])).toEqual([
-      ['MiniMax-M*', '/^MiniMax-M3$/i', ['2', '2.7', '2.5', '2.1']], // (an integer-like key sorts first)
-      ['MiniMax-M*-highspeed', '/^MiniMax-M2\\.7-highspeed$/i', ['2.5', '2.1']],
+      ['MiniMax-M*', '/^MiniMax-M4$/i', ['2', '3', '2.7', '2.5', '2.1']], // (an integer-like key sorts first)
+      ['MiniMax-M*-Flash', '/^MiniMax-M3\\.1-Flash$/i', []],
+      ['MiniMax-M*-highspeed', '/^MiniMax-M4-Highspeed$/i', ['2.7', '2.5', '2.1']],
     ])
-    for (const id of ['MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M2.5', 'MiniMax-M2.5-highspeed', 'MiniMax-M2.1', 'MiniMax-M2.1-highspeed', 'MiniMax-M2']) {
+    for (const id of ['MiniMax-M4', 'MiniMax-M4-Highspeed', 'MiniMax-M3.1-Flash', 'MiniMax-M3', 'MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M2.5', 'MiniMax-M2.5-highspeed', 'MiniMax-M2.1', 'MiniMax-M2.1-highspeed', 'MiniMax-M2']) {
       expect(findConfiguredModel('minimax', id), id).toBeDefined()
     }
     expect(minimax).toMatchObject({
-      fastModel: 'MiniMax-M2.7',
-      balancedModel: 'MiniMax-M2.7',
-      // Best names the M family and follows its latest (M3 today).
+      // Fast and balanced follow the Flash line (M3.1 Flash today).
+      fastModel: 'MiniMax-M*-Flash',
+      balancedModel: 'MiniMax-M*-Flash',
+      // Best names the M family and follows its latest (M4 today).
       bestModel: 'MiniMax-M*',
     })
-    expect(getTierModelForProvider('minimax', 'best')).toBe('MiniMax-M3')
-    // Only M3 takes image input — the M2.x line is text + tool calls.
-    expect(
-      minimax?.models.filter(model => model.supportsImageInput !== false)
-        .map(model => model.name),
-    ).toEqual(['MiniMax M3'])
+    expect(getTierModelForProvider('minimax', 'fast')).toBe('MiniMax-M3.1-Flash')
+    expect(getTierModelForProvider('minimax', 'balanced')).toBe('MiniMax-M3.1-Flash')
+    expect(getTierModelForProvider('minimax', 'best')).toBe('MiniMax-M4')
+    // M3 and newer take image input — the M2.x line is text + tool calls.
+    for (const id of ['MiniMax-M4', 'MiniMax-M4-Highspeed', 'MiniMax-M3.1-Flash', 'MiniMax-M3']) {
+      expect(findConfiguredModel('minimax', id)!.supportsImageInput, id).not.toBe(false)
+    }
+    for (const id of ['MiniMax-M2.7', 'MiniMax-M2.7-highspeed', 'MiniMax-M2.1-highspeed', 'MiniMax-M2']) {
+      expect(findConfiguredModel('minimax', id), id).toMatchObject({ supportsImageInput: false, maxOutputTokens: 16_384 })
+    }
 
     // `filterMode: 'curated'` is what actually keeps the retired ids off
     // screen: a stale `/models` response that still lists them must not put
@@ -875,12 +886,15 @@ describe('nexus model config helpers', () => {
       label: model.label,
     }))).toEqual([
       // The M family (verified version, then the versions it names, newest
-      // first), then its `-highspeed` twins.
+      // first), then the Flash line and the high-speed twins.
+      { id: 'MiniMax-M4', label: 'MiniMax M4' },
       { id: 'MiniMax-M3', label: 'MiniMax M3' },
       { id: 'MiniMax-M2.7', label: 'MiniMax M2.7' },
       { id: 'MiniMax-M2.5', label: 'MiniMax M2.5' },
       { id: 'MiniMax-M2.1', label: 'MiniMax M2.1' },
       { id: 'MiniMax-M2', label: 'MiniMax M2' },
+      { id: 'MiniMax-M3.1-Flash', label: 'MiniMax M3.1 Flash' },
+      { id: 'MiniMax-M4-Highspeed', label: 'MiniMax M4 Highspeed' },
       { id: 'MiniMax-M2.7-highspeed', label: 'MiniMax M2.7 Highspeed' },
       { id: 'MiniMax-M2.5-highspeed', label: 'MiniMax M2.5 Highspeed' },
       { id: 'MiniMax-M2.1-highspeed', label: 'MiniMax M2.1 Highspeed' },
@@ -1062,23 +1076,22 @@ describe('nexus model config helpers', () => {
       provider => provider.providerId === 'kimi',
     )
 
-    // The K3.1 Pro rows lead; `k3-256k` is K3 at 256K, `kimi-for-coding` the
-    // K2.8 Preview at 1M context; only the K2.7 highspeed row is still 256K.
+    // The K3.1 Pro rows lead; `kimi-for-coding` is the K2.8 Preview at 1M
+    // context; only the K2.7 highspeed row is still 256K. K3 and K3 256K
+    // left the plan and have no row.
     expect(kimi?.models.map(model => model.model.toString())).toEqual([
       '/^k3\\.1-pro$/i',
       '/^k3\\.1-pro-highspeed$/i',
-      '/^k3$/i',
-      '/^k3-256k$/i',
       '/^kimi-for-coding$/i',
       '/^kimi-for-coding-highspeed$/i',
     ])
+    expect(findConfiguredModel('kimi', 'k3')).toBeUndefined()
+    expect(findConfiguredModel('kimi', 'k3-256k')).toBeUndefined()
     // The windows are the catalog's (the rows leave them unset).
-    expect(['k3.1-pro', 'k3.1-pro-highspeed', 'k3', 'k3-256k', 'kimi-for-coding', 'kimi-for-coding-highspeed']
+    expect(['k3.1-pro', 'k3.1-pro-highspeed', 'kimi-for-coding', 'kimi-for-coding-highspeed']
       .map(id => findConfiguredModel('kimi', id)?.contextWindow)).toEqual([
       1_048_576,
       1_048_576,
-      1_048_576,
-      262_144,
       1_048_576,
       262_144,
     ])
@@ -1088,18 +1101,18 @@ describe('nexus model config helpers', () => {
       // (2287df5), which is the wrong trade for background fast-model calls
       // (title naming, forks).
       fastModel: 'kimi-for-coding',
-      // Balanced names the K family (K3 today), best the K Pro family
-      // (K3.1 Pro today); each follows its line's latest.
-      balancedModel: 'k*',
+      // Balanced shares the standard coding model; best names the K Pro
+      // family (K3.1 Pro today) and follows its latest.
+      balancedModel: 'kimi-for-coding',
       bestModel: 'k*-pro',
     })
-    expect(getTierModelForProvider('kimi', 'balanced')).toBe('k3')
+    expect(getTierModelForProvider('kimi', 'balanced')).toBe('kimi-for-coding')
     expect(getTierModelForProvider('kimi', 'best')).toBe('k3.1-pro')
     // Effort vocabulary per the model page: low/high/max on every row but the
-    // K2.7 highspeed one, default `high` on the K3.1 Pro and K3 rows and
+    // K2.7 highspeed one, default `high` on the K3.1 Pro rows and
     // `max` on the K2.8 row. The K3.1 Pro rows have NO `none` pill: the
     // endpoint rejects a request that disables thinking (HTTP 400), where the
-    // K3 / K2.8 rows route it to a non-thinking model. K2.7 highspeed is
+    // K2.8 row routes it to a non-thinking model. K2.7 highspeed is
     // "Thinking: ON" only, so no pills there.
     expect(kimi?.models[0]).toMatchObject({
       defaultThinkingTier: 'high',
@@ -1110,18 +1123,10 @@ describe('nexus model config helpers', () => {
       availableThinkingTiers: ['low', 'high', 'max'],
     })
     expect(kimi?.models[2]).toMatchObject({
-      defaultThinkingTier: 'high',
-      availableThinkingTiers: ['none', 'low', 'high', 'max'],
-    })
-    expect(kimi?.models[3]).toMatchObject({
-      defaultThinkingTier: 'high',
-      availableThinkingTiers: ['none', 'low', 'high', 'max'],
-    })
-    expect(kimi?.models[4]).toMatchObject({
       defaultThinkingTier: 'max',
       availableThinkingTiers: ['none', 'low', 'high', 'max'],
     })
-    expect(kimi?.models[5]?.availableThinkingTiers).toBeUndefined()
+    expect(kimi?.models[3]?.availableThinkingTiers).toBeUndefined()
     // A version of the Pro line the vendor has not shipped reads the same row.
     expect(findConfiguredModel('kimi', 'k4-pro')).toMatchObject({
       defaultThinkingTier: 'high',
@@ -1138,11 +1143,12 @@ describe('nexus model config helpers', () => {
     const qwen = NEXUS_MODEL_CONFIG.providers.find(
       provider => provider.providerId === 'qwen',
     )
-    const max = qwen?.models.find(
-      m => m.model.toString() === '/^qwen3\\.8-max$/i',
-    )
+    expect(qwen?.models.some(m => m.family === 'qwen*-max')).toBe(true)
+    const max = findConfiguredModel('qwen', 'qwen3.8-max')
     expect(max?.availableThinkingTiers).toEqual(['max'])
     expect(max?.availableThinkingTiers).not.toContain('none')
+    // Qwen4 Max states no tier set: no thinking params go out.
+    expect(findConfiguredModel('qwen', 'qwen4-max')?.availableThinkingTiers).toBeUndefined()
   })
 
   // The GLM line belongs to the GLM provider; the Qwen catalog carried a
@@ -1404,13 +1410,13 @@ describe('sub-session model tier helpers', () => {
 
   it('ships the tier ladder for the real anthropic provider + keeps the raw accessors fallback-free', () => {
     // The shipped config the Agent-tool tier tests and docs rely on.
-    expect(getTierModelForProvider('anthropic', 'fast')).toBe('claude-haiku-4-5')
+    expect(getTierModelForProvider('anthropic', 'fast')).toBe('claude-haiku-5-5')
     expect(getTierModelForProvider('anthropic', 'balanced')).toBe('claude-sonnet-5-5')
-    // `best` tracks the Fable line — 5.1 succeeded 5. Opus 5.5
+    // `best` tracks the Fable line — 5.2 succeeded 5.1. Opus 5.5
     // is a row, not a tier target: Anthropic still names Fable
-    // 5.1 for the most demanding work, and the balanced slot stays in the
+    // 5.2 for the most demanding work, and the balanced slot stays in the
     // Sonnet price class.
-    expect(getTierModelForProvider('anthropic', 'best')).toBe('claude-fable-5-1')
+    expect(getTierModelForProvider('anthropic', 'best')).toBe('claude-fable-5-2')
     expect(findConfiguredModel('anthropic', 'claude-opus-5-5'))
       .toMatchObject({
         promptProfile: 'lean',
@@ -1422,15 +1428,15 @@ describe('sub-session model tier helpers', () => {
     // OpenAI's three tiers moved to the GPT-6 family, each
     // within its class (Luna → Luna, Terra/Sol workhorse → Sol, Sol → Astra).
     expect(getTierModelForProvider('openai', 'fast')).toBe('gpt-6-luna')
-    // The Sol family's verified version is 6.1, and the
+    // The Sol family's verified version is 6.2, and the
     // balanced slot follows the family to it.
-    expect(getTierModelForProvider('openai', 'balanced')).toBe('gpt-6.1-sol')
-    expect(getTierModelForProvider('openai', 'best')).toBe('gpt-6-astra')
-    // GPT-6.1 Sol rejects `none` like Astra; 6 Sol and 5.6 Sol keep it.
-    expect(
-      findConfiguredModel('openai', 'gpt-6.1-sol')
-        ?.availableThinkingTiers,
-    ).toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    expect(getTierModelForProvider('openai', 'balanced')).toBe('gpt-6.2-sol')
+    expect(getTierModelForProvider('openai', 'best')).toBe('gpt-6.3-astra')
+    // GPT-6.2 Sol and 6.1 Sol reject `none` like Astra; 6 Sol and 5.6 Sol keep it.
+    for (const id of ['gpt-6.2-sol', 'gpt-6.1-sol']) {
+      expect(findConfiguredModel('openai', id)?.availableThinkingTiers, id)
+        .toEqual(['low', 'medium', 'high', 'xhigh', 'max'])
+    }
     // Astra is the one GPT-6 row that rejects `none` (HTTP 400).
     expect(
       findConfiguredModel('openai', 'gpt-6-astra')
@@ -1458,7 +1464,7 @@ describe('sub-session model tier helpers', () => {
       .toMatchObject({ contextWindow: 272_000, family: 'gpt-*-luna' })
     // Raw accessors keep their no-fallback contract (callers use them for
     // "is the tier configured at all?" warn decisions).
-    expect(getFastModelForProvider('anthropic')).toBe('claude-haiku-4-5')
+    expect(getFastModelForProvider('anthropic')).toBe('claude-haiku-5-5')
     expect(getFastModelForProvider(undefined)).toBeUndefined()
     expect(getTierModelForProvider('ollama', 'best')).toBeUndefined()
   })

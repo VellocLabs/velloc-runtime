@@ -1,9 +1,9 @@
 import type { NexusProviderModelConfig } from '../../types'
 import { createExactModelPattern } from '../../patterns'
 
-// Context windows and the K3 / K3.1 Pro rows' `maxOutputTokens` (131,072) come
-// from the model catalog (F-28); the documented 1,048,576 maximum is not adopted
-// (it equals the whole window). The `kimi-for-coding` rows keep a conservative 32K reservation; the
+// Context windows come from the model catalog (F-28). The K3.1 Pro rows state
+// their own `maxOutputTokens` (131,072): the documented 1,048,576 maximum is not
+// adopted (it equals the whole window). The `kimi-for-coding` rows keep a conservative 32K reservation; the
 // `none` pill disables thinking.
 export const KIMI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   providerId: 'kimi',
@@ -21,11 +21,12 @@ export const KIMI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   // Figures a row leaves unset come from the catalog's Kimi Code records
   // (global, then China), then the open platform's.
   catalog: { keys: ['kimi-code-plan-global', 'kimi-code-plan-cn', 'moonshotai'] },
-  // Fast is the vendor's own moving alias (`kimi-for-coding`, a fixed id);
-  // balanced and best name the K and K Pro FAMILIES and follow their latest.
-  // Neither tier names a `-highspeed` twin: those trade quota for speed.
+  // Fast and balanced share the vendor's own moving alias
+  // (`kimi-for-coding`, a fixed id); best names the K Pro FAMILY and follows
+  // its latest. No tier names a `-highspeed` twin: those trade quota for
+  // speed. K3 and K3 256K left the plan: ./retired.ts moves a stored pick.
   fastModel: 'kimi-for-coding',
-  balancedModel: 'k*',
+  balancedModel: 'kimi-for-coding',
   bestModel: 'k*-pro',
   // FAMILY rows (`family`, ../../types.ts): each speaks for every version of
   // its line inside `minVersion`..`maxVersion`, so the version the vendor
@@ -45,6 +46,7 @@ export const KIMI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
       defaultThinkingTier: 'high',
       availableThinkingTiers: ['low', 'high', 'max'],
       defaultMaxOutputTokens: 65_536,
+      maxOutputTokens: 131_072,
     },
     {
       family: 'k*-pro-highspeed',
@@ -56,28 +58,7 @@ export const KIMI_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
       defaultThinkingTier: 'high',
       availableThinkingTiers: ['low', 'high', 'max'],
       defaultMaxOutputTokens: 65_536,
-    },
-    {
-      family: 'k*',
-      model: createExactModelPattern('k3'),
-      name: 'K3',
-      minVersion: '3',
-      // The page's documented default moved `max` → `high`.
-      defaultThinkingTier: 'high',
-      availableThinkingTiers: ['none', 'low', 'high', 'max'],
-      defaultMaxOutputTokens: 65_536,
-    },
-    {
-      family: 'k*-256k',
-      // Same model as `k3`, served with a 256K window (the page lists it for
-      // non-premium members). Same tier vocabulary and defaults as `k3`;
-      // the output figures follow the K3 row for the same reason.
-      model: createExactModelPattern('k3-256k'),
-      name: 'K3 256K',
-      minVersion: '3',
-      defaultThinkingTier: 'high',
-      availableThinkingTiers: ['none', 'low', 'high', 'max'],
-      defaultMaxOutputTokens: 65_536,
+      maxOutputTokens: 131_072,
     },
     {
       // FIXED. K2.8 Preview ("performance approaching K3, higher thinking

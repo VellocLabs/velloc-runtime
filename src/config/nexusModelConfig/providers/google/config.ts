@@ -52,18 +52,16 @@ export const GOOGLE_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
   models: [
     {
       family: 'gemini-*-flash',
-      // Verified: Gemini 3.8 Flash. The stable Flash line; each version
-      // below has had the family figures since it shipped.
+      // Verified: Gemini 3.8 Flash. The stable Flash line. 3.7, 3.5 and
+      // 2.5 Flash are deprecated (the API answers them with another model):
+      // ./retired.ts moves a stored pick of each.
       model: createExactModelPattern('gemini-3\\.8-flash'),
       name: 'Gemini 3.8 Flash',
-      minVersion: '2.5',
+      minVersion: '3.6',
       defaultMaxOutputTokens: 32_768,
       compactionTriggerCharCount: 200_000,
       versions: {
-        '3.7': { id: 'gemini-3.7-flash', name: 'Gemini 3.7 Flash' },
         '3.6': { id: 'gemini-3.6-flash', name: 'Gemini 3.6 Flash' },
-        '3.5': { id: 'gemini-3.5-flash', name: 'Gemini 3.5 Flash' },
-        '2.5': { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash' },
       },
     },
     {
@@ -78,22 +76,12 @@ export const GOOGLE_PROVIDER_MODEL_CONFIG: NexusProviderModelConfig = {
         '2.5': { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash-Lite' },
       },
     },
-    {
-      family: 'gemini-*-pro',
-      // Verified: Gemini 2.5 Pro, the newest STABLE Pro (deprecated: the API
-      // routes it to Gemini 3.8 Flash). The 3.x Pro preview
-      // reads the fixed row below.
-      model: createExactModelPattern('gemini-2\\.5-pro'),
-      name: 'Gemini 2.5 Pro',
-      minVersion: '2.5',
-      defaultMaxOutputTokens: 32_768,
-      compactionTriggerCharCount: 200_000,
-    },
+    // No stable Pro row: Gemini 2.5 Pro is shut down (./retired.ts) and the
+    // 3.x Pro preview reads the fixed row below.
     // FIXED rows, Gemini 4: one stable model each, no version line. They
     // state their own figures and effort tiers, so a catalog that does not
     // list them yet changes nothing.
     gemini4Row('gemini-4-carbon', 'Gemini 4 Carbon', ['low', 'medium', 'high'], 'medium'),
-    gemini4Row('gemini-4-argon', 'Gemini 4 Argon', ['low', 'medium', 'high'], 'medium'),
     gemini4Row('gemini-4-neon', 'Gemini 4 Neon', ['low', 'medium', 'high', 'xhigh'], 'high'),
     gemini4Row('gemini-4-hydrogen', 'Gemini 4 Hydrogen', ['low', 'medium', 'high', 'xhigh'], 'high'),
     // FIXED rows: the preview ids, matched by pattern (a fixed row answers

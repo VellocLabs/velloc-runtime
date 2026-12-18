@@ -725,7 +725,7 @@
       "userContext": "<same as previous request>",
       "systemContext": "<same as previous request>",
       "providerId": "anthropic",
-      "model": "claude-haiku-4-5",
+      "model": "claude-haiku-5-5",
       "maxOutputTokens": 32000,
       "tools": [],
       "toolUseContext": {

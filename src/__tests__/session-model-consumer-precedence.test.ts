@@ -28,8 +28,8 @@ import type {
 
 const PARENT = { providerId: 'anthropic', modelId: 'claude-sonnet-5' }
 // Shipped anthropic ladder (asserted in nexus-model-config.test.ts).
-const HAIKU = 'claude-haiku-4-5'
-const FABLE = 'claude-fable-5-1'
+const HAIKU = 'claude-haiku-5-5'
+const FABLE = 'claude-fable-5-2'
 const OWN = 'feature-own-model'
 const PIN = { providerId: 'pinned', modelId: 'pinned-model' }
 
