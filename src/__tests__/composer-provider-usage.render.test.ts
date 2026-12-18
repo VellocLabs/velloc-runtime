@@ -242,7 +242,7 @@ describe('composer provider usage', () => {
     expect(tooltip.textContent).not.toContain('Context')
   })
 
-  it('shows the most-used window over its reset line, then balance and spend on one line', () => {
+  it('shows only the 5-hour window over its reset line, without the money line', () => {
     const now = Date.now()
     const tooltip = hoverSummary(
       mountUsage({
@@ -263,12 +263,10 @@ describe('composer provider usage', () => {
     expect(tooltipLine(tooltip, 'composer-plan-tooltip-reset')).toMatch(/^Resets .*2.*10/)
     expect(tooltip.textContent).not.toContain('Weekly')
     expect(tooltip.textContent).not.toContain('Monthly')
-    expect(tooltipLine(tooltip, 'composer-money-tooltip-line')).toBe(
-      'Credit balance $95.50 · Spent today $0.03',
-    )
+    expect(tooltipLine(tooltip, 'composer-money-tooltip-line')).toBeUndefined()
   })
 
-  it('keeps the 5-hour window when another window is more used', () => {
+  it('shows only the 5-hour window when another window is more used', () => {
     const now = Date.now()
     const tooltip = hoverSummary(
       mountUsage({
@@ -285,9 +283,8 @@ describe('composer provider usage', () => {
       tooltip.querySelectorAll('[data-testid="composer-plan-tooltip-line"]'),
       (line) => line.textContent ?? '',
     ).filter((text, i, all) => all.indexOf(text) === i)
-    expect(lines).toHaveLength(2)
-    expect(lines[0]).toBe('5-hour limit: 20%')
-    expect(lines[1]).toBe('Weekly · all models: 70%')
+    expect(lines).toEqual(['5-hour limit: 20%'])
+    expect(tooltip.textContent).not.toContain('Weekly')
     expect(tooltip.textContent).not.toContain('Monthly')
   })
   it('breaks a usage tie on the soonest reset', () => {

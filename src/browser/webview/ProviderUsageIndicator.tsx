@@ -95,17 +95,17 @@ export function ComposerProviderUsage({
   // Reset countdowns are minute-grained; a render-time clock is fresh enough.
   const now = Date.now()
 
-  // Hover: the 5-hour window when there is one, then the most-used window
-  // (soonest reset breaking a tie) when that is another one, then the
-  // provider's one-line summary of the money figures.
+  // Hover: the 5-hour window alone when there is one; otherwise the
+  // most-used window (soonest reset breaking a tie) and the provider's
+  // one-line summary of the money figures.
   const headlineWindow = [...windows].sort(
     (a, b) =>
       b.usedPercent - a.usedPercent ||
       (a.resetsAt ?? Number.POSITIVE_INFINITY) -
         (b.resetsAt ?? Number.POSITIVE_INFINITY),
   )[0]
-  const quotaWindows = [fiveHour, headlineWindow].filter(
-    (w, i, all): w is NonNullable<typeof w> => !!w && all.indexOf(w) === i,
+  const quotaWindows = [fiveHour ?? headlineWindow].filter(
+    (w): w is NonNullable<typeof w> => !!w,
   )
   const quotaLines = quotaWindows.map((w) => ({
     key: `${w.kind}-${w.subject ?? ''}`,
@@ -115,7 +115,7 @@ export function ComposerProviderUsage({
     }),
     reset: resetText(w.resetsAt, now),
   }))
-  const moneyLine = (usageSummary(providerId, modelUsage).amounts ?? [])
+  const moneyLine = fiveHour ? '' : (usageSummary(providerId, modelUsage).amounts ?? [])
     .map((a) =>
       t('tokenUsage.amountSummary', {
         label: t(amountLabelKey(a)),
