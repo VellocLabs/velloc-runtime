@@ -54,13 +54,13 @@ export function ModPluginLink({ plugin }: { plugin: string }) {
       <TooltipContent side="top" align="end" className="max-w-72 text-left">
         <div data-testid={`mod-plugin-card-${plugin}`} className="flex flex-col gap-0.5">
           <div className="flex items-baseline gap-1.5">
-            <span className="opacity-70">{t("mods.plugin.label")}</span>
+            <span className="text-tooltip-muted-foreground">{t("mods.plugin.label")}</span>
             <span className="font-medium">{plugin}</span>
-            {info?.version ? <span className="font-mono opacity-70">v{info.version}</span> : null}
+            {info?.version ? <span className="font-mono text-tooltip-muted-foreground">v{info.version}</span> : null}
           </div>
           {info?.description ? <div className="break-words">{info.description}</div> : null}
-          {info?.state ? <div className="opacity-80">{t(STATE_KEYS[info.state])}</div> : null}
-          <div className="opacity-70">{t("mods.plugin.openHint")}</div>
+          {info?.state ? <div className="text-tooltip-muted-foreground">{t(STATE_KEYS[info.state])}</div> : null}
+          <div className="text-tooltip-muted-foreground">{t("mods.plugin.openHint")}</div>
         </div>
       </TooltipContent>
     </Tooltip>

@@ -83,7 +83,7 @@ export function AppUpdateBar({
             side="right"
             sideOffset={8}
             data-testid="app-update-version"
-            className="bg-foreground font-medium text-background text-sm [&>svg]:bg-foreground [&>svg]:fill-foreground"
+            className="font-medium text-sm"
           >
             {t('appUpdate.versionTip', { version })}
           </TooltipContent>

@@ -468,7 +468,7 @@ function HeaderButton(props: {
       </TooltipTrigger>
       <TooltipContent side="bottom">
         {props.tooltip ?? props.label}
-        {props.shortcut && <span className="ms-2 opacity-70">{props.shortcut}</span>}
+        {props.shortcut && <span className="ms-2 text-tooltip-muted-foreground">{props.shortcut}</span>}
       </TooltipContent>
     </Tooltip>
   )

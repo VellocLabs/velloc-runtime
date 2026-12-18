@@ -189,7 +189,7 @@ export function ComposerProviderUsage({
                 </div>
                 {line.reset && (
                   <div
-                    className="tabular-nums opacity-70"
+                    className="tabular-nums text-tooltip-muted-foreground"
                     data-testid="composer-plan-tooltip-reset"
                   >
                     {line.reset}
@@ -199,7 +199,7 @@ export function ComposerProviderUsage({
             ))}
             {moneyLine && (
               <div
-                className={cn('tabular-nums', quotaLines.length > 0 ? 'opacity-70' : 'font-medium')}
+                className={cn('tabular-nums', quotaLines.length > 0 ? 'text-tooltip-muted-foreground' : 'font-medium')}
                 data-testid="composer-money-tooltip-line"
               >
                 {moneyLine}

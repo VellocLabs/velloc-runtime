@@ -38,7 +38,7 @@ export const TooltipIconButton = forwardRef<
       </TooltipTrigger>
       <TooltipContent side={side} className={description ? "max-w-72 text-left" : undefined}>
         {reason ?? tooltip}
-        {description && !reason && <span className="block opacity-70">{description}</span>}
+        {description && !reason && <span className="block text-tooltip-muted-foreground">{description}</span>}
       </TooltipContent>
     </Tooltip>
   );

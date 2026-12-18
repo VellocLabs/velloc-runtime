@@ -96,7 +96,7 @@ export function RemoteHostIndicator({ host, onLogOut }: RemoteHostIndicatorProps
             >
               <span className="font-medium">{label}</span>
               {lines.map((line) => (
-                <span key={line} className="opacity-80">
+                <span key={line} className="text-tooltip-muted-foreground">
                   {line}
                 </span>
               ))}

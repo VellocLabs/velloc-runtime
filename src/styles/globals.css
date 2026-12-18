@@ -123,6 +123,9 @@
   --color-primary: var(--primary);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
+  --color-tooltip: var(--tooltip);
+  --color-tooltip-foreground: var(--tooltip-foreground);
+  --color-tooltip-muted-foreground: var(--tooltip-muted-foreground);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
   --radius-sm: calc(var(--radius) - 4px);
@@ -268,6 +271,11 @@
   --secondary-foreground: oklch(0.21 0.006 285.885);
   --muted: oklch(0.967 0.001 286.375);
   --muted-foreground: oklch(0.552 0.016 285.938);
+  /* Tooltips: the inverse of the theme's surface, so they follow every theme
+   * and host override. Secondary text (shortcuts, descriptions) uses muted. */
+  --tooltip: var(--foreground);
+  --tooltip-foreground: var(--background);
+  --tooltip-muted-foreground: color-mix(in oklab, var(--tooltip-foreground) 62%, var(--tooltip));
   --accent: oklch(0.967 0.001 286.375);
   --accent-foreground: oklch(0.21 0.006 285.885);
   --destructive: oklch(0.577 0.245 27.325);
@@ -354,6 +362,11 @@
   --secondary-foreground: oklch(0.916 0 0);
   --muted: oklch(0.309 0 0);
   --muted-foreground: oklch(0.827 0.004 157.2);
+  /* Tooltips: the inverse of the theme's surface, so they follow every theme
+   * and host override. Secondary text (shortcuts, descriptions) uses muted. */
+  --tooltip: var(--foreground);
+  --tooltip-foreground: var(--background);
+  --tooltip-muted-foreground: color-mix(in oklab, var(--tooltip-foreground) 62%, var(--tooltip));
   --accent: oklch(0.309 0 0);
   --accent-foreground: oklch(0.916 0 0);
   --destructive: oklch(0.704 0.191 22.216);
