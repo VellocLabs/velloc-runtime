@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest'
 // Layout spacing of the strip under the composer (folder chip, model, context
 // ring). jsdom has no layout, so the spacing is read from the class lists:
 // footer gap + strip top margin, and footer bottom padding + strip bottom
-// margin, must each come to 3px at both breakpoints.
+// margin, must each come to 9px at both breakpoints; with the 29px buttons
+// the strip takes 47px under the composer.
 const source = readFileSync(
   resolve(__dirname, '../components/assistant-ui/thread.tsx'),
   'utf8',
@@ -22,6 +23,7 @@ function classesOf(marker: string): string[] {
 }
 
 const SPACING = 4
+const BUTTON_HEIGHT = 29
 // `value` is what follows the utility prefix, e.g. "1.5", "-[5px]".
 function px(value: string | undefined): number {
   if (value === undefined) return 0
@@ -49,13 +51,14 @@ describe('composer bottom strip', () => {
   const strip = classesOf('data-slot="composer-bottom-strip"')
 
   for (const md of [false, true]) {
-    it(`sits 3px below the composer and 3px above the window edge (${md ? 'md' : 'narrow'})`, () => {
+    it(`sits 9px below the composer and 9px above the window edge (${md ? 'md' : 'narrow'})`, () => {
       const gap = px(pick(footer, 'gap-', md))
       const padBottom = px(pick(footer, 'pb-', md))
       const top = px(pick(strip, 'mt-', md))
       const bottom = px(pick(strip, 'mb-', md))
-      expect(gap + top).toBe(3)
-      expect(padBottom + bottom).toBe(3)
+      expect(gap + top).toBe(9)
+      expect(padBottom + bottom).toBe(9)
+      expect(gap + top + BUTTON_HEIGHT + padBottom + bottom).toBe(47)
     })
   }
 
@@ -85,11 +88,11 @@ describe('composer bottom strip', () => {
       '../browser/webview/TokenUsageIndicator.tsx',
     ].map((f) => readFileSync(resolve(__dirname, f), 'utf8'))
     const marks = [
-      /aui-project-folder-chip flex h-6 [^"]*rounded-lg [^"]*hover:bg-highlight /,
-      /aui-project-branch-chip flex h-6 [^"]*rounded-lg [^"]*hover:bg-highlight /,
-      /"flex h-6 items-center rounded-lg px-2 [^"]*hover:bg-highlight /,
-      /'flex h-6 cursor-pointer select-none items-center gap-1\.5 rounded-lg px-2 /,
-      /'group flex h-6 [^']*rounded-lg /,
+      /aui-project-folder-chip flex h-\[29px\] [^"]*rounded-lg [^"]*hover:bg-highlight /,
+      /aui-project-branch-chip flex h-\[29px\] [^"]*rounded-lg [^"]*hover:bg-highlight /,
+      /"flex h-\[29px\] items-center rounded-lg px-2 [^"]*hover:bg-highlight /,
+      /'flex h-\[29px\] cursor-pointer select-none items-center gap-1\.5 rounded-lg px-2 /,
+      /'group flex h-\[29px\] [^']*rounded-lg /,
     ]
     const all = files.join('\n')
     for (const m of marks) expect(all).toMatch(m)

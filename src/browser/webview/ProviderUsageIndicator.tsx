@@ -140,7 +140,7 @@ export function ComposerProviderUsage({
             <button
               type="button"
               className={cn(
-                'flex h-6 cursor-pointer select-none items-center gap-1.5 rounded-lg px-2 transition-colors',
+                'flex h-[29px] cursor-pointer select-none items-center gap-1.5 rounded-lg px-2 transition-colors',
                 'hover:bg-highlight data-[state=open]:bg-highlight',
                 limitReached
                   ? 'text-destructive'
