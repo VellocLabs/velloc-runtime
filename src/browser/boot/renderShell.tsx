@@ -121,10 +121,12 @@ export async function renderShell(
   // locale ?? navigator.language) so the UI chrome speaks the same language
   // the model is told to use.
   const { I18nProvider } = await import('../webview/i18n')
+  const { TitleTooltipLayer } = await import('../../components/ui/title-tooltip-layer')
   root.render(
     React.createElement(
       I18nProvider,
       { locale: ctx.initPayload.locale },
+      React.createElement(TitleTooltipLayer),
       React.createElement(Shell, {
         createWorkerTransport: ctx.createWorkerTransport,
         hostBridgeTransport: ctx.transport,
