@@ -575,7 +575,7 @@ export const CurrentProjectFolderChip: FC = () => {
   // the parent row owns the bottom-margin compensation against the footer's
   // padding.
   return (
-    <div className="aui-project-folder-row flex max-w-full items-center gap-1.5 ml-5">
+    <div className="aui-project-folder-row flex max-w-full items-center gap-1.5">
       {folderChip}
       {controls.branch ? <ProjectBranchChip branch={controls.branch} branches={controls.branches} /> : null}
       {environmentTarget && sessionId ? (

@@ -67,10 +67,32 @@ describe('composer bottom strip', () => {
       'utf8',
     )
     expect(chip).toMatch(/aui-project-folder-chip [^"]* px-2 /)
+    const row = /className="aui-project-folder-row ([^"]+)"/.exec(chip)
+    expect(row).not.toBeNull()
+    expect(row![1]!.split(/\s+/).filter((c) => /^-?(m|p)[lrx]?-/.test(c))).toEqual([])
     const ring = readFileSync(
       resolve(__dirname, '../browser/webview/TokenUsageIndicator.tsx'),
       'utf8',
     )
     expect(ring).toContain("showCache ? 'pl-2.5 pr-[5px]'")
+  })
+
+  it('gives every button on the strip the same height, corners and hover tint', () => {
+    const files = [
+      '../components/assistant-ui/project-folder-chip.tsx',
+      '../browser/webview/ComposerEffortPicker.tsx',
+      '../browser/webview/ProviderUsageIndicator.tsx',
+      '../browser/webview/TokenUsageIndicator.tsx',
+    ].map((f) => readFileSync(resolve(__dirname, f), 'utf8'))
+    const marks = [
+      /aui-project-folder-chip flex h-6 [^"]*rounded-lg [^"]*hover:bg-highlight /,
+      /aui-project-branch-chip flex h-6 [^"]*rounded-lg [^"]*hover:bg-highlight /,
+      /"flex h-6 items-center rounded-lg px-2 [^"]*hover:bg-highlight /,
+      /'flex h-6 cursor-pointer select-none items-center gap-1\.5 rounded-lg px-2 /,
+      /'group flex h-6 [^']*rounded-lg /,
+    ]
+    const all = files.join('\n')
+    for (const m of marks) expect(all).toMatch(m)
+    expect(files[2]).not.toContain('bg-highlight-strong')
   })
 })
