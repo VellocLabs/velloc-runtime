@@ -106,9 +106,12 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
     { at: [U, '.cache'], by: 'XDG_CACHE_HOME' },
     { at: [U, '.local\\share'], by: 'XDG_DATA_HOME' },
     { at: [U, '.local\\state'], by: 'XDG_STATE_HOME' },
-    // The OS certificate-revocation cache an HTTPS download fills; the key
-    // store beside it (Crypto) is not a default.
+    // The OS certificate-revocation cache an HTTPS download fills.
     { at: [U, 'AppData\\LocalLow\\Microsoft\\CryptnetUrlCache'] },
+    // The user's key containers a code-signing or certificate tool opens
+    // (CAPI and CNG); Crypto's other folders stay out.
+    { at: [R, 'Microsoft\\Crypto\\RSA'] },
+    { at: [R, 'Microsoft\\Crypto\\Keys'] },
   ],
   node: [
     { at: [L, 'npm-cache'], by: 'npm_config_cache' },

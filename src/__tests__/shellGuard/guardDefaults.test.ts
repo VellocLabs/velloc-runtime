@@ -336,10 +336,11 @@ describe('what no default covers', () => {
     expect(relocated).toContain('D:\\dn\\.dotnet\\toolResolverCache')
   })
 
-  it('lists the OS revocation cache under LocalLow, and nothing of the key store beside it', () => {
+  it('lists the OS revocation cache and the key containers under Crypto, never Crypto itself', () => {
     const paths = lower(pathsOf(BASE))
     expect(paths).toContain(`${HOME}\\AppData\\LocalLow\\Microsoft\\CryptnetUrlCache`.toLowerCase())
-    expect(paths.some(path => /\\microsoft\\crypto(\\|$)/.test(path))).toBe(false)
+    const crypto = paths.filter(path => /\\microsoft\\crypto(\\|$)/.test(path))
+    expect(crypto.sort()).toEqual([`${ROAMING}\\Microsoft\\Crypto\\Keys`, `${ROAMING}\\Microsoft\\Crypto\\RSA`].map(p => p.toLowerCase()))
   })
 
   it('keeps the SDK\'s vulnerability and advertising caches under .dotnet, and follows DOTNET_CLI_HOME', () => {
