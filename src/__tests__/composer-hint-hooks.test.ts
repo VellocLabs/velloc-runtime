@@ -179,8 +179,19 @@ describe('at the end of a turn', () => {
     const asked = end.callModel.mock.calls[0]![0]
     expect(asked.continues?.payload).toBe(payload)
     expect(asked.querySource).toBe(COMPOSER_HINT_CALLER)
-    // The hint's own request is not kept in place of the conversation's.
-    expect(lastWitnessedRequest(SESSION)?.sent.payload).toBe(payload)
+    // The turn's end takes the kept request, and the hint's own request is not kept in its place.
+    expect(lastWitnessedRequest(SESSION)).toBeUndefined()
+  })
+
+  it('keeps no request once the turn has ended, asked or skipped', async () => {
+    const end = turnEnd('run the tests')
+    watchSessionRequests(SESSION, true)
+    witnessRequest(end.request, { messages: [{ role: 'user', content: 'hello' }] })
+    turnBoard.close(SESSION, { summary: 'Done.', question: 'Ship it?', replies: ['Yes', 'No'], waiting: true })
+    await end.raise()
+    expect(end.callModel).not.toHaveBeenCalled()
+    expect(lastWitnessedRequest(SESSION)).toBeUndefined()
+    expect(watchesSessionRequests(SESSION)).toBe(true)
   })
 
   it('logs why a turn got no request', async () => {

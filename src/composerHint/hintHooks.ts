@@ -2,8 +2,8 @@
  * The composer hint on the native hook tier (F-46). At the start of a turn of
  * the session's own conversation the switch is read, an unfinished hint
  * request is given up and a shown hint comes down; while the switch is on the
- * conversation's last request is kept. When such a turn ends, the hint is
- * asked for in the background.
+ * conversation's last request is kept until the turn ends. When such a turn
+ * ends, the kept request is taken and the hint is asked for in the background.
  */
 import type { NativeHookRegistration } from '../toolkit/nativeHooks'
 import { NATIVE_EVENTS, type RowsGatherEvent, type TurnEndEvent } from '../toolkit/nativeHookEvents'
@@ -11,9 +11,9 @@ import type { TurnEndVerdict } from '../runtime/interfaces/QueryRuntimeDeps'
 import type { TurnEnvironment } from '../engine/turnEnvironment'
 import {
   CONVERSATION_CALLER,
-  lastWitnessedRequest,
   watchSessionRequests,
   watchesSessionRequests,
+  takeWitnessedRequest,
 } from '../engine/turn/requestWitness'
 import { turnBoard } from '../sessions/turnBoard'
 import { composerHintBoard } from './hintBoard'
@@ -50,7 +50,7 @@ async function askAfterTurn(e: unknown, _live: unknown, next: (e: unknown) => Pr
   const sessionId = options?.sessionId
   const callModel = options?.callModel
   if (!sessionId || !callModel || !watchesSessionRequests(sessionId)) return verdict
-  const witness = lastWitnessedRequest(sessionId)
+  const witness = takeWitnessedRequest(sessionId)
   const skip = hintSkipReason({
     params,
     verdict,

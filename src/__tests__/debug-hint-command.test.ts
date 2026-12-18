@@ -15,7 +15,7 @@ import { NEXUS_SETTINGS_FILE_NAME, wipeSettingsMemos } from '../settings/setting
 import { installProcessFs, resetProcessFs, type RuntimeFs } from '../utils/fs/runtimeFs'
 import { en } from '../browser/webview/i18n/messages/en'
 
-/** `/debug hint` (F-46): the composer hint switch in the user settings, off unless set. */
+/** `/debug hint` (F-46): the composer hint switch in the user settings, on unless set to false. */
 
 const HOME = '/home/u'
 const SETTINGS_PATH = `${HOME}/.velloc/${NEXUS_SETTINGS_FILE_NAME}`
@@ -87,14 +87,14 @@ afterEach(() => {
 })
 
 describe('the composer hint switch', () => {
-  it('is off with no settings file, with no flag, and with any value but true', async () => {
-    expect(await readComposerHintEnabled(HOME, settingsFile().fs)).toBe(false)
-    expect(await readComposerHintEnabled(HOME, settingsFile({ features: {} }).fs)).toBe(false)
+  it('is on with no settings file, with no flag, and with any value but false', async () => {
+    expect(await readComposerHintEnabled(HOME, settingsFile().fs)).toBe(true)
+    expect(await readComposerHintEnabled(HOME, settingsFile({ features: {} }).fs)).toBe(true)
+    expect(await readComposerHintEnabled(HOME, settingsFile({ features: { [COMPOSER_HINT_FLAG]: 'yes' } }).fs)).toBe(true)
     expect(await readComposerHintEnabled(HOME, settingsFile({ features: { [COMPOSER_HINT_FLAG]: false } }).fs)).toBe(false)
-    expect(await readComposerHintEnabled(HOME, settingsFile({ features: { [COMPOSER_HINT_FLAG]: 'yes' } }).fs)).toBe(false)
   })
 
-  it('is on only when the flag is true, and is read from the file each time', async () => {
+  it('is off only when the flag is false, and is read from the file each time', async () => {
     const file = settingsFile({ features: { [COMPOSER_HINT_FLAG]: true } })
     expect(await readComposerHintEnabled(HOME, file.fs)).toBe(true)
     await writeComposerHintEnabled(HOME, file.fs, false)
@@ -119,11 +119,11 @@ describe('parseDebugHintSubcommand', () => {
 })
 
 describe('/debug hint', () => {
-  it('reports off with no settings file', async () => {
+  it('reports on with no settings file', async () => {
     settingsFile()
     const out = await run('/debug hint')
     expect(out.shouldQuery).toBe(false)
-    expect(reportOf(out)).toBe(en['slash.out.debug.hint.off'])
+    expect(reportOf(out)).toBe(en['slash.out.debug.hint.on'])
   })
 
   it('switches the hint on and off in the user settings file', async () => {

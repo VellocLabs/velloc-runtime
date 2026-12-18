@@ -53,6 +53,13 @@ export function lastWitnessedRequest(sessionId: string): WitnessedRequest | unde
   return last.get(sessionId)
 }
 
+/** The session's last request, no longer kept: a turn's end takes it so an idle session holds no payload. */
+export function takeWitnessedRequest(sessionId: string): WitnessedRequest | undefined {
+  const kept = last.get(sessionId)
+  last.delete(sessionId)
+  return kept
+}
+
 /** Drop everything kept for `sessionId`. */
 export function forgetSessionRequests(sessionId: string): void {
   watched.delete(sessionId)
