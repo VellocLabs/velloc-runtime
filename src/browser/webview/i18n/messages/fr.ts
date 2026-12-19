@@ -3939,6 +3939,8 @@ export const fr: Messages = {
   'remote.dictation.listening': "Écoute en cours…",
   'remote.dictation.blocked': "Microphone bloqué",
   'remote.dictation.unavailable': "Dictée indisponible",
+  'remote.dictation.language': "Langue de la dictée",
+  'remote.dictation.languageAuto': "Automatique ({language})",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Connexion à votre poste de bureau perdue',

@@ -13,18 +13,31 @@
  * recognised. A short line beside it says the same in words, and says for a
  * moment why a dictation failed; the struck-through microphone and its
  * tooltip stay until the next press.
+ * A small button left of it names the language being recognised and opens
+ * the list to choose from: automatic (the browser's own language) or one of
+ * the offered languages. The choice is kept in the page's storage; changed
+ * while listening, the dictation starts again in the new language.
  */
 import { useComposerRuntime } from "@assistant-ui/react";
-import { MicIcon, MicOffIcon } from "lucide-react";
+import { CheckIcon, MicIcon, MicOffIcon } from "lucide-react";
 import { type FC, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLocale, useT } from "@/browser/webview/i18n";
 import {
+  DICTATION_LANGUAGES,
+  automaticDictationLanguage,
   createDictation,
-  dictationLanguage,
+  dictationLanguageName,
+  readDictationChoice,
+  resolveDictationLanguage,
   speechRecognizerCtor,
+  writeDictationChoice,
   type DictationActivity,
+  type DictationChoiceStore,
   type DictationFailure,
   type DictationStatus,
   type SpeechRecognizerCtor,
@@ -42,6 +55,90 @@ function browserLanguages(): readonly string[] {
   return navigator.language ? [navigator.language] : [];
 }
 
+// The page's storage, or null where the browser refuses it.
+function pageStorage(): DictationChoiceStore | null {
+  try {
+    return typeof localStorage === "undefined" ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The language button and its list. `choice` is the chosen tag, or null for
+ * automatic; `language` is the tag being recognised either way.
+ */
+const DictationLanguageMenu: FC<{
+  choice: string | null;
+  language: string;
+  automatic: string;
+  disabled: boolean;
+  onPick: (tag: string | null) => void;
+}> = ({ choice, language, automatic, disabled, onPick }) => {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const label = t("remote.dictation.language");
+  const rows: Array<{ tag: string | null; name: string }> = [
+    { tag: null, name: t("remote.dictation.languageAuto", { language: dictationLanguageName(automatic) }) },
+    ...DICTATION_LANGUAGES,
+  ];
+  return (
+    <Popover open={open && !disabled} onOpenChange={setOpen}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              data-testid="composer-dictation-language"
+              data-language={language}
+              aria-label={label}
+              disabled={disabled}
+              className="aui-composer-dictation-language h-8 min-w-8 rounded-full px-1.5 text-[11px] font-semibold uppercase text-muted-foreground"
+            >
+              {language.split("-")[0]}
+            </Button>
+          </PopoverTrigger>
+        </TooltipTrigger>
+        <TooltipContent side="bottom">
+          {label}
+          <span className="block text-tooltip-muted-foreground">{dictationLanguageName(language)}</span>
+        </TooltipContent>
+      </Tooltip>
+      <PopoverContent
+        side="top"
+        align="end"
+        role="menu"
+        aria-label={label}
+        data-testid="composer-dictation-languages"
+        className="max-h-72 w-60 overflow-y-auto p-1"
+      >
+        {rows.map((row) => {
+          const picked = row.tag === choice;
+          return (
+            <button
+              key={row.tag ?? "auto"}
+              type="button"
+              role="menuitemradio"
+              aria-checked={picked}
+              data-testid="composer-dictation-language-option"
+              data-tag={row.tag ?? "auto"}
+              className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-control-hover focus-visible:focus-ring"
+              onClick={() => {
+                setOpen(false);
+                onPick(row.tag);
+              }}
+            >
+              <span className="min-w-0 flex-1 truncate">{row.name}</span>
+              {picked && <CheckIcon aria-hidden className="size-3.5 shrink-0" />}
+            </button>
+          );
+        })}
+      </PopoverContent>
+    </Popover>
+  );
+};
+
 const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = ({ ctor, disabled }) => {
   const t = useT();
   const locale = useLocale();
@@ -52,13 +149,19 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
   // Failures counted, and the count whose line has been said long enough.
   const [failures, setFailures] = useState(0);
   const [saidFailures, setSaidFailures] = useState(0);
+  // The chosen language, or null for automatic.
+  const [choice, setChoice] = useState<string | null>(() => readDictationChoice(pageStorage()));
+  const automatic = automaticDictationLanguage(locale, browserLanguages());
+  const language = resolveDictationLanguage(choice, locale, browserLanguages());
+  // Set when the language changes under a listening dictation: the next one starts itself.
+  const resume = useRef(false);
   // The text dictation itself last put in the box, until the box reports it.
   const ownWrite = useRef<string | null>(null);
   const dictation = useMemo(
     () =>
       createDictation({
         create: () => new ctor(),
-        language: dictationLanguage(locale, browserLanguages()),
+        language,
         readText: () => composer.getState().text,
         writeText: (text) => {
           ownWrite.current = text;
@@ -71,9 +174,21 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
         },
         onActivity: setActivity,
       }),
-    [ctor, locale, composer],
+    [ctor, language, composer],
   );
   useEffect(() => () => dictation.dispose(), [dictation]);
+  useEffect(() => {
+    if (!resume.current) return;
+    resume.current = false;
+    dictation.start();
+  }, [dictation]);
+  const pickLanguage = (tag: string | null) => {
+    if (tag === choice) return;
+    const next = resolveDictationLanguage(tag, locale, browserLanguages());
+    resume.current = next !== language && dictation.listening();
+    writeDictationChoice(pageStorage(), tag);
+    setChoice(tag);
+  };
   useEffect(() => {
     if (disabled) dictation.dispose();
   }, [disabled, dictation]);
@@ -128,8 +243,16 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
       >
         {said}
       </span>
+      <DictationLanguageMenu
+        choice={choice}
+        language={language}
+        automatic={automatic}
+        disabled={disabled}
+        onPick={pickLanguage}
+      />
       <TooltipIconButton
         data-testid="composer-dictation"
+        data-language={language}
         data-listening={listening ? "true" : undefined}
         data-activity={listening ? activity : undefined}
         data-failure={failed ? failure : undefined}

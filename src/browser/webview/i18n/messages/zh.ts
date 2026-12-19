@@ -3781,6 +3781,8 @@ export const zh: Messages = {
   'remote.dictation.listening': "正在聆听…",
   'remote.dictation.blocked': "麦克风已被阻止",
   'remote.dictation.unavailable': "语音输入不可用",
+  'remote.dictation.language': "语音输入语言",
+  'remote.dictation.languageAuto': "自动（{language}）",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': '与桌面端的连接已断开',

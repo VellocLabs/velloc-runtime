@@ -3874,6 +3874,8 @@ export const en = {
   'remote.dictation.listening': "Listening…",
   'remote.dictation.blocked': "Microphone blocked",
   'remote.dictation.unavailable': "Dictation unavailable",
+  'remote.dictation.language': "Dictation language",
+  'remote.dictation.languageAuto': "Automatic ({language})",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Connection to your desktop lost',

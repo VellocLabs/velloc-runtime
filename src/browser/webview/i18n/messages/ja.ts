@@ -3841,6 +3841,8 @@ export const ja: Messages = {
   'remote.dictation.listening': "聞き取り中…",
   'remote.dictation.blocked': "マイクがブロックされています",
   'remote.dictation.unavailable': "音声入力は利用できません",
+  'remote.dictation.language': "音声入力の言語",
+  'remote.dictation.languageAuto': "自動（{language}）",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'デスクトップとの接続が切断されました',

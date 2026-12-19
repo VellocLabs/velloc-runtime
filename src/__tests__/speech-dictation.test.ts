@@ -7,12 +7,20 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  DICTATION_LANGUAGES,
+  DICTATION_LANGUAGE_STORAGE_KEY,
+  automaticDictationLanguage,
   createDictation,
   dictationFailureOf,
   dictationLanguage,
+  dictationLanguageName,
   joinDictation,
+  readDictationChoice,
+  resolveDictationLanguage,
   speechRecognizerCtor,
   spokenText,
+  writeDictationChoice,
+  type DictationChoiceStore,
   type SpeechRecognizer,
   type SpeechResultList,
 } from '../browser/webview/remote/speechDictation'
@@ -459,5 +467,84 @@ describe('what a listening dictation is doing', () => {
     recognizer.onaudioend?.()
     dictation.stop()
     expect(dictation.listening()).toBe(true)
+  })
+})
+
+describe('the language the person chooses', () => {
+  /** A page store over a plain map; `broken` makes every call throw. */
+  function store(initial: Record<string, string> = {}, broken = false): DictationChoiceStore & { kept: Map<string, string> } {
+    const kept = new Map(Object.entries(initial))
+    const guard = () => {
+      if (broken) throw new Error('storage refused')
+    }
+    return {
+      kept,
+      getItem: key => (guard(), kept.get(key) ?? null),
+      setItem: (key, value) => (guard(), void kept.set(key, value)),
+      removeItem: key => (guard(), void kept.delete(key)),
+    }
+  }
+
+  it('offers well-formed, distinct tags, each with a name', () => {
+    const tags = DICTATION_LANGUAGES.map(language => language.tag)
+    expect(new Set(tags).size).toBe(tags.length)
+    for (const { tag, name } of DICTATION_LANGUAGES) {
+      expect(tag, tag).toMatch(/^[a-z]{2}-[A-Z]{2}$/)
+      expect(name.trim(), tag).not.toBe('')
+    }
+    // The seven interface languages can each be chosen.
+    for (const tag of ['en-US', 'zh-CN', 'es-ES', 'fr-FR', 'de-DE', 'ja-JP', 'ko-KR']) {
+      expect(tags, tag).toContain(tag)
+    }
+  })
+
+  it('reads a kept choice, and automatic from nothing, an unknown value or a store that throws', () => {
+    expect(readDictationChoice(store({ [DICTATION_LANGUAGE_STORAGE_KEY]: 'ja-JP' }))).toBe('ja-JP')
+    expect(readDictationChoice(store())).toBeNull()
+    expect(readDictationChoice(store({ [DICTATION_LANGUAGE_STORAGE_KEY]: 'xx-XX' }))).toBeNull()
+    expect(readDictationChoice(store({ [DICTATION_LANGUAGE_STORAGE_KEY]: '' }))).toBeNull()
+    expect(readDictationChoice(store({ [DICTATION_LANGUAGE_STORAGE_KEY]: 'ja-JP' }, true))).toBeNull()
+    expect(readDictationChoice(null)).toBeNull()
+  })
+
+  it('keeps a choice on the list, and clears it for automatic or a tag that is not offered', () => {
+    const page = store()
+    writeDictationChoice(page, 'zh-CN')
+    expect(page.kept.get(DICTATION_LANGUAGE_STORAGE_KEY)).toBe('zh-CN')
+    writeDictationChoice(page, null)
+    expect(page.kept.has(DICTATION_LANGUAGE_STORAGE_KEY)).toBe(false)
+    writeDictationChoice(page, 'de-DE')
+    writeDictationChoice(page, 'xx-XX')
+    expect(page.kept.has(DICTATION_LANGUAGE_STORAGE_KEY)).toBe(false)
+    // A store that refuses, or none at all, is not an error.
+    expect(() => writeDictationChoice(store({}, true), 'zh-CN')).not.toThrow()
+    expect(() => writeDictationChoice(null, 'zh-CN')).not.toThrow()
+  })
+
+  it('automatic is the browser\'s own first language, whatever the interface language', () => {
+    expect(automaticDictationLanguage('en', ['zh-CN', 'en-US'])).toBe('zh-CN')
+    expect(automaticDictationLanguage('zh', ['pt-BR'])).toBe('pt-BR')
+    expect(automaticDictationLanguage('en', ['zh-Hant-TW'])).toBe('zh-Hant-TW')
+    expect(automaticDictationLanguage('en', ['fr'])).toBe('fr')
+  })
+
+  it('automatic falls back to the interface language where the browser reports no usable language', () => {
+    expect(automaticDictationLanguage('ja', [])).toBe('ja-JP')
+    expect(automaticDictationLanguage('zh', [''])).toBe('zh-CN')
+    expect(automaticDictationLanguage('en', ['not a tag', 'en-GB'])).toBe('en-GB')
+    expect(automaticDictationLanguage('de', ['*'])).toBe('de-DE')
+  })
+
+  it('recognises the chosen language when it is on the list, else the automatic one', () => {
+    expect(resolveDictationLanguage('ja-JP', 'en', ['en-US'])).toBe('ja-JP')
+    expect(resolveDictationLanguage(null, 'en', ['zh-CN'])).toBe('zh-CN')
+    expect(resolveDictationLanguage('xx-XX', 'en', ['zh-CN'])).toBe('zh-CN')
+    expect(resolveDictationLanguage(null, 'ko', [])).toBe('ko-KR')
+  })
+
+  it('names a language in its own words, or by its tag when it is not on the list', () => {
+    expect(dictationLanguageName('ja-JP')).toBe('日本語')
+    expect(dictationLanguageName('JA-jp')).toBe('日本語')
+    expect(dictationLanguageName('en-CA')).toBe('en-CA')
   })
 })

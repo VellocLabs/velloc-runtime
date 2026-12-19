@@ -75,9 +75,9 @@ const DEFAULT_SPEECH_LANGUAGE: Record<Locale, string> = {
 }
 
 /**
- * The language to recognise: the interface language, in the browser's own
+ * The interface language as a recognition language: in the browser's own
  * regional form when the browser lists one (`en-GB`, `zh-TW`), else that
- * language's default region.
+ * language's default region. The fallback of `automaticDictationLanguage`.
  */
 export function dictationLanguage(locale: Locale, browserLanguages: readonly string[]): string {
   const regional = browserLanguages.find(tag => {
@@ -85,6 +85,95 @@ export function dictationLanguage(locale: Locale, browserLanguages: readonly str
     return lower.startsWith(`${locale}-`) && lower.length > locale.length + 1
   })
   return regional ?? DEFAULT_SPEECH_LANGUAGE[locale]
+}
+
+/** A language dictation can be set to: its recognition tag, and its name in that language. */
+export type DictationLanguage = { tag: string; name: string }
+
+/**
+ * The languages the person can set dictation to. A fixed list: the browser
+ * has no way to say which languages its speech service takes. The names are
+ * each language's own, the same whatever the interface language.
+ */
+export const DICTATION_LANGUAGES: readonly DictationLanguage[] = [
+  { tag: 'zh-CN', name: '中文（普通话，简体）' },
+  { tag: 'zh-TW', name: '中文（國語，繁體）' },
+  { tag: 'zh-HK', name: '中文（粵語，香港）' },
+  { tag: 'en-US', name: 'English (United States)' },
+  { tag: 'en-GB', name: 'English (United Kingdom)' },
+  { tag: 'ja-JP', name: '日本語' },
+  { tag: 'ko-KR', name: '한국어' },
+  { tag: 'es-ES', name: 'Español (España)' },
+  { tag: 'es-MX', name: 'Español (México)' },
+  { tag: 'fr-FR', name: 'Français' },
+  { tag: 'de-DE', name: 'Deutsch' },
+  { tag: 'pt-BR', name: 'Português (Brasil)' },
+  { tag: 'it-IT', name: 'Italiano' },
+  { tag: 'ru-RU', name: 'Русский' },
+]
+
+/** Where the page keeps the chosen dictation language; absent means automatic. */
+export const DICTATION_LANGUAGE_STORAGE_KEY = 'nexus.dictationLanguage'
+
+/** The part of `Storage` the choice is kept in. */
+export type DictationChoiceStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+function offeredTag(tag: string | null | undefined): string | null {
+  return DICTATION_LANGUAGES.find(language => language.tag === tag)?.tag ?? null
+}
+
+/**
+ * The language the person chose, or null for automatic: nothing stored, a
+ * value that is not on the list, or a store that cannot be read.
+ */
+export function readDictationChoice(store: DictationChoiceStore | null): string | null {
+  try {
+    return offeredTag(store?.getItem(DICTATION_LANGUAGE_STORAGE_KEY))
+  } catch {
+    return null
+  }
+}
+
+/** Keeps the choice; null, or a tag that is not on the list, puts it back to automatic. */
+export function writeDictationChoice(store: DictationChoiceStore | null, tag: string | null): void {
+  try {
+    const offered = offeredTag(tag)
+    if (offered) store?.setItem(DICTATION_LANGUAGE_STORAGE_KEY, offered)
+    else store?.removeItem(DICTATION_LANGUAGE_STORAGE_KEY)
+  } catch {
+    // A page that may not store keeps the choice until it is closed.
+  }
+}
+
+// A language tag as a browser reports one: `en`, `en-US`, `zh-Hant-TW`.
+const LANGUAGE_TAG = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i
+
+/**
+ * The language of automatic dictation: the browser's own first language,
+ * which follows the system's, whatever the interface language is; where the
+ * browser reports none, the interface language's (`dictationLanguage`).
+ */
+export function automaticDictationLanguage(
+  locale: Locale,
+  browserLanguages: readonly string[],
+): string {
+  const first = browserLanguages[0]?.trim()
+  return first && LANGUAGE_TAG.test(first) ? first : dictationLanguage(locale, browserLanguages)
+}
+
+/** The language to recognise: the person's choice when it is on the list, else the automatic one. */
+export function resolveDictationLanguage(
+  choice: string | null,
+  locale: Locale,
+  browserLanguages: readonly string[],
+): string {
+  return offeredTag(choice) ?? automaticDictationLanguage(locale, browserLanguages)
+}
+
+/** A language's own name where the list has the tag, else the tag itself. */
+export function dictationLanguageName(tag: string): string {
+  const lower = tag.toLowerCase()
+  return DICTATION_LANGUAGES.find(language => language.tag.toLowerCase() === lower)?.name ?? tag
 }
 
 /** The transcript of the results from index `from` on, final and interim. */
