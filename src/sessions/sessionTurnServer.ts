@@ -14,6 +14,7 @@ import { mcpToolName } from '../mcp/toolAdapter'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import type { ToolArgsJsonShape } from '../toolkit/toolContract'
 import {
+  MAX_TURN_GOAL_CHARS,
   MAX_TURN_STEPS,
   TURN_STEP_STATUSES,
   turnBoard,
@@ -40,10 +41,10 @@ const SET_PLAN_DESCRIPTION = [
   'Show and update the step list the person sees under your latest message while you work. Use it for any request that edits files or takes more than one command; skip it for a one-command answer or plain conversation.',
   '',
   'Send it together with another tool call in the same message, never alone, so it adds no round trip.',
-  '- Start: with the first tool call of the turn, pass {"steps": [...]} holding every step in order. Each step is a short imperative phrase of a few words, without numbering. Mark the step you are beginning "in_progress" and the others "pending". If you have to look around before you can plan, make that the first step and send the full list once you know it.',
+  '- Start: with the first tool call of the turn, pass {"goal": "...", "steps": [...]}: "goal" is one short sentence telling the person what this work sets out to do, shown as the heading of the list; "steps" holds every step in order. Each step is a short imperative phrase of a few words, without numbering. Mark the step you are beginning "in_progress" and the others "pending". If you have to look around before you can plan, make that the first step and send the full list once you know it.',
   '- Moving on: pass {"next": true} beside the call that begins the following step. It completes the step in progress and starts the first pending one.',
   '- Out of order: pass {"done": [2], "start": 4}, counting steps from 1.',
-  '- New plan: when the plan changes, or the person redirects you mid-task, pass {"steps": [...]} again with the whole new list.',
+  '- New plan: when the plan changes, or the person redirects you mid-task, pass {"goal": "...", "steps": [...]} again with the whole new list.',
   'Keep exactly one step in progress while you work. The list on screen is the plan: do not repeat it as a numbered list in your message.',
 ].join('\n')
 
@@ -62,6 +63,10 @@ const CLOSE_DESCRIPTION = [
 const SET_PLAN_SCHEMA: ToolArgsJsonShape = {
   type: 'object',
   properties: {
+    goal: {
+      type: 'string',
+      description: `With "steps": one short sentence, at most ${MAX_TURN_GOAL_CHARS} characters, on what the steps together set out to do. Shown above the list.`,
+    },
     steps: {
       type: 'array',
       description: `The whole plan in order (1-${MAX_TURN_STEPS} steps); replaces the list on screen.`,
@@ -177,8 +182,11 @@ export function runSetPlan(board: TurnBoard, sessionId: string, args: Record<str
       return refused('"steps" needs at least one step with a "text" and a "status". Nothing changed.')
     }
     // The board bounds the list and each text; the latest whole list is the state.
-    const shown = board.setPlan(sessionId, steps)
+    const shown = board.setPlan(sessionId, steps, typeof args.goal === 'string' ? args.goal : undefined)
     const notes: string[] = []
+    if (!board.read(sessionId).goal) {
+      notes.push('Send a "goal" sentence with the next whole list so the person sees what the steps are for.')
+    }
     if (hasUpdate) {
       notes.push('"steps" sets every step\'s status, so the "next" / "done" / "start" sent with it changed nothing; send them in a later call.')
     }
@@ -189,6 +197,9 @@ export function runSetPlan(board: TurnBoard, sessionId: string, args: Record<str
     return { text: [`Plan shown (${count}): ${describeSteps(shown)}.`, ...notes].join(' ') }
   }
 
+  if (typeof args.goal === 'string' && args.goal.trim()) {
+    return refused('"goal" is set only with the whole plan: send it with "steps". Nothing changed.')
+  }
   if (!hasUpdate) {
     return refused('Pass {"steps": [...]} for the whole plan, {"next": true}, or {"done": [n], "start": m}.')
   }

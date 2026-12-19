@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { MAX_TURN_STEPS, MAX_TURN_STEP_CHARS, TurnBoard, type TurnStep } from '../sessions/turnBoard'
+import { MAX_TURN_GOAL_CHARS, MAX_TURN_STEPS, MAX_TURN_STEP_CHARS, TurnBoard, type TurnStep } from '../sessions/turnBoard'
 
 // The turn board (F-41): the latest accepted call is the state, updates merge
 // into the list the board holds, and a person's message answers the closing.
@@ -209,5 +209,27 @@ describe('TurnBoard', () => {
     board.forget('s1')
     expect(board.read('s1')).toEqual({ steps: [], closing: null })
     expect(changes).toEqual(['s1', 's1'])
+  })
+
+  it('a goal comes with the whole plan, is trimmed and bounded, and only a new plan replaces it', () => {
+    const board = new TurnBoard()
+    board.setPlan('s1', plan('in_progress', 'pending'), `  ${'g'.repeat(MAX_TURN_GOAL_CHARS + 10)} `)
+    expect(board.read('s1').goal).toHaveLength(MAX_TURN_GOAL_CHARS)
+    board.setPlan('s1', plan('in_progress', 'pending'), ' Fix the parser ')
+    board.update('s1', { next: true })
+    board.close('s1', { summary: 'S.', question: 'Q?', replies: ['Yes'], waiting: true })
+    board.personWrote('s1')
+    expect(board.read('s1').goal).toBe('Fix the parser')
+    board.setPlan('s1', plan('in_progress'))
+    expect(board.read('s1')).not.toHaveProperty('goal')
+    board.setPlan('s1', plan('in_progress'), '   ')
+    expect(board.read('s1')).not.toHaveProperty('goal')
+  })
+
+  it('a message that starts a new turn drops the goal with the plan', () => {
+    const board = new TurnBoard()
+    board.setPlan('s1', plan('in_progress'), 'Fix the parser')
+    board.personWrote('s1', true)
+    expect(board.read('s1')).toEqual({ steps: [], closing: null })
   })
 })
