@@ -346,7 +346,7 @@ describe('fork rows', () => {
 })
 
 describe('ordering', () => {
-  it('a child keeps the activity order among its siblings and never moves its parent; separators stay monotonic', () => {
+  it('a child keeps the activity order among its siblings and moves its parent to the family\'s newest activity; separators stay monotonic', () => {
     renderSidebar([
       item('top', { updatedAt: NOW - 1000 }),
       item('p', { updatedAt: NOW - 3 * DAY }),
@@ -356,11 +356,11 @@ describe('ordering', () => {
     ])
     expect(sequence()).toEqual([
       '#sidebar-recents-toggle',
-      'top',
-      '#sidebar.timePrevious7Days',
       'p',
       'c-new',
       'c-old',
+      'top',
+      '#sidebar.timePrevious7Days',
       'old',
     ])
   })

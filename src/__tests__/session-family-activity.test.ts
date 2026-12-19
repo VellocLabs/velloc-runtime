@@ -22,6 +22,7 @@ type Row = {
   sessionId: string
   updatedAt: number
   createdAt?: number
+  familyActivityAt?: number
   parentSessionId?: string
   lineageKind?: 'side_session' | 'fork'
   pinned?: boolean
