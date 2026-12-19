@@ -163,14 +163,14 @@ export class RenderCachePolicy {
   noteAppActive(active: boolean): void {
     if (!active && this.hostActive === false) return
     this.hostActive = active
+    const wasActive = this.active === true
     if (active) {
       this.activate()
-      this.publish()
-      return
+    } else {
+      this.active = false
     }
-    this.active = false
-    this.publish()
-    this.settleInactive()
+    if ((this.active === true) !== wasActive) this.publish()
+    if (!active) this.settleInactive()
   }
 
   /**

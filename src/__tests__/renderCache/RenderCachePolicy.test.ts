@@ -362,6 +362,18 @@ describe('RenderCachePolicy', () => {
     expect(h.states.at(-1)?.active).toBe(true)
   })
 
+  it('does not publish a host report that leaves the exposed activation unchanged', () => {
+    const h = harness()
+    h.policy.start()
+    h.policy.noteAppActive(false)
+    expect(h.states).toHaveLength(0)
+    h.policy.noteAppActive(true)
+    expect(h.states).toHaveLength(1)
+    expect(h.states.at(-1)?.active).toBe(true)
+    h.policy.noteAppActive(true)
+    expect(h.states).toHaveLength(1)
+  })
+
   it('the host reporting its windows out of the foreground purges, though no page was ever active', async () => {
     const h = harness()
     h.policy.start()
