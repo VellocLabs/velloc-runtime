@@ -78,16 +78,19 @@ const DEFAULT_SPEECH_LANGUAGE: Record<Locale, string> = {
 const SCRIPT_REGION: Record<string, string> = { 'zh-hant': 'TW', 'zh-hans': 'CN' }
 
 // A browser's language tag as a recognition language: the language and, where
-// the tag has one, the region (`zh-Hant-TW` is `zh-TW`, `zh-Hant` too). Only
-// the subtag after the language, or after the script, is a region: what
-// follows (variants, `-u-` and `-x-` extensions) is not read. Null for what
-// is not a tag.
+// the tag has one, the region (`zh-Hant-TW` is `zh-TW`, `zh-Hant` too, and
+// `zh-yue-HK` is `zh-HK`). Only the subtag after the language, its
+// three-letter extensions and the script is a region: what follows
+// (variants, `-u-` and `-x-` extensions) is not read. Null for what is not
+// a tag.
 function recognitionTag(tag: string | undefined): string | null {
   const parts = (tag ?? '').trim().split('-')
   const language = (parts[0] ?? '').toLowerCase()
   if (!/^[a-z]{2,3}$/.test(language)) return null
-  const script = /^[a-z]{4}$/i.test(parts[1] ?? '') ? parts[1]!.toLowerCase() : null
-  const next = parts[script ? 2 : 1] ?? ''
+  let at = 1
+  while (at <= 3 && /^[a-z]{3}$/i.test(parts[at] ?? '')) at += 1
+  const script = /^[a-z]{4}$/i.test(parts[at] ?? '') ? parts[at]!.toLowerCase() : null
+  const next = parts[script ? at + 1 : at] ?? ''
   const region = /^([a-z]{2}|[0-9]{3})$/i.test(next)
     ? next.toUpperCase()
     : script

@@ -562,6 +562,10 @@ describe('the language the person chooses', () => {
     expect(dictationLanguage('zh', ['zh-Hant', 'zh-CN'])).toBe('zh-TW')
     expect(dictationLanguage('zh', ['zh-Hans'])).toBe('zh-CN')
     expect(dictationLanguage('zh', ['zh-Hant-HK'])).toBe('zh-HK')
+    // A three-letter extension of the language stands before the script and the region.
+    expect(dictationLanguage('zh', ['zh-cmn-Hans-CN'])).toBe('zh-CN')
+    expect(dictationLanguage('zh', ['zh-yue-HK'])).toBe('zh-HK')
+    expect(dictationLanguage('zh', ['zh-cmn-Hant'])).toBe('zh-TW')
     // The keys of an extension and private-use subtags are not countries.
     expect(dictationLanguage('ja', ['ja-u-ca-japanese'])).toBe('ja-JP')
     expect(dictationLanguage('en', ['en-u-hc-h23'])).toBe('en-US')

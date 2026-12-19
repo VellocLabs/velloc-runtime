@@ -220,6 +220,10 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
     if (disabled) dictation.dispose();
     else if (carryOn) dictation.start();
   }, [disabled, dictation]);
+  // A pick is carried on by the render it causes and by no later one.
+  useEffect(() => {
+    resume.current = false;
+  });
   // A box emptied while listening was sent or cleared: the dictation ends with
   // it, so nothing said afterwards lands in the next message unasked. A box
   // dictation emptied itself (a phrase the recognizer took back) is not that.
