@@ -31,6 +31,7 @@ import { continueReasonMessageKey, resolveComposerActionDisabled, resolveCompose
 import { useComposerSend } from './use-composer-send';
 import { ComposerModePicker } from './composer-mode-picker';
 import { ComposerDictationButton } from './composer-dictation';
+import { ComposerVoiceCallButton } from './composer-voice-call';
 import { useRuntimeReady } from "@/browser/webview/RuntimeConnectionBanner";
 
 // The Send button's tooltip: one row per send mode, label on the left and its
@@ -288,6 +289,7 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
       </div>
       {!awaitingAnswer && <ComposerInputHintLine enterSends={enterSends} />}
       <div className="ml-auto flex min-w-0 items-center gap-1">
+        <ComposerVoiceCallButton disabled={dictationDisabled} />
         <ComposerDictationButton disabled={dictationDisabled} />
         {showContinue && (
           <TooltipIconButton
