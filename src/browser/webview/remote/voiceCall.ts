@@ -230,7 +230,6 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     next.onaudiostart = () => {
       if (recognizer !== next) return
       opened = true
-      silentRestarts = 0
       show('listening')
     }
     next.onresult = event => {
