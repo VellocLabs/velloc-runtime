@@ -1,6 +1,7 @@
 import {
   buildSessionListView,
   orderSessions,
+  rowActivityTime,
   type ListableSession,
   type SessionGroup,
   type SessionListView,
@@ -27,6 +28,39 @@ export function pinnedFirst<T extends { pinned?: boolean }>(
 }
 
 /**
+ * `tree` with each top-level row carrying `familyActivityAt`, the newest
+ * activity of the rows nested under it at any depth, when that is newer than
+ * its own; such a row is a copy, the rest are the input rows. With `view`, the
+ * roots are also re-ordered by it, so a parent whose child is in use today sorts
+ * as today. Children and their order are untouched. (F-36)
+ */
+export function withFamilyActivity<T extends ListableSession & TreeableSession>(
+  tree: SessionTree<T>,
+  view?: Pick<SessionListView, 'field' | 'direction'>,
+): SessionTree<T> {
+  const newestBelow = (sessionId: string, seen: Set<string>): number => {
+    let newest = Number.NEGATIVE_INFINITY
+    for (const child of tree.childrenOf.get(sessionId) ?? []) {
+      if (seen.has(child.sessionId)) continue
+      seen.add(child.sessionId)
+      newest = Math.max(newest, rowActivityTime(child), newestBelow(child.sessionId, seen))
+    }
+    return newest
+  }
+  let byId: Map<string, T> | undefined
+  let roots = tree.roots.map(root => {
+    const below = newestBelow(root.sessionId, new Set([root.sessionId]))
+    if (!(below > rowActivityTime(root))) return root
+    const lifted: T = { ...root, familyActivityAt: below }
+    byId ??= new Map(tree.byId)
+    byId.set(root.sessionId, lifted)
+    return lifted
+  })
+  if (view) roots = orderSessions(roots, view.field, view.direction)
+  return { ...tree, roots, byId: byId ?? tree.byId }
+}
+
+/**
  * The tree the docked list nests its rows by: the live sessions in the view's
  * order, a child of an archived parent drawn top-level. The archived rows
  * themselves are not in it (the Archived section lists them flat). (F-36)
@@ -36,7 +70,10 @@ export function sidebarSessionTree<T extends ListableSession & TreeableSession>(
   view: SessionListView,
 ): SessionTree<T> {
   const { live, archivedIds } = partitionArchived(sessions)
-  return nestSessions(orderSessions(live, view.field, view.direction), archivedIds)
+  return withFamilyActivity(
+    nestSessions(orderSessions(live, view.field, view.direction), archivedIds),
+    view,
+  )
 }
 
 /**
@@ -54,7 +91,7 @@ export function projectSessionTree<T extends ListableSession & TreeableSession &
   const inFolder = live.filter(
     session => !!session.projectRoot && normalizeProjectPath(session.projectRoot) === projectPath,
   )
-  return nestSessions(orderSessions(inFolder, view.field, view.direction))
+  return withFamilyActivity(nestSessions(orderSessions(inFolder, view.field, view.direction)), view)
 }
 
 /**

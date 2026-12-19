@@ -34,8 +34,21 @@ export type ListableSession = {
   updatedAt: number
   lastComposerEditAt?: number
   createdAt?: number
+  /**
+   * Newest activity among the rows nested under this one, when newer than its
+   * own: a top-level row is ordered and grouped by its whole family. (F-36)
+   */
+  familyActivityAt?: number
   running?: boolean
   needsAnswer?: boolean
+}
+
+/** The activity time a row is ordered and grouped by: its own, or its family's when newer. */
+export function rowActivityTime(session: ListableSession): number {
+  const own = sessionActivityTime(session.updatedAt, session.lastComposerEditAt)
+  return session.familyActivityAt !== undefined && session.familyActivityAt > own
+    ? session.familyActivityAt
+    : own
 }
 
 /** A group header: a catalog entry, or a calendar day (local midnight) the renderer formats. */
@@ -58,7 +71,7 @@ export function sessionOrderTime(
 ): number | undefined {
   return field === 'created'
     ? session.createdAt
-    : sessionActivityTime(session.updatedAt, session.lastComposerEditAt)
+    : rowActivityTime(session)
 }
 
 function compareNumbers(left: number, right: number): number {
@@ -76,8 +89,7 @@ export function orderSessions<T extends ListableSession>(
   direction: SessionSortDirection,
 ): T[] {
   const sign = direction === 'asc' ? 1 : -1
-  const activity = (session: T) =>
-    sessionActivityTime(session.updatedAt, session.lastComposerEditAt)
+  const activity = rowActivityTime
   return [...sessions].sort((left, right) => {
     if (field === 'created') {
       const byCreated = compareNumbers(

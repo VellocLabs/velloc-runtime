@@ -45,7 +45,7 @@ import {
   type SessionListView,
   type SidebarSection,
 } from './sessionListView'
-import { buildPinnedFirstView, sidebarRowOrder } from './sessionPinning'
+import { buildPinnedFirstView, sidebarRowOrder, withFamilyActivity } from './sessionPinning'
 import { AppUpdateBar } from './AppUpdateBar'
 import type { RuntimeConnection } from '../runtimeClient/RuntimeConnection'
 import { SESSION_PAGE_SIZE } from './sessionListPaging'
@@ -305,12 +305,12 @@ export function SessionListBody({
     }
   }, [sessions, view.field, view.direction])
   // Child sessions nest under their parent's row; the sections, groups and
-  // paging below see only the top-level rows, so a child's activity never
-  // moves its parent and a pinned child stays under its (unpinned) parent.
-  // Siblings keep the view's order.
+  // paging below see only the top-level rows, each ordered and grouped by the
+  // newest activity in its family, and a pinned child stays under its
+  // (unpinned) parent. Siblings keep the view's order.
   const tree = useMemo(
-    () => nestSessions(orderedSessions, archivedIds),
-    [orderedSessions, archivedIds],
+    () => withFamilyActivity(nestSessions(orderedSessions, archivedIds), view),
+    [orderedSessions, archivedIds, view],
   )
   useEffect(() => {
     reportSessionTreeFallbacks(tree.fallbackIds, tree.byId)
@@ -404,6 +404,7 @@ export function SessionListBody({
             installedClis={installedClis}
             sessions={orderedSessions}
             activeSessionId={resolvedActiveSessionId}
+            view={view}
             addedProjectPaths={addedProjectPaths ?? []}
             addedProjectOrder={addedProjectOrder ?? new Map()}
             onAddProject={onAddProject}
