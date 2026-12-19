@@ -1,24 +1,8 @@
 /**
- * The composer's microphone button on a remote client page (F-24): dictation
- * through the browser's own speech recognition. Rendered only where the page
- * is a remote client opened on the desktop itself and the browser has the
- * API; the desktop panel never shows it. A press starts listening, a second
- * press stops; what is said is written into the box after its text and sent
- * only by the person. Sending or clearing the box, a disabled composer, a
- * session that is no longer the one on screen and leaving the view end the
- * listening.
- * While it listens the button is a filled red disc: dim with a pulsing
- * microphone until the microphone opens and again while it closes, in between
- * with a ring leaving it and four bars that move while a phrase is being
- * recognised. A short line beside it says the same in words, and says for a
- * moment why a dictation failed; the struck-through microphone and its
- * tooltip stay until the next press.
- * A small button left of it names the language being recognised and opens
- * the list to choose from: automatic (the interface language, or the
- * browser's own where the interface does not come in it) or one of the
- * offered languages. The choice is the page's, the same in every composer,
- * and kept in the page's storage; changed while listening, the dictation
- * carries on in the new language.
+ * The remote client page's composer dictation controls (F-24): the microphone
+ * button, its status and failure line, and the dictation language button with
+ * its list. Rendered only on a remote client page in a browser with speech
+ * recognition; the behaviour is in the remote-access feature doc.
  */
 import { useComposerRuntime } from "@assistant-ui/react";
 import { CheckIcon, MicIcon, MicOffIcon } from "lucide-react";

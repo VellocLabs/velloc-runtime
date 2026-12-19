@@ -118,7 +118,8 @@ export type DictationLanguage = { tag: string; name: string }
 /**
  * The languages the person can set dictation to. A fixed list: the browser
  * has no way to say which languages its speech service takes. The names are
- * each language's own, the same whatever the interface language.
+ * each language's own endonym, the same whatever the interface language, and
+ * deliberately not catalog entries.
  */
 export const DICTATION_LANGUAGES: readonly DictationLanguage[] = [
   { tag: 'zh-CN', name: '中文（普通话，简体）' },
