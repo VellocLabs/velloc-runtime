@@ -136,8 +136,8 @@ export type DictationStatus = 'idle' | 'listening'
  * while it is open and no words are arriving, `speech` while a phrase is
  * being recognised, `closing` once the microphone is closed or was asked to
  * close and only the results still owed can arrive.
- * `speech` is read from the results alone, an interim result being a phrase
- * in progress: a recognizer's sound and speech events fire for any noise and,
+ * `speech` is read from the results alone, an interim result with words in
+ * it being a phrase in progress: a recognizer's sound and speech events fire for any noise and,
  * in a continuous recognition, do not end until the microphone closes.
  */
 export type DictationActivity = 'opening' | 'ready' | 'speech' | 'closing'
@@ -250,10 +250,13 @@ export function createDictation(options: DictationOptions): Dictation {
         written = text
         shown = event.results.length
         if (text !== current) options.writeText(text)
-        // A phrase still being revised is speech in progress; a result
-        // also shows the microphone open where no audio event said so.
+        // A phrase still being revised is speech in progress, unless the
+        // recognizer took it back to nothing; a result also shows the
+        // microphone open where no audio event said so.
         const last = event.results[event.results.length - 1]
-        if (activity !== 'closing') show(last && last.isFinal !== true ? 'speech' : 'ready')
+        const inProgress =
+          last !== undefined && last.isFinal !== true && (last[0]?.transcript ?? '').trim() !== ''
+        if (activity !== 'closing') show(inProgress ? 'speech' : 'ready')
       }
       next.onaudiostart = () => {
         if (recognizer === next && activity === 'opening') show('ready')

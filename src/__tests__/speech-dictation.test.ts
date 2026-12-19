@@ -372,6 +372,18 @@ describe('what a listening dictation is doing', () => {
     expect(activities[activities.length - 1]).toBe('speech')
   })
 
+  it('does not call a phrase the recognizer took back speech', () => {
+    const { dictation, recognizers, activities, text } = rig()
+    dictation.start()
+    recognizers[0]!.onaudiostart?.()
+    recognizers[0]!.say(0, ['hm', false])
+    recognizers[0]!.say(0, ['', false])
+    expect(text()).toBe('')
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'ready'])
+    recognizers[0]!.say(0, ['  ', false])
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'ready'])
+  })
+
   it('takes a result as the microphone being open where no audio event said so', () => {
     const { dictation, recognizers, activities } = rig()
     dictation.start()

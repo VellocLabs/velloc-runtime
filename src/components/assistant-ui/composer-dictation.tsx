@@ -96,15 +96,15 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
     });
   }, [status, composer, dictation]);
 
-  // Each failure is said for its own full time, a repeated one included.
-  useEffect(() => {
-    if (failures === 0) return;
-    const timer = setTimeout(() => setSaidFailures(failures), FAILURE_SAID_MS);
-    return () => clearTimeout(timer);
-  }, [failures]);
-
   const listening = status === "listening";
   const failed = !listening && failure !== null;
+  // Each failure is said for its own full time, counted from when its line
+  // shows (the recognition has ended), a repeated one included.
+  useEffect(() => {
+    if (!failed) return;
+    const timer = setTimeout(() => setSaidFailures(failures), FAILURE_SAID_MS);
+    return () => clearTimeout(timer);
+  }, [failed, failures]);
   // The microphone is open: sound reaches the recognizer.
   const live = listening && (activity === "ready" || activity === "speech");
   const said = failed
@@ -174,7 +174,8 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
           <MicIcon
             className={cn(
               "aui-composer-dictation-icon size-4",
-              listening && "animate-pulse motion-reduce:animate-none",
+              // A status indicator: it pulses under reduced motion too.
+              listening && "animate-pulse",
             )}
           />
         )}

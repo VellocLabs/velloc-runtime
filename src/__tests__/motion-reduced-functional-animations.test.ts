@@ -87,6 +87,34 @@ describe('reduced-motion functional-animation exemption (globals.css)', () => {
     ).toBe(true)
   })
 
+  // Dictation's ring and bars (F-24) are the sign that the microphone is open
+  // and that words are arriving; a browser on a desktop with animation effects
+  // off reports `reduce`, and a frozen button reads as not listening.
+  const DICTATION_LAYERS = [
+    { cls: '.nexus-dictation-ring {', anim: 'nexus-dictation-ring' },
+    { cls: '.nexus-dictation-bars[data-speech="true"] .nexus-dictation-bar:nth-child(1)', anim: 'nexus-dictation-bar' },
+    { cls: '.nexus-dictation-bars[data-speech="true"] .nexus-dictation-bar:nth-child(4)', anim: 'nexus-dictation-bar' },
+  ] as const
+
+  for (const { cls, anim } of DICTATION_LAYERS) {
+    it(`re-enables ${anim} for ${cls} (dictation) under reduced-motion`, () => {
+      const reenabled = reducedMotionBlocks(GLOBALS_CSS).some(
+        body =>
+          body.includes(cls) &&
+          new RegExp(`animation:\\s*${anim}\\b`).test(body) &&
+          body.includes('!important'),
+      )
+      expect(reenabled).toBe(true)
+    })
+  }
+
+  it('gates no dictation animation on reduced motion', () => {
+    const gated = reducedMotionBlocks(GLOBALS_CSS).some(
+      body => /\.nexus-dictation-[a-z]+[^{]*\{[^}]*animation:\s*none/.test(body),
+    )
+    expect(gated).toBe(false)
+  })
+
   // The session status icon (F-17) is a functional "agent is working"
   // indicator, exactly like .qs-runner / .animate-spin. Each animated state
   // must be re-asserted with !important under reduced-motion so the release
