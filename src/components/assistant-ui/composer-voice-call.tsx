@@ -1,0 +1,200 @@
+/**
+ * The remote client page's voice conversation button and panel (F-24): one
+ * press starts a hands-free call — speech is sent after a pause and the reply
+ * is read aloud — and the panel above the composer shows and ends it. Offered
+ * where dictation is, in a browser that can also speak.
+ */
+import { useComposerRuntime, useThreadRuntime } from "@assistant-ui/react";
+import { AudioLinesIcon } from "lucide-react";
+import { type FC, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+
+import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
+import { useLocale, useT } from "@/browser/webview/i18n";
+import {
+  dictationChoice,
+  resolveDictationLanguage,
+  speechRecognizerCtor,
+  subscribeDictationChoice,
+  type DictationFailure,
+  type SpeechRecognizerCtor,
+} from "@/browser/webview/remote/speechDictation";
+import {
+  browserSpeechSynthesis,
+  createBrowserSpeaker,
+  createVoiceCall,
+  lastUserMessageId,
+  replyText,
+  type ReplySourceMessage,
+  type VoiceCall,
+  type VoiceCallMode,
+} from "@/browser/webview/remote/voiceCall";
+
+import { RemoteClientPageContext } from "./session-rail-context";
+import { useComposerSend } from "./use-composer-send";
+import { VoiceCallPanel } from "./voice-call-panel";
+
+// How long a failure is said beside the button.
+const FAILURE_SAID_MS = 6000;
+// The disc's level while words are heard or read; still otherwise.
+const VOICE_LEVEL = 0.45;
+
+type SpeechSynthesisPair = NonNullable<ReturnType<typeof browserSpeechSynthesis>>;
+
+function browserLanguages(): readonly string[] {
+  if (typeof navigator === "undefined") return [];
+  if (Array.isArray(navigator.languages) && navigator.languages.length > 0) return navigator.languages;
+  return navigator.language ? [navigator.language] : [];
+}
+
+const VoiceCallButton: FC<{
+  ctor: SpeechRecognizerCtor;
+  synthesis: SpeechSynthesisPair;
+  disabled: boolean;
+  onActiveChange?: (active: boolean) => void;
+}> = ({ ctor, synthesis, disabled, onActiveChange }) => {
+  const t = useT();
+  const locale = useLocale();
+  const composer = useComposerRuntime();
+  const thread = useThreadRuntime();
+  const { send } = useComposerSend();
+  const choice = useSyncExternalStore(subscribeDictationChoice, dictationChoice, () => null);
+  const language = resolveDictationLanguage(choice, locale, browserLanguages());
+
+  const [call, setCall] = useState<VoiceCall | null>(null);
+  const [mode, setMode] = useState<VoiceCallMode>("connecting");
+  const [heard, setHeard] = useState("");
+  const [speaking, setSpeaking] = useState("");
+  const [muted, setMuted] = useState(false);
+  const [failure, setFailure] = useState<DictationFailure | null>(null);
+  // The newest user message when the call last sent: the reply is what follows the next one.
+  const sentAfter = useRef<string | null>(null);
+  const sawRun = useRef(false);
+  // The send of the newest render, read when the call sends.
+  const sendRef = useRef(send);
+  sendRef.current = send;
+
+  const begin = () => {
+    setFailure(null);
+    setHeard("");
+    setSpeaking("");
+    setMuted(false);
+    setMode("connecting");
+    const next = createVoiceCall({
+      create: () => new ctor(),
+      language,
+      speaker: createBrowserSpeaker(synthesis.synth, synthesis.Utterance, language),
+      send: (text) => {
+        sentAfter.current = lastUserMessageId(thread.getState().messages as readonly ReplySourceMessage[]);
+        sawRun.current = false;
+        composer.setText(text);
+        sendRef.current();
+      },
+      onMode: setMode,
+      onHeard: setHeard,
+      onSpeaking: setSpeaking,
+      onFailure: setFailure,
+      onEnd: () => setCall((current) => (current === next ? null : current)),
+    });
+    setCall(next);
+    next.start();
+  };
+
+  // The reply follows the thread while the call waits for it.
+  useEffect(() => {
+    if (!call) return;
+    const feed = () => {
+      const state = thread.getState();
+      const text = replyText(state.messages as readonly ReplySourceMessage[], sentAfter.current);
+      if (text === null) return;
+      // Only a run seen once the sent message is in the thread is its turn:
+      // one still running from before (an interrupted reply) is not.
+      if (state.isRunning) sawRun.current = true;
+      call.reply(text, sawRun.current ? !state.isRunning : !state.isRunning && text !== "");
+    };
+    feed();
+    return thread.subscribe(feed);
+  }, [call, thread]);
+
+  // The call ends with the box (a question to answer, another session on
+  // screen, the connection away) and with the button.
+  useEffect(() => {
+    if (disabled) call?.end();
+  }, [disabled, call]);
+  useEffect(() => () => call?.end(), [call]);
+  useEffect(() => {
+    onActiveChange?.(call !== null);
+  }, [call, onActiveChange]);
+
+  useEffect(() => {
+    if (failure === null) return;
+    const timer = setTimeout(() => setFailure(null), FAILURE_SAID_MS);
+    return () => clearTimeout(timer);
+  }, [failure]);
+
+  const level = (mode === "listening" && heard) || (mode === "speaking" && speaking) ? VOICE_LEVEL : 0;
+  return (
+    <>
+      {call && (
+        <div className="absolute right-0 bottom-full z-50 mb-2">
+          <VoiceCallPanel
+            mode={mode}
+            level={level}
+            heard={heard}
+            speaking={speaking}
+            muted={muted}
+            onToggleMute={() => {
+              const next = !muted;
+              setMuted(next);
+              call.setMuted(next);
+            }}
+            onInterrupt={() => call.interrupt()}
+            onEnd={() => call.end()}
+          />
+        </div>
+      )}
+      <TooltipIconButton
+        data-testid="composer-voice-call"
+        data-active={call ? "true" : undefined}
+        data-failure={failure ?? undefined}
+        tooltip={call ? t("remote.voiceCall.end") : t("remote.voiceCall.start")}
+        reason={
+          failure
+            ? t(failure === "denied" ? "remote.voiceCall.denied" : "remote.voiceCall.failed")
+            : undefined
+        }
+        side="bottom"
+        type="button"
+        variant={call ? "destructive" : "ghost"}
+        className={failure ? "size-8 rounded-full text-destructive" : "size-8 rounded-full"}
+        aria-pressed={call !== null}
+        disabled={disabled}
+        onClick={() => {
+          if (call) call.end();
+          else begin();
+        }}
+      >
+        <AudioLinesIcon className="size-4" />
+      </TooltipIconButton>
+    </>
+  );
+};
+
+/**
+ * The voice conversation button, or nothing where it is not offered: the
+ * page must offer dictation and the browser must have speech synthesis.
+ * `disabled` is true wherever the box takes no text or its session is not the
+ * one on screen: a call in progress ends. `onActiveChange` reports a call
+ * starting and ending, so dictation can stand aside meanwhile.
+ */
+export const ComposerVoiceCallButton: FC<{
+  disabled?: boolean;
+  onActiveChange?: (active: boolean) => void;
+}> = ({ disabled = false, onActiveChange }) => {
+  const remotePage = useContext(RemoteClientPageContext);
+  const ctor = useMemo(() => (remotePage ? speechRecognizerCtor(globalThis) : null), [remotePage]);
+  const synthesis = useMemo(() => (ctor ? browserSpeechSynthesis(globalThis) : null), [ctor]);
+  if (!ctor || !synthesis) return null;
+  return (
+    <VoiceCallButton ctor={ctor} synthesis={synthesis} disabled={disabled} onActiveChange={onActiveChange} />
+  );
+};

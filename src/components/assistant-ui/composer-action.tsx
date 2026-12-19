@@ -31,6 +31,7 @@ import { continueReasonMessageKey, resolveComposerActionDisabled, resolveCompose
 import { useComposerSend } from './use-composer-send';
 import { ComposerModePicker } from './composer-mode-picker';
 import { ComposerDictationButton } from './composer-dictation';
+import { ComposerVoiceCallButton } from './composer-voice-call';
 import { useRuntimeReady } from "@/browser/webview/RuntimeConnectionBanner";
 
 // The Send button's tooltip: one row per send mode, label on the left and its
@@ -233,8 +234,11 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
   // while a question waits for its answer or the connection is away, and a
   // session that is not the one on screen has no box to speak into. A kept
   // send is dropped by any change to its text, so nothing is dictated into it.
-  const dictationDisabled =
-    questionPending || snapshotBlocksInput || !runtimeReady || !isForeground || sendWaiting;
+  const boxClosed = questionPending || snapshotBlocksInput || !runtimeReady || !isForeground;
+  // A voice call sends through the send hold itself, so a kept send does not
+  // end it; dictation stands aside while a call holds the microphone.
+  const [voiceCallActive, setVoiceCallActive] = useState(false);
+  const dictationDisabled = boxClosed || sendWaiting || voiceCallActive;
   const handleSend = () => {
     const draft = composer.getState();
     const press = resolveSendPress({
@@ -288,6 +292,7 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
       </div>
       {!awaitingAnswer && <ComposerInputHintLine enterSends={enterSends} />}
       <div className="ml-auto flex min-w-0 items-center gap-1">
+        <ComposerVoiceCallButton disabled={boxClosed} onActiveChange={setVoiceCallActive} />
         <ComposerDictationButton disabled={dictationDisabled} />
         {showContinue && (
           <TooltipIconButton
