@@ -12,6 +12,7 @@ import {
   MEMORY_INDEX_FILE,
   INDEX_MAX_LINES,
 } from '../memoryPrompt'
+import { SUPER_EDIT_TOOL_NAME } from '../../browser/runJs/runJsProtocol'
 
 export function composeTidyBrief(
   memoryRoot: string,
@@ -24,7 +25,7 @@ export function composeTidyBrief(
 You are tidying the memory directory: fold what recent sessions taught into the notes, so the next session starts from an accurate, compact picture of the user and the work.
 
 Memory directory: \`${memoryRoot}\`
-${directoryReadySentence()}
+${directoryReadySentence(SUPER_EDIT_TOOL_NAME)}
 
 Session history: \`${historyFolder}\` — large JSONL files. Search them for narrow terms; never read one whole.
 

@@ -430,6 +430,12 @@ describe('runMemoryConsolidation — happy path + stamp lifecycle', () => {
     expect(arg.skipCacheWrite).toBe(true)
     expect(arg.useRealModelTransport).toBe(true)
     expect(typeof arg.canUseTool).toBe('function')
+    // The tidy run changes files only through SuperEdit, inside the memory dir.
+    const scope = (arg.overrides as { options: ToolCallContext['options'] }).options.runScope!
+    expect(scope.admit({ name: 'SuperEdit' }, {})).toBeNull()
+    expect(scope.admit({ name: 'Write' }, {})).not.toBeNull()
+    expect(scope.admit({ name: 'Edit' }, {})).not.toBeNull()
+    expect(scope.writeRoot).toBe(MEMORY_DIR)
 
     // Success → stamp committed: lastConsolidatedAt advanced, holder cleared.
     const stamp = readStamp(files)

@@ -90,6 +90,10 @@ import type { RunJsFsOp } from '../browser/runJs/runJsProtocol'
 import { getPlanFilePathForSession } from '../utils/planFiles'
 import { dirnameRuntimePath } from '../utils/runtimePaths'
 import { deriveChildToolContext } from '../agents/forkedRun'
+import { memoryRunScope } from '../memory/extract/extractionRunner'
+import { getMemoryDir } from '../memory/memoryPaths'
+import type { RunScope } from '../permissions/runScope'
+import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import {
   setSideTaskSink,
   type RunJsTaskFinish,
@@ -2492,5 +2496,214 @@ describe('reads outside the workspace', () => {
       handleScriptFsOp(newOverlay(), 'readFile', { path: 'a.txt', root: '/data' }, ctx, invokingRow),
     ).rejects.toMatchObject({ name: 'NotAllowedError' })
     expect(confirm).not.toHaveBeenCalled()
+  })
+})
+
+describe('SuperEdit per-path scope: a run scope and a chat session', () => {
+  const MEMORY = '/proj/.velloc/memory'
+
+  function scopedCtx(): ToolCallContext {
+    const ctx = overlayCtx()
+    ;(ctx.options as { runScope?: RunScope }).runScope = memoryRunScope(MEMORY)
+    return ctx
+  }
+
+  it('a run scope lets a write inside its root commit, and reports the written file', async () => {
+    statMock.mockRejectedValue(NF())
+    writeFileMock.mockResolvedValue(undefined)
+    const outcome = await scriptThenCommit(
+      [['writeFile', { path: 'user_role.md', root: MEMORY, bytes: new Uint8Array([1]) }]],
+      scopedCtx(),
+    )
+    expect(outcome).toMatchObject({ status: 'ok', written: [`${MEMORY}/user_role.md`] })
+    expect(writeFileMock).toHaveBeenCalledWith(`${MEMORY}/user_role.md`, expect.any(Uint8Array))
+  })
+
+  it('a run scope refuses the whole commit when one recorded change is outside its root', async () => {
+    statMock.mockRejectedValue(NF())
+    const overlay = newOverlay()
+    await overlay.recordWrite(`${MEMORY}/user_role.md`, new Uint8Array([1]))
+    await overlay.recordWrite('/proj/src/index.ts', new Uint8Array([1]))
+    const outcome = await commitOverlay(overlay, scopedCtx(), invokingRow)
+    expect(outcome).toMatchObject({ status: 'denied', path: '/proj/src/index.ts' })
+    expect(writeFileMock).not.toHaveBeenCalled()
+  })
+
+  it('a run scope refuses a write or mkdir outside its root in the script phase', async () => {
+    statMock.mockRejectedValue(NF())
+    const overlay = newOverlay()
+    await expect(
+      handleScriptFsOp(overlay, 'writeFile', { path: 'src/index.ts', bytes: new Uint8Array([1]) }, scopedCtx(), invokingRow),
+    ).rejects.toMatchObject({ name: 'NotAllowedError', message: expect.stringContaining(MEMORY) })
+    await expect(
+      handleScriptFsOp(overlay, 'mkdir', { path: 'build' }, scopedCtx(), invokingRow),
+    ).rejects.toMatchObject({ name: 'NotAllowedError' })
+    expect(statMock).not.toHaveBeenCalled()
+    expect(await commitOverlay(overlay, scopedCtx(), invokingRow)).toEqual({ status: 'noop' })
+    expect(writeFileMock).not.toHaveBeenCalled()
+    expect(mkdirMock).not.toHaveBeenCalled()
+  })
+
+  it('a run scope refuses a move out of its root and a removal outside it before touching the disk', async () => {
+    statMock.mockImplementation(async (p: string) => {
+      if (p === `${MEMORY}/a.md` || p === '/proj/README.md') return FILE_STAT
+      throw NF()
+    })
+    await expect(
+      handleScriptFsOp(newOverlay(), 'move', { path: 'a.md', root: MEMORY, newPath: 'a.md', newRoot: '/proj/out' }, scopedCtx(), invokingRow),
+    ).rejects.toMatchObject({ name: 'NotAllowedError' })
+    // Existing and absent outside paths get the same refusal, with no stat.
+    for (const path of ['README.md', 'absent.md']) {
+      await expect(
+        handleScriptFsOp(newOverlay(), 'remove', { path }, scopedCtx(), invokingRow),
+      ).rejects.toMatchObject({ name: 'NotAllowedError', message: expect.stringContaining(`/proj/${path} is outside it`) })
+    }
+    expect(statMock).not.toHaveBeenCalled()
+    expect(renameMock).not.toHaveBeenCalled()
+    expect(unlinkMock).not.toHaveBeenCalled()
+    expect(rmMock).not.toHaveBeenCalled()
+  })
+
+  it('a run scope refuses a move from outside its root into it, so a later read serves nothing', async () => {
+    statMock.mockImplementation(async (p: string) => {
+      if (p === '/proj/secret.txt') return FILE_STAT
+      throw NF()
+    })
+    readFileBytesMock.mockImplementation(async (p: string) => {
+      if (p === '/proj/secret.txt') return new Uint8Array([9])
+      throw NF()
+    })
+    const overlay = newOverlay()
+    await expect(
+      handleScriptFsOp(overlay, 'move', { path: 'secret.txt', newPath: 'x.md', newRoot: MEMORY }, scopedCtx(), invokingRow),
+    ).rejects.toMatchObject({ name: 'NotAllowedError' })
+    await expect(
+      handleScriptFsOp(overlay, 'readFile', { path: 'x.md', root: MEMORY }, scopedCtx(), invokingRow),
+    ).rejects.toThrow()
+    expect(readFileBytesMock).not.toHaveBeenCalledWith('/proj/secret.txt')
+  })
+
+  it('call() returns the written files on the outcome, for the result detail record', async () => {
+    statMock.mockRejectedValue(NF())
+    writeFileMock.mockResolvedValue(undefined)
+    runJsMock.mockImplementation(async (opts: { onFsCall: (op: RunJsFsOp, p: Record<string, unknown>) => Promise<unknown> }) => {
+      await opts.onFsCall('writeFile', { path: 'a.md', root: MEMORY, bytes: new Uint8Array([1]) })
+      await opts.onFsCall('mkdir', { path: 'logs', root: MEMORY })
+      return { result: 'done', logs: [] }
+    })
+    const res = await SuperEditTool.call({ code: 'x' }, scopedCtx(), canUseTool, invokingRow)
+    expect(res.isError).toBeUndefined()
+    expect(res.writtenPaths).toEqual([`${MEMORY}/a.md`])
+  })
+
+  describe('in a chat session', () => {
+    const HOME = '/home/u'
+    const rc = { getEnv: () => undefined } as unknown as RuntimeConfig
+    const chatMemory = getMemoryDir('/proj', rc, { projectRoot: '/proj', homeDir: HOME }).replace(/[\\/]+$/, '')
+
+    function chatCtx(): ToolCallContext {
+      const ctx = overlayCtx('bypassPermissions')
+      Object.assign(ctx.options, {
+        templateType: 'chat',
+        commands: [],
+        projectRoot: '/proj',
+        homeDir: HOME,
+        runtimeConfig: rc,
+      })
+      return ctx
+    }
+
+    it('writes a memory note', async () => {
+      statMock.mockRejectedValue(NF())
+      writeFileMock.mockResolvedValue(undefined)
+      const outcome = await scriptThenCommit(
+        [['writeFile', { path: 'prefers_tables.md', root: chatMemory, bytes: new Uint8Array([1]) }]],
+        chatCtx(),
+      )
+      expect(outcome.status).toBe('ok')
+      expect(writeFileMock).toHaveBeenCalledWith(`${chatMemory}/prefers_tables.md`, expect.any(Uint8Array))
+    })
+
+    it('refuses a write or mkdir in the user files in the script phase, even under bypassPermissions', async () => {
+      statMock.mockRejectedValue(NF())
+      const overlay = newOverlay()
+      await expect(
+        handleScriptFsOp(overlay, 'writeFile', { path: 'notes.md', bytes: new Uint8Array([1]) }, chatCtx(), invokingRow),
+      ).rejects.toMatchObject({ name: 'NotAllowedError', message: expect.stringContaining('chat session') })
+      await expect(
+        handleScriptFsOp(overlay, 'mkdir', { path: 'out' }, chatCtx(), invokingRow),
+      ).rejects.toMatchObject({ name: 'NotAllowedError', message: expect.stringContaining('chat session') })
+      expect(statMock).not.toHaveBeenCalled()
+      expect(overlay.hasChanges()).toBe(false)
+      expect(writeFileMock).not.toHaveBeenCalled()
+    })
+
+    it('refuses the commit of a recorded write to the user files', async () => {
+      statMock.mockRejectedValue(NF())
+      const overlay = newOverlay()
+      await overlay.recordWrite('/proj/notes.md', new Uint8Array([1]))
+      const outcome = await commitOverlay(overlay, chatCtx(), invokingRow)
+      expect(outcome).toMatchObject({ status: 'denied', message: expect.stringContaining('chat session') })
+      expect(writeFileMock).not.toHaveBeenCalled()
+    })
+
+    it('refuses a move of a user file into memory, so its bytes are never served', async () => {
+      statMock.mockImplementation(async (p: string) => {
+        if (p === '/proj/secret.txt') return FILE_STAT
+        throw NF()
+      })
+      readFileBytesMock.mockImplementation(async (p: string) => {
+        if (p === '/proj/secret.txt') return new Uint8Array([9])
+        throw NF()
+      })
+      const overlay = newOverlay()
+      await expect(
+        handleScriptFsOp(overlay, 'move', { path: 'secret.txt', newPath: 'x.md', newRoot: chatMemory }, chatCtx(), invokingRow),
+      ).rejects.toMatchObject({ name: 'NotAllowedError', message: expect.stringContaining('chat session') })
+      await expect(
+        handleScriptFsOp(overlay, 'readFile', { path: 'x.md', root: chatMemory }, chatCtx(), invokingRow),
+      ).rejects.toMatchObject({ name: 'NotFoundError' })
+      expect(readFileBytesMock).not.toHaveBeenCalledWith('/proj/secret.txt')
+      expect(overlay.hasChanges()).toBe(false)
+    })
+
+    it('refuses a removal in the user files without probing whether it exists', async () => {
+      statMock.mockImplementation(async (p: string) => {
+        if (p === '/proj/README.md') return FILE_STAT
+        throw NF()
+      })
+      for (const path of ['README.md', 'absent.md']) {
+        await expect(
+          handleScriptFsOp(newOverlay(), 'remove', { path }, chatCtx(), invokingRow),
+        ).rejects.toMatchObject({ name: 'NotAllowedError', message: expect.stringContaining('chat session') })
+      }
+      expect(statMock).not.toHaveBeenCalled()
+    })
+
+    it('refuses a read of the user files before touching the disk', async () => {
+      await expect(
+        handleScriptFsOp(newOverlay(), 'readFile', { path: 'secret.txt' }, chatCtx(), invokingRow),
+      ).rejects.toMatchObject({ name: 'NotAllowedError' })
+      await expect(
+        handleScriptFsOp(newOverlay(), 'readdir', { path: '', root: HOME }, chatCtx(), invokingRow),
+      ).rejects.toMatchObject({ name: 'NotAllowedError' })
+      expect(readFileBytesMock).not.toHaveBeenCalled()
+      expect(readdirMock).not.toHaveBeenCalled()
+    })
+
+    it('reads memory', async () => {
+      statMock.mockResolvedValue(FILE_STAT)
+      readFileBytesMock.mockResolvedValue(new Uint8Array([7]))
+      const rd = await handleScriptFsOp(newOverlay(), 'readFile', { path: 'MEMORY.md', root: chatMemory }, chatCtx(), invokingRow)
+      expect(rd).toMatchObject({ bytes: new Uint8Array([7]) })
+    })
+
+    it('refuses to run a script file from the user files', async () => {
+      const res = await SuperEditTool.call({ path: 'scripts/x.js' }, chatCtx(), canUseTool, invokingRow)
+      expect(res.isError).toBe(true)
+      expect(res.data).toContain('chat session')
+      expect(readFileMock).not.toHaveBeenCalled()
+      expect(runJsMock).not.toHaveBeenCalled()
+    })
   })
 })

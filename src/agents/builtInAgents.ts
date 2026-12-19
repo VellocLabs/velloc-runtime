@@ -19,6 +19,7 @@ import { SPAWN_TOOL_ID } from '../toolkit/builtin/subagentLaunch'
 import { FORK_NESTED_ERROR, FORK_ROUTE_KIND } from '../toolkit/builtin/subagentFork'
 import { PLAN_OFF_TOOL_ID } from '../toolkit/builtin/planExit'
 import { NOTEBOOK_TOOL_ID } from '../toolkit/builtin/notebookEdit'
+import { SUPER_EDIT_TOOL_NAME } from '../browser/runJs/runJsProtocol'
 import { findAgentDefinition, type AgentDefinitionFull } from './agentRegistry'
 
 /**
@@ -32,6 +33,7 @@ const READ_ONLY_DENYLIST = [
   EDIT_TOOL_ID,
   WRITE_TOOL_ID,
   NOTEBOOK_TOOL_ID,
+  SUPER_EDIT_TOOL_NAME,
 ]
 
 const EXPLORE_SYSTEM_PROMPT = `You are a file search specialist. You excel at thoroughly navigating and exploring codebases.

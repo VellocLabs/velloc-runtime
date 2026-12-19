@@ -49,7 +49,14 @@ import {
 } from '../../lifecycleHooks/permissionRequestHooks'
 import { applyRuleEdits } from '../../permissions/ruleUpdates'
 import { isToolAllowedInPlanMode, planModeRejectMessage } from '../../permissions/planMode'
-import { confinedFileAccessDenial, fileToolTarget, isLocalAccessConfined } from '../../permissions/chatLocalAccess'
+import {
+  confinedFileAccessDenial,
+  fileToolTarget,
+  isLocalAccessConfined,
+  type ConfinedRoots,
+} from '../../permissions/chatLocalAccess'
+import { runScopeWriteDenial } from '../../permissions/runScope'
+import { READ_TOOL_ID, WRITE_TOOL_ID } from '../../prompting/fileToolNames'
 import { nestedTurnBoardDenial } from '../../permissions/turnBoardCallers'
 import { planDocPath } from '../../utils/planFiles'
 import {
@@ -347,19 +354,47 @@ function nestedTurnBoardGate({ tool, callContext }: GateInputs): ToolPermissionV
   }
 }
 
-/** A chat session's file tools stay inside its memory, skill and upload roots, in every mode. */
-async function confinedSessionGate({ tool, rawInput, callContext }: GateInputs): Promise<ToolPermissionVerdict | null> {
-  if (!isLocalAccessConfined(callContext.options.templateType)) return null
+/** The roots a confined (chat) session's file access stays inside. */
+function confinedRootsOf(callContext: ToolCallContext): ConfinedRoots {
   const skillRoots = callContext.options.commands
     .filter(command => !command.fromCommandFolder)
     .map(command => command.baseDir)
     .filter((dir): dir is string => typeof dir === 'string' && dir.length > 0)
-  const message = await confinedFileAccessDenial(tool.name, rawInput, {
+  return {
     cwd: callContext.options.cwd,
     memoryDir: memoryDirOf(callContext),
     skillRoots,
     fs: fsForContext(callContext),
-  })
+  }
+}
+
+/**
+ * Contract: why one path a tool reaches on its own (SuperEdit's per-path
+ * access) is refused before the session's file rules, or null. Security: a
+ * chat session's paths stay inside its confined roots (F-13); a run scope's
+ * writes stay under its write root (F-11).
+ */
+export async function pathScopeDenial(
+  path: string,
+  access: 'read' | 'write',
+  callContext: ToolCallContext,
+): Promise<string | null> {
+  if (access === 'write') {
+    const outside = runScopeWriteDenial(callContext.options.runScope, path, callContext.options.cwd)
+    if (outside !== null) return outside
+  }
+  if (!isLocalAccessConfined(callContext.options.templateType)) return null
+  return confinedFileAccessDenial(
+    access === 'read' ? READ_TOOL_ID : WRITE_TOOL_ID,
+    { file_path: path },
+    confinedRootsOf(callContext),
+  )
+}
+
+/** A chat session's file tools stay inside its memory, skill and upload roots, in every mode. */
+async function confinedSessionGate({ tool, rawInput, callContext }: GateInputs): Promise<ToolPermissionVerdict | null> {
+  if (!isLocalAccessConfined(callContext.options.templateType)) return null
+  const message = await confinedFileAccessDenial(tool.name, rawInput, confinedRootsOf(callContext))
   if (!message) return null
   return {
     decision: 'deny',
@@ -580,6 +615,11 @@ export async function decideToolPermission(
   callContext: ToolCallContext,
   after?: PermissionAskResume,
 ): Promise<ToolPermissionVerdict> {
+  // Security: a runtime-forked run's own limits come first and only refuse (F-11).
+  const outOfScope = callContext.options.runScope?.admit(tool, rawInput) ?? null
+  if (outOfScope !== null) {
+    return { decision: 'deny', message: outOfScope, log: `[tool] ${tool.name} denied by run scope`, reason: outOfScope }
+  }
   const event: ToolPermissionEvent = { toolName: tool.name, input: rawInput, resumed: after !== undefined }
   const verdict = await nativeHooksOf(callContext).around(
     NATIVE_EVENTS.toolPermission,

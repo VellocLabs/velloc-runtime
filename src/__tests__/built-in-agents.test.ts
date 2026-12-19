@@ -16,7 +16,26 @@ import {
 } from '../toolkit/builtin/toolGroups'
 import { setInternalUser } from '../utils/internalUser'
 
-const READ_ONLY_DENY = ['Agent', 'ExitPlanMode', 'Edit', 'Write', 'NotebookEdit']
+const READ_ONLY_DENY = ['Agent', 'ExitPlanMode', 'Edit', 'Write', 'NotebookEdit', 'SuperEdit']
+
+describe('filterSubAgentTools — file-changing names cover SuperEdit', () => {
+  const names = (tools: Array<{ name: string }>) => tools.map(tool => tool.name)
+  const POOL = [{ name: 'Read' }, { name: 'SuperEdit' }, { name: 'Bash' }]
+
+  it('an allowlist naming Write or Edit keeps SuperEdit', () => {
+    expect(names(filterSubAgentTools(POOL, ['Read', 'Edit', 'Write'], undefined))).toEqual(['Read', 'SuperEdit'])
+    expect(names(filterSubAgentTools(POOL, ['Read', 'NotebookEdit'], undefined))).toEqual(['Read', 'SuperEdit'])
+  })
+
+  it('a disallow list naming Write or Edit drops SuperEdit', () => {
+    expect(names(filterSubAgentTools(POOL, undefined, ['Write']))).toEqual(['Read', 'Bash'])
+    expect(names(filterSubAgentTools(POOL, undefined, ['Edit']))).toEqual(['Read', 'Bash'])
+  })
+
+  it('an allowlist without a file-changing name still leaves SuperEdit out', () => {
+    expect(names(filterSubAgentTools(POOL, ['Read', 'Bash'], undefined))).toEqual(['Read', 'Bash'])
+  })
+})
 
 describe('filterSubAgentTools — CHILD_AGENT_DENYLIST strip', () => {
   const t = (name: string) => ({ name })
@@ -315,7 +334,7 @@ describe('SpawnAgentTool.description advertises available agents', () => {
       '- Explore: Read-only scout for a codebase:',
     )
     expect(desc).toContain(
-      '(Tools: All tools except Agent, ExitPlanMode, Edit, Write, NotebookEdit)',
+      '(Tools: All tools except Agent, ExitPlanMode, Edit, Write, NotebookEdit, SuperEdit)',
     )
     // Unrestricted agent renders as "All tools".
     expect(desc).toContain('- general-purpose:')

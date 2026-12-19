@@ -16,6 +16,7 @@ import { toolCheckApproverOf } from '../../mods/toolCallEvent'
 import {
   buildFilePermissionContext,
   dialogRefusalMessage,
+  pathScopeDenial,
   ruleCause,
 } from '../run/toolPermissionGate'
 import { nestedToolGatesOf } from '../run/toolLifecycleHooks'
@@ -519,7 +520,8 @@ async function gateHook(
 // ── script phase: reads served from the overlay, mutations recorded ──────────
 
 /**
- * One `workspace` primitive DURING the script. Reads are permission-gated (and
+ * One `workspace` primitive DURING the script. Every path, both ends of a
+ * move, must pass the per-path scope first. Reads are permission-gated (and
  * hook-gated, except `stat`) and served from the overlay; mutations are only
  * recorded. A `move` without native `fs.rename` throws `NotSupportedError`.
  */
@@ -558,6 +560,20 @@ export async function handleScriptFsOp(
         )
       }
     }
+  }
+
+  // Security: the per-path scope covers every op and both ends of a move, so
+  // the overlay never serves, lists or probes a path outside it. A move
+  // source or removal target is read and changed; a destination is written.
+  const scopeChecks: Array<[string | null | undefined, 'read' | 'write']> = isRead
+    ? [[resolved, 'read']]
+    : op === 'move' || op === 'remove'
+      ? [[resolved, 'read'], [resolved, 'write'], [resolvedNew, 'write']]
+      : [[resolved, 'write']]
+  for (const [candidate, access] of scopeChecks) {
+    if (!candidate) continue
+    const outOfScope = await pathScopeDenial(candidate, access, context)
+    if (outOfScope !== null) throw fsError('NotAllowedError', outOfScope)
   }
 
   if (isRead) {
@@ -774,11 +790,12 @@ async function executeOpOnDisk(
 
 /** The outcome of committing a script's recorded changes. */
 export type CommitOutcome =
-  | { status: 'ok'; committed: string[] }
+  /** `written`: the files whose content the commit created or replaced, a move's destination included. */
+  | { status: 'ok'; committed: string[]; written: string[] }
   | { status: 'noop' }
   | { status: 'conflict'; paths: string[] }
   | { status: 'denied'; message: string; path: string }
-  | { status: 'partial'; committed: string[]; failedPath: string; message: string }
+  | { status: 'partial'; committed: string[]; written: string[]; failedPath: string; message: string }
   /** The session's filesystem bridge failed at the TRANSPORT layer (disposed
    *  runtime scope). `attempted: false` = the failure hit a gate/conflict
    *  check before any execute op was ISSUED, so the tree is certainly
@@ -815,6 +832,8 @@ export async function commitOverlay(
     const paths = opEntry.op === 'move' ? [opEntry.from, opEntry.to] : [opEntry.path]
     for (const path of paths) {
       try {
+        const outOfScope = await pathScopeDenial(path, 'write', context)
+        if (outOfScope !== null) throw fsError('NotAllowedError', outOfScope)
         enforcePlanModeWrite(opEntry.op, path, context, WRITE_TOOL_ID)
         if (!granted.has(path)) {
           await gatePermission(path, false, WRITE_TOOL_ID, opEntry.op, context, invokingRow)
@@ -893,6 +912,7 @@ export async function commitOverlay(
 
   // 3. Execute verbatim, with snapshots. Only disk failure can interrupt now.
   const committed: string[] = []
+  const written: string[] = []
   const fileRows = startCommitFileRows(context, fs, overlay, invokingRow)
   try {
   for (const opEntry of plan.ops) {
@@ -900,6 +920,7 @@ export async function commitOverlay(
       return {
         status: 'partial',
         committed,
+        written,
         failedPath: commitOpPath(opEntry),
         message: 'Interrupted.',
       }
@@ -916,6 +937,7 @@ export async function commitOverlay(
       mutationIssued = true
       await executeOpOnDisk(opEntry, fs)
       fileRows.landed(opEntry)
+      if (opEntry.op === 'writeFile' || opEntry.op === 'move') written.push(commitOpPath(opEntry))
       if (opEntry.op !== 'mkdir') {
         await observeWorkspaceMutation(context,
           opEntry.op === 'move' ? 'move' : opEntry.op === 'remove' ? 'unlink' : 'write', beforeMutation)
@@ -937,12 +959,13 @@ export async function commitOverlay(
       return {
         status: 'partial',
         committed,
+        written,
         failedPath: commitOpPath(opEntry),
         message: err instanceof Error ? err.message : String(err),
       }
     }
   }
-  return { status: 'ok', committed: [...granted] }
+  return { status: 'ok', committed: [...granted], written: [...new Set(written)] }
   } finally {
     fileRows.flush()
   }
@@ -1157,7 +1180,7 @@ async function call(
   context: ToolCallContext,
   _canUseTool: PermissionDecider,
   invokingRow: Message,
-): Promise<{ data: SuperEditOutput; isError?: boolean }> {
+): Promise<{ data: SuperEditOutput; isError?: boolean; writtenPaths?: string[] }> {
   const input = normalizeInput(rawInput)
   if (!isRunJsAvailable()) {
     return {
@@ -1203,7 +1226,8 @@ async function call(
   if (!code && input.path) {
     const fullPath = resolveRuntimePath(context.options.cwd, input.path)
     // The script FILE is a read like any other: an untrusted child may run a
-    // script only from inside its read root. Its output, its parse/runtime
+    // script only from inside its read root, a chat session only from inside
+    // its confined roots. Its output, its parse/runtime
     // error text (which quotes the source) and found/not-found would
     // otherwise disclose any file on the disk. Checked before the read, and
     // the check failing is a denial too — fail closed.
@@ -1219,6 +1243,8 @@ async function call(
           verdict,
           context.options.untrustedReadRoot,
         )
+      } else {
+        denied = await pathScopeDenial(fullPath, 'read', context)
       }
     } catch (err) {
       denied = untrustedReadDeniedMessage(
@@ -1287,7 +1313,9 @@ async function call(
     if (outcome.status === 'ok' || outcome.status === 'noop') {
       const data = renderShellResult(result, logs)
       emitFinish('success', data)
-      return { data }
+      return outcome.status === 'ok' && outcome.written.length > 0
+        ? { data, writtenPaths: outcome.written }
+        : { data }
     }
     // If the commit did not finish because the turn was ABORTED (a Stop during
     // the commit-phase permission prompt or mid-execute), propagate the
@@ -1306,7 +1334,9 @@ async function call(
     const body = result !== null ? `${headline}\n\n${result}` : headline
     const data = renderShellResult(body, logs)
     emitFinish('error', data)
-    return { data, isError: true }
+    return outcome.status === 'partial' && outcome.written.length > 0
+      ? { data, isError: true, writtenPaths: outcome.written }
+      : { data, isError: true }
   } catch (err) {
     // Propagate an interrupt so the turn unwinds as aborted rather than
     // recording a completed tool result (PageReadTool rethrows AbortError the

@@ -8,7 +8,7 @@ description: Full-autonomy agent — file + shell + browser + planning + sub-age
 # tools:); a2ui / agent-teams and `mods` (the mod checks) defer.
 tools:
   - read
-  - edit
+  - superedit
   - shell
   - browser
   - subagent

@@ -191,7 +191,7 @@ also owns it (`sessions` loads SendMessage while `agent-teams` is deferred); a
 `sealedTools:` unit still hides it.
 
 ```yaml
-tools: [read, edit, webfetch, ask, skills, misc]   # eager
+tools: [read, superedit, webfetch, ask, skills, misc]   # eager
 deferredTools: [shell, browser, a2ui, agent-teams]   # hidden until activated
 ```
 
@@ -464,7 +464,7 @@ Chinese is `zh`, *not* `cn`). `getWelcome(type, locale)` resolves
 ---
 type: chat
 description: Conversation — read + edit + web; shell/browser/UI deferred.
-tools: [read, edit, web, ask, skills, misc]
+tools: [read, superedit, web, ask, skills, misc]
 deferredTools: [shell, browser, a2ui, agent-teams]
 ---
 

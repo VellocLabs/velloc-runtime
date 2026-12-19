@@ -36,6 +36,7 @@ import type { ToolRunSeams } from './run/toolLifecycleHooks'
 import type { NativeHooks } from './nativeHooks'
 import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import type { ToolContractList } from './toolContract'
+import type { RunScope } from '../permissions/runScope'
 
 /** The agent definitions a session may dispatch to, and all it knows. */
 export type AgentRoster = {
@@ -75,6 +76,9 @@ export type ToolCallContext = {
      *  touches must resolve inside this root. Set by the manager from the
      *  provider's trust setting, never by a model. Absent: no boundary. */
     untrustedReadRoot?: string
+    /** Security: the limits of a run the runtime forked for its own upkeep;
+     *  absent on every session and on forks a model starts. */
+    runScope?: RunScope
     /** Team identity, set on a spawned child only: the team it joined, the
      *  name the lead uses for it, and the lead's session. The team tools and
      *  the untrusted-write refusal read them. */

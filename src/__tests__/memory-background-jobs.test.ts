@@ -53,14 +53,14 @@ function context(
 
 const user = (uuid: string) =>
   ({ type: 'user', uuid, message: { role: 'user', content: 'hi' } }) as unknown as Message
-const assistant = (uuid: string, content: unknown) =>
-  ({ type: 'assistant', uuid, message: { role: 'assistant', content } }) as unknown as Message
-const writeCall = (path: string) => ({
-  type: 'tool-call',
-  toolCallId: 't',
-  toolName: 'Write',
-  args: { file_path: path, content: 'x' },
-})
+/** A SuperEdit result row whose call wrote `paths`. */
+const superEditWrote = (uuid: string, ...paths: string[]) =>
+  ({
+    type: 'user',
+    uuid,
+    message: { role: 'user', content: [{ type: 'tool-result', toolCallId: `t-${uuid}`, result: 'ok' }] },
+    toolCallDetail: { toolCallId: `t-${uuid}`, toolName: 'SuperEdit', result: 'ok', writtenPaths: paths },
+  }) as unknown as Message
 
 let fork: ReturnType<typeof vi.spyOn>
 
@@ -103,12 +103,12 @@ describe('memory extraction', () => {
     expect(promptOf(1)).toContain('the last ~1 messages')
   })
 
-  it('skips the fork when the turn already wrote into memory via a tool-call block', async () => {
+  it('skips the fork when the turn already wrote into memory through SuperEdit', async () => {
     const config = rc()
     const logEvent = vi.fn()
     registerMemoryExtractor({ runtimeConfig: config, logEvent })
     await runMemoryExtraction(
-      context([user('u1'), assistant('a1', [writeCall('/W/.VELLOC/memory/x.md')])], config, ON),
+      context([user('u1'), superEditWrote('r1', '/W/.VELLOC/memory/x.md')], config, ON),
     )
     expect(fork).not.toHaveBeenCalled()
     expect(logEvent).toHaveBeenCalledWith('nexus_extract_memories_skipped_direct_write', {
@@ -119,9 +119,9 @@ describe('memory extraction', () => {
   it('accumulates saved topic files across runs until they are taken', async () => {
     const config = rc()
     registerMemoryExtractor({ runtimeConfig: config })
-    fork.mockResolvedValueOnce({ messages: [assistant('f1', [writeCall('/m/a.md')])], agentId: 'a' })
+    fork.mockResolvedValueOnce({ messages: [superEditWrote('f1', '/m/a.md')], agentId: 'a' })
     fork.mockResolvedValueOnce({
-      messages: [assistant('f2', [writeCall('/m/b.md'), writeCall('/m/a.md')])],
+      messages: [superEditWrote('f2', '/m/b.md', '/m/a.md')],
       agentId: 'b',
     })
     await runMemoryExtraction(context([user('u1')], config, ON))

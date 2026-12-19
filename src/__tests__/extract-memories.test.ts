@@ -6,7 +6,8 @@ import type { RuntimeConfig } from '../runtime/interfaces/RuntimeConfig'
 import {
   resetMemoryExtractionForTests,
   takeSavedMemoryPaths,
-  memoryWriterPermissionGate,
+  memoryRunScope,
+  writtenFiles,
   awaitMemoryExtractions,
   runMemoryExtraction,
   registerMemoryExtractor,
@@ -14,6 +15,14 @@ import {
 } from '../memory/extract/extractionRunner'
 import * as forkedAgentModule from '../agents/forkedRun'
 import { composeExtractionBrief } from '../memory/extract/extractorPrompt'
+import { runScopeWriteDenial } from '../permissions/runScope'
+import { declareTool } from '../toolkit/toolContract'
+import { decideToolPermission } from '../toolkit/run/toolPermissionGate'
+import {
+  NoopPlatformCapabilities,
+  createEmptyAppState,
+  createNoopToolUseContext,
+} from '../runtime/testing/noopAdapters'
 
 describe('composeExtractionBrief — daily-log skipIndex variant', () => {
   it('keeps the two-step MEMORY.md save when skipIndex is false', () => {
@@ -108,6 +117,16 @@ function assistantMessage(uuid: string, content: unknown): Message {
   } as unknown as Message
 }
 
+/** The tool_result row of a SuperEdit call that wrote `paths`, as the tool runner shapes it. */
+function superEditResult(uuid: string, paths: string[], toolName = 'SuperEdit'): Message {
+  return {
+    type: 'user',
+    uuid,
+    message: { role: 'user', content: [{ type: 'tool-result', toolCallId: `tc-${uuid}`, result: 'ok' }] },
+    toolCallDetail: { toolCallId: `tc-${uuid}`, toolName, args: { code: '...' }, result: 'ok', writtenPaths: paths },
+  } as unknown as Message
+}
+
 function createBaseContext(
   messages: Message[],
   overrides?: Partial<MemoryExtractionContext>,
@@ -123,71 +142,76 @@ function createBaseContext(
 }
 
 // ============================================================================
-// memoryWriterPermissionGate (the permission gate)
+// memoryRunScope (the limits of a memory run)
 // ============================================================================
 
-describe('memoryWriterPermissionGate', () => {
+describe('memoryRunScope', () => {
   const memoryDir = '/test/cwd/.velloc/memory/'
+  const scope = memoryRunScope(memoryDir)
+  const admits = (name: string, input: unknown = {}, readsOnly?: (input: unknown) => boolean) =>
+    scope.admit({ name, readsOnly }, input) === null
 
-  function asTool(name: string, isReadOnly?: (input: unknown) => boolean): ToolContract {
-    return { name, readsOnly: isReadOnly } as unknown as ToolContract
-  }
+  it('admits Read / Grep / Glob and SuperEdit', () => {
+    for (const name of ['Read', 'Grep', 'Glob', 'SuperEdit']) expect(admits(name), name).toBe(true)
+  })
 
-  it('allows Read / Grep / Glob unconditionally', async () => {
-    const gate = memoryWriterPermissionGate(memoryDir)
-    for (const name of ['Read', 'Grep', 'Glob']) {
-      const result = (await gate(asTool(name), {})) as { behavior: string }
-      expect(result.behavior).toBe('allow')
+  it('refuses Write, Edit and NotebookEdit: memory changes go through SuperEdit', () => {
+    for (const name of ['Write', 'Edit', 'NotebookEdit']) {
+      expect(admits(name, { file_path: '/test/cwd/.velloc/memory/user_role.md' }), name).toBe(false)
     }
   })
 
-  it('allows Bash only when the tool reports read-only', async () => {
-    const gate = memoryWriterPermissionGate(memoryDir)
-    const readOnly = asTool('Bash', () => true)
-    const writable = asTool('Bash', () => false)
-    expect(((await gate(readOnly, { command: 'ls' })) as { behavior: string }).behavior).toBe(
-      'allow',
-    )
-    expect(((await gate(writable, { command: 'rm -rf' })) as { behavior: string }).behavior).toBe(
-      'deny',
-    )
-  })
-
-  it('allows Write / Edit only for paths under memoryDir', async () => {
-    const gate = memoryWriterPermissionGate(memoryDir)
-    const inside = await gate(asTool('Write'), {
-      file_path: '/test/cwd/.velloc/memory/user_role.md',
-    })
-    expect((inside as { behavior: string }).behavior).toBe('allow')
-
-    const outside = await gate(asTool('Write'), {
-      file_path: '/test/cwd/src/index.ts',
-    })
-    expect((outside as { behavior: string }).behavior).toBe('deny')
-  })
-
-  it('path comparison ignores slash style and Windows drive case', async () => {
-    // memoryDir given with forward slashes but model writes with
-    // backslashes. The gate normalizes both.
-    const gate = memoryWriterPermissionGate('C:/test/cwd/.velloc/memory/')
-    const result = await gate(asTool('Write'), {
-      file_path: 'C:\\test\\cwd\\.velloc\\memory\\user_role.md',
-    })
-    expect((result as { behavior: string }).behavior).toBe('allow')
-  })
-
-  it('denies tools outside the read-only / memory-write allowlist', async () => {
-    const gate = memoryWriterPermissionGate(memoryDir)
-    for (const name of ['Skill', 'BrowserClick', 'mcp__custom__tool']) {
-      const result = (await gate(asTool(name), {})) as { behavior: string }
-      expect(result.behavior).toBe('deny')
+  it('admits a shell command only when the tool reports it read-only', () => {
+    for (const name of ['Bash', 'PowerShell']) {
+      expect(admits(name, { command: 'ls' }, () => true), name).toBe(true)
+      expect(admits(name, { command: 'rm -rf x' }, () => false), name).toBe(false)
     }
   })
 
-  it('denies an unknown tool with no name', async () => {
-    const gate = memoryWriterPermissionGate(memoryDir)
-    const result = (await gate({}, {})) as { behavior: string }
-    expect(result.behavior).toBe('deny')
+  it('refuses every other tool, and a tool with no name', () => {
+    for (const name of ['Skill', 'BrowserClick', 'mcp__custom__tool', 'Agent']) {
+      expect(admits(name), name).toBe(false)
+    }
+    expect(scope.admit({}, {})).not.toBeNull()
+  })
+
+  it('confines writes to the memory dir, slash style and drive case ignored', () => {
+    expect(runScopeWriteDenial(scope, '/test/cwd/.velloc/memory/user_role.md', '/test/cwd')).toBeNull()
+    expect(runScopeWriteDenial(scope, '/test/cwd/src/index.ts', '/test/cwd')).not.toBeNull()
+    expect(runScopeWriteDenial(scope, '/test/cwd/.velloc/memory/../escape.md', '/test/cwd')).not.toBeNull()
+    expect(runScopeWriteDenial(scope, '/test/cwd/.velloc/memory-other/a.md', '/test/cwd')).not.toBeNull()
+    const windows = memoryRunScope('C:/test/cwd/.velloc/memory/')
+    expect(runScopeWriteDenial(windows, 'c:\\test\\cwd\\.velloc\\memory\\user_role.md', 'C:/test/cwd')).toBeNull()
+  })
+
+  it('is enforced by the permission check before the session rules, even under bypassPermissions', async () => {
+    const appState = {
+      ...createEmptyAppState(),
+      permissionRules: { mode: 'bypassPermissions', extraWorkspaceRoots: new Map() },
+    }
+    const context = createNoopToolUseContext({
+      tools: [],
+      platformCapabilities: new NoopPlatformCapabilities(),
+      appState: appState as never,
+      setAppState: () => {},
+      cwd: '/test/cwd',
+      projectRoot: '/test/cwd',
+      sessionId: 's',
+    })
+    context.readAppState = () => appState as never
+    context.options.runScope = scope
+    const tool = (name: string) =>
+      declareTool({
+        name,
+        argsSchema: { type: 'object' as const, properties: {} },
+        description: async () => name,
+        call: async () => ({ data: 'ok' }),
+        readsOnly: () => name === 'Read',
+      }) as unknown as ToolContract
+    const write = await decideToolPermission(tool('Write'), { file_path: '/test/cwd/.velloc/memory/a.md', content: 'x' }, context)
+    expect(write.decision).toBe('deny')
+    const read = await decideToolPermission(tool('Read'), { file_path: '/test/cwd/.velloc/memory/a.md' }, context)
+    expect(read.decision).not.toBe('deny')
   })
 })
 
@@ -322,23 +346,42 @@ describe('runMemoryExtraction', () => {
     expect(logB).not.toHaveBeenCalled()
   })
 
-  it('skips when the main agent already wrote to memory this turn', async () => {
+  it('skips when the main agent already wrote to memory this turn through SuperEdit', async () => {
     registerMemoryExtractor({ runtimeConfig: createMockRuntimeConfig() })
-    // Construct an assistant message containing a tool_use that
-    // writes to the memory dir. The default memoryDir for cwd
-    // /test/cwd is /test/cwd/.velloc/memory/.
+    // The default memoryDir for cwd /test/cwd is /test/cwd/.velloc/memory/.
     const messages: Message[] = [
       userMessage('u1', 'remember peijun'),
       assistantMessage('a1', [
-        {
-          type: 'tool_use',
-          name: 'Write',
-          input: { file_path: '/test/cwd/.velloc/memory/user_role.md', content: '...' },
-        },
+        { type: 'tool-call', toolCallId: 'tc-r1', toolName: 'SuperEdit', args: { code: '...' } },
       ]),
+      superEditResult('r1', ['/test/cwd/.velloc/memory/user_role.md']),
     ]
     await runMemoryExtraction(createBaseContext(messages))
     expect(runForkedAgentSpy).not.toHaveBeenCalled()
+  })
+
+  it('still runs when the main agent wrote only outside the memory dir', async () => {
+    registerMemoryExtractor({ runtimeConfig: createMockRuntimeConfig() })
+    const messages: Message[] = [
+      userMessage('u1', 'fix the build'),
+      superEditResult('r1', ['/test/cwd/src/index.ts']),
+    ]
+    await runMemoryExtraction(createBaseContext(messages))
+    expect(runForkedAgentSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('hands the fork a run scope confined to the memory dir, and a decider that refuses Write', async () => {
+    registerMemoryExtractor({ runtimeConfig: createMockRuntimeConfig() })
+    await runMemoryExtraction(createBaseContext([userMessage('u1')]))
+    const arg = runForkedAgentSpy.mock.calls[0]?.[0] as {
+      canUseTool: (tool: unknown, input: unknown) => Promise<{ behavior: string }>
+      overrides: { options: ToolCallContext['options'] }
+    }
+    const scope = arg.overrides.options.runScope!
+    expect(scope.writeRoot.replace(/\\/g, '/')).toMatch(/^\/test\/cwd\/\.velloc\/memory\/?$/)
+    expect(arg.overrides.options.cwd).toBe('/test/cwd')
+    expect((await arg.canUseTool({ name: 'Write' }, { file_path: '/test/cwd/.velloc/memory/a.md' })).behavior).toBe('deny')
+    expect((await arg.canUseTool({ name: 'SuperEdit' }, { code: '' })).behavior).toBe('allow')
   })
 
   it('coalesces overlapping calls — the second is stashed, fires after the first completes', async () => {
@@ -411,23 +454,15 @@ describe('runMemoryExtraction', () => {
 
   // --- memory_saved notice (deferred) ---
 
-  it('stashes topic files the fork wrote for the memory_saved notice; MEMORY.md is filtered', async () => {
+  it('stashes topic files the fork wrote through SuperEdit for the memory_saved notice; MEMORY.md is filtered', async () => {
     const rc = createMockRuntimeConfig()
     registerMemoryExtractor({ runtimeConfig: rc })
     runForkedAgentSpy.mockResolvedValue({
       messages: [
         assistantMessage('fa1', [
-          {
-            type: 'tool_use',
-            name: 'Write',
-            input: { file_path: '/mem/user_role.md', content: '...' },
-          },
-          {
-            type: 'tool_use',
-            name: 'Edit',
-            input: { file_path: '/mem/MEMORY.md', old_string: 'a', new_string: 'b' },
-          },
+          { type: 'tool-call', toolCallId: 'tc-fr1', toolName: 'SuperEdit', args: { code: '...' } },
         ]),
+        superEditResult('fr1', ['/mem/user_role.md', '/mem/MEMORY.md']),
       ],
       agentId: 'extract_memories_test',
     })
@@ -441,29 +476,17 @@ describe('runMemoryExtraction', () => {
     expect(takeSavedMemoryPaths(rc)).toBeNull()
   })
 
-  it('stashes writes in the canonical tool-call block shape (toolName/args) too', async () => {
-    // The fork's in-memory assistant messages carry PART_TOOL_CALL blocks
-    // (`tool-call` + toolName/args), not the Anthropic `tool_use` shape —
-    // the e2e regression that surfaced this used the real fork transport.
-    const rc = createMockRuntimeConfig()
-    registerMemoryExtractor({ runtimeConfig: rc })
-    runForkedAgentSpy.mockResolvedValue({
-      messages: [
-        assistantMessage('fa1', [
-          {
-            type: 'tool-call',
-            toolCallId: 'tc1',
-            toolName: 'Write',
-            args: { file_path: '/mem/user_role.md', content: '...' },
-          },
-        ]),
-      ],
-      agentId: 'extract_memories_test',
-    })
-    const ctx = createBaseContext([userMessage('u1')])
-    ;(ctx.toolUseContext.options as Record<string, unknown>).runtimeConfig = rc
-    await runMemoryExtraction(ctx)
-    expect(takeSavedMemoryPaths(rc)).toEqual(['/mem/user_role.md'])
+  it('writtenFiles reads SuperEdit results only, first-seen order, no repeats', () => {
+    const rows: Message[] = [
+      superEditResult('r1', ['/mem/a.md', '/mem/b.md']),
+      superEditResult('r2', ['/mem/b.md', '/mem/c.md']),
+      superEditResult('r3', ['/mem/d.md'], 'Write'),
+      assistantMessage('a1', [
+        { type: 'tool_use', name: 'Write', input: { file_path: '/mem/e.md', content: '...' } },
+        { type: 'tool-call', toolCallId: 'x', toolName: 'Edit', args: { file_path: '/mem/f.md' } },
+      ]),
+    ]
+    expect(writtenFiles(rows)).toEqual(['/mem/a.md', '/mem/b.md', '/mem/c.md'])
   })
 
   it('stashes nothing when the fork wrote no files', async () => {

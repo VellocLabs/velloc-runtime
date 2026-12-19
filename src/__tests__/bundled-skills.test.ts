@@ -435,7 +435,7 @@ describe('tidy-memory bundled skill', () => {
     expect(tidy.argumentHint).toBe('[extra context]')
     // Needs read+write for memory files, grep for transcripts.
     expect(tidy.permittedTools).toEqual(
-      ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash'],
+      ['Read', 'SuperEdit', 'Grep', 'Glob', 'Bash'],
     )
     expect(tidy.source).toBe('bundled')
     expect(tidy.useWhen).toContain('consolidate')

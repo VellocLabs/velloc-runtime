@@ -15,7 +15,7 @@ import { makeUserRow } from '../../messages/messageFactories'
 import { getModelForSessionType } from '../../engine/contextWindow'
 import { getConversationTranscriptPath } from '../../utils/conversationStoragePaths'
 import { isMemoryEnabled, resolveMemoryDir } from '../memoryPaths'
-import { memoryWriterPermissionGate } from '../extract/extractionRunner'
+import { memoryForkLimits } from '../extract/extractionRunner'
 import { RuntimeSlots } from '../runtimeSlots'
 import { composeTidyBrief } from './consolidatorPrompt'
 import {
@@ -158,6 +158,7 @@ export async function runMemoryConsolidation(ctx: MemoryConsolidationContext): P
       job.deps.historyFolder ?? '',
       constraintsNote(ready.sessions),
     )
+    const limits = memoryForkLimits(ready.memoryDir, ctx.toolUseContext)
     const result = await launchFork({
       openingRows: [makeUserRow(job.deps.runtimeConfig, prompt)],
       forkPrefix: captureForkPrefix({
@@ -167,7 +168,8 @@ export async function runMemoryConsolidation(ctx: MemoryConsolidationContext): P
         toolUseContext: ctx.toolUseContext,
         messages: ctx.messages,
       }),
-      canUseTool: memoryWriterPermissionGate(ready.memoryDir),
+      canUseTool: limits.canUseTool,
+      overrides: limits.overrides,
       modelLadder: getModelForSessionType(
         'memory_consolidate',
         options.mainLoopProviderId ?? '',

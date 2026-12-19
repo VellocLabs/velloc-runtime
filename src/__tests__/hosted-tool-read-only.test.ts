@@ -8,7 +8,7 @@
 import { describe, expect, it } from 'vitest'
 import { buildHostTools } from '../toolkit/builtin/host/hostTools'
 import type { HostedToolDefinition } from '../browser/bridge/browserBridgeProtocol'
-import { memoryWriterPermissionGate } from '../memory/extract/extractionRunner'
+import { memoryRunScope } from '../memory/extract/extractionRunner'
 import { evaluateRuleGate } from '../permissions/ruleEngine'
 import { isToolAllowedInPlanMode } from '../permissions/planMode'
 
@@ -64,12 +64,10 @@ describe("a hosted tool's isReadOnly", () => {
 
 describe('what reads it', () => {
   it('the extract-memories agent may run a read-only Bash command, and only that', async () => {
-    const gate = memoryWriterPermissionGate('/test/cwd/.velloc/memory/')
+    const scope = memoryRunScope('/test/cwd/.velloc/memory/')
     const bash = hosted('Bash')
-    const ls = (await gate(bash, { command: 'ls /test/cwd' })) as { behavior: string }
-    const rm = (await gate(bash, { command: 'rm -rf /test/cwd' })) as { behavior: string }
-    expect(ls.behavior).toBe('allow')
-    expect(rm.behavior).toBe('deny')
+    expect(scope.admit(bash, { command: 'ls /test/cwd' })).toBeNull()
+    expect(scope.admit(bash, { command: 'rm -rf /test/cwd' })).not.toBeNull()
   })
 
   it('acceptEdits auto-allows a read-only Bash command, not a mutating one', () => {

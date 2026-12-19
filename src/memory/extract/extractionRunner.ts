@@ -10,7 +10,7 @@ import type { ToolCallContext } from '../../toolkit/toolCallContext'
 import type { Message, InstructionText } from '../../runtime/RuntimeTypes'
 import type { RuntimeConfig } from '../../runtime/interfaces/RuntimeConfig'
 import { fsForContext } from '../../utils/fs/runtimeFs'
-import { captureForkPrefix, launchFork } from '../../agents/forkedRun'
+import { captureForkPrefix, launchFork, type ChildContextOptions } from '../../agents/forkedRun'
 import type { SidechainTranscriptStore } from '../../utils/sidechainTranscripts'
 import { makeUserRow } from '../../messages/messageFactories'
 import { getModelForSessionType } from '../../engine/contextWindow'
@@ -19,11 +19,10 @@ import {
   FIND_FILES_TOOL_ID,
   SEARCH_TEXT_TOOL_ID,
 } from '../../prompting/processToolNames'
-import {
-  EDIT_TOOL_ID,
-  READ_TOOL_ID,
-  WRITE_TOOL_ID,
-} from '../../prompting/fileToolNames'
+import { READ_TOOL_ID } from '../../prompting/fileToolNames'
+import { PWSH_TOOL_ID } from '../../toolkit/builtin/host/shellArgs'
+import { SUPER_EDIT_TOOL_NAME } from '../../browser/runJs/runJsProtocol'
+import type { RunScope, RunScopeTool } from '../../permissions/runScope'
 import { isMemoryEnabled, resolveMemoryDir } from '../memoryPaths'
 import { MEMORY_INDEX_FILE } from '../memoryPrompt'
 import { listMemoryFiles, renderMemoryManifest } from '../memoryManifest'
@@ -45,7 +44,7 @@ export type MemoryExtractorDeps = {
 }
 
 // ---------------------------------------------------------------------------
-// Paths and tool calls
+// Paths and written files
 // ---------------------------------------------------------------------------
 
 function comparable(path: string): string {
@@ -57,67 +56,72 @@ export function isInsideDir(path: string, dir: string): boolean {
   return comparable(path).startsWith(comparable(dir))
 }
 
-type ToolCall = { name: string; input: Record<string, unknown> }
-
-function toolCallsOf(message: Message): ToolCall[] {
-  const m = message as { type?: string; message?: { content?: unknown } }
-  if (m.type !== 'assistant' || !Array.isArray(m.message?.content)) return []
-  const calls: ToolCall[] = []
-  for (const block of m.message!.content as Array<Record<string, unknown>>) {
-    if (block?.type === 'tool_use' && typeof block.name === 'string') {
-      calls.push({ name: block.name, input: (block.input ?? {}) as Record<string, unknown> })
-    } else if (block?.type === 'tool-call' && typeof block.toolName === 'string') {
-      const input = block.args ?? block.input ?? {}
-      calls.push({ name: block.toolName, input: input as Record<string, unknown> })
-    }
-  }
-  return calls
-}
-
-/** `file_path`s of every Write/Edit call in `messages`, first-seen order, no repeats. */
-function writtenFiles(messages: Message[]): string[] {
+/**
+ * The files the SuperEdit calls in `messages` wrote, read from each result's
+ * detail record (`writtenPaths`); first-seen order, no repeats. A row whose
+ * detail was already released names none.
+ */
+export function writtenFiles(messages: Message[]): string[] {
   const seen = new Set<string>()
   for (const message of messages) {
-    for (const call of toolCallsOf(message)) {
-      if (call.name !== WRITE_TOOL_ID && call.name !== EDIT_TOOL_ID) continue
-      const target = call.input.file_path
-      if (typeof target === 'string') seen.add(target)
+    if ((message as { type?: string }).type !== 'user') continue
+    const detail = (message as { toolCallDetail?: { toolName?: unknown; writtenPaths?: unknown } }).toolCallDetail
+    if (detail?.toolName !== SUPER_EDIT_TOOL_NAME || !Array.isArray(detail.writtenPaths)) continue
+    for (const path of detail.writtenPaths) {
+      if (typeof path === 'string') seen.add(path)
     }
   }
   return [...seen]
 }
 
 // ---------------------------------------------------------------------------
-// Permission gate
+// Run scope
 // ---------------------------------------------------------------------------
 
-type GateTool = { name?: string; readsOnly?: (input: unknown) => boolean }
+const READ_TOOLS: ReadonlySet<string> = new Set([READ_TOOL_ID, SEARCH_TEXT_TOOL_ID, FIND_FILES_TOOL_ID])
+const SHELL_TOOLS: ReadonlySet<string> = new Set([SHELL_TOOL_ID, PWSH_TOOL_ID])
 
-/** Read-only tools anywhere; writes only inside `memoryDir`. */
-export function memoryWriterPermissionGate(memoryDir: string): PermissionDecider {
-  const readers = new Set([READ_TOOL_ID, SEARCH_TEXT_TOOL_ID, FIND_FILES_TOOL_ID])
-  const writers = new Set([EDIT_TOOL_ID, WRITE_TOOL_ID])
-  const allow = (input: unknown) => ({ behavior: 'allow' as const, updatedInput: input })
-  const deny = (message: string) => ({ behavior: 'deny' as const, message })
+/**
+ * Security: the limits of a memory capture or tidy run (F-11). Read tools
+ * anywhere, a shell only for commands it reports read-only, SuperEdit with
+ * every change confined to `memoryDir`; every other tool is refused.
+ */
+export function memoryRunScope(memoryDir: string): RunScope {
+  return {
+    writeRoot: memoryDir,
+    admit(tool, input) {
+      const name = tool?.name
+      if (!name) return 'unknown tool'
+      if (READ_TOOLS.has(name) || name === SUPER_EDIT_TOOL_NAME) return null
+      if (SHELL_TOOLS.has(name)) {
+        return tool.readsOnly?.(input) === true
+          ? null
+          : 'only read-only shell commands are permitted in a memory run (ls, find, grep, cat, stat, wc, head, tail, and similar)'
+      }
+      return `${name} is not permitted in a memory run; change memory files with ${SUPER_EDIT_TOOL_NAME}`
+    },
+  }
+}
 
+/** The fork's decider for nested calls: the scope's refusals, else allow. */
+function scopeDecider(scope: RunScope): PermissionDecider {
   return async (tool: unknown, input: unknown) => {
-    const name = (tool as GateTool | undefined)?.name
-    if (!name) return deny('unknown tool')
-    if (readers.has(name)) return allow(input)
-    if (name === SHELL_TOOL_ID) {
-      return (tool as GateTool).readsOnly?.(input) === true
-        ? allow(input)
-        : deny(
-            'only read-only shell commands are permitted in extractMemories (ls, find, grep, cat, stat, wc, head, tail, and similar)',
-          )
-    }
-    if (writers.has(name)) {
-      const target = (input as { file_path?: unknown } | undefined)?.file_path
-      return typeof target === 'string' && isInsideDir(target, memoryDir)
-        ? allow(input)
-        : deny(`${name} is only permitted for paths inside ${memoryDir}`)
-    }
-    return deny(`${name} is not permitted in extractMemories`)
+    const refusal = scope.admit((tool ?? {}) as RunScopeTool, input)
+    return refusal === null
+      ? { behavior: 'allow' as const, updatedInput: input }
+      : { behavior: 'deny' as const, message: refusal }
+  }
+}
+
+/** What a memory fork runs with: its scope on the context and the matching decider. */
+export function memoryForkLimits(
+  memoryDir: string,
+  parent: ToolCallContext,
+): { canUseTool: PermissionDecider; overrides: ChildContextOptions } {
+  const scope = memoryRunScope(memoryDir)
+  return {
+    canUseTool: scopeDecider(scope),
+    overrides: { options: { ...parent.options, runScope: scope } },
   }
 }
 
@@ -228,6 +232,7 @@ async function extractOnce(
       settings?.memoryMaintenance === 'dailyLog',
     )
 
+    const limits = memoryForkLimits(memoryDir, ctx.toolUseContext)
     const result = await launchFork({
       openingRows: [makeUserRow(state.deps.runtimeConfig, prompt)],
       forkPrefix: captureForkPrefix({
@@ -237,7 +242,8 @@ async function extractOnce(
         toolUseContext: ctx.toolUseContext,
         messages: ctx.messages,
       }),
-      canUseTool: memoryWriterPermissionGate(memoryDir),
+      canUseTool: limits.canUseTool,
+      overrides: limits.overrides,
       modelLadder: getModelForSessionType(
         'memory_extract',
         options.mainLoopProviderId ?? '',

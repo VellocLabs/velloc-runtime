@@ -23,7 +23,7 @@ const NIGHTLY_TIDY_SCHEDULE = '0 3 * * *'
  */
 const NIGHTLY_TIDY_PROMPT = '/tidy-memory'
 
-const NIGHTLY_TIDY_TOOLS = ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash']
+const NIGHTLY_TIDY_TOOLS = ['Read', 'SuperEdit', 'Grep', 'Glob', 'Bash']
 
 export type EnsureNightlyTidyCronArgs = {
   registry: RoutineRegistry

@@ -57,7 +57,7 @@ describe('templateRegistry — holder prose', () => {
     // The bug the migration fixes: a type with no `edit` group must not be told
     // to use Write/Edit, and a type with no `shell` group must not be told to
     // reserve Bash/PowerShell.
-    for (const type of ['code', 'safe_code']) {
+    for (const type of ['agent', 'chat', 'code', 'safe_code']) {
       const prose = proseOf(type)
       expect(eagerOf(type), `${type} has no edit group`).not.toContain('Write')
       expect(prose, `${type} must not advertise Write`).not.toMatch(/\bWrite\b/)
@@ -400,14 +400,12 @@ describe('code template — prompt profiles (lean vs standard)', () => {
 
   it('agent: the tool block is the short form + the Nexus lines', () => {
     const tools = getHolderProse('agent_using_your_tools', { type: 'agent' })!
-    expect(tools).toContain('Prefer the dedicated tools (Read, Edit, Write, Glob, Grep) over shell commands when one fits')
-    expect(tools).toContain('Read a file with the Read tool before you edit or overwrite it')
-    expect(tools).toContain('Edit and Write each change one file per call')
-    // `agent` never registers the `superedit` group, so its tool block must not
-    // send the model to a tool the session cannot call. This block used to say
-    // "use SuperEdit instead"; keep that regression pinned here, where the
-    // agent tool block is pinned.
-    expect(tools).not.toContain('SuperEdit')
+    // `agent` changes files only through SuperEdit, so its tool block names
+    // SuperEdit and never a Write/Edit tool the session cannot call.
+    expect(tools).toContain('Prefer the dedicated tools (Read, SuperEdit, Glob, Grep) over shell commands when one fits')
+    expect(tools).toContain('SuperEdit is the tool that changes files')
+    expect(tools).not.toMatch(/\bWrite\b/)
+    expect(tools).not.toMatch(/\bEdit\b/)
     expect(tools).not.toContain('TodoWrite')
     expect(tools).not.toContain('Do NOT use the Bash or PowerShell tool')
     // The browser one-call-per-turn rule is NOT in the prompt body any more:

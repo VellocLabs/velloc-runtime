@@ -62,6 +62,8 @@ export function toolOutcomeMessage(params: {
    *  rides the result part for the collapsed card, the paths the detail
    *  record. Never sent. */
   guardRefusals?: ShellGuardRefusals
+  /** Files the call wrote (`ToolOutcome.writtenPaths`); kept on the detail record, never sent. */
+  writtenPaths?: string[]
   /** `content` when an answer supplied it in place of the result: kept on
    *  the detail record so a reloaded row reads the same. */
   modelContent?: ToolResultContentPart[]
@@ -98,6 +100,7 @@ export function toolOutcomeMessage(params: {
             result: params.toolResultData,
             ...(params.editDiff ? { editDiff: params.editDiff } : {}),
             ...(params.guardRefusals ? { guardRefusals: params.guardRefusals } : {}),
+            ...(params.writtenPaths ? { writtenPaths: params.writtenPaths } : {}),
             ...(params.modelContent ? { modelContent: params.modelContent } : {}),
             ...(params.isError ? { isError: true } : {}),
           },
@@ -280,6 +283,7 @@ export async function* shapeStage(run: AdmittedRun): AsyncGenerator<DeferredMess
       toolResultData: result.data,
       editDiff: result.uiEditDiff,
       guardRefusals: result.uiGuardRefusals,
+      writtenPaths: result.writtenPaths,
       isError: softFailure,
     }),
     contextPatch: result.contextPatch

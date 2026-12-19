@@ -105,12 +105,14 @@ describe('templateRegistry — manifest parse', () => {
     const t = getTemplate('chat')!
     expect(t.config.type).toBe('chat')
     expect(t.config.deferredTools).toEqual(['browser', 'a2ui'])
-    // `tools:` lists the EAGER groups; expand to tool names. read/edit/webfetch
-    // are eager (file tools confined at the gate); no shell at all; a2ui_* defer.
+    // `tools:` lists the EAGER groups; expand to tool names. read/superedit/webfetch
+    // are eager (file access confined at the gate); no shell at all; a2ui_* defer.
     const eager = expandGroups(t.config.tools ?? [])
     expect(eager).toContain('Read') // read group
     expect(eager).toContain('WebFetch') // webfetch group
-    expect(eager).toContain('Write') // edit group (now eager)
+    expect(eager).toContain('SuperEdit') // superedit group: the one way to change files
+    expect(eager).not.toContain('Write')
+    expect(eager).not.toContain('Edit')
     expect(eager).not.toContain('Bash') // no shell group
     expect(eager).not.toContain('TodoWrite') // todo group excluded
     expect(eager).not.toContain('a2ui_create_surface') // deferred
@@ -122,18 +124,24 @@ describe('templateRegistry — manifest parse', () => {
       expandGroups(getTemplate(type)!.config.tools ?? [])
     const deferredOf = (type: string): string[] =>
       getTemplate(type)!.config.deferredTools ?? []
-    // agent = full autonomy: edit + shell + planning + scheduling eager; browser
-    // LOADED (a skill in tools:); only a2ui/agent-teams deferred.
+    // agent = full autonomy: SuperEdit + shell + planning + scheduling eager;
+    // browser LOADED (a skill in tools:); only a2ui/agent-teams deferred.
     const agent = eagerOf('agent')
-    for (const t of ['Write', 'Bash', 'EnterPlanMode', 'Agent', 'CronCreate']) {
+    for (const t of ['SuperEdit', 'Bash', 'EnterPlanMode', 'Agent', 'CronCreate']) {
       expect(agent, `agent should keep ${t}`).toContain(t)
     }
+    for (const t of ['Write', 'Edit', 'NotebookEdit']) {
+      expect(agent, `agent changes files only through SuperEdit, so ${t} must be absent`).not.toContain(t)
+    }
     expect(deferredOf('agent')).toEqual(['a2ui', 'agent-teams', 'mods'])
-    // chat = read + edit (confined to memory / skills / uploads) + webfetch;
+    // chat = read + SuperEdit (confined to memory / skills / uploads) + webfetch;
     // browser/a2ui DEFER; no shell, not even deferred.
     const chat = eagerOf('chat')
-    for (const t of ['Read', 'Write', 'Edit', 'WebFetch', 'ContinueInCode']) {
+    for (const t of ['Read', 'SuperEdit', 'WebFetch', 'ContinueInCode']) {
       expect(chat, `chat should keep ${t}`).toContain(t)
+    }
+    for (const t of ['Write', 'Edit', 'NotebookEdit']) {
+      expect(chat, `chat changes files only through SuperEdit, so ${t} must be absent`).not.toContain(t)
     }
     for (const t of ['Bash', 'EnterPlanMode', 'Agent', 'CronCreate']) {
       expect(chat, `chat should exclude/defer ${t}`).not.toContain(t)
@@ -474,26 +482,15 @@ describe('templateRegistry — manifest parse', () => {
     expect(parseManifest('x', '---\ntype: x\n---\n').config.noExecution).toBe(false)
   })
 
-  it('fileSnapshots is bound to SuperEdit: code + safe_code on, agent + chat off', () => {
+  it('fileSnapshots is bound to SuperEdit: every bundled SuperEdit type records them', () => {
     // The recorder rides with SuperEdit, not with a type or an explicit flag:
     // it is built for a session whose structured-edit surface IS SuperEdit
-    // (`superedit` present, hosted `edit` absent). That is `code` (SuperEdit
-    // only — no Write/Edit) and `safe_code` (which also still carries the
-    // explicit `fileSnapshots: true`). `agent` has BOTH SuperEdit and hosted
-    // Edit/Write, so it stays off until the recorder captures Edit/Write too
-    // (the panel switches wholly to the recorder, which would otherwise hide
-    // those diffs); `chat` has no SuperEdit at all.
-    for (const type of ['code', 'safe_code']) {
+    // (`superedit` present, hosted `edit` absent) — every bundled type now.
+    for (const type of ['code', 'safe_code', 'agent', 'chat']) {
       expect(
         templateWantsFileSnapshots(getTemplate(type)!.config),
         `${type} should record file snapshots (SuperEdit is its edit surface)`,
       ).toBe(true)
-    }
-    for (const type of ['chat', 'agent']) {
-      expect(
-        templateWantsFileSnapshots(getTemplate(type)!.config),
-        `${type} must not record file snapshots`,
-      ).toBe(false)
     }
     // Only safe_code carries the explicit override flag; code has no
     // `fileSnapshots:` in its frontmatter (parses to false) yet is enabled
@@ -557,10 +554,7 @@ describe('templateRegistry — manifest parse', () => {
     // `edit` group; the SuperEdit types never had it — and safe_code has no
     // shell to fall back on, so naming `Write` there left it unable to save a
     // memory at all.
-    for (const type of ['agent', 'chat']) {
-      expect(templateWriteToolName(getTemplate(type)!.config), type).toBe('Write')
-    }
-    for (const type of ['code', 'safe_code']) {
+    for (const type of ['agent', 'chat', 'code', 'safe_code']) {
       expect(templateWriteToolName(getTemplate(type)!.config), type).toBe('SuperEdit')
     }
   })
@@ -1267,12 +1261,12 @@ describe('templateRegistry — tool resolution helpers', () => {
     const cfg = getTemplate('agent')!.config
     const eagerTools = expandGroups(cfg.tools ?? [])
     const deferred = new Set(cfg.deferredTools ?? [])
-    // Absent from `agent` on purpose: `exec` (subsumed by agent's real Bash), `SuperEdit` (agent edits through hosted
-    // Write/Edit), `SuperShell` (registered only by a manifest listing `supershell`; none is bundled), and
-    // `ContinueInCode` (a chat's offer to move into a Code session; meaningless elsewhere).
+    // Absent from `agent` on purpose: `exec` (subsumed by agent's real Bash), `Write` / `Edit` / `NotebookEdit`
+    // (agent changes files through SuperEdit), `SuperShell` (registered only by a manifest listing `supershell`;
+    // none is bundled), and `ContinueInCode` (a chat's offer to move into a Code session; meaningless elsewhere).
     // `SendMessage` is in the `sessions` group as well as the deferred `agent-teams`
     // skill: the listed group loads it from the first request (F-36).
-    const agentExempt = new Set(['Exec', 'SuperEdit', 'SuperShell', 'ContinueInCode', 'SendMessage'])
+    const agentExempt = new Set(['Exec', 'Write', 'Edit', 'NotebookEdit', 'SuperShell', 'ContinueInCode', 'SendMessage'])
     for (const tool of allBundledTools('default')) {
       if (agentExempt.has(tool.name)) continue
       const isDeferredSkillTool =

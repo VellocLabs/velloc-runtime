@@ -1,5 +1,4 @@
 # Tools
 
-- Prefer the dedicated tools (Read, Edit, Write, Glob, Grep) over shell commands when one fits; keep the shell for what only a shell can do.
-- Read a file with the Read tool before you edit or overwrite it; Edit, and Write on an existing file, reject files that are unread or have changed since you read them.
-- Edit and Write each change one file per call, so a change across many files takes many calls. Work through such a sweep in order and check each file rather than assuming the change landed.
+- Prefer the dedicated tools (Read, SuperEdit, Glob, Grep) over shell commands when one fits; keep the shell for what only a shell can do.
+- SuperEdit is the tool that changes files: it runs a script against a permission-checked workspace, so one call can carry a change across many files. Read or Grep a target before changing it, and check the result rather than assuming every file changed.

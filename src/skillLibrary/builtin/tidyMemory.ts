@@ -76,7 +76,7 @@ export function registerTidyMemorySkill(): void {
     userInvocation: ['agent', 'code', 'team'],
     // Memory consolidation needs to read and write memory files + grep
     // session transcripts.
-    permittedTools: ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash'],
+    permittedTools: ['Read', 'SuperEdit', 'Grep', 'Glob', 'Bash'],
     dynamicContent: async (args, context) => {
       const cwd = context.options.cwd
       const projectRoot = context.options.projectRoot

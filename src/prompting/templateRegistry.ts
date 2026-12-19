@@ -8,6 +8,7 @@
 import { createBundledRegistry } from 'virtual:bundled-template-registry'
 import { expandGroups, isToolGroup, TOOL_GROUPS } from '../toolkit/builtin/toolGroups'
 import { isPluginTemplateId } from '../mods/ui/uiManifest'
+import { isLocalAccessConfined } from '../permissions/chatLocalAccess'
 import type {
   HolderFile,
   RegistryData,
@@ -283,6 +284,8 @@ export function templateWantsWorkspaceDiffTool(
   config: TemplateConfig | undefined,
 ): boolean {
   if (!templateWantsFileSnapshots(config)) return false
+  // A confined type has no workspace of its own to diff (F-13).
+  if (isLocalAccessConfined(config?.type)) return false
   const tools = config?.tools
   // Absent `tools` ⇒ the full set ⇒ has a shell ⇒ no WorkspaceDiff.
   if (!tools) return false

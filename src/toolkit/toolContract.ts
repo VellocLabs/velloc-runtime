@@ -65,6 +65,9 @@ export type ToolOutcome<T> = {
   /** A shell call's refused writes under the write guard, for the tool card
    *  only (F-45 G26); the model reads the note in `data`. */
   uiGuardRefusals?: ShellGuardRefusals
+  /** The files the call created or replaced, absolute; kept on the result's
+   *  detail record for the runtime, never sent to the model. */
+  writtenPaths?: string[]
   /**
    * The call failed but still returns a normal body. The result block is
    * flagged as an error (`isError` is the provider's error flag) while

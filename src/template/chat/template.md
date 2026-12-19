@@ -3,15 +3,16 @@ type: chat
 description: Conversation — web + chat + skills + memory; no access to the user's local files or shell; browser/UI deferred (activate on demand); no planning or scheduling.
 # Launcher name/title/icon for this type live in `src/template/index.md`.
 # A light conversational type. EAGER groups (tools:): read = Read/Glob/Grep,
-# edit = Write/Edit/NotebookEdit, webfetch = WebFetch, ask = AskUserQuestion,
+# superedit = SuperEdit, webfetch = WebFetch, ask = AskUserQuestion,
 # codehandoff = ContinueInCode, skills = Skill/ToolSearch, misc = Sleep.
 # EXCLUDED by omission: subagent, plan, schedule, shell.
-# Security: in a chat session the file tools are confined by the chat
-# local-access gate — read and write inside the memory dir, read-only inside
-# loaded skill roots and the session's uploads dir, denied everywhere else.
+# Security: in a chat session the file tools, and each path SuperEdit reaches,
+# are confined by the chat local-access gate — read and write inside the memory
+# dir, read-only inside loaded skill roots and the session's uploads dir,
+# denied everywhere else.
 tools:
   - read
-  - edit
+  - superedit
   - webfetch
   - ask
   - codehandoff
