@@ -3777,6 +3777,12 @@ export const zh: Messages = {
   'remote.dictation.stop': "停止语音输入",
   'remote.dictation.denied': "此页面的麦克风访问已被阻止。请在浏览器中允许后重试。",
   'remote.dictation.failed': "语音输入暂时不可用，请重试。",
+  'remote.dictation.opening': "正在打开麦克风…",
+  'remote.dictation.listening': "正在聆听…",
+  'remote.dictation.blocked': "麦克风已被阻止",
+  'remote.dictation.unavailable': "语音输入不可用",
+  'remote.dictation.language': "语音输入语言",
+  'remote.dictation.languageAuto': "自动（{language}）",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': '与桌面端的连接已断开',

@@ -27,6 +27,10 @@ export type SpeechRecognizer = {
   onresult: ((event: SpeechResultEvent) => void) | null
   onerror: ((event: { error?: string }) => void) | null
   onend: (() => void) | null
+  /** The microphone opened: the browser's question, if it asked one, was answered. */
+  onaudiostart?: (() => void) | null
+  /** The microphone closed; results still owed may follow, then `onend`. */
+  onaudioend?: (() => void) | null
   start(): void
   stop(): void
   abort(): void
@@ -70,17 +74,204 @@ const DEFAULT_SPEECH_LANGUAGE: Record<Locale, string> = {
   ko: 'ko-KR',
 }
 
+// The region a script stands for where a tag names the script and no region.
+const SCRIPT_REGION: Record<string, string> = { 'zh-hant': 'TW', 'zh-hans': 'CN' }
+
+// A browser's language tag as a recognition language: the language and, where
+// the tag has one, the region (`zh-Hant-TW` is `zh-TW`, `zh-Hant` too, and
+// `zh-yue-HK` is `zh-HK`). Only the subtag after the language, its
+// three-letter extensions and the script is a region: what follows
+// (variants, `-u-` and `-x-` extensions) is not read. Null for what is not
+// a tag.
+function recognitionTag(tag: string | undefined): string | null {
+  const parts = (tag ?? '').trim().split('-')
+  const language = (parts[0] ?? '').toLowerCase()
+  if (!/^[a-z]{2,3}$/.test(language)) return null
+  let at = 1
+  while (at <= 3 && /^[a-z]{3}$/i.test(parts[at] ?? '')) at += 1
+  const script = /^[a-z]{4}$/i.test(parts[at] ?? '') ? parts[at]!.toLowerCase() : null
+  const next = parts[script ? at + 1 : at] ?? ''
+  const region = /^([a-z]{2}|[0-9]{3})$/i.test(next)
+    ? next.toUpperCase()
+    : script
+      ? SCRIPT_REGION[`${language}-${script}`]
+      : undefined
+  return region ? `${language}-${region}` : language
+}
+
 /**
- * The language to recognise: the interface language, in the browser's own
+ * The interface language as a recognition language: in the browser's own
  * regional form when the browser lists one (`en-GB`, `zh-TW`), else that
  * language's default region.
  */
 export function dictationLanguage(locale: Locale, browserLanguages: readonly string[]): string {
-  const regional = browserLanguages.find(tag => {
-    const lower = tag.toLowerCase()
-    return lower.startsWith(`${locale}-`) && lower.length > locale.length + 1
-  })
-  return regional ?? DEFAULT_SPEECH_LANGUAGE[locale]
+  for (const listed of browserLanguages) {
+    const tag = recognitionTag(listed)
+    if (tag?.startsWith(`${locale}-`)) return tag
+  }
+  return DEFAULT_SPEECH_LANGUAGE[locale]
+}
+
+/** A language dictation can be set to: its recognition tag, and its name in that language. */
+export type DictationLanguage = { tag: string; name: string }
+
+/**
+ * The languages the person can set dictation to. A fixed list: the browser
+ * has no way to say which languages its speech service takes. The names are
+ * each language's own endonym, the same whatever the interface language, and
+ * deliberately not catalog entries.
+ */
+export const DICTATION_LANGUAGES: readonly DictationLanguage[] = [
+  { tag: 'zh-CN', name: '中文（普通话，简体）' },
+  { tag: 'zh-TW', name: '中文（國語，繁體）' },
+  { tag: 'zh-HK', name: '中文（粵語，香港）' },
+  { tag: 'en-US', name: 'English (United States)' },
+  { tag: 'en-GB', name: 'English (United Kingdom)' },
+  { tag: 'ja-JP', name: '日本語' },
+  { tag: 'ko-KR', name: '한국어' },
+  { tag: 'es-ES', name: 'Español (España)' },
+  { tag: 'es-MX', name: 'Español (México)' },
+  { tag: 'fr-FR', name: 'Français' },
+  { tag: 'de-DE', name: 'Deutsch' },
+  { tag: 'pt-BR', name: 'Português (Brasil)' },
+  { tag: 'it-IT', name: 'Italiano' },
+  { tag: 'ru-RU', name: 'Русский' },
+]
+
+/** Where the page keeps the chosen dictation language; absent means automatic. */
+export const DICTATION_LANGUAGE_STORAGE_KEY = 'nexus.dictationLanguage'
+
+/** The part of `Storage` the choice is kept in. */
+export type DictationChoiceStore = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
+
+function offeredTag(tag: string | null | undefined): string | null {
+  return DICTATION_LANGUAGES.find(language => language.tag === tag)?.tag ?? null
+}
+
+/**
+ * The language the person chose, or null for automatic: nothing stored, a
+ * value that is not on the list, or a store that cannot be read.
+ */
+export function readDictationChoice(store: DictationChoiceStore | null): string | null {
+  try {
+    return offeredTag(store?.getItem(DICTATION_LANGUAGE_STORAGE_KEY))
+  } catch {
+    return null
+  }
+}
+
+/** Keeps the choice; null, or a tag that is not on the list, puts it back to automatic. */
+export function writeDictationChoice(store: DictationChoiceStore | null, tag: string | null): void {
+  try {
+    const offered = offeredTag(tag)
+    if (offered) store?.setItem(DICTATION_LANGUAGE_STORAGE_KEY, offered)
+    else store?.removeItem(DICTATION_LANGUAGE_STORAGE_KEY)
+  } catch {
+    // A page that may not store has nothing kept.
+  }
+}
+
+/**
+ * The language of automatic dictation: the interface language's
+ * (`dictationLanguage`), unless the interface is in English, the language
+ * `resolveLocale` falls back to, and the browser's own first language is one
+ * the interface does not come in. There English is only a stand-in, and the browser's
+ * language is recognised: as an offered language where its region is not
+ * given, else as the browser names it.
+ */
+export function automaticDictationLanguage(
+  locale: Locale,
+  browserLanguages: readonly string[],
+): string {
+  const first = recognitionTag(browserLanguages[0])
+  if (first === null || locale !== 'en') return dictationLanguage(locale, browserLanguages)
+  const language = first.split('-')[0]!
+  if (Object.hasOwn(DEFAULT_SPEECH_LANGUAGE, language)) return dictationLanguage(locale, browserLanguages)
+  if (first !== language) return first
+  return DICTATION_LANGUAGES.find(offered => offered.tag.startsWith(`${language}-`))?.tag ?? first
+}
+
+/** The language to recognise: the person's choice when it is on the list, else the automatic one. */
+export function resolveDictationLanguage(
+  choice: string | null,
+  locale: Locale,
+  browserLanguages: readonly string[],
+): string {
+  return offeredTag(choice) ?? automaticDictationLanguage(locale, browserLanguages)
+}
+
+/**
+ * A language's own name: the list's where it has the tag, else the browser's
+ * name for it, else the tag itself.
+ */
+export function dictationLanguageName(tag: string): string {
+  const lower = tag.toLowerCase()
+  const offered = DICTATION_LANGUAGES.find(language => language.tag.toLowerCase() === lower)
+  if (offered) return offered.name
+  try {
+    return new Intl.DisplayNames([tag], { type: 'language', languageDisplay: 'standard' }).of(tag) ?? tag
+  } catch {
+    return tag
+  }
+}
+
+// The page's storage, or null where the browser refuses it.
+function pageStorage(): DictationChoiceStore | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+// The choice as every composer on the page shows it: read from the page's
+// storage when first asked for, held here while anything listens for it.
+let heldChoice: string | null | undefined
+const choiceListeners = new Set<() => void>()
+
+function holdChoice(tag: string | null): void {
+  if (tag === heldChoice) return
+  heldChoice = tag
+  for (const listener of [...choiceListeners]) listener()
+}
+
+// Another tab of the same page chose, or its storage was cleared: this one follows.
+function onStorage(event: StorageEvent): void {
+  if (event.key !== null && event.key !== DICTATION_LANGUAGE_STORAGE_KEY) return
+  holdChoice(readDictationChoice(pageStorage()))
+}
+
+/** The dictation language chosen on this page, or null for automatic. */
+export function dictationChoice(): string | null {
+  if (heldChoice === undefined) heldChoice = readDictationChoice(pageStorage())
+  return heldChoice
+}
+
+/**
+ * Chooses the dictation language (null for automatic) for every composer on
+ * the page and keeps it in the page's storage; a page that may not store
+ * has it for as long as a composer shows it.
+ */
+export function chooseDictationLanguage(tag: string | null): void {
+  const offered = offeredTag(tag)
+  writeDictationChoice(pageStorage(), offered)
+  holdChoice(offered)
+}
+
+/** Calls `listener` whenever the choice changes, here or in another tab. Returns the unsubscribe. */
+export function subscribeDictationChoice(listener: () => void): () => void {
+  if (choiceListeners.size === 0) {
+    // Nothing followed the storage until now: the next read is a fresh one.
+    heldChoice = undefined
+    if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)
+  }
+  choiceListeners.add(listener)
+  return () => {
+    choiceListeners.delete(listener)
+    if (choiceListeners.size > 0) return
+    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
+    heldChoice = undefined
+  }
 }
 
 /** The transcript of the results from index `from` on, final and interim. */
@@ -126,6 +317,18 @@ export function dictationFailureOf(error: string | undefined): DictationFailure 
 
 export type DictationStatus = 'idle' | 'listening'
 
+/**
+ * What a listening dictation is doing, for the button to show: `opening`
+ * until the microphone is open (the browser may be asking for it), `ready`
+ * while it is open and no words are arriving, `speech` while a phrase is
+ * being recognised, `closing` once the microphone is closed or was asked to
+ * close and only the results still owed can arrive.
+ * `speech` is read from the results alone, an interim result with words in
+ * it being a phrase in progress: a recognizer's sound and speech events fire for any noise and,
+ * in a continuous recognition, do not end until the microphone closes.
+ */
+export type DictationActivity = 'opening' | 'ready' | 'speech' | 'closing'
+
 export type DictationOptions = {
   /** A new recognizer; may throw where the browser refuses one. */
   create: () => SpeechRecognizer
@@ -136,6 +339,8 @@ export type DictationOptions = {
   writeText: (text: string) => void
   onStatus: (status: DictationStatus) => void
   onFailure: (failure: DictationFailure) => void
+  /** Told while listening, each time the activity changes; starts at `opening`. */
+  onActivity?: (activity: DictationActivity) => void
 }
 
 export type Dictation = {
@@ -146,6 +351,8 @@ export type Dictation = {
   /** Ends listening at once; nothing further is written. */
   dispose(): void
   listening(): boolean
+  /** Listening and meant to go on: neither asked to stop nor closed by the browser. */
+  continuing(): boolean
 }
 
 /**
@@ -157,6 +364,9 @@ export type Dictation = {
  * revised when the person typed is not written a second time. A box found
  * empty after dictation wrote into it was sent or cleared: the dictation ends
  * there, so nothing said afterwards starts the next message unasked.
+ * `onActivity` follows the microphone: `opening` from the start until it is
+ * open, `ready` and `speech` as phrases come and go, `closing` once `stop()`
+ * asked the recognizer to finish or the browser closed the microphone itself.
  */
 export function createDictation(options: DictationOptions): Dictation {
   let recognizer: SpeechRecognizer | null = null
@@ -165,6 +375,13 @@ export function createDictation(options: DictationOptions): Dictation {
   // The count of results the last write put on screen.
   let shown = 0
   let written: string | null = null
+  let activity: DictationActivity = 'opening'
+
+  const show = (next: DictationActivity) => {
+    if (activity === next) return
+    activity = next
+    options.onActivity?.(next)
+  }
 
   const finish = () => {
     const ended = recognizer
@@ -172,6 +389,8 @@ export function createDictation(options: DictationOptions): Dictation {
     ended.onresult = null
     ended.onerror = null
     ended.onend = null
+    ended.onaudiostart = null
+    ended.onaudioend = null
     recognizer = null
     options.onStatus('idle')
   }
@@ -204,6 +423,7 @@ export function createDictation(options: DictationOptions): Dictation {
       from = 0
       shown = 0
       written = null
+      activity = 'opening'
       next.onresult = event => {
         if (recognizer !== next) return
         const current = options.readText()
@@ -219,6 +439,19 @@ export function createDictation(options: DictationOptions): Dictation {
         written = text
         shown = event.results.length
         if (text !== current) options.writeText(text)
+        // A phrase still being revised is speech in progress, unless the
+        // recognizer took it back to nothing; a result also shows the
+        // microphone open where no audio event said so.
+        const last = event.results[event.results.length - 1]
+        const inProgress =
+          last !== undefined && last.isFinal !== true && (last[0]?.transcript ?? '').trim() !== ''
+        if (activity !== 'closing') show(inProgress ? 'speech' : 'ready')
+      }
+      next.onaudiostart = () => {
+        if (recognizer === next && activity === 'opening') show('ready')
+      }
+      next.onaudioend = () => {
+        if (recognizer === next) show('closing')
       }
       next.onerror = event => {
         if (recognizer !== next) return
@@ -229,6 +462,7 @@ export function createDictation(options: DictationOptions): Dictation {
         if (recognizer === next) finish()
       }
       recognizer = next
+      options.onActivity?.('opening')
       try {
         next.start()
       } catch {
@@ -240,13 +474,16 @@ export function createDictation(options: DictationOptions): Dictation {
       if (recognizer === next) options.onStatus('listening')
     },
     stop() {
+      if (!recognizer) return
+      show('closing')
       try {
-        recognizer?.stop()
+        recognizer.stop()
       } catch {
         finish()
       }
     },
     dispose: end,
     listening: () => recognizer !== null,
+    continuing: () => recognizer !== null && activity !== 'closing',
   }
 }

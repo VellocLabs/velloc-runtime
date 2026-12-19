@@ -72,6 +72,11 @@ const ALLOWLIST: Record<string, Row> = {
     kind: 'view',
     why: "whether THIS browser already dismissed or acted on the install-as-app tip; another device decides for itself",
   },
+  'browser/webview/remote/speechDictation.ts': {
+    keys: ['nexus.dictationLanguage'],
+    kind: 'view',
+    why: "which language THIS browser's dictation listens for, when its person chose one over automatic; a preference of this page's microphone button, another device chooses its own",
+  },
   'glic/warmSharedWorker.ts': {
     keys: ['nexus.remoteDevicePairing'],
     kind: 'client',

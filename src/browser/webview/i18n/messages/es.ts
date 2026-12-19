@@ -3910,6 +3910,12 @@ export const es: Messages = {
   'remote.dictation.stop': "Detener el dictado",
   'remote.dictation.denied': "El acceso al micrófono está bloqueado para esta página. Permítalo en el navegador y vuelva a intentarlo.",
   'remote.dictation.failed': "El dictado no está disponible en este momento. Vuelva a intentarlo.",
+  'remote.dictation.opening': "Abriendo el micrófono…",
+  'remote.dictation.listening': "Escuchando…",
+  'remote.dictation.blocked': "Micrófono bloqueado",
+  'remote.dictation.unavailable': "Dictado no disponible",
+  'remote.dictation.language': "Idioma del dictado",
+  'remote.dictation.languageAuto': "Automático ({language})",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Se perdió la conexión con su escritorio',

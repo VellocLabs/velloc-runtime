@@ -287,7 +287,7 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
         </AuiIf>
       </div>
       {!awaitingAnswer && <ComposerInputHintLine enterSends={enterSends} />}
-      <div className="ml-auto flex items-center gap-1">
+      <div className="ml-auto flex min-w-0 items-center gap-1">
         <ComposerDictationButton disabled={dictationDisabled} />
         {showContinue && (
           <TooltipIconButton

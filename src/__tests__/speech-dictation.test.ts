@@ -7,12 +7,23 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import {
+  DICTATION_LANGUAGES,
+  DICTATION_LANGUAGE_STORAGE_KEY,
+  automaticDictationLanguage,
+  chooseDictationLanguage,
   createDictation,
+  dictationChoice,
   dictationFailureOf,
   dictationLanguage,
+  dictationLanguageName,
   joinDictation,
+  readDictationChoice,
+  resolveDictationLanguage,
   speechRecognizerCtor,
   spokenText,
+  subscribeDictationChoice,
+  writeDictationChoice,
+  type DictationChoiceStore,
   type SpeechRecognizer,
   type SpeechResultList,
 } from '../browser/webview/remote/speechDictation'
@@ -30,6 +41,8 @@ class FakeRecognizer implements SpeechRecognizer {
   onresult: SpeechRecognizer['onresult'] = null
   onerror: SpeechRecognizer['onerror'] = null
   onend: SpeechRecognizer['onend'] = null
+  onaudiostart: SpeechRecognizer['onaudiostart'] = null
+  onaudioend: SpeechRecognizer['onaudioend'] = null
   started = 0
   stopped = 0
   aborted = 0
@@ -67,6 +80,7 @@ function rig(
   const recognizers: FakeRecognizer[] = []
   const statuses: string[] = []
   const failures: string[] = []
+  const activities: string[] = []
   const writeText = vi.fn((next: string) => {
     text = next
   })
@@ -84,12 +98,14 @@ function rig(
     writeText,
     onStatus: status => statuses.push(status),
     onFailure: failure => failures.push(failure),
+    onActivity: activity => activities.push(activity),
   })
   return {
     dictation,
     recognizers,
     statuses,
     failures,
+    activities,
     writeText,
     text: () => text,
     /** The person (or a send) changes the box. */
@@ -342,5 +358,294 @@ describe('one dictation', () => {
     ended.dictation.start()
     expect(ended.statuses).toEqual(['idle'])
     expect(ended.dictation.listening()).toBe(false)
+  })
+})
+
+describe('what a listening dictation is doing', () => {
+  it('is opening until the microphone is open, then follows the phrases', () => {
+    const { dictation, recognizers, activities } = rig()
+    dictation.start()
+    const recognizer = recognizers[0]!
+    // The browser may be asking for the microphone: nothing is heard yet.
+    expect(activities).toEqual(['opening'])
+    recognizer.onaudiostart?.()
+    expect(activities).toEqual(['opening', 'ready'])
+    // A phrase in progress is speech; firmed up, the microphone is at rest.
+    recognizer.say(0, ['fix', false])
+    recognizer.say(0, ['fix the', false])
+    expect(activities).toEqual(['opening', 'ready', 'speech'])
+    recognizer.say(0, ['fix the parser', true])
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'ready'])
+    recognizer.say(1, ['fix the parser', true], [' now', false])
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'ready', 'speech'])
+    // The microphone opens once: a repeated audio event does not undo speech.
+    recognizer.onaudiostart?.()
+    expect(activities[activities.length - 1]).toBe('speech')
+  })
+
+  it('does not call a phrase the recognizer took back speech', () => {
+    const { dictation, recognizers, activities, text } = rig()
+    dictation.start()
+    recognizers[0]!.onaudiostart?.()
+    recognizers[0]!.say(0, ['hm', false])
+    recognizers[0]!.say(0, ['', false])
+    expect(text()).toBe('')
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'ready'])
+    recognizers[0]!.say(0, ['  ', false])
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'ready'])
+  })
+
+  it('takes a result as the microphone being open where no audio event said so', () => {
+    const { dictation, recognizers, activities } = rig()
+    dictation.start()
+    recognizers[0]!.say(0, ['fix', false])
+    expect(activities).toEqual(['opening', 'speech'])
+    recognizers[0]!.say(0, ['fix', true])
+    expect(activities).toEqual(['opening', 'speech', 'ready'])
+  })
+
+  it('is closing once asked to stop, whatever still arrives, and says nothing after the end', () => {
+    const { dictation, recognizers, activities, text } = rig()
+    dictation.start()
+    const recognizer = recognizers[0]!
+    recognizer.onaudiostart?.()
+    recognizer.say(0, ['almost', false])
+    dictation.stop()
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
+    // Words in flight still land; the button does not light up again.
+    recognizer.say(0, ['almost done', false])
+    recognizer.onaudiostart?.()
+    recognizer.say(0, ['almost done', true])
+    expect(text()).toBe('almost done')
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
+    recognizer.end()
+    // The ended recognizer's events reach nothing.
+    expect(recognizer.onaudiostart).toBeNull()
+    expect(recognizer.onaudioend).toBeNull()
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
+  })
+
+  it('is closing when the browser closes the microphone itself, before the end', () => {
+    const { dictation, recognizers, activities, statuses, text } = rig()
+    dictation.start()
+    const recognizer = recognizers[0]!
+    recognizer.onaudiostart?.()
+    recognizer.say(0, ['one more', false])
+    recognizer.onaudioend?.()
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
+    // The result still owed lands without lighting the button.
+    recognizer.say(0, ['one more thing', true])
+    expect(text()).toBe('one more thing')
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
+    expect(statuses).toEqual(['listening'])
+    recognizer.end()
+    expect(statuses).toEqual(['listening', 'idle'])
+  })
+
+  it('starts each dictation at opening, also after one that was mid-phrase', () => {
+    const { dictation, recognizers, activities } = rig()
+    dictation.start()
+    recognizers[0]!.onaudiostart?.()
+    recognizers[0]!.say(0, ['half a', false])
+    dictation.dispose()
+    dictation.start()
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'opening'])
+    recognizers[1]!.onaudiostart?.()
+    expect(activities[activities.length - 1]).toBe('ready')
+  })
+
+  it('is continuing while it listens, until it is asked to stop or the browser closes the microphone', () => {
+    const asked = rig()
+    expect(asked.dictation.continuing()).toBe(false)
+    asked.dictation.start()
+    expect(asked.dictation.continuing()).toBe(true)
+    asked.recognizers[0]!.onaudiostart?.()
+    expect(asked.dictation.continuing()).toBe(true)
+    asked.dictation.stop()
+    expect(asked.dictation.listening()).toBe(true)
+    expect(asked.dictation.continuing()).toBe(false)
+
+    const closed = rig()
+    closed.dictation.start()
+    closed.recognizers[0]!.onaudioend?.()
+    expect(closed.dictation.listening()).toBe(true)
+    expect(closed.dictation.continuing()).toBe(false)
+    closed.recognizers[0]!.onend?.()
+    expect(closed.dictation.continuing()).toBe(false)
+    // A new start is a new dictation to carry on.
+    closed.dictation.start()
+    expect(closed.dictation.continuing()).toBe(true)
+  })
+
+  it('needs no listener for the activity', () => {
+    const recognizer = new FakeRecognizer()
+    const dictation = createDictation({
+      create: () => recognizer,
+      language: 'en-US',
+      readText: () => '',
+      writeText: () => {},
+      onStatus: () => {},
+      onFailure: () => {},
+    })
+    dictation.start()
+    recognizer.onaudiostart?.()
+    recognizer.say(0, ['hello', false])
+    recognizer.onaudioend?.()
+    dictation.stop()
+    expect(dictation.listening()).toBe(true)
+  })
+})
+
+describe('the language the person chooses', () => {
+  /** A page store over a plain map; `broken` makes every call throw. */
+  function store(initial: Record<string, string> = {}, broken = false): DictationChoiceStore & { kept: Map<string, string> } {
+    const kept = new Map(Object.entries(initial))
+    const guard = () => {
+      if (broken) throw new Error('storage refused')
+    }
+    return {
+      kept,
+      getItem: key => (guard(), kept.get(key) ?? null),
+      setItem: (key, value) => (guard(), void kept.set(key, value)),
+      removeItem: key => (guard(), void kept.delete(key)),
+    }
+  }
+
+  it('offers well-formed, distinct tags, each with a name', () => {
+    const tags = DICTATION_LANGUAGES.map(language => language.tag)
+    expect(new Set(tags).size).toBe(tags.length)
+    for (const { tag, name } of DICTATION_LANGUAGES) {
+      expect(tag, tag).toMatch(/^[a-z]{2}-[A-Z]{2}$/)
+      expect(name.trim(), tag).not.toBe('')
+    }
+    // The seven interface languages can each be chosen.
+    for (const tag of ['en-US', 'zh-CN', 'es-ES', 'fr-FR', 'de-DE', 'ja-JP', 'ko-KR']) {
+      expect(tags, tag).toContain(tag)
+    }
+  })
+
+  it('reads a kept choice, and automatic from nothing, an unknown value or a store that throws', () => {
+    expect(readDictationChoice(store({ [DICTATION_LANGUAGE_STORAGE_KEY]: 'ja-JP' }))).toBe('ja-JP')
+    expect(readDictationChoice(store())).toBeNull()
+    expect(readDictationChoice(store({ [DICTATION_LANGUAGE_STORAGE_KEY]: 'xx-XX' }))).toBeNull()
+    expect(readDictationChoice(store({ [DICTATION_LANGUAGE_STORAGE_KEY]: '' }))).toBeNull()
+    expect(readDictationChoice(store({ [DICTATION_LANGUAGE_STORAGE_KEY]: 'ja-JP' }, true))).toBeNull()
+    expect(readDictationChoice(null)).toBeNull()
+  })
+
+  it('keeps a choice on the list, and clears it for automatic or a tag that is not offered', () => {
+    const page = store()
+    writeDictationChoice(page, 'zh-CN')
+    expect(page.kept.get(DICTATION_LANGUAGE_STORAGE_KEY)).toBe('zh-CN')
+    writeDictationChoice(page, null)
+    expect(page.kept.has(DICTATION_LANGUAGE_STORAGE_KEY)).toBe(false)
+    writeDictationChoice(page, 'de-DE')
+    writeDictationChoice(page, 'xx-XX')
+    expect(page.kept.has(DICTATION_LANGUAGE_STORAGE_KEY)).toBe(false)
+    // A store that refuses, or none at all, is not an error.
+    expect(() => writeDictationChoice(store({}, true), 'zh-CN')).not.toThrow()
+    expect(() => writeDictationChoice(null, 'zh-CN')).not.toThrow()
+  })
+
+  it('the interface language is recognised in the browser\'s regional form, else its default region', () => {
+    expect(dictationLanguage('en', ['en-GB', 'en'])).toBe('en-GB')
+    expect(dictationLanguage('en', ['fr-FR', 'en-au'])).toBe('en-AU')
+    expect(dictationLanguage('zh', ['zh-Hant-TW'])).toBe('zh-TW')
+    expect(dictationLanguage('es', ['es-419'])).toBe('es-419')
+    // No region listed for it: the default one.
+    expect(dictationLanguage('zh', ['zh', 'en-US'])).toBe('zh-CN')
+    expect(dictationLanguage('ja', [])).toBe('ja-JP')
+    expect(dictationLanguage('en', ['english', 'en_GB', ''])).toBe('en-US')
+  })
+
+  it('reads a Chinese script without a region as its region, and nothing past the region as one', () => {
+    expect(dictationLanguage('zh', ['zh-Hant', 'zh-CN'])).toBe('zh-TW')
+    expect(dictationLanguage('zh', ['zh-Hans'])).toBe('zh-CN')
+    expect(dictationLanguage('zh', ['zh-Hant-HK'])).toBe('zh-HK')
+    // A three-letter extension of the language stands before the script and the region.
+    expect(dictationLanguage('zh', ['zh-cmn-Hans-CN'])).toBe('zh-CN')
+    expect(dictationLanguage('zh', ['zh-yue-HK'])).toBe('zh-HK')
+    expect(dictationLanguage('zh', ['zh-cmn-Hant'])).toBe('zh-TW')
+    // The keys of an extension and private-use subtags are not countries.
+    expect(dictationLanguage('ja', ['ja-u-ca-japanese'])).toBe('ja-JP')
+    expect(dictationLanguage('en', ['en-u-hc-h23'])).toBe('en-US')
+    expect(dictationLanguage('de', ['de-x-at'])).toBe('de-DE')
+    expect(dictationLanguage('en', ['en-GB-u-hc-h23'])).toBe('en-GB')
+    expect(automaticDictationLanguage('en', ['sl-rozaj-biske'])).toBe('sl')
+  })
+
+  it('automatic follows the interface language where the browser\'s first language is one the interface comes in', () => {
+    // The interface was set to another language than the browser's: it wins.
+    expect(automaticDictationLanguage('zh', ['en-US', 'zh-CN'])).toBe('zh-CN')
+    expect(automaticDictationLanguage('en', ['zh-CN', 'en-GB'])).toBe('en-GB')
+    expect(automaticDictationLanguage('en', ['zh-CN'])).toBe('en-US')
+    expect(automaticDictationLanguage('fr', ['fr'])).toBe('fr-FR')
+    expect(automaticDictationLanguage('zh', ['zh-Hant-TW'])).toBe('zh-TW')
+    // An interface in another language than English was set, not fallen back to.
+    expect(automaticDictationLanguage('zh', ['nl-NL'])).toBe('zh-CN')
+    expect(automaticDictationLanguage('ja', ['pt-BR', 'ja'])).toBe('ja-JP')
+  })
+
+  it('automatic is the browser\'s first language where an English interface stands in for it', () => {
+    expect(automaticDictationLanguage('en', ['pt-PT', 'en-US'])).toBe('pt-PT')
+    expect(automaticDictationLanguage('en', ['nl-NL'])).toBe('nl-NL')
+    expect(automaticDictationLanguage('en', ['sr-Latn-RS'])).toBe('sr-RS')
+    // No region given: the offered language's, or the bare language where none is offered.
+    expect(automaticDictationLanguage('en', ['pt', 'en'])).toBe('pt-BR')
+    expect(automaticDictationLanguage('en', ['it'])).toBe('it-IT')
+    expect(automaticDictationLanguage('en', ['nl'])).toBe('nl')
+  })
+
+  it('automatic is the interface language where the browser reports no usable language', () => {
+    expect(automaticDictationLanguage('ja', [])).toBe('ja-JP')
+    expect(automaticDictationLanguage('zh', [''])).toBe('zh-CN')
+    expect(automaticDictationLanguage('en', ['not a tag', 'en-GB'])).toBe('en-GB')
+    expect(automaticDictationLanguage('de', ['*'])).toBe('de-DE')
+  })
+
+  it('recognises the chosen language when it is on the list, else the automatic one', () => {
+    expect(resolveDictationLanguage('ja-JP', 'en', ['en-US'])).toBe('ja-JP')
+    expect(resolveDictationLanguage(null, 'en', ['pt-PT'])).toBe('pt-PT')
+    expect(resolveDictationLanguage('xx-XX', 'zh', ['en-US'])).toBe('zh-CN')
+    expect(resolveDictationLanguage(null, 'ko', [])).toBe('ko-KR')
+  })
+
+  it('names a language in its own words: the list\'s name, else the browser\'s, else the tag', () => {
+    expect(dictationLanguageName('ja-JP')).toBe('日本語')
+    expect(dictationLanguageName('JA-jp')).toBe('日本語')
+    expect(dictationLanguageName('en-CA')).toMatch(/English/)
+    expect(dictationLanguageName('en-CA')).toMatch(/Canad/)
+    expect(dictationLanguageName('not a tag')).toBe('not a tag')
+  })
+})
+
+describe('the choice of one page', () => {
+  it('is automatic with nothing chosen, and the chosen language for everything that listens for it', () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const offFirst = subscribeDictationChoice(first)
+    const offSecond = subscribeDictationChoice(second)
+    try {
+      expect(dictationChoice()).toBeNull()
+      chooseDictationLanguage('ko-KR')
+      expect(dictationChoice()).toBe('ko-KR')
+      expect(first).toHaveBeenCalledTimes(1)
+      expect(second).toHaveBeenCalledTimes(1)
+      // The same choice again is no change.
+      chooseDictationLanguage('ko-KR')
+      expect(first).toHaveBeenCalledTimes(1)
+      // A tag that is not offered is automatic.
+      chooseDictationLanguage('xx-XX')
+      expect(dictationChoice()).toBeNull()
+      expect(first).toHaveBeenCalledTimes(2)
+      offSecond()
+      chooseDictationLanguage('de-DE')
+      expect(first).toHaveBeenCalledTimes(3)
+      expect(second).toHaveBeenCalledTimes(2)
+    } finally {
+      chooseDictationLanguage(null)
+      offFirst()
+      offSecond()
+    }
   })
 })
