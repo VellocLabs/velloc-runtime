@@ -14,13 +14,24 @@
  * moment why a dictation failed; the struck-through microphone and its
  * tooltip stay until the next press.
  * A small button left of it names the language being recognised and opens
- * the list to choose from: automatic (the browser's own language) or one of
- * the offered languages. The choice is kept in the page's storage; changed
- * while listening, the dictation starts again in the new language.
+ * the list to choose from: automatic (the interface language, or the
+ * browser's own where the interface does not come in it) or one of the
+ * offered languages. The choice is the page's, the same in every composer,
+ * and kept in the page's storage; changed while listening, the dictation
+ * carries on in the new language.
  */
 import { useComposerRuntime } from "@assistant-ui/react";
 import { CheckIcon, MicIcon, MicOffIcon } from "lucide-react";
-import { type FC, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type FC,
+  type KeyboardEvent,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { Button } from "@/components/ui/button";
@@ -30,14 +41,14 @@ import { useLocale, useT } from "@/browser/webview/i18n";
 import {
   DICTATION_LANGUAGES,
   automaticDictationLanguage,
+  chooseDictationLanguage,
   createDictation,
+  dictationChoice,
   dictationLanguageName,
-  readDictationChoice,
   resolveDictationLanguage,
   speechRecognizerCtor,
-  writeDictationChoice,
+  subscribeDictationChoice,
   type DictationActivity,
-  type DictationChoiceStore,
   type DictationFailure,
   type DictationStatus,
   type SpeechRecognizerCtor,
@@ -55,13 +66,23 @@ function browserLanguages(): readonly string[] {
   return navigator.language ? [navigator.language] : [];
 }
 
-// The page's storage, or null where the browser refuses it.
-function pageStorage(): DictationChoiceStore | null {
-  try {
-    return typeof localStorage === "undefined" ? null : localStorage;
-  } catch {
-    return null;
-  }
+// The up and down arrows, Home and End move through the rows of the language list.
+function moveThroughRows(event: KeyboardEvent<HTMLElement>) {
+  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
+  const at = rows.indexOf(document.activeElement as HTMLElement);
+  const to =
+    event.key === "ArrowDown"
+      ? (at + 1) % rows.length
+      : event.key === "ArrowUp"
+        ? (at <= 0 ? rows.length : at) - 1
+        : event.key === "Home"
+          ? 0
+          : event.key === "End"
+            ? rows.length - 1
+            : -1;
+  if (to < 0) return;
+  event.preventDefault();
+  rows[to]?.focus();
 }
 
 /**
@@ -77,6 +98,10 @@ const DictationLanguageMenu: FC<{
 }> = ({ choice, language, automatic, disabled, onPick }) => {
   const t = useT();
   const [open, setOpen] = useState(false);
+  // A list hidden because the button went inert stays closed when it is live again.
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
   const label = t("remote.dictation.language");
   const rows: Array<{ tag: string | null; name: string }> = [
     { tag: null, name: t("remote.dictation.languageAuto", { language: dictationLanguageName(automatic) }) },
@@ -96,7 +121,7 @@ const DictationLanguageMenu: FC<{
               disabled={disabled}
               className="aui-composer-dictation-language h-8 min-w-8 rounded-full px-1.5 text-[11px] font-semibold uppercase text-muted-foreground"
             >
-              {language.split("-")[0]}
+              {language}
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>
@@ -112,6 +137,7 @@ const DictationLanguageMenu: FC<{
         aria-label={label}
         data-testid="composer-dictation-languages"
         className="max-h-72 w-60 overflow-y-auto p-1"
+        onKeyDown={moveThroughRows}
       >
         {rows.map((row) => {
           const picked = row.tag === choice;
@@ -149,11 +175,12 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
   // Failures counted, and the count whose line has been said long enough.
   const [failures, setFailures] = useState(0);
   const [saidFailures, setSaidFailures] = useState(0);
-  // The chosen language, or null for automatic.
-  const [choice, setChoice] = useState<string | null>(() => readDictationChoice(pageStorage()));
+  // The page's chosen language, or null for automatic.
+  const choice = useSyncExternalStore(subscribeDictationChoice, dictationChoice, () => null);
   const automatic = automaticDictationLanguage(locale, browserLanguages());
   const language = resolveDictationLanguage(choice, locale, browserLanguages());
-  // Set when the language changes under a listening dictation: the next one starts itself.
+  // Set when a dictation is replaced while it listens (its language changed):
+  // the one that replaces it starts itself.
   const resume = useRef(false);
   // The text dictation itself last put in the box, until the box reports it.
   const ownWrite = useRef<string | null>(null);
@@ -176,21 +203,19 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
       }),
     [ctor, language, composer],
   );
-  useEffect(() => () => dictation.dispose(), [dictation]);
+  useEffect(
+    () => () => {
+      // One the person stopped, or whose microphone the browser closed, is not carried on.
+      resume.current = dictation.continuing();
+      dictation.dispose();
+    },
+    [dictation],
+  );
   useEffect(() => {
-    if (!resume.current) return;
+    const carryOn = resume.current;
     resume.current = false;
-    dictation.start();
-  }, [dictation]);
-  const pickLanguage = (tag: string | null) => {
-    if (tag === choice) return;
-    const next = resolveDictationLanguage(tag, locale, browserLanguages());
-    resume.current = next !== language && dictation.listening();
-    writeDictationChoice(pageStorage(), tag);
-    setChoice(tag);
-  };
-  useEffect(() => {
     if (disabled) dictation.dispose();
+    else if (carryOn) dictation.start();
   }, [disabled, dictation]);
   // A box emptied while listening was sent or cleared: the dictation ends with
   // it, so nothing said afterwards lands in the next message unasked. A box
@@ -248,7 +273,7 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
         language={language}
         automatic={automatic}
         disabled={disabled}
-        onPick={pickLanguage}
+        onPick={chooseDictationLanguage}
       />
       <TooltipIconButton
         data-testid="composer-dictation"

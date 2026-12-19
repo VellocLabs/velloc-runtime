@@ -74,17 +74,27 @@ const DEFAULT_SPEECH_LANGUAGE: Record<Locale, string> = {
   ko: 'ko-KR',
 }
 
+// A browser's language tag as a recognition language: the language and, where
+// the tag has one, the region (`zh-Hant-TW` is `zh-TW`). Null for what is not a tag.
+function recognitionTag(tag: string | undefined): string | null {
+  const parts = (tag ?? '').trim().split('-')
+  const language = (parts[0] ?? '').toLowerCase()
+  if (!/^[a-z]{2,3}$/.test(language)) return null
+  const region = parts.slice(1).find(part => /^([a-z]{2}|[0-9]{3})$/i.test(part))
+  return region ? `${language}-${region.toUpperCase()}` : language
+}
+
 /**
  * The interface language as a recognition language: in the browser's own
  * regional form when the browser lists one (`en-GB`, `zh-TW`), else that
- * language's default region. The fallback of `automaticDictationLanguage`.
+ * language's default region.
  */
 export function dictationLanguage(locale: Locale, browserLanguages: readonly string[]): string {
-  const regional = browserLanguages.find(tag => {
-    const lower = tag.toLowerCase()
-    return lower.startsWith(`${locale}-`) && lower.length > locale.length + 1
-  })
-  return regional ?? DEFAULT_SPEECH_LANGUAGE[locale]
+  for (const listed of browserLanguages) {
+    const tag = recognitionTag(listed)
+    if (tag?.startsWith(`${locale}-`)) return tag
+  }
+  return DEFAULT_SPEECH_LANGUAGE[locale]
 }
 
 /** A language dictation can be set to: its recognition tag, and its name in that language. */
@@ -141,24 +151,27 @@ export function writeDictationChoice(store: DictationChoiceStore | null, tag: st
     if (offered) store?.setItem(DICTATION_LANGUAGE_STORAGE_KEY, offered)
     else store?.removeItem(DICTATION_LANGUAGE_STORAGE_KEY)
   } catch {
-    // A page that may not store keeps the choice until it is closed.
+    // A page that may not store has nothing kept.
   }
 }
 
-// A language tag as a browser reports one: `en`, `en-US`, `zh-Hant-TW`.
-const LANGUAGE_TAG = /^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i
-
 /**
- * The language of automatic dictation: the browser's own first language,
- * which follows the system's, whatever the interface language is; where the
- * browser reports none, the interface language's (`dictationLanguage`).
+ * The language of automatic dictation: the interface language's
+ * (`dictationLanguage`), unless the browser's own first language is one the
+ * interface does not come in. There the interface is only a stand-in, and the
+ * browser's language is recognised: as an offered language where its region
+ * is not given, else as the browser names it.
  */
 export function automaticDictationLanguage(
   locale: Locale,
   browserLanguages: readonly string[],
 ): string {
-  const first = browserLanguages[0]?.trim()
-  return first && LANGUAGE_TAG.test(first) ? first : dictationLanguage(locale, browserLanguages)
+  const first = recognitionTag(browserLanguages[0])
+  if (first === null) return dictationLanguage(locale, browserLanguages)
+  const language = first.split('-')[0]!
+  if (Object.hasOwn(DEFAULT_SPEECH_LANGUAGE, language)) return dictationLanguage(locale, browserLanguages)
+  if (first !== language) return first
+  return DICTATION_LANGUAGES.find(offered => offered.tag.startsWith(`${language}-`))?.tag ?? first
 }
 
 /** The language to recognise: the person's choice when it is on the list, else the automatic one. */
@@ -170,10 +183,78 @@ export function resolveDictationLanguage(
   return offeredTag(choice) ?? automaticDictationLanguage(locale, browserLanguages)
 }
 
-/** A language's own name where the list has the tag, else the tag itself. */
+/**
+ * A language's own name: the list's where it has the tag, else the browser's
+ * name for it, else the tag itself.
+ */
 export function dictationLanguageName(tag: string): string {
   const lower = tag.toLowerCase()
-  return DICTATION_LANGUAGES.find(language => language.tag.toLowerCase() === lower)?.name ?? tag
+  const offered = DICTATION_LANGUAGES.find(language => language.tag.toLowerCase() === lower)
+  if (offered) return offered.name
+  try {
+    return new Intl.DisplayNames([tag], { type: 'language', languageDisplay: 'standard' }).of(tag) ?? tag
+  } catch {
+    return tag
+  }
+}
+
+// The page's storage, or null where the browser refuses it.
+function pageStorage(): DictationChoiceStore | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage
+  } catch {
+    return null
+  }
+}
+
+// The choice as every composer on the page shows it: read from the page's
+// storage when first asked for, held here while anything listens for it.
+let heldChoice: string | null | undefined
+const choiceListeners = new Set<() => void>()
+
+function holdChoice(tag: string | null): void {
+  if (tag === heldChoice) return
+  heldChoice = tag
+  for (const listener of [...choiceListeners]) listener()
+}
+
+// Another tab of the same page chose, or its storage was cleared: this one follows.
+function onStorage(event: StorageEvent): void {
+  if (event.key !== null && event.key !== DICTATION_LANGUAGE_STORAGE_KEY) return
+  holdChoice(readDictationChoice(pageStorage()))
+}
+
+/** The dictation language chosen on this page, or null for automatic. */
+export function dictationChoice(): string | null {
+  if (heldChoice === undefined) heldChoice = readDictationChoice(pageStorage())
+  return heldChoice
+}
+
+/**
+ * Chooses the dictation language (null for automatic) for every composer on
+ * the page and keeps it in the page's storage; a page that may not store
+ * has it for as long as a composer shows it.
+ */
+export function chooseDictationLanguage(tag: string | null): void {
+  const offered = offeredTag(tag)
+  writeDictationChoice(pageStorage(), offered)
+  holdChoice(offered)
+}
+
+/** Calls `listener` whenever the choice changes, here or in another tab. Returns the unsubscribe. */
+export function subscribeDictationChoice(listener: () => void): () => void {
+  if (choiceListeners.size === 0) {
+    // Nothing followed the storage until now: the next read is a fresh one.
+    heldChoice = undefined
+    if (typeof window !== 'undefined') window.addEventListener('storage', onStorage)
+  }
+  choiceListeners.add(listener)
+  return () => {
+    choiceListeners.delete(listener)
+    if (choiceListeners.size > 0) return
+    if (typeof window !== 'undefined') window.removeEventListener('storage', onStorage)
+    heldChoice = undefined
+  }
 }
 
 /** The transcript of the results from index `from` on, final and interim. */
@@ -253,6 +334,8 @@ export type Dictation = {
   /** Ends listening at once; nothing further is written. */
   dispose(): void
   listening(): boolean
+  /** Listening and meant to go on: neither asked to stop nor closed by the browser. */
+  continuing(): boolean
 }
 
 /**
@@ -384,5 +467,6 @@ export function createDictation(options: DictationOptions): Dictation {
     },
     dispose: end,
     listening: () => recognizer !== null,
+    continuing: () => recognizer !== null && activity !== 'closing',
   }
 }

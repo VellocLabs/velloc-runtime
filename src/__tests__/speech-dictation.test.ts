@@ -10,7 +10,9 @@ import {
   DICTATION_LANGUAGES,
   DICTATION_LANGUAGE_STORAGE_KEY,
   automaticDictationLanguage,
+  chooseDictationLanguage,
   createDictation,
+  dictationChoice,
   dictationFailureOf,
   dictationLanguage,
   dictationLanguageName,
@@ -19,6 +21,7 @@ import {
   resolveDictationLanguage,
   speechRecognizerCtor,
   spokenText,
+  subscribeDictationChoice,
   writeDictationChoice,
   type DictationChoiceStore,
   type SpeechRecognizer,
@@ -451,6 +454,29 @@ describe('what a listening dictation is doing', () => {
     expect(activities[activities.length - 1]).toBe('ready')
   })
 
+  it('is continuing while it listens, until it is asked to stop or the browser closes the microphone', () => {
+    const asked = rig()
+    expect(asked.dictation.continuing()).toBe(false)
+    asked.dictation.start()
+    expect(asked.dictation.continuing()).toBe(true)
+    asked.recognizers[0]!.onaudiostart?.()
+    expect(asked.dictation.continuing()).toBe(true)
+    asked.dictation.stop()
+    expect(asked.dictation.listening()).toBe(true)
+    expect(asked.dictation.continuing()).toBe(false)
+
+    const closed = rig()
+    closed.dictation.start()
+    closed.recognizers[0]!.onaudioend?.()
+    expect(closed.dictation.listening()).toBe(true)
+    expect(closed.dictation.continuing()).toBe(false)
+    closed.recognizers[0]!.onend?.()
+    expect(closed.dictation.continuing()).toBe(false)
+    // A new start is a new dictation to carry on.
+    closed.dictation.start()
+    expect(closed.dictation.continuing()).toBe(true)
+  })
+
   it('needs no listener for the activity', () => {
     const recognizer = new FakeRecognizer()
     const dictation = createDictation({
@@ -521,14 +547,37 @@ describe('the language the person chooses', () => {
     expect(() => writeDictationChoice(null, 'zh-CN')).not.toThrow()
   })
 
-  it('automatic is the browser\'s own first language, whatever the interface language', () => {
-    expect(automaticDictationLanguage('en', ['zh-CN', 'en-US'])).toBe('zh-CN')
-    expect(automaticDictationLanguage('zh', ['pt-BR'])).toBe('pt-BR')
-    expect(automaticDictationLanguage('en', ['zh-Hant-TW'])).toBe('zh-Hant-TW')
-    expect(automaticDictationLanguage('en', ['fr'])).toBe('fr')
+  it('the interface language is recognised in the browser\'s regional form, else its default region', () => {
+    expect(dictationLanguage('en', ['en-GB', 'en'])).toBe('en-GB')
+    expect(dictationLanguage('en', ['fr-FR', 'en-au'])).toBe('en-AU')
+    expect(dictationLanguage('zh', ['zh-Hant-TW'])).toBe('zh-TW')
+    expect(dictationLanguage('es', ['es-419'])).toBe('es-419')
+    // No region listed for it: the default one.
+    expect(dictationLanguage('zh', ['zh', 'zh-Hant', 'en-US'])).toBe('zh-CN')
+    expect(dictationLanguage('ja', [])).toBe('ja-JP')
+    expect(dictationLanguage('en', ['english', 'en_GB', ''])).toBe('en-US')
   })
 
-  it('automatic falls back to the interface language where the browser reports no usable language', () => {
+  it('automatic follows the interface language where the browser\'s first language is one the interface comes in', () => {
+    // The interface was set to another language than the browser's: it wins.
+    expect(automaticDictationLanguage('zh', ['en-US', 'zh-CN'])).toBe('zh-CN')
+    expect(automaticDictationLanguage('en', ['zh-CN', 'en-GB'])).toBe('en-GB')
+    expect(automaticDictationLanguage('en', ['zh-CN'])).toBe('en-US')
+    expect(automaticDictationLanguage('fr', ['fr'])).toBe('fr-FR')
+    expect(automaticDictationLanguage('zh', ['zh-Hant-TW'])).toBe('zh-TW')
+  })
+
+  it('automatic is the browser\'s first language where the interface does not come in it', () => {
+    expect(automaticDictationLanguage('en', ['pt-PT', 'en-US'])).toBe('pt-PT')
+    expect(automaticDictationLanguage('zh', ['nl-NL'])).toBe('nl-NL')
+    expect(automaticDictationLanguage('en', ['sr-Latn-RS'])).toBe('sr-RS')
+    // No region given: the offered language's, or the bare language where none is offered.
+    expect(automaticDictationLanguage('en', ['pt', 'en'])).toBe('pt-BR')
+    expect(automaticDictationLanguage('en', ['it'])).toBe('it-IT')
+    expect(automaticDictationLanguage('en', ['nl'])).toBe('nl')
+  })
+
+  it('automatic is the interface language where the browser reports no usable language', () => {
     expect(automaticDictationLanguage('ja', [])).toBe('ja-JP')
     expect(automaticDictationLanguage('zh', [''])).toBe('zh-CN')
     expect(automaticDictationLanguage('en', ['not a tag', 'en-GB'])).toBe('en-GB')
@@ -537,14 +586,47 @@ describe('the language the person chooses', () => {
 
   it('recognises the chosen language when it is on the list, else the automatic one', () => {
     expect(resolveDictationLanguage('ja-JP', 'en', ['en-US'])).toBe('ja-JP')
-    expect(resolveDictationLanguage(null, 'en', ['zh-CN'])).toBe('zh-CN')
-    expect(resolveDictationLanguage('xx-XX', 'en', ['zh-CN'])).toBe('zh-CN')
+    expect(resolveDictationLanguage(null, 'en', ['pt-PT'])).toBe('pt-PT')
+    expect(resolveDictationLanguage('xx-XX', 'zh', ['en-US'])).toBe('zh-CN')
     expect(resolveDictationLanguage(null, 'ko', [])).toBe('ko-KR')
   })
 
-  it('names a language in its own words, or by its tag when it is not on the list', () => {
+  it('names a language in its own words: the list\'s name, else the browser\'s, else the tag', () => {
     expect(dictationLanguageName('ja-JP')).toBe('日本語')
     expect(dictationLanguageName('JA-jp')).toBe('日本語')
-    expect(dictationLanguageName('en-CA')).toBe('en-CA')
+    expect(dictationLanguageName('en-CA')).toMatch(/English/)
+    expect(dictationLanguageName('en-CA')).toMatch(/Canad/)
+    expect(dictationLanguageName('not a tag')).toBe('not a tag')
+  })
+})
+
+describe('the choice of one page', () => {
+  it('is automatic with nothing chosen, and the chosen language for everything that listens for it', () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const offFirst = subscribeDictationChoice(first)
+    const offSecond = subscribeDictationChoice(second)
+    try {
+      expect(dictationChoice()).toBeNull()
+      chooseDictationLanguage('ko-KR')
+      expect(dictationChoice()).toBe('ko-KR')
+      expect(first).toHaveBeenCalledTimes(1)
+      expect(second).toHaveBeenCalledTimes(1)
+      // The same choice again is no change.
+      chooseDictationLanguage('ko-KR')
+      expect(first).toHaveBeenCalledTimes(1)
+      // A tag that is not offered is automatic.
+      chooseDictationLanguage('xx-XX')
+      expect(dictationChoice()).toBeNull()
+      expect(first).toHaveBeenCalledTimes(2)
+      offSecond()
+      chooseDictationLanguage('de-DE')
+      expect(first).toHaveBeenCalledTimes(3)
+      expect(second).toHaveBeenCalledTimes(2)
+    } finally {
+      chooseDictationLanguage(null)
+      offFirst()
+      offSecond()
+    }
   })
 })

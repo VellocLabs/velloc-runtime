@@ -7,7 +7,7 @@
  */
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import {
   AssistantRuntimeProvider,
   useExternalStoreRuntime,
@@ -71,6 +71,11 @@ function stubDictationSupport(secure = true, url = DESKTOP_PAGE) {
   page.happyDOM.setURL(url)
   vi.stubGlobal('isSecureContext', secure)
   vi.stubGlobal('webkitSpeechRecognition', FakeRecognition)
+}
+
+/** The languages the browser reports as its own, first the preferred one. */
+function browserSpeaks(...tags: string[]) {
+  Object.defineProperty(navigator, 'languages', { configurable: true, get: () => tags })
 }
 
 const onNew = vi.fn(async () => {})
@@ -156,6 +161,7 @@ afterEach(() => {
   page.happyDOM.setURL('about:blank')
   FakeRecognition.instances = []
   FakeRecognition.refuseStart = false
+  delete (navigator as { languages?: unknown }).languages
   localStorage.clear()
   onNew.mockClear()
 })
@@ -508,13 +514,13 @@ describe('the composer microphone button', () => {
 describe('the dictation language button', () => {
   it('sits with the microphone, names the language in use, and is absent where the microphone is', () => {
     stubDictationSupport()
+    browserSpeaks('en-US', 'en')
     const view = render(createElement(Harness, { remotePage: true }))
-    const automatic = navigator.languages[0]!
     expect(languageButton()).not.toBeNull()
-    expect(languageButton()!.getAttribute('data-language')).toBe(automatic)
-    expect(languageButton()!.textContent).toBe(automatic.split('-')[0])
+    expect(languageButton()!.getAttribute('data-language')).toBe('en-US')
+    expect(languageButton()!.textContent).toBe('en-US')
     expect(languageButton()!.getAttribute('aria-label')).toBe('Dictation language')
-    expect(mic()!.getAttribute('data-language')).toBe(automatic)
+    expect(mic()!.getAttribute('data-language')).toBe('en-US')
     view.unmount()
     render(createElement(Harness, { remotePage: false }))
     expect(languageButton()).toBeNull()
@@ -522,31 +528,62 @@ describe('the dictation language button', () => {
 
   it('lists automatic and every offered language, with the one in use ticked', () => {
     stubDictationSupport()
+    browserSpeaks('en-US')
     render(createElement(Harness, { remotePage: true }))
     expect(languageOptions()).toHaveLength(0)
     fireEvent.click(languageButton()!)
     const rows = languageOptions()
     expect(rows.map(row => row.getAttribute('data-tag'))).toEqual(['auto', ...DICTATION_LANGUAGES.map(l => l.tag)])
     expect(rows[0]!.getAttribute('aria-checked')).toBe('true')
-    expect(rows[0]!.textContent).toContain('Automatic')
+    expect(rows[0]!.textContent).toBe('Automatic (English (United States))')
     expect(rows.filter(row => row.getAttribute('aria-checked') === 'true')).toHaveLength(1)
   })
 
-  it('automatic dictation recognises the browser\'s own language', () => {
+  it('the arrow keys, Home and End move through the list', () => {
     stubDictationSupport()
     render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(languageButton()!)
+    const rows = languageOptions()
+    const last = rows[rows.length - 1]!
+    rows[0]!.focus()
+    fireEvent.keyDown(rows[0]!, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(rows[1])
+    fireEvent.keyDown(rows[1]!, { key: 'End' })
+    expect(document.activeElement).toBe(last)
+    fireEvent.keyDown(last, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(rows[0])
+    fireEvent.keyDown(rows[0]!, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(last)
+    fireEvent.keyDown(last, { key: 'Home' })
+    expect(document.activeElement).toBe(rows[0])
+  })
+
+  it('automatic dictation recognises the interface language, in the browser\'s regional form', () => {
+    stubDictationSupport()
+    browserSpeaks('zh-CN', 'en-GB')
+    render(createElement(Harness, { remotePage: true }))
+    expect(languageButton()!.textContent).toBe('en-GB')
     fireEvent.click(mic()!)
-    expect(recognizer().lang).toBe(navigator.languages[0])
+    expect(recognizer().lang).toBe('en-GB')
+  })
+
+  it('automatic dictation recognises the browser\'s language where the interface does not come in it', () => {
+    stubDictationSupport()
+    browserSpeaks('pt-PT', 'en-US')
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    expect(recognizer().lang).toBe('pt-PT')
   })
 
   it('a chosen language is recognised, kept in the page, and read back on the next visit', () => {
     stubDictationSupport()
+    browserSpeaks('en-US')
     const view = render(createElement(Harness, { remotePage: true }))
     pickLanguage('ja-JP')
     expect(languageOptions()).toHaveLength(0)
     expect(localStorage.getItem(DICTATION_LANGUAGE_STORAGE_KEY)).toBe('ja-JP')
     expect(languageButton()!.getAttribute('data-language')).toBe('ja-JP')
-    expect(languageButton()!.textContent).toBe('ja')
+    expect(languageButton()!.textContent).toBe('ja-JP')
     // Choosing does not start anything.
     expect(FakeRecognition.instances).toHaveLength(0)
     fireEvent.click(mic()!)
@@ -563,15 +600,47 @@ describe('the dictation language button', () => {
   it('going back to automatic forgets the kept choice', () => {
     localStorage.setItem(DICTATION_LANGUAGE_STORAGE_KEY, 'de-DE')
     stubDictationSupport()
+    browserSpeaks('en-US')
     render(createElement(Harness, { remotePage: true }))
     expect(languageButton()!.getAttribute('data-language')).toBe('de-DE')
     pickLanguage('auto')
     expect(localStorage.getItem(DICTATION_LANGUAGE_STORAGE_KEY)).toBeNull()
-    expect(languageButton()!.getAttribute('data-language')).toBe(navigator.languages[0])
+    expect(languageButton()!.getAttribute('data-language')).toBe('en-US')
   })
 
-  it('a language changed while listening starts the dictation again in it', () => {
+  it('a language chosen in one composer is the language of every composer on the page', () => {
     stubDictationSupport()
+    browserSpeaks('en-US')
+    const one = render(createElement(Harness, { remotePage: true }))
+    const other = render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(within(one.container).getByTestId('composer-dictation-language'))
+    fireEvent.click(languageOptions().find(option => option.getAttribute('data-tag') === 'zh-CN')!)
+    const otherButton = within(other.container).getByTestId('composer-dictation-language')
+    expect(otherButton.getAttribute('data-language')).toBe('zh-CN')
+    fireEvent.click(within(other.container).getByTestId('composer-dictation'))
+    expect(recognizer().lang).toBe('zh-CN')
+  })
+
+  it('follows a choice made in another tab of the same page', () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    render(createElement(Harness, { remotePage: true }))
+    localStorage.setItem(DICTATION_LANGUAGE_STORAGE_KEY, 'fr-FR')
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('storage'), { key: DICTATION_LANGUAGE_STORAGE_KEY }))
+    })
+    expect(languageButton()!.getAttribute('data-language')).toBe('fr-FR')
+    // Another key's change is not about dictation.
+    localStorage.setItem(DICTATION_LANGUAGE_STORAGE_KEY, 'de-DE')
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('storage'), { key: 'something.else' }))
+    })
+    expect(languageButton()!.getAttribute('data-language')).toBe('fr-FR')
+  })
+
+  it('a language changed while listening carries the dictation on in it', () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
     render(createElement(Harness, { remotePage: true }))
     fireEvent.click(mic()!)
     const first = recognizer()
@@ -587,13 +656,43 @@ describe('the dictation language button', () => {
     return boxShows('안녕하세요')
   })
 
-  it('choosing the language already in use, by name or again, leaves a listening dictation alone', () => {
+  it('a language changed after the press that stops does not open the microphone again', () => {
     stubDictationSupport()
+    browserSpeaks('en-US')
     render(createElement(Harness, { remotePage: true }))
-    pickLanguage('fr-FR')
+    fireEvent.click(mic()!)
+    const first = recognizer()
+    fireEvent.click(mic()!)
+    expect(first.stop).toHaveBeenCalledTimes(1)
+    // The recognizer has not reported its end yet.
+    expect(mic()!.getAttribute('aria-pressed')).toBe('true')
+    pickLanguage('ko-KR')
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(mic()!.getAttribute('aria-pressed')).toBe('false')
+    expect(languageButton()!.getAttribute('data-language')).toBe('ko-KR')
+  })
+
+  it('a language changed after the browser closed the microphone does not open it again', () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    act(() => recognizer().onaudioend?.())
+    pickLanguage('ko-KR')
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(mic()!.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('choosing the language already in use, by its own row or again, leaves a listening dictation alone', () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    render(createElement(Harness, { remotePage: true }))
     fireEvent.click(mic()!)
     const listening = recognizer()
-    pickLanguage('fr-FR')
+    // Automatic is en-US here: its own row names the same language.
+    pickLanguage('en-US')
+    expect(localStorage.getItem(DICTATION_LANGUAGE_STORAGE_KEY)).toBe('en-US')
+    pickLanguage('en-US')
     expect(listening.abort).not.toHaveBeenCalled()
     expect(FakeRecognition.instances).toHaveLength(1)
     expect(mic()!.getAttribute('aria-pressed')).toBe('true')
@@ -606,5 +705,15 @@ describe('the dictation language button', () => {
     fireEvent.click(languageButton()!)
     expect(languageOptions()).toHaveLength(0)
   })
-})
 
+  it('a list closed by the composer turning inert stays closed when it is live again', () => {
+    stubDictationSupport()
+    const view = render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(languageButton()!)
+    expect(languageOptions().length).toBeGreaterThan(0)
+    view.rerender(createElement(Harness, { remotePage: true, runtimeReady: false }))
+    expect(languageOptions()).toHaveLength(0)
+    view.rerender(createElement(Harness, { remotePage: true }))
+    expect(languageOptions()).toHaveLength(0)
+  })
+})
