@@ -6,10 +6,16 @@
  * children die with their job). The name is read through Windows PowerShell,
  * a tool id the shell service allows, in the user's home folder (it refuses a
  * spawn without a valid cwd); elsewhere it is null.
+ * Also the installed browsers that can show a page in an app window (a window
+ * with no tab strip or address bar) and opening a URL in one: the host's
+ * `ui.listAppBrowsers` / `ui.openAppWindow`, again launched by the browser
+ * process.
  * Security: the read script is a constant. Only http/https URLs are opened,
- * and callers pass only URLs they built.
+ * and callers pass only URLs they built. A browser is named by id; the host
+ * resolves its executable.
  */
 import type { NativeStreamChild, NativeStreamHandlers } from '../bridge/nativePrimitives'
+import { isAppWindowBrowser, type AppWindowBrowser } from '../bridge/protocol/appWindow'
 
 type ChildSpec = { file: string; args: string[]; cwd: string }
 
@@ -21,9 +27,15 @@ export type ArgvSpawner = (
 /** Hands an http/https URL to the host's `ui.openExternal`; rejects with the host's error. */
 export type ExternalOpener = (url: string) => Promise<void>
 
+/** The host's app-window actions (`ui.listAppBrowsers`, `ui.openAppWindow`). */
+export type AppWindowHost = {
+  list(): Promise<AppWindowBrowser[]>
+  open(browser: AppWindowBrowser, url: string): Promise<void>
+}
+
 /**
- * Why an open failed, never carrying the URL: `bad_url`, `no_host` (no host,
- * or one without `ui.openExternal`), `refused:<host error code>`.
+ * Why an open failed, never carrying the URL: `bad_url`, `bad_browser`,
+ * `no_host` (no host, or one without the action), `refused:<host error code>`.
  */
 export type OpenResult = { opened: true } | { opened: false; reason: string }
 
@@ -32,6 +44,10 @@ export type SystemBrowser = {
   name(): Promise<string | null>
   /** Opens `url` (http or https) in the default browser. */
   open(url: string): Promise<OpenResult>
+  /** The installed browsers that can open an app window; empty when the host cannot tell. */
+  appBrowsers(): Promise<AppWindowBrowser[]>
+  /** Opens `url` (http or https) in an app window of `browser`. */
+  openApp(browser: AppWindowBrowser, url: string): Promise<OpenResult>
 }
 
 const POWERSHELL = 'powershell'
@@ -120,14 +136,27 @@ async function runToExit(
   })
 }
 
+/** `url` as an http/https URL's text, or null for anything else. */
+function webUrlOf(url: string): string | null {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return null
+  }
+  return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : null
+}
+
 /** Each source answers null while it is unavailable: no host attached, the
- *  user's home unknown, or a host without `ui.openExternal`. */
+ *  user's home unknown, or a host without `ui.openExternal` / `ui.appWindow`. */
 export function createSystemBrowser(sources: {
   spawner: () => ArgvSpawner | null
   homeDir: () => string | null
   opener: () => ExternalOpener | null
+  appWindows?: () => AppWindowHost | null
 }): SystemBrowser {
   const { spawner, homeDir, opener } = sources
+  const appWindows = () => sources.appWindows?.() ?? null
   return {
     async name() {
       const spawn = spawner()
@@ -143,17 +172,34 @@ export function createSystemBrowser(sources: {
       return progId ? browserNameOfProgId(progId) : null
     },
     async open(url) {
-      let parsed: URL
-      try {
-        parsed = new URL(url)
-      } catch {
-        return { opened: false, reason: 'bad_url' }
-      }
-      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return { opened: false, reason: 'bad_url' }
+      const href = webUrlOf(url)
+      if (href === null) return { opened: false, reason: 'bad_url' }
       const open = opener()
       if (!open) return { opened: false, reason: 'no_host' }
       try {
-        await open(parsed.href)
+        await open(href)
+        return { opened: true }
+      } catch (error) {
+        return { opened: false, reason: `refused:${refusalOf(error)}` }
+      }
+    },
+    async appBrowsers() {
+      const host = appWindows()
+      if (!host) return []
+      try {
+        return (await host.list()).filter(isAppWindowBrowser)
+      } catch {
+        return []
+      }
+    },
+    async openApp(browser, url) {
+      if (!isAppWindowBrowser(browser)) return { opened: false, reason: 'bad_browser' }
+      const href = webUrlOf(url)
+      if (href === null) return { opened: false, reason: 'bad_url' }
+      const host = appWindows()
+      if (!host) return { opened: false, reason: 'no_host' }
+      try {
+        await host.open(browser, href)
         return { opened: true }
       } catch (error) {
         return { opened: false, reason: `refused:${refusalOf(error)}` }

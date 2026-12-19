@@ -45,12 +45,25 @@ function access(over: Partial<RemoteAccessState> = {}): RemoteAccessState {
 function source(
   over: Partial<RemoteAccessState> = {},
   pairing: unknown = { pairId: 'p1', fragment: FRAGMENT },
-  answers: { browser?: string | null; opened?: unknown; canSetAccess?: boolean; canOpenLink?: boolean } = {},
+  answers: {
+    browser?: string | null
+    opened?: unknown
+    canSetAccess?: boolean
+    canOpenLink?: boolean
+    /** The installed app-window browsers; 'fail' rejects the request. Given, the source may open app windows. */
+    appBrowsers?: string[] | 'fail'
+    openedApp?: unknown
+  } = {},
 ): RemoteConnectSource & { request: ReturnType<typeof vi.fn> } {
   const request = vi.fn(async (route: string) => {
     if (route === 'remote.currentPairing') return pairing
     if (route === 'remote.defaultBrowser') return { name: answers.browser ?? null }
     if (route === 'remote.openShareLink') return answers.opened ?? { opened: true }
+    if (route === 'remote.appBrowsers') {
+      if (answers.appBrowsers === 'fail') throw new Error('denied')
+      return { browsers: answers.appBrowsers ?? [] }
+    }
+    if (route === 'remote.openShareLinkApp') return answers.openedApp ?? { opened: true }
     return {}
   })
   return {
@@ -59,6 +72,7 @@ function source(
     connection: { request } as unknown as RemoteConnectSource['connection'],
     canSetAccess: answers.canSetAccess ?? true,
     canOpenLink: answers.canOpenLink ?? true,
+    canOpenApp: answers.appBrowsers !== undefined,
     request,
   }
 }
@@ -352,6 +366,80 @@ describe('NexusTopBar remote connect control', () => {
       "Couldn't open the browser. Copy the link instead.",
     )
     expect(screen.getByTestId('topbar-remote-connect')).toBeTruthy()
+  })
+
+  it('offers one app-window button per installed browser, in place of the default-browser item', async () => {
+    const src = source({}, undefined, { appBrowsers: ['chrome', 'edge'] })
+    renderBar({ remoteConnect: src })
+    openPopover()
+    const row = await screen.findByTestId('topbar-remote-connect-open-app')
+    expect(row.textContent).toBe('Open in an app window')
+    expect(screen.getByTestId('topbar-remote-connect-open-chrome').getAttribute('aria-label')).toBe('Open in Google Chrome')
+    expect(screen.getByTestId('topbar-remote-connect-open-edge').getAttribute('aria-label')).toBe('Open in Microsoft Edge')
+    expect(row.querySelectorAll('button')).toHaveLength(2)
+    expect(row.querySelector('[data-browser="chrome"]')).not.toBeNull()
+    expect(row.querySelector('[data-browser="edge"]')).not.toBeNull()
+    expect(screen.queryByTestId('topbar-remote-connect-open')).toBeNull()
+    expect(src.request).not.toHaveBeenCalledWith('remote.defaultBrowser', {})
+  })
+
+  it('shows only the browser that is installed', async () => {
+    renderBar({ remoteConnect: source({}, undefined, { appBrowsers: ['edge'] }) })
+    openPopover()
+    await screen.findByTestId('topbar-remote-connect-open-edge')
+    expect(screen.queryByTestId('topbar-remote-connect-open-chrome')).toBeNull()
+    expect(screen.getByTestId('topbar-remote-connect-open-app').querySelectorAll('button')).toHaveLength(1)
+  })
+
+  it('opens the link in the pressed browser through the runtime, sending only its id', async () => {
+    const src = source({}, undefined, { appBrowsers: ['chrome', 'edge'] })
+    renderBar({ remoteConnect: src })
+    openPopover()
+    fireEvent.click(await screen.findByTestId('topbar-remote-connect-open-edge'))
+    expect(src.request).toHaveBeenCalledWith('remote.openShareLinkApp', { browser: 'edge' })
+    expect(src.request).not.toHaveBeenCalledWith('remote.openShareLink', {})
+    await waitFor(() => expect(screen.queryByTestId('topbar-remote-connect')).toBeNull())
+  })
+
+  it('a failed app-window open keeps the popover open and says so', async () => {
+    renderBar({
+      remoteConnect: source({}, undefined, { appBrowsers: ['chrome'], openedApp: { opened: false, reason: 'refused:UI_ERROR' } }),
+    })
+    openPopover()
+    fireEvent.click(await screen.findByTestId('topbar-remote-connect-open-chrome'))
+    expect((await screen.findByTestId('topbar-remote-connect-open-failed')).textContent).toBe(
+      "Couldn't open the browser. Copy the link instead.",
+    )
+    expect(screen.getByTestId('topbar-remote-connect')).toBeTruthy()
+  })
+
+  it('falls back to the default browser when no app-window browser is installed or the list cannot be read', async () => {
+    const none = source({}, undefined, { appBrowsers: [], browser: 'Firefox' })
+    renderBar({ remoteConnect: none })
+    openPopover()
+    await screen.findByTestId('topbar-remote-connect-open')
+    await waitFor(() => expect(screen.getByTestId('topbar-remote-connect-open').textContent).toBe('Open in Firefox'))
+    expect(screen.queryByTestId('topbar-remote-connect-open-app')).toBeNull()
+    cleanup()
+
+    const failing = source({}, undefined, { appBrowsers: 'fail' })
+    renderBar({ remoteConnect: failing })
+    openPopover()
+    fireEvent.click(await screen.findByTestId('topbar-remote-connect-open'))
+    expect(failing.request).toHaveBeenCalledWith('remote.openShareLink', {})
+    expect(failing.request).not.toHaveBeenCalledWith('remote.openShareLinkApp', expect.anything())
+  })
+
+  it('the QR code and Copy link keep the shared address beside the app-window buttons', async () => {
+    renderBar({ remoteConnect: source({}, undefined, { appBrowsers: ['chrome', 'edge'] }) })
+    openPopover()
+    await screen.findByTestId('topbar-remote-connect-open-app')
+    await waitFor(() => expect(drawnPath()).toBe(qrPath(qrModules(LINK))))
+    clipboard.writeClipboard.mockResolvedValueOnce(true)
+    fireEvent.click(screen.getByTestId('topbar-remote-connect-copy'))
+    await waitFor(() => expect(clipboard.writeClipboard).toHaveBeenCalledWith(LINK))
+    // The popover never prints a link, the loopback one included.
+    expect(screen.getByTestId('topbar-remote-connect').textContent).not.toContain('127.0.0.1')
   })
 
   it('closes on Escape and returns focus to the button', async () => {

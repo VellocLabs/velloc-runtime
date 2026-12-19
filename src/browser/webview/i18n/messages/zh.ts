@@ -1150,6 +1150,7 @@ export const zh: Messages = {
   'topbar.remoteConnect.openIn': "在 {browser} 中打开",
   'topbar.remoteConnect.openFailed': "无法打开浏览器，请改为复制链接。",
   'topbar.remoteConnect.openInBrowser': "在浏览器中打开",
+  'topbar.remoteConnect.openApp': "在应用窗口中打开",
   'import.title': '从 {source} 导入',
   'import.description': '将你现有的会话、插件和技能导入 {product}。',
   'import.tab.sessions': '会话',
@@ -3772,6 +3773,10 @@ export const zh: Messages = {
   'remote.status.reconnecting': '正在重新连接到你的桌面端…',
   'remote.status.desktopOffline': '无法连接到你的桌面端。请在桌面端打开 {product}。',
   'remote.composer.disabled': '正在等待与桌面端的连接。',
+  'remote.dictation.start': "语音输入",
+  'remote.dictation.stop': "停止语音输入",
+  'remote.dictation.denied': "此页面的麦克风访问已被阻止。请在浏览器中允许后重试。",
+  'remote.dictation.failed': "语音输入暂时不可用，请重试。",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': '与桌面端的连接已断开',

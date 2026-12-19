@@ -3,12 +3,16 @@
  * off it is a monitor icon whose popover holds the switch row (the *Remote
  * access* switch and a settings icon); once on, a QR-code icon (with the
  * device count as a badge) whose wider popover puts the share link's QR code,
- * opening it in the desktop's default browser and Copy link above that row.
+ * opening it on the desktop itself and Copy link above that row. Opening is an
+ * app window of each installed browser the host names (one icon each), at the
+ * desktop's own loopback address; without any, the desktop's default browser at the
+ * shared address. The QR code and Copy link always carry the shared address.
  * Switching on asks once, in place, with the same warning as the Remote access
  * settings page; switching off with devices connected says they drop.
  * Security: the link carries the pairing secret. It is read only while the
  * popover is open and access is on, and only drawn as a QR code, handed to the
- * runtime's `remote.openShareLink` (which builds the link itself) or copied.
+ * runtime's `remote.openShareLink` / `remote.openShareLinkApp` (which build
+ * the link themselves) or copied.
  */
 import * as React from 'react'
 import { CopyIcon, ExternalLinkIcon, MonitorIcon, QrCodeIcon, SettingsIcon } from 'lucide-react'
@@ -20,9 +24,12 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { cn } from '@/lib/utils'
 
 import { writeClipboard } from '../../../utils/clipboard'
+import { isAppWindowBrowser, type AppWindowBrowser } from '../../bridge/protocol/appWindow'
 import type { RuntimeConnection } from '../../runtimeClient/RuntimeConnection'
 import type { RemoteAccessState } from '../../runtimeHub/remoteAccessDriver'
 import { useT } from '../i18n'
+import { AppBrowserIcon } from '../remote/AppBrowserIcon'
+import { APP_BROWSER_NAMES } from '../remote/appBrowserNames'
 import { preferredShareLink, readCurrentPairing } from '../remote/shareLink'
 
 // The QR encoder loads with the first open, off the boot chunk.
@@ -39,6 +46,8 @@ export type RemoteConnectSource = {
   canSetAccess: boolean
   /** Whether this connection may open the link in the desktop's browser. */
   canOpenLink: boolean
+  /** Whether this connection may open the link in a browser's app window. */
+  canOpenApp?: boolean
 }
 
 type LinkRead =
@@ -94,6 +103,36 @@ function useDefaultBrowser(enabled: boolean, connection: Pick<RuntimeConnection,
     }
   }, [enabled, connection])
   return name
+}
+
+/**
+ * The installed browsers that can show the link in an app window, asked once
+ * per open: null until the answer arrives, empty when there is none or the
+ * request fails.
+ */
+function useAppBrowsers(
+  enabled: boolean,
+  connection: Pick<RuntimeConnection, 'request'>,
+): AppWindowBrowser[] | null {
+  const [browsers, setBrowsers] = React.useState<AppWindowBrowser[] | null>(null)
+  React.useEffect(() => {
+    if (!enabled) return
+    let live = true
+    void connection.request<{ browsers?: unknown }>('remote.appBrowsers', {}).then(
+      answer => {
+        if (!live) return
+        const listed: unknown = answer?.browsers
+        setBrowsers(Array.isArray(listed) ? listed.filter(isAppWindowBrowser) : [])
+      },
+      () => {
+        if (live) setBrowsers([])
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [enabled, connection])
+  return enabled ? browsers : []
 }
 
 /** The switch row, and the confirmation it asks for in place. */
@@ -210,12 +249,16 @@ function AccessSwitch({ source, onOpenSettings }: { source: RemoteConnectSource;
   )
 }
 
-/** The share link, while access is on: QR code, open in the browser, copy. */
+/** The share link, while access is on: QR code, open on this computer, copy. */
 function SharePanel({ source, onClose }: { source: RemoteConnectSource; onClose: () => void }) {
   const t = useT()
   const { access, connection } = source
   const read = useShareLink(source)
-  const browser = useDefaultBrowser(source.canOpenLink, connection)
+  const appBrowsers = useAppBrowsers(source.canOpenApp === true, connection)
+  // The default browser is the fallback: named and offered only once it is
+  // known that no app window can be opened.
+  const offerDefaultBrowser = source.canOpenLink && appBrowsers !== null && appBrowsers.length === 0
+  const browser = useDefaultBrowser(offerDefaultBrowser, connection)
   const [feedback, setFeedback] = React.useState<'idle' | 'copied' | 'failed'>('idle')
   const [openFailed, setOpenFailed] = React.useState(false)
 
@@ -250,9 +293,9 @@ function SharePanel({ source, onClose }: { source: RemoteConnectSource; onClose:
     setFeedback(ok ? 'copied' : 'failed')
   }
 
-  const open = () => {
+  const settleOpen = (request: Promise<{ opened?: unknown }>) => {
     setOpenFailed(false)
-    void connection.request<{ opened?: unknown }>('remote.openShareLink', {}).then(
+    void request.then(
       answer => {
         if (answer?.opened === true) onClose()
         else setOpenFailed(true)
@@ -260,6 +303,10 @@ function SharePanel({ source, onClose }: { source: RemoteConnectSource; onClose:
       () => setOpenFailed(true),
     )
   }
+  const open = () => settleOpen(connection.request<{ opened?: unknown }>('remote.openShareLink', {}))
+  // Only the browser's id is sent: the runtime builds the link.
+  const openApp = (target: AppWindowBrowser) =>
+    settleOpen(connection.request<{ opened?: unknown }>('remote.openShareLinkApp', { browser: target }))
 
   if (!url) {
     return (
@@ -282,7 +329,34 @@ function SharePanel({ source, onClose }: { source: RemoteConnectSource; onClose:
         <p className="text-center text-muted-foreground text-xs">{t('topbar.remoteConnect.hint')}</p>
       </div>
       <div className="-mx-1 my-1 h-px bg-border" />
-      {source.canOpenLink ? (
+      {appBrowsers !== null && appBrowsers.length > 0 ? (
+        <div className="flex h-8 items-center gap-2 px-2" data-testid="topbar-remote-connect-open-app">
+          <ExternalLinkIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="min-w-0 flex-1 truncate text-sm">{t('topbar.remoteConnect.openApp')}</span>
+          {appBrowsers.map(target => {
+            const label = t('topbar.remoteConnect.openIn', { browser: APP_BROWSER_NAMES[target] })
+            return (
+              <Tooltip key={target}>
+                <TooltipTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    className="shrink-0"
+                    data-testid={`topbar-remote-connect-open-${target}`}
+                    aria-label={label}
+                    onClick={() => openApp(target)}
+                  >
+                    <AppBrowserIcon browser={target} className="size-4" />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="bottom">{label}</TooltipContent>
+              </Tooltip>
+            )
+          })}
+        </div>
+      ) : null}
+      {offerDefaultBrowser ? (
         <Button type="button" variant="ghost" size="sm" className={ROW_CLASS} data-testid="topbar-remote-connect-open" onClick={open}>
           <ExternalLinkIcon className="size-4 text-muted-foreground" aria-hidden />
           {browser ? t('topbar.remoteConnect.openIn', { browser }) : t('topbar.remoteConnect.openInBrowser')}

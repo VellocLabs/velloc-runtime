@@ -24,11 +24,14 @@ import {
   IsResumableContext,
   LastTerminalReasonContext,
   SlashCommandsContext,
+  SnapshotBlocksComposerInputContext,
   SnapshotNeedsAnswerContext,
 } from './thread-contexts';
 import { continueReasonMessageKey, resolveComposerActionDisabled, resolveComposerActionVisibility, resolveSendPress } from './composer-logic';
 import { useComposerSend } from './use-composer-send';
 import { ComposerModePicker } from './composer-mode-picker';
+import { ComposerDictationButton } from './composer-dictation';
+import { useRuntimeReady } from "@/browser/webview/RuntimeConnectionBanner";
 
 // The Send button's tooltip: one row per send mode, label on the left and its
 // shortcut on the right. "Queue for later" only while the turn runs — see
@@ -152,7 +155,7 @@ export const ComposerInputHintLine: FC<{ enterSends?: boolean }> = ({ enterSends
 // real `useExternalStoreRuntime` to pin that Stop does NOT route through
 // `ComposerPrimitive.Cancel` (see `handleCancelClick`). Not part of the public
 // surface — Thread renders it.
-export const ComposerAction: FC<{ enterSends?: boolean }> = ({ enterSends = true }) => {
+export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }> = ({ enterSends = true, isForeground = true }) => {
   const t = useT();
   const { isStopping, onCancel } = useContext(ComposerCancelStateContext);
   // Track the click locally so the disable lands on the click's frame, before the worker
@@ -169,7 +172,10 @@ export const ComposerAction: FC<{ enterSends?: boolean }> = ({ enterSends = true
   // signal (see Composer above) so the send button stays disabled across an
   // LRU eviction + re-attach gap.
   const snapshotNeedsAnswer = useContext(SnapshotNeedsAnswerContext);
-  const awaitingAnswer = usePendingQuestionCount() > 0 || snapshotNeedsAnswer;
+  const questionPending = usePendingQuestionCount() > 0;
+  const awaitingAnswer = questionPending || snapshotNeedsAnswer;
+  const snapshotBlocksInput = useContext(SnapshotBlocksComposerInputContext);
+  const runtimeReady = useRuntimeReady();
   // A custom button, not `ComposerPrimitive.Send` (disabled whenever `thread.isRunning`),
   // so a running-session submit reaches the worker's "next message".
   // Visibility: `resolveComposerActionVisibility`.
@@ -223,6 +229,12 @@ export const ComposerAction: FC<{ enterSends?: boolean }> = ({ enterSends = true
   const sendHold = useContext(ComposerSendHoldContext);
   const sendWaiting = useComposerSendWaiting();
   const sendInert = sendDisabled && !sendWaiting;
+  // Dictation follows the box, not the Send button: the box takes no text
+  // while a question waits for its answer or the connection is away, and a
+  // session that is not the one on screen has no box to speak into. A kept
+  // send is dropped by any change to its text, so nothing is dictated into it.
+  const dictationDisabled =
+    questionPending || snapshotBlocksInput || !runtimeReady || !isForeground || sendWaiting;
   const handleSend = () => {
     const draft = composer.getState();
     const press = resolveSendPress({
@@ -276,6 +288,7 @@ export const ComposerAction: FC<{ enterSends?: boolean }> = ({ enterSends = true
       </div>
       {!awaitingAnswer && <ComposerInputHintLine enterSends={enterSends} />}
       <div className="ml-auto flex items-center gap-1">
+        <ComposerDictationButton disabled={dictationDisabled} />
         {showContinue && (
           <TooltipIconButton
             data-testid="composer-continue"

@@ -734,7 +734,7 @@ export const Thread: FC<{
               person answers or dismisses it. */}
           <ModAsks />
           <PlanGatedComposer>
-            <Composer enterSends={composerEnterSends} sessionId={sessionId} centered={centerComposer} />
+            <Composer enterSends={composerEnterSends} sessionId={sessionId} centered={centerComposer} isForeground={isForeground !== false} />
           </PlanGatedComposer>
           {/* Folder chip (left) and context ring (right) on one line below the
               composer, centred with 9px above and below: the margins

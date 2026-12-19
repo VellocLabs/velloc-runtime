@@ -1155,6 +1155,7 @@ export const ja: Messages = {
   'topbar.remoteConnect.openIn': "{browser} で開く",
   'topbar.remoteConnect.openFailed': "ブラウザーを開けませんでした。代わりにリンクをコピーしてください。",
   'topbar.remoteConnect.openInBrowser': "ブラウザーで開く",
+  'topbar.remoteConnect.openApp': "アプリウィンドウで開く",
   'import.title': '{source} からインポート',
   'import.description': '既存のセッション、プラグイン、スキルを {product} に取り込みます。',
   'import.tab.sessions': 'セッション',
@@ -3832,6 +3833,10 @@ export const ja: Messages = {
   'remote.status.desktopOffline':
     'デスクトップに到達できません。デスクトップで {product} を開いてください。',
   'remote.composer.disabled': 'デスクトップへの接続を待っています。',
+  'remote.dictation.start': "音声入力",
+  'remote.dictation.stop': "音声入力を停止",
+  'remote.dictation.denied': "このページではマイクへのアクセスがブロックされています。ブラウザーで許可してから、もう一度お試しください。",
+  'remote.dictation.failed': "音声入力は現在利用できません。もう一度お試しください。",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'デスクトップとの接続が切断されました',

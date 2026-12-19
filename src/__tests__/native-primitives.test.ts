@@ -320,6 +320,35 @@ describe('shell', () => {
     expect(listed.requests[0]!.payload).toEqual({ url: 'https://example.test/' })
   })
 
+  it('the app-window actions are sent only to a host that lists ui.appWindow', async () => {
+    const without = make(() => ok({ browsers: ['chrome'] }))
+    await expect(without.primitives.ui.listAppBrowsers()).rejects.toSatisfy(isNativePrimitiveUnsupported)
+    await expect(
+      without.primitives.ui.openAppWindow('chrome', 'http://127.0.0.1:47615/#rt=x'),
+    ).rejects.toSatisfy(isNativePrimitiveUnsupported)
+    expect(without.requests).toHaveLength(0)
+    const listed = make(
+      request => (request.route.action === 'listAppBrowsers' ? ok({ browsers: ['edge', 'chrome', 'firefox', 7] }) : ok({ ok: true })),
+      {
+        capabilities: ['fs', 'shell', 'network', 'secrets', 'alarms', 'ui'],
+        primitives: [...ALL_PRIMITIVES, 'ui.appWindow'],
+      },
+    )
+    // Only the known ids, in the fixed order, whatever the host answers.
+    expect(await listed.primitives.ui.listAppBrowsers()).toEqual(['chrome', 'edge'])
+    await listed.primitives.ui.openAppWindow('edge', 'http://127.0.0.1:47615/#rt=x')
+    expect(listed.requests.map(routeOf)).toEqual(['ui.listAppBrowsers', 'ui.openAppWindow'])
+    expect(listed.requests[1]!.payload).toEqual({ browser: 'edge', url: 'http://127.0.0.1:47615/#rt=x' })
+  })
+
+  it('a host that answers no browser list has no app browsers', async () => {
+    const listed = make(() => ok({ ok: true }), {
+      capabilities: ['fs', 'shell', 'network', 'secrets', 'alarms', 'ui'],
+      primitives: [...ALL_PRIMITIVES, 'ui.appWindow'],
+    })
+    expect(await listed.primitives.ui.listAppBrowsers()).toEqual([])
+  })
+
   it('an env {{secret:NAME}} needs shell.spawn.secretEnv listed, on every spawn form', async () => {
     const answer = (request: BrowserBridgeRequest) =>
       (request.payload as { persist?: unknown }).persist ? ok({ persistentId: 'p' }) : ok({ streamId: 's' })

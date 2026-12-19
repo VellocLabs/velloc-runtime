@@ -1152,6 +1152,7 @@ export const ko: Messages = {
   'topbar.remoteConnect.openIn': "{browser}에서 열기",
   'topbar.remoteConnect.openFailed': "브라우저를 열 수 없습니다. 대신 링크를 복사하세요.",
   'topbar.remoteConnect.openInBrowser': "브라우저에서 열기",
+  'topbar.remoteConnect.openApp': "앱 창에서 열기",
   'import.title': '{source}에서 가져오기',
   'import.description': '기존 세션, 플러그인, 스킬을 {product}(으)로 가져옵니다.',
   'import.tab.sessions': '세션',
@@ -3820,6 +3821,10 @@ export const ko: Messages = {
   'remote.status.desktopOffline':
     '데스크톱에 연결할 수 없습니다. 데스크톱에서 {product}을(를) 여세요.',
   'remote.composer.disabled': '데스크톱 연결을 기다리는 중입니다.',
+  'remote.dictation.start': "음성 입력",
+  'remote.dictation.stop': "음성 입력 중지",
+  'remote.dictation.denied': "이 페이지의 마이크 액세스가 차단되었습니다. 브라우저에서 허용한 후 다시 시도하세요.",
+  'remote.dictation.failed': "지금은 음성 입력을 사용할 수 없습니다. 다시 시도하세요.",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': '데스크톱과의 연결이 끊어졌습니다',

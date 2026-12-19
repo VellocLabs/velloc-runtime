@@ -1,6 +1,7 @@
 /**
  * Security: the `remote` capability (F-24). Every action is `manager` except `connectRelay`,
- * `defaultBrowser` and `openShareLink` (`full`: they act on the desktop machine).
+ * `defaultBrowser`, `openShareLink`, `appBrowsers` and `openShareLinkApp` (`full`: they act on
+ * the desktop machine).
  * State is published on `remote/state`, also `manager`. The caller assembles the remote URL from
  * `pairStart`'s `fragment`.
  */
@@ -14,7 +15,8 @@ import type { RelayDialer, RelayDialerState } from './relayDialer'
 import type { RemoteAccessDriver, RemoteAccessState } from './remoteAccessDriver'
 import { SHARING_PAIRING_LABEL, isSharingPairing, type SharingPairing } from './sharingPairing'
 import type { SystemBrowser } from './systemBrowser'
-import { preferredShareLink } from '../webview/remote/shareLink'
+import { localShareLink, preferredShareLink } from '../webview/remote/shareLink'
+import { isAppWindowBrowser } from '../bridge/protocol/appWindow'
 import type { TopicProvider, SnapshotPage } from './types'
 
 /** `remote/state`: the dialer's relay state, the (secret-less) pairing list, and
@@ -163,6 +165,12 @@ export function registerRemoteCapability(
       // Open the share link in the desktop's default browser, not in Velloc's
       // own windows. The runtime builds the link itself: no URL is accepted.
       openShareLink: { scope: 'full' },
+      // The installed browsers that can show the link in an app window.
+      appBrowsers: { scope: 'full' },
+      // Open the share link in an app window of one of them, at the desktop's
+      // own loopback name. The runtime builds the link: only a browser id is
+      // accepted, never a URL or a path.
+      openShareLinkApp: { scope: 'full' },
     },
     handle: async request => {
       const act = request.route.act
@@ -301,6 +309,25 @@ export function registerRemoteCapability(
           const url = live ? preferredShareLink(access, fragmentOf(live)) : null
           if (!url) return { opened: false, reason: 'no_link' }
           return browser.open(url)
+        }
+        case 'appBrowsers': {
+          const browsers = (await options.systemBrowser?.()?.appBrowsers()) ?? []
+          return { browsers }
+        }
+        case 'openShareLinkApp': {
+          const target = payload.browser
+          if (!isAppWindowBrowser(target)) {
+            throw wireError('bad_payload', "remote.openShareLinkApp: browser must be 'chrome' | 'edge'")
+          }
+          const browser = options.systemBrowser?.()
+          const access = options.remoteAccess.access()
+          if (!browser) return { opened: false, reason: 'unavailable' }
+          if (!access.enabled) return { opened: false, reason: 'disabled' }
+          if (access.state !== 'listening') return { opened: false, reason: 'no_link' }
+          const live = options.sharing.ensure(true)
+          const url = live ? localShareLink(access, fragmentOf(live)) : null
+          if (!url) return { opened: false, reason: 'no_link' }
+          return browser.openApp(target, url)
         }
         default:
           throw wireError('unknown_route', `remote has no action '${act}'`)

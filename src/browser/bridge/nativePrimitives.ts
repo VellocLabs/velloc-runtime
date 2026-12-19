@@ -45,6 +45,7 @@ import type {
   BridgePageScriptWorld,
 } from './browserBridgeProtocol'
 import { createBridgeRoute } from './browserBridgeProtocol'
+import { APP_WINDOW_BROWSERS, APP_WINDOW_PRIMITIVE, type AppWindowBrowser } from './protocol/appWindow'
 import { SPAWN_CONFINEMENT_PRIMITIVE, type BridgeConfinementPolicy } from './protocol/confinement'
 import { SPAWN_GUARD_PRIMITIVE, type BridgeShellGuardInput } from './protocol/shellGuard'
 
@@ -1071,6 +1072,26 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     async openExternal(url: string): Promise<void> {
       requireListed('ui.openExternal')
       await send('ui.openExternal', 'ui', 'openExternal', { url })
+    },
+    /**
+     * The installed desktop browsers that can open an app window. Needs
+     * `ui.appWindow` listed: an older host has no such action.
+     */
+    async listAppBrowsers(): Promise<AppWindowBrowser[]> {
+      requireListed(APP_WINDOW_PRIMITIVE)
+      const result = await send(APP_WINDOW_PRIMITIVE, 'ui', 'listAppBrowsers', {})
+      const browsers: unknown = (result as { browsers?: unknown } | null)?.browsers
+      if (!Array.isArray(browsers)) return []
+      return APP_WINDOW_BROWSERS.filter(id => browsers.includes(id))
+    },
+    /**
+     * Open an http/https URL in an app window of `browser`, started by the
+     * host itself (never a Velloc window, never a shell child). Needs
+     * `ui.appWindow` listed.
+     */
+    async openAppWindow(browser: AppWindowBrowser, url: string): Promise<void> {
+      requireListed(APP_WINDOW_PRIMITIVE)
+      await send(APP_WINDOW_PRIMITIVE, 'ui', 'openAppWindow', { browser, url })
     },
   }
 

@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { SRC, staticClosure } from './_helpers/staticImportGraph'
 
 import {
+  localShareLink,
   preferredShareLink,
   readCurrentPairing,
   shareLinkRows,
@@ -66,6 +67,21 @@ describe('remote access share link', () => {
       ),
     ).toBe('http://172.26.0.5:8765/#f')
     expect(preferredShareLink(access([]), 'f')).toBeNull()
+  })
+
+  // The link for a browser on the desktop itself: a secure context by loopback address.
+  it('names the loopback address, never the name localhost, where the listener answers on loopback', () => {
+    expect(localShareLink({ bindAddress: '0.0.0.0', port: 47615 }, 'rt=x')).toBe('http://127.0.0.1:47615/#rt=x')
+    expect(localShareLink({ bindAddress: '127.0.0.1', port: 8765 }, 'rt=x')).toBe('http://127.0.0.1:8765/#rt=x')
+    expect(localShareLink({ bindAddress: '::', port: 8765 }, 'rt=x')).toBe('http://[::1]:8765/#rt=x')
+    expect(localShareLink({ bindAddress: '::1', port: 8765 }, 'rt=x')).toBe('http://[::1]:8765/#rt=x')
+  })
+
+  it('names the bound address when the listener is bound to one other address, and nothing unbound', () => {
+    expect(localShareLink({ bindAddress: '192.168.1.20', port: 8765 }, 'rt=x')).toBe('http://192.168.1.20:8765/#rt=x')
+    expect(localShareLink({ bindAddress: 'fd00::20', port: 8765 }, 'rt=x')).toBe('http://[fd00::20]:8765/#rt=x')
+    expect(localShareLink({ bindAddress: '', port: 8765 }, 'rt=x')).toBeNull()
+    expect(localShareLink({ bindAddress: '0.0.0.0', port: 0 }, 'rt=x')).toBeNull()
   })
 
   it('reads the current pairing, and degrades to null on none, a blank fragment or an error', async () => {

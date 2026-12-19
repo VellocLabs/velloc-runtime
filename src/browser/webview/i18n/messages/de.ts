@@ -1161,6 +1161,7 @@ export const de: Messages = {
   'topbar.remoteConnect.openIn': "In {browser} öffnen",
   'topbar.remoteConnect.openFailed': "Der Browser konnte nicht geöffnet werden. Kopiere stattdessen den Link.",
   'topbar.remoteConnect.openInBrowser': "Im Browser öffnen",
+  'topbar.remoteConnect.openApp': "In einem App-Fenster öffnen",
   'import.title': 'Aus {source} importieren',
   'import.description': 'Bring deine vorhandenen Sitzungen, Plugins und Skills in {product}.',
   'import.tab.sessions': 'Sitzungen',
@@ -3905,6 +3906,10 @@ export const de: Messages = {
   'remote.status.desktopOffline':
     'Desktop ist nicht erreichbar. Öffne {product} auf deinem Desktop.',
   'remote.composer.disabled': 'Warten auf die Verbindung zu deinem Desktop.',
+  'remote.dictation.start': "Diktieren",
+  'remote.dictation.stop': "Diktat beenden",
+  'remote.dictation.denied': "Der Mikrofonzugriff ist für diese Seite blockiert. Erlaube ihn im Browser und versuche es dann erneut.",
+  'remote.dictation.failed': "Das Diktat ist gerade nicht verfügbar. Versuche es erneut.",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Verbindung zu deinem Desktop getrennt',

@@ -1162,6 +1162,7 @@ export const fr: Messages = {
   'topbar.remoteConnect.openIn': "Ouvrir dans {browser}",
   'topbar.remoteConnect.openFailed': "Impossible d'ouvrir le navigateur. Copiez plutôt le lien.",
   'topbar.remoteConnect.openInBrowser': "Ouvrir dans le navigateur",
+  'topbar.remoteConnect.openApp': "Ouvrir dans une fenêtre d'application",
   'import.title': 'Importer depuis {source}',
   'import.description': 'Importez vos sessions, extensions et compétences existantes dans {product}.',
   'import.tab.sessions': 'Sessions',
@@ -3930,6 +3931,10 @@ export const fr: Messages = {
   'remote.status.desktopOffline':
     'Votre poste de bureau est injoignable. Ouvrez {product} sur le poste de bureau.',
   'remote.composer.disabled': 'En attente de la connexion à votre poste de bureau.',
+  'remote.dictation.start': "Dicter",
+  'remote.dictation.stop': "Arrêter la dictée",
+  'remote.dictation.denied': "L'accès au microphone est bloqué pour cette page. Autorisez-le dans le navigateur, puis réessayez.",
+  'remote.dictation.failed': "La dictée n'est pas disponible pour le moment. Réessayez.",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Connexion à votre poste de bureau perdue',

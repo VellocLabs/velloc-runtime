@@ -8,6 +8,7 @@ import {
   browserNameOfProgId,
   createSystemBrowser,
   progIdOfOutput,
+  type AppWindowHost,
   type ArgvSpawner,
   type ExternalOpener,
 } from '../browser/runtimeHub/systemBrowser'
@@ -31,11 +32,13 @@ function browserWith(over: {
   spawn?: ArgvSpawner | null
   home?: string | null
   open?: ExternalOpener | null
+  appWindows?: AppWindowHost | null
 }) {
   return createSystemBrowser({
     spawner: () => over.spawn ?? null,
     homeDir: () => (over.home === undefined ? HOME() : over.home),
     opener: () => over.open ?? null,
+    appWindows: () => over.appWindows ?? null,
   })
 }
 
@@ -112,5 +115,59 @@ describe('the default browser', () => {
     expect(await browser.open('file:///C:/Windows/System32/calc.exe')).toEqual({ opened: false, reason: 'bad_url' })
     expect(await browser.open('not a url')).toEqual({ opened: false, reason: 'bad_url' })
     expect(open).not.toHaveBeenCalled()
+  })
+})
+
+describe('a browser app window', () => {
+  const host = (over: Partial<AppWindowHost> = {}): AppWindowHost & { open: ReturnType<typeof vi.fn> } => {
+    const open = vi.fn(async () => {})
+    return { list: async () => ['chrome', 'edge'], open, ...over } as AppWindowHost & { open: ReturnType<typeof vi.fn> }
+  }
+
+  it('appBrowsers() lists what the host has installed', async () => {
+    expect(await browserWith({ appWindows: host() }).appBrowsers()).toEqual(['chrome', 'edge'])
+    expect(await browserWith({ appWindows: host({ list: async () => ['edge'] }) }).appBrowsers()).toEqual(['edge'])
+  })
+
+  it('appBrowsers() is empty without a host that can, when the host fails, and drops unknown ids', async () => {
+    expect(await browserWith({}).appBrowsers()).toEqual([])
+    const failing = host({ list: async () => { throw new Error('boom') } })
+    expect(await browserWith({ appWindows: failing }).appBrowsers()).toEqual([])
+    const odd = host({ list: async () => ['chrome', 'firefox'] as never })
+    expect(await browserWith({ appWindows: odd }).appBrowsers()).toEqual(['chrome'])
+  })
+
+  it('openApp() hands the browser id and the URL to the host, never to a shell child', async () => {
+    const appWindows = host()
+    const spawn = vi.fn() as unknown as ArgvSpawner
+    const browser = browserWith({ appWindows, spawn })
+    expect(await browser.openApp('edge', 'http://127.0.0.1:47615/#rt=abc')).toEqual({ opened: true })
+    expect(appWindows.open).toHaveBeenCalledWith('edge', 'http://127.0.0.1:47615/#rt=abc')
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('openApp() refuses another scheme and an unknown browser without reaching the host', async () => {
+    const appWindows = host()
+    const browser = browserWith({ appWindows })
+    expect(await browser.openApp('chrome', 'file:///C:/Windows/System32/calc.exe')).toEqual({ opened: false, reason: 'bad_url' })
+    expect(await browser.openApp('chrome', 'not a url')).toEqual({ opened: false, reason: 'bad_url' })
+    expect(await browser.openApp('C:\\Windows\\System32\\calc.exe' as never, 'http://localhost:1/')).toEqual({
+      opened: false,
+      reason: 'bad_browser',
+    })
+    expect(appWindows.open).not.toHaveBeenCalled()
+  })
+
+  it('openApp() says why it failed, without the URL', async () => {
+    expect(await browserWith({}).openApp('chrome', 'http://127.0.0.1:47615/#rt=abc')).toEqual({ opened: false, reason: 'no_host' })
+    const refusing = host({
+      open: async () => {
+        throw Object.assign(new Error('not installed'), { code: 'UI_ERROR' })
+      },
+    })
+    expect(await browserWith({ appWindows: refusing }).openApp('chrome', 'http://127.0.0.1:47615/#rt=abc')).toEqual({
+      opened: false,
+      reason: 'refused:UI_ERROR',
+    })
   })
 })

@@ -1,5 +1,6 @@
 import type { BrowserLlmSelection } from './nexus_llm'
 import type { TurnDiffMeta } from '../../../utils/turnDiffs'
+import type { AppWindowBrowser } from './appWindow'
 
 export type NexusSettingsSection = 'models' | 'webapp' | 'mcp'
 
@@ -750,6 +751,26 @@ export type UiBridgeCapabilityMap = {
      */
     openExternal: {
       payload: { url: string }
+      result: { ok: true }
+    }
+    /**
+     * The desktop browsers that can open a page in an app window, each only
+     * when installed, in the order `chrome`, `edge` (manifest primitive
+     * `ui.appWindow`).
+     */
+    listAppBrowsers: {
+      payload: Record<string, never>
+      result: { browsers: AppWindowBrowser[] }
+    }
+    /**
+     * Open an http/https URL in an app window of an installed desktop browser
+     * (its executable started with `--app=<url>` by the host; manifest
+     * primitive `ui.appWindow`). Test seam: `NEXUS_E2E_OPEN_APP_WINDOW_SINK`
+     * records the browser id, a space and the URL to a file instead; a
+     * release build honours it only with `--velloc-release-e2e`.
+     */
+    openAppWindow: {
+      payload: { browser: AppWindowBrowser; url: string }
       result: { ok: true }
     }
   }

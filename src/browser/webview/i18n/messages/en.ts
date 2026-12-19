@@ -1192,6 +1192,7 @@ export const en = {
   'topbar.remoteConnect.openIn': "Open in {browser}",
   'topbar.remoteConnect.openFailed': "Couldn't open the browser. Copy the link instead.",
   'topbar.remoteConnect.openInBrowser': "Open in browser",
+  'topbar.remoteConnect.openApp': "Open in an app window",
 
   // ── Import dialog (sessionImport/ImportDialog) ────────────────────────
   // `{source}` is the third-party product's proper name, passed as data.
@@ -3865,6 +3866,10 @@ export const en = {
   'remote.status.desktopOffline':
     'Your desktop is not reachable. Open {product} on the desktop.',
   'remote.composer.disabled': 'Waiting for the connection to your desktop.',
+  'remote.dictation.start': "Dictate",
+  'remote.dictation.stop': "Stop dictation",
+  'remote.dictation.denied': "Microphone access is blocked for this page. Allow it in the browser, then try again.",
+  'remote.dictation.failed': "Dictation isn't available right now. Try again.",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Connection to your desktop lost',

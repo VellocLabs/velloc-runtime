@@ -87,12 +87,14 @@ export type ComposerProps = {
   sessionId?: string;
   /** Mid-view seat of a new session: two rows, growing toward the view's bottom. */
   centered?: boolean;
+  /** False for a session kept mounted behind the one on screen. */
+  isForeground?: boolean;
 };
 
 // Exported for `remote-client-can-trimming.render.test.ts`, which mounts it to
 // pin that the runtime gate EXPLAINS itself (`remote.composer.disabled`) rather
 // than just going inert. Not part of the public surface — Thread renders it.
-export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, centered = false }) => {  const t = useT();
+export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, centered = false, isForeground = true }) => {  const t = useT();
   const slashCommands = useContext(SlashCommandsContext);
   // Per-model gate for image paste. When the ACTIVE model is text-only
   // (`supportsImageInput: false` in the curated catalog) the library's
@@ -376,7 +378,7 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
             {/* The mods' virtual text (F-25), drawn over the box after the
                 draft; the box holds and sends the draft alone. */}
             <ModPromptVirtualText input={composerInput} shown={modVirtualText} />
-            <ComposerAction enterSends={enterSends} />
+            <ComposerAction enterSends={enterSends} isForeground={isForeground} />
           </div>
         </ComposerPrimitive.AttachmentDropzone>
       </SlashCommandPicker>

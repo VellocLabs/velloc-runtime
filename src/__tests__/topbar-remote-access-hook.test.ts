@@ -70,6 +70,24 @@ describe('useTopbarRemoteAccess', () => {
     expect(result.current.remoteConnect?.canSetAccess).toBe(true)
   })
 
+  it('says whether the connection may open the link in a browser app window: both actions, or neither', async () => {
+    const fake = fakeConnection()
+    const { result } = renderHook(() => useTopbarRemoteAccess(fake.connect, all, false))
+    await waitFor(() => expect(fake.connection.subscribe).toHaveBeenCalled())
+    fake.publish({ access: access(), pairings })
+    expect(result.current.remoteConnect?.canOpenApp).toBe(true)
+
+    const listOnly: CapabilityQuery = {
+      can: (cap, action) => !(cap === 'remote' && action === 'openShareLinkApp') && all.can(cap, action),
+    }
+    const other = fakeConnection()
+    const partial = renderHook(() => useTopbarRemoteAccess(other.connect, listOnly, false))
+    await waitFor(() => expect(other.connection.subscribe).toHaveBeenCalled())
+    other.publish({ access: access(), pairings })
+    expect(partial.result.current.remoteConnect?.canOpenApp).toBe(false)
+    expect(partial.result.current.remoteConnect?.canOpenLink).toBe(true)
+  })
+
   it('gives no source while off to a connection that may not switch it on', async () => {
     const readOnly: CapabilityQuery = { can: (cap, action) => !(cap === 'remote' && action === 'setAccess') && all.can(cap, action) }
     const fake = fakeConnection()

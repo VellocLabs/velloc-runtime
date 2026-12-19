@@ -4,6 +4,7 @@ import type {
 import { createBridgeRoute } from '../bridge/protocol/core'
 import { createNativePrimitives } from '../bridge/nativePrimitives'
 import { createSystemBrowser } from '../runtimeHub/systemBrowser'
+import { APP_WINDOW_PRIMITIVE } from '../bridge/protocol/appWindow'
 import {
   setBackgroundShellResultAcknowledger,
   setBackgroundShellSink,
@@ -1135,6 +1136,14 @@ export class SharedWorkerSessionManager {
         const host = hostPrimitives()
         if (!host?.manifest?.primitives?.includes('ui.openExternal')) return null
         return url => host.primitives.ui.openExternal(url)
+      },
+      appWindows: () => {
+        const host = hostPrimitives()
+        if (!host?.manifest?.primitives?.includes(APP_WINDOW_PRIMITIVE)) return null
+        return {
+          list: () => host.primitives.ui.listAppBrowsers(),
+          open: (browser, url) => host.primitives.ui.openAppWindow(browser, url),
+        }
       },
     }))
     // `fsx`: client file access, resolved against the session's own cwd,

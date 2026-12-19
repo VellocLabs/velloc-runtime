@@ -1162,6 +1162,7 @@ export const es: Messages = {
   'topbar.remoteConnect.openIn': "Abrir en {browser}",
   'topbar.remoteConnect.openFailed': "No se pudo abrir el navegador. Copie el enlace en su lugar.",
   'topbar.remoteConnect.openInBrowser': "Abrir en el navegador",
+  'topbar.remoteConnect.openApp': "Abrir en una ventana de aplicación",
   'import.title': 'Importar desde {source}',
   'import.description': 'Traiga sus sesiones, complementos y skills existentes a {product}.',
   'import.tab.sessions': 'Sesiones',
@@ -3905,6 +3906,10 @@ export const es: Messages = {
   'remote.status.desktopOffline':
     'No se puede acceder a su escritorio. Abra {product} en el escritorio.',
   'remote.composer.disabled': 'Esperando la conexión con su escritorio.',
+  'remote.dictation.start': "Dictar",
+  'remote.dictation.stop': "Detener el dictado",
+  'remote.dictation.denied': "El acceso al micrófono está bloqueado para esta página. Permítalo en el navegador y vuelva a intentarlo.",
+  'remote.dictation.failed': "El dictado no está disponible en este momento. Vuelva a intentarlo.",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Se perdió la conexión con su escritorio',

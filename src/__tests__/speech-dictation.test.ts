@@ -1,0 +1,346 @@
+/**
+ * Dictation into the composer on a remote client page (F-24): where it is
+ * offered, which language it listens for, how spoken text joins the text in
+ * the box, and how one dictation follows the box through typing, sending and
+ * stopping.
+ */
+import { describe, expect, it, vi } from 'vitest'
+
+import {
+  createDictation,
+  dictationFailureOf,
+  dictationLanguage,
+  joinDictation,
+  speechRecognizerCtor,
+  spokenText,
+  type SpeechRecognizer,
+  type SpeechResultList,
+} from '../browser/webview/remote/speechDictation'
+
+/** A result list: each entry is one result's transcript and whether it is final. */
+function results(...entries: Array<[string, boolean]>): SpeechResultList {
+  return entries.map(([transcript, isFinal]) => Object.assign([{ transcript }], { isFinal }))
+}
+
+/** A recognizer a test drives by hand. */
+class FakeRecognizer implements SpeechRecognizer {
+  lang = ''
+  continuous = false
+  interimResults = false
+  onresult: SpeechRecognizer['onresult'] = null
+  onerror: SpeechRecognizer['onerror'] = null
+  onend: SpeechRecognizer['onend'] = null
+  started = 0
+  stopped = 0
+  aborted = 0
+  throwOnStart = false
+  endOnStart = false
+
+  start() {
+    if (this.throwOnStart) throw new Error('already started')
+    this.started += 1
+    if (this.endOnStart) this.onend?.()
+  }
+  stop() {
+    this.stopped += 1
+  }
+  abort() {
+    this.aborted += 1
+  }
+  /** The browser reports the result list; `resultIndex` is the first changed one. */
+  say(resultIndex: number, ...entries: Array<[string, boolean]>) {
+    this.onresult?.({ resultIndex, results: results(...entries) })
+  }
+  fail(error: string) {
+    this.onerror?.({ error })
+  }
+  end() {
+    this.onend?.()
+  }
+}
+
+function rig(
+  initial = '',
+  options: { createThrows?: boolean; startThrows?: boolean; startEnds?: boolean } = {},
+) {
+  let text = initial
+  const recognizers: FakeRecognizer[] = []
+  const statuses: string[] = []
+  const failures: string[] = []
+  const writeText = vi.fn((next: string) => {
+    text = next
+  })
+  const dictation = createDictation({
+    create: () => {
+      if (options.createThrows) throw new Error('no recognizer')
+      const recognizer = new FakeRecognizer()
+      recognizer.throwOnStart = options.startThrows === true
+      recognizer.endOnStart = options.startEnds === true
+      recognizers.push(recognizer)
+      return recognizer
+    },
+    language: 'en-GB',
+    readText: () => text,
+    writeText,
+    onStatus: status => statuses.push(status),
+    onFailure: failure => failures.push(failure),
+  })
+  return {
+    dictation,
+    recognizers,
+    statuses,
+    failures,
+    writeText,
+    text: () => text,
+    /** The person (or a send) changes the box. */
+    type: (next: string) => {
+      text = next
+    },
+  }
+}
+
+describe('where dictation is offered', () => {
+  class Standard {}
+  class Prefixed {}
+
+  const desktop = { isSecureContext: true, location: { hostname: '127.0.0.1' } }
+
+  it('needs the desktop\'s own page, a secure context and a recognition constructor', () => {
+    expect(speechRecognizerCtor({ ...desktop, webkitSpeechRecognition: Prefixed })).toBe(Prefixed)
+    expect(speechRecognizerCtor({ ...desktop, SpeechRecognition: Standard, webkitSpeechRecognition: Prefixed })).toBe(Standard)
+    // A plain-http LAN page: the browser would refuse the microphone.
+    expect(speechRecognizerCtor({ ...desktop, isSecureContext: false, webkitSpeechRecognition: Prefixed })).toBeNull()
+    expect(speechRecognizerCtor({ location: desktop.location, webkitSpeechRecognition: Prefixed })).toBeNull()
+    expect(speechRecognizerCtor(desktop)).toBeNull()
+    expect(speechRecognizerCtor({ ...desktop, webkitSpeechRecognition: 'yes' })).toBeNull()
+    expect(speechRecognizerCtor(null)).toBeNull()
+    expect(speechRecognizerCtor(undefined)).toBeNull()
+  })
+
+  it('is the loopback names only: another device\'s page gets none, secure or not', () => {
+    const at = (hostname: unknown) =>
+      speechRecognizerCtor({ isSecureContext: true, location: { hostname }, webkitSpeechRecognition: Prefixed })
+    expect(at('localhost')).toBe(Prefixed)
+    expect(at('LOCALHOST')).toBe(Prefixed)
+    expect(at('127.0.0.1')).toBe(Prefixed)
+    expect(at('[::1]')).toBe(Prefixed)
+    expect(at('desk.example.com')).toBeNull()
+    expect(at('192.168.1.20')).toBeNull()
+    expect(at('localhost.example.com')).toBeNull()
+    expect(at('')).toBeNull()
+    expect(at(undefined)).toBeNull()
+    expect(speechRecognizerCtor({ isSecureContext: true, webkitSpeechRecognition: Prefixed })).toBeNull()
+  })
+})
+
+describe('recognition errors', () => {
+  it('a refused microphone is denied, silence and a stop are nothing, the rest failed', () => {
+    expect(dictationFailureOf('not-allowed')).toBe('denied')
+    expect(dictationFailureOf('service-not-allowed')).toBe('denied')
+    expect(dictationFailureOf('no-speech')).toBeNull()
+    expect(dictationFailureOf('aborted')).toBeNull()
+    expect(dictationFailureOf('network')).toBe('failed')
+    expect(dictationFailureOf('audio-capture')).toBe('failed')
+    expect(dictationFailureOf(undefined)).toBe('failed')
+  })
+})
+
+describe('one dictation', () => {
+  it('starts a continuous recognizer with interim results in the given language, once', () => {
+    const { dictation, recognizers, statuses } = rig()
+    expect(dictation.listening()).toBe(false)
+    dictation.start()
+    expect(recognizers).toHaveLength(1)
+    const recognizer = recognizers[0]!
+    expect(recognizer.lang).toBe('en-GB')
+    expect(recognizer.continuous).toBe(true)
+    expect(recognizer.interimResults).toBe(true)
+    expect(recognizer.started).toBe(1)
+    expect(statuses).toEqual(['listening'])
+    expect(dictation.listening()).toBe(true)
+    dictation.start()
+    expect(recognizers).toHaveLength(1)
+    expect(recognizer.started).toBe(1)
+  })
+
+  it('writes what is said after the text already in the box', () => {
+    const { dictation, recognizers, text } = rig('Fix')
+    dictation.start()
+    recognizers[0]!.say(0, ['the bug', false])
+    expect(text()).toBe('Fix the bug')
+    recognizers[0]!.say(0, ['the bug', true], [' in the parser', false])
+    expect(text()).toBe('Fix the bug in the parser')
+  })
+
+  it('replaces an interim result as it firms up, never stacking it', () => {
+    const { dictation, recognizers, text } = rig()
+    dictation.start()
+    recognizers[0]!.say(0, ['hel', false])
+    expect(text()).toBe('hel')
+    recognizers[0]!.say(0, ['hello', false])
+    expect(text()).toBe('hello')
+    recognizers[0]!.say(0, ['hello world', true])
+    expect(text()).toBe('hello world')
+  })
+
+  it('writes nothing when a result leaves the text as it is', () => {
+    const { dictation, recognizers, writeText } = rig('Fix')
+    dictation.start()
+    recognizers[0]!.say(0, ['', false])
+    expect(writeText).not.toHaveBeenCalled()
+    recognizers[0]!.say(0, ['it', false])
+    recognizers[0]!.say(0, ['it', false])
+    expect(writeText).toHaveBeenCalledTimes(1)
+    expect(writeText).toHaveBeenCalledWith('Fix it')
+  })
+
+  it('keeps text typed before the first result', () => {
+    const { dictation, recognizers, text, type } = rig()
+    dictation.start()
+    type('Hi')
+    recognizers[0]!.say(0, ['there', false])
+    expect(text()).toBe('Hi there')
+  })
+
+  it('keeps what the person typed while listening, and adds only later speech to it', () => {
+    const { dictation, recognizers, text, type } = rig()
+    dictation.start()
+    recognizers[0]!.say(0, ['one', true])
+    expect(text()).toBe('one')
+    type('one!')
+    recognizers[0]!.say(1, ['one', true], ['two', false])
+    expect(text()).toBe('one! two')
+    recognizers[0]!.say(1, ['one', true], ['two three', true])
+    expect(text()).toBe('one! two three')
+  })
+
+  it('does not write a phrase twice when the box is edited while the phrase is still being revised', () => {
+    const { dictation, recognizers, text, type } = rig('hi')
+    dictation.start()
+    recognizers[0]!.say(0, ['hello wor', false])
+    expect(text()).toBe('hi hello wor')
+    type('hi hello wor!')
+    // The phrase on screen stays as the person left it.
+    recognizers[0]!.say(0, ['hello world', false])
+    expect(text()).toBe('hi hello wor!')
+    recognizers[0]!.say(0, ['hello world', true])
+    expect(text()).toBe('hi hello wor!')
+    // A phrase begun after the edit is added.
+    recognizers[0]!.say(1, ['hello world', true], ['next', false])
+    expect(text()).toBe('hi hello wor! next')
+  })
+
+  it('ends when the box it wrote into is found empty: it was sent or cleared', () => {
+    const { dictation, recognizers, statuses, text, type, writeText } = rig()
+    dictation.start()
+    recognizers[0]!.say(0, ['first message', true])
+    type('')
+    writeText.mockClear()
+    recognizers[0]!.say(1, ['first message', true], [' second', false])
+    expect(text()).toBe('')
+    expect(writeText).not.toHaveBeenCalled()
+    expect(recognizers[0]!.aborted).toBe(1)
+    expect(statuses).toEqual(['listening', 'idle'])
+    expect(dictation.listening()).toBe(false)
+  })
+
+  it('goes on in a box emptied before it wrote anything, and after a phrase it took back itself', () => {
+    const typed = rig('draft')
+    typed.dictation.start()
+    typed.type('')
+    typed.recognizers[0]!.say(0, ['hello', false])
+    expect(typed.text()).toBe('hello')
+    expect(typed.dictation.listening()).toBe(true)
+
+    const tookBack = rig()
+    tookBack.dictation.start()
+    tookBack.recognizers[0]!.say(0, ['hm', false])
+    tookBack.recognizers[0]!.say(0, ['', false])
+    expect(tookBack.text()).toBe('')
+    tookBack.recognizers[0]!.say(0, ['hello', false])
+    expect(tookBack.text()).toBe('hello')
+    expect(tookBack.dictation.listening()).toBe(true)
+  })
+
+  it('stop() lets the recognizer finish: late results still land, then it is idle', () => {
+    const { dictation, recognizers, statuses, text } = rig()
+    dictation.start()
+    recognizers[0]!.say(0, ['almost', false])
+    dictation.stop()
+    expect(recognizers[0]!.stopped).toBe(1)
+    expect(dictation.listening()).toBe(true)
+    recognizers[0]!.say(0, ['almost done', true])
+    expect(text()).toBe('almost done')
+    recognizers[0]!.end()
+    expect(statuses).toEqual(['listening', 'idle'])
+    expect(dictation.listening()).toBe(false)
+    // Nothing is listening: stop and dispose are no-ops.
+    dictation.stop()
+    dictation.dispose()
+    expect(recognizers[0]!.stopped).toBe(1)
+    expect(recognizers[0]!.aborted).toBe(0)
+  })
+
+  it('dispose() ends it at once: the recognizer is aborted and nothing more is written', () => {
+    const { dictation, recognizers, statuses, text, writeText } = rig('keep')
+    dictation.start()
+    const recognizer = recognizers[0]!
+    dictation.dispose()
+    expect(recognizer.aborted).toBe(1)
+    expect(statuses).toEqual(['listening', 'idle'])
+    expect(dictation.listening()).toBe(false)
+    recognizer.say(0, ['late words', true])
+    recognizer.end()
+    expect(text()).toBe('keep')
+    expect(writeText).not.toHaveBeenCalled()
+    expect(statuses).toEqual(['listening', 'idle'])
+  })
+
+  it('a new start after the end is a new recognizer that adds to the box as it is then', () => {
+    const { dictation, recognizers, text } = rig()
+    dictation.start()
+    recognizers[0]!.say(0, ['one', true])
+    recognizers[0]!.end()
+    dictation.start()
+    expect(recognizers).toHaveLength(2)
+    // The first recognizer no longer writes.
+    recognizers[0]!.say(0, ['stale', true])
+    expect(text()).toBe('one')
+    recognizers[1]!.say(0, ['two', true])
+    expect(text()).toBe('one two')
+  })
+
+  it('reports a refused microphone and other errors, and stays quiet on silence', () => {
+    const { dictation, recognizers, failures } = rig()
+    dictation.start()
+    recognizers[0]!.fail('no-speech')
+    expect(failures).toEqual([])
+    recognizers[0]!.fail('not-allowed')
+    recognizers[0]!.fail('network')
+    expect(failures).toEqual(['denied', 'failed'])
+  })
+
+  it('fails without listening when the browser gives no recognizer or refuses to start it', () => {
+    const none = rig('', { createThrows: true })
+    none.dictation.start()
+    expect(none.failures).toEqual(['failed'])
+    expect(none.statuses).toEqual([])
+    expect(none.dictation.listening()).toBe(false)
+
+    const refused = rig('', { startThrows: true })
+    refused.dictation.start()
+    expect(refused.failures).toEqual(['failed'])
+    expect(refused.statuses).toEqual(['idle'])
+    expect(refused.dictation.listening()).toBe(false)
+    // The dead recognizer is released: a result it reports writes nothing.
+    refused.recognizers[0]!.say(0, ['ghost', true])
+    expect(refused.text()).toBe('')
+  })
+
+  it('never reports listening for a recognizer that ended while starting', () => {
+    const ended = rig('', { startEnds: true })
+    ended.dictation.start()
+    expect(ended.statuses).toEqual(['idle'])
+    expect(ended.dictation.listening()).toBe(false)
+  })
+})

@@ -252,14 +252,20 @@ describe('remote capability (WP-3)', () => {
 describe('the share link in the default browser (F-24)', () => {
   const browser = () => {
     const opened: string[] = []
+    const apps: Array<{ browser: string; url: string }> = []
     const value: SystemBrowser = {
       name: vi.fn(async () => 'Google Chrome'),
       open: vi.fn(async (url: string) => {
         opened.push(url)
         return { opened: true as const }
       }),
+      appBrowsers: vi.fn(async () => ['chrome' as const, 'edge' as const]),
+      openApp: vi.fn(async (target: string, url: string) => {
+        apps.push({ browser: target, url })
+        return { opened: true as const }
+      }),
     }
-    return { value, opened }
+    return { value, opened, apps }
   }
 
   it('both actions are the desktop\'s alone', () => {
@@ -295,6 +301,57 @@ describe('the share link in the default browser (F-24)', () => {
     expect(await call(rig, 'openShareLink', {})).toEqual({ opened: false, reason: 'disabled' })
     expect(opened).toEqual([])
     expect(await call(makeRig(), 'openShareLink', {})).toEqual({ opened: false, reason: 'unavailable' })
+  })
+
+  it('the app-window actions are the desktop\'s alone', () => {
+    const rig = makeRig()
+    const manager = rig.registry.advertise({ mode: 'manager', sessions: 'all' }).find(c => c.cap === 'remote')?.acts ?? []
+    expect(manager).not.toContain('appBrowsers')
+    expect(manager).not.toContain('openShareLinkApp')
+    expect(rig.registry.resolve('remote', 'appBrowsers')?.spec.scope).toBe('full')
+    expect(rig.registry.resolve('remote', 'openShareLinkApp')?.spec.scope).toBe('full')
+  })
+
+  it('appBrowsers lists the installed ones, or none without a system browser', async () => {
+    expect(await call(makeRig({ systemBrowser: browser().value }), 'appBrowsers', {})).toEqual({ browsers: ['chrome', 'edge'] })
+    expect(await call(makeRig(), 'appBrowsers', {})).toEqual({ browsers: [] })
+  })
+
+  // The same-machine page is a secure context only at a loopback address, so
+  // the app window gets 127.0.0.1 while the shared link keeps the LAN address.
+  it('openShareLinkApp opens the loopback link in the named browser, ignoring any URL in the payload', async () => {
+    const { value, opened, apps } = browser()
+    const rig = makeRig({ systemBrowser: value })
+    rig.accessState.bindAddress = '0.0.0.0'
+    rig.accessState.addresses = [{ address: '192.168.1.10', interfaceName: 'Ethernet' }]
+    await call(rig, 'setAccess', { enabled: true })
+    const current = (await call(rig, 'currentPairing', {})) as { fragment: string }
+    expect(await call(rig, 'openShareLinkApp', { browser: 'edge', url: 'https://evil.test/' })).toEqual({ opened: true })
+    expect(apps).toEqual([{ browser: 'edge', url: `http://127.0.0.1:47615/#${current.fragment}` }])
+    // The default-browser link is untouched: still the LAN address.
+    expect(await call(rig, 'openShareLink', {})).toEqual({ opened: true })
+    expect(opened).toEqual([`http://192.168.1.10:47615/#${current.fragment}`])
+  })
+
+  it('openShareLinkApp refuses anything but a known browser id', async () => {
+    const { value, apps } = browser()
+    const rig = makeRig({ systemBrowser: value })
+    for (const bad of [{}, { browser: 'firefox' }, { browser: 'C:\\Windows\\System32\\calc.exe' }, { browser: 7 }]) {
+      await expect(call(rig, 'openShareLinkApp', bad)).rejects.toMatchObject({ code: 'bad_payload' })
+    }
+    expect(apps).toEqual([])
+  })
+
+  it('openShareLinkApp opens nothing while remote access is off, not listening, or without a system browser', async () => {
+    const { value, apps } = browser()
+    const rig = makeRig({ systemBrowser: value })
+    rig.accessState.enabled = false
+    expect(await call(rig, 'openShareLinkApp', { browser: 'chrome' })).toEqual({ opened: false, reason: 'disabled' })
+    rig.accessState.enabled = true
+    rig.accessState.state = 'starting'
+    expect(await call(rig, 'openShareLinkApp', { browser: 'chrome' })).toEqual({ opened: false, reason: 'no_link' })
+    expect(apps).toEqual([])
+    expect(await call(makeRig(), 'openShareLinkApp', { browser: 'chrome' })).toEqual({ opened: false, reason: 'unavailable' })
   })
 })
 

@@ -110,3 +110,31 @@ export function preferredShareLink(
   const { recommended, others } = splitAddresses(shareLinkRows(access, fragment))
   return (recommended ?? others[0])?.url ?? null
 }
+
+/**
+ * The link for a browser on the desktop itself: the same pairing fragment on
+ * `http://127.0.0.1:<port>`, a secure context, where the listener answers on
+ * loopback (an all-interfaces bind, or a loopback bind). A listener bound to
+ * one other address is reached at that address, an IPv6 one in brackets. Null
+ * without a bound address or port.
+ * Security: the loopback address, never the name `localhost`. A browser may
+ * resolve the name to the other loopback family first, where this listener
+ * does not answer and another local process could, and the link carries the
+ * pairing secret.
+ */
+export function localShareLink(
+  access: Pick<RemoteAccessState, 'bindAddress' | 'port'>,
+  fragment: string,
+): string | null {
+  const bind = access.bindAddress
+  if (!bind || !access.port) return null
+  const host =
+    bind === '0.0.0.0' || bind === '127.0.0.1'
+      ? '127.0.0.1'
+      : bind === '::' || bind === '::1'
+        ? '[::1]'
+        : bind.includes(':')
+          ? `[${bind}]`
+          : bind
+  return `http://${host}:${access.port}/#${fragment}`
+}
