@@ -704,7 +704,7 @@ describe('the dictation language button', () => {
     expect(mic()!.getAttribute('aria-pressed')).toBe('false')
   })
 
-  it('choosing the language already in use, by its own row or again, leaves a listening dictation alone', () => {
+  it('choosing the language already in use, by its own row, again or back to Automatic, leaves a listening dictation alone', () => {
     stubDictationSupport()
     browserSpeaks('en-US')
     render(createElement(Harness, { remotePage: true }))
@@ -714,6 +714,12 @@ describe('the dictation language button', () => {
     pickLanguage('en-US')
     expect(localStorage.getItem(DICTATION_LANGUAGE_STORAGE_KEY)).toBe('en-US')
     pickLanguage('en-US')
+    expect(listening.abort).not.toHaveBeenCalled()
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(mic()!.getAttribute('aria-pressed')).toBe('true')
+    // Back to Automatic, which comes to the chosen row's language.
+    pickLanguage('auto')
+    expect(localStorage.getItem(DICTATION_LANGUAGE_STORAGE_KEY)).toBeNull()
     expect(listening.abort).not.toHaveBeenCalled()
     expect(FakeRecognition.instances).toHaveLength(1)
     expect(mic()!.getAttribute('aria-pressed')).toBe('true')
