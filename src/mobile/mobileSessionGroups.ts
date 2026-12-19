@@ -4,7 +4,7 @@
  * a title filter narrows them.
  */
 import { DEFAULT_SESSION_LIST_VIEW, type SessionGroupLabel } from '../browser/webview/sessionListView'
-import { buildPinnedFirstView } from '../browser/webview/sessionPinning'
+import { buildPinnedFirstView, withFamilyActivity } from '../browser/webview/sessionPinning'
 import { sessionActivityTime } from '../browser/webview/sessionTimeBucket'
 import { nestSessions, partitionArchived } from '../browser/webview/sessionTree'
 import type { SessionLineageKind } from '../sessions/sessionLineage'
@@ -85,7 +85,7 @@ export function buildMobileSessionGroups(
     }))
   const { live, archivedIds } = partitionArchived(listed)
   const query = options.query.trim().toLocaleLowerCase()
-  const roots = nestSessions(live, archivedIds).roots.filter(
+  const roots = withFamilyActivity(nestSessions(live, archivedIds)).roots.filter(
     s => query === '' || namedTitle(s.title).toLocaleLowerCase().includes(query),
   )
   return buildPinnedFirstView(roots, DEFAULT_SESSION_LIST_VIEW, options.now).map(g => ({

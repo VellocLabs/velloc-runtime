@@ -40,8 +40,8 @@ import {
   type SessionNesting,
   type SessionRowEditing,
 } from './SessionRows'
-import { ungroupedView } from './sessionListView'
-import { pinnedFirst } from './sessionPinning'
+import { DEFAULT_SESSION_LIST_VIEW, ungroupedView, type SessionListView } from './sessionListView'
+import { pinnedFirst, withFamilyActivity } from './sessionPinning'
 import { nestSessions } from './sessionTree'
 import type { SessionDeleteOrigin } from './SessionDeleteDialog'
 
@@ -73,6 +73,8 @@ export type ProjectSectionProps = {
   onEditingChange?: (next: SessionRowEditing) => void
   /** Parent rows whose children are hidden, shared with the Recents list. (F-36) */
   collapsedParents?: ReadonlySet<string>
+  /** The list view whose order each folder's top-level rows follow. */
+  view?: Pick<SessionListView, 'field' | 'direction'>
   onToggleChildren?: (parentSessionId: string) => void
 }
 
@@ -97,6 +99,7 @@ export function ProjectSection({
   editing,
   onEditingChange,
   collapsedParents,
+  view,
   onToggleChildren,
 }: ProjectSectionProps) {
   const t = useT()
@@ -247,6 +250,7 @@ export function ProjectSection({
             editing={editing}
             onEditingChange={onEditingChange}
             collapsedParents={collapsedParents}
+            view={view}
             onToggleChildren={onToggleChildren}
           />
         ))}
@@ -285,6 +289,8 @@ type ProjectRowProps = {
   editing?: SessionRowEditing
   onEditingChange?: (next: SessionRowEditing) => void
   collapsedParents?: ReadonlySet<string>
+  /** The list view whose order each folder's top-level rows follow. */
+  view?: Pick<SessionListView, 'field' | 'direction'>
   onToggleChildren?: (parentSessionId: string) => void
 }
 
@@ -308,6 +314,7 @@ function ProjectRow({
   editing,
   onEditingChange,
   collapsedParents,
+  view,
   onToggleChildren,
 }: ProjectRowProps) {
   const t = useT()
@@ -315,7 +322,10 @@ function ProjectRow({
   // A child nests under its parent only when both sit in this folder; a child
   // bound elsewhere is a top-level row of its own folder, which is grouping,
   // not a missing parent, so it is not reported.
-  const nodeTree = useMemo(() => nestSessions(node.sessions), [node.sessions])
+  const nodeTree = useMemo(
+    () => withFamilyActivity(nestSessions(node.sessions), view ?? DEFAULT_SESSION_LIST_VIEW),
+    [node.sessions, view],
+  )
   const nesting = useMemo<SessionNesting>(
     () => ({ tree: nodeTree, collapsed: collapsedParents ?? EMPTY_SET, onToggle: onToggleChildren }),
     [nodeTree, collapsedParents, onToggleChildren],
