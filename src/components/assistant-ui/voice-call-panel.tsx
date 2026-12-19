@@ -83,7 +83,7 @@ export function VoiceCallPanel({
           aria-hidden
           className={cn(
             "absolute size-24 rounded-full transition-[transform,opacity] duration-200 ease-out motion-reduce:transition-none",
-            mode === "speaking" ? "bg-blue-500/12 dark:bg-blue-400/15" : "bg-foreground/[0.05]",
+            mode === "speaking" ? "bg-primary/10" : "bg-foreground/[0.05]",
           )}
           style={{ transform: `scale(${active ? 0.72 + amount * 0.28 : 0.62})`, opacity: active ? 1 : 0.5 }}
         />
@@ -91,7 +91,7 @@ export function VoiceCallPanel({
           aria-hidden
           className={cn(
             "absolute size-[4.25rem] rounded-full transition-[transform,opacity] duration-150 ease-out motion-reduce:transition-none",
-            mode === "speaking" ? "bg-blue-500/20 dark:bg-blue-400/25" : "bg-foreground/[0.08]",
+            mode === "speaking" ? "bg-primary/20" : "bg-foreground/[0.08]",
           )}
           style={{ transform: `scale(${active ? 0.8 + amount * 0.22 : 0.7})` }}
         />
@@ -102,7 +102,7 @@ export function VoiceCallPanel({
             mode === "connecting" && "animate-pulse bg-foreground/20",
             mode === "listening" && (muted ? "bg-foreground/25" : "bg-foreground/80"),
             mode === "thinking" && "animate-pulse bg-foreground/30",
-            mode === "speaking" && "bg-blue-500 dark:bg-blue-400",
+            mode === "speaking" && "bg-primary",
           )}
           style={{ transform: `scale(${active ? 0.9 + amount * 0.2 : 0.85})` }}
         />

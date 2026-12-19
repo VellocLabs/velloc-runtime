@@ -3848,7 +3848,7 @@ export const ja: Messages = {
   'remote.voiceCall.label': "音声会話",
   'remote.voiceCall.mode.connecting': "接続中",
   'remote.voiceCall.mode.listening': "聞き取り中",
-  'remote.voiceCall.mode.thinking': "考え中",
+  'remote.voiceCall.mode.thinking': "思考中",
   'remote.voiceCall.mode.speaking': "読み上げ中",
   'remote.voiceCall.hint.connecting': "マイクを起動しています",
   'remote.voiceCall.hint.listening': "話し終えて少し待つと送信されます",
