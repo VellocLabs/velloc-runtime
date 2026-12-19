@@ -96,6 +96,15 @@ describe('set_plan', () => {
     expect(statuses()).toEqual(['in_progress', 'pending', 'pending', 'pending'])
   })
 
+  it('takes a null or blank goal on an update as no goal', async () => {
+    const { run, statuses } = rig()
+    await run(SET_PLAN_TOOL_NAME, { ...four, goal: 'First' })
+    const out = await run(SET_PLAN_TOOL_NAME, { goal: null, next: true, done: null, start: null })
+    expect(out.isError).toBeUndefined()
+    await run(SET_PLAN_TOOL_NAME, { goal: ' ', next: true })
+    expect(statuses()).toEqual(['completed', 'completed', 'in_progress', 'pending'])
+  })
+
   it('describes the goal in its schema', () => {
     const { tools } = rig()
     const schema = tools.find(tool => tool.name === SET_PLAN_TOOL_NAME)!.argsSchema as unknown as {

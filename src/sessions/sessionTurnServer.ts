@@ -197,7 +197,7 @@ export function runSetPlan(board: TurnBoard, sessionId: string, args: Record<str
     return { text: [`Plan shown (${count}): ${describeSteps(shown)}.`, ...notes].join(' ') }
   }
 
-  if (args.goal !== undefined) {
+  if (typeof args.goal === 'string' && args.goal.trim()) {
     return refused('"goal" is set only with the whole plan: send it with "steps". Nothing changed.')
   }
   if (!hasUpdate) {
