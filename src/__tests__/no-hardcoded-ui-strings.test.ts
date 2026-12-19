@@ -18,11 +18,14 @@ import {
 const ROOT = join(__dirname, '..')
 const UI_DIRS = ['browser/webview', 'components/assistant-ui', 'mobile']
 
+/** A file's reason, or the exact rendered strings that are excluded in it. */
+type Exclusion = string | { reason: string; literals: readonly string[] }
+
 /**
  * Files that legitimately still carry English literals, with the reason.
  * Shrinking this list is good; growing it needs a reason in review.
  */
-const ALLOWED = new Map<string, string>([
+const ALLOWED = new Map<string, Exclusion>([
   [
     'browser/webview/AskUserQuestionToolUI.tsx',
     'ONLY the answered-questions prose: an `AskUserQuestionOutput` handed to `addResult`, read by the MODEL. Every rendered string in this file goes through the catalog — the exemption covers the tool result, not the file.',
@@ -38,6 +41,10 @@ const ALLOWED = new Map<string, string>([
   [
     'browser/webview/settings/sections/PluginsSection.tsx',
     'Marketplace display names are third-party proper nouns; the catalog test also forbids "Claude" in any catalog value.',
+  ],
+  [
+    'browser/webview/topbar/RemoteConnectButton.tsx',
+    { reason: 'Browser product names in the APP_BROWSER_NAMES map are third-party proper nouns, the same in every language; the label sentence comes from the catalog.', literals: ['Google Chrome', 'Microsoft Edge'] },
   ],
 ])
 
@@ -98,6 +105,13 @@ function stripComments(source: string): string {
 }
 
 type Hit = { file: string; line: number; text: string }
+
+/** Whether a hit is excused by its file's allow-list entry: a whole-file reason or one of its exact literals. */
+function isExcluded(hit: Hit): boolean {
+  const exclusion = ALLOWED.get(hit.file)
+  if (exclusion === undefined) return false
+  return typeof exclusion === 'string' || exclusion.literals.includes(hit.text)
+}
 
 function scan(file: string): Hit[] {
   const rel = relative(ROOT, file).split(sep).join('/')
@@ -177,7 +191,7 @@ describe('no hard-coded user-visible strings in the webview UI', () => {
   it('finds no literal outside the documented exclusions', () => {
     const offenders = files
       .flatMap(scan)
-      .filter(h => !ALLOWED.has(h.file))
+      .filter(h => !isExcluded(h))
       .map(h => `${h.file}:${h.line}  ${h.text}`)
     expect(offenders).toEqual([])
   })
@@ -204,5 +218,14 @@ describe('no hard-coded user-visible strings in the webview UI', () => {
     const withHits = new Set(files.flatMap(scan).map(h => h.file))
     const stale = [...ALLOWED.keys()].filter(f => !withHits.has(f))
     expect(stale).toEqual([])
+  })
+
+  it('scopes a literal exclusion to the listed strings', () => {
+    const hits = scanSource('browser/webview/topbar/RemoteConnectButton.tsx', [
+      `export const a = () => <button title="Google Chrome" />`,
+      `export const b = () => <button title="Mozilla Firefox" />`,
+    ].join('\n'))
+    expect(hits.map(hit => hit.text)).toEqual(['Google Chrome', 'Mozilla Firefox'])
+    expect(hits.filter(isExcluded).map(hit => hit.text)).toEqual(['Google Chrome'])
   })
 })

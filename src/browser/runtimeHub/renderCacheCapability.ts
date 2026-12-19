@@ -41,7 +41,7 @@ export function registerRenderCacheCapability(
   const state = (): RenderCacheState => {
     const policy = getPolicy()
     if (!policy) return { available: false }
-    return { ...policy.getState(), visible: presence.anyVisible(), active: presence.anyActive() }
+    return { ...policy.getState(), visible: presence.anyVisible() }
   }
 
   const provider: TopicProvider = {

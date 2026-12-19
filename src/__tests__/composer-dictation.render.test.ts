@@ -235,7 +235,7 @@ describe('the composer microphone button', () => {
     await boxShows('send this')
     const listening = recognizer()
     fireEvent.change(input(), { target: { value: '' } })
-    await waitFor(() => expect(listening.abort).toHaveBeenCalledTimes(1))
+    expect(listening.abort).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(mic()!.getAttribute('aria-pressed')).toBe('false'))
     // Words still in flight do not land in the emptied box: the next
     // dictation starts from nothing.
@@ -261,7 +261,7 @@ describe('the composer microphone button', () => {
     // The person clearing the box still ends it.
     const listening = recognizer()
     fireEvent.change(input(), { target: { value: '' } })
-    await waitFor(() => expect(listening.abort).toHaveBeenCalledTimes(1))
+    expect(listening.abort).toHaveBeenCalledTimes(1)
   })
 
   it('shows a refused microphone on the button, and clears it on the next press', () => {

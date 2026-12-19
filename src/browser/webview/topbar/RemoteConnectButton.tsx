@@ -29,8 +29,13 @@ import type { RuntimeConnection } from '../../runtimeClient/RuntimeConnection'
 import type { RemoteAccessState } from '../../runtimeHub/remoteAccessDriver'
 import { useT } from '../i18n'
 import { AppBrowserIcon } from '../remote/AppBrowserIcon'
-import { APP_BROWSER_NAMES } from '../remote/appBrowserNames'
 import { preferredShareLink, readCurrentPairing } from '../remote/shareLink'
+
+/** Browser product names for the app-window labels: proper nouns, the same in every language. */
+const APP_BROWSER_NAMES: Record<AppWindowBrowser, string> = {
+  chrome: 'Google Chrome',
+  edge: 'Microsoft Edge',
+}
 
 // The QR encoder loads with the first open, off the boot chunk.
 const loadQrCodeSvg = () => import('../remote/QrCodeSvg')

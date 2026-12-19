@@ -360,7 +360,7 @@ describe('runComposerHint events', () => {
     }
   })
 
-  it('reports a request given up because the person wrote first', async () => {
+  const writeOverHeldHint = async (answer: () => Generator<Message>) => {
     const { witness, params } = scene()
     let release: () => void = () => {}
     const gate = new Promise<void>(resolve => {
@@ -368,35 +368,29 @@ describe('runComposerHint events', () => {
     })
     const callModel = vi.fn(async function* (_params: QueryModelCallParams) {
       await gate
-      yield reply('h1', 'run the tests')
+      yield* answer()
     })
     const logEvent = vi.fn()
     const running = runComposerHint({ sessionId: 's-1', witness, replies: params.assistantMessages, callModel, logEvent })
     await Promise.resolve()
     personWroteOverHint('s-1', 'something else')
     release()
-    expect(await running).toBeNull()
+    return { result: await running, logEvent }
+  }
+
+  it('reports a request given up because the person wrote first', async () => {
+    const { result, logEvent } = await writeOverHeldHint(function* () {
+      yield reply('h1', 'run the tests')
+    })
+    expect(result).toBeNull()
     expect(logEvent.mock.calls).toEqual([['nexus_composer_hint_dropped', { sessionId: 's-1', reason: 'cancelled' }]])
   })
 
   it('reports a transport abort after the person wrote first as cancelled', async () => {
-    const { witness, params } = scene()
-    let release: () => void = () => {}
-    const gate = new Promise<void>(resolve => {
-      release = resolve
+    const { result, logEvent } = await writeOverHeldHint(function* () {
+      throw new Error('aborted')
     })
-    const callModel = vi.fn(async function* (_params: QueryModelCallParams) {
-      await gate
-      const error = new Error('aborted') as Error & { name: string }
-      error.name = 'AbortError'
-      throw error
-    })
-    const logEvent = vi.fn()
-    const running = runComposerHint({ sessionId: 's-1', witness, replies: params.assistantMessages, callModel, logEvent })
-    await Promise.resolve()
-    personWroteOverHint('s-1', 'something else')
-    release()
-    expect(await running).toBeNull()
+    expect(result).toBeNull()
     expect(logEvent.mock.calls).toEqual([['nexus_composer_hint_dropped', { sessionId: 's-1', reason: 'cancelled' }]])
   })
 })

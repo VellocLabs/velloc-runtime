@@ -152,6 +152,21 @@ describe('BridgeRequestRouter broadcast host events', () => {
     expect(eventsOf(received.get('s1')!)).toEqual(['alarms.onAlarm', 'session.applyAgentConfig'])
   })
 
+  it('does not forward the events the runtime hub reads to a session with a request in flight', async () => {
+    const { router, host, received } = setup(['s1'])
+    router.routeRequest('s1', {
+      id: 'req-1',
+      route: { namespace: 'nexus', capability: 'fs', action: 'stat' },
+      payload: { path: '/' },
+    })
+    await flush()
+    host.postMessage(eventEnvelope('appInfo', 'onAppActiveChanged', { active: false }))
+    host.postMessage(eventEnvelope('remoteAccess', 'onStatusChanged', { enabled: false }))
+    host.postMessage(eventEnvelope('confinement', 'onWorkspaceProgress', { request_id: 'req-1', phase: 'preparing' }))
+    await flush()
+    expect(eventsOf(received.get('s1')!)).toEqual([])
+  })
+
   it('classifies the broadcast routes', () => {
     const event = (capability: string, action: string) =>
       ({ route: { namespace: 'nexus', capability, action }, payload: {} }) as BridgeEventEnvelope

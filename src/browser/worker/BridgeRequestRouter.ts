@@ -30,6 +30,19 @@ export function isBroadcastHostEvent(event: BridgeEventEnvelope): boolean {
   )
 }
 
+/** Host events the runtime hub reads from the transport itself; no session receives them. */
+const HUB_HOST_EVENT_ROUTES: ReadonlySet<string> = new Set([
+  'appInfo.onAppActiveChanged',
+  'remoteAccess.onStatusChanged',
+  'confinement.onWorkspaceProgress',
+])
+
+function isHubHostEvent(event: BridgeEventEnvelope): boolean {
+  return HUB_HOST_EVENT_ROUTES.has(
+    `${event.route.capability}.${String(event.route.action)}`,
+  )
+}
+
 export interface BridgeRequestRouterHost {
   getSessionWorker(sessionId: string): BridgeRequestWorker | undefined
   /** Every live session, for the broadcast host events. */
@@ -327,8 +340,8 @@ export class BridgeRequestRouter {
       inFlightRequests: 1,
     }
     forwarder.unsubscribe = transport.subscribeEvents?.(event => {
-      // Already delivered to every session by the port-wide subscription.
-      if (isBroadcastHostEvent(event)) {
+      // Already delivered to every session by the port-wide subscription, or read by the hub itself.
+      if (isBroadcastHostEvent(event) || isHubHostEvent(event)) {
         return
       }
       this.sendToWorker(sessionId, {

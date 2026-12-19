@@ -26,7 +26,7 @@ import {
   currentRenderCachePolicy,
   installRuntimeRenderCache,
 } from '../../renderCache/runtimeRenderCache'
-import type { BrowserBridgeRequest, BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
+import type { BridgeEventHandler, BridgeEventEnvelope, BrowserBridgeRequest, BrowserBridgeTransport } from '../../browser/bridge/browserBridgeProtocol'
 
 const until = async (check: () => boolean, label: string): Promise<void> => {
   for (let i = 0; i < 200; i += 1) {
@@ -154,6 +154,19 @@ describe('renderCache capability over a connection', () => {
     await until(() => !table.anyVisible() && !table.anyActive(), 'the closed connection to stop counting')
     // A connection going away is nobody using a page.
     expect(noteActivity).toHaveBeenCalledTimes(1)
+  })
+
+  it('the status publishes the policy activation, which a host foreground report overrides', async () => {
+    const { policy } = fakePolicy()
+    const { connect } = rig(policy)
+    const phone = await connect('observe')
+    const states: RenderCacheState[] = []
+    phone.subscribe<RenderCacheState>(RENDER_CACHE_STATUS_TOPIC as TopicId, event => states.push(event.payload))
+    await until(() => states.length > 0, 'the status snapshot')
+    await phone.request('presence.reportActivity', { visible: true, active: true })
+    await until(() => states.at(-1)?.active === true, 'the page active state')
+    policy.noteAppActive(false)
+    await until(() => states.at(-1)?.active === false, 'the host-driven inactive state')
   })
 
   it('the only active window losing activation runs the inactive purge; a second active window holds it back', async () => {
@@ -330,15 +343,15 @@ describe('installRuntimeRenderCache', () => {
   it('a host that lists the foreground event drives the inactive purge; a replaced port takes over', async () => {
     const port = () => {
       const { bridge, requests } = transport()
-      const handlers = new Set<(event: never) => void>()
+      const handlers = new Set<BridgeEventHandler>()
       bridge.subscribeEvents = handler => {
-        handlers.add(handler as (event: never) => void)
-        return () => handlers.delete(handler as (event: never) => void)
+        handlers.add(handler)
+        return () => handlers.delete(handler)
       }
+      const route = { namespace: 'nexus', capability: 'appInfo', action: 'onAppActiveChanged' } as const satisfies BridgeEventEnvelope<'appInfo', 'onAppActiveChanged'>['route']
       const push = (payload: unknown) => {
-        for (const handler of [...handlers]) {
-          handler({ route: { namespace: 'nexus', capability: 'appInfo', action: 'onAppActiveChanged' }, payload } as never)
-        }
+        const event: BridgeEventEnvelope = { route, payload }
+        for (const handler of [...handlers]) handler(event)
       }
       return { bridge, requests, handlers, push }
     }

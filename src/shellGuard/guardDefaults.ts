@@ -3,12 +3,13 @@
  * an environment map in, `{ ecosystem, path, relocatedBy? }` entries out, in
  * table order. A folder is listed whether or not it exists yet (the guard
  * allows it once made). No filesystem or host call.
- * Security: caches, package stores, tool homes and logs only. A resolved
- * folder that is a drive or share root, a base folder of the user profile,
- * or that would cover one of the never-allowed items (credentials, shell
- * profiles, tool configuration with secrets) is dropped, so a relocation
- * variable cannot widen the guard to them (G30). `isGuardFolderTooWide`
- * applies the same lists to a folder the escalation ask would offer (G27).
+ * Security: caches, package stores, tool homes, logs and the user's key
+ * containers only. A resolved folder that is a drive or share root, a base
+ * folder of the user profile, or that would cover one of the never-allowed
+ * items (credentials, shell profiles, tool configuration with secrets) is
+ * dropped, so a relocation variable cannot widen the guard to them (G30).
+ * `isGuardFolderTooWide` applies the same lists to a folder the escalation ask
+ * would offer (G27).
  */
 import { isGuardRuleForm } from './guardRuleForm'
 
@@ -109,7 +110,8 @@ const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
     // The OS certificate-revocation cache an HTTPS download fills.
     { at: [U, 'AppData\\LocalLow\\Microsoft\\CryptnetUrlCache'] },
     // The user's key containers a code-signing or certificate tool opens
-    // (CAPI and CNG); Crypto's other folders stay out.
+    // (CAPI and CNG); Crypto's other folders stay out. A missing container
+    // folder itself is refused when created; it is allowed once it exists (G18).
     { at: [R, 'Microsoft\\Crypto\\RSA'] },
     { at: [R, 'Microsoft\\Crypto\\Keys'] },
   ],

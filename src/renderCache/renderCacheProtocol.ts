@@ -46,7 +46,7 @@ export type RenderCacheState = {
   idleMs?: number
   /** Some client reports its page visible. */
   visible?: boolean
-  /** Some client reports its window active. */
+  /** The purge policy's activation: the pages' reports, or the host's foreground report once it reports. */
   active?: boolean
   purges?: number
   last?: RenderCachePurgeRecord

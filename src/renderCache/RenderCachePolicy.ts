@@ -165,9 +165,11 @@ export class RenderCachePolicy {
     this.hostActive = active
     if (active) {
       this.activate()
+      this.publish()
       return
     }
     this.active = false
+    this.publish()
     this.settleInactive()
   }
 
@@ -240,6 +242,7 @@ export class RenderCachePolicy {
       available: true,
       idlePurge: this.idlePurge,
       idleMs: this.idleMs,
+      active: this.active === true,
       purges: this.purges,
     }
     if (this.last) state.last = this.last

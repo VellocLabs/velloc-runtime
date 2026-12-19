@@ -346,6 +346,22 @@ describe('RenderCachePolicy', () => {
     expect(h.purges).toHaveLength(0)
   })
 
+  it('publishes its own activation: the pages until the host reports the foreground, then the host alone', () => {
+    const h = harness()
+    h.policy.start()
+    expect(h.policy.getState().active).toBe(false)
+    h.policy.noteActive(true)
+    expect(h.policy.getState().active).toBe(true)
+    h.policy.noteAppActive(false)
+    expect(h.policy.getState().active).toBe(false)
+    expect(h.states.at(-1)?.active).toBe(false)
+    h.policy.noteActive(true)
+    expect(h.policy.getState().active).toBe(false)
+    expect(h.states.at(-1)?.active).toBe(false)
+    h.policy.noteAppActive(true)
+    expect(h.states.at(-1)?.active).toBe(true)
+  })
+
   it('the host reporting its windows out of the foreground purges, though no page was ever active', async () => {
     const h = harness()
     h.policy.start()
