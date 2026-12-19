@@ -76,6 +76,34 @@ describe('set_plan', () => {
     expect(board.read('s2').steps).toEqual([])
   })
 
+  it('shows the goal sent with the plan and asks for one when it is missing', async () => {
+    const { board, run } = rig()
+    const withGoal = await run(SET_PLAN_TOOL_NAME, { ...four, goal: 'Fix the parser bug' })
+    expect(board.read('s1').goal).toBe('Fix the parser bug')
+    expect(withGoal.data).not.toContain('"goal"')
+    const without = await run(SET_PLAN_TOOL_NAME, four)
+    expect(without.isError).toBeUndefined()
+    expect(board.read('s1').goal).toBeUndefined()
+    expect(without.data).toContain('"goal"')
+  })
+
+  it('refuses a goal sent without the whole plan and changes nothing', async () => {
+    const { board, run, statuses } = rig()
+    await run(SET_PLAN_TOOL_NAME, { ...four, goal: 'First' })
+    const out = await run(SET_PLAN_TOOL_NAME, { goal: 'Second', next: true })
+    expect(out.isError).toBe(true)
+    expect(board.read('s1').goal).toBe('First')
+    expect(statuses()).toEqual(['in_progress', 'pending', 'pending', 'pending'])
+  })
+
+  it('describes the goal in its schema', () => {
+    const { tools } = rig()
+    const schema = tools.find(tool => tool.name === SET_PLAN_TOOL_NAME)!.argsSchema as unknown as {
+      properties: Record<string, { type: string }>
+    }
+    expect(schema.properties.goal?.type).toBe('string')
+  })
+
   it('next and done/start merge into the list the board holds', async () => {
     const { run, statuses } = rig()
     await run(SET_PLAN_TOOL_NAME, four)

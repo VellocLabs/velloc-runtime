@@ -48,11 +48,12 @@ export function runningTasksAnchor(steps: readonly TurnStep[]): number {
 
 /** The step list belongs to the running turn: it draws nothing once the turn has ended (F-41). */
 export const TurnPlanCardView: FC<{
+  goal?: string;
   steps: readonly TurnStep[];
   running: boolean;
   runningTaskCount: number;
   onOpenTasks?: () => void;
-}> = ({ steps, running, runningTaskCount, onOpenTasks }) => {
+}> = ({ goal, steps, running, runningTaskCount, onOpenTasks }) => {
   const t = useT();
   if (!running || steps.length === 0) return null;
   const anchor = runningTaskCount > 0 ? runningTasksAnchor(steps) : -1;
@@ -63,49 +64,52 @@ export const TurnPlanCardView: FC<{
   return (
     // No top margin: the last row's action line, kept while the turn runs, is the gap.
     <div data-testid="turn-plan-card-frame" className="mx-auto w-full max-w-(--thread-max-width) shrink-0 px-2">
-      <ol
-        data-testid="turn-plan-card"
-        aria-label={t("turnBoard.planLabel")}
-        className="flex flex-col gap-2 rounded-[10px] border border-border bg-background px-4 py-3 text-sm text-foreground"
-      >
-        {steps.map((step, index) => {
-          const withChip = index === anchor;
-          const chipClass = "shrink-0 rounded-md border border-border px-2 py-0.5 text-xs text-foreground";
-          return (
-            <li key={index} data-status={step.status} className="flex items-start gap-2">
-              <span className="flex h-5 shrink-0 items-center">
-                <StepMark status={step.status} />
-              </span>
-              <span
-                data-testid="turn-step-text"
-                className={[
-                  step.status === "completed" ? "text-muted-foreground" : "",
-                  withChip ? "min-w-0 truncate" : "",
-                ].join(" ").trim() || undefined}
-              >
-                <span className="sr-only">{t(STATUS_LABEL[step.status])} </span>
-                {step.text}
-              </span>
-              {withChip ? (
-                onOpenTasks ? (
-                  <button
-                    type="button"
-                    data-testid="turn-plan-running-tasks"
-                    onClick={onOpenTasks}
-                    className={`${chipClass} hover:bg-highlight`}
-                  >
-                    {tasksLabel}
-                  </button>
-                ) : (
-                  <span data-testid="turn-plan-running-tasks" className={chipClass}>
-                    {tasksLabel}
-                  </span>
-                )
-              ) : null}
-            </li>
-          );
-        })}
-      </ol>
+      <div className="flex flex-col gap-2 rounded-[10px] border border-border bg-background px-4 py-3 text-sm text-foreground">
+        {goal ? (
+          <p data-testid="turn-plan-goal" className="font-medium">
+            {goal}
+          </p>
+        ) : null}
+        <ol data-testid="turn-plan-card" aria-label={goal || t("turnBoard.planLabel")} className="flex flex-col gap-2">
+          {steps.map((step, index) => {
+            const withChip = index === anchor;
+            const chipClass = "shrink-0 rounded-md border border-border px-2 py-0.5 text-xs text-foreground";
+            return (
+              <li key={index} data-status={step.status} className="flex items-start gap-2">
+                <span className="flex h-5 shrink-0 items-center">
+                  <StepMark status={step.status} />
+                </span>
+                <span
+                  data-testid="turn-step-text"
+                  className={[
+                    step.status === "completed" ? "text-muted-foreground" : "",
+                    withChip ? "min-w-0 truncate" : "",
+                  ].join(" ").trim() || undefined}
+                >
+                  <span className="sr-only">{t(STATUS_LABEL[step.status])} </span>
+                  {step.text}
+                </span>
+                {withChip ? (
+                  onOpenTasks ? (
+                    <button
+                      type="button"
+                      data-testid="turn-plan-running-tasks"
+                      onClick={onOpenTasks}
+                      className={`${chipClass} hover:bg-highlight`}
+                    >
+                      {tasksLabel}
+                    </button>
+                  ) : (
+                    <span data-testid="turn-plan-running-tasks" className={chipClass}>
+                      {tasksLabel}
+                    </span>
+                  )
+                ) : null}
+              </li>
+            );
+          })}
+        </ol>
+      </div>
     </div>
   );
 };
@@ -193,6 +197,7 @@ export const TurnPlanCard: FC = () => {
   if (!state) return null;
   return (
     <TurnPlanCardView
+      goal={state.goal}
       steps={state.steps}
       running={running}
       runningTaskCount={stepTaskCount}

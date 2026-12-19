@@ -24,12 +24,15 @@ export type TurnClosing = {
 }
 
 export type TurnState = {
+  /** One sentence on what the steps together do; set with the whole plan. */
+  goal?: string
   steps: readonly TurnStep[]
   closing: TurnClosing | null
 }
 
 export const MAX_TURN_STEPS = 12
 export const MAX_TURN_STEP_CHARS = 160
+export const MAX_TURN_GOAL_CHARS = 200
 
 const EMPTY: TurnState = Object.freeze({ steps: Object.freeze([]) as readonly TurnStep[], closing: null })
 
@@ -59,17 +62,27 @@ export class TurnBoard {
 
   private write(sessionId: string, next: TurnState): void {
     if (next.steps.length === 0 && next.closing === null) this.states.delete(sessionId)
-    else this.states.set(sessionId, Object.freeze({ steps: Object.freeze([...next.steps]), closing: next.closing }))
+    else {
+      this.states.set(
+        sessionId,
+        Object.freeze({
+          ...(next.goal ? { goal: next.goal } : {}),
+          steps: Object.freeze([...next.steps]),
+          closing: next.closing,
+        }),
+      )
+    }
     for (const listener of Array.from(this.listeners)) listener(sessionId)
   }
 
-  /** Replace the whole plan. A new plan also clears an earlier closing. */
-  setPlan(sessionId: string, steps: readonly TurnStep[]): readonly TurnStep[] {
+  /** Replace the whole plan and its goal (none when `goal` is blank). A new plan also clears an earlier closing. */
+  setPlan(sessionId: string, steps: readonly TurnStep[], goal?: string): readonly TurnStep[] {
     const kept = steps.slice(0, MAX_TURN_STEPS).map(step => ({
       text: step.text.slice(0, MAX_TURN_STEP_CHARS),
       status: step.status,
     }))
-    this.write(sessionId, { steps: kept, closing: null })
+    const aim = goal?.trim().slice(0, MAX_TURN_GOAL_CHARS)
+    this.write(sessionId, { ...(aim ? { goal: aim } : {}), steps: kept, closing: null })
     return this.read(sessionId).steps
   }
 
@@ -81,7 +94,7 @@ export class TurnBoard {
    * list, `next` alone changes nothing and is not refused.
    */
   update(sessionId: string, update: TurnPlanUpdate): TurnPlanChange {
-    const { steps, closing } = this.read(sessionId)
+    const { goal, steps, closing } = this.read(sessionId)
     const done = update.done ?? []
     const numbers = update.start === undefined ? done : [...done, update.start]
     if (numbers.some(n => !Number.isInteger(n) || n < 1 || n > steps.length)) {
@@ -97,7 +110,7 @@ export class TurnBoard {
       const upcoming = next.find(step => step.status === 'pending')
       if (upcoming) upcoming.status = 'in_progress'
     }
-    this.write(sessionId, { steps: next, closing })
+    this.write(sessionId, { goal, steps: next, closing })
     return { ok: true, steps: this.read(sessionId).steps }
   }
 
@@ -121,7 +134,7 @@ export class TurnBoard {
     const steps = before.steps.map((step, index): TurnStep =>
       step.status === 'completed' || index > reached ? step : { ...step, status: 'completed' },
     )
-    this.write(sessionId, { steps, closing: { ...closing, replies: Object.freeze([...closing.replies]) } })
+    this.write(sessionId, { goal: before.goal, steps, closing: { ...closing, replies: Object.freeze([...closing.replies]) } })
     return { repeated: before.closing !== null }
   }
 
@@ -140,7 +153,7 @@ export class TurnBoard {
       return
     }
     if (state.closing === null) return
-    this.write(sessionId, { steps: state.steps, closing: null })
+    this.write(sessionId, { goal: state.goal, steps: state.steps, closing: null })
   }
 
   /** Drop a session's state; a session that ended has no board. */

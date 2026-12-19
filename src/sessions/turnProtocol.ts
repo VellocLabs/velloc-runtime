@@ -32,6 +32,8 @@ export const TURN_TOPIC_SCOPE: ScopeMode = 'observe'
 /** The whole turn state of one session, published on every change. */
 export type TurnTopicState = {
   sessionId: string
+  /** What the steps together do; absent when the model gave none. */
+  goal?: string
   steps: TurnStep[]
   closing: {
     summary: string
@@ -43,10 +45,11 @@ export type TurnTopicState = {
 
 export function turnTopicState(
   sessionId: string,
-  state: { steps: readonly TurnStep[]; closing: TurnClosing | null },
+  state: { goal?: string; steps: readonly TurnStep[]; closing: TurnClosing | null },
 ): TurnTopicState {
   return {
     sessionId,
+    ...(state.goal ? { goal: state.goal } : {}),
     steps: state.steps.map(step => ({ text: step.text, status: step.status })),
     closing: state.closing
       ? {
@@ -74,10 +77,12 @@ function isStep(value: unknown): value is TurnStep {
 export function turnStateOfPayload(payload: unknown, sessionId: string): TurnTopicState | null {
   if (!isRecord(payload) || payload.sessionId !== sessionId || !Array.isArray(payload.steps)) return null
   const steps = payload.steps.filter(isStep)
+  const goal = typeof payload.goal === 'string' && payload.goal ? { goal: payload.goal } : {}
   const raw = payload.closing
-  if (!isRecord(raw) || typeof raw.summary !== 'string') return { sessionId, steps, closing: null }
+  if (!isRecord(raw) || typeof raw.summary !== 'string') return { sessionId, ...goal, steps, closing: null }
   return {
     sessionId,
+    ...goal,
     steps,
     closing: {
       summary: raw.summary,

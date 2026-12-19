@@ -35,6 +35,20 @@ describe('TurnPlanCardView', () => {
     expect(container.firstChild).toBeNull()
   })
 
+  it('heads the list with the goal and names the list by it', () => {
+    const { getByTestId } = card({ goal: 'Fix the parser bug' })
+    const goal = getByTestId('turn-plan-goal')
+    expect(goal.textContent).toBe('Fix the parser bug')
+    expect(goal.compareDocumentPosition(getByTestId('turn-plan-card')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(getByTestId('turn-plan-card').getAttribute('aria-label')).toBe('Fix the parser bug')
+  })
+
+  it('shows no heading without a goal', () => {
+    const { queryByTestId, getByTestId } = card()
+    expect(queryByTestId('turn-plan-goal')).toBeNull()
+    expect(getByTestId('turn-plan-card').getAttribute('aria-label')).toBe('Plan')
+  })
+
   it('lists every step in order with its status', () => {
     const { getByTestId } = card()
     const rows = Array.from(getByTestId('turn-plan-card').querySelectorAll('li'))

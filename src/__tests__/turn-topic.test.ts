@@ -12,7 +12,7 @@ import { connectRuntime, type RuntimeConnection } from '../browser/runtimeClient
 import { registerTurnTopic } from '../browser/runtimeHub/turnCapability'
 import { holdTurnBoardView } from '../browser/webview/turnBoardView'
 import { TurnBoard } from '../sessions/turnBoard'
-import { sessionOfTurnTopic, turnStateOfPayload, turnTopic } from '../sessions/turnProtocol'
+import { sessionOfTurnTopic, turnStateOfPayload, turnTopic, turnTopicState } from '../sessions/turnProtocol'
 
 // The turn topic (F-41): readable only for a session the connection may see,
 // a snapshot of the board on subscribe, the whole state on every change, and
@@ -127,6 +127,21 @@ describe('turn state payload', () => {
       steps: [{ text: 'a', status: 'pending' }],
       closing: { summary: 'S.', replies: ['Yes'], waiting: false },
     })
+  })
+
+  it('reads the goal when it is a non-empty string', () => {
+    expect(turnStateOfPayload({ sessionId: 's1', goal: 'Fix it', steps: [], closing: null }, 's1')).toEqual({
+      sessionId: 's1',
+      goal: 'Fix it',
+      steps: [],
+      closing: null,
+    })
+    expect(turnStateOfPayload({ sessionId: 's1', goal: 3, steps: [], closing: null }, 's1')).not.toHaveProperty('goal')
+  })
+
+  it('carries the goal from the board state and leaves it out when absent', () => {
+    expect(turnTopicState('s1', { goal: 'Fix it', steps: [], closing: null })).toEqual({ sessionId: 's1', goal: 'Fix it', steps: [], closing: null })
+    expect(turnTopicState('s1', { steps: [], closing: null })).not.toHaveProperty('goal')
   })
 
   it('answers null for another session or a payload that is not a state', () => {
