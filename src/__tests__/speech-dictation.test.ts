@@ -553,9 +553,21 @@ describe('the language the person chooses', () => {
     expect(dictationLanguage('zh', ['zh-Hant-TW'])).toBe('zh-TW')
     expect(dictationLanguage('es', ['es-419'])).toBe('es-419')
     // No region listed for it: the default one.
-    expect(dictationLanguage('zh', ['zh', 'zh-Hant', 'en-US'])).toBe('zh-CN')
+    expect(dictationLanguage('zh', ['zh', 'en-US'])).toBe('zh-CN')
     expect(dictationLanguage('ja', [])).toBe('ja-JP')
     expect(dictationLanguage('en', ['english', 'en_GB', ''])).toBe('en-US')
+  })
+
+  it('reads a Chinese script without a region as its region, and nothing past the region as one', () => {
+    expect(dictationLanguage('zh', ['zh-Hant', 'zh-CN'])).toBe('zh-TW')
+    expect(dictationLanguage('zh', ['zh-Hans'])).toBe('zh-CN')
+    expect(dictationLanguage('zh', ['zh-Hant-HK'])).toBe('zh-HK')
+    // The keys of an extension and private-use subtags are not countries.
+    expect(dictationLanguage('ja', ['ja-u-ca-japanese'])).toBe('ja-JP')
+    expect(dictationLanguage('en', ['en-u-hc-h23'])).toBe('en-US')
+    expect(dictationLanguage('de', ['de-x-at'])).toBe('de-DE')
+    expect(dictationLanguage('en', ['en-GB-u-hc-h23'])).toBe('en-GB')
+    expect(automaticDictationLanguage('en', ['sl-rozaj-biske'])).toBe('sl')
   })
 
   it('automatic follows the interface language where the browser\'s first language is one the interface comes in', () => {
@@ -565,11 +577,14 @@ describe('the language the person chooses', () => {
     expect(automaticDictationLanguage('en', ['zh-CN'])).toBe('en-US')
     expect(automaticDictationLanguage('fr', ['fr'])).toBe('fr-FR')
     expect(automaticDictationLanguage('zh', ['zh-Hant-TW'])).toBe('zh-TW')
+    // An interface in another language than English was set, not fallen back to.
+    expect(automaticDictationLanguage('zh', ['nl-NL'])).toBe('zh-CN')
+    expect(automaticDictationLanguage('ja', ['pt-BR', 'ja'])).toBe('ja-JP')
   })
 
-  it('automatic is the browser\'s first language where the interface does not come in it', () => {
+  it('automatic is the browser\'s first language where an English interface stands in for it', () => {
     expect(automaticDictationLanguage('en', ['pt-PT', 'en-US'])).toBe('pt-PT')
-    expect(automaticDictationLanguage('zh', ['nl-NL'])).toBe('nl-NL')
+    expect(automaticDictationLanguage('en', ['nl-NL'])).toBe('nl-NL')
     expect(automaticDictationLanguage('en', ['sr-Latn-RS'])).toBe('sr-RS')
     // No region given: the offered language's, or the bare language where none is offered.
     expect(automaticDictationLanguage('en', ['pt', 'en'])).toBe('pt-BR')

@@ -68,6 +68,7 @@ function browserLanguages(): readonly string[] {
 
 // The up and down arrows, Home and End move through the rows of the language list.
 function moveThroughRows(event: KeyboardEvent<HTMLElement>) {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
   const at = rows.indexOf(document.activeElement as HTMLElement);
   const to =
@@ -179,8 +180,8 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
   const choice = useSyncExternalStore(subscribeDictationChoice, dictationChoice, () => null);
   const automatic = automaticDictationLanguage(locale, browserLanguages());
   const language = resolveDictationLanguage(choice, locale, browserLanguages());
-  // Set when a dictation is replaced while it listens (its language changed):
-  // the one that replaces it starts itself.
+  // Set when the person picks another language under a listening dictation:
+  // the dictation that replaces it starts itself.
   const resume = useRef(false);
   // The text dictation itself last put in the box, until the box reports it.
   const ownWrite = useRef<string | null>(null);
@@ -203,14 +204,16 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
       }),
     [ctor, language, composer],
   );
-  useEffect(
-    () => () => {
-      // One the person stopped, or whose microphone the browser closed, is not carried on.
-      resume.current = dictation.continuing();
-      dictation.dispose();
-    },
-    [dictation],
-  );
+  useEffect(() => () => dictation.dispose(), [dictation]);
+  // A pick here carries a listening dictation on in the new language. One the
+  // person stopped, or whose microphone the browser closed, is not carried
+  // on, and neither is one replaced for any other reason (a choice made in
+  // another tab): the microphone opens only on a press in this page.
+  const pickLanguage = (tag: string | null) => {
+    const next = resolveDictationLanguage(tag, locale, browserLanguages());
+    resume.current = next !== language && dictation.continuing();
+    chooseDictationLanguage(tag);
+  };
   useEffect(() => {
     const carryOn = resume.current;
     resume.current = false;
@@ -273,7 +276,7 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
         language={language}
         automatic={automatic}
         disabled={disabled}
-        onPick={chooseDictationLanguage}
+        onPick={pickLanguage}
       />
       <TooltipIconButton
         data-testid="composer-dictation"

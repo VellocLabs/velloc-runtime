@@ -74,14 +74,26 @@ const DEFAULT_SPEECH_LANGUAGE: Record<Locale, string> = {
   ko: 'ko-KR',
 }
 
+// The region a script stands for where a tag names the script and no region.
+const SCRIPT_REGION: Record<string, string> = { 'zh-hant': 'TW', 'zh-hans': 'CN' }
+
 // A browser's language tag as a recognition language: the language and, where
-// the tag has one, the region (`zh-Hant-TW` is `zh-TW`). Null for what is not a tag.
+// the tag has one, the region (`zh-Hant-TW` is `zh-TW`, `zh-Hant` too). Only
+// the subtag after the language, or after the script, is a region: what
+// follows (variants, `-u-` and `-x-` extensions) is not read. Null for what
+// is not a tag.
 function recognitionTag(tag: string | undefined): string | null {
   const parts = (tag ?? '').trim().split('-')
   const language = (parts[0] ?? '').toLowerCase()
   if (!/^[a-z]{2,3}$/.test(language)) return null
-  const region = parts.slice(1).find(part => /^([a-z]{2}|[0-9]{3})$/i.test(part))
-  return region ? `${language}-${region.toUpperCase()}` : language
+  const script = /^[a-z]{4}$/i.test(parts[1] ?? '') ? parts[1]!.toLowerCase() : null
+  const next = parts[script ? 2 : 1] ?? ''
+  const region = /^([a-z]{2}|[0-9]{3})$/i.test(next)
+    ? next.toUpperCase()
+    : script
+      ? SCRIPT_REGION[`${language}-${script}`]
+      : undefined
+  return region ? `${language}-${region}` : language
 }
 
 /**
@@ -157,17 +169,18 @@ export function writeDictationChoice(store: DictationChoiceStore | null, tag: st
 
 /**
  * The language of automatic dictation: the interface language's
- * (`dictationLanguage`), unless the browser's own first language is one the
- * interface does not come in. There the interface is only a stand-in, and the
- * browser's language is recognised: as an offered language where its region
- * is not given, else as the browser names it.
+ * (`dictationLanguage`), unless the interface is in English, the language
+ * `resolveLocale` falls back to, and the browser's own first language is one
+ * the interface does not come in. There English is only a stand-in, and the browser's
+ * language is recognised: as an offered language where its region is not
+ * given, else as the browser names it.
  */
 export function automaticDictationLanguage(
   locale: Locale,
   browserLanguages: readonly string[],
 ): string {
   const first = recognitionTag(browserLanguages[0])
-  if (first === null) return dictationLanguage(locale, browserLanguages)
+  if (first === null || locale !== 'en') return dictationLanguage(locale, browserLanguages)
   const language = first.split('-')[0]!
   if (Object.hasOwn(DEFAULT_SPEECH_LANGUAGE, language)) return dictationLanguage(locale, browserLanguages)
   if (first !== language) return first

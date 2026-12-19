@@ -556,6 +556,9 @@ describe('the dictation language button', () => {
     expect(document.activeElement).toBe(last)
     fireEvent.keyDown(last, { key: 'Home' })
     expect(document.activeElement).toBe(rows[0])
+    // With a modifier the key is the browser's.
+    fireEvent.keyDown(rows[0]!, { key: 'ArrowDown', altKey: true })
+    expect(document.activeElement).toBe(rows[0])
   })
 
   it('automatic dictation recognises the interface language, in the browser\'s regional form', () => {
@@ -636,6 +639,24 @@ describe('the dictation language button', () => {
       window.dispatchEvent(Object.assign(new Event('storage'), { key: 'something.else' }))
     })
     expect(languageButton()!.getAttribute('data-language')).toBe('fr-FR')
+  })
+
+  it('a choice made in another tab ends a listening dictation here and opens no microphone', () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    const first = recognizer()
+    localStorage.setItem(DICTATION_LANGUAGE_STORAGE_KEY, 'fr-FR')
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('storage'), { key: DICTATION_LANGUAGE_STORAGE_KEY }))
+    })
+    expect(first.abort).toHaveBeenCalledTimes(1)
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(mic()!.getAttribute('aria-pressed')).toBe('false')
+    // The next press here listens in the language chosen there.
+    fireEvent.click(mic()!)
+    expect(recognizer().lang).toBe('fr-FR')
   })
 
   it('a language changed while listening carries the dictation on in it', () => {
