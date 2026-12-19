@@ -191,4 +191,49 @@ describe('voice conversation button', () => {
     expect(screen.queryByTestId('voice-call-panel')).toBeNull()
     expect(callButton()!.getAttribute('data-failure')).toBe('denied')
   })
+
+  it('keeps dictation aside while a call holds the microphone', () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    const dictation = () => screen.getByTestId('composer-dictation') as HTMLButtonElement
+    expect(dictation().disabled).toBe(false)
+    fireEvent.click(callButton()!)
+    expect(dictation().disabled).toBe(true)
+    fireEvent.click(screen.getByTestId('voice-call-end'))
+    expect(dictation().disabled).toBe(false)
+  })
+
+  it('waits for the reply to a message sent while an earlier turn still ran', async () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    const earlier: ThreadMessageLike[] = [
+      { id: 'u0', role: 'user', content: 'first' },
+      { id: 'a0', role: 'assistant', content: 'Working.' },
+    ]
+    act(() => setThread({ messages: earlier, isRunning: true }))
+    fireEvent.click(callButton()!)
+    const mic = FakeRecognition.instances[0]!
+    act(() => mic.onaudiostart?.())
+    act(() => mic.say('also check the docs'))
+    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    act(() =>
+      setThread({
+        messages: [...earlier, { id: 'u1', role: 'user', content: 'also check the docs' }],
+        isRunning: false,
+      }),
+    )
+    expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('thinking')
+    expect(FakeRecognition.instances).toHaveLength(1)
+    act(() =>
+      setThread({
+        messages: [
+          ...earlier,
+          { id: 'u1', role: 'user', content: 'also check the docs' },
+          { id: 'a1', role: 'assistant', content: 'Docs are fine.' },
+        ],
+        isRunning: false,
+      }),
+    )
+    await waitFor(() => expect(spoken.map(u => u.text)).toEqual(['Docs are fine.']))
+  })
 })

@@ -240,6 +240,31 @@ describe('a voice call', () => {
     expect(call.active()).toBe(false)
   })
 
+  it('ends when every recognition fails after the microphone opens', () => {
+    const { call, current, failures, recognizers } = setup()
+    call.start()
+    for (let i = 0; i < 3; i += 1) {
+      current().onaudiostart?.()
+      current().onerror?.({ error: 'network' })
+      current().onend?.()
+    }
+    expect(recognizers).toHaveLength(3)
+    expect(failures).toEqual(['failed'])
+    expect(call.active()).toBe(false)
+  })
+
+  it('keeps listening through silent recognitions that opened the microphone', () => {
+    const { call, current, failures, recognizers } = setup()
+    call.start()
+    for (let i = 0; i < 4; i += 1) {
+      current().onaudiostart?.()
+      current().onerror?.({ error: 'no-speech' })
+      current().onend?.()
+    }
+    expect(recognizers).toHaveLength(5)
+    expect(failures).toEqual([])
+  })
+
   it('ends when the microphone is refused', () => {
     const { call, current, failures, onEnd, speaker } = setup()
     call.start()

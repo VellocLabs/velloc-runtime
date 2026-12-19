@@ -50,7 +50,8 @@ const VoiceCallButton: FC<{
   ctor: SpeechRecognizerCtor;
   synthesis: SpeechSynthesisPair;
   disabled: boolean;
-}> = ({ ctor, synthesis, disabled }) => {
+  onActiveChange?: (active: boolean) => void;
+}> = ({ ctor, synthesis, disabled, onActiveChange }) => {
   const t = useT();
   const locale = useLocale();
   const composer = useComposerRuntime();
@@ -103,9 +104,11 @@ const VoiceCallButton: FC<{
     if (!call) return;
     const feed = () => {
       const state = thread.getState();
-      if (state.isRunning) sawRun.current = true;
       const text = replyText(state.messages as readonly ReplySourceMessage[], sentAfter.current);
       if (text === null) return;
+      // Only a run seen once the sent message is in the thread is its turn:
+      // one still running from before (an interrupted reply) is not.
+      if (state.isRunning) sawRun.current = true;
       call.reply(text, sawRun.current ? !state.isRunning : !state.isRunning && text !== "");
     };
     feed();
@@ -118,6 +121,9 @@ const VoiceCallButton: FC<{
     if (disabled) call?.end();
   }, [disabled, call]);
   useEffect(() => () => call?.end(), [call]);
+  useEffect(() => {
+    onActiveChange?.(call !== null);
+  }, [call, onActiveChange]);
 
   useEffect(() => {
     if (failure === null) return;
@@ -176,12 +182,19 @@ const VoiceCallButton: FC<{
 /**
  * The voice conversation button, or nothing where it is not offered: the
  * page must offer dictation and the browser must have speech synthesis.
- * `disabled` follows the dictation button's: a call in progress ends.
+ * `disabled` is true wherever the box takes no text or its session is not the
+ * one on screen: a call in progress ends. `onActiveChange` reports a call
+ * starting and ending, so dictation can stand aside meanwhile.
  */
-export const ComposerVoiceCallButton: FC<{ disabled?: boolean }> = ({ disabled = false }) => {
+export const ComposerVoiceCallButton: FC<{
+  disabled?: boolean;
+  onActiveChange?: (active: boolean) => void;
+}> = ({ disabled = false, onActiveChange }) => {
   const remotePage = useContext(RemoteClientPageContext);
   const ctor = useMemo(() => (remotePage ? speechRecognizerCtor(globalThis) : null), [remotePage]);
   const synthesis = useMemo(() => (ctor ? browserSpeechSynthesis(globalThis) : null), [ctor]);
   if (!ctor || !synthesis) return null;
-  return <VoiceCallButton ctor={ctor} synthesis={synthesis} disabled={disabled} />;
+  return (
+    <VoiceCallButton ctor={ctor} synthesis={synthesis} disabled={disabled} onActiveChange={onActiveChange} />
+  );
 };

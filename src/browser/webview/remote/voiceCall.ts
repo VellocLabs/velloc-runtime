@@ -20,8 +20,8 @@ import {
 /** How long a pause in speech must last before what was said is sent. */
 export const VOICE_CALL_PAUSE_MS = 1_500
 
-// A recognition the browser ends this many times in a row without ever
-// opening the microphone is not going to open it: the call ends.
+// A recognition the browser ends this many times in a row without opening
+// the microphone, or with an error, is not going to work: the call ends.
 const MAX_SILENT_RESTARTS = 3
 
 // A reply this long with no sentence end in it is read up to its last comma.
@@ -224,6 +224,9 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     next.continuous = true
     next.interimResults = true
     let opened = false
+    // An error other than silence: a recognition that ends with one counts
+    // toward giving up even though the microphone opened.
+    let broke = false
     next.onaudiostart = () => {
       if (recognizer !== next) return
       opened = true
@@ -234,6 +237,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       if (recognizer !== next) return
       opened = true
       silentRestarts = 0
+      broke = false
       show('listening')
       heard = spokenText(event.results, 0)
       options.onHeard?.(heard)
@@ -244,6 +248,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       if (recognizer !== next) return
       const failure = dictationFailureOf(event?.error)
       if (failure === 'denied') fail(failure)
+      else if (failure) broke = true
     }
     // The browser ends a recognition by itself (a long silence, a network
     // hiccup): what was heard is sent, else listening starts over.
@@ -255,7 +260,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
         return
       }
       clearPause()
-      silentRestarts = opened ? 0 : silentRestarts + 1
+      silentRestarts = opened && !broke ? 0 : silentRestarts + 1
       if (silentRestarts >= MAX_SILENT_RESTARTS) fail('failed')
       else listen()
     }
@@ -412,6 +417,8 @@ export function createBrowserSpeaker(
     )
   }
   let finishCurrent: (() => void) | null = null
+  // The utterance being spoken, held so the browser keeps delivering its end.
+  let current: SpeechSynthesisUtterance | null = null
   return {
     speak(text) {
       return new Promise<void>(resolve => {
@@ -421,9 +428,11 @@ export function createBrowserSpeaker(
         if (voice) utterance.voice = voice
         const finish = () => {
           if (finishCurrent === finish) finishCurrent = null
+          if (current === utterance) current = null
           resolve()
         }
         finishCurrent = finish
+        current = utterance
         utterance.onend = finish
         utterance.onerror = finish
         synth.speak(utterance)
@@ -432,6 +441,7 @@ export function createBrowserSpeaker(
     cancel() {
       const finish = finishCurrent
       finishCurrent = null
+      current = null
       synth.cancel()
       finish?.()
     },
