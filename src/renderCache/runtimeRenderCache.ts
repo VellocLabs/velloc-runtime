@@ -19,10 +19,17 @@ export const RENDER_CACHE_PRIMITIVE = 'appInfo.purgeRenderCaches'
 export const RENDER_CACHE_TRIM_PRIMITIVE = 'appInfo.purgeRenderCaches.trimWorkingSet'
 /** Listed by a host that honours the purge's `onlyWhenAppInactive` input. */
 export const RENDER_CACHE_APP_INACTIVE_PRIMITIVE = 'appInfo.purgeRenderCaches.onlyWhenAppInactive'
+const APP_ACTIVE_EVENT_CAPABILITY = 'appInfo'
+const APP_ACTIVE_EVENT_ACTION = 'onAppActiveChanged'
 /** Listed by a host that pushes `appInfo.onAppActiveChanged` `{ active }`. */
-export const RENDER_CACHE_APP_ACTIVE_EVENT_PRIMITIVE = 'appInfo.onAppActiveChanged'
+export const RENDER_CACHE_APP_ACTIVE_EVENT_PRIMITIVE = `${APP_ACTIVE_EVENT_CAPABILITY}.${APP_ACTIVE_EVENT_ACTION}`
 /** Listed only by a test build started with the purge test switch: no startup grace. */
 export const RENDER_CACHE_FOR_TESTING_PRIMITIVE = 'appInfo.purgeRenderCaches.forTesting'
+
+/** Whether `route` is the host's `appInfo.onAppActiveChanged` foreground report. */
+export function isRenderCacheAppActiveEvent(route: { capability: string; action: unknown }): boolean {
+  return route.capability === APP_ACTIVE_EVENT_CAPABILITY && route.action === APP_ACTIVE_EVENT_ACTION
+}
 
 const holder = createRealmHolder<RenderCachePolicy>('render-cache', {
   onReplace: previous => previous.dispose(),
@@ -39,7 +46,7 @@ function followAppActive(transport: BrowserBridgeTransport | null, listed: boole
   appActiveSource = null
   if (!wanted?.subscribeEvents) return
   const stop = wanted.subscribeEvents(event => {
-    if (event.route.capability !== 'appInfo' || event.route.action !== 'onAppActiveChanged') return
+    if (!isRenderCacheAppActiveEvent(event.route)) return
     const active = (event.payload as { active?: unknown } | null)?.active
     if (typeof active === 'boolean') holder.get()?.noteAppActive(active)
   })

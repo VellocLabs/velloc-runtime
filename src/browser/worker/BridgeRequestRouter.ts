@@ -8,6 +8,7 @@ import type {
   AgentWorkerInboundMessage,
 } from './workerProtocol'
 import { NEXUS_DIRECT_BRIDGE_CAPABILITIES } from '../bridge/directBridgeCapabilities'
+import { isRenderCacheAppActiveEvent } from '../../renderCache/runtimeRenderCache'
 
 type BridgeRequestWorker = {
   receiveFrame(message: AgentWorkerInboundMessage): Promise<void>
@@ -17,30 +18,41 @@ type BridgeRequestWorker = {
  * Host events that arrive at any time (file watch, WebSocket, alarm): delivered to EVERY session (each
  * wrapper keeps only its own ids) and skipped by the per-session forwarders.
  */
-export const BROADCAST_HOST_EVENT_ROUTES: ReadonlySet<string> = new Set([
-  'fs.onChange',
-  'network.onWsMessage',
-  'network.onWsClose',
-  'alarms.onAlarm',
-])
+type HostEventRoute = readonly [capability: string, action: string]
 
-export function isBroadcastHostEvent(event: BridgeEventEnvelope): boolean {
-  return BROADCAST_HOST_EVENT_ROUTES.has(
-    `${event.route.capability}.${String(event.route.action)}`,
-  )
-}
+const BROADCAST_HOST_EVENTS: readonly HostEventRoute[] = [
+  ['fs', 'onChange'],
+  ['network', 'onWsMessage'],
+  ['network', 'onWsClose'],
+  ['alarms', 'onAlarm'],
+]
+
+export const BROADCAST_HOST_EVENT_ROUTES: ReadonlySet<string> = new Set(
+  BROADCAST_HOST_EVENTS.map(([capability, action]) => `${capability}.${action}`),
+)
 
 /** Host events the runtime hub reads from the transport itself; no session receives them. */
-const HUB_HOST_EVENT_ROUTES: ReadonlySet<string> = new Set([
-  'appInfo.onAppActiveChanged',
-  'remoteAccess.onStatusChanged',
-  'confinement.onWorkspaceProgress',
-])
+const HUB_HOST_EVENTS: readonly HostEventRoute[] = [
+  ['remoteAccess', 'onStatusChanged'],
+  ['confinement', 'onWorkspaceProgress'],
+]
 
-function isHubHostEvent(event: BridgeEventEnvelope): boolean {
-  return HUB_HOST_EVENT_ROUTES.has(
-    `${event.route.capability}.${String(event.route.action)}`,
-  )
+const NON_FORWARDED_HOST_EVENTS: readonly HostEventRoute[] = [
+  ...BROADCAST_HOST_EVENTS,
+  ...HUB_HOST_EVENTS,
+]
+
+function matchesHostEvent(event: BridgeEventEnvelope, [capability, action]: HostEventRoute): boolean {
+  return event.route.capability === capability && event.route.action === action
+}
+
+export function isBroadcastHostEvent(event: BridgeEventEnvelope): boolean {
+  return BROADCAST_HOST_EVENTS.some(route => matchesHostEvent(event, route))
+}
+
+function isNonForwardedHostEvent(event: BridgeEventEnvelope): boolean {
+  return isRenderCacheAppActiveEvent(event.route)
+    || NON_FORWARDED_HOST_EVENTS.some(route => matchesHostEvent(event, route))
 }
 
 export interface BridgeRequestRouterHost {
@@ -341,7 +353,7 @@ export class BridgeRequestRouter {
     }
     forwarder.unsubscribe = transport.subscribeEvents?.(event => {
       // Already delivered to every session by the port-wide subscription, or read by the hub itself.
-      if (isBroadcastHostEvent(event) || isHubHostEvent(event)) {
+      if (isNonForwardedHostEvent(event)) {
         return
       }
       this.sendToWorker(sessionId, {
