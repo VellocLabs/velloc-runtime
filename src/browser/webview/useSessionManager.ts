@@ -337,6 +337,19 @@ export function findReusableEmptySession(
 }
 
 /**
+ * A session's template type as the page knows it. The runtime's summary names
+ * the type the session was built as. The local entry carries the type the page
+ * asked for, which the runtime does not honour for a session it already holds
+ * under another type, so it only answers until a summary names one.
+ */
+export function resolveSessionTemplateType(
+  summary: Pick<RemoteSessionSummary, 'templateType'> | undefined,
+  local: Pick<LocalSessionEntry, 'templateType'> | undefined,
+): string | undefined {
+  return summary?.templateType ?? local?.templateType
+}
+
+/**
  * Merge the worker's session summaries with the UI's local cache, newer wins per field: title / preview /
  * `updatedAt` on `updatedAt` (local on ties), draft fields on `lastComposerEditAt`.
  */
@@ -398,14 +411,13 @@ export function mergeSessions(
     // placeholder's "now" must not stand in for an unknown one.
     const createdAt =
       summary.createdAt ?? (summary.persisted ? undefined : local?.createdAt)
+    const templateType = resolveSessionTemplateType(summary, local)
 
     merged.set(summary.sessionId, {
       sessionId: summary.sessionId,
       title: customTitle ?? derivedTitle,
       ...(customTitle !== undefined ? { customTitle } : {}),
-      ...((local?.templateType ?? summary.templateType)
-        ? { templateType: local?.templateType ?? summary.templateType }
-        : {}),
+      ...(templateType ? { templateType } : {}),
       ...((local?.projectRoot ?? summary.projectRoot)
         ? { projectRoot: local?.projectRoot ?? summary.projectRoot }
         : {}),
@@ -629,13 +641,16 @@ export function useSessionManager(
     return newId
   }, [applyMergedSessions, selectSession])
 
-  // Resolve a session's launcher-chosen template type (read at worker.init
-  // by MultiSessionShell). Reads the local cache, where openNewSession
-  // records it synchronously before the client mounts.
+  // Resolve a session's template type (read at worker.init by
+  // MultiSessionShell). The runtime's summary names the type the session was
+  // built as; until one arrives, the local cache answers, where openNewSession
+  // records the launcher's choice synchronously before the client mounts.
   const getSessionTemplateType = useCallback(
     (sessionId: string): string | undefined =>
-      localCacheRef.current.get(sessionId)?.templateType ??
-      remoteSummariesRef.current.get(sessionId)?.templateType,
+      resolveSessionTemplateType(
+        remoteSummariesRef.current.get(sessionId),
+        localCacheRef.current.get(sessionId),
+      ),
     [],
   )
 

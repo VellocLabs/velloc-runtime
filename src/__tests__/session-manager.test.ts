@@ -6,6 +6,7 @@ import {
   findReusableEmptySession,
   mergeSessions,
   normalizeTemplateType,
+  resolveSessionTemplateType,
 } from '../browser/webview/useSessionManager'
 import {
   formatWindowTitle,
@@ -42,6 +43,16 @@ function localEntry(
       : {}),
   }
 }
+
+describe('resolveSessionTemplateType', () => {
+  it('answers with the runtime\'s type, and with the page\'s own only until the runtime names one', () => {
+    expect(resolveSessionTemplateType({ templateType: 'agent' }, { templateType: 'code' })).toBe('agent')
+    expect(resolveSessionTemplateType({}, { templateType: 'code' })).toBe('code')
+    expect(resolveSessionTemplateType(undefined, { templateType: 'code' })).toBe('code')
+    expect(resolveSessionTemplateType({ templateType: 'agent' }, undefined)).toBe('agent')
+    expect(resolveSessionTemplateType(undefined, undefined)).toBeUndefined()
+  })
+})
 
 describe('mergeSessions', () => {
   it('prefers newer local transcript metadata over remote summaries', () => {
@@ -148,6 +159,30 @@ describe('mergeSessions', () => {
     expect(merged[0]?.messageCount).toBe(6)
     expect(merged[0]?.updatedAt).toBe(500)
     expect(merged[0]?.templateType).toBe('code')
+  })
+
+  it('shows the type the runtime built the session as, not the one its placeholder asked for', () => {
+    // A restored session's placeholder is seeded with the type the page was
+    // opened for. The runtime kept the session's own type, and the row must
+    // say what the session is.
+    const merged = mergeSessions(
+      [{ sessionId: 'restored', updatedAt: 500, messageCount: 4, templateType: 'agent' }],
+      new Map([
+        ['restored', localEntry({ sessionId: 'restored', updatedAt: 999_999, templateType: 'code' })],
+      ]),
+    )
+
+    expect(merged[0]?.templateType).toBe('agent')
+  })
+
+  it('keeps the placeholder\'s type while the runtime names none', () => {
+    const merged = mergeSessions(
+      [{ sessionId: 'starting', updatedAt: 500 }],
+      new Map([['starting', localEntry({ sessionId: 'starting', templateType: 'code' })]]),
+    )
+
+    expect(merged[0]?.templateType).toBe('code')
+    expect(mergeSessions([], new Map([['fresh', localEntry({ sessionId: 'fresh', templateType: 'code' })]]))[0]?.templateType).toBe('code')
   })
 
   it('still prefers a NON-empty local entry over an older remote summary', () => {

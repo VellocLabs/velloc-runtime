@@ -4,6 +4,7 @@ import { FolderIcon, SparklesIcon, XIcon } from 'lucide-react'
 
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import type { ProviderMissingPrompt } from '../bridge/browserBridgeProtocol'
+import type { AgentRuntimeWorkerSnapshot } from '../worker/workerProtocol'
 import { basenameRuntimePath } from '../../utils/runtimePaths'
 import {
   normalizeProjectPath,
@@ -158,6 +159,68 @@ export function knownProjectFolders(
   return out
 }
 
+/** What a thread's snapshot must say for the forced folder dialog. */
+type ForcedFolderSnapshot = Pick<AgentRuntimeWorkerSnapshot, 'sessionId' | 'needsProjectFolder' | 'messageCount'>
+
+/**
+ * The session a thread's forced "open a project folder" dialog belongs to, or
+ * `null` when the thread has none: the still-empty, still-unbound session its
+ * own snapshot describes. A thread drawn from another session's state has none.
+ */
+export function forcedFolderDialogSession(
+  snapshot: ForcedFolderSnapshot | null | undefined,
+  /** The session the thread is mounted for; absent in a single-thread embed. */
+  threadSessionId?: string,
+): string | null {
+  if (!snapshot?.needsProjectFolder || snapshot.messageCount !== 0) return null
+  const sessionId = snapshot.sessionId
+  if (!sessionId) return null
+  if (threadSessionId !== undefined && threadSessionId !== sessionId) return null
+  return sessionId
+}
+
+export type ForcedProjectFolderDialogProps = {
+  snapshot: ForcedFolderSnapshot | null | undefined
+  /** The session the thread is mounted for; absent in a single-thread embed. */
+  threadSessionId?: string
+  /** The session on screen. */
+  activeSessionId?: string | null
+  onOpenProjectFolder?: (sessionId: string) => void | Promise<void>
+  onSelectProjectFolder?: (sessionId: string, path: string) => unknown
+  onDeleteThread?: (sessionId: string) => void
+}
+
+/**
+ * A thread's forced folder dialog. Contract: every action it takes names the
+ * thread's OWN session, never the one on screen, and it is drawn and listens
+ * for Escape only while that session is the one on screen. The shell keeps
+ * background threads mounted, and a dialog left in one must not discard, bind
+ * or pick a folder for the session the person is looking at. It stays mounted
+ * while off screen so a folder pick in flight still blocks cancel on return.
+ */
+export function ForcedProjectFolderDialog({
+  snapshot,
+  threadSessionId,
+  activeSessionId,
+  onOpenProjectFolder,
+  onSelectProjectFolder,
+  onDeleteThread,
+}: ForcedProjectFolderDialogProps) {
+  const sessionId = forcedFolderDialogSession(snapshot, threadSessionId)
+  if (!sessionId || !onOpenProjectFolder) return null
+  return (
+    // Offers the folders the runtime already knows, which any scope may bind
+    // (`runtimeHub/knownProjects.ts`) — the only way out for a client that may
+    // not open the desktop's picker.
+    <WorkspaceProjectFolderDialog
+      hidden={sessionId !== activeSessionId}
+      onOpenFolder={() => onOpenProjectFolder(sessionId)}
+      onSelectFolder={onSelectProjectFolder ? path => void onSelectProjectFolder(sessionId, path) : undefined}
+      onCancel={() => onDeleteThread?.(sessionId)}
+    />
+  )
+}
+
 /**
  * Forced "open a project folder" modal for a new code session with no folder bound (the
  * composer is blocked meanwhile). Cancel (X / Escape) DISCARDS the session; backdrop clicks
@@ -173,15 +236,20 @@ export type ProjectFolderDialogProps = {
   onCancel: () => void
   /** The close button's label. Default: cancel and discard the session. */
   cancelLabel?: string
+  /**
+   * Keep the dialog's state but draw nothing and ignore Escape: its thread is
+   * not the one on screen. Default: shown.
+   */
+  hidden?: boolean
 }
 
 /**
  * {@link ProjectFolderDialog} fed from the page's workspace mirror (the known
  * folders) and the connection's grant (the picker). The subscription lives
- * HERE, in a component mounted only while the dialog shows: every workspace
- * change hands the mirror new arrays, so a subscription in the thread itself
- * re-rendered every mounted thread on every change — a recent folder, a
- * remembered search — for a dialog that was not even up.
+ * HERE, in a component mounted only while a session needs the dialog: every
+ * workspace change hands the mirror new arrays, so a subscription in the
+ * thread itself re-rendered every mounted thread on every change — a recent
+ * folder, a remembered search — for a dialog that was not even up.
  */
 export function WorkspaceProjectFolderDialog(
   props: Omit<ProjectFolderDialogProps, 'knownFolders' | 'canOpenFolder'>,
@@ -207,13 +275,14 @@ export function ProjectFolderDialog({
   canOpenFolder = true,
   onCancel,
   cancelLabel,
+  hidden = false,
 }: ProjectFolderDialogProps) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   // Hand-rolled modal (see ProviderMissingDialog): a reload under it would
   // drop the user mid-choice, so it holds the background updater's reload
-  // while mounted (glic/unsavedEditsGate.ts).
-  useUnsavedEditsGate(true)
+  // while shown, or while a pick is in flight (glic/unsavedEditsGate.ts).
+  useUnsavedEditsGate(!hidden || busy)
 
   const handleOpen = useCallback(async () => {
     setBusy(true)
@@ -234,18 +303,20 @@ export function ProjectFolderDialog({
   }, [busy, onCancel])
 
   // Escape is a cancel only while the dialog is on screen. The shell keeps the
-  // session area — and this dialog — mounted under Settings, and an Escape
-  // pressed there used to DISCARD the hidden, still-unbound code session.
+  // session area — and this dialog — mounted under Settings, and keeps a
+  // background thread's dialog mounted behind the session on screen; an
+  // Escape pressed in either place must not discard the session.
   const sessionAreaVisible = useSessionAreaVisible()
   useEffect(() => {
-    if (!sessionAreaVisible) return
+    if (hidden || !sessionAreaVisible) return
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') handleCancel()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [handleCancel, sessionAreaVisible])
+  }, [handleCancel, hidden, sessionAreaVisible])
 
+  if (hidden) return null
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"

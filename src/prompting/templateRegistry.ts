@@ -380,11 +380,14 @@ export function applyTemplateToolAllowlist<T extends { name: string }>(
 /** Test-only: snapshot of what the bundle parsed (for unit assertions). */
 export function __templateBundleForTest(): {
   templateTypes: string[]
+  /** Types with a manifest of their own on beta, including beta-only types. */
+  betaTemplateTypes: string[]
   sharedHolderNames: string[]
   typeHolderNames: Record<string, string[]>
 } {
   return {
     templateTypes: [...templates.keys()],
+    betaTemplateTypes: [...betaTemplates.keys()],
     sharedHolderNames: sharedHolders.map(f => (f.profile ? `${f.name}-${f.profile}` : f.name)),
     typeHolderNames: Object.fromEntries(
       [...typeHolders.entries()].map(([type, files]) => [
