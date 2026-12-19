@@ -8,9 +8,11 @@
  * session that is no longer the one on screen and leaving the view end the
  * listening.
  * While it listens the button is a filled red disc: dim with a pulsing
- * microphone until the microphone opens, then with a ring leaving it and four
- * bars that move while something is heard. A short line beside it says the
- * same in words, and says for a moment why a dictation failed.
+ * microphone until the microphone opens and again while it closes, in between
+ * with a ring leaving it and four bars that move while a phrase is being
+ * recognised. A short line beside it says the same in words, and says for a
+ * moment why a dictation failed; the struck-through microphone and its
+ * tooltip stay until the next press.
  */
 import { useComposerRuntime } from "@assistant-ui/react";
 import { MicIcon, MicOffIcon } from "lucide-react";
@@ -31,8 +33,8 @@ import { cn } from "@/lib/utils";
 
 import { RemoteClientPageContext } from "./session-rail-context";
 
-// How long a failure stays beside the button before the button rests again.
-const FAILURE_SHOWN_MS = 6000;
+// How long a failure is said beside the button.
+const FAILURE_SAID_MS = 6000;
 
 function browserLanguages(): readonly string[] {
   if (typeof navigator === "undefined") return [];
@@ -46,9 +48,10 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
   const composer = useComposerRuntime();
   const [status, setStatus] = useState<DictationStatus>("idle");
   const [failure, setFailure] = useState<DictationFailure | null>(null);
-  const [activity, setActivity] = useState<DictationActivity>("waiting");
-  // A press asked the recognizer to finish: the microphone is closing, not opening.
-  const [stopRequested, setStopRequested] = useState(false);
+  const [activity, setActivity] = useState<DictationActivity>("opening");
+  // Failures counted, and the count whose line has been said long enough.
+  const [failures, setFailures] = useState(0);
+  const [saidFailures, setSaidFailures] = useState(0);
   // The text dictation itself last put in the box, until the box reports it.
   const ownWrite = useRef<string | null>(null);
   const dictation = useMemo(
@@ -62,7 +65,10 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
           composer.setText(text);
         },
         onStatus: setStatus,
-        onFailure: setFailure,
+        onFailure: (next) => {
+          setFailure(next);
+          setFailures((count) => count + 1);
+        },
         onActivity: setActivity,
       }),
     [ctor, locale, composer],
@@ -90,21 +96,24 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
     });
   }, [status, composer, dictation]);
 
+  // Each failure is said for its own full time, a repeated one included.
   useEffect(() => {
-    if (failure === null) return;
-    const timer = setTimeout(() => setFailure(null), FAILURE_SHOWN_MS);
+    if (failures === 0) return;
+    const timer = setTimeout(() => setSaidFailures(failures), FAILURE_SAID_MS);
     return () => clearTimeout(timer);
-  }, [failure]);
+  }, [failures]);
 
   const listening = status === "listening";
   const failed = !listening && failure !== null;
   // The microphone is open: sound reaches the recognizer.
-  const live = listening && activity !== "waiting";
+  const live = listening && (activity === "ready" || activity === "speech");
   const said = failed
-    ? t(failure === "denied" ? "remote.dictation.blocked" : "remote.dictation.unavailable")
+    ? saidFailures === failures
+      ? ""
+      : t(failure === "denied" ? "remote.dictation.blocked" : "remote.dictation.unavailable")
     : live
       ? t("remote.dictation.listening")
-      : listening && !stopRequested
+      : listening && activity === "opening"
         ? t("remote.dictation.opening")
         : "";
   return (
@@ -112,9 +121,8 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
       <span
         data-testid="composer-dictation-status"
         role="status"
-        aria-live="polite"
         className={cn(
-          "aui-composer-dictation-status min-w-0 truncate text-xs empty:hidden",
+          "aui-composer-dictation-status min-w-0 max-w-48 truncate text-xs",
           failed ? "text-destructive" : "text-muted-foreground",
         )}
       >
@@ -143,13 +151,8 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
         disabled={disabled}
         onClick={() => {
           setFailure(null);
-          if (listening) {
-            setStopRequested(true);
-            dictation.stop();
-          } else {
-            setStopRequested(false);
-            dictation.start();
-          }
+          if (listening) dictation.stop();
+          else dictation.start();
         }}
       >
         {live && <span aria-hidden className="aui-composer-dictation-ring nexus-dictation-ring" />}

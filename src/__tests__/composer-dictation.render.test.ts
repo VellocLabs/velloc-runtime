@@ -37,11 +37,12 @@ class FakeRecognition {
   onerror: ((event: { error?: string }) => void) | null = null
   onend: (() => void) | null = null
   onaudiostart: (() => void) | null = null
-  onspeechstart: (() => void) | null = null
-  onspeechend: (() => void) | null = null
-  onsoundstart: (() => void) | null = null
-  onsoundend: (() => void) | null = null
-  start = vi.fn()
+  onaudioend: (() => void) | null = null
+  /** Set for a browser that refuses to start a recognition. */
+  static refuseStart = false
+  start = vi.fn(() => {
+    if (FakeRecognition.refuseStart) throw new Error('refused')
+  })
   stop = vi.fn()
   abort = vi.fn()
 
@@ -141,6 +142,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   page.happyDOM.setURL('about:blank')
   FakeRecognition.instances = []
+  FakeRecognition.refuseStart = false
   onNew.mockClear()
 })
 
@@ -221,7 +223,7 @@ describe('the composer microphone button', () => {
     await boxShows('Please run the tests')
   })
 
-  it('shows the microphone opening, open and hearing, on the button and in words', () => {
+  it('shows the microphone opening, open and hearing, on the button and in words', async () => {
     stubDictationSupport()
     render(createElement(Harness, { remotePage: true }))
     expect(said()).toBe('')
@@ -229,7 +231,7 @@ describe('the composer microphone button', () => {
 
     // Pressed: the browser may be asking for the microphone.
     fireEvent.click(mic()!)
-    expect(mic()!.getAttribute('data-activity')).toBe('waiting')
+    expect(mic()!.getAttribute('data-activity')).toBe('opening')
     expect(said()).toBe('Opening the microphone…')
     expect(bars()).toBeNull()
 
@@ -241,17 +243,19 @@ describe('the composer microphone button', () => {
     expect(bars()!.hasAttribute('data-speech')).toBe(false)
     expect(bars()!.children).toHaveLength(4)
 
-    // Something is heard: the bars move, and rest again in a silence.
-    act(() => recognizer().onspeechstart?.())
+    // A phrase is being recognised: the bars move, and rest once it is firm.
+    act(() => recognizer().say(0, ['fix the', false]))
     expect(mic()!.getAttribute('data-activity')).toBe('speech')
     expect(bars()!.getAttribute('data-speech')).toBe('true')
-    act(() => recognizer().onspeechend?.())
+    act(() => recognizer().say(0, ['fix the parser', true]))
+    expect(mic()!.getAttribute('data-activity')).toBe('ready')
     expect(bars()!.hasAttribute('data-speech')).toBe(false)
     expect(said()).toBe('Listening…')
+    await boxShows('fix the parser')
 
     // A second press: the microphone is closing, and no line claims it is opening.
     fireEvent.click(mic()!)
-    expect(mic()!.getAttribute('data-activity')).toBe('waiting')
+    expect(mic()!.getAttribute('data-activity')).toBe('closing')
     expect(bars()).toBeNull()
     expect(said()).toBe('')
     act(() => recognizer().onend?.())
@@ -262,7 +266,21 @@ describe('the composer microphone button', () => {
     expect(mic()!.textContent).toBe('Dictate')
   })
 
-  it('says beside the button why a dictation failed, for a moment', () => {
+  it('stops showing a live microphone when the browser closes it itself', () => {
+    stubDictationSupport()
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    act(() => recognizer().onaudiostart?.())
+    expect(bars()).not.toBeNull()
+    act(() => recognizer().onaudioend?.())
+    expect(mic()!.getAttribute('data-activity')).toBe('closing')
+    expect(bars()).toBeNull()
+    expect(said()).toBe('')
+    // Still pressed until the recognition ends.
+    expect(mic()!.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('says beside the button why a dictation failed, for a moment; the icon and tooltip stay', () => {
     vi.useFakeTimers()
     stubDictationSupport()
     render(createElement(Harness, { remotePage: true }))
@@ -281,14 +299,40 @@ describe('the composer microphone button', () => {
       vi.advanceTimersByTime(1)
     })
     expect(said()).toBe('')
-    expect(mic()!.hasAttribute('data-failure')).toBe(false)
+    // The struck-through microphone stays until the next press.
+    expect(mic()!.getAttribute('data-failure')).toBe('denied')
 
     fireEvent.click(mic()!)
+    expect(mic()!.hasAttribute('data-failure')).toBe(false)
     act(() => {
       recognizer().onerror?.({ error: 'network' })
       recognizer().onend?.()
     })
     expect(said()).toBe('Dictation unavailable')
+  })
+
+  it('says a repeated failure for its own full time', () => {
+    vi.useFakeTimers()
+    stubDictationSupport()
+    FakeRecognition.refuseStart = true
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    expect(said()).toBe('Dictation unavailable')
+    expect(mic()!.getAttribute('aria-pressed')).toBe('false')
+    act(() => {
+      vi.advanceTimersByTime(5500)
+    })
+    // Pressed again late in the first failure's time, and refused again.
+    fireEvent.click(mic()!)
+    expect(said()).toBe('Dictation unavailable')
+    act(() => {
+      vi.advanceTimersByTime(600)
+    })
+    expect(said()).toBe('Dictation unavailable')
+    act(() => {
+      vi.advanceTimersByTime(5400)
+    })
+    expect(said()).toBe('')
   })
 
   it('a second press asks the recognizer to stop, and its end returns the button to rest', () => {

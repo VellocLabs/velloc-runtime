@@ -890,9 +890,11 @@
 /* ---------------------------------------------------------------------------
  * Dictation (F-24): the composer's microphone button while it listens. A ring
  * leaves the button for as long as the microphone is open, and the four bars
- * that stand in for the microphone icon move while something is heard and lie
- * low in a silence. With reduced motion the ring stands still around the
- * button and the bars hold a tall or a low shape, so each state still reads.
+ * that stand in for the microphone icon move while a phrase is recognised and
+ * lie low between phrases. The ring spreads no further than the gap to the
+ * buttons beside it, so it never paints over them. With reduced motion the
+ * ring stands still around the button and the bars hold a tall or a low
+ * shape, so each state still reads.
  * ------------------------------------------------------------------------- */
 .nexus-dictation-ring {
   position: absolute;
@@ -902,8 +904,8 @@
   animation: nexus-dictation-ring 1.6s ease-out infinite;
 }
 @keyframes nexus-dictation-ring {
-  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--destructive) 55%, transparent); }
-  100% { box-shadow: 0 0 0 9px color-mix(in oklab, var(--destructive) 0%, transparent); }
+  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--destructive) 70%, transparent); }
+  100% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--destructive) 0%, transparent); }
 }
 .nexus-dictation-bars {
   display: inline-flex;
@@ -932,7 +934,7 @@
 @media (prefers-reduced-motion: reduce) {
   .nexus-dictation-ring {
     animation: none;
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--destructive) 35%, transparent);
+    box-shadow: 0 0 0 2px color-mix(in oklab, var(--destructive) 40%, transparent);
   }
   .nexus-dictation-bars[data-speech="true"] .nexus-dictation-bar {
     animation: none;

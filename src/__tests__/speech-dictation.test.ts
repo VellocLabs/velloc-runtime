@@ -31,10 +31,7 @@ class FakeRecognizer implements SpeechRecognizer {
   onerror: SpeechRecognizer['onerror'] = null
   onend: SpeechRecognizer['onend'] = null
   onaudiostart: SpeechRecognizer['onaudiostart'] = null
-  onspeechstart: SpeechRecognizer['onspeechstart'] = null
-  onspeechend: SpeechRecognizer['onspeechend'] = null
-  onsoundstart: SpeechRecognizer['onsoundstart'] = null
-  onsoundend: SpeechRecognizer['onsoundend'] = null
+  onaudioend: SpeechRecognizer['onaudioend'] = null
   started = 0
   stopped = 0
   aborted = 0
@@ -354,69 +351,82 @@ describe('one dictation', () => {
 })
 
 describe('what a listening dictation is doing', () => {
-  it('waits for the microphone, then follows what the recognizer hears', () => {
+  it('is opening until the microphone is open, then follows the phrases', () => {
     const { dictation, recognizers, activities } = rig()
     dictation.start()
     const recognizer = recognizers[0]!
     // The browser may be asking for the microphone: nothing is heard yet.
-    expect(activities).toEqual(['waiting'])
+    expect(activities).toEqual(['opening'])
     recognizer.onaudiostart?.()
-    expect(activities).toEqual(['waiting', 'ready'])
-    recognizer.onsoundstart?.()
-    recognizer.onspeechstart?.()
-    expect(activities).toEqual(['waiting', 'ready', 'speech'])
-    recognizer.onspeechend?.()
-    recognizer.onsoundend?.()
-    expect(activities).toEqual(['waiting', 'ready', 'speech', 'ready'])
-    // The microphone opens once: a later audio event does not undo speech.
-    recognizer.onspeechstart?.()
+    expect(activities).toEqual(['opening', 'ready'])
+    // A phrase in progress is speech; firmed up, the microphone is at rest.
+    recognizer.say(0, ['fix', false])
+    recognizer.say(0, ['fix the', false])
+    expect(activities).toEqual(['opening', 'ready', 'speech'])
+    recognizer.say(0, ['fix the parser', true])
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'ready'])
+    recognizer.say(1, ['fix the parser', true], [' now', false])
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'ready', 'speech'])
+    // The microphone opens once: a repeated audio event does not undo speech.
     recognizer.onaudiostart?.()
     expect(activities[activities.length - 1]).toBe('speech')
   })
 
-  it('reads speech from the results too, for a browser that reports no speech events', () => {
+  it('takes a result as the microphone being open where no audio event said so', () => {
     const { dictation, recognizers, activities } = rig()
     dictation.start()
     recognizers[0]!.say(0, ['fix', false])
-    expect(activities).toEqual(['waiting', 'speech'])
-    recognizers[0]!.say(0, ['fix the parser', true])
-    expect(activities).toEqual(['waiting', 'speech', 'ready'])
-    recognizers[0]!.say(1, ['fix the parser', true], [' now', false])
-    expect(activities).toEqual(['waiting', 'speech', 'ready', 'speech'])
+    expect(activities).toEqual(['opening', 'speech'])
+    recognizers[0]!.say(0, ['fix', true])
+    expect(activities).toEqual(['opening', 'speech', 'ready'])
   })
 
-  it('is waiting again once asked to stop, whatever still arrives, and says nothing after the end', () => {
+  it('is closing once asked to stop, whatever still arrives, and says nothing after the end', () => {
     const { dictation, recognizers, activities, text } = rig()
     dictation.start()
     const recognizer = recognizers[0]!
     recognizer.onaudiostart?.()
     recognizer.say(0, ['almost', false])
     dictation.stop()
-    expect(activities).toEqual(['waiting', 'ready', 'speech', 'waiting'])
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
     // Words in flight still land; the button does not light up again.
     recognizer.say(0, ['almost done', false])
-    recognizer.onspeechstart?.()
     recognizer.onaudiostart?.()
+    recognizer.say(0, ['almost done', true])
     expect(text()).toBe('almost done')
-    expect(activities).toEqual(['waiting', 'ready', 'speech', 'waiting'])
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
     recognizer.end()
     // The ended recognizer's events reach nothing.
     expect(recognizer.onaudiostart).toBeNull()
-    expect(recognizer.onspeechstart).toBeNull()
-    expect(recognizer.onspeechend).toBeNull()
-    expect(recognizer.onsoundstart).toBeNull()
-    expect(recognizer.onsoundend).toBeNull()
-    expect(activities).toEqual(['waiting', 'ready', 'speech', 'waiting'])
+    expect(recognizer.onaudioend).toBeNull()
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
   })
 
-  it('starts each dictation at waiting, also after one that was hearing speech', () => {
+  it('is closing when the browser closes the microphone itself, before the end', () => {
+    const { dictation, recognizers, activities, statuses, text } = rig()
+    dictation.start()
+    const recognizer = recognizers[0]!
+    recognizer.onaudiostart?.()
+    recognizer.say(0, ['one more', false])
+    recognizer.onaudioend?.()
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
+    // The result still owed lands without lighting the button.
+    recognizer.say(0, ['one more thing', true])
+    expect(text()).toBe('one more thing')
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'closing'])
+    expect(statuses).toEqual(['listening'])
+    recognizer.end()
+    expect(statuses).toEqual(['listening', 'idle'])
+  })
+
+  it('starts each dictation at opening, also after one that was mid-phrase', () => {
     const { dictation, recognizers, activities } = rig()
     dictation.start()
     recognizers[0]!.onaudiostart?.()
-    recognizers[0]!.onspeechstart?.()
+    recognizers[0]!.say(0, ['half a', false])
     dictation.dispose()
     dictation.start()
-    expect(activities).toEqual(['waiting', 'ready', 'speech', 'waiting'])
+    expect(activities).toEqual(['opening', 'ready', 'speech', 'opening'])
     recognizers[1]!.onaudiostart?.()
     expect(activities[activities.length - 1]).toBe('ready')
   })
@@ -433,7 +443,8 @@ describe('what a listening dictation is doing', () => {
     })
     dictation.start()
     recognizer.onaudiostart?.()
-    recognizer.onspeechstart?.()
+    recognizer.say(0, ['hello', false])
+    recognizer.onaudioend?.()
     dictation.stop()
     expect(dictation.listening()).toBe(true)
   })
