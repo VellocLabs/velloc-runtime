@@ -159,7 +159,7 @@ export type SessionListItem = {
  * rail's tooltips/aria-labels so the two stay in sync.
  */
 export function sessionDisplayTitle(
-  item: SessionListItem,
+  item: Pick<SessionListItem, 'title' | 'templateType'>,
   t: TranslateFn,
 ): string {
   return item.title === 'New Thread'

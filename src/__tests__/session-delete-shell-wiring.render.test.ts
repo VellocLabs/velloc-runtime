@@ -104,6 +104,16 @@ describe('the sidebar delete, wired as the shell wires it', () => {
     expect(onDelete).not.toHaveBeenCalled()
   })
 
+  it('names a fresh session by its localized placeholder, not the stored default title', async () => {
+    render(createElement(ShellDelete, { sessions: [item('fresh', { title: 'New Thread' })], activeSessionId: 'x', onDelete: vi.fn() }))
+    const rowTitle = screen.getByTestId('sidebar-row-fresh').textContent!.trim()
+    await clickRowDelete('fresh')
+    const body = screen.getByTestId('session-delete-body').textContent!
+    expect(body).not.toContain('New Thread')
+    expect(rowTitle).not.toBe('')
+    expect(body).toContain(rowTitle)
+  })
+
   it('Delete this session deletes the parent alone', async () => {
     const onDelete = vi.fn()
     render(createElement(ShellDelete, { sessions: family, activeSessionId: 'other', onDelete }))

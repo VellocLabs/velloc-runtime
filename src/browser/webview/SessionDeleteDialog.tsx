@@ -13,9 +13,10 @@ import { readSectionCollapsed, readSessionListView } from './sessionListView'
 import { projectSessionTree, sidebarRowOrder, sidebarSessionTree } from './sessionPinning'
 import { descendantSessionIds, rootOf, type SessionTree, type TreeableSession } from './sessionTree'
 import { hiddenSessionIds } from './sessionVisibility'
+import { sessionDisplayTitle } from './SessionRows'
 
 type DeletableSession = TreeableSession &
-  ListableSession & { title: string; starting?: boolean; projectRoot?: string }
+  ListableSession & { title: string; templateType?: string; starting?: boolean; projectRoot?: string }
 
 /** A session the screen may move to before a delete: a sidebar row, unless a teammate or side chat. */
 export type ShowableSession = DeletableSession & { pinned?: boolean; spawnerSessionId?: string; sideChat?: boolean }
@@ -47,7 +48,13 @@ export function sessionDeleteInfoFor<T extends DeletableSession>(
   sessions: readonly T[],
   tree: DeleteTree<T>,
   sessionId: string | null,
-): { sessionId: string; title: string; childCount: number; busyChildCount: number } | null {
+): {
+  sessionId: string
+  title: string
+  templateType?: string
+  childCount: number
+  busyChildCount: number
+} | null {
   if (sessionId === null) return null
   const row = sessions.find(item => item.sessionId === sessionId)
   if (!row) return null
@@ -55,6 +62,7 @@ export function sessionDeleteInfoFor<T extends DeletableSession>(
   return {
     sessionId: row.sessionId,
     title: row.title,
+    templateType: row.templateType,
     childCount: childIds.length,
     busyChildCount: childIds.filter(id => {
       const child = tree.byId.get(id)
@@ -219,6 +227,7 @@ export function SessionDeleteConfirm<T extends ShowableSession>({
   onDelete: (sessionId: string) => Promise<boolean | void> | boolean | void
   onClose: () => void
 }) {
+  const t = useT()
   const run = useSessionDeletionRun()
   const targetId = target?.sessionId ?? null
   const projectPath = target?.projectPath
@@ -236,7 +245,7 @@ export function SessionDeleteConfirm<T extends ShowableSession>({
   if (!tree || !info) return null
   return (
     <SessionDeleteDialog
-      title={info.title}
+      title={sessionDisplayTitle({ title: info.title, templateType: info.templateType }, t)}
       childCount={info.childCount}
       busyChildCount={info.busyChildCount}
       onCancel={onClose}
