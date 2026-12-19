@@ -309,8 +309,8 @@ export function SessionListBody({
   // newest activity in its family, and a pinned child stays under its
   // (unpinned) parent. Siblings keep the view's order.
   const tree = useMemo(
-    () => withFamilyActivity(nestSessions(orderedSessions, archivedIds)),
-    [orderedSessions, archivedIds],
+    () => withFamilyActivity(nestSessions(orderedSessions, archivedIds), view),
+    [orderedSessions, archivedIds, view],
   )
   useEffect(() => {
     reportSessionTreeFallbacks(tree.fallbackIds, tree.byId)
