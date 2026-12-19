@@ -189,7 +189,7 @@ import {
   withoutReasoningParts,
 } from './showReasoning'
 import { ComposerDraftSync, ComposerTextInsert, ComposerTextRestore } from './ThreadComposerSync'
-import { ProviderMissingDialog, WorkspaceProjectFolderDialog } from './ThreadDialogs'
+import { ForcedProjectFolderDialog, ProviderMissingDialog, WorkspaceProjectFolderDialog } from './ThreadDialogs'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 import { runtimeErrorText } from './runtimeErrorText'
 import { hasGenerativeToolParts } from './generativeToolParts'
@@ -1507,23 +1507,14 @@ function InteractiveAssistantUiThread({
               onDone={clearRestoreComposerText}
             />
           )}
-          {state.snapshot?.needsProjectFolder &&
-            state.snapshot.messageCount === 0 &&
-            activeSessionId &&
-            onOpenProjectFolder && (
-              // Offers the folders the runtime already knows, which any scope
-              // may bind (`runtimeHub/knownProjects.ts`) — the only way out for
-              // a client that may not open the desktop's picker.
-              <WorkspaceProjectFolderDialog
-                onOpenFolder={() => onOpenProjectFolder(activeSessionId)}
-                onSelectFolder={
-                  onSelectProjectFolder
-                    ? path => onSelectProjectFolder(activeSessionId, path)
-                    : undefined
-                }
-                onCancel={() => onDeleteThread?.(activeSessionId)}
-              />
-            )}
+          <ForcedProjectFolderDialog
+            snapshot={state.snapshot}
+            threadSessionId={threadSessionId}
+            activeSessionId={activeSessionId}
+            onOpenProjectFolder={onOpenProjectFolder}
+            onSelectProjectFolder={onSelectProjectFolder}
+            onDeleteThread={onDeleteThread}
+          />
           {continueInCodeCall && (
             <WorkspaceProjectFolderDialog
               onOpenFolder={() => finishContinueInCode({ pick: true })}
