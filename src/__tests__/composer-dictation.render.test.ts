@@ -36,6 +36,11 @@ class FakeRecognition {
   onresult: ((event: SpeechResultEvent) => void) | null = null
   onerror: ((event: { error?: string }) => void) | null = null
   onend: (() => void) | null = null
+  onaudiostart: (() => void) | null = null
+  onspeechstart: (() => void) | null = null
+  onspeechend: (() => void) | null = null
+  onsoundstart: (() => void) | null = null
+  onsoundend: (() => void) | null = null
   start = vi.fn()
   stop = vi.fn()
   abort = vi.fn()
@@ -123,12 +128,15 @@ function Harness({
 }
 
 const mic = () => screen.queryByTestId('composer-dictation')
+const said = () => screen.getByTestId('composer-dictation-status').textContent
+const bars = () => screen.queryByTestId('composer-dictation-bars')
 const input = () => screen.getByTestId('composer-input') as HTMLTextAreaElement
 /** The box shows a write a render later than the composer holds it. */
 const boxShows = (text: string) => waitFor(() => expect(input().value).toBe(text))
 const recognizer = () => FakeRecognition.instances[FakeRecognition.instances.length - 1]!
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
   vi.unstubAllGlobals()
   page.happyDOM.setURL('about:blank')
@@ -211,6 +219,76 @@ describe('the composer microphone button', () => {
     fireEvent.click(mic()!)
     act(() => recognizer().say(0, ['run the tests', true]))
     await boxShows('Please run the tests')
+  })
+
+  it('shows the microphone opening, open and hearing, on the button and in words', () => {
+    stubDictationSupport()
+    render(createElement(Harness, { remotePage: true }))
+    expect(said()).toBe('')
+    expect(mic()!.hasAttribute('data-activity')).toBe(false)
+
+    // Pressed: the browser may be asking for the microphone.
+    fireEvent.click(mic()!)
+    expect(mic()!.getAttribute('data-activity')).toBe('waiting')
+    expect(said()).toBe('Opening the microphone…')
+    expect(bars()).toBeNull()
+
+    // The microphone is open: the bars stand in for the icon, at rest.
+    act(() => recognizer().onaudiostart?.())
+    expect(mic()!.getAttribute('data-activity')).toBe('ready')
+    expect(said()).toBe('Listening…')
+    expect(bars()).not.toBeNull()
+    expect(bars()!.hasAttribute('data-speech')).toBe(false)
+    expect(bars()!.children).toHaveLength(4)
+
+    // Something is heard: the bars move, and rest again in a silence.
+    act(() => recognizer().onspeechstart?.())
+    expect(mic()!.getAttribute('data-activity')).toBe('speech')
+    expect(bars()!.getAttribute('data-speech')).toBe('true')
+    act(() => recognizer().onspeechend?.())
+    expect(bars()!.hasAttribute('data-speech')).toBe(false)
+    expect(said()).toBe('Listening…')
+
+    // A second press: the microphone is closing, and no line claims it is opening.
+    fireEvent.click(mic()!)
+    expect(mic()!.getAttribute('data-activity')).toBe('waiting')
+    expect(bars()).toBeNull()
+    expect(said()).toBe('')
+    act(() => recognizer().onend?.())
+    expect(mic()!.hasAttribute('data-activity')).toBe(false)
+    expect(mic()!.getAttribute('aria-pressed')).toBe('false')
+    expect(said()).toBe('')
+    // The accessible name is the label alone, in every state.
+    expect(mic()!.textContent).toBe('Dictate')
+  })
+
+  it('says beside the button why a dictation failed, for a moment', () => {
+    vi.useFakeTimers()
+    stubDictationSupport()
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    act(() => {
+      recognizer().onerror?.({ error: 'not-allowed' })
+      recognizer().onend?.()
+    })
+    expect(said()).toBe('Microphone blocked')
+    expect(mic()!.getAttribute('data-failure')).toBe('denied')
+    act(() => {
+      vi.advanceTimersByTime(5999)
+    })
+    expect(said()).toBe('Microphone blocked')
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(said()).toBe('')
+    expect(mic()!.hasAttribute('data-failure')).toBe(false)
+
+    fireEvent.click(mic()!)
+    act(() => {
+      recognizer().onerror?.({ error: 'network' })
+      recognizer().onend?.()
+    })
+    expect(said()).toBe('Dictation unavailable')
   })
 
   it('a second press asks the recognizer to stop, and its end returns the button to rest', () => {

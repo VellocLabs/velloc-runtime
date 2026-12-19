@@ -27,6 +27,13 @@ export type SpeechRecognizer = {
   onresult: ((event: SpeechResultEvent) => void) | null
   onerror: ((event: { error?: string }) => void) | null
   onend: (() => void) | null
+  /** The microphone opened: the browser's question, if it asked one, was answered. */
+  onaudiostart?: (() => void) | null
+  /** Speech, or any sound, began and ended. */
+  onspeechstart?: (() => void) | null
+  onspeechend?: (() => void) | null
+  onsoundstart?: (() => void) | null
+  onsoundend?: (() => void) | null
   start(): void
   stop(): void
   abort(): void
@@ -126,6 +133,14 @@ export function dictationFailureOf(error: string | undefined): DictationFailure 
 
 export type DictationStatus = 'idle' | 'listening'
 
+/**
+ * What a listening dictation is doing, for the button to show: `waiting` while
+ * the microphone is not open (the browser may be asking for it, or the
+ * recognizer is finishing after a stop), `ready` while it is open and nothing
+ * is being said, `speech` while the recognizer hears something.
+ */
+export type DictationActivity = 'waiting' | 'ready' | 'speech'
+
 export type DictationOptions = {
   /** A new recognizer; may throw where the browser refuses one. */
   create: () => SpeechRecognizer
@@ -136,6 +151,8 @@ export type DictationOptions = {
   writeText: (text: string) => void
   onStatus: (status: DictationStatus) => void
   onFailure: (failure: DictationFailure) => void
+  /** Told while listening, each time the activity changes; starts at `waiting`. */
+  onActivity?: (activity: DictationActivity) => void
 }
 
 export type Dictation = {
@@ -157,6 +174,9 @@ export type Dictation = {
  * revised when the person typed is not written a second time. A box found
  * empty after dictation wrote into it was sent or cleared: the dictation ends
  * there, so nothing said afterwards starts the next message unasked.
+ * `onActivity` follows the microphone: `waiting` from the start until it
+ * opens, `ready` and `speech` as the recognizer hears, `waiting` again once
+ * `stop()` asked it to finish.
  */
 export function createDictation(options: DictationOptions): Dictation {
   let recognizer: SpeechRecognizer | null = null
@@ -165,6 +185,15 @@ export function createDictation(options: DictationOptions): Dictation {
   // The count of results the last write put on screen.
   let shown = 0
   let written: string | null = null
+  let activity: DictationActivity = 'waiting'
+  // Set by `stop()`: words in flight still land, but the microphone is closing.
+  let stopping = false
+
+  const show = (next: DictationActivity) => {
+    if (activity === next) return
+    activity = next
+    options.onActivity?.(next)
+  }
 
   const finish = () => {
     const ended = recognizer
@@ -172,7 +201,13 @@ export function createDictation(options: DictationOptions): Dictation {
     ended.onresult = null
     ended.onerror = null
     ended.onend = null
+    ended.onaudiostart = null
+    ended.onspeechstart = null
+    ended.onspeechend = null
+    ended.onsoundstart = null
+    ended.onsoundend = null
     recognizer = null
+    activity = 'waiting'
     options.onStatus('idle')
   }
 
@@ -204,6 +239,8 @@ export function createDictation(options: DictationOptions): Dictation {
       from = 0
       shown = 0
       written = null
+      stopping = false
+      activity = 'waiting'
       next.onresult = event => {
         if (recognizer !== next) return
         const current = options.readText()
@@ -219,7 +256,21 @@ export function createDictation(options: DictationOptions): Dictation {
         written = text
         shown = event.results.length
         if (text !== current) options.writeText(text)
+        // A phrase still being revised is speech in progress, also in a
+        // browser that reports no speech events.
+        const last = event.results[event.results.length - 1]
+        if (!stopping) show(last && last.isFinal !== true ? 'speech' : 'ready')
       }
+      const hears = (heard: DictationActivity) => () => {
+        if (recognizer === next && !stopping) show(heard)
+      }
+      next.onaudiostart = () => {
+        if (recognizer === next && !stopping && activity === 'waiting') show('ready')
+      }
+      next.onspeechstart = hears('speech')
+      next.onsoundstart = hears('speech')
+      next.onspeechend = hears('ready')
+      next.onsoundend = hears('ready')
       next.onerror = event => {
         if (recognizer !== next) return
         const failure = dictationFailureOf(event?.error)
@@ -229,6 +280,7 @@ export function createDictation(options: DictationOptions): Dictation {
         if (recognizer === next) finish()
       }
       recognizer = next
+      options.onActivity?.('waiting')
       try {
         next.start()
       } catch {
@@ -240,8 +292,11 @@ export function createDictation(options: DictationOptions): Dictation {
       if (recognizer === next) options.onStatus('listening')
     },
     stop() {
+      if (!recognizer) return
+      stopping = true
+      show('waiting')
       try {
-        recognizer?.stop()
+        recognizer.stop()
       } catch {
         finish()
       }

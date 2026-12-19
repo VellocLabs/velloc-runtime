@@ -888,6 +888,62 @@
 }
 
 /* ---------------------------------------------------------------------------
+ * Dictation (F-24): the composer's microphone button while it listens. A ring
+ * leaves the button for as long as the microphone is open, and the four bars
+ * that stand in for the microphone icon move while something is heard and lie
+ * low in a silence. With reduced motion the ring stands still around the
+ * button and the bars hold a tall or a low shape, so each state still reads.
+ * ------------------------------------------------------------------------- */
+.nexus-dictation-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  pointer-events: none;
+  animation: nexus-dictation-ring 1.6s ease-out infinite;
+}
+@keyframes nexus-dictation-ring {
+  0%   { box-shadow: 0 0 0 0 color-mix(in oklab, var(--destructive) 55%, transparent); }
+  100% { box-shadow: 0 0 0 9px color-mix(in oklab, var(--destructive) 0%, transparent); }
+}
+.nexus-dictation-bars {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+.nexus-dictation-bar {
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: currentColor;
+  transform: scaleY(0.25);
+  transform-origin: center;
+}
+.nexus-dictation-bars[data-speech="true"] .nexus-dictation-bar {
+  animation: nexus-dictation-bar 0.9s ease-in-out infinite;
+}
+.nexus-dictation-bars[data-speech="true"] .nexus-dictation-bar:nth-child(2) { animation-delay: -0.6s; }
+.nexus-dictation-bars[data-speech="true"] .nexus-dictation-bar:nth-child(3) { animation-delay: -0.3s; }
+.nexus-dictation-bars[data-speech="true"] .nexus-dictation-bar:nth-child(4) { animation-delay: -0.75s; }
+@keyframes nexus-dictation-bar {
+  0%, 100% { transform: scaleY(0.25); }
+  50%      { transform: scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nexus-dictation-ring {
+    animation: none;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--destructive) 35%, transparent);
+  }
+  .nexus-dictation-bars[data-speech="true"] .nexus-dictation-bar {
+    animation: none;
+    transform: scaleY(0.6);
+  }
+  .nexus-dictation-bars[data-speech="true"] .nexus-dictation-bar:nth-child(2n) {
+    transform: scaleY(1);
+  }
+}
+
+/* ---------------------------------------------------------------------------
  * Next-message strip "landed": a short pulse plus a bump on the `[N]` badge,
  * replayed once per append by re-keying the strip. Colour is `--primary`
  * (`--accent` equals `--muted` here) mixed with `color-mix(in oklab, …)`:

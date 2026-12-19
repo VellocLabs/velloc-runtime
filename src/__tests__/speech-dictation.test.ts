@@ -30,6 +30,11 @@ class FakeRecognizer implements SpeechRecognizer {
   onresult: SpeechRecognizer['onresult'] = null
   onerror: SpeechRecognizer['onerror'] = null
   onend: SpeechRecognizer['onend'] = null
+  onaudiostart: SpeechRecognizer['onaudiostart'] = null
+  onspeechstart: SpeechRecognizer['onspeechstart'] = null
+  onspeechend: SpeechRecognizer['onspeechend'] = null
+  onsoundstart: SpeechRecognizer['onsoundstart'] = null
+  onsoundend: SpeechRecognizer['onsoundend'] = null
   started = 0
   stopped = 0
   aborted = 0
@@ -67,6 +72,7 @@ function rig(
   const recognizers: FakeRecognizer[] = []
   const statuses: string[] = []
   const failures: string[] = []
+  const activities: string[] = []
   const writeText = vi.fn((next: string) => {
     text = next
   })
@@ -84,12 +90,14 @@ function rig(
     writeText,
     onStatus: status => statuses.push(status),
     onFailure: failure => failures.push(failure),
+    onActivity: activity => activities.push(activity),
   })
   return {
     dictation,
     recognizers,
     statuses,
     failures,
+    activities,
     writeText,
     text: () => text,
     /** The person (or a send) changes the box. */
@@ -342,5 +350,91 @@ describe('one dictation', () => {
     ended.dictation.start()
     expect(ended.statuses).toEqual(['idle'])
     expect(ended.dictation.listening()).toBe(false)
+  })
+})
+
+describe('what a listening dictation is doing', () => {
+  it('waits for the microphone, then follows what the recognizer hears', () => {
+    const { dictation, recognizers, activities } = rig()
+    dictation.start()
+    const recognizer = recognizers[0]!
+    // The browser may be asking for the microphone: nothing is heard yet.
+    expect(activities).toEqual(['waiting'])
+    recognizer.onaudiostart?.()
+    expect(activities).toEqual(['waiting', 'ready'])
+    recognizer.onsoundstart?.()
+    recognizer.onspeechstart?.()
+    expect(activities).toEqual(['waiting', 'ready', 'speech'])
+    recognizer.onspeechend?.()
+    recognizer.onsoundend?.()
+    expect(activities).toEqual(['waiting', 'ready', 'speech', 'ready'])
+    // The microphone opens once: a later audio event does not undo speech.
+    recognizer.onspeechstart?.()
+    recognizer.onaudiostart?.()
+    expect(activities[activities.length - 1]).toBe('speech')
+  })
+
+  it('reads speech from the results too, for a browser that reports no speech events', () => {
+    const { dictation, recognizers, activities } = rig()
+    dictation.start()
+    recognizers[0]!.say(0, ['fix', false])
+    expect(activities).toEqual(['waiting', 'speech'])
+    recognizers[0]!.say(0, ['fix the parser', true])
+    expect(activities).toEqual(['waiting', 'speech', 'ready'])
+    recognizers[0]!.say(1, ['fix the parser', true], [' now', false])
+    expect(activities).toEqual(['waiting', 'speech', 'ready', 'speech'])
+  })
+
+  it('is waiting again once asked to stop, whatever still arrives, and says nothing after the end', () => {
+    const { dictation, recognizers, activities, text } = rig()
+    dictation.start()
+    const recognizer = recognizers[0]!
+    recognizer.onaudiostart?.()
+    recognizer.say(0, ['almost', false])
+    dictation.stop()
+    expect(activities).toEqual(['waiting', 'ready', 'speech', 'waiting'])
+    // Words in flight still land; the button does not light up again.
+    recognizer.say(0, ['almost done', false])
+    recognizer.onspeechstart?.()
+    recognizer.onaudiostart?.()
+    expect(text()).toBe('almost done')
+    expect(activities).toEqual(['waiting', 'ready', 'speech', 'waiting'])
+    recognizer.end()
+    // The ended recognizer's events reach nothing.
+    expect(recognizer.onaudiostart).toBeNull()
+    expect(recognizer.onspeechstart).toBeNull()
+    expect(recognizer.onspeechend).toBeNull()
+    expect(recognizer.onsoundstart).toBeNull()
+    expect(recognizer.onsoundend).toBeNull()
+    expect(activities).toEqual(['waiting', 'ready', 'speech', 'waiting'])
+  })
+
+  it('starts each dictation at waiting, also after one that was hearing speech', () => {
+    const { dictation, recognizers, activities } = rig()
+    dictation.start()
+    recognizers[0]!.onaudiostart?.()
+    recognizers[0]!.onspeechstart?.()
+    dictation.dispose()
+    dictation.start()
+    expect(activities).toEqual(['waiting', 'ready', 'speech', 'waiting'])
+    recognizers[1]!.onaudiostart?.()
+    expect(activities[activities.length - 1]).toBe('ready')
+  })
+
+  it('needs no listener for the activity', () => {
+    const recognizer = new FakeRecognizer()
+    const dictation = createDictation({
+      create: () => recognizer,
+      language: 'en-US',
+      readText: () => '',
+      writeText: () => {},
+      onStatus: () => {},
+      onFailure: () => {},
+    })
+    dictation.start()
+    recognizer.onaudiostart?.()
+    recognizer.onspeechstart?.()
+    dictation.stop()
+    expect(dictation.listening()).toBe(true)
   })
 })

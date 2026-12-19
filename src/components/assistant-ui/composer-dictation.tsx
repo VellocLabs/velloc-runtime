@@ -7,6 +7,10 @@
  * only by the person. Sending or clearing the box, a disabled composer, a
  * session that is no longer the one on screen and leaving the view end the
  * listening.
+ * While it listens the button is a filled red disc: dim with a pulsing
+ * microphone until the microphone opens, then with a ring leaving it and four
+ * bars that move while something is heard. A short line beside it says the
+ * same in words, and says for a moment why a dictation failed.
  */
 import { useComposerRuntime } from "@assistant-ui/react";
 import { MicIcon, MicOffIcon } from "lucide-react";
@@ -18,6 +22,7 @@ import {
   createDictation,
   dictationLanguage,
   speechRecognizerCtor,
+  type DictationActivity,
   type DictationFailure,
   type DictationStatus,
   type SpeechRecognizerCtor,
@@ -25,6 +30,9 @@ import {
 import { cn } from "@/lib/utils";
 
 import { RemoteClientPageContext } from "./session-rail-context";
+
+// How long a failure stays beside the button before the button rests again.
+const FAILURE_SHOWN_MS = 6000;
 
 function browserLanguages(): readonly string[] {
   if (typeof navigator === "undefined") return [];
@@ -38,6 +46,9 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
   const composer = useComposerRuntime();
   const [status, setStatus] = useState<DictationStatus>("idle");
   const [failure, setFailure] = useState<DictationFailure | null>(null);
+  const [activity, setActivity] = useState<DictationActivity>("waiting");
+  // A press asked the recognizer to finish: the microphone is closing, not opening.
+  const [stopRequested, setStopRequested] = useState(false);
   // The text dictation itself last put in the box, until the box reports it.
   const ownWrite = useRef<string | null>(null);
   const dictation = useMemo(
@@ -52,6 +63,7 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
         },
         onStatus: setStatus,
         onFailure: setFailure,
+        onActivity: setActivity,
       }),
     [ctor, locale, composer],
   );
@@ -78,34 +90,93 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
     });
   }, [status, composer, dictation]);
 
+  useEffect(() => {
+    if (failure === null) return;
+    const timer = setTimeout(() => setFailure(null), FAILURE_SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [failure]);
+
   const listening = status === "listening";
   const failed = !listening && failure !== null;
-  const Icon = failed ? MicOffIcon : MicIcon;
+  // The microphone is open: sound reaches the recognizer.
+  const live = listening && activity !== "waiting";
+  const said = failed
+    ? t(failure === "denied" ? "remote.dictation.blocked" : "remote.dictation.unavailable")
+    : live
+      ? t("remote.dictation.listening")
+      : listening && !stopRequested
+        ? t("remote.dictation.opening")
+        : "";
   return (
-    <TooltipIconButton
-      data-testid="composer-dictation"
-      data-listening={listening ? "true" : undefined}
-      data-failure={failed ? failure : undefined}
-      tooltip={listening ? t("remote.dictation.stop") : t("remote.dictation.start")}
-      reason={
-        failed
-          ? t(failure === "denied" ? "remote.dictation.denied" : "remote.dictation.failed")
-          : undefined
-      }
-      side="bottom"
-      type="button"
-      variant="ghost"
-      className={cn("aui-composer-dictation size-8 rounded-full", listening && "text-destructive")}
-      aria-pressed={listening}
-      disabled={disabled}
-      onClick={() => {
-        setFailure(null);
-        if (listening) dictation.stop();
-        else dictation.start();
-      }}
-    >
-      <Icon className={cn("aui-composer-dictation-icon size-4", listening && "animate-pulse")} />
-    </TooltipIconButton>
+    <>
+      <span
+        data-testid="composer-dictation-status"
+        role="status"
+        aria-live="polite"
+        className={cn(
+          "aui-composer-dictation-status min-w-0 truncate text-xs empty:hidden",
+          failed ? "text-destructive" : "text-muted-foreground",
+        )}
+      >
+        {said}
+      </span>
+      <TooltipIconButton
+        data-testid="composer-dictation"
+        data-listening={listening ? "true" : undefined}
+        data-activity={listening ? activity : undefined}
+        data-failure={failed ? failure : undefined}
+        tooltip={listening ? t("remote.dictation.stop") : t("remote.dictation.start")}
+        reason={
+          failed
+            ? t(failure === "denied" ? "remote.dictation.denied" : "remote.dictation.failed")
+            : undefined
+        }
+        side="bottom"
+        type="button"
+        variant={listening ? "destructive" : "ghost"}
+        className={cn(
+          "aui-composer-dictation relative size-8 overflow-visible rounded-full",
+          listening && !live && "opacity-70",
+          failed && "text-destructive",
+        )}
+        aria-pressed={listening}
+        disabled={disabled}
+        onClick={() => {
+          setFailure(null);
+          if (listening) {
+            setStopRequested(true);
+            dictation.stop();
+          } else {
+            setStopRequested(false);
+            dictation.start();
+          }
+        }}
+      >
+        {live && <span aria-hidden className="aui-composer-dictation-ring nexus-dictation-ring" />}
+        {live ? (
+          <span
+            aria-hidden
+            data-testid="composer-dictation-bars"
+            data-speech={activity === "speech" ? "true" : undefined}
+            className="aui-composer-dictation-bars nexus-dictation-bars size-4"
+          >
+            <span className="nexus-dictation-bar" />
+            <span className="nexus-dictation-bar" />
+            <span className="nexus-dictation-bar" />
+            <span className="nexus-dictation-bar" />
+          </span>
+        ) : failed ? (
+          <MicOffIcon className="aui-composer-dictation-icon size-4" />
+        ) : (
+          <MicIcon
+            className={cn(
+              "aui-composer-dictation-icon size-4",
+              listening && "animate-pulse motion-reduce:animate-none",
+            )}
+          />
+        )}
+      </TooltipIconButton>
+    </>
   );
 };
 

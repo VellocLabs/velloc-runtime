@@ -3825,6 +3825,10 @@ export const ko: Messages = {
   'remote.dictation.stop': "음성 입력 중지",
   'remote.dictation.denied': "이 페이지의 마이크 액세스가 차단되었습니다. 브라우저에서 허용한 후 다시 시도하세요.",
   'remote.dictation.failed': "지금은 음성 입력을 사용할 수 없습니다. 다시 시도하세요.",
+  'remote.dictation.opening': "마이크를 여는 중…",
+  'remote.dictation.listening': "듣는 중…",
+  'remote.dictation.blocked': "마이크가 차단됨",
+  'remote.dictation.unavailable': "음성 입력을 사용할 수 없음",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': '데스크톱과의 연결이 끊어졌습니다',
