@@ -311,6 +311,22 @@ describe('the composer microphone button', () => {
     expect(said()).toBe('Dictation unavailable')
   })
 
+  it('keeps a failure reported while listening through the press that stops it', () => {
+    stubDictationSupport()
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    act(() => recognizer().onerror?.({ error: 'network' }))
+    // Still listening: nothing is shown yet.
+    expect(said()).toBe('Opening the microphone…')
+    fireEvent.click(mic()!)
+    act(() => recognizer().onend?.())
+    expect(mic()!.getAttribute('data-failure')).toBe('failed')
+    expect(said()).toBe('Dictation unavailable')
+    // The press that starts the next dictation clears it.
+    fireEvent.click(mic()!)
+    expect(mic()!.hasAttribute('data-failure')).toBe(false)
+  })
+
   it('says a repeated failure for its own full time', () => {
     vi.useFakeTimers()
     stubDictationSupport()

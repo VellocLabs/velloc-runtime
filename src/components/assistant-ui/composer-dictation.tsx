@@ -150,9 +150,13 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
         aria-pressed={listening}
         disabled={disabled}
         onClick={() => {
+          if (listening) {
+            dictation.stop();
+            return;
+          }
+          // A new dictation: what the last one failed on is no longer shown.
           setFailure(null);
-          if (listening) dictation.stop();
-          else dictation.start();
+          dictation.start();
         }}
       >
         {live && <span aria-hidden className="aui-composer-dictation-ring nexus-dictation-ring" />}
