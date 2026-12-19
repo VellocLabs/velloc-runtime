@@ -3847,6 +3847,8 @@ export const ko: Messages = {
   'remote.voiceCall.micOff': "마이크 꺼짐",
   'remote.voiceCall.mute': "마이크 끄기",
   'remote.voiceCall.unmute': "마이크 켜기",
+  'remote.voiceCall.denied': "이 페이지의 마이크 액세스가 차단되었습니다. 브라우저에서 허용한 후 다시 시도하세요.",
+  'remote.voiceCall.failed': "지금은 음성 대화를 사용할 수 없습니다. 다시 시도하세요.",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': '데스크톱과의 연결이 끊어졌습니다',

@@ -3924,14 +3924,16 @@ export const es: Messages = {
   'remote.voiceCall.mode.thinking': "Pensando",
   'remote.voiceCall.mode.speaking': "Hablando",
   'remote.voiceCall.hint.connecting': "Abriendo el micrófono",
-  'remote.voiceCall.hint.listening': "Habla y haz una pausa para enviar",
+  'remote.voiceCall.hint.listening': "Hable y haga una pausa para enviar",
   'remote.voiceCall.hint.thinking': "Trabajando en ello",
   'remote.voiceCall.hint.speaking': "Leyendo la respuesta",
-  'remote.voiceCall.tapToInterrupt': "Toca para interrumpir",
+  'remote.voiceCall.tapToInterrupt': "Toque para interrumpir",
   'remote.voiceCall.interrupt': "Detener la respuesta y escuchar",
   'remote.voiceCall.micOff': "Micrófono desactivado",
   'remote.voiceCall.mute': "Desactivar el micrófono",
   'remote.voiceCall.unmute': "Activar el micrófono",
+  'remote.voiceCall.denied': "El acceso al micrófono está bloqueado para esta página. Permítalo en el navegador y vuelva a intentarlo.",
+  'remote.voiceCall.failed': "La conversación por voz no está disponible ahora. Vuelva a intentarlo.",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Se perdió la conexión con su escritorio',

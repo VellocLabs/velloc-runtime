@@ -3957,6 +3957,8 @@ export const fr: Messages = {
   'remote.voiceCall.micOff': "Micro coupé",
   'remote.voiceCall.mute': "Couper le micro",
   'remote.voiceCall.unmute': "Activer le micro",
+  'remote.voiceCall.denied': "L'accès au microphone est bloqué pour cette page. Autorisez-le dans le navigateur, puis réessayez.",
+  'remote.voiceCall.failed': "La conversation vocale n’est pas disponible pour le moment. Réessayez.",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Connexion à votre poste de bureau perdue',

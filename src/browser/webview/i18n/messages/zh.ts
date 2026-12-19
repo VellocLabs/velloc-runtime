@@ -3799,6 +3799,8 @@ export const zh: Messages = {
   'remote.voiceCall.micOff': "麦克风已关闭",
   'remote.voiceCall.mute': "关闭麦克风",
   'remote.voiceCall.unmute': "打开麦克风",
+  'remote.voiceCall.denied': "此页面的麦克风访问已被阻止。请在浏览器中允许后重试。",
+  'remote.voiceCall.failed': "语音对话暂时不可用，请重试。",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': '与桌面端的连接已断开',

@@ -3892,6 +3892,8 @@ export const en = {
   'remote.voiceCall.micOff': "Microphone off",
   'remote.voiceCall.mute': "Turn the microphone off",
   'remote.voiceCall.unmute': "Turn the microphone on",
+  'remote.voiceCall.denied': "Microphone access is blocked for this page. Allow it in the browser, then try again.",
+  'remote.voiceCall.failed': "The voice conversation isn't available right now. Try again.",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'Connection to your desktop lost',

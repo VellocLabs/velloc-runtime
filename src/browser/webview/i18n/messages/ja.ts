@@ -3859,6 +3859,8 @@ export const ja: Messages = {
   'remote.voiceCall.micOff': "マイクはオフです",
   'remote.voiceCall.mute': "マイクをオフにする",
   'remote.voiceCall.unmute': "マイクをオンにする",
+  'remote.voiceCall.denied': "このページではマイクへのアクセスがブロックされています。ブラウザーで許可してから、もう一度お試しください。",
+  'remote.voiceCall.failed': "音声会話は現在利用できません。もう一度お試しください。",
   // The "cannot reach the desktop" card (DesktopUnreachableCard): the live
   // shell's offline overlay and the connect screen's unreachable states.
   'remote.unreachable.lostTitle': 'デスクトップとの接続が切断されました',

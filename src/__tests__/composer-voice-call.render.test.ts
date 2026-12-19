@@ -73,7 +73,7 @@ function stubVoiceSupport({ speech = true } = {}) {
 let setThread: (next: { messages: ThreadMessageLike[]; isRunning: boolean }) => void = () => {}
 const onNew = vi.fn(async (_message: AppendMessage) => {})
 
-function Harness() {
+function Harness({ runtimeReady = true }: { runtimeReady?: boolean }) {
   const [thread, update] = useState<{ messages: ThreadMessageLike[]; isRunning: boolean }>({
     messages: [],
     isRunning: false,
@@ -96,7 +96,7 @@ function Harness() {
         { runtime },
         createElement(
           RuntimeReadyContext.Provider,
-          { value: true },
+          { value: runtimeReady },
           createElement(
             RemoteClientPageContext.Provider,
             { value: true },
@@ -123,14 +123,14 @@ afterEach(() => {
 describe('voice conversation button', () => {
   it('is not offered in a browser that cannot speak', () => {
     stubVoiceSupport({ speech: false })
-    render(createElement(Harness))
+    render(createElement(Harness, {}))
     expect(screen.queryByTestId('composer-dictation')).not.toBeNull()
     expect(callButton()).toBeNull()
   })
 
   it('sends after a pause, reads the reply and listens again', async () => {
     stubVoiceSupport()
-    render(createElement(Harness))
+    render(createElement(Harness, {}))
     fireEvent.click(callButton()!)
     expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('connecting')
     const mic = FakeRecognition.instances[0]!
@@ -165,11 +165,30 @@ describe('voice conversation button', () => {
 
   it('ends from the panel', () => {
     stubVoiceSupport()
-    render(createElement(Harness))
+    render(createElement(Harness, {}))
     fireEvent.click(callButton()!)
     fireEvent.click(screen.getByTestId('voice-call-end'))
     expect(screen.queryByTestId('voice-call-panel')).toBeNull()
     expect(FakeRecognition.instances[0]!.abort).toHaveBeenCalled()
     expect(callButton()!.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('ends when the composer stops taking text', () => {
+    stubVoiceSupport()
+    const view = render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    expect(screen.getByTestId('voice-call-panel')).not.toBeNull()
+    view.rerender(createElement(Harness, { runtimeReady: false }))
+    expect(screen.queryByTestId('voice-call-panel')).toBeNull()
+    expect(FakeRecognition.instances[0]!.abort).toHaveBeenCalled()
+  })
+
+  it('says a refused microphone in its own words', () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    act(() => FakeRecognition.instances[0]!.onerror?.({ error: 'not-allowed' }))
+    expect(screen.queryByTestId('voice-call-panel')).toBeNull()
+    expect(callButton()!.getAttribute('data-failure')).toBe('denied')
   })
 })

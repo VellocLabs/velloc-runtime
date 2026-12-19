@@ -153,7 +153,7 @@ const VoiceCallButton: FC<{
         tooltip={call ? t("remote.voiceCall.end") : t("remote.voiceCall.start")}
         reason={
           failure
-            ? t(failure === "denied" ? "remote.dictation.denied" : "remote.dictation.failed")
+            ? t(failure === "denied" ? "remote.voiceCall.denied" : "remote.voiceCall.failed")
             : undefined
         }
         side="bottom"
