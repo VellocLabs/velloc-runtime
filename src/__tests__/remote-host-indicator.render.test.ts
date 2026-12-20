@@ -112,6 +112,17 @@ describe('NexusTopBar on a remote page', () => {
     expect(onRemoteLogOut).toHaveBeenCalledTimes(1)
   })
 
+  it('drops the session tab strip and draws a top rule under the browser title bar', () => {
+    const tabs = { sessionTabs: [{ sessionId: 's1', title: 'land' }], activeSessionId: 's1', onSelectSessionTab: () => {} }
+    renderBar({ ...tabs, remoteHost: HOST, onRemoteLogOut: () => {} })
+    const header = document.querySelector('[data-slot="nexus-topbar"]')!
+    expect(header.className).toContain('border-t')
+    expect(screen.queryByText('land')).toBeNull()
+    cleanup()
+    renderBar(tabs)
+    expect(document.querySelector('[data-slot="nexus-topbar"]')!.className).not.toContain('border-t')
+  })
+
   it('is absent on the desktop, which keeps its devices link', () => {
     renderBar({ remoteDeviceCount: 2 })
     expect(screen.queryByTestId('topbar-remote-host')).toBeNull()

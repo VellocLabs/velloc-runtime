@@ -369,7 +369,9 @@ export function NexusTopBar({
         // The whole bar is the drag surface; controls carry `data-app-region="no-drag"`.
         // Equal `1fr` side columns centre the strip on the window; each is floored
         // at `min-content`, so only the centre column shrinks.
-        className={`grid ${TOP_BAR_HEIGHT_CLASS} shrink-0 grid-cols-[minmax(min-content,1fr)_minmax(0,auto)_minmax(min-content,1fr)] items-center gap-2 border-b bg-toolbar px-2`}
+        data-remote-page={remoteHost ? "true" : undefined}
+        // A remote page sits under the browser's own title bar: a top rule keeps the two apart.
+        className={`grid ${TOP_BAR_HEIGHT_CLASS} shrink-0 grid-cols-[minmax(min-content,1fr)_minmax(0,auto)_minmax(min-content,1fr)] items-center gap-2 border-b ${remoteHost ? "border-t" : ""} bg-toolbar px-2`}
       >
       <div
         ref={leftGroupRef}
@@ -547,7 +549,8 @@ export function NexusTopBar({
         className="flex min-w-0 items-center justify-center gap-2 justify-self-center"
         style={fit.centerBudget === undefined ? undefined : { maxWidth: fit.centerBudget }}
       >
-        {fit.showStrip && sessionTabs && activeSessionId && onSelectSessionTab ? (
+        {/* A remote page's browser title already names the session. */}
+        {!remoteHost && fit.showStrip && sessionTabs && activeSessionId && onSelectSessionTab ? (
           <SessionTabStrip
             tabs={sessionTabs}
             activeSessionId={activeSessionId}
