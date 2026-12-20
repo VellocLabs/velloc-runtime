@@ -939,6 +939,7 @@ export const en = {
   'proposalCard.actionFailed': 'That did not go through. Try again.',
   'proposalCard.start': 'Start',
   'proposalCard.dismiss': 'Dismiss',
+  'thread.errorBanner.dismiss': 'Dismiss error',
   'proposalCard.newSession': 'New session',
   'proposalCard.doItHere': 'Do it here',
   'proposalCard.open': 'Open',

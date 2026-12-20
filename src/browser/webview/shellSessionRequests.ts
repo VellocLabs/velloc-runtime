@@ -64,6 +64,12 @@ export function createShellApplyDefaultToReusedSession(
     void setModelSelectionForSession(sessionId, selection).catch(() => {})
   }
 }
+/** Asks whatever `target` holds whether a session's runtime is in use. */
+export function createShellSessionInUse(
+  target: RefObject<(sessionId: string) => boolean>,
+) {
+  return (sessionId: string): boolean => target.current(sessionId)
+}
 /** Calls whatever `target` holds when a reused session is reported. */
 export function createShellForwardReusedSession(
   target: RefObject<(sessionId: string) => void>,

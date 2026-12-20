@@ -311,6 +311,7 @@ import {
   createShellHandlePendingQuestionsChange,
   createShellApplyDefaultToReusedSession,
   createShellForwardReusedSession,
+  createShellSessionInUse,
 } from './shellSessionRequests'
 import { setLastChoiceReapply } from './lastChoiceLaunch'
 import {
@@ -698,6 +699,8 @@ export function MultiSessionShell({
   // Set once the session clients exist (below); a reuse before then has no
   // runtime to correct.
   const applyDefaultToReusedSessionRef = useRef<(sessionId: string) => void>(() => {})
+  const sessionInUseRef = useRef<(sessionId: string) => boolean>(() => false)
+  const isSessionInUse = useMemo(() => createShellSessionInUse(sessionInUseRef), [])
   const forwardReusedSession = useMemo(
     () => createShellForwardReusedSession(applyDefaultToReusedSessionRef),
     [],
@@ -723,6 +726,7 @@ export function MultiSessionShell({
     onRequestRename: handleRequestRename,
     onRequestFork: handleRequestFork,
     onReuseEmptySession: forwardReusedSession,
+    isSessionInUse,
   })
 
   const shutdownSessionIds = useMemo(
@@ -1122,6 +1126,7 @@ export function MultiSessionShell({
     restartRuntime,
     rebindProjectFolder,
     reapplyLastChoice,
+    isSessionInUse: isClientInUse,
     interrupt,
     sessionActionsFor,
     updateSessionMetadata,
@@ -1145,6 +1150,7 @@ export function MultiSessionShell({
     [setModelSelectionForSession],
   )
   applyDefaultToReusedSessionRef.current = applyDefaultToReusedSession
+  sessionInUseRef.current = isClientInUse
   // An empty session a launch reuses takes the type's last choice too (F-9).
   useEffect(() => {
     setLastChoiceReapply(reapplyLastChoice)

@@ -456,6 +456,8 @@ export type MultiSessionClientsResult = {
   ) => Promise<boolean>
   /** Re-inits an empty session from its type's last choice (F-9); false when it has no client. */
   reapplyLastChoice: (sessionId: string) => boolean
+  /** Whether the session's live client is busy, not settled, or holds messages. */
+  isSessionInUse: (sessionId: string) => boolean
   interrupt: () => Promise<void>
   /**
    * The composer and approval actions bound to a NAMED mounted session, for a
@@ -474,6 +476,14 @@ export type MultiSessionClientsResult = {
     metadata: Partial<BrowserSessionMetadata>,
   ) => Promise<void>
   disposeClient: (sessionId: string) => void
+}
+
+/** A client that is busy, mid-request, or holds messages is not an empty session. */
+export function clientIsInUse(state: BrowserRuntimeClientState): boolean {
+  const snapshot = state.snapshot
+  if (snapshot?.isBusy === true) return true
+  if ((snapshot?.messageCount ?? 0) > 0) return true
+  return state.status === 'submitting'
 }
 
 /**
@@ -1107,8 +1117,7 @@ export function useMultiSessionClients(
       // is fixed. Re-binding then would rebuild the worker and orphan the live
       // transcript/turn, so refuse and let the caller fall back to "start a
       // new session". An empty session is safe to rebuild in place.
-      const messageCount = client.getState().snapshot?.messageCount ?? 0
-      if (messageCount > 0) return false
+      if (clientIsInUse(client.getState())) return false
       // In-place re-init on the live worker (keeps its bridge wiring) — see
       // BrowserRuntimeClient.reinitWithProjectRoot.
       await client.reinitWithProjectRoot(projectRoot)
@@ -1117,11 +1126,19 @@ export function useMultiSessionClients(
     [],
   )
 
+  const isSessionInUse = useCallback((sessionId: string): boolean => {
+    const client = clientsRef.current.get(sessionId)
+    if (!client) return false
+    const state = client.getState()
+    // A client still starting may be mid re-init from an earlier reuse.
+    return state.status === 'initializing' || clientIsInUse(state)
+  }, [])
+
   const reapplyLastChoice = useCallback((sessionId: string): boolean => {
     const client = clientsRef.current.get(sessionId)
     if (!client) return false
-    // A session with messages keeps its folder and environment.
-    if ((client.getState().snapshot?.messageCount ?? 0) > 0) return true
+    // A busy session or one with messages keeps its folder and environment.
+    if (clientIsInUse(client.getState())) return true
     void client.reinitFromLastChoice().catch(() => {})
     return true
   }, [])
@@ -1171,6 +1188,7 @@ export function useMultiSessionClients(
     restartRuntime,
     rebindProjectFolder,
     reapplyLastChoice,
+    isSessionInUse,
     interrupt,
     sessionActionsFor,
     updateSessionMetadata,

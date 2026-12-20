@@ -912,3 +912,26 @@ describe('buildTurnEndNotification', () => {
     expect(buildTurnEndNotification('Nexus', '   ').title).toBeUndefined()
   })
 })
+
+describe('findReusableEmptySession — live runtime state', () => {
+  it('skips a session the list reports empty while its runtime is in use', () => {
+    const running = localEntry({ sessionId: 'running', templateType: 'code' })
+    const idle = localEntry({ sessionId: 'idle', templateType: 'code' })
+    expect(
+      findReusableEmptySession(
+        [running, idle],
+        'code',
+        undefined,
+        'other',
+        id => id === 'running',
+      )?.sessionId,
+    ).toBe('idle')
+  })
+
+  it('allocates when the only listed empty session is in use', () => {
+    const running = localEntry({ sessionId: 'running', templateType: 'code' })
+    expect(
+      findReusableEmptySession([running], 'code', undefined, 'other', () => true),
+    ).toBeUndefined()
+  })
+})

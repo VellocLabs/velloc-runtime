@@ -897,6 +897,7 @@ export const zh: Messages = {
   'proposalCard.actionFailed': '操作未成功，请重试。',
   'proposalCard.start': '启动',
   'proposalCard.dismiss': '忽略',
+  'thread.errorBanner.dismiss': '关闭错误提示',
   'proposalCard.newSession': '新会话',
   'proposalCard.doItHere': '在这里做',
   'proposalCard.open': '打开',

@@ -902,6 +902,7 @@ export const ja: Messages = {
   'proposalCard.actionFailed': 'うまくいきませんでした。もう一度お試しください。',
   'proposalCard.start': '開始',
   'proposalCard.dismiss': '却下',
+  'thread.errorBanner.dismiss': 'エラーを閉じる',
   'proposalCard.newSession': '新しいセッション',
   'proposalCard.doItHere': 'ここで行う',
   'proposalCard.open': '開く',

@@ -192,6 +192,7 @@ import { ComposerDraftSync, ComposerTextInsert, ComposerTextRestore } from './Th
 import { ForcedProjectFolderDialog, ProviderMissingDialog, WorkspaceProjectFolderDialog } from './ThreadDialogs'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 import { runtimeErrorText } from './runtimeErrorText'
+import { ThreadErrorBanner } from './ThreadErrorBanner'
 import { hasGenerativeToolParts } from './generativeToolParts'
 import { useThreadApprovalContexts } from './useThreadApprovalContexts'
 import { useComposerSubmit } from './useComposerSubmit'
@@ -1282,22 +1283,8 @@ function InteractiveAssistantUiThread({
             ref={threadRootRef}
             className="relative flex h-full w-full flex-col overflow-hidden"
           >
-            {errorMessage && (
-              // Center + cap to the conversation content width so the error
-              // banner lines up with the messages and composer instead of
-              // spanning the full pane. This banner renders ABOVE <Thread>,
-              // where `--thread-max-width` isn't in scope, so the clamp is
-              // inlined to mirror thread.tsx's value; `px-2` matches the
-              // per-message gutter.
-              <div className="mx-auto mt-3 w-full max-w-[clamp(44rem,60vw,70rem)] px-2">
-                <div
-                  key={errorKey}
-                  className="rounded-lg border border-destructive/25 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-                  {...(errorDetail !== null ? { title: errorDetail } : {})}
-                >
-                  {errorMessage}
-                </div>
-              </div>
+            {errorMessage !== null && errorKey !== null && (
+              <ThreadErrorBanner errorKey={errorKey} message={errorMessage} detail={errorDetail} />
             )}
             {/* Permission ASK moved OUT of this top banner into the composer
                 footer (PermissionAskFooterControl, via PermissionAskContext) —

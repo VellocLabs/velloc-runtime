@@ -899,6 +899,7 @@ export const ko: Messages = {
   'proposalCard.actionFailed': '처리되지 않았습니다. 다시 시도하세요.',
   'proposalCard.start': '시작',
   'proposalCard.dismiss': '닫기',
+  'thread.errorBanner.dismiss': '오류 닫기',
   'proposalCard.newSession': '새 세션',
   'proposalCard.doItHere': '여기서 하기',
   'proposalCard.open': '열기',

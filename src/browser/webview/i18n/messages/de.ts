@@ -908,6 +908,7 @@ export const de: Messages = {
   'proposalCard.actionFailed': 'Das hat nicht geklappt. Versuch es noch einmal.',
   'proposalCard.start': 'Starten',
   'proposalCard.dismiss': 'Verwerfen',
+  'thread.errorBanner.dismiss': 'Fehler schließen',
   'proposalCard.newSession': 'Neue Sitzung',
   'proposalCard.doItHere': 'Hier erledigen',
   'proposalCard.open': 'Öffnen',

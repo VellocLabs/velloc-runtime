@@ -176,6 +176,12 @@ export function MobileShell(props: MobileShellProps): ReactNode {
       ),
     [bootSession, createInitPayload],
   )
+  // Set once the session clients exist (below).
+  const sessionInUseRef = useRef<(sessionId: string) => boolean>(() => false)
+  const isSessionInUse = useCallback(
+    (sessionId: string) => sessionInUseRef.current(sessionId),
+    [],
+  )
   const {
     activeSessionId,
     sessions,
@@ -196,6 +202,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     onRequestDelete: handleRequestDelete,
     onRequestRename: handleRequestRename,
     onRequestFork: handleRequestFork,
+    isSessionInUse,
   })
 
   useEffect(() => {
@@ -244,6 +251,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     createInitPayload: createSessionInitPayload,
     onSessionStateChange,
   })
+  sessionInUseRef.current = clients.isSessionInUse
   const { disposeClient } = clients
 
   const handleDeleteThread = useCallback(

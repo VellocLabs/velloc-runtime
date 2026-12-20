@@ -168,6 +168,12 @@ export type SessionManagerOptions = {
    * the caller re-applies what a new session starts on (F-12).
    */
   onReuseEmptySession?: (sessionId: string) => void
+  /**
+   * Whether a session's live runtime is busy or holds messages. Asked before a
+   * launch reuses a session the list reports empty: the list count can lag the
+   * runtime, and a running session must never be handed out as a new one.
+   */
+  isSessionInUse?: (sessionId: string) => boolean
 }
 
 export type SessionManagerState = {
@@ -317,6 +323,7 @@ export function findReusableEmptySession(
   templateType: string | undefined,
   projectRoot: string | undefined,
   activeSessionId: string | undefined,
+  isSessionInUse: (sessionId: string) => boolean = () => false,
 ): LocalSessionEntry | undefined {
   // A CLI session never counts messages, so "empty" says nothing about it (F-34).
   if (cliOfTemplateType(templateType)) return undefined
@@ -328,7 +335,8 @@ export function findReusableEmptySession(
     // A teammate is never reuse fodder for a launcher click: it belongs to
     // its lead, is not in the sidebar the user clicked from, and reusing it
     // would hand the user a session that vanishes with its lead.
-    !entry.spawnerSessionId
+    !entry.spawnerSessionId &&
+    !isSessionInUse(entry.sessionId)
   const exact = sessions.find(
     entry => isReusable(entry) && entry.projectRoot === projectRoot,
   )
@@ -532,6 +540,8 @@ export function useSessionManager(
   onRequestForkRef.current = options.onRequestFork
   const onReuseEmptySessionRef = useRef(options.onReuseEmptySession)
   onReuseEmptySessionRef.current = options.onReuseEmptySession
+  const isSessionInUseRef = useRef(options.isSessionInUse)
+  isSessionInUseRef.current = options.isSessionInUse
 
   // Seed the boot session's placeholder ONCE per boot id, not on every render.
   // Deleting a session (`deleteSession`, or the worker's `session.removed` via
@@ -605,6 +615,7 @@ export function useSessionManager(
       safeTemplateType,
       safeProjectRoot,
       activeSessionIdRef.current,
+      sessionId => isSessionInUseRef.current?.(sessionId) === true,
     )
     if (existingEmpty) {
       // Float the reused session to the top of the list — a launcher click

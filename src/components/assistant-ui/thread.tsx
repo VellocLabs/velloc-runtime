@@ -92,6 +92,9 @@ import {
 } from './new-messages-marker';
 import { requestRowPin } from '@/browser/webview/rowPinRequests';
 
+/** Width of the conversation column: messages and composer share it. */
+export const THREAD_MAX_WIDTH = "48rem"
+
 export {
   ComposerCancelStateProvider,
   SnapshotNeedsAnswerProvider,
@@ -573,7 +576,7 @@ export const Thread: FC<{
       {...modThemeLook.attributes}
       style={{
         ...modThemeLook.style,
-        ["--thread-max-width" as string]: "48rem",
+        ["--thread-max-width" as string]: THREAD_MAX_WIDTH,
         ["--composer-radius" as string]: "24px",
         ["--composer-padding" as string]: "10px",
       }}

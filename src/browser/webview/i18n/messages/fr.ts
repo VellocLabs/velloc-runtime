@@ -909,6 +909,7 @@ export const fr: Messages = {
   'proposalCard.actionFailed': 'L’action n’a pas abouti. Réessayez.',
   'proposalCard.start': 'Démarrer',
   'proposalCard.dismiss': 'Ignorer',
+  'thread.errorBanner.dismiss': 'Fermer l’erreur',
   'proposalCard.newSession': 'Nouvelle session',
   'proposalCard.doItHere': 'Faire ici',
   'proposalCard.open': 'Ouvrir',
