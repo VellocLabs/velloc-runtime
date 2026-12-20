@@ -1094,6 +1094,9 @@ describe('legacy WebUI capabilities on the new hub', () => {
     // memory — each bound to its source's fixed root, add-only.
     const MEMORY_AT_CONTROL = [
       'snapshot', 'setField',
+      // Environments: picked, edited and saved from a remote page too.
+      'sessionEnvironment', 'sessionEnvironmentName', 'writeSessionEnvironment', 'addSessionFolders',
+      'bindSessionEnvironment', 'environments', 'forgetEnvironmentUse', 'environment', 'writeEnvironment', 'deleteEnvironment',
       'listImportableProjects', 'importProject', 'listImportableGlobalMemory', 'importGlobalMemory',
     ]
     expect(control.find(a => a.cap === 'memory')?.acts).toEqual(MEMORY_AT_CONTROL)

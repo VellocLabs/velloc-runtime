@@ -33,7 +33,7 @@ function rig(
   options: {
     bound?: boolean
     opens?: boolean
-    scope?: 'full' | 'control'
+    scope?: 'full' | 'control' | 'observe'
     root?: string
     ownWorkspaceRoot?: string
     /** Holds the bind back until it settles. */
@@ -315,8 +315,15 @@ describe('saved environments in the folder menu', () => {
     expect(screen.getByRole('menuitemcheckbox', { name: /^Default workspace/ }).getAttribute('aria-checked')).toBe('true')
   })
 
-  it('a scoped page is offered none and asks for none', () => {
+  it('a control page, such as a remote one, is offered the environments', async () => {
     const { bridge } = rig({ scope: 'control' })
+    openMenu()
+    expect(screen.queryByTestId('folder-menu-environments')).not.toBeNull()
+    await waitFor(() => expect(bridge.request).toHaveBeenCalled())
+  })
+
+  it('an observe page is offered none and asks for none', () => {
+    const { bridge } = rig({ scope: 'observe' })
     openMenu()
     expect(screen.queryByTestId('folder-menu-environments')).toBeNull()
     expect(bridge.request).not.toHaveBeenCalled()
