@@ -29,7 +29,7 @@ import {
 } from './voiceSettings'
 
 /** How long a pause in speech lasts before what was said is sent, unless set. */
-export const VOICE_CALL_PAUSE_MS = 2_000
+export const VOICE_CALL_PAUSE_MS = 3_000
 
 // A recognition the browser ends this many times in a row without opening
 // the microphone, or with an error, is not going to work: the call ends.

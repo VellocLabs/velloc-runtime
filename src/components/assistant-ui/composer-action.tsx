@@ -293,7 +293,11 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
       {!awaitingAnswer && <ComposerInputHintLine enterSends={enterSends} />}
       <div className="ml-auto flex min-w-0 items-center gap-1">
         <ComposerVoiceCallButton disabled={boxClosed} onActiveChange={setVoiceCallActive} />
-        <ComposerDictationButton disabled={dictationDisabled} />
+        <ComposerDictationButton
+          disabled={dictationDisabled}
+          languageDisabled={boxClosed || sendWaiting}
+          voiceCallActive={voiceCallActive}
+        />
         {showContinue && (
           <TooltipIconButton
             data-testid="composer-continue"

@@ -37,12 +37,11 @@ import {
   setVoicePhrases,
   updateVoiceSettings,
   voiceLanguageBase,
-  voicesFor,
   type VoiceAction,
-  type VoiceChoice,
 } from "@/browser/webview/remote/voiceSettings";
 
 import { useVoiceSettings } from "./use-voice-send";
+import { useReaderVoices } from "./voice-reader-picker";
 
 const ACTION_KEY = {
   send: "remote.voiceCommand.send",
@@ -62,20 +61,6 @@ const ACTION_KEY = {
 } as const satisfies Record<VoiceAction, string>;
 
 const DEFAULT_VOICE = "default";
-
-// The browser's voices for `language`, following the list as the browser fills it in.
-function useVoices(language: string): VoiceChoice[] {
-  const [voices, setVoices] = useState<VoiceChoice[]>([]);
-  useEffect(() => {
-    const synthesis = browserSpeechSynthesis(globalThis);
-    if (!synthesis) return;
-    const read = () => setVoices(voicesFor(synthesis.synth.getVoices(), language));
-    read();
-    synthesis.synth.addEventListener?.("voiceschanged", read);
-    return () => synthesis.synth.removeEventListener?.("voiceschanged", read);
-  }, [language]);
-  return voices;
-}
 
 const PhraseRow: FC<{ action: VoiceAction; language: string; phrases: readonly string[] }> = ({
   action,
@@ -177,7 +162,7 @@ export const VoiceSettingsDialog: FC<{
 }> = ({ open, onOpenChange, language }) => {
   const t = useT();
   const settings = useVoiceSettings();
-  const voices = useVoices(language);
+  const { voices } = useReaderVoices(language);
   const phrases = phrasesFor(settings, language);
   const preview = useRef<Speaker | null>(null);
   const sampleRequest = useRef(0);

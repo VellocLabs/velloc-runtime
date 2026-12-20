@@ -172,7 +172,12 @@ const DictationLanguageMenu: FC<{
   );
 };
 
-const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = ({ ctor, disabled }) => {
+const DictationButton: FC<{
+  ctor: SpeechRecognizerCtor;
+  disabled: boolean;
+  languageDisabled: boolean;
+  voiceCallActive: boolean;
+}> = ({ ctor, disabled, languageDisabled, voiceCallActive }) => {
   const t = useT();
   const locale = useLocale();
   const composer = useComposerRuntime();
@@ -311,72 +316,77 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
           onCancel={() => dictation.cancelSend()}
         />
       )}
-      <DictationLanguageMenu
-        choice={choice}
-        language={language}
-        automatic={automatic}
-        disabled={disabled}
-        onPick={pickLanguage}
-        onOpenSettings={() => setSettingsOpen(true)}
-      />
+      {/* The language shows only while voice is on: dictating or in a call. */}
+      {(listening || voiceCallActive) && (
+        <DictationLanguageMenu
+          choice={choice}
+          language={language}
+          automatic={automatic}
+          disabled={voiceCallActive ? languageDisabled : disabled}
+          onPick={pickLanguage}
+          onOpenSettings={() => setSettingsOpen(true)}
+        />
+      )}
       <VoiceSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} language={language} />
-      <TooltipIconButton
-        data-testid="composer-dictation"
-        data-language={language}
-        data-listening={listening ? "true" : undefined}
-        data-activity={listening ? activity : undefined}
-        data-failure={failed ? failure : undefined}
-        tooltip={listening ? t("remote.dictation.stop") : t("remote.dictation.start")}
-        reason={
-          failed
-            ? t(failure === "denied" ? "remote.dictation.denied" : "remote.dictation.failed")
-            : undefined
-        }
-        side="bottom"
-        type="button"
-        variant={listening ? "destructive" : "ghost"}
-        className={cn(
-          "aui-composer-dictation relative size-8 overflow-visible rounded-full",
-          listening && !live && "opacity-70",
-          failed && "text-destructive",
-        )}
-        aria-pressed={listening}
-        disabled={disabled}
-        onClick={() => {
-          if (listening) {
-            dictation.stop();
-            return;
+      {!voiceCallActive && (
+        <TooltipIconButton
+          data-testid="composer-dictation"
+          data-language={language}
+          data-listening={listening ? "true" : undefined}
+          data-activity={listening ? activity : undefined}
+          data-failure={failed ? failure : undefined}
+          tooltip={listening ? t("remote.dictation.stop") : t("remote.dictation.start")}
+          reason={
+            failed
+              ? t(failure === "denied" ? "remote.dictation.denied" : "remote.dictation.failed")
+              : undefined
           }
-          // A new dictation: what the last one failed on is no longer shown.
-          setFailure(null);
-          dictation.start();
-        }}
-      >
-        {live && <span aria-hidden className="aui-composer-dictation-ring nexus-dictation-ring" />}
-        {live ? (
-          <span
-            aria-hidden
-            data-testid="composer-dictation-bars"
-            data-speech={activity === "speech" ? "true" : undefined}
-            className="aui-composer-dictation-bars nexus-dictation-bars size-4"
-          >
-            <span className="nexus-dictation-bar" />
-            <span className="nexus-dictation-bar" />
-            <span className="nexus-dictation-bar" />
-            <span className="nexus-dictation-bar" />
-          </span>
-        ) : failed ? (
-          <MicOffIcon className="aui-composer-dictation-icon size-4" />
-        ) : (
-          <MicIcon
-            className={cn(
-              "aui-composer-dictation-icon size-4",
-              // A status indicator: it pulses under reduced motion too.
-              listening && "animate-pulse",
-            )}
-          />
-        )}
-      </TooltipIconButton>
+          side="bottom"
+          type="button"
+          variant={listening ? "destructive" : "ghost"}
+          className={cn(
+            "aui-composer-dictation relative size-8 overflow-visible rounded-full",
+            listening && !live && "opacity-70",
+            failed && "text-destructive",
+          )}
+          aria-pressed={listening}
+          disabled={disabled}
+          onClick={() => {
+            if (listening) {
+              dictation.stop();
+              return;
+            }
+            // A new dictation: what the last one failed on is no longer shown.
+            setFailure(null);
+            dictation.start();
+          }}
+        >
+          {live && <span aria-hidden className="aui-composer-dictation-ring nexus-dictation-ring" />}
+          {live ? (
+            <span
+              aria-hidden
+              data-testid="composer-dictation-bars"
+              data-speech={activity === "speech" ? "true" : undefined}
+              className="aui-composer-dictation-bars nexus-dictation-bars size-4"
+            >
+              <span className="nexus-dictation-bar" />
+              <span className="nexus-dictation-bar" />
+              <span className="nexus-dictation-bar" />
+              <span className="nexus-dictation-bar" />
+            </span>
+          ) : failed ? (
+            <MicOffIcon className="aui-composer-dictation-icon size-4" />
+          ) : (
+            <MicIcon
+              className={cn(
+                "aui-composer-dictation-icon size-4",
+                // A status indicator: it pulses under reduced motion too.
+                listening && "animate-pulse",
+              )}
+            />
+          )}
+        </TooltipIconButton>
+      )}
     </>
   );
 };
@@ -384,14 +394,28 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
 /**
  * The microphone button, or nothing where dictation is not offered.
  * `disabled` is true wherever the box takes no text or its session is not the
- * one on screen: the button is inert and any listening ends.
+ * one on screen: the button is inert and any listening ends. The language
+ * button beside it shows only while dictating or while `voiceCallActive`; in
+ * a call the microphone button is hidden and the language button is inert
+ * only where `languageDisabled` says so.
  */
-export const ComposerDictationButton: FC<{ disabled?: boolean }> = ({ disabled = false }) => {
+export const ComposerDictationButton: FC<{
+  disabled?: boolean;
+  languageDisabled?: boolean;
+  voiceCallActive?: boolean;
+}> = ({ disabled = false, languageDisabled = disabled, voiceCallActive = false }) => {
   const remotePage = useContext(RemoteClientPageContext);
   const ctor = useMemo(
     () => (remotePage ? speechRecognizerCtor(globalThis) : null),
     [remotePage],
   );
   if (!ctor) return null;
-  return <DictationButton ctor={ctor} disabled={disabled} />;
+  return (
+    <DictationButton
+      ctor={ctor}
+      disabled={disabled}
+      languageDisabled={languageDisabled}
+      voiceCallActive={voiceCallActive}
+    />
+  );
 };

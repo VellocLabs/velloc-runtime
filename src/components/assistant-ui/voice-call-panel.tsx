@@ -1,11 +1,12 @@
 /**
- * The voice conversation panel (F-24): a pulsing disc that follows the call's
- * mode and level, a caption and hint, the line being heard or read, the
- * countdown before a pause sends, the settings button, and the microphone and
- * hang-up buttons. Presentational: the call state comes in as props.
+ * The voice conversation view (F-24), shown in the composer in place of the
+ * text box: a pulsing disc on the left that follows the call's mode and
+ * level, and on the right a caption and hint, the line being heard or read
+ * and the countdown before a pause sends; the reader and settings buttons sit
+ * top right. Presentational: the call state comes in as props.
  */
-import type { ComponentProps } from "react";
-import { MicIcon, MicOffIcon, PhoneOffIcon, SettingsIcon } from "lucide-react";
+import type { ComponentProps, ReactNode } from "react";
+import { SettingsIcon } from "lucide-react";
 
 import { useT } from "@/browser/webview/i18n";
 import type { VoiceCallMode } from "@/browser/webview/remote/voiceCall";
@@ -27,9 +28,6 @@ const HINT_KEY = {
   speaking: "remote.voiceCall.hint.speaking",
 } as const satisfies Record<VoiceCallMode, string>;
 
-const ROUND_BUTTON =
-  "flex size-10 items-center justify-center rounded-full outline-none transition-[background-color,color,opacity,scale] duration-150 active:scale-[0.96] focus-visible:focus-ring disabled:pointer-events-none disabled:opacity-30 motion-reduce:transition-none";
-
 export function VoiceCallPanel({
   mode,
   level,
@@ -38,10 +36,9 @@ export function VoiceCallPanel({
   muted,
   listenHint = "pause",
   countdown = null,
+  reader,
   onOpenSettings,
-  onToggleMute,
   onInterrupt,
-  onEnd,
   className,
   ...props
 }: Omit<ComponentProps<"div">, "children"> & {
@@ -57,10 +54,10 @@ export function VoiceCallPanel({
   listenHint?: "pause" | "command";
   /** The countdown before a pause sends, or null. */
   countdown?: { endsAt: number; totalMs: number; onCancel: () => void } | null;
+  /** The reader button, top right before the settings button. */
+  reader?: ReactNode;
   onOpenSettings?: () => void;
-  onToggleMute: () => void;
   onInterrupt: () => void;
-  onEnd: () => void;
 }) {
   const t = useT();
   const amount = Math.min(1, Math.max(0, level));
@@ -76,31 +73,16 @@ export function VoiceCallPanel({
       data-testid="voice-call-panel"
       data-mode={mode}
       data-muted={muted ? "true" : undefined}
-      className={cn(
-        "relative flex w-72 flex-col items-center gap-3 rounded-[24px] border border-border/60 bg-background px-5 py-4 shadow-lg dark:bg-popover",
-        className,
-      )}
+      className={cn("relative flex min-h-28 w-full items-center gap-4 px-1.75 py-1", className)}
       {...props}
     >
-      {onOpenSettings && (
-        <button
-          type="button"
-          data-testid="voice-call-settings"
-          aria-label={t("remote.voiceSettings.title")}
-          title={t("remote.voiceSettings.title")}
-          onClick={onOpenSettings}
-          className="absolute top-3 right-3 flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground/90 focus-visible:focus-ring"
-        >
-          <SettingsIcon className="size-4" />
-        </button>
-      )}
       <button
         type="button"
         data-testid="voice-call-interrupt"
         onClick={onInterrupt}
         disabled={!canInterrupt}
         aria-label={t("remote.voiceCall.interrupt")}
-        className="relative flex size-24 items-center justify-center rounded-full outline-none focus-visible:focus-ring disabled:cursor-default"
+        className="relative flex size-24 shrink-0 items-center justify-center rounded-full outline-none focus-visible:focus-ring disabled:cursor-default"
       >
         <span
           aria-hidden
@@ -131,59 +113,53 @@ export function VoiceCallPanel({
         />
       </button>
 
-      <div className="flex flex-col items-center gap-0.5" role="status">
-        <span data-testid="voice-call-caption" className="text-[13.5px] font-medium">
-          {t(CAPTION_KEY[mode])}
-        </span>
-        <span className="text-xs text-muted-foreground">
-          {muted && mode === "listening"
-            ? t("remote.voiceCall.micOff")
-            : canInterrupt
-              ? t("remote.voiceCall.tapToInterrupt")
-              : mode === "listening" && listenHint === "command"
-                ? t("remote.voiceCall.hint.listeningCommand")
-                : t(HINT_KEY[mode])}
-        </span>
-      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 self-stretch pt-1">
+        <div className="flex items-start gap-2">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5" role="status">
+            <span data-testid="voice-call-caption" className="text-[13.5px] font-medium">
+              {t(CAPTION_KEY[mode])}
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {muted && mode === "listening"
+                ? t("remote.voiceCall.micOff")
+                : canInterrupt
+                  ? t("remote.voiceCall.tapToInterrupt")
+                  : mode === "listening" && listenHint === "command"
+                    ? t("remote.voiceCall.hint.listeningCommand")
+                    : t(HINT_KEY[mode])}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {reader}
+            {onOpenSettings && (
+              <button
+                type="button"
+                data-testid="voice-call-settings"
+                aria-label={t("remote.voiceSettings.title")}
+                title={t("remote.voiceSettings.title")}
+                onClick={onOpenSettings}
+                className="flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground/90 focus-visible:focus-ring"
+              >
+                <SettingsIcon className="size-4" />
+              </button>
+            )}
+          </div>
+        </div>
 
-      <p
-        data-testid="voice-call-line"
-        className={cn(
-          "line-clamp-3 min-h-[3.75rem] w-full break-words text-center text-xs leading-relaxed",
-          mode === "speaking" && !heard ? "text-foreground/80" : "text-muted-foreground",
-        )}
-      >
-        {line}
-      </p>
-
-      {countdown && (
-        <VoiceCountdown endsAt={countdown.endsAt} totalMs={countdown.totalMs} onCancel={countdown.onCancel} />
-      )}
-
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          data-testid="voice-call-mute"
-          aria-label={muted ? t("remote.voiceCall.unmute") : t("remote.voiceCall.mute")}
-          aria-pressed={muted}
-          onClick={onToggleMute}
-          className={cn(
-            ROUND_BUTTON,
-            "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground/90",
-            muted && "bg-foreground/[0.08] text-foreground/90",
+        <div className="flex min-w-0 items-end gap-3">
+          <p
+            data-testid="voice-call-line"
+            className={cn(
+              "line-clamp-3 min-h-[3.75rem] min-w-0 flex-1 break-words text-sm leading-relaxed",
+              mode === "speaking" && !heard ? "text-foreground/80" : "text-muted-foreground",
+            )}
+          >
+            {line}
+          </p>
+          {countdown && (
+            <VoiceCountdown endsAt={countdown.endsAt} totalMs={countdown.totalMs} onCancel={countdown.onCancel} />
           )}
-        >
-          {muted ? <MicOffIcon className="size-4" /> : <MicIcon className="size-4" />}
-        </button>
-        <button
-          type="button"
-          data-testid="voice-call-end"
-          aria-label={t("remote.voiceCall.end")}
-          onClick={onEnd}
-          className={cn(ROUND_BUTTON, "bg-destructive text-white hover:opacity-90 dark:bg-destructive/60")}
-        >
-          <PhoneOffIcon className="size-4" />
-        </button>
+        </div>
       </div>
     </div>
   );

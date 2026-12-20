@@ -1,13 +1,16 @@
 /**
- * The remote client page's voice conversation button and panel (F-24): one
+ * The remote client page's voice conversation button and view (F-24): one
  * press starts a hands-free call — speech is sent after a pause or a send
- * command and the reply is read aloud — and the panel above the composer
- * shows it, counts down a send, opens the voice settings and ends the call.
- * Offered where dictation is, in a browser that can also speak.
+ * command and the reply is read aloud. While it runs the composer shows the
+ * call in place of its text box (the reader, the voice settings and the
+ * countdown with it), and the action row holds the microphone button and the
+ * button that ends the call. Offered where dictation is, in a browser that
+ * can also speak.
  */
-import { useThreadRuntime } from "@assistant-ui/react";
-import { AudioLinesIcon } from "lucide-react";
+import { useComposerRuntime, useThreadRuntime } from "@assistant-ui/react";
+import { AudioLinesIcon, MicIcon, MicOffIcon, PhoneOffIcon } from "lucide-react";
 import { type FC, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { useLocale, useT } from "@/browser/webview/i18n";
@@ -31,9 +34,11 @@ import {
 } from "@/browser/webview/remote/voiceCall";
 import { phrasesFor, voiceSettings } from "@/browser/webview/remote/voiceSettings";
 
+import { ComposerVoiceSlotContext } from "./composer-voice-context";
 import { RemoteClientPageContext } from "./session-rail-context";
 import { useVoiceSend, useVoiceSettings } from "./use-voice-send";
 import { VoiceCallPanel } from "./voice-call-panel";
+import { VoiceReaderPicker } from "./voice-reader-picker";
 import { VoiceSettingsDialog } from "./voice-settings-dialog";
 
 // How long a failure is said beside the button.
@@ -58,8 +63,13 @@ const VoiceCallButton: FC<{
   const t = useT();
   const locale = useLocale();
   const thread = useThreadRuntime();
+  const composer = useComposerRuntime();
+  // The draft in the box when the call started, set aside while the box is
+  // hidden and put back when the call ends; null when none is set aside.
+  const setAside = useRef<string | null>(null);
   const voiceSend = useVoiceSend();
   const settings = useVoiceSettings();
+  const voiceSlot = useContext(ComposerVoiceSlotContext);
   const choice = useSyncExternalStore(subscribeDictationChoice, dictationChoice, () => null);
   const language = resolveDictationLanguage(choice, locale, browserLanguages());
 
@@ -114,6 +124,10 @@ const VoiceCallButton: FC<{
       onFailure: setFailure,
       onEnd: () => setCall((current) => (current === next ? null : current)),
     });
+    if (setAside.current === null) {
+      setAside.current = composer.getState().text;
+      composer.setText("");
+    }
     setCall(next);
     next.start();
   };
@@ -147,10 +161,40 @@ const VoiceCallButton: FC<{
     if (disabled) call?.end();
   }, [disabled, call]);
   useEffect(() => () => call?.end(), [call]);
+  // The draft set aside comes back once no call runs, after anything the call
+  // left in the box.
+  const putBack = () => {
+    const draft = setAside.current;
+    setAside.current = null;
+    if (!draft) return;
+    const left = composer.getState().text;
+    composer.setText(left.trim() ? `${left}\n${draft}` : draft);
+  };
+  const putBackRef = useRef(putBack);
+  putBackRef.current = putBack;
+  useEffect(() => {
+    if (call === null) putBackRef.current();
+  }, [call]);
+  useEffect(() => () => putBackRef.current(), []);
   useEffect(() => {
     onActiveChange?.(call !== null);
     return () => onActiveChange?.(false);
   }, [call, onActiveChange]);
+  const reportToSlot = voiceSlot?.onActiveChange;
+  useEffect(() => {
+    reportToSlot?.(call !== null);
+    return () => reportToSlot?.(false);
+  }, [call, reportToSlot]);
+  // Another language picked during a call starts the call over in it.
+  const callLanguage = useRef(language);
+  useEffect(() => {
+    if (callLanguage.current === language) return;
+    callLanguage.current = language;
+    if (call) {
+      call.end();
+      begin();
+    }
+  });
 
   useEffect(() => {
     if (failure === null) return;
@@ -159,32 +203,51 @@ const VoiceCallButton: FC<{
   }, [failure]);
 
   const level = (mode === "listening" && heard) || (mode === "speaking" && speaking) ? VOICE_LEVEL : 0;
+  const panel = call && (
+      <VoiceCallPanel
+        mode={mode}
+        level={level}
+        heard={heard}
+        speaking={speaking}
+        muted={muted}
+        listenHint={settings.sendMode === "command" ? "command" : "pause"}
+        countdown={
+          countdownEndsAt === null
+            ? null
+            : { endsAt: countdownEndsAt, totalMs: settings.pauseMs, onCancel: () => call.cancelSend() }
+        }
+        reader={<VoiceReaderPicker language={language} />}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onInterrupt={() => call.interrupt()}
+      />
+  );
   return (
     <>
+      {panel &&
+        (voiceSlot?.slot ? (
+          createPortal(panel, voiceSlot.slot)
+        ) : (
+          <div className="absolute right-0 bottom-full z-50 mb-2 w-[28rem] rounded-[24px] border border-border/60 bg-background p-3 shadow-lg">
+            {panel}
+          </div>
+        ))}
       {call && (
-        <div className="absolute right-0 bottom-full z-50 mb-2">
-          <VoiceCallPanel
-            mode={mode}
-            level={level}
-            heard={heard}
-            speaking={speaking}
-            muted={muted}
-            listenHint={settings.sendMode === "command" ? "command" : "pause"}
-            countdown={
-              countdownEndsAt === null
-                ? null
-                : { endsAt: countdownEndsAt, totalMs: settings.pauseMs, onCancel: () => call.cancelSend() }
-            }
-            onOpenSettings={() => setSettingsOpen(true)}
-            onToggleMute={() => {
-              const next = !muted;
-              setMuted(next);
-              call.setMuted(next);
-            }}
-            onInterrupt={() => call.interrupt()}
-            onEnd={() => call.end()}
-          />
-        </div>
+        <TooltipIconButton
+          data-testid="voice-call-mute"
+          tooltip={muted ? t("remote.voiceCall.unmute") : t("remote.voiceCall.mute")}
+          side="bottom"
+          type="button"
+          variant="ghost"
+          className={muted ? "size-8 rounded-full bg-foreground/[0.08] text-foreground/90" : "size-8 rounded-full"}
+          aria-pressed={muted}
+          onClick={() => {
+            const next = !muted;
+            setMuted(next);
+            call.setMuted(next);
+          }}
+        >
+          {muted ? <MicOffIcon className="size-4" /> : <MicIcon className="size-4" />}
+        </TooltipIconButton>
       )}
       <VoiceSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} language={language} />
       <TooltipIconButton
@@ -208,7 +271,7 @@ const VoiceCallButton: FC<{
           else begin();
         }}
       >
-        <AudioLinesIcon className="size-4" />
+        {call ? <PhoneOffIcon className="size-4" /> : <AudioLinesIcon className="size-4" />}
       </TooltipIconButton>
     </>
   );

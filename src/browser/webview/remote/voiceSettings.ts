@@ -74,7 +74,7 @@ export const VOICE_MAX_PHRASES = 8
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   sendMode: 'pause',
-  pauseMs: 2_000,
+  pauseMs: 3_000,
   whileRunning: 'queue',
   dictationSends: false,
   bargeIn: 'lower',

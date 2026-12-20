@@ -11,7 +11,9 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
+  useState,
 } from "react";
 import { useModComposer } from "./use-mod-composer";
 import { composerHintOffered, takesComposerHint, useComposerHintContext } from "./composer-hint-context";
@@ -46,6 +48,7 @@ import { canCompactSession, composerDraftSignature, resolveComposerSubmit, sendC
 import { useComposerSend } from './use-composer-send';
 import { PlanModeBanner } from './composer-mode-picker';
 import { ComposerAction } from './composer-action';
+import { ComposerVoiceSlotContext } from './composer-voice-context';
 
 /**
  * The composer context ring, wired to the thread: its popover's Compact
@@ -95,6 +98,10 @@ export type ComposerProps = {
 // pin that the runtime gate EXPLAINS itself (`remote.composer.disabled`) rather
 // than just going inert. Not part of the public surface — Thread renders it.
 export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, centered = false, isForeground = true }) => {  const t = useT();
+  // A voice conversation shows in this place, in place of the text box.
+  const [voiceSlot, setVoiceSlot] = useState<HTMLElement | null>(null);
+  const [voiceActive, setVoiceActive] = useState(false);
+  const voiceSlotValue = useMemo(() => ({ slot: voiceSlot, onActiveChange: setVoiceActive }), [voiceSlot]);
   const slashCommands = useContext(SlashCommandsContext);
   // Per-model gate for image paste. When the ACTIVE model is text-only
   // (`supportsImageInput: false` in the curated catalog) the library's
@@ -328,8 +335,10 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
             )}
             <ComposerPassageStrip />
             <ComposerAttachments />
+            <div ref={setVoiceSlot} data-slot="composer-voice" className={voiceActive ? "contents" : "hidden"} />
             <ComposerPrimitive.Input
               ref={composerInput}
+              hidden={voiceActive}
               data-testid="composer-input"
               data-mod-suggestion={modSuggestion !== null ? "true" : undefined}
               data-composer-hint={composerHint !== null ? "true" : undefined}
@@ -378,7 +387,9 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
             {/* The mods' virtual text (F-25), drawn over the box after the
                 draft; the box holds and sends the draft alone. */}
             <ModPromptVirtualText input={composerInput} shown={modVirtualText} />
-            <ComposerAction enterSends={enterSends} isForeground={isForeground} />
+            <ComposerVoiceSlotContext.Provider value={voiceSlotValue}>
+              <ComposerAction enterSends={enterSends} isForeground={isForeground} />
+            </ComposerVoiceSlotContext.Provider>
           </div>
         </ComposerPrimitive.AttachmentDropzone>
       </SlashCommandPicker>

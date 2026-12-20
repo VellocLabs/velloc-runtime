@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
 /**
  * The composer's voice conversation button (F-24): offered on a remote client
- * page that can dictate and speak, it opens the call panel, sends what was
- * said after a pause or a send command, reads the reply aloud with the
- * microphone still open, opens the voice settings and ends from the panel.
+ * page that can dictate and speak, it turns the composer into the call view,
+ * sends what was said after a pause or a send command, reads the reply aloud
+ * with the microphone still open, names and switches the reader, opens the
+ * voice settings, and ends from the same button.
  */
 import { createElement, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -20,7 +21,12 @@ import { en } from '../browser/webview/i18n/messages/en'
 import { ja } from '../browser/webview/i18n/messages/ja'
 import { RuntimeReadyContext } from '../browser/webview/RuntimeConnectionBanner'
 import { chooseDictationLanguage, type SpeechResultEvent } from '../browser/webview/remote/speechDictation'
-import { resetVoicePhrases } from '../browser/webview/remote/voiceSettings'
+import {
+  DEFAULT_VOICE_SETTINGS,
+  resetVoicePhrases,
+  updateVoiceSettings,
+  voiceSettings,
+} from '../browser/webview/remote/voiceSettings'
 import { RemoteClientPageContext } from '../components/assistant-ui/session-rail-context'
 import { ComposerVoiceCallButton } from '../components/assistant-ui/composer-voice-call'
 import { Composer } from '../components/assistant-ui/thread'
@@ -59,8 +65,9 @@ class FakeUtterance {
 }
 
 const spoken: FakeUtterance[] = []
+let voices: Array<{ lang: string; name: string; voiceURI: string; localService: boolean }> = []
 const synth = {
-  getVoices: () => [],
+  getVoices: () => voices,
   speak: vi.fn((utterance: FakeUtterance) => spoken.push(utterance)),
   cancel: vi.fn(),
 }
@@ -151,6 +158,8 @@ afterEach(() => {
   synth.speak.mockClear()
   synth.cancel.mockClear()
   onNew.mockClear()
+  voices = []
+  updateVoiceSettings(DEFAULT_VOICE_SETTINGS)
 })
 
 describe('voice conversation button', () => {
@@ -161,7 +170,7 @@ describe('voice conversation button', () => {
     expect(callButton()).toBeNull()
   })
 
-  it('sends after a pause, reads the reply and listens again', async () => {
+  it('sends after a pause, reads the reply and listens again', { timeout: 10_000 }, async () => {
     stubVoiceSupport()
     render(createElement(Harness, {}))
     fireEvent.click(callButton()!)
@@ -172,7 +181,7 @@ describe('voice conversation button', () => {
     act(() => mic.say('run the tests'))
     expect(screen.getByTestId('voice-call-line').textContent).toBe('run the tests')
 
-    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1), { timeout: 4000 })
     const sent = onNew.mock.calls[0]![0]
     expect(sent.content).toEqual([expect.objectContaining({ type: 'text', text: 'run the tests' })])
     expect(mic.abort).not.toHaveBeenCalled()
@@ -233,19 +242,46 @@ describe('voice conversation button', () => {
     expect(screen.getAllByTestId('voice-command-row')).toHaveLength(14)
     fireEvent.click(screen.getByTestId('voice-settings-done'))
     expect(screen.queryByTestId('voice-settings')).toBeNull()
-    fireEvent.click(screen.getByTestId('voice-call-end'))
+    fireEvent.click(callButton()!)
 
+    fireEvent.click(screen.getByTestId('composer-dictation'))
     fireEvent.click(screen.getByTestId('composer-dictation-language'))
     fireEvent.click(screen.getByTestId('composer-voice-settings'))
     expect(screen.getByTestId('voice-settings')).not.toBeNull()
   })
 
-  it('ends from the panel', () => {
+  it('shows the call in the composer in place of the text box, and ends from the same button', () => {
     stubVoiceSupport()
     render(createElement(Harness, {}))
+    const input = () => screen.getByTestId('composer-input') as HTMLTextAreaElement
+    expect(input().hidden).toBe(false)
     fireEvent.click(callButton()!)
-    fireEvent.click(screen.getByTestId('voice-call-end'))
+    const panel = screen.getByTestId('voice-call-panel')
+    expect(panel.closest('[data-slot="composer-voice"]')).not.toBeNull()
+    expect(input().hidden).toBe(true)
+    // The permission mode picker stays in the action row.
+    expect(screen.getByTestId('composer-secondary-actions')).not.toBeNull()
+    expect(callButton()!.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(callButton()!)
     expect(screen.queryByTestId('voice-call-panel')).toBeNull()
+    expect(input().hidden).toBe(false)
+  })
+
+  it('sets a typed draft aside during a call, sends only what was said, and puts the draft back', async () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    const input = () => screen.getByTestId('composer-input') as HTMLTextAreaElement
+    fireEvent.change(input(), { target: { value: 'also add logging' } })
+    fireEvent.click(callButton()!)
+    const mic = FakeRecognition.instances[0]!
+    act(() => mic.onaudiostart?.())
+    act(() => mic.say('run the tests send it'))
+    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1))
+    expect(onNew.mock.calls[0]![0].content).toEqual([
+      expect.objectContaining({ type: 'text', text: 'run the tests' }),
+    ])
+    fireEvent.click(callButton()!)
+    await waitFor(() => expect(input().value).toBe('also add logging'))
     expect(FakeRecognition.instances[0]!.abort).toHaveBeenCalled()
     expect(callButton()!.getAttribute('aria-pressed')).toBe('false')
   })
@@ -269,15 +305,62 @@ describe('voice conversation button', () => {
     expect(callButton()!.getAttribute('data-failure')).toBe('denied')
   })
 
-  it('keeps dictation aside while a call holds the microphone', () => {
+  it('puts the microphone button and the language beside the button during a call, in place of dictation', () => {
     stubVoiceSupport()
     render(createElement(Harness, {}))
-    const dictation = () => screen.getByTestId('composer-dictation') as HTMLButtonElement
-    expect(dictation().disabled).toBe(false)
+    const dictation = () => screen.queryByTestId('composer-dictation') as HTMLButtonElement | null
+    const language = () => screen.queryByTestId('composer-dictation-language')
+    expect(dictation()!.disabled).toBe(false)
+    expect(language()).toBeNull()
+    expect(screen.queryByTestId('voice-call-mute')).toBeNull()
     fireEvent.click(callButton()!)
-    expect(dictation().disabled).toBe(true)
-    fireEvent.click(screen.getByTestId('voice-call-end'))
-    expect(dictation().disabled).toBe(false)
+    expect(dictation()).toBeNull()
+    expect(language()).not.toBeNull()
+    fireEvent.click(screen.getByTestId('voice-call-mute'))
+    expect(screen.getByTestId('voice-call-mute').getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByTestId('voice-call-panel').getAttribute('data-muted')).toBe('true')
+    expect(FakeRecognition.instances[0]!.abort).toHaveBeenCalled()
+    fireEvent.click(callButton()!)
+    expect(dictation()!.disabled).toBe(false)
+    expect(language()).toBeNull()
+  })
+
+  it('starts the call over in a language picked during it', () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    expect(FakeRecognition.instances[0]!.lang).toBe('en-US')
+    fireEvent.click(screen.getByTestId('composer-dictation-language'))
+    fireEvent.click(
+      screen.getAllByTestId('composer-dictation-language-option').find(row => row.getAttribute('data-tag') === 'zh-CN')!,
+    )
+    expect(FakeRecognition.instances[0]!.abort).toHaveBeenCalled()
+    expect(FakeRecognition.instances.at(-1)!.lang).toBe('zh-CN')
+    expect(screen.getByTestId('voice-call-panel')).not.toBeNull()
+  })
+
+  it('names the reader and switches it from its list', () => {
+    stubVoiceSupport()
+    voices = [
+      { lang: 'en-US', name: 'Ava', voiceURI: 'ava', localService: true },
+      { lang: 'en-GB', name: 'Ryan', voiceURI: 'ryan', localService: false },
+      { lang: 'zh-CN', name: 'Xiaoxiao', voiceURI: 'xiaoxiao', localService: false },
+    ]
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    const reader = () => screen.getByTestId('voice-reader')
+    expect(reader().textContent).toBe('Ava')
+    fireEvent.click(reader())
+    const rows = screen.getAllByTestId('voice-reader-option')
+    expect(rows.map(row => row.getAttribute('data-uri'))).toEqual(['default', 'ryan', 'ava'])
+    expect(rows[0]!.getAttribute('aria-checked')).toBe('true')
+    fireEvent.click(rows[1]!)
+    expect(voiceSettings().voice).toBe('ryan')
+    expect(reader().textContent).toBe('Ryan')
+    fireEvent.click(reader())
+    fireEvent.click(screen.getAllByTestId('voice-reader-option')[0]!)
+    expect(voiceSettings().voice).toBeNull()
+    expect(reader().textContent).toBe('Ava')
   })
 
   it('reports the call inactive when the button unmounts mid-call', () => {
@@ -302,7 +385,7 @@ describe('voice conversation button', () => {
     expect(spoken.map(utterance => utterance.text)).toEqual(['返信はこの声で読み上げられます。'])
   })
 
-  it('waits for the reply to a message sent while an earlier turn still ran', async () => {
+  it('waits for the reply to a message sent while an earlier turn still ran', { timeout: 10_000 }, async () => {
     stubVoiceSupport()
     render(createElement(Harness, {}))
     const earlier: ThreadMessageLike[] = [
@@ -314,7 +397,7 @@ describe('voice conversation button', () => {
     const mic = FakeRecognition.instances[0]!
     act(() => mic.onaudiostart?.())
     act(() => mic.say('also check the docs'))
-    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1), { timeout: 3000 })
+    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1), { timeout: 4000 })
     act(() =>
       setThread({
         messages: [...earlier, { id: 'u1', role: 'user', content: 'also check the docs' }],
@@ -346,7 +429,7 @@ describe('voice conversation button', () => {
       act(() => mic.onaudiostart?.())
       act(() => mic.say('run the tests'))
       act(() => {
-        vi.advanceTimersByTime(2_000)
+        vi.advanceTimersByTime(3_000)
       })
       expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('thinking')
       act(() => {
@@ -372,7 +455,7 @@ describe('voice conversation button', () => {
       act(() => mic.onaudiostart?.())
       act(() => mic.say('run the tests'))
       act(() => {
-        vi.advanceTimersByTime(2_000)
+        vi.advanceTimersByTime(3_000)
       })
       act(() => setThread({ messages: [{ id: 'u1', role: 'user', content: 'run the tests' }], isRunning: true }))
       act(() => {
@@ -395,7 +478,7 @@ describe('voice conversation button', () => {
       act(() => mic.onaudiostart?.())
       act(() => mic.say('also check the docs'))
       act(() => {
-        vi.advanceTimersByTime(2_000)
+        vi.advanceTimersByTime(3_000)
       })
       expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('thinking')
       act(() => {

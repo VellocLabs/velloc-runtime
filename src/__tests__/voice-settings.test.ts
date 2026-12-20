@@ -84,6 +84,8 @@ describe('voice commands', () => {
 describe('stored voice settings', () => {
   it('reads every field back, putting the default where one is missing or wrong', () => {
     expect(normalizeVoiceSettings(null)).toEqual(DEFAULT_VOICE_SETTINGS)
+    // A pause sends after three seconds unless the person sets another time.
+    expect(DEFAULT_VOICE_SETTINGS.pauseMs).toBe(3_000)
     const read = normalizeVoiceSettings({
       sendMode: 'command',
       pauseMs: 99_000,
@@ -120,8 +122,8 @@ describe('stored voice settings', () => {
     }
     items.set(VOICE_SETTINGS_STORAGE_KEY, '{not json')
     expect(readVoiceSettings(store)).toEqual(DEFAULT_VOICE_SETTINGS)
-    writeVoiceSettings(store, { ...DEFAULT_VOICE_SETTINGS, pauseMs: 3_000 })
-    expect(readVoiceSettings(store).pauseMs).toBe(3_000)
+    writeVoiceSettings(store, { ...DEFAULT_VOICE_SETTINGS, pauseMs: 4_000 })
+    expect(readVoiceSettings(store).pauseMs).toBe(4_000)
     const refusing = {
       getItem: () => {
         throw new Error('denied')
