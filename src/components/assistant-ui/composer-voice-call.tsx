@@ -1,10 +1,11 @@
 /**
  * The remote client page's voice conversation button and panel (F-24): one
- * press starts a hands-free call — speech is sent after a pause and the reply
- * is read aloud — and the panel above the composer shows and ends it. Offered
- * where dictation is, in a browser that can also speak.
+ * press starts a hands-free call — speech is sent after a pause or a send
+ * command and the reply is read aloud — and the panel above the composer
+ * shows it, counts down a send, opens the voice settings and ends the call.
+ * Offered where dictation is, in a browser that can also speak.
  */
-import { useComposerRuntime, useThreadRuntime } from "@assistant-ui/react";
+import { useThreadRuntime } from "@assistant-ui/react";
 import { AudioLinesIcon } from "lucide-react";
 import { type FC, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
@@ -28,10 +29,12 @@ import {
   type VoiceCall,
   type VoiceCallMode,
 } from "@/browser/webview/remote/voiceCall";
+import { phrasesFor, voiceSettings } from "@/browser/webview/remote/voiceSettings";
 
 import { RemoteClientPageContext } from "./session-rail-context";
-import { useComposerSend } from "./use-composer-send";
+import { useVoiceSend, useVoiceSettings } from "./use-voice-send";
 import { VoiceCallPanel } from "./voice-call-panel";
+import { VoiceSettingsDialog } from "./voice-settings-dialog";
 
 // How long a failure is said beside the button.
 const FAILURE_SAID_MS = 6000;
@@ -54,9 +57,9 @@ const VoiceCallButton: FC<{
 }> = ({ ctor, synthesis, disabled, onActiveChange }) => {
   const t = useT();
   const locale = useLocale();
-  const composer = useComposerRuntime();
   const thread = useThreadRuntime();
-  const { send } = useComposerSend();
+  const voiceSend = useVoiceSend();
+  const settings = useVoiceSettings();
   const choice = useSyncExternalStore(subscribeDictationChoice, dictationChoice, () => null);
   const language = resolveDictationLanguage(choice, locale, browserLanguages());
 
@@ -66,12 +69,14 @@ const VoiceCallButton: FC<{
   const [speaking, setSpeaking] = useState("");
   const [muted, setMuted] = useState(false);
   const [failure, setFailure] = useState<DictationFailure | null>(null);
+  const [countdownEndsAt, setCountdownEndsAt] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   // The newest user message when the call last sent: the reply is what follows the next one.
   const sentAfter = useRef<string | null>(null);
   const sawRun = useRef(false);
   // The send of the newest render, read when the call sends.
-  const sendRef = useRef(send);
-  sendRef.current = send;
+  const sendRef = useRef(voiceSend);
+  sendRef.current = voiceSend;
 
   const begin = () => {
     setFailure(null);
@@ -79,19 +84,32 @@ const VoiceCallButton: FC<{
     setSpeaking("");
     setMuted(false);
     setMode("connecting");
+    setCountdownEndsAt(null);
     const next = createVoiceCall({
       create: () => new ctor(),
       language,
-      speaker: createBrowserSpeaker(synthesis.synth, synthesis.Utterance, language),
-      send: (text) => {
+      speaker: createBrowserSpeaker(synthesis.synth, synthesis.Utterance, language, () => {
+        const now = voiceSettings();
+        return { voice: now.voice, rate: now.rate };
+      }),
+      config: () => {
+        const now = voiceSettings();
+        return {
+          sendMode: now.sendMode,
+          pauseMs: now.pauseMs,
+          bargeIn: now.bargeIn,
+          phrases: phrasesFor(now, language),
+        };
+      },
+      send: (text, how) => {
         sentAfter.current = lastUserMessageId(thread.getState().messages as readonly ReplySourceMessage[]);
         sawRun.current = false;
-        composer.setText(text);
-        sendRef.current();
+        sendRef.current(text, how);
       },
       onMode: setMode,
       onHeard: setHeard,
       onSpeaking: setSpeaking,
+      onCountdown: setCountdownEndsAt,
       onFailure: setFailure,
       onEnd: () => setCall((current) => (current === next ? null : current)),
     });
@@ -142,6 +160,13 @@ const VoiceCallButton: FC<{
             heard={heard}
             speaking={speaking}
             muted={muted}
+            listenHint={settings.sendMode === "command" ? "command" : "pause"}
+            countdown={
+              countdownEndsAt === null
+                ? null
+                : { endsAt: countdownEndsAt, totalMs: settings.pauseMs, onCancel: () => call.cancelSend() }
+            }
+            onOpenSettings={() => setSettingsOpen(true)}
             onToggleMute={() => {
               const next = !muted;
               setMuted(next);
@@ -152,6 +177,7 @@ const VoiceCallButton: FC<{
           />
         </div>
       )}
+      <VoiceSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} language={language} />
       <TooltipIconButton
         data-testid="composer-voice-call"
         data-active={call ? "true" : undefined}

@@ -5,7 +5,7 @@
  * recognition; the behaviour is in the remote-access feature doc.
  */
 import { useComposerRuntime } from "@assistant-ui/react";
-import { CheckIcon, MicIcon, MicOffIcon } from "lucide-react";
+import { CheckIcon, MicIcon, MicOffIcon, SettingsIcon } from "lucide-react";
 import {
   type FC,
   type KeyboardEvent,
@@ -37,9 +37,13 @@ import {
   type DictationStatus,
   type SpeechRecognizerCtor,
 } from "@/browser/webview/remote/speechDictation";
+import { phrasesFor, voiceSettings } from "@/browser/webview/remote/voiceSettings";
 import { cn } from "@/lib/utils";
 
 import { RemoteClientPageContext } from "./session-rail-context";
+import { useVoiceSend, useVoiceSettings } from "./use-voice-send";
+import { VoiceCountdown } from "./voice-countdown";
+import { VoiceSettingsDialog } from "./voice-settings-dialog";
 
 // How long a failure is said beside the button.
 const FAILURE_SAID_MS = 6000;
@@ -53,7 +57,9 @@ function browserLanguages(): readonly string[] {
 // The up and down arrows, Home and End move through the rows of the language list.
 function moveThroughRows(event: KeyboardEvent<HTMLElement>) {
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"]'));
+  const rows = Array.from(
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]'),
+  );
   const at = rows.indexOf(document.activeElement as HTMLElement);
   const to =
     event.key === "ArrowDown"
@@ -71,8 +77,9 @@ function moveThroughRows(event: KeyboardEvent<HTMLElement>) {
 }
 
 /**
- * The language button and its list. `choice` is the chosen tag, or null for
- * automatic; `language` is the tag being recognised either way.
+ * The language button and its list, which ends with the voice settings.
+ * `choice` is the chosen tag, or null for automatic; `language` is the tag
+ * being recognised either way.
  */
 const DictationLanguageMenu: FC<{
   choice: string | null;
@@ -80,7 +87,8 @@ const DictationLanguageMenu: FC<{
   automatic: string;
   disabled: boolean;
   onPick: (tag: string | null) => void;
-}> = ({ choice, language, automatic, disabled, onPick }) => {
+  onOpenSettings: () => void;
+}> = ({ choice, language, automatic, disabled, onPick, onOpenSettings }) => {
   const t = useT();
   const [open, setOpen] = useState(false);
   // A list hidden because the button went inert stays closed when it is live again.
@@ -145,6 +153,20 @@ const DictationLanguageMenu: FC<{
             </button>
           );
         })}
+        <div role="separator" className="my-1 h-px bg-border" />
+        <button
+          type="button"
+          role="menuitem"
+          data-testid="composer-voice-settings"
+          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-control-hover focus-visible:focus-ring"
+          onClick={() => {
+            setOpen(false);
+            onOpenSettings();
+          }}
+        >
+          <SettingsIcon aria-hidden className="size-3.5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{t("remote.voiceSettings.open")}</span>
+        </button>
       </PopoverContent>
     </Popover>
   );
@@ -169,6 +191,12 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
   const resume = useRef(false);
   // The text dictation itself last put in the box, until the box reports it.
   const ownWrite = useRef<string | null>(null);
+  const settings = useVoiceSettings();
+  const voiceSend = useVoiceSend();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [countdownEndsAt, setCountdownEndsAt] = useState<number | null>(null);
+  // Set when a voice send emptied the box: listening goes on for the next message.
+  const relisten = useRef(false);
   const dictation = useMemo(
     () =>
       createDictation({
@@ -185,8 +213,18 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
           setFailures((count) => count + 1);
         },
         onActivity: setActivity,
+        phrases: () => phrasesFor(voiceSettings(), language),
+        autoSendMs: () => {
+          const now = voiceSettings();
+          return now.dictationSends && now.sendMode !== "command" ? now.pauseMs : null;
+        },
+        onCountdown: setCountdownEndsAt,
+        onSend: (how) => {
+          relisten.current = true;
+          voiceSend(null, how);
+        },
       }),
-    [ctor, language, composer],
+    [ctor, language, composer, voiceSend],
   );
   useEffect(() => () => dictation.dispose(), [dictation]);
   // A pick here carries a listening dictation on in the new language. One the
@@ -219,10 +257,17 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
       const text = composer.getState().text;
       const wrote = ownWrite.current;
       ownWrite.current = null;
+      // A change dictation did not make (typing, a paste) stops a pause from
+      // sending the box mid-edit.
+      if (wrote === null && text !== last) dictation.cancelSend();
       // The box held text, seen here or just written by dictation, and
       // another hand emptied it.
       const held = last !== "" || (wrote !== null && wrote !== "");
-      if (text === "" && held && wrote !== "") dictation.dispose();
+      if (text === "" && held && wrote !== "") {
+        dictation.dispose();
+        if (relisten.current) dictation.start();
+      }
+      relisten.current = false;
       last = text;
     });
   }, [status, composer, dictation]);
@@ -259,13 +304,22 @@ const DictationButton: FC<{ ctor: SpeechRecognizerCtor; disabled: boolean }> = (
       >
         {said}
       </span>
+      {listening && countdownEndsAt !== null && (
+        <VoiceCountdown
+          endsAt={countdownEndsAt}
+          totalMs={settings.pauseMs}
+          onCancel={() => dictation.cancelSend()}
+        />
+      )}
       <DictationLanguageMenu
         choice={choice}
         language={language}
         automatic={automatic}
         disabled={disabled}
         onPick={pickLanguage}
+        onOpenSettings={() => setSettingsOpen(true)}
       />
+      <VoiceSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} language={language} />
       <TooltipIconButton
         data-testid="composer-dictation"
         data-language={language}

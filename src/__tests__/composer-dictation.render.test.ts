@@ -24,6 +24,7 @@ import {
 } from '../browser/webview/remote/speechDictation'
 import { ComposerSendHoldContext } from '../components/assistant-ui/inject-message-context'
 import { RemoteClientPageContext } from '../components/assistant-ui/session-rail-context'
+import { DEFAULT_VOICE_SETTINGS, updateVoiceSettings } from '../browser/webview/remote/voiceSettings'
 import {
   Composer,
   SnapshotBlocksComposerInputProvider,
@@ -220,6 +221,24 @@ describe('the composer microphone button', () => {
     act(() => recognizer().say(0, ['fix the parser', true]))
     await boxShows('fix the parser')
     expect(onNew).not.toHaveBeenCalled()
+  })
+
+  it('a pause that would send what was said is stopped by typing in the box', async () => {
+    stubDictationSupport()
+    updateVoiceSettings({ dictationSends: true, pauseMs: 1000 })
+    try {
+      render(createElement(Harness, { remotePage: true }))
+      fireEvent.click(mic()!)
+      act(() => recognizer().say(0, ['fix the parser', true]))
+      await boxShows('fix the parser')
+      expect(screen.queryByTestId('voice-countdown')).not.toBeNull()
+      fireEvent.change(input(), { target: { value: 'fix the parsers' } })
+      await waitFor(() => expect(screen.queryByTestId('voice-countdown')).toBeNull())
+      await new Promise(resolve => setTimeout(resolve, 1200))
+      expect(onNew).not.toHaveBeenCalled()
+    } finally {
+      updateVoiceSettings(DEFAULT_VOICE_SETTINGS)
+    }
   })
 
   it('results arriving back to back firm up in place', async () => {
@@ -539,12 +558,12 @@ describe('the dictation language button', () => {
     expect(rows.filter(row => row.getAttribute('aria-checked') === 'true')).toHaveLength(1)
   })
 
-  it('the arrow keys, Home and End move through the list', () => {
+  it('the arrow keys, Home and End move through the list, its voice settings row last', () => {
     stubDictationSupport()
     render(createElement(Harness, { remotePage: true }))
     fireEvent.click(languageButton()!)
     const rows = languageOptions()
-    const last = rows[rows.length - 1]!
+    const last = screen.getByTestId('composer-voice-settings')
     rows[0]!.focus()
     fireEvent.keyDown(rows[0]!, { key: 'ArrowDown' })
     expect(document.activeElement).toBe(rows[1])

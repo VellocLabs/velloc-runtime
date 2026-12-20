@@ -2,7 +2,8 @@
 /**
  * The composer's voice conversation button (F-24): offered on a remote client
  * page that can dictate and speak, it opens the call panel, sends what was
- * said after a pause, reads the reply aloud and ends from the panel.
+ * said after a pause or a send command, reads the reply aloud with the
+ * microphone still open, opens the voice settings and ends from the panel.
  */
 import { createElement, useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -142,7 +143,7 @@ describe('voice conversation button', () => {
     await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1), { timeout: 3000 })
     const sent = onNew.mock.calls[0]![0]
     expect(sent.content).toEqual([expect.objectContaining({ type: 'text', text: 'run the tests' })])
-    expect(mic.abort).toHaveBeenCalled()
+    expect(mic.abort).not.toHaveBeenCalled()
     expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('thinking')
 
     act(() =>
@@ -159,8 +160,52 @@ describe('voice conversation button', () => {
     act(() => spoken[0]!.onend?.())
     await waitFor(() => expect(spoken.map(u => u.text)).toEqual(['All tests pass.', 'Nothing else to do.']))
     act(() => spoken[1]!.onend?.())
-    await waitFor(() => expect(FakeRecognition.instances).toHaveLength(2))
-    expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('listening')
+    await waitFor(() =>
+      expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('listening'),
+    )
+    expect(FakeRecognition.instances).toHaveLength(1)
+  })
+
+  it('sends at once on a send command and shows the countdown before a pause sends', async () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    const mic = FakeRecognition.instances[0]!
+    act(() => mic.onaudiostart?.())
+    act(() => mic.say('run the tests'))
+    expect(screen.getByTestId('voice-countdown')).not.toBeNull()
+    fireEvent.click(screen.getByTestId('voice-countdown'))
+    expect(screen.queryByTestId('voice-countdown')).toBeNull()
+    expect(screen.getByTestId('voice-call-line').textContent).toBe('')
+    act(() =>
+      mic.onresult?.({
+        resultIndex: 0,
+        results: [
+          Object.assign([{ transcript: 'run the tests' }], { isFinal: true }),
+          Object.assign([{ transcript: 'check the docs send it' }], { isFinal: true }),
+        ],
+      }),
+    )
+    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1))
+    expect(onNew.mock.calls[0]![0].content).toEqual([
+      expect.objectContaining({ type: 'text', text: 'check the docs' }),
+    ])
+  })
+
+  it('opens the voice settings from the panel and from the dictation language list', () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    fireEvent.click(screen.getByTestId('voice-call-settings'))
+    expect(screen.getByTestId('voice-settings')).not.toBeNull()
+    expect(screen.getAllByTestId('voice-command-row')).toHaveLength(14)
+    fireEvent.click(screen.getByTestId('voice-settings-done'))
+    expect(screen.queryByTestId('voice-settings')).toBeNull()
+    fireEvent.click(screen.getByTestId('voice-call-end'))
+
+    fireEvent.click(screen.getByTestId('composer-dictation-language'))
+    fireEvent.click(screen.getByTestId('composer-voice-settings'))
+    expect(screen.getByTestId('voice-settings')).not.toBeNull()
   })
 
   it('ends from the panel', () => {

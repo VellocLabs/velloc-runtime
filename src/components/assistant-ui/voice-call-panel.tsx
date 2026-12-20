@@ -1,15 +1,17 @@
 /**
  * The voice conversation panel (F-24): a pulsing disc that follows the call's
- * mode and level, a caption and hint, the line being heard or read, and the
- * microphone and hang-up buttons. Presentational: the call state comes in as
- * props.
+ * mode and level, a caption and hint, the line being heard or read, the
+ * countdown before a pause sends, the settings button, and the microphone and
+ * hang-up buttons. Presentational: the call state comes in as props.
  */
 import type { ComponentProps } from "react";
-import { MicIcon, MicOffIcon, PhoneOffIcon } from "lucide-react";
+import { MicIcon, MicOffIcon, PhoneOffIcon, SettingsIcon } from "lucide-react";
 
 import { useT } from "@/browser/webview/i18n";
 import type { VoiceCallMode } from "@/browser/webview/remote/voiceCall";
 import { cn } from "@/lib/utils";
+
+import { VoiceCountdown } from "./voice-countdown";
 
 const CAPTION_KEY = {
   connecting: "remote.voiceCall.mode.connecting",
@@ -34,6 +36,9 @@ export function VoiceCallPanel({
   heard,
   speaking,
   muted,
+  listenHint = "pause",
+  countdown = null,
+  onOpenSettings,
   onToggleMute,
   onInterrupt,
   onEnd,
@@ -48,6 +53,11 @@ export function VoiceCallPanel({
   /** The sentence being read now. */
   speaking: string;
   muted: boolean;
+  /** How what is said is sent, for the listening hint. */
+  listenHint?: "pause" | "command";
+  /** The countdown before a pause sends, or null. */
+  countdown?: { endsAt: number; totalMs: number; onCancel: () => void } | null;
+  onOpenSettings?: () => void;
   onToggleMute: () => void;
   onInterrupt: () => void;
   onEnd: () => void;
@@ -56,7 +66,8 @@ export function VoiceCallPanel({
   const amount = Math.min(1, Math.max(0, level));
   const active = mode === "listening" || mode === "speaking";
   const canInterrupt = mode === "speaking" || mode === "thinking";
-  const line = mode === "speaking" ? speaking : mode === "listening" ? heard : "";
+  // What the person is saying comes first, over a reply being read too.
+  const line = heard || (mode === "speaking" ? speaking : "");
 
   return (
     <div
@@ -66,11 +77,23 @@ export function VoiceCallPanel({
       data-mode={mode}
       data-muted={muted ? "true" : undefined}
       className={cn(
-        "flex w-72 flex-col items-center gap-3 rounded-[24px] border border-border/60 bg-background px-5 py-4 shadow-lg dark:bg-popover",
+        "relative flex w-72 flex-col items-center gap-3 rounded-[24px] border border-border/60 bg-background px-5 py-4 shadow-lg dark:bg-popover",
         className,
       )}
       {...props}
     >
+      {onOpenSettings && (
+        <button
+          type="button"
+          data-testid="voice-call-settings"
+          aria-label={t("remote.voiceSettings.title")}
+          title={t("remote.voiceSettings.title")}
+          onClick={onOpenSettings}
+          className="absolute top-3 right-3 flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground/90 focus-visible:focus-ring"
+        >
+          <SettingsIcon className="size-4" />
+        </button>
+      )}
       <button
         type="button"
         data-testid="voice-call-interrupt"
@@ -117,7 +140,9 @@ export function VoiceCallPanel({
             ? t("remote.voiceCall.micOff")
             : canInterrupt
               ? t("remote.voiceCall.tapToInterrupt")
-              : t(HINT_KEY[mode])}
+              : mode === "listening" && listenHint === "command"
+                ? t("remote.voiceCall.hint.listeningCommand")
+                : t(HINT_KEY[mode])}
         </span>
       </div>
 
@@ -125,11 +150,15 @@ export function VoiceCallPanel({
         data-testid="voice-call-line"
         className={cn(
           "line-clamp-3 min-h-[3.75rem] w-full break-words text-center text-xs leading-relaxed",
-          mode === "speaking" ? "text-foreground/80" : "text-muted-foreground",
+          mode === "speaking" && !heard ? "text-foreground/80" : "text-muted-foreground",
         )}
       >
         {line}
       </p>
+
+      {countdown && (
+        <VoiceCountdown endsAt={countdown.endsAt} totalMs={countdown.totalMs} onCancel={countdown.onCancel} />
+      )}
 
       <div className="flex items-center gap-2">
         <button

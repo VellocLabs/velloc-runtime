@@ -2,14 +2,16 @@
  * Dictation into the composer on a remote client page (F-24): the browser's
  * own speech recognition (the Web Speech API's `SpeechRecognition`, prefixed
  * `webkit` in Chromium browsers) turns speech into text, and the text is
- * written into the composer after what it already holds. Nothing here sends a
- * message: the person reads the text and sends it.
+ * written into the composer after what it already holds. Spoken commands
+ * edit the text or ask for a send, and a pause may ask for one where the
+ * voice settings say so; the send itself is the composer's.
  * Security: recognition runs only between `start()` and the end the browser
  * reports; the audio goes from the browser to its own speech service and
  * never through the runtime. The browser asks for the microphone itself, and
  * dictation is offered only on the desktop's own loopback page.
  */
 import type { Locale } from '../i18n/translate'
+import { applyVoiceEdit, isVoiceEdit, matchVoiceCommand, type VoicePhrases } from './voiceSettings'
 
 /** The part of a recognition result list this module reads. */
 export type SpeechResultList = ArrayLike<
@@ -341,6 +343,14 @@ export type DictationOptions = {
   onFailure: (failure: DictationFailure) => void
   /** Told while listening, each time the activity changes; starts at `opening`. */
   onActivity?: (activity: DictationActivity) => void
+  /** The command phrases in force, read at each finished phrase; null where commands are off. */
+  phrases?: () => VoicePhrases | null
+  /** How long a pause after a finished phrase waits before sending, or null where a pause does not send. */
+  autoSendMs?: () => number | null
+  /** A send command was said, or a pause ran out: `now` stops the running reply first. */
+  onSend?: (how: 'normal' | 'now') => void
+  /** When a pause will send (a `Date.now()` time), or null when nothing is counting down. */
+  onCountdown?: (endsAt: number | null) => void
 }
 
 export type Dictation = {
@@ -353,6 +363,8 @@ export type Dictation = {
   listening(): boolean
   /** Listening and meant to go on: neither asked to stop nor closed by the browser. */
   continuing(): boolean
+  /** Stops a pause from sending what is in the box. */
+  cancelSend(): void
 }
 
 /**
@@ -367,6 +379,10 @@ export type Dictation = {
  * `onActivity` follows the microphone: `opening` from the start until it is
  * open, `ready` and `speech` as phrases come and go, `closing` once `stop()`
  * asked the recognizer to finish or the browser closed the microphone itself.
+ * A finished phrase that ends in a command phrase is not written as words: an
+ * edit command changes the box, a send command calls `onSend`. Where
+ * `autoSendMs` gives a time, a finished phrase starts a countdown that any
+ * later result stops, and `onSend` is called when it runs out.
  */
 export function createDictation(options: DictationOptions): Dictation {
   let recognizer: SpeechRecognizer | null = null
@@ -376,6 +392,25 @@ export function createDictation(options: DictationOptions): Dictation {
   let shown = 0
   let written: string | null = null
   let activity: DictationActivity = 'opening'
+  let countdown: ReturnType<typeof setTimeout> | null = null
+
+  const clearCountdown = () => {
+    if (countdown === null) return
+    clearTimeout(countdown)
+    countdown = null
+    options.onCountdown?.(null)
+  }
+
+  const startCountdown = () => {
+    const wait = options.autoSendMs?.() ?? null
+    if (wait === null || !options.readText().trim()) return
+    countdown = setTimeout(() => {
+      countdown = null
+      options.onCountdown?.(null)
+      options.onSend?.('normal')
+    }, wait)
+    options.onCountdown?.(Date.now() + wait)
+  }
 
   const show = (next: DictationActivity) => {
     if (activity === next) return
@@ -384,6 +419,7 @@ export function createDictation(options: DictationOptions): Dictation {
   }
 
   const finish = () => {
+    clearCountdown()
     const ended = recognizer
     if (!ended) return
     ended.onresult = null
@@ -435,10 +471,31 @@ export function createDictation(options: DictationOptions): Dictation {
           before = current
           from = shown
         }
-        const text = joinDictation(before, spokenText(event.results, from))
+        clearCountdown()
+        const count = event.results.length
+        const final = event.results[count - 1]?.isFinal === true
+        const spoken = spokenText(event.results, from)
+        const phrases = final ? (options.phrases?.() ?? null) : null
+        const command = phrases ? matchVoiceCommand(spoken, phrases) : null
+        if (command) {
+          let next = joinDictation(before, command.before)
+          if (isVoiceEdit(command.action)) next = applyVoiceEdit(next, command.action, options.language)
+          before = next
+          from = count
+          shown = count
+          written = next
+          if (next !== current) options.writeText(next)
+          if (activity !== 'closing') show('ready')
+          if (command.action === 'send' || command.action === 'sendNow') {
+            options.onSend?.(command.action === 'sendNow' ? 'now' : 'normal')
+          } else if (isVoiceEdit(command.action)) startCountdown()
+          return
+        }
+        const text = joinDictation(before, spoken)
         written = text
-        shown = event.results.length
+        shown = count
         if (text !== current) options.writeText(text)
+        if (final) startCountdown()
         // A phrase still being revised is speech in progress, unless the
         // recognizer took it back to nothing; a result also shows the
         // microphone open where no audio event said so.
@@ -485,5 +542,6 @@ export function createDictation(options: DictationOptions): Dictation {
     dispose: end,
     listening: () => recognizer !== null,
     continuing: () => recognizer !== null && activity !== 'closing',
+    cancelSend: clearCountdown,
   }
 }

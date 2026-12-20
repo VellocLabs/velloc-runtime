@@ -1,24 +1,35 @@
 /**
  * A hands-free voice conversation on a remote client page (F-24): the
- * browser's speech recognition listens, a pause in speech sends what was
- * said, and the reply is read aloud sentence by sentence through the
- * browser's speech synthesis; when the reading ends, listening starts again.
- * The model that answers is the session's own: speech is only the way in and
- * out of an ordinary text turn.
- * Security: the microphone is open only while the call is listening; it is
- * closed while a turn is sent, worked on and read, so the reading is never
- * heard as the person's speech. Audio goes from the browser to its own speech
- * service and never through the runtime.
+ * browser's speech recognition listens for the whole call, a pause in speech
+ * or a spoken send command sends what was said, and the reply is read aloud
+ * sentence by sentence through the browser's speech synthesis. The person's
+ * voice comes first: talking over a reading lowers or pauses it, and what
+ * they say then is sent in its place. The model that answers is the
+ * session's own: speech is only the way in and out of an ordinary text turn.
+ * Security: the microphone is open while the call is on and not muted; what
+ * it hears of the reading itself is recognised as an echo and dropped. Audio
+ * goes from the browser to its own speech service and never through the
+ * runtime.
  */
 import {
   dictationFailureOf,
+  joinDictation,
   spokenText,
   type DictationFailure,
   type SpeechRecognizer,
 } from './speechDictation'
+import {
+  applyVoiceEdit,
+  isVoiceEdit,
+  matchVoiceCommand,
+  type VoiceAction,
+  type VoiceBargeIn,
+  type VoicePhrases,
+  type VoiceSendMode,
+} from './voiceSettings'
 
-/** How long a pause in speech must last before what was said is sent. */
-export const VOICE_CALL_PAUSE_MS = 1_500
+/** How long a pause in speech lasts before what was said is sent, unless set. */
+export const VOICE_CALL_PAUSE_MS = 2_000
 
 // A recognition the browser ends this many times in a row without opening
 // the microphone, or with an error, is not going to work: the call ends.
@@ -27,13 +38,42 @@ const MAX_SILENT_RESTARTS = 3
 // A reply this long with no sentence end in it is read up to its last comma.
 const LONG_CLAUSE = 120
 
+// Speech over a reading shorter than this is not sent by a pause ("mm", "ok"):
+// it is dropped, and the reading goes on as before.
+const MIN_BARGE_CHARS = 4
+
+// How long after the last words heard over a reading it goes back to normal
+// when nothing is being sent.
+export const BARGE_RESTORE_MS = 1_500
+
+// How long after a reading ends what is heard may still be its echo.
+const ECHO_TAIL_MS = 1_500
+
+// The share of what was heard found in what was being read that makes it an echo.
+const ECHO_OVERLAP = 0.6
+
 /** What a call is doing, for the call panel. */
 export type VoiceCallMode = 'connecting' | 'listening' | 'thinking' | 'speaking'
+
+/** How a message goes out: the normal send, or stopping the running reply first. */
+export type VoiceSendHow = 'normal' | 'now'
 
 /** Reads text aloud. `speak` resolves when the text has been read or was cancelled. */
 export type Speaker = {
   speak(text: string): Promise<void>
   cancel(): void
+  /** Lowers (true) or restores (false) the volume of what is being read. */
+  setDucked?(ducked: boolean): void
+  pause?(): void
+  resume?(): void
+}
+
+/** The settings a call reads each time it needs one, so a change applies at once. */
+export type VoiceCallConfig = {
+  sendMode: VoiceSendMode
+  pauseMs: number
+  bargeIn: VoiceBargeIn
+  phrases: VoicePhrases
 }
 
 export type VoiceCallOptions = {
@@ -41,17 +81,19 @@ export type VoiceCallOptions = {
   create: () => SpeechRecognizer
   language: string
   speaker: Speaker
+  config: () => VoiceCallConfig
   /** Sends what was said as the person's message. */
-  send: (text: string) => void
+  send: (text: string, how: VoiceSendHow) => void
   onMode: (mode: VoiceCallMode) => void
-  /** What is being heard now (interim included), or '' once it was sent. */
+  /** What is waiting to be sent (interim included), or '' once it was sent or dropped. */
   onHeard?: (text: string) => void
   /** The sentence being read now, or '' between sentences. */
   onSpeaking?: (text: string) => void
+  /** When a pause will send (a `Date.now()` time), or null when nothing is counting down. */
+  onCountdown?: (endsAt: number | null) => void
   onFailure: (failure: DictationFailure) => void
-  /** The call ended, by `end()` or by a failure. */
+  /** The call ended, by `end()`, a command or a failure. */
   onEnd: () => void
-  pauseMs?: number
 }
 
 export type VoiceCall = {
@@ -59,8 +101,10 @@ export type VoiceCall = {
   start(): void
   /** Ends the call: the microphone closes and any reading stops. */
   end(): void
-  /** Stops reading the current reply and listens again; the rest of that reply is not read. */
+  /** Stops reading the current reply; the rest of that reply is not read. */
   interrupt(): void
+  /** Drops what is waiting to be sent and its countdown. */
+  cancelSend(): void
   /** Closes (true) or reopens (false) the microphone while the call goes on. */
   setMuted(muted: boolean): void
   /**
@@ -138,15 +182,41 @@ export function takeSentences(text: string, flush: boolean): { sentences: string
   return { sentences, used }
 }
 
+// Letters and digits only, lower case: what echo matching compares.
+function bare(text: string): string {
+  return text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
+}
+
+/**
+ * Whether `heard` is the reading coming back through the microphone: most of
+ * its letter pairs are in what was being read.
+ */
+export function isReadingEcho(heard: string, read: string): boolean {
+  const said = bare(heard)
+  const source = bare(read)
+  if (!said || !source) return false
+  if (said.length === 1) return source.includes(said)
+  let found = 0
+  for (let i = 0; i + 1 < said.length; i += 1) {
+    if (source.includes(said.slice(i, i + 2))) found += 1
+  }
+  return found / (said.length - 1) >= ECHO_OVERLAP
+}
+
 export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
-  const pauseMs = options.pauseMs ?? VOICE_CALL_PAUSE_MS
   let started = false
   let ended = false
   let muted = false
   let mode: VoiceCallMode = 'connecting'
   let recognizer: SpeechRecognizer | null = null
+  // What is waiting to be sent: `kept` from earlier recognitions and
+  // commands, `heard` from the current recognition's results since `from`.
+  let kept = ''
   let heard = ''
-  let pauseTimer: ReturnType<typeof setTimeout> | null = null
+  let from = 0
+  let seen = 0
+  let countdown: ReturnType<typeof setTimeout> | null = null
+  let restoreTimer: ReturnType<typeof setTimeout> | null = null
   let silentRestarts = 0
   // The reply being read: how much of its readable text is queued, the
   // sentences still to read, whether it is complete, whether one is being read.
@@ -157,6 +227,14 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let reading = false
   // Bumped whenever reading is cut short, so a cancelled sentence's end is not acted on.
   let readGeneration = 0
+  // The sentences read lately, and until when an echo of them may still arrive.
+  let recentlyRead: string[] = []
+  let echoUntil = 0
+  // The reading is lowered or paused because the person is talking over it.
+  let barging = false
+
+  const config = () => options.config()
+  const draft = () => joinDictation(kept, heard)
 
   const show = (next: VoiceCallMode) => {
     if (mode === next) return
@@ -164,13 +242,38 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     options.onMode(next)
   }
 
-  const clearPause = () => {
-    if (pauseTimer !== null) clearTimeout(pauseTimer)
-    pauseTimer = null
+  const showResting = () => show(awaitingReply ? (reading ? 'speaking' : 'thinking') : 'listening')
+
+  const clearCountdown = () => {
+    if (countdown === null) return
+    clearTimeout(countdown)
+    countdown = null
+    options.onCountdown?.(null)
+  }
+
+  const clearRestore = () => {
+    if (restoreTimer !== null) clearTimeout(restoreTimer)
+    restoreTimer = null
+  }
+
+  const endBarge = () => {
+    clearRestore()
+    if (!barging) return
+    barging = false
+    options.speaker.setDucked?.(false)
+    options.speaker.resume?.()
+  }
+
+  const startBarge = () => {
+    if (barging || !reading) return
+    const how = config().bargeIn
+    if (how === 'off') return
+    barging = true
+    if (how === 'lower') options.speaker.setDucked?.(true)
+    else options.speaker.pause?.()
   }
 
   const closeMicrophone = () => {
-    clearPause()
     const closing = recognizer
     if (!closing) return
     recognizer = null
@@ -191,26 +294,93 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     end()
   }
 
-  const commit = () => {
-    pauseTimer = null
-    const said = heard.trim()
-    if (!said || ended) return
-    closeMicrophone()
+  const stopReading = () => {
+    readGeneration += 1
+    reading = false
+    barging = false
+    clearRestore()
+    queue = []
+    options.speaker.cancel()
+    options.onSpeaking?.('')
+  }
+
+  // Drops what is waiting to be sent; results already in are not read again.
+  const drop = () => {
+    clearCountdown()
+    kept = ''
     heard = ''
+    from = seen
     options.onHeard?.('')
+  }
+
+  const commit = (how: VoiceSendHow) => {
+    clearCountdown()
+    const said = draft().trim()
+    drop()
+    if (!said || ended) {
+      endBarge()
+      return
+    }
+    // A reply still being waited for or read is the old one: it stops for good.
+    if (awaitingReply || reading) stopReading()
+    recentlyRead = []
     awaitingReply = true
     consumed = 0
-    queue = []
     replyDone = false
     show('thinking')
-    options.send(said)
+    options.send(said, how)
   }
+
+  // What is waiting is sent after a pause, where the settings let a pause
+  // send; over a reading only once it is long enough to be meant.
+  const startCountdown = () => {
+    clearCountdown()
+    const settings = config()
+    const text = draft().trim()
+    if (settings.sendMode === 'command' || !text) return
+    if (reading && text.length < MIN_BARGE_CHARS) return
+    countdown = setTimeout(() => {
+      countdown = null
+      options.onCountdown?.(null)
+      commit('normal')
+    }, settings.pauseMs)
+    options.onCountdown?.(Date.now() + settings.pauseMs)
+  }
+
+  const act = (action: VoiceAction) => {
+    if (isVoiceEdit(action)) {
+      kept = applyVoiceEdit(kept, action, options.language)
+      options.onHeard?.(kept)
+      startCountdown()
+      return
+    }
+    if (action === 'send' || action === 'sendNow') {
+      commit(action === 'sendNow' ? 'now' : 'normal')
+      return
+    }
+    if (action === 'cancel') {
+      drop()
+      endBarge()
+      return
+    }
+    if (action === 'stopReading') {
+      options.onHeard?.(draft())
+      if (awaitingReply) {
+        awaitingReply = false
+        stopReading()
+        show('listening')
+      }
+      return
+    }
+    end()
+  }
+
+  const echoing = () => reading || Date.now() < echoUntil
 
   const listen = () => {
     if (ended || recognizer) return
-    heard = ''
     if (muted) {
-      show('listening')
+      showResting()
       return
     }
     let next: SpeechRecognizer
@@ -223,6 +393,8 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     next.lang = options.language
     next.continuous = true
     next.interimResults = true
+    from = 0
+    seen = 0
     let opened = false
     // An error other than silence: a recognition that ends with one counts
     // toward giving up even though the microphone opened.
@@ -230,18 +402,48 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     next.onaudiostart = () => {
       if (recognizer !== next) return
       opened = true
-      show('listening')
+      showResting()
     }
     next.onresult = event => {
       if (recognizer !== next) return
       opened = true
       silentRestarts = 0
       broke = false
-      show('listening')
-      heard = spokenText(event.results, 0)
-      options.onHeard?.(heard)
-      clearPause()
-      if (heard) pauseTimer = setTimeout(commit, pauseMs)
+      showResting()
+      const count = event.results.length
+      seen = count
+      const last = event.results[count - 1]
+      const final = last?.isFinal === true
+      const text = spokenText(event.results, from)
+      if (echoing() && text && isReadingEcho(text, recentlyRead.join(' '))) {
+        if (final) from = count
+        return
+      }
+      heard = text
+      clearCountdown()
+      options.onHeard?.(draft())
+      if (heard && reading) {
+        startBarge()
+        clearRestore()
+        // The reading comes back once the person is quiet; a short sound
+        // is dropped with it, anything longer still waits to be sent.
+        restoreTimer = setTimeout(() => {
+          restoreTimer = null
+          if (countdown !== null) return
+          if (draft().trim().length < MIN_BARGE_CHARS) drop()
+          endBarge()
+        }, BARGE_RESTORE_MS)
+      }
+      if (!final) return
+      const command = matchVoiceCommand(draft(), config().phrases)
+      if (command) {
+        kept = command.before
+        heard = ''
+        from = count
+        act(command.action)
+        return
+      }
+      startCountdown()
     }
     next.onerror = event => {
       if (recognizer !== next) return
@@ -250,18 +452,19 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       else if (failure) broke = true
     }
     // The browser ends a recognition by itself (a long silence, a network
-    // hiccup): what was heard is sent, else listening starts over.
+    // hiccup): what was heard is kept and listening starts over.
     next.onend = () => {
       if (recognizer !== next) return
       recognizer = null
-      if (heard.trim()) {
-        commit()
+      kept = draft()
+      heard = ''
+      silentRestarts = opened && !broke ? 0 : silentRestarts + 1
+      if (silentRestarts >= MAX_SILENT_RESTARTS) {
+        fail('failed')
         return
       }
-      clearPause()
-      silentRestarts = opened && !broke ? 0 : silentRestarts + 1
-      if (silentRestarts >= MAX_SILENT_RESTARTS) fail('failed')
-      else listen()
+      if (kept.trim() && countdown === null) startCountdown()
+      listen()
     }
     recognizer = next
     try {
@@ -279,12 +482,15 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       options.onSpeaking?.('')
       if (replyDone) {
         awaitingReply = false
+        echoUntil = Date.now() + ECHO_TAIL_MS
+        endBarge()
         show('listening')
         listen()
       } else show('thinking')
       return
     }
     reading = true
+    recentlyRead = [...recentlyRead.slice(-2), sentence]
     const generation = readGeneration
     show('speaking')
     options.onSpeaking?.(sentence)
@@ -298,18 +504,11 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       })
   }
 
-  const stopReading = () => {
-    readGeneration += 1
-    reading = false
-    queue = []
-    options.speaker.cancel()
-    options.onSpeaking?.('')
-  }
-
   function end() {
     if (ended) return
     ended = true
     awaitingReply = false
+    clearCountdown()
     closeMicrophone()
     stopReading()
     options.onEnd()
@@ -326,16 +525,25 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     interrupt() {
       if (ended || !awaitingReply) return
       awaitingReply = false
+      echoUntil = Date.now() + ECHO_TAIL_MS
       stopReading()
       show('listening')
       listen()
     },
+    cancelSend() {
+      if (ended) return
+      drop()
+      endBarge()
+    },
     setMuted(next) {
       if (muted === next) return
       muted = next
-      if (ended || awaitingReply) return
-      if (muted) closeMicrophone()
-      else listen()
+      if (ended) return
+      if (muted) {
+        closeMicrophone()
+        kept = draft()
+        heard = ''
+      } else listen()
     },
     reply(text, done) {
       if (ended || !awaitingReply) return
@@ -395,54 +603,116 @@ export function replyText(messages: readonly ReplySourceMessage[], before: strin
   return texts.join('\n\n')
 }
 
+// The volume a reading drops to while the person talks over it.
+const DUCKED_VOLUME = 0.2
+
+/** The reading voice and speed a speaker uses, read for each sentence. */
+export type SpeakerVoice = { voice: string | null; rate: number }
+
 /**
- * A speaker over the browser's speech synthesis, in `language`'s voice where
- * the browser has one.
+ * A speaker over the browser's speech synthesis: the voice `prefs` names
+ * where the browser has it, else `language`'s. Lowering the volume of a
+ * sentence being read reads the rest of it again, from the last word
+ * reached, at the lower volume: the browser fixes an utterance's volume when
+ * it starts.
  */
 export function createBrowserSpeaker(
   synth: SpeechSynthesis,
   Utterance: typeof SpeechSynthesisUtterance,
   language: string,
+  prefs: () => SpeakerVoice = () => ({ voice: null, rate: 1 }),
 ): Speaker {
   const wanted = language.toLowerCase()
   const base = wanted.split('-')[0]!
   const pickVoice = () => {
     const voices = synth.getVoices()
     const tagOf = (voice: SpeechSynthesisVoice) => voice.lang.replace('_', '-').toLowerCase()
+    const chosen = prefs().voice
+    // The chosen voice reads only text of its own language.
     return (
+      (chosen
+        ? voices.find(voice => voice.voiceURI === chosen && tagOf(voice).split('-')[0] === base)
+        : undefined) ??
       voices.find(voice => tagOf(voice) === wanted) ??
       voices.find(voice => tagOf(voice).split('-')[0] === base) ??
       null
     )
   }
-  let finishCurrent: (() => void) | null = null
+  // The sentence being read, how far into it the reading has got, and its end.
+  let job: { text: string; at: number; resolve: () => void } | null = null
   // The utterance being spoken, held so the browser keeps delivering its end.
   let current: SpeechSynthesisUtterance | null = null
+  let ducked = false
+  let paused = false
+
+  const detach = () => {
+    const old = current
+    current = null
+    if (!old) return
+    old.onend = null
+    old.onerror = null
+    old.onboundary = null
+  }
+
+  const play = (playing: NonNullable<typeof job>) => {
+    const start = playing.at
+    const utterance = new Utterance(playing.text.slice(start))
+    utterance.lang = language
+    const voice = pickVoice()
+    if (voice) utterance.voice = voice
+    utterance.rate = prefs().rate
+    utterance.volume = ducked ? DUCKED_VOLUME : 1
+    utterance.onboundary = event => {
+      if (current === utterance) playing.at = start + (event?.charIndex ?? 0)
+    }
+    const finish = () => {
+      if (current !== utterance) return
+      current = null
+      if (job === playing) job = null
+      playing.resolve()
+    }
+    utterance.onend = finish
+    utterance.onerror = finish
+    current = utterance
+    synth.speak(utterance)
+  }
+
   return {
     speak(text) {
       return new Promise<void>(resolve => {
-        const utterance = new Utterance(text)
-        utterance.lang = language
-        const voice = pickVoice()
-        if (voice) utterance.voice = voice
-        const finish = () => {
-          if (finishCurrent === finish) finishCurrent = null
-          if (current === utterance) current = null
-          resolve()
-        }
-        finishCurrent = finish
-        current = utterance
-        utterance.onend = finish
-        utterance.onerror = finish
-        synth.speak(utterance)
+        job = { text, at: 0, resolve }
+        play(job)
       })
     },
-    cancel() {
-      const finish = finishCurrent
-      finishCurrent = null
-      current = null
+    setDucked(next) {
+      if (ducked === next) return
+      ducked = next
+      if (!job || !current) return
+      detach()
       synth.cancel()
-      finish?.()
+      play(job)
+    },
+    pause() {
+      if (paused) return
+      paused = true
+      synth.pause()
+    },
+    resume() {
+      if (!paused) return
+      paused = false
+      synth.resume()
+    },
+    cancel() {
+      const ending = job
+      job = null
+      detach()
+      ducked = false
+      if (paused) {
+        paused = false
+        synth.resume()
+      }
+      synth.cancel()
+      ending?.resolve()
     },
   }
 }
