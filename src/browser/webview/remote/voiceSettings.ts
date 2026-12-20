@@ -69,6 +69,8 @@ export const VOICE_PAUSE_MIN_MS = 1_000
 export const VOICE_PAUSE_MAX_MS = 5_000
 export const VOICE_RATE_MIN = 0.8
 export const VOICE_RATE_MAX = 1.5
+/** The most phrases one action answers to. */
+export const VOICE_MAX_PHRASES = 8
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   sendMode: 'pause',
@@ -274,6 +276,11 @@ export function isVoiceEdit(action: VoiceAction): boolean {
   return SYMBOL_ACTIONS.has(action) || action === 'newLine' || action === 'newParagraph' || action === 'clear' || action === 'deleteLast'
 }
 
+/** The phrases dictation acts on: the call-only commands are ignored there. */
+export function dictationPhrases(phrases: VoicePhrases): VoicePhrases {
+  return { ...phrases, stopReading: [], endCall: [] }
+}
+
 const FULLWIDTH = { comma: '，', period: '。', question: '？', exclamation: '！', colon: '：' }
 const HALFWIDTH = { comma: ',', period: '.', question: '?', exclamation: '!', colon: ':' }
 
@@ -317,7 +324,7 @@ function phraseList(value: unknown): string[] | undefined {
     seen.add(key)
     out.push(phrase)
   }
-  return out.slice(0, 8)
+  return out.slice(0, VOICE_MAX_PHRASES)
 }
 
 /** Settings read from storage, every field checked: what is missing or wrong is the default. */

@@ -11,7 +11,13 @@
  * dictation is offered only on the desktop's own loopback page.
  */
 import type { Locale } from '../i18n/translate'
-import { applyVoiceEdit, isVoiceEdit, matchVoiceCommand, type VoicePhrases } from './voiceSettings'
+import {
+  applyVoiceEdit,
+  dictationPhrases,
+  isVoiceEdit,
+  matchVoiceCommand,
+  type VoicePhrases,
+} from './voiceSettings'
 
 /** The part of a recognition result list this module reads. */
 export type SpeechResultList = ArrayLike<
@@ -476,7 +482,7 @@ export function createDictation(options: DictationOptions): Dictation {
         const final = event.results[count - 1]?.isFinal === true
         const spoken = spokenText(event.results, from)
         const phrases = final ? (options.phrases?.() ?? null) : null
-        const command = phrases ? matchVoiceCommand(spoken, phrases) : null
+        const command = phrases ? matchVoiceCommand(spoken, dictationPhrases(phrases)) : null
         if (command) {
           let next = joinDictation(before, command.before)
           if (isVoiceEdit(command.action)) next = applyVoiceEdit(next, command.action, options.language)

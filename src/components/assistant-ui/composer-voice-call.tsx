@@ -105,6 +105,7 @@ const VoiceCallButton: FC<{
         sentAfter.current = lastUserMessageId(thread.getState().messages as readonly ReplySourceMessage[]);
         sawRun.current = false;
         sendRef.current(text, how);
+        if (thread.getState().isRunning) next.runStarted();
       },
       onMode: setMode,
       onHeard: setHeard,
@@ -120,8 +121,15 @@ const VoiceCallButton: FC<{
   // The reply follows the thread while the call waits for it.
   useEffect(() => {
     if (!call) return;
+    let runSeen = false;
     const feed = () => {
       const state = thread.getState();
+      // A running turn — the one a queued send waits behind too — cancels the
+      // thinking timeout.
+      if (state.isRunning && !runSeen) {
+        runSeen = true;
+        call.runStarted();
+      } else if (!state.isRunning) runSeen = false;
       const text = replyText(state.messages as readonly ReplySourceMessage[], sentAfter.current);
       if (text === null) return;
       // Only a run seen once the sent message is in the thread is its turn:
@@ -141,6 +149,7 @@ const VoiceCallButton: FC<{
   useEffect(() => () => call?.end(), [call]);
   useEffect(() => {
     onActiveChange?.(call !== null);
+    return () => onActiveChange?.(false);
   }, [call, onActiveChange]);
 
   useEffect(() => {

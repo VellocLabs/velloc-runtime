@@ -12,6 +12,7 @@ import type { SpeechRecognizer, SpeechResultList } from '../browser/webview/remo
 import {
   BARGE_RESTORE_MS,
   VOICE_CALL_PAUSE_MS,
+  VOICE_CALL_THINKING_TIMEOUT_MS,
   createBrowserSpeaker,
   createVoiceCall,
   isReadingEcho,
@@ -142,6 +143,14 @@ describe('reply text to read', () => {
       sentences: ['第一句。', '最后一句'],
       used: 8,
     })
+  })
+
+  it('keeps a list number and an abbreviation with their sentence', () => {
+    expect(takeSentences('1. Run tests', true).sentences).toEqual(['1. Run tests'])
+    expect(speakable('1. Run tests')).toBe('Run tests')
+    expect(takeSentences('Try it, e.g. with npm. Then stop', false).sentences).toEqual([
+      'Try it, e.g. with npm.',
+    ])
   })
 
   it('cuts a long run with no sentence end at its last comma', () => {
@@ -332,6 +341,39 @@ describe('a voice call', () => {
     expect(modes).toContain('speaking')
   })
 
+  it('listens again when a send starts no run and yields no text within ten seconds', () => {
+    const { call, current, recognizers, speaker, modes } = setup()
+    call.start()
+    current().hear(['大家好', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(call.mode()).toBe('thinking')
+    vi.advanceTimersByTime(VOICE_CALL_THINKING_TIMEOUT_MS - 1)
+    expect(call.mode()).toBe('thinking')
+    vi.advanceTimersByTime(1)
+    expect(call.mode()).toBe('listening')
+    expect(modes.at(-1)).toBe('listening')
+    expect(recognizers).toHaveLength(1)
+    expect(current().aborted).toBe(0)
+    call.reply('迟到的回复。', true)
+    expect(speaker.said).toEqual([])
+  })
+
+  it('keeps waiting in Thinking once a run starts or reply text arrives', () => {
+    const { call, current, modes } = setup()
+    call.start()
+    current().hear(['讲一讲', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    const afterSend = modes.length
+    call.runStarted()
+    vi.advanceTimersByTime(VOICE_CALL_THINKING_TIMEOUT_MS * 2)
+    expect(call.mode()).toBe('thinking')
+    expect(modes).toHaveLength(afterSend)
+
+    call.reply('好的。', false)
+    vi.advanceTimersByTime(VOICE_CALL_THINKING_TIMEOUT_MS * 2)
+    expect(call.mode()).toBe('speaking')
+  })
+
   it('ignores the reply while nothing waits for one', () => {
     const { call, speaker } = setup()
     call.start()
@@ -515,6 +557,34 @@ describe('a voice call', () => {
     call.setMuted(false)
     current().hear(['测试发送', true])
     expect(sent).toEqual([['帮我看下测试', 'normal']])
+  })
+
+  it('clears the thinking wait on interrupt and the stop-reading command', () => {
+    for (const stop of ['interrupt', 'command'] as const) {
+      const { call, current } = setup()
+      call.start()
+      current().hear(['讲一讲', true])
+      vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+      if (stop === 'interrupt') call.interrupt()
+      else current().hear(['讲一讲', true], ['停止朗读', true])
+      expect(call.mode()).toBe('listening')
+      vi.advanceTimersByTime(VOICE_CALL_THINKING_TIMEOUT_MS * 2)
+      expect(call.mode()).toBe('listening')
+    }
+  })
+
+  it('clears the thinking wait when the call ends', () => {
+    const { call, current, modes } = setup()
+    call.start()
+    current().hear(['讲一讲', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(call.mode()).toBe('thinking')
+    call.end()
+    expect(call.active()).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+    const before = modes.length
+    vi.advanceTimersByTime(VOICE_CALL_THINKING_TIMEOUT_MS * 2)
+    expect(modes).toHaveLength(before)
   })
 
   it('stops everything on end', () => {

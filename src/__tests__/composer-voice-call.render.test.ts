@@ -15,10 +15,14 @@ import {
   type ThreadMessageLike,
 } from '@assistant-ui/react'
 
-import { I18nProvider } from '../browser/webview/i18n'
+import { I18nProvider, resetCatalogs, setCatalog } from '../browser/webview/i18n'
+import { en } from '../browser/webview/i18n/messages/en'
+import { ja } from '../browser/webview/i18n/messages/ja'
 import { RuntimeReadyContext } from '../browser/webview/RuntimeConnectionBanner'
-import type { SpeechResultEvent } from '../browser/webview/remote/speechDictation'
+import { chooseDictationLanguage, type SpeechResultEvent } from '../browser/webview/remote/speechDictation'
+import { resetVoicePhrases } from '../browser/webview/remote/voiceSettings'
 import { RemoteClientPageContext } from '../components/assistant-ui/session-rail-context'
+import { ComposerVoiceCallButton } from '../components/assistant-ui/composer-voice-call'
 import { Composer } from '../components/assistant-ui/thread'
 import { TooltipProvider } from '../components/ui/tooltip'
 
@@ -109,10 +113,38 @@ function Harness({ runtimeReady = true }: { runtimeReady?: boolean }) {
   )
 }
 
+function ActiveChangeHarness({ onChange }: { onChange: (active: boolean) => void }) {
+  const runtime = useExternalStoreRuntime<ThreadMessageLike>({
+    messages: [],
+    convertMessage: m => m,
+    isRunning: false,
+    onNew,
+  })
+  return createElement(
+    TooltipProvider,
+    null,
+    createElement(
+      I18nProvider,
+      { locale: 'en' as const },
+      createElement(
+        AssistantRuntimeProvider,
+        { runtime },
+        createElement(
+          RemoteClientPageContext.Provider,
+          { value: true },
+          createElement(ComposerVoiceCallButton, { onActiveChange: onChange }),
+        ),
+      ),
+    ),
+  )
+}
+
 const callButton = () => screen.queryByTestId('composer-voice-call')
 
 afterEach(() => {
   cleanup()
+  chooseDictationLanguage(null)
+  document.getElementById('nexus-locales')?.remove()
   vi.unstubAllGlobals()
   FakeRecognition.instances = []
   spoken.length = 0
@@ -248,6 +280,28 @@ describe('voice conversation button', () => {
     expect(dictation().disabled).toBe(false)
   })
 
+  it('reports the call inactive when the button unmounts mid-call', () => {
+    stubVoiceSupport()
+    const active: boolean[] = []
+    const view = render(createElement(ActiveChangeHarness, { onChange: next => active.push(next) }))
+    fireEvent.click(callButton()!)
+    expect(active.at(-1)).toBe(true)
+    view.unmount()
+    expect(active.at(-1)).toBe(false)
+  })
+
+  it('plays the sample in the recognition language, not the interface language', async () => {
+    stubVoiceSupport()
+    chooseDictationLanguage('ja-JP')
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    fireEvent.click(screen.getByTestId('voice-call-settings'))
+    fireEvent.click(screen.getByTestId('voice-preview'))
+    await waitFor(() => expect(spoken).toHaveLength(1))
+    expect(spoken.map(utterance => utterance.lang)).toEqual(['ja-JP'])
+    expect(spoken.map(utterance => utterance.text)).toEqual(['返信はこの声で読み上げられます。'])
+  })
+
   it('waits for the reply to a message sent while an earlier turn still ran', async () => {
     stubVoiceSupport()
     render(createElement(Harness, {}))
@@ -280,5 +334,118 @@ describe('voice conversation button', () => {
       }),
     )
     await waitFor(() => expect(spoken.map(u => u.text)).toEqual(['Docs are fine.']))
+  })
+
+  it('returns to listening when a send starts no run and yields no text in ten seconds', () => {
+    vi.useFakeTimers()
+    try {
+      stubVoiceSupport()
+      render(createElement(Harness, {}))
+      fireEvent.click(callButton()!)
+      const mic = FakeRecognition.instances[0]!
+      act(() => mic.onaudiostart?.())
+      act(() => mic.say('run the tests'))
+      act(() => {
+        vi.advanceTimersByTime(2_000)
+      })
+      expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('thinking')
+      act(() => {
+        vi.advanceTimersByTime(9_999)
+      })
+      expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('thinking')
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('listening')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps Thinking past ten seconds once the sent message starts a run', () => {
+    vi.useFakeTimers()
+    try {
+      stubVoiceSupport()
+      render(createElement(Harness, {}))
+      fireEvent.click(callButton()!)
+      const mic = FakeRecognition.instances[0]!
+      act(() => mic.onaudiostart?.())
+      act(() => mic.say('run the tests'))
+      act(() => {
+        vi.advanceTimersByTime(2_000)
+      })
+      act(() => setThread({ messages: [{ id: 'u1', role: 'user', content: 'run the tests' }], isRunning: true }))
+      act(() => {
+        vi.advanceTimersByTime(20_000)
+      })
+      expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('thinking')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps waiting in Thinking when a voice send is queued behind a running turn', () => {
+    vi.useFakeTimers()
+    try {
+      stubVoiceSupport()
+      render(createElement(Harness, {}))
+      act(() => setThread({ messages: [{ id: 'u0', role: 'user', content: 'first' }], isRunning: true }))
+      fireEvent.click(callButton()!)
+      const mic = FakeRecognition.instances[0]!
+      act(() => mic.onaudiostart?.())
+      act(() => mic.say('also check the docs'))
+      act(() => {
+        vi.advanceTimersByTime(2_000)
+      })
+      expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('thinking')
+      act(() => {
+        vi.advanceTimersByTime(20_000)
+      })
+      expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('thinking')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('hides the add field once an action has eight phrases and brings it back on removal', () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    fireEvent.click(screen.getByTestId('voice-call-settings'))
+    const row = () => document.querySelector('[data-testid="voice-command-row"][data-action="newParagraph"]')!
+    const input = () => row().querySelector('[data-testid="voice-command-input"]') as HTMLInputElement | null
+    for (let index = 2; index <= 8; index += 1) {
+      const field = input()!
+      fireEvent.change(field, { target: { value: `phrase ${index}` } })
+      fireEvent.keyDown(field, { key: 'Enter' })
+    }
+    expect(row().querySelectorAll('[data-testid="voice-command-phrase"]')).toHaveLength(8)
+    expect(input()).toBeNull()
+    const remove = row().querySelector('[data-testid="voice-command-phrase"] button') as HTMLButtonElement
+    fireEvent.click(remove)
+    expect(row().querySelectorAll('[data-testid="voice-command-phrase"]')).toHaveLength(7)
+    expect(input()).not.toBeNull()
+    resetVoicePhrases('en-US')
+  })
+
+  it('loads an unloaded recognition-language catalog before playing the sample', async () => {
+    stubVoiceSupport()
+    chooseDictationLanguage('ja-JP')
+    resetCatalogs()
+    setCatalog('en', en)
+    const map = document.createElement('script')
+    map.id = 'nexus-locales'
+    map.textContent = JSON.stringify({ ja: 'ja-test.json' })
+    document.body.appendChild(map)
+    const fetchMock = vi.fn(async () => ({ ok: true, json: async () => ja }))
+    vi.stubGlobal('fetch', fetchMock)
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    fireEvent.click(screen.getByTestId('voice-call-settings'))
+    fireEvent.click(screen.getByTestId('voice-preview'))
+    await waitFor(() => expect(spoken).toHaveLength(1))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(spoken[0]!.lang).toBe('ja-JP')
+    expect(spoken[0]!.text).toBe('返信はこの声で読み上げられます。')
   })
 })

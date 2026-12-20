@@ -52,6 +52,10 @@ const ECHO_TAIL_MS = 1_500
 // The share of what was heard found in what was being read that makes it an echo.
 const ECHO_OVERLAP = 0.6
 
+// How long a sent message waits in Thinking, with no run started and no reply
+// text, before the call clears the awaited reply and listens again.
+export const VOICE_CALL_THINKING_TIMEOUT_MS = 10_000
+
 /** What a call is doing, for the call panel. */
 export type VoiceCallMode = 'connecting' | 'listening' | 'thinking' | 'speaking'
 
@@ -113,12 +117,15 @@ export type VoiceCall = {
    * waiting for its reply.
    */
   reply(text: string, done: boolean): void
+  /** The session started a turn for the last sent message: the thinking wait no longer times out. */
+  runStarted(): void
   mode(): VoiceCallMode
   active(): boolean
 }
 
 // Sentence ends: CJK full stops and marks, and Latin ones followed by space.
-const SENTENCE_END = /[。！？；!?;]+["'”’」』)）]*|[.:]+["'”’)]*(?=\s)|\n+/g
+// A line-start list number (1.) or an abbreviation (e.g., i.e.) does not end one.
+const SENTENCE_END = /[。！？；!?;]+["'”’」』)）]*|(?<!^[ \t]*\d+)(?<!\be\.g)(?<!\bi\.e)[.:]+["'”’)]*(?=\s)|\n+/gim
 const CLAUSE_END = /[，、,]/g
 
 /**
@@ -217,6 +224,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let seen = 0
   let countdown: ReturnType<typeof setTimeout> | null = null
   let restoreTimer: ReturnType<typeof setTimeout> | null = null
+  let thinkingWait: ReturnType<typeof setTimeout> | null = null
   let silentRestarts = 0
   // The reply being read: how much of its readable text is queued, the
   // sentences still to read, whether it is complete, whether one is being read.
@@ -254,6 +262,11 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   const clearRestore = () => {
     if (restoreTimer !== null) clearTimeout(restoreTimer)
     restoreTimer = null
+  }
+
+  const clearThinkingWait = () => {
+    if (thinkingWait !== null) clearTimeout(thinkingWait)
+    thinkingWait = null
   }
 
   const endBarge = () => {
@@ -328,6 +341,17 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     consumed = 0
     replyDone = false
     show('thinking')
+    clearThinkingWait()
+    thinkingWait = setTimeout(() => {
+      thinkingWait = null
+      if (ended || !awaitingReply || reading) return
+      awaitingReply = false
+      consumed = 0
+      replyDone = false
+      queue = []
+      show('listening')
+      listen()
+    }, VOICE_CALL_THINKING_TIMEOUT_MS)
     options.send(said, how)
   }
 
@@ -367,6 +391,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       options.onHeard?.(draft())
       if (awaitingReply) {
         awaitingReply = false
+        clearThinkingWait()
         stopReading()
         show('listening')
       }
@@ -508,6 +533,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     if (ended) return
     ended = true
     awaitingReply = false
+    clearThinkingWait()
     clearCountdown()
     closeMicrophone()
     stopReading()
@@ -525,6 +551,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     interrupt() {
       if (ended || !awaitingReply) return
       awaitingReply = false
+      clearThinkingWait()
       echoUntil = Date.now() + ECHO_TAIL_MS
       stopReading()
       show('listening')
@@ -547,6 +574,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     },
     reply(text, done) {
       if (ended || !awaitingReply) return
+      if (text.trim() !== '' || done) clearThinkingWait()
       const readable = readableReply(text)
       // A reply that changed under what was queued starts its reading over.
       if (readable.length < consumed) consumed = 0
@@ -558,6 +586,9 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       }
       if (done) replyDone = true
       readNext()
+    },
+    runStarted() {
+      clearThinkingWait()
     },
     mode: () => mode,
     active: () => started && !ended,

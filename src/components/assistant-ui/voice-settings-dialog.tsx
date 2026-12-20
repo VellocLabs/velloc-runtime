@@ -13,11 +13,21 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { RadioGroup, RadioOption } from "@/components/ui/radio-group";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { useT } from "@/browser/webview/i18n";
+import {
+  createTranslate,
+  ensureCatalog,
+  isCatalogLoaded,
+  LOCALES,
+  readLocaleAssetMap,
+  resolveLocaleAssetUrl,
+  useT,
+  type Locale,
+} from "@/browser/webview/i18n";
 import { dictationLanguageName } from "@/browser/webview/remote/speechDictation";
 import { browserSpeechSynthesis, createBrowserSpeaker, type Speaker } from "@/browser/webview/remote/voiceCall";
 import {
   VOICE_ACTIONS,
+  VOICE_MAX_PHRASES,
   VOICE_PAUSE_MAX_MS,
   VOICE_PAUSE_MIN_MS,
   VOICE_RATE_MAX,
@@ -26,6 +36,7 @@ import {
   resetVoicePhrases,
   setVoicePhrases,
   updateVoiceSettings,
+  voiceLanguageBase,
   voicesFor,
   type VoiceAction,
   type VoiceChoice,
@@ -75,7 +86,7 @@ const PhraseRow: FC<{ action: VoiceAction; language: string; phrases: readonly s
   const [draft, setDraft] = useState("");
   const add = () => {
     const phrase = draft.trim();
-    if (!phrase) return;
+    if (!phrase || phrases.length >= VOICE_MAX_PHRASES) return;
     setVoicePhrases(language, action, [...phrases, phrase]);
     setDraft("");
   };
@@ -111,29 +122,31 @@ const PhraseRow: FC<{ action: VoiceAction; language: string; phrases: readonly s
             </button>
           </span>
         ))}
-        <span className="flex items-center gap-1">
-          <input
-            data-testid="voice-command-input"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              add();
-            }}
-            placeholder={t("remote.voiceSettings.addPhrase")}
-            aria-label={t("remote.voiceSettings.addPhraseTo", { action: t(ACTION_KEY[action]) })}
-            className="h-6 w-24 rounded-md border border-border bg-transparent px-1.5 text-xs outline-none focus-visible:focus-ring"
-          />
-          <button
-            type="button"
-            aria-label={t("remote.voiceSettings.addPhrase")}
-            onClick={add}
-            className="rounded-full p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:focus-ring"
-          >
-            <PlusIcon aria-hidden className="size-3.5" />
-          </button>
-        </span>
+        {phrases.length < VOICE_MAX_PHRASES && (
+          <span className="flex items-center gap-1">
+            <input
+              data-testid="voice-command-input"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                add();
+              }}
+              placeholder={t("remote.voiceSettings.addPhrase")}
+              aria-label={t("remote.voiceSettings.addPhraseTo", { action: t(ACTION_KEY[action]) })}
+              className="h-6 w-24 rounded-md border border-border bg-transparent px-1.5 text-xs outline-none focus-visible:focus-ring"
+            />
+            <button
+              type="button"
+              aria-label={t("remote.voiceSettings.addPhrase")}
+              onClick={add}
+              className="rounded-full p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:focus-ring"
+            >
+              <PlusIcon aria-hidden className="size-3.5" />
+            </button>
+          </span>
+        )}
       </div>
     </div>
   );
@@ -167,24 +180,50 @@ export const VoiceSettingsDialog: FC<{
   const voices = useVoices(language);
   const phrases = phrasesFor(settings, language);
   const preview = useRef<Speaker | null>(null);
+  const sampleRequest = useRef(0);
   useEffect(() => {
-    if (!open) preview.current?.cancel();
+    if (!open) {
+      sampleRequest.current += 1;
+      preview.current?.cancel();
+    }
   }, [open]);
-  useEffect(() => () => preview.current?.cancel(), []);
+  useEffect(
+    () => () => {
+      sampleRequest.current += 1;
+      preview.current?.cancel();
+    },
+    [],
+  );
 
   const playSample = () => {
     const synthesis = browserSpeechSynthesis(globalThis);
     if (!synthesis) return;
     preview.current?.cancel();
-    const speaker = createBrowserSpeaker(synthesis.synth, synthesis.Utterance, language, () => ({
-      voice: settings.voice,
-      rate: settings.rate,
-    }));
-    preview.current = speaker;
-    // A finished sample is let go, so closing the window later does not
-    // cancel what a voice conversation is reading.
-    void speaker.speak(t("remote.voiceSettings.sample")).then(() => {
-      if (preview.current === speaker) preview.current = null;
+    const request = ++sampleRequest.current;
+    const base = voiceLanguageBase(language) as Locale;
+    const ready =
+      LOCALES.includes(base) && !isCatalogLoaded(base)
+        ? (() => {
+            const url = resolveLocaleAssetUrl(base, readLocaleAssetMap());
+            return url ? ensureCatalog(base, url).catch(() => {}) : Promise.resolve();
+          })()
+        : Promise.resolve();
+    void ready.then(() => {
+      if (request !== sampleRequest.current) return;
+      const sample =
+        LOCALES.includes(base) && isCatalogLoaded(base)
+          ? createTranslate(base)("remote.voiceSettings.sample")
+          : dictationLanguageName(language);
+      const speaker = createBrowserSpeaker(synthesis.synth, synthesis.Utterance, language, () => ({
+        voice: settings.voice,
+        rate: settings.rate,
+      }));
+      preview.current = speaker;
+      // A finished sample is let go, so closing the window later does not
+      // cancel what a voice conversation is reading.
+      void speaker.speak(sample).then(() => {
+        if (preview.current === speaker) preview.current = null;
+      });
     });
   };
 

@@ -106,6 +106,12 @@ describe('stored voice settings', () => {
     })
   })
 
+  it('keeps at most eight phrases per action', () => {
+    const phrases = Array.from({ length: 10 }, (_, index) => `phrase ${index + 1}`)
+    const read = normalizeVoiceSettings({ phrases: { en: { send: phrases } } })
+    expect(read.phrases.en?.send).toEqual(phrases.slice(0, 8))
+  })
+
   it('survives a store that holds garbage or refuses', () => {
     const items = new Map<string, string>()
     const store = {
@@ -238,6 +244,15 @@ describe('dictation with commands', () => {
     expect(text()).toBe('看下测试？')
     vi.advanceTimersByTime(2_000)
     expect(sends).toEqual(['normal'])
+  })
+
+  it('writes the call-only commands as ordinary words', () => {
+    const { say, text, sends } = rig()
+    say(['停止朗读', true])
+    expect(text()).toBe('停止朗读')
+    say(['停止朗读', true], ['结束通话', true])
+    expect(text()).toBe('停止朗读结束通话')
+    expect(sends).toEqual([])
   })
 
   it('stops a countdown when asked', () => {
