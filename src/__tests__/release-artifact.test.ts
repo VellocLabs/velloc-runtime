@@ -1566,29 +1566,31 @@ describe('release workflow contract', () => {
     const has = (cmd: string) => spawnSync('bash', ['-c', `[ "$MAIN_PROBE" = 1 ] && command -v ${cmd}`], {
       env: { ...process.env, MAIN_PROBE: '1' },
     }).status === 0
+    const dateBin = existsSync('/usr/bin/date') ? '/usr/bin/date' : '/bin/date'
     const sha = 'abcdef12' + '0'.repeat(32)
     const suite = 'c'.repeat(40)
     const latest = '11111111-22222222'
     const stable = '11111111-33333333'
     const title = (client: string, runtime = 'abcdef12') => `Release e2e: ${suite} ${client}-${runtime} pinned`
-    type Run = { display_title: string; status?: string; conclusion?: string | null; updated_at?: string }
+    type Run = { display_title: string; status?: string; conclusion?: string | null; updated_at?: string; created_at?: string }
 
     /** Runs the workflow's own scripts against faked `gh`, `node` and `git`; what it dispatched, as `<target> <shards or whole>`. */
-    const look = (runs: Run[], opts: { stable?: string; retry?: string } = {}) => {
+    const look = (runs: Run[], opts: { stable?: string; retry?: string; releases?: string; hour?: number } = {}) => {
       const dir = mkdtempSync(join(tmpdir(), 'e2e-of-main-'))
       const bin = join(dir, 'bin')
       mkdirSync(bin)
       mkdirSync(join(dir, 'temp'))
       const fake = (name: string, body: string) => writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
-      fake('gh', 'case "$*" in *dispatches*) cat >> "$FAKE_DIR/sent"; echo 1 ;; */commits/main*) echo "$FAKE_SHA" ;; *) printf "%s" "$FAKE_RUNS" ;; esac')
+      fake('gh', 'case "$*" in *dispatches*) cat >> "$FAKE_DIR/sent"; echo 1 ;; */commits/main*) echo "$FAKE_SHA" ;; */releases*) echo "$FAKE_RELEASES" ;; *) printf "%s" "$FAKE_RUNS" ;; esac')
       fake('git', 'echo ' + suite)
       fake('node', [
         'case "$1" in',
         '  *red-retry.ts) printf "grep=%s\\nverify_key=k\\n" "$FAKE_RETRY" >> "$GITHUB_OUTPUT" ;;',
-        '  *) [ "$3" = latest ] && T=$FAKE_LATEST || T=$FAKE_STABLE; [ -n "$T" ] || exit 1',
-        '     printf "target=%s-%s\\nmode=pinned\\npackage_tag=p\\n" "$T" "${5:0:8}" >> "$GITHUB_OUTPUT" ;;',
+        '  *) case "$3" in latest) T=$FAKE_LATEST ;; velloc-v*.*.*.*) T=11111111-000000${3##*.} ;; *) T=$FAKE_STABLE ;; esac; [ -n "$T" ] || exit 1',
+        '     printf "target=%s-%s\\nmode=pinned\\npackage_tag=p\\ninterface_version=3\\n" "$T" "${5:0:8}" >> "$GITHUB_OUTPUT" ;;',
         'esac',
       ].join('\n'))
+      fake('date', `case "$1" in +%-H) echo ${opts.hour ?? 12} ;; *) exec ${dateBin} "$@" ;; esac`)
       const steps = doc().jobs.start.steps
       const run = (script: string, env: Record<string, string>) => {
         writeFileSync(join(dir, 'out'), '')
@@ -1597,8 +1599,9 @@ describe('release workflow contract', () => {
             ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_DIR: dir, FAKE_SHA: sha,
             FAKE_LATEST: latest, FAKE_STABLE: opts.stable ?? stable, FAKE_RETRY: opts.retry ?? '',
             FAKE_RUNS: JSON.stringify({ workflow_runs: runs.map((r, i) => ({
-              id: 100 + i, html_url: `run/${i}`, status: 'completed', conclusion: 'success', updated_at: new Date().toISOString(), ...r,
+              id: 100 + i, html_url: `run/${i}`, status: 'completed', conclusion: 'success', updated_at: new Date().toISOString(), created_at: new Date().toISOString(), ...r,
             })) }),
+            FAKE_RELEASES: opts.releases ?? '', STABLE_REPO: 'o/b', NIGHT: doc().jobs.start.env.NIGHT,
             CLIENTS: doc().jobs.start.env.CLIENTS, SOURCE_REPO: 'o/r', GITHUB_REPOSITORY: 'p/r', GITHUB_REF_NAME: 'main',
             GITHUB_SERVER_URL: 'https://g', RUNNER_TEMP: join(dir, 'temp'), GITHUB_STEP_SUMMARY: join(dir, 'summary'),
             GITHUB_OUTPUT: join(dir, 'out'), ...env,
@@ -1648,6 +1651,21 @@ describe('release workflow contract', () => {
 
     it.skipIf(!has('jq'))('waits while any run is under way', () => {
       expect(look([{ display_title: 'Release e2e: main', status: 'in_progress', conclusion: null }]).sent).toEqual([])
+    })
+
+    it.skipIf(!has('jq'))('gives idle night hours to the older stable versions of this interface, one at a time', () => {
+      const releases = ['velloc-v1.155.3.60', 'velloc-v1.155.3.50', 'velloc-v1.155.2.33', 'velloc-beta'].join('\n')
+      const tested = [{ display_title: title(latest) }, { display_title: title(stable) }]
+      const night = { releases, hour: 3 }
+      const old = (patch: number, runtime?: string) => title(`11111111-000000${patch}`, runtime)
+      expect(look(tested, { releases, hour: 12 }).sent).toEqual([])
+      expect(look([], night).sent).toEqual(both)
+      expect(look(tested, night).sent).toEqual(['11111111-00000060-abcdef12 whole'])
+      // Tonight's run counts for any commit; yesterday's does not.
+      expect(look([{ display_title: old(60, '99999999') }, ...tested], night).sent).toEqual(['11111111-00000050-abcdef12 whole'])
+      expect(look([{ display_title: old(60, '99999999'), created_at: '2026-01-01T00:00:00Z' }, ...tested], night).sent)
+        .toEqual(['11111111-00000060-abcdef12 whole'])
+      expect(look([{ display_title: old(60) }, { display_title: old(50) }, ...tested], night).sent).toEqual([])
     })
 
     it.skipIf(!has('jq'))('still tests with one client when the other cannot be resolved, and fails', () => {
