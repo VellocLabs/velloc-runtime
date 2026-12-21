@@ -3,7 +3,9 @@
 // --retain-newest <N> [--this-run <id>]: keep the newest N successful builds.
 // Every mode keeps each --keep-run <id>; with --protect-pending-promotes, the
 // candidate each unfinished promote names; with --protect-unfinished-builds,
-// the candidate of each Workflow A run still in progress. Also --name,
+// the candidate of each Workflow A run still in progress; with
+// --protect-beta-deploys <days>, each candidate deployed to beta by its run id
+// in the last <days>, which may still be promoted. Also --name,
 // --dry-run.
 // Env: GH_TOKEN (needs `actions: write`), GITHUB_REPOSITORY, GITHUB_API_URL.
 import fs from 'node:fs'
@@ -85,6 +87,18 @@ export function unfinishedRunIds(buildRuns) {
     const adopted = ADOPT_TITLE.exec(run.display_title ?? '')?.[1]
     return adopted ? [String(run.id), adopted] : [String(run.id)]
   })
+}
+
+/**
+ * Run ids whose candidate a successful `candidate_run` deploy put on beta at
+ * or after `since` (ms). A stable release is picked from what beta served, and
+ * a build on every merge would otherwise push that candidate out first.
+ */
+export function betaDeployedRunIds(buildRuns, since) {
+  return [...new Set(buildRuns
+    .filter(run => run.status === 'completed' && run.conclusion === 'success' && Date.parse(run.created_at) >= since)
+    .map(run => ADOPT_TITLE.exec(run.display_title ?? '')?.[1])
+    .filter(Boolean))]
 }
 
 /**
@@ -189,6 +203,13 @@ async function main() {
     const unfinished = unfinishedRunIds(await workflowRuns(repo, BUILD_WORKFLOW))
     if (unfinished.length) console.log(`keeping the candidate of each unfinished build: run(s) ${unfinished.join(', ')}`)
     keepRunIds.push(...unfinished)
+  }
+  if (args['protect-beta-deploys'] !== undefined) {
+    const days = Number(args['protect-beta-deploys'])
+    if (!(days > 0)) fail(`--protect-beta-deploys must be a number of days, got ${args['protect-beta-deploys']}`)
+    const served = betaDeployedRunIds(await workflowRuns(repo, BUILD_WORKFLOW), Date.now() - days * 86_400_000)
+    if (served.length) console.log(`keeping the candidates beta served in the last ${days} days: run(s) ${served.join(', ')}`)
+    keepRunIds.push(...served)
   }
 
   const artifacts = await listArtifacts(repo)
