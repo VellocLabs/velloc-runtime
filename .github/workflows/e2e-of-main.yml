@@ -4,7 +4,8 @@ name: E · Full e2e of main
 # no run here tested it yet, with the Latest client. Commits merged between two
 # runs are skipped: only the newest is tested. It decides and dispatches;
 # release-e2e.yml does the testing, and nothing here builds a release or
-# deploys. (G-2)
+# deploys. When the last whole run is red by 1 to 3 tests, their one 5x5
+# (every test 25 times) goes first, on the same target and suite. (G-2)
 #
 # Meant for the repository that tests, a fork of velloc-runtime: the home
 # repository keeps its runners for builds and releases, and runs this only
@@ -50,12 +51,25 @@ jobs:
           DONE=$(jq -r --arg r "${SHA:0:8}" '[.workflow_runs[]
             | select(.display_title | test("^Release e2e: \\S+ [0-9a-f]{8}-[0-9a-f]{8}-" + $r + " pinned$"))
             | select(.conclusion != "cancelled")][0].html_url // empty' runs.json)
+          # The newest whole run, when it went red lately and has no 5x5 yet.
+          # Older than 3 hours it is left alone: one that may not have a 5x5
+          # would otherwise be opened again every half hour.
+          RED=$(jq -r --arg since "$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)" '.workflow_runs as $all
+            | [$all[] | select(.status == "completed" and .conclusion != "cancelled")
+              | select(.display_title | test("^Release e2e: [0-9a-f]{40} [0-9a-f]{8}-[0-9a-f]{8}-[0-9a-f]{8} pinned$"))][0]
+            | select(.conclusion == "failure" and .updated_at > $since)
+            | .display_title as $t
+            | select([$all[] | select(.display_title == $t + " verify 5x5")] | length == 0)
+            | "\(.id) \($t)"' runs.json)
           rm runs.json
+          [ -z "$BUSY" ] || RED=''
+          read -r RED_RUN _ _ RED_SUITE RED_TARGET RED_MODE <<< "$RED" || true
           START=false
           if [ -n "$DONE" ]; then echo "$SHA was tested already: $DONE"
           elif [ -n "$BUSY" ]; then echo "$SHA waits for $BUSY"
           else echo "$SHA is untested"; START=true; fi
-          printf 'sha=%s\nstart=%s\n' "$SHA" "$START" >> "$GITHUB_OUTPUT"
+          printf 'sha=%s\nstart=%s\nred_run=%s\nred_suite=%s\nred_target=%s\nred_mode=%s\n' "$SHA" "$START" \
+            "$RED_RUN" "$RED_SUITE" "$RED_TARGET" "$RED_MODE" >> "$GITHUB_OUTPUT"
       # A release takes a run from elsewhere only when its workflow is a commit
       # of ours; an old copy still counts, but may miss a fix.
       - name: Is this copy of the workflow current?
@@ -68,7 +82,7 @@ jobs:
           OURS=$(gh api "repos/$SOURCE_REPO/contents/$F?ref=main" --jq .sha)
           [ "$HERE" = "$OURS" ] || echo "::warning::release-e2e.yml here differs from $SOURCE_REPO's; press Sync fork"
       - uses: actions/checkout@v7
-        if: ${{ steps.newest.outputs.start == 'true' }}
+        if: ${{ steps.newest.outputs.start == 'true' || steps.newest.outputs.red_run }}
         with:
           repository: ${{ secrets.E2E_INTERNAL_REPO }}
           ref: main
@@ -78,12 +92,41 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-node@v7
-        if: ${{ steps.newest.outputs.start == 'true' }}
+        if: ${{ steps.newest.outputs.start == 'true' || steps.newest.outputs.red_run }}
         with:
           node-version: 24
+      # Prints counts only: this log is public. A report that cannot be read
+      # must not keep the next commit from being tested.
+      - id: red
+        name: Does the last red run get a 5x5?
+        if: ${{ steps.newest.outputs.red_run }}
+        continue-on-error: true
+        shell: bash
+        working-directory: suite/github_e2e
+        env:
+          RUN: ${{ steps.newest.outputs.red_run }}
+          VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
+        run: node scripts/red-retry.ts "$RUN" --repo "$GITHUB_REPOSITORY"
+      - name: Start the 5x5
+        if: ${{ steps.red.outputs.grep }}
+        shell: bash
+        env:
+          TARGET: ${{ steps.newest.outputs.red_target }}
+          MODE: ${{ steps.newest.outputs.red_mode }}
+          SUITE: ${{ steps.newest.outputs.red_suite }}
+          GREP: ${{ steps.red.outputs.grep }}
+          KEY: ${{ steps.red.outputs.verify_key }}
+        run: |
+          set -euo pipefail
+          BODY=$(jq -n --arg branch "$GITHUB_REF_NAME" --arg target "$TARGET" --arg mode "$MODE" --arg suite "$SUITE" \
+            --arg grep "$GREP" --arg key "$KEY" '{ref: $branch, return_run_details: true,
+            inputs: {target: $target, mode: $mode, ref: $suite, grep: $grep, verify_key: $key, shards: "5x5"}}')
+          RUN=$(printf '%s' "$BODY" | gh api -X POST \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/release-e2e.yml/dispatches" --input - --jq '.workflow_run_id')
+          echo "5x5 of $TARGET $MODE: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN" | tee -a "$GITHUB_STEP_SUMMARY"
       - id: target
         name: Resolve the target
-        if: ${{ steps.newest.outputs.start == 'true' }}
+        if: ${{ steps.newest.outputs.start == 'true' && !steps.red.outputs.grep }}
         shell: bash
         working-directory: suite/github_e2e
         env:
@@ -95,7 +138,7 @@ jobs:
       # The exact target and suite commit, so every job tests the same thing
       # and the title names the runtime for the next half hour's check.
       - name: Start the whole suite
-        if: ${{ steps.newest.outputs.start == 'true' }}
+        if: ${{ steps.newest.outputs.start == 'true' && !steps.red.outputs.grep }}
         shell: bash
         env:
           TARGET: ${{ steps.target.outputs.target }}
