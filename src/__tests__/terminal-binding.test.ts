@@ -1,11 +1,20 @@
-/** The topic → emulator glue and the input batcher (F-31), without xterm.js. */
+/**
+ * The topic → emulator glue, the input batcher, the size claim of a view
+ * among several, and the queries a view leaves to the runtime (F-31). The
+ * glue runs without xterm.js; the query hooks run on a real headless emulator.
+ */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Terminal } from '@xterm/headless'
 
 import {
   INPUT_FLUSH_FALLBACK_MS,
   InputBatcher,
   ReplayGate,
+  ConsoleSizer,
+  SizeClaim,
   applyTerminalTopicEvent,
+  isStringReport,
+  leaveQueriesToRuntime,
   scheduleInputFlush,
   splitForWire,
   type MirroredTerminal,
@@ -219,5 +228,251 @@ describe('InputBatcher', () => {
       expect(send).toHaveBeenCalledTimes(1)
       expect(send).toHaveBeenCalledWith('ls\r')
     })
+  })
+})
+
+describe('SizeClaim', () => {
+  const wide = { cols: 120, rows: 30 }
+  const narrow = { cols: 40, rows: 20 }
+
+  it('asks for its own size once, and again only when it changes', () => {
+    const claim = new SizeClaim()
+    expect(claim.hasAsked).toBe(false)
+    expect(claim.wants(wide)).toBe(true)
+    claim.landed()
+    expect(claim.hasAsked).toBe(true)
+    expect(claim.wants(wide)).toBe(false)
+    expect(claim.wants({ cols: 121, rows: 30 })).toBe(true)
+  })
+
+  it('a console at another size displaces the view: it asks for nothing until the person acts in it', () => {
+    const claim = new SizeClaim()
+    claim.wants(wide)
+    claim.landed()
+    expect(claim.consoleAt(wide)).toBe(false)
+    expect(claim.consoleAt(narrow)).toBe(true)
+    expect(claim.displaced).toBe(true)
+    // Its own box changing, or the console moving again, asks for nothing.
+    expect(claim.wants(wide)).toBe(false)
+    expect(claim.wants({ cols: 130, rows: 40 })).toBe(false)
+    expect(claim.consoleAt({ cols: 50, rows: 20 })).toBe(true)
+
+    expect(claim.reclaim()).toBe(true)
+    expect(claim.displaced).toBe(false)
+    expect(claim.wants(wide)).toBe(true)
+    // Acting in a view that already has the console is nothing to do.
+    expect(claim.reclaim()).toBe(false)
+  })
+
+  it('a console that comes back to the size the view asked for is its own again', () => {
+    const claim = new SizeClaim()
+    claim.wants(wide)
+    claim.landed()
+    claim.consoleAt(narrow)
+    expect(claim.consoleAt(wide)).toBe(false)
+    expect(claim.displaced).toBe(false)
+  })
+
+  it('before the view has asked for any size, no console size displaces it', () => {
+    const claim = new SizeClaim()
+    expect(claim.consoleAt(narrow)).toBe(false)
+    expect(claim.wants(wide)).toBe(true)
+  })
+
+  it("while its own ask is on the way, the console's old size says nothing; once it landed, the console's size decides", () => {
+    const claim = new SizeClaim()
+    expect(claim.wants(wide)).toBe(true)
+    // The snapshot taken before the ask was applied still carries the old size.
+    expect(claim.consoleAt({ cols: 80, rows: 24 })).toBe(false)
+    claim.landed()
+    expect(claim.consoleAt(wide)).toBe(false)
+
+    // Another view asked while a second ask of this one was on its way, and won.
+    expect(claim.wants({ cols: 110, rows: 30 })).toBe(true)
+    expect(claim.consoleAt(narrow)).toBe(false)
+    claim.landed()
+    expect(claim.consoleAt(narrow)).toBe(true)
+  })
+})
+
+describe('ConsoleSizer', () => {
+  type Size = { cols: number; rows: number }
+
+  /** Views on one console behind a fake runtime: asks are applied in order, each change told to every view before the ask is answered. */
+  function sharedConsole(initial: Size) {
+    let size = initial
+    const views: Array<{ sizer: ConsoleSizer; shown: Size[] }> = []
+    const queue: Array<{ size: Size; answered: () => void }> = []
+    const asks: string[] = []
+    const view = (name: string, box: { own: Size | null }) => {
+      const shown: Size[] = []
+      const sizer = new ConsoleSizer({
+        fitOwn: () => box.own,
+        show: next => shown.push(next),
+        ask: next =>
+          new Promise<void>(resolve => {
+            asks.push(`${name}:${next.cols}x${next.rows}`)
+            queue.push({ size: next, answered: resolve })
+          }),
+      })
+      views.push({ sizer, shown })
+      return { sizer, shown, box }
+    }
+    /** The runtime works through what was asked, and whatever the views ask in return. */
+    const drain = async (limit = 20): Promise<void> => {
+      for (let i = 0; queue.length > 0; i += 1) {
+        if (i >= limit) throw new Error('the views keep resizing the console')
+        const next = queue.shift()!
+        if (next.size.cols !== size.cols || next.size.rows !== size.rows) {
+          size = next.size
+          for (const each of views) each.sizer.consoleAt(size)
+        }
+        next.answered()
+        await Promise.resolve()
+        await Promise.resolve()
+      }
+    }
+    return { view, drain, asks, size: () => size }
+  }
+
+  const wide = { cols: 120, rows: 30 }
+  const narrow = { cols: 40, rows: 20 }
+
+  it('a lone view sizes the console to its box, and again when the box changes', async () => {
+    const shared = sharedConsole({ cols: 80, rows: 24 })
+    const a = shared.view('a', { own: wide })
+    a.sizer.consoleAt({ cols: 80, rows: 24 })
+    a.sizer.fit()
+    await shared.drain()
+    expect(shared.size()).toEqual(wide)
+    a.box.own = { cols: 100, rows: 30 }
+    a.sizer.fit()
+    a.sizer.fit()
+    await shared.drain()
+    expect(shared.asks).toEqual(['a:120x30', 'a:100x30'])
+    expect(a.sizer.displaced).toBe(false)
+  })
+
+  it('a second view takes the console; the first shows that size and asks for nothing until the person acts in it', async () => {
+    const shared = sharedConsole({ cols: 80, rows: 24 })
+    const a = shared.view('a', { own: wide })
+    a.sizer.fit()
+    await shared.drain()
+
+    const b = shared.view('b', { own: narrow })
+    b.sizer.consoleAt(shared.size())
+    b.sizer.fit()
+    await shared.drain()
+    expect(shared.size()).toEqual(narrow)
+    expect(a.sizer.displaced).toBe(true)
+    expect(a.shown.at(-1)).toEqual(narrow)
+    expect(b.sizer.displaced).toBe(false)
+
+    // The first view's box changing is not the person acting in it.
+    a.box.own = { cols: 130, rows: 30 }
+    a.sizer.fit()
+    await shared.drain()
+    expect(shared.size()).toEqual(narrow)
+
+    a.sizer.acted()
+    await shared.drain()
+    expect(shared.size()).toEqual({ cols: 130, rows: 30 })
+    expect(a.sizer.displaced).toBe(false)
+    expect(b.sizer.displaced).toBe(true)
+    expect(b.shown.at(-1)).toEqual({ cols: 130, rows: 30 })
+    expect(shared.asks).toEqual(['a:120x30', 'b:40x20', 'a:130x30'])
+  })
+
+  it('two views asking at the same moment settle on the later ask, with no ask in return', async () => {
+    const shared = sharedConsole({ cols: 80, rows: 24 })
+    const a = shared.view('a', { own: wide })
+    const b = shared.view('b', { own: narrow })
+    a.sizer.fit()
+    b.sizer.fit()
+    await shared.drain()
+    expect(shared.asks).toEqual(['a:120x30', 'b:40x20'])
+    expect(shared.size()).toEqual(narrow)
+    expect(a.sizer.displaced).toBe(true)
+    expect(a.shown.at(-1)).toEqual(narrow)
+    expect(b.sizer.displaced).toBe(false)
+    // Acting in the view that has the console asks for nothing.
+    b.sizer.acted()
+    await shared.drain()
+    expect(shared.asks).toHaveLength(2)
+  })
+
+  it('a view whose box cannot be measured yet shows the console as it is and asks for nothing', async () => {
+    const shared = sharedConsole(wide)
+    const hidden = shared.view('hidden', { own: null })
+    hidden.sizer.fit()
+    hidden.sizer.consoleAt(wide)
+    await shared.drain()
+    expect(shared.asks).toEqual([])
+    expect(hidden.shown).toEqual([wide])
+    // Laid out, it takes the console.
+    hidden.box.own = narrow
+    hidden.sizer.fit()
+    await shared.drain()
+    expect(shared.size()).toEqual(narrow)
+  })
+
+  it('an ask that fails still lets the view follow the console, and a disposed view does nothing', async () => {
+    const shown: Size[] = []
+    let own: Size = wide
+    const sizer = new ConsoleSizer({ fitOwn: () => own, show: size => shown.push(size), ask: () => Promise.reject(new Error('gone')) })
+    sizer.fit()
+    sizer.consoleAt(narrow)
+    await Promise.resolve()
+    await Promise.resolve()
+    // The console never took the size asked for: it is another's.
+    expect(sizer.displaced).toBe(true)
+    expect(shown).toEqual([narrow])
+    sizer.dispose()
+    own = { cols: 90, rows: 30 }
+    sizer.acted()
+    sizer.consoleAt(wide)
+    expect(shown).toEqual([narrow])
+  })
+})
+
+describe('isStringReport', () => {
+  it('is a colour report or another string sequence, never typed input or a key sequence', () => {
+    expect(isStringReport('\x1b]11;rgb:0000/0000/0000\x1b\\')).toBe(true)
+    expect(isStringReport('\x1bP1$r0m\x1b\\')).toBe(true)
+    for (const typed of ['a', '\r', '\x03', '\x1b', '\x1b[A', '\x1b[1;2R', '\x1bOP', '\x1b[200~text\x1b[201~', ']', '']) {
+      expect(isStringReport(typed), JSON.stringify(typed)).toBe(false)
+    }
+  })
+})
+
+describe('leaveQueriesToRuntime', () => {
+  const QUERIES = ['\x1b[c', '\x1b[>c', '\x1b[5n', '\x1b[6n', '\x1b[?6n', '\x1b[4$p', '\x1b[?25$p', '\x1bP$qm\x1b\\']
+  const written = (term: Terminal, data: string): Promise<void> => new Promise(resolve => term.write(data, resolve))
+
+  it('an emulator answers each of these queries; hooked, it answers none and still draws and types', async () => {
+    const plain = new Terminal({ cols: 80, rows: 24, allowProposedApi: true })
+    const plainAnswers: string[] = []
+    plain.onData(data => plainAnswers.push(data))
+    for (const query of QUERIES) await written(plain, query)
+    expect(plainAnswers).toHaveLength(QUERIES.length)
+    plain.dispose()
+
+    const view = new Terminal({ cols: 80, rows: 24, allowProposedApi: true })
+    const sent: string[] = []
+    view.onData(data => sent.push(data))
+    const undo = leaveQueriesToRuntime(view.parser)
+    await written(view, `text${QUERIES.join('')}\x1b[2;5Hmore`)
+    expect(sent).toEqual([])
+    // The sequences around the queries still act on the screen.
+    expect(view.buffer.active.getLine(0)!.translateToString(true)).toBe('text')
+    expect(view.buffer.active.getLine(1)!.translateToString(true)).toBe('    more')
+    // What the person types is not a query's answer.
+    view.input('\x1b[A', true)
+    expect(sent).toEqual(['\x1b[A'])
+
+    undo()
+    await written(view, '\x1b[6n')
+    expect(sent).toEqual(['\x1b[A', '\x1b[2;9R'])
+    view.dispose()
   })
 })

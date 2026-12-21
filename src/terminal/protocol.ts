@@ -4,8 +4,8 @@
  * what the seven actions take and answer. Shared by the runtime (publisher) and the pane (client);
  * pure types and constants, no behaviour.
  *
- * Security: every action and both topics are `full` scope — a terminal runs
- * programs on the host as the person and shows whatever they print.
+ * Security: a terminal runs programs on the host as the person and shows
+ * whatever they print, so it needs `manager`; a CLI's terminal (F-34), `full`.
  */
 
 export const TERMINAL_CAPABILITY = 'terminal'
@@ -13,15 +13,19 @@ export const TERMINAL_CAPABILITY = 'terminal'
 export const TERMINAL_ACTIONS = ['create', 'write', 'resize', 'restart', 'close', 'rescanClis', 'run'] as const
 export type TerminalAction = (typeof TERMINAL_ACTIONS)[number]
 
-/** Every action is `full`: each one starts, drives or ends a program running on the host as the person. */
-export const TERMINAL_ACTION_SCOPES: Record<TerminalAction, 'full'> = {
-  create: 'full',
-  write: 'full',
-  resize: 'full',
-  restart: 'full',
-  close: 'full',
+/**
+ * Each action starts, drives or ends a program running on the host as the
+ * person: `manager` for a shell, and `full` for the scan of the host's
+ * coding-agent CLIs, which only the desktop starts.
+ */
+export const TERMINAL_ACTION_SCOPES: Record<TerminalAction, 'manager' | 'full'> = {
+  create: 'manager',
+  write: 'manager',
+  resize: 'manager',
+  restart: 'manager',
+  close: 'manager',
   rescanClis: 'full',
-  run: 'full',
+  run: 'manager',
 }
 
 /** The host manifest primitive that covers `shell.spawn`'s `pty` input and `shell.resize`. */

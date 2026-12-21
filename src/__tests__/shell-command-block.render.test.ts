@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 /**
  * One-line shell blocks in chat messages (F-31): which fences become a Run
- * card, the card without a terminal to run in, and a Run that opens the
+ * card, the card without a terminal to run in, a Run that opens the
  * terminal on the run's tab and shows the run's output under the card as
- * its `terminal-run/<runId>` topic reports it.
+ * its `terminal-run/<runId>` topic reports it, and which threads offer Run.
  */
 import { createElement, type FC } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -26,6 +26,7 @@ import {
 } from '../components/assistant-ui/shell-command'
 import type { RuntimeConnection, TopicEvent } from '../browser/runtimeClient/RuntimeConnection'
 import type { TerminalRunState } from '../terminal/protocol'
+import { offersShellRun } from '../browser/webview/useThreadPanelContexts'
 
 afterEach(() => {
   cleanup()
@@ -197,5 +198,21 @@ describe('shell blocks in chat messages', () => {
     await flush()
     expect(document.querySelector('[role="alert"]')!.textContent).toContain('no pseudoconsole')
     expect(document.querySelector('[data-shell-command-output]')).toBeNull()
+  })
+})
+
+describe('offersShellRun', () => {
+  const all = { readOnly: false, hasSession: true, terminalsAvailable: true, granted: true, hasTerminalPane: true }
+
+  it('offers Run with the grant, a session, a host that has terminals and a shell that has a Terminal pane', () => {
+    expect(offersShellRun(all)).toBe(true)
+  })
+
+  it('offers none in a read-only thread, without a session, a terminal host or the grant, or in a shell with no Terminal pane', () => {
+    expect(offersShellRun({ ...all, readOnly: true })).toBe(false)
+    expect(offersShellRun({ ...all, hasSession: false })).toBe(false)
+    expect(offersShellRun({ ...all, terminalsAvailable: false })).toBe(false)
+    expect(offersShellRun({ ...all, granted: false })).toBe(false)
+    expect(offersShellRun({ ...all, hasTerminalPane: false })).toBe(false)
   })
 })

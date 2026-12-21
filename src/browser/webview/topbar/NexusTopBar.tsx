@@ -277,7 +277,7 @@ export function NexusTopBar({
   // (F-24). A full grant and a tree with no capability provider both
   // answer true.
   const canOpenSessionTab = useCan("ui", "openSessionTab");
-  // The Terminal pane is `full` scope: a remote client never sees its toggle.
+  // The Terminal pane needs the `terminal` grant (`manager`): a connection below it never sees its toggle.
   const canTerminal = useCan("terminal", "create");
   const headerRef = React.useRef<HTMLElement>(null);
   const leftGroupRef = React.useRef<HTMLDivElement>(null);

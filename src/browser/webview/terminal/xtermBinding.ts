@@ -1,10 +1,10 @@
 /**
  * The glue between one `terminal/<id>` subscription and one emulator (F-31),
- * kept free of xterm.js so it is unit-testable: a snapshot resets the screen
- * and replays the scrollback, an `output` delta is written, `resize` /
- * `title` / `state` deltas update the mirrored record; the replay gate holds
- * back the emulator's answers to queries in replayed text. Also the input
- * batcher: keystrokes per animation frame (or timer), split at the cap.
+ * free of xterm.js so it is unit-testable: a snapshot resets the screen and
+ * replays the scrollback, deltas are written or update the mirrored record;
+ * the replay gate holds back answers to queries in replayed text. Also the
+ * input batcher, the console sizer (which of several views the console is
+ * sized for) and the queries a view leaves to the runtime to answer.
  */
 import {
   TERMINAL_WRITE_MAX_BYTES,
@@ -50,6 +50,168 @@ export class ReplayGate {
   /** Whether `data` the emulator produced may go to the shell now. */
   admits(data: string): boolean {
     return !this.replaying || data.charCodeAt(0) !== ESC
+  }
+}
+
+export type TerminalSize = { cols: number; rows: number }
+
+const sameSize = (a: TerminalSize, b: TerminalSize): boolean => a.cols === b.cols && a.rows === b.rows
+
+/**
+ * Contract: which size one view shows and asks for, when several views share
+ * a console that has one size. A view asks for its own box. While the console
+ * is at another size, another view asked last and this one is displaced: it
+ * shows the console's size and asks for nothing, until the person acts in it
+ * again (`reclaim`). A view never answers another view's size with its own,
+ * so two views cannot resize the console back and forth. While an ask of this
+ * view is on its way the console's size says nothing yet; `landed` ends that,
+ * and the caller reads the console's size again.
+ */
+export class SizeClaim {
+  private asked: TerminalSize | null = null
+  private isDisplaced = false
+  private onTheWay = 0
+
+  /** The console is sized for another view. */
+  get displaced(): boolean {
+    return this.isDisplaced
+  }
+
+  /** This view has asked for a size at least once since it last reclaimed. */
+  get hasAsked(): boolean {
+    return this.asked !== null
+  }
+
+  /** The view measured `size` for itself: whether to ask the console for it. A true answer is paired with one `landed`. */
+  wants(size: TerminalSize): boolean {
+    if (this.isDisplaced) return false
+    if (this.asked && sameSize(this.asked, size)) return false
+    this.asked = { cols: size.cols, rows: size.rows }
+    this.onTheWay += 1
+    return true
+  }
+
+  /** An ask was answered, or failed. */
+  landed(): void {
+    if (this.onTheWay > 0) this.onTheWay -= 1
+  }
+
+  /** The console is at `size` (a snapshot or a resize delta). Returns whether this view is displaced. */
+  consoleAt(size: TerminalSize): boolean {
+    if (this.onTheWay > 0) return this.isDisplaced
+    this.isDisplaced = this.asked !== null && !sameSize(this.asked, size)
+    return this.isDisplaced
+  }
+
+  /** The person acted in this view. Returns whether it was displaced, and so must fit and ask again. */
+  reclaim(): boolean {
+    if (!this.isDisplaced) return false
+    this.isDisplaced = false
+    this.asked = null
+    return true
+  }
+}
+
+export type ConsoleSizerDeps = {
+  /** Fit the emulator to the view's own box and return that size; null while the box cannot be measured. */
+  fitOwn(): TerminalSize | null
+  /** Show the emulator at `size`, the console's. */
+  show(size: TerminalSize): void
+  /** Ask the console for `size`; settles once the runtime answered, either way. */
+  ask(size: TerminalSize): Promise<unknown>
+}
+
+/**
+ * One view's part in sizing a console several views share, over a
+ * `SizeClaim`: `fit` when the view's box may have changed, `consoleAt` for
+ * every size the topic reports, `acted` when the person acts in the view.
+ * The console's deltas up to an ask's answer arrive before that answer, so
+ * the size last reported is read again once the ask landed.
+ */
+export class ConsoleSizer {
+  private readonly claim = new SizeClaim()
+  private reported: TerminalSize | null = null
+  private disposed = false
+
+  constructor(private readonly deps: ConsoleSizerDeps) {}
+
+  /** The console is sized for another view; this one shows that size. */
+  get displaced(): boolean {
+    return this.claim.displaced
+  }
+
+  fit(): void {
+    if (this.disposed || this.claim.displaced) return
+    const own = this.deps.fitOwn()
+    if (!own || !this.claim.wants(own)) return
+    const landed = (): void => {
+      this.claim.landed()
+      if (this.reported) this.consoleAt(this.reported)
+    }
+    void this.deps.ask(own).then(landed, landed)
+  }
+
+  consoleAt(size: TerminalSize): void {
+    if (this.disposed) return
+    this.reported = { cols: size.cols, rows: size.rows }
+    // Another view's size, or any size before this view has measured itself, is shown as it is.
+    if (this.claim.consoleAt(size) || !this.claim.hasAsked) this.deps.show(size)
+    if (!this.claim.displaced) this.fit()
+  }
+
+  acted(): void {
+    if (!this.disposed && this.claim.reclaim()) this.fit()
+  }
+
+  dispose(): void {
+    this.disposed = true
+  }
+}
+
+/**
+ * Whether `data` the emulator produced is a report in a string sequence (OSC
+ * or DCS): a colour report. Typed input never begins this way. A displaced
+ * view holds these back, so one view answers a colour query.
+ */
+export function isStringReport(data: string): boolean {
+  if (data.charCodeAt(0) !== ESC) return false
+  const kind = data.charAt(1)
+  return kind === ']' || kind === 'P'
+}
+
+type SequenceId = { prefix?: string; intermediates?: string; final: string }
+
+/** The part of xterm.js's parser the binding hooks. */
+export interface QueryParserLike {
+  registerCsiHandler(id: SequenceId, callback: () => boolean): { dispose(): void }
+  registerDcsHandler(id: SequenceId, callback: () => boolean): { dispose(): void }
+}
+
+/** Device attributes (primary, secondary), device status (plain, private), a mode's state (plain, private). */
+const RUNTIME_ANSWERED_CSI: readonly SequenceId[] = [
+  { final: 'c' },
+  { prefix: '>', final: 'c' },
+  { final: 'n' },
+  { prefix: '?', final: 'n' },
+  { intermediates: '$', final: 'p' },
+  { prefix: '?', intermediates: '$', final: 'p' },
+]
+/** A status string request. */
+const RUNTIME_ANSWERED_DCS: readonly SequenceId[] = [{ intermediates: '$', final: 'q' }]
+
+/**
+ * The queries the runtime's own copy of the screen answers are consumed in a
+ * view without an answer: with several views, or a slow link to one, the
+ * shell still gets one answer, at the console's size. Returns the undo.
+ */
+export function leaveQueriesToRuntime(parser: QueryParserLike): () => void {
+  const consume = (): boolean => true
+  const hooks = [
+    ...RUNTIME_ANSWERED_CSI.map(id => parser.registerCsiHandler(id, consume)),
+    ...RUNTIME_ANSWERED_DCS.map(id => parser.registerDcsHandler(id, consume)),
+  ]
+  return () => {
+    for (const hook of hooks) hook.dispose()
   }
 }
 

@@ -11,6 +11,12 @@
  * A console that sends only the cells that changed leaves no point in its
  * raw output from which a replay rebuilds the screen, which is why a
  * snapshot is this serialized screen and not the output's tail.
+ *
+ * It also answers the queries the output asks of its terminal (device
+ * attributes, device status and cursor position, a mode's state, a status
+ * string) through `onReply`, once each and at the console's own size,
+ * however many views show the terminal. A colour query is not answered
+ * here: only a view knows its colours.
  */
 import { Terminal, type IMarker } from '@xterm/headless'
 import { SerializeAddon } from '@xterm/addon-serialize'
@@ -25,11 +31,17 @@ export class ScreenMirror {
   /** Pending reads; each answers its empty value when the mirror is disposed first. */
   private readonly waiting = new Set<() => void>()
 
-  constructor(cols: number, rows: number, historyLines: number) {
+  constructor(cols: number, rows: number, historyLines: number, onReply?: (data: string) => void) {
     this.term = new Terminal({ cols, rows, scrollback: historyLines, allowProposedApi: true })
     this.term.loadAddon(new Unicode11Addon())
     this.term.loadAddon(this.serializer)
     this.term.unicode.activeVersion = '11'
+    // Nothing types into this emulator, so all it emits is its answers to queries.
+    if (onReply) {
+      this.term.onData(data => {
+        if (!this.disposed) onReply(data)
+      })
+    }
   }
 
   write(text: string): void {
