@@ -100,11 +100,14 @@ export function withoutReasoningParts(
   )
 }
 
+/** Only whitespace, punctuation, or invisible characters; a model may send `" "` as a whole thought. */
+const NOTHING_TO_READ = /^[\s\p{P}\p{Cc}\p{Cf}]*$/u
+
 /** A reasoning part with nothing to read: a thought summarized away or streamed empty. */
 function isBlankReasoningPart(part: { type?: unknown; text?: unknown } | undefined): boolean {
   return (
     part?.type === 'reasoning' &&
-    (typeof part.text !== 'string' || part.text.trim().length === 0)
+    (typeof part.text !== 'string' || NOTHING_TO_READ.test(part.text))
   )
 }
 

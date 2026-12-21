@@ -194,6 +194,27 @@ describe('withoutReasoningParts', () => {
     expect((msg.content as unknown[]).length).toBe(5)
   })
 
+  it.each(['" "', '\u201c \u201d', '\u2022', '-', '...', '****', '\u200b'])(
+    'drops a reasoning part holding no readable character: %j',
+    (text) => {
+      const msg = assistant([
+        { type: 'reasoning', text },
+        { type: 'text', text },
+      ])
+      const [out] = withoutBlankReasoningParts([msg])
+      // Reply text is never judged, only reasoning.
+      expect(out!.content).toEqual([{ type: 'text', text }])
+    },
+  )
+
+  it.each(['"Done."', '好。', '42', '1 + 1', '\u{1f44d}'])(
+    'keeps a short reasoning part that says something: %j',
+    (text) => {
+      const msg = assistant([{ type: 'reasoning', text }])
+      expect(withoutBlankReasoningParts([msg])[0]).toBe(msg)
+    },
+  )
+
   it('filters partLines in step and marks a row left with nothing', () => {
     const mixed = assistant(
       [
