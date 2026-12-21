@@ -2,7 +2,9 @@ name: E · Full e2e of main
 
 # Every half hour, the whole suite on velloc-runtime's newest main commit with
 # each client of CLIENTS that no run here tested it with yet: Latest, and the
-# one stable serves, whose users can switch to the beta runtime. Commits merged
+# one stable serves, whose users can switch to the beta runtime. At night, with
+# nothing else to do, the older stable versions that load the same runtime
+# interface follow, each once a night. Commits merged
 # between two looks are skipped: only the newest is tested. It decides and
 # dispatches; release-e2e.yml does the testing, and nothing here builds a
 # release or deploys. When a whole run of the last tested commit is red by 1 to
@@ -39,6 +41,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       SOURCE_REPO: VellocLabs/velloc-runtime
       CLIENTS: latest stable
+      # The hours of the night, and whose night.
+      NIGHT: 1 2 3 4 5
+      TZ: America/Toronto
     steps:
       - id: look
         name: What ran here already?
@@ -129,33 +134,55 @@ jobs:
         working-directory: suite/github_e2e
         env:
           SHA: ${{ steps.look.outputs.sha }}
+          STABLE_REPO: VellocLabs/velloc-bootstrap
         run: |
           set -euo pipefail
           SUITE=$(git rev-parse HEAD)
           SEEN=' '
           FAILED=0
-          for CLIENT in $CLIENTS; do
-            OUT="$RUNNER_TEMP/target-$CLIENT"
+          STARTED=0
+          # start <client> [<time>]: a whole run with that client, unless one
+          # was made of this very pair, or with it of any commit since <time>.
+          start() {
+            local CLIENT=$1 SINCE=${2:-} OUT="$RUNNER_TEMP/target-$1" TARGET MODE PACKAGE DONE BODY RUN
             if ! GITHUB_OUTPUT="$OUT" node scripts/resolve-target.ts --client "$CLIENT" --runtime "$SHA" --github-output; then
               echo "::error::the $CLIENT client was not resolved"
               FAILED=1
-              continue
+              return 0
             fi
             TARGET=$(sed -n 's/^target=//p' "$OUT")
             MODE=$(sed -n 's/^mode=//p' "$OUT")
             PACKAGE=$(sed -n 's/^package_tag=//p' "$OUT")
             # Stable may serve the Latest client itself.
-            case "$SEEN" in *" $TARGET "*) echo "$CLIENT: same as above"; continue ;; esac
+            case "$SEEN" in *" $TARGET "*) echo "$CLIENT: same as above"; return 0 ;; esac
             SEEN="$SEEN$TARGET "
             # The title of a whole run ends at its mode; a 5x5's goes on.
-            DONE=$(jq -r --arg end " $TARGET $MODE" '[.workflow_runs[] | select(.conclusion != "cancelled")
-              | select(.display_title | endswith($end))][0].html_url // empty' "$RUNNER_TEMP/runs.json")
-            if [ -n "$DONE" ]; then echo "$CLIENT: $TARGET was tested already: $DONE"; continue; fi
+            DONE=$(jq -r --arg pair "$TARGET" --arg client "${TARGET%-*}-" --arg mode "$MODE" --arg since "$SINCE" \
+              '[.workflow_runs[] | select(.conclusion != "cancelled")
+              | select((.display_title | endswith(" " + $pair + " " + $mode)) or ($since != "" and .created_at > $since
+                and (.display_title | test(" " + $client + "[0-9a-f]{8} " + $mode + "$"))))][0].html_url // empty' \
+              "$RUNNER_TEMP/runs.json")
+            if [ -n "$DONE" ]; then echo "$CLIENT: $TARGET needs no run: $DONE"; return 0; fi
             BODY=$(jq -n --arg branch "$GITHUB_REF_NAME" --arg target "$TARGET" --arg mode "$MODE" \
               --arg package "$PACKAGE" --arg suite "$SUITE" '{ref: $branch, return_run_details: true,
               inputs: {target: $target, mode: $mode, package: $package, ref: $suite}}')
             RUN=$(printf '%s' "$BODY" | gh api -X POST \
               "repos/$GITHUB_REPOSITORY/actions/workflows/release-e2e.yml/dispatches" --input - --jq '.workflow_run_id')
+            STARTED=1
             echo "$CLIENT client, $TARGET $MODE: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN" | tee -a "$GITHUB_STEP_SUMMARY"
-          done
+          }
+          for CLIENT in $CLIENTS; do start "$CLIENT"; done
+          case " $NIGHT " in *" $(date +%-H) "*) IDLE=$((1 - STARTED)) ;; *) IDLE=0 ;; esac
+          if [ "$IDLE" = 1 ]; then
+            # A version is <major>.<chrome>.<interface>.<patch>: a client of
+            # another interface never loads this runtime. One run at a time, so
+            # a commit merged at night waits for one run at most.
+            V=$(sed -n 's/^interface_version=//p' "$RUNNER_TEMP/target-latest" 2>/dev/null || true)
+            OLD=$(gh api "repos/$STABLE_REPO/releases?per_page=100" --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')
+            for TAG in $OLD; do
+              [[ -n "$V" && "$TAG" =~ ^velloc-v[0-9]+\.[0-9]+\.$V\.[0-9]+$ ]] || continue
+              [ "$STARTED" = 0 ] || break
+              start "$TAG" "$(date -u -d '20 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+            done
+          fi
           exit "$FAILED"
