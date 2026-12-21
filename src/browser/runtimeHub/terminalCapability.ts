@@ -3,12 +3,12 @@
  * topics `terminals` and `terminal-run/<runId>` (the whole object per `state` delta) and `terminal/<id>`
  * (size, title, state, scrollback, then output / resize / title / state deltas). This file only
  * translates. A terminal runs programs on the host as the person and shows whatever they print, so every
- * action and topic needs `manager` (the desktop, or a device the person paired as their own) and a port
- * that is not a delegated one. A shell is not confined to a session, so below `full` a pairing limited to
- * some sessions reaches no terminal. A coding-agent CLI's terminal and every terminal of a CLI session
- * (F-34) stay `full`: below it they are not listed, not streamed and not driven. Guards refuse unknown
- * fields, oversized writes, bad sizes, unknown shells, and a run's command of more than one line or with
- * a control character.
+ * action and topic needs `manager` (the desktop, or a device the person paired as their own), a session
+ * the connection may use, and a port that is not a delegated one. The session says which terminals a
+ * connection lists and drives; the shell in one is not confined to that session. A coding-agent CLI's
+ * terminal and every terminal of a CLI session (F-34) stay `full`: below it they are not listed, not
+ * streamed and not driven. Guards refuse unknown fields, oversized writes, bad sizes, unknown shells,
+ * and a run's command of more than one line or with a control character.
  */
 import { parseTopic, topic, wireError, type TopicId } from '../runtimeProtocol'
 import {
@@ -102,16 +102,12 @@ export type TerminalCapabilityOptions = {
 }
 
 /**
- * Security: who may see and drive which terminal. `reaches` is the bar every topic and action has: the
- * scope, no delegated port, and below `full` a pairing for every session. `mayUse` adds the terminal's
- * own: its session is one of the connection's, and below `full` it is neither a CLI's terminal nor a
- * terminal of a CLI session.
+ * Security: who may see and drive which terminal. `reaches` is the bar every topic has; `mayUse` adds
+ * the terminal's own: its session is one of the connection's, and below `full` it is neither a CLI's
+ * terminal nor a terminal of a CLI session.
  */
 function accessRules(isCliSession: (sessionId: string) => boolean) {
-  const reaches = (conn: ConnectionInfo): boolean =>
-    scopeAllows(conn.scope.mode, 'manager') &&
-    !conn.delegated &&
-    (conn.scope.mode === 'full' || conn.scope.sessions === 'all')
+  const reaches = (conn: ConnectionInfo): boolean => scopeAllows(conn.scope.mode, 'manager') && !conn.delegated
   const inSessions = (conn: ConnectionInfo, sessionId: string): boolean =>
     conn.scope.sessions === 'all' || conn.scope.sessions.includes(sessionId)
   const desktopOnly = (owner: { sessionId: string; cli: boolean }): boolean => owner.cli || isCliSession(owner.sessionId)
@@ -241,16 +237,9 @@ export function registerTerminalCapability(
     ]),
   )
 
-  /**
-   * Security: below `full`, an action from a pairing limited to some sessions, or about a CLI's terminal
-   * or a CLI session, is refused before it runs.
-   */
-  const refuseBelowFull = (act: TerminalAction, payload: unknown, conn: ConnectionInfo): void => {
-    if (conn.scope.mode === 'full') return
-    if (conn.scope.sessions !== 'all') {
-      throw wireError('forbidden_scope', `terminal.${act}: a pairing limited to some sessions has no terminal`)
-    }
-    if (!isDict(payload)) return
+  /** Security: below `full`, an action about a CLI's terminal or a CLI session is refused before it runs. */
+  const refuseDesktopOnly = (act: TerminalAction, payload: unknown, conn: ConnectionInfo): void => {
+    if (conn.scope.mode === 'full' || !isDict(payload)) return
     const owner =
       act === 'create' || act === 'run'
         ? isString(payload.sessionId)
@@ -270,7 +259,7 @@ export function registerTerminalCapability(
     handle: async request => {
       if (!service) throw wireError('host_unavailable', 'terminal: this runtime has no terminal service')
       const payload = request.payload
-      refuseBelowFull(request.route.act as TerminalAction, payload, request.conn)
+      refuseDesktopOnly(request.route.act as TerminalAction, payload, request.conn)
       switch (request.route.act as TerminalAction) {
         case 'create':
           return { id: await service.create(payload as TerminalCreatePayload) }

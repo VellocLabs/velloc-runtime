@@ -204,7 +204,7 @@ function XtermView({ terminalId, connection, prefs, autoFocus, focusOnWheel, ope
         if (!isTerminalSize(size.cols, size.rows)) return
         if (size.cols !== term.cols || size.rows !== term.rows) term.resize(size.cols, size.rows)
       },
-      // A failure: the terminal may have gone; the topic's state delta says so.
+      // A failure: the link is down, or the terminal has gone and the topic's state delta says so.
       ask: size => connection.request(`${TERMINAL_CAPABILITY}.resize`, { id: terminalId, ...size }),
     })
     const fitter = new FitScheduler({
@@ -215,10 +215,12 @@ function XtermView({ terminalId, connection, prefs, autoFocus, focusOnWheel, ope
     fitterRef.current = fitter
     // With several views on the terminal, the one the console is sized for answers its queries.
     const answerQueries = answerQueriesUnless(term.parser, () => sizer.displaced)
-    // The person acting in this view sizes the console for it again.
+    // The person using this page (a key, a pointer press or a paste anywhere in it) sizes the
+    // console for this view again: another device that showed the terminal may be gone by now.
     const acted = (): void => sizer.acted()
-    const ACTED_EVENTS = ['keydown', 'pointerdown', 'focusin', 'paste'] as const
-    for (const type of ACTED_EVENTS) host.addEventListener(type, acted, { capture: true })
+    const page = host.ownerDocument
+    const ACTED_EVENTS = ['keydown', 'pointerdown', 'paste'] as const
+    for (const type of ACTED_EVENTS) page.addEventListener(type, acted, { capture: true })
 
     const unsubscribe = connection.subscribe(topic.terminal(terminalId), event => {
       const next = applyTerminalTopicEvent(term, mirror, event, replay)
@@ -307,7 +309,7 @@ function XtermView({ terminalId, connection, prefs, autoFocus, focusOnWheel, ope
       fitter.dispose()
       observer?.disconnect()
       host.removeEventListener('wheel', onWheel, { capture: true })
-      for (const type of ACTED_EVENTS) host.removeEventListener(type, acted, { capture: true })
+      for (const type of ACTED_EVENTS) page.removeEventListener(type, acted, { capture: true })
       answerQueries()
       releaseTheme()
       unsubscribe()

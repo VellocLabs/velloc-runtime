@@ -370,40 +370,21 @@ describe('terminal capability scope', () => {
     expect((await desktop.request('terminal.write', { id: cli, data: 'x' })).ok).toBe(true)
   })
 
-  it("a pairing limited to some sessions reaches no terminal; the sessions bar holds at full, and a delegated port reaches none", async () => {
+  it("a connection sees and drives its own sessions' terminals only, and a delegated port none", async () => {
     const r = await rig({ ids: 'counted' })
     const one = await r.service.create(CREATE)
     const two = await r.service.create({ ...CREATE, sessionId: 's2' })
     const { runId } = await r.service.run({ sessionId: 's1', command: 'ls' })
-    const listFor = async (who: ConnectionInfo): Promise<string[]> => {
-      const pages: unknown[] = []
-      for await (const page of terminalsTopicProvider(r.service).snapshot(topic.terminals(), who)) pages.push(page.payload)
-      return (pages[0] as TerminalsState).terminals.map(row => row.id)
-    }
 
-    // A shell is not confined to a session: its own session's terminal is out of reach too.
     const limited = conn('manager', { scope: { mode: 'manager', sessions: ['s2'] } })
-    for (const id of [topic.terminals(), topic.terminal(one), topic.terminal(two), topic.terminalRun(runId)]) {
-      expect(r.broker.authorize(id, limited), id).toBe('forbidden')
-    }
-    expect(await listFor(limited)).toEqual([])
-    const asLimited = (act: string, payload: unknown): Promise<unknown> =>
-      r.registry.resolve('terminal', act)!.handle(
-        { id: 'q', route: { cap: 'terminal', act }, payload, conn: limited, signal: new AbortController().signal } as never,
-        {} as never,
-      )
-    await expect(asLimited('create', { ...CREATE, sessionId: 's2' })).rejects.toMatchObject({ code: 'forbidden_scope' })
-    await expect(asLimited('write', { id: two, data: 'x' })).rejects.toMatchObject({ code: 'forbidden_scope' })
-    await expect(asLimited('run', { sessionId: 's2', command: 'ls' })).rejects.toMatchObject({ code: 'forbidden_scope' })
-    expect(r.service.list().terminals.map(row => row.id)).toEqual([one, two])
-
-    const local = conn('full', { scope: { mode: 'full', sessions: ['s2'] } })
-    expect(r.broker.authorize(topic.terminals(), local)).toBe('ok')
-    expect(r.broker.authorize(topic.terminal(one), local)).toBe('forbidden')
-    expect(r.broker.authorize(topic.terminal(two), local)).toBe('ok')
-    expect(r.broker.authorize(topic.terminalRun(runId), local)).toBe('forbidden')
+    expect(r.broker.authorize(topic.terminals(), limited)).toBe('ok')
+    expect(r.broker.authorize(topic.terminal(one), limited)).toBe('forbidden')
+    expect(r.broker.authorize(topic.terminal(two), limited)).toBe('ok')
+    expect(r.broker.authorize(topic.terminalRun(runId), limited)).toBe('forbidden')
     expect(r.broker.authorize(topic.terminalRun(runId), conn('manager'))).toBe('ok')
-    expect(await listFor(local)).toEqual([two])
+    const pages: unknown[] = []
+    for await (const page of terminalsTopicProvider(r.service).snapshot(topic.terminals(), limited)) pages.push(page.payload)
+    expect((pages[0] as TerminalsState).terminals.map(row => row.id)).toEqual([two])
 
     // The hub judges each action against the connection's sessions by these.
     const sessionOf = (action: string, payload: unknown) => r.registry.resolve('terminal', action)!.spec.sessionOf?.(payload)

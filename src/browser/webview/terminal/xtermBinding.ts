@@ -65,7 +65,9 @@ const sameSize = (a: TerminalSize, b: TerminalSize): boolean => a.cols === b.col
  * again (`reclaim`). A view never answers another view's size with its own,
  * so two views cannot resize the console back and forth. While an ask of this
  * view is on its way the console's size says nothing yet; `landed` ends that,
- * and the caller reads the console's size again.
+ * and the caller reads the console's size again. An ask that `failed` was
+ * never asked: the console's size is not another view's, and the view asks
+ * again the next time it fits.
  */
 export class SizeClaim {
   private asked: TerminalSize | null = null
@@ -91,9 +93,15 @@ export class SizeClaim {
     return true
   }
 
-  /** An ask was answered, or failed. */
+  /** An ask was answered. */
   landed(): void {
     if (this.onTheWay > 0) this.onTheWay -= 1
+  }
+
+  /** An ask did not reach the console. */
+  failed(): void {
+    this.landed()
+    if (this.onTheWay === 0) this.asked = null
   }
 
   /** The console is at `size` (a snapshot or a resize delta). Returns whether this view is displaced. */
@@ -117,14 +125,14 @@ export type ConsoleSizerDeps = {
   fitOwn(): TerminalSize | null
   /** Show the emulator at `size`, the console's. */
   show(size: TerminalSize): void
-  /** Ask the console for `size`; settles once the runtime answered, either way. */
+  /** Ask the console for `size`; resolves once the runtime applied it, rejects when it did not. */
   ask(size: TerminalSize): Promise<unknown>
 }
 
 /**
  * One view's part in sizing a console several views share, over a
  * `SizeClaim`: `fit` when the view's box may have changed, `consoleAt` for
- * every size the topic reports, `acted` when the person acts in the view.
+ * every size the topic reports, `acted` when the person uses the view's page.
  * The console's deltas up to an ask's answer arrive before that answer, so
  * the size last reported is read again once the ask landed.
  */
@@ -148,7 +156,12 @@ export class ConsoleSizer {
       this.claim.landed()
       if (this.reported) this.consoleAt(this.reported)
     }
-    void this.deps.ask(own).then(landed, landed)
+    // Not asked after all: show the size the console has; the next fit asks again.
+    const failed = (): void => {
+      this.claim.failed()
+      if (this.reported && !this.disposed && !this.claim.hasAsked) this.deps.show(this.reported)
+    }
+    void this.deps.ask(own).then(landed, failed)
   }
 
   consoleAt(size: TerminalSize): void {

@@ -278,6 +278,19 @@ describe('SizeClaim', () => {
     expect(claim.wants(wide)).toBe(true)
   })
 
+  it("an ask that failed was never asked: the console's size is not another view's, and the view asks again", () => {
+    const claim = new SizeClaim()
+    expect(claim.wants(wide)).toBe(true)
+    claim.failed()
+    expect(claim.hasAsked).toBe(false)
+    expect(claim.consoleAt(narrow)).toBe(false)
+    expect(claim.wants(wide)).toBe(true)
+    // An older ask failing does not undo a newer one still on its way.
+    expect(claim.wants({ cols: 110, rows: 30 })).toBe(true)
+    claim.failed()
+    expect(claim.hasAsked).toBe(true)
+  })
+
   it("while its own ask is on the way, the console's old size says nothing; once it landed, the console's size decides", () => {
     const claim = new SizeClaim()
     expect(claim.wants(wide)).toBe(true)
@@ -415,22 +428,44 @@ describe('ConsoleSizer', () => {
     expect(shared.size()).toEqual(narrow)
   })
 
-  it('an ask that fails still lets the view follow the console, and a disposed view does nothing', async () => {
+  it('an ask that fails is not taken for another view: the view shows the console and asks again when it next fits', async () => {
     const shown: Size[] = []
-    let own: Size = wide
-    const sizer = new ConsoleSizer({ fitOwn: () => own, show: size => shown.push(size), ask: () => Promise.reject(new Error('gone')) })
-    sizer.fit()
+    const asks: Size[] = []
+    let up = false
+    const sizer = new ConsoleSizer({
+      fitOwn: () => wide,
+      show: size => shown.push(size),
+      ask: size => {
+        asks.push(size)
+        return up ? Promise.resolve() : Promise.reject(new Error('reconnecting'))
+      },
+    })
     sizer.consoleAt(narrow)
     await Promise.resolve()
     await Promise.resolve()
-    // The console never took the size asked for: it is another's.
-    expect(sizer.displaced).toBe(true)
-    expect(shown).toEqual([narrow])
-    sizer.dispose()
-    own = { cols: 90, rows: 30 }
-    sizer.acted()
+    // The link was down: one ask, no retry on its own, and the console's size on show.
+    expect(asks).toEqual([wide])
+    expect(sizer.displaced).toBe(false)
+    expect(shown.at(-1)).toEqual(narrow)
+
+    // The snapshot after the link is back: the view asks for its box again and keeps it.
+    up = true
+    sizer.consoleAt(narrow)
     sizer.consoleAt(wide)
-    expect(shown).toEqual([narrow])
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(asks).toEqual([wide, wide])
+    expect(sizer.displaced).toBe(false)
+  })
+
+  it('a disposed view does nothing', () => {
+    const shown: Size[] = []
+    const sizer = new ConsoleSizer({ fitOwn: () => wide, show: size => shown.push(size), ask: () => Promise.resolve() })
+    sizer.dispose()
+    sizer.fit()
+    sizer.acted()
+    sizer.consoleAt(narrow)
+    expect(shown).toEqual([])
   })
 })
 
