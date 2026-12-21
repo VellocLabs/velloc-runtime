@@ -104,6 +104,9 @@ env:
   E2E_RESOURCES: ${{ inputs.resources || github.event.client_payload.resources || false }}
   E2E_WORKERS: ${{ inputs.workers || github.event.client_payload.workers || '' }}
   SUITE_DIR: suite/github_e2e
+  # Where the runtime's commits, candidates and releases live, whichever
+  # repository runs this workflow.
+  SOURCE_REPO: VellocLabs/velloc-runtime
 
 jobs:
   plan:
@@ -195,11 +198,11 @@ jobs:
           set -euo pipefail
           # A dispatched run is listed under the branch tip it started from,
           # not the commit it built, so only the candidate's manifest decides.
-          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml --commit "$SHA" --status success \
+          runs=$(gh run list --repo "$SOURCE_REPO" --workflow build-beta.yml --commit "$SHA" --status success \
             --limit 20 --json databaseId --jq '.[:5][] | .databaseId')
           for run in $runs; do
             rm -rf candidate
-            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name candidate --dir candidate >/dev/null 2>&1 || continue
+            gh run download "$run" --repo "$SOURCE_REPO" --name candidate --dir candidate >/dev/null 2>&1 || continue
             [ -f candidate/runtime.zip ] && [ -f candidate/manifest.json ] || continue
             built=$(jq -r '.sourceCommit // empty' candidate/manifest.json 2>/dev/null || true)
             own=$(jq -r '.workflowRunId // empty | tostring' candidate/manifest.json 2>/dev/null || true)
@@ -221,6 +224,7 @@ jobs:
       - if: ${{ steps.candidate.outputs.found != 'true' }}
         uses: actions/checkout@v7
         with:
+          repository: ${{ env.SOURCE_REPO }}
           ref: ${{ needs.plan.outputs.runtime }}
           path: src
           persist-credentials: false
@@ -263,7 +267,7 @@ jobs:
                 "runtime-v$K-"*) : ;;
                 *) echo "::error::v$K must pin a runtime-v$K-* release, got '$TAG'"; exit 1 ;;
               esac
-              gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+              gh release download "$TAG" --repo "$SOURCE_REPO" \
                 --pattern runtime.zip --pattern manifest.json --pattern SHA256SUMS \
                 --dir "../legacy-dl/v$K"
               (cd "../legacy-dl/v$K" && sha256sum -c SHA256SUMS)
@@ -364,7 +368,7 @@ jobs:
         with:
           name: e2e-sealed-${{ matrix.shard }}
           path: ${{ env.SUITE_DIR }}/sealed/
-          retention-days: 3
+          retention-days: 14
           if-no-files-found: ignore
       # Numbers only (CPU, memory, phase times), never a test name: uploaded unsealed.
       - name: Upload resource samples

@@ -1112,6 +1112,16 @@ describe('release workflow contract', () => {
     expect(body).toContain('E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards')
   })
 
+  it('release-e2e reads the runtime from its own repository, whichever one runs it', () => {
+    const body = read('release-e2e.yml')
+    expect(parse(body).env.SOURCE_REPO).toBe('VellocLabs/velloc-runtime')
+    expect(body).not.toContain('GITHUB_REPOSITORY')
+    const build = parse(body).jobs.runtime.steps
+      .filter((s: { uses?: string }) => s.uses?.startsWith('actions/checkout'))
+    expect(build).toHaveLength(1)
+    expect(build[0].with.repository).toBe('${{ env.SOURCE_REPO }}')
+  })
+
   describe('release-e2e runtime job takes a candidate only of the asked commit', () => {
     // The environment must reach bash: a WSL bash on Windows drops it.
     const has = (cmd: string) => spawnSync('bash', ['-c', `[ "$CANDIDATE_PROBE" = 1 ] && command -v ${cmd}`], {
@@ -1162,7 +1172,7 @@ describe('release workflow contract', () => {
           FAKE_LIST: JSON.stringify(candidates.map(c => ({ databaseId: Number(c.run), event: c.event ?? 'push' }))),
           FAKE_ROOT: join(dir, 'runs'),
           GITHUB_OUTPUT: output,
-          GITHUB_REPOSITORY: 'owner/runtime',
+          SOURCE_REPO: 'owner/runtime',
           SHA: asked,
         },
       })
@@ -1274,7 +1284,7 @@ describe('release workflow contract', () => {
           FAKE_ROOT: join(dir, 'releases'),
           FAKE_LOG: log,
           GITHUB_OUTPUT: output,
-          GITHUB_REPOSITORY: 'owner/runtime',
+          SOURCE_REPO: 'owner/runtime',
           V: '3',
         },
       })
