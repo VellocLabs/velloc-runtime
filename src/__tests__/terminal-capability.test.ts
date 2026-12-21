@@ -1,7 +1,7 @@
 /**
- * The `terminal` capability on the protocol (F-31), driven through a real
- * ConnectionHub over a real TerminalService on a fake host port: full-only
- * actions and topics, the payload guards, the `terminals` list, the
+ * The `terminal` capability on the protocol (F-31), through a real
+ * ConnectionHub over a real TerminalService on a fake host port: who may see
+ * and drive which terminal, the payload guards, the `terminals` list, the
  * `terminal/<id>` snapshot-then-deltas stream across two connections, and a
  * `terminal.run` followed on its `terminal-run/<runId>` topic.
  */
@@ -9,7 +9,11 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { renderSnapshot } from './_helpers/renderTerminalSnapshot'
 import { CapabilityRegistry } from '../browser/runtimeHub/CapabilityRegistry'
 import { ConnectionHub } from '../browser/runtimeHub/ConnectionHub'
-import { registerTerminalCapability, TERMINALS_STATE_EVENT } from '../browser/runtimeHub/terminalCapability'
+import {
+  registerTerminalCapability,
+  terminalsTopicProvider,
+  TERMINALS_STATE_EVENT,
+} from '../browser/runtimeHub/terminalCapability'
 import { TopicBroker } from '../browser/runtimeHub/TopicBroker'
 import type { ConnectionInfo, RuntimeContext } from '../browser/runtimeHub/types'
 import type { WebUiBridgeContext } from '../browser/worker/webUiBridge'
@@ -152,7 +156,8 @@ afterEach(() => {
   for (const r of rigs.splice(0)) r.dispose()
 })
 
-async function rig() {
+/** `ids: 'counted'` numbers terminals and runs; the default names each `one`. */
+async function rig(options: { ids?: 'counted'; isCliSession?: (sessionId: string) => boolean } = {}) {
   const registry = new CapabilityRegistry()
   const broker = new TopicBroker()
   const webUiBridge: WebUiBridgeContext = {
@@ -182,14 +187,21 @@ async function rig() {
 
   const fake = fakePtyHost()
   let n = 0
+  let ids = 0
+  const cwds: Record<string, string> = { s1: '/proj/s1', s2: '/proj/s2', c1: '/proj/c1' }
   const service = new TerminalService({
     host: () => fake.host(),
     createRequestId: () => `r-${++n}`,
-    sessionCwd: id => (id === 's1' ? '/proj/s1' : undefined),
+    sessionCwd: id => cwds[id],
     coalesceWindowMs: 1,
-    newId: () => 'one',
+    newId: () => (options.ids === 'counted' ? `${++ids}` : 'one'),
+    probeClis: async () => ['codex'],
+    cliConversations: { read: async () => undefined, record: async () => {} },
   })
-  const registration = registerTerminalCapability(registry, broker, { service })
+  const registration = registerTerminalCapability(registry, broker, {
+    service,
+    ...(options.isCliSession ? { isCliSession: options.isCliSession } : {}),
+  })
   service.refreshHost()
   await settle()
 
@@ -221,26 +233,41 @@ async function rig() {
 const CREATE = { sessionId: 's1', cols: 80, rows: 24 }
 
 describe('terminal capability scope', () => {
-  it('declares every action full', async () => {
+  const idOf = (res: ResFrame): string => (res as { result: { id: string } }).result.id
+  const conn = (mode: ScopeMode, over: Partial<ConnectionInfo> = {}): ConnectionInfo =>
+    ({
+      connectionId: mode,
+      clientId: mode,
+      kind: 'cli',
+      scope: { mode, sessions: 'all' },
+      transport: 'message-port',
+      ...over,
+    }) as ConnectionInfo
+
+  it("declares a shell's actions manager and the scan of the host's CLIs full", async () => {
     const r = await rig()
     expect(TERMINAL_ACTION_SCOPES).toEqual({
-      create: 'full',
-      write: 'full',
-      resize: 'full',
-      restart: 'full',
-      close: 'full',
+      create: 'manager',
+      write: 'manager',
+      resize: 'manager',
+      restart: 'manager',
+      close: 'manager',
       rescanClis: 'full',
-      run: 'full',
+      run: 'manager',
     })
-    for (const action of TERMINAL_ACTIONS) expect(r.registry.resolve('terminal', action)!.spec.scope).toBe('full')
+    for (const action of TERMINAL_ACTIONS) {
+      expect(r.registry.resolve('terminal', action)!.spec.scope, action).toBe(TERMINAL_ACTION_SCOPES[action])
+    }
   })
 
-  it.each(['observe', 'control', 'manager'] as const)('a %s connection is refused every action and both topics', async mode => {
+  it.each(['observe', 'control'] as const)('a %s connection is refused every action and every topic', async mode => {
     const r = await rig()
     const full = await r.connect('full-client')
     const created = await full.request('terminal.create', CREATE)
     expect(created.ok).toBe(true)
-    const id = (created as { result: { id: string } }).result.id
+    const id = idOf(created)
+    const run = await full.request('terminal.run', { sessionId: 's1', command: 'ls' })
+    const runId = (run as { result: { runId: string } }).result.runId
 
     const lesser = await r.connect(`${mode}-client`, mode)
     const payloads: Record<(typeof TERMINAL_ACTIONS)[number], unknown> = {
@@ -252,25 +279,133 @@ describe('terminal capability scope', () => {
       rescanClis: {},
       run: { sessionId: 's1', command: 'ls' },
     }
+    const writesBefore = r.fake.shellRequests('writeStdin').length
     for (const action of TERMINAL_ACTIONS) {
       expect(errorCode(await lesser.request(`terminal.${action}`, payloads[action])), action).toBe('forbidden_scope')
     }
     expect(errorCode(await lesser.subscribe(topic.terminals()))).toBe('forbidden_scope')
     expect(errorCode(await lesser.subscribe(topic.terminal(id)))).toBe('forbidden_scope')
+    expect(errorCode(await lesser.subscribe(topic.terminalRun(runId)))).toBe('forbidden_scope')
     // Nothing of it reached the host or the service.
-    expect(r.fake.shellRequests('writeStdin')).toHaveLength(0)
+    expect(r.fake.shellRequests('writeStdin')).toHaveLength(writesBefore)
     expect(r.fake.shellRequests('spawn')).toHaveLength(1)
     expect(await r.service.snapshot(id)).toMatchObject({ cols: 80, rows: 24, state: { kind: 'running' } })
     await settle(2)
     expect(lesser.events).toEqual([])
   })
 
-  it('the topic providers answer full only, by connection scope', async () => {
+  it('a manager connection lists, starts, types into, resizes, follows and closes a terminal, and may not scan for CLIs', async () => {
     const r = await rig()
-    const conn = (mode: ScopeMode): ConnectionInfo =>
-      ({ connectionId: mode, clientId: mode, kind: 'cli', scope: { mode, sessions: 'all' }, transport: 'message-port' }) as ConnectionInfo
+    const desktop = await r.connect('desktop')
+    const paired = await r.connect('paired', 'manager')
+
+    expect((await paired.subscribe(topic.terminals())).ok).toBe(true)
+    const [list] = await paired.eventsFor(topic.terminals(), 1)
+    expect((list!.payload as TerminalsState).available).toBe(true)
+
+    const created = await paired.request('terminal.create', CREATE)
+    expect(created.ok).toBe(true)
+    const id = idOf(created)
+    expect((await paired.subscribe(topic.terminal(id))).ok).toBe(true)
+    expect((await desktop.subscribe(topic.terminal(id))).ok).toBe(true)
+
+    expect((await paired.request('terminal.write', { id, data: 'dir\r' })).ok).toBe(true)
+    expect(r.fake.shellRequests('writeStdin')).toHaveLength(1)
+    expect((await paired.request('terminal.resize', { id, cols: 90, rows: 30 })).ok).toBe(true)
+    expect(await r.service.snapshot(id)).toMatchObject({ cols: 90, rows: 30 })
+
+    // What the shell prints reaches the paired device and the desktop alike.
+    r.fake.output(r.fake.spawned[0]!, 'hello\r\n')
+    await settle()
+    for (const client of [paired, desktop]) {
+      expect(client.on(topic.terminal(id)).some(e => e.type === 'output' && (e.payload as { data: string }).data === 'hello\r\n')).toBe(true)
+    }
+
+    const run = await paired.request('terminal.run', { sessionId: 's1', command: 'git status' })
+    expect(run.ok).toBe(true)
+    expect((await paired.subscribe(topic.terminalRun((run as { result: { runId: string } }).result.runId))).ok).toBe(true)
+
+    expect(errorCode(await paired.request('terminal.rescanClis', {}))).toBe('forbidden_scope')
+    expect((await paired.request('terminal.close', { id })).ok).toBe(true)
+    expect(r.service.has(id)).toBe(false)
+  })
+
+  it("below full a CLI's terminal and every terminal of a CLI session are not listed, streamed or driven", async () => {
+    const r = await rig({ ids: 'counted', isCliSession: sessionId => sessionId === 'c1' })
+    const desktop = await r.connect('desktop')
+    const shell = idOf(await desktop.request('terminal.create', CREATE))
+    const cli = idOf(await desktop.request('terminal.create', { sessionId: 's1', cli: { id: 'codex', start: 'new' }, cols: 80, rows: 24 }))
+    const shellOfCliSession = idOf(await desktop.request('terminal.create', { ...CREATE, sessionId: 'c1' }))
+
+    const paired = await r.connect('paired', 'manager')
+    expect((await paired.subscribe(topic.terminals())).ok).toBe(true)
+    expect((await desktop.subscribe(topic.terminals())).ok).toBe(true)
+    const [pairedList] = await paired.eventsFor(topic.terminals(), 1)
+    const [desktopList] = await desktop.eventsFor(topic.terminals(), 1)
+    expect((pairedList!.payload as TerminalsState).terminals.map(row => row.id)).toEqual([shell])
+    expect((pairedList!.payload as TerminalsState).clis).toEqual([])
+    expect((desktopList!.payload as TerminalsState).terminals.map(row => row.id)).toEqual([shell, cli, shellOfCliSession])
+    expect((desktopList!.payload as TerminalsState).clis).toEqual(['codex'])
+
+    for (const hidden of [cli, shellOfCliSession]) {
+      expect(errorCode(await paired.subscribe(topic.terminal(hidden))), hidden).toBe('forbidden_scope')
+      expect(errorCode(await paired.request('terminal.write', { id: hidden, data: 'x' })), hidden).toBe('forbidden_scope')
+      expect(errorCode(await paired.request('terminal.resize', { id: hidden, cols: 90, rows: 30 })), hidden).toBe('forbidden_scope')
+      expect(errorCode(await paired.request('terminal.restart', { id: hidden })), hidden).toBe('forbidden_scope')
+      expect(errorCode(await paired.request('terminal.close', { id: hidden })), hidden).toBe('forbidden_scope')
+      expect(r.service.has(hidden)).toBe(true)
+    }
+    expect(errorCode(await paired.request('terminal.create', { sessionId: 's1', cli: { id: 'codex', start: 'new' }, cols: 80, rows: 24 }))).toBe('forbidden_scope')
+    expect(errorCode(await paired.request('terminal.create', { ...CREATE, sessionId: 'c1' }))).toBe('forbidden_scope')
+    expect(errorCode(await paired.request('terminal.run', { sessionId: 'c1', command: 'ls' }))).toBe('forbidden_scope')
+    expect(r.fake.shellRequests('writeStdin')).toHaveLength(0)
+    expect(r.fake.shellRequests('spawn')).toHaveLength(3)
+
+    // A later change of the list reaches each connection cut the same way.
+    const another = idOf(await desktop.request('terminal.create', CREATE))
+    await settle(2)
+    expect((paired.on(topic.terminals()).at(-1)!.payload as TerminalsState).terminals.map(row => row.id)).toEqual([shell, another])
+    expect((desktop.on(topic.terminals()).at(-1)!.payload as TerminalsState).terminals).toHaveLength(4)
+    // The desktop drives them all.
+    expect((await desktop.request('terminal.write', { id: cli, data: 'x' })).ok).toBe(true)
+  })
+
+  it("a connection sees and drives its own sessions' terminals only, and a delegated port none", async () => {
+    const r = await rig({ ids: 'counted' })
+    const one = await r.service.create(CREATE)
+    const two = await r.service.create({ ...CREATE, sessionId: 's2' })
+    const { runId } = await r.service.run({ sessionId: 's1', command: 'ls' })
+
+    const limited = conn('manager', { scope: { mode: 'manager', sessions: ['s2'] } })
+    expect(r.broker.authorize(topic.terminals(), limited)).toBe('ok')
+    expect(r.broker.authorize(topic.terminal(one), limited)).toBe('forbidden')
+    expect(r.broker.authorize(topic.terminal(two), limited)).toBe('ok')
+    expect(r.broker.authorize(topic.terminalRun(runId), limited)).toBe('forbidden')
+    expect(r.broker.authorize(topic.terminalRun(runId), conn('manager'))).toBe('ok')
+    const pages: unknown[] = []
+    for await (const page of terminalsTopicProvider(r.service).snapshot(topic.terminals(), limited)) pages.push(page.payload)
+    expect((pages[0] as TerminalsState).terminals.map(row => row.id)).toEqual([two])
+
+    // The hub judges each action against the connection's sessions by these.
+    const sessionOf = (action: string, payload: unknown) => r.registry.resolve('terminal', action)!.spec.sessionOf?.(payload)
+    expect(sessionOf('create', { ...CREATE, sessionId: 's2' })).toBe('s2')
+    expect(sessionOf('run', { sessionId: 's1', command: 'ls' })).toBe('s1')
+    for (const action of ['write', 'resize', 'restart', 'close']) {
+      expect(sessionOf(action, { id: one }), action).toBe('s1')
+      expect(sessionOf(action, { id: two }), action).toBe('s2')
+      expect(sessionOf(action, { id: 'term_nope' }), action).toBeUndefined()
+      expect(sessionOf(action, 'nope'), action).toBeUndefined()
+    }
+    expect(r.registry.resolve('terminal', 'rescanClis')!.spec.sessionOf).toBeUndefined()
+
+    for (const mode of ['manager', 'full'] as const) {
+      const delegated = conn(mode, { delegated: true })
+      expect(r.broker.authorize(topic.terminals(), delegated), mode).toBe('forbidden')
+      expect(r.broker.authorize(topic.terminal(one), delegated), mode).toBe('forbidden')
+      expect(r.broker.authorize(topic.terminalRun(runId), delegated), mode).toBe('forbidden')
+    }
     expect(r.broker.authorize(topic.terminals(), conn('full'))).toBe('ok')
-    expect(r.broker.authorize(topic.terminals(), conn('manager'))).toBe('forbidden')
+    expect(r.broker.authorize(topic.terminals(), conn('control'))).toBe('forbidden')
     expect(r.broker.authorize(topic.terminal('term_missing'), conn('full'))).toBe('not_found')
   })
 })
@@ -476,7 +611,7 @@ describe('terminal topics', () => {
     expect(last.payload).toMatchObject({ status: 'done', output: 'On branch main\nnothing to commit' })
 
     // A lesser connection may not follow a run.
-    const observer = await r.connect('observer', 'manager')
+    const observer = await r.connect('observer', 'control')
     expect(errorCode(await observer.subscribe(runTopic))).toBe('forbidden_scope')
 
     // The run outlives its terminal and goes with its session.

@@ -1,10 +1,10 @@
 /**
  * One xterm.js emulator bound to one `terminal/<id>` topic (F-31): the
  * snapshot replays the screen (answers to queries in it are not sent),
- * deltas stream output, keystrokes go back as `terminal.write`, the host's
- * size drives `terminal.resize`; the find bar is Ctrl+Shift+F. Out of sight
- * the emulator is released, rebuilt from the snapshot when shown
- * (`ViewRetention`). Loaded lazily: this module carries the xterm chunk.
+ * deltas stream output, keystrokes go back as `terminal.write`; while the
+ * console is sized for this view its host's size drives `terminal.resize`
+ * and it answers queries. The find bar is Ctrl+Shift+F. Out of sight the
+ * emulator is released, rebuilt when shown. Lazy: it carries xterm.
  */
 import {
   useCallback,
@@ -38,7 +38,14 @@ import { registerTerminalProbe } from './terminalProbe'
 import { hasScrollback } from './terminalScrollback'
 import { takesFocusOnWheel } from './wheelFocus'
 import { measureViewSight, ViewRetention } from './terminalRetention'
-import { applyTerminalTopicEvent, InputBatcher, ReplayGate, type MirroredTerminal } from './xtermBinding'
+import {
+  answerQueriesUnless,
+  applyTerminalTopicEvent,
+  ConsoleSizer,
+  InputBatcher,
+  ReplayGate,
+  type MirroredTerminal,
+} from './xtermBinding'
 import {
   buildTerminalTheme,
   documentScheme,
@@ -183,49 +190,42 @@ function XtermView({ terminalId, connection, prefs, autoFocus, focusOnWheel, ope
     const input = new InputBatcher(data => request('write', { id: terminalId, data }))
     const replay = new ReplayGate()
     let mirror: MirroredTerminal | null = null
-    let lastSent: { cols: number; rows: number } | null = null
 
-    const sendSize = (cols: number, rows: number): void => {
-      if (!isTerminalSize(cols, rows)) return
-      if (lastSent && lastSent.cols === cols && lastSent.rows === rows) return
-      lastSent = { cols, rows }
-      request('resize', { id: terminalId, cols, rows })
-    }
-    const fit = (): void => {
-      const dims = fitAddon.proposeDimensions()
-      // A hidden host measures 0×0 (NaN): nothing to apply, nothing to send.
-      if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return
-      if (dims.cols < 2 || dims.rows < 1) return
-      if (dims.cols !== term.cols || dims.rows !== term.rows) term.resize(dims.cols, dims.rows)
-      sendSize(term.cols, term.rows)
-    }
+    const sizer = new ConsoleSizer({
+      fitOwn: () => {
+        const dims = fitAddon.proposeDimensions()
+        // A hidden host measures 0×0 (NaN): nothing to apply, nothing to ask for.
+        if (!dims || !Number.isFinite(dims.cols) || !Number.isFinite(dims.rows)) return null
+        if (dims.cols < 2 || dims.rows < 1) return null
+        if (dims.cols !== term.cols || dims.rows !== term.rows) term.resize(dims.cols, dims.rows)
+        return isTerminalSize(term.cols, term.rows) ? { cols: term.cols, rows: term.rows } : null
+      },
+      show: size => {
+        if (!isTerminalSize(size.cols, size.rows)) return
+        if (size.cols !== term.cols || size.rows !== term.rows) term.resize(size.cols, size.rows)
+      },
+      // A failure: the link is down, or the terminal has gone and the topic's state delta says so.
+      ask: size => connection.request(`${TERMINAL_CAPABILITY}.resize`, { id: terminalId, ...size }),
+    })
     const fitter = new FitScheduler({
       measure: () => ({ width: host.clientWidth, height: host.clientHeight }),
-      fit,
+      fit: () => sizer.fit(),
       debounceMs: FIT_DEBOUNCE_MS,
     })
     fitterRef.current = fitter
-    const hasFocus = (): boolean => host.contains(document.activeElement)
+    // With several views on the terminal, the one the console is sized for answers its queries.
+    const answerQueries = answerQueriesUnless(term.parser, () => sizer.displaced)
+    // The person using this page (a key, a pointer press or a paste anywhere in it) sizes the
+    // console for this view again: another device that showed the terminal may be gone by now.
+    const acted = (): void => sizer.acted()
+    const page = host.ownerDocument
+    const ACTED_EVENTS = ['keydown', 'pointerdown', 'paste'] as const
+    for (const type of ACTED_EVENTS) page.addEventListener(type, acted, { capture: true })
 
     const unsubscribe = connection.subscribe(topic.terminal(terminalId), event => {
       const next = applyTerminalTopicEvent(term, mirror, event, replay)
-      if (event.form === 'snapshot') {
-        mirror = next
-        // Our own size wins while this view is focused; the first snapshot
-        // adopts the console's size until the host has measured itself.
-        fitter.fitNow()
-        return
-      }
-      if (event.type === 'resize' && next && next !== mirror) {
-        mirror = next
-        if (hasFocus()) {
-          lastSent = null
-          fitter.fitNow()
-        } else if (next.cols !== term.cols || next.rows !== term.rows) {
-          term.resize(next.cols, next.rows)
-        }
-        return
-      }
+      // The console's size, from a snapshot or a change of it: this view's own, or another view's to show.
+      if (next && (event.form === 'snapshot' || (event.type === 'resize' && next !== mirror))) sizer.consoleAt(next)
       mirror = next
     })
 
@@ -303,11 +303,14 @@ function XtermView({ terminalId, connection, prefs, autoFocus, focusOnWheel, ope
     })
 
     return () => {
+      sizer.dispose()
       releaseProbe()
       fitterRef.current = null
       fitter.dispose()
       observer?.disconnect()
       host.removeEventListener('wheel', onWheel, { capture: true })
+      for (const type of ACTED_EVENTS) page.removeEventListener(type, acted, { capture: true })
+      answerQueries()
       releaseTheme()
       unsubscribe()
       dataDisposable.dispose()

@@ -409,6 +409,12 @@ export class TerminalService {
     return this.records.has(id)
   }
 
+  /** Whose terminal `id` is and whether it runs a coding-agent CLI; undefined for an id not held. */
+  ownerOf(id: string): { sessionId: string; cli: boolean } | undefined {
+    const record = this.records.get(id)
+    return record ? { sessionId: record.sessionId, cli: record.cli !== null } : undefined
+  }
+
   /** The terminal as it is now; its `scrollback` redraws the screen and history on a reset emulator of that size. */
   async snapshot(id: string): Promise<TerminalSnapshot | undefined> {
     const record = this.records.get(id)
@@ -499,6 +505,8 @@ export class TerminalService {
     if (!isTerminalSize(cols, rows)) {
       throw wireError('bad_payload', 'terminal: cols and rows must be integers in 1..1000')
     }
+    // The size it already has: nothing to tell the console or the views.
+    if (cols === record.cols && rows === record.rows) return
     record.cols = cols
     record.rows = rows
     record.screen.resize(cols, rows)
@@ -596,6 +604,11 @@ export class TerminalService {
 
   runState(runId: string): TerminalRunState | undefined {
     return this.runs.get(runId)?.state
+  }
+
+  /** The session `runId` was typed for; undefined for a run not held. */
+  runSession(runId: string): string | undefined {
+    return this.runs.get(runId)?.sessionId
   }
 
   /** Kill the shell and forget the terminal. */

@@ -107,7 +107,7 @@ const noStore: TerminalsStore = { get: () => null, subscribe: () => () => {} }
 
 /**
  * The `terminals` topic's state: null until its snapshot lands, and null for
- * good on a connection without the `terminal` grant (the topic is `full`).
+ * good on a connection without the `terminal` grant (the topic is `manager`).
  */
 export function useTerminalsState(conn: RuntimeConnection | null): TerminalsState | null {
   const store = conn ? terminalsStoreFor(conn) : noStore

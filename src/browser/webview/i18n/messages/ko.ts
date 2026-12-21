@@ -2580,7 +2580,7 @@ export const ko: Messages = {
   'settings.remoteAccess.disableConfirmButton': '끄기',
   'settings.remoteAccess.confirmEnableTitle': '원격 액세스를 사용하시겠습니까?',
   'settings.remoteAccess.confirmEnableBody':
-    '원격 액세스는 평문 HTTP로 동작하며 트래픽이 암호화되지 않습니다. VPN 또는 신뢰하는 네트워크에서만 사용하세요. 액세스 링크를 가진 원격 디바이스는 세션을 읽고 에이전트를 구동할 수 있습니다.',
+    '원격 액세스는 평문 HTTP로 동작하며 트래픽이 암호화되지 않습니다. VPN 또는 신뢰하는 네트워크에서만 사용하세요. 액세스 링크를 가진 원격 디바이스는 세션을 읽고 에이전트를 구동하며 이 컴퓨터의 터미널에서 명령을 실행할 수 있습니다.',
   'settings.remoteAccess.confirmEnableButton': '사용',
 
   // ── 설정 — 플러그인 ───────────────────────────────────────────────────

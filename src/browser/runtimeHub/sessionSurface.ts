@@ -356,8 +356,9 @@ const rowsVisibleTo = <T>(conn: ConnectionInfo, rows: readonly T[], key: keyof T
   rows.filter(row => sessionVisibleTo(conn, (row as Record<string, unknown>)[key]))
 
 /**
- * Security: a CLI session (F-34) is a terminal, which is `full` scope, and its
- * title is terminal output, so a connection below `full` never sees one.
+ * Security: a CLI session (F-34) is a coding-agent CLI's terminal, which is
+ * `full` scope, and its title is terminal output, so a connection below
+ * `full` never sees one.
  */
 const seesCliSessions = (conn: ConnectionInfo): boolean => conn.scope.mode === 'full'
 const isCliSessionRow = (row: unknown): boolean =>

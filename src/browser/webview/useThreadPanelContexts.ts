@@ -8,6 +8,22 @@ import { useMcpAuth } from './mcpAuthView'
 import { useResolvedConnection, useTerminalsState } from './terminal/useTerminals'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 
+/**
+ * Whether a thread offers Run on a one-line shell block (F-31): with the
+ * `terminal.run` grant, on a host that has terminals, in a thread that can
+ * act, and in a shell that has a Terminal pane to show the terminal the
+ * command ran in.
+ */
+export function offersShellRun(input: {
+  readOnly: boolean
+  hasSession: boolean
+  terminalsAvailable: boolean
+  granted: boolean
+  hasTerminalPane: boolean
+}): boolean {
+  return !input.readOnly && input.hasSession && input.terminalsAvailable && input.granted && input.hasTerminalPane
+}
+
 /** The context values a thread hands its cards: background tasks, connectors, the right panel, shell commands and file paths. */
 export function useThreadPanelContexts({
   state,
@@ -129,19 +145,20 @@ export function useThreadPanelContexts({
     }),
     [onOpenFileInPanel, onOpenDiffInPanel, onOpenSkillInPanel, onOpenWorkspaceDiff],
   )
-  // One-line shell blocks run in this session's terminal (F-31): offered only
-  // with the `terminal.run` grant, on a host that has terminals, in a thread
-  // that can act.
+  // One-line shell blocks run in this session's terminal (F-31).
   const shellConnection = useResolvedConnection(runtimeConnection)
   const terminalsAvailable = useTerminalsState(shellConnection)?.available === true
   const shellSessionId = state.snapshot?.sessionId ?? null
   const shellCommandValue = useMemo<ShellCommandContextValue>(() => {
     const canRun =
-      !readOnly &&
       shellConnection !== null &&
-      shellSessionId !== null &&
-      terminalsAvailable &&
-      shellConnection.can(TERMINAL_CAPABILITY, 'run')
+      offersShellRun({
+        readOnly: !!readOnly,
+        hasSession: shellSessionId !== null,
+        terminalsAvailable,
+        granted: shellConnection.can(TERMINAL_CAPABILITY, 'run'),
+        hasTerminalPane: onOpenTerminalInPanel !== undefined,
+      })
     return {
       connection: shellConnection,
       sessionId: shellSessionId,

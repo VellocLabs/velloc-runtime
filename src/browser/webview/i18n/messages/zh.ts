@@ -2556,7 +2556,7 @@ export const zh: Messages = {
   'settings.remoteAccess.disableConfirmButton': '关闭',
   'settings.remoteAccess.confirmEnableTitle': '启用远程访问？',
   'settings.remoteAccess.confirmEnableBody':
-    '远程访问使用未加密的 HTTP 明文传输，请只在 VPN 或你信任的网络上启用。持有访问链接的远程设备可以读取你的会话并驱动智能体。',
+    '远程访问使用未加密的 HTTP 明文传输，请只在 VPN 或你信任的网络上启用。持有访问链接的远程设备可以读取你的会话、驱动智能体，并在这台电脑的终端里运行命令。',
   'settings.remoteAccess.confirmEnableButton': '启用',
 
   // ── 设置 — 插件 ───────────────────────────────────────────────────────

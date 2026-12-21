@@ -1317,10 +1317,11 @@ export class SharedWorkerSessionManager {
     this.closeTerminalsForSession =
       options.closeTerminalsForSession ??
       (sessionId => this.bootServices.terminals.closeForSession(sessionId))
-    // The `terminal` capability and its two topics (F-31), over the runtime's
-    // own terminal service — all `full`.
+    // The `terminal` capability and its topics (F-31), over the runtime's own
+    // terminal service: `manager`, and a CLI session's terminals `full` (F-34).
     registerTerminalCapability(this.runtimeHub.registry, this.runtimeHub.broker, {
       service: this.bootServices.terminals,
+      isCliSession: sessionId => cliOfTypeInAnyChannel(this.sessions.get(sessionId)?.templateType) !== undefined,
     })
     // A CLI session's running indicator follows its CLI (F-34).
     this.bootServices.terminals.subscribe(event => {

@@ -2614,7 +2614,7 @@ export const de: Messages = {
   'settings.remoteAccess.disableConfirmButton': 'Ausschalten',
   'settings.remoteAccess.confirmEnableTitle': 'Remote-Zugriff aktivieren?',
   'settings.remoteAccess.confirmEnableBody':
-    'Der Remote-Zugriff läuft über unverschlüsseltes HTTP — der Verkehr ist NICHT verschlüsselt. Aktiviere ihn nur in einem VPN oder einem Netzwerk, dem du vertraust. Ein Remote-Gerät mit dem Zugangslink kann deine Sitzungen lesen und den Agenten steuern.',
+    'Der Remote-Zugriff läuft über unverschlüsseltes HTTP — der Verkehr ist NICHT verschlüsselt. Aktiviere ihn nur in einem VPN oder einem Netzwerk, dem du vertraust. Ein Remote-Gerät mit dem Zugangslink kann deine Sitzungen lesen, den Agenten steuern und im Terminal Befehle auf diesem Computer ausführen.',
   'settings.remoteAccess.confirmEnableButton': 'Aktivieren',
 
   // ── Einstellungen — Plugins ────────────────────────────────────────────

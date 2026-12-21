@@ -2585,7 +2585,7 @@ export const ja: Messages = {
   'settings.remoteAccess.disableConfirmButton': 'オフにする',
   'settings.remoteAccess.confirmEnableTitle': 'リモートアクセスを有効にしますか？',
   'settings.remoteAccess.confirmEnableBody':
-    'リモートアクセスは平文の HTTP で動作し、トラフィックは暗号化されません。VPN または信頼できるネットワークでのみ有効にしてください。アクセスリンクを持つリモートデバイスは、セッションを読み取り、エージェントを操作できます。',
+    'リモートアクセスは平文の HTTP で動作し、トラフィックは暗号化されません。VPN または信頼できるネットワークでのみ有効にしてください。アクセスリンクを持つリモートデバイスは、セッションを読み取り、エージェントを操作し、このコンピューターのターミナルでコマンドを実行できます。',
   'settings.remoteAccess.confirmEnableButton': '有効にする',
 
   // ── 設定 — プラグイン ─────────────────────────────────────────────────

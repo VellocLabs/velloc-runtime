@@ -266,6 +266,14 @@ describe('TerminalService output', () => {
     expect((await r.service.snapshot(id))!.title).toBe('Other')
   })
 
+  it("leaves the console's queries to a view: its own screen types no answer at the shell", async () => {
+    const r = await ready()
+    await r.service.create({ sessionId: 's1', cols: 80, rows: 24 })
+    r.output(r.spawned[0]!, 'one\r\n\x1b[c\x1b[6n\x1b[?25$p')
+    await settle(5)
+    expect(r.shellRequests('writeStdin')).toEqual([])
+  })
+
   it('writes keystrokes as UTF-8 to the child and nothing once it has exited', async () => {
     const r = await ready()
     const id = await r.service.create({ sessionId: 's1', cols: 80, rows: 24 })
@@ -295,6 +303,16 @@ describe('TerminalService size, exit and restart', () => {
     expect(r.events).toContainEqual({ kind: 'resize', id, cols: 100, rows: 30 })
     expect(await r.service.snapshot(id)).toMatchObject({ cols: 100, rows: 30 })
     await expect(r.service.resize(id, 0, 30)).rejects.toSatisfy(e => codeOf(e) === 'bad_payload')
+  })
+
+  it('a resize to the size the terminal has tells neither the console nor the listeners', async () => {
+    const r = await ready()
+    const id = await r.service.create({ sessionId: 's1', cols: 80, rows: 24 })
+    await r.service.resize(id, 80, 24)
+    await r.service.resize(id, 100, 30)
+    await r.service.resize(id, 100, 30)
+    expect(r.shellRequests('resize')).toHaveLength(1)
+    expect(r.events.filter(e => e.kind === 'resize')).toEqual([{ kind: 'resize', id, cols: 100, rows: 30 }])
   })
 
   it('a resize while the host is still starting the console reaches the console once it exists', async () => {

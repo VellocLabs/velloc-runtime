@@ -1,9 +1,13 @@
 /**
- * `terminal` on the protocol (F-31): actions create / write / resize / restart / close / run; topics
- * `terminals` and `terminal-run/<runId>` (the whole object per `state` delta) and `terminal/<id>` (size,
- * title, state, scrollback, then output / resize / title / state deltas). This file only translates.
- * Security: every action and topic is `full` — a terminal runs programs on the host as the person and
- * shows whatever they print. Guards refuse unknown fields, oversized writes, bad sizes, unknown shells,
+ * Security: `terminal` on the protocol (F-31): actions create / write / resize / restart / close / run;
+ * topics `terminals` and `terminal-run/<runId>` (the whole object per `state` delta) and `terminal/<id>`
+ * (size, title, state, scrollback, then output / resize / title / state deltas). This file only
+ * translates. A terminal runs programs on the host as the person and shows whatever they print, so every
+ * action and topic needs `manager` (the desktop, or a device the person paired as their own), a session
+ * the connection may use, and a port that is not a delegated one. The session says which terminals a
+ * connection lists and drives; the shell in one is not confined to that session. A coding-agent CLI's
+ * terminal and every terminal of a CLI session (F-34) stay `full`: below it they are not listed, not
+ * streamed and not driven. Guards refuse unknown fields, oversized writes, bad sizes, unknown shells,
  * and a run's command of more than one line or with a control character.
  */
 import { parseTopic, topic, wireError, type TopicId } from '../runtimeProtocol'
@@ -24,7 +28,7 @@ import {
   type TerminalsState,
 } from '../../terminal/protocol'
 import type { TerminalService, TerminalServiceEvent } from '../../terminal/TerminalService'
-import type { CapabilityRegistry } from './CapabilityRegistry'
+import { scopeAllows, type CapabilityRegistry } from './CapabilityRegistry'
 import type { TopicBroker } from './TopicBroker'
 import type { ActionSpec, ConnectionInfo, SnapshotPage, TopicProvider } from './types'
 
@@ -91,16 +95,51 @@ function guardsFor(service: TerminalService | null): Record<TerminalAction, (pay
   }
 }
 
-const fullOnly = (_id: TopicId, conn: ConnectionInfo): boolean => conn.scope.mode === 'full'
+/** Which sessions are a coding-agent CLI's (F-34); absent, none is. */
+export type TerminalCapabilityOptions = {
+  service: TerminalService | null
+  isCliSession?: (sessionId: string) => boolean
+}
 
-/** `terminals`: the whole list as the snapshot, and again in every `state` delta. */
-export function terminalsTopicProvider(service: TerminalService | null): TopicProvider {
+/**
+ * Security: who may see and drive which terminal. `reaches` is the bar every topic has; `mayUse` adds
+ * the terminal's own: its session is one of the connection's, and below `full` it is neither a CLI's
+ * terminal nor a terminal of a CLI session.
+ */
+function accessRules(isCliSession: (sessionId: string) => boolean) {
+  const reaches = (conn: ConnectionInfo): boolean => scopeAllows(conn.scope.mode, 'manager') && !conn.delegated
+  const inSessions = (conn: ConnectionInfo, sessionId: string): boolean =>
+    conn.scope.sessions === 'all' || conn.scope.sessions.includes(sessionId)
+  const desktopOnly = (owner: { sessionId: string; cli: boolean }): boolean => owner.cli || isCliSession(owner.sessionId)
+  const mayUse = (conn: ConnectionInfo, owner: { sessionId: string; cli: boolean }): boolean =>
+    reaches(conn) && inSessions(conn, owner.sessionId) && (conn.scope.mode === 'full' || !desktopOnly(owner))
+  /** The `terminals` state as `conn` may see it: its own sessions' rows, and below `full` no CLI. */
+  const listFor = (conn: ConnectionInfo, state: TerminalsState): TerminalsState => {
+    const full = conn.scope.mode === 'full'
+    if (full && conn.scope.sessions === 'all') return state
+    return {
+      ...state,
+      clis: full ? state.clis : [],
+      terminals: state.terminals.filter(row => mayUse(conn, { sessionId: row.sessionId, cli: row.cli !== undefined })),
+    }
+  }
+  return { reaches, mayUse, desktopOnly, listFor }
+}
+
+type AccessRules = ReturnType<typeof accessRules>
+
+const isTerminalsState = (value: unknown): value is TerminalsState =>
+  isDict(value) && Array.isArray(value.terminals) && Array.isArray(value.clis)
+
+/** `terminals`: the list as the connection may see it, as the snapshot and again in every `state` delta. */
+export function terminalsTopicProvider(service: TerminalService | null, rules: AccessRules = accessRules(() => false)): TopicProvider {
   return {
     matches: id => id === topic.terminals(),
-    authorize: fullOnly,
-    async *snapshot(): AsyncIterable<SnapshotPage> {
-      yield { type: TERMINALS_STATE_EVENT, payload: service?.list() ?? NO_TERMINALS }
+    authorize: (_id, conn) => rules.reaches(conn),
+    async *snapshot(_id, conn): AsyncIterable<SnapshotPage> {
+      yield { type: TERMINALS_STATE_EVENT, payload: rules.listFor(conn, service?.list() ?? NO_TERMINALS) }
     },
+    project: (_id, conn, evt) => (isTerminalsState(evt.payload) ? rules.listFor(conn, evt.payload) : evt.payload),
   }
 }
 
@@ -110,7 +149,7 @@ export function terminalsTopicProvider(service: TerminalService | null): TopicPr
  * replay ring, gets — then its deltas. An id the service does not hold is
  * `not_found`, which is why `matches` asks the service.
  */
-export function terminalTopicProvider(service: TerminalService | null): TopicProvider {
+export function terminalTopicProvider(service: TerminalService | null, rules: AccessRules = accessRules(() => false)): TopicProvider {
   const terminalIdOf = (id: TopicId): string | null => {
     const parsed = parseTopic(id)
     return parsed?.family === 'terminal' ? parsed.terminalId : null
@@ -120,7 +159,11 @@ export function terminalTopicProvider(service: TerminalService | null): TopicPro
       const terminalId = terminalIdOf(id)
       return terminalId !== null && (service?.has(terminalId) ?? false)
     },
-    authorize: fullOnly,
+    authorize: (id, conn) => {
+      const terminalId = terminalIdOf(id)
+      const owner = terminalId === null ? undefined : service?.ownerOf(terminalId)
+      return owner !== undefined && rules.mayUse(conn, owner)
+    },
     async *snapshot(id): AsyncIterable<SnapshotPage> {
       const terminalId = terminalIdOf(id)
       const snapshot = terminalId === null ? undefined : await service?.snapshot(terminalId)
@@ -130,7 +173,7 @@ export function terminalTopicProvider(service: TerminalService | null): TopicPro
 }
 
 /** `terminal-run/<runId>`: the run's whole state as the snapshot and in every `state` delta. */
-export function terminalRunTopicProvider(service: TerminalService | null): TopicProvider {
+export function terminalRunTopicProvider(service: TerminalService | null, rules: AccessRules = accessRules(() => false)): TopicProvider {
   const runIdOf = (id: TopicId): string | null => {
     const parsed = parseTopic(id)
     return parsed?.family === 'terminalRun' ? parsed.runId : null
@@ -140,7 +183,11 @@ export function terminalRunTopicProvider(service: TerminalService | null): Topic
       const runId = runIdOf(id)
       return runId !== null && (service?.hasRun(runId) ?? false)
     },
-    authorize: fullOnly,
+    authorize: (id, conn) => {
+      const runId = runIdOf(id)
+      const sessionId = runId === null ? undefined : service?.runSession(runId)
+      return sessionId !== undefined && rules.mayUse(conn, { sessionId, cli: false })
+    },
     async *snapshot(id): AsyncIterable<SnapshotPage> {
       const runId = runIdOf(id)
       const state = runId === null ? undefined : service?.runState(runId)
@@ -157,20 +204,54 @@ export function terminalRunTopicProvider(service: TerminalService | null): Topic
 export function registerTerminalCapability(
   registry: CapabilityRegistry,
   broker: TopicBroker,
-  options: { service: TerminalService | null },
+  options: TerminalCapabilityOptions,
 ): { dispose(): void } {
   const { service } = options
-  broker.registerProvider(terminalsTopicProvider(service))
-  broker.registerProvider(terminalTopicProvider(service))
-  broker.registerProvider(terminalRunTopicProvider(service))
+  const rules = accessRules(options.isCliSession ?? (() => false))
+  broker.registerProvider(terminalsTopicProvider(service, rules))
+  broker.registerProvider(terminalTopicProvider(service, rules))
+  broker.registerProvider(terminalRunTopicProvider(service, rules))
 
   const guards = guardsFor(service)
+  // The session an action is about: the one its payload names, or the one its terminal belongs to.
+  const namedSession = (payload: unknown): string | undefined =>
+    isDict(payload) && isString(payload.sessionId) ? payload.sessionId : undefined
+  const terminalSession = (payload: unknown): string | undefined =>
+    isDict(payload) && isString(payload.id) ? service?.ownerOf(payload.id)?.sessionId : undefined
+  const sessionOf: Partial<Record<TerminalAction, (payload: unknown) => string | undefined>> = {
+    create: namedSession,
+    run: namedSession,
+    write: terminalSession,
+    resize: terminalSession,
+    restart: terminalSession,
+    close: terminalSession,
+  }
   const actions = Object.fromEntries(
     TERMINAL_ACTIONS.map(action => [
       action,
-      { scope: TERMINAL_ACTION_SCOPES[action], guard: guards[action] } satisfies ActionSpec,
+      {
+        scope: TERMINAL_ACTION_SCOPES[action],
+        guard: guards[action],
+        ...(sessionOf[action] ? { sessionOf: sessionOf[action] } : {}),
+      } satisfies ActionSpec,
     ]),
   )
+
+  /** Security: below `full`, an action about a CLI's terminal or a CLI session is refused before it runs. */
+  const refuseDesktopOnly = (act: TerminalAction, payload: unknown, conn: ConnectionInfo): void => {
+    if (conn.scope.mode === 'full' || !isDict(payload)) return
+    const owner =
+      act === 'create' || act === 'run'
+        ? isString(payload.sessionId)
+          ? { sessionId: payload.sessionId, cli: payload.cli !== undefined }
+          : undefined
+        : isString(payload.id)
+          ? service?.ownerOf(payload.id)
+          : undefined
+    if (owner && rules.desktopOnly(owner)) {
+      throw wireError('forbidden_scope', `terminal.${act}: a coding-agent CLI's terminal needs scope 'full'`)
+    }
+  }
 
   registry.registerCapability({
     cap: TERMINAL_CAPABILITY,
@@ -178,6 +259,7 @@ export function registerTerminalCapability(
     handle: async request => {
       if (!service) throw wireError('host_unavailable', 'terminal: this runtime has no terminal service')
       const payload = request.payload
+      refuseDesktopOnly(request.route.act as TerminalAction, payload, request.conn)
       switch (request.route.act as TerminalAction) {
         case 'create':
           return { id: await service.create(payload as TerminalCreatePayload) }

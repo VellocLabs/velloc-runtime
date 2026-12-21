@@ -2622,7 +2622,7 @@ export const fr: Messages = {
   'settings.remoteAccess.disableConfirmButton': 'Désactiver',
   'settings.remoteAccess.confirmEnableTitle': 'Activer l’accès à distance ?',
   'settings.remoteAccess.confirmEnableBody':
-    'L’accès à distance fonctionne en HTTP en clair : le trafic N’EST PAS chiffré. Ne l’activez que sur un VPN ou un réseau de confiance. Un appareil distant disposant du lien d’accès peut lire vos sessions et piloter l’agent.',
+    'L’accès à distance fonctionne en HTTP en clair : le trafic N’EST PAS chiffré. Ne l’activez que sur un VPN ou un réseau de confiance. Un appareil distant disposant du lien d’accès peut lire vos sessions, piloter l’agent et exécuter des commandes dans le terminal de cet ordinateur.',
   'settings.remoteAccess.confirmEnableButton': 'Activer',
 
   // ── Paramètres — Extensions ────────────────────────────────────────────

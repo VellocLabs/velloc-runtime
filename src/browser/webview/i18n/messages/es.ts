@@ -2618,7 +2618,7 @@ export const es: Messages = {
   'settings.remoteAccess.disableConfirmButton': 'Desactivar',
   'settings.remoteAccess.confirmEnableTitle': '¿Activar el acceso remoto?',
   'settings.remoteAccess.confirmEnableBody':
-    'El acceso remoto funciona sobre HTTP sin cifrar: el tráfico NO está cifrado. Actívelo solo en una VPN o en una red de confianza. Un dispositivo remoto con el enlace de acceso puede leer sus sesiones y dirigir el agente.',
+    'El acceso remoto funciona sobre HTTP sin cifrar: el tráfico NO está cifrado. Actívelo solo en una VPN o en una red de confianza. Un dispositivo remoto con el enlace de acceso puede leer sus sesiones, dirigir el agente y ejecutar comandos en el terminal de este equipo.',
   'settings.remoteAccess.confirmEnableButton': 'Activar',
 
   // ── Configuración — Complementos ───────────────────────────────────────
