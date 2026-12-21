@@ -456,7 +456,7 @@ export type MultiSessionClientsResult = {
   ) => Promise<boolean>
   /** Re-inits an empty session from its type's last choice (F-9); false when it has no client. */
   reapplyLastChoice: (sessionId: string) => boolean
-  /** Whether the session's live client is busy, not settled, or holds messages. */
+  /** Whether the session's live client is busy, mid-request, or holds messages. */
   isSessionInUse: (sessionId: string) => boolean
   interrupt: () => Promise<void>
   /**
@@ -496,6 +496,8 @@ export function useMultiSessionClients(
   options: MultiSessionClientsOptions,
 ): MultiSessionClientsResult {
   const clientsRef = useRef(new Map<string, BrowserRuntimeClient>())
+  /** The client a reuse deferred a last-choice re-init for, per session. */
+  const deferredLastChoiceRef = useRef(new Map<string, BrowserRuntimeClient>())
   const unsubscribersRef = useRef(new Map<string, () => void>())
   const summaryDigestsRef = useRef(new Map<string, string>())
   // Per session: the transcript last derived from and its metadata, so a
@@ -651,6 +653,7 @@ export function useMultiSessionClients(
     summaryDigestsRef.current.delete(sessionId)
     derivedMetadataRef.current.delete(sessionId)
     boundActionsRef.current.delete(sessionId)
+    deferredLastChoiceRef.current.delete(sessionId)
 
     const client = clientsRef.current.get(sessionId)
     if (client) {
@@ -1129,16 +1132,35 @@ export function useMultiSessionClients(
   const isSessionInUse = useCallback((sessionId: string): boolean => {
     const client = clientsRef.current.get(sessionId)
     if (!client) return false
-    const state = client.getState()
-    // A client still starting may be mid re-init from an earlier reuse.
-    return state.status === 'initializing' || clientIsInUse(state)
+    return clientIsInUse(client.getState())
   }, [])
 
   const reapplyLastChoice = useCallback((sessionId: string): boolean => {
     const client = clientsRef.current.get(sessionId)
     if (!client) return false
+    const state = client.getState()
     // A busy session or one with messages keeps its folder and environment.
-    if (clientIsInUse(client.getState())) return true
+    if (clientIsInUse(state)) return true
+    if (state.status === 'initializing') {
+      // A start is still in flight. One that already takes the last choice
+      // needs nothing; any other is re-inited once it settles, so a second
+      // init never races the first.
+      if (client.isApplyingLastChoice() || deferredLastChoiceRef.current.has(sessionId)) return true
+      deferredLastChoiceRef.current.set(sessionId, client)
+      let unsubscribe: (() => void) | undefined
+      const settle = (next: BrowserRuntimeClientState): void => {
+        const current = clientsRef.current.get(sessionId) === client
+        if (current && next.status === 'initializing') return
+        unsubscribe?.()
+        if (deferredLastChoiceRef.current.get(sessionId) === client) {
+          deferredLastChoiceRef.current.delete(sessionId)
+        }
+        if (!current || next.status === 'error' || clientIsInUse(next)) return
+        void client.reinitFromLastChoice().catch(() => {})
+      }
+      unsubscribe = client.subscribe(settle)
+      return true
+    }
     void client.reinitFromLastChoice().catch(() => {})
     return true
   }, [])

@@ -152,6 +152,8 @@ export class BrowserRuntimeClient {
    * (UI thread initiation → SharedWorker reply).
    */
   private startSpan: TraceSpan | null = null
+  /** Whether the in-flight (or latest) init takes the type's last choice. */
+  private appliesLastChoice = false
   private readyWaiters: Array<(snapshot: AgentRuntimeWorkerSnapshot) => void> =
     []
   private stateWaiters: Array<(snapshot: AgentRuntimeWorkerSnapshot) => void> =
@@ -213,6 +215,11 @@ export class BrowserRuntimeClient {
     return snapshot
   }
 
+  /** Whether the in-flight (or latest) init takes the type's last choice (F-9). */
+  isApplyingLastChoice(): boolean {
+    return this.appliesLastChoice
+  }
+
   subscribe(listener: StateListener): () => void {
     this.listeners.add(listener)
     listener(this.getState())
@@ -259,6 +266,7 @@ export class BrowserRuntimeClient {
       parentSpanId: startSpan.spanId,
       attrs: { sessionId: this.initPayload.sessionId },
     })
+    this.appliesLastChoice = this.initPayload.startFromLastChoice === true
     await this.transport.postMessage({
       type: 'worker.init',
       payload: { ...this.initPayload, traceId: startSpan.traceId },
@@ -922,6 +930,7 @@ export class BrowserRuntimeClient {
   private async reinitInPlace(
     once: Partial<AgentRuntimeWorkerInitPayload> = {},
   ): Promise<BrowserRuntimeClientState> {
+    this.appliesLastChoice = once.startFromLastChoice === true
     if (!this.transport) {
       this.initPayload = { ...this.initPayload, ...once }
       return this.start()
