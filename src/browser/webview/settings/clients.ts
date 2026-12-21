@@ -250,6 +250,13 @@ export function memorySessionEnvironmentName(
   return bridge.request(createBridgeRoute('memory', 'sessionEnvironmentName'), payload)
 }
 
+export function memoryWriteSessionEnvironment(
+  bridge: NexusSettingsBridge,
+  payload: { sessionId: string; name: string; env: Record<string, string>; folders: string[] },
+): Promise<BrowserBridgeResult<'memory', 'writeSessionEnvironment'>> {
+  return bridge.request(createBridgeRoute('memory', 'writeSessionEnvironment'), payload)
+}
+
 export function memoryAddSessionFolders(
   bridge: NexusSettingsBridge,
   payload: { sessionId: string; folders: string[] },

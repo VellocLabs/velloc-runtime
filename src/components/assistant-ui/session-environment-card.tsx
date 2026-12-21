@@ -30,9 +30,9 @@ import { FOLDER_ROWS_SHOWN, folderRowsOf } from "./environment-card-model";
  * The rail's Environment card (F-9): where the session runs — this computer,
  * its folders (the main one first, the rest as peers) — with its instructions,
  * its memory. A session with no saved environment offers Save, which makes one
- * from its folders; otherwise the gear edits the saved one. Neither changes
- * this session. Folded by default to the environment's name (its saved name,
- * else the project folder's).
+ * from its folders and has the session use it; otherwise the gear edits the
+ * saved one. Neither changes this session's folders or variables. Folded by
+ * default to the environment's name (its saved name, else the project folder's).
  */
 
 const ROW_CLASS =

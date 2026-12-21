@@ -18,7 +18,9 @@ import {
   memoryEnvironment,
   memoryEnvironments,
   memorySessionEnvironment,
+  memorySessionEnvironmentName,
   memoryWriteEnvironment,
+  memoryWriteSessionEnvironment,
 } from "@/browser/webview/settings/clients";
 import type { MemoryBridgeActionMap } from "@/browser/bridge/protocol";
 import {
@@ -28,6 +30,7 @@ import {
 } from "@/browser/webview/layout/environmentDialogModel";
 import { hasFolder } from "@/settings/folderChanges";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
+import { notifyEnvironmentSaved } from "./environment-saved-signal";
 import { uniqueEnvironmentName } from "./environment-card-model";
 
 /** `projectRoot`: the asking session's project folder; null when no session asks. */
@@ -48,7 +51,8 @@ const FAILURE_KEYS = {
 /**
  * What the dialog edits: the saved environment a session started from (or a new
  * one from the session's folders and variables when none is saved), a saved
- * environment, or a new one, starting from `folders`. No session is changed.
+ * environment, or a new one, starting from `folders`. A session keeps its own
+ * folders and variables; a new one made from it becomes the one it uses.
  */
 export type EnvironmentDialogTarget =
   | { kind: "session"; sessionId: string }
@@ -80,6 +84,20 @@ async function loadTarget(bridge: NexusSettingsBridge, target: EnvironmentDialog
  * its sessions run in first), its variables and, for a session, its memory.
  * Nothing is written until Save, except a confirmed delete.
  */
+/**
+ * Makes a saved environment of what the session has now and has the session use
+ * it, its folders and variables unchanged; returns the new one's id.
+ */
+async function saveForSession(bridge: NexusSettingsBridge, sessionId: string, name: string): Promise<string> {
+  const own = await memorySessionEnvironment(bridge, { sessionId });
+  const folders = own.folders.slice(1).map((folder) => folder.path);
+  await memoryWriteSessionEnvironment(bridge, { sessionId, name, env: own.env, folders });
+  notifyEnvironmentSaved(sessionId);
+  const { environmentId } = await memorySessionEnvironmentName(bridge, { sessionId });
+  if (!environmentId) throw new Error("the session has no saved environment");
+  return environmentId;
+}
+
 export function EnvironmentDialog({
   open,
   onOpenChange,
@@ -179,7 +197,9 @@ export function EnvironmentDialog({
     setFailed(null);
     try {
       const fields = { name: name.trim(), env: check.env };
-      const id = loaded.environmentId;
+      // The session takes the environment first; what was changed in the dialog is then written to the saved one alone.
+      const id =
+        loaded.environmentId ?? (target.kind === "session" ? await saveForSession(bridge, target.sessionId, fields.name) : null);
       const saved = await memoryWriteEnvironment(bridge, { ...(id ? { id } : {}), ...fields, folders });
       onSaved?.({ id: saved.id, name: fields.name || basenameRuntimePath(primary), cwd: primary, folders: added }, loaded.folders.map((folder) => folder.path));
       onOpenChange(false);

@@ -129,6 +129,15 @@ function environmentBridge(
       if (route.action === 'projectInstructions') {
         return { path: 'D:\\work\\velloc\\AGENTS.md', realPath: null, content: '', exists: files.instructions, readable: true, linked: false }
       }
+      if (route.action === 'writeSessionEnvironment') {
+        const { name, env, folders } = payload as { name: string; env: Record<string, string>; folders: string[] }
+        const [main] = environment.folders
+        environment = {
+          ...environment, environmentId: 'e1', name, env,
+          folders: [main!, ...folders.map(path => ({ path, instructionFile: 'AGENTS.md', instructionExists: false }))],
+        }
+        return { ok: true }
+      }
       if (route.action === 'writeEnvironment') {
         writes.push(payload)
         return { id: 'e1' }
@@ -339,7 +348,7 @@ describe('the Environment card', () => {
     await waitFor(() => expect(name.value).toBe('velloc'))
   })
 
-  it('a session with no saved environment offers Save, which makes one and leaves the session alone', async () => {
+  it('a session with no saved environment offers Save, which makes one the session then uses', async () => {
     const { bridge, writes } = environmentBridge(UNSAVED, { names: ['velloc'] })
     render(tree({}, {}, FOLDER, bridge))
     unfold('environment')
@@ -351,8 +360,46 @@ describe('the Environment card', () => {
     expect(writes, 'nothing is saved before Save').toEqual([])
     fireEvent.click(screen.getByTestId('session-environment-save'))
     await waitFor(() => expect(screen.queryByTestId('session-environment-dialog')).toBeNull())
-    expect(writes).toEqual([{ name: 'velloc (2)', env: { KEPT: '1' }, folders: ['D:\\work\\velloc', 'D:\\work\\docs'] }])
-    expect(sessionWrites(bridge)).toEqual([])
+    expect(writes).toEqual([{ id: 'e1', name: 'velloc (2)', env: { KEPT: '1' }, folders: ['D:\\work\\velloc', 'D:\\work\\docs'] }])
+    expect(await screen.findByTestId('session-env-settings'), 'a second press edits it').toBeTruthy()
+    expect(screen.queryByTestId('session-env-save')).toBeNull()
+    expect(screen.getByTestId('session-card-environment').textContent).toContain('velloc (2)')
+  })
+
+  it('what is changed in the dialog before Save goes to the new environment, not to the session', async () => {
+    const { bridge, writes } = environmentBridge(UNSAVED)
+    render(tree({ pickFolder: async () => 'D:\\work\\tools' }, {}, FOLDER, bridge))
+    unfold('environment')
+    fireEvent.click(await screen.findByTestId('session-env-save'))
+    fireEvent.click(await screen.findByTestId('session-environment-add-folder'))
+    await waitFor(() => expect(screen.getAllByTestId('session-environment-added-folder')).toHaveLength(2))
+    fireEvent.click(screen.getByTestId('session-environment-save'))
+    await waitFor(() => expect(screen.queryByTestId('session-environment-dialog')).toBeNull())
+    expect(writes).toMatchObject([{ id: 'e1', folders: ['D:\\work\\velloc', 'D:\\work\\docs', 'D:\\work\\tools'] }])
+    const session = vi.mocked(bridge.request).mock.calls.find(([route]) => (route as { action: string }).action === 'writeSessionEnvironment')
+    expect(session?.[1]).toEqual({ sessionId: 's1', name: 'velloc', env: { KEPT: '1' }, folders: ['D:\\work\\docs'] })
+  })
+
+  it('shows what the session uses also when the rest of a Save fails, and a retry makes no second one', async () => {
+    const { bridge, writes } = environmentBridge(UNSAVED)
+    const answer = vi.mocked(bridge.request).getMockImplementation()!
+    let fail = true
+    vi.mocked(bridge.request).mockImplementation((async (route: { action: string }, payload: unknown) => {
+      if (route.action === 'writeEnvironment' && fail) throw new Error('refused')
+      return answer(route as never, payload as never)
+    }) as never)
+    render(tree({}, {}, FOLDER, bridge))
+    unfold('environment')
+    fireEvent.click(await screen.findByTestId('session-env-save'))
+    await screen.findByTestId('session-environment-folder')
+    fireEvent.click(screen.getByTestId('session-environment-save'))
+    await screen.findByTestId('session-environment-error')
+    await screen.findByTestId('session-env-settings')
+    expect(screen.queryByTestId('session-env-save')).toBeNull()
+    fail = false
+    fireEvent.click(screen.getByTestId('session-environment-save'))
+    await waitFor(() => expect(screen.queryByTestId('session-environment-dialog')).toBeNull())
+    expect(writes).toMatchObject([{ id: 'e1', name: 'velloc' }])
   })
 
   it('lists the main folder, then the added ones, the rest behind Show more', async () => {
