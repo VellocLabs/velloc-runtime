@@ -115,6 +115,8 @@ export class BrowserRuntimeClient {
   private readonly createWorkerTransport: () => BrowserWorkerClientTransport
   private initPayload: AgentRuntimeWorkerInitPayload
   private transport: BrowserWorkerClientTransport | null = null
+  /** The in-flight `start()`, so commands sent during it wait for ready. */
+  private starting: Promise<BrowserRuntimeClientState> | null = null
   private unsubscribeTransport: (() => void) | null = null
   private readonly listeners = new Set<StateListener>()
   private state: BrowserRuntimeClientState = {
@@ -229,9 +231,17 @@ export class BrowserRuntimeClient {
   }
 
   async start(opts?: { traceId?: string }): Promise<BrowserRuntimeClientState> {
+    if (this.starting) return this.starting
     if (this.transport) {
       return this.getState()
     }
+    this.starting = this.runStart(opts).finally(() => {
+      this.starting = null
+    })
+    return this.starting
+  }
+
+  private async runStart(opts?: { traceId?: string }): Promise<BrowserRuntimeClientState> {
 
     const tracer = installSessionTracer({ context: 'ui' })
     const traceId = opts?.traceId
@@ -671,7 +681,7 @@ export class BrowserRuntimeClient {
   async setModelSelection(
     selection: BrowserLlmSelection,
   ): Promise<BrowserRuntimeClientState> {
-    await this.startOnce()
+    await this.waitForStart()
     await this.transport?.postMessage({
       type: 'worker.setModelSelection',
       payload: {
@@ -1117,6 +1127,19 @@ export class BrowserRuntimeClient {
   private async startOnce(): Promise<void> {
     if (!this.transport) {
       await this.start()
+    }
+  }
+
+  private async waitForStart(): Promise<void> {
+    await this.startOnce()
+    if (this.starting) {
+      await Promise.race([
+        this.starting.then(
+          () => undefined,
+          () => undefined,
+        ),
+        this.waitForReady().then(() => undefined),
+      ])
     }
   }
 

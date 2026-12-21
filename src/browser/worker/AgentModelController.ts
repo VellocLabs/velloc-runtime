@@ -12,6 +12,7 @@ import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 import type { BrowserSessionMetadata } from '../../sessions/sessionStore'
 import {
   getProviderById,
+  isSelectionEnabled,
   resolveSelection,
   areSelectionsEqual,
   areSelectionsFullyEqual,
@@ -424,10 +425,15 @@ export class AgentModelController {
       !!persistedSelection &&
       !getProviderById(this.catalog, persistedSelection.providerId) &&
       areSelectionsEqual(persistedSelection, current)
-    if (resolved && !keptUnlisted) {
+    // A selection that landed while the catalog fetch was in flight (a
+    // picker choice) is enabled in the catalog and stands; reconcile only
+    // replaces one the catalog disables.
+    const currentEnabled =
+      !!current && !!this.catalog && isSelectionEnabled(this.catalog, current)
+    if (resolved && !keptUnlisted && !currentEnabled) {
       this.warnIfTierFallbackEngaged(payload, requestedSelection, resolved)
     }
-    if (resolved && !keptUnlisted && !areSelectionsEqual(resolved, current)) {
+    if (resolved && !keptUnlisted && !currentEnabled && !areSelectionsEqual(resolved, current)) {
       await this.applySelection(
         mergeRequestedTier(resolved, requestedSelection),
       )

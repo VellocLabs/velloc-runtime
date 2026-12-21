@@ -355,6 +355,62 @@ function createSubmitErrorTransport() {
 }
 
 describe('BrowserRuntimeClient', () => {
+  it('holds a command sent during start until the session is ready', async () => {
+    const listeners = new Set<(message: AgentWorkerOutboundMessage) => void>()
+    const posted: AgentWorkerInboundMessage[] = []
+    const snapshot = createSnapshot()
+    let releaseReady!: () => void
+    const readyGate = new Promise<void>(resolve => {
+      releaseReady = resolve
+    })
+    const transport: BrowserWorkerClientTransport = {
+      async postMessage(message) {
+        posted.push(message)
+        if (message.type === 'worker.init') {
+          await readyGate
+          for (const listener of listeners) listener({ type: 'worker.ready', payload: snapshot })
+          return
+        }
+        if (message.type === 'worker.getState') {
+          for (const listener of listeners) listener({ type: 'worker.state', payload: snapshot })
+        }
+      },
+      addMessageListener(listener) {
+        listeners.add(listener)
+        return () => {
+          listeners.delete(listener)
+        }
+      },
+    }
+    const client = new BrowserRuntimeClient({
+      createWorkerTransport: () => transport,
+      hostBridgeTransport: {
+        async request(request) {
+          return {
+            id: request.id,
+            route: request.route,
+            ok: true,
+            result: {} as never,
+          }
+        },
+      },
+      initPayload: {
+        cwd: '/workspace',
+      },
+    })
+
+    void client.start()
+    const picking = client.setModelSelection({ providerId: 'demo', modelId: 'mock-browser-model' })
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    expect(posted.some(message => message.type === 'worker.setModelSelection')).toBe(false)
+    releaseReady()
+    await picking
+    const initAt = posted.findIndex(message => message.type === 'worker.init')
+    const pickAt = posted.findIndex(message => message.type === 'worker.setModelSelection')
+    expect(initAt).toBeGreaterThanOrEqual(0)
+    expect(pickAt).toBeGreaterThan(initAt)
+  })
+
   it('submits structured tool_result payloads back through worker.submitMessage', async () => {
     const fakeTransport = createFakeWorkerTransport()
     const client = new BrowserRuntimeClient({

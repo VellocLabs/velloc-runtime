@@ -117,4 +117,40 @@ describe('reconciling a saved model against the catalog', () => {
     expect(setModelSelection).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'vendor.k1', model: 'm-2' }))
     expect(runtime.options.userSpecifiedProviderId).toBe('vendor.k1')
   })
+
+  it('keeps a model selected while the catalog fetch is in flight', async () => {
+    const catalog = {
+      providers: [
+        provider('vendor.k1', true, ['m-1']),
+        provider('vendor.k2', true, ['m-3']),
+      ],
+    } as unknown as BrowserLlmCatalog
+    const updateSessionMetadata = vi.fn(async () => {})
+    const setModelSelection = vi.fn()
+    const runtime = {
+      options: { userSpecifiedProviderId: 'vendor.k2', userSpecifiedModel: 'm-3' },
+      engine: { setModelSelection },
+      hostBridge: { getModelCatalog: async () => catalog },
+      conversationStore: {
+        getSessionMetadata: async () => ({ llmSelection: { providerId: 'vendor.k1', modelId: 'm-1' } }),
+        updateSessionMetadata,
+      },
+    } as unknown as AgentRuntimeState
+    const controller = new AgentModelController({
+      getRuntime: () => runtime,
+      emitState: () => {},
+      emitDebugLog: () => {},
+      reportModelChanged: () => {},
+    })
+    controller.bindRuntime(runtime)
+    await controller.fetchAndReconcileCatalog({
+      sessionId: 's1',
+      userSpecifiedProviderId: 'vendor.k1',
+      userSpecifiedModel: 'm-1',
+    } as AgentRuntimeWorkerInitPayload)
+    expect(setModelSelection).not.toHaveBeenCalled()
+    expect(updateSessionMetadata).not.toHaveBeenCalled()
+    expect(runtime.options.userSpecifiedProviderId).toBe('vendor.k2')
+    expect(runtime.options.userSpecifiedModel).toBe('m-3')
+  })
 })
