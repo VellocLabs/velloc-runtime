@@ -281,14 +281,15 @@ describe('SizeClaim', () => {
   it("an ask that failed was never asked: the console's size is not another view's, and the view asks again", () => {
     const claim = new SizeClaim()
     expect(claim.wants(wide)).toBe(true)
-    claim.failed()
+    claim.failed(wide)
     expect(claim.hasAsked).toBe(false)
     expect(claim.consoleAt(narrow)).toBe(false)
     expect(claim.wants(wide)).toBe(true)
-    // An older ask failing does not undo a newer one still on its way.
+    // An older ask failing does not undo a newer one.
     expect(claim.wants({ cols: 110, rows: 30 })).toBe(true)
-    claim.failed()
+    claim.failed(wide)
     expect(claim.hasAsked).toBe(true)
+    expect(claim.wants({ cols: 110, rows: 30 })).toBe(false)
   })
 
   it("while its own ask is on the way, the console's old size says nothing; once it landed, the console's size decides", () => {
@@ -426,6 +427,29 @@ describe('ConsoleSizer', () => {
     hidden.sizer.fit()
     await shared.drain()
     expect(shared.size()).toEqual(narrow)
+  })
+
+  it('a displaced view that is out of sight stays displaced when the person uses the page', async () => {
+    const shared = sharedConsole({ cols: 80, rows: 24 })
+    const a = shared.view('a', { own: wide })
+    const b = shared.view('b', { own: narrow })
+    a.sizer.fit()
+    await shared.drain()
+    b.sizer.fit()
+    await shared.drain()
+    expect(a.sizer.displaced).toBe(true)
+    // Its pane is hidden: it cannot be measured, so it is not the view in use.
+    a.box.own = null
+    a.sizer.acted()
+    await shared.drain()
+    expect(a.sizer.displaced).toBe(true)
+    expect(shared.size()).toEqual(narrow)
+    // In sight again, the person's next key or press takes the console back.
+    a.box.own = wide
+    a.sizer.acted()
+    await shared.drain()
+    expect(a.sizer.displaced).toBe(false)
+    expect(shared.size()).toEqual(wide)
   })
 
   it('an ask that fails is not taken for another view: the view shows the console and asks again when it next fits', async () => {

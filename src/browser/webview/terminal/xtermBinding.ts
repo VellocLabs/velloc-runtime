@@ -98,10 +98,10 @@ export class SizeClaim {
     if (this.onTheWay > 0) this.onTheWay -= 1
   }
 
-  /** An ask did not reach the console. */
-  failed(): void {
+  /** The ask for `size` did not reach the console. */
+  failed(size: TerminalSize): void {
     this.landed()
-    if (this.onTheWay === 0) this.asked = null
+    if (this.asked && sameSize(this.asked, size)) this.asked = null
   }
 
   /** The console is at `size` (a snapshot or a resize delta). Returns whether this view is displaced. */
@@ -158,7 +158,7 @@ export class ConsoleSizer {
     }
     // Not asked after all: show the size the console has; the next fit asks again.
     const failed = (): void => {
-      this.claim.failed()
+      this.claim.failed(own)
       if (this.reported && !this.disposed && !this.claim.hasAsked) this.deps.show(this.reported)
     }
     void this.deps.ask(own).then(landed, failed)
@@ -173,7 +173,11 @@ export class ConsoleSizer {
   }
 
   acted(): void {
-    if (!this.disposed && this.claim.reclaim()) this.fit()
+    if (this.disposed || !this.claim.displaced) return
+    // A view that cannot be measured is out of sight: not the one in use.
+    if (!this.deps.fitOwn()) return
+    this.claim.reclaim()
+    this.fit()
   }
 
   dispose(): void {
