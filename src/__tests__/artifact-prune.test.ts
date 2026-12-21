@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 // @ts-expect-error — plain .mjs build script, no types
-import { DEFAULT_RATIO, directoryBytes, pendingPromoteRunIds, planKeepOnly, planPrune, planRetain, unfinishedRunIds } from '../../scripts/prune_artifacts.mjs'
+import { DEFAULT_RATIO, betaDeployedRunIds, directoryBytes, pendingPromoteRunIds, planKeepOnly, planPrune, planRetain, unfinishedRunIds } from '../../scripts/prune_artifacts.mjs'
 
 /**
  * Candidate storage pruning (G-3): before Workflow A uploads a candidate, the
@@ -254,6 +254,33 @@ describe('unfinishedRunIds', () => {
   })
 })
 
+describe('betaDeployedRunIds', () => {
+  const run = (display_title: string, created_at: string, conclusion = 'success', status = 'completed') =>
+    ({ display_title, created_at, conclusion, status })
+  const since = Date.parse('2026-12-14T00:00:00Z')
+
+  it('names each candidate a successful deploy put on beta since then, once', () => {
+    expect(betaDeployedRunIds([
+      run('A · Deploy candidate run 77', '2026-12-20T00:00:00Z'),
+      run('A · Deploy candidate run 77', '2026-12-19T00:00:00Z'),
+      run('A · Deploy candidate run 76', '2026-12-18T00:00:00Z', 'failure'),
+      run('A · Deploy candidate run 75', '2026-12-01T00:00:00Z'),
+      run('A · Build & Deploy Beta', '2026-12-20T00:00:00Z'),
+    ], since)).toEqual(['77'])
+  })
+
+  it('keeps such a candidate through more merges than retire counts', () => {
+    const runs = [1, 2, 3, 4, 5, 6].map(day => artifact(day, 100))
+    const served = String(runs[0].workflow_run!.id)
+    const plan = planPrune({
+      artifacts: runs, quotaBytes: 300, incomingBytes: 100,
+      keepRunIds: betaDeployedRunIds([run(`A · Deploy candidate run ${served}`, '2026-12-20T00:00:00Z')], since),
+    })
+    expect(ids(plan.deletions)).not.toContain(runs[0].id)
+    expect(plan.deletions.length).toBeGreaterThan(0)
+  })
+})
+
 describe('directoryBytes', () => {
   let tmp: string
   beforeAll(() => {
@@ -294,6 +321,7 @@ describe('Workflow A prunes storage before the upload', () => {
     expect(prune.run).toContain('--keep-run "$BETA_RUN"')
     expect(prune.run).toContain('--protect-pending-promotes')
     expect(prune.run).toContain('--protect-unfinished-builds')
+    expect(prune.run).toContain('--protect-beta-deploys 7')
     const baseline = pack.steps.find(s => s.id === 'beta_baseline')!
     expect(baseline.run).toContain('echo "run_id=$BRUN" >> "$GITHUB_OUTPUT"')
     expect(pack.permissions).toEqual({ contents: 'read', actions: 'write' })
@@ -326,7 +354,7 @@ describe('Workflow A retires superseded candidates after the beta deploy', () =>
   it('keeps the newest three, the one production serves and any a pending promote names', () => {
     expect(retire.env.RETAIN).toBe(3)
     const step = retire.steps.find(s => /prune_artifacts/.test(s.run ?? ''))!
-    expect(step.run).toContain('--retain-newest "$RETAIN" --this-run "$DEPLOYED_RUN" --keep-run "$DEPLOYED_RUN" --protect-pending-promotes --protect-unfinished-builds')
+    expect(step.run).toContain('--retain-newest "$RETAIN" --this-run "$DEPLOYED_RUN" --keep-run "$DEPLOYED_RUN" --protect-pending-promotes --protect-unfinished-builds --protect-beta-deploys 7')
     expect(step.env?.DEPLOYED_RUN).toBe('${{ inputs.candidate_run || github.run_id }}')
     expect(step.run).toContain('--keep-run "$PROD_RUN"')
     expect(step.run).not.toContain('--keep-only')

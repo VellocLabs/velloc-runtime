@@ -1,0 +1,67 @@
+name: P · Preview main
+
+# Every merge to main, a few minutes later on preview.velloc.app, before any
+# e2e: for looking at the newest runtime. It starts Workflow A with
+# `build_only`, so the unit tests and typecheck gate it and the candidate is an
+# ordinary one: beta later deploys those same bytes by the run's id. Touches
+# neither staging, beta nor production. (G-3)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# One preview at a time. A merge that lands meanwhile waits, and a newer one
+# takes its place, so a burst of merges builds the first and then the newest.
+concurrency:
+  group: preview
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # A fork that syncs main has no preview site and must not build one.
+    if: ${{ github.repository == 'VellocLabs/velloc-runtime' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Starts build-beta.yml.
+      actions: write
+    outputs:
+      run: ${{ steps.build.outputs.run }}
+    steps:
+      - id: build
+        name: Build main's commit as a candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          BODY=$(jq -n --arg sha "$SHA" '{ref: "main", return_run_details: true,
+            inputs: {ref: $sha, build_only: "true", note: "preview of main"}}')
+          RUN=$(printf '%s' "$BODY" | gh api -X POST \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/build-beta.yml/dispatches" --input - --jq '.workflow_run_id')
+          [[ "$RUN" =~ ^[0-9]+$ ]] || { echo "::error::the dispatch of build-beta.yml named no run"; exit 1; }
+          echo "building $SHA in run $RUN: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+          # An unreadable state is asked again; the job's timeout ends the wait.
+          STATE=''
+          until [[ "$STATE" == completed* ]]; do
+            sleep 15
+            STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.status) \(.conclusion)"') || STATE=''
+          done
+          [ "$STATE" = 'completed success' ] || { echo "::error::run $RUN is $STATE; the preview keeps its build"; exit 1; }
+
+  deploy:
+    needs: build
+    uses: ./.github/workflows/deploy-staging.yml
+    with:
+      candidate_run: ${{ needs.build.outputs.run }}
+      site: preview
+    secrets: inherit
+    permissions:
+      contents: read
+      actions: read

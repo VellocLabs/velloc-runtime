@@ -5,6 +5,8 @@ name: S · Deploy Staging
 # before it reaches beta. Builds nothing, gates nothing, touches neither beta
 # nor production, retires no candidate. Promote counts no staging deploy as
 # soaked: it reads only build-beta.yml runs. (G-3)
+# preview.yml calls it with `site: preview` to put main's newest build on
+# preview.velloc.app (Worker velloc-runtime-preview) the same way.
 run-name: S · Stage candidate run ${{ inputs.candidate_run }}
 
 on:
@@ -15,10 +17,19 @@ on:
           The id of a finished, successful run of build-beta.yml whose
           candidate is staged, usually a build_only one.
         required: true
+  workflow_call:
+    inputs:
+      candidate_run:
+        type: string
+        required: true
+      site:
+        description: staging or preview
+        type: string
+        required: true
 
-# One staging origin: deploys queue, and the newest waiting one wins.
+# One origin per site: deploys queue, and the newest waiting one wins.
 concurrency:
-  group: staging-deploy
+  group: ${{ inputs.site || 'staging' }}-deploy
   cancel-in-progress: false
 
 permissions:
@@ -32,7 +43,17 @@ jobs:
     env:
       WRANGLER_PKG: wrangler@4.120.0
       CANDIDATE_RUN: ${{ inputs.candidate_run }}
+      SITE: ${{ inputs.site || 'staging' }}
     steps:
+      # Security: the site names the worker and origin below, so nothing but
+      # these two can ever be deployed from here.
+      - name: Check the site
+        run: |
+          case "$SITE" in
+            staging|preview) ;;
+            *) echo "::error::site '$SITE' is not staging or preview"; exit 1 ;;
+          esac
+
       # Security: only a successful run of build-beta.yml is staged, the same
       # rule promote applies, so a failed gate's candidate never serves.
       - name: Check the candidate run
@@ -74,36 +95,35 @@ jobs:
 
       # `--name` overrides the production worker name the artifact's
       # wrangler.toml carries; the artifact itself is never edited.
-      - name: Deploy to staging
+      - name: Deploy to the site
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          npx --yes "$WRANGLER_PKG" deploy --config candidate/wrangler.toml --name velloc-runtime-staging
+          npx --yes "$WRANGLER_PKG" deploy --config candidate/wrangler.toml --name "velloc-runtime-$SITE"
 
-      - name: Check staging serves the candidate
+      - name: Check the site serves the candidate
         env:
           V: ${{ steps.meta.outputs.interface_version }}
           CANDIDATE_ID: ${{ steps.meta.outputs.candidate_id }}
-          STAGING_ORIGIN: https://staging.velloc.app
         run: |
           set -uo pipefail
+          ORIGIN="https://$SITE.velloc.app"
           for i in $(seq 12); do
             GOT=$(curl -fsS --max-time 20 -H 'Cache-Control: no-cache' \
-                    "$STAGING_ORIGIN/runtime/v$V/build-info.json" 2>/dev/null | jq -r '.candidateId // empty')
-            [ "$GOT" = "$CANDIDATE_ID" ] && { echo "staging serves $CANDIDATE_ID"; exit 0; }
+                    "$ORIGIN/runtime/v$V/build-info.json" 2>/dev/null | jq -r '.candidateId // empty')
+            [ "$GOT" = "$CANDIDATE_ID" ] && { echo "$SITE serves $CANDIDATE_ID"; exit 0; }
             sleep 10
           done
-          echo "::error::$STAGING_ORIGIN/runtime/v$V/build-info.json reports '${GOT:-nothing}', not $CANDIDATE_ID"
+          echo "::error::$ORIGIN/runtime/v$V/build-info.json reports '${GOT:-nothing}', not $CANDIDATE_ID"
           exit 1
 
       # Security: a 404 must never be cacheable; `_headers` cannot condition
       # on status, so the zone's response header rule sets no-store (G-3).
       - name: Check 404s are not cacheable
-        env:
-          ORIGIN: https://staging.velloc.app
         run: |
           set -uo pipefail
+          ORIGIN="https://$SITE.velloc.app"
           URL="$ORIGIN/runtime/v999999/"
           for i in $(seq 12); do
             H=$(curl -sS -o /dev/null -D - --max-time 20 "$URL" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
@@ -123,11 +143,11 @@ jobs:
           SOURCE_COMMIT: ${{ steps.meta.outputs.source_commit }}
         run: |
           {
-            echo "## Staged candidate run \`$CANDIDATE_RUN\`"
+            echo "## $SITE: candidate run \`$CANDIDATE_RUN\`"
             echo
             echo '| | |'
             echo '|---|---|'
             echo "| Candidate | \`$CANDIDATE_ID\` |"
             echo "| Source commit | \`$SOURCE_COMMIT\` |"
-            echo "| Origin | <https://staging.velloc.app/runtime/v$V/> |"
+            echo "| Origin | <https://$SITE.velloc.app/runtime/v$V/> |"
           } >> "$GITHUB_STEP_SUMMARY"

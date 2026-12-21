@@ -1520,19 +1520,43 @@ describe('release workflow contract', () => {
     expect(wranglerCall('rollback-production.yml')).not.toMatch(/--name/)
   })
 
-  it('stages a stored candidate on the staging worker and nowhere else', () => {
+  it('stages a stored candidate on the staging or preview worker and nowhere else', () => {
     // Security: staging deploys an already-gated candidate to its own worker.
     // It builds nothing, never names the beta or production worker, never
     // retires a candidate, and admits only a successful build-beta.yml run.
     const code = read('deploy-staging.yml').split('\n').map(line => line.replace(/#.*$/, '')).join('\n')
     const deploys = [...code.matchAll(/\bdeploy --config[^\n]*/g)].map(m => m[0])
     expect(deploys).toHaveLength(1)
-    expect(deploys[0]).toMatch(/--name velloc-runtime-staging\b/)
+    expect(deploys[0]).toMatch(/--name "velloc-runtime-\$SITE"$/)
+    expect(code).toMatch(/case "\$SITE" in\s+staging\|preview\) ;;\s+\*\)[^\n]*exit 1/)
     expect(code).not.toMatch(/velloc-runtime-beta|beta\.velloc\.app|app\.velloc\.app|gh run delete|actions:\s*write/)
     expect(code).toMatch(/\.github\/workflows\/build-beta\.yml/)
     expect(code).toMatch(/conclusion|CONCLUSION/)
-    const doc = parse(read('deploy-staging.yml')) as {concurrency: {group: string}}
-    expect(doc.concurrency.group).toBe('staging-deploy')
+    const doc = parse(read('deploy-staging.yml')) as {
+      concurrency: {group: string}, on: {workflow_dispatch: {inputs: object}}, jobs: {stage: {env: {SITE: string}}}
+    }
+    expect(doc.concurrency.group).toBe("${{ inputs.site || 'staging' }}-deploy")
+    // By hand it can only stage; preview.yml alone names the other site.
+    expect(Object.keys(doc.on.workflow_dispatch.inputs)).toEqual(['candidate_run'])
+    expect(doc.jobs.stage.env.SITE).toBe("${{ inputs.site || 'staging' }}")
+  })
+
+  it('previews each merge from a build that deploys nothing, in this repository only', () => {
+    const doc = parse(read('preview.yml')) as {
+      on: {push: {branches: string[]}}
+      concurrency: {group: string, 'cancel-in-progress': boolean}
+      jobs: {
+        build: {if: string, steps: {run: string}[]}
+        deploy: {uses: string, needs: string, with: Record<string, string>}
+      }
+    }
+    expect(doc.on.push.branches).toEqual(['main'])
+    expect(doc.concurrency).toEqual({group: 'preview', 'cancel-in-progress': false})
+    expect(doc.jobs.build.if).toContain("github.repository == 'VellocLabs/velloc-runtime'")
+    expect(doc.jobs.build.steps[0].run).toContain('build_only: "true"')
+    expect(doc.jobs.deploy.uses).toBe('./.github/workflows/deploy-staging.yml')
+    expect(doc.jobs.deploy.needs).toBe('build')
+    expect(doc.jobs.deploy.with).toEqual({candidate_run: '${{ needs.build.outputs.run }}', site: 'preview'})
   })
 })
 
