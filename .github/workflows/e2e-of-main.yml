@@ -1,0 +1,112 @@
+name: E · Full e2e of main
+
+# Every half hour, the whole suite on velloc-runtime's newest main commit when
+# no run here tested it yet, with the Latest client. Commits merged between two
+# runs are skipped: only the newest is tested. It decides and dispatches;
+# release-e2e.yml does the testing, and nothing here builds a release or
+# deploys. (G-2)
+#
+# Meant for the repository that tests, a fork of velloc-runtime: the home
+# repository keeps its runners for builds and releases, and runs this only
+# while its variable E2E_OF_MAIN is `on`. GitHub leaves a fork's schedule off
+# until someone enables this workflow on the fork's Actions tab.
+
+on:
+  schedule:
+    # Off the hour and half hour, when GitHub delays or drops schedules most.
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: e2e-of-main
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  # Starts release-e2e.yml.
+  actions: write
+
+jobs:
+  start:
+    if: ${{ github.repository != 'VellocLabs/velloc-runtime' || vars.E2E_OF_MAIN == 'on' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release-e2e
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_REPO: VellocLabs/velloc-runtime
+    steps:
+      - id: newest
+        name: Is there an untested commit?
+        shell: bash
+        run: |
+          set -euo pipefail
+          SHA=$(gh api "repos/$SOURCE_REPO/commits/main" --jq .sha)
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::main of $SOURCE_REPO has no readable commit"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-e2e.yml/runs?per_page=100" > runs.json
+          # A run of any commit under way: this one waits for the next half hour.
+          BUSY=$(jq -r '[.workflow_runs[] | select(.status != "completed")][0].html_url // empty' runs.json)
+          # The title of a whole pinned run ends at its mode; a 5x5's goes on.
+          DONE=$(jq -r --arg r "${SHA:0:8}" '[.workflow_runs[]
+            | select(.display_title | test("^Release e2e: \\S+ [0-9a-f]{8}-[0-9a-f]{8}-" + $r + " pinned$"))
+            | select(.conclusion != "cancelled")][0].html_url // empty' runs.json)
+          rm runs.json
+          START=false
+          if [ -n "$DONE" ]; then echo "$SHA was tested already: $DONE"
+          elif [ -n "$BUSY" ]; then echo "$SHA waits for $BUSY"
+          else echo "$SHA is untested"; START=true; fi
+          printf 'sha=%s\nstart=%s\n' "$SHA" "$START" >> "$GITHUB_OUTPUT"
+      # A release takes a run from elsewhere only when its workflow is a commit
+      # of ours; an old copy still counts, but may miss a fix.
+      - name: Is this copy of the workflow current?
+        if: ${{ steps.newest.outputs.start == 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          F=.github/workflows/release-e2e.yml
+          HERE=$(gh api "repos/$GITHUB_REPOSITORY/contents/$F?ref=$GITHUB_SHA" --jq .sha)
+          OURS=$(gh api "repos/$SOURCE_REPO/contents/$F?ref=main" --jq .sha)
+          [ "$HERE" = "$OURS" ] || echo "::warning::release-e2e.yml here differs from $SOURCE_REPO's; press Sync fork"
+      - uses: actions/checkout@v7
+        if: ${{ steps.newest.outputs.start == 'true' }}
+        with:
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
+          ref: main
+          ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
+          path: suite
+          sparse-checkout: /github_e2e/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        if: ${{ steps.newest.outputs.start == 'true' }}
+        with:
+          node-version: 24
+      - id: target
+        name: Resolve the target
+        if: ${{ steps.newest.outputs.start == 'true' }}
+        shell: bash
+        working-directory: suite/github_e2e
+        env:
+          SHA: ${{ steps.newest.outputs.sha }}
+        run: |
+          set -euo pipefail
+          node scripts/resolve-target.ts --client latest --runtime "$SHA" --github-output
+          echo "suite=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # The exact target and suite commit, so every job tests the same thing
+      # and the title names the runtime for the next half hour's check.
+      - name: Start the whole suite
+        if: ${{ steps.newest.outputs.start == 'true' }}
+        shell: bash
+        env:
+          TARGET: ${{ steps.target.outputs.target }}
+          MODE: ${{ steps.target.outputs.mode }}
+          PACKAGE: ${{ steps.target.outputs.package_tag }}
+          SUITE: ${{ steps.target.outputs.suite }}
+        run: |
+          set -euo pipefail
+          BODY=$(jq -n --arg branch "$GITHUB_REF_NAME" --arg target "$TARGET" --arg mode "$MODE" \
+            --arg package "$PACKAGE" --arg suite "$SUITE" '{ref: $branch, return_run_details: true,
+            inputs: {target: $target, mode: $mode, package: $package, ref: $suite}}')
+          RUN=$(printf '%s' "$BODY" | gh api -X POST \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/release-e2e.yml/dispatches" --input - --jq '.workflow_run_id')
+          echo "$TARGET $MODE: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN" | tee -a "$GITHUB_STEP_SUMMARY"

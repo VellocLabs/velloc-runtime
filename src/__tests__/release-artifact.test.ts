@@ -1558,6 +1558,56 @@ describe('release workflow contract', () => {
     expect(doc.jobs.deploy.needs).toBe('build')
     expect(doc.jobs.deploy.with).toEqual({candidate_run: '${{ needs.build.outputs.run }}', site: 'preview'})
   })
+
+  describe('e2e-of-main starts one whole run of the newest untested commit', () => {
+    const doc = () => parse(read('e2e-of-main.yml')) as {
+      jobs: {start: {if: string, steps: {id?: string, name?: string, run: string}[]}}
+    }
+    const has = (cmd: string) => spawnSync('bash', ['-c', `[ "$MAIN_PROBE" = 1 ] && command -v ${cmd}`], {
+      env: { ...process.env, MAIN_PROBE: '1' },
+    }).status === 0
+    const sha = 'abcdef12' + '0'.repeat(32)
+
+    const decide = (runs: { display_title: string; status: string; conclusion: string | null }[]) => {
+      const dir = mkdtempSync(join(tmpdir(), 'e2e-of-main-'))
+      const bin = join(dir, 'bin')
+      mkdirSync(bin)
+      writeFileSync(join(dir, 'out'), '')
+      writeFileSync(join(bin, 'gh'), [
+        '#!/usr/bin/env bash',
+        'case "$2" in */commits/main) echo "$FAKE_SHA" ;; *) printf "%s" "$FAKE_RUNS" ;; esac',
+      ].join('\n'), { mode: 0o755 })
+      const step = doc().jobs.start.steps.find(s => s.id === 'newest')!
+      const res = spawnSync('bash', ['-c', step.run], {
+        cwd: dir, encoding: 'utf8', env: {
+          ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_SHA: sha,
+          FAKE_RUNS: JSON.stringify({ workflow_runs: runs.map((r, i) => ({ html_url: `run/${i}`, ...r })) }),
+          SOURCE_REPO: 'o/r', GITHUB_REPOSITORY: 'p/r', GITHUB_OUTPUT: join(dir, 'out'),
+        },
+      })
+      const out = readFileSync(join(dir, 'out'), 'utf8')
+      rmSync(dir, { recursive: true, force: true })
+      expect(res.status, res.stderr).toBe(0)
+      return /^start=(.*)$/m.exec(out)?.[1]
+    }
+    const whole = 'Release e2e: 0123abc 11111111-22222222-abcdef12 pinned'
+    const done = (display_title: string, conclusion = 'success') => ({ display_title, status: 'completed', conclusion })
+
+    it('leaves the home repository alone unless its variable asks', () => {
+      expect(doc().jobs.start.if).toBe(
+        "${{ github.repository != 'VellocLabs/velloc-runtime' || vars.E2E_OF_MAIN == 'on' }}")
+    })
+
+    it.skipIf(!has('jq'))('tests a commit once, red or green, and waits for a run under way', () => {
+      expect(decide([])).toBe('true')
+      expect(decide([done(whole)])).toBe('false')
+      expect(decide([done(whole, 'failure')])).toBe('false')
+      expect(decide([done(whole, 'cancelled')])).toBe('true')
+      expect(decide([done(`${whole} verify 5x5`)])).toBe('true')
+      expect(decide([done(whole.replace('abcdef12', '99999999'))])).toBe('true')
+      expect(decide([{ display_title: 'Release e2e: main', status: 'in_progress', conclusion: null }])).toBe('false')
+    })
+  })
 })
 
 /**
