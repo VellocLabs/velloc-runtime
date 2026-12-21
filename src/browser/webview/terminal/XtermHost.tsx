@@ -1,10 +1,10 @@
 /**
  * One xterm.js emulator bound to one `terminal/<id>` topic (F-31): the
- * snapshot replays the screen, deltas stream output, keystrokes go back as
- * `terminal.write`, the host's size drives `terminal.resize` while the
- * console is sized for this view; the find bar is Ctrl+Shift+F. A view
- * answers only a colour query. Out of sight the emulator is released,
- * rebuilt from the snapshot when shown. Lazy: this module carries xterm.
+ * snapshot replays the screen (answers to queries in it are not sent),
+ * deltas stream output, keystrokes go back as `terminal.write`; while the
+ * console is sized for this view its host's size drives `terminal.resize`
+ * and it answers queries. The find bar is Ctrl+Shift+F. Out of sight the
+ * emulator is released, rebuilt when shown. Lazy: it carries xterm.
  */
 import {
   useCallback,
@@ -39,11 +39,10 @@ import { hasScrollback } from './terminalScrollback'
 import { takesFocusOnWheel } from './wheelFocus'
 import { measureViewSight, ViewRetention } from './terminalRetention'
 import {
+  answerQueriesUnless,
   applyTerminalTopicEvent,
   ConsoleSizer,
   InputBatcher,
-  isStringReport,
-  leaveQueriesToRuntime,
   ReplayGate,
   type MirroredTerminal,
 } from './xtermBinding'
@@ -172,7 +171,6 @@ function XtermView({ terminalId, connection, prefs, autoFocus, focusOnWheel, ope
     term.loadAddon(searchAddon)
     term.loadAddon(new WebLinksAddon((_event, uri) => openLinkRef.current(uri)))
     term.unicode.activeVersion = '11'
-    const answerQueries = leaveQueriesToRuntime(term.parser)
     term.open(host)
     // WebGL when the platform gives us a context; the DOM renderer otherwise
     // and after a context loss.
@@ -215,6 +213,8 @@ function XtermView({ terminalId, connection, prefs, autoFocus, focusOnWheel, ope
       debounceMs: FIT_DEBOUNCE_MS,
     })
     fitterRef.current = fitter
+    // With several views on the terminal, the one the console is sized for answers its queries.
+    const answerQueries = answerQueriesUnless(term.parser, () => sizer.displaced)
     // The person acting in this view sizes the console for it again.
     const acted = (): void => sizer.acted()
     const ACTED_EVENTS = ['keydown', 'pointerdown', 'focusin', 'paste'] as const
@@ -228,10 +228,7 @@ function XtermView({ terminalId, connection, prefs, autoFocus, focusOnWheel, ope
     })
 
     const dataDisposable = term.onData(data => {
-      if (!replay.admits(data)) return
-      // One view answers a colour query: the one the console is sized for.
-      if (sizer.displaced && isStringReport(data)) return
-      input.push(data)
+      if (replay.admits(data)) input.push(data)
     })
     // Keeps the scrollbar shown while there are lines above the screen.
     const markScrollback = (): void => {

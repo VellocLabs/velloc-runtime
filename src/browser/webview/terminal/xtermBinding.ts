@@ -4,7 +4,7 @@
  * replays the scrollback, deltas are written or update the mirrored record;
  * the replay gate holds back answers to queries in replayed text. Also the
  * input batcher, the console sizer (which of several views the console is
- * sized for) and the queries a view leaves to the runtime to answer.
+ * sized for) and which view answers the console's queries.
  */
 import {
   TERMINAL_WRITE_MAX_BYTES,
@@ -168,27 +168,17 @@ export class ConsoleSizer {
   }
 }
 
-/**
- * Whether `data` the emulator produced is a report in a string sequence (OSC
- * or DCS): a colour report. Typed input never begins this way. A displaced
- * view holds these back, so one view answers a colour query.
- */
-export function isStringReport(data: string): boolean {
-  if (data.charCodeAt(0) !== ESC) return false
-  const kind = data.charAt(1)
-  return kind === ']' || kind === 'P'
-}
-
 type SequenceId = { prefix?: string; intermediates?: string; final: string }
 
 /** The part of xterm.js's parser the binding hooks. */
 export interface QueryParserLike {
   registerCsiHandler(id: SequenceId, callback: () => boolean): { dispose(): void }
   registerDcsHandler(id: SequenceId, callback: () => boolean): { dispose(): void }
+  registerOscHandler(ident: number, callback: (data: string) => boolean): { dispose(): void }
 }
 
 /** Device attributes (primary, secondary), device status (plain, private), a mode's state (plain, private). */
-const RUNTIME_ANSWERED_CSI: readonly SequenceId[] = [
+const QUERY_CSI: readonly SequenceId[] = [
   { final: 'c' },
   { prefix: '>', final: 'c' },
   { final: 'n' },
@@ -197,18 +187,23 @@ const RUNTIME_ANSWERED_CSI: readonly SequenceId[] = [
   { prefix: '?', intermediates: '$', final: 'p' },
 ]
 /** A status string request. */
-const RUNTIME_ANSWERED_DCS: readonly SequenceId[] = [{ intermediates: '$', final: 'q' }]
+const QUERY_DCS: readonly SequenceId[] = [{ intermediates: '$', final: 'q' }]
+/** A palette colour, the foreground, the background, the cursor: a query when a `?` stands for the colour. */
+const QUERY_OSC: readonly number[] = [4, 10, 11, 12]
 
 /**
- * The queries the runtime's own copy of the screen answers are consumed in a
- * view without an answer: with several views, or a slow link to one, the
- * shell still gets one answer, at the console's size. Returns the undo.
+ * Contract: an emulator answers the console's queries (device attributes,
+ * cursor position, modes, colours) only while `silent()` is false. Every view
+ * of a terminal parses the same output, so each would answer and the shell
+ * would read one answer per view. The caller passes "this view is displaced":
+ * the view the console is sized for answers, in the order the queries came,
+ * and the others consume them unanswered. Returns the undo.
  */
-export function leaveQueriesToRuntime(parser: QueryParserLike): () => void {
-  const consume = (): boolean => true
+export function answerQueriesUnless(parser: QueryParserLike, silent: () => boolean): () => void {
   const hooks = [
-    ...RUNTIME_ANSWERED_CSI.map(id => parser.registerCsiHandler(id, consume)),
-    ...RUNTIME_ANSWERED_DCS.map(id => parser.registerDcsHandler(id, consume)),
+    ...QUERY_CSI.map(id => parser.registerCsiHandler(id, silent)),
+    ...QUERY_DCS.map(id => parser.registerDcsHandler(id, silent)),
+    ...QUERY_OSC.map(ident => parser.registerOscHandler(ident, data => data.includes('?') && silent())),
   ]
   return () => {
     for (const hook of hooks) hook.dispose()

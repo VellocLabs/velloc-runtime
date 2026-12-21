@@ -256,8 +256,9 @@ describe('NexusTopBar render', () => {
   })
 
   // A terminal runs programs on the host as the person (`terminal.create`,
-  // `full`): a paired remote client never sees the toggle, and neither does
-  // a host that reports no pseudoconsole.
+  // `manager`): the desktop and a device the person paired as their own see
+  // the toggle; a lesser grant does not, and neither does a host that
+  // reports no pseudoconsole.
   describe('the terminal toggle follows the grant and the host', () => {
     const markupFor = (mode: ScopeMode, props: Partial<NexusTopBarProps> = {}) =>
       renderToStaticMarkup(
@@ -268,12 +269,12 @@ describe('NexusTopBar render', () => {
         ),
       )
 
-    it('renders for a full grant on a host with terminals', () => {
-      expect(markupFor('full')).toContain('data-testid="topbar-pane-terminal"')
-      expect(markupFor('full', { terminalAvailable: true })).toContain('data-testid="topbar-pane-terminal"')
+    it.each<ScopeMode>(['full', 'manager'])('renders for a %s grant on a host with terminals', mode => {
+      expect(markupFor(mode)).toContain('data-testid="topbar-pane-terminal"')
+      expect(markupFor(mode, { terminalAvailable: true })).toContain('data-testid="topbar-pane-terminal"')
     })
 
-    it.each<ScopeMode>(['manager', 'control', 'observe'])('is not rendered for a %s grant', mode => {
+    it.each<ScopeMode>(['control', 'observe'])('is not rendered for a %s grant', mode => {
       const html = markupFor(mode)
       expect(html).not.toContain('data-testid="topbar-pane-terminal"')
       expect(html).toContain('data-testid="topbar-pane-diff"')

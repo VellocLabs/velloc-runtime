@@ -266,36 +266,12 @@ describe('TerminalService output', () => {
     expect((await r.service.snapshot(id))!.title).toBe('Other')
   })
 
-  it("answers the console's queries itself, once, from its own screen", async () => {
+  it("leaves the console's queries to a view: its own screen types no answer at the shell", async () => {
     const r = await ready()
-    const id = await r.service.create({ sessionId: 's1', cols: 80, rows: 24 })
-    const answers = () =>
-      r.shellRequests('writeStdin').map(request => new TextDecoder().decode((request.payload as { data: Uint8Array }).data))
-    const until = async (count: number) => {
-      for (let i = 0; i < 100 && answers().length < count; i += 1) await settle(2)
-    }
-    // Device attributes, then the cursor position after two lines and three columns.
-    r.output(r.spawned[0]!, '\x1b[c')
-    await until(1)
-    r.output(r.spawned[0]!, 'one\r\ntwo\r\nabc\x1b[6n')
-    await until(2)
-    expect(answers()).toEqual(['\x1b[?1;2c', '\x1b[3;4R'])
-    expect(r.shellRequests('writeStdin').every(request => (request.payload as { streamId: string }).streamId === r.spawned[0])).toBe(true)
-
-    // The answer follows the console's size, not a view's.
-    await r.service.resize(id, 40, 10)
-    r.output(r.spawned[0]!, '\x1b[999;999H\x1b[6n')
-    await until(3)
-    expect(answers()[2]).toBe('\x1b[10;40R')
-
-    // An exited shell is asked nothing, and a restarted one answers from a fresh screen.
-    r.exit(r.spawned[0]!, 0)
-    await settle()
-    await r.service.restart(id)
-    r.output(r.spawned[1]!, '\x1b[6n')
-    await until(4)
-    expect(answers()[3]).toBe('\x1b[1;1R')
-    expect((r.shellRequests('writeStdin')[3]!.payload as { streamId: string }).streamId).toBe(r.spawned[1])
+    await r.service.create({ sessionId: 's1', cols: 80, rows: 24 })
+    r.output(r.spawned[0]!, 'one\r\n\x1b[c\x1b[6n\x1b[?25$p')
+    await settle(5)
+    expect(r.shellRequests('writeStdin')).toEqual([])
   })
 
   it('writes keystrokes as UTF-8 to the child and nothing once it has exited', async () => {

@@ -463,7 +463,7 @@ export class TerminalService {
       cols: input.cols,
       rows: input.rows,
       state: { kind: 'starting' },
-      screen: this.newScreen(mirror, input.cols, input.rows, id),
+      screen: this.newScreen(mirror, input.cols, input.rows),
       coalescer: new OutputCoalescer(
         data => this.deliverOutput(id, data),
         this.deps.coalesceWindowMs ?? DEFAULT_COALESCE_WINDOW_MS,
@@ -532,7 +532,7 @@ export class TerminalService {
     record.titles = new TitleSequenceScanner()
     // A restarted terminal starts afresh: the old shell's output does not carry over.
     record.screen.dispose()
-    record.screen = this.newScreen(mirror, record.cols, record.rows, record.id)
+    record.screen = this.newScreen(mirror, record.cols, record.rows)
     record.outputSeen = false
     this.setTitle(record, record.shell)
     this.setState(record, { kind: 'starting' })
@@ -838,24 +838,8 @@ export class TerminalService {
     this.setState(record, { kind: 'exited', exitCode: exit.exitCode >= 0 ? exit.exitCode : null })
   }
 
-  private newScreen(mirror: ScreenMirrorModule, cols: number, rows: number, id: string): ScreenMirror {
-    const screen: ScreenMirror = new mirror.ScreenMirror(
-      cols,
-      rows,
-      this.deps.historyLines ?? TERMINAL_HISTORY_LINES,
-      data => this.answerQuery(id, screen, data),
-    )
-    return screen
-  }
-
-  /**
-   * The screen's answer to a query in the output goes to the shell that asked,
-   * never through a view: one answer whatever is showing the terminal.
-   */
-  private answerQuery(id: string, screen: ScreenMirror, data: string): void {
-    const record = this.records.get(id)
-    if (!record || record.screen !== screen || !record.child) return
-    void record.child.write(this.encoder.encode(data)).catch(() => {})
+  private newScreen(mirror: ScreenMirrorModule, cols: number, rows: number): ScreenMirror {
+    return new mirror.ScreenMirror(cols, rows, this.deps.historyLines ?? TERMINAL_HISTORY_LINES)
   }
 
   private deliverOutput(id: string, data: string): void {

@@ -2667,7 +2667,7 @@ export const en = {
   'settings.remoteAccess.disableConfirmButton': 'Turn off',
   'settings.remoteAccess.confirmEnableTitle': 'Enable remote access?',
   'settings.remoteAccess.confirmEnableBody':
-    'Remote access runs over plain HTTP — traffic is NOT encrypted. Enable it only on a VPN or a network you trust. A remote device holding the access link can read your sessions and drive the agent.',
+    'Remote access runs over plain HTTP — traffic is NOT encrypted. Enable it only on a VPN or a network you trust. A remote device holding the access link can read your sessions, drive the agent, and run commands in the terminal on this computer.',
   'settings.remoteAccess.confirmEnableButton': 'Enable',
 
   // ── Settings — Plugins ─────────────────────────────────────────────────

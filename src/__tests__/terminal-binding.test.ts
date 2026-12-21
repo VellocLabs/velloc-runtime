@@ -7,14 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Terminal } from '@xterm/headless'
 
 import {
+  answerQueriesUnless,
   INPUT_FLUSH_FALLBACK_MS,
   InputBatcher,
   ReplayGate,
   ConsoleSizer,
   SizeClaim,
   applyTerminalTopicEvent,
-  isStringReport,
-  leaveQueriesToRuntime,
   scheduleInputFlush,
   splitForWire,
   type MirroredTerminal,
@@ -435,44 +434,66 @@ describe('ConsoleSizer', () => {
   })
 })
 
-describe('isStringReport', () => {
-  it('is a colour report or another string sequence, never typed input or a key sequence', () => {
-    expect(isStringReport('\x1b]11;rgb:0000/0000/0000\x1b\\')).toBe(true)
-    expect(isStringReport('\x1bP1$r0m\x1b\\')).toBe(true)
-    for (const typed of ['a', '\r', '\x03', '\x1b', '\x1b[A', '\x1b[1;2R', '\x1bOP', '\x1b[200~text\x1b[201~', ']', '']) {
-      expect(isStringReport(typed), JSON.stringify(typed)).toBe(false)
-    }
-  })
-})
-
-describe('leaveQueriesToRuntime', () => {
+describe('answerQueriesUnless', () => {
   const QUERIES = ['\x1b[c', '\x1b[>c', '\x1b[5n', '\x1b[6n', '\x1b[?6n', '\x1b[4$p', '\x1b[?25$p', '\x1bP$qm\x1b\\']
   const written = (term: Terminal, data: string): Promise<void> => new Promise(resolve => term.write(data, resolve))
 
-  it('an emulator answers each of these queries; hooked, it answers none and still draws and types', async () => {
-    const plain = new Terminal({ cols: 80, rows: 24, allowProposedApi: true })
-    const plainAnswers: string[] = []
-    plain.onData(data => plainAnswers.push(data))
-    for (const query of QUERIES) await written(plain, query)
-    expect(plainAnswers).toHaveLength(QUERIES.length)
-    plain.dispose()
-
+  it('an emulator answers each query while it may; silent, it answers none and still draws and types', async () => {
     const view = new Terminal({ cols: 80, rows: 24, allowProposedApi: true })
     const sent: string[] = []
     view.onData(data => sent.push(data))
-    const undo = leaveQueriesToRuntime(view.parser)
-    await written(view, `text${QUERIES.join('')}\x1b[2;5Hmore`)
+    let silent = false
+    const undo = answerQueriesUnless(view.parser, () => silent)
+    for (const query of QUERIES) await written(view, query)
+    expect(sent).toHaveLength(QUERIES.length)
+
+    // Silent: the queries are consumed, and the sequences around them still act on the screen.
+    silent = true
+    sent.length = 0
+    await written(view, `\x1b[Htext${QUERIES.join('')}\x1b[2;5Hmore`)
     expect(sent).toEqual([])
-    // The sequences around the queries still act on the screen.
     expect(view.buffer.active.getLine(0)!.translateToString(true)).toBe('text')
     expect(view.buffer.active.getLine(1)!.translateToString(true)).toBe('    more')
     // What the person types is not a query's answer.
     view.input('\x1b[A', true)
     expect(sent).toEqual(['\x1b[A'])
 
+    // The answer is in the order the queries came, from the one emulator that may answer.
+    silent = false
+    sent.length = 0
+    await written(view, '\x1b[6n\x1b[c')
+    expect(sent).toEqual(['\x1b[2;9R', '\x1b[?1;2c'])
+
+    silent = true
     undo()
     await written(view, '\x1b[6n')
-    expect(sent).toEqual(['\x1b[A', '\x1b[2;9R'])
+    expect(sent).toHaveLength(3)
+    view.dispose()
+  })
+
+  it('a silent emulator is not asked a colour, and is still told one', async () => {
+    const view = new Terminal({ cols: 80, rows: 24, allowProposedApi: true })
+    // Stands in for the emulator's own colour handling, which only the browser build has.
+    const reached: string[] = []
+    const own = [4, 10, 11, 12].map(ident =>
+      view.parser.registerOscHandler(ident, data => {
+        reached.push(`${ident};${data}`)
+        return true
+      }),
+    )
+    let silent = true
+    const undo = answerQueriesUnless(view.parser, () => silent)
+    await written(view, '\x1b]10;?\x1b\\\x1b]11;?\x07\x1b]12;?\x07\x1b]4;1;?\x07')
+    expect(reached).toEqual([])
+    await written(view, '\x1b]11;rgb:10/20/30\x07\x1b]4;1;rgb:ff/00/00\x07')
+    expect(reached).toEqual(['11;rgb:10/20/30', '4;1;rgb:ff/00/00'])
+
+    silent = false
+    reached.length = 0
+    await written(view, '\x1b]11;?\x07')
+    expect(reached).toEqual(['11;?'])
+    undo()
+    for (const hook of own) hook.dispose()
     view.dispose()
   })
 })

@@ -48,7 +48,7 @@ export const topic = {
   mods: (): TopicId => 'mods/state',
   /** One session's mod-authored lines (status, notices) and toasts. */
   modsUi: (sessionId: string): TopicId => `mods/ui/${segment(sessionId, 'sessionId')}`,
-  /** The runtime's terminal list (`terminal` capability, full scope). */
+  /** The runtime's terminal list (`terminal` capability, manager scope). */
   terminals: (): TopicId => 'terminals',
   /** One terminal: size, state, scrollback snapshot, then output / resize / title / state deltas. */
   terminal: (terminalId: string): TopicId => `terminal/${segment(terminalId, 'terminalId')}`,

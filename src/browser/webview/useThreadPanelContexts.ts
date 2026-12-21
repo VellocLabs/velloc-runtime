@@ -8,7 +8,6 @@ import { useMcpAuth } from './mcpAuthView'
 import { useResolvedConnection, useTerminalsState } from './terminal/useTerminals'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 
-/** The context values a thread hands its cards: background tasks, connectors, the right panel, shell commands and file paths. */
 /**
  * Whether a thread offers Run on a one-line shell block (F-31): with the
  * `terminal.run` grant, on a host that has terminals, in a thread that can
@@ -25,6 +24,7 @@ export function offersShellRun(input: {
   return !input.readOnly && input.hasSession && input.terminalsAvailable && input.granted && input.hasTerminalPane
 }
 
+/** The context values a thread hands its cards: background tasks, connectors, the right panel, shell commands and file paths. */
 export function useThreadPanelContexts({
   state,
   readOnly,
