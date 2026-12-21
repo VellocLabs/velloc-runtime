@@ -254,6 +254,22 @@ export class TopicBroker {
     return Array.from(this.topics.get(topic)?.subscriptions.keys() ?? [])
   }
 
+  /**
+   * Bring `topic`'s lagging subscribers whose transport has drained up to date with a snapshot,
+   * without waiting for the next publish. True while one still lags.
+   */
+  catchUp(topic: TopicId): boolean {
+    const state = this.topics.get(topic)
+    if (!state) return false
+    let behind = false
+    for (const subscription of Array.from(state.subscriptions.values())) {
+      if (!subscription.lagging) continue
+      if (subscription.pending || subscription.sub.bufferedBytes() > this.lagBytes) behind = true
+      else this.recover(topic, state, subscription)
+    }
+    return behind
+  }
+
   // ---- internals -----------------------------------------------------------
 
   private stateOf(topic: TopicId): TopicState {
@@ -300,14 +316,7 @@ export class TopicBroker {
     const buffered = subscription.sub.bufferedBytes()
     if (subscription.lagging) {
       if (buffered > this.lagBytes) return
-      subscription.lagging = false
-      // Nobody awaits this snapshot, so a provider that throws would surface
-      // as an unhandled rejection. The subscriber stays: the deltas it
-      // skipped while lagging left a hole in its seq line, and the client's
-      // hole detection re-subscribes (a fresh snapshot) on the next delta.
-      this.sendSnapshot(topic, state, subscription, undefined).catch(error => {
-        this.log(`[runtimeHub] lag-recovery snapshot for '${topic}' failed: ${String(error)}`)
-      })
+      this.recover(topic, state, subscription)
       return
     }
     if (buffered > this.lagBytes) {
@@ -315,6 +324,18 @@ export class TopicBroker {
       return
     }
     subscription.sub.send(this.narrow(topic, subscription.sub.conn, evt))
+  }
+
+  /** A drained subscriber's lag ends with a fresh snapshot. */
+  private recover(topic: TopicId, state: TopicState, subscription: Subscription): void {
+    subscription.lagging = false
+    // Nobody awaits this snapshot, so a provider that throws would surface
+    // as an unhandled rejection. The subscriber stays: the deltas it
+    // skipped while lagging left a hole in its seq line, and the client's
+    // hole detection re-subscribes (a fresh snapshot) on the next delta.
+    this.sendSnapshot(topic, state, subscription, undefined).catch(error => {
+      this.log(`[runtimeHub] lag-recovery snapshot for '${topic}' failed: ${String(error)}`)
+    })
   }
 
   /**

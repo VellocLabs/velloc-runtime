@@ -464,6 +464,9 @@ export function normalizeSettings(
   // pluginAutoUpdate (F-14): only a boolean survives.
   if (typeof raw.pluginAutoUpdate === 'boolean') out.pluginAutoUpdate = raw.pluginAutoUpdate
 
+  // remoteBrowserView (F-24): only a boolean survives.
+  if (typeof raw.remoteBrowserView === 'boolean') out.remoteBrowserView = raw.remoteBrowserView
+
   // mods (F-25): `headless: true` opts a headless run (routine, cron,
   // remote trigger) into loading mods; `themeMods` and `backdropScope` are
   // the theme mods and the backdrop's reach. Only well-formed values survive.

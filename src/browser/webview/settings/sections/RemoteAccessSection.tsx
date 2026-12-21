@@ -32,6 +32,7 @@ import {
   type LinkRow,
 } from "../../remote/shareLink";
 import { describeUserAgent } from "../../remote/userAgentLabel";
+import { BrowserViewSetting } from "../../browserView/BrowserViewSetting";
 import {
   SettingsCard,
   SettingsGroupLabel,
@@ -630,6 +631,19 @@ export function RemoteAccessSection({
             </div>
           </div>
         </RemoteGroup>
+      ) : null}
+
+      {access.enabled ? (
+        /* Browser tabs on paired devices — off until the desktop turns it on;
+           hidden on a host that cannot stream them. */
+        <BrowserViewSetting
+          conn={conn}
+          frame={(title, description, body) => (
+            <RemoteGroup title={title} description={description} testId="remote-access-browser-view">
+              <SettingsCard>{body}</SettingsCard>
+            </RemoteGroup>
+          )}
+        />
       ) : null}
 
       {access.enabled &&

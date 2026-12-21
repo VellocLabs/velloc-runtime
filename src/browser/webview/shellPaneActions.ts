@@ -3,6 +3,7 @@ import { notifyClosed as notifyA2uiPaneClosed, type A2uiPaneRequest } from './a2
 import type { RightPanelPresenceEvent } from './layout/rightPanelPresence'
 import type { CapabilityQuery } from './useCan'
 import type { BrowserBridgeTransport } from '../bridge/browserBridgeProtocol'
+import type { SessionTabEntry } from '../bridge/protocol/session'
 import { PANE_GUTTER_PX } from './layout/layoutConstants'
 import {
   clearBrowserDismissal,
@@ -469,5 +470,27 @@ export function createShellOpenSkillInPanel(
     if (!id) return
     updatePaneUi(id, cur => ({ ...cur, skillTarget: target }))
     openSidePane('skill')
+  }
+}
+
+/** A paired device's tab feed (F-24): the count and the list the browser pane follows. */
+export function createShellFeedBrowserViewTabs(
+  mergeSessionTabCounts: (sessionId: string, nexus: number, total: number) => void,
+  setSessionTabList: (sessionId: string, tabs: SessionTabEntry[]) => void,
+) {
+  return (sessionId: string, tabs: SessionTabEntry[]) => {
+    mergeSessionTabCounts(sessionId, tabs.length, tabs.length)
+    setSessionTabList(sessionId, tabs)
+  }
+}
+
+/** On a paired device a tab press picks the tab whose pictures the pane shows (F-24). */
+export function createShellShowPictureTab(
+  activeSessionId: string,
+  setPictureTabs: Dispatch<SetStateAction<ReadonlyMap<string, number>>>,
+) {
+  return (tabId: number) => {
+    if (!activeSessionId) return
+    setPictureTabs(prev => (prev.get(activeSessionId) === tabId ? prev : new Map(prev).set(activeSessionId, tabId)))
   }
 }

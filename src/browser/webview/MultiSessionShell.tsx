@@ -147,6 +147,7 @@ import {
   subscribeSessionTabListChanged,
 } from './nexusBridgeActions'
 import type { SessionTabEntry } from '../bridge/protocol/session'
+import { useBrowserViewConfig, useBrowserViewTabs, withPictureTab } from './browserView/browserViewClient'
 import { postMainContentsLayout } from './useMainContentsLayout'
 import {
   removeProject,
@@ -261,6 +262,8 @@ import {
   createShellActivateBrowserTab,
   createShellCloseBrowserTab,
   createShellNavigateBrowserTab,
+  createShellFeedBrowserViewTabs,
+  createShellShowPictureTab,
   createShellTogglePane,
   createShellHandleResetLayout,
   createShellCommitPaneResize,
@@ -1065,6 +1068,20 @@ export function MultiSessionShell({
       setSessionTabList(event.sessionId, event.tabs)
     })
   }, [hostBridgeTransport, setSessionTabList])
+  // A paired device has no native tab view (F-24): once the desktop allows it, the device reads the
+  // session's tabs off the runtime and the browser pane shows pictures of one of them.
+  const mayWatchBrowser =
+    !runtimeCapabilities.can('ui', 'openSessionTab') && runtimeCapabilities.can('browserView', 'watch')
+  const browserViewConfig = useBrowserViewConfig(runtimeConnection, mayWatchBrowser)
+  const browserPictures =
+    mayWatchBrowser && browserViewConfig?.supported === true && browserViewConfig.enabled
+  const feedBrowserViewTabs = useMemo(
+    () => createShellFeedBrowserViewTabs(mergeSessionTabCounts, setSessionTabList),
+    [mergeSessionTabCounts, setSessionTabList],
+  )
+  useBrowserViewTabs(runtimeConnection, activeSessionId || null, browserPictures, feedBrowserViewTabs)
+  // The tab each session's pane shows on this device; the desktop's own selection is left alone.
+  const [pictureTabs, setPictureTabs] = useState<ReadonlyMap<string, number>>(() => new Map())
 
   // Transcript search anchors its targets at the host home — the runtime's
   // answer over `fsx`, like every other file question the page asks.
@@ -1397,9 +1414,12 @@ export function MultiSessionShell({
   const activeNexusTabCount = activeSessionId
     ? (sessionTabCounts.get(activeSessionId)?.nexus ?? 0)
     : 0
-  const activeSessionTabs = activeSessionId
+  const hostSessionTabs = activeSessionId
     ? (sessionTabLists.get(activeSessionId) ?? EMPTY_TAB_LIST)
     : EMPTY_TAB_LIST
+  const activeSessionTabs = browserPictures
+    ? withPictureTab(hostSessionTabs, pictureTabs.get(activeSessionId))
+    : hostSessionTabs
   const sessionTabCountsRef = useRef(sessionTabCounts)
   sessionTabCountsRef.current = sessionTabCounts
   // Each session's open mod panes, known once its mod UI has loaded: the
@@ -1533,6 +1553,11 @@ export function MultiSessionShell({
   const navigateBrowserTab = useMemo(
     () => createShellNavigateBrowserTab(activeSessionId, hostBridgeTransport),
     [hostBridgeTransport, activeSessionId],
+  )
+  /** On a paired device a tab press picks the tab whose pictures the pane shows. */
+  const showPictureTab = useMemo(
+    () => createShellShowPictureTab(activeSessionId, setPictureTabs),
+    [activeSessionId],
   )
   /** The topbar toggle (`paneToggleAction` against the drawn record). */
   const togglePane = useMemo(
@@ -3131,7 +3156,9 @@ export function MultiSessionShell({
     runtimeCapabilities, handleRevealProjectFolder, dirtyFilePaths, handleFileDirtyChange,
     rightPanelFileReveal, readFileText, writeFileText, runningSessionIds, openFileFromTree,
     openFileTabInWindow, listDir, startFileSearch, filesTreeRoots, activeSessionTabs,
-    activateBrowserTab, closeBrowserTab, activeNexusTabCount, t, navigateBrowserTab,
+    activateBrowserTab: browserPictures ? showPictureTab : activateBrowserTab,
+    closeBrowserTab, activeNexusTabCount, t, navigateBrowserTab,
+    browserPictures: browserPictures ? { open: runtimeConnection } : null,
     shellChannel, openBrowserTab, activePlanEntry, activeSessionSubAgentRows,
     backgroundTaskFocusSessionId, backgroundTaskListRequest, handleTaskFocusConsumed,
     handleStopBackgroundTask, handleResumeSubAgent, handleLoadSubAgentTranscript,
@@ -3214,6 +3241,7 @@ export function MultiSessionShell({
         openPanes={openPanes}
         hasModPanes={modPanesDocked && shellModUi.panes.length > 0}
         terminalAvailable={terminalsState?.available ?? true}
+        browserPictures={browserPictures && activeNexusTabCount > 0}
         onTogglePane={togglePane}
         paneAttention={sideChatPaneAttention}
         paneKinds={activeCli ? CLI_SESSION_PANES : undefined}

@@ -121,6 +121,9 @@ export type NexusTopBarProps = {
   hasModPanes?: boolean;
   /** Whether the host can run terminals; false hides the Terminal toggle. */
   terminalAvailable?: boolean;
+  /** A paired device the desktop lets watch its tabs (F-24), with a tab to show: the browser toggle
+   *  opens the pane of pictures. */
+  browserPictures?: boolean;
   /** Open a closed pane, or close an open one. Omitted on hosts without
    *  panes: no pane toggle and no More menu render. */
   onTogglePane?: (kind: SidePaneKind) => void;
@@ -262,6 +265,7 @@ export function NexusTopBar({
   appPress,
   shownAppType,
   hidden = false,
+  browserPictures = false,
 }: NexusTopBarProps) {
   const t = useT();
   const teammateActive = !!activeSessionId && isTeammateSessionId(activeSessionId);
@@ -269,7 +273,8 @@ export function NexusTopBar({
   // creates a session tab in this window when there is none
   // (`ui.openSessionTab`, `full`). A client without that route gets no tab
   // counts either (they arrive on the page's own C++ port), so the button is
-  // not rendered. A full grant and a tree with no capability provider both
+  // not rendered, unless the desktop lets it watch pictures of the tabs
+  // (F-24). A full grant and a tree with no capability provider both
   // answer true.
   const canOpenSessionTab = useCan("ui", "openSessionTab");
   // The Terminal pane is `full` scope: a remote client never sees its toggle.
@@ -284,7 +289,7 @@ export function NexusTopBar({
     ? BAR_PANE_KINDS.filter(
         (kind) =>
           offered(kind) &&
-          !(kind === "browser" && !canOpenSessionTab) &&
+          !(kind === "browser" && !canOpenSessionTab && !browserPictures) &&
           !(kind === "terminal" && (!canTerminal || terminalAvailable === false)) &&
           !(kind === "mods" && !hasModPanes && !open.has(kind)),
       )

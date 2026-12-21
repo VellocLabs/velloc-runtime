@@ -30,7 +30,8 @@ export function tabLabel(tab: Pick<SessionTabEntry, 'title' | 'url'>, fallback: 
 export type BrowserTabStripProps = {
   tabs: readonly SessionTabEntry[]
   onActivate: (tabId: number) => void
-  onClose: (tabId: number) => void
+  /** Absent: the tabs have no close button (a paired device does not close the desktop's tabs). */
+  onClose?: (tabId: number) => void
 }
 
 /**
@@ -77,15 +78,17 @@ export function BrowserTabStrip({ tabs, onActivate, onClose }: BrowserTabStripPr
               <GlobeIcon aria-hidden className="size-3 shrink-0" />
               <span className="min-w-0 truncate">{label}</span>
             </button>
-            <button
-              type="button"
-              aria-label={t('pane.browser.closeTab', { title: label })}
-              data-testid={`pane-browser-tab-close:${tab.id}`}
-              onClick={() => onClose(tab.id)}
-              className="flex size-4 shrink-0 items-center justify-center self-center rounded text-muted-foreground hover:text-foreground"
-            >
-              <XIcon className="size-3" />
-            </button>
+            {onClose ? (
+              <button
+                type="button"
+                aria-label={t('pane.browser.closeTab', { title: label })}
+                data-testid={`pane-browser-tab-close:${tab.id}`}
+                onClick={() => onClose(tab.id)}
+                className="flex size-4 shrink-0 items-center justify-center self-center rounded text-muted-foreground hover:text-foreground"
+              >
+                <XIcon className="size-3" />
+              </button>
+            ) : null}
           </div>
         )
       })}
@@ -97,6 +100,8 @@ export type BrowserAddressBarProps = {
   /** The active tab, whose address the field shows; none disables the field. */
   tab: SessionTabEntry | null
   onNavigate: (tabId: number, text: string) => void
+  /** Shows the address without taking edits (a paired device does not steer the desktop's tabs). */
+  readOnly?: boolean
 }
 
 /**
@@ -105,7 +110,7 @@ export type BrowserAddressBarProps = {
  * the host, which decides between an address and a search. Escape restores
  * the tab's URL.
  */
-export function BrowserAddressBar({ tab, onNavigate }: BrowserAddressBarProps): ReactElement {
+export function BrowserAddressBar({ tab, onNavigate, readOnly = false }: BrowserAddressBarProps): ReactElement {
   const t = useT()
   const shown = displayAddress(tab?.url)
   const [draft, setDraft] = useState(shown)
@@ -124,7 +129,7 @@ export function BrowserAddressBar({ tab, onNavigate }: BrowserAddressBarProps): 
   }, [tabId, shown, editing])
 
   const submit = () => {
-    if (tabId === null) return
+    if (tabId === null || readOnly) return
     const text = draft.trim()
     if (!text) return
     onNavigate(tabId, text)
@@ -155,7 +160,8 @@ export function BrowserAddressBar({ tab, onNavigate }: BrowserAddressBarProps): 
         aria-label={t('pane.browser.address')}
         placeholder={t('pane.browser.addressPlaceholder')}
         disabled={tabId === null}
-        value={draft}
+        readOnly={readOnly}
+        value={readOnly ? shown : draft}
         onChange={event => {
           setEditing(true)
           setDraft(event.target.value)

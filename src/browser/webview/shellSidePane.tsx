@@ -11,6 +11,7 @@ import { ModsPane } from './panes/ModsPane'
 import { SideChatPane } from './panes/SideChatPane'
 import { BrowserAddressBar, BrowserTabStrip } from './panes/BrowserPaneChrome'
 import { WebviewArea } from './WebviewArea'
+import { BrowserPicturePaneBody } from './browserView/BrowserPicturePaneBody'
 import { SessionAreaVisibleContext } from './sessionAreaVisibility'
 import { SidePaneBody, FilesPane, TerminalPane } from './coldUi'
 import { EMPTY_FILES_PANE } from './shellPaneActions'
@@ -77,6 +78,8 @@ export interface ShellSidePaneInputs {
   activeNexusTabCount: number
   t: TranslateFn
   navigateBrowserTab: ComponentProps<typeof BrowserAddressBar>['onNavigate']
+  /** Set on a paired device the desktop lets watch its tabs (F-24): the pane shows pictures. */
+  browserPictures: { open: ComponentProps<typeof BrowserPicturePaneBody>['open'] } | null
   shellChannel: ComponentProps<typeof WebviewArea>['shell'] | undefined
   openBrowserTab: (sessionId: string) => void
   activePlanEntry: PaneBodyProps['planEntry']
@@ -116,7 +119,7 @@ export function renderShellSidePane(inputs: ShellSidePaneInputs, kind: SidePaneK
     runtimeCapabilities, handleRevealProjectFolder, dirtyFilePaths, handleFileDirtyChange,
     rightPanelFileReveal, readFileText, writeFileText, runningSessionIds, openFileFromTree,
     openFileTabInWindow, listDir, startFileSearch, filesTreeRoots, activeSessionTabs,
-    activateBrowserTab, closeBrowserTab, activeNexusTabCount, t, navigateBrowserTab,
+    activateBrowserTab, closeBrowserTab, activeNexusTabCount, t, navigateBrowserTab, browserPictures,
     shellChannel, openBrowserTab, activePlanEntry, activeSessionSubAgentRows,
     backgroundTaskFocusSessionId, backgroundTaskListRequest, handleTaskFocusConsumed,
     handleStopBackgroundTask, handleResumeSubAgent, handleLoadSubAgentTranscript,
@@ -233,14 +236,15 @@ export function renderShellSidePane(inputs: ShellSidePaneInputs, kind: SidePaneK
   )
   if (kind === 'browser') {
     // The title slot is the session's tab strip, the count beside it; the
-    // body stacks the address field over the native view's placeholder.
+    // body stacks the address field over the native view's placeholder, or
+    // on a paired device over the shown tab's pictures (F-24).
     const activeTab = activeSessionTabs.find(tab => tab.active) ?? null
     const tabs = (
       <>
         <BrowserTabStrip
           tabs={activeSessionTabs}
           onActivate={activateBrowserTab}
-          onClose={closeBrowserTab}
+          {...(browserPictures ? {} : { onClose: closeBrowserTab })}
         />
         <span
           data-testid="pane-browser-tab-count"
@@ -258,10 +262,14 @@ export function renderShellSidePane(inputs: ShellSidePaneInputs, kind: SidePaneK
         {tabs}
       </>,
       <div className={PANE_BODY}>
-        <BrowserAddressBar tab={activeTab} onNavigate={navigateBrowserTab} />
-        <WebviewArea active={!customizeOpen} shell={shellChannel ?? null} />
+        <BrowserAddressBar tab={activeTab} onNavigate={navigateBrowserTab} readOnly={browserPictures !== null} />
+        {browserPictures ? (
+          <BrowserPicturePaneBody open={browserPictures.open} sessionId={activeSessionId} tab={activeTab} />
+        ) : (
+          <WebviewArea active={!customizeOpen} shell={shellChannel ?? null} />
+        )}
       </div>,
-      <Button
+      browserPictures ? undefined : <Button
         type="button"
         variant="ghost"
         size="icon-xs"

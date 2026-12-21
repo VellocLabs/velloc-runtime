@@ -103,6 +103,8 @@ import { registerModsCapability } from './modsCapability'
 import { modSlotsClientGone } from '../../mods/modSlotRegistry'
 import { appViewClientGone } from '../../mods/app/appSurfaceRegistry'
 import { knownProjectRoots, type SessionProjectRoot } from './knownProjects'
+import { registerBrowserViewCapability, type BrowserViewController } from './browserViewCapability'
+import { readLayerFresh, updateSectionInSource } from '../../settings/settingsStore'
 import { PresenceTable, isDesktopWindow, registerPresenceCapability, type PresenceChange } from './presence'
 import {
   DEFAULT_PANEL_ID,
@@ -249,6 +251,8 @@ export class RuntimeHub {
    * `sharingPairing.ts` for why both matter.
    */
   readonly sharing: SharingPairing
+  /** Tab pictures for a paired device (F-24): manifest-gated host browserView calls. */
+  readonly browserView: BrowserViewController
   private relayErrorText: string | undefined
   private readonly pluginUpdates: { dispose(): void }
   private readonly renderCache: { dispose(): void }
@@ -316,6 +320,8 @@ export class RuntimeHub {
         else this.presence.remove(info.connectionId)
         // Its mod drawings and their handles go with it (F-25).
         modSlotsClientGone(info.connectionId)
+        // Its tab-picture watches end (F-24).
+        this.browserView?.connectionClosed(info.connectionId)
         // The apps it showed close unless another client shows them (F-40).
         appViewClientGone(info.connectionId)
         // F-24: the device left the connected-device list. Only a websocket
@@ -536,6 +542,28 @@ export class RuntimeHub {
       access: this.remoteAccess.access(),
       connections: this.remoteDeviceRows(),
     })))
+    // Tab pictures for a paired device. The switch is the user setting
+    // `remoteBrowserView`, read and written through the runtime's own fs.
+    this.browserView = registerBrowserViewCapability(this.registry, this.broker, {
+      host: () => this.context.host,
+      subscribeEvents: handler =>
+        this.host.getDirectBridgeTransport()?.subscribeEvents?.(handler) ?? (() => {}),
+      readEnabled: async () => {
+        await this.ensureHomeDir()
+        const homeDir = this.context.homeDir
+        if (!homeDir) throw new Error('browserView: no home folder yet')
+        const { settings } = await readLayerFresh('userSettings', { homeDir }, this.context.fs)
+        return settings.remoteBrowserView === true
+      },
+      writeEnabled: async enabled => {
+        await this.ensureHomeDir()
+        const homeDir = this.context.homeDir
+        if (!homeDir) throw new Error('browserView: no home folder yet')
+        await updateSectionInSource('userSettings', { homeDir }, this.context.fs, 'remoteBrowserView', () =>
+          enabled ? true : undefined,
+        )
+      },
+    })
     if (transport) void this.ensureHomeDir()
   }
 
@@ -564,6 +592,11 @@ export class RuntimeHub {
     // it would have minted against an empty table.
     this.remoteAccess.setSupported(supported)
     this.pairingPersistence.setSupported(supported)
+  }
+
+  /** The manifest gate for `browserView` (F-24): `false` makes no host call and ends every watch. */
+  setBrowserViewSupported(supported: boolean): void {
+    this.browserView.setSupported(supported)
   }
 
   /**
@@ -655,6 +688,7 @@ export class RuntimeHub {
     // (and the only moment it can change: a different binary).
     this.refreshHostIdentity()
     this.remoteAccess.bridgeChanged()
+    this.browserView?.bridgeChanged()
     if (transport) {
       void retryProviderHealthLedgerLoad()
       void this.ensureHomeDir()
@@ -777,6 +811,7 @@ export class RuntimeHub {
     this.uiState.dispose()
     this.review.dispose()
     this.composerHint.dispose()
+    this.browserView.dispose()
     this.stopNotingProviderConfigs()
     this.connections.dispose(code)
   }

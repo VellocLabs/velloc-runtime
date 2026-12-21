@@ -36,4 +36,6 @@ export const NEXUS_DIRECT_BRIDGE_CAPABILITIES: ReadonlySet<BrowserBridgeCapabili
     // Script channels to those windows or to this window's tabs (F-29);
     // manifest-gated by its caller.
     'pageScript',
+    // Tab pictures for a paired device (F-24); manifest-gated by its caller.
+    'browserView',
   ])

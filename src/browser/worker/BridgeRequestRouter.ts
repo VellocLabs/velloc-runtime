@@ -35,6 +35,8 @@ export const BROADCAST_HOST_EVENT_ROUTES: ReadonlySet<string> = new Set(
 const HUB_HOST_EVENTS: readonly HostEventRoute[] = [
   ['remoteAccess', 'onStatusChanged'],
   ['confinement', 'onWorkspaceProgress'],
+  ['browserView', 'onFrame'],
+  ['browserView', 'onEnded'],
 ]
 
 const NON_FORWARDED_HOST_EVENTS: readonly HostEventRoute[] = [

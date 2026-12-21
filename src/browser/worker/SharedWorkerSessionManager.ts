@@ -1228,6 +1228,10 @@ export class SharedWorkerSessionManager {
         this.runtimeHub.setRemoteAccessSupported(
           this.hostEnvironment.hostManifest?.capabilities?.includes('remoteAccess') ?? false,
         )
+        // Same gate for the tab pictures a paired device may watch (F-24).
+        this.runtimeHub.setBrowserViewSupported(
+          this.hostEnvironment.hostManifest?.capabilities?.includes('browserView') ?? false,
+        )
         // The manifest says whether the host serves the persistent shells the
         // background-shell registry is built on.
         this.maybeAdoptPersistentShells()

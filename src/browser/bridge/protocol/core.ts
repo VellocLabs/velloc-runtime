@@ -2,6 +2,7 @@ import type { AgentBridgeActionMap } from './agent'
 import type { AlarmsBridgeActionMap } from './alarms'
 import type { WebWindowBridgeActionMap } from './webWindow'
 import type { PageScriptBridgeActionMap } from './pageScript'
+import type { BrowserViewBridgeActionMap } from './browserView'
 import type { McpSettingsBridgeActionMap } from './mcpSettings'
 import type { BrowserCapabilityMap } from './browser'
 import type { ExecBridgeActionMap } from './exec'
@@ -95,6 +96,9 @@ export type NativeCapabilityMap =
     // Script channels to a window above or a tab in this Nexus window (F-29).
     // See ./pageScript.ts.
     pageScript: PageScriptBridgeActionMap
+    // Pictures of a session's tabs in this Nexus window for a paired device
+    // (F-24). See ./browserView.ts.
+    browserView: BrowserViewBridgeActionMap
   }
 
 export type WorkerCapabilityMap = {
@@ -142,6 +146,7 @@ export const NATIVE_CAPABILITY_DECLARATION_DIRS: Readonly<
   appInfo: 'app_info',
   webWindow: 'web_window',
   pageScript: 'page_script',
+  browserView: 'browser_view',
   appearance: 'appearance',
   browserTools: 'browser_tools',
   fs: 'fs',
