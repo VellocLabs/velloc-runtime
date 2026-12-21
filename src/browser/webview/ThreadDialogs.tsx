@@ -12,6 +12,7 @@ import {
   type RecentFolder,
 } from '../../utils/workspaceState'
 
+import { useDesktopFolderNotice } from './desktopFolderNotice'
 import { useT, type TranslateFn } from './i18n'
 import { useWorkspaceState } from './workspaceStore'
 
@@ -224,14 +225,14 @@ export function ForcedProjectFolderDialog({
 /**
  * Forced "open a project folder" modal for a new code session with no folder bound (the
  * composer is blocked meanwhile). Cancel (X / Escape) DISCARDS the session; backdrop clicks
- * are inert. "Open folder" needs `ui.pickProjectFolder` (`full`, `canOpenFolder`).
+ * are inert. "Open folder" follows `canOpenFolder`; on a remote client it explains (F-24).
  */
 export type ProjectFolderDialogProps = {
   onOpenFolder: () => void | Promise<void>
   /** Bind one of `knownFolders` directly. Without it the list is not offered. */
   onSelectFolder?: (path: string) => void
   knownFolders?: readonly KnownProjectFolder[]
-  /** May this connection open the host's folder picker? Default: yes. */
+  /** Is "Open folder" offered? Default: yes. */
   canOpenFolder?: boolean
   onCancel: () => void
   /** The close button's label. Default: cancel and discard the session. */
@@ -245,7 +246,8 @@ export type ProjectFolderDialogProps = {
 
 /**
  * {@link ProjectFolderDialog} fed from the page's workspace mirror (the known
- * folders) and the connection's grant (the picker). The subscription lives
+ * folders) and the connection's grant (the picker, or the notice that the
+ * folder is opened on the desktop). The subscription lives
  * HERE, in a component mounted only while a session needs the dialog: every
  * workspace change hands the mirror new arrays, so a subscription in the
  * thread itself re-rendered every mounted thread on every change — a recent
@@ -264,8 +266,18 @@ export function WorkspaceProjectFolderDialog(
     () => (workspaceNameable ? knownProjectFolders(projects, recentFolders) : []),
     [projects, recentFolders, workspaceNameable],
   )
-  const canOpenFolder = useCan('ui', 'pickProjectFolder')
-  return <ProjectFolderDialog {...props} knownFolders={knownFolders} canOpenFolder={canOpenFolder} />
+  const { access, explain, notice } = useDesktopFolderNotice()
+  return (
+    <>
+      <ProjectFolderDialog
+        {...props}
+        onOpenFolder={access === 'explain' ? () => explain('open') : props.onOpenFolder}
+        knownFolders={knownFolders}
+        canOpenFolder={access !== 'none'}
+      />
+      {notice}
+    </>
+  )
 }
 
 export function ProjectFolderDialog({

@@ -643,6 +643,12 @@ export const de: Messages = {
   'projectFolder.knownFolders': 'Deine Ordner',
   'projectFolder.noKnownFolders':
     'Noch keine Projektordner. Öffne zuerst einen auf dem Desktop.',
+  'projectFolder.onDesktop.title': "Ordner am Computer hinzufügen",
+  'projectFolder.onDesktop.openBody':
+    "Du verwendest {product} über eine Remote-Webseite und kannst hier keinen Ordner auf dem Computer auswählen. Öffne den Ordner in {product} auf dem Computer, auf dem es läuft, und wähle ihn dann hier aus deinen Ordnern aus.",
+  'projectFolder.onDesktop.addBody':
+    "Du verwendest {product} über eine Remote-Webseite und kannst hier keinen Ordner auf dem Computer auswählen. Um einer Sitzung oder Umgebung einen Ordner hinzuzufügen, mach das in {product} auf dem Computer, auf dem es läuft.",
+  'projectFolder.onDesktop.done': "Verstanden",
   'projectFolder.cancel': 'Abbrechen und Sitzung verwerfen',
   'projectFolder.branchLabel': 'Branch: {name}',
   'continueInCode.title': 'In einer Code-Sitzung fortfahren',

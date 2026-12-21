@@ -645,6 +645,12 @@ export const es: Messages = {
   'projectFolder.knownFolders': 'Sus carpetas',
   'projectFolder.noKnownFolders':
     'Todavía no hay carpetas de proyecto. Abra una primero en el escritorio.',
+  'projectFolder.onDesktop.title': "Añada las carpetas en el equipo",
+  'projectFolder.onDesktop.openBody':
+    "Está usando {product} desde una página web remota, por lo que aquí no puede elegir una carpeta del equipo. Abra la carpeta en {product} en ese equipo y, después, elíjala aquí entre sus carpetas.",
+  'projectFolder.onDesktop.addBody':
+    "Está usando {product} desde una página web remota, por lo que aquí no puede elegir una carpeta del equipo. Para añadir una a una sesión o a un entorno, hágalo en {product} en ese equipo.",
+  'projectFolder.onDesktop.done': "Entendido",
   'projectFolder.cancel': 'Cancelar y descartar esta sesión',
   'projectFolder.branchLabel': 'Rama: {name}',
   'continueInCode.title': 'Continuar en una sesión de código',

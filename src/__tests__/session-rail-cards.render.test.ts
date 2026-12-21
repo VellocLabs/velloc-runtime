@@ -207,7 +207,7 @@ describe('the Environment card', () => {
     expect(bridge.request).not.toHaveBeenCalled()
   })
 
-  it('without the folder picker grant there is no Add', async () => {
+  it('without the folder picker grant Add says to use the desktop and changes no folder', async () => {
     const { bridge } = environmentBridge()
     const pickFolder = vi.fn(async () => 'D:\\x')
     const runtimeConnection = async () => ({ request: vi.fn(), subscribe: () => () => {} }) as unknown as RuntimeConnection
@@ -216,7 +216,14 @@ describe('the Environment card', () => {
     unfold('environment')
     fireEvent.click(screen.getByTestId('session-env-settings'))
     await screen.findByTestId('session-environment-folder')
-    expect(screen.queryByTestId('session-environment-add-folder')).toBeNull()
+    fireEvent.click(screen.getByTestId('session-environment-add-folder'))
+    expect((await screen.findByTestId('desktop-folder-notice')).textContent).toContain('To add one to a session')
+    expect(pickFolder).not.toHaveBeenCalled()
+    expect(screen.getAllByTestId('session-environment-added-folder')).toHaveLength(1)
+    expect(document.querySelector('[aria-label="Remove folder"]')).toBeNull()
+    fireEvent.keyDown(screen.getByTestId('desktop-folder-notice'), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('desktop-folder-notice')).toBeNull())
+    expect(screen.getByTestId('session-environment-dialog')).toBeTruthy()
   })
 
   it('a page still waiting for its grant does not read the name', () => {
@@ -389,6 +396,17 @@ describe('the composer folder chip', () => {
         folders: ['D:\\work\\tools'],
       }),
     )
+  })
+
+  it('on a control grant Add folder says to use the desktop and adds nothing', async () => {
+    const { bridge } = environmentBridge()
+    const pickFolder = vi.fn(async () => 'D:\\work\\tools')
+    render(chipTree(STARTED, { pickFolder }, bridge, queryFor(advertsForScope('control'))))
+    fireEvent.click(screen.getByRole('button', { name: /velloc/ }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add folder…' }))
+    expect((await screen.findByTestId('desktop-folder-notice')).textContent).toContain('To add one to a session')
+    expect(pickFolder).not.toHaveBeenCalled()
+    expect(bridge.request).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'addSessionFolders' }), expect.anything())
   })
 
   it('the chip counts a folder added to a started session once it is added', async () => {

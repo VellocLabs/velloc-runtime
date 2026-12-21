@@ -671,6 +671,12 @@ export const en = {
   'projectFolder.knownFolders': 'Your folders',
   'projectFolder.noKnownFolders':
     'No project folders yet. Open one on the desktop first.',
+  'projectFolder.onDesktop.title': "Add folders on the computer",
+  'projectFolder.onDesktop.openBody':
+    "You are using {product} from a remote web page, so you can't choose a folder on the computer here. Open the folder in {product} on that computer, then pick it from your folders here.",
+  'projectFolder.onDesktop.addBody':
+    "You are using {product} from a remote web page, so you can't choose a folder on the computer here. To add one to a session or an environment, do it in {product} on that computer.",
+  'projectFolder.onDesktop.done': "Got it",
   'projectFolder.cancel': 'Cancel and discard this session',
   'projectFolder.branchLabel': 'Branch: {name}',
   'continueInCode.title': 'Continue in a Code session',

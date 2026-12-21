@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createElement } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { ScopeMode } from '../browser/runtimeProtocol'
 import { ProjectSection } from '../browser/webview/ProjectSection'
@@ -75,20 +75,20 @@ describe('sidebar workspaces section header', () => {
  * Two of the section's controls act on the HOST machine: "+" opens its folder
  * picker (`ui.pickProjectFolder`) and registers the new host path
  * (`workspace.addProject`); a project's "Show in Explorer" opens its file
- * manager (`ui.revealProjectFolder`). All three are `full`. A scoped
- * connection used to see both and be refused on click; now it sees neither.
+ * manager (`ui.revealProjectFolder`). All three are `full`. A remote client's
+ * "+" says to add the folder on the desktop; it gets no Show in Explorer.
  * Copy path and the launchers stay. The grants come from the real scope tables.
  */
 describe('sidebar workspaces — host-machine controls follow the grant', () => {
   const PROJECT = '/work/alpha'
 
-  function renderWithProject(capabilities?: CapabilityQuery) {
+  function renderWithProject(capabilities?: CapabilityQuery, onAddProject: () => void = () => {}) {
     const section = createElement(ProjectSection, {
       sessions: [],
       activeSessionId: 'none',
       addedProjectPaths: [PROJECT],
       addedProjectOrder: new Map<string, number>([[PROJECT, 1]]),
-      onAddProject: () => {},
+      onAddProject,
       onDeleteProject: () => {},
       onRevealProject: () => {},
       onCopyProjectPath: () => {},
@@ -119,11 +119,22 @@ describe('sidebar workspaces — host-machine controls follow the grant', () => 
     expect(screen.queryByTestId('sidebar-project-reveal')).not.toBeNull()
   })
 
+  it.each<ScopeMode>(['manager', 'control'])(
+    'for a %s grant "+" says to use the desktop and adds nothing',
+    mode => {
+      const onAddProject = vi.fn()
+      renderWithProject(queryFor(advertsForScope(mode)), onAddProject)
+      fireEvent.click(screen.getByTestId('sidebar-add-project'))
+      expect(screen.getByTestId('desktop-folder-notice').textContent).toContain('Add folders on the computer')
+      expect(onAddProject).not.toHaveBeenCalled()
+    },
+  )
+
   it.each<ScopeMode>(['manager', 'control', 'observe'])(
-    'offers neither for a %s grant, and keeps Copy path',
+    'offers no Show in Explorer for a %s grant, and keeps Copy path',
     async mode => {
       renderWithProject(queryFor(advertsForScope(mode)))
-      expect(screen.queryByTestId('sidebar-add-project')).toBeNull()
+      if (mode === 'observe') expect(screen.queryByTestId('sidebar-add-project')).toBeNull()
       await openProjectMenu()
       expect(screen.queryByTestId('sidebar-project-reveal')).toBeNull()
       expect(screen.queryByTestId('sidebar-project-copy-path')).not.toBeNull()

@@ -17,6 +17,7 @@ import { FORCED_FOLDER_TEMPLATE_TYPE } from '../../utils/conversationStoragePath
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { useDesktopFolderNotice } from './desktopFolderNotice'
 import { DisclosureCaret } from './DisclosureCaret'
 import { useLocale, useT } from './i18n'
 import { useModContributions } from './mods/modContributionsView'
@@ -107,15 +108,15 @@ export function ProjectSection({
   // host's folder picker (`ui.pickProjectFolder`) and registers the brand-new
   // host path it returns (`workspace.addProject`); a project's "Show in
   // Explorer" opens the host's file manager (`ui.revealProjectFolder`). All
-  // three are `full`, so a scoped connection gets neither control instead of
-  // one that is refused when clicked. A `full` grant and a tree with no
+  // three are `full`. A remote client's "+" says to add the folder on the
+  // desktop; it gets no "Show in Explorer". A `full` grant and a tree with no
   // capability provider both answer true, so the desktop sidebar is unchanged.
   const capabilities = useCapabilities()
-  const onAddProject =
-    capabilities.can('ui', 'pickProjectFolder') &&
-    capabilities.can('workspace', 'addProject')
-      ? onAddProjectProp
-      : undefined
+  const folderNotice = useDesktopFolderNotice()
+  const explainsAdd = folderNotice.access === 'explain'
+  const canAddProject =
+    explainsAdd || (folderNotice.access === 'pick' && capabilities.can('workspace', 'addProject'))
+  const onAddProject = canAddProject ? onAddProjectProp : undefined
   const onRevealProject = capabilities.can('ui', 'revealProjectFolder')
     ? onRevealProjectProp
     : undefined
@@ -212,6 +213,10 @@ export function ProjectSection({
             aria-label={t('sidebar.addProject')}
             title={t('sidebar.addProject')}
             onClick={() => {
+              if (explainsAdd) {
+                folderNotice.explain('open')
+                return
+              }
               // Adding while collapsed would drop the new project straight
               // out of view; open the section so the user sees the result.
               applyCollapsed(false)
@@ -224,6 +229,7 @@ export function ProjectSection({
             <FolderPlusIcon className="size-3.5" />
           </button>
         )}
+        {folderNotice.notice}
       </div>
 
       {/* Collapsed → no children rendered at all. */}

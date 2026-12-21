@@ -635,6 +635,12 @@ export const ko: Messages = {
   'projectFolder.knownFolders': '내 폴더',
   'projectFolder.noKnownFolders':
     '아직 프로젝트 폴더가 없습니다. 먼저 데스크톱에서 폴더를 여세요.',
+  'projectFolder.onDesktop.title': "컴퓨터에서 폴더를 추가하세요",
+  'projectFolder.onDesktop.openBody':
+    "원격 웹 페이지에서 {product}을(를) 사용 중이므로 여기에서는 컴퓨터의 폴더를 선택할 수 없습니다. 해당 컴퓨터의 {product}에서 폴더를 연 다음 여기의 내 폴더에서 선택하세요.",
+  'projectFolder.onDesktop.addBody':
+    "원격 웹 페이지에서 {product}을(를) 사용 중이므로 여기에서는 컴퓨터의 폴더를 선택할 수 없습니다. 세션이나 환경에 폴더를 추가하려면 해당 컴퓨터의 {product}에서 진행하세요.",
+  'projectFolder.onDesktop.done': "확인",
   'projectFolder.cancel': '취소하고 이 세션 버리기',
   'projectFolder.branchLabel': '브랜치: {name}',
   'continueInCode.title': '코드 세션에서 계속하기',

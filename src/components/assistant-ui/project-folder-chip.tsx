@@ -27,6 +27,7 @@ import { getWorkspaceStore, useWorkspaceState } from "@/browser/webview/workspac
 import { addRecentFolder } from "@/browser/webview/recentFoldersStorage";
 import { isSandboxProjectRoot } from "@/browser/webview/projectTree";
 import { resolveChipFolder } from "@/components/assistant-ui/resolveChipFolder";
+import { useDesktopFolderNotice } from "@/browser/webview/desktopFolderNotice";
 import { useCapabilities } from "@/browser/webview/useCan";
 import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
 import { memoryAddSessionFolders, memoryForgetEnvironmentUse } from "@/browser/webview/settings/clients";
@@ -239,13 +240,14 @@ export const CurrentProjectFolderChip: FC = () => {
   const controls = useContext(ProjectFolderContext);
   // Two items act on the HOST machine: "Show in Explorer" opens its file
   // manager (`ui.revealProjectFolder`) and "Open folder…" its native folder
-  // picker (`ui.pickProjectFolder`), both `full`. A scoped connection gets
-  // neither item instead of one that is refused when clicked; Copy path (a
-  // started session's menu) and the known folders (a new one's) stay. A `full` grant and a tree with
-  // no capability provider both answer true, so the desktop menu is unchanged.
+  // picker (`ui.pickProjectFolder`), both `full`. A remote client gets no
+  // "Show in Explorer", and its folder items say to add the folder on the
+  // desktop. A `full` grant and a tree with no capability provider both
+  // answer true, so the desktop menu is unchanged.
   const capabilities = useCapabilities();
   const canRevealFolder = capabilities.can("ui", "revealProjectFolder") && !!controls?.onRevealFolder;
-  const canPickFolder = capabilities.can("ui", "pickProjectFolder") && !!controls?.onOpenFolder;
+  const folderNotice = useDesktopFolderNotice();
+  const canPickFolder = folderNotice.access !== "none" && !!controls?.onOpenFolder;
   const rootRef = useRef<HTMLDivElement>(null);
   // Last bound folder we displayed — keeps a locked session's chip stable
   // against transient snapshot flips (see `resolveChipFolder`).
@@ -262,7 +264,9 @@ export const CurrentProjectFolderChip: FC = () => {
   const rail = useSessionRail();
   const bridge = useSettingsBridge();
   const sessionId = rail?.sessionId ?? null;
-  const railPickFolder = capabilities.can("ui", "pickProjectFolder") ? rail?.pickFolder : undefined;
+  const railPickFolder = folderNotice.access === "pick" ? rail?.pickFolder : undefined;
+  const explainAddFolder =
+    folderNotice.access === "explain" && rail?.pickFolder ? () => folderNotice.explain("add") : undefined;
   // Read again each time the menu opens, so the check is on what the session uses now.
   const current = useSessionEnvironmentSummary(controls?.canPick ? sessionId : null, controls?.projectRoot, open);
   const canUseEnvironments =
@@ -359,10 +363,14 @@ export const CurrentProjectFolderChip: FC = () => {
     controls.locked && !!bridge && !!sessionId && hasFolderActions &&
     capabilities.can("memory", "sessionEnvironment");
   const canAddFolder =
-    controls.locked && !!bridge && !!sessionId && hasFolderActions && !!railPickFolder &&
+    controls.locked && !!bridge && !!sessionId && hasFolderActions && (!!railPickFolder || !!explainAddFolder) &&
     capabilities.can("memory", "addSessionFolders");
   const handleAddFolder = () => {
     setOpen(false);
+    if (explainAddFolder) {
+      explainAddFolder();
+      return;
+    }
     if (!bridge || !sessionId || !railPickFolder) return;
     void (async () => {
       const path = await railPickFolder();
@@ -378,6 +386,10 @@ export const CurrentProjectFolderChip: FC = () => {
   const setFolders = (folders: string[]) => choose({ folders, environmentId: null });
   const openFolder = (add: boolean) => {
     setOpen(false);
+    if (folderNotice.access === "explain") {
+      folderNotice.explain("open");
+      return;
+    }
     // Without the rail's picker the page's own one opens the folder it picks.
     if (!railPickFolder) {
       controls.onOpenFolder?.();
@@ -578,6 +590,7 @@ export const CurrentProjectFolderChip: FC = () => {
     <div className="aui-project-folder-row flex max-w-full items-center gap-1.5">
       {folderChip}
       {controls.branch ? <ProjectBranchChip branch={controls.branch} branches={controls.branches} /> : null}
+      {folderNotice.notice}
       {environmentTarget && sessionId ? (
         <EnvironmentDialog
           open
@@ -593,6 +606,7 @@ export const CurrentProjectFolderChip: FC = () => {
               }
             : {})}
           pickFolder={railPickFolder}
+          onExplainAddFolder={explainAddFolder}
           onSaved={(saved) => {
             if (!saved) notifyEnvironmentSaved(sessionId);
             // A new environment is used at once; an edit reaches this session only when it uses that one.

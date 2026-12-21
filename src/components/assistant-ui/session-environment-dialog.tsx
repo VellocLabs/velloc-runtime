@@ -78,6 +78,7 @@ export function EnvironmentDialog({
   onOpenInstructions,
   onOpenMemory,
   pickFolder,
+  onExplainAddFolder,
   onSaved,
 }: {
   open: boolean;
@@ -87,7 +88,10 @@ export function EnvironmentDialog({
   /** With `onOpenMemory`, for a session only. */
   onOpenInstructions?: () => void;
   onOpenMemory?: () => void;
+  /** Without it the folders cannot be changed here. */
   pickFolder?: () => Promise<string | null>;
+  /** Without `pickFolder`: *Add* is shown and calls this instead. */
+  onExplainAddFolder?: () => void;
   /** After a save, with the environment as saved (null for a session's), or after a delete (null). */
   onSaved: (saved: { id: string; name: string; cwd: string; folders: string[] } | null) => void;
 }) {
@@ -149,9 +153,14 @@ export function EnvironmentDialog({
   const [primary, ...added] = folders;
   const forSession = target.kind === "session";
   const canEditFolders = !!pickFolder && !!loaded;
+  const showsAddFolder = canEditFolders || (!!onExplainAddFolder && !!loaded);
 
   const addFolder = async () => {
-    const path = await pickFolder?.();
+    if (!pickFolder) {
+      onExplainAddFolder?.();
+      return;
+    }
+    const path = await pickFolder();
     if (!path) return;
     setFolders((prev) => (hasFolder(prev, path) ? prev : [...prev, path]));
   };
@@ -306,7 +315,7 @@ export function EnvironmentDialog({
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between">
                 <span className="font-medium text-[14px]">{t("sessionRail.environment.folders")}</span>
-                {canEditFolders ? (
+                {showsAddFolder ? (
                   <Button
                     type="button"
                     variant="secondary"

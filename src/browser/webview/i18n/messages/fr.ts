@@ -644,6 +644,12 @@ export const fr: Messages = {
   'projectFolder.knownFolders': 'Vos dossiers',
   'projectFolder.noKnownFolders':
     'Aucun dossier de projet pour l’instant. Ouvrez-en d’abord un sur le poste de bureau.',
+  'projectFolder.onDesktop.title': "Ajoutez les dossiers sur l’ordinateur",
+  'projectFolder.onDesktop.openBody':
+    "Vous utilisez {product} depuis une page web distante : vous ne pouvez pas choisir ici un dossier de l’ordinateur. Ouvrez le dossier dans {product} sur l’ordinateur où il s’exécute, puis choisissez-le ici parmi vos dossiers.",
+  'projectFolder.onDesktop.addBody':
+    "Vous utilisez {product} depuis une page web distante : vous ne pouvez pas choisir ici un dossier de l’ordinateur. Pour en ajouter un à une session ou à un environnement, faites-le dans {product} sur l’ordinateur où il s’exécute.",
+  'projectFolder.onDesktop.done': "J’ai compris",
   'projectFolder.cancel': 'Annuler et abandonner cette session',
   'projectFolder.branchLabel': 'Branche : {name}',
   'continueInCode.title': 'Continuer dans une session Code',

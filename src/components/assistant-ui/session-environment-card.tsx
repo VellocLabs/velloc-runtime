@@ -13,6 +13,7 @@ import {
 import { useT } from "@/browser/webview/i18n";
 import { writeClipboard } from "@/utils/clipboard";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
+import { useDesktopFolderNotice } from "@/browser/webview/desktopFolderNotice";
 import { useCapabilities } from "@/browser/webview/useCan";
 import { InfoCard, type HandleProps } from "./session-info-card";
 import { useSessionRail } from "./session-rail-context";
@@ -87,7 +88,10 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
   // The environment actions are `full`: a scoped page keeps the settings link.
   const canEditEnvironment =
     !!bridge && !!sessionId && !!projectRoot && capabilities.can("memory", "sessionEnvironment");
-  const pickFolder = capabilities.can("ui", "pickProjectFolder") ? rail?.pickFolder : undefined;
+  const folderNotice = useDesktopFolderNotice();
+  const pickFolder = folderNotice.access === "pick" ? rail?.pickFolder : undefined;
+  const explainAddFolder =
+    folderNotice.access === "explain" && rail?.pickFolder ? () => folderNotice.explain("add") : undefined;
 
   React.useEffect(() => {
     if (!copied) return;
@@ -181,6 +185,7 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
           ) : null}
         </div>
       ) : null}
+      {folderNotice.notice}
       {rail?.sessionId ? (
         <>
           {canEditEnvironment ? (
@@ -192,6 +197,7 @@ export function EnvironmentCard({ flat, label, handle }: { flat: boolean; label:
               onOpenInstructions={() => setDialog("instructions")}
               onOpenMemory={() => setDialog("memory")}
               pickFolder={pickFolder}
+              onExplainAddFolder={explainAddFolder}
               onSaved={() => sessionId && notifyEnvironmentSaved(sessionId)}
             />
           ) : null}

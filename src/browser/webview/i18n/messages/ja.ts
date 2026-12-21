@@ -638,6 +638,12 @@ export const ja: Messages = {
   'projectFolder.knownFolders': 'フォルダ一覧',
   'projectFolder.noKnownFolders':
     'プロジェクトフォルダがまだありません。先にデスクトップでフォルダを開いてください。',
+  'projectFolder.onDesktop.title': "フォルダはコンピューターで追加してください",
+  'projectFolder.onDesktop.openBody':
+    "リモートの Web ページから {product} を使用しているため、ここではコンピューター上のフォルダを選択できません。そのコンピューターの {product} でフォルダを開いてから、ここでフォルダ一覧から選択してください。",
+  'projectFolder.onDesktop.addBody':
+    "リモートの Web ページから {product} を使用しているため、ここではコンピューター上のフォルダを選択できません。セッションや環境へのフォルダの追加は、そのコンピューターの {product} で行ってください。",
+  'projectFolder.onDesktop.done': "OK",
   'projectFolder.cancel': 'キャンセルしてこのセッションを破棄',
   'projectFolder.branchLabel': 'ブランチ：{name}',
   'continueInCode.title': 'コードセッションで続ける',

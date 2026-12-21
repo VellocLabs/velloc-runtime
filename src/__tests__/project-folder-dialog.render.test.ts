@@ -288,7 +288,7 @@ describe('ProjectFolderDialog (render)', () => {
     expect(screen.getByText('No project folders yet. Open one on the desktop first.')).toBeTruthy()
   })
 
-  it('the workspace-fed dialog lists the mirror’s folders, follows its changes, and asks the grant for the picker', () => {
+  it('the workspace-fed dialog lists the mirror’s folders, and follows its changes', () => {
     // No storage and no connection: the store holds what it is told, locally.
     const store = new WorkspaceStore(() => undefined)
     store.addProject('/work/api')
@@ -302,7 +302,6 @@ describe('ProjectFolderDialog (render)', () => {
         createElement(WorkspaceProjectFolderDialog, { onOpenFolder: vi.fn(), onSelectFolder, onCancel: vi.fn() }),
       ),
     )
-    expect(container.querySelector('.aui-project-folder-dialog-open')).toBeNull()
     act(() => {
       store.addRecentFolder('/tmp/scratch')
     })
@@ -313,6 +312,32 @@ describe('ProjectFolderDialog (render)', () => {
     ).toEqual(['/work/api', '/tmp/scratch'])
     fireEvent.click(screen.getByTitle('/work/api'))
     expect(onSelectFolder).toHaveBeenCalledWith('/work/api')
+  })
+
+  it('without the picker grant "Open folder" says to use the desktop, and Escape closes only that notice', async () => {
+    resetWorkspaceStoreForTests(new WorkspaceStore(() => undefined))
+    const noPicker = { can: (cap: string, act?: string) => !(cap === 'ui' && act === 'pickProjectFolder') }
+    const onOpenFolder = vi.fn()
+    const onCancel = vi.fn()
+    render(
+      createElement(
+        RuntimeCapabilitiesContext.Provider,
+        { value: noPicker },
+        createElement(WorkspaceProjectFolderDialog, { onOpenFolder, onSelectFolder: vi.fn(), onCancel }),
+      ),
+    )
+    // Cancel is ignored while a pick is in flight, so let the press settle first.
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Open folder' }))
+    })
+    const notice = screen.getByTestId('desktop-folder-notice')
+    expect(notice.textContent).toContain('Open the folder in')
+    expect(onOpenFolder).not.toHaveBeenCalled()
+    fireEvent.keyDown(notice, { key: 'Escape' })
+    expect(screen.queryByTestId('desktop-folder-notice')).toBeNull()
+    expect(onCancel).not.toHaveBeenCalled()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(onCancel).toHaveBeenCalledTimes(1)
   })
 
   it('a grant limited to some sessions is offered no workspace folder — the runtime refuses each one', () => {

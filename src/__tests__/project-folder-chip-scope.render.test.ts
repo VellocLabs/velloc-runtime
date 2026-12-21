@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 /**
  * The project-folder chip menu, gated by capability: "Show in Explorer" (`ui.revealProjectFolder`) and "Open
- * folder…" (`ui.pickProjectFolder`) are `full` and hidden from a scoped connection, which keeps the folders. Grants come from the real scope tables (`advertsForScope`).
+ * folder…" (`ui.pickProjectFolder`) are `full`. A client that may use the known folders keeps "Open folder…",
+ * which says to use the desktop; an observer gets neither. Grants come from the real scope tables (`advertsForScope`).
  */
 import { createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,10 +55,10 @@ function controls(): ProjectFolderControls {
 }
 
 /** Render the chip and open its menu; returns the menu element. */
-function openMenu(capabilities?: CapabilityQuery): HTMLElement {
+function openMenu(capabilities?: CapabilityQuery, value = controls()): HTMLElement {
   const chip = createElement(
     ProjectFolderProvider,
-    { value: controls() },
+    { value },
     createElement(CurrentProjectFolderChip),
   )
   render(
@@ -84,13 +85,30 @@ describe('CurrentProjectFolderChip — host-machine items follow the grant', () 
     expect(itemLabels(menu)).toEqual(['Open folder…', 'alpha', 'beta', 'Folders'])
   })
 
-  it.each<ScopeMode>(['manager', 'control', 'observe'])(
-    'does not for a %s grant, and keeps the folders',
+  it.each<ScopeMode>(['manager', 'control'])(
+    'for a %s grant Open folder says to use the desktop and opens no picker',
     mode => {
-      const menu = openMenu(queryFor(advertsForScope(mode)))
-      expect(itemLabels(menu)).toEqual(['alpha', 'beta', 'Folders'])
+      const value = controls()
+      const menu = openMenu(queryFor(advertsForScope(mode)), value)
+      expect(itemLabels(menu)).toEqual(['Open folder…', 'alpha', 'beta', 'Folders'])
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Open folder…' }))
+      expect(screen.getByTestId('desktop-folder-notice').textContent).toContain('pick it from your folders here')
+      expect(screen.queryByRole('menu')).toBeNull()
+      expect(value.onOpenFolder).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Got it' }))
+      expect(screen.queryByTestId('desktop-folder-notice')).toBeNull()
     },
   )
+
+  it('is left out for an observe grant, which keeps the folders', () => {
+    const menu = openMenu(queryFor(advertsForScope('observe')))
+    expect(itemLabels(menu)).toEqual(['alpha', 'beta', 'Folders'])
+  })
+
+  it('is left out for a grant limited to some sessions', () => {
+    const limited = { ...queryFor(advertsForScope('control')), allSessions: () => false }
+    expect(itemLabels(openMenu(limited))).not.toContain('Open folder…')
+  })
 
   it('the search field filters the folders by name or path', () => {
     addRecentFolder('/work/gamma')

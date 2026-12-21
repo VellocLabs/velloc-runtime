@@ -633,6 +633,12 @@ export const zh: Messages = {
   'projectFolder.open': '打开文件夹',
   'projectFolder.knownFolders': '你的文件夹',
   'projectFolder.noKnownFolders': '还没有项目文件夹。请先在桌面端打开一个。',
+  'projectFolder.onDesktop.title': "请在电脑上添加文件夹",
+  'projectFolder.onDesktop.openBody':
+    "你正在通过远程网页使用 {product}，无法在这里选择电脑上的文件夹。请在那台电脑的 {product} 中打开该文件夹，然后在这里从你的文件夹中选择它。",
+  'projectFolder.onDesktop.addBody':
+    "你正在通过远程网页使用 {product}，无法在这里选择电脑上的文件夹。要为会话或环境添加文件夹，请在那台电脑的 {product} 中操作。",
+  'projectFolder.onDesktop.done': "知道了",
   'projectFolder.cancel': '取消并丢弃此会话',
   'projectFolder.branchLabel': '分支：{name}',
   'continueInCode.title': '在编程会话中继续',
