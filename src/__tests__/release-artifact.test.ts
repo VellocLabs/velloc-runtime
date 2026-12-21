@@ -1559,79 +1559,110 @@ describe('release workflow contract', () => {
     expect(doc.jobs.deploy.with).toEqual({candidate_run: '${{ needs.build.outputs.run }}', site: 'preview'})
   })
 
-  describe('e2e-of-main starts one whole run of the newest untested commit', () => {
+  describe('e2e-of-main tests the newest commit with every client it was not tested with', () => {
     const doc = () => parse(read('e2e-of-main.yml')) as {
-      jobs: {start: {if: string, steps: {id?: string, name?: string, run: string}[]}}
+      jobs: {start: {if: string, env: Record<string, string>, steps: {id?: string, name?: string, if?: string, run: string}[]}}
     }
     const has = (cmd: string) => spawnSync('bash', ['-c', `[ "$MAIN_PROBE" = 1 ] && command -v ${cmd}`], {
       env: { ...process.env, MAIN_PROBE: '1' },
     }).status === 0
     const sha = 'abcdef12' + '0'.repeat(32)
+    const suite = 'c'.repeat(40)
+    const latest = '11111111-22222222'
+    const stable = '11111111-33333333'
+    const title = (client: string, runtime = 'abcdef12') => `Release e2e: ${suite} ${client}-${runtime} pinned`
+    type Run = { display_title: string; status?: string; conclusion?: string | null; updated_at?: string }
 
-    type Run = { display_title: string; status: string; conclusion: string | null; updated_at?: string }
-    const decideAll = (runs: Run[]) => {
+    /** Runs the workflow's own scripts against faked `gh`, `node` and `git`; what it dispatched, as `<target> <shards or whole>`. */
+    const look = (runs: Run[], opts: { stable?: string; retry?: string } = {}) => {
       const dir = mkdtempSync(join(tmpdir(), 'e2e-of-main-'))
       const bin = join(dir, 'bin')
       mkdirSync(bin)
-      writeFileSync(join(dir, 'out'), '')
-      writeFileSync(join(bin, 'gh'), [
-        '#!/usr/bin/env bash',
-        'case "$2" in */commits/main) echo "$FAKE_SHA" ;; *) printf "%s" "$FAKE_RUNS" ;; esac',
-      ].join('\n'), { mode: 0o755 })
-      const step = doc().jobs.start.steps.find(s => s.id === 'newest')!
-      const res = spawnSync('bash', ['-c', step.run], {
-        cwd: dir, encoding: 'utf8', env: {
-          ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_SHA: sha,
-          FAKE_RUNS: JSON.stringify({ workflow_runs: runs.map((r, i) => ({ id: 100 + i, html_url: `run/${i}`, updated_at: new Date().toISOString(), ...r })) }),
-          SOURCE_REPO: 'o/r', GITHUB_REPOSITORY: 'p/r', GITHUB_OUTPUT: join(dir, 'out'),
-        },
-      })
-      const out = readFileSync(join(dir, 'out'), 'utf8')
+      mkdirSync(join(dir, 'temp'))
+      const fake = (name: string, body: string) => writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+      fake('gh', 'case "$*" in *dispatches*) cat >> "$FAKE_DIR/sent"; echo 1 ;; */commits/main*) echo "$FAKE_SHA" ;; *) printf "%s" "$FAKE_RUNS" ;; esac')
+      fake('git', 'echo ' + suite)
+      fake('node', [
+        'case "$1" in',
+        '  *red-retry.ts) printf "grep=%s\\nverify_key=k\\n" "$FAKE_RETRY" >> "$GITHUB_OUTPUT" ;;',
+        '  *) [ "$3" = latest ] && T=$FAKE_LATEST || T=$FAKE_STABLE; [ -n "$T" ] || exit 1',
+        '     printf "target=%s-%s\\nmode=pinned\\npackage_tag=p\\n" "$T" "${5:0:8}" >> "$GITHUB_OUTPUT" ;;',
+        'esac',
+      ].join('\n'))
+      const steps = doc().jobs.start.steps
+      const run = (script: string, env: Record<string, string>) => {
+        writeFileSync(join(dir, 'out'), '')
+        const res = spawnSync('bash', ['-c', script], {
+          cwd: dir, encoding: 'utf8', env: {
+            ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_DIR: dir, FAKE_SHA: sha,
+            FAKE_LATEST: latest, FAKE_STABLE: opts.stable ?? stable, FAKE_RETRY: opts.retry ?? '',
+            FAKE_RUNS: JSON.stringify({ workflow_runs: runs.map((r, i) => ({
+              id: 100 + i, html_url: `run/${i}`, status: 'completed', conclusion: 'success', updated_at: new Date().toISOString(), ...r,
+            })) }),
+            CLIENTS: doc().jobs.start.env.CLIENTS, SOURCE_REPO: 'o/r', GITHUB_REPOSITORY: 'p/r', GITHUB_REF_NAME: 'main',
+            GITHUB_SERVER_URL: 'https://g', RUNNER_TEMP: join(dir, 'temp'), GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+            GITHUB_OUTPUT: join(dir, 'out'), ...env,
+          },
+        })
+        const out = Object.fromEntries(readFileSync(join(dir, 'out'), 'utf8').trim().split('\n').map(l => l.split('=')))
+        return { status: res.status, stderr: res.stderr, out }
+      }
+      const seen = run(steps.find(s => s.id === 'look')!.run, {})
+      expect(seen.status, seen.stderr).toBe(0)
+      let status: number | null = 0
+      let started = ''
+      if (seen.out.red) started = run(steps.find(s => s.id === 'retry')!.run, { RED: seen.out.red }).out.started
+      if (seen.out.free === 'true' && started !== 'true') {
+        status = run(steps.find(s => s.name === 'Start the whole suite')!.run, { SHA: seen.out.sha }).status
+      }
+      const sent = join(dir, 'sent')
+      const inputs = existsSync(sent) ? JSON.parse(`[${readFileSync(sent, 'utf8').replace(/\}\s*\{/g, '},{')}]`) as
+        { inputs: { target: string; shards?: string; grep?: string; ref: string } }[] : []
       rmSync(dir, { recursive: true, force: true })
-      expect(res.status, res.stderr).toBe(0)
-      return Object.fromEntries(out.trim().split('\n').map(l => l.split(/=(.*)/s).slice(0, 2))) as Record<string, string>
+      expect(inputs.every(i => i.inputs.ref === suite)).toBe(true)
+      return { status, sent: inputs.map(i => `${i.inputs.target} ${i.inputs.shards ? `${i.inputs.shards} ${i.inputs.grep}` : 'whole'}`) }
     }
-    const decide = (runs: Run[]) => decideAll(runs).start
-    const whole = 'Release e2e: 0123abc 11111111-22222222-abcdef12 pinned'
-    const done = (display_title: string, conclusion = 'success') => ({ display_title, status: 'completed', conclusion })
+    const both = [`${latest}-abcdef12 whole`, `${stable}-abcdef12 whole`]
 
     it('leaves the home repository alone unless its variable asks', () => {
       expect(doc().jobs.start.if).toBe(
         "${{ github.repository != 'VellocLabs/velloc-runtime' || vars.E2E_OF_MAIN == 'on' }}")
     })
 
-    it.skipIf(!has('jq'))('tests a commit once, red or green, and waits for a run under way', () => {
-      expect(decide([])).toBe('true')
-      expect(decide([done(whole)])).toBe('false')
-      expect(decide([done(whole, 'failure')])).toBe('false')
-      expect(decide([done(whole, 'cancelled')])).toBe('true')
-      expect(decide([done(`${whole} verify 5x5`)])).toBe('true')
-      expect(decide([done(whole.replace('abcdef12', '99999999'))])).toBe('true')
-      expect(decide([{ display_title: 'Release e2e: main', status: 'in_progress', conclusion: null }])).toBe('false')
+    it('runs the steps the test drives under the conditions it assumes', () => {
+      const steps = doc().jobs.start.steps
+      expect(steps.find(s => s.id === 'retry')!.if).toBe('${{ steps.look.outputs.red }}')
+      expect(steps.find(s => s.name === 'Start the whole suite')!.if).toBe(
+        "${{ steps.look.outputs.free == 'true' && steps.retry.outputs.started != 'true' }}")
     })
 
-    it.skipIf(!has('jq'))('names the newest whole run for a 5x5 only when it went red lately and has none', () => {
-      const suite = 'c'.repeat(40)
-      const title = `Release e2e: ${suite} 11111111-22222222-abcdef12 pinned`
-      const red = done(title, 'failure')
-      expect(decideAll([red])).toMatchObject({
-        start: 'false', red_run: '100', red_suite: suite, red_target: '11111111-22222222-abcdef12', red_mode: 'pinned',
-      })
-      expect(decideAll([done(title)]).red_run).toBe('')
-      expect(decideAll([done(`${title} verify 5x5`), red]).red_run).toBe('')
-      expect(decideAll([{ ...red, updated_at: '2026-01-01T00:00:00Z' }]).red_run).toBe('')
-      expect(decideAll([done(title.replace('abcdef12', '99999999')), red]).red_run).toBe('')
-      expect(decideAll([{ display_title: 'Release e2e: main', status: 'queued', conclusion: null }, red]).red_run).toBe('')
+    it.skipIf(!has('jq'))('tests a commit once with each client, red or green', () => {
+      expect(look([]).sent).toEqual(both)
+      expect(look([{ display_title: title(latest) }]).sent).toEqual([both[1]])
+      expect(look([{ display_title: title(stable), conclusion: 'failure' }, { display_title: title(latest) }]).sent).toEqual([])
+      expect(look([{ display_title: title(latest), conclusion: 'cancelled' }]).sent).toEqual(both)
+      expect(look([{ display_title: title(latest, '99999999') }]).sent).toEqual(both)
+      expect(look([{ display_title: `${title(latest)} verify 5x5` }]).sent).toEqual(both)
+      expect(look([], { stable: latest }).sent).toEqual([both[0]])
     })
 
-    it('starts the 5x5 before the next whole run, and never both', () => {
-      const steps = doc().jobs.start.steps as { name?: string; if?: string; run?: string }[]
-      const at = (name: string) => steps.findIndex(s => s.name === name)
-      expect(steps[at('Start the 5x5')].if).toBe('${{ steps.red.outputs.grep }}')
-      expect(at('Start the 5x5')).toBeLessThan(at('Start the whole suite'))
-      for (const name of ['Resolve the target', 'Start the whole suite']) {
-        expect(steps[at(name)].if).toContain('!steps.red.outputs.grep')
-      }
+    it.skipIf(!has('jq'))('waits while any run is under way', () => {
+      expect(look([{ display_title: 'Release e2e: main', status: 'in_progress', conclusion: null }]).sent).toEqual([])
+    })
+
+    it.skipIf(!has('jq'))('still tests with one client when the other cannot be resolved, and fails', () => {
+      expect(look([], { stable: '' })).toEqual({ status: 1, sent: [both[0]] })
+    })
+
+    it.skipIf(!has('jq'))('gives each red run of the last tested commit its one 5x5 before anything newer', () => {
+      const red = (client: string, over: Partial<Run> = {}) => ({ display_title: title(client, '99999999'), conclusion: 'failure', ...over })
+      const retry = '@F-1-E001\\b'
+      expect(look([red(stable), red(latest)], { retry }).sent).toEqual([
+        `${stable}-99999999 5x5 ${retry}`, `${latest}-99999999 5x5 ${retry}`])
+      expect(look([red(latest)]).sent).toEqual(both)
+      expect(look([{ display_title: `${title(latest, '99999999')} verify 5x5` }, red(latest)], { retry }).sent).toEqual(both)
+      expect(look([red(latest, { updated_at: '2026-01-01T00:00:00Z' })], { retry }).sent).toEqual(both)
+      expect(look([{ display_title: title(latest, '88888888') }, red(latest)], { retry }).sent).toEqual(both)
     })
   })
 })
