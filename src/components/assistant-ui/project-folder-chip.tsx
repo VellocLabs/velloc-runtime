@@ -30,7 +30,9 @@ import { resolveChipFolder } from "@/components/assistant-ui/resolveChipFolder";
 import { useDesktopFolderNotice } from "@/browser/webview/desktopFolderNotice";
 import { useCapabilities } from "@/browser/webview/useCan";
 import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
-import { memoryAddSessionFolders, memoryForgetEnvironmentUse } from "@/browser/webview/settings/clients";
+import { memoryAddSessionFolders, memoryEnvironments, memoryForgetEnvironmentUse } from "@/browser/webview/settings/clients";
+import { hasFolder } from "@/settings/folderChanges";
+import { notePlaceChange } from "@/browser/webview/pendingSessionPlace";
 import { folderKey } from "@/utils/folderKey";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
 import { ProjectFolderContext, isChatTemplate } from './thread-contexts';
@@ -383,7 +385,39 @@ export const CurrentProjectFolderChip: FC = () => {
     setOpen(false);
     choose({ folders: [path], environmentId: null, recent: true });
   };
-  const setFolders = (folders: string[]) => choose({ folders, environmentId: null });
+  /** Those of `folders` an environment does not have. */
+  const besides = (environment: { cwd: string; folders?: string[] }, folders: string[]) =>
+    folders.filter((path) => !hasFolder([environment.cwd, ...(environment.folders ?? [])], path));
+  // With an environment chosen, an added folder is this session's alone.
+  const addFolder = (path: string) => {
+    const place = chosenRef.current;
+    const folders = withFolder(place.folders, path);
+    choose({
+      folders,
+      environmentId: place.environmentId,
+      ...(place.environmentId !== null ? { environmentName: place.environmentName ?? undefined, add: [path] } : {}),
+    });
+  };
+  // Taking out a folder of the chosen environment leaves it; one of this session alone does not.
+  const dropFolder = async (path: string) => {
+    const { environmentId } = chosenRef.current;
+    let environment = environments.find((row) => row.id === environmentId);
+    if (environmentId !== null && !environment && bridge) {
+      environment = (await memoryEnvironments(bridge)).environments.find((row) => row.id === environmentId);
+      if (chosenRef.current.environmentId !== environmentId) return;
+    }
+    const folders = withoutFolder(chosenRef.current.folders, path);
+    if (!environment || besides(environment, [path]).length === 0) {
+      choose({ folders, environmentId: null });
+      return;
+    }
+    choose({
+      folders,
+      environmentId,
+      environmentName: environment.name,
+      sessionFolders: besides(environment, folders),
+    });
+  };
   const openFolder = (add: boolean) => {
     setOpen(false);
     if (folderNotice.access === "explain") {
@@ -402,15 +436,18 @@ export const CurrentProjectFolderChip: FC = () => {
         return;
       }
       addRecentFolder(path);
-      setFolders(withFolder(chosenRef.current.folders, path));
+      addFolder(path);
     }, onPlaceFailure);
   };
-  const takeEnvironment = (environment: { id: string; name: string; cwd: string; folders: string[] }) => {
+  /** `kept`: folders of this session alone that stay with it. */
+  const takeEnvironment = (environment: { id: string; name: string; cwd: string; folders: string[] }, kept: string[] = []) => {
     setOpen(false);
+    const sessionFolders = besides(environment, kept);
     choose({
-      folders: [environment.cwd, ...environment.folders],
+      folders: [environment.cwd, ...environment.folders, ...sessionFolders],
       environmentId: environment.id,
       environmentName: environment.name,
+      sessionFolders,
     });
   };
   const forget = (place: Place) => {
@@ -494,11 +531,12 @@ export const CurrentProjectFolderChip: FC = () => {
               ? {
                   onAddFolder: (path: string) => {
                     addedHere.current.push(path);
-                    setFolders(withFolder(chosen.folders, path));
+                    addFolder(path);
                   },
                   onDropFolder: (path: string) => {
                     addedHere.current = addedHere.current.filter((added) => folderKey(added) !== folderKey(path));
-                    setFolders(withoutFolder(chosen.folders, path));
+                    const dropped = dropFolder(path).catch(onPlaceFailure);
+                    if (sessionId) notePlaceChange(sessionId, dropped);
                   },
                 }
               : {}),
@@ -607,11 +645,13 @@ export const CurrentProjectFolderChip: FC = () => {
             : {})}
           pickFolder={railPickFolder}
           onExplainAddFolder={explainAddFolder}
-          onSaved={(saved) => {
+          onSaved={(saved, before) => {
             if (!saved) notifyEnvironmentSaved(sessionId);
-            // A new environment is used at once; an edit reaches this session only when it uses that one.
-            else if (environmentTarget.kind === "new" || saved.id === chosen.environmentId) {
-              takeEnvironment(saved);
+            // Before the first message a new environment is used at once, and so is an edit of the chosen one.
+            else if (environmentTarget.kind !== "session" && (environmentTarget.kind === "new" || saved.id === chosen.environmentId)) {
+              // What the edited environment did not have was added to this session.
+              const kept = environmentTarget.kind === "saved" ? chosen.folders.filter((path) => !hasFolder(before, path)) : [];
+              takeEnvironment(saved, kept);
             }
           }}
         />

@@ -3,7 +3,7 @@ import { useSettingsBridge } from "@/browser/webview/nexusSettingsBridge";
 import { notePlaceChange } from "@/browser/webview/pendingSessionPlace";
 import { addRecentFolder } from "@/browser/webview/recentFoldersStorage";
 import { isSandboxProjectRoot } from "@/browser/webview/projectTree";
-import { memoryBindSessionEnvironment } from "@/browser/webview/settings/clients";
+import { memoryAddSessionFolders, memoryBindSessionEnvironment } from "@/browser/webview/settings/clients";
 import { folderKey } from "@/utils/folderKey";
 import type { ProjectFolderControls } from "./thread-contexts";
 import { notifyEnvironmentSaved } from "./environment-saved-signal";
@@ -14,6 +14,10 @@ type Choice = {
   folders: string[];
   environmentId: string | null;
   environmentName?: string;
+  /** With an environment: those of `folders` it does not have, added to this session alone. */
+  sessionFolders?: string[];
+  /** Folders to add to what the session holds; nothing else of it changes. */
+  add?: string[];
   /** The main folder itself was chosen, so it becomes the most recent one. */
   recent?: boolean;
 };
@@ -94,12 +98,20 @@ export function useSessionPlace({
           addRecentFolder(main);
         }
         if (!bridge || !sessionId || !canBind) return;
+        if (choice.add) {
+          await memoryAddSessionFolders(bridge, { sessionId, folders: choice.add });
+          return;
+        }
         // A plain folder is bound too: it is the choice the next launch of this type starts from.
         await memoryBindSessionEnvironment(bridge, {
           sessionId,
           environmentId,
           ...(environmentId === null && added.length > 0 ? { folders: added } : {}),
         });
+        // The bind copies the environment's own folders only.
+        if (environmentId !== null && choice.sessionFolders?.length) {
+          await memoryAddSessionFolders(bridge, { sessionId, folders: choice.sessionFolders });
+        }
       };
       queue.current = queue.current
         .then(apply)

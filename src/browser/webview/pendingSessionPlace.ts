@@ -5,9 +5,9 @@
  */
 const pending = new Map<string, Promise<void>>()
 
-/** Holds the session's messages until `change` settles; `change` must not reject. */
+/** Holds the session's messages until `change` and those noted before it settle; `change` must not reject. */
 export function notePlaceChange(sessionId: string, change: Promise<void>): void {
-  const held = change.finally(() => {
+  const held = Promise.all([pending.get(sessionId), change]).then(() => {
     if (pending.get(sessionId) === held) pending.delete(sessionId)
   })
   pending.set(sessionId, held)

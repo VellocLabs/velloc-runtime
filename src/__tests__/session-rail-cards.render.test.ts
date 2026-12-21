@@ -111,22 +111,42 @@ const ENVIRONMENT: Environment = {
   env: { API_BASE: 'http://localhost:8080' },
 }
 
-function environmentBridge(environment: Environment = ENVIRONMENT) {
+/** `saved`: the stored environment, when it differs from the session's copy. */
+function environmentBridge(
+  environment: Environment = ENVIRONMENT,
+  { saved = environment, names = [], instructions = true }: { saved?: Environment; names?: string[]; instructions?: boolean } = {},
+) {
   const writes: unknown[] = []
+  const files = { instructions }
   const bridge = {
     request: vi.fn(async (route: { capability: string; action: string }, payload: unknown) => {
       if (route.action === 'sessionEnvironment') return environment
-      if (route.action === 'sessionEnvironmentName') return { name: environment.name, environmentId: environment.environmentId }
-      if (route.action === 'writeSessionEnvironment') {
+      if (route.action === 'sessionEnvironmentName') {
+        return { name: environment.name, environmentId: environment.environmentId, folders: environment.folders.slice(1).map(folder => folder.path) }
+      }
+      if (route.action === 'environment') return { name: saved.name, folders: saved.folders, env: saved.env }
+      if (route.action === 'environments') return { environments: names.map(name => ({ id: name, name, cwd: '', lastUsedAt: 0 })) }
+      if (route.action === 'projectInstructions') {
+        return { path: 'D:\\work\\velloc\\AGENTS.md', realPath: null, content: '', exists: files.instructions, readable: true, linked: false }
+      }
+      if (route.action === 'writeEnvironment') {
         writes.push(payload)
-        return { ok: true }
+        return { id: 'e1' }
       }
       return {}
     }),
     subscribeEvents: () => () => {},
   } as unknown as NexusSettingsBridge
-  return { bridge, writes }
+  return { bridge, writes, files }
 }
+
+/** The requests that change what a session runs with. */
+const sessionWrites = (bridge: NexusSettingsBridge) =>
+  vi.mocked(bridge.request).mock.calls
+    .map(([route]) => (route as { action: string }).action)
+    .filter(action => ['bindSessionEnvironment', 'addSessionFolders', 'writeSessionEnvironment'].includes(action))
+
+const UNSAVED: Environment = { ...ENVIRONMENT, environmentId: null, name: null, env: { KEPT: '1' } }
 
 describe('the Environment card', () => {
   it('appears only once the first message is sent; no Context card is drawn', () => {
@@ -236,7 +256,7 @@ describe('the Environment card', () => {
     let fail = true
     const bridge = {
       request: vi.fn(async (route: { action: string }) => {
-        if (route.action === 'sessionEnvironmentName') return { name: null }
+        if (route.action === 'sessionEnvironmentName') return { name: null, environmentId: 'e1' }
         if (fail) throw new Error('unreadable')
         return ENVIRONMENT
       }),
@@ -263,7 +283,7 @@ describe('the Environment card', () => {
     expect(openSettings).toHaveBeenCalledWith('general')
   })
 
-  it('Save writes the name, the checked variables and the folders for the session', async () => {
+  it('Save writes the name, the checked variables and the folders to the saved environment only', async () => {
     const { bridge, writes } = environmentBridge({ ...ENVIRONMENT, env: {} })
     const pickFolder = vi.fn(async () => 'D:\\work\\tools')
     render(tree({ pickFolder }, {}, FOLDER, bridge))
@@ -285,8 +305,83 @@ describe('the Environment card', () => {
     fireEvent.click(screen.getByTestId('session-environment-save'))
     await waitFor(() => expect(screen.queryByTestId('session-environment-dialog')).toBeNull())
     expect(writes).toEqual([
-      { sessionId: 's1', name: 'main env', env: { API_BASE: 'http://localhost:8080' }, folders: ['D:\\work\\tools'], sessionOnly: [] },
+      { id: 'e1', name: 'main env', env: { API_BASE: 'http://localhost:8080' }, folders: ['D:\\work\\velloc', 'D:\\work\\tools'] },
     ])
+    expect(sessionWrites(bridge)).toEqual([])
+  })
+
+  it('the gear shows what is saved, not the folders this session added', async () => {
+    const { bridge } = environmentBridge(ENVIRONMENT, { saved: { ...ENVIRONMENT, folders: ENVIRONMENT.folders.slice(0, 1) } })
+    render(tree({}, {}, FOLDER, bridge))
+    unfold('environment')
+    expect((await screen.findByTestId('session-env-folder-extra')).getAttribute('data-path')).toBe('D:\\work\\docs')
+    fireEvent.click(screen.getByTestId('session-env-settings'))
+    await screen.findByTestId('session-environment-folder')
+    expect(screen.queryByTestId('session-environment-added-folder')).toBeNull()
+  })
+
+  it('shows the project\'s branch and memory only while the saved main folder is the session\'s', async () => {
+    const { bridge } = environmentBridge(ENVIRONMENT, { saved: { ...ENVIRONMENT, folders: ENVIRONMENT.folders.slice(1) } })
+    render(tree({ branch: 'main' }, {}, FOLDER, bridge))
+    unfold('environment')
+    fireEvent.click(await screen.findByTestId('session-env-settings'))
+    expect((await screen.findByTestId('session-environment-folder')).textContent).toContain('docs')
+    expect(screen.queryByTestId('session-environment-branch')).toBeNull()
+    expect(screen.queryByTestId('session-environment-memory')).toBeNull()
+  })
+
+  it('a new environment is named after the main folder, not after a deleted one', async () => {
+    const { bridge } = environmentBridge({ ...UNSAVED, name: 'deleted env' })
+    render(tree({}, {}, FOLDER, bridge))
+    unfold('environment')
+    fireEvent.click(await screen.findByTestId('session-env-save'))
+    const name = (await screen.findByTestId('session-environment-name')) as HTMLInputElement
+    await waitFor(() => expect(name.value).toBe('velloc'))
+  })
+
+  it('a session with no saved environment offers Save, which makes one and leaves the session alone', async () => {
+    const { bridge, writes } = environmentBridge(UNSAVED, { names: ['velloc'] })
+    render(tree({}, {}, FOLDER, bridge))
+    unfold('environment')
+    const save = await screen.findByTestId('session-env-save')
+    expect(screen.queryByTestId('session-env-settings')).toBeNull()
+    fireEvent.click(save)
+    const name = (await screen.findByTestId('session-environment-name')) as HTMLInputElement
+    await waitFor(() => expect(name.value, 'the folder name is taken').toBe('velloc (2)'))
+    expect(writes, 'nothing is saved before Save').toEqual([])
+    fireEvent.click(screen.getByTestId('session-environment-save'))
+    await waitFor(() => expect(screen.queryByTestId('session-environment-dialog')).toBeNull())
+    expect(writes).toEqual([{ name: 'velloc (2)', env: { KEPT: '1' }, folders: ['D:\\work\\velloc', 'D:\\work\\docs'] }])
+    expect(sessionWrites(bridge)).toEqual([])
+  })
+
+  it('lists the main folder, then the added ones, the rest behind Show more', async () => {
+    const paths = ['velloc', 'a', 'b', 'c'].map(name => `D:\\work\\${name}`)
+    const { bridge } = environmentBridge({
+      ...ENVIRONMENT,
+      folders: paths.map(path => ({ path, instructionFile: 'AGENTS.md', instructionExists: false })),
+    })
+    render(tree({}, {}, FOLDER, bridge))
+    unfold('environment')
+    const added = () => screen.queryAllByTestId('session-env-folder-extra').map(row => row.getAttribute('data-path'))
+    const more = await screen.findByTestId('session-env-folders-more')
+    expect(added()).toEqual(paths.slice(1, 3))
+    fireEvent.click(more)
+    expect(added()).toEqual(paths.slice(1))
+    fireEvent.click(more)
+    expect(added()).toEqual(paths.slice(1, 3))
+  })
+
+  it('Instructions offers Add while the project has no file, and drops it once there is one', async () => {
+    const { bridge, files } = environmentBridge(ENVIRONMENT, { instructions: false })
+    render(tree({}, {}, FOLDER, bridge))
+    unfold('environment')
+    fireEvent.click(await screen.findByTestId('session-env-instructions-add'))
+    await screen.findByTestId('session-instructions-editor')
+    files.instructions = true
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByTestId('session-instructions-dialog')).toBeNull())
+    await waitFor(() => expect(screen.queryByTestId('session-env-instructions-add')).toBeNull())
   })
 
   it('Delete environment asks once more, then deletes the saved environment', async () => {
@@ -340,24 +435,19 @@ describe('the composer folder chip', () => {
     expect(document.querySelector('.aui-project-folder-row')).toBeNull()
   })
 
-  it('a name saved from the chip\'s dialog renames the Environment card', async () => {
-    const { bridge } = environmentBridge({ ...ENVIRONMENT, name: null })
-    render(tree({}, {}, STARTED, bridge))
+  it('a save from the chip\'s dialog changes the saved environment and not the session', async () => {
+    const { bridge, writes } = environmentBridge()
     render(chipTree(STARTED, {}, bridge))
-    await waitFor(() => expect(screen.getByTestId('session-card-environment-summary').textContent).toBe('velloc'))
-    const renamed = vi.mocked(bridge.request)
-    renamed.mockImplementation((async (route: { action: string }) => {
-      if (route.action === 'sessionEnvironment') return ENVIRONMENT
-      if (route.action === 'sessionEnvironmentName') return { name: 'renamed-env' }
-      return { ok: true }
-    }) as never)
     fireEvent.click(screen.getByRole('button', { name: /Project folder/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit environment' }))
     const name = (await screen.findByTestId('session-environment-name')) as HTMLInputElement
     await waitFor(() => expect(name.value).toBe('velloc-bootstrap'))
     fireEvent.change(name, { target: { value: 'renamed-env' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(screen.getByTestId('session-card-environment-summary').textContent).toBe('renamed-env'))
+    await waitFor(() => expect(screen.queryByTestId('session-environment-dialog')).toBeNull())
+    expect(writes).toMatchObject([{ id: 'e1', name: 'renamed-env' }])
+    expect(sessionWrites(bridge)).toEqual([])
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('a started session offers Edit environment, Show in Explorer, Copy path and Add folder, and no folder switch', () => {

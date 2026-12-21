@@ -38,6 +38,8 @@ function rig(
     ownWorkspaceRoot?: string
     /** Holds the bind back until it settles. */
     binds?: Promise<void>
+    /** Holds the list of saved environments back until it settles. */
+    lists?: Promise<void>
     templateType?: string
   } = {},
 ) {
@@ -49,6 +51,7 @@ function rig(
     request: vi.fn(async (route: { action: string }, payload: { environmentId?: string | null; folders?: string[] }) => {
       if (route.action === 'sessionEnvironmentName') return { name: bound ? 'alpha dev' : null, environmentId: bound, folders: added }
       if (route.action === 'environments') {
+        await options.lists
         return {
           environments: [
             { id: 'a1', name: 'alpha dev', cwd: ALPHA, folders: [BETA], lastUsedAt: 2 },
@@ -62,8 +65,10 @@ function rig(
         bound = payload.environmentId ?? null
         added = bound === 'a1' ? [BETA] : payload.folders ?? []
       }
+      if (route.action === 'addSessionFolders') added = [...added, ...(payload.folders ?? [])]
       if (route.action === 'environment') {
-        return { name: 'alpha dev', folders: [{ path: ALPHA, instructionFile: 'AGENTS.md', instructionExists: true }], env: {} }
+        const folders = [ALPHA, BETA].map(path => ({ path, instructionFile: 'AGENTS.md', instructionExists: true }))
+        return { name: 'alpha dev', folders, env: {} }
       }
       return route.action === 'writeEnvironment' ? { id: 'a1' } : { ok: true }
     }),
@@ -375,7 +380,7 @@ describe('several folders before the first message', () => {
     )
   })
 
-  it('a change to the folders of an environment leaves the environment, and a press on one keeps it alone', async () => {
+  it('taking out a folder of an environment leaves the environment', async () => {
     const { calls } = rig({ bound: true })
     await waitFor(() => expect(chip().textContent).toBe('alpha dev'))
     await openList('folders')
@@ -384,6 +389,72 @@ describe('several folders before the first message', () => {
     expect(chip().textContent).toBe('alpha')
     expect(screen.getByRole('menuitemradio', { name: 'alpha dev' }).getAttribute('aria-checked')).toBe('false')
     await waitFor(() => expect(calls).toEqual([['bindSessionEnvironment', { sessionId: 's1', environmentId: null }]]))
+  })
+
+  it('a folder added to a chosen environment is the session\'s alone, and goes again without leaving it', async () => {
+    getWorkspaceStore().addRecentFolder(GAMMA)
+    const { calls } = rig({ bound: true })
+    await waitFor(() => expect(chip().textContent).toBe('alpha dev'))
+    await openList('folders')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add gamma' }))
+    await waitFor(() => expect(calls).toEqual([['addSessionFolders', { sessionId: 's1', folders: [GAMMA] }]]))
+    expect(chip().textContent).toBe('alpha dev')
+    await waitFor(() => expect(listed()).toEqual(['gamma✓', 'alpha✓•', 'beta✓']))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove gamma from this session' }))
+    await waitFor(() => expect(calls.slice(1)).toEqual([['bindSessionEnvironment', { sessionId: 's1', environmentId: 'a1' }]]))
+    expect(chip().textContent).toBe('alpha dev')
+  })
+
+  it('adding or taking out a session folder before the environments are listed keeps the environment', async () => {
+    getWorkspaceStore().addRecentFolder(GAMMA)
+    let release = () => {}
+    const { calls } = rig({ bound: true, lists: new Promise<void>(resolve => (release = resolve)) })
+    await waitFor(() => expect(chip().textContent).toBe('alpha dev'))
+    await openList('folders')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add gamma' }))
+    await waitFor(() => expect(calls).toEqual([['addSessionFolders', { sessionId: 's1', folders: [GAMMA] }]]))
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove gamma from this session' }))
+    expect(placeSettled('s1'), 'a message waits for the removal').not.toBeNull()
+    release()
+    await waitFor(() => expect(calls.slice(1)).toEqual([['bindSessionEnvironment', { sessionId: 's1', environmentId: 'a1' }]]))
+    expect(chip().textContent).toBe('alpha dev')
+  })
+
+  it('a message waits until a folder taken out is out', async () => {
+    let release = () => {}
+    const { calls } = rig({ bound: true, binds: new Promise<void>(resolve => (release = resolve)) })
+    await waitFor(() => expect(chip().textContent).toBe('alpha dev'))
+    await openList('folders')
+    await waitFor(() => expect(listed()).toEqual(['alpha✓•', 'beta✓']))
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove beta from this session' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    let settled = false
+    const waiting = Promise.resolve(placeSettled('s1')).then(() => (settled = true))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(settled).toBe(false)
+    release()
+    await waiting
+    expect(placeSettled('s1')).toBeNull()
+  })
+
+  it('editing the chosen environment keeps the folders this session added', async () => {
+    getWorkspaceStore().addRecentFolder(GAMMA)
+    const { calls } = rig({ bound: true })
+    await waitFor(() => expect(chip().textContent).toBe('alpha dev'))
+    await openList('folders')
+    fireEvent.click(await screen.findByRole('button', { name: 'Add gamma' }))
+    await waitFor(() => expect(calls).toHaveLength(1))
+    fireEvent.click(chip())
+    await openList('environments')
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit alpha dev' }))
+    await screen.findByTestId('session-environment-folder')
+    fireEvent.click(screen.getByTestId('session-environment-save'))
+    await waitFor(() =>
+      expect(calls.slice(-2)).toEqual([
+        ['bindSessionEnvironment', { sessionId: 's1', environmentId: 'a1' }],
+        ['addSessionFolders', { sessionId: 's1', folders: [GAMMA] }],
+      ]),
+    )
   })
 
   it('a set of folders can be saved as an environment, which the session then uses', async () => {

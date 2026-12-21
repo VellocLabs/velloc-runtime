@@ -16,9 +16,9 @@ import { useSettingsBridge, type NexusSettingsBridge } from "@/browser/webview/n
 import {
   memoryDeleteEnvironment,
   memoryEnvironment,
+  memoryEnvironments,
   memorySessionEnvironment,
   memoryWriteEnvironment,
-  memoryWriteSessionEnvironment,
 } from "@/browser/webview/settings/clients";
 import type { MemoryBridgeActionMap } from "@/browser/bridge/protocol";
 import {
@@ -28,8 +28,10 @@ import {
 } from "@/browser/webview/layout/environmentDialogModel";
 import { hasFolder } from "@/settings/folderChanges";
 import { basenameRuntimePath } from "@/utils/runtimePaths";
+import { uniqueEnvironmentName } from "./environment-card-model";
 
-type Loaded = Omit<MemoryBridgeActionMap["sessionEnvironment"]["result"], "projectRoot">;
+/** `projectRoot`: the asking session's project folder; null when no session asks. */
+type Loaded = MemoryBridgeActionMap["sessionEnvironment"]["result"];
 
 const CARD_CLASS = "flex w-full min-w-0 items-center gap-3 rounded-xl border border-border px-4 py-3 text-start";
 const LINK_CARD_CLASS = cn(
@@ -44,20 +46,28 @@ const FAILURE_KEYS = {
 } as const;
 
 /**
- * What the dialog edits: a session's environment (the save also changes that
- * session), a saved environment, or a new one, starting from `folders`.
+ * What the dialog edits: the saved environment a session started from (or a new
+ * one from the session's folders and variables when none is saved), a saved
+ * environment, or a new one, starting from `folders`. No session is changed.
  */
 export type EnvironmentDialogTarget =
   | { kind: "session"; sessionId: string }
   | { kind: "saved"; id: string }
   | { kind: "new"; folders?: string[] };
 
-const EMPTY: Loaded = { environmentId: null, name: null, folders: [], memoryCount: 0, env: {} };
+const EMPTY: Loaded = { projectRoot: null, environmentId: null, name: null, folders: [], memoryCount: 0, env: {} };
 
 async function loadTarget(bridge: NexusSettingsBridge, target: EnvironmentDialogTarget): Promise<Loaded> {
   switch (target.kind) {
-    case "session":
-      return memorySessionEnvironment(bridge, { sessionId: target.sessionId });
+    case "session": {
+      const own = await memorySessionEnvironment(bridge, { sessionId: target.sessionId });
+      if (own.environmentId) {
+        return { ...own, ...(await memoryEnvironment(bridge, { id: own.environmentId })) };
+      }
+      const { environments } = await memoryEnvironments(bridge);
+      const main = basenameRuntimePath(own.folders[0]?.path ?? "");
+      return { ...own, name: uniqueEnvironmentName(main, environments.map((row) => row.name)) };
+    }
     case "saved":
       return { ...EMPTY, ...(await memoryEnvironment(bridge, { id: target.id })), environmentId: target.id };
     case "new":
@@ -92,8 +102,8 @@ export function EnvironmentDialog({
   pickFolder?: () => Promise<string | null>;
   /** Without `pickFolder`: *Add* is shown and calls this instead. */
   onExplainAddFolder?: () => void;
-  /** After a save, with the environment as saved (null for a session's), or after a delete (null). */
-  onSaved: (saved: { id: string; name: string; cwd: string; folders: string[] } | null) => void;
+  /** After a save, with the environment as saved and the folders it had before, or after a delete (null). */
+  onSaved?: (saved: { id: string; name: string; cwd: string; folders: string[] } | null, before: string[]) => void;
 }) {
   const t = useT();
   const bridge = useSettingsBridge();
@@ -101,8 +111,6 @@ export function EnvironmentDialog({
   const [name, setName] = React.useState("");
   // The folder the sessions run in, then the added ones.
   const [folders, setFolders] = React.useState<string[]>([]);
-  // Folders this session has and its saved environment does not.
-  const [sessionOnly, setSessionOnly] = React.useState<string[]>([]);
   const [rows, setRows] = React.useState<EnvRow[]>([]);
   const [view, setView] = React.useState<"main" | "variables">("main");
   const [saving, setSaving] = React.useState(false);
@@ -123,7 +131,6 @@ export function EnvironmentDialog({
     setLoaded(null);
     setName("");
     setFolders([]);
-    setSessionOnly([]);
     setRows([]);
     void loadTarget(bridge, asked).then(
       (next) => {
@@ -135,7 +142,6 @@ export function EnvironmentDialog({
             ? (asked.folders ?? [])
             : next.folders.map((folder) => folder.path),
         );
-        setSessionOnly(next.folders.filter((folder) => folder.sessionOnly).map((folder) => folder.path));
         setRows(envRowsOf(next.env));
       },
       () => {
@@ -152,6 +158,8 @@ export function EnvironmentDialog({
   const memoryCount = loaded?.memoryCount ?? 0;
   const [primary, ...added] = folders;
   const forSession = target.kind === "session";
+  // The branch, the instructions and the memory are the session's project's: the saved main folder may be another one.
+  const atProject = !loaded?.projectRoot || (!!primary && hasFolder([loaded.projectRoot], primary));
   const canEditFolders = !!pickFolder && !!loaded;
   const showsAddFolder = canEditFolders || (!!onExplainAddFolder && !!loaded);
 
@@ -171,14 +179,9 @@ export function EnvironmentDialog({
     setFailed(null);
     try {
       const fields = { name: name.trim(), env: check.env };
-      if (target.kind === "session") {
-        await memoryWriteSessionEnvironment(bridge, { sessionId: target.sessionId, ...fields, folders: added, sessionOnly });
-        onSaved(null);
-      } else {
-        const id = target.kind === "saved" ? target.id : undefined;
-        const saved = await memoryWriteEnvironment(bridge, { ...(id ? { id } : {}), ...fields, folders });
-        onSaved({ id: saved.id, name: fields.name || basenameRuntimePath(primary), cwd: primary, folders: added });
-      }
+      const id = loaded.environmentId;
+      const saved = await memoryWriteEnvironment(bridge, { ...(id ? { id } : {}), ...fields, folders });
+      onSaved?.({ id: saved.id, name: fields.name || basenameRuntimePath(primary), cwd: primary, folders: added }, loaded.folders.map((folder) => folder.path));
       onOpenChange(false);
     } catch {
       setFailed("save");
@@ -193,7 +196,7 @@ export function EnvironmentDialog({
     setFailed(null);
     try {
       await memoryDeleteEnvironment(bridge, { id: loaded.environmentId });
-      onSaved(null);
+      onSaved?.(null, []);
       onOpenChange(false);
     } catch {
       setFailed("delete");
@@ -208,10 +211,7 @@ export function EnvironmentDialog({
       type="button"
       aria-label={t("sessionRail.environment.removeFolder")}
       title={t("sessionRail.environment.removeFolder")}
-      onClick={() => {
-        setFolders((prev) => prev.filter((p) => p !== path));
-        setSessionOnly((prev) => prev.filter((p) => p !== path));
-      }}
+      onClick={() => setFolders((prev) => prev.filter((p) => p !== path))}
       className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-highlight hover:text-foreground focus-visible:focus-ring"
     >
       <XIcon aria-hidden className="size-4" />
@@ -239,7 +239,7 @@ export function EnvironmentDialog({
           </div>
         ) : (
           <div className="pe-6">
-            <DialogTitle className="text-xl">{t(target.kind === "new" ? "sessionRail.environment.newTitle" : "sessionRail.environment.title")}</DialogTitle>
+            <DialogTitle className="text-xl">{t(target.kind === "new" || (loaded && !loaded.environmentId) ? "sessionRail.environment.newTitle" : "sessionRail.environment.title")}</DialogTitle>
             <DialogDescription className="sr-only">{t("sessionRail.environment.description")}</DialogDescription>
           </div>
         )}
@@ -335,7 +335,7 @@ export function EnvironmentDialog({
                     <span className="truncate text-[14px]" title={primary}>
                       {basenameRuntimePath(primary)}
                     </span>
-                    {onOpenInstructions ? (
+                    {onOpenInstructions && atProject ? (
                       <button
                         type="button"
                         data-testid="session-environment-instructions"
@@ -351,7 +351,7 @@ export function EnvironmentDialog({
                       </span>
                     )}
                   </span>
-                  {branch ? (
+                  {branch && atProject ? (
                     <span className="flex shrink-0 items-center gap-1.5 text-[13px]" data-testid="session-environment-branch">
                       <span className="font-mono">{branch}</span>
                       <span className="text-muted-foreground">{t("sessionRail.environment.currentBranch")}</span>
@@ -371,26 +371,12 @@ export function EnvironmentDialog({
                       {loadedFolder(path)?.instructionFile ?? path}
                     </span>
                   </span>
-                  {sessionOnly.includes(path) ? (
-                    <span className="flex shrink-0 items-center gap-2" data-testid="session-environment-session-only">
-                      <span className="text-[13px] text-muted-foreground">{t("sessionRail.environment.sessionOnly")}</span>
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        data-testid="session-environment-keep-folder"
-                        onClick={() => setSessionOnly((prev) => prev.filter((p) => p !== path))}
-                      >
-                        {t("sessionRail.environment.keepFolder")}
-                      </Button>
-                    </span>
-                  ) : null}
                   {canEditFolders ? removeButton(path) : null}
                 </div>
               ))}
             </div>
 
-            {onOpenMemory ? (
+            {onOpenMemory && atProject ? (
             <button type="button" data-testid="session-environment-memory" onClick={onOpenMemory} className={LINK_CARD_CLASS}>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="text-[14px]">{t("sessionRail.env.memory")}</span>
@@ -422,7 +408,7 @@ export function EnvironmentDialog({
               <ChevronRightIcon aria-hidden className="size-4 text-muted-foreground" />
             </button>
             <p className="text-[12px] text-muted-foreground">
-              {t(forSession ? "sessionRail.environment.scopeSession" : "sessionRail.environment.scopeSaved")}
+              {t("sessionRail.environment.scopeSaved")}
             </p>
           </div>
         )}
