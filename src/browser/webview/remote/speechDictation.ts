@@ -236,6 +236,13 @@ function pageStorage(): DictationChoiceStore | null {
 // storage when first asked for, held here while anything listens for it.
 let heldChoice: string | null | undefined
 const choiceListeners = new Set<() => void>()
+// Counts the choices made on this page, so a listener can tell its own page's
+// pick from one another tab stored.
+let localPicks = 0
+
+export function localDictationPickCount(): number {
+  return localPicks
+}
 
 function holdChoice(tag: string | null): void {
   if (tag === heldChoice) return
@@ -262,7 +269,9 @@ export function dictationChoice(): string | null {
  */
 export function chooseDictationLanguage(tag: string | null): void {
   const offered = offeredTag(tag)
+  const held = dictationChoice()
   writeDictationChoice(pageStorage(), offered)
+  if (offered !== held) localPicks += 1
   holdChoice(offered)
 }
 

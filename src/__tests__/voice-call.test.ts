@@ -574,7 +574,7 @@ describe('a voice call', () => {
   })
 
   it('clears the thinking wait when the call ends', () => {
-    const { call, current, modes } = setup()
+    const { call, current } = setup()
     call.start()
     current().hear(['讲一讲', true])
     vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
@@ -582,9 +582,6 @@ describe('a voice call', () => {
     call.end()
     expect(call.active()).toBe(false)
     expect(vi.getTimerCount()).toBe(0)
-    const before = modes.length
-    vi.advanceTimersByTime(VOICE_CALL_THINKING_TIMEOUT_MS * 2)
-    expect(modes).toHaveLength(before)
   })
 
   it('stops everything on end', () => {

@@ -69,6 +69,7 @@ export function VoiceCallPanel({
   return (
     <div
       role="region"
+      tabIndex={0}
       aria-label={t("remote.voiceCall.label")}
       data-testid="voice-call-panel"
       data-mode={mode}

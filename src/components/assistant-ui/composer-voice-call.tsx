@@ -16,6 +16,7 @@ import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button
 import { useLocale, useT } from "@/browser/webview/i18n";
 import {
   dictationChoice,
+  localDictationPickCount,
   resolveDictationLanguage,
   speechRecognizerCtor,
   subscribeDictationChoice,
@@ -176,24 +177,32 @@ const VoiceCallButton: FC<{
     if (call === null) putBackRef.current();
   }, [call]);
   useEffect(() => () => putBackRef.current(), []);
+  const active = call !== null;
+  const onActiveChangeRef = useRef(onActiveChange);
+  onActiveChangeRef.current = onActiveChange;
   useEffect(() => {
-    onActiveChange?.(call !== null);
-    return () => onActiveChange?.(false);
-  }, [call, onActiveChange]);
-  const reportToSlot = voiceSlot?.onActiveChange;
+    onActiveChangeRef.current?.(active);
+  }, [active]);
+  useEffect(() => () => onActiveChangeRef.current?.(false), []);
+  const reportToSlotRef = useRef(voiceSlot?.onActiveChange);
+  reportToSlotRef.current = voiceSlot?.onActiveChange;
   useEffect(() => {
-    reportToSlot?.(call !== null);
-    return () => reportToSlot?.(false);
-  }, [call, reportToSlot]);
-  // Another language picked during a call starts the call over in it.
+    reportToSlotRef.current?.(active);
+  }, [active]);
+  useEffect(() => () => reportToSlotRef.current?.(false), []);
+  // A language picked on this page starts the call over in it; one chosen in
+  // another tab ends the call instead, so the microphone opens only on a press here.
   const callLanguage = useRef(language);
+  const pickCount = useRef(localDictationPickCount());
   useEffect(() => {
+    const picks = localDictationPickCount();
+    const ownPick = picks !== pickCount.current;
+    pickCount.current = picks;
     if (callLanguage.current === language) return;
     callLanguage.current = language;
-    if (call) {
-      call.end();
-      begin();
-    }
+    if (!call) return;
+    call.end();
+    if (ownPick) begin();
   });
 
   useEffect(() => {
@@ -205,6 +214,7 @@ const VoiceCallButton: FC<{
   const level = (mode === "listening" && heard) || (mode === "speaking" && speaking) ? VOICE_LEVEL : 0;
   const panel = call && (
       <VoiceCallPanel
+        data-view-focus="composer"
         mode={mode}
         level={level}
         heard={heard}

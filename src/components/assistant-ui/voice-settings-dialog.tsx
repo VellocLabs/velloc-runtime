@@ -167,18 +167,12 @@ export const VoiceSettingsDialog: FC<{
   const preview = useRef<Speaker | null>(null);
   const sampleRequest = useRef(0);
   useEffect(() => {
-    if (!open) {
+    if (!open) return;
+    return () => {
       sampleRequest.current += 1;
       preview.current?.cancel();
-    }
+    };
   }, [open]);
-  useEffect(
-    () => () => {
-      sampleRequest.current += 1;
-      preview.current?.cancel();
-    },
-    [],
-  );
 
   const playSample = () => {
     const synthesis = browserSpeechSynthesis(globalThis);

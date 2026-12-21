@@ -380,13 +380,14 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
               data-centered={centered ? "true" : undefined}
               className="aui-composer-input max-h-32 min-h-10 data-[centered=true]:max-h-[calc(50cqh-7rem)] data-[centered=true]:min-h-12.5 w-full resize-none bg-transparent px-1.75 py-1 text-composer outline-none placeholder:text-muted-foreground/80 disabled:cursor-not-allowed"
               rows={centered ? 2 : 1}
-              // Focused by the session's view restore (F-43), the composer by default.
-              data-view-focus="composer"
+              // Focused by the session's view restore (F-43), the composer by default;
+              // during a call the call view is the target.
+              data-view-focus={voiceActive ? undefined : "composer"}
               aria-label={t('composer.inputAria')}
             />
             {/* The mods' virtual text (F-25), drawn over the box after the
                 draft; the box holds and sends the draft alone. */}
-            <ModPromptVirtualText input={composerInput} shown={modVirtualText} />
+            {!voiceActive && <ModPromptVirtualText input={composerInput} shown={modVirtualText} />}
             <ComposerVoiceSlotContext.Provider value={voiceSlotValue}>
               <ComposerAction enterSends={enterSends} isForeground={isForeground} />
             </ComposerVoiceSlotContext.Provider>

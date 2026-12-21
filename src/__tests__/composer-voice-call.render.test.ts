@@ -20,7 +20,11 @@ import { I18nProvider, resetCatalogs, setCatalog } from '../browser/webview/i18n
 import { en } from '../browser/webview/i18n/messages/en'
 import { ja } from '../browser/webview/i18n/messages/ja'
 import { RuntimeReadyContext } from '../browser/webview/RuntimeConnectionBanner'
-import { chooseDictationLanguage, type SpeechResultEvent } from '../browser/webview/remote/speechDictation'
+import {
+  DICTATION_LANGUAGE_STORAGE_KEY,
+  chooseDictationLanguage,
+  type SpeechResultEvent,
+} from '../browser/webview/remote/speechDictation'
 import {
   DEFAULT_VOICE_SETTINGS,
   resetVoicePhrases,
@@ -28,7 +32,14 @@ import {
   voiceSettings,
 } from '../browser/webview/remote/voiceSettings'
 import { RemoteClientPageContext } from '../components/assistant-ui/session-rail-context'
+import { applyFocusMemory } from '../browser/webview/sessionView/focusMemory'
 import { ComposerVoiceCallButton } from '../components/assistant-ui/composer-voice-call'
+import {
+  EMPTY_MOD_UI,
+  ModUiContext,
+  type ModUiComposerRequest,
+  type ModUiContextValue,
+} from '../components/assistant-ui/mod-ui-context'
 import { Composer } from '../components/assistant-ui/thread'
 import { TooltipProvider } from '../components/ui/tooltip'
 
@@ -85,7 +96,7 @@ function stubVoiceSupport({ speech = true } = {}) {
 let setThread: (next: { messages: ThreadMessageLike[]; isRunning: boolean }) => void = () => {}
 const onNew = vi.fn(async (_message: AppendMessage) => {})
 
-function Harness({ runtimeReady = true }: { runtimeReady?: boolean }) {
+function Harness({ runtimeReady = true, modUi }: { runtimeReady?: boolean; modUi?: ModUiContextValue }) {
   const [thread, update] = useState<{ messages: ThreadMessageLike[]; isRunning: boolean }>({
     messages: [],
     isRunning: false,
@@ -112,7 +123,9 @@ function Harness({ runtimeReady = true }: { runtimeReady?: boolean }) {
           createElement(
             RemoteClientPageContext.Provider,
             { value: true },
-            createElement(Composer, { isForeground: true }),
+            modUi
+              ? createElement(ModUiContext.Provider, { value: modUi }, createElement(Composer, { isForeground: true }))
+              : createElement(Composer, { isForeground: true }),
           ),
         ),
       ),
@@ -255,16 +268,23 @@ describe('voice conversation button', () => {
     render(createElement(Harness, {}))
     const input = () => screen.getByTestId('composer-input') as HTMLTextAreaElement
     expect(input().hidden).toBe(false)
+    expect(input().getAttribute('data-view-focus')).toBe('composer')
     fireEvent.click(callButton()!)
     const panel = screen.getByTestId('voice-call-panel')
     expect(panel.closest('[data-slot="composer-voice"]')).not.toBeNull()
     expect(input().hidden).toBe(true)
+    expect(input().getAttribute('data-view-focus')).toBeNull()
+    expect(panel.getAttribute('data-view-focus')).toBe('composer')
+    panel.getClientRects = () => [{}] as unknown as DOMRectList
+    expect(applyFocusMemory(document, { target: 'composer' })).toBe(true)
+    expect(document.activeElement).toBe(panel)
     // The permission mode picker stays in the action row.
     expect(screen.getByTestId('composer-secondary-actions')).not.toBeNull()
     expect(callButton()!.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(callButton()!)
     expect(screen.queryByTestId('voice-call-panel')).toBeNull()
     expect(input().hidden).toBe(false)
+    expect(input().getAttribute('data-view-focus')).toBe('composer')
   })
 
   it('sets a typed draft aside during a call, sends only what was said, and puts the draft back', async () => {
@@ -339,6 +359,62 @@ describe('voice conversation button', () => {
     expect(screen.getByTestId('voice-call-panel')).not.toBeNull()
   })
 
+  it('does not draw the mods virtual text over the box during a call', () => {
+    stubVoiceSupport()
+    let listener: ((request: ModUiComposerRequest) => void) | null = null
+    const modUi: ModUiContextValue = {
+      ...EMPTY_MOD_UI,
+      onComposerRequest: next => {
+        listener = next
+        return () => {
+          listener = null
+        }
+      },
+      answerComposer: async () => {},
+    }
+    render(createElement(Harness, { modUi }))
+    act(() => {
+      listener?.({ requestId: 'p1', op: 'paint', plugin: 'demo', text: '', decorations: [{ start: 0, end: 0, virtualText: ' hint' }] })
+    })
+    expect(screen.queryByTestId('composer-virtual-text')).not.toBeNull()
+    fireEvent.click(callButton()!)
+    expect(screen.queryByTestId('composer-virtual-text')).toBeNull()
+    fireEvent.click(callButton()!)
+    expect(screen.queryByTestId('composer-virtual-text')).not.toBeNull()
+  })
+
+  it('ends the call when another tab picks a language after a no-op pick here', () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    const first = FakeRecognition.instances[0]!
+    fireEvent.click(screen.getByTestId('composer-dictation-language'))
+    fireEvent.click(screen.getAllByTestId('composer-dictation-language-option')[0]!)
+    expect(screen.getByTestId('voice-call-panel')).not.toBeNull()
+    localStorage.setItem(DICTATION_LANGUAGE_STORAGE_KEY, 'fr-FR')
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('storage'), { key: DICTATION_LANGUAGE_STORAGE_KEY }))
+    })
+    expect(first.abort).toHaveBeenCalledTimes(1)
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(screen.queryByTestId('voice-call-panel')).toBeNull()
+  })
+
+  it('ends the call when another tab picks a language, opening no microphone here', () => {
+    stubVoiceSupport()
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    const first = FakeRecognition.instances[0]!
+    localStorage.setItem(DICTATION_LANGUAGE_STORAGE_KEY, 'fr-FR')
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('storage'), { key: DICTATION_LANGUAGE_STORAGE_KEY }))
+    })
+    expect(first.abort).toHaveBeenCalledTimes(1)
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(screen.queryByTestId('voice-call-panel')).toBeNull()
+    expect(callButton()!.getAttribute('aria-pressed')).toBe('false')
+  })
+
   it('names the reader and switches it from its list', () => {
     stubVoiceSupport()
     voices = [
@@ -371,6 +447,18 @@ describe('voice conversation button', () => {
     expect(active.at(-1)).toBe(true)
     view.unmount()
     expect(active.at(-1)).toBe(false)
+  })
+
+  it('does not report inactive when only the callback changes', () => {
+    stubVoiceSupport()
+    const active: boolean[] = []
+    const view = render(createElement(ActiveChangeHarness, { onChange: next => active.push(next) }))
+    fireEvent.click(callButton()!)
+    expect(active).toEqual([false, true])
+    view.rerender(createElement(ActiveChangeHarness, { onChange: next => active.push(next) }))
+    expect(active).toEqual([false, true])
+    view.unmount()
+    expect(active).toEqual([false, true, false])
   })
 
   it('plays the sample in the recognition language, not the interface language', async () => {
