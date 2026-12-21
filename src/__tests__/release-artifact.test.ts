@@ -1568,7 +1568,8 @@ describe('release workflow contract', () => {
     }).status === 0
     const sha = 'abcdef12' + '0'.repeat(32)
 
-    const decide = (runs: { display_title: string; status: string; conclusion: string | null }[]) => {
+    type Run = { display_title: string; status: string; conclusion: string | null; updated_at?: string }
+    const decideAll = (runs: Run[]) => {
       const dir = mkdtempSync(join(tmpdir(), 'e2e-of-main-'))
       const bin = join(dir, 'bin')
       mkdirSync(bin)
@@ -1581,15 +1582,16 @@ describe('release workflow contract', () => {
       const res = spawnSync('bash', ['-c', step.run], {
         cwd: dir, encoding: 'utf8', env: {
           ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_SHA: sha,
-          FAKE_RUNS: JSON.stringify({ workflow_runs: runs.map((r, i) => ({ html_url: `run/${i}`, ...r })) }),
+          FAKE_RUNS: JSON.stringify({ workflow_runs: runs.map((r, i) => ({ id: 100 + i, html_url: `run/${i}`, updated_at: new Date().toISOString(), ...r })) }),
           SOURCE_REPO: 'o/r', GITHUB_REPOSITORY: 'p/r', GITHUB_OUTPUT: join(dir, 'out'),
         },
       })
       const out = readFileSync(join(dir, 'out'), 'utf8')
       rmSync(dir, { recursive: true, force: true })
       expect(res.status, res.stderr).toBe(0)
-      return /^start=(.*)$/m.exec(out)?.[1]
+      return Object.fromEntries(out.trim().split('\n').map(l => l.split(/=(.*)/s).slice(0, 2))) as Record<string, string>
     }
+    const decide = (runs: Run[]) => decideAll(runs).start
     const whole = 'Release e2e: 0123abc 11111111-22222222-abcdef12 pinned'
     const done = (display_title: string, conclusion = 'success') => ({ display_title, status: 'completed', conclusion })
 
@@ -1606,6 +1608,30 @@ describe('release workflow contract', () => {
       expect(decide([done(`${whole} verify 5x5`)])).toBe('true')
       expect(decide([done(whole.replace('abcdef12', '99999999'))])).toBe('true')
       expect(decide([{ display_title: 'Release e2e: main', status: 'in_progress', conclusion: null }])).toBe('false')
+    })
+
+    it.skipIf(!has('jq'))('names the newest whole run for a 5x5 only when it went red lately and has none', () => {
+      const suite = 'c'.repeat(40)
+      const title = `Release e2e: ${suite} 11111111-22222222-abcdef12 pinned`
+      const red = done(title, 'failure')
+      expect(decideAll([red])).toMatchObject({
+        start: 'false', red_run: '100', red_suite: suite, red_target: '11111111-22222222-abcdef12', red_mode: 'pinned',
+      })
+      expect(decideAll([done(title)]).red_run).toBe('')
+      expect(decideAll([done(`${title} verify 5x5`), red]).red_run).toBe('')
+      expect(decideAll([{ ...red, updated_at: '2026-01-01T00:00:00Z' }]).red_run).toBe('')
+      expect(decideAll([done(title.replace('abcdef12', '99999999')), red]).red_run).toBe('')
+      expect(decideAll([{ display_title: 'Release e2e: main', status: 'queued', conclusion: null }, red]).red_run).toBe('')
+    })
+
+    it('starts the 5x5 before the next whole run, and never both', () => {
+      const steps = doc().jobs.start.steps as { name?: string; if?: string; run?: string }[]
+      const at = (name: string) => steps.findIndex(s => s.name === name)
+      expect(steps[at('Start the 5x5')].if).toBe('${{ steps.red.outputs.grep }}')
+      expect(at('Start the 5x5')).toBeLessThan(at('Start the whole suite'))
+      for (const name of ['Resolve the target', 'Start the whole suite']) {
+        expect(steps[at(name)].if).toContain('!steps.red.outputs.grep')
+      }
     })
   })
 })
