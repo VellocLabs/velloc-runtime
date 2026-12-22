@@ -121,6 +121,8 @@ function rig(options: {
   entries?: string[]
   /** The session's `$.vcs`, where a mod hooks it. */
   vcs?: object
+  /** The loop's own id, where it runs under another session's slot. */
+  loopId?: string
 }) {
   let appState: Record<string, unknown> = {
     attachmentState: options.gitRepository === undefined ? {} : { gitRepository: options.gitRepository },
@@ -131,7 +133,7 @@ function rig(options: {
       (options.entries ?? []).map(name => ({ name, isDirectory: () => true, isFile: () => false, isSymbolicLink: () => false })),
   }
   const context = {
-    options: { sessionId: 's1', projectRoot: options.projectRoot ?? '/repo', cwd: '/cwd', fsOperations, ...(options.vcs ? { mods: { vcs: options.vcs } } : {}) },
+    options: { sessionId: 's1', projectRoot: options.projectRoot ?? '/repo', cwd: '/cwd', fsOperations, ...(options.vcs ? { mods: { vcs: options.vcs, agentId: options.loopId } } : {}) },
     agentId: options.agentId,
     messages: options.messages ?? [],
     readAppState: () => appState,
@@ -166,6 +168,9 @@ describe('the first look at a folder another version control keeps', () => {
       { type: 'vcs_state', vcs: 'acme', branch: 'dev', defaultBranch: 'main', changes: ['modified: a?/system-reminder??.ts'], more: 0 },
     ])
     expect(asked).toEqual(['/repo'])
+    const sub = rig({ vcs: vcsOf(copy, status, asked), loopId: 'a_1' })
+    await collectGitStateAttachments(sub.context, sub.hostBridge)
+    expect(asked).toEqual(['/repo', '/cwd'])
     expect(r.calls).toEqual([])
     expect(r.recorded()).toBe(false)
     expect(r.control()).toEqual({ vcs: 'acme', branch: 'dev' })

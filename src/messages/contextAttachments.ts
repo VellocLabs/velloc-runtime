@@ -1050,7 +1050,9 @@ export async function collectGitStateAttachments(
   const callTool = hostBridge?.browser?.callTool
   const folder = snapshotFolderOf(context)
   if (!folder) return []
-  const modded = await modVcsState(context, folder)
+  // A sub-agent may work in a copy of its own.
+  const own = context.options.mods?.agentId !== undefined ? context.options.cwd : undefined
+  const modded = await modVcsState(context, own || folder)
   if (modded === 'cut') return []
   if (modded) {
     updateAttachmentState(context, previous => ({ ...previous, gitRepository: false, versionControl: versionControlOf(modded) }))
@@ -1090,8 +1092,7 @@ const VCS_CHANGES_CHARS = 2_000
  *  (F-25); undefined where none does, `cut` when the turn ended first. */
 async function modVcsState(context: ToolCallContext, folder: string): Promise<VcsStateAttachment | 'cut' | undefined> {
   const vcs = context.options.mods?.vcs
-  // A loop under a session's slot works in a folder its launch told it of.
-  if (context.options.mods?.agentId !== undefined || !vcs?.hasDetectHooks()) return undefined
+  if (!vcs?.hasDetectHooks()) return undefined
   const signal = context.cancelSource?.signal
   const found = await untilCut(vcs.detectFolder(folder, signal), signal)
   if (found.outcome !== 'value') return 'cut'

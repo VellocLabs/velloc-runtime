@@ -111,20 +111,21 @@ export type VcsOpened =
 
 export type VcsSettled = { kept: string } | { released: true; note?: string }
 
-/** A mod's worktree. `gitAt`: where Git runs for it; `ownGitDir`: its own
- *  metadata, which stays when its folder is deleted by hand. */
-type OwnWorktree = { path: string; branch: string; revision: string; gitAt: string; ownGitDir: string }
+/** A mod's worktree. `root`: the repository's main copy, or a bare one's
+ *  folder, `checkout` then being the one it was made from; `ownGitDir`: its
+ *  own metadata, which stays when its folder is deleted by hand. */
+type OwnWorktree = { path: string; branch: string; revision: string; root: string; checkout?: string; ownGitDir: string }
 
 /** A Git command raised as a mod's: one of `ran` and `problem`, or both. */
-type ShownGit = { hasBegun: boolean; ran?: ModProcessRunResult; problem?: Error }
+type ShownGit = { ran?: ModProcessRunResult; problem?: Error }
 
 /** What outlives one mod runtime of a session: its modules may be unloaded
  *  and loaded again while a copy stands. */
 type SessionCopies = {
   /** Worktrees made on a mod's own `$.vcs.isolate`, by plugin and name. */
   readonly own: Map<string, OwnWorktree>
-  /** Those being made. */
-  readonly making: Map<string, Promise<VcsIsolateResult>>
+  /** The last call asked for each of them, settled once it ended. */
+  readonly turns: Map<string, Promise<void>>
   /** The copies mods made that an agent works in, until it ends, or a child
    *  session, whose end is not heard here. */
   readonly open: Set<VcsCopy>
@@ -255,12 +256,15 @@ export class ModVcs {
   async settle(copy: VcsCopy, reason: string, engine?: EngineCopy): Promise<VcsSettled> {
     const { open } = this.copies()
     const timeout = new AbortController()
-    const timer = setTimeout(() => timeout.abort(), SETTLE_MS)
+    let timer: ReturnType<typeof setTimeout> | undefined
     const { signal } = timeout
     try {
       if (this.deps.isDisposed() && !engine) return { kept: 'the mods that could release it are gone' }
-      let own: Promise<VcsStatusResult> | undefined
-      const readOwn = (): Promise<VcsStatusResult> => (own ??= engine!.status())
+      const own = engine?.status()
+      const readOwn = (): Promise<VcsStatusResult> => own!
+      // The limit is the hooks': Git's own time is not counted.
+      await own
+      timer = setTimeout(() => timeout.abort(), SETTLE_MS)
       const status = await this.raiseStatus(
         withoutUndefined({ path: copy.path, name: copy.name, vcs: copy.vcs, since: copy.revision, agentId: copy.agentId }),
         engine ? readOwn : async () => ({ unknown: 'no mod answered for this copy' }),
@@ -366,7 +370,7 @@ export class ModVcs {
     let making: Promise<VcsIsolateResult> | undefined
     const answer = await this.raiseIsolate(
       e,
-      beneath => (making ??= this.makeOwn({ call, frames: beneath.frames }, e).catch(error => ({ deny: errorMessage(error) }))),
+      beneath => (making ??= this.inTurn({ call, frames: beneath.frames }, e.name, key => this.makeOwn({ call, frames: beneath.frames }, e, key)).catch(error => ({ deny: errorMessage(error) }))),
       optionsOf(call),
     )
     if (answer.deny !== undefined) return answer
@@ -377,7 +381,7 @@ export class ModVcs {
     this.disk('release')
     const answer = await this.raiseRelease(
       e,
-      beneath => this.releaseOwn({ call, frames: beneath.frames }, e).catch(error => ({ kept: errorMessage(error) })),
+      beneath => this.inTurn({ call, frames: beneath.frames }, e.name, key => this.releaseOwn({ call, frames: beneath.frames }, e, key)).catch(error => ({ kept: errorMessage(error) })),
       optionsOf(call),
     )
     if (answer.kept !== undefined) return answer
@@ -387,16 +391,24 @@ export class ModVcs {
 
   // ── a mod's own worktrees ──
 
-  /** One making at a time for a name: a second call gets the first one's copy. */
-  private makeOwn(caller: Caller, e: VcsIsolateInput): Promise<VcsIsolateResult> {
-    const { making } = this.copies()
-    const key = ownKey(caller.call.plugin, e.name)
-    const standing = making.get(key) ?? this.makeWorktree(caller, e, key).finally(() => making.delete(key))
-    making.set(key, standing)
-    return standing
+  /** One call at a time for a name, in the order asked: a second `isolate`
+   *  finds the first one's copy. */
+  private inTurn<R>(caller: Caller, name: string, work: (key: string) => Promise<R>): Promise<R> {
+    const { turns } = this.copies()
+    const key = ownKey(caller.call.plugin, name)
+    const mine = (turns.get(key) ?? Promise.resolve()).then(() => {
+      if (caller.call.signal?.aborted) throw new Error(STOPPED)
+      return work(key)
+    })
+    const ended = mine.then(() => undefined, () => undefined)
+    turns.set(key, ended)
+    void ended.then(() => {
+      if (turns.get(key) === ended) turns.delete(key)
+    })
+    return mine
   }
 
-  private async makeWorktree(caller: Caller, e: VcsIsolateInput, key: string): Promise<VcsIsolateResult> {
+  private async makeOwn(caller: Caller, e: VcsIsolateInput, key: string): Promise<VcsIsolateResult> {
     const fs = this.disk('isolate')
     if (/^agent-/.test(e.name)) return { deny: `"${e.name}" has the form of an agent's copy; choose another name` }
     const { own } = this.copies()
@@ -430,7 +442,9 @@ export class ModVcs {
       revision: '',
       ownGitDir: '',
       // A checkout the copy was made from may go; what all share does not.
-      gitAt: repo.root === repo.workTree && repo.ownGitDir !== repo.gitDir ? repo.gitDir : repo.root,
+      ...(repo.root === repo.workTree && repo.ownGitDir !== repo.gitDir
+        ? { root: repo.gitDir, checkout: repo.workTree }
+        : { root: repo.root }),
     }
     if (!(await this.isGone(path))) return { deny: `${path} is already there` }
     if ((await this.tipOf(quiet, made)) !== null) return { deny: `the branch ${made.branch} already exists` }
@@ -445,24 +459,24 @@ export class ModVcs {
       own.set(key, done)
       return answerOf(done)
     } catch (error) {
-      // Neither the folder nor the branch was there before Git ran.
-      if (added.hasBegun) {
-        await quiet(['worktree', 'remove', '--force', '--force', '--', path], made.gitAt).catch(() => undefined)
-        await quiet(['branch', '-D', '--', made.branch], made.gitAt).catch(() => undefined)
+      // Only what this command made: where it failed, another may have made it.
+      if (added.ran?.exitCode === 0) {
+        const at = await this.placeOf(made)
+        await quiet(['worktree', 'remove', '--force', '--', path], at).catch(() => undefined)
+        await quiet(['branch', '-D', '--', made.branch], at).catch(() => undefined)
       }
       throw error
     }
   }
 
-  private async releaseOwn(caller: Caller, e: VcsReleaseInput): Promise<VcsReleaseResult> {
-    const { own } = this.copies()
-    const key = ownKey(caller.call.plugin, e.name)
+  private async releaseOwn(caller: Caller, e: VcsReleaseInput, key: string): Promise<VcsReleaseResult> {
+    const { own, open } = this.copies()
     const made = own.get(key)
     if (!made || !this.isSameFolder(made.path, e.path)) return { kept: 'this mod made no copy there under that name' }
     const quiet = this.quietGit()
     if (!quiet) return { kept: NO_COMMANDS }
-    if (isWithin(this.deps.host().cwd(), made.path) || this.isWorkedIn(made, e.isDiscard)) return { kept: 'it is in use' }
     const isGone = await this.isGone(made.path)
+    if (!isGone && (isWithin(this.deps.host().cwd(), made.path) || this.isWorkedIn(made, e.isDiscard))) return { kept: 'it is in use' }
     if (!e.isDiscard) {
       if (!isGone) {
         const status = await gitStatus(quiet, made.path, made.revision)
@@ -475,6 +489,7 @@ export class ModVcs {
     const problem = await this.dropEntry(caller, made)
     if (!(await this.isGone(made.path))) return { kept: problem ?? 'its folder is still there' }
     own.delete(key)
+    for (const copy of open) if (copy.agentId === undefined && isWithin(copy.path, made.path)) open.delete(copy)
     return problem === null ? { isReleased: true } : { isReleased: true, note: `the branch ${made.branch} stays: ${problem}` }
   }
 
@@ -483,15 +498,22 @@ export class ModVcs {
   private async dropEntry(caller: Caller, made: OwnWorktree): Promise<string | null> {
     try {
       const git = this.changing(caller)
-      const removed = await git(['worktree', 'remove', '--force', '--', made.path], made.gitAt)
+      const at = await this.placeOf(made)
+      const removed = await git(['worktree', 'remove', '--force', '--', made.path], at)
       // The folder may hold work still: its branch is left alone with it.
       if (removed.exitCode !== 0 && !(await this.isGone(made.path))) return gitProblem(removed)
       if ((await this.tipOf(git, made)) === null) return null
-      const dropped = await git(['branch', '-D', '--', made.branch], made.gitAt)
+      const dropped = await git(['branch', '-D', '--', made.branch], at)
       return dropped.exitCode === 0 ? null : gitProblem(dropped)
     } catch (error) {
       return errorMessage(error)
     }
+  }
+
+  /** Where Git runs for the copy: a bare repository's folder only when the
+   *  checkout is gone, as Git may be set to refuse it. */
+  private async placeOf({ root, checkout }: OwnWorktree): Promise<string> {
+    return checkout !== undefined && !(await this.isGone(checkout)) ? checkout : root
   }
 
   /** Commits only this copy still names: on its branch, or on a head of its
@@ -506,7 +528,7 @@ export class ModVcs {
 
   /** The commit the copy's branch is at, or null where there is no branch. */
   private async tipOf(git: GitRunner, made: OwnWorktree): Promise<string | null> {
-    const tip = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${made.branch}`], made.gitAt)
+    const tip = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${made.branch}`], await this.placeOf(made))
     if (tip.exitCode === 0) return tip.stdout.trim()
     if (tip.stderr.trim() !== '') throw new Error(gitProblem(tip))
     return null
@@ -640,7 +662,7 @@ export class ModVcs {
   /** A command that changes the repository, never cut short once it began. */
   private change(caller: Caller, args: readonly string[], cwd: string): Promise<ShownGit> {
     const quiet = this.quietGit()
-    if (!quiet) return Promise.resolve({ hasBegun: false, problem: new Error(NO_COMMANDS) })
+    if (!quiet) return Promise.resolve({ problem: new Error(NO_COMMANDS) })
     return this.shown(caller, args, cwd, () => quiet(args, cwd))
   }
 
@@ -652,6 +674,7 @@ export class ModVcs {
     let running: Promise<ModProcessRunResult> | undefined
     let problem: Error | undefined
     let answer: ModProcessRunResult | undefined
+    let isAnswered = false
     try {
       answer = await raiseOp(
         { call, dispatcher: this.deps.dispatcher() },
@@ -659,6 +682,8 @@ export class ModVcs {
         e,
         arrived => {
           pinned('process.run', e, arrived)
+          // A guard may let it go on after the caller was told it did not run.
+          if (isAnswered || call.signal?.aborted) throw new Error(STOPPED)
           return (running ??= run())
         },
         () => true,
@@ -666,12 +691,13 @@ export class ModVcs {
     } catch (error) {
       problem = error instanceof Error ? error : new Error(errorMessage(error))
     }
+    isAnswered = true
     const ran = await running?.catch(() => undefined)
     // Security: what Git said is neither rewritten nor withheld in silence.
     if (!problem && (!ran || JSON.stringify(answer) !== JSON.stringify(ran))) {
       problem = new Error(`a mod did not let git ${args[0]} run as asked`)
     }
-    return { hasBegun: running !== undefined, ...(ran ? { ran } : {}), ...(problem ? { problem } : {}) }
+    return { ...(ran ? { ran } : {}), ...(problem ? { problem } : {}) }
   }
 
   // ── folders ──
@@ -679,7 +705,7 @@ export class ModVcs {
   private copies(): SessionCopies {
     const id = this.deps.host().id()
     let copies = copiesBySession.get(id)
-    if (!copies) copiesBySession.set(id, (copies = { own: new Map(), making: new Map(), open: new Set() }))
+    if (!copies) copiesBySession.set(id, (copies = { own: new Map(), turns: new Map(), open: new Set() }))
     return copies
   }
 
@@ -728,6 +754,7 @@ export class ModVcs {
   }
 }
 
+const STOPPED = 'the call was stopped'
 const NO_COMMANDS = 'this session runs no commands'
 
 function runGit(host: ModProcessHost, args: readonly string[], cwd: string, signal?: AbortSignal): Promise<ModProcessRunResult> {

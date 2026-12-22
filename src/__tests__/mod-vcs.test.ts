@@ -366,6 +366,39 @@ describe('nothing is lost and nothing is left behind', () => {
     expect(git(repo, 'branch', '--list', 'mod/*')).toContain('mod/m/t')
   })
 
+  it('a copy another process makes meanwhile under the same name is left alone', async () => {
+    const theirs = `${repo}/.velloc/worktrees/mod-m+t`
+    const { out } = await answered({
+      guard: `on('process.run', async ($, e, next) => {
+        if (e.argv[2] === 'add') await $.process.run(['git', 'worktree', 'add', '-q', '-b', 'mod/m/t', ${q(theirs)}], { cwd: ${q(repo)} })
+        return next(e)
+      })`,
+      m: onPrompt(`return $.vcs.isolate({ name: 't', from: '.', for: 'agent', base: 'head' })`),
+    })
+    expect(out.deny).toMatch(/already exists/)
+    expect(existsSync(`${theirs}/a.txt`)).toBe(true)
+    expect(git(repo, 'branch', '--list', 'mod/*')).toContain('mod/m/t')
+  })
+
+  it("a child session's copy is given up by a discard alone, and its place is free after", async () => {
+    const { runtime, logged } = world({
+      m: `const input = { from: ${q(repo)}, base: 'head', for: 'session', name: 'slot' }
+        on('vcs.isolate', { for: 'session' }, async $ => ({ path: (await $.vcs.isolate(input)).path, vcs: 'acme' }))
+        on('prompt.submit', async ($, e, next) => {
+          const release = isDiscard => $.vcs.release({ path: e.text, name: 'slot', vcs: 'git', isDiscard, reason: 'r' })
+          const said = [await release(false), await release(true)]
+          await $.vcs.isolate(input)
+          await $.ui.log(JSON.stringify([...said, await release(false)]))
+          return next(e)
+        })`,
+    })
+    await runtime.ready
+    const opened = await runtime.vcs.open({ name: 'c', from: repo, for: 'session', base: 'head' }, async () => ({ deny: 'no' }))
+    if (opened.kind !== 'mod') throw new Error(opened.kind)
+    await runtime.promptSubmit(opened.copy.path)
+    expect(logged('m')).toEqual([[{ kept: 'it is in use' }, { isReleased: true }, { isReleased: true }]])
+  })
+
   it('a copy made from a worktree that is gone since can be released', async () => {
     git(repo, 'worktree', 'add', '-q', '-b', 'side', `${base}/side`)
     const { out, runtime, logged } = await answered({
