@@ -259,7 +259,7 @@ export class ChildSessionCoordinator {
       : undefined
     let worktreeRepoRoot: string | undefined
     if (params.prepareWorktree) {
-      const made = await params.prepareWorktree(name)
+      const made = await params.prepareWorktree(name, sessionId)
       if (!made.ok) {
         await this.failStart(sessionId, parentSessionId, name, `the worktree could not be created: ${made.reason}`)
         return { ok: true, sessionId, name, sharedCheckout, startFailed: made.reason }

@@ -15,6 +15,7 @@ import type {
   PromptContextBlock,
   PromptContextInput,
 } from '../mods/promptEvents'
+import type { EngineVcs } from '../mods/vcs/modVcs'
 import type { StoredRow } from '../mods/sessionAppendEvent'
 import type { SessionCompactCore, SessionCompactSettlement, SessionCompactTrigger } from '../mods/sessionCompactEvent'
 import type { SessionLoadCore, SessionLoadInput, SessionLoadResult } from '../mods/sessionLoadEvent'
@@ -296,7 +297,8 @@ export function noTurnExtensions(): TurnExtensions {
  *  path's seams, `turn.start` and `turn.step`, each resolved by the parent at
  *  call time. */
 export type AgentLoopParent = Pick<TurnExtensions, 'ready' | 'hasToolCallHooks' | 'toolCall'> &
-  Partial<Pick<TurnExtensions, 'hasTurnStepHooks' | 'turnStep' | 'report' | 'hasClassicHooks' | 'classic' | 'turnStart' | 'reloadPluginIfChanged' | TurnLevelMember>>
+  Partial<Pick<TurnExtensions, 'hasTurnStepHooks' | 'turnStep' | 'report' | 'hasClassicHooks' | 'classic' | 'turnStart' | 'reloadPluginIfChanged' | TurnLevelMember>> &
+  { readonly vcs?: EngineVcs }
 
 /** The turn-level seams a child loop reaches of its parent's slot. */
 type TurnLevelMember =
@@ -330,7 +332,8 @@ export type AgentLoopExtensions = Pick<
   | 'promptSubmit'
   | 'turnStart'
   | TurnLevelMember
-> & { readonly agentId: string; readonly subagentType?: string }
+> &
+  { readonly vcs?: EngineVcs; readonly agentId: string; readonly subagentType?: string }
 
 /** `subagentType`: the loop's agent type, as `tool.offer` carries it. */
 export function agentLoopExtensions(parent: AgentLoopParent, agentId: string, subagentType?: string): AgentLoopExtensions {
@@ -339,6 +342,9 @@ export function agentLoopExtensions(parent: AgentLoopParent, agentId: string, su
     ...(subagentType !== undefined ? { subagentType } : {}),
     get ready(): Promise<void> {
       return parent.ready
+    },
+    get vcs() {
+      return parent.vcs
     },
     hasToolCallHooks: () => parent.hasToolCallHooks(),
     toolCall: (e, core, signal, context) => parent.toolCall(e, core, signal, context),

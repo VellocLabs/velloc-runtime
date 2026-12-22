@@ -52,6 +52,9 @@ export type ModProcessHost = {
   /** `signal` abandons the call: it rejects with an AbortError and the
    *  command is killed when the host can kill it. */
   run(argv: readonly string[], init: ModProcessRunInit, signal?: AbortSignal): Promise<ModProcessRunResult>
+  /** `run` with the child's stderr in `stderr`. Absent: the host has no
+   *  streaming child, and `run` holds both streams in `stdout`. */
+  runApart?(argv: readonly string[], init: ModProcessRunInit, signal?: AbortSignal): Promise<ModProcessRunResult>
   /** The child as its pieces, started at the first pull. Absent: the host
    *  has no streaming child (a mock host). */
   spawn?(request: ModProcessSpawnRequest): AsyncIterator<ModProcessSpawnChunk, ModProcessSpawnResult>
@@ -217,6 +220,7 @@ async function runToEnd(
   pieces: AsyncIterator<ModProcessSpawnChunk, ModProcessSpawnResult>,
   timeoutMs: number,
   signal: AbortSignal,
+  isStderrApart = false,
 ): Promise<ModProcessRunResult> {
   let stopped: Error | undefined
   const stop = (why: Error): void => {
@@ -230,6 +234,7 @@ async function runToEnd(
   )
   signal.addEventListener('abort', onAbort, { once: true })
   let output = ''
+  let errors = ''
   let truncated = false
   try {
     for (;;) {
@@ -239,9 +244,13 @@ async function runToEnd(
         return {
           exitCode: step.value.code ?? 1,
           stdout: output,
-          stderr: '',
+          stderr: errors,
           ...(truncated ? { isStdoutTruncated: true as const } : {}),
         }
+      }
+      if (isStderrApart && step.value.stream === 'stderr') {
+        errors += step.value.text.slice(0, Math.max(0, PROCESS_OUTPUT_LIMIT - errors.length))
+        continue
       }
       const room = PROCESS_OUTPUT_LIMIT - output.length
       if (step.value.text.length > room) truncated = true
@@ -262,14 +271,8 @@ export function hostModProcess(
   options: { cwd: string; spawnStream?: HostStreamSpawner },
 ): ModProcessHost {
   const { spawnStream } = options
-  return {
-    ...(spawnStream
-      ? {
-          spawn: (request: ModProcessSpawnRequest) => hostSpawnPieces(spawnStream, request, options),
-          hold: (request: ModProcessSpawnRequest) => holdHostChild(spawnStream, request, options),
-        }
-      : {}),
-    async run(argv, init, signal) {
+  const runWith = (isStderrApart: boolean): ModProcessHost['run'] =>
+    async (argv, init, signal) => {
       const checked = checkArgv(argv)
       const settings = checkInit(init)
       const timeoutMs = Math.min(settings.timeoutMs ?? PROCESS_DEFAULT_TIMEOUT_MS, PROCESS_MAX_TIMEOUT_MS)
@@ -277,14 +280,14 @@ export function hostModProcess(
       const startFolder = startFolderOf(options.cwd, settings.cwd, '$.process.run')
       if (signal?.aborted) throw runAbandoned()
       // A call that can be abandoned runs as a child the host can kill.
-      if (signal && spawnStream) {
+      if ((signal || isStderrApart) && spawnStream) {
         const request: ModProcessSpawnRequest = {
           argv: [...checked],
           ...(settings.cwd !== undefined ? { cwd: settings.cwd } : {}),
           ...(settings.env !== undefined ? { env: settings.env } : {}),
           ...(settings.stdin !== undefined ? { input: settings.stdin } : {}),
         }
-        return runToEnd(hostSpawnPieces(spawnStream, request, options), timeoutMs, signal)
+        return runToEnd(hostSpawnPieces(spawnStream, request, options), timeoutMs, signal ?? new AbortController().signal, isStderrApart)
       }
       let lastError: unknown
       for (const shell of ['bash', 'powershell'] as const) {
@@ -316,7 +319,16 @@ export function hostModProcess(
         }
       }
       throw lastError ?? new Error('$.process.run: no shell is available on the host')
-    },
+    }
+  return {
+    ...(spawnStream
+      ? {
+          spawn: (request: ModProcessSpawnRequest) => hostSpawnPieces(spawnStream, request, options),
+          hold: (request: ModProcessSpawnRequest) => holdHostChild(spawnStream, request, options),
+          runApart: runWith(true),
+        }
+      : {}),
+    run: runWith(false),
   }
 }
 

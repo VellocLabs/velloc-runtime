@@ -242,11 +242,13 @@ function worktreePreparer(context: ToolCallContext, request: ChildSessionRequest
   const ownWay = gitWorktreePreparer(context, request)
   const vcs = context.options.mods?.vcs
   if (!vcs?.hasCopyHooks() || request.baseBranch || request.branchName) return ownWay
-  return async name => {
+  return async (name, sessionId) => {
     const from = request.cwd ?? context.options.cwd
+    // Two families may use one name in one repository; the id tells them apart.
+    const copyName = `${name}-${sessionId.replace(/[^A-Za-z0-9]/g, '').slice(-8)}`
     let made: Awaited<ReturnType<ChildWorktreePrepare>> | undefined
-    const opened = await vcs.open({ name, from, for: 'session', base: 'head' }, async () => {
-      made = await ownWay(name)
+    const opened = await vcs.open({ name: copyName, from, for: 'session', base: 'head' }, async () => {
+      made = await ownWay(name, sessionId)
       return made.ok ? { path: made.cwd, vcs: 'git', ...(made.branch !== undefined ? { branch: made.branch } : {}) } : { deny: made.reason }
     })
     if (opened.kind === 'mod') return { ok: true, cwd: opened.copy.path, repoRoot: request.cwd ?? context.options.projectRoot ?? from }

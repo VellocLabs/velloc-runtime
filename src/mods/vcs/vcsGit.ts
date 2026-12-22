@@ -5,7 +5,7 @@
  * for a diff or a watch, and takes no optional lock.
  */
 
-import { joinRuntimePath, resolveRuntimePath } from '../../utils/runtimePaths'
+import { dirnameRuntimePath, joinRuntimePath, resolveRuntimePath } from '../../utils/runtimePaths'
 import type { ModProcessRunResult } from '../modProcess'
 import { findRepo, originUrlAt, type FoundRepo, type RepoFs } from '../sessionRepo'
 import {
@@ -28,6 +28,7 @@ export type VcsFs = Omit<RepoFs, 'stat'> & {
   /** `size` where the host gives one. */
   stat(path: string): Promise<{ isDirectory(): boolean; isFile(): boolean; size?: number }>
   realpath?(path: string, options?: { resolveLinks?: boolean }): Promise<string>
+  readdir(path: string): Promise<ReadonlyArray<{ name: string; isSymbolicLink(): boolean }>>
 }
 
 export const VCS_DIFF_FILE_LIMIT = 500
@@ -65,6 +66,17 @@ export async function defaultBranchOf(fs: RepoFs, repo: FoundRepo): Promise<stri
   return /^ref: refs\/remotes\/origin\/(\S+)$/.exec(head ?? '')?.[1] ?? null
 }
 
+/** The mainline `origin` itself names, asked over the network; null where the
+ *  repository has no `origin`. Rejects where `origin` does not say. */
+export async function askDefaultBranch(git: GitRunner, fs: RepoFs, repo: FoundRepo): Promise<string | null> {
+  if ((await originUrlAt(fs, repo.gitDir)) === null) return null
+  const said = await git(['ls-remote', '--symref', '--', 'origin', 'HEAD'], repo.workTree)
+  if (said.exitCode !== 0) throw new Error(gitProblem(said))
+  const mainline = /^ref: refs\/heads\/(\S+)\tHEAD$/m.exec(said.stdout)?.[1]
+  if (mainline === undefined) throw new Error('origin names no default branch')
+  return mainline
+}
+
 /** The Git working copy `folder` is in, or null. */
 export async function detectGit(fs: RepoFs, folder: string): Promise<VcsWorkingCopy | null> {
   const repo = await findRepo(fs, folder)
@@ -78,7 +90,8 @@ export async function detectGit(fs: RepoFs, folder: string): Promise<VcsWorkingC
   return {
     vcs: 'git',
     root: repo.workTree,
-    mainRoot: repo.root,
+    // A linked worktree with no main tree: a bare repository's.
+    mainRoot: repo.ownGitDir !== repo.gitDir && repo.root === repo.workTree ? null : repo.root,
     revision: ref !== undefined ? await commitOf(fs, repo.gitDir, ref) : head !== null && SHA.test(head) ? head : null,
     branch: ref?.startsWith('refs/heads/') ? ref.slice('refs/heads/'.length) : null,
     defaultBranch,
@@ -182,17 +195,19 @@ export function parseNumstat(text: string): VcsDiffFile[] {
   return files
 }
 
-/** One patch per file of a `git diff`, in its order: from the first `@@`, cut
- *  at the line limit; '' for a file with no hunks. */
-export function patchesOf(text: string): string[] {
-  return text
-    .split(/^diff --git /m)
-    .slice(1)
-    .map(section => {
-      const at = section.search(/^@@/m)
-      if (at < 0) return ''
-      return section.slice(at).replace(/\n$/, '').split('\n').slice(0, VCS_PATCH_LINE_LIMIT).join('\n')
-    })
+/** The patches of a `git diff`, by the two names on each file's first line:
+ *  from the first `@@`, cut at the line limit. A file whose kind changed has
+ *  two sections, joined; one with no hunks is left out. */
+export function patchesOf(text: string): Map<string, string> {
+  const patches = new Map<string, string>()
+  for (const section of text.split(/^diff --git /m).slice(1)) {
+    const at = section.search(/^@@/m)
+    if (at < 0) continue
+    const names = section.slice(0, section.indexOf('\n'))
+    const lines = [...(patches.get(names)?.split('\n') ?? []), ...section.slice(at).replace(/\n$/, '').split('\n')]
+    patches.set(names, lines.slice(0, VCS_PATCH_LINE_LIMIT).join('\n'))
+  }
+  return patches
 }
 
 function isKept(file: Pick<VcsDiffFile, 'path' | 'renamedFrom'>, paths: readonly string[] | undefined): boolean {
@@ -204,10 +219,12 @@ function isKept(file: Pick<VcsDiffFile, 'path' | 'renamedFrom'>, paths: readonly
   })
 }
 
-async function untrackedFile(fs: VcsFs, root: string, path: string, isStatOnly: boolean): Promise<VcsDiffFile> {
+async function untrackedFile(fs: VcsFs, root: string, path: string, isStatOnly: boolean, isLink: (full: string) => Promise<boolean>): Promise<VcsDiffFile> {
   const file: VcsDiffFile = { path, renamedFrom: null, added: 0, removed: 0, isBinary: false, isUntracked: true }
   const full = joinRuntimePath(root, path)
   try {
+    // Security: a link is listed and not read; it may lead out of the repository.
+    if (await isLink(full)) return file
     const size = (await fs.stat(full)).size
     if (size === undefined || size > UNTRACKED_READ_LIMIT) return file
     const text = await fs.readFile(full, { encoding: 'utf-8' })
@@ -219,6 +236,20 @@ async function untrackedFile(fs: VcsFs, root: string, path: string, isStatOnly: 
     return { ...file, added: lines.length, patch: patch.slice(0, VCS_PATCH_LINE_LIMIT).join('\n') }
   } catch {
     return file
+  }
+}
+
+/** Whether a path is itself a link, each folder read once. */
+export function linksIn(fs: Pick<VcsFs, 'readdir'>): (full: string) => Promise<boolean> {
+  const folders = new Map<string, Promise<ReadonlySet<string>>>()
+  return async full => {
+    const folder = dirnameRuntimePath(full)
+    let links = folders.get(folder)
+    if (!links) {
+      links = fs.readdir(folder).then(entries => new Set(entries.filter(entry => entry.isSymbolicLink()).map(entry => entry.name)))
+      folders.set(folder, links)
+    }
+    return (await links).has(full.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1)!)
   }
 }
 
@@ -242,7 +273,7 @@ export async function gitDiff(
     against = fork.stdout.trim()
     base = `origin/${mainline} (${against.slice(0, 7)})`
   }
-  const compared = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--ignore-submodules=dirty', '-M']
+  const compared = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '--submodule=short', '--ignore-submodules=dirty', '-M']
   const [stat, untracked] = await Promise.all([
     git([...compared, '--numstat', '-z', against, '--'], root),
     git(['ls-files', '--others', '--exclude-standard', '-z'], root),
@@ -256,18 +287,17 @@ export async function gitDiff(
   if (kept.length + others.length > VCS_DIFF_FILE_LIMIT) {
     return { unknown: `more than ${VCS_DIFF_FILE_LIMIT} files changed` }
   }
-  let patches: string[] = []
+  let patches = new Map<string, string>()
   if (e.isStatOnly !== true && kept.some(file => !file.isBinary)) {
     const full = await git([...compared, '--src-prefix=a/', '--dst-prefix=b/', '-U3', against, '--'], root)
     if (full.exitCode === 0 && !full.isStdoutTruncated) patches = patchesOf(full.stdout)
-    // The two lists pair by place: of different lengths they name different files.
-    if (patches.length !== tracked.length) patches = []
   }
-  const files = tracked.flatMap((file, at) => {
-    if (!isKept(file, e.paths)) return []
-    return [patches[at] ? { ...file, patch: patches[at]! } : file]
+  const files = kept.map(file => {
+    const patch = patches.get(`a/${file.renamedFrom ?? file.path} b/${file.path}`)
+    return patch !== undefined ? { ...file, patch } : file
   })
-  return { base, files: [...files, ...(await Promise.all(others.map(path => untrackedFile(fs, root, path, e.isStatOnly === true))))] }
+  const isLink = linksIn(fs)
+  return { base, files: [...files, ...(await Promise.all(others.map(path => untrackedFile(fs, root, path, e.isStatOnly === true, isLink))))] }
 }
 
 /** Two folders are in one repository. */

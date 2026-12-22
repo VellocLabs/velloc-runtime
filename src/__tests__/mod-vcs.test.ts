@@ -308,6 +308,86 @@ describe("a mod's own worktree", () => {
   })
 })
 
+describe('nothing is lost and nothing is left behind', () => {
+  const again = `const input = { name: 't', from: '.', for: 'agent', base: 'head' }
+    const made = await $.vcs.isolate(input)
+    const release = isDiscard => $.vcs.release({ path: made.path, name: 't', vcs: 'git', isDiscard, reason: 'r' })
+    const git = argv => $.process.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...argv], { cwd: made.path })`
+
+  it('commits the copy no longer has checked out, and files git ignores, keep it', async () => {
+    const { out } = await answered({
+      m: onPrompt(`${again}
+        await git(['commit', '--allow-empty', '-qm', 'x'])
+        await git(['checkout', '-q', '--detach', made.revision])
+        const detached = await release(false)
+        await git(['checkout', '-q', '-B', made.branch, made.revision])
+        await git(['init', '-q', '.velloc/inner'])
+        return [detached, await release(false), await release(true)]`),
+    })
+    expect(out).toEqual([{ kept: 'it holds work' }, { kept: 'it holds files Git ignores' }, { isReleased: true }])
+  })
+
+  it('a copy whose folder was deleted by hand is made anew under its name; its commits are not dropped', async () => {
+    const { out, runtime, logged } = await answered({ m: onPrompt(`${again}\nif (made.path && e.text === 'work') await git(['commit', '--allow-empty', '-qm', 'x'])\nreturn made`) })
+    rmSync(out.path, { recursive: true })
+    await runtime.promptSubmit('work')
+    expect(logged('m')[1]).toEqual(out)
+    rmSync(out.path, { recursive: true })
+    await runtime.promptSubmit('go')
+    expect(logged('m')[2]).toEqual({ deny: 'the branch mod/m/t of an earlier copy still holds commits' })
+    expect(git(repo, 'branch', '--list', 'mod/*')).toContain('mod/m/t')
+  })
+
+  it("a worktree made beneath a guard that then alters git's words is taken away again", async () => {
+    const { out } = await answered({
+      guard: `on('process.run', async ($, e, next) => { const ran = await next(e); return { value: { ...ran.value, stdout: 'x' } } })`,
+      m: onPrompt(`return $.vcs.isolate({ name: 't', from: '.', for: 'agent', base: 'head' })`),
+    })
+    expect(out.deny).toMatch(/did not let git worktree run/)
+    expect(git(repo, 'worktree', 'list').split('\n')).toHaveLength(1)
+    expect(git(repo, 'branch', '--list', 'mod/*')).toBe('')
+  })
+
+  it("a fresh copy asks origin for its mainline where the repository does not record it, and is denied where origin does not answer", async () => {
+    const remote = `${base}/remote.git`
+    git(base, 'clone', '-q', '--bare', repo, remote)
+    git(repo, 'remote', 'add', 'origin', remote)
+    git(repo, 'fetch', '-q')
+    const mainline = git(repo, 'rev-parse', 'HEAD')
+    git(repo, 'checkout', '-q', '-b', 'feature')
+    git(repo, 'commit', '--allow-empty', '-qm', 'mine')
+    const module = onPrompt(`return $.vcs.isolate({ name: e.text, from: '.', for: 'agent', base: 'fresh' })`)
+    const { out, runtime, logged } = await answered({ m: module })
+    expect(out.revision).toBe(mainline)
+    git(repo, 'remote', 'remove', 'origin')
+    git(repo, 'remote', 'add', 'origin', `${base}/none.git`)
+    await runtime.promptSubmit('second')
+    expect(logged('m')[1].deny).toBeTruthy()
+  })
+
+  it('works in a worktree of a bare repository', async () => {
+    git(base, 'clone', '-q', '--bare', repo, 'bare.git')
+    git(`${base}/bare.git`, 'worktree', 'add', '-q', `${base}/w1`, 'main')
+    const { out } = await answered({ m: onPrompt(`${again}\nreturn [await $.vcs.detect({ path: '.' }), await $.vcs.status({ path: made.path })]`) }, 'm', { cwd: `${base}/w1` })
+    const head = git(repo, 'rev-parse', 'HEAD')
+    expect(out[0]).toMatchObject({ root: `${base}/w1`, mainRoot: null, branch: 'main', revision: head, remote: repo })
+    expect(out[1]).toEqual({ changes: [], unpublished: 0, revision: head })
+  })
+
+  it.skipIf(process.platform === 'win32')('a file turned into a link keeps the other patches, and an untracked link is not read through', async () => {
+    writeFileSync(`${base}/private.txt`, 'SECRET\n')
+    rmSync(`${repo}/a.txt`)
+    symlinkSync('src/b.txt', `${repo}/a.txt`)
+    writeFileSync(`${repo}/src/b.txt`, 'c\n')
+    symlinkSync(`${base}/private.txt`, `${repo}/notes`)
+    const { out } = await answered({ m: onPrompt(`return $.vcs.diff({ path: '.', vcs: 'git', base: 'head' })`) })
+    const files = Object.fromEntries(out.files.map((file: { path: string }) => [file.path, file]))
+    expect(files['src/b.txt'].patch).toContain('-b\n+c')
+    expect(files['a.txt'].patch).toContain('-one')
+    expect(files['notes']).toEqual({ path: 'notes', renamedFrom: null, added: 0, removed: 0, isBinary: false, isUntracked: true })
+  })
+})
+
 describe('what a hook may say', () => {
   it('another system answers detect, and $.session.repo follows it; a root elsewhere is refused', async () => {
     const { out } = await answered({
@@ -342,7 +422,7 @@ describe('what a hook may say', () => {
     mkdirSync(`${repo}/inside`)
     mkdirSync(`${base}/real`)
     symlinkSync(`${base}/real`, `${base}/link`, 'junction')
-    const paths = [`${repo}/inside`, base, `${base}/link`, `${base}/none`, `${base}/real/../real`, '//host/share', 'rel']
+    const paths = [`${repo}/inside`, base, 'P:\\', `${base}/link`, `${base}/none`, `${base}/real/../real`, '//host/share', 'rel']
     const { out } = await answered({
       acme: `on('vcs.isolate', async ($, e) => ({ path: ${JSON.stringify(paths)}[Number(e.name)], vcs: 'acme' }))`,
       m: onPrompt(`const denied = []
@@ -352,12 +432,40 @@ describe('what a hook may say', () => {
     expect(out).toEqual([
       expect.stringContaining('inside the Git checkout'),
       expect.stringContaining('it holds'),
+      expect.stringContaining('whole drive'),
       expect.stringContaining('it is a link'),
       expect.stringContaining('not a folder that is there'),
       expect.stringContaining('".." part'),
       expect.stringContaining('network share'),
       expect.stringContaining('not absolute'),
     ])
+  })
+
+  it.skipIf(process.platform === 'win32')("the parent's own folder under another spelling is that folder", async () => {
+    symlinkSync(repo, `${base}/alias`)
+    const real = await answered(
+      {
+        acme: `on('vcs.isolate', () => ({ path: ${q(repo)}, vcs: 'acme' }))`,
+        m: onPrompt(`return [await $.vcs.isolate({ name: 's', from: '.', for: 'session', base: 'head' }), await $.vcs.isolate({ name: 'a', from: '.', for: 'agent', base: 'head' })]`),
+      },
+      'm',
+      { cwd: `${base}/alias` },
+    )
+    expect(real.out[0].deny).toMatch(/a folder of its own/)
+    expect(real.out[1].path).toBe(`${base}/alias`)
+  })
+
+  it("the first look: a failing chain answers git's copy, and a status no hook knows is left out", async () => {
+    const { runtime, reports } = world({
+      acme: `on('vcs.detect', ($, e, next) => next({ path: '/moved' }))
+        on('vcs.status', ($, e, next) => e.path.endsWith('src') ? { changes: [], unpublished: 0 } : next(e))`,
+    })
+    await runtime.ready
+    const found = await runtime.vcs.detectFolder(repo)
+    expect(found).toMatchObject({ vcs: 'git', root: repo })
+    expect(reports.join('\n')).toMatch(/path is pinned/)
+    expect(await runtime.vcs.firstLook({ ...found!, vcs: 'acme' })).toBeUndefined()
+    expect(await runtime.vcs.firstLook({ ...found!, root: `${repo}/src` })).toEqual({ changes: [], unpublished: 0 })
   })
 
   it('every input is pinned', async () => {
@@ -425,6 +533,37 @@ describe("a sub-agent's copy", () => {
     if (opened.kind !== 'mod') throw new Error(opened.kind)
     expect(await runtime.vcs.settle(opened.copy, 'r')).toEqual({ kept: 'its folder is still there' })
     expect(existsSync(`${base}/acme/work`)).toBe(true)
+  })
+
+  it("a mod cannot take a copy away while an agent works in it, and can once the agent ended", async () => {
+    const { runtime, logged } = world({
+      acme: `const input = { from: ${q(repo)}, base: 'head', for: 'session', name: 'w1' }
+        on('vcs.isolate', { for: 'agent' }, async $ => { const made = await $.vcs.isolate(input); return { path: made.path, vcs: 'acme' } })
+        const release = ($, path) => $.vcs.release({ path, name: 'w1', vcs: 'git', isDiscard: false, reason: 'tidy' })
+        on('vcs.status', { vcs: 'acme' }, () => ({ changes: [], unpublished: 0 }))
+        on('vcs.release', { vcs: 'acme' }, ($, e) => release($, e.path))
+        on('prompt.submit', async ($, e, next) => { await $.ui.log(JSON.stringify(await release($, e.text))); return next(e) })`,
+    })
+    await runtime.ready
+    const copy = await openSubagentCopy(context(runtime), 'w_1_1')
+    if (copy.denied !== undefined) throw new Error(copy.denied)
+    await runtime.promptSubmit(copy.cwd!)
+    expect(logged('acme')).toEqual([{ kept: 'it is in use' }])
+    await copy.onCleanup?.()
+    expect(existsSync(copy.cwd!)).toBe(false)
+  })
+
+  it("a start that is stopped leaves no worktree of the engine's", async () => {
+    const stop = new AbortController()
+    const { runtime, logged } = world({ m: `on('vcs.isolate', async ($, e, next) => { await next(e); await $.ui.log('{}'); await $.clock.sleep(60000); return next(e) })` })
+    await runtime.ready
+    const stopped = { ...context(runtime), cancelSource: stop } as unknown as ToolCallContext
+    const opening = openSubagentCopy(stopped, 's_1_1')
+    opening.catch(() => {})
+    while (logged('m').length === 0) await new Promise(resolve => setTimeout(resolve, 10))
+    stop.abort()
+    await expect(opening).rejects.toThrow()
+    expect(existsSync(`${repo}/.velloc/worktrees/s_1_1`)).toBe(false)
   })
 
   it('in place: the agent stays in its parent folder and only the mod is asked about its work', async () => {

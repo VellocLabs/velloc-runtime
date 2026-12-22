@@ -107,6 +107,13 @@ async function followGitPointer(
   if (!match) return null
   let gitDir = normalize(match[1]!)
   if (!/^(\/|[A-Za-z]:)/.test(gitDir)) gitDir = normalize(join(workTree, gitDir))
+  // A linked worktree's folder names the shared one in `commondir`; that of a
+  // bare repository has no main tree above it.
+  const shared = await fs.readFile(join(gitDir, 'commondir'), { encoding: 'utf-8' }).then(line => line.trim(), () => '')
+  if (shared !== '') {
+    const common = normalize(/^([\\/]|[A-Za-z]:)/.test(shared) ? shared : join(gitDir, shared))
+    return { gitDir: common, root: common.endsWith('/.git') ? dirname(common) || '/' : workTree, ownGitDir: gitDir }
+  }
   // A linked worktree: `<main>/.git/worktrees/<name>` — the main tree's root
   // is above its `.git`. A submodule: `<super>/.git/modules/<path>` — its own
   // working tree is where it was found.
@@ -124,7 +131,7 @@ async function followGitPointer(
 export type FoundRepo = {
   /** The working tree the folder is in: a linked worktree's own root. */
   workTree: string
-  /** The main working tree's root. */
+  /** The main working tree's root; `workTree` where there is none. */
   root: string
   /** The repository's shared metadata, and this working tree's own (`HEAD`). */
   gitDir: string

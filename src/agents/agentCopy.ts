@@ -91,11 +91,17 @@ export async function openSubagentCopy(context: ToolCallContext, agentId: string
     return { path: checkoutDir, vcs: 'git', branch, ...(baseCommit ? { revision: baseCommit } : {}) }
   }
   const name = agentCopyName(agentId)
-  const opened: VcsOpened = await vcs.open(
-    { name, from, for: 'agent', agentId, ...(parentAgentId !== undefined ? { parentAgentId } : {}), base: 'head' },
-    make,
-    context.cancelSource?.signal,
-  )
+  let opened: VcsOpened
+  try {
+    opened = await vcs.open(
+      { name, from, for: 'agent', agentId, ...(parentAgentId !== undefined ? { parentAgentId } : {}), base: 'head' },
+      make,
+      context.cancelSource?.signal,
+    )
+  } catch (error) {
+    if (made) await settling(context, made)()
+    throw error
+  }
   if (opened.kind === 'denied') return { denied: opened.reason }
   if (opened.kind === 'none') return SHARED
   if (opened.kind === 'engine') {

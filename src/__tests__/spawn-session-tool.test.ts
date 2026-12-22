@@ -527,7 +527,7 @@ describe('SpawnSession — the worktree carries the allocated family name', () =
     let next = 0
     setChildSessionSpawner(async params => {
       const name = names[next++] ?? 'session'
-      const made = await params.prepareWorktree!(name)
+      const made = await params.prepareWorktree!(name, 'child-0123-abcdefgh')
       if (!made.ok) return { ok: true, sessionId: `s-${name}`, name, sharedCheckout: false, startFailed: made.reason }
       return { ok: true, sessionId: `s-${name}`, name, sharedCheckout: false, cwd: made.cwd }
     })
@@ -619,7 +619,7 @@ describe('SpawnSession — the worktree carries the allocated family name', () =
     const start = async (more: Partial<SpawnSessionInput> = {}) =>
       (await spawnChildSession(input({ isolation: 'worktree', ...more }), context)).data
     expect(await start()).toContain('own worktree at /copies/one')
-    expect(asked).toEqual([{ name: 'one', from: '/repo', for: 'session', base: 'head' }])
+    expect(asked).toEqual([{ name: 'one-abcdefgh', from: '/repo', for: 'session', base: 'head' }])
     answer = { kind: 'denied', reason: 'no more copies' }
     expect(await start()).toContain('did not start: no more copies')
     expect(commands).toEqual([])

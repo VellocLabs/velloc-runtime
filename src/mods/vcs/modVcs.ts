@@ -10,6 +10,7 @@
 import { RUNTIME_DIR_NAME } from '../../branding/runtimeDir'
 import { isFsNotFoundError } from '../../utils/fsTransportFailure'
 import { isNotFoundError } from '../../utils/planFiles'
+import { checkNotesDir } from '../../memory/memoryPaths'
 import { dirnameRuntimePath, isAbsoluteRuntimePath, joinRuntimePath, sanitizePathSegment } from '../../utils/runtimePaths'
 import { errorMessage } from '../chainRules'
 import type { CoreBeneath, ModDispatcher } from '../ModDispatcher'
@@ -20,6 +21,7 @@ import { raiseOp } from '../modRaise'
 import type { DispatchContext } from '../modTypes'
 import { findRepo } from '../sessionRepo'
 import {
+  askDefaultBranch,
   defaultBranchOf,
   detectGit,
   GIT_LIST_ARGS,
@@ -29,6 +31,7 @@ import {
   gitProblem,
   gitStatus,
   isSameRepo,
+  linksIn,
   parseWorktrees,
   type GitRunner,
   type VcsFs,
@@ -60,12 +63,12 @@ import {
 
 /** How long the model's first look waits for a mod's `vcs.status`. */
 const FIRST_LOOK_MS = 30_000
+/** How long the end of a copy waits for its hooks before the copy is kept. */
+const SETTLE_MS = 60_000
 const GIT_TIMEOUT_MS = 120_000
 
 /** The files `ModVcs` reads. */
-export type ModVcsFs = VcsFs & {
-  readdir(path: string): Promise<ReadonlyArray<{ name: string; isSymbolicLink(): boolean }>>
-}
+export type ModVcsFs = VcsFs
 
 export type ModVcsDeps = {
   dispatcher(): ModDispatcher
@@ -106,15 +109,17 @@ export type VcsOpened =
 
 export type VcsSettled = { kept: string } | { released: true; note?: string }
 
-type OwnWorktree = { path: string; branch: string; revision: string; repoRoot: string }
+/** `workTree`: the checkout it was made from, where Git runs for it. */
+type OwnWorktree = { path: string; branch: string; revision: string; workTree: string }
 
 /** What outlives one mod runtime of a session: its modules may be unloaded
  *  and loaded again while a copy stands. */
 type SessionCopies = {
   /** Worktrees made on a mod's own `$.vcs.isolate`, by plugin and name. */
   readonly own: Map<string, OwnWorktree>
-  /** Agents isolated in place and not released. */
-  readonly inPlace: Set<VcsCopy>
+  /** The copies mods made that an agent works in, until it ends, or a child
+   *  session, for good. */
+  readonly open: Set<VcsCopy>
 }
 
 const copiesBySession = new Map<string, SessionCopies>()
@@ -207,7 +212,11 @@ export class ModVcs {
     try {
       answer = await this.raiseIsolate(input, core, signal ? { signal } : {})
     } catch (error) {
-      if (signal?.aborted) throw error
+      if (signal?.aborted) {
+        // The caller takes away what `make` still finishes.
+        await making?.catch(() => undefined)
+        throw error
+      }
       this.deps.report(`mods: vcs.isolate (${input.name}) failed: ${errorMessage(error)}; the engine makes the copy`)
       answer = await core()
     }
@@ -226,7 +235,7 @@ export class ModVcs {
       from: input.from,
       isInPlace: this.isSameFolder(answer.path, input.from),
     })
-    if (copy.isInPlace) this.copies().inPlace.add(copy)
+    this.copies().open.add(copy)
     return { kind: 'mod', copy }
   }
 
@@ -236,17 +245,26 @@ export class ModVcs {
    * whatever a hook says. Never rejects; anything unclear keeps the copy.
    */
   async settle(copy: VcsCopy, reason: string, engine?: EngineCopy): Promise<VcsSettled> {
-    if (this.deps.isDisposed() && !engine) return { kept: 'the mods that could release it are gone' }
+    const { open } = this.copies()
+    const timeout = new AbortController()
+    const timer = setTimeout(() => timeout.abort(), SETTLE_MS)
+    const { signal } = timeout
     try {
+      if (this.deps.isDisposed() && !engine) return { kept: 'the mods that could release it are gone' }
       let own: Promise<VcsStatusResult> | undefined
       const readOwn = (): Promise<VcsStatusResult> => (own ??= engine!.status())
       const status = await this.raiseStatus(
         withoutUndefined({ path: copy.path, name: copy.name, vcs: copy.vcs, since: copy.revision, agentId: copy.agentId }),
         engine ? readOwn : async () => ({ unknown: 'no mod answered for this copy' }),
+        { signal },
       )
       if (holdsWork(status, copy.revision)) return { kept: status.unknown ?? 'it holds work' }
       if (engine && holdsWork(await readOwn(), copy.revision)) return { kept: 'it holds work' }
-      if (!copy.isInPlace && this.agentsWithin(copy)) return { kept: 'an agent still works in it' }
+      if (!copy.isInPlace) {
+        // Its hook may release it through `$.vcs`: the agent is done with it.
+        open.delete(copy)
+        if (this.isWorkedIn(copy)) return { kept: 'an agent still works in it' }
+      }
       const released = await this.raiseRelease(
         withoutUndefined({ path: copy.path, name: copy.name, vcs: copy.vcs, agentId: copy.agentId, isDiscard: false, reason }),
         async () => {
@@ -254,6 +272,7 @@ export class ModVcs {
           await engine.remove()
           return { isReleased: true }
         },
+        { signal },
       )
       if (released.kept !== undefined) return { kept: released.kept }
       if (!copy.isInPlace && !(await this.isGone(copy.path))) return { kept: 'its folder is still there' }
@@ -262,7 +281,8 @@ export class ModVcs {
       this.deps.report(`mods: the working copy ${copy.path} is kept: ${errorMessage(error)}`)
       return { kept: errorMessage(error) }
     } finally {
-      if (copy.isInPlace) this.copies().inPlace.delete(copy)
+      clearTimeout(timer)
+      open.delete(copy)
     }
   }
 
@@ -351,7 +371,7 @@ export class ModVcs {
       optionsOf(call),
     )
     if (answer.kept !== undefined) return answer
-    const isInPlace = [...this.copies().inPlace].some(copy => copy.name === e.name && this.isSameFolder(copy.path, e.path))
+    const isInPlace = [...this.copies().open].some(copy => copy.isInPlace && copy.name === e.name && this.isSameFolder(copy.path, e.path))
     return isInPlace || (await this.isGone(e.path)) ? answer : { kept: 'its folder is still there' }
   }
 
@@ -367,10 +387,15 @@ export class ModVcs {
     const repo = await findRepo(fs, e.from)
     if (!repo) return { deny: `${e.from} is not inside a Git repository` }
     if (!(await this.isSessionRepo(e.from))) return { deny: "it is not in the session's repository" }
-    const git = this.gitOf(caller, args => args[0] === 'worktree' || args[0] === 'fetch')
-    if (!git) return { deny: NO_COMMANDS }
+    const git = this.gitOf(caller, args => args[0] !== 'rev-parse')
+    const quiet = this.quietGit()
+    if (!git || !quiet) return { deny: NO_COMMANDS }
+    if (standing) {
+      own.delete(key)
+      if (!(await this.forget(quiet, standing, false))) return { deny: `the branch ${standing.branch} of an earlier copy still holds commits` }
+    }
     let base = 'HEAD'
-    const mainline = e.base === 'fresh' ? await defaultBranchOf(fs, repo) : null
+    const mainline = e.base === 'fresh' ? ((await defaultBranchOf(fs, repo)) ?? (await askDefaultBranch(git, fs, repo))) : null
     if (mainline !== null) {
       const fetched = await git(['fetch', '--quiet', '--', 'origin', mainline], repo.workTree)
       if (fetched.exitCode !== 0) return { deny: gitProblem(fetched) }
@@ -380,12 +405,35 @@ export class ModVcs {
     // `+` is in no name, so two names never share a folder.
     const path = joinRuntimePath(repo.root, RUNTIME_DIR_NAME, 'worktrees', `mod-${plugin}+${e.name.replace(/\//g, '+')}`)
     const branch = `mod/${plugin}/${e.name}`
-    const added = await git(['worktree', 'add', '-b', branch, '--', path, base], repo.workTree)
-    if (added.exitCode !== 0) return { deny: gitProblem(added) }
-    const head = await git(['rev-parse', 'HEAD'], path)
-    const made: OwnWorktree = { path, branch, revision: head.stdout.trim(), repoRoot: repo.root }
-    own.set(key, made)
-    return answerOf(made)
+    if (!(await this.isGone(path))) return { deny: `${path} is already there` }
+    try {
+      const added = await git(['worktree', 'add', '-b', branch, '--', path, base], repo.workTree)
+      if (added.exitCode !== 0) return { deny: gitProblem(added) }
+      const head = await git(['rev-parse', 'HEAD'], path)
+      if (head.exitCode !== 0) throw new Error(gitProblem(head))
+      const made: OwnWorktree = { path, branch, revision: head.stdout.trim(), workTree: repo.workTree }
+      own.set(key, made)
+      return answerOf(made)
+    } catch (error) {
+      // Refused or stopped once Git had run: nothing was there before.
+      if (!(await this.isGone(path))) await this.forget(quiet, { path, branch, revision: '', workTree: repo.workTree }, true)
+      throw error
+    }
+  }
+
+  /** Drops a worktree and its branch from the repository; false where the
+   *  branch holds commits and stays. */
+  private async forget(git: GitRunner, made: OwnWorktree, isDiscard: boolean): Promise<boolean> {
+    await git(['worktree', 'remove', '--force', '--', made.path], made.workTree)
+    if (!isDiscard && (await this.branchMoved(git, made))) return false
+    await git(['branch', '-D', '--', made.branch], made.workTree)
+    return true
+  }
+
+  /** The branch is there and no longer where the copy began. */
+  private async branchMoved(git: GitRunner, made: OwnWorktree): Promise<boolean> {
+    const tip = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${made.branch}`], made.workTree)
+    return tip.stdout.trim() !== '' && tip.stdout.trim() !== made.revision
   }
 
   private async releaseOwn(caller: Caller, e: VcsReleaseInput): Promise<VcsReleaseResult> {
@@ -393,23 +441,26 @@ export class ModVcs {
     const key = ownKey(caller.call.plugin, e.name)
     const made = own.get(key)
     if (!made || !this.isSameFolder(made.path, e.path)) return { kept: 'this mod made no copy there under that name' }
+    const quiet = this.quietGit()
     if (await this.isGone(made.path)) {
       own.delete(key)
-      return { isReleased: true }
+      const isForgotten = quiet !== undefined && (await this.forget(quiet, made, e.isDiscard))
+      return { isReleased: true, ...(isForgotten ? {} : { note: `the branch ${made.branch} stays` }) }
     }
-    if (isWithin(this.deps.host().cwd(), made.path) || this.agentsWithin(made)) return { kept: 'it is in use' }
-    const read = this.gitOf(caller, () => false)
+    if (isWithin(this.deps.host().cwd(), made.path) || this.isWorkedIn(made)) return { kept: 'it is in use' }
     const change = this.gitOf(caller, () => true)
-    if (!read || !change) return { kept: NO_COMMANDS }
+    if (!quiet || !change) return { kept: NO_COMMANDS }
     if (!e.isDiscard) {
-      const status = await gitStatus(read, made.path, made.revision)
-      if (holdsWork(status, made.revision)) return { kept: status.unknown ?? 'it holds work' }
+      const status = await gitStatus(quiet, made.path, made.revision)
+      if (holdsWork(status, made.revision) || (await this.branchMoved(quiet, made))) return { kept: status.unknown ?? 'it holds work' }
+      const ignored = await quiet(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], made.path)
+      if (ignored.exitCode !== 0 || ignored.stdout !== '') return { kept: 'it holds files Git ignores' }
     }
-    const removed = await change(['worktree', 'remove', '--force', '--', made.path], made.repoRoot)
+    const removed = await change(['worktree', 'remove', '--force', '--', made.path], made.workTree)
     if (removed.exitCode !== 0) return { kept: gitProblem(removed) }
     own.delete(key)
     // The folder is gone whatever becomes of its branch.
-    const dropped = await change(['branch', '-D', '--', made.branch], made.repoRoot).catch(() => undefined)
+    const dropped = await change(['branch', '-D', '--', made.branch], made.workTree).catch(() => undefined)
     return dropped?.exitCode === 0 ? { isReleased: true } : { isReleased: true, note: `the branch ${made.branch} stays` }
   }
 
@@ -435,10 +486,10 @@ export class ModVcs {
 
   private async raiseDetect(e: { path: string }, options: RaiseOptions): Promise<VcsDetectResult> {
     const fs = this.disk('detect')
-    const real = await fs.realpath?.(e.path, { resolveLinks: true }).catch(() => e.path)
+    const asked = await this.spellings(e.path)
     const found = await this.raise<VcsDetectResult>('vcs.detect', e, () => detectGit(fs, e.path), {
       ...options,
-      accepts: result => isVcsDetectResult(result, [e.path, real ?? e.path]),
+      accepts: result => isVcsDetectResult(result, asked),
     })
     return found && { ...found, remote: remoteWithoutCredentials(found.remote) }
   }
@@ -476,6 +527,7 @@ export class ModVcs {
       refusal: reason => ({ deny: reason }),
     })
     if (answer.deny !== undefined || answer.path === made) return answer
+    if (e.for === 'agent' && (await this.isFolderOf(answer.path, e.from))) return { ...answer, path: e.from }
     const problem = await this.folderProblem(answer.path, e)
     if (problem === null) return answer
     this.deps.report(`mods: vcs.isolate (${e.name}): the folder a hook answered is refused: ${problem}`)
@@ -486,22 +538,27 @@ export class ModVcs {
   private async folderProblem(path: string, e: VcsIsolateInput): Promise<string | null> {
     if (!isAbsoluteRuntimePath(path)) return 'its path is not absolute'
     if (path.split(/[\\/]/).some(part => part === '.' || part === '..')) return 'its path has a "." or ".." part'
-    if (this.isSameFolder(path, e.from)) return e.for === 'agent' ? null : 'a session needs a folder of its own'
+    if (await this.isFolderOf(path, e.from)) return 'a session needs a folder of its own'
     if (/^[\\/]{2}/.test(path)) return 'it is on a network share'
+    // What a worker takes for its folder; it would fall back to the project's.
+    if (checkNotesDir(path) === undefined) return 'it is a whole drive or too short a path'
     const fs = this.disk('isolate')
     if (!(await fs.stat(path).then(stat => stat.isDirectory(), () => false))) return 'it is not a folder that is there'
-    if (isWithin(e.from, path)) return `it holds ${e.from}`
-    const name = path.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1)
-    const listed = await fs.readdir(dirnameRuntimePath(path)).catch(() => [])
-    if (listed.some(entry => entry.name === name && entry.isSymbolicLink())) return 'it is a link'
-    const real = await fs.realpath?.(path, { resolveLinks: true }).catch(() => undefined)
-    if (real !== undefined && isWithin(e.from, real)) return `it leads to a folder that holds ${e.from}`
+    if (await linksIn(fs)(path).catch(() => false)) return 'it is a link'
+    const [folders, starts] = await Promise.all([this.spellings(path), this.spellings(e.from)])
+    if (starts.some(from => folders.some(folder => isWithin(from, folder)))) return `it holds ${e.from}`
     const repo = await findRepo(fs, path)
     if (repo && !this.isSameFolder(repo.workTree, path)) return `it is inside the Git checkout ${repo.workTree}`
     return null
   }
 
   // ── Git, as the caller ──
+
+  /** Git run to its end, whatever the caller does, and raised as nothing. */
+  private quietGit(): GitRunner | undefined {
+    const host = this.deps.host().process
+    return host && ((args, cwd) => runGit(host, args, cwd))
+  }
 
   /** Git for a caller's `$.vcs` call, or undefined where no command runs. The
    *  commands `isShown` picks are raised as the caller's own `process.run`. */
@@ -536,12 +593,12 @@ export class ModVcs {
   private copies(): SessionCopies {
     const id = this.deps.host().id()
     let copies = copiesBySession.get(id)
-    if (!copies) copiesBySession.set(id, (copies = { own: new Map(), inPlace: new Set() }))
+    if (!copies) copiesBySession.set(id, (copies = { own: new Map(), open: new Set() }))
     return copies
   }
 
-  private agentsWithin(copy: { path: string }): boolean {
-    return [...this.copies().inPlace].some(other => isWithin(other.path, copy.path))
+  private isWorkedIn(copy: { path: string }): boolean {
+    return [...this.copies().open].some(other => isWithin(other.path, copy.path))
   }
 
   private async isSessionRepo(path: string): Promise<boolean> {
@@ -549,6 +606,17 @@ export class ModVcs {
     if (!fs) return false
     const [asked, session] = await Promise.all([findRepo(fs, path), findRepo(fs, this.deps.host().cwd())])
     return isSameRepo(asked, session)
+  }
+
+  /** `path` as given and with its links followed. */
+  private async spellings(path: string): Promise<string[]> {
+    const real = await this.deps.fs()?.realpath?.(path, { resolveLinks: true }).catch(() => undefined)
+    return real === undefined ? [path] : [path, real]
+  }
+
+  private async isFolderOf(path: string, folder: string): Promise<boolean> {
+    const [left, right] = await Promise.all([this.spellings(path), this.spellings(folder)])
+    return left.some(a => right.some(b => this.isSameFolder(a, b)))
   }
 
   private isSameFolder(a: string, b: string): boolean {
@@ -577,7 +645,8 @@ const NO_COMMANDS = 'this session runs no commands'
 
 function runGit(host: ModProcessHost, args: readonly string[], cwd: string, signal?: AbortSignal): Promise<ModProcessRunResult> {
   const init = { cwd, timeoutMs: GIT_TIMEOUT_MS, env: { GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }
-  return host.run(['git', ...GIT_OPTIONS, ...args], init, signal)
+  const argv = ['git', ...GIT_OPTIONS, ...args]
+  return host.runApart ? host.runApart(argv, init, signal) : host.run(argv, init, signal)
 }
 
 type RaiseOptions = { context?: DispatchContext; scope?: unknown; signal?: AbortSignal }
