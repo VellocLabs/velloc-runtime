@@ -135,7 +135,7 @@ describe('extension factories', () => {
 describe('extension seam layering', () => {
   it('the engine and the toolkit never import the concrete extension runtime', () => {
     const runtime = new Set(
-      ['ModRuntime.ts', 'ModSeatRecovery.ts', 'ModPersonWaits.ts', 'ModPluginNouns.ts', 'ModSessionLifecycle.ts', 'ModTurnRaises.ts', 'ModUiSurface.ts', 'modRuntimeContract.ts', 'modSeat.ts', 'ModEngineEvents.ts'].map(
+      ['ModRuntime.ts', 'ModSeatRecovery.ts', 'ModPersonWaits.ts', 'ModPluginNouns.ts', 'ModSessionLifecycle.ts', 'ModTurnRaises.ts', 'ModUiSurface.ts', 'modRuntimeContract.ts', 'modSeat.ts', 'ModEngineEvents.ts', 'ModDescribeEvents.ts', 'ModTurnEvents.ts'].map(
         (file) => join(SRC, 'mods', file),
       ),
     )
