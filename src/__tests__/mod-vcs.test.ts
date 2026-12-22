@@ -380,6 +380,18 @@ describe('nothing is lost and nothing is left behind', () => {
     expect(git(repo, 'branch', '--list', 'mod/*')).toContain('mod/m/t')
   })
 
+  it('a worktree that git made and then failed on is taken away, and its name is free', async () => {
+    const hook = `${repo}/.git/hooks/post-checkout`
+    mkdirSync(`${repo}/.git/hooks`, { recursive: true })
+    writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    const { out, runtime, logged } = await answered({ m: onPrompt(`return $.vcs.isolate({ name: 't', from: '.', for: 'agent', base: 'head' })`) })
+    expect(out.deny).toBeTruthy()
+    expect(git(repo, 'branch', '--list', 'mod/*')).toBe('')
+    rmSync(hook)
+    await runtime.promptSubmit('go')
+    expect(logged('m')[1]).toMatchObject({ vcs: 'git', branch: 'mod/m/t' })
+  })
+
   it("a child session's copy is given up by a discard alone, and its place is free after", async () => {
     const { runtime, logged } = world({
       m: `const input = { from: ${q(repo)}, base: 'head', for: 'session', name: 'slot' }
@@ -680,6 +692,20 @@ describe("a sub-agent's copy", () => {
     writeFileSync(`${worked.cwd}/a.txt`, 'work\n')
     await worked.onCleanup?.()
     expect(existsSync(`${worked.cwd}/a.txt`)).toBe(true)
+
+    let reads = 0
+    let isRemoved = false
+    const written = await lying.runtime.vcs.settle(
+      { name: 'late', path: worked.cwd!, vcs: 'git', from: repo, isInPlace: false, revision: git(repo, 'rev-parse', 'HEAD') },
+      'r',
+      {
+        status: async () => ({ changes: ++reads > 1 ? [{ path: 'late.txt', state: 'untracked' as const }] : [], unpublished: 0 }),
+        remove: async () => {
+          isRemoved = true
+        },
+      },
+    )
+    expect({ written, isRemoved }).toEqual({ written: { kept: 'it holds work' }, isRemoved: false })
 
     const keeping = world({ m: `on('vcs.release', () => ({ kept: 'I want to look' }))` })
     await keeping.runtime.ready

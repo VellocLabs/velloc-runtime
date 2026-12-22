@@ -117,7 +117,7 @@ export type VcsSettled = { kept: string } | { released: true; note?: string }
 type OwnWorktree = { path: string; branch: string; revision: string; root: string; checkout?: string; ownGitDir: string }
 
 /** A Git command raised as a mod's: one of `ran` and `problem`, or both. */
-type ShownGit = { ran?: ModProcessRunResult; problem?: Error }
+type ShownGit = { isBegun: boolean; ran?: ModProcessRunResult; problem?: Error }
 
 /** What outlives one mod runtime of a session: its modules may be unloaded
  *  and loaded again while a copy stands. */
@@ -261,17 +261,16 @@ export class ModVcs {
     try {
       if (this.deps.isDisposed() && !engine) return { kept: 'the mods that could release it are gone' }
       const own = engine?.status()
-      const readOwn = (): Promise<VcsStatusResult> => own!
       // The limit is the hooks': Git's own time is not counted.
       await own
       timer = setTimeout(() => timeout.abort(), SETTLE_MS)
       const status = await this.raiseStatus(
         withoutUndefined({ path: copy.path, name: copy.name, vcs: copy.vcs, since: copy.revision, agentId: copy.agentId }),
-        engine ? readOwn : async () => ({ unknown: 'no mod answered for this copy' }),
+        async () => (await own) ?? { unknown: 'no mod answered for this copy' },
         { signal },
       )
       if (holdsWork(status, copy.revision)) return { kept: status.unknown ?? 'it holds work' }
-      if (engine && holdsWork(await readOwn(), copy.revision)) return { kept: 'it holds work' }
+      if (own && holdsWork(await own, copy.revision)) return { kept: 'it holds work' }
       if (!copy.isInPlace) {
         // Its hook may release it through `$.vcs`: the agent is done with it.
         open.delete(copy)
@@ -283,7 +282,11 @@ export class ModVcs {
           if (!engine) return { kept: 'no mod released it' }
           // A hook cut off by the limit counts as absent, and this runs beneath it.
           if (signal.aborted) return { kept: 'its hooks did not answer in time' }
+          clearTimeout(timer)
+          // Again: a hook may have written there since.
+          if (holdsWork(await engine.status(), copy.revision)) return { kept: 'it holds work' }
           await engine.remove()
+          timer = setTimeout(() => timeout.abort(), SETTLE_MS)
           return { isReleased: true }
         },
         { signal },
@@ -459,8 +462,11 @@ export class ModVcs {
       own.set(key, done)
       return answerOf(done)
     } catch (error) {
-      // Only what this command made: where it failed, another may have made it.
-      if (added.ran?.exitCode === 0) {
+      // Only what this command made: it may fail after that (a checkout hook, a
+      // full disk), or because another process made the same just before.
+      const { ran, isBegun } = added
+      const isOthers = ran && ran.exitCode !== 0 && /\b(already|exists)\b/.test(`${ran.stderr}${ran.stdout}`)
+      if (isBegun && !isOthers) {
         const at = await this.placeOf(made)
         await quiet(['worktree', 'remove', '--force', '--', path], at).catch(() => undefined)
         await quiet(['branch', '-D', '--', made.branch], at).catch(() => undefined)
@@ -503,7 +509,9 @@ export class ModVcs {
       // The folder may hold work still: its branch is left alone with it.
       if (removed.exitCode !== 0 && !(await this.isGone(made.path))) return gitProblem(removed)
       if ((await this.tipOf(git, made)) === null) return null
-      const dropped = await git(['branch', '-D', '--', made.branch], at)
+      // The folder is gone: a caller that stopped meanwhile still loses its branch.
+      const { signal: _, ...call } = caller.call
+      const dropped = await this.changing({ ...caller, call })(['branch', '-D', '--', made.branch], at)
       return dropped.exitCode === 0 ? null : gitProblem(dropped)
     } catch (error) {
       return errorMessage(error)
@@ -513,7 +521,10 @@ export class ModVcs {
   /** Where Git runs for the copy: a bare repository's folder only when the
    *  checkout is gone, as Git may be set to refuse it. */
   private async placeOf({ root, checkout }: OwnWorktree): Promise<string> {
-    return checkout !== undefined && !(await this.isGone(checkout)) ? checkout : root
+    if (checkout === undefined) return root
+    const fs = this.deps.fs()
+    const there = fs && (await findRepo(fs, checkout))
+    return there && this.isSameFolder(there.gitDir, root) ? checkout : root
   }
 
   /** Commits only this copy still names: on its branch, or on a head of its
@@ -662,7 +673,7 @@ export class ModVcs {
   /** A command that changes the repository, never cut short once it began. */
   private change(caller: Caller, args: readonly string[], cwd: string): Promise<ShownGit> {
     const quiet = this.quietGit()
-    if (!quiet) return Promise.resolve({ problem: new Error(NO_COMMANDS) })
+    if (!quiet) return Promise.resolve({ isBegun: false, problem: new Error(NO_COMMANDS) })
     return this.shown(caller, args, cwd, () => quiet(args, cwd))
   }
 
@@ -697,7 +708,7 @@ export class ModVcs {
     if (!problem && (!ran || JSON.stringify(answer) !== JSON.stringify(ran))) {
       problem = new Error(`a mod did not let git ${args[0]} run as asked`)
     }
-    return { ...(ran ? { ran } : {}), ...(problem ? { problem } : {}) }
+    return { isBegun: running !== undefined, ...(ran ? { ran } : {}), ...(problem ? { problem } : {}) }
   }
 
   // ── folders ──
