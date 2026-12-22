@@ -4,7 +4,57 @@ import ts from 'typescript'
 import { transformSync } from 'esbuild'
 import { describe, expect, it } from 'vitest'
 
-const source = readFileSync(new URL('../browser/webview/MultiSessionShell.tsx', import.meta.url), 'utf8')
+const webviewDir = new URL('../browser/webview/', import.meta.url)
+
+/**
+ * The shell's source with each `useShell*` hook's body put back where the shell calls it. Those hooks hold
+ * the shell's own render-scope statements under the same names, so the guards below read them as part of
+ * the one `MultiSessionShell` function. Throws when a hook it imports cannot be inlined.
+ */
+function shellWithHooksInlined(): string {
+  const text = readFileSync(new URL('MultiSessionShell.tsx', webviewDir), 'utf8')
+  const file = ts.createSourceFile('shell.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+  const hookModules = new Map<string, string>()
+  for (const statement of file.statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue
+    const bindings = statement.importClause?.namedBindings
+    if (!statement.moduleSpecifier.text.startsWith('.') || !bindings || !ts.isNamedImports(bindings)) continue
+    for (const element of bindings.elements) {
+      if (element.name.text.startsWith('useShell')) hookModules.set(element.name.text, statement.moduleSpecifier.text)
+    }
+  }
+  const shell = file.statements.find(
+    (node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === 'MultiSessionShell',
+  )
+  if (!shell?.body) throw new Error('no MultiSessionShell function')
+  const edits: { start: number; end: number; text: string }[] = []
+  for (const statement of shell.body.statements) {
+    const expression = ts.isVariableStatement(statement)
+      ? statement.declarationList.declarations[0]?.initializer
+      : ts.isExpressionStatement(statement) ? statement.expression : undefined
+    if (!expression || !ts.isCallExpression(expression) || !ts.isIdentifier(expression.expression)) continue
+    const hook = expression.expression.text
+    const specifier = hookModules.get(hook)
+    if (!specifier) continue
+    const hookText = readFileSync(new URL(`${specifier}.ts`, webviewDir), 'utf8')
+    const hookFile = ts.createSourceFile('hook.ts', hookText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS)
+    const declaration = hookFile.statements.find(
+      (node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === hook,
+    )
+    if (!declaration?.body) throw new Error(`no ${hook} function in ${specifier}`)
+    const body = declaration.body.statements.filter(node => !ts.isReturnStatement(node))
+    edits.push({ start: statement.getStart(file), end: statement.end, text: body.map(node => node.getFullText(hookFile)).join('') })
+    hookModules.delete(hook)
+  }
+  if (hookModules.size > 0) throw new Error(`hooks not inlined: ${[...hookModules.keys()].join(', ')}`)
+  let inlined = text
+  for (const edit of edits.sort((a, b) => b.start - a.start)) {
+    inlined = inlined.slice(0, edit.start) + edit.text + inlined.slice(edit.end)
+  }
+  return inlined
+}
+
+const source = shellWithHooksInlined()
 
 /**
  * How a shell-scope name is bound. `defaults` holds every default on the path from the whole parameter or

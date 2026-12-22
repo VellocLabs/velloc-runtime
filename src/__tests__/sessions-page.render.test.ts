@@ -432,11 +432,19 @@ const shellSource = readFileSync(
   join(__dirname, '..', 'browser', 'webview', 'MultiSessionShell.tsx'),
   'utf8',
 )
+const sessionsPageSource = readFileSync(
+  join(__dirname, '..', 'browser', 'webview', 'useShellSessionsPage.ts'),
+  'utf8',
+)
+const sessionItemsSource = readFileSync(
+  join(__dirname, '..', 'browser', 'webview', 'useShellSessionItems.ts'),
+  'utf8',
+)
 
 describe('shell wiring', () => {
   it('hides the mounted threads under the page without unmounting them', () => {
     expect(shellSource).toMatch(/className=\{sessionsPageOpen \? 'hidden' : 'contents'\}/)
-    expect(shellSource).toMatch(/if \(!bulkDeletePendingRef\.current\) setSessionsPageOpen\(false\)/)
+    expect(sessionsPageSource).toMatch(/if \(!bulkDeletePendingRef\.current\) setSessionsPageOpen\(false\)/)
   })
 
   it('opens a session from a sidebar row and from a session tab, the current one included', () => {
@@ -446,7 +454,7 @@ describe('shell wiring', () => {
   })
 
   it('treats the page as covering the conversation for the app pane', () => {
-    expect(shellSource).toMatch(
+    expect(sessionItemsSource).toMatch(
       /covered: settingsSection !== null \|\| customizeOpen \|\| sessionsPageOpen,/,
     )
   })

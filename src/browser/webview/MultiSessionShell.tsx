@@ -1,4 +1,3 @@
-import { latestRoutedVia } from './routeDisplay'
 import { scheduleSessionViewPrune } from './sessionView/sessionViewPrune'
 import { areE2eTestSurfacesEnabled } from '../bridge/e2eTestSurfaces'
 import {
@@ -6,7 +5,6 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
-  useReducer,
   useRef,
   useState,
   useSyncExternalStore,
@@ -25,94 +23,38 @@ import type { SessionStatusChannel } from '../runtimeClient/sessionStatusChannel
 import type { ShellChannel } from '../runtimeClient/shellChannel'
 import { SessionStatusChannelContext } from './topbar/useNexusSessionStatus'
 import type { BrowserWorkerClientTransport } from './BrowserRuntimeClient'
-import type { SessionListItem } from './Sidebar'
 import { Sidebar } from './Sidebar'
-import { sessionDisplayTitle } from './SessionRows'
 import { SidebarSplitter } from './SidebarSplitter'
 import { SidebarPeek } from './SidebarPeek'
-import { resolveShellLayout, rightPanelWantWidth } from './layout/shellLayout'
-import { initialRightPanelPresence, stepRightPanelPresence } from './layout/rightPanelPresence'
-import { useSessionCardPrefs } from '@/components/assistant-ui/session-card-stack'
 import { RemoteClientPageContext } from '@/components/assistant-ui/session-rail-context'
-import { dropPlanFeedbackDraft } from '@/components/assistant-ui/planFeedbackDrafts'
 import {
-  PANE_GUTTER_PX,
-  RIGHT_PANEL_MIN_WIDTH_PX,
   SIDEBAR_MAX_WIDTH_PX,
   SIDEBAR_MIN_WIDTH_PX,
   SIDEBAR_RAIL_WIDTH_PX,
 } from './layout/layoutConstants'
-import { useSidebarCollapsed } from './sidebarCollapsedPref'
-import {
-  readViewportWidth,
-} from './layout/computeLayout'
 import {
   closePane,
-  dropModsPane,
   hasPane,
-  followBrowserTabs,
-  panesIn,
   paneToggleAction,
-  paneWeightFor,
-  pruneUnrestorable,
-  keepOnlyPanes,
   setMaximized,
-  type PaneLayout,
   type SidePaneKind,
-  CHAT_WEIGHT as PANE_CHAT_WEIGHT,
 } from './layout/paneLayout'
-import { sideRegionMetrics } from './layout/paneGeometry'
-import { createSessionLayoutsStore, useSessionLayouts, type SessionLayoutsStore } from './layout/sessionLayouts'
-import { paneShortcutFor, paneShortcutStep, paneShortcutYieldsToTerminal } from './layout/paneShortcuts'
-import { toggleFilesTreeVisible } from './panes/filesTreePrefs'
 import { PaneArea } from './panes/PaneArea'
 import { PANE_LABEL_KEY, appPaneTitle } from './panes/paneKinds'
 import { onPaneRequest as onA2uiPaneRequest, setShownSession as setA2uiShownSession } from './a2ui/a2uiPaneBus'
-import {
-  DOCK_FLOOR_CELLS,
-  modPaneOfKey,
-  modsPanePlaces,
-  newModPaneOpens,
-  opensBringModsPane,
-  rememberAskedPanes,
-  type ModsPaneRow,
-} from './layout/modsPane'
-import { loadModPanesAsked } from './layout/layoutStorage'
-import { useModCellWidth } from '@/components/assistant-ui/mod-render'
-import { ShellBackdrop, ShellThemeProviders, useShellTheme, useThemeAcrossSwitch } from './shellTheme'
+import { ShellBackdrop, ShellThemeProviders } from './shellTheme'
 import { ThemeSwitchPanel } from './mods/ThemeSwitchPanel'
-import type { ModUiSeatPlaces } from '@/components/assistant-ui/mod-ui-context'
-import { useSessionModUi } from './mods/useSessionModUi'
 import { useModAgentView } from './mods/useModAgentView'
-import {
-  createFilePathProbe,
-} from '@/components/assistant-ui/file-path-context'
 import { TopbarSearch } from './topbar/TopbarSearch'
-import {
-  createConfiguredModelCatalog,
-  orderCatalogProviders,
-  isSelectionEnabled,
-} from './modelCatalog'
+import { createConfiguredModelCatalog, orderCatalogProviders } from './modelCatalog'
 import {
   deriveSessionTabs,
   resolveTeammateJumpTarget,
   sidebarActiveSessionId,
 } from './sessionTabs'
-import {
-  hiddenSessionIds,
-  pickVisibleSession,
-} from './sessionVisibility'
-import { createOpenApp, unlistedAppSessionIds, unlistedAppSessionKey, unlistedAppSessionSet } from './apps/appLaunch'
-import { useShownApp } from './apps/appView'
-import { useAppViewAsks } from './apps/appViewAsk'
-import { useModelsLandingAsks } from './apps/providerSettingsAsk'
+import { pickVisibleSession } from './sessionVisibility'
 import { subscribeTeammateJump } from './teammateJumpRequests'
-import { publishSessionStatuses } from './sessionStatusStore'
-import { SessionReadTracker, publishUnseenSince } from './sessionReadMarks'
-import {
-  sessionStatusEntries,
-  type SessionActivityById,
-} from './sessionStatusEntries'
+import { type SessionActivityById } from './sessionStatusEntries'
 import { SessionAttentionBar } from './SessionAttentionBar'
 import {
   RuntimeReadyContext,
@@ -124,8 +66,6 @@ import { RemoteOfflineOverlay } from './remote/RemoteOfflineOverlay'
 import { ShellSandboxProvider } from './shellSandbox/ShellSandboxProvider'
 import { ShellGuardUnguardedProvider } from './shellGuard/ShellGuardUnguardedProvider'
 import { RuntimeCapabilitiesContext, useCapabilityQuery } from './useCan'
-import { createAppSignIn, useMcpAuthLatest, type AppSignInContext } from './mcpAuthView'
-import { createAppPressPort, type AppPressContext } from './apps/appPress'
 import { SessionAreaVisibleContext } from './sessionAreaVisibility'
 import { renderShellSessionThread, type ShellSessionThreadInputs } from './shellSessionThread'
 import { renderShellSidePane, type ShellSidePaneInputs } from './shellSidePane'
@@ -136,10 +76,7 @@ import {
 } from './externalLinkClicks'
 import type { RuntimeConnection } from '../runtimeClient/RuntimeConnection'
 import { ForbiddenScopeNotice } from './forbiddenScopeNotice'
-import {
-  createGlobalDefaultMirror,
-  followGlobalDefault,
-} from './globalDefaultSelection'
+import { createGlobalDefaultMirror } from './globalDefaultSelection'
 import {
   openUrl,
   revealProjectFolder,
@@ -147,19 +84,14 @@ import {
   subscribeSessionTabListChanged,
 } from './nexusBridgeActions'
 import type { SessionTabEntry } from '../bridge/protocol/session'
-import { useBrowserViewConfig, useBrowserViewTabs, withPictureTab } from './browserView/browserViewClient'
+import { useBrowserViewConfig, useBrowserViewTabs } from './browserView/browserViewClient'
 import { postMainContentsLayout } from './useMainContentsLayout'
 import {
   removeProject,
 } from './projectsStorage'
-import { useWorkspaceState } from './workspaceStore'
-import {
-  SessionDeleteConfirm,
-  type SessionDeleteTarget,
-} from './SessionDeleteDialog'
-import { ProjectDeleteConfirm, type ProjectDeleteTarget } from './ProjectDeleteDialog'
+import { SessionDeleteConfirm } from './SessionDeleteDialog'
+import { ProjectDeleteConfirm } from './ProjectDeleteDialog'
 import { NexusTopBar } from './topbar/NexusTopBar'
-import { topbarModelSelection } from './topbar/topbarModelSelection'
 import { topbarImportEntries } from './sessionImport/sourceMeta'
 import type { ImportSource } from '../bridge/protocol/sessionImport'
 import { useDetectedImportSources } from './sessionImport/useDetectedImportSources'
@@ -168,22 +100,13 @@ import { useTranscriptSearchGate } from './topbar/useTranscriptSearchGate'
 // child of the session's UI), not as a shell-global bar. The shell only owns
 // the cross-session `subAgentRows` feed (deduped via `subAgentsEqual`) and
 // hands it to each mounted thread, which filters to its own session.
-import {
-  countRunning,
-  filterSubAgentRowsBySession,
-} from './backgroundSubAgents'
-import { createPlanAutoOpenGate } from './planAutoOpenGate'
-import { snapshotNeedsAnswer } from '@/utils/sessionNeedsAnswer'
+import { countRunning } from './backgroundSubAgents'
 import { randomUuid } from '@/utils/randomUuid'
 import type {
   NexusSessionSkillRow,
   NexusTaskDetail,
   NexusTaskSummaryRow,
 } from '../bridge/protocol/ui'
-import {
-  buildSessionSkillPanelList,
-  restoreSessionSkillsFromTranscript,
-} from './sessionSkills'
 // Settings, the right panel and the import dialog load on demand — see
 // `coldUi.ts` for the measurement and for why the prefetch below is part of
 // the same change rather than an optimization on top of it.
@@ -195,7 +118,7 @@ import {
   prefetchColdUi,
 } from './coldUi'
 import { useResolvedConnection, useTerminalsState } from './terminal/useTerminals'
-import { cliOfTemplateType, getTemplateTitle } from '../../prompting/templateCatalog'
+import { getTemplateTitle } from '../../prompting/templateCatalog'
 import { WorkspaceProjectFolderDialog } from './ThreadDialogs'
 
 const NO_CLIS: readonly string[] = []
@@ -219,15 +142,7 @@ import { sessionIsAttached } from './loadingSkeletonPresence'
 import { useSessionAttention } from './useSessionAttention'
 import { withAskedInText } from './sessionAttention'
 import { useSessionChannelFeed } from './useSessionChannelFeed'
-import { useHostSettingsSync } from './useHostSettingsSync'
-import { createSessionMessageCallbackFactory } from './sessionMessageCallbacks'
-import {
-  mountedWithSideChat,
-  parentsNeedingAnswer,
-  pickSideChat,
-  sideChatsOf,
-  withoutListedSideChats,
-} from './sideChat'
+import { mountedWithSideChat } from './sideChat'
 import { createForkSendRegistry } from './forkSend'
 import {
   bootSessionTemplateType,
@@ -236,11 +151,8 @@ import {
   writeStoredActiveSessionId,
 } from './bootSessionPointer'
 import { useLocale, useT } from './i18n'
-import {
-  useAttachModContributions,
-  useContributionsSnapshot,
-} from './mods/modContributionsView'
-import { createProviderAppOpener, ProviderAppOpenerContext } from './apps/providerSettingsApp'
+import { useAttachModContributions } from './mods/modContributionsView'
+import { ProviderAppOpenerContext } from './apps/providerSettingsApp'
 import { ProviderKeyRequestHost } from './settings/sections/ProviderKeyRequestDialog'
 import { ProviderSignInHost } from './settings/sections/ProviderSignInDialog'
 import type { TurnFileChange } from '../../utils/turnDiffs'
@@ -250,48 +162,10 @@ import {
 } from '../../utils/sessionTrace'
 import {
   CLI_SESSION_PANES,
-  PaneSessionUi,
-  EMPTY_PANE_UI,
-  createShellReadPaneRecord,
-  createShellUpdatePaneRecord,
-  createShellFocusPane,
   createShellA2uiPaneRequest,
-  createShellSetModsPaneDismissedFor,
-  createShellClosePaneFor,
-  createShellOpenBrowserTab,
-  createShellActivateBrowserTab,
-  createShellCloseBrowserTab,
-  createShellNavigateBrowserTab,
   createShellFeedBrowserViewTabs,
-  createShellShowPictureTab,
-  createShellTogglePane,
-  createShellHandleResetLayout,
-  createShellCommitPaneResize,
-  createShellCommitPaneMove,
-  createShellUpdatePaneUi,
-  createShellDismissDiffTarget,
-  createShellHandleFileDirtyChange,
-  createShellOpenFileInPanel,
-  createShellOpenFile,
-  createShellOpenTerminalInPanel,
-  createShellOpenFileFromTree,
-  createShellOpenFileTabInWindow,
-  createShellHandleActivateFileTab,
-  createShellHandleCloseFileTab,
-  createShellHandleCloseFileTabs,
-  createShellAttachPathToComposer,
-  createShellOpenDiffInPanel,
-  createShellOpenSkillInPanel,
 } from './shellPaneActions'
-import { createShellOpenSidePane } from './openSidePane'
-import { requestPaneFlash } from './panes/paneFlash'
 import {
-  readSavedSidebarWidth,
-  createShellHandleToggleSidebar,
-  createShellSessionAreaRef,
-  createShellHandleSidebarResize,
-  createShellHandleSidebarResizeStart,
-  createShellHandleSidebarResizeEnd,
   createShellMergeSessionTabCounts,
   createShellSetSessionTabList,
   createShellResolveSearchHomeDir,
@@ -317,109 +191,34 @@ import {
   createShellSessionInUse,
 } from './shellSessionRequests'
 import { setLastChoiceReapply } from './lastChoiceLaunch'
-import {
-  createShellSubAgentRowsForSession,
-  createShellHandleStopBackgroundTask,
-  createShellHandleSelectSkill,
-  createShellHandleOpenBackgroundTasks,
-  createShellHandleOpenBackgroundTasksList,
-  createShellHandleTaskFocusConsumed,
-  createShellHandleToggleSessionCards,
-  createShellCloseSessionCardsPopover,
-} from './shellTaskActions'
+import { createShellHandleTaskFocusConsumed } from './shellTaskActions'
 import {
   createShellHandleOpenPluginSettings,
   createShellHandleOpenMcpServerSettings,
-  createShellWriteModPanesAsked,
-  createShellBringModsPane,
-  createShellHandleCloseModTab,
-  createShellHandleSettingsNavigate,
-  createShellHandleOpenNexusSettings,
-  createShellHandleOpenCustomize,
-  createShellHandleOpenThemeStore,
-  createShellHandleCloseCustomize,
-  createShellInterceptMarketplaceAdd,
-  createShellHandleOpenProviderSettings,
-  createShellHandleDragRegionsChange,
-  createShellHandleTopbarSelectModel,
-  createShellHandleSessionSelectModel,
-  createShellHandleSetAutoCompactWindow,
   createShellHandleOpenSettings,
   createShellHandleLoadProviderMissingPrompt,
   createShellSettingsHostActions,
-  createShellCloseSettings,
-  type RouterAppSource,
 } from './shellSettingsActions'
-import {
-  createShellHandleArchiveSessions,
-  createShellHandleCloseBulkDelete,
-  createShellHandleCloseSessionsPage,
-  createShellHandleNewSessionFromList,
-  createShellHandleOpenListedSession,
-  createShellHandleOpenSessionsPage,
-  createShellHandleRequestBulkDelete,
-} from './shellSessionsPage'
 import { SessionsBulkDeleteConfirm } from './SessionsBulkDelete'
-import {
-  createShellHealActiveSessionSelection,
-  createShellHandleAdoptDefaultSelection,
-  createShellHandleSelectSideChat,
-  createShellHandleAddSideChat,
-  createShellHandleStartSideChat,
-  createShellHandleDetachSideChat,
-  createShellHandleArchiveSideChat,
-  createShellHandleSearchOpenSession,
-  createShellHandleSearchJump,
-} from './shellSelectionActions'
-import {
-  createShellHandleDeleteThread,
-  createShellHandleComposerEdit,
-  createShellHandleSendInForkedSession,
-  createShellHandleContinueInCode,
-  createShellHandleForkAfterMessage,
-  createShellHandleForkThread,
-  createShellHandleSelectProjectFolder,
-  createShellHandleOpenProjectFolder,
-  createShellHandleAddProject,
-  createShellHandleLaunchInProject,
-  createShellRequestSessionDelete,
-  createShellHandleLaunchThread,
-  createShellStartInNewProject,
-  createShellCanStartInNewProject,
-  createShellLaunchCliIn,
-  createShellPickCliFolder,
-  createShellHandleCopyTranscriptPath,
-  createShellHandleCopyProjectPath,
-  createShellDeleteAndAwaitRemoval,
-  createShellHandleRevealProjectFolder,
-  createShellOpenTerminalLink,
-  createShellOnSessionStateChange,
-  createShellPickHostFolder,
-} from './shellThreadActions'
-
-const EMPTY_TAB_LIST: readonly SessionTabEntry[] = []
-
-/**
- * An opaque identity of what a snapshot is halted ON — the ids of its pending
- * tool-use confirms, permissions, plan approvals and user interactions, in a
- * stable order. Two snapshots halted on the same asks give the same key; a
- * new ask after an answer gives a different one. Empty when nothing pends.
- * Feeds `needsInputKeys` of the attention reconcile — the counterpart of
- * `snapshotNeedsAnswer`, which only says THAT the session is halted.
- */
-function snapshotAskKey(
-  snapshot: Parameters<typeof snapshotNeedsAnswer>[0],
-): string {
-  if (!snapshot) return ''
-  const ids = [
-    ...(snapshot.approvalQueue ?? []).map(item => item.approvalCallId),
-    ...Object.keys(snapshot.pendingPermissions ?? {}),
-    ...Object.keys(snapshot.pendingPlanApproval ?? {}),
-    ...Object.keys(snapshot.pendingUserInteraction ?? {}),
-  ]
-  return ids.sort().join('\u0000')
-}
-
+import { createShellHandleSearchOpenSession, createShellHandleSearchJump } from './shellSelectionActions'
+import { createShellOpenTerminalLink, createShellOnSessionStateChange } from './shellThreadActions'
+import { useShellProjectActions } from './useShellProjectActions'
+import { useShellThreadActions } from './useShellThreadActions'
+import { useShellSideChats } from './useShellSideChats'
+import { useShellSessionItems } from './useShellSessionItems'
+import { useShellModelSelection } from './useShellModelSelection'
+import { useShellSettingsScreens } from './useShellSettingsScreens'
+import { useShellPaneShortcuts } from './layout/useShellPaneShortcuts'
+import { useShellModPanes } from './mods/useShellModPanes'
+import { useShellLayoutFrame } from './layout/useShellLayoutFrame'
+import { useShellPlanPane } from './useShellPlanPane'
+import { useShellTaskPanes } from './useShellTaskPanes'
+import { useShellFilePanels } from './panes/useShellFilePanels'
+import { useShellPaneActions } from './layout/useShellPaneActions'
+import { useShellApps } from './apps/useShellApps'
+import { useShellPaneLayout } from './layout/useShellPaneLayout'
+import { useShellSessionsPage } from './useShellSessionsPage'
+import { useShellSidebarFrame } from './layout/useShellSidebarFrame'
 
 export type MultiSessionShellProps = {
   createWorkerTransport: () => BrowserWorkerClientTransport
@@ -823,68 +622,12 @@ export function MultiSessionShell({
     readonly NexusSessionSkillRow[]
   >(() => [])
 
-  // The person's sidebar choice (expanded / icon rail), global across
-  // sessions and windows. The drawn form comes from `resolveShellLayout`: a
-  // narrow session area hides the sidebar without touching this choice, and
-  // the topbar toggle then opens the peek drawer instead (F-9).
-  const sidebarCollapsed = useSidebarCollapsed()
-  const sidebarCollapsedRef = useRef(sidebarCollapsed)
-  sidebarCollapsedRef.current = sidebarCollapsed
-  const [sidebarPeek, setSidebarPeek] = useState(false)
-  const sidebarHiddenRef = useRef(false)
-  const sidebarRailRef = useRef(false)
-  // How the open side region is presented beyond its docked form (F-9): an
-  // agent-opened float, a settled float's held width. Each writer reports
-  // its event.
-  const [rightPanelPresence, presentRightPanel] = useReducer(
-    stepRightPanelPresence,
-    undefined,
-    initialRightPanelPresence,
-  )
-  const rightPanelPresenceRef = useRef(rightPanelPresence)
-  rightPanelPresenceRef.current = rightPanelPresence
-  const handleToggleSidebar = useMemo(
-    () => createShellHandleToggleSidebar(sidebarHiddenRef, setSidebarPeek, sidebarCollapsedRef),
-    [],
-  )
-  // The session area's width, which the whole shell layout follows. A hidden
-  // area (Settings open) reports 0 and is ignored: the last width stands.
-  const [sessionAreaWidth, setSessionAreaWidth] = useState(readViewportWidth)
-  const sessionAreaObserverRef = useRef<ResizeObserver | null>(null)
-  const sessionAreaRef = useMemo(
-    () => createShellSessionAreaRef(sessionAreaObserverRef, setSessionAreaWidth),
-    [],
-  )
-
-  // Draggable sidebar width. Lives at shell scope so the splitter
-  // (rendered between the lifted Sidebar and the conversation section)
-  // and the Sidebar itself read the same value. Persisted on drag-end
-  // and on every keyboard step; pointermove updates state without
-  // hitting localStorage so a fast drag doesn't thrash storage.
-  const [sidebarWidth, setSidebarWidth] = useState(() => readSavedSidebarWidth())
-  const [isResizingSidebar, setIsResizingSidebar] = useState(false)
-  // Mirrors `isResizingSidebar` for the resize callback. The callback
-  // closes over its deps once per change; using state in the closure
-  // would mean keyboard ArrowLeft/Right (which fires without a prior
-  // resize-start) sees `isResizingSidebar=false` and persists every
-  // step — fine — while pointermove during a drag sees `true` and
-  // skips persistence. A ref keeps both reads synchronous without an
-  // extra dep on the callback.
-  const isResizingSidebarRef = useRef(false)
-  isResizingSidebarRef.current = isResizingSidebar
-
-  const handleSidebarResize = useMemo(
-    () => createShellHandleSidebarResize(setSidebarWidth, isResizingSidebarRef),
-    [],
-  )
-  const handleSidebarResizeStart = useMemo(
-    () => createShellHandleSidebarResizeStart(setIsResizingSidebar),
-    [],
-  )
-  const handleSidebarResizeEnd = useMemo(
-    () => createShellHandleSidebarResizeEnd(setIsResizingSidebar, sidebarWidth),
-    [sidebarWidth],
-  )
+  const {
+    sidebarCollapsed, sidebarPeek, setSidebarPeek, sidebarHiddenRef, sidebarRailRef,
+    rightPanelPresence, presentRightPanel, handleToggleSidebar, sessionAreaWidth, sessionAreaRef,
+    sidebarWidth, isResizingSidebar, handleSidebarResize, handleSidebarResizeStart,
+    handleSidebarResizeEnd,
+  } = useShellSidebarFrame()
 
   // Per-session browser-tab counts, keyed by sessionId. `nexus` (tabs
   // hosted in the kNexus window) gates the session's browser pane: the
@@ -998,46 +741,12 @@ export function MultiSessionShell({
   // The Customize screen (F-35) takes the window like Settings and shows its
   // utility tab in the native tab view; exclusive with Settings.
   const [customizeOpen, setCustomizeOpen] = useState(false)
-  // The Sessions page ("View all", F-17) takes the conversation's place beside
-  // the sidebar; the mounted threads stay mounted under it. Any switch of the
-  // active session closes it.
-  const [sessionsPageOpen, setSessionsPageOpen] = useState(false)
-  // The picks awaiting the page's one bulk delete confirmation; held through
-  // its run, so the screen moving off a deleted session keeps the page up.
-  const [bulkDeleteIds, setBulkDeleteIds] = useState<readonly string[] | null>(null)
-  const bulkDeletePendingRef = useRef(false)
-  bulkDeletePendingRef.current = bulkDeleteIds !== null
-  useEffect(() => {
-    if (!bulkDeletePendingRef.current) setSessionsPageOpen(false)
-  }, [activeSessionId])
-  const requestBulkDelete = useMemo(
-    () => createShellHandleRequestBulkDelete(setBulkDeleteIds),
-    [],
-  )
-  const closeBulkDelete = useMemo(
-    () => createShellHandleCloseBulkDelete(setBulkDeleteIds),
-    [],
-  )
-  const archivePickedSessions = useMemo(
-    () => createShellHandleArchiveSessions(handleArchiveThread),
-    [handleArchiveThread],
-  )
-  const openSessionsPage = useMemo(
-    () => createShellHandleOpenSessionsPage(setSessionsPageOpen),
-    [],
-  )
-  const closeSessionsPage = useMemo(
-    () => createShellHandleCloseSessionsPage(setSessionsPageOpen),
-    [],
-  )
-  const openSessionFromList = useMemo(
-    () => createShellHandleOpenListedSession(setSessionsPageOpen, focusSession),
-    [focusSession],
-  )
-  const openNewSessionFromPage = useMemo(
-    () => createShellHandleNewSessionFromList(setSessionsPageOpen, openNewSession),
-    [openNewSession],
-  )
+  const {
+    sessionsPageOpen, bulkDeleteIds, requestBulkDelete, closeBulkDelete, archivePickedSessions,
+    openSessionsPage, closeSessionsPage, openSessionFromList, openNewSessionFromPage,
+  } = useShellSessionsPage({
+    handleArchiveThread, activeSessionId, focusSession, openNewSession,
+  })
 
   // Mirror the active session to the HOST (boot + every switch), which seeds
   // the map above. Not sent without `session.setActiveSession`. Paused while
@@ -1392,429 +1101,57 @@ export function MultiSessionShell({
   const [settingsSection, setSettingsSection] =
     useState<SettingsSectionId | null>(null)
 
-  // Side panes (F-9). Each session's arrangement is a persisted record held
-  // in one store seeded at boot; the pane content that is not layout stays
-  // in memory per session.
-  const sessionLayoutsStoreRef = useRef<SessionLayoutsStore | null>(null)
-  if (sessionLayoutsStoreRef.current === null) {
-    sessionLayoutsStoreRef.current = createSessionLayoutsStore()
-  }
-  const sessionLayoutsStore = sessionLayoutsStoreRef.current
-  const sessionLayouts = useSessionLayouts(sessionLayoutsStore)
-  const [paneSessionUi, setPaneSessionUi] = useState<Map<string, PaneSessionUi>>(
-    () => new Map(),
-  )
-  const activeSessionIdRef = useRef(activeSessionId)
-  activeSessionIdRef.current = activeSessionId
-  const settingsOpenRef = useRef(false)
-  settingsOpenRef.current = settingsSection !== null
-
-  const activePaneUi =
-    (activeSessionId ? paneSessionUi.get(activeSessionId) : undefined) ?? EMPTY_PANE_UI
-  const activeNexusTabCount = activeSessionId
-    ? (sessionTabCounts.get(activeSessionId)?.nexus ?? 0)
-    : 0
-  const hostSessionTabs = activeSessionId
-    ? (sessionTabLists.get(activeSessionId) ?? EMPTY_TAB_LIST)
-    : EMPTY_TAB_LIST
-  const activeSessionTabs = browserPictures
-    ? withPictureTab(hostSessionTabs, pictureTabs.get(activeSessionId))
-    : hostSessionTabs
-  const sessionTabCountsRef = useRef(sessionTabCounts)
-  sessionTabCountsRef.current = sessionTabCounts
-  // Each session's open mod panes, known once its mod UI has loaded: the
-  // Plugins pane is pruned only for a session known to have none.
-  const modPaneCountsRef = useRef(new Map<string, number>())
-  // The session area beside the sidebar, in the cells a mod's tree is drawn
-  // in: mod panes dock in the Plugins pane from `DOCK_FLOOR_CELLS`, else draw
-  // inline above the prompt (and the Plugins pane is not drawn).
-  const modCellWidth = useModCellWidth()
-  const modRowWidth = Math.max(0, sessionAreaWidth - (sidebarCollapsed ? SIDEBAR_RAIL_WIDTH_PX : sidebarWidth))
-  const modRowCells = Math.floor(modRowWidth / modCellWidth)
-  const modPanesDocked = modRowCells >= DOCK_FLOOR_CELLS
-  // The drawn record: the stored one with the panes this session cannot show
-  // right now pruned (a browser pane while it owns no tab, the Plugins pane
-  // while no mod has a pane open; each slot stays, so the pane returns in
-  // place). Every decision reads this same pruned record.
-  const readPaneRecord = useMemo(
-    () => createShellReadPaneRecord(sessionLayoutsStore, sessionTabCountsRef, modPaneCountsRef, getSessionTemplateType),
-    [sessionLayoutsStore, getSessionTemplateType],
-  )
-  // CLI sessions (F-34) by id: the CLI each runs and its catalog type.
-  const cliSessions = useMemo(() => {
-    const out = new Map<string, { cli: string; type: string }>()
-    for (const session of sessions) {
-      const cli = cliOfTemplateType(session.templateType)
-      if (cli && session.templateType) {
-        out.set(session.sessionId, { cli, type: session.templateType })
-      }
-    }
-    return out
-  }, [sessions])
-  const activeCliSession = activeSessionId ? cliSessions.get(activeSessionId) : undefined
-  const activeCli = activeCliSession?.cli
-  const activeCliRef = useRef(activeCli)
-  activeCliRef.current = activeCli
-  const storedPaneRecord = activeSessionId ? sessionLayouts.records.get(activeSessionId) : undefined
-  const activePaneRecord = useMemo(() => {
-    const record = pruneUnrestorable(storedPaneRecord ?? sessionLayoutsStore.get(''), {
-      browserTabs: activeNexusTabCount,
-      ...(modPanesDocked ? {} : { modPanes: 0 }),
-    })
-    // A CLI session draws only the panes it offers, whatever its record holds.
-    return activeCli ? keepOnlyPanes(record, CLI_SESSION_PANES) : record
-  }, [activeCli, storedPaneRecord, activeNexusTabCount, sessionLayoutsStore, modPanesDocked])
-  const paneLayout = activePaneRecord.layout
-  const openPanes = useMemo(() => panesIn(paneLayout), [paneLayout])
-  const paneMaximized = activePaneRecord.maximized
-  const sideVisible = openPanes.length > 0
-  const rightPanelDiffTarget = activePaneUi.diffTarget
-  const rightPanelSkillTarget = activePaneUi.skillTarget
-  const rightPanelFileReveal = activePaneUi.fileReveal
-  // The pane a press or focus last landed in, and the pane last closed, per
-  // session: what the close and reopen shortcuts act on.
-  const focusedPaneRef = useRef(new Map<string, SidePaneKind>())
-  const lastClosedPaneRef = useRef(new Map<string, SidePaneKind>())
-  useEffect(() => {
-    if (activeSessionId) sessionLayoutsStore.touch(activeSessionId)
-  }, [activeSessionId, sessionLayoutsStore])
-
-  // The px the chat's slot and the side region split for `layout` at the
-  // current width (null when it would not sit beside the chat); set once the
-  // shell layout is resolved below.
-  const rowWidthForRef = useRef<(layout: PaneLayout) => number | null>(() => null)
-  // Apply a record change to a session (the active one by default); the
-  // store writes it and re-renders the shell. A record returned unchanged
-  // writes nothing. A pane the change opens rebalances the root row once, in
-  // the same write (never `paneWeightByKind`). The side region closing (its
-  // last pane gone) is reported to the presence reducer.
-  const updatePaneRecord = useMemo(
-    () => createShellUpdatePaneRecord(activeSessionIdRef, readPaneRecord, rowWidthForRef, presentRightPanel, sessionLayoutsStore),
-    [sessionLayoutsStore, readPaneRecord],
-  )
-  const focusPane = useMemo(
-    () => createShellFocusPane(activeSessionIdRef, focusedPaneRef),
-    [],
-  )
-  /** Every side pane opens through this (F-9): the pane, its session, maximized or beside the chat. */
-  const openSidePane = useMemo(
-    () => createShellOpenSidePane(activeSessionIdRef, activeCliRef, CLI_SESSION_PANES, updatePaneRecord, sessionLayoutsStore, focusedPaneRef, presentRightPanel, requestPaneFlash),
-    [updatePaneRecord, sessionLayoutsStore],
-  )
-  // An app's topbar icon (F-40): today's session of the app, or a new one, its pane covering the chat.
-  const appSessionsRef = useRef(sessions)
-  appSessionsRef.current = sessions
-  const handleOpenApp = useMemo(
-    () => createOpenApp(appSessionsRef, focusSession, openNewSession, openSidePane),
-    [focusSession, openNewSession, openSidePane],
-  )
-  // At an app's press, its MCP servers that wait on a sign-in get one (F-10).
-  const appMcpAuthLatest = useMcpAuthLatest(runtimeConnection)
-  const appSignInContextRef = useRef<AppSignInContext>({ runtimeConnection, t })
-  appSignInContextRef.current = { runtimeConnection, t }
-  const handleAppSignIn = useMemo(() => createAppSignIn(appMcpAuthLatest, appSignInContextRef), [appMcpAuthLatest])
-  // An app's press is first offered to its background module (F-40).
-  const appPressContextRef = useRef<AppPressContext>({ runtimeConnection, t, canSignIn: false, canSignOut: false })
-  appPressContextRef.current = {
-    runtimeConnection,
-    t,
-    canSignIn: runtimeCapabilities.can('mcpAuth', 'signIn'),
-    canSignOut: runtimeCapabilities.can('mcpAuth', 'signOut'),
-  }
-  const appPressPort = useMemo(() => createAppPressPort(appPressContextRef), [])
+  const {
+    sessionLayoutsStore, sessionLayouts, setPaneSessionUi, activeSessionIdRef, settingsOpenRef,
+    activeNexusTabCount, activeSessionTabs, sessionTabCountsRef, modPaneCountsRef, modCellWidth,
+    modRowWidth, modRowCells, modPanesDocked, readPaneRecord, cliSessions, activeCliSession,
+    activeCli, activeCliRef, activePaneRecord, paneLayout, openPanes, paneMaximized, sideVisible,
+    rightPanelDiffTarget, rightPanelSkillTarget, rightPanelFileReveal, focusedPaneRef,
+    lastClosedPaneRef, rowWidthForRef, updatePaneRecord, focusPane, openSidePane,
+  } = useShellPaneLayout({
+    activeSessionId, getSessionTemplateType, sessions, sidebarCollapsed, presentRightPanel,
+    sessionAreaWidth, sidebarWidth, sessionTabCounts, sessionTabLists, browserPictures,
+    pictureTabs, settingsSection,
+  })
+  const {
+    handleOpenApp, handleAppSignIn, appPressPort,
+  } = useShellApps({
+    runtimeConnection, t, runtimeCapabilities, sessions, focusSession, openNewSession,
+    openSidePane,
+  })
   openSideChatPaneForRef.current = (parentId: string) => openSidePane('sidechat', { sessionId: parentId })
-  // The sessions whose Plugins pane the person closed: a mod's own open
-  // waits there until the person opens the pane or asks for a pane.
-  const [modsPaneDismissed, setModsPaneDismissed] = useState<ReadonlySet<string>>(() => new Set())
-  const setModsPaneDismissedFor = useMemo(
-    () => createShellSetModsPaneDismissedFor(setModsPaneDismissed),
-    [],
-  )
-  const closePaneFor = useMemo(
-    () => createShellClosePaneFor(activeSessionIdRef, readPaneRecord, updatePaneRecord, lastClosedPaneRef, focusedPaneRef, sessionTabCountsRef, setModsPaneDismissedFor),
-    [updatePaneRecord, readPaneRecord, setModsPaneDismissedFor],
-  )
-  /** A new session-owned tab inside the browser pane: the host creates it in
-   *  this window; the count change then places the pane (`followBrowserTabs`). */
-  const openBrowserTab = useMemo(
-    () => createShellOpenBrowserTab(updatePaneRecord, hostBridgeTransport),
-    [updatePaneRecord, hostBridgeTransport],
-  )
-  /** The strip's tab press, close and the address field: each acts on one of
-   *  this session's tabs; a refused one (the tab just closed) is left alone. */
-  const activateBrowserTab = useMemo(
-    () => createShellActivateBrowserTab(activeSessionId, hostBridgeTransport),
-    [hostBridgeTransport, activeSessionId],
-  )
-  const closeBrowserTab = useMemo(
-    () => createShellCloseBrowserTab(activeSessionId, hostBridgeTransport),
-    [hostBridgeTransport, activeSessionId],
-  )
-  const navigateBrowserTab = useMemo(
-    () => createShellNavigateBrowserTab(activeSessionId, hostBridgeTransport),
-    [hostBridgeTransport, activeSessionId],
-  )
-  /** On a paired device a tab press picks the tab whose pictures the pane shows. */
-  const showPictureTab = useMemo(
-    () => createShellShowPictureTab(activeSessionId, setPictureTabs),
-    [activeSessionId],
-  )
-  /** The topbar toggle (`paneToggleAction` against the drawn record). */
-  const togglePane = useMemo(
-    () => createShellTogglePane(activeSessionIdRef, activeCliRef, setBackgroundTaskFocusSessionId, readPaneRecord, sessionTabCountsRef, openBrowserTab, setModsPaneDismissedFor, openSidePane, updatePaneRecord, focusPane, closePaneFor),
-    [readPaneRecord, openSidePane, closePaneFor, updatePaneRecord, focusPane, openBrowserTab, setModsPaneDismissedFor],
-  )
-  // The browser pane follows each session's tab count: a change above zero
-  // places it (unless closed at that count), zero leaves it to the prune.
-  const prevTabCountsRef = useRef<ReadonlyMap<string, { nexus: number; total: number }>>(new Map())
-  useEffect(() => {
-    const prev = prevTabCountsRef.current
-    prevTabCountsRef.current = sessionTabCounts
-    for (const [sessionId, counts] of sessionTabCounts) {
-      const prevTabs = prev.get(sessionId)?.nexus ?? 0
-      if (counts.nexus === prevTabs) continue
-      updatePaneRecord(
-        r =>
-          followBrowserTabs(
-            r,
-            { prevTabs, nextTabs: counts.nexus },
-            sessionLayoutsStore.getSnapshot().weights,
-          ),
-        sessionId,
-      )
-    }
-  }, [sessionTabCounts, updatePaneRecord, sessionLayoutsStore])
-  const handleResetLayout = useMemo(
-    () => createShellHandleResetLayout(updatePaneRecord),
-    [updatePaneRecord],
-  )
-  // A separator run ends in one commit: the session's layout, then the weight
-  // of every pane sitting directly in the root row as what its kind opens at
-  // next (a column's panes have none of their own); a held float share gives
-  // way to the person's own sizing.
-  const commitPaneResize = useMemo(
-    () => createShellCommitPaneResize(updatePaneRecord, sessionLayoutsStore, presentRightPanel),
-    [updatePaneRecord, sessionLayoutsStore],
-  )
-  // A drop on a zone or an arrow key at a pane's handle moves the pane: one
-  // record write, nothing when the tree does not change.
-  const commitPaneMove = useMemo(
-    () => createShellCommitPaneMove(updatePaneRecord, sessionLayoutsStore),
-    [updatePaneRecord, sessionLayoutsStore],
-  )
-  const updatePaneUi = useMemo(
-    () => createShellUpdatePaneUi(setPaneSessionUi),
-    [],
-  )
+  const {
+    modsPaneDismissed, setModsPaneDismissedFor, closePaneFor, openBrowserTab, activateBrowserTab,
+    closeBrowserTab, navigateBrowserTab, showPictureTab, togglePane, handleResetLayout,
+    commitPaneResize, commitPaneMove, updatePaneUi,
+  } = useShellPaneActions({
+    hostBridgeTransport, activeSessionId, setBackgroundTaskFocusSessionId, presentRightPanel,
+    sessionTabCounts, setPictureTabs, sessionLayoutsStore, setPaneSessionUi, activeSessionIdRef,
+    sessionTabCountsRef, readPaneRecord, activeCliRef, focusedPaneRef, lastClosedPaneRef,
+    updatePaneRecord, focusPane, openSidePane,
+  })
 
-  // Paths whose Files-view editor currently holds UNSAVED edits. Reported by
-  // the mounted `FilePanel`s (and cleared by them on unmount), so this only
-  // ever describes bodies that are alive right now — which is exactly the set
-  // that must be exempt from the panel's body LRU and its file-tab cap.
-  const [dirtyFilePaths, setDirtyFilePaths] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  )
-  const dirtyFilePathsRef = useRef(dirtyFilePaths)
-  dirtyFilePathsRef.current = dirtyFilePaths
-  const handleFileDirtyChange = useMemo(
-    () => createShellHandleFileDirtyChange(setDirtyFilePaths),
-    [],
-  )
-
-  // The panes render outside AssistantUiThread's provider tree, so the shell
-  // provides its own path probe + open handles around them.
-  const shellFilePathProbe = useMemo(
-    () => createFilePathProbe(statFilePaths),
-    [statFilePaths],
-  )
-  const shellFilePathContextValue = useMemo(
-    () => ({
-      projectRoot: activeState.snapshot?.projectRoot,
-      probe: shellFilePathProbe,
-    }),
-    [activeState.snapshot?.projectRoot, shellFilePathProbe],
-  )
-
-  // Monotonic nonce for fileReveal — a plain counter (no Date.now) so two
-  // clicks in the same millisecond still read as two requests.
-  const fileRevealNonceRef = useRef(0)
-  // Open a file as a tab of the Files pane; past the strip's cap the oldest
-  // tab is dropped, never the active or a dirty one.
-  const openFileInPanel = useMemo(
-    () => createShellOpenFileInPanel(activeSessionIdRef, updatePaneRecord, dirtyFilePathsRef, openSidePane, updatePaneUi, fileRevealNonceRef),
-    [updatePaneRecord, openSidePane, updatePaneUi],
-  )
-  // Every file open goes by its kind (`fileOpenKind`): text becomes a Files tab, media loads in
-  // the host's viewer window. A media file the viewer cannot take, and a file of no listed kind,
-  // become a Files tab whose notice says so; neither is read.
-  const openFile = useMemo(
-    () => createShellOpenFile(runtimeCapabilities, openFileInPanel, openFileInWindow),
-    [openFileInPanel, openFileInWindow, runtimeCapabilities],
-  )
-  // A chat Run card ran a command (F-31): the Terminal pane opens on that terminal's tab.
-  const openTerminalInPanel = useMemo(
-    () => createShellOpenTerminalInPanel(openSidePane),
-    [openSidePane],
-  )
-  const openFileFromTree = useMemo(
-    () => createShellOpenFileFromTree(openFile),
-    [openFile],
-  )
-  const openFileTabInWindow = useMemo(
-    () => createShellOpenFileTabInWindow(openFileInWindow),
-    [openFileInWindow],
-  )
-  // The Files tree's roots: the session's working folder, once the session has reported one.
-  const hasActiveSnapshot = activeState.snapshot != null
-  const activeCwd = activeState.snapshot?.cwd ?? activeState.snapshot?.projectRoot
-  const filesTreeRoots = useMemo(
-    () => (hasActiveSnapshot ? (activeCwd ? [activeCwd] : []) : null),
-    [hasActiveSnapshot, activeCwd],
-  )
-  const handleActivateFileTab = useMemo(
-    () => createShellHandleActivateFileTab(updatePaneRecord),
-    [updatePaneRecord],
-  )
-  const handleCloseFileTab = useMemo(
-    () => createShellHandleCloseFileTab(updatePaneRecord),
-    [updatePaneRecord],
-  )
-  // The tab menu's bulk closes never close a tab with unsaved edits.
-  const handleCloseFileTabs = useMemo(
-    () => createShellHandleCloseFileTabs(updatePaneRecord, dirtyFilePathsRef),
-    [updatePaneRecord],
-  )
-  // *Attach as context* (F-9): the path goes into the active session's
-  // composer as the same `@"path"` mention an attachment sends as.
-  const [composerInsert, setComposerInsert] = useState<{
-    sessionId: string
-    text: string
-    nonce: number
-  } | null>(null)
-  const composerInsertNonceRef = useRef(0)
-  const attachPathToComposer = useMemo(
-    () => createShellAttachPathToComposer(activeSessionIdRef, setComposerInsert, composerInsertNonceRef),
-    [],
-  )
-  const openDiffInPanel = useMemo(
-    () => createShellOpenDiffInPanel(activeSessionIdRef, updatePaneUi, openSidePane),
-    [updatePaneUi, openSidePane],
-  )
-  const dismissDiffTarget = useMemo(
-    () => createShellDismissDiffTarget(activeSessionIdRef, updatePaneUi),
-    [updatePaneUi],
-  )
-
-  // Skill card "View skill" → the Skill pane: stores the target the pane
-  // body reads and opens the pane.
-  const openSkillInPanel = useMemo(
-    () => createShellOpenSkillInPanel(activeSessionIdRef, updatePaneUi, openSidePane),
-    [updatePaneUi, openSidePane],
-  )
-
-  // Open handles for FilePathLinks rendered INSIDE the panel (plan text /
-  // `.md` preview) — same handlers the transcript uses.
-  const shellRightPanelContentValue = useMemo(
-    () => ({
-      openFile,
-      openDiff: openDiffInPanel,
-      openSkill: openSkillInPanel,
-    }),
-    [openFile, openDiffInPanel, openSkillInPanel],
-  )
+  const {
+    dirtyFilePaths, handleFileDirtyChange, shellFilePathContextValue, openFile,
+    openTerminalInPanel, openFileFromTree, openFileTabInWindow, filesTreeRoots,
+    handleActivateFileTab, handleCloseFileTab, handleCloseFileTabs, composerInsert,
+    attachPathToComposer, openDiffInPanel, dismissDiffTarget, openSkillInPanel,
+    shellRightPanelContentValue,
+  } = useShellFilePanels({
+    runtimeCapabilities, statFilePaths, activeState, openFileInWindow, activeSessionIdRef,
+    updatePaneRecord, openSidePane, updatePaneUi,
+  })
 
 
-  // Background Tasks is per-session content (P6): the active session's panel
-  // shows only the sub-agents IT launched, never another session's. Drives both
-  // the panel rows and the topbar badge so the two always agree.
-  const activeSessionSubAgentRows = useMemo(
-    () => filterSubAgentRowsBySession(subAgentRows, activeSessionId),
-    [subAgentRows, activeSessionId],
-  )
-  // Each mounted thread's own rows: the same array while that session's rows
-  // are unchanged, so another session's feed change re-renders nothing here.
-  const subAgentRowsSeenRef = useRef(new Map<string, NexusTaskSummaryRow[]>())
-  const subAgentRowsForSession = useMemo(
-    () => createShellSubAgentRowsForSession(subAgentRows, subAgentRowsSeenRef),
-    [subAgentRows],
-  )
-  // A loop timer stops by asking its session to delete the routine (F-15);
-  // every other task stops through the runtime. Rows read through a ref so the
-  // handler keeps one identity across feed updates.
-  const subAgentRowsRef = useRef(subAgentRows)
-  subAgentRowsRef.current = subAgentRows
-  const handleStopBackgroundTask = useMemo(
-    () => createShellHandleStopBackgroundTask(subAgentRowsRef, submitPromptToSession, handleStopSubAgent),
-    [handleStopSubAgent, submitPromptToSession],
-  )
-  // LAZY restart-recovery of the Background Tasks drawer rows: only when the
-  // drawer is actually OPEN do we ask the worker to rebuild this session's
-  // recovered shell + run_js rows from its persisted transcript
-  // (`task.recoverBackground`, idempotent per session in the manager). A closed
-  // drawer triggers no transcript scan — the deferral the user asked for.
-  // Mirrors the Skills tab's open-gated scan below.
-  const backgroundTasksTabOpen = openPanes.includes('tasks')
-  useEffect(() => {
-    // Depend on `sessionChannel` (not just the ref) so that if it is not there
-    // yet when the drawer first opens, the request re-fires the moment it is —
-    // never silently dropped.
-    if (!backgroundTasksTabOpen || !activeSessionId || !sessionChannel) return
-    sessionChannel.request('task.recoverBackground', {
-      sessionId: activeSessionId,
-    })
-  }, [backgroundTasksTabOpen, activeSessionId, sessionChannel])
-  // Skill invocations recovered from the ACTIVE session's transcript, so the
-  // Skills pane survives a restart. View-only (never written to the worker
-  // store), scanned only while the pane is open.
-  const skillTabOpen = openPanes.includes('skill')
-  const restoredSessionSkills = useMemo(
-    () =>
-      skillTabOpen
-        ? restoreSessionSkillsFromTranscript(activeState.transcriptMessages)
-        : [],
-    [skillTabOpen, activeState.transcriptMessages],
-  )
-  // Skills loaded (invoked) in the ACTIVE session — the Skills tab's top
-  // list. Membership/order/size come from the worker's invoked-skills feed,
-  // extended past restarts by the transcript scan above; the registry
-  // snapshot only enriches rows (description, size backfill) — the tab lists
-  // what THIS session loaded, not the whole skill registry.
-  const activeLoadedSkills = useMemo(
-    () =>
-      buildSessionSkillPanelList(
-        sessionSkillRows,
-        activeSessionId,
-        activeState.snapshot?.loadedSkills,
-        restoredSessionSkills,
-      ),
-    [
-      sessionSkillRows,
-      activeSessionId,
-      activeState.snapshot?.loadedSkills,
-      restoredSessionSkills,
-    ],
-  )
-  // Select a loaded skill IN PLACE: open the (singleton) Skill tab and render
-  // its body in the child view — never a new tab. Body source: the on-disk
-  // `SKILL.md` when the row has a real path; otherwise (transcript-restored
-  // rows with an unknown path, and bundled skills whose `path` is the
-  // synthetic `bundled:<name>` — nothing readable on disk) the invocation's
-  // `skill:<uuid>` sidecar via `detailId`.
-  const handleSelectSkill = useMemo(
-    () => createShellHandleSelectSkill(openSkillInPanel),
-    [openSkillInPanel],
-  )
-  const handleOpenBackgroundTasks = useMemo(
-    () => createShellHandleOpenBackgroundTasks(setBackgroundTaskFocusSessionId, openSidePane),
-    [openSidePane],
-  )
-  // Tasks on its list: each request (a count) sends the drawer back from any
-  // task detail it shows.
-  const [backgroundTaskListRequest, setBackgroundTaskListRequest] = useState(0)
-  const handleOpenBackgroundTasksList = useMemo(
-    () => createShellHandleOpenBackgroundTasksList(setBackgroundTaskFocusSessionId, setBackgroundTaskListRequest, openSidePane),
-    [openSidePane],
-  )
+  const {
+    activeSessionSubAgentRows, subAgentRowsForSession, handleStopBackgroundTask,
+    activeLoadedSkills, handleSelectSkill, handleOpenBackgroundTasks, backgroundTaskListRequest,
+    setBackgroundTaskListRequest, handleOpenBackgroundTasksList,
+  } = useShellTaskPanes({
+    sessionChannel, handleStopSubAgent, activeSessionId, subAgentRows,
+    setBackgroundTaskFocusSessionId, sessionSkillRows, submitPromptToSession, activeState,
+    openPanes, openSidePane, openSkillInPanel,
+  })
 
   // `$.ui.view` (F-25): a teammate's transcript is its own session; a
   // subagent's is its Tasks detail, expanded over the conversation. Going
@@ -1866,84 +1203,11 @@ export function MultiSessionShell({
     [],
   )
 
-  const activeQueuedPlanConfirm = useMemo(
-    () =>
-      activeState.snapshot?.approvalQueue?.find(
-        entry => entry.toolName === 'ExitPlanMode',
-      ) ?? null,
-    [activeState.snapshot?.approvalQueue],
-  )
-  const activePlanEntry = useMemo(() => {
-    if (activeQueuedPlanConfirm) {
-      return {
-        toolCallId: activeQueuedPlanConfirm.approvalCallId,
-        request: {
-          toolName: activeQueuedPlanConfirm.toolName,
-          planText:
-            typeof activeQueuedPlanConfirm.permissionResult.planText === 'string'
-              ? activeQueuedPlanConfirm.permissionResult.planText
-              : '',
-          planFilePath:
-            typeof activeQueuedPlanConfirm.permissionResult.planFilePath ===
-            'string'
-              ? activeQueuedPlanConfirm.permissionResult.planFilePath
-              : '',
-          restoreMode:
-            activeQueuedPlanConfirm.permissionResult.restoreMode ?? 'default',
-        },
-      }
-    }
-    const pending = activeState.snapshot?.pendingPlanApproval
-    const first = pending ? Object.entries(pending)[0] : undefined
-    return first ? { toolCallId: first[0], request: first[1] } : null
-  }, [
-    activeQueuedPlanConfirm,
-    activeState.snapshot?.pendingPlanApproval,
-  ])
-  // The Plan pane closes once its approval resolves (a plan gives way to
-  // none in the same session), and that plan's feedback draft goes with it; a session restored with a Plan pane and no
-  // plan keeps it. The close is DEFERRED a tick: a session switch / snapshot
-  // refetch can make `activePlanEntry` momentarily null and resolve back to
-  // a real plan on the next render — the cleanup cancels the pending close.
-  const lastPlanRef = useRef<{ sessionId: string; toolCallId: string | null }>({
-    sessionId: '',
-    toolCallId: null,
+  const {
+    activePlanEntry, agentOpenRightPanelRef,
+  } = useShellPlanPane({
+    activeSessionId, presentRightPanel, activeState, updatePaneRecord, openSidePane,
   })
-  useEffect(() => {
-    const last = lastPlanRef.current
-    const toolCallId = activePlanEntry?.toolCallId ?? null
-    lastPlanRef.current = { sessionId: activeSessionId, toolCallId }
-    if (toolCallId !== null || last.sessionId !== activeSessionId || last.toolCallId === null) return
-    const goneToolCallId = last.toolCallId
-    const id = window.setTimeout(() => {
-      dropPlanFeedbackDraft(goneToolCallId)
-      updatePaneRecord(r => {
-        if (!hasPane(r.layout, 'plan')) return r
-        const next = closePane(r, 'plan')
-        const remaining = panesIn(next.layout)
-        presentRightPanel({ type: 'planClosed', nextView: remaining[0] ?? null })
-        return next
-      }, activeSessionId)
-    }, 0)
-    return () => window.clearTimeout(id)
-  }, [activePlanEntry, activeSessionId, updatePaneRecord])
-  // Auto-open the Plan pane when a NEW pending plan approval arrives (mirrors
-  // the file/diff-click auto-open) so the user sees the plan without having to
-  // press "View plan". Gate semantics (per-session keying, never re-opening
-  // the same pending plan, never clearing on null) live in
-  // `createPlanAutoOpenGate` — see its doc.
-  const planAutoOpenGateRef = useRef(createPlanAutoOpenGate())
-  // Set below, once the layout is known: reports a pane the agent opened.
-  const agentOpenRightPanelRef = useRef<(view: SidePaneKind) => void>(() => {})
-  useEffect(() => {
-    if (
-      !planAutoOpenGateRef.current(activeSessionId, activePlanEntry?.toolCallId)
-    ) {
-      return
-    }
-    agentOpenRightPanelRef.current('plan')
-    openSidePane('plan', { foreground: false })
-  }, [activePlanEntry, activeSessionId, openSidePane])
   // A session's A2UI host opens its pane on a new surface and closes it when
   // the last surface is deleted (F-1); a background session's record changes
   // without taking the foreground. A person's card press in the shown session
@@ -1975,139 +1239,16 @@ export function MultiSessionShell({
     }
   }, [browserPaneShown])
 
-  // The side region as the cascade sees it: its minimum is its root-row
-  // children's minimums plus gutters, its share the side weights over all
-  // weights; a settled float holds its own share while its pane stays in
-  // front (never saved).
-  const sideMetrics = useMemo(() => sideRegionMetrics(paneLayout), [paneLayout])
-  const frontPane = openPanes[0] ?? null
-  const rightPanelHold = rightPanelPresence.hold
-  const sideShareNow =
-    rightPanelHold && frontPane !== null && rightPanelHold.kind === frontPane
-      ? rightPanelHold.share
-      : sideMetrics.share
-  const rightPanelFloat = rightPanelPresence.float
-  // The drawn layout for this width (F-9): sidebar form, the side region's
-  // drawn width beside the chat's slot (the slot yields first, the chat's
-  // content keeps its floor under the region), and where the card stack goes.
-  const shellLayout = resolveShellLayout({
-    areaW: sessionAreaWidth,
-    sidebar: { collapsed: sidebarCollapsed, width: sidebarWidth },
-    panel: {
-      visible: sideVisible,
-      maximized: paneMaximized !== null,
-      share: sideShareNow,
-      minWidth: Math.max(RIGHT_PANEL_MIN_WIDTH_PX, sideMetrics.minWidth),
-      maxWidth: Number.POSITIVE_INFINITY,
-      floatWidth: sideVisible ? rightPanelFloat?.width ?? null : null,
-      gutter: PANE_GUTTER_PX,
-    },
+  const {
+    shellLayout, sidebarHidden, sessionCardPrefs, sessionCardsFit, sessionCardsDocked,
+    sessionCardsPopoverOpen, handleToggleSessionCards, closeSessionCardsPopover, sidebarRail,
+    railPeekClosing,
+  } = useShellLayoutFrame({
+    activeSessionId, sidebarCollapsed, setSidebarPeek, sidebarPeek, sidebarHiddenRef,
+    sidebarRailRef, rightPanelPresence, presentRightPanel, sessionAreaWidth, sidebarWidth,
+    sessionLayouts, paneLayout, openPanes, paneMaximized, sideVisible, rowWidthForRef,
+    updatePaneRecord, agentOpenRightPanelRef,
   })
-  rowWidthForRef.current = (layout: PaneLayout) => {
-    const metrics = sideRegionMetrics(layout)
-    if (metrics.count === 0) return null
-    const drawn = resolveShellLayout({
-      areaW: sessionAreaWidth,
-      sidebar: { collapsed: sidebarCollapsed, width: sidebarWidth },
-      panel: {
-        visible: true,
-        maximized: false,
-        share: metrics.share,
-        minWidth: Math.max(RIGHT_PANEL_MIN_WIDTH_PX, metrics.minWidth),
-        maxWidth: Number.POSITIVE_INFINITY,
-        floatWidth: null,
-        gutter: PANE_GUTTER_PX,
-      },
-    })
-    return drawn.panel === 'beside' ? drawn.chatW + drawn.panelW : null
-  }
-  const sidebarHidden = shellLayout.sidebar === 'hidden'
-  // The card stack docks only where it fits and the person has it shown;
-  // where it does not fit, the topbar toggle opens the cards as a popover.
-  const [sessionCardPrefs, writeSessionCardPrefs] = useSessionCardPrefs()
-  const sessionCardsFit = shellLayout.stack === 'docked'
-  const sessionCardsDocked = sessionCardsFit && sessionCardPrefs.shown
-  const [sessionCardsPopoverOpen, setSessionCardsPopoverOpen] = useState(false)
-  useEffect(() => {
-    setSessionCardsPopoverOpen(false)
-  }, [sessionCardsFit, activeSessionId])
-  const handleToggleSessionCards = useMemo(
-    () => createShellHandleToggleSessionCards(paneMaximized, updatePaneRecord, sessionCardsFit, writeSessionCardPrefs, sessionCardPrefs, setSessionCardsPopoverOpen),
-    [
-    paneMaximized,
-    updatePaneRecord,
-    sessionCardsFit,
-    sessionCardPrefs,
-    writeSessionCardPrefs,
-  ],
-  )
-  const closeSessionCardsPopover = useMemo(
-    () => createShellCloseSessionCardsPopover(setSessionCardsPopoverOpen),
-    [],
-  )
-  sidebarHiddenRef.current = sidebarHidden
-  const sidebarRail = !sidebarHidden && shellLayout.sidebar === 'rail'
-  sidebarRailRef.current = sidebarRail
-  const rightPanelFloating = shellLayout.panel === 'float'
-  // The room a docked region splits with the chat: beside, both widths;
-  // otherwise the chat's width less the gutter the region would take.
-  const rightPanelRoom =
-    shellLayout.chatW + shellLayout.panelW - (shellLayout.panel === 'beside' ? 0 : PANE_GUTTER_PX)
-  useEffect(() => {
-    presentRightPanel({ type: 'resize', areaW: sessionAreaWidth, room: rightPanelRoom })
-  }, [sessionAreaWidth, rightPanelRoom])
-  // The agent opening a pane while the region is closed floats it over the
-  // spare width at the transcript's end, measured here.
-  agentOpenRightPanelRef.current = (view: SidePaneKind) => {
-    const panelOpen = sideVisible
-    const section = panelOpen
-      ? null
-      : document.querySelector(`[data-session-section="${CSS.escape(activeSessionId)}"]`)
-    const column = section?.querySelector('.aui-thread-viewport-footer')
-    const weight = paneWeightFor(view, sessionLayouts.weights)
-    presentRightPanel({
-      type: 'agentOpen',
-      view,
-      sessionId: activeSessionId,
-      panelOpen,
-      spare:
-        section && column
-          ? Math.floor(section.getBoundingClientRect().right - column.getBoundingClientRect().right)
-          : null,
-      dockedWidth: rightPanelWantWidth(
-        weight / (PANE_CHAT_WEIGHT + weight),
-        rightPanelRoom,
-        RIGHT_PANEL_MIN_WIDTH_PX,
-        Number.POSITIVE_INFINITY,
-      ),
-      areaW: sessionAreaWidth,
-    })
-  }
-  // The person's next input settles the float: a press (after its click
-  // lands, so nothing moves under it), a key, a wheel.
-  useEffect(() => {
-    if (!rightPanelFloating) return
-    const settle = () => presentRightPanel({ type: 'input' })
-    const settleAfterClick = () => window.setTimeout(settle, 0)
-    document.addEventListener('pointerup', settleAfterClick, true)
-    document.addEventListener('keydown', settle, true)
-    document.addEventListener('wheel', settle, { capture: true, passive: true })
-    return () => {
-      document.removeEventListener('pointerup', settleAfterClick, true)
-      document.removeEventListener('keydown', settle, true)
-      document.removeEventListener('wheel', settle, true)
-    }
-  }, [rightPanelFloating])
-  useEffect(() => {
-    setSidebarPeek(false)
-  }, [shellLayout.sidebar])
-  // The rail coming back from its peek snaps to its width: easing it in the
-  // flow would push the chat over and back.
-  const sidebarPeekShownRef = useRef(sidebarPeek)
-  const railPeekClosing = sidebarRail && sidebarPeekShownRef.current && !sidebarPeek
-  useEffect(() => {
-    sidebarPeekShownRef.current = sidebarPeek
-  }, [sidebarPeek])
 
   // The model picker's provider gear: Settings → Models, on that provider's
   // editor. `seq` makes a repeat request for the same provider land again;
@@ -2140,673 +1281,60 @@ export function MultiSessionShell({
     [],
   )
 
-  // Mods' panes dock in the Plugins side pane (F-25; `placement: 'dock'`),
-  // one tab per pane, the runtime's `isShown` in front. The shell reads the
-  // ACTIVE session's mod UI (the same per-session stores the thread reads)
-  // to bring the pane into the layout on an open and to report the seat.
-  const shellModUi = useSessionModUi(runtimeConnection, activeSessionId, {
-    canListMods: runtimeCapabilities.can('mods', 'list'),
-    onOpenPluginSettings: handleOpenPluginSettings,
-    panesDocked: modPanesDocked,
+  const {
+    shellModUi, handleCloseModTab,
+  } = useShellModPanes({
+    runtimeConnection, runtimeCapabilities, activeSessionId, sessionLayoutsStore, modPaneCountsRef,
+    modCellWidth, modRowWidth, modRowCells, modPanesDocked, readPaneRecord, paneLayout,
+    paneMaximized, openSidePane, modsPaneDismissed, setModsPaneDismissedFor,
+    handleOpenPluginSettings,
   })
-  // The panes the person asked for and has not closed by hand, across
-  // sessions: from `REMEMBERED_FLOOR_CELLS` a mod's own open of one is placed.
-  const [modPanesAsked, setModPanesAsked] = useState<readonly string[]>(loadModPanesAsked)
-  const modPanesAskedRef = useRef(modPanesAsked)
-  modPanesAskedRef.current = modPanesAsked
-  const writeModPanesAsked = useMemo(
-    () => createShellWriteModPanesAsked(modPanesAskedRef, setModPanesAsked),
-    [],
-  )
-  const modsPlaces = modsPanePlaces({
-    columns: modRowCells,
-    dismissed: activeSessionId ? modsPaneDismissed.has(activeSessionId) : false,
+  useShellPaneShortcuts({
+    activeSessionIdRef, settingsOpenRef, readPaneRecord, activeCliRef, focusedPaneRef,
+    lastClosedPaneRef, updatePaneRecord, openSidePane, closePaneFor, togglePane,
   })
-  const modsPlacesRef = useRef(modsPlaces)
-  modsPlacesRef.current = modsPlaces
-  const modRowWidthRef = useRef(0)
-  modRowWidthRef.current = modRowWidth
-  // Bring the Plugins pane into a session's layout: at its slot, else beside
-  // the chat as wide as `columns` cells (a width the person dragged wins);
-  // `forward` also shows it over a pane expanded in front.
-  const bringModsPane = useMemo(
-    () => createShellBringModsPane(openSidePane, sessionLayoutsStore, modCellWidth, modRowWidthRef),
-    [openSidePane, sessionLayoutsStore, modCellWidth],
-  )
-  // Per session: the opens last folded (`newModPaneOpens`'s `seen`), and
-  // the mod's own opens that wait for the pane (placed when the window
-  // widens to their floor).
-  const modPaneSeenRef = useRef(new Map<string, Map<string, number>>())
-  const modPanesWaitingRef = useRef(new Map<string, ModsPaneRow[]>())
-  useEffect(() => {
-    if (!activeSessionId || !shellModUi.isLoaded) return
-    const id = activeSessionId
-    const panes = shellModUi.panes
-    modPaneCountsRef.current.set(id, panes.length)
-    const { opens, seen } = newModPaneOpens(panes, modPaneSeenRef.current.get(id))
-    modPaneSeenRef.current.set(id, seen)
-    // Inline above the prompt: every pane is drawn there.
-    if (!modPanesDocked) return
-    if (panes.length === 0) {
-      // No pane left: the Plugins pane leaves the stored layout too, its
-      // slot kept, so a later open is decided afresh.
-      modPanesWaitingRef.current.delete(id)
-      const stored = sessionLayoutsStore.get(id)
-      const dropped = dropModsPane(stored)
-      if (dropped !== stored) sessionLayoutsStore.put(id, dropped)
-      return
-    }
-    if (opens.length === 0) return
-    writeModPanesAsked(rememberAskedPanes(modPanesAskedRef.current, opens))
-    const record = readPaneRecord(id)
-    const forward = opens.some(open => open.asked === true || open.focus === true)
-    if (forward) setModsPaneDismissedFor(id, false)
-    const inLayout = hasPane(record.layout, 'mods')
-    if (inLayout && !(forward && record.maximized !== null && record.maximized !== 'mods')) return
-    if (!opensBringModsPane(opens, modsPlacesRef.current, new Set(modPanesAskedRef.current))) {
-      const waiting = modPanesWaitingRef.current.get(id) ?? []
-      modPanesWaitingRef.current.set(id, [...waiting, ...opens])
-      return
-    }
-    modPanesWaitingRef.current.delete(id)
-    bringModsPane(id, opens[opens.length - 1]?.columns, forward)
-  }, [activeSessionId, shellModUi.isLoaded, shellModUi.panes, modPanesDocked, readPaneRecord, sessionLayoutsStore, writeModPanesAsked, setModsPaneDismissedFor, bringModsPane])
-  // Widened from inline to the dock floor: the panes drawn inline dock, so
-  // the Plugins pane comes in (unless the person closed it).
-  const modPanesDockedBeforeRef = useRef(modPanesDocked)
-  useEffect(() => {
-    const before = modPanesDockedBeforeRef.current
-    modPanesDockedBeforeRef.current = modPanesDocked
-    if (before || !modPanesDocked || !activeSessionId || !shellModUi.isLoaded) return
-    if (shellModUi.panes.length === 0 || modsPaneDismissed.has(activeSessionId)) return
-    if (hasPane(readPaneRecord(activeSessionId).layout, 'mods')) return
-    bringModsPane(activeSessionId, undefined, false)
-  }, [modPanesDocked, activeSessionId, shellModUi.isLoaded, shellModUi.panes, modsPaneDismissed, readPaneRecord, bringModsPane])
-  // A window widened to a waiting open's floor brings the pane in.
-  useEffect(() => {
-    if (!activeSessionId || !modPanesDocked) return
-    const waiting = modPanesWaitingRef.current.get(activeSessionId)
-    if (!waiting || waiting.length === 0) return
-    if (hasPane(readPaneRecord(activeSessionId).layout, 'mods')) {
-      modPanesWaitingRef.current.delete(activeSessionId)
-      return
-    }
-    if (!opensBringModsPane(waiting, modsPlaces, new Set(modPanesAskedRef.current))) return
-    modPanesWaitingRef.current.delete(activeSessionId)
-    bringModsPane(activeSessionId, waiting[waiting.length - 1]?.columns, false)
-  }, [activeSessionId, modPanesDocked, modsPlaces, readPaneRecord, bringModsPane])
-  // The person's close mark on a tab: `ui.close`, origin `person`; the pane
-  // is no longer one they asked for.
-  const { closePane: closeModPane } = shellModUi
-  const handleCloseModTab = useMemo(
-    () => createShellHandleCloseModTab(writeModPanesAsked, modPanesAskedRef, closeModPane),
-    [closeModPane, writeModPanesAsked],
-  )
-  // Where this window draws the active session's panes (`mods.seat`): what
-  // places a mod's own open and what `$.ui.panes()` reports shown. In view
-  // while the Plugins pane is in the layout and no other pane is expanded
-  // over it; otherwise hidden, naming the mod's own opens it would still
-  // bring into view. A session left behind is told this window no longer
-  // draws it.
-  const { reportSeat: reportModSeat } = shellModUi
-  const modsPaneInLayout = hasPane(paneLayout, 'mods')
-  const modSeat = !modPanesDocked
-    ? 'inline'
-    : modsPaneInLayout && (paneMaximized === null || paneMaximized === 'mods')
-      ? 'dock-visible'
-      : 'dock-hidden'
-  const modShownPane =
-    modSeat === 'dock-visible' ? shellModUi.panes.find(pane => pane.isShown) : undefined
-  const modSeatShowingPlugin = modShownPane?.plugin
-  const modSeatShowingId = modShownPane?.id
-  const modSeatPlaces: ModUiSeatPlaces | undefined =
-    modSeat === 'dock-hidden' && !modsPaneInLayout
-      ? modsPlaces === 'all'
-        ? 'all'
-        : modsPlaces === 'remembered'
-          ? modPanesAsked.map(modPaneOfKey).filter((pane): pane is { plugin: string; id: string } => pane !== null)
-          : undefined
-      : undefined
-  const modSeatPlacesKey = modSeatPlaces === undefined ? '' : JSON.stringify(modSeatPlaces)
-  const modSeatReportedRef = useRef<{
-    sessionId: string
-    report: NonNullable<typeof reportModSeat>
-  } | null>(null)
-  useEffect(() => {
-    const last = modSeatReportedRef.current
-    if (last && (last.sessionId !== activeSessionId || last.report !== reportModSeat)) {
-      if (last.sessionId !== activeSessionId) void last.report('none').catch(() => {})
-      modSeatReportedRef.current = null
-    }
-    if (!activeSessionId || !reportModSeat) return
-    modSeatReportedRef.current = { sessionId: activeSessionId, report: reportModSeat }
-    const showing =
-      modSeatShowingPlugin !== undefined && modSeatShowingId !== undefined
-        ? { plugin: modSeatShowingPlugin, id: modSeatShowingId }
-        : undefined
-    const places = modSeatPlacesKey === '' ? undefined : (JSON.parse(modSeatPlacesKey) as ModUiSeatPlaces)
-    void reportModSeat(modSeat, showing, places).catch(() => {})
-  }, [activeSessionId, reportModSeat, modSeat, modSeatShowingPlugin, modSeatShowingId, modSeatPlacesKey])
-  // Pane shortcuts (F-9): Diff toggles, the focused pane closes or
-  // expands, the last closed pane reopens, the Files tree shows or hides
-  // while focus is in the Files pane. Not while Settings covers the area.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || settingsOpenRef.current) return
-      const shortcut = paneShortcutFor(event)
-      if (!shortcut) return
-      if (shortcut.action === 'toggle-files-tree') {
-        const focused = document.activeElement
-        if (!(focused instanceof Element) || !focused.closest('[data-pane="files"]')) return
-        event.preventDefault()
-        toggleFilesTreeVisible()
-        return
-      }
-      const focused = document.activeElement
-      if (paneShortcutYieldsToTerminal(shortcut, focused instanceof Element ? focused : null)) return
-      const id = activeSessionIdRef.current
-      if (!id) return
-      const cli = activeCliRef.current
-      const record = readPaneRecord(id)
-      const step = paneShortcutStep(shortcut, {
-        panes: panesIn(record.layout),
-        focused: focusedPaneRef.current.get(id),
-        maximized: record.maximized,
-        lastClosed: lastClosedPaneRef.current.get(id),
-        offered: cli ? CLI_SESSION_PANES : undefined,
-      })
-      // In a CLI session a shortcut that changes nothing is the CLI's key
-      // (Ctrl+\ is its quit signal).
-      if (!step && cli) return
-      event.preventDefault()
-      if (!step) return
-      switch (step.do) {
-        case 'toggle':
-          togglePane(step.kind)
-          break
-        case 'close':
-          closePaneFor(step.kind)
-          break
-        case 'maximize': {
-          const kind = step.kind
-          updatePaneRecord(r => setMaximized(r, kind))
-          break
-        }
-        case 'open':
-          openSidePane(step.kind)
-          break
-      }
-    }
-    document.addEventListener('keydown', onKey, true)
-    return () => document.removeEventListener('keydown', onKey, true)
-  }, [readPaneRecord, togglePane, closePaneFor, openSidePane, updatePaneRecord])
-  const handleSettingsNavigate = useMemo(
-    () => createShellHandleSettingsNavigate(setPluginSettingsRequest, setMcpSettingsRequest, setSettingsSection),
-    [],
-  )
-
-  const handleOpenNexusSettings = useMemo(
-    () => createShellHandleOpenNexusSettings(setProviderSettingsRequest, setPluginSettingsRequest, setMcpSettingsRequest, setSettingsSection),
-    [],
-  )
-  // Settings and Customize never show together: opening Settings (also
-  // from a Customize row) closes Customize.
-  useEffect(() => {
-    if (settingsSection !== null) setCustomizeOpen(false)
-  }, [settingsSection])
-  const handleOpenCustomize = useMemo(
-    () => createShellHandleOpenCustomize(setSettingsSection, setCustomizeOpen),
-    [],
-  )
-  const handleCloseCustomize = useMemo(
-    () => createShellHandleCloseCustomize(setCustomizeOpen),
-    [],
-  )
-  // `/plugin marketplace add <repo>` typed in a composer opens Customize's
-  // Add a marketplace dialog on that repo instead of reaching the session.
-  const [marketplaceAddRequest, setMarketplaceAddRequest] = useState<{ source: string; seq: number } | null>(null)
-  // The theme menu's More themes opens Customize on its theme directory.
-  const [customizeThemesRequest, setCustomizeThemesRequest] = useState<{ seq: number } | null>(null)
-  const handleOpenThemeStore = useMemo(
-    () => createShellHandleOpenThemeStore(setCustomizeThemesRequest, handleOpenCustomize),
-    [handleOpenCustomize],
-  )
-  useEffect(() => {
-    if (customizeOpen) return
-    setMarketplaceAddRequest(null)
-    setCustomizeThemesRequest(null)
-  }, [customizeOpen])
-  // The session a theme look is applied to: the one the window shows, unless a CLI runs it.
-  const shownSession = useMemo(
-    () => sessions.find(s => s.sessionId === activeSessionId),
-    [sessions, activeSessionId],
-  )
-  const shownIsCli = cliOfTemplateType(shownSession?.templateType) !== undefined
-  const themeTarget = useMemo(() => {
-    const shown = shownSession
-    if (!shown || shownIsCli) return null
-    return { sessionId: shown.sessionId, title: sessionDisplayTitle(shown, t), busy: runningSessionIds.has(shown.sessionId) }
-  }, [shownSession, shownIsCli, runningSessionIds, t])
-  const themeStanding = useMemo(
-    () => (!shellModUi.isLoaded ? undefined : shellModUi.theme ? { plugin: shellModUi.theme.plugin } : null),
-    [shellModUi.isLoaded, shellModUi.theme],
-  )
-  const customizeShown = remoteHost === undefined
-    && runtimeCapabilities.can('customizePage', 'show')
-  // The active session's theme paints the whole window: its tokens and backdrop sit on the shell.
-  // Across a switch the previous one stays until the new session's is known.
-  // A session not listed yet (just created) holds too; only a CLI's never does.
-  const themeModUi = useThemeAcrossSwitch(activeSessionId ?? undefined, shellModUi, !shownIsCli)
-  const shellTheme = useShellTheme({
-    runtimeConnection,
-    theme: themeModUi.theme,
-    capabilities: runtimeCapabilities,
-    isRemoteHost: remoteHost !== undefined,
-    settingsBridge,
-    openThemeStore: handleOpenThemeStore,
-    themeTarget,
-  })
-  const interceptComposerText = useMemo(
-    () => createShellInterceptMarketplaceAdd(customizeShown, setMarketplaceAddRequest, handleOpenCustomize),
-    [customizeShown, handleOpenCustomize],
-  )
-  // Every way out of Settings arms the adopt-default pass (see the effect by
-  // handleAdoptDefaultSelection): a session that came from the provider-missing
-  // flow must take the now-available default, or every send re-opens the dialog.
-  const adoptDefaultAfterSettingsRef = useRef(false)
-  const closeSettings = useMemo(
-    () =>
-      createShellCloseSettings(
-        setProviderSettingsRequest,
-        setPluginSettingsRequest,
-        setMcpSettingsRequest,
-        setSettingsSection,
-        adoptDefaultAfterSettingsRef,
-      ),
-    [],
-  )
-  const providerAppPort = runtimeCapabilities.can('mods', 'appPress') ? appPressPort : undefined
-  const providerAppSignIn = runtimeCapabilities.can('mcpAuth', 'signIn') ? handleAppSignIn : undefined
-  const providerAppOpener = useMemo(
-    () =>
-      runtimeConnection
-        ? createProviderAppOpener({ port: providerAppPort, openApp: handleOpenApp, signIn: providerAppSignIn, closeSettings })
-        : undefined,
-    [runtimeConnection, providerAppPort, handleOpenApp, providerAppSignIn, closeSettings],
-  )
-  const routerAppsRef = useRef<RouterAppSource>({ providers: undefined, open: undefined })
-  routerAppsRef.current = { providers: orderedActiveCatalog?.providers, open: providerAppOpener }
-  const handleOpenProviderSettings = useMemo(
-    () => createShellHandleOpenProviderSettings(setProviderSettingsRequest, setSettingsSection, routerAppsRef),
-    [],
-  )
-  // One host drag map at a time: the topbar's, or the settings header's while
-  // settings replaces the topbar.
-  const handleDragRegionsChange = useMemo(
-    () => createShellHandleDragRegionsChange(hostBridgeTransport),
-    [hostBridgeTransport],
-  )
-
-  // Deep-link receiver: the thin Lit panel no longer hosts settings,
-  // so it forwards the C++ `ui.openNexusSettings` deep-link (e.g. a rejected
-  // tool's `?settings=<section>` link) as a window postMessage to this guest
-  // webview. Open the matching React section.
-  useEffect(() => {
-    // 'appearance' and 'system' used to name their own pages; both folded
-    // into 'general', so a legacy deep-link naming either must not strand the
-    // user on a page that no longer exists — it lands on 'general'.
-    const VALID = new Set<string>([
-      'general', 'models', 'mcp', 'features', 'plugins', 'remoteAccess', 'about',
-    ])
-    const onMessage = (event: MessageEvent) => {
-      // Only the host panel (embedder) legitimately forwards this, via
-      // `webview.contentWindow.postMessage` — so `event.source` is never the
-      // guest's own window. Reject self-posted messages (the main in-page
-      // injection vector); the `VALID` section allowlist below bounds the rest
-      // to "open a known settings section". Full origin-pinning is impractical:
-      // the embedder origin varies (chrome:// in the real host vs the dev mock).
-      if (event.source === window) return
-      const data = event.data as { type?: unknown; section?: unknown } | null
-      if (!data || data.type !== 'nexus-settings-deep-link') return
-      const raw = typeof data.section === 'string' ? data.section : ''
-      const section = VALID.has(raw)
-        ? (raw as SettingsSectionId)
-        : raw === 'appearance' || raw === 'system'
-          ? 'general'
-          : 'models'
-      setSettingsSection(section)
-    }
-    window.addEventListener('message', onMessage)
-    return () => window.removeEventListener('message', onMessage)
-  }, [])
-
-  // Topbar model pick → drive the active session's selection AND make it the
-  // global default: new sessions start on it, in every window — the runtime
-  // writes it to settings.json and publishes it (same path the
-  // `session.applyAgentConfig` handler takes). Both writes are best-effort; a
-  // failure must not break the UI.
-  const handleTopbarSelectModel = useMemo(
-    () => createShellHandleTopbarSelectModel(pickGlobalDefaultSelection, setModelSelection),
-    [setModelSelection, pickGlobalDefaultSelection],
-  )
-
-  // Composer effort pick → THIS session only. No global default, no
-  // settings.json: a new session still starts on the topbar's pick. The
-  // topbar keeps showing the active session's selection, so it follows.
-  // Bound to the session the pick came from — not the active one, which a
-  // pick landing in the same tick as a session switch would otherwise hit.
-  const handleSessionSelectModel = useMemo(
-    () => createShellHandleSessionSelectModel(setModelSelectionForSession),
-    [setModelSelectionForSession],
-  )
-
-  // Context popover's auto-compact handle → the session it was dragged in.
-  // A failed write comes back on the snapshot (`autoCompact.saveError`).
-  const handleSetAutoCompactWindow = useMemo(
-    () => createShellHandleSetAutoCompactWindow(setAutoCompactWindowForSession),
-    [setAutoCompactWindowForSession],
-  )
-
-  // The Edit environment dialog's "Add" folder (F-9): the host's folder picker.
-  const pickHostFolder = useMemo(() => createShellPickHostFolder(hostBridgeTransport), [hostBridgeTransport])
-
-  // An AUTOMATIC fallback for the active session (the send gate's
-  // adopt-default, the post-settings heal below) is not a topbar pick: it
-  // fixes that session and leaves the user's global default and settings.json
-  // alone — unless that default is itself unusable, when new sessions would
-  // keep starting on it, and the fallback replaces it too.
-  const healActiveSessionSelection = useMemo(
-    () => createShellHealActiveSessionSelection(configuredActiveCatalog, globalDefaultSelectionRef, handleTopbarSelectModel, setModelSelection),
-    [configuredActiveCatalog, handleTopbarSelectModel, setModelSelection],
-  )
-
-  // Mirror the runtime's global default: every `agent.changed` carries it
-  // (any window's pick, a remote client's, a settings write), and the boot
-  // read of settings.json `agent.model` seeds it. Subscribed BEFORE the read,
-  // so a change published while the read is in flight is not lost — the
-  // mirror drops the seed once it has heard anything fresher, and holds
-  // echoes while this page's own pick is still being written.
-  useEffect(() => {
-    if (!settingsBridge) return
-    return followGlobalDefault(settingsBridge, globalDefaultMirror)
-  }, [settingsBridge, globalDefaultMirror])
-
-  // Send gate fallback (AssistantUiThread.onNew): the active session's pinned
-  // model is stale/unavailable but the catalog still has enabled providers.
-  // Adopt the catalog default AND pop the quick model picker so the user sees
-  // the adopted model and can switch it before re-sending.
-  const [modelPickerOpenToken, setModelPickerOpenToken] = useState(0)
-  const handleAdoptDefaultSelection = useMemo(
-    () => createShellHandleAdoptDefaultSelection(healActiveSessionSelection, setModelPickerOpenToken),
-    [healActiveSessionSelection],
-  )
-
-  // Closing the settings page arms a one-shot "heal the selection" pass: if
-  // the active session's pinned model is (still) unavailable once the
-  // refreshed catalog lands, silently adopt the catalog default so the next
-  // send just works — this is what breaks the old loop where every send after
-  // configuring a provider re-opened the provider-missing dialog. The ref
-  // stays armed across renders because the post-settings catalog broadcast
-  // arrives asynchronously; it disarms on the first render where the
-  // selection is valid (nothing to do) or a default exists (adopt it).
-  useEffect(() => {
-    if (!adoptDefaultAfterSettingsRef.current) return
-    const snapshot = activeState.snapshot
-    const catalog = configuredActiveCatalog
-    if (!snapshot || !catalog) return
-    if (isSelectionEnabled(catalog, snapshot.currentSelection)) {
-      adoptDefaultAfterSettingsRef.current = false
-      return
-    }
-    // `createConfiguredModelCatalog` only keeps `defaultSelection` when it
-    // resolves to an enabled provider+model; absent means no usable provider
-    // yet — keep the pass armed and wait for the next catalog broadcast.
-    const fallback = catalog.defaultSelection
-    if (!fallback) return
-    adoptDefaultAfterSettingsRef.current = false
-    healActiveSessionSelection(fallback)
-  }, [configuredActiveCatalog, activeState.snapshot, healActiveSessionSelection])
-
-  const activeSelection = activeState.snapshot?.currentSelection
-  const topbarSelection = topbarModelSelection(activeState, topbarShownSelectionRef.current)
-  const routeMember = useMemo(() => latestRoutedVia(activeState.transcriptMessages), [activeState.transcriptMessages])
-  topbarShownSelectionRef.current = topbarSelection
-  // Track the last DEFINED active selection for new-thread inheritance. Only
-  // overwrite when defined: by the time createSessionInitPayload runs for a
-  // New Thread, the active session has already switched to the new (empty)
-  // session whose snapshot has no selection yet — overwriting with that
-  // `undefined` would lose the outgoing session's pick and reset to the boot
-  // default. Keeping the last defined value inherits what the user was using.
-  if (activeSelection) activeSelectionRef.current = activeSelection
-
-  useHostSettingsSync({
-    hostBridgeTransport,
-    sessions,
-    activeSessionId,
-    setModelSelection,
-    setBrowserDefaultSelection,
-    pickGlobalDefaultSelection,
-    refreshModelCatalog,
-    refreshProjectBranch,
-    runtimeCapabilities,
-    terminalConnection,
-    settingsBridge,
-    setProviderOrder,
+  const {
+    handleSettingsNavigate, handleOpenNexusSettings, handleOpenCustomize, handleCloseCustomize,
+    marketplaceAddRequest, customizeThemesRequest, themeTarget, themeStanding, themeModUi,
+    shellTheme, interceptComposerText, adoptDefaultAfterSettingsRef, closeSettings,
+    providerAppOpener, handleOpenProviderSettings, handleDragRegionsChange,
+  } = useShellSettingsScreens({
+    remoteHost, runtimeConnection, settingsBridge, hostBridgeTransport, t, runtimeCapabilities,
+    sessions, activeSessionId, runningSessionIds, setCustomizeOpen, customizeOpen,
+    orderedActiveCatalog, setSettingsSection, settingsSection, handleOpenApp, handleAppSignIn,
+    appPressPort, setProviderSettingsRequest, setPluginSettingsRequest, setMcpSettingsRequest,
+    shellModUi,
   })
 
-  // sessionItems intentionally excludes `isActive` — the Sidebar
-  // computes that internally from the separate `activeSessionId`
-  // prop. Keeping it out lets sessions+sessionItems be stable across
-  // switches, so React.memo on AssistantUiThread can shallow-compare
-  // and skip re-renders of hidden mounted siblings.
-  // Sessions HALTED awaiting the user: snapshot-derived approval controls
-  // (plan / permission asks, read per mounted session) unioned with the
-  // thread-reported unanswered questions. Drives the session-list attention dot.
-  const needsAnswerSessionIds = useMemo(() => {
-    const ids = new Set<string>()
-    // Three sources, unioned: client snapshots (mounted sessions — immediate,
-    // no summary-coalesce latency), the worker summary flag (covers sessions
-    // whose client was disposed on mount-LRU eviction), and thread-reported
-    // AskUserQuestion cards (which don't ride the worker snapshot).
-    for (const [sessionId, sessionState] of sessionStates) {
-      if (snapshotNeedsAnswer(sessionState.snapshot)) ids.add(sessionId)
-    }
-    for (const sessionId of summaryNeedsAnswerIds) ids.add(sessionId)
-    for (const sessionId of sessionsWithPendingQuestions) ids.add(sessionId)
-    return ids
-  }, [sessionStates, summaryNeedsAnswerIds, sessionsWithPendingQuestions])
-
-  // WHICH ask each halted session is halted on, for the sessions whose
-  // snapshot is mounted. The attention queue's event id is per session, so
-  // this is what lets it tell "answered and asked again" from "the same ask
-  // blinked" (see `sessionAttention` — Identity). Summary-only and
-  // thread-reported sessions carry no key; that reads as unknown, not as new.
-  const needsInputAskKeys = useMemo(() => {
-    const keys = new Map<string, string>()
-    for (const [sessionId, sessionState] of sessionStates) {
-      const key = snapshotAskKey(sessionState.snapshot)
-      if (key) keys.set(sessionId, key)
-    }
-    return keys
-  }, [sessionStates])
-
-  // A listed side chat waiting for the person marks its parent's row too.
-  const sideChatParentsNeedingAnswer = useMemo(
-    () => parentsNeedingAnswer(sessions, needsAnswerSessionIds),
-    [sessions, needsAnswerSessionIds],
-  )
-  // How many replies each session got that this client has not seen, and
-  // since when the open one was unseen, for the row count and the
-  // transcript's "New" divider.
-  const readTrackerRef = useRef<SessionReadTracker | null>(null)
-  readTrackerRef.current ??= new SessionReadTracker()
-  const readTracker = readTrackerRef.current
-  const readMarks = useMemo(
-    () =>
-      readTracker.update(
-        sessions.map(s => ({
-          sessionId: s.sessionId,
-          updatedAt: s.updatedAt,
-          replies: sessionReplies.get(s.sessionId),
-        })),
-        activeSessionId ?? null,
-      ),
-    [readTracker, sessions, sessionReplies, activeSessionId],
-  )
-  const unreadCounts = readMarks.unread
-  useEffect(() => {
-    publishUnseenSince(readMarks.unseenSince)
-  }, [readMarks])
-  const allSessionItems: SessionListItem[] = useMemo(
-    () =>
-      sessions.map(s => ({
-        sessionId: s.sessionId,
-        title: s.title,
-        templateType: s.templateType,
-        // Feeds the sidebar's Projects node — already persisted in the
-        // session's `meta.json` and already on the summary broadcast, so
-        // grouping by it costs no extra reads.
-        projectRoot: s.projectRoot,
-        spawnerSessionId: s.spawnerSessionId,
-        teammateName: s.teammateName,
-        parentSessionId: s.parentSessionId,
-        lineageKind: s.lineageKind,
-        familyName: s.familyName,
-        detached: s.detached,
-        starting: s.starting,
-        startFailed: s.startFailed,
-        sideChat: s.sideChat,
-        archived: s.archived,
-        shutdown: s.shutdown,
-        shutdownAt: s.shutdownAt,
-        previewText: s.previewText,
-        updatedAt: s.updatedAt,
-        // Only the topbar tab strip reads it: a lead's teammates are ordered
-        // newest-first, so the child just spawned sits next to the lead.
-        createdAt: s.createdAt,
-        lastComposerEditAt: s.lastComposerEditAt,
-        pinned: s.pinned,
-        renamed: s.renamed === true,
-        messageCount: s.messageCount,
-        running: runningSessionIds.has(s.sessionId),
-        needsAnswer: needsAnswerSessionIds.has(s.sessionId),
-        ...(sideChatParentsNeedingAnswer.has(s.sessionId) ? { sideChatNeedsAnswer: true } : {}),
-        ...(unreadCounts.has(s.sessionId) ? { unreadCount: unreadCounts.get(s.sessionId) } : {}),
-      })),
-    [sessions, runningSessionIds, needsAnswerSessionIds, sideChatParentsNeedingAnswer, unreadCounts],
-  )
-
-  // The transcript's start cards and session chips read what the runtime
-  // published about a session from this index, never from the runtime.
-  useEffect(() => {
-    publishSessionStatuses(sessionStatusEntries(allSessionItems, sessionActivity))
-  }, [allSessionItems, sessionActivity])
-
-  // Sessions this channel does not show: a type its launcher catalog does not
-  // list (a `team` created on beta, opened on stable), a plugin type no plugin
-  // offers now, plus that session's teammates. See `sessionVisibility.ts`.
-  // Re-judged when a plugin is switched, removed, or its provider comes back;
-  // null until the first snapshot, which hides no plugin type.
-  const modContributions = useContributionsSnapshot()
-  const hiddenIds = useMemo(
-    () => hiddenSessionIds(allSessionItems, modContributions),
-    [allSessionItems, modContributions],
-  )
-  const appTypes = useMemo(() => new Set((modContributions?.apps ?? []).map(app => app.type)), [modContributions])
-  const unlistedKey = useMemo(
-    () => unlistedAppSessionKey(unlistedAppSessionIds(sessions, appTypes, activeSessionId)),
-    [sessions, appTypes, activeSessionId],
-  )
-  const unlistedIds = useMemo(() => unlistedAppSessionSet(unlistedKey), [unlistedKey])
-  // The app on screen (F-40): its icon pressed; covered, its pane closes.
-  const shownAppType = useShownApp({
-    sessionId: activeSessionId,
-    templateType: activeSessionId ? sessions.find(entry => entry.sessionId === activeSessionId)?.templateType : undefined,
-    appTypes,
-    record: activePaneRecord,
-    covered: settingsSection !== null || customizeOpen || sessionsPageOpen,
-    updatePaneRecord,
-    runtimeConnection,
-    linkReady: isRuntimeReady(connectionState),
-  })
-  // What an app's background module asks of the pages: the app opened, or its pane closed.
-  useAppViewAsks({ runtimeConnection, openApp: handleOpenApp, shownAppType, updatePaneRecord })
-  const modelsLandingRequest = useModelsLandingAsks({
-    runtimeConnection,
-    onModels: settingsSection === 'models',
-    openModels: () => {
-      setProviderSettingsRequest(null)
-      setSettingsSection('models')
-    },
+  const {
+    handleTopbarSelectModel, handleSessionSelectModel, handleSetAutoCompactWindow, pickHostFolder,
+    modelPickerOpenToken, handleAdoptDefaultSelection, topbarSelection, routeMember,
+  } = useShellModelSelection({
+    hostBridgeTransport, settingsBridge, runtimeCapabilities, terminalConnection,
+    setBrowserDefaultSelection, globalDefaultSelectionRef, globalDefaultMirror,
+    pickGlobalDefaultSelection, activeSelectionRef, topbarShownSelectionRef, sessions,
+    activeSessionId, setModelSelection, setModelSelectionForSession,
+    setAutoCompactWindowForSession, activeState, refreshModelCatalog, refreshProjectBranch,
+    configuredActiveCatalog, setProviderOrder, adoptDefaultAfterSettingsRef,
   })
 
-  // THE one place teammates and channel-hidden sessions are dropped.
-  // Everything the sidebar, the search corpus and the thread list read is this
-  // filtered array, so no component has to know what a team or a channel is;
-  // the unfiltered array above exists only for the tab strip, which is where a
-  // teammate becomes reachable.
-  // A side chat stays in its parent's pane (F-36): neither the sidebar nor the
-  // tab strip lists it while the parent is listed.
-  const sessionItems: SessionListItem[] = useMemo(
-    () =>
-      withoutListedSideChats(allSessionItems).filter(
-        s => !s.spawnerSessionId && !hiddenIds.has(s.sessionId) && !unlistedIds.has(s.sessionId),
-      ),
-    [allSessionItems, hiddenIds, unlistedIds],
-  )
-  // The tab strip reads every visible session, teammates included — a hidden
-  // lead takes its whole family out of it.
-  const tabSessionItems: SessionListItem[] = useMemo(
-    () => withoutListedSideChats(allSessionItems).filter(s => !hiddenIds.has(s.sessionId)),
-    [allSessionItems, hiddenIds],
-  )
-  // The active session's side chats, the one its pane shows, and the pane's
-  // attention mark (F-36). The shown id settles through state so the mounted
-  // set below the hook can follow it.
-  const activeSideChats = useMemo(
-    () => sideChatsOf(allSessionItems, activeSessionId),
-    [allSessionItems, activeSessionId],
-  )
-  const wantedSideChatId = openPanes.includes('sidechat')
-    ? pickSideChat(activeSideChats, sideChatSelection.get(activeSessionId))
-    : null
-  useEffect(() => {
-    setShownSideChatId(wantedSideChatId)
-  }, [wantedSideChatId])
-  const sideChatPaneAttention = useMemo(
-    () => new Set<SidePaneKind>(activeSideChats.some(item => item.needsAnswer) ? ['sidechat'] : []),
-    [activeSideChats],
-  )
-  const canAddSideChat =
-    (sessions.find(s => s.sessionId === activeSessionId)?.messageCount ?? 0) > 0
-  const handleSelectSideChat = useMemo(
-    () => createShellHandleSelectSideChat(activeSessionIdRef, setSideChatSelection),
-    [],
-  )
-  // `+`: a side chat cut at the conversation's end, nothing in its composer.
-  const handleAddSideChat = useMemo(
-    () => createShellHandleAddSideChat(activeSessionIdRef, forkSession),
-    [forkSession],
-  )
-  // The selection toolbar: a side chat cut at the selected row, the selection
-  // quoted in its composer.
-  // Read through a ref: the states map changes on every stream delta, and the
-  // callback's identity keys every mounted thread's memo.
-  const sessionStatesRef = useRef(sessionStates)
-  sessionStatesRef.current = sessionStates
-  const handleStartSideChat = useMemo(
-    () => createShellHandleStartSideChat(sessionStatesRef, forkSession),
-    [forkSession],
-  )
-  const handleDetachSideChat = useMemo(
-    () => createShellHandleDetachSideChat(sessionChannelRef),
-    [],
-  )
-  // Closing a side chat archives it; Archived lists it, naming its parent.
-  const handleArchiveSideChat = useMemo(
-    () => createShellHandleArchiveSideChat(handleArchiveThread),
-    [handleArchiveThread],
-  )
+  const {
+    needsAnswerSessionIds, needsInputAskKeys, allSessionItems, modContributions, hiddenIds,
+    shownAppType, modelsLandingRequest, sessionItems, tabSessionItems,
+  } = useShellSessionItems({
+    runtimeConnection, connectionState, sessions, activeSessionId, runningSessionIds,
+    summaryNeedsAnswerIds, sessionActivity, sessionReplies, sessionsWithPendingQuestions,
+    customizeOpen, sessionsPageOpen, sessionStates, settingsSection, setSettingsSection,
+    activePaneRecord, updatePaneRecord, handleOpenApp, setProviderSettingsRequest,
+  })
+  const {
+    activeSideChats, sideChatPaneAttention, canAddSideChat, handleSelectSideChat,
+    handleAddSideChat, handleStartSideChat, handleDetachSideChat, handleArchiveSideChat,
+  } = useShellSideChats({
+    sessionChannelRef, handleArchiveThread, activeSessionId, sessions, forkSession,
+    setShownSideChatId, sideChatSelection, setSideChatSelection, sessionStates, activeSessionIdRef,
+    openPanes, allSessionItems,
+  })
   const sessionTabs = useMemo(
     () => deriveSessionTabs(tabSessionItems, activeSessionId),
     [tabSessionItems, activeSessionId],
@@ -2905,187 +1433,27 @@ export function MultiSessionShell({
     [handleSearchOpenSession],
   )
 
-  const sessionsRef = useRef(sessions)
-  sessionsRef.current = sessions
-  const sessionItemsRef = useRef(sessionItems)
-  sessionItemsRef.current = sessionItems
-  const handleCopyTranscriptPath = useMemo(
-    () => createShellHandleCopyTranscriptPath(resolveSearchHomeDir, sessionItemsRef),
-    [resolveSearchHomeDir],
-  )
-  const handleDeleteThread = useMemo(
-    () => createShellHandleDeleteThread(sessionsRef, disposeClient, sessionItemsRef, sidebarRailRef, deleteSession, setMountedSessionIds, sessionLayoutsStore, setPaneSessionUi),
-    [disposeClient, deleteSession, sessionLayoutsStore],
-  )
+  const {
+    sessionItemsRef, handleCopyTranscriptPath, handleDeleteThread, handleComposerEdit,
+    handleForkThread, getSessionMessageCallbacks,
+  } = useShellThreadActions({
+    hostBridgeTransport, forkSendRegistry, handleRewindFromMessage, sessions, deleteSession,
+    updateSessionMeta, forkSession, setMountedSessionIds, sidebarRailRef, resolveSearchHomeDir,
+    disposeClient, updateSessionMetadata, sessionLayoutsStore, setPaneSessionUi, sessionItems,
+    handleStartSideChat,
+  })
 
-  const handleComposerEdit = useMemo(
-    () => createShellHandleComposerEdit(updateSessionMeta, updateSessionMetadata),
-    [updateSessionMeta, updateSessionMetadata],
-  )
-
-  // Stable per-session callbacks keep the memoized <AssistantUiThread> trees from
-  // re-rendering (createSessionMessageCallbackFactory). "Send in a forked session": fork with
-  // an inclusive cut; resolves false when no ack arrives, so the text returns to the composer.
-  const handleSendInForkedSession = useMemo(
-    () => createShellHandleSendInForkedSession(forkSendRegistry, forkSession),
-    [forkSession, forkSendRegistry],
-  )
-
-  // "Continue in Code": fork a chat EXCLUSIVELY at the prompt that led to the
-  // offer, as a `code` session bound to the chosen folder; the ack switches to
-  // it and the prompt waits in its composer. Resolves false when no folder was
-  // chosen. (F-17)
-  const handleContinueInCode = useMemo(
-    () => createShellHandleContinueInCode(hostBridgeTransport, forkSession),
-    [forkSession, hostBridgeTransport],
-  )
-
-  // The message menu's "Fork from here" on a reply: an inclusive cut, the
-  // copy's composer empty (F-22).
-  const handleForkAfterMessage = useMemo(
-    () => createShellHandleForkAfterMessage(forkSession),
-    [forkSession],
-  )
-
-  // The sidebar's Fork: copy the whole conversation; the `session.forked` ack
-  // switches to the copy.
-  const handleForkThread = useMemo(
-    () => createShellHandleForkThread(forkSession),
-    [forkSession],
-  )
-
-  const getSessionMessageCallbacks = useMemo(
-    () =>
-      createSessionMessageCallbackFactory(
-        forkSession,
-        handleRewindFromMessage,
-        handleSendInForkedSession,
-        handleContinueInCode,
-        handleStartSideChat,
-        handleForkAfterMessage,
-      ),
-    [
-      forkSession,
-      handleRewindFromMessage,
-      handleSendInForkedSession,
-      handleContinueInCode,
-      handleStartSideChat,
-      handleForkAfterMessage,
-    ],
-  )
-
-  // Re-bind a code session to a known recent folder (chip dropdown pick). The
-  // rebind rebuilds the runtime in the new folder; it no-ops (resolves false)
-  // once the session has messages — folder is locked. Only on an accepted
-  // rebind do we promote the folder in the MRU list and persist it on the
-  // session (optimistic local + authoritative fs), so a locked session never
-  // reorders recents or rewrites its metadata.
-  const handleSelectProjectFolder = useMemo(
-    () => createShellHandleSelectProjectFolder(rebindProjectFolder, getSessionTemplateType, updateSessionMetadata),
-    [rebindProjectFolder, updateSessionMetadata, getSessionTemplateType],
-  )
-
-  // Open the native OS folder picker for a code session, then bind the chosen
-  // folder. Used by the chip's "Open folder…" item and the forced first-run
-  // dialog. A cancel (no path) is a silent no-op.
-  const handleOpenProjectFolder = useMemo(
-    () => createShellHandleOpenProjectFolder(hostBridgeTransport, handleSelectProjectFolder),
-    [hostBridgeTransport, handleSelectProjectFolder],
-  )
-
-  // --- Sidebar "Projects" node -------------------------------------------
-  //
-  // The tree itself is DERIVED from `sessionItems[].projectRoot` (already
-  // broadcast from each session's `meta.json`), so nothing here reads the
-  // filesystem. This state covers only the gap that derivation cannot fill: a
-  // project the user just added and has not opened a session in yet, which no
-  // summary mentions. See `projectsStorage`. The list is the runtime's
-  // (`workspace`); this re-renders whenever the mirror changes.
-  const addedProjects = useWorkspaceState(state => state.projects)
-  const addedProjectPaths = useMemo(
-    () => addedProjects.map(entry => entry.path),
-    [addedProjects],
-  )
-  const addedProjectOrder = useMemo(
-    () => new Map(addedProjects.map(entry => [entry.path, entry.addedAt])),
-    [addedProjects],
-  )
-  // The project awaiting delete confirmation (`null` = no dialog); the dialog
-  // counts what the delete would remove from the live session list.
-  const [projectDeleteTarget, setProjectDeleteTarget] = useState<ProjectDeleteTarget | null>(null)
-
-  // The session awaiting delete confirmation (`null` = no dialog), with the
-  // Projects folder its Delete was pressed in, if any. A sidebar row's Delete
-  // lands here; the dialog's confirm runs the deletion, with the sessions that
-  // list nests under it when asked (F-36). The dialog reads the row from the
-  // live list, so one deleted elsewhere meanwhile closes it.
-  const [sessionDeleteTarget, setSessionDeleteTarget] = useState<SessionDeleteTarget | null>(null)
-  const requestSessionDelete = useMemo(
-    () => createShellRequestSessionDelete(setSessionDeleteTarget),
-    [],
-  )
-  // A confirmed delete runs one session at a time: each resolves `true` on the
-  // runtime's `session.removed` for it, or `false` when the timeout ends the wait.
-  const deleteAndAwaitRemoval = useMemo(
-    () => createShellDeleteAndAwaitRemoval(handleDeleteThread, sessionRemovalWaitersRef),
-    [handleDeleteThread],
-  )
-
-  // Launch a session of `templateType` bound to `projectRoot`, from a project
-  // node's ⋯ menu. The folder is bound AT CREATION (`openNewSession`'s second
-  // argument), which is what makes a `code` session created this way skip the
-  // forced folder picker: `createSessionInitPayload` reads the folder back via
-  // `getSessionProjectRoot`, so the runtime resolves a real project root and
-  // `needsProjectFolder` never goes true. Verified by the e2e
-  // "creates a code session in a project WITHOUT the folder picker".
-  const handleLaunchInProject = useMemo(
-    () => createShellHandleLaunchInProject(openNewSession),
-    [openNewSession],
-  )
-  // "+" on the Projects header: native folder picker → registered project, then
-  // a code session in it. A cancel (no path) is a silent no-op.
-  const handleAddProject = useMemo(
-    () => createShellHandleAddProject(hostBridgeTransport, handleLaunchInProject),
-    [hostBridgeTransport, handleLaunchInProject],
-  )
-  // A folder template with no project yet opens the folder picker first.
-  const startInNewProject = useMemo(
-    () => createShellStartInNewProject(hostBridgeTransport, handleLaunchInProject),
-    [hostBridgeTransport, handleLaunchInProject],
-  )
-  const canStartInNewProject = useMemo(
-    () => createShellCanStartInNewProject(runtimeCapabilities, sessionItemsRef),
-    [runtimeCapabilities],
-  )
-
-  // The sidebar launcher row: a CLI type first asks for its folder (F-34);
-  // a cancel creates nothing. Every other type opens at once.
-  const [cliLaunchType, setCliLaunchType] = useState<string | null>(null)
-  const handleLaunchThread = useMemo(
-    () => createShellHandleLaunchThread(setCliLaunchType, openNewSession, canStartInNewProject, startInNewProject),
-    [openNewSession, canStartInNewProject, startInNewProject],
-  )
-  const launchCliIn = useMemo(
-    () => createShellLaunchCliIn(cliLaunchType, setCliLaunchType, handleLaunchInProject),
-    [cliLaunchType, handleLaunchInProject],
-  )
-  const pickCliFolder = useMemo(
-    () => createShellPickCliFolder(hostBridgeTransport, launchCliIn),
-    [hostBridgeTransport, launchCliIn],
-  )
-
-  // Copy a project's path (⋯ menu). Mirrors the composer chip's Copy path.
-  const handleCopyProjectPath = useMemo(
-    () => createShellHandleCopyProjectPath(),
-    [],
-  )
-
-  // Reveal the bound folder in the native OS file manager (chip "Show in
-  // Explorer"). Fire-and-forget; chromium-host only (mock/dev hosts reject).
-  const handleRevealProjectFolder = useMemo(
-    () => createShellHandleRevealProjectFolder(hostBridgeTransport),
-    [hostBridgeTransport],
-  )
+  const {
+    handleSelectProjectFolder, handleOpenProjectFolder, addedProjectPaths, addedProjectOrder,
+    projectDeleteTarget, setProjectDeleteTarget, sessionDeleteTarget, setSessionDeleteTarget,
+    requestSessionDelete, deleteAndAwaitRemoval, handleLaunchInProject, handleAddProject,
+    cliLaunchType, setCliLaunchType, handleLaunchThread, launchCliIn, pickCliFolder,
+    handleCopyProjectPath, handleRevealProjectFolder,
+  } = useShellProjectActions({
+    hostBridgeTransport, runtimeCapabilities, sessionRemovalWaitersRef, getSessionTemplateType,
+    openNewSession, rebindProjectFolder, updateSessionMetadata, sessionItemsRef,
+    handleDeleteThread,
+  })
 
   // Resolve the persisted draft for each mounted thread up-front so the
   // map below stays cheap. `sessions` is the merged local+remote list;

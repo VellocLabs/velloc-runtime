@@ -285,6 +285,7 @@ describe('the sidebar delete, wired as the shell wires it', () => {
 const shellSource = readFileSync(join(__dirname, '..', 'browser', 'webview', 'MultiSessionShell.tsx'), 'utf8')
 const shellFile = ts.createSourceFile('MultiSessionShell.tsx', shellSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 const threadSource = readFileSync(join(__dirname, '..', 'browser', 'webview', 'shellSessionThread.tsx'), 'utf8')
+const projectActionsSource = readFileSync(join(__dirname, '..', 'browser', 'webview', 'useShellProjectActions.ts'), 'utf8')
 const threadFile = ts.createSourceFile('shellSessionThread.tsx', threadSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
 
 /** Each JSX element named `tag` in `file`, with its attributes' source text by name. */
@@ -340,7 +341,7 @@ describe('MultiSessionShell wiring', () => {
   })
 
   it("keeps the Delete's Projects folder on the confirmation target", () => {
-    expect(shellSource).toMatch(/const requestSessionDelete = useMemo\(\s*\(\) => createShellRequestSessionDelete\(setSessionDeleteTarget\)/)
+    expect(projectActionsSource).toMatch(/const requestSessionDelete = useMemo\(\s*\(\) => createShellRequestSessionDelete\(setSessionDeleteTarget\)/)
     const threadActions = readFileSync(join(__dirname, '..', 'browser', 'webview', 'shellThreadActions.ts'), 'utf8')
     const body = /function createShellRequestSessionDelete\(([\s\S]*?)\n\}\n/.exec(threadActions)?.[1] ?? ''
     expect(body).toMatch(/\(sessionId: string, origin\?: SessionDeleteOrigin\)/)
@@ -357,7 +358,7 @@ describe('MultiSessionShell wiring', () => {
     expect(attrs.get('onShow')).toBe('focusSession')
     expect(attrs.get('onDelete')).toBe('deleteAndAwaitRemoval')
     expect(attrs.get('onClose')).toBeTruthy()
-    expect(shellSource).toMatch(
+    expect(projectActionsSource).toMatch(
       /const deleteAndAwaitRemoval = useMemo\(\s*\(\) => createShellDeleteAndAwaitRemoval\(handleDeleteThread, sessionRemovalWaitersRef\)/,
     )
   })
