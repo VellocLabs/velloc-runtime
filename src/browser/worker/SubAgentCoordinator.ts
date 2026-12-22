@@ -7,22 +7,14 @@
  * - finalize is idempotent
  */
 import type { TaskRegistry } from './TaskRegistry'
-import type { AgentRuntimeWorkerHandle } from './AgentRuntimeWorkerHandle'
 import type {
   AgentRuntimeWorkerInitPayload,
-  AgentWorkerInboundMessage,
   AgentWorkerOutboundMessage,
 } from './workerProtocol'
 import type { SessionWorkerInboundMessage } from './sharedWorkerProtocol'
-import type { BrowserLlmSelection } from '../bridge/protocol/nexus_llm'
-import type { BrowserConversationStorageBackend } from '../../sessions/sessionStore'
 import { setConversationStore } from '../../sessions/sessionStore'
 import { installProcessFs } from '../../utils/fs/runtimeFs'
-import {
-  createSidechainAgentId,
-  setActiveSidechainStore,
-} from '../../utils/sidechainTranscripts'
-import { mintTaskHandle } from '../../backgroundTasks/taskId'
+import { setActiveSidechainStore } from '../../utils/sidechainTranscripts'
 import {
   taskFileFromFinishedRecord,
   taskFileFromRunState,
@@ -36,7 +28,6 @@ import {
 import {
   MAX_SUBAGENT_DEPTH,
   MAX_FINISHED_SUBAGENTS,
-  MAX_SUBAGENT_CHANGE_DETAILS,
   type SubAgentRunState,
   type FinishedSubAgentRecord,
   type OwnerRuntimeGlobals,
@@ -47,162 +38,24 @@ import {
 import {
   subAgentRunStats,
   extractFinalAssistantText,
-  isSubAgentSessionId,
   finishedRecordToSnapshot,
   projectSubAgentTranscript,
-  resolveTaskOrigin,
-  type TaskOriginLink,
 } from './taskProjection'
 import type { NexusAgentChangeSection } from '../bridge/protocol/ui'
-import { routedViaOfRow } from '../../models/drivers/providerRouter'
-import {
-  byTurnStartDesc,
-  toTurnDiffMeta,
-  type TurnFileChange,
-  type TurnFullDiff,
-} from '../../utils/turnDiffs'
+import type { TurnFileChange } from '../../utils/turnDiffs'
+import type { SubAgentHost, SubAgentListEntry, SubAgentSnapshot } from './subAgentHost'
+import { spawnRunLaunch, resumeRunLaunch } from './subAgentLaunchPayload'
+import { runSubAgentTurn, submitTurn } from './subAgentTurnDrive'
+import { SubAgentShellWaits } from './SubAgentShellWaits'
+import { SubAgentChangeRollup } from './SubAgentChangeRollup'
+import { SubAgentEmitInterceptor } from './SubAgentEmitInterceptor'
 
 /** The parent's result for a background sub-agent stopped by the person's Deny (F-13). */
 export const SUBAGENT_STOPPED_BY_DENIAL =
   'Stopped: the user denied a permission request from this sub-agent, so it was stopped before it finished. It returned no report.'
 
-// --- Types ---
-
-export type SubAgentSnapshot = {
-  sessionId: string
-  status: 'running' | 'success' | 'error' | 'stopped'
-  description: string
-  taskType?: 'local_agent' | 'local_bash' | 'local_supershell' | 'local_plugin'
-  output: string
-  exitCode?: number | null
-  startedAt: number
-  updates?: number
-  lastActivityAt?: number
-  agentType?: string
-  /** A running sub-agent between turns: its background shells still running. */
-  awaitingShells?: number
-}
-
-export type SubAgentListEntry = {
-  sessionId: string
-  status: 'running' | 'success' | 'error' | 'stopped'
-  description: string
-  agentType?: string
-  startedAt: number
-  updates?: number
-  loopId?: string
-}
-
 type WaiterResolver = (snap: SubAgentSnapshot | null) => void
 
-/**
- * The PARENT session's own project binding, read from its committed init
- * (not from `lastInitTemplate`, which is whichever UI session booted LAST).
- * `cwd` is set only when the parent's working dir has diverged from its
- * project root — i.e. the parent is itself worktree-isolated — so a nested
- * spawn stays in that worktree.
- */
-export type ParentSessionBinding = {
-  projectRoot?: string
-  templateType?: string
-  cwd?: string
-}
-
-// --- Host interface ---
-
-export interface SubAgentHost {
-  getSnapshot(sessionId: string): SubAgentSnapshot | null
-  stop(sessionId: string): void
-  // --- Lifecycle capabilities ---
-  /** The reusable UI init payload; null before any UI session booted. */
-  getInitTemplate(): AgentRuntimeWorkerInitPayload | null
-  /** The parent session's LIVE model selection (not the boot template's). */
-  getParentModelSelection(spawnerSessionId: string): BrowserLlmSelection | null
-  /**
-   * The parent's own projectRoot / templateType / worktree cwd, or null when
-   * the parent has no live entry. The init template is a per-realm
-   * "most recent UI boot" snapshot, so a sub-agent that inherited its
-   * projectRoot/templateType from it ran in whichever project the user
-   * opened LAST — not the parent's. The parent's binding overrides those
-   * fields on spawn and resume.
-   */
-  getParentSessionBinding(spawnerSessionId: string): ParentSessionBinding | null
-  /** The parent's captured per-runtime globals (falling back to the parent
-   *  worker's live report — never the shared process slot). */
-  getOwnerGlobals(spawnerSessionId: string): OwnerRuntimeGlobals | undefined
-  /** Route + stamp the run's per-session storage backend. */
-  prepareWorkerStorage(
-    sessionId: string,
-    payload: AgentRuntimeWorkerInitPayload,
-    spawnerSessionId?: string,
-  ): BrowserConversationStorageBackend | null
-  /** Allocate a worker via the SessionWorkerFactory recipe. */
-  createWorker(
-    sessionId: string,
-    backend: BrowserConversationStorageBackend | null,
-  ): { worker: AgentRuntimeWorkerHandle; instanceId: string }
-  /** Register the background-run session entry (no ports). `binding` is the
-   *  run's own projectRoot / templateType, so a sub-agent that spawns a
-   *  sub-agent of its own is a parent `getParentSessionBinding` can answer for. */
-  registerSessionEntry(
-    sessionId: string,
-    worker: AgentRuntimeWorkerHandle,
-    instanceId: string,
-    binding?: { projectRoot?: string; templateType?: string },
-  ): void
-  getSessionWorker(sessionId: string): AgentRuntimeWorkerHandle | undefined
-  /** Synchronous entry removal + delivery drop + async dispose. */
-  reapSessionEntry(sessionId: string): void
-  /** Unified disposal (fire C++ stop, clear ports, await dispose, delete). */
-  disposeManagedSession(
-    sessionId: string,
-    opts: { fireStop: boolean },
-  ): Promise<void>
-  /** Queue a finished result for delivery into the parent turn. */
-  deliverTaskResult(
-    spawnerSessionId: string,
-    result: NexusTaskDeliveryResult,
-  ): void
-  /** Route a live run's `worker.bridgeRequest` to the host bridge. */
-  routeBridgeRequest(sessionId: string, payload: unknown): void
-  scheduleSummary(): void
-  /** Best-effort write of the sub-agent's on-disk `task.json` (see
-   *  subAgentTaskFile.ts) — the restart-restore seed. Never awaited. */
-  persistSubAgentTaskFile(
-    spawnerSessionId: string,
-    sessionId: string,
-    json: string,
-  ): void
-  /**
-   * A run reached its terminal record (finished, failed or stopped): ask the
-   * owning session's hooks about its report. `parentAgentId` is the public id
-   * of the sub-agent that launched it, absent for a session's own. Undefined
-   * when nothing is to be asked; the promise never rejects. Optional.
-   */
-  reportSubAgent?(
-    record: FinishedSubAgentRecord,
-    parentAgentId: string | undefined,
-  ): Promise<SubAgentReportSettlement> | undefined
-  /** The file changes of a sub-agent owned by `ownerSessionId` changed. */
-  agentChangesChanged?(ownerSessionId: string): void
-  /** Running background shells the session owns. Absent = none are tracked. */
-  runningShellCount?(sessionId: string): number
-  /** Public task ids of the background shells the session owns that are
-   *  still running. */
-  runningShellTaskIds?(sessionId: string): string[]
-  /** Whether a task result is queued for the session. */
-  hasTaskNotifications?(sessionId: string): boolean
-  /** Take every task result queued for the session as one notification
-   *  prompt, or null when none is queued. */
-  takeTaskNotifications?(sessionId: string): string | null
-  /** Move every task result queued for `fromSessionId` to `toSessionId`'s queue. */
-  handOverTaskResults?(fromSessionId: string, toSessionId: string): void
-  /** Kill the background shells the session owns (a stopped run). */
-  stopOwnedShells?(sessionId: string): void
-  /** Poll the session's running shells at the normal cadence until the
-   *  returned release is called. */
-  holdShellPolling?(sessionId: string): () => void
-}
 
 /** Install one runtime's process-global singletons. No-op without a snapshot. */
 function installRuntimeGlobals(globals: OwnerRuntimeGlobals | undefined): void {
@@ -230,15 +83,28 @@ export class SubAgentCoordinator {
   // completion.
   private readonly aborts = new Map<string, AbortController>()
   private readonly pendingTeardowns = new Map<string, Promise<void>>()
-  /** Runs between turns, woken by a shell result or the last shell ending,
-   *  by native id. */
-  private readonly shellWaits = new Map<string, () => void>()
+  private readonly shells: SubAgentShellWaits
+  private readonly changeRollup: SubAgentChangeRollup
+  private readonly emitInterceptor: SubAgentEmitInterceptor
 
   constructor(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private readonly registry: TaskRegistry<any, any>,
     private readonly host: SubAgentHost,
-  ) {}
+  ) {
+    this.shells = new SubAgentShellWaits(host, id => this.agentTask(id))
+    this.changeRollup = new SubAgentChangeRollup(
+      registry,
+      host,
+      id => this.agentTask(id),
+      id => this.finishedAgent(id),
+    )
+    this.emitInterceptor = new SubAgentEmitInterceptor(
+      host,
+      id => this.agentTask(id),
+      spawnerSessionId => this.changeRollup.notifyChanges(spawnerSessionId),
+    )
+  }
 
   // --- Registry narrowing (local mirrors of the Manager accessors) ---
 
@@ -394,27 +260,7 @@ export class SubAgentCoordinator {
   spawn(params: SubAgentSpawnParams): string | null {
     const template = this.host.getInitTemplate()
     if (!template) return null
-    const {
-      spawnerSessionId,
-      prompt,
-      description,
-      agentType,
-      systemPrompt,
-      model,
-      modelProviderId,
-      modelThinkingTier,
-      allowTools,
-      disallowTools,
-      declaredMode,
-      projectRoot,
-      cwd,
-      onCleanup,
-      forkSeedMessages,
-      forkExactTools,
-      forkNotOffered,
-      routineOriginId,
-      background,
-    } = params
+    const { spawnerSessionId } = params
 
     // Recursion cap. A top-level UI parent is absent from the live map
     // (depth 0); a sub-agent spawning a sub-agent is depth+1 (its own run
@@ -422,147 +268,13 @@ export class SubAgentCoordinator {
     const parentDepth = this.agentTask(spawnerSessionId)?.depth ?? 0
     if (parentDepth >= MAX_SUBAGENT_DEPTH) return null
 
-    const agentId = params.agentId ?? createSidechainAgentId(agentType ?? description ?? 'subagent')
-    const sessionId = `subagent-${agentId}`
-    // Public kind-prefixed task id (`a…`) — the model/drawer/control handle returned
-    // to the SpawnAgentTool. The worker/storage/routing all keep the native `sessionId`
-    // (`subagent-…`); the registry indexes `taskId → sessionId`.
-    const taskId = mintTaskHandle('local_agent')
-
-    // A sub-agent without `model` runs on the PARENT's live selection (the template only holds the boot
-    // model); an explicit `model` wins.
-    const parentSelection = this.host.getParentModelSelection(spawnerSessionId)
-    // A TIER-resolved spawn (`modelProviderId` set — the Agent tool's
-    // `model: 'fast'|'balanced'|'best'` param) carries the full pair so the
-    // worker takes the exact requestedSelection path, plus the parent's live
-    // selection as `modelFallbackSelection`: if the requested pair is not
-    // enabled in the live catalog, resolution falls back to the PARENT's
-    // model — a tier request must never land on a third, unrelated model
-    // (the bare-id path below keeps its historical defaultSelection
-    // fallback).
-    const modelOverride: Partial<AgentRuntimeWorkerInitPayload> = model
-      ? modelProviderId
-        ? {
-            userSpecifiedProviderId: modelProviderId,
-            userSpecifiedModel: model,
-            // A USER pin's declared effort (specific policy / dictionary
-            // pin). Plain tier spawns omit it and boot the model's catalog
-            // default tier.
-            ...(modelThinkingTier
-              ? { userSpecifiedThinkingTier: modelThinkingTier }
-              : {}),
-            ...(parentSelection ? { modelFallbackSelection: parentSelection } : {}),
-          }
-        : { userSpecifiedModel: model }
-      : parentSelection
-        ? {
-            userSpecifiedProviderId: parentSelection.providerId,
-            userSpecifiedModel: parentSelection.modelId,
-            ...(parentSelection.thinkingTier
-              ? { userSpecifiedThinkingTier: parentSelection.thinkingTier }
-              : {}),
-          }
-        : {}
-    // The model this run effectively boots on (for the detail view's "Model"
-    // line): the explicit `model` when set, else the inherited parent selection.
-    // This is the spawn-time GUESS — `setModel` refreshes it with the
-    // selection the worker actually applied (catalog fallback truth).
-    const effectiveModel = model ?? parentSelection?.modelId
-    // The effort this run boots on (for the detail view's "Effort" line): a
-    // tier-resolved spawn's declared tier wins; an inherited run shows the
-    // parent's live tier. Absent when the run uses the model's catalog default.
-    const effort = modelThinkingTier ?? parentSelection?.thinkingTier
-    // Project binding comes from the PARENT, not the template. The template
-    // is the most recent UI `worker.init` of ANY session, so with two projects
-    // open a sub-agent spawned from A ran in B's project on B's template. An
-    // explicit worktree `projectRoot` (canonical repo root) still wins; no
-    // live parent (test seeds, a spawn racing its parent's teardown) keeps
-    // the template's fields as before.
-    const parent = this.host.getParentSessionBinding(spawnerSessionId)
-    const boundProjectRoot = projectRoot ?? parent?.projectRoot
-    const boundCwd = cwd ?? parent?.cwd
-
-    const initPayload: AgentRuntimeWorkerInitPayload = {
-      ...template,
-      sessionId,
-      // Fresh isolated context: a named subagent_type's own system prompt
-      // REPLACES the default. The model comes from `modelOverride` above — an
-      // explicit `model` wins, else the parent's LIVE selection (not the stale
-      // boot model frozen in the template).
-      ...(systemPrompt ? { customSystemPrompt: systemPrompt } : {}),
-      ...modelOverride,
-      // Per-agent tool scope — applied worker-side in
-      // createBrowserRuntime after dynamic tools are built. `isSubAgent` gates
-      // the plan-tool strip there (a general-purpose subagent sets no
-      // allow/deny, so the scope lists alone can't flag it as a subagent).
-      isSubAgent: true,
-      // Its tool calls pass the mods of the slot it runs under.
-      modParentSessionId: spawnerSessionId,
-      ...(allowTools ? { subAgentAllowTools: allowTools } : {}),
-      ...(disallowTools ? { subAgentDisallowTools: disallowTools } : {}),
-      ...(declaredMode ? { subAgentDeclaredMode: declaredMode } : {}),
-      // Background FORK: seed the parent's conversation as the worker's initial
-      // messages and keep the parent's exact tool pool, so the fork continues
-      // the parent's context with a cache-compatible prefix (it boots from the
-      // same template, so prompt + tools reconstruct the parent's).
-      ...(forkSeedMessages ? { forkSeedMessages } : {}),
-      ...(forkExactTools ? { forkExactTools: true } : {}),
-      ...(forkNotOffered && forkNotOffered.length > 0 ? { forkNotOffered } : {}),
-      // Its loop's `tool.offer` names the type.
-      ...(agentType ? { subAgentType: agentType } : {}),
-      // Worktree isolation: storage/memory stay on the repo root (`projectRoot`), only the cwd moves
-      // (`cwdOverride`). With a live parent these OVERRIDE the template's values, `undefined` included.
-      ...(parent
-        ? { projectRoot: boundProjectRoot, templateType: parent.templateType }
-        : boundProjectRoot
-          ? { projectRoot: boundProjectRoot }
-          : {}),
-      ...(boundCwd ? { cwdOverride: boundCwd } : {}),
-      // Own trace lineage; not a routine/teammate run.
-      traceId: undefined,
-      isHeadless: undefined,
-      routineId: undefined,
-      // ...but routine PROVENANCE is inherited, unlike the two fields above.
-      // The sub-agent is not a routine session (no RoutineSignal, no headless
-      // boot branch) yet its work is still the routine's, so the recursion
-      // guard must see it: without this a routine could register more
-      // routines simply by asking the Agent tool to.
-      routineOriginId,
-      isTeammate: undefined,
-      teamName: undefined,
-      teammateName: undefined,
-    }
-
-    const state: SubAgentRunState = {
-      type: 'local_agent',
-      taskId,
-      spawnerSessionId,
-      sessionId,
-      agentId,
-      description,
-      agentType,
-      prompt,
-      messages: [],
-      completed: false,
-      depth: parentDepth + 1,
-      ...(background ? { background: true } : {}),
-      startedAt: Date.now(),
-      lastActivityAt: Date.now(),
-      systemPrompt,
-      model,
-      modelProviderId,
-      effectiveModel,
-      effort,
-      allowTools,
-      disallowTools,
-      declaredMode,
-      // The bound root (worktree repo root, else the parent's), so a resume
-      // re-anchors on the same project even once the parent is gone.
-      projectRoot: boundProjectRoot,
-      routineOriginId,
-      onCleanup,
-      ...((boundCwd ?? boundProjectRoot) ? { workDir: boundCwd ?? boundProjectRoot } : {}),
-    }
+    const { sessionId, taskId, initPayload, state } = spawnRunLaunch(
+      params,
+      template,
+      parentDepth,
+      this.host.getParentModelSelection(spawnerSessionId),
+      this.host.getParentSessionBinding(spawnerSessionId),
+    )
     this.launchWorker(sessionId, initPayload, state)
     return taskId
   }
@@ -589,76 +301,7 @@ export class SubAgentCoordinator {
     // Same rule as `spawn`: the run's recorded root wins, else the parent's
     // own binding — never the template's, which may be another session's.
     const parent = this.host.getParentSessionBinding(rec.spawnerSessionId)
-    const boundProjectRoot = rec.projectRoot ?? parent?.projectRoot
-
-    const initPayload: AgentRuntimeWorkerInitPayload = {
-      ...template,
-      sessionId,
-      ...(rec.systemPrompt ? { customSystemPrompt: rec.systemPrompt } : {}),
-      ...(rec.model ? { userSpecifiedModel: rec.model } : {}),
-      // Tier-resolved runs stored the provider pair — re-inject it so the
-      // resume boots the exact same selection (no modelFallbackSelection on
-      // resume: generic catalog resolution applies).
-      ...(rec.modelProviderId ? { userSpecifiedProviderId: rec.modelProviderId } : {}),
-      // Subagent resume — same plan-tool-strip gate as the fresh spawn above.
-      isSubAgent: true,
-      modParentSessionId: rec.spawnerSessionId,
-      ...(rec.agentType ? { subAgentType: rec.agentType } : {}),
-      ...(rec.allowTools ? { subAgentAllowTools: rec.allowTools } : {}),
-      ...(rec.disallowTools ? { subAgentDisallowTools: rec.disallowTools } : {}),
-      ...(rec.declaredMode ? { subAgentDeclaredMode: rec.declaredMode } : {}),
-      ...(parent
-        ? { projectRoot: boundProjectRoot, templateType: parent.templateType }
-        : boundProjectRoot
-          ? { projectRoot: boundProjectRoot }
-          : {}),
-      ...(parent?.cwd ? { cwdOverride: parent.cwd } : {}),
-      traceId: undefined,
-      isHeadless: undefined,
-      routineId: undefined,
-      // A resume continues the SAME logical run, so it keeps that run's
-      // routine provenance (recorded at spawn) — the spawning turn is long
-      // gone and cannot be re-read.
-      routineOriginId: rec.routineOriginId,
-      isTeammate: undefined,
-      teamName: undefined,
-      teammateName: undefined,
-    }
-    const state: SubAgentRunState = {
-      type: 'local_agent',
-      taskId: rec.taskId,
-      spawnerSessionId: rec.spawnerSessionId,
-      sessionId,
-      agentId: rec.agentId,
-      description: rec.description,
-      agentType: rec.agentType,
-      prompt,
-      messages: [],
-      completed: false,
-      // Resuming continues the same logical run — it does NOT deepen nesting.
-      depth: rec.depth,
-      // A resumed run is not waited on: it reports to its parent when done.
-      background: true,
-      startedAt: Date.now(),
-      lastActivityAt: Date.now(),
-      systemPrompt: rec.systemPrompt,
-      model: rec.model,
-      // The finished record written when this run settles copies these off
-      // the live state; dropping them here lost the provider pair and the
-      // detail view's "Model" line on every resumed run.
-      modelProviderId: rec.modelProviderId,
-      effectiveModel: rec.effectiveModel,
-      effort: rec.effort,
-      ...(rec.servedBy ? { servedBy: rec.servedBy } : {}),
-      allowTools: rec.allowTools,
-      disallowTools: rec.disallowTools,
-      declaredMode: rec.declaredMode,
-      projectRoot: boundProjectRoot,
-      // Keep the provenance on the live state too, so a SECOND resume (which
-      // reads the record written when this one finishes) still carries it.
-      routineOriginId: rec.routineOriginId,
-      priorStats: rec.stats,
-    }
+    const { initPayload, state } = resumeRunLaunch(rec, template, parent, sessionId, prompt)
     // No longer terminal — it's live again. (A fresh terminal record is written
     // when this resumed run finalizes.)
     this.registry.deleteFinished(sessionId)
@@ -736,20 +379,20 @@ export class SubAgentCoordinator {
     // consume — so the emit path can never reap the session while
     // executeSubmit is still unwinding.
     void (async () => {
-      let terminal = await this.runSubAgentTurn(
+      let terminal = await runSubAgentTurn(
         worker,
         sessionId,
         initPayload,
         state,
       )
       while (terminal.status === 'success' && !abort.signal.aborted) {
-        if (this.runningShells(sessionId) === 0 && !this.host.hasTaskNotifications?.(sessionId)) break
+        if (this.shells.runningShells(sessionId) === 0 && !this.host.hasTaskNotifications?.(sessionId)) break
         this.reportTurn(state, terminal.summary, this.host.runningShellTaskIds?.(sessionId) ?? [])
-        if (!(await this.awaitShellResult(sessionId, state, abort.signal))) break
+        if (!(await this.shells.awaitShellResult(sessionId, state, abort.signal))) break
         const prompt = this.host.takeTaskNotifications?.(sessionId) ?? null
         if (!prompt) break
         installRuntimeGlobals(worker.getRuntimeGlobals?.())
-        terminal = await this.submitTurn(worker, state, prompt, 'task_delivery')
+        terminal = await submitTurn(worker, state, prompt, 'task_delivery')
       }
       this.finalizeSubAgentRun(sessionId, terminal.status, terminal.summary)
     })()
@@ -779,147 +422,17 @@ export class SubAgentCoordinator {
     })
   }
 
-  /**
-   * Contract: hold a run between turns until a shell result is queued for it
-   * or its last running shell ends; false when the run was aborted meanwhile.
-   * No timeout: a shell that never ends keeps the run waiting until it is
-   * stopped. `awaitingShells` shows the running count meanwhile. (F-2)
-   */
-  private async awaitShellResult(
-    sessionId: string,
-    state: SubAgentRunState,
-    signal: AbortSignal,
-  ): Promise<boolean> {
-    const ready = (): boolean =>
-      (this.host.hasTaskNotifications?.(sessionId) ?? false) || this.runningShells(sessionId) === 0
-    if (ready()) return !signal.aborted
-    state.awaitingShells = this.runningShells(sessionId)
-    this.host.scheduleSummary()
-    const releasePolling = this.host.holdShellPolling?.(sessionId)
-    await new Promise<void>(resolve => {
-      const done = (): void => {
-        if (this.shellWaits.get(sessionId) === done) this.shellWaits.delete(sessionId)
-        signal.removeEventListener('abort', done)
-        releasePolling?.()
-        resolve()
-      }
-      const check = (): void => {
-        if (signal.aborted || ready()) done()
-      }
-      this.shellWaits.set(sessionId, check)
-      signal.addEventListener('abort', done, { once: true })
-      check()
-    })
-    delete state.awaitingShells
-    this.host.scheduleSummary()
-    return !signal.aborted
-  }
-
-  /** The count of running background shells `sessionId` owns changed; called
-   *  after the ended shell's result, if any, was queued. */
   runningShellsChanged(sessionId: string, running: number): void {
-    const state = this.agentTask(sessionId)
-    if (!state || state.awaitingShells === undefined) return
-    state.awaitingShells = running
-    this.host.scheduleSummary()
-    this.shellWaits.get(sessionId)?.()
+    this.shells.runningShellsChanged(sessionId, running)
   }
 
-  /** A task result was queued for `sessionId`: wake it if it is between turns. */
   taskResultQueued(sessionId: string): void {
-    this.shellWaits.get(sessionId)?.()
-  }
-
-  private runningShells(sessionId: string): number {
-    return this.host.runningShellCount?.(sessionId) ?? 0
-  }
-
-  /**
-   * Contract: a run that ends kills its running shells (each kept as a
-   * `stopped` record) and, unless its parent is going away with it, hands any
-   * result still queued for it to the parent, so nothing is lost with the
-   * session.
-   */
-  private releaseShells(sessionId: string, spawnerSessionId: string, handOver: boolean): void {
-    if (this.runningShells(sessionId) > 0) this.host.stopOwnedShells?.(sessionId)
-    if (handOver) this.host.handOverTaskResults?.(sessionId, spawnerSessionId)
+    this.shells.taskResultQueued(sessionId)
   }
 
   /** A live run's results stay queued for its own follow-up turn. */
   holdsDeliveryFor(sessionId: string): boolean {
     return this.agentTask(sessionId) !== undefined
-  }
-
-  /**
-   * Drive a sub-agent run's init + single turn and compute its terminal
-   * result. NEVER finalizes — the caller owns the single
-   * `finalizeSubAgentRun` call site. A `worker.error` recorded by the emit
-   * interceptor outranks a clean-looking settle.
-   */
-  private async runSubAgentTurn(
-    worker: AgentRuntimeWorkerHandle,
-    sessionId: string,
-    initPayload: AgentRuntimeWorkerInitPayload,
-    state: SubAgentRunState,
-  ): Promise<{ status: 'success' | 'error' | 'stopped'; summary: string }> {
-    try {
-      await worker.receiveFrame({
-        type: 'worker.init',
-        sessionId,
-        payload: initPayload,
-      } as SessionWorkerInboundMessage)
-    } catch (err) {
-      return {
-        status: 'error',
-        summary: err instanceof Error ? err.message : String(err),
-      }
-    }
-
-    return this.submitTurn(worker, state, state.prompt, 'user')
-  }
-
-  /** Drive one turn of a booted run and compute its terminal result. */
-  private async submitTurn(
-    worker: AgentRuntimeWorkerHandle,
-    state: SubAgentRunState,
-    prompt: string,
-    source: 'user' | 'task_delivery',
-  ): Promise<{ status: 'success' | 'error' | 'stopped'; summary: string }> {
-    try {
-      const result = worker.submitAndWait
-        ? await worker.submitAndWait(
-            { type: 'worker.submitMessage', payload: { prompt } } as Extract<AgentWorkerInboundMessage, { type: 'worker.submitMessage' }>,
-            source,
-          )
-        : { status: 'completed' as const }
-
-      if (result.status === 'failed') {
-        return { status: 'error', summary: result.message }
-      }
-      if (result.status === 'aborted') {
-        return {
-          status: 'stopped',
-          summary: extractFinalAssistantText(state.messages),
-        }
-      }
-    } catch (err) {
-      return {
-        status: 'error',
-        summary: err instanceof Error ? err.message : String(err),
-      }
-    }
-
-    // Turn settled as completed. A worker.error the emit interceptor
-    // recorded mid-run outranks the clean settle — the run surfaced an
-    // error the parent must see (the removed emit-path finalize used to
-    // report it immediately; it is now reported once, here).
-    if (state.emitErrorSummary !== undefined) {
-      return { status: 'error', summary: state.emitErrorSummary }
-    }
-    return {
-      status: 'success',
-      summary: extractFinalAssistantText(state.messages),
-    }
   }
 
   // --- Terminal transitions ---
@@ -940,7 +453,7 @@ export class SubAgentCoordinator {
   ): void {
     const state = this.agentTask(sessionId)
     if (!state) return
-    this.releaseShells(sessionId, state.spawnerSessionId, true)
+    this.shells.releaseShells(sessionId, state.spawnerSessionId, true)
     this.registry.deleteLive(sessionId)
     this.aborts.delete(sessionId)
     // Restore the owner runtime's process globals BEFORE `recordFinishedSubAgent`
@@ -1119,7 +632,7 @@ export class SubAgentCoordinator {
     // installed as the global and the parent's next read hangs on a dropped
     // bridge response — the same deadlock TaskOutput(block) hit.
     this.restoreOwnerGlobals(run)
-    this.releaseShells(nativeId, run.spawnerSessionId, true)
+    this.shells.releaseShells(nativeId, run.spawnerSessionId, true)
     // Prevent an immediate resume from reusing this session id until native
     // teardown and worktree cleanup have both settled.
     const teardown = this.teardown(nativeId)
@@ -1150,7 +663,7 @@ export class SubAgentCoordinator {
     const state = this.agentTask(sessionId)
     this.aborts.get(sessionId)?.abort()
     this.aborts.delete(sessionId)
-    if (state) this.releaseShells(sessionId, state.spawnerSessionId, false)
+    if (state) this.shells.releaseShells(sessionId, state.spawnerSessionId, false)
     this.registry.deleteLive(sessionId)
     // Finalize and stopRun both restore the owner runtime's
     // process globals — but this path (the parent-close cascade) did NOT,
@@ -1213,7 +726,7 @@ export class SubAgentCoordinator {
   private recordFinishedSubAgent(record: FinishedSubAgentRecord): void {
     this.registry.recordFinished(record.sessionId, record)
     this.registry.evictFinishedOverCap('local_agent', MAX_FINISHED_SUBAGENTS)
-    this.dropOldChangeHunks()
+    this.changeRollup.dropOldChangeHunks()
     // Restart-restore seed: flip the on-disk `task.json` from `running` to the
     // terminal record (status/summary/finishedAt). Best-effort.
     this.host.persistSubAgentTaskFile(
@@ -1224,7 +737,7 @@ export class SubAgentCoordinator {
     // A terminal transition (running → success/error/stopped) changes the
     // bar's rows; push it (UI-F1). Single point for both finalize and stop.
     this.host.scheduleSummary()
-    if (record.changes?.length) this.notifyChanges(record.spawnerSessionId)
+    if (record.changes?.length) this.changeRollup.notifyChanges(record.spawnerSessionId)
     const asked = this.host.reportSubAgent?.(record, this.agentTask(record.spawnerSessionId)?.taskId)
     if (!asked) {
       this.resolveWaiters(record.sessionId)
@@ -1264,125 +777,25 @@ export class SubAgentCoordinator {
 
   // --- File changes rolled up to the owning session (F-2) ---
 
-  /** The user-facing session a sub-agent launched from `spawnerSessionId`
-   *  belongs to, or null when the chain is broken. */
   ownerSessionOf(spawnerSessionId: string): string | null {
-    if (!isSubAgentSessionId(spawnerSessionId)) return spawnerSessionId || null
-    return resolveTaskOrigin(spawnerSessionId, id => this.originLink(id))?.ownerSessionId ?? null
+    return this.changeRollup.ownerSessionOf(spawnerSessionId)
   }
 
-  /** The file-change sections of every sub-agent `ownerSessionId` owns that
-   *  changed a file: newest-started first, each turn newest first, no hunks. */
   changeSections(ownerSessionId: string): NexusAgentChangeSection[] {
-    const sections: Array<NexusAgentChangeSection & { startedAt: number }> = []
-    const add = (
-      run: ChangeSource,
-      status: NexusAgentChangeSection['status'],
-    ): void => {
-      const turns = run.changes?.filter(turn => turn.files.length > 0) ?? []
-      if (turns.length === 0) return
-      if (this.ownerSessionOf(run.spawnerSessionId) !== ownerSessionId) return
-      sections.push({
-        taskId: run.taskId,
-        description: run.description,
-        ...(run.agentType ? { agentType: run.agentType } : {}),
-        status,
-        ...(run.workDir ? { workDir: run.workDir } : {}),
-        turns: turns.map(toTurnDiffMeta).sort(byTurnStartDesc),
-        startedAt: run.startedAt,
-      })
-    }
-    for (const run of this.registry.liveByType('local_agent')) add(run, 'running')
-    for (const rec of this.registry.finishedByType('local_agent')) add(rec, rec.status)
-    sections.sort((a, b) => b.startedAt - a.startedAt)
-    return sections.map(({ startedAt: _startedAt, ...section }) => section)
+    return this.changeRollup.changeSections(ownerSessionId)
   }
 
-  /** One turn's file changes (with hunks, when kept) of a sub-agent by its
-   *  public task id; null when the agent or the turn is unknown. */
   turnDiffFiles(taskId: string, turnIndex: number): TurnFileChange[] | null {
-    const id = this.registry.resolveNative(taskId)
-    const changes = (this.agentTask(id) ?? this.finishedAgent(id))?.changes
-    return changes?.find(turn => turn.turnIndex === turnIndex)?.files ?? null
-  }
-
-  private originLink(nativeSessionId: string): TaskOriginLink | undefined {
-    return this.agentTask(nativeSessionId) ?? this.finishedAgent(nativeSessionId)
-  }
-
-  private notifyChanges(spawnerSessionId: string): void {
-    const owner = this.ownerSessionOf(spawnerSessionId)
-    if (owner) this.host.agentChangesChanged?.(owner)
-  }
-
-  /** Keeps the hunks of the newest {@link MAX_SUBAGENT_CHANGE_DETAILS}
-   *  finished records that have changes; older ones keep counts only. */
-  private dropOldChangeHunks(): void {
-    // Newest recorded first; reversed before the stable sort so runs that
-    // finished in the same millisecond keep the later-recorded one.
-    const withHunks: FinishedSubAgentRecord[] = [...this.registry.finishedByType('local_agent')]
-      .reverse()
-      .filter(rec => rec.changes?.some(hasHunks))
-      .sort((a, b) => b.finishedAt - a.finishedAt)
-    for (const rec of withHunks.slice(MAX_SUBAGENT_CHANGE_DETAILS)) {
-      rec.changes = rec.changes!.map(withoutHunks)
-    }
+    return this.changeRollup.turnDiffFiles(taskId, turnIndex)
   }
 
   // --- Live-run emit interception ---
 
-  /**
-   * Background sub-agent interception (worker-hosted Agent tool). Mirrors the
-   * headless interceptor: accumulate stream events for final-text extraction,
-   * RECORD terminal signals (the single finalizer in the
-   * submitAndWait path consumes them), still route bridge requests so
-   * the sub-agent's model / fs.* requests reach the host. No ports → no broadcast.
-   * Returns false when the session is not a live sub-agent run.
-   */
   interceptEmit(
     sessionId: string,
     message: AgentWorkerOutboundMessage,
   ): boolean {
-    const subAgentState = this.agentTask(sessionId)
-    if (!subAgentState) return false
-    if (message.type === 'worker.stream') {
-      const event = (message.payload as { event?: unknown })?.event
-      if (event !== undefined) {
-        subAgentState.messages.push(event)
-        const via = routedViaOfRow(event)
-        if (via) subAgentState.servedBy = via
-        // Liveness (G5): record activity so TaskOutput/AgentList can show the
-        // run is making progress (and how long since the last update).
-        subAgentState.lastActivityAt = Date.now()
-        // Push the bumped update count to the human-facing
-        // Background Tasks drawer (UI-F1) — coalesced by scheduleSummary, so
-        // a burst of stream events flushes at most once per SUMMARY_COALESCE_MS.
-        this.host.scheduleSummary()
-      }
-    } else if (message.type === 'worker.turnDiffHistory') {
-      const full = message.payload.full
-      if (full) {
-        subAgentState.changes = full
-        this.notifyChanges(subAgentState.spawnerSessionId)
-      }
-    } else if (message.type === 'worker.completed') {
-      // Mark only — the submitAndWait resolution path
-      // (`runSubAgentTurn`) settles for this same turn and finalizes exactly
-      // once, so the emit path can never reap the session mid-unwind.
-      subAgentState.completed = true
-    } else if (message.type === 'worker.error') {
-      // Record for the single finalizer to consume. First error wins — a
-      // cascade of follow-on errors must not overwrite the root cause.
-      subAgentState.completed = true
-      if (subAgentState.emitErrorSummary === undefined) {
-        const payload = message.payload as { code?: string; message?: string }
-        subAgentState.emitErrorSummary = `Sub-agent failed: ${payload?.code ?? 'unknown'} — ${payload?.message ?? ''}`
-      }
-    }
-    if (message.type === 'worker.bridgeRequest') {
-      this.host.routeBridgeRequest(sessionId, message.payload)
-    }
-    return true
+    return this.emitInterceptor.interceptEmit(sessionId, message)
   }
 
   // --- Lifecycle ---
@@ -1396,19 +809,4 @@ export class SubAgentCoordinator {
   hasAbort(sessionId: string): boolean {
     return this.aborts.has(sessionId)
   }
-}
-
-/** What a change section is built from: a live run or a finished record. */
-type ChangeSource = Pick<
-  FinishedSubAgentRecord,
-  'taskId' | 'spawnerSessionId' | 'description' | 'agentType' | 'workDir' | 'changes' | 'startedAt'
->
-
-function hasHunks(turn: TurnFullDiff): boolean {
-  return turn.files.some(file => file.hunks.length > 0)
-}
-
-/** A turn's changes with the hunks dropped and the counts kept. */
-function withoutHunks(turn: TurnFullDiff): TurnFullDiff {
-  return { ...turn, files: turn.files.map(file => ({ ...file, hunks: [] })) }
 }
