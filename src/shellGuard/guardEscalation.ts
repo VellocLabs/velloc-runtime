@@ -10,7 +10,8 @@
  */
 import type { NexusShellGuardSettings } from '../settings/settingsTypes'
 import type { ShellGuardRefusals } from './guardRefusals'
-import { GUARD_MAX_RULES, guardFolderKey, isGuardRuleForm } from './guardRuleForm'
+import { currentGuardEnvironment } from './guardEnvironmentHolder'
+import { GUARD_MAX_RULES, guardFolderKey, isGuardRuleForm, isPosixGuardEnvironment } from './guardRuleForm'
 
 /** Commands remembered across all sessions; the oldest is dropped past this. */
 const REFUSALS_KEPT = 200
@@ -48,6 +49,10 @@ const isRoot = (path: string) => /^[A-Za-z]:\\?$/.test(path) || /^\\\\[^\\]+\\[^
  * drive is not a choice the ask offers.
  */
 export function guardFolderOf(path: string): string | undefined {
+  if (isPosixGuardEnvironment(currentGuardEnvironment())) {
+    const folder = path.replace(/\/+$/, '').replace(/\/+[^/]*$/, '')
+    return isGuardRuleForm(folder) ? folder : undefined
+  }
   const trimmed = path.replace(/\//g, '\\').replace(/\\+$/, '')
   const cut = trimmed.lastIndexOf('\\')
   if (cut <= 0) return undefined
@@ -59,7 +64,7 @@ export function guardFolderOf(path: string): string | undefined {
 /** `list` with each well-formed folder of `added` appended once, by folder key, within the rule limit. */
 export function withGuardFolders(list: readonly string[], added: readonly string[]): string[] {
   const out = [...list]
-  const keys = new Set(list.map(guardFolderKey))
+  const keys = new Set(list.map(folder => guardFolderKey(folder)))
   for (const folder of added) {
     const trimmed = typeof folder === 'string' ? folder.trim() : ''
     if (!trimmed || !isGuardRuleForm(trimmed) || isRoot(trimmed) || isRoot(`${trimmed}\\`) || keys.has(guardFolderKey(trimmed))) continue

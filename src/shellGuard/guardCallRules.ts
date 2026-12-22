@@ -12,7 +12,14 @@
  */
 import type { NexusShellGuardSettings } from '../settings/settingsTypes'
 import { guardDefaults, type GuardEnvironment } from './guardDefaults'
-import { GUARD_MAX_RULE_BYTES, GUARD_MAX_RULES, guardFolderKey, guardRuleBytes, isGuardRuleForm } from './guardRuleForm'
+import {
+  GUARD_MAX_RULE_BYTES,
+  GUARD_MAX_RULES,
+  guardFolderKey,
+  guardRuleBytes,
+  isGuardRuleForm,
+  isPosixGuardEnvironment,
+} from './guardRuleForm'
 
 export type GuardRuleSource = 'projectRoot' | 'additionalDirectory' | 'alwaysAllow' | 'settings' | 'default'
 
@@ -39,8 +46,9 @@ export type GuardCallRules = {
 }
 
 export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
+  const posix = isPosixGuardEnvironment(input.environment)
   const root = input.projectRoot?.trim() ?? ''
-  if (!isGuardRuleForm(root)) {
+  if (!isGuardRuleForm(root, posix)) {
     return { allow: [], omitted: root ? [{ path: root, source: 'projectRoot', reason: 'form' }] : [] }
   }
   const settings = input.userSettings ?? {}
@@ -62,11 +70,11 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
   let full = false
   for (const { path: raw, source } of candidates) {
     const path = raw.trim()
-    if (!isGuardRuleForm(path)) {
+    if (!isGuardRuleForm(path, posix)) {
       omitted.push({ path: raw, source, reason: 'form' })
       continue
     }
-    const key = guardFolderKey(path)
+    const key = guardFolderKey(path, posix)
     if (seen.has(key)) continue
     seen.add(key)
     const size = guardRuleBytes(path)

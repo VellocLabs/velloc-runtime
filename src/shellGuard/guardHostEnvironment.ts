@@ -4,23 +4,36 @@
  * defaults are resolved from what `shell.env` answers.
  */
 import { GUARD_ENVIRONMENT_NAMES } from './guardDefaults'
+import { POSIX_GUARD_ENVIRONMENT_NAMES } from './guardDefaultsPosix'
+import { isPosixGuardEnvironment } from './guardRuleForm'
 
 /** The host's limit on names per `shell.env` call. */
 const ENV_NAMES_PER_CALL = 64
 
 type EnvReader = { env(names: string[]): Promise<Record<string, string | null>> }
 
-/** The set variables among `GUARD_ENVIRONMENT_NAMES`; empty when the host cannot answer. Never throws. */
+async function readVariables(shell: EnvReader, names: readonly string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = {}
+  for (let i = 0; i < names.length; i += ENV_NAMES_PER_CALL) {
+    const values = await shell.env(names.slice(i, i + ENV_NAMES_PER_CALL))
+    for (const [name, value] of Object.entries(values ?? {})) {
+      if (typeof value === 'string' && value.trim() !== '') out[name] = value
+    }
+  }
+  return out
+}
+
+/**
+ * The set variables among `GUARD_ENVIRONMENT_NAMES`, or among the POSIX ones
+ * when the host has none of the user folders Windows always sets; empty when
+ * the host cannot answer. Never throws.
+ */
 export async function readGuardHostVariables(shell: EnvReader): Promise<Record<string, string>> {
   try {
-    const out: Record<string, string> = {}
-    for (let i = 0; i < GUARD_ENVIRONMENT_NAMES.length; i += ENV_NAMES_PER_CALL) {
-      const values = await shell.env(GUARD_ENVIRONMENT_NAMES.slice(i, i + ENV_NAMES_PER_CALL))
-      for (const [name, value] of Object.entries(values ?? {})) {
-        if (typeof value === 'string' && value.trim() !== '') out[name] = value
-      }
-    }
-    return out
+    const out = await readVariables(shell, GUARD_ENVIRONMENT_NAMES)
+    if (out.USERPROFILE || out.LOCALAPPDATA || out.SystemRoot) return out
+    const posix = await readVariables(shell, POSIX_GUARD_ENVIRONMENT_NAMES)
+    return isPosixGuardEnvironment(posix) ? posix : out
   } catch {
     return {}
   }

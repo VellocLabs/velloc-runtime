@@ -17,6 +17,8 @@ import {
   isConfinementOption,
   isConfinementShape,
 } from '../shellSandbox/confinementShape'
+import { currentGuardEnvironment } from '../shellGuard/guardEnvironmentHolder'
+import { isPosixGuardEnvironment } from '../shellGuard/guardRuleForm'
 import { currentShellSandboxService } from '../shellSandbox/shellSandboxHolder'
 import type { ShellSandboxState } from '../shellSandbox/shellSandboxProtocol'
 import { key, text, title } from './systemMessageParts'
@@ -28,8 +30,9 @@ export type DebugSandboxAction =
   | { kind: 'shape'; shape: string }
   | { kind: 'option'; option: string; on: boolean }
 
-/** A drive-letter path (`C:\…`, `C:/…`) or a UNC path (`\\server\share…`). */
+/** A drive-letter path (`C:\…`, `C:/…`) or a UNC path (`\\server\share…`); on a POSIX host a path from `/`. */
 export function isAbsoluteFolder(folder: string): boolean {
+  if (isPosixGuardEnvironment(currentGuardEnvironment())) return folder.startsWith('/')
   return /^[A-Za-z]:[\\/]/.test(folder) || /^\\\\[^\\]+\\[^\\]+/.test(folder)
 }
 

@@ -9,8 +9,15 @@
  *     output and exit code, whatever the exit code (G25).
  *   - `appendGuardRefusalNote`, `withGuardRefusalNote`: a shell result's text,
  *     or the result, with that note appended.
+ *   - `suspectedRefusalNote`, `withSuspectedRefusalNote`: on a POSIX host a
+ *     program that goes past the C library is refused without a record. When
+ *     a guarded call failed on a denied access and nothing was recorded, the
+ *     model is told so as a possibility. It is no refusal: no count, no card
+ *     line, and it offers nothing the model could not ask for before.
  */
 import type { BridgeShellGuardFacts } from '../browser/bridge/protocol/shellGuard'
+import { currentGuardEnvironment } from './guardEnvironmentHolder'
+import { isPosixGuardEnvironment } from './guardRuleForm'
 
 /** The host lists at most this many distinct refused paths (G5). */
 export const GUARD_REFUSED_PATH_LIMIT = 20
@@ -79,10 +86,14 @@ export function guardRefusalNote(refusals: ShellGuardRefusals, canEscalate = tru
     paths.length >= GUARD_REFUSED_PATH_LIMIT && count > paths.length
       ? [`+${count - paths.length} more`]
       : []
+  const unnamed = paths.length === 0 && isPosixGuardEnvironment(currentGuardEnvironment())
+    ? ['(which paths was not recorded)']
+    : []
   return [
     `[write guard] This command ran under the write guard, which refused ${count} ` +
       `${count === 1 ? 'write' : 'writes'} outside the folders it may write (each failed as "access denied"):`,
     ...paths,
+    ...unnamed,
     ...more,
     'Writes inside the allowed folders were made, and nothing was rolled back. ' +
       'If a refused write is needed, do not try another command, tool or path for the same change; ' +
@@ -91,6 +102,40 @@ export function guardRefusalNote(refusals: ShellGuardRefusals, canEscalate = tru
           'saying in one sentence why it has to write there, and the user is asked.'
         : 'tell the user which path and why instead.'),
   ].join('\n')
+}
+
+/** How programs report an access Landlock refused. */
+const DENIED = /permission denied|invalid cross-device link|\bEACCES\b|\bEXDEV\b/i
+
+/**
+ * The hint for a guarded call that failed with `output`, or null: the guard
+ * recorded a refusal, the host is no POSIX one, or nothing looks denied.
+ */
+export function suspectedRefusalNote(
+  output: string,
+  facts: BridgeShellGuardFacts | null | undefined,
+  canEscalate = true,
+): string | null {
+  if (!facts?.applied || facts.refusedCount > 0 || !DENIED.test(output)) return null
+  if (!isPosixGuardEnvironment(currentGuardEnvironment())) return null
+  return '[write guard] This command ran under the write guard, which blocks writes outside the folders it may write. ' +
+    'If what was denied above is a write, the guard blocked it; the path was not recorded. ' +
+    (canEscalate
+      ? 'If that write is needed, call this tool again with the same command, `unconfined` set to true and ' +
+        '`unconfined_reason` saying in one sentence why it has to write there, and the user is asked.'
+      : 'If that write is needed, tell the user which path and why.')
+}
+
+/** A failed shell result with `suspectedRefusalNote` appended; any other result unchanged. */
+export function withSuspectedRefusalNote(
+  data: unknown,
+  facts: BridgeShellGuardFacts | null | undefined,
+  canEscalate = true,
+): unknown {
+  const output = typeof data === 'string' ? data : isRecord(data) && data.exit_code !== 0 ? data.output : undefined
+  const note = typeof output === 'string' ? suspectedRefusalNote(output, facts, canEscalate) : null
+  if (!note) return data
+  return typeof data === 'string' ? `${data}\n\n${note}` : { ...(data as object), output: `${output}\n\n${note}` }
 }
 
 /** A result's text with the note after it; unchanged when nothing was refused. */
