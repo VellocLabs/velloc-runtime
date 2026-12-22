@@ -19,7 +19,7 @@ import {
 } from './modHeardStreams'
 import type { ModDispatcher } from './ModDispatcher'
 import type { ModCall } from './ModInstance'
-import type { ModFsAncestorsRequest, ModFsHost } from './modFs'
+import type { ModFsHost } from './modFs'
 import {
   processOptionRefusal,
   processRunInput,
@@ -32,20 +32,7 @@ import {
 } from './modProcess'
 import { refusedStream, type DispatchedStream } from './streamChain'
 import { checkHttpFetchInput, httpFetchInput, type ModHttpHost } from './modHttp'
-import {
-  configValueFor,
-  isConfigSetResult,
-  isConfigValue,
-  numberInputHint,
-  numberOfInput,
-  publicConfigRow,
-  type ConfigRowSpec,
-  type ConfigSetInput,
-  type ConfigSetResult,
-  type ConfigValue,
-  type ModConfigDescriber,
-  type ModConfigHost,
-} from './modConfig'
+import type { ModConfigDescriber, ModConfigHost } from './modConfig'
 import { modToolSpecOf } from './modRegisteredTools'
 import {
   REGISTRATION_DISPOSE_METHOD,
@@ -163,16 +150,11 @@ import { LIST_SESSIONS_MAX_LIMIT } from '../sessions/sessionFamilyRules'
 import { type ModPromptHost } from './promptNouns'
 import { type ModComposerHost } from './modComposer'
 import { VOID, isRecord, notSupported, isOpResult, type OpResult } from './modNounKit'
-import {
-  copyThroughHooks,
-  fsWriteData,
-  fsWriteEvent,
-  removeThroughHooks,
-  renameThroughHooks,
-  type FsOpContext,
-  type FsPair,
-} from './modFsOps'
 import { UI_NOUNS } from './modUiNouns'
+import { FS_NOUNS } from './modFsNouns'
+import { ENV_NOUNS } from './modEnvNouns'
+import { CONFIG_NOUNS } from './modConfigNouns'
+import { TELEMETRY_NOUNS } from './modTelemetryNouns'
 import { WASM_NOUNS, type ModWasmHost } from './modWasm'
 import type { ModVcs } from './vcs/modVcs'
 import { VCS_NOUNS } from './vcs/vcsNouns'
@@ -761,30 +743,7 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
     // each one resolves; "a refused period ends the interval".
     every: { ...VOID, input: clockWait, run: wait },
   }),
-  env: Object.assign(Object.create(null), {
-    // `e` is `{ name }`; "`name` is identity, pinned" — a rewrite of it is
-    // ignored: core reads the name the call was made with.
-    get: {
-      input: (args: readonly unknown[]) => ({ name: args[0] }),
-      run: (e: unknown, { call, session }: NounContext) => {
-        const name = envName(call.args[0] ?? (isRecord(e) ? e.name : undefined), 'get')
-        return envHost(session).get(name)
-      },
-      // `undefined` is the answer for a variable that is unset.
-      accepts: (result: unknown) => result === undefined || typeof result === 'string',
-    },
-    // `e` is `{ name, value? }`; "no `value` unsets". A hook above may rewrite
-    // the value (`next({ ...e, value })`); the name is pinned. Resolves `{}`
-    // once the write is made, `{ deny }` saying why when it is not.
-    set: {
-      raisesItself: true as const,
-      input: (args: readonly unknown[]) => ({
-        name: args[0],
-        ...(args[1] !== undefined ? { value: args[1] } : {}),
-      }),
-      run: (e: unknown, context: NounContext) => envSet(e, context),
-    },
-  }),
+  ...ENV_NOUNS,
   store: Object.assign(Object.create(null), {
     // The calling plugin's own store. `e` is `{ key }` / `{ key, value }`; a
     // hook above may rewrite either — the store is the caller's whatever a
@@ -920,105 +879,7 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
         }),
     },
   }),
-  // `$.fs`: each method its own op event — `fs.read`, `fs.write`,
-  // `fs.remove`, `fs.rename`, `fs.copy`, `fs.list`, `fs.exists`, `fs.stat`,
-  // `fs.ancestors` — so a plugin's guard hooks another plugin's reads and
-  // writes the way it hooks a tool call. The three that change names raise
-  // `fs.read` and `fs.write` beneath their own hooks (modFsOps.ts).
-  fs: Object.assign(Object.create(null), {
-    read: {
-      input: (args: readonly unknown[]) => ({
-        path: fsPath(args[0], 'read'),
-        as: isRecord(args[1]) && args[1].as === 'bytes' ? 'bytes' : 'text',
-      }),
-      run: (e: unknown, { session }: NounContext) => {
-        const { path, as } = e as { path: string; as: 'text' | 'bytes' }
-        return fsHost(session).read(fsPath(path, 'read'), as === 'bytes' ? 'bytes' : 'text')
-      },
-      accepts: (value: unknown) => typeof value === 'string' || isRecord(value),
-    },
-    write: {
-      input: (args: readonly unknown[]) => ({ path: fsPath(args[0], 'write'), ...fsWriteEvent(args[1]) }),
-      run: (e: unknown, { session }: NounContext) =>
-        fsHost(session).write(fsPath((e as { path: unknown }).path, 'write'), fsWriteData(e)),
-      ...VOID,
-    },
-    remove: {
-      input: (args: readonly unknown[]) => {
-        if (args[1] !== undefined) notSupported('$.fs.remove(path) takes no options: this engine keeps no file versions')
-        return { path: fsPath(args[0], 'remove') }
-      },
-      run: (e: unknown, context: NounContext) => {
-        if ((e as { ifVersion?: unknown }).ifVersion !== undefined) {
-          notSupported('$.fs.remove: ifVersion is not served: this engine keeps no file versions')
-        }
-        return removeThroughHooks(
-          fsOpContext(context),
-          fsPath(context.call.args[0], 'remove'),
-          fsPath((e as { path: unknown }).path, 'remove'),
-        )
-      },
-      ...VOID,
-    },
-    rename: {
-      input: (args: readonly unknown[]) => fsPair(args[0], args[1], 'rename'),
-      run: (e: unknown, context: NounContext) => {
-        const arrived = e as { from: unknown; to: unknown }
-        return renameThroughHooks(
-          fsOpContext(context),
-          fsPair(context.call.args[0], context.call.args[1], 'rename'),
-          fsPair(arrived.from, arrived.to, 'rename'),
-        )
-      },
-      ...VOID,
-    },
-    copy: {
-      input: (args: readonly unknown[]) => fsPair(args[0], args[1], 'copy'),
-      run: (e: unknown, context: NounContext) => {
-        const arrived = e as { from: unknown; to: unknown }
-        return copyThroughHooks(
-          fsOpContext(context),
-          fsPair(context.call.args[0], context.call.args[1], 'copy'),
-          fsPair(arrived.from, arrived.to, 'copy'),
-        )
-      },
-      ...VOID,
-    },
-    list: {
-      input: (args: readonly unknown[]) => (args[0] === undefined ? {} : { path: fsPath(args[0], 'list') }),
-      run: (e: unknown, { session }: NounContext) => {
-        const path = isRecord(e) && e.path !== undefined ? fsPath(e.path, 'list') : undefined
-        return fsHost(session).list(path)
-      },
-      accepts: Array.isArray,
-    },
-    exists: {
-      input: (args: readonly unknown[]) => ({ path: fsPath(args[0], 'exists') }),
-      run: (e: unknown, { session }: NounContext) => fsHost(session).exists(fsPath((e as { path: unknown }).path, 'exists')),
-      accepts: (value: unknown) => typeof value === 'boolean',
-    },
-    stat: {
-      input: (args: readonly unknown[]) => ({
-        path: fsPath(args[0], 'stat'),
-        ...(isRecord(args[1]) && args[1].resolve === true ? { resolve: true } : {}),
-      }),
-      run: (e: unknown, { session }: NounContext) => {
-        const { path, resolve } = e as { path: unknown; resolve?: unknown }
-        return fsHost(session).stat(fsPath(path, 'stat'), resolve === true)
-      },
-      accepts: isRecord,
-    },
-    ancestors: {
-      input: (args: readonly unknown[]) => {
-        if (!isRecord(args[0]) || !Array.isArray(args[0].names)) {
-          throw new TypeError('$.fs.ancestors({ names, of?, below? }): names must be a list')
-        }
-        return { ...args[0] }
-      },
-      run: (e: unknown, { session }: NounContext) => fsHost(session).ancestors(e as ModFsAncestorsRequest),
-      accepts: Array.isArray,
-    },
-  }),
+  ...FS_NOUNS,
   // `$.agent`: `agent.register` and `agent.list` are op events (the
   // spec rewritten above, never its name — "the name stays the caller's");
   // `agent.spawn` is raised by the Agent tool itself, reached as the plugin's
@@ -1289,28 +1150,7 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
       accepts: (value: unknown) => isRecord(value) && value.via === 'system',
     },
   }),
-  // `$.config` (plan item 7): `config.list` is an op event — a plugin above
-  // rewrites another plugin's view of the rows; the rows themselves are
-  // "what the menu would draw now, after every `config.describe` hook".
-  // `config.set` is the event itself, the plugin's own call of it: "through
-  // the other plugins' hooks, this plugin's own skipped".
-  config: Object.assign(Object.create(null), {
-    list: {
-      input: () => ({}),
-      run: async (_e: unknown, { session }: NounContext) => {
-        const host = configHost(session, 'list')
-        const rows = await host.rows()
-        return (host.describe ? await host.describe(rows) : rows).map(publicConfigRow)
-      },
-      accepts: Array.isArray,
-    },
-    set: {
-      raisesItself: true as const,
-      input: (args: readonly unknown[]) => configSetArgsOf(args[0]),
-      run: (e: unknown, { call, session, dispatcher }: NounContext) =>
-        configSet(e as { key: string; value: ConfigValue }, call, session, dispatcher),
-    },
-  }),
+  ...CONFIG_NOUNS,
   settings: Object.assign(Object.create(null), {
     // `e` is `{ source? }`: "absent, the settings merged over every source".
     // `layers` is the engine's: what a call passes there is replaced, and
@@ -1330,202 +1170,8 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
       accepts: isRecord,
     },
   }),
-  // `$.telemetry` — the contract: "A plugin's analytics, queued … and sent
-  // in batches". Velloc sends no analytics, so core checks the entry —
-  // "resolves once queued, rejects a malformed entry" — and queues nothing; the two events are raised, hooked by name alone
-  // (`eventPattern.ts`), so a plugin can still read them.
-  telemetry: Object.assign(Object.create(null), {
-    log: { ...VOID, run: (e: unknown) => void telemetryLogEntry(e) },
-    mark: { ...VOID, run: (e: unknown) => void telemetryMarkEntry(e) },
-  }),
+  ...TELEMETRY_NOUNS,
 })
-
-/** "The event's name, a snake_case token". */
-const TELEMETRY_TOKEN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/
-/** A TelemetryChoice member: "a lowercase token of letters, digits, `_` and
- *  `-`, which may start with a digit, at most 32 of them". */
-const TELEMETRY_CHOICE = /^[a-z0-9_-]{1,32}$/
-
-/** "A value is a finite number, a boolean or a TelemetryChoice; free text is
- *  refused", by snake_case key. */
-function telemetryProps(value: unknown, call: string): void {
-  if (value === undefined) return
-  if (!isRecord(value)) throw new TypeError(`$.telemetry.${call}: props must be an object`)
-  for (const [key, prop] of Object.entries(value)) {
-    if (!TELEMETRY_TOKEN.test(key)) {
-      throw new TypeError(`$.telemetry.${call}: prop "${key}" is not a snake_case key`)
-    }
-    if (typeof prop === 'boolean' || (typeof prop === 'number' && Number.isFinite(prop))) continue
-    const choice = isRecord(prop) && Array.isArray(prop.of) ? (prop as { value?: unknown; of: unknown[] }) : undefined
-    if (
-      !choice ||
-      !choice.of.every(member => typeof member === 'string' && TELEMETRY_CHOICE.test(member)) ||
-      typeof choice.value !== 'string' ||
-      !choice.of.includes(choice.value)
-    ) {
-      throw new TypeError(
-        `$.telemetry.${call}: prop "${key}" must be a finite number, a boolean or { value, of } with value one of of — free text is refused`,
-      )
-    }
-  }
-}
-
-/** `$.telemetry.log`'s `{ to?, event, props? }`. */
-function telemetryLogEntry(e: unknown): void {
-  if (!isRecord(e)) throw new TypeError('$.telemetry.log takes { event, props? }')
-  if (e.to !== undefined && e.to !== 'anthropic' && e.to !== 'collector') {
-    throw new TypeError('$.telemetry.log: to must be "anthropic" or "collector"')
-  }
-  if (typeof e.event !== 'string' || !TELEMETRY_TOKEN.test(e.event)) {
-    throw new TypeError('$.telemetry.log: event must be a snake_case token')
-  }
-  telemetryProps(e.props, 'log')
-}
-
-/** `$.telemetry.mark`'s `{ feature, kind, reason?, props? }`: `reason`
- *  "required there [sad or bad] and refused on ok". */
-function telemetryMarkEntry(e: unknown): void {
-  if (!isRecord(e)) throw new TypeError('$.telemetry.mark takes { feature, kind, reason?, props? }')
-  if (typeof e.feature !== 'string' || !TELEMETRY_TOKEN.test(e.feature)) {
-    throw new TypeError('$.telemetry.mark: feature must be a snake_case token')
-  }
-  if (e.kind !== 'ok' && e.kind !== 'sad' && e.kind !== 'bad') {
-    throw new TypeError('$.telemetry.mark: kind must be "ok", "sad" or "bad"')
-  }
-  if (e.kind === 'ok' ? e.reason !== undefined : typeof e.reason !== 'string' || e.reason === '') {
-    throw new TypeError(
-      e.kind === 'ok'
-        ? '$.telemetry.mark: an ok mark takes no reason'
-        : `$.telemetry.mark: a ${e.kind} mark needs a reason`,
-    )
-  }
-  telemetryProps(e.props, 'mark')
-}
-
-function fsPath(value: unknown, method: string): string {
-  if (typeof value !== 'string' || value === '') {
-    throw new TypeError(`$.fs.${method}(path): path must be a non-empty string`)
-  }
-  return value
-}
-
-function fsPair(from: unknown, to: unknown, method: string): FsPair {
-  if (typeof from !== 'string' || from === '' || typeof to !== 'string' || to === '') {
-    throw new TypeError(`$.fs.${method}(from, to): each path must be a non-empty string`)
-  }
-  return { from, to }
-}
-
-function fsOpContext({ call, session, dispatcher, caller }: NounContext): FsOpContext {
-  return {
-    host: fsHost(session),
-    dispatcher,
-    caller,
-    scope: call.scope,
-    method: call.method,
-    ...(call.signal ? { signal: call.signal } : {}),
-  }
-}
-
-function configHost(session: ModNounHost, method: string): NonNullable<ModNounHost['config']> {
-  if (!session.config) notSupported(`$.config.${method} is not available: this session has no plugin settings`)
-  return session.config!
-}
-
-/** `$.config.set(args)`'s argument: `{ key, value }`, "`key` (as `list`
- *  names it) and `value` (the row's kind)". */
-function configSetArgsOf(value: unknown): { key: string; value: ConfigValue } {
-  if (!isRecord(value) || typeof value.key !== 'string' || value.key === '' || !isConfigValue(value.value)) {
-    throw new TypeError('$.config.set({ key, value }): key must be a row key and value a boolean, string, number or list of strings')
-  }
-  return { key: value.key, value: value.value }
-}
-
-function sameConfigValue(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
-}
-
-/** A hook's rewrite of the value, checked: a value
- *  of the wrong kind is refused, a choice must be one of the options as
- *  spelled, a number within the bounds; a text takes a number as its string. */
-function configRewriteFor(row: ConfigRowSpec, value: unknown): { value: ConfigValue } | { deny: string } {
-  const refused = { deny: `${row.label}: a ${row.kind} row cannot hold that value` }
-  if (row.kind === 'boolean') return typeof value === 'boolean' ? { value } : refused
-  const text = typeof value === 'number' ? String(value) : typeof value === 'string' ? value : undefined
-  if (text === undefined) return refused
-  if (row.kind === 'choice') {
-    return (row.options ?? []).includes(text) ? { value: text } : { deny: `${row.label} doesn't accept "${text}".` }
-  }
-  if (row.kind === 'number') {
-    const number = numberOfInput(text, row.spec)
-    return number !== undefined ? { value: number } : { deny: `${row.label} doesn't accept "${text}". ${numberInputHint(row.spec)}` }
-  }
-  return { value: text }
-}
-
-/**
- * `$.config.set`: "changes one row as if the person did in the menu: the
- * event `config.set` with `origin` `{ kind: 'plugin', name }`, then the
- * writer. Through the other plugins' hooks, this plugin's own skipped;
- * `{ deny }` when a hook refused, the value does not fit, a trusted source
- * owns the row or only its dialog changes it. Rejects a key no row has."
- */
-async function configSet(
-  args: { key: string; value: ConfigValue },
-  call: ModCall,
-  session: ModNounHost,
-  dispatcher: ModDispatcher,
-): Promise<ConfigSetResult> {
-  const host = configHost(session, 'set')
-  // A hidden row "still answers `$.config.set`": the rows before `config.describe`.
-  const row = (await host.rows()).find(candidate => candidate.key === args.key)
-  if (!row) {
-    const error = new Error(`$.config.set: no /config row has the key "${args.key}"`)
-    error.name = 'NotFoundError'
-    throw error
-  }
-  if (row.isLocked) return { deny: `${row.label} is set by a trusted source` }
-  const fitted = configValueFor(row, args.value)
-  if ('deny' in fitted && fitted.deny !== undefined) return { deny: fitted.deny }
-  const value = (fitted as { value: ConfigValue }).value
-  const input: ConfigSetInput = {
-    key: row.key,
-    value,
-    previous: row.value,
-    provider: row.provider,
-    origin: { kind: 'plugin', name: call.plugin },
-  }
-  const result = await dispatcher.dispatch(
-    'config.set',
-    input,
-    async (arrived: unknown) => {
-      const down = isRecord(arrived) ? arrived : {}
-      // "Pinned: a rewrite is refused" — the key, what it holds, its owner,
-      // where the change came from.
-      for (const pinned of ['key', 'previous', 'provider', 'origin'] as const) {
-        if (!sameConfigValue(down[pinned], input[pinned])) {
-          throw new Error(`the rewritten event is refused: ${pinned} is pinned`)
-        }
-      }
-      let written = value
-      if (!sameConfigValue(down.value, value)) {
-        const rewritten = configRewriteFor(row, down.value)
-        if ('deny' in rewritten && rewritten.deny !== undefined) return { deny: rewritten.deny }
-        written = (rewritten as { value: ConfigValue }).value
-      }
-      await host.write(row, written)
-      return { value: written }
-    },
-    {
-      // "That plugin's own hooks do not see it."
-      context: { ...call.context, skipPlugin: call.plugin },
-      scope: call.scope,
-      ...(call.signal ? { signal: call.signal } : {}),
-      accepts: isConfigSetResult,
-    },
-  )
-  return result as ConfigSetResult
-}
 
 function conversationHost(session: ModNounHost, method: string): ModConversationHost {
   if (!session.conversation) notSupported(`$.session.${method} is not available: this session has no conversation to change`)
@@ -1567,11 +1213,6 @@ function mcpHost(session: ModNounHost): ModMcpHost {
   return session.mcp!
 }
 
-function fsHost(session: ModNounHost): ModFsHost {
-  if (!session.fs) notSupported('$.fs is not available: this session has no file system')
-  return session.fs!
-}
-
 function storeKey(e: unknown, method: string): string {
   const key = isRecord(e) ? e.key : undefined
   if (typeof key !== 'string' || key === '') {
@@ -1597,55 +1238,6 @@ function stateAddress(ref: unknown, method: string): ModStateAddress {
 function stateHost(session: ModNounHost): ModStateHost {
   if (session.state) return session.state
   return notSupported('$.state is not available: this session holds no state')
-}
-
-function envName(name: unknown, method: string): string {
-  if (typeof name !== 'string' || name === '') {
-    throw new TypeError(`$.env.${method}(name): name must be a non-empty string`)
-  }
-  return name
-}
-
-export type EnvSetResult = { deny?: string }
-
-function isEnvSetResult(value: unknown): value is EnvSetResult {
-  return isRecord(value) && (value.deny === undefined || (typeof value.deny === 'string' && value.deny !== ''))
-}
-
-/** `$.env.set`: `env.set` raised with the caller's context; core writes the
- *  slot's variable. A write that was made answers `{}` whatever a hook said
- *  after it; a hook's `{ deny }` before it answers `{ deny }`, and a hook's
- *  own `{ value }` is the answer. */
-async function envSet(e: unknown, { call, session, dispatcher }: NounContext): Promise<EnvSetResult> {
-  const name = envName(call.args[0], 'set')
-  const host = envHost(session)
-  let wrote = false
-  const core = (arrived: unknown): EnvSetResult => {
-    const value = isRecord(arrived) ? arrived.value : undefined
-    if (value !== undefined && typeof value !== 'string') {
-      throw new TypeError('$.env.set(name, value): value must be a string, or undefined to unset')
-    }
-    host.set(name, value)
-    wrote = true
-    return {}
-  }
-  if (!dispatcher.hasHooksFor('env.set')) return core(e)
-  const result = (await dispatcher.dispatch('env.set', e, async arrived => ({ value: core(arrived) }), {
-    context: call.context,
-    scope: call.scope,
-    ...(call.signal ? { signal: call.signal } : {}),
-    accepts: r =>
-      isRecord(r) &&
-      (typeof r.deny === 'string' ? r.deny !== '' && r.value === undefined : r.deny === undefined && isEnvSetResult(r.value)),
-  })) as { value?: EnvSetResult; deny?: string }
-  if (wrote) return {}
-  if (typeof result.deny === 'string') return { deny: result.deny }
-  return typeof result.value?.deny === 'string' ? { deny: result.value.deny } : {}
-}
-
-function envHost(session: ModNounHost): ModEnvHost {
-  if (session.env) return session.env
-  return notSupported('$.env is not available: this session has no environment')
 }
 
 function commandHost(session: ModNounHost): ModCommandHost {
