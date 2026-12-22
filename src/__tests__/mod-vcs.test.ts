@@ -383,7 +383,7 @@ describe('nothing is lost and nothing is left behind', () => {
   it('a worktree that git made and then failed on is taken away, and its name is free', async () => {
     const hook = `${repo}/.git/hooks/post-checkout`
     mkdirSync(`${repo}/.git/hooks`, { recursive: true })
-    writeFileSync(hook, '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+    writeFileSync(hook, '#!/bin/sh\necho already there >&2\nexit 1\n', { mode: 0o755 })
     const { out, runtime, logged } = await answered({ m: onPrompt(`return $.vcs.isolate({ name: 't', from: '.', for: 'agent', base: 'head' })`) })
     expect(out.deny).toBeTruthy()
     expect(git(repo, 'branch', '--list', 'mod/*')).toBe('')
@@ -706,6 +706,14 @@ describe("a sub-agent's copy", () => {
       },
     )
     expect({ written, isRemoved }).toEqual({ written: { kept: 'it holds work' }, isRemoved: false })
+
+    const gone = `${base}/gone`
+    const removedByHook = await lying.runtime.vcs.settle(
+      { name: 'gone', path: gone, vcs: 'git', from: repo, isInPlace: false, revision: git(repo, 'rev-parse', 'HEAD') },
+      'r',
+      { status: async () => (++reads > 3 ? { unknown: 'no folder' } : { changes: [], unpublished: 0 }), remove: async () => void (isRemoved = true) },
+    )
+    expect({ removedByHook, isRemoved }).toEqual({ removedByHook: { released: true }, isRemoved: true })
 
     const keeping = world({ m: `on('vcs.release', () => ({ kept: 'I want to look' }))` })
     await keeping.runtime.ready

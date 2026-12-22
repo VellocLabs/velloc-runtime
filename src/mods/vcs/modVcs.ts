@@ -283,11 +283,15 @@ export class ModVcs {
           // A hook cut off by the limit counts as absent, and this runs beneath it.
           if (signal.aborted) return { kept: 'its hooks did not answer in time' }
           clearTimeout(timer)
-          // Again: a hook may have written there since.
-          if (holdsWork(await engine.status(), copy.revision)) return { kept: 'it holds work' }
-          await engine.remove()
-          timer = setTimeout(() => timeout.abort(), SETTLE_MS)
-          return { isReleased: true }
+          try {
+            // Again: a hook may have written there since, or removed the folder.
+            const isHeld = !(await this.isGone(copy.path)) && holdsWork(await engine.status(), copy.revision)
+            if (isHeld) return { kept: 'it holds work' }
+            await engine.remove()
+            return { isReleased: true }
+          } finally {
+            timer = setTimeout(() => timeout.abort(), SETTLE_MS)
+          }
         },
         { signal },
       )
@@ -465,7 +469,7 @@ export class ModVcs {
       // Only what this command made: it may fail after that (a checkout hook, a
       // full disk), or because another process made the same just before.
       const { ran, isBegun } = added
-      const isOthers = ran && ran.exitCode !== 0 && /\b(already|exists)\b/.test(`${ran.stderr}${ran.stdout}`)
+      const isOthers = ran && ran.exitCode !== 0 && /^fatal: .*\b(already|exists)\b/im.test(ran.stderr.replaceAll(path, '').replaceAll(made.branch, ''))
       if (isBegun && !isOthers) {
         const at = await this.placeOf(made)
         await quiet(['worktree', 'remove', '--force', '--', path], at).catch(() => undefined)
@@ -524,7 +528,7 @@ export class ModVcs {
     if (checkout === undefined) return root
     const fs = this.deps.fs()
     const there = fs && (await findRepo(fs, checkout))
-    return there && this.isSameFolder(there.gitDir, root) ? checkout : root
+    return there && this.isSameFolder(there.workTree, checkout) && this.isSameFolder(there.gitDir, root) ? checkout : root
   }
 
   /** Commits only this copy still names: on its branch, or on a head of its
