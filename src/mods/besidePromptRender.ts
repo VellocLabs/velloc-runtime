@@ -8,12 +8,11 @@ import type { ModDispatcher } from './ModDispatcher'
 import { errorMessage } from './chainRules'
 import {
   RENDER_SURFACE,
-  isRenderAnswer,
-  validateRenderTree,
   type RenderInput,
   type RenderOutcome,
   type RenderSection,
 } from './modRender'
+import { isRenderAnswer, validateRenderTree } from './modRenderValidate'
 import {
   BESIDE_PROMPT_COMPONENT,
   BESIDE_PROMPT_LIST_COMPONENT,

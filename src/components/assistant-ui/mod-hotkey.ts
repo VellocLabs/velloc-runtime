@@ -3,7 +3,7 @@
  * and the press on the site (the band, a pane) that holds the focus.
  */
 import type * as React from "react";
-import { isHotkey } from "@/mods/modRender";
+import { isHotkey } from "@/mods/modRenderValidate";
 
 /**
  * The hotkey a key press names, or null: one digit, lowercase letter or

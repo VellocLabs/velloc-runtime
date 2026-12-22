@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest'
 import { drawnFor } from '../browser/runtimeHub/modsCapability'
 import { cellTreeProblem } from '../mods/besidePromptCells'
 import { PICTURE_MAX_BYTES, drawablePicture, pngSize } from '../mods/modPicture'
-import { validateRenderTree } from '../mods/modRender'
+import { validateRenderTree } from '../mods/modRenderValidate'
 import { holdsBlur } from '../mods/sceneLimits'
 import { underlayTreeProblem } from '../mods/underlayLayers'
 

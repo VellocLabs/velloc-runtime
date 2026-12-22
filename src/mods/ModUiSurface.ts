@@ -41,10 +41,7 @@ import {
   sectionsOf,
   handlesIn,
   engineNodesIn,
-  isRenderAnswer,
   renderMatcherSite,
-  engineRewriteOf,
-  validateRenderTree,
   type AbovePromptRenderProps,
   type EngineRewrite,
   type RenderElement,
@@ -53,6 +50,8 @@ import {
   type RenderSection,
   type RenderSite,
 } from './modRender'
+import { isRenderAnswer, validateRenderTree } from './modRenderValidate'
+import { engineRewriteOf } from './modRenderRewrites'
 import { applyPromptEdit, raisePromptEdit, type PromptEdit } from './modPromptEdit'
 import { NAMED_ONLY_SITES, contextMenuPlugins, namesSite, siteTreeProblem } from './modSurfaceSites'
 import type { ModCall } from './ModInstance'

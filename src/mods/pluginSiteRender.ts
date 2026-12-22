@@ -8,7 +8,8 @@
 import type { ModDispatcher } from './ModDispatcher'
 import type { DispatchContext } from './modTypes'
 import { errorMessage } from './chainRules'
-import { isRenderAnswer, validateRenderTree, type RenderElement } from './modRender'
+import { type RenderElement } from './modRender'
+import { isRenderAnswer, validateRenderTree } from './modRenderValidate'
 import { holdPropElements, namesPlugin, placeHeldElements, type PluginRenderInput } from './modPluginSites'
 
 export type PluginSiteRaise = {

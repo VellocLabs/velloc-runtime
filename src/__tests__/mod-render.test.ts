@@ -10,14 +10,12 @@ import {
   drewOf,
   sectionsOf,
   handlesIn,
-  isAllowedHref,
   isPaneId,
-  isRenderAnswer,
   partStampsIn,
   stampRenderRoot,
   renderMatcherSite,
-  validateRenderTree,
 } from '../mods/modRender'
+import { isAllowedHref, isRenderAnswer, validateRenderTree } from '../mods/modRenderValidate'
 import { FOCUS_PANE_WAITS_REASON, ModPaneRegistry } from '../mods/modPanes'
 import type { TraceEntry } from '../mods/modTypes'
 

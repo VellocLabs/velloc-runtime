@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { ModRuntime, type ModModuleRef, type ModWorkerHandle } from '../mods/ModRuntime'
 import { installModWorkerHost } from '../mods/ModWorkerHost'
-import { RENDER_SITES, renderMatcherSite, validateRenderTree, type RenderNode } from '../mods/modRender'
+import { RENDER_SITES, renderMatcherSite, type RenderNode } from '../mods/modRender'
+import { validateRenderTree } from '../mods/modRenderValidate'
 import {
   besideClipPath,
   besideOrderProblem,
