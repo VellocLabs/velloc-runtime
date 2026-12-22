@@ -72,8 +72,8 @@ export function agentCopyNote(copy: VcsCopy): string {
   if (copy.isInPlace) {
     return `You share this folder with the agent that started you, and others may change files in it as you work. Your own work here is tracked by ${copy.vcs} as "${copy.name}".`
   }
-  const branch = copy.branch !== undefined ? `, on ${copy.branch}` : ''
-  return `Your working directory is a ${copy.vcs} working copy of ${copy.from} made for you${branch}.`
+  const branch = copy.branch !== undefined ? ` on ${copy.branch}` : ''
+  return `Your working directory is a copy of ${copy.from} made for you, kept by ${copy.vcs}${branch}.`
 }
 
 /** Opens the copy of the sub-agent about to run as `agentId`. */

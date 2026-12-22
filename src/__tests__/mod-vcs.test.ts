@@ -406,7 +406,7 @@ describe("a sub-agent's copy", () => {
     const copy = await openSubagentCopy(context(runtime, commands), 'x_1_2')
     if (copy.denied !== undefined) throw new Error(copy.denied)
     expect(copy).toMatchObject({ cwd: `${base}/acme`, projectRoot: repo })
-    expect(copy.note).toBe(`Your working directory is a acme working copy of ${repo} made for you, on cl-7.`)
+    expect(copy.note).toBe(`Your working directory is a copy of ${repo} made for you, kept by acme on cl-7.`)
     rmSync(`${base}/acme`, { recursive: true })
     await copy.onCleanup?.()
     const asked = { path: `${base}/acme`, name: 'agent-x_1_2', vcs: 'acme', agentId: 'x_1_2' }

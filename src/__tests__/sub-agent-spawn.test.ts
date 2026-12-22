@@ -1258,27 +1258,21 @@ describe('SpawnAgentTool — background sub-agent spawn', () => {
     })
     const asked: Array<{ name: string; agentId?: string }> = []
     const parent = ctx('parent-mod')
-    Object.assign(parent.options, {
-      mods: {
-        vcs: {
-          hasCopyHooks: () => true,
-          open: async (input: { name: string; agentId?: string }) => {
-            asked.push(input)
-            return asked.length > 1
-              ? { kind: 'denied', reason: 'too many copies' }
-              : { kind: 'mod', copy: { ...input, from: '/work', path: '/copies/1', vcs: 'acme', isInPlace: false } }
-          },
-          settle: async () => ({ isReleased: true }),
-        },
-      },
-    })
+    const vcs = {
+      hasCopyHooks: () => true,
+      open: async (input: { name: string; agentId?: string }) =>
+        asked.push(input) > 1
+          ? { kind: 'denied', reason: 'too many copies' }
+          : { kind: 'mod', copy: { ...input, from: '/work', path: '/copies/1', vcs: 'acme', isInPlace: false } },
+    }
+    Object.assign(parent.options, { mods: { vcs } })
     const call = () => SpawnAgentTool.call({ description: 'd', prompt: 'p', isolation: 'worktree' }, parent, ALLOW, PARENT)
     expect((await call()).data).toContain('Launched background sub-agent')
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatchObject({
       cwd: '/copies/1',
       agentId: asked[0]!.agentId,
-      prompt: 'Your working directory is a acme working copy of /work made for you.\n\np',
+      prompt: 'Your working directory is a copy of /work made for you, kept by acme.\n\np',
     })
     expect((await call()).data).toBe('Agent could not start: too many copies')
     expect(calls).toHaveLength(1)
