@@ -1435,6 +1435,7 @@ describe('$.model through the engine', () => {
       { role: 'user', content: [
         { type: 'tool_result', tool_use_id: 'c1', content: [{ type: 'text', text: 'none' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }] },
         { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'BB' } },
+        { type: 'image', image: 'CC', mimeType: 'image/png' },
         { type: 'document', title: 'Notes', source: { type: 'text', media_type: 'text/plain', data: 'kept' } },
       ] },
     ]
@@ -1451,6 +1452,7 @@ describe('$.model through the engine', () => {
     expect(sent.messages[2]!.message.content).toEqual([
       { type: 'tool-result', toolCallId: 'c1', result: [{ type: 'text', text: 'none' }, { type: 'image', image: 'AA', mimeType: 'image/png' }] },
       { type: 'document', data: 'BB', mimeType: 'application/pdf' },
+      { type: 'image', image: 'CC', mimeType: 'image/png' },
       { type: 'text', text: 'Notes' },
       { type: 'text', text: 'kept' },
     ])

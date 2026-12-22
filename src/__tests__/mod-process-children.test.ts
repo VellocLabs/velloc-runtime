@@ -338,6 +338,36 @@ describe('a held child', () => {
     expect(logged('talker')).toEqual([[{ stream: 'stdout', text: 'starting' }, { stream: 'stdout', text: 'ping' }]])
   })
 
+  it('a second child that cannot start leaves the first one reachable; reads that share a call lose no piece', async () => {
+    const host = echoHost()
+    const { runtime, logged } = world(
+      {
+        guard: `
+          on('process.spawn', async function* ($, e, next) {
+            if (e.input !== undefined) return yield* next(e)
+            const first = next(e)
+            yield { stream: 'stdout', text: 'early' }
+            const pull = first.next()
+            await next({ ...e, env: { A: 'missing' } }).next().catch(() => undefined)
+            yield (await pull).value
+            return yield* first
+          })
+          on('process.read', async ($, e, next) => {
+            const [a, b] = await Promise.all([next(e), next(e)])
+            return { value: { stream: 'stdout', text: a.value.text + '+' + b.value.text } }
+          })`,
+        talker: onPrompt(`
+          const { token } = await $.process.open({ argv: ['cat'] })
+          await $.process.send({ token, text: 'ping' })
+          return $.process.read({ token })`),
+      },
+      host.spawnStream,
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    expect(logged('talker')).toEqual([{ stream: 'stdout', text: 'early+ping' }])
+  })
+
   it('a session with no streaming child refuses the open', async () => {
     const { runtime, logged } = world({ talker: onPrompt(`return failed($.process.open({ argv: ['cat'] }))`) })
     await runtime.ready

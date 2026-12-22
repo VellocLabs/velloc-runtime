@@ -688,8 +688,8 @@ export const Thread: FC<{
               against the composer, never over it. */}
           <div
             className={cn(
-              "pointer-events-none absolute right-0 flex max-h-[40vh] w-[340px] max-w-full flex-col overflow-hidden",
-              centerComposer ? "top-full pt-2" : "bottom-full pb-2",
+              "pointer-events-none absolute right-0 flex max-h-[40vh] w-[340px] max-w-full flex-col justify-end overflow-hidden",
+              centerComposer && !isSceneThemed ? "top-full pt-2" : "bottom-full pb-2",
             )}
           >
             <ModToasts at="bottom" />

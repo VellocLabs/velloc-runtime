@@ -41,10 +41,12 @@ type Output = AsyncIterator<ModProcessSpawnChunk, ModProcessSpawnResult | undefi
 /** One `process.spawn` beneath an open. A hook decides when its `next` starts
  *  the host's child, and may start another in its place. */
 type Run = {
-  /** The request as it reached core, else as it was asked. */
+  /** The request of the newest child that runs, else as it was asked. */
   request: ModProcessSpawnRequest
-  /** The host's children, the newest last; none where a hook answered instead. */
+  /** Every child asked of the host; none where a hook answered instead. */
   readonly links: HeldHostChild[]
+  /** Those of them that came up, the newest first. */
+  readonly up: HeldHostChild[]
   readonly output: Output
   /** Pulls made and not yet handed to a read, in order. */
   readonly pulled: Array<Promise<Step>>
@@ -64,6 +66,8 @@ type Held = {
   waitingBytes: number
   writes: Promise<unknown>
   reads: Promise<unknown>
+  /** Takes run one after another, so two never share a piece. */
+  takes: Promise<unknown>
 }
 
 /** What a call on a child needs of the noun layer. */
@@ -154,6 +158,7 @@ export class HeldChildren {
     run ??= {
       request,
       links: [],
+      up: [],
       output: { next: async () => ({ done: true as const, value: { code: null, signal: null } }) },
       pulled: [],
       hasEnded: false,
@@ -170,6 +175,7 @@ export class HeldChildren {
       waitingBytes: 0,
       writes: Promise.resolve(),
       reads: Promise.resolve(),
+      takes: Promise.resolve(),
     }
     this.held.set(held.token, held)
     if (this.isDisposed || call.signal?.aborted || this.takings.get(call.seat) !== taking) {
@@ -199,9 +205,13 @@ export class HeldChildren {
         if (!hold) throw refusal('NotSupportedError', '$.process.open is not available: this session cannot start a child')
         if (run.hasEnded) throw refusal('AbortError', '$.process.open: the child was closed')
         const link = hold(asked)
-        run.request = asked
         run.links.push(link)
-        void link.started.then(markUp, () => undefined)
+        const isUp = (): void => {
+          run.request = asked
+          run.up.unshift(link)
+          markUp()
+        }
+        void link.started.then(isUp, () => undefined)
         return link.pieces
       },
       {
@@ -211,7 +221,7 @@ export class HeldChildren {
         accepts: value => isDenial(value) || (isRecord(value) && 'code' in value && 'signal' in value),
       },
     ))
-    const run: Run = { request, links: [], output, pulled: [], hasEnded: false }
+    const run: Run = { request, links: [], up: [], output, pulled: [], hasEnded: false }
     // The first pull is what starts the child; each answer waits for a read.
     const pullUntilUp = async (): Promise<void> => {
       for (let pulls = 0; pulls < PIECES_BEFORE_START; pulls += 1) {
@@ -289,8 +299,7 @@ export class HeldChildren {
     const put = async (data: Uint8Array): Promise<void> => {
       checkSendSize(data)
       if (held.hasClosedInput) throw refusal('InvalidStateError', "$.process.send: the child's input is closed")
-      const link = linkOf(held)
-      if (held.run.hasEnded || !link || !(await link.write(data))) {
+      if (!(await reach(held, link => link.write(data)))) {
         throw refusal('InvalidStateError', '$.process.send: the child has ended')
       }
     }
@@ -321,7 +330,7 @@ export class HeldChildren {
         this.pinned(held, arrived, 'process.end')
         if (held.hasClosedInput || held.run.hasEnded) return
         held.hasClosedInput = true
-        await linkOf(held)?.closeStdin()
+        await Promise.all(held.run.up.map(link => link.closeStdin()))
       }, isVoid),
     )
   }
@@ -334,7 +343,9 @@ export class HeldChildren {
     const done = held.reads.then(() =>
       raiseOp(context, 'process.read', { token: held.token, subject: held.subject, as }, async arrived => {
         const { as: wanted } = this.pinned(held, arrived, 'process.read')
-        return this.take(held, wanted === 'bytes', context.call.signal)
+        const taken = held.takes.then(() => this.take(held, wanted === 'bytes', context.call.signal))
+        held.takes = taken.catch(() => undefined)
+        return taken
       }, value => isRecord(value) && (isRecord(value.exit) || typeof value.stream === 'string')),
     )
     held.reads = done.catch(() => undefined)
@@ -383,8 +394,7 @@ export class HeldChildren {
       if ((signal !== 'SIGTERM' && signal !== 'SIGKILL') || target === 'group') {
         throw refusal('NotSupportedError', '$.process.signal: this host ends a child whole; send SIGTERM or SIGKILL to the child')
       }
-      const link = linkOf(held)
-      if (held.run.hasEnded || !link || !(await link.kill())) throw refusal('InvalidStateError', '$.process.signal: the child has ended')
+      if (!(await reach(held, link => link.kill()))) throw refusal('InvalidStateError', '$.process.signal: the child has ended')
     }, isVoid)
   }
 
@@ -432,7 +442,12 @@ function stop(run: Run): void {
   void Promise.resolve(run.output.return?.()).catch(() => undefined)
 }
 
-const linkOf = (held: Held): HeldHostChild | undefined => held.run.links.at(-1)
+/** Do `act` on the newest child that still takes it. False when none does. */
+async function reach(held: Held, act: (link: HeldHostChild) => Promise<boolean>): Promise<boolean> {
+  if (held.run.hasEnded) return false
+  for (const link of held.run.up) if (await act(link)) return true
+  return false
+}
 
 const fallback = new WeakMap<object, HeldChildren>()
 

@@ -7,6 +7,8 @@
 /** The most JSON, in UTF-8 bytes, a request's messages or its tools hold. */
 export const MODEL_MESSAGES_MAX_BYTES = 3.5 * 1_048_576
 const BLOCK_TYPES: ReadonlySet<string> = new Set(['text', 'image', 'document', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking'])
+const IMAGE_TYPES: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,128}$/
 
 export type ModelApiBlock = { type: string; [field: string]: unknown }
@@ -34,11 +36,25 @@ export function isMessageList(value: unknown): value is unknown[] {
   return Array.isArray(value) && value.length > 0 && value.every(each => isRecord(each) && 'role' in each)
 }
 
-function checkMedia(type: 'image' | 'document', source: unknown, where: string): void {
+/** Media as a transcript row holds it, which `$.session.messages` hands over:
+ *  the bytes and their type on the block itself. */
+export function storedMedia(block: Record<string, unknown>): { data: unknown; media_type: unknown } | null {
+  return block.source === undefined && block.mimeType !== undefined
+    ? { data: block.image ?? block.data, media_type: block.mimeType }
+    : null
+}
+
+function checkMedia(type: 'image' | 'document', block: Record<string, unknown>, where: string): void {
+  const stored = storedMedia(block)
+  const { source } = block
   const kind = isRecord(source) ? source.type : undefined
-  if (kind === 'base64') {
-    const { data, media_type } = source as Record<string, unknown>
-    if (typeof data !== 'string' || data === '' || typeof media_type !== 'string') refuse(`${where}.source needs its data and media_type`)
+  if (kind === 'base64' || stored) {
+    const { data, media_type } = stored ?? (source as Record<string, unknown>)
+    // Checked, so no address passes for bytes: a provider would fetch it.
+    if (typeof data !== 'string' || !BASE64.test(data)) refuse(`${where} holds no base64 data`)
+    if (typeof media_type !== 'string' || (type === 'image' && !IMAGE_TYPES.has(media_type))) {
+      refuse(`${where} needs a media_type${type === 'image' ? `, one of ${[...IMAGE_TYPES].join(', ')}` : ''}`)
+    }
     return
   }
   if (type === 'image') refuse(`${where}.source must be { type: "base64", media_type, data }`)
@@ -56,7 +72,7 @@ function checkBlock(block: unknown, where: string): ModelApiBlock {
   if ((type === 'image' || type === 'document') && isRecord(source) && (source.type === 'url' || source.type === 'file')) {
     refuse(`${where} names its media by ${source.type === 'url' ? 'URL' : 'file id'}; send the bytes`)
   }
-  if (type === 'image' || type === 'document') checkMedia(type, source, where)
+  if (type === 'image' || type === 'document') checkMedia(type, block, where)
   if (type === 'text' && typeof block.text !== 'string') refuse(`${where}.text must be a string`)
   if (type === 'tool_use' && !(typeof block.id === 'string' && typeof block.name === 'string')) refuse(`${where} needs an id and a name`)
   if (type === 'tool_result') {

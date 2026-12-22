@@ -5,7 +5,7 @@
  */
 import type { ContentBlockParam, Message } from '../runtime/RuntimeTypes'
 import { createGeneratedTimestamp, createGeneratedUserMessage, createGeneratedUuid } from '../messages/messageFactories'
-import type { ModelApiBlock, ModelApiMessage, ModelRequestTool } from '../mods/modModelMessages'
+import { storedMedia, type ModelApiBlock, type ModelApiMessage, type ModelRequestTool } from '../mods/modModelMessages'
 import { blocksOf } from '../mods/sessionAppendEvent'
 import {
   MSG_TYPE_ASSISTANT,
@@ -39,7 +39,8 @@ export function offeredTool(spec: ModelRequestTool): ToolContract {
 /** One block of a request as the parts a transcript row holds. A document of
  *  text or of blocks is said as those. */
 function partsOf(block: ModelApiBlock): Part[] {
-  const source = (block.source ?? {}) as Record<string, unknown>
+  const stored = storedMedia(block)
+  const source = (stored ? { type: 'base64', ...stored } : (block.source ?? {})) as Record<string, unknown>
   switch (block.type) {
     case 'image':
       return [{ type: PART_IMAGE, image: source.data, mimeType: source.media_type }]
