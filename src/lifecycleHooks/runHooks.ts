@@ -285,6 +285,8 @@ async function executeCommandHook(
   const env: Record<string, string> = {}
   if (projectDir) env.CLAUDE_PROJECT_DIR = projectDir
   if (skillRoot) env.CLAUDE_PLUGIN_ROOT = skillRoot
+  // The plugin folder again, under the name Codex-format plugins use (F-14).
+  if (skillRoot) env.PLUGIN_ROOT = skillRoot
 
   const hookInput = buildHookInput({
     event: params.event,
