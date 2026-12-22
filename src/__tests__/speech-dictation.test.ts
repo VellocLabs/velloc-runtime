@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   DICTATION_LANGUAGES,
   DICTATION_LANGUAGE_STORAGE_KEY,
+  DICTATION_WIND_DOWN_MS,
   automaticDictationLanguage,
   chooseDictationLanguage,
   createDictation,
@@ -295,6 +296,72 @@ describe('one dictation', () => {
     dictation.dispose()
     expect(recognizers[0]!.stopped).toBe(1)
     expect(recognizers[0]!.aborted).toBe(0)
+  })
+
+  it('windDown() lets the recognizer finish, and goes on only once it has ended', () => {
+    const { dictation, recognizers, statuses, text } = rig()
+    const then = vi.fn(() => expect(dictation.listening()).toBe(false))
+    dictation.start()
+    recognizers[0]!.say(0, ['last phr', false])
+    dictation.windDown(then)
+    expect(recognizers[0]!.stopped).toBe(1)
+    expect(recognizers[0]!.aborted).toBe(0)
+    expect(then).not.toHaveBeenCalled()
+    recognizers[0]!.say(0, ['last phrase', true])
+    expect(text()).toBe('last phrase')
+    recognizers[0]!.end()
+    expect(then).toHaveBeenCalledTimes(1)
+    expect(statuses).toEqual(['listening', 'idle'])
+  })
+
+  it('windDown() of one already asked to stop waits for that end without asking again', () => {
+    const { dictation, recognizers } = rig()
+    const then = vi.fn()
+    dictation.start()
+    dictation.stop()
+    dictation.windDown(then)
+    expect(recognizers[0]!.stopped).toBe(1)
+    expect(then).not.toHaveBeenCalled()
+    recognizers[0]!.end()
+    expect(then).toHaveBeenCalledTimes(1)
+  })
+
+  it('windDown() ends a recognizer that never reports its end, after its bound', () => {
+    vi.useFakeTimers()
+    try {
+      const { dictation, recognizers, text } = rig()
+      const then = vi.fn()
+      dictation.start()
+      dictation.windDown(then)
+      vi.advanceTimersByTime(DICTATION_WIND_DOWN_MS - 1)
+      expect(then).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(1)
+      expect(recognizers[0]!.aborted).toBe(1)
+      expect(then).toHaveBeenCalledTimes(1)
+      expect(dictation.listening()).toBe(false)
+      // Its late words no longer land, and its end calls nothing again.
+      recognizers[0]!.say(0, ['late', true])
+      recognizers[0]!.end()
+      expect(text()).toBe('')
+      expect(then).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('windDown() goes on at once where nothing listens, and dispose() during it goes on at once too', () => {
+    const { dictation, recognizers } = rig()
+    const idle = vi.fn()
+    dictation.windDown(idle)
+    expect(idle).toHaveBeenCalledTimes(1)
+    const then = vi.fn()
+    dictation.start()
+    dictation.windDown(then)
+    dictation.dispose()
+    expect(recognizers[0]!.aborted).toBe(1)
+    expect(then).toHaveBeenCalledTimes(1)
+    recognizers[0]!.end()
+    expect(then).toHaveBeenCalledTimes(1)
   })
 
   it('dispose() ends it at once: the recognizer is aborted and nothing more is written', () => {

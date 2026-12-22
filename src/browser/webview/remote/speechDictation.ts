@@ -346,6 +346,12 @@ export type DictationStatus = 'idle' | 'listening'
  */
 export type DictationActivity = 'opening' | 'ready' | 'speech' | 'closing'
 
+/**
+ * How long `windDown` waits for a recognizer to report its end before it ends
+ * the recognizer itself.
+ */
+export const DICTATION_WIND_DOWN_MS = 2000
+
 export type DictationOptions = {
   /** A new recognizer; may throw where the browser refuses one. */
   create: () => SpeechRecognizer
@@ -375,6 +381,13 @@ export type Dictation = {
   stop(): void
   /** Ends listening at once; nothing further is written. */
   dispose(): void
+  /**
+   * Asks the recognizer to finish, as `stop()` does, and calls `then` once it
+   * has ended: what it still owed lands first. One that has not ended within
+   * `DICTATION_WIND_DOWN_MS` is ended as `dispose()` ends it. Not listening:
+   * `then` is called at once. A later `windDown` replaces an earlier `then`.
+   */
+  windDown(then: () => void): void
   listening(): boolean
   /** Listening and meant to go on: neither asked to stop nor closed by the browser. */
   continuing(): boolean
@@ -408,6 +421,9 @@ export function createDictation(options: DictationOptions): Dictation {
   let written: string | null = null
   let activity: DictationActivity = 'opening'
   let countdown: ReturnType<typeof setTimeout> | null = null
+  // What `windDown` runs once the recognizer has ended, and its bound.
+  let afterEnd: (() => void) | null = null
+  let windDownBound: ReturnType<typeof setTimeout> | null = null
 
   const clearCountdown = () => {
     if (countdown === null) return
@@ -435,25 +451,46 @@ export function createDictation(options: DictationOptions): Dictation {
 
   const finish = () => {
     clearCountdown()
-    const ended = recognizer
-    if (!ended) return
-    ended.onresult = null
-    ended.onerror = null
-    ended.onend = null
-    ended.onaudiostart = null
-    ended.onaudioend = null
+    const done = recognizer
+    if (!done) return
+    done.onresult = null
+    done.onerror = null
+    done.onend = null
+    done.onaudiostart = null
+    done.onaudioend = null
     recognizer = null
     options.onStatus('idle')
   }
 
+  // Runs what `windDown` left for the end, after the recognizer is let go.
+  const ended = () => {
+    if (windDownBound !== null) clearTimeout(windDownBound)
+    windDownBound = null
+    const then = afterEnd
+    afterEnd = null
+    then?.()
+  }
+
   const end = () => {
-    const ended = recognizer
-    if (!ended) return
+    const ending = recognizer
+    if (!ending) return
     finish()
     try {
-      ended.abort()
+      ending.abort()
     } catch {
       // Already ended.
+    }
+    ended()
+  }
+
+  const stop = () => {
+    if (!recognizer) return
+    show('closing')
+    try {
+      recognizer.stop()
+    } catch {
+      finish()
+      ended()
     }
   }
 
@@ -531,7 +568,9 @@ export function createDictation(options: DictationOptions): Dictation {
         if (failure) options.onFailure(failure)
       }
       next.onend = () => {
-        if (recognizer === next) finish()
+        if (recognizer !== next) return
+        finish()
+        ended()
       }
       recognizer = next
       options.onActivity?.('opening')
@@ -545,16 +584,17 @@ export function createDictation(options: DictationOptions): Dictation {
       // A recognizer that ended inside `start()` is not listening.
       if (recognizer === next) options.onStatus('listening')
     },
-    stop() {
-      if (!recognizer) return
-      show('closing')
-      try {
-        recognizer.stop()
-      } catch {
-        finish()
-      }
-    },
+    stop,
     dispose: end,
+    windDown(then) {
+      if (!recognizer) {
+        then()
+        return
+      }
+      afterEnd = then
+      if (windDownBound === null) windDownBound = setTimeout(end, DICTATION_WIND_DOWN_MS)
+      if (activity !== 'closing') stop()
+    },
     listening: () => recognizer !== null,
     continuing: () => recognizer !== null && activity !== 'closing',
     cancelSend: clearCountdown,

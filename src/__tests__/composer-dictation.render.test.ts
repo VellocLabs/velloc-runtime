@@ -20,6 +20,7 @@ import { RuntimeReadyContext } from '../browser/webview/RuntimeConnectionBanner'
 import {
   DICTATION_LANGUAGES,
   DICTATION_LANGUAGE_STORAGE_KEY,
+  DICTATION_WIND_DOWN_MS,
   type SpeechResultEvent,
 } from '../browser/webview/remote/speechDictation'
 import { ComposerSendHoldContext } from '../components/assistant-ui/inject-message-context'
@@ -587,6 +588,46 @@ describe('the dictation language button', () => {
     expect(document.activeElement).toBe(rows[0])
   })
 
+  it('opens on the row in use, and typed letters move to the row whose name starts with them', () => {
+    localStorage.setItem(DICTATION_LANGUAGE_STORAGE_KEY, 'ru-RU')
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    fireEvent.click(languageButton()!)
+    const row = (tag: string) => languageOptions().find(option => option.getAttribute('data-tag') === tag)
+    expect(document.activeElement).toBe(row('ru-RU'))
+    fireEvent.keyDown(document.activeElement!, { key: 'D' })
+    expect(document.activeElement).toBe(row('de-DE'))
+    // Letters typed close together read as one prefix.
+    fireEvent.keyDown(document.activeElement!, { key: 'e' })
+    fireEvent.keyDown(document.activeElement!, { key: 'u' })
+    expect(document.activeElement).toBe(row('de-DE'))
+    fireEvent.keyDown(document.activeElement!, { key: 'x' })
+    expect(document.activeElement).toBe(row('de-DE'))
+  })
+
+  it('the same letter typed again cycles through the rows that start with it', () => {
+    vi.useFakeTimers()
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    fireEvent.click(languageButton()!)
+    const row = (tag: string) => languageOptions().find(option => option.getAttribute('data-tag') === tag)
+    expect(document.activeElement).toBe(row('auto'))
+    fireEvent.keyDown(document.activeElement!, { key: 'e' })
+    expect(document.activeElement).toBe(row('en-US'))
+    fireEvent.keyDown(document.activeElement!, { key: 'e' })
+    expect(document.activeElement).toBe(row('en-GB'))
+    fireEvent.keyDown(document.activeElement!, { key: 'e' })
+    expect(document.activeElement).toBe(row('es-ES'))
+    // After a pause a letter starts a new prefix.
+    act(() => vi.advanceTimersByTime(1000))
+    fireEvent.keyDown(document.activeElement!, { key: 'f' })
+    expect(document.activeElement).toBe(row('fr-FR'))
+  })
+
   it('automatic dictation recognises the interface language, in the browser\'s regional form', () => {
     stubDictationSupport()
     browserSpeaks('zh-CN', 'en-GB')
@@ -610,7 +651,10 @@ describe('the dictation language button', () => {
     browserSpeaks('en-US')
     const view = render(createElement(Harness, { remotePage: true }))
     fireEvent.click(mic()!)
+    const first = recognizer()
     pickLanguage('ja-JP')
+    // The new recognition starts at the end of the one it replaces.
+    act(() => first.onend?.())
     expect(languageOptions()).toHaveLength(0)
     expect(localStorage.getItem(DICTATION_LANGUAGE_STORAGE_KEY)).toBe('ja-JP')
     expect(languageButton()!.getAttribute('data-language')).toBe('ja-JP')
@@ -679,7 +723,10 @@ describe('the dictation language button', () => {
     act(() => {
       window.dispatchEvent(Object.assign(new Event('storage'), { key: DICTATION_LANGUAGE_STORAGE_KEY }))
     })
-    expect(first.abort).toHaveBeenCalledTimes(1)
+    // Asked to finish, so the words it still owes land; nothing opens after it.
+    expect(first.stop).toHaveBeenCalledTimes(1)
+    expect(first.abort).not.toHaveBeenCalled()
+    act(() => first.onend?.())
     expect(FakeRecognition.instances).toHaveLength(1)
     expect(mic()!.getAttribute('aria-pressed')).toBe('false')
     // The next press here listens in the language chosen there.
@@ -687,14 +734,22 @@ describe('the dictation language button', () => {
     expect(recognizer().lang).toBe('fr-FR')
   })
 
-  it('a language changed while listening carries the dictation on in it', () => {
+  it('a language changed while listening finishes the phrase in flight, then carries the dictation on in it', async () => {
     stubDictationSupport()
     browserSpeaks('en-US')
     render(createElement(Harness, { remotePage: true }))
     fireEvent.click(mic()!)
     const first = recognizer()
+    act(() => first.say(0, ['hel', false]))
     pickLanguage('ko-KR')
-    expect(first.abort).toHaveBeenCalledTimes(1)
+    // The first is asked to finish; no second recognition runs beside it.
+    expect(first.stop).toHaveBeenCalledTimes(1)
+    expect(first.abort).not.toHaveBeenCalled()
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(mic()!.getAttribute('aria-pressed')).toBe('true')
+    act(() => first.say(0, ['hello', true]))
+    await boxShows('hello')
+    act(() => first.onend?.())
     expect(FakeRecognition.instances).toHaveLength(2)
     expect(recognizer().lang).toBe('ko-KR')
     expect(recognizer().start).toHaveBeenCalledTimes(1)
@@ -702,20 +757,104 @@ describe('the dictation language button', () => {
     // The first recognizer no longer writes.
     act(() => first.say(0, ['stale', true]))
     act(() => recognizer().say(0, ['안녕하세요', true]))
-    return boxShows('안녕하세요')
+    await boxShows('hello 안녕하세요')
   })
 
-  it('a language changed after the press that stops does not open the microphone again', () => {
+  it('a pause send counted down by the dictation a language change is finishing is stopped by typing', async () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    updateVoiceSettings({ dictationSends: true, pauseMs: 1000 })
+    try {
+      render(createElement(Harness, { remotePage: true }))
+      fireEvent.click(mic()!)
+      const first = recognizer()
+      act(() => first.say(0, ['fix the par', false]))
+      pickLanguage('ko-KR')
+      act(() => first.say(0, ['fix the parser', true]))
+      await boxShows('fix the parser')
+      expect(screen.queryByTestId('voice-countdown')).not.toBeNull()
+      fireEvent.change(input(), { target: { value: 'fix the parsers' } })
+      await waitFor(() => expect(screen.queryByTestId('voice-countdown')).toBeNull())
+      await new Promise(resolve => setTimeout(resolve, 1200))
+      expect(onNew).not.toHaveBeenCalled()
+      act(() => first.onend?.())
+    } finally {
+      updateVoiceSettings(DEFAULT_VOICE_SETTINGS)
+    }
+  })
+
+  it('a recognizer that never reports its end does not hold a language change up', () => {
+    vi.useFakeTimers()
     stubDictationSupport()
     browserSpeaks('en-US')
     render(createElement(Harness, { remotePage: true }))
     fireEvent.click(mic()!)
     const first = recognizer()
+    pickLanguage('ko-KR')
+    expect(FakeRecognition.instances).toHaveLength(1)
+    act(() => vi.advanceTimersByTime(DICTATION_WIND_DOWN_MS))
+    expect(first.abort).toHaveBeenCalledTimes(1)
+    expect(FakeRecognition.instances).toHaveLength(2)
+    expect(recognizer().lang).toBe('ko-KR')
+    expect(mic()!.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('a second language picked before the first change ends carries the dictation on in the last one', () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    const first = recognizer()
+    pickLanguage('ko-KR')
+    pickLanguage('ja-JP')
+    expect(FakeRecognition.instances).toHaveLength(1)
+    act(() => first.onend?.())
+    expect(FakeRecognition.instances).toHaveLength(2)
+    expect(recognizer().lang).toBe('ja-JP')
+  })
+
+  it('the press that stops during a language change opens no microphone in the new language', () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    const first = recognizer()
+    pickLanguage('ko-KR')
+    fireEvent.click(mic()!)
+    act(() => first.onend?.())
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(mic()!.getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('a composer going away during a language change ends the old recognizer and opens none', () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    const view = render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    const first = recognizer()
+    pickLanguage('ko-KR')
+    view.unmount()
+    expect(first.abort).toHaveBeenCalledTimes(1)
+    expect(FakeRecognition.instances).toHaveLength(1)
+  })
+
+  it('a language changed after the press that stops lets the last phrase land and does not open the microphone again', async () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    const first = recognizer()
+    act(() => first.say(0, ['last wor', false]))
     fireEvent.click(mic()!)
     expect(first.stop).toHaveBeenCalledTimes(1)
     // The recognizer has not reported its end yet.
     expect(mic()!.getAttribute('aria-pressed')).toBe('true')
     pickLanguage('ko-KR')
+    expect(first.stop).toHaveBeenCalledTimes(1)
+    expect(first.abort).not.toHaveBeenCalled()
+    act(() => first.say(0, ['last words', true]))
+    await boxShows('last words')
+    act(() => first.onend?.())
     expect(FakeRecognition.instances).toHaveLength(1)
     expect(mic()!.getAttribute('aria-pressed')).toBe('false')
     expect(mic()!.getAttribute('data-language')).toBe('ko-KR')
@@ -726,8 +865,10 @@ describe('the dictation language button', () => {
     browserSpeaks('en-US')
     render(createElement(Harness, { remotePage: true }))
     fireEvent.click(mic()!)
-    act(() => recognizer().onaudioend?.())
+    const first = recognizer()
+    act(() => first.onaudioend?.())
     pickLanguage('ko-KR')
+    act(() => first.onend?.())
     expect(FakeRecognition.instances).toHaveLength(1)
     expect(mic()!.getAttribute('aria-pressed')).toBe('false')
   })

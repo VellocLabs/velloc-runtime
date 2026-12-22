@@ -32,12 +32,14 @@ import {
   resolveDictationLanguage,
   speechRecognizerCtor,
   subscribeDictationChoice,
+  type Dictation,
   type DictationActivity,
   type DictationFailure,
   type DictationStatus,
   type SpeechRecognizerCtor,
 } from "@/browser/webview/remote/speechDictation";
 import { phrasesFor, voiceSettings } from "@/browser/webview/remote/voiceSettings";
+import { createTypeAheadBuffer, typeAheadMatch } from "@/lib/typeAhead";
 import { cn } from "@/lib/utils";
 
 import { RemoteClientPageContext } from "./session-rail-context";
@@ -54,13 +56,25 @@ function browserLanguages(): readonly string[] {
   return navigator.language ? [navigator.language] : [];
 }
 
-// The up and down arrows, Home and End move through the rows of the language list.
-function moveThroughRows(event: KeyboardEvent<HTMLElement>) {
-  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-  const rows = Array.from(
-    event.currentTarget.querySelectorAll<HTMLElement>('[role="menuitemradio"], [role="menuitem"]'),
-  );
+const ROW_SELECTOR = '[role="menuitemradio"], [role="menuitem"]';
+
+/**
+ * The language list's keys: the up and down arrows, Home and End move
+ * through the rows, and typed letters move to the next row whose name starts
+ * with them.
+ */
+function moveThroughRows(event: KeyboardEvent<HTMLElement>, typed: (key: string) => string) {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(ROW_SELECTOR));
   const at = rows.indexOf(document.activeElement as HTMLElement);
+  if (event.key.length === 1 && event.key !== " ") {
+    event.preventDefault();
+    const names = rows.map((row) => row.textContent?.trim() ?? "");
+    const to = typeAheadMatch(names, at, typed(event.key));
+    if (to >= 0) rows[to]?.focus();
+    return;
+  }
+  if (event.shiftKey) return;
   const to =
     event.key === "ArrowDown"
       ? (at + 1) % rows.length
@@ -91,6 +105,8 @@ const DictationLanguageMenu: FC<{
 }> = ({ choice, language, automatic, disabled, onPick, onOpenSettings }) => {
   const t = useT();
   const [open, setOpen] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
+  const typed = useMemo(() => createTypeAheadBuffer(), []);
   // A list hidden because the button went inert stays closed when it is live again.
   useEffect(() => {
     if (disabled) setOpen(false);
@@ -130,7 +146,15 @@ const DictationLanguageMenu: FC<{
         aria-label={label}
         data-testid="composer-dictation-languages"
         className="max-h-72 w-60 overflow-y-auto p-1"
-        onKeyDown={moveThroughRows}
+        ref={listRef}
+        // The list opens on the row in use, not its first.
+        onOpenAutoFocus={(event) => {
+          const checked = listRef.current?.querySelector<HTMLElement>('[aria-checked="true"]');
+          if (!checked) return;
+          event.preventDefault();
+          checked.focus();
+        }}
+        onKeyDown={(event) => moveThroughRows(event, typed)}
       >
         {rows.map((row) => {
           const picked = row.tag === choice;
@@ -231,21 +255,63 @@ const DictationButton: FC<{
       }),
     [ctor, language, composer, voiceSend],
   );
-  useEffect(() => () => dictation.dispose(), [dictation]);
+  // A dictation replaced by a language change finishes first, so the words it
+  // still owes land and the browser is not asked for a second recognition
+  // while one runs; the dictation that carries on starts at its end.
+  const windingDown = useRef<Dictation | null>(null);
+  const startAfter = useRef<Dictation | null>(null);
+  const unmounted = useRef(false);
+  useEffect(() => {
+    unmounted.current = false;
+    return () => {
+      unmounted.current = true;
+      startAfter.current = null;
+      windingDown.current?.dispose();
+    };
+  }, []);
+  useEffect(
+    () => () => {
+      if (startAfter.current === dictation) startAfter.current = null;
+      if (unmounted.current || !dictation.listening()) {
+        dictation.dispose();
+        return;
+      }
+      windingDown.current = dictation;
+      dictation.windDown(() => {
+        if (windingDown.current !== dictation) return;
+        windingDown.current = null;
+        const next = startAfter.current;
+        startAfter.current = null;
+        next?.start();
+      });
+    },
+    [dictation],
+  );
+  // A countdown may belong to the dictation still winding down as well.
+  const cancelSend = () => {
+    windingDown.current?.cancelSend();
+    dictation.cancelSend();
+  };
   // A pick here carries a listening dictation on in the new language. One the
   // person stopped, or whose microphone the browser closed, is not carried
   // on, and neither is one replaced for any other reason (a choice made in
   // another tab): the microphone opens only on a press in this page.
   const pickLanguage = (tag: string | null) => {
     const next = resolveDictationLanguage(tag, locale, browserLanguages());
-    resume.current = next !== language && dictation.continuing();
+    resume.current = next !== language && (dictation.continuing() || startAfter.current !== null);
     chooseDictationLanguage(tag);
   };
   useEffect(() => {
     const carryOn = resume.current;
     resume.current = false;
-    if (disabled) dictation.dispose();
-    else if (carryOn) dictation.start();
+    if (disabled) {
+      startAfter.current = null;
+      windingDown.current?.dispose();
+      dictation.dispose();
+    } else if (carryOn) {
+      if (windingDown.current) startAfter.current = dictation;
+      else dictation.start();
+    }
   }, [disabled, dictation]);
   // A pick is carried on by the render it causes and by no later one.
   useEffect(() => {
@@ -264,11 +330,13 @@ const DictationButton: FC<{
       ownWrite.current = null;
       // A change dictation did not make (typing, a paste) stops a pause from
       // sending the box mid-edit.
-      if (wrote === null && text !== last) dictation.cancelSend();
+      if (wrote === null && text !== last) cancelSend();
       // The box held text, seen here or just written by dictation, and
       // another hand emptied it.
       const held = last !== "" || (wrote !== null && wrote !== "");
       if (text === "" && held && wrote !== "") {
+        startAfter.current = null;
+        windingDown.current?.dispose();
         dictation.dispose();
         if (relisten.current) dictation.start();
       }
@@ -313,7 +381,7 @@ const DictationButton: FC<{
         <VoiceCountdown
           endsAt={countdownEndsAt}
           totalMs={settings.pauseMs}
-          onCancel={() => dictation.cancelSend()}
+          onCancel={cancelSend}
         />
       )}
       {/* The language shows only while voice is on: dictating or in a call. */}
@@ -353,6 +421,8 @@ const DictationButton: FC<{
           disabled={disabled}
           onClick={() => {
             if (listening) {
+              // Also the press that stops a dictation still changing language.
+              startAfter.current = null;
               dictation.stop();
               return;
             }
