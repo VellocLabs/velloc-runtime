@@ -25,6 +25,15 @@ import {
   getUserPluginsRoot,
 } from './pluginPaths'
 import { checkPluginDescriptor } from './manifestValidator'
+import {
+  PORTABLE_MCP_FILE,
+  fromCodexHooks,
+  fromCodexManifest,
+  fromCodexMcp,
+  locatePluginManifest,
+  type CodexFormatNotice,
+  type PluginManifestLayout,
+} from './codexPluginFormat'
 import type {
   ActivePlugin,
   ComponentKind,
@@ -91,11 +100,16 @@ function concatHookTables(
 /**
  * `{ description?, hooks: {...} }` and a bare `HookTableByEvent` object.
  */
+/** Rewrites a parsed component file into the loader's own shape before it is read. */
+type ComponentAdapter = (raw: unknown) => unknown
+
+const asIs: ComponentAdapter = raw => raw
 async function loadHooksFile(
   fs: RuntimeFs,
   path: string,
+  adapt: ComponentAdapter = asIs,
 ): Promise<HookTableByEvent> {
-  const parsed = await readJsonOrNull(fs, path)
+  const parsed = adapt(await readJsonOrNull(fs, path))
   const candidate =
     parsed && typeof parsed === 'object' && 'hooks' in (parsed as object)
       ? (parsed as { hooks: unknown }).hooks
@@ -119,8 +133,9 @@ async function loadStandardHooksFile(
   fs: RuntimeFs,
   path: string,
   pluginPath: string,
+  adapt: ComponentAdapter = asIs,
 ): Promise<{ hooks?: HookTableByEvent; modules: string[]; modulesError?: string }> {
-  const parsed = await readJsonOrNull(fs, path)
+  const parsed = adapt(await readJsonOrNull(fs, path))
   const record =
     parsed && typeof parsed === 'object' && !Array.isArray(parsed)
       ? (parsed as Record<string, unknown>)
@@ -146,11 +161,11 @@ async function loadStandardHooksFile(
  * bare `{ name: config }` record, validating each entry with the shared
  * browser-transport rules.
  */
-async function loadMcpFile(fs: RuntimeFs, path: string): Promise<{
+async function loadMcpFile(fs: RuntimeFs, path: string, adapt: ComponentAdapter = asIs): Promise<{
   browser: Record<string, MCPServerConfig>
   native: Record<string, NexusMcpServerLaunchConfig>
 }> {
-  const parsed = await readJsonOrNull(fs, path)
+  const parsed = adapt(await readJsonOrNull(fs, path))
   const servers =
     parsed && typeof parsed === 'object' && 'mcpServers' in (parsed as object)
       ? (parsed as { mcpServers: unknown }).mcpServers
@@ -220,14 +235,17 @@ async function resolveExtraPaths(
  * Load and validate a plugin's manifest. Returns a manifest plus an optional
  * error. A missing manifest yields a minimal default (so a bare plugin
  * directory still functions via auto-detected dirs); a corrupt or invalid one
- * yields a fallback-named manifest and a recorded error.
+ * yields a fallback-named manifest and a recorded error. A Codex-format
+ * manifest (`layout`) is read through its adapter; `notices` lists the
+ * Codex parts left out (F-14).
  */
 export async function readPluginDescriptor(
   descriptorFile: string,
   nameIfMissing: string,
   source: string,
   fs: RuntimeFs = processFs(),
-): Promise<{ manifest: PluginDescriptor; error?: PluginLoadIssue }> {
+  layout: PluginManifestLayout = 'velloc',
+): Promise<{ manifest: PluginDescriptor; error?: PluginLoadIssue; notices?: CodexFormatNotice[] }> {
   if (!(await pathExists(fs, descriptorFile))) {
     return {
       manifest: { name: nameIfMissing, description: `Plugin from ${source}` },
@@ -250,7 +268,9 @@ export async function readPluginDescriptor(
     }
   }
 
-  const { manifest, errors } = checkPluginDescriptor(parsed)
+  const adapted = fromCodexManifest(parsed, layout)
+  const notices = adapted.notices.length > 0 ? { notices: adapted.notices } : {}
+  const { manifest, errors } = checkPluginDescriptor(adapted.value)
   if (!manifest) {
     return {
       manifest: { name: nameIfMissing },
@@ -261,6 +281,7 @@ export async function readPluginDescriptor(
         manifestPath: descriptorFile,
         validationErrors: errors,
       },
+      ...notices,
     }
   }
 
@@ -278,6 +299,7 @@ export async function readPluginDescriptor(
             validationErrors: errors,
           }
         : undefined,
+    ...notices,
   }
 }
 
@@ -294,7 +316,8 @@ export async function describeInstalledPlugin(
 ): Promise<{ description?: string; hasModules: boolean }> {
   let description: string | undefined
   try {
-    const manifest = await readJsonOrNull(fs, getPluginManifestPath(pluginPath))
+    const location = await locatePluginManifest(fs, pluginPath)
+    const manifest = await readJsonOrNull(fs, location?.path ?? getPluginManifestPath(pluginPath))
     const value = (manifest as { description?: unknown } | null)?.description
     if (typeof value === 'string' && value.trim() !== '') description = value
   } catch {
@@ -325,14 +348,32 @@ export async function assemblePluginAt(
 ): Promise<{ plugin: ActivePlugin; errors: PluginLoadIssue[] }> {
   const errors: PluginLoadIssue[] = []
 
-  const manifestPath = getPluginManifestPath(pluginPath)
-  const { manifest, error } = await readPluginDescriptor(
-    manifestPath,
+  const location = await locatePluginManifest(fs, pluginPath)
+  const layout = location?.layout ?? 'velloc'
+  const { manifest, error, notices } = await readPluginDescriptor(
+    location?.path ?? getPluginManifestPath(pluginPath),
     nameIfMissing,
     source,
     fs,
+    layout,
   )
   if (error) errors.push(error)
+  const unsupported = (found: CodexFormatNotice[]) => {
+    for (const notice of found) {
+      errors.push({ type: 'component-unsupported', source, plugin: manifest.name, ...notice })
+    }
+  }
+  if (notices) unsupported(notices)
+  const codexAdapter = (adapter: (raw: unknown) => { value: unknown; notices: CodexFormatNotice[] }): ComponentAdapter =>
+    layout === 'velloc'
+      ? asIs
+      : raw => {
+          const adapted = adapter(raw)
+          unsupported(adapted.notices)
+          return adapted.value
+        }
+  const adaptHooks = codexAdapter(fromCodexHooks)
+  const adaptMcp = codexAdapter(fromCodexMcp)
 
   const plugin: ActivePlugin = {
     name: manifest.name,
@@ -402,9 +443,11 @@ export async function assemblePluginAt(
   // Hooks: standard hooks/hooks.json, then manifest.hooks (inline or paths).
   let mergedHooks: HookTableByEvent | undefined
   const standardHooksPath = joinRuntimePath(pluginPath, 'hooks', 'hooks.json')
-  if (await pathExists(fs, standardHooksPath)) {
+  // A Codex-format manifest's own `hooks` replace the standard file (F-14).
+  const manifestHooksReplaceStandard = layout !== 'velloc' && manifest.hooks !== undefined
+  if (!manifestHooksReplaceStandard && (await pathExists(fs, standardHooksPath))) {
     try {
-      const standard = await loadStandardHooksFile(fs, standardHooksPath, pluginPath)
+      const standard = await loadStandardHooksFile(fs, standardHooksPath, pluginPath, adaptHooks)
       mergedHooks = standard.hooks
       if (standard.modules.length > 0) plugin.hookModules = standard.modules
       if (standard.modulesError !== undefined) {
@@ -446,7 +489,7 @@ export async function assemblePluginAt(
         try {
           mergedHooks = concatHookTables(
             mergedHooks,
-            await loadHooksFile(fs, hookFilePath),
+            await loadHooksFile(fs, hookFilePath, adaptHooks),
           )
         } catch (e) {
           errors.push({
@@ -506,10 +549,12 @@ export async function assemblePluginAt(
   // MCP servers: .mcp.json, then manifest.mcpServers (inline or paths).
   const mcpServers: Record<string, MCPServerConfig> = {}
   const nativeMcpServers: Record<string, NexusMcpServerLaunchConfig> = {}
-  const standardMcpPath = joinRuntimePath(pluginPath, '.mcp.json')
-  if (await pathExists(fs, standardMcpPath)) {
+  const standardMcpFiles = layout === 'velloc' ? ['.mcp.json'] : ['.mcp.json', PORTABLE_MCP_FILE]
+  for (const fileName of standardMcpFiles) {
+    const standardMcpPath = joinRuntimePath(pluginPath, fileName)
+    if (!(await pathExists(fs, standardMcpPath))) continue
     try {
-      const loaded = await loadMcpFile(fs, standardMcpPath)
+      const loaded = await loadMcpFile(fs, standardMcpPath, adaptMcp)
       Object.assign(mcpServers, loaded.browser)
       Object.assign(nativeMcpServers, loaded.native)
     } catch (e) {
@@ -517,7 +562,7 @@ export async function assemblePluginAt(
         type: 'mcp-config-invalid',
         source,
         plugin: manifest.name,
-        serverName: '.mcp.json',
+        serverName: fileName,
         validationError: errorMessage(e),
       })
     }
@@ -543,7 +588,7 @@ export async function assemblePluginAt(
           continue
         }
         try {
-          const loaded = await loadMcpFile(fs, mcpFilePath)
+          const loaded = await loadMcpFile(fs, mcpFilePath, adaptMcp)
           Object.assign(mcpServers, loaded.browser)
           Object.assign(nativeMcpServers, loaded.native)
         } catch (e) {

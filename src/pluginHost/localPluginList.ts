@@ -17,6 +17,7 @@ import { PIPELINE_DIRS } from './localPluginRemove'
 import { describeInstalledPlugin } from './loadPlugins'
 import { PLUGIN_DESCRIPTION_KEY, readPluginLocaleText } from './pluginLocaleText'
 import { getPluginManifestPath, getProjectPluginsRoot } from './pluginPaths'
+import { locatePluginManifest } from './codexPluginFormat'
 
 export type LocalPluginUiEntry = {
   /** The folder's name — what `enabled-plugins.json` lists. */
@@ -50,7 +51,10 @@ async function manifestIdentity(
 ): Promise<{ name?: string; version?: string }> {
   try {
     const parsed = JSON.parse(
-      await fs.readFile(getPluginManifestPath(pluginPath), { encoding: 'utf-8' }),
+      await fs.readFile(
+        (await locatePluginManifest(fs, pluginPath))?.path ?? getPluginManifestPath(pluginPath),
+        { encoding: 'utf-8' },
+      ),
     ) as { name?: unknown; version?: unknown }
     return {
       ...(typeof parsed.name === 'string' && parsed.name.trim() !== '' ? { name: parsed.name } : {}),

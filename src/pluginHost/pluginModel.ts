@@ -117,6 +117,7 @@ export type PluginLoadIssue = { source: string } & (
       reason: string
     }
   | { type: 'generic-error'; plugin?: string; error: string }
+  | { type: 'component-unsupported'; plugin: string; component: string; detail: string }
 )
 
 export type PluginScan = {
@@ -150,5 +151,7 @@ export function describePluginError(issue: PluginLoadIssue): string {
       return `Hook load failed: ${issue.reason}`
     case 'component-load-failed':
       return `${issue.component} load failed from ${issue.path}: ${issue.reason}`
+    case 'component-unsupported':
+      return `Not supported (${issue.component}): ${issue.detail}`
   }
 }
