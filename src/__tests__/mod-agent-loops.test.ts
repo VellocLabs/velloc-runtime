@@ -438,7 +438,7 @@ describe('the wiring names both kinds of child', () => {
     const runtime = read_('browser/runtime/createAgentRuntime.ts')
     const at = runtime.indexOf('const modParentSessionId =')
     expect(at).toBeGreaterThan(0)
-    const block = runtime.slice(at, runtime.indexOf('const engine = new QueryEngine(', at))
+    const block = runtime.slice(at, runtime.indexOf('const engine = new ConversationEngine({', at))
     expect(block).toContain('modParentSessionId')
     expect(block).toContain('isTeammateSession')
     expect(block).toContain('spawnerSessionId')

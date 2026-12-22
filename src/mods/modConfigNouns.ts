@@ -18,7 +18,7 @@ import { isRecord, notSupported } from './modNounKit'
 import type { ModNounHost, NounContext, NounMethod } from './modNouns'
 
 export const CONFIG_NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.create(null), {
-  // `$.config` (plan item 7): `config.list` is an op event — a plugin above
+  // `$.config`: `config.list` is an op event — a plugin above
   // rewrites another plugin's view of the rows; the rows themselves are
   // "what the menu would draw now, after every `config.describe` hook".
   // `config.set` is the event itself, the plugin's own call of it: "through

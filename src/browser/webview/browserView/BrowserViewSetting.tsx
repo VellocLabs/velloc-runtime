@@ -2,12 +2,8 @@ import * as React from 'react'
 
 import { Switch } from '@/components/ui/switch'
 import type { RuntimeConnection } from '../../runtimeClient/RuntimeConnection'
-import {
-  BROWSER_VIEW_CONFIG_TOPIC,
-  type BrowserViewConfig,
-} from '../../../browserView/browserViewProtocol'
 import { useT } from '../i18n'
-import { browserViewConfigOf } from './browserViewClient'
+import { useBrowserViewConfig } from './browserViewClient'
 
 export type BrowserViewSettingProps = {
   conn: Pick<RuntimeConnection, 'request' | 'subscribe'>
@@ -22,19 +18,8 @@ export type BrowserViewSettingProps = {
  */
 export function BrowserViewSetting({ conn, frame }: BrowserViewSettingProps): React.ReactNode {
   const t = useT()
-  const [config, setConfig] = React.useState<BrowserViewConfig | null>(null)
-  React.useEffect(() => {
-    let unsubscribe: (() => void) | null = null
-    try {
-      unsubscribe = conn.subscribe<unknown>(BROWSER_VIEW_CONFIG_TOPIC, event => {
-        const next = browserViewConfigOf(event.payload)
-        if (next) setConfig(next)
-      })
-    } catch {
-      // A runtime without the capability has no such topic.
-    }
-    return () => unsubscribe?.()
-  }, [conn])
+  const open = React.useCallback(() => Promise.resolve(conn), [conn])
+  const config = useBrowserViewConfig(open, true)
 
   if (!config?.supported) return null
   return frame(

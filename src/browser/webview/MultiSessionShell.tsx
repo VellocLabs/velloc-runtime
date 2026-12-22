@@ -1307,7 +1307,7 @@ export function MultiSessionShell({
   })
 
   const {
-    handleTopbarSelectModel, handleSessionSelectModel, handleSetAutoCompactWindow, pickHostFolder,
+    handleTopbarSelectModel, handleSessionSelectModel, handleSetAutoCompactWindow,
     modelPickerOpenToken, handleAdoptDefaultSelection, topbarSelection, routeMember,
   } = useShellModelSelection({
     hostBridgeTransport, settingsBridge, runtimeCapabilities, terminalConnection,
@@ -1448,7 +1448,7 @@ export function MultiSessionShell({
     projectDeleteTarget, setProjectDeleteTarget, sessionDeleteTarget, setSessionDeleteTarget,
     requestSessionDelete, deleteAndAwaitRemoval, handleLaunchInProject, handleAddProject,
     cliLaunchType, setCliLaunchType, handleLaunchThread, launchCliIn, pickCliFolder,
-    handleCopyProjectPath, handleRevealProjectFolder,
+    handleCopyProjectPath, handleRevealProjectFolder, pickHostFolder,
   } = useShellProjectActions({
     hostBridgeTransport, runtimeCapabilities, sessionRemovalWaitersRef, getSessionTemplateType,
     openNewSession, rebindProjectFolder, updateSessionMetadata, sessionItemsRef,

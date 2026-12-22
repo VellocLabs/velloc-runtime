@@ -9,7 +9,8 @@ import { setModelUploadHandler } from '../browser/webview/workerDebugLog'
 
 /**
  * Guards for the modules beside `BrowserRuntimeClient.ts`: none imports the
- * client (the graph stays a DAG), the detail requests stay behind `import()`,
+ * client (the graph stays a DAG; the worker-message handler only as a type),
+ * the detail requests stay behind `import()`,
  * and the client still exports the names it re-exports. Behaviour is pinned by
  * the suites that drive the client.
  */
@@ -30,6 +31,12 @@ const HELPERS = [
 describe('BrowserRuntimeClient modules', () => {
   it.each(HELPERS)('%s does not import the client', file => {
     expect(read(file)).not.toMatch(/from\s+'\.\/BrowserRuntimeClient'/)
+  })
+
+  it('runtimeClientWorkerMessages.ts imports the client as a type only', () => {
+    const source = read('runtimeClientWorkerMessages.ts')
+    expect(source).toMatch(/^import type \{[^}]*\} from '\.\/BrowserRuntimeClient'/m)
+    expect(source).not.toMatch(/^import\s+(?!type\b)[^']*?from\s+'\.\/BrowserRuntimeClient'/m)
   })
 
   it('reaches the detail requests only through import()', () => {

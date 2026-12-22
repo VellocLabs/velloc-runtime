@@ -24,6 +24,7 @@ import {
   isBrowserViewWatchPayload,
   sessionOfBrowserViewTabsTopic,
   sessionOfBrowserViewWatchPayload,
+  toBrowserViewFrame,
   toBrowserViewTabs,
   watchOfBrowserViewFramesTopic,
   type BrowserViewConfig,
@@ -36,6 +37,8 @@ import {
   type BrowserViewWatchPayload,
   type BrowserViewWatchResult,
 } from '../../browserView/browserViewProtocol'
+import { createBridgeRoute } from '../bridge/protocol/core'
+import type { BrowserViewBridgeActionMap } from '../bridge/protocol/browserView'
 import { scopeAllows, type CapabilityRegistry } from './CapabilityRegistry'
 import type { TopicBroker } from './TopicBroker'
 import type { ConnectionInfo, HostBridge, SnapshotPage, TopicProvider } from './types'
@@ -153,13 +156,13 @@ export function registerBrowserViewCapability(
     return loading
   }
 
-  async function hostRequest(
-    action: string,
-    payload: unknown,
+  async function hostRequest<A extends keyof BrowserViewBridgeActionMap>(
+    action: A,
+    payload: BrowserViewBridgeActionMap[A]['payload'],
     host: HostBridge | null = options.host(),
   ): Promise<unknown> {
     if (!host) throw wireError('host_unavailable', 'browserView: the runtime has no host connection')
-    const reply = await host.request({ namespace: 'nexus', capability: 'browserView', action } as never, payload)
+    const reply = await host.request(createBridgeRoute('browserView', action), payload)
     if (!reply.ok) {
       const code = reply.error.code
       if (code === 'target_not_found') throw wireError('not_found', 'browserView: no such tab in this session')
@@ -255,15 +258,9 @@ export function registerBrowserViewCapability(
   function onFrame(payload: unknown): void {
     if (!isRecord(payload) || typeof payload.streamId !== 'number' || typeof payload.seq !== 'number') return
     const stream = streamsById.get(payload.streamId)
-    if (!stream || typeof payload.data !== 'string') return
-    const frame: BrowserViewFrame = {
-      tabId: stream.tabId,
-      seq: payload.seq,
-      mime: 'image/jpeg',
-      data: payload.data,
-      width: typeof payload.width === 'number' ? payload.width : 0,
-      height: typeof payload.height === 'number' ? payload.height : 0,
-    }
+    if (!stream) return
+    const frame = toBrowserViewFrame(stream.tabId, payload)
+    if (!frame) return
     stream.lastFrame = frame
     for (const watchId of stream.watchers) {
       const topic = browserViewFramesTopic(watchId)

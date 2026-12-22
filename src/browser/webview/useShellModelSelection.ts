@@ -4,7 +4,6 @@ import {
   createShellHandleSessionSelectModel,
   createShellHandleSetAutoCompactWindow,
 } from './shellSettingsActions'
-import { createShellPickHostFolder } from './shellThreadActions'
 import {
   createShellHealActiveSessionSelection,
   createShellHandleAdoptDefaultSelection,
@@ -85,9 +84,6 @@ export function useShellModelSelection({
     () => createShellHandleSetAutoCompactWindow(setAutoCompactWindowForSession),
     [setAutoCompactWindowForSession],
   )
-
-  // The Edit environment dialog's "Add" folder (F-9): the host's folder picker.
-  const pickHostFolder = useMemo(() => createShellPickHostFolder(hostBridgeTransport), [hostBridgeTransport])
 
   // An AUTOMATIC fallback for the active session (the send gate's
   // adopt-default, the post-settings heal below) is not a topbar pick: it
@@ -173,7 +169,7 @@ export function useShellModelSelection({
     setProviderOrder,
   })
   return {
-    handleTopbarSelectModel, handleSessionSelectModel, handleSetAutoCompactWindow, pickHostFolder,
+    handleTopbarSelectModel, handleSessionSelectModel, handleSetAutoCompactWindow,
     modelPickerOpenToken, handleAdoptDefaultSelection, topbarSelection, routeMember,
   }
 }

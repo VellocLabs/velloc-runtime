@@ -31,11 +31,9 @@ import {
 } from '../../utils/fs/runtimeFs'
 import { seedAppStateFromSettings } from '../bridge/adapter/featuresBridgeAdapter'
 import {
-  readLayer,
   loadPermissionSettingsBySource,
   resolveSettingsHomeDir,
 } from '../../settings/settingsStore'
-import { MERGE_SOURCE_ORDER } from '../../settings/settingsStore'
 import {
   UNTRUSTED_CHILD_MEMORY_SETTINGS,
   resolveMemorySettings,
@@ -1160,7 +1158,7 @@ export async function createBrowserRuntime(
   if (isTeammateSession) {
     effectiveAppendSystemPrompt = appendTeammateAddendum({
       effectiveAppendSystemPrompt,
-      resolvedOptions,
+      resolvedOptions: resolvedOptions as { teammateName?: string; untrustedReadRoot?: string },
       templateType,
       coreState,
     })

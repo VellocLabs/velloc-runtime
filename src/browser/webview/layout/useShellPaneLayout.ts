@@ -133,7 +133,7 @@ export function useShellPaneLayout({
 
   // The px the chat's slot and the side region split for `layout` at the
   // current width (null when it would not sit beside the chat); set once the
-  // shell layout is resolved below.
+  // shell layout is resolved in useShellLayoutFrame.
   const rowWidthForRef = useRef<(layout: PaneLayout) => number | null>(() => null)
   // Apply a record change to a session (the active one by default); the
   // store writes it and re-renders the shell. A record returned unchanged

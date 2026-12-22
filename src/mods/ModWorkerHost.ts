@@ -206,7 +206,7 @@ export function installModWorkerHost(
     errorMessage,
   })
 
-  const { reportOutsideHook, registering, makeNounTables, makeDollar } = createWorkerDollar({
+  const { reportOutsideHook, makeNounTables, makeDollar } = createWorkerDollar({
     get plugin() {
       return plugin
     },
