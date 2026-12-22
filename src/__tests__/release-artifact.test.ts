@@ -1632,6 +1632,23 @@ describe('release workflow contract', () => {
         "${{ github.repository != 'VellocLabs/velloc-runtime' || vars.E2E_OF_MAIN == 'on' }}")
     })
 
+    it('is started by the end of every Release e2e run where it runs, without touching that run\'s verdict', () => {
+      const release = parse(read('release-e2e.yml'))
+      const next = release.jobs.next
+      expect([...next.needs].sort()).toEqual(Object.keys(release.jobs).filter(j => j !== 'next').sort())
+      expect(next.if).toBe(doc().jobs.start.if.replace('${{ ', '${{ !cancelled() && (').replace(' }}', ') }}'))
+      expect(next.permissions).toEqual({ actions: 'write' })
+      expect(next.steps).toHaveLength(1)
+      expect(next.steps[0]['continue-on-error']).toBe(true)
+      expect(next.steps[0].run).toContain('/actions/workflows/e2e-of-main.yml/dispatches')
+      expect(next.steps[0].run).toContain('inputs[after]=${{ github.run_id }}')
+      const own = parse(read('e2e-of-main.yml'))
+      expect(own.on.workflow_dispatch.inputs).toHaveProperty('after')
+      // GitHub starts no workflow_run for a run that GITHUB_TOKEN dispatched.
+      expect(own.on).not.toHaveProperty('workflow_run')
+      expect(own.jobs.start.steps[0].if).toBe('${{ inputs.after }}')
+    })
+
     it('runs the steps the test drives under the conditions it assumes', () => {
       const steps = doc().jobs.start.steps
       expect(steps.find(s => s.id === 'retry')!.if).toBe('${{ steps.look.outputs.red }}')
