@@ -30,6 +30,8 @@ import { summarizeMcpTools, type McpToolSummary } from './toolSummary'
 
 /** How long a server's connect may take. */
 export const MCP_CONNECT_TIMEOUT_MS = 30_000
+/** How many host ports one connect may be started on, when each is replaced while it runs. */
+const MAX_PORT_CONNECTS = 3
 /** An MCP tool call's timeout — effectively unbounded. */
 export const MCP_TOOL_TIMEOUT_MS = 100_000_000
 
@@ -300,25 +302,39 @@ export function createWorkerMcpOperations(
     if (!config) {
       return { ok: false, tools: [], error: `MCP server "${serverId}" has no launch config.` }
     }
-    try {
-      const opened = await open(
-        serverId,
-        config,
-        options.allowPrivateNetwork?.(serverId) ?? false,
-      )
-      const server: LiveServer = { ...opened, tools: [], closed: false }
-      opened.client.onclose = () => {
-        server.closed = true
+    // Boot replaces the window's host port with the runtime host page's (P-3), and a connect under
+    // way does not outlive its port: it starts again on the new one instead of counting as failed.
+    for (let attempt = 1; ; attempt++) {
+      const host = options.resolveHost()
+      const portReplaced = () => {
+        const current = options.resolveHost()
+        return attempt < MAX_PORT_CONNECTS && !!host && !!current && current.transport !== host.transport
       }
-      opened.client.onerror = error => {
-        console.warn(`[mcp] Server "${serverId}" transport error:`, errorMessage(error))
+      try {
+        const opened = await open(
+          serverId,
+          config,
+          options.allowPrivateNetwork?.(serverId) ?? false,
+        )
+        const server: LiveServer = { ...opened, tools: [], closed: false }
+        opened.client.onclose = () => {
+          server.closed = true
+        }
+        opened.client.onerror = error => {
+          console.warn(`[mcp] Server "${serverId}" transport error:`, errorMessage(error))
+        }
+        server.tools = await listTools(serverId, opened.client)
+        if (portReplaced()) {
+          await drop(serverId, server)
+          continue
+        }
+        live.set(serverId, server)
+        const instructions = cleanMcpInstructions(opened.client.getInstructions())
+        return { ok: true, tools: server.tools, ...(instructions !== undefined ? { instructions } : {}) }
+      } catch (error) {
+        if (portReplaced()) continue
+        return { ok: false, tools: [], error: errorMessage(error) }
       }
-      server.tools = await listTools(serverId, opened.client)
-      live.set(serverId, server)
-      const instructions = cleanMcpInstructions(opened.client.getInstructions())
-      return { ok: true, tools: server.tools, ...(instructions !== undefined ? { instructions } : {}) }
-    } catch (error) {
-      return { ok: false, tools: [], error: errorMessage(error) }
     }
   }
 

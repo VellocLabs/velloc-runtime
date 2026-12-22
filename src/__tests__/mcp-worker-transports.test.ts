@@ -787,6 +787,40 @@ describe('createWorkerMcpOperations', () => {
     expect(newHost.requests.filter(r => r.route.action === 'spawn')).toHaveLength(1)
   })
 
+  // Boot replaces the window's port with the runtime host page's; a request pending on the old one fails.
+  it.each(['initialize', 'tools/list'])(
+    'a host port replaced while %s is pending: the connect starts again on the new port at once',
+    async method => {
+      const oldHost = new FakeHost()
+      const newHost = new FakeHost()
+      const { operations, swapHost } = ops(oldHost)
+      const serve = streamableHttpServer()
+      oldHost.http = request => {
+        if (!request.body.includes(`"${method}"`)) return serve(request)
+        oldHost.disposed = true
+        swapHost(newHost)
+        throw new Error('transport_disposed')
+      }
+      newHost.http = streamableHttpServer()
+      const result = await operations.connect('remote', { transport: 'http', url: 'https://mcp.example.com/' })
+      expect(result).toEqual({ ok: true, tools: [expect.objectContaining({ name: 'echo' })] })
+      expect(await operations.callTool('remote', 'echo', {})).toMatchObject({ ok: true })
+    },
+  )
+
+  it('a connect that fails on a port still in use is not started again', async () => {
+    const host = new FakeHost()
+    let opens = 0
+    host.http = () => {
+      opens++
+      throw new Error('refused')
+    }
+    const { operations } = ops(host)
+    const result = await operations.connect('remote', { transport: 'http', url: 'https://mcp.example.com/' })
+    expect(result.ok).toBe(false)
+    expect(opens).toBe(1)
+  })
+
   it('http: Streamable HTTP over streamOpen — SSE split mid-line and mid-character, session id echoed', async () => {
     const host = new FakeHost()
     const seen: HttpRequest[] = []
