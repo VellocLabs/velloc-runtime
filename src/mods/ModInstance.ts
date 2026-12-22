@@ -1145,6 +1145,7 @@ const OUTLIVING_CALLS: ReadonlySet<string> = new Set([
   'theme.set',
   'task.start',
   'process.spawn',
+  'process.open',
 ])
 
 function outlivesRetiredCopy(noun: string, method: string, args: readonly unknown[] | undefined): boolean {

@@ -26,6 +26,10 @@ export type ModMcpToolResult = {
   content: ModMcpContentBlock[]
   isError: boolean
   structuredContent?: unknown
+  /** Beside a structured result: the server's own blocks, media without its bytes. */
+  serverContent?: ModMcpContentBlock[]
+  /** The result's `_meta`, as the server sent it. */
+  _meta?: Record<string, unknown>
 }
 
 /** "Why `$.mcp.connect` left a server unconnected, in one word" — the two of
@@ -38,7 +42,13 @@ export type ModMcpConnectResult =
   | { isConnected: false; reason: ModMcpConnectRefusal; message: string }
 
 /** The event `e` of `mcp.call`. */
-export type ModMcpCallInput = { server: string; tool: string; args: Record<string, unknown> }
+export type ModMcpCallInput = {
+  server: string
+  tool: string
+  args: Record<string, unknown>
+  /** The caller asks as an app would, for a tool its server may keep from the model. */
+  asApp?: boolean
+}
 
 /** A server one plugin's manifest lists, its `${…}` already substituted. */
 export type ModMcpManifestServer =
@@ -62,11 +72,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-/** `{ server, tool, args }` from `$.mcp.call(server, tool, args?)`. Also
+/** `{ server, tool, args, asApp? }` from `$.mcp.call(server, tool, args?, { asApp }?)`. Also
  *  re-checks an `e` a hook above rewrote, before core spends it. */
 export function mcpCallInput(args: readonly unknown[]): ModMcpCallInput {
-  const [server, tool, toolArgs] = args
-  return checkCallInput({ server, tool, args: toolArgs })
+  const [server, tool, toolArgs, options] = args
+  if (options !== undefined && !isRecord(options)) throw new TypeError('$.mcp.call(server, tool, args, options): options must be an object')
+  return checkCallInput({ server, tool, args: toolArgs, asApp: options?.asApp })
 }
 
 export function checkCallInput(e: unknown): ModMcpCallInput {
@@ -80,7 +91,15 @@ export function checkCallInput(e: unknown): ModMcpCallInput {
   if (input.args !== undefined && !isRecord(input.args)) {
     throw new TypeError('$.mcp.call(server, tool, args): args must be an object')
   }
-  return { server: input.server, tool: input.tool, args: { ...((input.args as Record<string, unknown>) ?? {}) } }
+  if (input.asApp !== undefined && typeof input.asApp !== 'boolean') {
+    throw new TypeError('$.mcp.call(server, tool, args, { asApp }): asApp must be a boolean')
+  }
+  return {
+    server: input.server,
+    tool: input.tool,
+    args: { ...((input.args as Record<string, unknown>) ?? {}) },
+    ...(input.asApp !== undefined ? { asApp: input.asApp } : {}),
+  }
 }
 
 /** `{ server }` from `$.mcp.connect(server)`. */
@@ -121,6 +140,14 @@ function contentBlockOf(block: unknown): ModMcpContentBlock {
   return { type: 'text', text: typeof block === 'string' ? block : JSON.stringify(block) ?? '' }
 }
 
+/** A block without its media: `data` and `blob` left out, at its top or in its resource. */
+function withoutBytes(block: ModMcpContentBlock): ModMcpContentBlock {
+  const { data: _data, blob: _blob, ...rest } = block
+  if (!isRecord(rest.resource)) return rest
+  const { blob: _held, ...resource } = rest.resource
+  return { ...rest, resource }
+}
+
 /**
  * `McpToolResult` off what the pool returned: the SDK's `CallToolResult`
  * (`content`, `isError`, `structuredContent`) for a browser-transport server,
@@ -130,10 +157,14 @@ function contentBlockOf(block: unknown): ModMcpContentBlock {
  */
 export function mcpToolResultOf(raw: unknown): ModMcpToolResult {
   if (isRecord(raw) && Array.isArray(raw.content)) {
+    const content = raw.content.map(contentBlockOf)
     return {
-      content: raw.content.map(contentBlockOf),
+      content,
       isError: raw.isError === true,
-      ...(raw.structuredContent !== undefined ? { structuredContent: raw.structuredContent } : {}),
+      ...(raw.structuredContent !== undefined
+        ? { structuredContent: raw.structuredContent, serverContent: content.map(withoutBytes) }
+        : {}),
+      ...(isRecord(raw._meta) ? { _meta: raw._meta } : {}),
     }
   }
   const value = isRecord(raw) && 'toolResult' in raw ? raw.toolResult : raw

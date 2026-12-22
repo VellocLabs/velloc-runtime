@@ -324,7 +324,7 @@ export const MODS_NAMED_ONLY_RENDER_SITES: readonly ModsRenderSite[] = ['Command
 
 export type ModStatusLine = { plugin: string; text: string }
 export type ModNoticeLine = { toolUseId: string; plugin: string; text: string }
-export type ModToastPayload = { plugin: string; text: string; timeoutMs: number }
+export type ModToastPayload = { plugin: string; text: string; timeoutMs: number; position?: 'top' | 'bottom' }
 
 /** One open pane, as the client draws it: a tab while several are open,
  *  its body the tree `mods.render` answers for `{ component: 'Pane',
@@ -1217,6 +1217,7 @@ export function isModToastPayload(value: unknown): value is ModToastPayload {
     typeof value.plugin === 'string' &&
     typeof value.text === 'string' &&
     typeof value.timeoutMs === 'number' &&
-    value.timeoutMs > 0
+    value.timeoutMs > 0 &&
+    (value.position === undefined || value.position === 'top' || value.position === 'bottom')
   )
 }

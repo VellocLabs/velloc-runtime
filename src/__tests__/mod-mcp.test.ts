@@ -73,6 +73,8 @@ describe('the arguments, the name, the result', () => {
   it('call takes (server, tool, args?) and connect (server); anything else is refused by name', () => {
     expect(mcpCallInput(['gh', 'issue', { title: 't' }])).toEqual({ server: 'gh', tool: 'issue', args: { title: 't' } })
     expect(mcpCallInput(['gh', 'issue'])).toEqual({ server: 'gh', tool: 'issue', args: {} })
+    expect(mcpCallInput(['gh', 'issue', {}, { asApp: true }])).toEqual({ server: 'gh', tool: 'issue', args: {}, asApp: true })
+    expect(() => mcpCallInput(['gh', 'issue', {}, { asApp: 1 }])).toThrow('asApp must be a boolean')
     expect(() => mcpCallInput(['', 'issue'])).toThrow('$.mcp.call(server, tool, args): server must be a non-empty string')
     expect(() => mcpCallInput(['gh'])).toThrow(/tool must be a non-empty string/)
     expect(() => mcpCallInput(['gh', 'issue', ['x']])).toThrow(/args must be an object/)
@@ -97,8 +99,12 @@ describe('the arguments, the name, the result', () => {
       content: [{ type: 'image', data: 'AA', mimeType: 'image/png' }, { type: 'text', text: 'loose' }],
       isError: false,
       structuredContent: { a: 1 },
+      serverContent: [{ type: 'image', mimeType: 'image/png' }, { type: 'text', text: 'loose' }],
     })
     expect(mcpToolResultOf({ content: [], isError: true })).toEqual({ content: [], isError: true })
+    expect(mcpToolResultOf({ content: [], _meta: { cursor: 'c' } })).toEqual({ content: [], isError: false, _meta: { cursor: 'c' } })
+    const resource = { type: 'resource', resource: { uri: 'a://b', blob: 'AA' } }
+    expect(mcpToolResultOf({ content: [resource], structuredContent: 1 }).serverContent).toEqual([{ type: 'resource', resource: { uri: 'a://b' } }])
     expect(mcpToolResultOf({ toolResult: { ok: 1 } })).toEqual({ content: [{ type: 'text', text: '{"ok":1}' }], isError: false })
     expect(mcpToolResultOf('plain')).toEqual({ content: [{ type: 'text', text: 'plain' }], isError: false })
   })
@@ -530,7 +536,7 @@ describe('$.mcp through the runtime', () => {
       connected: { isConnected: true, server: 'search' },
       listed: { content: [{ type: 'text', text: 'claude.ai Gmail/echo {"to":"a"}' }], isError: false },
       spelled: { content: [{ type: 'text', text: 'claude.ai Gmail/boom {}' }], isError: true },
-      own: { content: [{ type: 'text', text: 'search/structured {}' }], isError: false, structuredContent: { n: 1 } },
+      own: { content: [{ type: 'text', text: 'search/structured {}' }], isError: false, structuredContent: { n: 1 }, serverContent: [{ type: 'text', text: 'search/structured {}' }] },
       denied: 'DeniedError: GUARD: no send on claude.ai Gmail',
       missing: 'NotFoundError',
       bad: 'TypeError: $.mcp.call(server, tool, args): tool must be a non-empty string',

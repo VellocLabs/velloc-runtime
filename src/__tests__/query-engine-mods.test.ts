@@ -39,6 +39,8 @@ import {
   createMemoryFileStateCache,
 } from '../runtime/testing/noopAdapters'
 import { MSG_TYPE_ASSISTANT, ROLE_ASSISTANT } from '../runtime/VercelModelConstants'
+import { rowsToContinue } from '../engine/extensionHosts'
+import { modelCompleteInput } from '../mods/modModel'
 import { contextWindowOf } from '../engine/contextWindow'
 import { setTeamMessenger, type TeamMessenger } from '../team/teamMessenger'
 import { setSubAgentController, type SubAgentController } from '../team/subAgentController'
@@ -1420,6 +1422,63 @@ describe('$.model through the engine', () => {
       reason: 'empty-reply',
       usage: { input_tokens: 0, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
     })
+  })
+
+  it('complete: messages and tools go as they stand; the reply comes back as blocks, a call of a tool alone too', async () => {
+    const call = { type: 'tool_use', id: 'c2', name: 'look_up', input: { q: 'x' } }
+    const t = transport([{ message: { role: ROLE_ASSISTANT, content: [call], usage: {} } }])
+    const { engine } = makeEngine(undefined, true, undefined, [], { callModel: t.callModel })
+    const prompt = [
+      { role: 'user', content: 'find x' },
+      { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'look_up', input: {} }] },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'none' }] },
+    ]
+    const tools = [{ name: 'look_up', description: 'Looks up.', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }]
+    const result = await engine.modModel.complete(modelCompleteInput([{ model: 'm', prompt, tools }]), { signal })
+    expect(result).toMatchObject({ isAnswered: true, text: '', content: [call] })
+    const sent = t.calls[0] as {
+      messages: Array<{ type: string; message: { content: unknown } }>
+      callContext: { options: { mods?: unknown; tools: Array<{ name: string; argsSchema: unknown }> } }
+    }
+    expect(sent).not.toHaveProperty('forceFinalResponse')
+    expect(sent.messages.map(row => row.type)).toEqual(['user', MSG_TYPE_ASSISTANT, 'user'])
+    expect(sent.messages[2]!.message.content).toEqual(prompt[2]!.content)
+    expect(sent.callContext.options.tools.map(tool => [tool.name, tool.argsSchema])).toEqual([['look_up', tools[0]!.inputSchema]])
+    expect(sent.callContext.options.mods).toBeUndefined()
+  })
+
+  it('complete: `from` goes on from the conversation, up to a row; refused before there is one and for a row it lacks', async () => {
+    const t = transport([{ message: { role: ROLE_ASSISTANT, content: [{ type: 'text', text: 'said' }], usage: {} } }])
+    const { engine } = makeEngine(undefined, true, undefined, [], { callModel: t.callModel })
+    const ask = (from: { upTo?: string }, more: Record<string, unknown> = {}) =>
+      engine.modModel.complete(modelCompleteInput([{ from, prompt: 'risks?', ...more }]), { signal })
+    await expect(ask({})).rejects.toThrow('no conversation to go on from yet')
+    await submit(engine, 'first')
+    const upTo = engine.transcriptRows().at(-1)!.uuid as string
+    await submit(engine, 'second')
+    const turns = t.calls.length
+    expect(await ask({ upTo })).toMatchObject({ isAnswered: true, text: 'said', content: [{ type: 'text', text: 'said' }] })
+    await ask({}, { system: 'be brief' })
+    const [some, all] = t.calls.slice(turns).map(call => JSON.stringify(call.messages))
+    expect(some).toContain('first')
+    expect(some).not.toContain('second')
+    expect(some).toContain('risks?')
+    expect(all).toContain('second')
+    expect(t.calls[turns]).not.toHaveProperty('outputTokenCapOverride')
+    expect(t.calls[turns]).toMatchObject({ forceFinalResponse: true, querySource: 'mod_model_fork' })
+    expect(t.calls[turns + 1]).toMatchObject({ baseInstructions: ['be brief'] })
+    await expect(ask({ upTo: 'nowhere' })).rejects.toThrow('names no row')
+  })
+
+  it('rowsToContinue leaves out a tool call with no result among the rows', () => {
+    const rows = [
+      { type: 'user', uuid: 'u', message: { content: 'go' } },
+      { type: MSG_TYPE_ASSISTANT, uuid: 'a', message: { role: ROLE_ASSISTANT, content: [{ type: 'text', text: 'on it' }, { type: 'tool_use', id: 'c1' }] } },
+      { type: MSG_TYPE_ASSISTANT, uuid: 'b', message: { role: ROLE_ASSISTANT, content: [{ type: 'tool_use', id: 'c2' }] } },
+      { type: 'user', uuid: 'r', message: { content: [{ type: 'tool_result', tool_use_id: 'c1' }, { type: 'tool_result', tool_use_id: 'c2' }] } },
+    ] as unknown as Message[]
+    expect(rowsToContinue(rows)).toEqual(rows)
+    expect(rowsToContinue(rows, 'b')).toMatchObject([{ uuid: 'u' }, { uuid: 'a', message: { content: [{ type: 'text', text: 'on it' }] } }])
   })
 
   it('fork: nothing-to-fork before the first response; after a turn, the transcript plus the prompt, tools dropped', async () => {

@@ -1326,3 +1326,13 @@
 [data-radix-menu-content] {
   overflow-y: auto;
 }
+
+/* A mod's Box with a `blur`: sharp where the person asked for plainer drawing. */
+.mod-blur {
+  filter: blur(var(--mod-blur, 0));
+}
+@media print, (forced-colors: active), (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  .mod-blur {
+    filter: none;
+  }
+}

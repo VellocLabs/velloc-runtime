@@ -5,7 +5,7 @@
  */
 
 /** The keys the engine publishes. */
-export const ENGINE_STATE_KEYS = ['mode', 'rules', 'servers', 'focus', 'plugins'] as const
+export const ENGINE_STATE_KEYS = ['mode', 'rules', 'servers', 'focus', 'plugins', 'cellPixels'] as const
 
 export type EngineStateKey = (typeof ENGINE_STATE_KEYS)[number]
 
@@ -25,6 +25,8 @@ export type ModEngineStateValues = {
     | undefined
   focus: 'focused' | 'blurred' | 'unknown' | undefined
   plugins: Array<{ name: string; scope: string; state: 'enabled' | 'disabled' | 'failed' }> | undefined
+  /** A terminal cell's size in pixels; the page is no terminal, so never one here. */
+  cellPixels: { width: number; height: number } | undefined
 }
 
 /** What the session's host reports: each value now, and a listener told

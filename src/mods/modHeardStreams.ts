@@ -48,6 +48,8 @@ export type HeardStreamShape = {
   /** `rawBody`: the bytes behind a text the event's core fetched, when that
    *  text came back unchanged. */
   fromAnswer(answer: unknown, e: unknown, rawBody?: (text: string) => Uint8Array | undefined): { pieces: unknown[]; result: unknown }
+  /** Another event the call is heard as, for this `e`. */
+  alsoHeardAs?(e: unknown): string | undefined
   /** The event's core fetches a body whose bytes the pieces need. */
   keepsBodies?: true
 }
@@ -126,6 +128,8 @@ export function serveHeardStream(params: {
 export const MODEL_STREAM_SHAPE: HeardStreamShape = {
   heardAs: { noun: 'model', method: 'complete' },
   heardArgs: e => [e],
+  // One that goes on from the conversation is a fork of it too.
+  alsoHeardAs: e => ((e as ModModelCompleteRequest).from ? 'model.fork' : undefined),
   fromAnswer: answer => {
     const result = answer as ModModelCompleteResult
     return { pieces: result.isAnswered && result.text !== '' ? [{ text: result.text }] : [], result }

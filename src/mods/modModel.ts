@@ -1,9 +1,23 @@
 /**
  * `$.model` (F-25): `complete`, `fork` and `classify` through the session's own
- * client and credentials; no tools, no history. The result never rejects for what
+ * client and credentials. No tool runs. The result never rejects for what
  * the provider did (`isAnswered`, else `reason`). Engine-free half; the engine
  * supplies a `ModModelRunner`.
  */
+
+import {
+  checkFrom,
+  checkMessages,
+  checkRequestTools,
+  isMessageList,
+  messagesText,
+  sendableConversation,
+  toolsText,
+  type ModelApiBlock,
+  type ModelApiMessage,
+  type ModelFrom,
+  type ModelRequestTool,
+} from './modModelMessages'
 
 export const MODEL_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ModelEffort = (typeof MODEL_EFFORTS)[number]
@@ -31,6 +45,12 @@ export type ModModelCompleteRequest = {
   model: string
   prompt: string
   promptBlocks?: ModelTextBlock[]
+  /** The caller's messages; beside `tools`, its text as one message. */
+  promptMessages?: ModelApiMessage[]
+  /** Offered to the model, never run; their text opens `prompt`. */
+  tools?: ModelRequestTool[]
+  /** The conversation the prompt goes on from; no part of `prompt`. */
+  from?: ModelFrom
   system?: string
   systemBlocks?: ModelTextBlock[]
   maxTokens?: number
@@ -39,7 +59,13 @@ export type ModModelCompleteRequest = {
 }
 
 export type ModModelCompleteResult =
-  | { isAnswered: true; text: string; usage: ModModelUsage }
+  | {
+      isAnswered: true
+      text: string
+      /** The reply's blocks, for a request with messages, `tools` or `from`. */
+      content?: ModelApiBlock[]
+      usage: ModModelUsage
+    }
   | { isAnswered: false; reason: 'api-error'; status: number | null; error: string; usage: ModModelUsage }
   | { isAnswered: false; reason: 'empty-reply'; usage: ModModelUsage }
   | { isAnswered: false; reason: 'aborted'; usage: ModModelUsage }
@@ -73,8 +99,14 @@ export type ModelOneShot = {
   prompt: string
   /** `prompt` as the blocks sent, marks kept; absent for a plain string. */
   promptBlocks?: ModelTextBlock[]
+  /** The messages sent in place of `prompt`, and the tools offered. */
+  messages?: ModelApiMessage[]
+  tools?: ModelRequestTool[]
+  /** Set for a prompt that goes on from the session's conversation. */
+  from?: ModelFrom
   system?: string
-  maxTokens: number
+  /** Absent with `from`: the conversation's own cap. */
+  maxTokens?: number
   effort?: ModelEffort
   signal: AbortSignal
   /** Set for a streamed completion: each piece of the reply's text as the
@@ -85,7 +117,7 @@ export type ModelOneShot = {
 /** What one request came to, in the engine's raw kinds. The engine never
  *  decides `aborted`: the host reads the signal. */
 export type ModelOneShotOutcome =
-  | { kind: 'answered'; text: string; usage: ModModelUsage }
+  | { kind: 'answered'; text: string; content?: ModelApiBlock[]; usage: ModModelUsage }
   | { kind: 'api-error'; error: string; status: number | null; usage: ModModelUsage }
   | { kind: 'empty-reply'; usage: ModModelUsage }
 
@@ -176,12 +208,57 @@ export function sendableBlocks(text: string, blocks: readonly ModelTextBlock[]):
   return sent
 }
 
+type CheckedPrompt = {
+  prompt: { text: string; blocks?: ModelTextBlock[] }
+  messages?: ModelApiMessage[]
+  tools?: ModelRequestTool[]
+}
+
+/** The prompt as text, with the messages and tools it spells out. Takes the
+ *  caller's request, or `e` as a hook passed it on (`promptMessages` set). */
+function promptOf(request: Record<string, unknown>): CheckedPrompt {
+  const tools = request.tools !== undefined ? checkRequestTools(request.tools) : undefined
+  if (request.promptMessages !== undefined) {
+    if (typeof request.prompt !== 'string') throw new TypeError('$.model.complete: request.prompt must be a string beside promptMessages')
+    return {
+      prompt: { text: request.prompt },
+      messages: checkMessages(request.promptMessages, 'promptMessages'),
+      ...(tools ? { tools } : {}),
+    }
+  }
+  if (!isMessageList(request.prompt) && !tools) return { prompt: textAndBlocks(request.prompt, request.promptBlocks, 'prompt') }
+  let messages: ModelApiMessage[]
+  if (isMessageList(request.prompt)) {
+    messages = checkMessages(request.prompt, 'prompt')
+  } else {
+    const { text, blocks } = textAndBlocks(request.prompt, request.promptBlocks, 'prompt')
+    const parts = (blocks ?? [{ text }]).filter((block, i, all) => block.text !== '' || all.length === 1)
+    messages = [{
+      role: 'user',
+      content: parts.map(block => ({
+        type: 'text',
+        text: block.text,
+        ...(block.cache ? { cache_control: { type: 'ephemeral' } } : {}),
+      })),
+    }]
+  }
+  return { prompt: { text: toolsText(tools ?? []) + messagesText(messages) }, messages, ...(tools ? { tools } : {}) }
+}
+
 /** The checked `ModelCompleteRequest`: each refusal names the field. */
 export function checkCompleteRequest(request: unknown): ModModelCompleteRequest {
   if (!isRecord(request)) throw new TypeError('$.model.complete(request): request must be an object')
-  const { model, maxTokens, effort, timeoutMs } = request
+  const { maxTokens, effort, timeoutMs } = request
+  const from = request.from !== undefined ? checkFrom(request.from) : undefined
+  // A continued conversation runs on its own model unless one is named.
+  const model = from && request.model === undefined ? 'inherit' : request.model
   if (typeof model !== 'string' || model === '') throw new TypeError('$.model.complete: request.model must be a model alias or id')
-  const prompt = textAndBlocks(request.prompt, request.promptBlocks, 'prompt')
+  if (from) {
+    for (const field of ['tools', 'schema', 'thinking'] as const) {
+      if (request[field] !== undefined) throw new TypeError(`$.model.complete: request.${field} cannot go with request.from`)
+    }
+  }
+  const { prompt, messages, tools } = promptOf(request)
   // "Passing `null` or `false` down sends none."
   const system =
     request.system === undefined || request.system === null || request.system === false
@@ -200,6 +277,9 @@ export function checkCompleteRequest(request: unknown): ModModelCompleteRequest 
     model,
     prompt: prompt.text,
     ...(prompt.blocks ? { promptBlocks: prompt.blocks } : {}),
+    ...(messages ? { promptMessages: messages } : {}),
+    ...(tools ? { tools } : {}),
+    ...(from ? { from } : {}),
     ...(system !== undefined ? { system: system.text } : {}),
     ...(system?.blocks ? { systemBlocks: system.blocks } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
@@ -299,7 +379,7 @@ function callSignal(signal: AbortSignal | undefined, timeoutMs: number | undefin
 function resultOf(outcome: ModelOneShotOutcome): ModModelCompleteResult {
   switch (outcome.kind) {
     case 'answered':
-      return { isAnswered: true, text: outcome.text, usage: outcome.usage }
+      return { isAnswered: true, text: outcome.text, ...(outcome.content ? { content: outcome.content } : {}), usage: outcome.usage }
     case 'api-error':
       return { isAnswered: false, reason: 'api-error', status: outcome.status, error: outcome.error, usage: outcome.usage }
     case 'empty-reply':
@@ -326,8 +406,10 @@ export function modModelHost(runner: ModModelRunner): ModModelHost {
         model: checked.model,
         prompt: checked.prompt,
         ...(checked.promptBlocks ? { promptBlocks: sendableBlocks(checked.prompt, checked.promptBlocks) } : {}),
+        ...(checked.promptMessages ? sendableConversation(checked.prompt, checked.promptMessages, checked.tools ?? []) : {}),
+        ...(checked.from ? { from: checked.from } : {}),
         ...(checked.system !== undefined ? { system: checked.system } : {}),
-        maxTokens: checked.maxTokens ?? MODEL_DEFAULT_MAX_TOKENS,
+        ...(checked.maxTokens !== undefined || !checked.from ? { maxTokens: checked.maxTokens ?? MODEL_DEFAULT_MAX_TOKENS } : {}),
         ...(checked.effort !== undefined ? { effort: checked.effort } : {}),
         signal: call.signal,
         ...(onText ? { onText } : {}),

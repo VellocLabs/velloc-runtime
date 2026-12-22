@@ -58,6 +58,8 @@ import {
   type RuntimeNotification,
   type TopicId,
 } from '../runtimeProtocol'
+import { withoutPictureBytes } from '../../mods/modPicture'
+import { isDesktopWindow } from './presence'
 import {
   answerDevModsAsk,
   modSlotDrawing,
@@ -149,6 +151,17 @@ function rowOf(status: ModSlotStatus): ModStateRow {
 export function modsStatePayload(): ModsStatePayload {
   return {
     sessions: modSlotStates().map(({ sessionId, mods }) => ({ sessionId, mods: mods.map(rowOf) })),
+  }
+}
+
+/** A drawing as `conn` is sent it: a client that is no desktop window gets its
+ *  pictures' `alt` in place of their bytes. */
+export function drawnFor(drawn: ModsRenderResult, conn: ConnectionInfo): ModsRenderResult {
+  if (drawn.kind !== 'tree' || isDesktopWindow(conn)) return drawn
+  return {
+    ...drawn,
+    tree: withoutPictureBytes(drawn.tree),
+    ...(drawn.sections ? { sections: drawn.sections.map(section => ({ ...section, tree: withoutPictureBytes(section.tree) })) } : {}),
   }
 }
 
@@ -401,7 +414,7 @@ export function registerModsCapability(
             ...(payload.plugin !== undefined ? { plugin: payload.plugin } : {}),
             client: request.conn.connectionId,
           })
-          return drawn satisfies ModsRenderResult
+          return drawnFor(drawn, request.conn)
         }
         case 'renderRow': {
           const payload = request.payload as ModsRenderRowPayload
@@ -415,7 +428,7 @@ export function registerModsCapability(
             ...(payload.viewport ? { viewport: payload.viewport } : {}),
             client: request.conn.connectionId,
           })
-          return drawn satisfies ModsRenderResult
+          return drawnFor(drawn, request.conn)
         }
         case 'uiInput': {
           const payload = request.payload as ModsUiInputPayload

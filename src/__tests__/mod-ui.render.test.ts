@@ -102,7 +102,7 @@ describe('ModToasts', () => {
           dismissToast,
           holdToast,
         },
-        createElement(ModToasts),
+        createElement(ModToasts, { at: 'top' }),
       ),
     )
     const first = screen.getByTestId('mod-toast-greeter')
@@ -116,6 +116,21 @@ describe('ModToasts', () => {
     expect(dismissToast).toHaveBeenCalledWith('t1')
     fireEvent.click(screen.getAllByRole('button', { name: 'Dismiss' })[1]!)
     expect(dismissToast).toHaveBeenCalledWith('t2')
+  })
+})
+
+describe('where the toasts stand', () => {
+  it('the top seat, until a toast named the bottom one', () => {
+    const toasts = [{ id: 't1', plugin: 'p', text: 'hi', timeoutMs: 4000 }]
+    const seats = (toastPosition?: 'top' | 'bottom') =>
+      (['top', 'bottom'] as const).filter(at => {
+        const { container, unmount } = render(withUi({ toasts, ...(toastPosition ? { toastPosition } : {}) }, createElement(ModToasts, { at })))
+        const isDrawn = container.querySelector('[data-slot="mod-toasts"]') !== null
+        unmount()
+        return isDrawn
+      })
+    expect(seats()).toEqual(['top'])
+    expect(seats('bottom')).toEqual(['bottom'])
   })
 })
 

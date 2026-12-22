@@ -1,6 +1,6 @@
 /**
- * `$.ui.blit` (F-25): the desktop surface has no `Raster` / `Image`, so core answers
- * `{ deny }`. The argument is still checked and raised as `ui.blit`, where a hook
+ * `$.ui.blit` (F-25): the desktop surface has no `Raster` and its `Image` is a
+ * still picture, so core answers `{ deny }`. The argument is still checked and raised as `ui.blit`, where a hook
  * may rewrite cells or source but never the address or kind.
  */
 import type { ModDispatcher } from './ModDispatcher'
@@ -68,13 +68,14 @@ function isBlitResult(value: unknown): value is UiBlitResult {
   return isRecord(value) && (value.deny === undefined || (typeof value.deny === 'string' && value.deny !== ''))
 }
 
-/** Why the desktop takes no blit: neither element is in its table. */
+/** Why the desktop takes no blit: it has no Raster, and an Image changes with
+ *  the tree that draws it. */
 export function blitDenial(plugin: string, args: UiBlitArgs): string {
-  const element = args.cells !== undefined ? 'Raster' : 'Image'
-  return (
-    `nothing of ${plugin}'s is mounted at ${args.requestId} / ${args.key}: ` +
-    `the desktop surface draws no ${element} (Raster and Image are the terminal's)`
-  )
+  const why =
+    args.cells !== undefined
+      ? 'the desktop surface draws no Raster'
+      : 'an Image on the desktop surface is still; draw it again with the new source'
+  return `nothing of ${plugin}'s takes a blit at ${args.requestId} / ${args.key}: ${why}`
 }
 
 /** A hook's rewrite, held to the contract: the address and the kind pinned. */

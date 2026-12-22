@@ -8,6 +8,7 @@
 
 import type { TraceEntry } from './modTypes'
 import { buttonActionProblem } from './modEngineActions'
+import { PICTURE_MAX_BYTES, checkPicture } from './modPicture'
 import type { PlacedRenderProps } from './modPlaces'
 import type { BackdropRenderProps } from './modTheme'
 import { SHADER_MAX_VALUES, type ShaderProgramForm } from './shader/shaderForm'
@@ -80,6 +81,7 @@ export const DESKTOP_ELEMENTS = [
   'Markdown',
   'Progress',
   'Shader',
+  'Image',
 ] as const
 export type DesktopElementType = (typeof DESKTOP_ELEMENTS)[number]
 
@@ -295,6 +297,7 @@ export type RenderElement =
   | { type: 'Svg'; props: Record<string, unknown> & { source: string; alt: string } }
   | { type: 'Progress'; props: ProgressProps }
   | { type: 'Shader'; props: ShaderProps; shader?: PartStamp; children: RenderNode[] }
+  | { type: 'Image'; props: Record<string, unknown> & { source: unknown; columns: number; rows: number; alt: string } }
   | { type: 'engine'; ref: number }
 
 /** A `Backdrop`'s scene played on the GPU over its one `Svg` child: the
@@ -361,6 +364,10 @@ const BOX_PROPS: ReadonlySet<string> = new Set([
   'borderDimColor',
   'backgroundColor',
   'overflow',
+  'overflowX',
+  'overflowY',
+  'mono',
+  'blur',
   'display',
   'anchor',
 ])
@@ -380,6 +387,7 @@ const TEXT_PROPS: ReadonlySet<string> = new Set([
   'strikethrough',
   'inverse',
   'wrap',
+  'maxLines',
   'dir',
 ])
 
@@ -417,6 +425,7 @@ const BUTTON_PROPS: ReadonlySet<string> = new Set([
   'variant',
   'role',
   'autoFocus',
+  'hover',
 ])
 const INPUT_PROPS: ReadonlySet<string> = new Set([
   'key',
@@ -433,6 +442,7 @@ const CODE_PROPS: ReadonlySet<string> = new Set(['source', 'language', 'path', '
 const MARKDOWN_PROPS: ReadonlySet<string> = new Set(['key', 'text', 'dimColor', 'pressableLinks'])
 const SVG_PROPS: ReadonlySet<string> = new Set(['source', 'alt', 'width', 'height', 'isInteractive'])
 const PROGRESS_PROPS: ReadonlySet<string> = new Set(['label', 'value', 'max', 'valueText', 'color'])
+const IMAGE_PROPS: ReadonlySet<string> = new Set(['source', 'columns', 'rows', 'alt'])
 const SHADER_PROPS: ReadonlySet<string> = new Set(['module', 'values'])
 /** The longest `module` path a Shader may name. */
 export const SHADER_MODULE_MAX_CHARS = 1_024
@@ -511,7 +521,7 @@ function propsProblem(
       }
       continue
     }
-    if (key === 'options' || key === 'pressableLinks' || (element === 'Shader' && key === 'values')) continue
+    if (key === 'options' || key === 'pressableLinks' || (element === 'Shader' && key === 'values') || (element === 'Image' && key === 'source')) continue
     if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
       return `${element}'s ${key} is not a string, a number or a boolean`
     }
@@ -533,11 +543,109 @@ function keyProblem(props: Record<string, unknown>, element: string): Problem | 
 }
 
 /** `anchors`: whether a Box may carry `anchor` (a `BesidePrompt` cell's). */
-type Walk = { nodes: number; anchors?: boolean }
+type Walk = { nodes: number; anchors?: boolean; pictureBytes: number }
 
-/** What holds a node: a Box (or the root), a Text, or a Button, whose
- *  children are strings and Texts alone. */
-type Within = 'block' | 'text' | 'button'
+/** What holds a node: a Box (or the root), a Text, a Button (or a Box of its
+ *  card), or a Text inside a Button. */
+type Within = 'block' | 'text' | 'button' | 'buttonText'
+
+/** What a child of a `type` node held `within` is held by. */
+function holdsOf(type: string, within: Within): Within {
+  if (within === 'buttonText') return 'buttonText'
+  if (within === 'button') return type === 'Text' ? 'buttonText' : 'button'
+  if (type === 'Button') return 'button'
+  return within === 'text' || type === 'Text' ? 'text' : 'block'
+}
+
+/** What a card Button holds beside strings and Texts. */
+const CARD_ELEMENTS: ReadonlySet<string> = new Set(['Box', 'Image', 'Svg'])
+
+const BOX_OFFSETS = ['top', 'left', 'right', 'bottom'] as const
+const isNegative = (value: unknown): boolean => typeof value === 'number' && value < 0
+
+/** Why a Box or an Svg may not stand in a card Button, whose whole face is one
+ *  press; null when it may. */
+function cardPartProblem(type: string, props: unknown): Problem | null {
+  if (!isRecord(props)) return null
+  if (type === 'Svg') return props.isInteractive === true ? 'a Button holds an interactive Svg' : null
+  if (type !== 'Box') return null
+  if (props.overflowX === 'scroll' || props.overflowY === 'scroll') return 'a Button holds a Box that scrolls'
+  if (props.blur !== undefined) return 'a Button holds a Box with a blur'
+  if (props.position === 'absolute') return 'a Button holds a Box drawn position: "absolute"'
+  if (BOX_OFFSETS.some(side => props[side] !== undefined)) return 'a Button holds a Box with an offset'
+  if (Object.keys(props).some(name => /^(margin|padding|gap|columnGap|rowGap)/.test(name) && isNegative(props[name]))) {
+    return 'a Button holds a Box with negative spacing'
+  }
+  if (isRecord(props.hover) && props.hover.display !== undefined) return 'a Button holds a Box with a hover display'
+  return null
+}
+
+/** Whether a Button's children make it a card: a Box, a picture or a drawing among them. */
+export function isCardButton(children: unknown): boolean {
+  return Array.isArray(children) && children.some(child => isRecord(child) && CARD_ELEMENTS.has(child.type as string))
+}
+
+/** A card's words: its texts and its pictures' `alt`s in order, a space apart. */
+export function cardWords(children: unknown): string {
+  const words: string[] = []
+  const visit = (node: unknown): string => {
+    if (typeof node === 'string') return node
+    if (!isRecord(node)) return ''
+    if (node.type === 'Text') return (Array.isArray(node.children) ? node.children : []).map(visit).join('')
+    if (node.type === 'Image' || node.type === 'Svg') return isRecord(node.props) && typeof node.props.alt === 'string' ? node.props.alt : ''
+    for (const child of Array.isArray(node.children) ? node.children : []) keep(child)
+    return ''
+  }
+  const keep = (node: unknown): void => {
+    const word = visit(node).trim()
+    if (word !== '') words.push(word)
+  }
+  for (const child of Array.isArray(children) ? children : []) keep(child)
+  return words.join(' ')
+}
+
+/** The most Boxes with a `blur` one tree holds, and its largest value, in cells. */
+export const RENDER_MAX_BLURS = 4
+export const RENDER_MAX_BLUR = 4
+
+/**
+ * Why a tree's blurred Boxes stand where they may not (F-25): past the count,
+ * beside a drawing of the engine's own, not taken out of the flow, or holding
+ * anything but fills, texts and still drawings. Null when they may.
+ */
+function blurProblem(tree: unknown): Problem | null {
+  let blurs = 0
+  let engines = 0
+  let problem: Problem | null = null
+  const visit = (node: unknown, inBlur: boolean): void => {
+    if (problem !== null || !isRecord(node)) return
+    if (node.type === 'engine') engines += 1
+    const props = isRecord(node.props) ? node.props : {}
+    const isBlurred = node.type === 'Box' && props.blur !== undefined
+    const children = Array.isArray(node.children) ? node.children : []
+    if (inBlur) {
+      if (node.type !== 'Box' && node.type !== 'Text' && node.type !== 'Svg') problem = `a Box with a blur holds a ${String(node.type)}`
+      else if (node.type === 'Svg' && props.isInteractive === true) problem = 'a Box with a blur holds an interactive Svg'
+      else if (isBlurred) problem = 'a Box with a blur holds another'
+      else if (props.overflowX === 'scroll' || props.overflowY === 'scroll') problem = 'a Box with a blur holds a Box that scrolls'
+      else if (node.type === 'Box' && props.overflow === 'hidden') problem = 'a Box with a blur holds a Box with overflow: "hidden"'
+      else if (isRecord(props.hover) && props.hover.display !== undefined) problem = 'a Box with a blur holds a hover display'
+    }
+    if (isBlurred) {
+      blurs += 1
+      if (typeof props.blur !== 'number' || !(props.blur >= 0 && props.blur <= RENDER_MAX_BLUR)) {
+        problem ??= `Box's blur is not a number from 0 to ${RENDER_MAX_BLUR}`
+      }
+      const floats = (each: unknown): boolean => isRecord(each) && isRecord(each.props) && each.props.position === 'absolute'
+      if (!floats(node) && !children.some(floats)) problem ??= 'a Box with a blur is position: "absolute" or has a child that is'
+    }
+    for (const child of children) visit(child, inBlur || isBlurred)
+  }
+  visit(tree, false)
+  if (problem !== null || blurs === 0) return problem
+  if (blurs > RENDER_MAX_BLURS) return `the tree holds more than ${RENDER_MAX_BLURS} Boxes with a blur`
+  return engines > 0 ? "a tree with a blur holds a drawing of the engine's own" : null
+}
 
 function partProblem(node: Record<string, unknown>, type: string): Problem | null {
   if (node.part === undefined) return null
@@ -559,7 +667,7 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
   if (typeof type !== 'string') return 'a node has no type'
   if (type === 'engine') {
     if (within === 'text') return 'a Text holds an engine node'
-    if (within === 'button') return 'a Button holds an engine node'
+    if (within === 'button' || within === 'buttonText') return 'a Button holds an engine node'
     if (typeof node.ref !== 'number' || !Number.isInteger(node.ref) || node.ref < 0) {
       return 'an engine node has no ref'
     }
@@ -576,8 +684,11 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
   if (within === 'text' && type !== 'Text' && type !== 'Link') {
     return `a Text holds a ${type}; a Text holds strings and inline elements`
   }
+  if (within === 'buttonText' && type !== 'Text') return `a Text in a Button holds a ${type}; it holds strings and Texts`
   if (within === 'button' && type !== 'Text') {
-    return `a Button holds a ${type}; a Button holds strings and Texts`
+    if (!CARD_ELEMENTS.has(type)) return `a Button holds a ${type}; a Button holds strings, Texts, Boxes, Images and still Svgs`
+    const misfit = cardPartProblem(type, node.props)
+    if (misfit) return misfit
   }
   const parted = partProblem(node, type)
   if (parted) return parted
@@ -589,6 +700,13 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
       if (isRecord(props) && props.anchor !== undefined) {
         if (!walk.anchors) return "Box's anchor is for the floating Box of a BesidePrompt cell alone"
         if (props.anchor !== 'above') return "Box's anchor is not 'above'"
+      }
+      if (isRecord(props)) {
+        if (props.overflowX !== undefined && props.overflowX !== 'visible' && props.overflowX !== 'scroll') {
+          return 'Box\'s overflowX is not "visible" or "scroll"'
+        }
+        if (props.overflowY !== undefined && props.overflowY !== 'scroll') return 'Box\'s overflowY is not "scroll"'
+        if (props.mono !== undefined && typeof props.mono !== 'boolean') return "Box's mono is not a boolean"
       }
       break
     }
@@ -602,6 +720,9 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
         if (props.weight !== undefined && !(TEXT_WEIGHTS as readonly unknown[]).includes(props.weight)) {
           return `Text's weight is not one of ${TEXT_WEIGHTS.join(', ')}`
         }
+        if (props.maxLines !== undefined && !(typeof props.maxLines === 'number' && Number.isInteger(props.maxLines) && props.maxLines >= 1)) {
+          return "Text's maxLines is not a whole number of at least 1"
+        }
         if (props.dir !== undefined && props.dir !== 'ltr' && props.dir !== 'rtl') return 'Text\'s dir is not "ltr" or "rtl"'
       }
       break
@@ -614,6 +735,9 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
       const labelled =
         Array.isArray(children) && children.some(child => drawsContent(child) || (isRecord(child) && child.type !== 'Text'))
       if (props.label !== undefined ? typeof props.label !== 'string' : !labelled) return 'Button has no label'
+      if (props.label === undefined && isCardButton(children) && cardWords(children) === '') {
+        return 'Button has no label, and its card no text or alt to name it by'
+      }
       if (props.hotkey !== undefined && !isHotkey(props.hotkey)) {
         return 'Button\'s hotkey is not one digit, lowercase letter or ASCII punctuation mark'
       }
@@ -718,6 +842,15 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
       if (typeof props.alt !== 'string') return 'Svg has no alt'
       break
     }
+    case 'Image': {
+      const problem = propsProblem(props, IMAGE_PROPS, 'Image')
+      if (problem) return problem
+      const checked = checkPicture(props)
+      if ('problem' in checked) return checked.problem
+      walk.pictureBytes += checked.bytes
+      if (walk.pictureBytes > PICTURE_MAX_BYTES) return `the tree's Images carry more than ${PICTURE_MAX_BYTES} bytes together`
+      break
+    }
     case 'Shader': {
       const problem = shaderProblem(node, props)
       if (problem) return problem
@@ -745,7 +878,7 @@ function nodeProblem(node: unknown, depth: number, walk: Walk, within: Within): 
   if (children !== undefined) {
     if (!Array.isArray(children)) return `${type}'s children is not a list`
     for (const child of children) {
-      const holds: Within = within === 'button' || type === 'Button' ? 'button' : within === 'text' || type === 'Text' ? 'text' : 'block'
+      const holds = holdsOf(type, within)
       const problem = nodeProblem(child, depth + 1, walk, holds)
       if (problem) return problem
     }
@@ -824,7 +957,8 @@ export type RenderValidation = { ok: true; tree: RenderElement } | { ok: false; 
  *  `anchors`: a Box may carry `anchor` (a `BesidePrompt` cell). */
 export function validateRenderTree(tree: unknown, options: { anchors?: boolean } = {}): RenderValidation {
   if (typeof tree === 'string') return { ok: false, reason: 'the answer is a string, not an element' }
-  const problem = nodeProblem(tree, 0, { nodes: 0, ...(options.anchors ? { anchors: true } : {}) }, 'block')
+  const problem =
+    nodeProblem(tree, 0, { nodes: 0, pictureBytes: 0, ...(options.anchors ? { anchors: true } : {}) }, 'block') ?? blurProblem(tree)
   if (problem) return { ok: false, reason: problem }
   return { ok: true, tree: tree as RenderElement }
 }

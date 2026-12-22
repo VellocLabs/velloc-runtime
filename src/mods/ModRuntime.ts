@@ -56,6 +56,7 @@ import { createModScriptHost, type ModScriptCaller } from './modScript'
 import { ModPaneRegistry, type ModPane, type ModPaneClosed, type ModPaneOpenArgs, type ModPaneOpenResult } from './modPanes'
 import { ModThemeState, themeClearCore, themeSetCore, type ThemeSetArgs } from './modTheme'
 import { ModCommandRegistry, type ModCommandInfo, type ModCommandSpec } from './modCommands'
+import { HeldChildren } from './modChildren'
 import { ModRegistrations } from './modRegistrations'
 import type {
   CommandRunCore,
@@ -136,6 +137,8 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
    *  `session.start` settled or ran out of time. Never rejects. */
   readonly ready: Promise<void>
   protected readonly seats: Seat[] = []
+  /** The children its modules hold open; each goes with the copy that opened it. */
+  private readonly children = new HeldChildren()
   /** The slot's wall-clock bounds now running (`session.start`'s): each is
    *  paused while the person is being asked anything (`waitOnPerson`). */
   private readonly bounds = new Set<PausableDeadline>()
@@ -264,6 +267,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
         // A registration stands for the load of the module that made it: a
         // reload moves the seat's generation on, a removed seat has none.
         registrations: new ModRegistrations(key => this.seats.find(seat => seat.key === key)?.generation),
+        children: this.children,
         ui: options.session.ui ?? {
           setStatus: (plugin: string, text: string | undefined) => this.ui.setStatus(plugin, text),
           toast: (plugin: string, text: string | undefined, options?: ModToastOptions) => this.ui.toast(plugin, text, options),
@@ -584,6 +588,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
    *  the plugin's drawings, panes, tools and agent types. */
   private strip(seat: Seat): void {
     this.bookings?.dropSeat(seat.key)
+    this.children.closeSeat(seat.key)
     this.commands.unregisterSeat(seat.key)
     this.dropNouns(seat)
     if (!this.seats.some(other => other !== seat && other.ref.plugin === seat.ref.plugin)) {
@@ -896,6 +901,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
         // No `session.end` is raised for a reload.
         if (loaded) this.retire(seat, loaded)
         this.bookings?.dropSeat(seat.key)
+        this.children.closeSeat(seat.key)
         if (seat.timer !== undefined) {
           clearTimeout(seat.timer)
           seat.timer = undefined
@@ -1310,6 +1316,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     loaded.instance.dispose({ keepSeat: true })
     loaded.worker.close()
     this.bookings?.dropSeat(seat.key)
+    this.children.closeSeat(seat.key)
     // "A removed one's commands disappear"; the restart's `session.start`
     // registers them again. Its status line and notices go the same way.
     this.commands.unregisterSeat(seat.key)
@@ -1719,6 +1726,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
     this.unwatchState()
     this.engineValues?.dispose()
     this.bookings?.clear()
+    this.children.dispose()
     this.commands.clear()
     for (const plugin of new Set(this.seats.map(seat => seat.ref.plugin))) this.forgetTools(plugin)
     this.ui.clear()

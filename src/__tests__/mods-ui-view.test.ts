@@ -65,6 +65,18 @@ describe('holdModsUiView', () => {
     expect(counts().releases).toBe(1)
   })
 
+  it('a toast that names a position moves the stack there until another names one', () => {
+    const { connection, emit } = fakeConnection()
+    const views: ModsUiView[] = []
+    const release = holdModsUiView(connection, 's1', view => views.push(view))
+    const at = (position?: string) => {
+      emit('mods/ui/s1', 'toast', { plugin: 'p', text: 'x', timeoutMs: 1000, ...(position ? { position } : {}) })
+      return views.at(-1)?.toastPosition
+    }
+    expect([at(), at('bottom'), at(), at('left'), at('top')]).toEqual([undefined, 'bottom', 'bottom', 'bottom', 'top'])
+    release()
+  })
+
   it('a click takes a toast off; the pointer over it holds the timer, leaving resumes it', () => {
     const { connection, emit } = fakeConnection()
     const views: ModsUiView[] = []

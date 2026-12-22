@@ -77,6 +77,9 @@ import {
   type ModModelCompleteResult,
   type ModModelHost,
 } from './modModel'
+import { heldChildrenOf, type ChildCall, type HeldChildren } from './modChildren'
+import { deniable, isDenial, raiseOp } from './modRaise'
+import { settledCompletion } from './modModelMessages'
 import {
   isModStateAddress,
   toJsonData,
@@ -216,6 +219,8 @@ export type ModNounHost = {
   /** What the three `register` calls have standing, for their answers'
    *  `dispose()`. A host without one is given its own. */
   registrations?: ModRegistrations
+  /** The children the session's modules hold open; one without is given its own. */
+  children?: HeldChildren
   /** The session's id — `$.session.id()`. */
   id(): string
   /** The directory the session runs in, absolute — `$.session.cwd()`. */
@@ -418,6 +423,8 @@ export type NounMethod = {
   raisesItself?: true
   /** Whether a hook's answer is one the event takes. Default: not undefined. */
   accepts?: (result: unknown) => boolean
+  /** The caller's answer from what the outermost hook handed back. */
+  settle?: (result: unknown) => unknown
   /** Fills the engine's own fields on `e` before any hook sees it
    *  (`settings.read`'s `layers`). Skipped when no hook selects the event. */
   prepare?: (e: unknown, context: NounContext) => Promise<unknown>
@@ -431,6 +438,37 @@ export type NounMethod = {
    *  (`modHeardStreams.ts`); `run` is then its core, handed the signal that
    *  leaving the loop aborts as `call.signal`. */
   heard?: HeardStreamShape
+}
+
+/** Core of `model.complete`. A request that goes on from the conversation is a
+ *  fork of it too, so `model.fork` is raised beneath; a hook there may rewrite
+ *  the prompt, not which conversation it goes on from. */
+async function completeModel(e: unknown, { call, session, dispatcher }: NounContext): Promise<ModModelCompleteResult> {
+  const complete = (request: unknown): Promise<ModModelCompleteResult> =>
+    completionsHost(session).complete(request as ModModelCompleteRequest, { ...(call.signal ? { signal: call.signal } : {}) })
+  const from = isRecord(e) ? e.from : undefined
+  if (from === undefined) return complete(e)
+  return raiseOp(
+    { call, dispatcher },
+    'model.fork',
+    e,
+    async arrived => {
+      if (!isRecord(arrived) || JSON.stringify(arrived.from) !== JSON.stringify(from)) {
+        throw new TypeError('model.fork: a hook may not change which conversation the call goes on from')
+      }
+      return complete(arrived)
+    },
+    value => isRecord(value) && typeof value.isAnswered === 'boolean',
+  )
+}
+
+/** One of `$.process`'s calls on a held child, which raises its own events. */
+function onChild(act: (children: HeldChildren, context: ChildCall) => Promise<unknown>): NounMethod {
+  return {
+    raisesItself: true,
+    run: (_e, { call, session, dispatcher }) =>
+      act(heldChildrenOf(session), { call, dispatcher, hold: session.process?.hold?.bind(session.process), cwd: session.cwd() }),
+  }
 }
 
 /** A host method that is optional: refused by name when the host lacks it. */
@@ -1152,11 +1190,9 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
   model: Object.assign(Object.create(null), {
     complete: {
       input: (args: readonly unknown[]) => modelCompleteInput(args),
-      run: (e: unknown, { call, session }: NounContext) =>
-        completionsHost(session).complete(e as ModModelCompleteRequest, {
-          ...(call.signal ? { signal: call.signal } : {}),
-        }),
+      run: completeModel,
       accepts: (value: unknown) => isRecord(value) && typeof value.isAnswered === 'boolean',
+      settle: settledCompletion,
     },
     classify: {
       input: (args: readonly unknown[]) => modelClassifyInput(args),
@@ -1191,7 +1227,7 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
   // so a plugin above denies another plugin's command by its argv the way
   // it denies a Bash tool call. `process.spawn` is a streaming event: the
   // request is `e`, the child's pieces its chunks, `{ code, signal }` its
-  // result; a hook above refuses a spawn by throwing.
+  // result; a hook above refuses a spawn by returning `{ deny }`.
   process: Object.assign(Object.create(null), {
     spawn: {
       streams: true as const,
@@ -1208,6 +1244,13 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
         (value.code === null || typeof value.code === 'number') &&
         (value.signal === null || typeof value.signal === 'string'),
     },
+    // A child held open on both its pipes (`modChildren.ts`).
+    open: onChild((children, context) => children.open(context)),
+    send: onChild((children, context) => children.send(context)),
+    end: onChild((children, context) => children.endInput(context)),
+    read: onChild((children, context) => children.read(context)),
+    signal: onChild((children, context) => children.signal(context)),
+    close: onChild((children, context) => children.close(context)),
     // "the variables that name the session and this plugin, as its command
     // hook gets them", under Velloc's own names (`HOOK_ENV`).
     hookEnv: {
@@ -1699,7 +1742,10 @@ export function serveNounStream(
     return serveHeardStream({
       e,
       shape: heard,
-      hooked: () => dispatcher.hasHooksFor(`${heard.heardAs.noun}.${heard.heardAs.method}`),
+      hooked: () => {
+        const also = heard.alsoHeardAs?.(e)
+        return dispatcher.hasHooksFor(`${heard.heardAs.noun}.${heard.heardAs.method}`) || (also !== undefined && dispatcher.hasHooksFor(also))
+      },
       ...(call.signal ? { signal: call.signal } : {}),
       viaEvent: (args, signal) =>
         serveNoun({ ...call, noun: heard.heardAs.noun, method: heard.heardAs.method, args, signal }, dispatcher, host, report),
@@ -1708,7 +1754,7 @@ export function serveNounStream(
         method.run(e, { call: { ...call, signal }, session, report, dispatcher, caller: call.context }) as AsyncIterator<unknown, unknown>,
     })
   }
-  return dispatcher.dispatchStream(
+  return deniable(dispatcher.dispatchStream(
     `${call.noun}.${call.method}`,
     e,
     arrived => method.run(arrived, { call, session, report, dispatcher, caller: call.context }) as AsyncIterator<unknown, unknown>,
@@ -1717,9 +1763,9 @@ export function serveNounStream(
       scope: call.scope,
       budgetPer: 'pull',
       ...(call.signal ? { signal: call.signal } : {}),
-      accepts: result => (method.accepts ? method.accepts(result) : result !== undefined),
+      accepts: result => isDenial(result) || (method.accepts ? method.accepts(result) : result !== undefined),
     },
-  )
+  ))
 }
 
 /** The pieces and result of `$.process.spawn`, as its stream carries them. */
@@ -1859,6 +1905,6 @@ function serveNounCall(
         error.name = 'DeniedError'
         throw error
       }
-      return settled.value
+      return method.settle ? method.settle(settled.value) : settled.value
     }))
 }

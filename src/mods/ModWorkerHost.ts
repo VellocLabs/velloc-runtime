@@ -447,25 +447,27 @@ export function installModWorkerHost(
     })
   }
 
-  /** `$.model`: `complete`'s `options.signal` "does not cross, it aborts the
-   *  call" — honoured here as `sleep`'s is; `fork` and `classify` cross as
-   *  calls, cut by the dispatch alone. */
+  /** `$.model`: the `options.signal` of `complete`, `stream` and `fork` "does
+   *  not cross, it aborts the call" — honoured here as `sleep`'s is;
+   *  `classify` crosses as a call, cut by the dispatch alone. */
   const makeModel = (invocation: Invocation | undefined): unknown => {
+    // "If `options.signal` aborts, the call resolves `aborted`": the wait
+    // abandoned by the plugin's own signal — or a signal already aborted,
+    // which sends no request — is that answer, not a throw.
+    const abortable = (method: 'complete' | 'fork', request: unknown, options: unknown): Promise<unknown> => {
+      const signal =
+        options && typeof options === 'object' ? (options as { signal?: unknown }).signal : undefined
+      const own = signal instanceof AbortSignal ? signal : undefined
+      const aborted = { isAnswered: false, reason: 'aborted', usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }
+      if (own?.aborted) return Promise.resolve(aborted)
+      return callRuntime(invocation, 'model', method, [request], own).catch(error => {
+        if (own?.aborted) return aborted
+        throw error
+      })
+    }
     const model = {
-      complete: (request: unknown, options?: unknown): Promise<unknown> => {
-        const signal =
-          options && typeof options === 'object' ? (options as { signal?: unknown }).signal : undefined
-        const own = signal instanceof AbortSignal ? signal : undefined
-        // "If `options.signal` aborts, the call resolves `aborted`": the wait
-        // abandoned by the plugin's own signal — or a signal already aborted,
-        // which sends no request — is that answer, not a throw (review fix).
-        const aborted = { isAnswered: false, reason: 'aborted', usage: { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } }
-        if (own?.aborted) return Promise.resolve(aborted)
-        return callRuntime(invocation, 'model', 'complete', [request], own).catch(error => {
-          if (own?.aborted) return aborted
-          throw error
-        })
-      },
+      complete: (request: unknown, options?: unknown): Promise<unknown> => abortable('complete', request, options),
+      fork: (request: unknown, options?: unknown): Promise<unknown> => abortable('fork', request, options),
       // The plugin's own signal ends the loop, and `result` then answers
       // `aborted` as `complete` does.
       stream: (request: unknown, options?: unknown): unknown => {

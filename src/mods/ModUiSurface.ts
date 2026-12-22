@@ -24,7 +24,7 @@ import { ModPageBridge, type ModPageAnswer } from './modPage'
 import type { ModPlaceRegistry } from './modPlaces'
 import { isPaneCloseValue, ModPaneRegistry, type ModPaneCloseOrigin, type ModPaneSeat } from './modPanes'
 import { BACKDROP_REQUEST_ID, type ModThemeState } from './modTheme'
-import { sceneTreeProblem } from './sceneLimits'
+import { holdsBlur, sceneTreeProblem } from './sceneLimits'
 import type { ShaderModuleEntry } from './shader/shaderForm'
 import { shaderAnswerProblem, shaderMatchIn, shaderRefusalLine } from './shader/shaderSurface'
 import { UNDERLAY_COMPONENT, UNDERLAY_LIST_COMPONENT, UNDERLAY_REQUEST_ID, underlayPropsOf } from './underlayLayers'
@@ -388,7 +388,7 @@ export abstract class ModUiSurface extends ModEngineEvents {
             ? checked.reason
             : siteProblem ??
               shaderAnswerProblem(answer, isBackdrop, plugin, name => this.shaderModulesOf(name)) ??
-              (isBackdrop ? sceneTreeProblem(answer) : null)
+              (isBackdrop ? (holdsBlur(answer) ? 'a Backdrop takes no blur' : sceneTreeProblem(answer)) : null)
           if (reason !== null) refused.push({ plugin, tree: answer, reason })
           return reason === null
         },

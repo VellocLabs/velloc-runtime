@@ -143,6 +143,7 @@ export function createWorkerUiNoun<I extends { id: string }>(deps: WorkerUiNounD
       }),
       Code: leaf('Code'),
       Progress: leaf('Progress'),
+      Image: leaf('Image'),
       Shader: (props: unknown) => ({
         type: 'Shader',
         props: withoutChildren(props),

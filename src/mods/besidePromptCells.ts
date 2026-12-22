@@ -86,6 +86,7 @@ function cellNodeProblem(node: unknown, isInFloat: boolean): string | null {
   if (node.press !== undefined) return `a BesidePrompt cell takes no input, so its ${node.type} takes no handler`
   const props = isRecord(node.props) ? node.props : {}
   if (props.hover !== undefined) return `a BesidePrompt cell takes no hover, so its ${node.type} takes none`
+  if (props.blur !== undefined) return 'a BesidePrompt cell takes no blur'
   const isFloat = node.type === 'Box' && props.position === 'absolute'
   if (props.anchor !== undefined) {
     if (!isFloat) return 'anchor is for a Box drawn position: "absolute"'

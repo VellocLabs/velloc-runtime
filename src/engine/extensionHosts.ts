@@ -6,14 +6,17 @@
  */
 import type { ContentBlockParam, Message, InstructionText } from '../runtime/RuntimeTypes'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
+import { declareTool, type ToolArgsJsonShape, type ToolContract } from '../toolkit/toolContract'
 import type { ModToolHost, ToolCallMods } from '../mods/toolCallEvent'
 import { callToolAsAgent, callToolForMod, checkToolForMod, listToolsForMods } from '../toolkit/run/executeToolCall'
-import { createGeneratedUserMessage, makeNoticeRow } from '../messages/messageFactories'
+import { createGeneratedTimestamp, createGeneratedUserMessage, createGeneratedUuid, makeNoticeRow } from '../messages/messageFactories'
 import { contextWindowOf, getFastModelForProvider, getTierModelForProvider } from './contextWindow'
 import { tierFromEffort } from '../config/nexusModelConfig/providers/shared/listing'
 import {
   DELTA_TEXT,
+  MSG_TYPE_ASSISTANT,
   MSG_TYPE_STREAM_EVENT,
+  ROLE_ASSISTANT,
   STREAM_CONTENT_BLOCK_DELTA,
   isAssistantMessage,
 } from '../runtime/VercelModelConstants'
@@ -53,6 +56,7 @@ import { sendTeamMessage } from '../toolkit/builtin/teamTools'
 import type { ModPromptHost } from '../mods/promptNouns'
 import { sessionCostUsd } from './usageCost'
 import { modModelHost, usageOf, type ModModelHost, type ModelOneShot, type ModelOneShotOutcome } from '../mods/modModel'
+import { contentText, type ModelApiBlock, type ModelApiMessage, type ModelRequestTool } from '../mods/modModelMessages'
 import { getRecordedMessagesForSession } from '../sessions/sessionStore'
 import { composeSectionsOf } from '../mods/promptEvents'
 import { resolvePromptProfile } from '../prompting/promptProfile'
@@ -209,6 +213,10 @@ type OneShot = {
   querySource: string
   /** Handed each piece of the reply's text as the model writes it. */
   onText?: (text: string) => void
+  /** Offered to the model; a call of one comes back in the content, never run. */
+  tools?: ModelOneShot['tools']
+  /** Answer with the reply's blocks beside its text; a reply of tool calls alone answers. */
+  wantsContent?: boolean
 }
 
 /** The text a streamed reply event adds, if it adds any. */
@@ -219,14 +227,70 @@ function textDeltaOf(message: unknown): string | undefined {
   return delta?.type === DELTA_TEXT && typeof delta.text === 'string' && delta.text !== '' ? delta.text : undefined
 }
 
-/** One tool-less completion through the session's own transport. */
+/** A request's tool as the transport lists it. Nothing ever calls it. */
+function offeredTool(spec: ModelRequestTool): ToolContract {
+  return declareTool({
+    name: spec.name,
+    argsSchema: { ...spec.inputSchema, type: 'object' } as ToolArgsJsonShape,
+    description: async () => spec.description,
+    strict: false,
+    async call() {
+      return { data: { error: 'a tool offered to one completion does not run', isError: true }, isError: true }
+    },
+  }) as unknown as ToolContract
+}
+
+/** A message of a mod's request as a transcript row. */
+function rowOf(message: ModelApiMessage): Message {
+  if (message.role === 'user') return createGeneratedUserMessage(message.content as Array<ContentBlockParam>, { isMeta: false })
+  return {
+    type: MSG_TYPE_ASSISTANT,
+    uuid: createGeneratedUuid(),
+    timestamp: createGeneratedTimestamp(),
+    message: { role: ROLE_ASSISTANT, content: message.content },
+  } as unknown as Message
+}
+
+/**
+ * The rows a prompt goes on from: all of them, or those up to `upTo`. A tool
+ * call with no result among them is left out, as is a reply that held only such.
+ */
+export function rowsToContinue(rows: readonly Message[], upTo?: string): Message[] {
+  const end = upTo === undefined ? rows.length - 1 : rows.findIndex(row => row.uuid === upTo)
+  if (upTo !== undefined && end === -1) throw new TypeError(`$.model.complete: request.from.upTo names no row of this conversation`)
+  const kept = rows.slice(0, end + 1)
+  const contentOf = (row: Message): unknown => (row as { message?: { content?: unknown } }).message?.content
+  const answered = new Set<unknown>()
+  for (const row of kept) {
+    const content = contentOf(row)
+    if (!isAssistantMessage(row) && Array.isArray(content)) for (const block of content) answered.add((block as { tool_use_id?: unknown }).tool_use_id)
+  }
+  return kept.flatMap(row => {
+    const content = contentOf(row)
+    if (!isAssistantMessage(row) || !Array.isArray(content)) return [row]
+    const left = content.filter(block => (block as { type?: unknown }).type !== 'tool_use' || answered.has((block as { id?: unknown }).id))
+    if (left.length === content.length) return [row]
+    if (left.length === 0) return []
+    return [{ ...row, message: { ...(row as unknown as { message: object }).message, content: left } } as unknown as Message]
+  })
+}
+
+/** One completion through the session's own transport. */
 async function runOneShot(ledger: SessionLedger, params: OneShot): Promise<ModelOneShotOutcome> {
   const { config } = ledger
   const callModel = config.queryRuntimeDeps?.callModel
   if (!callModel) throw refusal('NotSupportedError', '$.model is not available: this session has no model transport')
   const { controller, dispose } = linkedToScope(ledger, params.signal)
   const context: ToolCallContext = ledger.callContext(undefined, controller)
-  context.options = { ...context.options, tools: [] }
+  const tools = (params.tools ?? []).map(offeredTool)
+  context.options = {
+    ...context.options,
+    tools,
+    // The request's own tools are no part of the session's list: no hook on
+    // that list hears them.
+    ...(tools.length > 0 ? { mods: undefined } : {}),
+  }
+  const content: ModelApiBlock[] = []
   const tier = params.effort !== undefined ? tierFromEffort(params.effort) : undefined
   let text = ''
   let usage = usageOf(undefined)
@@ -243,7 +307,7 @@ async function runOneShot(ledger: SessionLedger, params: OneShot): Promise<Model
       ...(params.modelOverride !== undefined ? { modelOverride: params.modelOverride } : {}),
       ...(params.maxTokens !== undefined ? { outputTokenCapOverride: params.maxTokens } : {}),
       ...(tier !== undefined ? { thinkingTier: tier as string } : {}),
-      forceFinalResponse: true,
+      ...(tools.length === 0 ? { forceFinalResponse: true } : {}),
       noCacheWrite: true,
     })) {
       if (params.onText) {
@@ -261,6 +325,10 @@ async function runOneShot(ledger: SessionLedger, params: OneShot): Promise<Model
       }
       const part = extractAssistantText(message)
       if (part) text = part
+      const blocks = (row.message as { content?: unknown } | undefined)?.content
+      if (params.wantsContent && Array.isArray(blocks)) {
+        content.push(...(JSON.parse(JSON.stringify(blocks)) as ModelApiBlock[]))
+      }
     }
   } catch (error) {
     if (controller.signal.aborted) throw error
@@ -268,7 +336,13 @@ async function runOneShot(ledger: SessionLedger, params: OneShot): Promise<Model
   } finally {
     dispose()
   }
-  if (text === '' && apiError) return { kind: 'api-error', ...apiError, usage }
+  if (text === '' && content.length === 0 && apiError) return { kind: 'api-error', ...apiError, usage }
+  if (params.wantsContent) {
+    const said = contentText(content)
+    return said === '' && !content.some(block => block.type === 'tool_use')
+      ? { kind: 'empty-reply', usage }
+      : { kind: 'answered', text: said, content, usage }
+  }
   if (text === '') return { kind: 'empty-reply', usage }
   return { kind: 'answered', text, usage }
 }
@@ -287,17 +361,43 @@ function promptContent(request: ModelOneShot): string | Array<ContentBlockParam>
 function modelHost({ ledger }: HostParts): ModModelHost {
   return modModelHost({
     fastModel: () => getFastModelForProvider(ledger.config.userSpecifiedProviderId),
-    complete: request =>
-      runOneShot(ledger, {
-        messages: [createGeneratedUserMessage(promptContent(request), { isMeta: false })],
-        instructions: request.system !== undefined && request.system !== '' ? [request.system] : [],
+    complete: async request => {
+      const shared = {
         modelOverride: resolveAlias(ledger, request.model),
-        maxTokens: request.maxTokens,
+        ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
         effort: request.effort,
         signal: request.signal,
-        querySource: 'mod_model_complete',
         ...(request.onText ? { onText: request.onText } : {}),
-      }),
+      }
+      const said = request.messages
+        ? request.messages.map(rowOf)
+        : [createGeneratedUserMessage(request.from ? request.prompt : promptContent(request), { isMeta: false })]
+      const instructions = request.system !== undefined && request.system !== '' ? [request.system] : []
+      if (request.from) {
+        if (!ledger.rows.some(message => isAssistantMessage(message))) {
+          throw new TypeError('$.model.complete: request.from has no conversation to go on from yet')
+        }
+        const rows = rowsToContinue(ledger.rows, request.from.upTo)
+        const parts = await assemblePrompt(ledger, ledger.activeModel())
+        return runOneShot(ledger, {
+          ...shared,
+          messages: [...rows, ...said],
+          instructions: request.system !== undefined ? instructions : parts.defaultSystemPrompt,
+          userAmbient: parts.userContext,
+          hostAmbient: parts.systemContext,
+          querySource: 'mod_model_fork',
+          wantsContent: true,
+        })
+      }
+      return runOneShot(ledger, {
+        ...shared,
+        messages: said,
+        instructions,
+        querySource: 'mod_model_complete',
+        ...(request.tools ? { tools: request.tools } : {}),
+        ...(request.messages ? { wantsContent: true } : {}),
+      })
+    },
     fork: async request => {
       // Nothing to fork before the conversation has a single reply.
       if (!ledger.rows.some(message => isAssistantMessage(message))) return { kind: 'nothing-to-fork' }

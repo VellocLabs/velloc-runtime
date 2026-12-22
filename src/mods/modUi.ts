@@ -13,11 +13,19 @@ import type { ModAgentView } from './modAgentView'
 
 export type ModStatusLine = { plugin: string; text: string }
 export type ModNoticeLine = { toolUseId: string; plugin: string; text: string }
-export type ModToast = { plugin: string; text: string; timeoutMs: number }
+export type ModToastPosition = 'top' | 'bottom'
+export type ModToast = { plugin: string; text: string; timeoutMs: number; position?: ModToastPosition }
 
 /** `$.ui.toast`'s options (the contract's `ToastOptions`). `key` and
  *  `priority` only with `place: 'bar'`. */
-export type ModToastOptions = { timeoutMs?: number; place?: 'bar'; key?: string; priority?: 'low' | 'medium' }
+export type ModToastOptions = {
+  timeoutMs?: number
+  place?: 'bar'
+  /** Moves the page's stack of toasts there, until another toast names a position. */
+  position?: ModToastPosition
+  key?: string
+  priority?: 'low' | 'medium'
+}
 
 /** The one line the bar draws: never the plugin's name. */
 export type ModBarLineSnapshot = { text: string }
@@ -356,7 +364,7 @@ export class ModUiState {
       return
     }
     if (text === undefined) return
-    this.onEvent({ kind: 'toast', toast: { plugin, text: sanitizeModUiText(text), timeoutMs: stay } })
+    this.onEvent({ kind: 'toast', toast: { plugin, text: sanitizeModUiText(text), timeoutMs: stay, ...(options.position ? { position: options.position } : {}) } })
   }
 
   /** The line drawn: it stays until its stay ends or it is taken away. */
