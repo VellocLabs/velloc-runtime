@@ -239,6 +239,17 @@ async function untrackedFile(fs: VcsFs, root: string, path: string, isStatOnly: 
   }
 }
 
+const ESCAPES: Readonly<Record<string, string>> = {
+  '"': '\\"', '\\': '\\\\', '\x07': '\\a', '\b': '\\b', '\t': '\\t', '\n': '\\n', '\v': '\\v', '\f': '\\f', '\r': '\\r',
+}
+
+/** A name as a `diff --git` line spells it: in quotes where it must be. */
+function spelled(name: string): string {
+  // eslint-disable-next-line no-control-regex
+  const escaped = name.replace(/["\\\x00-\x1f\x7f]/g, char => ESCAPES[char] ?? `\\${char.charCodeAt(0).toString(8).padStart(3, '0')}`)
+  return escaped === name ? name : `"${escaped}"`
+}
+
 /** Whether a path is itself a link, each folder read once. */
 export function linksIn(fs: Pick<VcsFs, 'readdir'>): (full: string) => Promise<boolean> {
   const folders = new Map<string, Promise<ReadonlySet<string>>>()
@@ -293,7 +304,7 @@ export async function gitDiff(
     if (full.exitCode === 0 && !full.isStdoutTruncated) patches = patchesOf(full.stdout)
   }
   const files = kept.map(file => {
-    const patch = patches.get(`a/${file.renamedFrom ?? file.path} b/${file.path}`)
+    const patch = patches.get(`${spelled(`a/${file.renamedFrom ?? file.path}`)} ${spelled(`b/${file.path}`)}`)
     return patch !== undefined ? { ...file, patch } : file
   })
   const isLink = linksIn(fs)

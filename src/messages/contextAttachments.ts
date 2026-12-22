@@ -1090,7 +1090,8 @@ const VCS_CHANGES_CHARS = 2_000
  *  (F-25); undefined where none does, `cut` when the turn ended first. */
 async function modVcsState(context: ToolCallContext, folder: string): Promise<VcsStateAttachment | 'cut' | undefined> {
   const vcs = context.options.mods?.vcs
-  if (!vcs?.hasDetectHooks()) return undefined
+  // A loop under a session's slot works in a folder its launch told it of.
+  if (context.options.mods?.agentId !== undefined || !vcs?.hasDetectHooks()) return undefined
   const signal = context.cancelSource?.signal
   const found = await untilCut(vcs.detectFolder(folder, signal), signal)
   if (found.outcome !== 'value') return 'cut'

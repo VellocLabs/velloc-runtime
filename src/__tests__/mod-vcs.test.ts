@@ -324,7 +324,7 @@ describe('nothing is lost and nothing is left behind', () => {
         await git(['init', '-q', '.velloc/inner'])
         return [detached, await release(false), await release(true)]`),
     })
-    expect(out).toEqual([{ kept: 'it holds work' }, { kept: 'it holds files Git ignores' }, { isReleased: true }])
+    expect(out).toEqual([{ kept: 'it holds commits' }, { kept: 'it holds files Git ignores' }, { isReleased: true }])
   })
 
   it('a copy whose folder was deleted by hand is made anew under its name; its commits are not dropped', async () => {
@@ -334,7 +334,7 @@ describe('nothing is lost and nothing is left behind', () => {
     expect(logged('m')[1]).toEqual(out)
     rmSync(out.path, { recursive: true })
     await runtime.promptSubmit('go')
-    expect(logged('m')[2]).toEqual({ deny: 'the branch mod/m/t of an earlier copy still holds commits' })
+    expect(logged('m')[2]).toEqual({ deny: 'the earlier copy on mod/m/t still holds commits' })
     expect(git(repo, 'branch', '--list', 'mod/*')).toContain('mod/m/t')
   })
 
@@ -346,6 +346,35 @@ describe('nothing is lost and nothing is left behind', () => {
     expect(out.deny).toMatch(/did not let git worktree run/)
     expect(git(repo, 'worktree', 'list').split('\n')).toHaveLength(1)
     expect(git(repo, 'branch', '--list', 'mod/*')).toBe('')
+  })
+
+  it('a detached commit outlives its folder; a guard hears the branch go; two calls at once make one copy', async () => {
+    const { out, runtime, logged, reports } = await answered({
+      guard: `on('process.run', ($, e, next) => e.argv[1] === 'branch' ? { deny: 'no branch goes' } : next(e))`,
+      m: onPrompt(`const input = { name: 't', from: '.', for: 'agent', base: 'head' }
+        const release = isDiscard => $.vcs.release({ path: ${q(`${'@'}`)}.replace('@', e.text), name: 't', vcs: 'git', isDiscard, reason: 'r' })
+        if (e.text !== 'go') return [await release(false), await release(true)]
+        const [made, same] = await Promise.all([$.vcs.isolate(input), $.vcs.isolate(input)])
+        await $.process.run(['git', 'checkout', '-q', '--detach'], { cwd: made.path })
+        await $.process.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-qm', 'x'], { cwd: made.path })
+        return [made, same]`),
+    })
+    expect(out[1], reports.join('\n')).toEqual(out[0])
+    rmSync(out[0].path, { recursive: true })
+    await runtime.promptSubmit(out[0].path)
+    expect(logged('m')[1]).toEqual([{ kept: 'it holds commits' }, { isReleased: true, note: 'the branch mod/m/t stays: no branch goes' }])
+    expect(git(repo, 'branch', '--list', 'mod/*')).toContain('mod/m/t')
+  })
+
+  it('a copy made from a worktree that is gone since can be released', async () => {
+    git(repo, 'worktree', 'add', '-q', '-b', 'side', `${base}/side`)
+    const { out, runtime, logged } = await answered({
+      m: onPrompt(`if (e.text !== 'go') return $.vcs.release({ path: e.text, name: 't', vcs: 'git', isDiscard: false, reason: 'r' })
+        return $.vcs.isolate({ name: 't', from: ${q(`${base}/side`)}, for: 'agent', base: 'head' })`),
+    })
+    git(repo, 'worktree', 'remove', '--force', `${base}/side`)
+    await runtime.promptSubmit(out.path)
+    expect(logged('m')[1]).toEqual({ isReleased: true })
   })
 
   it("a fresh copy asks origin for its mainline where the repository does not record it, and is denied where origin does not answer", async () => {
@@ -368,10 +397,12 @@ describe('nothing is lost and nothing is left behind', () => {
   it('works in a worktree of a bare repository', async () => {
     git(base, 'clone', '-q', '--bare', repo, 'bare.git')
     git(`${base}/bare.git`, 'worktree', 'add', '-q', `${base}/w1`, 'main')
-    const { out } = await answered({ m: onPrompt(`${again}\nreturn [await $.vcs.detect({ path: '.' }), await $.vcs.status({ path: made.path })]`) }, 'm', { cwd: `${base}/w1` })
+    const { out } = await answered({ m: onPrompt(`${again}\nreturn [await $.vcs.detect({ path: '.' }), await $.vcs.status({ path: made.path }), await release(false), await $.vcs.isolate({ ...input, base: 'fresh' })]`) }, 'm', { cwd: `${base}/w1` })
     const head = git(repo, 'rev-parse', 'HEAD')
     expect(out[0]).toMatchObject({ root: `${base}/w1`, mainRoot: null, branch: 'main', revision: head, remote: repo })
     expect(out[1]).toEqual({ changes: [], unpublished: 0, revision: head })
+    expect(out[2]).toEqual({ isReleased: true })
+    expect(out[3]).toMatchObject({ vcs: 'git', revision: head })
   })
 
   it.skipIf(process.platform === 'win32')('a file turned into a link keeps the other patches, and an untracked link is not read through', async () => {
@@ -380,10 +411,13 @@ describe('nothing is lost and nothing is left behind', () => {
     symlinkSync('src/b.txt', `${repo}/a.txt`)
     writeFileSync(`${repo}/src/b.txt`, 'c\n')
     symlinkSync(`${base}/private.txt`, `${repo}/notes`)
+    writeFileSync(`${repo}/q"\\\t.txt`, 'q\n')
+    git(repo, 'add', 'q*')
     const { out } = await answered({ m: onPrompt(`return $.vcs.diff({ path: '.', vcs: 'git', base: 'head' })`) })
     const files = Object.fromEntries(out.files.map((file: { path: string }) => [file.path, file]))
     expect(files['src/b.txt'].patch).toContain('-b\n+c')
     expect(files['a.txt'].patch).toContain('-one')
+    expect(files['q"\\\t.txt'].patch).toContain('+q')
     expect(files['notes']).toEqual({ path: 'notes', renamedFrom: null, added: 0, removed: 0, isBinary: false, isUntracked: true })
   })
 })
@@ -421,8 +455,10 @@ describe('what a hook may say', () => {
   it('a folder that may not be worked in is refused', async () => {
     mkdirSync(`${repo}/inside`)
     mkdirSync(`${base}/real`)
+    symlinkSync(`${repo}/src`, `${base}/into`, 'junction')
+    mkdirSync(`${repo}/src/x`)
     symlinkSync(`${base}/real`, `${base}/link`, 'junction')
-    const paths = [`${repo}/inside`, base, 'P:\\', `${base}/link`, `${base}/none`, `${base}/real/../real`, '//host/share', 'rel']
+    const paths = [`${base}/into/x`, `${repo}/inside`, base, 'P:\\', `${base}/link`, `${base}/none`, `${base}/real/../real`, '//host/share', 'rel']
     const { out } = await answered({
       acme: `on('vcs.isolate', async ($, e) => ({ path: ${JSON.stringify(paths)}[Number(e.name)], vcs: 'acme' }))`,
       m: onPrompt(`const denied = []
@@ -430,6 +466,7 @@ describe('what a hook may say', () => {
         return denied`),
     })
     expect(out).toEqual([
+      expect.stringContaining('inside the Git checkout'),
       expect.stringContaining('inside the Git checkout'),
       expect.stringContaining('it holds'),
       expect.stringContaining('whole drive'),

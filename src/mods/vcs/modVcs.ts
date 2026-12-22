@@ -66,6 +66,8 @@ const FIRST_LOOK_MS = 30_000
 /** How long the end of a copy waits for its hooks before the copy is kept. */
 const SETTLE_MS = 60_000
 const GIT_TIMEOUT_MS = 120_000
+/** For a checkout of a large repository, or the network. */
+const GIT_CHANGE_TIMEOUT_MS = 600_000
 
 /** The files `ModVcs` reads. */
 export type ModVcsFs = VcsFs
@@ -109,16 +111,22 @@ export type VcsOpened =
 
 export type VcsSettled = { kept: string } | { released: true; note?: string }
 
-/** `workTree`: the checkout it was made from, where Git runs for it. */
-type OwnWorktree = { path: string; branch: string; revision: string; workTree: string }
+/** A mod's worktree. `gitAt`: where Git runs for it; `ownGitDir`: its own
+ *  metadata, which stays when its folder is deleted by hand. */
+type OwnWorktree = { path: string; branch: string; revision: string; gitAt: string; ownGitDir: string }
+
+/** A Git command raised as a mod's: one of `ran` and `problem`, or both. */
+type ShownGit = { hasBegun: boolean; ran?: ModProcessRunResult; problem?: Error }
 
 /** What outlives one mod runtime of a session: its modules may be unloaded
  *  and loaded again while a copy stands. */
 type SessionCopies = {
   /** Worktrees made on a mod's own `$.vcs.isolate`, by plugin and name. */
   readonly own: Map<string, OwnWorktree>
+  /** Those being made. */
+  readonly making: Map<string, Promise<VcsIsolateResult>>
   /** The copies mods made that an agent works in, until it ends, or a child
-   *  session, for good. */
+   *  session, whose end is not heard here. */
   readonly open: Set<VcsCopy>
 }
 
@@ -269,6 +277,8 @@ export class ModVcs {
         withoutUndefined({ path: copy.path, name: copy.name, vcs: copy.vcs, agentId: copy.agentId, isDiscard: false, reason }),
         async () => {
           if (!engine) return { kept: 'no mod released it' }
+          // A hook cut off by the limit counts as absent, and this runs beneath it.
+          if (signal.aborted) return { kept: 'its hooks did not answer in time' }
           await engine.remove()
           return { isReleased: true }
         },
@@ -377,63 +387,71 @@ export class ModVcs {
 
   // ── a mod's own worktrees ──
 
-  private async makeOwn(caller: Caller, e: VcsIsolateInput): Promise<VcsIsolateResult> {
+  /** One making at a time for a name: a second call gets the first one's copy. */
+  private makeOwn(caller: Caller, e: VcsIsolateInput): Promise<VcsIsolateResult> {
+    const { making } = this.copies()
+    const key = ownKey(caller.call.plugin, e.name)
+    const standing = making.get(key) ?? this.makeWorktree(caller, e, key).finally(() => making.delete(key))
+    making.set(key, standing)
+    return standing
+  }
+
+  private async makeWorktree(caller: Caller, e: VcsIsolateInput, key: string): Promise<VcsIsolateResult> {
     const fs = this.disk('isolate')
     if (/^agent-/.test(e.name)) return { deny: `"${e.name}" has the form of an agent's copy; choose another name` }
     const { own } = this.copies()
-    const key = ownKey(caller.call.plugin, e.name)
-    const standing = own.get(key)
-    if (standing && !(await this.isGone(standing.path))) return answerOf(standing)
+    const earlier = own.get(key)
+    if (earlier && !(await this.isGone(earlier.path))) return answerOf(earlier)
     const repo = await findRepo(fs, e.from)
     if (!repo) return { deny: `${e.from} is not inside a Git repository` }
     if (!(await this.isSessionRepo(e.from))) return { deny: "it is not in the session's repository" }
-    const git = this.gitOf(caller, args => args[0] !== 'rev-parse')
     const quiet = this.quietGit()
-    if (!git || !quiet) return { deny: NO_COMMANDS }
-    if (standing) {
+    if (!quiet) return { deny: NO_COMMANDS }
+    if (earlier) {
+      if (await this.holdsCommits(quiet, earlier)) return { deny: `the earlier copy on ${earlier.branch} still holds commits` }
+      const problem = await this.dropEntry(caller, earlier)
+      if (problem !== null) return { deny: problem }
       own.delete(key)
-      if (!(await this.forget(quiet, standing, false))) return { deny: `the branch ${standing.branch} of an earlier copy still holds commits` }
     }
     let base = 'HEAD'
-    const mainline = e.base === 'fresh' ? ((await defaultBranchOf(fs, repo)) ?? (await askDefaultBranch(git, fs, repo))) : null
+    const mainline = e.base === 'fresh' ? ((await defaultBranchOf(fs, repo)) ?? (await askDefaultBranch(this.changing(caller), fs, repo))) : null
     if (mainline !== null) {
-      const fetched = await git(['fetch', '--quiet', '--', 'origin', mainline], repo.workTree)
+      const tracking = `refs/remotes/origin/${mainline}`
+      const fetched = await this.changing(caller)(['fetch', '--quiet', '--', 'origin', `+refs/heads/${mainline}:${tracking}`], repo.workTree)
       if (fetched.exitCode !== 0) return { deny: gitProblem(fetched) }
-      base = `refs/remotes/origin/${mainline}`
+      base = tracking
     }
     const plugin = sanitizePathSegment(caller.call.plugin)
     // `+` is in no name, so two names never share a folder.
     const path = joinRuntimePath(repo.root, RUNTIME_DIR_NAME, 'worktrees', `mod-${plugin}+${e.name.replace(/\//g, '+')}`)
-    const branch = `mod/${plugin}/${e.name}`
+    const made: OwnWorktree = {
+      path,
+      branch: `mod/${plugin}/${e.name}`,
+      revision: '',
+      ownGitDir: '',
+      // A checkout the copy was made from may go; what all share does not.
+      gitAt: repo.root === repo.workTree && repo.ownGitDir !== repo.gitDir ? repo.gitDir : repo.root,
+    }
     if (!(await this.isGone(path))) return { deny: `${path} is already there` }
+    if ((await this.tipOf(quiet, made)) !== null) return { deny: `the branch ${made.branch} already exists` }
+    const added = await this.change(caller, ['worktree', 'add', '-b', made.branch, '--', path, base], repo.workTree)
     try {
-      const added = await git(['worktree', 'add', '-b', branch, '--', path, base], repo.workTree)
-      if (added.exitCode !== 0) return { deny: gitProblem(added) }
-      const head = await git(['rev-parse', 'HEAD'], path)
-      if (head.exitCode !== 0) throw new Error(gitProblem(head))
-      const made: OwnWorktree = { path, branch, revision: head.stdout.trim(), workTree: repo.workTree }
-      own.set(key, made)
-      return answerOf(made)
+      if (added.problem) throw added.problem
+      if (added.ran!.exitCode !== 0) throw new Error(gitProblem(added.ran!))
+      const head = await quiet(['rev-parse', 'HEAD'], path)
+      const at = await findRepo(fs, path)
+      if (head.exitCode !== 0 || !at) throw new Error(gitProblem(head))
+      const done = { ...made, revision: head.stdout.trim(), ownGitDir: at.ownGitDir }
+      own.set(key, done)
+      return answerOf(done)
     } catch (error) {
-      // Refused or stopped once Git had run: nothing was there before.
-      if (!(await this.isGone(path))) await this.forget(quiet, { path, branch, revision: '', workTree: repo.workTree }, true)
+      // Neither the folder nor the branch was there before Git ran.
+      if (added.hasBegun) {
+        await quiet(['worktree', 'remove', '--force', '--force', '--', path], made.gitAt).catch(() => undefined)
+        await quiet(['branch', '-D', '--', made.branch], made.gitAt).catch(() => undefined)
+      }
       throw error
     }
-  }
-
-  /** Drops a worktree and its branch from the repository; false where the
-   *  branch holds commits and stays. */
-  private async forget(git: GitRunner, made: OwnWorktree, isDiscard: boolean): Promise<boolean> {
-    await git(['worktree', 'remove', '--force', '--', made.path], made.workTree)
-    if (!isDiscard && (await this.branchMoved(git, made))) return false
-    await git(['branch', '-D', '--', made.branch], made.workTree)
-    return true
-  }
-
-  /** The branch is there and no longer where the copy began. */
-  private async branchMoved(git: GitRunner, made: OwnWorktree): Promise<boolean> {
-    const tip = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${made.branch}`], made.workTree)
-    return tip.stdout.trim() !== '' && tip.stdout.trim() !== made.revision
   }
 
   private async releaseOwn(caller: Caller, e: VcsReleaseInput): Promise<VcsReleaseResult> {
@@ -442,26 +460,56 @@ export class ModVcs {
     const made = own.get(key)
     if (!made || !this.isSameFolder(made.path, e.path)) return { kept: 'this mod made no copy there under that name' }
     const quiet = this.quietGit()
-    if (await this.isGone(made.path)) {
-      own.delete(key)
-      const isForgotten = quiet !== undefined && (await this.forget(quiet, made, e.isDiscard))
-      return { isReleased: true, ...(isForgotten ? {} : { note: `the branch ${made.branch} stays` }) }
-    }
-    if (isWithin(this.deps.host().cwd(), made.path) || this.isWorkedIn(made)) return { kept: 'it is in use' }
-    const change = this.gitOf(caller, () => true)
-    if (!quiet || !change) return { kept: NO_COMMANDS }
+    if (!quiet) return { kept: NO_COMMANDS }
+    if (isWithin(this.deps.host().cwd(), made.path) || this.isWorkedIn(made, e.isDiscard)) return { kept: 'it is in use' }
+    const isGone = await this.isGone(made.path)
     if (!e.isDiscard) {
-      const status = await gitStatus(quiet, made.path, made.revision)
-      if (holdsWork(status, made.revision) || (await this.branchMoved(quiet, made))) return { kept: status.unknown ?? 'it holds work' }
-      const ignored = await quiet(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], made.path)
-      if (ignored.exitCode !== 0 || ignored.stdout !== '') return { kept: 'it holds files Git ignores' }
+      if (!isGone) {
+        const status = await gitStatus(quiet, made.path, made.revision)
+        if (holdsWork(status, made.revision)) return { kept: status.unknown ?? 'it holds work' }
+        const ignored = await quiet(['ls-files', '--others', '--ignored', '--exclude-standard', '--directory'], made.path)
+        if (ignored.exitCode !== 0 || ignored.stdout !== '') return { kept: 'it holds files Git ignores' }
+      }
+      if (await this.holdsCommits(quiet, made)) return { kept: 'it holds commits' }
     }
-    const removed = await change(['worktree', 'remove', '--force', '--', made.path], made.workTree)
-    if (removed.exitCode !== 0) return { kept: gitProblem(removed) }
+    const problem = await this.dropEntry(caller, made)
+    if (!(await this.isGone(made.path))) return { kept: problem ?? 'its folder is still there' }
     own.delete(key)
-    // The folder is gone whatever becomes of its branch.
-    const dropped = await change(['branch', '-D', '--', made.branch], made.workTree).catch(() => undefined)
-    return dropped?.exitCode === 0 ? { isReleased: true } : { isReleased: true, note: `the branch ${made.branch} stays` }
+    return problem === null ? { isReleased: true } : { isReleased: true, note: `the branch ${made.branch} stays: ${problem}` }
+  }
+
+  /** Drops a worktree, then its branch, as the caller's own commands; why one
+   *  of them stays, or null. */
+  private async dropEntry(caller: Caller, made: OwnWorktree): Promise<string | null> {
+    try {
+      const git = this.changing(caller)
+      const removed = await git(['worktree', 'remove', '--force', '--', made.path], made.gitAt)
+      // The folder may hold work still: its branch is left alone with it.
+      if (removed.exitCode !== 0 && !(await this.isGone(made.path))) return gitProblem(removed)
+      if ((await this.tipOf(git, made)) === null) return null
+      const dropped = await git(['branch', '-D', '--', made.branch], made.gitAt)
+      return dropped.exitCode === 0 ? null : gitProblem(dropped)
+    } catch (error) {
+      return errorMessage(error)
+    }
+  }
+
+  /** Commits only this copy still names: on its branch, or on a head of its
+   *  own, which outlives its folder. */
+  private async holdsCommits(git: GitRunner, made: OwnWorktree): Promise<boolean> {
+    const tip = await this.tipOf(git, made)
+    if (tip !== null && tip !== made.revision) return true
+    const head = await this.deps.fs()?.readFile(joinRuntimePath(made.ownGitDir, 'HEAD'), { encoding: 'utf-8' }).catch(() => '')
+    const detached = head?.trim() ?? ''
+    return /^[0-9a-f]{40,64}$/i.test(detached) && detached !== made.revision
+  }
+
+  /** The commit the copy's branch is at, or null where there is no branch. */
+  private async tipOf(git: GitRunner, made: OwnWorktree): Promise<string | null> {
+    const tip = await git(['rev-parse', '--verify', '--quiet', `refs/heads/${made.branch}`], made.gitAt)
+    if (tip.exitCode === 0) return tip.stdout.trim()
+    if (tip.stderr.trim() !== '') throw new Error(gitProblem(tip))
+    return null
   }
 
   // ── raising ──
@@ -547,8 +595,10 @@ export class ModVcs {
     if (await linksIn(fs)(path).catch(() => false)) return 'it is a link'
     const [folders, starts] = await Promise.all([this.spellings(path), this.spellings(e.from)])
     if (starts.some(from => folders.some(folder => isWithin(from, folder)))) return `it holds ${e.from}`
-    const repo = await findRepo(fs, path)
-    if (repo && !this.isSameFolder(repo.workTree, path)) return `it is inside the Git checkout ${repo.workTree}`
+    for (const folder of folders) {
+      const repo = await findRepo(fs, folder)
+      if (repo && !this.isSameFolder(repo.workTree, folder)) return `it is inside the Git checkout ${repo.workTree}`
+    }
     return null
   }
 
@@ -560,32 +610,68 @@ export class ModVcs {
     return host && ((args, cwd) => runGit(host, args, cwd))
   }
 
-  /** Git for a caller's `$.vcs` call, or undefined where no command runs. The
+  /** Git for a caller's `$.vcs` read, or undefined where no command runs. The
    *  commands `isShown` picks are raised as the caller's own `process.run`. */
   private gitOf(caller: Caller, isShown: (args: readonly string[]) => boolean): GitRunner | undefined {
     const host = this.deps.host().process
     if (!host) return undefined
-    const { call } = caller
-    const context: DispatchContext = { ...call.context, frames: caller.frames }
     return async (args, cwd) => {
-      const run = (): Promise<ModProcessRunResult> => runGit(host, args, cwd, call.signal)
+      const run = (): Promise<ModProcessRunResult> => runGit(host, args, cwd, caller.call.signal)
       if (!isShown(args)) return run()
-      const e = { argv: ['git', ...args], init: { cwd } }
-      let ran: ModProcessRunResult | undefined
-      const shown = await raiseOp(
-        { call: { ...call, context }, dispatcher: this.deps.dispatcher() },
+      const { ran, problem } = await this.shown(caller, args, cwd, run)
+      if (problem) throw problem
+      return ran!
+    }
+  }
+
+  /** Git for the commands that change the repository or reach the network;
+   *  `rev-parse` reads and is raised as nothing. */
+  private changing(caller: Caller): GitRunner {
+    return async (args, cwd) => {
+      const quiet = this.quietGit()
+      if (!quiet) throw new Error(NO_COMMANDS)
+      if (args[0] === 'rev-parse') return quiet(args, cwd)
+      const { ran, problem } = await this.change(caller, args, cwd)
+      if (problem) throw problem
+      return ran!
+    }
+  }
+
+  /** A command that changes the repository, never cut short once it began. */
+  private change(caller: Caller, args: readonly string[], cwd: string): Promise<ShownGit> {
+    const quiet = this.quietGit()
+    if (!quiet) return Promise.resolve({ hasBegun: false, problem: new Error(NO_COMMANDS) })
+    return this.shown(caller, args, cwd, () => quiet(args, cwd))
+  }
+
+  /** Raises `git <args>` as the caller's `process.run` over `run`, and settles
+   *  only once a command that began has ended. Never rejects. */
+  private async shown(caller: Caller, args: readonly string[], cwd: string, run: () => Promise<ModProcessRunResult>): Promise<ShownGit> {
+    const call = { ...caller.call, context: { ...caller.call.context, frames: caller.frames } }
+    const e = { argv: ['git', ...args], init: { cwd } }
+    let running: Promise<ModProcessRunResult> | undefined
+    let problem: Error | undefined
+    let answer: ModProcessRunResult | undefined
+    try {
+      answer = await raiseOp(
+        { call, dispatcher: this.deps.dispatcher() },
         'process.run',
         e,
-        async arrived => {
+        arrived => {
           pinned('process.run', e, arrived)
-          return (ran ??= await run())
+          return (running ??= run())
         },
         () => true,
       )
-      // Security: what Git said is neither rewritten nor withheld in silence.
-      if (!ran || JSON.stringify(shown) !== JSON.stringify(ran)) throw new Error(`a mod did not let git ${args[0]} run as asked`)
-      return ran
+    } catch (error) {
+      problem = error instanceof Error ? error : new Error(errorMessage(error))
     }
+    const ran = await running?.catch(() => undefined)
+    // Security: what Git said is neither rewritten nor withheld in silence.
+    if (!problem && (!ran || JSON.stringify(answer) !== JSON.stringify(ran))) {
+      problem = new Error(`a mod did not let git ${args[0]} run as asked`)
+    }
+    return { hasBegun: running !== undefined, ...(ran ? { ran } : {}), ...(problem ? { problem } : {}) }
   }
 
   // ── folders ──
@@ -593,12 +679,13 @@ export class ModVcs {
   private copies(): SessionCopies {
     const id = this.deps.host().id()
     let copies = copiesBySession.get(id)
-    if (!copies) copiesBySession.set(id, (copies = { own: new Map(), open: new Set() }))
+    if (!copies) copiesBySession.set(id, (copies = { own: new Map(), making: new Map(), open: new Set() }))
     return copies
   }
 
-  private isWorkedIn(copy: { path: string }): boolean {
-    return [...this.copies().open].some(other => isWithin(other.path, copy.path))
+  /** `isDiscard` gives up a child session's copy, never a running agent's. */
+  private isWorkedIn(copy: { path: string }, isDiscard = false): boolean {
+    return [...this.copies().open].some(other => (other.agentId !== undefined || !isDiscard) && isWithin(other.path, copy.path))
   }
 
   private async isSessionRepo(path: string): Promise<boolean> {
@@ -644,7 +731,8 @@ export class ModVcs {
 const NO_COMMANDS = 'this session runs no commands'
 
 function runGit(host: ModProcessHost, args: readonly string[], cwd: string, signal?: AbortSignal): Promise<ModProcessRunResult> {
-  const init = { cwd, timeoutMs: GIT_TIMEOUT_MS, env: { GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }
+  const timeoutMs = args[0] === 'worktree' || args[0] === 'fetch' ? GIT_CHANGE_TIMEOUT_MS : GIT_TIMEOUT_MS
+  const init = { cwd, timeoutMs, env: { GIT_TERMINAL_PROMPT: '0', LC_ALL: 'C' } }
   const argv = ['git', ...GIT_OPTIONS, ...args]
   return host.runApart ? host.runApart(argv, init, signal) : host.run(argv, init, signal)
 }
