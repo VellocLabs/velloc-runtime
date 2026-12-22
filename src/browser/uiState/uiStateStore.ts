@@ -30,9 +30,10 @@ const CREATE_TABLE_SQL =
   'client_key TEXT NOT NULL, scope TEXT NOT NULL, key TEXT NOT NULL, ' +
   'value TEXT NOT NULL, updated_at INTEGER NOT NULL, ' +
   'PRIMARY KEY (client_key, scope, key)) WITHOUT ROWID'
+// The host's SQLite has no `ON CONFLICT DO UPDATE` (SQLITE_OMIT_UPSERT). Every column is written, so
+// replacing the row loses nothing.
 const UPSERT_SQL =
-  'INSERT INTO ui_state (client_key, scope, key, value, updated_at) VALUES (?, ?, ?, ?, ?) ' +
-  'ON CONFLICT (client_key, scope, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at'
+  'INSERT OR REPLACE INTO ui_state (client_key, scope, key, value, updated_at) VALUES (?, ?, ?, ?, ?)'
 const DELETE_SQL = 'DELETE FROM ui_state WHERE client_key = ? AND scope = ? AND key = ?'
 const SELECT_CLIENT_SQL = 'SELECT scope, key, value FROM ui_state WHERE client_key = ?'
 const SELECT_SCOPE_SQL = 'SELECT scope, key, value FROM ui_state WHERE client_key = ? AND scope = ?'

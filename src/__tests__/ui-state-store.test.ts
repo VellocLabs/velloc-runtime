@@ -24,6 +24,10 @@ function fakeHost() {
       calls.push(`${capability}.${action}`)
       if (capability === 'fs') return { ok: true, result: {} }
       if (action === 'batch') {
+        // Chromium's SQLite is built with SQLITE_OMIT_UPSERT and refuses the clause.
+        if (body.statements!.some(s => /\bON\s+CONFLICT\b/i.test(s.sql))) {
+          return { ok: false, error: { code: 'SQLITE_ERROR', message: 'near "ON": syntax error' } } as never
+        }
         const writes = body.statements!.filter(s => !s.sql.startsWith('CREATE'))
         if (writes.length > 0 && failBatches > 0) {
           failBatches -= 1
