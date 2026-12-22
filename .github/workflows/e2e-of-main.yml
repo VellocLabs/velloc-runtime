@@ -10,7 +10,7 @@ name: E · Full e2e of main
 # nothing here builds a release or deploys. When a whole run of the last tested
 # commit is red by 1 to
 # 3 tests, their one 5x5 (every test 25 times) goes first, on the same target
-# and suite. (G-2)
+# and suite, on the Windows versions it failed on. (G-2)
 #
 # Meant for the repository that tests, a fork of velloc-runtime: the home
 # repository keeps its runners for builds and releases, and runs this only
@@ -142,8 +142,8 @@ jobs:
             read -r _ _ SUITE TARGET MODE < <(jq -r --argjson id "$ID" \
               '.workflow_runs[] | select(.id == $id) | .display_title' "$RUNNER_TEMP/runs.json")
             BODY=$(jq -n --arg branch "$GITHUB_REF_NAME" --arg target "$TARGET" --arg mode "$MODE" --arg suite "$SUITE" \
-              --arg grep "$GREP" --arg key "$(sed -n 's/^verify_key=//p' "$OUT")" '{ref: $branch, return_run_details: true,
-              inputs: {target: $target, mode: $mode, ref: $suite, grep: $grep, verify_key: $key, shards: "5x5"}}')
+              --arg os "$(sed -n 's/^os=//p' "$OUT")" --arg grep "$GREP" --arg key "$(sed -n 's/^verify_key=//p' "$OUT")" '{ref: $branch, return_run_details: true,
+              inputs: {target: $target, mode: $mode, ref: $suite, grep: $grep, verify_key: $key, shards: "5x5", os: $os}}')
             RUN=$(printf '%s' "$BODY" | gh api -X POST \
               "repos/$GITHUB_REPOSITORY/actions/workflows/release-e2e.yml/dispatches" --input - --jq '.workflow_run_id')
             echo "started=true" >> "$GITHUB_OUTPUT"
