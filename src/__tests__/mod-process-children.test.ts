@@ -368,6 +368,29 @@ describe('a held child', () => {
     expect(logged('talker')).toEqual([{ stream: 'stdout', text: 'early+ping' }])
   })
 
+  it('a read a hook stopped waiting for leaves the next piece to the next read', async () => {
+    const host = echoHost()
+    const { runtime, logged } = world(
+      {
+        guard: `
+          let asked = 0
+          on('process.read', async ($, e, next) => {
+            if (++asked > 1) return next(e)
+            return Promise.race([next(e), $.clock.sleep(10).then(() => ({ value: { stream: 'stdout', text: 'nothing yet' } }))])
+          })`,
+        talker: onPrompt(`
+          const { token } = await $.process.open({ argv: ['cat'] })
+          const first = await $.process.read({ token })
+          await $.process.send({ token, text: 'ping' })
+          return [first.text, await $.process.read({ token })]`),
+      },
+      host.spawnStream,
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    expect(logged('talker')).toEqual([['nothing yet', { stream: 'stdout', text: 'ping' }]])
+  })
+
   it('a session with no streaming child refuses the open', async () => {
     const { runtime, logged } = world({ talker: onPrompt(`return failed($.process.open({ argv: ['cat'] }))`) })
     await runtime.ready

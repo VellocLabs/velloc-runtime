@@ -51,6 +51,7 @@ type Run = {
   /** Pulls made and not yet handed to a read, in order. */
   readonly pulled: Array<Promise<Step>>
   hasEnded: boolean
+  hasClosedInput: boolean
 }
 
 type Held = {
@@ -61,7 +62,6 @@ type Held = {
   readonly seat: string | undefined
   readonly subject: ChildSubject
   readonly run: Run
-  hasClosedInput: boolean
   waitingSends: number
   waitingBytes: number
   writes: Promise<unknown>
@@ -162,6 +162,7 @@ export class HeldChildren {
       output: { next: async () => ({ done: true as const, value: { code: null, signal: null } }) },
       pulled: [],
       hasEnded: false,
+      hasClosedInput: false,
     }
     const held: Held = {
       token: crypto.randomUUID(),
@@ -170,7 +171,6 @@ export class HeldChildren {
       seat: call.seat,
       subject: Object.freeze({ argv: run.request.argv, cwd: run.request.cwd ?? context.cwd }),
       run,
-      hasClosedInput: false,
       waitingSends: 0,
       waitingBytes: 0,
       writes: Promise.resolve(),
@@ -209,6 +209,7 @@ export class HeldChildren {
         const isUp = (): void => {
           run.request = asked
           run.up.unshift(link)
+          if (run.hasClosedInput) void link.closeStdin()
           markUp()
         }
         void link.started.then(isUp, () => undefined)
@@ -221,7 +222,7 @@ export class HeldChildren {
         accepts: value => isDenial(value) || (isRecord(value) && 'code' in value && 'signal' in value),
       },
     ))
-    const run: Run = { request, links: [], up: [], output, pulled: [], hasEnded: false }
+    const run: Run = { request, links: [], up: [], output, pulled: [], hasEnded: false, hasClosedInput: false }
     // The first pull is what starts the child; each answer waits for a read.
     const pullUntilUp = async (): Promise<void> => {
       for (let pulls = 0; pulls < PIECES_BEFORE_START; pulls += 1) {
@@ -298,7 +299,7 @@ export class HeldChildren {
   private async write(held: Held, bytes: Uint8Array, { call, dispatcher }: ChildCall): Promise<void> {
     const put = async (data: Uint8Array): Promise<void> => {
       checkSendSize(data)
-      if (held.hasClosedInput) throw refusal('InvalidStateError', "$.process.send: the child's input is closed")
+      if (held.run.hasClosedInput) throw refusal('InvalidStateError', "$.process.send: the child's input is closed")
       if (!(await reach(held, link => link.write(data)))) {
         throw refusal('InvalidStateError', '$.process.send: the child has ended')
       }
@@ -328,8 +329,8 @@ export class HeldChildren {
     await this.queued(held, 0, () =>
       raiseOp(context, 'process.end', { token: held.token, subject: held.subject }, async arrived => {
         this.pinned(held, arrived, 'process.end')
-        if (held.hasClosedInput || held.run.hasEnded) return
-        held.hasClosedInput = true
+        if (held.run.hasClosedInput || held.run.hasEnded) return
+        held.run.hasClosedInput = true
         await Promise.all(held.run.up.map(link => link.closeStdin()))
       }, isVoid),
     )
@@ -340,14 +341,22 @@ export class HeldChildren {
     const held = this.find(args.token, context.call, 'read')
     const as = args.as ?? 'text'
     if (as !== 'text' && as !== 'bytes') throw new TypeError('$.process.read: as is "text" or "bytes"')
-    const done = held.reads.then(() =>
-      raiseOp(context, 'process.read', { token: held.token, subject: held.subject, as }, async arrived => {
-        const { as: wanted } = this.pinned(held, arrived, 'process.read')
-        const taken = held.takes.then(() => this.take(held, wanted === 'bytes', context.call.signal))
-        held.takes = taken.catch(() => undefined)
-        return taken
-      }, value => isRecord(value) && (isRecord(value.exit) || typeof value.stream === 'string')),
-    )
+    const done = held.reads.then(async () => {
+      // A `next` its hook gave up on takes no piece from the read after this one.
+      const over = new AbortController()
+      const given = context.call.signal
+      const signal = given ? AbortSignal.any([given, over.signal]) : over.signal
+      try {
+        return await raiseOp(context, 'process.read', { token: held.token, subject: held.subject, as }, async arrived => {
+          const { as: wanted } = this.pinned(held, arrived, 'process.read')
+          const taken = held.takes.then(() => this.take(held, wanted === 'bytes', signal))
+          held.takes = taken.catch(() => undefined)
+          return taken
+        }, value => isRecord(value) && (isRecord(value.exit) || typeof value.stream === 'string'))
+      } finally {
+        over.abort()
+      }
+    })
     held.reads = done.catch(() => undefined)
     return (await done) as ChildPiece
   }
