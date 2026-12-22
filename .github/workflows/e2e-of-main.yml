@@ -22,8 +22,8 @@ on:
     # Off the hour and half hour, when GitHub delays or drops schedules most.
     - cron: '13,43 * * * *'
   # GitHub starts the schedule hours late, so the last job of release-e2e.yml
-  # starts this too, naming its run, and so does a landing (velloc-internal's
-  # land_finish.py).
+  # starts this too, naming its run, and so do a push to our main
+  # (e2e-start.yml) and a landing (velloc-internal's land_finish.py).
   workflow_dispatch:
     inputs:
       after:

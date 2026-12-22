@@ -1,0 +1,42 @@
+name: E · Start the full e2e
+
+# Every push to main has Workflow E (e2e-of-main.yml) look at it at once, in
+# the repository that tests: GitHub starts a schedule hours late, and a merge
+# on the website runs no script of ours. Workflow E decides what to test: while
+# a run is under way there it starts nothing, and that run's end looks again.
+#
+# E2E_START_TOKEN is a fine-grained token of that repository's owner, for that
+# repository only, with Actions read and write. Without it nothing starts and
+# the schedule remains. A refused or expired token fails this run. The
+# variable E2E_MAIN_REPO names another repository. (G-2)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: e2e-start
+  cancel-in-progress: true
+
+jobs:
+  start:
+    if: ${{ github.repository == 'VellocLabs/velloc-runtime' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ secrets.E2E_START_TOKEN }}
+      E2E_REPO: ${{ vars.E2E_MAIN_REPO || 'claude-code-mods/velloc-runtime-e2e' }}
+    steps:
+      - name: Have Workflow E look at main
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::no E2E_START_TOKEN: $E2E_REPO tests this commit at its next scheduled look"
+            exit 0
+          fi
+          gh api -X POST "repos/$E2E_REPO/actions/workflows/e2e-of-main.yml/dispatches" -f ref=main
+          echo "Workflow E started in $E2E_REPO"
