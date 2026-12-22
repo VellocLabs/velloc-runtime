@@ -6,7 +6,8 @@ import { ArrowLeftIcon } from "lucide-react";
 import * as React from "react";
 import { useT } from "@/browser/webview/i18n";
 import { pressModHotkey } from "./mod-hotkey";
-import { ModRenderTree, paneBackgroundStyle, useCellViewport, useModPaneProps, useModRender } from "./mod-render";
+import { ModRenderTree, useCellViewport, useModRender } from "./mod-render";
+import { paneBackgroundStyle, useModPaneProps } from "./mod-panes";
 import { useModUi, type ModUiPaneRow } from "./mod-ui-context";
 
 /**

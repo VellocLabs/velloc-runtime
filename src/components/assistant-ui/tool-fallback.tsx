@@ -80,7 +80,7 @@ import { PROPOSE_SESSION_TOOL_NAME } from "@/sessions/childProposals";
 import { ChildSessionCard, classifyChildSpawn } from "@/components/assistant-ui/child-session-card";
 import { StaticMarkdown } from "@/components/assistant-ui/static-markdown";
 import { requestTeammateJump } from "@/browser/webview/teammateJumpRequests";
-import { ModToolResultSite, ModToolUseSite, modToolUseProps } from "@/components/assistant-ui/mod-render";
+import { ModToolResultSite, ModToolUseSite, modToolUseProps } from "@/components/assistant-ui/mod-transcript-sites";
 import { modToolUseValue, useModToolUseRewrite } from "@/components/assistant-ui/mod-ui-context";
 
 // Re-exported for the tool-plan-stream / tool-call-detail-body / AskUserQuestion

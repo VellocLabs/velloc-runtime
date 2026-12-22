@@ -8,7 +8,8 @@
  * out. Opening and stopping the agent stay the card's.
  */
 import * as React from "react";
-import { textStyle, useModRender } from "./mod-render";
+import { useModRender } from "./mod-render";
+import { textStyle } from "./mod-node-style";
 import { isSiteHooked, useModUi, type ModUiAgentRowRewrite, type ModUiRenderResult } from "./mod-ui-context";
 
 type TreeNode = string | { type: string; props?: Record<string, unknown>; children?: TreeNode[]; ref?: number };

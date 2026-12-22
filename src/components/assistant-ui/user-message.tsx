@@ -24,7 +24,7 @@ import { useComposerPassages } from "./composer-passages";
 import { ChapterMarkBadge } from "./chapter-marks";
 import { quotedBody, quotedNote } from "@/browser/webview/capturedPassages";
 import { readQuotedPassage } from "@/browser/webview/replyQuote";
-import { ModUserMessageSite, type ModUserMessageProps } from "./mod-render";
+import { ModUserMessageSite, type ModUserMessageProps } from "./mod-transcript-sites";
 import { restoreNextMessageIntoComposer } from "./next-message-strip";
 import { injectStateOfCustom, InjectMessagesContext, userMessageOffersCutActions } from "./inject-message-context";
 import { useT } from "@/browser/webview/i18n";

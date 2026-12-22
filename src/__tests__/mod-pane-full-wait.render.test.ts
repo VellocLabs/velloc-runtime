@@ -7,7 +7,7 @@
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { ModPanes } from '../components/assistant-ui/mod-render'
+import { ModPanes } from '../components/assistant-ui/mod-panes'
 import { ModFullPane } from '../components/assistant-ui/mod-full-pane'
 import { modHotkeyOf } from '../components/assistant-ui/mod-hotkey'
 import { ModBarLine } from '../components/assistant-ui/mod-ui'

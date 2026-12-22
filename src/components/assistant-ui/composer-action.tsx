@@ -12,7 +12,7 @@ import {
   useState,
 } from "react";
 import { usePendingQuestionCount } from "@/browser/webview/pendingQuestionsStore";
-import { ModPromptHintSite } from "./mod-render";
+import { ModPromptHintSite } from "./mod-transcript-sites";
 import { PendingMessageContext, restoreNextMessageIntoComposer } from "./next-message-strip";
 import { ComposerDeliveryContext, ComposerSendHoldContext, useComposerSendWaiting } from "./inject-message-context";
 import { composerShortcutModifiers, resolveComposerInputHint, resolveComposerSendShortcuts } from "./composer-send-shortcuts";

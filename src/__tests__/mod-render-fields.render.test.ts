@@ -7,13 +7,12 @@
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { ModRenderTree, progressFraction } from '../components/assistant-ui/mod-render'
 import {
   ModDockedPane,
   ModPanes,
-  ModRenderTree,
   paneBackgroundStyle,
-  progressFraction,
-} from '../components/assistant-ui/mod-render'
+} from '../components/assistant-ui/mod-panes'
 import { EMPTY_MOD_UI, ModUiContext, type ModUiContextValue } from '../components/assistant-ui/mod-ui-context'
 
 afterEach(() => cleanup())

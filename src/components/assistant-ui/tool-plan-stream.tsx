@@ -86,7 +86,7 @@ import {
   WRITE_TOOL_ID,
 } from "@/prompting/fileToolNames";
 import { readSkillBodyRef } from "@/browser/webview/assistantUiAdapterParts";
-import { ModToolGroupSite, ModToolUseSite, type ModToolUsePart } from "./mod-render";
+import { ModToolGroupSite, ModToolUseSite, type ModToolUsePart } from "./mod-transcript-sites";
 import { isSiteHooked, modToolUseValue, useModUi } from "./mod-ui-context";
 
 /**

@@ -8,7 +8,8 @@
 import { PuzzleIcon } from "lucide-react";
 import * as React from "react";
 import { useT } from "@/browser/webview/i18n";
-import { colorOf, textStyle, useModRender } from "./mod-render";
+import { useModRender } from "./mod-render";
+import { colorOf, textStyle } from "./mod-node-style";
 import { isSiteHooked, useModUi, type ModUiRenderResult } from "./mod-ui-context";
 
 /** The context menu's one instance (`mods/modSurfaceSites.ts`). */

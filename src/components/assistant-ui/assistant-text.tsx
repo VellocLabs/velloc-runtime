@@ -13,7 +13,7 @@ import { countA2uiBlocks, hasA2uiBlock } from "@/toolkit/builtin/a2ui/express/a2
 import { AssistantA2uiText } from "./assistant-a2ui-text";
 import { MarkdownText } from "./markdown-text";
 import { usePartIndex } from "./part-line-context";
-import { ModAssistantMessageSite, type ModAssistantMessageProps } from "./mod-render";
+import { ModAssistantMessageSite, type ModAssistantMessageProps } from "./mod-transcript-sites";
 import { StaticMarkdown } from "./static-markdown";
 
 /** Whether a row is the model's reply: a persisted one carries no
