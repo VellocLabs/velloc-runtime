@@ -5,7 +5,8 @@
 import { createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { ModRenderTree, textStyle } from '../components/assistant-ui/mod-render'
+import { ModRenderTree } from '../components/assistant-ui/mod-render'
+import { textStyle } from '../components/assistant-ui/mod-node-style'
 import { EMPTY_MOD_UI, ModUiContext } from '../components/assistant-ui/mod-ui-context'
 
 afterEach(() => cleanup())

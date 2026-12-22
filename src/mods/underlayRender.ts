@@ -8,12 +8,11 @@ import type { ModDispatcher } from './ModDispatcher'
 import { errorMessage } from './chainRules'
 import {
   RENDER_SURFACE,
-  isRenderAnswer,
-  validateRenderTree,
   type RenderInput,
   type RenderOutcome,
   type RenderSection,
 } from './modRender'
+import { isRenderAnswer, validateRenderTree } from './modRenderValidate'
 import {
   UNDERLAY_COMPONENT,
   UNDERLAY_LIST_COMPONENT,

@@ -12,7 +12,7 @@ import { useAssistantState } from "@assistant-ui/react";
 import { HistoryContentWindowContext } from "@/browser/webview/historyContentWindow";
 import type { ModsUiPlacedRow } from "@/browser/runtimeProtocol";
 
-import { ModPlacedSite } from "./mod-render";
+import { ModPlacedSite } from "./mod-transcript-sites";
 import { useModUi } from "./mod-ui-context";
 
 /** The message a row stands after; null before the first. */

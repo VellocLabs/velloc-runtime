@@ -9,10 +9,11 @@ import {
   Fragment,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { usePendingQuestionCount } from "@/browser/webview/pendingQuestionsStore";
-import { ModPromptHintSite } from "./mod-render";
+import { ModPromptHintSite } from "./mod-transcript-sites";
 import { PendingMessageContext, restoreNextMessageIntoComposer } from "./next-message-strip";
 import { ComposerDeliveryContext, ComposerSendHoldContext, useComposerSendWaiting } from "./inject-message-context";
 import { composerShortcutModifiers, resolveComposerInputHint, resolveComposerSendShortcuts } from "./composer-send-shortcuts";
@@ -203,12 +204,29 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
   });
 
   // One click, one action: each pending flag holds its button inert until the state it
-  // waits for arrives (Send: composer empties; Stop: `isStopping` drops; Continue: the
+  // waits for arrives (Send: its quote cards leave; Stop: `isStopping` drops; Continue: the
   // resumed turn runs or the session stops being resumable).
   const [pendingSend, setPendingSend] = useState(false);
-  useEffect(() => {
-    if (!hasContent) setPendingSend(false);
-  }, [hasContent]);
+  const stopWatchingCards = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopWatchingCards.current?.(), []);
+  // A send empties the text and attachments at once, so only the cards, which
+  // leave when the message is submitted, could go out twice. The store is
+  // watched, not the rendered content: a refused send hands everything back at
+  // once, and then no render ever shows the composer empty.
+  const lockUntilCardsLeave = () => {
+    if (!passages || passages.getPassages().length === 0) return;
+    stopWatchingCards.current?.();
+    setPendingSend(true);
+    const unsubscribe = passages.subscribe(() => {
+      if (passages.getPassages().length > 0) return;
+      stopWatchingCards.current?.();
+      setPendingSend(false);
+    });
+    stopWatchingCards.current = () => {
+      stopWatchingCards.current = null;
+      unsubscribe();
+    };
+  };
   const [continuePending, setContinuePending] = useState(false);
   useEffect(() => {
     if (isRunning || !isResumable) setContinuePending(false);
@@ -250,8 +268,8 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
     });
     if (press === "cancel-kept") sendHold?.cancel();
     if (press !== "send") return;
-    // A kept send leaves the text in the box, so nothing would re-arm the button.
-    if (!sendHold || sendHold.isReady()) setPendingSend(true);
+    // A kept send leaves the cards in the box, so nothing would re-arm the button.
+    if (!sendHold || sendHold.isReady()) lockUntilCardsLeave();
     // The send button is plain Enter: while running it adds to this turn.
     if (isRunning) setNextDelivery("inject");
     sendComposer();

@@ -3,7 +3,7 @@
  * (F-25): the latest
  * responder mounted for the session answers (`mods.pageAnswer`). `focus` acts only
  * while the site holds the keys. Sites are found by the `data-mod-*` attributes
- * `mod-render.tsx` draws.
+ * the mod site components draw.
  */
 import { useEffect, useRef } from 'react'
 

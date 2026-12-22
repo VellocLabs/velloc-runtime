@@ -14,6 +14,8 @@ const ALLOWLIST: Record<string, string> = {
   'styles/globals.css': 'the token definitions themselves',
   'utils/traceOverlay.ts':
     'self-contained vanilla-DOM debug overlay, lazy-loaded only behind the trace flag; owns its palette by design',
+  'utils/traceJsonTree.ts': 'the trace overlay\'s JSON tree, part of the same lazy debug overlay; shares its palette',
+  'utils/traceOverlayButtons.ts': 'the trace overlay\'s header buttons, part of the same lazy debug overlay; shares its palette',
   'browser/webview/terminal/xtermTheme.ts':
     'the 16 ANSI colours a terminal program names by number, plus the fallbacks used when a token does not resolve; the screen, cursor and selection colours come from the tokens.',
   'browser/webview/settings/appearanceOptions.ts':

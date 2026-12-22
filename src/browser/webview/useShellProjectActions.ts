@@ -11,6 +11,7 @@ import {
   createShellHandleLaunchThread,
   createShellLaunchCliIn,
   createShellPickCliFolder,
+  createShellPickHostFolder,
   createShellHandleCopyProjectPath,
   createShellHandleRevealProjectFolder,
 } from './shellThreadActions'
@@ -152,11 +153,13 @@ export function useShellProjectActions({
     () => createShellHandleRevealProjectFolder(hostBridgeTransport),
     [hostBridgeTransport],
   )
+  // The Edit environment dialog's "Add" folder (F-9): the host's folder picker.
+  const pickHostFolder = useMemo(() => createShellPickHostFolder(hostBridgeTransport), [hostBridgeTransport])
   return {
     handleSelectProjectFolder, handleOpenProjectFolder, addedProjectPaths, addedProjectOrder,
     projectDeleteTarget, setProjectDeleteTarget, sessionDeleteTarget, setSessionDeleteTarget,
     requestSessionDelete, deleteAndAwaitRemoval, handleLaunchInProject, handleAddProject,
     cliLaunchType, setCliLaunchType, handleLaunchThread, launchCliIn, pickCliFolder,
-    handleCopyProjectPath, handleRevealProjectFolder,
+    handleCopyProjectPath, handleRevealProjectFolder, pickHostFolder,
   }
 }

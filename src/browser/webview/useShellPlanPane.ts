@@ -85,7 +85,7 @@ export function useShellPlanPane({
   // the same pending plan, never clearing on null) live in
   // `createPlanAutoOpenGate` — see its doc.
   const planAutoOpenGateRef = useRef(createPlanAutoOpenGate())
-  // Set below, once the layout is known: reports a pane the agent opened.
+  // Set by useShellLayoutFrame once the layout is known: reports a pane the agent opened.
   const agentOpenRightPanelRef = useRef<(view: SidePaneKind) => void>(() => {})
   useEffect(() => {
     if (

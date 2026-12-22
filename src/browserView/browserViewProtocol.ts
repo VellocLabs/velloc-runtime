@@ -96,6 +96,19 @@ export function watchOfBrowserViewFramesTopic(id: string): string | null {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value)
 
+/** The frame a host or runtime frame payload carries for `tabId`, or null without its seq or data. */
+export function toBrowserViewFrame(tabId: number, payload: Record<string, unknown>): BrowserViewFrame | null {
+  if (typeof payload.data !== 'string' || typeof payload.seq !== 'number') return null
+  return {
+    tabId,
+    seq: payload.seq,
+    mime: 'image/jpeg',
+    data: payload.data,
+    width: typeof payload.width === 'number' ? payload.width : 0,
+    height: typeof payload.height === 'number' ? payload.height : 0,
+  }
+}
+
 function isSessionId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 300 && !value.includes('/')
 }

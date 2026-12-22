@@ -285,7 +285,7 @@ describe('member names', () => {
 
 describe('AssistantUiThread wiring (source)', () => {
   it('names the route member from live events before the stored transcript', () => {
-    const src = readFileSync(join(__dirname, '..', 'browser', 'webview', 'AssistantUiThread.tsx'), 'utf8')
+    const src = readFileSync(join(__dirname, '..', 'browser', 'webview', 'useComposerModelControls.ts'), 'utf8')
     expect(src).toMatch(/liveRouteMemberReader\(\)/)
     expect(src).toMatch(/readLiveRouteMember\(state\.liveEvents\) \?\? latestRoutedVia\(state\.transcriptMessages\)/)
   })

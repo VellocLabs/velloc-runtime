@@ -18,6 +18,19 @@ import {
 } from './modelUploadBus'
 import type { WorkerLogEntry } from './workerLogBuffer'
 import { writeClipboard } from './clipboard'
+import {
+  NEXUS_ACTIVE_SESSION_CHANGED_EVENT,
+  type ActiveSessionChangedDetail,
+  filterModelUploadsForSession,
+  formatSessionIdForOverlay,
+  isModelUploadVisibleForSession,
+  normalizeSessionId,
+  readCurrentModelUploadSessionId,
+  resolveModelUploadSelection,
+} from './traceModelUploadSelection'
+import { renderJsonTree } from './traceJsonTree'
+import { formatTraceAsMarkdown, type TraceGroup } from './traceGroupMarkdown'
+import { makeButton, makeTabButton, styleTabButton } from './traceOverlayButtons'
 
 export type TraceOverlayOptions = {
   /**
@@ -25,13 +38,6 @@ export type TraceOverlayOptions = {
    * omitted, the overlay only shows UI-realm records.
    */
   port?: MessagePort
-}
-
-type TraceGroup = {
-  traceId: string
-  records: TraceRecord[]
-  startMs: number
-  endMs: number
 }
 
 const COLOR_UI = '#4a90d9'
@@ -43,68 +49,6 @@ const ROW_HEIGHT = 18
 
 type ActiveTab = 'timeline' | 'json' | 'worker'
 
-export const NEXUS_ACTIVE_SESSION_CHANGED_EVENT = 'nexus:activeSessionChanged'
-
-type ActiveSessionChangedDetail = {
-  sessionId?: string | null
-}
-
-function normalizeSessionId(value: unknown): string | null {
-  return typeof value === 'string' && value.trim().length > 0
-    ? value
-    : null
-}
-
-function readCurrentModelUploadSessionId(): string | null {
-  return normalizeSessionId(
-    (globalThis as { __nexusActiveSessionId?: unknown }).__nexusActiveSessionId,
-  )
-}
-
-function isModelUploadVisibleForSession(
-  entry: ModelUploadEntry,
-  sessionId: string | null | undefined,
-): boolean {
-  const normalized = normalizeSessionId(sessionId)
-  return !normalized || entry.sessionId === normalized
-}
-
-export function filterModelUploadsForSession(
-  uploads: readonly ModelUploadEntry[],
-  sessionId: string | null | undefined,
-): ModelUploadEntry[] {
-  const normalized = normalizeSessionId(sessionId)
-  if (!normalized) return uploads.slice()
-  return uploads.filter(entry => entry.sessionId === normalized)
-}
-
-export function resolveModelUploadSelection(
-  uploads: readonly ModelUploadEntry[],
-  activeUploadIndex: number | null,
-  sessionId: string | null | undefined,
-  selectionPinned: boolean,
-): number | null {
-  const visibleUploads = filterModelUploadsForSession(uploads, sessionId)
-  if (visibleUploads.length === 0) return null
-  if (
-    selectionPinned
-    && activeUploadIndex !== null
-    && visibleUploads.some(entry => entry.index === activeUploadIndex)
-  ) {
-    return activeUploadIndex
-  }
-  return visibleUploads.reduce((newest, entry) =>
-    entry.index > newest.index ? entry : newest,
-  ).index
-}
-
-function formatSessionIdForOverlay(sessionId: string | null | undefined): string {
-  const normalized = normalizeSessionId(sessionId)
-  if (!normalized) return '—'
-  return normalized.length > 18
-    ? `${normalized.slice(0, 8)}…${normalized.slice(-6)}`
-    : normalized
-}
 export function installTraceOverlay(opts: TraceOverlayOptions = {}): () => void {
   const traces = new Map<string, TraceGroup>()
   const uploads: ModelUploadEntry[] = []
@@ -1022,40 +966,6 @@ export function installTraceOverlay(opts: TraceOverlayOptions = {}): () => void 
     body.appendChild(list)
   }
 
-  function makeButton(label: string, onClick: () => void): HTMLButtonElement {
-    const btn = document.createElement('button')
-    btn.type = 'button'
-    btn.textContent = label
-    Object.assign(btn.style, {
-      background: 'rgba(0, 0, 0, 0.3)',
-      color: '#e2e8f0',
-      border: '1px solid rgba(148, 163, 184, 0.3)',
-      borderRadius: '4px',
-      padding: '2px 8px',
-      fontSize: '11px',
-      fontFamily: 'inherit',
-      cursor: 'pointer',
-    } as CSSStyleDeclaration)
-    btn.addEventListener('click', onClick)
-    return btn
-  }
-
-  function makeTabButton(label: string, onClick: () => void): HTMLButtonElement {
-    const btn = makeButton(label, onClick)
-    styleTabButton(btn, false)
-    return btn
-  }
-
-  function styleTabButton(btn: HTMLButtonElement, active: boolean): void {
-    btn.style.background = active
-      ? 'rgba(74, 144, 217, 0.25)'
-      : 'rgba(0, 0, 0, 0.3)'
-    btn.style.borderColor = active
-      ? 'rgba(74, 144, 217, 0.6)'
-      : 'rgba(148, 163, 184, 0.3)'
-    btn.style.color = active ? '#f1f5f9' : '#e2e8f0'
-  }
-
   function copyActive(): void {
     if (activeTab === 'timeline') {
       copyActiveTraceMarkdown()
@@ -1174,244 +1084,4 @@ export function installTraceOverlay(opts: TraceOverlayOptions = {}): () => void 
   }
 
   return dispose
-}
-
-// -- JSON tree renderer -----------------------------------------------------
-
-/**
- * Render a JS value as a collapsible `<details>` tree; cycles show as
- * `[Circular]`.
- */
-type JsonTreeOptions = {
-  defaultOpen?: boolean
-  /**
-   * Auto-expand nodes whose `depth < openDepth + 1`. With `openDepth:
-   * 0` only the root is open; children must be clicked to expand.
-   */
-  openDepth?: number
-  /**
-   * Depth at which to inject a "Copy" button on each node's summary
-   * line. The button copies that subtree's JSON via `onCopyNode`.
-   * Typically `1` so the user gets per-top-level-key copy buttons
-   * (one for `messages`, one for `tools`, etc.).
-   */
-  copyButtonDepth?: number
-  onCopyNode?: (key: string, value: unknown) => void
-}
-
-function renderJsonTree(
-  value: unknown,
-  rootKey: string,
-  opts: JsonTreeOptions = {},
-): HTMLElement {
-  const root = document.createElement('div')
-  Object.assign(root.style, {
-    fontFamily:
-      'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace',
-    fontSize: '11px',
-    lineHeight: '1.5',
-  } as CSSStyleDeclaration)
-  const seen = new WeakSet<object>()
-  const node = renderJsonNode(value, rootKey, 0, opts, seen)
-  root.appendChild(node)
-  return root
-}
-
-const JSON_COLORS = {
-  key: '#93c5fd',
-  string: '#86efac',
-  number: '#fcd34d',
-  boolean: '#f9a8d4',
-  null: '#94a3b8',
-  meta: '#64748b',
-} as const
-
-function renderJsonNode(
-  value: unknown,
-  key: string,
-  depth: number,
-  opts: JsonTreeOptions,
-  seen: WeakSet<object>,
-): HTMLElement {
-  const isObj = value !== null && typeof value === 'object'
-
-  if (!isObj) {
-    return renderJsonLeaf(value, key)
-  }
-
-  if (seen.has(value)) {
-    const row = document.createElement('div')
-    row.style.paddingLeft = `${depth * 12}px`
-    row.innerHTML =
-      `<span style="color:${JSON_COLORS.key}">${escapeHtml(key)}</span>` +
-      `<span style="color:${JSON_COLORS.meta}">: [Circular]</span>`
-    return row
-  }
-  seen.add(value)
-
-  const details = document.createElement('details')
-  details.style.paddingLeft = `${depth * 12}px`
-  const isArray = Array.isArray(value)
-  const entries = isArray
-    ? (value as unknown[]).map(
-        (v, i) => [String(i), v] as [string, unknown],
-      )
-    : Object.entries(value as Record<string, unknown>)
-
-  const shouldOpen =
-    opts.defaultOpen === true && depth < (opts.openDepth ?? 0) + 1
-  if (shouldOpen) details.open = true
-
-  const summary = document.createElement('summary')
-  Object.assign(summary.style, {
-    cursor: 'pointer',
-    userSelect: 'none',
-    listStyle: 'none',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '4px',
-  } as CSSStyleDeclaration)
-  const preview = isArray
-    ? `Array(${entries.length})`
-    : `{${entries
-        .slice(0, 3)
-        .map(([k]) => k)
-        .join(', ')}${entries.length > 3 ? ', …' : ''}}`
-
-  // Label span carries the chevron + key + preview. Kept as one
-  // child so the per-node Copy button can sit next to it without
-  // interfering with the chevron-flip on toggle.
-  const labelSpan = document.createElement('span')
-  labelSpan.innerHTML =
-    `<span style="color:${JSON_COLORS.meta}">${details.open ? '▾' : '▸'}</span> ` +
-    `<span style="color:${JSON_COLORS.key}">${escapeHtml(key)}</span>` +
-    `<span style="color:${JSON_COLORS.meta}">: ${escapeHtml(preview)}</span>`
-  summary.appendChild(labelSpan)
-
-  // Per-node Copy button — injected at `copyButtonDepth` (typically 1
-  // so each top-level field under `payload` gets one). Click is
-  // captured before the details toggle so the user can copy without
-  // the side effect of expanding/collapsing the node.
-  if (
-    opts.copyButtonDepth !== undefined
-    && depth === opts.copyButtonDepth
-    && opts.onCopyNode
-  ) {
-    const copyBtn = document.createElement('button')
-    copyBtn.type = 'button'
-    copyBtn.textContent = 'Copy'
-    copyBtn.title = `Copy "${key}" as JSON`
-    Object.assign(copyBtn.style, {
-      background: 'rgba(0, 0, 0, 0.3)',
-      color: '#e2e8f0',
-      border: '1px solid rgba(148, 163, 184, 0.3)',
-      borderRadius: '3px',
-      padding: '0 6px',
-      fontSize: '10px',
-      fontFamily: 'inherit',
-      cursor: 'pointer',
-      marginLeft: 'auto',
-    } as CSSStyleDeclaration)
-    const onCopy = opts.onCopyNode
-    copyBtn.addEventListener('click', event => {
-      event.stopPropagation()
-      event.preventDefault()
-      onCopy(key, value)
-    })
-    summary.appendChild(copyBtn)
-  }
-  details.appendChild(summary)
-
-  // Flip the chevron when the details element toggles open/closed.
-  details.addEventListener('toggle', () => {
-    const chevronSpan = labelSpan.firstElementChild as HTMLElement | null
-    if (chevronSpan) chevronSpan.textContent = details.open ? '▾' : '▸'
-  })
-
-  // Lazy-render children only on first expand to keep large payloads
-  // (200-message transcripts, 30-tool definitions) cheap to display.
-  let expanded = false
-  const expand = (): void => {
-    if (expanded) return
-    expanded = true
-    for (const [childKey, childValue] of entries) {
-      details.appendChild(
-        renderJsonNode(childValue, childKey, depth + 1, opts, seen),
-      )
-    }
-  }
-  if (details.open) expand()
-  details.addEventListener('toggle', () => {
-    if (details.open) expand()
-  })
-
-  return details
-}
-
-function renderJsonLeaf(value: unknown, key: string): HTMLElement {
-  const row = document.createElement('div')
-  row.style.paddingLeft = '12px'
-  let valueHtml: string
-  if (value === null) {
-    valueHtml = `<span style="color:${JSON_COLORS.null}">null</span>`
-  } else if (value === undefined) {
-    valueHtml = `<span style="color:${JSON_COLORS.null}">undefined</span>`
-  } else if (typeof value === 'string') {
-    const truncated = value.length > 500 ? value.slice(0, 500) + '…' : value
-    valueHtml = `<span style="color:${JSON_COLORS.string}">${escapeHtml(JSON.stringify(truncated))}</span>`
-  } else if (typeof value === 'number') {
-    valueHtml = `<span style="color:${JSON_COLORS.number}">${value}</span>`
-  } else if (typeof value === 'boolean') {
-    valueHtml = `<span style="color:${JSON_COLORS.boolean}">${value}</span>`
-  } else {
-    valueHtml = `<span style="color:${JSON_COLORS.meta}">${escapeHtml(String(value))}</span>`
-  }
-  row.innerHTML =
-    `<span style="color:${JSON_COLORS.key}">${escapeHtml(key)}</span>` +
-    `<span style="color:${JSON_COLORS.meta}">: </span>` +
-    valueHtml
-  return row
-}
-
-function escapeHtml(s: string): string {
-  return s
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
-
-// -- Markdown formatter -----------------------------------------------------
-
-/**
- * Render a trace as a Markdown table the user can paste back into chat.
- * Columns mirror `formatTraceTable` so it's the same shape as the
- * `__nexusTrace.dumpAll()` console.table output.
- */
-export function formatTraceAsMarkdown(group: TraceGroup): string {
-  const records = group.records.slice().sort((a, b) => a.startMs - b.startMs)
-  const t0 = group.startMs
-  const totalMs = group.endMs - group.startMs
-
-  const headerLines = [
-    `# ${getProductName()} trace ${group.traceId}`,
-    `${records.length} spans · total ${totalMs.toFixed(1)} ms`,
-    '',
-    '| ctx | name | offset (ms) | duration (ms) | parent | attrs |',
-    '|-----|------|-------------|---------------|--------|-------|',
-  ]
-  const rowLines = records.map(r => {
-    const offset = (r.startMs - t0).toFixed(2)
-    const dur = r.durationMs === undefined ? '·' : r.durationMs.toFixed(2)
-    const attrs = r.attrs
-      ? '`' + escapePipes(JSON.stringify(r.attrs)) + '`'
-      : ''
-    const parent = r.parentSpanId?.slice(0, 8) ?? ''
-    return `| ${r.context} | \`${escapePipes(r.name)}\` | ${offset} | ${dur} | ${parent} | ${attrs} |`
-  })
-  return [...headerLines, ...rowLines, ''].join('\n')
-}
-
-function escapePipes(s: string): string {
-  return s.replace(/\|/g, '\\|')
 }

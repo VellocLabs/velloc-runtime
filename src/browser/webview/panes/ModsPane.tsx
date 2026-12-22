@@ -2,7 +2,7 @@ import type { ReactElement, ReactNode } from 'react'
 import { XIcon } from 'lucide-react'
 
 import { cn } from '@/lib/utils'
-import { ModDockedPane } from '@/components/assistant-ui/mod-render'
+import { ModDockedPane } from '@/components/assistant-ui/mod-panes'
 import { ModUiContext, type ModUiContextValue } from '@/components/assistant-ui/mod-ui-context'
 
 import { useT } from '../i18n'

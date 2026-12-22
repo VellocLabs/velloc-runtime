@@ -1,8 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  TeamCoordinator,
-  type TeamCoordinatorHost,
-} from '../browser/worker/TeamCoordinator'
+import { TeamCoordinator } from '../browser/worker/TeamCoordinator'
+import type { TeamCoordinatorHost } from '../browser/worker/teamCoordinatorHost'
 import type { AgentRuntimeWorkerHandle } from '../browser/worker/SharedWorkerSessionManager'
 import type { OwnerRuntimeGlobals } from '../browser/worker/taskTypes'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'

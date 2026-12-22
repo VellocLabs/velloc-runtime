@@ -1,11 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  TURN_INTERRUPTED_PREFIX,
-  UNTRUSTED_LEAD_BANNER,
-  TeamCoordinator,
-  memberKeyFromTeammateId,
-  type TeamCoordinatorHost,
-} from '../browser/worker/TeamCoordinator'
+import { TeamCoordinator } from '../browser/worker/TeamCoordinator'
+import type { TeamCoordinatorHost } from '../browser/worker/teamCoordinatorHost'
+import { TURN_INTERRUPTED_PREFIX } from '../browser/worker/TeammateReports'
+import { UNTRUSTED_LEAD_BANNER } from '../browser/worker/TeamMailboxRouter'
+import { memberKeyFromTeammateId } from '../browser/worker/LostTeammates'
 import { implicitTeamIdFor } from '../team/teamTypes'
 import type { AgentRuntimeWorkerHandle } from '../browser/worker/SharedWorkerSessionManager'
 import { setTeamRegistry } from '../team/TeamRegistry'
@@ -1479,7 +1477,7 @@ describe('TeamCoordinator — teammates lost to a restart', () => {
     expect(h.coord.listTeammatesOf('lead-1').map(t => t.status)).toEqual(['lost'])
     const priv = h.coord as unknown as {
       drainingLeads: Map<string, number>
-      listRecipients(): unknown[]
+      router: { listRecipients(): unknown[] }
     }
     priv.drainingLeads.set('lead-1', Date.now())
     h.coord.forgetLead('lead-1')
@@ -1491,7 +1489,7 @@ describe('TeamCoordinator — teammates lost to a restart', () => {
     priv.drainingLeads.set('lead-1', Date.now())
     const host = (h.coord as unknown as { host: TeamCoordinatorHost }).host
     host.getSessionDirectory = () => null
-    priv.listRecipients()
+    priv.router.listRecipients()
     expect(priv.drainingLeads.has('lead-1')).toBe(false)
   })
 

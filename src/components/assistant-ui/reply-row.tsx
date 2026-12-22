@@ -16,7 +16,7 @@ import {
 } from "react";
 import { ChapterMarkBadge } from "./chapter-marks";
 import { REASONING_ONLY_ROW_KEY } from "@/browser/webview/showReasoning";
-import { ModCommandOutputSite, type ModCommandOutputProps } from "./mod-render";
+import { ModCommandOutputSite, type ModCommandOutputProps } from "./mod-transcript-sites";
 import { ModNamedRowSite } from "./mod-named-row";
 import { NAMED_ROW_KEY } from "@/browser/webview/assistantUiAdapterMessage";
 import {

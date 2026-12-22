@@ -460,5 +460,5 @@ export function createWorkerDollar(deps: WorkerDollarDeps) {
     })
   }
 
-  return { reportOutsideHook, registering, makeNounTables, makeDollar }
+  return { reportOutsideHook, makeNounTables, makeDollar }
 }

@@ -1649,6 +1649,31 @@ describe('release workflow contract', () => {
       expect(own.jobs.start.steps[0].if).toBe('${{ inputs.after }}')
     })
 
+    it('is started by every push to main, with a token of its own and none of this repository', () => {
+      const own = parse(read('e2e-start.yml'))
+      expect(own.on.push).toEqual({ branches: ['main'] })
+      expect(own.on).not.toHaveProperty('pull_request_target')
+      expect(own.permissions).toEqual({})
+      const { start } = own.jobs
+      expect(start.if).toBe("${{ github.repository == 'VellocLabs/velloc-runtime' && github.ref == 'refs/heads/main' }}")
+      const tell = (token: string, code = 0) => {
+        const dir = mkdtempSync(join(tmpdir(), 'e2e-start-'))
+        writeFileSync(join(dir, 'gh'), `#!/usr/bin/env bash\necho "$*" >> "${dir}/sent"\nexit ${code}\n`, { mode: 0o755 })
+        const res = spawnSync('bash', ['-c', start.steps[0].run], {
+          encoding: 'utf8', env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, GH_TOKEN: token, E2E_REPO: 'o/fork' },
+        })
+        const sent = existsSync(join(dir, 'sent')) ? readFileSync(join(dir, 'sent'), 'utf8').trim() : ''
+        rmSync(dir, { recursive: true, force: true })
+        return { status: res.status, sent }
+      }
+      if (has('bash')) {
+        expect(tell('')).toEqual({ status: 0, sent: '' })
+        const call = 'api -X POST repos/o/fork/actions/workflows/e2e-of-main.yml/dispatches -f ref=main'
+        expect(tell('t')).toEqual({ status: 0, sent: call })
+        expect(tell('t', 1)).toEqual({ status: 1, sent: call })
+      }
+    })
+
     it('runs the steps the test drives under the conditions it assumes', () => {
       const steps = doc().jobs.start.steps
       expect(steps.find(s => s.id === 'retry')!.if).toBe('${{ steps.look.outputs.red }}')

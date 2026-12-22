@@ -469,7 +469,7 @@ export class SharedWorkerSessionManager {
     // A session the user just halted (Stop → `TaskDeliveryQueue.isSuppressed`,
     // lifted by the next genuine submit) must not be revived by a routine
     // fire — the rule sub-agent results and team mail already follow
-    // (`TeamCoordinator.leadCanTakeTurnNow`). Reported as `busy_ask`: the
+    // (`TeamMailboxRouter.leadCanTakeTurnNow`). Reported as `busy_ask`: the
     // verdict type has no "suppressed" arm, and the scheduler treats both as
     // "not now, keep the routine".
     if (this.taskDelivery.isSuppressed(sessionId)) return 'busy_ask'

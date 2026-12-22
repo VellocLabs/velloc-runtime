@@ -13,6 +13,9 @@ const THREAD = readFileSync(
   join(SRC, 'browser', 'webview', 'AssistantUiThread.tsx'),
   'utf8',
 )
+/** The thread's message actions and its session feeds, in the hooks the thread calls. */
+const MESSAGE_ACTIONS = readFileSync(join(SRC, 'browser', 'webview', 'useThreadMessageActions.ts'), 'utf8')
+const SESSION_FEEDS = readFileSync(join(SRC, 'browser', 'webview', 'useThreadSessionFeeds.ts'), 'utf8')
 
 /** The JSX props block passed to <InteractiveAssistantUiThread … />. */
 function interactivePropsBlock(): string {
@@ -119,8 +122,8 @@ describe('AssistantUiThread read-only gating (shutdown tab)', () => {
     expect(THREAD).toMatch(/snapshotBlocksComposerInput\(state\.snapshot\)\s*\|\|\s*!!onUnarchive/)
     // Send, Continue and Compact read the needs-answer gate, not the input one: the hold must reach it too.
     expect(THREAD).toMatch(/SnapshotNeedsAnswerProvider value=\{snapshotNeedsAnswer\(state\.snapshot\)\s*\|\|\s*!!onUnarchive\}/)
-    expect(THREAD).toContain('onRewindToMessage: readOnly || archived ? undefined : onRewindToMessage')
-    expect(THREAD).toContain('onRetryProviderApiError: readOnly || archived ? undefined : handleRetryProviderApiError')
+    expect(MESSAGE_ACTIONS).toContain('onRewindToMessage: readOnly || archived ? undefined : onRewindToMessage')
+    expect(MESSAGE_ACTIONS).toContain('onRetryProviderApiError: readOnly || archived ? undefined : handleRetryProviderApiError')
     expect(THREAD).toContain('submitActionMessage={onUnarchive ? undefined : submitActionMessage}')
     expect(THREAD).toContain('<ArchivedSessionProvider value={onUnarchive ? { onUnarchive } : null}>')
     expect(interactivePropsBlock()).toContain('onUnarchive={readOnly ? undefined : onUnarchive}')
@@ -131,10 +134,10 @@ describe('AssistantUiThread read-only gating (shutdown tab)', () => {
   it('gates the provider-error retry handler behind readOnly', () => {
     // The retry path calls submitPrompt directly, so the guard must be inside
     // the handler, not only at the props boundary.
-    const handlerStart = THREAD.indexOf('const handleRetryProviderApiError')
+    const handlerStart = MESSAGE_ACTIONS.indexOf('const handleRetryProviderApiError')
     expect(handlerStart).toBeGreaterThanOrEqual(0)
-    const handlerEnd = THREAD.indexOf('const messageActionsValue', handlerStart)
-    const handler = THREAD.slice(handlerStart, handlerEnd)
+    const handlerEnd = MESSAGE_ACTIONS.indexOf('const messageActionsValue', handlerStart)
+    const handler = MESSAGE_ACTIONS.slice(handlerStart, handlerEnd)
     expect(handler).toContain('if (readOnly) return')
   })
 
@@ -147,7 +150,7 @@ describe('AssistantUiThread read-only gating (shutdown tab)', () => {
     const inputs = /const sessionThreadInputs: ShellSessionThreadInputs = \{([\s\S]*?)\n {2}\}/.exec(shellSource)?.[1] ?? ''
     expect(inputs).toMatch(/(^|[\s,])shutdownSessionIds(,|\s*$)/)
     expect(interactivePropsBlock()).toContain('threadSessionId={threadSessionId}')
-    expect(THREAD).toMatch(/useSessionChapters\(\s*runtimeConnection,\s*modSessionId \?\? threadSessionId,\s*canMarkChapters,?\s*\)/)
-    expect(THREAD).toContain("const canMarkChapters = useCan('chapters', 'mark') && !readOnly")
+    expect(SESSION_FEEDS).toMatch(/useSessionChapters\(\s*runtimeConnection,\s*modSessionId \?\? threadSessionId,\s*canMarkChapters,?\s*\)/)
+    expect(SESSION_FEEDS).toContain("const canMarkChapters = useCan('chapters', 'mark') && !readOnly")
   })
 })

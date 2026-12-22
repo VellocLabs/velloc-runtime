@@ -9,7 +9,8 @@ import { deriveChildInitPayload } from './childInitPayload'
 import type { SpawnTeammateParams } from '../../team/teamTypes'
 import { allocateMemberKey } from '../../team/memberKey'
 import { TeammateNameInUseError } from '../../team/teammateSpawner'
-import type { TeamCoordinator, TeamCoordinatorHost } from './TeamCoordinator'
+import type { TeamCoordinator } from './TeamCoordinator'
+import type { TeamCoordinatorHost } from './teamCoordinatorHost'
 
 /**
  * Contract: the coordinator's own registries, shared by reference (the launcher adds to them;

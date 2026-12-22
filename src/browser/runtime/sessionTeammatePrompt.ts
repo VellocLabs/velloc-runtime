@@ -9,27 +9,21 @@ export function appendTeammateAddendum({
   coreState,
 }: {
   effectiveAppendSystemPrompt: string | undefined
-  resolvedOptions: object
+  resolvedOptions: { teammateName?: string; untrustedReadRoot?: string }
   templateType: string
   coreState: { options: { cwd?: string } }
 }): string {
   const teammateAddendum = buildTeammatePromptAddendum({
-    teammateName:
-      (resolvedOptions as { teammateName?: string }).teammateName ?? '',
+    teammateName: resolvedOptions.teammateName ?? '',
     untrusted:
       templateType === SAFE_CODE_TEMPLATE_TYPE ||
-      Boolean(
-        (resolvedOptions as { untrustedReadRoot?: string }).untrustedReadRoot,
-      ),
+      Boolean(resolvedOptions.untrustedReadRoot),
     ...(coreState.options.cwd ? { cwd: coreState.options.cwd } : {}),
     // The ENFORCED boundary, so the addendum names the real root rather
     // than the cwd that usually equals it — they diverge when the lead
     // prepared no directory and the boundary fell back to the project.
-    ...((resolvedOptions as { untrustedReadRoot?: string }).untrustedReadRoot
-      ? {
-          readRoot: (resolvedOptions as { untrustedReadRoot?: string })
-            .untrustedReadRoot as string,
-        }
+    ...(resolvedOptions.untrustedReadRoot
+      ? { readRoot: resolvedOptions.untrustedReadRoot }
       : {}),
   })
   return effectiveAppendSystemPrompt

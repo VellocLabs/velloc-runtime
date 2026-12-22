@@ -5,7 +5,7 @@
  * hooks module names; any other answer leaves its Svg.
  */
 
-import { shaderNodeIn, shaderPlacementProblem } from '../modRender'
+import { shaderNodeIn, shaderPlacementProblem } from '../modRenderValidate'
 import type { ShaderModuleEntry, ShaderProgramForm, ShaderRefusal } from './shaderForm'
 
 export type ShaderModulesOf = (plugin: string) => readonly ShaderModuleEntry[] | undefined

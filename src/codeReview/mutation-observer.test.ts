@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { captureWorkspaceMutation, observeWorkspaceMutation, registerWorkspaceMutationObserver, withSuppressedWorkspaceMutations } from './mutation-observer'
 import { buildHostTools } from '../toolkit/builtin/host/hostTools'
-import { commitOverlay } from '../toolkit/builtin/superEdit'
+import { commitOverlay } from '../toolkit/builtin/superEditCommit'
 import { OverlayFs } from '../browser/runJs/overlayFs'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'

@@ -181,7 +181,7 @@ export function resolveComposerActionVisibility(params: {
 
 /**
  * Whether each composer action button is inert: one click, one action. After a click
- * the button stays inert until the state its work produces arrives (composer empties /
+ * the button stays inert until the state its work produces arrives (the sent quote cards leave /
  * `isStopping` drops / the resumed turn runs).
  */
 export function resolveComposerActionDisabled(params: {

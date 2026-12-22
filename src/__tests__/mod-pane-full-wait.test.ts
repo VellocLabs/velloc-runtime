@@ -9,7 +9,7 @@ import { installModWorkerHost } from '../mods/ModWorkerHost'
 import { isPaneCloseValue, ModPaneRegistry, PANE_CLOSE_VALUE_MAX_CHARS } from '../mods/modPanes'
 import { ModUiState, type ModUiEvent } from '../mods/modUi'
 import { toastArgsOf } from '../mods/modUiNouns'
-import { isHotkey, validateRenderTree } from '../mods/modRender'
+import { isHotkey, validateRenderTree } from '../mods/modRenderValidate'
 import { pluginPromptArgsOf } from '../mods/promptNouns'
 
 let uniqueLoad = 0

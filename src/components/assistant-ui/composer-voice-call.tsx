@@ -178,18 +178,16 @@ const VoiceCallButton: FC<{
   }, [call]);
   useEffect(() => () => putBackRef.current(), []);
   const active = call !== null;
-  const onActiveChangeRef = useRef(onActiveChange);
-  onActiveChangeRef.current = onActiveChange;
+  const reportActive = (value: boolean) => {
+    onActiveChange?.(value);
+    voiceSlot?.onActiveChange?.(value);
+  };
+  const reportActiveRef = useRef(reportActive);
+  reportActiveRef.current = reportActive;
   useEffect(() => {
-    onActiveChangeRef.current?.(active);
+    reportActiveRef.current(active);
   }, [active]);
-  useEffect(() => () => onActiveChangeRef.current?.(false), []);
-  const reportToSlotRef = useRef(voiceSlot?.onActiveChange);
-  reportToSlotRef.current = voiceSlot?.onActiveChange;
-  useEffect(() => {
-    reportToSlotRef.current?.(active);
-  }, [active]);
-  useEffect(() => () => reportToSlotRef.current?.(false), []);
+  useEffect(() => () => reportActiveRef.current(false), []);
   // A language picked on this page starts the call over in it; one chosen in
   // another tab ends the call instead, so the microphone opens only on a press here.
   const callLanguage = useRef(language);

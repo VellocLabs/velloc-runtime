@@ -12,7 +12,7 @@ import {
   type ThreadMessageLike,
 } from '@assistant-ui/react'
 import { ToolPlanStream } from '../components/assistant-ui/tool-plan-stream'
-import { ModToolGroupSite } from '../components/assistant-ui/mod-render'
+import { ModToolGroupSite } from '../components/assistant-ui/mod-transcript-sites'
 import { EMPTY_MOD_UI, ModUiContext, type ModUiContextValue } from '../components/assistant-ui/mod-ui-context'
 
 afterEach(() => cleanup())

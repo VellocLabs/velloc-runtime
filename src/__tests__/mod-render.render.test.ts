@@ -7,21 +7,19 @@
 import { Profiler, createElement } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { ModRenderTree } from '../components/assistant-ui/mod-render'
 import {
-  ModAbovePrompt,
   ModCommandOutputSite,
-  ModDockedPane,
-  ModPanes,
-  ModPromptRows,
   ModPromptHintSite,
-  ModRenderTree,
   ModToolResultSite,
   ModToolUseSite,
   MOD_TOOL_RESULT_MAX_CHARS,
   isRaisableToolResult,
   ModUserMessageSite,
   modToolUseProps,
-} from '../components/assistant-ui/mod-render'
+} from '../components/assistant-ui/mod-transcript-sites'
+import { ModAbovePrompt, ModPromptRows } from '../components/assistant-ui/mod-above-prompt'
+import { ModDockedPane, ModPanes } from '../components/assistant-ui/mod-panes'
 import { FOOTER_BAR_FRAME } from '../components/assistant-ui/footer-bar-frame'
 import { TooltipProvider } from '../components/ui/tooltip'
 import { CompactThreadChromeContext } from '../components/assistant-ui/compactThreadChrome'

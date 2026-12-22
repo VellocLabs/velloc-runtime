@@ -1,9 +1,7 @@
-import type { ContextPanelFigures } from '../../engine/contextPanel'
 import type { BrowserLlmSelection } from '../bridge/browserBridgeProtocol'
 import { haltRecordsHaltOnUser } from '../../utils/sessionNeedsAnswer'
 import type { HookNotification } from '../../lifecycleHooks/sessionLifecycleHooks'
 import type { AgentRuntimeState } from '../runtime/AgentRuntimeState'
-import { isSelectionEnabled, toEntrySelection } from './modelSelection'
 import {
   extractFinalAssistantMessage,
   extractFinalAssistantText,
@@ -17,7 +15,6 @@ import type {
 import type { OwnerRuntimeGlobals } from './taskTypes'
 import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 import { buildWorkerSnapshot } from './workerSnapshot'
-import { isAutoCompactWindow } from '../../settings/modelSettings'
 import { onModSlotsChanged } from '../../mods/modSlotRegistry'
 import type {
   ApprovalOrigin,
@@ -28,7 +25,6 @@ import type {
 } from '../../runtime/RuntimeTypes'
 import type { RuleEdit } from '../../permissions/ruleUpdates'
 import type { RelayInit } from './PermissionRelayRouter'
-import { TERMINAL_ABORTED } from '../../runtime/VercelModelConstants'
 import type {
   AgentWorkerInboundMessage,
   AgentWorkerOutboundMessage,
@@ -46,14 +42,12 @@ import {
 } from './AgentTurnController'
 import { AgentModelController, type AgentModelControllerHost } from './AgentModelController'
 import {
-  ABORTED_CONFIRM_FEEDBACK,
   AgentPermissionCoordinator,
   type ApprovalRelay,
   type AgentPermissionCoordinatorHost,
 } from './AgentPermissionCoordinator'
 import { AgentRuntimeRecovery } from './AgentRuntimeRecovery'
 import { AgentTranscriptService } from './AgentTranscriptService'
-import { extractRuntimeSettingsNamespaces } from './agentRuntimeMessageParsing'
 import {
   disposeScopeResources,
   type RuntimeScope,
@@ -64,18 +58,27 @@ import {
   fireSessionDeletedStop as notifySessionDeleted,
   scheduleActorStopForInterrupt as notifyUserInterrupt,
 } from './agentRuntimeStopNotifications'
-import { resolveBundledSkillBody } from '../../skillLibrary/builtinSkillBody'
 import { topbarCommandPrompt } from '../../mods/ui/topbarCommand'
-import { isTeammateSessionId } from '../../utils/sidechainStoragePaths'
 import {
   AgentRuntimeBoot,
   type AgentRuntimeBootHost,
   type ProvisionalBootState,
 } from './AgentRuntimeBoot'
 import { AgentTurnExecutor, type AgentTurnExecutorHost } from './AgentTurnExecutor'
-import { withTranscriptLines } from './transcriptLineStamp'
-import { confirmRejectionMessage } from '../../toolkit/run/toolPermissionGate'
-import { CANCELLED_CALL_TEXT } from '../../engine/turnRows'
+import {
+  onAddPermissionRule,
+  onApplyPermissionUpdate,
+  onClearPlanApproval,
+  onRejectPlanApproval,
+  onSetSkipDangerousMode,
+} from './agentWorkerApprovalFrames'
+import {
+  onApplyRuntimeSettings,
+  onSetAutoCompactWindow,
+  onSetModelSelection,
+} from './agentWorkerSettingsFrames'
+import { onGetMessages, onGetMessagesSince } from './agentWorkerTranscriptReads'
+import { onInterrupt } from './agentWorkerInterrupt'
 
 /** How long a session sits idle before it lets go of its tool payloads. */
 export const IDLE_PAYLOAD_RELEASE_MS = 5 * 60_000
@@ -164,7 +167,7 @@ export type AgentRuntimeWorkerOptions = {
 }
 
 export class AgentRuntimeWorker {
-  private readonly emit: (message: AgentWorkerOutboundMessage) => void
+  readonly emit: (message: AgentWorkerOutboundMessage) => void
   private readonly bridgeTransport: AgentWorkerBridgeTransport
   private readonly diagnostics: AgentRuntimeDiagnostics
   private readonly injectedStorageBackend?: BrowserConversationStorageBackend
@@ -189,7 +192,7 @@ export class AgentRuntimeWorker {
    *  the two could disagree across dispose/install races, and every "null
    *  out the field if it still points at this scope's runtime" dance in the
    *  dispose paths existed only to re-synchronize them. */
-  private get runtime(): AgentRuntimeState | null {
+  get runtime(): AgentRuntimeState | null {
     return this.runtimeScope?.runtime ?? null
   }
   /**
@@ -204,11 +207,11 @@ export class AgentRuntimeWorker {
   private displayReadyPromise: Promise<void> | null = null
   /** `worker.reloadPlugins` frames from arrival until they settle, init wait included. */
   private readonly reloadFrames = new Set<Promise<void>>()
-  private boundSessionId: string | null = null
+  boundSessionId: string | null = null
   private readonly replyCounter = new ReplyCounter()
   /** The last composer save of the auto-compact window failed; published on
    *  the snapshot until the next save. */
-  private autoCompactSaveError: string | undefined
+  autoCompactSaveError: string | undefined
   /**
    * Current git branch of a bound `code` session's project folder, surfaced on
    * the snapshot next to `projectRoot` (folder + branch).
@@ -233,21 +236,21 @@ export class AgentRuntimeWorker {
     if (this.runtimeScope) this.runtimeScope.projectBranches = v
   }
   // --- Turn controller (PR 4A: extracted from inline fields) ---
-  private readonly turns: AgentTurnController
+  readonly turns: AgentTurnController
   /** See `scheduleIdlePayloadRelease`. */
   private idleReleaseTimer: ReturnType<typeof setTimeout> | null = null
   // Controllers are per-scope (created in worker.init). Fallback
   // instances support pre-init snapshots and protocol requests.
-  private get scopeModels(): AgentModelController {
+  get scopeModels(): AgentModelController {
     return this.runtimeScope?.models ?? this.fallbackModels
   }
-  private get scopePermissions(): AgentPermissionCoordinator {
+  get scopePermissions(): AgentPermissionCoordinator {
     return this.runtimeScope?.permissions ?? this.fallbackPermissions
   }
-  private get scopeRecovery(): AgentRuntimeRecovery {
+  get scopeRecovery(): AgentRuntimeRecovery {
     return this.runtimeScope?.recovery ?? this.fallbackRecovery
   }
-  private get scopeTranscript(): AgentTranscriptService {
+  get scopeTranscript(): AgentTranscriptService {
     return this.runtimeScope?.transcript ?? this.fallbackTranscript
   }
   // Fallback instances for pre-init access (snapshot before init, etc.).
@@ -563,64 +566,11 @@ export class AgentRuntimeWorker {
       }
 
       case 'worker.interrupt':
-        // Wait for init in case Stop is clicked during the createBrowserRuntime
-        // window. Without this, a fast Stop hits an empty `this.runtime` and
-        // silently no-ops (isBusy is false), then a moments-later
-        // submitMessage races against a half-initialized engine.
-        await this.waitForInit()
-        // Re-entrant interrupts are a no-op. The first one already aborted
-        // the controller; hitting the route again would just re-fire the
-        // actor-stop request and do nothing else.
-        if (!this.turns.beginStopping()) {
-          this.emit({
-            type: 'worker.state',
-            payload: this.getSnapshot(),
-          })
-          return
-        }
-        // Drop the saved "next message": auto-running it after Stop would
-        // resurrect the conversation the user just halted.
-        this.turns.clearForInterrupt()
-        this.scopePermissions.resolveAllAsAbort()
-        // Fire-and-forget: cancel the hosted browser actor task for this
-        // session so `browser_*` Mojo traffic unwinds alongside the
-        // abort. Without this, the actor keeps running until the Stop
-        // hook at natural turn-end (which doesn't fire on abort — see
-        // engine/turnLoop.ts abort-path early return).
-        this.scheduleActorStopForInterrupt()
-        this.runtime?.engine.cancelTurn()
-        this.emit({
-          type: 'worker.state',
-          payload: this.getSnapshot(),
-        })
+        await onInterrupt.call(this)
         return
 
       case 'worker.setModelSelection':
-        await this.runWithRuntime(
-          async () => {
-            // Security: a teammate stays on the provider its lead spawned it on (its trust and read
-            // boundary were decided for that provider). Backstop to the page; checked after init binds.
-            if (this.boundSessionId && isTeammateSessionId(this.boundSessionId)) {
-              return false
-            }
-            const catalog = this.scopeModels.getCatalog()
-            // A raw model id (the host's profile-wide push, an older page)
-            // lands on its model-entry row.
-            const selection = toEntrySelection(catalog, message.payload.selection)
-            if (
-              catalog &&
-              !isSelectionEnabled(catalog, selection)
-            ) {
-              this.emitError(
-                'worker_invalid_model_selection',
-                'Selected provider or model is disabled or unavailable.',
-              )
-              return false
-            }
-            await this.scopeModels.applySelection(selection)
-          },
-          { emitStateAfter: true },
-        )
+        await onSetModelSelection.call(this, message)
         return
 
       case 'worker.setPermissionMode':
@@ -636,118 +586,32 @@ export class AgentRuntimeWorker {
         )
         return
 
-      case 'worker.addPermissionRule': {
-        const { rule, toolCallId, persist } = message.payload
-        await this.runWithRuntime(
-          () =>
-            this.scopePermissions.addAllowRule(rule, toolCallId, persist),
-          { emitStateAfter: true },
-        )
+      case 'worker.addPermissionRule':
+        await onAddPermissionRule.call(this, message)
         return
-      }
 
-      case 'worker.applyPermissionUpdate': {
-        const { update, toolCallId } = message.payload
-        await this.runWithRuntime(
-          () => this.scopePermissions.applyUpdate(update, toolCallId),
-          { emitStateAfter: true },
-        )
+      case 'worker.applyPermissionUpdate':
+        await onApplyPermissionUpdate.call(this, message)
         return
-      }
 
-      case 'worker.setAutoCompactWindow': {
-        const { value } = message.payload
-        await this.runWithRuntime(
-          async runtime => {
-            const modelId = runtime.engine.getCurrentModel()
-            if (!modelId || modelId === 'inherit') return false
-            if (value !== 'auto' && !isAutoCompactWindow(value)) return false
-            try {
-              await runtime.autoCompactWindows.saveForModel(
-                modelId,
-                runtime.engine.getCurrentProviderId(),
-                value,
-              )
-              this.autoCompactSaveError = undefined
-            } catch (error) {
-              this.autoCompactSaveError =
-                error instanceof Error ? error.message : String(error)
-            }
-          },
-          { emitStateAfter: true },
-        )
+      case 'worker.setAutoCompactWindow':
+        await onSetAutoCompactWindow.call(this, message)
         return
-      }
 
-      case 'worker.setSkipDangerousMode': {
-        await this.runWithRuntime(
-          () =>
-            this.scopePermissions.persistSkipDangerousMode(
-              message.payload.value,
-            ),
-          { emitStateAfter: true },
-        )
+      case 'worker.setSkipDangerousMode':
+        await onSetSkipDangerousMode.call(this, message)
         return
-      }
 
-      case 'worker.clearPlanApproval': {
-        await this.runWithRuntime(
-          runtime => {
-            // Clear the pending plan approval AUTHORITATIVELY and immediately
-            // emit a fresh snapshot, so the plan-approval control dismisses
-            // before the follow-up implementation turn completes.
-            runtime.engine.clearPendingPlanApproval(
-              message.payload?.toolCallId,
-            )
-            // The page sends this AHEAD of the approve / reject tool result
-            // (resolvePlanApproval). With the record gone the halt gate would
-            // open, and a turn held under the halt would start before the
-            // answer; keep it closed until that answer dispatches.
-            this.turns.holdForAnswer()
-          },
-          { emitStateAfter: true },
-        )
+      case 'worker.clearPlanApproval':
+        await onClearPlanApproval.call(this, message)
         return
-      }
 
-      case 'worker.rejectPlanApproval': {
-        await this.runWithRuntime(
-          async runtime => {
-            // A running turn is ended by `worker.interrupt`; this is only for a halt whose turn is over.
-            if (this.turns.isBusy()) return
-            // The answer a Reject during the turn gives: the gate's text for a confirmation aborted by Stop.
-            const answer = confirmRejectionMessage('abort', ABORTED_CONFIRM_FEEDBACK, CANCELLED_CALL_TEXT)
-            const cancelled = await runtime.engine.cancelStagedPlanApproval(message.payload.toolCallId, answer)
-            if (!cancelled) return
-            await this.scopePermissions.clearPendingPlanApprovalMarker(message.payload.toolCallId)
-            this.scopeRecovery.setTerminalState(TERMINAL_ABORTED, Date.now())
-            // The same queue clean-up as Stop, then the idle flush the cleared halt was holding back.
-            this.turns.clearForInterrupt()
-            this.turns.haltCleared()
-          },
-          { emitStateAfter: true },
-        )
+      case 'worker.rejectPlanApproval':
+        await onRejectPlanApproval.call(this, message)
         return
-      }
 
       case 'worker.applyRuntimeSettings':
-        await this.runWithRuntime(
-          runtime => {
-            const config = message.payload.config
-            // Generic: forward the whole config dict to the engine, which
-            // applies the keys it recognizes (maxTurns, …).
-            runtime.engine.applyRuntimeSettings(config)
-            const { memorySettings, sessionModelSettings } =
-              extractRuntimeSettingsNamespaces(config)
-            if (memorySettings) {
-              runtime.engine.applyMemorySettings(memorySettings)
-            }
-            if (sessionModelSettings) {
-              runtime.engine.applySessionModelSettings(sessionModelSettings)
-            }
-          },
-          { emitStateAfter: true },
-        )
+        await onApplyRuntimeSettings.call(this, message)
         return
 
       case 'worker.reloadPlugins': {
@@ -807,126 +671,40 @@ export class AgentRuntimeWorker {
         return
 
       case 'worker.getMessages':
-        // Served from the early transcript read while the build is pending (F-32).
-        await this.waitForDisplay()
-        this.emit({
-          type: 'worker.messages',
-          payload: {
-            messages: await withTranscriptLines(
-              this.displayTranscriptRows().map(sanitizeMessageForUi),
-              this.displayConversationStore(),
-            ),
-          },
-        })
-        // Bring the change history up to date AFTER the (boot-critical)
-        // transcript emit — never blocks it; an opened session is served
-        // from its stored digest when that still holds.
-        void this.scopeTranscript.refreshTurnDiffHistory()
+        await onGetMessages.call(this)
         return
 
-      case 'worker.getMessagesSince': {
-        await this.waitForDisplay()
-        const allMessages = this.displayTranscriptRows()
-        const sinceOrdinal = message.payload.sinceOrdinal
-        // Stamped like the full read above: a delta row without its
-        // transcript line is one a search jump cannot land on.
-        const deltaMessages = await withTranscriptLines(
-          allMessages.slice(sinceOrdinal).map(sanitizeMessageForUi),
-          this.displayConversationStore(),
-        )
-        this.emit({
-          type: 'worker.messages',
-          payload: {
-            messages: deltaMessages,
-            sinceOrdinal,
-          },
-        })
-        void this.scopeTranscript.refreshTurnDiffHistory()
+      case 'worker.getMessagesSince':
+        await onGetMessagesSince.call(this, message)
         return
-      }
 
       case 'worker.getToolCallDetail': {
-        // The transcript service is bound to the early transcript at the
-        // provisional publish, so a visible tool call resolves before the build.
-        await this.waitForDisplay()
-        const detail = await this.scopeTranscript.getToolCallDetail(message.payload.toolCallId)
-        this.emit({
-          type: 'worker.toolCallDetail',
-          payload: {
-            toolCallId: message.payload.toolCallId,
-            detail,
-          },
-        })
+        const { onGetToolCallDetail } = await import('./agentWorkerDetailReads')
+        await onGetToolCallDetail.call(this, message)
         return
       }
 
       case 'worker.getTurnDiffDetail': {
-        // Same display-tier read as getToolCallDetail above.
-        await this.waitForDisplay()
-        // A turn's hunks, fetched lazily by the UI on expand.
-        // Sentinel turnIndex 0 (real turns are 1-based): the WHOLE-SESSION
-        // snapshot diff of a fileSnapshots session — the WorkspaceDiff
-        // card's file jump reads it; null for sessions without a recorder.
-        const turnIndex = message.payload.turnIndex
-        const files =
-          turnIndex === 0
-            ? await this.scopeTranscript.getSessionSnapshotDiff()
-            : await this.scopeTranscript.getTurnFiles(turnIndex)
-        this.emit({
-          type: 'worker.turnDiffDetail',
-          payload: { turnIndex, files },
-        })
+        const { onGetTurnDiffDetail } = await import('./agentWorkerDetailReads')
+        await onGetTurnDiffDetail.call(this, message)
         return
       }
 
       case 'worker.getTurnDiffHistory': {
-        // A view that lists the history asks for it; computed on this first
-        // need when the open was served from the stored digest. A display
-        // read: served from the early transcript before the build (F-32).
-        await this.waitForDisplay()
-        if (!(await this.scopeTranscript.ensureTurnDiffHistory())) {
-          this.scopeTranscript.emitComputedIfCurrent()
-        }
+        const { onGetTurnDiffHistory } = await import('./agentWorkerDetailReads')
+        await onGetTurnDiffHistory.call(this)
         return
       }
 
       case 'worker.getSkillBody': {
-        // Bundled-skill body for the Skills tab (synthetic `bundled:<name>`
-        // path — no SKILL.md to read). Park on init like getToolCallDetail:
-        // the bundled registry is populated during the runtime build
-        // (`installStockSkills` via loadLocalPromptCommands), so answering
-        // earlier would report every skill `not_found`.
-        await this.waitForInit()
-        const name = message.payload.name
-        this.emit({
-          type: 'worker.skillBody',
-          payload: {
-            name,
-            // No bound session (init failed) → the invoked-store lookup for
-            // '' simply misses; static bodies still resolve.
-            result: resolveBundledSkillBody(
-              name,
-              this.boundSessionId ?? '',
-              this.runtime?.options.templateType,
-            ),
-          },
-        })
+        const { onGetSkillBody } = await import('./agentWorkerDetailReads')
+        await onGetSkillBody.call(this, message)
         return
       }
 
       case 'worker.getContextPanel': {
-        const { requestId } = message.payload
-        let figures: ContextPanelFigures | null = null
-        await this.runWithRuntime(
-          async runtime => {
-            const engine = runtime.engine
-            const model = engine.getCurrentModel()
-            if (!model || model === 'inherit') return
-            figures = await engine.measureContextPanel(model).catch(() => null)
-          },
-          { onMissing: 'ignore' },
-        )
-        this.emit({ type: 'worker.contextPanel', payload: { requestId, figures } })
+        const { onGetContextPanel } = await import('./agentWorkerDetailReads')
+        await onGetContextPanel.call(this, message)
         return
       }
 
@@ -991,18 +769,18 @@ export class AgentRuntimeWorker {
    * publish or the end of init. Never rejects; with neither, readers fall
    * back to an empty transcript.
    */
-  private async waitForDisplay(): Promise<void> {
+  async waitForDisplay(): Promise<void> {
     if (this.runtime || this.provisionalBoot || !this.displayReadyPromise) return
     await this.displayReadyPromise
   }
 
   /** Transcript rows for the page: the engine's once built, else the early read. */
-  private displayTranscriptRows(): readonly Message[] {
+  displayTranscriptRows(): readonly Message[] {
     if (this.runtime) return this.runtime.engine.transcriptRows()
     return this.provisionalBoot?.messages ?? []
   }
 
-  private displayConversationStore(): BrowserConversationStore | undefined {
+  displayConversationStore(): BrowserConversationStore | undefined {
     return this.runtime?.conversationStore ?? this.provisionalBoot?.conversationStore
   }
 
@@ -1011,7 +789,7 @@ export class AgentRuntimeWorker {
    * Returning false from the operation suppresses the optional state emit
    * (used when the operation reports its own validation error).
    */
-  private async runWithRuntime(
+  async runWithRuntime(
     operation: (
       runtime: AgentRuntimeState,
     ) => void | false | Promise<void | false>,
@@ -1132,7 +910,7 @@ export class AgentRuntimeWorker {
     }
   }
 
-  private scheduleActorStopForInterrupt(): void {
+  scheduleActorStopForInterrupt(): void {
     notifyUserInterrupt(this.runtime)
   }
 
@@ -1396,7 +1174,7 @@ export class AgentRuntimeWorker {
     return this.turns.submitAndWait(message, source)
   }
 
-  private emitError(code: string, message: string): void {
+  emitError(code: string, message: string): void {
     this.emit({
       type: 'worker.error',
       payload: {

@@ -429,16 +429,16 @@ describe('the wiring names both kinds of child', () => {
   const read_ = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8')
 
   it('a sub-agent is launched with the session it runs under — fresh and resumed', () => {
-    const coordinator = read_('browser/worker/SubAgentCoordinator.ts')
-    expect(coordinator).toContain('modParentSessionId: spawnerSessionId,')
-    expect(coordinator).toContain('modParentSessionId: rec.spawnerSessionId,')
+    const launch = read_('browser/worker/subAgentLaunchPayload.ts')
+    expect(launch).toContain('modParentSessionId: spawnerSessionId,')
+    expect(launch).toContain('modParentSessionId: rec.spawnerSessionId,')
   })
 
   it('createAgentRuntime links a sub-agent by that field and a teammate by its lead', () => {
     const runtime = read_('browser/runtime/createAgentRuntime.ts')
     const at = runtime.indexOf('const modParentSessionId =')
     expect(at).toBeGreaterThan(0)
-    const block = runtime.slice(at, runtime.indexOf('const engine = new QueryEngine(', at))
+    const block = runtime.slice(at, runtime.indexOf('const engine = new ConversationEngine({', at))
     expect(block).toContain('modParentSessionId')
     expect(block).toContain('isTeammateSession')
     expect(block).toContain('spawnerSessionId')

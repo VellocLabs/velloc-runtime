@@ -12,6 +12,7 @@ import {
   BROWSER_VIEW_FRAME_EVENT,
   browserViewFramesTopic,
   browserViewTabsTopic,
+  toBrowserViewFrame,
   toBrowserViewTabs,
   type BrowserViewConfig,
   type BrowserViewEndReason,
@@ -45,16 +46,8 @@ export function browserViewTabsOf(payload: unknown, sessionId: string): BrowserV
 }
 
 export function browserViewFrameOf(payload: unknown): BrowserViewFrame | null {
-  if (!isRecord(payload) || typeof payload.data !== 'string' || typeof payload.seq !== 'number') return null
-  if (typeof payload.tabId !== 'number') return null
-  return {
-    tabId: payload.tabId,
-    seq: payload.seq,
-    mime: 'image/jpeg',
-    data: payload.data,
-    width: typeof payload.width === 'number' ? payload.width : 0,
-    height: typeof payload.height === 'number' ? payload.height : 0,
-  }
+  if (!isRecord(payload) || typeof payload.tabId !== 'number') return null
+  return toBrowserViewFrame(payload.tabId, payload)
 }
 
 const END_REASONS: readonly BrowserViewEndReason[] = ['tab_closed', 'detached', 'disabled', 'host_gone']

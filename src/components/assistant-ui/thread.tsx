@@ -42,7 +42,7 @@ import {
   ModToasts,
   ModTurnNote,
 } from "./mod-ui";
-import { ModPromptRows } from "./mod-render";
+import { ModPromptRows } from "./mod-above-prompt";
 import { ModFullPane } from "./mod-full-pane";
 import { usePermissionAsk } from "./permission-ask-context";
 import { ModPlacedProvider } from "./mod-placed";
