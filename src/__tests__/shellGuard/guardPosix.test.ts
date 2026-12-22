@@ -29,6 +29,8 @@ describe('which host it is', () => {
     expect(isPosixGuardEnvironment(WINDOWS)).toBe(false)
     expect(isPosixGuardEnvironment({ HOME: '/c/Users/max', SystemRoot: 'C:\\Windows' })).toBe(false)
     expect(isPosixGuardEnvironment({ HOME: 'C:\\Users\\max' })).toBe(false)
+    expect(isPosixGuardEnvironment({ HOME: '/home/max', USERPROFILE: '/mnt/c/Users/max' })).toBe(true)
+    expect(isPosixGuardEnvironment({ HOME: '/home/max', USERPROFILE: 'C:\\Users\\max' })).toBe(false)
     expect(isPosixGuardEnvironment({})).toBe(false)
   })
 

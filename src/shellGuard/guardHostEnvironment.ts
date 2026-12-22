@@ -5,7 +5,7 @@
  */
 import { GUARD_ENVIRONMENT_NAMES } from './guardDefaults'
 import { POSIX_GUARD_ENVIRONMENT_NAMES } from './guardDefaultsPosix'
-import { isPosixGuardEnvironment } from './guardRuleForm'
+import { isPosixGuardEnvironment, isPosixPath } from './guardRuleForm'
 
 /** The host's limit on names per `shell.env` call. */
 const ENV_NAMES_PER_CALL = 64
@@ -31,7 +31,7 @@ async function readVariables(shell: EnvReader, names: readonly string[]): Promis
 export async function readGuardHostVariables(shell: EnvReader): Promise<Record<string, string>> {
   try {
     const out = await readVariables(shell, GUARD_ENVIRONMENT_NAMES)
-    if (out.USERPROFILE || out.LOCALAPPDATA || out.SystemRoot) return out
+    if ([out.USERPROFILE, out.LOCALAPPDATA, out.SystemRoot].some(value => value && !isPosixPath(value))) return out
     const posix = await readVariables(shell, POSIX_GUARD_ENVIRONMENT_NAMES)
     return isPosixGuardEnvironment(posix) ? posix : out
   } catch {

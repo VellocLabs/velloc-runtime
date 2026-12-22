@@ -19,14 +19,19 @@ export const GUARD_MAX_RULE_BYTES = 32 * 1024
 
 const SEPARATOR = /[\\/]/
 
-/** Variables Windows sets for every process: one of them present means a Windows host. */
+/** Variables Windows sets for every process: one with a Windows value means a Windows host. */
 const WINDOWS_VARIABLES = new Set(['userprofile', 'homedrive', 'systemroot', 'windir', 'localappdata'])
+
+/** True for a value from `/`, which a Linux host may give even a Windows variable (WSL does). */
+export function isPosixPath(value: string | null | undefined): boolean {
+  return typeof value === 'string' && value.trim().startsWith('/')
+}
 
 /** True for the environment of a POSIX host. An empty one, not published yet, is not. */
 export function isPosixGuardEnvironment(environment: GuardEnvironment): boolean {
   const set = Object.entries(environment).filter(([, value]) => typeof value === 'string' && value.trim() !== '')
-  if (set.some(([name]) => WINDOWS_VARIABLES.has(name.toLowerCase()))) return false
-  return set.some(([name, value]) => name === 'HOME' && value!.trim().startsWith('/'))
+  if (set.some(([name, value]) => WINDOWS_VARIABLES.has(name.toLowerCase()) && !isPosixPath(value))) return false
+  return set.some(([name, value]) => name === 'HOME' && isPosixPath(value))
 }
 
 const isPosixHost = () => isPosixGuardEnvironment(currentGuardEnvironment())
