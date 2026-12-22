@@ -9,7 +9,6 @@ import {
   partitionSkillsForSession,
 } from '../../skillLibrary/skillDiscovery'
 import { BrowserPromptContextProvider } from '../../engine/systemPromptSources'
-import { buildTeammatePromptAddendum } from '../../team/teammateBrief'
 import { subAgentLoopId } from '../../team/subAgentController'
 import {
   permissionSettingsUnknown,
@@ -99,8 +98,6 @@ import { isPluginTemplateId } from '../../mods/ui/uiManifest'
 import type { AppTemplate } from '../../mods/ui/contributionsHost'
 import { runtimeProviderGate } from '../../pluginHost/providerGate'
 import { registerDeferrableSkills } from '../../toolkit/run/deferredTools'
-import { isToolGroup } from '../../toolkit/builtin/toolGroups'
-import { filterSubAgentTools } from '../../agents/subAgentToolScope'
 import { registerSkillCatalog } from '../../toolkit/run/skillCatalogs'
 import type { HostedSkillDefinition } from '../bridge/protocol/manifest'
 import type { ChromiumPromptCommand } from '../../runtime/CommandTypes'
@@ -118,13 +115,9 @@ import {
   withBuiltinMcpOffering,
   type McpSessionOffering,
 } from '../../mcp'
-import { modToolsInScope } from '../../mcp/sessionMcpScope'
-import { getMcpHost } from '../../mcp/mcpHost'
-import { createNativePrimitives } from '../bridge/nativePrimitives'
 import { loadLocalAgents } from '../../agents/agentRegistry'
 import { withBuiltInAgents } from '../../agents/builtInAgents'
 import { loadPluginContributions } from '../../pluginHost'
-import { storePluginSecrets } from '../../pluginHost/pluginMcpUserConfig'
 import { firstTurnSyncsMcpSettings, openSessionMcpPool, syncSessionMcpWithSettings } from './sessionMcpPool'
 import { openSessionModSlot } from './sessionModSlot'
 import { createPluginReload } from './sessionPluginReload'
@@ -141,16 +134,12 @@ import type { CreateBrowserRuntimeOptions } from './createAgentRuntimeOptions'
 import { dirnameRuntimePath } from '../../utils/runtimePaths'
 import {
   linkModChild,
-  registerAgentCallRunner,
-  modSlotToolsFor,
-  onModSlotToolsChanged,
   publishModSlotTools,
   modsForAgentLoop,
   takeDevModFaults,
   undoWhenScopeEnds,
   type AgentLoopMods,
 } from '../../mods/modSlotRegistry'
-import { keepDisposedModTools, type ModRegisteredTool } from '../../mods/modRegisteredTools'
 import { modFaultsAttachmentOf } from '../../mods/modFault'
 import { registerSessionWorkingDir } from '../../models/drivers/sessionWorkingDirs'
 import { registerSessionProjectWhile } from '../../models/usage/sessionProjects'
@@ -170,12 +159,13 @@ import {
   AGENT_TEAMS_HOSTED_SKILL,
   AGENT_TEAMS_SKILL_NAME,
 } from '../../toolkit/builtin/team/agentTeamsSkill'
-import {
-  SAFE_CODE_TEMPLATE_TYPE,
-  withTeammateSharedTaskTools,
-} from '../../toolkit/builtin/team/teammateTaskTools'
 import { setHostPrimitives } from '../../models/drivers/driverRegistry'
 import { agentLoopExtensions } from '../../engine/extensionSeam'
+import { createPluginSettingsReaders } from './sessionPluginSecrets'
+import { applySubAgentToolScope, resolveSessionBaseTools } from './sessionToolScope'
+import { buildSessionReviewRuntime } from './sessionReviewRuntime'
+import { wireLoopUnderSlot } from './sessionLoopUnderSlot'
+import { appendTeammateAddendum } from './sessionTeammatePrompt'
 
 function parseEnabledPluginsEnv(value: string | undefined): string[] | undefined {
   if (!value) return undefined
@@ -212,22 +202,6 @@ function sessionStorageRootOf(sessionStoragePath: string, isSubAgent: boolean): 
   return isSubAgent
     ? dirnameRuntimePath(dirnameRuntimePath(sessionStoragePath))
     : sessionStoragePath
-}
-
-/**
- * Apply a sub-agent's tool scope to the fully-built tool set via `filterSubAgentTools`, which also strips
- * the plan tools. For the MAIN session (`isSubAgent` false) a strict no-op: it owns plan mode.
- */
-function applySubAgentToolScope<T extends { name: string; aliases?: string[] }>(
-  tools: T[],
-  allow: string[] | undefined,
-  disallow: string[] | undefined,
-  isSubAgent: boolean,
-): T[] {
-  if (!isSubAgent) {
-    return tools
-  }
-  return filterSubAgentTools(tools, allow, disallow)
 }
 
 export async function createBrowserRuntime(
@@ -591,59 +565,15 @@ export async function createBrowserRuntime(
   // isolated sub-agent): a project's plugins live in, and are switched by,
   // `<projectRoot>/.velloc/` — the same root `/plugins install` writes and
   // Settings lists.
-  // Each plugin's `userConfig` values: settings.json `pluginConfigs`,
-  // read once here and again on every plugin reload.
-  // Whether the last read found the settings file: only then may storing
-  // drop the plugin secrets the load no longer resolves.
-  let mcpOptionsFromFile = false
-  const readPluginConfigs = async (): Promise<Record<string, { options?: Record<string, unknown> }>> => {
-    try {
-      const { getPluginConfigsMap, userSettingsReadFromFile } = await import('../../pluginHost/pluginConfigs')
-      mcpOptionsFromFile = await userSettingsReadFromFile({ homeDir: settingsHome() }, installedFs)
-      return await getPluginConfigsMap({ homeDir: settingsHome() }, installedFs)
-    } catch (e) {
-      mcpOptionsFromFile = false
-      console.warn(`[mods] plugin options skipped: ${e instanceof Error ? e.message : String(e)}`)
-      return {}
-    }
-  }
-  // The keys stored for the plugins' own providers (`${provider_key.KEY}`),
-  // read alongside the options.
-  const readProviderKeys = async (): Promise<import('../../pluginHost/pluginMcpUserConfig').PluginProviderKeysMap> => {
-    try {
-      const { getPluginProviderKeys } = await import('../../pluginHost/pluginConfigs')
-      return await getPluginProviderKeys({ homeDir: settingsHome() }, installedFs)
-    } catch (e) {
-      console.warn(`[plugins] provider keys skipped: ${e instanceof Error ? e.message : String(e)}`)
-      return {}
-    }
-  }
+  const { readPluginConfigs, readProviderKeys, storeMcpSecrets } = createPluginSettingsReaders({
+    settingsHome,
+    installedFs,
+    hostBridge,
+  })
   // The options and provider keys as the plugins' MCP servers were resolved
   // with them, for `$.mcp.connect` to resolve them alike.
   let mcpPluginConfigs = await readPluginConfigs()
   let mcpProviderKeys = await readProviderKeys()
-  // A sensitive option reaches a server as a stored secret: written before
-  // the pool launches the servers, and again on every plugin reload. Returns
-  // the names whose value changed since this runtime last stored them.
-  const storedMcpSecretValues = new Map<string, string>()
-  const storeMcpSecrets = async (contributions: typeof pluginContributions): Promise<Set<string>> => {
-    const { writes, pluginIds } = contributions.mcpSecrets
-    const changed = new Set<string>()
-    for (const write of writes) {
-      const before = storedMcpSecretValues.get(write.name)
-      if (before !== undefined && before !== write.value) changed.add(write.name)
-    }
-    storedMcpSecretValues.clear()
-    for (const write of writes) storedMcpSecretValues.set(write.name, write.value)
-    if (!hostBridge.supportsBridgeCapability('secrets')) {
-      if (writes.length > 0) console.warn('[plugins] this browser stores no secrets; servers taking a sensitive option will not start')
-      return changed
-    }
-    await storePluginSecrets(writes, pluginIds, hostBridge.primitives.secrets, message => console.warn(message), {
-      prune: mcpOptionsFromFile,
-    })
-    return changed
-  }
   const pluginContributions = await loadPluginContributions({
     cwd: resolvedProjectRoot,
     fs: installedFs,
@@ -880,40 +810,15 @@ export async function createBrowserRuntime(
   // overrides are set — because `getToolsForHostManifestOrPreset` filters by
   // each tool's `isEnabled()`, and ToolSearch's gate (`isAnySkillDeferred`)
   // must observe the populated registry (else ToolSearch is wrongly dropped).
-  const discoveredTools = getToolsForHostManifestOrPreset(
-    resolvedOptions.hostManifest,
+  const { discoveredTools, keptPastAllowlist, baseTools } = resolveSessionBaseTools({
+    resolvedOptions,
     effectiveToolPreset,
-    { runtimeConfig, shellSandbox, shellGuardEnabled },
-  )
-  // The template `tools:` allowlist narrows to the eager-visible tools (absent ⇒ full set). Also
-  // kept: tools of deferred skills, of deferred groups, and of skills loaded via `tools:`; the
-  // deferral gate hides deferred and sealed ones. Same resolved unit set as the registry.
-  const deferrableSkillNames = new Set(deferrableSkills.map(s => s.name))
-  const deferredGroupToolNames = new Set<string>()
-  for (const unit of deferrableSkills) {
-    if (unit.toolNames) for (const t of unit.toolNames) deferredGroupToolNames.add(t)
-  }
-  const loadedSkillNames = new Set(
-    (sessionTemplate?.config.tools ?? []).filter(n => !isToolGroup(n)),
-  )
-  const keptSkillNames = new Set([...deferrableSkillNames, ...loadedSkillNames])
-  const keptPastAllowlist = (tool: (typeof discoveredTools)[number]): boolean =>
-    (typeof tool.skill === 'string' && keptSkillNames.has(tool.skill)) ||
-    deferredGroupToolNames.has(tool.name)
-  const allowlistedTools = applyTemplateToolAllowlist(discoveredTools, sessionTemplate?.config, keptPastAllowlist)
-  // A TEAMMATE takes part in the team's shared task list whatever its type —
-  // an untrusted child runs `safe_code`, whose allowlist (no `agent-teams`)
-  // would drop TaskCreate / TaskUpdate / TaskList, and with them the one
-  // coordination surface every teammate has (claim, complete, check for
-  // the next). These three are registry operations: no filesystem, no
-  // execution, no network, so they widen nothing the boundary closes. What
-  // is NOT added is SendMessage / Shutdown / SpawnTeammate — the untrusted
-  // child's only channel upward stays the end-of-turn report (F-20).
-  const isTeammateRuntime =
-    (resolvedOptions as { isTeammate?: boolean }).isTeammate === true
-  const baseTools = isTeammateRuntime
-    ? withTeammateSharedTaskTools(allowlistedTools, discoveredTools)
-    : allowlistedTools
+    runtimeConfig,
+    shellSandbox,
+    shellGuardEnabled,
+    deferrableSkills,
+    sessionTemplate,
+  })
   // Assemble the model-invocable Skill commands: filesystem skills,
   // C++ hosted skills, and one `Skill('mcp__<server>')` per connected
   // MCP server (the named alternative to ToolSearch for bringing a whole
@@ -1253,30 +1158,12 @@ export async function createBrowserRuntime(
   // A TEAMMATE appends the teammate addendum to its type's prompt. Trust is read off the resolved
   // TEMPLATE (the signal that decides the tool set); the read boundary is only a fallback.
   if (isTeammateSession) {
-    const teammateAddendum = buildTeammatePromptAddendum({
-      teammateName:
-        (resolvedOptions as { teammateName?: string }).teammateName ?? '',
-      untrusted:
-        templateType === SAFE_CODE_TEMPLATE_TYPE ||
-        Boolean(
-          (resolvedOptions as { untrustedReadRoot?: string }).untrustedReadRoot,
-        ),
-      ...(coreState.options.cwd ? { cwd: coreState.options.cwd } : {}),
-      // The ENFORCED boundary, so the addendum names the real root rather
-      // than the cwd that usually equals it — they diverge when the lead
-      // prepared no directory and the boundary fell back to the project.
-      ...((resolvedOptions as { untrustedReadRoot?: string }).untrustedReadRoot
-        ? {
-            readRoot: (resolvedOptions as { untrustedReadRoot?: string })
-              .untrustedReadRoot as string,
-          }
-        : {}),
+    effectiveAppendSystemPrompt = appendTeammateAddendum({
+      effectiveAppendSystemPrompt,
+      resolvedOptions,
+      templateType,
+      coreState,
     })
-    effectiveAppendSystemPrompt = effectiveAppendSystemPrompt
-      ? `${effectiveAppendSystemPrompt}
-
-${teammateAddendum}`
-      : teammateAddendum
   }
   // A child on an untrusted provider gets NO memory, whatever the user set.
   // The runtime reads `MEMORY.md` on the model's behalf when it assembles the
@@ -1508,22 +1395,7 @@ ${teammateAddendum}`
     // sibling runtime clobbering/disposing that slot (SuperEdit's commit)
     // resolve the scope-correct implementation.
     fsOperations: coreState.installedFs,
-    reviewRuntime: { sessionLevel: () => coreState.options.userSpecifiedThinkingTier, spawnArgv: (spec, handlers) => {
-      const host = getMcpHost()
-      const primitives = host ? createNativePrimitives({ transport: host.transport,
-        createRequestId: () => coreState.runtimeConfig.createUUID(), manifest: host.manifest ?? resolvedOptions.hostManifest,
-      }) : coreState.hostBridge.primitives
-      return primitives.shell.spawnArgvStream(spec, handlers)
-    }, httpRequest: coreState.hostBridge.network.httpRequest,
-      platformSecret: async origin => {
-        const secrets = await coreState.hostBridge.primitives.secrets.listNames('mcp')
-        const matching = secrets.filter(secret => secret.origin === origin)
-        return matching.length === 1 ? { name: matching[0]!.name, origin } : undefined
-      },
-      atomicWrite: async (path, content) => {
-        const response = await options.bridgeTransport.request({ id: crypto.randomUUID(), route: { namespace: 'nexus', capability: 'fs', action: 'writeFile' }, payload: { path, content: new TextEncoder().encode(content), atomic: true } })
-        if (!response.ok) throw new Error(response.error.code)
-      }, promptContextProvider: coreState.promptContextProvider },
+    reviewRuntime: buildSessionReviewRuntime({ coreState, resolvedOptions, options }),
     // ...and the sidechain store built over that fs, for the same reason:
     // fork call sites (SpawnAgentTool, forked skills, agent hooks) must not read
     // the realm-shared active-store slot.
@@ -1555,42 +1427,7 @@ ${teammateAddendum}`
     })
   }
   modSlot.bindEngine(engine)
-  // A loop under a slot answers the slot's `$.agent.call` made as it, on
-  // its own tool path.
-  if (agentLoopMods) {
-    undoWhenScopeEnds(
-      registerAgentCallRunner(agentLoopMods.agentId, resolvedSessionId, async (args, raise) =>
-        engine.modTools.callAsAgent
-          ? engine.modTools.callAsAgent(args, raise)
-          : { deny: 'this agent makes no tool call for a plugin' },
-      ),
-      options.runtimeScopeSignal,
-    )
-  }
-  // A loop under a slot lists the tools the slot's mods registered, scoped
-  // as its own tools are (none for a type that takes no MCP tools, its
-  // owner's for a plugin-scoped type); its call of one is the slot's
-  // `tool.call` (F-25).
-  if (agentLoopMods && allowsMcp) {
-    let held: readonly ModRegisteredTool[] = []
-    const inheritSlotTools = () => {
-      // A tool whose registration was disposed stays with a loop that had it.
-      held = keepDisposedModTools(held, modSlotToolsFor(resolvedSessionId))
-      const registered = modToolsInScope(held, mcpScope)
-      engine.inheritModTools(
-        subAgentScope.forkExactTools
-          ? registered
-          : applySubAgentToolScope(
-              registered,
-              subAgentScope.subAgentAllowTools,
-              subAgentScope.subAgentDisallowTools,
-              subAgentScope.isSubAgent === true,
-            ),
-      )
-    }
-    inheritSlotTools()
-    undoWhenScopeEnds(onModSlotToolsChanged(inheritSlotTools), options.runtimeScopeSignal)
-  }
+  wireLoopUnderSlot({ engine, agentLoopMods, allowsMcp, mcpScope, resolvedSessionId, subAgentScope, options })
   if (modIdle) {
     engine.setOnSubmit(() => {
       const arriving = modIdle.noteRan()

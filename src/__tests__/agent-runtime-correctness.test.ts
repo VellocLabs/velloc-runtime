@@ -889,6 +889,11 @@ describe('Process globals: concurrent sub-agent hazard', () => {
       '../browser/runtime/sessionPluginDiscovery.ts',
       '../browser/runtime/sessionSettingsOverlays.ts',
       '../browser/runtime/sessionTurnDependencies.ts',
+      '../browser/runtime/sessionPluginSecrets.ts',
+      '../browser/runtime/sessionToolScope.ts',
+      '../browser/runtime/sessionReviewRuntime.ts',
+      '../browser/runtime/sessionLoopUnderSlot.ts',
+      '../browser/runtime/sessionTeammatePrompt.ts',
     ]) {
       const source = readSource(rel)
       expect(source.length, rel).toBeGreaterThan(0)
