@@ -80,11 +80,10 @@ import { RunJsFailure } from '../browser/runJs/RunJsBroker'
 import {
   SuperEditTool,
   SUPER_EDIT_TOOL_DESCRIPTION,
-  handleScriptFsOp,
-  commitOverlay,
   formatScriptLocation,
-  type CommitOutcome,
 } from '../toolkit/builtin/superEdit'
+import { handleScriptFsOp } from '../toolkit/builtin/superEditWorkspaceAccess'
+import { commitOverlay, type CommitOutcome } from '../toolkit/builtin/superEditCommit'
 import { OverlayFs } from '../browser/runJs/overlayFs'
 import type { RunJsFsOp } from '../browser/runJs/runJsProtocol'
 import { getPlanFilePathForSession } from '../utils/planFiles'

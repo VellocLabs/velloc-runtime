@@ -477,6 +477,8 @@ describe('no realm-slot reads on session paths (source guard)', () => {
     'toolkit/builtin/notebookEdit.ts',
     'toolkit/builtin/planExit.ts',
     'toolkit/builtin/superEdit.ts',
+    'toolkit/builtin/superEditCommit.ts',
+    'toolkit/builtin/superEditWorkspaceAccess.ts',
     'toolkit/builtin/subagentLaunch.ts',
     'toolkit/builtin/team/spawnTeammate.ts',
     'toolkit/builtin/webFetch/fetchHelpers.ts',

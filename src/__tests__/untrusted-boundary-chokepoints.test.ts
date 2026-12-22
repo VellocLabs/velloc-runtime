@@ -6,7 +6,7 @@ import {
   resetProcessFs,
 } from '../utils/fs/runtimeFs'
 import { buildHostTools } from '../toolkit/builtin/host/hostTools'
-import { handleScriptFsOp } from '../toolkit/builtin/superEdit'
+import { handleScriptFsOp } from '../toolkit/builtin/superEditWorkspaceAccess'
 
 /**
  * The read boundary AT THE TWO CHOKEPOINTS. `untrusted-read-boundary.test.ts`
