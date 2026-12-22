@@ -284,9 +284,10 @@ export class ModVcs {
           if (signal.aborted) return { kept: 'its hooks did not answer in time' }
           clearTimeout(timer)
           try {
-            // Again: a hook may have written there since, or removed the folder.
-            const isHeld = !(await this.isGone(copy.path)) && holdsWork(await engine.status(), copy.revision)
-            if (isHeld) return { kept: 'it holds work' }
+            // Again: a hook may have written there since. One that took the folder
+            // away may have committed first, so its branch is left.
+            const last = await engine.status()
+            if (holdsWork(last, copy.revision)) return { kept: last.unknown ?? 'it holds work' }
             await engine.remove()
             return { isReleased: true }
           } finally {

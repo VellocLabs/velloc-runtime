@@ -713,7 +713,7 @@ describe("a sub-agent's copy", () => {
       'r',
       { status: async () => (++reads > 3 ? { unknown: 'no folder' } : { changes: [], unpublished: 0 }), remove: async () => void (isRemoved = true) },
     )
-    expect({ removedByHook, isRemoved }).toEqual({ removedByHook: { released: true }, isRemoved: true })
+    expect({ removedByHook, isRemoved }).toEqual({ removedByHook: { kept: 'no folder' }, isRemoved: false })
 
     const keeping = world({ m: `on('vcs.release', () => ({ kept: 'I want to look' }))` })
     await keeping.runtime.ready
