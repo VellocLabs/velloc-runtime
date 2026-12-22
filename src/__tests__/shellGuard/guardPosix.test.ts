@@ -13,6 +13,7 @@ import { guardFolderOf, withGuardFolders } from '../../shellGuard/guardEscalatio
 import { readGuardHostVariables } from '../../shellGuard/guardHostEnvironment'
 import { guardRefusalNote, suspectedRefusalNote, withSuspectedRefusalNote } from '../../shellGuard/guardRefusals'
 import { guardFolderKey, isGuardRuleForm, isPosixGuardEnvironment } from '../../shellGuard/guardRuleForm'
+import { noteUnguardedCall, resetUnguardedCallsForTest, unguardedState } from '../../shellGuard/guardUnguarded'
 
 const LINUX = { HOME: '/home/max' }
 const WINDOWS = { USERPROFILE: 'C:\\Users\\max', HOME: '/c/Users/max', TEMP: 'C:\\T' }
@@ -164,6 +165,20 @@ describe('a refusal that was not recorded', () => {
     onHost(WINDOWS)
     expect(guardRefusalNote({ count: 2, paths: [] })).not.toContain('not recorded')
   })
+})
+
+it('warns once per session of a call that ran unguarded, the same on both hosts, and blames no refusal on the guard', () => {
+  const failedStart = { applied: false, reason: 'setup-failed', refused: [], refusedCount: 0 }
+  const result = { output: 'open /srv/x: permission denied', exit_code: 1 }
+  for (const environment of [LINUX, WINDOWS]) {
+    resetUnguardedCallsForTest()
+    onHost(environment)
+    noteUnguardedCall('s1', failedStart)
+    noteUnguardedCall('s1', failedStart)
+    expect(unguardedState()).toEqual({ sessions: { s1: ['setup-failed'] } })
+    expect(withSuspectedRefusalNote(result, failedStart)).toBe(result)
+  }
+  resetUnguardedCallsForTest()
 })
 
 it('/debug sandbox takes a / folder on a POSIX host only', () => {
