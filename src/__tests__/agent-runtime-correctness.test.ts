@@ -913,7 +913,14 @@ function readSource(relativePath: string): string {
 }
 
 function SharedWorkerSessionManagerSource(): string {
-  return readSource('../browser/worker/SharedWorkerSessionManager.ts')
+  return [
+    '../browser/worker/SharedWorkerSessionManager.ts',
+    '../browser/worker/sessionManagerHostWiring.ts',
+    '../browser/worker/sessionManagerStorageWiring.ts',
+    '../browser/worker/sessionManagerRoutingWiring.ts',
+    '../browser/worker/sessionManagerTaskWiring.ts',
+    '../browser/worker/sessionManagerFamilyWiring.ts',
+  ].map(readSource).join('\n')
 }
 
 function workerBootSource(): string {

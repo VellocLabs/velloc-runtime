@@ -1,18 +1,5 @@
-import type {
-  BrowserBridgeRequest,
-} from '../bridge/browserBridgeProtocol'
-import { createBridgeRoute } from '../bridge/protocol/core'
-import { createNativePrimitives } from '../bridge/nativePrimitives'
-import { createSystemBrowser } from '../runtimeHub/systemBrowser'
-import { APP_WINDOW_PRIMITIVE } from '../bridge/protocol/appWindow'
+import type { BackgroundShellLaunch } from '../../toolkit/run/backgroundShellSink'
 import {
-  setBackgroundShellResultAcknowledger,
-  setBackgroundShellSink,
-  setBackgroundShellSpawner,
-  type BackgroundShellLaunch,
-} from '../../toolkit/run/backgroundShellSink'
-import {
-  setSideTaskSink,
   type FastCallFinish,
   type FastCallStart,
   type ForkTaskFinish,
@@ -20,21 +7,13 @@ import {
   type RunJsTaskFinish,
   type RunJsTaskStart,
 } from '../../backgroundTasks/sideTaskSink'
-import { mintTaskHandle } from '../../backgroundTasks/taskId'
-import { SUBAGENT_TASK_FILE_NAME } from './subAgentTaskFile'
-import { snapshotNeedsAnswer, snapshotWaitingFor, type SessionWaitingFor } from '../../utils/sessionNeedsAnswer'
-import { SessionStorageCoordinator } from './SessionStorageCoordinator'
-import { SessionSummaryRepository } from './SessionSummaryRepository'
+import { snapshotNeedsAnswer, snapshotWaitingFor } from '../../utils/sessionNeedsAnswer'
 import { SessionBundleWriter } from './SessionBundleWriter'
-import { ToolDetailLoader } from './ToolDetailLoader'
-import { SessionListMutations } from './SessionListMutations'
 import { SessionFrameRouter } from './SessionFrameRouter'
 import { SUBMIT_PRIORITY } from './submitPriority'
 import { SessionMetaRecords } from './SessionMetaRecords'
 import { SessionArchiveSettler } from './SessionArchiveSettler'
 import { BackgroundRowRecovery } from './BackgroundRowRecovery'
-import { WorkerEventRouter } from './WorkerEventRouter'
-import { PortMessageRouter } from './PortMessageRouter'
 import { SessionWorkerFactory } from './SessionWorkerFactory'
 import { projectSessionInfo } from './sessionInfoProjection'
 import type {
@@ -42,10 +21,7 @@ import type {
   BrowserSessionCounters,
   BrowserSessionMetadata,
 } from '../../sessions/sessionStore'
-import {
-  applyDiskOnlyMetadataPatch,
-  isMessageLike,
-} from '../../sessions/sessionStore'
+import { isMessageLike } from '../../sessions/sessionStore'
 import {
   familyOf,
   lineageInputFromRelationFields,
@@ -53,34 +29,18 @@ import {
   type ChildStartState,
   type SessionLineageInput,
 } from '../../sessions/sessionLineage'
-import { recordedForkPrompt } from '../../utils/sidechainTranscripts'
 import {
   setChildSessionSpawner,
-  setParentSelectionGetter,
-  setParentPermissionModeGetter,
   type ChildSessionSpawnParams,
 } from '../../sessions/childSessionSpawner'
-import {
-  ProposalBoard,
-  notifyProposalsChanged,
-  setProposalBoard,
-} from '../../sessions/proposalBoard'
-import {
-  ChapterBook,
-  notifyChaptersChanged,
-  setChapterBook,
-} from '../../sessions/chapterBook'
-import { setSessionEnvironmentReader, type SessionEnvironment } from '../../sessions/sessionEnvironment'
-import { withRecentFolder } from '../../utils/workspaceState'
-import { isSandboxProjectRoot } from '../webview/projectTree'
-import { EnvironmentAtOpen } from './environmentAtOpen'
-import type { ChapterMark } from '../../sessions/chapterMarks'
+import { ProposalBoard, setProposalBoard } from '../../sessions/proposalBoard'
+import { ChapterBook, setChapterBook } from '../../sessions/chapterBook'
+import type { SessionEnvironment } from '../../sessions/sessionEnvironment'
 import { matchKnownProjectRoot } from '../runtimeHub/knownProjects'
 import type { CliConversationRecord, CliConversationStore } from '../../terminal/TerminalService'
 import { createCliConversationStore } from './cliConversationStore'
 import type { BrowserToolCallDetailRecord } from '../../utils/toolCallDetails'
 import { installSessionTracer } from '../../utils/sessionTrace'
-import { joinRuntimePath } from '../../utils/runtimePaths'
 import { loadSessionTrustResolver } from '../../team/sessionTrust'
 import type { ProviderTrust } from '../../settings/providerTrust'
 import { installWorkerLogCapture } from '../../utils/workerLogBuffer'
@@ -103,7 +63,6 @@ import type {
 } from './sharedWorkerProtocol'
 import { cliOfTypeInAnyChannel } from '../../prompting/templateCatalog'
 import type { BrowserLlmSelection } from '../bridge/protocol/nexus_llm'
-import { coerceSessionMode, type SessionMode } from '../../permissions/sessionModes'
 import type {
   NexusCurrentSessionPhase,
   NexusTaskInfo,
@@ -113,36 +72,18 @@ import type {
 import {
   DEFAULT_PANEL_ID,
   FsxSearchService,
-  RuntimeHub,
-  installSessionSurface,
-  registerCustomizePageCapability,
-  registerFsxCapability,
-  registerTerminalCapability,
   type HostEnvironment,
   type SessionProjectRoot,
   type SessionSurface,
 } from '../runtimeHub'
-import { CustomizePageService } from '../../customize/CustomizePageService'
-import { createCustomizePageHostSource } from '../../customize/customizePageHost'
-import { createFileViewerWindow } from '../runtimeHub/fileViewerWindow'
-import { createDirectoryOfferDeps } from '../../customize/directoryOfferHost'
-import { getWebUiBridgeHandler } from './webUiBridge/registry'
-import { initBuiltinWebUiBridgeHandlers } from './webUiBridge/initBuiltinHandlers'
-import { hostEnvironmentOf } from './sessionOpenComposer'
-import { NEXUS_INTERFACE_VERSION } from '../bridge/protocol/interfaceVersion'
 import { setTeammateSpawner } from '../../team/teammateSpawner'
+import type { SubAgentSpawnParams } from '../../team/subAgentSpawner'
 import {
-  setSubAgentSpawner,
-  type SubAgentSpawnParams,
-} from '../../team/subAgentSpawner'
-import {
-  setSubAgentController,
   type SubAgentSnapshot,
   type SubAgentStopResult,
   type SubAgentResumeResult,
   type SubAgentListEntry,
 } from '../../team/subAgentController'
-import { setTeamMessenger } from '../../team/teamMessenger'
 import { TeamCoordinator } from './TeamCoordinator'
 import { ChildSessionCoordinator } from './ChildSessionCoordinator'
 import { SessionFamilyCoordinator } from './SessionFamilyCoordinator'
@@ -154,143 +95,99 @@ import {
   raiseDesktopAlert,
   type DesktopAlert,
 } from '../../notifications/desktopNotify'
-import { TURN_END_HOOK_NOTIFICATION_TYPE, buildTurnEndNotification } from '../../notifications/turnEndNotification'
+import {
+  TURN_END_HOOK_NOTIFICATION_TYPE,
+  buildTurnEndNotification,
+} from '../../notifications/turnEndNotification'
 import { getProductName } from '../../branding/productName'
 import { LruMap } from './LruMap'
-import {
-  joinShellOutput,
-  formatShellExit,
-  formatShellSummary,
-  classifyShellExit,
-} from './shellFormatting'
 import { DiagnosticsHub } from './DiagnosticsHub'
-import { refreshTraceGates, takePublishedEnvironment, type TraceGates } from './liveTraceGates'
+import type { TraceGates } from './liveTraceGates'
 import { SharedWorkerPortHub } from './SharedWorkerPortHub'
 import { TaskRegistry } from './TaskRegistry'
-import { releaseIdleReviewSessions } from '../../codeReview/review-channel'
-import { TaskDeliveryQueue } from './TaskDeliveryQueue'
 import { SideTaskCoordinator } from './SideTaskCoordinator'
 import { RoutineCoordinator } from './RoutineCoordinator'
 import type { RestartWorkInputs } from '../runtimeHub/restartReadiness'
-import { retireRuntimeRealm } from './runtimeAliveLock'
 import type { DeliverRoutineToSession } from '../../routines/SessionDeliveryRunner'
-import { getRoutineRegistry } from '../../routines/RoutineRegistry'
-import { listSessionTimers } from '../../routines/sessionTimers'
 import { BackgroundShellCoordinator } from './BackgroundShellCoordinator'
 import { SuperShellTaskCoordinator } from './SuperShellTaskCoordinator'
-import {
-  PLUGIN_TASK_DIR,
-  PluginTaskCoordinator,
-} from './PluginTaskCoordinator'
-import { setPluginTaskController } from '../../backgroundTasks/pluginTaskController'
-import { setSuperShellTaskSink } from '../../backgroundTasks/superShellTaskSink'
-import { BackgroundShellHostBridge } from './BackgroundShellHostBridge'
+import { PluginTaskCoordinator } from './PluginTaskCoordinator'
 import { SubAgentCoordinator } from './SubAgentCoordinator'
 import { SessionFeedPublisher } from './SessionFeedPublisher'
-import { type RecoveredRunJsRow } from './recoverRunJsRows'
-import { type RecoveredTitleRow } from './recoverTitleRows'
-import { type RecoveredBashRow } from './recoverBashRows'
-import { type RecoveredSuperShellRow } from './recoverSuperShellRows'
+import type { RecoveredRunJsRow } from './recoverRunJsRows'
+import type { RecoveredTitleRow } from './recoverTitleRows'
+import type { RecoveredBashRow } from './recoverBashRows'
+import type { RecoveredSuperShellRow } from './recoverSuperShellRows'
 import { setSkillEventLogPersister } from '../../skillLibrary/skillInvocationLog'
-import { BridgeRequestRouter } from './BridgeRequestRouter'
 import { ManagerBootServices } from './ManagerBootServices'
-import { modContributionsState } from '../../mods/ui/contributionsState'
-import { modSlotFor, noteModSessionState, noteModSessionStop } from '../../mods/modSlotRegistry'
-import { agentReportInputOf } from '../../mods/modAgents'
-import { ENGINE_PROVIDER } from '../../mods/agentEvents'
 import { SessionInitOrchestrator } from './SessionInitOrchestrator'
 import { setMcpHostProvider, type McpHostAccess } from '../../mcp/mcpHost'
 import { TaskControlSurface } from './TaskControlSurface'
 import {
   ZERO_COUNTERS,
   type SubAgentRunState,
-  type OwnerRuntimeGlobals,
-  type SubAgentResult,
   type NexusTaskDeliveryResult,
   type NexusTaskState,
   type NexusFinishedTaskRecord,
 } from './taskTypes'
 import {
-  extractFinalAssistantText,
-  projectSubAgentTranscript,
-  forkDisplayLabel,
-  fastCallDisplayLabel,
-  runJsDisplayLabel,
   formatTaskNotifications,
   isNextPriorityTaskResult,
-  taskDeliveryKey,
   isSubAgentSessionId,
   isTeammateSessionId,
 } from './taskProjection'
-import { currentRenderCachePolicy } from '../../renderCache/runtimeRenderCache'
 import { SessionIdleWaiters } from './sessionIdleWaiters'
-import { PermissionRelayRouter, type RelayInit } from './PermissionRelayRouter'
+import type { RelayInit } from './PermissionRelayRouter'
 import type { ApprovalRelay } from './AgentPermissionCoordinator'
 import type { RuleEdit } from '../../permissions/ruleUpdates'
 
-const TOOL_DETAIL_CACHE_MAX = 64
+import {
+  createBridgeRouter,
+  createRuntimeHub,
+  createFsxSearch,
+  wireHostCapabilities,
+  createBootServices,
+  wireTerminals,
+} from './sessionManagerHostWiring'
+import {
+  createStorageCoordinator,
+  createSummaryRepo,
+  createMetaRecords,
+  createArchiveSettler,
+  createEnvironmentAtOpen,
+  createListMutations,
+} from './sessionManagerStorageWiring'
+import {
+  createEventRouter,
+  createPortRouter,
+  createPermissionRelay,
+  createFrameRouter,
+  createInitOrchestrator,
+} from './sessionManagerRoutingWiring'
+import {
+  createToolDetailLoader,
+  createTaskDelivery,
+  createFeed,
+  createSideTasks,
+  createShells,
+  createSuperShells,
+  createPluginTasks,
+  createRoutines,
+  createSubAgents,
+  createTaskControl,
+  wireTaskLeaves,
+} from './sessionManagerTaskWiring'
+import {
+  createTeams,
+  createChildSessions,
+  createProposals,
+  createChapters,
+  wireFamilyLeaves,
+  createFamily,
+} from './sessionManagerFamilyWiring'
+import type { SessionEntry } from './sessionEntry'
 
-type SessionEntry = {
-  worker: AgentRuntimeWorkerHandle
-  /** Unique token per worker instance. Stale events from a disposed
-   *  worker carry the old instanceId and are dropped by handleWorkerEmit. */
-  instanceId: string
-  ports: Set<MessagePort>
-  /** True for the sessions no user is looking at — background sub-agents,
-   *  teammates, headless routine runs. They own a real worker and a real
-   *  entry, but get no status baseline at bind: that is for a session a client
-   *  shows (see `bindSessionRuntime`). Set at registration rather than
-   *  inferred from `ports.size`, which is transiently 0 for a UI session whose
-   *  panel detached and would misclassify its re-bind. */
-  background?: boolean
-  // Set after `bindSessionRuntime` lands; the counter-persist write path.
-  conversationStore?: BrowserConversationStore
-  // A rename that arrived while the runtime existed but its store was not
-  // bound yet (the `createAgentRuntime` window — MCP connect sits in it).
-  // Applied through the store at bind, BEFORE the backfill write, so that
-  // write cannot overwrite `meta.json` from a store that never saw the title.
-  // Only the bound store writes `meta.json` while a runtime is bound; a
-  // manager-side write here would be a lost-update race against it.
-  pendingRename?: string
-  // A pin/unpin that arrived in the same pre-bind window; written with the
-  // identity patch at bind, for the same reason as `pendingRename`.
-  pendingPinned?: boolean
-  // A chapter-mark list written in the same pre-bind window (the whole list);
-  // written with the identity patch at bind (F-37).
-  pendingChapterMarks?: ChapterMark[]
-  // Persisted to `meta.json` at bind so the sidebar icon/title survive
-  // reload.
-  templateType?: string
-  // From the init payload only (never the sandbox fallback) — keeping unbound
-  // sessions promptable. Persisted at bind so resume re-binds the folder.
-  projectRoot?: string
-  // Teammate identity from the init payload (see SessionInitEntry).
-  spawnerSessionId?: string
-  teammateName?: string
-  // Synchronous projections; the store is the disk-of-record. Execution
-  // state (phase, retry, stopRequested) lives on the Worker / delivery queue.
-  model: BrowserLlmSelection | null
-  counters: BrowserSessionCounters
-  needsAnswer: boolean
-  // What the halting control waits on the person for, while one does (F-25).
-  waitingFor?: SessionWaitingFor
-  // The last terminal reason a full snapshot carried: the summary's turn ending (F-36).
-  lastTerminalReason?: string
-  // When that turn ended, and the first sentence of the reply it ended on (F-36).
-  lastTerminalAt?: number
-  lastReply?: string
-  // How many replies with text the transcript holds, read at each full snapshot (F-17).
-  replies?: number
-  // Init failed → the next worker.init must re-dispatch instead of reusing a
-  // runtime-less worker (P-1).
-  initFailed?: boolean
-  // Rebind revision: only the NEWEST ready commits pointers/stub deletion
-  // (P-1).
-  rebindOperationId?: number
-  // Per-runtime globals snapshot captured at worker.ready — the sub-agent
-  // ownerGlobals restore source; never re-read from the shared process slot.
-  runtimeGlobals?: OwnerRuntimeGlobals
-}
+const TOOL_DETAIL_CACHE_MAX = 64
 
 
 export type SharedWorkerSessionManagerOptions = {
@@ -307,96 +204,47 @@ export class SharedWorkerSessionManager {
   // emit closure + storage-backend pass-through live in the factory; the
   // sessions map (whose entry shape differs per caller) stays here.
   // Assigned in the constructor — it wraps `options.createWorker`.
-  private readonly workerFactory: SessionWorkerFactory
-  private readonly bootServices: ManagerBootServices
+  readonly workerFactory: SessionWorkerFactory
+  readonly bootServices: ManagerBootServices
   /** Ends a session's terminals with its runtime (F-31); assigned in the constructor. */
-  private readonly closeTerminalsForSession: (sessionId: string) => void
+  readonly closeTerminalsForSession: (sessionId: string) => void
   /** The `fsx` file search (F-9): its children run on the runtime's host port. */
-  private readonly fsxSearch: FsxSearchService
-  private readonly initOrchestrator: SessionInitOrchestrator
-  private readonly taskControl: TaskControlSurface
-  private readonly sessions = new Map<string, SessionEntry>()
+  readonly fsxSearch: FsxSearchService
+  readonly initOrchestrator: SessionInitOrchestrator
+  readonly taskControl: TaskControlSurface
+  readonly sessions = new Map<string, SessionEntry>()
   /** Requests waiting for a session's turn to end (`theme.useLook`). */
-  private readonly idleWaiters = new SessionIdleWaiters(sessionId => this.sessions.get(sessionId)?.worker.isBusy() ?? false)
-  private readonly worktreeSettles = new Map<string, Promise<void>>()
+  readonly idleWaiters = new SessionIdleWaiters(sessionId => this.sessions.get(sessionId)?.worker.isBusy() ?? false)
+  readonly worktreeSettles = new Map<string, Promise<void>>()
   /** Which panel opened each session — where its boot progress is published. */
-  private readonly panelOfSession = new Map<string, string>()
+  readonly panelOfSession = new Map<string, string>()
   /** Sessions whose in-memory counters changed during the current turn. */
-  private readonly dirtySessionCounters = new Set<string>()
+  readonly dirtySessionCounters = new Set<string>()
   /** Sessions a `session.delete` is tearing down; metadata writes for them are refused. */
-  private readonly deletingSessions = new Set<string>()
+  readonly deletingSessions = new Set<string>()
   /** Compatibility state for worker handles without explicit boundary returns. */
-  private readonly legacyStreamEndedSessions = new Set<string>()
-  private readonly bridgeRouter = new BridgeRequestRouter({
-    getSessionWorker: sessionId => this.sessions.get(sessionId)?.worker,
-    listSessionIds: () => this.sessions.keys(),
-    hasLiveTurn: () =>
-      [...this.sessions.values()].some(entry => entry.worker.isBusy() || entry.worker.isHaltedOnUser()),
-    onDirectTransportChanged: transport => {
-      this.runtimeHub.handleDirectTransportChanged(transport)
-      if (transport) {
-        this.bootServices.onDirectTransportAttached(transport)
-        this.maybeAdoptPersistentShells()
-        this.notifySessionsOfHostTransport()
-        void this.storageCoordinator
-          .handleDirectTransportAttached()
-          .catch(error => {
-            this.tracer.event('worker.manager.storage.refreshFailed', {
-              attrs: {
-                message:
-                  error instanceof Error ? error.message : String(error),
-              },
-            })
-          })
-      } else {
-        this.storageCoordinator.handleDirectTransportDetached()
-        this.bootServices.onDirectTransportDetached()
-      }
-    },
-  })
+  readonly legacyStreamEndedSessions = new Set<string>()
+  readonly bridgeRouter = createBridgeRouter(this)
   // The UI ⇄ Runtime protocol hub: one ClientConnection per `bridge.attachRuntimePort`.
   // `runtimeVersion` is the bridge interface version.
-  private readonly runtimeHub = new RuntimeHub({
-    getDirectBridgeTransport: () => this.bridgeRouter.getDirectTransport(),
-    createBridgeRequestId: () => this.generateBridgeRequestId(),
-    applyAgentSettingsToAllSessions: config =>
-      this.applyAgentSettingsToAllSessions(config),
-    reloadPluginsOnAllSessions: () => this.reloadPluginsOnAllSessions(),
-    reloadModsOnAllSessions: () => this.reloadModsOnAllSessions(),
-    whenSessionIdle: (sessionId, signal, onWaiting) => this.idleWaiters.wait(sessionId, signal, onWaiting),
-    submitToSession: (sessionId, payload) => {
-      if (!this.sessions.has(sessionId) || !this.runtimeSessionSurface) return false
-      this.runtimeSessionSurface.submit(sessionId, payload)
-      return true
-    },
-    runtimeVersion: `interface-${NEXUS_INTERFACE_VERSION}`,
-    resolveHomeDir: () => this.storageCoordinator.resolveHomeDir(),
-    readStoredReviewSnapshot: sessionId => this.metaRecords.readStoredReviewSnapshot(sessionId),
-    // A client started viewing a session: it needs that session's full status,
-    // not a delta against a state it never saw.
-    onPresenceChanged: change => {
-      if (change.viewing) this.feed.announceStatus(change.viewing)
-    },
-    sessionProjectRoots: () => this.sessionProjectRoots(),
-    panelOfSession: sessionId => this.panelOfSession.get(sessionId),
-  })
+  readonly runtimeHub = createRuntimeHub(this)
   // The protocol's session surface: `session.*` / `task.*` /
   // `diag.traceFlush` requests and the `sessions` / `session/<id>/*` / `tasks` /
   // `diag/trace` topics, as a strangler over this Manager's port protocol — the
   // hub's ONE virtual port goes through `portRouter.handle` like a page port,
   // and what the Manager posts back to it is published to topics. Installed in
   // the constructor (needs `portRouter`, a later field).
-  private runtimeSessionSurface: SessionSurface | null = null
+  runtimeSessionSurface: SessionSurface | null = null
   // Port subscription state is owned by the SharedWorkerPortHub (PR 8):
   // the connected-port set, per-port session subscriptions, and the
   // toolCallId → ports reverse index all live there. The Manager drives
   // the hub from the connect/disconnect/subscribe lifecycle and reads
   // subscribers back for broadcasts.
-  private readonly portHub = new SharedWorkerPortHub()
+  readonly portHub = new SharedWorkerPortHub()
   // Tool-call detail LRU. Entries land here either via proactive
   // persistence (`worker.toolDetailPersisted`) or via explicit fs load
   // when a late subscriber asks for an id the worker never touched.
-  private readonly toolDetails = new LruMap<
+  readonly toolDetails = new LruMap<
     string,
     BrowserToolCallDetailRecord | null
   >(TOOL_DETAIL_CACHE_MAX)
@@ -405,36 +253,36 @@ export class SharedWorkerSessionManager {
   // "Super Edit" section survives an app restart even though the registry's
   // local_js records are worker-lifetime-only. The publisher merges these,
   // skipping call ids the registry still knows. Cleared on session dispose.
-  private readonly recoveredRunJs = new Map<string, RecoveredRunJsRow[]>()
+  readonly recoveredRunJs = new Map<string, RecoveredRunJsRow[]>()
   // Same restart-recovery story for background shells (`local_bash`): the
   // registry's shell records are worker-lifetime-only, but a loaded session's
   // transcript still holds every backgrounded command + its output-file path,
   // so the drawer's shell rows survive an app restart. The process itself is
   // long dead — this is read-only history (no Stop/Resume). Cleared on dispose.
-  private readonly recoveredBash = new Map<string, RecoveredBashRow[]>()
+  readonly recoveredBash = new Map<string, RecoveredBashRow[]>()
   // …and for SuperShell runs (`local_supershell`), which also need each call's
   // tool-detail sidecar: only the sidecar names a detached run's task id, whose
   // outcome is a later notification or TaskOutput read (recoverSuperShellRows.ts).
   // Cleared on dispose.
-  private readonly recoveredSuperShell = new Map<string, RecoveredSuperShellRow[]>()
+  readonly recoveredSuperShell = new Map<string, RecoveredSuperShellRow[]>()
   // …and for the session-title namer (`local_fast`, Sub-agents section): each
   // title it stored is an `ai-title` transcript entry, rebuilt into a finished
   // row. Only titles from before `lifetimeStartedAt` — later ones still have
   // their registry record. Cleared on dispose.
-  private readonly recoveredTitles = new Map<string, RecoveredTitleRow[]>()
+  readonly recoveredTitles = new Map<string, RecoveredTitleRow[]>()
   // The conversation each CLI session recorded in this runtime (F-34): a
   // worker's store persists its own metadata before it binds, which can
   // overwrite the record on disk, so the bind restores it from here.
-  private readonly recordedCliConversations = new Map<string, CliConversationRecord>()
-  private readonly lifetimeStartedAt = Date.now()
+  readonly recordedCliConversations = new Map<string, CliConversationRecord>()
+  readonly lifetimeStartedAt = Date.now()
   // Sessions whose restart-recovered drawer rows have already been rebuilt this
   // lifetime — the LAZY gate. The transcript scan runs at most once per session,
   // triggered by the Background Tasks drawer opening (`task.recoverBackground`),
   // never eagerly on load. Cleared on dispose so a reopened session re-recovers.
-  private readonly backgroundRecovered = new Set<string>()
+  readonly backgroundRecovered = new Set<string>()
   // Recoveries still in flight. A Super Shell detail loaded meanwhile waits for
   // them, so a detached run shows its result instead of its hand-off.
-  private readonly backgroundRecoveries = new Map<string, Promise<void>>()
+  readonly backgroundRecoveries = new Map<string, Promise<void>>()
   // Restart persistence for the Skills-tab invocation event log
   // (`skillInvocationLog`, realm-global + in-memory). The Manager owns storage,
   // so it registers a write-through persister at construction and coalesces each
@@ -443,11 +291,11 @@ export class SharedWorkerSessionManager {
   // lifetime, promise-cached below — so the loaded/failed history
   // survives a process restart. See `ToolDetailLoader.ensureSkillEventsRecovered` /
   // `ToolDetailLoader.flushSkillEventsPersist`.
-  private readonly skillEventsWriteTimers = new Map<
+  readonly skillEventsWriteTimers = new Map<
     string,
     ReturnType<typeof setTimeout>
   >()
-  private readonly skillEventsRecovery = new Map<string, Promise<void>>()
+  readonly skillEventsRecovery = new Map<string, Promise<void>>()
   // Live trace subscribers, owned by the DiagnosticsHub (PR 8). Each entry
   // maps a port to an optional traceId filter (undefined = receive every
   // record). The hub pushes `trace.record` to each entry as spans land in
@@ -459,11 +307,11 @@ export class SharedWorkerSessionManager {
   private readonly diagnostics = new DiagnosticsHub()
   // Single shared tracer for this realm. Records all spans across the
   // manager and every per-session BrowserRuntimeWorker.
-  private readonly tracer = installSessionTracer({ context: 'worker' })
+  readonly tracer = installSessionTracer({ context: 'worker' })
   // Worker-realm console capture (console.warn/error + uncaught errors),
   // shared across the manager and every per-session worker in this realm.
   // Patches the global console once; the originals are still called.
-  private readonly workerLogBuffer = installWorkerLogCapture()
+  readonly workerLogBuffer = installWorkerLogCapture()
   // ---- Session-transcript storage ----------------
   // Backend bring-up (grouped home-anchored vs legacy flat layout), the
   // memoized home-dir probe, and per-session storage routing live in the
@@ -472,21 +320,8 @@ export class SharedWorkerSessionManager {
   // post-storage boot subsystems from `onStorageReady`. The read-only
   // getters below keep the Manager's many read sites (`this.storage.…`)
   // unchanged; every writer lives inside the coordinator.
-  private readonly storageCoordinator = new SessionStorageCoordinator({
-    getDirectBridgeTransport: () => this.bridgeRouter.getDirectTransport(),
-    onStorageReady: () => {
-      // Sidebar summary preload — background, throttled; nothing on the
-      // boot-critical path awaits it (the worker.init reconcile does its own
-      // targeted read, see `reconcilePersistedSessionBinding`).
-      void this.summaryRepo.preloadFsSummaries()
-      // Provider trust is needed synchronously when a frame is rendered, so
-      // it is cached here. The AUTHORITATIVE read is the async one the spawn
-      // path does (SpawnAgentTool) — this cache only labels messages.
-      void this.refreshProviderTrust()
-      this.bootServices.onStorageReady()
-    },
-  })
-  private get storage() {
+  readonly storageCoordinator = createStorageCoordinator(this)
+  get storage() {
     return this.storageCoordinator.getStorage()
   }
   /** Cached session-provider to trust lookup (`loadSessionTrustResolver`);
@@ -495,13 +330,13 @@ export class SharedWorkerSessionManager {
   private providerTrust:
     | ((pinnedProviderId: string | undefined) => ProviderTrust)
     | null = null
-  private get groupedStorage() {
+  get groupedStorage() {
     return this.storageCoordinator.getGroupedStorage()
   }
-  private get homeDir() {
+  get homeDir() {
     return this.storageCoordinator.getHomeDir()
   }
-  private get storagePath() {
+  get storagePath() {
     return this.storageCoordinator.storageRoot()
   }
   // ---- Session read-model caches ------------------
@@ -510,164 +345,27 @@ export class SharedWorkerSessionManager {
   // repository. The getters below keep the Manager's many map call sites
   // (`this.sessionMeta.…` / `this.fsSummaries.…`) unchanged; the
   // preload's "sidebar snap" broadcast stays here (it needs the ports).
-  private readonly summaryRepo = new SessionSummaryRepository(
-    this.storageCoordinator,
-    {
-      tracer: this.tracer,
-      isSessionLive: sessionId => this.sessions.has(sessionId),
-      onPreloadComplete: () => {
-        // After preload, send each fs-only session to list subscribers so
-        // their sidebar snaps from "live only" to the full list. Per-session
-        // subscribers already see their targets via the subscribe handler's
-        // immediate flush, so they don't need anything here.
-        const listSubscribers = this.getListSubscribers()
-        if (listSubscribers.length === 0) return
-        const snapshot = {
-          type: 'session.list' as const,
-          payload: { sessions: this.buildSessionInfoList() },
-        }
-        for (const port of listSubscribers) {
-          port.postMessage(snapshot)
-        }
-      },
-      notifySessionUpserted: sessionId => this.notifySessionUpserted(sessionId),
-    },
-  )
-  private get sessionMeta() {
+  readonly summaryRepo = createSummaryRepo(this)
+  get sessionMeta() {
     return this.summaryRepo.liveMeta
   }
-  private get fsSummaries() {
+  get fsSummaries() {
     return this.summaryRepo.fsSummaries
   }
   // Fork copies and complete-session writes (fork, import, child records).
-  private readonly bundles = new SessionBundleWriter(this.storageCoordinator, this.summaryRepo)
+  readonly bundles = new SessionBundleWriter(this.storageCoordinator, this.summaryRepo)
   // ---- Worker-event dispatch ----------------------
   // The dispatch ORDER for per-session worker outbound events lives in
   // the router; the Manager implements the branch bodies that still need
   // its state (sessions map, routine registry, subscriber ports) as the
   // host methods below. The sub-agent interception lives on the
   // SubAgentCoordinator.
-  private readonly eventRouter = new WorkerEventRouter(this.summaryRepo, {
-    isCurrentInstance: (sessionId, instanceId) => {
-      // Instance guard. A stale worker (disposed and replaced for
-      // the same sessionId) may still emit late events. Drop them if the
-      // instanceId no longer matches the current session entry.
-      const entry = this.sessions.get(sessionId)
-      if (!entry || entry.instanceId !== instanceId) return false
-      return true
-    },
-    captureRuntimeGlobalsOnReady: sessionId =>
-      this.captureRuntimeGlobalsOnReady(sessionId),
-    trackNeedsAnswerFromSnapshot: (sessionId, snapshot) =>
-      this.trackNeedsAnswerFromSnapshot(sessionId, snapshot),
-    refreshSessionStatus: sessionId => {
-      this.feed.emitStatus(sessionId)
-      currentRenderCachePolicy()?.noteBusyChanged()
-      this.idleWaiters.check(sessionId)
-      this.bridgeRouter.onSessionIdle()
-    },
-    interceptHeadlessEmit: (sessionId, message) =>
-      this.routines.interceptEmit(sessionId, message),
-    interceptSubAgentEmit: (sessionId, message) =>
-      this.subAgents.interceptEmit(sessionId, message),
-    observeSessionEvent: (sessionId, message) =>
-      this.childReports.observe(sessionId, message),
-    routeBridgeRequest: (sessionId, payload) =>
-      this.routeBridgeRequest(sessionId, payload),
-    recordPersistedToolDetail: (toolCallId, detail) => {
-      this.toolDetails.set(toolCallId, detail)
-      this.notifyToolDetailReady(toolCallId, detail)
-    },
-    broadcastToSessionPorts: (sessionId, message) => {
-      const session = this.sessions.get(sessionId)
-      if (!session) return
-      const tagged = { ...message, sessionId }
-      for (const port of session.ports) {
-        port.postMessage(tagged)
-      }
-    },
-  })
+  private readonly eventRouter = createEventRouter(this)
   // ---- Inbound port-message dispatch ---------------
   // The router owns WHICH branch runs per inbound message type (and the
   // trivial reply envelopes); the Manager implements the branch bodies
   // that need its state as the named host methods below.
-  private readonly portRouter = new PortMessageRouter({
-    handleSessionMessage: (port, message) =>
-      this.frameRouter.handleSessionMessage(port, message),
-    setHostBridgePort: (port, fromRuntimeHost) => this.bridgeRouter.setHostPort(port, { fromRuntimeHost }),
-    hostBridgePortGone: port => this.bridgeRouter.windowPortGone(port),
-    handlePortDisconnect: port => this.handlePortDisconnect(port),
-    attachRuntimePort: (port, homeDir, panelId, delegate) =>
-      this.runtimeHub.attachPort(port, homeDir, panelId, delegate),
-    buildSessionInfoList: () => this.buildSessionInfoList(),
-    detachSessionPort: (sessionId, port) =>
-      this.detachSessionPort(sessionId, port),
-    deleteSession: (port, sessionId, requestId) =>
-      void this.listMutations.enqueueSessionDelete(port, sessionId, requestId),
-    retitleSession: (port, sessionId, title, requestId) =>
-      void this.listMutations.handleSessionRename(port, sessionId, title, requestId),
-    pinSession: (port, sessionId, pinned, requestId) =>
-      void this.listMutations.handleSessionPin(port, sessionId, pinned, requestId),
-    detachSession: (port, sessionId, requestId) =>
-      void this.listMutations.handleSessionDetach(port, sessionId, requestId),
-    archiveSession: (port, sessionId, archived, requestId) =>
-      void this.listMutations.handleSessionArchive(port, sessionId, archived, requestId),
-    forkSession: (
-      port,
-      fromSessionId,
-      cutUuid,
-      requestId,
-      moveCutMessageToDraft,
-      title,
-      replacesSource,
-      retarget,
-      sideChat,
-    ) =>
-      void this.listMutations.handleSessionFork(
-        port,
-        fromSessionId,
-        cutUuid,
-        requestId,
-        moveCutMessageToDraft,
-        title,
-        replacesSource,
-        retarget,
-        sideChat,
-      ),
-    handleTaskStop: (port, message) => this.handleTaskStop(port, message),
-    handleTaskResume: (port, message) => this.handleTaskResume(port, message),
-    handleTaskTranscript: (port, message) =>
-      this.handleTaskTranscript(port, message),
-    handleTaskTurnDiff: (port, message) => {
-      const { sessionId, requestId, turnIndex } = message
-      port.postMessage({
-        type: 'task.turnDiff',
-        payload: {
-          sessionId,
-          requestId,
-          turnIndex,
-          files: this.subAgents.turnDiffFiles(sessionId, turnIndex),
-        },
-      })
-    },
-    handleSessionTranscript: (port, message) =>
-      this.handleSessionTranscript(port, message),
-    handleRecoverBackground: message =>
-      void this.backgroundRows.handleRecoverBackground(message.sessionId),
-    handleSubscribe: (port, all, sessionIds) =>
-      this.handleSubscribe(port, all, sessionIds),
-    handleUnsubscribe: (port, all, sessionIds) =>
-      this.handleUnsubscribe(port, all, sessionIds),
-    handleToolDetailSubscribe: (port, toolCallIds, sessionIdHint) =>
-      this.toolDetailLoader.handleToolDetailSubscribe(port, toolCallIds, sessionIdHint),
-    handleToolDetailUnsubscribe: (port, toolCallIds) =>
-      this.toolDetailLoader.handleToolDetailUnsubscribe(port, toolCallIds),
-    handleTraceFlush: (port, requestId) =>
-      this.handleTraceFlush(port, requestId),
-    handleTraceSubscribe: (port, traceId) =>
-      this.handleTraceSubscribe(port, traceId),
-    handleTraceUnsubscribe: port => this.handleTraceUnsubscribe(port),
-  })
+  readonly portRouter = createPortRouter(this)
 
   // ---------- Routines subsystem (cron / scheduled / remote-triggered) ----------
   //
@@ -676,267 +374,85 @@ export class SharedWorkerSessionManager {
   // (and background sub-agents / teammates) inherit the same
   // model/cwd/agentLoopSettings the user just used. The headless run
   // lifecycle itself lives on the RoutineCoordinator below.
-  private lastInitTemplate: AgentRuntimeWorkerInitPayload | null = null
+  lastInitTemplate: AgentRuntimeWorkerInitPayload | null = null
   // The host half of every init payload (hostManifest, env, locale, storage
   // paths, trace gates, …), published by the desktop page
   // (`runtime.publishHostEnvironment`). `session.open` builds a session's init
   // from it, so a client that is not the desktop can open sessions too.
-  private hostEnvironment: HostEnvironment | null = null
+  hostEnvironment: HostEnvironment | null = null
   // Teammate lifecycle (registry + mailbox + aborts + spawn/deliver/
   // shutdown/teardown + lead inbox drain) is owned by the TeamCoordinator.
   // Assigned in the constructor (it needs the worker factory).
-  private readonly teams: TeamCoordinator
+  readonly teams: TeamCoordinator
   // Child sessions (F-36): a session another session starts, fresh or forked.
   // Assigned in the constructor beside the teams.
   private readonly childSessions: ChildSessionCoordinator
   // A child's turn ends as a report to its parent, and the parent's model
   // is woken to read reports when it is safe to (F-36).
-  private readonly childReports: ChildReportCoordinator
+  readonly childReports: ChildReportCoordinator
   /** Child-session proposals (F-36): each session's cards, runtime-owned. */
-  private readonly proposals: ProposalBoard
+  readonly proposals: ProposalBoard
   /** Chapter marks (F-37): each session's marked places, runtime-owned. */
   private readonly chapters: ChapterBook
   /** The start state of each session another session is starting, for the
    *  list projection; cleared once the first turn is queued, kept on failure. */
-  private readonly startStates = new Map<string, ChildStartState>()
+  readonly startStates = new Map<string, ChildStartState>()
   // The sessions of this runtime as a model sees them (F-36): list, describe,
   // read, message, stop, archive, detach. Assigned in the constructor.
-  private readonly family: SessionFamilyCoordinator
+  readonly family: SessionFamilyCoordinator
   // The two coalesced UI feeds — `session.currentState` (topbar pill,
   // composer gate) + `session.summary` (sidebar rows, Background Tasks
   // drawer) — live on the SessionFeedPublisher, which
   // also owns the current-session pointer. The Manager keeps the public
   // mark*/bind/setModel wrappers as the write points.
-  private readonly feed: SessionFeedPublisher
+  readonly feed: SessionFeedPublisher
   // Unified task data is owned by the TaskRegistry (PR 6A integration):
   // live tasks, finished records, and the public-taskId → native-id index
   // all live there. The Manager drives the registry from register/finalize/
   // cascade and reads back via type-narrowed accessors.
-  private readonly taskRegistry = new TaskRegistry<NexusTaskState, NexusFinishedTaskRecord>()
+  readonly taskRegistry = new TaskRegistry<NexusTaskState, NexusFinishedTaskRecord>()
   // Sub-agent and teammate asks shown in their owner's session; owner rule edits to descendants (F-13).
-  private readonly permissionRelay = new PermissionRelayRouter({
-    workerOf: sessionId => this.sessions.get(sessionId)?.worker,
-    sessionIds: () => this.sessions.keys(),
-    isHeadless: sessionId => this.routines.has(sessionId),
-    subAgentOf: sessionId => {
-      const run =
-        this.taskRegistry.getLiveByType(sessionId, 'local_agent') ??
-        this.taskRegistry.getFinishedByType(sessionId, 'local_agent')
-      if (!run) return undefined
-      const live = this.taskRegistry.getLiveByType(sessionId, 'local_agent')
-      return {
-        spawnerSessionId: run.spawnerSessionId,
-        taskId: run.taskId,
-        description: run.description,
-        agentType: run.agentType,
-        ...(live?.background ? { background: true } : {}),
-      }
-    },
-    stopForDeniedAsk: sessionId => {
-      this.subAgents.stopRun(sessionId, { deniedAsk: true })
-    },
-    teammateOf: sessionId => {
-      const entry = this.sessions.get(sessionId)
-      return entry?.spawnerSessionId
-        ? { leadSessionId: entry.spawnerSessionId, ...(entry.teammateName ? { name: entry.teammateName } : {}) }
-        : undefined
-    },
-  })
+  private readonly permissionRelay = createPermissionRelay(this)
   // Side-task lifecycle (fork + fast-call) is owned by the SideTaskCoordinator.
-  private readonly sideTasks: SideTaskCoordinator
+  readonly sideTasks: SideTaskCoordinator
   // The headless routine-run lifecycle (registry + spawn/turn/finalize/
   // stop + emit interception, with the single terminal
   // authority) is owned by the RoutineCoordinator. Assigned in the
   // constructor (it needs the worker factory).
-  private readonly routines: RoutineCoordinator
+  readonly routines: RoutineCoordinator
   // Background shell lifecycle is owned by the BackgroundShellCoordinator.
-  private readonly shells: BackgroundShellCoordinator
-  private readonly superShells: SuperShellTaskCoordinator
-  private readonly pluginTasks: PluginTaskCoordinator
+  readonly shells: BackgroundShellCoordinator
+  readonly superShells: SuperShellTaskCoordinator
+  readonly pluginTasks: PluginTaskCoordinator
   /** Per owning session: the read of its plugin task files, once per
    *  lifetime (`ToolDetailLoader.restorePluginTasksFromDisk`). */
-  private readonly pluginTaskRestores = new Map<string, Promise<void>>()
+  readonly pluginTaskRestores = new Map<string, Promise<void>>()
   // Sub-agent waiter management + queries are owned by the SubAgentCoordinator.
-  private readonly subAgents: SubAgentCoordinator
+  readonly subAgents: SubAgentCoordinator
   /** Tool-call detail, restart recovery and disk restores (`ToolDetailLoader`). */
-  private readonly toolDetailLoader = new ToolDetailLoader({
-    sessions: this.sessions,
-    portHub: this.portHub,
-    toolDetails: this.toolDetails,
-    recoveredRunJs: this.recoveredRunJs,
-    recoveredBash: this.recoveredBash,
-    recoveredSuperShell: this.recoveredSuperShell,
-    recoveredTitles: this.recoveredTitles,
-    lifetimeStartedAt: this.lifetimeStartedAt,
-    backgroundRecoveries: this.backgroundRecoveries,
-    skillEventsWriteTimers: this.skillEventsWriteTimers,
-    skillEventsRecovery: this.skillEventsRecovery,
-    storageCoordinator: this.storageCoordinator,
-    getStorage: () => this.storage,
-    getFsSummaries: () => this.fsSummaries,
-    taskRegistry: this.taskRegistry,
-    pluginTaskRestores: this.pluginTaskRestores,
-    getFeed: () => this.feed,
-    getPluginTasks: () => this.pluginTasks,
-    getSubAgents: () => this.subAgents,
-    notifyToolDetailReady: (toolCallId, detail) => this.notifyToolDetailReady(toolCallId, detail),
-  })
+  readonly toolDetailLoader = createToolDetailLoader(this)
   // Task delivery now owned by TaskDeliveryQueue. Flushed (injected as
   // one re-activation turn) when the parent is idle and not suppressed.
-  private readonly taskDelivery = new TaskDeliveryQueue<NexusTaskDeliveryResult>({
-    turnSink: {
-      enqueueDeliveryTurn: (spawnerSessionId, prompt) => {
-        // Report the outcome explicitly. A missing
-        // entry in the SharedWorker means the session was DELETED (page
-        // reload/detach never removes entries), so the queue drops the
-        // batch instead of parking it forever.
-        const session = this.sessions.get(spawnerSessionId)
-        if (!session) return 'parent_gone' as const
-        session.worker.enqueueSubmit(
-          {
-            type: 'worker.submitMessage',
-            sessionId: spawnerSessionId,
-            payload: { prompt },
-          } as SessionWorkerInboundMessage,
-          SUBMIT_PRIORITY.delivery,
-        )
-        return 'accepted' as const
-      },
-    },
-    stateReader: {
-      isBusy: (sessionId) => {
-        if (this.subAgents?.holdsDeliveryFor(sessionId)) return true
-        const session = this.sessions.get(sessionId)
-        return session ? session.worker.isBusy() : false
-      },
-      needsAnswer: (sessionId) => {
-        const session = this.sessions.get(sessionId)
-        if (!session) return false
-        return snapshotNeedsAnswer(session.worker.getSnapshot())
-      },
-    },
-    formatBatch: (results) => formatTaskNotifications(results),
-    taskIdOf: (result) => taskDeliveryKey(result),
-  })
+  readonly taskDelivery = createTaskDelivery(this)
 
-  private readonly metaRecords: SessionMetaRecords = new SessionMetaRecords({
-    sessions: this.sessions,
-    runtimeHub: this.runtimeHub,
-    storageCoordinator: this.storageCoordinator,
-    deletingSessions: this.deletingSessions,
-    startStates: this.startStates,
-    taskDelivery: this.taskDelivery,
-    tracer: this.tracer,
-    getStorage: () => this.storage,
-    getGroupedStorage: () => this.groupedStorage,
-    getFsSummaries: () => this.fsSummaries,
-    getHostEnvironment: () => this.hostEnvironment,
-    getTeams: () => this.teams,
-    awaitsStoreBind: (...args) => this.awaitsStoreBind(...args),
-    patchSessionRecord: (...args) => this.patchSessionRecord(...args),
-    readPersistedEntries: (...args) => this.readPersistedEntries(...args),
-  })
+  readonly metaRecords: SessionMetaRecords = createMetaRecords(this)
 
-  private readonly archiveSettler: SessionArchiveSettler = new SessionArchiveSettler({
-    sessions: this.sessions,
-    worktreeSettles: this.worktreeSettles,
-    bridgeRouter: this.bridgeRouter,
-    taskRegistry: this.taskRegistry,
-    getTeams: () => this.teams,
-    getCloseTerminalsForSession: () => this.closeTerminalsForSession,
-    getStorage: () => this.storage,
-    getFsSummaries: () => this.fsSummaries,
-    interruptSessionTurn: (...args) => this.interruptSessionTurn(...args),
-    stopRunningSubAgentsForParent: (...args) => this.stopRunningSubAgentsForParent(...args),
-    patchSessionRecord: (...args) => this.patchSessionRecord(...args),
-    sessionTerminalCwd: (...args) => this.sessionTerminalCwd(...args),
-    generateBridgeRequestId: (...args) => this.generateBridgeRequestId(...args),
-  })
+  readonly archiveSettler: SessionArchiveSettler = createArchiveSettler(this)
 
-  private readonly backgroundRows: BackgroundRowRecovery = new BackgroundRowRecovery({
+  readonly backgroundRows: BackgroundRowRecovery = new BackgroundRowRecovery({
     backgroundRecovered: this.backgroundRecovered,
     backgroundRecoveries: this.backgroundRecoveries,
     toolDetailLoader: this.toolDetailLoader,
     readPersistedEntries: (...args) => this.readPersistedEntries(...args),
   })
 
-  private readonly frameRouter: SessionFrameRouter = new SessionFrameRouter({
-    panelOfSession: this.panelOfSession,
-    sessions: this.sessions,
-    runtimeHub: this.runtimeHub,
-    taskDelivery: this.taskDelivery,
-    tracer: this.tracer,
-    getInitOrchestrator: () => this.initOrchestrator,
-    getProposals: () => this.proposals,
-    getChildReports: () => this.childReports,
-    getFsSummaries: () => this.fsSummaries,
-    getHostEnvironment: () => this.hostEnvironment,
-    getLastInitTemplate: () => this.lastInitTemplate,
-    interruptCascade: (...args) => this.interruptCascade(...args),
-    stopAsked: sessionId =>
-      noteModSessionStop(sessionId, { isTurnRunning: this.sessions.get(sessionId)?.worker.isBusy() === true }),
-    startEnvironmentAtOpen: (sessionId, templateType, replace, built) =>
-      this.environmentAtOpen.start(sessionId, templateType, replace, built),
-    folderExists: async path => {
-      const fs = this.bootServices.getManagerFs()
-      return fs ? (await fs.stat(path)).isDirectory() : true
-    },
-  })
+  readonly frameRouter: SessionFrameRouter = createFrameRouter(this)
 
   /** The environment a launch copies into a new session (F-9). */
-  private readonly environmentAtOpen = new EnvironmentAtOpen({
-    fs: () => this.bootServices.getManagerFs(),
-    homeDir: () => this.homeDir ?? undefined,
-    waitForInit: async sessionId => {
-      await this.sessions.get(sessionId)?.worker.waitForInit?.()
-    },
-    projectRoot: sessionId => this.getSessionProjectRoot(sessionId),
-    hasMessages: sessionId => this.sessionHasMessages(sessionId),
-    write: (sessionId, copy) => this.writeEnvironmentNow(sessionId, copy),
-    noteFolder: async path => {
-      if (!isSandboxProjectRoot(path)) await this.runtimeHub.workspace.update(state => withRecentFolder(state, path, Date.now()))
-    },
-  })
+  readonly environmentAtOpen = createEnvironmentAtOpen(this)
 
   /** Session-list mutations and the shared session disposal (`SessionListMutations`). */
-  private readonly listMutations = new SessionListMutations({
-    sessions: this.sessions,
-    deletingSessions: this.deletingSessions,
-    dirtySessionCounters: this.dirtySessionCounters,
-    legacyStreamEndedSessions: this.legacyStreamEndedSessions,
-    recoveredRunJs: this.recoveredRunJs,
-    recoveredBash: this.recoveredBash,
-    recoveredSuperShell: this.recoveredSuperShell,
-    recoveredTitles: this.recoveredTitles,
-    backgroundRecovered: this.backgroundRecovered,
-    skillEventsWriteTimers: this.skillEventsWriteTimers,
-    recordedCliConversations: this.recordedCliConversations,
-    startStates: this.startStates,
-    panelOfSession: this.panelOfSession,
-    summaryRepo: this.summaryRepo,
-    bundles: this.bundles,
-    taskDelivery: this.taskDelivery,
-    toolDetailLoader: this.toolDetailLoader,
-    getStorage: () => this.storage,
-    getGroupedStorage: () => this.groupedStorage,
-    getSessionMeta: () => this.sessionMeta,
-    getFsSummaries: () => this.fsSummaries,
-    getBootServices: () => this.bootServices,
-    getCloseTerminalsForSession: () => this.closeTerminalsForSession,
-    getRuntimeSessionSurface: () => this.runtimeSessionSurface,
-    getFeed: () => this.feed,
-    getTeams: () => this.teams,
-    getChildReports: () => this.childReports,
-    getProposals: () => this.proposals,
-    getFamily: () => this.family,
-    buildSessionInfo: sessionId => this.buildSessionInfo(sessionId),
-    getSubscribersFor: sessionId => this.getSubscribersFor(sessionId),
-    cascadeSubAgentsOnParentClose: sessionId => this.cascadeSubAgentsOnParentClose(sessionId),
-    awaitsStoreBind: entry => this.awaitsStoreBind(entry),
-    patchSessionRecord: (sessionId, patch, opts) => this.patchSessionRecord(sessionId, patch, opts),
-    cliConversationStore: () => this.cliConversationStore(),
-    sessionTerminalCwd: sessionId => this.sessionTerminalCwd(sessionId),
-  })
+  readonly listMutations = createListMutations(this)
 
   /**
    * Deliver a cron fire into an EXISTING session as a hidden, low-priority meta turn
@@ -1012,7 +528,7 @@ export class SharedWorkerSessionManager {
   // methods below stay here as the write points; they delegate the
   // fan-out to the feed.
 
-  private registerSessionEntry(
+  registerSessionEntry(
     sessionId: string,
     options: {
       worker: AgentRuntimeWorkerHandle
@@ -1069,7 +585,7 @@ export class SharedWorkerSessionManager {
    * which counts as blocking. Sub-agent and teammate sessions are live
    * `sessions` entries, so their phases are covered here too.
    */
-  private restartReadinessInputs(): RestartWorkInputs {
+  restartReadinessInputs(): RestartWorkInputs {
     const read = <T>(fn: () => T): T | null => {
       try {
         return fn()
@@ -1096,237 +612,19 @@ export class SharedWorkerSessionManager {
   }
 
   constructor(options: SharedWorkerSessionManagerOptions) {
-    this.fsxSearch = new FsxSearchService({
-      spawner: () => {
-        const transport = this.bridgeRouter.getDirectTransport()
-        if (!transport) return null
-        const manifest = this.hostEnvironment?.hostManifest ?? this.lastInitTemplate?.hostManifest ?? undefined
-        const primitives = createNativePrimitives({
-          transport,
-          createRequestId: () => this.generateBridgeRequestId(),
-          manifest,
-        })
-        return (spec, handlers) => primitives.shell.spawnArgvStream(spec, handlers)
-      },
-      publish: (id, payload, opts) => this.runtimeHub.broker.publish(id, payload, opts),
-      dropTopic: id => this.runtimeHub.broker.dropTopic(id),
-      connections: () => this.runtimeHub.list(),
-    })
-    this.runtimeHub.broker.registerProvider(this.fsxSearch.topicProvider())
-    const hostPrimitives = () => {
-      const transport = this.bridgeRouter.getDirectTransport()
-      if (!transport) return null
-      const manifest = this.hostEnvironment?.hostManifest ?? this.lastInitTemplate?.hostManifest ?? undefined
-      return {
-        manifest,
-        primitives: createNativePrimitives({
-          transport,
-          createRequestId: () => this.generateBridgeRequestId(),
-          manifest,
-        }),
-      }
-    }
-    this.runtimeHub.setSystemBrowser(createSystemBrowser({
-      spawner: () => {
-        const host = hostPrimitives()
-        return host ? (spec, handlers) => host.primitives.shell.spawnArgvStream(spec, handlers) : null
-      },
-      homeDir: () => this.homeDir ?? null,
-      opener: () => {
-        const host = hostPrimitives()
-        if (!host?.manifest?.primitives?.includes('ui.openExternal')) return null
-        return url => host.primitives.ui.openExternal(url)
-      },
-      appWindows: () => {
-        const host = hostPrimitives()
-        if (!host?.manifest?.primitives?.includes(APP_WINDOW_PRIMITIVE)) return null
-        return {
-          list: () => host.primitives.ui.listAppBrowsers(),
-          open: (browser, url) => host.primitives.ui.openAppWindow(browser, url),
-        }
-      },
-    }))
-    // `fsx`: client file access, resolved against the session's own cwd,
-    // project root and scratchpad as its worker last reported them.
-    registerFsxCapability(this.runtimeHub.registry, {
-      sessionRoots: sessionId => {
-        const entry = this.sessions.get(sessionId)
-        if (!entry) return null
-        const snapshot = entry.worker.getSnapshot()
-        const cwd = snapshot?.cwd ?? entry.projectRoot
-        if (!cwd) return null
-        const projectRoot = snapshot?.projectRoot ?? entry.projectRoot
-        const scratchpadDir = snapshot?.scratchpadDir
-        return { cwd, ...(projectRoot ? { projectRoot } : {}), ...(scratchpadDir ? { scratchpadDir } : {}) }
-      },
-      showInViewer: createFileViewerWindow(() => {
-        const transport = this.bridgeRouter.getDirectTransport()
-        const manifest = this.hostEnvironment?.hostManifest ?? this.lastInitTemplate?.hostManifest ?? undefined
-        if (!transport || !manifest?.capabilities.includes('webWindow')) return null
-        return createNativePrimitives({
-          transport,
-          createRequestId: () => this.generateBridgeRequestId(),
-          manifest,
-        }).webWindow
-      }),
-    }, this.fsxSearch)
-    // `customizePage` (F-35): this window's Customize tab, its page channel,
-    // the plugin or connector the page shows, looked up and installed on Add.
-    registerCustomizePageCapability(
-      this.runtimeHub.registry,
-      this.runtimeHub.broker,
-      new CustomizePageService(
-        createCustomizePageHostSource({
-          getTransport: () => this.bridgeRouter.getDirectTransport(),
-          getManifest: () => this.hostEnvironment?.hostManifest ?? this.lastInitTemplate?.hostManifest ?? undefined,
-          createRequestId: () => this.generateBridgeRequestId(),
-        }),
-        createDirectoryOfferDeps({
-          getContext: () => this.runtimeHub.context.webUiBridge,
-          getHandler: capability => {
-            initBuiltinWebUiBridgeHandlers()
-            return getWebUiBridgeHandler(capability)
-          },
-          createRequestId: () => this.generateBridgeRequestId(),
-        }),
-      ),
-    )
-    this.runtimeSessionSurface = installSessionSurface(this.runtimeHub, {
-      dispatch: (port, data) =>
-        this.portRouter.handle(port, { data } as MessageEvent),
-      attachSessionPort: (sessionId, port) => {
-        const session = this.sessions.get(sessionId)
-        if (!session) return false
-        session.ports.add(port)
-        return true
-      },
-      detachSessionPort: (sessionId, port) => this.detachSessionPort(sessionId, port),
-      subscribeSessionList: port => this.portHub.subscribe(port, true, []),
-      unsubscribeSessionList: port => this.portHub.unsubscribe(port, true, []),
-      getSessionSnapshot: sessionId =>
-        this.sessions.get(sessionId)?.worker.getSnapshot() ?? null,
-      getAgentChanges: sessionId => this.subAgents.changeSections(sessionId),
-      buildSessionInfoList: () => this.buildSessionInfoList(),
-      buildSessionSummary: () => this.feed.buildSummaryPayload(),
-      loadToolDetail: (sessionId, toolCallId) =>
-        this.toolDetailLoader.loadToolDetailForRuntime(sessionId, toolCallId),
-      loadPersistedTranscript: sessionId =>
-        this.loadPersistedTranscript(sessionId),
-      openSession: (port, open, panelId) => this.frameRouter.openSession(port, open, panelId),
-      knownProjectRoots: sessionScope => this.runtimeHub.knownProjectRoots(sessionScope),
-      publishHostEnvironment: environment => {
-        const taken = takePublishedEnvironment(this.hostEnvironment, hostEnvironmentOf(environment))
-        this.hostEnvironment = taken.environment
-        refreshTraceGates(this.sessions.values())
-        // A publish that only states the trace gates changes nothing below.
-        if (taken.gatesOnly) return
-        this.bootServices.onHostManifestChanged()
-        // Manifest gate: arm the runtime's remoteAccess driver only when
-        // the host advertises the capability. An older binary (no
-        // 'remoteAccess' in capabilities) leaves it disarmed so ZERO host
-        // calls are made — the no-interface-version-bump rule.
-        this.runtimeHub.setRemoteAccessSupported(
-          this.hostEnvironment.hostManifest?.capabilities?.includes('remoteAccess') ?? false,
-        )
-        // Same gate for the tab pictures a paired device may watch (F-24).
-        this.runtimeHub.setBrowserViewSupported(
-          this.hostEnvironment.hostManifest?.capabilities?.includes('browserView') ?? false,
-        )
-        // The manifest says whether the host serves the persistent shells the
-        // background-shell registry is built on.
-        this.maybeAdoptPersistentShells()
-      },
-      getRestartReadinessInputs: () => this.restartReadinessInputs(),
-      retireRuntime: () => retireRuntimeRealm(() => this.runtimeHub.dispose()),
-      flushTrace: () => ({
-        records: this.tracer.drain(),
-        logEntries: this.workerLogBuffer.drain(),
-      }),
-    })
+    this.fsxSearch = createFsxSearch(this)
+    wireHostCapabilities(this)
     this.workerFactory = new SessionWorkerFactory(options.createWorker, {
       onEmit: (sessionId, instanceId, message) =>
         this.handleWorkerEmit(sessionId, instanceId, message),
       getWorkerHost: () => this,
     })
-    this.initOrchestrator = new SessionInitOrchestrator({
-      getEntry: sessionId => this.sessions.get(sessionId),
-      ensureStorage: storagePath =>
-        this.storageCoordinator.ensureStorage(storagePath),
-      reconcilePersistedSessionBinding: (sessionId, payload) =>
-        this.summaryRepo.reconcilePersistedSessionBinding(sessionId, payload),
-      prepareWorkerStorageTarget: (sessionId, payload) =>
-        this.storageCoordinator.prepareWorkerStorageTarget(sessionId, payload),
-      prepareWorkerStorage: (sessionId, payload) =>
-        this.storageCoordinator.prepareWorkerStorage(sessionId, payload),
-      createWorker: (sessionId, backend) =>
-        this.workerFactory.create(sessionId, backend),
-      registerEntry: (sessionId, worker, instanceId, ports) =>
-        this.registerSessionEntry(sessionId, {
-          worker,
-          instanceId,
-          ports,
-        }),
-      isSessionMarkedShutdown: sessionId =>
-        this.isSessionMarkedShutdown(sessionId),
-      markSessionShutdown: (sessionId, shutdownAt, opts) =>
-        this.markSessionShutdown(sessionId, shutdownAt, opts),
-      wasTeammateTornDown: sessionId => this.teams.wasTornDown(sessionId),
-      projectRouteOf: sessionId =>
-        this.groupedStorage?.projectRouteOf(sessionId),
-      deleteSessionInDir: (projectDir, sessionId) =>
-        this.groupedStorage?.deleteSessionInDir(projectDir, sessionId) ??
-        Promise.resolve(),
-      setLastInitTemplate: payload => {
-        this.lastInitTemplate = payload
-        this.bootServices.onHostManifestChanged()
-      },
-      announceSessionStatus: sessionId => this.feed.announceStatus(sessionId),
-      notifySessionUpserted: sessionId => this.notifySessionUpserted(sessionId),
-      trace: (event, traceId, attrs) =>
-        this.tracer.event(event, { traceId, attrs }),
-    })
-    this.bootServices = new ManagerBootServices({
-      getDirectBridgeTransport: () => this.bridgeRouter.getDirectTransport(),
-      createBridgeRequestId: () => this.generateBridgeRequestId(),
-      getHomeDir: () => this.homeDir,
-      resolveHomeDir: () => this.storageCoordinator.resolveHomeDir(),
-      getLocale: () => this.hostEnvironment?.locale ?? this.lastInitTemplate?.locale,
-      reloadPluginsOnAllSessions: () => this.reloadPluginsOnAllSessions(),
-      getHostEnvironment: () => this.hostEnvironment,
-      getHostManifest: () =>
-        this.hostEnvironment?.hostManifest ?? this.lastInitTemplate?.hostManifest ?? null,
-      storageRoot: () => this.storagePath,
-      spawnHeadlessSession: params =>
-        this.routines.spawnHeadlessSession(params),
-      spawnAppRun: job => this.routines.spawnAppRun(job),
-      deliverRoutineToSession: params => this.deliverRoutineToSession(params),
-      canDeliverRoutineToSession: sessionId =>
-        this.canDeliverRoutineToSession(sessionId),
-      scheduleSummary: () => this.feed.scheduleSummary(),
-      isAnySessionBusy: () =>
-        [...this.sessions.values()].some(entry => entry.worker.isBusy()),
-      releaseIdleSessionCaches: () => {
-        releaseIdleReviewSessions(sessionId => this.sessions.get(sessionId)?.worker.isBusy() ?? false)
-        this.taskRegistry.compactSharedText()
-      },
-      getSessionCwd: sessionId => this.sessionTerminalCwd(sessionId),
-      cliConversations: this.cliConversationStore(),
-      trace: (event, data) =>
-        this.tracer.event(event, { attrs: data ?? {} }),
-    })
+    this.initOrchestrator = createInitOrchestrator(this)
+    this.bootServices = createBootServices(this)
     this.closeTerminalsForSession =
       options.closeTerminalsForSession ??
       (sessionId => this.bootServices.terminals.closeForSession(sessionId))
-    // The `terminal` capability and its topics (F-31), over the runtime's own
-    // terminal service: `manager`, and a CLI session's terminals `full` (F-34).
-    registerTerminalCapability(this.runtimeHub.registry, this.runtimeHub.broker, {
-      service: this.bootServices.terminals,
-      isCliSession: sessionId => cliOfTypeInAnyChannel(this.sessions.get(sessionId)?.templateType) !== undefined,
-    })
-    // A CLI session's running indicator follows its CLI (F-34).
-    this.bootServices.terminals.subscribe(event => {
-      if (event.kind === 'cliBusy') this.feed.scheduleSummary()
-    })
+    wireTerminals(this)
     setActiveSessionManager(this)
     // The hub owns the source-subscription lifecycle; the
     // Manager only supplies the ring buffers.
@@ -1334,30 +632,7 @@ export class SharedWorkerSessionManager {
       subscribeTrace: handler => this.tracer.subscribe(handler),
       subscribeWorkerLog: handler => this.workerLogBuffer.subscribe(handler),
     })
-    this.feed = new SessionFeedPublisher(this.taskRegistry, {
-      getSessionEntry: sessionId => this.sessions.get(sessionId),
-      sessionEntries: () => this.sessions.entries(),
-      sessionActivity: (sessionId, activity) =>
-        noteModSessionState(
-          sessionId,
-          activity.waitingFor !== undefined
-            ? { status: 'waiting', waitingFor: activity.waitingFor }
-            : { status: activity.isBusy ? 'busy' : 'idle' },
-        ),
-      getSubscribersFor: sessionId => this.getSubscribersFor(sessionId),
-      getListSubscribers: () => this.getListSubscribers(),
-      isViewed: sessionId => this.runtimeHub.presence.isViewed(sessionId),
-      notifyTurnEnd: (sessionId, prevPhase, nextPhase) =>
-        this.maybeNotifyTurnEnd(sessionId, prevPhase, nextPhase),
-      getFsSummaries: () => this.fsSummaries,
-      routineTasks: () => this.routines.all(),
-      sessionTimers: () => listSessionTimers(getRoutineRegistry()?.list() ?? []),
-      recoveredRunJsRows: () => this.recoveredRunJs.entries(),
-      recoveredBashRows: () => this.recoveredBash.entries(),
-      recoveredSuperShellRows: () => this.recoveredSuperShell.entries(),
-      recoveredTitleRows: () => this.recoveredTitles.entries(),
-      isCliBusy: sessionId => this.bootServices.terminals.cliBusy(sessionId),
-    })
+    this.feed = createFeed(this)
     // Write-through persistence for the Skills-tab invocation event log: the log
     // lives realm-global (its producers run in the runtime), but only the
     // Manager owns storage — so it drives the sidecar write from here. Coalesced
@@ -1366,548 +641,33 @@ export class SharedWorkerSessionManager {
     setSkillEventLogPersister(sessionId =>
       this.toolDetailLoader.scheduleSkillEventsPersist(sessionId),
     )
-    this.sideTasks = new SideTaskCoordinator(this.taskRegistry, {
-      scheduleSummary: () => this.feed.scheduleSummary(),
-      mintTaskHandle: (prefix) => mintTaskHandle(prefix as NexusTaskKind),
-      forkDisplayLabel: (start) => forkDisplayLabel(start as ForkTaskStart),
-      fastCallDisplayLabel: (qs) => fastCallDisplayLabel(qs),
-      runJsDisplayLabel: () => runJsDisplayLabel(),
-      extractFinalAssistantText: (msgs) => extractFinalAssistantText(msgs),
-      projectSubAgentTranscript: (msgs) => projectSubAgentTranscript(msgs),
-      evictFinishedOverCap: (kind, cap, onEvict, filter) =>
-        this.evictFinishedOverCap(
-          kind as NexusTaskKind,
-          cap,
-          onEvict,
-          filter,
-        ),
-    })
-    // Transport-facing shell plumbing (the persistent-shell + fs primitives,
-    // output-file path resolution) lives in the host bridge;
-    // the coordinator — the worker's background-shell registry
-    // — owns the start/poll/exit/stop lifecycle on top of it.
-    const shellBridge = new BackgroundShellHostBridge({
-      getTransport: () => this.bridgeRouter.getDirectTransport(),
-      getManifest: () =>
-        this.hostEnvironment?.hostManifest ??
-        this.lastInitTemplate?.hostManifest ??
-        null,
-      createRequestId: () => this.generateBridgeRequestId(),
-      getHomeDir: () => this.homeDir,
-      storageRoot: () => this.storagePath,
-      getSessionProjectRoot: spawnerSessionId =>
-        this.sessions.get(spawnerSessionId)?.projectRoot,
-      // The committed storage routing is authoritative for
-      // where the parent's files live; the entry's templateType feeds the
-      // unrouted fallback so a non-default-type unbound session's shell
-      // output never lands in the DEFAULT type's workspace.
-      projectRouteOf: spawnerSessionId =>
-        this.groupedStorage?.projectRouteOf(spawnerSessionId),
-      getSessionTemplateType: spawnerSessionId =>
-        this.sessions.get(spawnerSessionId)?.templateType,
-    })
-    this.shells = new BackgroundShellCoordinator(
-      this.taskRegistry,
-      shellBridge,
-      {
-        scheduleSummary: () => this.feed.scheduleSummary(),
-        deliverResult: (spawnerSessionId, result) =>
-          this.deliverTaskResult(spawnerSessionId, result),
-        dropPendingResult: (pred) => this.dropPendingTaskResult(pred),
-        getOutputPath: (spawnerSessionId, taskId, providedPath) =>
-          shellBridge.getOutputPath(spawnerSessionId, taskId, providedPath ?? undefined),
-        evictFinishedOverCap: (kind, cap, onEvict, filter) =>
-          this.evictFinishedOverCap(kind as NexusTaskKind, cap, onEvict, filter),
-        runningShellsChanged: (spawnerSessionId, running) =>
-          this.subAgents?.runningShellsChanged(spawnerSessionId, running),
-      },
-    )
-    this.superShells = new SuperShellTaskCoordinator(this.taskRegistry, {
-      scheduleSummary: () => this.feed.scheduleSummary(),
-      mintTaskHandle: () => mintTaskHandle('local_supershell'),
-      deliverResult: (spawnerSessionId, result) =>
-        this.deliverTaskResult(spawnerSessionId, result),
-      dropPendingResult: (pred) => this.dropPendingTaskResult(pred),
-      evictFinishedOverCap: (kind, cap) => this.evictFinishedOverCap(kind, cap),
-    })
-    this.pluginTasks = new PluginTaskCoordinator(this.taskRegistry, {
-      scheduleSummary: () => this.feed.scheduleSummary(),
-      mintTaskHandle: () => mintTaskHandle('local_plugin'),
-      deliverResult: (spawnerSessionId, result) =>
-        this.deliverTaskResult(spawnerSessionId, result),
-      dropPendingResult: (pred) => this.dropPendingTaskResult(pred),
-      evictFinishedOverCap: (kind, cap) => this.evictFinishedOverCap(kind, cap),
-      persist: (spawnerSessionId, taskId, json) =>
-        this.storageCoordinator.writeSubAgentTaskFile(
-          spawnerSessionId,
-          PLUGIN_TASK_DIR,
-          `${taskId}.json`,
-          json,
-        ),
-      raiseStop: (spawnerSessionId, e) => modSlotFor(spawnerSessionId)?.taskStop?.(e),
-      stopAgent: (agentId) => {
-        this.stopSubAgent(agentId)
-      },
-    })
-    this.routines = new RoutineCoordinator(this.taskRegistry, {
-      getInitTemplate: () => this.lastInitTemplate,
-      prepareWorkerStorage: (sessionId, payload) =>
-        this.storageCoordinator.prepareWorkerStorage(sessionId, payload),
-      createWorker: (sessionId, backend) =>
-        this.workerFactory.create(sessionId, backend),
-      registerSessionEntry: (sessionId, worker, instanceId, binding) => {
-        this.registerSessionEntry(sessionId, {
-          worker,
-          instanceId,
-          background: true,
-          ...(binding?.projectRoot ? { projectRoot: binding.projectRoot } : {}),
-          ...(binding?.templateType
-            ? { templateType: binding.templateType }
-            : {}),
-        })
-      },
-      getSessionWorker: sessionId => this.sessions.get(sessionId)?.worker,
-      reapSessionEntry: sessionId => this.listMutations.reapSessionEntrySync(sessionId),
-      routeBridgeRequest: (sessionId, payload) =>
-        this.routeBridgeRequest(sessionId, payload),
-      scheduleSummary: () => this.feed.scheduleSummary(),
-    })
-    this.subAgents = new SubAgentCoordinator(this.taskRegistry, {
-      getSnapshot: (id) => this.getSubAgentSnapshot(id),
-      stop: (id) => { void this.stopSubAgent(id) },
-      // --- Lifecycle capabilities ---
-      getInitTemplate: () => this.lastInitTemplate,
-      getParentModelSelection: spawnerSessionId =>
-        this.sessions.get(spawnerSessionId)?.model ?? null,
-      getParentSessionBinding: spawnerSessionId =>
-        this.getSessionBinding(spawnerSessionId),
-      // The parent's captured per-runtime snapshot, falling back to the
-      // parent worker's live report (a spawn racing the parent's
-      // `worker.ready`) — never the shared process slot.
-      getOwnerGlobals: spawnerSessionId => {
-        const ownerSession = this.sessions.get(spawnerSessionId)
-        return (
-          ownerSession?.runtimeGlobals ??
-          ownerSession?.worker.getRuntimeGlobals?.()
-        )
-      },
-      prepareWorkerStorage: (sessionId, payload, spawnerSessionId) =>
-        this.storageCoordinator.prepareWorkerStorage(
-          sessionId,
-          payload,
-          spawnerSessionId,
-        ),
-      createWorker: (sessionId, backend) =>
-        this.workerFactory.create(sessionId, backend),
-      registerSessionEntry: (sessionId, worker, instanceId, binding) => {
-        this.registerSessionEntry(sessionId, {
-          worker,
-          instanceId,
-          background: true,
-          ...(binding?.projectRoot ? { projectRoot: binding.projectRoot } : {}),
-          ...(binding?.templateType
-            ? { templateType: binding.templateType }
-            : {}),
-        })
-      },
-      getSessionWorker: sessionId => this.sessions.get(sessionId)?.worker,
-      reapSessionEntry: sessionId => this.listMutations.reapSessionEntrySync(sessionId),
-      disposeManagedSession: (sessionId, opts) =>
-        this.listMutations.disposeManagedSession(sessionId, opts),
-      deliverTaskResult: (spawnerSessionId, result) =>
-        this.deliverTaskResult(spawnerSessionId, result),
-      routeBridgeRequest: (sessionId, payload) =>
-        this.routeBridgeRequest(sessionId, payload),
-      scheduleSummary: () => this.feed.scheduleSummary(),
-      persistSubAgentTaskFile: (spawnerSessionId, sessionId, json) => {
-        void this.storageCoordinator.writeSubAgentTaskFile(
-          spawnerSessionId,
-          sessionId,
-          SUBAGENT_TASK_FILE_NAME,
-          json,
-        )
-      },
-      // `agent.report` on the mod slot the parent belongs to.
-      reportSubAgent: (record, parentAgentId) => {
-        const slot = modSlotFor(record.spawnerSessionId)
-        if (!slot?.agentReport || !slot.hasAgentReportHooks?.()) return undefined
-        return slot.agentReport(agentReportInputOf(record, ENGINE_PROVIDER, parentAgentId))
-      },
-      agentChangesChanged: ownerSessionId => this.publishAgentChanges(ownerSessionId),
-      runningShellCount: sessionId => this.shells.runningCount(sessionId),
-      runningShellTaskIds: sessionId => this.shells.runningTaskIds(sessionId),
-      hasTaskNotifications: sessionId => this.taskDelivery.hasPending(sessionId),
-      takeTaskNotifications: sessionId =>
-        this.drainMidTurnTaskNotifications(sessionId, { includeLater: true })?.prompt ?? null,
-      handOverTaskResults: (fromSessionId, toSessionId) => {
-        for (const result of this.taskDelivery.drain(fromSessionId, () => true)) {
-          this.taskDelivery.enqueue(toSessionId, result)
-        }
-        this.subAgents?.taskResultQueued(toSessionId)
-      },
-      stopOwnedShells: sessionId => this.shells.stopOwned(sessionId),
-      holdShellPolling: sessionId => this.shells.holdPolling(sessionId),
-    })
-    this.taskControl = new TaskControlSurface(
-      this.taskRegistry,
-      this.subAgents,
-      this.shells,
-      this.sideTasks,
-      this.routines,
-      this.taskDelivery,
-      {
-        getFs: () => this.bootServices.getManagerFs(),
-        getStorage: () => this.storage,
-        dropSessionRouting: sessionId =>
-          this.storageCoordinator.dropSessionRouting(sessionId),
-        scheduleSummary: () => this.feed.scheduleSummary(),
-        loadRunJsSidecar: toolCallId => this.toolDetailLoader.loadRunJsSidecar(toolCallId),
-        loadSuperShellSidecar: toolCallId =>
-          this.toolDetailLoader.loadSuperShellSidecar(toolCallId),
-        loadRecoveredShell: taskId => this.toolDetailLoader.loadRecoveredShell(taskId),
-        loadRecoveredShellDetail: toolCallId =>
-          this.toolDetailLoader.loadRecoveredShellDetail(toolCallId),
-        loadRecoveredTitle: taskId => this.toolDetailLoader.loadRecoveredTitle(taskId),
-        loadForkPrompt: async (spawnerSessionId, agentId) => {
-          const owner = this.sessions.get(spawnerSessionId)
-          const store = (owner?.runtimeGlobals ?? owner?.worker.getRuntimeGlobals?.())?.sidechainStore
-          return store ? recordedForkPrompt(await store.load(spawnerSessionId, agentId)) : undefined
-        },
-      },
-      [this.superShells, this.pluginTasks],
-    )
-    this.teams = new TeamCoordinator({
-      getInitTemplate: () => this.lastInitTemplate,
-      prepareWorkerStorage: (sessionId, payload, spawnerSessionId) =>
-        this.storageCoordinator.prepareWorkerStorage(
-          sessionId,
-          payload,
-          spawnerSessionId,
-        ),
-      createWorker: (sessionId, backend) =>
-        this.workerFactory.create(sessionId, backend),
-      registerSessionEntry: (sessionId, worker, instanceId, identity) => {
-        this.registerSessionEntry(sessionId, {
-          worker,
-          instanceId,
-          background: true,
-          // Carried from the spawn, not left to the persisted summary:
-          // the sidebar filter and the tab strip both key on
-          // `spawnerSessionId` and read the LIVE entry first, so without
-          // this the child shows up as an ordinary top-level thread with
-          // no tab until (or unless) an fs-summary refresh lands.
-          ...(identity.spawnerSessionId
-            ? { spawnerSessionId: identity.spawnerSessionId }
-            : {}),
-          teammateName: identity.teammateName,
-          ...(identity.templateType
-            ? { templateType: identity.templateType }
-            : {}),
-          ...(identity.projectRoot
-            ? { projectRoot: identity.projectRoot }
-            : {}),
-        })
-      },
-      getSessionWorker: sessionId => this.sessions.get(sessionId)?.worker,
-      disposeManagedSession: (sessionId, opts) =>
-        this.listMutations.disposeManagedSession(sessionId, opts),
-      notifySessionUpserted: sessionId => this.notifySessionUpserted(sessionId),
-      markSessionShutdown: (sessionId, shutdownAt, opts) =>
-        this.markSessionShutdown(sessionId, shutdownAt, opts),
-      broadcastSessionRemoved: sessionId => {
-        const removedMessage = {
-          type: 'session.removed' as const,
-          payload: { sessionId },
-        }
-        for (const p of this.getSubscribersFor(sessionId)) {
-          p.postMessage(removedMessage)
-        }
-      },
-      enqueueMailboxTurn: (sessionId, prompt) => {
-        const session = this.sessions.get(sessionId)
-        // No live entry, nothing took it: the coordinator keeps the frame
-        // unread rather than acking a delivery that did not happen.
-        if (!session) return false
-        session.worker.enqueueSubmit(
-          {
-            type: 'worker.submitMessage',
-            sessionId,
-            payload: { prompt },
-          } as SessionWorkerInboundMessage,
-          SUBMIT_PRIORITY.mailbox,
-        )
-        return true
-      },
-      getDirectBridgeTransport: () => this.bridgeRouter.getDirectTransport(),
-      getSessionDirectory: sessionId => {
-        const dir = this.groupedStorage?.projectRouteOf(sessionId)
-        return dir ? joinRuntimePath(dir, sessionId) : null
-      },
-      isSessionBusy: sessionId =>
-        this.sessions.get(sessionId)?.worker.isBusy() ?? false,
-      sessionNeedsAnswer: sessionId => {
-        const session = this.sessions.get(sessionId)
-        return session
-          ? snapshotNeedsAnswer(session.worker.getSnapshot())
-          : false
-      },
-      isDeliverySuppressed: sessionId => this.taskDelivery.isSuppressed(sessionId),
-      // Same source as the sub-agent host's: the LEAD's own per-runtime
-      // snapshot, falling back to its worker's live report when a spawn
-      // races its `worker.ready`.
-      getOwnerGlobals: spawnerSessionId => {
-        const leadSession = this.sessions.get(spawnerSessionId)
-        return (
-          leadSession?.runtimeGlobals ??
-          leadSession?.worker.getRuntimeGlobals?.()
-        )
-      },
-      getSessionTrust: sessionId => this.getSessionTrust(sessionId),
-      // The lead's trust is read live at delivery; "live" means this read,
-      // not the one made at boot.
-      refreshSessionTrust: () => this.refreshProviderTrust(),
-      getFinalAssistantText: sessionId =>
-        this.sessions.get(sessionId)?.worker.getFinalAssistantText?.() ?? '',
-      getFinalAssistantMessageUuid: sessionId =>
-        this.sessions.get(sessionId)?.worker.getFinalAssistantMessageUuid?.(),
-      // The lead's own binding seeds the child's project / template — the
-      // same source the sub-agent host hands `SubAgentCoordinator`.
-      getParentSessionBinding: spawnerSessionId =>
-        this.getSessionBinding(spawnerSessionId),
-      tracer: this.tracer,
-    })
+    this.sideTasks = createSideTasks(this)
+    this.shells = createShells(this)
+    this.superShells = createSuperShells(this)
+    this.pluginTasks = createPluginTasks(this)
+    this.routines = createRoutines(this)
+    this.subAgents = createSubAgents(this)
+    this.taskControl = createTaskControl(this)
+    this.teams = createTeams(this)
     // Register the teammate spawner so the Agent
     // tool can spawn teammates without importing this manager (cycle
     // avoidance — see team/teammateSpawner.ts).
     setTeammateSpawner((params: SpawnTeammateParams) =>
       this.spawnTeammateSession(params),
     )
-    const getParentModelSelection = (sessionId: string): BrowserLlmSelection | null =>
-      this.sessions.get(sessionId)?.worker.getSnapshot().currentSelection ?? null
-    const getParentPermissionMode = (sessionId: string): SessionMode | null => {
-      const worker = this.sessions.get(sessionId)?.worker
-      if (!worker) return null
-      const mode = worker.getPermissionMode
-        ? worker.getPermissionMode()
-        : worker.getSnapshot().currentPermissionMode
-      return mode ? coerceSessionMode(mode) : null
-    }
-    setParentSelectionGetter(getParentModelSelection)
-    setParentPermissionModeGetter(getParentPermissionMode)
-    this.childSessions = new ChildSessionCoordinator({
-      getInitTemplate: () => this.lastInitTemplate,
-      getParentModelSelection,
-      getParentPermissionMode,
-      // A child is routed by its own project, never nested under its parent.
-      prepareWorkerStorage: (sessionId, payload) =>
-        this.storageCoordinator.prepareWorkerStorage(sessionId, payload),
-      createWorker: (sessionId, backend) => this.workerFactory.create(sessionId, backend),
-      registerSessionEntry: (sessionId, worker, instanceId, binding) => {
-        this.registerSessionEntry(sessionId, {
-          worker,
-          instanceId,
-          background: true,
-          ...(binding.templateType ? { templateType: binding.templateType } : {}),
-          ...(binding.projectRoot ? { projectRoot: binding.projectRoot } : {}),
-        })
-      },
-      getSessionWorker: sessionId => this.sessions.get(sessionId)?.worker,
-      disposeManagedSession: (sessionId, opts) => this.listMutations.disposeManagedSession(sessionId, opts),
-      notifySessionUpserted: sessionId => this.notifySessionUpserted(sessionId),
-      getParentSessionBinding: parentSessionId => this.getSessionBinding(parentSessionId),
-      familyNamesOf: parentSessionId => this.familyNamesOf(parentSessionId),
-      isTrustedProjectFolder: path => this.isTrustedProjectFolder(path),
-      writeChildMeta: (sessionId, meta) =>
-        this.writeSessionBundle({
-          sessionId,
-          entries: [],
-          meta,
-          toolDetails: [],
-          projectRoot: meta.metadata.projectRoot,
-          templateType: meta.metadata.templateType,
-        }),
-      patchSessionMeta: (sessionId, patch) => this.patchSessionRecord(sessionId, patch, { touch: true }),
-      setStartState: (sessionId, state) => {
-        if (state) this.startStates.set(sessionId, state)
-        else this.startStates.delete(sessionId)
-        this.childReports.noteSession(sessionId)
-      },
-      submitFirstTurn: (sessionId, prompt) => {
-        const session = this.sessions.get(sessionId)
-        if (!session) return false
-        session.worker.enqueueSubmit(
-          {
-            type: 'worker.submitMessage',
-            sessionId,
-            payload: { prompt },
-          } as SessionWorkerInboundMessage,
-          SUBMIT_PRIORITY.user,
-        )
-        return true
-      },
-      recordChildReport: (parentSessionId, report) =>
-        this.recordChildReport(parentSessionId, report),
-      planModelFork: parentSessionId => this.bundles.planModelFork(parentSessionId),
-      forkForChild: (parentSessionId, cutUuid, patch, title, resolvePermissionMode) =>
-        this.bundles.forkForChild(parentSessionId, cutUuid, patch, title, resolvePermissionMode),
-      tracer: this.tracer,
-    })
+    this.childSessions = createChildSessions(this)
     setChildSessionSpawner((params: ChildSessionSpawnParams) =>
       this.childSessions.spawn(params),
     )
     this.childReports = new ChildReportCoordinator(this.metaRecords.childReportHost())
-    this.proposals = new ProposalBoard({
-      storage: {
-        read: sessionId => this.metaRecords.readChildProposals(sessionId),
-        write: (sessionId, childProposals) => this.metaRecords.writeChildProposals(sessionId, childProposals),
-      },
-      onChange: sessionId => notifyProposalsChanged(sessionId),
-    })
+    this.proposals = createProposals(this)
     setProposalBoard(this.proposals)
-    this.chapters = new ChapterBook({
-      storage: {
-        read: sessionId => this.metaRecords.readChapterMarks(sessionId),
-        write: (sessionId, chapterMarks) => this.metaRecords.writeChapterMarks(sessionId, chapterMarks),
-        entries: sessionId => this.metaRecords.readChapterEntries(sessionId),
-      },
-      onChange: sessionId => notifyChaptersChanged(sessionId),
-    })
+    this.chapters = createChapters(this)
     setChapterBook(this.chapters)
-    setSessionEnvironmentReader(sessionId => this.readSessionEnvironment(sessionId))
-    // Register the background sub-agent spawner (worker-hosted Agent tool) on
-    // the same leaf pattern — the Agent tool reaches it via getSubAgentSpawner()
-    // without importing this manager. See team/subAgentSpawner.ts.
-    setSubAgentSpawner((params: SubAgentSpawnParams) =>
-      this.spawnSubAgentSession(params),
-    )
-    // Register the background sub-agent CONTROL surface (G1/G3/G4) on the same
-    // leaf pattern — the TaskStop / TaskOutput / AgentResume tools reach it via
-    // getSubAgentController(). See team/subAgentController.ts.
-    setSubAgentController({
-      getSnapshot: (id) => this.getSubAgentSnapshot(id),
-      waitForCompletion: (id, timeoutMs, signal) =>
-        this.waitForSubAgentCompletion(id, timeoutMs, signal),
-      stop: (id) => this.stopSubAgent(id),
-      resume: (id, prompt) => this.resumeSubAgent(id, prompt),
-      list: (spawnerSessionId) => this.listSubAgents(spawnerSessionId),
-      acknowledgeResult: (id) => this.acknowledgeSubAgentResult(id),
-      holdResult: (id) => this.taskControl.holdResult(id),
-    })
-    // Register the team messenger (Phases D/E) — SendMessage / Shutdown
-    // tools reach the mailbox + teammate lifecycle through this leaf.
-    setTeamMessenger({
-      deliver: (args) => this.teams.deliver(args),
-      shutdownMember: (args) => this.teams.shutdownMember(args),
-      listMembers: (headSessionId) => this.teams.listTeammatesOf(headSessionId),
-    })
-    this.family = new SessionFamilyCoordinator({
-      allSessionIds: () => {
-        const ids = new Set<string>([...this.sessions.keys(), ...this.fsSummaries.keys()])
-        return [...ids].filter(id => !isSubAgentSessionId(id))
-      },
-      summaryOf: sessionId => this.fsSummaries.peek(sessionId),
-      cardOf: sessionId => this.buildSessionInfo(sessionId),
-      readMeta: async sessionId => (await this.storage?.readSessionMeta(sessionId)) ?? null,
-      patchMeta: (sessionId, patch) => this.patchSessionRecord(sessionId, patch),
-      loadTranscript: async sessionId => (await this.storage?.load(sessionId)) ?? null,
-      isLive: sessionId => this.sessions.has(sessionId),
-      isBusy: sessionId => this.sessions.get(sessionId)?.worker.isBusy() ?? false,
-      isStarting: sessionId => this.startStates.get(sessionId)?.state === 'starting',
-      needsAnswer: sessionId => {
-        const session = this.sessions.get(sessionId)
-        return session ? snapshotNeedsAnswer(session.worker.getSnapshot()) : false
-      },
-      isDeliverySuppressed: sessionId => this.taskDelivery.isSuppressed(sessionId),
-      hasLiveWork: sessionId => this.archiveSettler.hasLiveWorkFor(sessionId),
-      hasQueuedInput: sessionId =>
-        this.taskDelivery.hasPending(sessionId) || this.teams.hasQueuedFrames(sessionId),
-      enqueueTurn: (sessionId, prompt) => {
-        const session = this.sessions.get(sessionId)
-        if (!session) return false
-        session.worker.enqueueSubmit(
-          {
-            type: 'worker.submitMessage',
-            sessionId,
-            payload: { prompt },
-          } as SessionWorkerInboundMessage,
-          SUBMIT_PRIORITY.mailbox,
-        )
-        return true
-      },
-      interrupt: (sessionId, by) => this.interruptSessionTurn(sessionId, by),
-      stopForArchive: sessionId => this.archiveSettler.stopSessionForArchive(sessionId),
-      settleWorktree: (sessionId, archived) => this.archiveSettler.settleArchivedWorktree(sessionId, archived),
-      // Security: the prompt is the fixed built-in command, submitted as the
-      // session's own input so it runs as a command; a peer message never would.
-      clearConversation: sessionId => {
-        const session = this.sessions.get(sessionId)
-        if (!session) return
-        this.frameRouter.deliverSessionFrame(session, {
-          type: 'worker.submitMessage',
-          sessionId,
-          payload: { prompt: '/clear' },
-        } as SessionWorkerInboundMessage, null)
-      },
-      trustOf: sessionId => this.getSessionTrust(sessionId),
-      tracer: this.tracer,
-      raiseDetach: (callerSessionId, input) => {
-        const slot = modSlotFor(callerSessionId)
-        return slot?.lineageDetach && slot.hasLineageDetachHooks?.() ? slot.lineageDetach(input) : null
-      },
-    })
+    wireFamilyLeaves(this)
+    this.family = createFamily(this)
     setSessionDirectory(this.family)
-    // Register the background-shell sink — the Bash tool (in-process, no manager
-    // handle) notifies this leaf when a `run_in_background` launch returns a
-    // shell_id, so the manager can mirror it as a `local_bash` task in the
-    // Background Tasks drawer. See toolkit/run/backgroundShellSink.ts.
-    setBackgroundShellSink((launch) => this.registerBackgroundShell(launch))
-    // …and starts it: the Bash / PowerShell tool hands every background
-    // command to the worker's registry, which spawns it as a persistent host
-    // child.
-    setBackgroundShellSpawner({
-      canSpawn: () => this.shells.canSpawn(),
-      isKnown: () => this.shells.isSpawnKnown(),
-      spawn: request => this.shells.spawn(request),
-    })
-    // SuperShell invocations mirror as `local_supershell` tasks (drawer row,
-    // TaskOutput/TaskStop, delivery once they finish in the background). See
-    // backgroundTasks/superShellTaskSink.ts.
-    setSuperShellTaskSink({
-      started: (start) => this.superShells.register(start),
-      finished: (finish) => this.superShells.finish(finish),
-    })
-    // A session's mods drive `local_plugin` tasks through this leaf (`$.task`).
-    setPluginTaskController({
-      start: (start) => this.pluginTasks.start(start),
-      progress: (spawner, plugin, taskId, update) =>
-        this.pluginTasks.progress(spawner, plugin, taskId, update),
-      finish: (spawner, plugin, taskId, outcome) =>
-        this.pluginTasks.finish(spawner, plugin, taskId, outcome),
-      adoptChild: (spawner, plugin, taskId, agentId) =>
-        this.pluginTasks.adoptChild(spawner, plugin, taskId, agentId),
-      list: async (spawner, plugin) => {
-        await this.toolDetailLoader.restorePluginTasksFromDisk(spawner)
-        return this.pluginTasks.list(spawner, plugin)
-      },
-    })
-    setBackgroundShellResultAcknowledger((shellId) =>
-      this.acknowledgeBackgroundShellResult(shellId),
-    )
-    // Register the side-task sink — in-process forks (`launchFork`) and
-    // fast-model one-shots (`queryFastModel`) notify this leaf so the manager
-    // mirrors them as `local_fork` / `local_fast` tasks in the Background
-    // Tasks drawer. See backgroundTasks/sideTaskSink.ts.
-    setSideTaskSink({
-      forkStarted: (start) => this.registerForkTask(start),
-      forkProgress: (agentId, message) =>
-        this.progressForkTask(agentId, message),
-      forkFinished: (finish) => this.finishForkTask(finish),
-      fastCallStarted: (start) => this.registerFastCall(start),
-      fastCallFinished: (finish) => this.finishFastCall(finish),
-      runJsStarted: (start) => this.registerRunJsTask(start),
-      runJsFinished: (finish) => this.finishRunJsTask(finish),
-      forkTaskId: (agentId) => this.sideTasks.forkTaskId(agentId),
-    })
+    wireTaskLeaves(this)
   }
 
   // ---------- Public registry-style API ----------
@@ -1966,7 +726,7 @@ export class SharedWorkerSessionManager {
     return entry ? (entry.templateType ?? DEFAULT_TEMPLATE_TYPE) : undefined
   }
 
-  private async writeEnvironmentNow(owner: string | undefined, next: SessionEnvironment | null): Promise<void> {
+  async writeEnvironmentNow(owner: string | undefined, next: SessionEnvironment | null): Promise<void> {
     if (owner) await this.sessions.get(owner)?.worker.waitForInit?.()
     const projectRoot = owner && this.getSessionProjectRoot(owner)
     if (!projectRoot) throw new Error(`session ${owner} has no project folder`)
@@ -2000,7 +760,7 @@ export class SharedWorkerSessionManager {
    * A live session's own project binding, the seed for what it spawns. `cwd` only when the session is
    * itself worktree-isolated (else it would flip isolation on for its child). Null when unknown.
    */
-  private getSessionBinding(
+  getSessionBinding(
     sessionId: string,
   ): { projectRoot?: string; templateType?: string; cwd?: string } | null {
     const entry = this.sessions.get(sessionId)
@@ -2030,7 +790,7 @@ export class SharedWorkerSessionManager {
    * (`runtimeHub/knownProjects.ts`). Background sub-agents are left out, as
    * they are from the session list: a scoped client never saw them.
    */
-  private sessionProjectRoots(): SessionProjectRoot[] {
+  sessionProjectRoots(): SessionProjectRoot[] {
     const out: SessionProjectRoot[] = []
     for (const sessionId of this.sessions.keys()) {
       const projectRoot = this.getSessionProjectRoot(sessionId)
@@ -2208,7 +968,7 @@ export class SharedWorkerSessionManager {
   }
 
   /** Reload the cached provider-trust lookup from settings.json. */
-  private async refreshProviderTrust(): Promise<void> {
+  async refreshProviderTrust(): Promise<void> {
     const homeDir = this.homeDir
     if (!homeDir) return
     try {
@@ -2226,7 +986,7 @@ export class SharedWorkerSessionManager {
    * Security: trust class of a session's provider, used to LABEL inter-agent messages (isolation is
    * decided at spawn). Fails CLOSED: unknown or unreadable → untrusted.
    */
-  private getSessionTrust(sessionId: string): ProviderTrust {
+  getSessionTrust(sessionId: string): ProviderTrust {
     if (!this.providerTrust) return 'untrusted'
     return this.providerTrust(this.sessions.get(sessionId)?.model?.providerId)
   }
@@ -2439,7 +1199,7 @@ export class SharedWorkerSessionManager {
     return Promise.resolve({ ok: true } as const)
   }
 
-  private maybeNotifyTurnEnd(
+  maybeNotifyTurnEnd(
     sessionId: string,
     prevPhase: NexusCurrentSessionPhase | null,
     nextPhase: NexusCurrentSessionPhase,
@@ -2503,7 +1263,7 @@ export class SharedWorkerSessionManager {
     this.portRouter.handle(port, event)
   }
 
-  private handleSessionTranscript(
+  handleSessionTranscript(
     port: MessagePort,
     message: Extract<SharedWorkerInboundMessage, { type: 'session.transcript' }>,
   ): void {
@@ -2547,7 +1307,7 @@ export class SharedWorkerSessionManager {
    * project dir first. Throws when no storage backend can be reached; an
    * unwritten session reads as [].
    */
-  private async readPersistedEntries(sessionId: string): Promise<unknown[]> {
+  async readPersistedEntries(sessionId: string): Promise<unknown[]> {
     const storage = await this.metaRecords.routedStorageFor(sessionId)
     const payload = await storage.load(sessionId)
     if (Array.isArray(payload)) return payload
@@ -2562,7 +1322,7 @@ export class SharedWorkerSessionManager {
    * one. Reads storage (authoritative); falls back to the fs-summary cache,
    * which may already hold it post-preload.
    */
-  private async isSessionMarkedShutdown(sessionId: string): Promise<boolean> {
+  async isSessionMarkedShutdown(sessionId: string): Promise<boolean> {
     const cached = this.fsSummaries.get(sessionId)
     if (cached?.shutdown === true) return true
     const storage = this.storage
@@ -2575,7 +1335,7 @@ export class SharedWorkerSessionManager {
     }
   }
 
-  private async markSessionShutdown(
+  async markSessionShutdown(
     sessionId: string,
     shutdownAt: number,
     opts?: { lost?: boolean },
@@ -2610,7 +1370,7 @@ export class SharedWorkerSessionManager {
   }
 
   /** `session.detach`: drop one port's attachment to a session. */
-  private detachSessionPort(sessionId: string, port: MessagePort): void {
+  detachSessionPort(sessionId: string, port: MessagePort): void {
     const session = this.sessions.get(sessionId)
     if (session) {
       session.ports.delete(port)
@@ -2619,7 +1379,7 @@ export class SharedWorkerSessionManager {
 
   /** `task.stop` (Background Tasks drawer): stop ANY kind of task by its
    *  public id and ack with the resulting status. */
-  private handleTaskStop(
+  handleTaskStop(
     port: MessagePort,
     message: Extract<SharedWorkerInboundMessage, { type: 'task.stop' }>,
   ): void {
@@ -2627,7 +1387,7 @@ export class SharedWorkerSessionManager {
   }
 
   /** `task.resume` (Background Tasks drawer): AgentResume by public id + ack. */
-  private handleTaskResume(
+  handleTaskResume(
     port: MessagePort,
     message: Extract<SharedWorkerInboundMessage, { type: 'task.resume' }>,
   ): void {
@@ -2638,7 +1398,7 @@ export class SharedWorkerSessionManager {
    *  transcript projection ride one async reply. */
   /** Sends `ownerSessionId`'s sub-agent change sections to its ports, where the
    *  hub files them on the session's diff topic (F-2). */
-  private publishAgentChanges(ownerSessionId: string): void {
+  publishAgentChanges(ownerSessionId: string): void {
     const session = this.sessions.get(ownerSessionId)
     if (!session) return
     const message = {
@@ -2649,7 +1409,7 @@ export class SharedWorkerSessionManager {
     for (const port of session.ports) port.postMessage(message)
   }
 
-  private handleTaskTranscript(
+  handleTaskTranscript(
     port: MessagePort,
     message: Extract<SharedWorkerInboundMessage, { type: 'task.transcript' }>,
   ): void {
@@ -2657,7 +1417,7 @@ export class SharedWorkerSessionManager {
   }
 
   /** `trace.flush`: one-shot drain of the trace ring + console capture. */
-  private handleTraceFlush(
+  handleTraceFlush(
     port: MessagePort,
     requestId: string | undefined,
   ): void {
@@ -2677,7 +1437,7 @@ export class SharedWorkerSessionManager {
   /** `trace.subscribe`: register a live trace subscriber. The hub installs
    *  its tracer + console-capture source subscriptions with the first one
    *  (lifecycle owned by the hub, not duplicated here). */
-  private handleTraceSubscribe(
+  handleTraceSubscribe(
     port: MessagePort,
     traceId: string | undefined,
   ): void {
@@ -2686,11 +1446,11 @@ export class SharedWorkerSessionManager {
 
   /** `trace.unsubscribe`: drop a subscriber; the hub tears both source
    *  subscriptions down with the last one. */
-  private handleTraceUnsubscribe(port: MessagePort): void {
+  handleTraceUnsubscribe(port: MessagePort): void {
     this.diagnostics.unsubscribeTrace(port)
   }
 
-  private handleSubscribe(
+  handleSubscribe(
     port: MessagePort,
     all: boolean,
     sessionIds: string[] | undefined,
@@ -2720,7 +1480,7 @@ export class SharedWorkerSessionManager {
     }
   }
 
-  private handleUnsubscribe(
+  handleUnsubscribe(
     port: MessagePort,
     all: boolean,
     sessionIds: string[] | undefined,
@@ -2728,7 +1488,7 @@ export class SharedWorkerSessionManager {
     this.portHub.unsubscribe(port, all, sessionIds ?? [])
   }
 
-  private notifyToolDetailReady(
+  notifyToolDetailReady(
     toolCallId: string,
     detail: BrowserToolCallDetailRecord | null,
   ): void {
@@ -2738,11 +1498,11 @@ export class SharedWorkerSessionManager {
     })
   }
 
-  private getSubscribersFor(sessionId: string): MessagePort[] {
+  getSubscribersFor(sessionId: string): MessagePort[] {
     return this.portHub.getSubscribersFor(sessionId)
   }
 
-  private getListSubscribers(): MessagePort[] {
+  getListSubscribers(): MessagePort[] {
     return this.portHub.getListSubscribers()
   }
 
@@ -2751,12 +1511,12 @@ export class SharedWorkerSessionManager {
    * (F-34) never builds an engine, so its store never binds and its writes
    * go to disk.
    */
-  private awaitsStoreBind(entry: SessionEntry): boolean {
+  awaitsStoreBind(entry: SessionEntry): boolean {
     return cliOfTypeInAnyChannel(entry.templateType) === undefined
   }
 
   /** A CLI session's conversation id (F-34), in its session metadata. */
-  private cliConversationStore(): CliConversationStore {
+  cliConversationStore(): CliConversationStore {
     return createCliConversationStore({
       storage: () => this.storage ?? null,
       entry: sessionId => this.sessions.get(sessionId),
@@ -2777,7 +1537,7 @@ export class SharedWorkerSessionManager {
   }
 
   /** Where a session's terminal starts: its worker's cwd (the worktree when it runs in one), else its project root. */
-  private sessionTerminalCwd(sessionId: string): string | undefined {
+  sessionTerminalCwd(sessionId: string): string | undefined {
     const entry = this.sessions.get(sessionId)
     if (!entry) return undefined
     let snapshot: AgentRuntimeWorkerSnapshot | undefined
@@ -2806,7 +1566,7 @@ export class SharedWorkerSessionManager {
    * entry is the oldest of that kind) once its count exceeds `cap`. `onEvict`
    * runs per evicted id (e.g. purge the shell acknowledged set).
    */
-  private evictFinishedOverCap(
+  evictFinishedOverCap(
     kind: NexusTaskKind,
     cap: number,
     onEvict?: (id: string) => void,
@@ -2828,37 +1588,37 @@ export class SharedWorkerSessionManager {
   // are fire-and-forget), so no `<task-notification>` turn ever fires.
 
   /** Register a fork the query loop just started. */
-  private registerForkTask(start: ForkTaskStart): void {
+  registerForkTask(start: ForkTaskStart): void {
     this.sideTasks.registerFork(start)
   }
 
   /** Per persisted fork message: liveness + the live detail transcript. */
-  private progressForkTask(agentId: string, message: unknown): void {
+  progressForkTask(agentId: string, message: unknown): void {
     this.sideTasks.progressFork(agentId, message)
   }
 
   /** Terminal transition for a fork: reap the live state, retain a record. */
-  private finishForkTask(finish: ForkTaskFinish): void {
+  finishForkTask(finish: ForkTaskFinish): void {
     this.sideTasks.finishFork(finish)
   }
 
   /** Register a fast-model one-shot the query loop just issued. */
-  private registerFastCall(start: FastCallStart): void {
+  registerFastCall(start: FastCallStart): void {
     this.sideTasks.registerFastCall(start)
   }
 
   /** Terminal transition for a fast call: reap + retain the record. */
-  private finishFastCall(finish: FastCallFinish): void {
+  finishFastCall(finish: FastCallFinish): void {
     this.sideTasks.finishFastCall(finish)
   }
 
   /** Register a `run_js` execution the tool just dispatched. */
-  private registerRunJsTask(start: RunJsTaskStart): void {
+  registerRunJsTask(start: RunJsTaskStart): void {
     this.sideTasks.registerRunJs(start)
   }
 
   /** Terminal transition for a `run_js` execution: reap + retain the record. */
-  private finishRunJsTask(finish: RunJsTaskFinish): void {
+  finishRunJsTask(finish: RunJsTaskFinish): void {
     this.sideTasks.finishRunJs(finish)
   }
 
@@ -2928,7 +1688,7 @@ export class SharedWorkerSessionManager {
   }
 
   /** Remove every queued task result matching `pred` from all parents' queues. */
-  private dropPendingTaskResult(
+  dropPendingTaskResult(
     pred: (r: NexusTaskDeliveryResult) => boolean,
   ): boolean {
     return this.taskDelivery.acknowledge(pred)
@@ -2936,7 +1696,7 @@ export class SharedWorkerSessionManager {
 
   /** Queue a finished background-task result (agent or shell) and try to flush
    *  it to the parent as one task-notification turn. */
-  private deliverTaskResult(
+  deliverTaskResult(
     spawnerSessionId: string,
     result: NexusTaskDeliveryResult,
   ): void {
@@ -2982,12 +1742,12 @@ export class SharedWorkerSessionManager {
    * Cascade a parent's Stop to its in-flight background sub-agents: each is STOPPED (a readable
    * `stopped` record + worker abort). Idempotent.
    */
-  private stopRunningSubAgentsForParent(spawnerSessionId: string): void {
+  stopRunningSubAgentsForParent(spawnerSessionId: string): void {
     this.taskControl.stopRunningForParent(spawnerSessionId)
   }
 
   /** What a Stop on a session halts besides its own turn. */
-  private interruptCascade(sessionId: string, by?: string): void {
+  interruptCascade(sessionId: string, by?: string): void {
     this.taskDelivery.suppressParent(sessionId)
     this.stopRunningSubAgentsForParent(sessionId)
     // Teammates too (team feature): Stop on a lead interrupts every
@@ -3001,7 +1761,7 @@ export class SharedWorkerSessionManager {
   /** Stop a session's turn the way the user's Stop does: the worker interrupt
    *  and its cascade. `by`: the session whose model asked. Nothing without a
    *  live worker. */
-  private interruptSessionTurn(sessionId: string, by?: string): void {
+  interruptSessionTurn(sessionId: string, by?: string): void {
     const session = this.sessions.get(sessionId)
     if (!session) return
     void session.worker
@@ -3015,7 +1775,7 @@ export class SharedWorkerSessionManager {
    * is bound (that store owns the record), else on disk; then republish its
    * summary. `touch` moves a disk record's `updatedAt` to now.
    */
-  private async patchSessionRecord(
+  async patchSessionRecord(
     sessionId: string,
     patch: Partial<BrowserSessionMetadata>,
     opts: { touch?: boolean } = {},
@@ -3065,7 +1825,7 @@ export class SharedWorkerSessionManager {
    * host port, as soon as the port AND a manifest listing the persistent
    * shells are both known — whichever arrives second triggers it.
    */
-  private maybeAdoptPersistentShells(): void {
+  maybeAdoptPersistentShells(): void {
     const transport = this.bridgeRouter.getDirectTransport()
     if (!transport || this.persistentShellsAdoptedFor === transport) return
     if (!this.shells.canSpawn()) return
@@ -3082,7 +1842,7 @@ export class SharedWorkerSessionManager {
 
   /** Acknowledge a shell result (model already read it). Delegates to the
    *  BackgroundShellCoordinator. */
-  private acknowledgeBackgroundShellResult(shellId: string): void {
+  acknowledgeBackgroundShellResult(shellId: string): void {
     this.shells.acknowledgeResult(shellId)
   }
 
@@ -3090,7 +1850,7 @@ export class SharedWorkerSessionManager {
    * Cascade a parent's deletion to its in-flight background sub-agents and drop their queued results.
    * Settles once every child's teardown and worktree cleanup finished, before the parent's storage goes.
    */
-  private cascadeSubAgentsOnParentClose(spawnerSessionId: string): Promise<void> {
+  cascadeSubAgentsOnParentClose(spawnerSessionId: string): Promise<void> {
     return this.taskControl.cascadeOnParentClose(spawnerSessionId)
   }
 
@@ -3105,7 +1865,7 @@ export class SharedWorkerSessionManager {
     return this.teams.spawn(params)
   }
 
-  private notifySessionUpserted(sessionId: string): void {
+  notifySessionUpserted(sessionId: string): void {
     // A session upsert fires (among other places) when an init commits -- the
     // first moment the parent's storage routing is known, which is what the
     // sub-agent restart-restore needs. Guarded + idempotent, so the extra
@@ -3123,7 +1883,7 @@ export class SharedWorkerSessionManager {
     }
   }
 
-  private buildSessionInfoList(): SessionCard[] {
+  buildSessionInfoList(): SessionCard[] {
     const ids = new Set<string>([
       ...this.sessions.keys(),
       ...this.fsSummaries.keys(),
@@ -3136,7 +1896,7 @@ export class SharedWorkerSessionManager {
       .filter((info): info is SessionCard => info !== null)
   }
 
-  private buildSessionInfo(sessionId: string): SessionCard | null {
+  buildSessionInfo(sessionId: string): SessionCard | null {
     // Pure assembly lives in sessionInfoProjection;
     // the Manager only gathers the three sources.
     const entry = this.sessions.get(sessionId)
@@ -3171,7 +1931,7 @@ export class SharedWorkerSessionManager {
    * Snapshot this session's OWN runtime singletons when ready, from the worker's per-runtime report
    * (never the shared slot); what a sub-agent's `ownerGlobals` restores to.
    */
-  private captureRuntimeGlobalsOnReady(sessionId: string): void {
+  captureRuntimeGlobalsOnReady(sessionId: string): void {
     const readySession = this.sessions.get(sessionId)
     if (readySession) {
       readySession.runtimeGlobals = readySession.worker.getRuntimeGlobals?.()
@@ -3187,7 +1947,7 @@ export class SharedWorkerSessionManager {
    * with the first sentence of the reply the turn ended on, and so is the
    * session's reply count.
    */
-  private trackNeedsAnswerFromSnapshot(
+  trackNeedsAnswerFromSnapshot(
     sessionId: string,
     snapshot: AgentRuntimeWorkerSnapshot,
   ): void {
@@ -3233,7 +1993,7 @@ export class SharedWorkerSessionManager {
    * summaries (archived members included): what a new child's name is
    * allocated against (F-36).
    */
-  private familyNamesOf(sessionId: string): ReadonlySet<string> {
+  familyNamesOf(sessionId: string): ReadonlySet<string> {
     const index = new Map<string, SessionLineageInput>()
     const names = new Map<string, string>()
     for (const id of this.fsSummaries.keys()) {
@@ -3253,7 +2013,7 @@ export class SharedWorkerSessionManager {
 
   /** Security: whether `path` is a project folder the workspace or a session
    *  of this runtime already knows (`runtimeHub/knownProjects.ts`). */
-  private async isTrustedProjectFolder(path: string): Promise<boolean> {
+  async isTrustedProjectFolder(path: string): Promise<boolean> {
     try {
       const known = await this.runtimeHub.knownProjectRoots('all')
       return matchKnownProjectRoot(path, known) !== null
@@ -3264,7 +2024,7 @@ export class SharedWorkerSessionManager {
 
   /** Hand a parent one report about a child (F-36): queued through the
    *  parent's live store when it has one, one chain per parent. */
-  private recordChildReport(parentSessionId: string, report: ChildReport): Promise<void> {
+  recordChildReport(parentSessionId: string, report: ChildReport): Promise<void> {
     return this.childReports.record(parentSessionId, report)
   }
 
@@ -3311,7 +2071,7 @@ export class SharedWorkerSessionManager {
     return (await storage.readSessionMeta(sessionId)) !== null
   }
 
-  private routeBridgeRequest(
+  routeBridgeRequest(
     sessionId: string,
     payload: unknown,
   ): void {
@@ -3322,7 +2082,7 @@ export class SharedWorkerSessionManager {
    * Fan `worker.applyRuntimeSettings` to every active session; the engine ignores unknown keys.
    * Per-session failures are logged and swallowed.
    */
-  private applyAgentSettingsToAllSessions(
+  applyAgentSettingsToAllSessions(
     config: Record<string, unknown>,
   ): void {
     this.fanOutFrame('applyAgentSettings', {
@@ -3345,13 +2105,13 @@ export class SharedWorkerSessionManager {
 
   /** Fan a `worker.hostTransportChanged` to every session (F-21): each one
    *  re-sends its host settings to the tool session of the new port. */
-  private notifySessionsOfHostTransport(): void {
+  notifySessionsOfHostTransport(): void {
     this.fanOutFrame('hostTransportChanged', { type: 'worker.hostTransportChanged' })
   }
 
   /** Fan a `worker.reloadMods` to every session: each slot reloads the
    *  mods whose module text changed (F-25, the `mods.reload` action). */
-  private reloadModsOnAllSessions(): void {
+  reloadModsOnAllSessions(): void {
     this.fanOutFrame('reloadMods', { type: 'worker.reloadMods' })
   }
 
@@ -3381,7 +2141,7 @@ export class SharedWorkerSessionManager {
     this.fanOutFrame('reloadPlugins', { type: 'worker.reloadPlugins' })
   }
 
-  private generateBridgeRequestId(): string {
+  generateBridgeRequestId(): string {
     return `webui-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   }
 
