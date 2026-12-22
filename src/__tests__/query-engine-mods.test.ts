@@ -39,7 +39,7 @@ import {
   createMemoryFileStateCache,
 } from '../runtime/testing/noopAdapters'
 import { MSG_TYPE_ASSISTANT, ROLE_ASSISTANT } from '../runtime/VercelModelConstants'
-import { rowsToContinue } from '../engine/extensionHosts'
+import { rowsToContinue } from '../engine/modCompletionRows'
 import { modelCompleteInput } from '../mods/modModel'
 import { contextWindowOf } from '../engine/contextWindow'
 import { setTeamMessenger, type TeamMessenger } from '../team/teamMessenger'
@@ -1426,12 +1426,18 @@ describe('$.model through the engine', () => {
 
   it('complete: messages and tools go as they stand; the reply comes back as blocks, a call of a tool alone too', async () => {
     const call = { type: 'tool_use', id: 'c2', name: 'look_up', input: { q: 'x' } }
-    const t = transport([{ message: { role: ROLE_ASSISTANT, content: [call], usage: {} } }])
+    const said = { type: 'tool-call', toolCallId: 'c2', toolName: 'look_up', args: { q: 'x' } }
+    const t = transport([{ message: { role: ROLE_ASSISTANT, content: [said], usage: {} } }])
     const { engine } = makeEngine(undefined, true, undefined, [], { callModel: t.callModel })
     const prompt = [
       { role: 'user', content: 'find x' },
       { role: 'assistant', content: [{ type: 'tool_use', id: 'c1', name: 'look_up', input: {} }] },
-      { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'c1', content: 'none' }] },
+      { role: 'user', content: [
+        { type: 'tool_result', tool_use_id: 'c1', content: [{ type: 'text', text: 'none' }, { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }] },
+        { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: 'BB' } },
+        { type: 'image', image: 'DD', mimeType: 'image/png' },
+        { type: 'document', title: 'Notes', source: { type: 'text', media_type: 'text/plain', data: 'kept' } },
+      ] },
     ]
     const tools = [{ name: 'look_up', description: 'Looks up.', inputSchema: { type: 'object', properties: { q: { type: 'string' } } } }]
     const result = await engine.modModel.complete(modelCompleteInput([{ model: 'm', prompt, tools }]), { signal })
@@ -1442,9 +1448,27 @@ describe('$.model through the engine', () => {
     }
     expect(sent).not.toHaveProperty('forceFinalResponse')
     expect(sent.messages.map(row => row.type)).toEqual(['user', MSG_TYPE_ASSISTANT, 'user'])
-    expect(sent.messages[2]!.message.content).toEqual(prompt[2]!.content)
+    expect(sent.messages[1]!.message.content).toEqual([{ type: 'tool-call', toolCallId: 'c1', toolName: 'look_up', args: {} }])
+    expect(sent.messages[2]!.message.content).toEqual([
+      { type: 'tool-result', toolCallId: 'c1', result: [{ type: 'text', text: 'none' }, { type: 'image', image: 'AA', mimeType: 'image/png' }] },
+      { type: 'document', data: 'BB', mimeType: 'application/pdf' },
+      { type: 'image', image: 'DD', mimeType: 'image/png' },
+      { type: 'text', text: 'Notes' },
+      { type: 'text', text: 'kept' },
+    ])
     expect(sent.callContext.options.tools.map(tool => [tool.name, tool.argsSchema])).toEqual([['look_up', tools[0]!.inputSchema]])
     expect(sent.callContext.options.mods).toBeUndefined()
+    expect(sent.callContext.options).toMatchObject({ listsEveryTool: true })
+  })
+
+  it('complete: thinking before a refusal is no answer', async () => {
+    const t = transport([
+      { message: { role: ROLE_ASSISTANT, content: [{ type: 'thinking', thinking: 'hm' }], usage: {} } },
+      { isApiErrorMessage: true, error: 'refusal', message: { role: ROLE_ASSISTANT, content: [{ type: 'text', text: 'API Error' }] } },
+    ])
+    const { engine } = makeEngine(undefined, true, undefined, [], { callModel: t.callModel })
+    expect(await engine.modModel.complete(modelCompleteInput([{ model: 'm', prompt: [{ role: 'user', content: 'x' }] }]), { signal }))
+      .toMatchObject({ isAnswered: false, reason: 'api-error', error: 'refusal' })
   })
 
   it('complete: `from` goes on from the conversation, up to a row; refused before there is one and for a row it lacks', async () => {
@@ -1478,6 +1502,11 @@ describe('$.model through the engine', () => {
       { type: 'user', uuid: 'r', message: { content: [{ type: 'tool_result', tool_use_id: 'c1' }, { type: 'tool_result', tool_use_id: 'c2' }] } },
     ] as unknown as Message[]
     expect(rowsToContinue(rows)).toEqual(rows)
+    const stored = [
+      { type: MSG_TYPE_ASSISTANT, uuid: 'a', message: { role: ROLE_ASSISTANT, content: [{ type: 'tool-call', toolCallId: 'c1' }, { type: 'tool-call', toolCallId: 'c2' }] } },
+      { type: 'user', uuid: 'r', message: { content: [{ type: 'tool-result', toolCallId: 'c1' }] } },
+    ] as unknown as Message[]
+    expect(rowsToContinue(stored)).toMatchObject([{ message: { content: [{ toolCallId: 'c1' }] } }, { uuid: 'r' }])
     expect(rowsToContinue(rows, 'b')).toMatchObject([{ uuid: 'u' }, { uuid: 'a', message: { content: [{ type: 'text', text: 'on it' }] } }])
   })
 

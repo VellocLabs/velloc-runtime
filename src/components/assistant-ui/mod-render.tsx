@@ -11,7 +11,8 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/browser/webview/i18n";
 import { ACTION_WORDS } from "@/mods/modEngineActions";
-import { drawsContent, isCardButton } from "@/mods/modRender";
+import { drawsContent } from "@/mods/modRender";
+import { isCardButton } from "@/mods/modRenderParts";
 import { pressModHotkey } from "./mod-hotkey";
 import { FOOTER_BAR_FRAME } from "./footer-bar-frame";
 import { ICON_SLOT_PX, ModPluginFrame } from "./mod-ui";
@@ -222,7 +223,8 @@ function boxStyle(props: Record<string, unknown> = {}, children: readonly Node[]
   if (props.overflow === "hidden") style.overflow = "hidden";
   if (props.overflowX === "scroll") {
     style.overflowX = "auto";
-    style.overflowY = "hidden";
+    // Rows past a height of its own stay reachable.
+    style.overflowY = height && props.overflow !== "hidden" ? "auto" : "hidden";
     style.minWidth = minWidth ?? 0;
     style.maxWidth = "100%";
   }

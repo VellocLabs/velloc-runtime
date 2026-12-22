@@ -442,6 +442,7 @@ export async function serializeToolsForModel(
       ? params.callContext.options.tools
       : params.callContext.options.tools.filter(tool => !notOffered.has(tool.name))
   const visibleTools = offeredPool.filter(tool => {
+    if (params.callContext.options.listsEveryTool) return true
     if (
       tool.name === PLAN_OFF_TOOL_ID &&
       params.callContext.readAppState().permissionRules.mode !== 'plan'

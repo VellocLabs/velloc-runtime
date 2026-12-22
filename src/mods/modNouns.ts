@@ -77,8 +77,10 @@ import {
   type ModModelCompleteResult,
   type ModModelHost,
 } from './modModel'
-import { heldChildrenOf, type ChildCall, type HeldChildren } from './modChildren'
-import { deniable, isDenial, raiseOp } from './modRaise'
+import type { HeldChildren } from './modChildren'
+import { CHILD_NOUNS } from './modChildNouns'
+import { completeModel, completionsHost } from './modCompleteNoun'
+import { deniable, isDenial } from './modRaise'
 import { settledCompletion } from './modModelMessages'
 import {
   isModStateAddress,
@@ -438,37 +440,6 @@ export type NounMethod = {
    *  (`modHeardStreams.ts`); `run` is then its core, handed the signal that
    *  leaving the loop aborts as `call.signal`. */
   heard?: HeardStreamShape
-}
-
-/** Core of `model.complete`. A request that goes on from the conversation is a
- *  fork of it too, so `model.fork` is raised beneath; a hook there may rewrite
- *  the prompt, not which conversation it goes on from. */
-async function completeModel(e: unknown, { call, session, dispatcher }: NounContext): Promise<ModModelCompleteResult> {
-  const complete = (request: unknown): Promise<ModModelCompleteResult> =>
-    completionsHost(session).complete(request as ModModelCompleteRequest, { ...(call.signal ? { signal: call.signal } : {}) })
-  const from = isRecord(e) ? e.from : undefined
-  if (from === undefined) return complete(e)
-  return raiseOp(
-    { call, dispatcher },
-    'model.fork',
-    e,
-    async arrived => {
-      if (!isRecord(arrived) || JSON.stringify(arrived.from) !== JSON.stringify(from)) {
-        throw new TypeError('model.fork: a hook may not change which conversation the call goes on from')
-      }
-      return complete(arrived)
-    },
-    value => isRecord(value) && typeof value.isAnswered === 'boolean',
-  )
-}
-
-/** One of `$.process`'s calls on a held child, which raises its own events. */
-function onChild(act: (children: HeldChildren, context: ChildCall) => Promise<unknown>): NounMethod {
-  return {
-    raisesItself: true,
-    run: (_e, { call, session, dispatcher }) =>
-      act(heldChildrenOf(session), { call, dispatcher, hold: session.process?.hold?.bind(session.process), cwd: session.cwd() }),
-  }
 }
 
 /** A host method that is optional: refused by name when the host lacks it. */
@@ -1245,12 +1216,7 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
         (value.signal === null || typeof value.signal === 'string'),
     },
     // A child held open on both its pipes (`modChildren.ts`).
-    open: onChild((children, context) => children.open(context)),
-    send: onChild((children, context) => children.send(context)),
-    end: onChild((children, context) => children.endInput(context)),
-    read: onChild((children, context) => children.read(context)),
-    signal: onChild((children, context) => children.signal(context)),
-    close: onChild((children, context) => children.close(context)),
+    ...CHILD_NOUNS,
     // "the variables that name the session and this plugin, as its command
     // hook gets them", under Velloc's own names (`HOOK_ENV`).
     hookEnv: {
@@ -1591,11 +1557,6 @@ function scriptsHost(session: ModNounHost): ModScriptHost {
 function mcpHost(session: ModNounHost): ModMcpHost {
   if (!session.mcp) notSupported('$.mcp is not available: this session takes no MCP servers')
   return session.mcp!
-}
-
-function completionsHost(session: ModNounHost): ModModelHost {
-  if (!session.completions) notSupported('$.model is not available: this session has no model transport')
-  return session.completions!
 }
 
 function fsHost(session: ModNounHost): ModFsHost {

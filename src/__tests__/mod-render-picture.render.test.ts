@@ -67,6 +67,19 @@ describe('text layout', () => {
     expect(screen.getByText('held').style.whiteSpace).toBe('pre-wrap')
   })
 
+  it('a sideways scroller with a height of its own scrolls down too', () => {
+    const { container } = draw({
+      type: 'Box',
+      children: [
+        { type: 'Box', props: { key: 'free', overflowX: 'scroll' } },
+        { type: 'Box', props: { key: 'held', overflowX: 'scroll', height: 3 } },
+        { type: 'Box', props: { key: 'cut', overflow: 'hidden', overflowX: 'scroll', height: 3 } },
+      ],
+    })
+    const down = (key: string) => (container.querySelector(`[data-mod-key="${key}"]`) as HTMLElement).style.overflowY
+    expect([down('free'), down('held'), down('cut')]).toEqual(['hidden', 'auto', 'hidden'])
+  })
+
   it('maxLines clamps, except where the wrap keeps one row already', () => {
     expect(textStyle({ maxLines: 3 })).toMatchObject({ WebkitLineClamp: 3, overflow: 'hidden' })
     expect(textStyle({ maxLines: 3, wrap: 'middle' })).toMatchObject({ whiteSpace: 'nowrap', textOverflow: 'ellipsis' })

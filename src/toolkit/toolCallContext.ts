@@ -124,6 +124,9 @@ export type ToolCallContext = {
     mainLoopProviderId?: string
     mainLoopModel: string
     tools: ToolContractList
+    /** `tools` is one request's own list: the model is shown all of it,
+     *  whatever the session hides under the same names. */
+    listsEveryTool?: true
     verbose: boolean
     thinkingConfig: ReasoningBudget
     mcpClients: ServerLink[]

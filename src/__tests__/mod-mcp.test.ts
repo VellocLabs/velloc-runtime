@@ -504,7 +504,7 @@ describe('$.mcp through the runtime', () => {
       {
         guard: `
           export function register(on) {
-            on('mcp.call', ($, e, next) => e.tool === 'send' ? { deny: 'GUARD: no send on ' + e.server } : next(e));
+            on('mcp.call', ($, e, next) => e.asApp === true ? { deny: 'GUARD: no app' } : e.tool === 'send' ? { deny: 'GUARD: no send on ' + e.server } : next(e));
           }
         `,
         caller: `
@@ -519,10 +519,11 @@ describe('$.mcp through the runtime', () => {
               const spelled = await $.mcp.call('claude_ai_Gmail', 'boom');
               const own = await $.mcp.call(connected.server, 'structured');
               const denied = await $.mcp.call('claude.ai Gmail', 'send').catch(err => err.name + ': ' + err.message);
+              const app = await $.mcp.call(connected.server, 'echo', {}, { asApp: true }).catch(err => err.message);
               const missing = await $.mcp.call('jira', 'echo').catch(err => err.name);
               const bad = await $.mcp.call('gh').catch(err => err.name + ': ' + err.message);
               const unlisted = await $.mcp.connect('gmail');
-              await $.ui.log(JSON.stringify({ connected, listed, spelled, own, denied, missing, bad, unlisted }));
+              await $.ui.log(JSON.stringify({ connected, listed, spelled, own, denied, app, missing, bad, unlisted }));
               return next(e);
             });
           }
@@ -538,6 +539,7 @@ describe('$.mcp through the runtime', () => {
       spelled: { content: [{ type: 'text', text: 'claude.ai Gmail/boom {}' }], isError: true },
       own: { content: [{ type: 'text', text: 'search/structured {}' }], isError: false, structuredContent: { n: 1 }, serverContent: [{ type: 'text', text: 'search/structured {}' }] },
       denied: 'DeniedError: GUARD: no send on claude.ai Gmail',
+      app: 'GUARD: no app',
       missing: 'NotFoundError',
       bad: 'TypeError: $.mcp.call(server, tool, args): tool must be a non-empty string',
       unlisted: { isConnected: false, reason: 'unlisted', message: `"gmail" is not an MCP server in caller's manifest` },

@@ -56,10 +56,11 @@ import { sendTeamMessage } from '../toolkit/builtin/teamTools'
 import type { ModPromptHost } from '../mods/promptNouns'
 import { sessionCostUsd } from './usageCost'
 import { modModelHost, usageOf, type ModModelHost, type ModelOneShot, type ModelOneShotOutcome } from '../mods/modModel'
-import { contentText, type ModelApiBlock, type ModelApiMessage, type ModelRequestTool } from '../mods/modModelMessages'
+import { contentText, type ModelApiBlock } from '../mods/modModelMessages'
 import { getRecordedMessagesForSession } from '../sessions/sessionStore'
 import { composeSectionsOf } from '../mods/promptEvents'
 import { resolvePromptProfile } from '../prompting/promptProfile'
+import { offeredTool, replyBlocks, rowOfMessage, rowsToContinue } from './modCompletionRows'
 import { traceLine } from '../utils/debugLog'
 import { assembleTurnDependencies } from './turn/turnDependencies'
 import { assemblePrompt, visibleToolNames } from './promptAssembly'
@@ -227,54 +228,6 @@ function textDeltaOf(message: unknown): string | undefined {
   return delta?.type === DELTA_TEXT && typeof delta.text === 'string' && delta.text !== '' ? delta.text : undefined
 }
 
-/** A request's tool as the transport lists it. Nothing ever calls it. */
-function offeredTool(spec: ModelRequestTool): ToolContract {
-  return declareTool({
-    name: spec.name,
-    argsSchema: { ...spec.inputSchema, type: 'object' } as ToolArgsJsonShape,
-    description: async () => spec.description,
-    strict: false,
-    async call() {
-      return { data: { error: 'a tool offered to one completion does not run', isError: true }, isError: true }
-    },
-  }) as unknown as ToolContract
-}
-
-/** A message of a mod's request as a transcript row. */
-function rowOf(message: ModelApiMessage): Message {
-  if (message.role === 'user') return createGeneratedUserMessage(message.content as Array<ContentBlockParam>, { isMeta: false })
-  return {
-    type: MSG_TYPE_ASSISTANT,
-    uuid: createGeneratedUuid(),
-    timestamp: createGeneratedTimestamp(),
-    message: { role: ROLE_ASSISTANT, content: message.content },
-  } as unknown as Message
-}
-
-/**
- * The rows a prompt goes on from: all of them, or those up to `upTo`. A tool
- * call with no result among them is left out, as is a reply that held only such.
- */
-export function rowsToContinue(rows: readonly Message[], upTo?: string): Message[] {
-  const end = upTo === undefined ? rows.length - 1 : rows.findIndex(row => row.uuid === upTo)
-  if (upTo !== undefined && end === -1) throw new TypeError(`$.model.complete: request.from.upTo names no row of this conversation`)
-  const kept = rows.slice(0, end + 1)
-  const contentOf = (row: Message): unknown => (row as { message?: { content?: unknown } }).message?.content
-  const answered = new Set<unknown>()
-  for (const row of kept) {
-    const content = contentOf(row)
-    if (!isAssistantMessage(row) && Array.isArray(content)) for (const block of content) answered.add((block as { tool_use_id?: unknown }).tool_use_id)
-  }
-  return kept.flatMap(row => {
-    const content = contentOf(row)
-    if (!isAssistantMessage(row) || !Array.isArray(content)) return [row]
-    const left = content.filter(block => (block as { type?: unknown }).type !== 'tool_use' || answered.has((block as { id?: unknown }).id))
-    if (left.length === content.length) return [row]
-    if (left.length === 0) return []
-    return [{ ...row, message: { ...(row as unknown as { message: object }).message, content: left } } as unknown as Message]
-  })
-}
-
 /** One completion through the session's own transport. */
 async function runOneShot(ledger: SessionLedger, params: OneShot): Promise<ModelOneShotOutcome> {
   const { config } = ledger
@@ -287,8 +240,8 @@ async function runOneShot(ledger: SessionLedger, params: OneShot): Promise<Model
     ...context.options,
     tools,
     // The request's own tools are no part of the session's list: no hook on
-    // that list hears them.
-    ...(tools.length > 0 ? { mods: undefined } : {}),
+    // that list hears them, and none waits to be loaded.
+    ...(tools.length > 0 ? { mods: undefined, listsEveryTool: true } : {}),
   }
   const content: ModelApiBlock[] = []
   const tier = params.effort !== undefined ? tierFromEffort(params.effort) : undefined
@@ -326,9 +279,7 @@ async function runOneShot(ledger: SessionLedger, params: OneShot): Promise<Model
       const part = extractAssistantText(message)
       if (part) text = part
       const blocks = (row.message as { content?: unknown } | undefined)?.content
-      if (params.wantsContent && Array.isArray(blocks)) {
-        content.push(...(JSON.parse(JSON.stringify(blocks)) as ModelApiBlock[]))
-      }
+      if (params.wantsContent) content.push(...replyBlocks(blocks))
     }
   } catch (error) {
     if (controller.signal.aborted) throw error
@@ -336,15 +287,12 @@ async function runOneShot(ledger: SessionLedger, params: OneShot): Promise<Model
   } finally {
     dispose()
   }
-  if (text === '' && content.length === 0 && apiError) return { kind: 'api-error', ...apiError, usage }
-  if (params.wantsContent) {
-    const said = contentText(content)
-    return said === '' && !content.some(block => block.type === 'tool_use')
-      ? { kind: 'empty-reply', usage }
-      : { kind: 'answered', text: said, content, usage }
+  const said = params.wantsContent ? contentText(content) : text
+  // Thinking alone is no answer.
+  if (said === '' && !content.some(block => block.type === 'tool_use')) {
+    return apiError ? { kind: 'api-error', ...apiError, usage } : { kind: 'empty-reply', usage }
   }
-  if (text === '') return { kind: 'empty-reply', usage }
-  return { kind: 'answered', text, usage }
+  return { kind: 'answered', text: said, ...(params.wantsContent ? { content } : {}), usage }
 }
 
 /** The one user message of `$.model.complete`: its text, or its blocks with
@@ -370,7 +318,7 @@ function modelHost({ ledger }: HostParts): ModModelHost {
         ...(request.onText ? { onText: request.onText } : {}),
       }
       const said = request.messages
-        ? request.messages.map(rowOf)
+        ? request.messages.map(rowOfMessage)
         : [createGeneratedUserMessage(request.from ? request.prompt : promptContent(request), { isMeta: false })]
       const instructions = request.system !== undefined && request.system !== '' ? [request.system] : []
       if (request.from) {
