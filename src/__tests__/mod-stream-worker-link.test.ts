@@ -9,7 +9,8 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { ModDispatcher, type HookFailureReport } from '../mods/ModDispatcher'
 import { ModInstance } from '../mods/ModInstance'
-import { installModWorkerHost, isAsyncGeneratorFunction, type HooksModule } from '../mods/ModWorkerHost'
+import { installModWorkerHost, type HooksModule } from '../mods/ModWorkerHost'
+import { isAsyncGeneratorFunction } from '../mods/workerInvocation'
 import type { PluginTier, TraceEntry } from '../mods/modTypes'
 
 const sleep = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
