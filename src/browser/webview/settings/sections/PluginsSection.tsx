@@ -34,7 +34,6 @@ import {
 import { useSettingsBridge } from "../../nexusSettingsBridge";
 import { ModOptionsForm } from "./ModOptionsForm";
 import { PluginSetupDialog, type PluginSetupTarget } from "./PluginSetupDialog";
-import type { ModsOptionValue } from "../../../runtimeProtocol";
 import {
   ProviderConsentDialog,
   ProviderUpdatePanel,
@@ -49,19 +48,11 @@ import { useCapabilities } from "../../useCan";
 import { useModContributions } from "../../mods/modContributionsView";
 import type { WaitingPlugin } from "../../../runtimeProtocol/modContributions";
 import {
-  pluginsInstall,
   pluginsListBuiltin,
   pluginsListInstalled,
   pluginsListMarketplaces,
   pluginsListMarketplacePlugins,
-  pluginsRefreshMarketplace,
-  pluginsRemoveLocal,
   pluginsListLocal,
-  pluginsSetLocalEnabled,
-  pluginsSetEnabled,
-  pluginsRequiredSettings,
-  pluginsSetSettings,
-  pluginsUninstall,
 } from "../clients";
 import {
   SettingsNotice,
@@ -79,11 +70,14 @@ import {
   saveCachedListings,
   type FetchState,
 } from "./plugins/marketplaceListing";
-import { originLabel, relativeTime } from "./plugins/pluginLabels";
+import { errMsg, originLabel, relativeTime } from "./plugins/pluginLabels";
 import { PluginCard } from "./plugins/PluginCard";
 import { InstalledGroupBlock } from "./plugins/InstalledGroupBlock";
 import { InstalledCard } from "./plugins/InstalledCard";
 import { PluginWaitingLine } from "./plugins/PluginWaitingLine";
+import { createPluginUpdateActions } from "./plugins/pluginUpdateActions";
+import { createMarketplaceActions } from "./plugins/marketplaceActions";
+import { createInstalledPluginActions } from "./plugins/installedPluginActions";
 
 /**
  * Plugins & Mods (F-25): one installed list of plugins and mods, then per-marketplace
@@ -97,11 +91,6 @@ const MARKETPLACE_DISPLAY_NAMES: Record<string, string> = {
   "claude-plugins-official": "Claude Plugins Official",
   "claude-plugins-community": "Claude Plugins Community",
 };
-
-/** Compact error text for surfacing a failed bridge call in a toast. */
-function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
 
 function marketplaceDisplayName(name: string, t: TranslateFn): string {
   if (isBuiltinMarketplace(name)) return t("settings.plugins.builtinMarketplaceName");
@@ -253,28 +242,6 @@ export function PluginsSection({
   // still lacks. Best effort; a failed read asks nothing.
   const canSetUp = capabilities.can("plugins", "requiredSettings") && capabilities.can("plugins", "setSettings");
   const [setupTarget, setSetupTarget] = React.useState<PluginSetupTarget | null>(null);
-  const askForSetup = async (name: string, plugin: string, path?: string) => {
-    if (!bridge || !canSetUp) return;
-    try {
-      const res = await pluginsRequiredSettings(bridge, { plugin, ...(path ? { path } : {}) }, locale);
-      if (Object.keys(res.missing).length > 0) {
-        setSetupTarget({ name, plugin, ...(path ? { path } : {}), fields: res.missing });
-      }
-    } catch {
-      // The settings page still marks the missing fields.
-    }
-  };
-  const saveSetup = async (target: PluginSetupTarget, values: Record<string, ModsOptionValue>) => {
-    if (!bridge) return;
-    await pluginsSetSettings(
-      bridge,
-      { plugin: target.plugin, ...(target.path ? { path: target.path } : {}) },
-      values as Record<string, string | number | boolean | string[]>,
-    );
-    setSetupTarget(null);
-    showToast(t("settings.plugins.setup.saved", { name: target.name }));
-    await reloadInstalled().catch(() => {});
-  };
 
   // Opening the page looks for updates; the runtime skips it when a recent
   // check already covered every installed plugin.
@@ -321,42 +288,13 @@ export function PluginsSection({
     seenStamp.current = appliedStamp;
   }, [appliedStamp, reloadInstalled]);
 
-  const updatePluginTo = async (identifier: string, name: string): Promise<boolean> => {
-    setPluginUpdateBusy((busy) => ({ ...busy, [identifier]: true }));
-    try {
-      const result = (await pluginUpdates.ask("update", { identifier })) as {
-        status?: { applied?: { version: string } };
-      };
-      showToast(
-        t("settings.plugins.updates.updatedToast", { name, version: result.status?.applied?.version ?? "" }),
-      );
-      return true;
-    } catch {
-      // The row shows the failure the runtime recorded.
-      return false;
-    } finally {
-      setPluginUpdateBusy((busy) => ({ ...busy, [identifier]: false }));
-    }
-  };
-  const updateAllPlugins = async () => {
-    setUpdatingAll(true);
-    try {
-      for (const plugin of pluginUpdates.state?.plugins ?? []) {
-        if (!plugin.offer) continue;
-        await updatePluginTo(plugin.identifier, plugin.identifier.slice(0, plugin.identifier.lastIndexOf("@")));
-      }
-    } finally {
-      setUpdatingAll(false);
-    }
-  };
-  const rollbackPlugin = async (identifier: string, name: string, version: string) => {
-    try {
-      await pluginUpdates.ask("rollback", { identifier });
-      showToast(t("settings.plugins.updates.rolledBackToast", { name, version }));
-    } catch (e) {
-      showToast(errMsg(e));
-    }
-  };
+  const { updatePluginTo, updateAllPlugins, rollbackPlugin } = createPluginUpdateActions({
+    pluginUpdates,
+    t,
+    showToast,
+    setPluginUpdateBusy,
+    setUpdatingAll,
+  });
 
   React.useEffect(() => {
     if (!bridge) return;
@@ -410,54 +348,6 @@ export function PluginsSection({
     [localRoots],
   );
 
-  const fetchMarketplace = async (
-    name: string,
-    refresh: boolean,
-    expand = true,
-  ) => {
-    if (!bridge) return;
-    if (pendingLoads.current.has(name)) return; // dedupe concurrent loads
-    pendingLoads.current.add(name);
-    setFetchState((s) => ({ ...s, [name]: "fetching" }));
-    try {
-      const r = refresh
-        ? await pluginsRefreshMarketplace(bridge, name)
-        : await pluginsListMarketplacePlugins(bridge, name);
-      const plugins = r.manifest?.plugins ?? [];
-      setAvailableByMp((m) => {
-        const next = { ...m, [name]: plugins };
-        saveCachedListings(next);
-        return next;
-      });
-      setFetchError((e) => {
-        const c = { ...e };
-        delete c[name];
-        return c;
-      });
-      setFetchState((s) => ({ ...s, [name]: "fetched" }));
-      if (expand) setExpanded((e) => new Set(e).add(name));
-      if (refresh) {
-        showToast(t("settings.plugins.marketplaceRefreshed"));
-        // Reload the marketplace list so the "Last updated" status reflects the
-        // refresh — `lastUpdated` lives on the marketplace entry, not on the
-        // manifest the refresh returns, so without this it stays stale.
-        void pluginsListMarketplaces(bridge)
-          .then((r) => setMarketplaces(r.marketplaces))
-          .catch(() => {
-            /* keep the prior list on a transient reload failure */
-          });
-      }
-    } catch (err) {
-      setFetchError((e) => ({
-        ...e,
-        [name]: err instanceof Error ? err.message : String(err),
-      }));
-      setFetchState((s) => ({ ...s, [name]: "error" }));
-    } finally {
-      pendingLoads.current.delete(name);
-    }
-  };
-
   // Auto-load each marketplace's LOCAL listing on open (non-expanding) so the
   // plugin count shows immediately — no manual fetch, no network refresh. Only
   // marks a marketplace "fetched" when it actually has a cached/local manifest
@@ -491,96 +381,6 @@ export function PluginsSection({
     };
   }, [bridge, marketplaces]);
 
-  const toggleExpand = (name: string) =>
-    setExpanded((e) => {
-      const next = new Set(e);
-      if (next.has(name)) next.delete(name);
-      else next.add(name);
-      return next;
-    });
-
-  const install = async (identifier: string) => {
-    if (!bridge) return;
-    setInstallingId(identifier);
-    try {
-      const result = await pluginsInstall(bridge, identifier);
-      const mp = identifier.split("@")[1];
-      // The install read the marketplace's current listing; show that listing.
-      if (mp && fetchState[mp]) await fetchMarketplace(mp, false);
-      if (!result.ok) {
-        showToast(t("settings.plugins.notListed", { name: identifier.split("@")[0] ?? identifier }));
-        return;
-      }
-      await reloadInstalled();
-      showToast(t("settings.plugins.pluginInstalledToast"));
-      await askForSetup(identifier.split("@")[0] ?? identifier, identifier);
-    } catch (e) {
-      // Surface the failure; without a catch the button appears to do nothing.
-      showToast(t("settings.plugins.installFailed", { error: errMsg(e) }));
-    } finally {
-      setInstallingId(null);
-    }
-  };
-
-  // Uninstall confirmation runs through a real modal — `window.confirm` is
-  // SUPPRESSED inside the Chromium <webview> guest (it returns false with no
-  // dialog), which would make the Uninstall button silently do nothing.
-  const confirmUninstall = async () => {
-    if (!bridge || !uninstallTarget) return;
-    const target = uninstallTarget;
-    setUninstallTarget(null);
-    try {
-      if (target.kind === "folder") await pluginsRemoveLocal(bridge, target.path);
-      else await pluginsUninstall(bridge, target.identifier);
-      await reloadInstalled();
-      showToast(t("settings.plugins.pluginUninstalled"));
-    } catch (e) {
-      // The modal has already closed; without this the failure was invisible.
-      showToast(t("settings.plugins.uninstallFailed", { error: errMsg(e) }));
-    }
-  };
-
-  /** A directory plugin on or off by its folder. */
-  const toggleLocal = async (path: string, next: boolean) => {
-    if (!bridge) return;
-    try {
-      const { name } = await pluginsSetLocalEnabled(bridge, path, next);
-      await reloadInstalled();
-      showToast(
-        next
-          ? t("settings.plugins.pluginEnabled")
-          : t("settings.plugins.pluginDisabled"),
-      );
-      if (next) await askForSetup(name, `${name}@inline`, path);
-    } catch (e) {
-      showToast(
-        next
-          ? t("settings.plugins.enableFailed", { error: errMsg(e) })
-          : t("settings.plugins.disableFailed", { error: errMsg(e) }),
-      );
-      await reloadInstalled().catch(() => {});
-    }
-  };
-
-  // A built-in: its `<name>@builtin` entry in settings.json `enabledPlugins`
-  // written explicitly, over its default, then every session reloads.
-  const toggleBuiltin = async (entry: PluginBuiltinUiEntry, next: boolean) => {
-    if (!bridge) return;
-    try {
-      await pluginsSetEnabled(bridge, entry.identifier, next);
-      await reloadInstalled();
-      showToast(next ? t("settings.plugins.pluginEnabled") : t("settings.plugins.pluginDisabled"));
-      if (next) await askForSetup(entry.name, entry.identifier);
-    } catch (e) {
-      showToast(
-        next
-          ? t("settings.plugins.enableFailed", { error: errMsg(e) })
-          : t("settings.plugins.disableFailed", { error: errMsg(e) }),
-      );
-      await reloadInstalled().catch(() => {});
-    }
-  };
-
   // A plugin that carries model providers is turned on through a consent
   // dialog; Enable records what the person saw, then turns it on.
   const [consentTarget, setConsentTarget] = React.useState<{
@@ -592,82 +392,50 @@ export function PluginsSection({
   const [updateBusy, setUpdateBusy] = React.useState<Record<string, ProviderUpdateBusy>>({});
   const [updateError, setUpdateError] = React.useState<Record<string, string | null>>({});
 
-  const confirmConsent = async () => {
-    if (!consentTarget) return;
-    const { entry } = consentTarget;
-    const identifier = `${entry.name}@${entry.marketplace}`;
-    setConsentBusy(true);
-    setConsentError(null);
-    try {
-      await providerUpdates.ask("baseline", { pluginId: identifier });
-      // Already on but never approved: the approval itself registers its
-      // providers; nothing to switch.
-      if (!entry.enabled) await enableNow(entry, true);
-      setConsentTarget(null);
-    } catch (e) {
-      setConsentError(errMsg(e));
-    } finally {
-      setConsentBusy(false);
-    }
-  };
+  const {
+    askForSetup,
+    saveSetup,
+    confirmUninstall,
+    toggleLocal,
+    toggleBuiltin,
+    confirmConsent,
+    actOnUpdate,
+    toggle,
+  } = createInstalledPluginActions({
+    bridge,
+    canSetUp,
+    canConsent,
+    locale,
+    t,
+    uninstallTarget,
+    consentTarget,
+    providerUpdates,
+    showToast,
+    reloadInstalled,
+    setSetupTarget,
+    setUninstallTarget,
+    setConsentTarget,
+    setConsentBusy,
+    setConsentError,
+    setUpdateBusy,
+    setUpdateError,
+  });
 
-  const actOnUpdate = async (
-    identifier: string,
-    kind: Exclude<ProviderUpdateBusy, null>,
-    run: () => Promise<string | null>,
-  ) => {
-    setUpdateBusy((b) => ({ ...b, [identifier]: kind }));
-    setUpdateError((e) => ({ ...e, [identifier]: null }));
-    try {
-      const done = await run();
-      if (done) showToast(done);
-      // The version on the row may have changed.
-      await reloadInstalled().catch(() => {});
-    } catch (e) {
-      setUpdateError((errors) => ({ ...errors, [identifier]: errMsg(e) }));
-    } finally {
-      setUpdateBusy((b) => ({ ...b, [identifier]: null }));
-    }
-  };
-
-  const toggle = async (entry: PluginInstalledUiEntry, next: boolean) => {
-    if (!bridge) return;
-    const identifier = `${entry.name}@${entry.marketplace}`;
-    const providerStatus = providerUpdates.byPlugin.get(identifier);
-    if (next && hasProviderGrant(providerStatus)) {
-      if (!canConsent) {
-        showToast(t("settings.plugins.providers.consent.desktopOnly"));
-        return;
-      }
-      setConsentError(null);
-      setConsentTarget({ entry, status: providerStatus });
-      return;
-    }
-    await enableNow(entry, next);
-  };
-
-  const enableNow = async (entry: PluginInstalledUiEntry, next: boolean) => {
-    if (!bridge) return;
-    const identifier = `${entry.name}@${entry.marketplace}`;
-    try {
-      await pluginsSetEnabled(bridge, identifier, next);
-      await reloadInstalled();
-      showToast(
-        next
-          ? t("settings.plugins.pluginEnabled")
-          : t("settings.plugins.pluginDisabled"),
-      );
-      if (next) await askForSetup(entry.name, identifier);
-    } catch (e) {
-      showToast(
-        next
-          ? t("settings.plugins.enableFailed", { error: errMsg(e) })
-          : t("settings.plugins.disableFailed", { error: errMsg(e) }),
-      );
-      // Resync the Switch with the actual (unchanged) backend state.
-      await reloadInstalled().catch(() => {});
-    }
-  };
+  const { fetchMarketplace, toggleExpand, install } = createMarketplaceActions({
+    bridge,
+    pendingLoads,
+    fetchState,
+    t,
+    showToast,
+    reloadInstalled,
+    askForSetup,
+    setFetchState,
+    setAvailableByMp,
+    setFetchError,
+    setExpanded,
+    setMarketplaces,
+    setInstallingId,
+  });
 
   if (!bridge) {
     return (

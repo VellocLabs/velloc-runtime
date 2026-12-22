@@ -43,3 +43,8 @@ export function relativeTime(t: TranslateFn, iso?: string): string {
     });
   return new Date(then).toISOString().slice(0, 10);
 }
+
+/** Compact error text for surfacing a failed bridge call in a toast. */
+export function errMsg(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}
