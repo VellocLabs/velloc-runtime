@@ -1322,6 +1322,8 @@ export const es: Messages = {
   'shellSandbox.gap.sharedLowTrustFolders': 'carpetas abiertas a programas de baja confianza, como AppData\\LocalLow',
   'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': 'otras carpetas abiertas a programas de baja confianza; AppData\\LocalLow está cerrada para los comandos del sandbox',
   'shellSandbox.gap.hardLinks': 'un archivo fuera del proyecto, a través de un vínculo físico a él dentro del proyecto',
+  'shellSandbox.gap.fileAttributes': 'los permisos, las fechas y los atributos de archivos fuera del proyecto, pero no su contenido',
+  'shellSandbox.gap.otherServices': 'lo que otro programa o servicio de este equipo escriba cuando un comando se lo pida',
   'shellSandbox.gap.unknown': 'un lugar que esta plataforma deja abierto ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'Si otro programa cambia los permisos de esta carpeta de proyecto, los comandos en el sandbox no podrán escribir en ella hasta que el proyecto se prepare de nuevo.',
   'shellSandbox.shape.label': 'Forma del sandbox',

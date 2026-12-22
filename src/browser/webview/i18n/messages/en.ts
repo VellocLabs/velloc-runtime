@@ -1358,6 +1358,8 @@ export const en = {
   'shellSandbox.gap.sharedLowTrustFolders': 'folders shared with low-trust programs, such as AppData\\LocalLow',
   'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': 'other folders shared with low-trust programs; AppData\\LocalLow is closed to sandboxed commands',
   'shellSandbox.gap.hardLinks': 'a file outside the project, through a hard link to it inside the project',
+  'shellSandbox.gap.fileAttributes': 'the permissions, dates and attributes of files outside the project, but not their content',
+  'shellSandbox.gap.otherServices': 'whatever another program or service on this computer writes when a command asks it to',
   'shellSandbox.gap.unknown': 'a place this platform leaves open ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'If another program changes this project folder’s permissions, sandboxed commands can’t write to it until the project is prepared again.',
   'shellSandbox.shape.label': 'Sandbox shape',

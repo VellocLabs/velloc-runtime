@@ -1309,6 +1309,8 @@ export const zh: Messages = {
   'shellSandbox.gap.sharedLowTrustFolders': '向低信任程序开放的文件夹，例如 AppData\\LocalLow',
   'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': '其他向低信任程序开放的文件夹；AppData\\LocalLow 已对沙盒中的命令关闭',
   'shellSandbox.gap.hardLinks': '项目外的文件，通过项目内指向它的硬链接',
+  'shellSandbox.gap.fileAttributes': '项目外文件的权限、日期和属性，但不包括其内容',
+  'shellSandbox.gap.otherServices': '此计算机上的其他程序或服务应命令请求而写入的内容',
   'shellSandbox.gap.unknown': '此平台未加保护的位置（{id}）',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': '如果其他程序更改了此项目文件夹的权限，在重新准备项目之前，沙盒中的命令无法写入该文件夹。',
   'shellSandbox.shape.label': '沙盒形态',

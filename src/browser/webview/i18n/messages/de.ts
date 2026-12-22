@@ -1321,6 +1321,8 @@ export const de: Messages = {
   'shellSandbox.gap.sharedLowTrustFolders': 'Ordner, die für wenig vertrauenswürdige Programme offen sind, etwa AppData\\LocalLow',
   'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': 'weitere Ordner, die für wenig vertrauenswürdige Programme offen sind; AppData\\LocalLow ist für Befehle in der Sandbox gesperrt',
   'shellSandbox.gap.hardLinks': 'eine Datei außerhalb des Projekts, über einen Hardlink darauf im Projekt',
+  'shellSandbox.gap.fileAttributes': 'Berechtigungen, Datumsangaben und Attribute von Dateien außerhalb des Projekts, aber nicht deren Inhalt',
+  'shellSandbox.gap.otherServices': 'was ein anderes Programm oder ein Dienst auf diesem Computer auf Anfrage eines Befehls schreibt',
   'shellSandbox.gap.unknown': 'ein Ort, den diese Plattform offen lässt ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'Ändert ein anderes Programm die Berechtigungen dieses Projektordners, können Befehle in der Sandbox nicht mehr hineinschreiben, bis das Projekt erneut vorbereitet ist.',
   'shellSandbox.shape.label': 'Sandbox-Form',
