@@ -73,10 +73,10 @@ describe('fromCodexManifest (F-14 R2)', () => {
     }, 'portable')
     expect((value as { hooks: unknown }).hooks).toEqual({
       SessionStart: [
-        { hooks: [{ type: 'command', command: 'a' }] },
-        { hooks: [{ type: 'command', command: 'b' }] },
+        { hooks: [{ type: 'command', command: 'a', timeout: 600 }] },
+        { hooks: [{ type: 'command', command: 'b', timeout: 600 }] },
       ],
-      Stop: [{ hooks: [{ type: 'command', command: 'c' }] }],
+      Stop: [{ hooks: [{ type: 'command', command: 'c', timeout: 600 }] }],
     })
   })
 
