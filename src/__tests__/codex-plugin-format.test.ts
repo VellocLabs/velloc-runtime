@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   CODEX_EXTENSION_KEY,
+  adaptMatcher,
   fromCodexHooks,
   fromCodexManifest,
   fromCodexMcp,
@@ -118,14 +119,14 @@ describe('fromCodexMcp (F-14 R3)', () => {
 })
 
 describe('fromCodexHooks (F-14 R4)', () => {
-  it('runs commandWindows in place of command', () => {
+  it('runs commandWindows in place of command, in PowerShell', () => {
     const { value } = fromCodexHooks({
       hooks: {
         SessionStart: [{ hooks: [{ type: 'command', command: 'python3 x.py', commandWindows: 'py x.py', statusMessage: 'Starting' }] }],
       },
     })
     expect(value).toEqual({
-      hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'py x.py', statusMessage: 'Starting' }] }] },
+      hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'py x.py', shell: 'powershell', statusMessage: 'Starting', timeout: 600 }] }] },
     })
   })
 
@@ -142,7 +143,7 @@ describe('fromCodexHooks (F-14 R4)', () => {
         ],
       }],
     })
-    expect(value).toEqual({ PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'check' }] }] })
+    expect(value).toEqual({ PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'check', timeout: 600 }] }] })
     expect(notices).toEqual([{ component: 'hooks', detail: 'mcp_tool handlers' }])
   })
 
@@ -155,10 +156,44 @@ describe('fromCodexHooks (F-14 R4)', () => {
       },
       description: 'kept',
     })
-    expect(value).toEqual({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'c' }] }] }, description: 'kept' })
+    expect(value).toEqual({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'c', timeout: 600 }] }] }, description: 'kept' })
     expect(notices).toEqual([
       { component: 'hooks', detail: 'event PreModelRequest' },
       { component: 'hooks', detail: 'event Interrupt' },
     ])
+  })
+
+  it("gives a command hook Codex's default timeout: 600 s, SessionEnd 1 s, an explicit one kept", () => {
+    const { value } = fromCodexHooks({
+      SessionStart: [{ hooks: [{ type: 'command', command: 'a' }, { type: 'command', command: 'b', timeout: 5 }] }],
+      SessionEnd: [{ hooks: [{ type: 'command', command: 'c' }] }],
+    })
+    expect(value).toEqual({
+      SessionStart: [{ hooks: [{ type: 'command', command: 'a', timeout: 600 }, { type: 'command', command: 'b', timeout: 5 }] }],
+      SessionEnd: [{ hooks: [{ type: 'command', command: 'c', timeout: 1 }] }],
+    })
+  })
+
+  it('rewrites Codex tool names in a matcher to the Velloc tools they stand for', () => {
+    const { value } = fromCodexHooks({
+      PostToolUse: [{ matcher: '^apply_patch$', hooks: [{ type: 'command', command: 'fmt', timeout: 1 }] }],
+    })
+    expect(value).toEqual({
+      PostToolUse: [{ matcher: '^(?:Edit|Write)$', hooks: [{ type: 'command', command: 'fmt', timeout: 1 }] }],
+    })
+  })
+})
+
+describe('adaptMatcher (F-14 R4)', () => {
+  it('expands names in a | list and keeps the rest', () => {
+    expect(adaptMatcher('Bash|apply_patch')).toBe('Bash|Edit|Write')
+    expect(adaptMatcher('spawn_agent')).toBe('Agent')
+    expect(adaptMatcher('Bash')).toBe('Bash')
+    expect(adaptMatcher('Edit|Write')).toBe('Edit|Write')
+  })
+
+  it('groups the names in a regex', () => {
+    expect(adaptMatcher('^(Bash|apply_patch)$')).toBe('^(Bash|(?:Edit|Write))$')
+    expect(adaptMatcher('mcp__fs__.*')).toBe('mcp__fs__.*')
   })
 })

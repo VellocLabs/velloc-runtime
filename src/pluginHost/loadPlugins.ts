@@ -104,7 +104,6 @@ function concatHookTables(
 type ComponentAdapter = (raw: unknown) => unknown
 
 const asIs: ComponentAdapter = raw => raw
-
 async function loadHooksFile(
   fs: RuntimeFs,
   path: string,
@@ -444,7 +443,9 @@ export async function assemblePluginAt(
   // Hooks: standard hooks/hooks.json, then manifest.hooks (inline or paths).
   let mergedHooks: HookTableByEvent | undefined
   const standardHooksPath = joinRuntimePath(pluginPath, 'hooks', 'hooks.json')
-  if (await pathExists(fs, standardHooksPath)) {
+  // A Codex-format manifest's own `hooks` replace the standard file (F-14).
+  const manifestHooksReplaceStandard = layout !== 'velloc' && manifest.hooks !== undefined
+  if (!manifestHooksReplaceStandard && (await pathExists(fs, standardHooksPath))) {
     try {
       const standard = await loadStandardHooksFile(fs, standardHooksPath, pluginPath, adaptHooks)
       mergedHooks = standard.hooks

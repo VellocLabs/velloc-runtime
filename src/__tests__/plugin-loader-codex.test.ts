@@ -42,7 +42,7 @@ describe('Codex-format plugin folders (F-14)', () => {
     expect(plugin.name).toBe('docs-helper')
     expect(plugin.manifest.version).toBe('1.0.0')
     expect(plugin.skillsPath).toBe(`${ROOT}/skills`)
-    expect(plugin.hooksConfig?.SessionStart?.[0]?.hooks).toEqual([{ type: 'command', command: 'py s.py' }])
+    expect(plugin.hooksConfig?.SessionStart?.[0]?.hooks).toEqual([{ type: 'command', command: 'py s.py', shell: 'powershell', timeout: 600 }])
     expect(Object.keys(plugin.hooksConfig ?? {})).toEqual(['SessionStart'])
     expect(plugin.mcpServers?.docs).toMatchObject({ type: 'http', url: 'https://docs.test/mcp' })
     expect(plugin.mcpServers?.extra).toMatchObject({ type: 'http', url: 'https://extra.test' })
@@ -74,7 +74,7 @@ describe('Codex-format plugin folders (F-14)', () => {
     expect(plugin.name).toBe('overlay')
     expect(plugin.skillsPaths).toEqual([`${ROOT}/skills`])
     expect(plugin.mcpServers?.srv).toMatchObject({ type: 'http', url: 'https://srv.test' })
-    expect(plugin.hooksConfig?.PreToolUse).toEqual([{ matcher: 'Bash', hooks: [{ type: 'command', command: 'check.sh' }] }])
+    expect(plugin.hooksConfig?.PreToolUse).toEqual([{ matcher: 'Bash', hooks: [{ type: 'command', command: 'check.sh', timeout: 600 }] }])
     expect(errors).toEqual([
       { type: 'component-unsupported', source: SOURCE, plugin: 'overlay', component: 'hooks', detail: 'mcp_tool handlers' },
     ])
@@ -98,6 +98,21 @@ describe('Codex-format plugin folders (F-14)', () => {
       { type: 'prompt', prompt: 'done?' },
       { type: 'command', command: 'a' },
     ])
+  })
+
+  it("lets a Codex manifest's hooks replace hooks/hooks.json rather than add to it", async () => {
+    const hooksFile = json({ hooks: { Stop: [{ hooks: [{ type: 'command', command: 'once' }] }] } })
+    const named = await load({
+      [`${ROOT}/plugin.json`]: json({ $schema: SCHEMA, name: 'p', extensions: { [CODEX_EXTENSION_KEY]: { hooks: './hooks/hooks.json' } } }),
+      [`${ROOT}/hooks/hooks.json`]: hooksFile,
+    })
+    expect(named.plugin.hooksConfig?.Stop).toEqual([{ hooks: [{ type: 'command', command: 'once', timeout: 600 }] }])
+    const other = await load({
+      [`${ROOT}/plugin.json`]: json({ $schema: SCHEMA, name: 'p', extensions: { [CODEX_EXTENSION_KEY]: { hooks: './extra.json' } } }),
+      [`${ROOT}/hooks/hooks.json`]: hooksFile,
+      [`${ROOT}/extra.json`]: json({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'extra' }] }] } }),
+    })
+    expect(Object.keys(other.plugin.hooksConfig ?? {})).toEqual(['SessionStart'])
   })
 
   it('does not take a root plugin.json that is not a portable manifest', async () => {

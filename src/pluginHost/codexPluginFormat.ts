@@ -48,6 +48,16 @@ const UNFIRED_EVENTS: ReadonlySet<string> = new Set([
   'Interrupt',
 ])
 
+/** Codex tool names a matcher may use, as the Velloc tools they stand for. */
+const TOOL_NAMES: Readonly<Record<string, string[]>> = {
+  apply_patch: ['Edit', 'Write'],
+  spawn_agent: ['Agent'],
+}
+
+/** Seconds a Codex command hook may run when it names no `timeout`. */
+const DEFAULT_TIMEOUT_SECONDS = 600
+const EVENT_DEFAULT_TIMEOUT_SECONDS: Readonly<Record<string, number>> = { SessionEnd: 1 }
+
 /** Root MCP servers file of the portable format, read after `.mcp.json`. */
 export const PORTABLE_MCP_FILE = 'mcp.json'
 
@@ -157,12 +167,26 @@ export function fromCodexManifest(raw: unknown, layout: PluginManifestLayout): A
   return { value: descriptor, notices: dedupe(notices) }
 }
 
-function adaptHandler(handler: unknown, notices: CodexFormatNotice[]): unknown[] {
+/** A matcher with Codex tool names replaced by Velloc's, in list or regex form. */
+export function adaptMatcher(matcher: string): string {
+  if (/^[A-Za-z0-9_|]+$/.test(matcher)) {
+    return matcher
+      .split('|')
+      .flatMap(part => TOOL_NAMES[part.trim()] ?? [part])
+      .join('|')
+  }
+  return matcher.replace(/\b(apply_patch|spawn_agent)\b/g, name => `(?:${TOOL_NAMES[name]!.join('|')})`)
+}
+
+function adaptHandler(handler: unknown, event: string, notices: CodexFormatNotice[]): unknown[] {
   if (!isRecord(handler)) return [handler]
   switch (handler.type) {
     case 'command': {
       const { commandWindows, ...rest } = handler
-      return [typeof commandWindows === 'string' ? { ...rest, command: commandWindows } : rest]
+      const timeout = typeof rest.timeout === 'number' ? rest.timeout : EVENT_DEFAULT_TIMEOUT_SECONDS[event] ?? DEFAULT_TIMEOUT_SECONDS
+      // A Windows command line (backslash paths) is run by PowerShell, never bash.
+      const command = typeof commandWindows === 'string' ? { command: commandWindows, shell: 'powershell' } : {}
+      return [{ ...rest, ...command, timeout }]
     }
     case 'prompt':
     case 'agent':
@@ -193,7 +217,11 @@ export function fromCodexHooks(raw: unknown): Adapted {
     out[event] = Array.isArray(groups)
       ? groups.map(group =>
           isRecord(group) && Array.isArray(group.hooks)
-            ? { ...group, hooks: group.hooks.flatMap(handler => adaptHandler(handler, notices)) }
+            ? {
+                ...group,
+                ...(typeof group.matcher === 'string' ? { matcher: adaptMatcher(group.matcher) } : {}),
+                hooks: group.hooks.flatMap(handler => adaptHandler(handler, event, notices)),
+              }
             : group,
         )
       : groups
