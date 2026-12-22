@@ -262,6 +262,82 @@ describe('a held child', () => {
     await until(() => host.spawned[1]!.killed === 1)
   })
 
+  it('a child whose open does not go through is killed; next starts one child', async () => {
+    const host = echoHost()
+    const { runtime, logged } = world(
+      {
+        guard: `
+          on('process.open', async ($, e, next) => {
+            const answer = await next(e)
+            if (e.argv[1] === 'deny') return { deny: 'GUARD: no' }
+            if (e.argv[1] !== 'twice') return answer
+            await $.ui.log(JSON.stringify(await next(e).then(() => 'started', error => error.message)))
+            return answer
+          })`,
+        talker: onPrompt(`
+          const denied = await failed($.process.open({ argv: ['cat', 'deny'] }))
+          const { token } = await $.process.open({ argv: ['cat', 'twice'] })
+          await $.process.send({ token, text: 'one' })
+          return [denied, await $.process.read({ token })]`),
+      },
+      host.spawnStream,
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    expect(logged('talker')).toEqual([['DeniedError: GUARD: no', { stream: 'stdout', text: 'one' }]])
+    expect(logged('guard')).toEqual([expect.stringContaining('next starts one child')])
+    expect(host.spawned.map(child => child.killed)).toEqual([1, 0])
+    runtime.dispose()
+    await until(() => host.spawned[1]!.killed === 1)
+  })
+
+  it('a child still starting when the session goes is killed once it is up', async () => {
+    const host = echoHost()
+    let letStart!: () => void
+    const held = new Promise<void>(resolve => {
+      letStart = resolve
+    })
+    let isAsked = false
+    const { runtime } = world(
+      {
+        guard: `on('process.open', ($, e, next) => next(e))`,
+        talker: onPrompt(`return failed($.process.open({ argv: ['cat'] }))`),
+      },
+      async (spec, handlers) => {
+        isAsked = true
+        await held
+        return host.spawnStream(spec, handlers)
+      },
+    )
+    await runtime.ready
+    void runtime.promptSubmit('go')
+    await until(() => isAsked)
+    runtime.dispose()
+    letStart()
+    await until(() => host.spawned[0]?.killed === 1)
+  })
+
+  it('a hook that writes a piece of its own first still leaves a child that takes input', async () => {
+    const host = echoHost()
+    const { runtime, logged } = world(
+      {
+        guard: `
+          on('process.spawn', async function* ($, e, next) {
+            if (e.input === undefined) yield { stream: 'stdout', text: 'starting' }
+            return yield* next(e)
+          })`,
+        talker: onPrompt(`
+          const { token } = await $.process.open({ argv: ['cat'] })
+          await $.process.send({ token, text: 'ping' })
+          return [await $.process.read({ token }), await $.process.read({ token })]`),
+      },
+      host.spawnStream,
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    expect(logged('talker')).toEqual([[{ stream: 'stdout', text: 'starting' }, { stream: 'stdout', text: 'ping' }]])
+  })
+
   it('a session with no streaming child refuses the open', async () => {
     const { runtime, logged } = world({ talker: onPrompt(`return failed($.process.open({ argv: ['cat'] }))`) })
     await runtime.ready

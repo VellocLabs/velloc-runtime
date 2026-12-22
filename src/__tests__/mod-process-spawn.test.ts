@@ -292,6 +292,38 @@ describe('$.process.spawn through the runtime', () => {
     expect(host.children[0]!.spec.env).toMatchObject({ VELLOC_MOD_ARG_0: 'make', VELLOC_MOD_CWD: 'build' })
   })
 
+  it('a process.spawn hook refuses the child with { deny }: the read rejects and nothing starts', async () => {
+    const host = scriptedHost((_spec, child) => child.exit(0))
+    const { runtime, reports } = world(
+      {
+        guard: `
+          export function register(on) {
+            on('process.spawn', async function* ($, e, next) {
+              if (e.argv[0] === 'rm') return { deny: 'GUARD: no rm' };
+              return yield* next(e);
+            });
+          }
+        `,
+        runner: `
+          export function register(on) {
+            on('prompt.submit', async ($, e, next) => {
+              const run = $.process.spawn({ argv: ['rm', '-rf', 'x'] });
+              const read = await run.next().catch(error => error.name + ': ' + error.message);
+              const result = await run.result.catch(error => error.name);
+              await $.ui.log(JSON.stringify({ read, result }));
+              return next(e);
+            });
+          }
+        `,
+      },
+      { process: host.process },
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    expect(reports).toContain('runner: ' + JSON.stringify({ read: 'DeniedError: GUARD: no rm', result: 'DeniedError' }))
+    expect(host.children).toHaveLength(0)
+  })
+
   it('leaving the loop kills the child; a spawn never read starts nothing', async () => {
     const host = scriptedHost((_spec, child) => {
       child.write('stdout', 'first\n')

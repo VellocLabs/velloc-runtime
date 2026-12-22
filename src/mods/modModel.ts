@@ -260,10 +260,10 @@ export function checkCompleteRequest(request: unknown): ModModelCompleteRequest 
   }
   const { prompt, messages, tools } = promptOf(request)
   // "Passing `null` or `false` down sends none."
-  const system =
-    request.system === undefined || request.system === null || request.system === false
-      ? undefined
-      : textAndBlocks(request.system, request.systemBlocks, 'system')
+  // With `from`, an absent `system` is the conversation's own, so "none" stays said.
+  const isNone = request.system === null || request.system === false
+  const sent = request.system === undefined || isNone ? undefined : textAndBlocks(request.system, request.systemBlocks, 'system')
+  const system = isNone && from ? { text: '' } : sent
   if (maxTokens !== undefined && (!positiveInt(maxTokens) || maxTokens > MODEL_MAX_TOKENS_CEILING)) {
     throw new TypeError(`$.model.complete: request.maxTokens must be a positive integer up to ${MODEL_MAX_TOKENS_CEILING}`)
   }

@@ -6,6 +6,7 @@
 
 /** The most JSON, in UTF-8 bytes, a request's messages or its tools hold. */
 export const MODEL_MESSAGES_MAX_BYTES = 3.5 * 1_048_576
+const BLOCK_TYPES: ReadonlySet<string> = new Set(['text', 'image', 'document', 'tool_use', 'tool_result', 'thinking', 'redacted_thinking'])
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,128}$/
 
 export type ModelApiBlock = { type: string; [field: string]: unknown }
@@ -33,12 +34,29 @@ export function isMessageList(value: unknown): value is unknown[] {
   return Array.isArray(value) && value.length > 0 && value.every(each => isRecord(each) && 'role' in each)
 }
 
+function checkMedia(type: 'image' | 'document', source: unknown, where: string): void {
+  const kind = isRecord(source) ? source.type : undefined
+  if (kind === 'base64') {
+    const { data, media_type } = source as Record<string, unknown>
+    if (typeof data !== 'string' || data === '' || typeof media_type !== 'string') refuse(`${where}.source needs its data and media_type`)
+    return
+  }
+  if (type === 'image') refuse(`${where}.source must be { type: "base64", media_type, data }`)
+  const { data, content } = (source ?? {}) as Record<string, unknown>
+  if (kind === 'text' && typeof data === 'string') return
+  if (kind === 'content' && typeof content === 'string') return
+  if (kind === 'content' && Array.isArray(content)) return content.forEach((part, i) => void checkBlock(part, `${where}.source.content[${i}]`))
+  refuse(`${where}.source must hold base64, text or content`)
+}
+
 function checkBlock(block: unknown, where: string): ModelApiBlock {
   if (!isRecord(block) || typeof block.type !== 'string') refuse(`${where} must be a block with a type`)
   const { type, source, content } = block
+  if (!BLOCK_TYPES.has(type)) refuse(`${where} is a ${JSON.stringify(type)} block; a message holds ${[...BLOCK_TYPES].join(', ')}`)
   if ((type === 'image' || type === 'document') && isRecord(source) && (source.type === 'url' || source.type === 'file')) {
     refuse(`${where} names its media by ${source.type === 'url' ? 'URL' : 'file id'}; send the bytes`)
   }
+  if (type === 'image' || type === 'document') checkMedia(type, source, where)
   if (type === 'text' && typeof block.text !== 'string') refuse(`${where}.text must be a string`)
   if (type === 'tool_use' && !(typeof block.id === 'string' && typeof block.name === 'string')) refuse(`${where} needs an id and a name`)
   if (type === 'tool_result') {

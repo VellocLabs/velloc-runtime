@@ -19,6 +19,7 @@ import { serializeToolsForModel } from '../engine/turn/bridgeSerialization'
 import { declareTool, type ToolContract } from '../toolkit/toolContract'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import { callToolForMod } from '../toolkit/run/executeToolCall'
+import { registerDeferrableSkills } from '../toolkit/run/deferredTools'
 import { notOfferedCallMessage, offerModelCall } from '../toolkit/run/toolCallAdmission'
 import { seedForkToolOffer, settleToolOffer } from '../toolkit/run/toolOfferLists'
 import { getToolsForHostManifest } from '../toolkit/toolRegistry'
@@ -130,6 +131,17 @@ function loopContext(tools: readonly ToolContract[], mods: unknown, key: object 
 async function requestTools(context: ToolCallContext): Promise<string[]> {
   return (await serializeToolsForModel({ callContext: context, querySource: 'sdk' })).map(tool => tool.name)
 }
+
+describe("one request's own tools", () => {
+  it('are all listed, also under the name of a tool the session hides', async () => {
+    const key = {}
+    registerDeferrableSkills([{ name: 'lookups', defaultDeferred: true, toolNames: ['look_up'] }], key)
+    const context = loopContext(plainTools(['look_up']), undefined, key)
+    expect(await requestTools(context)).toEqual([])
+    context.options.listsEveryTool = true
+    expect(await requestTools(context)).toEqual(['look_up'])
+  })
+})
 
 describe('the event', () => {
   it('is raised, refuses, and pins every field', () => {

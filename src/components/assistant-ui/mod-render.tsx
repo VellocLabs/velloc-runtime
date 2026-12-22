@@ -223,7 +223,8 @@ function boxStyle(props: Record<string, unknown> = {}, children: readonly Node[]
   if (props.overflow === "hidden") style.overflow = "hidden";
   if (props.overflowX === "scroll") {
     style.overflowX = "auto";
-    style.overflowY = "hidden";
+    // Rows past a height of its own stay reachable.
+    style.overflowY = height ? "auto" : "hidden";
     style.minWidth = minWidth ?? 0;
     style.maxWidth = "100%";
   }

@@ -207,6 +207,24 @@ describe('a scene\'s limits', () => {
     expect(sceneTreeProblem({ type: 'Box', children: [fine, { type: 'Box', children: [heavy] }] })).toMatch(/filter tags/)
   })
 
+  it('a Backdrop hook drawing a blurred Box is refused', async () => {
+    const { runtime, reports } = world({
+      tide: `${sets("{ backdrop: { scene: 'lagoon' } }")}
+        on('ui.render', { component: 'Backdrop' }, ($, e) => {
+          const { Box } = $.ui.resolve(e)
+          return h(Box, { position: 'absolute', blur: 1, backgroundColor: '#fff' })
+        })`,
+    })
+    await runtime.ready
+    const drawn = await runtime.render({
+      component: 'Backdrop',
+      requestId: 'backdrop',
+      props: { scene: 'lagoon', plugin: 'tide', glass: { blur: 16, opacity: 0.6 } },
+    })
+    expect(drawn).toEqual({ kind: 'engine' })
+    expect(reports.some(line => line.includes('a Backdrop takes no blur'))).toBe(true)
+  })
+
   it("a Backdrop hook's scene past them is refused, and nothing is drawn of it", async () => {
     const { runtime, reports } = world({
       tide: `${sets("{ backdrop: { scene: 'lagoon' } }")}

@@ -599,10 +599,6 @@ export const Thread: FC<{
         <SessionCardStack history={turnDiffHistory ?? null} />
         <ModToasts at="top" />
       </div>
-      {/* The toasts' other seat, once one names `position: 'bottom'`. */}
-      <div className="pointer-events-none absolute right-[11px] bottom-3 z-20 flex w-[340px] max-w-[calc(100%-1.5rem)] flex-col">
-        <ModToasts at="bottom" />
-      </div>
       {/* The page's clipboard, focus ring and windows, for `$.ui.copy` / `.focus` / `.scroll`. */}
       <ModPageResponder />
       {/* A mod's pane seated in the whole window (`$.ui.open` with
@@ -688,6 +684,16 @@ export const Thread: FC<{
         {/* An empty session seats the composer with its top edge at the middle
             of the view; the first message returns it to the bottom. */}
         <ThreadPrimitive.ViewportFooter data-centered={centerComposer ? "true" : undefined} className="aui-thread-viewport-footer sticky bottom-0 mt-auto data-[centered=true]:top-1/2 data-[centered=true]:bottom-auto data-[centered=true]:mt-0 z-10 mx-auto flex w-full max-w-(--thread-max-width) flex-col gap-1.5 overflow-visible rounded-t-(--composer-radius) bg-background pb-4 md:pb-6">
+          {/* The toasts' other seat, once one names `position: 'bottom'`:
+              against the composer, never over it. */}
+          <div
+            className={cn(
+              "pointer-events-none absolute right-0 flex max-h-[40vh] w-[340px] max-w-full flex-col overflow-hidden",
+              centerComposer ? "top-full pt-2" : "bottom-full pb-2",
+            )}
+          >
+            <ModToasts at="bottom" />
+          </div>
           {centerComposer && <NewSessionGreeting />}
           {/* The mods' cells beside the prompt (F-25 `ui.render` for
               `BesidePrompt`), in the gutter right of this footer. */}
