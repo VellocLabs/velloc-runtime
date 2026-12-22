@@ -1,33 +1,18 @@
-import { SessionRailContext, type SessionRail } from '@/components/assistant-ui/session-rail-context'
-import { latestRoutedVia, liveRouteMemberReader, RouteNamesContext } from './routeDisplay'
+import { SessionRailContext } from '@/components/assistant-ui/session-rail-context'
+import { RouteNamesContext } from './routeDisplay'
 import { ModUiContext } from '../../components/assistant-ui/mod-ui-context'
 import {
   AgentChangesContext,
   SessionCardsPopoverContext,
   SessionChangeFiguresContext,
 } from '../../components/assistant-ui/session-card-stack'
-import { useSessionModUi } from './mods/useSessionModUi'
-import { useSessionProposals } from './proposalsView'
-import { useSessionTurnBoard } from './turnBoardView'
-import { useSessionComposerHint } from './composerHintView'
 import { CodeReviewProvider } from '@/components/assistant-ui/code-review-card'
-import { useSessionChapters } from './chaptersView'
-import {
-  chapterEntriesOf,
-  chapterTargetFor,
-  entryKeyOfRow,
-  resolveChapterAnchor,
-  type ChapterAnchor,
-} from './chapterAnchors'
 import {
   ChapterMarksProvider,
-  type ChapterMarksValue,
-  type ChapterPlace,
 } from '../../components/assistant-ui/chapter-marks'
 import { SessionProposalsContext } from '../../components/assistant-ui/session-proposals-context'
 import { TurnBoardContext } from '../../components/assistant-ui/turn-board-context'
 import { ComposerHintContext } from '../../components/assistant-ui/composer-hint-context'
-import { useCan } from './useCan'
 import { permissionStateKnown } from '../../permissions/sessionModes'
 import type {
   ThreadMessageLike,
@@ -35,15 +20,10 @@ import type {
 import {
   ComposerDeliveryContext,
   ComposerSendHoldContext,
-  takeInjectRestoreFiles,
-  type ComposerDelivery,
 } from '../../components/assistant-ui/inject-message-context'
-import { resolveAfterResponseCut } from './messageContextMenuModel'
 import { ComposerPassagesProvider } from '@/components/assistant-ui/composer-passages'
 import {
   HistoryContentWindowContext,
-  nextWantedRows,
-  windowMessages,
 } from './historyContentWindow'
 import {
   AssistantRuntimeProvider,
@@ -70,7 +50,6 @@ import {
   lazy,
   memo,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -80,11 +59,7 @@ import type { NexusAgentChangeSection } from '../bridge/protocol/ui'
 import {
   deriveSessionMetadataFromMessages,
   isConversationResumable,
-  resolvePromptCutForToolCall,
 } from '../../sessions/sessionStore'
-import type { ContinueInCodeFolder } from './sessionMessageCallbacks'
-import { BrowserComposerAttachmentAdapter } from './BrowserComposerAttachmentAdapter'
-import { getSupportsImageInputForModel } from '../../engine/contextWindow'
 import {
   ComposerAttachmentPickerProvider,
   ComposerModelCapabilitiesProvider,
@@ -114,11 +89,8 @@ import {
 import { snapshotNeedsAnswer, snapshotBlocksComposerInput } from '@/utils/sessionNeedsAnswer'
 import type { BrowserRuntimeClientState } from './BrowserRuntimeClient'
 import {
-  PROVIDER_API_ERROR_RESUME_PROMPT,
-  resolveProviderApiErrorRetryAction,
   shouldShowLoadingSkeleton,
   threadContentKey,
-  transcriptWillHydrateAssistantBody,
 } from './assistantUiAdapter'
 import {
   engageConversationLockOnFirstForeground,
@@ -143,11 +115,8 @@ import {
 import { TokenUsageProvider } from './TokenUsageIndicator'
 import {
   SessionEffortProvider,
-  type SessionEffortContextValue,
 } from './ComposerEffortPicker'
-import { findActiveModel } from './activeModel'
-import { isTeammateSessionId } from '../../utils/sidechainStoragePaths'
-import { getProviderUsageStore, useProviderUsage } from './providerUsageStore'
+import { getProviderUsageStore } from './providerUsageStore'
 import { ToolCallDetailProvider } from '@/components/assistant-ui/tool-call-detail-context'
 import { MessageActionsContext } from '@/components/assistant-ui/message-actions-context'
 import { TooltipProvider } from '@/components/ui/tooltip'
@@ -177,17 +146,6 @@ import {
   Thread,
   ThreadWelcome,
 } from '@/components/assistant-ui/thread'
-import { hasA2uiBlockInRecentRows, hasA2uiContent } from './a2ui/hasA2uiSurface'
-import { useAppBoard } from './apps/appSurfaceView'
-import { setAwaitingApp as setA2uiAwaitingApp } from './a2ui/a2uiPaneBus'
-import {
-  revealChapterRow,
-} from './revealThreadMessage'
-import {
-  useShowReasoning,
-  withoutBlankReasoningParts,
-  withoutReasoningParts,
-} from './showReasoning'
 import { ComposerDraftSync, ComposerTextInsert, ComposerTextRestore } from './ThreadComposerSync'
 import { ForcedProjectFolderDialog, ProviderMissingDialog, WorkspaceProjectFolderDialog } from './ThreadDialogs'
 import type { AssistantUiThreadProps } from './AssistantUiThreadProps'
@@ -200,8 +158,22 @@ import { useThreadTranscriptMessages } from './useThreadTranscriptMessages'
 import { useThreadPanelContexts } from './useThreadPanelContexts'
 import { usePendingMessageJumpReveal } from './usePendingMessageJumpReveal'
 import { useBypassPermissionsGate } from './useBypassPermissionsGate'
-import { createComposerSendHold } from './composerSendHold'
-import { holdsOwnTurn, isComposerSendDecidable, isOtherSessionsThread } from './composerSendGate'
+import { holdsOwnTurn, isComposerSendDecidable } from './composerSendGate'
+import { useThreadSessionFeeds } from './useThreadSessionFeeds'
+import { useThreadMessageActions } from './useThreadMessageActions'
+import { useThreadApprovalQueue } from './useThreadApprovalQueue'
+import { useProjectFolderControls } from './useProjectFolderControls'
+import { useSessionRailValue } from './useSessionRailValue'
+import { useChapterMarksValue } from './useChapterMarksValue'
+import { useComposerModelControls } from './useComposerModelControls'
+import { useThreadComposerSendHold } from './useThreadComposerSendHold'
+import { useNoHydratableBodySettle } from './useNoHydratableBodySettle'
+import { useThreadSurfaceLoading } from './useThreadSurfaceLoading'
+import { useThreadProviderUsage } from './useThreadProviderUsage'
+import { useComposerCancel } from './useComposerCancel'
+import { useWindowedRuntimeMessages } from './useWindowedRuntimeMessages'
+import { useInjectRestoreFiles } from './useInjectRestoreFiles'
+import { useThreadErrorBanner } from './useThreadErrorBanner'
 
 export type { AssistantUiThreadProps } from './AssistantUiThreadProps'
 export {
@@ -465,128 +437,46 @@ function InteractiveAssistantUiThread({
   onPendingQuestionsChange,
 }: AssistantUiThreadProps) {
   const t = useT()
-  // The mods' UI for THIS session (F-25): `mods/ui/<sessionId>`'s lines and
-  // panes, who each plugin is (`mods/state`, for the card on its icon above
-  // the prompt), and the icon's jump to the Plugins page.
-  const canListMods = useCan('mods', 'list')
-  const modSessionId = state.snapshot?.sessionId
-  // The session's child-session proposal cards (F-36).
-  const canAnswerProposals = useCan('proposals', 'start') && !readOnly
-  const sessionProposals = useSessionProposals(runtimeConnection, modSessionId, canAnswerProposals)
-  // The session's step list and closing box (F-41); a read-only thread shows them without replies.
-  const sessionTurnBoard = useSessionTurnBoard(runtimeConnection, modSessionId, !readOnly)
-  // The session's suggested next message for the empty composer (F-46).
-  const sessionComposerHint = useSessionComposerHint(runtimeConnection, modSessionId, !readOnly)
-  // The session's chapter marks (F-37); a read-only thread shows them too.
-  const canMarkChapters = useCan('chapters', 'mark') && !readOnly
-  const sessionChapters = useSessionChapters(
+  const {
+    modSessionId,
+    sessionProposals,
+    sessionTurnBoard,
+    sessionComposerHint,
+    sessionChapters,
+    modUi,
+    sessionCardsPopover,
+  } = useThreadSessionFeeds({
+    state,
+    readOnly,
+    threadSessionId,
     runtimeConnection,
-    modSessionId ?? threadSessionId,
-    canMarkChapters,
-  )
-  const modUi = useSessionModUi(runtimeConnection, modSessionId, {
-    canListMods,
     onOpenPluginSettings,
-    panesDocked: modPanesDocked,
+    modPanesDocked,
+    sessionCardsDocked,
+    sessionCardsPopoverOpen,
+    onSessionCardsPopoverClose,
   })
-  const sessionCardsPopover = useMemo(
-    () => ({
-      docked: !!sessionCardsDocked,
-      open: !!sessionCardsPopoverOpen,
-      onClose: onSessionCardsPopoverClose ?? (() => {}),
-    }),
-    [sessionCardsDocked, sessionCardsPopoverOpen, onSessionCardsPopoverClose],
-  )
-  const [headerError, setHeaderError] = useState<string | null>(null)
-  // "Try again" on the ProviderApiErrorCard. When the failed turn is already
-  // persisted (the normal case — the card's retryPrompt is derived from the
-  // transcript), resume it with a hidden meta continuation instead of
-  // resubmitting the prompt: resubmitting appended a duplicate user bubble
-  // (and payload turn) on every retry. See resolveProviderApiErrorRetryAction.
-  const handleRetryProviderApiError = useCallback(
-    async (retryPrompt: string) => {
-      if (readOnly) return
-      if (
-        resolveProviderApiErrorRetryAction(
-          state.transcriptMessages,
-          retryPrompt,
-        ) === 'resume'
-      ) {
-        await (submitActionMessage ?? submitPrompt)(
-          PROVIDER_API_ERROR_RESUME_PROMPT,
-        )
-        return
-      }
-      await submitPrompt(retryPrompt)
-    },
-    [state.transcriptMessages, submitActionMessage, submitPrompt],
-  )
-  // "Continue in Code": the offer card opens this folder chooser; a chosen
-  // folder forks the chat at the prompt behind the offer. Offers taken in this
-  // window fold their cards. (F-17)
-  const [continueInCodeCall, setContinueInCodeCall] = useState<string | null>(null)
-  const [continuedInCode, setContinuedInCode] = useState<ReadonlySet<string>>(() => new Set())
-  const handleRequestContinueInCode = useCallback((toolCallId: string) => {
-    setContinueInCodeCall(toolCallId)
-  }, [])
-  const finishContinueInCode = useCallback(
-    async (folder: ContinueInCodeFolder) => {
-      const toolCallId = continueInCodeCall
-      if (!toolCallId || !onContinueInCode) return
-      const cut = resolvePromptCutForToolCall(state.transcriptMessages, toolCallId)
-      if (!cut) {
-        setContinueInCodeCall(null)
-        return
-      }
-      if (await onContinueInCode(cut, folder)) {
-        setContinuedInCode(previous => new Set(previous).add(toolCallId))
-        setContinueInCodeCall(null)
-      }
-    },
-    [continueInCodeCall, onContinueInCode, state.transcriptMessages],
-  )
-  // The thread's rows, for a reply's fork cut; set once the rows are built below.
-  const runtimeMessagesRef = useRef<readonly ThreadMessageLike[]>([])
-  const transcriptMessagesRef = useRef(state.transcriptMessages)
-  transcriptMessagesRef.current = state.transcriptMessages
-  const resolveForkAfterResponse = useCallback((responseRowId: string) => {
-    const rows = runtimeMessagesRef.current.flatMap(row => {
-      if (typeof row.id !== 'string') return []
-      const sourceType = (row.metadata as { custom?: { sourceType?: unknown } } | undefined)?.custom?.sourceType
-      return [{ id: row.id, role: row.role, ...(typeof sourceType === 'string' ? { sourceType } : {}) }]
-    })
-    return resolveAfterResponseCut(rows, transcriptMessagesRef.current, responseRowId)
-  }, [])
-  const liveEventsRef = useRef(state.liveEvents)
-  liveEventsRef.current = state.liveEvents
-  const archived = !!onUnarchive
-  const messageActionsValue = useMemo(
-    () => ({
-      onForkFromMessage: readOnly ? undefined : onForkFromMessage,
-      resolveForkAfterResponse: readOnly || !onForkAfterMessage ? undefined : resolveForkAfterResponse,
-      onForkAfterResponse: readOnly ? undefined : onForkAfterMessage,
-      onRewindToMessage: readOnly || archived ? undefined : onRewindToMessage,
-      onEditFromMessage: readOnly || archived ? undefined : onEditFromMessage,
-      onStartSideChat: readOnly ? undefined : onStartSideChat,
-      onRetryProviderApiError: readOnly || archived ? undefined : handleRetryProviderApiError,
-      onRequestContinueInCode:
-        readOnly || !onContinueInCode ? undefined : handleRequestContinueInCode,
-      continuedInCode,
-    }),
-    [
-      readOnly,
-      archived,
-      onForkFromMessage,
-      onForkAfterMessage,
-      resolveForkAfterResponse,
-      onRewindToMessage,
-      onEditFromMessage,
-      handleRetryProviderApiError,
-      onContinueInCode,
-      handleRequestContinueInCode,
-      continuedInCode,
-    ],
-  )
+  const {
+    continueInCodeCall,
+    setContinueInCodeCall,
+    finishContinueInCode,
+    runtimeMessagesRef,
+    transcriptMessagesRef,
+    liveEventsRef,
+    messageActionsValue,
+  } = useThreadMessageActions({
+    state,
+    readOnly,
+    onUnarchive,
+    submitPrompt,
+    submitActionMessage,
+    onContinueInCode,
+    onForkFromMessage,
+    onForkAfterMessage,
+    onRewindToMessage,
+    onEditFromMessage,
+    onStartSideChat,
+  })
   const [providerPrompt, setProviderPrompt] = useState<string | null>(null)
   // Draft text to put back into the composer after a send was intercepted by
   // the adopt-default path in `onNew` (the runtime has already cleared the
@@ -619,84 +509,37 @@ function InteractiveAssistantUiThread({
   const activeTemplateType = sessions?.find(
     (s) => s.sessionId === activeSessionId,
   )?.templateType
-  const approvalQueue = state.snapshot?.approvalQueue ?? []
-  const queuedPlanConfirm = useMemo(
-    () => approvalQueue.find(entry => entry.toolName === 'ExitPlanMode'),
-    [approvalQueue],
-  )
-  // Model-invoked EnterPlanMode ask ("Enter plan mode?") — its own footer
-  // control (EnterPlanModeFooterControl), not the generic amber permission ask.
-  const queuedEnterPlanConfirm = useMemo(
-    () => approvalQueue.find(entry => entry.toolName === 'EnterPlanMode'),
-    [approvalQueue],
-  )
-  const queuedPermissionConfirm = useMemo(
-    () =>
-      approvalQueue.find(
-        entry =>
-          entry.toolName !== 'ExitPlanMode' &&
-          entry.toolName !== 'EnterPlanMode',
-      ),
-    [approvalQueue],
-  )
+  const {
+    approvalQueue,
+    queuedPlanConfirm,
+    queuedEnterPlanConfirm,
+    queuedPermissionConfirm,
+  } = useThreadApprovalQueue({
+    state,
+  })
 
-  // Drives the composer's project-folder chip (all session types on a
-  // picker-capable host). The chip gates itself on `canPick`, so this is
-  // provided whenever a snapshot + active session exist. `locked` mirrors the
-  // worker-side rebind guard: once the session has messages the folder is fixed.
-  const projectFolderControls = useMemo<ProjectFolderControls | null>(() => {
-    const snapshot = state.snapshot
-    if (!snapshot || !activeSessionId) return null
-    return {
-      templateType: activeTemplateType ?? '',
-      canPick: snapshot.canPickProjectFolder === true,
-      projectRoot: snapshot.projectRoot,
-      branch: snapshot.projectBranch,
-      ...(snapshot.projectBranches ? { branches: snapshot.projectBranches } : {}),
-      ...(snapshot.projectRepositoryUrl ? { repositoryUrl: snapshot.projectRepositoryUrl } : {}),
-      ...(snapshot.ownWorkspaceRoot ? { ownWorkspaceRoot: snapshot.ownWorkspaceRoot } : {}),
-      needsProjectFolder: snapshot.needsProjectFolder === true,
-      locked: snapshot.messageCount > 0,
-      onSelectFolder: (path, options) =>
-        onSelectProjectFolder?.(activeSessionId, path, options),
-      onOpenFolder: onOpenProjectFolder ? () => onOpenProjectFolder(activeSessionId) : undefined,
-      onRevealFolder: onRevealProjectFolder,
-      onOpenExternalUrl,
-    }
-  }, [
-    state.snapshot,
+  const {
+    projectFolderControls,
+  } = useProjectFolderControls({
+    state,
     activeSessionId,
     activeTemplateType,
     onSelectProjectFolder,
     onOpenProjectFolder,
     onRevealProjectFolder,
     onOpenExternalUrl,
-  ])
+  })
 
-  // The rail's Environment card (F-9) and the composer popover's context breakdown (F-3), shown once the first message is sent.
-  const railSessionId = state.snapshot?.sessionId ?? null
-  const railMessageCount = state.snapshot?.messageCount ?? 0
-  const sessionRail = useMemo<SessionRail>(() => ({
-    sessionId: railSessionId,
-    started: railMessageCount > 0,
-    projectRoot: state.snapshot?.projectRoot,
-    branch: state.snapshot?.projectBranch,
-    refreshKey: `${railMessageCount}|${state.status}`,
-    loadContextPanel: loadContextPanel && railSessionId ? () => loadContextPanel(railSessionId) : undefined,
-    openSettings: openSettings ? section => void openSettings(section).catch(() => {}) : undefined,
-    runtimeConnection,
-    pickFolder,
-  }), [
+  const {
     railSessionId,
-    railMessageCount,
-    state.snapshot?.projectRoot,
-    state.snapshot?.projectBranch,
-    state.status,
+    sessionRail,
+  } = useSessionRailValue({
+    state,
     loadContextPanel,
     openSettings,
     runtimeConnection,
     pickFolder,
-  ])
+  })
 
   const {
     planPanelValue,
@@ -734,41 +577,15 @@ function InteractiveAssistantUiThread({
   // session, MultiSessionShell reorders `mountedSessionIds` one commit late, so
   // the visible session isn't the first viewport in document order for a beat.
   const threadRootRef = useRef<HTMLDivElement | null>(null)
-  // Chapter marks resolve against the rows and entries at the moment they are
-  // read, so a streaming token does not rebuild the value. (F-37)
-  const chapterMarksValue = useMemo<ChapterMarksValue>(() => {
-    const entries = () =>
-      chapterEntriesOf(transcriptMessagesRef.current, liveEventsRef.current)
-    const rowOf = (rowId: string) =>
-      runtimeMessagesRef.current.find(row => row.id === rowId)
-    const placeOf = (anchor: ChapterAnchor): ChapterPlace =>
-      anchor.kind !== 'row'
-        ? { status: anchor.kind }
-        : { status: 'ready', index: anchor.index, ...(anchor.ordinal === undefined ? {} : { ordinal: anchor.ordinal }) }
-    const anchorsOf: ChapterMarksValue['anchorsOf'] = marks => {
-      const loaded = entries()
-      return marks.map(mark => placeOf(resolveChapterAnchor(runtimeMessagesRef.current, loaded, mark)))
-    }
-    return {
-      marks: sessionChapters.marks,
-      mark: sessionChapters.mark,
-      unmark: sessionChapters.unmark,
-      targetFor: (rowId, line) => chapterTargetFor(rowOf(rowId), line, entries()),
-      entryKeyOf: rowId => entryKeyOfRow(rowOf(rowId), entries()),
-      anchorsOf,
-      reveal: async mark => {
-        const root = threadRootRef.current
-        const [place] = anchorsOf([mark])
-        if (!root || place?.status !== 'ready') return false
-        return revealChapterRow(root, place.index, place.ordinal)
-      },
-      revealStart: async () => {
-        const root = threadRootRef.current
-        if (!root || runtimeMessagesRef.current.length === 0) return false
-        return revealChapterRow(root, 0)
-      },
-    }
-  }, [sessionChapters])
+  const {
+    chapterMarksValue,
+  } = useChapterMarksValue({
+    sessionChapters,
+    transcriptMessagesRef,
+    liveEventsRef,
+    runtimeMessagesRef,
+    threadRootRef,
+  })
   const findViewport = useCallback(
     (): HTMLElement | null => {
       return findConversationViewport(threadRootRef.current ?? document)
@@ -777,113 +594,31 @@ function InteractiveAssistantUiThread({
   )
   // --------------------------------------------------------------------------
 
-  // Per-model image-input capability for the ACTIVE selection, resolved
-  // from the curated catalog (engine/contextWindow.ts). Kept in a ref so the
-  // once-constructed attachment adapter always probes the LATEST value —
-  // the selection changes underneath it (model picker, session switch)
-  // without the adapter being rebuilt.
-  const supportsImageInput = getSupportsImageInputForModel(
-    state.snapshot?.currentSelection?.modelId ?? state.snapshot?.activeModelId,
-    state.snapshot?.currentSelection?.providerId,
-  )
-  const supportsImageInputRef = useRef(supportsImageInput)
-  supportsImageInputRef.current = supportsImageInput
-  const composerModelCapabilities = useMemo(
-    () => ({ supportsImageInput }),
-    [supportsImageInput],
-  )
-
-  // The composer's effort control: this session's model and effort, applied
-  // to this session only. A teammate shows it inert — it keeps the effort its
-  // lead started it on (the page refuses the change anyway,
-  // useMultiSessionClients.setModelSelectionForSession).
-  const effortSessionId = state.snapshot?.sessionId
-  const effortTeammate = !!effortSessionId && isTeammateSessionId(effortSessionId)
-  const readLiveRouteMember = useMemo(() => liveRouteMemberReader(), [state.snapshot?.sessionId])
-  const routeMember = useMemo(
-    () => readLiveRouteMember(state.liveEvents) ?? latestRoutedVia(state.transcriptMessages),
-    [readLiveRouteMember, state.liveEvents, state.transcriptMessages],
-  )
-  const sessionEffort = useMemo<SessionEffortContextValue | null>(
-    () =>
-      onSelectSessionModel && effortSessionId
-        ? {
-            catalog: configuredCatalog,
-            selection: state.snapshot?.currentSelection,
-            disabled: effortTeammate,
-            inertWhy: effortTeammate
-              ? t('composerEffort.teammateLocked')
-              : undefined,
-            ...(routeMember ? { routeMember } : {}),
-            onSelect: selection =>
-              onSelectSessionModel(effortSessionId, selection),
-          }
-        : null,
-    [
-      onSelectSessionModel,
-      effortSessionId,
-      configuredCatalog,
-      state.snapshot?.currentSelection,
-      effortTeammate,
-      routeMember,
-      t,
-    ],
-  )
-
-  const attachmentAdapter = useMemo(
-    () =>
-      new BrowserComposerAttachmentAdapter({
-        supportsImageInput: () => supportsImageInputRef.current,
-      }),
-    [],
-  )
-
-  // Native-picker half of the same per-model image gate. The built-in
-  // `<input>` path already flips its `accept` via the adapter; the host
-  // picker is a separate round-trip, so it gets the live capability injected
-  // here at click time — the same ref-mirror trick the adapter uses, so a
-  // model switch takes effect without rebuilding the callback.
-  const pickAttachmentFilesWithCapability = useMemo(
-    () =>
-      onPickAttachmentFiles
-        ? () =>
-            onPickAttachmentFiles({ allowImages: supportsImageInputRef.current })
-        : undefined,
-    [onPickAttachmentFiles],
-  )
+  const {
+    composerModelCapabilities,
+    effortSessionId,
+    sessionEffort,
+    attachmentAdapter,
+    pickAttachmentFilesWithCapability,
+  } = useComposerModelControls({
+    state,
+    configuredCatalog,
+    onSelectSessionModel,
+    onPickAttachmentFiles,
+    t,
+  })
 
   // Drafts persist per session: MultiSessionShell keeps the last 3 thread trees mounted, so
   // each composer DOM survives `display: none`. A session evicted from the LRU loses its draft.
 
-  // How the next composer send is delivered while the agent runs (set by the
-  // composer right before `composer.send()`, which takes no arguments).
-  const nextDeliveryRef = useRef<ComposerDelivery | undefined>(undefined)
-  const composerDelivery = useMemo(
-    () => ({
-      setNextDelivery: (delivery: ComposerDelivery) => {
-        nextDeliveryRef.current = delivery
-      },
-    }),
-    [],
-  )
-  // A send made before the first snapshot and the model catalog arrive is
-  // kept, with its text still in the composer, and goes out when they do. A
-  // dropped one takes its delivery choice with it.
-  const [composerSendHold] = useState(() =>
-    createComposerSendHold({
-      onCancel: () => {
-        nextDeliveryRef.current = undefined
-      },
-    }),
-  )
-  const composerSendDecidable = isComposerSendDecidable({ snapshot: state.snapshot, activeSessionId })
-  // A thread that is no longer the bound one drops its kept send: the text
-  // stays in its box.
-  const otherSessionsThread = isOtherSessionsThread({ snapshot: state.snapshot, activeSessionId })
-  useEffect(() => {
-    composerSendHold.setForeignThread(otherSessionsThread)
-    composerSendHold.setReady(composerSendDecidable)
-  }, [composerSendHold, composerSendDecidable, otherSessionsThread])
+  const {
+    nextDeliveryRef,
+    composerDelivery,
+    composerSendHold,
+  } = useThreadComposerSendHold({
+    state,
+    activeSessionId,
+  })
   const {
     passageStore,
     onNew,
@@ -915,53 +650,20 @@ function InteractiveAssistantUiThread({
   const centerComposer = !showLoadingSkeleton && !state.transcriptOnly
     && state.snapshot?.messageCount === 0 && messages.length === 0
 
-  // No-hydratable-body terminal state: when no `AssistantMessageBody` will mount in a
-  // delivered transcript, emit `nexus:assistantMessageBody:firstHydrated` here, or the boot
-  // overlay never dismisses (P-2).
-  const noHydratableBodySettledRef = useRef(false)
-  useEffect(() => {
-    if (noHydratableBodySettledRef.current) return
-    if (state.snapshot == null || state.snapshot.messageCount <= 0) return
-    const transcriptFullyDelivered =
-      state.transcriptMessages.length >= state.snapshot.messageCount
-    if (!transcriptFullyDelivered) return
-    if (transcriptWillHydrateAssistantBody(messages)) return
-    noHydratableBodySettledRef.current = true
-    try {
-      globalThis.dispatchEvent(
-        new CustomEvent('nexus:assistantMessageBody:firstHydrated'),
-      )
-    } catch {
-      // CustomEvent unavailable — the WebUI fallback timer still dismisses.
-    }
-  }, [state.snapshot, state.transcriptMessages.length, messages])
-  const shouldLoadGenerativeToolUIs = useMemo(
-    () => hasGenerativeToolParts(messages),
-    [messages],
-  )
-  // A block the model is writing loads the host too, so its surface draws as it
-  // streams; once loaded the host stays for the session (it owns the surfaces).
-  const a2uiLoadedRef = useRef<{ sessionId: string | undefined; loaded: boolean }>({ sessionId: undefined, loaded: false })
-  if (a2uiLoadedRef.current.sessionId !== state.snapshot?.sessionId) {
-    a2uiLoadedRef.current = { sessionId: state.snapshot?.sessionId, loaded: false }
-  }
-  const a2uiInTranscript = useMemo(
-    () => hasA2uiContent(state.transcriptMessages),
-    [state.transcriptMessages],
-  )
-  const appBoard = useAppBoard(runtimeConnection, state.snapshot?.sessionId, activeTemplateType)
-  const awaitingAppSessionId = appBoard !== undefined && appBoard.state === null && !appBoard.readPage ? state.snapshot?.sessionId : undefined
-  useEffect(() => {
-    if (awaitingAppSessionId === undefined) return
-    setA2uiAwaitingApp(awaitingAppSessionId, true)
-    return () => setA2uiAwaitingApp(awaitingAppSessionId, false)
-  }, [awaitingAppSessionId])
-  const shouldLoadA2uiSurfaces =
-    a2uiLoadedRef.current.loaded ||
-    appBoard !== undefined ||
-    a2uiInTranscript ||
-    hasA2uiBlockInRecentRows(messages as readonly { role?: unknown; content?: unknown }[])
-  a2uiLoadedRef.current.loaded = shouldLoadA2uiSurfaces
+  useNoHydratableBodySettle({
+    state,
+    messages,
+  })
+  const {
+    shouldLoadGenerativeToolUIs,
+    appBoard,
+    shouldLoadA2uiSurfaces,
+  } = useThreadSurfaceLoading({
+    state,
+    messages,
+    runtimeConnection,
+    activeTemplateType,
+  })
   const conversationTitle = useMemo(() => getConversationTitle(state), [state])
   const sessionId = state.snapshot?.sessionId ?? 'pending'
   const {
@@ -1003,20 +705,15 @@ function InteractiveAssistantUiThread({
     },
     [sessionId, onComposerEdit],
   )
-  const currentSelection = state.snapshot?.currentSelection
-  // The active provider's usage / credit balance, from the runtime's
-  // `providers/usage` table. Re-read after every finished turn (the key
-  // changes when a turn lands; the runtime throttles to once a minute).
-  const usageProviderId = currentSelection?.providerId ?? state.snapshot?.currentProviderId
-  const providerUsage = useProviderUsage(
+  const {
+    currentSelection,
     usageProviderId,
-    state.status === 'submitting' ? 'busy' : state.transcriptMessages.length,
-  )
-  // Whether the active model is a free one — the quota button's limit-reached warning
-  // counts only the limits that meter it (OpenRouter: free-request quota).
-  // The same configured row the model picker and the effort control read.
-  const activeModelFree = findActiveModel(configuredCatalog, currentSelection)
-    ?.model.free
+    providerUsage,
+    activeModelFree,
+  } = useThreadProviderUsage({
+    state,
+    configuredCatalog,
+  })
 
   // Permission-mode picker wiring. This thread is the foreground session when
   // its snapshot sessionId matches the shell's activeSessionId (the picker
@@ -1084,64 +781,21 @@ function InteractiveAssistantUiThread({
     (state.pendingPrompt !== null && state.status !== 'error')
   runtimeBusyRef.current = isRuntimeBusy
 
-  const isStopping = state.snapshot?.isStopping === true
+  const {
+    handleCancel,
+    composerCancelState,
+  } = useComposerCancel({
+    state,
+    interrupt,
+  })
 
-  // Wrap the bare `interrupt` so repeated stop-button clicks while an abort
-  // is already in flight become a no-op. The worker also guards re-entrant
-  // interrupts, but short-circuiting on the UI side avoids a postMessage
-  // round-trip and keeps the button visually "stuck" instead of flashing.
-  const handleCancel = useCallback(async () => {
-    if (isStopping) {
-      return
-    }
-    await interrupt()
-  }, [interrupt, isStopping])
-
-  // The composer's Stop button calls this DIRECTLY instead of going through
-  // `ComposerPrimitive.Cancel` → `runtime.cancelRun()`, whose "cancel undoes
-  // the last user message" contract contradicts ours (the worker keeps the
-  // message and appends the interrupt marker) and refilled the composer with
-  // the just-sent text. Full reasoning at `handleCancelClick` in thread.tsx.
-  // `onCancel` on the runtime below stays wired: it is what `cancelRun` calls
-  // into if any other assistant-ui path ever reaches it.
-  const composerCancelState = useMemo(
-    () => ({
-      isStopping,
-      onCancel: () => {
-        void handleCancel()
-      },
-    }),
-    [isStopping, handleCancel],
-  )
-
-  // Only the rows the virtualizer keeps go to assistant-ui, so its message
-  // clients exist only for the window (see `historyContentWindow.ts`).
-  // Everything above reads the full `messages`; only the runtime sees the
-  // windowed list.
-  const [wantedRows, setWantedRows] = useState<ReadonlySet<number> | null>(null)
-  const publishWantedRows = useCallback((rows: readonly number[]) => {
-    setWantedRows(current => nextWantedRows(current, rows))
-  }, [])
-  // Settings · Appearance "Show reasoning": hiding it drops the reasoning
-  // parts from what assistant-ui renders — and only there, so the boot gates,
-  // search jumps and copy above all still read the full `messages`.
-  const showReasoning = useShowReasoning()
-  const shownMessages = useMemo(
-    () =>
-      showReasoning ? withoutBlankReasoningParts(messages) : withoutReasoningParts(messages),
-    [messages, showReasoning],
-  )
-  const runtimeMessages = useMemo(
-    () => windowMessages(shownMessages, wantedRows),
-    [shownMessages, wantedRows],
-  )
-
-  const historyContentWindow = useMemo(
-    () => ({ messages: shownMessages, wanted: wantedRows, publish: publishWantedRows }),
-    [shownMessages, wantedRows, publishWantedRows],
-  )
-
-  runtimeMessagesRef.current = shownMessages
+  const {
+    runtimeMessages,
+    historyContentWindow,
+  } = useWindowedRuntimeMessages({
+    messages,
+    runtimeMessagesRef,
+  })
   const runtime = useExternalStoreRuntime<ThreadMessageLike>({
     messages: runtimeMessages,
     convertMessage: message => message,
@@ -1161,72 +815,24 @@ function InteractiveAssistantUiThread({
     onCancel: handleCancel,
   })
 
-  // Inject messages handed back to the composer (their x, or Stop) bring the
-  // files this page attached, not just their text: the worker returns text
-  // only, which for an attachment-only send is the file names
-  // (`InjectRestoreDraft`). Text goes back through Thread as before; the files
-  // are re-attached to THIS thread's composer here.
-  const reattachComposerFiles = useCallback(
-    (files: readonly File[]) => {
-      for (const file of files) {
-        void runtime.thread.composer.addAttachment(file).catch(error => {
-          console.warn('[inject] failed to re-attach a file to the composer', error)
-        })
-      }
-    },
-    [runtime],
-  )
-  const removeInjectMessageRestoringFiles = useMemo(
-    () =>
-      onRemoveInjectMessage
-        ? async (uuid: string) => {
-            const result = await onRemoveInjectMessage(uuid)
-            if (result.ok && result.files?.length) {
-              reattachComposerFiles(result.files)
-            }
-            return result
-          }
-        : undefined,
-    [onRemoveInjectMessage, reattachComposerFiles],
-  )
-  useEffect(() => {
-    const files = takeInjectRestoreFiles(state.injectRestore)
-    if (files.length > 0) reattachComposerFiles(files)
-  }, [state.injectRestore, reattachComposerFiles])
+  const {
+    removeInjectMessageRestoringFiles,
+  } = useInjectRestoreFiles({
+    state,
+    runtime,
+    onRemoveInjectMessage,
+  })
 
-  const handleOpenSettings = useCallback(async () => {
-    if (!openSettings) return
-
-    setHeaderError(null)
-    try {
-      await openSettings('models')
-    } catch (error) {
-      console.error('Failed to open settings:', error)
-      setHeaderError(
-        error instanceof Error
-          ? error.message
-          : t('thread.openSettingsFailed'),
-      )
-    }
-  }, [openSettings])
-
-  const combinedHeaderError = headerError
-    ? headerError.replace(/^UI_ERROR:\s*/i, '')
-    : null
-
-  const runtimeError = runtimeErrorText(state.lastError, t)
-  const runtimeErrorMessage = runtimeError?.text ?? null
-
-  const errorMessage = combinedHeaderError ?? runtimeErrorMessage
-  // The raw `code: message` behind a catalog-worded runtime error; a header
-  // error is already its own words.
-  const errorDetail = combinedHeaderError ? null : runtimeError?.detail ?? null
-
-  const errorKey = combinedHeaderError
-    ? `header:${combinedHeaderError}`
-    : runtimeErrorMessage
-      ? `runtime:${runtimeErrorMessage}`
-      : null
+  const {
+    handleOpenSettings,
+    errorMessage,
+    errorDetail,
+    errorKey,
+  } = useThreadErrorBanner({
+    state,
+    openSettings,
+    t,
+  })
 
   // `BrowserRuntimeClient.continueConversation` submits a hidden `isMeta` continuation, never
   // a visible user turn. Absent ⇒ Continue stays hidden.

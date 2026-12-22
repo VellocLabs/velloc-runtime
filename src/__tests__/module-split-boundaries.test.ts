@@ -228,6 +228,11 @@ describe('AssistantUiThread/ split', () => {
       'composerSendGate.ts', 'runtimeErrorText.ts', 'generativeToolParts.ts',
       'useThreadApprovalContexts.ts', 'useComposerSubmit.ts', 'useThreadTranscriptMessages.ts',
       'useThreadPanelContexts.ts', 'usePendingMessageJumpReveal.ts', 'useBypassPermissionsGate.ts',
+      'useThreadSessionFeeds.ts', 'useThreadMessageActions.ts', 'useThreadApprovalQueue.ts',
+      'useProjectFolderControls.ts', 'useSessionRailValue.ts', 'useChapterMarksValue.ts',
+      'useComposerModelControls.ts', 'useThreadComposerSendHold.ts', 'useNoHydratableBodySettle.ts',
+      'useThreadSurfaceLoading.ts', 'useThreadProviderUsage.ts', 'useComposerCancel.ts',
+      'useWindowedRuntimeMessages.ts', 'useInjectRestoreFiles.ts', 'useThreadErrorBanner.ts',
     ]) {
       expect(
         importsFrom(read(...dir, name), './AssistantUiThread'),
