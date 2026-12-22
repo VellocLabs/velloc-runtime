@@ -21,13 +21,14 @@ on:
   schedule:
     # Off the hour and half hour, when GitHub delays or drops schedules most.
     - cron: '13,43 * * * *'
-  # GitHub starts the schedule hours late, so a run that ends also has the next
-  # one decided: the 5x5 of a red one, or a commit merged meanwhile. A landing
-  # starts this workflow by hand (velloc-internal's land_finish.py).
-  workflow_run:
-    workflows: [Release e2e]
-    types: [completed]
+  # GitHub starts the schedule hours late, so the last job of release-e2e.yml
+  # starts this too, naming its run, and so does a landing (velloc-internal's
+  # land_finish.py).
   workflow_dispatch:
+    inputs:
+      after:
+        description: Run id of the Release e2e run that starts this at its end (empty by hand)
+        default: ''
 
 concurrency:
   group: e2e-of-main
@@ -52,6 +53,22 @@ jobs:
       NIGHT: 1 2 3 4 5
       TZ: America/Toronto
     steps:
+      # The run that started this has only its last job to end; until then it
+      # would count as a run under way.
+      - name: Wait for the end of the run that started this
+        if: ${{ inputs.after }}
+        shell: bash
+        env:
+          AFTER: ${{ inputs.after }}
+        run: |
+          set -euo pipefail
+          [[ "$AFTER" =~ ^[0-9]+$ ]] || { echo "::error::after is not a run id"; exit 1; }
+          for _ in $(seq 30); do
+            STATUS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$AFTER" --jq .status || true)
+            [ "$STATUS" != completed ] || exit 0
+            sleep 10
+          done
+          echo "::warning::run $AFTER has not ended"
       - id: look
         name: What ran here already?
         shell: bash
