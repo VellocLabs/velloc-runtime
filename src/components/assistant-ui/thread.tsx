@@ -56,6 +56,7 @@ import { NextMessageStrip } from "./next-message-strip";
 import { PendingMessageProvider, PendingMessageEntriesProvider, ClearPendingMessageProvider } from "./next-message-strip";
 import { InjectMessagesContext, type InjectRestore } from "./inject-message-context";
 import { useT } from "@/browser/webview/i18n";
+import { useAttachedElementRef } from "@/components/assistant-ui/useAttachedElementRef";
 import { VirtualizedThreadMessages } from "@/components/assistant-ui/virtualized-thread-messages";
 import {
   classifyConversationScrollEvent,
@@ -242,7 +243,7 @@ export const Thread: FC<{
     [sessionId],
   );
 
-  const viewportRef = useRef<HTMLDivElement | null>(null);
+  const { elementRef: viewportRef, attach: setViewportRef } = useAttachedElementRef<HTMLDivElement>();
   // Keep the divider's row mounted so the jump can always reach it.
   const newMessagesIndex = newMessages?.index ?? -1;
   useEffect(() => {
@@ -293,9 +294,6 @@ export const Thread: FC<{
     },
     [scrollWriter],
   );
-  const setViewportRef = useCallback((element: HTMLDivElement | null) => {
-    viewportRef.current = element;
-  }, []);
   const [lockToBottomEnabled, setLockToBottomEnabled] = useState(
     () => lockToBottomRef?.current ?? true,
   );
