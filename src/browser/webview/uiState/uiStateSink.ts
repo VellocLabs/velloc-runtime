@@ -4,12 +4,14 @@
  * `installUiStateSink`, and a write the runtime refuses is dropped (localStorage still has it).
  */
 import {
+  UI_STATE_CLIENT_SCOPE,
   UI_STATE_MAX_WRITES,
   isUiStateKey,
   isUiStateScope,
   serializeUiStateValue,
   type UiStateWrite,
 } from '../../uiState/uiStateProtocol'
+import { markUiStateUnsaved, trackUiStatePut } from './uiStateUnsaved'
 
 export type UiStateRequester = { request(route: `${string}.${string}`, payload?: unknown): Promise<unknown> }
 
@@ -40,6 +42,7 @@ export function noteUiStateWrite(write: UiStateWrite): void {
   const id = `${write.scope}\u0000${write.key}`
   queued.delete(id)
   queued.set(id, write)
+  if (write.scope === UI_STATE_CLIENT_SCOPE) markUiStateUnsaved(write.key)
   if (scheduled) return
   scheduled = true
   queueMicrotask(send)
@@ -58,9 +61,11 @@ function send(): void {
   queued.clear()
   for (let start = 0; start < writes.length; start += UI_STATE_MAX_WRITES) {
     const batch = writes.slice(start, start + UI_STATE_MAX_WRITES)
+    const answered = trackUiStatePut(batch.filter(w => w.scope === UI_STATE_CLIENT_SCOPE).map(w => w.key))
     sending = sending
       .then(async () => {
         await (await target()).request('uiState.put', { writes: batch })
+        answered()
       })
       .catch(() => {})
   }

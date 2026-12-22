@@ -127,6 +127,11 @@ const ALLOWLIST: Record<string, Row> = {
     kind: 'cache',
     why: "each session's view as THIS client left it — pane layout and side panels, conversation scroll row, terminal tab shells, focused element name and caret offsets — for the first frame, at most 50 sessions; the runtime holds it as this client's UI state (F-43). Never text, titles, paths or output. The two retired keys are named only to remove them",
   },
+  'browser/webview/uiState/uiStateUnsaved.ts': {
+    keys: ['nexus:uiState:unsaved'],
+    kind: 'cache',
+    why: "names of this client's UI state rows changed in the last seconds, which the runtime may not have on disk yet (F-43); the next boot keeps their cached values. Never a value",
+  },
   'browser/webview/uiState/uiStateItems.ts': {
     keys: [
       'shift-active-session',

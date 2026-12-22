@@ -1,7 +1,8 @@
 /**
  * Boot of the desktop shell's UI state (F-43): the runtime holds the state, localStorage caches it
  * for the first frame. Before the shell first renders, the runtime's rows are written into the
- * cache, waiting at most `timeoutMs`; a late answer is ignored and the cache stands. From then on
+ * cache, waiting at most `timeoutMs`; a late answer is ignored and the cache stands. A client row
+ * changed too late for the runtime to have stored it keeps its cached value. From then on
  * every change is sent to the runtime. A runtime without `uiState` (an older build) gets nothing
  * sent; any other failure leaves the cache standing and the sends on.
  */
@@ -16,6 +17,7 @@ import { SESSION_VIEW_UI_STATE_KEY, seedSessionViews } from '../sessionView/sess
 import { LAYOUT_UI_STATE_KEY, mergeRuntimeLayout } from './layoutMirror'
 import { UI_STATE_ITEM_NAMES, seedUiStateItems } from './uiStateItems'
 import { installUiStateSink, noteUiStateWrite, uninstallUiStateSink, type UiStateRequester } from './uiStateSink'
+import { unsavedUiStateKeys } from './uiStateUnsaved'
 
 export const UI_STATE_SEED_TIMEOUT_MS = 500
 
@@ -66,6 +68,7 @@ function stopIfUnknown(error: unknown): void {
 }
 
 function applyRuntimeRows(entries: UiStateLoadResult['entries']): void {
+  const unsaved = unsavedUiStateKeys()
   const client = new Map<string, UiStateValue>()
   const sessionViews = new Map<string, UiStateValue>()
   for (const entry of entries) {
@@ -79,8 +82,10 @@ function applyRuntimeRows(entries: UiStateLoadResult['entries']): void {
       noteUiStateWrite({ scope: entry.scope, key: entry.key, value: null })
     }
   }
-  seedUiStateItems(client)
-  const merged = mergeRuntimeLayout(loadLayoutStorage(), client.get(LAYOUT_UI_STATE_KEY))
+  seedUiStateItems(client, unsaved)
+  // With no row to merge, the stored blob counts as changed and is sent up.
+  const layoutRow = unsaved.has(LAYOUT_UI_STATE_KEY) ? undefined : client.get(LAYOUT_UI_STATE_KEY)
+  const merged = mergeRuntimeLayout(loadLayoutStorage(), layoutRow)
   updateLayoutStorage(() => merged)
   flushLayoutStorage()
   seedSessionViews(sessionViews)

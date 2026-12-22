@@ -185,6 +185,96 @@ describe('UI state seed and mirror', () => {
     expect(rt.puts).toEqual([{ scope: '', key: 'sidebarCollapsed', value: '1' }])
   })
 
+  it("a change made just before quitting beats the runtime's older row at the next boot", async () => {
+    const first = await load()
+    await first.seed.seedUiStateFromRuntime(runtime([]).connection)
+    first.sidebar.writeSidebarCollapsed(true)
+    first.pointer.writeStoredActiveSessionId('s-new')
+    first.layout.updateLayoutStorage(prev => ({ ...prev, filesTreeVisible: true }))
+    await settle()
+
+    // The client quits before the runtime writes its file, which still holds the values before.
+    const m = await load()
+    const rt = runtime([
+      { scope: '', key: 'activeSession', value: 's-old' },
+      { scope: '', key: 'sidebarCollapsed', value: '0' },
+      { scope: '', key: 'sidebarWidth', value: '300' },
+      { scope: '', key: 'layout', value: { filesTreeVisible: false } },
+    ])
+    expect(await m.seed.seedUiStateFromRuntime(rt.connection)).toBe('seeded')
+    await settle()
+
+    expect(store.get('shift-active-session')).toBe('s-new')
+    expect(store.get('shift-sidebar-collapsed')).toBe('1')
+    expect(m.layout.loadLayoutStorage().filesTreeVisible).toBe(true)
+    // A row nobody changed still comes from the runtime.
+    expect(store.get('shift-sidebar-width')).toBe('300')
+    expect(rt.puts).toEqual(expect.arrayContaining([
+      { scope: '', key: 'activeSession', value: 's-new' },
+      { scope: '', key: 'sidebarCollapsed', value: '1' },
+      { scope: '', key: 'layout', value: expect.objectContaining({ filesTreeVisible: true }) },
+    ]))
+  })
+
+  it('a value removed just before quitting stays removed', async () => {
+    const first = await load()
+    await first.seed.seedUiStateFromRuntime(runtime([]).connection)
+    first.pointer.writeStoredActiveSessionId('s1')
+    store.delete('shift-active-session')
+    await settle()
+
+    const m = await load()
+    const rt = runtime([{ scope: '', key: 'activeSession', value: 's1' }])
+    await m.seed.seedUiStateFromRuntime(rt.connection)
+    await settle()
+    expect(store.has('shift-active-session')).toBe(false)
+    expect(rt.puts).toContainEqual({ scope: '', key: 'activeSession', value: null })
+  })
+
+  it('once the runtime has had time to store a change, its rows win again', async () => {
+    vi.useFakeTimers()
+    try {
+      const m = await load()
+      const { UI_STATE_SETTLE_MS, unsavedUiStateKeys } = await import('@/browser/webview/uiState/uiStateUnsaved')
+      await m.seed.seedUiStateFromRuntime(runtime([]).connection)
+      await vi.advanceTimersByTimeAsync(UI_STATE_SETTLE_MS)
+      expect([...unsavedUiStateKeys()]).toEqual([])
+
+      m.sidebar.writeSidebarCollapsed(true)
+      await vi.advanceTimersByTimeAsync(UI_STATE_SETTLE_MS - 1)
+      expect([...unsavedUiStateKeys()]).toEqual(['sidebarCollapsed'])
+      // Changed again: the first put's answer must not clear the newer change.
+      m.sidebar.writeSidebarCollapsed(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect([...unsavedUiStateKeys()]).toEqual(['sidebarCollapsed'])
+      await vi.advanceTimersByTimeAsync(UI_STATE_SETTLE_MS)
+      expect([...unsavedUiStateKeys()]).toEqual([])
+      expect(store.has('nexus:uiState:unsaved')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a put the runtime does not take keeps the change marked', async () => {
+    vi.useFakeTimers()
+    try {
+      const m = await load()
+      const { UI_STATE_SETTLE_MS, unsavedUiStateKeys } = await import('@/browser/webview/uiState/uiStateUnsaved')
+      const connection = async () => ({
+        request: async (route: string) => {
+          if (route === 'uiState.put') throw new Error('gone')
+          return { entries: [] }
+        },
+      })
+      await m.seed.seedUiStateFromRuntime(connection)
+      m.sidebar.writeSidebarCollapsed(true)
+      await vi.advanceTimersByTimeAsync(UI_STATE_SETTLE_MS * 2)
+      expect(unsavedUiStateKeys().has('sidebarCollapsed')).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('nothing is sent before the boot installs the sink', async () => {
     const m = await load()
     m.sidebar.writeSidebarCollapsed(true)

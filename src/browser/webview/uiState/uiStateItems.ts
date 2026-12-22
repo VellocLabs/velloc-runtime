@@ -44,14 +44,19 @@ export function noteUiStateItem(storageKey: string): void {
 }
 
 /**
- * Boot: a value the runtime holds replaces the cached one; a value only the cache holds is sent
- * up, so the runtime holds it from now on.
+ * Boot: a value the runtime holds replaces the cached one; a value only the cache holds, or one in
+ * `unsaved` (changed too late for the runtime to have stored it), is sent up instead.
  */
-export function seedUiStateItems(runtimeRows: ReadonlyMap<string, UiStateValue>): void {
+export function seedUiStateItems(
+  runtimeRows: ReadonlyMap<string, UiStateValue>,
+  unsaved: ReadonlySet<string> = new Set(),
+): void {
   for (const name of UI_STATE_ITEM_NAMES) {
     const storageKey = UI_STATE_ITEM_KEYS[name]
     const held = runtimeRows.get(name)
-    if (typeof held === 'string') {
+    if (unsaved.has(name)) {
+      noteUiStateItem(storageKey)
+    } else if (typeof held === 'string') {
       try {
         globalThis.localStorage?.setItem(storageKey, held)
       } catch {
