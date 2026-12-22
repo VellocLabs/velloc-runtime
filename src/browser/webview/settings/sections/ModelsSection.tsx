@@ -15,10 +15,7 @@ import type { ProviderAuthProviderInfo } from "../../../bridge/protocol/provider
 import { useLocale, useT } from "../../i18n";
 import { useSettingsBridge } from "../../nexusSettingsBridge";
 import {
-  providerAuthBeginOAuth,
   providerAuthList,
-  providerAuthOAuthStatus,
-  providerAuthRefresh,
   providerAuthReset,
   providerAuthVerify,
 } from "../../nexusBridgeActions";
@@ -28,26 +25,20 @@ import {
   providersRemove,
   providersSetActive,
   providersFreshModelIds,
-  providersUpsert,
-  providersVerify,
 } from "../clients";
 import type { FreshModelIds } from "../providerModelAvailability";
 import {
   isRuntimeOnlyProvider,
   providerSecretFields,
-  verifiesInRuntime,
 } from "../../../../models/drivers/driverRegistry";
-import { getProviderUsageStore } from "../../providerUsageStore";
 import { ModProviderEditor, modProviderName } from "./ModProviderEditor";
 import { isModProviderAdded, isModProviderConnected } from "../modProviderForm";
 import { isManagedProvider, isPickableProvider } from "../../../../models/drivers/providerRouter";
 import { isRouterMod, type RouterPeerRow } from "../modRouterView";
 import { useRouterAppShortcut } from "./models/routerAppShortcut";
 import { orderByProviderIds } from "../../modelCatalog";
-import { mergeProviderConfigForSave } from "../providerConfigMerge";
 import type { ProviderTrust } from "../../../../settings/providerTrust";
 import {
-  defaultProviderTrust,
   resolveProviderTrust,
 } from "../../../../settings/providerTrust";
 import {
@@ -61,10 +52,8 @@ import {
 import {
   backendIdForCompatibility,
   canSubmitCustomProvider,
-  configFromDraft,
   draftFromRecord,
   emptyCustomProviderDraft,
-  generateCustomProviderId,
   isCustomBackendId,
   isCustomDraftDirty,
   isModelComplete,
@@ -77,7 +66,6 @@ import {
 } from "../customProviderHelpers";
 import {
   opencodeZenDraft,
-  resolveOpencodeZenApiKey,
 } from "../opencodeZenPreset";
 import { customProviderUserAgent } from "../../../../config/providerUserAgent";
 import { AddModelDialog } from "./AddModelDialog";
@@ -118,6 +106,9 @@ import {
   renderDiscardChangesDialog,
   renderResetConnectionDialog,
 } from "./models/ProviderConfirmDialogs";
+import { createBuiltInProviderActions } from "./models/builtInProviderActions";
+import { createProviderOAuthSignIn } from "./models/providerOAuthSignIn";
+import { createCustomProviderActions } from "./models/customProviderActions";
 
 /** Debounce before an edit auto-triggers the verify+persist connection. */
 const AUTO_CONNECT_DEBOUNCE_MS = 700;
@@ -773,198 +764,26 @@ export function ModelsSection({
   });
   const present = STATUS_PRESENTATION[status];
 
-  const save = async () => {
-    if (!selectedId) return;
-    // Re-entrancy guard: the auto-connect debounce can fire again while a
-    // previous probe is still in flight (the user kept typing). A second
-    // overlapping verify+persist would race the `saved` reload and could
-    // resurrect a stale state, so skip while one is running.
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    setVerifyError(null);
-    setKeyStoredFor(null);
-    const keyTyped = (form.apiKey ?? "").trim() !== "";
-    try {
-      // A provider verified in the runtime — a runtime-only gateway, or a
-      // built-in on its ModelProvider (openai, anthropic, kimi) — has its key
-      // probed there, and the probe sends the STORED key, host-substituted:
-      // the runtime never holds the plaintext. So the key is stored first
-      // (save, then verify). On success the
-      // runtime stamps the verification (and a gateway picks its first
-      // models); a failed probe leaves the key stored but unverified — the
-      // state a host without the verify route leaves a native provider in.
-      if (verifiesInRuntime(selectedId)) {
-        await providersUpsert(
-          bridge,
-          selectedId,
-          mergeProviderConfigForSave({ form, saved, providerId: selectedId, verifiedAtMs: undefined }),
-        );
-        const res = await providersVerify(bridge, selectedId);
-        if (!res.ok) {
-          setVerifyError(res.errorCode);
-          await reload();
-          return;
-        }
-        await providersSetActive(bridge, selectedId).catch(() => {});
-        await reload();
-        if (keyTyped) setKeyStoredFor(selectedId);
-        return;
-      }
-      // Live verify probe (providerAuth.verify) — a transient connection test
-      // that does NOT write prefs. Build-gated: if the route is unavailable,
-      // persist unverified (the broker uses the key on the next request once
-      // published).
-      let verifiedAtMs: number | undefined;
-      try {
-        const res = await providerAuthVerify(transport, selectedId, {
-          api_key: form.apiKey ?? "",
-          base_url: form.baseUrl ?? "",
-        });
-        if (!res.success) {
-          setVerifyError(res.errorCode ?? "system_unexpected");
-          return;
-        }
-        verifiedAtMs = res.verifiedAtMs;
-      } catch {
-        /* verify route not in this binary yet — persist unverified */
-      }
-      // Persist with correct verification state — fresh stamp on a successful
-      // verify, drop a stale one when the key changed but couldn't be verified
-      // (see mergeProviderConfigForSave). Guards the "Connected" stale-state.
-      const next = mergeProviderConfigForSave({
-        form,
-        saved,
-        providerId: selectedId,
-        verifiedAtMs,
-      });
-      await providersUpsert(bridge, selectedId, next);
-      // Make the just-configured provider the active/default one so the quick
-      // model picker (and new sessions) default to it with its highest model.
-      // Best-effort: a setActive failure must not undo the persisted config.
-      await providersSetActive(bridge, selectedId).catch(() => {
-        /* provider not yet visible to the worker — adapter auto-promote on
-           the upsert above is the fallback */
-      });
-      await reload();
-      if (keyTyped) setKeyStoredFor(selectedId);
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  };
+  const { save, saveTrust, saveSecret, onBaseUrlChange, doReset } = createBuiltInProviderActions({
+    selectedId,
+    form,
+    saved,
+    bridge,
+    transport,
+    savingRef,
+    formRef,
+    enforcedTrust,
+    setSaving,
+    setVerifyError,
+    setKeyStoredFor,
+    setForm,
+    setResetOpen,
+    reload,
+    loadRegistry,
+  });
   // Keep the debounce effect (declared before the early return) pointed at the
   // latest `save` closure.
   saveRef.current = save;
-
-  /**
-   * Persist the trust toggle IMMEDIATELY, on its own: the auto-connect gate needs a
-   * typed key, which the WebUI never holds for a connected provider. No probe runs.
-   * An empty `apiKey` is stripped (`""` would clear the stored key).
-   */
-  const saveTrust = async (
-    trust: ProviderTrust | undefined,
-    base?: NexusProviderConfig,
-  ) => {
-    if (!selectedId) return;
-    // `base` is the caller's own view of the form, and the URL path MUST pass
-    // it: `onBaseUrlChange` calls this in the same tick as its `setForm`, so
-    // neither the captured `form` nor `formRef` has the just-typed URL yet,
-    // and writing either one back would undo the edit that triggered the save.
-    const current = base ?? formRef.current;
-    setForm({ ...current, trust });
-    // Security: persist the trust against the STORED endpoint, never a half-typed URL
-    // from the form. Recorded BEFORE the await so a second edit compares against it.
-    enforcedTrust.current = { providerId: selectedId, trust };
-    const payload: NexusProviderConfig = { ...current, trust };
-    if (saved?.baseUrl === undefined) delete payload.baseUrl;
-    else payload.baseUrl = saved.baseUrl;
-    // Nor the key being typed, nor its verification. A key in the form has not
-    // been probed yet; carrying it here stored an unverified key under the
-    // OLD `lastVerification`, so the provider read "Connected" for a key
-    // nobody validated — the stale state `mergeProviderConfigForSave` guards
-    // on the credential path. An absent `apiKey` tells the adapter to keep the
-    // stored one (`""` would clear it); the typed key still saves through the
-    // auto-connect debounce, behind a probe.
-    delete payload.apiKey;
-    if (saved?.lastVerification === undefined) delete payload.lastVerification;
-    else payload.lastVerification = saved.lastVerification;
-    await providersUpsert(bridge, selectedId, payload);
-    await reload();
-  };
-
-  /**
-   * Store (or, with `""`, remove) one of the provider's extra credentials
-   * (`ProviderDefinition.secrets`). Written against the STORED config, like
-   * `saveTrust`: a half-typed base URL or an unprobed key in the form must
-   * not ride along. Then the usage is re-read at once — the secret's whole
-   * point (OpenRouter's account balance) shows there.
-   */
-  const saveSecret = async (name: string, value: string) => {
-    if (!selectedId) return;
-    const { hasApiKey: _flag, storedSecrets: _names, ...stored } = saved ?? {};
-    await providersUpsert(bridge, selectedId, { ...stored, secrets: { [name]: value } });
-    await reload();
-    getProviderUsageStore().refresh(selectedId, true);
-  };
-
-  /**
-   * A base URL edit re-derives the checkbox and PERSISTS the flip (only when it
-   * flips), writing the marker only — never the half-typed URL (`saveTrust`).
-   */
-  const onBaseUrlChange = (baseUrl: string) => {
-    if (!selectedId) return;
-    const next = withDerivedTrust(form, baseUrl);
-    setForm(next);
-    // Persist only for a provider that HAS a stored config: that is the case
-    // where the two can diverge (the box moves, disk keeps the old answer, and
-    // disk is what a teammate spawn reads). During first-time setup there is
-    // nothing on disk to diverge from, and the eventual connect carries the
-    // derived value with the rest of the form — writing a bare trust marker
-    // there would create a keyless config mid-typing.
-    if (!saved) return;
-    // The baseline is what we last ENFORCED, falling back to the stored
-    // config — never `form`, which an out-of-order snapshot can have put back
-    // to a superseded value (see `enforcedTrust`). Comparing against a stale
-    // baseline is how the flip was silently skipped: the box re-derived and
-    // ticked while settings.json kept the old answer.
-    const enforced = enforcedTrust.current;
-    const before =
-      enforced?.providerId === selectedId && enforced.trust
-        ? enforced.trust
-        : resolveProviderTrust({ configs: { [selectedId]: saved } }, selectedId);
-    if (next.trust === before) return;
-    // Security: the marker is written against the STORED base URL, so a 'trusted'
-    // derived from a TYPED vendor URL over a stored relay waits for the URL's own
-    // save (else a teammate on the relay runs unrestricted); the pin is dropped.
-    if (
-      next.trust === "trusted" &&
-      defaultProviderTrust(
-        { configs: { [selectedId]: { ...saved, trust: undefined } } },
-        selectedId,
-      ) !== "trusted"
-    ) {
-      if (enforced?.providerId === selectedId) enforcedTrust.current = null;
-      return;
-    }
-    void saveTrust(next.trust, next);
-  };
-
-  /**
-   * The form with a new base URL and the official-connection box re-derived from
-   * THAT URL's domain; the user's override stands until the URL changes again.
-   */
-  const withDerivedTrust = (
-    current: NexusProviderConfig,
-    baseUrl: string,
-  ): NexusProviderConfig => {
-    if (!selectedId) return { ...current, baseUrl };
-    const derived = defaultProviderTrust(
-      { configs: { [selectedId]: { ...current, baseUrl, trust: undefined } } },
-      selectedId,
-    );
-    return { ...current, baseUrl, trust: derived };
-  };
 
   /**
    * "Official connection", showing the RESOLVED trust value. Unticked = a relay or
@@ -989,160 +808,58 @@ export function ModelsSection({
     </label>
   ) : null;
 
-  const doReset = async () => {
-    if (!selectedId) return;
-    setResetOpen(false);
-    // Clear the C++ keychain/verified state too (best-effort; build-gated).
-    await providerAuthReset(transport, selectedId).catch(() => {
-      /* route not in this binary yet — settings.json reset below still runs */
-    });
-    await providersRemove(bridge, selectedId);
-    // The stored config is gone, so there is nothing left to enforce. Keeping
-    // the pin would re-apply the PRE-RESET trust to the reconnected config —
-    // which carries no marker and resolves to the derived default — so the box
-    // would show the choice the reset was supposed to drop, the next save
-    // would carry it back to disk, and the URL derivation would compare
-    // against it and skip its write.
-    enforcedTrust.current = null;
-    setForm({});
-    setVerifyError(null);
-    await reload();
-    await loadRegistry();
-  };
-
-  // OAuth sign-in: begin the device-code flow, surface the user-code +
-  // verification URI, then poll until connected (or give up after ~2 min).
-  const signIn = async () => {
-    if (!selectedId) return;
-    setVerifyError(null);
-    setOAuth({ busy: true });
-    try {
-      const res = await providerAuthBeginOAuth(transport, selectedId);
-      if (!res.success) {
-        setOAuth({ busy: false });
-        setVerifyError(res.error ?? "system_unexpected");
-        return;
-      }
-      setOAuth({
-        busy: true,
-        userCode: res.userCode,
-        verificationUri: res.verificationUri,
-      });
-      const deadline = Date.now() + 120_000;
-      const poll = async (): Promise<void> => {
-        if (Date.now() > deadline) {
-          setOAuth({ busy: false });
-          return;
-        }
-        try {
-          const st = await providerAuthOAuthStatus(transport, selectedId);
-          if (st.connected) {
-            setOAuth({ busy: false });
-            setAddedNotice(
-              t("signIn.toast", {
-                name: selectedProvider?.mod
-                  ? modProviderName(selectedProvider, locale)
-                  : (selectedProvider?.label ?? selectedId),
-              }),
-            );
-            await loadRegistry();
-            await reload();
-            // OAuth connection state lives in the C++ broker, not settings.json,
-            // so nothing broadcast `providers.changed` — tell the shell to
-            // refresh its model catalog directly, otherwise the quick model
-            // picker keeps serving its stale catalog (missing this provider)
-            // until an unrelated focus/visibility event fires.
-            onProviderConnected?.();
-            return;
-          }
-        } catch {
-          /* transient — keep polling until the deadline */
-        }
-        window.setTimeout(() => void poll(), 2000);
-      };
-      window.setTimeout(() => void poll(), 2000);
-    } catch {
-      setOAuth({ busy: false });
-    }
-  };
+  const signIn = createProviderOAuthSignIn({
+    selectedId,
+    selectedProvider,
+    transport,
+    t,
+    locale,
+    setVerifyError,
+    setOAuth,
+    setAddedNotice,
+    loadRegistry,
+    reload,
+    onProviderConnected,
+  });
 
   // ── Custom-provider actions ───────────────────────────────────────────────
 
-  /**
-   * Run the transient verify probe against the DRAFT connection, addressed to
-   * the backend slot for the chosen dialect. Shared by "Test connection" and
-   * "Discover models" — the probe already returns the endpoint's model list.
-   */
-  const probeCustomEndpoint = async () => {
-    const key = customProbeKey(draft, selectedRecord);
-    return providerAuthVerify(
-      transport,
-      customBackendId,
-      {
-        api_key: key.apiKey,
-        base_url: normaliseBaseUrl(draft.baseUrl),
-        user_agent: customProviderUserAgent(draft.baseUrl) ?? "",
-      },
-      key.keyProviderId,
-    );
-  };
-
-  /**
-   * Fetch model ids from the endpoint. Tries `res.models` from the verify
-   * result first; if the bridge stripped the array, falls back to
-   * `providerAuth.refresh` with the actual provider id, then the backend
-   * slot id. Returns whatever ids we could get.
-   */
-  const fetchModelIds = async (
-    verifyRes: { models?: Array<{ id: string }>; modelCount?: number },
-  ): Promise<string[]> => {
-    let ids = (verifyRes.models ?? []).map((m) => m.id).filter(Boolean);
-    if (ids.length > 0) return ids;
-    if ((verifyRes.modelCount ?? 0) === 0) return ids;
-    // The bridge may strip the complex `models` array while passing the
-    // simple `modelCount`. Try refresh with the actual provider id first
-    // (the broker registers existing custom providers under their own id),
-    // then the backend slot id as a last resort.
-    const candidates = [
-      selectedRecord?.id,
-      customBackendId,
-    ].filter((v): v is string => !!v);
-    for (const refreshId of candidates) {
-      try {
-        const refreshed = await providerAuthRefresh(transport, refreshId);
-        ids = (refreshed.models ?? []).map((m) => m.id).filter(Boolean);
-        if (ids.length > 0) return ids;
-      } catch {
-        /* try next candidate */
-      }
-    }
-    return ids;
-  };
+  const {
+    fetchModelIds,
+    testCustomConnection,
+    submitCustomProvider,
+    upsertDraftModel,
+    removeDraftModel,
+  } = createCustomProviderActions({
+    draft,
+    selectedRecord,
+    customBackendId,
+    transport,
+    bridge,
+    canSubmitCustom,
+    creating,
+    draftNameTaken,
+    configs,
+    testState,
+    editingModel,
+    pendingModel,
+    savingRef,
+    seededRecordId,
+    t,
+    reload,
+    onProviderConnected,
+    setTestState,
+    setDiscoveredIds,
+    setNameError,
+    setSaving,
+    setCreating,
+    setSelectedId,
+    setAddedNotice,
+    setDraft,
+    setEditingModel,
+    setPendingModel,
+  });
   fetchModelIdsRef.current = fetchModelIds;
-
-  const testCustomConnection = async () => {
-    if (!isValidBaseUrl(draft.baseUrl)) {
-      setTestState({ status: "failed", errorCode: "config_invalid_base_url" });
-      return;
-    }
-    setTestState({ status: "testing" });
-    try {
-      const res = await probeCustomEndpoint();
-      if (res.success) {
-        setTestState({
-          status: "ok",
-          modelCount: res.modelCount ?? res.models?.length,
-          verifiedAtMs: res.verifiedAtMs,
-        });
-        const ids = await fetchModelIds(res);
-        setDiscoveredIds(ids);
-      } else {
-        setTestState({ status: "failed", errorCode: res.errorCode });
-      }
-    } catch {
-      setTestState({ status: "failed", errorCode: "network_unreachable" });
-    }
-  };
 
   const beginCreate = (preset: CreatePreset) => {
     setCreating(true);
@@ -1218,65 +935,6 @@ export function ModelsSection({
 
   const cancelCreate = goHome;
 
-  const submitCustomProvider = async () => {
-    if (!canSubmitCustom || savingRef.current) return;
-    // Edit mode without a record would have nowhere to write — belt and
-    // braces against a selection that changed under an in-flight click.
-    if (!creating && !selectedRecord) return;
-    if (draftNameTaken) {
-      setNameError(
-        t("settings.models.providerNameExists", { name: draft.displayName.trim() }),
-      );
-      return;
-    }
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      const providerId = creating
-        ? generateCustomProviderId(draft.displayName, Object.keys(configs))
-        : selectedRecord!.id;
-      const verifiedAtMs =
-        testState.status === "ok" ? testState.verifiedAtMs : undefined;
-      // A keyless Zen provider stores the anonymous `public` key, as
-      // OpenCode sends it — unless a key of its own is already stored.
-      const keepsStoredKey = !creating && !!selectedRecord?.hasApiKey;
-      const config = configFromDraft(
-        keepsStoredKey
-          ? draft
-          : {
-              ...draft,
-              apiKey: resolveOpencodeZenApiKey(draft.baseUrl, draft.apiKey),
-            },
-        providerId,
-        verifiedAtMs,
-      );
-      await providersUpsert(bridge, providerId, config);
-      // A newly created provider becomes the active one so new sessions pick
-      // it up — same promotion the built-in save path performs.
-      if (creating) {
-        await providersSetActive(bridge, providerId).catch(() => {
-          /* worker hasn't observed the upsert yet — auto-promote covers it */
-        });
-      }
-      await reload();
-      setCreating(false);
-      seededRecordId.current = providerId;
-      setSelectedId(providerId);
-      if (creating) {
-        setAddedNotice(
-          t("settings.models.providerAdded", { name: draft.displayName.trim() }),
-        );
-      }
-      // The catalog the shell holds is built from the host + this settings
-      // map; a fresh custom provider only reaches the quick picker once it
-      // re-reads it.
-      onProviderConnected?.();
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  };
-
   const discardCustomChanges = () => {
     if (creating) {
       cancelCreate();
@@ -1315,43 +973,6 @@ export function ModelsSection({
     // flags, so the registry must be re-read too or the row would stay.
     if (!target.custom) await loadRegistry();
     onProviderConnected?.();
-  };
-
-  const upsertDraftModel = (model: CustomModelDef) => {
-    setDraft((prev) => {
-      // Promoting a pending model replaces its incomplete entry in place;
-      // editing an existing configured model replaces that entry; otherwise
-      // it's a brand-new add.
-      const replaceId =
-        (editingModel ?? pendingModel)?.modelId ?? null;
-      const existingIndex = replaceId
-        ? prev.models.findIndex((m) => m.modelId === replaceId)
-        : -1;
-      const models =
-        existingIndex >= 0
-          ? prev.models.map((m, i) => (i === existingIndex ? model : m))
-          : [...prev.models, model];
-      // Selecting the first complete model as the default saves the user a
-      // step; every later add leaves their choice alone.
-      const defaultModel =
-        prev.defaultModel && models.some((m) => m.modelId === prev.defaultModel)
-          ? prev.defaultModel
-          : (models.find(isModelComplete)?.modelId ?? "");
-      return { ...prev, models, defaultModel };
-    });
-    setEditingModel(null);
-    setPendingModel(null);
-  };
-
-  const removeDraftModel = (modelId: string) => {
-    setDraft((prev) => {
-      const models = prev.models.filter((m) => m.modelId !== modelId);
-      const defaultModel =
-        prev.defaultModel === modelId
-          ? (models.find(isModelComplete)?.modelId ?? "")
-          : prev.defaultModel;
-      return { ...prev, models, defaultModel };
-    });
   };
 
   // ── Render ────────────────────────────────────────────────────────────────
