@@ -182,7 +182,7 @@ describe('teammateSpawner leaf', () => {
 /**
  * A lead's provider can change under a running team — the trusted-lead rule is
  * enforced only at spawn. The coordination surface says so; the delivered
- * report carries the full banner (TeamCoordinator.UNTRUSTED_LEAD_BANNER).
+ * report carries the full banner (TeamMailboxRouter.UNTRUSTED_LEAD_BANNER).
  */
 describe('coordination from a lead that is no longer trusted', () => {
   const RELAY_LEAD = {

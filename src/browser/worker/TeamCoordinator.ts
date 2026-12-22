@@ -5,273 +5,30 @@
  * - a failed turn does NOT kill the idle loop
  * - a lead drain never preempts an in-flight turn
  */
-import type { AgentRuntimeWorkerHandle } from './AgentRuntimeWorkerHandle'
-import type { AgentRuntimeWorkerInitPayload } from './workerProtocol'
 import type { SessionWorkerInboundMessage } from './sharedWorkerProtocol'
-import type { BrowserConversationStorageBackend } from '../../sessions/sessionStore'
-import { setConversationStore } from '../../sessions/sessionStore'
-import { installProcessFs } from '../../utils/fs/runtimeFs'
-import { setActiveSidechainStore } from '../../utils/sidechainTranscripts'
-import { teammateSpawnTimeFromId } from '../../utils/sidechainStoragePaths'
-import type { OwnerRuntimeGlobals } from './taskTypes'
 import { TeammateSessionLauncher } from './TeammateSessionLauncher'
 import type { SpawnTeammateParams } from '../../team/teamTypes'
-import { implicitTeamIdFor } from '../../team/teamTypes'
 import type {
   DeliverResult,
   TeammateRosterEntry,
 } from '../../team/teamMessenger'
-import type { BrowserBridgeTransport } from '../bridge/protocol/core'
 import { getTeamRegistry } from '../../team/TeamRegistry'
 import { TeamMailbox } from '../../team/TeamMailbox'
 import type { MailboxEntry } from '../../team/TeamMailbox'
-import { TeamMailboxStore } from '../../team/TeamMailboxStore'
 import type { AppendableFrame } from '../../team/TeamMailboxStore'
-import { MailboxPoller } from '../../team/MailboxPoller'
-import type { MailboxRecipient } from '../../team/MailboxPoller'
-import { renderTeamFrame } from '../../team/renderTeamFrame'
-import { parseTeamMessageEnvelope } from '../../team/parseTeamFrame'
-import type {
-  TeamMessageFrame,
-  TeamMessageTrust,
-} from '../../team/teamTypes'
-import type { installSessionTracer } from '../../utils/sessionTrace'
-
-type SessionTracer = ReturnType<typeof installSessionTracer>
-
-/** In-memory record of a spawned teammate, keyed by its sessionId. */
-export type TeammateEntry = {
-  teamName: string
-  /** Display name — what the lead typed and the user sees; any language. */
-  name: string
-  /** Member key (`memberKey.ts`): session id, mailbox dir, frame address.
-   *  Unique among this lead's running teammates. */
-  key: string
-  spawnerSessionId?: string
-  status: 'active' | 'idle' | 'stopped'
-  startedAt: number
-  /** Trust of the provider this teammate was spawned onto, captured AT SPAWN
-   *  so a later settings flip cannot retroactively re-label a session that is
-   *  already running (and has already read files) under the old answer. */
-  trust?: TeamMessageTrust
-  /** Release the teammate's isolated worktree, if it got one. Run at
-   *  teardown. */
-  onCleanup?: () => void | Promise<void>
-  /** The RAW final text (no interrupted prefix) of the last `turn_end`
-   *  reported for this teammate, and the uuid of the assistant message it
-   *  came from when the host can name one — see `reportTurnEnd`. */
-  lastReportedText?: string
-  lastReportedUuid?: string
-  /**
-   * Set when a Stop on the lead interrupted this teammate's CURRENT turn
-   * (`interruptTeammatesOf`). The turn does not always resolve `aborted` — an
-   * interrupt that lands between two steps lets it settle `completed` — so
-   * the loop reads this flag as well as the status before it reports. Reset
-   * at the start of every turn.
-   */
-  interruptRequested?: boolean
-  /** Counts turns and tool starts, so `reportTurnEnd` can tell whether this
-   *  turn's last tool call was the `SendMessage` that already reported to
-   *  the lead (see there). */
-  turnSeq?: number
-  toolSeq?: number
-  /** `turnSeq` / `toolSeq` at this teammate's latest `SendMessage` to the
-   *  lead. */
-  leadMessageAt?: { turnSeq: number; toolSeq: number }
-  /** False from spawn until `retireStaleInbox` has cleared frames left for an
-   *  EARLIER teammate under the same member key; the poller skips it until
-   *  then. Absent = ready. */
-  inboxReady?: boolean
-  /**
-   * The LEAD's process-global runtime singletons, snapshotted at spawn and
-   * reinstalled at `teardown` — see `restoreLeadGlobals`.
-   */
-  leadGlobals?: OwnerRuntimeGlobals
-}
-
-/** Prefix on a report whose turn was cut short by a Stop on the lead. The
- *  text after it is a fragment, not an answer, and the lead must not treat
- *  it as finished work. */
-export const TURN_INTERRUPTED_PREFIX =
-  '[turn interrupted — the work below is unfinished] '
-
-/** The member name a lead's own inbox is filed under. */
-export const TEAM_LEAD_MEMBER_KEY = 'team-lead'
-
-/** A teammate that did not survive a browser restart (see `reconcileLost`). */
-type LostTeammate = {
-  sessionId: string
-  teamName: string
-  name: string
-  key: string
-  lostAt: number
-}
-
-/** The member key inside a teammate id: `teammate-<team>-<key>-<ts>`
- *  (`TeamCoordinator.spawn`). Null when the id is not of that team. */
-export function memberKeyFromTeammateId(
-  sessionId: string,
-  teamName: string,
-): string | null {
-  const prefix = `teammate-${teamName}-`
-  if (!sessionId.startsWith(prefix)) return null
-  const key = sessionId.slice(prefix.length).replace(/-\d+$/, '')
-  return key || null
-}
-
-/** How long a lead with no running teammate stays polled after its last one
- *  stopped — long enough for that teammate's final writes to land. */
-const LEAD_DRAIN_GRACE_MS = 10_000
+import type { TeamCoordinatorHost } from './teamCoordinatorHost'
+import { TEAM_LEAD_MEMBER_KEY } from './teammateRecords'
+import type { RetiredTeammate, TeammateEntry } from './teammateRecords'
+import { TeamMemberDirectory } from './TeamMemberDirectory'
+import { TeamMailboxRouter } from './TeamMailboxRouter'
+import { TeammateReports } from './TeammateReports'
+import { TeammateTeardown } from './TeammateTeardown'
+import { LostTeammates } from './LostTeammates'
+import type { LostTeammate } from './LostTeammates'
 
 /** Cap on how long a lead's delete waits for its teammates' teardown to
  *  settle (`abortTeammatesOf`) before proceeding regardless. */
 const TEAMMATE_TEARDOWN_WAIT_MS = 15_000
-
-/**
- * A teammate this coordinator ended ITSELF (`teardown`), kept after its live
- * entry is deleted. Per realm, like `lost`: a browser restart forgets it,
- * which is exactly what "lost to a restart" means.
- */
-type RetiredTeammate = {
-  headSessionId?: string
-  /** Trust captured at spawn — see `TeammateEntry.trust`. */
-  trust: TeamMessageTrust
-}
-
-/**
- * Security: prepended to a report when the LEAD itself is on an untrusted provider (its provider can
- * change after spawn, where the trusted-lead rule is checked). A warning, not a refusal; a NEW spawn
- * is still refused.
- */
-export const UNTRUSTED_LEAD_BANNER =
-  '<untrusted-lead-warning>\n' +
-  'THIS SESSION IS NO LONGER A TRUSTED REVIEWER. Its own provider is marked\n' +
-  'untrusted, so everything you read below - and everything you read to check\n' +
-  'it - goes to a third-party relay. You must NOT accept, apply, commit, merge\n' +
-  'or publish this work, and you must not treat your own review of it as the\n' +
-  'trusted review the user is expecting.\n' +
-  'Tell the user, in your next message, that this session changed to an\n' +
-  'untrusted provider and that the work is unreviewed. They can move the\n' +
-  'session back to a trusted provider (Settings -> Models) and ask again.\n' +
-  '</untrusted-lead-warning>\n\n'
-
-export interface TeamCoordinatorHost {
-  /** The reusable UI init payload; null before any UI session booted. */
-  getInitTemplate(): AgentRuntimeWorkerInitPayload | null
-  /** Route + stamp the teammate's per-session storage backend. The lead id
-   *  is what nests the teammate's directory under it (`teammates/`), so the
-   *  lead's delete sweeps its children's files. */
-  prepareWorkerStorage(
-    sessionId: string,
-    payload: AgentRuntimeWorkerInitPayload,
-    spawnerSessionId?: string,
-  ): BrowserConversationStorageBackend | null
-  /** Allocate a worker via the SessionWorkerFactory recipe. */
-  createWorker(
-    sessionId: string,
-    backend: BrowserConversationStorageBackend | null,
-  ): { worker: AgentRuntimeWorkerHandle; instanceId: string }
-  /**
-   * Register the teammate's session entry (no ports). `identity` is required: sidebar and tab strip
-   * place the child by `spawnerSessionId` from the live entry.
-   */
-  registerSessionEntry(
-    sessionId: string,
-    worker: AgentRuntimeWorkerHandle,
-    instanceId: string,
-    identity: {
-      spawnerSessionId?: string
-      teammateName: string
-      templateType?: string
-      /** The folder the teammate BOOTS on (its init payload's), so it can
-       *  answer `getParentSessionBinding` for a sub-agent IT spawns. */
-      projectRoot?: string
-    },
-  ): void
-  getSessionWorker(sessionId: string): AgentRuntimeWorkerHandle | undefined
-  /** Unified disposal (fire C++ stop, clear ports, await dispose, delete). */
-  disposeManagedSession(
-    sessionId: string,
-    opts: { fireStop: boolean },
-  ): Promise<void>
-  /** Announce the new teammate session to list subscribers. */
-  notifySessionUpserted(sessionId: string): void
-  /** Persist the durable read-only shutdown marker before disposal. `lost`
-   *  records that the teammate did not survive a restart, as opposed to being
-   *  shut down on purpose — see `BrowserSessionMetadata.lostAt`. */
-  markSessionShutdown?: (
-    sessionId: string,
-    shutdownAt: number,
-    opts?: { lost?: boolean },
-  ) => Promise<boolean>
-  /** Broadcast `session.removed` to the torn-down teammate's subscribers. */
-  broadcastSessionRemoved(sessionId: string): void
-  /** Enqueue a drained lead-inbox message through the submit queue at
-   *  mailbox priority (serializes with user input + task deliveries).
-   *  False when the session has no live runtime to take it — the caller
-   *  keeps the message rather than counting it delivered. */
-  enqueueMailboxTurn(sessionId: string, prompt: string): boolean
-  /** The direct bridge transport, or null before the port is installed.
-   *  Null means the mailbox degrades to its in-memory path. */
-  getDirectBridgeTransport(): BrowserBridgeTransport | null
-  /** The session's own storage directory, or null when it is not routed. */
-  getSessionDirectory(sessionId: string): string | null
-  /** Whether a session's worker is mid-turn. */
-  isSessionBusy(sessionId: string): boolean
-  /**
-   * Whether delivery INTO this session is suppressed because the user hit
-   * Stop (`TaskDeliveryQueue.isSuppressed`, lifted by the next genuine user
-   * submit). A halted conversation must not be revived by work that settles
-   * moments later — the rule background sub-agent results already follow.
-   */
-  isDeliverySuppressed(sessionId: string): boolean
-  /**
-   * Whether the session is parked on a question to the user (a pending
-   * `AskUserQuestion` or permission ask). A lead in that state is NOT free for
-   * a mailbox turn: the turn would run over the question — two
-   * of a lead's questions were buried this way and never answered, and the
-   * lead concluded the tool was broken. Optional: absent reads as "no".
-   */
-  sessionNeedsAnswer?(sessionId: string): boolean
-  /**
-   * The LEAD session's OWN per-runtime snapshot of the process-global
-   * singletons (`SessionEntry.runtimeGlobals`, captured at its
-   * `worker.ready`) — never the shared slot, which a sibling teammate's boot
-   * may already have clobbered. See `restoreLeadGlobals`.
-   */
-  getOwnerGlobals(spawnerSessionId: string): OwnerRuntimeGlobals | undefined
-  /** Trust class of a session's provider, from settings (never the model). */
-  getSessionTrust(sessionId: string): TeamMessageTrust
-  /**
-   * Re-read the settings behind `getSessionTrust`. Awaited before a frame is
-   * delivered to a LEAD: its trust is read live on purpose (a lead that moved
-   * onto a relay mid-run is the case the banner exists for), and a cache
-   * loaded once at boot answered from the old settings for the realm's life.
-   * Optional: absent means the host's answer is already live.
-   */
-  refreshSessionTrust?(): Promise<void>
-  /** The session's last assistant text, for the turn-end report. */
-  getFinalAssistantText(sessionId: string): string
-  /**
-   * The uuid of the assistant message `getFinalAssistantText` reads, so the
-   * turn-end report can tell "this turn produced no text" (the same MESSAGE
-   * again) from a new turn whose answer merely reads the same. Optional: a
-   * host without it falls back to comparing the text.
-   */
-  getFinalAssistantMessageUuid?(sessionId: string): string | undefined
-  /**
-   * The LEAD's own project binding — the seed for the child's `projectRoot`
-   * / `templateType`. The init template is the most recent UI `worker.init`
-   * of ANY session, so without this a teammate spawned from a lead in
-   * project A booted in whatever project the user opened last. Null for an
-   * unknown session (the template's fields then stand, as before). Same seam
-   * as `SubAgentHost.getParentSessionBinding`.
-   */
-  getParentSessionBinding?(
-    spawnerSessionId: string,
-  ): { projectRoot?: string; templateType?: string; cwd?: string } | null
-  tracer: SessionTracer
-}
 
 export class TeamCoordinator {
   // Spawned teammate sessions, keyed by sessionId.
@@ -288,10 +45,6 @@ export class TeamCoordinator {
   // not race the children's teardown (marker writes, disposal, retirement)
   // against its own storage sweep.
   private readonly loops = new Map<string, Promise<void>>()
-  // Durable mailbox (WP-C). Built lazily: the bridge port installs after the
-  // manager, so there is a window in which no transport exists yet.
-  private store: TeamMailboxStore | null = null
-  private poller: MailboxPoller | null = null
   // Teammates this coordinator tore down, by session id, KEPT after the live
   // entry goes. Two readers: a teammate's last report is routinely read after
   // its teardown (Shutdown right after the report), and a sender the live map
@@ -314,7 +67,47 @@ export class TeamCoordinator {
 
   private readonly launcher: TeammateSessionLauncher
 
+  private readonly members: TeamMemberDirectory
+  private readonly router: TeamMailboxRouter
+  private readonly reports: TeammateReports
+  private readonly teardownSteps: TeammateTeardown
+  private readonly lostTeammates: LostTeammates
+
   constructor(private readonly host: TeamCoordinatorHost) {
+    this.members = new TeamMemberDirectory(host, this.teammates, this.retired)
+    this.router = new TeamMailboxRouter(
+      host,
+      this.teammates,
+      this.mailbox,
+      this.drainingLeads,
+      (frame, headSessionId) => this.members.senderTrust(frame, headSessionId),
+      (memberName, headSessionId) =>
+        this.members.sessionIdForMemberOfLead(memberName, headSessionId),
+    )
+    this.reports = new TeammateReports(
+      host,
+      this.teammates,
+      () => this.router.ensureStore(),
+      (leadDir, store, frame, fallbackSessionId) =>
+        this.router.appendFrame(leadDir, store, frame, fallbackSessionId),
+      sessionId => this.members.trustOf(sessionId),
+      () => this.router.poller,
+    )
+    this.teardownSteps = new TeammateTeardown(
+      host,
+      this.teammates,
+      this.retired,
+      this.aborts,
+      this.mailbox,
+      this.drainingLeads,
+      (tm, sessionId, unread) => this.reports.reportUndelivered(tm, sessionId, unread),
+    )
+    this.lostTeammates = new LostTeammates(
+      host,
+      this.teammates,
+      this.lost,
+      tm => this.teardownSteps.releaseTasksOf(tm),
+    )
     this.launcher = new TeammateSessionLauncher({
       host,
       teammates: this.teammates,
@@ -322,313 +115,11 @@ export class TeamCoordinator {
       aborts: this.aborts,
       loops: this.loops,
       mailbox: this.mailbox,
-      retireStaleInbox: sessionId => this.retireStaleInbox(sessionId),
+      retireStaleInbox: sessionId => this.reports.retireStaleInbox(sessionId),
       markStatus: (sessionId, status) => this.markStatus(sessionId, status),
-      reportTurnEnd: (sessionId, interrupted) => this.reportTurnEnd(sessionId, interrupted),
+      reportTurnEnd: (sessionId, interrupted) => this.reports.reportTurnEnd(sessionId, interrupted),
       teardown: sessionId => this.teardown(sessionId),
     })
-  }
-
-  /**
-   * The file-backed mailbox, or null while the bridge has no transport. Null
-   * is not an error: every caller falls back to the in-memory queue, which is
-   * exactly the pre-WP-C behaviour.
-   */
-  private ensureStore(): TeamMailboxStore | null {
-    if (this.store) return this.store
-    const transport = this.host.getDirectBridgeTransport()
-    if (!transport) {
-      this.host.tracer.event('nexus_team_mailbox_no_transport', {})
-      return null
-    }
-    // The store resolves the transport PER REQUEST: `BridgeRequestRouter.
-    // setHostPort` disposes the direct transport and creates a new one on
-    // every page boot, so a store built over the first one failed every
-    // write with `transport_disposed` after a reload with a live team —
-    // reports, `[not delivered]` notices and inbox retirement all lost, while
-    // the poller's `hasTransport` (which already read the getter) said fine.
-    this.store = new TeamMailboxStore({
-      getTransport: () => this.host.getDirectBridgeTransport(),
-      createRequestId: () =>
-        globalThis.crypto?.randomUUID?.() ?? `team-${Date.now()}`,
-    })
-    this.poller = new MailboxPoller(this.store, {
-      hasTransport: () => this.host.getDirectBridgeTransport() !== null,
-      listRecipients: () => this.listRecipients(),
-      onFrames: (recipient, frames) => this.deliverFrames(recipient, frames),
-      onInboxIdle: recipient => {
-        if (recipient.memberKey !== TEAM_LEAD_MEMBER_KEY) return
-        const since = this.drainingLeads.get(recipient.headSessionId)
-        if (since !== undefined && Date.now() - since >= LEAD_DRAIN_GRACE_MS) {
-          this.drainingLeads.delete(recipient.headSessionId)
-        }
-      },
-    })
-    this.poller.start()
-    return this.store
-  }
-
-  /**
-   * Every inbox worth reading this pass: each running teammate, plus each
-   * lead that owns one. A lead with no teammates has nobody who could write
-   * to it, so it is not polled at all.
-   */
-  private listRecipients(): MailboxRecipient[] {
-    const out: MailboxRecipient[] = []
-    const leads = new Set<string>()
-    for (const [, tm] of this.teammates) {
-      if (tm.status === 'stopped' || !tm.spawnerSessionId) continue
-      if (tm.inboxReady === false) continue
-      const leadDir = this.host.getSessionDirectory(tm.spawnerSessionId)
-      if (!leadDir) continue
-      out.push({
-        leadSessionDir: leadDir,
-        headSessionId: tm.spawnerSessionId,
-        memberKey: tm.key,
-        idle: tm.status === 'idle',
-      })
-      leads.add(tm.spawnerSessionId)
-    }
-    for (const headSessionId of this.drainingLeads.keys()) leads.add(headSessionId)
-    for (const headSessionId of leads) {
-      const leadDir = this.host.getSessionDirectory(headSessionId)
-      if (!leadDir) {
-        // A draining lead is only ever dropped by an idle pass over its
-        // inbox — which never comes once its directory is gone (deleted, or
-        // unrouted). Without this it was polled, and skipped, for good.
-        this.drainingLeads.delete(headSessionId)
-        continue
-      }
-      out.push({
-        leadSessionDir: leadDir,
-        headSessionId,
-        memberKey: TEAM_LEAD_MEMBER_KEY,
-        idle: this.leadCanTakeTurnNow(headSessionId),
-      })
-    }
-    return out
-  }
-
-  /** Turn delivered frames into turns for whoever they were addressed to. */
-  private async deliverFrames(
-    recipient: MailboxRecipient,
-    frames: readonly TeamMessageFrame[],
-  ): Promise<void> {
-    const { memberKey, headSessionId } = recipient
-    // The lead's trust is read LIVE below (its own banner, and the envelope
-    // on frames it sent). "Live" has to mean the settings as they are now,
-    // not as they were when the realm booted: a provider marked untrusted in
-    // Settings after boot, with the lead then falling over to it, was
-    // delivered banner-free from the stale cache. Awaited, so the poller
-    // hands off the next batch only after this one is placed — the order of
-    // frames within an inbox is the order of their turns.
-    try {
-      await this.host.refreshSessionTrust?.()
-    } catch {
-      // The previous answer stands; a refresh failure must not drop frames.
-    }
-    // Resolved WITHIN this inbox's own team. Member names are unique per
-    // team, not globally: resolving `team-lead` (or a common teammate name
-    // like `worker-a`) against the whole registry returned the FIRST match,
-    // so with two leads open one team's frames were delivered into the
-    // other's session — an untrusted child's report landing in an unrelated
-    // conversation — and never reached their real addressee.
-    const recipientSessionId = this.sessionIdForMemberOfLead(
-      memberKey,
-      headSessionId,
-    )
-    if (!recipientSessionId) return
-    for (const frame of frames) {
-      // Marks the frame READ once it reaches a turn — never on arrival here
-      // (see MailboxPoller). Frames of one inbox are consumed in order, so
-      // acking a frame's own seq is acking everything before it too.
-      const ack = () => {
-        void this.poller?.ack(recipient, frame.seq).catch(() => {})
-      }
-      // Re-derive the SENDER's trust here rather than believing the frame:
-      // the value in the file was written by the sending side.
-      let text = renderTeamFrame(frame, this.senderTrust(frame, headSessionId))
-      if (memberKey === TEAM_LEAD_MEMBER_KEY) {
-        // The lead's OWN trust, re-read at delivery: it is not fixed for the
-        // session's life the way a teammate's is (that one is captured at
-        // spawn on purpose), and a lead that moved onto a relay mid-run is
-        // exactly the case worth catching.
-        if (this.host.getSessionTrust(recipientSessionId) === 'untrusted') {
-          text = `${UNTRUSTED_LEAD_BANNER}${text}`
-        }
-        // An idle lead gets the message as a new turn now; a busy, suppressed (Stop) or parked lead, or
-        // an older queued frame, keeps it queued for the next boundary. Acked only once the runtime took it.
-        if (
-          this.leadCanTakeTurnNow(recipientSessionId) &&
-          this.host.enqueueMailboxTurn(recipientSessionId, text)
-        ) {
-          ack()
-        } else {
-          this.mailbox.enqueue(recipientSessionId, text, ack)
-        }
-      } else {
-        this.mailbox.enqueue(recipientSessionId, text, ack)
-      }
-    }
-  }
-
-  /**
-   * Whether a mailbox frame may become the lead's next turn right now: not
-   * mid-turn, not under a Stop, not parked on a question to the user, and
-   * with nothing older still queued ahead of it.
-   */
-  private leadCanTakeTurnNow(headSessionId: string): boolean {
-    return (
-      !this.host.isSessionBusy(headSessionId) &&
-      !this.host.isDeliverySuppressed(headSessionId) &&
-      !(this.host.sessionNeedsAnswer?.(headSessionId) ?? false) &&
-      !this.mailbox.hasPending(headSessionId)
-    )
-  }
-
-  /**
-   * A session's trust class. A teammate's answer is the one CAPTURED at
-   * spawn, not a fresh read: the child is already running under the rules
-   * that answer produced, so re-deriving it mid-flight could label a
-   * locked-down session trusted because the user flipped a setting after it
-   * started. Anything else (the lead) falls through to the live settings.
-   */
-  private trustOf(sessionId: string): TeamMessageTrust {
-    return (
-      this.teammates.get(sessionId)?.trust ??
-      this.retired.get(sessionId)?.trust ??
-      this.host.getSessionTrust(sessionId)
-    )
-  }
-
-  /**
-   * Security: the trust a reader gives a frame's sender, from the stamped SESSION id, never the reusable
-   * member key. The lead is read live; a teammate's is captured at spawn. No sender session → untrusted.
-   */
-  private senderTrust(
-    frame: TeamMessageFrame,
-    headSessionId: string,
-  ): TeamMessageTrust {
-    const sender = frame.from.sessionId
-    if (!sender) return 'untrusted'
-    if (sender === headSessionId) return this.host.getSessionTrust(sender)
-    return (
-      this.teammates.get(sender)?.trust ??
-      this.retired.get(sender)?.trust ??
-      'untrusted'
-    )
-  }
-
-  /**
-   * Member NAME to running sessionId WITHIN one lead's team. `team-lead` (or
-   * the lead's own member name) is the lead itself; anything else is one of
-   * that lead's teammates.
-   *
-   * Scoped by lead on purpose — see `deliverFrames`.
-   */
-  private sessionIdForMemberOfLead(
-    memberName: string,
-    headSessionId: string,
-  ): string | null {
-    if (
-      memberName === TEAM_LEAD_MEMBER_KEY ||
-      memberName === 'lead' ||
-      memberName ===
-        getTeamRegistry()
-          ?.listTeams()
-          .find(t => t.headSessionId === headSessionId)
-          ?.members.find(m => m.isLead)?.name
-    ) {
-      return headSessionId
-    }
-    for (const [sid, tm] of this.teammates) {
-      if (
-        this.isAddressedAs(tm, memberName) &&
-        tm.spawnerSessionId === headSessionId &&
-        tm.status !== 'stopped'
-      ) {
-        return sid
-      }
-    }
-    return null
-  }
-
-  /** A teammate answers to its member KEY (what frames carry) and to its
-   *  DISPLAY name (what the model and the user call it). */
-  private isAddressedAs(tm: TeammateEntry, memberName: string): boolean {
-    return tm.key === memberName || tm.name === memberName
-  }
-
-  /** Member NAME to running sessionId; 'team-lead' resolves to the lead.
-   *  Team-scoped by the TEAM id (the `deliver` path, which knows one). */
-  private sessionIdForMember(memberName: string): string | null {
-    for (const [sid, tm] of this.teammates) {
-      if (this.isAddressedAs(tm, memberName) && tm.status !== 'stopped') return sid
-    }
-    const reg = getTeamRegistry()
-    for (const team of reg?.listTeams() ?? []) {
-      const lead = team.members.find(m => m.isLead)
-      if (
-        lead &&
-        (memberName === lead.name ||
-          memberName === TEAM_LEAD_MEMBER_KEY ||
-          memberName === 'lead')
-      ) {
-        return team.headSessionId ?? null
-      }
-    }
-    return null
-  }
-
-  /** The lead session directory that owns a team's mailbox tree. */
-  private leadDirFor(team: string): string | null {
-    const headSessionId = getTeamRegistry()?.getTeam(team)?.headSessionId
-    return headSessionId ? this.host.getSessionDirectory(headSessionId) : null
-  }
-
-  /** Write a frame, then poll immediately so a same-process send does not
-   *  wait out the interval. A failed write is traced, never silent. */
-  private appendFrame(
-    leadDir: string,
-    store: TeamMailboxStore,
-    frame: AppendableFrame,
-    /** Session to fall back to when the write fails, so a message the tool
-     *  already reported as sent still arrives. */
-    fallbackSessionId?: string,
-  ): void {
-    void store
-      .append(leadDir, frame)
-      .then(() => this.poller?.kick())
-      .catch(err => {
-        this.host.tracer.event('nexus_team_mailbox_append_failed', {
-          attrs: {
-            to: frame.to.name,
-            error: err instanceof Error ? err.message : String(err),
-          },
-        })
-        // `deliver` answers the model synchronously ("Message sent to X"),
-        // before this write is known to have landed. Rather than leave that
-        // answer false — the lead waiting on a reply that cannot come — fall
-        // back to the in-memory queue, which is the same path used when there
-        // is no transport at all.
-        if (fallbackSessionId) {
-          this.mailbox.enqueue(fallbackSessionId, this.renderUnstored(frame))
-        }
-      })
-  }
-
-  /**
-   * A frame that never reaches the inbox file, rendered for the in-memory
-   * queue — the SAME text the stored path produces, envelope included, so an
-   * untrusted sender is quarantined on this path too. The reader trust is
-   * the frame's own: it was stamped by this coordinator a moment ago from
-   * the same `trustOf` the stored path re-derives.
-   */
-  private renderUnstored(frame: AppendableFrame): string {
-    return renderTeamFrame(
-      { ...frame, v: 1, id: 'fallback', seq: 0, ts: Date.now() },
-      frame.trust,
-    )
   }
 
   /** Spawns a teammate session; see `TeammateSessionLauncher.spawn`. */
@@ -636,192 +127,11 @@ export class TeamCoordinator {
     return this.launcher.spawn(params)
   }
 
-  /**
-   * Append a `turn_end` frame to the lead's inbox with the teammate's final
-   * assistant text. Silent when the teammate has no lead directory or the
-   * turn produced no text — an empty report is noise, not information.
-   */
-  private reportTurnEnd(sessionId: string, interrupted = false): void {
-    const tm = this.teammates.get(sessionId)
-    if (!tm?.spawnerSessionId) return
-    const leadDir = this.host.getSessionDirectory(tm.spawnerSessionId)
-    const store = this.ensureStore()
-    if (!leadDir || !store) return
-    // The teammate already reported with `SendMessage`, and that was the
-    // LAST thing it did this turn: the final text is a restatement of it.
-    // Sending it too cost the lead a whole turn per report ("same content,
-    // nothing new") — every SendMessage-capable teammate of one run did
-    // it. A SendMessage followed by more work still reports: the
-    // final text then carries what came after.
-    if (
-      !interrupted &&
-      tm.leadMessageAt !== undefined &&
-      tm.leadMessageAt.turnSeq === tm.turnSeq &&
-      tm.leadMessageAt.toolSeq === (tm.toolSeq ?? 0)
-    ) {
-      this.host.tracer.event('nexus_teammate_report_already_sent', {
-        attrs: { sessionId },
-      })
-      return
-    }
-    const text = this.host.getFinalAssistantText(sessionId)
-    if (!text) return
-    // Do not re-report an earlier turn's text as a new completion: compare by message uuid when the
-    // host names it (else the raw text).
-    const uuid = this.host.getFinalAssistantMessageUuid?.(sessionId)
-    const sameAsReported =
-      uuid !== undefined
-        ? uuid === tm.lastReportedUuid
-        : text === tm.lastReportedText
-    if (sameAsReported) return
-    tm.lastReportedText = text
-    tm.lastReportedUuid = uuid
-    const body = interrupted ? `${TURN_INTERRUPTED_PREFIX}${text}` : text
-
-    this.appendFrame(leadDir, store, {
-      from: { name: tm.key, role: 'member', display: tm.name, sessionId },
-      to: { name: TEAM_LEAD_MEMBER_KEY },
-      kind: 'turn_end',
-      trust: this.trustOf(sessionId),
-      body,
-      meta: { childSessionId: sessionId },
-    })
-  }
-
-  /**
-   * Tell the lead which messages a stopping teammate never read, then mark
-   * them read so they cannot surface later under the same member key. Before
-   * this they vanished silently: the lead believed a rebase request had
-   * arrived, waited on it, and did the rebase itself 80 minutes later.
-   * Senders only — the bodies may be a peer's untrusted text.
-   */
-  private reportUndelivered(
-    tm: TeammateEntry,
-    sessionId: string,
-    unread: readonly MailboxEntry[],
-  ): void {
-    if (unread.length === 0) return
-    for (const entry of unread) {
-      try {
-        entry.ack?.()
-      } catch {
-        // cursor only
-      }
-    }
-    this.noticeUndelivered(
-      tm,
-      sessionId,
-      unread.map(e => parseTeamMessageEnvelope(e.prompt)?.fromDisplay ?? 'unknown'),
-      `were still unread when it stopped. It never saw them`,
-    )
-  }
-
-  /**
-   * Frames left unread under this member key BEFORE the teammate was spawned belonged to an earlier
-   * teammate: mark them read and tell the lead before the poller serves the inbox. Later frames are kept.
-   */
-  private async retireStaleInbox(sessionId: string): Promise<void> {
-    const tm = this.teammates.get(sessionId)
-    if (!tm) return
-    try {
-      const leadDir = tm.spawnerSessionId
-        ? this.host.getSessionDirectory(tm.spawnerSessionId)
-        : null
-      const store = this.ensureStore()
-      if (!leadDir || !store || !this.poller) return
-      const cursor = await store.readCursor(leadDir, tm.key)
-      const stale = (await store.readAfter(leadDir, tm.key, cursor.deliveredSeq))
-        .filter(frame => frame.ts < tm.startedAt)
-      if (stale.length === 0) return
-      await this.poller.ack(
-        { leadSessionDir: leadDir, memberKey: tm.key },
-        stale[stale.length - 1]!.seq,
-      )
-      this.noticeUndelivered(
-        tm,
-        sessionId,
-        stale.map(frame => frame.from.display ?? frame.from.name),
-        `were addressed to an EARLIER teammate named ${tm.name} and never read. The new ${tm.name} will not see them`,
-      )
-    } catch (err) {
-      this.host.tracer.event('nexus_teammate_inbox_retire_failed', {
-        attrs: {
-          sessionId,
-          error: err instanceof Error ? err.message : String(err),
-        },
-      })
-    } finally {
-      tm.inboxReady = true
-      this.poller?.kick()
-    }
-  }
-
-  /** One `[not delivered]` notice to a teammate's lead: how many frames,
-   *  from whom (never their bodies — a body may be a peer's untrusted text),
-   *  and what became of them. */
-  private noticeUndelivered(
-    tm: TeammateEntry,
-    sessionId: string,
-    senders: readonly string[],
-    fate: string,
-  ): void {
-    const leadDir = tm.spawnerSessionId
-      ? this.host.getSessionDirectory(tm.spawnerSessionId)
-      : null
-    const store = this.ensureStore()
-    if (!leadDir || !store) return
-    this.appendFrame(leadDir, store, {
-      from: { name: tm.key, role: 'member', display: tm.name, sessionId },
-      to: { name: TEAM_LEAD_MEMBER_KEY },
-      kind: 'system',
-      trust: this.trustOf(sessionId),
-      body:
-        `[not delivered] ${senders.length} message(s) sent to ${tm.name} ${fate} ` +
-        `(from: ${[...new Set(senders)].join(', ')}). Send again whatever still matters — to another teammate, or handle it yourself.`,
-      meta: { childSessionId: sessionId, undelivered: senders.length },
-    })
-  }
-
   private markStatus(sessionId: string, status: 'active' | 'idle'): void {
     const tm = this.teammates.get(sessionId)
     if (tm && tm.status !== 'stopped') {
       tm.status = status
     }
-  }
-
-  /**
-   * Resolve a `(team, memberName)` to a running session id. Teammates are
-   * found in the `teammates` map; the lead resolves to the team record's
-   * `headSessionId` (member name matches the lead, or the literal
-   * "team-lead" / "lead").
-   */
-  private resolveMemberSessionId(
-    team: string,
-    memberName: string,
-  ): string | null {
-    for (const [sid, tm] of this.teammates) {
-      if (
-        tm.teamName === team &&
-        this.isAddressedAs(tm, memberName) &&
-        tm.status !== 'stopped'
-      ) {
-        return sid
-      }
-    }
-    const reg = getTeamRegistry()
-    const t = reg?.getTeam(team)
-    if (t) {
-      const lead = t.members.find((m) => m.isLead)
-      if (
-        lead &&
-        (memberName === lead.name ||
-          memberName === 'team-lead' ||
-          memberName === 'lead')
-      ) {
-        return t.headSessionId ?? null
-      }
-    }
-    return null
   }
 
   /** TeamMessenger.deliver impl: enqueue a message as the recipient's next turn. */
@@ -832,19 +142,19 @@ export class TeamCoordinator {
     body: string
     withOtherTools?: boolean
   }): DeliverResult {
-    const sid = this.resolveMemberSessionId(args.team, args.to)
+    const sid = this.members.resolveMemberSessionId(args.team, args.to)
     if (!sid) {
       return {
         ok: false,
         reason:
-          this.lostReason(args.team, args.to) ??
+          this.lostTeammates.lostReason(args.team, args.to) ??
           `no member "${args.to}" in team "${args.team}"`,
       }
     }
     if (!this.host.getSessionWorker(sid)) {
       return { ok: false, reason: `member "${args.to}" is not currently running` }
     }
-    const fromSessionId = this.resolveMemberSessionId(args.team, args.from)
+    const fromSessionId = this.members.resolveMemberSessionId(args.team, args.from)
     // Frames are addressed by member KEY: the recipient's inbox path is
     // `to.name`, and a lead resolved through any of its aliases ('lead', its
     // member name) must still land in the ONE inbox the poller reads.
@@ -868,11 +178,11 @@ export class TeamCoordinator {
       kind: 'message',
       // Unknown sender reads as untrusted: the strict answer is the safe one,
       // and the reader re-derives this anyway.
-      trust: fromSessionId ? this.trustOf(fromSessionId) : 'untrusted',
+      trust: fromSessionId ? this.members.trustOf(fromSessionId) : 'untrusted',
       body: args.body,
     }
-    const leadDir = this.leadDirFor(args.team)
-    const store = this.ensureStore()
+    const leadDir = this.members.leadDirFor(args.team)
+    const store = this.router.ensureStore()
     if (!leadDir || !store) {
       // No transport (or an unrouted lead): keep the pre-WP-C in-memory
       // delivery rather than dropping the message — through the SAME
@@ -880,9 +190,9 @@ export class TeamCoordinator {
       // let an untrusted sender skip its quarantine whenever the port was
       // late, and named it by display name where every other frame carries
       // its key.
-      this.mailbox.enqueue(sid, this.renderUnstored(frame))
+      this.mailbox.enqueue(sid, this.router.renderUnstored(frame))
     } else {
-      this.appendFrame(leadDir, store, frame, sid)
+      this.router.appendFrame(leadDir, store, frame, sid)
     }
     if (fromEntry && !toEntry) {
       // A message written alongside other tool calls cannot carry their
@@ -924,12 +234,12 @@ export class TeamCoordinator {
 
   /** TeamMessenger.shutdownMember impl: forcefully stop a running teammate. */
   shutdownMember(args: { team: string; name: string }): DeliverResult {
-    const sid = this.resolveMemberSessionId(args.team, args.name)
+    const sid = this.members.resolveMemberSessionId(args.team, args.name)
     if (!sid) {
       return {
         ok: false,
         reason:
-          this.lostReason(args.team, args.name) ??
+          this.lostTeammates.lostReason(args.team, args.name) ??
           `no member "${args.name}" in team "${args.team}"`,
       }
     }
@@ -951,157 +261,9 @@ export class TeamCoordinator {
     return { ok: true }
   }
 
-  /**
-   * Tear down a teammate session: release its actor task + tagged tabs via
-   * `fireSessionDeletedStop` (the same 'session_deleted' cascade the UI
-   * delete uses), drop the worker, and notify list subscribers. The
-   * teammate's transcript stays on disk (a record of what it did).
-   */
-  async teardown(sessionId: string): Promise<void> {
-    const tm = this.teammates.get(sessionId)
-    if (tm) {
-      tm.status = 'stopped'
-      // Recorded FIRST, before anything below can fail: from here on this id
-      // was ended on purpose, whatever becomes of the marker write.
-      this.retired.set(sessionId, {
-        headSessionId: tm.spawnerSessionId,
-        trust: tm.trust ?? 'untrusted',
-      })
-    }
-    if (tm?.onCleanup) {
-      try {
-        await tm.onCleanup()
-      } catch (err) {
-        // A leaked worktree is recoverable; a teardown that throws here
-        // would leave the session entry behind, which is not.
-        this.host.tracer.event('nexus_teammate_cleanup_failed', {
-          attrs: {
-            sessionId,
-            error: err instanceof Error ? err.message : String(err),
-          },
-        })
-      }
-    }
-    this.aborts.delete(sessionId)
-    const unread = this.mailbox.clear(sessionId)
-    if (tm?.spawnerSessionId) {
-      // Its final frames (a report, the notice below) are written after this
-      // point, and may be the last traffic the lead's inbox ever gets: keep
-      // it polled until they are read.
-      this.drainingLeads.set(tm.spawnerSessionId, Date.now())
-      this.reportUndelivered(tm, sessionId, unread)
-    }
-    // The marker is what keeps the tab a READ-ONLY transcript instead of a
-    // session `worker.init` would boot afresh. Guarded: a storage failure here
-    // must not skip the disposal below (a leaked worker, a stale teammate
-    // entry, unrestored lead globals, unreleased tasks).
-    let marked = false
-    try {
-      marked = (await this.host.markSessionShutdown?.(sessionId, Date.now())) === true
-    } catch (err) {
-      this.host.tracer.event('nexus_teammate_shutdown_mark_failed', {
-        attrs: {
-          sessionId,
-          error: err instanceof Error ? err.message : String(err),
-        },
-      })
-    }
-    // Unified disposal (fire C++ stop, clear ports, await dispose, delete).
-    await this.host.disposeManagedSession(sessionId, { fireStop: true })
-    // Re-asserted AFTER disposal: a late meta write from the live runtime could erase the first
-    // marker; after `disposeManagedSession` nothing of the runtime can write again.
-    if (marked) {
-      try {
-        marked = (await this.host.markSessionShutdown?.(sessionId, Date.now())) === true
-      } catch (err) {
-        this.host.tracer.event('nexus_teammate_shutdown_mark_failed', {
-          attrs: {
-            sessionId,
-            error: err instanceof Error ? err.message : String(err),
-          },
-        })
-      }
-    }
-    // AFTER disposal, BEFORE anything else touches the filesystem: the slot
-    // this teammate installed now points at a transport that rejects.
-    this.restoreLeadGlobals(tm)
-    // Ordered after the restore on purpose — this writes through the fs.
-    //
-    // Not when a NAMESAKE is already running: `spawn` admits a new teammate
-    // under this one's display name as soon as its status is `stopped` (set
-    // at the top of this method), and a lead can Shutdown("Ada") then
-    // SpawnTeammate("Ada") in the same turn. Tasks are owned by NAME, so the
-    // release here would take the new Ada's claims off a live teammate — the
-    // guard `reconcileLost` already applies to a recovered marker.
-    if (!this.hasLiveNamesake(tm)) await this.releaseTasksOf(tm)
-    this.teammates.delete(sessionId)
-    // Marked → the persisted session stays listed as a read-only tab. Not
-    // marked (no meta yet, or the write failed) → there is nothing durable
-    // that says "do not boot this", so remove the tab rather than leave one
-    // whose click would start a fresh, uncoordinated runtime.
-    if (marked) this.host.notifySessionUpserted(sessionId)
-    else this.host.broadcastSessionRemoved(sessionId)
-  }
-
-  /**
-   * Reinstall the LEAD's process-global runtime singletons (its own captured snapshot) after a
-   * teammate in the same realm is disposed. Security: this cannot widen a surviving untrusted teammate's
-   * boundary; that check reads the teammate's own session options, and the fs can only add a denial.
-   */
-  private restoreLeadGlobals(tm: TeammateEntry | undefined): void {
-    const lead = tm?.leadGlobals
-    if (!lead) return
-    installProcessFs(lead.fs)
-    if (lead.conversationStore) setConversationStore(lead.conversationStore)
-    setActiveSidechainStore(lead.sidechainStore)
-  }
-
-  /**
-   * Return a departing teammate's unfinished claimed tasks to `pending` with the owner cleared to `''`
-   * (not `undefined`, which JSON drops). Completed rows and others' claims are untouched.
-   */
-  private async releaseTasksOf(tm: TeammateEntry | undefined): Promise<void> {
-    if (!tm) return
-    const registry = getTeamRegistry()
-    if (!registry || !registry.getTeam(tm.teamName)) return
-    // Both spellings: the lead assigns by DISPLAY name, and a name with no
-    // ASCII of its own claims under its derived member key.
-    const mine = new Set([tm.name, tm.key].filter(Boolean))
-    for (const task of registry.listTasks(tm.teamName)) {
-      if (!task.owner || !mine.has(task.owner)) continue
-      if (task.status === 'completed') continue
-      try {
-        await registry.updateTask(tm.teamName, task.id, {
-          owner: '',
-          status: 'pending',
-        })
-      } catch (err) {
-        // A stale row is a worse outcome than a noisy log, but not worth
-        // failing a teardown over.
-        this.host.tracer.event('nexus_teammate_task_release_failed', {
-          attrs: {
-            sessionId: tm.key,
-            task: task.id,
-            error: err instanceof Error ? err.message : String(err),
-          },
-        })
-      }
-    }
-  }
-
-  /**
-   * Whether another RUNNING teammate of the same lead answers to this one's
-   * display name or member key — the successor spawned under its name while
-   * its teardown was still in flight (see `teardown`).
-   */
-  private hasLiveNamesake(tm: TeammateEntry | undefined): boolean {
-    if (!tm) return false
-    for (const other of this.teammates.values()) {
-      if (other === tm || other.status === 'stopped') continue
-      if (other.spawnerSessionId !== tm.spawnerSessionId) continue
-      if (other.name === tm.name || other.key === tm.key) return true
-    }
-    return false
+  /** Tears a teammate session down; see `TeammateTeardown.teardown`. */
+  teardown(sessionId: string): Promise<void> {
+    return this.teardownSteps.teardown(sessionId)
   }
 
   /**
@@ -1220,135 +382,12 @@ export class TeamCoordinator {
     return out.sort((a, b) => a.startedAt - b.startedAt)
   }
 
-  /**
-   * A bound lead's teammates on record that are not running (lost to a restart): mark each shutdown with
-   * `lostAt`, hand back its tasks and remember it for `AgentList` / `SendMessage` / `Shutdown`. A
-   * `shutdown` child with `lostAt` is recovered again; one without was ended on purpose. Returns the
-   * display names it settled.
-   */
-  async reconcileLost(
+  /** Settles a bound lead's teammates lost to a restart; see `LostTeammates.reconcileLost`. */
+  reconcileLost(
     headSessionId: string,
-    children: ReadonlyArray<{
-      sessionId: string
-      teammateName?: string
-      shutdown: boolean
-      lostAt?: number
-    }>,
+    children: Parameters<LostTeammates['reconcileLost']>[1],
   ): Promise<string[]> {
-    const teamName = implicitTeamIdFor(headSessionId)
-    const known = new Set((this.lost.get(headSessionId) ?? []).map(l => l.sessionId))
-    // Names a RUNNING teammate of this lead answers to. A recovered marker is
-    // historical: releasing "worker-a"'s tasks when a NEW worker-a already
-    // holds them would take the work off a live teammate.
-    const live = new Set<string>()
-    for (const tm of this.teammates.values()) {
-      if (tm.spawnerSessionId !== headSessionId) continue
-      live.add(tm.name)
-      live.add(tm.key)
-    }
-    // The newest spawn per member key among this lead's children: a marker
-    // recovered from an earlier restart is superseded by any later namesake
-    // (see `spawn`), whatever became of that one.
-    const newestSpawn = new Map<string, number>()
-    for (const child of children) {
-      const key = memberKeyFromTeammateId(child.sessionId, teamName)
-      const at = teammateSpawnTimeFromId(child.sessionId)
-      if (key && at !== null && at > (newestSpawn.get(key) ?? -1)) newestSpawn.set(key, at)
-    }
-    /** Lost now — nothing on disk says so yet. */
-    const found: LostTeammate[] = []
-    /** Lost on an earlier restart; only the REASON has to come back. */
-    const recovered: LostTeammate[] = []
-    for (const child of children) {
-      if (this.teammates.has(child.sessionId)) continue
-      if (known.has(child.sessionId)) continue
-      if (this.host.getSessionWorker(child.sessionId)) continue
-      // Marked shutdown with no `lostAt` = its lead ended it on purpose.
-      if (child.shutdown && typeof child.lostAt !== 'number') continue
-      const key = memberKeyFromTeammateId(child.sessionId, teamName)
-      if (!key) continue
-      if (
-        child.shutdown &&
-        (newestSpawn.get(key) ?? -1) > (teammateSpawnTimeFromId(child.sessionId) ?? -1)
-      ) {
-        continue
-      }
-      const entry: LostTeammate = {
-        sessionId: child.sessionId,
-        teamName,
-        name: child.teammateName || key,
-        key,
-        // Keep a recovered one's ORIGINAL loss time: the roster sorts by it,
-        // and re-stamping it would reorder the strip on every restart.
-        lostAt: child.lostAt ?? Date.now(),
-      }
-      if (child.shutdown) recovered.push(entry)
-      else found.push(entry)
-    }
-    const settled = [...found, ...recovered]
-    if (settled.length === 0) return []
-    this.lost.set(headSessionId, [
-      ...(this.lost.get(headSessionId) ?? []),
-      ...settled,
-    ])
-    for (const gone of found) {
-      try {
-        if (
-          await this.host.markSessionShutdown?.(gone.sessionId, gone.lostAt, {
-            lost: true,
-          })
-        ) {
-          this.host.notifySessionUpserted(gone.sessionId)
-        }
-      } catch (err) {
-        this.host.tracer.event('nexus_teammate_shutdown_mark_failed', {
-          attrs: {
-            sessionId: gone.sessionId,
-            error: err instanceof Error ? err.message : String(err),
-          },
-        })
-      }
-    }
-    for (const gone of settled) {
-      if (live.has(gone.name) || live.has(gone.key)) continue
-      // Idempotent (a second pass finds no task under that owner), and it is
-      // the ONLY release a teammate the per-tab gate marked ever gets: that
-      // path writes the marker and disposes nothing, so its tasks would
-      // otherwise sit `in_progress` under a dead owner for good.
-      await this.releaseTasksOf({
-        teamName: gone.teamName,
-        name: gone.name,
-        key: gone.key,
-        spawnerSessionId: headSessionId,
-        status: 'stopped',
-        startedAt: gone.lostAt,
-      })
-    }
-    this.host.tracer.event('nexus_teammates_lost_to_restart', {
-      attrs: {
-        headSessionId,
-        count: found.length,
-        recovered: recovered.length,
-      },
-    })
-    return settled.map(g => g.name)
-  }
-
-  /** The reason to give for an address that names a lost teammate. */
-  private lostReason(team: string, memberName: string): string | null {
-    for (const list of this.lost.values()) {
-      const gone = list.find(
-        l => l.teamName === team && (l.name === memberName || l.key === memberName),
-      )
-      if (gone) {
-        return (
-          `"${gone.name}" is no longer running: it was lost when the app restarted ` +
-          `(teammates do not survive a restart — this is not a provider failure). ` +
-          `Its transcript is kept read-only and its tasks were released; spawn a new teammate to continue.`
-        )
-      }
-    }
-    return null
+    return this.lostTeammates.reconcileLost(headSessionId, children)
   }
 
   /**
@@ -1381,9 +420,7 @@ export class TeamCoordinator {
   // --- Lifecycle ---
 
   dispose(): void {
-    this.poller?.stop()
-    this.poller = null
-    this.store = null
+    this.router.dispose()
     for (const abort of this.aborts.values()) {
       abort.abort()
     }

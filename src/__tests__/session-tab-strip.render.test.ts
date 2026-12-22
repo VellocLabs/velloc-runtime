@@ -428,7 +428,7 @@ describe('resolveTeammateJumpTarget', () => {
     // Member names are unique per TEAM, not globally. A `worker-a` card in
     // one lead's transcript resolving to a different lead's `worker-a` would
     // switch the user into an unrelated conversation — the same scoping bug
-    // TeamCoordinator.sessionIdForMemberOfLead exists to prevent.
+    // TeamMemberDirectory.sessionIdForMemberOfLead exists to prevent.
     const otherLead = item({ sessionId: 'lead-2' })
     const otherChild = item({
       sessionId: 'teammate-2',
