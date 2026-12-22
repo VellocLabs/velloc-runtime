@@ -5,6 +5,7 @@
  *
  * Real module text, loaded by `ModWorkerHost` on a MessageChannel.
  */
+import { toastArgsOf } from '../mods/modUiNouns'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RAISED_EVENTS } from '../mods/modAdmission'
 import { implementedNouns } from '../mods/modNouns'
@@ -101,6 +102,14 @@ describe('ModUiState', () => {
     expect(ui.snapshot().status).toEqual([{ plugin: 'b', text: 'idle' }])
     expect(events).toHaveLength(4)
     expect(events.every(e => e.kind === 'state')).toBe(true)
+  })
+
+  it("a toast carries its position; another word is refused by name", () => {
+    const events: ModUiEvent[] = []
+    new ModUiState(e => events.push(e)).toast('a', 'hello', { position: 'bottom' })
+    expect(events[0]).toMatchObject({ kind: 'toast', toast: { text: 'hello', position: 'bottom' } })
+    expect(toastArgsOf('hi', { position: 'bottom' })).toEqual({ text: 'hi', position: 'bottom' })
+    expect(() => toastArgsOf('hi', { position: 'left' })).toThrow('position is "top" or "bottom"')
   })
 
   it('a toast is a moment with a bounded stay; a notice is one line per call, its last writer\'s', () => {

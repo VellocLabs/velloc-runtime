@@ -152,8 +152,8 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   'ui.selection',
   'ui.focus',
   'ui.scroll',
-  // `$.ui.blit`: admitted and raised; the desktop mounts no Raster or
-  // Image, so its core answers `{ deny }` (modBlit.ts)
+  // `$.ui.blit`: admitted and raised; the desktop draws no Raster and
+  // its Image is still, so core answers `{ deny }` (modBlit.ts)
   'ui.blit',
   // the session's one theme (modTheme.ts)
   'theme.set',
@@ -190,6 +190,13 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   'fs.ancestors',
   'process.run',
   'process.spawn',
+  // a child held open, and the calls on it (modChildren.ts)
+  'process.open',
+  'process.send',
+  'process.end',
+  'process.read',
+  'process.signal',
+  'process.close',
   'process.hookEnv',
   'http.fetch',
   // `$.audio` (modAudio.ts)

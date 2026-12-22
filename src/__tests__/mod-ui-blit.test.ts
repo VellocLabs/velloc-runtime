@@ -96,7 +96,7 @@ const log = (expression: string) => `
 `
 
 describe('$.ui.blit through the runtime', () => {
-  it('admitted: a Raster or an Image blit answers { deny }, the desktop mounting neither', async () => {
+  it('admitted: a Raster or an Image blit answers { deny }, the desktop repainting neither', async () => {
     const { runtime, logs } = world({
       viewer: caller(
         log(`$.ui.blit({ requestId: 'browser', key: 'view', source: ${JSON.stringify(IMAGE)} })`) +
@@ -111,7 +111,7 @@ describe('$.ui.blit through the runtime', () => {
       { got: { deny: blitDenial('viewer', { requestId: 'browser', key: 'grid', cells: 'AAAA' }) } },
       { error: expect.stringContaining('TypeError: $.ui.blit') },
     ])
-    expect(logs('viewer')[0].got.deny).toContain('draws no Image')
+    expect(logs('viewer')[0].got.deny).toContain('is still')
     expect(logs('viewer')[1].got.deny).toContain('draws no Raster')
   })
 

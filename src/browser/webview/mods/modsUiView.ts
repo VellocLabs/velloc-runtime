@@ -36,7 +36,7 @@ import type { RuntimeConnection } from '../../runtimeClient/RuntimeConnection'
 import type { ModUiContextValue, ModUiStaleSource, ModUiToastRow } from '../../../components/assistant-ui/mod-ui-context'
 import { EMPTY_MOD_UI, staleKeyOf } from '../../../components/assistant-ui/mod-ui-context'
 
-export type ModsUiView = Pick<ModUiContextValue, 'isLoaded' | 'modsSettled' | 'status' | 'notices' | 'toasts' | 'panes' | 'placed' | 'theme' | 'hooked' | 'editHooked' | 'autocompleteHooked' | 'changeHooked' | 'stale' | 'turnNote' | 'asks' | 'bar' | 'view' | 'devModsAsk' | 'devModsOn' | 'devModFaults'>
+export type ModsUiView = Pick<ModUiContextValue, 'isLoaded' | 'modsSettled' | 'status' | 'notices' | 'toasts' | 'toastPosition' | 'panes' | 'placed' | 'theme' | 'hooked' | 'editHooked' | 'autocompleteHooked' | 'changeHooked' | 'stale' | 'turnNote' | 'asks' | 'bar' | 'view' | 'devModsAsk' | 'devModsOn' | 'devModFaults'>
 
 type Listener = (view: ModsUiView) => void
 
@@ -170,7 +170,8 @@ export function holdModsUiView(
         const held: ToastTimer = { row, timer: null, left: row.timeoutMs, since: Date.now() }
         store.toasts.set(row.id, held)
         startTimer(store, held)
-        store.view = { ...store.view, toasts: [...store.view.toasts, row] }
+        const { position } = event.payload
+        store.view = { ...store.view, toasts: [...store.view.toasts, row], ...(position ? { toastPosition: position } : {}) }
         emit(store)
         return
       }

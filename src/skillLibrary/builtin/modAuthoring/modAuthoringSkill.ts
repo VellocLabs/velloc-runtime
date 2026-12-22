@@ -66,11 +66,12 @@ through.
 |---|---|
 | A pane beside the chat | \`$.ui.open({ id, title })\` (e.g. on \`session.start\`), then \`on('ui.render', { component: 'Pane', requestId: id }, …)\` returning a tree |
 | A line above the prompt | \`on('ui.render', { component: 'AbovePrompt' }, …)\`: draw your line in a column with \`await next(e)\` so other mods' lines stay |
-| Elements | \`const { Box, Text, Button, Input, Select, Link, Code, Markdown, Svg } = $.ui.resolve(e)\`; Button, Input and Select need a \`key\` |
+| Elements | \`const { Box, Text, Button, Input, Select, Link, Code, Markdown, Svg, Image } = $.ui.resolve(e)\`; Button, Input and Select need a \`key\` |
 | Refuse or rewrite a tool call | \`on('tool.call', { tool: 'Bash' }, …)\`: return \`{ deny: 'why' }\`, or \`next({ ...e, command })\` |
 | Change the person's prompt | \`on('prompt.submit', …)\` → \`next({ ...e, text })\` |
 | A slash command | \`$.command.register({ name, description })\` on \`session.start\`, answered by \`on('command.run', …)\` returning \`{ text }\` when \`e.command\` is yours |
 | A short message | \`$.ui.toast(text)\`, \`$.ui.status(text)\` |
+| Talk with a program that keeps running | \`const { token } = await $.process.open({ argv })\`, then \`$.process.send({ token, text })\` and \`$.process.read({ token })\` until it answers \`{ exit }\` |
 | Timers | \`$.clock.after(ms, fn)\`, \`$.clock.every(ms, fn)\`, \`await $.clock.sleep(ms)\` |
 | A tool for the model | \`$.tool.register(…)\` |
 | Values that redraw what reads them | \`$.state\`, or \`atom\` / \`read\` / \`update\` from \`'${MOD_API_SPECIFIER}'\`: in memory, kept across reloads of the mod |

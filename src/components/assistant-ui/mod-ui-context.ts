@@ -193,6 +193,8 @@ export type ModUiContextValue = {
   status: readonly ModUiStatusLine[]
   notices: readonly ModUiNoticeLine[]
   toasts: readonly ModUiToastRow[]
+  /** The corner the stack of toasts stands in, as a toast last named one; absent, the top. */
+  toastPosition?: 'top' | 'bottom'
   /** "A click takes it off." */
   dismissToast: (id: string) => void
   /** "The pointer over it holds it": pause / resume a toast's timer. */

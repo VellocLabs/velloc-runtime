@@ -280,10 +280,11 @@ export function ModBarLine() {
   );
 }
 
-export function ModToasts() {
+/** The stack of toasts, drawn by the seat it now stands in: `at` names the seat. */
+export function ModToasts({ at }: { at: "top" | "bottom" }) {
   const t = useT();
-  const { toasts, dismissToast, holdToast } = useModUi();
-  if (toasts.length === 0) return null;
+  const { toasts, toastPosition = "top", dismissToast, holdToast } = useModUi();
+  if (toasts.length === 0 || toastPosition !== at) return null;
   return (
     <div
       data-slot="mod-toasts"

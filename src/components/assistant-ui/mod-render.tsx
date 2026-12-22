@@ -11,11 +11,12 @@ import * as React from "react";
 import { cn } from "@/lib/utils";
 import { useT } from "@/browser/webview/i18n";
 import { ACTION_WORDS } from "@/mods/modEngineActions";
-import { drawsContent } from "@/mods/modRender";
+import { drawsContent, isCardButton } from "@/mods/modRender";
 import { pressModHotkey } from "./mod-hotkey";
 import { FOOTER_BAR_FRAME } from "./footer-bar-frame";
 import { ICON_SLOT_PX, ModPluginFrame } from "./mod-ui";
 import { ModSvgStillContext, stillSvgOf, svgImageUrl } from "./mod-svg-image";
+import { ModPicture } from "./mod-picture";
 import { ModShader } from "./mod-shader";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { StaticMarkdown } from "./static-markdown";
@@ -39,6 +40,9 @@ import {
  *  site has no engine drawing (a Pane, the band). */
 type EngineDraw = (ref: number) => React.ReactNode;
 const EngineDrawContext = React.createContext<EngineDraw | null>(null);
+
+/** True inside a Box that scrolls sideways: lines there keep their full width. */
+const FullLinesContext = React.createContext(false);
 
 type Node = string | Element;
 type Element = {
@@ -147,7 +151,7 @@ export function colorOf(value: unknown): string | undefined {
   return undefined;
 }
 
-function boxStyle(props: Record<string, unknown> = {}, children: readonly Node[] = []): React.CSSProperties {
+function boxStyle(props: Record<string, unknown> = {}, children: readonly Node[] = [], keepsLines = false): React.CSSProperties {
   const style: React.CSSProperties = {
     display: props.display === "none" ? "none" : "flex",
     flexDirection: (props.flexDirection as React.CSSProperties["flexDirection"]) ?? "row",
@@ -185,6 +189,11 @@ function boxStyle(props: Record<string, unknown> = {}, children: readonly Node[]
   if (height) style.height = height;
   const minWidth = cells(props.minWidth);
   if (minWidth) style.minWidth = minWidth;
+  // Inside a sideways scroller a Box is as wide as its longest line.
+  if (keepsLines && !width) {
+    style.minWidth = minWidth ? `max(${minWidth}, max-content)` : "max-content";
+    style.flexShrink = 0;
+  }
   const minHeight = rows(props.minHeight);
   if (minHeight) style.minHeight = minHeight;
   const spacing = (name: "margin" | "padding") => {
@@ -211,10 +220,23 @@ function boxStyle(props: Record<string, unknown> = {}, children: readonly Node[]
   const background = colorOf(props.backgroundColor);
   if (background) style.backgroundColor = background;
   if (props.overflow === "hidden") style.overflow = "hidden";
+  if (props.overflowX === "scroll") {
+    style.overflowX = "auto";
+    style.overflowY = "hidden";
+    style.minWidth = minWidth ?? 0;
+    style.maxWidth = "100%";
+  }
+  if (typeof props.blur === "number" && props.blur > 0) (style as Record<string, unknown>)["--mod-blur"] = cells(props.blur);
   return style;
 }
 
-export function textStyle(props: Record<string, unknown> = {}): React.CSSProperties {
+/** The `wrap` values that keep a line on one row and cut it. */
+function isCut(wrap: unknown): wrap is string {
+  return typeof wrap === "string" && (wrap.startsWith("truncate") || wrap === "end" || wrap === "middle" || wrap === "clip");
+}
+
+/** A Text's style; `keepsLines` in a sideways scroller, where no line wraps or is cut. */
+export function textStyle(props: Record<string, unknown> = {}, keepsLines = false): React.CSSProperties {
   const style: React.CSSProperties = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" };
   const color = colorOf(props.color);
   if (color) style.color = color;
@@ -238,11 +260,20 @@ export function textStyle(props: Record<string, unknown> = {}): React.CSSPropert
     .join(" ");
   if (decorations) style.textDecoration = decorations;
   if (props.inverse === true) style.filter = "invert(1)";
-  if (typeof props.wrap === "string" && props.wrap.startsWith("truncate")) {
+  if (keepsLines) {
+    style.whiteSpace = "pre";
+    style.overflowWrap = "normal";
+    style.flexShrink = 0;
+  } else if (isCut(props.wrap)) {
     style.whiteSpace = "nowrap";
     style.overflow = "hidden";
-    style.textOverflow = "ellipsis";
+    style.textOverflow = props.wrap === "clip" ? "clip" : "ellipsis";
     style.display = "block";
+  } else if (typeof props.maxLines === "number") {
+    style.display = "-webkit-box";
+    style.WebkitBoxOrient = "vertical";
+    style.WebkitLineClamp = props.maxLines;
+    style.overflow = "hidden";
   }
   return style;
 }
@@ -279,8 +310,9 @@ function ModSvg({ props }: { props: Record<string, unknown> }) {
 }
 
 function ModNode({ node, site }: { node: Node; site: SiteRef }): React.ReactElement | null {
-  if (typeof node === "string") return <span style={{ whiteSpace: "pre-wrap" }}>{node}</span>;
   const { uiInput } = useModUi();
+  const keepsLines = React.useContext(FullLinesContext);
+  if (typeof node === "string") return <span style={{ whiteSpace: keepsLines ? "pre" : "pre-wrap" }}>{node}</span>;
   const props = node.props ?? {};
   const press = node.press;
   const owner = press?.plugin ?? site.plugin ?? "";
@@ -289,21 +321,25 @@ function ModNode({ node, site }: { node: Node; site: SiteRef }): React.ReactElem
     void uiInput({ ...input, plugin: owner, component: site.component, requestId: site.requestId, handle: press.handle });
   };
   switch (node.type) {
-    case "Box":
+    case "Box": {
+      // A scroller starts full-width lines; a Box with a width of its own ends them.
+      const holdsLines = props.overflowX === "scroll" || (keepsLines && props.width === undefined);
+      const isBlurred = typeof props.blur === "number" && props.blur > 0;
+      const children = (node.children ?? []).map((child, i) => <ModNode key={i} node={child} site={site} />);
       return (
         <div
-          style={boxStyle(props, node.children)}
+          style={boxStyle(props, node.children, keepsLines)}
+          className={isBlurred ? "mod-blur" : undefined}
           data-mod-key={typeof props.key === "string" ? props.key : undefined}
           data-mod-plugin={typeof props.key === "string" ? owner : undefined}
         >
-          {(node.children ?? []).map((child, i) => (
-            <ModNode key={i} node={child} site={site} />
-          ))}
+          {holdsLines === keepsLines ? children : <FullLinesContext.Provider value={holdsLines}>{children}</FullLinesContext.Provider>}
         </div>
       );
+    }
     case "Text":
       return (
-        <span style={textStyle(props)} dir={props.dir === "rtl" || props.dir === "ltr" ? props.dir : undefined}>
+        <span style={textStyle(props, keepsLines)} dir={props.dir === "rtl" || props.dir === "ltr" ? props.dir : undefined}>
           {(node.children ?? []).map((child, i) =>
             typeof child === "string" ? <React.Fragment key={i}>{child}</React.Fragment> : <ModNode key={i} node={child} site={site} />,
           )}
@@ -315,6 +351,7 @@ function ModNode({ node, site }: { node: Node; site: SiteRef }): React.ReactElem
       // Children that draw nothing leave the label (or the action's words) drawn.
       const children = (node.children ?? []).some(drawsContent) ? (node.children ?? []) : [];
       // Drawn children: the `label`, when given, names the control.
+      const isCard = isCardButton(children);
       const named = props.role === "dismiss" || (children.length > 0 && typeof props.label === "string");
       return (
         <button
@@ -326,8 +363,10 @@ function ModNode({ node, site }: { node: Node; site: SiteRef }): React.ReactElem
           aria-label={named ? String(props.label ?? "") : undefined}
           className={cn(
             "inline-flex items-center rounded-md text-xs leading-5",
+            isCard && "max-w-full text-left",
+            isCard && !plain && "py-1",
             plain
-              ? "px-0 hover:underline"
+              ? cn("px-0", !isCard && "hover:underline")
               : props.variant === "primary"
                 ? "bg-primary px-2 text-primary-foreground hover:bg-primary/90"
                 : "border border-border/70 bg-background px-2 hover:surface-highlight",
@@ -408,6 +447,8 @@ function ModNode({ node, site }: { node: Node; site: SiteRef }): React.ReactElem
       );
     case "Svg":
       return <ModSvg props={props} />;
+    case "Image":
+      return <ModPicture props={props} />;
     case "Progress":
       return <ModProgress props={props} />;
     case "Shader":

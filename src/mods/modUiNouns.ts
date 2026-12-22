@@ -84,7 +84,7 @@ export const UI_NOUNS: Record<string, Record<string, NounMethod>> = {
         uiHost(session).setStatus(call.plugin, typeof text === 'string' ? text : undefined)
       },
     },
-    // `e` is `{ text, timeoutMs?, place?, key?, priority? }`; on the bar
+    // `e` is `{ text, timeoutMs?, place?, position?, key?, priority? }`; on the bar
     // `text` may be undefined, taking the `key`'s line away.
     toast: {
       ...VOID,
@@ -96,6 +96,7 @@ export const UI_NOUNS: Record<string, Record<string, NounMethod>> = {
         uiHost(session).toast(call.plugin, text, {
           ...(typeof got.timeoutMs === 'number' ? { timeoutMs: got.timeoutMs } : {}),
           ...(place ? { place } : {}),
+          ...(got.position === 'top' || got.position === 'bottom' ? { position: got.position } : {}),
           ...(place && typeof got.key === 'string' && MOD_BAR_KEY.test(got.key) ? { key: got.key } : {}),
           ...(place && (got.priority === 'low' || got.priority === 'medium') ? { priority: got.priority } : {}),
         })
@@ -196,7 +197,7 @@ export const UI_NOUNS: Record<string, Record<string, NounMethod>> = {
       run: (e: unknown, context: NounContext) => uiScroll(e as UiScrollArgs, pageCallOf(context, 'scroll')),
     },
     // "Repaints a mounted `Raster` … or swaps a keyed `Image`": raised as
-    // `ui.blit`, its address and kind pinned; the desktop draws neither, so
+    // `ui.blit`, its address and kind pinned; the desktop repaints neither, so
     // core answers `{ deny }` (`modBlit.ts`).
     blit: {
       raisesItself: true as const,
@@ -633,8 +634,9 @@ function uiHost(session: ModNounHost): NonNullable<ModNounHost['ui']> {
  *  refused without `place: 'bar'`. */
 export function toastArgsOf(text: unknown, options: unknown): Record<string, unknown> {
   if (options !== undefined && !isRecord(options)) throw new TypeError('$.ui.toast: options must be an object')
-  const { timeoutMs, place, key, priority } = options ?? {}
+  const { timeoutMs, place, position, key, priority } = options ?? {}
   if (place !== undefined && place !== 'bar') throw new TypeError('$.ui.toast: place is "bar" or absent')
+  if (position !== undefined && position !== 'top' && position !== 'bottom') throw new TypeError('$.ui.toast: position is "top" or "bottom"')
   if (timeoutMs !== undefined && typeof timeoutMs !== 'number') throw new TypeError('$.ui.toast: timeoutMs must be a number')
   if (place !== 'bar' && key !== undefined) throw new TypeError('$.ui.toast: key needs place: "bar"')
   if (place !== 'bar' && priority !== undefined) throw new TypeError('$.ui.toast: priority needs place: "bar"')
@@ -651,6 +653,7 @@ export function toastArgsOf(text: unknown, options: unknown): Record<string, unk
     ...(text !== undefined ? { text } : {}),
     ...(timeoutMs !== undefined ? { timeoutMs } : {}),
     ...(place === 'bar' ? { place } : {}),
+    ...(position !== undefined ? { position } : {}),
     ...(key !== undefined ? { key } : {}),
     ...(priority !== undefined ? { priority } : {}),
   }

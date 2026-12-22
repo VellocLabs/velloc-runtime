@@ -113,13 +113,13 @@ describe('validateRenderTree', () => {
     expect(validateRenderTree({ type: 'Box', props: { gap: 'xs', padding: 'md', marginX: 'xl', rowGap: 'sm', paddingTop: 'lg' } })).toMatchObject({ ok: true })
   })
 
-  it('a Button holds strings and Texts, a label naming it or none; any other child is refused', () => {
+  it('a Button holds strings, Texts and the parts of a card, a label naming it or none; any other child is refused', () => {
     const chip = { type: 'Text', props: { dimColor: true }, children: ['2m'] }
     expect(validateRenderTree({ type: 'Button', props: { key: 'open', label: 'Open' }, press, children: ['notes ', chip] })).toMatchObject({ ok: true })
     expect(validateRenderTree({ type: 'Button', props: { key: 'open' }, press, children: ['notes ', chip] })).toMatchObject({ ok: true })
-    expect(validateRenderTree({ type: 'Button', props: { key: 'open' }, press, children: [{ type: 'Box' }] })).toMatchObject({
+    expect(validateRenderTree({ type: 'Button', props: { key: 'open', label: 'Open' }, press, children: [{ type: 'Code', props: { source: 'x' } }] })).toMatchObject({
       ok: false,
-      reason: 'a Button holds a Box; a Button holds strings and Texts',
+      reason: 'a Button holds a Code; a Button holds strings, Texts, Boxes, Images and still Svgs',
     })
     expect(validateRenderTree({ type: 'Button', props: { key: 'k' }, press, children: [{ type: 'engine', ref: 0 }] })).toMatchObject({ ok: false })
     const link = { type: 'Link', props: { href: 'https://example.com/' } }

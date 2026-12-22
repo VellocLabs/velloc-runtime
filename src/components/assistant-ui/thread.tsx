@@ -597,7 +597,11 @@ export const Thread: FC<{
         className="pointer-events-none absolute top-3 right-[11px] z-20 flex max-h-[calc(100%-1.5rem)] w-[340px] max-w-[calc(100%-1.5rem)] flex-col gap-2.5"
       >
         <SessionCardStack history={turnDiffHistory ?? null} />
-        <ModToasts />
+        <ModToasts at="top" />
+      </div>
+      {/* The toasts' other seat, once one names `position: 'bottom'`. */}
+      <div className="pointer-events-none absolute right-[11px] bottom-3 z-20 flex w-[340px] max-w-[calc(100%-1.5rem)] flex-col">
+        <ModToasts at="bottom" />
       </div>
       {/* The page's clipboard, focus ring and windows, for `$.ui.copy` / `.focus` / `.scroll`. */}
       <ModPageResponder />

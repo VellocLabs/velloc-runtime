@@ -106,6 +106,22 @@ describe('the inputs', () => {
     expect(sendableBlocks('RULES', blocks)).toEqual([blocks[0]])
   })
 
+  it('messages and tools: the first and last the user\'s, media by URL refused, each refusal named', () => {
+    const user = { role: 'user', content: 'hi' }
+    const ask = (request: Record<string, unknown>) => () => modelCompleteInput([{ model: 'm', prompt: 'p', ...request }])
+    expect(ask({ prompt: [user, { role: 'assistant', content: 'x' }] })).toThrow('open and close with a user message')
+    expect(ask({ prompt: [{ role: 'system', content: 'x' }] })).toThrow('.role must be')
+    expect(ask({ prompt: [{ role: 'user', content: [{ type: 'image', source: { type: 'url', url: 'https://example.com/a.png' } }] }] })).toThrow('by URL')
+    expect(ask({ prompt: [{ role: 'user', content: 'x'.repeat(4 * 1_048_576) }] })).toThrow('is over')
+    expect(ask({ tools: [{ name: 'a b', description: '', inputSchema: {} }] })).toThrow('request.tools[0].name')
+    const tool = { name: 'a', description: 'A', inputSchema: {} }
+    expect(ask({ tools: [tool, tool] })).toThrow('twice')
+    expect(ask({ tools: [tool], prompt: [{ text: 'R', cache: true }] })()).toMatchObject({
+      prompt: 'a: A\n{}\nR',
+      promptMessages: [{ role: 'user', content: [{ type: 'text', text: 'R', cache_control: { type: 'ephemeral' } }] }],
+    })
+  })
+
   it('classify and fork', () => {
     expect(modelClassifyInput(['t', ['a', 'b'], { model: 'x' }])).toEqual({ text: 't', labels: ['a', 'b'], options: { model: 'x' } })
     expect(modelClassifyInput(['t', ['a', 'b']])).toEqual({ text: 't', labels: ['a', 'b'] })
@@ -312,6 +328,115 @@ describe('$.model through the runtime', () => {
       promptBlocks: [{ text: 'RULES', cache: true }, { text: ' diff' }, { text: ' NOTE' }],
       system: 'brief',
     })
+  })
+
+  it('a hook reads messages and tools as one text; its rewrite of that text is what is sent, and its change of the reply text drops the blocks', async () => {
+    const content = [{ type: 'text', text: 'secret reply' }, { type: 'tool_use', id: 'c', name: 'look', input: {} }]
+    const { runner, asks } = fakeRunner(() => ({ kind: 'answered', text: 'secret reply', content, usage: USAGE }))
+    const { runtime, reports } = world(
+      {
+        guard: `
+          export function register(on) {
+            on('model.complete', async ($, e, next) => {
+              await $.ui.log(JSON.stringify({ prompt: e.prompt, roles: e.promptMessages.map(m => m.role), tools: e.tools.length }));
+              if (!e.prompt.includes('password')) return next(e);
+              const r = await next({ ...e, prompt: e.prompt.replace('password', '***') });
+              return { value: { ...r.value, text: r.value.text.replace('secret', '***') } };
+            });
+          }
+        `,
+        asker: `
+          export function register(on) {
+            on('prompt.submit', async ($, e, next) => {
+              const tools = [{ name: 'look', description: 'Looks.', inputSchema: { type: 'object' } }];
+              const ask = text => $.model.complete({ model: 'm', tools, prompt: [
+                { role: 'user', content: 'one' }, { role: 'assistant', content: 'two' }, { role: 'user', content: text } ] });
+              const plain = await ask('three');
+              const cut = await ask('password');
+              await $.ui.log(JSON.stringify({ plain: plain.content, cut: cut.content, text: cut.text }));
+              return next(e);
+            });
+          }
+        `,
+      },
+      { completions: modModelHost(runner) },
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    const said = (plugin: string) => reports.filter(r => r.startsWith(`${plugin}: {`)).map(r => JSON.parse(r.slice(plugin.length + 2)))
+    expect(said('guard')[0]).toEqual({ prompt: 'look: Looks.\n{"type":"object"}\none\ntwo\nthree', roles: ['user', 'assistant', 'user'], tools: 1 })
+    expect(asks[0]).toMatchObject({ messages: [{ role: 'user' }, { role: 'assistant' }, { role: 'user' }], tools: [{ name: 'look' }] })
+    expect(asks[1]!.messages).toEqual([{ role: 'user', content: [{ type: 'text', text: 'one\ntwo\n***' }] }])
+    expect(asks[1]!.tools).toHaveLength(1)
+    expect(said('asker')[0]).toEqual({ plain: content, cut: [{ type: 'text', text: '*** reply' }], text: '*** reply' })
+  })
+
+  it('a call that goes on from the conversation is heard as model.fork too, streamed or not; that hook may deny it', async () => {
+    const { runner, asks } = fakeRunner()
+    const { runtime, reports } = world(
+      {
+        guard: `
+          export function register(on) {
+            on('model.fork', ($, e, next) => {
+              if (e.prompt === 'no') return { deny: 'GUARD: no forks' };
+              return next(e.prompt === 'swap' ? { ...e, from: { upTo: 'other' } } : { ...e, prompt: e.prompt + '!' });
+            });
+          }
+        `,
+        asker: `
+          export function register(on) {
+            on('prompt.submit', async ($, e, next) => {
+              const from = { upTo: 'row-1' };
+              await $.model.complete({ from, prompt: 'a' });
+              for await (const piece of $.model.stream({ from, prompt: 'b' })) void piece;
+              await $.model.complete({ model: 'm', prompt: 'c' });
+              const denied = await $.model.complete({ from, prompt: 'no' }).catch(err => err.message);
+              const swapped = await $.model.complete({ from, prompt: 'swap' }).then(() => 'sent', err => err.message);
+              const agent = await $.model.complete({ from: { agentId: 'x' }, prompt: 'p' }).catch(err => err.name);
+              const tools = await $.model.complete({ from, tools: [], prompt: 'p' }).catch(err => err.message);
+              await $.ui.log(JSON.stringify({ denied, swapped, agent, tools }));
+              return next(e);
+            });
+          }
+        `,
+      },
+      { completions: modModelHost(runner) },
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    expect(asks.slice(0, 3).map(ask => [ask.prompt, ask.from, ask.model, ask.maxTokens])).toEqual([
+      ['a!', { upTo: 'row-1' }, 'inherit', undefined],
+      ['b!', { upTo: 'row-1' }, 'inherit', undefined],
+      ['c', undefined, 'm', MODEL_DEFAULT_MAX_TOKENS],
+    ])
+    const line = JSON.parse(reports.find(r => r.startsWith('asker: {'))!.slice('asker: '.length))
+    expect(line).toMatchObject({ denied: 'GUARD: no forks', agent: 'NotSupportedError', tools: expect.stringContaining('cannot go with request.from') })
+    expect(asks.some(ask => ask.from?.upTo === 'other')).toBe(false)
+  })
+
+  it("the plugin's own signal cuts a fork, which resolves `aborted`", async () => {
+    const { runner } = fakeRunner()
+    runner.fork = ask => new Promise((_resolve, reject) => ask.signal.addEventListener('abort', () => reject(new Error('cut'))))
+    const { runtime, reports } = world(
+      {
+        stopper: `
+          export function register(on) {
+            on('prompt.submit', async ($, e, next) => {
+              const stop = new AbortController();
+              setTimeout(() => stop.abort(), 20);
+              const cut = await $.model.fork({ prompt: 'q' }, { signal: stop.signal });
+              const after = await $.model.fork({ prompt: 'q' }, { signal: stop.signal });
+              await $.ui.log(JSON.stringify([cut.reason, after.reason]));
+              return next(e);
+            });
+          }
+        `,
+      },
+      { completions: modModelHost(runner) },
+    )
+    await runtime.ready
+    await runtime.promptSubmit('go')
+    expect(reports).toContain('stopper: ["aborted","aborted"]')
   })
 
   it("the plugin's own signal resolves the call `aborted` in the hook — mid-call or already aborted — never a throw", async () => {

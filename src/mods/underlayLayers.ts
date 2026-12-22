@@ -68,6 +68,7 @@ export function underlayTreeProblem(tree: unknown): string | null {
   if (tree.type === 'engine') return null
   if (tree.type !== 'Box' && tree.type !== 'Text') return `an underlay holds Box and Text alone, not ${String(tree.type)}`
   if (tree.press !== undefined) return `an underlay takes no input, so its ${tree.type} takes no handler`
+  if (isRecord(tree.props) && tree.props.blur !== undefined) return 'an underlay takes no blur'
   if (isRecord(tree.props) && tree.props.hover !== undefined) return `an underlay takes no input, so its ${tree.type} takes no hover`
   if (Array.isArray(tree.children)) {
     for (const child of tree.children) {

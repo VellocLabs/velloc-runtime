@@ -104,3 +104,10 @@ export function sceneTreeProblem(tree: unknown): string | null {
   }
   return null
 }
+
+/** Whether any Box of `tree` sets a `blur`. */
+export function holdsBlur(tree: unknown): boolean {
+  if (typeof tree !== 'object' || tree === null) return false
+  const node = tree as { props?: { blur?: unknown } | null; children?: unknown }
+  return node.props?.blur !== undefined || (Array.isArray(node.children) && node.children.some(holdsBlur))
+}

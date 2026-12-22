@@ -24,8 +24,9 @@ export function selectsEvent(pattern: string, event: string): boolean {
 
 /** Events no glob or negation selects: a hook reaches one only by naming it.
  *  `tool.run` stands for a call about to run, so a hook written for every
- *  `tool.*` event does not answer it by accident. */
-export const NAME_ONLY_EVENTS: ReadonlySet<string> = new Set(['tool.run', 'ui.key'])
+ *  `tool.*` event does not answer it by accident. Opening a held child and each
+ *  send to it are raised as `process.spawn` too, which a pattern does hear. */
+export const NAME_ONLY_EVENTS: ReadonlySet<string> = new Set(['tool.run', 'ui.key', 'process.open', 'process.send'])
 
 function isTelemetry(event: string): boolean {
   return event.startsWith('telemetry.')
