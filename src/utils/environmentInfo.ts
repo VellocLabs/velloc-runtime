@@ -13,6 +13,8 @@ export type EnvironmentInfo = {
   /** Whether the primary working directory is a git repository; omitted when
    *  not yet known. */
   gitRepository?: boolean
+  /** The system that keeps the folder where it is not git (F-25). */
+  versionControl?: { vcs: string; branch?: string }
   platform?: Platform
   osVersion?: string
   shell?: string
@@ -50,7 +52,10 @@ export function buildEnvironmentInfo(info: EnvironmentInfo): string | null {
     items.push('Additional working directories:')
     items.push(info.extraWorkspaceRoots)
   }
-  if (info.gitRepository !== undefined) {
+  if (info.versionControl) {
+    const { vcs, branch } = info.versionControl
+    items.push(`Version control: ${vcs}${branch !== undefined ? `, on ${branch}` : ''} (not git)`)
+  } else if (info.gitRepository !== undefined) {
     items.push(`Git repository: ${info.gitRepository ? 'yes' : 'no'}`)
   }
   if (info.platform) {

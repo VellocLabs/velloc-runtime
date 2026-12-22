@@ -46,12 +46,32 @@ import type { WasmCompileInput } from './modWasm'
 import type { CommandRowRenderProps, ContextMenuRenderProps, PlaceholderRenderProps } from './modSurfaceSites'
 import type { BesidePromptListRenderProps, BesidePromptRenderProps } from './besidePromptCells'
 import type { AgentRowRenderProps } from './agentRowSite'
+import type {
+  VcsDetectInput,
+  VcsDetectResult,
+  VcsDiffInput,
+  VcsDiffResult,
+  VcsIsolateInput,
+  VcsIsolateResult,
+  VcsListInput,
+  VcsListResult,
+  VcsReleaseInput,
+  VcsReleaseResult,
+  VcsStatusInput,
+  VcsStatusResult,
+} from './vcs/vcsTypes'
 
 /** One event's `e` and the value its hooks return (`unknown`: not declared). */
 type Shape<E, R = unknown> = { e: E; result: R }
 
 /** The events whose shapes are declared, by name. */
 export type ModEventShapes = {
+  'vcs.detect': Shape<VcsDetectInput, VcsDetectResult>
+  'vcs.diff': Shape<VcsDiffInput, VcsDiffResult>
+  'vcs.isolate': Shape<VcsIsolateInput, VcsIsolateResult>
+  'vcs.list': Shape<VcsListInput, VcsListResult>
+  'vcs.status': Shape<VcsStatusInput, VcsStatusResult>
+  'vcs.release': Shape<VcsReleaseInput, VcsReleaseResult>
   'tool.call': Shape<ToolCallEvent>
   'tool.check': Shape<ToolCheckEvent, ToolCheckResult>
   'tool.run': Shape<ToolCallEvent, ToolRunResult>

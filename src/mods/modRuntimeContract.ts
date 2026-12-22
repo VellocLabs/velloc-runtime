@@ -21,6 +21,7 @@ import type { ModCommandInfo } from './modCommands'
 import type { ClassicAggregate } from './classicEvent'
 import type { SessionEndReason } from '../engine/extensionSeam'
 import type { ModWasmFs, ModWasmRow } from './modWasm'
+import type { ModVcsFs } from './vcs/modVcs'
 
 /** One hooks module to load: the plugin it belongs to and where its text is. */
 export type ModModuleRef = {
@@ -96,6 +97,9 @@ export type ModRuntimeOptions = {
   /** The reads `$.wasm.compile`'s files take, at admission and at each call.
    *  Absent: a module that names a `.wasm` file is refused. */
   wasmFs?: ModWasmFs
+  /** What `$.vcs` and its events read of the disk. Absent: `$.vcs` is
+   *  refused, and the engine raises no `vcs.*` event. */
+  vcsFs?: ModVcsFs
   session: ModNounHost
   /** One line per thing worth saying: a module that did not load, a hook that
    *  failed, a worker that died. */

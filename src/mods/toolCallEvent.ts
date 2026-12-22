@@ -17,6 +17,7 @@ import type { StoredRow } from './sessionAppendEvent'
 import type { SessionCompactCore, SessionCompactSettlement, SessionCompactTrigger } from './sessionCompactEvent'
 import type { AgentOfferInput, AgentSpawnInput, AgentSpawnSettlement } from './agentEvents'
 import type { CommandDescribeInput, CommandDescription, ToolDescribeInput } from './describeEvents'
+import type { EngineVcs } from './vcs/modVcs'
 import type {
   SessionReceiveInput,
   SessionReceiveSettlement,
@@ -159,6 +160,8 @@ export type ClassicMods = {
 /** What the tool path needs of a session slot's mod runtime. */
 export type ToolCallMods = Partial<ClassicMods> & {
   readonly ready: Promise<void>
+  /** The `vcs.*` events around a working copy and a folder's first look. Optional. */
+  readonly vcs?: EngineVcs
   /** Whether any loaded hook selects `tool.call`. False costs nothing. */
   hasToolCallHooks(): boolean
   /** Reloads `plugin` now when its files changed since they were read, so

@@ -14,6 +14,8 @@ import type { SessionMode } from '../permissions/sessionModes'
  *  a failure leaves the session on record as not started. */
 export type ChildWorktreePrepare = (name: string) => Promise<
   | { ok: true; cwd: string; repoRoot: string; branch: string }
+  /** A mod's copy: its own to keep or take away, on no session record. */
+  | { ok: true; cwd: string; repoRoot: string; branch?: undefined }
   | { ok: false; reason: string }
 >
 

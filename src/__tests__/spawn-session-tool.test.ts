@@ -596,6 +596,40 @@ describe('SpawnSession — the worktree carries the allocated family name', () =
     expect(commands.filter(c => c.includes('worktree add'))).toHaveLength(1)
   })
 
+  it("a mod's copy takes the worktree's place, unless the request names a branch or a base; a deny starts nothing", async () => {
+    allocatingSpawner(['one', 'two', 'three', 'four'])
+    const { commands, callTool } = gitRecorder()
+    const asked: object[] = []
+    type Opened = { kind: string; reason?: string; copy?: { path: string } }
+    let answer: Opened | null = { kind: 'mod', copy: { path: '/copies/one' } }
+    const context = gitCtx(callTool)
+    Object.assign(context.options, {
+      mods: {
+        vcs: {
+          hasCopyHooks: () => true,
+          open: async (request: object, make: () => Promise<unknown>) => {
+            asked.push(request)
+            if (answer) return answer
+            await make()
+            return { kind: 'engine' }
+          },
+        },
+      },
+    })
+    const start = async (more: Partial<SpawnSessionInput> = {}) =>
+      (await spawnChildSession(input({ isolation: 'worktree', ...more }), context)).data
+    expect(await start()).toContain('own worktree at /copies/one')
+    expect(asked).toEqual([{ name: 'one', from: '/repo', for: 'session', base: 'head' }])
+    answer = { kind: 'denied', reason: 'no more copies' }
+    expect(await start()).toContain('did not start: no more copies')
+    expect(commands).toEqual([])
+    answer = null
+    expect(await start()).toContain('own worktree at /repo/.velloc/worktrees/three')
+    expect(asked).toHaveLength(3)
+    expect(await start({ baseBranch: 'main' })).toContain('own worktree at /repo/.velloc/worktrees/four')
+    expect(asked).toHaveLength(3)
+  })
+
   /** The settings and `.git` of `installSettings`, plus directory listings. */
   function installRepoFs(listings: Record<string, string[]>): void {
     const settings = JSON.stringify({ version: 1, providers: { activeProviderId: PROVIDER, configs: { [PROVIDER]: { apiKey: 'k' } } } })

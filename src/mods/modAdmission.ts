@@ -239,6 +239,14 @@ export const RAISED_EVENTS: readonly string[] = Object.freeze([
   // `$.telemetry`: checked, never sent
   'telemetry.log',
   'telemetry.mark',
+  // the version control a folder is under: the engine's asks and `$.vcs`
+  // (vcs/modVcs.ts)
+  'vcs.detect',
+  'vcs.diff',
+  'vcs.isolate',
+  'vcs.list',
+  'vcs.status',
+  'vcs.release',
 ])
 
 /**
@@ -272,6 +280,8 @@ export const REFUSING_EVENTS: readonly string[] = Object.freeze([
   'fs.rename',
   'fs.copy',
   'session.load',
+  'vcs.isolate',
+  'vcs.release',
 ])
 
 /** The namespaces the engine's own events and nouns are under. */

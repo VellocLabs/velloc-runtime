@@ -174,8 +174,9 @@ export type DispatchOptions = {
   scope?: unknown
   /** Whether a hook's answer is one this event takes. Default: anything but
    *  `undefined` — "returning nothing is a failure". An event whose result is
-   *  void passes `() => true`. `plugin` is the hook's who answered. */
-  accepts?: (result: unknown, plugin: string) => boolean
+   *  void passes `() => true`. `plugin` is the hook's who answered; `beneath` what
+   *  its latest `next` resolved to, undefined where none did. */
+  accepts?: (result: unknown, plugin: string, beneath?: unknown) => boolean
   /** Run only the hooks of the groups registered under these keys — "a later
    *  one runs its hooks alone" (`session.start` after a respawn). */
   onlyGroup?: string | readonly string[]
@@ -240,7 +241,7 @@ type Run = {
   budgetMs: number
   candidates: readonly ChainLink[]
   core: (e: unknown, beneath: CoreBeneath) => unknown
-  accepts: (result: unknown, plugin: string) => boolean
+  accepts: (result: unknown, plugin: string, beneath?: unknown) => boolean
   signal: AbortSignal
   scope: unknown
   /** The hooks whose own call is pending above this dispatch (`DispatchContext.frames`). */
@@ -665,7 +666,7 @@ export class ModDispatcher {
       hookOver = true
       if (ran.kind !== 'expired') this.options.onHookAnswered?.(link.id)
 
-      if (ran.kind === 'value' && run.accepts(ran.value, link.plugin)) {
+      if (ran.kind === 'value' && run.accepts(ran.value, link.plugin, last?.ok ? last.result : undefined)) {
         const passed = last?.ok === true && ran.value === last.result
         return {
           ok: true,
@@ -752,7 +753,7 @@ export class ModDispatcher {
           return this.refused(run, index, link, e, caught.error.detail, Date.now() - started - nextTime, below())
         }
         if (latest) last = await latest
-        if (caught.kind === 'value' && caught.value !== undefined && run.accepts(caught.value, link.plugin)) {
+        if (caught.kind === 'value' && caught.value !== undefined && run.accepts(caught.value, link.plugin, last?.ok ? last.result : undefined)) {
           report('caught')
           return { ok: true, result: caught.value, entries: [entry('caught', caught.value), ...below()] }
         }

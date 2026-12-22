@@ -11,6 +11,7 @@ import type {
   FilePartsAttachment,
   FolderTreeAttachment,
   GitStateAttachment,
+  VcsStateAttachment,
   InvokedSkillsAttachment,
   ModFaultsAttachment,
   Message,
@@ -532,11 +533,32 @@ ${message.attachment.text}
       return [createGeneratedUserMessage(renderFolderChangeReminder(message.attachment))]
     case 'git_state':
       return [createGeneratedUserMessage(renderGitStateReminder(message.attachment))]
+    case 'vcs_state':
+      return [createGeneratedUserMessage(renderVcsStateReminder(message.attachment))]
     case 'folder_tree':
       return [createGeneratedUserMessage(renderFolderTreeReminder(message.attachment))]
     default:
       return []
   }
+}
+
+/** The first look at a folder a mod's version control keeps, as the model
+ *  reads it. */
+export function renderVcsStateReminder(state: VcsStateAttachment): string {
+  const lines = [
+    '<system-reminder>',
+    `Version control state of the primary working directory when this session began, as the ${state.vcs} mod answered it. This is a snapshot taken once; it does not update. The folder is not kept by git.`,
+  ]
+  if (state.branch !== undefined) lines.push(`Branch: ${state.branch}`)
+  if (state.defaultBranch !== undefined) lines.push(`Changes land on: ${state.defaultBranch}`)
+  if (state.changes) {
+    const count = state.changes.length + state.more
+    lines.push(count === 0 ? 'Working copy: clean' : `Working copy: ${count} changed path${count === 1 ? '' : 's'}`)
+    lines.push(...state.changes)
+    if (state.more > 0) lines.push(`… ${state.more} more not listed`)
+  }
+  lines.push('</system-reminder>')
+  return lines.join('\n')
 }
 
 /** The first-turn folder listing as the model reads it. */

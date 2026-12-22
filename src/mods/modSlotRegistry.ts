@@ -667,6 +667,9 @@ export function modsForAgentLoop(sessionId: string, agentId: string): AgentLoopM
     get ready(): Promise<void> {
       return findModSlot(sessionId)?.ready ?? Promise.resolve()
     },
+    get vcs() {
+      return findModSlot(sessionId)?.vcs
+    },
     hasToolCallHooks(): boolean {
       return findModSlot(sessionId)?.hasToolCallHooks() === true
     },

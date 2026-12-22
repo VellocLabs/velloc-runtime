@@ -490,6 +490,11 @@ export function attachmentToText(message: ContextRow): string {
       return `Git snapshot at session start: ${attachment.branch ?? 'detached HEAD'}, ${count} changed path${count === 1 ? '' : 's'}.`
     }
 
+    case 'vcs_state': {
+      const count = attachment.changes ? attachment.changes.length + attachment.more : undefined
+      return `Version control at session start: ${attachment.vcs}${count === undefined ? '' : `, ${count} changed path${count === 1 ? '' : 's'}`}.`
+    }
+
     case 'folder_tree':
       return `Folder listing at session start (${attachment.lines.length} entries${attachment.truncated ? ', truncated' : ''}).`
 

@@ -130,6 +130,7 @@ export async function gatherSystemPromptSources(
     cwd: params.cwd,
     extraWorkspaceRoots: params.extraWorkspaceRoots,
     gitRepository: params.gitRepository,
+    versionControl: params.versionControl,
     platform: snapshot.session.platform,
     osVersion: snapshot.session.osVersion,
     shell: promptShellUnderSandbox(snapshot.session.shell, params.tools),

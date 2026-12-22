@@ -11,6 +11,7 @@ import type {
   DirectoryAttachment,
   FolderTreeAttachment,
   GitStateAttachment,
+  VcsStateAttachment,
   FilePartsAttachment,
   Message,
   PlanModeAttachment,
@@ -44,6 +45,7 @@ import { fsForContext, processFs } from '../utils/fs/runtimeFs'
 import { untilCut } from '../utils/deadline'
 import { readFolderTree } from '../utils/folderTree'
 import { readGitState } from '../utils/gitState'
+import { shownLabel } from '../mods/vcs/vcsTypes'
 import { collectFolderChangeAttachments } from './folderNotices'
 import { NEXUS_WORKSPACE_DIR_NAME } from '../utils/conversationStoragePaths'
 import { makeContextRow, createGeneratedUserMessage } from './messageFactories'
@@ -1028,23 +1030,33 @@ export async function collectPromptAttachments(
 export async function collectGitStateAttachments(
   context: ToolCallContext,
   hostBridge: Pick<BrowserHostBridge, 'browser'> | undefined,
-): Promise<GitStateAttachment[]> {
+): Promise<Array<GitStateAttachment | VcsStateAttachment>> {
   if (context.agentId) return []
   const messages = Array.isArray(context.messages) ? context.messages : []
-  const reported = messages.some(
+  const kept = messages
+    .map(row => (row as ContextRow | undefined)?.attachment)
+    .find((attachment): attachment is VcsStateAttachment => attachment?.type === 'vcs_state')
+  const reported = kept !== undefined || messages.some(
     row => (row as ContextRow | undefined)?.attachment?.type === 'git_state',
   )
   const state = getAttachmentState(context)
   if (reported) {
     if (state.gitRepository === undefined) {
-      updateAttachmentState(context, previous => ({ ...previous, gitRepository: true }))
+      updateAttachmentState(context, previous => ({ ...previous, gitRepository: !kept, ...(kept ? { versionControl: versionControlOf(kept) } : {}) }))
     }
     return []
   }
   if (state.gitRepository !== undefined) return []
   const callTool = hostBridge?.browser?.callTool
   const folder = snapshotFolderOf(context)
-  if (!callTool || !folder) return []
+  if (!folder) return []
+  const modded = await modVcsState(context, folder)
+  if (modded === 'cut') return []
+  if (modded) {
+    updateAttachmentState(context, previous => ({ ...previous, gitRepository: false, versionControl: versionControlOf(modded) }))
+    return [modded]
+  }
+  if (!callTool) return []
   const waited = await untilCut(
     readGitState(request => callTool(request), folder, context.options.sessionId),
     context.cancelSource?.signal,
@@ -1065,6 +1077,45 @@ export async function collectGitStateAttachments(
   // The top folder is worth a line only when the working directory is inside it.
   const inside = root !== undefined && pathKey(root) !== pathKey(folder)
   return [{ type: 'git_state', ...(inside ? { root } : {}), ...state_ }]
+}
+
+function versionControlOf({ vcs, branch }: VcsStateAttachment): { vcs: string; branch?: string } {
+  return { vcs, ...(branch !== undefined ? { branch } : {}) }
+}
+
+/** How much of a mod's changed paths the model is told. */
+const VCS_CHANGES_CHARS = 2_000
+
+/** The folder's state where a `vcs.detect` hook names another system than git
+ *  (F-25); undefined where none does, `cut` when the turn ended first. */
+async function modVcsState(context: ToolCallContext, folder: string): Promise<VcsStateAttachment | 'cut' | undefined> {
+  const vcs = context.options.mods?.vcs
+  if (!vcs?.hasDetectHooks()) return undefined
+  const signal = context.cancelSource?.signal
+  const found = await untilCut(vcs.detectFolder(folder, signal), signal)
+  if (found.outcome !== 'value') return 'cut'
+  const copy = found.value
+  if (!copy || copy.vcs === 'git') return undefined
+  const looked = await untilCut(vcs.firstLook(copy, signal), signal)
+  if (looked.outcome !== 'value' || signal?.aborted) return 'cut'
+  const branch = shownLabel(copy.branch)
+  const defaultBranch = shownLabel(copy.defaultBranch)
+  const changes: string[] = []
+  let left = VCS_CHANGES_CHARS
+  for (const change of looked.value?.changes ?? []) {
+    const line = `${change.state}: ${change.path.replace(/[\p{C}<>]/gu, '?')}`
+    left -= line.length + 1
+    if (left < 0) break
+    changes.push(line)
+  }
+  return {
+    type: 'vcs_state',
+    vcs: copy.vcs,
+    ...(branch !== undefined ? { branch } : {}),
+    ...(defaultBranch !== undefined ? { defaultBranch } : {}),
+    ...(looked.value ? { changes } : {}),
+    more: (looked.value?.changes.length ?? 0) - changes.length,
+  }
 }
 
 function pathKey(path: string): string {

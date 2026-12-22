@@ -192,6 +192,7 @@ export async function assemblePrompt(
       mainLoopModel: model,
       extraWorkspaceRoots: promptFolders(appState.attachmentState, roots instanceof Map ? Array.from(roots.keys()) : [], rows),
       gitRepository: appState.attachmentState?.gitRepository,
+      versionControl: appState.attachmentState?.versionControl,
       mcpClients: config.mcpClients,
       customSystemPrompt: config.promptOverride,
       appendSystemPrompt: config.promptSuffix,

@@ -41,6 +41,7 @@ import { EMPTY_USES, declaredUsesOf, unreadNamesProblem, unsupportedEngineCalls,
 import { isBuiltinModPath } from './builtinMods'
 import { compilesWasm, type ModCompileGraph } from './modCompiler'
 import { ModWasmRefusal, admitWasmSources, wasmCandidatePaths, type ModWasmHost } from './modWasm'
+import { ModVcs } from './vcs/modVcs'
 import { ModStateStore } from './modState'
 import type { ModFault } from './modFault'
 import { modFramesOfError, sourceLocationOf, type ModFrame, type ModSourceLocation } from './modLineMap'
@@ -139,6 +140,14 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
   protected readonly seats: Seat[] = []
   /** The children its modules hold open; each goes with the copy that opened it. */
   private readonly children = new HeldChildren()
+  /** The `vcs.*` events, the engine's and `$.vcs`'s. */
+  readonly vcs = new ModVcs({
+    dispatcher: () => this.dispatcher,
+    host: () => this.nounHost,
+    fs: () => this.options.vcsFs,
+    report: line => this.options.report(line),
+    isDisposed: () => this.disposed,
+  })
   /** The slot's wall-clock bounds now running (`session.start`'s): each is
    *  paused while the person is being asked anything (`waitOnPerson`). */
   private readonly bounds = new Set<PausableDeadline>()
@@ -268,6 +277,7 @@ export class ModRuntime extends ModPluginNouns implements TurnExtensions {
         // reload moves the seat's generation on, a removed seat has none.
         registrations: new ModRegistrations(key => this.seats.find(seat => seat.key === key)?.generation),
         children: this.children,
+        vcs: this.vcs,
         ui: options.session.ui ?? {
           setStatus: (plugin: string, text: string | undefined) => this.ui.setStatus(plugin, text),
           toast: (plugin: string, text: string | undefined, options?: ModToastOptions) => this.ui.toast(plugin, text, options),
