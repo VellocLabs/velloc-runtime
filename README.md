@@ -189,8 +189,8 @@ npm run deploy            # build and deploy your own copy to Cloudflare
 
 A change to the host interface — the `*.api.json` / `*.tool.json`
 declarations, the wire types under `src/browser/bridge/protocol/`, the
-bootstrap message — needs a matching client and an interface-version bump;
-see [velloc-core](https://github.com/VellocLabs/velloc-core#the-bridge-contract).
+bootstrap message — needs a matching client and an interface-version bump.
+The client's code is not public, so such a change starts with an issue.
 Everything else ships without touching the client.
 
 ## Related repositories
@@ -198,7 +198,6 @@ Everything else ships without touching the client.
 | Repository | What it is |
 |---|---|
 | [velloc-bootstrap](https://github.com/VellocLabs/velloc-bootstrap) | Start here: releases, quick start, how the pieces fit |
-| [velloc-core](https://github.com/VellocLabs/velloc-core) | The client's C++ and the guide to building it |
 | [plugins-marketplace](https://github.com/claude-code-mods/plugins-marketplace) | The plugins and mods every Velloc installs on its own |
 | [mod-template](https://github.com/VellocLabs/mod-template) | Start a new mod |
 | [Nebius-Mod](https://github.com/VellocLabs/Nebius-Mod) | A sample mod: a model provider, cloud sandboxes, a session type |
