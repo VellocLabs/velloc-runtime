@@ -174,6 +174,8 @@ import {
 } from './modFsOps'
 import { UI_NOUNS } from './modUiNouns'
 import { WASM_NOUNS, type ModWasmHost } from './modWasm'
+import type { ModVcs } from './vcs/modVcs'
+import { VCS_NOUNS } from './vcs/vcsNouns'
 
 /** `$.session.repo()`'s answer — `SessionRepo` in the declaration. */
 export type ModSessionRepo = {
@@ -223,6 +225,8 @@ export type ModNounHost = {
   registrations?: ModRegistrations
   /** The children the session's modules hold open; one without is given its own. */
   children?: HeldChildren
+  /** `$.vcs` and the events beneath it, supplied by `ModRuntime`. */
+  vcs?: ModVcs
   /** The session's id — `$.session.id()`. */
   id(): string
   /** The directory the session runs in, absolute — `$.session.cwd()`. */
@@ -529,7 +533,10 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
       accepts: isSessionIdentity,
     },
     repo: {
-      run: (_e: unknown, { session }: NounContext) => hostMethod(session, 'repo', 'session.repo')(),
+      run: (_e: unknown, { session, call }: NounContext) => {
+        const own = hostMethod(session, 'repo', 'session.repo')
+        return session.vcs ? session.vcs.sessionRepo(call, own) : own()
+      },
       // `null` is an answer: "null when the directory is not inside one".
       accepts: (result: unknown) => result !== undefined,
     },
@@ -660,6 +667,7 @@ const NOUNS: Record<string, Record<string, NounMethod>> = Object.assign(Object.c
   }),
   ...UI_NOUNS,
   ...WASM_NOUNS,
+  vcs: Object.assign(Object.create(null), VCS_NOUNS),
   turn: Object.assign(Object.create(null), {
     // `$.turn.abort({ turnId })`: "the event `turn.abort`, seen by the hooks
     // above"; `turnId` is the question's identity, pinned. Core: the engine.

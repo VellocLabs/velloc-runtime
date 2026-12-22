@@ -422,7 +422,7 @@ export class SubAgentCoordinator {
     const parentDepth = this.agentTask(spawnerSessionId)?.depth ?? 0
     if (parentDepth >= MAX_SUBAGENT_DEPTH) return null
 
-    const agentId = createSidechainAgentId(agentType ?? description ?? 'subagent')
+    const agentId = params.agentId ?? createSidechainAgentId(agentType ?? description ?? 'subagent')
     const sessionId = `subagent-${agentId}`
     // Public kind-prefixed task id (`a…`) — the model/drawer/control handle returned
     // to the SpawnAgentTool. The worker/storage/routing all keep the native `sessionId`

@@ -464,6 +464,16 @@ describe('$.process.run, when the call can be abandoned', () => {
     expect(commands).toEqual([])
   })
 
+  it('runApart: the warnings a command prints are kept out of its answer', async () => {
+    const { child, process } = rig()
+    const ran = process.runApart!(['git', 'status'], {})
+    await tick()
+    child.write('stderr', 'warning: w')
+    child.write('stdout', ' M a')
+    child.exit(0)
+    expect(await ran).toEqual({ exitCode: 0, stdout: ' M a', stderr: 'warning: w' })
+  })
+
   it('abandoned: rejects at once with an AbortError and kills the child', async () => {
     const { child, process } = rig()
     const controller = new AbortController()

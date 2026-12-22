@@ -203,7 +203,7 @@ async function takenCheckoutDirs(context: ToolCallContext, repoRoot: string): Pr
  *  `session/<name>` and the directory carry it, suffixed like a family name
  *  when the repository already has that branch or directory, so two families
  *  in one repository never collide. */
-function worktreePreparer(
+function gitWorktreePreparer(
   context: ToolCallContext,
   request: ChildSessionRequest,
 ): ChildWorktreePrepare {
@@ -232,6 +232,28 @@ function worktreePreparer(
     })
     if (!made.ok) return made
     return { ok: true, cwd: made.worktree.checkoutDir, repoRoot, branch: made.worktree.branch }
+  }
+}
+
+/** The copy a `worktree` child works in: a mod's where a `vcs.isolate` hook
+ *  makes one (F-25), else the git worktree. A request that names a branch or a
+ *  base asks for git's own, and no hook hears it. */
+function worktreePreparer(context: ToolCallContext, request: ChildSessionRequest): ChildWorktreePrepare {
+  const ownWay = gitWorktreePreparer(context, request)
+  const vcs = context.options.mods?.vcs
+  if (!vcs?.hasCopyHooks() || request.baseBranch || request.branchName) return ownWay
+  return async (name, sessionId) => {
+    const from = request.cwd ?? context.options.cwd
+    // Two families may use one name in one repository; the id tells them apart.
+    const copyName = `${name}-${sessionId.replace(/[^A-Za-z0-9]/g, '').slice(-8)}`
+    let made: Awaited<ReturnType<ChildWorktreePrepare>> | undefined
+    const opened = await vcs.open({ name: copyName, from, for: 'session', base: 'head' }, async () => {
+      made = await ownWay(name, sessionId)
+      return made.ok ? { path: made.cwd, vcs: 'git', ...(made.branch !== undefined ? { branch: made.branch } : {}) } : { deny: made.reason }
+    })
+    if (opened.kind === 'mod') return { ok: true, cwd: opened.copy.path, repoRoot: request.cwd ?? context.options.projectRoot ?? from }
+    if (opened.kind === 'engine' && made) return made
+    return { ok: false, reason: opened.kind === 'engine' ? 'the worktree could not be made' : opened.reason }
   }
 }
 

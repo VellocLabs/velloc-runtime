@@ -230,6 +230,12 @@ declare module "<api>" {
       name: string;
   };
   export type ModEventShapes = {
+      'vcs.detect': Shape<VcsDetectInput, VcsDetectResult>;
+      'vcs.diff': Shape<VcsDiffInput, VcsDiffResult>;
+      'vcs.isolate': Shape<VcsIsolateInput, VcsIsolateResult>;
+      'vcs.list': Shape<VcsListInput, VcsListResult>;
+      'vcs.status': Shape<VcsStatusInput, VcsStatusResult>;
+      'vcs.release': Shape<VcsReleaseInput, VcsReleaseResult>;
       'tool.call': Shape<ToolCallEvent>;
       'tool.check': Shape<ToolCheckEvent, ToolCheckResult>;
       'tool.run': Shape<ToolCallEvent, ToolRunResult>;
@@ -816,6 +822,114 @@ declare module "<api>" {
       origin: UserMessageOrigin;
       isExpanded: boolean;
   };
+  export type VcsChange = {
+      path: string;
+      state: 'modified' | 'added' | 'deleted' | 'untracked' | 'conflict';
+  };
+  export type VcsCopyAnswer = {
+      path: string;
+      vcs: string;
+      branch?: string;
+      revision?: string;
+      deny?: undefined;
+  };
+  export type VcsDetectInput = {
+      path: string;
+  };
+  export type VcsDetectResult = VcsWorkingCopy | null;
+  export type VcsDiffFile = {
+      path: string;
+      renamedFrom: string | null;
+      added: number;
+      removed: number;
+      isBinary: boolean;
+      isUntracked: boolean;
+      patch?: string;
+  };
+  export type VcsDiffInput = {
+      path: string;
+      vcs: string;
+      base: 'head' | 'default';
+      paths?: readonly string[];
+      isStatOnly?: boolean;
+  };
+  export type VcsDiffResult = {
+      base: string;
+      files: readonly VcsDiffFile[];
+      unknown?: undefined;
+  } | {
+      unknown: string | null;
+      base?: undefined;
+      files?: undefined;
+  };
+  export type VcsIsolateInput = {
+      name: string;
+      from: string;
+      for: 'agent' | 'session';
+      agentId?: string;
+      parentAgentId?: string;
+      base: 'fresh' | 'head';
+  };
+  export type VcsIsolateResult = VcsCopyAnswer | {
+      deny: string;
+      path?: undefined;
+      vcs?: undefined;
+      branch?: undefined;
+      revision?: undefined;
+  };
+  export type VcsListedCopy = {
+      path: string;
+      vcs: string;
+      branch?: string;
+  };
+  export type VcsListInput = {
+      path: string;
+  };
+  export type VcsListResult = readonly VcsListedCopy[];
+  export type VcsReleaseInput = {
+      path: string;
+      name: string;
+      vcs: string;
+      agentId?: string;
+      isDiscard: boolean;
+      reason: string;
+  };
+  export type VcsReleaseResult = {
+      isReleased: true;
+      note?: string;
+      kept?: undefined;
+  } | {
+      kept: string;
+      isReleased?: undefined;
+      note?: undefined;
+  };
+  export type VcsStatusInput = {
+      path: string;
+      name?: string;
+      vcs?: string;
+      since?: string;
+      agentId?: string;
+  };
+  export type VcsStatusResult = {
+      changes: readonly VcsChange[];
+      unpublished: number;
+      revision?: string;
+      unknown?: undefined;
+  } | {
+      unknown: string;
+      changes?: undefined;
+      unpublished?: undefined;
+      revision?: undefined;
+  };
+  export type VcsWorkingCopy = {
+      vcs: string;
+      root: string;
+      mainRoot: string | null;
+      revision: string | null;
+      branch: string | null;
+      defaultBranch: string | null;
+      remote: string | null;
+  };
   export type WasmCompileInput = {
       path?: string;
       base64: string;
@@ -986,11 +1100,19 @@ declare module "<api>" {
       toast(...args: any[]): Promise<any>
       view(...args: any[]): Promise<any>
     }
+    readonly vcs: {
+      detect(...args: any[]): Promise<any>
+      diff(...args: any[]): Promise<any>
+      isolate(...args: any[]): Promise<any>
+      list(...args: any[]): Promise<any>
+      release(...args: any[]): Promise<any>
+      status(...args: any[]): Promise<any>
+    }
     readonly wasm: {
       compile(...args: any[]): Promise<any>
     }
   }
-  export type RaisedEvent = "agent.call" | "agent.limits" | "agent.list" | "agent.offer" | "agent.register" | "agent.report" | "agent.spawn" | "agent.wait" | "audio.play" | "audio.speak" | "classic.Notification" | "classic.PermissionRequest" | "classic.PostCompact" | "classic.PostToolUse" | "classic.PostToolUseFailure" | "classic.PreCompact" | "classic.PreToolUse" | "classic.SessionEnd" | "classic.SessionStart" | "classic.Stop" | "classic.StopFailure" | "classic.SubagentStart" | "classic.SubagentStop" | "classic.UserPromptSubmit" | "clock.after" | "clock.every" | "clock.now" | "clock.sleep" | "command.describe" | "command.list" | "command.register" | "command.run" | "config.describe" | "config.list" | "config.set" | "engine.create" | "env.get" | "env.set" | "fs.ancestors" | "fs.copy" | "fs.exists" | "fs.list" | "fs.read" | "fs.remove" | "fs.rename" | "fs.stat" | "fs.write" | "http.fetch" | "ids.next" | "lineage.detach" | "mcp.call" | "mcp.connect" | "model.classify" | "model.complete" | "model.fork" | "plugin.register" | "process.close" | "process.end" | "process.hookEnv" | "process.open" | "process.read" | "process.run" | "process.send" | "process.signal" | "process.spawn" | "prompt.autocomplete" | "prompt.change" | "prompt.compose" | "prompt.context" | "prompt.edit" | "prompt.fill" | "prompt.mention" | "prompt.paint" | "prompt.read" | "prompt.section" | "prompt.submit" | "prompt.suggest" | "script.run" | "session.append" | "session.attach" | "session.compact" | "session.cwd" | "session.detach" | "session.end" | "session.family" | "session.id" | "session.identity" | "session.info" | "session.load" | "session.machine" | "session.measure" | "session.memoryDir" | "session.messages" | "session.model" | "session.propose" | "session.receive" | "session.redact" | "session.repo" | "session.report" | "session.root" | "session.scratchpadDir" | "session.send" | "session.spawn" | "session.start" | "session.state" | "session.stop" | "session.surface" | "session.surfaces" | "session.turns" | "session.type" | "session.usage" | "session.version" | "session.waitUntil" | "session.wake" | "settings.read" | "skill.prompt" | "state.get" | "state.set" | "store.delete" | "store.get" | "store.keys" | "store.set" | "task.finish" | "task.list" | "task.progress" | "task.start" | "task.stop" | "telemetry.log" | "telemetry.mark" | "theme.clear" | "theme.set" | "tool.call" | "tool.check" | "tool.describe" | "tool.list" | "tool.offer" | "tool.register" | "tool.run" | "turn.abort" | "turn.complete" | "turn.continue" | "turn.recover" | "turn.request" | "turn.start" | "turn.step" | "ui.blit" | "ui.cancelNotify" | "ui.close" | "ui.copy" | "ui.focus" | "ui.input" | "ui.invalidate" | "ui.key" | "ui.log" | "ui.notice" | "ui.notify" | "ui.offer" | "ui.open" | "ui.panes" | "ui.place" | "ui.pointer" | "ui.press" | "ui.render" | "ui.scroll" | "ui.select" | "ui.selection" | "ui.status" | "ui.tip" | "ui.toast" | "ui.view" | "wasm.compile"
+  export type RaisedEvent = "agent.call" | "agent.limits" | "agent.list" | "agent.offer" | "agent.register" | "agent.report" | "agent.spawn" | "agent.wait" | "audio.play" | "audio.speak" | "classic.Notification" | "classic.PermissionRequest" | "classic.PostCompact" | "classic.PostToolUse" | "classic.PostToolUseFailure" | "classic.PreCompact" | "classic.PreToolUse" | "classic.SessionEnd" | "classic.SessionStart" | "classic.Stop" | "classic.StopFailure" | "classic.SubagentStart" | "classic.SubagentStop" | "classic.UserPromptSubmit" | "clock.after" | "clock.every" | "clock.now" | "clock.sleep" | "command.describe" | "command.list" | "command.register" | "command.run" | "config.describe" | "config.list" | "config.set" | "engine.create" | "env.get" | "env.set" | "fs.ancestors" | "fs.copy" | "fs.exists" | "fs.list" | "fs.read" | "fs.remove" | "fs.rename" | "fs.stat" | "fs.write" | "http.fetch" | "ids.next" | "lineage.detach" | "mcp.call" | "mcp.connect" | "model.classify" | "model.complete" | "model.fork" | "plugin.register" | "process.close" | "process.end" | "process.hookEnv" | "process.open" | "process.read" | "process.run" | "process.send" | "process.signal" | "process.spawn" | "prompt.autocomplete" | "prompt.change" | "prompt.compose" | "prompt.context" | "prompt.edit" | "prompt.fill" | "prompt.mention" | "prompt.paint" | "prompt.read" | "prompt.section" | "prompt.submit" | "prompt.suggest" | "script.run" | "session.append" | "session.attach" | "session.compact" | "session.cwd" | "session.detach" | "session.end" | "session.family" | "session.id" | "session.identity" | "session.info" | "session.load" | "session.machine" | "session.measure" | "session.memoryDir" | "session.messages" | "session.model" | "session.propose" | "session.receive" | "session.redact" | "session.repo" | "session.report" | "session.root" | "session.scratchpadDir" | "session.send" | "session.spawn" | "session.start" | "session.state" | "session.stop" | "session.surface" | "session.surfaces" | "session.turns" | "session.type" | "session.usage" | "session.version" | "session.waitUntil" | "session.wake" | "settings.read" | "skill.prompt" | "state.get" | "state.set" | "store.delete" | "store.get" | "store.keys" | "store.set" | "task.finish" | "task.list" | "task.progress" | "task.start" | "task.stop" | "telemetry.log" | "telemetry.mark" | "theme.clear" | "theme.set" | "tool.call" | "tool.check" | "tool.describe" | "tool.list" | "tool.offer" | "tool.register" | "tool.run" | "turn.abort" | "turn.complete" | "turn.continue" | "turn.recover" | "turn.request" | "turn.start" | "turn.step" | "ui.blit" | "ui.cancelNotify" | "ui.close" | "ui.copy" | "ui.focus" | "ui.input" | "ui.invalidate" | "ui.key" | "ui.log" | "ui.notice" | "ui.notify" | "ui.offer" | "ui.open" | "ui.panes" | "ui.place" | "ui.pointer" | "ui.press" | "ui.render" | "ui.scroll" | "ui.select" | "ui.selection" | "ui.status" | "ui.tip" | "ui.toast" | "ui.view" | "vcs.detect" | "vcs.diff" | "vcs.isolate" | "vcs.list" | "vcs.release" | "vcs.status" | "wasm.compile"
   export type StreamingEvent = "process.spawn" | "turn.step"
   /** A glob over event names, or a negation. */
   export type EventGlob = \`\${string}*\${string}\` | \`!\${string}\`

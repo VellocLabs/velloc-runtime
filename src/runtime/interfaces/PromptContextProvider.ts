@@ -20,6 +20,8 @@ export type FetchSystemPromptPartsParams = {
   extraWorkspaceRoots: string[]
   /** The environment block's `Git repository` line; omitted while unknown. */
   gitRepository?: boolean
+  /** The same block's line for a folder another system keeps. */
+  versionControl?: { vcs: string; branch?: string }
   mcpClients: ServerLink[]
   customSystemPrompt?: string
   appendSystemPrompt?: string

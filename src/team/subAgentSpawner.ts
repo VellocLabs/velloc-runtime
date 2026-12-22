@@ -11,6 +11,9 @@ export type SubAgentSpawnParams = {
   /** The session that launched the sub-agent — the delivery target for its
    *  result (injected as a later parent turn). */
   spawnerSessionId: string
+  /** The id the sub-agent runs under, when its copy was made for it before it
+   *  started (`createSidechainAgentId`); absent, a new one. */
+  agentId?: string
   /** The directive handed to the sub-agent as its first (and usually only)
    *  turn's prompt. The sub-agent runs in a fresh isolated context, so this
    *  must be self-contained. */

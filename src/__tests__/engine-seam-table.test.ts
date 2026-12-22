@@ -97,10 +97,12 @@ describe('extension factories', () => {
     const first = Promise.resolve()
     const second = Promise.resolve()
     let hooked = false
-    const parent = { ...noTurnExtensions(), ready: first, hasToolCallHooks: () => hooked }
+    const vcs = {} as NonNullable<Parameters<typeof agentLoopExtensions>[0]['vcs']>
+    const parent = { ...noTurnExtensions(), vcs, ready: first, hasToolCallHooks: () => hooked }
     const child = agentLoopExtensions(parent, 'agent-1')
     expect(child.agentId).toBe('agent-1')
     expect(child.ready).toBe(first)
+    expect(child.vcs).toBe(vcs)
     parent.ready = second
     hooked = true
     expect(child.ready).toBe(second)

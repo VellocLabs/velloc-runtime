@@ -517,6 +517,12 @@ describe('ModRuntime — $', () => {
       'ui.status',
       'ui.toast',
       'ui.view',
+      'vcs.detect',
+      'vcs.diff',
+      'vcs.isolate',
+      'vcs.list',
+      'vcs.release',
+      'vcs.status',
       'wasm.compile',
     ])
   })

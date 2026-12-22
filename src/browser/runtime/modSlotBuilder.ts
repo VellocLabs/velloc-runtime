@@ -237,6 +237,8 @@ export async function buildSlotModRuntime(
         spawnAckTimeoutMs: SANDBOX_READY_TIMEOUT_MS + KERNEL_SPAWN_ACK_TIMEOUT_MS,
       }),
     wasmFs: slot.installedFs,
+    // Security: a session held to one folder reads no repository above it.
+    ...(slot.resolvedOptions.untrustedReadRoot ? {} : { vcsFs: slot.installedFs }),
     session: {
       id: () => slot.resolvedSessionId,
       cwd: () => slot.resolvedCwd,

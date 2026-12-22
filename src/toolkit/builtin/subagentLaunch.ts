@@ -26,7 +26,6 @@ import {
   createSidechainAgentId,
   getContextSidechainStore,
 } from '../../utils/sidechainTranscripts'
-import { mainRepoRoot } from '../../utils/gitInfo'
 import { parseDeclaredMode } from '../../permissions/childMode'
 import type { SettingsModeId } from '../../permissions/sessionModes'
 import { fsForContext } from '../../utils/fs/runtimeFs'
@@ -41,11 +40,7 @@ import {
 } from '../../engine/contextWindow'
 import { getModelTierPin } from '../../models/tierSettingsSnapshot'
 import { notOfferedNow } from '../run/toolOfferLists'
-import {
-  openAgentCheckout,
-  worktreeHasChanges,
-  closeAgentCheckout,
-} from '../../utils/agentWorktree'
+import { openSubagentCopy } from '../../agents/agentCopy'
 
 export const SPAWN_TOOL_ID = 'Agent'
 
@@ -624,43 +619,18 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
     const resolvedAgentType =
       route.kind === 'fork' ? FORK_ROUTE_KIND : route.agent.name
 
-    let projectRootOverride: string | undefined
-    let cwdOverride: string | undefined
-    let onCleanup: (() => void | Promise<void>) | undefined
-    // Worktree isolation is best effort: without a git repo, or on any failure,
-    // the sub-agent shares the working tree. A worktree with no changes is
-    // removed once the sub-agent finishes.
+    let copy: Awaited<ReturnType<typeof openSubagentCopy>> = {}
+    let isolatedAgentId: string | undefined
     if (input.isolation === 'worktree') {
-      try {
-        const repoRoot = await mainRepoRoot(
-          context.options.projectRoot,
-          fsForContext(context),
-        )
-        if (repoRoot) {
-          const wtAgentId = createSidechainAgentId(
-            input.subagent_type ?? input.description ?? SPAWN_TOOL_ID,
-          )
-          const worktree = await openAgentCheckout(context, repoRoot, wtAgentId)
-          if (worktree) {
-            projectRootOverride = repoRoot
-            cwdOverride = worktree.checkoutDir
-            onCleanup = async () => {
-              try {
-                const changed = await worktreeHasChanges(context, worktree)
-                if (!changed) await closeAgentCheckout(context, repoRoot, worktree)
-              } catch {
-                // leave the worktree in place
-              }
-            }
-          }
-        }
-      } catch {
-        // fall back to the shared working tree
-      }
+      isolatedAgentId = createSidechainAgentId(input.subagent_type ?? input.description ?? SPAWN_TOOL_ID)
+      copy = await openSubagentCopy(context, isolatedAgentId)
+      if (copy.denied !== undefined) return { data: `Agent could not start: ${copy.denied}` }
     }
+    const { onCleanup } = copy
 
     const spawnerSessionId = context.options.sessionId
     if (!spawnerSessionId) {
+      await onCleanup?.()
       return {
         data:
           'Sub-agent spawn could not start: this turn has no session id. Perform the task directly with the available tools instead.',
@@ -669,7 +639,8 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
 
     const sessionId = spawn({
       spawnerSessionId,
-      prompt: input.prompt ?? '',
+      prompt: copy.note !== undefined ? `${copy.note}\n\n${input.prompt ?? ''}` : (input.prompt ?? ''),
+      ...(isolatedAgentId !== undefined ? { agentId: isolatedAgentId } : {}),
       description: input.description ?? '',
       agentType: resolvedAgentType,
       systemPrompt,
@@ -679,8 +650,8 @@ export const SpawnAgentTool: ToolContract<SpawnArgs, AgentToolOutput> = declareT
       allowTools,
       disallowTools,
       declaredMode,
-      projectRoot: projectRootOverride,
-      cwd: cwdOverride,
+      projectRoot: copy.projectRoot,
+      cwd: copy.cwd,
       onCleanup,
       forkSeedMessages,
       forkExactTools,

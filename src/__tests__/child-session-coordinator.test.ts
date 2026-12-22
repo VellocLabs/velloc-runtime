@@ -634,6 +634,19 @@ describe('ChildSessionCoordinator — a start that fails', () => {
     })
   })
 
+  it("a mod's copy moves the working directory and is on no record, so an archive leaves it to the mod", async () => {
+    const fake = fakeHost()
+    const outcome = await new ChildSessionCoordinator(fake.host).spawn({
+      parentSessionId: 'parent-1',
+      request: request({ isolation: 'worktree', isolationRequested: true }),
+      prepareWorktree: async () => ({ ok: true, cwd: '/copies/wt', repoRoot: '/repo' }),
+    })
+    expect(outcome).toMatchObject({ ok: true, sharedCheckout: false, cwd: '/copies/wt' })
+    await settled()
+    expect(fake.inits[0]).toMatchObject({ projectRoot: '/repo', cwdOverride: '/copies/wt' })
+    expect(fake.patches.filter(entry => 'worktree' in entry.patch)).toEqual([])
+  })
+
   it('an init that throws releases the registered entry and marks the start failed', async () => {
     const fake = fakeHost({ initThrows: new Error('no provider') })
     const outcome = await new ChildSessionCoordinator(fake.host).spawn({ parentSessionId: 'parent-1', request: request() })

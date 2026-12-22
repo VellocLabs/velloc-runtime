@@ -32,7 +32,7 @@ function shellWord(value: string): string {
  *  a long label, collapsing distinct parallel sub-agents onto ONE worktree
  *  path/branch (silent isolation loss) — so when truncating we keep the label
  *  prefix short but ALWAYS preserve the unique suffix. */
-function agentSlug(agentId: string): string {
+export function agentSlug(agentId: string): string {
   const safe = agentId.replace(/[^A-Za-z0-9._-]/g, '') || 'agent'
   if (safe.length <= 40) return safe
   const segs = safe.split('_')

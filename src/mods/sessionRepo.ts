@@ -95,8 +95,8 @@ async function followGitPointer(
   workTree: string,
   gitPath: string,
   kind: 'dir' | 'file',
-): Promise<{ gitDir: string; root: string } | null> {
-  if (kind === 'dir') return { gitDir: gitPath, root: workTree }
+): Promise<Pick<FoundRepo, 'gitDir' | 'root' | 'ownGitDir'> | null> {
+  if (kind === 'dir') return { gitDir: gitPath, root: workTree, ownGitDir: gitPath }
   let text: string
   try {
     text = await fs.readFile(gitPath, { encoding: 'utf-8' })
@@ -107,6 +107,13 @@ async function followGitPointer(
   if (!match) return null
   let gitDir = normalize(match[1]!)
   if (!/^(\/|[A-Za-z]:)/.test(gitDir)) gitDir = normalize(join(workTree, gitDir))
+  // A linked worktree's folder names the shared one in `commondir`; that of a
+  // bare repository has no main tree above it.
+  const shared = await fs.readFile(join(gitDir, 'commondir'), { encoding: 'utf-8' }).then(line => line.trim(), () => '')
+  if (shared !== '') {
+    const common = normalize(/^([\\/]|[A-Za-z]:)/.test(shared) ? shared : join(gitDir, shared))
+    return { gitDir: common, root: common.endsWith('/.git') ? dirname(common) || '/' : workTree, ownGitDir: gitDir }
+  }
   // A linked worktree: `<main>/.git/worktrees/<name>` — the main tree's root
   // is above its `.git`. A submodule: `<super>/.git/modules/<path>` — its own
   // working tree is where it was found.
@@ -114,27 +121,32 @@ async function followGitPointer(
   const worktreesAt = parts.lastIndexOf('worktrees')
   if (worktreesAt >= 2 && parts[worktreesAt - 1] === '.git') {
     const mainGit = parts.slice(0, worktreesAt).join('/')
-    return { gitDir: mainGit, root: dirname(mainGit) || '/' }
+    return { gitDir: mainGit, root: dirname(mainGit) || '/', ownGitDir: gitDir }
   }
-  return { gitDir, root: workTree }
+  return { gitDir, root: workTree, ownGitDir: gitDir }
 }
 
-/** The repository `cwd` is inside, or null. Never rejects. */
-export async function readSessionRepo(fs: RepoFs, cwd: string): Promise<ModSessionRepo | null> {
-  let dir = normalize(cwd)
+/** The repository a folder is in: its nearest working tree, and where the
+ *  metadata lies. */
+export type FoundRepo = {
+  /** The working tree the folder is in: a linked worktree's own root. */
+  workTree: string
+  /** The main working tree's root; `workTree` where there is none. */
+  root: string
+  /** The repository's shared metadata, and this working tree's own (`HEAD`). */
+  gitDir: string
+  ownGitDir: string
+}
+
+/** The repository `folder` is inside, or null. Never rejects. */
+export async function findRepo(fs: RepoFs, folder: string): Promise<FoundRepo | null> {
+  let dir = normalize(folder)
   for (let depth = 0; depth < 256; depth += 1) {
     const gitPath = join(dir, '.git')
     const kind = await statKind(fs, gitPath)
     if (kind) {
       const resolved = await followGitPointer(fs, dir, gitPath, kind)
-      if (!resolved) return null
-      let remote: string | null = null
-      try {
-        remote = originUrlOf(await fs.readFile(join(resolved.gitDir, 'config'), { encoding: 'utf-8' }))
-      } catch {
-        remote = null
-      }
-      return { root: resolved.root, remote, internal: false, name: null }
+      return resolved && { ...resolved, workTree: dir }
     }
     if (isRoot(dir)) return null
     const parent = dirname(dir)
@@ -142,4 +154,19 @@ export async function readSessionRepo(fs: RepoFs, cwd: string): Promise<ModSessi
     dir = parent
   }
   return null
+}
+
+/** The `origin` remote's URL of the repository at `gitDir`, or null. */
+export async function originUrlAt(fs: RepoFs, gitDir: string): Promise<string | null> {
+  try {
+    return originUrlOf(await fs.readFile(join(gitDir, 'config'), { encoding: 'utf-8' }))
+  } catch {
+    return null
+  }
+}
+
+/** The repository `cwd` is inside, or null. Never rejects. */
+export async function readSessionRepo(fs: RepoFs, cwd: string): Promise<ModSessionRepo | null> {
+  const found = await findRepo(fs, cwd)
+  return found && { root: found.root, remote: await originUrlAt(fs, found.gitDir), internal: false, name: null }
 }

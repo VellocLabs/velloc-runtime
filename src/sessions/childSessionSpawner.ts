@@ -12,8 +12,10 @@ import type { SessionMode } from '../permissions/sessionModes'
  *  the calling turn. Runs once the session is registered, with the family
  *  name the runtime allocated (the default branch and directory carry it), so
  *  a failure leaves the session on record as not started. */
-export type ChildWorktreePrepare = (name: string) => Promise<
+export type ChildWorktreePrepare = (name: string, sessionId: string) => Promise<
   | { ok: true; cwd: string; repoRoot: string; branch: string }
+  /** A mod's copy: its own to keep or take away, on no session record. */
+  | { ok: true; cwd: string; repoRoot: string; branch?: undefined }
   | { ok: false; reason: string }
 >
 

@@ -190,6 +190,19 @@ export type GitStateAttachment = {
   more: number
 }
 
+/** The same first look at a folder another system than git keeps, as a mod
+ *  answered it (F-25): one row on the first turn, never updated. */
+export type VcsStateAttachment = {
+  type: 'vcs_state'
+  vcs: string
+  branch?: string
+  defaultBranch?: string
+  /** Absent: no mod said what has changed. */
+  changes?: string[]
+  /** How many changed paths the text bound left out. */
+  more: number
+}
+
 /** The working folder's file names when the session began, a few levels
  *  deep: one row on the first turn, never updated (F-19). */
 export type FolderTreeAttachment = {
@@ -303,6 +316,7 @@ export type AttachmentPayload =
   | DateChangeAttachment
   | FolderChangeAttachment
   | GitStateAttachment
+  | VcsStateAttachment
   | FolderTreeAttachment
   | InvokedSkillsAttachment
   | TodoReminderAttachment
@@ -809,6 +823,8 @@ export type WorkingState = {
      * Undefined until that read, or when no shell answered it.
      */
     gitRepository?: boolean
+    /** The system a mod named for the working folder at the same read (F-25). */
+    versionControl?: { vcs: string; branch?: string }
     /** The first-turn folder tree was read (a row, or nothing to list). */
     folderTreeRead?: true
     /**

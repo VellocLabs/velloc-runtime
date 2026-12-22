@@ -84,6 +84,13 @@ describe('buildEnvironmentInfo', () => {
     expect(buildEnvironmentInfo({ cwd: '/w' })).not.toContain('Git repository')
   })
 
+  it('names the version control that keeps the folder where it is not git, in place of the git line', () => {
+    const block = buildEnvironmentInfo({ cwd: '/w', gitRepository: false, versionControl: { vcs: 'acme', branch: 'dev' } })
+    expect(block).toContain('- Version control: acme, on dev (not git)')
+    expect(block).not.toContain('Git repository')
+    expect(buildEnvironmentInfo({ cwd: '/w', versionControl: { vcs: 'acme' } })).toContain('- Version control: acme (not git)')
+  })
+
   it('renders the full block with all four load-bearing fields', () => {
     const block = buildEnvironmentInfo({
       cwd: 'D:\\project\\shift\\nexus_web',
