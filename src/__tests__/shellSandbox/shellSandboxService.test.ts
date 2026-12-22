@@ -262,11 +262,27 @@ describe('workspace readiness', () => {
     expect(workspace(service)).toEqual({ root: ROOT, state: 'unprepared' })
   })
 
-  it('an instant backend is ready at once, with no host call', async () => {
-    const { service, calls } = rig({ backend: { ...HOST_BACKEND, preparation: 'instant' } })
+  it('an instant backend is ready once the host says the folder will do, with nothing prepared', async () => {
+    const { service, calls } = rig({ backend: { ...HOST_BACKEND, preparation: 'instant' }, prepared: true })
     await service.load()
     expect(await service.whenReady(ROOT)).toEqual({ ready: true })
-    expect(calls).toEqual([])
+    expect(calls).toEqual([`readiness ${ROOT}`])
+  })
+
+  it('an instant backend can refuse a folder, and the project says why', async () => {
+    const { service, answers } = rig({ backend: { ...HOST_BACKEND, preparation: 'instant' } })
+    answers.push(done({ ready: false, reason: 'too-wide' }))
+    await service.load()
+    expect(await service.whenReady('/home/me')).toEqual({ ready: false, reason: 'too-wide' })
+    expect(service.getState().workspaces[0]).toMatchObject({ state: 'failed', error: { reason: 'too-wide' } })
+  })
+
+  it('two Linux folders that differ in case are two projects', async () => {
+    const { service } = rig()
+    await service.load()
+    service.projectOpened('/home/me/App')
+    expect(service.knows('/home/me/App/')).toBe(true)
+    expect(service.knows('/home/me/app')).toBe(false)
   })
 
   it('a confined call queues until the workspace is ready', async () => {

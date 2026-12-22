@@ -86,7 +86,7 @@ async function installSandbox(
           tempVariables: ['TMP', 'TEMP'],
           ...options.backend,
         }) as never,
-      readiness: async () => ({ prepared: false }),
+      readiness: async () => ({ prepared: !options.prepare }),
       prepare: options.prepare ?? (() => new Promise<never>(() => {})),
       revoke: () => new Promise<never>(() => {}),
       cancelPrepare: async () => {},

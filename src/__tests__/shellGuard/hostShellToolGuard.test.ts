@@ -230,7 +230,7 @@ describe('with the sandbox in effect', () => {
             modelNotes: [],
             tempVariables: ['TMP', 'TEMP'],
           }) as never,
-        readiness: async () => ({ prepared: false }),
+        readiness: async () => ({ prepared: true }),
         prepare: () => new Promise<never>(() => {}),
         revoke: () => new Promise<never>(() => {}),
         cancelPrepare: async () => {},

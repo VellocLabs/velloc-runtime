@@ -241,7 +241,11 @@ function backendView(backend: ConfinementBackend): ShellSandboxBackendView {
   }
 }
 
-const rootKey = (root: string): string => normalizePathKey(root).replace(/\/+$/, '').toLowerCase()
+/** One key per folder: a path from `/` keeps its case, which tells folders apart on Linux. */
+function rootKey(root: string): string {
+  const key = normalizePathKey(root).replace(/\/+$/, '')
+  return root.startsWith('/') ? key : key.toLowerCase()
+}
 
 export class ShellSandboxService {
   private enabled = false
@@ -747,10 +751,7 @@ export class ShellSandboxService {
       }
     }
     try {
-      if (operation === 'prepare' && this.backend?.preparation === 'instant') {
-        ready()
-        return
-      }
+      // An instant backend is asked too: it may refuse the folder, such as a whole home folder.
       if (operation === 'prepare' && probeFirst) {
         const readiness = await host.readiness(workspace.root, request.shape ? { shape: request.shape } : {})
         if (readinessServes(readiness, request)) {

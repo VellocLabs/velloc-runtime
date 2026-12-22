@@ -86,7 +86,7 @@ async function installSandbox(enabled: boolean): Promise<void> {
           modelNotes: [],
           tempVariables: [],
         }) as never,
-      readiness: async () => ({ prepared: false }),
+      readiness: async () => ({ prepared: true }),
       prepare: never,
       revoke: never,
       cancelPrepare: async () => {},
