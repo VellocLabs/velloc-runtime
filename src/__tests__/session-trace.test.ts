@@ -134,7 +134,7 @@ describe('SessionTracer', () => {
 
 describe('trace overlay model uploads', () => {
   it('filters the Model-JSON list to the current session', async () => {
-    const { filterModelUploadsForSession } = await import('../utils/traceOverlay')
+    const { filterModelUploadsForSession } = await import('../utils/traceModelUploadSelection')
     const uploads = [
       makeModelUpload(1, 'session-a'),
       makeModelUpload(2, 'session-b'),
@@ -148,7 +148,7 @@ describe('trace overlay model uploads', () => {
   })
 
   it('keeps a manually selected upload while new current-session uploads arrive', async () => {
-    const { resolveModelUploadSelection } = await import('../utils/traceOverlay')
+    const { resolveModelUploadSelection } = await import('../utils/traceModelUploadSelection')
     const uploads = [
       makeModelUpload(1, 'session-a'),
       makeModelUpload(2, 'session-a'),
@@ -161,7 +161,7 @@ describe('trace overlay model uploads', () => {
   })
 
   it('resolves selection against the newly active session', async () => {
-    const { resolveModelUploadSelection } = await import('../utils/traceOverlay')
+    const { resolveModelUploadSelection } = await import('../utils/traceModelUploadSelection')
     const uploads = [
       makeModelUpload(1, 'session-a'),
       makeModelUpload(2, 'session-b'),
