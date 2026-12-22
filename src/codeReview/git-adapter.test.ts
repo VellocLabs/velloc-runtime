@@ -77,7 +77,7 @@ describe('restricted Git argv runner', () => {
     const { spawn } = fake()
     const authorizeRoot = vi.fn(async () => root)
     const git = await createGitArgvRunner(spawn, { authorizeRoot })
-    const queries: GitQuery[] = [{ kind: 'resolve', ref: 'feature/a+b#c@d' }, { kind: 'upstream', ref: 'HEAD' }, { kind: 'default-branch' }, { kind: 'merge-base', left: oid, right: oid }, { kind: 'parents', oid }, { kind: 'empty-tree' }, { kind: 'tree', oid }, { kind: 'tracked' }, { kind: 'blob', oid }, { kind: 'diff', base: oid, head: oid, paths: ['-file;$(touch nope)'] }, { kind: 'remotes' }, { kind: 'index-entries' }, { kind: 'file-mode' }]
+    const queries: GitQuery[] = [{ kind: 'resolve', ref: 'feature/a+b#c@d' }, { kind: 'upstream', ref: 'HEAD' }, { kind: 'default-branch' }, { kind: 'merge-base', left: oid, right: oid }, { kind: 'parents', oid }, { kind: 'empty-tree' }, { kind: 'tree', oid }, { kind: 'tracked' }, { kind: 'blob', oid }, { kind: 'diff', base: oid, head: oid, paths: ['-file;$(touch nope)'] }, { kind: 'remotes' }, { kind: 'index-entries' }, { kind: 'file-mode' }, { kind: 'worktree-changes' }]
     for (const query of queries) await git.query(query)
     expect(authorizeRoot).toHaveBeenCalledOnce()
     for (const [spec] of spawn.mock.calls) {
@@ -93,10 +93,11 @@ describe('restricted Git argv runner', () => {
     expect(spawn.mock.calls[9][0].args).toContain('--no-ext-diff')
     expect(spawn.mock.calls[11][0].args.slice(-4)).toEqual(['ls-files', '--stage', '-z', '--'])
     expect(spawn.mock.calls[12][0].args.slice(-4)).toEqual(['config', '--bool', '--get', 'core.filemode'])
+    expect(spawn.mock.calls[13][0].args.slice(-6)).toEqual(['diff-files', '--raw', '-z', '--no-renames', '--ignore-submodules=all', '--'])
   })
   it('keeps every fixed argv free of cmd.exe metacharacters', async () => {
     const { spawn } = fake(); const git = await createGitArgvRunner(spawn, { authorizeRoot: async () => root })
-    const queries: GitQuery[] = [{ kind: 'resolve', ref: 'HEAD' }, { kind: 'resolve', ref: 'refs/heads/main' }, { kind: 'upstream', ref: 'HEAD' }, { kind: 'default-branch' }, { kind: 'merge-base', left: oid, right: oid }, { kind: 'parents', oid }, { kind: 'empty-tree' }, { kind: 'tree', oid }, { kind: 'tracked' }, { kind: 'blob', oid }, { kind: 'diff', base: oid, head: oid, paths: ['src/a.ts'] }, { kind: 'remotes' }, { kind: 'index-entries' }, { kind: 'file-mode' }, { kind: 'grep', pattern: 'a & "b" | ^c', oid, paths: ['src'], perFile: 20 }]
+    const queries: GitQuery[] = [{ kind: 'resolve', ref: 'HEAD' }, { kind: 'resolve', ref: 'refs/heads/main' }, { kind: 'upstream', ref: 'HEAD' }, { kind: 'default-branch' }, { kind: 'merge-base', left: oid, right: oid }, { kind: 'parents', oid }, { kind: 'empty-tree' }, { kind: 'tree', oid }, { kind: 'tracked' }, { kind: 'blob', oid }, { kind: 'diff', base: oid, head: oid, paths: ['src/a.ts'] }, { kind: 'remotes' }, { kind: 'index-entries' }, { kind: 'file-mode' }, { kind: 'worktree-changes' }, { kind: 'grep', pattern: 'a & "b" | ^c', oid, paths: ['src'], perFile: 20 }]
     for (const query of queries) await git.query(query)
     for (const [spec] of spawn.mock.calls) for (const arg of spec.args) expect(arg, `${spec.args.join(' ')}`).not.toMatch(/[\^%&|<>!()"]/)
   })

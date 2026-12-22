@@ -27,6 +27,8 @@ export type GitQuery =
   | { kind: 'tracked' }
   | { kind: 'index-entries' }
   | { kind: 'file-mode' }
+  /** Tracked files whose working copy differs from the index, with its mode. Reads no file content, so no filter runs. */
+  | { kind: 'worktree-changes' }
   | { kind: 'blob'; oid: string }
   /** `ignoreCrAtEol`: lines that differ only by a carriage return at their end count as unchanged. */
   | { kind: 'diff'; base: string; head: string; paths?: string[]; ignoreCrAtEol?: boolean }
@@ -89,6 +91,7 @@ function argv(q: GitQuery): string[] {
     case 'tracked': return ['ls-files', '--cached', '-z', '--']
     case 'index-entries': return ['ls-files', '--stage', '-z', '--']
     case 'file-mode': return ['config', '--bool', '--get', 'core.filemode']
+    case 'worktree-changes': return ['diff-files', '--raw', '-z', '--no-renames', '--ignore-submodules=all', '--']
     case 'blob': return ['cat-file', 'blob', validateGitOid(q.oid)]
     case 'diff': return ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '--unified=3', ...(q.ignoreCrAtEol ? ['--ignore-cr-at-eol'] : []), validateGitOid(q.base), validateGitOid(q.head), '--', ...(q.paths ?? []).map(validateReviewPath)]
     case 'remotes': return ['config', '--local', '-z', '--get-regexp', 'remote\\..*\\.url$']
