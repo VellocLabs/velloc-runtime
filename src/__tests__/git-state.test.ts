@@ -5,8 +5,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { HostToolError } from '../browser/bridge/hostToolError'
 import { GIT_STATE_CHANGE_LINES, GIT_STATE_COMMAND, parseGitStatus, readGitState } from '../utils/gitState'
-import { untilCut } from '../utils/deadline'
-import { collectGitStateAttachments } from '../messages/contextAttachments'
+import { untilCut, untilCutOrLate } from '../utils/deadline'
+import { collectGitStateAttachments, GIT_STATE_WAIT_MS } from '../messages/contextAttachments'
 import { renderGitStateReminder, renderVcsStateReminder } from '../messages/renderAttachments'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
 import type { GitStateAttachment, Message, VcsStateAttachment } from '../runtime/RuntimeTypes'
@@ -274,7 +274,7 @@ describe('collectGitStateAttachments', () => {
     expect(await collectGitStateAttachments(bare.context, undefined)).toEqual([])
   })
 
-  it('a git that answers late: the turn waits for it, however long, and gets the row', async () => {
+  it('a git that answers within the wait: the turn waits for it and gets the row', async () => {
     vi.useFakeTimers()
     try {
       let answer: (raw: unknown) => void = () => {}
@@ -292,7 +292,7 @@ describe('collectGitStateAttachments', () => {
         rows = result
       })
 
-      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      await vi.advanceTimersByTimeAsync(GIT_STATE_WAIT_MS - 1_000)
       expect(rows).toBeUndefined()
 
       answer({
@@ -303,6 +303,38 @@ describe('collectGitStateAttachments', () => {
       expect(rows).toHaveLength(1)
       expect(r.recorded()).toBe(true)
     } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a git that never answers: past the wait the turn goes on without it, says so in the log, and the next turn reads again', async () => {
+    vi.useFakeTimers()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const calls: string[] = []
+      const hostBridge = {
+        browser: {
+          callTool: (request: { name: string }) => {
+            calls.push(request.name)
+            return new Promise<never>(() => {})
+          },
+        },
+      } as never
+      const r = rig({})
+      let rows: unknown[] | undefined
+      void collectGitStateAttachments(r.context, hostBridge).then(result => {
+        rows = result
+      })
+      await vi.advanceTimersByTimeAsync(GIT_STATE_WAIT_MS)
+      expect(rows).toEqual([])
+      expect(r.recorded()).toBeUndefined()
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('goes on without the git state'))
+
+      void collectGitStateAttachments(r.context, hostBridge)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(calls).toEqual(['Bash', 'Bash'])
+    } finally {
+      warn.mockRestore()
       vi.useRealTimers()
     }
   })
@@ -339,6 +371,15 @@ describe('collectGitStateAttachments', () => {
     stop.abort()
     expect(await waiting).toEqual({ outcome: 'cut' })
     expect(await untilCut(Promise.resolve(1), stop.signal)).toEqual({ outcome: 'cut' })
+  })
+
+  it('untilCutOrLate: the value in time, late past the limit, and a cut', async () => {
+    expect(await untilCutOrLate(Promise.resolve(1), undefined, 50)).toEqual({ outcome: 'value', value: 1 })
+    expect(await untilCutOrLate(new Promise<never>(() => {}), undefined, 5)).toEqual({ outcome: 'late' })
+    const stop = new AbortController()
+    const waiting = untilCutOrLate(new Promise<never>(() => {}), stop.signal, 60_000)
+    stop.abort()
+    expect(await waiting).toEqual({ outcome: 'cut' })
   })
 
   it('the shared sandbox workspace is never described', async () => {

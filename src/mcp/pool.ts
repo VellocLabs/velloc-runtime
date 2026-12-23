@@ -122,6 +122,11 @@ export type MCPPoolOptions = {
    */
   nativeBridge?: McpBridgeOperations
   /**
+   * Contract: no server of this pool connects before it settles (the pool
+   * this one replaces has closed). A rejection counts as settled.
+   */
+  startAfter?: Promise<void>
+  /**
    * The settings-configured servers (`mcp.servers` plus plugin stdio servers) with
    * full launch configs, re-read on every refresh. Required for any to connect.
    */
@@ -211,6 +216,7 @@ export class MCPPool {
   private readonly projectServers: boolean
   private readonly projectNames = new Set<string>()
   private readonly nativeBridge?: McpBridgeOperations
+  private readonly startAfter: Promise<void>
   private loadNativeServers?: NonNullable<MCPPoolOptions['loadNativeServers']>
   private readonly servers = new Map<string, LiveServerLink>()
   /** Set by `shutdown`; a connect that settles afterwards is undone. */
@@ -244,6 +250,7 @@ export class MCPPool {
     this.extraServers = options.extraServers ?? []
     this.projectServers = options.projectServers ?? true
     this.nativeBridge = options.nativeBridge
+    this.startAfter = options.startAfter?.catch(() => undefined) ?? Promise.resolve()
     this.loadNativeServers = options.loadNativeServers
     this.nativeRetries = new NativeConnectRetries(options.nativeConnectRetryDelaysMs)
     this.unwatchSignIns = this.watchSignIns()
@@ -365,12 +372,12 @@ export class MCPPool {
     ])
   }
 
-  /** Run `work` as the only connect for `name`; a concurrent caller for the
-   *  same name shares the run already in flight. */
+  /** Run `work` as the only connect for `name`, once `startAfter` settles; a
+   *  concurrent caller for the same name shares the run already in flight. */
   private connectOnce(name: string, work: () => Promise<void>): Promise<void> {
     const inFlight = this.connecting.get(name)
     if (inFlight) return inFlight
-    const run = work().finally(() => {
+    const run = this.startAfter.then(() => (this.closed ? undefined : work())).finally(() => {
       this.connecting.delete(name)
       if (!this.closed && this.servers.get(name)?.status === 'connected') this.notifyAuthorized()
       this.notifyServersChanged()
@@ -1292,27 +1299,49 @@ export class MCPPool {
     this.retryConfigs.clear()
     this.unwatchSignIns()
     const servers = Array.from(this.servers.values())
+    // A connect still under way: its server is stopped too, not left to come
+    // up beside the next pool's copy. Settled connects are in `servers`.
+    const opening = Array.from(this.connecting.keys()).filter(name => !this.servers.has(name))
     this.servers.clear()
     this.lastActiveAt.clear()
     this.notifyServersChanged()
-    await Promise.all(
-      servers.map(async server => {
+    const bridge = this.nativeBridge
+    await Promise.all([
+      ...opening.map(async name => {
+        if (!bridge) return
+        try {
+          await bridge.disconnect(name)
+        } catch (err) {
+          console.warn(`[mcp] Native server "${name}" disconnect failed:`, err)
+        }
+      }),
+      ...servers.map(async server => {
         if (server.nativeServerId !== undefined) {
-          if (!this.nativeBridge) return
-          await this.reconnecting.get(server.name)
-          try {
-            await this.nativeBridge.disconnect(server.nativeServerId)
-          } catch (err) {
-            console.warn(
-              `[mcp] Native server "${server.name}" disconnect failed:`,
-              err,
-            )
+          const nativeBridge = this.nativeBridge
+          if (!nativeBridge) return
+          const stop = async () => {
+            try {
+              await nativeBridge.disconnect(server.nativeServerId!)
+            } catch (err) {
+              console.warn(
+                `[mcp] Native server "${server.name}" disconnect failed:`,
+                err,
+              )
+            }
+          }
+          // The first stop cancels a reconnect already connecting; the second
+          // stops one that began connecting after it.
+          await stop()
+          const reconnect = this.reconnecting.get(server.name)
+          if (reconnect) {
+            await reconnect.catch(() => undefined)
+            await stop()
           }
           server.status = 'closed'
           return
         }
         await disconnectMCPServer(server)
       }),
-    )
+    ])
   }
 }

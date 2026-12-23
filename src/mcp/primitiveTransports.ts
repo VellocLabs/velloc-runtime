@@ -243,6 +243,20 @@ export class ShellStdioClientTransport implements Transport {
     this.onclose?.()
   }
 
+  /** Stop the server at once, without the stdin grace: for a connect that
+   *  was cancelled, which has no state to save. */
+  async kill(): Promise<void> {
+    if (this.closed) return
+    this.closed = true
+    const child = this.child
+    if (child && !this.exitInfo) {
+      await child.kill().catch(() => false)
+      child.detach()
+    }
+    this.decoder.reset()
+    this.onclose?.()
+  }
+
   private handleOutput(stream: 'stdout' | 'stderr', data: Uint8Array): void {
     if (stream === 'stderr') {
       const text = this.stderrTail + this.stderrDecoder.decode(data, { stream: true })

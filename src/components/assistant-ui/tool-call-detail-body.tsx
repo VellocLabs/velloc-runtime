@@ -23,6 +23,7 @@ import { StaticMarkdown } from "@/components/assistant-ui/static-markdown";
 import { MAIL_TOOL_ID } from "@/utils/toolLabels";
 import { SPAWN_TOOL_ID, extractBackgroundTaskId, isBackgroundAgentRequest, isPendingBackgroundAgentResult } from "./tool-fallback";
 import { useT } from "@/browser/webview/i18n";
+import { toolErrorDisplayText, toolResultDisplayValue } from "@/components/assistant-ui/tool-error-text";
 import { ShellWritesBlocked } from "@/components/assistant-ui/shell-writes-blocked";
 
 const DETAIL_RETRY_DELAY_MS = 2000;
@@ -126,6 +127,9 @@ export type ToolCallDetailBodyProps = {
   args: unknown;
   result: unknown;
   status: ToolCallMessagePartStatus | undefined;
+  /** The call failed: its result is error text, shown through the catalog
+   *  where the card knows it. */
+  isError?: boolean;
   /** Whether the row hosting this body is currently expanded. */
   open: boolean;
   className?: string;
@@ -141,6 +145,7 @@ export function ToolCallDetailBody({
   args,
   result,
   status,
+  isError: failed,
   open,
   className,
 }: ToolCallDetailBodyProps) {
@@ -167,7 +172,7 @@ export function ToolCallDetailBody({
   const displayResult = modToolUseValue(modRewrite, "output", lazyDetail ? detail?.result : result);
   const displayOrigin = lazyDetail ? detail?.origin : undefined;
   const hasOrigin = displayOrigin !== undefined;
-  const resultToShow = showOrigin && hasOrigin ? displayOrigin : displayResult;
+  const resultToShow = showOrigin && hasOrigin ? displayOrigin : toolResultDisplayValue(t, displayResult, failed);
   // A background Agent launch's task / result / model live in the Background
   // Tasks drawer — the inline body must stay empty. This mirrors the guard in
   // tool-fallback.tsx's AgentToolDetail: suppress when the ack has landed
@@ -189,7 +194,7 @@ export function ToolCallDetailBody({
     if (!isError || !status || status.type !== "incomplete") return null;
     const err = status.error;
     if (!err) return null;
-    return typeof err === "string" ? err : JSON.stringify(err);
+    return toolErrorDisplayText(t, typeof err === "string" ? err : JSON.stringify(err));
   })();
 
   return (

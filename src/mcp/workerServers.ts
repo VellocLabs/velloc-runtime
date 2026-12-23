@@ -13,6 +13,7 @@ import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
 import { hostFacts } from '../browser/bridge/hostFacts'
 import { createNativePrimitives } from '../browser/bridge/nativePrimitives'
 import { cleanMcpInstructions } from './instructions'
+import { mcpToolTimeoutText } from './toolTimeoutText'
 import type { McpHostAccess } from './mcpHost'
 import {
   launchTransportKind,
@@ -21,6 +22,7 @@ import {
 } from './nativeBridge'
 import {
   createPrimitiveFetch,
+  MCP_HTTP_IDLE_TIMEOUT_MS,
   McpTransportClosedError,
   ShellStdioClientTransport,
   type ShellStdioTransportOptions,
@@ -32,8 +34,17 @@ import { summarizeMcpTools, type McpToolSummary } from './toolSummary'
 export const MCP_CONNECT_TIMEOUT_MS = 30_000
 /** How many host ports one connect may be started on, when each is replaced while it runs. */
 const MAX_PORT_CONNECTS = 3
-/** An MCP tool call's timeout — effectively unbounded. */
+/** An MCP tool call's total bound — effectively unbounded. */
 export const MCP_TOOL_TIMEOUT_MS = 100_000_000
+/**
+ * How long a tool call may go with neither its answer nor a progress
+ * notification before it ends as a tool error; each progress notification
+ * starts the wait again. The same silence limit as an HTTP server's stream
+ * (`MCP_HTTP_IDLE_TIMEOUT_MS`), so stdio and HTTP servers end alike (F-10).
+ */
+export const MCP_TOOL_IDLE_TIMEOUT_MS = MCP_HTTP_IDLE_TIMEOUT_MS
+/** JSON-RPC code the SDK gives a request its own timeout ended. */
+const REQUEST_TIMEOUT_CODE = -32001
 
 export type McpTestConnectResult = {
   ok: boolean
@@ -64,7 +75,10 @@ export type CreateWorkerMcpOperationsOptions = {
    */
   allowPrivateNetwork?: (serverId: string) => boolean
   connectTimeoutMs?: number
+  /** Total bound of a tool call; defaults to `MCP_TOOL_TIMEOUT_MS`. */
   toolTimeoutMs?: number
+  /** Silence bound of a tool call; defaults to `MCP_TOOL_IDLE_TIMEOUT_MS`. */
+  toolIdleTimeoutMs?: number
   stdio?: ShellStdioTransportOptions
 }
 
@@ -84,6 +98,8 @@ function errorMessage(error: unknown): string {
 
 /** A connect that ran out of `MCP_CONNECT_TIMEOUT_MS`. */
 class McpConnectTimeoutError extends Error {}
+/** A connect that `disconnect` cancelled while it was opening. */
+class McpConnectCancelledError extends Error {}
 
 /** The MCP client (with its schema validator) and HTTP transport, loaded with the first connect rather than with the worker. */
 function loadMcpClientKit() {
@@ -178,8 +194,11 @@ export function createWorkerMcpOperations(
   /** The connect in flight per server: a second caller shares it rather
    *  than spawning a second child and orphaning the first. */
   const connecting = new Map<string, ReturnType<WorkerMcpOperations['connect']>>()
+  /** Cancels the connect in flight per server; `disconnect` uses it. */
+  const cancels = new Map<string, AbortController>()
   const connectTimeoutMs = options.connectTimeoutMs ?? MCP_CONNECT_TIMEOUT_MS
   const toolTimeoutMs = options.toolTimeoutMs ?? MCP_TOOL_TIMEOUT_MS
+  const toolIdleTimeoutMs = options.toolIdleTimeoutMs ?? MCP_TOOL_IDLE_TIMEOUT_MS
 
   function buildTransport(
     host: McpHostAccess,
@@ -223,14 +242,21 @@ export function createWorkerMcpOperations(
     label: string,
     config: NexusMcpServerLaunchConfig,
     allowPrivateNetwork: boolean,
+    cancel?: AbortSignal,
   ): Promise<{ client: Client; transport: Transport; hostTransport: BrowserBridgeTransport }> {
     const host = options.resolveHost()
     if (!host) throw new Error('No host bridge port is attached.')
     const deadline = Date.now() + connectTimeoutMs
     const within = <T>(stage: string, work: Promise<T>): Promise<T> => {
       let timer: ReturnType<typeof setTimeout> | undefined
+      let onCancel: (() => void) | undefined
       return Promise.race([
         work,
+        new Promise<never>((_, reject) => {
+          onCancel = () => reject(new McpConnectCancelledError(`MCP server "${label}" connect was cancelled (${stage})`))
+          if (cancel?.aborted) onCancel()
+          else cancel?.addEventListener('abort', onCancel, { once: true })
+        }),
         new Promise<never>((_, reject) => {
           timer = setTimeout(
             () =>
@@ -242,7 +268,10 @@ export function createWorkerMcpOperations(
             Math.max(0, deadline - Date.now()),
           )
         }),
-      ]).finally(() => clearTimeout(timer))
+      ]).finally(() => {
+        clearTimeout(timer)
+        if (onCancel) cancel?.removeEventListener('abort', onCancel)
+      })
     }
     if (launchTransportKind(config) === 'stdio' && !config.cwd) {
       try {
@@ -260,15 +289,18 @@ export function createWorkerMcpOperations(
       await within('starting the server and initializing', client.connect(transport))
     } catch (error) {
       const described = describeMcpFailure(error, transport)
-      await transport.close().catch(() => {})
+      const stop = error instanceof McpConnectCancelledError && transport instanceof ShellStdioClientTransport
+        ? transport.kill()
+        : transport.close()
+      await stop.catch(() => {})
       throw new Error(described)
     }
     return { client, transport, hostTransport: host.transport }
   }
 
-  async function listTools(label: string, client: Client): Promise<MCPToolDescriptor[]> {
+  async function listTools(label: string, client: Client, cancel?: AbortSignal): Promise<MCPToolDescriptor[]> {
     try {
-      const list = await client.listTools()
+      const list = await client.listTools(undefined, cancel ? { signal: cancel } : undefined)
       return list.tools.map(tool => ({
         name: tool.name,
         description: tool.description,
@@ -293,7 +325,11 @@ export function createWorkerMcpOperations(
     })
   }
 
-  const connectNow: WorkerMcpOperations['connect'] = async (serverId, config) => {
+  const connectNow = async (
+    serverId: string,
+    config: NexusMcpServerLaunchConfig,
+    cancel: AbortSignal,
+  ): ReturnType<WorkerMcpOperations['connect']> => {
     const existing = live.get(serverId)
     if (existing && !isStale(existing)) {
       return { ok: true, tools: existing.tools }
@@ -315,6 +351,7 @@ export function createWorkerMcpOperations(
           serverId,
           config,
           options.allowPrivateNetwork?.(serverId) ?? false,
+          cancel,
         )
         const server: LiveServer = { ...opened, tools: [], closed: false }
         opened.client.onclose = () => {
@@ -323,7 +360,11 @@ export function createWorkerMcpOperations(
         opened.client.onerror = error => {
           console.warn(`[mcp] Server "${serverId}" transport error:`, errorMessage(error))
         }
-        server.tools = await listTools(serverId, opened.client)
+        server.tools = await listTools(serverId, opened.client, cancel)
+        if (cancel.aborted) {
+          await drop(serverId, server)
+          return { ok: false, tools: [], error: `MCP server "${serverId}" connect was cancelled` }
+        }
         if (portReplaced()) {
           await drop(serverId, server)
           continue
@@ -332,7 +373,7 @@ export function createWorkerMcpOperations(
         const instructions = cleanMcpInstructions(opened.client.getInstructions())
         return { ok: true, tools: server.tools, ...(instructions !== undefined ? { instructions } : {}) }
       } catch (error) {
-        if (portReplaced()) continue
+        if (!cancel.aborted && portReplaced()) continue
         return { ok: false, tools: [], error: errorMessage(error) }
       }
     }
@@ -342,10 +383,13 @@ export function createWorkerMcpOperations(
     connect(serverId, config) {
       const pending = connecting.get(serverId)
       if (pending) return pending
-      const run = connectNow(serverId, config)
+      const cancel = new AbortController()
+      const run = connectNow(serverId, config, cancel.signal)
       connecting.set(serverId, run)
+      cancels.set(serverId, cancel)
       const settle = () => {
         if (connecting.get(serverId) === run) connecting.delete(serverId)
+        if (cancels.get(serverId) === cancel) cancels.delete(serverId)
       }
       run.then(settle, settle)
       return run
@@ -358,13 +402,28 @@ export function createWorkerMcpOperations(
         return { ok: false, error: `${NOT_CONNECTED}: "${serverId}"` }
       }
       try {
+        // `onprogress` asks the server for progress notifications (it sends
+        // a progress token); each one restarts the silence bound.
         const result = await server.client.callTool(
           { name: toolName, arguments: args },
           undefined,
-          { signal, timeout: toolTimeoutMs },
+          {
+            signal,
+            timeout: Math.min(toolIdleTimeoutMs, toolTimeoutMs),
+            resetTimeoutOnProgress: true,
+            maxTotalTimeout: toolTimeoutMs,
+            onprogress: () => {},
+          },
         )
         return { ok: true, result }
       } catch (error) {
+        if ((error as { code?: unknown } | null)?.code === REQUEST_TIMEOUT_CODE && !signal?.aborted) {
+          console.warn(`[mcp] Server "${serverId}" tool "${toolName}" timed out`)
+          return {
+            ok: false,
+            error: mcpToolTimeoutText({ server: serverId, tool: toolName, seconds: toolIdleTimeoutMs / 1000 }),
+          }
+        }
         if (error instanceof McpTransportClosedError) {
           // The frame never left: the child was already gone. Safe to retry
           // on a fresh connection, which the pool does on this answer.
@@ -376,7 +435,9 @@ export function createWorkerMcpOperations(
     },
 
     async disconnect(serverId) {
-      // A connect still opening would land after this and stay live.
+      // A connect still opening is cancelled; its transport closes (the
+      // child stops) before it settles.
+      cancels.get(serverId)?.abort()
       await connecting.get(serverId)?.catch(() => undefined)
       const server = live.get(serverId)
       if (server) await drop(serverId, server)

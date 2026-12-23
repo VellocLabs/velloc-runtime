@@ -1835,6 +1835,7 @@ export const en = {
   'mcpServers.signedIn': 'Signed in',
   'mcpServers.needsCredentials': 'Needs API key',
   'mcpAuth.needsSignIn': 'This server needs you to sign in before its tools can be used.',
+  'mcp.toolTimedOut': 'MCP server "{server}" did not answer the {tool} tool for {seconds} s (no reply or progress), so the call was ended.',
   'mcpAuth.needsCredentials': 'This server doesn\'t use sign-in. It needs an API key or token: edit the server and add it as a header, for example Authorization: Bearer <token>.',
   'mcpAuth.signIn': 'Sign in',
   'mcpAuth.windowTitle': 'Sign in to {server}',

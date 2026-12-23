@@ -1774,6 +1774,7 @@ export const de: Messages = {
   'mcpServers.signedIn': 'Angemeldet',
   'mcpServers.needsCredentials': 'API-Schlüssel erforderlich',
   'mcpAuth.needsSignIn': 'Melde dich bei diesem Server an, bevor du seine Tools verwendest.',
+  'mcp.toolTimedOut': 'Der MCP-Server „{server}“ hat {seconds} s lang nicht auf das Tool {tool} reagiert (weder Antwort noch Fortschritt), daher wurde der Aufruf beendet.',
   'mcpAuth.needsCredentials': 'Dieser Server verwendet keine Anmeldung. Er braucht einen API-Schlüssel oder ein Token: Bearbeite den Server und füge es als Header hinzu, zum Beispiel Authorization: Bearer <token>.',
   'mcpAuth.signIn': 'Anmelden',
   'mcpAuth.windowTitle': 'Bei {server} anmelden',

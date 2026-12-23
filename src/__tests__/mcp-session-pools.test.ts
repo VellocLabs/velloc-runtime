@@ -50,12 +50,14 @@ type FakeServer = {
   tools?: MCPToolDescriptor[]
   /** Held open until resolved. */
   connectGate?: Promise<void>
+  /** A disconnect that finishes only when resolved. */
+  disconnectGate?: Promise<void>
 }
 
 /** A host that connects at once, unless gated; once `holdCalls()` runs, each
  *  call waits for `finish('<server>.<tool>')`, oldest first. A disconnected
  *  server answers "not connected". */
-function fakeHost(servers: Record<string, FakeServer>) {
+function fakeHost(servers: Record<string, FakeServer>, log: string[] = []) {
   const connects: string[] = []
   const disconnects: string[] = []
   const calls: string[] = []
@@ -65,6 +67,7 @@ function fakeHost(servers: Record<string, FakeServer>) {
   const bridge: McpBridgeOperations = {
     async connect(id) {
       connects.push(id)
+      log.push(`connect ${id}`)
       await servers[id]?.connectGate
       live.add(id)
       return { ok: true, tools: servers[id]?.tools ?? [{ name: 'echo' }] }
@@ -82,6 +85,8 @@ function fakeHost(servers: Record<string, FakeServer>) {
     },
     async disconnect(id) {
       disconnects.push(id)
+      log.push(`disconnect ${id}`)
+      await servers[id]?.disconnectGate
       live.delete(id)
     },
   }
@@ -420,6 +425,73 @@ describe('pool sources and keys', () => {
     expect(listSessionMCPPools()).toEqual([rebound.pool])
   })
 
+  it('a rebind while the old pool is still connecting stops the old server before the new pool starts one', async () => {
+    const gate = deferred()
+    const log: string[] = []
+    // Each runtime build brings its own bridge, as in the worker.
+    const before = fakeHost({ gh: { transport: 'stdio', connectGate: gate.promise } }, log)
+    const after = fakeHost({ gh: { transport: 'stdio' } }, log)
+    const first = await acquireSessionMCPPool({
+      sessionId: 's1', cwd: '/workspace', nativeBridge: before.bridge, loadNativeServers: before.loadNativeServers, bootWaitMs: 5,
+    })
+    // The superseded runtime has not released yet.
+    const rebound = await acquireSessionMCPPool({
+      sessionId: 's1', cwd: '/project', nativeBridge: after.bridge, loadNativeServers: after.loadNativeServers,
+    })
+    expect(log).toEqual(['connect gh', 'disconnect gh', 'connect gh'])
+    expect(rebound.pool.getServer('gh')?.status).toBe('connected')
+    expect(listSessionMCPPools()).toEqual([rebound.pool])
+    gate.resolve()
+    first.release()
+    await flush()
+    expect(after.disconnects).toEqual([])
+    expect(listSessionMCPPools()).toEqual([rebound.pool])
+  })
+
+  it('a settings refresh on the rebound pool waits for the old pool to close too', async () => {
+    const closing = deferred()
+    const log: string[] = []
+    const before = fakeHost({ gh: { transport: 'stdio', disconnectGate: closing.promise } }, log)
+    const after = fakeHost({ gh: { transport: 'stdio' } }, log)
+    await acquireSessionMCPPool({
+      sessionId: 's1', cwd: '/workspace', nativeBridge: before.bridge, loadNativeServers: before.loadNativeServers,
+    })
+    const rebound = await acquireSessionMCPPool({
+      sessionId: 's1', cwd: '/project', nativeBridge: after.bridge, loadNativeServers: after.loadNativeServers, bootWaitMs: 5,
+    })
+    const refreshed = rebound.pool.refreshNativeServers()
+    await flush()
+    expect(log).toEqual(['connect gh', 'disconnect gh'])
+    closing.resolve()
+    await refreshed
+    await flush()
+    expect(log).toEqual(['connect gh', 'disconnect gh', 'connect gh'])
+    expect(rebound.pool.getServer('gh')?.status).toBe('connected')
+  })
+
+  it('a rebind leaves a descendant its servers on the old pool; the new pool starts its own', async () => {
+    const log: string[] = []
+    const before = fakeHost({ gh: { transport: 'stdio' } }, log)
+    const after = fakeHost({ gh: { transport: 'stdio' } }, log)
+    const base = { nativeBridge: before.bridge, loadNativeServers: before.loadNativeServers }
+    const first = await acquireSessionMCPPool({ sessionId: 's1', cwd: '/workspace', ...base })
+    const sub = await acquireSessionMCPPool({ sessionId: 'subagent-a', parentSessionId: 's1', cwd: '/workspace', ...base })
+    const rebound = await acquireSessionMCPPool({
+      sessionId: 's1', cwd: '/project', nativeBridge: after.bridge, loadNativeServers: after.loadNativeServers,
+    })
+    expect(rebound.pool).not.toBe(first.pool)
+    expect(sub.pool.getServer('gh')?.status).toBe('connected')
+    expect(before.disconnects).toEqual([])
+    expect(log).toEqual(['connect gh', 'connect gh'])
+    first.release()
+    await flush()
+    expect(before.disconnects).toEqual([])
+    sub.release()
+    await flush()
+    expect(before.disconnects).toEqual(['gh'])
+    expect(listSessionMCPPools()).toEqual([rebound.pool])
+  })
+
   it('a descendant spawned after an intermediate agent ended still shares the root pool', async () => {
     const root = await acquireSessionMCPPool({ sessionId: 's1', cwd: '/p' })
     const a = await acquireSessionMCPPool({ sessionId: 'subagent-a', parentSessionId: 's1', cwd: '/p' })
@@ -438,9 +510,11 @@ describe('pool sources and keys', () => {
       sessionId: 's1', cwd: '/p', nativeBridge: host.bridge, loadNativeServers: host.loadNativeServers, bootWaitMs: 5,
     })
     await closeSessionMCPPool('s1')
+    // The close stops the server still opening, without waiting for it.
+    expect(host.disconnects).toEqual(['slow'])
     gate.resolve()
     await flush()
-    expect(host.disconnects).toEqual(['slow'])
+    expect(host.disconnects.every(id => id === 'slow')).toBe(true)
     expect(lease.pool.getServer('slow')).toBeUndefined()
   })
 })
@@ -460,6 +534,34 @@ describe('native restart on a call', () => {
     await expect(pool.callTool('gh', 'echo', {})).rejects.toThrow('SECRET_UNAVAILABLE')
     expect(pool.getServer('gh')?.status).toBe('failed')
     expect(changes).toBe(1)
+  })
+
+  it('closing a pool while a server reconnects cancels the reconnect instead of waiting it out, and leaves nothing live', async () => {
+    const servers: Record<string, FakeServer> = { gh: { transport: 'stdio' } }
+    const host = fakeHost(servers)
+    const { pool } = await acquireSessionMCPPool({
+      sessionId: 's1', cwd: '/p', nativeBridge: host.bridge, loadNativeServers: host.loadNativeServers,
+    })
+    // The child is gone; the next call reconnects, and that connect hangs
+    // until a disconnect cancels it (as the worker's does).
+    await host.bridge.disconnect('gh')
+    const cancelled = deferred()
+    host.bridge.connect = async id => {
+      host.connects.push(id)
+      await cancelled.promise
+      return { ok: false, tools: [], error: 'connect was cancelled' }
+    }
+    const disconnect = host.bridge.disconnect
+    host.bridge.disconnect = async id => {
+      cancelled.resolve()
+      await disconnect(id)
+    }
+    const call = pool.callTool('gh', 'echo', {}).catch(err => err)
+    await flush()
+    expect(host.connects).toEqual(['gh', 'gh'])
+    await closeSessionMCPPool('s1')
+    await call
+    expect(host.disconnects.at(-1)).toBe('gh')
   })
 
   it('a server being removed is not relaunched by a call', async () => {

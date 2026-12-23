@@ -1763,6 +1763,7 @@ export const ja: Messages = {
   'mcpServers.signedIn': 'ログイン済み',
   'mcpServers.needsCredentials': 'API キーが必要',
   'mcpAuth.needsSignIn': 'このサーバーのツールを使うには、先にログインしてください。',
+  'mcp.toolTimedOut': 'MCP サーバー「{server}」がツール {tool} に {seconds} 秒間応答しなかったため（応答も進捗もなし）、呼び出しを終了しました。',
   'mcpAuth.needsCredentials': 'このサーバーはログインを使いません。API キーまたはトークンが必要です。サーバーを編集して、Authorization: Bearer <token> のようにヘッダーとして追加してください。',
   'mcpAuth.signIn': 'ログイン',
   'mcpAuth.windowTitle': '{server} にログイン',

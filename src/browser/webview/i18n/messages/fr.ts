@@ -1777,6 +1777,7 @@ export const fr: Messages = {
   'mcpServers.signedIn': 'Connecté',
   'mcpServers.needsCredentials': 'Clé d’API requise',
   'mcpAuth.needsSignIn': 'Vous devez vous connecter à ce serveur avant de pouvoir utiliser ses outils.',
+  'mcp.toolTimedOut': 'Le serveur MCP « {server} » n’a pas répondu à l’outil {tool} pendant {seconds} s (ni réponse ni progression) ; l’appel a donc été arrêté.',
   'mcpAuth.needsCredentials': 'Ce serveur n’utilise pas de connexion. Il lui faut une clé d’API ou un jeton : modifiez le serveur et ajoutez-le en en-tête, par exemple Authorization: Bearer <token>.',
   'mcpAuth.signIn': 'Se connecter',
   'mcpAuth.windowTitle': 'Se connecter à {server}',

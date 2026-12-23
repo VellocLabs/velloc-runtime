@@ -413,6 +413,7 @@ export function ToolCallPlanRow({ row, isLast, isNew }: ToolCallPlanRowProps) {
           args={row.args}
           result={row.result}
           status={row.status}
+          isError={row.isError}
           open={open}
         />
       )}

@@ -1759,6 +1759,7 @@ export const ko: Messages = {
   'mcpServers.signedIn': '로그인됨',
   'mcpServers.needsCredentials': 'API 키 필요',
   'mcpAuth.needsSignIn': '이 서버의 도구를 사용하려면 먼저 로그인해야 합니다.',
+  'mcp.toolTimedOut': 'MCP 서버 “{server}”이(가) {seconds}초 동안 도구 {tool}에 응답하지 않아(응답도 진행 상황도 없음) 호출을 종료했습니다.',
   'mcpAuth.needsCredentials': '이 서버는 로그인을 사용하지 않습니다. API 키나 토큰이 필요합니다. 서버를 편집해 Authorization: Bearer <token>처럼 헤더로 추가하세요.',
   'mcpAuth.signIn': '로그인',
   'mcpAuth.windowTitle': '{server}에 로그인',

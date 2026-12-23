@@ -260,8 +260,12 @@ function stdioServerChild(
   options: {
     tools?: Array<{ name: string; description?: string; annotations?: { readOnlyHint?: boolean } }>
     onCall?: (name: string, args: unknown) => string
+    /** Answers a call in its own time; `progress` sends one progress notification when the call asked for them. */
+    answerCall?: (progress: () => Promise<void>) => Promise<string>
     stderr?: string
     instructions?: string
+    /** tools/list never answers. */
+    listHangs?: boolean
   } = {},
 ): (streamId: string, spec: Record<string, unknown>) => FakeChild {
   return (streamId, spec) => {
@@ -273,17 +277,22 @@ function stdioServerChild(
       },
     )
     const tools = options.tools ?? [{ name: 'echo', description: 'Echo — répète' }]
-    server.setRequestHandler(ListToolsRequestSchema, async () => ({
-      tools: tools.map(tool => ({ ...tool, inputSchema: { type: 'object' as const } })),
-    }))
-    server.setRequestHandler(CallToolRequestSchema, async request => ({
-      content: [
-        {
-          type: 'text' as const,
-          text: options.onCall?.(request.params.name, request.params.arguments) ?? 'ok',
-        },
-      ],
-    }))
+    server.setRequestHandler(ListToolsRequestSchema, async () => {
+      if (options.listHangs) await new Promise(() => {})
+      return { tools: tools.map(tool => ({ ...tool, inputSchema: { type: 'object' as const } })) }
+    })
+    server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+      let step = 0
+      const token = request.params._meta?.progressToken
+      const progress = async () => {
+        if (token === undefined) return
+        await extra.sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: ++step } })
+      }
+      const text = options.answerCall
+        ? await options.answerCall(progress)
+        : options.onCall?.(request.params.name, request.params.arguments) ?? 'ok'
+      return { content: [{ type: 'text' as const, text }] }
+    })
     let decoderBuffer = ''
     const textDecoder = new TextDecoder()
     const serverTransport: Transport = {
@@ -945,6 +954,83 @@ describe('createWorkerMcpOperations', () => {
     const again = await operations.connect('slow', { transport: 'stdio', command: 'srv' })
     expect(again.ok).toBe(true)
     await operations.disconnect('slow')
+  })
+
+  it('a tool call that never answers ends as an in-band error naming the server, the tool and the bound', async () => {
+    const host = new FakeHost()
+    host.spawn = stdioServerChild(host, { answerCall: () => new Promise<string>(() => {}) })
+    const { operations } = ops(host, { toolIdleTimeoutMs: 40 })
+    expect((await operations.connect('stuck', { command: 'srv' })).ok).toBe(true)
+    const out = await operations.callTool('stuck', 'echo', {})
+    expect(out).toEqual({
+      ok: false,
+      error: 'MCP server "stuck" did not answer tool "echo": no reply or progress for 0.04 s.',
+    })
+    // The connection stays usable for the next call.
+    expect(host.children.size).toBe(1)
+    await operations.disconnect('stuck')
+  })
+
+  it('a long tool call that keeps sending progress is not cut by the silence bound', async () => {
+    const host = new FakeHost()
+    const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+    host.spawn = stdioServerChild(host, {
+      answerCall: async progress => {
+        for (let i = 0; i < 8; i++) {
+          await pause(15)
+          await progress()
+        }
+        return 'done'
+      },
+    })
+    const { operations } = ops(host, { toolIdleTimeoutMs: 60 })
+    await operations.connect('slow', { command: 'srv' })
+    const out = await operations.callTool('slow', 'echo', {})
+    expect(out).toEqual({ ok: true, result: { content: [{ type: 'text', text: 'done' }] } })
+    await operations.disconnect('slow')
+  })
+
+  it('Stop still ends a tool call before the silence bound', async () => {
+    const host = new FakeHost()
+    host.spawn = stdioServerChild(host, { answerCall: () => new Promise<string>(() => {}) })
+    const { operations } = ops(host, { toolIdleTimeoutMs: 60_000 })
+    await operations.connect('stuck', { command: 'srv' })
+    const stop = new AbortController()
+    const pending = operations.callTool('stuck', 'echo', {}, stop.signal)
+    setTimeout(() => stop.abort(new Error('stopped')), 10)
+    const out = await pending
+    expect(out.ok).toBe(false)
+    expect(out.error).not.toContain('did not answer')
+    await operations.disconnect('stuck')
+  })
+
+  it('disconnect cancels a connect still opening and kills its child at once, without the connect timeout or the stdin grace', async () => {
+    const host = new FakeHost()
+    host.spawn = (_id, spec) => ({ spec, stdin() {}, closeStdin() {}, kill() {} })
+    const graceWaits: number[] = []
+    const { operations } = ops(host, { stdio: { sleep: async ms => void graceWaits.push(ms) } })
+    const opening = operations.connect('slow', { command: 'srv' })
+    await vi.waitFor(() => expect(host.children.size).toBe(1))
+    await operations.disconnect('slow')
+    expect(await opening).toEqual({ ok: false, tools: [], error: expect.stringContaining('cancelled') })
+    const actions = host.requests.map(r => String(r.route.action))
+    expect(actions).toContain('streamKill')
+    expect(actions).not.toContain('closeStdin')
+    expect(graceWaits).toEqual([])
+  })
+
+  it('disconnect cancels a connect waiting on tools/list too', async () => {
+    const host = new FakeHost()
+    host.spawn = stdioServerChild(host, { listHangs: true })
+    const { operations } = ops(host, { stdio: { closeGraceMs: 1, sleep: async () => {} } })
+    const opening = operations.connect('slow', { command: 'srv' })
+    await vi.waitFor(() => expect(host.requests.some(r => {
+      const data = (r.payload as { data?: Uint8Array }).data
+      return data !== undefined && new TextDecoder().decode(data).includes('tools/list')
+    })).toBe(true))
+    await operations.disconnect('slow')
+    expect(await opening).toEqual({ ok: false, tools: [], error: expect.stringContaining('cancelled') })
+    expect(host.children.size).toBe(0)
   })
 
   it('a connect that never answers times out and stops the child', async () => {

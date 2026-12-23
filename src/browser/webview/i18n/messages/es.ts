@@ -1777,6 +1777,7 @@ export const es: Messages = {
   'mcpServers.signedIn': 'Sesión iniciada',
   'mcpServers.needsCredentials': 'Requiere clave de API',
   'mcpAuth.needsSignIn': 'Debes iniciar sesión en este servidor antes de usar sus herramientas.',
+  'mcp.toolTimedOut': 'El servidor MCP «{server}» no respondió a la herramienta {tool} durante {seconds} s (ni respuesta ni progreso), así que se finalizó la llamada.',
   'mcpAuth.needsCredentials': 'Este servidor no usa inicio de sesión. Necesita una clave de API o un token: edita el servidor y añádelo como encabezado, por ejemplo Authorization: Bearer <token>.',
   'mcpAuth.signIn': 'Iniciar sesión',
   'mcpAuth.windowTitle': 'Iniciar sesión en {server}',

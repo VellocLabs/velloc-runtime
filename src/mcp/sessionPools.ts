@@ -104,10 +104,15 @@ export async function acquireSessionMCPPool(
   const root = key === sessionId
 
   let entry = pools.get(key)
+  let replaced: Promise<void> = Promise.resolve()
   // The session itself back with another project folder (a rebind) gets a
-  // fresh pool; descendants holding the old one keep it until they release.
+  // fresh pool. The session's own earlier runtime is superseded, so its holds
+  // go now; descendants holding the old pool keep it until they release.
+  // With no holder left the old pool closes, in-flight connects included,
+  // before the new one starts: never two copies of one server.
   if (entry && root && entry.cwd !== options.cwd) {
-    detachEntry(key, entry)
+    entry.holds = entry.holds.filter(hold => !hold.root)
+    replaced = detachEntry(key, entry)
     entry = undefined
   }
   if (!entry) {
@@ -120,6 +125,7 @@ export async function acquireSessionMCPPool(
         projectServers: options.projectServers,
         nativeBridge: options.nativeBridge,
         loadNativeServers: options.loadNativeServers,
+        startAfter: replaced,
       }),
       holds: [],
       initialized: false,
@@ -184,14 +190,18 @@ function releaseHolder(key: string, entry: PoolEntry): void {
   }, MCP_POOL_RELEASE_GRACE_MS)
 }
 
-function detachEntry(key: string, entry: PoolEntry): void {
+/** Settles once the detached pool has closed, or at once while it still
+ *  has holders. Never rejects. */
+function detachEntry(key: string, entry: PoolEntry): Promise<void> {
   if (entry.closeTimer) {
     clearTimeout(entry.closeTimer)
     entry.closeTimer = null
   }
   pools.delete(key)
   detached.add(entry)
-  if (entry.holds.length === 0) void shutdownPool(key, entry)
+  if (entry.holds.length === 0) return shutdownPool(key, entry)
+  applySources(entry)
+  return Promise.resolve()
 }
 
 /** Close `sessionId`'s top-level pool now (the session was deleted). */
