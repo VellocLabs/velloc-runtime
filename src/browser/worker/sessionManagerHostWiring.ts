@@ -1,6 +1,8 @@
 // Host bridge, runtime hub, host capabilities and boot services of the session manager.
 import { createNativePrimitives } from '../bridge/nativePrimitives'
 import { createSystemBrowser } from '../runtimeHub/systemBrowser'
+import { installTrayPlanUsage } from '../runtimeHub/trayPlanUsage'
+import { PLAN_USAGE_PRIMITIVE } from '../bridge/protocol/systemPrefs'
 import { APP_WINDOW_PRIMITIVE } from '../bridge/protocol/appWindow'
 import { cliOfTypeInAnyChannel } from '../../prompting/templateCatalog'
 import {
@@ -137,6 +139,11 @@ export function wireHostCapabilities(manager: SharedWorkerSessionManager): void 
       }
     },
   }))
+  installTrayPlanUsage(() => {
+    const host = hostPrimitives()
+    if (!host?.manifest?.primitives?.includes(PLAN_USAGE_PRIMITIVE)) return null
+    return groups => host.primitives.systemPrefs.setPlanUsage(groups)
+  })
   // `fsx`: client file access, resolved against the session's own cwd,
   // project root and scratchpad as its worker last reported them.
   registerFsxCapability(manager.runtimeHub.registry, {

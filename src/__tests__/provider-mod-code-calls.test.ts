@@ -572,6 +572,7 @@ describe('provider.usage', () => {
     const entry = await refreshProviderUsage(transport, ZEN, { force: true, now: 1000 })
     expect(entry).toEqual({
       checkedAt: 1000,
+      readAt: 1000,
       usage: { planName: 'Go', windows: [{ kind: 'five_hour', usedPercent: 100, resetsAt: 1 }] },
     })
     expect(fake.calls[0]).toMatchObject({ event: 'provider.usage', e: { settings: {} } })

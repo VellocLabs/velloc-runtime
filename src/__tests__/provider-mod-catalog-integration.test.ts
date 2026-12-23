@@ -258,6 +258,7 @@ describe('a real provider module answers the catalog side', () => {
     const entry = await refreshProviderUsage(transport, ZEN, { force: true, now: 7 })
     expect(entry).toEqual({
       checkedAt: 7,
+      readAt: 7,
       usage: {
         planName: 'Go',
         windows: [{ kind: 'five_hour', usedPercent: 12.5 }],

@@ -19,11 +19,18 @@ export const USAGE_MIN_INTERVAL_MS = 60_000
 
 const entries = new Map<string, ProviderUsageEntry>()
 const inFlight = new Map<string, Promise<ProviderUsageEntry | undefined>>()
+const listeners = new Set<() => void>()
 let publish: ((state: ProviderUsageState) => void) | undefined
 
 /** The hub's publisher for the `providers/usage` topic. */
 export function setProviderUsagePublisher(next: ((state: ProviderUsageState) => void) | undefined): void {
   publish = next
+}
+
+/** `listener` runs after every change of the table. Returns the unsubscribe. */
+export function onProviderUsageChanged(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => listeners.delete(listener)
 }
 
 export function providerUsageState(): ProviderUsageState {
@@ -54,16 +61,21 @@ export async function refreshProviderUsage(
     let next: ProviderUsageEntry
     try {
       const usage = await fetchProviderUsage(transport, providerId, { now })
-      next = { checkedAt: now, ...(usage ? { usage } : {}) }
+      next = { checkedAt: now, ...(usage ? { usage, readAt: now } : {}) }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       traceLine(`[providers] usage fetch failed provider=${providerId}: ${message}`, {
         level: 'warn',
       })
-      next = { checkedAt: now, error: message, ...(current?.usage ? { usage: current.usage } : {}) }
+      next = {
+        checkedAt: now,
+        error: message,
+        ...(current?.usage ? { usage: current.usage, readAt: current.readAt ?? current.checkedAt } : {}),
+      }
     }
     entries.set(providerId, next)
     publish?.(providerUsageState())
+    for (const listener of listeners) listener()
     return next
   })()
   // Registered first, cleared when it settles: clearing inside the task could
@@ -81,5 +93,6 @@ export async function refreshProviderUsage(
 export function resetProviderUsage(): void {
   entries.clear()
   inFlight.clear()
+  listeners.clear()
   publish = undefined
 }

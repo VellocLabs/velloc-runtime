@@ -14,6 +14,8 @@ export const PROVIDER_USAGE_CAPABILITY = 'providerUsage'
 export type ProviderUsageEntry = {
   /** The last figures read; kept across a failed refresh. */
   usage?: PlanUsageSnapshot
+  /** Epoch ms `usage` was read; older than `checkedAt` after a failed refresh. */
+  readAt?: number
   /** Epoch ms of the last attempt (successful or not). */
   checkedAt: number
   /** The last attempt's failure, when it failed. */
