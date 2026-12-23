@@ -5,7 +5,8 @@
 // candidate each unfinished promote names; with --protect-unfinished-builds,
 // the candidate of each Workflow A run still in progress; with
 // --protect-beta-deploys <days>, each candidate deployed to beta by its run id
-// in the last <days>, which may still be promoted; with --protect-recent <days>,
+// in the last <days>, which may still be promoted, and the last two however old,
+// since a beta that fails its key tests goes back to the one before; with --protect-recent <days>,
 // each candidate uploaded in the last <days>, which beta may still take once its
 // e2e has passed. Also --name, --dry-run.
 // Env: GH_TOKEN (needs `actions: write`), GITHUB_REPOSITORY, GITHUB_API_URL.
@@ -93,13 +94,18 @@ export function unfinishedRunIds(buildRuns) {
 /**
  * Run ids whose candidate a successful `candidate_run` deploy put on beta at
  * or after `since` (ms). A stable release is picked from what beta served, and
- * a build on every merge would otherwise push that candidate out first.
+ * a build on every merge would otherwise push that candidate out first. The
+ * newest `last` of them are named however old: beta goes back to the one before
+ * when a new one fails its key tests.
  */
-export function betaDeployedRunIds(buildRuns, since) {
-  return [...new Set(buildRuns
-    .filter(run => run.status === 'completed' && run.conclusion === 'success' && Date.parse(run.created_at) >= since)
-    .map(run => ADOPT_TITLE.exec(run.display_title ?? '')?.[1])
-    .filter(Boolean))]
+export function betaDeployedRunIds(buildRuns, since, last = 2) {
+  const deploys = buildRuns
+    .filter(run => run.status === 'completed' && run.conclusion === 'success')
+    .map(run => ({ id: ADOPT_TITLE.exec(run.display_title ?? '')?.[1], at: Date.parse(run.created_at) }))
+    .filter(deploy => deploy.id)
+    .sort((a, b) => b.at - a.at)
+  const newest = [...new Set(deploys.map(deploy => deploy.id))].slice(0, last)
+  return [...new Set([...newest, ...deploys.filter(deploy => deploy.at >= since).map(deploy => deploy.id)])]
 }
 
 /** Run ids of the live artifacts called `name` uploaded at or after `since` (ms). */
@@ -185,10 +191,15 @@ async function listArtifacts(repo) {
   }
 }
 
-async function workflowRuns(repo, workflow, query = '') {
-  const body = await github('GET',
-    `/repos/${repo}/actions/workflows/${workflow}/runs?per_page=100${query}`)
-  return body.workflow_runs
+async function workflowRuns(repo, workflow, query = '', pages = 1) {
+  const all = []
+  for (let page = 1; page <= pages; page += 1) {
+    const body = await github('GET',
+      `/repos/${repo}/actions/workflows/${workflow}/runs?per_page=100&page=${page}${query}`)
+    all.push(...body.workflow_runs)
+    if (body.workflow_runs.length < 100) break
+  }
+  return all
 }
 
 async function main() {
@@ -215,8 +226,8 @@ async function main() {
   if (args['protect-beta-deploys'] !== undefined) {
     const days = Number(args['protect-beta-deploys'])
     if (!(days > 0)) fail(`--protect-beta-deploys must be a number of days, got ${args['protect-beta-deploys']}`)
-    const served = betaDeployedRunIds(await workflowRuns(repo, BUILD_WORKFLOW), Date.now() - days * 86_400_000)
-    if (served.length) console.log(`keeping the candidates beta served in the last ${days} days: run(s) ${served.join(', ')}`)
+    const served = betaDeployedRunIds(await workflowRuns(repo, BUILD_WORKFLOW, '&status=success', 5), Date.now() - days * 86_400_000)
+    if (served.length) console.log(`keeping the candidates beta served in the last ${days} days, and its last two: run(s) ${served.join(', ')}`)
     keepRunIds.push(...served)
   }
 
