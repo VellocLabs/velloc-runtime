@@ -1609,8 +1609,10 @@ describe('release workflow contract', () => {
     it('never shows the account\'s workers.dev name', () => {
       // Security: the log and the commit status are public, the name is not.
       const upload = named('Upload').run!
-      expect(upload.indexOf('::add-mask::$SUB')).toBeGreaterThan(0)
-      expect(upload.indexOf('::add-mask::$SUB')).toBeLessThan(upload.indexOf('versions upload'))
+      const check = named('Check the candidate run').run!
+      expect(check.indexOf('::add-mask::$SUB')).toBeGreaterThan(0)
+      expect(check.indexOf('::add-mask::$SUB')).toBeLessThan(check.indexOf('GITHUB_ENV'))
+      expect(check).not.toMatch(/echo "[^\n:]*\$SUB[^\n]*"\s*(\||$)/m)
       expect(upload.match(/> "\$RUNNER_TEMP\/\w+\.txt" 2>&1/g)).toHaveLength(2)
       expect(upload).not.toMatch(/cat .*\.txt|tail .*\.txt/)
       expect(tell.run).not.toMatch(/ADDRESS|SUB|workers\.dev/)
@@ -1632,7 +1634,32 @@ describe('release workflow contract', () => {
       const [check, ...rest] = steps
       expect(check.run).toContain('has=true')
       for (const s of rest) expect(s.if).toBe('${{ !steps.check.outputs.has }}')
-      expect(tell.run.indexOf('exit 0')).toBeLessThan(tell.run.indexOf('-X POST'))
+      if (spawnSync('bash', ['-c', 'command -v jq']).status !== 0) return
+      const say = (env: Record<string, string>, opts: { has?: boolean; reads?: boolean; posts?: number } = {}) => {
+        const dir = mkdtempSync(join(tmpdir(), 'e2e-address-tell-'))
+        const fake = (name: string, body: string) => writeFileSync(join(dir, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+        fake('sleep', 'exit 0')
+        fake('gh', [
+          'if [ "$2" = -X ]; then echo "$*" >> "$FAKE_DIR/sent"; [ "$(wc -l < "$FAKE_DIR/sent")" -gt "$FAKE_REFUSED" ]; exit; fi',
+          opts.reads === false ? 'exit 1' : `echo ${opts.has ? 1 : 0}`,
+        ].join('\n'))
+        const ran = spawnSync('bash', ['-c', tell.run], { encoding: 'utf8', env: {
+          ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, FAKE_DIR: dir, FAKE_REFUSED: String(opts.posts ?? 0),
+          GITHUB_REPOSITORY: 'o/r', GITHUB_SERVER_URL: 'https://g', GITHUB_RUN_ID: '1', GITHUB_STEP_SUMMARY: join(dir, 'summary'),
+          COMMIT: 'a'.repeat(40), ID: 'candidate-v3-aaaaaaa-12', STATE: 'success', REFUSED: '', GONE: '', ...env,
+        } })
+        const sent = existsSync(join(dir, 'sent')) ? readFileSync(join(dir, 'sent'), 'utf8').trim().split('\n') : []
+        rmSync(dir, { recursive: true, force: true })
+        return { status: ran.status, states: sent.map(l => /state=(\w+)/.exec(l)?.[1]) }
+      }
+      expect(say({})).toEqual({ status: 0, states: ['success'] })
+      expect(say({ STATE: 'failure', ID: '' })).toEqual({ status: 0, states: ['failure'] })
+      expect(say({ STATE: 'failure' }, { has: true })).toEqual({ status: 0, states: [] })
+      // One that no longer serves its build is replaced, whatever came of it.
+      expect(say({ STATE: 'failure', GONE: 'true' }, { has: true })).toEqual({ status: 0, states: ['failure'] })
+      expect(say({ STATE: 'failure', REFUSED: 'true' })).toEqual({ status: 1, states: [] })
+      // GitHub not answering does not leave the commit without a word.
+      expect(say({}, { reads: false, posts: 2 })).toEqual({ status: 0, states: ['success', 'success', 'success'] })
     })
 
     it('is asked for by each preview, which does not depend on it', () => {
