@@ -231,6 +231,7 @@ const VoiceCallButton: FC<{
         reader={<VoiceReaderPicker language={language} />}
         language={
           <DictationLanguageMenu
+            named
             choice={choice}
             language={language}
             automatic={automaticDictationLanguage(locale, browserLanguages())}

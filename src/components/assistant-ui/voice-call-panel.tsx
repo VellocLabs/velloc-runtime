@@ -1,9 +1,10 @@
 /**
  * The voice conversation view (F-24), shown in the composer in place of the
  * text box: a pulsing disc on the left that follows the call's mode and
- * level, and on the right a caption and hint, the line being heard or read
- * and the countdown before a pause sends; the reader, language and settings
- * buttons sit top right. Presentational: the call state comes in as props.
+ * level, and on the right a title row (the caption, then the reader, language
+ * and settings buttons), the hint, the line being heard or read and the
+ * countdown before a pause sends. Presentational: the call state comes in as
+ * props.
  */
 import type { ComponentProps, ReactNode } from "react";
 import { SettingsIcon } from "lucide-react";
@@ -117,13 +118,14 @@ export function VoiceCallPanel({
         />
       </button>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-1 self-stretch pt-1">
-        <div className="flex items-start gap-2">
-          <div className="flex min-w-24 flex-1 flex-col gap-0.5" role="status">
-            <span data-testid="voice-call-caption" className="text-[13.5px] font-medium">
+      <div className="@container flex min-w-0 flex-1 flex-col gap-1 self-stretch">
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3">
+          {/* `contents` lets the caption share its row with the buttons while the hint spans both columns. */}
+          <div className="contents" role="status">
+            <span data-testid="voice-call-caption" className="whitespace-nowrap text-[13.5px] font-medium">
               {t(CAPTION_KEY[mode])}
             </span>
-            <span className="text-xs text-muted-foreground">
+            <span className="col-span-2 row-start-2 text-xs text-muted-foreground">
               {muted && mode === "listening"
                 ? t("remote.voiceCall.micOff")
                 : canInterrupt
@@ -133,7 +135,7 @@ export function VoiceCallPanel({
                     : t(HINT_KEY[mode])}
             </span>
           </div>
-          <div className="flex min-w-0 items-center gap-0.5">
+          <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-0.5">
             {reader}
             {language}
             {onOpenSettings && (
@@ -152,15 +154,17 @@ export function VoiceCallPanel({
         </div>
 
         <div className="flex min-w-0 items-end gap-3">
-          <p
-            data-testid="voice-call-line"
-            className={cn(
-              "line-clamp-3 min-h-[3.75rem] min-w-0 flex-1 break-words text-sm leading-relaxed",
-              mode === "speaking" && !heard ? "text-foreground/80" : "text-muted-foreground",
-            )}
-          >
-            {line}
-          </p>
+          <div className="min-h-[3.75rem] min-w-0 flex-1 text-sm leading-relaxed">
+            {/* What is heard grows at its end, so past three lines its start is what is cut. */}
+            <div className={cn(heard && "flex max-h-[3lh] flex-col justify-end overflow-hidden")}>
+              <p
+                data-testid="voice-call-line"
+                className={cn("break-words", heard ? "shrink-0 text-foreground" : "line-clamp-3 text-foreground/80")}
+              >
+                {line}
+              </p>
+            </div>
+          </div>
           {countdown && (
             <VoiceCountdown endsAt={countdown.endsAt} totalMs={countdown.totalMs} onCancel={countdown.onCancel} />
           )}

@@ -1,6 +1,6 @@
 /**
- * The reader of a voice conversation (F-24): a button naming the voice that
- * reads replies, and a list of the browser's voices of the recognition
+ * The reader of a voice conversation (F-24): a button with the short name of
+ * the voice that reads replies, and a list of the browser's voices of the recognition
  * language to choose another. The choice is the voice settings' own.
  */
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
@@ -10,8 +10,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useT } from "@/browser/webview/i18n";
 import { browserSpeechSynthesis } from "@/browser/webview/remote/voiceCall";
 import {
+  defaultVoiceFor,
+  shortVoiceName,
   updateVoiceSettings,
-  voiceLanguageBase,
   voicesFor,
   type VoiceChoice,
 } from "@/browser/webview/remote/voiceSettings";
@@ -21,31 +22,21 @@ import { useVoiceSettings } from "./use-voice-send";
 export type ReaderVoices = {
   /** The browser's voices of the language, online ones first. */
   voices: VoiceChoice[];
-  /** The name of the voice that reads when none is chosen, or null when the browser has none. */
-  defaultName: string | null;
+  /** The voice that reads when none is chosen, or null when the browser has none. */
+  defaultVoice: VoiceChoice | null;
 };
-
-// The browser's voice for `language` when none is chosen: its own region first.
-function defaultVoiceName(voices: readonly SpeechSynthesisVoice[], language: string): string | null {
-  const tagOf = (voice: SpeechSynthesisVoice) => voice.lang.replace("_", "-").toLowerCase();
-  const wanted = language.toLowerCase();
-  const base = voiceLanguageBase(language);
-  return (
-    voices.find((voice) => tagOf(voice) === wanted)?.name ??
-    voices.find((voice) => voiceLanguageBase(tagOf(voice)) === base)?.name ??
-    null
-  );
-}
 
 /** The browser's voices for `language`, following the list as the browser fills it in. */
 export function useReaderVoices(language: string): ReaderVoices {
-  const [found, setFound] = useState<ReaderVoices>({ voices: [], defaultName: null });
+  const [found, setFound] = useState<ReaderVoices>({ voices: [], defaultVoice: null });
   useEffect(() => {
     const synthesis = browserSpeechSynthesis(globalThis);
     if (!synthesis) return;
     const read = () => {
       const all = synthesis.synth.getVoices();
-      setFound({ voices: voicesFor(all, language), defaultName: defaultVoiceName(all, language) });
+      const offered = voicesFor(all, language);
+      const uri = defaultVoiceFor(all, language)?.voiceURI;
+      setFound({ voices: offered, defaultVoice: offered.find((voice) => voice.uri === uri) ?? null });
     };
     read();
     synthesis.synth.addEventListener?.("voiceschanged", read);
@@ -58,17 +49,17 @@ export function useReaderVoices(language: string): ReaderVoices {
 export const VoiceReaderPicker: FC<{ language: string }> = ({ language }) => {
   const t = useT();
   const settings = useVoiceSettings();
-  const { voices, defaultName } = useReaderVoices(language);
+  const { voices, defaultVoice } = useReaderVoices(language);
   const [open, setOpen] = useState(false);
   const chosen = voices.find((voice) => voice.uri === settings.voice) ?? null;
-  const shownName = chosen?.name ?? defaultName ?? t("remote.voiceSettings.voiceDefault");
+  const shown = chosen ?? defaultVoice;
+  const defaultLabel = t("remote.voiceSettings.voiceDefault");
+  const shownName = shown?.name ?? defaultLabel;
   const label = t("remote.voiceReader.label");
   const rows: Array<{ uri: string | null; name: string }> = [
     {
       uri: null,
-      name: defaultName
-        ? t("remote.voiceReader.defaultNamed", { name: defaultName })
-        : t("remote.voiceSettings.voiceDefault"),
+      name: defaultVoice ? t("remote.voiceReader.defaultNamed", { name: defaultVoice.name }) : defaultLabel,
     },
     ...voices.map((voice) => ({
       uri: voice.uri,
@@ -85,7 +76,7 @@ export const VoiceReaderPicker: FC<{ language: string }> = ({ language }) => {
           title={label}
           className="flex h-7 min-w-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground/90 focus-visible:focus-ring"
         >
-          <span className="min-w-0 truncate">{shownName}</span>
+          <span className="min-w-0 truncate">{shortVoiceName(shownName)}</span>
           <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
         </button>
       </PopoverTrigger>

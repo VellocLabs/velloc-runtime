@@ -673,6 +673,7 @@ describe('the browser speaker', () => {
     voice: unknown
     rate: number
     volume: number
+    onstart: (() => void) | null
     onend: (() => void) | null
     onerror: (() => void) | null
     onboundary: ((event: { charIndex: number }) => void) | null
@@ -691,6 +692,7 @@ describe('the browser speaker', () => {
       voice: unknown = null
       rate = 1
       volume = 1
+      onstart: (() => void) | null = null
       onend: (() => void) | null = null
       onerror: (() => void) | null = null
       onboundary: ((event: { charIndex: number }) => void) | null = null
@@ -720,6 +722,100 @@ describe('the browser speaker', () => {
     speaker.cancel()
     await second
     expect(synth.cancel).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads in the online voice of the language when none is chosen', () => {
+    const voices = [
+      { lang: 'zh-HK', voiceURI: 'hiugaai', localService: false },
+      { lang: 'zh-CN', voiceURI: 'huihui', localService: true },
+      { lang: 'zh-CN', voiceURI: 'xiaoxiao', localService: false },
+    ]
+    const { spoken, asSynth, Utterance } = browser(voices)
+    void createBrowserSpeaker(asSynth, Utterance, 'zh-CN').speak('你好')
+    expect(spoken[0]!.voice).toBe(voices[2])
+  })
+
+  it('reads what an online voice fails to read in a system voice, and tries online again later', async () => {
+    vi.useFakeTimers()
+    try {
+      const voices = [
+        { lang: 'zh-CN', voiceURI: 'huihui', localService: true },
+        { lang: 'zh-CN', voiceURI: 'xiaoxiao', localService: false },
+      ]
+      const { spoken, asSynth, Utterance } = browser(voices)
+      const speaker = createBrowserSpeaker(asSynth, Utterance, 'zh-CN')
+      const first = speaker.speak('你好')
+      spoken[0]!.onerror?.()
+      expect(spoken[1]!.voice).toBe(voices[0])
+      expect(spoken[1]!.text).toBe('你好')
+      spoken[1]!.onend?.()
+      await first
+      void speaker.speak('再见')
+      expect(spoken[2]!.voice).toBe(voices[0])
+      vi.advanceTimersByTime(61_000)
+      void speaker.speak('又来了')
+      expect(spoken[3]!.voice).toBe(voices[1])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ends a sentence that fails when no system voice speaks the language', async () => {
+    const { spoken, asSynth, Utterance } = browser([
+      { lang: 'zh-CN', voiceURI: 'xiaoxiao', localService: false },
+      { lang: 'en-US', voiceURI: 'david', localService: true },
+    ])
+    const read = createBrowserSpeaker(asSynth, Utterance, 'zh-CN').speak('你好')
+    spoken[0]!.onerror?.()
+    await read
+    expect(spoken).toHaveLength(1)
+  })
+
+  it('goes on from about where it was when lowered in a voice that reports no words', () => {
+    vi.useFakeTimers()
+    try {
+      const { spoken, asSynth, Utterance } = browser([])
+      const chinese = createBrowserSpeaker(asSynth, Utterance, 'zh-CN')
+      void chinese.speak('一二三四五六七八九十一二三四五六七八九十')
+      chinese.setDucked?.(true)
+      expect(spoken[1]!.text).toBe('一二三四五六七八九十一二三四五六七八九十')
+      spoken[1]!.onstart?.()
+      vi.advanceTimersByTime(2_000)
+      chinese.setDucked?.(false)
+      expect(spoken[2]!.text).toBe('九十一二三四五六七八九十')
+      spoken[2]!.onstart?.()
+      vi.advanceTimersByTime(500)
+      chinese.pause?.()
+      vi.advanceTimersByTime(10_000)
+      chinese.resume?.()
+      vi.advanceTimersByTime(500)
+      chinese.setDucked?.(true)
+      expect(spoken[3]!.text).toBe('三四五六七八九十')
+      const english = createBrowserSpeaker(asSynth, Utterance, 'en-US')
+      void english.speak('The quick brown fox jumps over the lazy dog')
+      spoken[4]!.onstart?.()
+      vi.advanceTimersByTime(1_000)
+      english.setDucked?.(true)
+      expect(spoken[5]!.text).toBe('brown fox jumps over the lazy dog')
+      spoken[5]!.onstart?.()
+      vi.advanceTimersByTime(60_000)
+      english.setDucked?.(false)
+      expect(spoken[6]!.text).toBe('dog')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reads in a Cantonese voice only when it was chosen', () => {
+    const voices = [
+      { lang: 'zh-HK', voiceURI: 'hiugaai', localService: false },
+      { lang: 'zh-CN', voiceURI: 'xiaoxiao', localService: false },
+    ]
+    const { spoken, asSynth, Utterance } = browser(voices)
+    void createBrowserSpeaker(asSynth, Utterance, 'zh-CN').speak('你好')
+    expect(spoken[0]!.voice).toBe(voices[1])
+    void createBrowserSpeaker(asSynth, Utterance, 'zh-CN', () => ({ voice: 'hiugaai', rate: 1 })).speak('你好')
+    expect(spoken[1]!.voice).toBe(voices[0])
   })
 
   it('uses the chosen voice and speed', () => {

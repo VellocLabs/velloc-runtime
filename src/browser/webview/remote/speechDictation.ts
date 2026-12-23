@@ -120,8 +120,11 @@ export function dictationLanguage(locale: Locale, browserLanguages: readonly str
   return DEFAULT_SPEECH_LANGUAGE[locale]
 }
 
-/** A language dictation can be set to: its recognition tag, and its name in that language. */
-export type DictationLanguage = { tag: string; name: string }
+/**
+ * A language dictation can be set to: its recognition tag, its name in that
+ * language, and a shorter form of the name where a button needs one.
+ */
+export type DictationLanguage = { tag: string; name: string; short?: string }
 
 /**
  * The languages the person can set dictation to. A fixed list: the browser
@@ -130,11 +133,11 @@ export type DictationLanguage = { tag: string; name: string }
  * deliberately not catalog entries.
  */
 export const DICTATION_LANGUAGES: readonly DictationLanguage[] = [
-  { tag: 'zh-CN', name: '中文（普通话，简体）' },
-  { tag: 'zh-TW', name: '中文（國語，繁體）' },
-  { tag: 'zh-HK', name: '中文（粵語，香港）' },
-  { tag: 'en-US', name: 'English (United States)' },
-  { tag: 'en-GB', name: 'English (United Kingdom)' },
+  { tag: 'zh-CN', name: '中文（普通话，简体）', short: '中文（简体）' },
+  { tag: 'zh-TW', name: '中文（國語，繁體）', short: '中文（繁體）' },
+  { tag: 'zh-HK', name: '中文（粵語，香港）', short: '粵語' },
+  { tag: 'en-US', name: 'English (United States)', short: 'English (US)' },
+  { tag: 'en-GB', name: 'English (United Kingdom)', short: 'English (UK)' },
   { tag: 'ja-JP', name: '日本語' },
   { tag: 'ko-KR', name: '한국어' },
   { tag: 'es-ES', name: 'Español (España)' },
@@ -221,6 +224,13 @@ export function dictationLanguageName(tag: string): string {
   } catch {
     return tag
   }
+}
+
+/** `dictationLanguageName`, in the shorter form where the list has one. */
+export function dictationLanguageShortName(tag: string): string {
+  const lower = tag.toLowerCase()
+  const offered = DICTATION_LANGUAGES.find(language => language.tag.toLowerCase() === lower)
+  return offered?.short ?? dictationLanguageName(tag)
 }
 
 // The page's storage, or null where the browser refuses it.

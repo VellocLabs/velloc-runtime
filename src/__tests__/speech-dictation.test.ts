@@ -17,6 +17,7 @@ import {
   dictationFailureOf,
   dictationLanguage,
   dictationLanguageName,
+  dictationLanguageShortName,
   joinDictation,
   readDictationChoice,
   resolveDictationLanguage,
@@ -683,6 +684,9 @@ describe('the language the person chooses', () => {
     expect(dictationLanguageName('en-CA')).toMatch(/English/)
     expect(dictationLanguageName('en-CA')).toMatch(/Canad/)
     expect(dictationLanguageName('not a tag')).toBe('not a tag')
+    expect(dictationLanguageShortName('zh-CN')).toBe('中文（简体）')
+    expect(dictationLanguageShortName('ja-JP')).toBe('日本語')
+    expect(dictationLanguageShortName('not a tag')).toBe('not a tag')
   })
 })
 

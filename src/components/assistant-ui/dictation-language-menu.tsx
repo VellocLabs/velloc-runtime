@@ -10,8 +10,13 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useT } from "@/browser/webview/i18n";
-import { DICTATION_LANGUAGES, dictationLanguageName } from "@/browser/webview/remote/speechDictation";
+import {
+  DICTATION_LANGUAGES,
+  dictationLanguageName,
+  dictationLanguageShortName,
+} from "@/browser/webview/remote/speechDictation";
 import { createTypeAheadBuffer, typeAheadMatch } from "@/lib/typeAhead";
+import { cn } from "@/lib/utils";
 
 const ROW_SELECTOR = '[role="menuitemradio"], [role="menuitem"]';
 
@@ -50,16 +55,18 @@ function moveThroughRows(event: KeyboardEvent<HTMLElement>, typed: (key: string)
 /**
  * The language button and its list, which ends with the voice settings.
  * `choice` is the chosen tag, or null for automatic; `language` is the tag
- * being recognised either way.
+ * being recognised either way. The button shows the tag, or with `named` the
+ * language's name where its container is wide enough.
  */
 export const DictationLanguageMenu: FC<{
   choice: string | null;
   language: string;
   automatic: string;
   disabled: boolean;
+  named?: boolean;
   onPick: (tag: string | null) => void;
   onOpenSettings: () => void;
-}> = ({ choice, language, automatic, disabled, onPick, onOpenSettings }) => {
+}> = ({ choice, language, automatic, disabled, named = false, onPick, onOpenSettings }) => {
   const t = useT();
   const [open, setOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
@@ -85,9 +92,12 @@ export const DictationLanguageMenu: FC<{
               data-language={language}
               aria-label={label}
               disabled={disabled}
-              className="aui-composer-dictation-language h-8 min-w-8 rounded-full px-1.5 text-[11px] font-semibold uppercase text-muted-foreground"
+              className="aui-composer-dictation-language h-8 min-w-8 rounded-full px-1.5 text-[11px] font-semibold text-muted-foreground"
             >
-              {language}
+              {named && (
+                <span className="hidden text-xs font-normal @md:inline">{dictationLanguageShortName(language)}</span>
+              )}
+              <span className={cn("uppercase", named && "@md:hidden")}>{language}</span>
             </Button>
           </PopoverTrigger>
         </TooltipTrigger>

@@ -339,6 +339,7 @@ describe('voice conversation button', () => {
     const buttons = Array.from(screen.getByTestId('voice-call-panel').querySelectorAll('button')).map(b => b.dataset.testid)
     expect(buttons.slice(-3)).toEqual(['voice-reader', 'composer-dictation-language', 'voice-call-settings'])
     expect(screen.getAllByTestId('composer-dictation-language')).toHaveLength(1)
+    expect(language()!.textContent).toContain('English (US)')
     fireEvent.click(screen.getByTestId('voice-call-mute'))
     expect(screen.getByTestId('voice-call-mute').getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByTestId('voice-call-panel').getAttribute('data-muted')).toBe('true')
@@ -422,7 +423,7 @@ describe('voice conversation button', () => {
     stubVoiceSupport()
     voices = [
       { lang: 'en-US', name: 'Ava', voiceURI: 'ava', localService: true },
-      { lang: 'en-GB', name: 'Ryan', voiceURI: 'ryan', localService: false },
+      { lang: 'en-GB', name: 'Microsoft Ryan Online (Natural) - English (United Kingdom)', voiceURI: 'ryan', localService: false },
       { lang: 'zh-CN', name: 'Xiaoxiao', voiceURI: 'xiaoxiao', localService: false },
     ]
     render(createElement(Harness, {}))
@@ -433,6 +434,7 @@ describe('voice conversation button', () => {
     const rows = screen.getAllByTestId('voice-reader-option')
     expect(rows.map(row => row.getAttribute('data-uri'))).toEqual(['default', 'ryan', 'ava'])
     expect(rows[0]!.getAttribute('aria-checked')).toBe('true')
+    expect(rows[1]!.textContent).toContain('Microsoft Ryan Online (Natural) - English (United Kingdom)')
     fireEvent.click(rows[1]!)
     expect(voiceSettings().voice).toBe('ryan')
     expect(reader().textContent).toBe('Ryan')

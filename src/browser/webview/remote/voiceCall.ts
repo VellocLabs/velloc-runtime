@@ -20,12 +20,14 @@ import {
 } from './speechDictation'
 import {
   applyVoiceEdit,
+  defaultVoiceFor,
   isVoiceEdit,
   matchVoiceCommand,
   type VoiceAction,
   type VoiceBargeIn,
   type VoicePhrases,
   type VoiceSendMode,
+  voiceOffered,
 } from './voiceSettings'
 
 /** How long a pause in speech lasts before what was said is sent, unless set. */
@@ -703,16 +705,32 @@ export function replyText(messages: readonly ReplySourceMessage[], before: strin
 
 // The volume a reading drops to while the person talks over it.
 const DUCKED_VOLUME = 0.1
+// How long system voices read after an online one failed, before it is tried again.
+const ONLINE_RETRY_MS = 60_000
+// Characters read in a second at speed 1, a little under what voices do.
+const UNSPACED_PER_SECOND = 4
+const SPACED_PER_SECOND = 12
+
+/**
+ * About where in `text` a voice is after reading for `ms` from `from`, at a
+ * word's start: for voices that do not report the words they reach.
+ */
+function readingPosition(text: string, from: number, ms: number, rate: number): number {
+  const unspaced = /[\u3040-\u30ff\u3400-\u9fff]/.test(text)
+  const read = Math.floor((ms / 1000) * rate * (unspaced ? UNSPACED_PER_SECOND : SPACED_PER_SECOND))
+  const at = Math.min(text.length - 1, from + read)
+  return Math.max(from, unspaced ? at : text.lastIndexOf(' ', at) + 1)
+}
 
 /** The reading voice and speed a speaker uses, read for each sentence. */
 export type SpeakerVoice = { voice: string | null; rate: number }
 
 /**
  * A speaker over the browser's speech synthesis: the voice `prefs` names
- * where the browser has it, else `language`'s. Lowering the volume of a
+ * where the browser has it, else `language`'s default. Lowering the volume of a
  * sentence being read reads the rest of it again, from the last word
  * reached, at the lower volume: the browser fixes an utterance's volume when
- * it starts.
+ * it starts. What an online voice fails to read is read in a system voice.
  */
 export function createBrowserSpeaker(
   synth: SpeechSynthesis,
@@ -720,20 +738,16 @@ export function createBrowserSpeaker(
   language: string,
   prefs: () => SpeakerVoice = () => ({ voice: null, rate: 1 }),
 ): Speaker {
-  const wanted = language.toLowerCase()
-  const base = wanted.split('-')[0]!
   const pickVoice = () => {
-    const voices = synth.getVoices()
-    const tagOf = (voice: SpeechSynthesisVoice) => voice.lang.replace('_', '-').toLowerCase()
+    const all = synth.getVoices()
+    const system = Date.now() < systemUntil ? all.filter(voice => voice.localService) : []
+    const voices = defaultVoiceFor(system, language) ? system : all
     const chosen = prefs().voice
     // The chosen voice reads only text of its own language.
     return (
       (chosen
-        ? voices.find(voice => voice.voiceURI === chosen && tagOf(voice).split('-')[0] === base)
-        : undefined) ??
-      voices.find(voice => tagOf(voice) === wanted) ??
-      voices.find(voice => tagOf(voice).split('-')[0] === base) ??
-      null
+        ? voices.find(voice => voice.voiceURI === chosen && voiceOffered(voice, language))
+        : undefined) ?? defaultVoiceFor(voices, language)
     )
   }
   // The sentence being read, how far into it the reading has got, and its end.
@@ -742,11 +756,24 @@ export function createBrowserSpeaker(
   let current: SpeechSynthesisUtterance | null = null
   let ducked = false
   let paused = false
+  // Until when only system voices read, after an online one failed.
+  let systemUntil = 0
+  // When the utterance being spoken became audible, while it has reported no word.
+  let unreportedSince: number | null = null
+  let pausedAt = 0
+
+  // Moves the sentence on by the time read, where the voice reports no words.
+  const estimateProgress = (playing: NonNullable<typeof job>) => {
+    if (unreportedSince === null) return
+    playing.at = readingPosition(playing.text, playing.at, Date.now() - unreportedSince, prefs().rate)
+    unreportedSince = null
+  }
 
   const detach = () => {
     const old = current
     current = null
     if (!old) return
+    old.onstart = null
     old.onend = null
     old.onerror = null
     old.onboundary = null
@@ -760,8 +787,14 @@ export function createBrowserSpeaker(
     if (voice) utterance.voice = voice
     utterance.rate = prefs().rate
     utterance.volume = ducked ? DUCKED_VOLUME : 1
+    unreportedSince = null
+    utterance.onstart = () => {
+      if (current === utterance) unreportedSince = Date.now()
+    }
     utterance.onboundary = event => {
-      if (current === utterance) playing.at = start + (event?.charIndex ?? 0)
+      if (current !== utterance) return
+      unreportedSince = null
+      playing.at = start + (event?.charIndex ?? 0)
     }
     const finish = () => {
       if (current !== utterance) return
@@ -770,7 +803,15 @@ export function createBrowserSpeaker(
       playing.resolve()
     }
     utterance.onend = finish
-    utterance.onerror = finish
+    utterance.onerror = () => {
+      if (current !== utterance) return
+      const systemVoices = synth.getVoices().filter(other => other.localService)
+      if (voice?.localService !== false || !defaultVoiceFor(systemVoices, language)) return finish()
+      systemUntil = Date.now() + ONLINE_RETRY_MS
+      estimateProgress(playing)
+      detach()
+      play(playing)
+    }
     current = utterance
     synth.speak(utterance)
   }
@@ -786,6 +827,7 @@ export function createBrowserSpeaker(
       if (ducked === next) return
       ducked = next
       if (!job || !current) return
+      estimateProgress(job)
       detach()
       synth.cancel()
       play(job)
@@ -793,11 +835,14 @@ export function createBrowserSpeaker(
     pause() {
       if (paused) return
       paused = true
+      pausedAt = Date.now()
       synth.pause()
     },
     resume() {
       if (!paused) return
       paused = false
+      // Time paused is not time read.
+      if (unreportedSince !== null) unreportedSince += Date.now() - Math.max(pausedAt, unreportedSince)
       synth.resume()
     },
     cancel() {
