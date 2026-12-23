@@ -38,4 +38,15 @@ describe('check_address', () => {
   it('gives up after its time and names what is missing', async () => {
     expect((await run({ a: 0, b: 99 }, 3)).missing).toEqual(['b'])
   })
+  it('ends in time when every answer is slow, counting what was not asked as missing', async () => {
+    let clock = 0
+    const paths = Array.from({ length: 100 }, (_, i) => String(i))
+    const asked: string[] = []
+    const missing = await untilServed({
+      paths, parallel: 1, deadline: 5 * 60_000, now: () => clock, wait: async (ms: number) => { clock += ms },
+      ok: async (p: string) => { asked.push(p); clock += 60_000; return false },
+    })
+    expect(missing).toHaveLength(100)
+    expect(asked).toHaveLength(6)
+  })
 })

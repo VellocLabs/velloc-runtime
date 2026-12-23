@@ -259,17 +259,32 @@ jobs:
           HOST: ${{ secrets.E2E_SITE_HOST }}
           SHA: ${{ needs.plan.outputs.runtime }}
           V: ${{ needs.plan.outputs.interface_version }}
+          PART: ${{ inputs.part }}
+          ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
+          # A part from the zip would keep its whole circle from a release, so
+          # what may be a passing error ends its first attempt: the ring runs
+          # it again, and the second one tests from the zip.
+          unsure() {
+            if [ -n "$PART" ] && [ "$ATTEMPT" = 1 ]; then echo "::error::$1"; exit 1; fi
+            echo "::warning::$1: the site is served on the runner"; exit 0
+          }
           [ -n "$HOST" ] || { echo "no E2E_SITE_HOST: the site is served on the runner"; exit 0; }
           HOST_REST=${HOST#*.}; echo "::add-mask::${HOST_REST%%.*}"
-          ID=$(gh api "repos/$SOURCE_REPO/commits/$SHA/status" \
-            --jq '[.statuses[] | select(.context == "e2e-address" and .state == "success") | .description][0] // empty') || ID=''
+          ID=unread
+          for WAIT in 5 20 0; do
+            ID=$(gh api "repos/$SOURCE_REPO/commits/$SHA/status" \
+              --jq '[.statuses[] | select(.context == "e2e-address" and .state == "success") | .description][0] // empty') && break
+            ID=unread; sleep "$WAIT"
+          done
+          [ "$ID" != unread ] || unsure "the status of $SHA cannot be read"
           [[ "$ID" =~ ^candidate-v[0-9]+-[0-9a-f]{7,}-[0-9]+$ ]] || { echo "$SHA has no fixed address: the site is served on the runner"; exit 0; }
-          GOT=$(curl -fsS --retry 3 --max-time 20 "https://r-${SHA:0:8}-$HOST/runtime/v$V/build-info.json" 2>/dev/null \
+          GOT=$(curl -fsS --retry 5 --retry-all-errors --max-time 20 "https://r-${SHA:0:8}-$HOST/runtime/v$V/build-info.json" 2>/dev/null \
             | jq -r '"\(.sourceCommit) \(.candidateId)"' 2>/dev/null) || GOT=''
-          [ "$GOT" = "$SHA $ID" ] || { echo "::warning::the fixed address of $SHA does not serve $ID: the site is served on the runner"; exit 0; }
-          echo "Runtime site: the fixed address of $ID"
+          [ "$GOT" = "$SHA $ID" ] || unsure "the fixed address of $SHA does not serve $ID"
+          # publish_beta_check.py (velloc-internal) reads this line.
+          echo "Runtime site: the fixed address of $ID, built from $SHA"
           echo "candidate=$ID" >> "$GITHUB_OUTPUT"
       - id: candidate
         name: Take the commit's candidate

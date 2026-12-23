@@ -8,7 +8,9 @@ name: F · Fixed address for e2e
 # The commit's status `e2e-address` tells the result, and that is what the
 # repository that tests reads: `success` with the candidate id once every file
 # of it loads; `failure` when it did not work, and the commit is then tested
-# from its zip as before, which no release may count.
+# from its zip as before, which no release may count. A commit that has a
+# working address keeps it: a second build of it is not put there, since tests
+# may be loading the first.
 #
 # Security: the workers.dev name belongs to the account and is private. This log
 # is public: the name is masked, wrangler's own output is never printed, and the
@@ -22,44 +24,61 @@ on:
       candidate_run:
         description: The id of a finished, successful run of build-beta.yml
         required: true
+      commit:
+        description: The commit it built, 40 characters
+        required: true
 
 concurrency:
-  group: e2e-address-${{ inputs.candidate_run }}
+  group: e2e-address-${{ inputs.commit }}
   cancel-in-progress: false
 
 permissions:
   contents: read
   actions: read
-  statuses: write
+  statuses: read
 
 jobs:
   address:
     if: ${{ github.repository == 'VellocLabs/velloc-runtime' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      id: ${{ steps.meta.outputs.id }}
     env:
       WRANGLER_PKG: wrangler@4.120.0
       WORKER: velloc-runtime-e2e
       CANDIDATE_RUN: ${{ inputs.candidate_run }}
+      COMMIT: ${{ inputs.commit }}
       GH_TOKEN: ${{ github.token }}
     steps:
       # Security: the same rule as promote's, so a failed gate's candidate is
       # never served as tested code.
-      - name: Check the candidate run
+      - id: check
+        name: Check the candidate run
         run: |
           set -euo pipefail
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::commit is not a commit id"; exit 1; }
           [[ "$CANDIDATE_RUN" =~ ^[0-9]+$ ]] || { echo "::error::candidate_run is not a run id"; exit 1; }
           STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$CANDIDATE_RUN" --jq '"\(.path) \(.status) \(.conclusion)"')
           [ "$STATE" = '.github/workflows/build-beta.yml completed success' ] || {
             echo "::error::run $CANDIDATE_RUN is $STATE; an address takes a successful build-beta.yml run"; exit 1; }
-      - uses: actions/checkout@v7
+          HAS=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/status" \
+            --jq '[.statuses[] | select(.context == "e2e-address" and .state == "success") | .description][0] // empty')
+          if [ -n "$HAS" ]; then
+            echo "$COMMIT has the address of $HAS already" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "has=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: ${{ !steps.check.outputs.has }}
+        uses: actions/checkout@v7
         with:
           sparse-checkout: scripts
           persist-credentials: false
-      - uses: actions/setup-node@v7
+      - if: ${{ !steps.check.outputs.has }}
+        uses: actions/setup-node@v7
         with:
           node-version: 22
-      - uses: actions/download-artifact@v7
+      - if: ${{ !steps.check.outputs.has }}
+        uses: actions/download-artifact@v7
         with:
           name: candidate
           path: artifact
@@ -67,25 +86,27 @@ jobs:
           github-token: ${{ github.token }}
       - id: meta
         name: Verify artifact
+        if: ${{ !steps.check.outputs.has }}
         run: |
           set -euo pipefail
           (cd artifact && sha256sum -c SHA256SUMS)
           M=artifact/manifest.json
           test "$(jq -r '.workflowRunId | tostring' "$M")" = "$CANDIDATE_RUN"
-          COMMIT=$(jq -r .sourceCommit "$M"); V=$(jq -r .interfaceVersion "$M"); ID=$(jq -r .candidateId "$M")
-          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ && "$V" =~ ^[0-9]+$ && "$ID" =~ ^candidate-v[0-9]+-[0-9a-f]{7,}-[0-9]+$ ]] || {
-            echo "::error::the manifest names no commit, version or id"; exit 1; }
+          test "$(jq -r .sourceCommit "$M")" = "$COMMIT"
+          V=$(jq -r .interfaceVersion "$M"); ID=$(jq -r .candidateId "$M")
+          [[ "$V" =~ ^[0-9]+$ && "$ID" =~ ^candidate-v[0-9]+-[0-9a-f]{7,}-[0-9]+$ ]] || {
+            echo "::error::the manifest names no version or id"; exit 1; }
           unzip -q artifact/runtime.zip -d candidate
           test -f "candidate/site/runtime/v$V/index.html"
           # Only an address of its own, on workers.dev; the candidate's
           # wrangler.toml names neither.
           { printf 'workers_dev = true\npreview_urls = true\n'; cat candidate/wrangler.toml; } > candidate/e2e.toml
-          printf 'commit=%s\nversion=%s\nid=%s\n' "$COMMIT" "$V" "$ID" >> "$GITHUB_OUTPUT"
+          printf 'version=%s\nid=%s\n' "$V" "$ID" >> "$GITHUB_OUTPUT"
       - name: Upload
+        if: ${{ !steps.check.outputs.has }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          COMMIT: ${{ steps.meta.outputs.commit }}
         run: |
           set -euo pipefail
           SUB=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
@@ -104,26 +125,41 @@ jobs:
           fi
           echo "ADDRESS=https://r-${COMMIT:0:8}-$WORKER.$SUB.workers.dev/" >> "$GITHUB_ENV"
       - name: Wait until every file loads
+        if: ${{ !steps.check.outputs.has }}
         env:
-          COMMIT: ${{ steps.meta.outputs.commit }}
           V: ${{ steps.meta.outputs.version }}
           ID: ${{ steps.meta.outputs.id }}
         run: node scripts/check_address.mjs --site candidate/site --commit "$COMMIT" --candidate-id "$ID" --version "$V" --minutes 10
+
+  # A job of its own, so that a failure at any step above, its timeout
+  # included, is told as well: a commit without a status is never tested.
+  tell:
+    needs: address
+    if: ${{ always() && needs.address.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      statuses: write
+    steps:
       - name: Tell the result on the commit
-        if: ${{ !cancelled() && steps.meta.outputs.commit }}
         env:
-          COMMIT: ${{ steps.meta.outputs.commit }}
-          ID: ${{ steps.meta.outputs.id }}
-          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ inputs.commit }}
+          ID: ${{ needs.address.outputs.id }}
+          STATE: ${{ needs.address.result == 'success' && 'success' || 'failure' }}
         run: |
+          set -euo pipefail
+          HAS=$(gh api "repos/$GITHUB_REPOSITORY/commits/$COMMIT/status" \
+            --jq '[.statuses[] | select(.context == "e2e-address" and .state == "success")] | length')
+          if [ "$HAS" != 0 ]; then echo "$COMMIT keeps its working address"; exit 0; fi
           gh api -X POST "repos/$GITHUB_REPOSITORY/statuses/$COMMIT" -f context=e2e-address -f state="$STATE" \
             -f description="$ID" -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --silent
-          echo "$COMMIT: e2e-address $STATE ($ID)" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "$COMMIT: e2e-address $STATE ${ID:+($ID)}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # Without an address the commit is still tested, from its zip.
   start-e2e:
-    needs: address
-    if: ${{ !cancelled() && needs.address.result != 'skipped' }}
+    needs: [address, tell]
+    if: ${{ always() && needs.address.result != 'skipped' }}
     uses: ./.github/workflows/e2e-start.yml
     secrets: inherit
     permissions: {}

@@ -357,7 +357,8 @@ describe('Workflow A retires superseded candidates after the beta deploy', () =>
   it('runs only after deploy, on the commit `source` resolved', () => {
     expect([retire.needs].flat().sort()).toEqual(['deploy', 'pack', 'source'])
     const checkout = retire.steps.find(s => s.uses?.startsWith('actions/checkout@'))
-    expect(checkout?.with?.ref).toBe('${{ needs.source.outputs.commit }}')
+    // Flags and script of one commit: an unknown flag is ignored, not refused.
+    expect(checkout?.with?.ref).toBe('${{ github.sha }}')
     expect(retire.permissions).toEqual({ contents: 'read', actions: 'write' })
   })
 

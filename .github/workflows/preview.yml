@@ -55,13 +55,30 @@ jobs:
             STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.status) \(.conclusion)"') || STATE=''
           done
           [ "$STATE" = 'completed success' ] || { echo "::error::run $RUN is $STATE; the preview keeps its build"; exit 1; }
+
+  # A job of its own: the preview does not depend on it.
+  address:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Starts e2e-address.yml.
+      actions: write
+    steps:
       - name: Have its fixed address made
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN: ${{ steps.build.outputs.run }}
-        run: >-
-          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/e2e-address.yml/dispatches"
-          -f ref=main -f "inputs[candidate_run]=$RUN"
+          RUN: ${{ needs.build.outputs.run }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for WAIT in 10 60 0; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/e2e-address.yml/dispatches" \
+              -f ref=main -f "inputs[candidate_run]=$RUN" -f "inputs[commit]=$SHA" && exit 0
+            sleep "$WAIT"
+          done
+          echo "::error::$SHA gets no address, so its e2e does not start; start e2e-address.yml by hand"
+          exit 1
 
   deploy:
     needs: build

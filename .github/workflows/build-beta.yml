@@ -828,9 +828,11 @@ jobs:
     env:
       RETAIN: 3
     steps:
+      # This workflow's own commit, not the candidate's: an older script would
+      # ignore a --protect flag it does not know and delete what that keeps.
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.source.outputs.commit }}
+          ref: ${{ github.sha }}
 
       - uses: actions/setup-node@v7
         with:

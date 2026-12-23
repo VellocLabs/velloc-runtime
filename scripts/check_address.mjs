@@ -27,14 +27,14 @@ export function sitePaths(dir) {
   return out.map(p => p.replace(/(^|\/)index\.html$/, '$1')).sort()
 }
 
-/** The entries of `paths` for which `ok(path)` is not true, asked `parallel` at a time. */
-export async function missingPaths(paths, ok, parallel) {
+/** The entries of `paths` for which `ok(path)` is not true, asked `parallel` at a time; once `late()`, the rest unasked. */
+export async function missingPaths(paths, ok, parallel, late = () => false) {
   const missing = []
   let next = 0
   await Promise.all(Array.from({ length: Math.min(parallel, paths.length) }, async () => {
     while (next < paths.length) {
       const at = paths[next++]
-      if (await ok(at) !== true) missing.push(at)
+      if (late() || await ok(at) !== true) missing.push(at)
     }
   }))
   return missing.sort()
@@ -49,7 +49,7 @@ export async function untilServed({ paths, ok, parallel, deadline, now = Date.no
   let missing = paths
   for (;;) {
     const asked = missing.length
-    missing = await missingPaths(missing, ok, parallel)
+    missing = await missingPaths(missing, ok, parallel, () => now() > deadline)
     log(`${asked - missing.length} of ${asked} file(s) answered`)
     if (!missing.length || now() + waitMs > deadline) return missing
     await wait(waitMs)
@@ -61,9 +61,12 @@ async function main() {
   const origin = process.env.ADDRESS
   if (!origin) throw new Error('ADDRESS is not set')
   const url = p => new URL(p.split('/').map(encodeURIComponent).join('/'), origin.endsWith('/') ? origin : `${origin}/`)
-  const get = p => fetch(url(p), { headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.timeout(60_000) })
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms))
   const deadline = Date.now() + Number(args.minutes ?? 10) * 60_000
+  const get = p => fetch(url(p), {
+    headers: { 'cache-control': 'no-cache' },
+    signal: AbortSignal.timeout(Math.min(60_000, Math.max(1_000, deadline - Date.now()))),
+  })
 
   const info = `runtime/v${args.version}/build-info.json`
   for (;;) {
