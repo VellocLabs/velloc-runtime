@@ -1112,6 +1112,18 @@ describe('release workflow contract', () => {
     expect(body).toContain('E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards')
   })
 
+  it('release-e2e starts each shard on the Windows version the suite planned, in a group of its own when asked for one', () => {
+    const body = read('release-e2e.yml')
+    const doc = parse(body)
+    expect(doc.on.workflow_dispatch.inputs.os).toHaveProperty('default', '')
+    expect(doc.env.E2E_OS).toBe("${{ inputs.os || github.event.client_payload.os || 'auto' }}")
+    expect(doc.jobs.plan.outputs.os).toBe('${{ steps.plan.outputs.os }}')
+    // An older suite plans no `os`: every shard stays on windows-latest.
+    expect(doc.jobs.e2e['runs-on']).toBe(
+      "${{ fromJson(needs.plan.outputs.os || '{}')[format('{0}', matrix.shard)] || 'windows-latest' }}")
+    expect(doc.concurrency.group).toContain("format('-os-{0}', inputs.os || github.event.client_payload.os)")
+  })
+
   it('release-e2e reads the runtime from its own repository, whichever one runs it', () => {
     const body = read('release-e2e.yml')
     expect(parse(body).env.SOURCE_REPO).toBe('VellocLabs/velloc-runtime')
@@ -1585,7 +1597,7 @@ describe('release workflow contract', () => {
       fake('git', 'echo ' + suite)
       fake('node', [
         'case "$1" in',
-        '  *red-retry.ts) printf "grep=%s\\nverify_key=k\\n" "$FAKE_RETRY" >> "$GITHUB_OUTPUT" ;;',
+        '  *red-retry.ts) printf "grep=%s\\nverify_key=k\\nos=windows-2022\\n" "$FAKE_RETRY" >> "$GITHUB_OUTPUT" ;;',
         '  *) case "$3" in latest) T=$FAKE_LATEST ;; velloc-v*.*.*.*) T=11111111-000000${3##*.} ;; *) T=$FAKE_STABLE ;; esac; [ -n "$T" ] || exit 1',
         '     printf "target=%s-%s\\nmode=pinned\\npackage_tag=p\\ninterface_version=3\\n" "$T" "${5:0:8}" >> "$GITHUB_OUTPUT" ;;',
         'esac',
@@ -1620,9 +1632,11 @@ describe('release workflow contract', () => {
       }
       const sent = join(dir, 'sent')
       const inputs = existsSync(sent) ? JSON.parse(`[${readFileSync(sent, 'utf8').replace(/\}\s*\{/g, '},{')}]`) as
-        { inputs: { target: string; shards?: string; grep?: string; ref: string } }[] : []
+        { inputs: { target: string; shards?: string; grep?: string; ref: string; os?: string } }[] : []
       rmSync(dir, { recursive: true, force: true })
       expect(inputs.every(i => i.inputs.ref === suite)).toBe(true)
+      // Only a 5x5 names its Windows versions: those the red run failed on.
+      expect(inputs.every(i => i.inputs.os === (i.inputs.shards ? 'windows-2022' : undefined))).toBe(true)
       return { status, sent: inputs.map(i => `${i.inputs.target} ${i.inputs.shards ? `${i.inputs.shards} ${i.inputs.grep}` : 'whole'}`) }
     }
     const both = [`${latest}-abcdef12 whole`, `${stable}-abcdef12 whole`]

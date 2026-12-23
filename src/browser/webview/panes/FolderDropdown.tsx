@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FileTextIcon, FolderIcon, LinkIcon, Loader2Icon } from 'lucide-react'
 
+import { TYPE_AHEAD_RESET_MS, typeAheadMatch } from '@/lib/typeAhead'
 import { cn } from '@/lib/utils'
 
 import { useT } from '../i18n'
@@ -33,28 +34,16 @@ const TREE_KEYS: ReadonlySet<string> = new Set<TreeKey>([
 
 const INDENT_PX = 12
 const ROW_START_PX = 4
-/** Typed letters within this gap extend the type-ahead prefix. */
-const TYPE_AHEAD_RESET_MS = 700
 /** How far an edge arrow scrolls the list per tick while hovered. */
 const EDGE_SCROLL_PX = 6
 const EDGE_SCROLL_TICK_MS = 16
 
 /**
  * The next node row from `from` whose name starts with `prefix`
- * (case-insensitive), wrapping around. A prefix of one repeated letter cycles
- * past the current row; a longer prefix may stay on it.
+ * (case-insensitive), wrapping around (`typeAheadMatch`).
  */
 export function typeAheadIndex(rows: readonly TreeRow[], from: number, prefix: string): number {
-  const needle = prefix.toLowerCase()
-  const cycling = needle.length > 1 && [...needle].every(ch => ch === needle[0])
-  const wanted = cycling ? needle[0] : needle
-  const start = needle.length === 1 || cycling ? from + 1 : from
-  for (let step = 0; step < rows.length; step++) {
-    const i = (((start + step) % rows.length) + rows.length) % rows.length
-    const row = rows[i]
-    if (isNodeRow(row) && row.name.toLowerCase().startsWith(wanted)) return i
-  }
-  return -1
+  return typeAheadMatch(rows.map(row => (isNodeRow(row) ? row.name : null)), from, prefix)
 }
 
 /** The dropdown's rows: the folder's entries, without the folder's own row, one level shallower. */

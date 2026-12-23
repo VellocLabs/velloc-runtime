@@ -164,6 +164,16 @@ describe('resolveLocale', () => {
     expect(resolveLocale(undefined)).toBe('en')
     expect(resolveLocale(null)).toBe('en')
   })
+
+  it('reads the primary language subtag whole, so another language that begins with the same letters is not taken for it', () => {
+    expect(resolveLocale('kok-IN')).toBe('en')
+    expect(resolveLocale('kok')).toBe('en')
+    expect(resolveLocale('jam')).toBe('en')
+    expect(resolveLocale('dek')).toBe('en')
+    expect(resolveLocale('zh-Hant-TW')).toBe('zh')
+    expect(resolveLocale('zh_CN')).toBe('zh')
+    expect(resolveLocale('KO-kr')).toBe('ko')
+  })
 })
 
 describe('quote card accessible names', () => {

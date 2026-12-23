@@ -621,14 +621,17 @@ export const BOOTSTRAP_MESSAGES: Partial<Record<MessageKey, string>> = {
     '(Dollar cost is shown only for models with published Anthropic pricing; token counts above are exact for every model.)',
 }
 
-/** Map a BCP-47 tag (e.g. `zh-CN`, `en-US`) to a supported catalog. */
+/**
+ * Map a BCP-47 tag (e.g. `zh-CN`, `en-US`) to a supported catalog by its
+ * primary language subtag alone: `kok-IN` (Konkani) is not Korean.
+ */
 export function resolveLocale(raw: string | undefined | null): Locale {
-  const lang = (raw ?? '').toLowerCase()
-  if (lang.startsWith('zh')) return 'zh'
-  if (lang.startsWith('es')) return 'es'
-  if (lang.startsWith('fr')) return 'fr'
-  if (lang.startsWith('de')) return 'de'
-  if (lang.startsWith('ja')) return 'ja'
+  const lang = (raw ?? '').toLowerCase().split(/[-_]/)[0]!
+  if (lang === 'zh') return 'zh'
+  if (lang === 'es') return 'es'
+  if (lang === 'fr') return 'fr'
+  if (lang === 'de') return 'de'
+  if (lang === 'ja') return 'ja'
   // `kr` is NOT a language code — it is the ISO 3166 country code for Korea
   // (ISO 639-1 assigns `kr` to Kanuri), so no standard blesses this mapping
   // and it is not a deprecated-alias case like `iw`/`in`/`ji`. It is here
@@ -636,7 +639,7 @@ export function resolveLocale(raw: string | undefined | null): Locale {
   // the alternative for such a user is English — also wrong, and further from
   // what they meant. Velloc ships no Kanuri catalog for it to collide with.
   // Delete this clause if that ever stops being true.
-  if (lang.startsWith('ko') || lang.startsWith('kr')) return 'ko'
+  if (lang === 'ko' || lang === 'kr') return 'ko'
   return 'en'
 }
 
