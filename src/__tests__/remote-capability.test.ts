@@ -294,6 +294,18 @@ describe('the share link in the default browser (F-24)', () => {
     expect(opened[0]!.endsWith(`#${current.fragment}`)).toBe(true)
   })
 
+  // Such a listener has no link for other devices; this computer's browser still reaches it.
+  it('openShareLink opens the loopback link while only this computer can connect', async () => {
+    const { value, opened } = browser()
+    const rig = makeRig({ systemBrowser: value })
+    rig.accessState.bindAddress = '127.0.0.1'
+    rig.accessState.addresses = [{ address: '127.0.0.1', interfaceName: 'loopback' }]
+    await call(rig, 'setAccess', { enabled: true })
+    const current = (await call(rig, 'currentPairing', {})) as { fragment: string }
+    expect(await call(rig, 'openShareLink', {})).toEqual({ opened: true })
+    expect(opened).toEqual([`http://127.0.0.1:47615/#${current.fragment}`])
+  })
+
   it('openShareLink opens nothing while remote access is off', async () => {
     const { value, opened } = browser()
     const rig = makeRig({ systemBrowser: value })
