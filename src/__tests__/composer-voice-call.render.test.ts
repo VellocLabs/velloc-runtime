@@ -27,6 +27,7 @@ import {
 } from '../browser/webview/remote/speechDictation'
 import {
   DEFAULT_VOICE_SETTINGS,
+  VOICE_SETTINGS_STORAGE_KEY,
   resetVoicePhrases,
   updateVoiceSettings,
   voiceSettings,
@@ -325,7 +326,7 @@ describe('voice conversation button', () => {
     expect(callButton()!.getAttribute('data-failure')).toBe('denied')
   })
 
-  it('puts the microphone button and the language beside the button during a call, in place of dictation', () => {
+  it('in a call puts the microphone button in place of dictation, and the language between the reader and the settings', () => {
     stubVoiceSupport()
     render(createElement(Harness, {}))
     const dictation = () => screen.queryByTestId('composer-dictation') as HTMLButtonElement | null
@@ -335,7 +336,9 @@ describe('voice conversation button', () => {
     expect(screen.queryByTestId('voice-call-mute')).toBeNull()
     fireEvent.click(callButton()!)
     expect(dictation()).toBeNull()
-    expect(language()).not.toBeNull()
+    const buttons = Array.from(screen.getByTestId('voice-call-panel').querySelectorAll('button')).map(b => b.dataset.testid)
+    expect(buttons.slice(-3)).toEqual(['voice-reader', 'composer-dictation-language', 'voice-call-settings'])
+    expect(screen.getAllByTestId('composer-dictation-language')).toHaveLength(1)
     fireEvent.click(screen.getByTestId('voice-call-mute'))
     expect(screen.getByTestId('voice-call-mute').getAttribute('aria-pressed')).toBe('true')
     expect(screen.getByTestId('voice-call-panel').getAttribute('data-muted')).toBe('true')
@@ -433,6 +436,7 @@ describe('voice conversation button', () => {
     fireEvent.click(rows[1]!)
     expect(voiceSettings().voice).toBe('ryan')
     expect(reader().textContent).toBe('Ryan')
+    expect(JSON.parse(localStorage.getItem(VOICE_SETTINGS_STORAGE_KEY)!).voice).toBe('ryan')
     fireEvent.click(reader())
     fireEvent.click(screen.getAllByTestId('voice-reader-option')[0]!)
     expect(voiceSettings().voice).toBeNull()

@@ -3,8 +3,9 @@ name: P · Preview main
 # Every merge to main, a few minutes later on preview.velloc.app, before any
 # e2e: for looking at the newest runtime. It starts Workflow A with
 # `build_only`, so the unit tests and typecheck gate it and the candidate is an
-# ordinary one: beta later deploys those same bytes by the run's id. Touches
-# neither staging, beta nor production. (G-3)
+# ordinary one: beta later deploys those same bytes by the run's id. The same
+# candidate gets a fixed address for the e2e of main in a run of its own
+# (e2e-address.yml), so the next merge's preview does not wait for it. Touches neither staging, beta nor production. (G-3)
 
 on:
   push:
@@ -54,6 +55,30 @@ jobs:
             STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.status) \(.conclusion)"') || STATE=''
           done
           [ "$STATE" = 'completed success' ] || { echo "::error::run $RUN is $STATE; the preview keeps its build"; exit 1; }
+
+  # A job of its own: the preview does not depend on it.
+  address:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Starts e2e-address.yml.
+      actions: write
+    steps:
+      - name: Have its fixed address made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ needs.build.outputs.run }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          for WAIT in 10 60 0; do
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/e2e-address.yml/dispatches" \
+              -f ref=main -f "inputs[candidate_run]=$RUN" -f "inputs[commit]=$SHA" && exit 0
+            sleep "$WAIT"
+          done
+          echo "::error::$SHA gets no address, so its e2e does not start; start e2e-address.yml by hand"
+          exit 1
 
   deploy:
     needs: build

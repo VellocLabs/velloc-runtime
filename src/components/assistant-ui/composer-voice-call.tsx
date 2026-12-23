@@ -2,8 +2,8 @@
  * The remote client page's voice conversation button and view (F-24): one
  * press starts a hands-free call — speech is sent after a pause or a send
  * command and the reply is read aloud. While it runs the composer shows the
- * call in place of its text box (the reader, the voice settings and the
- * countdown with it), and the action row holds the microphone button and the
+ * call in place of its text box (the reader, the language, the voice settings
+ * and the countdown with it), and the action row holds the microphone button and the
  * button that ends the call. Offered where dictation is, in a browser that
  * can also speak.
  */
@@ -15,6 +15,8 @@ import { createPortal } from "react-dom";
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { useLocale, useT } from "@/browser/webview/i18n";
 import {
+  automaticDictationLanguage,
+  chooseDictationLanguage,
   dictationChoice,
   localDictationPickCount,
   resolveDictationLanguage,
@@ -36,6 +38,7 @@ import {
 import { phrasesFor, voiceSettings } from "@/browser/webview/remote/voiceSettings";
 
 import { ComposerVoiceSlotContext } from "./composer-voice-context";
+import { DictationLanguageMenu } from "./dictation-language-menu";
 import { RemoteClientPageContext } from "./session-rail-context";
 import { useVoiceSend, useVoiceSettings } from "./use-voice-send";
 import { VoiceCallPanel } from "./voice-call-panel";
@@ -59,8 +62,9 @@ const VoiceCallButton: FC<{
   ctor: SpeechRecognizerCtor;
   synthesis: SpeechSynthesisPair;
   disabled: boolean;
+  languageDisabled: boolean;
   onActiveChange?: (active: boolean) => void;
-}> = ({ ctor, synthesis, disabled, onActiveChange }) => {
+}> = ({ ctor, synthesis, disabled, languageDisabled, onActiveChange }) => {
   const t = useT();
   const locale = useLocale();
   const thread = useThreadRuntime();
@@ -225,6 +229,16 @@ const VoiceCallButton: FC<{
             : { endsAt: countdownEndsAt, totalMs: settings.pauseMs, onCancel: () => call.cancelSend() }
         }
         reader={<VoiceReaderPicker language={language} />}
+        language={
+          <DictationLanguageMenu
+            choice={choice}
+            language={language}
+            automatic={automaticDictationLanguage(locale, browserLanguages())}
+            disabled={languageDisabled}
+            onPick={chooseDictationLanguage}
+            onOpenSettings={() => setSettingsOpen(true)}
+          />
+        }
         onOpenSettings={() => setSettingsOpen(true)}
         onInterrupt={() => call.interrupt()}
       />
@@ -289,18 +303,26 @@ const VoiceCallButton: FC<{
  * The voice conversation button, or nothing where it is not offered: the
  * page must offer dictation and the browser must have speech synthesis.
  * `disabled` is true wherever the box takes no text or its session is not the
- * one on screen: a call in progress ends. `onActiveChange` reports a call
+ * one on screen: a call in progress ends. `languageDisabled` makes the call's
+ * language button inert. `onActiveChange` reports a call
  * starting and ending, so dictation can stand aside meanwhile.
  */
 export const ComposerVoiceCallButton: FC<{
   disabled?: boolean;
+  languageDisabled?: boolean;
   onActiveChange?: (active: boolean) => void;
-}> = ({ disabled = false, onActiveChange }) => {
+}> = ({ disabled = false, languageDisabled = disabled, onActiveChange }) => {
   const remotePage = useContext(RemoteClientPageContext);
   const ctor = useMemo(() => (remotePage ? speechRecognizerCtor(globalThis) : null), [remotePage]);
   const synthesis = useMemo(() => (ctor ? browserSpeechSynthesis(globalThis) : null), [ctor]);
   if (!ctor || !synthesis) return null;
   return (
-    <VoiceCallButton ctor={ctor} synthesis={synthesis} disabled={disabled} onActiveChange={onActiveChange} />
+    <VoiceCallButton
+      ctor={ctor}
+      synthesis={synthesis}
+      disabled={disabled}
+      languageDisabled={languageDisabled}
+      onActiveChange={onActiveChange}
+    />
   );
 };

@@ -5,8 +5,9 @@
 // candidate each unfinished promote names; with --protect-unfinished-builds,
 // the candidate of each Workflow A run still in progress; with
 // --protect-beta-deploys <days>, each candidate deployed to beta by its run id
-// in the last <days>, which may still be promoted. Also --name,
-// --dry-run.
+// in the last <days>, which may still be promoted; with --protect-recent <days>,
+// each candidate uploaded in the last <days>, which beta may still take once its
+// e2e has passed. Also --name, --dry-run.
 // Env: GH_TOKEN (needs `actions: write`), GITHUB_REPOSITORY, GITHUB_API_URL.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -99,6 +100,13 @@ export function betaDeployedRunIds(buildRuns, since) {
     .filter(run => run.status === 'completed' && run.conclusion === 'success' && Date.parse(run.created_at) >= since)
     .map(run => ADOPT_TITLE.exec(run.display_title ?? '')?.[1])
     .filter(Boolean))]
+}
+
+/** Run ids of the live artifacts called `name` uploaded at or after `since` (ms). */
+export function recentRunIds(artifacts, since, name = 'candidate') {
+  return [...new Set(artifacts
+    .filter(a => !a.expired && a.name === name && Date.parse(a.created_at) >= since)
+    .map(runOf).filter(Boolean))]
 }
 
 /**
@@ -213,6 +221,13 @@ async function main() {
   }
 
   const artifacts = await listArtifacts(repo)
+  if (args['protect-recent'] !== undefined) {
+    const days = Number(args['protect-recent'])
+    if (!(days > 0)) fail(`--protect-recent must be a number of days, got ${args['protect-recent']}`)
+    const recent = recentRunIds(artifacts, Date.now() - days * 86_400_000, name)
+    if (recent.length) console.log(`keeping the candidates of the last ${days} days: run(s) ${recent.join(', ')}`)
+    keepRunIds.push(...recent)
+  }
   let plan
   if (retainNewest !== undefined) {
     const successful = (await workflowRuns(repo, BUILD_WORKFLOW, '&status=success')).map(run => run.id)

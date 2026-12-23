@@ -52,6 +52,20 @@ const ECHO_TAIL_MS = 1_500
 // The share of what was heard found in what was being read that makes it an echo.
 const ECHO_OVERLAP = 0.6
 
+// How many words in a row that are not the reading's, inside its echo, are
+// the person's: fewer may be the echo misheard. A character counts as a word
+// in a script written without spaces.
+const OWN_WORDS_RUN = 2
+const OWN_CHARACTERS_RUN = 3
+// A word this long inside one of the reading's is the reading's: the
+// recognizer splits joined names (`voiceCall` is heard as "voice call").
+const PART_WORD = 3
+
+// How many of the sentences read last an echo is compared with, and how many
+// the person's words in it are: one phrase can hold the echo of many.
+const ECHO_SENTENCES = 3
+const OWN_WORDS_SENTENCES = 12
+
 // How long a sent message waits in Thinking, with no run started and no reply
 // text, before the call clears the awaited reply and listens again.
 export const VOICE_CALL_THINKING_TIMEOUT_MS = 10_000
@@ -210,6 +224,46 @@ export function isReadingEcho(heard: string, read: string): boolean {
   return found / (said.length - 1) >= ECHO_OVERLAP
 }
 
+// A character of a script written without spaces, or a whole word of any other.
+const HEARD_UNIT =
+  /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]|[^\P{L}\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+|\p{N}+/gu
+const UNSPACED_UNIT = /^[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]$/
+
+/**
+ * How many of the words in `heard` are the person's own, said over the
+ * reading `read` and recognised together with its echo: those in runs of
+ * words the reading does not have. 0 when it is all echo.
+ */
+export function wordsOverReading(heard: string, read: string): number {
+  const units = heard.toLocaleLowerCase().match(HEARD_UNIT) ?? []
+  const source = read.toLocaleLowerCase().match(HEARD_UNIT) ?? []
+  const words = new Set<string>(source)
+  const isRead = (word: string) =>
+    words.has(word) || (word.length >= PART_WORD && source.some(other => other.includes(word)))
+  const pairs = new Set(source.slice(1).map((unit, i) => `${source[i]} ${unit}`))
+  const paired = (i: number) => i >= 0 && i + 1 < units.length && pairs.has(`${units[i]} ${units[i + 1]}`)
+  let own = 0
+  let run = 0
+  let characters = 0
+  const closeRun = () => {
+    if (run >= (characters === run ? OWN_CHARACTERS_RUN : OWN_WORDS_RUN)) own += run
+    run = 0
+    characters = 0
+  }
+  units.forEach((unit, i) => {
+    const unspaced = UNSPACED_UNIT.test(unit)
+    // One character is in too many words to tell: a neighbour must match too.
+    if (unspaced ? paired(i - 1) || paired(i) : isRead(unit)) {
+      closeRun()
+      return
+    }
+    run += 1
+    if (unspaced) characters += 1
+  })
+  closeRun()
+  return own
+}
+
 export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let started = false
   let ended = false
@@ -240,6 +294,8 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let echoUntil = 0
   // The reading is lowered or paused because the person is talking over it.
   let barging = false
+  // The person's own words in the newest result of a phrase heard with the echo.
+  let ownWords = 0
 
   const config = () => options.config()
   const draft = () => joinDictation(kept, heard)
@@ -371,6 +427,21 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     options.onCountdown?.(Date.now() + settings.pauseMs)
   }
 
+  // Words over a reading lower or pause it. It comes back once the person is
+  // quiet; a short sound is dropped with it, anything longer still waits to
+  // be sent.
+  const talkedOver = () => {
+    startBarge()
+    clearRestore()
+    restoreTimer = setTimeout(() => {
+      restoreTimer = null
+      if (countdown !== null) return
+      const waiting = draft().trim()
+      if (waiting && waiting.length < MIN_BARGE_CHARS) drop()
+      endBarge()
+    }, BARGE_RESTORE_MS)
+  }
+
   const act = (action: VoiceAction) => {
     if (isVoiceEdit(action)) {
       kept = applyVoiceEdit(kept, action, options.language)
@@ -420,6 +491,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     next.interimResults = true
     from = 0
     seen = 0
+    ownWords = 0
     let opened = false
     // An error other than silence: a recognition that ends with one counts
     // toward giving up even though the microphone opened.
@@ -440,25 +512,20 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       const last = event.results[count - 1]
       const final = last?.isFinal === true
       const text = spokenText(event.results, from)
-      if (echoing() && text && isReadingEcho(text, recentlyRead.join(' '))) {
+      if (echoing() && text && isReadingEcho(text, recentlyRead.slice(-ECHO_SENTENCES).join(' '))) {
+        // The person may be heard in the same phrase: the reading makes way
+        // for each new word of theirs, but the mixed phrase is not sent.
+        const own = wordsOverReading(text, recentlyRead.join(' '))
+        if (reading && own > ownWords) talkedOver()
+        ownWords = final ? 0 : own
         if (final) from = count
         return
       }
+      if (final) ownWords = 0
       heard = text
       clearCountdown()
       options.onHeard?.(draft())
-      if (heard && reading) {
-        startBarge()
-        clearRestore()
-        // The reading comes back once the person is quiet; a short sound
-        // is dropped with it, anything longer still waits to be sent.
-        restoreTimer = setTimeout(() => {
-          restoreTimer = null
-          if (countdown !== null) return
-          if (draft().trim().length < MIN_BARGE_CHARS) drop()
-          endBarge()
-        }, BARGE_RESTORE_MS)
-      }
+      if (heard && reading) talkedOver()
       if (!final) return
       const command = matchVoiceCommand(draft(), config().phrases)
       if (command) {
@@ -515,7 +582,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       return
     }
     reading = true
-    recentlyRead = [...recentlyRead.slice(-2), sentence]
+    recentlyRead = [...recentlyRead.slice(1 - OWN_WORDS_SENTENCES), sentence]
     const generation = readGeneration
     show('speaking')
     options.onSpeaking?.(sentence)
@@ -635,7 +702,7 @@ export function replyText(messages: readonly ReplySourceMessage[], before: strin
 }
 
 // The volume a reading drops to while the person talks over it.
-const DUCKED_VOLUME = 0.2
+const DUCKED_VOLUME = 0.1
 
 /** The reading voice and speed a speaker uses, read for each sentence. */
 export type SpeakerVoice = { voice: string | null; rate: number }

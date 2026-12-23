@@ -1,14 +1,13 @@
 /**
  * The remote client page's composer dictation controls (F-24): the microphone
- * button, its status and failure line, and the dictation language button with
- * its list. Rendered only on a remote client page in a browser with speech
+ * button, its status and failure line, and the dictation language button.
+ * Rendered only on a remote client page in a browser with speech
  * recognition; the behaviour is in the remote-access feature doc.
  */
 import { useComposerRuntime } from "@assistant-ui/react";
-import { CheckIcon, MicIcon, MicOffIcon, SettingsIcon } from "lucide-react";
+import { MicIcon, MicOffIcon } from "lucide-react";
 import {
   type FC,
-  type KeyboardEvent,
   useContext,
   useEffect,
   useLayoutEffect,
@@ -19,17 +18,12 @@ import {
 } from "react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
-import { Button } from "@/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useLocale, useT } from "@/browser/webview/i18n";
 import {
-  DICTATION_LANGUAGES,
   automaticDictationLanguage,
   chooseDictationLanguage,
   createDictation,
   dictationChoice,
-  dictationLanguageName,
   resolveDictationLanguage,
   speechRecognizerCtor,
   subscribeDictationChoice,
@@ -40,9 +34,9 @@ import {
   type SpeechRecognizerCtor,
 } from "@/browser/webview/remote/speechDictation";
 import { phrasesFor, voiceSettings } from "@/browser/webview/remote/voiceSettings";
-import { createTypeAheadBuffer, typeAheadMatch } from "@/lib/typeAhead";
 import { cn } from "@/lib/utils";
 
+import { DictationLanguageMenu } from "./dictation-language-menu";
 import { RemoteClientPageContext } from "./session-rail-context";
 import { useVoiceSend, useVoiceSettings } from "./use-voice-send";
 import { VoiceCountdown } from "./voice-countdown";
@@ -57,152 +51,11 @@ function browserLanguages(): readonly string[] {
   return navigator.language ? [navigator.language] : [];
 }
 
-const ROW_SELECTOR = '[role="menuitemradio"], [role="menuitem"]';
-
-/**
- * The language list's keys: the up and down arrows, Home and End move
- * through the rows, and typed letters move to the next row whose name starts
- * with them.
- */
-function moveThroughRows(event: KeyboardEvent<HTMLElement>, typed: (key: string) => string) {
-  if (event.altKey || event.ctrlKey || event.metaKey) return;
-  const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(ROW_SELECTOR));
-  const at = rows.indexOf(document.activeElement as HTMLElement);
-  if (event.key.length === 1 && event.key !== " ") {
-    event.preventDefault();
-    const names = rows.map((row) => row.textContent?.trim() ?? "");
-    const to = typeAheadMatch(names, at, typed(event.key));
-    if (to >= 0) rows[to]?.focus();
-    return;
-  }
-  if (event.shiftKey) return;
-  const to =
-    event.key === "ArrowDown"
-      ? (at + 1) % rows.length
-      : event.key === "ArrowUp"
-        ? (at <= 0 ? rows.length : at) - 1
-        : event.key === "Home"
-          ? 0
-          : event.key === "End"
-            ? rows.length - 1
-            : -1;
-  if (to < 0) return;
-  event.preventDefault();
-  rows[to]?.focus();
-}
-
-/**
- * The language button and its list, which ends with the voice settings.
- * `choice` is the chosen tag, or null for automatic; `language` is the tag
- * being recognised either way.
- */
-const DictationLanguageMenu: FC<{
-  choice: string | null;
-  language: string;
-  automatic: string;
-  disabled: boolean;
-  onPick: (tag: string | null) => void;
-  onOpenSettings: () => void;
-}> = ({ choice, language, automatic, disabled, onPick, onOpenSettings }) => {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  const listRef = useRef<HTMLDivElement>(null);
-  const typed = useMemo(() => createTypeAheadBuffer(), []);
-  // A list hidden because the button went inert stays closed when it is live again.
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
-  const label = t("remote.dictation.language");
-  const rows: Array<{ tag: string | null; name: string }> = [
-    { tag: null, name: t("remote.dictation.languageAuto", { language: dictationLanguageName(automatic) }) },
-    ...DICTATION_LANGUAGES,
-  ];
-  return (
-    <Popover open={open && !disabled} onOpenChange={setOpen}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <PopoverTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              data-testid="composer-dictation-language"
-              data-language={language}
-              aria-label={label}
-              disabled={disabled}
-              className="aui-composer-dictation-language h-8 min-w-8 rounded-full px-1.5 text-[11px] font-semibold uppercase text-muted-foreground"
-            >
-              {language}
-            </Button>
-          </PopoverTrigger>
-        </TooltipTrigger>
-        <TooltipContent side="bottom">
-          {label}
-          <span className="block text-tooltip-muted-foreground">{dictationLanguageName(language)}</span>
-        </TooltipContent>
-      </Tooltip>
-      <PopoverContent
-        side="top"
-        align="end"
-        role="menu"
-        aria-label={label}
-        data-testid="composer-dictation-languages"
-        className="max-h-72 w-60 overflow-y-auto p-1"
-        ref={listRef}
-        // The list opens on the row in use, not its first.
-        onOpenAutoFocus={(event) => {
-          const checked = listRef.current?.querySelector<HTMLElement>('[aria-checked="true"]');
-          if (!checked) return;
-          event.preventDefault();
-          checked.focus();
-        }}
-        onKeyDown={(event) => moveThroughRows(event, typed)}
-      >
-        {rows.map((row) => {
-          const picked = row.tag === choice;
-          return (
-            <button
-              key={row.tag ?? "auto"}
-              type="button"
-              role="menuitemradio"
-              aria-checked={picked}
-              data-testid="composer-dictation-language-option"
-              data-tag={row.tag ?? "auto"}
-              className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-control-hover focus-visible:focus-ring"
-              onClick={() => {
-                setOpen(false);
-                onPick(row.tag);
-              }}
-            >
-              <span className="min-w-0 flex-1 truncate">{row.name}</span>
-              {picked && <CheckIcon aria-hidden className="size-3.5 shrink-0" />}
-            </button>
-          );
-        })}
-        <div role="separator" className="my-1 h-px bg-border" />
-        <button
-          type="button"
-          role="menuitem"
-          data-testid="composer-voice-settings"
-          className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-control-hover focus-visible:focus-ring"
-          onClick={() => {
-            setOpen(false);
-            onOpenSettings();
-          }}
-        >
-          <SettingsIcon aria-hidden className="size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{t("remote.voiceSettings.open")}</span>
-        </button>
-      </PopoverContent>
-    </Popover>
-  );
-};
-
 const DictationButton: FC<{
   ctor: SpeechRecognizerCtor;
   disabled: boolean;
-  languageDisabled: boolean;
   voiceCallActive: boolean;
-}> = ({ ctor, disabled, languageDisabled, voiceCallActive }) => {
+}> = ({ ctor, disabled, voiceCallActive }) => {
   const t = useT();
   const locale = useLocale();
   const composer = useComposerRuntime();
@@ -400,13 +253,13 @@ const DictationButton: FC<{
           onCancel={cancelSend}
         />
       )}
-      {/* The language shows only while voice is on: dictating or in a call. */}
-      {(listening || voiceCallActive) && (
+      {/* The language shows only while dictating; a call shows its own. */}
+      {listening && !voiceCallActive && (
         <DictationLanguageMenu
           choice={choice}
           language={language}
           automatic={automatic}
-          disabled={voiceCallActive ? languageDisabled : disabled}
+          disabled={disabled}
           onPick={pickLanguage}
           onOpenSettings={() => setSettingsOpen(true)}
         />
@@ -481,15 +334,13 @@ const DictationButton: FC<{
  * The microphone button, or nothing where dictation is not offered.
  * `disabled` is true wherever the box takes no text or its session is not the
  * one on screen: the button is inert and any listening ends. The language
- * button beside it shows only while dictating or while `voiceCallActive`; in
- * a call the microphone button is hidden and the language button is inert
- * only where `languageDisabled` says so.
+ * button beside it shows only while dictating. While `voiceCallActive`
+ * neither shows: the call view has its own language button.
  */
 export const ComposerDictationButton: FC<{
   disabled?: boolean;
-  languageDisabled?: boolean;
   voiceCallActive?: boolean;
-}> = ({ disabled = false, languageDisabled = disabled, voiceCallActive = false }) => {
+}> = ({ disabled = false, voiceCallActive = false }) => {
   const remotePage = useContext(RemoteClientPageContext);
   const ctor = useMemo(
     () => (remotePage ? speechRecognizerCtor(globalThis) : null),
@@ -500,7 +351,6 @@ export const ComposerDictationButton: FC<{
     <DictationButton
       ctor={ctor}
       disabled={disabled}
-      languageDisabled={languageDisabled}
       voiceCallActive={voiceCallActive}
     />
   );
