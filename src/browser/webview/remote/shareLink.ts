@@ -68,11 +68,20 @@ export type LinkRow = {
   url: string
 }
 
-/** One link row per published address, all carrying the same pairing fragment. */
+/** Whether the listener answers on this computer alone, as voice opens it. */
+export function isLocalOnly(access: { bindAddress?: string }): boolean {
+  return access.bindAddress === '127.0.0.1' || access.bindAddress === '::1'
+}
+
+/**
+ * One link row per published address, all carrying the same pairing fragment;
+ * none while only this computer can connect.
+ */
 export function shareLinkRows(
-  access: Pick<RemoteAccessState, 'addresses' | 'port'>,
+  access: Pick<RemoteAccessState, 'addresses' | 'port'> & { bindAddress?: string },
   fragment: string,
 ): LinkRow[] {
+  if (isLocalOnly(access)) return []
   return access.addresses.map(a => ({
     ...a,
     kind: classifyAddress(a),
@@ -104,7 +113,7 @@ export function splitAddresses(rows: LinkRow[]): {
  * the rest. Null when there is no address.
  */
 export function preferredShareLink(
-  access: Pick<RemoteAccessState, 'addresses' | 'port'>,
+  access: Pick<RemoteAccessState, 'addresses' | 'port'> & { bindAddress?: string },
   fragment: string,
 ): string | null {
   const { recommended, others } = splitAddresses(shareLinkRows(access, fragment))

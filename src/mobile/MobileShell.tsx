@@ -23,7 +23,7 @@ import type {
   SessionStatusChannel,
 } from '../browser/runtimeClient'
 import {
-  readStoredActiveSessionId,
+  readBootSessionId,
   bootSessionTemplateType,
   resolveBootSession,
   writeStoredActiveSessionId,
@@ -146,7 +146,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     () =>
       resolveBootSession({
         initialSessionId: openingSessionId,
-        storedSessionId: readStoredActiveSessionId(),
+        storedSessionId: readBootSessionId(),
         mintSessionId: () => randomUuid(),
       }),
     [openingSessionId],

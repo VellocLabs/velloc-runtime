@@ -32,6 +32,8 @@ import {
   updateVoiceSettings,
   voiceSettings,
 } from '../browser/webview/remote/voiceSettings'
+import { shareVoiceCallAcrossPages } from '../browser/webview/remote/activeVoiceCall'
+import { keepVoiceLaunch } from '../browser/webview/remote/voiceLaunch'
 import { RemoteClientPageContext } from '../components/assistant-ui/session-rail-context'
 import { applyFocusMemory } from '../browser/webview/sessionView/focusMemory'
 import { ComposerVoiceCallButton } from '../components/assistant-ui/composer-voice-call'
@@ -97,7 +99,12 @@ function stubVoiceSupport({ speech = true } = {}) {
 let setThread: (next: { messages: ThreadMessageLike[]; isRunning: boolean }) => void = () => {}
 const onNew = vi.fn(async (_message: AppendMessage) => {})
 
-function Harness({ runtimeReady = true, modUi }: { runtimeReady?: boolean; modUi?: ModUiContextValue }) {
+function Harness({
+  runtimeReady = true,
+  modUi,
+  isForeground = true,
+  sessionId,
+}: { runtimeReady?: boolean; modUi?: ModUiContextValue; isForeground?: boolean; sessionId?: string }) {
   const [thread, update] = useState<{ messages: ThreadMessageLike[]; isRunning: boolean }>({
     messages: [],
     isRunning: false,
@@ -126,7 +133,7 @@ function Harness({ runtimeReady = true, modUi }: { runtimeReady?: boolean; modUi
             { value: true },
             modUi
               ? createElement(ModUiContext.Provider, { value: modUi }, createElement(Composer, { isForeground: true }))
-              : createElement(Composer, { isForeground: true }),
+              : createElement(Composer, { isForeground, sessionId }),
           ),
         ),
       ),
@@ -174,6 +181,7 @@ afterEach(() => {
   onNew.mockClear()
   voices = []
   updateVoiceSettings(DEFAULT_VOICE_SETTINGS)
+  sessionStorage.clear()
 })
 
 describe('voice conversation button', () => {
@@ -315,6 +323,151 @@ describe('voice conversation button', () => {
     view.rerender(createElement(Harness, { runtimeReady: false }))
     expect(screen.queryByTestId('voice-call-panel')).toBeNull()
     expect(FakeRecognition.instances[0]!.abort).toHaveBeenCalled()
+  })
+
+  const stubPermission = (state: PermissionState) => {
+    const status = Object.assign(new EventTarget(), { state })
+    Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => status } })
+    return status
+  }
+  const settle = () => act(async () => void (await new Promise(resolve => setTimeout(resolve, 0))))
+  const card = () => screen.queryByTestId('voice-start-card')
+  const stubFocus = (focused: boolean) => {
+    const page = { focused }
+    Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => page.focused })
+    return page
+  }
+
+  it.each([
+    ['granted', 1, undefined],
+    ['prompt', 0, 'ready'],
+    ['denied', 0, 'blocked'],
+  ] as const)('opened from the desktop to talk with the microphone %s', async (state, calls, kind) => {
+    stubVoiceSupport()
+    stubPermission(state)
+    keepVoiceLaunch('#voice=s-1&voiceMode=talk')
+    render(createElement(Harness, { sessionId: 's-1' }))
+    await settle()
+    expect(FakeRecognition.instances).toHaveLength(calls)
+    expect(card()?.getAttribute('data-kind')).toBe(kind)
+  })
+
+  it('opened from the desktop to dictate, dictates', async () => {
+    stubVoiceSupport()
+    stubPermission('granted')
+    keepVoiceLaunch('#voice=s-1&voiceMode=dictate')
+    render(createElement(Harness, { sessionId: 's-1' }))
+    await settle()
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(screen.queryByTestId('voice-call-panel')).toBeNull()
+  })
+
+  it('says a press is needed before replies are heard', async () => {
+    stubVoiceSupport()
+    stubPermission('granted')
+    const activation = { hasBeenActive: false }
+    Object.defineProperty(navigator, 'userActivation', { configurable: true, value: activation })
+    try {
+      render(createElement(Harness))
+      fireEvent.click(callButton()!)
+      act(() => FakeRecognition.instances[0]!.onaudiostart?.())
+      const panel = screen.getByTestId('voice-call-panel')
+      expect(panel.textContent).toContain(en['remote.voiceStart.pressToHear'])
+      activation.hasBeenActive = true
+      fireEvent.pointerUp(window)
+      expect(panel.textContent).not.toContain(en['remote.voiceStart.pressToHear'])
+    } finally {
+      Reflect.deleteProperty(navigator, 'userActivation')
+    }
+  })
+
+  it('ends when a conversation starts in another window of this browser', async () => {
+    class Channel {
+      static open: Channel[] = []
+      onmessage: ((event: unknown) => void) | null = null
+      postMessage = vi.fn()
+      close = vi.fn()
+      constructor() {
+        Channel.open.push(this)
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', Channel)
+    stubVoiceSupport()
+    stubPermission('granted')
+    const release = shareVoiceCallAcrossPages()
+    render(createElement(Harness, { sessionId: 's-1' }))
+    fireEvent.click(callButton()!)
+    await settle()
+    expect(Channel.open[0]!.postMessage).toHaveBeenCalledTimes(1)
+    act(() => Channel.open[0]!.onmessage?.({ data: 'started' }))
+    expect(screen.queryByTestId('voice-call-panel')).toBeNull()
+    expect(FakeRecognition.instances[0]!.abort).toHaveBeenCalled()
+    release()
+    expect(Channel.open[0]!.close).toHaveBeenCalled()
+  })
+
+  it('shows how to unblock the microphone, and starts in the window come back to once it is allowed', async () => {
+    stubVoiceSupport()
+    const page = stubFocus(false)
+    const status = stubPermission('denied')
+    render(createElement(Harness))
+    fireEvent.click(callButton()!)
+    act(() => FakeRecognition.instances[0]!.onerror?.({ error: 'not-allowed' }))
+    await settle()
+    expect(card()?.getAttribute('data-kind')).toBe('blocked')
+    expect(card()?.textContent).toContain('://settings/content/microphone')
+    status.state = 'granted'
+    act(() => void status.dispatchEvent(new Event('change')))
+    await settle()
+    expect(FakeRecognition.instances).toHaveLength(1)
+    page.focused = true
+    act(() => void window.dispatchEvent(new Event('focus')))
+    await settle()
+    expect(FakeRecognition.instances).toHaveLength(2)
+    expect(card()).toBeNull()
+  })
+
+  it('does not start by itself behind another session', async () => {
+    stubVoiceSupport()
+    stubFocus(true)
+    const status = stubPermission('denied')
+    const view = render(createElement(Harness))
+    fireEvent.click(callButton()!)
+    act(() => FakeRecognition.instances[0]!.onerror?.({ error: 'not-allowed' }))
+    await settle()
+    view.rerender(createElement(Harness, { isForeground: false }))
+    await settle()
+    status.state = 'granted'
+    act(() => void status.dispatchEvent(new Event('change')))
+    await settle()
+    expect(FakeRecognition.instances).toHaveLength(1)
+  })
+
+  it('tells a closed prompt from a blocked microphone, and tries again on a press', async () => {
+    stubVoiceSupport()
+    stubPermission('prompt')
+    render(createElement(Harness))
+    fireEvent.click(callButton()!)
+    await settle()
+    expect(screen.getByTestId('voice-call-panel').textContent).toContain(en['remote.voiceStart.asking'])
+    act(() => FakeRecognition.instances[0]!.onerror?.({ error: 'not-allowed' }))
+    await settle()
+    expect(card()?.getAttribute('data-kind')).toBe('dismissed')
+    fireEvent.click(screen.getByTestId('voice-start-begin'))
+    expect(FakeRecognition.instances).toHaveLength(2)
+  })
+
+  it('gives the text box back when the guide is closed', async () => {
+    stubVoiceSupport()
+    stubPermission('denied')
+    render(createElement(Harness))
+    fireEvent.click(callButton()!)
+    act(() => FakeRecognition.instances[0]!.onerror?.({ error: 'not-allowed' }))
+    await settle()
+    expect(screen.getByTestId('composer-input').hidden).toBe(true)
+    fireEvent.click(screen.getByTestId('voice-start-close'))
+    expect(card()).toBeNull()
+    expect(screen.getByTestId('composer-input').hidden).toBe(false)
   })
 
   it('says a refused microphone in its own words', () => {

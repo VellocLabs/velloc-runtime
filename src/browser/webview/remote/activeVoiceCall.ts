@@ -23,6 +23,8 @@ export type ActiveVoiceCall = {
 }
 
 let current: ActiveVoiceCall | null = null
+// To this browser's other pages of the same desktop; open while the shell is up.
+let pages: BroadcastChannel | null = null
 const listeners = new Set<() => void>()
 
 function notify(): void {
@@ -53,6 +55,7 @@ export function voiceCallSessionId(): string | null {
 /** Puts up `call`; refused (false) while another composer's call runs. */
 export function publishVoiceCall(call: ActiveVoiceCall): boolean {
   if (voiceCallHeldElsewhere(call.owner)) return false
+  if (call.failure === null && voiceCallSessionId() === null) pages?.postMessage('started')
   current = call
   notify()
   return true
@@ -63,4 +66,22 @@ export function clearVoiceCall(owner: object): void {
   if (current?.owner !== owner) return
   current = null
   notify()
+}
+
+/**
+ * Keeps one conversation among this browser's windows of the same desktop: a
+ * call started in another one ends this page's, so two never send what one
+ * microphone hears. Returns the release.
+ */
+export function shareVoiceCallAcrossPages(): () => void {
+  if (typeof BroadcastChannel === 'undefined') return () => {}
+  const channel = new BroadcastChannel('nexus.voice-call')
+  channel.onmessage = () => {
+    if (current !== null && current.failure === null) current.end()
+  }
+  pages = channel
+  return () => {
+    if (pages === channel) pages = null
+    channel.close()
+  }
 }

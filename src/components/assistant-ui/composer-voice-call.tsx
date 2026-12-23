@@ -50,6 +50,8 @@ import { DictationLanguageMenu } from "./dictation-language-menu";
 import { RemoteClientPageContext } from "./session-rail-context";
 import { useVoiceSend, useVoiceSettings } from "./use-voice-send";
 import { VoiceCallPanel } from "./voice-call-panel";
+import { useMayReadAloud, useVoiceStart } from "./use-voice-start";
+import { VoiceStartCard } from "./voice-start-card";
 import { VoiceReaderPicker } from "./voice-reader-picker";
 import { VoiceSettingsDialog } from "./voice-settings-dialog";
 
@@ -113,6 +115,7 @@ const VoiceCallButton: FC<{
 
   const begin = () => {
     if (voiceCallHeldElsewhere(owner)) return;
+    start.onBegin();
     setFailure(null);
     setHeard("");
     setSpeaking("");
@@ -145,7 +148,10 @@ const VoiceCallButton: FC<{
       onHeard: setHeard,
       onSpeaking: setSpeaking,
       onCountdown: setCountdownEndsAt,
-      onFailure: setFailure,
+      onFailure: (next, error) => {
+        setFailure(next);
+        startRef.current.onFailed(error);
+      },
       onEnd: () => setCall((current) => (current === next ? null : current)),
     });
     if (setAside.current === null) {
@@ -155,6 +161,11 @@ const VoiceCallButton: FC<{
     setCall(next);
     next.start();
   };
+
+  const start = useVoiceStart({ sessionId, disabled, onScreen, calling: call !== null, begin });
+  const startRef = useRef(start);
+  startRef.current = start;
+  const mayRead = useMayReadAloud();
 
   // The reply follows the thread while the call waits for it.
   useEffect(() => {
@@ -226,16 +237,20 @@ const VoiceCallButton: FC<{
   }, [call]);
   useEffect(() => () => putBackRef.current(), []);
   const active = call !== null;
-  const reportActive = (value: boolean) => {
-    onActiveChange?.(value);
-    voiceSlot?.onActiveChange?.(value);
-  };
+  const carded = start.card !== null;
+  const reportActive = (value: boolean) => onActiveChange?.(value);
   const reportActiveRef = useRef(reportActive);
   reportActiveRef.current = reportActive;
   useEffect(() => {
     reportActiveRef.current(active);
   }, [active]);
   useEffect(() => () => reportActiveRef.current(false), []);
+  // The call view and the guide card both stand in place of the text box.
+  const reportSlot = voiceSlot?.onActiveChange;
+  useEffect(() => {
+    reportSlot?.(active || carded);
+    return () => reportSlot?.(false);
+  }, [reportSlot, active, carded]);
   // A language picked on this page starts the call over in it; one chosen in
   // another tab ends the call instead, so the microphone opens only on a press here.
   const callLanguage = useRef(language);
@@ -258,7 +273,7 @@ const VoiceCallButton: FC<{
   }, [failure]);
 
   const level = (mode === "listening" && heard) || (mode === "speaking" && speaking) ? VOICE_LEVEL : 0;
-  const panel = call && (
+  const panel = call ? (
       <VoiceCallPanel
         data-view-focus="composer"
         mode={mode}
@@ -266,6 +281,13 @@ const VoiceCallButton: FC<{
         heard={heard}
         speaking={speaking}
         muted={muted}
+        note={
+          mode === "connecting" && start.asking
+            ? t("remote.voiceStart.asking")
+            : mode !== "connecting" && !mayRead
+              ? t("remote.voiceStart.pressToHear")
+              : undefined
+        }
         listenHint={settings.sendMode === "command" ? "command" : "pause"}
         countdown={
           countdownEndsAt === null
@@ -288,7 +310,9 @@ const VoiceCallButton: FC<{
         onOpenSettings={() => setSettingsOpen(true)}
         onInterrupt={() => call.interrupt()}
       />
-  );
+  ) : start.card !== null ? (
+    <VoiceStartCard kind={start.card} startDisabled={heldElsewhere} onStart={begin} onClose={start.closeCard} />
+  ) : null;
   return (
     <>
       {panel &&

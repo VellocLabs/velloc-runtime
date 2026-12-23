@@ -5,13 +5,13 @@
  * while there is no call or its call view can be seen.
  */
 import { ArrowRightIcon, MicIcon, MicOffIcon } from "lucide-react";
-import { type FC, useSyncExternalStore } from "react";
+import { type FC, useEffect, useSyncExternalStore } from "react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { Button } from "@/components/ui/button";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { useT } from "@/browser/webview/i18n";
-import { activeVoiceCall, subscribeActiveVoiceCall } from "@/browser/webview/remote/activeVoiceCall";
+import { activeVoiceCall, shareVoiceCallAcrossPages, subscribeActiveVoiceCall } from "@/browser/webview/remote/activeVoiceCall";
 
 export const VoiceCallBar: FC<{
   titleOf: (sessionId: string) => string | undefined;
@@ -23,6 +23,7 @@ export const VoiceCallBar: FC<{
 }> = ({ titleOf, isCovered, onOpenSession, onUncover }) => {
   const t = useT();
   const call = useSyncExternalStore(subscribeActiveVoiceCall, activeVoiceCall, () => null);
+  useEffect(shareVoiceCallAcrossPages, []);
   if (!call || call.sessionId === undefined) return null;
   const { sessionId, failure, muted } = call;
   const covered = call.onScreen && isCovered?.(sessionId) === true;

@@ -35,6 +35,7 @@ export function VoiceCallPanel({
   heard,
   speaking,
   muted,
+  note,
   listenHint = "pause",
   countdown = null,
   reader,
@@ -52,6 +53,8 @@ export function VoiceCallPanel({
   /** The sentence being read now. */
   speaking: string;
   muted: boolean;
+  /** Said in place of the mode's hint: something the person has to do. */
+  note?: string;
   /** How what is said is sent, for the listening hint. */
   listenHint?: "pause" | "command";
   /** The countdown before a pause sends, or null. */
@@ -126,13 +129,13 @@ export function VoiceCallPanel({
               {t(CAPTION_KEY[mode])}
             </span>
             <span className="col-span-2 row-start-2 text-xs text-muted-foreground">
-              {muted && mode === "listening"
+              {note ?? (muted && mode === "listening"
                 ? t("remote.voiceCall.micOff")
                 : canInterrupt
                   ? t("remote.voiceCall.tapToInterrupt")
                   : mode === "listening" && listenHint === "command"
                     ? t("remote.voiceCall.hint.listeningCommand")
-                    : t(HINT_KEY[mode])}
+                    : t(HINT_KEY[mode]))}
             </span>
           </div>
           <div className="col-start-2 row-start-1 flex min-w-0 items-center justify-end gap-0.5">

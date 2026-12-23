@@ -26,11 +26,13 @@ import type { RuntimeConnection } from "../../../runtimeClient/RuntimeConnection
 import { useT } from "../../i18n";
 import {
   readCurrentPairing,
+  isLocalOnly,
   shareLinkRows,
   splitAddresses,
   type CurrentPairing,
   type LinkRow,
 } from "../../remote/shareLink";
+import { LocalOnlyNote } from "../../remote/LocalOnlyNote";
 import { describeUserAgent } from "../../remote/userAgentLabel";
 import { BrowserViewSetting } from "../../browserView/BrowserViewSetting";
 import {
@@ -549,9 +551,11 @@ export function RemoteAccessSection({
            every other address keeps its own copy button one click away. */
         <RemoteGroup
           title={t("settings.remoteAccess.connectTitle")}
-          description={t("settings.remoteAccess.connectDescription")}
+          description={isLocalOnly(access) ? undefined : t("settings.remoteAccess.connectDescription")}
         >
-          {currentPairing ? (
+          {isLocalOnly(access) ? (
+            <LocalOnlyNote connection={conn} canSetAccess />
+          ) : currentPairing ? (
             <div className="flex flex-col gap-3" data-testid="remote-access-links">
               {recommended ? (
                 <SettingsCard>

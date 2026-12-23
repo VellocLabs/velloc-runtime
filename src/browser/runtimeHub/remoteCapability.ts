@@ -16,6 +16,7 @@ import type { RemoteAccessDriver, RemoteAccessState } from './remoteAccessDriver
 import { SHARING_PAIRING_LABEL, isSharingPairing, type SharingPairing } from './sharingPairing'
 import type { SystemBrowser } from './systemBrowser'
 import { localShareLink, preferredShareLink } from '../webview/remote/shareLink'
+import { voiceLaunchFragment, voiceLaunchOf } from '../webview/remote/voiceLaunch'
 import { isAppWindowBrowser } from '../bridge/protocol/appWindow'
 import type { TopicProvider, SnapshotPage } from './types'
 
@@ -319,13 +320,19 @@ export function registerRemoteCapability(
           if (!isAppWindowBrowser(target)) {
             throw wireError('bad_payload', "remote.openShareLinkApp: browser must be 'chrome' | 'edge'")
           }
+          const voice = payload.voice === undefined ? null : voiceLaunchOf(payload.voice)
+          if (payload.voice !== undefined && !voice) {
+            throw wireError('bad_payload', "remote.openShareLinkApp: voice must be {sessionId, mode: 'talk' | 'dictate'}")
+          }
           const browser = options.systemBrowser?.()
           const access = options.remoteAccess.access()
           if (!browser) return { opened: false, reason: 'unavailable' }
           if (!access.enabled) return { opened: false, reason: 'disabled' }
           if (access.state !== 'listening') return { opened: false, reason: 'no_link' }
           const live = options.sharing.ensure(true)
-          const url = live ? localShareLink(access, fragmentOf(live)) : null
+          const url = live
+            ? localShareLink(access, voice ? `${fragmentOf(live)}&${voiceLaunchFragment(voice)}` : fragmentOf(live))
+            : null
           if (!url) return { opened: false, reason: 'no_link' }
           return browser.openApp(target, url)
         }

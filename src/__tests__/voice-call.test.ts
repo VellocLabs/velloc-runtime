@@ -735,6 +735,20 @@ describe('the browser speaker', () => {
     expect(spoken[0]!.voice).toBe(voices[2])
   })
 
+  it('keeps the online voice after a reading the browser refused before the first press', async () => {
+    const voices = [
+      { lang: 'zh-CN', voiceURI: 'huihui', localService: true },
+      { lang: 'zh-CN', voiceURI: 'xiaoxiao', localService: false },
+    ]
+    const { spoken, asSynth, Utterance } = browser(voices)
+    const speaker = createBrowserSpeaker(asSynth, Utterance, 'zh-CN')
+    const refused = speaker.speak('你好')
+    ;(spoken[0]!.onerror as ((event: { error: string }) => void) | null)?.({ error: 'not-allowed' })
+    await refused
+    void speaker.speak('再见')
+    expect(spoken.map(utterance => utterance.voice)).toEqual([voices[1], voices[1]])
+  })
+
   it('reads what an online voice fails to read in a system voice, and tries online again later', async () => {
     vi.useFakeTimers()
     try {

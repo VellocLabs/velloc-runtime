@@ -111,7 +111,8 @@ export type VoiceCallOptions = {
   onSpeaking?: (text: string) => void
   /** When a pause will send (a `Date.now()` time), or null when nothing is counting down. */
   onCountdown?: (endsAt: number | null) => void
-  onFailure: (failure: DictationFailure) => void
+  /** `error` is the recognizer's last error name, when it gave one. */
+  onFailure: (failure: DictationFailure, error?: string) => void
   /** The call ended, by `end()`, a command or a failure. */
   onEnd: () => void
 }
@@ -360,8 +361,9 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     }
   }
 
+  let lastError: string | undefined
   const fail = (failure: DictationFailure) => {
-    options.onFailure(failure)
+    options.onFailure(failure, lastError)
     end()
   }
 
@@ -508,6 +510,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       opened = true
       silentRestarts = 0
       broke = false
+      lastError = undefined
       showResting()
       const count = event.results.length
       seen = count
@@ -542,6 +545,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     next.onerror = event => {
       if (recognizer !== next) return
       const failure = dictationFailureOf(event?.error)
+      if (failure) lastError = event?.error
       if (failure === 'denied') fail(failure)
       else if (failure) broke = true
     }
@@ -803,8 +807,10 @@ export function createBrowserSpeaker(
       playing.resolve()
     }
     utterance.onend = finish
-    utterance.onerror = () => {
+    utterance.onerror = event => {
       if (current !== utterance) return
+      // Refused until the person presses something in the page: no voice's fault.
+      if (event?.error === 'not-allowed') return finish()
       const systemVoices = synth.getVoices().filter(other => other.localService)
       if (voice?.localService !== false || !defaultVoiceFor(systemVoices, language)) return finish()
       systemUntil = Date.now() + ONLINE_RETRY_MS

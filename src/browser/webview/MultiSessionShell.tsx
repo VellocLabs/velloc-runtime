@@ -149,7 +149,7 @@ import { mountedWithSideChat } from './sideChat'
 import { createForkSendRegistry } from './forkSend'
 import {
   bootSessionTemplateType,
-  readStoredActiveSessionId,
+  readBootSessionId,
   resolveBootSession,
   writeStoredActiveSessionId,
 } from './bootSessionPointer'
@@ -338,7 +338,7 @@ export function MultiSessionShell({
     () =>
       resolveBootSession({
         initialSessionId: openingSessionId,
-        storedSessionId: readStoredActiveSessionId(),
+        storedSessionId: readBootSessionId(),
         mintSessionId: () => randomUuid(),
       }),
     [openingSessionId],

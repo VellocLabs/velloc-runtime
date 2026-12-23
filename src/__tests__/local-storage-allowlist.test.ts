@@ -77,6 +77,11 @@ const ALLOWLIST: Record<string, Row> = {
     kind: 'view',
     why: "which language THIS browser's dictation listens for, when its person chose one over automatic; a preference of this page's microphone button, another device chooses its own",
   },
+  'browser/webview/remote/voiceBrowser.ts': {
+    keys: ['nexus.voiceBrowser'],
+    kind: 'client',
+    why: 'which of the browsers installed on THIS computer its voice button opens; another computer has its own',
+  },
   'browser/webview/remote/voiceSettings.ts': {
     keys: ['nexus.voiceSettings'],
     kind: 'view',
