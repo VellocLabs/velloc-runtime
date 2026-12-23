@@ -21,6 +21,7 @@ import {
   replyText,
   speakable,
   takeSentences,
+  wordsOverReading,
   type Speaker,
   type VoiceCallConfig,
   type VoiceCallMode,
@@ -202,6 +203,20 @@ describe('the echo of a reading', () => {
   it('is not something else said over it', () => {
     expect(isReadingEcho('等一下换个问题', '好的，我来看看测试。')).toBe(false)
     expect(isReadingEcho('wait, stop', 'All tests pass.')).toBe(false)
+  })
+})
+
+describe('words said over a reading', () => {
+  it('are found inside its echo', () => {
+    expect(wordsOverReading('好的我来看看测试等一下', '好的，我来看看测试。')).toBe(3)
+    expect(wordsOverReading('all tests pass hold on', 'All tests pass. Nothing else.')).toBe(2)
+  })
+
+  it('are none in the echo alone, a misheard word included', () => {
+    expect(wordsOverReading('好的我来看看测试', '好的，我来看看测试。')).toBe(0)
+    expect(wordsOverReading('好的我来砍看测试', '好的，我来看看测试。')).toBe(0)
+    expect(wordsOverReading('all test pass', 'All tests pass.')).toBe(0)
+    expect(wordsOverReading('我改了 voice call 的测试', '我改了 voiceCall 的测试')).toBe(0)
   })
 })
 
@@ -454,6 +469,60 @@ describe('a voice call', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('lowers a reading talked over in the same phrase as its echo, sends none of it, and restores it', () => {
+    const { call, current, speaker, sent } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('好的，我来看看测试结果。', false)
+    current().hear(['跑测试', true], ['好的我来看看测试', false])
+    expect(speaker.ducked).toBe(false)
+    current().hear(['跑测试', true], ['好的我来看看测试等一下', false])
+    expect(speaker.ducked).toBe(true)
+    // The same words reported again are not new ones.
+    vi.advanceTimersByTime(BARGE_RESTORE_MS - 1)
+    current().hear(['跑测试', true], ['好的我来看看测试等一下', true])
+    vi.advanceTimersByTime(1)
+    expect(speaker.ducked).toBe(false)
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS * 2)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('keeps a reading up over one long phrase of its echo, and lowers it once the person talks', async () => {
+    const { call, current, speaker } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('先看配置。再装依赖包。接着编译整个项目。最后运行全部单元测试用例。', false)
+    for (let i = 0; i < 3; i += 1) await speaker.finishOne()
+    const echo = '先看配置再装依赖包接着编译整个项目最后运行全部单元测试用例'
+    current().hear(['跑测试', true], [echo, false])
+    expect(speaker.ducked).toBe(false)
+    // An echo misheard and then put right does not hide the person after it.
+    current().hear(['跑测试', true], [`${echo}甲乙丙丁`, false])
+    vi.advanceTimersByTime(BARGE_RESTORE_MS)
+    current().hear(['跑测试', true], [echo, false])
+    expect(speaker.ducked).toBe(false)
+    current().hear(['跑测试', true], [`${echo}等一下`, false])
+    expect(speaker.ducked).toBe(true)
+  })
+
+  it('still sends a phrase that began with the echo once most of it is the person’s, after a pause in it', () => {
+    const { call, current, speaker, sent } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('好的，我来看看测试结果。', false)
+    current().hear(['跑测试', true], ['我来看看测试等一下', false])
+    vi.advanceTimersByTime(BARGE_RESTORE_MS)
+    expect(speaker.ducked).toBe(false)
+    const said = '我来看看测试等一下先别跑换个问题帮我读文档'
+    current().hear(['跑测试', true], [said, true])
+    expect(speaker.ducked).toBe(true)
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(sent.at(-1)).toEqual([said, 'normal'])
+  })
+
   it('stops reading and listens when interrupted', async () => {
     const { call, current, recognizers, speaker } = setup()
     call.start()
@@ -687,7 +756,7 @@ describe('the browser speaker', () => {
     speaker.setDucked!(true)
     expect(synth.cancel).toHaveBeenCalledTimes(1)
     expect(spoken[1]!.text).toBe('two three')
-    expect(spoken[1]!.volume).toBeLessThan(1)
+    expect(spoken[1]!.volume).toBe(0.1)
     spoken[0]!.onend?.()
     await flush()
     expect(done).toBe(false)

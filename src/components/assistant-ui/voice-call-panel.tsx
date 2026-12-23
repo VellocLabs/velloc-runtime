@@ -2,8 +2,8 @@
  * The voice conversation view (F-24), shown in the composer in place of the
  * text box: a pulsing disc on the left that follows the call's mode and
  * level, and on the right a caption and hint, the line being heard or read
- * and the countdown before a pause sends; the reader and settings buttons sit
- * top right. Presentational: the call state comes in as props.
+ * and the countdown before a pause sends; the reader, language and settings
+ * buttons sit top right. Presentational: the call state comes in as props.
  */
 import type { ComponentProps, ReactNode } from "react";
 import { SettingsIcon } from "lucide-react";
@@ -37,6 +37,7 @@ export function VoiceCallPanel({
   listenHint = "pause",
   countdown = null,
   reader,
+  language,
   onOpenSettings,
   onInterrupt,
   className,
@@ -54,8 +55,10 @@ export function VoiceCallPanel({
   listenHint?: "pause" | "command";
   /** The countdown before a pause sends, or null. */
   countdown?: { endsAt: number; totalMs: number; onCancel: () => void } | null;
-  /** The reader button, top right before the settings button. */
+  /** The reader button, first of the buttons top right. */
   reader?: ReactNode;
+  /** The recognition language button, between the reader and the settings button. */
+  language?: ReactNode;
   onOpenSettings?: () => void;
   onInterrupt: () => void;
 }) {
@@ -116,7 +119,7 @@ export function VoiceCallPanel({
 
       <div className="flex min-w-0 flex-1 flex-col gap-1 self-stretch pt-1">
         <div className="flex items-start gap-2">
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5" role="status">
+          <div className="flex min-w-24 flex-1 flex-col gap-0.5" role="status">
             <span data-testid="voice-call-caption" className="text-[13.5px] font-medium">
               {t(CAPTION_KEY[mode])}
             </span>
@@ -130,8 +133,9 @@ export function VoiceCallPanel({
                     : t(HINT_KEY[mode])}
             </span>
           </div>
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex min-w-0 items-center gap-0.5">
             {reader}
+            {language}
             {onOpenSettings && (
               <button
                 type="button"
@@ -139,7 +143,7 @@ export function VoiceCallPanel({
                 aria-label={t("remote.voiceSettings.title")}
                 title={t("remote.voiceSettings.title")}
                 onClick={onOpenSettings}
-                className="flex size-7 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground/90 focus-visible:focus-ring"
+                className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground/90 focus-visible:focus-ring"
               >
                 <SettingsIcon className="size-4" />
               </button>

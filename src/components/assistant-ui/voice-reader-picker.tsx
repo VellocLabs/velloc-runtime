@@ -83,7 +83,7 @@ export const VoiceReaderPicker: FC<{ language: string }> = ({ language }) => {
           data-testid="voice-reader"
           aria-label={t("remote.voiceReader.choose", { name: shownName })}
           title={label}
-          className="flex h-7 max-w-44 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground/90 focus-visible:focus-ring"
+          className="flex h-7 min-w-0 items-center gap-1 rounded-full px-2 text-xs text-muted-foreground outline-none hover:bg-foreground/[0.06] hover:text-foreground/90 focus-visible:focus-ring"
         >
           <span className="min-w-0 truncate">{shownName}</span>
           <ChevronDownIcon aria-hidden className="size-3 shrink-0" />
@@ -95,7 +95,7 @@ export const VoiceReaderPicker: FC<{ language: string }> = ({ language }) => {
         role="menu"
         aria-label={label}
         data-testid="voice-reader-list"
-        className="max-h-72 w-64 overflow-y-auto p-1"
+        className="max-h-72 w-max min-w-64 max-w-[var(--radix-popover-content-available-width)] overflow-y-auto p-1"
       >
         {rows.map((row) => {
           const picked = row.uri === (chosen?.uri ?? null);
