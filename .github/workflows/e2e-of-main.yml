@@ -2,15 +2,23 @@ name: E · Full e2e of main
 
 # Every half hour, after each landing and after each run here, the whole suite
 # on velloc-runtime's newest main commit with each client of CLIENTS that no
-# run here tested it with yet: Latest, and the one stable serves, whose users
-# can switch to the beta runtime. At night, with nothing else to do, the older
+# run here tested it with yet (the suite's e2e-matrix.json names clients and
+# systems): Latest, and the one stable serves, whose users can switch to the
+# beta runtime. All of them start together, on the same commit, and the next
+# commit waits for their end. At night, with nothing else to do, the older
 # stable versions that load the same runtime interface follow, each once a
 # night. Commits merged between two looks are skipped: only the newest is
 # tested. It decides and dispatches; release-e2e.yml does the testing, and
 # nothing here builds a release or deploys. When a whole run of the last tested
-# commit is red by 1 to
-# 3 tests, their one 5x5 (every test 25 times) goes first, on the same target
-# and suite, on the Windows versions it failed on. (G-2)
+# commit is red by 1 to 3 tests on a system, their one 5x5 (every test 25
+# times) starts at once, beside the other client's run, on the same target
+# and suite, on the systems it failed on. A run that lost its reports is run
+# again once. A client candidate's run and its 5x5 hold everything back.
+#
+# A red run or a 5x5 that ended is told to the bell repository, by its id
+# alone, which has the private repository judge it and file the issue. The
+# secret E2E_BELL_TOKEN may start that repository's workflow and nothing else;
+# without it the issue waits for the private repository's own schedule. (G-2)
 #
 # Meant for the repository that tests, a fork of velloc-runtime: the home
 # repository keeps its runners for builds and releases, and runs this only
@@ -43,12 +51,12 @@ jobs:
   start:
     if: ${{ github.repository != 'VellocLabs/velloc-runtime' || vars.E2E_OF_MAIN == 'on' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 25
     environment: release-e2e
     env:
       GH_TOKEN: ${{ github.token }}
       SOURCE_REPO: VellocLabs/velloc-runtime
-      CLIENTS: latest stable
+      BELL_REPO: VellocLabs/velloc-e2e-bell
       # The hours of the night, and whose night.
       NIGHT: 1 2 3 4 5
       TZ: America/Toronto
@@ -77,12 +85,13 @@ jobs:
           SHA=$(gh api "repos/$SOURCE_REPO/commits/main" --jq .sha)
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::main of $SOURCE_REPO has no readable commit"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-e2e.yml/runs?per_page=100" > "$RUNNER_TEMP/runs.json"
-          # A run of any commit under way: everything waits for the next half hour.
+          # A run of any commit or candidate under way: no whole run starts, and
+          # its end looks again. A 5x5 does not wait for it.
+          FREE=true
           BUSY=$(jq -r '[.workflow_runs[] | select(.status != "completed")][0].html_url // empty' "$RUNNER_TEMP/runs.json")
           if [ -n "$BUSY" ]; then
             echo "waiting for $BUSY"
-            echo "free=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            FREE=false
           fi
           # The whole runs of the last tested commit that went red lately and
           # have no 5x5 yet. Older than 3 hours they are left alone: one that
@@ -95,7 +104,7 @@ jobs:
               | .display_title as $t
               | select([$all[] | select(.display_title == $t + " verify 5x5")] | length == 0) | .id]
             | join(" ")' "$RUNNER_TEMP/runs.json")
-          printf 'free=true\nsha=%s\nred=%s\n' "$SHA" "$RED" >> "$GITHUB_OUTPUT"
+          printf 'free=%s\nsha=%s\nred=%s\n' "$FREE" "$SHA" "$RED" >> "$GITHUB_OUTPUT"
       # A release takes a run from elsewhere only when its workflow is a commit
       # of ours; an old copy still counts, but may miss a fix.
       - name: Is this copy of the workflow current?
@@ -108,7 +117,6 @@ jobs:
           OURS=$(gh api "repos/$SOURCE_REPO/contents/$F?ref=main" --jq .sha)
           [ "$HERE" = "$OURS" ] || echo "::warning::release-e2e.yml here differs from $SOURCE_REPO's; press Sync fork"
       - uses: actions/checkout@v7
-        if: ${{ steps.look.outputs.free == 'true' }}
         with:
           repository: ${{ secrets.E2E_INTERNAL_REPO }}
           ref: main
@@ -118,9 +126,14 @@ jobs:
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-node@v7
-        if: ${{ steps.look.outputs.free == 'true' }}
         with:
           node-version: 24
+      - id: more
+        name: Anything to judge, or a candidate to wait for?
+        continue-on-error: true
+        shell: bash
+        working-directory: suite/github_e2e
+        run: node scripts/look.ts "$RUNNER_TEMP/runs.json"
       # Prints counts only: this log is public. A report that cannot be read
       # must not keep the next commit from being tested.
       - id: retry
@@ -137,6 +150,15 @@ jobs:
           for ID in $RED; do
             OUT="$RUNNER_TEMP/red-$ID"
             GITHUB_OUTPUT="$OUT" node scripts/red-retry.ts "$ID" --repo "$GITHUB_REPOSITORY" || continue
+            if grep -qx 'environment=true' "$OUT"; then
+              # The second attempt keeps the run's id and inputs.
+              ATTEMPT=$(jq -r --argjson id "$ID" '.workflow_runs[] | select(.id == $id) | .run_attempt' "$RUNNER_TEMP/runs.json")
+              [ "$ATTEMPT" = 1 ] || continue
+              gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$ID/rerun" --silent
+              echo "started=true" >> "$GITHUB_OUTPUT"
+              echo "run $ID lost its reports and runs again" | tee -a "$GITHUB_STEP_SUMMARY"
+              continue
+            fi
             GREP=$(sed -n 's/^grep=//p' "$OUT")
             [ -n "$GREP" ] || continue
             read -r _ _ SUITE TARGET MODE < <(jq -r --argjson id "$ID" \
@@ -149,11 +171,39 @@ jobs:
             echo "started=true" >> "$GITHUB_OUTPUT"
             echo "5x5 of $TARGET $MODE: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN" | tee -a "$GITHUB_STEP_SUMMARY"
           done
+      # The script that tests a candidate starts its 5x5 a little after its
+      # red run ended; whole runs started in between would go before it.
+      - id: hold
+        name: Wait for a candidate's 5x5
+        if: ${{ steps.look.outputs.free == 'true' && steps.more.outputs.candidate }}
+        continue-on-error: true
+        shell: bash
+        working-directory: suite/github_e2e
+        env:
+          ID: ${{ steps.more.outputs.candidate }}
+          TARGET: ${{ steps.more.outputs.candidate_target }}
+          VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
+        run: |
+          set -euo pipefail
+          OUT="$RUNNER_TEMP/candidate"
+          GITHUB_OUTPUT="$OUT" node scripts/red-retry.ts "$ID" --repo "$GITHUB_REPOSITORY"
+          grep -q '^grep=.' "$OUT" || exit 0
+          for _ in $(seq 20); do
+            sleep 30
+            FOUND=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-e2e.yml/runs?per_page=20" | jq -r --arg end " $TARGET bundled verify 5x5" \
+              --argjson id "$ID" '[.workflow_runs[] | select(.id > $id and (.display_title | endswith($end)))][0].html_url // empty')
+            if [ -n "$FOUND" ]; then
+              echo "waiting for $FOUND"
+              echo "busy=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "::warning::no 5x5 of candidate run $ID started"
       # The exact target and suite commit, so every job tests the same thing
       # and the title says what was tested. A client that cannot be resolved
       # fails this job but not the other client's run.
       - name: Start the whole suite
-        if: ${{ steps.look.outputs.free == 'true' && steps.retry.outputs.started != 'true' }}
+        if: ${{ steps.look.outputs.free == 'true' && steps.retry.outputs.started != 'true' && steps.hold.outputs.busy != 'true' }}
         shell: bash
         working-directory: suite/github_e2e
         env:
@@ -162,6 +212,7 @@ jobs:
         run: |
           set -euo pipefail
           SUITE=$(git rev-parse HEAD)
+          CLIENTS=$(jq -r '.clients | join(" ")' e2e-matrix.json)
           SEEN=' '
           FAILED=0
           STARTED=0
@@ -180,9 +231,11 @@ jobs:
             # Stable may serve the Latest client itself.
             case "$SEEN" in *" $TARGET "*) echo "$CLIENT: same as above"; return 0 ;; esac
             SEEN="$SEEN$TARGET "
-            # The title of a whole run ends at its mode; a 5x5's goes on.
+            # The title of a whole run ends at its mode; a 5x5's goes on. A
+            # cancelled run is made again once.
             DONE=$(jq -r --arg pair "$TARGET" --arg client "${TARGET%-*}-" --arg mode "$MODE" --arg since "$SINCE" \
-              '[.workflow_runs[] | select(.conclusion != "cancelled")
+              '([.workflow_runs[] | select(.conclusion == "cancelled" and (.display_title | endswith(" " + $pair + " " + $mode)))] | length) as $lost
+              | [.workflow_runs[] | select(.conclusion != "cancelled" or $lost > 1)
               | select((.display_title | endswith(" " + $pair + " " + $mode)) or ($since != "" and .created_at > $since
                 and (.display_title | test(" " + $client + "[0-9a-f]{8} " + $mode + "$"))))][0].html_url // empty' \
               "$RUNNER_TEMP/runs.json")
@@ -210,3 +263,13 @@ jobs:
             done
           fi
           exit "$FAILED"
+      - name: Have the red runs judged
+        if: ${{ !cancelled() && steps.more.outputs.ring }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.E2E_BELL_TOKEN }}
+          RUN: ${{ steps.more.outputs.ring }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then echo "::warning::no E2E_BELL_TOKEN: issues wait for their schedule"; exit 0; fi
+          gh api -X POST "repos/$BELL_REPO/actions/workflows/ring.yml/dispatches" -f ref=main -f "inputs[run]=$RUN"
+          echo "told of run $RUN"
