@@ -37,6 +37,7 @@ import { phrasesFor, voiceSettings } from "@/browser/webview/remote/voiceSetting
 import { cn } from "@/lib/utils";
 
 import { DictationLanguageMenu } from "./dictation-language-menu";
+import { subscribeActiveVoiceCall, voiceCallHeldElsewhere } from "@/browser/webview/remote/activeVoiceCall";
 import { RemoteClientPageContext } from "./session-rail-context";
 import { useVoiceSend, useVoiceSettings } from "./use-voice-send";
 import { VoiceCountdown } from "./voice-countdown";
@@ -335,7 +336,8 @@ const DictationButton: FC<{
  * `disabled` is true wherever the box takes no text or its session is not the
  * one on screen: the button is inert and any listening ends. The language
  * button beside it shows only while dictating. While `voiceCallActive`
- * neither shows: the call view has its own language button.
+ * neither shows: the call view has its own language button. A voice call in
+ * another session holds the microphone: the button is inert until it ends.
  */
 export const ComposerDictationButton: FC<{
   disabled?: boolean;
@@ -346,11 +348,16 @@ export const ComposerDictationButton: FC<{
     () => (remotePage ? speechRecognizerCtor(globalThis) : null),
     [remotePage],
   );
+  const heldElsewhere = useSyncExternalStore(
+    subscribeActiveVoiceCall,
+    () => !voiceCallActive && voiceCallHeldElsewhere(null),
+    () => false,
+  );
   if (!ctor) return null;
   return (
     <DictationButton
       ctor={ctor}
-      disabled={disabled}
+      disabled={disabled || heldElsewhere}
       voiceCallActive={voiceCallActive}
     />
   );

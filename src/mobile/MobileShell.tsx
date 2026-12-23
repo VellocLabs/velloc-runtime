@@ -407,6 +407,8 @@ export function MobileShell(props: MobileShellProps): ReactNode {
   // offers none of them, so their requests are absent or do nothing.
   const threadInputs: ShellSessionThreadInputs = {
     activeSessionId,
+    // Only the active session is mounted here, so a call ends with its screen.
+    voiceCallSession: null,
     sessionActionsFor: clients.sessionActionsFor,
     sessionStates: clients.sessionStates,
     activeState: clients.activeState,

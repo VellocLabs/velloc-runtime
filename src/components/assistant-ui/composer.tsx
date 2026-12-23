@@ -101,7 +101,7 @@ export const Composer: FC<ComposerProps> = ({ enterSends = true, sessionId, cent
   // A voice conversation shows in this place, in place of the text box.
   const [voiceSlot, setVoiceSlot] = useState<HTMLElement | null>(null);
   const [voiceActive, setVoiceActive] = useState(false);
-  const voiceSlotValue = useMemo(() => ({ slot: voiceSlot, onActiveChange: setVoiceActive }), [voiceSlot]);
+  const voiceSlotValue = useMemo(() => ({ slot: voiceSlot, sessionId, onActiveChange: setVoiceActive }), [voiceSlot, sessionId]);
   const slashCommands = useContext(SlashCommandsContext);
   // Per-model gate for image paste. When the ACTIVE model is text-only
   // (`supportsImageInput: false` in the curated catalog) the library's

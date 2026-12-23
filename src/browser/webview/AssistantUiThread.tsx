@@ -253,6 +253,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   onStartSideChat,
   sessions,
   activeSessionId,
+  sendSessionId = activeSessionId,
   onOpenBackgroundTasks,
   runningBackgroundTaskCount,
   backgroundTaskRows,
@@ -326,6 +327,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       onStartSideChat={readOnly ? undefined : onStartSideChat}
       sessions={sessions}
       activeSessionId={activeSessionId}
+      sendSessionId={sendSessionId}
       onOpenBackgroundTasks={onOpenBackgroundTasks}
       runningBackgroundTaskCount={runningBackgroundTaskCount}
       backgroundTaskRows={backgroundTaskRows}
@@ -398,6 +400,7 @@ function InteractiveAssistantUiThread({
   onStartSideChat,
   sessions,
   activeSessionId,
+  sendSessionId = activeSessionId,
   onOpenBackgroundTasks,
   runningBackgroundTaskCount,
   backgroundTaskRows,
@@ -617,7 +620,7 @@ function InteractiveAssistantUiThread({
     composerSendHold,
   } = useThreadComposerSendHold({
     state,
-    activeSessionId,
+    activeSessionId: sendSessionId,
   })
   const {
     passageStore,
@@ -625,7 +628,7 @@ function InteractiveAssistantUiThread({
   } = useComposerSubmit({
     state,
     readOnly,
-    activeSessionId,
+    activeSessionId: sendSessionId,
     submitPrompt,
     submitComposerMessage,
     interceptComposerText,
