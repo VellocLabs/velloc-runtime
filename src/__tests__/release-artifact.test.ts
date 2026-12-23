@@ -1334,7 +1334,7 @@ describe('release workflow contract', () => {
       const buildIndex = all.findIndex(s => s.name === 'Build the commit')
       expect(legacyIndex).toBeGreaterThanOrEqual(0)
       expect(legacyIndex).toBeLessThan(buildIndex)
-      expect(all[legacyIndex].if).toContain("steps.candidate.outputs.found != 'true'")
+      expect(all[legacyIndex].if).toContain("steps.candidate.outputs.found == 'false'")
       expect(all[buildIndex].env?.LEGACY_SITES).toBe('${{ steps.legacy.outputs.args }}')
       expect(all[buildIndex].run).toMatch(/for L in \$LEGACY_SITES; do\s+ARGS\+=\(--legacy "\$L"\)/)
       expect(all[buildIndex].run).toMatch(/pack_artifact\.mjs "\$\{ARGS\[@\]\}"/)
@@ -1569,6 +1569,83 @@ describe('release workflow contract', () => {
     expect(doc.jobs.stage.env.SITE).toBe("${{ inputs.site || 'staging' }}")
   })
 
+  describe('each build of main gets a fixed address for its e2e', () => {
+    const raw = read('e2e-address.yml')
+    const code = raw.split('\n').map(line => line.replace(/#.*$/, '')).join('\n')
+    const steps = parse(raw).jobs.address.steps as { name?: string; run?: string; if?: string }[]
+    const named = (name: string) => steps.find(s => s.name === name)!
+
+    it('touches the e2e worker only, with a successful build, in this repository only', () => {
+      expect(parse(raw).jobs.address.env.WORKER).toBe('velloc-runtime-e2e')
+      const calls = [...code.matchAll(/"\$WRANGLER_PKG" (?:versions upload|deploy) [^\n]*/g)].map(m => m[0])
+      expect(calls).toHaveLength(2)
+      for (const call of calls) expect(call).toContain('--name "$WORKER"')
+      expect(code).not.toMatch(/velloc-runtime-(beta|staging|preview)|velloc\.app|gh run delete/)
+      expect(named('Check the candidate run').run).toContain("'.github/workflows/build-beta.yml completed success'")
+      expect(parse(raw).jobs.address.if).toBe("${{ github.repository == 'VellocLabs/velloc-runtime' }}")
+    })
+
+    it('never shows the account\'s workers.dev name', () => {
+      // Security: the log and the commit status are public, the name is not.
+      const upload = named('Upload').run!
+      expect(upload.indexOf('::add-mask::$SUB')).toBeGreaterThan(0)
+      expect(upload.indexOf('::add-mask::$SUB')).toBeLessThan(upload.indexOf('versions upload'))
+      expect(upload.match(/> "\$RUNNER_TEMP\/\w+\.txt" 2>&1/g)).toHaveLength(2)
+      expect(upload).not.toMatch(/cat .*\.txt|tail .*\.txt/)
+      expect(named('Tell the result on the commit').run).not.toMatch(/ADDRESS|SUB|workers\.dev/)
+      expect(read('preview.yml')).not.toMatch(/workers\.dev/)
+    })
+
+    it('tells the commit only after every file was asked for, and a failure too', () => {
+      const names = steps.map(s => s.name)
+      expect(names.indexOf('Wait until every file loads')).toBeLessThan(names.indexOf('Tell the result on the commit'))
+      expect(named('Tell the result on the commit').if).toContain('!cancelled()')
+      expect(named('Tell the result on the commit').run).toContain('context=e2e-address')
+      const preview = parse(read('preview.yml')).jobs.build.steps as { run: string }[]
+      expect(preview.at(-1)!.run).toContain('/actions/workflows/e2e-address.yml/dispatches')
+    })
+
+    it('is where release-e2e loads a pinned runtime from, without naming the host', () => {
+      const { runtime, e2e, plan } = parse(read('release-e2e.yml')).jobs
+      const step = runtime.steps[0]
+      expect(step.id).toBe('address')
+      expect(step.if).toBe('${{ needs.plan.outputs.fixed }}')
+      expect(plan.outputs.fixed).toBe('${{ steps.fixed.outputs.can }}')
+      expect(step.run).not.toMatch(/echo[^\n]*HOST[^\n]*\$HOST/)
+      const canRun = spawnSync('bash', ['-c', 'command -v jq']).status === 0
+      if (!canRun) return
+      const sha = 'a'.repeat(40)
+      const id = 'candidate-v3-aaaaaaa-12'
+      const take = (opts: { host?: string; status?: string; serves?: string }) => {
+        const dir = mkdtempSync(join(tmpdir(), 'release-e2e-address-'))
+        const fake = (name: string, body: string) => writeFileSync(join(dir, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+        fake('gh', 'printf "%s" "$FAKE_STATUS" | jq -r "$4"')
+        fake('curl', 'echo "$*" >> "$FAKE_DIR/asked"; printf "%s" "$FAKE_INFO"')
+        writeFileSync(join(dir, 'out'), '')
+        const ran = spawnSync('bash', ['-c', step.run], { encoding: 'utf8', env: {
+          ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, FAKE_DIR: dir, GITHUB_OUTPUT: join(dir, 'out'),
+          HOST: opts.host ?? 'w.private.workers.dev', SHA: sha, V: '3', SOURCE_REPO: 'o/r',
+          FAKE_STATUS: JSON.stringify({ statuses: [{ context: 'e2e-address', state: opts.status ?? 'success', description: id }] }),
+          FAKE_INFO: JSON.stringify({ sourceCommit: opts.serves ?? sha, candidateId: id }),
+        } })
+        const result = { out: readFileSync(join(dir, 'out'), 'utf8').trim(), status: ran.status,
+          asked: existsSync(join(dir, 'asked')) ? readFileSync(join(dir, 'asked'), 'utf8') : '' }
+        expect((ran.stdout + ran.stderr).replace('::add-mask::private\n', '')).not.toContain('private')
+        rmSync(dir, { recursive: true, force: true })
+        return result
+      }
+      expect(take({})).toMatchObject({ status: 0, out: `candidate=${id}` })
+      expect(take({}).asked).toContain('https://r-aaaaaaaa-w.private.workers.dev/runtime/v3/build-info.json')
+      expect(take({ host: '' })).toEqual({ status: 0, out: '', asked: '' })
+      expect(take({ status: 'failure' })).toEqual({ status: 0, out: '', asked: '' })
+      expect(take({ serves: 'b'.repeat(40) })).toMatchObject({ status: 0, out: '' })
+      // With an address nothing is built, uploaded or downloaded.
+      for (const s of runtime.steps.slice(1)) expect(s.if).toMatch(/!steps\.address\.outputs\.candidate|found == 'false'/)
+      expect(e2e.steps.find((s: { with?: { name?: string } }) => s.with?.name === 'runtime-site').if)
+        .toContain('!needs.runtime.outputs.address')
+    })
+  })
+
   it('previews each merge from a build that deploys nothing, in this repository only', () => {
     const doc = parse(read('preview.yml')) as {
       on: {push: {branches: string[]}}
@@ -1603,13 +1680,13 @@ describe('release workflow contract', () => {
     type Run = { display_title: string; run_attempt?: number; status?: string; conclusion?: string | null; updated_at?: string; created_at?: string }
 
     /** Runs the workflow's own scripts against faked `gh`, `node` and `git`; what it dispatched, as `<target> <shards or whole>`. */
-    const look = (runs: Run[], opts: { stable?: string; retry?: string; lost?: boolean; releases?: string; hour?: number } = {}) => {
+    const look = (runs: Run[], opts: { stable?: string; retry?: string; lost?: boolean; releases?: string; hour?: number; main?: string[]; ready?: string[] } = {}) => {
       const dir = mkdtempSync(join(tmpdir(), 'e2e-of-main-'))
       const bin = join(dir, 'bin')
       mkdirSync(bin)
       mkdirSync(join(dir, 'temp'))
       const fake = (name: string, body: string) => writeFileSync(join(bin, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
-      fake('gh', 'case "$*" in */rerun*) echo "{\\"rerun\\": \\"$4\\"}" >> "$FAKE_DIR/sent" ;; *dispatches*) cat >> "$FAKE_DIR/sent"; echo 1 ;; */commits/main*) echo "$FAKE_SHA" ;; */releases*) echo "$FAKE_RELEASES" ;; *) printf "%s" "$FAKE_RUNS" ;; esac')
+      fake('gh', 'case "$*" in */rerun*) echo "{\\"rerun\\": \\"$4\\"}" >> "$FAKE_DIR/sent" ;; *dispatches*) cat >> "$FAKE_DIR/sent"; echo 1 ;; */commits/*/status*) A=${2%/status}; case " $FAKE_READY " in *" ${A##*/} "*) echo success ;; esac ;; */commits\\?sha=main*) printf "%s\\n" $FAKE_SHA ;; */releases*) echo "$FAKE_RELEASES" ;; *) printf "%s" "$FAKE_RUNS" ;; esac')
       fake('git', 'echo ' + suite)
       writeFileSync(join(dir, 'e2e-matrix.json'), JSON.stringify({ clients: ['latest', 'stable'] }))
       fake('node', [
@@ -1625,7 +1702,8 @@ describe('release workflow contract', () => {
         writeFileSync(join(dir, 'out'), '')
         const res = spawnSync('bash', ['-c', script], {
           cwd: dir, encoding: 'utf8', env: {
-            ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_DIR: dir, FAKE_SHA: sha,
+            ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, FAKE_DIR: dir,
+            FAKE_SHA: (opts.main ?? [sha]).join(' '), FAKE_READY: (opts.ready ?? []).join(' '),
             FAKE_LATEST: latest, FAKE_STABLE: opts.stable ?? stable, FAKE_RETRY: opts.retry ?? '', FAKE_LOST: String(opts.lost ?? false),
             FAKE_RUNS: JSON.stringify({ workflow_runs: runs.map((r, i) => ({
               id: 100 + i, html_url: `run/${i}`, run_attempt: 1, status: 'completed', conclusion: 'success', updated_at: new Date().toISOString(), created_at: new Date().toISOString(), ...r,
@@ -1681,10 +1759,16 @@ describe('release workflow contract', () => {
       expect(own.jobs.start.steps[0].if).toBe('${{ inputs.after }}')
     })
 
-    it('is started by every push to main, with a token of its own and none of this repository', () => {
+    it('is started for every merge once its address is decided, with a token of its own and none of this repository', () => {
       const own = parse(read('e2e-start.yml'))
-      expect(own.on.push).toEqual({ branches: ['main'] })
-      expect(own.on).not.toHaveProperty('pull_request_target')
+      // A push alone has nothing to test yet.
+      expect(Object.keys(own.on).sort()).toEqual(['workflow_call', 'workflow_dispatch'])
+      const address = parse(read('e2e-address.yml'))
+      expect(address.jobs['start-e2e']).toMatchObject({
+        needs: 'address', uses: './.github/workflows/e2e-start.yml', permissions: {},
+        // A failed address does not keep the commit from being tested.
+        if: "${{ !cancelled() && needs.address.result != 'skipped' }}",
+      })
       expect(own.permissions).toEqual({})
       const { start } = own.jobs
       expect(start.if).toBe("${{ github.repository == 'VellocLabs/velloc-runtime' && github.ref == 'refs/heads/main' }}")
@@ -1726,6 +1810,15 @@ describe('release workflow contract', () => {
       expect(look([{ display_title: title(latest, '99999999') }]).sent).toEqual(both)
       expect(look([{ display_title: `${title(latest)} verify 5x5` }]).sent).toEqual(both)
       expect(look([], { stable: latest }).sent).toEqual([both[0]])
+    })
+
+    it.skipIf(!has('jq'))('tests the newest commit whose address is decided, and the newest of all when none says', () => {
+      const [building, ready, older] = ['1', '2', '3'].map(c => c.repeat(40))
+      const main = [building, ready, older]
+      const on = (commit: string) => [latest, stable].map(c => `${c}-${commit.slice(0, 8)} whole`)
+      expect(look([], { main, ready: [ready, older] }).sent).toEqual(on(ready))
+      expect(look([], { main, ready: main }).sent).toEqual(on(building))
+      expect(look([], { main }).sent).toEqual(on(building))
     })
 
     it.skipIf(!has('jq'))('waits while any run is under way', () => {

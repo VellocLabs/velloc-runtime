@@ -30,8 +30,10 @@ run-name: >-
 # Every run tests one `<chromium8>-<core8>-<runtime8>` in one mode (G-2). The
 # plan job resolves what was asked (`target` with `mode` and `package`, or
 # the names `client` and `runtime`) with the suite's scripts/resolve-target.ts
-# and logs `Target: ...`; nothing later resolves anything. Pinned mode serves
-# the runtime commit on localhost from the `runtime` job's site; online mode
+# and logs `Target: ...`; nothing later resolves anything. Pinned mode loads
+# the runtime commit from its fixed address (e2e-address.yml) where the secret
+# E2E_SITE_HOST names the host, else it serves the commit on localhost from the
+# `runtime` job's site; online mode
 # loads the live site after one update; bundled mode loads only the boot
 # bundle. `release_tag` and `release_repo` are the client's older names, and
 # a `runtime` of beta or app the runtime's.
@@ -136,6 +138,8 @@ jobs:
       runtime: ${{ steps.resolve.outputs.runtime }}
       interface_version: ${{ steps.resolve.outputs.interface_version }}
       asked: ${{ steps.resolve.outputs.asked }}
+      # Empty for a suite that cannot test a fixed address: it gets the site.
+      fixed: ${{ steps.fixed.outputs.can }}
     steps:
       - name: Check configuration
         shell: bash
@@ -175,6 +179,9 @@ jobs:
           sparse-checkout: /timings.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      - id: fixed
+        shell: bash
+        run: if grep -q 'SiteHost' "$SUITE_DIR/ci/run.ps1"; then echo can=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -210,7 +217,9 @@ jobs:
           VELLOC_E2E_TIMINGS: ${{ steps.timings.outputs.commit && format('{0}/records/timings.json', github.workspace) || '' }}
         run: ./${{ env.SUITE_DIR }}/ci/run.ps1 -Plan -Grep $env:TEST_GREP
 
-  # Pinned mode only: the site of the runtime commit, as `runtime-site`. A live
+  # Pinned mode only: where the shards load the runtime commit from. Its fixed
+  # address when it has a working one: `address` is then the candidate id there,
+  # and nothing is built. Otherwise its site, as `runtime-site`: a live
   # Workflow A candidate whose manifest names that commit as its source when
   # there is one; otherwise the commit built here with Workflow A's build
   # commands, deploying nothing.
@@ -218,9 +227,36 @@ jobs:
     needs: plan
     if: ${{ needs.plan.outputs.mode == 'pinned' }}
     runs-on: ubuntu-latest
+    environment: release-e2e
+    outputs:
+      address: ${{ steps.address.outputs.candidate }}
     steps:
+      # Security: the host is private (the account's workers.dev name) and this
+      # log public, so nothing curl says about it is printed.
+      - id: address
+        name: Has the commit a fixed address?
+        if: ${{ needs.plan.outputs.fixed }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HOST: ${{ secrets.E2E_SITE_HOST }}
+          SHA: ${{ needs.plan.outputs.runtime }}
+          V: ${{ needs.plan.outputs.interface_version }}
+        run: |
+          set -euo pipefail
+          [ -n "$HOST" ] || { echo "no E2E_SITE_HOST: the site is served on the runner"; exit 0; }
+          HOST_REST=${HOST#*.}; echo "::add-mask::${HOST_REST%%.*}"
+          ID=$(gh api "repos/$SOURCE_REPO/commits/$SHA/status" \
+            --jq '[.statuses[] | select(.context == "e2e-address" and .state == "success") | .description][0] // empty') || ID=''
+          [[ "$ID" =~ ^candidate-v[0-9]+-[0-9a-f]{7,}-[0-9]+$ ]] || { echo "$SHA has no fixed address: the site is served on the runner"; exit 0; }
+          GOT=$(curl -fsS --retry 3 --max-time 20 "https://r-${SHA:0:8}-$HOST/runtime/v$V/build-info.json" 2>/dev/null \
+            | jq -r '"\(.sourceCommit) \(.candidateId)"' 2>/dev/null) || GOT=''
+          [ "$GOT" = "$SHA $ID" ] || { echo "::warning::the fixed address of $SHA does not serve $ID: the site is served on the runner"; exit 0; }
+          echo "Runtime site: the fixed address of $ID"
+          echo "candidate=$ID" >> "$GITHUB_OUTPUT"
       - id: candidate
         name: Take the commit's candidate
+        if: ${{ !steps.address.outputs.candidate }}
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -252,14 +288,14 @@ jobs:
           done
           echo "Runtime site: no live candidate built from $SHA; building it"
           echo "found=false" >> "$GITHUB_OUTPUT"
-      - if: ${{ steps.candidate.outputs.found != 'true' }}
+      - if: ${{ steps.candidate.outputs.found == 'false' }}
         uses: actions/checkout@v7
         with:
           repository: ${{ env.SOURCE_REPO }}
           ref: ${{ needs.plan.outputs.runtime }}
           path: src
           persist-credentials: false
-      - if: ${{ steps.candidate.outputs.found != 'true' }}
+      - if: ${{ steps.candidate.outputs.found == 'false' }}
         uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -269,7 +305,7 @@ jobs:
       # version it is not given, so the retained trees are fetched as Workflow A
       # fetches them: the pinned release, checksum-verified. A commit without
       # the file retains nothing.
-      - if: ${{ steps.candidate.outputs.found != 'true' }}
+      - if: ${{ steps.candidate.outputs.found == 'false' }}
         id: legacy
         name: Fetch retained legacy interfaces (pinned releases)
         shell: bash
@@ -310,7 +346,7 @@ jobs:
             done <<< "$ENTRIES"
           fi
           echo "args=${LEGACY# }" >> "$GITHUB_OUTPUT"
-      - if: ${{ steps.candidate.outputs.found != 'true' }}
+      - if: ${{ steps.candidate.outputs.found == 'false' }}
         name: Build the commit
         shell: bash
         working-directory: src
@@ -331,7 +367,8 @@ jobs:
           done
           node scripts/pack_artifact.mjs "${ARGS[@]}"
           mkdir -p ../out && mv artifact/runtime.zip ../out/runtime.zip
-      - uses: actions/upload-artifact@v7
+      - if: ${{ !steps.address.outputs.candidate }}
+        uses: actions/upload-artifact@v7
         with:
           name: runtime-site
           path: out/runtime.zip
@@ -389,23 +426,28 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - if: ${{ needs.plan.outputs.mode == 'pinned' }}
+      - if: ${{ needs.plan.outputs.mode == 'pinned' && !needs.runtime.outputs.address }}
         uses: actions/download-artifact@v7
         with:
           name: runtime-site
           path: runtime-site
       - name: Run shard
         shell: pwsh
+        env:
+          E2E_ADDRESS: ${{ needs.runtime.outputs.address }}
+          E2E_SITE_HOST: ${{ needs.runtime.outputs.address && secrets.E2E_SITE_HOST || '' }}
         run: |
           $asset = if ($env:ASSET_OVERRIDE) { $env:ASSET_OVERRIDE } else { $env:E2E_ASSET }
-          $site = if ($env:E2E_MODE -eq 'pinned') { (Resolve-Path runtime-site/runtime.zip).Path } else { '' }
+          # Splatted, so a suite without these parameters still runs.
+          $fixed = if ($env:E2E_ADDRESS) { @{ SiteHost = $env:E2E_SITE_HOST; Build = $env:E2E_ADDRESS } } else { @{} }
+          $site = if ($env:E2E_MODE -eq 'pinned' -and -not $env:E2E_ADDRESS) { (Resolve-Path runtime-site/runtime.zip).Path } else { '' }
           if ($env:E2E_WORKERS -and $env:E2E_WORKERS -notmatch '^([1-9]|1[0-6])$') { throw "workers '$env:E2E_WORKERS' is not 1 to 16" }
           $workers = if ($env:E2E_WORKERS) { [int]$env:E2E_WORKERS } else { 0 }
           $resources = "$env:E2E_RESOURCES" -eq 'true'
           ./${{ env.SUITE_DIR }}/ci/run.ps1 -Shard ${{ matrix.shard }} -Grep $env:TEST_GREP `
             -Target $env:E2E_TARGET -Mode $env:E2E_MODE -Package $env:E2E_PACKAGE -Repo $env:E2E_REPO -Asset $asset `
             -Runtime $env:E2E_RUNTIME -Version $env:E2E_VERSION -InterfaceVersion $env:E2E_INTERFACE `
-            -SiteZip $site -Asked $env:E2E_ASKED -Workers $workers -Resources:$resources
+            -SiteZip $site -Asked $env:E2E_ASKED -Workers $workers -Resources:$resources @fixed
       - name: Upload sealed report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7

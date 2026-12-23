@@ -1,7 +1,8 @@
 name: E · Full e2e of main
 
-# Every half hour, after each landing and after each run here, the whole suite
-# on velloc-runtime's newest main commit with each client of CLIENTS that no
+# Every half hour, once a merge has its fixed address, after each landing and
+# after each run here, the whole suite on velloc-runtime's newest main commit
+# that is ready (its status `e2e-address`, from e2e-address.yml there) with each client of CLIENTS that no
 # run here tested it with yet (the suite's e2e-matrix.json names clients and
 # systems): Latest, and the one stable serves, whose users can switch to the
 # beta runtime. All of them start together, on the same commit, and the next
@@ -30,8 +31,8 @@ on:
     # Off the hour and half hour, when GitHub delays or drops schedules most.
     - cron: '13,43 * * * *'
   # GitHub starts the schedule hours late, so the last job of release-e2e.yml
-  # starts this too, naming its run, and so do a push to our main
-  # (e2e-start.yml) and a landing (velloc-internal's land_finish.py).
+  # starts this too, naming its run, and so do a merge to our main once its
+  # address is ready (e2e-start.yml) and a landing (velloc-internal's land_finish.py).
   workflow_dispatch:
     inputs:
       after:
@@ -82,7 +83,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SHA=$(gh api "repos/$SOURCE_REPO/commits/main" --jq .sha)
+          # The newest commit whose address was made, or could not be: it is
+          # then tested from its zip. One still being built is not ready, and
+          # one whose build failed or was skipped never is. None at all means
+          # the statuses are not there: the newest commit then.
+          SHA=''
+          SHAS=$(gh api "repos/$SOURCE_REPO/commits?sha=main&per_page=20" --jq '.[].sha')
+          for C in $SHAS; do
+            STATE=$(gh api "repos/$SOURCE_REPO/commits/$C/status" --jq '[.statuses[] | select(.context == "e2e-address") | .state][0] // empty')
+            case "$STATE" in success|failure) SHA=$C; echo "$C: address $STATE"; break ;; esac
+          done
+          [ -n "$SHA" ] || { SHA=${SHAS%%$'\n'*}; echo "no commit names an address; the newest is $SHA"; }
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::main of $SOURCE_REPO has no readable commit"; exit 1; }
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-e2e.yml/runs?per_page=100" > "$RUNNER_TEMP/runs.json"
           # A run of any commit or candidate under way: no whole run starts, and

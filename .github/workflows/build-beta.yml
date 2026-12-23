@@ -496,7 +496,8 @@ jobs:
 
       # Storage is a per-account quota and a full quota fails the upload. Over
       # 70% of it, the oldest candidates go first; the newest candidate, the
-      # one beta serves, those it served in the last 7 days, the one each
+      # one beta serves, those it served in the last 7 days, every one of the last
+      # 3 days (beta picks among those e2e has passed since), the one each
       # unfinished promote names and those of runs still in progress (a
       # build_only run beside this one) are kept. A
       # deleted candidate can no longer be promoted, exactly like an expired
@@ -509,7 +510,7 @@ jobs:
           BETA_RUN: ${{ steps.beta_baseline.outputs.run_id }}
         run: |
           set -euo pipefail
-          ARGS=(--quota-bytes "$QUOTA" --incoming artifact/ --protect-pending-promotes --protect-unfinished-builds --protect-beta-deploys 7)
+          ARGS=(--quota-bytes "$QUOTA" --incoming artifact/ --protect-pending-promotes --protect-unfinished-builds --protect-beta-deploys 7 --protect-recent 3)
           if [ -n "$BETA_RUN" ]; then ARGS+=(--keep-run "$BETA_RUN"); fi
           node scripts/prune_artifacts.mjs "${ARGS[@]}"
 
@@ -858,6 +859,6 @@ jobs:
           DEPLOYED_RUN: ${{ inputs.candidate_run || github.run_id }}
         run: |
           set -euo pipefail
-          ARGS=(--retain-newest "$RETAIN" --this-run "$DEPLOYED_RUN" --keep-run "$DEPLOYED_RUN" --protect-pending-promotes --protect-unfinished-builds --protect-beta-deploys 7)
+          ARGS=(--retain-newest "$RETAIN" --this-run "$DEPLOYED_RUN" --keep-run "$DEPLOYED_RUN" --protect-pending-promotes --protect-unfinished-builds --protect-beta-deploys 7 --protect-recent 3)
           if [ -n "$PROD_RUN" ]; then ARGS+=(--keep-run "$PROD_RUN"); fi
           node scripts/prune_artifacts.mjs "${ARGS[@]}"

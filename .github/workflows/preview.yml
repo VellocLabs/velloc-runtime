@@ -3,8 +3,9 @@ name: P · Preview main
 # Every merge to main, a few minutes later on preview.velloc.app, before any
 # e2e: for looking at the newest runtime. It starts Workflow A with
 # `build_only`, so the unit tests and typecheck gate it and the candidate is an
-# ordinary one: beta later deploys those same bytes by the run's id. Touches
-# neither staging, beta nor production. (G-3)
+# ordinary one: beta later deploys those same bytes by the run's id. The same
+# candidate gets a fixed address for the e2e of main in a run of its own
+# (e2e-address.yml), so the next merge's preview does not wait for it. Touches neither staging, beta nor production. (G-3)
 
 on:
   push:
@@ -54,6 +55,13 @@ jobs:
             STATE=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '"\(.status) \(.conclusion)"') || STATE=''
           done
           [ "$STATE" = 'completed success' ] || { echo "::error::run $RUN is $STATE; the preview keeps its build"; exit 1; }
+      - name: Have its fixed address made
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.build.outputs.run }}
+        run: >-
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/e2e-address.yml/dispatches"
+          -f ref=main -f "inputs[candidate_run]=$RUN"
 
   deploy:
     needs: build

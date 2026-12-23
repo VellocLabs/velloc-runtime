@@ -1,9 +1,10 @@
 name: E · Start the full e2e
 
-# Every push to main has Workflow E (e2e-of-main.yml) look at it at once, in
-# the repository that tests: GitHub starts a schedule hours late, and a merge
-# on the website runs no script of ours. Workflow E decides what to test: while
-# a run is under way there it starts nothing, and that run's end looks again.
+# Has Workflow E (e2e-of-main.yml) look at main at once, in the repository that
+# tests: GitHub starts a schedule hours late, and a merge on the website runs no
+# script of ours. e2e-address.yml calls it for every merge, once the build has
+# its fixed address: a push alone starts nothing, since there would be nothing
+# to test yet. Workflow E decides what to test.
 #
 # E2E_START_TOKEN is a fine-grained token of that repository's owner, for that
 # repository only, with Actions read and write. Without it nothing starts and
@@ -11,8 +12,7 @@ name: E · Start the full e2e
 # variable E2E_MAIN_REPO names another repository. (G-2)
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
   workflow_dispatch:
 
 permissions: {}
