@@ -122,6 +122,36 @@ describe('a call acceptEdits ran without an ask', () => {
     },
   )
 
+  describe('with a folder the person named that does not exist yet', () => {
+    const missing = Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    const guardedRun = async (environment: Record<string, string>, root: string, folders: string[], existing: string[] = []) => {
+      settingsText = JSON.stringify({ version: 1, shellGuard: { allowWrite: folders } })
+      configureGuardEnvironment(() => environment)
+      const mkdir = vi.fn(async (_path: string) => {})
+      const stat = vi.fn(async (path: string) => {
+        if (!existing.includes(path)) throw missing
+        return {}
+      })
+      const spy = answered()
+      const context = contextFor(spy, 'acceptEdits')
+      Object.assign(context.options, { cwd: root, projectRoot: root, fsOperations: { ...fs, stat, mkdir } })
+      Object.assign(context, { readAppState: () => ({ permissionRules: { mode: 'acceptEdits', extraWorkspaceRoots: new Map() } }) })
+      await (shellTool('Bash').call as unknown as CallFn)({ command: 'make' }, context, undefined, undefined, undefined, {
+        toolCallId: 'call-1', shellAdmission: 'acceptEditsWrite',
+      })
+      expect(argsOf(spy).guard).toBeDefined()
+      return mkdir.mock.calls.map(([path]) => path)
+    }
+
+    it('makes it on a POSIX host, and none of the generated defaults', async () => {
+      expect(await guardedRun({ HOME: '/home/me' }, '/home/me/p', ['/srv/new/out', '/srv/old', '/srv/any-*'], ['/srv/old'])).toEqual(['/srv/new/out'])
+    })
+
+    it('makes nothing on a Windows host', async () => {
+      expect(await guardedRun(ENV, PROJECT, ['D:\\new'])).toEqual([])
+    })
+  })
+
   it('moves a default only by a variable the shell gets (G28)', async () => {
     const NPM = 'C:\\Users\\me\\AppData\\Local\\npm-cache'
     const base = { ...ENV, LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' }

@@ -93,7 +93,7 @@ export type GuardSkip = 'not-admitted' | GuardUnavailable | 'no-session' | 'no-r
 
 export type GuardCallPlan =
   | { kind: 'unguarded'; reason: GuardSkip; omitted: GuardOmission[] }
-  | { kind: 'guarded'; guard: BridgeShellGuardInput; omitted: GuardOmission[] }
+  | { kind: 'guarded'; guard: BridgeShellGuardInput; omitted: GuardOmission[]; named: string[] }
 
 export function planGuardCall(query: GuardCallQuery): GuardCallPlan {
   if (!isGuardedAdmission(query.mode, query.admission)) return { kind: 'unguarded', reason: 'not-admitted', omitted: [] }
@@ -104,7 +104,7 @@ export function planGuardCall(query: GuardCallQuery): GuardCallPlan {
     return { kind: 'unguarded', reason: 'no-session', omitted: [] }
   }
   const section = query.settings.kind === 'read' ? query.settings.section : undefined
-  const { allow, omitted } = guardRulesForCall({
+  const { allow, omitted, named = [] } = guardRulesForCall({
     projectRoot: query.projectRoot,
     additionalDirectories: query.additionalDirectories,
     alwaysAllow: query.alwaysAllow,
@@ -113,7 +113,7 @@ export function planGuardCall(query: GuardCallQuery): GuardCallPlan {
     shellEnvironment: query.shellEnvironment,
   })
   if (allow.length === 0) return { kind: 'unguarded', reason: 'no-rules', omitted }
-  return { kind: 'guarded', guard: { session_id: sessionId, allow }, omitted }
+  return { kind: 'guarded', guard: { session_id: sessionId, allow }, omitted, named }
 }
 
 /**

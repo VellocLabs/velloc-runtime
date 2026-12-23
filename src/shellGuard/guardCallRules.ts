@@ -43,6 +43,8 @@ export type GuardCallRules = {
   /** The rules to send, project root first; empty when the call cannot be guarded. */
   allow: string[]
   omitted: GuardOmission[]
+  /** Those of `allow` the person named: added directories, always-allow, `allowWrite`. */
+  named?: string[]
 }
 
 export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
@@ -63,6 +65,7 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
   ]
 
   const allow: string[] = []
+  const named: string[] = []
   const omitted: GuardOmission[] = []
   const seen = new Set<string>()
   let bytes = 0
@@ -84,7 +87,8 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
       continue
     }
     allow.push(path)
+    if (source !== 'projectRoot' && source !== 'default') named.push(path)
     bytes += size
   }
-  return { allow, omitted }
+  return { allow, omitted, named }
 }

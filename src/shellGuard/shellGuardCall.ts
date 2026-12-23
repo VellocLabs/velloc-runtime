@@ -20,6 +20,7 @@ import {
 } from './guardCallPlan'
 import { currentGuardEnvironment } from './guardEnvironmentHolder'
 import type { GuardEnvironment } from './guardDefaults'
+import { isPosixGuardEnvironment } from './guardRuleForm'
 import { nativizeForHost } from '../utils/hostPathForm'
 import { fsForContext, type RuntimeFs } from '../utils/fs/runtimeFs'
 import type { ToolCallContext } from '../toolkit/toolCallContext'
@@ -118,6 +119,22 @@ export type ShellGuardCall = {
   hostServes?: (primitive: string) => boolean
 }
 
+/**
+ * Makes the folders the person named that are not there yet: a POSIX host
+ * can open only a folder that exists. A generated default is not made here.
+ * One that cannot be made stays closed, and its refusals are reported.
+ */
+async function makeNamedFolders(context: GuardContext, named: readonly string[]): Promise<void> {
+  const fs = fsForContext(context)
+  await Promise.all(named.filter(path => !path.includes('*')).map(async path => {
+    try {
+      await fs.stat(path)
+    } catch {
+      await fs.mkdir(path).catch(() => {})
+    }
+  }))
+}
+
 let lastOmitted = ''
 
 /** The guard plan for one allowed shell call. Never throws. */
@@ -133,6 +150,9 @@ export async function planHostShellGuard(context: GuardContext, call: ShellGuard
     hostGuards: serves(call.viaSpawn ? SPAWN_GUARD_PRIMITIVE : EXEC_GUARD_PRIMITIVE),
     shellEnvironment: call.shellEnvironment,
   })
+  if (plan.kind === 'guarded' && isPosixGuardEnvironment(currentGuardEnvironment())) {
+    await makeNamedFolders(context, plan.named)
+  }
   // Logged once per distinct list: the same folders are left out of every call.
   const omitted = JSON.stringify(plan.omitted)
   if (plan.omitted.length > 0 && omitted !== lastOmitted) {
