@@ -1938,6 +1938,8 @@ export const de: Messages = {
   'thread.pluginTemplateOwner': 'Die Vorlage dieser Sitzung stammt aus einer anderen Installation ihres Plugins, die nicht mehr installiert ist.',
   'thread.pluginAppSeedFailed': 'Diese App konnte ihren Ordner nicht einrichten. Versuche es erneut; wenn es weiter fehlschlägt, installiere ihr Plugin neu.',
   'thread.topbarCommandUnknown': 'Das Plugin bietet den Befehl, den dieses Element ausführt, nicht an.',
+  'thread.runtimeRequestInterrupted':
+    'Die Verbindung wurde unterbrochen, bevor deine letzte Aktion bestätigt wurde. Prüfe, ob sie wirksam wurde, und versuche es bei Bedarf erneut.',
   'thread.runtimeConnectionFailed':
     'Die Verbindung zur Agent-Runtime ist fehlgeschlagen. Laden Sie das Fenster neu, um es erneut zu versuchen.',
 

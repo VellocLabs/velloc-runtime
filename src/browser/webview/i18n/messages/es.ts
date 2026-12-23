@@ -1941,6 +1941,8 @@ export const es: Messages = {
   'thread.pluginTemplateOwner': 'La plantilla de esta sesión procede de otra instalación de su complemento, que ya no está instalada.',
   'thread.pluginAppSeedFailed': 'Esta aplicación no pudo preparar su carpeta. Inténtalo de nuevo; si sigue fallando, reinstala su complemento.',
   'thread.topbarCommandUnknown': 'El complemento no ofrece el comando que ejecuta este elemento.',
+  'thread.runtimeRequestInterrupted':
+    'La conexión se interrumpió antes de que se confirmara su última acción. Compruebe si surtió efecto y vuelva a intentarlo si es necesario.',
   'thread.runtimeConnectionFailed':
     'Falló la conexión con el runtime del agente. Recarga la ventana para volver a intentarlo.',
 

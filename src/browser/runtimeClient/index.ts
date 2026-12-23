@@ -67,4 +67,6 @@ export {
   eventToManagerMessage,
   sessionOpenFor,
   sessionRouteFor,
+  REPLAYABLE_ROUTES,
+  REQUEST_INTERRUPTED,
 } from './workerTransportOverConnection'

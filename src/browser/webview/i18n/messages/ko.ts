@@ -1923,6 +1923,8 @@ export const ko: Messages = {
   'thread.pluginTemplateOwner': '이 세션의 템플릿은 더 이상 설치되어 있지 않은 다른 플러그인 설치에서 왔습니다.',
   'thread.pluginAppSeedFailed': '이 앱이 폴더를 준비하지 못했습니다. 다시 시도해 보세요. 계속 실패하면 플러그인을 다시 설치하세요.',
   'thread.topbarCommandUnknown': '플러그인이 이 항목이 실행하는 명령을 제공하지 않습니다.',
+  'thread.runtimeRequestInterrupted':
+    '마지막 작업이 확인되기 전에 연결이 끊어졌습니다. 작업이 적용되었는지 확인하고 필요하면 다시 시도하세요.',
   'thread.runtimeConnectionFailed':
     '에이전트 런타임에 연결하지 못했습니다. 창을 새로 고쳐 다시 시도하세요.',
 

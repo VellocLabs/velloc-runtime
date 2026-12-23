@@ -9,6 +9,7 @@ import type { TranslateFn } from './i18n'
  */
 const RUNTIME_ERROR_MESSAGE_KEYS: Partial<Record<string, Parameters<TranslateFn>[0]>> = {
   runtime_connection_failed: 'thread.runtimeConnectionFailed',
+  runtime_request_interrupted: 'thread.runtimeRequestInterrupted',
   plugin_template_absent: 'thread.pluginTemplateAbsent',
   plugin_template_waiting: 'thread.pluginTemplateWaiting',
   plugin_template_owner: 'thread.pluginTemplateOwner',

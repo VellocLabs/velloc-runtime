@@ -21,6 +21,14 @@ describe('runtimeErrorText', () => {
     expect(shown?.text).not.toContain('runtime_connection_failed')
   })
 
+  it('renders an interrupted request from the catalog', () => {
+    const shown = runtimeErrorText({ code: 'runtime_request_interrupted', message: 'raw' }, t)
+    expect(shown).toEqual({
+      text: en['thread.runtimeRequestInterrupted'],
+      detail: 'runtime_request_interrupted: raw',
+    })
+  })
+
   it('an unknown code falls back to `code: message` with no separate detail', () => {
     expect(runtimeErrorText({ code: 'something_new', message: 'boom' }, t)).toEqual({
       text: 'something_new: boom',

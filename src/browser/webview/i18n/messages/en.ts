@@ -1999,6 +1999,8 @@ export const en = {
   'thread.pluginTemplateOwner': "This session's template came from another install of its plugin, which is no longer installed.",
   'thread.pluginAppSeedFailed': 'This app could not set up its folder. Try again; if it keeps failing, reinstall its plugin.',
   'thread.topbarCommandUnknown': 'The plugin does not offer the command this item runs.',
+  'thread.runtimeRequestInterrupted':
+    'The connection dropped before your last action was confirmed. Check whether it took effect, then try again if needed.',
   'thread.runtimeConnectionFailed':
     'The connection to the agent runtime failed. Reload the window to try again.',
 

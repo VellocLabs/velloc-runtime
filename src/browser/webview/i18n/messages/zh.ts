@@ -1918,6 +1918,8 @@ export const zh: Messages = {
   'thread.pluginTemplateOwner': '此会话的模板来自该插件的另一个安装，而它已不再安装。',
   'thread.pluginAppSeedFailed': '此应用无法准备它的文件夹。请重试；如果仍然失败，请重新安装它的插件。',
   'thread.topbarCommandUnknown': '该插件未提供此项要运行的命令。',
+  'thread.runtimeRequestInterrupted':
+    '连接在你的上一个操作得到确认前断开了。请检查该操作是否已生效，如有需要再重试。',
   'thread.runtimeConnectionFailed':
     '连接智能体运行时失败。请重新加载窗口后重试。',
 

@@ -1941,6 +1941,8 @@ export const fr: Messages = {
   'thread.pluginTemplateOwner': "Le modèle de cette session provient d'une autre installation de son extension, qui n'est plus installée.",
   'thread.pluginAppSeedFailed': "Cette application n'a pas pu préparer son dossier. Réessayez ; si l'échec persiste, réinstallez son extension.",
   'thread.topbarCommandUnknown': "L'extension ne propose pas la commande que cet élément exécute.",
+  'thread.runtimeRequestInterrupted':
+    'La connexion a été interrompue avant la confirmation de votre dernière action. Vérifiez si elle a pris effet, puis réessayez si nécessaire.',
   'thread.runtimeConnectionFailed':
     'La connexion au runtime de l’agent a échoué. Rechargez la fenêtre pour réessayer.',
 
