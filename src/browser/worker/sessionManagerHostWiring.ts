@@ -143,7 +143,7 @@ export function wireHostCapabilities(manager: SharedWorkerSessionManager): void 
     const host = hostPrimitives()
     if (!host?.manifest?.primitives?.includes(PLAN_USAGE_PRIMITIVE)) return null
     return groups => host.primitives.systemPrefs.setPlanUsage(groups)
-  })
+  }, () => manager.bridgeRouter.getDirectTransport())
   // `fsx`: client file access, resolved against the session's own cwd,
   // project root and scratchpad as its worker last reported them.
   registerFsxCapability(manager.runtimeHub.registry, {
