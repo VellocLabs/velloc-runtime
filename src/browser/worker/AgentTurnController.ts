@@ -491,6 +491,12 @@ export class AgentTurnController {
       this.enqueue(message, 'user', 0)
       return
     }
+    // An answer sent while the asking turn is still ending: parked input waits
+    // for the halt to clear, and only this answer clears it, so queue it.
+    if (submitCarriesToolResult(message.payload.prompt)) {
+      this.enqueue(message, 'user', 0)
+      return
+    }
     // An immediate command typed mid-turn runs at
     // once (`queryGuard.isActive && cmd.immediate`). Only while a turn is
     // actually running — a halt-held send is not mid-turn, and an idle

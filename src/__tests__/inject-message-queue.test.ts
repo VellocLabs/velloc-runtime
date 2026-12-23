@@ -550,6 +550,24 @@ describe('AgentTurnController parked input — halted on the user', () => {
   const answer = (uuid: string) =>
     submit([{ type: 'tool-result', toolCallId: 'call_ask', result: 'A' }], uuid)
 
+  it('an answer sent while the asking turn is still ending runs once that turn settles', () => {
+    let awaiting = false
+    const { controller, turns } = haltedController(() => awaiting)
+    controller.submitUserMessage(submit('first', 'u-first'))
+    controller.markStreamStart()
+    turns.length = 0
+
+    // The card is on screen, the turn's execution has not settled yet.
+    awaiting = true
+    controller.submitUserMessage(answer('u-answer'))
+    expect(turns).toHaveLength(0)
+    expect(controller.getNextMessageTexts()).toEqual([])
+
+    controller.markStreamEnd()
+    controller.markExecutionFinished()
+    expect(turns.map(t => t.message.payload.promptUuid)).toEqual(['u-answer'])
+  })
+
   it('a mailbox / task-delivery turn queued during the asking turn does NOT start underneath the halt', () => {
     let awaiting = false
     const { controller, turns } = haltedController(() => awaiting)
