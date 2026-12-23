@@ -1804,6 +1804,7 @@ describe('release workflow contract', () => {
       const tell = (token: string, code = 0) => {
         const dir = mkdtempSync(join(tmpdir(), 'e2e-start-'))
         writeFileSync(join(dir, 'gh'), `#!/usr/bin/env bash\necho "$*" >> "${dir}/sent"\nexit ${code}\n`, { mode: 0o755 })
+        writeFileSync(join(dir, 'sleep'), '#!/usr/bin/env bash\n', { mode: 0o755 })
         const res = spawnSync('bash', ['-c', start.steps[0].run], {
           encoding: 'utf8', env: { ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, GH_TOKEN: token, E2E_REPO: 'o/fork' },
         })
@@ -1815,8 +1816,45 @@ describe('release workflow contract', () => {
         expect(tell('')).toEqual({ status: 0, sent: '' })
         const call = 'api -X POST repos/o/fork/actions/workflows/e2e-of-main.yml/dispatches -f ref=main'
         expect(tell('t')).toEqual({ status: 0, sent: call })
-        expect(tell('t', 1)).toEqual({ status: 1, sent: call })
+        expect(tell('t', 1)).toEqual({ status: 1, sent: Array(4).fill(call).join('\n') })
       }
+    })
+
+    it('is followed by another one when it dies, later each time, but not when someone cancels it', () => {
+      const round = doc().jobs.start.steps.at(-1) as { 'timeout-minutes'?: number }
+      // The step's limit fails the job; the job's own would end it as cancelled.
+      expect(round['timeout-minutes']).toBeGreaterThan(320)
+      expect(round['timeout-minutes']).toBeLessThan(doc().jobs.start['timeout-minutes'])
+      const { again } = parse(read('e2e-of-main.yml')).jobs
+      expect(again.if).toBe("${{ always() && needs.start.result == 'failure' }}")
+      if (!has('bash') || !has('jq')) return
+      const go = (ended: string[], waiting = false, refusals = 0) => {
+        const dir = mkdtempSync(join(tmpdir(), 'e2e-again-'))
+        const fake = (name: string, body: string) => writeFileSync(join(dir, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
+        writeFileSync(join(dir, 'ended'), JSON.stringify({ workflow_runs: ended.map(conclusion => ({ status: 'completed', conclusion })) }))
+        writeFileSync(join(dir, 'now'), JSON.stringify({ workflow_runs: [{ status: 'in_progress' }, ...(waiting ? [{ status: 'pending' }] : [])] }))
+        fake('sleep', 'echo "$1" >> "$FAKE/slept"')
+        fake('gh', [
+          'case "$*" in',
+          '*dispatches*) echo x >> "$FAKE/sent"; [ "$(wc -l < "$FAKE/sent")" -gt "$REFUSALS" ] ;;',
+          '*status=completed*) jq -r "$4" "$FAKE/ended" ;;',
+          '*) jq -r "$4" "$FAKE/now" ;;',
+          'esac',
+        ].join('\n'))
+        const res = spawnSync('bash', ['-c', again.steps[0].run], { encoding: 'utf8', env: {
+          ...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, FAKE: dir, REFUSALS: String(refusals),
+          GITHUB_REPOSITORY: 'o/r', GITHUB_REF_NAME: 'main',
+        } })
+        const lines = (f: string) => existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf8').trim().split('\n').length : 0
+        const out = { status: res.status, slept: lines('slept'), sent: lines('sent') }
+        rmSync(dir, { recursive: true, force: true })
+        return out
+      }
+      expect(go(['success', 'failure'])).toEqual({ status: 0, slept: 2, sent: 1 })
+      expect(go(['cancelled', 'failure', 'success'])).toEqual({ status: 0, slept: 10, sent: 1 })
+      expect(go(['failure', 'failure', 'failure'])).toEqual({ status: 0, slept: 40, sent: 1 })
+      expect(go(['success'], true)).toEqual({ status: 0, slept: 0, sent: 0 })
+      expect(go(['success'], false, 2)).toEqual({ status: 0, slept: 4, sent: 3 })
     })
   })
 })

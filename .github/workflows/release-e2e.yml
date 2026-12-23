@@ -515,6 +515,10 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-        run: >-
-          gh api -X POST "repos/${{ github.repository }}/actions/workflows/e2e-of-main.yml/dispatches"
-          -f ref="${{ github.event.repository.default_branch }}"
+        run: |
+          for WAIT in 10 30 60 0; do
+            gh api -X POST "repos/${{ github.repository }}/actions/workflows/e2e-of-main.yml/dispatches" \
+              -f ref="${{ github.event.repository.default_branch }}" && exit 0
+            sleep "$WAIT"
+          done
+          exit 1

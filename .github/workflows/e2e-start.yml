@@ -38,5 +38,11 @@ jobs:
             echo "::warning::no E2E_START_TOKEN: $E2E_REPO tests this commit at its next scheduled look"
             exit 0
           fi
-          gh api -X POST "repos/$E2E_REPO/actions/workflows/e2e-of-main.yml/dispatches" -f ref=main
-          echo "Workflow E started in $E2E_REPO"
+          for WAIT in 10 30 60 0; do
+            if gh api -X POST "repos/$E2E_REPO/actions/workflows/e2e-of-main.yml/dispatches" -f ref=main; then
+              echo "Workflow E started in $E2E_REPO"
+              exit 0
+            fi
+            sleep "$WAIT"
+          done
+          exit 1

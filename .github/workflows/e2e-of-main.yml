@@ -75,9 +75,45 @@ jobs:
           node-version: 24
       # Prints ids and counts only: this log is public.
       - name: Go round
+        # A hang ends here as a failure, which `again` answers; the job's own
+        # limit would end it as cancelled.
+        timeout-minutes: 335
         working-directory: suite/github_e2e
         env:
           VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
           E2E_BELL_TOKEN: ${{ secrets.E2E_BELL_TOKEN }}
           BELL_REPO: VellocLabs/velloc-e2e-bell
         run: node scripts/ring.ts
+
+  # A scheduler that died is followed by another one, whatever the reason: the
+  # end of a part starts one too, but there may be none under way. Longer
+  # between them the more failed in a row, and at once when one waits already.
+  # Someone who cancels it wants it to stop.
+  again:
+    needs: start
+    if: ${{ always() && needs.start.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start the next scheduler
+        shell: bash
+        run: |
+          set -uo pipefail
+          W="repos/$GITHUB_REPOSITORY/actions/workflows/e2e-of-main.yml"
+          FAILED=$(gh api "$W/runs?per_page=20&status=completed" \
+            --jq '[.workflow_runs[] | select(.conclusion != "cancelled") | .conclusion == "success"] | index(true) // length') || FAILED=0
+          case "$FAILED" in 0) MINUTES=2 ;; 1) MINUTES=10 ;; 2) MINUTES=20 ;; *) MINUTES=40 ;; esac
+          echo "$FAILED before this one failed too; the next one starts in $MINUTES minutes"
+          for ((I = 0; I < MINUTES; I++)); do
+            NEXT=$(gh api "$W/runs?per_page=10" \
+              --jq '[.workflow_runs[] | select(.status == "pending" or .status == "queued" or .status == "waiting")] | length') || NEXT=0
+            if [ "$NEXT" != 0 ]; then echo "one waits already"; exit 0; fi
+            sleep 60
+          done
+          for WAIT in 30 60 120 300 0; do
+            gh api -X POST "$W/dispatches" -f ref="$GITHUB_REF_NAME" && exit 0
+            sleep "$WAIT"
+          done
+          exit 1
