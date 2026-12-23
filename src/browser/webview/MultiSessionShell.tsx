@@ -26,6 +26,9 @@ import type { BrowserWorkerClientTransport } from './BrowserRuntimeClient'
 import { Sidebar } from './Sidebar'
 import { SidebarSplitter } from './SidebarSplitter'
 import { SidebarPeek } from './SidebarPeek'
+import { VoiceCallBar } from '@/components/assistant-ui/voice-call-bar'
+import { subscribeActiveVoiceCall, voiceCallSessionId } from './remote/activeVoiceCall'
+import { useMountedSessions } from './useMountedSessions'
 import { RemoteClientPageContext } from '@/components/assistant-ui/session-rail-context'
 import {
   SIDEBAR_MAX_WIDTH_PX,
@@ -146,7 +149,7 @@ import { mountedWithSideChat } from './sideChat'
 import { createForkSendRegistry } from './forkSend'
 import {
   bootSessionTemplateType,
-  readStoredActiveSessionId,
+  readBootSessionId,
   resolveBootSession,
   writeStoredActiveSessionId,
 } from './bootSessionPointer'
@@ -279,12 +282,6 @@ export type MultiSessionShellProps = {
 // The "last active session" pointer lives in `bootSessionPointer.ts` — key,
 // read, write, and the durability caveat that makes a restored id a hint.
 
-/**
- * Number of recent thread trees kept mounted: switching among them is a `display:` toggle;
- * an evicted session pays a full remount. Each mounted tree costs ~10 MB.
- */
-const MAX_MOUNTED_THREADS = 5
-
 export function MultiSessionShell({
   createWorkerTransport,
   hostBridgeTransport,
@@ -341,7 +338,7 @@ export function MultiSessionShell({
     () =>
       resolveBootSession({
         initialSessionId: openingSessionId,
-        storedSessionId: readStoredActiveSessionId(),
+        storedSessionId: readBootSessionId(),
         mintSessionId: () => randomUuid(),
       }),
     [openingSessionId],
@@ -541,14 +538,9 @@ export function MultiSessionShell({
     [sessions],
   )
 
-  // LRU of recent active sessions. The active is always at the front;
-  // when the user switches to a fresh session, the oldest is evicted
-  // beyond MAX_MOUNTED_THREADS. Each id in this array gets a mounted
-  // thread tree below — the active one is visible, the rest are
-  // `display: none` so flipping back is a paint-toggle, not a remount.
-  const [mountedSessionIds, setMountedSessionIds] = useState<string[]>(
-    () => [resolvedInitialSessionId],
-  )
+  const [mountedSessionIds, setMountedSessionIds] = useState<string[]>(() => [resolvedInitialSessionId])
+  useMountedSessions(activeSessionId, setMountedSessionIds)
+  const voiceCallSession = useSyncExternalStore(subscribeActiveVoiceCall, voiceCallSessionId, () => null)
   // The side chat the active session's pane shows (F-36), settled once the
   // list and the layout are known; it keeps a client while shown. Per parent,
   // the side chat last chosen; and the side-chat forks this window asked for,
@@ -662,17 +654,6 @@ export function MultiSessionShell({
   // Warming here means the click resolves from the module map instead.
   useEffect(() => prefetchColdUi(), [])
 
-
-  useEffect(() => {
-    setMountedSessionIds(prev => {
-      if (prev[0] === activeSessionId) return prev
-      const filtered = prev.filter(id => id !== activeSessionId)
-      const next = [activeSessionId, ...filtered]
-      return next.length > MAX_MOUNTED_THREADS
-        ? next.slice(0, MAX_MOUNTED_THREADS)
-        : next
-    })
-  }, [activeSessionId])
 
   // Render-commit timing: the ref is written each render and the dep-less layout effect reads
   // it before paint, joined to the current session.switch trace.
@@ -1494,7 +1475,7 @@ export function MultiSessionShell({
 
   // One session's conversation, in the chat slot or the Side chats pane (F-36).
   const sessionThreadInputs: ShellSessionThreadInputs = {
-    activeSessionId, sessionActionsFor, sessionStates, activeState,
+    activeSessionId, voiceCallSession, sessionActionsFor, sessionStates, activeState,
     getSessionMessageCallbacks, cliSessions, runtimeConnection, openTerminalLink, t,
     shutdownSessionIds, submitPrompt, submitActionMessage, continueConversation,
     submitComposerMessage, pickComposerAttachmentFiles, submitToolResult,
@@ -1689,6 +1670,19 @@ export function MultiSessionShell({
           />
         </Suspense>
       ) : null}
+      {/* The voice conversation of a session not on screen (F-24), over every screen. */}
+      <VoiceCallBar
+        titleOf={id => allSessionItems.find(item => item.sessionId === id)?.title}
+        isCovered={id => paneMaximized !== null && shellLayout.panel !== 'none' && (id !== shownSideChatId || paneMaximized !== 'sidechat')}
+        onOpenSession={id => {
+          if (settingsSection) closeSettings()
+          handleCloseCustomize()
+          // A side chat is shown in its pane, beside the session on screen.
+          if (id === shownSideChatId) closeSessionsPage()
+          else openSessionFromList(id)
+        }}
+        onUncover={() => updatePaneRecord(r => setMaximized(r, null))}
+      />
       {/* Theme switches (F-25): over every screen, Customize and Settings included. */}
       <ThemeSwitchPanel runtimeConnection={runtimeConnection} />
       {/* A key a router's settings app asked for: the platform's own dialog, over every screen. */}

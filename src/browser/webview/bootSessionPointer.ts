@@ -5,6 +5,7 @@
  */
 import { noteUiStateItem } from './uiState/uiStateItems'
 import { defaultNewSessionType } from '../../prompting/templateCatalog'
+import { voiceLaunchSession } from './remote/voiceLaunch'
 
 export const ACTIVE_SESSION_STORAGE_KEY = 'shift-active-session'
 
@@ -27,6 +28,11 @@ export function readStoredActiveSessionId(): string | null {
     // localStorage may be unavailable in some environments.
     return null
   }
+}
+
+/** The session this tab was opened for by voice (F-24), else the one last shown. */
+export function readBootSessionId(): string | null {
+  return voiceLaunchSession() ?? readStoredActiveSessionId()
 }
 
 /** Persist the pointer. Best-effort — see the durability caveat above. */

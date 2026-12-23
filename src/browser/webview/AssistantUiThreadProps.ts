@@ -181,6 +181,8 @@ export type AssistantUiThreadProps = {
    */
   sessions?: SessionListItem[]
   activeSessionId?: string
+  /** The session the submit callbacks reach; `activeSessionId` when absent. */
+  sendSessionId?: string
   /** Open the global Background Tasks drawer. Provided to the conversation via
    *  `BackgroundTasksContext` so the Agent tool card can surface a "jump to
    *  background task" affordance on a background launch. */

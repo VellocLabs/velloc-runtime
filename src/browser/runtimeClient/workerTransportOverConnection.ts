@@ -29,6 +29,36 @@ import { isRuntimeRequestError, type RuntimeConnection, type TopicEvent } from '
  */
 export const SESSION_OPEN_FORBIDDEN = 'session_open_forbidden'
 
+/**
+ * `worker.error` code for a request the wire dropped under that may already have
+ * run on the runtime. It is never sent again: the user checks whether it took effect.
+ */
+export const REQUEST_INTERRUPTED = 'runtime_request_interrupted'
+
+/**
+ * Requests that are safe to run twice, so a dropped one is sent again: the reads, and
+ * the two refreshes the shell sends by itself (model catalog, background task rows).
+ */
+export const REPLAYABLE_ROUTES: ReadonlySet<RouteKey> = new Set<RouteKey>([
+  'session.getState',
+  'session.getMessages',
+  'session.getMessagesSince',
+  'session.getToolCallDetail',
+  'session.getTurnDiffDetail',
+  'session.getTurnDiffHistory',
+  'session.getSkillBody',
+  'session.getContextPanel',
+  'session.refreshModelCatalog',
+  'task.transcript',
+  'task.turnDiff',
+  'task.recoverBackground',
+])
+
+/** The wire went away under a request on a connection that reconnects. */
+function droppedByGap(error: unknown): boolean {
+  return isRuntimeRequestError(error) && error.code === 'cancelled' && error.retryable
+}
+
 /** `worker.submitMessage` → `session.submitMessage`. */
 export function sessionRouteFor(workerMessageType: string): RouteKey {
   const act = workerMessageType.startsWith('worker.') ? workerMessageType.slice('worker.'.length) : workerMessageType
@@ -257,6 +287,12 @@ export function createWorkerTransportOverConnection(
     await leftGap(conn)
     if (disposed) return undefined
     return conn.request(route, payload).catch(error => {
+      // Still `ready` means the send itself failed, not the wire: that request never
+      // left, and resending it here would spin on microtasks.
+      const dropped = droppedByGap(error) && conn.state.status !== 'ready'
+      if (dropped && REPLAYABLE_ROUTES.has(route)) {
+        return request(conn, route, payload, forbiddenCode)
+      }
       report(error)
       // A closed connection refuses every request the same way; the session
       // hears it once. Reporting each one re-arms the same loop from `closed`.
@@ -264,11 +300,11 @@ export function createWorkerTransportOverConnection(
         if (closedReported) return
         closedReported = true
       }
+      const forbidden = isRuntimeRequestError(error) && error.code === 'forbidden_scope'
       emitSession({
         type: 'worker.error',
         payload: {
-          code:
-            isRuntimeRequestError(error) && error.code === 'forbidden_scope' ? forbiddenCode : 'runtime_request_failed',
+          code: forbidden ? forbiddenCode : dropped ? REQUEST_INTERRUPTED : 'runtime_request_failed',
           message: error instanceof Error ? error.message : String(error),
         },
       })
@@ -323,7 +359,7 @@ export function createWorkerTransportOverConnection(
                 }
                 detail = result?.detail ?? null
               } catch (error) {
-                if (isRuntimeRequestError(error) && error.retryable && error.code === 'cancelled') {
+                if (droppedByGap(error)) {
                   // The WIRE went away under the request (a reconnect gap
                   // opened — the connection's own retryable `cancelled`), which
                   // says nothing about the detail. Wait the gap out and re-ask

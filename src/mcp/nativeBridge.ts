@@ -82,6 +82,7 @@ export type McpBridgeOperations = {
     args: Record<string, unknown>,
     signal?: AbortSignal,
   ): Promise<McpBridgeCallToolResult>
-  /** Best-effort teardown (a stdio server's child is stopped). */
+  /** Best-effort teardown (a stdio server's child is stopped); a connect
+   *  still opening is cancelled and its child stopped. */
   disconnect(serverId: string): Promise<void>
 }

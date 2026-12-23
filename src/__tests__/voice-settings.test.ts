@@ -22,6 +22,8 @@ import {
   normalizeVoiceSettings,
   phrasesFor,
   readVoiceSettings,
+  defaultVoiceFor,
+  shortVoiceName,
   voicesFor,
   writeVoiceSettings,
 } from '../browser/webview/remote/voiceSettings'
@@ -150,6 +152,41 @@ describe('reading voices', () => {
       { uri: 'h', name: 'Huihui', online: false },
       { uri: 'k', name: 'Kangkang', online: false },
     ])
+  })
+
+  const voice = (voiceURI: string, lang: string, localService: boolean) => ({ voiceURI, name: voiceURI, lang, localService })
+  const huihui = voice('huihui', 'zh_CN', true)
+  const liaoning = voice('xiaobei', 'zh-CN-liaoning', false)
+  const xiaoxiao = voice('xiaoxiao', 'zh-CN', false)
+  const hanhan = voice('hanhan', 'zh-TW', true)
+  const yunjhe = voice('yunjhe', 'zh-TW', false)
+  const hiugaai = voice('hiugaai', 'zh-HK', false)
+
+  it('reads by default in an online voice of the region, then a system one, then another region', () => {
+    const all = [hiugaai, huihui, liaoning, hanhan, yunjhe, xiaoxiao]
+    expect(defaultVoiceFor(all, 'zh-CN')).toBe(xiaoxiao)
+    expect(defaultVoiceFor(all, 'zh-TW')).toBe(yunjhe)
+    expect(defaultVoiceFor(all, 'zh-HK')).toBe(hiugaai)
+    expect(defaultVoiceFor([yunjhe, huihui], 'zh-CN')).toBe(huihui)
+    expect(defaultVoiceFor([hanhan, yunjhe], 'zh-CN')).toBe(yunjhe)
+    expect(defaultVoiceFor(all, 'en-US')).toBeNull()
+  })
+
+  it('offers Cantonese after Mandarin and never reads in it by default, and the reverse', () => {
+    const yue = voice('yue', 'yue-CN', false)
+    const all = [hiugaai, yue, yunjhe, xiaoxiao, huihui]
+    expect(voicesFor(all, 'zh-CN').map(v => v.uri)).toEqual(['xiaoxiao', 'yunjhe', 'huihui', 'hiugaai', 'yue'])
+    expect(voicesFor(all, 'zh-HK').map(v => v.uri)).toEqual(['hiugaai', 'yue', 'xiaoxiao', 'yunjhe', 'huihui'])
+    expect(defaultVoiceFor([hiugaai, yue], 'zh-CN')).toBeNull()
+    expect(defaultVoiceFor([xiaoxiao], 'zh-HK')).toBeNull()
+  })
+
+  it('shortens the names Edge and Windows give voices, and leaves others', () => {
+    expect(shortVoiceName('Microsoft 晓晓 Online (Natural) - Chinese (Mandarin, Simplified)')).toBe('晓晓')
+    expect(shortVoiceName('Microsoft Ava Multilingual Online (Natural) - English (United States)')).toBe('Ava Multilingual')
+    expect(shortVoiceName('Microsoft Huihui - Chinese (Simplified, PRC)')).toBe('Huihui')
+    expect(shortVoiceName('Google 普通话（中国大陆）')).toBe('Google 普通话（中国大陆）')
+    expect(shortVoiceName('Microsoft - x')).toBe('Microsoft - x')
   })
 })
 

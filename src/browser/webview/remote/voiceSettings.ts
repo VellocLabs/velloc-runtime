@@ -444,17 +444,78 @@ export function subscribeVoiceSettings(listener: () => void): () => void {
 /** A reading voice the settings can offer. */
 export type VoiceChoice = { uri: string; name: string; online: boolean }
 
+// A voice's language as a tag: some browsers write it with an underscore.
+function voiceTag(voice: Pick<SpeechSynthesisVoice, 'lang'>): string {
+  return voice.lang.replace(/_/g, '-')
+}
+
 /**
- * The browser's voices for `language`, online (natural) voices first, then by
- * name; a voice whose language is another's is left out.
+ * The language a tag is spoken in: its language part, except that Cantonese
+ * (`zh-HK`, `zh-MO`, `zh-yue`, `yue`) is `yue`, since it and Mandarin share
+ * `zh` but a listener of one may not follow the other.
+ */
+function spokenLanguage(tag: string): string {
+  const base = voiceLanguageBase(tag)
+  return base === 'zh' && /-(?:hk|mo|yue)(?:-|$)/i.test(tag) ? 'yue' : base
+}
+
+// Whether `voice` speaks `language`, in whatever region's accent.
+function voiceSpeaks(voice: Pick<SpeechSynthesisVoice, 'lang'>, language: string): boolean {
+  return spokenLanguage(voiceTag(voice)) === spokenLanguage(language)
+}
+
+/**
+ * Whether `voice` can be chosen to read `language`: any voice of the
+ * language, Cantonese and Mandarin ones for either.
+ */
+export function voiceOffered(voice: Pick<SpeechSynthesisVoice, 'lang'>, language: string): boolean {
+  const written = (tag: string) => voiceLanguageBase(tag).replace(/^yue$/, 'zh')
+  return written(voice.lang) === written(language)
+}
+
+/**
+ * The voice that reads `language` when none is chosen: one of its own region
+ * before another's, and in each an online (natural) voice before one built
+ * into the system. Never Cantonese for Mandarin or the reverse: that is only
+ * read when chosen. Null when no voice speaks the language.
+ */
+export function defaultVoiceFor<V extends Pick<SpeechSynthesisVoice, 'lang' | 'localService'>>(
+  voices: readonly V[],
+  language: string,
+): V | null {
+  const wanted = language.toLowerCase()
+  const speaking = voices.filter(voice => voiceSpeaks(voice, language))
+  const ofRegion = speaking.filter(voice => voiceTag(voice).toLowerCase() === wanted)
+  const from = ofRegion.length > 0 ? ofRegion : speaking
+  return from.find(voice => voice.localService === false) ?? from[0] ?? null
+}
+
+/**
+ * A voice's own name, without what Edge and Windows add around it (the maker,
+ * *Online (Natural)*, the language): *Microsoft Yunxi Online (Natural) -
+ * Chinese (Mainland)* is *Yunxi*. A name in any other form is returned as it
+ * is.
+ */
+export function shortVoiceName(name: string): string {
+  return /^Microsoft\s+(\S.*?)(?:\s+Online)?(?:\s*\(Natural\))?\s+-\s+\S/.exec(name)?.[1] ?? name
+}
+
+/**
+ * The voices offered for `language` (`voiceOffered`): those that speak it
+ * before those of its other spoken form (Cantonese for Mandarin), online
+ * (natural) voices first in each, then by name.
  */
 export function voicesFor(
   voices: readonly Pick<SpeechSynthesisVoice, 'voiceURI' | 'name' | 'lang' | 'localService'>[],
   language: string,
 ): VoiceChoice[] {
-  const base = voiceLanguageBase(language)
   return voices
-    .filter(voice => voiceLanguageBase(voice.lang.replace('_', '-')) === base)
+    .filter(voice => voiceOffered(voice, language))
+    .sort(
+      (a, b) =>
+        Number(voiceSpeaks(b, language)) - Number(voiceSpeaks(a, language)) ||
+        Number(a.localService) - Number(b.localService) ||
+        a.name.localeCompare(b.name),
+    )
     .map(voice => ({ uri: voice.voiceURI, name: voice.name, online: !voice.localService }))
-    .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
 }

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { I18nProvider } from '../browser/webview/i18n'
+import { en } from '../browser/webview/i18n/messages/en'
 import { NexusTopBar } from '../browser/webview/topbar/NexusTopBar'
 import type { RemoteConnectSource } from '../browser/webview/topbar/RemoteConnectButton'
 import { qrModules, qrPath } from '../browser/webview/remote/QrCodeSvg'
@@ -449,5 +450,19 @@ describe('NexusTopBar remote connect control', () => {
     fireEvent.keyDown(document, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByTestId('topbar-remote-connect')).toBeNull())
     expect(document.activeElement).toBe(screen.getByTestId('topbar-remote-devices'))
+  })
+})
+
+describe('a listener for this computer alone', () => {
+  it('shows no link, and lets other devices in only after the usual warning', async () => {
+    const made = source({ enabled: true, state: 'listening', bindAddress: '127.0.0.1' })
+    renderBar({ remoteConnect: made })
+    openPopover()
+    expect(screen.queryByTestId('topbar-remote-connect-qr')).toBeNull()
+    fireEvent.click(screen.getByTestId('remote-local-only-allow'))
+    expect(screen.getByTestId('remote-local-only-confirm').textContent).toContain(en['settings.remoteAccess.confirmEnableBody'])
+    expect(made.request).not.toHaveBeenCalledWith('remote.setAccess', expect.anything())
+    fireEvent.click(screen.getByTestId('remote-local-only-confirm-button'))
+    expect(made.request).toHaveBeenCalledWith('remote.setAccess', { enabled: true })
   })
 })

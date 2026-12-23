@@ -20,6 +20,8 @@ type ThreadProps = ComponentProps<typeof AssistantUiThread>
  */
 export interface ShellSessionThreadInputs {
   activeSessionId: string
+  /** The session of a running voice conversation: it sends for itself while off screen (F-24). */
+  voiceCallSession: string | null
   sessionActionsFor: (sessionId: string) => SessionBoundActions
   sessionStates: ReadonlyMap<string, BrowserRuntimeClientState>
   activeState: BrowserRuntimeClientState
@@ -98,7 +100,7 @@ export function renderShellSessionThread(
   inPane: boolean,
 ): ReactNode {
   const {
-    activeSessionId, sessionActionsFor, sessionStates, activeState,
+    activeSessionId, voiceCallSession, sessionActionsFor, sessionStates, activeState,
     getSessionMessageCallbacks, cliSessions, runtimeConnection, openTerminalLink, t,
     shutdownSessionIds, submitPrompt, submitActionMessage, continueConversation,
     submitComposerMessage, pickComposerAttachmentFiles, submitToolResult,
@@ -116,7 +118,8 @@ export function renderShellSessionThread(
     composerEnterSends, interceptComposerText,
   } = inputs
   const isActive = inPane || sessionId === activeSessionId
-  const bound = inPane ? sessionActionsFor(sessionId) : null
+  const ownsSubmits = inPane || sessionId === voiceCallSession
+  const bound = ownsSubmits ? sessionActionsFor(sessionId) : null
   const mount = threadMount(sessionId, inPane, activeSessionId)
         const state = sessionStates.get(sessionId) ?? activeState
         const messageCallbacks = getSessionMessageCallbacks(sessionId)
@@ -180,6 +183,7 @@ export function renderShellSessionThread(
                 rejectPlanApproval={bound?.rejectPlanApproval ?? rejectPlanApproval}
                 sessions={sessionItems}
                 activeSessionId={mount.foregroundSessionId}
+                sendSessionId={ownsSubmits ? sessionId : undefined}
                 onOpenBackgroundTasks={handleOpenBackgroundTasks}
                 // THIS session's running background tasks (not the active
                 // session's) — each mounted thread shows its own footer
@@ -214,7 +218,8 @@ export function renderShellSessionThread(
                 onSessionCardsPopoverClose={closeSessionCardsPopover}
                 runtimeConnection={runtimeConnection}
                 loadProviderMissingPrompt={handleLoadProviderMissingPrompt}
-                onAdoptDefaultSelection={handleAdoptDefaultSelection}
+                // Beside or behind the shown session it heals its own model, never that session's.
+                onAdoptDefaultSelection={sessionId === activeSessionId ? handleAdoptDefaultSelection : bound?.adoptDefaultSelection ?? handleAdoptDefaultSelection}
                 onSelectSessionModel={mount.lightControls ? undefined : handleSessionSelectModel}
                 onSetAutoCompactWindow={handleSetAutoCompactWindow}
                 loadContextPanel={loadContextPanelForSession}

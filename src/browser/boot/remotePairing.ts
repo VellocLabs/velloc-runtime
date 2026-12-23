@@ -8,6 +8,8 @@
  *    origin; the runtime checks the pairing on every connection. A dev-relay link (`ws`) is tab-only.
  */
 
+import { keepVoiceLaunch } from '../webview/remote/voiceLaunch'
+
 /** Where the parsed pairing lives for the rest of the tab's life. */
 export const REMOTE_PAIRING_SESSION_KEY = 'nexus.remotePairing'
 
@@ -344,7 +346,9 @@ export function readRemotePairing(
     : options.document
   const now = options.now ?? Date.now()
 
-  const fromFragment = parsePairingFragment(loc?.hash, now)
+  // Read before the address is shortened, which empties a live `location`.
+  const hash = loc?.hash
+  const fromFragment = parsePairingFragment(hash, now)
   if (fromFragment !== null) {
     // Erase first, keep second: if anything below throws, the secret is
     // already out of the URL.
@@ -353,6 +357,7 @@ export function readRemotePairing(
       showShortAddress(options.history, loc, doc)
     if (!shortened) eraseFragment(options.history, loc)
     if (fromFragment.ok) {
+      keepVoiceLaunch(hash, now)
       storePairing(fromFragment.pairing, storage)
       rememberDevicePairing(fromFragment.pairing, deviceStorage)
     } else {

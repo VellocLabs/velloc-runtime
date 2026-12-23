@@ -294,7 +294,10 @@ export type SessionBoundActions = Pick<
   | 'clearPlanApproval'
   | 'rejectPlanApproval'
   | 'interrupt'
->
+> & {
+  /** Moves the session to `selection`; the shown session and the global default stay as they are. */
+  adoptDefaultSelection: (selection: BrowserLlmSelection) => void
+}
 
 export type MultiSessionClientsResult = {
   /** Current state of the active session — convenience accessor. */
@@ -1086,6 +1089,9 @@ export function useMultiSessionClients(
       },
       interrupt: async () => {
         await client()?.interrupt()
+      },
+      adoptDefaultSelection: selection => {
+        void client()?.setModelSelection(selection).catch(() => {})
       },
     }
     boundActionsRef.current.set(sessionId, actions)

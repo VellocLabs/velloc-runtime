@@ -100,6 +100,20 @@ afterEach(() => {
 })
 
 describe('RemoteAccessSection', () => {
+  it('for this computer alone shows no link, and asks before letting other devices in', async () => {
+    const { requests } = renderSection({
+      relay: 'off',
+      pairings: [makePairing()],
+      access: makeAccess({ enabled: true, state: 'listening', bindAddress: '127.0.0.1' }),
+    })
+    fireEvent.click(await screen.findByTestId('remote-local-only-allow'))
+    expect(screen.queryByTestId('remote-access-links')).toBeNull()
+    expect(document.body.textContent).not.toContain('Copy the link and open it')
+    expect(requests.some(request => request.route === 'remote.setAccess')).toBe(false)
+    fireEvent.click(screen.getByTestId('remote-local-only-confirm-button'))
+    expect(requests).toContainEqual({ route: 'remote.setAccess', payload: { enabled: true } })
+  })
+
   it('while disabled renders ONLY the master toggle', async () => {
     renderSection({ relay: 'off', pairings: [], access: makeAccess() })
     await screen.findByTestId('remote-access-toggle')

@@ -4,16 +4,23 @@
  * command and the reply is read aloud. While it runs the composer shows the
  * call in place of its text box (the reader, the language, the voice settings
  * and the countdown with it), and the action row holds the microphone button and the
- * button that ends the call. Offered where dictation is, in a browser that
+ * button that ends the call. The call goes on while another session is on
+ * screen, and the page has one at a time. Offered where dictation is, in a browser that
  * can also speak.
  */
 import { useComposerRuntime, useThreadRuntime } from "@assistant-ui/react";
 import { AudioLinesIcon, MicIcon, MicOffIcon, PhoneOffIcon } from "lucide-react";
-import { type FC, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type FC, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
 import { useLocale, useT } from "@/browser/webview/i18n";
+import {
+  clearVoiceCall,
+  publishVoiceCall,
+  subscribeActiveVoiceCall,
+  voiceCallHeldElsewhere,
+} from "@/browser/webview/remote/activeVoiceCall";
 import {
   automaticDictationLanguage,
   chooseDictationLanguage,
@@ -36,12 +43,15 @@ import {
   type VoiceCallMode,
 } from "@/browser/webview/remote/voiceCall";
 import { phrasesFor, voiceSettings } from "@/browser/webview/remote/voiceSettings";
+import { useSessionAreaVisible } from "@/browser/webview/sessionAreaVisibility";
 
 import { ComposerVoiceSlotContext } from "./composer-voice-context";
 import { DictationLanguageMenu } from "./dictation-language-menu";
 import { RemoteClientPageContext } from "./session-rail-context";
 import { useVoiceSend, useVoiceSettings } from "./use-voice-send";
 import { VoiceCallPanel } from "./voice-call-panel";
+import { useMayReadAloud, useVoiceStart } from "./use-voice-start";
+import { VoiceStartCard } from "./voice-start-card";
 import { VoiceReaderPicker } from "./voice-reader-picker";
 import { VoiceSettingsDialog } from "./voice-settings-dialog";
 
@@ -63,8 +73,9 @@ const VoiceCallButton: FC<{
   synthesis: SpeechSynthesisPair;
   disabled: boolean;
   languageDisabled: boolean;
+  isForeground: boolean;
   onActiveChange?: (active: boolean) => void;
-}> = ({ ctor, synthesis, disabled, languageDisabled, onActiveChange }) => {
+}> = ({ ctor, synthesis, disabled, languageDisabled, isForeground, onActiveChange }) => {
   const t = useT();
   const locale = useLocale();
   const thread = useThreadRuntime();
@@ -75,6 +86,15 @@ const VoiceCallButton: FC<{
   const voiceSend = useVoiceSend();
   const settings = useVoiceSettings();
   const voiceSlot = useContext(ComposerVoiceSlotContext);
+  const sessionId = voiceSlot?.sessionId;
+  const onScreen = useSessionAreaVisible() && isForeground;
+  // This composer's name in the page's record of its one call.
+  const [owner] = useState<object>(() => ({}));
+  const heldElsewhere = useSyncExternalStore(
+    subscribeActiveVoiceCall,
+    () => voiceCallHeldElsewhere(owner),
+    () => false,
+  );
   const choice = useSyncExternalStore(subscribeDictationChoice, dictationChoice, () => null);
   const language = resolveDictationLanguage(choice, locale, browserLanguages());
 
@@ -94,6 +114,8 @@ const VoiceCallButton: FC<{
   sendRef.current = voiceSend;
 
   const begin = () => {
+    if (voiceCallHeldElsewhere(owner)) return;
+    start.onBegin();
     setFailure(null);
     setHeard("");
     setSpeaking("");
@@ -126,7 +148,10 @@ const VoiceCallButton: FC<{
       onHeard: setHeard,
       onSpeaking: setSpeaking,
       onCountdown: setCountdownEndsAt,
-      onFailure: setFailure,
+      onFailure: (next, error) => {
+        setFailure(next);
+        startRef.current.onFailed(error);
+      },
       onEnd: () => setCall((current) => (current === next ? null : current)),
     });
     if (setAside.current === null) {
@@ -136,6 +161,11 @@ const VoiceCallButton: FC<{
     setCall(next);
     next.start();
   };
+
+  const start = useVoiceStart({ sessionId, disabled, onScreen, calling: call !== null, begin });
+  const startRef = useRef(start);
+  startRef.current = start;
+  const mayRead = useMayReadAloud();
 
   // The reply follows the thread while the call waits for it.
   useEffect(() => {
@@ -160,12 +190,37 @@ const VoiceCallButton: FC<{
     return thread.subscribe(feed);
   }, [call, thread]);
 
-  // The call ends with the box (a question to answer, another session on
-  // screen, the connection away) and with the button.
+  // The call ends with the box (a question to answer, the connection away)
+  // and with the button; it belongs to the session it was started in.
   useEffect(() => {
     if (disabled) call?.end();
   }, [disabled, call]);
-  useEffect(() => () => call?.end(), [call]);
+  useEffect(() => () => call?.end(), [call, sessionId]);
+  const mute = (next: boolean) => {
+    setMuted(next);
+    call?.setMuted(next);
+  };
+  const muteRef = useRef(mute);
+  muteRef.current = mute;
+  // A failure stays in the record while it is said, for a page that shows
+  // another session.
+  useLayoutEffect(() => {
+    if (!call && failure === null) {
+      clearVoiceCall(owner);
+      return;
+    }
+    publishVoiceCall({
+      owner,
+      sessionId,
+      onScreen,
+      mode,
+      muted,
+      failure: call ? null : failure,
+      setMuted: (next) => muteRef.current(next),
+      end: () => call?.end(),
+    });
+  }, [call, failure, sessionId, onScreen, mode, muted, owner]);
+  useLayoutEffect(() => () => clearVoiceCall(owner), [owner]);
   // The draft set aside comes back once no call runs, after anything the call
   // left in the box.
   const putBack = () => {
@@ -182,16 +237,20 @@ const VoiceCallButton: FC<{
   }, [call]);
   useEffect(() => () => putBackRef.current(), []);
   const active = call !== null;
-  const reportActive = (value: boolean) => {
-    onActiveChange?.(value);
-    voiceSlot?.onActiveChange?.(value);
-  };
+  const carded = start.card !== null;
+  const reportActive = (value: boolean) => onActiveChange?.(value);
   const reportActiveRef = useRef(reportActive);
   reportActiveRef.current = reportActive;
   useEffect(() => {
     reportActiveRef.current(active);
   }, [active]);
   useEffect(() => () => reportActiveRef.current(false), []);
+  // The call view and the guide card both stand in place of the text box.
+  const reportSlot = voiceSlot?.onActiveChange;
+  useEffect(() => {
+    reportSlot?.(active || carded);
+    return () => reportSlot?.(false);
+  }, [reportSlot, active, carded]);
   // A language picked on this page starts the call over in it; one chosen in
   // another tab ends the call instead, so the microphone opens only on a press here.
   const callLanguage = useRef(language);
@@ -214,7 +273,7 @@ const VoiceCallButton: FC<{
   }, [failure]);
 
   const level = (mode === "listening" && heard) || (mode === "speaking" && speaking) ? VOICE_LEVEL : 0;
-  const panel = call && (
+  const panel = call ? (
       <VoiceCallPanel
         data-view-focus="composer"
         mode={mode}
@@ -222,15 +281,24 @@ const VoiceCallButton: FC<{
         heard={heard}
         speaking={speaking}
         muted={muted}
+        note={
+          mode === "connecting" && start.asking
+            ? t("remote.voiceStart.asking")
+            : mode !== "connecting" && !mayRead
+              ? t("remote.voiceStart.pressToHear")
+              : undefined
+        }
         listenHint={settings.sendMode === "command" ? "command" : "pause"}
         countdown={
           countdownEndsAt === null
             ? null
             : { endsAt: countdownEndsAt, totalMs: settings.pauseMs, onCancel: () => call.cancelSend() }
         }
-        reader={<VoiceReaderPicker language={language} />}
-        language={
+        reader={onScreen && <VoiceReaderPicker language={language} />}
+        // Off screen their open lists would stay up over the other session.
+        language={onScreen && (
           <DictationLanguageMenu
+            named
             choice={choice}
             language={language}
             automatic={automaticDictationLanguage(locale, browserLanguages())}
@@ -238,11 +306,13 @@ const VoiceCallButton: FC<{
             onPick={chooseDictationLanguage}
             onOpenSettings={() => setSettingsOpen(true)}
           />
-        }
+        )}
         onOpenSettings={() => setSettingsOpen(true)}
         onInterrupt={() => call.interrupt()}
       />
-  );
+  ) : start.card !== null ? (
+    <VoiceStartCard kind={start.card} startDisabled={heldElsewhere} onStart={begin} onClose={start.closeCard} />
+  ) : null;
   return (
     <>
       {panel &&
@@ -262,16 +332,12 @@ const VoiceCallButton: FC<{
           variant="ghost"
           className={muted ? "size-8 rounded-full bg-foreground/[0.08] text-foreground/90" : "size-8 rounded-full"}
           aria-pressed={muted}
-          onClick={() => {
-            const next = !muted;
-            setMuted(next);
-            call.setMuted(next);
-          }}
+          onClick={() => mute(!muted)}
         >
           {muted ? <MicOffIcon className="size-4" /> : <MicIcon className="size-4" />}
         </TooltipIconButton>
       )}
-      <VoiceSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} language={language} />
+      <VoiceSettingsDialog open={settingsOpen && onScreen} onOpenChange={setSettingsOpen} language={language} />
       <TooltipIconButton
         data-testid="composer-voice-call"
         data-active={call ? "true" : undefined}
@@ -280,12 +346,15 @@ const VoiceCallButton: FC<{
         reason={
           failure
             ? t(failure === "denied" ? "remote.voiceCall.denied" : "remote.voiceCall.failed")
-            : undefined
+            : heldElsewhere
+              ? t("remote.voiceCall.inUse")
+              : undefined
         }
         side="bottom"
         type="button"
         variant={call ? "destructive" : "ghost"}
-        className={failure ? "size-8 rounded-full text-destructive" : "size-8 rounded-full"}
+        className={`size-8 rounded-full aria-disabled:opacity-50 ${failure ? "text-destructive" : ""}`}
+        aria-disabled={heldElsewhere || undefined}
         aria-pressed={call !== null}
         disabled={disabled}
         onClick={() => {
@@ -302,16 +371,18 @@ const VoiceCallButton: FC<{
 /**
  * The voice conversation button, or nothing where it is not offered: the
  * page must offer dictation and the browser must have speech synthesis.
- * `disabled` is true wherever the box takes no text or its session is not the
- * one on screen: a call in progress ends. `languageDisabled` makes the call's
+ * `disabled` is true wherever the box takes no text: a call in progress ends.
+ * `isForeground` is false while another session is on screen: the call goes on
+ * and the page's call bar stands for it. `languageDisabled` makes the call's
  * language button inert. `onActiveChange` reports a call
  * starting and ending, so dictation can stand aside meanwhile.
  */
 export const ComposerVoiceCallButton: FC<{
   disabled?: boolean;
   languageDisabled?: boolean;
+  isForeground?: boolean;
   onActiveChange?: (active: boolean) => void;
-}> = ({ disabled = false, languageDisabled = disabled, onActiveChange }) => {
+}> = ({ disabled = false, languageDisabled = disabled, isForeground = true, onActiveChange }) => {
   const remotePage = useContext(RemoteClientPageContext);
   const ctor = useMemo(() => (remotePage ? speechRecognizerCtor(globalThis) : null), [remotePage]);
   const synthesis = useMemo(() => (ctor ? browserSpeechSynthesis(globalThis) : null), [ctor]);
@@ -322,6 +393,7 @@ export const ComposerVoiceCallButton: FC<{
       synthesis={synthesis}
       disabled={disabled}
       languageDisabled={languageDisabled}
+      isForeground={isForeground}
       onActiveChange={onActiveChange}
     />
   );

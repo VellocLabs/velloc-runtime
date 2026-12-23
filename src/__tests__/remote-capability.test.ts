@@ -333,6 +333,20 @@ describe('the share link in the default browser (F-24)', () => {
     expect(opened).toEqual([`http://192.168.1.10:47615/#${current.fragment}`])
   })
 
+  it('openShareLinkApp names the session to talk in after the pairing, and refuses a malformed one', async () => {
+    const { value, apps } = browser()
+    const rig = makeRig({ systemBrowser: value })
+    rig.accessState.bindAddress = '127.0.0.1'
+    await call(rig, 'setAccess', { enabled: true })
+    const current = (await call(rig, 'currentPairing', {})) as { fragment: string }
+    await call(rig, 'openShareLinkApp', { browser: 'edge', voice: { sessionId: 's-1', mode: 'talk' } })
+    expect(apps).toEqual([{ browser: 'edge', url: `http://127.0.0.1:47615/#${current.fragment}&voice=s-1&voiceMode=talk` }])
+    for (const voice of [null, 's-1', { sessionId: 's-1' }, { sessionId: 'x&rt=y', mode: 'talk' }]) {
+      await expect(call(rig, 'openShareLinkApp', { browser: 'edge', voice })).rejects.toMatchObject({ code: 'bad_payload' })
+    }
+    expect(apps).toHaveLength(1)
+  })
+
   it('openShareLinkApp refuses anything but a known browser id', async () => {
     const { value, apps } = browser()
     const rig = makeRig({ systemBrowser: value })

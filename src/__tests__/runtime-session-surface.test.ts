@@ -15,6 +15,7 @@ import {
   CapabilityRegistry,
   ConnectionHub,
   TopicBroker,
+  TASK_ACTION_SCOPES,
   WORKER_ACTION_SCOPES,
   classifyManagerMessage,
   installSessionSurface,
@@ -37,6 +38,8 @@ import {
   eventToManagerMessage,
   sessionOpenFor,
   sessionRouteFor,
+  REPLAYABLE_ROUTES,
+  REQUEST_INTERRUPTED,
   SESSION_OPEN_FORBIDDEN,
   RuntimeRequestError,
   type ConnectionState,
@@ -1293,6 +1296,127 @@ describe('createWorkerTransportOverConnection across a reconnect gap', () => {
     expect(errors).toHaveLength(1)
     expect(rig.sent).toEqual([])
     transport.dispose?.()
+  })
+
+  /** A connection whose requests stay in flight until the test drops the wire. */
+  function inFlightConnection() {
+    const rig = gapConnection()
+    rig.setState({ status: 'ready', welcome: {} as never })
+    const calls: Array<{ route: string; payload: unknown; reject: (error: Error) => void }> = []
+    ;(rig.conn as unknown as { request: unknown }).request = (route: string, payload: unknown) =>
+      new Promise((_resolve, reject) => {
+        calls.push({ route, payload, reject })
+      })
+    // As RuntimeConnection does it: the rejections first, then the state, in one task.
+    const dropWire = (): void => {
+      for (const call of calls) {
+        call.reject(
+          new RuntimeRequestError(
+            { ...wireError('cancelled', 'runtime connection closed (transport)'), retryable: true },
+            call.route,
+          ),
+        )
+      }
+      rig.setState({ status: 'reconnecting', attempt: 1, lastWelcome: {} as never, nextAttemptAt: 0 })
+    }
+    return { ...rig, calls, dropWire }
+  }
+
+  it('a read in flight when the wire drops is sent again after the reconnect, with no error shown', async () => {
+    const rig = inFlightConnection()
+    const transport = createWorkerTransportOverConnection(rig.conn, 's1')
+    const errors = echoErrors(transport)
+    transport.postMessage({ type: 'worker.getState' } as never)
+    transport.postMessage(getMessagesSince)
+    await flush()
+    expect(rig.calls).toHaveLength(2)
+    rig.dropWire()
+    await flush()
+    expect(rig.calls).toHaveLength(2) // nothing is sent into the gap
+    rig.setState({ status: 'ready', welcome: {} as never })
+    await flush()
+    expect(rig.calls.slice(2).map(({ route, payload }) => ({ route, payload }))).toEqual(
+      rig.calls.slice(0, 2).map(({ route, payload }) => ({ route, payload })),
+    )
+    expect(errors).toEqual([])
+    transport.dispose?.()
+  })
+
+  it('an action in flight when the wire drops is never sent again, and is reported as interrupted', async () => {
+    const rig = inFlightConnection()
+    const transport = createWorkerTransportOverConnection(rig.conn, 's1')
+    const errors: unknown[] = []
+    transport.addMessageListener(message => {
+      if (message.type === 'worker.error') errors.push(message)
+    })
+    transport.postMessage({ type: 'worker.submitMessage', payload: { prompt: 'hi' } } as never)
+    await flush()
+    rig.dropWire()
+    await flush()
+    rig.setState({ status: 'ready', welcome: {} as never })
+    await flush()
+    expect(rig.calls.map(call => call.route)).toEqual(['session.submitMessage'])
+    expect(errors).toMatchObject([{ type: 'worker.error', payload: { code: REQUEST_INTERRUPTED } }])
+    transport.dispose?.()
+  })
+
+  it('a read whose send fails on a live connection is reported once, neither resent nor called interrupted', async () => {
+    const rig = inFlightConnection()
+    const transport = createWorkerTransportOverConnection(rig.conn, 's1')
+    const errors: unknown[] = []
+    transport.addMessageListener(message => {
+      if (message.type === 'worker.error') errors.push(message)
+    })
+    transport.postMessage({ type: 'worker.getState' } as never)
+    await flush()
+    rig.calls[0]!.reject(
+      new RuntimeRequestError(
+        { ...wireError('cancelled', 'transport send failed: boom'), retryable: true },
+        'session.getState',
+      ),
+    )
+    await flush()
+    expect(rig.calls).toHaveLength(1)
+    expect(errors).toMatchObject([{ type: 'worker.error', payload: { code: 'runtime_request_failed' } }])
+    transport.dispose?.()
+  })
+
+  it('a read dropped by the wire is not sent again after dispose', async () => {
+    const rig = inFlightConnection()
+    const transport = createWorkerTransportOverConnection(rig.conn, 's1')
+    transport.postMessage({ type: 'worker.getState' } as never)
+    await flush()
+    rig.dropWire()
+    await flush()
+    transport.dispose?.()
+    rig.setState({ status: 'ready', welcome: {} as never })
+    await flush()
+    expect(rig.calls).toHaveLength(1)
+    expect(rig.listeners.size).toBe(0)
+  })
+
+  it('a model catalog refresh the shell sent by itself is sent again, not reported as an interrupted action', async () => {
+    const rig = inFlightConnection()
+    const transport = createWorkerTransportOverConnection(rig.conn, 's1')
+    const errors = echoErrors(transport)
+    transport.postMessage({ type: 'worker.refreshModelCatalog' } as never)
+    await flush()
+    rig.dropWire()
+    await flush()
+    rig.setState({ status: 'ready', welcome: {} as never })
+    await flush()
+    expect(rig.calls.map(call => call.route)).toEqual(['session.refreshModelCatalog', 'session.refreshModelCatalog'])
+    expect(errors).toEqual([])
+    transport.dispose?.()
+  })
+
+  it('every replayed route but the catalog refresh is one an observer may call', () => {
+    for (const route of REPLAYABLE_ROUTES) {
+      if (route === 'session.refreshModelCatalog') continue
+      const [cap, act] = route.split('.') as [string, string]
+      const scopes: Record<string, string> = cap === 'task' ? TASK_ACTION_SCOPES : WORKER_ACTION_SCOPES
+      expect(scopes[act], route).toBe('observe')
+    }
   })
 
   it('dispose drops requests parked in the gap: nothing is sent when the connection comes back', async () => {

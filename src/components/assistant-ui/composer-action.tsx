@@ -12,6 +12,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { usePlanPanel } from "./plan-panel-context";
 import { usePendingQuestionCount } from "@/browser/webview/pendingQuestionsStore";
 import { ModPromptHintSite } from "./mod-transcript-sites";
 import { PendingMessageContext, restoreNextMessageIntoComposer } from "./next-message-strip";
@@ -33,6 +34,7 @@ import { useComposerSend } from './use-composer-send';
 import { ComposerModePicker } from './composer-mode-picker';
 import { ComposerDictationButton } from './composer-dictation';
 import { ComposerVoiceCallButton } from './composer-voice-call';
+import { ComposerVoiceLaunchButtons } from './composer-voice-launch';
 import { useRuntimeReady } from "@/browser/webview/RuntimeConnectionBanner";
 
 // The Send button's tooltip: one row per send mode, label on the left and its
@@ -252,7 +254,11 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
   // while a question waits for its answer or the connection is away, and a
   // session that is not the one on screen has no box to speak into. A kept
   // send is dropped by any change to its text, so nothing is dictated into it.
-  const boxClosed = questionPending || snapshotBlocksInput || !runtimeReady || !isForeground;
+  // A voice call goes on while its session is off screen.
+  // A plan waiting for its answer hides the composer, call controls included.
+  const { pending: planPending } = usePlanPanel();
+  const callClosed = !!planPending || questionPending || snapshotBlocksInput || !runtimeReady;
+  const boxClosed = callClosed || !isForeground;
   // A voice call sends through the send hold itself, so a kept send does not
   // end it; dictation stands aside while a call holds the microphone.
   const [voiceCallActive, setVoiceCallActive] = useState(false);
@@ -310,8 +316,10 @@ export const ComposerAction: FC<{ enterSends?: boolean; isForeground?: boolean }
       </div>
       {!awaitingAnswer && <ComposerInputHintLine enterSends={enterSends} />}
       <div className="ml-auto flex min-w-0 items-center gap-1">
+        <ComposerVoiceLaunchButtons disabled={boxClosed} isForeground={isForeground} />
         <ComposerVoiceCallButton
-          disabled={boxClosed}
+          disabled={callClosed}
+          isForeground={isForeground}
           languageDisabled={boxClosed || sendWaiting}
           onActiveChange={setVoiceCallActive}
         />

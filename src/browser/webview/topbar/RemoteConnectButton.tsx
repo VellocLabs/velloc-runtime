@@ -29,13 +29,9 @@ import type { RuntimeConnection } from '../../runtimeClient/RuntimeConnection'
 import type { RemoteAccessState } from '../../runtimeHub/remoteAccessDriver'
 import { useT } from '../i18n'
 import { AppBrowserIcon } from '../remote/AppBrowserIcon'
-import { preferredShareLink, readCurrentPairing } from '../remote/shareLink'
-
-/** Browser product names for the app-window labels: proper nouns, the same in every language. */
-const APP_BROWSER_NAMES: Record<AppWindowBrowser, string> = {
-  chrome: 'Google Chrome',
-  edge: 'Microsoft Edge',
-}
+import { LocalOnlyNote } from '../remote/LocalOnlyNote'
+import { isLocalOnly, preferredShareLink, readCurrentPairing } from '../remote/shareLink'
+import { APP_BROWSER_NAMES } from '../remote/voiceBrowser'
 
 // The QR encoder loads with the first open, off the boot chunk.
 const loadQrCodeSvg = () => import('../remote/QrCodeSvg')
@@ -313,6 +309,9 @@ function SharePanel({ source, onClose }: { source: RemoteConnectSource; onClose:
   const openApp = (target: AppWindowBrowser) =>
     settleOpen(connection.request<{ opened?: unknown }>('remote.openShareLinkApp', { browser: target }))
 
+  if (listening && isLocalOnly(access)) {
+    return <LocalOnlyNote connection={connection} canSetAccess={source.canSetAccess} />
+  }
   if (!url) {
     return (
       <p className="px-2 text-muted-foreground text-sm" data-testid="topbar-remote-connect-note">

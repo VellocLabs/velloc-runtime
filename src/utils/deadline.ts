@@ -25,3 +25,19 @@ export function untilCut<T>(work: Promise<T>, signal: AbortSignal | undefined): 
     )
   })
 }
+
+/**
+ * `untilCut` with a limit: `late` once `ms` passes with neither the work's
+ * outcome nor the abort. Late work is left to settle on its own.
+ */
+export function untilCutOrLate<T>(
+  work: Promise<T>,
+  signal: AbortSignal | undefined,
+  ms: number,
+): Promise<Waited<T> | { outcome: 'late' }> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<{ outcome: 'late' }>(resolve => {
+    timer = setTimeout(() => resolve({ outcome: 'late' }), ms)
+  })
+  return Promise.race([untilCut(work, signal), late]).finally(() => clearTimeout(timer))
+}

@@ -55,6 +55,7 @@ import {
   isEditArgs,
 } from "@/components/assistant-ui/edit-tool-diff";
 import { ReadToolView } from "@/components/assistant-ui/read-tool-view";
+import { toolErrorDisplayText, toolResultDisplayValue } from "@/components/assistant-ui/tool-error-text";
 import { useRightPanelContent } from "@/components/assistant-ui/right-panel-content-context";
 import { fileBaseName } from "@/components/assistant-ui/file-content-view";
 import { TASK_ID_PATTERN } from "@/backgroundTasks/taskId";
@@ -434,9 +435,7 @@ function ToolFallbackError({
 
   const error = status.error;
   const errorText = error
-    ? typeof error === "string"
-      ? error
-      : JSON.stringify(error)
+    ? toolErrorDisplayText(t, typeof error === "string" ? error : JSON.stringify(error))
     : null;
 
   if (!errorText) return null;
@@ -1180,7 +1179,7 @@ const ToolFallbackImpl: ToolCallMessagePartComponent = ({
                       props={toolResultProps}
                       drawEngine={(rewrite) => (
                         <ToolFallbackResult
-                          value={rewrite ? rewrite.output : displayResult}
+                          value={rewrite ? rewrite.output : toolResultDisplayValue(t, displayResult, isError)}
                           origin={rewrite ? undefined : displayOrigin}
                           originLoading={rewrite ? false : detailLoading}
                         />

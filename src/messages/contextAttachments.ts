@@ -42,7 +42,7 @@ import { SKILL_TOOL_NAME } from '../prompting/skillToolName'
 import { PAUSE_TOOL_ID } from '../toolkit/builtin/sleepWait'
 import { formatLocalISODate } from '../utils/dateFormat'
 import { fsForContext, processFs } from '../utils/fs/runtimeFs'
-import { untilCut } from '../utils/deadline'
+import { untilCut, untilCutOrLate } from '../utils/deadline'
 import { readFolderTree } from '../utils/folderTree'
 import { readGitState } from '../utils/gitState'
 import { shownLabel } from '../mods/vcs/vcsTypes'
@@ -1017,15 +1017,18 @@ export async function collectPromptAttachments(
   }
 }
 
+/** Longest the first turn waits for the git-state read (F-19). */
+export const GIT_STATE_WAIT_MS = 15_000
+
 /**
  * The working folder's git state, read once over the host shell on the
  * session's first turn (F-19): it fixes the environment block's
  * `Git repository` fact, and adds one row when the folder is a repository.
  * Main loop only. A row already in the transcript, or a fact already
  * recorded, means the read was done; no shell answering means not yet.
- * The turn waits for the shell's answer with no clock of its own; the turn
- * being cut (Stop) ends the wait, and a read that was cut or failed records
- * nothing, so the next turn reads again.
+ * The turn waits for the shell's answer at most `GIT_STATE_WAIT_MS`, or until
+ * it is cut (Stop); a read that was late, cut or failed records nothing, so
+ * the next turn reads again.
  */
 export async function collectGitStateAttachments(
   context: ToolCallContext,
@@ -1059,10 +1062,15 @@ export async function collectGitStateAttachments(
     return [modded]
   }
   if (!callTool) return []
-  const waited = await untilCut(
+  const waited = await untilCutOrLate(
     readGitState(request => callTool(request), folder, context.options.sessionId),
     context.cancelSource?.signal,
+    GIT_STATE_WAIT_MS,
   )
+  if (waited.outcome === 'late') {
+    console.warn(`[git-state] No answer from the host shell within ${GIT_STATE_WAIT_MS / 1000} s; this turn goes on without the git state.`)
+    return []
+  }
   if (waited.outcome !== 'value') return []
   const read = waited.value
   if (!read) return []
