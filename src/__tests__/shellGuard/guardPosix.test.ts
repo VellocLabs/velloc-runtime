@@ -116,6 +116,18 @@ describe('default folders', () => {
     }
   })
 
+  it('follows the temporary folder the shell inherits from the host, and no other variable of the host', () => {
+    const environment = { ...LINUX, TMPDIR: '/scratch/t', TEMP: '/scratch/e', TMP: '/scratch/m', CARGO_HOME: '/data/cargo' }
+    const allowed = (shell: Record<string, string>) =>
+      guardRulesForCall({ projectRoot: '/home/max/p', environment, shellEnvironment: shell }).allow
+    for (const folder of ['/tmp', '/scratch/t', '/scratch/e', '/scratch/m']) expect(allowed({}), folder).toContain(folder)
+    expect(allowed({}).some(path => path.startsWith('/data/cargo'))).toBe(false)
+    expect(allowed({ TMPDIR: '/scratch/own' })).toContain('/scratch/own')
+    expect(allowed({ TMPDIR: '/scratch/own' })).not.toContain('/scratch/t')
+    expect(guardRulesForCall({ projectRoot: '/home/max/p', environment: { ...LINUX, TMPDIR: '/home/max/.ssh' }, shellEnvironment: {} }).allow)
+      .not.toContain('/home/max/.ssh')
+  })
+
   it('gives nothing without a home folder', () => {
     expect(pathsOf({ TMPDIR: '/tmp' })).toEqual([])
   })
@@ -158,6 +170,20 @@ describe('a refusal that was not recorded', () => {
     expect(suspectedRefusalNote(failed.output, null)).toBeNull()
     onHost(WINDOWS)
     expect(withSuspectedRefusalNote(failed, quiet)).toBe(failed)
+  })
+
+  it('names the guard when a program could not raise its rights', () => {
+    onHost(LINUX)
+    for (const line of [
+      'sudo: The "no new privileges" flag is set, which prevents sudo from running as root.',
+      'pkexec must be setuid root',
+      'snap-confine is packaged without necessary permissions and cannot continue',
+    ]) {
+      expect(suspectedRefusalNote(line, quiet), line).toMatch(/no program can raise its rights.*`unconfined`/s)
+      expect(suspectedRefusalNote(line, quiet, false), line).toMatch(/no program can raise its rights.*tell the user/s)
+    }
+    onHost(WINDOWS)
+    expect(suspectedRefusalNote('pkexec must be setuid root', quiet)).toBeNull()
   })
 
   it('says that no path is known when only the count is', () => {

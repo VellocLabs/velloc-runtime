@@ -32,8 +32,14 @@ const gradleRows = homeRows('~/.gradle',
 const ANDROID_FOLDERS = ['avd', 'cache', 'build-cache', 'breakpad']
 const CONDA_FOLDERS = ['pkgs', 'envs']
 
+/**
+ * The relocation variables the host hands every shell from its own
+ * environment, set by the call or not.
+ */
+const INHERITED = ['TMPDIR', 'TEMP', 'TMP'] as const
+
 const TABLE: Readonly<Record<GuardEcosystem, readonly Row[]>> = {
-  temp: [{ at: '/tmp' }, { at: '/var/tmp' }, { by: 'TMPDIR' }],
+  temp: [{ at: '/tmp' }, { at: '/var/tmp' }, ...INHERITED.map(by => ({ by }))],
   generic: [
     { at: '~/.cache', by: 'XDG_CACHE_HOME' },
     { at: '~/.local/state', by: 'XDG_STATE_HOME' },
@@ -330,7 +336,8 @@ export function isPosixGuardFolderTooWide(folder: string, environment: GuardEnvi
 /** The counterpart of `guardDefaults`; no HOME gives no folders. */
 export function posixGuardDefaults(environment: GuardEnvironment, options: GuardDefaultsOptions = {}): GuardDefault[] {
   const env = readerOf(environment)
-  const relocationOf = options.relocations ? readerOf(options.relocations) : env
+  const shell = options.relocations ? readerOf(options.relocations) : env
+  const relocationOf: Reader = name => shell(name) ?? (INHERITED.some(item => item === name) ? env(name) : undefined)
   const home = homeOf(env)
   if (!home) return []
   const out: GuardDefault[] = []

@@ -780,7 +780,10 @@ function buildHostTool(
           refusals,
         )
         const canEscalate = definition.parameters.properties?.unconfined !== undefined
-        if (!refusals) data = withSuspectedRefusalNote(data, facts, canEscalate) as typeof data
+        if (!refusals) {
+          const exitCode = raw && typeof raw === 'object' ? (raw as { exit_code?: unknown }).exit_code : undefined
+          data = withSuspectedRefusalNote(data, facts, canEscalate, exitCode) as typeof data
+        }
         const noted = withGuardRefusalNote(data, refusals, canEscalate)
         // The card shows only what the model was told.
         if (noted !== data) {

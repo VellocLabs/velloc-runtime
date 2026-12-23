@@ -127,6 +127,25 @@ describe('a guarded exec call', () => {
     }
   })
 
+  it('hints at a refusal that was not recorded only when the command failed', async () => {
+    configureGuardEnvironment(() => ({ HOME: '/home/me' }))
+    const answer = (exit_code: number) =>
+      vi.fn(async () => ({ stdout: 'find: /root: Permission denied', stderr: '', exit_code, guard: facts(0, []) }))
+    const [tool] = buildHostTools([
+      { name: 'Bash', description: 'd', parameters: { type: 'object', properties: {} } } as unknown as HostedToolDefinition,
+    ])
+    const text = async (exit_code: number) => {
+      const context = contextFor(answer(exit_code))
+      Object.assign(context.options, { cwd: '/home/me/p', projectRoot: '/home/me/p' })
+      const outcome = await (tool!.call as unknown as CallFn)({ command: 'find / -name x' }, context, undefined, undefined, undefined, {
+        toolCallId: 'call-1', shellAdmission: 'acceptEditsWrite',
+      })
+      return outcome.data as string
+    }
+    expect(await text(0)).toBe('find: /root: Permission denied')
+    expect(await text(2)).toContain('[write guard]')
+  })
+
   it('records an unguarded run for the session strip, and tells the model nothing more', async () => {
     const outcome = await run(vi.fn(async () => ({ stdout: 'ok', stderr: '', exit_code: 0, guard: { applied: false, reason: 'dll-missing', refused: [], refusedCount: 0 } })))
     expect(outcome.data).toBe('ok')

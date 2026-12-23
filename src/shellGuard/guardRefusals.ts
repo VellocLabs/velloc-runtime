@@ -107,6 +107,9 @@ export function guardRefusalNote(refusals: ShellGuardRefusals, canEscalate = tru
 /** How programs report an access Landlock refused. */
 const DENIED = /permission denied|invalid cross-device link|\bEACCES\b|\bEXDEV\b/i
 
+/** How sudo, pkexec and snap report that the process may not gain rights, as none can under Landlock. */
+const NO_NEW_RIGHTS = /no new privileges|must be setuid root|snap-confine is packaged without necessary permissions/i
+
 /**
  * The hint for a guarded call that failed with `output`, or null: the guard
  * recorded a refusal, the host is no POSIX one, or nothing looks denied.
@@ -116,8 +119,17 @@ export function suspectedRefusalNote(
   facts: BridgeShellGuardFacts | null | undefined,
   canEscalate = true,
 ): string | null {
-  if (!facts?.applied || facts.refusedCount > 0 || !DENIED.test(output)) return null
+  if (!facts?.applied || facts.refusedCount > 0) return null
   if (!isPosixGuardEnvironment(currentGuardEnvironment())) return null
+  if (NO_NEW_RIGHTS.test(output)) {
+    return '[write guard] This command ran under the write guard, where no program can raise its rights, ' +
+      'so sudo, pkexec and snap programs fail. ' +
+      (canEscalate
+        ? 'If the command needs one, call this tool again with the same command, `unconfined` set to true and ' +
+          '`unconfined_reason` saying in one sentence why, and the user is asked.'
+        : 'If the command needs one, tell the user why.')
+  }
+  if (!DENIED.test(output)) return null
   return '[write guard] This command ran under the write guard, which blocks writes outside the folders it may write. ' +
     'If what was denied above is a write, the guard blocked it; the path was not recorded. ' +
     (canEscalate
@@ -126,13 +138,17 @@ export function suspectedRefusalNote(
       : 'If that write is needed, tell the user which path and why.')
 }
 
-/** A failed shell result with `suspectedRefusalNote` appended; any other result unchanged. */
+/**
+ * A failed shell result with `suspectedRefusalNote` appended; any other
+ * result unchanged. `exitCode`: the host's, for a result that is only text.
+ */
 export function withSuspectedRefusalNote(
   data: unknown,
   facts: BridgeShellGuardFacts | null | undefined,
   canEscalate = true,
+  exitCode?: unknown,
 ): unknown {
-  const output = typeof data === 'string' ? data : isRecord(data) && data.exit_code !== 0 ? data.output : undefined
+  const output = typeof data === 'string' ? (exitCode === 0 ? undefined : data) : isRecord(data) && data.exit_code !== 0 ? data.output : undefined
   const note = typeof output === 'string' ? suspectedRefusalNote(output, facts, canEscalate) : null
   if (!note) return data
   return typeof data === 'string' ? `${data}\n\n${note}` : { ...(data as object), output: `${output}\n\n${note}` }
