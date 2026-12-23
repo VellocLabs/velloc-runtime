@@ -6,11 +6,19 @@ export const LONG_PRESS_MS = 500;
 export const LONG_PRESS_SLOP_PX = 10;
 const NATIVE_ECHO_MS = 1000;
 
+function elementInsideAt(container: HTMLElement, x: number, y: number): Element | null {
+  const found = container.ownerDocument.elementFromPoint(x, y);
+  return found && container.contains(found) ? found : null;
+}
+
 /**
  * Contract: returns the cleanup. Mouse and pen are left alone; moving more
  * than `LONG_PRESS_SLOP_PX`, lifting, or a cancelled pointer ends the press.
  * A browser's own `contextmenu` for the same press wins, one arriving right
- * after ours is swallowed, and so is the click that ends a long-press.
+ * after ours is swallowed, and so is the click that ends a long-press. When the
+ * pressed element left the page during the press (a reply is redrawn as it
+ * ends), the element now at the touch point inside `target` gets the event;
+ * with none there, the press opens nothing.
  */
 export function attachTouchLongPress(target: HTMLElement): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -39,11 +47,13 @@ export function attachTouchLongPress(target: HTMLElement): () => void {
     timer = setTimeout(() => {
       timer = null;
       origin = null;
+      const held = pressed.isConnected ? pressed : elementInsideAt(target, clientX, clientY);
+      if (!held) return;
       firedAt = Date.now();
       swallowClick = true;
       dispatching = true;
       try {
-        pressed.dispatchEvent(
+        held.dispatchEvent(
           new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX, clientY }),
         );
       } finally {
