@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 // @ts-expect-error — plain .mjs build script, no types
-import { DEFAULT_RATIO, betaDeployedRunIds, directoryBytes, pendingPromoteRunIds, planKeepOnly, planPrune, planRetain, unfinishedRunIds } from '../../scripts/prune_artifacts.mjs'
+import { DEFAULT_RATIO, betaDeployedRunIds, directoryBytes, pendingPromoteRunIds, planKeepOnly, planPrune, planRetain, recentRunIds, unfinishedRunIds } from '../../scripts/prune_artifacts.mjs'
 
 /**
  * Candidate storage pruning (G-3): before Workflow A uploads a candidate, the
@@ -281,6 +281,16 @@ describe('betaDeployedRunIds', () => {
   })
 })
 
+describe('recentRunIds', () => {
+  it('keeps a fresh candidate through the next build, until its days are over', () => {
+    const [old, tested, incoming] = [artifact(1, 440), artifact(8, 440), artifact(9, 440)]
+    const all = [old, tested, incoming, artifact(9, 1, { name: 'other' }), artifact(9, 1, { expired: true })]
+    const keepRunIds = recentRunIds(all, Date.parse('2026-10-07T00:00:00Z'))
+    expect(keepRunIds.map(String).sort()).toEqual([tested, incoming].map(a => String(a.workflow_run!.id)).sort())
+    expect(ids(planPrune({ artifacts: all, quotaBytes: 500 * MB, keepRunIds }).deletions)).toEqual([old.id])
+  })
+})
+
 describe('directoryBytes', () => {
   let tmp: string
   beforeAll(() => {
@@ -321,7 +331,7 @@ describe('Workflow A prunes storage before the upload', () => {
     expect(prune.run).toContain('--keep-run "$BETA_RUN"')
     expect(prune.run).toContain('--protect-pending-promotes')
     expect(prune.run).toContain('--protect-unfinished-builds')
-    expect(prune.run).toContain('--protect-beta-deploys 7')
+    expect(prune.run).toContain('--protect-beta-deploys 7 --protect-recent 3')
     const baseline = pack.steps.find(s => s.id === 'beta_baseline')!
     expect(baseline.run).toContain('echo "run_id=$BRUN" >> "$GITHUB_OUTPUT"')
     expect(pack.permissions).toEqual({ contents: 'read', actions: 'write' })
@@ -347,14 +357,15 @@ describe('Workflow A retires superseded candidates after the beta deploy', () =>
   it('runs only after deploy, on the commit `source` resolved', () => {
     expect([retire.needs].flat().sort()).toEqual(['deploy', 'pack', 'source'])
     const checkout = retire.steps.find(s => s.uses?.startsWith('actions/checkout@'))
-    expect(checkout?.with?.ref).toBe('${{ needs.source.outputs.commit }}')
+    // Flags and script of one commit: an unknown flag is ignored, not refused.
+    expect(checkout?.with?.ref).toBe('${{ github.sha }}')
     expect(retire.permissions).toEqual({ contents: 'read', actions: 'write' })
   })
 
   it('keeps the newest three, the one production serves and any a pending promote names', () => {
     expect(retire.env.RETAIN).toBe(3)
     const step = retire.steps.find(s => /prune_artifacts/.test(s.run ?? ''))!
-    expect(step.run).toContain('--retain-newest "$RETAIN" --this-run "$DEPLOYED_RUN" --keep-run "$DEPLOYED_RUN" --protect-pending-promotes --protect-unfinished-builds --protect-beta-deploys 7')
+    expect(step.run).toContain('--retain-newest "$RETAIN" --this-run "$DEPLOYED_RUN" --keep-run "$DEPLOYED_RUN" --protect-pending-promotes --protect-unfinished-builds --protect-beta-deploys 7 --protect-recent 3')
     expect(step.env?.DEPLOYED_RUN).toBe('${{ inputs.candidate_run || github.run_id }}')
     expect(step.run).toContain('--keep-run "$PROD_RUN"')
     expect(step.run).not.toContain('--keep-only')
