@@ -1826,18 +1826,20 @@ describe('release workflow contract', () => {
       expect(round['timeout-minutes']).toBeGreaterThan(320)
       expect(round['timeout-minutes']).toBeLessThan(doc().jobs.start['timeout-minutes'])
       const { again } = parse(read('e2e-of-main.yml')).jobs
-      expect(again.if).toBe("${{ always() && needs.start.result == 'failure' }}")
+      expect(again.if).toBe("${{ !cancelled() && needs.start.result == 'failure' }}")
       if (!has('bash') || !has('jq')) return
       const go = (ended: string[], waiting = false, refusals = 0) => {
         const dir = mkdtempSync(join(tmpdir(), 'e2e-again-'))
         const fake = (name: string, body: string) => writeFileSync(join(dir, name), `#!/usr/bin/env bash\n${body}\n`, { mode: 0o755 })
-        writeFileSync(join(dir, 'ended'), JSON.stringify({ workflow_runs: ended.map(conclusion => ({ status: 'completed', conclusion })) }))
+        const runs = ended.map((conclusion, i) => ({ id: 100 - i, conclusion }))
+        for (const c of ['success', 'failure']) writeFileSync(join(dir, c), JSON.stringify({ workflow_runs: runs.filter(r => r.conclusion === c) }))
         writeFileSync(join(dir, 'now'), JSON.stringify({ workflow_runs: [{ status: 'in_progress' }, ...(waiting ? [{ status: 'pending' }] : [])] }))
         fake('sleep', 'echo "$1" >> "$FAKE/slept"')
         fake('gh', [
           'case "$*" in',
           '*dispatches*) echo x >> "$FAKE/sent"; [ "$(wc -l < "$FAKE/sent")" -gt "$REFUSALS" ] ;;',
-          '*status=completed*) jq -r "$4" "$FAKE/ended" ;;',
+          '*status=success*) jq -r "$4" "$FAKE/success" ;;',
+          '*status=failure*) jq -r "$4" "$FAKE/failure" ;;',
           '*) jq -r "$4" "$FAKE/now" ;;',
           'esac',
         ].join('\n'))
@@ -1851,7 +1853,7 @@ describe('release workflow contract', () => {
         return out
       }
       expect(go(['success', 'failure'])).toEqual({ status: 0, slept: 2, sent: 1 })
-      expect(go(['cancelled', 'failure', 'success'])).toEqual({ status: 0, slept: 10, sent: 1 })
+      expect(go(['failure', 'success', 'failure'])).toEqual({ status: 0, slept: 10, sent: 1 })
       expect(go(['failure', 'failure', 'failure'])).toEqual({ status: 0, slept: 40, sent: 1 })
       expect(go(['success'], true)).toEqual({ status: 0, slept: 0, sent: 0 })
       expect(go(['success'], false, 2)).toEqual({ status: 0, slept: 4, sent: 3 })
