@@ -5,7 +5,9 @@
 
 import { describe, expect, it } from 'vitest'
 import { buildPluginsListing } from '../input/pluginInstallCommands'
-import { renderPartsEnglish } from '../input/systemMessageParts'
+import { renderParts, renderPartsEnglish } from '../input/systemMessageParts'
+import { de } from '../browser/webview/i18n/messages/de'
+import { interpolate } from '../browser/webview/i18n/translate'
 import type { ActivePlugin, PluginScan } from '../pluginHost/pluginModel'
 
 function plugin(overrides: Partial<ActivePlugin> & Pick<ActivePlugin, 'name'>): ActivePlugin {
@@ -72,6 +74,37 @@ describe('buildPluginsListing', () => {
     const text = renderPartsEnglish(buildPluginsListing(result))
     expect(text).toContain('Load errors:')
     expect(text).toContain('Unexpected token')
+  })
+
+  it('words each load error with a catalog entry, so it renders in the reader\'s language', () => {
+    const result: PluginScan = {
+      enabled: [],
+      disabled: [plugin({ name: 'p' })],
+      errors: [
+        { type: 'hook-load-failed', source: 'user:/p', plugin: 'p', hookPath: 'h', reason: 'gone' },
+        {
+          type: 'mcp-server-suppressed-duplicate',
+          source: 'user:/p',
+          plugin: 'p',
+          serverName: 'git',
+          duplicateOf: 'plugin:other:git',
+        },
+      ],
+    }
+    const parts = buildPluginsListing(result)
+    const keys = parts.flatMap(part => ('key' in part ? [part.key] : []))
+    expect(keys).toContain('slash.out.plugins.issue.hookLoad')
+    expect(keys).toContain('slash.out.plugins.issue.mcpDuplicatePlugin')
+    expect(renderPartsEnglish(parts)).toContain('- Hook load failed: gone\n- MCP server "git" skipped')
+
+    const german = renderParts(
+      parts,
+      (key, params) => interpolate((de as Record<string, string>)[key] ?? key, params),
+      key => key in de,
+      'fallback',
+    )
+    expect(german).toContain('Hook konnte nicht geladen werden: gone')
+    expect(german).toContain('MCP-Server „git“ übersprungen')
   })
 
   it('returns translatable parts, not a pre-rendered string', () => {

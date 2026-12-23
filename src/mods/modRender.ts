@@ -1,6 +1,7 @@
 /**
  * Contract: `ui.render` on the `desktop` surface (F-25): the elements it draws and
- * what makes a tree invalid. An invalid tree is not drawn; the engine draws its own
+ * their bounds; `modRenderValidate.ts` decides what makes a tree invalid. An
+ * invalid tree is not drawn; the engine draws its own
  * and logs `ui.render (<Component>): a hook returned a tree that does not validate`.
  * Bounds: Markdown/Code text 10000, Svg 131072, Link href 2048, plus node count and
  * depth. Pure.

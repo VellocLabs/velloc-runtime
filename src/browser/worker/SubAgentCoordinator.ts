@@ -422,10 +422,12 @@ export class SubAgentCoordinator {
     })
   }
 
+  /** See `SubAgentShellWaits.runningShellsChanged`, which holds the call-order contract. */
   runningShellsChanged(sessionId: string, running: number): void {
     this.shells.runningShellsChanged(sessionId, running)
   }
 
+  /** See `SubAgentShellWaits.taskResultQueued`. */
   taskResultQueued(sessionId: string): void {
     this.shells.taskResultQueued(sessionId)
   }
@@ -777,20 +779,24 @@ export class SubAgentCoordinator {
 
   // --- File changes rolled up to the owning session (F-2) ---
 
+  /** See `SubAgentChangeRollup.ownerSessionOf`. */
   ownerSessionOf(spawnerSessionId: string): string | null {
     return this.changeRollup.ownerSessionOf(spawnerSessionId)
   }
 
+  /** See `SubAgentChangeRollup.changeSections`. */
   changeSections(ownerSessionId: string): NexusAgentChangeSection[] {
     return this.changeRollup.changeSections(ownerSessionId)
   }
 
+  /** See `SubAgentChangeRollup.turnDiffFiles`. */
   turnDiffFiles(taskId: string, turnIndex: number): TurnFileChange[] | null {
     return this.changeRollup.turnDiffFiles(taskId, turnIndex)
   }
 
   // --- Live-run emit interception ---
 
+  /** See `SubAgentEmitInterceptor.interceptEmit`. */
   interceptEmit(
     sessionId: string,
     message: AgentWorkerOutboundMessage,

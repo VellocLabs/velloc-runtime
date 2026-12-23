@@ -6,6 +6,8 @@ import type { HookTableByEvent } from '../lifecycleHooks/hookTypes'
 import type { ProviderManifest, ResolvedProvider } from '../mods/provider/providerManifest'
 import type { PluginTemplateDecl, PluginUiDecl } from '../mods/ui/uiManifest'
 import type { PluginRequires } from './pluginRequirements'
+import type { MessageKey } from '../browser/webview/i18n/messages/en'
+import { createTranslate } from '../browser/webview/i18n/translate'
 
 export type PluginUserConfigField = {
   type: 'string' | 'number' | 'boolean' | 'directory' | 'file'
@@ -126,32 +128,61 @@ export type PluginScan = {
   errors: PluginLoadIssue[]
 }
 
-function duplicateOwner(duplicateOf: string): string {
-  if (!duplicateOf.startsWith('plugin:')) return `already-configured "${duplicateOf}"`
-  const owner = duplicateOf.split(':')[1] || '?'
-  return `server provided by plugin "${owner}"`
-}
+/** A load issue's text as a catalog entry, for output a person reads. */
+export type PluginIssueText = { key: MessageKey; params: Record<string, string | number> }
 
-/** One-line text for a load issue, as shown to the user. */
-export function describePluginError(issue: PluginLoadIssue): string {
+/** The catalog entry and parameters that word `issue`. */
+export function pluginIssueText(issue: PluginLoadIssue): PluginIssueText {
   switch (issue.type) {
     case 'generic-error':
-      return issue.error
+      return { key: 'slash.out.plugins.issue.generic', params: { error: issue.error } }
     case 'path-not-found':
-      return `Path not found: ${issue.path} (${issue.component})`
+      return {
+        key: 'slash.out.plugins.issue.pathNotFound',
+        params: { path: issue.path, component: issue.component },
+      }
     case 'manifest-parse-error':
-      return `Manifest parse error: ${issue.parseError}`
+      return { key: 'slash.out.plugins.issue.manifestParse', params: { error: issue.parseError } }
     case 'manifest-validation-error':
-      return `Manifest validation failed: ${issue.validationErrors.join(', ')}`
+      return {
+        key: 'slash.out.plugins.issue.manifestValidation',
+        params: { errors: issue.validationErrors.join(', ') },
+      }
     case 'mcp-config-invalid':
-      return `MCP server ${issue.serverName} invalid: ${issue.validationError}`
+      return {
+        key: 'slash.out.plugins.issue.mcpInvalid',
+        params: { server: issue.serverName, error: issue.validationError },
+      }
     case 'mcp-server-suppressed-duplicate':
-      return `MCP server "${issue.serverName}" skipped — same name as ${duplicateOwner(issue.duplicateOf)}`
+      if (!issue.duplicateOf.startsWith('plugin:')) {
+        return {
+          key: 'slash.out.plugins.issue.mcpDuplicateConfigured',
+          params: { server: issue.serverName, owner: issue.duplicateOf },
+        }
+      }
+      return {
+        key: 'slash.out.plugins.issue.mcpDuplicatePlugin',
+        params: { server: issue.serverName, owner: issue.duplicateOf.split(':')[1] || '?' },
+      }
     case 'hook-load-failed':
-      return `Hook load failed: ${issue.reason}`
+      return { key: 'slash.out.plugins.issue.hookLoad', params: { reason: issue.reason } }
     case 'component-load-failed':
-      return `${issue.component} load failed from ${issue.path}: ${issue.reason}`
+      return {
+        key: 'slash.out.plugins.issue.componentLoad',
+        params: { component: issue.component, path: issue.path, reason: issue.reason },
+      }
     case 'component-unsupported':
-      return `Not supported (${issue.component}): ${issue.detail}`
+      return {
+        key: 'slash.out.plugins.issue.componentUnsupported',
+        params: { component: issue.component, detail: issue.detail },
+      }
   }
+}
+
+const english = createTranslate('en')
+
+/** One-line English text for a load issue, for the console and the model. */
+export function describePluginError(issue: PluginLoadIssue): string {
+  const { key, params } = pluginIssueText(issue)
+  return english(key, params)
 }

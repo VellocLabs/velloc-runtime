@@ -45,6 +45,7 @@ import type {
   BridgePageScriptWorld,
 } from './browserBridgeProtocol'
 import { createBridgeRoute } from './browserBridgeProtocol'
+import { PLAN_USAGE_PRIMITIVE, type HostPlanUsageGroup } from './protocol/systemPrefs'
 import { APP_WINDOW_BROWSERS, APP_WINDOW_PRIMITIVE, type AppWindowBrowser } from './protocol/appWindow'
 import { SPAWN_CONFINEMENT_PRIMITIVE, type BridgeConfinementPolicy } from './protocol/confinement'
 import { SPAWN_GUARD_PRIMITIVE, type BridgeShellGuardInput } from './protocol/shellGuard'
@@ -827,6 +828,15 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     },
   }
 
+  const systemPrefs = {
+    /** Replace the tray menu's plan-usage lines. Needs the primitive listed:
+     *  an older host has no such action. */
+    async setPlanUsage(groups: HostPlanUsageGroup[]): Promise<void> {
+      requireListed(PLAN_USAGE_PRIMITIVE)
+      await send(PLAN_USAGE_PRIMITIVE, 'systemPrefs', 'setPlanUsage', { groups })
+    },
+  }
+
   /** Single-web windows (F-29), owned by this connection. */
   const webWindow = {
     async open(
@@ -1095,5 +1105,5 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     },
   }
 
-  return { fs, shell, network, secrets, alarms, model, webWindow, pageScript, appInfo, ui }
+  return { fs, shell, network, secrets, alarms, model, webWindow, pageScript, appInfo, systemPrefs, ui }
 }

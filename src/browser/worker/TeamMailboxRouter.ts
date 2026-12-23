@@ -35,10 +35,10 @@ export const UNTRUSTED_LEAD_BANNER =
  * and how a read frame becomes a turn or a queued message. Owns the store and the poller only.
  */
 export class TeamMailboxRouter {
-  // Durable mailbox (WP-C). Built lazily: the bridge port installs after the
+  // Durable mailbox. Built lazily: the bridge port installs after the
   // manager, so there is a window in which no transport exists yet.
   private store: TeamMailboxStore | null = null
-  poller: MailboxPoller | null = null
+  private mailboxPoller: MailboxPoller | null = null
 
   constructor(
     private readonly host: TeamCoordinatorHost,
@@ -55,10 +55,14 @@ export class TeamMailboxRouter {
     ) => string | null,
   ) {}
 
+  /** The running poller, or null while no store is built. */
+  get poller(): MailboxPoller | null {
+    return this.mailboxPoller
+  }
+
   /**
    * The file-backed mailbox, or null while the bridge has no transport. Null
-   * is not an error: every caller falls back to the in-memory queue, which is
-   * exactly the pre-WP-C behaviour.
+   * is not an error: every caller falls back to the in-memory queue.
    */
   ensureStore(): TeamMailboxStore | null {
     if (this.store) return this.store
@@ -78,7 +82,7 @@ export class TeamMailboxRouter {
       createRequestId: () =>
         globalThis.crypto?.randomUUID?.() ?? `team-${Date.now()}`,
     })
-    this.poller = new MailboxPoller(this.store, {
+    this.mailboxPoller = new MailboxPoller(this.store, {
       hasTransport: () => this.host.getDirectBridgeTransport() !== null,
       listRecipients: () => this.listRecipients(),
       onFrames: (recipient, frames) => this.deliverFrames(recipient, frames),
@@ -90,7 +94,7 @@ export class TeamMailboxRouter {
         }
       },
     })
-    this.poller.start()
+    this.mailboxPoller.start()
     return this.store
   }
 
@@ -169,7 +173,7 @@ export class TeamMailboxRouter {
       // (see MailboxPoller). Frames of one inbox are consumed in order, so
       // acking a frame's own seq is acking everything before it too.
       const ack = () => {
-        void this.poller?.ack(recipient, frame.seq).catch(() => {})
+        void this.mailboxPoller?.ack(recipient, frame.seq).catch(() => {})
       }
       // Re-derive the SENDER's trust here rather than believing the frame:
       // the value in the file was written by the sending side.
@@ -224,7 +228,7 @@ export class TeamMailboxRouter {
   ): void {
     void store
       .append(leadDir, frame)
-      .then(() => this.poller?.kick())
+      .then(() => this.mailboxPoller?.kick())
       .catch(err => {
         this.host.tracer.event('nexus_team_mailbox_append_failed', {
           attrs: {
@@ -259,8 +263,8 @@ export class TeamMailboxRouter {
 
   /** Stops the poller and drops the store; the next `ensureStore` builds both again. */
   dispose(): void {
-    this.poller?.stop()
-    this.poller = null
+    this.mailboxPoller?.stop()
+    this.mailboxPoller = null
     this.store = null
   }
 }

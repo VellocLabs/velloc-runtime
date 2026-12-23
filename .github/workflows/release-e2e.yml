@@ -20,8 +20,8 @@ run-name: >-
 # verify_key}; never by a pull request. `resources` samples each shard's CPU
 # and memory and uploads the numbers as `e2e-resources-<i>`; `workers` sets the
 # main run's Playwright workers. `os` names the Windows versions to run on;
-# without it the suite decides (its scripts/platforms.ts): the whole suite on
-# windows-latest and windows-2022, twice the shard jobs in this one run, and a
+# without it the suite decides (its e2e-matrix.json): the whole suite on
+# every system there that has this client, each with its own shard jobs in this one run, and a
 # part of it or a verification on windows-latest. `verify_key` is a short key of `grep` that
 # ci-run.ts sends with a verification, so a long selection stays under
 # GitHub's 400-character group limit; a hand dispatch that omits it falls
@@ -125,6 +125,8 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
       # {"<shard>": "<runner label>"} for the shards not on windows-latest.
       os: ${{ steps.plan.outputs.os }}
+      # The commit of the recorded test durations; empty without them.
+      timings: ${{ steps.timings.outputs.commit }}
       target: ${{ steps.resolve.outputs.target }}
       mode: ${{ steps.resolve.outputs.mode }}
       package_tag: ${{ steps.resolve.outputs.package_tag }}
@@ -159,6 +161,20 @@ jobs:
           sparse-checkout: /github_e2e/
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      # The durations the shards are planned from (the suite's shard-plan.ts).
+      # Without them the suite plans from its own older copy.
+      - id: timings
+        name: Fetch the recorded durations
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
+          ref: e2e-records
+          ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
+          path: records
+          sparse-checkout: /timings.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -188,6 +204,10 @@ jobs:
           printf 'asked=%s\n' "$(printf '%s' "$asked" | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
       - id: plan
         shell: pwsh
+        env:
+          # A system whose first client build is newer than this is left out.
+          E2E_VERSION: ${{ steps.resolve.outputs.package_version }}
+          VELLOC_E2E_TIMINGS: ${{ steps.timings.outputs.commit && format('{0}/records/timings.json', github.workspace) || '' }}
         run: ./${{ env.SUITE_DIR }}/ci/run.ps1 -Plan -Grep $env:TEST_GREP
 
   # Pinned mode only: the site of the runtime commit, as `runtime-site`. A live
@@ -343,6 +363,7 @@ jobs:
       E2E_RUNTIME: ${{ needs.plan.outputs.runtime }}
       E2E_INTERFACE: ${{ needs.plan.outputs.interface_version }}
       E2E_ASKED: ${{ needs.plan.outputs.asked }}
+      VELLOC_E2E_TIMINGS: ${{ needs.plan.outputs.timings && format('{0}/records/timings.json', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -351,6 +372,18 @@ jobs:
           ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
           path: suite
           sparse-checkout: /github_e2e/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # The plan job's commit, never the newest: every shard works out the whole
+      # plan itself, and two plans from different durations would lose tests.
+      - if: ${{ needs.plan.outputs.timings != '' }}
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
+          ref: ${{ needs.plan.outputs.timings }}
+          ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
+          path: records
+          sparse-checkout: /timings.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-node@v7
@@ -393,12 +426,12 @@ jobs:
 
   # Where Workflow E runs (its own `if`, the same as here), the end of a run
   # has it decide the next one: the 5x5 of a red one, or a commit merged
-  # meanwhile. `workflow_run` cannot do it: GitHub starts nothing from the
+  # meanwhile; a cancelled run too, whose pair is still to test. `workflow_run` cannot do it: GitHub starts nothing from the
   # events of a run that GITHUB_TOKEN started, except a dispatch. It must not
   # change this run's verdict.
   next:
     needs: [plan, runtime, e2e]
-    if: ${{ !cancelled() && (github.repository != 'VellocLabs/velloc-runtime' || vars.E2E_OF_MAIN == 'on') }}
+    if: ${{ always() && (github.repository != 'VellocLabs/velloc-runtime' || vars.E2E_OF_MAIN == 'on') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

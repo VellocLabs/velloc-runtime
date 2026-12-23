@@ -80,6 +80,26 @@ describe('Codex-format plugin folders (F-14)', () => {
     ])
   })
 
+  it('reads a standard MCP file the overlay manifest names again only once', async () => {
+    const { plugin, errors } = await load({
+      [`${ROOT}/.codex-plugin/plugin.json`]: json({ name: 'overlay', mcpServers: './.mcp.json' }),
+      [`${ROOT}/.mcp.json`]: json({
+        mcpServers: {
+          keyed: {
+            type: 'http',
+            url: 'https://keyed.test',
+            extensions: { [CODEX_EXTENSION_KEY]: { auth: { type: 'api_key' } } },
+          },
+        },
+      }),
+    })
+
+    expect(plugin.mcpServers?.keyed).toMatchObject({ type: 'http', url: 'https://keyed.test' })
+    expect(errors).toEqual([
+      { type: 'component-unsupported', source: SOURCE, plugin: 'overlay', component: 'mcp', detail: 'api_key authentication on server "keyed"' },
+    ])
+  })
+
   it("prefers Velloc's own manifest and reads the folder exactly as before", async () => {
     const { plugin, errors } = await load({
       [`${ROOT}/${PLUGIN_MANIFEST_DIR_NAME}/plugin.json`]: json({ name: 'own' }),

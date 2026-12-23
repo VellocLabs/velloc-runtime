@@ -1,5 +1,6 @@
 /** Runs a `command` hook through the injected shell runner (F-7). */
 
+import { CODEX_PLUGIN_ROOT_ENV } from '../pluginHost/codexPluginFormat'
 import { buildHookInput } from './hookInput'
 import { hookJsonToDecision, readHookReply } from './hookOutput'
 import type { LifecycleEventName, ShellHookSpec } from './hookTypes'
@@ -16,8 +17,8 @@ function stdoutIsContext(event: LifecycleEventName): boolean {
   return event === 'UserPromptSubmit' || event === 'SessionStart'
 }
 
-/** Expand `${VAR}` literals in a hook command for the exported vars
- *  (CLAUDE_PROJECT_DIR / CLAUDE_PLUGIN_ROOT), via split/join. */
+/** Expand `${VAR}` literals in a hook command for every exported var in
+ *  `env` (CLAUDE_PROJECT_DIR, CLAUDE_PLUGIN_ROOT, PLUGIN_ROOT), via split/join. */
 function expandHookVars(command: string, env: Record<string, string>): string {
   let out = command
   for (const [key, value] of Object.entries(env)) {
@@ -44,7 +45,7 @@ export async function executeCommandHook(
   if (projectDir) env.CLAUDE_PROJECT_DIR = projectDir
   if (skillRoot) env.CLAUDE_PLUGIN_ROOT = skillRoot
   // The plugin folder again, under the name Codex-format plugins use (F-14).
-  if (skillRoot) env.PLUGIN_ROOT = skillRoot
+  if (skillRoot) env[CODEX_PLUGIN_ROOT_ENV] = skillRoot
 
   const hookInput = buildHookInput({
     event: params.event,

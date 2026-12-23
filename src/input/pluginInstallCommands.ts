@@ -7,15 +7,18 @@
 import { RUNTIME_DIR_NAME } from '../branding/runtimeDir'
 import { readShellStreams } from '../toolkit/builtin/host/resultText'
 import type { ActivePlugin, PluginScan } from '../pluginHost/pluginModel'
-import { describePluginError } from '../pluginHost/pluginModel'
+import { pluginIssueText } from '../pluginHost/pluginModel'
 import { processFs, type RuntimeFs } from '../utils/fs/runtimeFs'
 import { dirnameRuntimePath, joinRuntimePath } from '../utils/runtimePaths'
 import type { SystemMessagePart } from '../runtime/RuntimeTypes'
 import {
+  BLOCK,
   bullet,
   bulletBlock,
+  bulletLines,
   key,
   leadIn,
+  text,
   title,
 } from './systemMessageParts'
 
@@ -75,8 +78,12 @@ export function buildPluginsListing(
   if (result.errors.length > 0) {
     parts.push(
       ...leadIn(key('slash.out.plugins.errorsHeading')),
-      ...bulletBlock(
-        result.errors.map(error => bullet(describePluginError(error))),
+      text(BLOCK),
+      ...bulletLines(
+        result.errors.map(error => {
+          const issue = pluginIssueText(error)
+          return key(issue.key, issue.params)
+        }),
       ),
     )
   }

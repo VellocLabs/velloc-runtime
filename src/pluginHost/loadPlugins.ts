@@ -97,13 +97,15 @@ function concatHookTables(
   return merged
 }
 
-/**
- * `{ description?, hooks: {...} }` and a bare `HookTableByEvent` object.
- */
 /** Rewrites a parsed component file into the loader's own shape before it is read. */
 type ComponentAdapter = (raw: unknown) => unknown
 
 const asIs: ComponentAdapter = raw => raw
+
+/**
+ * Read a hooks file through `adapt`. Accepts both
+ * `{ description?, hooks: {...} }` and a bare `HookTableByEvent` object.
+ */
 async function loadHooksFile(
   fs: RuntimeFs,
   path: string,
@@ -550,9 +552,11 @@ export async function assemblePluginAt(
   const mcpServers: Record<string, MCPServerConfig> = {}
   const nativeMcpServers: Record<string, NexusMcpServerLaunchConfig> = {}
   const standardMcpFiles = layout === 'velloc' ? ['.mcp.json'] : ['.mcp.json', PORTABLE_MCP_FILE]
+  const readMcpPaths = new Set<string>()
   for (const fileName of standardMcpFiles) {
     const standardMcpPath = joinRuntimePath(pluginPath, fileName)
     if (!(await pathExists(fs, standardMcpPath))) continue
+    readMcpPaths.add(standardMcpPath)
     try {
       const loaded = await loadMcpFile(fs, standardMcpPath, adaptMcp)
       Object.assign(mcpServers, loaded.browser)
@@ -577,6 +581,8 @@ export async function assemblePluginAt(
         : [manifest.mcpServers]
       for (const relPath of mcpPaths) {
         const mcpFilePath = joinRuntimePath(pluginPath, relPath)
+        // A standard file named again in the manifest is read once.
+        if (readMcpPaths.has(mcpFilePath)) continue
         if (!(await pathExists(fs, mcpFilePath))) {
           errors.push({
             type: 'path-not-found',

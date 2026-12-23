@@ -341,7 +341,7 @@ export type ModToolResultProps = {
 
 /** Velloc's bound on a result it raises `ToolResult` for, as JSON: a longer
  *  one is drawn by the engine and not raised (F-25). The same
- *  bound as a rewrite's (`modRender.TOOL_USE_REWRITE_MAX_CHARS`). */
+ *  bound as a rewrite's (`modRenderRewrites.TOOL_USE_REWRITE_MAX_CHARS`). */
 export const MOD_TOOL_RESULT_MAX_CHARS = 100_000;
 
 /** Whether a result is raised: one JSON carries within the bound. */

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react'
 import { ChevronDownIcon, ChevronRightIcon, ChevronUpIcon, FileTextIcon, FolderIcon, LinkIcon, Loader2Icon } from 'lucide-react'
 
-import { TYPE_AHEAD_RESET_MS, typeAheadMatch } from '@/lib/typeAhead'
+import { createTypeAheadBuffer, typeAheadMatch } from '@/lib/typeAhead'
 import { cn } from '@/lib/utils'
 
 import { useT } from '../i18n'
@@ -81,7 +81,7 @@ export function FolderDropdown(props: FolderDropdownProps): ReactElement {
   const rowEls = useRef(new Map<string, HTMLElement>())
   const scrollRef = useRef<HTMLDivElement>(null)
   const focusedOnce = useRef(false)
-  const typed = useRef({ text: '', at: 0 })
+  const typed = useMemo(() => createTypeAheadBuffer(), [])
   const [edges, setEdges] = useState({ up: false, down: false })
   const edgeTimer = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -175,10 +175,7 @@ export function FolderDropdown(props: FolderDropdownProps): ReactElement {
     }
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return
     event.preventDefault()
-    const now = Date.now()
-    const text = now - typed.current.at > TYPE_AHEAD_RESET_MS ? event.key : typed.current.text + event.key
-    typed.current = { text, at: now }
-    const next = typeAheadIndex(rows, index, text)
+    const next = typeAheadIndex(rows, index, typed(event.key))
     if (next >= 0 && next !== index) focusRow(next)
   }
 
