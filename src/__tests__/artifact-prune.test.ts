@@ -266,7 +266,16 @@ describe('betaDeployedRunIds', () => {
       run('A · Deploy candidate run 76', '2026-12-18T00:00:00Z', 'failure'),
       run('A · Deploy candidate run 75', '2026-12-01T00:00:00Z'),
       run('A · Build & Deploy Beta', '2026-12-20T00:00:00Z'),
-    ], since)).toEqual(['77'])
+    ], since, 1)).toEqual(['77'])
+  })
+
+  it('names the last two whatever their age, so that beta can go back to the one before', () => {
+    expect(betaDeployedRunIds([
+      run('A · Deploy candidate run 73', '2026-11-01T00:00:00Z'),
+      run('A · Deploy candidate run 75', '2026-12-01T00:00:00Z'),
+      run('A · Deploy candidate run 77', '2026-12-20T00:00:00Z'),
+      run('A · Deploy candidate run 77', '2026-12-20T00:10:00Z'),
+    ], since)).toEqual(['77', '75'])
   })
 
   it('keeps such a candidate through more merges than retire counts', () => {
@@ -370,6 +379,14 @@ describe('Workflow A retires superseded candidates after the beta deploy', () =>
     expect(step.run).toContain('--keep-run "$PROD_RUN"')
     expect(step.run).not.toContain('--keep-only')
     expect(step.env?.PROD_RUN).toBe('${{ steps.prod.outputs.run_id }}')
+    // The run beta served before, read before the deploy replaces it.
+    expect(step.env?.SERVED_RUN).toBe('${{ needs.deploy.outputs.served_run }}')
+    expect(step.run).toContain('--keep-run "$SERVED_RUN"')
+    const deploy = doc.jobs.deploy as { outputs: Record<string, string>; steps: { id?: string; name?: string }[] }
+    expect(deploy.outputs.served_run).toBe('${{ steps.served.outputs.run_id }}')
+    const at = (name: string) => deploy.steps.findIndex(s => s.name === name)
+    expect(deploy.steps[at('Read the run beta serves until now')].id).toBe('served')
+    expect(at('Read the run beta serves until now')).toBeLessThan(at('Deploy to beta'))
     const prod = retire.steps.find(s => s.id === 'prod')!
     expect(prod.env?.PROD_ORIGIN).toBe('https://app.velloc.app')
     expect(prod.run).toContain('$PROD_ORIGIN/runtime/v$V/build-info.json')

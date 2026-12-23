@@ -496,7 +496,7 @@ jobs:
 
       # Storage is a per-account quota and a full quota fails the upload. Over
       # 70% of it, the oldest candidates go first; the newest candidate, the
-      # one beta serves, those it served in the last 7 days, every one of the last
+      # one beta serves, its last two and those it served in the last 7 days, every one of the last
       # 3 days (beta picks among those e2e has passed since), the one each
       # unfinished promote names and those of runs still in progress (a
       # build_only run beside this one) are kept. A
@@ -543,6 +543,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       WRANGLER_PKG: wrangler@4.120.0
+    outputs:
+      served_run: ${{ steps.served.outputs.run_id }}
     steps:
       # Wrangler, the order check and the summary script only; the bundle was
       # compiled in `pack`.
@@ -609,6 +611,23 @@ jobs:
             test -f "candidate/site/runtime/v$K/index.html"
             grep -q "/runtime/v$K/assets/" "candidate/site/runtime/v$K/index.html"
           done
+
+      # `retire` keeps it: the release lane puts it back when this deploy
+      # fails its key tests on beta.
+      - name: Read the run beta serves until now
+        id: served
+        env:
+          V: ${{ needs.pack.outputs.interface_version || needs.source.outputs.interface_version }}
+        run: |
+          set -uo pipefail
+          CAND=$(curl -fsS --max-time 20 --retry 3 -H 'Cache-Control: no-cache' \
+                   "https://beta.velloc.app/runtime/v$V/build-info.json" 2>/dev/null \
+                 | jq -r '.candidateId // empty') || CAND=''
+          RUN=$(printf '%s' "$CAND" | sed -nE 's/^candidate-v[0-9]+-[0-9a-f]{7,}-([0-9]+)$/\1/p')
+          if [ -z "$RUN" ]; then
+            echo "::warning::could not read beta's candidate run id (got '${CAND:-nothing}')"
+          fi
+          echo "run_id=$RUN" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to beta
         env:
@@ -859,8 +878,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PROD_RUN: ${{ steps.prod.outputs.run_id }}
           DEPLOYED_RUN: ${{ inputs.candidate_run || github.run_id }}
+          SERVED_RUN: ${{ needs.deploy.outputs.served_run }}
         run: |
           set -euo pipefail
           ARGS=(--retain-newest "$RETAIN" --this-run "$DEPLOYED_RUN" --keep-run "$DEPLOYED_RUN" --protect-pending-promotes --protect-unfinished-builds --protect-beta-deploys 7 --protect-recent 3)
           if [ -n "$PROD_RUN" ]; then ARGS+=(--keep-run "$PROD_RUN"); fi
+          if [ -n "$SERVED_RUN" ]; then ARGS+=(--keep-run "$SERVED_RUN"); fi
           node scripts/prune_artifacts.mjs "${ARGS[@]}"
