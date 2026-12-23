@@ -785,12 +785,14 @@ export const VirtualizedThreadMessages: FC<VirtualizedThreadMessagesProps> = ({
   return (
     <ThreadForegroundContext.Provider value={isForeground}>
       {/* Sticky at the viewport's top, zero height: the blank-viewport cover's
-          layer hangs from it and never changes the scroll height. */}
+          layer hangs from it and never changes the scroll height. The margins
+          take back the viewport's top padding (`pt-4`): below it, a layer as
+          tall as the viewport would overflow it and bring up a scrollbar. */}
       <div
         ref={coverHostRef}
         aria-hidden="true"
         inert
-        className="aui-blank-cover pointer-events-none sticky top-0 z-10 h-0 shrink-0 overflow-visible select-none"
+        className="aui-blank-cover pointer-events-none sticky top-0 z-10 -mt-4 mb-4 h-0 shrink-0 overflow-visible select-none"
         data-slot="blank-viewport-cover"
       />
       {segments.map((segment) =>
