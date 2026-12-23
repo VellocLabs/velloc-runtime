@@ -20,8 +20,8 @@ run-name: >-
 # verify_key}; never by a pull request. `resources` samples each shard's CPU
 # and memory and uploads the numbers as `e2e-resources-<i>`; `workers` sets the
 # main run's Playwright workers. `os` names the Windows versions to run on;
-# without it the suite decides (its scripts/platforms.ts): the whole suite on
-# windows-latest and windows-2022, twice the shard jobs in this one run, and a
+# without it the suite decides (its e2e-matrix.json): the whole suite on
+# every system there that has this client, each with its own shard jobs in this one run, and a
 # part of it or a verification on windows-latest. `verify_key` is a short key of `grep` that
 # ci-run.ts sends with a verification, so a long selection stays under
 # GitHub's 400-character group limit; a hand dispatch that omits it falls
@@ -205,6 +205,8 @@ jobs:
       - id: plan
         shell: pwsh
         env:
+          # A system whose first client build is newer than this is left out.
+          E2E_VERSION: ${{ steps.resolve.outputs.package_version }}
           VELLOC_E2E_TIMINGS: ${{ steps.timings.outputs.commit && format('{0}/records/timings.json', github.workspace) || '' }}
         run: ./${{ env.SUITE_DIR }}/ci/run.ps1 -Plan -Grep $env:TEST_GREP
 
@@ -424,12 +426,12 @@ jobs:
 
   # Where Workflow E runs (its own `if`, the same as here), the end of a run
   # has it decide the next one: the 5x5 of a red one, or a commit merged
-  # meanwhile. `workflow_run` cannot do it: GitHub starts nothing from the
+  # meanwhile; a cancelled run too, whose pair is still to test. `workflow_run` cannot do it: GitHub starts nothing from the
   # events of a run that GITHUB_TOKEN started, except a dispatch. It must not
   # change this run's verdict.
   next:
     needs: [plan, runtime, e2e]
-    if: ${{ !cancelled() && (github.repository != 'VellocLabs/velloc-runtime' || vars.E2E_OF_MAIN == 'on') }}
+    if: ${{ always() && (github.repository != 'VellocLabs/velloc-runtime' || vars.E2E_OF_MAIN == 'on') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
