@@ -1124,6 +1124,22 @@ describe('release workflow contract', () => {
     expect(doc.concurrency.group).toContain("format('-os-{0}', inputs.os || github.event.client_payload.os)")
   })
 
+  it('release-e2e plans every shard from the one commit of recorded durations its plan job took, or from none', () => {
+    const doc = parse(read('release-e2e.yml'))
+    const checkout = (job: string) => doc.jobs[job].steps.find((s: { with?: { path?: string } }) => s.with?.path === 'records')
+    // Without them a run still starts; a shard that cannot get the planned ones fails.
+    expect(checkout('plan')['continue-on-error']).toBe(true)
+    expect(checkout('plan').with.ref).toBe('e2e-records')
+    expect(doc.jobs.plan.outputs.timings).toBe('${{ steps.timings.outputs.commit }}')
+    expect(checkout('e2e')).not.toHaveProperty('continue-on-error')
+    expect(checkout('e2e').if).toBe("${{ needs.plan.outputs.timings != '' }}")
+    expect(checkout('e2e').with.ref).toBe('${{ needs.plan.outputs.timings }}')
+    const file = "format('{0}/records/timings.json', github.workspace) || '' }}"
+    expect(doc.jobs.plan.steps.find((s: { id?: string }) => s.id === 'plan').env.VELLOC_E2E_TIMINGS)
+      .toBe('${{ steps.timings.outputs.commit && ' + file)
+    expect(doc.jobs.e2e.env.VELLOC_E2E_TIMINGS).toBe('${{ needs.plan.outputs.timings && ' + file)
+  })
+
   it('release-e2e reads the runtime from its own repository, whichever one runs it', () => {
     const body = read('release-e2e.yml')
     expect(parse(body).env.SOURCE_REPO).toBe('VellocLabs/velloc-runtime')
