@@ -53,7 +53,7 @@ export class TeamMemberDirectory {
    * the lead's own member name) is the lead itself; anything else is one of
    * that lead's teammates.
    *
-   * Scoped by lead on purpose — see `deliverFrames`.
+   * Scoped by lead on purpose — see `TeamMailboxRouter.deliverFrames`.
    */
   sessionIdForMemberOfLead(
     memberName: string,
@@ -86,27 +86,6 @@ export class TeamMemberDirectory {
    *  DISPLAY name (what the model and the user call it). */
   private isAddressedAs(tm: TeammateEntry, memberName: string): boolean {
     return tm.key === memberName || tm.name === memberName
-  }
-
-  /** Member NAME to running sessionId; 'team-lead' resolves to the lead.
-   *  Team-scoped by the TEAM id (the `deliver` path, which knows one). */
-  private sessionIdForMember(memberName: string): string | null {
-    for (const [sid, tm] of this.teammates) {
-      if (this.isAddressedAs(tm, memberName) && tm.status !== 'stopped') return sid
-    }
-    const reg = getTeamRegistry()
-    for (const team of reg?.listTeams() ?? []) {
-      const lead = team.members.find(m => m.isLead)
-      if (
-        lead &&
-        (memberName === lead.name ||
-          memberName === TEAM_LEAD_MEMBER_KEY ||
-          memberName === 'lead')
-      ) {
-        return team.headSessionId ?? null
-      }
-    }
-    return null
   }
 
   /** The lead session directory that owns a team's mailbox tree. */

@@ -90,20 +90,29 @@ function Harness({
   blocksInput = false,
   needsAnswer = false,
   sendHold = null,
+  otherThread = false,
 }: {
   remotePage: boolean
+  otherThread?: boolean
   runtimeReady?: boolean
   isForeground?: boolean
   blocksInput?: boolean
   needsAnswer?: boolean
   sendHold?: ComposerSendHold | null
 }) {
-  const runtime = useExternalStoreRuntime<ThreadMessageLike>({
+  const firstRuntime = useExternalStoreRuntime<ThreadMessageLike>({
     messages: [],
     convertMessage: m => m,
     isRunning: false,
     onNew,
   })
+  const secondRuntime = useExternalStoreRuntime<ThreadMessageLike>({
+    messages: [],
+    convertMessage: m => m,
+    isRunning: false,
+    onNew,
+  })
+  const runtime = otherThread ? secondRuntime : firstRuntime
   return createElement(
     TooltipProvider,
     null,
@@ -836,6 +845,23 @@ describe('the dictation language button', () => {
     view.unmount()
     expect(first.abort).toHaveBeenCalledTimes(1)
     expect(FakeRecognition.instances).toHaveLength(1)
+  })
+
+  it('a composer swapped under a listening dictation stops it at once, so late words reach no box', async () => {
+    stubDictationSupport()
+    browserSpeaks('en-US')
+    const view = render(createElement(Harness, { remotePage: true }))
+    fireEvent.click(mic()!)
+    const first = recognizer()
+    act(() => first.say(0, ['half a sen', false]))
+    await boxShows('half a sen')
+    view.rerender(createElement(Harness, { remotePage: true, otherThread: true }))
+    expect(first.abort).toHaveBeenCalledTimes(1)
+    expect(first.stop).not.toHaveBeenCalled()
+    act(() => first.say(0, ['half a sentence', true]))
+    expect(input().value).toBe('')
+    expect(FakeRecognition.instances).toHaveLength(1)
+    expect(mic()!.getAttribute('aria-pressed')).toBe('false')
   })
 
   it('a language changed after the press that stops lets the last phrase land and does not open the microphone again', async () => {

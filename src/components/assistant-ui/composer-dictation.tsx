@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -226,9 +227,10 @@ const DictationButton: FC<{
   const [countdownEndsAt, setCountdownEndsAt] = useState<number | null>(null);
   // Set when a voice send emptied the box: listening goes on for the next message.
   const relisten = useRef(false);
-  const dictation = useMemo(
-    () =>
-      createDictation({
+  const made = useMemo(
+    () => ({
+      language,
+      dictation: createDictation({
         create: () => new ctor(),
         language,
         readText: () => composer.getState().text,
@@ -253,11 +255,20 @@ const DictationButton: FC<{
           voiceSend(null, how);
         },
       }),
+    }),
     [ctor, language, composer, voiceSend],
   );
+  const dictation = made.dictation;
+  // The language of the newest render, read by a replaced dictation's cleanup.
+  const languageNow = useRef(language);
+  useLayoutEffect(() => {
+    languageNow.current = language;
+  }, [language]);
   // A dictation replaced by a language change finishes first, so the words it
   // still owes land and the browser is not asked for a second recognition
-  // while one runs; the dictation that carries on starts at its end.
+  // while one runs; the dictation that carries on starts at its end. One
+  // replaced for another composer or send stops at once: its late words
+  // belong to a box that is no longer this one.
   const windingDown = useRef<Dictation | null>(null);
   const startAfter = useRef<Dictation | null>(null);
   const unmounted = useRef(false);
@@ -271,8 +282,13 @@ const DictationButton: FC<{
   }, []);
   useEffect(
     () => () => {
+      const { dictation, language: madeFor } = made;
       if (startAfter.current === dictation) startAfter.current = null;
-      if (unmounted.current || !dictation.listening()) {
+      if (!unmounted.current && languageNow.current === madeFor) {
+        windingDown.current?.dispose();
+        windingDown.current = null;
+      }
+      if (unmounted.current || !dictation.listening() || languageNow.current === madeFor) {
         dictation.dispose();
         return;
       }
@@ -285,7 +301,7 @@ const DictationButton: FC<{
         next?.start();
       });
     },
-    [dictation],
+    [made],
   );
   // A countdown may belong to the dictation still winding down as well.
   const cancelSend = () => {

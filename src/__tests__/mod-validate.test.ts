@@ -137,6 +137,14 @@ describe('validateModFolder — what the loader refuses', () => {
     expect(report.findings[0]!.message).toContain('async generator')
   })
 
+  it('a broken manifest, worded by its catalog entry', async () => {
+    const report = await validate({ ...plugin('export function register(on) {}'), [getPluginManifestPath(ROOT)]: '{' })
+    const finding = report.findings.find(f => f.code === 'manifest')!
+    expect(finding.level).toBe('refused')
+    expect(finding.detail?.key).toBe('slash.out.plugins.issue.manifestParse')
+    expect(finding.message).toMatch(/^Manifest parse error: /)
+  })
+
   it('a bare import, with its file and line', async () => {
     const report = await validate(plugin("// one\nimport x from 'lodash'\nexport function register(on) {}"))
     const finding = report.findings.find(f => f.code === 'compile')!

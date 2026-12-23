@@ -24,7 +24,7 @@ export function typeAheadMatch(names: readonly (string | null)[], from: number, 
  * The prefix typed so far: `key` added to the last one when it came within
  * `TYPE_AHEAD_RESET_MS`, else `key` alone.
  */
-export function createTypeAheadBuffer(now: () => number = Date.now): (key: string) => string {
+export function createTypeAheadBuffer(now: () => number = () => Date.now()): (key: string) => string {
   let text = ''
   let at = Number.NEGATIVE_INFINITY
   return key => {

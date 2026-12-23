@@ -12,7 +12,7 @@ import type * as TS from 'typescript'
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import { basenameRuntimePath, joinRuntimePath, normalizeRuntimePath } from '../utils/runtimePaths'
 import { assemblePluginAt } from '../pluginHost/loadPlugins'
-import { describePluginError } from '../pluginHost/pluginModel'
+import { pluginIssueText } from '../pluginHost/pluginModel'
 import { getPluginManifestPath } from '../pluginHost/pluginPaths'
 import {
   REFUSING_EVENTS,
@@ -229,7 +229,8 @@ export async function validateModFolder(folder: string, deps: ModValidateDeps): 
   }
   for (const issue of errors) {
     if (issue.type === 'path-not-found' && skipped.has(issue.path)) continue
-    findings.push({ level: 'refused', code: 'manifest', message: describePluginError(issue) })
+    const issueText = pluginIssueText(issue)
+    findings.push({ level: 'refused', code: 'manifest', ...said(issueText.key, issueText.params) })
   }
   const hookModules = plugin.hookModules ?? []
   const providerModules = (plugin.providers ?? []).map(provider => provider.modulePath)

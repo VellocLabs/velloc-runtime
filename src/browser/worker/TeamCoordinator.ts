@@ -35,9 +35,9 @@ export class TeamCoordinator {
   // Entries persist while the teammate runs; `teardown` removes them. Used
   // to attribute team identity + route messages.
   private readonly teammates = new Map<string, TeammateEntry>()
-  // Inter-agent mailbox (Phases C/D) — drives the teammate idle loop.
+  // Inter-agent mailbox — drives the teammate idle loop.
   private readonly mailbox = new TeamMailbox()
-  // Per-teammate abort controllers (Phase C/E) — aborting one breaks its
+  // Per-teammate abort controllers — aborting one breaks its
   // idle-wait and exits the loop into teardown.
   private readonly aborts = new Map<string, AbortController>()
   // Each running teammate's idle loop, settled once its `teardown` has run
@@ -184,7 +184,7 @@ export class TeamCoordinator {
     const leadDir = this.members.leadDirFor(args.team)
     const store = this.router.ensureStore()
     if (!leadDir || !store) {
-      // No transport (or an unrouted lead): keep the pre-WP-C in-memory
+      // No transport (or an unrouted lead): keep the in-memory
       // delivery rather than dropping the message — through the SAME
       // envelope as the stored path. A bare `[message from X]: body` here
       // let an untrusted sender skip its quarantine whenever the port was
@@ -213,7 +213,7 @@ export class TeamCoordinator {
     return this.mailbox.hasPending(sessionId)
   }
 
-  /** A tool started in `sessionId` (every tool — see `reportTurnEnd`). */
+  /** A tool started in `sessionId` (every tool — see `TeammateReports.reportTurnEnd`). */
   noteToolStart(sessionId: string): void {
     const tm = this.teammates.get(sessionId)
     if (tm) tm.toolSeq = (tm.toolSeq ?? 0) + 1
@@ -400,7 +400,7 @@ export class TeamCoordinator {
   maybeDrainLeadInbox(sessionId: string): void {
     if (!this.mailbox.hasPending(sessionId)) return
     // The idle transition that FOLLOWS a Stop is still part of the stop: it
-    // must not flush a queued report into a new turn (see `deliverFrames`).
+    // must not flush a queued report into a new turn (see `TeamMailboxRouter.deliverFrames`).
     if (this.host.isDeliverySuppressed(sessionId)) return
     // A question parked on the user is not a boundary to deliver at.
     if (this.host.sessionNeedsAnswer?.(sessionId)) return

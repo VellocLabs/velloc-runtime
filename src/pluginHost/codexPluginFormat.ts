@@ -27,6 +27,8 @@ const OVERLAY_MANIFEST_DIR = '.codex-plugin'
 const PORTABLE_SCHEMA_MARK = 'agent-plugins'
 /** The key of Codex's own block under a manifest's or server's `extensions`. */
 export const CODEX_EXTENSION_KEY = 'com.openai'
+/** The env var a Codex-format plugin's hooks read for the plugin folder. */
+export const CODEX_PLUGIN_ROOT_ENV = 'PLUGIN_ROOT'
 
 /** Manifest keys that mean the same in both formats. */
 const SHARED_MANIFEST_KEYS = [
