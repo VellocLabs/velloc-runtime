@@ -75,9 +75,47 @@ jobs:
           node-version: 24
       # Prints ids and counts only: this log is public.
       - name: Go round
+        # A hang ends here as a failure, which `again` answers; the job's own
+        # limit would end it as cancelled.
+        timeout-minutes: 335
         working-directory: suite/github_e2e
         env:
           VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
           E2E_BELL_TOKEN: ${{ secrets.E2E_BELL_TOKEN }}
           BELL_REPO: VellocLabs/velloc-e2e-bell
         run: node scripts/ring.ts
+
+  # A scheduler that died is followed by another one, whatever the reason: the
+  # end of a part starts one too, but there may be none under way. Longer
+  # between them the more failed in a row, and at once when one waits already.
+  # Someone who cancels it wants it to stop.
+  again:
+    needs: start
+    if: ${{ !cancelled() && needs.start.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Start the next scheduler
+        shell: bash
+        run: |
+          set -uo pipefail
+          W="repos/$GITHUB_REPOSITORY/actions/workflows/e2e-of-main.yml"
+          # Not a list of all: most runs are cancelled starts that a newer one replaced.
+          GOOD=$(gh api "$W/runs?per_page=1&status=success" --jq '.workflow_runs[0].id // 0') || GOOD=0
+          FAILED=$(gh api "$W/runs?per_page=5&status=failure" --jq "[.workflow_runs[] | select(.id > $GOOD)] | length") || FAILED=0
+          case "$FAILED" in 0) MINUTES=2 ;; 1) MINUTES=10 ;; 2) MINUTES=20 ;; *) MINUTES=40 ;; esac
+          echo "$FAILED before this one failed too; the next one starts in $MINUTES minutes"
+          for ((I = 0; I < MINUTES; I++)); do
+            NEXT=$(gh api "$W/runs?per_page=10" \
+              --jq '[.workflow_runs[] | select(.status == "pending" or .status == "queued" or .status == "waiting")] | length') || NEXT=0
+            if [ "$NEXT" != 0 ]; then echo "one waits already"; exit 0; fi
+            sleep 60
+          done
+          # Over an hour: that long a spent rate limit may last.
+          for ((I = 0; I < 16; I++)); do
+            gh api -X POST "$W/dispatches" -f ref="$GITHUB_REF_NAME" && exit 0
+            sleep 300
+          done
+          exit 1
