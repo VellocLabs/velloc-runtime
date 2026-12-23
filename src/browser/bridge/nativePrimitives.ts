@@ -829,7 +829,7 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
   }
 
   const systemPrefs = {
-    /** Replace the tray menu's plan-usage lines. Needs the primitive listed:
+    /** Replace the tray menu's providers and their usage. Needs the primitive listed:
      *  an older host has no such action. */
     async setPlanUsage(groups: HostPlanUsageGroup[]): Promise<void> {
       requireListed(PLAN_USAGE_PRIMITIVE)
