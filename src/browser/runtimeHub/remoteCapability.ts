@@ -15,7 +15,7 @@ import type { RelayDialer, RelayDialerState } from './relayDialer'
 import type { RemoteAccessDriver, RemoteAccessState } from './remoteAccessDriver'
 import { SHARING_PAIRING_LABEL, isSharingPairing, type SharingPairing } from './sharingPairing'
 import type { SystemBrowser } from './systemBrowser'
-import { localShareLink, preferredShareLink } from '../webview/remote/shareLink'
+import { isLocalOnly, localShareLink, preferredShareLink } from '../webview/remote/shareLink'
 import { voiceLaunchFragment, voiceLaunchOf } from '../webview/remote/voiceLaunch'
 import { isAppWindowBrowser } from '../bridge/protocol/appWindow'
 import type { TopicProvider, SnapshotPage } from './types'
@@ -307,7 +307,10 @@ export function registerRemoteCapability(
           if (!browser) return { opened: false, reason: 'unavailable' }
           if (!access.enabled) return { opened: false, reason: 'disabled' }
           const live = options.sharing.ensure(true)
-          const url = live ? preferredShareLink(access, fragmentOf(live)) : null
+          // A loopback-only listener has no link for other devices, but the
+          // browser opened here is on this computer and can reach it.
+          const linkFor = isLocalOnly(access) ? localShareLink : preferredShareLink
+          const url = live ? linkFor(access, fragmentOf(live)) : null
           if (!url) return { opened: false, reason: 'no_link' }
           return browser.open(url)
         }
