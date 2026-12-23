@@ -125,6 +125,8 @@ jobs:
       shards: ${{ steps.plan.outputs.shards }}
       # {"<shard>": "<runner label>"} for the shards not on windows-latest.
       os: ${{ steps.plan.outputs.os }}
+      # The commit of the recorded test durations; empty without them.
+      timings: ${{ steps.timings.outputs.commit }}
       target: ${{ steps.resolve.outputs.target }}
       mode: ${{ steps.resolve.outputs.mode }}
       package_tag: ${{ steps.resolve.outputs.package_tag }}
@@ -159,6 +161,20 @@ jobs:
           sparse-checkout: /github_e2e/
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      # The durations the shards are planned from (the suite's shard-plan.ts).
+      # Without them the suite plans from its own older copy.
+      - id: timings
+        name: Fetch the recorded durations
+        continue-on-error: true
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
+          ref: e2e-records
+          ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
+          path: records
+          sparse-checkout: /timings.json
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
@@ -188,6 +204,8 @@ jobs:
           printf 'asked=%s\n' "$(printf '%s' "$asked" | tr -d '\r\n')" >> "$GITHUB_OUTPUT"
       - id: plan
         shell: pwsh
+        env:
+          VELLOC_E2E_TIMINGS: ${{ steps.timings.outputs.commit && format('{0}/records/timings.json', github.workspace) || '' }}
         run: ./${{ env.SUITE_DIR }}/ci/run.ps1 -Plan -Grep $env:TEST_GREP
 
   # Pinned mode only: the site of the runtime commit, as `runtime-site`. A live
@@ -343,6 +361,7 @@ jobs:
       E2E_RUNTIME: ${{ needs.plan.outputs.runtime }}
       E2E_INTERFACE: ${{ needs.plan.outputs.interface_version }}
       E2E_ASKED: ${{ needs.plan.outputs.asked }}
+      VELLOC_E2E_TIMINGS: ${{ needs.plan.outputs.timings && format('{0}/records/timings.json', github.workspace) || '' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -351,6 +370,18 @@ jobs:
           ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
           path: suite
           sparse-checkout: /github_e2e/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      # The plan job's commit, never the newest: every shard works out the whole
+      # plan itself, and two plans from different durations would lose tests.
+      - if: ${{ needs.plan.outputs.timings != '' }}
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
+          ref: ${{ needs.plan.outputs.timings }}
+          ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
+          path: records
+          sparse-checkout: /timings.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
       - uses: actions/setup-node@v7
