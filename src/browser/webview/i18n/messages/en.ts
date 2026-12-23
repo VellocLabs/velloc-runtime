@@ -307,6 +307,9 @@ export const en = {
   'appUpdate.restarting': 'Relaunching...',
   'appUpdate.restartAria': 'Relaunch to update to {version}',
   'appUpdate.restartFailed': 'Could not relaunch. Quit and reopen {product} to finish the update.',
+  'appUpdate.download': 'Download the new version',
+  'appUpdate.downloadAria': 'Download version {version}',
+  'appUpdate.downloadFailed': 'Could not open the download page.',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} sessions need you',
   'attention.expand': 'Show all',

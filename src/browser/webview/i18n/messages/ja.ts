@@ -302,6 +302,9 @@ export const ja: Messages = {
   'appUpdate.restarting': '再起動しています...',
   'appUpdate.restartAria': '再起動して {version} にアップデート',
   'appUpdate.restartFailed': '再起動できませんでした。{product} を終了して開き直すと更新が完了します。',
+  'appUpdate.download': '新しいバージョンをダウンロード',
+  'appUpdate.downloadAria': 'バージョン {version} をダウンロード',
+  'appUpdate.downloadFailed': 'ダウンロードページを開けませんでした。',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} 件のセッションが対応を待っています',
   'attention.expand': 'すべて表示',

@@ -4,16 +4,20 @@
  * `host_unavailable`.
  */
 import type { AppUpdateService } from './AppUpdateService'
+import type { UpdateNoticeService } from './UpdateNoticeService'
 import { createRealmHolder } from '../utils/realmHolder'
 
-const holder = createRealmHolder<AppUpdateService>('app-update')
+/** The service that installs updates, or the one that only tells of them. */
+export type RealmUpdateService = AppUpdateService | UpdateNoticeService
+
+const holder = createRealmHolder<RealmUpdateService>('app-update')
 
 /** Set (or, with `null`, clear) the service; listeners hear of the change. */
-export function configureAppUpdateService(next: AppUpdateService | null): void {
+export function configureAppUpdateService(next: RealmUpdateService | null): void {
   holder.set(next)
 }
 
-export function currentAppUpdateService(): AppUpdateService | null {
+export function currentAppUpdateService(): RealmUpdateService | null {
   return holder.get()
 }
 

@@ -305,6 +305,9 @@ export const zh: Messages = {
   'appUpdate.restarting': '正在重新启动…',
   'appUpdate.restartAria': '重新启动以更新到 {version}',
   'appUpdate.restartFailed': '无法重新启动。请退出并重新打开 {product} 以完成更新。',
+  'appUpdate.download': '下载新版本',
+  'appUpdate.downloadAria': '下载版本 {version}',
+  'appUpdate.downloadFailed': '无法打开下载页面。',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} 个会话需要你处理',
   'attention.expand': '显示全部',

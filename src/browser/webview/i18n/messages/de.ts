@@ -304,6 +304,9 @@ export const de: Messages = {
   'appUpdate.restarting': 'Wird neu gestartet...',
   'appUpdate.restartAria': 'Neu starten, um auf {version} zu aktualisieren',
   'appUpdate.restartFailed': 'Neustart fehlgeschlagen. Beende {product} und öffne es neu, um das Update abzuschließen.',
+  'appUpdate.download': 'Neue Version herunterladen',
+  'appUpdate.downloadAria': 'Version {version} herunterladen',
+  'appUpdate.downloadFailed': 'Die Download-Seite konnte nicht geöffnet werden.',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} Sitzungen brauchen dich',
   'attention.expand': 'Alle anzeigen',

@@ -1,9 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import {
+  LINUX_UPDATE_MANIFEST_URLS,
   compareVersions, parseUpdateManifest, parseVersion, shouldInstall, UPDATE_MANIFEST_URLS,
 } from '../../appUpdate/updateManifest'
 
 const URL_OK = 'https://github.com/VellocLabs/velloc-bootstrap/releases/download/velloc-v1.149.2.5/mini_installer.exe'
+
+describe('manifest addresses', () => {
+  it('Windows and Linux clients each ask for their own', () => {
+    expect(UPDATE_MANIFEST_URLS).toEqual({
+      stable: 'https://velloc.app/client-update/stable.json',
+      beta: 'https://velloc.app/client-update/beta.json',
+    })
+    expect(LINUX_UPDATE_MANIFEST_URLS).toEqual({
+      stable: 'https://velloc.app/client-update/linux-stable.json',
+      beta: 'https://velloc.app/client-update/linux-beta.json',
+    })
+  })
+})
 
 describe('update manifest', () => {
   it('fetches each channel from the client-update path, never the retired update path', () => {

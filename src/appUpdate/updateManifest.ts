@@ -18,6 +18,12 @@ export const UPDATE_MANIFEST_URLS = {
   beta: 'https://velloc.app/client-update/beta.json',
 } as const
 
+/** The same per channel for Linux; `url` there is the download page. */
+export const LINUX_UPDATE_MANIFEST_URLS = {
+  stable: 'https://velloc.app/client-update/linux-stable.json',
+  beta: 'https://velloc.app/client-update/linux-beta.json',
+} as const
+
 type Version = readonly [number, number, number, number]
 
 export function parseVersion(text: string): Version | null {

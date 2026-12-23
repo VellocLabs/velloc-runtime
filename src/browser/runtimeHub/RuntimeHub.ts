@@ -446,7 +446,7 @@ export class RuntimeHub {
     // `catalog/modelCatalogHolder.ts`.
     registerCatalogCapability(this.registry, this.broker)
     // Client auto-update (F-30): `appUpdate/status` (`observe`) and
-    // `appUpdate.relaunch` (`full`); the service comes from `appUpdate/appUpdateHolder.ts`.
+    // `appUpdate.relaunch` / `openDownload` (`full`); the service comes from `appUpdate/appUpdateHolder.ts`.
     registerAppUpdateCapability(this.registry, this.broker)
     // MCP server sign-in (F-10): `mcpAuth/status` (`manager`), `mcpAuth.signIn`
     // (`full`), `cancel` / `signOut` (`manager`); the service comes from `mcp/oauth/mcpOAuthHolder.ts`.

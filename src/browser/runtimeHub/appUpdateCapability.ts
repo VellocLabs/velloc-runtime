@@ -1,6 +1,6 @@
 /**
  * Client auto-update on the runtime protocol: the `appUpdate/status` topic and
- * `appUpdate.relaunch`; shapes and scope in `appUpdate/appUpdateProtocol.ts` (F-30).
+ * its actions; shapes and scope in `appUpdate/appUpdateProtocol.ts` (F-30).
  */
 import { wireError, type TopicId } from '../runtimeProtocol'
 import {
@@ -11,15 +11,18 @@ import {
   isAppUpdateRelaunchPayload,
   type AppUpdateState,
 } from '../../appUpdate/appUpdateProtocol'
-import { currentAppUpdateService, onAppUpdateServiceChanged } from '../../appUpdate/appUpdateHolder'
-import type { AppUpdateService } from '../../appUpdate/AppUpdateService'
+import {
+  currentAppUpdateService,
+  onAppUpdateServiceChanged,
+  type RealmUpdateService,
+} from '../../appUpdate/appUpdateHolder'
 import { scopeAllows, type CapabilityRegistry } from './CapabilityRegistry'
 import type { TopicBroker } from './TopicBroker'
 import type { SnapshotPage, TopicProvider } from './types'
 
 export type AppUpdateCapabilityOptions = {
   /** Default: the holder's service. */
-  getService?: () => AppUpdateService | null
+  getService?: () => RealmUpdateService | null
   /** Default: the holder's change feed. */
   onServiceChanged?: (listener: () => void) => () => void
 }
@@ -50,13 +53,22 @@ export function registerAppUpdateCapability(
     cap: APP_UPDATE_CAPABILITY,
     actions: {
       relaunch: { scope: APP_UPDATE_ACTION_SCOPES.relaunch, guard: isAppUpdateRelaunchPayload },
+      openDownload: { scope: APP_UPDATE_ACTION_SCOPES.openDownload, guard: isAppUpdateRelaunchPayload },
     },
     handle: async request => {
-      if (request.route.act !== 'relaunch') {
-        throw wireError('unknown_route', `appUpdate has no action '${request.route.act}'`)
+      const { act } = request.route
+      if (act !== 'relaunch' && act !== 'openDownload') {
+        throw wireError('unknown_route', `appUpdate has no action '${act}'`)
       }
       const service = getService()
       if (!service) throw wireError('host_unavailable', 'appUpdate: updates are not available in this runtime')
+      if (act === 'openDownload') {
+        if (!('openDownload' in service) || service.getState().phase !== 'notice') {
+          throw wireError('conflict', 'appUpdate: no newer version is waiting to be downloaded')
+        }
+        await service.openDownload()
+        return { ok: true }
+      }
       if (service.getState().phase !== 'ready') {
         throw wireError('conflict', 'appUpdate: no installed update is waiting for a restart')
       }

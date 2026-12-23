@@ -305,6 +305,9 @@ export const es: Messages = {
   'appUpdate.restarting': 'Reiniciando...',
   'appUpdate.restartAria': 'Reiniciar para actualizar a {version}',
   'appUpdate.restartFailed': 'No se pudo reiniciar. Cierre y vuelva a abrir {product} para completar la actualización.',
+  'appUpdate.download': 'Descargar la nueva versión',
+  'appUpdate.downloadAria': 'Descargar la versión {version}',
+  'appUpdate.downloadFailed': 'No se pudo abrir la página de descarga.',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} sesiones te necesitan',
   'attention.expand': 'Mostrar todas',

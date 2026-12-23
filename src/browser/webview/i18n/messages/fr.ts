@@ -301,6 +301,9 @@ export const fr: Messages = {
   'appUpdate.restarting': 'Relancement...',
   'appUpdate.restartAria': 'Relancer pour passer à la version {version}',
   'appUpdate.restartFailed': 'Impossible de relancer. Quittez et rouvrez {product} pour terminer la mise à jour.',
+  'appUpdate.download': 'Télécharger la nouvelle version',
+  'appUpdate.downloadAria': 'Télécharger la version {version}',
+  'appUpdate.downloadFailed': "Impossible d'ouvrir la page de téléchargement.",
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} sessions ont besoin de vous',
   'attention.expand': 'Tout afficher',
