@@ -30,6 +30,7 @@ import {
   fromCodexHooks,
   fromCodexManifest,
   fromCodexMcp,
+  isOnWindowsHost,
   locatePluginManifest,
   type CodexFormatNotice,
   type PluginManifestLayout,
@@ -270,7 +271,7 @@ export async function readPluginDescriptor(
     }
   }
 
-  const adapted = fromCodexManifest(parsed, layout)
+  const adapted = fromCodexManifest(parsed, layout, isOnWindowsHost(descriptorFile))
   const notices = adapted.notices.length > 0 ? { notices: adapted.notices } : {}
   const { manifest, errors } = checkPluginDescriptor(adapted.value)
   if (!manifest) {
@@ -374,7 +375,7 @@ export async function assemblePluginAt(
           unsupported(adapted.notices)
           return adapted.value
         }
-  const adaptHooks = codexAdapter(fromCodexHooks)
+  const adaptHooks = codexAdapter(raw => fromCodexHooks(raw, isOnWindowsHost(pluginPath)))
   const adaptMcp = codexAdapter(fromCodexMcp)
 
   const plugin: ActivePlugin = {

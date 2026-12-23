@@ -10,8 +10,8 @@ const SOURCE = 'project:/proj'
 
 const json = (value: unknown) => JSON.stringify(value)
 
-function load(files: Record<string, string>) {
-  return assemblePluginAt(ROOT, SOURCE, true, 'docs-folder', memoryFs(undefined, files))
+function load(files: Record<string, string>, root = ROOT) {
+  return assemblePluginAt(root, SOURCE, true, 'docs-folder', memoryFs(undefined, files))
 }
 
 describe('Codex-format plugin folders (F-14)', () => {
@@ -42,7 +42,7 @@ describe('Codex-format plugin folders (F-14)', () => {
     expect(plugin.name).toBe('docs-helper')
     expect(plugin.manifest.version).toBe('1.0.0')
     expect(plugin.skillsPath).toBe(`${ROOT}/skills`)
-    expect(plugin.hooksConfig?.SessionStart?.[0]?.hooks).toEqual([{ type: 'command', command: 'py s.py', shell: 'powershell', timeout: 600 }])
+    expect(plugin.hooksConfig?.SessionStart?.[0]?.hooks).toEqual([{ type: 'command', command: 'python3 s.py', timeout: 600 }])
     expect(Object.keys(plugin.hooksConfig ?? {})).toEqual(['SessionStart'])
     expect(plugin.mcpServers?.docs).toMatchObject({ type: 'http', url: 'https://docs.test/mcp' })
     expect(plugin.mcpServers?.extra).toMatchObject({ type: 'http', url: 'https://extra.test' })
@@ -50,6 +50,25 @@ describe('Codex-format plugin folders (F-14)', () => {
       { type: 'component-unsupported', source: SOURCE, plugin: 'docs-helper', component: 'hooks', detail: 'event PreModelRequest' },
       { type: 'component-unsupported', source: SOURCE, plugin: 'docs-helper', component: 'apps', detail: 'app connectors' },
     ])
+  })
+
+  it('runs the Windows command of a hook in a folder on a Windows host', async () => {
+    for (const root of ['C:\\proj\\docs', '\\\\server\\share\\docs']) {
+      const { plugin } = await load({
+        [`${root}\\plugin.json`]: json({
+          $schema: SCHEMA,
+          name: 'docs-helper',
+          version: '1.0.0',
+          description: 'Docs tools',
+          extensions: {
+            [CODEX_EXTENSION_KEY]: {
+              hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'python3 s.py', commandWindows: 'py s.py' }] }] },
+            },
+          },
+        }),
+      }, root)
+      expect(plugin.hooksConfig?.SessionStart?.[0]?.hooks).toEqual([{ type: 'command', command: 'py s.py', shell: 'powershell', timeout: 600 }])
+    }
   })
 
   it('loads an overlay plugin from .codex-plugin/plugin.json and adapts its hooks file', async () => {

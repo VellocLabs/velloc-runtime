@@ -130,6 +130,14 @@ describe('fromCodexHooks (F-14 R4)', () => {
     })
   })
 
+  it('runs command on a host that is not Windows', () => {
+    const { value } = fromCodexHooks(
+      { Stop: [{ hooks: [{ type: 'command', command: 'python3 x.py', commandWindows: 'py x.py' }] }] },
+      false,
+    )
+    expect(value).toEqual({ Stop: [{ hooks: [{ type: 'command', command: 'python3 x.py', timeout: 600 }] }] })
+  })
+
   it('skips prompt and agent handlers silently and mcp_tool handlers with a notice', () => {
     const { value, notices } = fromCodexHooks({
       PreToolUse: [{
