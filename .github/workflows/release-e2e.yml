@@ -19,7 +19,10 @@ run-name: >-
 # package, client, runtime, grep, ref, shards, asset, resources, workers,
 # verify_key}; never by a pull request. `resources` samples each shard's CPU
 # and memory and uploads the numbers as `e2e-resources-<i>`; `workers` sets the
-# main run's Playwright workers. `verify_key` is a short key of `grep` that
+# main run's Playwright workers. `os` names the Windows versions to run on;
+# without it the suite decides (its scripts/platforms.ts): the whole suite on
+# windows-latest and windows-2022, twice the shard jobs in this one run, and a
+# part of it or a verification on windows-latest. `verify_key` is a short key of `grep` that
 # ci-run.ts sends with a verification, so a long selection stays under
 # GitHub's 400-character group limit; a hand dispatch that omits it falls
 # back to the grep.
@@ -76,6 +79,9 @@ on:
         description: Sample each shard's CPU and memory and upload them as e2e-resources-<shard>
         type: boolean
         default: false
+      os:
+        description: Windows versions to run on, space-separated - windows-latest, windows-2022 (empty = both for the whole suite, else windows-latest)
+        default: ''
       workers:
         description: Playwright workers of each shard's main run (empty = the suite's default)
         default: ''
@@ -88,7 +94,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}-${{ inputs.target || github.event.client_payload.target || 'resolve' }}-${{ inputs.mode || github.event.client_payload.mode || '' }}${{ contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format('-verify-{0}', inputs.verify_key || github.event.client_payload.verify_key || inputs.grep || github.event.client_payload.grep) || '' }}${{ (inputs.workers || github.event.client_payload.workers) && format('-workers-{0}', inputs.workers || github.event.client_payload.workers) || '' }}
+  group: release-e2e-${{ inputs.ref || github.event.client_payload.ref || 'main' }}-${{ inputs.target || github.event.client_payload.target || 'resolve' }}-${{ inputs.mode || github.event.client_payload.mode || '' }}${{ contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format('-verify-{0}', inputs.verify_key || github.event.client_payload.verify_key || inputs.grep || github.event.client_payload.grep) || '' }}${{ (inputs.workers || github.event.client_payload.workers) && format('-workers-{0}', inputs.workers || github.event.client_payload.workers) || '' }}${{ (inputs.os || github.event.client_payload.os) && format('-os-{0}', inputs.os || github.event.client_payload.os) || '' }}
   cancel-in-progress: true
 
 env:
@@ -103,6 +109,9 @@ env:
   E2E_SHARDS: ${{ inputs.shards || github.event.client_payload.shards || '20' }}
   E2E_RESOURCES: ${{ inputs.resources || github.event.client_payload.resources || false }}
   E2E_WORKERS: ${{ inputs.workers || github.event.client_payload.workers || '' }}
+  # Its presence tells the suite that this workflow starts a job where `os` of
+  # the plan says; an older suite ignores it and plans windows-latest only.
+  E2E_OS: ${{ inputs.os || github.event.client_payload.os || 'auto' }}
   SUITE_DIR: suite/github_e2e
   # Where the runtime's commits, candidates and releases live, whichever
   # repository runs this workflow.
@@ -114,6 +123,8 @@ jobs:
     environment: release-e2e
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
+      # {"<shard>": "<runner label>"} for the shards not on windows-latest.
+      os: ${{ steps.plan.outputs.os }}
       target: ${{ steps.resolve.outputs.target }}
       mode: ${{ steps.resolve.outputs.mode }}
       package_tag: ${{ steps.resolve.outputs.package_tag }}
@@ -310,7 +321,7 @@ jobs:
   e2e:
     needs: [plan, runtime]
     if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
-    runs-on: windows-latest
+    runs-on: ${{ fromJson(needs.plan.outputs.os || '{}')[format('{0}', matrix.shard)] || 'windows-latest' }}
     environment: release-e2e
     # A verify job runs every repeat of the whole selection, at most 10 tests.
     timeout-minutes: ${{ contains(inputs.shards || github.event.client_payload.shards || '', 'x') && 180 || 60 }}
