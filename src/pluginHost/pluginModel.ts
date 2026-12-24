@@ -92,7 +92,7 @@ export type ResolvedPluginTemplate = {
   dir: string
 }
 
-export type ComponentKind = 'commands' | 'agents' | 'skills' | 'hooks' | 'providers' | 'templates'
+export type ComponentKind = 'commands' | 'agents' | 'skills' | 'hooks' | 'providers' | 'templates' | 'mcpServers'
 
 export type PluginLoadIssue = { source: string } & (
   | { type: 'path-not-found'; plugin?: string; path: string; component: ComponentKind }

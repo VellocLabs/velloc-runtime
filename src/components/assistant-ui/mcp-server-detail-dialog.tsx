@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 import type { McpServerOrigin } from "@/mcp/serverOrigin";
 import { MCP_TOOL_SUMMARIES_MAX, type McpToolSummary } from "@/mcp/toolSummary";
 import type { McpAuthControls } from "@/browser/webview/mcpAuthView";
+import { mcpServerErrorDisplayText } from "./tool-error-text";
 import { McpSignInPanel } from "./mcp-sign-in-panel";
 
 /**
@@ -173,7 +174,7 @@ function DetailBody({
           (tool.description?.toLowerCase().includes(needle) ?? false),
       )
     : tools;
-  const error = failed ? server.error : toolsError;
+  const error = failed ? server.error && mcpServerErrorDisplayText(t, server.error) : toolsError;
 
   return (
     <>

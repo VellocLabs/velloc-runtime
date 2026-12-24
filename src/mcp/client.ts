@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { traceLine } from '../utils/debugLog'
 import { cleanMcpInstructions } from './instructions'
 import { createTolerantSchemaValidator } from './schemaValidator'
+import { mcpConnectTimeoutText, mcpNotConnectedText } from './serverErrorText'
 import { createTransport, type CreateTransportOptions } from './transport'
 import { isMcpUnauthorized } from './unauthorized'
 import type {
@@ -74,7 +75,7 @@ export async function connectMCPServer(
           timer = setTimeout(
             () =>
               reject(
-                new Error(`MCP server "${name}" connection timed out after ${connectTimeoutMs}ms`),
+                new Error(mcpConnectTimeoutText(name, connectTimeoutMs)),
               ),
             connectTimeoutMs,
           )
@@ -139,9 +140,7 @@ export async function invokeServerTool(
   signal?: AbortSignal,
 ): Promise<unknown> {
   if (!server.client || server.status !== 'connected') {
-    throw new Error(
-      `MCP server "${server.name}" is not connected (status: ${server.status}).`,
-    )
+    throw new Error(mcpNotConnectedText(server.name, server.status))
   }
   return server.client.callTool(
     { name: toolName, arguments: args },

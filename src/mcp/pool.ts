@@ -10,6 +10,7 @@ import { currentMcpOAuthService, onMcpOAuthServiceChanged, whenMcpOAuthService }
 import { McpSignInRenewalError, type McpConnectAuth, type McpOAuthService } from './oauth/McpOAuthService'
 import { normalizeMcpServerUrl } from './oauth/oauthKeys'
 import { NativeConnectRetries } from './nativeConnectRetry'
+import { MCP_NOT_CONNECTED, mcpNoLaunchConfigText, mcpNotConnectedText } from './serverErrorText'
 import { isMcpUnauthorized, mcpSignInRequiredMessage, mcpSignInUrl } from './unauthorized'
 import type {
   LiveServerLink,
@@ -206,7 +207,7 @@ function withSignInHeaders(
 
 /** The host's in-band answer for a server its port service never connected. */
 function isNativeServerNotConnected(error: string | undefined): boolean {
-  return typeof error === 'string' && error.startsWith('MCP server is not connected')
+  return typeof error === 'string' && error.startsWith(MCP_NOT_CONNECTED)
 }
 
 export class MCPPool {
@@ -1150,7 +1151,7 @@ export class MCPPool {
       if (server.status === 'needs-auth') throw new Error(mcpSignInRequiredMessage(serverName))
       if (server.status !== 'connected') {
         throw new Error(
-          `MCP server "${serverName}" is not connected (status: ${server.status}).`,
+          mcpNotConnectedText(serverName, server.status),
         )
       }
       const nativeBridge = this.nativeBridge
@@ -1165,7 +1166,7 @@ export class MCPPool {
         await this.reconnectNative(nativeBridge, server)
         if (server.status !== 'connected' || this.servers.get(serverName) !== server) {
           throw new Error(
-            server.error ?? `MCP server "${serverName}" is not connected (status: ${server.status}).`,
+            server.error ?? mcpNotConnectedText(serverName, server.status),
           )
         }
         out = await nativeBridge.callTool(nativeServerId, toolName, args, signal)
@@ -1208,7 +1209,7 @@ export class MCPPool {
     const run = (async () => {
       const result = server.nativeConfig !== undefined
         ? await bridge.connect(server.nativeServerId!, await this.signedInConfig(server.nativeConfig))
-        : { ok: false as const, tools: [], error: `MCP server "${server.name}" has no launch config.` }
+        : { ok: false as const, tools: [], error: mcpNoLaunchConfigText(server.name) }
       if (!live()) return
       if (result.ok) {
         server.tools = result.tools

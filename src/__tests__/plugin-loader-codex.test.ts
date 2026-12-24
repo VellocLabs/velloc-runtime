@@ -100,6 +100,30 @@ describe('Codex-format plugin folders (F-14)', () => {
     ])
   })
 
+  it('lets a standard MCP file win over the files the manifest names before it, not after it', async () => {
+    const mcp = (url: string) => json({ mcpServers: { x: { type: 'http', url } } })
+    const urlOf = async (mcpServers: string[]) => {
+      const { plugin, errors } = await load({
+        [`${ROOT}/${PLUGIN_MANIFEST_DIR_NAME}/plugin.json`]: json({ name: 'own', mcpServers }),
+        [`${ROOT}/a.json`]: mcp('https://a.test'),
+        [`${ROOT}/.mcp.json`]: mcp('https://standard.test'),
+      })
+      expect(errors).toEqual([])
+      return (plugin.mcpServers?.x as { url?: string } | undefined)?.url
+    }
+    expect(await urlOf(['./a.json', './.mcp.json'])).toBe('https://standard.test')
+    expect(await urlOf(['./.mcp.json', './a.json'])).toBe('https://a.test')
+  })
+
+  it('reports a missing MCP file the manifest names as an MCP one', async () => {
+    const { errors } = await load({
+      [`${ROOT}/${PLUGIN_MANIFEST_DIR_NAME}/plugin.json`]: json({ name: 'own', mcpServers: './missing.json' }),
+    })
+    expect(errors).toEqual([
+      { type: 'path-not-found', source: SOURCE, plugin: 'own', path: `${ROOT}/missing.json`, component: 'mcpServers' },
+    ])
+  })
+
   it("prefers Velloc's own manifest and reads the folder exactly as before", async () => {
     const { plugin, errors } = await load({
       [`${ROOT}/${PLUGIN_MANIFEST_DIR_NAME}/plugin.json`]: json({ name: 'own' }),

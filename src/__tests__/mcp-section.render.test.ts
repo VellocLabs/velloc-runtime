@@ -15,6 +15,8 @@ import * as scrollWithinParent from '../browser/webview/scrollWithinParent'
 import { SettingsBridgeContext } from '../browser/webview/nexusSettingsBridge'
 import type { NexusSettingsBridge } from '../browser/webview/nexusSettingsBridge'
 import { en } from '../browser/webview/i18n/messages/en'
+import { createTranslate } from '../browser/webview/i18n/translate'
+import { mcpConnectTimeoutText } from '../mcp/serverErrorText'
 
 /**
  * McpSection add form (F-10): the form opens in a dialog, the transport
@@ -193,6 +195,12 @@ describe('McpSection plugin servers', () => {
   })
 })
 
+/** A connect that timed out, as the runtime writes it and as the person reads it. */
+const timedOut = mcpConnectTimeoutText('test', 30_000, 'starting the server and initializing')
+const timedOutShown = createTranslate('en')('settings.mcp.connectFailed', {
+  error: createTranslate('en')('mcp.connectTimedOutStart', { server: 'test', seconds: 30 }),
+})
+
 describe('McpSection server detail', () => {
   function detailBridge(testConnect: () => Promise<unknown>) {
     return {
@@ -261,6 +269,21 @@ describe('McpSection server detail', () => {
   })
 })
 
+describe('McpSection connect timeout', () => {
+  it('the detail view shows the catalog entry, not the text the runtime wrote', async () => {
+    const bridge = {
+      request: vi.fn(async (route: { action: string }) =>
+        route.action === 'list'
+          ? { servers: { github: { transport: 'http', url: 'https://g', toolCount: 1 } } }
+          : { ok: false, error: timedOut }),
+      subscribeEvents: () => () => {},
+    } as unknown as NexusSettingsBridge
+    renderSection(bridge)
+    fireEvent.click(await screen.findByTestId('mcp-server-details-github'))
+    expect((await screen.findByTestId('mcp-server-detail-error')).textContent).toContain(timedOutShown)
+  })
+})
+
 describe('McpSection sign-in (F-10)', () => {
   function signInRuntime() {
     const request = vi.fn(async () => ({ ok: true }))
@@ -319,6 +342,13 @@ describe('McpSection sign-in (F-10)', () => {
       }),
     )
     expect(exists('mcp-form-error')).toBe(false)
+  })
+
+  it('a connect timeout while adding a server shows its catalog entry and saves nothing', async () => {
+    const { bridge, upserts } = probeBridge(timedOut)
+    await addHttp(bridge, signInRuntime().runtimeConnection)
+    expect((await screen.findByTestId('mcp-form-error')).textContent).toContain(timedOutShown)
+    expect(upserts).toHaveLength(0)
   })
 
   it('says so when a sign-in finishes, not for a server already signed in', async () => {

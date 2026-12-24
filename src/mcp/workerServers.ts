@@ -13,6 +13,12 @@ import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
 import { hostFacts } from '../browser/bridge/hostFacts'
 import { createNativePrimitives } from '../browser/bridge/nativePrimitives'
 import { cleanMcpInstructions } from './instructions'
+import {
+  MCP_NOT_CONNECTED,
+  mcpConnectTimeoutText,
+  mcpNoLaunchConfigText,
+  type McpConnectStage,
+} from './serverErrorText'
 import { mcpToolTimeoutText } from './toolTimeoutText'
 import type { McpHostAccess } from './mcpHost'
 import {
@@ -89,8 +95,6 @@ type LiveServer = {
   tools: MCPToolDescriptor[]
   closed: boolean
 }
-
-const NOT_CONNECTED = 'MCP server is not connected'
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
@@ -247,7 +251,7 @@ export function createWorkerMcpOperations(
     const host = options.resolveHost()
     if (!host) throw new Error('No host bridge port is attached.')
     const deadline = Date.now() + connectTimeoutMs
-    const within = <T>(stage: string, work: Promise<T>): Promise<T> => {
+    const within = <T>(stage: McpConnectStage, work: Promise<T>): Promise<T> => {
       let timer: ReturnType<typeof setTimeout> | undefined
       let onCancel: (() => void) | undefined
       return Promise.race([
@@ -261,9 +265,7 @@ export function createWorkerMcpOperations(
           timer = setTimeout(
             () =>
               reject(
-                new McpConnectTimeoutError(
-                  `MCP server "${label}" connection timed out after ${connectTimeoutMs}ms (${stage})`,
-                ),
+                new McpConnectTimeoutError(mcpConnectTimeoutText(label, connectTimeoutMs, stage)),
               ),
             Math.max(0, deadline - Date.now()),
           )
@@ -336,7 +338,7 @@ export function createWorkerMcpOperations(
     }
     if (existing) await drop(serverId, existing)
     if (!config) {
-      return { ok: false, tools: [], error: `MCP server "${serverId}" has no launch config.` }
+      return { ok: false, tools: [], error: mcpNoLaunchConfigText(serverId) }
     }
     // Boot replaces the window's host port with the runtime host page's (P-3), and a connect under
     // way does not outlive its port: it starts again on the new one instead of counting as failed.
@@ -399,7 +401,7 @@ export function createWorkerMcpOperations(
       const server = live.get(serverId)
       if (!server || isStale(server)) {
         if (server) await drop(serverId, server)
-        return { ok: false, error: `${NOT_CONNECTED}: "${serverId}"` }
+        return { ok: false, error: `${MCP_NOT_CONNECTED}: "${serverId}"` }
       }
       try {
         // `onprogress` asks the server for progress notifications (it sends
@@ -428,7 +430,7 @@ export function createWorkerMcpOperations(
           // The frame never left: the child was already gone. Safe to retry
           // on a fresh connection, which the pool does on this answer.
           await drop(serverId, server)
-          return { ok: false, error: `${NOT_CONNECTED}: "${serverId}" (${error.message})` }
+          return { ok: false, error: `${MCP_NOT_CONNECTED}: "${serverId}" (${error.message})` }
         }
         return { ok: false, error: describeMcpFailure(error, server.transport) }
       }

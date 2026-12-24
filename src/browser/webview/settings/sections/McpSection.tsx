@@ -3,6 +3,7 @@ import { PencilIcon, Trash2Icon } from "lucide-react";
 
 import { McpServerDetailDialog } from "@/components/assistant-ui/mcp-server-detail-dialog";
 import { McpSignInPanel } from "@/components/assistant-ui/mcp-sign-in-panel";
+import { mcpServerErrorDisplayText } from "@/components/assistant-ui/tool-error-text";
 import type { RuntimeConnection } from "@/browser/runtimeClient/RuntimeConnection";
 import {
   newlySignedIn,
@@ -404,7 +405,7 @@ export function McpSection({
         } else if (!test.ok) {
           setFormError(
             test.error
-              ? t("settings.mcp.connectFailed", { error: test.error })
+              ? t("settings.mcp.connectFailed", { error: mcpServerErrorDisplayText(t, test.error) })
               : t("settings.mcp.connectFailedGeneric"),
           );
           return;
@@ -472,7 +473,7 @@ export function McpSection({
             loading: false,
             ...(isMcpUnauthorized(test.error) ? { unauthorized: true } : {}),
             error: test.error
-              ? t("settings.mcp.connectFailed", { error: test.error })
+              ? t("settings.mcp.connectFailed", { error: mcpServerErrorDisplayText(t, test.error) })
               : t("settings.mcp.connectFailedGeneric"),
           };
       if (test.ok && test.toolCount !== undefined) {

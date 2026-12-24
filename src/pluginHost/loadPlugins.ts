@@ -552,15 +552,20 @@ export async function assemblePluginAt(
   const mcpServers: Record<string, MCPServerConfig> = {}
   const nativeMcpServers: Record<string, NexusMcpServerLaunchConfig> = {}
   const standardMcpFiles = layout === 'velloc' ? ['.mcp.json'] : ['.mcp.json', PORTABLE_MCP_FILE]
-  const readMcpPaths = new Set<string>()
+  const takeMcp = (loaded: Awaited<ReturnType<typeof loadMcpFile>>) => {
+    Object.assign(mcpServers, loaded.browser)
+    Object.assign(nativeMcpServers, loaded.native)
+  }
+  // What each standard file held; null for one that could not be read.
+  const standardMcp = new Map<string, Awaited<ReturnType<typeof loadMcpFile>> | null>()
   for (const fileName of standardMcpFiles) {
     const standardMcpPath = joinRuntimePath(pluginPath, fileName)
     if (!(await pathExists(fs, standardMcpPath))) continue
-    readMcpPaths.add(standardMcpPath)
+    standardMcp.set(standardMcpPath, null)
     try {
       const loaded = await loadMcpFile(fs, standardMcpPath, adaptMcp)
-      Object.assign(mcpServers, loaded.browser)
-      Object.assign(nativeMcpServers, loaded.native)
+      standardMcp.set(standardMcpPath, loaded)
+      takeMcp(loaded)
     } catch (e) {
       errors.push({
         type: 'mcp-config-invalid',
@@ -581,22 +586,24 @@ export async function assemblePluginAt(
         : [manifest.mcpServers]
       for (const relPath of mcpPaths) {
         const mcpFilePath = joinRuntimePath(pluginPath, relPath)
-        // A standard file named again in the manifest is read once.
-        if (readMcpPaths.has(mcpFilePath)) continue
+        // A standard file named again is read once, and its servers win over those of the files named before it.
+        const known = standardMcp.get(mcpFilePath)
+        if (known !== undefined) {
+          if (known) takeMcp(known)
+          continue
+        }
         if (!(await pathExists(fs, mcpFilePath))) {
           errors.push({
             type: 'path-not-found',
             source,
             plugin: manifest.name,
             path: mcpFilePath,
-            component: 'commands',
+            component: 'mcpServers',
           })
           continue
         }
         try {
-          const loaded = await loadMcpFile(fs, mcpFilePath, adaptMcp)
-          Object.assign(mcpServers, loaded.browser)
-          Object.assign(nativeMcpServers, loaded.native)
+          takeMcp(await loadMcpFile(fs, mcpFilePath, adaptMcp))
         } catch (e) {
           errors.push({
             type: 'mcp-config-invalid',
