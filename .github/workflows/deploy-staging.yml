@@ -141,6 +141,20 @@ jobs:
           echo "::error::$ORIGIN/runtime/v$V/build-info.json reports '${GOT:-nothing}', not $CANDIDATE_ID"
           exit 1
 
+      - name: Check the kept builds still open
+        if: ${{ env.SITE == 'preview' }}
+        env:
+          V: ${{ steps.meta.outputs.interface_version }}
+        run: |
+          set -uo pipefail
+          BASE="https://$SITE.velloc.app/runtime/v$V"
+          FAILED=0
+          for KEY in $(jq -r '.keptEntries[]?' "candidate/site/runtime/v$V/build-info.json"); do
+            curl -fsS --retry 5 --retry-all-errors --max-time 20 -o /dev/null "$BASE/b/$KEY/" \
+              || { echo "::error::$BASE/b/$KEY/ does not open"; FAILED=1; }
+          done
+          exit "$FAILED"
+
       # Security: a 404 must never be cacheable; `_headers` cannot condition
       # on status, so the zone's response header rule sets no-store (G-3).
       - name: Check 404s are not cacheable
