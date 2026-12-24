@@ -13,7 +13,7 @@
  * runtime.
  */
 import { MicrophoneRefused, type CallMicrophone } from './callMicrophone'
-import { isMisheardReading, isReadingEcho, longerThanAnswer, wordsOverReading } from './readingEcho'
+import { bare, isMisheardReading, isReadingEcho, longerThanAnswer, wordsOverReading } from './readingEcho'
 import {
   dictationFailureOf,
   joinDictation,
@@ -244,6 +244,8 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let seen = 0
   // How many of the results seen will not change any more.
   let settled = 0
+  // The unfinished phrase last dropped during a reading, as letters only.
+  let dropped = ''
   let countdown: ReturnType<typeof setTimeout> | null = null
   // Whether the recognizer has finished the phrase in `heard`, and the timer
   // that takes an unfinished one for finished once it stays as it is.
@@ -499,6 +501,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
         if (barging) falseAlarms = Math.min(falseAlarms + 1, FALSE_ALARM_LIMIT)
         if (waiting) {
           // A phrase still going on stays: more of it makes it long enough.
+          dropped = bare(heard)
           kept = ''
           heard = ''
           from = settled
@@ -596,6 +599,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     from = 0
     seen = 0
     settled = 0
+    dropped = ''
     let opened = false
     // An error other than silence: a recognition that ends with one counts
     // toward giving up even though the microphone opened.
@@ -623,6 +627,11 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       settled = whole ? count : Math.max(0, count - 1)
       const final = whole && count > from
       const text = spokenText(event.results, from)
+      // Dropped during the reading, and finished only after it: still dropped.
+      if (!reading && dropped && bare(text) === dropped) {
+        if (final) from = count
+        return
+      }
       // Nothing new was said: what counts down keeps doing so.
       const same = text === heard && (countdown !== null || quiet !== null)
       if (same && (!final || heardWhole)) return
@@ -639,7 +648,10 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
           if (kept.trim()) startCountdown()
           else if (restoreTimer === null) endBarge()
         }
-        if (!final) return
+        if (!final) {
+          if (reading) dropped = bare(text)
+          return
+        }
         from = count
         if (longerThanAnswer(text)) leaks += 1
         if (reading && !mayListenOver()) hold()
