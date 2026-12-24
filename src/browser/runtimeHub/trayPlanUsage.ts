@@ -1,7 +1,7 @@
 /**
- * The desktop tray menu's providers: every provider the person has set up, with its quota windows and
- * money figures. The host words them in its own language. Each change of the provider-usage table, the
- * provider settings or the registered providers is handed over, and figures nobody asked for lately are
+ * The desktop tray menu's providers: every provider the person has set up that has figures to show, with
+ * its quota windows and money. The host words them in its own language. Each change of the provider-usage
+ * table, the provider settings or the registered providers is handed over, and missing or old figures are
  * read, so the menu has them for a provider no session uses.
  */
 import type { BrowserBridgeTransport } from '../bridge/browserBridgeProtocol'
@@ -10,7 +10,6 @@ import type { PlanUsageAmount, PlanUsageWindow } from '../../models/usage/planUs
 import type { ProviderUsageEntry, ProviderUsageState } from '../../models/usage/providerUsageState'
 import { hostProviderName, onHostProviderNamesChanged } from '../../config/hostProviderIcons'
 import { getProviderDefinition, onProviderRegistryChanged } from '../../config/nexusModelConfig/providers'
-import { reportsUsage } from '../../models/drivers/providerDocuments'
 import {
   onProviderUsageChanged,
   providerUsageState,
@@ -32,10 +31,13 @@ export type TrayPlanUsageSender = (groups: HostPlanUsageGroup[]) => Promise<void
 export const TRAY_USAGE_CHECK_MS = 30_000
 /** Figures older than this are read again. */
 export const TRAY_USAGE_MAX_AGE_MS = 30 * 60_000
-/** A read that failed is tried again after this. */
-export const TRAY_USAGE_RETRY_MS = 5 * 60_000
-/** How long one provider's read may hold up the next one's. */
-export const TRAY_USAGE_READ_WAIT_MS = 60_000
+/** A read that failed is tried again after this, then after twice as long each time, up to the limit. */
+export const TRAY_USAGE_RETRY_MS = 60_000
+export const TRAY_USAGE_MAX_RETRY_MS = 5 * 60_000
+/** The same for an answer with no figures, up to `TRAY_USAGE_MAX_AGE_MS`: a plugin's idle worker has to get to exit. */
+export const TRAY_USAGE_EMPTY_RETRY_MS = 5 * 60_000
+/** After a provider is set up or registered, how long until its figures are read: the host gets its settings first. */
+export const TRAY_USAGE_SETTLE_MS = 5_000
 
 function hostWindow(window: PlanUsageWindow): HostPlanUsageGroup['windows'][number] {
   return {
@@ -78,47 +80,57 @@ export function trayProviderIds(): string[] {
     .map(([id]) => id)
 }
 
-/** One group per provider, in the order given. */
+function hasReset(window: PlanUsageWindow, now: number): boolean {
+  return window.resetsAt !== undefined && window.resetsAt <= now
+}
+
+/** One group per provider that has a figure to show, in the order given. A window that has reset is left out. */
 export function trayPlanUsageGroups(
   providerIds: readonly string[],
   state: ProviderUsageState,
-  label: (providerId: string) => string = trayProviderLabel,
+  options: { label?: (providerId: string) => string; now?: number } = {},
 ): HostPlanUsageGroup[] {
-  return providerIds.map(providerId => {
+  const { label = trayProviderLabel, now = Date.now() } = options
+  return providerIds.flatMap(providerId => {
     const entry = state[providerId]
     const usage = entry?.usage
+    if (!usage) return []
+    const windows = usage.windows.filter(window => !hasReset(window, now)).map(hostWindow)
+    const amounts = hostAmounts(usage.amounts ?? [])
+    if (windows.length === 0 && amounts.length === 0) return []
     const name = label(providerId)
-    const amounts = hostAmounts(usage?.amounts ?? [])
-    return {
-      title: usage?.planName ? `${name} · ${usage.planName}` : name,
-      // The host refuses a time that is not positive, also where it shows none.
-      readAt: (usage && (entry?.readAt ?? entry?.checkedAt)) || 1,
-      windows: (usage?.windows ?? []).map(hostWindow),
+    return [{
+      title: usage.planName ? `${name} · ${usage.planName}` : name,
+      readAt: entry.readAt ?? entry.checkedAt,
+      windows,
       ...(amounts.length > 0 ? { amounts } : {}),
-      ...(reportsUsage(providerId) ? {} : { reportsUsage: false }),
-    }
+    }]
   })
 }
 
-function isReadDue(entry: ProviderUsageEntry | undefined): boolean {
+function hasFigures(entry: ProviderUsageEntry): boolean {
+  return !!entry.usage && (entry.usage.windows.length > 0 || !!entry.usage.amounts?.length)
+}
+
+/** `misses`: how many reads in a row have failed or had no figures. */
+function isReadDue(entry: ProviderUsageEntry | undefined, misses: number): boolean {
   if (!entry) return true
-  return Date.now() - entry.checkedAt >= (entry.error === undefined ? TRAY_USAGE_MAX_AGE_MS : TRAY_USAGE_RETRY_MS)
-}
-
-/** Resolves when `read` does, or after `TRAY_USAGE_READ_WAIT_MS`: a read has no time limit of its own. */
-async function waitForRead(read: Promise<unknown>): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const limit = new Promise<void>(resolve => {
-    timer = setTimeout(resolve, TRAY_USAGE_READ_WAIT_MS)
-  })
-  await Promise.race([read, limit])
-  clearTimeout(timer)
+  const now = Date.now()
+  const age = now - entry.checkedAt
+  const longer = 2 ** Math.max(0, misses - 1)
+  if (entry.error !== undefined) return age >= Math.min(TRAY_USAGE_RETRY_MS * longer, TRAY_USAGE_MAX_RETRY_MS)
+  if (!hasFigures(entry)) return age >= Math.min(TRAY_USAGE_EMPTY_RETRY_MS * longer, TRAY_USAGE_MAX_AGE_MS)
+  if (age >= TRAY_USAGE_MAX_AGE_MS) return true
+  // A window that had reset before the read is what the provider reports: asking again changes nothing.
+  const resetSince = (window: PlanUsageWindow) => hasReset(window, now) && !hasReset(window, entry.checkedAt)
+  return age >= TRAY_USAGE_RETRY_MS && (entry.usage?.windows.some(resetSince) ?? false)
 }
 
 /**
  * Follows the usage table, the provider settings, the registered providers and the host's names for them
- * until the returned function is called. What the host already has is not sent again. A failed send is traced; the next change sends
- * again. `transport` carries the usage reads, one provider at a time.
+ * until the returned function is called. What the host already has is not sent again. A failed send is
+ * traced, and sent again at the next change or check. `transport` carries the usage reads; no provider's
+ * read waits for another's.
  */
 export function installTrayPlanUsage(
   sender: () => TrayPlanUsageSender | null,
@@ -140,28 +152,42 @@ export function installTrayPlanUsage(
     })
   }
 
-  let reading = false
-  const readOldFigures = async () => {
-    if (reading) return
-    reading = true
-    try {
-      for (const providerId of trayProviderIds()) {
-        const bridge = transport()
-        if (!bridge || !sender()) return
-        if (isReadDue(providerUsageState()[providerId])) await waitForRead(refreshProviderUsage(bridge, providerId))
-      }
-    } finally {
-      reading = false
+  const misses = new Map<string, number>()
+  const reading = new Set<string>()
+  const readMissing = () => {
+    const bridge = transport()
+    if (!bridge || !sender()) return
+    for (const providerId of trayProviderIds()) {
+      if (reading.has(providerId)) continue
+      if (!isReadDue(providerUsageState()[providerId], misses.get(providerId) ?? 0)) continue
+      reading.add(providerId)
+      void refreshProviderUsage(bridge, providerId).then(entry => {
+        reading.delete(providerId)
+        if (!entry || (entry.error === undefined && hasFigures(entry))) misses.delete(providerId)
+        else misses.set(providerId, (misses.get(providerId) ?? 0) + 1)
+      })
     }
   }
-  const timer = setInterval(() => void readOldFigures(), TRAY_USAGE_CHECK_MS)
+  const timer = setInterval(() => {
+    // Also for a host that came after the last change, and a window that has reset since.
+    update()
+    readMissing()
+  }, TRAY_USAGE_CHECK_MS)
+
+  let settling: ReturnType<typeof setTimeout> | undefined
+  const followProviders = () => {
+    update()
+    clearTimeout(settling)
+    settling = setTimeout(readMissing, TRAY_USAGE_SETTLE_MS)
+  }
 
   const stops = [
     onProviderUsageChanged(update),
-    onRuntimeProviderConfigsChanged(update),
-    onProviderRegistryChanged(update),
+    onRuntimeProviderConfigsChanged(followProviders),
+    onProviderRegistryChanged(followProviders),
     onHostProviderNamesChanged(update),
     () => clearInterval(timer),
+    () => clearTimeout(settling),
   ]
   return () => stops.forEach(stop => stop())
 }

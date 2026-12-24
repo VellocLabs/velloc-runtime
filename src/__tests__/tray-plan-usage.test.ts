@@ -7,8 +7,9 @@ import {
   installTrayPlanUsage,
   TRAY_USAGE_CHECK_MS,
   TRAY_USAGE_MAX_AGE_MS,
-  TRAY_USAGE_READ_WAIT_MS,
+  TRAY_USAGE_EMPTY_RETRY_MS,
   TRAY_USAGE_RETRY_MS,
+  TRAY_USAGE_SETTLE_MS,
   trayPlanUsageGroups,
   trayProviderIds,
 } from '../browser/runtimeHub/trayPlanUsage'
@@ -45,10 +46,10 @@ afterEach(() => {
 })
 
 describe('trayPlanUsageGroups', () => {
-  it('gives every provider a group, with its plan, quota windows and money', () => {
+  it('gives a group to each provider with figures, with its plan, quota windows and money', () => {
     expect(
       trayPlanUsageGroups(
-        ['a', 'money', 'failed', 'unread', 'silent'],
+        ['a', 'money', 'failed', 'unread', 'empty', 'reset'],
         {
           a: {
             checkedAt: 9,
@@ -58,6 +59,7 @@ describe('trayPlanUsageGroups', () => {
               windows: [
                 { kind: 'five_hour', usedPercent: 6, resetsAt: 100 },
                 { kind: 'daily', subject: 'free_requests', usedPercent: 2 },
+                { kind: 'weekly', usedPercent: 90, resetsAt: 50 },
               ],
             },
           },
@@ -75,8 +77,14 @@ describe('trayPlanUsageGroups', () => {
             },
           },
           failed: { checkedAt: 9, error: 'HTTP 401' },
+          empty: {
+            checkedAt: 9,
+            readAt: 9,
+            usage: { windows: [], amounts: [{ kind: 'available', amount: 3, currency: 'USD' }] },
+          },
+          reset: { checkedAt: 9, readAt: 9, usage: { windows: [{ kind: 'daily', usedPercent: 4, resetsAt: 50 }] } },
         },
-        id => id.toUpperCase(),
+        { label: id => id.toUpperCase(), now: 50 },
       ),
     ).toEqual([
       {
@@ -97,9 +105,6 @@ describe('trayPlanUsageGroups', () => {
           { kind: 'spent_total', amount: 8, currency: 'USD' },
         ],
       },
-      { title: 'FAILED', readAt: 1, windows: [] },
-      { title: 'UNREAD', readAt: 1, windows: [] },
-      { title: 'SILENT', readAt: 1, windows: [], reportsUsage: false },
     ])
   })
 })
@@ -127,7 +132,6 @@ describe('trayProviderIds', () => {
 })
 
 describe('installTrayPlanUsage', () => {
-  const unread = { title: 'Acme', readAt: 1, windows: [] }
   let stop = () => {}
   let sent: HostPlanUsageGroup[][] = []
   const install = () => {
@@ -159,32 +163,50 @@ describe('installTrayPlanUsage', () => {
     expect(sent[1]?.[0]?.readAt).toBe(4_000)
   })
 
-  it('follows the providers that are set up, named as the person named them', () => {
+  it('leaves out a provider with nothing to show until it has figures', async () => {
+    install()
+    setRuntimeProviderConfigs({ acme: { apiKey: 'k' }, silent: { apiKey: 'k' } })
+    expect(sent).toEqual([[]])
+    fetchUsage.mockResolvedValueOnce(undefined)
+    await refreshProviderUsage(host, 'acme', { now: 1 })
+    expect(sent).toHaveLength(1)
+    fetchUsage.mockResolvedValueOnce(weekly)
+    await refreshProviderUsage(host, 'acme', { force: true, now: 2 })
+    expect(sent.at(-1)).toEqual([{ title: 'Acme', readAt: 2, ...weekly }])
+  })
+
+  it('follows the providers that are set up, named as the person named them', async () => {
+    fetchUsage.mockResolvedValue(weekly)
+    await refreshProviderUsage(host, 'acme', { now: 5 })
+    await refreshProviderUsage(host, 'other', { now: 5 })
+    const acme = { title: 'Acme', readAt: 5, ...weekly }
     install()
     setRuntimeProviderConfigs({ acme: { apiKey: 'k' }, other: { apiKey: 'k', displayName: 'My relay' } })
-    expect(sent).toEqual([[unread, { title: 'My relay', readAt: 1, windows: [] }]])
+    expect(sent).toEqual([[acme, { ...acme, title: 'My relay' }]])
     setRuntimeProviderConfigs({ acme: { apiKey: 'k2' }, other: { apiKey: 'k', displayName: 'My relay' } })
     expect(sent).toHaveLength(1)
     setRuntimeProviderConfigs({ acme: { apiKey: 'k' } })
-    expect(sent[1]).toEqual([unread])
+    expect(sent[1]).toEqual([acme])
   })
 
-  it("takes a provider's name from the host's catalog once that is read", () => {
+  it("takes a provider's name from the host's catalog once that is read", async () => {
     install()
-    setRuntimeProviderConfigs({ acme: { apiKey: 'k' } })
-    expect(sent).toEqual([[unread]])
+    fetchUsage.mockResolvedValue(weekly)
+    await refreshProviderUsage(host, 'acme', { now: 5 })
     const catalog = { providers: [{ id: 'acme', label: 'AcMe', models: [] }] } as unknown as BrowserLlmCatalog
     publishHostProviderIcons(catalog)
     publishHostProviderIcons(catalog)
-    expect(sent.slice(1)).toEqual([[{ ...unread, title: 'AcMe' }]])
+    expect(sent.map(groups => groups[0]?.title)).toEqual(['Acme', 'AcMe'])
   })
 
-  it("follows a plugin's provider as the plugin is turned on and off", () => {
+  it("follows a plugin's provider as the plugin is turned on and off", async () => {
+    fetchUsage.mockResolvedValue(weekly)
+    await refreshProviderUsage(host, 'mod.zeta.main', { now: 5 })
     install()
     setRuntimeProviderConfigs({ 'mod.zeta.main': { apiKey: 'k', source: 'mod' } })
     expect(sent).toEqual([[]])
     pluginProvider('mod.zeta.main')
-    expect(sent.at(-1)).toEqual([{ title: 'Zeta', readAt: 1, windows: [] }])
+    expect(sent.at(-1)).toEqual([{ title: 'Zeta', readAt: 5, ...weekly }])
     unregisterModProviderDefinition('mod.zeta.main')
     expect(sent.at(-1)).toEqual([])
   })
@@ -227,24 +249,88 @@ describe('installTrayPlanUsage', () => {
     expect(fetchUsage).toHaveBeenCalledTimes(2)
   })
 
-  it('tries a failed read again soon', async () => {
+  it('reads every provider soon after they are set up, whichever is in use', async () => {
     vi.useFakeTimers()
-    fetchUsage.mockRejectedValueOnce(new Error('offline')).mockResolvedValue(weekly)
+    fetchUsage.mockResolvedValue(weekly)
+    install()
+    setRuntimeProviderConfigs({ acme: { apiKey: 'k' }, other: { apiKey: 'k' } })
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_SETTLE_MS)
+    expect(fetchUsage.mock.calls.map(call => call[1])).toEqual(['acme', 'other'])
+    expect(sent.at(-1)?.map(group => group.title)).toEqual(['Acme', 'Other'])
+  })
+
+  it('tries a failed read again soon, then less often', async () => {
+    vi.useFakeTimers()
+    fetchUsage.mockRejectedValue(new Error('offline'))
     install()
     await vi.advanceTimersByTimeAsync(TRAY_USAGE_CHECK_MS)
     expect(fetchUsage).toHaveBeenCalledTimes(1)
     await vi.advanceTimersByTimeAsync(TRAY_USAGE_RETRY_MS)
     expect(fetchUsage).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_RETRY_MS)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+    fetchUsage.mockResolvedValue(weekly)
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_RETRY_MS)
+    expect(fetchUsage).toHaveBeenCalledTimes(3)
     expect(sent.at(-1)?.[0]).toMatchObject(weekly)
   })
 
-  it('reads the other providers when one never answers', async () => {
+  it('reads the other providers while one never answers', async () => {
     vi.useFakeTimers()
     fetchUsage.mockImplementation((_host, id) => (id === 'acme' ? new Promise(() => {}) : Promise.resolve(weekly)))
     setRuntimeProviderConfigs({ acme: { apiKey: 'k' }, other: { apiKey: 'k' } })
     install()
-    await vi.advanceTimersByTimeAsync(TRAY_USAGE_CHECK_MS + TRAY_USAGE_READ_WAIT_MS)
-    expect(sent.at(-1)?.[1]).toMatchObject(weekly)
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_CHECK_MS)
+    expect(sent.at(-1)).toMatchObject([{ title: 'Other', ...weekly }])
+  })
+
+  it('takes a window away once it has reset, and reads the provider again', async () => {
+    vi.useFakeTimers()
+    const resetsAt = Date.now() + TRAY_USAGE_CHECK_MS + TRAY_USAGE_RETRY_MS
+    fetchUsage.mockResolvedValueOnce({ windows: [{ kind: 'five_hour', usedPercent: 80, resetsAt }] })
+    install()
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_CHECK_MS)
+    expect(sent.at(-1)).toHaveLength(1)
+    fetchUsage.mockResolvedValue(weekly)
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_RETRY_MS)
+    expect(sent.at(-2)).toEqual([])
+    expect(sent.at(-1)?.[0]).toMatchObject(weekly)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks again after an answer with no figures, less often each time', async () => {
+    vi.useFakeTimers()
+    fetchUsage.mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined).mockResolvedValue(weekly)
+    install()
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_CHECK_MS)
+    expect(sent.at(-1)).toEqual([])
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_EMPTY_RETRY_MS)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_EMPTY_RETRY_MS)
+    expect(fetchUsage).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_EMPTY_RETRY_MS)
+    expect(fetchUsage).toHaveBeenCalledTimes(3)
+    expect(sent.at(-1)?.[0]).toMatchObject(weekly)
+  })
+
+  it('does not keep asking a provider whose answer names a reset that has passed', async () => {
+    vi.useFakeTimers()
+    fetchUsage.mockResolvedValue({ windows: [{ kind: 'five_hour', usedPercent: 80, resetsAt: Date.now() - 1 }] })
+    install()
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_CHECK_MS + 5 * TRAY_USAGE_RETRY_MS)
+    expect(fetchUsage).toHaveBeenCalledTimes(1)
+  })
+
+  it('hands the figures to a host that comes after them', async () => {
+    vi.useFakeTimers()
+    fetchUsage.mockResolvedValue(weekly)
+    await refreshProviderUsage(host, 'acme')
+    const send = vi.fn(async () => {})
+    let sender: null | typeof send = null
+    stop = installTrayPlanUsage(() => sender, () => host)
+    sender = send
+    await vi.advanceTimersByTimeAsync(TRAY_USAGE_CHECK_MS)
+    expect(send).toHaveBeenCalledTimes(1)
   })
 
   it('reads nothing for a host without the menu', async () => {

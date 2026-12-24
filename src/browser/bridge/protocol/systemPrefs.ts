@@ -7,11 +7,11 @@
 /** Listed in the host manifest by a host whose tray menu shows plan usage. */
 export const PLAN_USAGE_PRIMITIVE = 'systemPrefs.setPlanUsage'
 
-/** One set-up provider, a submenu of the tray menu; times are epoch ms. */
+/** One set-up provider with figures, a submenu of the tray menu; times are epoch ms. */
 export type HostPlanUsageGroup = {
   /** Brand and plan name, shown as it is. */
   title: string
-  /** When the figures were read from the provider; positive, and not shown, without any. */
+  /** When the figures were read from the provider; positive. */
   readAt: number
   windows: Array<{
     kind: 'five_hour' | 'daily' | 'weekly' | 'monthly' | 'free_requests'
@@ -24,8 +24,6 @@ export type HostPlanUsageGroup = {
     amount: number
     currency: string
   }>
-  /** False: the provider has no usage to ask for. */
-  reportsUsage?: boolean
 }
 
 export type SystemPrefsBridgeActionMap = {
