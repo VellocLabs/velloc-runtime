@@ -69,9 +69,12 @@ export interface BridgeRequestRouterHost {
    * that arrives then waits until this is false.
    */
   hasLiveTurn?(): boolean
+  /** Whether any session runs a turn now; one that waits on the person does not count. */
+  hasRunningTurn?(): boolean
 }
 
 const PENDING_HOST_PORT_RECHECK_MS = 2000
+const PAGE_HOLD_RECHECK_MS = 2000
 
 type SessionEventForwarder = {
   inFlightRequests: number
@@ -95,6 +98,10 @@ export class BridgeRequestRouter {
   private pendingRecheck: ReturnType<typeof setInterval> | null = null
   /** The live window's port, watched so a pending runtime host page's port takes over if it closes. */
   private liveWindowPort: MessagePort | null = null
+  /** The window's port whose page was asked to stay, or null. */
+  private heldWindowPort: MessagePort | null = null
+  private holdRecheck: ReturnType<typeof setInterval> | null = null
+  private readonly holdPageOf = new WeakMap<MessagePort, (held: boolean) => void>()
   private unsubscribeBroadcastEvents: (() => void) | null = null
   private readonly sessionEventForwarders = new Map<
     DirectPortBridgeTransport,
@@ -151,8 +158,15 @@ export class BridgeRequestRouter {
    * mid-turn would strand the turn's browser tool state on the old port (F-21). A window's port
    * that arrives while one is held means the window reloaded and its registry is gone: the held
    * port takes over then, and the new window's port goes on standby.
+   *
+   * `holdPage` asks the window page behind `port` to outlive its window (true) or lets it go: held
+   * while its port is the live one and any session runs a turn, not one waiting on the person (P-2).
    */
-  setHostPort(port: MessagePort, opts: { fromRuntimeHost?: boolean } = {}): void {
+  setHostPort(
+    port: MessagePort,
+    opts: { fromRuntimeHost?: boolean; holdPage?: (held: boolean) => void } = {},
+  ): void {
+    if (opts.holdPage) this.holdPageOf.set(port, opts.holdPage)
     if (opts.fromRuntimeHost && this.directTransport && !this.runtimeHostPort && this.host.hasLiveTurn?.()) {
       this.holdRuntimeHostPort(port)
       return
@@ -179,6 +193,24 @@ export class BridgeRequestRouter {
       return
     }
     this.attachWindowPort(port)
+  }
+
+  /** Called on every session status change: a turn may have started or ended. */
+  onSessionStatusChanged(): void {
+    this.onSessionIdle()
+    this.syncWindowPageHold()
+  }
+
+  private syncWindowPageHold(): void {
+    const wanted = this.liveWindowPort && this.host.hasRunningTurn?.() ? this.liveWindowPort : null
+    const held = this.heldWindowPort
+    if (wanted === held) return
+    this.heldWindowPort = wanted
+    if (held) this.holdPageOf.get(held)?.(false)
+    if (wanted) this.holdPageOf.get(wanted)?.(true)
+    if (this.holdRecheck !== null) clearInterval(this.holdRecheck)
+    // A session removed mid-turn ends it without a status change.
+    this.holdRecheck = wanted ? setInterval(() => this.syncWindowPageHold(), PAGE_HOLD_RECHECK_MS) : null
   }
 
   /**
@@ -267,6 +299,7 @@ export class BridgeRequestRouter {
     this.directTransport?.dispose()
     this.directTransport = null
     this.host.onDirectTransportChanged(null)
+    this.syncWindowPageHold()
   }
 
   private runtimeHostPortClosed(port: MessagePort): void {
@@ -304,6 +337,7 @@ export class BridgeRequestRouter {
       }
     })
     this.host.onDirectTransportChanged(transport)
+    this.syncWindowPageHold()
   }
 
   private routeDirectRequest(

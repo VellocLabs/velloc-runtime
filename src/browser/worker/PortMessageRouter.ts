@@ -28,7 +28,8 @@ export interface PortMessageRouterHost {
   // Per-session envelope (worker.init / worker.submitMessage / …).
   handleSessionMessage(port: MessagePort, message: SessionWorkerInboundMessage): void
   // Bridge plumbing.
-  setHostBridgePort(port: MessagePort, fromRuntimeHost: boolean): void
+  /** `holdPage`, for a window's port, asks the page behind it to outlive its window or lets it go. */
+  setHostBridgePort(port: MessagePort, fromRuntimeHost: boolean, holdPage?: (held: boolean) => void): void
   /** The window page behind a `setHostBridgePort` port is gone. */
   hostBridgePortGone(port: MessagePort): void
   // `port.disconnect`: the page is unloading — release everything this port
@@ -168,8 +169,12 @@ export class PortMessageRouter {
         if (bridgePort) {
           // Before the port: whatever the attach starts reads the facts.
           rememberHostFacts(normalizeHostFacts(message.hostFacts))
-          this.host.setHostBridgePort(bridgePort, message.owner === 'runtime-host')
-          if (message.owner !== 'runtime-host') ownByPage(port, () => this.host.hostBridgePortGone(bridgePort))
+          if (message.owner === 'runtime-host') {
+            this.host.setHostBridgePort(bridgePort, true)
+            return
+          }
+          this.host.setHostBridgePort(bridgePort, false, held => port.postMessage({ type: 'port.holdPage', held }))
+          ownByPage(port, () => this.host.hostBridgePortGone(bridgePort))
         }
         return
       }

@@ -34,6 +34,7 @@ export function createBridgeRouter(manager: SharedWorkerSessionManager): BridgeR
     listSessionIds: () => manager.sessions.keys(),
     hasLiveTurn: () =>
       [...manager.sessions.values()].some(entry => entry.worker.isBusy() || entry.worker.isHaltedOnUser()),
+    hasRunningTurn: () => [...manager.sessions.values()].some(entry => entry.worker.isBusy()),
     onDirectTransportChanged: transport => {
       manager.runtimeHub.handleDirectTransportChanged(transport)
       if (transport) {

@@ -318,6 +318,12 @@ export type SharedWorkerOutboundMessage =
       retiring?: true
     }
   | {
+      // To the window page whose host port the runtime uses: stay when the window closes (`held`),
+      // since a turn runs over that port, or no longer.
+      type: 'port.holdPage'
+      held: boolean
+    }
+  | {
       // Manager-sourced broadcast of the session's saved "next message".
       // Emitted when a running-session submit is appended to
       // `SessionEntry.pendingMessage` (`reason:'appended'`, full text) and when
