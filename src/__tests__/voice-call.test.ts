@@ -313,6 +313,48 @@ describe('a voice call', () => {
     expect(sent).toEqual([['第一段还有第二段', 'normal']])
   })
 
+  it('sends a phrase the recognizer does not finish, and hears the next one', () => {
+    const { call, current, recognizers, sent } = setup()
+    call.start()
+    current().hear(['帮我看一下', false])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS - 1)
+    expect(sent).toEqual([])
+    vi.advanceTimersByTime(1)
+    expect(sent).toEqual([['帮我看一下', 'normal']])
+    expect(recognizers).toHaveLength(2)
+    current().hear(['再跑一遍测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(sent.at(-1)).toEqual(['再跑一遍测试', 'normal'])
+  })
+
+  it('goes on counting down when the phrase is finished late, and obeys a command in it', () => {
+    const { call, current, sent } = setup()
+    call.start()
+    current().hear(['帮我看一下', false])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS - 500)
+    current().hear(['帮我看一下', true])
+    vi.advanceTimersByTime(500)
+    expect(sent).toEqual([['帮我看一下', 'normal']])
+    current().hear(['帮我看一下', true], ['再看日志发送', false])
+    vi.advanceTimersByTime(BARGE_RESTORE_MS + 100)
+    current().hear(['帮我看一下', true], ['再看日志发送', true])
+    expect(sent.at(-1)).toEqual(['再看日志', 'normal'])
+  })
+
+  it('does not read on over a phrase the recognizer has not finished', () => {
+    const { call, current, speaker, sent } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('第一句很长很长。', false)
+    current().hear(['跑测试', true], ['先换个问题', false])
+    expect(speaker.ducked).toBe(true)
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS - 1)
+    expect(speaker.ducked).toBe(true)
+    vi.advanceTimersByTime(1)
+    expect(sent.at(-1)).toEqual(['先换个问题', 'normal'])
+  })
+
   it('hears what is said in the place of a result with no words', () => {
     const { call, current, sent } = setup()
     call.start()

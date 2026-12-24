@@ -245,6 +245,10 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   // How many of the results seen will not change any more.
   let settled = 0
   let countdown: ReturnType<typeof setTimeout> | null = null
+  // Whether the recognizer has finished the phrase in `heard`, and the timer
+  // that takes an unfinished one for finished once it stays as it is.
+  let heardWhole = false
+  let quiet: ReturnType<typeof setTimeout> | null = null
   let restoreTimer: ReturnType<typeof setTimeout> | null = null
   let thinkingWait: ReturnType<typeof setTimeout> | null = null
   let silentRestarts = 0
@@ -287,7 +291,13 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
 
   const showResting = () => show(awaitingReply ? (reading ? 'speaking' : 'thinking') : 'listening')
 
+  const clearQuiet = () => {
+    if (quiet !== null) clearTimeout(quiet)
+    quiet = null
+  }
+
   const clearCountdown = () => {
+    clearQuiet()
     if (countdown === null) return
     clearTimeout(countdown)
     countdown = null
@@ -322,6 +332,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   }
 
   const closeMicrophone = () => {
+    clearQuiet()
     const closing = recognizer
     if (!closing) return
     recognizer = null
@@ -424,6 +435,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   const commit = (how: VoiceSendHow) => {
     clearCountdown()
     const said = draft().trim()
+    const unfinished = heard !== '' && !heardWhole
     drop()
     if (!said || ended) {
       endBarge()
@@ -448,12 +460,18 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       show('listening')
       listen()
     }, VOICE_CALL_THINKING_TIMEOUT_MS)
+    // What the person says next would go on in the phrase just sent.
+    if (unfinished) {
+      closeMicrophone()
+      listen()
+    }
     options.send(said, how)
   }
 
   // What is waiting is sent after a pause, where the settings let a pause
   // send; over a reading only once it is long enough to be meant.
-  const startCountdown = () => {
+  // `since`: how long the person has been quiet already.
+  const startCountdown = (since = 0) => {
     clearCountdown()
     const settings = config()
     const text = draft().trim()
@@ -463,8 +481,8 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       countdown = null
       options.onCountdown?.(null)
       commit('normal')
-    }, settings.pauseMs)
-    options.onCountdown?.(Date.now() + settings.pauseMs)
+    }, Math.max(0, settings.pauseMs - since))
+    options.onCountdown?.(Date.now() + Math.max(0, settings.pauseMs - since))
   }
 
   // Enough of the person's own words (`own`) over a reading lower or pause it.
@@ -606,7 +624,8 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       const final = whole && count > from
       const text = spokenText(event.results, from)
       // Nothing new was said: what counts down keeps doing so.
-      if (countdown !== null && text === heard) return
+      const same = text === heard && (countdown !== null || quiet !== null)
+      if (same && (!final || heardWhole)) return
       const own =
         reading || Date.now() < echoUntil ? wordsOverReading(text, recentlyRead.join(' ')) : 0
       // An answer already taken for the person's stays theirs while it goes on.
@@ -625,9 +644,20 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
         return
       }
       heard = text
-      clearCountdown()
-      options.onHeard?.(draft())
-      if (heard && reading) talkedOver(own)
+      heardWhole = final
+      if (!same) {
+        clearCountdown()
+        options.onHeard?.(draft())
+      }
+      // A recognizer can take ten seconds to finish a phrase: one that stays as
+      // it is counts as finished before a reading that made way for it goes on.
+      if (heard && !final) {
+        quiet = setTimeout(() => {
+          quiet = null
+          if (countdown === null) startCountdown(BARGE_RESTORE_MS)
+        }, BARGE_RESTORE_MS)
+      }
+      if (heard && reading && !same) talkedOver(own)
       if (!final) return
       const command = matchVoiceCommand(draft(), config().phrases)
       if (command) {
@@ -637,7 +667,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
         act(command.action)
         return
       }
-      startCountdown()
+      if (countdown === null || !same) startCountdown()
     }
     next.onerror = event => {
       if (recognizer !== next) return
