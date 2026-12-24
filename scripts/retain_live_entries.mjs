@@ -6,9 +6,9 @@
 // Adds files, never replaces one, except `keptEntries` in the staged
 // build-info.json: the earlier builds the staged site holds, newest first, read
 // back by the next run. An entry is added only whole: its pages and every asset
-// its manifest names. One the site no longer has (400, 403, 404 or 410) or that is malformed
-// is left out with a warning. Any other failed read exits 1, so the caller
-// deploys nothing: what a deploy leaves out is gone for good.
+// its manifest names. One the site no longer has (400, 403, 404 or 410) or that
+// is malformed is left out with a warning. Any other failed read exits 1, so the
+// caller deploys nothing: what a deploy leaves out is gone for good.
 // Plain .mjs with no src/ imports: it runs under plain Node in CI.
 import fs from 'node:fs'
 import path from 'node:path'
@@ -39,6 +39,15 @@ export function entriesToKeep(liveInfo, ownKey, limit = KEPT_ENTRIES) {
   const keys = [liveInfo?.buildKey, ...kept]
     .filter(key => typeof key === 'string' && BUILD_KEY.test(key) && key !== ownKey)
   return [...new Set(keys)].sort().reverse().slice(0, limit)
+}
+
+/** The asset paths a build's manifest names; a manifest that does not parse is no build to keep. */
+function manifestAssets(text) {
+  try {
+    return JSON.parse(text).assets.map(asset => String(asset.url))
+  } catch {
+    throw new GoneError('its manifest cannot be read')
+  }
 }
 
 function countFiles(dir) {
@@ -99,8 +108,7 @@ export async function retainLiveEntries({
           throw new GoneError(`${name} is of another build`)
         }
       }
-      const { assets } = JSON.parse(String(pages.get('assets-manifest.json')))
-      const wanted = assets.map(asset => asset.url)
+      const wanted = manifestAssets(String(pages.get('assets-manifest.json')))
       const bad = wanted.find(url => !ASSET_PATH.test(url))
       if (bad !== undefined) throw new GoneError(`the manifest names '${bad}'`)
       const missing = [...new Set(wanted)].filter(url => !fs.existsSync(path.join(tree, url)))

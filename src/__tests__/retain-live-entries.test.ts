@@ -88,6 +88,12 @@ describe('retainLiveEntries', () => {
     expect(warnings).toHaveLength(3)
   })
 
+  it('leaves out a build whose manifest does not parse, and keeps the rest', async () => {
+    live.set(`${BASE}b/${LIVE}/assets-manifest.json`, '<!doctype html>')
+    expect(await run()).toEqual([OLDER])
+    expect(warnings).toHaveLength(1)
+  })
+
   it('writes nothing outside the site for a manifest path that climbs', async () => {
     serve(LIVE, ['assets/../../../../escaped.js'])
     expect(await run()).toEqual([OLDER])
