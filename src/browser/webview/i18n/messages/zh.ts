@@ -3833,6 +3833,8 @@ export const zh: Messages = {
   'remote.voiceCall.hint.thinking': "正在处理",
   'remote.voiceCall.hint.speaking': "正在朗读回复",
   'remote.voiceCall.tapToInterrupt': "点按可打断",
+  'remote.voiceCall.speakToInterrupt': "说话或点按可打断",
+  'remote.voiceCall.notListening': "朗读时不听你说话，点按可打断",
   'remote.voiceCall.interrupt': "停止朗读并继续聆听",
   'remote.voiceCall.micOff': "麦克风已关闭",
   'remote.voiceCall.mute': "关闭麦克风",

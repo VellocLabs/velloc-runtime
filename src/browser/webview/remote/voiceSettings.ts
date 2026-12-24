@@ -77,7 +77,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   pauseMs: 3_000,
   whileRunning: 'queue',
   dictationSends: false,
-  bargeIn: 'lower',
+  bargeIn: 'pause',
   voice: null,
   rate: 1,
   phrases: {},

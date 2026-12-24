@@ -3893,6 +3893,8 @@ export const ja: Messages = {
   'remote.voiceCall.hint.thinking': "処理しています",
   'remote.voiceCall.hint.speaking': "返信を読み上げています",
   'remote.voiceCall.tapToInterrupt': "タップで中断",
+  'remote.voiceCall.speakToInterrupt': "話しかけるかタップで中断",
+  'remote.voiceCall.notListening': "読み上げ中は聞き取りません。タップで中断",
   'remote.voiceCall.interrupt': "読み上げを止めて聞き取りに戻る",
   'remote.voiceCall.micOff': "マイクはオフです",
   'remote.voiceCall.mute': "マイクをオフにする",

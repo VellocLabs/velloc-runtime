@@ -3926,6 +3926,8 @@ export const en = {
   'remote.voiceCall.hint.thinking': "Working on it",
   'remote.voiceCall.hint.speaking': "Reading the reply",
   'remote.voiceCall.tapToInterrupt': "Tap to interrupt",
+  'remote.voiceCall.speakToInterrupt': "Speak or tap to interrupt",
+  'remote.voiceCall.notListening': "Not listening while reading. Tap to interrupt.",
   'remote.voiceCall.interrupt': "Stop the reply and listen",
   'remote.voiceCall.micOff': "Microphone off",
   'remote.voiceCall.mute': "Turn the microphone off",

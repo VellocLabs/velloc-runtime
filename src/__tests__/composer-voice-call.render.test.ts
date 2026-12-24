@@ -43,6 +43,7 @@ import {
   type ModUiComposerRequest,
   type ModUiContextValue,
 } from '../components/assistant-ui/mod-ui-context'
+import { VoiceCallPanel } from '../components/assistant-ui/voice-call-panel'
 import { Composer } from '../components/assistant-ui/thread'
 import { TooltipProvider } from '../components/ui/tooltip'
 
@@ -96,6 +97,8 @@ function stubVoiceSupport({ speech = true } = {}) {
   page.happyDOM.setURL('http://127.0.0.1:47615/')
   vi.stubGlobal('isSecureContext', true)
   vi.stubGlobal('webkitSpeechRecognition', FakeRecognition)
+  // The recognizer's own microphone only.
+  vi.stubGlobal('AudioContext', undefined)
   vi.stubGlobal('speechSynthesis', speech ? synth : undefined)
   vi.stubGlobal('SpeechSynthesisUtterance', speech ? FakeUtterance : undefined)
 }
@@ -230,7 +233,34 @@ describe('voice conversation button', () => {
     await waitFor(() =>
       expect(screen.getByTestId('voice-call-panel').getAttribute('data-mode')).toBe('listening'),
     )
-    expect(FakeRecognition.instances).toHaveLength(1)
+    // This browser cannot take the reading out of the sound: the call did not listen meanwhile.
+    expect(mic.abort).toHaveBeenCalled()
+    await waitFor(() => expect(FakeRecognition.instances).toHaveLength(2))
+  })
+
+  it('says whether the person can talk over the reading', () => {
+    const hint = (listening: boolean) => {
+      const { container, unmount } = render(
+        createElement(
+          I18nProvider,
+          { locale: 'en' as const },
+          createElement(VoiceCallPanel, {
+            mode: 'speaking',
+            level: 0,
+            heard: '',
+            speaking: 'All tests pass.',
+            muted: false,
+            listening,
+            onInterrupt: () => {},
+          }),
+        ),
+      )
+      const text = container.querySelector('[role="status"]')!.textContent
+      unmount()
+      return text
+    }
+    expect(hint(true)).toContain('Speak or tap to interrupt')
+    expect(hint(false)).toContain('Not listening while reading. Tap to interrupt.')
   })
 
   it('sends at once on a send command and shows the countdown before a pause sends', async () => {
