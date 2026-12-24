@@ -313,6 +313,18 @@ describe('a voice call', () => {
     expect(sent).toEqual([['第一段还有第二段', 'normal']])
   })
 
+  it('hears what is said in the place of a result with no words', () => {
+    const { call, current, sent } = setup()
+    call.start()
+    current().hear(['帮我看一下', true], ['', false])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(sent).toEqual([['帮我看一下', 'normal']])
+    current().hear(['帮我看一下', true], ['再跑一遍测试', false])
+    current().hear(['帮我看一下', true], ['再跑一遍测试', true], ['', false])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(sent.at(-1)).toEqual(['再跑一遍测试', 'normal'])
+  })
+
   it('goes on counting down when the recognizer reports a result with no words', () => {
     const { call, current, sent } = setup()
     call.start()
