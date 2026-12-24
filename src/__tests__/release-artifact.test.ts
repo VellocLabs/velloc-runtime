@@ -1096,6 +1096,34 @@ describe('release workflow contract', () => {
     expect(code).not.toMatch(/beta\.velloc\.app\/.*upload|app\.velloc\.app\/.*upload/)
   })
 
+  it('ubuntu-e2e runs only by hand, in a group and on job slots of its own', () => {
+    const doc = parse(read('ubuntu-e2e.yml'))
+    expect(Object.keys(doc.on)).toEqual(['workflow_dispatch'])
+    expect(doc.on.workflow_dispatch.inputs.package.required).toBe(true)
+    expect(doc.concurrency).toEqual({ group: 'ubuntu-e2e', 'cancel-in-progress': false })
+    expect(doc.permissions).toEqual({ contents: 'read', actions: 'read' })
+    expect(doc.jobs.e2e.strategy['max-parallel']).toBe(4)
+    for (const job of Object.values<any>(doc.jobs)) expect(job['runs-on']).toBe('ubuntu-24.04')
+  })
+
+  it('ubuntu-e2e keeps the private package out of public artifacts and its token away from the tests', () => {
+    // Security: this repository is public. Anything uploaded here can be
+    // downloaded by anyone who is signed in to GitHub.
+    const doc = parse(read('ubuntu-e2e.yml'))
+    const steps = Object.values<any>(doc.jobs).flatMap(job => job.steps)
+    expect(read('ubuntu-e2e.yml')).not.toMatch(/release upload|release create|^\s*cache:/m)
+    const uploads = steps.filter(step => /upload-artifact|cache/.test(step.uses ?? ''))
+    expect(uploads.map(step => step.with.path)).toEqual(['candidate/runtime.zip', '${{ env.SUITE_DIR }}/sealed/'])
+    const withToken = steps.filter(step => JSON.stringify(step)
+      .replace("${{ secrets.E2E_PACKAGE_TOKEN != '' }}", '').includes('E2E_PACKAGE_TOKEN')
+      && step.name !== 'Check configuration')
+    expect(withToken.map(step => step.run)).toEqual([
+      'bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch', 'bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch'])
+    expect(steps.find(step => step.name === 'Check configuration').env.HAS_PACKAGE_TOKEN)
+      .toBe("${{ secrets.E2E_PACKAGE_TOKEN != '' }}")
+    expect(JSON.stringify([doc.env, ...Object.values<any>(doc.jobs).map(job => job.env)])).not.toContain('TOKEN')
+  })
+
   it('release-e2e names a <jobs>x<repeats> verification run and keeps it out of a full run\'s group', () => {
     // A verification of one selection must neither be found as nor cancel the
     // full run of the same ref and target. Its group carries a short key of

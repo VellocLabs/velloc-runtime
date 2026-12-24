@@ -1,0 +1,215 @@
+name: Ubuntu e2e
+run-name: "Ubuntu e2e: ${{ inputs.package }} runtime ${{ inputs.runtime || 'newest' }} suite ${{ inputs.ref }}"
+
+# Runs the end-to-end suite against an Ubuntu 24.04 package, by hand only. No
+# release, merge or other workflow waits for it or reads its result.
+#
+# The package is not public: it is a release of the private repository in the
+# secret E2E_INTERNAL_REPO, read with E2E_PACKAGE_TOKEN (contents read on that
+# repository only). Each shard downloads it itself; it must never become an
+# artifact, a cache entry or log output here. Logs show counts, the package's
+# version and the runtime's commit; each report is uploaded encrypted.
+
+on:
+  workflow_dispatch:
+    inputs:
+      package:
+        description: Release of the package, ubuntu-v<version>
+        required: true
+      runtime:
+        description: Full runtime commit with a build of build-beta.yml (empty = the newest one of main)
+        default: ''
+      grep:
+        description: Test selection (Playwright --grep)
+        default: '@github-e2e'
+      ref:
+        description: Suite revision (branch, tag or commit)
+        default: main
+      shards:
+        description: Jobs the tests are split into, 1 to 8 (the whole suite needs 8); at most 4 run at once
+        default: '8'
+
+permissions:
+  contents: read
+  # The runtime is a candidate artifact of build-beta.yml.
+  actions: read
+
+# One run at a time, apart from the release e2e's groups.
+concurrency:
+  group: ubuntu-e2e
+  cancel-in-progress: false
+
+env:
+  E2E_PACKAGE: ${{ inputs.package }}
+  E2E_GREP: ${{ inputs.grep }}
+  E2E_SHARDS: ${{ inputs.shards }}
+  SUITE_REF: ${{ inputs.ref }}
+  SUITE_DIR: suite/github_e2e
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    environment: release-e2e
+    timeout-minutes: 15
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+      runtime: ${{ steps.site.outputs.runtime }}
+      # The suite's commit: every shard works out the whole split itself.
+      suite: ${{ steps.suite.outputs.commit }}
+    steps:
+      - name: Check configuration
+        shell: bash
+        env:
+          HAS_SUITE_REPO: ${{ secrets.E2E_INTERNAL_REPO != '' }}
+          HAS_DEPLOY_KEY: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY != '' }}
+          HAS_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY != '' }}
+          HAS_PACKAGE_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN != '' }}
+        run: |
+          missing=()
+          [ "$HAS_SUITE_REPO" = true ] || missing+=("secret E2E_INTERNAL_REPO")
+          [ "$HAS_DEPLOY_KEY" = true ] || missing+=("secret E2E_INTERNAL_DEPLOY_KEY")
+          [ "$HAS_REPORT_KEY" = true ] || missing+=("secret E2E_REPORT_KEY")
+          [ "$HAS_PACKAGE_TOKEN" = true ] || missing+=("secret E2E_PACKAGE_TOKEN")
+          if [ ${#missing[@]} -gt 0 ]; then
+            for item in "${missing[@]}"; do echo "::error::release-e2e environment is missing $item"; done
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
+          ref: ${{ env.SUITE_REF }}
+          ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
+          path: suite
+          sparse-checkout: /github_e2e/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - id: suite
+        shell: bash
+        run: echo "commit=$(git -C suite rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      # Before any shard starts: is the package there, and does the token read it?
+      - name: Check the package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN }}
+          E2E_PACKAGE_REPO: ${{ secrets.E2E_INTERNAL_REPO }}
+        run: bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch
+      - id: plan
+        name: Plan the shards
+        shell: bash
+        run: bash "$SUITE_DIR/ci/run-ubuntu.sh" plan
+      - id: site
+        name: Take the runtime's build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WANTED: ${{ inputs.runtime }}
+        run: |
+          set -euo pipefail
+          if [ -n "$WANTED" ]; then
+            [[ "$WANTED" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::runtime is not a full commit"; exit 1; }
+          fi
+          # The client's version is <a>.<b>.<interface>.<n>.
+          interface=$(cut -d. -f3 <<< "$E2E_PACKAGE")
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml --status success "$@" \
+              --json databaseId --jq '.[].databaseId'
+          }
+          # A dispatched run is listed under the branch tip it started from, so
+          # only a candidate's manifest says what a run built.
+          if [ -n "$WANTED" ]; then
+            runs="$(list --commit "$WANTED" --limit 5) $(list --event workflow_dispatch --limit 30)"
+          else
+            runs=$(list --branch main --limit 20)
+          fi
+          for run in $runs; do
+            rm -rf candidate
+            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name candidate --dir candidate >/dev/null 2>&1 || continue
+            [ -f candidate/runtime.zip ] && [ -f candidate/manifest.json ] || continue
+            built=$(jq -r '.sourceCommit // empty' candidate/manifest.json)
+            own=$(jq -r '.workflowRunId // empty | tostring' candidate/manifest.json)
+            [[ "$built" =~ ^[0-9a-f]{40}$ ]] && [ "$own" = "$run" ] || continue
+            if [ -n "$WANTED" ]; then
+              [ "$built" = "$WANTED" ] || continue
+            else
+              # A run started on main may have built another branch.
+              [ "$(jq -r '.interfaceVersion // empty' candidate/manifest.json)" = "$interface" ] || continue
+              on_main=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$built" --jq .status) || continue
+              [ "$on_main" = behind ] || [ "$on_main" = identical ] || continue
+            fi
+            if [ "$(jq -r '.interfaceVersion // empty' candidate/manifest.json)" != "$interface" ]; then
+              echo "::error::$built is not a runtime of interface $interface, the package's"
+              exit 1
+            fi
+            echo "Runtime $built, built by run $run"
+            echo "runtime=$built" >> "$GITHUB_OUTPUT"
+            exit 0
+          done
+          echo "::error::no build of ${WANTED:-main} for interface $interface is left to download"
+          exit 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: runtime-site
+          path: candidate/runtime.zip
+          retention-days: 3
+          if-no-files-found: error
+
+  e2e:
+    needs: plan
+    runs-on: ubuntu-24.04
+    environment: release-e2e
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      # The account's other runs share its job slots.
+      max-parallel: 4
+      matrix:
+        shard: ${{ fromJson(needs.plan.outputs.shards) }}
+    name: shard ${{ matrix.shard }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
+          ref: ${{ needs.plan.outputs.suite }}
+          ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
+          path: suite
+          sparse-checkout: /github_e2e/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v7
+        with:
+          name: runtime-site
+          path: runtime-site
+      # Security: the token is in this step only; no test runs with it.
+      - name: Download the package
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN }}
+          E2E_PACKAGE_REPO: ${{ secrets.E2E_INTERNAL_REPO }}
+        run: bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch
+      # Its own limit, under the job's: a shard out of time still gets its report
+      # uploaded.
+      - name: Run shard
+        timeout-minutes: 180
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
+          E2E_RUNTIME: ${{ needs.plan.outputs.runtime }}
+          E2E_SITE_ZIP: ${{ github.workspace }}/runtime-site/runtime.zip
+          E2E_ASKED: package ${{ inputs.package }}, runtime ${{ inputs.runtime || 'newest' }}
+          SHARD: ${{ matrix.shard }}
+        run: bash "$SUITE_DIR/ci/run-ubuntu.sh" shard "$SHARD"
+      - name: Upload sealed report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-sealed-${{ matrix.shard }}
+          path: ${{ env.SUITE_DIR }}/sealed/
+          retention-days: 14
+          if-no-files-found: ignore
