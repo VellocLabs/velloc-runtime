@@ -42,7 +42,14 @@ export function recognizesTracks(recognizer: unknown, userAgent = navigator.user
   return typeof (recognizer as { available?: unknown }).available === 'function' && !/\bEdg\//.test(userAgent)
 }
 
-type Capture = { stream: MediaStream; source: MediaStreamTrack; context: AudioContext; heard: MediaStreamTrack }
+type Capture = {
+  stream: MediaStream
+  source: MediaStreamTrack
+  context: AudioContext
+  heard: MediaStreamTrack
+  /** Held so that the sound's way is not collected while it is in use. */
+  nodes: AudioNode[]
+}
 
 /**
  * A call's microphone, or null in a browser that cannot open one for the
@@ -113,7 +120,8 @@ export function createCallMicrophone(options: {
       context = new AudioContext({ sampleRate: RECOGNIZED_RATE })
       const out = context.createMediaStreamDestination()
       out.channelCount = 1
-      context.createMediaStreamSource(stream).connect(out)
+      const from = context.createMediaStreamSource(stream)
+      from.connect(out)
       const [source] = stream.getAudioTracks()
       const [heard] = out.stream.getAudioTracks()
       if (!source || !heard) throw new Error('no audio track')
@@ -121,7 +129,7 @@ export function createCallMicrophone(options: {
         context.resume().catch(() => undefined),
         new Promise(resolve => setTimeout(resolve, START_WAIT_MS)),
       ])
-      return { stream, source, context, heard }
+      return { stream, source, context, heard, nodes: [from, out] }
     } catch {
       stop(stream)
       void context?.close().catch(() => undefined)

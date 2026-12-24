@@ -381,7 +381,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
 
   // The echo cancellation hears a sentence from here until `pauseSettling`.
   const startSettling = () => {
-    if (!options.microphone || settleLeft <= 0 || settling) return
+    if (!options.microphone?.isOpen() || settleLeft <= 0 || settling) return
     const timer = setTimeout(() => {
       settling = null
       settleLeft = 0
@@ -534,6 +534,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     microphone.open().then(
       () => {
         opening = false
+        if (reading) startSettling()
         listen()
       },
       (error: unknown) => {
@@ -546,7 +547,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   }
 
   const listen = () => {
-    if (ended || recognizer || holding) return
+    if (ended || recognizer) return
     if (muted) {
       showResting()
       return
@@ -556,6 +557,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       openMicrophone(microphone)
       return
     }
+    if (holding) return
     if (reading && !mayListenOver()) {
       hold()
       return
@@ -595,9 +597,13 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       const final = last?.isFinal === true
       settled = final ? count : count - 1
       const text = spokenText(event.results, from)
+      // A recognizer also reports results with no words in them after a phrase:
+      // the person has not gone on talking, so what counts down keeps doing so.
+      if (countdown !== null && text === heard) return
       const own =
         reading || Date.now() < echoUntil ? wordsOverReading(text, recentlyRead.join(' ')) : 0
-      if (isEcho(text, own, final)) {
+      // An answer already taken for the person's stays theirs while it goes on.
+      if (isEcho(text, own, final || (heard !== '' && countdown !== null))) {
         // What was taken for the person's from the start of the phrase goes too.
         if (heard) {
           heard = ''
@@ -611,9 +617,6 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
         if (reading && !mayListenOver()) hold()
         return
       }
-      // A recognizer also reports results with no words in them after a phrase:
-      // the person has not gone on talking, so what counts down keeps doing so.
-      if (countdown !== null && text.trim() === heard.trim()) return
       heard = text
       clearCountdown()
       options.onHeard?.(draft())
@@ -675,10 +678,12 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       } else show('thinking')
       return
     }
+    clearRelease()
+    // Before the sentence counts as being read: what was said until now is no
+    // sound over it, however short.
+    if (!mayListenOver()) hold()
     reading = true
     recentlyRead = [...recentlyRead.slice(1 - OWN_WORDS_SENTENCES), sentence]
-    clearRelease()
-    if (!mayListenOver()) hold()
     startSettling()
     const generation = readGeneration
     show('speaking')
@@ -733,6 +738,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       muted = next
       if (ended) return
       if (muted) {
+        pauseSettling()
         closeMicrophone()
         options.microphone?.close()
         kept = draft()
