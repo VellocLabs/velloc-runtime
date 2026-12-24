@@ -11,7 +11,8 @@
  * `isGuardFolderTooWide` applies the same lists to a folder the escalation ask
  * would offer (G27).
  */
-import { isGuardRuleForm } from './guardRuleForm'
+import { isPosixGuardFolderTooWide, posixGuardDefaults } from './guardDefaultsPosix'
+import { isGuardRuleForm, isPosixGuardEnvironment } from './guardRuleForm'
 
 /** The ecosystems, in display order; each id is a `shellGuard.defaults.<id>` key (G31). */
 export const GUARD_ECOSYSTEMS = [
@@ -530,6 +531,7 @@ function isRoot(path: string): boolean {
  * The escalation ask offers no such folder (G27).
  */
 export function isGuardFolderTooWide(folder: string, environment: GuardEnvironment): boolean {
+  if (isPosixGuardEnvironment(environment)) return isPosixGuardFolderTooWide(folder, environment)
   if (isRoot(folder) || isDevicePath(folder) || !isPlainSpelling(folder, true)) return true
   const env = readerOf(environment)
   const profile = profileOf(env)
@@ -554,7 +556,7 @@ function valuesOf(name: string, value: string): string[] {
   return parts.map(part => part.trim()).filter(part => part !== '')
 }
 
-/** Every variable `guardDefaults` reads: the bases, the relocations and the folders it keeps out. */
+/** Every variable `guardDefaults` reads on Windows: the bases, the relocations and the folders it keeps out. */
 export const GUARD_ENVIRONMENT_NAMES: readonly string[] = [...new Set([
   U, L, R, 'TEMP', 'TMP', 'HOMEDRIVE', 'HOMEPATH', 'OneDrive',
   'NVM_HOME', 'NVM_SYMLINK', 'PNPM_HOME', 'GOBIN',
@@ -579,13 +581,14 @@ export type GuardDefaultsOptions = {
  * relocation variable replaces its row's default.
  */
 export function guardDefaults(environment: GuardEnvironment, options: GuardDefaultsOptions = {}): GuardDefault[] {
+  if (isPosixGuardEnvironment(environment)) return posixGuardDefaults(environment, options)
   const env = readerOf(environment)
   const relocationOf = options.relocations ? readerOf(options.relocations) : env
   const forbidden = forbiddenItems(env)
   const inside = forbiddenInside(env)
   const out: GuardDefault[] = []
   const add = (ecosystem: GuardEcosystem, path: string, relocatedBy?: string) => {
-    if (!isGuardRuleForm(path) || isRoot(path) || isDevicePath(path) || !isPlainSpelling(path, !!relocatedBy)) return
+    if (!isGuardRuleForm(path, false) || isRoot(path) || isDevicePath(path) || !isPlainSpelling(path, !!relocatedBy)) return
     if (forbidden.some(item => covers(path, item))) return
     const insideSecret = inside.folders.some(folder => covers(folder, path))
     if (insideSecret && !inside.except.some(item => sameFolder(path, item))) return

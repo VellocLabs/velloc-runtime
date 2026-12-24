@@ -1,6 +1,6 @@
 /**
- * The page's read of `appUpdate/status` and its one way to ask
- * (`appUpdate.relaunch`) (F-30). One store per connection (the snapshot goes to
+ * The page's read of `appUpdate/status` and its two ways to ask
+ * (`appUpdate.relaunch`, `appUpdate.openDownload`) (F-30). One store per connection (the snapshot goes to
  * the FIRST listener only); nothing is kept in client storage (P-3).
  */
 import * as React from 'react'
@@ -11,6 +11,7 @@ import {
   APP_UPDATE_CAPABILITY,
   APP_UPDATE_STATUS_TOPIC,
   readAppUpdateState,
+  type AppUpdateAction,
   type AppUpdateState,
 } from '../../appUpdate/appUpdateProtocol'
 
@@ -51,6 +52,8 @@ export type AppUpdateStatusView = {
   state: AppUpdateState | null
   /** Ask the runtime to restart into the installed update; rejects when it refuses. */
   relaunch: () => Promise<void>
+  /** Ask the runtime to open the download page on the host; rejects when it refuses. */
+  openDownload: () => Promise<void>
 }
 
 export function useAppUpdateStatus(
@@ -80,10 +83,12 @@ export function useAppUpdateStatus(
       release?.()
     }
   }, [runtimeConnection])
-  const relaunch = React.useCallback(async (): Promise<void> => {
+  const ask = React.useCallback(async (action: AppUpdateAction): Promise<void> => {
     if (!runtimeConnection) throw new Error('no runtime connection')
     const conn = await runtimeConnection()
-    await conn.request(`${APP_UPDATE_CAPABILITY}.relaunch` as RouteKey, {})
+    await conn.request(`${APP_UPDATE_CAPABILITY}.${action}` as RouteKey, {})
   }, [runtimeConnection])
-  return { state, relaunch }
+  const relaunch = React.useCallback(() => ask('relaunch'), [ask])
+  const openDownload = React.useCallback(() => ask('openDownload'), [ask])
+  return { state, relaunch, openDownload }
 }

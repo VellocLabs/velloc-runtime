@@ -1,6 +1,6 @@
 import { structuredPatch } from 'diff'
 import type { Diagnostic, ReviewScope } from './contracts'
-import { GitAdapterError, gitText, validateGitOid, validateGitRef, validateReviewPath, type GitQuery, type ReviewGitRunner } from './git-adapter'
+import { GitAdapterError, gitText, ownFilters, validateGitOid, validateGitRef, validateReviewPath, type GitQuery, type ReviewGitRunner } from './git-adapter'
 
 export type ReviewAnchor = Diagnostic['anchor'] & { anchorKey: string }
 export interface DiffFile {
@@ -29,7 +29,7 @@ export interface ScopeResolverOptions {
   workspaceKey: string
   projectKey: string
   /** Enforce canonical-root containment, refuse symlinks, and cap bytes before returning.
-   * gitMode supplies filesystem executable bits when core.fileMode is enabled.
+   * gitMode supplies filesystem executable bits when core.fileMode is enabled; without it git is asked.
    * When disabled, effective tracked modes come from the index; missing required metadata means incomplete coverage. */
   readWorkspaceFile(path: string, maxBytes: number, signal?: AbortSignal): Promise<WorkspaceRead>
   defaultBranch?: string
@@ -154,6 +154,24 @@ export function resolveReviewAnchor(anchors: readonly ReviewAnchor[], key: strin
   const end = endLine ?? line
   if (!Number.isSafeInteger(line) || !Number.isSafeInteger(end) || !anchor.span || line < anchor.span.start || end > anchor.span.end || end < line) throw new ScopeError('invalid-anchor')
   return { ...anchor, span: { start: line, end } }
+}
+const isWindowsPath = (path: string): boolean => /^(?:[A-Za-z]:|[\\/]{2})/.test(path)
+/** The working-copy modes git reports for tracked files that differ from the index; undefined when git cannot tell. */
+async function worktreeModes(git: ReviewGitRunner, signal?: AbortSignal): Promise<Map<string, string> | undefined> {
+  const modes = new Map<string, string>()
+  // Security: git may read a changed file through the filter its attributes name, and a repository's own
+  // configuration can make that any program. Such a repository is not asked.
+  const filters = await git.query({ kind: 'filters' }, signal)
+  if (filters.exitCode !== 1 && (filters.exitCode !== 0 || ownFilters(new TextDecoder().decode(filters.stdout)))) return undefined
+  const result = await git.query({ kind: 'worktree-changes' }, signal)
+  if (result.exitCode !== 0) return undefined
+  const fields = new TextDecoder('utf-8', { fatal: true }).decode(result.stdout).split('\0')
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const match = /^:\d{6} (\d{6}) [a-f0-9]+ [a-f0-9]+ [A-Z]\d*$/.exec(fields[i])
+    if (!match) throw new ScopeError('invalid-diff')
+    modes.set(validateReviewPath(fields[i + 1]), match[1])
+  }
+  return modes
 }
 async function optional(git: ReviewGitRunner, query: GitQuery, signal?: AbortSignal): Promise<string | undefined> {
   const result = await git.query(query, signal)
@@ -288,6 +306,14 @@ export async function resolveLocalReviewScope(options: ScopeResolverOptions, tar
       if (read.kind === 'missing') throw new ScopeError('missing-path')
       if (read.kind !== 'directory') selected.add(path)
     }
+    let changedModes: Promise<Map<string, string> | undefined> | undefined
+    // What git takes a file's mode to be when the reader names none: a file the index does not hold counts as plain.
+    const gitModeOf = async (path: string): Promise<string | undefined> => {
+      if (!indexModes.has(path)) return '100644'
+      const changed = await (changedModes ??= worktreeModes(git, signal))
+      const mode = changed && (changed.get(path) ?? indexModes.get(path))
+      return mode === '100644' || mode === '100755' ? mode : undefined
+    }
     const snapshotParts: string[] = []
     for (const path of [...selected].sort()) {
       if (signal?.aborted) throw new GitAdapterError('cancelled')
@@ -319,7 +345,7 @@ export async function resolveLocalReviewScope(options: ScopeResolverOptions, tar
       if (status) { files.push({ path, status, patch: '', anchors: [] }); continue }
       const beforeHash = await reviewDigest(beforeBytes), afterHash = await reviewDigest(afterBytes)
       const afterMode = current.kind === 'file'
-        ? fileMode === 'false' ? indexModes.get(path) ?? '100644' : current.gitMode
+        ? fileMode === 'false' ? indexModes.get(path) ?? '100644' : current.gitMode ?? (isWindowsPath(git.root) ? undefined : await gitModeOf(path))
         : undefined
       if (current.kind === 'file' && !afterMode) notices.push(`mode-unavailable:${path}`)
       if (afterMode && !['100644', '100755'].includes(afterMode)) throw new ScopeError('invalid-diff')

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { UpdateNoticeService } from '../../appUpdate/UpdateNoticeService'
 import type { BrowserBridgeTransport } from '../../browser/bridge/protocol/core'
 import { APP_UPDATE_PRIMITIVES, createBridgeAppUpdateHost } from '../../appUpdate/bridgeAppUpdateHost'
 import { installRuntimeAppUpdate } from '../../appUpdate/runtimeAppUpdate'
@@ -190,6 +191,24 @@ describe('installRuntimeAppUpdate', () => {
     await expect(installRuntimeAppUpdate({ ...deps(port.transport), channel: () => 'stable' })).resolves.toBe(
       'not a Windows host',
     )
+  })
+
+  it('a Linux host only gets the update notice, from the Linux manifest', async () => {
+    const port = hostPort({ osName: 'Linux 6.8.0' })
+    const manifest = () => ({ capabilities: [], primitives: ['network.streamOpen', 'ui.openExternal'] })
+    await expect(
+      installRuntimeAppUpdate({ ...deps(port.transport), manifest, channel: () => 'stable' }),
+    ).resolves.toBeNull()
+    expect(currentAppUpdateService()).toBeInstanceOf(UpdateNoticeService)
+  })
+
+  it('a Windows host is never given the notice in place of the update', async () => {
+    const port = hostPort()
+    const manifest = () => ({ capabilities: [], primitives: ['network.streamOpen', 'ui.openExternal'] })
+    await expect(
+      installRuntimeAppUpdate({ ...deps(port.transport), manifest, channel: () => 'stable' }),
+    ).resolves.toBe('host lacks fs.paths, shell.spawn.persist, shell.persistentList')
+    expect(currentAppUpdateService()).toBeNull()
   })
 
   it('concurrent starts share one round trip and one service', async () => {

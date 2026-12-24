@@ -243,9 +243,9 @@ export const SHELL_LOG_SETTLE_MS = 200
 const SHELL_DEADLINE_KILL_RETRY_MS = 1000
 const SHELL_DEADLINE_KILL_ATTEMPTS = 3
 
-/** pwsh missing → Windows PowerShell (process_tool.cc OnPowerShellSpawnDone):
- *  only pre-launch resolution failures fall back. */
-const POWERSHELL_FALLBACK_CODES = new Set(['BINARY_NOT_FOUND', 'COMMAND_NOT_ALLOWED'])
+/** The shell is missing → the next one of its kind (pwsh → Windows PowerShell,
+ *  bash → sh): only pre-launch resolution failures fall back. */
+const SHELL_FALLBACK_CODES = new Set(['BINARY_NOT_FOUND', 'COMMAND_NOT_ALLOWED'])
 
 // --- Helpers ---
 
@@ -336,16 +336,16 @@ export class BackgroundShellCoordinator {
 
   /**
    * Start a background command as a persistent child. Bash runs under git-bash
-   * on a Windows host and `sh` elsewhere (process_tool.cc
-   * BuildShellInvocation); PowerShell prefers pwsh and falls back to Windows
-   * PowerShell when pwsh cannot be resolved. A refusal throws
-   * `<CODE>: <message>`, the shape a hosted-tool rejection has.
+   * on a Windows host and `bash` elsewhere, `sh` where there is no bash;
+   * PowerShell prefers pwsh and falls back to Windows PowerShell when pwsh
+   * cannot be resolved. A refusal throws `<CODE>: <message>`, the shape a
+   * hosted-tool rejection has.
    */
   async spawn(request: BackgroundShellSpawnRequest): Promise<{ shellId: string }> {
     const shells: PersistentShellSpawnSpec['shell'][] =
       request.tool === 'PowerShell'
         ? ['pwsh', 'powershell']
-        : [isWindowsHostPath(request.cwd) ? 'bash' : 'sh']
+        : isWindowsHostPath(request.cwd) ? ['bash'] : ['bash', 'sh']
     for (let i = 0; i < shells.length; i += 1) {
       try {
         const { persistentId } = await this.bridge.spawnPersistent({
@@ -364,7 +364,7 @@ export class BackgroundShellCoordinator {
         const retry =
           i < shells.length - 1 &&
           err instanceof NativePrimitiveError &&
-          POWERSHELL_FALLBACK_CODES.has(err.code)
+          SHELL_FALLBACK_CODES.has(err.code)
         if (!retry) throw err instanceof Error ? err : new Error(String(err))
       }
     }

@@ -12,7 +12,14 @@
  */
 import type { NexusShellGuardSettings } from '../settings/settingsTypes'
 import { guardDefaults, type GuardEnvironment } from './guardDefaults'
-import { GUARD_MAX_RULE_BYTES, GUARD_MAX_RULES, guardFolderKey, guardRuleBytes, isGuardRuleForm } from './guardRuleForm'
+import {
+  GUARD_MAX_RULE_BYTES,
+  GUARD_MAX_RULES,
+  guardFolderKey,
+  guardRuleBytes,
+  isGuardRuleForm,
+  isPosixGuardEnvironment,
+} from './guardRuleForm'
 
 export type GuardRuleSource = 'projectRoot' | 'additionalDirectory' | 'alwaysAllow' | 'settings' | 'default'
 
@@ -36,11 +43,14 @@ export type GuardCallRules = {
   /** The rules to send, project root first; empty when the call cannot be guarded. */
   allow: string[]
   omitted: GuardOmission[]
+  /** Those of `allow` the person named: added directories, always-allow, `allowWrite`. */
+  named?: string[]
 }
 
 export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
+  const posix = isPosixGuardEnvironment(input.environment)
   const root = input.projectRoot?.trim() ?? ''
-  if (!isGuardRuleForm(root)) {
+  if (!isGuardRuleForm(root, posix)) {
     return { allow: [], omitted: root ? [{ path: root, source: 'projectRoot', reason: 'form' }] : [] }
   }
   const settings = input.userSettings ?? {}
@@ -55,6 +65,7 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
   ]
 
   const allow: string[] = []
+  const named: string[] = []
   const omitted: GuardOmission[] = []
   const seen = new Set<string>()
   let bytes = 0
@@ -62,11 +73,11 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
   let full = false
   for (const { path: raw, source } of candidates) {
     const path = raw.trim()
-    if (!isGuardRuleForm(path)) {
+    if (!isGuardRuleForm(path, posix)) {
       omitted.push({ path: raw, source, reason: 'form' })
       continue
     }
-    const key = guardFolderKey(path)
+    const key = guardFolderKey(path, posix)
     if (seen.has(key)) continue
     seen.add(key)
     const size = guardRuleBytes(path)
@@ -76,7 +87,8 @@ export function guardRulesForCall(input: GuardCallRulesInput): GuardCallRules {
       continue
     }
     allow.push(path)
+    if (source !== 'projectRoot' && source !== 'default') named.push(path)
     bytes += size
   }
-  return { allow, omitted }
+  return { allow, omitted, named }
 }

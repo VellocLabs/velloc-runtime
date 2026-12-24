@@ -124,14 +124,14 @@ function dedupe(notices: CodexFormatNotice[]): CodexFormatNotice[] {
 }
 
 /** A manifest `hooks` value: paths stay paths; inline tables merge into one. */
-function adaptHooksField(value: unknown): Adapted {
+function adaptHooksField(value: unknown, windows: boolean): Adapted {
   if (typeof value === 'string') return { value, notices: [] }
   const entries = Array.isArray(value) ? value : [value]
   if (entries.every(entry => typeof entry === 'string')) return { value: entries, notices: [] }
   const merged: Record<string, unknown[]> = {}
   const notices: CodexFormatNotice[] = []
   for (const entry of entries) {
-    const adapted = fromCodexHooks(entry)
+    const adapted = fromCodexHooks(entry, windows)
     notices.push(...adapted.notices)
     const table = isRecord(adapted.value) && isRecord(adapted.value.hooks) ? adapted.value.hooks : adapted.value
     if (!isRecord(table)) continue
@@ -143,7 +143,7 @@ function adaptHooksField(value: unknown): Adapted {
 }
 
 /** A Codex manifest as the loader's own descriptor shape. */
-export function fromCodexManifest(raw: unknown, layout: PluginManifestLayout): Adapted {
+export function fromCodexManifest(raw: unknown, layout: PluginManifestLayout, windows = true): Adapted {
   if (!isRecord(raw) || layout === 'velloc') return { value: raw, notices: [] }
   const descriptor: Record<string, unknown> = {}
   const notices: CodexFormatNotice[] = []
@@ -159,7 +159,7 @@ export function fromCodexManifest(raw: unknown, layout: PluginManifestLayout): A
   }
   const fields = codexFields(raw, layout)
   if (fields.hooks !== undefined) {
-    const adapted = adaptHooksField(fields.hooks)
+    const adapted = adaptHooksField(fields.hooks, windows)
     descriptor.hooks = adapted.value
     notices.push(...adapted.notices)
   }
@@ -180,14 +180,14 @@ export function adaptMatcher(matcher: string): string {
   return matcher.replace(/\b(apply_patch|spawn_agent)\b/g, name => `(?:${TOOL_NAMES[name]!.join('|')})`)
 }
 
-function adaptHandler(handler: unknown, event: string, notices: CodexFormatNotice[]): unknown[] {
+function adaptHandler(handler: unknown, event: string, notices: CodexFormatNotice[], windows: boolean): unknown[] {
   if (!isRecord(handler)) return [handler]
   switch (handler.type) {
     case 'command': {
       const { commandWindows, ...rest } = handler
       const timeout = typeof rest.timeout === 'number' ? rest.timeout : EVENT_DEFAULT_TIMEOUT_SECONDS[event] ?? DEFAULT_TIMEOUT_SECONDS
       // A Windows command line (backslash paths) is run by PowerShell, never bash.
-      const command = typeof commandWindows === 'string' ? { command: commandWindows, shell: 'powershell' } : {}
+      const command = windows && typeof commandWindows === 'string' ? { command: commandWindows, shell: 'powershell' } : {}
       return [{ ...rest, ...command, timeout }]
     }
     case 'prompt':
@@ -201,11 +201,17 @@ function adaptHandler(handler: unknown, event: string, notices: CodexFormatNotic
   }
 }
 
+/** Whether a plugin folder is on a Windows host: only a POSIX path starts with a slash. */
+export function isOnWindowsHost(path: string): boolean {
+  return !path.startsWith('/')
+}
+
 /**
  * A Codex hooks file (`{ hooks: { <event>: [...] } }` or the bare table) in
- * the loader's own shape, keeping the wrapper it came with.
+ * the loader's own shape, keeping the wrapper it came with. `commandWindows`
+ * counts on a Windows host only.
  */
-export function fromCodexHooks(raw: unknown): Adapted {
+export function fromCodexHooks(raw: unknown, windows = true): Adapted {
   const wrapped = isRecord(raw) && isRecord(raw.hooks)
   const table = wrapped ? (raw as { hooks: Record<string, unknown> }).hooks : raw
   if (!isRecord(table)) return { value: raw, notices: [] }
@@ -222,7 +228,7 @@ export function fromCodexHooks(raw: unknown): Adapted {
             ? {
                 ...group,
                 ...(typeof group.matcher === 'string' ? { matcher: adaptMatcher(group.matcher) } : {}),
-                hooks: group.hooks.flatMap(handler => adaptHandler(handler, event, notices)),
+                hooks: group.hooks.flatMap(handler => adaptHandler(handler, event, notices, windows)),
               }
             : group,
         )

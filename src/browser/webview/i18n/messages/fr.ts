@@ -301,6 +301,9 @@ export const fr: Messages = {
   'appUpdate.restarting': 'Relancement...',
   'appUpdate.restartAria': 'Relancer pour passer à la version {version}',
   'appUpdate.restartFailed': 'Impossible de relancer. Quittez et rouvrez {product} pour terminer la mise à jour.',
+  'appUpdate.download': 'Télécharger la nouvelle version',
+  'appUpdate.downloadAria': 'Télécharger la version {version}',
+  'appUpdate.downloadFailed': "Impossible d'ouvrir la page de téléchargement.",
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} sessions ont besoin de vous',
   'attention.expand': 'Tout afficher',
@@ -1322,6 +1325,8 @@ export const fr: Messages = {
   'shellSandbox.gap.sharedLowTrustFolders': 'des dossiers ouverts aux programmes de faible confiance, comme AppData\\LocalLow',
   'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': 'd’autres dossiers ouverts aux programmes de faible confiance ; AppData\\LocalLow est fermé aux commandes du bac à sable',
   'shellSandbox.gap.hardLinks': 'un fichier hors du projet, par un lien physique vers lui dans le projet',
+  'shellSandbox.gap.fileAttributes': 'les autorisations, les dates et les attributs de fichiers hors du projet, mais pas leur contenu',
+  'shellSandbox.gap.otherServices': 'ce qu’un autre programme ou service de cet ordinateur écrit à la demande d’une commande',
   'shellSandbox.gap.unknown': 'un emplacement que cette plateforme laisse ouvert ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'Si un autre programme modifie les autorisations de ce dossier de projet, les commandes du bac à sable ne peuvent plus y écrire tant que le projet n’a pas été préparé de nouveau.',
   'shellSandbox.shape.label': 'Forme du bac à sable',

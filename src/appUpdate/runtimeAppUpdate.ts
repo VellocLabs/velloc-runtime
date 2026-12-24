@@ -1,15 +1,17 @@
 /**
  * Builds and starts the realm's update service when this runtime may update
  * the client (F-30): served from an official channel origin, on a Windows
- * host that serves every primitive the service uses.
+ * host that serves every primitive the service uses. On a Linux host the
+ * service only tells of a new version.
  */
 import { currentUpdateChannel } from '../branding/updateChannels'
 import type { BrowserHostManifest } from '../browser/bridge/protocol/manifest'
 import type { BrowserBridgeTransport } from '../browser/bridge/protocol/core'
 import { configureAppUpdateService, currentAppUpdateService } from './appUpdateHolder'
 import { AppUpdateService } from './AppUpdateService'
-import { APP_UPDATE_PRIMITIVES, createBridgeAppUpdateHost } from './bridgeAppUpdateHost'
-import { UPDATE_MANIFEST_URLS } from './updateManifest'
+import { APP_UPDATE_PRIMITIVES, UPDATE_NOTICE_PRIMITIVES, createBridgeAppUpdateHost } from './bridgeAppUpdateHost'
+import { LINUX_UPDATE_MANIFEST_URLS, UPDATE_MANIFEST_URLS } from './updateManifest'
+import { UpdateNoticeService } from './UpdateNoticeService'
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
 
 export type RuntimeAppUpdateDeps = {
@@ -41,7 +43,8 @@ async function startAppUpdate(deps: RuntimeAppUpdateDeps): Promise<string | null
   if (!channel) return 'not served from an official channel'
   const primitives = deps.manifest()?.primitives ?? []
   const missing = APP_UPDATE_PRIMITIVES.filter(name => !primitives.includes(name))
-  if (missing.length > 0) return `host lacks ${missing.join(', ')}`
+  const canNotify = UPDATE_NOTICE_PRIMITIVES.every(name => primitives.includes(name))
+  if (missing.length > 0 && !canNotify) return `host lacks ${missing.join(', ')}`
   const transport = deps.transport()
   if (!transport) return 'the host port is not attached'
   const response = (await transport.request({
@@ -49,12 +52,16 @@ async function startAppUpdate(deps: RuntimeAppUpdateDeps): Promise<string | null
     route: createBridgeRoute('appInfo', 'getVersionInfo'),
     payload: {},
   })) as { ok: boolean; result?: { osName?: string } }
-  if (!response.ok || !response.result?.osName?.startsWith('Windows')) return 'not a Windows host'
+  const osName = (response.ok && response.result?.osName) || ''
+  const linux = osName.startsWith('Linux')
+  if (!linux && !osName.startsWith('Windows')) return 'not a Windows host'
+  if (linux && !canNotify) return 'host lacks what the update notice needs'
+  if (!linux && missing.length > 0) return `host lacks ${missing.join(', ')}`
 
-  const service = new AppUpdateService({
-    host: createBridgeAppUpdateHost(deps),
-    manifestUrl: UPDATE_MANIFEST_URLS[channel],
-  })
+  const host = createBridgeAppUpdateHost(deps)
+  const service = linux
+    ? new UpdateNoticeService({ host, manifestUrl: LINUX_UPDATE_MANIFEST_URLS[channel] })
+    : new AppUpdateService({ host, manifestUrl: UPDATE_MANIFEST_URLS[channel] })
   configureAppUpdateService(service)
   service.start()
   return null

@@ -27,6 +27,10 @@ export type GitQuery =
   | { kind: 'tracked' }
   | { kind: 'index-entries' }
   | { kind: 'file-mode' }
+  /** Tracked files whose working copy differs from the index, with its mode. Security: may run a configured filter; ask `filters` first. */
+  | { kind: 'worktree-changes' }
+  /** Every configured `filter.*` value, with the scope it comes from. */
+  | { kind: 'filters' }
   | { kind: 'blob'; oid: string }
   /** `ignoreCrAtEol`: lines that differ only by a carriage return at their end count as unchanged. */
   | { kind: 'diff'; base: string; head: string; paths?: string[]; ignoreCrAtEol?: boolean }
@@ -89,14 +93,23 @@ function argv(q: GitQuery): string[] {
     case 'tracked': return ['ls-files', '--cached', '-z', '--']
     case 'index-entries': return ['ls-files', '--stage', '-z', '--']
     case 'file-mode': return ['config', '--bool', '--get', 'core.filemode']
+    case 'worktree-changes': return ['diff-files', '--raw', '-z', '--no-renames', '--ignore-submodules=all', '--']
     case 'blob': return ['cat-file', 'blob', validateGitOid(q.oid)]
     case 'diff': return ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--ignore-submodules=all', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', '--unified=3', ...(q.ignoreCrAtEol ? ['--ignore-cr-at-eol'] : []), validateGitOid(q.base), validateGitOid(q.head), '--', ...(q.paths ?? []).map(validateReviewPath)]
+    case 'filters': return ['config', '--show-scope', '-z', '--get-regexp', 'filter\\..*']
     case 'remotes': return ['config', '--local', '-z', '--get-regexp', 'remote\\..*\\.url$']
     case 'grep': {
       if (q.perFile !== undefined && (!Number.isSafeInteger(q.perFile) || q.perFile < 1 || q.perFile > 1000)) throw new GitAdapterError('query-failed')
       return ['grep', '-n', '-I', '-F', '--null', '--no-color', '--full-name', ...(q.perFile !== undefined ? [`--max-count=${q.perFile}`] : []), '-f', '-', ...(q.oid ? [validateGitOid(q.oid)] : []), '--', ...(q.paths ?? []).map(validateReviewPath)]
     }
   }
+}
+/** True when the `filters` query's output names a filter that is not the person's or the system's own, or cannot be read. */
+export function ownFilters(output: string): boolean {
+  const fields = output.split('\0')
+  // Scope and entry take turns, each ended by NUL. The query carries no `^` anchor, so the key is matched here.
+  if (fields.pop() !== '' || fields.length % 2 !== 0) return true
+  return fields.some((field, i) => i % 2 === 0 && field !== 'global' && field !== 'system' && fields[i + 1]!.startsWith('filter.'))
 }
 /** The URLs of `remote.<name>.url` keys in the `remotes` query's output:
  *  NUL-ended records, key and value split at the first newline. The query

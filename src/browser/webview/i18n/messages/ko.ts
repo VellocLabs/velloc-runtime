@@ -302,6 +302,9 @@ export const ko: Messages = {
   'appUpdate.restarting': '다시 시작하는 중...',
   'appUpdate.restartAria': '다시 시작하여 {version}(으)로 업데이트',
   'appUpdate.restartFailed': '다시 시작하지 못했습니다. {product}을(를) 종료했다가 다시 열면 업데이트가 완료됩니다.',
+  'appUpdate.download': '새 버전 다운로드',
+  'appUpdate.downloadAria': '버전 {version} 다운로드',
+  'appUpdate.downloadFailed': '다운로드 페이지를 열지 못했습니다.',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count}개의 세션이 응답을 기다립니다',
   'attention.expand': '모두 표시',
@@ -1311,6 +1314,8 @@ export const ko: Messages = {
   'shellSandbox.gap.sharedLowTrustFolders': '신뢰도가 낮은 프로그램에 열려 있는 폴더(예: AppData\\LocalLow)',
   'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': '신뢰도가 낮은 프로그램에 열려 있는 그 밖의 폴더(AppData\\LocalLow는 샌드박스 안의 명령에 닫혀 있음)',
   'shellSandbox.gap.hardLinks': '프로젝트 안의 하드 링크를 통한 프로젝트 밖의 파일',
+  'shellSandbox.gap.fileAttributes': '프로젝트 밖 파일의 권한, 날짜, 속성(내용은 제외)',
+  'shellSandbox.gap.otherServices': '명령의 요청으로 이 컴퓨터의 다른 프로그램이나 서비스가 쓰는 내용',
   'shellSandbox.gap.unknown': '이 플랫폼이 보호하지 않는 위치({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': '다른 프로그램이 이 프로젝트 폴더의 권한을 바꾸면, 프로젝트를 다시 준비할 때까지 샌드박스 안의 명령은 이 폴더에 쓸 수 없습니다.',
   'shellSandbox.shape.label': '샌드박스 형태',

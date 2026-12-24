@@ -7,7 +7,7 @@ import { join } from 'node:path'
 const base = 'a'.repeat(40), head = 'b'.repeat(40), other = 'c'.repeat(40), blob = 'd'.repeat(40), empty = 'e'.repeat(40)
 const encode = (text: string) => new TextEncoder().encode(text)
 const patch = 'diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n same\n-old\n+new\n'
-function fixture(settings: { fileMode?: string; indexEntries?: string; upstream?: string; refs?: Record<string, string>; parent?: string; initial?: boolean; unborn?: boolean; tree?: string; tracked?: string; before?: string; files?: Record<string, WorkspaceRead>; patch?: string } = {}) {
+function fixture(settings: { fileMode?: string; worktreeChanges?: string | null; filters?: string; indexEntries?: string; upstream?: string; refs?: Record<string, string>; parent?: string; initial?: boolean; unborn?: boolean; tree?: string; tracked?: string; before?: string; files?: Record<string, WorkspaceRead>; patch?: string } = {}) {
   const queries: GitQuery[] = []
   const git: ReviewGitRunner = { root: '/repo', async query(q) {
     queries.push(q)
@@ -22,6 +22,8 @@ function fixture(settings: { fileMode?: string; indexEntries?: string; upstream?
       case 'tree': text = settings.tree ?? `100644 blob ${blob}\ta.ts\0`; break
       case 'tracked': text = settings.tracked ?? 'a.ts\0'; break
       case 'file-mode': text = settings.fileMode ?? 'true'; break
+      case 'filters': text = settings.filters; break
+      case 'worktree-changes': text = settings.worktreeChanges === null ? undefined : settings.worktreeChanges ?? ''; break
       case 'index-entries': text = settings.indexEntries ?? (settings.tracked ?? 'a.ts\0').split('\0').filter(Boolean).map(path => `100644 ${blob} 0\t${path}\0`).join(''); break
       case 'blob': text = settings.before ?? 'same\nold\n'; break
       case 'diff': text = settings.patch ?? patch; break
@@ -110,6 +112,39 @@ describe('local scope', () => {
     expect(result.files[0].patch).toContain('old mode 100644\nnew mode 100755')
     expect(result.anchors).toEqual([])
   })
+  it('asks git for the mode when file modes count and the reader names none', async () => {
+    const zero = '0'.repeat(40)
+    const onWindows = fixture({ files: { 'a.ts': { kind: 'file', bytes: encode('same\nold\n') } } })
+    for (const root of ['C:\\repo', '\\\\server\\share', '//server/share']) {
+      const windowsGit = { ...onWindows.options.git, root }
+      expect((await resolveLocalReviewScope({ ...onWindows.options, git: windowsGit })).notices, root).toContain('mode-unavailable:a.ts')
+    }
+    expect(onWindows.queries.some(q => q.kind === 'worktree-changes')).toBe(false)
+    const unnamed = { 'a.ts': { kind: 'file', bytes: encode('same\nold\n') } } as const
+    const unchanged = fixture({ files: unnamed })
+    expect(await resolveLocalReviewScope(unchanged.options)).toMatchObject({ status: 'empty', complete: true })
+    expect(unchanged.queries.filter(q => q.kind === 'worktree-changes')).toHaveLength(1)
+    const executable = await resolveLocalReviewScope(fixture({ files: unnamed, worktreeChanges: `:100644 100755 ${blob} ${zero} M\0a.ts\0` }).options)
+    expect(executable.complete).toBe(true)
+    expect(executable.files[0].patch).toContain('old mode 100644\nnew mode 100755')
+    const added = await resolveLocalReviewScope(fixture({ files: { 'new.ts': { kind: 'file', bytes: encode('x\n') } } }).options, { kind: 'paths', paths: ['new.ts'] })
+    expect(added.complete).toBe(true); expect(added.files[0].patch).toContain('new file mode 100644')
+    const named = fixture()
+    await resolveLocalReviewScope(named.options)
+    expect(named.queries.some(q => q.kind === 'worktree-changes'), 'a named mode needs no question').toBe(false)
+    const windows = fixture({ fileMode: 'false', files: unnamed })
+    await resolveLocalReviewScope(windows.options)
+    expect(windows.queries.some(q => q.kind === 'worktree-changes'), 'nor does a repository that ignores modes').toBe(false)
+  })
+  it('asks no mode of git in a repository with a filter of its own, which git could run', async () => {
+    const unnamed = { 'a.ts': { kind: 'file', bytes: encode('same\nold\n') } } as const
+    const own = fixture({ files: unnamed, filters: 'local\0filter.x.clean\nrun me\0' })
+    expect((await resolveLocalReviewScope(own.options)).notices).toContain('mode-unavailable:a.ts')
+    expect(own.queries.some(q => q.kind === 'worktree-changes')).toBe(false)
+    const person = fixture({ files: unnamed, filters: 'global\0filter.lfs.clean\ngit-lfs clean\0' })
+    expect((await resolveLocalReviewScope(person.options)).status).toBe('empty')
+    expect(person.queries.some(q => q.kind === 'worktree-changes')).toBe(true)
+  })
   it('keeps an unchanged Windows workspace complete when the reader omits gitMode', async () => {
     const f = fixture({ fileMode: 'false', before: 'unchanged', files: { 'a.ts': { kind: 'file', bytes: encode('unchanged') } } })
     const result = await resolveLocalReviewScope(f.options)
@@ -139,7 +174,7 @@ describe('local scope', () => {
     expect(result.baseSource).toBe('upstream'); expect(result.status).toBe('empty')
   })
   it('reports missing mode information rather than a false complete empty scope', async () => {
-    const result = await resolveLocalReviewScope(fixture({ before: 'unchanged', files: { 'a.ts': { kind: 'file', bytes: encode('unchanged') } } }).options)
+    const result = await resolveLocalReviewScope(fixture({ worktreeChanges: null, before: 'unchanged', files: { 'a.ts': { kind: 'file', bytes: encode('unchanged') } } }).options)
     expect(result.status).toBe('partial'); expect(result.notices).toContain('mode-unavailable:a.ts')
   })
   it('fails a review whose HEAD query hits a fatal Git error instead of treating the repository as unborn', async () => {
@@ -368,6 +403,8 @@ describe.skipIf(!process.env.VELLOC_REVIEW_TEST_SCRATCH)('isolated real Git scop
       expect(modes.baseSource).toBe('refs/heads/main')
       expect(modes.files).toHaveLength(1)
       expect(modes.files[0].patch).toContain('old mode 100644\nnew mode 100755')
+      run(['config', 'core.filemode', 'true'])
+      expect((await resolveLocalReviewScope(options)).notices).toContain('mode-unavailable:a.ts')
       await expect(stat(join(root, 'sentinel'))).rejects.toMatchObject({ code: 'ENOENT' })
     } finally { await rm(root, { recursive: true, force: true }) }
   })

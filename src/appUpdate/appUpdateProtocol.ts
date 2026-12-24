@@ -2,7 +2,9 @@
  * Client auto-update on the runtime protocol (F-30). Clients read topic
  * `appUpdate/status` (`observe`; versions and a phase, nothing personal) and
  * ask `appUpdate.relaunch` at `full`: it restarts the desktop app on the host,
- * which a remote client must not do to the person sitting at it.
+ * which a remote client must not do to the person sitting at it. On Linux the
+ * phase is only ever `idle` or `notice`, and `appUpdate.openDownload` (`full`
+ * for the same reason) opens the download page on the host.
  */
 import type { ScopeMode } from '../browser/runtimeProtocol'
 
@@ -13,16 +15,18 @@ export const APP_UPDATE_STATUS_EVENT = 'state'
 
 export const APP_UPDATE_ACTION_SCOPES = {
   relaunch: 'full',
+  openDownload: 'full',
 } as const satisfies Record<string, ScopeMode>
 export type AppUpdateAction = keyof typeof APP_UPDATE_ACTION_SCOPES
 
-export const APP_UPDATE_PHASES = ['idle', 'checking', 'downloading', 'installing', 'ready', 'failed'] as const
+export const APP_UPDATE_PHASES = ['idle', 'checking', 'downloading', 'installing', 'ready', 'failed', 'notice'] as const
 export type AppUpdatePhase = (typeof APP_UPDATE_PHASES)[number]
 
 /**
  * The whole state, published on every change. `available` is false while this
- * runtime has no update service (dev origin, non-Windows host, older host).
- * `target` is the version being fetched, installed, or waiting for a restart.
+ * runtime has no update service (dev origin, unsupported or older host).
+ * `target` is the version being fetched, installed, or waiting for a restart;
+ * in `notice`, the one to get from the download page.
  */
 export type AppUpdateState = {
   available: boolean
@@ -33,7 +37,7 @@ export type AppUpdateState = {
   lastError?: string
 }
 
-/** `relaunch` takes nothing; anything else is refused. */
+/** Both actions take nothing; anything else is refused. */
 export function isAppUpdateRelaunchPayload(value: unknown): boolean {
   if (value === undefined || value === null) return true
   return typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 0

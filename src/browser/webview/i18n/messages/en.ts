@@ -307,6 +307,9 @@ export const en = {
   'appUpdate.restarting': 'Relaunching...',
   'appUpdate.restartAria': 'Relaunch to update to {version}',
   'appUpdate.restartFailed': 'Could not relaunch. Quit and reopen {product} to finish the update.',
+  'appUpdate.download': 'Download the new version',
+  'appUpdate.downloadAria': 'Download version {version}',
+  'appUpdate.downloadFailed': 'Could not open the download page.',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} sessions need you',
   'attention.expand': 'Show all',
@@ -1358,6 +1361,8 @@ export const en = {
   'shellSandbox.gap.sharedLowTrustFolders': 'folders shared with low-trust programs, such as AppData\\LocalLow',
   'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': 'other folders shared with low-trust programs; AppData\\LocalLow is closed to sandboxed commands',
   'shellSandbox.gap.hardLinks': 'a file outside the project, through a hard link to it inside the project',
+  'shellSandbox.gap.fileAttributes': 'the permissions, dates and attributes of files outside the project, but not their content',
+  'shellSandbox.gap.otherServices': 'whatever another program or service on this computer writes when a command asks it to',
   'shellSandbox.gap.unknown': 'a place this platform leaves open ({id})',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': 'If another program changes this project folder’s permissions, sandboxed commands can’t write to it until the project is prepared again.',
   'shellSandbox.shape.label': 'Sandbox shape',

@@ -53,6 +53,7 @@ import {
   guardRefusals,
   readShellGuardFacts,
   withGuardRefusalNote,
+  withSuspectedRefusalNote,
   type ShellGuardRefusals,
 } from '../../../shellGuard/guardRefusals'
 import {
@@ -778,7 +779,12 @@ function buildHostTool(
           displayCommand ?? (callArgs as Record<string, unknown>).command,
           refusals,
         )
-        const noted = withGuardRefusalNote(data, refusals, definition.parameters.properties?.unconfined !== undefined)
+        const canEscalate = definition.parameters.properties?.unconfined !== undefined
+        if (!refusals) {
+          const exitCode = raw && typeof raw === 'object' ? (raw as { exit_code?: unknown }).exit_code : undefined
+          data = withSuspectedRefusalNote(data, facts, canEscalate, exitCode) as typeof data
+        }
+        const noted = withGuardRefusalNote(data, refusals, canEscalate)
         // The card shows only what the model was told.
         if (noted !== data) {
           data = noted as typeof data

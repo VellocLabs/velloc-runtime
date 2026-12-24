@@ -302,6 +302,9 @@ export const ja: Messages = {
   'appUpdate.restarting': '再起動しています...',
   'appUpdate.restartAria': '再起動して {version} にアップデート',
   'appUpdate.restartFailed': '再起動できませんでした。{product} を終了して開き直すと更新が完了します。',
+  'appUpdate.download': '新しいバージョンをダウンロード',
+  'appUpdate.downloadAria': 'バージョン {version} をダウンロード',
+  'appUpdate.downloadFailed': 'ダウンロードページを開けませんでした。',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} 件のセッションが対応を待っています',
   'attention.expand': 'すべて表示',
@@ -1314,6 +1317,8 @@ export const ja: Messages = {
   'shellSandbox.gap.sharedLowTrustFolders': '信頼度の低いプログラムに開放されたフォルダ（AppData\\LocalLow など）',
   'shellSandbox.gap.sharedLowTrustFoldersLocalLowClosed': '信頼度の低いプログラムに開放されたその他のフォルダ（AppData\\LocalLow はサンドボックス内のコマンドから閉じられています）',
   'shellSandbox.gap.hardLinks': 'プロジェクト内のハードリンクを通した、プロジェクト外のファイル',
+  'shellSandbox.gap.fileAttributes': 'プロジェクト外のファイルの権限、日時、属性（内容は含みません）',
+  'shellSandbox.gap.otherServices': 'コマンドの依頼を受けて、このコンピューター上のほかのプログラムやサービスが書き込むもの',
   'shellSandbox.gap.unknown': 'このプラットフォームが保護しない場所（{id}）',
   'shellSandbox.gap.editedPermissionsCloseWorkspace': '他のプログラムがこのプロジェクトフォルダーの権限を変更すると、プロジェクトを再度準備するまでサンドボックス内のコマンドはそこに書き込めません。',
   'shellSandbox.shape.label': 'サンドボックスの形式',

@@ -15,6 +15,7 @@ import { dirnameRuntimePath } from '../utils/runtimePaths'
 import { isFsNotFoundError } from '../utils/fsTransportFailure'
 import type { AppUpdateHost } from './AppUpdateService'
 import { joinPath } from './AppUpdateService'
+import type { UpdateNoticeHost } from './UpdateNoticeService'
 
 export type BridgeAppUpdateHostDeps = {
   transport: () => BrowserBridgeTransport | null
@@ -30,11 +31,14 @@ export const APP_UPDATE_PRIMITIVES = [
   'shell.persistentList',
 ] as const
 
+/** Primitives the update notice cannot run without. */
+export const UPDATE_NOTICE_PRIMITIVES = ['network.streamOpen', 'ui.openExternal'] as const
+
 const READ_WAIT_MS = 30_000
 const READ_MAX_BYTES = 4 * 1024 * 1024
 const DOWNLOAD_MAX_BYTES = 1024 * 1024 * 1024
 
-export function createBridgeAppUpdateHost(deps: BridgeAppUpdateHostDeps): AppUpdateHost {
+export function createBridgeAppUpdateHost(deps: BridgeAppUpdateHostDeps): AppUpdateHost & UpdateNoticeHost {
   const transport = (): BrowserBridgeTransport => {
     const current = deps.transport()
     if (!current) throw new Error('the host port is not attached')
@@ -168,6 +172,9 @@ export function createBridgeAppUpdateHost(deps: BridgeAppUpdateHostDeps): AppUpd
     async installRunning(id) {
       const record = (await primitives().shell.persistentList()).find(each => each.id === id)
       return record ? record.running : null
+    },
+    async openPage(url) {
+      await primitives().ui.openExternal(url)
     },
     async relaunch() {
       await request('appInfo', 'relaunch', {})

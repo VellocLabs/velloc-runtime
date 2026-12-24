@@ -99,6 +99,8 @@ const GAP_KEYS: Record<string, MessageKey> = {
   'other-prepared-workspaces': 'shellSandbox.gap.otherPreparedWorkspaces',
   'shared-low-trust-folders': 'shellSandbox.gap.sharedLowTrustFolders',
   'hard-links': 'shellSandbox.gap.hardLinks',
+  'file-attributes': 'shellSandbox.gap.fileAttributes',
+  'other-services': 'shellSandbox.gap.otherServices',
 }
 
 /** Gap ids that name a limit rather than a place a command can write to (R44). */

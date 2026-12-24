@@ -102,4 +102,31 @@ describe('AppUpdateBar', () => {
     fireEvent.click(button)
     await waitFor(() => expect(r.requests).toHaveLength(1))
   })
+
+  it('a notice opens the download page and stays', async () => {
+    const r = rig({ available: true, phase: 'notice', current: '1.149.2.4', target: '1.149.2.5' })
+    show(r, 'bar', ['openDownload'])
+    const button = await screen.findByTestId('app-update-download')
+    expect(button.textContent).toBe('Download the new version')
+    expect(button.getAttribute('aria-label')).toBe('Download version 1.149.2.5')
+    fireEvent.click(button)
+    await waitFor(() => expect(r.requests).toEqual([{ route: 'appUpdate.openDownload', payload: {} }]))
+    await waitFor(() => expect((screen.getByTestId('app-update-download') as HTMLButtonElement).disabled).toBe(false))
+  })
+
+  it('says when the download page could not be opened', async () => {
+    const r = rig({ available: true, phase: 'notice', target: '1.149.2.5' }, () => Promise.reject(new Error('no')))
+    show(r, 'bar', ['openDownload'])
+    fireEvent.click(await screen.findByTestId('app-update-download'))
+    await waitFor(() =>
+      expect(screen.getByTestId('app-update-bar').textContent).toContain('Could not open the download page.'),
+    )
+  })
+
+  it('a notice is not offered to a connection that may not open pages on the host', async () => {
+    const r = rig({ available: true, phase: 'notice', target: '1.149.2.5' })
+    show(r, 'bar', ['relaunch'])
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(screen.queryByTestId('app-update-bar')).toBeNull()
+  })
 })

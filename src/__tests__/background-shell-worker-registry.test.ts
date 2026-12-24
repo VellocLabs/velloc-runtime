@@ -113,17 +113,33 @@ afterEach(() => {
 })
 
 describe('BackgroundShellCoordinator.spawn — the start', () => {
-  it('runs Bash under git-bash on a Windows host and sh elsewhere', async () => {
+  it('runs Bash under git-bash on a Windows host and bash elsewhere', async () => {
     const h = harness()
     await h.coordinator.spawn({ tool: 'Bash', command: 'ls', cwd: 'C:\\repo', logPath: LOG })
     await h.coordinator.spawn({ tool: 'Bash', command: 'ls', cwd: '/home/me/repo', logPath: LOG })
     expect(h.bridge.spawnPersistent.mock.calls.map(c => (c[0] as PersistentShellSpawnSpec).shell))
-      .toEqual(['bash', 'sh'])
+      .toEqual(['bash', 'bash'])
     expect(h.bridge.spawnPersistent.mock.calls[0]![0]).toMatchObject({
       command: 'ls',
       cwd: 'C:\\repo',
       logPath: LOG,
     })
+  })
+
+  it('falls back from bash to sh off Windows only, when bash cannot be resolved', async () => {
+    const h = harness()
+    const noBash = () => h.bridge.spawnPersistent.mockRejectedValueOnce(
+      new NativePrimitiveError('BINARY_NOT_FOUND', 'bash not found'),
+    )
+    noBash()
+    await h.coordinator.spawn({ tool: 'Bash', command: 'ls', cwd: '/home/me/repo', logPath: LOG })
+    expect(h.bridge.spawnPersistent.mock.calls.map(c => (c[0] as PersistentShellSpawnSpec).shell))
+      .toEqual(['bash', 'sh'])
+    noBash()
+    await expect(
+      h.coordinator.spawn({ tool: 'Bash', command: 'ls', cwd: 'C:\\repo', logPath: LOG }),
+    ).rejects.toThrow('BINARY_NOT_FOUND: bash not found')
+    expect(h.bridge.spawnPersistent).toHaveBeenCalledTimes(3)
   })
 
   it('falls back from pwsh to Windows PowerShell only when pwsh cannot be resolved', async () => {

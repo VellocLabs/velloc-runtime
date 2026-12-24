@@ -5,7 +5,7 @@
  * BackgroundShellCoordinator and task summary builders.
  */
 import type { BridgeShellGuardFacts } from '../bridge/protocol/shellGuard'
-import { appendGuardRefusalNote, guardRefusals } from '../../shellGuard/guardRefusals'
+import { appendGuardRefusalNote, guardRefusals, suspectedRefusalNote } from '../../shellGuard/guardRefusals'
 import { stripAnsiControlSequences } from '../../utils/ansi'
 
 /**
@@ -66,7 +66,8 @@ export function formatShellSummary(s: ShellRunObservation): string {
   const output = joinShellOutput(s)
   const exit = formatShellExit(s)
   const summary = output && exit !== 'Completed.' ? `${output}\n${exit}` : output || exit
-  return appendGuardRefusalNote(summary, guardRefusals(s.guard))
+  const suspected = s.exitCode === 0 ? null : suspectedRefusalNote(output, s.guard)
+  return appendGuardRefusalNote(suspected ? `${summary}\n\n${suspected}` : summary, guardRefusals(s.guard))
 }
 
 /** Classify a terminal observation into a task status. `timedOut` first, then `killed` before
