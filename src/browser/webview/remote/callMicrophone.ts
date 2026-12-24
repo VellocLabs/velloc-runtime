@@ -5,7 +5,8 @@
  * nothing the recognizer opens its own microphone, and the call does not
  * listen while it reads.
  * Security: the page holds the microphone from `open` to `close`; the sound
- * goes to the browser's recognizer only and is neither stored nor sent.
+ * goes to the browser's recognizer only, which may use the browser maker's
+ * online service; this module neither stores nor sends it.
  */
 import type { SpeechRecognizer } from './speechDictation'
 

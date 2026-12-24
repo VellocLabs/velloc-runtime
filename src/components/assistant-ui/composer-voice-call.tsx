@@ -140,7 +140,10 @@ const VoiceCallButton: FC<{
         const now = voiceSettings();
         return { voice: now.voice, rate: now.rate };
       },
-      setReadingVoice,
+      (uri) => {
+        setReadingVoice(uri);
+        next.readerChanged();
+      },
     );
     speakerRef.current = speaker;
     setReadingVoice(null);
