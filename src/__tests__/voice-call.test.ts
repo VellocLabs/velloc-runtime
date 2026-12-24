@@ -13,6 +13,7 @@ import { isReadingEcho, longerThanAnswer, wordsOverReading } from '../browser/we
 import type { SpeechRecognizer, SpeechResultList } from '../browser/webview/remote/speechDictation'
 import {
   BARGE_RESTORE_MS,
+  ECHO_SETTLE_MS,
   VOICE_CALL_PAUSE_MS,
   VOICE_CALL_THINKING_TIMEOUT_MS,
   createBrowserSpeaker,
@@ -870,16 +871,27 @@ describe('a voice call with the page’s microphone', () => {
     parts.current().hear(['跑测试', true])
     vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
     parts.call.reply('好的，我来看看测试结果。', false)
+    vi.advanceTimersByTime(ECHO_SETTLE_MS)
+    await flush()
     return parts
   }
 
-  it('listens while it reads where the reading is taken out of the sound', async () => {
+  it('listens while it reads where the reading is taken out, once that has settled in the first one', async () => {
     const microphone = new FakeMicrophone(true)
-    const { recognizers, held, call } = await reading(microphone)
+    const { recognizers, held, call, speaker, current, sent } = await reading(microphone)
     expect(microphone.opened).toBe(1)
-    expect(recognizers).toHaveLength(1)
-    expect(recognizers[0]!.aborted).toBe(0)
-    expect(held).toEqual([])
+    expect(held).toEqual([true, false])
+    expect(call.mode()).toBe('speaking')
+    expect(recognizers).toHaveLength(2)
+    call.reply('好的，我来看看测试结果。再看日志。', true)
+    await speaker.finishOne()
+    current().hear(['等一下换个问题', true])
+    expect(speaker.ducked).toBe(true)
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(sent.at(-1)).toEqual(['等一下换个问题', 'normal'])
+    call.reply('第二次回答。', false)
+    expect(held).toEqual([true, false])
+    expect(recognizers).toHaveLength(2)
     call.end()
     expect(microphone.closed).toBe(1)
   })
@@ -912,7 +924,7 @@ describe('a voice call with the page’s microphone', () => {
   })
 
   it('listens over a voice the browser plays where only that is taken out', async () => {
-    expect((await reading(new FakeMicrophone('browser'), true)).held).toEqual([])
+    expect((await reading(new FakeMicrophone('browser'), true)).held).toEqual([true, false])
     expect((await reading(new FakeMicrophone('browser'), false)).held).toEqual([true])
   })
 
@@ -932,12 +944,12 @@ describe('a voice call with the page’s microphone', () => {
   it('stops listening over readings once the echo keeps coming through', async () => {
     const { current, held, recognizers } = await reading(new FakeMicrophone(true))
     const echo: [string, boolean] = ['好的我来看看测试结果', true]
-    current().hear(['跑测试', true], echo)
-    current().hear(['跑测试', true], echo, echo)
-    expect(held).toEqual([])
-    current().hear(['跑测试', true], echo, echo, echo)
-    expect(held).toEqual([true])
-    expect(recognizers[0]!.aborted).toBe(1)
+    current().hear(echo)
+    current().hear(echo, echo)
+    expect(held).toEqual([true, false])
+    current().hear(echo, echo, echo)
+    expect(held).toEqual([true, false, true])
+    expect(recognizers[1]!.aborted).toBe(1)
   })
 
   it('closes the microphone on mute and opens it again', async () => {

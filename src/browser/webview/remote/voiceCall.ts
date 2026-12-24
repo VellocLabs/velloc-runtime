@@ -63,6 +63,10 @@ const ECHO_TAIL_MS = 1_500
 // How long after a reading a call that did not listen during it listens again.
 const HOLD_TAIL_MS = 500
 
+// How much of a call's first reading the echo cancellation needs to hear
+// before it takes readings out: what comes through until then is not listened to.
+export const ECHO_SETTLE_MS = 5_000
+
 // After this many long phrases of the reading heard back in one call, the
 // echo cancellation does not work here: the call stops listening while it reads.
 const ECHO_LEAK_LIMIT = 3
@@ -263,6 +267,10 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   // Not listening because of the reading, and until when after it.
   let holding = false
   let releaseTimer: ReturnType<typeof setTimeout> | null = null
+  // How much more reading the echo cancellation has to hear, and the timer
+  // that ends it, with its start, while a sentence is read.
+  let settleLeft = ECHO_SETTLE_MS
+  let settling: { timer: ReturnType<typeof setTimeout>; since: number } | null = null
   // Long phrases of the reading this call has heard back.
   let leaks = 0
 
@@ -341,7 +349,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   // Whether the call can listen while it reads without hearing the reading.
   const mayListenOver = () => {
     if (options.microphone === undefined) return true
-    if (leaks >= ECHO_LEAK_LIMIT) return false
+    if (settleLeft > 0 || leaks >= ECHO_LEAK_LIMIT) return false
     return options.microphone?.removesReading(options.speaker.playedByBrowser?.() === true) === true
   }
 
@@ -371,7 +379,26 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     listen()
   }
 
+  // The echo cancellation hears a sentence from here until `pauseSettling`.
+  const startSettling = () => {
+    if (!options.microphone || settleLeft <= 0 || settling) return
+    const timer = setTimeout(() => {
+      settling = null
+      settleLeft = 0
+      if (holding && mayListenOver()) release()
+    }, settleLeft)
+    settling = { timer, since: Date.now() }
+  }
+
+  const pauseSettling = () => {
+    if (!settling) return
+    clearTimeout(settling.timer)
+    settleLeft = Math.max(0, settleLeft - (Date.now() - settling.since))
+    settling = null
+  }
+
   const stopReading = () => {
+    pauseSettling()
     if (reading) echoUntil = Date.now() + ECHO_TAIL_MS
     readGeneration += 1
     reading = false
@@ -652,6 +679,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     recentlyRead = [...recentlyRead.slice(1 - OWN_WORDS_SENTENCES), sentence]
     clearRelease()
     if (!mayListenOver()) hold()
+    startSettling()
     const generation = readGeneration
     show('speaking')
     options.onSpeaking?.(sentence)
@@ -661,6 +689,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       .then(() => {
         if (generation !== readGeneration) return
         reading = false
+        pauseSettling()
         echoUntil = Date.now() + ECHO_TAIL_MS
         readNext()
       })
@@ -730,6 +759,9 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     },
     microphoneChanged() {
       if (ended || !started || muted) return
+      pauseSettling()
+      settleLeft = ECHO_SETTLE_MS
+      if (reading) startSettling()
       if (!holding) restListening()
       listen()
     },
