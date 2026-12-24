@@ -22,7 +22,7 @@ const PART_WORD = 3
 const ANSWER_WORDS = 3
 
 // Letters and digits only, lower case: what echo matching compares.
-function bare(text: string): string {
+export function bare(text: string): string {
   return text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
 }
 

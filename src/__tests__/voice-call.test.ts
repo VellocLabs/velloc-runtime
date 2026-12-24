@@ -355,6 +355,27 @@ describe('a voice call', () => {
     expect(sent.at(-1)).toEqual(['先换个问题', 'normal'])
   })
 
+  it('does not send what it dropped during a reading when that is finished after it', async () => {
+    for (const words of ['嗯嗯', '我来看看测试']) {
+      const { call, current, speaker, sent, heard } = setup()
+      call.start()
+      current().hear(['跑测试', true])
+      vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+      call.reply('好的，我来看看测试结果。', true)
+      current().hear(['跑测试', true], [words, false])
+      vi.advanceTimersByTime(BARGE_RESTORE_MS)
+      await speaker.finishOne()
+      vi.advanceTimersByTime(BARGE_RESTORE_MS * 2)
+      current().hear(['跑测试', true], [`${words}。`, true])
+      vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+      expect(sent).toHaveLength(1)
+      expect(heard.at(-1)).toBe('')
+      current().hear(['跑测试', true], [`${words}。`, true], ['换个问题', true])
+      vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+      expect(sent.at(-1)).toEqual(['换个问题', 'normal'])
+    }
+  })
+
   it('hears what is said in the place of a result with no words', () => {
     const { call, current, sent } = setup()
     call.start()
