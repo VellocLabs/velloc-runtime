@@ -584,6 +584,9 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
         if (reading && !mayListenOver()) hold()
         return
       }
+      // A recognizer also reports results with no words in them after a phrase:
+      // the person has not gone on talking, so what counts down keeps doing so.
+      if (countdown !== null && text.trim() === heard.trim()) return
       heard = text
       clearCountdown()
       options.onHeard?.(draft())

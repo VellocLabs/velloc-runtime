@@ -312,6 +312,16 @@ describe('a voice call', () => {
     expect(sent).toEqual([['第一段还有第二段', 'normal']])
   })
 
+  it('goes on counting down when the recognizer reports a result with no words', () => {
+    const { call, current, sent } = setup()
+    call.start()
+    current().hear(['帮我看一下', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS - 100)
+    current().hear(['帮我看一下', true], ['', false])
+    vi.advanceTimersByTime(100)
+    expect(sent).toEqual([['帮我看一下', 'normal']])
+  })
+
   it('sends at once on a send command, without the command', () => {
     const { call, current, sent } = setup()
     call.start()
