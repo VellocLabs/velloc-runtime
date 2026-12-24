@@ -575,6 +575,8 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
         if (heard) {
           heard = ''
           options.onHeard?.(draft())
+          // Words kept from before it wait to be sent as they did.
+          if (kept.trim()) startCountdown()
         }
         if (!final) return
         from = count
