@@ -93,6 +93,30 @@ jobs:
             echo "source_commit=$(jq -r .sourceCommit artifact/manifest.json)"
           } >> "$GITHUB_OUTPUT"
 
+      # The preview changes with every merge, and a deploy replaces the whole
+      # site. A desktop runs the build it started with, and its remote pages
+      # open that build's entry (F-24), so the builds served until now stay.
+      # When the live site cannot be read nothing is deployed: a build left out
+      # is gone for good, and the next merge deploys again.
+      - if: ${{ env.SITE == 'preview' }}
+        uses: actions/checkout@v7
+        with:
+          path: tooling
+          sparse-checkout: scripts
+          persist-credentials: false
+      - if: ${{ env.SITE == 'preview' }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Keep the builds the preview served
+        if: ${{ env.SITE == 'preview' }}
+        timeout-minutes: 15
+        env:
+          V: ${{ steps.meta.outputs.interface_version }}
+        run: |
+          node tooling/scripts/retain_live_entries.mjs \
+            --site candidate/site --origin "https://$SITE.velloc.app" --version "$V"
+
       # `--name` overrides the production worker name the artifact's
       # wrangler.toml carries; the artifact itself is never edited.
       - name: Deploy to the site
@@ -135,6 +159,20 @@ jobs:
           echo "::error::$URL must answer 404 with Cache-Control: no-store (zone response header rule)"
           echo "$H"
           exit 1
+
+      - name: Check the kept builds still open
+        if: ${{ env.SITE == 'preview' }}
+        env:
+          V: ${{ steps.meta.outputs.interface_version }}
+        run: |
+          set -uo pipefail
+          BASE="https://$SITE.velloc.app/runtime/v$V"
+          FAILED=0
+          for KEY in $(jq -r '.keptEntries[]?' "candidate/site/runtime/v$V/build-info.json"); do
+            curl -fsS --retry 5 --retry-all-errors --max-time 20 -o /dev/null "$BASE/b/$KEY/" \
+              || { echo "::error::$BASE/b/$KEY/ does not open"; FAILED=1; }
+          done
+          exit "$FAILED"
 
       - name: Summary
         env:

@@ -2,11 +2,13 @@
  * F-24: a remote page can boot a build older than the desktop's; `switchToDesktopBuild` moves it (a reload at the
  * bare address, a direct jump elsewhere) at most once a minute per tab, so it cannot loop.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   BUILD_SWITCH_GUARD_MS,
   BUILD_SWITCH_KEY,
   claimAutomaticBuildSwitch,
+  refreshEntryRedirect,
+  resetEntryRedirectRefreshForTests,
   switchToDesktopBuild,
 } from '../browser/boot/remoteBuildSwitch'
 
@@ -102,5 +104,41 @@ describe('switchToDesktopBuild', () => {
     expect(switchToDesktopBuild(TARGET, { location: second, storage, now: 20_000 })).toBe(false)
     expect(second.reload).not.toHaveBeenCalled()
     expect(second.replace).not.toHaveBeenCalled()
+  })
+})
+
+describe('refreshEntryRedirect', () => {
+  const OWN = '20260925T101500000Z'
+  const answering = () => vi.fn<typeof fetch>(async () => new Response())
+  beforeEach(resetEntryRedirectRefreshForTests)
+
+  it('asks for the bare address past the cache, without following it, once per page load', () => {
+    const request = answering()
+    refreshEntryRedirect(OWN, OWN, request)
+    refreshEntryRedirect(OWN, OWN, request)
+    expect(request.mock.calls).toEqual([
+      ['/', { cache: 'reload', credentials: 'include', redirect: 'manual' }],
+    ])
+  })
+
+  it("does nothing unless the page runs the runtime's build", () => {
+    const request = answering()
+    refreshEntryRedirect('20260901T080000000Z', OWN, request)
+    refreshEntryRedirect(null, OWN, request)
+    refreshEntryRedirect(undefined, '', request)
+    refreshEntryRedirect('', '', request)
+    expect(request).not.toHaveBeenCalled()
+    // A page that did not match has not used up its one refresh.
+    refreshEntryRedirect(OWN, OWN, request)
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('ignores a failed request', async () => {
+    const request = vi.fn<typeof fetch>(async () => {
+      throw new TypeError('Failed to fetch')
+    })
+    expect(() => refreshEntryRedirect(OWN, OWN, request)).not.toThrow()
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(request).toHaveBeenCalledTimes(1)
   })
 })

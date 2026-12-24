@@ -108,6 +108,17 @@ function base64urlJson(value: unknown): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
+/**
+ * A share link for a browser on this desktop, naming the build in its query.
+ * The listener ignores the query. The browser caches the address's redirect to
+ * a build's entry for a year, so without it an open can follow a redirect to
+ * an earlier build's entry, which the site may no longer serve.
+ */
+function linkOfBuild(url: string, entryPath: string | null): string {
+  const key = /\/b\/([0-9TZ]+)\/$/.exec(entryPath ?? '')?.[1]
+  return key ? url.replace('/#', `/?b=${key}#`) : url
+}
+
 export function registerRemoteCapability(
   registry: CapabilityRegistry,
   options: RemoteCapabilityOptions,
@@ -319,7 +330,7 @@ export function registerRemoteCapability(
           const linkFor = isLocalOnly(access) ? localShareLink : preferredShareLink
           const url = live ? linkFor(access, fragmentOf(live)) : null
           if (!url) return { opened: false, reason: 'no_link' }
-          return browser.open(url)
+          return browser.open(linkOfBuild(url, options.entryPath()))
         }
         case 'appBrowsers': {
           const browsers = (await options.systemBrowser?.()?.appBrowsers()) ?? []
@@ -340,12 +351,13 @@ export function registerRemoteCapability(
           if (!access.enabled) return { opened: false, reason: 'disabled' }
           if (access.state !== 'listening') return { opened: false, reason: 'no_link' }
           const live = options.sharing.ensure(true)
-          const url = live
+          const link = live
             ? localShareLink(access, voice ? `${fragmentOf(live)}&${voiceLaunchFragment(voice)}` : fragmentOf(live))
             : null
-          if (!url) return { opened: false, reason: 'no_link' }
+          if (!link) return { opened: false, reason: 'no_link' }
+          const url = linkOfBuild(link, options.entryPath())
           // The address alone finds the window: the pairing stays out of it.
-          const focus = (skip: number) => browser.focusApp(target, url.split('#')[0]!, skip)
+          const focus = (skip: number) => browser.focusApp(target, url.split(/[?#]/)[0]!, skip)
           // The same open, pressed again while its window comes up and loads the page.
           const last = lastAppOpen.get(target)
           const sameOpenWithin = (ms: number) => last?.url === url && Date.now() - last.at < ms
