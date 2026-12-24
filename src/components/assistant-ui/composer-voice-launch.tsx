@@ -162,7 +162,7 @@ const LaunchButtons: FC<{ disabled: boolean; isForeground: boolean; sessionId: s
                   disabled={phase.kind === "opening"}
                   onClick={() => open && launch(browser, open)}
                 >
-                  <AppBrowserIcon browser={browser} className="size-5" />
+                  <AppBrowserIcon browser={browser} className="size-4" />
                   {recommended && <span className="text-xs font-normal text-muted-foreground">{recommended}</span>}
                 </Button>
               );
@@ -180,9 +180,9 @@ const LaunchButtons: FC<{ disabled: boolean; isForeground: boolean; sessionId: s
             className={`w-0 min-w-full px-2 pb-1.5 text-xs empty:hidden ${phase.kind === "failed" || phase.kind === "accessFailed" ? "text-destructive" : "text-muted-foreground"}`}
           >
             {phase.kind === "opening"
-              ? t("remote.voiceLaunch.opening", { browser: name })
+              ? t("remote.voiceLaunch.opening")
               : phase.kind === "opened"
-                ? t("remote.voiceLaunch.opened", { browser: name })
+                ? t("remote.voiceLaunch.opened")
                 : phase.kind === "failed"
                   ? t("remote.voiceLaunch.failed", { browser: name })
                   : phase.kind === "accessFailed"

@@ -351,7 +351,7 @@ function SharePanel({ source, onClose }: { source: RemoteConnectSource; onClose:
                     aria-label={label}
                     onClick={() => openApp(target)}
                   >
-                    <AppBrowserIcon browser={target} className="size-5" />
+                    <AppBrowserIcon browser={target} className="size-4" />
                   </Button>
                 </TooltipTrigger>
                 <TooltipContent side="bottom">{label}</TooltipContent>

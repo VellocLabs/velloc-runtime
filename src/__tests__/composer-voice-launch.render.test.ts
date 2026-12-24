@@ -142,6 +142,9 @@ describe('pressing it', () => {
     fireEvent.click(screen.getByTestId('composer-voice-launch-dictate'))
     await settle()
     expect(openings(host)).toEqual([{ browser: 'chrome', voice: { sessionId: 's-1', mode: 'dictate' } }])
+    // The person picked no browser on this press, so the text names none.
+    expect(screen.getByTestId('voice-launch-status').textContent).toBe(en['remote.voiceLaunch.opened'])
+    expect(screen.getByTestId('voice-launch-status').textContent).not.toMatch(/Chrome|Edge/)
   })
 
   it('asks again before switching remote access back on', async () => {
