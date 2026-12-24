@@ -1111,11 +1111,16 @@ describe('release workflow contract', () => {
     // downloaded by anyone who is signed in to GitHub.
     const doc = parse(read('ubuntu-e2e.yml'))
     const steps = Object.values<any>(doc.jobs).flatMap(job => job.steps)
+    expect(read('ubuntu-e2e.yml')).not.toMatch(/release upload|release create|^\s*cache:/m)
     const uploads = steps.filter(step => /upload-artifact|cache/.test(step.uses ?? ''))
     expect(uploads.map(step => step.with.path)).toEqual(['candidate/runtime.zip', '${{ env.SUITE_DIR }}/sealed/'])
-    const withToken = steps.filter(step => JSON.stringify(step).includes('secrets.E2E_PACKAGE_TOKEN }}'))
+    const withToken = steps.filter(step => JSON.stringify(step)
+      .replace("${{ secrets.E2E_PACKAGE_TOKEN != '' }}", '').includes('E2E_PACKAGE_TOKEN')
+      && step.name !== 'Check configuration')
     expect(withToken.map(step => step.run)).toEqual([
       'bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch', 'bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch'])
+    expect(steps.find(step => step.name === 'Check configuration').env.HAS_PACKAGE_TOKEN)
+      .toBe("${{ secrets.E2E_PACKAGE_TOKEN != '' }}")
     expect(JSON.stringify([doc.env, ...Object.values<any>(doc.jobs).map(job => job.env)])).not.toContain('TOKEN')
   })
 

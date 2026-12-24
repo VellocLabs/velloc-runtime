@@ -26,8 +26,8 @@ on:
         description: Suite revision (branch, tag or commit)
         default: main
       shards:
-        description: Jobs the tests are split into, 1 to 8; at most 4 run at once
-        default: '4'
+        description: Jobs the tests are split into, 1 to 8 (the whole suite needs 8); at most 4 run at once
+        default: '8'
 
 permissions:
   contents: read
@@ -54,6 +54,8 @@ jobs:
     outputs:
       shards: ${{ steps.plan.outputs.shards }}
       runtime: ${{ steps.site.outputs.runtime }}
+      # The suite's commit: every shard works out the whole split itself.
+      suite: ${{ steps.suite.outputs.commit }}
     steps:
       - name: Check configuration
         shell: bash
@@ -84,6 +86,9 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+      - id: suite
+        shell: bash
+        run: echo "commit=$(git -C suite rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # Before any shard starts: is the package there, and does the token read it?
       - name: Check the package
         shell: bash
@@ -105,13 +110,20 @@ jobs:
           set -euo pipefail
           if [ -n "$WANTED" ]; then
             [[ "$WANTED" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::runtime is not a full commit"; exit 1; }
-            listed=(--commit "$WANTED")
-          else
-            listed=(--branch main)
           fi
-          # Only a candidate's manifest says what a run built.
-          runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml "${listed[@]}" \
-            --status success --limit 10 --json databaseId --jq '.[].databaseId')
+          # The client's version is <a>.<b>.<interface>.<n>.
+          interface=$(cut -d. -f3 <<< "$E2E_PACKAGE")
+          list() {
+            gh run list --repo "$GITHUB_REPOSITORY" --workflow build-beta.yml --status success "$@" \
+              --json databaseId --jq '.[].databaseId'
+          }
+          # A dispatched run is listed under the branch tip it started from, so
+          # only a candidate's manifest says what a run built.
+          if [ -n "$WANTED" ]; then
+            runs="$(list --commit "$WANTED" --limit 5) $(list --event workflow_dispatch --limit 30)"
+          else
+            runs=$(list --branch main --limit 20)
+          fi
           for run in $runs; do
             rm -rf candidate
             gh run download "$run" --repo "$GITHUB_REPOSITORY" --name candidate --dir candidate >/dev/null 2>&1 || continue
@@ -123,14 +135,19 @@ jobs:
               [ "$built" = "$WANTED" ] || continue
             else
               # A run started on main may have built another branch.
+              [ "$(jq -r '.interfaceVersion // empty' candidate/manifest.json)" = "$interface" ] || continue
               on_main=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$built" --jq .status) || continue
               [ "$on_main" = behind ] || [ "$on_main" = identical ] || continue
+            fi
+            if [ "$(jq -r '.interfaceVersion // empty' candidate/manifest.json)" != "$interface" ]; then
+              echo "::error::$built is not a runtime of interface $interface, the package's"
+              exit 1
             fi
             echo "Runtime $built, built by run $run"
             echo "runtime=$built" >> "$GITHUB_OUTPUT"
             exit 0
           done
-          echo "::error::no build of ${WANTED:-main} is left to download"
+          echo "::error::no build of ${WANTED:-main} for interface $interface is left to download"
           exit 1
       - uses: actions/upload-artifact@v7
         with:
@@ -143,7 +160,7 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     environment: release-e2e
-    timeout-minutes: 90
+    timeout-minutes: 200
     strategy:
       fail-fast: false
       # The account's other runs share its job slots.
@@ -155,7 +172,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: ${{ secrets.E2E_INTERNAL_REPO }}
-          ref: ${{ env.SUITE_REF }}
+          ref: ${{ needs.plan.outputs.suite }}
           ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
           path: suite
           sparse-checkout: /github_e2e/
@@ -175,7 +192,10 @@ jobs:
           GH_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN }}
           E2E_PACKAGE_REPO: ${{ secrets.E2E_INTERNAL_REPO }}
         run: bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch
+      # Its own limit, under the job's: a shard out of time still gets its report
+      # uploaded.
       - name: Run shard
+        timeout-minutes: 180
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
