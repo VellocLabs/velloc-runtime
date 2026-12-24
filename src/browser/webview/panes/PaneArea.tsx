@@ -324,6 +324,7 @@ export function PaneArea(props: PaneAreaProps): ReactElement {
       >
         <div
           ref={chatContentRef}
+          data-slot="pane-chat-content"
           data-testid="pane-chat-content"
           className="absolute flex"
           style={contentRect ? rectStyle(contentRect) : FULL}

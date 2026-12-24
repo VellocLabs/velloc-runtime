@@ -589,10 +589,11 @@ export const Thread: FC<{
           mods' docked panes are its last cards, F-25), then the mods' toasts
           (`$.ui.toast`) beneath it. While the stack shows, the column keeps
           clear of it: centred when there is room, else moved left (and then
-          narrowed) so its end stays 24px short of the 340px stack. */}
+          narrowed) so its end stays 24px short of the 340px stack. The stack
+          ends above the call bar while that stands under it. (F-24) */}
       <div
         data-slot="thread-top-right"
-        className="pointer-events-none absolute top-3 right-[11px] z-20 flex max-h-[calc(100%-1.5rem)] w-[340px] max-w-[calc(100%-1.5rem)] flex-col gap-2.5"
+        className="pointer-events-none absolute top-3 right-[11px] z-20 flex max-h-[calc(100%-1.5rem)] in-[:has(>[data-call-bar=beside])]:max-h-[calc(100%-4.75rem)] w-[340px] max-w-[calc(100%-1.5rem)] flex-col gap-2.5"
       >
         <SessionCardStack history={turnDiffHistory ?? null} />
         <ModToasts at="top" />
