@@ -524,6 +524,8 @@ export class RuntimeHub {
       persist: () => this.pairingPersistence.persist(),
       publishState: () => this.publishRemoteState(),
     })
+    const appLaunches = createAppWindowLaunches(id =>
+      this.broker.publish(REMOTE_APP_LAUNCH_TOPIC, { id }, { type: 'launch' }))
     registerRemoteCapability(this.registry, {
       pairings: this.pairings,
       revokePairing: pairId => this.connections.revokePairing(pairId),
@@ -535,10 +537,9 @@ export class RuntimeHub {
       persistPairings: () => this.pairingPersistence.persist(),
       sharing: this.sharing,
       systemBrowser: () => this.systemBrowser,
-      appLaunches: createAppWindowLaunches(id =>
-        this.broker.publish(REMOTE_APP_LAUNCH_TOPIC, { id }, { type: 'launch' })),
+      appLaunches,
     })
-    this.broker.registerProvider(appLaunchTopicProvider)
+    this.broker.registerProvider(appLaunchTopicProvider(appLaunches.waiting))
     this.broker.registerProvider(remoteStateTopicProvider(() => ({
       relay: this.relay.state,
       ...(this.relay.state === 'error' && this.relayErrorText ? { relayError: this.relayErrorText } : {}),

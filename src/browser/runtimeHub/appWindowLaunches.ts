@@ -32,6 +32,8 @@ export type AppWindowLaunches = {
   offer(voice: VoiceLaunch | null): Promise<boolean>
   /** The launch `id` names, to the first page that asks. */
   take(id: string): AppLaunchTaken
+  /** The latest launch no page has taken yet, while it can still be taken. */
+  waiting(): string | null
 }
 
 export function createAppWindowLaunches(announce: (id: string) => void): AppWindowLaunches {
@@ -56,14 +58,20 @@ export function createAppWindowLaunches(announce: (id: string) => void): AppWind
       launch.answer(true)
       return { taken: true, voice: launch.voice }
     },
+    waiting: () => [...open.keys()].at(-1) ?? null,
   }
 }
 
-/** `remote/appLaunch`: `{id}` per launch; nothing to catch up on. */
-export const appLaunchTopicProvider: TopicProvider = {
-  matches: id => id === REMOTE_APP_LAUNCH_TOPIC,
-  authorize: (_id, conn) => scopeAllows(conn.scope.mode, 'manager'),
-  async *snapshot(): AsyncIterable<SnapshotPage> {
-    yield { payload: { id: null }, type: 'launch' }
-  },
+/**
+ * `remote/appLaunch`: `{id}` per launch. The snapshot names the one still
+ * waiting: a page that has just loaded may subscribe after it was announced.
+ */
+export function appLaunchTopicProvider(waiting: () => string | null): TopicProvider {
+  return {
+    matches: id => id === REMOTE_APP_LAUNCH_TOPIC,
+    authorize: (_id, conn) => scopeAllows(conn.scope.mode, 'manager'),
+    async *snapshot(): AsyncIterable<SnapshotPage> {
+      yield { payload: { id: waiting() }, type: 'launch' }
+    },
+  }
 }
