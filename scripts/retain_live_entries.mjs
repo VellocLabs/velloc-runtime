@@ -4,10 +4,12 @@
 // and beta serve (G-3).
 //   node scripts/retain_live_entries.mjs --site <dir> --origin <https origin> --version <N>
 // Adds files, never replaces one, except `keptEntries` in the staged
-// build-info.json: the build keys carried, newest first, read back by the next
-// run. An entry is added only whole: its pages and every asset its manifest
-// names. One that cannot be read is left out with a warning; the exit status
-// is 0. Plain .mjs with no src/ imports: it runs under plain Node in CI.
+// build-info.json: the earlier builds the staged site holds, newest first, read
+// back by the next run. An entry is added only whole: its pages and every asset
+// its manifest names. One the site no longer has (400, 403, 404 or 410) or that is malformed
+// is left out with a warning. Any other failed read exits 1, so the caller
+// deploys nothing: what a deploy leaves out is gone for good.
+// Plain .mjs with no src/ imports: it runs under plain Node in CI.
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -28,11 +30,14 @@ const BUILD_KEY = /^[0-9]{8}T[0-9]{9}Z$/
 // Security: a manifest path becomes a file path, so no `..` and no other root.
 const ASSET_PATH = /^assets\/(?!.*\.\.)[\w.~@+/-]+$/
 
-/** The builds to carry: what the site serves, then what it carried, newest first. */
-export function entriesToKeep(liveInfo, stagedKeys, limit = KEPT_ENTRIES) {
+/** The live site refuses the file (400, 403, 404 or 410): it does not have it. */
+export class GoneError extends Error {}
+
+/** The builds to hold beside `ownKey`: what the site serves, then what it kept, newest first. */
+export function entriesToKeep(liveInfo, ownKey, limit = KEPT_ENTRIES) {
   const kept = Array.isArray(liveInfo?.keptEntries) ? liveInfo.keptEntries : []
   const keys = [liveInfo?.buildKey, ...kept]
-    .filter(key => typeof key === 'string' && BUILD_KEY.test(key) && !stagedKeys.has(key))
+    .filter(key => typeof key === 'string' && BUILD_KEY.test(key) && key !== ownKey)
   return [...new Set(keys)].sort().reverse().slice(0, limit)
 }
 
@@ -51,7 +56,8 @@ async function forEachParallel(items, task) {
 
 /**
  * Carries the live builds of `origin` into `siteDir`. `read(url)` answers a
- * file's bytes or throws. Returns the build keys carried, newest first.
+ * file's bytes, or throws `GoneError` when the site does not have it; any other
+ * error rejects. Returns the earlier builds the site now holds, newest first.
  */
 export async function retainLiveEntries({
   siteDir, origin, version, read, warn = console.warn,
@@ -67,14 +73,20 @@ export async function retainLiveEntries({
 
   let keys = []
   try {
-    keys = entriesToKeep(JSON.parse(String(await read(`${base}build-info.json`))), staged, limit)
+    keys = entriesToKeep(
+      JSON.parse(String(await read(`${base}build-info.json`))), stagedInfo.buildKey, limit)
   } catch (error) {
+    if (!(error instanceof GoneError)) throw error
     warn(`the live site names no build: ${error.message}`)
   }
 
   const carried = []
   let files = countFiles(siteDir)
   for (const key of keys) {
+    if (staged.has(key)) {
+      carried.push(key)
+      continue
+    }
     try {
       const pages = new Map()
       for (const name of ENTRY_FILES) {
@@ -84,17 +96,17 @@ export async function retainLiveEntries({
       }
       for (const name of ['index.html', 'mobile.html']) {
         if (readBuildKeyFromIndexHtml(String(pages.get(name))) !== key) {
-          throw new Error(`${name} is of another build`)
+          throw new GoneError(`${name} is of another build`)
         }
       }
       const { assets } = JSON.parse(String(pages.get('assets-manifest.json')))
       const wanted = assets.map(asset => asset.url)
       const bad = wanted.find(url => !ASSET_PATH.test(url))
-      if (bad !== undefined) throw new Error(`the manifest names '${bad}'`)
+      if (bad !== undefined) throw new GoneError(`the manifest names '${bad}'`)
       const missing = [...new Set(wanted)].filter(url => !fs.existsSync(path.join(tree, url)))
       if (files + missing.length + ENTRY_FILES.length > maxFiles) {
-        warn(`build ${key} and older are not kept: the site would pass ${maxFiles} files`)
-        break
+        warn(`build ${key} is not kept: the site would pass ${maxFiles} files`)
+        continue
       }
       const bodies = new Map()
       await forEachParallel(missing, async url => { bodies.set(url, await read(base + url)) })
@@ -108,6 +120,7 @@ export async function retainLiveEntries({
       files += missing.length + ENTRY_FILES.length
       carried.push(key)
     } catch (error) {
+      if (!(error instanceof GoneError)) throw error
       warn(`build ${key} is not kept: ${error.message}`)
     }
   }
@@ -115,17 +128,17 @@ export async function retainLiveEntries({
   return carried
 }
 
-/** A file's bytes from the live site; a refusal is final, a failure is tried again. */
+/** A file's bytes from the live site; 400, 403, 404 and 410 are a `GoneError`, any other failure is tried again. */
 async function readLive(url) {
   for (let attempt = 1; ; attempt += 1) {
-    let refused = false
     try {
       const response = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) })
-      refused = response.status >= 400 && response.status < 500
-      if (!response.ok) throw new Error(`${url} answers ${response.status}`)
+      const answer = `${url} answers ${response.status}`
+      if ([400, 403, 404, 410].includes(response.status)) throw new GoneError(answer)
+      if (!response.ok) throw new Error(answer)
       return Buffer.from(await response.arrayBuffer())
     } catch (error) {
-      if (refused || attempt === FETCH_ATTEMPTS) throw error
+      if (error instanceof GoneError || attempt === FETCH_ATTEMPTS) throw error
       await new Promise(resolve => setTimeout(resolve, 1_000 * attempt))
     }
   }

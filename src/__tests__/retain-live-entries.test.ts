@@ -1,6 +1,6 @@
 /**
  * G-3, F-24: a preview deploy keeps the builds the site served, so a desktop still running one can
- * open its entry; a build that cannot be kept whole is left out and never stops the deploy.
+ * open its entry; a build the site no longer has whole is left out, and an unreadable site stops the deploy.
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 // @ts-expect-error — plain .mjs build script, no types
-import { entriesToKeep, retainLiveEntries } from '../../scripts/retain_live_entries.mjs'
+import { GoneError, entriesToKeep, retainLiveEntries } from '../../scripts/retain_live_entries.mjs'
 
 const ORIGIN = 'https://preview.velloc.app'
 const BASE = `${ORIGIN}/runtime/v3/`
@@ -41,7 +41,7 @@ const run = (extra: Record<string, unknown> = {}): Promise<string[]> => retainLi
   siteDir, origin: ORIGIN, version: '3',
   read: async (url: string) => {
     const body = live.get(url)
-    if (body === undefined) throw new Error(`${url} answers 404`)
+    if (body === undefined) throw new GoneError(`${url} answers 404`)
     return Buffer.from(body)
   },
   warn: (message: string) => { warnings.push(message) },
@@ -100,6 +100,23 @@ describe('retainLiveEntries', () => {
     expect(warnings).toHaveLength(1)
   })
 
+  // What a deploy leaves out is gone for good, so a failed read must not look like a missing build.
+  it.each(['build-info.json', `b/${OLDER}/`, 'assets/live.js'])('rejects when %s cannot be read', async path => {
+    await expect(run({
+      read: async (url: string) => {
+        if (url === BASE + path) throw new Error('answers 503')
+        return Buffer.from(live.get(url)!)
+      },
+    })).rejects.toThrow('503')
+  })
+
+  it('still names a build the candidate already holds, for a later candidate that does not', async () => {
+    put(`b/${LIVE}/index.html`, page(LIVE))
+    for (const url of [...live.keys()].filter(url => url.includes(LIVE))) live.delete(url)
+    expect(await run()).toEqual([LIVE, OLDER])
+    expect(warnings).toEqual([])
+  })
+
   it('a site that names no build stops nothing', async () => {
     live.clear()
     expect(await run()).toEqual([])
@@ -108,16 +125,16 @@ describe('retainLiveEntries', () => {
 })
 
 describe('entriesToKeep', () => {
-  it('takes the newest, once each, never a staged one or a malformed key', () => {
+  it('takes the newest, once each, never its own build or a malformed key', () => {
     const info = { buildKey: LIVE, keptEntries: [LIVE, OLDER, NEXT, '../x', 7] }
-    expect(entriesToKeep(info, new Set([NEXT]))).toEqual([LIVE, OLDER])
-    expect(entriesToKeep(info, new Set([NEXT]), 1)).toEqual([LIVE])
-    expect(entriesToKeep(null, new Set())).toEqual([])
+    expect(entriesToKeep(info, NEXT)).toEqual([LIVE, OLDER])
+    expect(entriesToKeep(info, NEXT, 1)).toEqual([LIVE])
+    expect(entriesToKeep(null, NEXT)).toEqual([])
   })
 })
 
 describe('deploy-staging.yml', () => {
-  it('keeps the served builds on the preview, before the deploy', () => {
+  it('keeps the served builds on the preview before the deploy, and opens them after it', () => {
     const file = join(dirname(fileURLToPath(import.meta.url)), '../../.github/workflows/deploy-staging.yml')
     const steps = parse(readFileSync(file, 'utf8')).jobs.stage.steps as { run?: string; if?: string }[]
     const keep = steps.findIndex(step => step.run?.includes('retain_live_entries.mjs'))
@@ -125,5 +142,8 @@ describe('deploy-staging.yml', () => {
     expect(keep).toBeGreaterThan(-1)
     expect(deploy).toBeGreaterThan(keep)
     expect(steps[keep]!.if).toContain("env.SITE == 'preview'")
+    const check = steps.findIndex(step => step.run?.includes('.keptEntries[]'))
+    expect(check).toBeGreaterThan(deploy)
+    expect(steps[check]!.if).toContain("env.SITE == 'preview'")
   })
 })
