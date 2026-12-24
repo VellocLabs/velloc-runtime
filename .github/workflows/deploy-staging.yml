@@ -93,6 +93,29 @@ jobs:
             echo "source_commit=$(jq -r .sourceCommit artifact/manifest.json)"
           } >> "$GITHUB_OUTPUT"
 
+      # The preview changes with every merge, and a deploy replaces the whole
+      # site. A desktop runs the build it started with, and its remote pages
+      # open that build's entry (F-24), so the builds served until now stay.
+      # A build that cannot be read is a warning: the deploy goes on.
+      - if: ${{ env.SITE == 'preview' }}
+        uses: actions/checkout@v7
+        with:
+          path: tooling
+          sparse-checkout: scripts
+          persist-credentials: false
+      - if: ${{ env.SITE == 'preview' }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Keep the builds the preview served
+        if: ${{ env.SITE == 'preview' }}
+        timeout-minutes: 15
+        env:
+          V: ${{ steps.meta.outputs.interface_version }}
+        run: |
+          node tooling/scripts/retain_live_entries.mjs \
+            --site candidate/site --origin "https://$SITE.velloc.app" --version "$V"
+
       # `--name` overrides the production worker name the artifact's
       # wrangler.toml carries; the artifact itself is never edited.
       - name: Deploy to the site

@@ -30,7 +30,7 @@ type Mode = 'full' | 'manager' | 'control' | 'observe'
 const conn = (mode: Mode): ConnectionInfo =>
   ({ connectionId: 'c', clientId: 'c', kind: 'desktop-shell', scope: { mode, sessions: 'all' }, transport: 'message-port', connectedAt: 0 })
 
-function makeRig(options: { now?: () => number; settled?: boolean; systemBrowser?: SystemBrowser | null; appLaunches?: AppWindowLaunches } = {}) {
+function makeRig(options: { now?: () => number; settled?: boolean; systemBrowser?: SystemBrowser | null; appLaunches?: AppWindowLaunches; entryPath?: () => string | null } = {}) {
   const registry = new CapabilityRegistry()
   const broker = new TopicBroker()
   const now = options.now ?? (() => Date.now())
@@ -85,7 +85,7 @@ function makeRig(options: { now?: () => number; settled?: boolean; systemBrowser
     relayError: () => undefined,
     publishState: () => broker.publish(REMOTE_STATE_TOPIC, stateOf(), { type: 'state' }),
     remoteAccess,
-    entryPath: () => '/v1/b/20260917T103000000Z/',
+    entryPath: options.entryPath ?? (() => '/v1/b/20260917T103000000Z/'),
     persistPairings,
     sharing,
     now,
@@ -294,7 +294,7 @@ describe('the share link in the default browser (F-24)', () => {
     const current = (await call(rig, 'currentPairing', {})) as { fragment: string }
     expect(await call(rig, 'openShareLink', { url: 'https://evil.test/' })).toEqual({ opened: true })
     expect(opened).toHaveLength(1)
-    expect(opened[0]!.startsWith('http://192.168.1.10:47615/#')).toBe(true)
+    expect(opened[0]!.startsWith('http://192.168.1.10:47615/?b=20260917T103000000Z#')).toBe(true)
     expect(opened[0]!.endsWith(`#${current.fragment}`)).toBe(true)
   })
 
@@ -307,7 +307,7 @@ describe('the share link in the default browser (F-24)', () => {
     await call(rig, 'setAccess', { enabled: true })
     const current = (await call(rig, 'currentPairing', {})) as { fragment: string }
     expect(await call(rig, 'openShareLink', {})).toEqual({ opened: true })
-    expect(opened).toEqual([`http://127.0.0.1:47615/#${current.fragment}`])
+    expect(opened).toEqual([`http://127.0.0.1:47615/?b=20260917T103000000Z#${current.fragment}`])
   })
 
   it('openShareLink opens nothing while remote access is off', async () => {
@@ -351,10 +351,29 @@ describe('the share link in the default browser (F-24)', () => {
     await call(rig, 'setAccess', { enabled: true })
     const current = (await call(rig, 'currentPairing', {})) as { fragment: string }
     expect(await call(rig, 'openShareLinkApp', { browser: 'edge', url: 'https://evil.test/' })).toEqual({ opened: true })
-    expect(apps).toEqual([{ browser: 'edge', url: `http://127.0.0.1:47615/#${current.fragment}` }])
+    expect(apps).toEqual([{ browser: 'edge', url: `http://127.0.0.1:47615/?b=20260917T103000000Z#${current.fragment}` }])
     // The default-browser link is untouched: still the LAN address.
     expect(await call(rig, 'openShareLink', {})).toEqual({ opened: true })
-    expect(opened).toEqual([`http://192.168.1.10:47615/#${current.fragment}`])
+    expect(opened).toEqual([`http://192.168.1.10:47615/?b=20260917T103000000Z#${current.fragment}`])
+  })
+
+  // The browser keeps `/`'s redirect for a year: a plain address could lead to an earlier build's entry.
+  it('a link opened on this desktop names the running build, and none when it is unknown', async () => {
+    let entryPath: string | null = '/runtime/v3/b/20261223T215547367Z/'
+    const { value, apps } = browser()
+    const rig = makeRig({ systemBrowser: value, entryPath: () => entryPath })
+    rig.accessState.bindAddress = '127.0.0.1'
+    await call(rig, 'setAccess', { enabled: true })
+    await call(rig, 'openShareLinkApp', { browser: 'edge' })
+    entryPath = '/runtime/v3/b/20261224T041922204Z/'
+    await call(rig, 'openShareLinkApp', { browser: 'edge' })
+    entryPath = null
+    await call(rig, 'openShareLinkApp', { browser: 'edge' })
+    expect(apps.map(app => app.url.split('#')[0])).toEqual([
+      'http://127.0.0.1:47615/?b=20261223T215547367Z',
+      'http://127.0.0.1:47615/?b=20261224T041922204Z',
+      'http://127.0.0.1:47615/',
+    ])
   })
 
   it('openShareLinkApp names the session to talk in after the pairing, and refuses a malformed one', async () => {
@@ -364,7 +383,7 @@ describe('the share link in the default browser (F-24)', () => {
     await call(rig, 'setAccess', { enabled: true })
     const current = (await call(rig, 'currentPairing', {})) as { fragment: string }
     await call(rig, 'openShareLinkApp', { browser: 'edge', voice: { sessionId: 's-1', mode: 'talk' } })
-    expect(apps).toEqual([{ browser: 'edge', url: `http://127.0.0.1:47615/#${current.fragment}&voice=s-1&voiceMode=talk` }])
+    expect(apps).toEqual([{ browser: 'edge', url: `http://127.0.0.1:47615/?b=20260917T103000000Z#${current.fragment}&voice=s-1&voiceMode=talk` }])
     for (const voice of [null, 's-1', { sessionId: 's-1' }, { sessionId: 'x&rt=y', mode: 'talk' }]) {
       await expect(call(rig, 'openShareLinkApp', { browser: 'edge', voice })).rejects.toMatchObject({ code: 'bad_payload' })
     }
