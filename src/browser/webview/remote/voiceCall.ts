@@ -244,7 +244,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let seen = 0
   // How many of the results seen will not change any more.
   let settled = 0
-  // The unfinished phrase last dropped during a reading, as letters only.
+  // The phrase dropped during a reading, as letters only, until it is finished.
   let dropped = ''
   let countdown: ReturnType<typeof setTimeout> | null = null
   // Whether the recognizer has finished the phrase in `heard`, and the timer
@@ -501,7 +501,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
         if (barging) falseAlarms = Math.min(falseAlarms + 1, FALSE_ALARM_LIMIT)
         if (waiting) {
           // A phrase still going on stays: more of it makes it long enough.
-          dropped = bare(heard)
+          dropped = heardWhole ? '' : bare(heard)
           kept = ''
           heard = ''
           from = settled
@@ -629,9 +629,13 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       const text = spokenText(event.results, from)
       // Dropped during the reading, and finished only after it: still dropped.
       if (!reading && dropped && bare(text) === dropped) {
-        if (final) from = count
+        if (final) {
+          from = count
+          dropped = ''
+        }
         return
       }
+      if (final) dropped = ''
       // Nothing new was said: what counts down keeps doing so.
       const same = text === heard && (countdown !== null || quiet !== null)
       if (same && (!final || heardWhole)) return

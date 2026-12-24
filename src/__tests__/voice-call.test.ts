@@ -370,10 +370,26 @@ describe('a voice call', () => {
       vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
       expect(sent).toHaveLength(1)
       expect(heard.at(-1)).toBe('')
-      current().hear(['跑测试', true], [`${words}。`, true], ['换个问题', true])
+      // Said anew, the same words are the person's.
+      current().hear(['跑测试', true], [`${words}。`, true], [words, true])
       vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
-      expect(sent.at(-1)).toEqual(['换个问题', 'normal'])
+      expect(sent.at(-1)).toEqual([words, 'normal'])
     }
+  })
+
+  it('hears a word after the reading that it dropped, finished, during it', async () => {
+    const { call, current, speaker, sent } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('第一句很长很长。', true)
+    current().hear(['跑测试', true], ['好的', true])
+    vi.advanceTimersByTime(BARGE_RESTORE_MS)
+    await speaker.finishOne()
+    vi.advanceTimersByTime(BARGE_RESTORE_MS)
+    current().hear(['跑测试', true], ['好的', true], ['好的', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(sent.at(-1)).toEqual(['好的', 'normal'])
   })
 
   it('hears what is said in the place of a result with no words', () => {
