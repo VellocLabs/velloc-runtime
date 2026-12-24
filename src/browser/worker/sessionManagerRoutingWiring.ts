@@ -26,7 +26,7 @@ export function createEventRouter(manager: SharedWorkerSessionManager): WorkerEv
       manager.feed.emitStatus(sessionId)
       currentRenderCachePolicy()?.noteBusyChanged()
       manager.idleWaiters.check(sessionId)
-      manager.bridgeRouter.onSessionIdle()
+      manager.bridgeRouter.onSessionStatusChanged()
     },
     interceptHeadlessEmit: (sessionId, message) =>
       manager.routines.interceptEmit(sessionId, message),
@@ -55,7 +55,8 @@ export function createPortRouter(manager: SharedWorkerSessionManager): PortMessa
   return new PortMessageRouter({
     handleSessionMessage: (port, message) =>
       manager.frameRouter.handleSessionMessage(port, message),
-    setHostBridgePort: (port, fromRuntimeHost) => manager.bridgeRouter.setHostPort(port, { fromRuntimeHost }),
+    setHostBridgePort: (port, fromRuntimeHost, holdPage) =>
+      manager.bridgeRouter.setHostPort(port, { fromRuntimeHost, holdPage }),
     hostBridgePortGone: port => manager.bridgeRouter.windowPortGone(port),
     handlePortDisconnect: port => manager.handlePortDisconnect(port),
     attachRuntimePort: (port, homeDir, panelId, delegate) =>
