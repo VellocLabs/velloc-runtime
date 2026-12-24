@@ -77,6 +77,7 @@ import { installUpdateRestartGate } from './updateRestartGate'
 import { syncWebUpdatesSwitch } from './webUpdatesSwitch'
 import { holdRuntimeKeepAliveLock } from './runtimeKeepAlive'
 import { watchRuntimeAlive } from './runtimeLossReload'
+import { openRuntimeProbePort } from './runtimeProbePort'
 import { holdPageForRuntime } from './runtimePageHold'
 import { isTraceLogUrlFlagEnabled } from '../../utils/traceLogGate'
 import type {
@@ -669,7 +670,7 @@ async function prepareNexusBoot(
   const sharedWorkerPort = sharedWorker.port
   sharedWorker.port.start()
   // The runtime runs in another process: if that process ends, load again.
-  void watchRuntimeAlive(sharedWorker.port, getBuildTime())
+  void watchRuntimeAlive(sharedWorker.port, getBuildTime(), { connect: openRuntimeProbePort })
   holdPageForRuntime(sharedWorker.port)
   sharedWorker.port.postMessage(
     {

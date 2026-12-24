@@ -5,7 +5,9 @@
  * alive lock the runtime names in its `runtime.alive` answer (`watchRuntimeAlive`), the page's
  * own build's by default: the page waits until it is seen held, then queues behind it; being
  * granted it means the holder let go or its realm ended. A runtime that answers `retiring` is
- * already going away, so the page reloads at once. At most `RUNTIME_LOSS_MAX_RELOADS` reloads
+ * already going away, so the page reloads at once. A runtime that ended before it took any lock
+ * leaves none to queue behind: once another one holds the lock and the page's own port is still
+ * silent, a second connection tells whether the port reaches it (`strandedPort`). At most `RUNTIME_LOSS_MAX_RELOADS` reloads
  * happen inside `RUNTIME_LOSS_WINDOW_MS`, counted across reloads in `sessionStorage`, so a
  * runtime that keeps dying does not spin the page; a loss over the cap reloads once the window has
  * passed instead. (P-2)
@@ -79,19 +81,26 @@ async function reloadForLoss(deps: RuntimeLossDeps): Promise<void> {
   reload()
 }
 
+function never(): Promise<void> {
+  return new Promise<void>(() => {})
+}
+
 function ownLockName(): string {
   return runtimeAliveLockName(runtimeBuildKey(readBuildTimeFromDocument()))
 }
 
 /**
  * Queue behind the lock `name()` names once it is seen held (an unheld one would be granted at
- * once), re-reading the name on every poll, then reload. False when `stopped()` turned true first.
+ * once), re-reading the name on every poll, then reload; `stranded`, asked as the page queues, says
+ * by resolving that the holder is not the page's own runtime. False when `stopped()` turned true
+ * first.
  */
 async function watchLock(
   locks: Pick<LockManager, 'request' | 'query'>,
   name: () => string,
   stopped: () => boolean,
   deps: RuntimeLossDeps,
+  stranded: () => Promise<void> = never,
 ): Promise<boolean> {
   const sleep = sleeper(deps)
   let lockName = name()
@@ -103,7 +112,7 @@ async function watchLock(
     if (state.held?.some(lock => lock.name === lockName)) break
     await sleep(RUNTIME_ALIVE_POLL_MS)
   }
-  await locks.request(lockName, { mode: 'shared' }, () => undefined)
+  await Promise.race([locks.request(lockName, { mode: 'shared' }, () => undefined), stranded()])
   await reloadForLoss(deps)
   return true
 }
@@ -120,22 +129,69 @@ export async function reloadWhenRuntimeLost(deps: RuntimeLossDeps = {}): Promise
 }
 
 type AlivePort = Pick<MessagePort, 'postMessage' | 'addEventListener' | 'removeEventListener'>
+type ProbePort = AlivePort & Pick<MessagePort, 'start' | 'close'>
+
+/**
+ * Resolves once a new connection to the runtime is answered while `port` stays silent, which means
+ * `port` leads to a runtime that is gone; never resolves otherwise. A runtime that holds both ports
+ * answers `port` at about the same time; `RUNTIME_ALIVE_POLL_MS` more covers the order of delivery,
+ * which two ports do not share. Rejects when no connection can be opened.
+ */
+async function strandedPort(
+  port: AlivePort,
+  build: string,
+  heard: () => boolean,
+  connect: () => ProbePort,
+  sleep: (ms: number) => Promise<void>,
+): Promise<void> {
+  const probe = connect()
+  let onAnswer: () => void = () => {}
+  const onMessage = (event: MessageEvent): void => {
+    if ((event.data as { type?: unknown } | null)?.type === 'runtime.alive') onAnswer()
+  }
+  probe.addEventListener('message', onMessage as EventListener)
+  probe.start()
+  const ask = (): Promise<void> => {
+    const answer = new Promise<void>(resolve => {
+      onAnswer = resolve
+    })
+    probe.postMessage({ type: 'runtime.build', build })
+    return answer
+  }
+  await ask()
+  if (!heard()) {
+    port.postMessage({ type: 'runtime.build', build })
+    await ask()
+  }
+  probe.removeEventListener('message', onMessage as EventListener)
+  probe.postMessage({ type: 'port.disconnect' })
+  probe.close()
+  if (!heard()) await sleep(RUNTIME_ALIVE_POLL_MS)
+  if (heard()) await never()
+}
 
 /**
  * Tell the worker behind `port` this page's build (`runtime.build`) and reload when that runtime
  * is gone: watch the alive lock it names, which can be another build's; reload at once when it
  * answers that it is retiring. Until an answer comes (at most `RUNTIME_ALIVE_ANSWER_MS` before the
  * first look) the page's own build's lock is watched; an answer that comes later still switches
- * the lock, up to the moment the page queues behind one. Resolves after the loss was handled.
+ * the lock, up to the moment the page queues behind one. A page still without an answer then checks,
+ * over a port from `connect`, that the lock's holder is the runtime its port leads to, and reloads
+ * when it is not. Resolves after the loss was handled.
  * Never rejects.
  */
 export async function watchRuntimeAlive(
   port: AlivePort,
   build: string,
-  deps: RuntimeLossDeps & { setTimer?: (fn: () => void, ms: number) => unknown } = {},
+  deps: RuntimeLossDeps & {
+    /** Opens another connection to the runtime SharedWorker. */
+    connect?: () => ProbePort
+    setTimer?: (fn: () => void, ms: number) => unknown
+  } = {},
 ): Promise<void> {
   let lockName = deps.lockName ?? ownLockName()
   let retiring = false
+  let heard = false
   let answered: () => void = () => {}
   const firstAnswer = new Promise<void>(resolve => {
     answered = resolve
@@ -143,6 +199,7 @@ export async function watchRuntimeAlive(
   const onMessage = (event: MessageEvent): void => {
     const data = event.data as { type?: unknown; lock?: unknown; retiring?: unknown } | null
     if (data?.type !== 'runtime.alive') return
+    heard = true
     if (data.retiring === true) retiring = true
     else if (typeof data.lock === 'string') lockName = data.lock
     answered()
@@ -154,7 +211,13 @@ export async function watchRuntimeAlive(
     await firstAnswer
     const locks = deps.locks === undefined ? globalThis.navigator?.locks : deps.locks
     if (!retiring && locks) {
-      const done = await watchLock(locks, () => lockName, () => retiring, deps)
+      const { connect } = deps
+      const stranded = (): Promise<void> =>
+        heard || !connect
+          ? never()
+          : // A failed check says nothing about the runtime: the lock alone decides then.
+            strandedPort(port, build, () => heard, connect, sleeper(deps)).catch(never)
+      const done = await watchLock(locks, () => lockName, () => retiring, deps, stranded)
       if (done) return
     }
     if (retiring) await reloadForLoss(deps)

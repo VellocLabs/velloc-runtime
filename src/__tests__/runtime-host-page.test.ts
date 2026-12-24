@@ -4,9 +4,11 @@ import {
   RUNTIME_LOSS_MAX_RELOADS,
   RUNTIME_LOSS_WINDOW_MS,
   RUNTIME_ALIVE_ANSWER_MS,
+  RUNTIME_ALIVE_POLL_MS,
   reloadWhenRuntimeLost,
   watchRuntimeAlive,
 } from '../browser/boot/runtimeLossReload'
+import { openRuntimeProbePort } from '../browser/boot/runtimeProbePort'
 import { BridgeRequestRouter } from '../browser/worker/BridgeRequestRouter'
 import {
   kernelControlPortsNewestFirst,
@@ -477,6 +479,111 @@ describe('watchRuntimeAlive', () => {
     await watching
     expect(r.watched).toEqual([OTHER_LOCK])
     expect(r.reload).toHaveBeenCalledTimes(1)
+  })
+
+  describe('a page whose runtime ended before it took a lock', () => {
+    /** The lock's holder lives on, so only the second connection can tell. */
+    function stranded(
+      onOwnAsked: (r: ReturnType<typeof rig>, times: number) => void = () => {},
+      onSleep: (r: ReturnType<typeof rig>, ms: number) => Promise<void> = async () => {},
+    ) {
+      const r = rig()
+      let release: () => void = () => {}
+      const request = vi.fn(() => new Promise<void>(resolve => { release = resolve }))
+      const locks = {
+        query: async () => ({ held: [{ name: RUNTIME_ALIVE_LOCK }] }),
+        request,
+      } as unknown as Pick<LockManager, 'request' | 'query'>
+      let asked = 0
+      r.port.postMessage.mockImplementation(() => onOwnAsked(r, ++asked))
+      const channel = new MessageChannel()
+      const probeAsked: Array<{ type?: string }> = []
+      channel.port2.onmessage = event => {
+        const message = event.data as { type?: string }
+        probeAsked.push(message)
+        if (message.type === 'runtime.build') {
+          channel.port2.postMessage({ type: 'runtime.alive', lock: RUNTIME_ALIVE_LOCK })
+        }
+      }
+      const connect = vi.fn(() => channel.port1)
+      const watching = watchRuntimeAlive(r.port, 'b', {
+        ...r.deps,
+        locks,
+        connect,
+        sleep: ms => onSleep(r, ms),
+      })
+      return { r, connect, request, watching, probeAsked, release: () => release(), end: () => channel.port2.close() }
+    }
+
+    it('reloads when a new connection is answered and its own port is not', async () => {
+      const s = stranded()
+      s.r.timeout()
+      await s.watching
+      expect(s.connect).toHaveBeenCalledTimes(1)
+      expect(s.r.reload).toHaveBeenCalledTimes(1)
+      await vi.waitFor(() => expect(s.probeAsked.at(-1)).toEqual({ type: 'port.disconnect' }))
+      s.end()
+    })
+
+    it('stays when its own port is answered after all, only late', async () => {
+      const s = stranded((r, times) => {
+        if (times === 2) r.answer({ type: 'runtime.alive', lock: RUNTIME_ALIVE_LOCK })
+      })
+      s.r.timeout()
+      await vi.waitFor(() => expect(s.probeAsked.at(-1)).toEqual({ type: 'port.disconnect' }))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(s.r.reload).not.toHaveBeenCalled()
+      s.end()
+    })
+
+    it('stays when its own answer is delivered after both answers of the new connection', async () => {
+      const waits: number[] = []
+      const s = stranded(undefined, async (r, ms) => {
+        waits.push(ms)
+        r.answer({ type: 'runtime.alive', lock: RUNTIME_ALIVE_LOCK })
+      })
+      s.r.timeout()
+      await vi.waitFor(() => expect(waits).toEqual([RUNTIME_ALIVE_POLL_MS]))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(s.r.reload).not.toHaveBeenCalled()
+      s.end()
+    })
+
+    it('still reloads on the lock when no second connection can be opened', async () => {
+      const s = stranded()
+      s.connect.mockImplementation(() => { throw new Error('no worker') })
+      s.r.timeout()
+      await vi.waitFor(() => expect(s.connect).toHaveBeenCalledTimes(1))
+      await new Promise(resolve => setTimeout(resolve, 0))
+      expect(s.r.reload).not.toHaveBeenCalled()
+      s.release()
+      await s.watching
+      expect(s.r.reload).toHaveBeenCalledTimes(1)
+      s.end()
+    })
+
+    it('gives the second connection up when the page goes in the middle of the check', () => {
+      const listeners = new Map<string, () => void>()
+      const port = { postMessage: vi.fn() }
+      vi.stubGlobal('SharedWorker', class { port = port })
+      vi.stubGlobal('addEventListener', (type: string, listener: () => void) => listeners.set(type, listener))
+      try {
+        expect(openRuntimeProbePort()).toBe(port)
+        listeners.get('pagehide')!()
+        expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'port.disconnect' })
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it('opens no second connection once its own port was answered', async () => {
+      const s = stranded()
+      s.r.answer({ type: 'runtime.alive', lock: RUNTIME_ALIVE_LOCK })
+      await vi.waitFor(() => expect(s.request).toHaveBeenCalled())
+      expect(s.connect).not.toHaveBeenCalled()
+      expect(s.r.reload).not.toHaveBeenCalled()
+      s.end()
+    })
   })
 
   it('reloads when a late answer says the runtime is retiring', async () => {
