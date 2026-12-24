@@ -17,20 +17,30 @@ function hostPort(): MessagePort {
 
 function setup() {
   let busy = false
+  let halted = false
   const router = new BridgeRequestRouter({
     getSessionWorker: () => undefined,
     listSessionIds: () => [].values(),
-    hasLiveTurn: () => busy,
+    hasLiveTurn: () => busy || halted,
+    hasRunningTurn: () => busy,
     onDirectTransportChanged: () => {},
   })
   const setBusy = (value: boolean) => {
     busy = value
     router.onSessionStatusChanged()
   }
-  return { router, setBusy }
+  const haltOnPerson = () => {
+    halted = true
+    setBusy(false)
+  }
+  const removeBusySession = () => {
+    busy = false
+  }
+  return { router, setBusy, haltOnPerson, removeBusySession }
 }
 
 afterEach(() => {
+  vi.useRealTimers()
   for (const channel of channels.splice(0)) {
     channel.port1.close()
     channel.port2.close()
@@ -63,6 +73,33 @@ describe("the window page behind the runtime's host port", () => {
     expect(holdPage.mock.calls).toEqual([[true], [false]])
     setBusy(true)
     expect(holdPage).toHaveBeenCalledTimes(2)
+  })
+
+  it("is let go when the turn stops to wait on the person, with the other port still waiting", () => {
+    const { router, setBusy, haltOnPerson } = setup()
+    const holdPage = vi.fn()
+    router.setHostPort(hostPort(), { holdPage })
+    setBusy(true)
+    router.setHostPort(hostPort(), { fromRuntimeHost: true })
+    const live = router.getDirectTransport()
+    haltOnPerson()
+    expect(router.getDirectTransport()).toBe(live)
+    expect(holdPage.mock.calls).toEqual([[true], [false]])
+  })
+
+  it('is let go when the busy session is removed, which reports no status', () => {
+    vi.useFakeTimers()
+    const { router, setBusy, removeBusySession } = setup()
+    const holdPage = vi.fn()
+    router.setHostPort(hostPort(), { holdPage })
+    setBusy(true)
+    vi.advanceTimersByTime(10_000)
+    expect(holdPage.mock.calls).toEqual([[true]])
+
+    removeBusySession()
+    vi.advanceTimersByTime(2000)
+    expect(holdPage.mock.calls).toEqual([[true], [false]])
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('is not held on standby, and is once its port takes over mid-turn', () => {
