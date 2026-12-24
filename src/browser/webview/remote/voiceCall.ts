@@ -633,9 +633,11 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
         // What was taken for the person's from the start of the phrase goes too.
         if (heard) {
           heard = ''
+          clearCountdown()
           options.onHeard?.(draft())
           // Words kept from before it wait to be sent as they did.
           if (kept.trim()) startCountdown()
+          else if (restoreTimer === null) endBarge()
         }
         if (!final) return
         from = count
