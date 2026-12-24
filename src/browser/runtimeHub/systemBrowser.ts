@@ -27,10 +27,14 @@ export type ArgvSpawner = (
 /** Hands an http/https URL to the host's `ui.openExternal`; rejects with the host's error. */
 export type ExternalOpener = (url: string) => Promise<void>
 
-/** The host's app-window actions (`ui.listAppBrowsers`, `ui.openAppWindow`). */
+/** The host's app-window actions (`ui.listAppBrowsers`, `ui.openAppWindow`, `ui.focusAppWindow`). */
 export type AppWindowHost = {
   list(): Promise<AppWindowBrowser[]>
   open(browser: AppWindowBrowser, url: string): Promise<void>
+  /** Whether the host can bring an app window to the front. */
+  canFocus(): boolean
+  /** False too on a host without the action. */
+  focus(browser: AppWindowBrowser, url: string, skip: number): Promise<boolean>
 }
 
 /**
@@ -46,6 +50,10 @@ export type SystemBrowser = {
   open(url: string): Promise<OpenResult>
   /** The installed browsers that can open an app window; empty when the host cannot tell. */
   appBrowsers(): Promise<AppWindowBrowser[]>
+  /** Whether `focusApp` can ever find a window on this host. */
+  canFocusApp(): boolean
+  /** Brings an app window `browser` has open at `url`'s address to the front, the topmost after `skip` others; false when there is none. */
+  focusApp(browser: AppWindowBrowser, url: string, skip: number): Promise<boolean>
   /** Opens `url` (http or https) in an app window of `browser`. */
   openApp(browser: AppWindowBrowser, url: string): Promise<OpenResult>
 }
@@ -190,6 +198,17 @@ export function createSystemBrowser(sources: {
         return (await host.list()).filter(isAppWindowBrowser)
       } catch {
         return []
+      }
+    },
+    canFocusApp: () => appWindows()?.canFocus() === true,
+    async focusApp(browser, url, skip) {
+      const href = webUrlOf(url)
+      const host = appWindows()
+      if (href === null || !host) return false
+      try {
+        return await host.focus(browser, href, skip)
+      } catch {
+        return false
       }
     },
     async openApp(browser, url) {

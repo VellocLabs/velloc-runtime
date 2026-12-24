@@ -773,5 +773,16 @@ export type UiBridgeCapabilityMap = {
       payload: { browser: AppWindowBrowser; url: string }
       result: { ok: true }
     }
+    /**
+     * Bring the app window `browser` already has open for the host and path of
+     * `url` to the front (manifest primitive `ui.focusAppWindow`): the topmost
+     * one after `skip` others (0 when absent). `focused`
+     * does not say which page the window shows. Test seam:
+     * `NEXUS_E2E_FOCUS_APP_WINDOW_SINK`, like the one above, answers `true`.
+     */
+    focusAppWindow: {
+      payload: { browser: AppWindowBrowser; url: string; skip?: number }
+      result: { focused: boolean }
+    }
   }
 }

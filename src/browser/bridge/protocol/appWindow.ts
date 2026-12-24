@@ -12,6 +12,9 @@ export const APP_WINDOW_BROWSERS: readonly AppWindowBrowser[] = ['chrome', 'edge
 /** The manifest primitive a host lists when it has the two actions. */
 export const APP_WINDOW_PRIMITIVE = 'ui.appWindow'
 
+/** The manifest primitive a host lists when it has `ui.focusAppWindow`. */
+export const FOCUS_APP_WINDOW_PRIMITIVE = 'ui.focusAppWindow'
+
 export function isAppWindowBrowser(value: unknown): value is AppWindowBrowser {
   return value === 'chrome' || value === 'edge'
 }

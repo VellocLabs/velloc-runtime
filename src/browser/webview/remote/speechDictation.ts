@@ -49,6 +49,13 @@ export type SpeechRecognizerCtor = new () => SpeechRecognizer
 // The names a page on the desktop itself is opened under.
 const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]'])
 
+const isLoopback = (host: unknown): boolean => typeof host === 'string' && LOOPBACK_HOSTS.has(host.toLowerCase())
+
+/** Whether this page was opened at this computer's own address. */
+export function isOwnComputerPage(): boolean {
+  return isLoopback(globalThis.location?.hostname)
+}
+
 /**
  * The page's speech recognition constructor, or null where dictation is not
  * offered: no such API, a page that is not a secure context (the browser
@@ -66,8 +73,7 @@ export function speechRecognizerCtor(scope: unknown): SpeechRecognizerCtor | nul
     webkitSpeechRecognition?: unknown
   }
   if (page.isSecureContext !== true) return null
-  const host = page.location?.hostname
-  if (typeof host !== 'string' || !LOOPBACK_HOSTS.has(host.toLowerCase())) return null
+  if (!isLoopback(page.location?.hostname)) return null
   const ctor = page.SpeechRecognition ?? page.webkitSpeechRecognition
   return typeof ctor === 'function' ? (ctor as SpeechRecognizerCtor) : null
 }

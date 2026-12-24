@@ -341,6 +341,19 @@ describe('shell', () => {
     expect(listed.requests[1]!.payload).toEqual({ browser: 'edge', url: 'http://127.0.0.1:47615/#rt=x' })
   })
 
+  it('an app window is brought forward only by a host that lists ui.focusAppWindow', async () => {
+    const capabilities = ['fs', 'shell', 'network', 'secrets', 'alarms', 'ui']
+    const older = make(() => ok({ focused: true }), { capabilities, primitives: [...ALL_PRIMITIVES, 'ui.appWindow'] })
+    await expect(older.primitives.ui.focusAppWindow('edge', 'http://127.0.0.1:47615/')).rejects.toSatisfy(isNativePrimitiveUnsupported)
+    expect(older.requests).toHaveLength(0)
+    const answers = [{ focused: true }, { focused: false }, {}]
+    const listed = make(() => ok(answers.shift()!), { capabilities, primitives: [...ALL_PRIMITIVES, 'ui.focusAppWindow'] })
+    const focus = () => listed.primitives.ui.focusAppWindow('edge', 'http://127.0.0.1:47615/')
+    expect([await focus(), await focus(), await focus()]).toEqual([true, false, false])
+    expect(listed.requests.map(routeOf)[0]).toBe('ui.focusAppWindow')
+    expect(listed.requests[0]!.payload).toEqual({ browser: 'edge', url: 'http://127.0.0.1:47615/', skip: 0 })
+  })
+
   it('a host that answers no browser list has no app browsers', async () => {
     const listed = make(() => ok({ ok: true }), {
       capabilities: ['fs', 'shell', 'network', 'secrets', 'alarms', 'ui'],

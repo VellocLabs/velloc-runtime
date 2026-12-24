@@ -3,7 +3,7 @@ import { createNativePrimitives } from '../bridge/nativePrimitives'
 import { createSystemBrowser } from '../runtimeHub/systemBrowser'
 import { installTrayPlanUsage } from '../runtimeHub/trayPlanUsage'
 import { PLAN_USAGE_PRIMITIVE } from '../bridge/protocol/systemPrefs'
-import { APP_WINDOW_PRIMITIVE } from '../bridge/protocol/appWindow'
+import { APP_WINDOW_PRIMITIVE, FOCUS_APP_WINDOW_PRIMITIVE } from '../bridge/protocol/appWindow'
 import { cliOfTypeInAnyChannel } from '../../prompting/templateCatalog'
 import {
   FsxSearchService,
@@ -133,9 +133,13 @@ export function wireHostCapabilities(manager: SharedWorkerSessionManager): void 
     appWindows: () => {
       const host = hostPrimitives()
       if (!host?.manifest?.primitives?.includes(APP_WINDOW_PRIMITIVE)) return null
+      const canFocus = () => host.manifest?.primitives?.includes(FOCUS_APP_WINDOW_PRIMITIVE) === true
       return {
+        canFocus,
         list: () => host.primitives.ui.listAppBrowsers(),
         open: (browser, url) => host.primitives.ui.openAppWindow(browser, url),
+        focus: async (browser, url, skip) =>
+          canFocus() && host.primitives.ui.focusAppWindow(browser, url, skip),
       }
     },
   }))

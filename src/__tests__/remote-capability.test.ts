@@ -13,6 +13,7 @@ import {
   createSharingPairing,
   SHARING_PAIRING_TTL_MS,
 } from '../browser/runtimeHub/sharingPairing'
+import { APP_LAUNCH_TAKE_MS, APP_WINDOW_LOADING_MS, APP_WINDOW_SHOWING_MS, REMOTE_APP_LAUNCH_TOPIC, appLaunchTopicProvider, createAppWindowLaunches, type AppWindowLaunches } from '../browser/runtimeHub/appWindowLaunches'
 import type { SystemBrowser } from '../browser/runtimeHub/systemBrowser'
 import {
   REMOTE_STATE_TOPIC,
@@ -29,7 +30,7 @@ type Mode = 'full' | 'manager' | 'control' | 'observe'
 const conn = (mode: Mode): ConnectionInfo =>
   ({ connectionId: 'c', clientId: 'c', kind: 'desktop-shell', scope: { mode, sessions: 'all' }, transport: 'message-port', connectedAt: 0 })
 
-function makeRig(options: { now?: () => number; settled?: boolean; systemBrowser?: SystemBrowser | null } = {}) {
+function makeRig(options: { now?: () => number; settled?: boolean; systemBrowser?: SystemBrowser | null; appLaunches?: AppWindowLaunches } = {}) {
   const registry = new CapabilityRegistry()
   const broker = new TopicBroker()
   const now = options.now ?? (() => Date.now())
@@ -89,6 +90,7 @@ function makeRig(options: { now?: () => number; settled?: boolean; systemBrowser
     sharing,
     now,
     systemBrowser: () => options.systemBrowser ?? null,
+    appLaunches: options.appLaunches,
   })
   const stateOf = (): RemoteState => ({ relay: dialer.state, pairings: pairings.list(), access: accessState })
   broker.registerProvider(remoteStateTopicProvider(stateOf))
@@ -260,6 +262,8 @@ describe('the share link in the default browser (F-24)', () => {
         return { opened: true as const }
       }),
       appBrowsers: vi.fn(async () => ['chrome' as const, 'edge' as const]),
+      canFocusApp: () => true,
+      focusApp: vi.fn(async () => false),
       openApp: vi.fn(async (target: string, url: string) => {
         apps.push({ browser: target, url })
         return { opened: true as const }
@@ -324,6 +328,14 @@ describe('the share link in the default browser (F-24)', () => {
     expect(rig.registry.resolve('remote', 'openShareLinkApp')?.spec.scope).toBe('full')
   })
 
+  it('a launch is announced to managers and taken by them, never by a control connection', () => {
+    const rig = makeRig()
+    expect(rig.registry.resolve('remote', 'takeAppLaunch')?.spec.scope).toBe('manager')
+    const topic = (mode: Mode) => appLaunchTopicProvider.authorize(REMOTE_APP_LAUNCH_TOPIC, conn(mode))
+    expect(topic('manager')).toBe(true)
+    expect(topic('control')).toBe(false)
+  })
+
   it('appBrowsers lists the installed ones, or none without a system browser', async () => {
     expect(await call(makeRig({ systemBrowser: browser().value }), 'appBrowsers', {})).toEqual({ browsers: ['chrome', 'edge'] })
     expect(await call(makeRig(), 'appBrowsers', {})).toEqual({ browsers: [] })
@@ -357,6 +369,121 @@ describe('the share link in the default browser (F-24)', () => {
       await expect(call(rig, 'openShareLinkApp', { browser: 'edge', voice })).rejects.toMatchObject({ code: 'bad_payload' })
     }
     expect(apps).toHaveLength(1)
+  })
+
+  describe('a window that is already open', () => {
+    const open = async (windows: number) => {
+      const { value, apps } = browser()
+      value.focusApp = vi.fn(async (_browser, _url, skip: number) => skip < windows)
+      const announced: string[] = []
+      const rig = makeRig({ systemBrowser: value, appLaunches: createAppWindowLaunches(id => announced.push(id)) })
+      await call(rig, 'setAccess', { enabled: true })
+      return { rig, value, apps, announced }
+    }
+    const voice = { sessionId: 's-1', mode: 'talk' }
+
+    it('is brought forward and given the launch, once, and no other opens', async () => {
+      const { rig, value, apps, announced } = await open(1)
+      const opening = call(rig, 'openShareLinkApp', { browser: 'edge', voice })
+      await vi.waitFor(() => expect(announced).toHaveLength(1))
+      // The pairing stays out of what the host is asked to find.
+      expect(value.focusApp).toHaveBeenCalledWith('edge', expect.not.stringContaining('#'), 0)
+      expect(await call(rig, 'takeAppLaunch', { id: 'another' })).toEqual({ taken: false })
+      expect(await call(rig, 'takeAppLaunch', { id: announced[0] })).toEqual({ taken: true, voice })
+      expect(await opening).toEqual({ opened: true })
+      expect(await call(rig, 'takeAppLaunch', { id: announced[0] })).toEqual({ taken: false })
+      expect(apps).toEqual([])
+    })
+
+    it('gives way to a new one when its page does not answer', async () => {
+      vi.useFakeTimers()
+      try {
+        const { rig, apps, announced } = await open(1)
+        const opening = call(rig, 'openShareLinkApp', { browser: 'edge', voice })
+        await vi.advanceTimersByTimeAsync(APP_LAUNCH_TAKE_MS)
+        expect(await opening).toEqual({ opened: true })
+        expect(apps).toHaveLength(1)
+        // Too late: the new window has it.
+        expect(await call(rig, 'takeAppLaunch', { id: announced[0] })).toEqual({ taken: false })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('is looked for behind one whose page does not answer', async () => {
+      vi.useFakeTimers()
+      try {
+        const { rig, value, apps, announced } = await open(9)
+        const opening = call(rig, 'openShareLinkApp', { browser: 'edge', voice })
+        await vi.advanceTimersByTimeAsync(APP_LAUNCH_TAKE_MS)
+        expect(value.focusApp).toHaveBeenLastCalledWith('edge', expect.any(String), 1)
+        expect(await call(rig, 'takeAppLaunch', { id: announced[1] })).toEqual({ taken: true, voice })
+        expect(await opening).toEqual({ opened: true })
+        expect(apps).toEqual([])
+        // Three at most, then a new one.
+        const none = call(rig, 'openShareLinkApp', { browser: 'edge', voice })
+        await vi.advanceTimersByTimeAsync(APP_LAUNCH_TAKE_MS * 3)
+        expect(await none).toEqual({ opened: true })
+        expect(value.focusApp).toHaveBeenCalledTimes(5)
+        expect(apps).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('is enough while it still loads the same open, and only then', async () => {
+      vi.useFakeTimers()
+      try {
+        let windows = 0
+        const { rig, value, apps } = await open(0)
+        value.focusApp = vi.fn(async (_browser, _url, skip: number) => skip < windows)
+        const press = async (sessionId = 's-1') => {
+          const opening = call(rig, 'openShareLinkApp', { browser: 'edge', voice: { sessionId, mode: 'talk' } })
+          await vi.advanceTimersByTimeAsync(APP_LAUNCH_TAKE_MS)
+          expect(await opening).toEqual({ opened: true })
+          return apps.length
+        }
+        expect(await press()).toBe(1)
+        // Pressed before the browser shows it, and again while it loads.
+        setTimeout(() => { windows = 1 }, 1_000)
+        const early = call(rig, 'openShareLinkApp', { browser: 'edge', voice })
+        await vi.advanceTimersByTimeAsync(APP_WINDOW_SHOWING_MS)
+        expect(await early).toEqual({ opened: true })
+        expect(await press()).toBe(1)
+        expect(await press('s-2')).toBe(2)
+        await vi.advanceTimersByTimeAsync(APP_WINDOW_LOADING_MS)
+        expect(await press('s-2')).toBe(3)
+        // Closed again, and no longer on its way.
+        await vi.advanceTimersByTimeAsync(APP_WINDOW_SHOWING_MS)
+        windows = 0
+        expect(await press('s-2')).toBe(4)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('is never looked or waited for on a host that cannot bring one forward', async () => {
+      const { rig, value, apps } = await open(0)
+      value.canFocusApp = () => false
+      vi.useFakeTimers()
+      try {
+        // Without a timer running, only an immediate answer settles.
+        for (let press = 1; press <= 2; press += 1) {
+          expect(await call(rig, 'openShareLinkApp', { browser: 'edge', voice })).toEqual({ opened: true })
+          expect(apps).toHaveLength(press)
+        }
+        expect(value.focusApp).not.toHaveBeenCalled()
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('is not waited for when the host finds none', async () => {
+      const { rig, apps, announced } = await open(0)
+      expect(await call(rig, 'openShareLinkApp', { browser: 'edge' })).toEqual({ opened: true })
+      expect(announced).toEqual([])
+      expect(apps).toHaveLength(1)
+    })
   })
 
   it('openShareLinkApp refuses anything but a known browser id', async () => {

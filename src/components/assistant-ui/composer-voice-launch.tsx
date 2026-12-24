@@ -8,7 +8,7 @@
  * never on a remote page, which has the buttons themselves.
  */
 import { type FC, useContext, useEffect, useRef, useState } from "react";
-import { AudioLinesIcon, MicIcon } from "lucide-react";
+import { AudioLinesIcon, ExternalLinkIcon, MicIcon } from "lucide-react";
 
 import type { AppWindowBrowser } from "@/browser/bridge/protocol/appWindow";
 import { useT } from "@/browser/webview/i18n";
@@ -29,7 +29,7 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { ComposerVoiceSlotContext } from "./composer-voice-context";
 import { RemoteClientPageContext, useSessionRail } from "./session-rail-context";
 
-// How long "look for the new window" stays after one was opened.
+// How long "look for the window" stays after one was opened.
 const OPENED_SAID_MS = 6000;
 
 type Phase = { kind: "choose" | "opening" | "opened" | "failed" | "accessFailed"; browser?: AppWindowBrowser };
@@ -133,7 +133,7 @@ const LaunchButtons: FC<{ disabled: boolean; isForeground: boolean; sessionId: s
       <PopoverContent
         side="top"
         align="end"
-        className="w-80 p-3"
+        className="w-max max-w-[var(--radix-popover-content-available-width)] p-1"
         data-testid="voice-launch-popover"
         aria-label={t(open === "dictate" ? "remote.dictation.start" : "remote.voiceLaunch.talk")}
         // A press on the buttons themselves is theirs to answer.
@@ -142,41 +142,42 @@ const LaunchButtons: FC<{ disabled: boolean; isForeground: boolean; sessionId: s
           if (target?.closest?.('[data-testid^="composer-voice-launch-"]')) event.preventDefault();
         }}
       >
-        <div className="flex flex-col gap-2">
-          <p className="text-sm font-medium">{t("remote.voiceLaunch.title")}</p>
-          <p className="text-xs text-muted-foreground">{t("remote.voiceLaunch.body")}</p>
+        <div className="flex flex-col">
+          <div className="flex h-9 items-center gap-1 pl-2">
+            <ExternalLinkIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+            <span className="mr-2 ml-1 min-w-0 flex-1 truncate text-sm">{t("topbar.remoteConnect.openApp")}</span>
+            {browsers.map((browser, index) => {
+              const label = t("topbar.remoteConnect.openIn", { browser: APP_BROWSER_NAMES[browser] });
+              const recommended = index === 0 && browsers.length > 1 ? t("remote.voiceLaunch.recommended") : null;
+              return (
+                <Button
+                  key={browser}
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="shrink-0 gap-1.5 px-2"
+                  data-testid={`voice-launch-${browser}`}
+                  aria-label={recommended ? `${label} (${recommended})` : label}
+                  title={label}
+                  disabled={phase.kind === "opening"}
+                  onClick={() => open && launch(browser, open)}
+                >
+                  <AppBrowserIcon browser={browser} className="size-5" />
+                  {recommended && <span className="text-xs font-normal text-muted-foreground">{recommended}</span>}
+                </Button>
+              );
+            })}
+          </div>
           {!enabled && (
-            <p data-testid="voice-launch-access-note" className="text-xs text-muted-foreground">
+            <p data-testid="voice-launch-access-note" className="w-0 min-w-full px-2 pb-1.5 text-xs text-muted-foreground">
               {t("remote.voiceLaunch.accessNote")}
             </p>
           )}
-          <div className="flex flex-col gap-1">
-            {browsers.map((browser, index) => (
-              <Button
-                key={browser}
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full justify-start gap-2"
-                data-testid={`voice-launch-${browser}`}
-                disabled={phase.kind === "opening"}
-                onClick={() => open && launch(browser, open)}
-              >
-                <AppBrowserIcon browser={browser} className="size-4" />
-                <span className="min-w-0 flex-1 truncate text-left">
-                  {t("topbar.remoteConnect.openIn", { browser: APP_BROWSER_NAMES[browser] })}
-                </span>
-                {index === 0 && browsers.length > 1 && (
-                  <span className="text-xs font-normal text-muted-foreground">{t("remote.voiceLaunch.recommended")}</span>
-                )}
-              </Button>
-            ))}
-          </div>
           <p
             role="status"
             data-testid="voice-launch-status"
             data-phase={phase.kind}
-            className={`text-xs empty:hidden ${phase.kind === "failed" || phase.kind === "accessFailed" ? "text-destructive" : "text-muted-foreground"}`}
+            className={`w-0 min-w-full px-2 pb-1.5 text-xs empty:hidden ${phase.kind === "failed" || phase.kind === "accessFailed" ? "text-destructive" : "text-muted-foreground"}`}
           >
             {phase.kind === "opening"
               ? t("remote.voiceLaunch.opening", { browser: name })

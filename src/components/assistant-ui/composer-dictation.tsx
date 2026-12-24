@@ -34,7 +34,7 @@ import {
   type SpeechRecognizerCtor,
 } from "@/browser/webview/remote/speechDictation";
 import { phrasesFor, voiceSettings } from "@/browser/webview/remote/voiceSettings";
-import { takeVoiceLaunch } from "@/browser/webview/remote/voiceLaunch";
+import { subscribeVoiceLaunches, takeVoiceLaunch, voiceLaunchesReceived } from "@/browser/webview/remote/voiceLaunch";
 import { cn } from "@/lib/utils";
 
 import { DictationLanguageMenu } from "./dictation-language-menu";
@@ -187,9 +187,10 @@ const DictationButton: FC<{
   }, [disabled, dictation]);
   // The desktop opened this session to dictate.
   const sessionId = useContext(ComposerVoiceSlotContext)?.sessionId;
+  const launches = useSyncExternalStore(subscribeVoiceLaunches, voiceLaunchesReceived, () => 0);
   useEffect(() => {
     if (!disabled && takeVoiceLaunch(sessionId, "dictate")) dictation.start();
-  }, [disabled, sessionId, dictation]);
+  }, [disabled, sessionId, dictation, launches]);
   // A pick is carried on by the render it causes and by no later one.
   useEffect(() => {
     resume.current = false;

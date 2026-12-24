@@ -14,10 +14,11 @@ import type { Pairing, PairingTable } from './pairingTable'
 import type { RelayDialer, RelayDialerState } from './relayDialer'
 import type { RemoteAccessDriver, RemoteAccessState } from './remoteAccessDriver'
 import { SHARING_PAIRING_LABEL, isSharingPairing, type SharingPairing } from './sharingPairing'
+import { APP_WINDOWS_TRIED, APP_WINDOW_LOADING_MS, APP_WINDOW_SHOWING_MS, type AppWindowLaunches } from './appWindowLaunches'
 import type { SystemBrowser } from './systemBrowser'
 import { isLocalOnly, localShareLink, preferredShareLink } from '../webview/remote/shareLink'
 import { voiceLaunchFragment, voiceLaunchOf } from '../webview/remote/voiceLaunch'
-import { isAppWindowBrowser } from '../bridge/protocol/appWindow'
+import { isAppWindowBrowser, type AppWindowBrowser } from '../bridge/protocol/appWindow'
 import type { TopicProvider, SnapshotPage } from './types'
 
 /** `remote/state`: the dialer's relay state, the (secret-less) pairing list, and
@@ -80,6 +81,8 @@ export type RemoteCapabilityOptions = {
   now?(): number
   /** The desktop's default browser. Absent: both browser actions answer "unavailable". */
   systemBrowser?(): SystemBrowser | null
+  /** Hands an open to an app window that is already there. Absent: each open is a new window. */
+  appLaunches?: AppWindowLaunches
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -110,6 +113,8 @@ export function registerRemoteCapability(
   options: RemoteCapabilityOptions,
 ): void {
   const { pairings, dialer, publishState } = options
+  // The newest app window opened in each browser, and when.
+  const lastAppOpen = new Map<AppWindowBrowser, { url: string; at: number }>()
 
   /** Revoke every live sharing pairing; how many were. Persisted when any. */
   const revokeLiveSharing = (): number => {
@@ -172,6 +177,8 @@ export function registerRemoteCapability(
       // own loopback name. The runtime builds the link: only a browser id is
       // accepted, never a URL or a path.
       openShareLinkApp: { scope: 'full' },
+      // The app window brought to the front takes what it is to show.
+      takeAppLaunch: { scope: 'manager' },
     },
     handle: async request => {
       const act = request.route.act
@@ -337,7 +344,30 @@ export function registerRemoteCapability(
             ? localShareLink(access, voice ? `${fragmentOf(live)}&${voiceLaunchFragment(voice)}` : fragmentOf(live))
             : null
           if (!url) return { opened: false, reason: 'no_link' }
-          return browser.openApp(target, url)
+          // The address alone finds the window: the pairing stays out of it.
+          const focus = (skip: number) => browser.focusApp(target, url.split('#')[0]!, skip)
+          // The same open, pressed again while its window comes up and loads the page.
+          const last = lastAppOpen.get(target)
+          const sameOpenWithin = (ms: number) => last?.url === url && Date.now() - last.at < ms
+          if (options.appLaunches && browser.canFocusApp()) {
+            let found = await focus(0)
+            while (!found && sameOpenWithin(APP_WINDOW_SHOWING_MS)) {
+              await new Promise(resolve => setTimeout(resolve, 200))
+              found = await focus(0)
+            }
+            for (let tried = 1; found; tried += 1) {
+              if (await options.appLaunches.offer(voice)) return { opened: true }
+              found = tried < APP_WINDOWS_TRIED && (await focus(tried))
+              if (!found && sameOpenWithin(APP_WINDOW_LOADING_MS)) return { opened: true }
+            }
+          }
+          const result = await browser.openApp(target, url)
+          if (result.opened) lastAppOpen.set(target, { url, at: Date.now() })
+          return result
+        }
+        case 'takeAppLaunch': {
+          if (typeof payload.id !== 'string') throw wireError('bad_payload', 'remote.takeAppLaunch: id must be a string')
+          return options.appLaunches?.take(payload.id) ?? { taken: false }
         }
         default:
           throw wireError('unknown_route', `remote has no action '${act}'`)

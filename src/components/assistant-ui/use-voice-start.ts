@@ -3,13 +3,18 @@
  * shown before the first one and after one that could not start, a session the
  * desktop opened for talking, and the browser's microphone prompt.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import {
   microphonePermission,
   voiceProblemOf,
 } from "@/browser/webview/remote/microphoneAccess";
-import { takeVoiceLaunch, voiceLaunchSession } from "@/browser/webview/remote/voiceLaunch";
+import {
+  subscribeVoiceLaunches,
+  takeVoiceLaunch,
+  voiceLaunchSession,
+  voiceLaunchesReceived,
+} from "@/browser/webview/remote/voiceLaunch";
 
 import type { VoiceStartCardKind } from "./voice-start-card";
 
@@ -76,6 +81,7 @@ export function useVoiceStart({
     });
   };
 
+  const launches = useSyncExternalStore(subscribeVoiceLaunches, voiceLaunchesReceived, () => 0);
   // The desktop opened this session to talk: straight into the call where the
   // microphone is already allowed, else the card says what comes first.
   useEffect(() => {
@@ -85,7 +91,7 @@ export function useVoiceStart({
       if (state === "granted") beginRef.current();
       else setCard(state === "denied" ? "blocked" : "ready");
     });
-  }, [disabled, onScreen, sessionId]);
+  }, [disabled, onScreen, sessionId, launches]);
 
   useEffect(() => {
     if (!disabled) return;

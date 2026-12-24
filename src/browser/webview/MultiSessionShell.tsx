@@ -27,6 +27,8 @@ import { Sidebar } from './Sidebar'
 import { SidebarSplitter } from './SidebarSplitter'
 import { SidebarPeek } from './SidebarPeek'
 import { VoiceCallBar } from '@/components/assistant-ui/voice-call-bar'
+import { isOwnComputerPage } from './remote/speechDictation'
+import { useAppWindowLaunch } from './remote/useAppWindowLaunch'
 import { subscribeActiveVoiceCall, voiceCallSessionId } from './remote/activeVoiceCall'
 import { useMountedSessions } from './useMountedSessions'
 import { RemoteClientPageContext } from '@/components/assistant-ui/session-rail-context'
@@ -1517,6 +1519,20 @@ export function MultiSessionShell({
   }
   const renderSidePane = (kind: SidePaneKind): ReactNode => renderShellSidePane(sidePaneInputs, kind)
 
+  // The session a voice conversation is in, or is to start in (F-24), over whatever is on screen.
+  const openVoiceSession = (id: string): void => {
+    if (settingsSection) closeSettings()
+    handleCloseCustomize()
+    // A side chat is shown in its pane, beside the session on screen.
+    if (id === shownSideChatId) closeSessionsPage()
+    else openSessionFromList(id)
+  }
+  useAppWindowLaunch(
+    runtimeConnection,
+    remoteHost !== undefined && isOwnComputerPage() && runtimeCapabilities.can('remote', 'takeAppLaunch'),
+    openVoiceSession,
+  )
+
   return (
     // Both providers are no-ops on the desktop (F-24): a `full`
     // grant answers every `can()` true, and a MessagePort connection is
@@ -1674,13 +1690,7 @@ export function MultiSessionShell({
       <VoiceCallBar
         titleOf={id => allSessionItems.find(item => item.sessionId === id)?.title}
         isCovered={id => paneMaximized !== null && shellLayout.panel !== 'none' && (id !== shownSideChatId || paneMaximized !== 'sidechat')}
-        onOpenSession={id => {
-          if (settingsSection) closeSettings()
-          handleCloseCustomize()
-          // A side chat is shown in its pane, beside the session on screen.
-          if (id === shownSideChatId) closeSessionsPage()
-          else openSessionFromList(id)
-        }}
+        onOpenSession={openVoiceSession}
         onUncover={() => updatePaneRecord(r => setMaximized(r, null))}
       />
       {/* Theme switches (F-25): over every screen, Customize and Settings included. */}

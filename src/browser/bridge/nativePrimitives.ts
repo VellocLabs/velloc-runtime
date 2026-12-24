@@ -46,7 +46,7 @@ import type {
 } from './browserBridgeProtocol'
 import { createBridgeRoute } from './browserBridgeProtocol'
 import { PLAN_USAGE_PRIMITIVE, type HostPlanUsageGroup } from './protocol/systemPrefs'
-import { APP_WINDOW_BROWSERS, APP_WINDOW_PRIMITIVE, type AppWindowBrowser } from './protocol/appWindow'
+import { APP_WINDOW_BROWSERS, APP_WINDOW_PRIMITIVE, FOCUS_APP_WINDOW_PRIMITIVE, type AppWindowBrowser } from './protocol/appWindow'
 import { SPAWN_CONFINEMENT_PRIMITIVE, type BridgeConfinementPolicy } from './protocol/confinement'
 import { SPAWN_GUARD_PRIMITIVE, type BridgeShellGuardInput } from './protocol/shellGuard'
 
@@ -1102,6 +1102,16 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
     async openAppWindow(browser: AppWindowBrowser, url: string): Promise<void> {
       requireListed(APP_WINDOW_PRIMITIVE)
       await send(APP_WINDOW_PRIMITIVE, 'ui', 'openAppWindow', { browser, url })
+    },
+    /**
+     * Bring an app window `browser` has open at the host and path of `url` to
+     * the front, the topmost after `skip` others; false when there is none.
+     * Needs `ui.focusAppWindow` listed.
+     */
+    async focusAppWindow(browser: AppWindowBrowser, url: string, skip = 0): Promise<boolean> {
+      requireListed(FOCUS_APP_WINDOW_PRIMITIVE)
+      const result = await send(FOCUS_APP_WINDOW_PRIMITIVE, 'ui', 'focusAppWindow', { browser, url, skip })
+      return (result as { focused?: unknown } | null)?.focused === true
     },
   }
 

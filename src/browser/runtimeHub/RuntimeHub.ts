@@ -9,6 +9,7 @@ import type {
 } from '../bridge/protocol/core'
 import type { DirectPortBridgeTransport } from '../bridge/DirectPortBridgeTransport'
 import { hostFacts } from '../bridge/hostFacts'
+import { REMOTE_APP_LAUNCH_TOPIC, appLaunchTopicProvider, createAppWindowLaunches } from './appWindowLaunches'
 import type { SystemBrowser } from './systemBrowser'
 import type { WebUiBridgeContext } from '../worker/webUiBridge/registry'
 import {
@@ -534,7 +535,10 @@ export class RuntimeHub {
       persistPairings: () => this.pairingPersistence.persist(),
       sharing: this.sharing,
       systemBrowser: () => this.systemBrowser,
+      appLaunches: createAppWindowLaunches(id =>
+        this.broker.publish(REMOTE_APP_LAUNCH_TOPIC, { id }, { type: 'launch' })),
     })
+    this.broker.registerProvider(appLaunchTopicProvider)
     this.broker.registerProvider(remoteStateTopicProvider(() => ({
       relay: this.relay.state,
       ...(this.relay.state === 'error' && this.relayErrorText ? { relayError: this.relayErrorText } : {}),

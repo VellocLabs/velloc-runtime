@@ -121,7 +121,7 @@ describe('the default browser', () => {
 describe('a browser app window', () => {
   const host = (over: Partial<AppWindowHost> = {}): AppWindowHost & { open: ReturnType<typeof vi.fn> } => {
     const open = vi.fn(async () => {})
-    return { list: async () => ['chrome', 'edge'], open, ...over } as AppWindowHost & { open: ReturnType<typeof vi.fn> }
+    return { canFocus: () => true, list: async () => ['chrome', 'edge'], open, ...over } as AppWindowHost & { open: ReturnType<typeof vi.fn> }
   }
 
   it('appBrowsers() lists what the host has installed', async () => {
@@ -135,6 +135,20 @@ describe('a browser app window', () => {
     expect(await browserWith({ appWindows: failing }).appBrowsers()).toEqual([])
     const odd = host({ list: async () => ['chrome', 'firefox'] as never })
     expect(await browserWith({ appWindows: odd }).appBrowsers()).toEqual(['chrome'])
+  })
+
+  it('focusApp says whether a window came forward, and no when the host cannot tell', async () => {
+    const focus = vi.fn(async () => true)
+    const url = 'http://127.0.0.1:47615/'
+    expect(await browserWith({ appWindows: host({ focus }) }).focusApp('edge', url, 1)).toBe(true)
+    expect(focus).toHaveBeenCalledWith('edge', url, 1)
+    expect(await browserWith({ appWindows: host({ focus }) }).focusApp('edge', 'file:///C:/x', 0)).toBe(false)
+    expect(focus).toHaveBeenCalledTimes(1)
+    const failing = host({ focus: async () => { throw new Error('boom') } })
+    expect(await browserWith({ appWindows: failing }).focusApp('edge', url, 1)).toBe(false)
+    expect(await browserWith({}).focusApp('edge', url, 1)).toBe(false)
+    expect([host(), host({ canFocus: () => false })].map(appWindows => browserWith({ appWindows }).canFocusApp())).toEqual([true, false])
+    expect(browserWith({}).canFocusApp()).toBe(false)
   })
 
   it('openApp() hands the browser id and the URL to the host, never to a shell child', async () => {

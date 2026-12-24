@@ -34,12 +34,37 @@ export function voiceLaunchFragment(launch: VoiceLaunch): string {
 export function keepVoiceLaunch(hash: string | undefined, now = Date.now()): void {
   const params = new URLSearchParams((hash ?? '').replace(/^#/, ''))
   const launch = voiceLaunchOf({ sessionId: params.get(SESSION_PARAM), mode: params.get(MODE_PARAM) })
-  if (!launch) return
+  if (launch) keep(launch, now)
+}
+
+function keep(launch: VoiceLaunch, now: number): void {
   try {
     globalThis.sessionStorage?.setItem(STORAGE_KEY, JSON.stringify({ ...launch, until: now + KEPT_MS }))
   } catch {
     // Without storage the page opens where it was and waits for a press.
   }
+}
+
+let received = 0
+const receivers = new Set<() => void>()
+
+/** Keeps a launch that reached the page while it was up, and tells its composers. */
+export function receiveVoiceLaunch(launch: VoiceLaunch, now = Date.now()): void {
+  keep(launch, now)
+  received += 1
+  for (const receiver of [...receivers]) receiver()
+}
+
+export function subscribeVoiceLaunches(receiver: () => void): () => void {
+  receivers.add(receiver)
+  return () => {
+    receivers.delete(receiver)
+  }
+}
+
+/** How many launches `receiveVoiceLaunch` has kept: a new one is looked for when it changes. */
+export function voiceLaunchesReceived(): number {
+  return received
 }
 
 function keptLaunch(now: number): VoiceLaunch | null {

@@ -93,6 +93,18 @@ describe('where it is offered', () => {
 })
 
 describe('pressing it', () => {
+  it('offers the browsers in one row, Edge first and recommended', async () => {
+    await show({ host: desktop({ enabled: true }) })
+    fireEvent.click(talk()!)
+    const edge = screen.getByTestId('voice-launch-edge')
+    const chrome = screen.getByTestId('voice-launch-chrome')
+    expect(edge.nextElementSibling).toBe(chrome)
+    expect(edge.textContent).toBe(en['remote.voiceLaunch.recommended'])
+    expect(chrome.textContent).toBe('')
+    expect(chrome.getAttribute('aria-label')).toContain('Google Chrome')
+    expect(edge.querySelector('img')?.getAttribute('src')).toContain('browser_edge_64.png')
+  })
+
   it('waits for the session to be known', async () => {
     await show({ host: desktop(), sessionId: 'pending' })
     expect(talk()!.hasAttribute('disabled')).toBe(true)
