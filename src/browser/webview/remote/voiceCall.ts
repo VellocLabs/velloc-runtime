@@ -594,14 +594,18 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       broke = false
       lastError = undefined
       showResting()
-      const count = event.results.length
+      // A recognizer also reports results with no words in them after a phrase.
+      // They are not counted: what is said next takes their place.
+      let count = event.results.length
+      while (count > 0 && !event.results[count - 1]?.isFinal && !event.results[count - 1]?.[0]?.transcript.trim()) {
+        count -= 1
+      }
       seen = count
-      const last = event.results[count - 1]
-      const final = last?.isFinal === true
-      settled = final ? count : count - 1
+      const whole = event.results[count - 1]?.isFinal === true
+      settled = whole ? count : Math.max(0, count - 1)
+      const final = whole && count > from
       const text = spokenText(event.results, from)
-      // A recognizer also reports results with no words in them after a phrase:
-      // the person has not gone on talking, so what counts down keeps doing so.
+      // Nothing new was said: what counts down keeps doing so.
       if (countdown !== null && text === heard) return
       const own =
         reading || Date.now() < echoUntil ? wordsOverReading(text, recentlyRead.join(' ')) : 0
