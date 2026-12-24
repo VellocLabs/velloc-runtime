@@ -39,7 +39,8 @@ export type SpeechRecognizer = {
   onaudiostart?: (() => void) | null
   /** The microphone closed; results still owed may follow, then `onend`. */
   onaudioend?: (() => void) | null
-  start(): void
+  /** Listens to `track`, or without one to the browser's default microphone. */
+  start(track?: MediaStreamTrack): void
   stop(): void
   abort(): void
 }

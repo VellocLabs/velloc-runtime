@@ -103,7 +103,7 @@ describe('stored voice settings', () => {
       pauseMs: 5_000,
       whileRunning: 'inject',
       dictationSends: true,
-      bargeIn: 'lower',
+      bargeIn: 'pause',
       voice: 'Microsoft Xiaoxiao',
       rate: 1.2,
       phrases: { zh: { send: ['发吧'] } },

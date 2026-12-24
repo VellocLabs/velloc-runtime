@@ -6,11 +6,14 @@
  * voice comes first: talking over a reading lowers or pauses it, and what
  * they say then is sent in its place. The model that answers is the
  * session's own: speech is only the way in and out of an ordinary text turn.
- * Security: the microphone is open while the call is on and not muted; what
- * it hears of the reading itself is recognised as an echo and dropped. Audio
+ * The reading is taken out of the sound before it is recognised where the
+ * browser can do that; where it cannot, the call does not listen while it reads.
+ * Security: the microphone is open while the call is on and not muted. Audio
  * goes from the browser to its own speech service and never through the
  * runtime.
  */
+import { MicrophoneRefused, type CallMicrophone } from './callMicrophone'
+import { isMisheardReading, isReadingEcho, longerThanAnswer, wordsOverReading } from './readingEcho'
 import {
   dictationFailureOf,
   joinDictation,
@@ -57,17 +60,12 @@ const FALSE_ALARM_LIMIT = 2
 // How long after a reading ends what is heard may still be its echo.
 const ECHO_TAIL_MS = 1_500
 
-// The share of what was heard found in what was being read that makes it an echo.
-const ECHO_OVERLAP = 0.6
+// How long after a reading a call that did not listen during it listens again.
+const HOLD_TAIL_MS = 500
 
-// How many words in a row that are not the reading's, inside its echo, are
-// the person's: fewer may be the echo misheard. A character counts as a word
-// in a script written without spaces.
-const OWN_WORDS_RUN = 2
-const OWN_CHARACTERS_RUN = 3
-// A word this long inside one of the reading's is the reading's: the
-// recognizer splits joined names (`voiceCall` is heard as "voice call").
-const PART_WORD = 3
+// After this many long phrases of the reading heard back in one call, the
+// echo cancellation does not work here: the call stops listening while it reads.
+const ECHO_LEAK_LIMIT = 3
 
 // How many of the sentences read last an echo is compared with, and how many
 // the person's words in it are: one phrase can hold the echo of many.
@@ -92,6 +90,8 @@ export type Speaker = {
   setDucked?(ducked: boolean): void
   pause?(): void
   resume?(): void
+  /** Whether the browser itself makes the sound of the next reading, not a voice of the system. */
+  playedByBrowser?(): boolean
   /** The chosen voice or speed changed: what is being read goes on in it. */
   refresh?(): void
 }
@@ -107,6 +107,12 @@ export type VoiceCallConfig = {
 export type VoiceCallOptions = {
   /** A new recognizer; may throw where the browser refuses one. */
   create: () => SpeechRecognizer
+  /**
+   * The page's own microphone for the recognizer. Null where the browser has
+   * none for it: the recognizer opens its own, which hears the reading, so
+   * the call does not listen while it reads. Absent: always listens.
+   */
+  microphone?: CallMicrophone | null
   language: string
   speaker: Speaker
   config: () => VoiceCallConfig
@@ -117,6 +123,8 @@ export type VoiceCallOptions = {
   onHeard?: (text: string) => void
   /** The sentence being read now, or '' between sentences. */
   onSpeaking?: (text: string) => void
+  /** Whether the call has stopped listening because it is reading. */
+  onHeld?: (held: boolean) => void
   /** When a pause will send (a `Date.now()` time), or null when nothing is counting down. */
   onCountdown?: (endsAt: number | null) => void
   /** `error` is the recognizer's last error name, when it gave one. */
@@ -144,6 +152,8 @@ export type VoiceCall = {
   reply(text: string, done: boolean): void
   /** The session started a turn for the last sent message: the thinking wait no longer times out. */
   runStarted(): void
+  /** The microphone closed or changed by itself: listening starts over. */
+  microphoneChanged(): void
   mode(): VoiceCallMode
   active(): boolean
 }
@@ -214,80 +224,6 @@ export function takeSentences(text: string, flush: boolean): { sentences: string
   return { sentences, used }
 }
 
-// Letters and digits only, lower case: what echo matching compares.
-function bare(text: string): string {
-  return text.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '')
-}
-
-/**
- * Whether `heard` is the reading coming back through the microphone: most of
- * its letter pairs are in what was being read.
- */
-export function isReadingEcho(heard: string, read: string): boolean {
-  const said = bare(heard)
-  const source = bare(read)
-  if (!said || !source) return false
-  if (said.length === 1) return source.includes(said)
-  let found = 0
-  for (let i = 0; i + 1 < said.length; i += 1) {
-    if (source.includes(said.slice(i, i + 2))) found += 1
-  }
-  return found / (said.length - 1) >= ECHO_OVERLAP
-}
-
-// A character of a script written without spaces, or a whole word of any other.
-const HEARD_UNIT =
-  /[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]|[^\P{L}\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]+|\p{N}+/gu
-const UNSPACED_UNIT = /^[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]$/
-
-/**
- * How many of the words in `heard` are the person's own, said over the
- * reading `read` and recognised together with its echo: those in runs of
- * words the reading does not have. 0 when it is all echo.
- */
-export function wordsOverReading(heard: string, read: string): number {
-  const units = heard.toLocaleLowerCase().match(HEARD_UNIT) ?? []
-  const source = read.toLocaleLowerCase().match(HEARD_UNIT) ?? []
-  const words = new Set<string>(source)
-  const isRead = (word: string) =>
-    words.has(word) || (word.length >= PART_WORD && source.some(other => other.includes(word)))
-  const pairs = new Set(source.slice(1).map((unit, i) => `${source[i]} ${unit}`))
-  const paired = (i: number) => i >= 0 && i + 1 < units.length && pairs.has(`${units[i]} ${units[i + 1]}`)
-  let own = 0
-  let run = 0
-  let characters = 0
-  const closeRun = () => {
-    if (run >= (characters === run ? OWN_CHARACTERS_RUN : OWN_WORDS_RUN)) own += run
-    run = 0
-    characters = 0
-  }
-  units.forEach((unit, i) => {
-    const unspaced = UNSPACED_UNIT.test(unit)
-    // One character is in too many words to tell: a neighbour must match too.
-    if (unspaced ? paired(i - 1) || paired(i) : isRead(unit)) {
-      closeRun()
-      return
-    }
-    run += 1
-    if (unspaced) characters += 1
-  })
-  closeRun()
-  return own
-}
-
-/**
- * Whether `heard` is the reading `read` misheard: a phrase in a script written
- * without spaces with no word of the person's, and longer than one of theirs.
- */
-function isMisheardReading(heard: string, read: string): boolean {
-  const units = heard.match(HEARD_UNIT) ?? []
-  return (
-    units.length > OWN_CHARACTERS_RUN &&
-    units.every(unit => UNSPACED_UNIT.test(unit)) &&
-    wordsOverReading(heard, read) === 0
-  )
-}
-
 export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let started = false
   let ended = false
@@ -300,6 +236,8 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let heard = ''
   let from = 0
   let seen = 0
+  // How many of the results seen will not change any more.
+  let settled = 0
   let countdown: ReturnType<typeof setTimeout> | null = null
   let restoreTimer: ReturnType<typeof setTimeout> | null = null
   let thinkingWait: ReturnType<typeof setTimeout> | null = null
@@ -320,10 +258,13 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let barging = false
   // How often a reading of this reply made way for nothing.
   let falseAlarms = 0
-  // The person's own words in the newest result of a phrase heard with the echo.
-  let ownWords = 0
-  // As many of them as the reading has already made way for in vain.
-  let ownPassed = 0
+  // The microphone is being opened.
+  let opening = false
+  // Not listening because of the reading, and until when after it.
+  let holding = false
+  let releaseTimer: ReturnType<typeof setTimeout> | null = null
+  // Long phrases of the reading this call has heard back.
+  let leaks = 0
 
   const config = () => options.config()
   const draft = () => joinDictation(kept, heard)
@@ -392,7 +333,46 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     end()
   }
 
+  const clearRelease = () => {
+    if (releaseTimer !== null) clearTimeout(releaseTimer)
+    releaseTimer = null
+  }
+
+  // Whether the call can listen while it reads without hearing the reading.
+  const mayListenOver = () => {
+    if (options.microphone === undefined) return true
+    if (leaks >= ECHO_LEAK_LIMIT) return false
+    return options.microphone?.removesReading(options.speaker.playedByBrowser?.() === true) === true
+  }
+
+  // Ends the current recognition; what it heard is kept and still sent.
+  const restListening = () => {
+    closeMicrophone()
+    kept = draft()
+    heard = ''
+    if (kept.trim() && countdown === null) startCountdown()
+  }
+
+  const hold = () => {
+    clearRelease()
+    if (holding) return
+    holding = true
+    restListening()
+    options.onHeld?.(true)
+  }
+
+  const release = () => {
+    clearRelease()
+    if (!holding) return
+    holding = false
+    options.onHeld?.(false)
+    if (ended) return
+    if (kept.trim() && countdown === null) startCountdown()
+    listen()
+  }
+
   const stopReading = () => {
+    if (reading) echoUntil = Date.now() + ECHO_TAIL_MS
     readGeneration += 1
     reading = false
     barging = false
@@ -400,6 +380,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     queue = []
     options.speaker.cancel()
     options.onSpeaking?.('')
+    release()
   }
 
   // Drops what is waiting to be sent; results already in are not read again.
@@ -461,18 +442,21 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   // It comes back once the person is quiet; a short sound is dropped with it,
   // anything longer still waits to be sent.
   const talkedOver = (own: number) => {
-    if (own - ownPassed > falseAlarms * FALSE_ALARM_WORDS) startBarge()
+    if (own > falseAlarms * FALSE_ALARM_WORDS) startBarge()
     clearRestore()
     restoreTimer = setTimeout(() => {
       restoreTimer = null
       if (countdown !== null) return
       const waiting = draft().trim()
       if (waiting.length < MIN_BARGE_CHARS) {
-        if (barging) {
-          falseAlarms = Math.min(falseAlarms + 1, FALSE_ALARM_LIMIT)
-          ownPassed = ownWords
+        if (barging) falseAlarms = Math.min(falseAlarms + 1, FALSE_ALARM_LIMIT)
+        if (waiting) {
+          // A phrase still going on stays: more of it makes it long enough.
+          kept = ''
+          heard = ''
+          from = settled
+          options.onHeard?.('')
         }
-        if (waiting) drop()
       }
       endBarge()
     }, BARGE_RESTORE_MS)
@@ -507,12 +491,46 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     end()
   }
 
-  const echoing = () => reading || Date.now() < echoUntil
+  // Whether a phrase is the reading heard back, with nothing of the person's
+  // in it. Just after the reading, a short one is their answer once it is whole.
+  const isEcho = (text: string, own: number, final: boolean) => {
+    if (!text || own > 0 || !(reading || Date.now() < echoUntil)) return false
+    const lastRead = recentlyRead.slice(-ECHO_SENTENCES).join(' ')
+    if (!isReadingEcho(text, lastRead) && !(reading && isMisheardReading(text, lastRead))) return false
+    if (final && matchVoiceCommand(text, config().phrases)?.before.trim() === '') return false
+    return reading || !final || longerThanAnswer(text)
+  }
+
+  const openMicrophone = (microphone: CallMicrophone) => {
+    if (opening) return
+    opening = true
+    microphone.open().then(
+      () => {
+        opening = false
+        listen()
+      },
+      (error: unknown) => {
+        opening = false
+        if (ended) return
+        lastError = error instanceof MicrophoneRefused ? 'not-allowed' : undefined
+        fail(dictationFailureOf(lastError) ?? 'failed')
+      },
+    )
+  }
 
   const listen = () => {
-    if (ended || recognizer) return
+    if (ended || recognizer || holding) return
     if (muted) {
       showResting()
+      return
+    }
+    const microphone = options.microphone
+    if (microphone && !microphone.isOpen()) {
+      openMicrophone(microphone)
+      return
+    }
+    if (reading && !mayListenOver()) {
+      hold()
       return
     }
     let next: SpeechRecognizer
@@ -527,8 +545,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     next.interimResults = true
     from = 0
     seen = 0
-    ownWords = 0
-    ownPassed = 0
+    settled = 0
     let opened = false
     // An error other than silence: a recognition that ends with one counts
     // toward giving up even though the microphone opened.
@@ -549,32 +566,26 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       seen = count
       const last = event.results[count - 1]
       const final = last?.isFinal === true
+      settled = final ? count : count - 1
       const text = spokenText(event.results, from)
-      const own = echoing() ? wordsOverReading(text, recentlyRead.join(' ')) : 0
-      const moreOwn = own > ownWords
-      ownWords = final ? 0 : own
-      ownPassed = Math.min(ownPassed, own)
-      const lastRead = recentlyRead.slice(-ECHO_SENTENCES).join(' ')
-      if (
-        echoing() &&
-        text &&
-        (isReadingEcho(text, lastRead) ||
-          (isMisheardReading(text, lastRead) && !matchVoiceCommand(text, config().phrases)))
-      ) {
-        // The person may be heard in the same phrase: the reading makes way
-        // for each new word of theirs, but the mixed phrase is not sent.
-        if (reading && moreOwn) talkedOver(own)
-        if (final) {
-          from = count
-          ownPassed = 0
+      const own =
+        reading || Date.now() < echoUntil ? wordsOverReading(text, recentlyRead.join(' ')) : 0
+      if (isEcho(text, own, final)) {
+        // What was taken for the person's from the start of the phrase goes too.
+        if (heard) {
+          heard = ''
+          options.onHeard?.(draft())
         }
+        if (!final) return
+        from = count
+        if (longerThanAnswer(text)) leaks += 1
+        if (reading && !mayListenOver()) hold()
         return
       }
       heard = text
       clearCountdown()
       options.onHeard?.(draft())
       if (heard && reading) talkedOver(own)
-      if (final) ownPassed = 0
       if (!final) return
       const command = matchVoiceCommand(draft(), config().phrases)
       if (command) {
@@ -610,7 +621,8 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     }
     recognizer = next
     try {
-      next.start()
+      if (microphone) microphone.start(next)
+      else next.start()
     } catch {
       recognizer = null
       fail('failed')
@@ -622,9 +634,9 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     const sentence = queue.shift()
     if (sentence === undefined) {
       options.onSpeaking?.('')
+      if (holding && releaseTimer === null) releaseTimer = setTimeout(release, HOLD_TAIL_MS)
       if (replyDone) {
         awaitingReply = false
-        echoUntil = Date.now() + ECHO_TAIL_MS
         endBarge()
         show('listening')
         listen()
@@ -633,6 +645,8 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     }
     reading = true
     recentlyRead = [...recentlyRead.slice(1 - OWN_WORDS_SENTENCES), sentence]
+    clearRelease()
+    if (!mayListenOver()) hold()
     const generation = readGeneration
     show('speaking')
     options.onSpeaking?.(sentence)
@@ -642,6 +656,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       .then(() => {
         if (generation !== readGeneration) return
         reading = false
+        echoUntil = Date.now() + ECHO_TAIL_MS
         readNext()
       })
   }
@@ -653,6 +668,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     clearThinkingWait()
     clearCountdown()
     closeMicrophone()
+    options.microphone?.close()
     stopReading()
     options.onEnd()
   }
@@ -669,7 +685,6 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       if (ended || !awaitingReply) return
       awaitingReply = false
       clearThinkingWait()
-      echoUntil = Date.now() + ECHO_TAIL_MS
       stopReading()
       show('listening')
       listen()
@@ -685,6 +700,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       if (ended) return
       if (muted) {
         closeMicrophone()
+        options.microphone?.close()
         kept = draft()
         heard = ''
       } else listen()
@@ -706,6 +722,11 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     },
     runStarted() {
       clearThinkingWait()
+    },
+    microphoneChanged() {
+      if (ended || !started || muted) return
+      if (!holding) restListening()
+      listen()
     },
     mode: () => mode,
     active: () => started && !ended,
@@ -950,6 +971,7 @@ export function createBrowserSpeaker(
       if (word) word.since += Date.now() - Math.max(pausedAt, word.since)
       synth.resume()
     },
+    playedByBrowser: () => pickVoice()?.localService === false,
     cancel() {
       const ending = job
       job = null

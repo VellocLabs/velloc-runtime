@@ -3881,6 +3881,8 @@ export const ko: Messages = {
   'remote.voiceCall.hint.thinking': "처리하는 중",
   'remote.voiceCall.hint.speaking': "답변을 읽는 중",
   'remote.voiceCall.tapToInterrupt': "탭하여 중단",
+  'remote.voiceCall.speakToInterrupt': "말하거나 탭하여 중단",
+  'remote.voiceCall.notListening': "읽는 동안에는 듣지 않습니다. 탭하여 중단하세요.",
   'remote.voiceCall.interrupt': "읽기를 멈추고 다시 듣기",
   'remote.voiceCall.micOff': "마이크 꺼짐",
   'remote.voiceCall.mute': "마이크 끄기",

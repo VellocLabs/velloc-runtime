@@ -35,6 +35,7 @@ export function VoiceCallPanel({
   heard,
   speaking,
   muted,
+  listening = !muted,
   note,
   listenHint = "pause",
   countdown = null,
@@ -53,6 +54,8 @@ export function VoiceCallPanel({
   /** The sentence being read now. */
   speaking: string;
   muted: boolean;
+  /** False while the call does not hear the person: it is muted, or it cannot listen while it reads. */
+  listening?: boolean;
   /** Said in place of the mode's hint: something the person has to do. */
   note?: string;
   /** How what is said is sent, for the listening hint. */
@@ -132,7 +135,13 @@ export function VoiceCallPanel({
               {note ?? (muted && mode === "listening"
                 ? t("remote.voiceCall.micOff")
                 : canInterrupt
-                  ? t("remote.voiceCall.tapToInterrupt")
+                  ? t(
+                      mode !== "speaking" || muted
+                        ? "remote.voiceCall.tapToInterrupt"
+                        : listening
+                          ? "remote.voiceCall.speakToInterrupt"
+                          : "remote.voiceCall.notListening",
+                    )
                   : mode === "listening" && listenHint === "command"
                     ? t("remote.voiceCall.hint.listeningCommand")
                     : t(HINT_KEY[mode]))}
