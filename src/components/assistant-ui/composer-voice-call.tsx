@@ -21,6 +21,7 @@ import {
   subscribeActiveVoiceCall,
   voiceCallHeldElsewhere,
 } from "@/browser/webview/remote/activeVoiceCall";
+import { createCallMicrophone, recognizesTracks } from "@/browser/webview/remote/callMicrophone";
 import {
   automaticDictationLanguage,
   chooseDictationLanguage,
@@ -106,6 +107,8 @@ const VoiceCallButton: FC<{
   const [heard, setHeard] = useState("");
   const [speaking, setSpeaking] = useState("");
   const [muted, setMuted] = useState(false);
+  // The call does not listen while it reads.
+  const [held, setHeld] = useState(false);
   const [failure, setFailure] = useState<DictationFailure | null>(null);
   const [countdownEndsAt, setCountdownEndsAt] = useState<number | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -126,6 +129,7 @@ const VoiceCallButton: FC<{
     setHeard("");
     setSpeaking("");
     setMuted(false);
+    setHeld(false);
     setMode("connecting");
     setCountdownEndsAt(null);
     const speaker = createBrowserSpeaker(
@@ -136,12 +140,19 @@ const VoiceCallButton: FC<{
         const now = voiceSettings();
         return { voice: now.voice, rate: now.rate };
       },
-      setReadingVoice,
+      (uri) => {
+        setReadingVoice(uri);
+        next.readerChanged();
+      },
     );
     speakerRef.current = speaker;
     setReadingVoice(null);
     const next = createVoiceCall({
       create: () => new ctor(),
+      microphone: createCallMicrophone({
+        takesTrack: recognizesTracks(ctor),
+        onChange: () => next.microphoneChanged(),
+      }),
       language,
       speaker,
       config: () => {
@@ -162,6 +173,7 @@ const VoiceCallButton: FC<{
       onMode: setMode,
       onHeard: setHeard,
       onSpeaking: setSpeaking,
+      onHeld: setHeld,
       onCountdown: setCountdownEndsAt,
       onFailure: (next, error) => {
         setFailure(next);
@@ -309,6 +321,7 @@ const VoiceCallButton: FC<{
         heard={heard}
         speaking={speaking}
         muted={muted}
+        listening={!muted && !held}
         note={
           mode === "connecting" && start.asking
             ? t("remote.voiceStart.asking")

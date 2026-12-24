@@ -3966,6 +3966,8 @@ export const de: Messages = {
   'remote.voiceCall.hint.thinking': "Wird bearbeitet",
   'remote.voiceCall.hint.speaking': "Antwort wird vorgelesen",
   'remote.voiceCall.tapToInterrupt': "Tippen zum Unterbrechen",
+  'remote.voiceCall.speakToInterrupt': "Sprechen oder tippen zum Unterbrechen",
+  'remote.voiceCall.notListening': "Hört beim Vorlesen nicht zu. Tippen zum Unterbrechen.",
   'remote.voiceCall.interrupt': "Vorlesen beenden und zuhören",
   'remote.voiceCall.micOff': "Mikrofon aus",
   'remote.voiceCall.mute': "Mikrofon ausschalten",
