@@ -45,7 +45,7 @@ import {
   isDeviceRememberable,
   resolveRemoteSocketUrl,
 } from './remotePairing'
-import { switchToDesktopBuild } from './remoteBuildSwitch'
+import { refreshEntryRedirect, switchToDesktopBuild } from './remoteBuildSwitch'
 import { isChunkLoadError, recoverFromChunkLoadFailure, setChunkLoadRecovery } from './chunkLoadFailure'
 import { UNREACHABLE_STATES } from '../webview/remote/unreachableStates'
 import { enableAppInstall } from '../webview/remote/appInstall'
@@ -618,6 +618,8 @@ export async function remoteBootAndRender(
     })
     return
   }
+  // Only a listener page has a `/` that redirects to the entry.
+  if (isDeviceRememberable(pairing)) refreshEntryRedirect(entry?.build, ownBuild)
 
   const getRuntimeConnection = () => Promise.resolve(connection)
 

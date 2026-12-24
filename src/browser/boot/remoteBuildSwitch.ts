@@ -77,3 +77,28 @@ export function switchToDesktopBuild(
   }
   return true
 }
+
+let entryRedirectRefreshed = false
+
+/** Tests only: a fresh document's bookkeeping. */
+export function resetEntryRedirectRefreshForTests(): void {
+  entryRedirectRefreshed = false
+}
+
+/**
+ * Replace the browser's cached redirect of the bare address with the
+ * listener's current one, so a typed address, a bookmark or the installed app
+ * opens the build the desktop runs. Only for a page whose own build is the
+ * runtime's; once per page load; best effort, never throws.
+ */
+export function refreshEntryRedirect(
+  runtimeBuild: string | null | undefined,
+  ownBuild: string,
+  request: typeof fetch = (...args) => globalThis.fetch(...args),
+): void {
+  if (entryRedirectRefreshed || !ownBuild || runtimeBuild !== ownBuild) return
+  entryRedirectRefreshed = true
+  // `manual`: following it would also fetch the entry again, and a site that
+  // no longer serves this build would overwrite the cached page with a 404.
+  void request('/', { cache: 'reload', credentials: 'include', redirect: 'manual' }).catch(() => undefined)
+}
