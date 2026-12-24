@@ -39,6 +39,7 @@ import {
   lastUserMessageId,
   replyText,
   type ReplySourceMessage,
+  type Speaker,
   type VoiceCall,
   type VoiceCallMode,
 } from "@/browser/webview/remote/voiceCall";
@@ -57,6 +58,8 @@ import { VoiceSettingsDialog } from "./voice-settings-dialog";
 
 // How long a failure is said beside the button.
 const FAILURE_SAID_MS = 6000;
+// How long the reader's voice and speed stay put before a reading goes on in them.
+const READER_CHANGE_MS = 300;
 // The disc's level while words are heard or read; still otherwise.
 const VOICE_LEVEL = 0.45;
 
@@ -109,6 +112,9 @@ const VoiceCallButton: FC<{
   // The newest user message when the call last sent: the reply is what follows the next one.
   const sentAfter = useRef<string | null>(null);
   const sawRun = useRef(false);
+  // What reads this call's replies, and the voice it last read in.
+  const speakerRef = useRef<Speaker | null>(null);
+  const [readingVoice, setReadingVoice] = useState<string | null>(null);
   // The send of the newest render, read when the call sends.
   const sendRef = useRef(voiceSend);
   sendRef.current = voiceSend;
@@ -122,13 +128,22 @@ const VoiceCallButton: FC<{
     setMuted(false);
     setMode("connecting");
     setCountdownEndsAt(null);
+    const speaker = createBrowserSpeaker(
+      synthesis.synth,
+      synthesis.Utterance,
+      language,
+      () => {
+        const now = voiceSettings();
+        return { voice: now.voice, rate: now.rate };
+      },
+      setReadingVoice,
+    );
+    speakerRef.current = speaker;
+    setReadingVoice(null);
     const next = createVoiceCall({
       create: () => new ctor(),
       language,
-      speaker: createBrowserSpeaker(synthesis.synth, synthesis.Utterance, language, () => {
-        const now = voiceSettings();
-        return { voice: now.voice, rate: now.rate };
-      }),
+      speaker,
       config: () => {
         const now = voiceSettings();
         return {
@@ -189,6 +204,19 @@ const VoiceCallButton: FC<{
     feed();
     return thread.subscribe(feed);
   }, [call, thread]);
+
+  // Another voice or speed is heard at once; a slider on its way is waited for.
+  const readerPrefs = useRef(settings);
+  useEffect(() => {
+    const before = readerPrefs.current;
+    if (before.voice === settings.voice && before.rate === settings.rate) return;
+    if (before.voice !== settings.voice) setReadingVoice(null);
+    const timer = setTimeout(() => {
+      readerPrefs.current = settings;
+      speakerRef.current?.refresh?.();
+    }, READER_CHANGE_MS);
+    return () => clearTimeout(timer);
+  }, [settings]);
 
   // The call ends with the box (a question to answer, the connection away)
   // and with the button; it belongs to the session it was started in.
@@ -294,7 +322,7 @@ const VoiceCallButton: FC<{
             ? null
             : { endsAt: countdownEndsAt, totalMs: settings.pauseMs, onCancel: () => call.cancelSend() }
         }
-        reader={onScreen && <VoiceReaderPicker language={language} />}
+        reader={onScreen && <VoiceReaderPicker language={language} reading={readingVoice} />}
         // Off screen their open lists would stay up over the other session.
         language={onScreen && (
           <DictationLanguageMenu

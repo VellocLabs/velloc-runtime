@@ -48,6 +48,12 @@ const MIN_BARGE_CHARS = 4
 // when nothing is being sent.
 export const BARGE_RESTORE_MS = 1_500
 
+// Each time in one reply that a reading made way and nothing came of it, it
+// takes this many more words of the person's to make way again, up to the
+// limit: a noise or a misheard echo does not keep breaking the reading up.
+const FALSE_ALARM_WORDS = 3
+const FALSE_ALARM_LIMIT = 2
+
 // How long after a reading ends what is heard may still be its echo.
 const ECHO_TAIL_MS = 1_500
 
@@ -86,6 +92,8 @@ export type Speaker = {
   setDucked?(ducked: boolean): void
   pause?(): void
   resume?(): void
+  /** The chosen voice or speed changed: what is being read goes on in it. */
+  refresh?(): void
 }
 
 /** The settings a call reads each time it needs one, so a change applies at once. */
@@ -267,6 +275,19 @@ export function wordsOverReading(heard: string, read: string): number {
   return own
 }
 
+/**
+ * Whether `heard` is the reading `read` misheard: a phrase in a script written
+ * without spaces with no word of the person's, and longer than one of theirs.
+ */
+function isMisheardReading(heard: string, read: string): boolean {
+  const units = heard.match(HEARD_UNIT) ?? []
+  return (
+    units.length > OWN_CHARACTERS_RUN &&
+    units.every(unit => UNSPACED_UNIT.test(unit)) &&
+    wordsOverReading(heard, read) === 0
+  )
+}
+
 export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let started = false
   let ended = false
@@ -297,8 +318,12 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
   let echoUntil = 0
   // The reading is lowered or paused because the person is talking over it.
   let barging = false
+  // How often a reading of this reply made way for nothing.
+  let falseAlarms = 0
   // The person's own words in the newest result of a phrase heard with the echo.
   let ownWords = 0
+  // As many of them as the reading has already made way for in vain.
+  let ownPassed = 0
 
   const config = () => options.config()
   const draft = () => joinDictation(kept, heard)
@@ -397,6 +422,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     // A reply still being waited for or read is the old one: it stops for good.
     if (awaitingReply || reading) stopReading()
     recentlyRead = []
+    falseAlarms = 0
     awaitingReply = true
     consumed = 0
     replyDone = false
@@ -431,17 +457,23 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     options.onCountdown?.(Date.now() + settings.pauseMs)
   }
 
-  // Words over a reading lower or pause it. It comes back once the person is
-  // quiet; a short sound is dropped with it, anything longer still waits to
-  // be sent.
-  const talkedOver = () => {
-    startBarge()
+  // Enough of the person's own words (`own`) over a reading lower or pause it.
+  // It comes back once the person is quiet; a short sound is dropped with it,
+  // anything longer still waits to be sent.
+  const talkedOver = (own: number) => {
+    if (own - ownPassed > falseAlarms * FALSE_ALARM_WORDS) startBarge()
     clearRestore()
     restoreTimer = setTimeout(() => {
       restoreTimer = null
       if (countdown !== null) return
       const waiting = draft().trim()
-      if (waiting && waiting.length < MIN_BARGE_CHARS) drop()
+      if (waiting.length < MIN_BARGE_CHARS) {
+        if (barging) {
+          falseAlarms = Math.min(falseAlarms + 1, FALSE_ALARM_LIMIT)
+          ownPassed = ownWords
+        }
+        if (waiting) drop()
+      }
       endBarge()
     }, BARGE_RESTORE_MS)
   }
@@ -496,6 +528,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     from = 0
     seen = 0
     ownWords = 0
+    ownPassed = 0
     let opened = false
     // An error other than silence: a recognition that ends with one counts
     // toward giving up even though the microphone opened.
@@ -517,20 +550,31 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
       const last = event.results[count - 1]
       const final = last?.isFinal === true
       const text = spokenText(event.results, from)
-      if (echoing() && text && isReadingEcho(text, recentlyRead.slice(-ECHO_SENTENCES).join(' '))) {
+      const own = echoing() ? wordsOverReading(text, recentlyRead.join(' ')) : 0
+      const moreOwn = own > ownWords
+      ownWords = final ? 0 : own
+      ownPassed = Math.min(ownPassed, own)
+      const lastRead = recentlyRead.slice(-ECHO_SENTENCES).join(' ')
+      if (
+        echoing() &&
+        text &&
+        (isReadingEcho(text, lastRead) ||
+          (isMisheardReading(text, lastRead) && !matchVoiceCommand(text, config().phrases)))
+      ) {
         // The person may be heard in the same phrase: the reading makes way
         // for each new word of theirs, but the mixed phrase is not sent.
-        const own = wordsOverReading(text, recentlyRead.join(' '))
-        if (reading && own > ownWords) talkedOver()
-        ownWords = final ? 0 : own
-        if (final) from = count
+        if (reading && moreOwn) talkedOver(own)
+        if (final) {
+          from = count
+          ownPassed = 0
+        }
         return
       }
-      if (final) ownWords = 0
       heard = text
       clearCountdown()
       options.onHeard?.(draft())
-      if (heard && reading) talkedOver()
+      if (heard && reading) talkedOver(own)
+      if (final) ownPassed = 0
       if (!final) return
       const command = matchVoiceCommand(draft(), config().phrases)
       if (command) {
@@ -709,8 +753,12 @@ export function replyText(messages: readonly ReplySourceMessage[], before: strin
 
 // The volume a reading drops to while the person talks over it.
 const DUCKED_VOLUME = 0.1
-// How long system voices read after an online one failed, before it is tried again.
-const ONLINE_RETRY_MS = 60_000
+// How long system voices read after an online one failed twice, before it is tried again.
+const ONLINE_RETRY_MS = 15_000
+// A word this far into its reading is not read again when the reading starts over.
+const WORD_READ_MS = 150
+// How long the first reading waits for a browser that has not listed its voices yet.
+const VOICES_WAIT_MS = 1_000
 // Characters read in a second at speed 1, a little under what voices do.
 const UNSPACED_PER_SECOND = 4
 const SPACED_PER_SECOND = 12
@@ -732,15 +780,16 @@ export type SpeakerVoice = { voice: string | null; rate: number }
 /**
  * A speaker over the browser's speech synthesis: the voice `prefs` names
  * where the browser has it, else `language`'s default. Lowering the volume of a
- * sentence being read reads the rest of it again, from the last word
- * reached, at the lower volume: the browser fixes an utterance's volume when
- * it starts. What an online voice fails to read is read in a system voice.
+ * sentence being read reads the rest of it anew, after the word being said, at
+ * the lower volume: the browser fixes an utterance's volume when it starts. What an online voice fails to read twice is read in a system
+ * voice. `onVoice` hears the voice of each reading as it starts.
  */
 export function createBrowserSpeaker(
   synth: SpeechSynthesis,
   Utterance: typeof SpeechSynthesisUtterance,
   language: string,
   prefs: () => SpeakerVoice = () => ({ voice: null, rate: 1 }),
+  onVoice?: (uri: string | null) => void,
 ): Speaker {
   const pickVoice = () => {
     const all = synth.getVoices()
@@ -755,21 +804,30 @@ export function createBrowserSpeaker(
     )
   }
   // The sentence being read, how far into it the reading has got, and its end.
-  let job: { text: string; at: number; resolve: () => void } | null = null
+  let job: { text: string; at: number; retried: boolean; resolve: () => void } | null = null
   // The utterance being spoken, held so the browser keeps delivering its end.
   let current: SpeechSynthesisUtterance | null = null
   let ducked = false
   let paused = false
+  // The speed of the utterance being spoken.
+  let rate = 1
+  let waitedForVoices = false
   // Until when only system voices read, after an online one failed.
   let systemUntil = 0
   // When the utterance being spoken became audible, while it has reported no word.
   let unreportedSince: number | null = null
   let pausedAt = 0
+  // The word last reported: where it ends, and when its reading began.
+  let word: { end: number; since: number } | null = null
 
-  // Moves the sentence on by the time read, where the voice reports no words.
+  // Moves the sentence on past the word being read, or by the time read where
+  // the voice reports no words.
   const estimateProgress = (playing: NonNullable<typeof job>) => {
+    const until = paused ? pausedAt : Date.now()
+    if (word && until - word.since >= WORD_READ_MS) playing.at = Math.max(playing.at, word.end)
+    word = null
     if (unreportedSince === null) return
-    playing.at = readingPosition(playing.text, playing.at, Date.now() - unreportedSince, prefs().rate)
+    playing.at = readingPosition(playing.text, playing.at, Math.max(0, until - unreportedSince), rate)
     unreportedSince = null
   }
 
@@ -783,22 +841,42 @@ export function createBrowserSpeaker(
     old.onboundary = null
   }
 
+  // Reads the rest of the sentence anew. `cutOff` stops the utterance being
+  // spoken; one that failed has ended, and what else the page reads goes first.
+  const readOn = (playing: NonNullable<typeof job>, cutOff: boolean) => {
+    estimateProgress(playing)
+    detach()
+    if (cutOff) synth.cancel()
+    play(playing)
+  }
+
   const play = (playing: NonNullable<typeof job>) => {
     const start = playing.at
+    // Nothing left to say: the sentence had been read to its end.
+    if (start > 0 && !/[\p{L}\p{N}]/u.test(playing.text.slice(start))) {
+      if (job === playing) job = null
+      playing.resolve()
+      return
+    }
     const utterance = new Utterance(playing.text.slice(start))
     utterance.lang = language
     const voice = pickVoice()
     if (voice) utterance.voice = voice
-    utterance.rate = prefs().rate
+    rate = prefs().rate
+    utterance.rate = rate
     utterance.volume = ducked ? DUCKED_VOLUME : 1
     unreportedSince = null
+    word = null
     utterance.onstart = () => {
-      if (current === utterance) unreportedSince = Date.now()
+      if (current !== utterance) return
+      unreportedSince = Date.now()
+      onVoice?.(voice?.voiceURI ?? null)
     }
     utterance.onboundary = event => {
       if (current !== utterance) return
       unreportedSince = null
       playing.at = start + (event?.charIndex ?? 0)
+      word = { end: playing.at + (event?.charLength ?? 0), since: Date.now() }
     }
     const finish = () => {
       if (current !== utterance) return
@@ -811,12 +889,18 @@ export function createBrowserSpeaker(
       if (current !== utterance) return
       // Refused until the person presses something in the page: no voice's fault.
       if (event?.error === 'not-allowed') return finish()
+      // Cut off by another reading in the page (a sample): goes on after it.
+      if (event?.error === 'interrupted' || event?.error === 'canceled') return readOn(playing, false)
+      // One failure is often a hiccup: the same voice goes on.
+      if (!playing.retried) {
+        playing.retried = true
+        readOn(playing, false)
+        return
+      }
       const systemVoices = synth.getVoices().filter(other => other.localService)
       if (voice?.localService !== false || !defaultVoiceFor(systemVoices, language)) return finish()
       systemUntil = Date.now() + ONLINE_RETRY_MS
-      estimateProgress(playing)
-      detach()
-      play(playing)
+      readOn(playing, false)
     }
     current = utterance
     synth.speak(utterance)
@@ -825,18 +909,32 @@ export function createBrowserSpeaker(
   return {
     speak(text) {
       return new Promise<void>(resolve => {
-        job = { text, at: 0, resolve }
-        play(job)
+        const next = { text, at: 0, retried: false, resolve }
+        job = next
+        if (synth.getVoices().length > 0 || waitedForVoices) {
+          play(next)
+          return
+        }
+        // Without a list the browser would read in a voice of its own.
+        waitedForVoices = true
+        const begin = () => {
+          clearTimeout(timer)
+          synth.removeEventListener?.('voiceschanged', begin)
+          if (job === next && !current) play(next)
+        }
+        const timer = setTimeout(begin, VOICES_WAIT_MS)
+        synth.addEventListener?.('voiceschanged', begin)
       })
     },
     setDucked(next) {
       if (ducked === next) return
       ducked = next
-      if (!job || !current) return
-      estimateProgress(job)
-      detach()
-      synth.cancel()
-      play(job)
+      if (job && current) readOn(job, true)
+    },
+    refresh() {
+      systemUntil = 0
+      if (job) job.retried = false
+      if (job && current) readOn(job, true)
     },
     pause() {
       if (paused) return
@@ -849,6 +947,7 @@ export function createBrowserSpeaker(
       paused = false
       // Time paused is not time read.
       if (unreportedSince !== null) unreportedSince += Date.now() - Math.max(pausedAt, unreportedSince)
+      if (word) word.since += Date.now() - Math.max(pausedAt, word.since)
       synth.resume()
     },
     cancel() {

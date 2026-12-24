@@ -45,14 +45,20 @@ export function useReaderVoices(language: string): ReaderVoices {
   return found;
 }
 
-/** The reader button and its list, for the recognition `language`. */
-export const VoiceReaderPicker: FC<{ language: string }> = ({ language }) => {
+/**
+ * The reader button and its list, for the recognition `language`. `reading` is
+ * the voice the call last read in: the button names it, so a system voice
+ * standing in for an online one that failed is seen.
+ */
+export const VoiceReaderPicker: FC<{ language: string; reading?: string | null }> = ({ language, reading = null }) => {
   const t = useT();
   const settings = useVoiceSettings();
   const { voices, defaultVoice } = useReaderVoices(language);
   const [open, setOpen] = useState(false);
   const chosen = voices.find((voice) => voice.uri === settings.voice) ?? null;
-  const shown = chosen ?? defaultVoice;
+  const picked = chosen ?? defaultVoice;
+  const standIn = voices.find((voice) => voice.uri === reading);
+  const shown = picked?.online && standIn && !standIn.online ? standIn : picked;
   const defaultLabel = t("remote.voiceSettings.voiceDefault");
   const shownName = shown?.name ?? defaultLabel;
   const label = t("remote.voiceReader.label");
@@ -89,13 +95,13 @@ export const VoiceReaderPicker: FC<{ language: string }> = ({ language }) => {
         className="max-h-72 w-max min-w-64 max-w-[var(--radix-popover-content-available-width)] overflow-y-auto p-1"
       >
         {rows.map((row) => {
-          const picked = row.uri === (chosen?.uri ?? null);
+          const checked = row.uri === (chosen?.uri ?? null);
           return (
             <button
               key={row.uri ?? "default"}
               type="button"
               role="menuitemradio"
-              aria-checked={picked}
+              aria-checked={checked}
               data-testid="voice-reader-option"
               data-uri={row.uri ?? "default"}
               className="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-control-hover focus-visible:focus-ring"
@@ -105,7 +111,7 @@ export const VoiceReaderPicker: FC<{ language: string }> = ({ language }) => {
               }}
             >
               <span className="min-w-0 flex-1 truncate">{row.name}</span>
-              {picked && <CheckIcon aria-hidden className="size-3.5 shrink-0" />}
+              {checked && <CheckIcon aria-hidden className="size-3.5 shrink-0" />}
             </button>
           );
         })}

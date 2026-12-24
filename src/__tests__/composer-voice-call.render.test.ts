@@ -70,6 +70,7 @@ class FakeRecognition {
 class FakeUtterance {
   lang = ''
   voice: unknown = null
+  onstart: (() => void) | null = null
   onend: (() => void) | null = null
   onerror: (() => void) | null = null
   text: string
@@ -79,7 +80,10 @@ class FakeUtterance {
 }
 
 const spoken: FakeUtterance[] = []
-let voices: Array<{ lang: string; name: string; voiceURI: string; localService: boolean }> = []
+type FakeVoice = { lang: string; name: string; voiceURI: string; localService: boolean }
+// A browser that has listed its voices, none of them of a language used here.
+const OTHER_VOICES: FakeVoice[] = [{ lang: 'eo', name: 'Zamenhof', voiceURI: 'eo', localService: true }]
+let voices = OTHER_VOICES
 const synth = {
   getVoices: () => voices,
   speak: vi.fn((utterance: FakeUtterance) => spoken.push(utterance)),
@@ -179,7 +183,7 @@ afterEach(() => {
   synth.speak.mockClear()
   synth.cancel.mockClear()
   onNew.mockClear()
-  voices = []
+  voices = OTHER_VOICES
   updateVoiceSettings(DEFAULT_VOICE_SETTINGS)
   sessionStorage.clear()
 })
@@ -596,6 +600,49 @@ describe('voice conversation button', () => {
     fireEvent.click(screen.getAllByTestId('voice-reader-option')[0]!)
     expect(voiceSettings().voice).toBeNull()
     expect(reader().textContent).toBe('Ava')
+  })
+
+  it('names the voice really reading, and goes on at once in another one picked', { timeout: 10_000 }, async () => {
+    stubVoiceSupport()
+    voices = [
+      { lang: 'en-US', name: 'Microsoft David - English (United States)', voiceURI: 'david', localService: true },
+      { lang: 'en-US', name: 'Microsoft Ava Online (Natural) - English (United States)', voiceURI: 'ava', localService: false },
+      { lang: 'en-US', name: 'Microsoft Guy Online (Natural) - English (United States)', voiceURI: 'guy', localService: false },
+    ]
+    updateVoiceSettings({ sendMode: 'command' })
+    render(createElement(Harness, {}))
+    fireEvent.click(callButton()!)
+    const mic = FakeRecognition.instances[0]!
+    act(() => mic.onaudiostart?.())
+    act(() => mic.say('run the tests send'))
+    await waitFor(() => expect(onNew).toHaveBeenCalledTimes(1))
+    act(() =>
+      setThread({
+        messages: [
+          { id: 'u1', role: 'user', content: 'run the tests' },
+          { id: 'a1', role: 'assistant', content: 'All tests pass.' },
+        ],
+        isRunning: false,
+      }),
+    )
+    await waitFor(() => expect(spoken).toHaveLength(1))
+    const reader = () => screen.getByTestId('voice-reader')
+    act(() => spoken[0]!.onstart?.())
+    expect(reader().textContent).toBe('Ava')
+    act(() => spoken[0]!.onerror?.())
+    act(() => spoken[1]!.onerror?.())
+    expect(spoken[2]!.voice).toBe(voices[0])
+    act(() => spoken[2]!.onstart?.())
+    expect(reader().textContent).toBe('David')
+
+    fireEvent.click(reader())
+    fireEvent.click(screen.getAllByTestId('voice-reader-option').find(row => row.dataset.uri === 'guy')!)
+    expect(reader().textContent).toBe('Guy')
+    await waitFor(() => expect(spoken).toHaveLength(4))
+    expect(spoken[3]!.voice).toBe(voices[2])
+    expect(spoken[3]!.text).toMatch(/pass\.$/)
+    act(() => spoken[3]!.onstart?.())
+    expect(reader().textContent).toBe('Guy')
   })
 
   it('reports the call inactive when the button unmounts mid-call', () => {

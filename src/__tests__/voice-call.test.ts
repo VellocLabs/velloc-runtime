@@ -436,21 +436,22 @@ describe('a voice call', () => {
     current().hear(['讲吧', true])
     vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
     call.reply('第一句。', false)
-    current().hear(['讲吧', true], ['等等', false])
+    current().hear(['讲吧', true], ['等一下', false])
     expect(speaker.paused).toBe(true)
     expect(speaker.ducked).toBe(false)
   })
 
-  it('drops a short sound over a reading and brings the reading back', () => {
-    const { call, current, speaker, sent } = setup()
+  it('drops a short sound over a reading and leaves the reading alone', () => {
+    const { call, current, speaker, sent, heard } = setup()
     call.start()
     current().hear(['讲吧', true])
     vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
     call.reply('第一句很长很长。', false)
     current().hear(['讲吧', true], ['嗯', true])
-    expect(speaker.ducked).toBe(true)
-    vi.advanceTimersByTime(BARGE_RESTORE_MS)
     expect(speaker.ducked).toBe(false)
+    expect(heard.at(-1)).toBe('嗯')
+    vi.advanceTimersByTime(BARGE_RESTORE_MS)
+    expect(heard.at(-1)).toBe('')
     vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS * 2)
     expect(sent).toHaveLength(1)
   })
@@ -503,8 +504,79 @@ describe('a voice call', () => {
     vi.advanceTimersByTime(BARGE_RESTORE_MS)
     current().hear(['跑测试', true], [echo, false])
     expect(speaker.ducked).toBe(false)
-    current().hear(['跑测试', true], [`${echo}等一下`, false])
+    current().hear(['跑测试', true], [`${echo}等一下先停`, false])
     expect(speaker.ducked).toBe(true)
+  })
+
+  it('makes way less readily after making way for nothing, and as at first for the next reply', () => {
+    const { call, current, speaker, sent } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('好的，我来看看测试结果和日志内容。', false)
+    const noise = (words: string) => {
+      current().hear(['跑测试', true], [`我来看看测试结果和日志内容${words}`, false])
+      const lowered = speaker.ducked
+      vi.advanceTimersByTime(BARGE_RESTORE_MS)
+      current().hear(['跑测试', true], ['我来看看测试结果和日志内容', false])
+      return lowered
+    }
+    expect(noise('甲乙丙')).toBe(true)
+    expect(noise('甲乙丙')).toBe(false)
+    expect(noise('甲乙丙丁')).toBe(true)
+    expect(noise('甲乙丙丁戊己')).toBe(false)
+    current().hear(['跑测试', true], ['等一下先别跑换个问题', true])
+    expect(speaker.ducked).toBe(true)
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(sent).toHaveLength(2)
+    call.reply('第一句很长很长。', false)
+    current().hear(['跑测试', true], ['等一下先别跑换个问题', true], ['甲乙丙', false])
+    expect(speaker.ducked).toBe(true)
+  })
+
+  it('counts only the words new since the reading came back, within one phrase', () => {
+    const { call, current, speaker } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('好的，我来看看测试结果。', false)
+    current().hear(['跑测试', true], ['好的我来看看测试结果甲乙丙', false])
+    expect(speaker.ducked).toBe(true)
+    vi.advanceTimersByTime(BARGE_RESTORE_MS)
+    current().hear(['跑测试', true], ['好的我来看看测试结果甲乙丙丁戊己', false])
+    expect(speaker.ducked).toBe(false)
+    current().hear(['跑测试', true], ['好的我来看看测试结果甲乙丙丁戊己庚', false])
+    expect(speaker.ducked).toBe(true)
+  })
+
+  it('obeys a command, and keeps a phrase, made of words read some sentences ago', async () => {
+    const { call, current, speaker, sent } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('这个地方不对。第二句很长。第三句很长。第四句很长。可以停止吗。朗读一下。', false)
+    for (let i = 0; i < 5; i += 1) await speaker.finishOne()
+    current().hear(['跑测试', true], ['这个不对吧', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(sent.at(-1)).toEqual(['这个不对吧', 'normal'])
+    call.reply('可以停止吗。朗读一下。第二句很长。第三句很长。第四句很长。', false)
+    for (let i = 0; i < 4; i += 1) await speaker.finishOne()
+    current().hear(['跑测试', true], ['这个不对吧', true], ['停止朗读', true])
+    expect(call.mode()).toBe('listening')
+  })
+
+  it('takes a longer phrase with no run of other words for the reading misheard', () => {
+    const { call, current, speaker, sent, heard } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('我们来看配置文件。', false)
+    const before = heard.length
+    current().hear(['跑测试', true], ['甲来看乙丙文件丁戊', true])
+    expect(speaker.ducked).toBe(false)
+    expect(heard).toHaveLength(before)
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS * 2)
+    expect(sent).toHaveLength(1)
   })
 
   it('still sends a phrase that began with the echo once most of it is the person’s, after a pause in it', () => {
@@ -675,8 +747,8 @@ describe('the browser speaker', () => {
     volume: number
     onstart: (() => void) | null
     onend: (() => void) | null
-    onerror: (() => void) | null
-    onboundary: ((event: { charIndex: number }) => void) | null
+    onerror: ((event?: { error?: string }) => void) | null
+    onboundary: ((event: { charIndex: number; charLength?: number }) => void) | null
   }
   function browser(voices: unknown[]) {
     const spoken: FakeUtterance[] = []
@@ -694,8 +766,8 @@ describe('the browser speaker', () => {
       volume = 1
       onstart: (() => void) | null = null
       onend: (() => void) | null = null
-      onerror: (() => void) | null = null
-      onboundary: ((event: { charIndex: number }) => void) | null = null
+      onerror: ((event?: { error?: string }) => void) | null = null
+      onboundary: ((event: { charIndex: number; charLength?: number }) => void) | null = null
       text: string
       constructor(text: string) {
         this.text = text
@@ -743,7 +815,7 @@ describe('the browser speaker', () => {
     const { spoken, asSynth, Utterance } = browser(voices)
     const speaker = createBrowserSpeaker(asSynth, Utterance, 'zh-CN')
     const refused = speaker.speak('你好')
-    ;(spoken[0]!.onerror as ((event: { error: string }) => void) | null)?.({ error: 'not-allowed' })
+    spoken[0]!.onerror?.({ error: 'not-allowed' })
     await refused
     void speaker.speak('再见')
     expect(spoken.map(utterance => utterance.voice)).toEqual([voices[1], voices[1]])
@@ -757,18 +829,24 @@ describe('the browser speaker', () => {
         { lang: 'zh-CN', voiceURI: 'xiaoxiao', localService: false },
       ]
       const { spoken, asSynth, Utterance } = browser(voices)
-      const speaker = createBrowserSpeaker(asSynth, Utterance, 'zh-CN')
+      const readIn: Array<string | null> = []
+      const speaker = createBrowserSpeaker(asSynth, Utterance, 'zh-CN', undefined, uri => readIn.push(uri))
       const first = speaker.speak('你好')
+      // Once is a hiccup: the same voice goes on.
       spoken[0]!.onerror?.()
-      expect(spoken[1]!.voice).toBe(voices[0])
-      expect(spoken[1]!.text).toBe('你好')
-      spoken[1]!.onend?.()
+      expect(spoken[1]!.voice).toBe(voices[1])
+      spoken[1]!.onerror?.()
+      expect(spoken[2]!.voice).toBe(voices[0])
+      expect(spoken[2]!.text).toBe('你好')
+      spoken[2]!.onstart?.()
+      expect(readIn).toEqual(['huihui'])
+      spoken[2]!.onend?.()
       await first
       void speaker.speak('再见')
-      expect(spoken[2]!.voice).toBe(voices[0])
-      vi.advanceTimersByTime(61_000)
+      expect(spoken[3]!.voice).toBe(voices[0])
+      vi.advanceTimersByTime(16_000)
       void speaker.speak('又来了')
-      expect(spoken[3]!.voice).toBe(voices[1])
+      expect(spoken[4]!.voice).toBe(voices[1])
     } finally {
       vi.useRealTimers()
     }
@@ -781,14 +859,15 @@ describe('the browser speaker', () => {
     ])
     const read = createBrowserSpeaker(asSynth, Utterance, 'zh-CN').speak('你好')
     spoken[0]!.onerror?.()
+    spoken[1]!.onerror?.()
     await read
-    expect(spoken).toHaveLength(1)
+    expect(spoken).toHaveLength(2)
   })
 
   it('goes on from about where it was when lowered in a voice that reports no words', () => {
     vi.useFakeTimers()
     try {
-      const { spoken, asSynth, Utterance } = browser([])
+      const { spoken, asSynth, Utterance } = browser([{ lang: 'xx', localService: true }])
       const chinese = createBrowserSpeaker(asSynth, Utterance, 'zh-CN')
       void chinese.speak('一二三四五六七八九十一二三四五六七八九十')
       chinese.setDucked?.(true)
@@ -856,7 +935,7 @@ describe('the browser speaker', () => {
   })
 
   it('reads the rest of a sentence again at a lower volume when ducked', async () => {
-    const { spoken, synth, asSynth, Utterance } = browser([])
+    const { spoken, synth, asSynth, Utterance } = browser([{ lang: 'xx', localService: true }])
     const speaker = createBrowserSpeaker(asSynth, Utterance, 'en-US')
     let done = false
     void speaker.speak('one two three').then(() => {
@@ -875,8 +954,115 @@ describe('the browser speaker', () => {
     expect(done).toBe(true)
   })
 
+  it('does not repeat a word already read when lowered, nor speak once nothing is left', async () => {
+    vi.useFakeTimers()
+    try {
+      const { spoken, asSynth, Utterance } = browser([{ lang: 'zh-CN', voiceURI: 'a', localService: false }])
+      const speaker = createBrowserSpeaker(asSynth, Utterance, 'zh-CN')
+      const read = speaker.speak('今天我们看朗读。')
+      spoken[0]!.onstart?.()
+      spoken[0]!.onboundary?.({ charIndex: 2, charLength: 2 })
+      vi.advanceTimersByTime(50)
+      speaker.setDucked!(true)
+      expect(spoken[1]!.text).toBe('我们看朗读。')
+      spoken[1]!.onstart?.()
+      spoken[1]!.onboundary?.({ charIndex: 0, charLength: 2 })
+      vi.advanceTimersByTime(300)
+      speaker.setDucked!(false)
+      expect(spoken[2]!.text).toBe('看朗读。')
+      spoken[2]!.onboundary?.({ charIndex: 1, charLength: 2 })
+      vi.advanceTimersByTime(300)
+      speaker.setDucked!(true)
+      await read
+      expect(spoken).toHaveLength(3)
+      // Time paused is not time read.
+      void speaker.speak('今天看书')
+      spoken[3]!.onboundary?.({ charIndex: 2, charLength: 1 })
+      speaker.pause!()
+      vi.advanceTimersByTime(5_000)
+      speaker.resume!()
+      speaker.setDucked!(false)
+      expect(spoken[4]!.text).toBe('看书')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('goes on at once in another voice, an online one that had failed included', () => {
+    const voices = [
+      { lang: 'zh-CN', voiceURI: 'huihui', localService: true },
+      { lang: 'zh-CN', voiceURI: 'xiaoxiao', localService: false },
+      { lang: 'zh-CN', voiceURI: 'yunxi', localService: false },
+    ]
+    const { spoken, synth, asSynth, Utterance } = browser(voices)
+    let voice: string | null = null
+    let rate = 1
+    const speaker = createBrowserSpeaker(asSynth, Utterance, 'zh-CN', () => ({ voice, rate }))
+    speaker.refresh!()
+    expect(spoken).toHaveLength(0)
+    void speaker.speak('你好世界')
+    spoken[0]!.onerror?.()
+    spoken[1]!.onerror?.()
+    expect(spoken[2]!.voice).toBe(voices[0])
+    spoken[2]!.onboundary?.({ charIndex: 2 })
+    // What else the page reads is not cut off by a failure, only by a change.
+    expect(synth.cancel).not.toHaveBeenCalled()
+    voice = 'yunxi'
+    speaker.refresh!()
+    expect(synth.cancel).toHaveBeenCalledTimes(1)
+    expect(spoken[3]!.voice).toBe(voices[2])
+    expect(spoken[3]!.text).toBe('世界')
+    // The new voice has its own second try.
+    spoken[3]!.onerror?.()
+    expect(spoken[4]!.voice).toBe(voices[2])
+    rate = 1.3
+    speaker.refresh!()
+    expect(spoken[5]!.rate).toBe(1.3)
+    expect(spoken[5]!.text).toBe('世界')
+  })
+
+  it('goes on in the same voice each time another reading in the page cuts it off', () => {
+    const voices = [
+      { lang: 'zh-CN', voiceURI: 'huihui', localService: true },
+      { lang: 'zh-CN', voiceURI: 'xiaoxiao', localService: false },
+    ]
+    const { spoken, asSynth, Utterance } = browser(voices)
+    void createBrowserSpeaker(asSynth, Utterance, 'zh-CN').speak('你好世界')
+    spoken[0]!.onboundary?.({ charIndex: 2 })
+    for (const error of ['interrupted', 'canceled', 'canceled']) spoken.at(-1)!.onerror?.({ error })
+    expect(spoken.map(utterance => utterance.text)).toEqual(['你好世界', '世界', '世界', '世界'])
+    expect(spoken.every(utterance => utterance.voice === voices[1])).toBe(true)
+  })
+
+  it('waits for the browser to list its voices before the first reading', () => {
+    vi.useFakeTimers()
+    try {
+      const voices: unknown[] = []
+      const { spoken, asSynth, synth, Utterance } = browser(voices)
+      let listed = () => {}
+      Object.assign(synth, {
+        addEventListener: (_type: string, listener: () => void) => (listed = listener),
+        removeEventListener: () => {},
+      })
+      void createBrowserSpeaker(asSynth, Utterance, 'zh-CN').speak('你好')
+      expect(spoken).toHaveLength(0)
+      voices.push({ lang: 'zh-CN', voiceURI: 'xiaoxiao', localService: false })
+      listed()
+      expect(spoken.map(utterance => utterance.voice)).toEqual([voices[0]])
+      vi.advanceTimersByTime(5_000)
+      expect(spoken).toHaveLength(1)
+      // A browser that never lists any reads all the same.
+      const none = browser([])
+      void createBrowserSpeaker(none.asSynth, none.Utterance, 'zh-CN').speak('你好')
+      vi.advanceTimersByTime(1_000)
+      expect(none.spoken).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('resumes a paused reading before cancelling it', () => {
-    const { synth, asSynth, Utterance } = browser([])
+    const { synth, asSynth, Utterance } = browser([{ lang: 'xx', localService: true }])
     const speaker = createBrowserSpeaker(asSynth, Utterance, 'en-US')
     void speaker.speak('one')
     speaker.pause!()
