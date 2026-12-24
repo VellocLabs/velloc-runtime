@@ -985,6 +985,37 @@ describe('a voice call with the page’s microphone', () => {
     expect(recognizers).toHaveLength(2)
   })
 
+  it('adds up the settling over short sentences, and starts it anew after an unmute', async () => {
+    const { call, current, recognizers, speaker, held } = setup({}, new FakeMicrophone(true))
+    call.start()
+    await flush()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('第一句话。第二句话。第三句话。第四句话。', false)
+    vi.advanceTimersByTime(ECHO_SETTLE_MS - 1_000)
+    await speaker.finishOne()
+    expect(held).toEqual([true])
+    vi.advanceTimersByTime(1_000)
+    expect(held).toEqual([true, false])
+    expect(recognizers).toHaveLength(2)
+    call.setMuted(true)
+    await speaker.finishOne()
+    call.setMuted(false)
+    await flush()
+    expect(held).toEqual([true, false, true])
+    vi.advanceTimersByTime(ECHO_SETTLE_MS)
+    expect(held).toEqual([true, false, true, false])
+  })
+
+  it('stops listening when a voice that is not taken out reads on', async () => {
+    const { call, speaker, held } = await reading(new FakeMicrophone('browser'), true)
+    call.readerChanged()
+    expect(held).toEqual([true, false])
+    speaker.byBrowser = false
+    call.readerChanged()
+    expect(held).toEqual([true, false, true])
+  })
+
   it('counts no settling while the microphone is off', async () => {
     const microphone = new FakeMicrophone(true)
     const { call, current, recognizers } = setup({}, microphone)
@@ -1347,6 +1378,15 @@ describe('the browser speaker', () => {
     for (const error of ['interrupted', 'canceled', 'canceled']) spoken.at(-1)!.onerror?.({ error })
     expect(spoken.map(utterance => utterance.text)).toEqual(['你好世界', '世界', '世界', '世界'])
     expect(spoken.every(utterance => utterance.voice === voices[1])).toBe(true)
+  })
+
+  it('says whether the browser itself plays the voice it reads in', () => {
+    const voices = [{ lang: 'zh-CN', voiceURI: 'Huihui', localService: true }]
+    const { asSynth, Utterance } = browser(voices)
+    const speaker = createBrowserSpeaker(asSynth, Utterance, 'zh-CN')
+    expect(speaker.playedByBrowser?.()).toBe(false)
+    voices.push({ lang: 'zh-CN', voiceURI: 'Google', localService: false })
+    expect(speaker.playedByBrowser?.()).toBe(true)
   })
 
   it('waits for the browser to list its voices before the first reading', () => {

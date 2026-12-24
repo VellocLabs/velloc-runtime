@@ -63,8 +63,8 @@ const ECHO_TAIL_MS = 1_500
 // How long after a reading a call that did not listen during it listens again.
 const HOLD_TAIL_MS = 500
 
-// How much of a call's first reading the echo cancellation needs to hear
-// before it takes readings out: what comes through until then is not listened to.
+// How much reading the echo cancellation of a microphone just opened needs to
+// hear before it takes readings out: until then the call does not listen to one.
 export const ECHO_SETTLE_MS = 5_000
 
 // After this many long phrases of the reading heard back in one call, the
@@ -158,6 +158,8 @@ export type VoiceCall = {
   runStarted(): void
   /** The microphone closed or changed by itself: listening starts over. */
   microphoneChanged(): void
+  /** Another voice reads on: the call stops listening if it would hear that one. */
+  readerChanged(): void
   mode(): VoiceCallMode
   active(): boolean
 }
@@ -534,6 +536,7 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     microphone.open().then(
       () => {
         opening = false
+        settleLeft = ECHO_SETTLE_MS
         if (reading) startSettling()
         listen()
       },
@@ -765,11 +768,12 @@ export function createVoiceCall(options: VoiceCallOptions): VoiceCall {
     },
     microphoneChanged() {
       if (ended || !started || muted) return
-      pauseSettling()
-      settleLeft = ECHO_SETTLE_MS
-      if (reading) startSettling()
+      if (options.microphone?.isOpen() === false) pauseSettling()
       if (!holding) restListening()
       listen()
+    },
+    readerChanged() {
+      if (reading && !mayListenOver()) hold()
     },
     mode: () => mode,
     active: () => started && !ended,
