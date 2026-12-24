@@ -549,6 +549,20 @@ describe('a voice call', () => {
     expect(sent).toHaveLength(1)
   })
 
+  it('still sends what was kept from before a phrase that turns out to be the echo', () => {
+    const { call, current, sent } = setup()
+    call.start()
+    current().hear(['跑测试', true])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    call.reply('好的，我来看看测试结果。', false)
+    current().hear(['跑测试', true], ['先换个问题', false])
+    current().onend?.()
+    current().hear(['嗯好', false])
+    current().hear(['好的我来看看测试结果', false])
+    vi.advanceTimersByTime(VOICE_CALL_PAUSE_MS)
+    expect(sent.at(-1)).toEqual(['先换个问题', 'normal'])
+  })
+
   it('drops the echo that arrives in the gap before the reply’s next sentence', async () => {
     const { call, current, speaker, sent } = setup()
     call.start()
