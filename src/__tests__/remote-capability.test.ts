@@ -331,7 +331,7 @@ describe('the share link in the default browser (F-24)', () => {
   it('a launch is announced to managers and taken by them, never by a control connection', () => {
     const rig = makeRig()
     expect(rig.registry.resolve('remote', 'takeAppLaunch')?.spec.scope).toBe('manager')
-    const topic = (mode: Mode) => appLaunchTopicProvider.authorize(REMOTE_APP_LAUNCH_TOPIC, conn(mode))
+    const topic = (mode: Mode) => appLaunchTopicProvider(() => null).authorize(REMOTE_APP_LAUNCH_TOPIC, conn(mode))
     expect(topic('manager')).toBe(true)
     expect(topic('control')).toBe(false)
   })
@@ -412,6 +412,36 @@ describe('the share link in the default browser (F-24)', () => {
       expect(await opening).toEqual({ opened: true })
       expect(await call(rig, 'takeAppLaunch', { id: announced[0] })).toEqual({ taken: false })
       expect(apps).toEqual([])
+    })
+
+    it('takes a launch announced just before its page subscribed, while it waits', async () => {
+      const broker = new TopicBroker()
+      const launches = createAppWindowLaunches(id => broker.publish(REMOTE_APP_LAUNCH_TOPIC, { id }, { type: 'launch' }))
+      broker.registerProvider(appLaunchTopicProvider(launches.waiting))
+      const seenBy = async (connectionId: string) => {
+        const seen: unknown[] = []
+        await broker.subscribe(
+          { conn: { ...conn('manager'), connectionId }, send: evt => void seen.push(evt.payload), bufferedBytes: () => 0 },
+          REMOTE_APP_LAUNCH_TOPIC,
+        )
+        return seen
+      }
+      vi.useFakeTimers()
+      try {
+        const offered = launches.offer({ sessionId: 's-1', mode: 'talk' })
+        const id = launches.waiting()
+        expect(id).toEqual(expect.any(String))
+        expect(await seenBy('late')).toEqual([{ id }])
+        expect(launches.take(id!)).toMatchObject({ taken: true })
+        expect(await offered).toBe(true)
+        expect(await seenBy('after it was taken')).toEqual([{ id: null }])
+        const missed = launches.offer(null)
+        await vi.advanceTimersByTimeAsync(APP_LAUNCH_TAKE_MS)
+        expect(await missed).toBe(false)
+        expect(await seenBy('after its time')).toEqual([{ id: null }])
+      } finally {
+        vi.useRealTimers()
+      }
     })
 
     it('gives way to a new one when its page does not answer', async () => {
