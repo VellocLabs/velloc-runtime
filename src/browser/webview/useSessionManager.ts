@@ -566,21 +566,27 @@ export function useSessionManager(
   }
 
   const mergeDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const firstRemoteListAppliedRef = useRef(false)
+
+  const commitMergedSessions = useCallback(() => {
+    if (mergeDebounceRef.current !== null) {
+      clearTimeout(mergeDebounceRef.current)
+      mergeDebounceRef.current = null
+    }
+    setSessions(
+      mergeSessions(
+        Array.from(remoteSummariesRef.current.values()),
+        localCacheRef.current,
+      ),
+    )
+  }, [])
 
   const applyMergedSessions = useCallback(() => {
     if (mergeDebounceRef.current !== null) {
       clearTimeout(mergeDebounceRef.current)
     }
-    mergeDebounceRef.current = setTimeout(() => {
-      mergeDebounceRef.current = null
-      setSessions(
-        mergeSessions(
-          Array.from(remoteSummariesRef.current.values()),
-          localCacheRef.current,
-        ),
-      )
-    }, 16)
-  }, [])
+    mergeDebounceRef.current = setTimeout(commitMergedSessions, 16)
+  }, [commitMergedSessions])
 
   useEffect(() => {
     return () => {
@@ -918,9 +924,16 @@ export function useSessionManager(
         next.set(entry.sessionId, entry)
       }
       remoteSummariesRef.current = next
+      // The first list is shown when it arrives: the boot overlay waits for it, and a timer in
+      // a page that is not visible fires up to a second late.
+      if (!firstRemoteListAppliedRef.current) {
+        firstRemoteListAppliedRef.current = true
+        commitMergedSessions()
+        return
+      }
       applyMergedSessions()
     },
-    [applyMergedSessions],
+    [applyMergedSessions, commitMergedSessions],
   )
 
   const applyRemoteUpdate = useCallback(

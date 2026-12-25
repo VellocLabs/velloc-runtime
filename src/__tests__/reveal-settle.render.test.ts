@@ -230,6 +230,34 @@ describe('afterFrameDrawn', () => {
     drawOne()
     expect(done).toHaveBeenCalledTimes(1)
   })
+
+  it('goes on at once when the page is hidden, with no timer and no frame', async () => {
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try {
+      const done = vi.fn()
+      afterFrameDrawn(done)
+      expect(done).not.toHaveBeenCalled()
+      expect(vi.getTimerCount()).toBe(0)
+      expect(frames).toHaveLength(0)
+      await Promise.resolve()
+      expect(done).toHaveBeenCalledTimes(1)
+      expect(done).toHaveBeenCalledWith('hidden')
+    } finally {
+      hidden.mockRestore()
+    }
+  })
+
+  it('calls nothing on a hidden page once cancelled', async () => {
+    const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    try {
+      const done = vi.fn()
+      afterFrameDrawn(done)()
+      await Promise.resolve()
+      expect(done).not.toHaveBeenCalled()
+    } finally {
+      hidden.mockRestore()
+    }
+  })
 })
 
 describe('useGuestReadySignal and the drawn frame', () => {
