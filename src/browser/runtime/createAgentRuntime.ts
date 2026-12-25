@@ -997,7 +997,7 @@ export async function createBrowserRuntime(
     sessionMcpPool: allowsMcp ? mcpPool : undefined,
     sessionMcpOrigins: allowsMcp ? mcpOrigins : undefined,
     sessionMcpServersOffered: allowsMcp ? mcpServersOffered : undefined,
-    ...(mcpLease && firstTurnSyncsMcpSettings({ isSubAgent: options.isSubAgent, isTeammate: isTeammateSession, appAgentRun })
+    ...(mcpLease && firstTurnSyncsMcpSettings({ isSubAgent: options.isSubAgent, isTeammate: isTeammateSession, appAgentRun, mcpScope })
       ? {
           syncMcpServersWithSettings: () =>
             syncSessionMcpWithSettings({

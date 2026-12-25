@@ -234,8 +234,9 @@ export function firstTurnSyncsMcpSettings(run: {
   isSubAgent?: boolean
   isTeammate?: boolean
   appAgentRun?: string
+  mcpScope?: SessionMcpScope
 }): boolean {
-  return run.isSubAgent !== true && run.isTeammate !== true && run.appAgentRun === undefined
+  return run.isSubAgent !== true && run.isTeammate !== true && run.appAgentRun === undefined && run.mcpScope?.kind !== 'plugin'
 }
 
 /**

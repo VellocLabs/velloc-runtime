@@ -81,11 +81,14 @@ describe('first turn syncs MCP servers with settings.json', () => {
 })
 
 describe('which sessions sync on their first turn', () => {
-  it('is a top-level session only', () => {
+  it('is an unrestricted top-level session only', () => {
     expect(firstTurnSyncsMcpSettings({})).toBe(true)
     expect(firstTurnSyncsMcpSettings({ isSubAgent: true })).toBe(false)
     expect(firstTurnSyncsMcpSettings({ isTeammate: true })).toBe(false)
     expect(firstTurnSyncsMcpSettings({ appAgentRun: 'app' })).toBe(false)
+    expect(firstTurnSyncsMcpSettings({ mcpScope: { kind: 'plugin', plugin: 'acme' } })).toBe(false)
+    expect(firstTurnSyncsMcpSettings({ mcpScope: { kind: 'none' } })).toBe(true)
+    expect(firstTurnSyncsMcpSettings({ mcpScope: { kind: 'all' } })).toBe(true)
   })
 })
 
