@@ -1116,7 +1116,10 @@ describe('release workflow contract', () => {
     expect(doc.permissions).toEqual({ contents: 'read', actions: 'write' })
     expect(doc.jobs.start.if).toContain("github.ref == 'refs/heads/main'")
     expect(doc.jobs.start.steps.filter((step: any) => step.run).map((step: any) => step.run))
-      .toEqual(['node suite/github_e2e/scripts/ubuntu-due.ts'])
+      .toEqual(['node suite/github_e2e/scripts/ubuntu-due.ts --wait'])
+    // It waits for up to 5 hours; a newer start replaces the one that waits.
+    expect(doc.concurrency).toEqual({ group: 'ubuntu-e2e-start-${{ github.ref }}', 'cancel-in-progress': true })
+    expect(doc.jobs.start['timeout-minutes']).toBeGreaterThan(310)
     expect(read('ubuntu-e2e-start.yml')).not.toMatch(/upload-artifact|cache/)
   })
 
@@ -1836,12 +1839,19 @@ describe('release workflow contract', () => {
       expect(Object.keys(own.on).sort()).toEqual(['workflow_call', 'workflow_dispatch'])
       const address = parse(read('e2e-address.yml'))
       expect(address.jobs['start-e2e']).toMatchObject({
-        needs: ['address', 'tell'], uses: './.github/workflows/e2e-start.yml', permissions: {},
+        needs: ['address', 'tell'], uses: './.github/workflows/e2e-start.yml', permissions: { actions: 'write' },
         // A failed address does not keep the commit from being tested.
         if: "${{ always() && needs.address.result != 'skipped' }}",
       })
       expect(own.permissions).toEqual({})
-      const { start } = own.jobs
+      const { start, ubuntu } = own.jobs
+      expect(start).not.toHaveProperty('permissions')
+      // Windows goes first, and a failed start of the tests on Ubuntu fails no caller.
+      expect(ubuntu).toMatchObject({
+        needs: 'start', if: "${{ always() && needs.start.result != 'skipped' }}", 'continue-on-error': true, permissions: { actions: 'write' },
+      })
+      expect(ubuntu.steps[0].env).toEqual({ GH_TOKEN: '${{ github.token }}' })
+      expect(ubuntu.steps[0].run).toContain('/actions/workflows/ubuntu-e2e-start.yml/dispatches')
       expect(start.if).toBe("${{ github.repository == 'VellocLabs/velloc-runtime' && github.ref == 'refs/heads/main' }}")
       const tell = (token: string, code = 0) => {
         const dir = mkdtempSync(join(tmpdir(), 'e2e-start-'))

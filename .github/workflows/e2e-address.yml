@@ -196,4 +196,5 @@ jobs:
     if: ${{ always() && needs.address.result != 'skipped' }}
     uses: ./.github/workflows/e2e-start.yml
     secrets: inherit
-    permissions: {}
+    permissions:
+      actions: write

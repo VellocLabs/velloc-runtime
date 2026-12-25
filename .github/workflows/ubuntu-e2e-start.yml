@@ -1,9 +1,11 @@
 name: Start the Ubuntu e2e
 
-# Looks twice an hour whether something new is to be tested on Ubuntu and
-# whether there is room for it, and starts ubuntu-e2e.yml for it. The tests on
-# Windows go first: the suite's scripts/ubuntu-due.ts holds the rules. A look
-# that finds nothing to do ends green; its log says why. (G-2)
+# Waits while something new is to be tested on Ubuntu until there is room for
+# it, and starts ubuntu-e2e.yml for it. The tests on Windows go first: the
+# suite's scripts/ubuntu-due.ts holds the rules. With nothing to test, or after
+# 5 hours without room, it ends green; its log says why. Each new package starts
+# it, and e2e-start.yml for each merge, once its build has an address. GitHub
+# starts the schedule hours late: it is only the safety net. (G-2)
 
 on:
   schedule:
@@ -15,16 +17,18 @@ permissions:
   # Starts ubuntu-e2e.yml.
   actions: write
 
+# One waits at most: a newer start looks for the same and replaces it.
 concurrency:
-  group: ubuntu-e2e-start
-  cancel-in-progress: false
+  group: ubuntu-e2e-start-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   start:
     if: ${{ github.repository == 'VellocLabs/velloc-runtime' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     environment: release-e2e
-    timeout-minutes: 10
+    # ubuntu-due.ts ends by itself after 5 hours and what its last look takes.
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@v7
         with:
@@ -44,4 +48,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           E2E_PACKAGE_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN }}
           E2E_PACKAGE_REPO: ${{ secrets.E2E_INTERNAL_REPO }}
-        run: node suite/github_e2e/scripts/ubuntu-due.ts
+        run: node suite/github_e2e/scripts/ubuntu-due.ts --wait
