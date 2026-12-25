@@ -21,6 +21,7 @@ import {
 import { thirdPartyNotices } from './vite/thirdPartyNoticesPlugin'
 import { normalizeModuleId, studioReach, type ModuleGraph } from './vite/studioChunks'
 import { resolveHelperChunk, resolvePackageChunk, resolveThirdPartyChunk } from './vite/helperChunks'
+import { runtimeBodyChunkGuardPlugin } from './vite/runtimeBodyChunkGuard'
 import { asciiRegexLiteralsPlugin, BUNDLE_ESBUILD_OPTIONS } from './vite/bundleCharset'
 import { NEXUS_INTERFACE_VERSION } from './src/browser/bridge/protocol/interfaceVersion'
 import { BUILD_TIME_META_NAME, buildTimeFromCommit } from './src/branding/buildInfo'
@@ -351,6 +352,7 @@ export default defineConfig(({ mode }) => ({
       builtinModsPlugin(),
       xtermHeadlessWorkerPlugin(),
       domFreeWorkerEntriesWorkerPlugin(),
+      runtimeBodyChunkGuardPlugin(),
       notices.collector(),
       asciiRegexLiteralsPlugin(),
     ],
