@@ -46,6 +46,6 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          E2E_PACKAGE_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN }}
-          E2E_PACKAGE_REPO: ${{ secrets.E2E_INTERNAL_REPO }}
+          # Opens the reports of a red run, to choose its 5x5.
+          VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
         run: node suite/github_e2e/scripts/ubuntu-due.ts --wait

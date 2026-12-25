@@ -1107,7 +1107,7 @@ describe('release workflow contract', () => {
     // The scheduler reads from the title what was tested, whole or in part.
     expect(doc['run-name']).toBe("Ubuntu e2e: ${{ inputs.package }} ${{ inputs.channel }} runtime ${{ inputs.runtime || 'newest' }}"
       + " suite ${{ inputs.ref }}${{ inputs.grep != '@github-e2e' && ' selection' || '' }}${{ contains(inputs.shards, 'x') && format(' verify {0}', inputs.shards) || '' }}")
-    expect(doc.on.workflow_dispatch.inputs.channel).toMatchObject({ options: ['beta', 'stable'], default: 'beta' })
+    expect(doc.on.workflow_dispatch.inputs.channel).toMatchObject({ options: ['beta', 'stable', 'bundled'], default: 'beta' })
   })
 
   it('ubuntu-e2e-start decides on main alone, tests nothing and uploads nothing', () => {
@@ -1123,7 +1123,7 @@ describe('release workflow contract', () => {
     expect(read('ubuntu-e2e-start.yml')).not.toMatch(/upload-artifact|cache/)
   })
 
-  it('ubuntu-e2e keeps the private package out of public artifacts and its token away from the tests', () => {
+  it('ubuntu-e2e takes the package from velloc-chromium and uploads only the runtime and sealed reports', () => {
     // Security: this repository is public. Anything uploaded here can be
     // downloaded by anyone who is signed in to GitHub.
     const doc = parse(read('ubuntu-e2e.yml'))
@@ -1131,13 +1131,10 @@ describe('release workflow contract', () => {
     expect(read('ubuntu-e2e.yml')).not.toMatch(/release upload|release create|^\s*cache:/m)
     const uploads = steps.filter(step => /upload-artifact|cache/.test(step.uses ?? ''))
     expect(uploads.map(step => step.with.path)).toEqual(['candidate/runtime.zip', '${{ env.SUITE_DIR }}/sealed/'])
-    const withToken = steps.filter(step => JSON.stringify(step)
-      .replace("${{ secrets.E2E_PACKAGE_TOKEN != '' }}", '').includes('E2E_PACKAGE_TOKEN')
-      && step.name !== 'Check configuration')
-    expect(withToken.map(step => step.run)).toEqual([
-      'bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch', 'bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch'])
-    expect(steps.find(step => step.name === 'Check configuration').env.HAS_PACKAGE_TOKEN)
-      .toBe("${{ secrets.E2E_PACKAGE_TOKEN != '' }}")
+    expect(doc.env.E2E_PACKAGE_REPO).toBe('VellocLabs/velloc-chromium')
+    expect(read('ubuntu-e2e.yml') + read('ubuntu-e2e-start.yml')).not.toContain('E2E_PACKAGE_TOKEN')
+    // A package tested with its own runtime needs no build of it.
+    for (const step of steps.filter(step => step.with?.name === 'runtime-site')) expect(step.if).toBe("${{ inputs.channel != 'bundled' }}")
     expect(JSON.stringify([doc.env, ...Object.values<any>(doc.jobs).map(job => job.env)])).not.toContain('TOKEN')
   })
 
