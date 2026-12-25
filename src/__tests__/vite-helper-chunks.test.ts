@@ -62,16 +62,20 @@ describe('resolvePackageChunk', () => {
         : null),
     })
 
-    it('stays with its reader when only code outside the package reads it', () => {
+    it('stays with its reader when only app code reads it', () => {
       expect(resolvePackageChunk(MANIFEST, graphOf(['/w/nexus_web/src/mods/modCompiler.ts']))).toBeUndefined()
-      expect(resolvePackageChunk(MANIFEST, graphOf(['/w/node_modules/other/index.js']))).toBeUndefined()
+      expect(resolvePackageChunk(MANIFEST, graphOf(['C:\\w\\nexus_web\\src\\a.ts'], ['/w/nexus_web/src/b.ts'])))
+        .toBeUndefined()
       expect(resolvePackageChunk(MANIFEST, graphOf([], ['/w/nexus_web/src/a.ts']))).toBeUndefined()
     })
 
-    it('goes with the package when the package reads it too', () => {
+    it('goes with the package when a third-party module reads it too', () => {
       const own = '/w/node_modules/typescript/lib/typescript.js'
       expect(resolvePackageChunk(MANIFEST, graphOf(['/w/nexus_web/src/a.ts', own]))).toBe('vendor-pkg-typescript')
       expect(resolvePackageChunk(MANIFEST, graphOf([`\0${own}?commonjs-es-import`]))).toBe('vendor-pkg-typescript')
+      expect(resolvePackageChunk(MANIFEST, graphOf(['/w/nexus_web/src/a.ts', '/w/node_modules/other/index.js'])))
+        .toBe('vendor-pkg-typescript')
+      expect(resolvePackageChunk(MANIFEST, graphOf([`\0${MANIFEST}?commonjs-proxy`]))).toBe('vendor-pkg-typescript')
     })
 
     it('goes with the package without a graph, without importers, or when unknown to the graph', () => {

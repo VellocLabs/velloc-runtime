@@ -37,8 +37,8 @@ export function resolveHelperChunk(id: string): string | undefined {
  * `\0` marker of CommonJS wrapper modules are ignored, so a package and its
  * wrappers share one chunk.
  *
- * With `graph`, a package's manifest that only code outside the package reads
- * gets no chunk (`isManifestReadFromOutside`).
+ * With `graph`, a package's manifest that only app code reads gets no chunk
+ * (`isManifestReadByAppOnly`).
  */
 export function resolvePackageChunk(id: string, graph?: ModuleGraph): string | undefined {
   const normalized = normalizeModuleId(id).replace(/^\0+/, '').split('?')[0] ?? ''
@@ -50,28 +50,24 @@ export function resolvePackageChunk(id: string, graph?: ModuleGraph): string | u
   const name = scoped ? `${parts[0]!.slice(1)}~${parts[1] ?? ''}` : parts[0]
   if (!name) return undefined
   const packageRoot = `${normalized.slice(0, at + marker.length)}${parts.slice(0, scoped ? 2 : 1).join('/')}/`
-  if (graph && isManifestReadFromOutside(id, normalized, packageRoot, graph)) return undefined
+  if (graph && normalized === `${packageRoot}package.json` && isManifestReadByAppOnly(id, graph)) return undefined
   return `vendor-pkg-${name}`
 }
 
 /**
- * True for a package's own `package.json` whose every importer lies outside
- * the package. Such a manifest stays with the code that reads it: in the
- * package's chunk, a static read of one field (a version) would make the
- * reader load the whole package, however lazily it imports the package itself.
+ * True for a package's own `package.json` whose every importer is app code.
+ * Such a manifest stays with the code that reads it: in the package's chunk,
+ * a static read of one field (a version) would make the reader load the whole
+ * package, however lazily it imports the package itself. A manifest any
+ * third-party module reads keeps its package chunk, so no library chunk
+ * comes to import an app chunk.
  */
-function isManifestReadFromOutside(
-  id: string,
-  normalized: string,
-  packageRoot: string,
-  graph: ModuleGraph,
-): boolean {
-  if (normalized !== `${packageRoot}package.json`) return false
+function isManifestReadByAppOnly(id: string, graph: ModuleGraph): boolean {
   const info = graph.getModuleInfo(id)
   if (!info) return false
   const importers = [...info.importers, ...info.dynamicImporters]
   return importers.length > 0
-    && importers.every(importer => !normalizeModuleId(importer).replace(/^\0+/, '').startsWith(packageRoot))
+    && importers.every(importer => !normalizeModuleId(importer).includes('/node_modules/'))
 }
 
 /**
