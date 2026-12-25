@@ -20,6 +20,7 @@ import {
   pluginMcpServersInScope,
   pluginNativeMcpServersInScope,
   sessionMcpScopeOf,
+  type SessionMcpScope,
 } from '../../mcp/sessionMcpScope'
 import { getMcpHost, hostServesWorkerMcp } from '../../mcp/mcpHost'
 import { MCP_BOOT_WAIT_MS } from '../../mcp/sessionPools'
@@ -226,16 +227,17 @@ export async function openSessionMcpPool(input: SessionMcpPoolInput) {
 }
 
 /**
- * Whether a session re-reads settings.json's MCP servers before its first turn (F-10): a top-level
- * session only. Security: a sub-agent's, teammate's or app run's tool list is scoped once at build,
- * and re-offering the pool would put back the MCP tools that scope removed.
+ * Whether a session re-reads settings.json's MCP servers before its first turn (F-10): an
+ * unrestricted top-level session only. Security: a scoped session's tool list is fixed at build;
+ * re-offering the pool would put back the MCP tools that scope removed.
  */
 export function firstTurnSyncsMcpSettings(run: {
   isSubAgent?: boolean
   isTeammate?: boolean
   appAgentRun?: string
+  mcpScope?: SessionMcpScope
 }): boolean {
-  return run.isSubAgent !== true && run.isTeammate !== true && run.appAgentRun === undefined
+  return run.isSubAgent !== true && run.isTeammate !== true && run.appAgentRun === undefined && run.mcpScope?.kind !== 'plugin'
 }
 
 /**
