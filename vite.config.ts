@@ -138,6 +138,7 @@ function resolveManualChunk(id: string, graph?: ModuleGraph): string | undefined
     id,
     resolveVendorChunk,
     moduleId => graph !== undefined && studio.reachedOnlyByStudio(moduleId, graph),
+    graph,
   )
 }
 
@@ -355,8 +356,8 @@ export default defineConfig(({ mode }) => ({
     ],
     rollupOptions: {
       output: {
-        manualChunks(id: string) {
-          return resolveHelperChunk(id) ?? resolvePackageChunk(id)
+        manualChunks(id: string, graph: ModuleGraph) {
+          return resolveHelperChunk(id) ?? resolvePackageChunk(id, graph)
         },
       },
     },

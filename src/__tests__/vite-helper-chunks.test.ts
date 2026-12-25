@@ -52,6 +52,47 @@ describe('resolvePackageChunk', () => {
   it('leaves app sources alone', () => {
     expect(resolvePackageChunk('/w/nexus_web/src/toolkit/run/toolPermissionGate.ts')).toBeUndefined()
   })
+
+  describe('a package manifest', () => {
+    const MANIFEST = '/w/node_modules/typescript/package.json'
+    const graphOf = (importers: string[], dynamicImporters: string[] = []) => ({
+      getModuleIds: () => [MANIFEST][Symbol.iterator](),
+      getModuleInfo: (id: string) => (id === MANIFEST
+        ? { isEntry: false, importers, dynamicImporters, importedIds: [], dynamicallyImportedIds: [] }
+        : null),
+    })
+
+    it('stays with its reader when only code outside the package reads it', () => {
+      expect(resolvePackageChunk(MANIFEST, graphOf(['/w/nexus_web/src/mods/modCompiler.ts']))).toBeUndefined()
+      expect(resolvePackageChunk(MANIFEST, graphOf(['/w/node_modules/other/index.js']))).toBeUndefined()
+      expect(resolvePackageChunk(MANIFEST, graphOf([], ['/w/nexus_web/src/a.ts']))).toBeUndefined()
+    })
+
+    it('goes with the package when the package reads it too', () => {
+      const own = '/w/node_modules/typescript/lib/typescript.js'
+      expect(resolvePackageChunk(MANIFEST, graphOf(['/w/nexus_web/src/a.ts', own]))).toBe('vendor-pkg-typescript')
+      expect(resolvePackageChunk(MANIFEST, graphOf([`\0${own}?commonjs-es-import`]))).toBe('vendor-pkg-typescript')
+    })
+
+    it('goes with the package without a graph, without importers, or when unknown to the graph', () => {
+      expect(resolvePackageChunk(MANIFEST)).toBe('vendor-pkg-typescript')
+      expect(resolvePackageChunk(MANIFEST, graphOf([]))).toBe('vendor-pkg-typescript')
+      expect(resolvePackageChunk('/w/node_modules/luxon/package.json', graphOf(['/w/src/a.ts'])))
+        .toBe('vendor-pkg-luxon')
+    })
+
+    it('is the file at the package root only', () => {
+      const outside = graphOf(['/w/nexus_web/src/a.ts'])
+      const nested = '/w/node_modules/typescript/lib/package.json'
+      expect(resolvePackageChunk(nested, { ...outside, getModuleInfo: () => outside.getModuleInfo(MANIFEST) }))
+        .toBe('vendor-pkg-typescript')
+      const scoped = '/w/node_modules/@a/b/package.json'
+      expect(resolvePackageChunk(scoped, { ...outside, getModuleInfo: () => outside.getModuleInfo(MANIFEST) }))
+        .toBeUndefined()
+      expect(resolvePackageChunk('/w/node_modules/@a/package.json', { ...outside, getModuleInfo: () => outside.getModuleInfo(MANIFEST) }))
+        .toBe('vendor-pkg-a~package.json')
+    })
+  })
 })
 
 describe('resolveThirdPartyChunk', () => {
@@ -74,5 +115,21 @@ describe('resolveThirdPartyChunk', () => {
 
   it('leaves app sources alone', () => {
     expect(resolve('/w/nexus_web/src/main.tsx')).toBeUndefined()
+  })
+
+  it('hands the graph to the package rule', () => {
+    const manifest = '/w/node_modules/clsx/package.json'
+    const graph = {
+      getModuleIds: () => [manifest][Symbol.iterator](),
+      getModuleInfo: () => ({
+        isEntry: false,
+        importers: ['/w/nexus_web/src/main.tsx'],
+        dynamicImporters: [],
+        importedIds: [],
+        dynamicallyImportedIds: [],
+      }),
+    }
+    expect(resolveThirdPartyChunk(manifest, named, studioOnly, graph)).toBeUndefined()
+    expect(resolveThirdPartyChunk(manifest, named, studioOnly)).toBe('vendor-pkg-clsx')
   })
 })
