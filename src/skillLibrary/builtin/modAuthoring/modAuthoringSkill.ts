@@ -6,7 +6,7 @@
 
 import { addStockSkill } from '../../builtinSkills'
 import type { ToolCallContext } from '../../../toolkit/toolCallContext'
-import { MOD_API_SPECIFIER, MOD_TEST_KIT_SPECIFIER } from '../../../mods/modCompiler'
+import { MOD_API_SPECIFIER, MOD_TEST_KIT_SPECIFIER } from '../../../mods/modScan'
 import { MOD_TYPES_DIR } from '../../../mods/modTypesEmit'
 import { devModsFolderPath } from '../../../mods/devModsFolder'
 import { PLUGIN_MANIFEST_DIR_NAME } from '../../../pluginHost/pluginDirs'

@@ -5,7 +5,7 @@
  * a mod this engine refuses.
  */
 
-import { MOD_API_SPECIFIER, MOD_TEST_KIT_SPECIFIER } from '../../../mods/modCompiler'
+import { MOD_API_SPECIFIER, MOD_TEST_KIT_SPECIFIER } from '../../../mods/modScan'
 import { PLUGIN_MANIFEST_DIR_NAME } from '../../../pluginHost/pluginDirs'
 
 export type ModExample = {

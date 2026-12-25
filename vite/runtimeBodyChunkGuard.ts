@@ -7,7 +7,13 @@ export const RUNTIME_BODY_CHUNK = 'agentRuntimeBody'
  * Chunks the runtime body may reach through `import()` only (F-33): each is
  * large and needed by few sessions.
  */
-export const RUNTIME_BODY_LAZY_CHUNKS: readonly string[] = ['vendor-pkg-typescript']
+export const RUNTIME_BODY_LAZY_CHUNKS: readonly string[] = [
+  'vendor-pkg-typescript',
+  'vendor-pkg-modelcontextprotocol~sdk',
+  'vendor-pkg-ajv',
+  'vendor-pkg-cron-parser',
+  'vendor-pkg-luxon',
+]
 
 export type BundleEntry = {
   type: string

@@ -109,6 +109,8 @@ export interface ManagerBootServicesHost {
 export class ManagerBootServices {
   private managerFs: RuntimeFs | null = null
   private routineRuntimeHandle: RoutineRuntimeHandle | null = null
+  /** The routine runtime boot while it runs; null once it has settled. */
+  private routineRuntimeBoot: Promise<void> | null = null
   private teamRegistryBooted = false
   /** The write guard's variables as the host process holds them (F-45 G28). */
   private guardHostVariables: Record<string, string> = {}
@@ -641,14 +643,29 @@ export class ManagerBootServices {
     }
   }
 
+  /**
+   * Starts the routine runtime once. A call while a boot is running joins
+   * it; a boot that failed is started again by the next call.
+   */
   private async bootRoutineRuntimeOnce(): Promise<void> {
     if (this.routineRuntimeHandle) {
       return
+    }
+    if (this.routineRuntimeBoot) {
+      return this.routineRuntimeBoot
     }
     const storagePath = this.host.storageRoot()
     if (!storagePath || !this.host.getDirectBridgeTransport()) {
       return
     }
+    const boot = this.bootRoutineRuntime(storagePath).finally(() => {
+      this.routineRuntimeBoot = null
+    })
+    this.routineRuntimeBoot = boot
+    return boot
+  }
+
+  private async bootRoutineRuntime(storagePath: string): Promise<void> {
     const fs = this.createTransportResolvingFs()
     try {
       this.routineRuntimeHandle = await initializeRoutineRuntime({

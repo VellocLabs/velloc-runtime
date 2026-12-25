@@ -6,6 +6,7 @@
  */
 
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
+import { loadCronExpression, loadedCronExpression } from './cronLoader'
 import {
   getRoutinesDirectoryPath,
   getRoutinesLogPath,
@@ -47,6 +48,11 @@ export type RoutineListFilter = {
   enabledOnly?: boolean
 }
 
+/**
+ * Contract: every path that admits an enabled cron routine (`load`, `create`,
+ * `update`) first awaits `cronParserLoaded`, so the fire time of any enabled
+ * cron routine held here can be computed synchronously.
+ */
 export class RoutineRegistry {
   private constructor(
     private readonly fs: RuntimeFs,
@@ -82,10 +88,16 @@ export class RoutineRegistry {
     }
   }
 
+  /** Resolves once the cron parser is loaded; rejects when it cannot be loaded. */
+  private static async cronParserLoaded(): Promise<void> {
+    if (!loadedCronExpression()) await loadCronExpression()
+  }
+
   /**
    * Load (and replay) the on-disk log. Creates the routines directory
    * if it doesn't exist. Tolerates a missing log file (returns an empty
-   * registry).
+   * registry). Rejects when the log holds an enabled cron routine and the
+   * cron parser cannot be loaded.
    */
   static async load(
     fs: RuntimeFs,
@@ -131,6 +143,13 @@ export class RoutineRegistry {
       }
     }
 
+    for (const routine of state.values()) {
+      if (routine.kind === 'cron' && routine.enabled) {
+        await RoutineRegistry.cronParserLoaded()
+        break
+      }
+    }
+
     return new RoutineRegistry(fs, basePath, state, byName, unpersistedZones)
   }
 
@@ -164,6 +183,10 @@ export class RoutineRegistry {
 
   /** Create a brand-new routine. Throws if the name is taken or invalid. */
   async create(routine: Routine): Promise<void> {
+    // Ahead of the checks, so the load opens no gap between them and the append.
+    if (routine.kind === 'cron' && routine.enabled) {
+      await RoutineRegistry.cronParserLoaded()
+    }
     if (!NAME_PATTERN.test(routine.name)) {
       throw new RoutineNameInvalidError(routine.name)
     }
@@ -193,6 +216,10 @@ export class RoutineRegistry {
    * bookkeeping). To rename, delete + create.
    */
   async update(id: string, patch: Partial<Routine>): Promise<void> {
+    // Ahead of the read, so the patch is built from the routine as it is at the append.
+    if (patch.enabled && this.state.get(id)?.kind === 'cron') {
+      await RoutineRegistry.cronParserLoaded()
+    }
     const current = this.state.get(id)
     if (!current) {
       throw new RoutineNotFoundError(id)

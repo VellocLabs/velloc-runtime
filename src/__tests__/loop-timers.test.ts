@@ -4,12 +4,13 @@
  * registry change, and described with a schedule in words, a countdown, and the
  * message its stop button sends.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { RuntimeFs } from '../utils/fs/runtimeFs'
 import type { NexusTaskSummaryRow } from '../browser/bridge/protocol/ui'
 import { RoutineRegistry, setRoutineRegistry } from '../routines/RoutineRegistry'
 import { computeNextFireAt } from '../routines/cronExpression'
+import { loadCronExpression } from '../routines/cronLoader'
 import { listSessionTimers } from '../routines/sessionTimers'
 import type { CronRoutine, Routine } from '../routines/routineTypes'
 import { SharedWorkerSessionManager } from '../browser/worker/SharedWorkerSessionManager'
@@ -62,6 +63,10 @@ function cron(over: Partial<CronRoutine> = {}): CronRoutine {
 
 const t = createTranslate('en')
 
+// The timers below are listed from literal routines, which no registry admitted.
+beforeAll(async () => {
+  await loadCronExpression()
+})
 beforeEach(() => setRoutineRegistry(null))
 afterEach(() => setRoutineRegistry(null))
 

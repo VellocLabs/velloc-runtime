@@ -11,6 +11,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import {
   CallToolRequestSchema,
+  JSONRPCMessageSchema,
   ListToolsRequestSchema,
   type JSONRPCMessage,
 } from '@modelcontextprotocol/sdk/types.js'
@@ -46,6 +47,7 @@ import {
 } from '../utils/fs/runtimeFs'
 
 const encoder = new TextEncoder()
+const parseMessage = (value: unknown) => JSONRPCMessageSchema.parse(value)
 const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0))
 
 // ---- Fake host ---------------------------------------------------------------
@@ -343,7 +345,7 @@ describe('JsonRpcLineDecoder', () => {
   function collect() {
     const messages: unknown[] = []
     const errors: Error[] = []
-    const decoder = new JsonRpcLineDecoder(m => messages.push(m), e => errors.push(e))
+    const decoder = new JsonRpcLineDecoder(parseMessage, m => messages.push(m), e => errors.push(e))
     return { decoder, messages, errors }
   }
 
@@ -384,9 +386,49 @@ describe('JsonRpcLineDecoder', () => {
     expect(messages).toEqual([{ jsonrpc: '2.0', id: 3, result: {} }])
   })
 
+  it('reports a line its parser throws on and keeps reading', () => {
+    const messages: unknown[] = []
+    const errors: Error[] = []
+    const decoder = new JsonRpcLineDecoder(
+      value => {
+        if ((value as { id?: unknown }).id === 1) throw new Error('not a message')
+        return parseMessage(value)
+      },
+      m => messages.push(m),
+      e => errors.push(e),
+    )
+    decoder.push(encoder.encode('{"jsonrpc":"2.0","id":1,"result":{}}\n{"jsonrpc":"2.0","id":2,"result":{}}\n'))
+    expect(errors.map(e => e.message)).toEqual(['Invalid JSON-RPC line from the server: not a message'])
+    expect(messages).toEqual([{ jsonrpc: '2.0', id: 2, result: {} }])
+  })
+
+  it('hands each complete line, parsed as JSON, to its parser', () => {
+    const messages: unknown[] = []
+    const errors: Error[] = []
+    const parser = vi.fn(parseMessage)
+    const decoder = new JsonRpcLineDecoder(parser, m => messages.push(m), e => errors.push(e))
+    decoder.push(
+      encoder.encode(
+        '{"jsonrpc":"2.0","id":1,"result":{}}\r\n\nnot json\n{"jsonrpc":"2.0","method":"a"}\n{"jsonrpc":"2.0","id":2,',
+      ),
+    )
+    expect(parser.mock.calls).toEqual([
+      [{ jsonrpc: '2.0', id: 1, result: {} }],
+      [{ jsonrpc: '2.0', method: 'a' }],
+    ])
+    expect(messages).toEqual([
+      { jsonrpc: '2.0', id: 1, result: {} },
+      { jsonrpc: '2.0', method: 'a' },
+    ])
+    expect(errors).toHaveLength(1)
+    decoder.push(encoder.encode('"result":{}}\n'))
+    expect(parser).toHaveBeenCalledTimes(3)
+    expect(parser).toHaveBeenLastCalledWith({ jsonrpc: '2.0', id: 2, result: {} })
+  })
+
   it('throws once an unterminated line passes the cap', () => {
     const messages: unknown[] = []
-    const decoder = new JsonRpcLineDecoder(m => messages.push(m), () => {}, 16)
+    const decoder = new JsonRpcLineDecoder(parseMessage, m => messages.push(m), () => {}, 16)
     decoder.push(encoder.encode('{"jsonrpc":"2.0","id":1,"result":{}}\n0123456789'))
     expect(messages).toHaveLength(1)
     expect(() => decoder.push(encoder.encode('0123456789'))).toThrow(StdioFrameTooLargeError)
@@ -405,7 +447,7 @@ describe('ShellStdioClientTransport', () => {
       args: ['server.js', '--flag value'],
       env: { API_KEY: 'k' },
       cwd: 'C:/work',
-    })
+    }, parseMessage)
     const client = new Client({ name: 't', version: '0' }, { capabilities: {} })
     await client.connect(transport)
     const spawn = host.requests.find(r => r.route.action === 'spawn')!
@@ -437,7 +479,7 @@ describe('ShellStdioClientTransport', () => {
       host.stdout(streamId, encoder.encode('{"jsonrpc":"2.0","method":"early"}\n'))
       return { spec, stdin() {}, closeStdin() {}, kill() {} }
     }
-    const transport = new ShellStdioClientTransport(primitivesOf(host), { command: 'srv' })
+    const transport = new ShellStdioClientTransport(primitivesOf(host), { command: 'srv' }, parseMessage)
     transport.onmessage = m => received.push(m)
     await transport.start()
     expect(received).toEqual([{ jsonrpc: '2.0', method: 'early' }])
@@ -446,7 +488,7 @@ describe('ShellStdioClientTransport', () => {
   it('closes on child exit with the stderr tail, and refuses sends after', async () => {
     const host = new FakeHost()
     host.spawn = (_id, spec) => ({ spec, stdin() {}, closeStdin() {}, kill() {} })
-    const transport = new ShellStdioClientTransport(primitivesOf(host), { command: 'srv' })
+    const transport = new ShellStdioClientTransport(primitivesOf(host), { command: 'srv' }, parseMessage)
     const onclose = vi.fn()
     transport.onclose = onclose
     await transport.start()
@@ -463,7 +505,7 @@ describe('ShellStdioClientTransport', () => {
   it('close() closes stdin and waits for the exit; no kill for a server that leaves', async () => {
     const host = new FakeHost()
     host.spawn = stdioServerChild(host)
-    const transport = new ShellStdioClientTransport(primitivesOf(host), { command: 'srv' })
+    const transport = new ShellStdioClientTransport(primitivesOf(host), { command: 'srv' }, parseMessage)
     const onclose = vi.fn()
     transport.onclose = onclose
     await transport.start()
@@ -483,6 +525,7 @@ describe('ShellStdioClientTransport', () => {
     const transport = new ShellStdioClientTransport(
       primitivesOf(host),
       { command: 'stubborn' },
+      parseMessage,
       { closeGraceMs: 1234, sleep: async ms => void sleeps.push(ms) },
     )
     await transport.start()
@@ -498,6 +541,7 @@ describe('ShellStdioClientTransport', () => {
     const transport = new ShellStdioClientTransport(
       primitivesOf(host),
       { command: 'srv' },
+      parseMessage,
       { maxLineChars: 32, closeGraceMs: 1, sleep: async () => {} },
     )
     const errors: Error[] = []
@@ -705,6 +749,35 @@ describe('createWorkerMcpOperations', () => {
     expect(out).toEqual({ ok: true, result: { content: [{ type: 'text', text: 'got {"text":"hi"}' }] } })
     await operations.disconnect('files')
     expect(host.children.size).toBe(0)
+  })
+
+  it('stdio: a stdout line that is not a JSON-RPC message is reported, and the server stays connected', async () => {
+    const host = new FakeHost()
+    const child = stdioServerChild(host, { onCall: () => 'ok' })
+    let streamId = ''
+    host.spawn = (id, spec) => {
+      streamId = id
+      return child(id, spec)
+    }
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { operations } = ops(host)
+      expect((await operations.connect('files', { transport: 'stdio', command: 'srv' })).ok).toBe(true)
+      host.stdout(streamId, encoder.encode('{"not":"rpc"}\n'))
+      await vi.waitFor(() =>
+        expect(warn).toHaveBeenCalledWith(
+          '[mcp] Server "files" transport error:',
+          expect.stringContaining('Invalid JSON-RPC line from the server'),
+        ),
+      )
+      expect(await operations.callTool('files', 'echo', {})).toEqual({
+        ok: true,
+        result: { content: [{ type: 'text', text: 'ok' }] },
+      })
+      await operations.disconnect('files')
+    } finally {
+      warn.mockRestore()
+    }
   })
 
   it('stdio: two connects at once share one child; disconnect stops it', async () => {

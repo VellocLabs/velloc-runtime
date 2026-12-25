@@ -2,7 +2,7 @@ import { routineRecursionDenial } from './routineRecursionGuard'
 import type { ToolContract, InputCheck } from '../toolContract'
 import type { ToolCallContext } from '../toolCallContext'
 import { declareTool } from '../toolContract'
-import { validateCronExpression } from '../../routines/cronExpression'
+import { loadCronExpression } from '../../routines/cronLoader'
 import { computeRoutineFireAt } from '../../routines/routineFireTime'
 import { newRoutineId } from '../../routines/routineId'
 import {
@@ -153,7 +153,8 @@ export const ScheduleAddTool: ToolContract<CronCreateInput, CronCreateOutput> =
           errorCode: 3,
         }
       }
-      const cronCheck = validateCronExpression(input.schedule, requestedZone)
+      const cron = await loadCronExpression()
+      const cronCheck = cron.validateCronExpression(input.schedule, requestedZone)
       if (!cronCheck.ok) {
         return {
           result: false,
@@ -259,6 +260,8 @@ export const ScheduleAddTool: ToolContract<CronCreateInput, CronCreateOutput> =
       }
 
       try {
+        // The reply below computes the next run, which needs the cron parser.
+        await loadCronExpression()
         await registry.create(routine)
       } catch (err) {
         if (err instanceof RoutineNameTakenError) {

@@ -15,12 +15,16 @@ import type { RoutineFireDispatcher } from '../routines/RoutineFireDispatcher'
 import type { CronRoutine } from '../routines/routineTypes'
 import { listSessionTimers } from '../routines/sessionTimers'
 import { computeNextFireAt } from '../routines/cronExpression'
+import { loadCronExpression } from '../routines/cronLoader'
 import {
   MAX_RECURRING_FIRE_DELAY_MS,
   ROUTINE_SCHEDULER_TICK_MS,
   computeRoutineFireAt,
   routineDelayFraction,
 } from '../routines/routineFireTime'
+
+// Fire times are computed while the suites are collected, so the parser is loaded with the module.
+await loadCronExpression()
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE

@@ -9,6 +9,11 @@ import type * as TS from 'typescript'
 import { extensionOf } from './modCompilerSurface'
 import type { ShaderModuleEntry } from './shader/shaderForm'
 
+/** The bare specifier the runtime serves. */
+export const MOD_API_SPECIFIER = 'claude-code'
+/** The plugin test kit's module: linked only into a test build. */
+export const MOD_TEST_KIT_SPECIFIER = `${MOD_API_SPECIFIER}/testing`
+
 export type ScannedStateName = { plugin: string; key: string }
 
 /** One `$.wasm.compile(...)` call: `file` is the source file that makes it;
