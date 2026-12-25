@@ -211,6 +211,62 @@ describe('WebFetch — regression guards', () => {
   })
 
   // ---------------------------------------------------------------------------
+  // Redirects: the host answers with the 3xx itself, and an older one follows it.
+  // ---------------------------------------------------------------------------
+  describe('redirects', () => {
+    type Answer = { status: number; headers?: Record<string, string>; text?: string; finalUrl?: string }
+    const START = 'https://example.test/start'
+
+    async function fetchOver(answers: Record<string, Answer>) {
+      const utils = await import('../toolkit/builtin/webFetch/fetchHelpers')
+      const asked: string[] = []
+      utils.forgetFetchedPages()
+      const page = await utils.capturePageAsMarkdown(START, new AbortController(), {
+        network: {
+          httpGet: async (url: string) => {
+            asked.push(url)
+            const { status, headers = {}, text = '', finalUrl = url } = answers[url]!
+            return { status, statusText: '', finalUrl, headers, body: new TextEncoder().encode(text) }
+          },
+        },
+        runtimeCwd: '/tmp/nexus-test',
+      })
+      utils.forgetFetchedPages()
+      return { page, asked }
+    }
+
+    it.each([301, 302, 303, 307, 308])('a %i to the same host is followed to its page', async status => {
+      const { page, asked } = await fetchOver({
+        [START]: { status, headers: { Location: '/landing' } },
+        'https://example.test/landing': { status: 200, headers: { 'content-type': 'text/plain' }, text: 'landed' },
+      })
+      expect(asked).toEqual([START, 'https://example.test/landing'])
+      expect(page).toMatchObject({ code: 200, content: 'landed' })
+    })
+
+    it.each([301, 302, 303, 307, 308])('a %i to another host is reported, not followed', async status => {
+      const { page, asked } = await fetchOver({
+        [START]: { status, headers: { LOCATION: 'https://other.example/landing' } },
+      })
+      expect(asked).toEqual([START])
+      expect(page).toEqual({
+        type: 'redirect',
+        originalUrl: START,
+        redirectUrl: 'https://other.example/landing',
+        statusCode: status,
+      })
+    })
+
+    it('an older host that followed the redirect itself still gives the page', async () => {
+      const { page, asked } = await fetchOver({
+        [START]: { status: 200, headers: { 'content-type': 'text/plain' }, text: 'landed', finalUrl: 'https://example.test/landing' },
+      })
+      expect(asked).toEqual([START])
+      expect(page).toMatchObject({ code: 200, content: 'landed' })
+    })
+  })
+
+  // ---------------------------------------------------------------------------
   // V2 feature: text-overflow disk persistence. When the post-Turndown
   // markdown exceeds PAGE_TEXT_CHAR_CAP (100K chars), the full markdown
   // is persisted to disk and the tool result tells the outer model where

@@ -205,6 +205,12 @@ describe('fireBeforeToolCall — http execution', () => {
     expect(status.blocked).toBe(false)
     expect(status.warnings).toEqual([`HTTP 503 from ${URL_}`])
 
+    const redirect = fakeHttp({ status: 302, body: '' })
+    const moved = await preTool({ type: 'http', url: URL_ }, redirect)
+    expect(moved.blocked).toBe(false)
+    expect(moved.warnings).toEqual([`HTTP 302 from ${URL_}`])
+    expect(redirect.posts).toHaveLength(1)
+
     const prose = await preTool({ type: 'http', url: URL_ }, fakeHttp({ status: 200, body: 'all good' }))
     expect(prose.blocked).toBe(false)
     expect(prose.warnings).toEqual(['HTTP hook must return JSON, but got non-JSON response body: all good'])

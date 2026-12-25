@@ -248,6 +248,13 @@ type HttpGetSuccess = {
   finalUrl: string
 }
 
+const HOP_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308])
+
+/** The `Location` of `headers`, whatever case the server wrote the name in. */
+function locationOf(headers: Record<string, string>): string | undefined {
+  return Object.entries(headers).find(([name]) => name.toLowerCase() === 'location')?.[1]
+}
+
 async function fetchFollowingSafeHops(
   network: BrowserNetworkOperations,
   url: string,
@@ -273,15 +280,8 @@ async function fetchFollowingSafeHops(
     },
   })
 
-  // Redirect branch: 301/302/307/308 with a Location header.
-  if (
-    result.status === 301 ||
-    result.status === 302 ||
-    result.status === 307 ||
-    result.status === 308
-  ) {
-    const redirectLocation =
-      result.headers['location'] ?? result.headers['Location']
+  if (HOP_STATUSES.has(result.status)) {
+    const redirectLocation = locationOf(result.headers)
     if (!redirectLocation) {
       throw new Error('Redirect missing Location header')
     }

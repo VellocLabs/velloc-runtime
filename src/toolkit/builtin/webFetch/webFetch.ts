@@ -116,6 +116,8 @@ function buildRedirectEnvelope(
       ? 'Permanent Redirect'
       : info.statusCode === 307
       ? 'Temporary Redirect'
+      : info.statusCode === 303
+      ? 'See Other'
       : 'Found'
 
   return `This URL redirects to another host, which was not followed.
