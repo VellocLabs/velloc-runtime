@@ -18,6 +18,7 @@ import type {
   SettingsBridge,
   ShellChannel,
 } from '../runtimeClient'
+import { stepMotionInSoftware } from './softwareDrawnMotion'
 
 /** A shell `renderShell` can mount: it takes the desktop shell's props and may ignore any. */
 export type ShellComponent = ComponentType<MultiSessionShellProps>
@@ -117,6 +118,7 @@ export async function renderShell(
   markBoot('localeCatalogReadyMs')
 
   markBoot('renderCallStartMs')
+  const stopMotionSteps = stepMotionInSoftware(document)
   // Wrap the shell in the i18n provider, seeded by the boot locale (host
   // locale ?? navigator.language) so the UI chrome speaks the same language
   // the model is told to use.
@@ -154,5 +156,10 @@ export async function renderShell(
   markBoot('renderCallReturnedMs')
   // The remote boot hands the container back to its connect screen when the
   // connection ends for good; the desktop never unmounts.
-  return { unmount: () => root.unmount() }
+  return {
+    unmount: () => {
+      stopMotionSteps()
+      root.unmount()
+    },
+  }
 }
