@@ -1,8 +1,10 @@
 name: Ubuntu e2e
-run-name: "Ubuntu e2e: ${{ inputs.package }} runtime ${{ inputs.runtime || 'newest' }} suite ${{ inputs.ref }}"
+# ubuntu-e2e-start.yml knows from this title what was tested already: the
+# suite's scripts/ubuntu-due.ts (titleOf) writes the same.
+run-name: "Ubuntu e2e: ${{ inputs.package }} ${{ inputs.channel }} runtime ${{ inputs.runtime || 'newest' }} suite ${{ inputs.ref }}${{ inputs.grep != '@github-e2e' && ' selection' || '' }}"
 
-# Runs the end-to-end suite against an Ubuntu 24.04 package, by hand only. No
-# release, merge or other workflow waits for it or reads its result.
+# Runs the end-to-end suite against an Ubuntu 24.04 package, by hand
+# or started by ubuntu-e2e-start.yml. No release or merge waits for it.
 #
 # The package is not public: it is a release of the private repository in the
 # secret E2E_INTERNAL_REPO, read with E2E_PACKAGE_TOKEN (contents read on that
@@ -19,6 +21,11 @@ on:
       runtime:
         description: Full runtime commit with a build of build-beta.yml (empty = the newest one of main)
         default: ''
+      channel:
+        description: Which of the release's two packages, with that channel's identity
+        type: choice
+        options: [beta, stable]
+        default: beta
       grep:
         description: Test selection (Playwright --grep)
         default: '@github-e2e'
@@ -41,6 +48,7 @@ concurrency:
 
 env:
   E2E_PACKAGE: ${{ inputs.package }}
+  E2E_CHANNEL: ${{ inputs.channel }}
   E2E_GREP: ${{ inputs.grep }}
   E2E_SHARDS: ${{ inputs.shards }}
   SUITE_REF: ${{ inputs.ref }}
@@ -202,7 +210,7 @@ jobs:
           VELLOC_E2E_REPORT_KEY: ${{ secrets.E2E_REPORT_KEY }}
           E2E_RUNTIME: ${{ needs.plan.outputs.runtime }}
           E2E_SITE_ZIP: ${{ github.workspace }}/runtime-site/runtime.zip
-          E2E_ASKED: package ${{ inputs.package }}, runtime ${{ inputs.runtime || 'newest' }}
+          E2E_ASKED: package ${{ inputs.package }} ${{ inputs.channel }}, runtime ${{ inputs.runtime || 'newest' }}
           SHARD: ${{ matrix.shard }}
         run: bash "$SUITE_DIR/ci/run-ubuntu.sh" shard "$SHARD"
       - name: Upload sealed report
