@@ -139,7 +139,7 @@ export function ImageLightboxLayer() {
           onPointerDown={(event) => event.stopPropagation()}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (opener instanceof HTMLElement) opener.focus();
+            if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
             opener = null;
           }}
         >

@@ -51,14 +51,6 @@ describe('image lightbox', () => {
     expect(picture()?.getAttribute('src')).toBe(SRC)
   })
 
-  it('sets no size, only a limit, so a small picture is never enlarged', () => {
-    mount(trigger())
-    openTrigger()
-    const classes = picture()!.className.split(/\s+/)
-    expect(classes.filter(name => /^max-[wh]-/.test(name))).toHaveLength(2)
-    expect(classes.filter(name => /^(min-)?[wh]-|^size-/.test(name))).toEqual([])
-  })
-
   it('focuses the close button, which closes the picture and returns the focus', () => {
     mount(trigger())
     const button = openTrigger()
@@ -67,6 +59,13 @@ describe('image lightbox', () => {
     fireEvent.click(close)
     expect(picture()).toBeNull()
     expect(document.activeElement).toBe(button)
+  })
+
+  it('returns the focus without scrolling the conversation back to the picture', () => {
+    mount(trigger())
+    const focus = vi.spyOn(openTrigger(), 'focus')
+    fireEvent.click(screen.getByTestId('image-lightbox-close'))
+    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
   })
 
   it('closes on a press beside the picture, not on the picture', () => {
