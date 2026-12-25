@@ -101,26 +101,49 @@ describe('plugin UI contributions (F-25)', () => {
   })
 })
 
-describe('worker body chunk (F-31, F-10)', () => {
+describe('worker body chunk (F-31, F-10, F-15, F-25)', () => {
   const WORKER_BODY = join(SRC, 'browser', 'worker', 'agentRuntimeBody.ts')
   const TERMINAL_SERVICE = join(SRC, 'terminal', 'TerminalService.ts')
   const MCP_POOL = join(SRC, 'mcp', 'pool.ts')
   const MCP_WORKER_SERVERS = join(SRC, 'mcp', 'workerServers.ts')
+  const MCP_TRANSPORTS = join(SRC, 'mcp', 'primitiveTransports.ts')
+  const CRON_LOADER = join(SRC, 'routines', 'cronLoader.ts')
+  const MOD_VALIDATE_TOOL = join(SRC, 'toolkit', 'builtin', 'modValidate.ts')
+  const MOD_TEST_TOOL = join(SRC, 'toolkit', 'builtin', 'modTest.ts')
   const SCREEN_MIRROR = join(SRC, 'terminal', 'screenMirror.ts')
   const MCP_CLIENT = join(SRC, 'mcp', 'client.ts')
+  const CRON_EXPRESSION = join(SRC, 'routines', 'cronExpression.ts')
+  const MOD_COMPILER = join(SRC, 'mods', 'modCompiler.ts')
+  const MOD_VALIDATE = join(SRC, 'mods', 'modValidate.ts')
+  const MOD_TEST_RUNNER = join(SRC, 'mods', 'testKit', 'modTestRunner.ts')
   const bodyClosure = staticClosure([WORKER_BODY])
 
-  it.each([TERMINAL_SERVICE, MCP_POOL, MCP_WORKER_SERVERS])('reaches %s statically', file => {
+  it.each([
+    TERMINAL_SERVICE,
+    MCP_POOL,
+    MCP_WORKER_SERVERS,
+    MCP_TRANSPORTS,
+    CRON_LOADER,
+    MOD_VALIDATE_TOOL,
+    MOD_TEST_TOOL,
+  ])('reaches %s statically', file => {
     // Without these edges the assertions below test nothing.
     expect(bodyClosure.has(file)).toBe(true)
   })
 
-  it.each([SCREEN_MIRROR, MCP_CLIENT])('keeps %s off the static graph', file => {
+  it.each([
+    SCREEN_MIRROR,
+    MCP_CLIENT,
+    CRON_EXPRESSION,
+    MOD_COMPILER,
+    MOD_VALIDATE,
+    MOD_TEST_RUNNER,
+  ])('keeps %s off the static graph', file => {
     expect(
       bodyClosure.has(file),
-      `${rel(file)} is reachable from the worker body through STATIC imports, so the `
-      + 'xterm screen model or the MCP client (SDK and schema validator) loads with every '
-      + 'worker start. Reach it through import() at its first use. Chain: '
+      `${rel(file)} is reachable from the worker body through STATIC imports, so it and `
+      + 'the packages it imports load with every worker start. Reach it through import() '
+      + 'at its first use. Chain: '
       + staticImportPath(WORKER_BODY, file).join(' -> '),
     ).toBe(false)
   })
@@ -129,21 +152,33 @@ describe('worker body chunk (F-31, F-10)', () => {
     [TERMINAL_SERVICE, "import('./screenMirror')"],
     [MCP_POOL, "import('./client')"],
     [MCP_WORKER_SERVERS, "import('./client')"],
+    [MCP_WORKER_SERVERS, "import('@modelcontextprotocol/sdk/types.js')"],
+    [CRON_LOADER, "import('./cronExpression')"],
+    [MOD_VALIDATE_TOOL, "import('../../mods/modValidate')"],
+    [MOD_TEST_TOOL, "import('../../mods/testKit/modTestRunner')"],
   ])('%s loads its cold module with import()', (file, call) => {
     expect(stripComments(read(file)).replaceAll(`typeof ${call}`, '')).toContain(call)
   })
 
+  // The source walk does not follow package specifiers, and one static import
+  // of any file of a package loads that package's whole chunk.
+  it.each(['typescript', '@modelcontextprotocol/sdk', 'cron-parser', 'luxon'])(
+    'imports nothing from %s statically',
+    name => {
+      const edges = [...bodyClosure].flatMap(file =>
+        staticImports(file)
+          .filter(specifier => specifier === name || specifier.startsWith(`${name}/`))
+          .map(specifier => `${rel(file)} -> ${specifier}`))
+      expect(edges).toEqual([])
+    },
+  )
+
   it('reads the compiler version without importing the compiler (F-25)', () => {
-    const MOD_COMPILER = join(SRC, 'mods', 'modCompiler.ts')
-    // Without this edge the assertion below tests nothing.
-    expect(bodyClosure.has(MOD_COMPILER)).toBe(true)
-    const compilerImports = [...bodyClosure].flatMap(file =>
-      staticImports(file)
-        .filter(specifier => specifier === 'typescript' || specifier.startsWith('typescript/'))
-        .map(specifier => `${rel(file)} -> ${specifier}`))
     // The manifest is the one static read: the chunk rule keeps it with its
-    // reader. Any other edge loads the compiler with every worker start.
-    expect(compilerImports).toEqual(['src/mods/modCompiler.ts -> typescript/package.json'])
+    // reader, so a session that loads this module does not load the compiler.
+    expect(
+      staticImports(MOD_COMPILER).filter(specifier => specifier === 'typescript' || specifier.startsWith('typescript/')),
+    ).toEqual(['typescript/package.json'])
     expect(stripComments(read(MOD_COMPILER))).toContain("import('typescript')")
   })
 })

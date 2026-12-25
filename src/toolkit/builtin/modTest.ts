@@ -6,13 +6,7 @@ import type { ToolCallContext } from '../toolCallContext'
 import { declareTool } from '../toolContract'
 import { fsForContext } from '../../utils/fs/runtimeFs'
 import { resolveRuntimePath } from '../../utils/runtimePaths'
-import {
-  formatModTestReport,
-  runModTests,
-  type ModTestFs,
-  type ModTestReport,
-  type ModTestWorker,
-} from '../../mods/testKit/modTestRunner'
+import type { ModTestFs, ModTestReport, ModTestWorker } from '../../mods/testKit/modTestRunner'
 import { modRoster, openDevModsAsk } from '../../mods/modSlotRegistry'
 import type { DevModsAnswer } from '../../mods/devModsFolder'
 import { ModValidateTool, allowedFolderAsks, modFolderReadGate, type ModValidateAsks } from './modValidate'
@@ -115,6 +109,9 @@ export async function runFolderTestsForSession(
       return base.readdir(path)
     },
   }
+  const { runModTests } = await import('../../mods/testKit/modTestRunner')
+  // An abort during the load starts no run.
+  signal?.throwIfAborted()
   return runModTests({ folder: absolute, fs, openWorker, ...(signal ? { signal } : {}) })
 }
 
@@ -164,6 +161,7 @@ export const ModTestTool: ToolContract<ModTestInput, string> = declareTool({
     const asks = await allowedFolderAsks(resolveRuntimePath(context.options.cwd, input.folder), context)
     const result = await runFolderTestsForSession(input.folder, context, { asks })
     if ('refused' in result) return { data: MOD_TEST_REFUSED_TEXT[result.refused], isError: true }
+    const { formatModTestReport } = await import('../../mods/testKit/modTestRunner')
     return { data: formatModTestReport(result) }
   },
 })

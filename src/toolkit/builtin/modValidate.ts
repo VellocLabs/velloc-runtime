@@ -11,7 +11,7 @@ import { assertUntrustedReadAllowed } from '../../permissions/untrustedReadBound
 import { fsForContext } from '../../utils/fs/runtimeFs'
 import { resolveRuntimePath } from '../../utils/runtimePaths'
 import { READ_TOOL_ID } from '../../prompting/fileToolNames'
-import { validateModFolder, type ModValidateReport } from '../../mods/modValidate'
+import type { ModValidateReport } from '../../mods/modValidate'
 
 export const MOD_VALIDATE_TOOL_NAME = 'ModValidate'
 
@@ -50,10 +50,11 @@ export function modFolderReadGate(context: GateContext, asks: ModValidateAsks): 
 /** Validate `folder` (relative to the session's cwd) as the session may read it. */
 export function validateFolderForSession(folder: string, context: GateContext, asks: ModValidateAsks): Promise<ModValidateReport> {
   const absolute = resolveRuntimePath(context.options.cwd, folder)
-  return validateModFolder(absolute, {
+  const deps = {
     fs: fsForContext(context as ToolCallContext),
     gate: modFolderReadGate(context, asks),
-  })
+  }
+  return import('../../mods/modValidate').then(({ validateModFolder }) => validateModFolder(absolute, deps))
 }
 
 /** The asks a tool's reads of `folder` (absolute) may pass, called from the

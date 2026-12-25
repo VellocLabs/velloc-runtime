@@ -31,6 +31,7 @@ import {
   MCP_HTTP_IDLE_TIMEOUT_MS,
   McpTransportClosedError,
   ShellStdioClientTransport,
+  type JsonRpcMessageParser,
   type ShellStdioTransportOptions,
 } from './primitiveTransports'
 import type { MCPToolDescriptor } from './types'
@@ -105,11 +106,12 @@ class McpConnectTimeoutError extends Error {}
 /** A connect that `disconnect` cancelled while it was opening. */
 class McpConnectCancelledError extends Error {}
 
-/** The MCP client (with its schema validator) and HTTP transport, loaded with the first connect rather than with the worker. */
+/** The MCP client (with its schema validator), HTTP transport and message schema, loaded with the first connect rather than with the worker. */
 function loadMcpClientKit() {
   return Promise.all([
     import('./client'),
     import('@modelcontextprotocol/sdk/client/streamableHttp.js'),
+    import('@modelcontextprotocol/sdk/types.js'),
   ])
 }
 
@@ -209,6 +211,7 @@ export function createWorkerMcpOperations(
     config: NexusMcpServerLaunchConfig,
     allowPrivateNetwork: boolean,
     HttpTransport: typeof StreamableHTTPClientTransport,
+    parseMessage: JsonRpcMessageParser,
   ): Transport {
     const primitives = createNativePrimitives({
       transport: host.transport,
@@ -226,6 +229,7 @@ export function createWorkerMcpOperations(
           env: config.env,
           cwd: config.cwd,
         },
+        parseMessage,
         options.stdio,
       )
     }
@@ -284,8 +288,14 @@ export function createWorkerMcpOperations(
         throw error
       }
     }
-    const [{ createMcpClient }, { StreamableHTTPClientTransport }] = await within('loading the MCP client', loadMcpClientKit())
-    const transport = buildTransport(host, config, allowPrivateNetwork, StreamableHTTPClientTransport)
+    const [{ createMcpClient }, { StreamableHTTPClientTransport }, { JSONRPCMessageSchema }] = await within('loading the MCP client', loadMcpClientKit())
+    const transport = buildTransport(
+      host,
+      config,
+      allowPrivateNetwork,
+      StreamableHTTPClientTransport,
+      value => JSONRPCMessageSchema.parse(value),
+    )
     const client = createMcpClient(label)
     try {
       await within('starting the server and initializing', client.connect(transport))

@@ -7,7 +7,7 @@
  * following slot, so no slot is skipped.
  */
 
-import { computeNextFireSlots } from './cronExpression'
+import { loadedCronExpression } from './cronLoader'
 import type { CronRoutine } from './routineTypes'
 
 export const ROUTINE_SCHEDULER_TICK_MS = 30 * 1000
@@ -37,13 +37,18 @@ function delayForGap(id: string, gap: number): number {
 /**
  * Unix ms the routine fires next after `anchor` (its last run, else its
  * creation): the next cron slot plus the routine's delay. Null when the
- * schedule has no further slot.
+ * schedule has no further slot. Throws when the cron parser is not loaded:
+ * `RoutineRegistry` loads it before it holds an enabled cron routine.
  */
 export function computeRoutineFireAt(
   routine: FireTimeRoutine,
   anchor: number,
 ): number | null {
-  const [slot, following] = computeNextFireSlots(
+  const cron = loadedCronExpression()
+  if (!cron) {
+    throw new Error('Cron parser is not loaded; a routine fire time cannot be computed.')
+  }
+  const [slot, following] = cron.computeNextFireSlots(
     routine.schedule,
     routine.timezone,
     anchor,

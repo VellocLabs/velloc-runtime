@@ -6,10 +6,7 @@
  */
 import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js'
 import type { FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js'
-import {
-  JSONRPCMessageSchema,
-  type JSONRPCMessage,
-} from '@modelcontextprotocol/sdk/types.js'
+import type { JSONRPCMessage } from '@modelcontextprotocol/sdk/types.js'
 import type {
   NativePrimitives,
   NativeStreamChild,
@@ -36,6 +33,13 @@ export class StdioFrameTooLargeError extends Error {
 }
 
 /**
+ * Validates one JSON value as a JSON-RPC message: returns the message, throws
+ * on anything else. The caller supplies it, so the message schema is not a
+ * static import of this module.
+ */
+export type JsonRpcMessageParser = (value: unknown) => JSONRPCMessage
+
+/**
  * Newline-delimited JSON-RPC from a byte stream (streaming UTF-8). A trailing
  * `\r` is dropped and blank lines skipped; a non-JSON-RPC line is reported via
  * `onError` and skipped.
@@ -45,6 +49,7 @@ export class JsonRpcLineDecoder {
   private buffer = ''
 
   constructor(
+    private readonly parseMessage: JsonRpcMessageParser,
     private readonly onMessage: (message: JSONRPCMessage) => void,
     private readonly onError: (error: Error) => void,
     private readonly maxLineChars = STDIO_MAX_LINE_CHARS,
@@ -74,7 +79,7 @@ export class JsonRpcLineDecoder {
       if (line.trim() === '') continue
       let message: JSONRPCMessage
       try {
-        message = JSONRPCMessageSchema.parse(JSON.parse(line))
+        message = this.parseMessage(JSON.parse(line))
       } catch (error) {
         this.onError(
           new Error(
@@ -162,9 +167,11 @@ export class ShellStdioClientTransport implements Transport {
   constructor(
     private readonly primitives: Pick<NativePrimitives, 'shell'>,
     private readonly server: ShellStdioServerParams,
+    parseMessage: JsonRpcMessageParser,
     private readonly options: ShellStdioTransportOptions = {},
   ) {
     this.decoder = new JsonRpcLineDecoder(
+      parseMessage,
       message => this.onmessage?.(message),
       error => this.onerror?.(error),
       options.maxLineChars,

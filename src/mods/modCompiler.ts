@@ -10,8 +10,9 @@
 import type * as TS from 'typescript'
 import typescriptPackage from 'typescript/package.json' with { type: 'json' }
 import { MODS_ABI } from './modAdmission'
-import { scanModuleUses, type ModUses } from './modScan'
+import { MOD_API_SPECIFIER, MOD_TEST_KIT_SPECIFIER, scanModuleUses, type ModUses } from './modScan'
 
+export { MOD_API_SPECIFIER, MOD_TEST_KIT_SPECIFIER } from './modScan'
 export { MOD_MODULE_EXTENSIONS, extensionOf, needsCompiler } from './modCompilerSurface'
 import { MOD_MODULE_EXTENSIONS, extensionOf, needsCompiler } from './modCompilerSurface'
 import { sourceLinesOfMappings, sourceLocationOf, type ModLineMap } from './modLineMap'
@@ -49,11 +50,6 @@ const SOURCE_FOR_EMITTED: Readonly<Record<string, readonly string[]>> = Object.f
 function isRelativeSpecifier(specifier: string): boolean {
   return specifier === '.' || specifier === '..' || specifier.startsWith('./') || specifier.startsWith('../')
 }
-
-/** The bare specifier the runtime serves. */
-export const MOD_API_SPECIFIER = 'claude-code'
-/** The plugin test kit's module: linked only into a test build. */
-export const MOD_TEST_KIT_SPECIFIER = `${MOD_API_SPECIFIER}/testing`
 
 /** Identifiers the verifier refuses at module level in the output: the
  *  network, workers, code generation, compiled code. */
