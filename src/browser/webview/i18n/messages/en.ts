@@ -622,6 +622,9 @@ export const en = {
   'attachment.pastedTextLines': 'Pasted text · {count} lines',
   'attachment.pastedTextLinesOne': 'Pasted text · 1 line',
   'attachment.showInTextField': 'Show in text field',
+  'image.open': 'Open image',
+  'image.preview': 'Image',
+  'image.close': 'Close',
   'reasoning.label': 'Reasoning',
   'thread.loadingConversation': 'Loading…',
   'thread.conversationInterrupted': 'This conversation was interrupted',
@@ -1551,7 +1554,6 @@ export const en = {
   'gen.mapOf': 'Map of {name}',
 
   // ── Tool detail (screenshot) ───────────────────────────────────────────
-  'tool.openScreenshot': 'Open full screenshot in a new tab',
   'tool.pageScreenshot': 'Page screenshot',
 
   // ── Tool-call detail body (shared by tool-fallback + the Plan surface) ─

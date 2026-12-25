@@ -586,6 +586,9 @@ export const ko: Messages = {
   'attachment.pastedTextLines': '붙여넣은 텍스트 · {count}줄',
   'attachment.pastedTextLinesOne': '붙여넣은 텍스트 · 1줄',
   'attachment.showInTextField': '입력란에 표시',
+  'image.open': '이미지 열기',
+  'image.preview': '이미지',
+  'image.close': '닫기',
   'reasoning.label': '추론',
   'thread.loadingConversation': '불러오는 중…',
   'thread.conversationInterrupted': '이 대화는 중단되었습니다',
@@ -1504,7 +1507,6 @@ export const ko: Messages = {
   'gen.mapOf': '{name} 지도',
 
   // ── 도구 상세(스크린샷) ───────────────────────────────────────────────
-  'tool.openScreenshot': '전체 스크린샷을 새 탭에서 열기',
   'tool.pageScreenshot': '페이지 스크린샷',
 
   // ── 도구 호출 상세(tool-fallback와 계획 표면이 공유) ───────────────────

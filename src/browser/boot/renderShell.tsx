@@ -124,11 +124,13 @@ export async function renderShell(
   // the model is told to use.
   const { I18nProvider } = await import('../webview/i18n')
   const { TitleTooltipLayer } = await import('../../components/ui/title-tooltip-layer')
+  const { ImageLightboxLayer } = await import('../../components/assistant-ui/image-lightbox')
   root.render(
     React.createElement(
       I18nProvider,
       { locale: ctx.initPayload.locale },
       React.createElement(TitleTooltipLayer),
+      React.createElement(ImageLightboxLayer),
       React.createElement(Shell, {
         createWorkerTransport: ctx.createWorkerTransport,
         hostBridgeTransport: ctx.transport,

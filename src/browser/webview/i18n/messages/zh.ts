@@ -586,6 +586,9 @@ export const zh: Messages = {
   'attachment.pastedTextLines': '粘贴的文本 · {count} 行',
   'attachment.pastedTextLinesOne': '粘贴的文本 · 1 行',
   'attachment.showInTextField': '在输入框中显示',
+  'image.open': '打开图片',
+  'image.preview': '图片',
+  'image.close': '关闭',
   'reasoning.label': '推理过程',
   'thread.loadingConversation': '加载中…',
   'thread.conversationInterrupted': '此对话已中断',
@@ -1502,7 +1505,6 @@ export const zh: Messages = {
   'gen.mapOf': '{name} 的地图',
 
   // ── 工具详情（截图） ──────────────────────────────────────────────────
-  'tool.openScreenshot': '在新标签页中打开完整截图',
   'tool.pageScreenshot': '页面截图',
 
   // ── 工具调用详情（tool-fallback 与计划界面共用） ───────────────────────

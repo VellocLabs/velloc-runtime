@@ -1,6 +1,7 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { PartLineProvider } from "@/components/assistant-ui/part-line-context";
 import { CollapsibleUserMessageText, getCollapsibleUserMessageText, userMessageTranscriptLine } from "@/components/assistant-ui/user-message-text";
+import { LightboxTrigger } from "@/components/assistant-ui/image-lightbox";
 import { UserMessageAttachments } from "@/components/assistant-ui/attachment";
 import { cn } from "@/lib/utils";
 import { SHOWN_WITHOUT_HOVER } from "./touch-reveal";
@@ -45,7 +46,7 @@ const USER_IMAGE_TILE =
 const LazyUserImagePart: FC = () => {
   const several = useContext(UserImageCountContext) > 1;
   return (
-    <div
+    <LightboxTrigger
       data-testid="user-message-image-tile"
       className={cn(
         USER_IMAGE_TILE,
@@ -58,7 +59,7 @@ const LazyUserImagePart: FC = () => {
         data-testid="user-message-image"
         className={cn("aui-user-message-image block max-w-full", several ? "max-h-40" : "max-h-80")}
       />
-    </div>
+    </LightboxTrigger>
   );
 };
 // The bubble holds only text; images draw in their own row.

@@ -2,6 +2,7 @@ import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
 import { useT } from '@/browser/webview/i18n'
+import { LightboxTrigger } from './image-lightbox'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -415,13 +416,11 @@ export function ToolDetailTree({
       {images.length > 0 ? (
         <div className="flex flex-wrap gap-2 px-2 pb-2">
           {images.map((img, index) => (
-            <a
+            <LightboxTrigger
               // eslint-disable-next-line react/no-array-index-key
               key={index}
-              href={img.src}
-              target="_blank"
-              rel="noreferrer"
-              title={t('tool.openScreenshot')}
+              label={t('tool.pageScreenshot')}
+              className="rounded"
             >
               <img
                 src={img.src}
@@ -437,7 +436,7 @@ export function ToolDetailTree({
                 decoding="async"
                 className="max-h-64 rounded border object-contain"
               />
-            </a>
+            </LightboxTrigger>
           ))}
         </div>
       ) : null}

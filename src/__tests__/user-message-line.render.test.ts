@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createElement as h, type FC } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import {
   EMPTY_MOD_UI,
   ModUiContext,
@@ -14,6 +14,7 @@ import {
   type ThreadMessageLike,
 } from '@assistant-ui/react'
 
+import { ImageLightboxLayer } from '../components/assistant-ui/image-lightbox'
 import { TRANSCRIPT_MESSAGE_COMPONENTS } from '../components/assistant-ui/thread'
 import {
   USER_MESSAGE_MAX_DISPLAY_LINES,
@@ -246,6 +247,17 @@ describe('user message rows declare their transcript line', () => {
     const el = bubble(container)!
     expect(el.childElementCount).toBe(0)
     expect(el.textContent).toBe('')
+  })
+
+  it('opens each sent image in the lightbox', () => {
+    render(h(ImageLightboxLayer))
+    const { container } = render(h(Harness, { index: 4 }))
+    const tile = container.querySelectorAll<HTMLElement>('[data-testid="user-message-image-tile"]')[1]!
+    Object.defineProperty(tile.querySelector('img')!, 'naturalWidth', { value: 40 })
+    fireEvent.click(tile)
+    expect(screen.getByTestId('image-lightbox-picture').getAttribute('src')).toBe('data:image/png;base64,AB==')
+    fireEvent.click(screen.getByTestId('image-lightbox-close'))
+    expect(screen.queryByTestId('image-lightbox-picture')).toBeNull()
   })
 
   it('draws no image row for a text-only message', () => {
