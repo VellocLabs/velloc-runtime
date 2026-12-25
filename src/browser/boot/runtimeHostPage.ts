@@ -8,6 +8,7 @@
  * same worker script. (P-2)
  */
 import { isTrustedHostOrigin } from './hostTheme'
+import { takeHeldHostInit, type HostInitMessage } from './hostInitInbox'
 import { holdRuntimeKeepAliveLock } from './runtimeKeepAlive'
 import { normalizeHostFacts } from '../bridge/hostFacts'
 import type { SharedWorkerInboundMessage } from '../worker/sharedWorkerProtocol'
@@ -43,6 +44,8 @@ export type RuntimeHostPageDeps = {
   target?: Pick<typeof globalThis, 'addEventListener' | 'removeEventListener'>
   holdLock?: () => boolean
   isTrustedOrigin?: (origin: string) => boolean
+  /** A `nexus-init` that came before this page listened; the boot inbox by default. */
+  takeEarlyInit?: () => HostInitMessage | null
 }
 
 /**
@@ -67,7 +70,7 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
 
   return new Promise(resolve => {
     let shell: { source: MessageEventSource; origin: string } | null = null
-    const onMessage = (event: MessageEvent): void => {
+    const onMessage = (event: HostInitMessage & { ports?: readonly MessagePort[] }): void => {
       const data = event.data as { type?: unknown; nexus?: unknown } | null
       if (!shell) {
         if (data?.type !== 'nexus-init' || data.nexus !== true || !event.source) return
@@ -111,5 +114,7 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
       resolve()
     }
     target.addEventListener('message', onMessage as EventListener)
+    const early = (deps.takeEarlyInit ?? takeHeldHostInit)()
+    if (early) onMessage(early)
   })
 }

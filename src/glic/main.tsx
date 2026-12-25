@@ -17,6 +17,7 @@ import { installChunkLoadFailureOverlay } from '../browser/boot/chunkLoadFailure
 import { installGuestTextSize } from '../browser/boot/guestTextSize'
 import { installGuestWindowErrorLogging } from '../browser/boot/guestWindowErrors'
 import { installHostThemeListener } from '../browser/boot/hostTheme'
+import { holdFirstHostInit } from '../browser/boot/hostInitInbox'
 import {
   checkUrlInterfaceVersion,
   NEXUS_INTERFACE_VERSION,
@@ -69,6 +70,8 @@ if (typeof document !== 'undefined' && typeof window !== 'undefined') {
   installHostThemeListener(window, document.documentElement, (message, details) =>
     console.info('[NexusTrace][GuestEntry]', message, details),
   )
+  // The host's first handshake ping is kept until the boot that answers it listens.
+  holdFirstHostInit(window)
 }
 
 function readQueryParam(name: string): string | undefined {

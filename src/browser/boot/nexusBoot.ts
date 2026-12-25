@@ -68,6 +68,7 @@ import { hostEnvironmentOf } from '../runtimeHub/sessionSurface'
 import { DEFAULT_PANEL_ID } from '../runtimeHub/shellCapability'
 import { installPerClientTheme } from './perClientTheme'
 import { isTrustedHostOrigin } from './hostTheme'
+import { takeHeldHostInit, type HostInitMessage } from './hostInitInbox'
 import { migrateAppearanceFromHostPrefs } from './appearanceMigration'
 import { applyUiFontFamily, applyUiLanguage } from './uiFonts'
 import { startWindowChrome } from './windowChrome'
@@ -151,7 +152,7 @@ function waitForNexusHostInit(): Promise<{
   panelId?: string
 }> {
   return new Promise((resolve) => {
-    const handler = (event: MessageEvent) => {
+    const handler = (event: HostInitMessage) => {
       const data = event.data as Record<string, unknown> | null
       if (data?.type === 'nexus-init' && data?.nexus === true && event.source) {
         if (!isTrustedHostOrigin(event.origin)) {
@@ -159,7 +160,7 @@ function waitForNexusHostInit(): Promise<{
           return
         }
         nexusTrace('received nexus-init', { origin: event.origin })
-        globalThis.removeEventListener('message', handler)
+        globalThis.removeEventListener('message', handler as EventListener)
         try {
           ;(event.source as WindowProxy).postMessage(
             { type: 'nexus-init-ack' },
@@ -175,7 +176,10 @@ function waitForNexusHostInit(): Promise<{
         })
       }
     }
-    globalThis.addEventListener('message', handler)
+    globalThis.addEventListener('message', handler as EventListener)
+    // A ping that came before this listener is answered now.
+    const early = takeHeldHostInit()
+    if (early) handler(early)
   })
 }
 
