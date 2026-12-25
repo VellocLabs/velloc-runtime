@@ -21,6 +21,7 @@ import {
 import { thirdPartyNotices } from './vite/thirdPartyNoticesPlugin'
 import { normalizeModuleId, studioReach, type ModuleGraph } from './vite/studioChunks'
 import { resolveHelperChunk, resolvePackageChunk, resolveThirdPartyChunk } from './vite/helperChunks'
+import { runtimeBodyChunkGuardPlugin } from './vite/runtimeBodyChunkGuard'
 import { asciiRegexLiteralsPlugin, BUNDLE_ESBUILD_OPTIONS } from './vite/bundleCharset'
 import { NEXUS_INTERFACE_VERSION } from './src/browser/bridge/protocol/interfaceVersion'
 import { BUILD_TIME_META_NAME, buildTimeFromCommit } from './src/branding/buildInfo'
@@ -138,6 +139,7 @@ function resolveManualChunk(id: string, graph?: ModuleGraph): string | undefined
     id,
     resolveVendorChunk,
     moduleId => graph !== undefined && studio.reachedOnlyByStudio(moduleId, graph),
+    graph,
   )
 }
 
@@ -350,13 +352,14 @@ export default defineConfig(({ mode }) => ({
       builtinModsPlugin(),
       xtermHeadlessWorkerPlugin(),
       domFreeWorkerEntriesWorkerPlugin(),
+      runtimeBodyChunkGuardPlugin(),
       notices.collector(),
       asciiRegexLiteralsPlugin(),
     ],
     rollupOptions: {
       output: {
-        manualChunks(id: string) {
-          return resolveHelperChunk(id) ?? resolvePackageChunk(id)
+        manualChunks(id: string, graph: ModuleGraph) {
+          return resolveHelperChunk(id) ?? resolvePackageChunk(id, graph)
         },
       },
     },

@@ -8,6 +8,7 @@ import {
   SRC,
   staticClosure,
   staticImportPath,
+  staticImports,
   stripComments,
 } from './_helpers/staticImportGraph'
 
@@ -130,5 +131,19 @@ describe('worker body chunk (F-31, F-10)', () => {
     [MCP_WORKER_SERVERS, "import('./client')"],
   ])('%s loads its cold module with import()', (file, call) => {
     expect(stripComments(read(file)).replaceAll(`typeof ${call}`, '')).toContain(call)
+  })
+
+  it('reads the compiler version without importing the compiler (F-25)', () => {
+    const MOD_COMPILER = join(SRC, 'mods', 'modCompiler.ts')
+    // Without this edge the assertion below tests nothing.
+    expect(bodyClosure.has(MOD_COMPILER)).toBe(true)
+    const compilerImports = [...bodyClosure].flatMap(file =>
+      staticImports(file)
+        .filter(specifier => specifier === 'typescript' || specifier.startsWith('typescript/'))
+        .map(specifier => `${rel(file)} -> ${specifier}`))
+    // The manifest is the one static read: the chunk rule keeps it with its
+    // reader. Any other edge loads the compiler with every worker start.
+    expect(compilerImports).toEqual(['src/mods/modCompiler.ts -> typescript/package.json'])
+    expect(stripComments(read(MOD_COMPILER))).toContain("import('typescript')")
   })
 })

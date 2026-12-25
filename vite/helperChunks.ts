@@ -1,4 +1,4 @@
-import { normalizeModuleId } from './studioChunks'
+import { normalizeModuleId, type ModuleGraph } from './studioChunks'
 
 /**
  * Keeps third-party and bundler-generated code out of app chunks. Left to
@@ -36,31 +36,55 @@ export function resolveHelperChunk(id: string): string | undefined {
  * the mapping from package to chunk name is injective. Query suffixes and the
  * `\0` marker of CommonJS wrapper modules are ignored, so a package and its
  * wrappers share one chunk.
+ *
+ * With `graph`, a package's manifest that only app code reads gets no chunk
+ * (`isManifestReadByAppOnly`).
  */
-export function resolvePackageChunk(id: string): string | undefined {
+export function resolvePackageChunk(id: string, graph?: ModuleGraph): string | undefined {
   const normalized = normalizeModuleId(id).replace(/^\0+/, '').split('?')[0] ?? ''
   const marker = '/node_modules/'
   const at = normalized.lastIndexOf(marker)
   if (at < 0) return undefined
   const parts = normalized.slice(at + marker.length).split('/')
-  const name = parts[0]?.startsWith('@') ? `${parts[0].slice(1)}~${parts[1] ?? ''}` : parts[0]
-  return name ? `vendor-pkg-${name}` : undefined
+  const scoped = parts[0]?.startsWith('@') === true
+  const name = scoped ? `${parts[0]!.slice(1)}~${parts[1] ?? ''}` : parts[0]
+  if (!name) return undefined
+  const packageRoot = `${normalized.slice(0, at + marker.length)}${parts.slice(0, scoped ? 2 : 1).join('/')}/`
+  if (graph && normalized === `${packageRoot}package.json` && isManifestReadByAppOnly(id, graph)) return undefined
+  return `vendor-pkg-${name}`
+}
+
+/**
+ * True for a package's own `package.json` whose every importer is app code.
+ * Such a manifest stays with the code that reads it: in the package's chunk,
+ * a static read of one field (a version) would make the reader load the whole
+ * package, however lazily it imports the package itself. A manifest any
+ * third-party module reads keeps its package chunk, so no library chunk
+ * comes to import an app chunk.
+ */
+function isManifestReadByAppOnly(id: string, graph: ModuleGraph): boolean {
+  const info = graph.getModuleInfo(id)
+  if (!info) return false
+  const importers = [...info.importers, ...info.dynamicImporters]
+  return importers.length > 0
+    && importers.every(importer => !normalizeModuleId(importer).includes('/node_modules/'))
 }
 
 /**
  * The page build's chunk rule: a bundler helper goes to `HELPER_CHUNK_NAME`;
  * a third-party module goes to its named group (`namedGroup`) or else to
  * `vendor-<package>`, unless only the studio reaches it (F-1), when Rollup
- * places it.
+ * places it. `graph` is passed on to `resolvePackageChunk`.
  */
 export function resolveThirdPartyChunk(
   id: string,
   namedGroup: (id: string) => string | undefined,
   reachedOnlyByStudio: (id: string) => boolean,
+  graph?: ModuleGraph,
 ): string | undefined {
   const helper = resolveHelperChunk(id)
   if (helper) return helper
-  const chunk = namedGroup(id) ?? resolvePackageChunk(id)
+  const chunk = namedGroup(id) ?? resolvePackageChunk(id, graph)
   if (chunk && reachedOnlyByStudio(id)) return undefined
   return chunk
 }
