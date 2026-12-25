@@ -197,3 +197,20 @@ jobs:
     uses: ./.github/workflows/e2e-start.yml
     secrets: inherit
     permissions: {}
+
+  # The tests on Ubuntu, which wait for those on Windows. Their schedule makes up
+  # for a start that failed.
+  start-ubuntu:
+    needs: [address, tell]
+    if: ${{ always() && needs.address.result != 'skipped' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Have the Ubuntu e2e look at main
+        run: |
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ubuntu-e2e-start.yml/dispatches" -f ref=main ||
+            echo "::warning::the Ubuntu e2e was not started"
