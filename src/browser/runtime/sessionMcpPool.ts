@@ -20,6 +20,7 @@ import {
   pluginMcpServersInScope,
   pluginNativeMcpServersInScope,
   sessionMcpScopeOf,
+  type SessionMcpScope,
 } from '../../mcp/sessionMcpScope'
 import { getMcpHost, hostServesWorkerMcp } from '../../mcp/mcpHost'
 import { MCP_BOOT_WAIT_MS } from '../../mcp/sessionPools'
