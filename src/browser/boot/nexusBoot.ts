@@ -67,8 +67,7 @@ import { desktopToastsServed } from './runtimeHostToasts'
 import { hostEnvironmentOf } from '../runtimeHub/sessionSurface'
 import { DEFAULT_PANEL_ID } from '../runtimeHub/shellCapability'
 import { installPerClientTheme } from './perClientTheme'
-import { isTrustedHostOrigin } from './hostTheme'
-import { takeHeldHostInit } from './hostInitInbox'
+import { answerHostInit, type HostInitAnswer } from './hostInitInbox'
 import { migrateAppearanceFromHostPrefs } from './appearanceMigration'
 import { applyUiFontFamily, applyUiLanguage } from './uiFonts'
 import { startWindowChrome } from './windowChrome'
@@ -145,42 +144,8 @@ export type GuestBootStage = 'rendering' | 'sessions' | 'opening' | 'finalizing'
  * Wait for the host's 'nexus-init'; its `event.source` is the only route to the embedder's window.
  * Security: only a trusted WebUI origin is believed, since every later check compares against it.
  */
-function waitForNexusHostInit(): Promise<{
-  hostWindow: WindowProxy
-  hostOrigin: string
-  /** Which panel hosts this guest, when the host says (ignore-if-absent). */
-  panelId?: string
-}> {
-  return new Promise((resolve) => {
-    const handler = (event: MessageEvent) => {
-      const data = event.data as Record<string, unknown> | null
-      if (data?.type === 'nexus-init' && data?.nexus === true && event.source) {
-        if (!isTrustedHostOrigin(event.origin)) {
-          nexusTrace('ignored nexus-init from an untrusted origin', { origin: event.origin })
-          return
-        }
-        nexusTrace('received nexus-init', { origin: event.origin })
-        globalThis.removeEventListener('message', handler)
-        try {
-          ;(event.source as WindowProxy).postMessage(
-            { type: 'nexus-init-ack' },
-            event.origin,
-          )
-          nexusTrace('sent nexus-init-ack', { origin: event.origin })
-        } catch (_e) { /* ignore */ }
-        const panelId = typeof data['panelId'] === 'string' ? data['panelId'] : undefined
-        resolve({
-          hostWindow: event.source as WindowProxy,
-          hostOrigin: event.origin,
-          ...(panelId ? { panelId } : {}),
-        })
-      }
-    }
-    globalThis.addEventListener('message', handler)
-    // A ping that came before this listener is answered now.
-    const early = takeHeldHostInit()
-    if (early) handler(early as MessageEvent)
-  })
+function waitForNexusHostInit(): Promise<HostInitAnswer> {
+  return answerHostInit({ trace: nexusTrace })
 }
 
 function waitForNexusBridgeBootstrap(

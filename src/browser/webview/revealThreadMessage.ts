@@ -30,8 +30,7 @@ const EXPAND_SETTLE_FRAMES = 8
 export const SEARCH_HIT_FLASH_MS = 5000
 
 /**
- * One frame — or 50 ms, whichever comes first. A page that is hidden gets neither on time (no
- * frames, timers held to one wake-up a second), so there it is one task.
+ * One frame — or 50 ms, whichever comes first.
  *
  * The timeout is not belt and braces, it is the whole point: a window
  * that is occluded, minimised, or in a background tab stops delivering
@@ -42,16 +41,6 @@ export function nextFrame(): Promise<void> {
   return new Promise(resolve => {
     if (typeof requestAnimationFrame !== 'function') {
       setTimeout(resolve, 16)
-      return
-    }
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden' &&
-        typeof MessageChannel === 'function') {
-      const turn = new MessageChannel()
-      turn.port1.onmessage = () => {
-        turn.port1.close()
-        resolve()
-      }
-      turn.port2.postMessage(null)
       return
     }
     let settled = false

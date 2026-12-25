@@ -51,6 +51,57 @@ export function takeHeldHostInit(): HostInitMessage | null {
   return message
 }
 
+/** What the handshake learns from the host's ping. */
+export type HostInitAnswer = {
+  hostWindow: WindowProxy
+  hostOrigin: string
+  /** Which panel hosts this guest, when the host says. */
+  panelId?: string
+}
+
+/**
+ * Contract: resolves with the first trusted `nexus-init`, live or held, after sending its source
+ * one `nexus-init-ack`; its `source` is the only route to the embedder's window.
+ * Security: a ping from an origin that is not trusted is ignored and the wait goes on.
+ */
+export function answerHostInit(options: {
+  target?: InboxTarget
+  trusted?: (origin: string) => boolean
+  trace?: (message: string, details?: unknown) => void
+} = {}): Promise<HostInitAnswer> {
+  const target = options.target ?? globalThis
+  const trusted = options.trusted ?? isTrustedHostOrigin
+  const trace = options.trace ?? (() => {})
+  return new Promise(resolve => {
+    const onMessage = (event: HostInitMessage): void => {
+      const data = event.data as Record<string, unknown> | null
+      if (data?.type !== 'nexus-init' || data.nexus !== true || !event.source) return
+      if (!trusted(event.origin)) {
+        trace('ignored nexus-init from an untrusted origin', { origin: event.origin })
+        return
+      }
+      trace('received nexus-init', { origin: event.origin })
+      target.removeEventListener('message', onMessage as unknown as EventListener)
+      try {
+        ;(event.source as WindowProxy).postMessage({ type: 'nexus-init-ack' }, event.origin)
+        trace('sent nexus-init-ack', { origin: event.origin })
+      } catch {
+        // The host went away; its next page starts over.
+      }
+      const panelId = typeof data['panelId'] === 'string' ? data['panelId'] : undefined
+      resolve({
+        hostWindow: event.source as WindowProxy,
+        hostOrigin: event.origin,
+        ...(panelId ? { panelId } : {}),
+      })
+    }
+    target.addEventListener('message', onMessage as unknown as EventListener)
+    // A ping that came before this listener is answered now.
+    const early = takeHeldHostInit()
+    if (early) onMessage(early)
+  })
+}
+
 /** Tests only: forget what was held and allow holding again. */
 export function resetHostInitInboxForTests(): void {
   stopHolding?.()

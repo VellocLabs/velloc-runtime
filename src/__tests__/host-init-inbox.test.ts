@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
+  answerHostInit,
   holdFirstHostInit,
   isHostInitMessage,
   resetHostInitInboxForTests,
@@ -76,6 +77,54 @@ describe('host init inbox', () => {
     expect(isHostInitMessage(init(shell()), trusted)).toBe(true)
     expect(isHostInitMessage(init(shell(), 'https://elsewhere.example'), trusted)).toBe(false)
     expect(isHostInitMessage({ data: null, source: shell() as never, origin: 'chrome://shell' }, trusted)).toBe(false)
+  })
+})
+
+describe('answering the host ping', () => {
+  afterEach(() => resetHostInitInboxForTests())
+
+  it('answers a ping the inbox held, once, and reports its window, origin and panel', async () => {
+    const entry = windowLike()
+    const host = shell()
+    holdFirstHostInit(entry.target, trusted)
+    entry.deliver(init(host))
+    const boot = windowLike()
+    const answer = await answerHostInit({ target: boot.target, trusted })
+    expect(host.postMessage).toHaveBeenCalledTimes(1)
+    expect(host.postMessage).toHaveBeenCalledWith({ type: 'nexus-init-ack' }, 'chrome://shell')
+    expect(answer).toEqual({ hostWindow: host, hostOrigin: 'chrome://shell', panelId: 'main' })
+    expect(boot.listeners.size).toBe(0)
+    // The host pings until the ack reaches it: a later one is not answered again.
+    boot.deliver(init(host))
+    expect(host.postMessage).toHaveBeenCalledTimes(1)
+  })
+
+  it('waits for a live ping when none was held, passing over an untrusted one', async () => {
+    const boot = windowLike()
+    const host = shell()
+    const stranger = shell()
+    const traced: string[] = []
+    const pending = answerHostInit({ target: boot.target, trusted, trace: message => traced.push(message) })
+    boot.deliver(init(stranger, 'https://elsewhere.example'))
+    expect(stranger.postMessage).not.toHaveBeenCalled()
+    expect(boot.listeners.size).toBe(1)
+    boot.deliver({ data: { type: 'nexus-init', nexus: true }, source: host as never, origin: 'chrome://shell' })
+    const answer = await pending
+    expect(answer).toEqual({ hostWindow: host, hostOrigin: 'chrome://shell' })
+    expect(host.postMessage).toHaveBeenCalledTimes(1)
+    expect(traced).toEqual([
+      'ignored nexus-init from an untrusted origin',
+      'received nexus-init',
+      'sent nexus-init-ack',
+    ])
+  })
+
+  it('still resolves when the host window refuses the ack', async () => {
+    const boot = windowLike()
+    const host = { postMessage: vi.fn(() => { throw new Error('gone') }) }
+    const pending = answerHostInit({ target: boot.target, trusted })
+    boot.deliver(init(host))
+    await expect(pending).resolves.toMatchObject({ hostOrigin: 'chrome://shell' })
   })
 })
 
