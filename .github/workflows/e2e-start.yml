@@ -9,7 +9,11 @@ name: E · Start the full e2e
 # E2E_START_TOKEN is a fine-grained token of that repository's owner, for that
 # repository only, with Actions read and write. Without it nothing starts and
 # the schedule remains. A refused or expired token fails this run. The
-# variable E2E_MAIN_REPO names another repository. (G-2)
+# variable E2E_MAIN_REPO names another repository.
+#
+# Then ubuntu-e2e-start.yml here, which waits for the tests on Windows. It comes
+# after them so that it finds them started, and its failure fails nothing: its
+# schedule remains. (G-2)
 
 on:
   workflow_call:
@@ -46,3 +50,17 @@ jobs:
             sleep "$WAIT"
           done
           exit 1
+
+  ubuntu:
+    needs: start
+    if: ${{ always() && needs.start.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Have the Ubuntu e2e look at main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/ubuntu-e2e-start.yml/dispatches" -f ref=main

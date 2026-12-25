@@ -4,7 +4,7 @@ name: Start the Ubuntu e2e
 # it, and starts ubuntu-e2e.yml for it. The tests on Windows go first: the
 # suite's scripts/ubuntu-due.ts holds the rules. With nothing to test, or after
 # 5 hours without room, it ends green; its log says why. Each new package starts
-# it, and e2e-address.yml for each merge, once its build has an address. GitHub
+# it, and e2e-start.yml for each merge, once its build has an address. GitHub
 # starts the schedule hours late: it is only the safety net. (G-2)
 
 on:
@@ -19,7 +19,7 @@ permissions:
 
 # One waits at most: a newer start looks for the same and replaces it.
 concurrency:
-  group: ubuntu-e2e-start
+  group: ubuntu-e2e-start-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
