@@ -7,10 +7,10 @@
  * granted it means the holder let go or its realm ended. A runtime that answers `retiring` is
  * already going away, so the page reloads at once. A runtime that ended before it took any lock
  * leaves none to queue behind: once another one holds the lock and the page's own port is still
- * silent, a second connection tells whether the port reaches it (`strandedPort`). At most `RUNTIME_LOSS_MAX_RELOADS` reloads
- * happen inside `RUNTIME_LOSS_WINDOW_MS`, counted across reloads in `sessionStorage`, so a
- * runtime that keeps dying does not spin the page; a loss over the cap reloads once the window has
- * passed instead. (P-2)
+ * silent, a second connection tells whether the port reaches it (`strandedPort`). At most
+ * `RUNTIME_LOSS_MAX_RELOADS` reloads happen inside `RUNTIME_LOSS_WINDOW_MS`, counted across reloads
+ * in `sessionStorage`, so a runtime that keeps dying does not spin the page; a loss over the cap
+ * reloads once the window has passed instead. (P-2)
  */
 import { readBuildTimeFromDocument } from '../../branding/buildInfo'
 import { runtimeAliveLockName, runtimeBuildKey } from '../worker/runtimeAliveLock'
@@ -171,14 +171,13 @@ async function strandedPort(
 }
 
 /**
- * Tell the worker behind `port` this page's build (`runtime.build`) and reload when that runtime
- * is gone: watch the alive lock it names, which can be another build's; reload at once when it
- * answers that it is retiring. Until an answer comes (at most `RUNTIME_ALIVE_ANSWER_MS` before the
- * first look) the page's own build's lock is watched; an answer that comes later still switches
- * the lock, up to the moment the page queues behind one. A page still without an answer then checks,
- * over a port from `connect`, that the lock's holder is the runtime its port leads to, and reloads
- * when it is not. Resolves after the loss was handled.
- * Never rejects.
+ * Contract: tell the worker behind `port` this page's build (`runtime.build`) and reload when that
+ * runtime is gone: watch the alive lock it names, which can be another build's; reload at once when
+ * it answers that it is retiring. Until an answer comes (at most `RUNTIME_ALIVE_ANSWER_MS` before
+ * the first look) the page's own build's lock is watched; an answer that comes later still switches
+ * the lock, up to the moment the page queues behind one. A page still without an answer then
+ * checks, over a port from `connect`, that the lock's holder is the runtime its port leads to, and
+ * reloads when it is not. Resolves after the loss was handled. Never rejects.
  */
 export async function watchRuntimeAlive(
   port: AlivePort,
