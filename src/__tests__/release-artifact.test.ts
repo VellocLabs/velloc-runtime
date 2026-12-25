@@ -1106,7 +1106,7 @@ describe('release workflow contract', () => {
     for (const job of Object.values<any>(doc.jobs)) expect(job['runs-on']).toBe('ubuntu-24.04')
     // The scheduler reads from the title what was tested, whole or in part.
     expect(doc['run-name']).toBe("Ubuntu e2e: ${{ inputs.package }} ${{ inputs.channel }} runtime ${{ inputs.runtime || 'newest' }}"
-      + " suite ${{ inputs.ref }}${{ inputs.grep != '@github-e2e' && ' selection' || '' }}")
+      + " suite ${{ inputs.ref }}${{ inputs.grep != '@github-e2e' && ' selection' || '' }}${{ contains(inputs.shards, 'x') && format(' verify {0}', inputs.shards) || '' }}")
     expect(doc.on.workflow_dispatch.inputs.channel).toMatchObject({ options: ['beta', 'stable'], default: 'beta' })
   })
 
