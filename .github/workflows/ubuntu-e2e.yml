@@ -46,6 +46,7 @@ concurrency:
 
 env:
   E2E_PACKAGE: ${{ inputs.package }}
+  E2E_PACKAGE_REPO: VellocLabs/velloc-chromium
   E2E_CHANNEL: ${{ inputs.channel }}
   E2E_GREP: ${{ inputs.grep }}
   E2E_SHARDS: ${{ inputs.shards }}
@@ -97,8 +98,7 @@ jobs:
       - name: Check the package
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN }}
-          E2E_PACKAGE_REPO: ${{ secrets.E2E_INTERNAL_REPO }}
+          GH_TOKEN: ${{ github.token }}
         run: bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch
       - id: plan
         name: Plan the shards
@@ -108,8 +108,7 @@ jobs:
         name: Take the runtime's build
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN }}
-          E2E_PACKAGE_REPO: ${{ secrets.E2E_INTERNAL_REPO }}
+          GH_TOKEN: ${{ github.token }}
           WANTED: ${{ inputs.runtime }}
         run: |
           set -euo pipefail
@@ -203,8 +202,7 @@ jobs:
       - name: Download the package
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN }}
-          E2E_PACKAGE_REPO: ${{ secrets.E2E_INTERNAL_REPO }}
+          GH_TOKEN: ${{ github.token }}
         run: bash "$SUITE_DIR/ci/run-ubuntu.sh" fetch
       # Its own limit, under the job's: a shard out of time still gets its report
       # uploaded.
