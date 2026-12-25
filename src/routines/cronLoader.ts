@@ -9,7 +9,10 @@ type CronExpressionModule = typeof import('./cronExpression')
 let loadedModule: CronExpressionModule | null = null
 let moduleLoad: Promise<CronExpressionModule> | null = null
 
-/** Loads the parser once; a failed load rejects and is tried again by the next call. */
+/**
+ * Loads the parser once. A failed load rejects and is not kept here, but the
+ * browser keeps a failed fetch: later calls in the same worker reject too.
+ */
 export function loadCronExpression(): Promise<CronExpressionModule> {
   moduleLoad ??= import('./cronExpression').then(
     module => {

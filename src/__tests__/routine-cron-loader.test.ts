@@ -3,7 +3,7 @@
  * enabled cron routine only once the parser is loaded, through `load`,
  * `create` and `update`, so fire times stay synchronous; a registry with no
  * enabled cron routine never loads it; a failed load admits nothing and is
- * tried again. The routine runtime boots once even when storage is reported
+ * not kept by the loader. The routine runtime boots once even when storage is reported
  * ready again while the boot runs.
  */
 
@@ -276,7 +276,7 @@ describe('when the parser cannot be loaded', () => {
     expect(created).toEqual([])
   })
 
-  it('the failed load is not kept: the next call loads again', async () => {
+  it('the loader keeps no failed load: the next call imports again', async () => {
     const { loader } = await freshRoutineModules()
 
     await expect(loader.loadCronExpression()).rejects.toThrow()
