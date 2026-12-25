@@ -2,7 +2,7 @@
 /** Pressing a picture of the conversation shows it at its own size over the darkened window (F-22). */
 import { createElement as h, Fragment, type ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { I18nProvider } from '../browser/webview/i18n'
 import { ImageLightboxLayer, LightboxTrigger } from '../components/assistant-ui/image-lightbox'
@@ -51,21 +51,21 @@ describe('image lightbox', () => {
     expect(picture()?.getAttribute('src')).toBe(SRC)
   })
 
-  it('focuses the close button, which closes the picture and returns the focus', () => {
+  it('focuses the close button, which closes the picture and returns the focus', async () => {
     mount(trigger())
     const button = openTrigger()
     const close = screen.getByTestId('image-lightbox-close')
     expect(document.activeElement).toBe(close)
     fireEvent.click(close)
     expect(picture()).toBeNull()
-    expect(document.activeElement).toBe(button)
+    await waitFor(() => expect(document.activeElement).toBe(button))
   })
 
-  it('returns the focus without scrolling the conversation back to the picture', () => {
+  it('returns the focus without scrolling the conversation back to the picture', async () => {
     mount(trigger())
     const focus = vi.spyOn(openTrigger(), 'focus')
     fireEvent.click(screen.getByTestId('image-lightbox-close'))
-    expect(focus.mock.calls).toEqual([[{ preventScroll: true }]])
+    await waitFor(() => expect(focus.mock.calls).toEqual([[{ preventScroll: true }]]))
   })
 
   it('closes on a press beside the picture, not on the picture', () => {
