@@ -16,6 +16,7 @@ import {
 import { I18nProvider } from '../browser/webview/i18n'
 import { BrowserComposerAttachmentAdapter } from '../browser/webview/BrowserComposerAttachmentAdapter'
 import { ComposerModelCapabilitiesProvider } from '../components/assistant-ui/attachment'
+import { ImageLightboxLayer } from '../components/assistant-ui/image-lightbox'
 import { Composer } from '../components/assistant-ui/thread'
 import { TooltipProvider } from '../components/ui/tooltip'
 
@@ -86,6 +87,21 @@ describe('Composer image attachment thumbnail', () => {
     expect(thumb.getAttribute('src')).toBe('blob:thumb-1')
     expect(thumb.getAttribute('alt')).toBe('')
     expect(card.querySelector('[aria-label="Remove attachment"]')).not.toBeNull()
+  })
+
+  it('opens the pending image in the lightbox', async () => {
+    stubObjectUrls()
+    render(createElement(ImageLightboxLayer))
+    render(createElement(Harness))
+    await pasteFiles(screen.getByTestId('composer-input'), [
+      new File([new Uint8Array([137, 80, 78, 71])], 'shot.png', { type: 'image/png' }),
+    ])
+    const thumb = await screen.findByTestId('composer-image-attachment-thumbnail')
+    Object.defineProperty(thumb, 'naturalWidth', { value: 40 })
+    fireEvent.click(screen.getByRole('button', { name: 'shot.png' }))
+    expect(screen.getByTestId('image-lightbox-picture').getAttribute('src')).toBe('blob:thumb-1')
+    fireEvent.click(screen.getByTestId('image-lightbox-close'))
+    expect(screen.queryByTestId('image-lightbox-picture')).toBeNull()
   })
 
   it('removes the attachment and releases the thumbnail URL', async () => {
