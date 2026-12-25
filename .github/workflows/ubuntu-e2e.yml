@@ -1,7 +1,7 @@
 name: Ubuntu e2e
 # ubuntu-e2e-start.yml knows from this title what was tested already: the
 # suite's scripts/ubuntu-due.ts (titleOf) writes the same.
-run-name: "Ubuntu e2e: ${{ inputs.package }} ${{ inputs.channel }} runtime ${{ inputs.runtime || 'newest' }} suite ${{ inputs.ref }}${{ inputs.grep != '@github-e2e' && ' selection' || '' }}"
+run-name: "Ubuntu e2e: ${{ inputs.package }} ${{ inputs.channel }} runtime ${{ inputs.runtime || 'newest' }} suite ${{ inputs.ref }}${{ inputs.grep != '@github-e2e' && ' selection' || '' }}${{ contains(inputs.shards, 'x') && format(' verify {0}', inputs.shards) || '' }}"
 
 # Runs the end-to-end suite against an Ubuntu 24.04 package, by hand
 # or started by ubuntu-e2e-start.yml. No release or merge waits for it.
@@ -33,7 +33,7 @@ on:
         description: Suite revision (branch, tag or commit)
         default: main
       shards:
-        description: Jobs the tests are split into, 1 to 8 (the whole suite needs 8); at most 4 run at once
+        description: Jobs the tests are split into, 1 to 8 (the whole suite needs 8), or 5x5 to repeat a selection; at most 4 run at once
         default: '8'
 
 permissions:
