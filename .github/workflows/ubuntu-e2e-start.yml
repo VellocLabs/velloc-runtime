@@ -1,0 +1,47 @@
+name: Start the Ubuntu e2e
+
+# Looks twice an hour whether something new is to be tested on Ubuntu and
+# whether there is room for it, and starts ubuntu-e2e.yml for it. The tests on
+# Windows go first: the suite's scripts/ubuntu-due.ts holds the rules. A look
+# that finds nothing to do ends green; its log says why. (G-2)
+
+on:
+  schedule:
+    - cron: '11,41 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # Starts ubuntu-e2e.yml.
+  actions: write
+
+concurrency:
+  group: ubuntu-e2e-start
+  cancel-in-progress: false
+
+jobs:
+  start:
+    if: ${{ github.repository == 'VellocLabs/velloc-runtime' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    environment: release-e2e
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ secrets.E2E_INTERNAL_REPO }}
+          ref: main
+          ssh-key: ${{ secrets.E2E_INTERNAL_DEPLOY_KEY }}
+          path: suite
+          sparse-checkout: /github_e2e/
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Start what is due
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          E2E_PACKAGE_TOKEN: ${{ secrets.E2E_PACKAGE_TOKEN }}
+          E2E_PACKAGE_REPO: ${{ secrets.E2E_INTERNAL_REPO }}
+        run: node suite/github_e2e/scripts/ubuntu-due.ts

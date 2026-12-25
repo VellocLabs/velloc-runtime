@@ -1096,7 +1096,7 @@ describe('release workflow contract', () => {
     expect(code).not.toMatch(/beta\.velloc\.app\/.*upload|app\.velloc\.app\/.*upload/)
   })
 
-  it('ubuntu-e2e runs only by hand, in a group and on job slots of its own', () => {
+  it('ubuntu-e2e starts only when it is dispatched, in a group and on job slots of its own', () => {
     const doc = parse(read('ubuntu-e2e.yml'))
     expect(Object.keys(doc.on)).toEqual(['workflow_dispatch'])
     expect(doc.on.workflow_dispatch.inputs.package.required).toBe(true)
@@ -1104,6 +1104,20 @@ describe('release workflow contract', () => {
     expect(doc.permissions).toEqual({ contents: 'read', actions: 'read' })
     expect(doc.jobs.e2e.strategy['max-parallel']).toBe(4)
     for (const job of Object.values<any>(doc.jobs)) expect(job['runs-on']).toBe('ubuntu-24.04')
+    // The scheduler reads from the title what was tested, whole or in part.
+    expect(doc['run-name']).toBe("Ubuntu e2e: ${{ inputs.package }} ${{ inputs.channel }} runtime ${{ inputs.runtime || 'newest' }}"
+      + " suite ${{ inputs.ref }}${{ inputs.grep != '@github-e2e' && ' selection' || '' }}")
+    expect(doc.on.workflow_dispatch.inputs.channel).toMatchObject({ options: ['beta', 'stable'], default: 'beta' })
+  })
+
+  it('ubuntu-e2e-start decides on main alone, tests nothing and uploads nothing', () => {
+    const doc = parse(read('ubuntu-e2e-start.yml'))
+    expect(Object.keys(doc.on)).toEqual(['schedule', 'workflow_dispatch'])
+    expect(doc.permissions).toEqual({ contents: 'read', actions: 'write' })
+    expect(doc.jobs.start.if).toContain("github.ref == 'refs/heads/main'")
+    expect(doc.jobs.start.steps.filter((step: any) => step.run).map((step: any) => step.run))
+      .toEqual(['node suite/github_e2e/scripts/ubuntu-due.ts'])
+    expect(read('ubuntu-e2e-start.yml')).not.toMatch(/upload-artifact|cache/)
   })
 
   it('ubuntu-e2e keeps the private package out of public artifacts and its token away from the tests', () => {
