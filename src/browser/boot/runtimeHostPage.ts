@@ -70,7 +70,7 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
 
   return new Promise(resolve => {
     let shell: { source: MessageEventSource; origin: string } | null = null
-    const onMessage = (event: HostInitMessage & { ports?: readonly MessagePort[] }): void => {
+    const onMessage = (event: MessageEvent): void => {
       const data = event.data as { type?: unknown; nexus?: unknown } | null
       if (!shell) {
         if (data?.type !== 'nexus-init' || data.nexus !== true || !event.source) return
@@ -115,6 +115,6 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
     }
     target.addEventListener('message', onMessage as EventListener)
     const early = (deps.takeEarlyInit ?? takeHeldHostInit)()
-    if (early) onMessage(early)
+    if (early) onMessage(early as MessageEvent)
   })
 }
