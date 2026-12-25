@@ -6,6 +6,7 @@ import { type FC, useState } from "react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 
 import { TooltipIconButton } from "@/components/assistant-ui/tooltip-icon-button";
+import { InsideLinkContext, MarkdownImage } from "@/components/assistant-ui/image-lightbox";
 import { PathChip } from "@/components/assistant-ui/file-path-link";
 import { FILE_PATH_TAG } from "@/components/assistant-ui/remarkFilePaths";
 import { SessionLinkChip } from "@/components/assistant-ui/session-link-chip";
@@ -154,19 +155,12 @@ export const sharedMarkdownComponents = {
       {...props}
     />
   ),
-  // Decode-memory attributes only — deliberately NO sizing/layout classes, so
-  // an image renders exactly as it does today. `lazy` keeps images in
-  // scrolled-away markdown undecoded (a decoded bitmap is ~4 bytes/px however
-  // small it displays); `async` keeps the decode off the paint-critical path.
-  img: ({ loading, decoding, ...props }: React.ComponentPropsWithoutRef<"img">) => (
-    // eslint-disable-next-line jsx-a11y/alt-text -- alt comes from the markdown source via props
-    <img loading={loading ?? "lazy"} decoding={decoding ?? "async"} {...props} />
-  ),
-  a: ({ className, ...props }: React.ComponentPropsWithoutRef<"a">) => {
+  img: MarkdownImage,
+  a: ({ className, children, ...props }: React.ComponentPropsWithoutRef<"a">) => {
     // `[title](#session/<id>)` names a session: drawn as its chip (F-36).
     const linkedSession = sessionIdOfLink(props.href);
     if (linkedSession) {
-      return <SessionLinkChip sessionId={linkedSession}>{props.children}</SessionLinkChip>;
+      return <SessionLinkChip sessionId={linkedSession}>{children}</SessionLinkChip>;
     }
     return (
       <a
@@ -176,7 +170,9 @@ export const sharedMarkdownComponents = {
         )}
         rel="noopener noreferrer"
         {...props}
-      />
+      >
+        <InsideLinkContext.Provider value={true}>{children}</InsideLinkContext.Provider>
+      </a>
     );
   },
   blockquote: ({

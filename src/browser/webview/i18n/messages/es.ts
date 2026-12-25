@@ -595,6 +595,9 @@ export const es: Messages = {
   'attachment.pastedTextLines': 'Texto pegado · {count} líneas',
   'attachment.pastedTextLinesOne': 'Texto pegado · 1 línea',
   'attachment.showInTextField': 'Mostrar en el campo de texto',
+  'image.open': 'Abrir imagen',
+  'image.preview': 'Imagen',
+  'image.close': 'Cerrar',
   'reasoning.label': 'Razonamiento',
   'thread.loadingConversation': 'Cargando…',
   'thread.conversationInterrupted': 'Esta conversación se interrumpió',
@@ -1515,8 +1518,6 @@ export const es: Messages = {
   'gen.mapOf': 'Mapa de {name}',
 
   // ── Detalle de herramienta (captura de pantalla) ───────────────────────
-  'tool.openScreenshot':
-    'Abrir la captura de pantalla completa en una pestaña nueva',
   'tool.pageScreenshot': 'Captura de pantalla de la página',
 
   // ── Detalle de la llamada a herramienta (tool-fallback + superficie Plan) ─

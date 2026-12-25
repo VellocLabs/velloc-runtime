@@ -31,6 +31,7 @@ import {
   pastedTextPreview,
 } from "@/browser/webview/pastedTextAttachment";
 import { isTextAttachmentFile } from "@/browser/webview/BrowserComposerAttachmentAdapter";
+import { LightboxTrigger } from "@/components/assistant-ui/image-lightbox";
 import { ComposerTextFileAttachmentCard } from "@/components/assistant-ui/text-file-attachment-card";
 
 /**
@@ -196,7 +197,7 @@ const ComposerImageAttachmentCard: FC<{ file: Blob; name: string }> = ({
       aria-label={name}
       title={name}
     >
-      <span className="block h-20 w-28 overflow-hidden rounded-xl border bg-muted">
+      <LightboxTrigger label={name} className="block h-20 w-28 overflow-hidden rounded-xl border bg-muted">
         {src && (
           <img
             src={src}
@@ -206,7 +207,7 @@ const ComposerImageAttachmentCard: FC<{ file: Blob; name: string }> = ({
             className="size-full object-cover"
           />
         )}
-      </span>
+      </LightboxTrigger>
       <AttachmentPrimitive.Remove asChild>
         <button
           type="button"

@@ -593,6 +593,9 @@ export const de: Messages = {
   'attachment.pastedTextLines': 'Eingefügter Text · {count} Zeilen',
   'attachment.pastedTextLinesOne': 'Eingefügter Text · 1 Zeile',
   'attachment.showInTextField': 'Im Textfeld anzeigen',
+  'image.open': 'Bild öffnen',
+  'image.preview': 'Bild',
+  'image.close': 'Schließen',
   'reasoning.label': 'Reasoning',
   'thread.loadingConversation': 'Wird geladen …',
   'thread.conversationInterrupted': 'Diese Unterhaltung wurde unterbrochen',
@@ -1514,7 +1517,6 @@ export const de: Messages = {
   'gen.mapOf': 'Karte von {name}',
 
   // ── Tool-Details (Screenshot) ──────────────────────────────────────────
-  'tool.openScreenshot': 'Vollständigen Screenshot in neuem Tab öffnen',
   'tool.pageScreenshot': 'Screenshot der Seite',
 
   // ── Tool-Aufruf-Details (tool-fallback + Plan-Oberfläche) ──────────────

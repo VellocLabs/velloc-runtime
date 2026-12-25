@@ -589,6 +589,9 @@ export const ja: Messages = {
   'attachment.pastedTextLines': '貼り付けたテキスト · {count} 行',
   'attachment.pastedTextLinesOne': '貼り付けたテキスト · 1 行',
   'attachment.showInTextField': 'テキスト欄に表示',
+  'image.open': '画像を開く',
+  'image.preview': '画像',
+  'image.close': '閉じる',
   'reasoning.label': '推論',
   'thread.loadingConversation': '読み込み中…',
   'thread.conversationInterrupted': 'この会話は中断されました',
@@ -1507,7 +1510,6 @@ export const ja: Messages = {
   'gen.mapOf': '{name} の地図',
 
   // ── ツール詳細（スクリーンショット） ──────────────────────────────────
-  'tool.openScreenshot': 'スクリーンショット全体を新しいタブで開く',
   'tool.pageScreenshot': 'ページのスクリーンショット',
 
   // ── ツール呼び出しの詳細（tool-fallback と計画サーフェスで共用） ───────

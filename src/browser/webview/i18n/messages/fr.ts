@@ -593,6 +593,9 @@ export const fr: Messages = {
   'attachment.pastedTextLines': 'Texte collé · {count} lignes',
   'attachment.pastedTextLinesOne': 'Texte collé · 1 ligne',
   'attachment.showInTextField': 'Afficher dans le champ de texte',
+  'image.open': 'Ouvrir l’image',
+  'image.preview': 'Image',
+  'image.close': 'Fermer',
   'reasoning.label': 'Raisonnement',
   'thread.loadingConversation': 'Chargement…',
   'thread.conversationInterrupted': 'Cette conversation a été interrompue',
@@ -1515,8 +1518,6 @@ export const fr: Messages = {
   'gen.mapOf': 'Carte de {name}',
 
   // ── Détail d'outil (capture d'écran) ───────────────────────────────────
-  'tool.openScreenshot':
-    'Ouvrir la capture d’écran complète dans un nouvel onglet',
   'tool.pageScreenshot': 'Capture d’écran de la page',
 
   // ── Détail de l'appel d'outil (tool-fallback + surface Plan) ───────────
