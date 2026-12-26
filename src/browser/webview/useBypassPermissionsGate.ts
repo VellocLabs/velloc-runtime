@@ -33,8 +33,17 @@ export function useBypassPermissionsGate({
   const [bypassPending, setBypassPending] = useState<
     { revertTo: string | null } | null
   >(null)
+  // A pick of bypass made before the acknowledgment is read. It is held, not
+  // applied, until the flag says whether to warn; another pick replaces it.
+  const [bypassHeld, setBypassHeld] = useState(false)
   const handleSetPermissionMode = useCallback(
     (mode: string) => {
+      const entersBypass = mode === 'bypassPermissions' && permissionMode !== 'bypassPermissions'
+      if (entersBypass && skipDangerousValue === undefined) {
+        setBypassHeld(true)
+        return
+      }
+      setBypassHeld(false)
       if (
         shouldGateBypassSwitch({
           next: mode,
@@ -47,8 +56,12 @@ export function useBypassPermissionsGate({
       }
       void setPermissionMode?.(mode)
     },
-    [setPermissionMode, permissionMode, skipDangerousFlag],
+    [setPermissionMode, permissionMode, skipDangerousValue, skipDangerousFlag],
   )
+  useEffect(() => {
+    if (!bypassHeld || !isForegroundSession || skipDangerousValue === undefined) return
+    handleSetPermissionMode('bypassPermissions')
+  }, [bypassHeld, isForegroundSession, skipDangerousValue, handleSetPermissionMode])
 
   // Startup gate — the primary trigger: a session that boots already in
   // bypassPermissions without a prior acknowledgment shows the warning once.
@@ -73,9 +86,12 @@ export function useBypassPermissionsGate({
 
   // Isolate the dialog per session: a thread leaving the foreground with a
   // warning pending must not re-show it on switch-back (the accept/cancel
-  // handlers only run on interaction with the now-unmounted dialog).
+  // handlers only run on interaction with the now-unmounted dialog). A held
+  // pick is dropped with it.
   useEffect(() => {
-    if (!isForegroundSession) setBypassPending(null)
+    if (isForegroundSession) return
+    setBypassPending(null)
+    setBypassHeld(false)
   }, [isForegroundSession])
 
   const handleBypassAccept = useCallback(async () => {

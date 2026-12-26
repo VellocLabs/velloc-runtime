@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, renderHook } from '@testing-library/react'
+import { act, cleanup, renderHook } from '@testing-library/react'
 import { shouldGateBypassStartup } from '../browser/webview/BypassPermissionsDialog'
 import { useBypassPermissionsGate } from '../browser/webview/useBypassPermissionsGate'
 import { AgentPermissionCoordinator } from '../browser/worker/AgentPermissionCoordinator'
@@ -27,13 +27,14 @@ describe('shouldGateBypassStartup', () => {
 type GateProps = {
   sessionId: string
   skip: boolean | undefined
+  mode?: string
+  foreground?: boolean
 }
 
-function renderGate(initial: GateProps) {
-  const setPermissionMode = vi.fn()
+function renderGate(initial: GateProps, setPermissionMode = vi.fn()) {
   const setSkipDangerousMode = vi.fn()
   return renderHook(
-    ({ sessionId, skip }: GateProps) =>
+    ({ sessionId, skip, mode, foreground }: GateProps) =>
       useBypassPermissionsGate({
         state: {
           snapshot: {
@@ -41,8 +42,8 @@ function renderGate(initial: GateProps) {
             ...(skip === undefined ? {} : { skipDangerousModePermissionPrompt: skip }),
           },
         } as never,
-        permissionMode: 'bypassPermissions',
-        isForegroundSession: true,
+        permissionMode: mode ?? 'bypassPermissions',
+        isForegroundSession: foreground ?? true,
         setPermissionMode,
         setSkipDangerousMode,
       }),
@@ -65,6 +66,50 @@ describe('useBypassPermissionsGate startup warning', () => {
     expect(hook.result.current.bypassPending).toBeNull()
     hook.rerender({ sessionId: 'reopen-unaccepted', skip: false })
     expect(hook.result.current.bypassPending).toEqual({ revertTo: 'default' })
+  })
+})
+
+describe('useBypassPermissionsGate pick made before the acknowledgment is read', () => {
+  const booting = { sessionId: 'early-pick', skip: undefined, mode: 'default' }
+
+  function pickWhileBooting() {
+    const setPermissionMode = vi.fn()
+    const hook = renderGate(booting, setPermissionMode)
+    act(() => hook.result.current.handleSetPermissionMode('bypassPermissions'))
+    // Neither warned about nor applied yet.
+    expect(hook.result.current.bypassPending).toBeNull()
+    expect(setPermissionMode).not.toHaveBeenCalled()
+    return { hook, setPermissionMode }
+  }
+
+  it('applies once, without a warning, when the warning turns out accepted', () => {
+    const { hook, setPermissionMode } = pickWhileBooting()
+    hook.rerender({ ...booting, skip: true })
+    hook.rerender({ ...booting, skip: true })
+    expect(hook.result.current.bypassPending).toBeNull()
+    expect(setPermissionMode.mock.calls).toEqual([['bypassPermissions']])
+  })
+
+  it('warns, and applies nothing, when the warning turns out unaccepted', () => {
+    const { hook, setPermissionMode } = pickWhileBooting()
+    hook.rerender({ ...booting, skip: false })
+    expect(hook.result.current.bypassPending).toEqual({ revertTo: null })
+    expect(setPermissionMode).not.toHaveBeenCalled()
+  })
+
+  it('a later pick of another mode replaces it', () => {
+    const { hook, setPermissionMode } = pickWhileBooting()
+    act(() => hook.result.current.handleSetPermissionMode('plan'))
+    hook.rerender({ ...booting, skip: true })
+    expect(setPermissionMode.mock.calls).toEqual([['plan']])
+  })
+
+  it('is dropped when the session leaves the screen', () => {
+    const { hook, setPermissionMode } = pickWhileBooting()
+    hook.rerender({ ...booting, foreground: false })
+    hook.rerender({ ...booting, skip: true })
+    expect(hook.result.current.bypassPending).toBeNull()
+    expect(setPermissionMode).not.toHaveBeenCalled()
   })
 })
 
