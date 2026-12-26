@@ -5,8 +5,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 import { AddModelDialog, deriveModelDisplayName } from '../browser/webview/settings/sections/AddModelDialog'
 import type { CustomModelDef } from '../settings/settingsTypes'
+import { CUSTOM_DIALECT_VENDOR, type CustomApiCompatibility } from '../config/customProviderRegistry'
 import { findConfiguredModel } from '../config/nexusModelConfig/findConfiguredModel'
-import { installBuiltinCatalogFigures } from './_helpers/builtinCatalogFigures'
+import { BUILTIN_CATALOG_FIGURES, installBuiltinCatalogFigures } from './_helpers/builtinCatalogFigures'
 import { resetCatalogFigures } from '../config/nexusModelConfig/catalogFigures'
 
 // Built-in rows read the context window / output cap / image input they
@@ -272,6 +273,71 @@ describe("AddModelDialog fills in the dialect vendor's figures", () => {
     })
     expect(field('add-model-context')).toBe('100000')
     expect(checkbox('Reasoning').checked).toBe(false)
+  })
+
+  describe('when the page learns the figures after the id is in the field', () => {
+    // Any vendor and catalog model will do: the first of each.
+    const [dialect, vendorId] = Object.entries(CUSTOM_DIALECT_VENDOR)[0] as [CustomApiCompatibility, string]
+    const coveredId = Object.keys(BUILTIN_CATALOG_FIGURES[vendorId])[0]
+    const known = findConfiguredModel(vendorId, coveredId)!
+    afterEach(installBuiltinCatalogFigures)
+
+    /** Renders with no figures in this realm; the returned call brings them and re-renders, as a catalog update does. */
+    function renderBeforeFigures(props: { editingModel?: CustomModelDef; pendingModel?: CustomModelDef } = {}) {
+      resetCatalogFigures()
+      const element = () => createElement(AddModelDialog, {
+        open: true, onOpenChange: () => {}, existingModelIds: [], apiCompatibility: dialect, onSubmit: vi.fn(), ...props,
+      })
+      const { rerender } = render(element())
+      return () => {
+        installBuiltinCatalogFigures()
+        rerender(element())
+      }
+    }
+
+    it('fills the untouched fields', () => {
+      const figuresArrive = renderBeforeFigures()
+      typeId(coveredId)
+      expect(field('add-model-context')).toBe('262144')
+      figuresArrive()
+      expect(field('add-model-context')).toBe(String(known.contextWindow))
+      expect(field('add-model-max-output')).toBe(String(known.defaultMaxOutputTokens))
+      expect(field('add-model-id')).toBe(coveredId)
+    })
+
+    it('fills a pending model', () => {
+      const figuresArrive = renderBeforeFigures({ pendingModel: { modelId: coveredId, incomplete: true } })
+      expect(field('add-model-context')).toBe('262144')
+      figuresArrive()
+      expect(field('add-model-context')).toBe(String(known.contextWindow))
+    })
+
+    it('keeps a field the user edited', () => {
+      const figuresArrive = renderBeforeFigures()
+      typeId(coveredId)
+      fireEvent.change(screen.getByTestId('add-model-context'), { target: { value: '500000' } })
+      figuresArrive()
+      expect(field('add-model-context')).toBe('500000')
+    })
+
+    it('keeps a figure a discovered model states, and a configured model whole', () => {
+      const discovered = renderBeforeFigures({
+        editingModel: { modelId: coveredId, contextWindow: 100_000, incomplete: true },
+      })
+      discovered()
+      expect(field('add-model-context')).toBe('100000')
+      cleanup()
+      const configured = renderBeforeFigures({
+        editingModel: {
+          modelId: coveredId, contextWindow: 200_000, maxOutputTokens: 8_000,
+          capabilities: { toolCalling: true, reasoning: false },
+        },
+      })
+      configured()
+      expect(field('add-model-context')).toBe('200000')
+      expect(field('add-model-max-output')).toBe('8000')
+      expect(checkbox('Reasoning').checked).toBe(false)
+    })
   })
 
   it('without a dialect, nothing is looked up', () => {

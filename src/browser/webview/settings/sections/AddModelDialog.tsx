@@ -133,16 +133,10 @@ export function AddModelDialog({
     apiCompatibility ? vendorFiguresForCustomModel(apiCompatibility, id) : undefined;
   const vendor = vendorFor(modelId);
 
-  /** Re-fill every field still holding its auto value, for `nextId`. */
-  const followModelId = (nextId: string) => {
+  /** Put `next` into every field still holding its auto value. */
+  const refill = (next: AutoFigures) => {
     const prev = autoRef.current;
     if (!prev) return;
-    const next = autoFiguresFor(vendorFor(nextId), {
-      contextWindow: String(DEFAULT_CONTEXT_WINDOW),
-      maxOutput: String(DEFAULT_MAX_OUTPUT),
-      reasoning: DEFAULT_CAPS.reasoning,
-      vision: DEFAULT_CAPS.vision,
-    });
     setContextWindow((cur) => (cur === prev.contextWindow ? next.contextWindow : cur));
     setMaxOutput((cur) => (cur === prev.maxOutput ? next.maxOutput : cur));
     setCaps((cur) => ({
@@ -152,6 +146,16 @@ export function AddModelDialog({
     }));
     autoRef.current = next;
   };
+
+  const followModelId = (nextId: string) =>
+    refill(
+      autoFiguresFor(vendorFor(nextId), {
+        contextWindow: String(DEFAULT_CONTEXT_WINDOW),
+        maxOutput: String(DEFAULT_MAX_OUTPUT),
+        reasoning: DEFAULT_CAPS.reasoning,
+        vision: DEFAULT_CAPS.vision,
+      }),
+    );
 
   /** What a model the user hasn't made capability choices for starts as. */
   const DEFAULT_CAPS = {
@@ -259,6 +263,25 @@ export function AddModelDialog({
     // the form on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, editingModel, pendingModel]);
+
+  // The page can learn a catalog row's figures after the id is in the field:
+  // when they change for the id shown, the untouched fields take them. A
+  // figure the edited model states itself stays.
+  const vendorKey = JSON.stringify(vendor ?? null);
+  const seenVendor = React.useRef({ modelId, vendorKey });
+  React.useEffect(() => {
+    const seen = seenVendor.current;
+    seenVendor.current = { modelId, vendorKey };
+    const prev = autoRef.current;
+    if (!open || !prev || seen.modelId !== modelId || seen.vendorKey === vendorKey) return;
+    const next = autoFiguresFor(vendor, prev);
+    const stated = editingModel?.modelId === modelId ? editingModel : undefined;
+    if (stated?.contextWindow != null) next.contextWindow = prev.contextWindow;
+    if (stated?.maxOutputTokens != null) next.maxOutput = prev.maxOutput;
+    refill(next);
+    // The rest is read as of the render that changed the figures.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, modelId, vendorKey]);
 
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
