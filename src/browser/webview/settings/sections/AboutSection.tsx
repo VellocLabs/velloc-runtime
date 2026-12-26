@@ -194,6 +194,7 @@ export function AboutSection({
   const [version, setVersion] = React.useState<{
     appVersion: string;
     chromiumVersion: string;
+    osName?: string;
   } | null>(null);
   const [webappUrl, setWebappUrlState] = React.useState<string>("");
   const [savedUrl, setSavedUrl] = React.useState<string>("");
@@ -609,6 +610,17 @@ export function AboutSection({
             <p className="mt-3 text-muted-foreground text-xs">
               {t("settings.about.channelHint")}
             </p>
+            {/* The client itself is a system package, which this does not change. */}
+            {version?.osName?.startsWith("Linux") && channel !== activeChannel ? (
+              <p
+                className="mt-3 text-muted-foreground text-xs"
+                data-testid="about-channel-package"
+              >
+                {t("settings.about.channelPackage", {
+                  channel: t(CHANNEL_TEXT[channel].label),
+                })}
+              </p>
+            ) : null}
             {/* Pending-restart notice for a switch made HERE — at the bottom of
                 this card, under the control that caused it, instead of up in
                 the Runtime card the user never touched. */}

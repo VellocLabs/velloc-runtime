@@ -31,9 +31,6 @@ function fakeService(initial: AppUpdateState) {
     relaunch: async () => {
       calls.push('relaunch')
     },
-    openDownload: async () => {
-      calls.push('openDownload')
-    },
   } as unknown as AppUpdateService
   const set = (next: AppUpdateState) => {
     state = next
@@ -102,22 +99,11 @@ describe('appUpdate capability', () => {
     expect(fake.calls).toEqual(['relaunch'])
   })
 
-  it('openDownload is full scope and waits for a notice', async () => {
-    expect(APP_UPDATE_ACTION_SCOPES.openDownload).toBe('full')
-    const fake = fakeService({ available: true, phase: 'ready', target: '1.149.2.5' })
+  it('a notice is no reason to relaunch', async () => {
+    const fake = fakeService({ available: true, phase: 'notice', target: '1.149.2.5' })
     const r = rig(() => fake.service)
-    const open = () => {
-      const entry = r.registry.resolve('appUpdate', 'openDownload')!
-      return entry.handle(
-        { id: '1', route: { cap: 'appUpdate', act: 'openDownload' }, payload: {}, conn: conn() } as never,
-        {} as never,
-      )
-    }
-    await expect(open()).rejects.toMatchObject({ code: 'conflict' })
-    fake.set({ available: true, phase: 'notice', target: '1.149.2.5' })
-    await expect(open()).resolves.toEqual({ ok: true })
     await expect(r.relaunch()).rejects.toMatchObject({ code: 'conflict' })
-    expect(fake.calls).toEqual(['openDownload'])
+    expect(fake.calls).toEqual([])
   })
 
   it('follows the holder: a service configured later is published and watched', async () => {

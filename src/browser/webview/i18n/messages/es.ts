@@ -305,9 +305,10 @@ export const es: Messages = {
   'appUpdate.restarting': 'Reiniciando...',
   'appUpdate.restartAria': 'Reiniciar para actualizar a {version}',
   'appUpdate.restartFailed': 'No se pudo reiniciar. Cierre y vuelva a abrir {product} para completar la actualización.',
-  'appUpdate.download': 'Descargar la nueva versión',
-  'appUpdate.downloadAria': 'Descargar la versión {version}',
-  'appUpdate.downloadFailed': 'No se pudo abrir la página de descarga.',
+  'appUpdate.available': 'Nueva versión disponible',
+  'appUpdate.availableAria': 'La versión {version} está disponible',
+  'appUpdate.systemUpdate':
+    'Instale la versión {version} con el actualizador de software de Ubuntu o ejecute esto en una terminal:',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} sesiones te necesitan',
   'attention.expand': 'Mostrar todas',
@@ -3011,6 +3012,8 @@ export const es: Messages = {
   'settings.about.channelNotAvailable': 'No disponible',
   'settings.about.channelHint':
     'El cambio de canal se aplica tras reiniciar.',
+  'settings.about.channelPackage':
+    'Esto solo cambia el Runtime. El paquete de {product} instalado conserva su propio canal. Para cambiarlo también, instale el paquete {channel} desde velloc.app.',
   'settings.about.channelSwitchFailed':
     'No se pudo cambiar de canal. El origen del runtime quedó sin cambios.',
   'settings.about.reloadTitle': 'Recargar el runtime',

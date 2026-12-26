@@ -305,9 +305,10 @@ export const zh: Messages = {
   'appUpdate.restarting': '正在重新启动…',
   'appUpdate.restartAria': '重新启动以更新到 {version}',
   'appUpdate.restartFailed': '无法重新启动。请退出并重新打开 {product} 以完成更新。',
-  'appUpdate.download': '下载新版本',
-  'appUpdate.downloadAria': '下载版本 {version}',
-  'appUpdate.downloadFailed': '无法打开下载页面。',
+  'appUpdate.available': '有新版本',
+  'appUpdate.availableAria': '有新版本 {version}',
+  'appUpdate.systemUpdate':
+    '请用 Ubuntu 的软件更新器安装版本 {version}，或在终端中运行：',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} 个会话需要你处理',
   'attention.expand': '显示全部',
@@ -2938,6 +2939,8 @@ export const zh: Messages = {
   'settings.about.channelActiveBadge': '使用中',
   'settings.about.channelNotAvailable': '不可用',
   'settings.about.channelHint': '通道更改在重启后生效。',
+  'settings.about.channelPackage':
+    '这里只切换运行时。已安装的 {product} 软件包保持原来的通道。如需一并更改，请从 velloc.app 安装{channel}软件包。',
   'settings.about.channelSwitchFailed': '无法切换通道，运行时来源保持不变。',
   'settings.about.reloadTitle': '重新加载运行时',
   'settings.about.reloadHint': '重新加载运行时并绕过缓存资源。',

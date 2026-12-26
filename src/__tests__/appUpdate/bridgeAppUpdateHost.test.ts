@@ -193,9 +193,9 @@ describe('installRuntimeAppUpdate', () => {
     )
   })
 
-  it('a Linux host only gets the update notice, from the Linux manifest', async () => {
+  it('a Linux host only gets the update notice', async () => {
     const port = hostPort({ osName: 'Linux 6.8.0' })
-    const manifest = () => ({ capabilities: [], primitives: ['network.streamOpen', 'ui.openExternal'] })
+    const manifest = () => ({ capabilities: [], primitives: ['network.streamOpen'] })
     await expect(
       installRuntimeAppUpdate({ ...deps(port.transport), manifest, channel: () => 'stable' }),
     ).resolves.toBeNull()

@@ -5,7 +5,7 @@
  * `appUpdate.relaunch`. Driven by a fake connection.
  */
 import { createElement } from 'react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import type { RuntimeConnection } from '../../browser/runtimeClient/RuntimeConnection'
@@ -14,7 +14,10 @@ import { RuntimeCapabilitiesContext } from '../../browser/webview/useCan'
 import { APP_UPDATE_STATUS_TOPIC, type AppUpdateState } from '../../appUpdate/appUpdateProtocol'
 import { queryFor } from '../_helpers/capabilityQuery'
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
 
 function rig(initial: AppUpdateState, onRelaunch?: () => Promise<unknown>) {
   const requests: Array<{ route: string; payload: unknown }> = []
@@ -103,30 +106,40 @@ describe('AppUpdateBar', () => {
     await waitFor(() => expect(r.requests).toHaveLength(1))
   })
 
-  it('a notice opens the download page and stays', async () => {
-    const r = rig({ available: true, phase: 'notice', current: '1.149.2.4', target: '1.149.2.5' })
-    show(r, 'bar', ['openDownload'])
-    const button = await screen.findByTestId('app-update-download')
-    expect(button.textContent).toBe('Download the new version')
-    expect(button.getAttribute('aria-label')).toBe('Download version 1.149.2.5')
+  const NOTICE: AppUpdateState = { available: true, phase: 'notice', current: '1.149.2.4', target: '1.149.2.5' }
+
+  it('a notice says how to install the version and copies the command', async () => {
+    const written: string[] = []
+    vi.spyOn(navigator.clipboard, 'writeText').mockImplementation(async text => void written.push(text))
+    const r = rig(NOTICE)
+    show(r)
+    const button = await screen.findByTestId('app-update-available')
+    expect(button.textContent).toBe('New version available')
+    expect(button.getAttribute('aria-label')).toBe('Version 1.149.2.5 is available')
+    expect(screen.queryByTestId('app-update-restart')).toBeNull()
     fireEvent.click(button)
-    await waitFor(() => expect(r.requests).toEqual([{ route: 'appUpdate.openDownload', payload: {} }]))
-    await waitFor(() => expect((screen.getByTestId('app-update-download') as HTMLButtonElement).disabled).toBe(false))
+    const how = await screen.findByTestId('app-update-how')
+    expect(how.textContent).toContain('Install version 1.149.2.5 with Ubuntu’s software updater')
+    expect(how.textContent).toContain('sudo apt update && sudo apt install --only-upgrade velloc')
+    fireEvent.click(screen.getByTestId('app-update-copy'))
+    await waitFor(() => expect(screen.getByTestId('app-update-copy').textContent).toBe('Copied'))
+    expect(written).toEqual(['sudo apt update && sudo apt install --only-upgrade velloc'])
+    expect(r.requests).toEqual([])
   })
 
-  it('says when the download page could not be opened', async () => {
-    const r = rig({ available: true, phase: 'notice', target: '1.149.2.5' }, () => Promise.reject(new Error('no')))
-    show(r, 'bar', ['openDownload'])
-    fireEvent.click(await screen.findByTestId('app-update-download'))
+  it('the restart takes the place of the notice once the version is installed', async () => {
+    const r = rig(NOTICE)
+    show(r, 'rail')
+    expect((await screen.findByTestId('app-update-rail')).getAttribute('aria-label')).toBe('Version 1.149.2.5 is available')
+    r.push(READY)
     await waitFor(() =>
-      expect(screen.getByTestId('app-update-bar').textContent).toContain('Could not open the download page.'),
-    )
+      expect(screen.getByTestId('app-update-rail').getAttribute('aria-label')).toBe('Relaunch to update to 1.149.2.5'))
   })
 
-  it('a notice is not offered to a connection that may not open pages on the host', async () => {
-    const r = rig({ available: true, phase: 'notice', target: '1.149.2.5' })
-    show(r, 'bar', ['relaunch'])
+  it('a notice is not offered to a connection that may not relaunch the host', async () => {
+    const r = rig(NOTICE)
+    show(r, 'bar', [])
     await new Promise(resolve => setTimeout(resolve, 0))
-    expect(screen.queryByTestId('app-update-bar')).toBeNull()
+    expect(screen.queryByTestId('app-update-available')).toBeNull()
   })
 })

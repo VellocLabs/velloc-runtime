@@ -302,9 +302,10 @@ export const ja: Messages = {
   'appUpdate.restarting': '再起動しています...',
   'appUpdate.restartAria': '再起動して {version} にアップデート',
   'appUpdate.restartFailed': '再起動できませんでした。{product} を終了して開き直すと更新が完了します。',
-  'appUpdate.download': '新しいバージョンをダウンロード',
-  'appUpdate.downloadAria': 'バージョン {version} をダウンロード',
-  'appUpdate.downloadFailed': 'ダウンロードページを開けませんでした。',
+  'appUpdate.available': '新しいバージョンがあります',
+  'appUpdate.availableAria': 'バージョン {version} を利用できます',
+  'appUpdate.systemUpdate':
+    'Ubuntu のソフトウェアの更新でバージョン {version} をインストールするか、ターミナルで次を実行してください:',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} 件のセッションが対応を待っています',
   'attention.expand': 'すべて表示',
@@ -2973,6 +2974,8 @@ export const ja: Messages = {
   'settings.about.channelActiveBadge': '使用中',
   'settings.about.channelNotAvailable': '利用不可',
   'settings.about.channelHint': 'チャンネルの変更は再起動後に反映されます。',
+  'settings.about.channelPackage':
+    'ここで切り替わるのはランタイムだけです。インストール済みの {product} パッケージのチャンネルは変わりません。こちらも変更するには、velloc.app から{channel}のパッケージをインストールしてください。',
   'settings.about.channelSwitchFailed':
     'チャンネルを切り替えられませんでした。ランタイムの取得元は変更されていません。',
   'settings.about.reloadTitle': 'ランタイムを再読み込み',

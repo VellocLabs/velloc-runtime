@@ -2,7 +2,7 @@
  * Builds and starts the realm's update service when this runtime may update
  * the client (F-30): served from an official channel origin, on a Windows
  * host that serves every primitive the service uses. On a Linux host the
- * service only tells of a new version.
+ * service only tells of a new version, which the system's updater installs.
  */
 import { currentUpdateChannel } from '../branding/updateChannels'
 import type { BrowserHostManifest } from '../browser/bridge/protocol/manifest'
@@ -10,7 +10,7 @@ import type { BrowserBridgeTransport } from '../browser/bridge/protocol/core'
 import { configureAppUpdateService, currentAppUpdateService } from './appUpdateHolder'
 import { AppUpdateService } from './AppUpdateService'
 import { APP_UPDATE_PRIMITIVES, UPDATE_NOTICE_PRIMITIVES, createBridgeAppUpdateHost } from './bridgeAppUpdateHost'
-import { LINUX_UPDATE_MANIFEST_URLS, UPDATE_MANIFEST_URLS } from './updateManifest'
+import { UPDATE_MANIFEST_URLS } from './updateManifest'
 import { UpdateNoticeService } from './UpdateNoticeService'
 import { createBridgeRoute } from '../browser/bridge/browserBridgeProtocol'
 
@@ -60,7 +60,7 @@ async function startAppUpdate(deps: RuntimeAppUpdateDeps): Promise<string | null
 
   const host = createBridgeAppUpdateHost(deps)
   const service = linux
-    ? new UpdateNoticeService({ host, manifestUrl: LINUX_UPDATE_MANIFEST_URLS[channel] })
+    ? new UpdateNoticeService({ host })
     : new AppUpdateService({ host, manifestUrl: UPDATE_MANIFEST_URLS[channel] })
   configureAppUpdateService(service)
   service.start()

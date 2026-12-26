@@ -307,9 +307,10 @@ export const en = {
   'appUpdate.restarting': 'Relaunching...',
   'appUpdate.restartAria': 'Relaunch to update to {version}',
   'appUpdate.restartFailed': 'Could not relaunch. Quit and reopen {product} to finish the update.',
-  'appUpdate.download': 'Download the new version',
-  'appUpdate.downloadAria': 'Download version {version}',
-  'appUpdate.downloadFailed': 'Could not open the download page.',
+  'appUpdate.available': 'New version available',
+  'appUpdate.availableAria': 'Version {version} is available',
+  'appUpdate.systemUpdate':
+    'Install version {version} with Ubuntu’s software updater, or run this in a terminal:',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count} sessions need you',
   'attention.expand': 'Show all',
@@ -3058,6 +3059,8 @@ export const en = {
   'settings.about.channelNotAvailable': 'Not Available',
   'settings.about.channelHint':
     'A channel change applies after a restart.',
+  'settings.about.channelPackage':
+    'This switches the runtime only. The installed {product} package keeps its own channel. To change that too, install the {channel} package from velloc.app.',
   'settings.about.channelSwitchFailed':
     'Could not switch channel. The runtime source was left unchanged.',
   'settings.about.reloadTitle': 'Reload Runtime',

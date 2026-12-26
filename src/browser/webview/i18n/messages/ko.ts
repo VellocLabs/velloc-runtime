@@ -302,9 +302,10 @@ export const ko: Messages = {
   'appUpdate.restarting': '다시 시작하는 중...',
   'appUpdate.restartAria': '다시 시작하여 {version}(으)로 업데이트',
   'appUpdate.restartFailed': '다시 시작하지 못했습니다. {product}을(를) 종료했다가 다시 열면 업데이트가 완료됩니다.',
-  'appUpdate.download': '새 버전 다운로드',
-  'appUpdate.downloadAria': '버전 {version} 다운로드',
-  'appUpdate.downloadFailed': '다운로드 페이지를 열지 못했습니다.',
+  'appUpdate.available': '새 버전 사용 가능',
+  'appUpdate.availableAria': '버전 {version}을(를) 사용할 수 있습니다',
+  'appUpdate.systemUpdate':
+    'Ubuntu의 소프트웨어 업데이트로 버전 {version}을(를) 설치하거나 터미널에서 다음을 실행하세요:',
   // Session attention: the queued "a session needs you" events.
   'attention.summary': '{count}개의 세션이 응답을 기다립니다',
   'attention.expand': '모두 표시',
@@ -2967,6 +2968,8 @@ export const ko: Messages = {
   'settings.about.channelActiveBadge': '사용 중',
   'settings.about.channelNotAvailable': '사용 불가',
   'settings.about.channelHint': '채널 변경은 다시 시작한 뒤 적용됩니다.',
+  'settings.about.channelPackage':
+    '여기서는 런타임만 전환됩니다. 설치된 {product} 패키지의 채널은 그대로 유지됩니다. 이것도 변경하려면 velloc.app에서 {channel} 패키지를 설치하세요.',
   'settings.about.channelSwitchFailed':
     '채널을 전환하지 못했습니다. 런타임 소스는 그대로 유지되었습니다.',
   'settings.about.reloadTitle': '런타임 다시 불러오기',

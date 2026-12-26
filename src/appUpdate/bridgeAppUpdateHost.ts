@@ -32,7 +32,7 @@ export const APP_UPDATE_PRIMITIVES = [
 ] as const
 
 /** Primitives the update notice cannot run without. */
-export const UPDATE_NOTICE_PRIMITIVES = ['network.streamOpen', 'ui.openExternal'] as const
+export const UPDATE_NOTICE_PRIMITIVES = ['network.streamOpen'] as const
 
 const READ_WAIT_MS = 30_000
 const READ_MAX_BYTES = 4 * 1024 * 1024
@@ -172,9 +172,6 @@ export function createBridgeAppUpdateHost(deps: BridgeAppUpdateHostDeps): AppUpd
     async installRunning(id) {
       const record = (await primitives().shell.persistentList()).find(each => each.id === id)
       return record ? record.running : null
-    },
-    async openPage(url) {
-      await primitives().ui.openExternal(url)
     },
     async relaunch() {
       await request('appInfo', 'relaunch', {})

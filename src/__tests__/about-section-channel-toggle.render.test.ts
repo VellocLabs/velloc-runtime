@@ -28,10 +28,13 @@ const setWebappUrl =
   vi.fn<(transport: unknown, url: string) => Promise<void>>()
 const relaunchApp = vi.fn<(transport: unknown) => Promise<{ ok: true }>>()
 
+let osName = 'Windows 11'
+
 vi.mock('../browser/webview/nexusBridgeActions', () => ({
   getVersionInfo: vi.fn(async () => ({
     appVersion: '1.0.0',
     chromiumVersion: '120.0.0',
+    osName,
   })),
   getWebappUrl: (transport: unknown) => getWebappUrl(transport),
   setWebappUrl: (transport: unknown, url: string) =>
@@ -112,6 +115,32 @@ beforeEach(() => {
   // it knows which one it is on, so an unstubbed `fetch` would be a real
   // network call from a unit test.
   stubFetch(true)
+})
+
+describe('About channel toggle — the Ubuntu package', () => {
+  afterEach(() => {
+    osName = 'Windows 11'
+  })
+
+  async function pickBeta() {
+    getWebappUrl.mockResolvedValue({ url: '', defaultUrl: 'https://app.velloc.app/' })
+    renderAbout()
+    expect(screen.queryByTestId('about-channel-package')).toBeNull()
+    fireEvent.click(await screen.findByTestId('about-channel-beta'))
+    await waitFor(() => expect(setWebappUrl).toHaveBeenCalledTimes(1))
+    await screen.findByTestId('about-restart-tip')
+  }
+
+  it('says that system updates keep the installed package\'s channel', async () => {
+    osName = 'Linux 6.8.0'
+    await pickBeta()
+    expect(screen.getByTestId('about-channel-package').textContent).toContain('install the Beta package from velloc.app')
+  })
+
+  it('says nothing of a package elsewhere', async () => {
+    await pickBeta()
+    expect(screen.queryByTestId('about-channel-package')).toBeNull()
+  })
 })
 
 describe('About channel toggle — visibility', () => {

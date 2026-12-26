@@ -1,6 +1,6 @@
 /**
  * Client auto-update on the runtime protocol: the `appUpdate/status` topic and
- * its actions; shapes and scope in `appUpdate/appUpdateProtocol.ts` (F-30).
+ * its action; shapes and scope in `appUpdate/appUpdateProtocol.ts` (F-30).
  */
 import { wireError, type TopicId } from '../runtimeProtocol'
 import {
@@ -53,22 +53,14 @@ export function registerAppUpdateCapability(
     cap: APP_UPDATE_CAPABILITY,
     actions: {
       relaunch: { scope: APP_UPDATE_ACTION_SCOPES.relaunch, guard: isAppUpdateRelaunchPayload },
-      openDownload: { scope: APP_UPDATE_ACTION_SCOPES.openDownload, guard: isAppUpdateRelaunchPayload },
     },
     handle: async request => {
       const { act } = request.route
-      if (act !== 'relaunch' && act !== 'openDownload') {
+      if (act !== 'relaunch') {
         throw wireError('unknown_route', `appUpdate has no action '${act}'`)
       }
       const service = getService()
       if (!service) throw wireError('host_unavailable', 'appUpdate: updates are not available in this runtime')
-      if (act === 'openDownload') {
-        if (!('openDownload' in service) || service.getState().phase !== 'notice') {
-          throw wireError('conflict', 'appUpdate: no newer version is waiting to be downloaded')
-        }
-        await service.openDownload()
-        return { ok: true }
-      }
       if (service.getState().phase !== 'ready') {
         throw wireError('conflict', 'appUpdate: no installed update is waiting for a restart')
       }

@@ -1,38 +1,52 @@
 /**
- * The update notice of a Linux client (F-30): check the channel's Linux
- * manifest and say when a newer version is out. It downloads and installs
- * nothing; the person gets the package from the download page.
+ * The update notice of an Ubuntu client (F-30). The system's updater installs
+ * new versions; this service says when apt has one (`notice`), and when one is
+ * installed and the running client is still the old one (`ready`).
  *
  * Contract: one check at a time, and a check never throws. The phase is
- * `idle` or `notice`; a check that fails changes nothing.
+ * `idle`, `notice` or `ready`; a failed request for the index keeps what the last
+ * one said. There is no `notice` while the package's apt source is missing or off.
  */
 import type { AppUpdateState } from './appUpdateProtocol'
-import { parseUpdateManifest, shouldInstall } from './updateManifest'
+import {
+  APT_INDEX_URLS,
+  APT_SOURCE_FILE,
+  INSTALLED_PACKAGE_FILE,
+  isNewer,
+  newestInIndex,
+  parseInstalledPackage,
+  sourceEnabled,
+  type InstalledPackage,
+} from './aptPackage'
 
 export type UpdateNoticeHost = {
   currentVersion(): Promise<string>
   fetchText(url: string, maxBytes: number): Promise<{ status: number; text: string }>
-  /** Opens a web page in the person's default browser. */
-  openPage(url: string): Promise<void>
+  /** The file's text, or null when there is none. */
+  readText(path: string): Promise<string | null>
+  relaunch(): Promise<void>
 }
 
 export type UpdateNoticeServiceOptions = {
   host: UpdateNoticeHost
-  manifestUrl: string
   now?: () => number
   setTimer?: (fn: () => void, ms: number) => unknown
   clearTimer?: (handle: unknown) => void
   firstCheckDelayMs?: number
+  /** Between two looks at the installed package. */
   checkIntervalMs?: number
+  /** Between two requests for the index. */
+  indexIntervalMs?: number
   report?: (line: string) => void
 }
 
-const MANIFEST_MAX_BYTES = 64 * 1024
-const DOWNLOAD_PAGE_ORIGIN = 'https://velloc.app'
+const INDEX_MAX_BYTES = 64 * 1024
 
 export class UpdateNoticeService {
   private state: AppUpdateState = { available: true, phase: 'idle' }
-  private page: string | null = null
+  /** What the channel's index offered when it was last read. */
+  private offered: InstalledPackage | null = null
+  private asked: { channel: string; at: number } | null = null
   private readonly listeners = new Set<(state: AppUpdateState) => void>()
   private running: Promise<void> | null = null
   private timer: unknown = null
@@ -73,47 +87,68 @@ export class UpdateNoticeService {
     return this.running
   }
 
-  /** Nothing is ever installed, so there is nothing to restart into. */
+  /** Restart into the installed version. Rejects unless the phase is `ready`. */
   async relaunch(): Promise<void> {
-    throw new Error('no installed update is waiting for a restart')
-  }
-
-  /** Open the download page. Rejects unless the phase is `notice`. */
-  async openDownload(): Promise<void> {
-    if (this.page === null) throw new Error('no newer version is known')
-    await this.options.host.openPage(this.page)
+    if (this.state.phase !== 'ready') throw new Error('no installed update is waiting for a restart')
+    await this.options.host.relaunch()
   }
 
   private schedule(ms: number): void {
     if (this.disposed) return
     this.timer = (this.options.setTimer ?? setTimeout)(() => {
       this.timer = null
-      void this.check().finally(() => this.schedule(this.options.checkIntervalMs ?? 6 * 60 * 60_000))
+      void this.check().finally(() => this.schedule(this.options.checkIntervalMs ?? 2 * 60_000))
     }, ms)
   }
 
   private async runCheck(): Promise<void> {
-    const { host, manifestUrl } = this.options
+    const { host } = this.options
+    const line = await host.readText(INSTALLED_PACKAGE_FILE)
+    // An older package, or one that is being replaced right now.
+    if (line === null) return
+    const installed = parseInstalledPackage(line)
+    if (!installed) throw new Error(`${INSTALLED_PACKAGE_FILE} is not understood`)
     const current = await host.currentVersion()
-    const response = await host.fetchText(manifestUrl, MANIFEST_MAX_BYTES)
-    // The channel has no Linux release.
-    if (response.status === 404) return
-    if (response.status !== 200) throw new Error(`manifest request answered ${response.status}`)
-    const manifest = parseUpdateManifest(JSON.parse(response.text))
-    if ('error' in manifest) throw new Error(manifest.error)
-    // Security: the page opens in the person's browser, so it is only ever ours.
-    if (new URL(manifest.url).origin !== DOWNLOAD_PAGE_ORIGIN) {
-      throw new Error('the download page is not on velloc.app')
+    if (isNewer(installed.version, current)) {
+      this.show('ready', current, installed.version)
+      return
     }
-    const newer = shouldInstall(current, manifest)
-    this.page = newer ? manifest.url : null
-    this.publish({
-      available: true,
-      phase: newer ? 'notice' : 'idle',
-      current,
-      ...(newer ? { target: manifest.version } : {}),
-      checkedAt: (this.options.now ?? Date.now)(),
-    })
+    if (!sourceEnabled(await host.readText(APT_SOURCE_FILE))) {
+      this.show('idle', current)
+      return
+    }
+    try {
+      await this.readIndex(installed)
+    } finally {
+      const { offered } = this
+      if (offered?.channel === installed.channel && isNewer(offered.version, current)) {
+        this.show('notice', current, offered.version)
+      } else {
+        this.show('idle', current)
+      }
+    }
+  }
+
+  private async readIndex({ channel }: InstalledPackage): Promise<void> {
+    const at = (this.options.now ?? Date.now)()
+    const due = this.asked?.channel !== channel
+      || at - this.asked.at >= (this.options.indexIntervalMs ?? 6 * 60 * 60_000)
+    if (!due) return
+    this.asked = { channel, at }
+    const response = await this.options.host.fetchText(APT_INDEX_URLS[channel], INDEX_MAX_BYTES)
+    // The channel has no index.
+    if (response.status === 404) return
+    if (response.status !== 200) throw new Error(`the apt index answered ${response.status}`)
+    const version = newestInIndex(response.text)
+    if (!version) throw new Error('the apt index names no version')
+    this.offered = { channel, version }
+  }
+
+  /** Publishes a state that differs from the present one. */
+  private show(phase: 'idle' | 'notice' | 'ready', current: string, target?: string): void {
+    const { state } = this
+    if (state.phase === phase && state.current === current && state.target === target) return
+    this.publish({ available: true, phase, current, ...(target ? { target } : {}) })
   }
 
   private publish(next: AppUpdateState): void {
