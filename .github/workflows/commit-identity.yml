@@ -1,0 +1,33 @@
+name: Commit identity
+
+# Every commit a pull request adds is credited to a person, not to a tool's
+# mailbox: GitHub lists each author and co-author on main as a contributor.
+# (G-3)
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: commit-identity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  commit-identity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The merge with the base branch, so that a branch older than the
+          # script is checked too; the range below leaves the merge itself out.
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - env:
+          BASE: origin/${{ github.base_ref }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check_commit_identity.mjs "$BASE..$HEAD"
