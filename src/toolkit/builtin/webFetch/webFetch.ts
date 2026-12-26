@@ -22,6 +22,7 @@ import {
   type HopNotice,
   askAboutPage,
   capturePageAsMarkdown,
+  hopChangesOnlySchemeOrPort,
   onTrustedDocsList,
   PAGE_TEXT_CHAR_CAP,
   resolveWebFetchDeps,
@@ -120,7 +121,11 @@ function buildRedirectEnvelope(
       ? 'See Other'
       : 'Found'
 
-  return `This URL redirects to another host, which was not followed.
+  const destination = hopChangesOnlySchemeOrPort(info.originalUrl, info.redirectUrl)
+    ? 'another scheme or port of the same host'
+    : 'another host'
+
+  return `This URL redirects to ${destination}, which was not followed.
 
 Requested: ${info.originalUrl}
 Target: ${info.redirectUrl}
@@ -158,7 +163,7 @@ async function call(
     deps,
   )
 
-  // Cross-host redirect: don't follow. Return the redirect prose so
+  // A redirect the hop policy refuses: don't follow. Return the redirect prose so
   // the model re-issues WebFetch with the new URL (open-redirect
   // safety).
   if ('type' in response && response.type === 'redirect') {
