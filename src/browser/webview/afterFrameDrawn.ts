@@ -1,4 +1,4 @@
-/** The longest wait for a drawn frame: a page that draws none (a hidden one) still goes on. */
+/** The longest wait for a drawn frame: a visible page that gets none still goes on. */
 export const FRAME_DRAWN_CAP_MS = 600
 
 /** What ended the wait: a drawn frame, the cap, or a page that is hidden and draws none. */

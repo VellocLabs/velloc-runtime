@@ -22,7 +22,8 @@ export type GuestReadySignalInput = {
 
 // Contract: calls `onGuestFullyReady` at most once per mount, after the shown session's content has
 // painted and the frame has settled, or `REVEAL_SETTLE_CAP_MS` after the content without it;
-// then once a frame holding that content is drawn (`afterFrameDrawn`).
+// then once `afterFrameDrawn` ends its wait: a frame holding that content is drawn, its cap passes,
+// or the page is hidden.
 export function useGuestReadySignal({
   activeState,
   threadWelcomeUnmounted,
@@ -250,7 +251,7 @@ export function useGuestReadySignal({
     })
     // The hand-over shows the page as drawn, so the frame with this content must be drawn first.
     cancelFrameWaitRef.current = afterFrameDrawn(end => {
-      // E2e seam: whether a drawn frame or the cap let the hand-over go.
+      // E2e seam: what let the hand-over go: a drawn frame, the cap, or a hidden page.
       const seam = (globalThis as { __NEXUS_E2E_BOOT_DISMISS__?: Record<string, unknown> })
         .__NEXUS_E2E_BOOT_DISMISS__
       if (seam) seam.handOverAfter = end

@@ -529,6 +529,36 @@ describe('WebFetch resolves its deps from the caller context (no realm-shared sl
     utils.forgetFetchedPages()
   })
 
+  it.each([
+    [301, 'Moved Permanently'],
+    [302, 'Found'],
+    [303, 'See Other'],
+    [307, 'Temporary Redirect'],
+    [308, 'Permanent Redirect'],
+  ])('names the status of a %i that was not followed', async (status, statusText) => {
+    const { PageReadTool } = await import('../toolkit/builtin/webFetch/webFetch')
+    const context = await makeContext(
+      {
+        httpGet: async (url: string) => ({
+          status,
+          statusText: '',
+          finalUrl: url,
+          headers: { Location: 'https://other.example/landing' },
+          body: new Uint8Array(),
+        }),
+      },
+      '/tmp/nexus-test',
+    )
+    const result = await PageReadTool.call(
+      { url: `https://example.test/moved-${status}`, prompt: 'read it' },
+      context,
+      allowAll,
+      invokingRow,
+    )
+    expect(result.data).toContain('Target: https://other.example/landing\n')
+    expect(result.data).toContain(`HTTP status: ${status} ${statusText}\n`)
+  })
+
   it('reports the missing network capability instead of falling back to another runtime', async () => {
     const utils = await import('../toolkit/builtin/webFetch/fetchHelpers')
     const { PageReadTool } = await import('../toolkit/builtin/webFetch/webFetch')
