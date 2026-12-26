@@ -211,13 +211,14 @@ describe('WebFetch — regression guards', () => {
   })
 
   // ---------------------------------------------------------------------------
-  // Redirects: the host answers with the 3xx itself, and an older one follows it.
+  // The host's raw answers: a 3xx it does not follow (an older one does), and
+  // header names in whatever case the server wrote them.
   // ---------------------------------------------------------------------------
-  describe('redirects', () => {
+  describe('redirects and header names', () => {
     type Answer = { status: number; headers?: Record<string, string>; text?: string; finalUrl?: string }
     const START = 'https://example.test/start'
 
-    async function fetchOver(answers: Record<string, Answer>) {
+    async function fetchOver(answers: Record<string, Answer>, fs?: WebFetchDeps['fs']) {
       const utils = await import('../toolkit/builtin/webFetch/fetchHelpers')
       const asked: string[] = []
       utils.forgetFetchedPages()
@@ -230,6 +231,7 @@ describe('WebFetch — regression guards', () => {
           },
         },
         runtimeCwd: '/tmp/nexus-test',
+        fs,
       })
       utils.forgetFetchedPages()
       return { page, asked }
@@ -255,6 +257,24 @@ describe('WebFetch — regression guards', () => {
         redirectUrl: 'https://other.example/landing',
         statusCode: status,
       })
+    })
+
+    it.each(['content-type', 'Content-Type', 'CONTENT-TYPE'])('an HTML page is converted when its type is sent as %s', async name => {
+      const { page } = await fetchOver({
+        [START]: { status: 200, headers: { [name]: 'text/html; charset=utf-8' }, text: '<html><body><h1>Title</h1></body></html>' },
+      })
+      expect(page).toMatchObject({ contentType: 'text/html; charset=utf-8' })
+      expect('content' in page && page.content).toMatch(/^Title\n=+$|^# Title$/)
+    })
+
+    it.each(['content-type', 'Content-Type', 'CONTENT-TYPE'])('a binary page is saved when its type is sent as %s', async name => {
+      const written: string[] = []
+      const { page } = await fetchOver(
+        { [START]: { status: 200, headers: { [name]: 'application/pdf' }, text: '%PDF-1.7' } },
+        { mkdir: async () => {}, writeFile: async (path: string) => { written.push(path) } } as unknown as WebFetchDeps['fs'],
+      )
+      expect(written).toEqual([expect.stringMatching(/\/webfetch\/webfetch-\d+-[a-z0-9]+\.pdf$/)])
+      expect(page).toMatchObject({ contentType: 'application/pdf', savedCopyPath: written[0], savedCopyBytes: 8 })
     })
 
     it('an older host that followed the redirect itself still gives the page', async () => {
@@ -527,6 +547,69 @@ describe('WebFetch resolves its deps from the caller context (no realm-shared sl
     expect(String(result.data)).toContain('From runtime A')
 
     utils.forgetFetchedPages()
+  })
+
+  it.each([
+    [301, 'Moved Permanently'],
+    [302, 'Found'],
+    [303, 'See Other'],
+    [307, 'Temporary Redirect'],
+    [308, 'Permanent Redirect'],
+  ])('names the status of a %i that was not followed', async (status, statusText) => {
+    const { PageReadTool } = await import('../toolkit/builtin/webFetch/webFetch')
+    const context = await makeContext(
+      {
+        httpGet: async (url: string) => ({
+          status,
+          statusText: '',
+          finalUrl: url,
+          headers: { Location: 'https://other.example/landing' },
+          body: new Uint8Array(),
+        }),
+      },
+      '/tmp/nexus-test',
+    )
+    const result = await PageReadTool.call(
+      { url: `https://example.test/moved-${status}`, prompt: 'read it' },
+      context,
+      allowAll,
+      invokingRow,
+    )
+    expect(result.data).toContain('Target: https://other.example/landing\n')
+    expect(result.data).toContain(`HTTP status: ${status} ${statusText}\n`)
+  })
+
+  it.each([
+    ['http://example.test/b', 'another scheme or port of the same host'],
+    ['https://example.test:8443/b', 'another scheme or port of the same host'],
+    ['http://www.example.test/b', 'another host'],
+    ['http://user:pw@example.test/b', 'another host'],
+    ['https://other.example/b', 'another host'],
+    ['http://other.example:8080/b', 'another host'],
+  ])('says where a redirect to %s leads', async (target, destination) => {
+    const { forgetFetchedPages } = await import('../toolkit/builtin/webFetch/fetchHelpers')
+    const { PageReadTool } = await import('../toolkit/builtin/webFetch/webFetch')
+    const context = await makeContext(
+      {
+        httpGet: async (url: string) => ({
+          status: 302,
+          statusText: '',
+          finalUrl: url,
+          headers: { Location: target },
+          body: new Uint8Array(),
+        }),
+      },
+      '/tmp/nexus-test',
+    )
+    forgetFetchedPages()
+    const result = await PageReadTool.call(
+      { url: 'https://example.test/a', prompt: 'read it' },
+      context,
+      allowAll,
+      invokingRow,
+    )
+    expect(result.data).toMatch(new RegExp(`^This URL redirects to ${destination}, which was not followed\\.\n`))
+    expect(result.data).toContain(`Target: ${target}\n`)
   })
 
   it('reports the missing network capability instead of falling back to another runtime', async () => {

@@ -6,6 +6,7 @@
 import { LRUCache } from 'lru-cache'
 
 import { getProductName } from '../../../branding/productName'
+import { headerValue } from '../../../models/drivers/providerPolicy'
 import { queryFastModel } from '../../../models/fastModelCall'
 import type { ToolCallContext } from '../../toolCallContext'
 import {
@@ -228,6 +229,17 @@ export function hopAllowed(
   }
 }
 
+/** Whether `redirectUrl` keeps the exact host and adds no credentials, but has another scheme or port. */
+export function hopChangesOnlySchemeOrPort(
+  originalUrl: string,
+  redirectUrl: string,
+): boolean {
+  const a = new URL(originalUrl)
+  const b = new URL(redirectUrl)
+  if (a.hostname !== b.hostname || b.username || b.password) return false
+  return a.protocol !== b.protocol || a.port !== b.port
+}
+
 // =============================================================================
 // HTTP GET with manual redirect handling
 // =============================================================================
@@ -249,11 +261,6 @@ type HttpGetSuccess = {
 }
 
 const HOP_STATUSES: ReadonlySet<number> = new Set([301, 302, 303, 307, 308])
-
-/** The `Location` of `headers`, whatever case the server wrote the name in. */
-function locationOf(headers: Record<string, string>): string | undefined {
-  return Object.entries(headers).find(([name]) => name.toLowerCase() === 'location')?.[1]
-}
 
 async function fetchFollowingSafeHops(
   network: BrowserNetworkOperations,
@@ -281,7 +288,7 @@ async function fetchFollowingSafeHops(
   })
 
   if (HOP_STATUSES.has(result.status)) {
-    const redirectLocation = locationOf(result.headers)
+    const redirectLocation = headerValue(result.headers, 'location')
     if (!redirectLocation) {
       throw new Error('Redirect missing Location header')
     }
@@ -527,7 +534,7 @@ export async function capturePageAsMarkdown(
   }
 
   const rawBytes = response.body
-  const contentType = response.headers['content-type'] ?? ''
+  const contentType = headerValue(response.headers, 'content-type') ?? ''
 
   // Binary persist (PDFs, images, etc.) — optional supplement; we
   // still try the utf-8 decode below so the model at least sees the
