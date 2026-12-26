@@ -1096,46 +1096,15 @@ describe('release workflow contract', () => {
     expect(code).not.toMatch(/beta\.velloc\.app\/.*upload|app\.velloc\.app\/.*upload/)
   })
 
-  it('ubuntu-e2e starts only when it is dispatched, in a group and on job slots of its own', () => {
-    const doc = parse(read('ubuntu-e2e.yml'))
-    expect(Object.keys(doc.on)).toEqual(['workflow_dispatch'])
-    expect(doc.on.workflow_dispatch.inputs.package.required).toBe(true)
-    expect(doc.concurrency).toEqual({ group: 'ubuntu-e2e', 'cancel-in-progress': false })
-    expect(doc.permissions).toEqual({ contents: 'read', actions: 'read' })
-    expect(doc.jobs.e2e.strategy['max-parallel']).toBe(4)
-    for (const job of Object.values<any>(doc.jobs)) expect(job['runs-on']).toBe('ubuntu-24.04')
-    // The scheduler reads from the title what was tested, whole or in part.
-    expect(doc['run-name']).toBe("Ubuntu e2e: ${{ inputs.package }} ${{ inputs.channel }} runtime ${{ inputs.runtime || 'newest' }}"
-      + " suite ${{ inputs.ref }}${{ inputs.grep != '@github-e2e' && ' selection' || '' }}${{ contains(inputs.shards, 'x') && format(' verify {0}', inputs.shards) || '' }}")
-    expect(doc.on.workflow_dispatch.inputs.channel).toMatchObject({ options: ['beta', 'stable', 'bundled'], default: 'beta' })
-  })
-
-  it('ubuntu-e2e-start decides on main alone, tests nothing and uploads nothing', () => {
-    const doc = parse(read('ubuntu-e2e-start.yml'))
-    expect(Object.keys(doc.on)).toEqual(['schedule', 'workflow_dispatch'])
-    expect(doc.permissions).toEqual({ contents: 'read', actions: 'write' })
-    expect(doc.jobs.start.if).toContain("github.ref == 'refs/heads/main'")
-    expect(doc.jobs.start.steps.filter((step: any) => step.run).map((step: any) => step.run))
-      .toEqual(['node suite/github_e2e/scripts/ubuntu-due.ts --wait'])
-    // It waits for up to 5 hours; a newer start replaces the one that waits.
-    expect(doc.concurrency).toEqual({ group: 'ubuntu-e2e-start-${{ github.ref }}', 'cancel-in-progress': true })
-    expect(doc.jobs.start['timeout-minutes']).toBeGreaterThan(310)
-    expect(read('ubuntu-e2e-start.yml')).not.toMatch(/upload-artifact|cache/)
-  })
-
-  it('ubuntu-e2e takes the package from velloc-chromium and uploads only the runtime and sealed reports', () => {
-    // Security: this repository is public. Anything uploaded here can be
-    // downloaded by anyone who is signed in to GitHub.
-    const doc = parse(read('ubuntu-e2e.yml'))
-    const steps = Object.values<any>(doc.jobs).flatMap(job => job.steps)
-    expect(read('ubuntu-e2e.yml')).not.toMatch(/release upload|release create|^\s*cache:/m)
-    const uploads = steps.filter(step => /upload-artifact|cache/.test(step.uses ?? ''))
-    expect(uploads.map(step => step.with.path)).toEqual(['candidate/runtime.zip', '${{ env.SUITE_DIR }}/sealed/'])
-    expect(doc.env.E2E_PACKAGE_REPO).toBe('VellocLabs/velloc-chromium')
-    expect(read('ubuntu-e2e.yml') + read('ubuntu-e2e-start.yml')).not.toContain('E2E_PACKAGE_TOKEN')
-    // A package tested with its own runtime needs no build of it.
-    for (const step of steps.filter(step => step.with?.name === 'runtime-site')) expect(step.if).toBe("${{ inputs.channel != 'bundled' }}")
-    expect(JSON.stringify([doc.env, ...Object.values<any>(doc.jobs).map(job => job.env)])).not.toContain('TOKEN')
+  it('release-e2e runs a shard on Ubuntu by the suite\'s own script, with the site its runtime job made', () => {
+    const { plan, e2e } = parse(read('release-e2e.yml')).jobs
+    const step = e2e.steps.find((s: { name?: string }) => s.name === 'Run shard on Ubuntu')
+    expect(step.if).toBe("${{ runner.os == 'Linux' }}")
+    expect(step.run).toContain('bash "$SUITE_DIR/ci/run-ubuntu.sh" shard "$SHARD"')
+    expect(step.env.E2E_SITE_ZIP).toBe('${{ github.workspace }}/runtime-site/runtime.zip')
+    expect(e2e.steps.find((s: { name?: string }) => s.name === 'Run shard').if).toBe("${{ runner.os == 'Windows' }}")
+    // It cannot use a fixed address, so the runtime job must not stop at one.
+    expect(plan.steps.find((s: { id?: string }) => s.id === 'fixed').if).toBe("${{ !startsWith(env.E2E_OS, 'ubuntu') }}")
   })
 
   it('release-e2e names a <jobs>x<repeats> verification run and keeps it out of a full run\'s group', () => {
@@ -1836,19 +1805,13 @@ describe('release workflow contract', () => {
       expect(Object.keys(own.on).sort()).toEqual(['workflow_call', 'workflow_dispatch'])
       const address = parse(read('e2e-address.yml'))
       expect(address.jobs['start-e2e']).toMatchObject({
-        needs: ['address', 'tell'], uses: './.github/workflows/e2e-start.yml', permissions: { actions: 'write' },
+        needs: ['address', 'tell'], uses: './.github/workflows/e2e-start.yml', permissions: {},
         // A failed address does not keep the commit from being tested.
         if: "${{ always() && needs.address.result != 'skipped' }}",
       })
       expect(own.permissions).toEqual({})
-      const { start, ubuntu } = own.jobs
+      const { start } = own.jobs
       expect(start).not.toHaveProperty('permissions')
-      // Windows goes first, and a failed start of the tests on Ubuntu fails no caller.
-      expect(ubuntu).toMatchObject({
-        needs: 'start', if: "${{ always() && needs.start.result != 'skipped' }}", 'continue-on-error': true, permissions: { actions: 'write' },
-      })
-      expect(ubuntu.steps[0].env).toEqual({ GH_TOKEN: '${{ github.token }}' })
-      expect(ubuntu.steps[0].run).toContain('/actions/workflows/ubuntu-e2e-start.yml/dispatches')
       expect(start.if).toBe("${{ github.repository == 'VellocLabs/velloc-runtime' && github.ref == 'refs/heads/main' }}")
       const tell = (token: string, code = 0) => {
         const dir = mkdtempSync(join(tmpdir(), 'e2e-start-'))

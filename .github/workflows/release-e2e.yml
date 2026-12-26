@@ -9,12 +9,14 @@ run-name: >-
   Release e2e: ${{ inputs.ref || github.event.client_payload.ref || 'main' }}${{
   (inputs.target || github.event.client_payload.target) && format(' {0} {1}', inputs.target || github.event.client_payload.target,
   inputs.mode || github.event.client_payload.mode || 'pinned') || '' }}${{
-  inputs.part && format(' on {0} part {1}/{2} plan {3}', inputs.os, inputs.part, inputs.shards, inputs.timings) || '' }}${{
+  inputs.part && format(' on {0} part {1}/{2} plan {3}', inputs.os, inputs.part, inputs.shards, inputs.timings) ||
+  startsWith(inputs.os, 'ubuntu-') && format(' on {0}', inputs.os) || '' }}${{
   contains(inputs.shards || github.event.client_payload.shards || '', 'x') && format(' verify {0}', inputs.shards || github.event.client_payload.shards) || '' }}${{
   inputs.of && format(' of {0}', inputs.of) || '' }}${{
   (inputs.workers || github.event.client_payload.workers) && format(' workers {0}', inputs.workers || github.event.client_payload.workers) || '' }}
 
-# Runs the end-to-end suite against an installed client on Windows: the
+# Runs the end-to-end suite against an installed client on Windows, or against
+# the Ubuntu package (`os` ubuntu-24.04 with a `package` ubuntu-v<version>): the
 # selected tests split into `shards` parallel jobs of about equal duration,
 # each job working out its own tests from its index. The suite comes from the
 # E2E_INTERNAL_REPO secret's repository through a read-only deploy key; logs
@@ -23,7 +25,7 @@ run-name: >-
 # package, client, runtime, grep, ref, shards, asset, resources, workers,
 # verify_key}; never by a pull request. `resources` samples each shard's CPU
 # and memory and uploads the numbers as `e2e-resources-<i>`; `workers` sets the
-# main run's Playwright workers. `os` names the Windows versions to run on;
+# main run's Playwright workers. `os` names the systems to run on;
 # without it the suite decides (its e2e-matrix.json): the whole suite on
 # every system there that has this client, each with its own shard jobs in this one run, and a
 # part of it or a verification on windows-latest. `verify_key` is a short key of `grep` that
@@ -88,7 +90,7 @@ on:
         type: boolean
         default: false
       os:
-        description: Windows versions to run on, space-separated - windows-latest, windows-2022 (empty = both for the whole suite, else windows-latest)
+        description: Systems to run on, space-separated - windows-latest, windows-2022, or ubuntu-24.04 alone (empty = both Windows for the whole suite, else windows-latest)
         default: ''
       workers:
         description: Playwright workers of each shard's main run (empty = the suite's default)
@@ -196,7 +198,9 @@ jobs:
           sparse-checkout: /timings.json
           sparse-checkout-cone-mode: false
           persist-credentials: false
+      # On Ubuntu the suite always serves the site on the runner.
       - id: fixed
+        if: ${{ !startsWith(env.E2E_OS, 'ubuntu') }}
         shell: bash
         run: if grep -q 'SiteHost' "$SUITE_DIR/ci/run.ps1"; then echo can=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-node@v7
@@ -463,7 +467,17 @@ jobs:
         with:
           name: runtime-site
           path: runtime-site
+      - name: Run shard on Ubuntu
+        if: ${{ runner.os == 'Linux' }}
+        shell: bash
+        env:
+          E2E_SITE_ZIP: ${{ github.workspace }}/runtime-site/runtime.zip
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if [ -n "$E2E_WORKERS" ] && ! [[ "$E2E_WORKERS" =~ ^([1-9]|1[0-6])$ ]]; then echo "::error::workers is not 1 to 16"; exit 1; fi
+          E2E_ASSET="${ASSET_OVERRIDE:-$E2E_ASSET}" bash "$SUITE_DIR/ci/run-ubuntu.sh" shard "$SHARD"
       - name: Run shard
+        if: ${{ runner.os == 'Windows' }}
         shell: pwsh
         env:
           E2E_ADDRESS: ${{ needs.runtime.outputs.address }}
