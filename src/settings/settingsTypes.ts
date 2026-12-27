@@ -451,6 +451,9 @@ export type NexusSettingsV1 = {
   /** Let a paired device with control watch pictures of a session's tabs
    *  (F-24). Absent reads as off. */
   remoteBrowserView?: boolean
+  /** Share models with the people this person invited (F-47); acts on the
+   *  beta channel only. Absent reads as off. */
+  modelSharing?: boolean
   /** Mods (F-25). `headless: true` lets a headless run (a routine, a cron or
    *  remote trigger) load the enabled plugins' hooks modules, which it
    *  otherwise never does — nobody is at a headless session to see a mod

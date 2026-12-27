@@ -42,6 +42,8 @@ export type ConnectionInfo = {
    * a client's claim alone.
    */
   readonly clientKey?: string
+  /** Who the transport itself proved the client to be (`AttachOptions.proven`); absent for every other connection. */
+  readonly peer?: string
 }
 
 /**

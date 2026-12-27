@@ -467,6 +467,9 @@ export function normalizeSettings(
   // remoteBrowserView (F-24): only a boolean survives.
   if (typeof raw.remoteBrowserView === 'boolean') out.remoteBrowserView = raw.remoteBrowserView
 
+  // modelSharing (F-47): only a boolean survives.
+  if (typeof raw.modelSharing === 'boolean') out.modelSharing = raw.modelSharing
+
   // mods (F-25): `headless: true` opts a headless run (routine, cron,
   // remote trigger) into loading mods; `themeMods` and `backdropScope` are
   // the theme mods and the backdrop's reach. Only well-formed values survive.

@@ -21,11 +21,13 @@ const CORE_DIRS = ['browser/runtimeProtocol/', 'browser/runtimeTransport/']
 const CORE_FILES = ['browser/runtimeClient/RuntimeConnection.ts']
 
 /**
- * `file → number of non-internal stability declarations it holds`. Empty:
- * nothing is offered to third parties yet. Adding a `beta` / `stable` action
+ * `file → number of non-internal stability declarations it holds`. Adding a `beta` / `stable` action
  * means adding its file here, in the same change.
  */
-const PUBLIC_DECLARATIONS: Record<string, number> = {}
+const PUBLIC_DECLARATIONS: Record<string, number> = {
+  // modelShare.leave (F-47)
+  'browser/modelShare/sharer/sharingHub.ts': 1,
+}
 
 function specifiers(source: string): string[] {
   const out: string[] = []

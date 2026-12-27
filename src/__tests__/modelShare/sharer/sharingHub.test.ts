@@ -1,0 +1,411 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { base64UrlDecode, base64UrlEncode } from '../../../browser/modelShare/base64url'
+import { openConsumerChannel, type ConsumerIdentity } from '../../../browser/modelShare/channel'
+import { sha256 } from '../../../browser/modelShare/channel/handshake'
+import {
+  approve,
+  cancelInvite,
+  createInvite,
+  replaceDevice,
+  revoke,
+  setPaused,
+  setSharingEnds,
+  setSpotCount,
+  type InviteDraft,
+} from '../../../browser/modelShare/sharer/people'
+import { createSharingHub, type SharingHub } from '../../../browser/modelShare/sharer/sharingHub'
+import type { ShareInvite } from '../../../browser/modelShare/sharer/shareState'
+import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
+import { CLOSE_SHARE_REFUSED, readRedeemReply, type RedeemReply } from '../../../browser/modelShare/wire'
+import { HOST_PROXY_TABLE, LEGACY_WEBUI_CAPABILITIES } from '../../../browser/runtimeHub'
+import type { EvtFrame, Frame, HelloFrame, ResFrame, WelcomeFrame } from '../../../browser/runtimeProtocol'
+import { createWebSocketTransport, type SocketSurface } from '../../../browser/runtimeTransport'
+import { Link, record, until, type Recorder } from '../channel/harness'
+import { DAY, NOW, draft, memoryFiles, type MemoryFiles } from './fixtures'
+
+let files: MemoryFiles
+let store: ShareStore
+let hub: SharingHub
+let fingerprint: Uint8Array
+let clock: number
+let knocks: string[][]
+
+const start = (): SharingHub => {
+  const made = createSharingHub({
+    store,
+    runtimeVersion: 'test',
+    now: () => clock,
+    onKnocks: hashes => knocks.push([...hashes]),
+    redeemTimeoutMs: 200,
+  })
+  return made
+}
+
+beforeEach(async () => {
+  clock = NOW * 1000
+  knocks = []
+  files = memoryFiles()
+  store = await ShareStore.open(files)
+  await store.change(state => ({ state: { ...state, sharerName: 'Sam' }, value: null }))
+  fingerprint = await sha256(new Uint8Array(await crypto.subtle.exportKey('raw', store.longTermKey.publicKey)))
+  hub = start()
+})
+afterEach(() => hub.dispose())
+
+const ECDSA = { name: 'ECDSA', namedCurve: 'P-256' } as const
+type Device = { keys: CryptoKeyPair; publicText: string }
+const newDevice = async (): Promise<Device> => {
+  const keys = await crypto.subtle.generateKey(ECDSA, false, ['sign', 'verify'])
+  return { keys, publicText: base64UrlEncode(new Uint8Array(await crypto.subtle.exportKey('raw', keys.publicKey))) }
+}
+
+type Dialled = { link: Link; socket: SocketSurface; seen: Recorder; handshake: Promise<void> }
+const dial = (identity: ConsumerIdentity): Dialled => {
+  const link = new Link()
+  hub.acceptLeg(link.sharer.surface)
+  const channel = openConsumerChannel(link.consumer.surface, { identity, sharerFingerprint: fingerprint })
+  channel.handshake.catch(() => undefined)
+  return { link, socket: channel.socket, seen: record(channel.socket), handshake: channel.handshake }
+}
+
+const invite = async (patch: Partial<InviteDraft> = {}): Promise<ShareInvite> => {
+  const made = await hub.change((state, ctx) => createInvite(state, ctx, draft(patch)))
+  if (!made.ok) throw new Error(made.reason)
+  return made.value
+}
+
+const redeemIdentity = (row: ShareInvite): ConsumerIdentity => ({
+  kind: 'redeem', inviteId: base64UrlDecode(row.id)!, redeemCode: base64UrlDecode(row.redeemCode)!,
+})
+
+const redeem = async (row: ShareInvite, device: Device, name?: string): Promise<RedeemReply> => {
+  const dialled = dial(redeemIdentity(row))
+  await dialled.handshake
+  dialled.socket.send(JSON.stringify({ deviceKey: device.publicText, ...(name ? { name } : {}) }))
+  await until(() => expect(dialled.seen.closes).toHaveLength(1))
+  expect(dialled.seen.closes[0]).toMatchObject({ code: 1000, wasClean: true })
+  return readRedeemReply(dialled.seen.messages[0])!
+}
+
+type Person = { id: string; device: Device; row: ShareInvite }
+const join = async (patch: Partial<InviteDraft> = {}): Promise<Person> => {
+  const row = await invite(patch)
+  const device = await newDevice()
+  const reply = await redeem(row, device, 'Ada')
+  if (!reply.ok) throw new Error(reply.refusal)
+  return { id: reply.credentialId, device, row }
+}
+
+type Client = Dialled & {
+  frames: Frame[]
+  request(route: string, payload?: unknown): Promise<ResFrame>
+  offers(): EvtFrame[]
+}
+const connect = (person: Person, hello: Partial<HelloFrame> = {}): Client => {
+  const dialled = dial({ kind: 'credential', credentialId: base64UrlDecode(person.id)!, deviceKey: person.device.keys.privateKey })
+  const transport = createWebSocketTransport(dialled.socket)
+  const frames: Frame[] = []
+  transport.onFrame(frame => frames.push(frame))
+  transport.send({ kind: 'hello', v: 1, client: { clientId: 'c', kind: 'browser', userAgent: 'Secret/1' }, auth: { mode: 'local' }, ...hello } as never)
+  let next = 0
+  return {
+    ...dialled,
+    frames,
+    async request(route, payload) {
+      const id = `q${(next += 1)}`
+      transport.send({ kind: 'req', id, route, payload } as never)
+      let res: ResFrame | undefined
+      await until(() => {
+        res = frames.find((frame): frame is ResFrame => frame.kind === 'res' && frame.id === id)
+        expect(res).toBeDefined()
+      })
+      return res!
+    },
+    offers: () => frames.filter((frame): frame is EvtFrame => frame.kind === 'evt'),
+  }
+}
+const ready = async (person: Person): Promise<Client & { welcome: WelcomeFrame }> => {
+  const client = connect(person)
+  await until(() => expect(client.frames.some(frame => frame.kind === 'welcome')).toBe(true))
+  return { ...client, welcome: client.frames[0] as WelcomeFrame }
+}
+const closedWith = async (client: Dialled, reason: string): Promise<void> => {
+  await until(() => expect(client.seen.closes).toHaveLength(1))
+  expect(client.seen.closes[0]).toEqual({ code: CLOSE_SHARE_REFUSED, reason, wasClean: true })
+}
+/** Turned away without a reason. The consumer's side of the handshake is over before its own proof is checked. */
+const turnedAway = async (client: Dialled): Promise<void> => {
+  await until(() => expect(client.seen.closes).toHaveLength(1))
+  expect(client.seen.closes[0]).toMatchObject({ code: 4410, reason: '' })
+}
+const lastOffer = (client: Client): Record<string, unknown> => client.offers().at(-1)!.payload as Record<string, unknown>
+const refusedCode = (res: ResFrame): string | null => (res.ok ? null : res.error.code)
+
+describe('redeeming over a connection', () => {
+  it('registers the device, saves it before answering, and lets it in afterwards', async () => {
+    const person = await join()
+    expect(new TextDecoder().decode(files.stored!)).toContain(person.device.publicText)
+    const client = await ready(person)
+    expect(client.welcome.kind).toBe('welcome')
+    expect(hub.connected()).toEqual([person.id])
+  })
+
+  it('answers a repeat from the same computer with the same credential', async () => {
+    const person = await join()
+    expect(await redeem(person.row, person.device)).toMatchObject({ ok: true, credentialId: person.id })
+    expect(await redeem(person.row, await newDevice())).toEqual({ ok: false, refusal: 'no_places_left' })
+  })
+
+  it('refuses something that is not a request, and a key that is not on the curve', async () => {
+    const row = await invite({ places: 2 })
+    const notAKey = { keys: (await newDevice()).keys, publicText: base64UrlEncode(new Uint8Array(65).fill(4)) }
+    expect(await redeem(row, notAKey, 'A')).toEqual({ ok: false, refusal: 'invite_invalid' })
+    expect(await redeem(row, { ...notAKey, publicText: 'x' }, 'A')).toEqual({ ok: false, refusal: 'invite_invalid' })
+    expect(hub.state().credentials).toEqual([])
+  })
+
+  it('gives no answer when the place could not be saved, and the credential on the next try', async () => {
+    const row = await invite()
+    const device = await newDevice()
+    files.failing = true
+    const dialled = dial(redeemIdentity(row))
+    await dialled.handshake
+    dialled.socket.send(JSON.stringify({ deviceKey: device.publicText }))
+    await until(() => expect(dialled.seen.closes).toHaveLength(1))
+    expect(dialled.seen.messages).toEqual([])
+    files.failing = false
+    expect(await redeem(row, device)).toMatchObject({ ok: true })
+    expect(new TextDecoder().decode(files.stored!)).toContain(device.publicText)
+  })
+
+  it('does not wait for ever for the request', async () => {
+    const dialled = dial(redeemIdentity(await invite()))
+    await dialled.handshake
+    await until(() => expect(dialled.seen.closes).toHaveLength(1))
+  })
+
+  it('does not answer a cancelled invite', async () => {
+    const row = await invite()
+    await hub.change(state => cancelInvite(state, row.id))
+    await turnedAway(dial(redeemIdentity(row)))
+  })
+})
+
+describe('what a consumer can reach', () => {
+  it('is told nothing about this machine', async () => {
+    const { welcome } = await ready(await join())
+    expect(welcome.bootstrap).toBeUndefined()
+    expect(welcome.scope).toEqual({ mode: 'observe', sessions: [] })
+    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave'] }])
+  })
+
+  it('is this closed list', () => {
+    expect(hub.registry.capabilities()).toEqual(['modelShare'])
+    expect(hub.registry.publicSurface()).toEqual([{ route: 'modelShare.leave', stability: 'beta' }])
+  })
+
+  it('is none of the runtime\u2019s topics', async () => {
+    const client = await ready(await join())
+    for (const topic of [
+      'sessions', 'session/s1/state', 'session/s1/stream', 'session/s1/transcript', 'tasks', 'workspace', 'notifications',
+      'settings/providers', 'settings/agent', 'shell/default', 'remote/state', 'mods/state', 'mods/themes', 'providers/usage',
+      'providers/status', 'providers/login', 'providers/keyRequests', 'plugins/updates', 'plugins/providerUpdates', 'catalog/status',
+      'appUpdate/status', 'mcpAuth/status', 'shellSandbox/status', 'shellGuard/unguarded', 'renderCache/status', 'proposals/s1',
+      'chapters/s1', 'turn/s1', 'hint/s1', 'theme/switch', 'diag/trace', 'modelShare/offer/other', 'modelShare',
+    ]) {
+      expect(refusedCode(await client.request('topics.subscribe', { topics: [{ topic }] })), topic).toBe('not_found')
+    }
+  })
+
+  it('is none of the runtime\u2019s actions, and no upload', async () => {
+    const client = await ready(await join())
+    const routes = [
+      ...Object.entries(LEGACY_WEBUI_CAPABILITIES), ...Object.entries(HOST_PROXY_TABLE as Record<string, object>),
+    ].map(([cap, acts]) => `${cap}.${Object.keys(acts)[0]}`)
+    for (const route of [...routes, 'modelSharing.setOn', 'remote.createPairing', 'session.open', 'fsx.readFile', 'modelShare.other']) {
+      expect(refusedCode(await client.request(route, {})), route).toBe('unknown_route')
+    }
+    expect(refusedCode(await client.request('sys.putBlob', { bytes: 1 }))).toBe('forbidden_scope')
+    expect(await client.request('sys.ping', { t: 7 })).toMatchObject({ ok: true, result: { t: 7 } })
+  })
+
+  it('refuses a remote-access pairing at this entrance', async () => {
+    const client = connect(await join(), { auth: { mode: 'pair', pairId: 'p1' } })
+    await until(() => expect(client.frames).toContainEqual({ kind: 'bye', code: 'unauthorized' }))
+    expect(client.frames.some(frame => frame.kind === 'challenge' || frame.kind === 'welcome')).toBe(false)
+  })
+
+  it('does not learn whether an id exists', async () => {
+    const person = await join()
+    const stranger = await newDevice()
+    const wrongKey = connect({ ...person, device: stranger })
+    const unknown = connect({ ...person, id: base64UrlEncode(new Uint8Array(16)), device: stranger })
+    for (const client of [wrongKey, unknown]) await turnedAway(client)
+    expect(wrongKey.seen).toEqual(unknown.seen)
+    expect(hub.connected()).toEqual([])
+  })
+
+  it('may begin only so many handshakes a minute for one credential, failed ones counted', async () => {
+    const person = await join()
+    const stranger = await newDevice()
+    for (let index = 0; index < 10; index += 1) {
+      await turnedAway(connect({ ...person, device: stranger }))
+    }
+    await turnedAway(connect(person))
+    clock += 61_000
+    expect((await ready(person)).welcome.kind).toBe('welcome')
+  }, 20_000)
+})
+
+describe('the offer', () => {
+  it('shows each person their own view and follows changes', async () => {
+    const [ada, bob] = [await join(), await join({ dailyAllowance: 10_000, tier: 'light' })]
+    const [adaClient, bobClient] = [await ready(ada), await ready(bob)]
+    for (const client of [adaClient, bobClient]) {
+      await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+      await until(() => expect(client.offers()).toHaveLength(1))
+    }
+    expect(lastOffer(adaClient)).toMatchObject({ sharerName: 'Sam', dailyAllowance: 30_000, paused: false, models: [] })
+    expect(lastOffer(bobClient)).toMatchObject({ dailyAllowance: 10_000, tier: 'light' })
+    await hub.change(state => setPaused(state, ada.id, true))
+    await until(() => expect(lastOffer(adaClient)).toMatchObject({ paused: true }))
+    expect(lastOffer(bobClient)).toMatchObject({ paused: false })
+    expect(JSON.stringify(bobClient.frames)).not.toContain(ada.id)
+  })
+
+  it('tells someone who waits that they wait, and then that they need not', async () => {
+    const person = await join({ places: 2, needsApproval: true })
+    const client = await ready(person)
+    await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+    await until(() => expect(client.offers()).toHaveLength(1))
+    expect(lastOffer(client)).toMatchObject({ awaitingApproval: true, models: [] })
+    await hub.change(state => approve(state, person.id))
+    await until(() => expect(lastOffer(client)).toMatchObject({ awaitingApproval: false }))
+  })
+})
+
+describe('one connection for each person', () => {
+  it('replaces the first with the second', async () => {
+    const person = await join()
+    const first = await ready(person)
+    const second = await ready(person)
+    await until(() => expect(first.seen.closes).toHaveLength(1))
+    expect(first.frames).toContainEqual({ kind: 'bye', code: 'replaced' })
+    expect(second.seen.closes).toEqual([])
+    expect(hub.connected()).toEqual([person.id])
+    expect(await second.request('sys.ping', { t: 1 })).toMatchObject({ ok: true })
+  })
+
+  it('cannot be resumed', async () => {
+    const person = await join()
+    const first = await ready(person)
+    first.socket.close(1000)
+    await until(() => expect(hub.connected()).toEqual([]))
+    const dialled = connect(person, { resume: { connectionId: first.welcome.connectionId, topics: {} } })
+    await until(() => expect(dialled.frames.some(frame => frame.kind === 'welcome')).toBe(true))
+    const welcome = dialled.frames.find((frame): frame is WelcomeFrame => frame.kind === 'welcome')!
+    expect(welcome.resumed).toBe(false)
+    expect(welcome.connectionId).not.toBe(first.welcome.connectionId)
+  })
+})
+
+describe('taking access away', () => {
+  it('cuts a revoked person at once and still says why the next day', async () => {
+    const person = await join()
+    const client = await ready(person)
+    await hub.change((state, ctx) => revoke(state, ctx.now, person.id))
+    await closedWith(client, 'revoked')
+    const again = connect(person)
+    await closedWith(again, 'revoked')
+    clock += (DAY + 1) * 1000
+    await turnedAway(connect(person))
+  })
+
+  it('holds even when it could not be saved', async () => {
+    const person = await join()
+    const client = await ready(person)
+    files.failing = true
+    await expect(hub.change((state, ctx) => revoke(state, ctx.now, person.id))).rejects.toThrow('disk full')
+    await closedWith(client, 'revoked')
+    files.failing = false
+    await hub.dispose()
+    expect(new TextDecoder().decode(files.stored!)).toContain('"revoked"')
+  })
+
+  it('cuts the old computer when a new invite is made for the person', async () => {
+    const person = await join()
+    const client = await ready(person)
+    const made = await hub.change((state, ctx) => replaceDevice(state, ctx, person.id))
+    await closedWith(client, 'revoked')
+    await turnedAway(connect(person))
+    if (!made.ok) throw new Error(made.reason)
+    const device = await newDevice()
+    expect(await redeem(made.value, device)).toMatchObject({ ok: true, credentialId: person.id })
+    expect((await ready({ ...person, device })).welcome.kind).toBe('welcome')
+  })
+
+  it('ends when the end date passes, and tells an expired person so', async () => {
+    const person = await join()
+    const client = await ready(person)
+    // The hub is woken by its own timer, which runs on real time: put the end just ahead of the clock.
+    await hub.change((state, ctx) => setSharingEnds(state, ctx.now, person.id, ctx.now + 1))
+    clock += 5000
+    await closedWith(client, 'expired')
+    await closedWith(connect(person), 'expired')
+  })
+
+  it('answers a person who leaves, then lets them go', async () => {
+    const person = await join()
+    const client = await ready(person)
+    files.writeMs = 30
+    expect(await client.request('modelShare.leave')).toMatchObject({ ok: true })
+    await until(() => expect(client.seen.closes).toHaveLength(1))
+    expect(client.seen.closes[0]).toMatchObject({ code: 1000, wasClean: true })
+    expect(hub.state().credentials[0].status).toBe('left')
+    await turnedAway(connect(person))
+  })
+
+  it('closes everyone when sharing is turned off, those in their handshake too', async () => {
+    const person = await join()
+    const client = await ready(person)
+    const redeeming = dial(redeemIdentity(await invite()))
+    await redeeming.handshake
+    hub.dispose()
+    for (const one of [client, redeeming]) await until(() => expect(one.seen.closes).toHaveLength(1))
+    const link = new Link()
+    hub.acceptLeg(link.sharer.surface)
+    expect(link.sharer.closeCode).toBe(1000)
+  })
+})
+
+describe('spots', () => {
+  it('belong to the person, not the connection, and go when the person is paused', async () => {
+    const [ada, bob] = [await join(), await join()]
+    await hub.change(state => setSpotCount(state, 1))
+    const client = await ready(ada)
+    expect(hub.takeSpot(ada.id, 'r1')).toBe(true)
+    expect(hub.takeSpot(bob.id, 'r2')).toBe(false)
+    client.socket.close(1000)
+    await until(() => expect(hub.connected()).toEqual([]))
+    hub.endReply(ada.id, 'r1')
+    expect(hub.takeSpot(bob.id, 'r2')).toBe(false)
+    await hub.change(state => setPaused(state, ada.id, true))
+    expect(hub.spotsInUse()).toBe(0)
+    expect(hub.takeSpot(bob.id, 'r2')).toBe(true)
+    expect(hub.takeSpot(ada.id, 'r3')).toBe(false)
+  })
+})
+
+describe('knock values for the relay', () => {
+  it('are published as hashes, and only when they change', async () => {
+    const row = await invite()
+    const hash = base64UrlEncode(await sha256(base64UrlDecode(row.knock)!))
+    await until(() => expect(knocks.at(-1)).toEqual([hash]))
+    const count = knocks.length
+    await hub.change(state => ({ ok: true, state: { ...state, sharerName: 'Other' }, value: null }))
+    await hub.change(state => cancelInvite(state, row.id))
+    await until(() => expect(knocks.at(-1)).toEqual([]))
+    expect(knocks).toHaveLength(count + 1)
+  })
+})

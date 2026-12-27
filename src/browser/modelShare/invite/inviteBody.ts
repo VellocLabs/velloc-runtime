@@ -64,7 +64,7 @@ function isForbiddenCodePoint(point: number): boolean {
 }
 
 /** Lengths count Unicode code points; an unpaired surrogate iterates as itself and is refused. */
-function isDisplayText(value: unknown, maxLength: number): value is string {
+export function isDisplayText(value: unknown, maxLength: number): value is string {
   if (typeof value !== 'string') return false
   let length = 0
   for (const char of value) {

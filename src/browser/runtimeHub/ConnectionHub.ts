@@ -2,8 +2,9 @@
  * ConnectionHub — one `ClientConnection` per attached transport: handshake, granted scope, dispatch
  * with scope / session / payload checks ahead of the handler, `cancel`, hub built-ins, blobs and resume.
  * Security: trust comes from the transport, never the client. `auth.mode:'local'` is accepted only
- * on a MessagePort and grants `full`; `pair` only on a WebSocket against a live pairing, proved by
- * HMAC over a server nonce. An unsupported `hello.v` gets a `bye`.
+ * on a MessagePort and grants `full`, or on a transport its creator says has proven the client
+ * (`AttachOptions.proven`); `pair` only on a WebSocket against a live pairing, proved by HMAC over
+ * a server nonce. An unsupported `hello.v` gets a `bye`.
  */
 import {
   RUNTIME_PROTOCOL_VERSION,
@@ -109,6 +110,13 @@ export type AttachOptions = {
    * no bootstrap and no capabilities, and its `hello` sets neither the boot build nor the panel.
    */
   delegate?: PortDelegation
+  /**
+   * Security: set by whoever built the transport, when the transport itself proved who is at the
+   * other end (F-47). The only accepted `hello` is then `local`, which grants `scope` and no more;
+   * a pairing is refused. The connection never resumes or is resumed, its welcome carries no
+   * bootstrap, and what `hello` says about the client's build, panel and browser is ignored.
+   */
+  proven?: { peer: string; scope: Scope }
 }
 
 /** Routes a delegated connection may send: the subscription pair and the ping. */
@@ -660,8 +668,10 @@ class ClientConnection implements TopicSubscriber {
   }
 
   /** `keepRings`: leave the replay rings of the topics this connection held for a successor (`replaced`). */
-  private teardown(resumable: boolean, keepRings = false): void {
+  private teardown(mayResume: boolean, mayKeepRings = false): void {
     if (this.state === 'closed') return
+    const resumable = mayResume && !this.attachOptions.proven
+    const keepRings = mayKeepRings && !this.attachOptions.proven
     const wasReady = this.state === 'ready'
     this.state = 'closed'
     // Only a connection that reached `ready` ever incremented the counter
@@ -733,7 +743,8 @@ class ClientConnection implements TopicSubscriber {
     if (hello.v > RUNTIME_PROTOCOL_VERSION) return this.close('protocol_too_new')
     this.packsEvents = this.transport.kind === 'websocket' && (hello.features ?? []).includes('packedEvents')
 
-    if (hello.auth.mode === 'pair') {
+    const proven = this.attachOptions.proven
+    if (hello.auth.mode === 'pair' && !proven) {
       // `pair` is the remote handshake: only over a WebSocket, only with a live
       // pairing. Issue a nonce challenge; the client proves the secret in `auth`.
       if (this.transport.kind !== 'websocket') return this.closeUnauthorized()
@@ -752,9 +763,9 @@ class ClientConnection implements TopicSubscriber {
       return
     }
 
-    // `local` is the desktop's own handshake and is accepted only on a port.
-    if (hello.auth.mode !== 'local' || this.transport.kind !== 'message-port') {
-      // `local` off a port is a lie.
+    // `local` is the desktop's own handshake, accepted on a port, and that of a transport that proved its client.
+    if (hello.auth.mode !== 'local' || (this.transport.kind !== 'message-port' && !proven)) {
+      // `local` off either is a lie.
       return this.close('unauthorized')
     }
 
@@ -763,26 +774,28 @@ class ClientConnection implements TopicSubscriber {
     // reports it via hello.client.build. The hub records it first-writer-wins
     // (a later window may run a newer page against an older worker).
     const delegate = this.attachOptions.delegate
-    if (!delegate) this.hub.options.onHelloBuild?.(hello)
+    if (!delegate && !proven) this.hub.options.onHelloBuild?.(hello)
 
-    const resume = delegate ? undefined : hello.resume
+    const resume = delegate || proven ? undefined : hello.resume
     const resumed =
       resume !== undefined &&
       this.hub.claimResume(resume, hello.client.clientId, null, this.transport.kind)
     const connectionId = resumed ? resume.connectionId : this.hub.createId()
-    const panelId = delegate ? this.attachOptions.panelId : hello.client.panelId ?? this.attachOptions.panelId
+    const panelId = delegate || proven ? this.attachOptions.panelId : hello.client.panelId ?? this.attachOptions.panelId
+    const granted = proven?.scope ?? (delegate ? clampScope(LOCAL_SCOPE, delegate.scope) : LOCAL_SCOPE)
     this.conn = {
       connectionId,
       clientId: hello.client.clientId,
       kind: hello.client.kind,
-      scope: clampScope(delegate ? clampScope(LOCAL_SCOPE, delegate.scope) : LOCAL_SCOPE, hello.scopeCeiling),
+      scope: clampScope(granted, hello.scopeCeiling),
       ...(delegate ? { delegated: true as const } : {}),
+      ...(proven ? { peer: proven.peer } : {}),
       transport: this.transport.kind,
       ...(localClientKey(hello.client, this.transport.kind, delegate !== undefined)),
       ...(panelId !== undefined ? { panelId } : {}),
       // A remote page states its browser; this machine's own shell sends
       // none, so the field is simply absent for it (F-24 device list).
-      ...(hello.client.userAgent !== undefined
+      ...(hello.client.userAgent !== undefined && !proven
         ? { userAgent: hello.client.userAgent }
         : {}),
       connectedAt: this.hub.now(),
@@ -801,8 +814,8 @@ class ClientConnection implements TopicSubscriber {
         runtimeVersion: this.hub.options.runtimeVersion,
         capabilities: delegate ? [] : this.hub.options.registry.advertise(this.conn.scope),
       },
-      // Security: the bootstrap names the home directory and the host; a delegated holder gets neither.
-      ...(resumed || delegate ? {} : { bootstrap: this.hub.options.bootstrap() }),
+      // Security: the bootstrap names the home directory and the host; a delegated or proven holder gets neither.
+      ...(resumed || delegate || proven ? {} : { bootstrap: this.hub.options.bootstrap() }),
     }
     this.transport.send(welcome)
 

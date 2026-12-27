@@ -105,6 +105,7 @@ import { modSlotsClientGone } from '../../mods/modSlotRegistry'
 import { appViewClientGone } from '../../mods/app/appSurfaceRegistry'
 import { knownProjectRoots, type SessionProjectRoot } from './knownProjects'
 import { registerBrowserViewCapability, type BrowserViewController } from './browserViewCapability'
+import { registerModelShareGate, type ModelShareGate } from '../modelShare/modelShareGate'
 import { readLayerFresh, updateSectionInSource } from '../../settings/settingsStore'
 import { PresenceTable, isDesktopWindow, registerPresenceCapability, type PresenceChange } from './presence'
 import {
@@ -254,6 +255,8 @@ export class RuntimeHub {
   readonly sharing: SharingPairing
   /** Tab pictures for a paired device (F-24): manifest-gated host browserView calls. */
   readonly browserView: BrowserViewController
+  /** Whether this person shares models with others (F-47). */
+  readonly modelShare: ModelShareGate
   private relayErrorText: string | undefined
   private readonly pluginUpdates: { dispose(): void }
   private readonly renderCache: { dispose(): void }
@@ -553,23 +556,40 @@ export class RuntimeHub {
       host: () => this.context.host,
       subscribeEvents: handler =>
         this.host.getDirectBridgeTransport()?.subscribeEvents?.(handler) ?? (() => {}),
-      readEnabled: async () => {
-        await this.ensureHomeDir()
-        const homeDir = this.context.homeDir
-        if (!homeDir) throw new Error('browserView: no home folder yet')
-        const { settings } = await readLayerFresh('userSettings', { homeDir }, this.context.fs)
-        return settings.remoteBrowserView === true
-      },
-      writeEnabled: async enabled => {
-        await this.ensureHomeDir()
-        const homeDir = this.context.homeDir
-        if (!homeDir) throw new Error('browserView: no home folder yet')
-        await updateSectionInSource('userSettings', { homeDir }, this.context.fs, 'remoteBrowserView', () =>
-          enabled ? true : undefined,
-        )
-      },
+      readEnabled: () => this.readUserSwitch('remoteBrowserView'),
+      writeEnabled: enabled => this.writeUserSwitch('remoteBrowserView', enabled),
     })
-    if (transport) void this.ensureHomeDir()
+    // Model sharing (F-47): `modelSharing.setOn` (`full`). The hub other people's
+    // Velloc connects to is loaded only while sharing is on, on the beta channel.
+    this.modelShare = registerModelShareGate(this.registry, {
+      context: () => this.context,
+      runtimeVersion: host.runtimeVersion,
+      readOn: () => this.readUserSwitch('modelSharing'),
+      writeOn: on => this.writeUserSwitch('modelSharing', on),
+      log: message => traceLine(message, { level: 'info' }),
+    })
+    if (transport) {
+      void this.ensureHomeDir()
+      void this.modelShare.boot()
+    }
+  }
+
+  /** An on/off user setting, read from disk; rejects while the home folder is unknown. */
+  private async readUserSwitch(key: 'remoteBrowserView' | 'modelSharing'): Promise<boolean> {
+    const { settings } = await readLayerFresh('userSettings', { homeDir: await this.settingsHome(key) }, this.context.fs)
+    return settings[key] === true
+  }
+
+  /** Off is stored as an absent key. */
+  private async writeUserSwitch(key: 'remoteBrowserView' | 'modelSharing', on: boolean): Promise<void> {
+    const homeDir = await this.settingsHome(key)
+    await updateSectionInSource('userSettings', { homeDir }, this.context.fs, key, () => (on ? true : undefined))
+  }
+
+  private async settingsHome(key: string): Promise<string> {
+    await this.ensureHomeDir()
+    if (!this.context.homeDir) throw new Error(`${key}: no home folder yet`)
+    return this.context.homeDir
   }
 
   /** The installed or enabled plugins changed: topics derived from them are read again. */
@@ -697,6 +717,7 @@ export class RuntimeHub {
     if (transport) {
       void retryProviderHealthLedgerLoad()
       void this.ensureHomeDir()
+      void this.modelShare?.boot()
     }
   }
 
@@ -817,6 +838,7 @@ export class RuntimeHub {
     this.review.dispose()
     this.composerHint.dispose()
     this.browserView.dispose()
+    this.modelShare.dispose()
     this.stopNotingProviderConfigs()
     this.connections.dispose(code)
   }
