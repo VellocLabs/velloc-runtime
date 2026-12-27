@@ -1,7 +1,8 @@
 /**
  * Contract: the recent model requests both sides keep, so that the next one
  * can be sent as a change of one of them (F-47). Few, limited in size, and
- * gone after a while without use.
+ * gone after a while. Which one goes first depends only on the order they were
+ * kept in, so that both sides, which keep the same ones, drop the same ones.
  *
  * Security: in memory only. A request is found only under the person it was
  * kept for.
@@ -17,7 +18,7 @@ export type RequestBase = {
 export type RequestBasesLimits = { perPerson: number; personBytes: number; totalBytes: number; idleMs: number }
 
 export const REQUEST_BASES_LIMITS: RequestBasesLimits = {
-  perPerson: 4,
+  perPerson: 8,
   personBytes: 32 * 1024 * 1024,
   totalBytes: 64 * 1024 * 1024,
   idleMs: 10 * 60_000,
@@ -25,7 +26,6 @@ export const REQUEST_BASES_LIMITS: RequestBasesLimits = {
 
 export type RequestBases = {
   of(person: string): RequestBase[]
-  /** Finding one counts as using it. */
   find(person: string, hash: string): RequestBase | undefined
   keep(person: string, base: RequestBase): void
   drop(person: string, hash: string): void
@@ -36,7 +36,7 @@ export type RequestBases = {
 
 export function createRequestBases(limits: RequestBasesLimits = REQUEST_BASES_LIMITS): RequestBases {
   type Kept = { person: string; base: RequestBase; timer: ReturnType<typeof setTimeout> }
-  /** The one used last comes last. */
+  /** The one kept last comes last. */
   let kept: Kept[] = []
 
   const remove = (gone: (one: Kept) => boolean): void => {
@@ -66,11 +66,7 @@ export function createRequestBases(limits: RequestBasesLimits = REQUEST_BASES_LI
 
   return {
     of: person => kept.filter(one => one.person === person).map(({ base }) => base),
-    find(person, hash) {
-      const base = kept.find(is(person, hash))?.base
-      if (base) keep(person, base)
-      return base
-    },
+    find: (person, hash) => kept.find(is(person, hash))?.base,
     keep,
     drop: (person, hash) => remove(is(person, hash)),
     retain: stays => remove(one => !stays(one.person)),

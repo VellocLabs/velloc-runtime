@@ -176,6 +176,20 @@ it('keeps equal messages in place when one is added among them', async () => {
   await sendsChange(2 * bytesOf(same) + 2 * FRAME)
 })
 
+it('keeps the same requests on both sides while one of several conversations goes ahead', async () => {
+  const main = talk
+  const task = change({ systemPrompt: [words(90, 9000)], messages: [says('user', words(91, 9000))] })
+  await send()
+  talk = main
+  for (let n = 0; n < REQUEST_BASES_LIMITS.perPerson - 1; n += 1) {
+    append(...round(n))
+    await sendsChange(bytesOf(round(n)) + FRAME)
+  }
+  talk = task
+  append(...round(50))
+  await sendsChange(bytesOf(round(50)) + FRAME)
+})
+
 it('finds the right earlier request when a session and a subtask take turns', async () => {
   append(...round(1), ...round(2))
   await send()

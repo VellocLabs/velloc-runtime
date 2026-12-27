@@ -25,17 +25,28 @@ export async function requestBase(request: Dict, encoded: Uint8Array): Promise<R
 }
 
 const SKETCH_END = 64
-const sketches = new WeakMap<Dict, Map<string, number>>()
+const sketches = new WeakMap<Dict, Map<number, number>>()
+
+/** A number for a part's length and ends. A slice as the key would keep the whole text in memory. */
+function markOf(text: string): number {
+  let mark = text.length
+  const add = (from: number, to: number): void => {
+    for (let i = from; i < to; i += 1) mark = Math.imul(mark ^ text.charCodeAt(i), 0x01000193)
+  }
+  add(0, Math.min(SKETCH_END, text.length))
+  add(Math.max(0, text.length - SKETCH_END), text.length)
+  return mark
+}
 
 /** The larger parts of a request by length and both ends: enough to tell which request is closest. */
-function sketchOf(request: Dict): Map<string, number> {
+function sketchOf(request: Dict): Map<number, number> {
   const known = sketches.get(request)
   if (known) return known
-  const sketch = new Map<string, number>()
+  const sketch = new Map<number, number>()
   for (const parts of [request.system, request.tools, request.messages]) {
     for (const part of Array.isArray(parts) ? (parts as unknown[]) : []) {
       const text = JSON.stringify(part)
-      sketch.set(`${text.length}:${text.slice(0, SKETCH_END)}${text.slice(-SKETCH_END)}`, text.length)
+      sketch.set(markOf(text), text.length)
     }
   }
   sketches.set(request, sketch)

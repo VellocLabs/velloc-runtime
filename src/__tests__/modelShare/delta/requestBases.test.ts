@@ -16,13 +16,13 @@ describe('the requests kept', () => {
     vi.useRealTimers()
   })
 
-  it('are the few used last', () => {
+  it('are the few kept last, whichever were used since', () => {
     for (const hash of ['a', 'b', 'c']) bases.keep('ada', base(hash))
     bases.find('ada', 'a')
     bases.keep('ada', base('d'))
-    expect(hashes(bases, 'ada')).toEqual(['c', 'a', 'd'])
-    bases.keep('ada', base('c'))
-    expect(hashes(bases, 'ada')).toEqual(['a', 'd', 'c'])
+    expect(hashes(bases, 'ada')).toEqual(['b', 'c', 'd'])
+    bases.keep('ada', base('b'))
+    expect(hashes(bases, 'ada')).toEqual(['c', 'd', 'b'])
   })
 
   it('stay within the size for one person and for all', () => {
@@ -35,11 +35,11 @@ describe('the requests kept', () => {
     expect(hashes(bases, 'bob')).toEqual([])
   })
 
-  it('go after a while without use', () => {
+  it('go after a while, unless kept again', () => {
     bases.keep('ada', base('a'))
     bases.keep('ada', base('b'))
     vi.advanceTimersByTime(900)
-    bases.find('ada', 'a')
+    bases.keep('ada', base('a'))
     vi.advanceTimersByTime(900)
     expect(hashes(bases, 'ada')).toEqual(['a'])
     vi.advanceTimersByTime(200)
