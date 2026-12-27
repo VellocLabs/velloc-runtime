@@ -53,6 +53,7 @@ export function createTeams(manager: SharedWorkerSessionManager): TeamCoordinato
         ...(identity.projectRoot
           ? { projectRoot: identity.projectRoot }
           : {}),
+        ...(identity.scratchpadSessionId ? { scratchpadSessionId: identity.scratchpadSessionId } : {}),
       })
     },
     getSessionWorker: sessionId => manager.sessions.get(sessionId)?.worker,

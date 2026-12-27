@@ -351,6 +351,7 @@ export class SubAgentCoordinator {
       ...(initPayload.templateType
         ? { templateType: initPayload.templateType }
         : {}),
+      ...(initPayload.scratchpadSessionId ? { scratchpadSessionId: initPayload.scratchpadSessionId } : {}),
     })
 
     // Per-sub-agent abort: aborting interrupts the worker. Used
@@ -496,6 +497,7 @@ export class SubAgentCoordinator {
       declaredMode: state.declaredMode,
       projectRoot: state.projectRoot,
       routineOriginId: state.routineOriginId,
+      scratchpadSessionId: state.scratchpadSessionId,
       ...(state.workDir ? { workDir: state.workDir } : {}),
       ...(state.changes ? { changes: state.changes } : {}),
     }
@@ -625,6 +627,7 @@ export class SubAgentCoordinator {
       declaredMode: run.declaredMode,
       projectRoot: run.projectRoot,
       routineOriginId: run.routineOriginId,
+      scratchpadSessionId: run.scratchpadSessionId,
       ...(run.workDir ? { workDir: run.workDir } : {}),
       ...(run.changes ? { changes: run.changes } : {}),
     }

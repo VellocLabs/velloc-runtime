@@ -80,7 +80,7 @@ type HarnessOpts = {
   finalUuid?: () => string | undefined
   /** The lead's own binding (`getParentSessionBinding`); absent = a host
    *  without the seam, `null` = an unknown lead. */
-  parentBinding?: { projectRoot?: string; templateType?: string; cwd?: string } | null
+  parentBinding?: { projectRoot?: string; templateType?: string; cwd?: string; scratchpadSessionId?: string } | null
   /** The init template, when a test needs it to carry another session's
    *  project / type. */
   template?: Record<string, unknown>
@@ -120,6 +120,7 @@ function harness(opts: HarnessOpts = {}) {
       spawnerSessionId?: string
       teammateName: string
       templateType?: string
+      scratchpadSessionId?: string
     }
   }> = []
   const host: TeamCoordinatorHost = {
@@ -360,6 +361,20 @@ describe('TeamCoordinator — the child registers as a child', () => {
       teammateName: 'worker-a',
       templateType: 'safe_code',
     })
+    coord.dispose()
+  })
+
+  it('a trusted child shares the lead scratchpad; an untrusted one keeps its own', async () => {
+    installRegistry()
+    const { coord, registrations, inits } = harness({ parentBinding: { projectRoot: '/repo', scratchpadSessionId: 'lead-1' } })
+    const spawn = (teammateName: string, untrustedReadRoot?: string) =>
+      coord.spawn({ teamName: 'proj', teammateName, prompt: 'do it', spawnerSessionId: 'lead-1', ...(untrustedReadRoot ? { untrustedReadRoot } : {}) })
+    spawn('worker-a')
+    spawn('worker-b', '/repo')
+    await tick()
+
+    expect(inits.map(init => init.scratchpadSessionId)).toEqual(['lead-1', undefined])
+    expect(registrations.map(r => r.identity.scratchpadSessionId)).toEqual(['lead-1', undefined])
     coord.dispose()
   })
 

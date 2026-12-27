@@ -206,6 +206,31 @@ export function getLegacyScratchpadDirectoryPath(
 }
 
 /**
+ * The scratchpad directory a session uses: under the host's temp directory,
+ * keyed by `scratchpadSessionId` (a sub-agent or teammate that shares its
+ * spawner's) or else the session itself. With no temp directory it is the
+ * session's own fallback directory, never a shared one; undefined with no
+ * storage base either.
+ */
+export async function resolveSessionScratchpadDir(input: {
+  tempDir: string | undefined
+  fs: Parameters<typeof resolveScratchpadTempDir>[1]
+  sessionId: string
+  scratchpadSessionId?: string
+  storageBase: string | undefined
+}): Promise<string | undefined> {
+  if (input.tempDir) {
+    return getTempScratchpadDirectoryPath(
+      await resolveScratchpadTempDir(input.tempDir, input.fs),
+      await sessionScratchpadKey(input.scratchpadSessionId ?? input.sessionId),
+    )
+  }
+  return input.storageBase
+    ? getLegacyScratchpadDirectoryPath(input.storageBase, input.sessionId)
+    : undefined
+}
+
+/**
  * The base a RUNNING session's own directory lives under. Prefers the routed
  * `storageBase` — the only source that knows a nested (teammate / sub-agent)
  * session's address; `projectHomeFor(homeDir, projectRoot)` is the fallback.

@@ -1618,6 +1618,29 @@ describe('SharedWorkerSessionManager', () => {
     expect(internals.lastInitTemplate).not.toBeNull()
   })
 
+  it("a client's init cannot name another session's scratchpad, for itself or for later spawns", async () => {
+    const port = createMockPort()
+    manager.handleConnect(port)
+    const internals = manager as unknown as {
+      lastInitTemplate: AgentRuntimeWorkerInitPayload | null
+    }
+
+    port._simulateMessage({
+      type: 'worker.init',
+      sessionId: 'session-forged',
+      payload: { cwd: '/workspace', sessionId: 'session-forged', scratchpadSessionId: 'someone-else' },
+    })
+    await new Promise(resolve => setTimeout(resolve, 10))
+
+    expect(internals.lastInitTemplate?.cwd).toBe('/workspace')
+    expect(internals.lastInitTemplate?.scratchpadSessionId).toBeUndefined()
+    expect(manager.getSessionBinding('session-forged')?.scratchpadSessionId).toBe('session-forged')
+    const inits = workerFactory.instances.flatMap(worker => worker.receivedMessages).filter(m => m.type === 'worker.init')
+    for (const init of inits) {
+      expect((init.payload as AgentRuntimeWorkerInitPayload).scratchpadSessionId).toBeUndefined()
+    }
+  })
+
   // `restoredSessionId` is about ONE id; the headless-spawn template is replayed under freshly minted ids, so the
   // flag belongs in its scrub list beside `sessionId` and `forceReinit`.
   it('the boot pointer flag is scrubbed from the headless-spawn template', async () => {
@@ -3639,7 +3662,8 @@ describe('SharedWorkerSessionManager', () => {
       entries: [],
       toolDetails: [],
       meta: { schemaVersion: 1, sessionId: subId, updatedAt: 1, metadata: {} },
-      task: { schemaVersion: 1, taskId: 'a0000001', sessionId: subId },
+      // An imported record cannot name another session's scratchpad.
+      task: { schemaVersion: 1, taskId: 'a0000001', sessionId: subId, scratchpadSessionId: 'someone-else' },
     })
     const expectedDir = `${projectHomeFor('/home/me', '/work/app')}/${parentId}/subagents`.replace(/\\/g, '/')
     expect(routes.get(subId)!.replace(/\\/g, '/')).toBe(expectedDir)

@@ -69,11 +69,11 @@ export function scratchpadSection(ledger: SessionLedger): string | null {
     '',
     '# Scratchpad',
     '',
-    'This session has its own scratchpad directory for temporary files — intermediate results, scripts, and outputs that do not belong in the project:',
+    'This session has a scratchpad directory for temporary files — intermediate results, scripts, and outputs that do not belong in the project:',
     '',
     `\`${dir}\``,
     '',
-    'Always put those files there instead of a system temp directory (such as /tmp): the directory is private to this session and separate from the project, so files in it are generally read and written without a permission prompt. A reboot or routine cleanup can remove its contents, so anything the user will want to keep belongs somewhere durable. Use /tmp only when the user explicitly asks for it.',
+    'Always put those files there instead of a system temp directory (such as /tmp): the directory is separate from the project, so files in it are generally read and written without a permission prompt. A session and the agents it starts normally use the same directory: hand a file over by its path, and give your files names that another agent working at the same time would not pick. A reboot or routine cleanup can remove its contents, so anything the user will want to keep belongs somewhere durable. Use /tmp only when the user explicitly asks for it.',
     '',
     'Whenever you name a scratchpad file to the user, give the complete absolute path in one piece: not a bare filename, not a path that starts at the scratchpad directory, and not the directory followed by the filename. A shortened path is resolved against the working directory and leads nowhere.',
   ].join('\n')

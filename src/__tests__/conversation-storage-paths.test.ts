@@ -8,6 +8,7 @@ import {
   getLegacyScratchpadDirectoryPath,
   getTempScratchpadDirectoryPath,
   resolveScratchpadTempDir,
+  resolveSessionScratchpadDir,
   sessionScratchpadKey,
   userDataRoot,
   getNexusWorkspaceDir,
@@ -55,6 +56,20 @@ describe('scratchpad under the host temp directory', () => {
     expect(getTempScratchpadDirectoryPath('C:\\temp', key)).toBe(
       `C:\\temp\\velloc\\s\\${key}\\scratchpad`,
     )
+  })
+
+  it('a session that shares another scratchpad gets that session\'s directory', async () => {
+    const base = { tempDir: '/temp', fs: {}, storageBase: '/home/.velloc/projects/p' }
+    const lead = await resolveSessionScratchpadDir({ ...base, sessionId: 'lead' })
+    expect(lead).toBe(getTempScratchpadDirectoryPath('/temp', await sessionScratchpadKey('lead')))
+    expect(await resolveSessionScratchpadDir({ ...base, sessionId: 'subagent-a', scratchpadSessionId: 'lead' })).toBe(lead)
+    expect(await resolveSessionScratchpadDir({ ...base, sessionId: 'subagent-a' })).not.toBe(lead)
+  })
+
+  it('without a host temp directory each session keeps its own fallback directory', async () => {
+    const base = { tempDir: undefined, fs: {}, sessionId: 'subagent-a', scratchpadSessionId: 'lead' }
+    expect(await resolveSessionScratchpadDir({ ...base, storageBase: '/b' })).toBe(getLegacyScratchpadDirectoryPath('/b', 'subagent-a'))
+    expect(await resolveSessionScratchpadDir({ ...base, storageBase: undefined })).toBeUndefined()
   })
 
   it('takes the temp directory with its links and short names resolved, else as given', async () => {

@@ -284,7 +284,8 @@ export class SessionBundleWriter {
       spawnerSessionId,
       bundle.sessionId,
       SUBAGENT_TASK_FILE_NAME,
-      JSON.stringify(bundle.task),
+      // Security: the caller supplies the record, so it never names a scratchpad to share (F-13).
+      JSON.stringify({ ...bundle.task, scratchpadSessionId: undefined }),
     )
   }
 }

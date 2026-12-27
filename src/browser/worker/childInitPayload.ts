@@ -12,6 +12,7 @@ export type ParentSessionBinding = {
   projectRoot?: string
   templateType?: string
   cwd?: string
+  scratchpadSessionId?: string
 }
 
 export type ChildInitPayloadArgs = {
@@ -29,6 +30,8 @@ export type ChildInitPayloadArgs = {
   cwd?: string
   untrustedReadRoot?: string
   routineOriginId?: string
+  /** The session whose scratchpad the child uses; absent: its own. */
+  scratchpadSessionId?: string
 }
 
 /** The template with the child's identity, binding, model and directory
@@ -71,6 +74,7 @@ export function deriveChildInitPayload(
     isHeadless: undefined,
     routineId: undefined,
     routineOriginId: args.routineOriginId,
+    scratchpadSessionId: args.scratchpadSessionId,
     isTeammate: undefined,
     teamName: undefined,
     teammateName: undefined,

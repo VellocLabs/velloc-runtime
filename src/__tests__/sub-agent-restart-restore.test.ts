@@ -117,6 +117,15 @@ describe('subAgentTaskFile round-trips', () => {
     expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(notText)!, 9999).declaredMode).toBeUndefined()
   })
 
+  it('keeps the shared scratchpad across a restart, and drops a malformed one', () => {
+    const json = JSON.stringify(taskFileFromFinishedRecord({ ...FINISHED, scratchpadSessionId: 'lead' }))
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(json)!, 1).scratchpadSessionId).toBe('lead')
+    const running = JSON.stringify(taskFileFromRunState({ ...RUN_STATE, scratchpadSessionId: 'lead' }))
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(running)!, 1).scratchpadSessionId).toBe('lead')
+    const bad = JSON.stringify({ ...taskFileFromFinishedRecord(FINISHED), scratchpadSessionId: 7 })
+    expect(finishedRecordFromTaskFile(parseSubAgentTaskFile(bad)!, 1).scratchpadSessionId).toBeUndefined()
+  })
+
   it('rejects malformed files', () => {
     expect(parseSubAgentTaskFile('not json')).toBeNull()
     expect(parseSubAgentTaskFile('{}')).toBeNull()

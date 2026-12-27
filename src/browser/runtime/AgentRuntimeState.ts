@@ -85,6 +85,8 @@ export type BrowserRuntimeOptions = {
    * from the host's temp directory; a caller never passes it.
    */
   sessionScratchpadDir?: string
+  /** The session whose scratchpad this one uses, when not its own (F-13). */
+  scratchpadSessionId?: string
   maxTurns?: number
   isSubAgent?: boolean
   maxBudgetUsd?: number

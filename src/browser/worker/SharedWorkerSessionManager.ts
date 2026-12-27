@@ -545,6 +545,8 @@ export class SharedWorkerSessionManager {
       /** A background run's own bound folder (from its init payload), so it
        *  can answer `getParentSessionBinding` for anything IT spawns. */
       projectRoot?: string
+      /** The session whose scratchpad this one uses, when not its own. */
+      scratchpadSessionId?: string
     },
   ): SessionEntry {
     // A rename stashed on an entry that is being REPLACED (resume-while-
@@ -565,6 +567,7 @@ export class SharedWorkerSessionManager {
       ...(options.teammateName ? { teammateName: options.teammateName } : {}),
       ...(options.templateType ? { templateType: options.templateType } : {}),
       ...(options.projectRoot ? { projectRoot: options.projectRoot } : {}),
+      ...(options.scratchpadSessionId ? { scratchpadSessionId: options.scratchpadSessionId } : {}),
       ...(previous?.pendingRename !== undefined
         ? { pendingRename: previous.pendingRename }
         : {}),
@@ -762,7 +765,7 @@ export class SharedWorkerSessionManager {
    */
   getSessionBinding(
     sessionId: string,
-  ): { projectRoot?: string; templateType?: string; cwd?: string } | null {
+  ): { projectRoot?: string; templateType?: string; cwd?: string; scratchpadSessionId: string } | null {
     const entry = this.sessions.get(sessionId)
     if (!entry) return null
     let snapshot: AgentRuntimeWorkerSnapshot | undefined
@@ -781,6 +784,7 @@ export class SharedWorkerSessionManager {
       ...(entry.projectRoot ? { projectRoot: entry.projectRoot } : {}),
       ...(entry.templateType ? { templateType: entry.templateType } : {}),
       ...(cwd ? { cwd } : {}),
+      scratchpadSessionId: entry.scratchpadSessionId ?? sessionId,
     }
   }
 

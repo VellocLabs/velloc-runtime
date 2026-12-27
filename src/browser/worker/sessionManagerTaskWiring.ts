@@ -290,6 +290,7 @@ export function createSubAgents(manager: SharedWorkerSessionManager): SubAgentCo
         ...(binding?.templateType
           ? { templateType: binding.templateType }
           : {}),
+        ...(binding?.scratchpadSessionId ? { scratchpadSessionId: binding.scratchpadSessionId } : {}),
       })
     },
     getSessionWorker: sessionId => manager.sessions.get(sessionId)?.worker,

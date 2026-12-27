@@ -40,6 +40,8 @@ export type SessionEntry = {
   // From the init payload only (never the sandbox fallback) — keeping unbound
   // sessions promptable. Persisted at bind so resume re-binds the folder.
   projectRoot?: string
+  // The session whose scratchpad this one uses, when not its own (F-13).
+  scratchpadSessionId?: string
   // Teammate identity from the init payload (see SessionInitEntry).
   spawnerSessionId?: string
   teammateName?: string

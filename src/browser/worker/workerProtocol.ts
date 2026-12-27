@@ -208,6 +208,12 @@ export type AgentRuntimeWorkerInitPayload = {
    */
   routineOriginId?: string
   /**
+   * Security: the session whose scratchpad a sub-agent or teammate uses in place of its own (F-13).
+   * An id, never a path: the runtime derives the directory from it. Stamped by the MANAGER only; a
+   * client's init, an imported task record and the reusable template never carry it.
+   */
+  scratchpadSessionId?: string
+  /**
    * True for a spawned teammate session; propagates into `ToolUseContext.options` like `isHeadless`.
    */
   isTeammate?: boolean

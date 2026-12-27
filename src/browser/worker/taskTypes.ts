@@ -84,6 +84,8 @@ export type SubAgentRunState = {
    *  routine-originated, and re-reading the parent is not possible once the
    *  spawning turn is gone. */
   routineOriginId?: string
+  /** The session whose scratchpad the run uses; a resume keeps it. */
+  scratchpadSessionId?: string
   /** Figures of the run's earlier segments, before an `AgentResume`; added to
    *  the figures of `messages`. */
   priorStats?: NexusTaskRunStats
@@ -230,6 +232,8 @@ export type FinishedSubAgentRecord = {
   /** Routine origin of the finished run (see SubAgentRunState) — `AgentResume`
    *  re-stamps it so a resumed routine-originated sub-agent stays guarded. */
   routineOriginId?: string
+  /** See SubAgentRunState.scratchpadSessionId. */
+  scratchpadSessionId?: string
   /** See SubAgentRunState.workDir / .changes. `changes` of an older record
    *  keeps its file list and counts but drops the hunks. */
   workDir?: string

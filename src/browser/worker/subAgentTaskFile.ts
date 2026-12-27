@@ -44,6 +44,7 @@ export type SubAgentTaskFile = {
   reportConsumed?: string
   projectRoot?: string
   routineOriginId?: string
+  scratchpadSessionId?: string
 }
 
 function dropUndefined<T extends Record<string, unknown>>(value: T): T {
@@ -77,6 +78,7 @@ export function taskFileFromRunState(state: SubAgentRunState): SubAgentTaskFile 
     declaredMode: state.declaredMode,
     projectRoot: state.projectRoot,
     routineOriginId: state.routineOriginId,
+    scratchpadSessionId: state.scratchpadSessionId,
   })
 }
 
@@ -109,6 +111,7 @@ export function taskFileFromFinishedRecord(
     declaredMode: record.declaredMode,
     projectRoot: record.projectRoot,
     routineOriginId: record.routineOriginId,
+    scratchpadSessionId: record.scratchpadSessionId,
     reportConsumed: record.reportConsumed,
   })
 }
@@ -176,6 +179,7 @@ export function finishedRecordFromTaskFile(
     declaredMode: parseDeclaredMode(file.declaredMode),
     projectRoot: file.projectRoot,
     routineOriginId: file.routineOriginId,
+    scratchpadSessionId: typeof file.scratchpadSessionId === 'string' ? file.scratchpadSessionId : undefined,
     reportConsumed: typeof file.reportConsumed === 'string' ? file.reportConsumed : undefined,
   }) as FinishedSubAgentRecord
 }

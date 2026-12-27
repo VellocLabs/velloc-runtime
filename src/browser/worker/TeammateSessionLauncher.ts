@@ -126,6 +126,8 @@ export class TeammateSessionLauncher {
         cwd: params.cwd,
         untrustedReadRoot: params.untrustedReadRoot,
         routineOriginId: params.routineOriginId,
+        // Security: an untrusted teammate never shares the lead's scratchpad (F-13).
+        scratchpadSessionId: params.untrustedReadRoot ? undefined : parent?.scratchpadSessionId,
       }),
       isTeammate: true,
       teamName,
@@ -158,6 +160,7 @@ export class TeammateSessionLauncher {
       ...(initPayload.projectRoot
         ? { projectRoot: initPayload.projectRoot }
         : {}),
+      ...(initPayload.scratchpadSessionId ? { scratchpadSessionId: initPayload.scratchpadSessionId } : {}),
     })
     this.deps.host.notifySessionUpserted(sessionId)
 

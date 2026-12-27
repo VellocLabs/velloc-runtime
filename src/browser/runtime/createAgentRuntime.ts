@@ -58,15 +58,12 @@ import {
 } from '../../utils/resolveProjectRoot'
 import {
   getConversationSessionDirectoryPath,
-  getLegacyScratchpadDirectoryPath,
-  getTempScratchpadDirectoryPath,
   getNexusWorkspaceDirForType,
   isForcedFolderTemplateType,
   isPerTypeSharedTemplateType,
   projectsHome,
-  resolveScratchpadTempDir,
+  resolveSessionScratchpadDir,
   resolveSessionStorageBase,
-  sessionScratchpadKey,
 } from '../../utils/conversationStoragePaths'
 import { resolveHomeDirViaBridge } from '../../utils/resolveHomeDirViaBridge'
 import { hostFacts } from '../bridge/hostFacts'
@@ -361,29 +358,17 @@ export async function createBrowserRuntime(
   // WebFetch resolves its deps from its tool-use context at call() time (this runtime's scoped
   // `network`, and `projectRoot` for artifacts), never from a module-global slot.
 
-  // A session's scratchpad hangs under the host's temp directory, keyed by a
-  // hash of the session id; the session-storage dir only when the host names
-  // no temp directory, so an older client keeps a writable scratch area.
-  const hostTempDir = hostFacts().tempDir
-  const scratchpadTempDir = hostTempDir
-    ? await resolveScratchpadTempDir(hostTempDir, installedFs)
-    : undefined
-  const legacyScratchpadBase = resolveSessionStorageBase({
-    storageBase: options.sessionStoragePath,
-    homeDir,
-    projectRoot: resolvedProjectRoot,
+  const sessionScratchpadDir = await resolveSessionScratchpadDir({
+    tempDir: hostFacts().tempDir,
+    fs: installedFs,
+    sessionId: resolvedSessionId,
+    scratchpadSessionId: options.scratchpadSessionId,
+    storageBase: resolveSessionStorageBase({
+      storageBase: options.sessionStoragePath,
+      homeDir,
+      projectRoot: resolvedProjectRoot,
+    }),
   })
-  const sessionScratchpadDir = scratchpadTempDir
-    ? getTempScratchpadDirectoryPath(
-        scratchpadTempDir,
-        await sessionScratchpadKey(resolvedSessionId),
-      )
-    : legacyScratchpadBase
-      ? getLegacyScratchpadDirectoryPath(
-          legacyScratchpadBase,
-          resolvedSessionId,
-        )
-      : undefined
 
   const resolvedOptions = {
     ...options,

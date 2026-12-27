@@ -107,6 +107,8 @@ export function spawnRunLaunch(
   // the template's fields as before.
   const boundProjectRoot = projectRoot ?? parent?.projectRoot
   const boundCwd = cwd ?? parent?.cwd
+  // One scratchpad for the whole family, so a file can be handed over by its path (F-13).
+  const scratchpadSessionId = parent?.scratchpadSessionId ?? spawnerSessionId
 
   const initPayload: AgentRuntimeWorkerInitPayload = {
     ...template,
@@ -144,6 +146,7 @@ export function spawnRunLaunch(
         ? { projectRoot: boundProjectRoot }
         : {}),
     ...(boundCwd ? { cwdOverride: boundCwd } : {}),
+    scratchpadSessionId,
     // Own trace lineage; not a routine/teammate run.
     traceId: undefined,
     isHeadless: undefined,
@@ -186,6 +189,7 @@ export function spawnRunLaunch(
     // re-anchors on the same project even once the parent is gone.
     projectRoot: boundProjectRoot,
     routineOriginId,
+    scratchpadSessionId,
     onCleanup,
     ...((boundCwd ?? boundProjectRoot) ? { workDir: boundCwd ?? boundProjectRoot } : {}),
   }
@@ -234,6 +238,8 @@ export function resumeRunLaunch(
     // routine provenance (recorded at spawn) — the spawning turn is long
     // gone and cannot be re-read.
     routineOriginId: rec.routineOriginId,
+    // A record without one ran on its own scratchpad and keeps it.
+    scratchpadSessionId: rec.scratchpadSessionId,
     isTeammate: undefined,
     teamName: undefined,
     teammateName: undefined,
@@ -271,6 +277,7 @@ export function resumeRunLaunch(
     // Keep the provenance on the live state too, so a SECOND resume (which
     // reads the record written when this one finishes) still carries it.
     routineOriginId: rec.routineOriginId,
+    scratchpadSessionId: rec.scratchpadSessionId,
     priorStats: rec.stats,
   }
   return { sessionId, initPayload, state }

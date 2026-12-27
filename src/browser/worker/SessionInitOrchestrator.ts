@@ -139,7 +139,8 @@ export class SessionInitOrchestrator {
     sessionId: string,
     message: WorkerInitMessage,
   ): Promise<void> {
-    const { payload } = message
+    // Security: only the manager's own spawns name another session's scratchpad (F-13).
+    const payload = { ...message.payload, scratchpadSessionId: undefined }
     const traceId = payload.traceId
     this.host.trace('worker.manager.init.recv', traceId, { sessionId })
     await this.host.ensureStorage(payload.sessionStoragePath ?? null)

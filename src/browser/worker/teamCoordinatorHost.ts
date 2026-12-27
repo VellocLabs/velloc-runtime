@@ -40,6 +40,7 @@ export interface TeamCoordinatorHost {
       /** The folder the teammate BOOTS on (its init payload's), so it can
        *  answer `getParentSessionBinding` for a sub-agent IT spawns. */
       projectRoot?: string
+      scratchpadSessionId?: string
     },
   ): void
   getSessionWorker(sessionId: string): AgentRuntimeWorkerHandle | undefined
@@ -123,6 +124,6 @@ export interface TeamCoordinatorHost {
    */
   getParentSessionBinding?(
     spawnerSessionId: string,
-  ): { projectRoot?: string; templateType?: string; cwd?: string } | null
+  ): { projectRoot?: string; templateType?: string; cwd?: string; scratchpadSessionId?: string } | null
   tracer: SessionTracer
 }

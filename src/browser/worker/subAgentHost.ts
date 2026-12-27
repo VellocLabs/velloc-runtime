@@ -48,6 +48,8 @@ export type ParentSessionBinding = {
   projectRoot?: string
   templateType?: string
   cwd?: string
+  /** The session whose scratchpad the parent uses: the parent itself, or the one it shares. */
+  scratchpadSessionId?: string
 }
 
 // --- Host interface ---
@@ -90,7 +92,7 @@ export interface SubAgentHost {
     sessionId: string,
     worker: AgentRuntimeWorkerHandle,
     instanceId: string,
-    binding?: { projectRoot?: string; templateType?: string },
+    binding?: { projectRoot?: string; templateType?: string; scratchpadSessionId?: string },
   ): void
   getSessionWorker(sessionId: string): AgentRuntimeWorkerHandle | undefined
   /** Synchronous entry removal + delivery drop + async dispose. */

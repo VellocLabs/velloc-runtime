@@ -2526,6 +2526,29 @@ describe('SharedWorkerSessionManager — background sub-agent delivery', () => {
     expect(inits[inits.length - 1]!.routineOriginId).toBe('cron-7')
   })
 
+  it('a sub-agent, one it spawns and a resumed run all use the top session scratchpad', async () => {
+    const inits: Array<Record<string, unknown>> = []
+    const createWorker = (): AgentRuntimeWorkerHandle => {
+      return makeMockWorker({
+        async receiveFrame(msg: { type: string; payload?: Record<string, unknown> }) {
+          if (msg.type === 'worker.init') inits.push(msg.payload ?? {})
+        },
+      } as Partial<AgentRuntimeWorkerHandle>)
+    }
+    const manager = new SharedWorkerSessionManager({ createWorker })
+    ;(manager as unknown as ManagerInternals).lastInitTemplate = { cwd: '/x' }
+
+    const child = manager.spawnSubAgentSession({ spawnerSessionId: 'P', prompt: 'p', description: 'child' })!
+    manager.spawnSubAgentSession({ spawnerSessionId: nativeOf(manager, child), prompt: 'p', description: 'grandchild' })
+    expect(inits.map(init => init.scratchpadSessionId)).toEqual(['P', 'P'])
+
+    const stopped = manager.spawnSubAgentSession({ spawnerSessionId: 'P', prompt: 'p', description: 'stopped' })!
+    expect(manager.stopSubAgent(stopped).status).toBe('stopped')
+    await vi.waitFor(() => expect(manager.resumeSubAgent(stopped, 'continue')).toMatchObject({ ok: true }))
+    expect(inits).toHaveLength(4)
+    expect(inits[3]!.scratchpadSessionId).toBe('P')
+  })
+
   it('an ordinary spawn leaves the routine origin unset', () => {
     const inits: Array<Record<string, unknown>> = []
     const createWorker = (): AgentRuntimeWorkerHandle =>
