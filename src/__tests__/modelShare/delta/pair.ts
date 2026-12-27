@@ -88,7 +88,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
         try {
           return JSON.parse(text(await sharer.start(caller, received)))
         } catch (error) {
-          throw new RuntimeRequestError(error as WireError)
+          throw new RuntimeRequestError(error as WireError, 'modelShare.streamStart')
         }
       }
       const answer = await (pair.between ? pair.between(received, pass) : pass())
