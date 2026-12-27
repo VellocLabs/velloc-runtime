@@ -566,6 +566,10 @@ export class RuntimeHub {
       runtimeVersion: host.runtimeVersion,
       readOn: () => this.readUserSwitch('modelSharing'),
       writeOn: on => this.writeUserSwitch('modelSharing', on),
+      relayOverride: async () =>
+        (await readLayerFresh('userSettings', { homeDir: await this.settingsHome('modelSharingRelay') }, this.context.fs))
+          .settings.modelSharingRelay,
+      createSocket: url => new WebSocket(url),
       log: message => traceLine(message, { level: 'info' }),
     })
     if (transport) {

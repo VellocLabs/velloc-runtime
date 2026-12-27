@@ -109,6 +109,9 @@ export type RequestLogRow = {
   maxGapMs?: number
   /** The wait for the provider's concurrency slot. */
   queuedMs?: number
+  /** Who a shared model's request was made for (F-47), and its estimated cost in millionths of a US dollar. */
+  person?: string
+  costMicros?: number
 }
 
 /** Who asked, as a request's context names it. */
@@ -321,6 +324,7 @@ export function recordStatements(row: RequestLogRow): Statement[] {
     row.purpose,
     row.source,
     row.agentId,
+    row.person,
     row.router?.provider,
     row.router?.row,
     row.switchedFrom?.provider,
@@ -367,6 +371,8 @@ export function recordStatements(row: RequestLogRow): Statement[] {
         optionalCount(row.firstContentMs),
         optionalCount(row.maxGapMs),
         optionalCount(row.queuedMs),
+        row.person ?? null,
+        optionalCount(row.costMicros),
       ],
     },
   ]

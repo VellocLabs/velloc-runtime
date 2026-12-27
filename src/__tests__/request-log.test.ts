@@ -196,7 +196,7 @@ describe('request log schema', () => {
     const store = new RequestLogStore({ transport: () => older.transport, dbPath: '/home/tester/.velloc/usage/usage.sqlite' })
     expect(await store.schemaVersion()).toBe(REQUEST_LOG_SCHEMA_VERSION)
     expect(older.all(`SELECT ${SEND_COLUMNS.join(', ')} FROM sends`)).toEqual([
-      [1, 1000, 20, null, 5, 1, 1, 2, null, null, null, null, null, 11, 12, 13, 14, 0, null, null, null, null, null, null, null, null, null],
+      [1, 1000, 20, null, 5, 1, 1, 2, null, null, null, null, null, 11, 12, 13, 14, 0, null, null, null, null, null, null, null, null, null, null, null],
     ])
     const tables = older.all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").map(r => r[0])
     expect(tables).toEqual(['file_ops', 'log_meta', 'names', 'sends'])
@@ -233,7 +233,7 @@ describe('request log schema', () => {
       'router', 'router_row', 'from_provider', 'from_model', 'switch_kind',
       'input_tokens', 'output_tokens', 'cache_read_tokens', 'cache_write_tokens',
       'outcome', 'failure', 'http_status', 'project', 'purpose', 'source', 'agent',
-      'first_content_ms', 'max_gap_ms', 'queued_ms',
+      'first_content_ms', 'max_gap_ms', 'queued_ms', 'person', 'cost_micros',
     ])
     expect(columns('file_ops')).toEqual([...FILE_OP_COLUMNS])
     expect([...FILE_OP_COLUMNS]).toEqual([

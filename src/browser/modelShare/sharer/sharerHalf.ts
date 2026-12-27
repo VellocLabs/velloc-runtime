@@ -1,14 +1,23 @@
 /**
  * Contract: the sharer's half of model sharing (F-47), loaded on demand by
- * `modelShareGate.ts` and by nothing else. Reads this sharer's stored state
- * and starts its hub.
+ * `modelShareGate.ts` and by nothing else. Reads this sharer's stored state,
+ * starts its hub and keeps the connection to the relay.
  */
 import { RUNTIME_DIR_NAME } from '../../../branding/runtimeDir'
 import { joinRuntimePath } from '../../../utils/runtimePaths'
 import { callHostFs, hostOf, resolveHostHome } from '../../runtimeHub/hostFs'
 import type { RuntimeContext } from '../../runtimeHub/types'
+import type { BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
+import type { SocketSurface } from '../../runtimeTransport'
+import { withModelProviders } from '../../../models/drivers/driverTransport'
+import { attachRequestLogBridge, openRequestLog, recordRequest } from '../../../models/usage/requestLogWriter'
+import { createModelSource } from './modelSource'
+import { createRelayLink, type RelayLinkState } from './relayLink'
+import type { ModelSource } from './sharedModels'
+import { createSharingActions } from './sharingActions'
+import { NO_SPENDING, dayOf, type Spending } from './spending'
 import { ShareStore, type ShareFiles } from './shareStore'
-import { createSharingHub, type SharingHub, type SharingHubDeps } from './sharingHub'
+import { createSharingHub, type SharingHub } from './sharingHub'
 
 export const MODEL_SHARING_FILE = 'model-sharing.json'
 /** Where a file that could not be read is kept. */
@@ -35,9 +44,103 @@ export function shareFilesOver(context: () => RuntimeContext): ShareFiles {
   }
 }
 
-export async function startSharerHalf(
-  context: () => RuntimeContext,
-  deps: Omit<SharingHubDeps, 'store'>,
-): Promise<SharingHub> {
-  return createSharingHub({ ...deps, store: await ShareStore.open(shareFilesOver(context)) })
+/** The runtime's own model path over the host's current bridge; null while there is none. */
+function modelPath(context: () => RuntimeContext): () => BrowserBridgeTransport | null {
+  let over: BrowserBridgeTransport | null = null
+  let path: BrowserBridgeTransport | null = null
+  return () => {
+    const direct = context().webUiBridge?.directBridge ?? null
+    if (direct !== over) {
+      over = direct
+      path = direct && withModelProviders(direct)
+      if (direct) attachRequestLogBridge(direct)
+    }
+    return path
+  }
+}
+
+/** Today's costs as the usage log has them, for a record that was lost. */
+export async function rebuildSpending(
+  nowMs: number,
+  costs: (from: number, to: number) => Promise<readonly { person: string; costMicros: number }[]>,
+): Promise<Spending> {
+  const now = new Date(nowMs)
+  const rows = await costs(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(), nowMs + 1)
+  const people = Object.fromEntries(rows.map(row => [row.person, Math.ceil(row.costMicros)]))
+  return {
+    ...NO_SPENDING,
+    day: dayOf(nowMs),
+    people,
+    cumulative: Object.values(people).reduce((sum, cost) => sum + cost, 0),
+    since: Math.floor(nowMs / 1000),
+  }
+}
+
+export type SharerHalfDeps = {
+  runtimeVersion: string
+  log?(message: string): void
+  /** Absent: nobody can connect. */
+  relay?: { base: string; createSocket(url: string): SocketSurface }
+  models?: ModelSource
+}
+
+export type SharerHalf = SharingHub & {
+  act(action: string, payload: unknown): Promise<unknown>
+  relayState(): RelayLinkState
+}
+
+export async function startSharerHalf(context: () => RuntimeContext, deps: SharerHalfDeps): Promise<SharerHalf> {
+  const log = deps.log ?? (() => {})
+  const store = await ShareStore.open(shareFilesOver(context))
+  const send = modelPath(context)
+  if (store.state.spending === null) {
+    const spending = await rebuildSpending(Date.now(), async (from, to) => {
+      send()
+      const answer = await (await openRequestLog())?.query({ from, to, by: 'person' })
+      return answer?.by === 'person' ? answer.people : []
+    }).catch(error => {
+      log(`[modelShare] rebuilding the day's costs failed: ${String(error)}`)
+      return NO_SPENDING
+    })
+    await store.change(state => ({ state: { ...state, spending }, value: null }))
+  }
+  const models = deps.models ?? createModelSource()
+  let hub: SharingHub | null = null
+  const relay = deps.relay
+    ? createRelayLink({
+        ...deps.relay,
+        hostToken: store.state.hostToken,
+        acceptLeg: socket => (hub ? hub.acceptLeg(socket) : socket.close(1000)),
+        onState: state => log(`[modelShare] relay: ${state}`),
+      })
+    : null
+  const running = createSharingHub({
+    store,
+    runtimeVersion: deps.runtimeVersion,
+    models,
+    send,
+    record: (row, via) => recordRequest(row, via),
+    onKnocks: hashes => relay?.setKnocks(hashes),
+    log,
+  })
+  hub = running
+  void running.refreshModels().catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
+  void relay?.start().catch(error => log(`[modelShare] the relay link did not start: ${String(error)}`))
+  return {
+    ...running,
+    relayState: () => relay?.state ?? 'off',
+    act: createSharingActions({
+      state: running.state,
+      change: running.change,
+      models,
+      offered: running.offered,
+      refresh: running.refreshModels,
+      longTermPublic: store.longTermKey.publicKey,
+      now: () => Date.now(),
+    }),
+    dispose() {
+      relay?.stop()
+      return running.dispose()
+    },
+  }
 }

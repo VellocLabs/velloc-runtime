@@ -151,3 +151,70 @@ export const MODEL_SHARE_STREAM_START_KEYS = [
   'maxOutputTokens',
   'thinkingTier',
 ] as const
+
+export const MODEL_SHARE_STREAM_START_ACTION = 'streamStart'
+export const MODEL_SHARE_STREAM_READ_ACTION = 'streamRead'
+export const MODEL_SHARE_STREAM_CANCEL_ACTION = 'streamCancel'
+
+/**
+ * The answer to a `streamStart` that was read. A request not in the closed
+ * format is answered with the protocol error `bad_payload` instead.
+ */
+export type ModelShareStreamStartReply =
+  | { ok: true; stream: string }
+  | { ok: false; refusal: ShareRefusal; retryAfterSeconds?: number }
+
+/** `streamRead`. `waitMs` is how long the answer may wait for a first chunk; the sharer caps it. */
+export type ModelShareStreamReadRequest = { stream: string; waitMs?: number }
+export type ModelShareStreamCancelRequest = { stream: string }
+
+/**
+ * Why a stream that had started ended early. `provider_refused`: the sharer's
+ * account is refused or used up. `provider_busy`: later may work.
+ * `request_rejected`: the provider would not take this request.
+ */
+export const SHARE_STREAM_FAILURES = [
+  'provider_refused',
+  'provider_busy',
+  'provider_failed',
+  'request_rejected',
+  'context_too_long',
+] as const
+export type ShareStreamFailure = (typeof SHARE_STREAM_FAILURES)[number]
+
+export type ModelShareUsage = {
+  input_tokens: number
+  output_tokens: number
+  cache_read_input_tokens: number
+  cache_creation_input_tokens: number
+}
+
+/** What a stream carries: a closed set, with nothing of the sharer's provider in it. */
+export type ModelShareChunk =
+  | { type: 'message_start'; message: { model: string; usage?: ModelShareUsage } }
+  | {
+      type: 'content_block_start'
+      index: number
+      content_block:
+        | { type: 'text'; text: string }
+        | { type: 'thinking'; thinking: string }
+        | { type: 'tool-call'; toolCallId: string; toolName: string; args: unknown }
+    }
+  | {
+      type: 'content_block_delta'
+      index: number
+      delta:
+        | { type: 'text_delta'; text: string }
+        | { type: 'thinking_delta'; thinking: string }
+        | { type: 'signature_delta'; signature: string }
+    }
+  | { type: 'content_block_stop'; index: number }
+  | { type: 'message_delta'; delta: { stop_reason?: string }; usage: ModelShareUsage }
+  | { type: 'message_stop' }
+  | {
+      type: 'error'
+      error: { code: ShareStreamFailure; statusClass?: 4 | 5; retryAfterSeconds?: number }
+    }
+
+/** `done`: nothing follows, and the stream is forgotten. */
+export type ModelShareStreamReadReply = { chunks: ModelShareChunk[]; done: boolean }

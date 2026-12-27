@@ -22,7 +22,9 @@ import { HOST_PROXY_TABLE, LEGACY_WEBUI_CAPABILITIES } from '../../../browser/ru
 import type { EvtFrame, Frame, HelloFrame, ResFrame, WelcomeFrame } from '../../../browser/runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../../browser/runtimeTransport'
 import { Link, record, until, type Recorder } from '../channel/harness'
-import { DAY, NOW, draft, memoryFiles, type MemoryFiles } from './fixtures'
+import {
+  DAY, NOW, draft, facts, fakeProvider, memoryFiles, sharedModel, sourceOf, textDelta, usageDelta, type FakeProvider, type MemoryFiles,
+} from './fixtures'
 
 let files: MemoryFiles
 let store: ShareStore
@@ -30,6 +32,7 @@ let hub: SharingHub
 let fingerprint: Uint8Array
 let clock: number
 let knocks: string[][]
+let provider: FakeProvider
 
 const start = (): SharingHub => {
   const made = createSharingHub({
@@ -38,6 +41,9 @@ const start = (): SharingHub => {
     now: () => clock,
     onKnocks: hashes => knocks.push([...hashes]),
     redeemTimeoutMs: 200,
+    models: sourceOf(facts()),
+    send: () => provider.via,
+    record: () => undefined,
   })
   return made
 }
@@ -45,6 +51,7 @@ const start = (): SharingHub => {
 beforeEach(async () => {
   clock = NOW * 1000
   knocks = []
+  provider = fakeProvider()
   files = memoryFiles()
   store = await ShareStore.open(files)
   await store.change(state => ({ state: { ...state, sharerName: 'Sam' }, value: null }))
@@ -197,12 +204,14 @@ describe('what a consumer can reach', () => {
     const { welcome } = await ready(await join())
     expect(welcome.bootstrap).toBeUndefined()
     expect(welcome.scope).toEqual({ mode: 'observe', sessions: [] })
-    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave'] }])
+    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'streamStart', 'streamRead', 'streamCancel'] }])
   })
 
   it('is this closed list', () => {
     expect(hub.registry.capabilities()).toEqual(['modelShare'])
-    expect(hub.registry.publicSurface()).toEqual([{ route: 'modelShare.leave', stability: 'beta' }])
+    expect(hub.registry.publicSurface()).toEqual(
+      ['leave', 'streamCancel', 'streamRead', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
+    )
   })
 
   it('is none of the runtime\u2019s topics', async () => {
@@ -407,5 +416,98 @@ describe('knock values for the relay', () => {
     await hub.change(state => cancelInvite(state, row.id))
     await until(() => expect(knocks.at(-1)).toEqual([]))
     expect(knocks).toHaveLength(count + 1)
+  })
+})
+
+describe('a provider this person removed', () => {
+  it('takes its shared models with it, whether sharing runs or not', async () => {
+    await hub.dispose()
+    let saved = ['acme', 'other']
+    let changed = (): void => undefined
+    let listening = false
+    const models = {
+      ...sourceOf(facts()),
+      hasProvider: (id: string) => saved.includes(id),
+      onProvidersChanged: (listener: () => void) => {
+        changed = listener
+        listening = true
+        return () => { listening = false }
+      },
+    }
+    const [acme, other] = [sharedModel(), sharedModel({ providerId: 'other' })]
+    await store.change(state => ({ state: { ...state, models: [acme, other] }, value: null }))
+    const open = () => createSharingHub({ store, runtimeVersion: 'test', now: () => clock, models, send: () => null, record: () => undefined })
+    hub = open()
+    changed()
+    expect(hub.state().models).toEqual([acme, other])
+    saved = ['other']
+    changed()
+    expect(hub.state().models).toEqual([other])
+    await hub.dispose()
+    expect(listening).toBe(false)
+    saved = []
+    hub = open()
+    expect(hub.state().models).toEqual([])
+  })
+})
+
+describe('a model request over a connection', () => {
+  const share = async (): Promise<string> => {
+    const model = sharedModel()
+    await hub.change(state => ({ ok: true, state: { ...state, models: [model] }, value: null }))
+    await hub.refreshModels()
+    return model.row
+  }
+  const ask = (row: string) => ({ row, messages: [{ role: 'user', content: 'Hello' }] })
+
+  it('is offered, sent, read to its end and counted', async () => {
+    const row = await share()
+    const client = await ready(await join())
+    await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+    await until(() => expect(lastOffer(client).models).toMatchObject([{ row, displayName: 'Acme Large' }]))
+    const started = await client.request('modelShare.streamStart', ask(row))
+    expect(started).toMatchObject({ ok: true, result: { ok: true } })
+    const { stream } = (started as { result: { stream: string } }).result
+    provider.calls[0]!.push([textDelta('Hi'), usageDelta(1_000_000, 1_000_000)], true)
+    const read = await client.request('modelShare.streamRead', { stream })
+    expect(read).toMatchObject({ ok: true, result: { done: true, chunks: [textDelta('Hi'), { type: 'message_delta' }] } })
+    // Three dollars, the whole of this person's day.
+    await until(() => expect(lastOffer(client).usedPercent).toBe(100))
+    expect((await client.request('modelShare.streamStart', ask(row)))).toMatchObject({ result: { ok: false, refusal: 'allowance_used' } })
+  })
+
+  it('belongs to its connection and ends with it', async () => {
+    const row = await share()
+    const first = await ready(await join())
+    const second = await ready(await join())
+    const { stream } = ((await first.request('modelShare.streamStart', ask(row))) as { result: { stream: string } }).result
+    expect(refusedCode(await second.request('modelShare.streamRead', { stream }))).toBe('not_found')
+    await second.request('modelShare.streamCancel', { stream })
+    expect(provider.calls[0]!.cancelled).toBe(false)
+    first.socket.close(1000)
+    await until(() => expect(provider.calls[0]!.cancelled).toBe(true))
+  })
+
+  it('stops for a person who is revoked and for everyone when sharing is turned off', async () => {
+    const row = await share()
+    const gone = await join()
+    const one = await ready(gone)
+    const two = await ready(await join())
+    await one.request('modelShare.streamStart', ask(row))
+    await two.request('modelShare.streamStart', ask(row))
+    await hub.change((state, ctx) => revoke(state, ctx.now, gone.id))
+    await until(() => expect(provider.calls[0]!.cancelled).toBe(true))
+    expect(provider.calls[1]!.cancelled).toBe(false)
+    await hub.dispose()
+    expect(provider.calls[1]!.cancelled).toBe(true)
+  })
+
+  it('shows everyone as paused, without saying why, once the cumulative limit is reached', async () => {
+    const row = await share()
+    const client = await ready(await join())
+    await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+    await hub.change(state => ({ ok: true, state: { ...state, cumulativeLimit: 0 }, value: null }))
+    await until(() => expect(lastOffer(client).paused).toBe(true))
+    expect(await client.request('modelShare.streamStart', ask(row))).toMatchObject({ result: { ok: false, refusal: 'paused' } })
   })
 })

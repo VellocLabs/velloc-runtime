@@ -243,6 +243,8 @@ export type ProviderDefinition = {
   /** A router provider: it has no wire of its own, and each request is
    *  served by the provider its router chooses. */
   router?: true
+  /** `false`: its models cannot be shared with other people (F-47). */
+  shareable?: false
   /** The listing comes from a mod's code, not a document (`models`). */
   codeListing?: ProviderCodeListing
   /** A provider mod's own facts per model, read beneath each listed row. */

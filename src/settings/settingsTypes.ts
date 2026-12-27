@@ -454,6 +454,9 @@ export type NexusSettingsV1 = {
   /** Share models with the people this person invited (F-47); acts on the
    *  beta channel only. Absent reads as off. */
   modelSharing?: boolean
+  /** A relay on this machine for development and tests (F-47); any other
+   *  address is ignored. */
+  modelSharingRelay?: string
   /** Mods (F-25). `headless: true` lets a headless run (a routine, a cron or
    *  remote trigger) load the enabled plugins' hooks modules, which it
    *  otherwise never does — nobody is at a headless session to see a mod

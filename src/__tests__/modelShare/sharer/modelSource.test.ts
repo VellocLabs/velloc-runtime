@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import type { ProviderRequestSeam } from '../../../models/drivers/providerRequestSeam'
+import type { PeerInstance } from '../../../mods/provider/nouns/providerPeersNoun'
+
+const world = vi.hoisted(() => ({
+  instances: [] as unknown[],
+  seams: new Map<string, unknown>(),
+  prices: new Map<string, unknown>(),
+}))
+vi.mock('../../../mods/provider/nouns/providerPeersNoun', async original => ({
+  ...(await original<object>()),
+  runtimePeerInstances: () => world.instances,
+}))
+vi.mock('../../../mods/provider/nouns/peerModelCost', async original => ({
+  ...(await original<object>()),
+  runtimePeerCostDeps: async () => ({
+    keysOf: (definition: string) => [definition],
+    lookup: async (_key: string, id: string) => (world.prices.has(id) ? { cost: world.prices.get(id) } : undefined),
+  }),
+}))
+vi.mock('../../../models/drivers/providerRequestSeam', async original => ({
+  ...(await original<object>()),
+  providerRequestSeamFor: (id: string) => world.seams.get(id),
+}))
+
+const { createModelSource } = await import('../../../browser/modelShare/sharer/modelSource')
+const { resetRuntimeProviders, setRuntimeProviderConfigs } = await import('../../../models/drivers/runtimeProviders')
+
+const model = (id: string, picked = true) => ({ id, picked, supportsTools: true, contextWindow: 1000, maxOutputTokens: 100, thinkingTiers: ['high', 'low'] })
+const instance = (patch: Partial<PeerInstance> = {}): PeerInstance => ({
+  id: 'made-up', definition: 'made-up', label: 'Made up', router: false, source: 'builtin', connected: true, models: [model('m-1')], ...patch,
+} as PeerInstance)
+const reasonOf = async (patch: Partial<PeerInstance>): Promise<string | null> => {
+  world.instances = [instance(patch)]
+  return (await createModelSource().find(patch.id ?? 'made-up', 'm-1'))!.unshareable
+}
+
+beforeEach(() => {
+  world.instances = [instance()]
+  world.seams.clear()
+  world.prices.clear()
+})
+afterEach(() => vi.useRealTimers())
+
+describe('which models can be shared', () => {
+  it('is any model of a provider that is set up', async () => {
+    expect(await reasonOf({})).toBeNull()
+    expect(await reasonOf({ connected: false })).toBe('not_set_up')
+  })
+
+  it('is no router and nothing a router manages', async () => {
+    expect(await reasonOf({ router: true })).toBe('router')
+    expect(await reasonOf({ managedBy: 'mod.hub.free' })).toBe('router')
+  })
+
+  it.each<[string, ProviderRequestSeam | undefined, string | null]>([
+    ['with a request hook', { request: (() => undefined) as never }, 'mod_hooks'],
+    ['with a retry hook', { retry: (() => undefined) as never }, 'mod_hooks'],
+    ['that signs the body', { signNeeds: 'body' } as never, 'mod_hooks'],
+    ['that is not known to the runtime', undefined, 'mod_hooks'],
+    ['that failed to load', { whenReady: async () => { throw new Error('no module') } } as never, 'mod_hooks'],
+    ['without hooks', { whenReady: async () => undefined } as never, null],
+  ])('is a mod %s only as the rule says', async (_what, seam, reason) => {
+    if (seam) world.seams.set('mod.a.b', seam)
+    expect(await reasonOf({ id: 'mod.a.b', definition: 'mod.a.b', source: 'mod' })).toBe(reason)
+  })
+
+  it('looks at the hooks only once the mod has loaded', async () => {
+    const seam: Record<string, unknown> = { whenReady: async () => { seam.request = () => undefined } }
+    world.seams.set('mod.a.b', seam)
+    expect(await reasonOf({ id: 'mod.a.b', definition: 'mod.a.b', source: 'mod' })).toBe('mod_hooks')
+  })
+
+  it('does not wait for ever for a mod', async () => {
+    vi.useFakeTimers()
+    world.seams.set('mod.a.b', { whenReady: () => new Promise(() => undefined) })
+    const reason = reasonOf({ id: 'mod.a.b', definition: 'mod.a.b', source: 'mod' })
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(await reason).toBe('mod_hooks')
+  })
+})
+
+describe('which providers are there', () => {
+  it('misses none before the saved ones are read, then goes by those', () => {
+    resetRuntimeProviders()
+    const source = createModelSource()
+    expect(source.hasProvider('acme')).toBe(true)
+    let told = 0
+    const stop = source.onProvidersChanged(() => { told += 1 })
+    setRuntimeProviderConfigs({ acme: {} as never })
+    expect([told, source.hasProvider('acme'), source.hasProvider('other')]).toEqual([1, true, false])
+    stop()
+    setRuntimeProviderConfigs({})
+    expect([told, source.hasProvider('acme')]).toEqual([1, false])
+    resetRuntimeProviders()
+  })
+})
+
+describe('what is read of a model', () => {
+  it('lists the picked models with their limits, tiers in order', async () => {
+    world.instances = [instance({ models: [model('m-1'), model('m-2', false)] as never })]
+    expect(await createModelSource().list()).toMatchObject([
+      { modelId: 'm-1', contextLength: 1000, maxOutputTokens: 100, defaultOutputTokens: 100, thinkingTiers: ['low', 'high'], listPrice: null },
+    ])
+  })
+
+  it('charges a cached token as input when the list has no price for it, and finds nothing unknown', async () => {
+    world.prices.set('m-1', { input: 2, output: 4 })
+    const source = createModelSource()
+    expect((await source.find('made-up', 'm-1'))!.listPrice).toEqual({ input: 2, output: 4, cacheRead: 2 })
+    expect(await source.find('made-up', 'other')).toBeNull()
+    expect(await source.find('other', 'm-1')).toBeNull()
+  })
+})

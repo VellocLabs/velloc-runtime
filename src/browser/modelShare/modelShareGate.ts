@@ -12,11 +12,31 @@ import { currentUiChannel } from '../../branding/updateChannels'
 import type { CapabilityRegistry } from '../runtimeHub/CapabilityRegistry'
 import type { RuntimeContext } from '../runtimeHub/types'
 import { wireError } from '../runtimeProtocol'
+import type { SocketSurface } from '../runtimeTransport'
 
 export const MODEL_SHARING_CAPABILITY = 'modelSharing'
 
 /** A running half. `dispose` stops it at once and resolves when it has written everything. */
-export type ModelShareHalf = { dispose(): Promise<void> }
+export type ModelShareHalf = {
+  dispose(): Promise<void>
+  /** Serves the actions in `HALF_ACTIONS`. */
+  act?(action: string, payload: unknown): Promise<unknown>
+}
+
+/** The `modelSharing.*` actions only a running half can answer. */
+export const HALF_ACTIONS = ['listModels', 'setModel', 'setRules', 'createInvite', 'inviteLink', 'restartCumulative'] as const
+
+/** The relay this build connects to; a constant and not a setting. */
+export const MODEL_SHARE_RELAY = 'wss://relay.velloc.app'
+
+/**
+ * Security: the relay for development and tests. Only an address on this
+ * machine is taken, so a written settings file cannot send anyone elsewhere.
+ */
+export function relayBaseFrom(override: unknown): string {
+  const local = typeof override === 'string' && /^ws:\/\/(?:127\.0\.0\.1|localhost):\d{1,5}$/.test(override)
+  return local ? override : MODEL_SHARE_RELAY
+}
 
 /** `failed`: the half could not be loaded or could not read its state. */
 export type ModelSharePhase = 'off' | 'starting' | 'running' | 'failed'
@@ -33,6 +53,8 @@ export type ModelShareGateDeps = {
 export type ModelShareGate = {
   boot(): Promise<void>
   setOn(on: boolean): Promise<ModelShareStatus>
+  /** Hands one action to the running half; rejects while none runs. */
+  act(action: string, payload: unknown): Promise<unknown>
   status(): ModelShareStatus
   /** Resolves when the half has started, stopped or failed as last asked. */
   settled(): Promise<void>
@@ -119,6 +141,10 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
       writes = saved.catch(() => undefined)
       return saved
     },
+    async act(action, payload) {
+      if (!half?.act) throw wireError('conflict', 'model sharing is not running')
+      return half.act(action, payload)
+    },
     dispose() {
       disposed = true
       stop()
@@ -126,10 +152,17 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   }
 }
 
-/** The gate over the runtime's own settings, with `modelSharing.setOn` to work it. */
+/** The gate over the runtime's own settings, with the `modelSharing.*` actions. */
 export function registerModelShareGate(
   registry: CapabilityRegistry,
-  deps: Omit<ModelShareGateDeps, 'start'> & { context(): RuntimeContext; runtimeVersion: string },
+  deps: Omit<ModelShareGateDeps, 'start'> & {
+    context(): RuntimeContext
+    runtimeVersion: string
+    /** The saved development relay address, if any. */
+    relayOverride?(): Promise<unknown>
+    /** Absent: nothing is dialled. */
+    createSocket?(url: string): SocketSurface
+  },
 ): ModelShareGate {
   const gate = createModelShareGate({
     readOn: () => deps.readOn(),
@@ -139,6 +172,9 @@ export function registerModelShareGate(
       const { startSharerHalf } = await import('./sharer/sharerHalf')
       return startSharerHalf(() => deps.context(), {
         runtimeVersion: deps.runtimeVersion,
+        ...(deps.createSocket
+          ? { relay: { base: relayBaseFrom(await deps.relayOverride?.()), createSocket: deps.createSocket } }
+          : {}),
         ...(deps.log ? { log: deps.log } : {}),
       })
     },
@@ -152,8 +188,12 @@ export function registerModelShareGate(
         guard: payload =>
           typeof payload === 'object' && payload !== null && typeof (payload as { on?: unknown }).on === 'boolean',
       },
+      ...Object.fromEntries(HALF_ACTIONS.map(action => [action, { scope: 'full' as const }])),
     },
-    handle: async request => gate.setOn((request.payload as { on: boolean }).on),
+    handle: async request =>
+      request.route.act === 'setOn'
+        ? gate.setOn((request.payload as { on: boolean }).on)
+        : gate.act(request.route.act, request.payload),
   })
   return gate
 }

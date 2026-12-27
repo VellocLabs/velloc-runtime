@@ -8,6 +8,7 @@ import { registerProviderDriver } from '../models/drivers/driverRegistry'
 import type { DriverStreamEvent, ProviderDriver } from '../models/drivers/driverTypes'
 import { findEgressResidual, MaskingResidualError, MaskingUnavailableError, opaqueBlobOf } from '../models/masking/egressGuard'
 import { MASKING_READ_RETRY_MS, modelMasking } from '../models/masking/maskingHolder'
+import { exemptFromMasking } from '../models/masking/maskingExemption'
 import { maskingRefusalOf } from '../utils/maskingRefusal'
 import { MaskingLogWriter, TRIM_LOG_LINES, formatLogLine, type MaskingLogSink } from '../models/masking/maskingLog'
 import { createMaskingLogSink } from '../models/masking/maskingBoot'
@@ -327,6 +328,31 @@ describe('DriverStreamHost with masking on', () => {
     expect(opened).toEqual([])
     const error = chunks.find(c => c.type === 'error')
     expect(maskingRefusalOf(error.error.message)).toEqual({ kind: 'residual', rule: 1, where: 'body' })
+  })
+
+  it('neither changes, holds back nor logs an exempt request, and only the marked object is exempt', async () => {
+    const { sink, files } = memorySink()
+    modelMasking.setLogSink(sink)
+    modelMasking.configure({ enabled: true, rules: RULES, logPath: '/logs/masking.log' })
+    const send = async (requestContext: { sessionId: string }) => {
+      const { transport, opened } = recordingTransport([
+        { type: 'text_delta', text: 'Northwind' },
+        { type: 'finish', finishReason: 'stop' },
+      ])
+      const host = new DriverStreamHost(transport)
+      const payload = { messages: [{ role: 'user' as const, content: 'AcmeCo' }], requestContext }
+      const chunks = await drain(host, host.start(provider(), payload as never, 'm').streamId)
+      return { body: opened[0]!.body, reply: chunks.map(c => c.delta?.text ?? '').join('') }
+    }
+    const marked = { sessionId: 's' }
+    exemptFromMasking(marked)
+    const exempt = await send(marked)
+    expect(exempt.body).toContain('AcmeCo')
+    expect(exempt.reply).toBe('Northwind')
+    expect(files.size).toBe(0)
+    const copied = await send({ ...marked })
+    expect(copied.body).not.toContain('AcmeCo')
+    expect(copied.reply).toBe('AcmeCo')
   })
 
   it('sends the request unchanged when masking is off', async () => {

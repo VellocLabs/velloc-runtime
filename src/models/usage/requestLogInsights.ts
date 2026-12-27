@@ -1,6 +1,7 @@
 /**
  * Contract: the summed reads of the usage log beyond the per-request ones
- * (F-27): totals, per project, per purpose, file work per hour or day, and
+ * (F-27): totals, per project, per purpose, per person models are shared with
+ * (F-47), file work per hour or day, and
  * file rankings. Each runs over a range the store has already checked and
  * returns groups only, never a row of either table.
  *
@@ -14,7 +15,7 @@ import { FILE_OP_CODES, HOUR_MS, DAY_MS, NAME_ID, OUTCOME_FAILED, OUTCOME_OK } f
 export const SEND_BY = ['hour', 'day', 'switch', 'request'] as const
 
 /** The groupings that read file rows or project roots. */
-export const INSIGHT_BY = ['total', 'project', 'purpose', 'session', 'file_hour', 'file_day', 'file_read', 'file_edit', 'file_type', 'reread'] as const
+export const INSIGHT_BY = ['total', 'project', 'purpose', 'session', 'person', 'file_hour', 'file_day', 'file_read', 'file_edit', 'file_type', 'reread'] as const
 export type InsightBy = (typeof INSIGHT_BY)[number]
 
 /** Rows a `reread` answer lists at most, and a ranking's default page size. */
@@ -48,6 +49,8 @@ export type RankingOptions = {
 export const PROJECT_ROWS_MAX = 500
 /** Sessions a `session` answer lists at most, most tokens first. */
 export const SESSION_ROWS_MAX = 50
+/** People a `person` answer lists at most, highest cost first. */
+export const PERSON_ROWS_MAX = 200
 /** Purpose rows a `purpose` answer lists at most. */
 export const PURPOSE_ROWS_MAX = 500
 const FILE_BUCKET_ROWS_MAX = 5_000
@@ -94,6 +97,8 @@ export type InsightProject = TokenSums & FileSums & { project?: string }
  *  are filled by the caller from the session metadata; each is absent when the session has none. */
 export type InsightSession = TokenSums & { sessionId: string; title?: string; project?: string; type?: string }
 export type InsightPurpose = TokenSums & { purpose?: string; source?: string; subAgent: boolean }
+/** `person` is the opaque identity limits are kept under. */
+export type InsightPerson = TokenSums & { person: string; costMicros: number }
 export type InsightFileBucket = FileSums & { start: number }
 /** `repo` absent: `path` is absolute, outside any repository. `partialReads`: reads given an offset or a limit.
  *  `maxReadBytes`: the largest applied whole-file read, 0 when none. */
@@ -109,6 +114,7 @@ export type InsightResult =
   | { by: 'project'; projects: InsightProject[]; truncated: boolean }
   | { by: 'purpose'; purposes: InsightPurpose[]; truncated: boolean }
   | { by: 'session'; sessions: InsightSession[]; truncated: boolean }
+  | { by: 'person'; people: InsightPerson[]; truncated: boolean }
   | { by: 'file_hour' | 'file_day'; buckets: InsightFileBucket[]; truncated: boolean }
   | { by: 'file_read' | 'file_edit'; files: InsightFile[]; truncated: boolean; total: InsightRankingTotal }
   | { by: 'file_type'; types: InsightFileType[]; truncated: boolean; total: InsightRankingTotal }
@@ -175,6 +181,8 @@ export async function insightQuery(read: InsightRead, query: InsightQuery): Prom
       return projects(read, query)
     case 'purpose':
       return purposes(read, query)
+    case 'person':
+      return people(read, query)
     case 'session':
       return sessions(read, query)
     case 'file_hour':
@@ -278,6 +286,24 @@ async function purposes(read: InsightRead, query: InsightQuery): Promise<Insight
     }
   })
   return { by: 'purpose', purposes: list, truncated: result.rows.length > PURPOSE_ROWS_MAX }
+}
+
+async function people(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
+  const params: SqlValue[] = []
+  const result = await read(
+    `SELECT pe.text, TOTAL(s.cost_micros), ${TOKEN_COLUMNS}
+    FROM sends s
+      JOIN names pe ON pe.id = s.person
+    WHERE ${where('s', query, params)}
+    GROUP BY s.person
+    ORDER BY TOTAL(s.cost_micros) DESC, pe.text
+    LIMIT ${PERSON_ROWS_MAX + 1}`,
+    params,
+  )
+  const list = result.rows
+    .slice(0, PERSON_ROWS_MAX)
+    .map((row): InsightPerson => ({ person: text(row[0]) ?? '', costMicros: num(row[1]), ...tokensAt(row, 2) }))
+  return { by: 'person', people: list, truncated: result.rows.length > PERSON_ROWS_MAX }
 }
 
 async function sessions(read: InsightRead, query: InsightQuery): Promise<InsightResult> {

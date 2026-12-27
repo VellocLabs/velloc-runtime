@@ -1,7 +1,10 @@
+import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBridgeProtocol'
+import type { BridgeModelRequestPayload } from '../../../browser/bridge/protocol/nexus_llm'
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
 import type { InviteDraft, ShareContext, Change } from '../../../browser/modelShare/sharer/people'
+import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
 import { createShareIdentity, type ShareFiles } from '../../../browser/modelShare/sharer/shareStore'
-import { emptyShareState, type ShareState } from '../../../browser/modelShare/sharer/shareState'
+import { emptyShareState, type SharedModel, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 
 export const NOW = 1_800_000_000
 export const DAY = 24 * 3600
@@ -64,3 +67,97 @@ export function memoryFiles(stored: unknown = null): MemoryFiles {
 
 export const storedJson = (files: MemoryFiles): Record<string, unknown> =>
   JSON.parse(new TextDecoder().decode(files.stored!)) as Record<string, unknown>
+
+/** A model at $1 in, $2 out and $0.1 cached per million tokens, so a cost in millionths is easy to work out. */
+export const facts = (patch: Partial<SharableModel> = {}): SharableModel => ({
+  providerId: 'acme',
+  providerLabel: 'Acme',
+  modelId: 'acme-large-2031',
+  displayName: 'Acme Large',
+  contextLength: 200_000,
+  maxOutputTokens: 32_000,
+  defaultOutputTokens: 8_000,
+  thinkingTiers: ['low', 'medium', 'high'],
+  defaultThinkingTier: 'medium',
+  tools: true,
+  images: true,
+  pdfs: false,
+  listPrice: { input: 1, output: 2, cacheRead: 0.1 },
+  unshareable: null,
+  ...patch,
+})
+
+export const sharedModel = (patch: Partial<SharedModel> = {}): SharedModel => ({
+  row: mint(16),
+  providerId: 'acme',
+  modelId: 'acme-large-2031',
+  shared: true,
+  ownPrice: null,
+  defaultPrice: null,
+  highestTier: null,
+  ...patch,
+})
+
+export const sourceOf = (...models: SharableModel[]): ModelSource => ({
+  list: async () => models,
+  find: async (providerId, modelId) =>
+    models.find(model => model.providerId === providerId && model.modelId === modelId) ?? null,
+  medianPrice: async () => ({ input: 3, output: 15, cacheRead: 0.3 }),
+  hasProvider: () => true,
+  onProvidersChanged: () => () => undefined,
+})
+
+export type ProviderCall = {
+  payload: BridgeModelRequestPayload
+  cancelled: boolean
+  /** Gives the reply's next chunks; `done` ends it. */
+  push(chunks: object[], done?: boolean): void
+}
+
+export type FakeProvider = { via: BrowserBridgeTransport; calls: ProviderCall[]; failing: boolean }
+
+/** The runtime's model path with a provider that answers what a test pushes. A read waits until there is something. */
+export function fakeProvider(): FakeProvider {
+  type Answer = { chunks: object[]; done: boolean }
+  const waiting = new Map<string, { answers: Answer[]; wake: (() => void) | null; call: ProviderCall }>()
+  const provider: FakeProvider = {
+    calls: [],
+    failing: false,
+    via: {
+      async request(request: { route: { action: string }; payload: unknown }) {
+        const { action } = request.route
+        if (action === 'streamStart') {
+          if (provider.failing) return { ok: false, error: { code: 'no_key', message: 'acme key sk-secret missing' } }
+          const streamId = `up${waiting.size + 1}`
+          const entry = { answers: [] as Answer[], wake: null as (() => void) | null, call: null as unknown as ProviderCall }
+          entry.call = {
+            payload: request.payload as BridgeModelRequestPayload,
+            cancelled: false,
+            push(chunks, done = false) {
+              entry.answers.push({ chunks, done })
+              entry.wake?.()
+            },
+          }
+          waiting.set(streamId, entry)
+          provider.calls.push(entry.call)
+          return { ok: true, result: { streamId } }
+        }
+        const entry = waiting.get((request.payload as { streamId: string }).streamId)!
+        if (action === 'streamCancel') {
+          entry.call.cancelled = true
+          return { ok: true, result: { ok: true } }
+        }
+        if (entry.answers.length === 0) await new Promise<void>(resolve => { entry.wake = resolve })
+        return { ok: true, result: entry.answers.shift()! }
+      },
+    } as unknown as BrowserBridgeTransport,
+  }
+  return provider
+}
+
+export const textDelta = (text: string): object => ({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } })
+export const usageDelta = (input: number, output: number, cacheRead = 0): object => ({
+  type: 'message_delta',
+  delta: { stop_reason: 'end_turn' },
+  usage: { input_tokens: input, output_tokens: output, cache_read_input_tokens: cacheRead },
+})

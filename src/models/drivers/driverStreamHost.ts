@@ -71,6 +71,7 @@ import {
 } from './providerTimeouts'
 import { traceLine } from '../../utils/debugLog'
 import { modelMasking, withMaskedUserAgent, withMaskedValues, type MaskingStream } from '../masking/maskingHolder'
+import { isExemptFromMasking } from '../masking/maskingExemption'
 import { MaskingResidualError, MaskingUnavailableError, MaskingUndecodableError } from '../masking/egressGuard'
 import { storedKeyProblemFromReason, withStoredKeyMarker } from '../../utils/storedKeyProblem'
 import { RoutedStream, type LegRouteHook, type StreamReadResult, type StreamRouting } from './routedStream'
@@ -171,6 +172,8 @@ class DriverStream {
   private awaitingMasking = false
   /** Model egress masking for this stream (F-39); absent = off. */
   private masking: MaskingStream | undefined
+  /** Another person's request (F-47): neither masked nor held to this person's guard. */
+  private readonly maskingExempt: boolean
   /** When the provider last sent response bytes, ones that decode to nothing included. */
   private lastBytesAt = 0
   /** The watchdog of a send under declared timeouts: while it is live, it, not a held read, ends a silent stream. */
@@ -201,6 +204,7 @@ class DriverStream {
     private readonly route?: LegRouteHook,
   ) {
     this.outcomeCall = outcomeCallKeyOf(payload)
+    this.maskingExempt = isExemptFromMasking(payload.requestContext)
   }
 
   failed(): FailureEvent | undefined {
@@ -327,20 +331,22 @@ class DriverStream {
     // emit `message_start` only as a usage refresh.
     this.push([{ type: 'message_start', model: this.model }])
     // No request leaves before it is known whether it must be masked (F-39).
-    this.awaitingMasking = true
-    try {
-      await modelMasking.whenKnown(this.abort.signal)
-      // settings.json may have changed since it was read: off means off.
-      await modelMasking.refresh(this.abort.signal)
-    } finally {
-      this.awaitingMasking = false
-    }
-    if (this.abort.signal.aborted) return this.finishIfOpen()
-    try {
-      this.masking = modelMasking.openStream()
-    } catch (error) {
-      this.fail(errorText(error), localRefusal(error))
-      return
+    if (!this.maskingExempt) {
+      this.awaitingMasking = true
+      try {
+        await modelMasking.whenKnown(this.abort.signal)
+        // settings.json may have changed since it was read: off means off.
+        await modelMasking.refresh(this.abort.signal)
+      } finally {
+        this.awaitingMasking = false
+      }
+      if (this.abort.signal.aborted) return this.finishIfOpen()
+      try {
+        this.masking = modelMasking.openStream()
+      } catch (error) {
+        this.fail(errorText(error), localRefusal(error))
+        return
+      }
     }
     let request: ReturnType<ModelProvider['buildRequest']>
     try {
@@ -626,7 +632,7 @@ class DriverStream {
         ...(guard.timeouts ? { declaredIdle: true } : {}),
         ...(egress ? { egress: { url: egress.url, hosts: [...egress.hosts] } } : {}),
         signal: guard.signal,
-        ...(this.masking ? { masking: 'stream' as const } : {}),
+        ...(this.masking || this.maskingExempt ? { masking: 'stream' as const } : {}),
       })
       guard.watchdog?.head()
       this.status = this.raw.status

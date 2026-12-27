@@ -1,6 +1,7 @@
 /**
  * Contract: what the sharer's side keeps (F-47): this sharer's own identity,
- * the invites, the credentials and the two counts. Dates are Unix seconds.
+ * the invites, the credentials, the two counts, the shared models, the limits
+ * and what was spent. Dates are Unix seconds.
  * `readShareState` turns what was read from disk into a state.
  *
  * Security: nothing on disk is trusted. A row that breaks any rule is dropped,
@@ -8,11 +9,19 @@
  */
 import { isDisplayText } from '../invite/inviteBody'
 import { SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, type ShareTier } from '../wire'
+import { NO_SPENDING, type SharePrice, type Spending } from './spending'
 
 export const PEOPLE_LIMIT_MAX = 8
 export const PEOPLE_LIMIT_DEFAULT = 5
 export const DAILY_ALLOWANCE_MAX = 100_000_000
+/** For all people together, in hundredths of a US cent. */
+export const TOTAL_DAILY_LIMIT_DEFAULT = 100_000
+export const CUMULATIVE_LIMIT_DEFAULT = 500_000
+export const SHARED_MODELS_MAX = 200
+/** US dollars per million tokens. */
+export const PRICE_MAX = 100_000
 const TIME_MAX = 2 ** 40
+const COST_MAX = Number.MAX_SAFE_INTEGER / 1024
 
 export type ShareKeyJwk = { kty: 'EC'; crv: 'P-256'; x: string; y: string; d: string }
 
@@ -61,6 +70,21 @@ export type ShareInvite = {
   forCredential: string | null
 }
 
+/** One model the sharer ticked at some time. */
+export type SharedModel = {
+  /** What a consumer names it by. Kept when the model is unticked and ticked again. */
+  row: string
+  providerId: string
+  modelId: string
+  shared: boolean
+  /** The sharer's own price; null: the list price, else `defaultPrice`. */
+  ownPrice: SharePrice | null
+  /** The stand-in while no list price can be read, taken when the model was first ticked. */
+  defaultPrice: SharePrice | null
+  /** The highest thinking tier the sharer allows; null: what `effortCapped` says. */
+  highestTier: string | null
+}
+
 export type ShareState = {
   /** 32 random bytes; their hash names this sharer's room at the relay. */
   hostToken: string
@@ -69,6 +93,14 @@ export type ShareState = {
   peopleLimit: number
   /** People who may use the models at the same time; never above `peopleLimit`. */
   spotCount: number
+  /** Thinking effort goes no higher than each model's default tier. */
+  effortCapped: boolean
+  /** Both for all people together, in hundredths of a US cent; the second does not start again by day. */
+  totalDailyLimit: number
+  cumulativeLimit: number
+  models: readonly SharedModel[]
+  /** Null when the record was lost: the day is then rebuilt from the usage log. */
+  spending: Spending | null
   invites: readonly ShareInvite[]
   credentials: readonly ShareCredential[]
 }
@@ -81,6 +113,11 @@ export function emptyShareState(identity: ShareIdentity): ShareState {
     sharerName: '',
     peopleLimit: PEOPLE_LIMIT_DEFAULT,
     spotCount: PEOPLE_LIMIT_DEFAULT,
+    effortCapped: true,
+    totalDailyLimit: TOTAL_DAILY_LIMIT_DEFAULT,
+    cumulativeLimit: CUMULATIVE_LIMIT_DEFAULT,
+    models: [],
+    spending: NO_SPENDING,
     invites: [],
     credentials: [],
   }
@@ -146,14 +183,49 @@ export function readInviteRow(raw: unknown): ShareInvite | null {
   }
 }
 
-function readRows<T extends { id: string }>(raw: unknown, readOne: (row: unknown) => T | null): T[] {
+export function readPrice(raw: unknown): SharePrice | null {
+  if (!isDict(raw)) return null
+  const isPrice = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= PRICE_MAX
+  const { input, output, cacheRead } = raw
+  return isPrice(input) && isPrice(output) && isPrice(cacheRead) ? { input, output, cacheRead } : null
+}
+
+const isName = (value: unknown): value is string => typeof value === 'string' && value.length > 0 && value.length <= 300
+
+/** A model whose own price or tier cannot be read is dropped whole: guessing either could cost the sharer more. */
+export function readSharedModel(raw: unknown): SharedModel | null {
+  if (!isDict(raw)) return null
+  const { row, providerId, modelId, shared, highestTier } = raw
+  if (!isId(row) || !isName(providerId) || !isName(modelId) || typeof shared !== 'boolean') return null
+  if (highestTier !== null && !isName(highestTier)) return null
+  const ownPrice = readPrice(raw.ownPrice)
+  if (raw.ownPrice !== null && !ownPrice) return null
+  return { row, providerId, modelId, shared, ownPrice, defaultPrice: readPrice(raw.defaultPrice), highestTier }
+}
+
+function readSpending(raw: unknown): Spending | null {
+  if (!isDict(raw) || !isDict(raw.people) || !isInt(raw.cumulative, 0, COST_MAX) || !isTime(raw.since)) return null
+  if (typeof raw.day !== 'string' || !/^(\d{4}-\d\d-\d\d)?$/.test(raw.day)) return null
+  const people = Object.entries(raw.people)
+  if (!people.every(([, cost]) => isInt(cost, 0, COST_MAX))) return null
+  return {
+    day: raw.day,
+    people: Object.fromEntries(people) as Record<string, number>,
+    cumulative: raw.cumulative,
+    since: raw.since,
+  }
+}
+
+function readRows<T>(raw: unknown, idOf: (row: T) => string, readOne: (row: unknown) => T | null): T[] {
   const rows = new Map<string, T>()
   const repeated = new Set<string>()
   for (const item of Array.isArray(raw) ? raw : []) {
     const row = readOne(item)
     if (!row) continue
-    if (rows.has(row.id)) repeated.add(row.id)
-    rows.set(row.id, row)
+    const id = idOf(row)
+    if (rows.has(id)) repeated.add(id)
+    rows.set(id, row)
   }
   // Two rows with one id leave no way to tell which is meant.
   for (const id of repeated) rows.delete(id)
@@ -173,7 +245,12 @@ export function readShareState(raw: unknown): ShareState | null {
     sharerName: isDisplayText(raw.sharerName, SHARE_NAME_MAX) ? raw.sharerName : '',
     peopleLimit,
     spotCount: isInt(raw.spotCount, 1, peopleLimit) ? raw.spotCount : peopleLimit,
-    invites: readRows(raw.invites, readInviteRow),
-    credentials: readRows(raw.credentials, readCredential),
+    effortCapped: raw.effortCapped !== false,
+    totalDailyLimit: isInt(raw.totalDailyLimit, 0, DAILY_ALLOWANCE_MAX) ? raw.totalDailyLimit : empty.totalDailyLimit,
+    cumulativeLimit: isInt(raw.cumulativeLimit, 0, DAILY_ALLOWANCE_MAX) ? raw.cumulativeLimit : empty.cumulativeLimit,
+    models: readRows(raw.models, model => model.row, readSharedModel),
+    spending: readSpending(raw.spending),
+    invites: readRows(raw.invites, invite => invite.id, readInviteRow),
+    credentials: readRows(raw.credentials, credential => credential.id, readCredential),
   }
 }

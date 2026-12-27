@@ -3,7 +3,8 @@
  * relay connection, runs the encrypted channel over it, and then either
  * redeems an invite on it or serves it as a credential's connection, one per
  * person: a second one replaces the first. `change` applies one change from
- * `people.ts` and makes it hold at once for everyone connected.
+ * `people.ts` and makes it hold at once for everyone connected. Model requests
+ * are served by `shareRequests.ts`.
  *
  * Security: this is a second `ConnectionHub` with a registry and a broker of
  * its own, so a consumer can reach `modelShare.*` and `modelShare/offer` and
@@ -24,8 +25,12 @@ import {
   MODEL_SHARE_CAPABILITY,
   MODEL_SHARE_LEAVE_ACTION,
   MODEL_SHARE_OFFER_TOPIC,
+  MODEL_SHARE_STREAM_CANCEL_ACTION,
+  MODEL_SHARE_STREAM_READ_ACTION,
+  MODEL_SHARE_STREAM_START_ACTION,
   readRedeemRequest,
   type ModelShareOffer,
+  type ModelShareOfferRow,
   type RedeemReply,
   type ShareRefusal,
 } from '../wire'
@@ -41,8 +46,11 @@ import {
   type ShareContext,
 } from './people'
 import { identityOf, type ShareCredential, type ShareState } from './shareState'
+import { createSharedModelView, withoutRemovedProviders, type ModelSource } from './sharedModels'
+import { createShareRequests, type ShareRequestLimits, type ShareRequestPorts, type ShareRequests } from './shareRequests'
 import { randomBase64Url, type ShareStore } from './shareStore'
 import { SPOT_HOLD_MS, endReply, fitSpots, releaseSpots, spotsInUse, takeSpot, type SpotRules, type SpotTable } from './spots'
+import { cumulativeReached, usedPercentOf } from './spending'
 
 /** Channel handshakes begun for one credential or invite in a minute, failed ones included. */
 const HANDSHAKES_PER_MINUTE = 10
@@ -52,8 +60,6 @@ const REDEEM_TIMEOUT_MS = 10_000
 const DEADLINE_WAIT_MAX_MS = 60 * 60_000
 const CLOSE_NORMAL = 1000
 
-export type OfferDetail = Pick<ModelShareOffer, 'usedPercent' | 'models'>
-
 export type SharingHubDeps = {
   store: ShareStore
   runtimeVersion: string
@@ -62,8 +68,11 @@ export type SharingHubDeps = {
   log?(message: string): void
   /** The hashes the relay should admit, base64url; called when the set changed. */
   onKnocks?(hashes: readonly string[]): void
-  /** What of the offer is not in the credential itself. Default: nothing shared yet. */
-  offerDetail?(credential: ShareCredential): OfferDetail
+  models: ModelSource
+  /** Where model requests go and are recorded. */
+  send: ShareRequestPorts['send']
+  record: ShareRequestPorts['record']
+  requestLimits?: ShareRequestLimits
   redeemTimeoutMs?: number
 }
 
@@ -78,6 +87,10 @@ export type SharingHub = {
   takeSpot(credentialId: string, reply: string): boolean
   endReply(credentialId: string, reply: string): void
   spotsInUse(): number
+  /** The shared models as consumers see them now. */
+  offered(): readonly ModelShareOfferRow[]
+  /** Reads what the shared models can do again, and tells those connected when it changed. */
+  refreshModels(): Promise<void>
   /** People with an open connection. */
   connected(): readonly string[]
   /** Closes every connection at once; resolves when the last change is saved, which is tried once more if it failed. */
@@ -122,6 +135,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   let deadline: ReturnType<typeof setTimeout> | undefined
   let knocksSent: string | null = null
   let disposed = false
+  const view = createSharedModelView(() => store.state, deps.models)
 
   const credentialOf = (id: string): ShareCredential | undefined =>
     store.state.credentials.find(credential => credential.id === id)
@@ -134,17 +148,17 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     const credential = peer === undefined ? undefined : credentialOf(peer)
     if (!credential) return undefined
     const standing = standingOf(credential, nowSeconds())
-    const detail = deps.offerDetail?.(credential) ?? { usedPercent: 0, models: [] }
     return {
       sharerName: store.state.sharerName,
       tier: credential.tier,
       dailyAllowance: credential.dailyAllowance,
-      usedPercent: detail.usedPercent,
+      usedPercent: usedPercentOf(store.state, nowMs(), identityOf(credential), credential.dailyAllowance),
       resetsAt: nextLocalMidnight(nowMs()),
       sharingEnds: credential.sharingEnds,
-      paused: credential.paused,
+      // Everyone is paused once the cumulative limit is reached; which of the two it is stays here.
+      paused: credential.paused || cumulativeReached(store.state),
       awaitingApproval: standing === 'awaiting_approval',
-      models: standing === 'awaiting_approval' ? [] : detail.models,
+      models: standing === 'awaiting_approval' ? [] : view.offer(),
     }
   }
 
@@ -152,6 +166,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     matches: id => id === MODEL_SHARE_OFFER_TOPIC,
     authorize: (_id, conn) => conn.peer !== undefined,
     async *snapshot(_id, conn) {
+      await view.refresh().catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
       yield { type: 'offer', payload: offerFor(conn.peer) ?? null }
     },
     // The published event only says that something changed; each subscriber gets its own view.
@@ -164,9 +179,19 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     actions: {
       // Acts on the calling credential alone, so the lowest scope will do.
       [MODEL_SHARE_LEAVE_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => payload == null },
+      // The credential decides what these may do, not the scope: every connection here has the lowest.
+      [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
+      [MODEL_SHARE_STREAM_READ_ACTION]: { scope: 'observe', stability: 'beta' },
+      [MODEL_SHARE_STREAM_CANCEL_ACTION]: { scope: 'observe', stability: 'beta' },
     },
     handle: async request => {
       const { peer } = request.conn
+      if (peer !== undefined) {
+        const caller = { connectionId: request.conn.connectionId, credentialId: peer, signal: request.signal }
+        if (request.route.act === MODEL_SHARE_STREAM_START_ACTION) return requests.start(caller, request.payload)
+        if (request.route.act === MODEL_SHARE_STREAM_READ_ACTION) return requests.read(caller, request.payload)
+        if (request.route.act === MODEL_SHARE_STREAM_CANCEL_ACTION) return requests.cancel(caller, request.payload)
+      }
       if (request.route.act !== MODEL_SHARE_LEAVE_ACTION || peer === undefined) {
         throw wireError('unknown_route', `modelShare has no action '${request.route.act}'`)
       }
@@ -189,11 +214,48 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     bootstrap: () => undefined,
     now: nowMs,
     log,
+    onConnectionClosed: info => requests.connectionEnded(info.connectionId),
   })
 
   // ---- what a change means for those connected -----------------------------------
 
   const refuse = (socket: SocketSurface, refusal: ShareRefusal): void => socket.close(CLOSE_SHARE_REFUSED, refusal)
+
+  const endAccess = (id: string, refusal: 'revoked' | 'expired'): void => {
+    // After the answer to the request that found it.
+    setTimeout(() => {
+      const leg = legs.get(id)
+      if (!leg) return
+      legs.delete(id)
+      refuse(leg.socket, refusal)
+    }, 0)
+  }
+
+  const takeSpotFor = (credentialId: string, reply: string): boolean => {
+    const credential = credentialOf(credentialId)
+    if (!credential || standingOf(credential, nowSeconds()) !== 'usable') return false
+    const taken = takeSpot(spots, spotRules(), identityOf(credential), reply)
+    if (!taken) return false
+    spots = taken
+    return true
+  }
+  const endReplyOf = (credentialId: string, reply: string): void => {
+    spots = fitSpots(endReply(spots, nowMs(), identityOf({ id: credentialId, kind: 'invite' }), reply), spotRules())
+  }
+
+  const requests: ShareRequests = createShareRequests({
+    state: () => store.state,
+    credential: credentialOf,
+    apply: step => store.change(state => ({ state: step(state), value: undefined })),
+    models: deps.models,
+    send: deps.send,
+    record: deps.record,
+    takeSpot: takeSpotFor,
+    endReply: endReplyOf,
+    endAccess,
+    now: nowMs,
+    log,
+  }, deps.requestLimits)
 
   const settleLegs = (): void => {
     const now = nowSeconds()
@@ -342,8 +404,15 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     )
   }
 
+  const dropRemovedProviders = (): void => {
+    store.change(state => ({ state: withoutRemovedProviders(state, deps.models), value: null }))
+      .catch(error => log(`[modelShare] saving after a provider was removed failed: ${String(error)}`))
+  }
+
   store.onChange = settle
   settle()
+  const forgetProviders = deps.models.onProvidersChanged(dropRemovedProviders)
+  dropRemovedProviders()
 
   return {
     registry,
@@ -355,16 +424,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         const outcome = step(state, context())
         return { state: outcome.ok ? outcome.state : state, value: outcome }
       }),
-    takeSpot(credentialId, reply) {
-      const credential = credentialOf(credentialId)
-      if (!credential || standingOf(credential, nowSeconds()) !== 'usable') return false
-      const taken = takeSpot(spots, spotRules(), identityOf(credential), reply)
-      if (!taken) return false
-      spots = taken
-      return true
-    },
-    endReply(credentialId, reply) {
-      spots = fitSpots(endReply(spots, nowMs(), identityOf({ id: credentialId, kind: 'invite' }), reply), spotRules())
+    takeSpot: takeSpotFor,
+    endReply: endReplyOf,
+    offered: view.offer,
+    async refreshModels() {
+      if (await view.refresh()) broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
     },
     spotsInUse: () => spotsInUse(spots, spotRules()),
     connected: () => Array.from(legs.keys()),
@@ -372,12 +436,16 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       if (disposed) return store.flush()
       disposed = true
       clearTimeout(deadline)
+      forgetProviders()
       store.onChange = null
       hub.dispose()
       for (const socket of Array.from(sockets)) socket.close(CLOSE_NORMAL)
       legs.clear()
-      spots = []
-      return store.flush()
+      // What the cut replies cost is counted before the last save.
+      return requests.dispose().then(() => {
+        spots = []
+        return store.flush()
+      })
     },
   }
 }

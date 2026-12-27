@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { __setUiChannelForTest } from '../../branding/updateChannels'
-import { createModelShareGate, registerModelShareGate, type ModelShareGateDeps } from '../../browser/modelShare/modelShareGate'
+import {
+  HALF_ACTIONS, MODEL_SHARE_RELAY, createModelShareGate, registerModelShareGate, relayBaseFrom, type ModelShareGateDeps,
+} from '../../browser/modelShare/modelShareGate'
 import { MODEL_SHARING_FILE, shareFilesOver, startSharerHalf } from '../../browser/modelShare/sharer/sharerHalf'
 import { CapabilityRegistry } from '../../browser/runtimeHub'
 import type { RuntimeContext } from '../../browser/runtimeHub/types'
@@ -154,6 +156,37 @@ describe('the switch', () => {
   it('is kept in the settings only as yes or no', () => {
     expect(normalizeSettings({ modelSharing: true } as never).modelSharing).toBe(true)
     expect(normalizeSettings({ modelSharing: 'on' } as never)).not.toHaveProperty('modelSharing')
+  })
+})
+
+describe('what the window asks of the running half', () => {
+  it('reaches it while it runs, and is a conflict otherwise', async () => {
+    const act = vi.fn(async () => 'answer')
+    const { gate } = rig(false, { start: async () => ({ dispose: async () => undefined, act }) })
+    await expect(gate.act('listModels', null)).rejects.toMatchObject({ code: 'conflict' })
+    await gate.setOn(true)
+    await gate.settled()
+    expect(await gate.act('listModels', null)).toBe('answer')
+    expect(act).toHaveBeenCalledWith('listModels', null)
+  })
+
+  it('needs the full scope, every action of it', () => {
+    const registry = new CapabilityRegistry()
+    registerModelShareGate(registry, {
+      readOn: async () => false, writeOn: async () => undefined, context: () => ({}) as RuntimeContext, runtimeVersion: 't',
+    })
+    for (const action of HALF_ACTIONS) expect(registry.resolve('modelSharing', action)!.spec.scope, action).toBe('full')
+  })
+})
+
+describe('which relay is used', () => {
+  it('is the built-in one unless the setting names this machine', () => {
+    expect(relayBaseFrom('ws://127.0.0.1:8787')).toBe('ws://127.0.0.1:8787')
+    expect(relayBaseFrom('ws://localhost:8787')).toBe('ws://localhost:8787')
+    for (const other of [
+      undefined, 5, '', 'wss://evil.example', 'ws://127.0.0.1.evil.example:1', 'ws://localhost:1@evil.example', 'ws://localhost:1/x',
+      'ws://localhost:1\n.evil.example',
+    ]) expect(relayBaseFrom(other), String(other)).toBe(MODEL_SHARE_RELAY)
   })
 })
 

@@ -289,6 +289,17 @@ describe('usage log insights', () => {
     expect(answer).toMatchObject({ truncated: true, total: { files: FILE_ROWS_MAX + 5, reads: FILE_ROWS_MAX + 5 } })
   })
 
+  it('sums what each person models are shared with cost, and leaves this person\u2019s own requests out', async () => {
+    const { store } = await seeded()
+    await store.record(send(T0 + 1, { person: 'ada', costMicros: 40, source: 'shared' }))
+    await store.record(send(T0 + 2, { person: 'bob', costMicros: 90, source: 'shared' }))
+    await store.record(send(T0 + 3, { person: 'ada', costMicros: 60, source: 'shared' }))
+    const answer = await store.query({ ...range, by: 'person' })
+    expect(answer.by === 'person' && answer.people.map(p => [p.person, p.costMicros, p.inputTokens])).toEqual([
+      ['ada', 100, 200], ['bob', 90, 100],
+    ])
+  })
+
   it('says when a project or purpose list was cut at its cap, and not when it fits', async () => {
     const { store } = makeStore()
     for (let i = 0; i <= Math.max(PROJECT_ROWS_MAX, PURPOSE_ROWS_MAX); i++) {
@@ -529,6 +540,7 @@ describe('$.usage grants', () => {
     for (const by of USAGE_ALL_BY) {
       expect(readUsageQuery({ from: 0, to: 1, by, project: 'D:/ws', router: 'r' }, { all: true })).toEqual({ from: 0, to: 1, by, project: 'D:/ws' })
     }
+    expect(() => readUsageQuery({ from: 0, to: 1, by: 'person' }, { all: true })).toThrow(TypeError)
     expect(() => readUsageQuery({ from: 0, to: 1, by: 'everything' }, { all: true })).toThrow(TypeError)
     expect(() => readUsageQuery({ from: 0, to: 1, by: 'hour', project: '' }, { all: true })).toThrow(TypeError)
   })

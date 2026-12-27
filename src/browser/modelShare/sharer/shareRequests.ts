@@ -1,0 +1,480 @@
+/**
+ * Contract: serves `modelShare.streamStart`, `streamRead` and `streamCancel`
+ * (F-47). A request passes, in this order: who asks and whether they may now;
+ * the request rate; its format and size; its model; a place to run in; the
+ * three limits; a spot. Only then is it built and sent, on the same path as
+ * this person's own requests. A refused one leaves nothing reserved.
+ *
+ * A stream belongs to the connection that started it: no other can read or
+ * cancel it, and it is cancelled when the connection ends or nobody reads it.
+ * However it ends, its cost is counted once and one usage row is written.
+ *
+ * Security: of what the consumer sent only a `ShareRequest` goes on. Provider,
+ * model, body fields and request context are this side's own, and what comes
+ * back passes `shareChunk`.
+ */
+import { resolveCustomProviderRequest } from '../../../config/customProviderRegistry'
+import { resolveModelId } from '../../../config/nexusModelConfig/modelEntryResolution'
+import { resolveModelRequestFields } from '../../../engine/turn/modelRequestFields'
+import { takeStreamTimings, timingColumns } from '../../../models/drivers/streamTiming'
+import { exemptFromMasking } from '../../../models/masking/maskingExemption'
+import type { RequestLogRow } from '../../../models/usage/requestLogStore'
+import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
+import type { BridgeModelRequestContext, BridgeModelRequestPayload, BridgeModelStreamChunk } from '../../bridge/protocol/nexus_llm'
+import { wireError } from '../../runtimeProtocol'
+import type {
+  ModelShareChunk,
+  ModelShareStreamReadReply,
+  ModelShareStreamStartReply,
+  ModelShareUsage,
+  ShareRefusal,
+} from '../wire'
+import { readFailure, replyBytes, restoreSignatures, shareChunk, type SignatureOrigin, type StreamFailure } from './replyFilter'
+import { createRequestGate, type RequestGateLimits } from './requestGate'
+import { readShareRequest, type ShareRequest } from './requestReader'
+import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
+import { standingOf, type Standing } from './people'
+import { identityOf, type ShareCredential, type ShareState } from './shareState'
+import { addCost, costMicros, cumulativeReached, reserve, type TokenCounts } from './spending'
+
+export type ShareRequestLimits = RequestGateLimits & {
+  /** Largest payload as JSON. */
+  requestBytes: number
+  /** Longest a read waits for a first chunk. */
+  readWaitMs: number
+  /** How long a read goes on collecting after it. */
+  gatherMs: number
+  /** A stream nobody has read for this long is cancelled. */
+  unreadMs: number
+  /** UTF-8 bytes of reply kept for a slow reader before the provider is read no further. */
+  bufferBytes: number
+}
+
+export const SHARE_REQUEST_LIMITS: ShareRequestLimits = {
+  perMinute: 60,
+  perPerson: 4,
+  total: 8,
+  waiting: 4,
+  waitMs: 15_000,
+  requestBytes: 12 * 1024 * 1024,
+  readWaitMs: 20_000,
+  gatherMs: 50,
+  unreadMs: 30_000,
+  bufferBytes: 1024 * 1024,
+}
+
+/** What a shared request is filed under in the usage log. */
+export const SHARED_SOURCE = 'shared'
+/** Longest a cancelled stream may take to stop before its cost is counted anyway. */
+const STOP_WAIT_MS = 2_000
+/** What a reply without a usage report is charged by. */
+const BYTES_PER_TOKEN = 3
+const BUSY_RETRY_SECONDS = 5
+
+export type ShareRequestPorts = {
+  state(): ShareState
+  credential(id: string): ShareCredential | undefined
+  /** Applies a change that cannot be refused, and saves it. */
+  apply(step: (state: ShareState) => ShareState): Promise<void>
+  models: ModelSource
+  /** The path this person's own model requests take, or null while the host is away. */
+  send(): BrowserBridgeTransport | null
+  record(row: RequestLogRow, via: BrowserBridgeTransport): void
+  takeSpot(credentialId: string, reply: string): boolean
+  endReply(credentialId: string, reply: string): void
+  /** Ends the connection of someone whose access is over, once the answer is out. */
+  endAccess(credentialId: string, refusal: Extract<Standing, 'revoked' | 'expired'>): void
+  now(): number
+  log(message: string): void
+}
+
+export type Caller = { connectionId: string; credentialId: string; signal: AbortSignal }
+
+export type ShareRequests = {
+  start(caller: Caller, payload: unknown): Promise<ModelShareStreamStartReply>
+  read(caller: Caller, payload: unknown): Promise<ModelShareStreamReadReply>
+  cancel(caller: Caller, payload: unknown): Promise<null>
+  connectionEnded(connectionId: string): void
+  /** Cancels everything; resolves when all of it is counted. */
+  dispose(): Promise<void>
+}
+
+type Ending = Pick<RequestLogRow, 'outcome' | 'failureKind' | 'httpStatus'>
+
+type Stream = {
+  id: string
+  connectionId: string
+  row: string
+  /** Who the provider's replay signatures say they are from. */
+  origin: SignatureOrigin
+  via: BrowserBridgeTransport
+  upstream: string
+  buffer: ModelShareChunk[]
+  buffered: number
+  /** The provider's reply is over: nothing is added to `buffer`. */
+  ended: boolean
+  stopping: boolean
+  /** Resolves with null once `stopping` is set. */
+  stopped: Promise<null>
+  halt(): void
+  reading: boolean
+  unread: ReturnType<typeof setTimeout> | undefined
+  /** Wakes the reader and the pump. */
+  changed: Set<() => void>
+  replyBytes: number
+  usage: ModelShareUsage | null
+  counted: Promise<void>
+}
+
+const NO_USAGE: ModelShareUsage = {
+  input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0,
+}
+
+const mergeUsage = (before: ModelShareUsage | null, reported: ModelShareUsage): ModelShareUsage => {
+  const known = before ?? NO_USAGE
+  // A later report replaces a figure only when it carries one.
+  return {
+    input_tokens: reported.input_tokens || known.input_tokens,
+    output_tokens: reported.output_tokens || known.output_tokens,
+    cache_read_input_tokens: reported.cache_read_input_tokens || known.cache_read_input_tokens,
+    cache_creation_input_tokens: reported.cache_creation_input_tokens || known.cache_creation_input_tokens,
+  }
+}
+
+/** What the provider's replay signatures name for a request to this provider and model. */
+const originOf = ({ providerId = '', model = '' }: Pick<BridgeModelRequestPayload, 'providerId' | 'model'>): SignatureOrigin =>
+  ({ providerId, modelId: resolveModelId(providerId, model) })
+
+const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
+
+const isStreamRef = (value: unknown, keys: readonly string[]): value is { stream: string; waitMs?: number } => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+  const { stream, waitMs } = value as { stream?: unknown; waitMs?: unknown }
+  return typeof stream === 'string' && Object.keys(value).every(key => keys.includes(key)) &&
+    (waitMs === undefined || (typeof waitMs === 'number' && Number.isFinite(waitMs) && waitMs >= 0))
+}
+
+export function createShareRequests(ports: ShareRequestPorts, limits: ShareRequestLimits = SHARE_REQUEST_LIMITS): ShareRequests {
+  const gate = createRequestGate(limits, () => ports.now())
+  const streams = new Map<string, Stream>()
+  const held = new Map<string, number>()
+  /** One made-up session per person: nothing of the consumer's own ids reaches a provider. */
+  const sessions = new Map<string, string>()
+  const counting = new Set<Promise<void>>()
+  let disposed = false
+
+  const hold = (identity: string, micros: number): (() => void) => {
+    held.set(identity, (held.get(identity) ?? 0) + micros)
+    return () => {
+      const left = held.get(identity)! - micros
+      if (left > 0) held.set(identity, left)
+      else held.delete(identity)
+    }
+  }
+
+  const refuse = (refusal: ShareRefusal): ModelShareStreamStartReply =>
+    ({ ok: false, refusal, ...(refusal === 'busy' ? { retryAfterSeconds: BUSY_RETRY_SECONDS } : {}) })
+
+  /** The caller's credential, or why it may not ask for anything now. */
+  const checkCaller = (credentialId: string): { credential: ShareCredential } | { refusal: ShareRefusal } => {
+    const credential = ports.credential(credentialId)
+    const standing = credential ? standingOf(credential, Math.floor(ports.now() / 1000)) : 'revoked'
+    if (standing === 'revoked' || standing === 'expired') ports.endAccess(credentialId, standing)
+    if (!credential || standing !== 'usable') return { refusal: standing === 'usable' ? 'revoked' : standing }
+    return cumulativeReached(ports.state()) ? { refusal: 'paused' } : { credential }
+  }
+
+  const findModel = async (row: string): Promise<LiveModel | null> => {
+    const ticked = (): LiveModel['model'] | undefined => ports.state().models.find(model => model.row === row && model.shared)
+    const model = ticked()
+    const facts = model ? await ports.models.find(model.providerId, model.modelId) : null
+    // Unticked or priced anew while its facts were read: the state now is what counts.
+    const current = ticked()
+    return current ? liveModel(current, facts) : null
+  }
+
+  const buildPayload = (credentialId: string, request: ShareRequest, live: LiveModel, maxOutputTokens: number): BridgeModelRequestPayload => {
+    const { facts, model } = live
+    const custom = resolveCustomProviderRequest(model.providerId)
+    const providerId = custom?.providerId ?? model.providerId
+    const fields = resolveModelRequestFields({
+      model: model.modelId,
+      providerId: model.providerId,
+      ...(custom ? { thinkingProviderId: custom.thinkingProviderId } : {}),
+      thinkingTier: tierFor(allowedTiers(ports.state(), model, facts), facts, request.thinkingTier),
+      maxOutputTokensOverride: maxOutputTokens,
+    })
+    let sessionId = sessions.get(credentialId)
+    if (!sessionId) sessions.set(credentialId, (sessionId = crypto.randomUUID()))
+    const requestContext: BridgeModelRequestContext = { sessionId, purpose: 'other', querySource: SHARED_SOURCE }
+    exemptFromMasking(requestContext)
+    return {
+      messages: restoreSignatures(request.messages, originOf({ providerId, model: model.modelId }), request.row),
+      ...(request.system.length > 0 ? { systemPrompt: request.system } : {}),
+      ...(request.tools.length > 0 ? { tools: request.tools } : {}),
+      providerId,
+      model: model.modelId,
+      maxOutputTokens: fields.maxOutputTokens,
+      ...(fields.providerBodyExtension ? { providerBodyExtension: fields.providerBodyExtension } : {}),
+      requestContext,
+    }
+  }
+
+  const wake = (stream: Stream): void => {
+    for (const listener of Array.from(stream.changed)) listener()
+  }
+
+  const untilChanged = (stream: Stream, ms: number, signal?: AbortSignal): Promise<void> =>
+    new Promise(resolve => {
+      const finish = (): void => {
+        clearTimeout(timer)
+        stream.changed.delete(finish)
+        signal?.removeEventListener('abort', finish)
+        resolve()
+      }
+      const timer = setTimeout(finish, ms)
+      stream.changed.add(finish)
+      signal?.addEventListener('abort', finish)
+    })
+
+  const ask = async (via: BrowserBridgeTransport, action: 'streamStart' | 'streamRead' | 'streamCancel', payload: unknown): Promise<unknown> => {
+    const response = await via.request({ id: crypto.randomUUID(), route: createBridgeRoute('model', action), payload } as never)
+    if (!response.ok) throw new Error(`${response.error.code}: ${response.error.message}`)
+    return response.result
+  }
+
+  const add = (stream: Stream, chunk: ModelShareChunk): void => {
+    stream.buffer.push(chunk)
+    const length = replyBytes(chunk)
+    stream.buffered += length
+    stream.replyBytes += length
+    if (chunk.type === 'message_delta') stream.usage = mergeUsage(stream.usage, chunk.usage)
+    if (chunk.type === 'message_start' && chunk.message.usage) stream.usage = mergeUsage(stream.usage, chunk.message.usage)
+  }
+
+  /** Reads the provider's reply to its end, whoever reads the buffer. */
+  const pump = async (stream: Stream): Promise<{ ending: Ending; unanswered: boolean }> => {
+    const failed = ({ verdict, httpStatus, chunk }: StreamFailure): { ending: Ending; unanswered: boolean } => {
+      add(stream, chunk)
+      return {
+        ending: { outcome: 'failed', failureKind: verdict?.kind ?? 'error', ...(httpStatus !== undefined ? { httpStatus } : {}) },
+        unanswered: stream.replyBytes === 0 && Object.values(stream.usage ?? NO_USAGE).every(count => count === 0),
+      }
+    }
+    try {
+      while (!stream.stopping) {
+        if (stream.buffered > limits.bufferBytes) {
+          await untilChanged(stream, limits.unreadMs)
+          continue
+        }
+        // A quiet provider answers no read for a long time; stopping does not wait for it.
+        const read = (await Promise.race([ask(stream.via, 'streamRead', { streamId: stream.upstream }), stream.stopped])) as {
+          chunks?: BridgeModelStreamChunk[]
+          done?: boolean
+        } | null
+        if (stream.stopping || !read) break
+        for (const chunk of read.chunks ?? []) {
+          if (chunk.type === 'error') return failed(readFailure(chunk.error ?? { type: 'provider_error', message: '' }))
+          const shared = shareChunk(chunk, stream.row, stream.origin)
+          if (shared) add(stream, shared)
+        }
+        wake(stream)
+        if (read.done) return { ending: { outcome: 'ok' }, unanswered: false }
+      }
+    } catch (error) {
+      if (!stream.stopping) return failed(readFailure({ type: 'provider_error', message: String(error) }))
+    }
+    return { ending: { outcome: 'aborted' }, unanswered: false }
+  }
+
+  const tokensOf = (stream: Stream, request: ShareRequest, complete: boolean): TokenCounts => {
+    const usage = stream.usage ?? NO_USAGE
+    const input = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
+    const reported = usage.output_tokens > 0
+    const estimated = Math.ceil(stream.replyBytes / BYTES_PER_TOKEN)
+    return {
+      input: input > 0 ? usage.input_tokens : request.estimatedInputTokens,
+      cacheRead: usage.cache_read_input_tokens,
+      cacheWrite: usage.cache_creation_input_tokens,
+      // A reply cut short has no final count, only what was already passed on.
+      output: complete && reported ? usage.output_tokens : Math.max(usage.output_tokens, estimated),
+    }
+  }
+
+  const stop = (stream: Stream): void => {
+    clearTimeout(stream.unread)
+    streams.delete(stream.id)
+    if (stream.stopping || stream.ended) return
+    stream.stopping = true
+    stream.halt()
+    wake(stream)
+  }
+
+  const armUnread = (stream: Stream): void => {
+    clearTimeout(stream.unread)
+    stream.unread = setTimeout(() => stop(stream), limits.unreadMs)
+  }
+
+  const own = (caller: Caller, id: string): Stream | null => {
+    const stream = streams.get(id)
+    return stream && stream.connectionId === caller.connectionId ? stream : null
+  }
+
+  const start = async (caller: Caller, payload: unknown): Promise<ModelShareStreamStartReply> => {
+    const first = checkCaller(caller.credentialId)
+    if ('refusal' in first) return refuse(first.refusal)
+    const identity = identityOf(first.credential)
+    // Before the payload is read: reading a large one is the costly part of refusing it.
+    if (!gate.countRequest(identity)) return refuse('busy')
+    const request = readShareRequest(payload)
+    if (!request) throw wireError('bad_payload', 'not a shared model request')
+    if (request.bytes > limits.requestBytes) return refuse('request_too_large')
+    if (!(await findModel(request.row))) return refuse('model_not_shared')
+
+    const leaveGate = await gate.admit(identity, caller.signal)
+    if (!leaveGate) return refuse('busy')
+
+    const undo: (() => void)[] = [leaveGate]
+    const release = (): void => {
+      for (const step of undo.splice(0).reverse()) step()
+    }
+    try {
+      const live = await findModel(request.row)
+      const via = ports.send()
+      // Things may have changed while it waited; from here to the send nothing else runs.
+      const now = checkCaller(caller.credentialId)
+      const refusal: ShareRefusal | null =
+        'refusal' in now ? now.refusal : !live ? 'model_not_shared' : !via || disposed || caller.signal.aborted ? 'busy' : null
+      if (refusal || 'refusal' in now || !live || !via) {
+        release()
+        return refuse(refusal ?? 'busy')
+      }
+      const total = Array.from(held.values()).reduce((sum, micros) => sum + micros, 0)
+      const reserved = reserve(ports.state(), ports.now(), { person: held.get(identity) ?? 0, total }, {
+        identity,
+        dailyAllowance: now.credential.dailyAllowance,
+        price: live.price,
+        inputTokens: request.estimatedInputTokens,
+        maxOutputTokens: Math.min(request.maxOutputTokens ?? live.facts.defaultOutputTokens, live.facts.maxOutputTokens),
+      })
+      if (!reserved.ok) {
+        release()
+        return refuse(reserved.refusal)
+      }
+      undo.push(hold(identity, reserved.micros))
+      const id = crypto.randomUUID()
+      if (!ports.takeSpot(caller.credentialId, id)) {
+        release()
+        return refuse('busy')
+      }
+      undo.push(() => ports.endReply(caller.credentialId, id))
+
+      const startedMs = ports.now()
+      const outgoing = buildPayload(caller.credentialId, request, live, reserved.maxOutputTokens)
+      const { streamId } = (await ask(via, 'streamStart', outgoing)) as { streamId: string }
+      let halt!: () => void
+      const stopped = new Promise<null>(resolve => { halt = () => resolve(null) })
+      const stream: Stream = {
+        id, stopped, halt, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
+        buffer: [], buffered: 0, ended: false, stopping: false, reading: false, unread: undefined, changed: new Set(),
+        replyBytes: 0, usage: null, counted: Promise.resolve(),
+      }
+
+      const finish = async (): Promise<void> => {
+        // Settles as soon as either the reply ends or someone stops it.
+        const { ending, unanswered } = await pump(stream)
+        if (ending.outcome === 'aborted') {
+          await Promise.race([ask(via, 'streamCancel', { streamId }).catch(() => undefined), pause(STOP_WAIT_MS)])
+        }
+        const tokens = tokensOf(stream, request, ending.outcome === 'ok')
+        // Turned away, or never sent: the provider charges nothing for it.
+        const micros = unanswered ? 0 : costMicros(live.price, tokens)
+        release()
+        // In the turn that gives the reservation back, so nothing slips in between.
+        const counted = ports.apply(state => addCost(state, ports.now(), identity, micros))
+        stream.ended = true
+        wake(stream)
+        const context = outgoing.requestContext!
+        ports.record({
+          startedMs,
+          durationMs: ports.now() - startedMs,
+          sessionId: context.sessionId,
+          provider: live.model.providerId,
+          model: live.model.modelId,
+          purpose: context.purpose,
+          source: context.querySource,
+          person: identity,
+          costMicros: micros,
+          usage: unanswered ? {} : {
+            inputTokens: tokens.input, outputTokens: tokens.output, cacheReadTokens: tokens.cacheRead, cacheWriteTokens: tokens.cacheWrite,
+          },
+          ...ending,
+          ...timingColumns(startedMs, takeStreamTimings(streamId)),
+        }, via)
+        await counted
+      }
+      streams.set(id, stream)
+      stream.counted = finish().catch(error => ports.log(`[modelShare] counting a request failed: ${String(error)}`))
+      counting.add(stream.counted)
+      void stream.counted.then(() => counting.delete(stream.counted))
+      // The connection went while the provider was being asked: nobody will read this.
+      if (caller.signal.aborted || disposed) stop(stream)
+      else armUnread(stream)
+      return { ok: true, stream: id }
+    } catch (error) {
+      release()
+      ports.log(`[modelShare] a shared request could not be sent: ${String(error)}`)
+      return refuse('provider_refused')
+    }
+  }
+
+  return {
+    start,
+    async read(caller, payload) {
+      if (!isStreamRef(payload, ['stream', 'waitMs'])) throw wireError('bad_payload', 'streamRead wants { stream, waitMs? }')
+      const stream = own(caller, payload.stream)
+      if (!stream) throw wireError('not_found', 'no such stream')
+      if (stream.reading) throw wireError('conflict', 'the stream is already being read')
+      stream.reading = true
+      clearTimeout(stream.unread)
+      let late = false
+      const waited = setTimeout(() => {
+        late = true
+        wake(stream)
+      }, Math.min(payload.waitMs ?? limits.readWaitMs, limits.readWaitMs))
+      try {
+        while (stream.buffer.length === 0 && !stream.ended && !stream.stopping && !late && !caller.signal.aborted) {
+          await untilChanged(stream, limits.readWaitMs, caller.signal)
+        }
+        if (stream.buffer.length > 0 && !stream.ended) await pause(limits.gatherMs)
+        // An answer nobody gets must not take the chunks with it.
+        if (caller.signal.aborted) return { chunks: [], done: false }
+        const chunks = stream.buffer
+        const done = stream.ended || stream.stopping
+        stream.buffer = []
+        stream.buffered = 0
+        wake(stream)
+        if (done) streams.delete(stream.id)
+        return { chunks, done }
+      } finally {
+        clearTimeout(waited)
+        stream.reading = false
+        if (streams.has(stream.id)) armUnread(stream)
+      }
+    },
+    async cancel(caller, payload) {
+      if (!isStreamRef(payload, ['stream'])) throw wireError('bad_payload', 'streamCancel wants { stream }')
+      const stream = own(caller, payload.stream)
+      if (stream) stop(stream)
+      return null
+    },
+    connectionEnded(connectionId) {
+      for (const stream of Array.from(streams.values())) if (stream.connectionId === connectionId) stop(stream)
+    },
+    async dispose() {
+      disposed = true
+      for (const stream of Array.from(streams.values())) stop(stream)
+      while (counting.size > 0) await Promise.all(counting)
+    },
+  }
+}
