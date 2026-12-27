@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { REQUEST_BASES_LIMITS } from '../../../browser/modelShare/delta/requestBases'
 import { revoke } from '../../../browser/modelShare/sharer/people'
@@ -320,6 +320,26 @@ describe('who can refer to a request', () => {
     pair.requests().peopleChanged()
     pair.state = before
     expect(await pair.requests().start(caller(pair.credentialId), payloads[0])).toEqual({ ok: false, needFull: true })
+  })
+
+  it('is nobody when access ended while the request was being hashed', async () => {
+    const { payloads } = await sendsChange(FRAME)
+    const caller = { connectionId: 'c', credentialId: pair.credentialId, signal: new AbortController().signal }
+    pair.ownBases.clear()
+    const [whole] = (await send()).payloads
+    await pair.restart()
+
+    const before = pair.state
+    const digest = crypto.subtle.digest.bind(crypto.subtle)
+    const spy = vi.spyOn(crypto.subtle, 'digest').mockImplementationOnce((...args) => {
+      pair.state = must(revoke(pair.state, NOW, pair.credentialId)).state
+      return digest(...args)
+    })
+    const answer = await pair.requests().start(caller, whole)
+    spy.mockRestore()
+    expect(answer).toEqual({ ok: false, refusal: 'revoked' })
+    pair.state = before
+    expect(await pair.requests().start(caller, payloads[0])).toEqual({ ok: false, needFull: true })
   })
 
   it('is nobody once it is too old', async () => {

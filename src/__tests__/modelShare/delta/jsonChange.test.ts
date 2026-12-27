@@ -106,4 +106,12 @@ describe('pairing items', () => {
     expect(alignItems(['a', 'b', 'c', 'd'], ['c', 'd', 'a', 'b'])).toHaveLength(2)
     expect(alignItems([], ['a'])).toEqual([])
   })
+
+  it('stops comparing when a request has too many changed stretches', () => {
+    const stretch = (n: number, end: string) => Array.from({ length: 100 }, (_, i) => `a changed item of stretch ${n}, ${i} ${end}`)
+    const list = (end: string) => Array.from({ length: 30 }, (_, n) => [`mark ${n}`, ...stretch(n, end)]).flat()
+    const pairs = alignItems(list('was'), list('is now'))
+    // Twenty stretches of 100 by 100 are what the budget allows; the marks stay paired.
+    expect(pairs).toHaveLength(30 + 20 * 100)
+  })
 })

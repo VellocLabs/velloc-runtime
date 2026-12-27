@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createRequestBases, type RequestBase, type RequestBases } from '../../../browser/modelShare/delta/requestBases'
 
-const base = (hash: string, bytes = 10): RequestBase => ({ hash, bytes, request: { hash } })
+const base = (hash: string, bytes = 10): RequestBase => ({ hash, encoded: new Uint8Array(bytes) })
 const hashes = (bases: RequestBases, person: string): string[] => bases.of(person).map(({ hash }) => hash)
 
 describe('the requests kept', () => {

@@ -23,8 +23,8 @@ import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/bro
 import type { BridgeModelRequestContext, BridgeModelRequestPayload, BridgeModelStreamChunk } from '../../bridge/protocol/nexus_llm'
 import { wireError } from '../../runtimeProtocol'
 import { utf8 } from '../bytes'
-import { createRequestBases, type RequestBase, type RequestBasesLimits } from '../delta/requestBases'
-import { rebuildRequest, requestBase } from '../delta/requestDelta'
+import { createRequestBases, type RequestBasesLimits } from '../delta/requestBases'
+import { rebuildRequest, requestBase, type RebuiltRequest } from '../delta/requestDelta'
 import {
   isStreamStartDelta,
   type ModelShareChunk,
@@ -203,7 +203,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   }
 
   /** The whole request a change stands for; null when it has to be sent whole. */
-  const rebuild = async (credentialId: string, delta: Parameters<typeof rebuildRequest>[1]): Promise<RequestBase | 'too_large' | null> => {
+  const rebuild = async (credentialId: string, delta: Parameters<typeof rebuildRequest>[1]): Promise<RebuiltRequest | 'too_large' | null> => {
     const base = bases.find(credentialId, delta.base)
     if (!base) return null
     const rebuilt = await rebuildRequest(base, delta, limits.requestBytes)
@@ -357,11 +357,11 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     const rebuilt = isStreamStartDelta(payload) ? await rebuild(caller.credentialId, payload) : undefined
     if (rebuilt === null) return { ok: false, needFull: true }
     if (rebuilt === 'too_large') return refuse('request_too_large')
-    const encoded = rebuilt ? null : utf8(JSON.stringify(payload))
-    const request = readShareRequest(rebuilt ? rebuilt.request : payload, rebuilt ? rebuilt.bytes : encoded!.byteLength)
+    const encoded = rebuilt ? rebuilt.whole.encoded : utf8(JSON.stringify(payload))
+    const request = readShareRequest(rebuilt ? rebuilt.request : payload, encoded.byteLength)
     if (!request) throw wireError('bad_payload', 'not a shared model request')
     if (request.bytes > limits.requestBytes) return refuse('request_too_large')
-    const whole = rebuilt ?? (await requestBase(payload as Record<string, unknown>, encoded!))
+    const whole = rebuilt ? rebuilt.whole : await requestBase(encoded)
     // Hashing takes a moment, in which access may have ended.
     const kept = !disposed && hasAccess(caller.credentialId)
     if (kept) bases.keep(caller.credentialId, whole)

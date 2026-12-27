@@ -48,7 +48,7 @@ export type SharedSourcePorts = {
   readTimeoutMs?: number
 }
 
-type Outgoing = { person: string; row: string; whole: RequestBase }
+type Outgoing = { person: string; row: string; request: Record<string, unknown>; whole: RequestBase }
 type Ending = { failure: SharedFailure; retryAfterSeconds?: number } | null
 
 export function createSharedSource(ports: SharedSourcePorts): SharedModelSource {
@@ -75,9 +75,9 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
   }
 
   /** Sends the request, as a change where the sharer has one to change. Null: an answer nobody understands. */
-  const begin = async (live: LiveConnection, { person, whole }: Outgoing, signal: AbortSignal): Promise<ModelShareStreamStartReply | null> => {
+  const begin = async (live: LiveConnection, { person, request, whole }: Outgoing, signal: AbortSignal): Promise<ModelShareStreamStartReply | null> => {
     const send = (payload: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, payload, { timeoutMs: START_TIMEOUT_MS, signal })
-    const delta = writeDelta(ports.bases.of(person), whole)
+    const delta = writeDelta(ports.bases.of(person), whole, request)
     let answer: unknown = null
     if (delta) {
       try {
@@ -89,7 +89,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       }
       if (isNeedFull(answer)) ports.bases.drop(person, delta.base)
     }
-    if (!delta || isNeedFull(answer)) answer = await send(whole.request)
+    if (!delta || isNeedFull(answer)) answer = await send(request)
     const reply = readStartReply(answer)
     if (reply?.kept) ports.bases.keep(person, whole)
     return reply
@@ -157,9 +157,10 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       exchange.checkOutgoing(body)
       if (body.byteLength > REQUEST_BYTES_MAX) return finish({ failure: 'request_too_large' })
       // A copy: the session goes on changing what the payload refers to.
-      const whole = await requestBase(JSON.parse(text) as Record<string, unknown>, body)
+      const request = JSON.parse(text) as Record<string, unknown>
+      const whole = await requestBase(body)
       if (exchange.signal.aborted) return
-      const outgoing: Outgoing = { person: record.credentialId, row, whole }
+      const outgoing: Outgoing = { person: record.credentialId, row, request, whole }
 
       for (let last = false; ; last = true) {
         let ending: Ending | 'not_started'

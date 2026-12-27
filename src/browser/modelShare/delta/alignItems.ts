@@ -2,11 +2,16 @@
  * Contract: pairs the items of two lists, given as JSON text, in order (F-47).
  * Equal items are paired with each other even when others were added, removed
  * or changed before them; a changed item is paired with the one it most looks
- * like. A stretch with too many changed items to compare stays unpaired.
+ * like. A stretch with too many changed items to compare stays unpaired, and
+ * so does every one after `budget` is used up.
  */
 
 /** Pairs compared one by one in a stretch, at most. */
 const COMPARED_MAX = 40_000
+/** Pairs compared one by one in a whole request, at most. */
+const COMPARED_TOTAL = 200_000
+export type CompareBudget = { left: number }
+export const compareBudget = (): CompareBudget => ({ left: COMPARED_TOTAL })
 /** Characters looked at from each end to see how alike two items are. */
 const LOOK_MAX = 512
 /** Below this, two items share no more than their JSON frame. */
@@ -45,7 +50,7 @@ function rising(pairs: Pair[]): Pair[] {
   return run.reverse()
 }
 
-export function alignItems(a: readonly string[], b: readonly string[]): Pair[] {
+export function alignItems(a: readonly string[], b: readonly string[], budget = compareBudget()): Pair[] {
   const pairs: Pair[] = []
 
   /** Items that occur once on each side. */
@@ -67,7 +72,8 @@ export function alignItems(a: readonly string[], b: readonly string[]): Pair[] {
   /** The best pairing in order: equal items count most, alike ones by what they share. */
   const compare = (fromA: number, toA: number, fromB: number, toB: number): void => {
     const [rows, columns] = [toA - fromA, toB - fromB]
-    if (rows * columns > COMPARED_MAX) return
+    if (rows * columns > Math.min(COMPARED_MAX, budget.left)) return
+    budget.left -= rows * columns
     const width = columns + 1
     const best = new Float64Array((rows + 1) * width)
     const worth = new Float64Array(rows * columns)

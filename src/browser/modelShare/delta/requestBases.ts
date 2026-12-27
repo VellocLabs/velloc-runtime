@@ -10,9 +10,8 @@
 export type RequestBase = {
   /** `requestHash` of the whole request. */
   hash: string
-  request: Record<string, unknown>
-  /** UTF-8 bytes of it as JSON. */
-  bytes: number
+  /** The UTF-8 of its JSON. Parsed, it could take many times the memory that the limits count. */
+  encoded: Uint8Array
 }
 
 export type RequestBasesLimits = { perPerson: number; personBytes: number; totalBytes: number; idleMs: number }
@@ -47,7 +46,7 @@ export function createRequestBases(limits: RequestBasesLimits = REQUEST_BASES_LI
     })
   }
   const is = (person: string, hash: string) => (one: Kept): boolean => one.person === person && one.base.hash === hash
-  const bytesOf = (some: Kept[]): number => some.reduce((sum, { base }) => sum + base.bytes, 0)
+  const bytesOf = (some: Kept[]): number => some.reduce((sum, { base }) => sum + base.encoded.byteLength, 0)
 
   const keep = (person: string, base: RequestBase): void => {
     remove(is(person, base.hash))

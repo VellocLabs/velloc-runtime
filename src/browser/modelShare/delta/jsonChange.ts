@@ -8,7 +8,7 @@
  * at most once, so a small change cannot stand for a huge value; anything that
  * does not fit `before` exactly is unusable, never guessed at.
  */
-import { alignItems, sharedEnds } from './alignItems'
+import { alignItems, compareBudget, sharedEnds, type CompareBudget } from './alignItems'
 
 export type JsonChange =
   /** Another value in its place. */
@@ -29,7 +29,7 @@ type Dict = Record<string, unknown>
 const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
 const json = (value: unknown): string => JSON.stringify(value)
 
-function listChange(before: unknown[], after: unknown[], depth: number): JsonChange {
+function listChange(before: unknown[], after: unknown[], depth: number, budget: CompareBudget): JsonChange {
   const [was, is] = [before.map(json), after.map(json)]
   const steps: (number | JsonChange)[] = []
   const count = (by: number): void => {
@@ -39,11 +39,11 @@ function listChange(before: unknown[], after: unknown[], depth: number): JsonCha
     else steps.push(by)
   }
   let [at, to] = [0, 0]
-  for (const [i, j] of [...alignItems(was, is), [before.length, after.length] as const]) {
+  for (const [i, j] of [...alignItems(was, is, budget), [before.length, after.length] as const]) {
     count(at - i)
     for (; to < j; to += 1) steps.push({ v: after[to] })
     if (i === before.length) break
-    const change = changeOf(before[i], after[j], was[i]!, is[j]!, depth + 1)
+    const change = changeOf(before[i], after[j], was[i]!, is[j]!, depth + 1, budget)
     if (change === null) count(1)
     else if ('v' in change) {
       count(-1)
@@ -55,12 +55,12 @@ function listChange(before: unknown[], after: unknown[], depth: number): JsonCha
   return { a: steps }
 }
 
-function objectChange(before: Dict, after: Dict, depth: number): JsonChange {
+function objectChange(before: Dict, after: Dict, depth: number, budget: CompareBudget): JsonChange {
   const keys = Object.keys(after)
   const changed: [string, JsonChange][] = []
   for (const key of keys) {
     const change = Object.hasOwn(before, key)
-      ? changeOf(before[key], after[key], json(before[key]), json(after[key]), depth + 1)
+      ? changeOf(before[key], after[key], json(before[key]), json(after[key]), depth + 1, budget)
       : { v: after[key] }
     if (change) changed.push([key, change])
   }
@@ -68,7 +68,7 @@ function objectChange(before: Dict, after: Dict, depth: number): JsonChange {
   return json(Object.keys(before)) === json(keys) ? { o } : { o, k: keys }
 }
 
-function changeOf(before: unknown, after: unknown, was: string, is: string, depth: number): JsonChange | null {
+function changeOf(before: unknown, after: unknown, was: string, is: string, depth: number, budget: CompareBudget): JsonChange | null {
   if (was === is) return null
   const whole = { v: after }
   if (depth >= DEPTH_MAX) return whole
@@ -76,14 +76,14 @@ function changeOf(before: unknown, after: unknown, was: string, is: string, dept
   if (typeof before === 'string' && typeof after === 'string') {
     const [start, end] = sharedEnds(before, after)
     change = { s: [start, end, after.slice(start, after.length - end)] }
-  } else if (Array.isArray(before) && Array.isArray(after)) change = listChange(before, after, depth)
-  else if (isDict(before) && isDict(after)) change = objectChange(before, after, depth)
+  } else if (Array.isArray(before) && Array.isArray(after)) change = listChange(before, after, depth, budget)
+  else if (isDict(before) && isDict(after)) change = objectChange(before, after, depth, budget)
   else return whole
   return json(change).length < is.length + WHOLE_EXTRA ? change : whole
 }
 
 export function changeBetween(before: Dict, after: Dict): JsonChange {
-  return changeOf(before, after, json(before), json(after), 0) ?? { o: {} }
+  return changeOf(before, after, json(before), json(after), 0, compareBudget()) ?? { o: {} }
 }
 
 class Unusable extends Error {}
