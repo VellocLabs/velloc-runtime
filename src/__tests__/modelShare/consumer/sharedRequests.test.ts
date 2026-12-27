@@ -122,7 +122,7 @@ describe('a second request', () => {
     await answered(first, 0)
     const before = sharer.store.state
     await sharer.hub.change((state, ctx) => revoke(state, ctx.now, consumer.store.get(id)!.credentialId!))
-    await until(() => expect(sharer.hub.connected()).toEqual([]))
+    await until(() => expect(sharer.relay.links.at(-1)!.consumer.readyState).toBe(3))
     await sharer.store.change(() => ({ state: before, value: null }))
 
     let bytes = 0
