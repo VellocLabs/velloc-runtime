@@ -9,13 +9,13 @@
  * granted every grouping may ask for them (`usageGrantOf`).
  */
 import type { SqlValue } from '../../browser/bridge/protocol/sqlite'
-import { FILE_OP_CODES, HOUR_MS, DAY_MS, NAME_ID, OUTCOME_FAILED, OUTCOME_OK } from './requestLogSchema'
+import { FILE_OP_CODES, HOUR_MS, DAY_MS, NAME_ID, OUTCOME_ABORTED, OUTCOME_FAILED, OUTCOME_OK } from './requestLogSchema'
 
 /** The groupings that read `sends` alone and carry no path, project root or agent id. */
 export const SEND_BY = ['hour', 'day', 'switch', 'request'] as const
 
 /** The groupings that read file rows or project roots. */
-export const INSIGHT_BY = ['total', 'project', 'purpose', 'session', 'person', 'file_hour', 'file_day', 'file_read', 'file_edit', 'file_type', 'reread'] as const
+export const INSIGHT_BY = ['total', 'project', 'purpose', 'session', 'person', 'person_day', 'file_hour', 'file_day', 'file_read', 'file_edit', 'file_type', 'reread'] as const
 export type InsightBy = (typeof INSIGHT_BY)[number]
 
 /** Rows a `reread` answer lists at most, and a ranking's default page size. */
@@ -51,6 +51,8 @@ export const PROJECT_ROWS_MAX = 500
 export const SESSION_ROWS_MAX = 50
 /** People a `person` answer lists at most, highest cost first. */
 export const PERSON_ROWS_MAX = 200
+/** Rows a `person_day` answer lists at most, latest day first. */
+export const PERSON_DAY_ROWS_MAX = 5_000
 /** Purpose rows a `purpose` answer lists at most. */
 export const PURPOSE_ROWS_MAX = 500
 const FILE_BUCKET_ROWS_MAX = 5_000
@@ -61,7 +63,7 @@ export type InsightQuery = {
   by: InsightBy
   /** Only rows of sessions whose project root is this string, as stored. */
   project?: string
-  /** `file_day` only: minutes east of UTC of the days to sum into. */
+  /** `file_day` and `person_day` only: minutes east of UTC of the days to sum into. */
   tzOffsetMinutes?: number
 } & RankingOptions
 
@@ -99,6 +101,8 @@ export type InsightSession = TokenSums & { sessionId: string; title?: string; pr
 export type InsightPurpose = TokenSums & { purpose?: string; source?: string; subAgent: boolean }
 /** `person` is the opaque identity limits are kept under. */
 export type InsightPerson = TokenSums & { person: string; costMicros: number }
+/** One person's use of one model on one day. `aborted` of `requests` were cancelled; `lastMs` is when the last one began. */
+export type InsightPersonDay = InsightPerson & { start: number; provider: string; model: string; aborted: number; lastMs: number }
 export type InsightFileBucket = FileSums & { start: number }
 /** `repo` absent: `path` is absolute, outside any repository. `partialReads`: reads given an offset or a limit.
  *  `maxReadBytes`: the largest applied whole-file read, 0 when none. */
@@ -115,6 +119,7 @@ export type InsightResult =
   | { by: 'purpose'; purposes: InsightPurpose[]; truncated: boolean }
   | { by: 'session'; sessions: InsightSession[]; truncated: boolean }
   | { by: 'person'; people: InsightPerson[]; truncated: boolean }
+  | { by: 'person_day'; days: InsightPersonDay[]; truncated: boolean }
   | { by: 'file_hour' | 'file_day'; buckets: InsightFileBucket[]; truncated: boolean }
   | { by: 'file_read' | 'file_edit'; files: InsightFile[]; truncated: boolean; total: InsightRankingTotal }
   | { by: 'file_type'; types: InsightFileType[]; truncated: boolean; total: InsightRankingTotal }
@@ -183,6 +188,8 @@ export async function insightQuery(read: InsightRead, query: InsightQuery): Prom
       return purposes(read, query)
     case 'person':
       return people(read, query)
+    case 'person_day':
+      return personDays(read, query)
     case 'session':
       return sessions(read, query)
     case 'file_hour':
@@ -304,6 +311,36 @@ async function people(read: InsightRead, query: InsightQuery): Promise<InsightRe
     .slice(0, PERSON_ROWS_MAX)
     .map((row): InsightPerson => ({ person: text(row[0]) ?? '', costMicros: num(row[1]), ...tokensAt(row, 2) }))
   return { by: 'person', people: list, truncated: result.rows.length > PERSON_ROWS_MAX }
+}
+
+async function personDays(read: InsightRead, query: InsightQuery): Promise<InsightResult> {
+  const offsetMs = (query.tzOffsetMinutes ?? 0) * 60_000
+  const params: SqlValue[] = [offsetMs]
+  const result = await read(
+    `SELECT pe.text, (s.started_ms + CAST(? AS INTEGER)) / ${DAY_MS} AS day, p.text, m.text,
+      SUM(CASE WHEN s.outcome = ${OUTCOME_ABORTED} THEN 1 ELSE 0 END), MAX(s.started_ms), TOTAL(s.cost_micros), ${TOKEN_COLUMNS}
+    FROM sends s
+      JOIN names pe ON pe.id = s.person
+      JOIN names p ON p.id = s.provider
+      JOIN names m ON m.id = s.model
+    WHERE ${where('s', query, params)}
+    GROUP BY s.person, day, s.provider, s.model
+    ORDER BY day DESC, pe.text, p.text, m.text
+    LIMIT ${PERSON_DAY_ROWS_MAX + 1}`,
+    params,
+    PERSON_DAY_ROWS_MAX + 1,
+  )
+  const days = result.rows.slice(0, PERSON_DAY_ROWS_MAX).map((row): InsightPersonDay => ({
+    person: text(row[0]) ?? '',
+    start: num(row[1]) * DAY_MS - offsetMs,
+    provider: text(row[2]) ?? '',
+    model: text(row[3]) ?? '',
+    aborted: num(row[4]),
+    lastMs: num(row[5]),
+    costMicros: num(row[6]),
+    ...tokensAt(row, 7),
+  }))
+  return { by: 'person_day', days, truncated: result.rows.length > PERSON_DAY_ROWS_MAX }
 }
 
 async function sessions(read: InsightRead, query: InsightQuery): Promise<InsightResult> {

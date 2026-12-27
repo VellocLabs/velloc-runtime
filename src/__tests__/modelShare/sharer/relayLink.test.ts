@@ -105,6 +105,26 @@ describe('the control connection', () => {
     expect([link.state, dialled.length]).toEqual(['refused', 3])
   })
 
+  it('is dialled at once when asked, also after it was given up, and only while there is none', () => {
+    online()
+    link.retry()
+    expect(dialled).toHaveLength(1)
+    dialled[0]!.end(1006)
+    link.retry()
+    expect([link.state, dialled.length]).toEqual(['connecting', 2])
+    link.retry()
+    vi.advanceTimersByTime(5_000)
+    expect(dialled).toHaveLength(2)
+    online(dialled[1])
+    dialled[1]!.end(4409)
+    link.retry()
+    online(dialled[2])
+    expect(link.state).toBe('online')
+    link.stop()
+    link.retry()
+    expect(dialled).toHaveLength(3)
+  })
+
   it('stays down once stopped', () => {
     online()
     dialled[0]!.end(1006)

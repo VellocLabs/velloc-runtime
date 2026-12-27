@@ -114,7 +114,7 @@ export type ProviderCall = {
   push(chunks: object[], done?: boolean): void
 }
 
-export type FakeProvider = { via: BrowserBridgeTransport; calls: ProviderCall[]; failing: boolean }
+export type FakeProvider = { via: BrowserBridgeTransport; calls: ProviderCall[]; failing: false | 'no_key' | 'no_host' }
 
 /** The runtime's model path with a provider that answers what a test pushes. A read waits until there is something. */
 export function fakeProvider(): FakeProvider {
@@ -127,7 +127,8 @@ export function fakeProvider(): FakeProvider {
       async request(request: { route: { action: string }; payload: unknown }) {
         const { action } = request.route
         if (action === 'streamStart') {
-          if (provider.failing) return { ok: false, error: { code: 'no_key', message: 'acme key sk-secret missing' } }
+          if (provider.failing === 'no_key') return { ok: false, error: { code: 'bridge_error', message: 'stored_secret_unusable: acme key sk-secret missing' } }
+          if (provider.failing) return { ok: false, error: { code: 'disconnected', message: 'the host went away' } }
           const streamId = `up${waiting.size + 1}`
           const entry = { answers: [] as Answer[], wake: null as (() => void) | null, call: null as unknown as ProviderCall }
           entry.call = {

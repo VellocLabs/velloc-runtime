@@ -8,8 +8,10 @@ import {
   HALF_ACTIONS, MODEL_SHARE_RELAY, createModelShareGate, registerModelShareGate, relayBaseFrom, type ModelShareGateDeps,
 } from '../../browser/modelShare/modelShareGate'
 import { MODEL_SHARING_FILE, shareFilesOver, startSharerHalf } from '../../browser/modelShare/sharer/sharerHalf'
-import { CapabilityRegistry } from '../../browser/runtimeHub'
+import { CapabilityRegistry, TopicBroker } from '../../browser/runtimeHub'
 import type { RuntimeContext } from '../../browser/runtimeHub/types'
+import { MODEL_SHARING_TOPIC } from '../../browser/modelShare/modelSharingState'
+import type { SharerView } from '../../browser/modelShare/sharer/sharerView'
 import { normalizeSettings } from '../../settings/settingsNormalize'
 import { makeRig } from '../_helpers/runtimeHubRig'
 import { SRC, staticClosure, staticImportPath, stripComments } from '../_helpers/staticImportGraph'
@@ -135,19 +137,20 @@ describe('the switch', () => {
 
   it('is worked by one action that only this machine\u2019s own window may call', () => {
     const registry = new CapabilityRegistry()
-    registerModelShareGate(registry, {
+    registerModelShareGate(registry, new TopicBroker(), {
       readOn: async () => false, writeOn: async () => undefined, context: () => ({}) as RuntimeContext, runtimeVersion: 't',
     })
     const { spec } = registry.resolve('modelSharing', 'setOn')!
     expect(spec.scope).toBe('full')
     const conn = {} as never
     expect([{ on: true }, { on: 'yes' }, {}, null].map(payload => spec.guard!(payload, conn, conn))).toEqual([true, false, false, false])
+    expect([true, 1].map(noticeRead => spec.guard!({ on: true, noticeRead }, conn, conn))).toEqual([true, false])
   })
 
   it('is refused to a connection below full', async () => {
     const hub = makeRig()
     const writeOn = vi.fn(async () => undefined)
-    registerModelShareGate(hub.registry, { readOn: async () => false, writeOn, context: () => hub.context, runtimeVersion: 't' })
+    registerModelShareGate(hub.registry, hub.broker, { readOn: async () => false, writeOn, context: () => hub.context, runtimeVersion: 't' })
     await hub.client.hello({ scopeCeiling: 'manager' })
     expect(await hub.client.request('modelSharing.setOn', { on: true })).toMatchObject({ ok: false, error: { code: 'forbidden_scope' } })
     expect(writeOn).not.toHaveBeenCalled()
@@ -172,10 +175,108 @@ describe('what the window asks of the running half', () => {
 
   it('needs the full scope, every action of it', () => {
     const registry = new CapabilityRegistry()
-    registerModelShareGate(registry, {
+    registerModelShareGate(registry, new TopicBroker(), {
       readOn: async () => false, writeOn: async () => undefined, context: () => ({}) as RuntimeContext, runtimeVersion: 't',
     })
     for (const action of HALF_ACTIONS) expect(registry.resolve('modelSharing', action)!.spec.scope, action).toBe('full')
+  })
+})
+
+describe('what a window sees', () => {
+  const view = (name: string) => ({ rules: { sharerName: name } }) as unknown as SharerView
+  const windowed = async (saved: boolean) => {
+    const starts: boolean[] = []
+    const ended: boolean[] = []
+    const gate = createModelShareGate({
+      readOn: async () => saved,
+      writeOn: async () => undefined,
+      start: async serving => {
+        starts.push(serving)
+        return { dispose: async () => void ended.push(serving), act: async action => action, view: () => view('Sam') }
+      },
+    })
+    return { gate, starts, ended }
+  }
+
+  it('is each phase as it comes, and every change of the running half', async () => {
+    const states: unknown[] = []
+    const gate = createModelShareGate({
+      readOn: async () => false,
+      writeOn: async () => undefined,
+      onState: () => states.push([gate.state().on, gate.state().phase, gate.state().sharing !== null]),
+      start: async (_serving, changed) => {
+        setTimeout(changed, 0)
+        return { dispose: async () => undefined, view: () => view('Sam') }
+      },
+    })
+    await gate.setOn(true)
+    await gate.settled()
+    await vi.waitFor(() => expect(states).toEqual([[true, 'starting', false], [true, 'running', true], [true, 'running', true]]))
+    await gate.setOn(false)
+    expect(states.at(-1)).toEqual([false, 'off', false])
+  })
+
+  it('is still there with sharing off once asked for, without anyone being able to connect', async () => {
+    const { gate, starts, ended } = await windowed(false)
+    await gate.boot()
+    expect([starts, gate.state().sharing]).toEqual([[], null])
+    expect(await gate.show()).toMatchObject({ on: false, phase: 'off', sharing: view('Sam') })
+    expect(await gate.act('setRules', {})).toBe('setRules')
+    await gate.setOn(true)
+    await gate.settled()
+    expect([starts, ended, gate.status()]).toEqual([[false, true], [false], { on: true, phase: 'running' }])
+    // Turned off from the screen, which stays open.
+    await gate.setOn(false)
+    await gate.settled()
+    expect(gate.state()).toMatchObject({ on: false, phase: 'off', sharing: view('Sam') })
+    expect([starts, ended]).toEqual([[false, true, false], [false, true]])
+  })
+
+  it('gives way to the half people connect to when the switch is read only afterwards', async () => {
+    const { gate, starts, ended } = await windowed(true)
+    await gate.show()
+    await gate.boot()
+    expect([starts, ended, gate.status()]).toEqual([[false, true], [false], { on: true, phase: 'running' }])
+  })
+
+  it('cannot be asked for off beta', async () => {
+    __setUiChannelForTest('stable')
+    const { gate, starts } = await windowed(true)
+    await expect(gate.show()).rejects.toMatchObject({ code: 'conflict' })
+    expect(starts).toEqual([])
+  })
+
+  it('reaches a window with the full scope, and no other', async () => {
+    const hub = makeRig()
+    const gate = registerModelShareGate(hub.registry, hub.broker, {
+      readOn: async () => false, writeOn: async () => undefined, context: () => hub.context, runtimeVersion: 't',
+    })
+    await hub.client.hello()
+    await hub.client.request('topics.subscribe', { topics: [{ topic: MODEL_SHARING_TOPIC }] })
+    const [first] = await hub.client.eventsFor(MODEL_SHARING_TOPIC, 1)
+    expect(first!.payload).toEqual({ on: false, phase: 'off', noticeRead: false, sharing: null })
+    await hub.client.request('modelSharing.setOn', { on: false, noticeRead: true })
+    const events = await hub.client.eventsFor(MODEL_SHARING_TOPIC, 2)
+    expect(events.at(-1)!.payload).toMatchObject({ on: false, noticeRead: true })
+    const low = { scope: { mode: 'manager', sessions: 'all' } } as never
+    expect(hub.broker.authorize(MODEL_SHARING_TOPIC, low)).toBe('forbidden')
+    gate.dispose()
+  })
+
+  it('is told once that the person read what sharing means, which is kept', async () => {
+    const writeNotice = vi.fn(async () => undefined)
+    const { gate } = rig(false, { readNotice: async () => false, writeNotice })
+    await gate.boot()
+    expect(gate.state().noticeRead).toBe(false)
+    await gate.setOn(true)
+    expect(writeNotice).not.toHaveBeenCalled()
+    await gate.setOn(true, true)
+    await gate.setOn(true, true)
+    expect([gate.state().noticeRead, writeNotice.mock.calls.length]).toEqual([true, 1])
+    const again = rig(false, { readNotice: async () => true }).gate
+    await again.boot()
+    expect(again.state().noticeRead).toBe(true)
+    expect(normalizeSettings({ modelSharingNoticeRead: true } as never).modelSharingNoticeRead).toBe(true)
   })
 })
 
@@ -191,7 +292,7 @@ describe('which relay is used', () => {
 })
 
 describe('the stored file', () => {
-  it('lives in the runtime\u2019s folder under the home, which is made when missing', async () => {
+  const hostFiles = () => {
     const disk = new Map<string, Uint8Array>()
     const dirs = new Set<string>()
     const request = async (route: { action: string }, payload: unknown) => {
@@ -201,7 +302,11 @@ describe('the stored file', () => {
       const result = route.action === 'exists' ? dirs.has(path) || disk.has(path) : route.action === 'readFile' ? disk.get(path) : null
       return { ok: true as const, result }
     }
-    const context = () => ({ homeDir: 'C:\\Users\\ada', host: { request } }) as unknown as RuntimeContext
+    return { disk, dirs, context: () => ({ homeDir: 'C:\\Users\\ada', host: { request } }) as unknown as RuntimeContext }
+  }
+
+  it('lives in the runtime\u2019s folder under the home, which is made when missing', async () => {
+    const { disk, dirs, context } = hostFiles()
     expect(await shareFilesOver(context).read()).toBeNull()
     const first = await startSharerHalf(context, { runtimeVersion: 't' })
     await first.dispose()
@@ -211,6 +316,33 @@ describe('the stored file', () => {
     await second.dispose()
     expect(second.state()).toEqual(first.state())
   })
+
+  it('tells several changes at once, only a view that differs, the end of a day, and nothing once stopped', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: new Date(2031, 4, 6, 23, 0) })
+    try {
+      const names: string[] = []
+      const half = await startSharerHalf(hostFiles().context, { runtimeVersion: 't', onView: () => names.push(half.view().rules.sharerName) })
+      await vi.advanceTimersByTimeAsync(60)
+      expect(names).toEqual([''])
+      for (const sharerName of ['A', 'Al', 'Ada']) await half.act('setRules', { sharerName })
+      expect(names).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(60)
+      expect(names).toEqual(['', 'Ada'])
+      await half.act('setRules', { sharerName: 'Ada' })
+      await vi.advanceTimersByTimeAsync(60)
+      expect(names).toHaveLength(2)
+      const { resetsAt } = half.view().today
+      await vi.advanceTimersByTimeAsync(3_600_000)
+      expect(names).toHaveLength(3)
+      expect(half.view().today.resetsAt).toBeGreaterThan(resetsAt)
+      await half.act('setRules', { sharerName: 'Bo' })
+      await half.dispose()
+      await vi.advanceTimersByTimeAsync(25 * 3_600_000)
+      expect(names).toHaveLength(3)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe('what is loaded at start', () => {
@@ -219,7 +351,7 @@ describe('what is loaded at start', () => {
   const DIR = join(SRC, 'browser', 'modelShare')
   const GATE = join(DIR, 'modelShareGate.ts')
   const CONSUMER_GATE = join(DIR, 'sharedProvidersGate.ts')
-  const atStart = [GATE, CONSUMER_GATE, join(DIR, 'consumer', 'sharedProvidersState.ts')]
+  const atStart = [GATE, CONSUMER_GATE, join(DIR, 'modelSharingState.ts'), join(DIR, 'consumer', 'sharedProvidersState.ts')]
   const others = (readdirSync(DIR, { recursive: true }) as string[])
     .filter(name => name.endsWith('.ts'))
     .map(name => join(DIR, name))

@@ -49,8 +49,8 @@ import { identityOf, type ShareCredential, type ShareState } from './shareState'
 import { createSharedModelView, withoutRemovedProviders, type ModelSource } from './sharedModels'
 import { createShareRequests, type ShareRequestLimits, type ShareRequestPorts, type ShareRequests } from './shareRequests'
 import { randomBase64Url, type ShareStore } from './shareStore'
-import { SPOT_HOLD_MS, endReply, fitSpots, releaseSpots, spotsInUse, takeSpot, type SpotRules, type SpotTable } from './spots'
-import { cumulativeReached, usedPercentOf } from './spending'
+import { SPOT_HOLD_MS, endReply, fitSpots, nextHoldEnd, releaseSpots, spotsInUse, takeSpot, type SpotRules, type SpotTable } from './spots'
+import { cumulativeReached, dayEndOf, usedPercentOf } from './spending'
 
 /** Channel handshakes begun for one credential or invite in a minute, failed ones included. */
 const HANDSHAKES_PER_MINUTE = 10
@@ -74,7 +74,13 @@ export type SharingHubDeps = {
   record: ShareRequestPorts['record']
   requestLimits?: ShareRequestLimits
   redeemTimeoutMs?: number
+  /** Something `sharerView` shows may have changed. */
+  onChanged?(): void
 }
+
+/** A reply in progress. */
+export type RunningReply = { credentialId: string; modelName: string }
+export type RefusingProvider = { id: string; label: string }
 
 export type SharingHub = {
   readonly registry: CapabilityRegistry
@@ -84,9 +90,15 @@ export type SharingHub = {
   /** Applies `step`; a refused one changes nothing. Rejects when it holds but could not be saved. */
   change<T>(step: (state: ShareState, ctx: ShareContext) => Change<T>): Promise<Change<T>>
   /** A spot for one reply of a person; false means everyone is busy. */
-  takeSpot(credentialId: string, reply: string): boolean
+  takeSpot(credentialId: string, reply: string, modelName: string): boolean
   endReply(credentialId: string, reply: string): void
   spotsInUse(): number
+  /** Epoch ms at which `spotsInUse` falls by itself, or null. */
+  nextHoldEnd(): number | null
+  /** Every reply in progress, those of someone paused meanwhile too. */
+  running(): readonly RunningReply[]
+  /** The sharer's own providers whose last answer turned their account away. */
+  refusing(): readonly RefusingProvider[]
   /** The shared models as consumers see them now. */
   offered(): readonly ModelShareOfferRow[]
   /** Reads what the shared models can do again, and tells those connected when it changed. */
@@ -114,11 +126,6 @@ function closedContext(publish: RuntimeContext['publish'], connections: RuntimeC
   }
 }
 
-function nextLocalMidnight(nowMs: number): number {
-  const day = new Date(nowMs)
-  return Math.floor(new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime() / 1000)
-}
-
 export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const { store } = deps
   const nowMs = deps.now ?? (() => Date.now())
@@ -135,6 +142,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   let deadline: ReturnType<typeof setTimeout> | undefined
   let knocksSent: string | null = null
   let disposed = false
+  const replies = new Map<string, RunningReply>()
+  const refusing = new Map<string, RefusingProvider>()
+  const changed = (): void => {
+    if (!disposed) deps.onChanged?.()
+  }
   const view = createSharedModelView(() => store.state, deps.models)
 
   const credentialOf = (id: string): ShareCredential | undefined =>
@@ -153,7 +165,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       tier: credential.tier,
       dailyAllowance: credential.dailyAllowance,
       usedPercent: usedPercentOf(store.state, nowMs(), identityOf(credential), credential.dailyAllowance),
-      resetsAt: nextLocalMidnight(nowMs()),
+      resetsAt: Math.floor(dayEndOf(nowMs()) / 1000),
       sharingEnds: credential.sharingEnds,
       // Everyone is paused once the cumulative limit is reached; which of the two it is stays here.
       paused: credential.paused || cumulativeReached(store.state),
@@ -231,16 +243,27 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     }, 0)
   }
 
-  const takeSpotFor = (credentialId: string, reply: string): boolean => {
+  const takeSpotFor = (credentialId: string, reply: string, modelName: string): boolean => {
     const credential = credentialOf(credentialId)
     if (!credential || standingOf(credential, nowSeconds()) !== 'usable') return false
     const taken = takeSpot(spots, spotRules(), identityOf(credential), reply)
     if (!taken) return false
     spots = taken
+    replies.set(reply, { credentialId, modelName })
+    changed()
     return true
   }
   const endReplyOf = (credentialId: string, reply: string): void => {
     spots = fitSpots(endReply(spots, nowMs(), identityOf({ id: credentialId, kind: 'invite' }), reply), spotRules())
+    replies.delete(reply)
+    changed()
+  }
+
+  const providerAnswered = (provider: RefusingProvider, refused: boolean): void => {
+    if (refusing.has(provider.id) === refused) return
+    if (refused) refusing.set(provider.id, provider)
+    else refusing.delete(provider.id)
+    changed()
   }
 
   const requests: ShareRequests = createShareRequests({
@@ -252,6 +275,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     record: deps.record,
     takeSpot: takeSpotFor,
     endReply: endReplyOf,
+    providerAnswered,
     endAccess,
     now: nowMs,
     log,
@@ -304,6 +328,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
     publishKnocks().catch(error => log(`[modelShare] hashing knock values failed: ${String(error)}`))
     armDeadline()
+    changed()
   }
 
   // ---- one connection ------------------------------------------------------------
@@ -405,6 +430,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   }
 
   const dropRemovedProviders = (): void => {
+    // A key may have been put right: the next answer tells.
+    refusing.clear()
+    changed()
     store.change(state => ({ state: withoutRemovedProviders(state, deps.models), value: null }))
       .catch(error => log(`[modelShare] saving after a provider was removed failed: ${String(error)}`))
   }
@@ -428,9 +456,14 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     endReply: endReplyOf,
     offered: view.offer,
     async refreshModels() {
-      if (await view.refresh()) broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
+      if (!(await view.refresh())) return
+      broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
+      changed()
     },
     spotsInUse: () => spotsInUse(spots, spotRules()),
+    nextHoldEnd: () => nextHoldEnd(spots, spotRules()),
+    running: () => Array.from(replies.values()),
+    refusing: () => Array.from(refusing.values()),
     connected: () => Array.from(legs.keys()),
     dispose() {
       if (disposed) return store.flush()

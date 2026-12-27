@@ -33,7 +33,7 @@ import { readFailure, replyBytes, restoreSignatures, shareChunk, type SignatureO
 import { createRequestGate, type RequestGateLimits } from './requestGate'
 import { readShareRequest, type ShareRequest } from './requestReader'
 import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
-import { standingOf, type Standing } from './people'
+import { markUsed, standingOf, type Standing } from './people'
 import { identityOf, type ShareCredential, type ShareState } from './shareState'
 import { addCost, costMicros, cumulativeReached, reserve, type TokenCounts } from './spending'
 
@@ -80,8 +80,10 @@ export type ShareRequestPorts = {
   /** The path this person's own model requests take, or null while the host is away. */
   send(): BrowserBridgeTransport | null
   record(row: RequestLogRow, via: BrowserBridgeTransport): void
-  takeSpot(credentialId: string, reply: string): boolean
+  takeSpot(credentialId: string, reply: string, modelName: string): boolean
   endReply(credentialId: string, reply: string): void
+  /** The sharer's own account at this provider was turned away, or answered again. */
+  providerAnswered(provider: { id: string; label: string }, refused: boolean): void
   /** Ends the connection of someone whose access is over, once the answer is out. */
   endAccess(credentialId: string, refusal: Extract<Standing, 'revoked' | 'expired'>): void
   now(): number
@@ -253,12 +255,13 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   }
 
   /** Reads the provider's reply to its end, whoever reads the buffer. */
-  const pump = async (stream: Stream): Promise<{ ending: Ending; unanswered: boolean }> => {
-    const failed = ({ verdict, httpStatus, chunk }: StreamFailure): { ending: Ending; unanswered: boolean } => {
+  const pump = async (stream: Stream): Promise<{ ending: Ending; unanswered: boolean; refused: boolean }> => {
+    const failed = ({ verdict, httpStatus, chunk }: StreamFailure): { ending: Ending; unanswered: boolean; refused: boolean } => {
       add(stream, chunk)
       return {
         ending: { outcome: 'failed', failureKind: verdict?.kind ?? 'error', ...(httpStatus !== undefined ? { httpStatus } : {}) },
         unanswered: stream.replyBytes === 0 && Object.values(stream.usage ?? NO_USAGE).every(count => count === 0),
+        refused: chunk.error.code === 'provider_refused',
       }
     }
     try {
@@ -279,12 +282,12 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
           if (shared) add(stream, shared)
         }
         wake(stream)
-        if (read.done) return { ending: { outcome: 'ok' }, unanswered: false }
+        if (read.done) return { ending: { outcome: 'ok' }, unanswered: false, refused: false }
       }
     } catch (error) {
       if (!stream.stopping) return failed(readFailure({ type: 'provider_error', message: String(error) }))
     }
-    return { ending: { outcome: 'aborted' }, unanswered: false }
+    return { ending: { outcome: 'aborted' }, unanswered: false, refused: false }
   }
 
   const tokensOf = (stream: Stream, request: ShareRequest, complete: boolean): TokenCounts => {
@@ -338,6 +341,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     const release = (): void => {
       for (const step of undo.splice(0).reverse()) step()
     }
+    let asked: { id: string; label: string } | null = null
     try {
       const live = await findModel(request.row)
       const via = ports.send()
@@ -363,13 +367,15 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       }
       undo.push(hold(identity, reserved.micros))
       const id = crypto.randomUUID()
-      if (!ports.takeSpot(caller.credentialId, id)) {
+      if (!ports.takeSpot(caller.credentialId, id, live.facts.displayName)) {
         release()
         return refuse('busy')
       }
       undo.push(() => ports.endReply(caller.credentialId, id))
 
       const startedMs = ports.now()
+      const provider = { id: live.model.providerId, label: live.facts.providerLabel }
+      asked = provider
       const outgoing = buildPayload(caller.credentialId, request, live, reserved.maxOutputTokens)
       const { streamId } = (await ask(via, 'streamStart', outgoing)) as { streamId: string }
       let halt!: () => void
@@ -382,7 +388,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
 
       const finish = async (): Promise<void> => {
         // Settles as soon as either the reply ends or someone stops it.
-        const { ending, unanswered } = await pump(stream)
+        const { ending, unanswered, refused } = await pump(stream)
+        if (refused || ending.outcome === 'ok') ports.providerAnswered(provider, refused)
         if (ending.outcome === 'aborted') {
           await Promise.race([ask(via, 'streamCancel', { streamId }).catch(() => undefined), pause(STOP_WAIT_MS)])
         }
@@ -391,7 +398,8 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         const micros = unanswered ? 0 : costMicros(live.price, tokens)
         release()
         // In the turn that gives the reservation back, so nothing slips in between.
-        const counted = ports.apply(state => addCost(state, ports.now(), identity, micros))
+        const counted = ports.apply(state =>
+          markUsed(addCost(state, ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId))
         stream.ended = true
         wake(stream)
         const context = outgoing.requestContext!
@@ -423,6 +431,10 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       return { ok: true, stream: id }
     } catch (error) {
       release()
+      // No key to send with is the account's; a host that went away says nothing about the provider.
+      if (asked && readFailure({ type: 'provider_error', message: String(error) }).chunk.error.code === 'provider_refused') {
+        ports.providerAnswered(asked, true)
+      }
       ports.log(`[modelShare] a shared request could not be sent: ${String(error)}`)
       return refuse('provider_refused')
     }

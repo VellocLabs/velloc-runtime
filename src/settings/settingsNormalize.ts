@@ -468,6 +468,7 @@ export function normalizeSettings(
 
   // modelSharing (F-47): only a boolean survives.
   if (typeof raw.modelSharing === 'boolean') out.modelSharing = raw.modelSharing
+  if (raw.modelSharingNoticeRead === true) out.modelSharingNoticeRead = true
   if (typeof raw.modelSharingRelay === 'string') out.modelSharingRelay = raw.modelSharingRelay
 
   // mods (F-25): `headless: true` opts a headless run (routine, cron,

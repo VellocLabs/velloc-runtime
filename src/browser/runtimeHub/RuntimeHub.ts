@@ -226,6 +226,9 @@ function hostBridgeOver(transport: DirectPortBridgeTransport, createId: () => st
   }
 }
 
+/** The on/off user settings the hub reads and writes itself. */
+type UserSwitch = 'remoteBrowserView' | 'modelSharing' | 'modelSharingNoticeRead'
+
 export class RuntimeHub {
   readonly registry = new CapabilityRegistry()
   readonly broker = new TopicBroker({ log: message => traceLine(message, { level: 'info' }) })
@@ -563,11 +566,13 @@ export class RuntimeHub {
     })
     // Model sharing (F-47): `modelSharing.setOn` (`full`). The hub other people's
     // Velloc connects to is loaded only while sharing is on, on the beta channel.
-    this.modelShare = registerModelShareGate(this.registry, {
+    this.modelShare = registerModelShareGate(this.registry, this.broker, {
       context: () => this.context,
       runtimeVersion: host.runtimeVersion,
       readOn: () => this.readUserSwitch('modelSharing'),
       writeOn: on => this.writeUserSwitch('modelSharing', on),
+      readNotice: () => this.readUserSwitch('modelSharingNoticeRead'),
+      writeNotice: () => this.writeUserSwitch('modelSharingNoticeRead', true),
       relayOverride: () => this.modelShareRelay(),
       createSocket: url => new WebSocket(url),
       log: message => traceLine(message, { level: 'info' }),
@@ -593,13 +598,13 @@ export class RuntimeHub {
   }
 
   /** An on/off user setting, read from disk; rejects while the home folder is unknown. */
-  private async readUserSwitch(key: 'remoteBrowserView' | 'modelSharing'): Promise<boolean> {
+  private async readUserSwitch(key: UserSwitch): Promise<boolean> {
     const { settings } = await readLayerFresh('userSettings', { homeDir: await this.settingsHome(key) }, this.context.fs)
     return settings[key] === true
   }
 
   /** Off is stored as an absent key. */
-  private async writeUserSwitch(key: 'remoteBrowserView' | 'modelSharing', on: boolean): Promise<void> {
+  private async writeUserSwitch(key: UserSwitch, on: boolean): Promise<void> {
     const homeDir = await this.settingsHome(key)
     await updateSectionInSource('userSettings', { homeDir }, this.context.fs, key, () => (on ? true : undefined))
   }

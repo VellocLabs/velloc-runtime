@@ -49,6 +49,15 @@ describe('reading the stored state', () => {
     expect(readShareState(raw)!.invites).toEqual([])
   })
 
+  it('keeps a credential written before there was a list', () => {
+    const { nameTyped: _a, isNew: _b, group: _c, redeemedAt: _d, lastUsedAt: _e, hidden: _f, ...older } = full.credentials[0]!
+    expect(readShareState({ ...full, credentials: [older] })!.credentials).toEqual(full.credentials)
+  })
+
+  it('never hides someone who still has access', () => {
+    expect(readShareState({ ...full, credentials: [{ ...full.credentials[0], hidden: true }] })!.credentials[0]!.hidden).toBe(false)
+  })
+
   it('reads every row of a long list', () => {
     const invites = Array.from({ length: 1200 }, () => ({ ...full.invites[0], id: mint(16) }))
     expect(readShareState({ ...full, invites })!.invites).toHaveLength(1200)

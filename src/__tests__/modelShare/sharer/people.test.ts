@@ -7,15 +7,20 @@ import {
   admittedKnocks,
   approve,
   cancelInvite,
+  changeInvite,
   createInvite,
   decline,
+  hide,
   leave,
+  markSeen,
   nextDeadline,
   peopleCount,
   redeemPlace,
   rename,
+  renewInvite,
   replaceDevice,
   revoke,
+  setAllowance,
   setPaused,
   setPeopleLimit,
   setSharingEnds,
@@ -295,5 +300,110 @@ describe('the next deadline', () => {
     expect(nextDeadline(state, NOW + DAY + 1)).toBeNull()
     const revoked = must(revoke(must(cancelInvite(state, invite.id)).state, NOW + 5, person.id)).state
     expect(nextDeadline(revoked, NOW + 5)).toBe(NOW + 5 + ENDED_ANSWER_SECONDS + 1)
+  })
+})
+
+describe('what the list keeps of a person', () => {
+  const team = (patch = {}) => must(createInvite(empty, at(NOW), draft({ places: 3, label: 'Team', ...patch })))
+  const joining = (state: ShareState, id: string, seed: number, name: string) => {
+    const next = redeemPlace(state, at(NOW), id, { deviceKey: deviceKeyText(seed), name })
+    if (!next.value.ok) throw new Error(next.value.refusal)
+    return { state: next.state, person: next.value.credential }
+  }
+
+  it('is who typed the name, whether they are new, and which invite they came by', () => {
+    const made = team()
+    const { state, person } = joining(made.state, made.value.id, 1, 'Mia')
+    expect(person).toMatchObject({ nameTyped: true, isNew: true, group: made.value.id, redeemedAt: NOW, lastUsedAt: 0 })
+    expect(personIn(markSeen(state), person.id).isNew).toBe(false)
+    expect(personIn(must(rename(state, person.id, 'Mia R')).state, person.id)).toMatchObject({ name: 'Mia R', nameTyped: false })
+    const asked = team({ needsApproval: true })
+    expect(joining(asked.state, asked.value.id, 1, 'Mia').person.isNew).toBe(false)
+    expect(withPerson(empty).person).toMatchObject({ nameTyped: false, isNew: false, group: null })
+  })
+
+  it('numbers a name someone on the list already has, within the longest a name may be', () => {
+    const made = team()
+    const long = 'x'.repeat(40)
+    const first = joining(made.state, made.value.id, 1, long)
+    const second = joining(first.state, made.value.id, 2, long)
+    expect(second.person.name).toBe(`${'x'.repeat(38)} 2`)
+    expect(joining(second.state, made.value.id, 3, long).person.name).toBe(`${'x'.repeat(38)} 3`)
+  })
+
+  it('keeps the group and the joining time when they get another computer', () => {
+    const made = team()
+    const { state, person } = joining(made.state, made.value.id, 1, 'Mia')
+    const replaced = must(replaceDevice(state, at(NOW + DAY), person.id))
+    const again = redeemPlace(replaced.state, at(NOW + DAY), replaced.value.id, { deviceKey: deviceKeyText(9) })
+    expect(personIn(again.state, person.id)).toMatchObject({ group: made.value.id, joinedAt: NOW, redeemedAt: NOW + DAY })
+  })
+})
+
+describe('taking someone off the list', () => {
+  it('needs their access to be over, and does not let them in by the old invite again', () => {
+    const made = must(createInvite(empty, at(NOW), draft({ places: 2 })))
+    const joined = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1), name: 'Mia' })
+    const { id } = joined.state.credentials[0]!
+    expect(hide(joined.state, NOW, id)).toEqual({ ok: false, reason: 'wrong_state' })
+    const hidden = must(hide(must(revoke(joined.state, NOW, id)).state, NOW, id)).state
+    expect(personIn(hidden, id)).toMatchObject({ hidden: true, status: 'revoked' })
+    expect(redeemPlace(hidden, at(NOW), made.value.id, { deviceKey: deviceKeyText(1), name: 'Mia' }).value)
+      .toEqual({ ok: false, refusal: 'revoked' })
+  })
+
+  it('ends an expired person for good, and waits while a new invite for them is open', () => {
+    const { state, person } = withPerson(empty, 1, { sharingEnds: NOW + DAY })
+    const later = NOW + 2 * DAY
+    expect(personIn(must(hide(state, later, person.id)).state, person.id)).toMatchObject({ hidden: true, status: 'revoked', endedAt: later })
+    const invited = must(replaceDevice(state, at(later), person.id, later + DAY)).state
+    expect(hide(invited, later, person.id)).toEqual({ ok: false, reason: 'wrong_state' })
+  })
+})
+
+describe('changing what was promised', () => {
+  it('sets a person\u2019s amount, and that of the invite waiting for them', () => {
+    const { state, person } = withPerson(empty)
+    const invited = must(replaceDevice(state, at(NOW), person.id))
+    const changed = must(setAllowance(invited.state, person.id, 'custom', 12_345)).state
+    expect(personIn(changed, person.id)).toMatchObject({ tier: 'custom', dailyAllowance: 12_345 })
+    expect(changed.invites.find(row => row.id === invited.value.id)).toMatchObject({ tier: 'custom', dailyAllowance: 12_345 })
+    expect(setAllowance(state, person.id, 'custom', -1)).toEqual({ ok: false, reason: 'bad_value' })
+  })
+
+  it('dates someone who was stopped only while a new invite for them is open', () => {
+    const { state, person } = withPerson(empty)
+    const stopped = must(revoke(state, NOW, person.id)).state
+    expect(setSharingEnds(stopped, NOW, person.id, NOW + DAY)).toEqual({ ok: false, reason: 'wrong_state' })
+    const invited = must(replaceDevice(stopped, at(NOW), person.id)).state
+    expect(personIn(must(setSharingEnds(invited, NOW, person.id, NOW + DAY)).state, person.id).sharingEnds).toBe(NOW + DAY)
+  })
+
+  it('changes an open invite, and of a lapsed one only the label', () => {
+    const { state, value } = must(createInvite(empty, at(NOW), draft()))
+    const shorter = must(changeInvite(state, NOW, value.id, { sharingEnds: NOW + DAY, tier: 'light', dailyAllowance: 1 })).state
+    expect(shorter.invites[0]).toMatchObject({ sharingEnds: NOW + DAY, useBy: NOW + DAY, dailyAllowance: 1 })
+    // Longer again, it is open as long as an invite can be.
+    expect(must(changeInvite(shorter, NOW, value.id, { sharingEnds: 0 })).state.invites[0]!.useBy).toBe(NOW + INVITE_USE_BY_SECONDS)
+    const lapsed = NOW + INVITE_USE_BY_SECONDS + 1
+    expect(changeInvite(state, lapsed, value.id, { sharingEnds: 0 })).toEqual({ ok: false, reason: 'wrong_state' })
+    expect(must(changeInvite(state, lapsed, value.id, { label: 'Dana' })).state.invites[0]!.label).toBe('Dana')
+  })
+
+  it('puts a new invite in the place of one nobody used, which then answers nothing', () => {
+    const { state, value } = must(createInvite({ ...empty, peopleLimit: 1 }, at(NOW), draft()))
+    const renewed = must(renewInvite(state, at(NOW + DAY), value.id))
+    expect(renewed.state.invites).toHaveLength(1)
+    expect(renewed.value).toMatchObject({ label: 'Ada', dailyAllowance: 30_000, useBy: NOW + DAY + INVITE_USE_BY_SECONDS })
+    expect(renewed.value.redeemCode).not.toBe(value.redeemCode)
+    expect(redeemPlace(renewed.state, at(NOW + DAY), value.id, { deviceKey: deviceKeyText(1) }).value).toEqual({ ok: false, refusal: 'invite_invalid' })
+    expect(renewInvite(withPerson(empty).state, at(NOW), withPerson(empty).invite.id)).toMatchObject({ ok: false })
+  })
+
+  it('needs room for an invite that had lapsed', () => {
+    const { state, value } = must(createInvite({ ...empty, peopleLimit: 1 }, at(NOW), draft()))
+    const later = NOW + INVITE_USE_BY_SECONDS + 1
+    const full = must(createInvite(state, at(later), draft({ label: 'Bob' }))).state
+    expect(renewInvite(full, at(later), value.id)).toEqual({ ok: false, reason: 'people_limit' })
   })
 })

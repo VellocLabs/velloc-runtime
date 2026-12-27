@@ -173,7 +173,7 @@ export type RequestLogQuery = {
   router?: string
   /** Only rows of sessions whose project root is this string, as stored. */
   project?: string
-  /** `day` and `file_day` only: minutes east of UTC of the days to sum into. An hour belongs
+  /** `day`, `file_day` and `person_day` only: minutes east of UTC of the days to sum into. An hour belongs
    *  to the day its first minute falls in. */
   tzOffsetMinutes?: number
 } & RankingOptions

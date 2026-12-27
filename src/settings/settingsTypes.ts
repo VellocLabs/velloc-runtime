@@ -456,6 +456,8 @@ export type NexusSettingsV1 = {
   /** Share models with the people this person invited (F-47); acts on the
    *  beta channel only. Absent reads as off. */
   modelSharing?: boolean
+  /** This person has read what sharing their models means for them (F-47). */
+  modelSharingNoticeRead?: boolean
   /** A relay on this machine for development and tests (F-47); any other
    *  address is ignored. */
   modelSharingRelay?: string

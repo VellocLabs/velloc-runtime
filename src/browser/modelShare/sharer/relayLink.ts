@@ -32,6 +32,8 @@ export type RelayLink = {
   start(): Promise<void>
   /** Replaces the list of knock hashes the relay admits. */
   setKnocks(hashes: readonly string[]): void
+  /** Dials now instead of after the wait, also after it was given up. Does nothing while a connection is open or being opened. */
+  retry(): void
   /** Closes the control connection and the legs not yet paired. */
   stop(): void
 }
@@ -179,6 +181,14 @@ export function createRelayLink(options: RelayLinkOptions): RelayLink {
     setKnocks(hashes) {
       knocks = hashes
       if (ready) sendKnocks()
+    },
+    retry() {
+      if (state === 'off' || control) return
+      clearTimeout(redial)
+      running = true
+      failures = 0
+      refusals = 0
+      dial()
     },
     stop() {
       running = false

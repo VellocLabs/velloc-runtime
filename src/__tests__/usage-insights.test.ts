@@ -281,6 +281,23 @@ describe('usage log insights', () => {
     })
   })
 
+  it('sums each person\u2019s use by local day and model, cancelled requests told apart', async () => {
+    const { store } = await seeded()
+    const day = Math.floor(T0 / 86_400_000) * 86_400_000
+    const shared = (at: number, extra: Partial<RequestLogRow> = {}) => store.record(send(at, { person: 'ada', costMicros: 40, source: 'shared', ...extra }))
+    await shared(day + 1_000)
+    await shared(day + 2_000, { outcome: 'aborted' })
+    await shared(day + 3_000, { model: 'n' })
+    // One hour east of UTC this is already the next day.
+    await shared(day + 23.5 * 3_600_000)
+    const answer = await store.query({ from: day, to: day + 86_400_000, by: 'person_day', tzOffsetMinutes: 60 })
+    expect(answer.by === 'person_day' && answer.days.map(row => [row.person, row.start - day, row.model, row.requests, row.aborted, row.lastMs - day, row.costMicros])).toEqual([
+      ['ada', 23 * 3_600_000, 'm', 1, 0, 23.5 * 3_600_000, 40],
+      ['ada', -3_600_000, 'm', 2, 1, 2_000, 80],
+      ['ada', -3_600_000, 'n', 1, 0, 3_000, 40],
+    ])
+  })
+
   it('caps a ranking at its row limit and says more exist', async () => {
     const { store } = makeStore()
     await store.recordFileOps(Array.from({ length: FILE_ROWS_MAX + 5 }, (_, i) => op(T0 + i, { path: `f${i}.ts` })))
@@ -540,7 +557,7 @@ describe('$.usage grants', () => {
     for (const by of USAGE_ALL_BY) {
       expect(readUsageQuery({ from: 0, to: 1, by, project: 'D:/ws', router: 'r' }, { all: true })).toEqual({ from: 0, to: 1, by, project: 'D:/ws' })
     }
-    expect(() => readUsageQuery({ from: 0, to: 1, by: 'person' }, { all: true })).toThrow(TypeError)
+    for (const by of ['person', 'person_day']) expect(() => readUsageQuery({ from: 0, to: 1, by }, { all: true })).toThrow(TypeError)
     expect(() => readUsageQuery({ from: 0, to: 1, by: 'everything' }, { all: true })).toThrow(TypeError)
     expect(() => readUsageQuery({ from: 0, to: 1, by: 'hour', project: '' }, { all: true })).toThrow(TypeError)
   })

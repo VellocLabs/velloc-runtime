@@ -7,24 +7,42 @@
  * `boot` reads the saved switch once and may be called again until that
  * worked. `setOn` resolves once the switch is saved, without waiting for the
  * half to start. Off beta nothing is read and the saved switch is kept.
+ *
+ * With sharing off, `show` loads a half nobody can connect to, so a window can
+ * still show and change what is stored. `modelSharing/state` tells every local
+ * window of each change.
  */
 import { currentUiChannel } from '../../branding/updateChannels'
-import type { CapabilityRegistry } from '../runtimeHub/CapabilityRegistry'
+import { scopeAllows, type CapabilityRegistry } from '../runtimeHub/CapabilityRegistry'
+import type { TopicBroker } from '../runtimeHub/TopicBroker'
 import type { RuntimeContext } from '../runtimeHub/types'
 import { wireError } from '../runtimeProtocol'
 import type { SocketSurface } from '../runtimeTransport'
-
-export const MODEL_SHARING_CAPABILITY = 'modelSharing'
+import {
+  MODEL_SHARING_CAPABILITY,
+  MODEL_SHARING_EVENT,
+  MODEL_SHARING_TOPIC,
+  type ModelSharePhase,
+  type ModelShareStatus,
+  type ModelSharingState,
+} from './modelSharingState'
+import type { SharerView } from './sharer/sharerView'
 
 /** A running half. `dispose` stops it at once and resolves when it has written everything. */
 export type ModelShareHalf = {
   dispose(): Promise<void>
   /** Serves the actions in `HALF_ACTIONS`. */
   act?(action: string, payload: unknown): Promise<unknown>
+  view?(): SharerView
 }
 
 /** The `modelSharing.*` actions only a running half can answer. */
-export const HALF_ACTIONS = ['listModels', 'setModel', 'setRules', 'createInvite', 'inviteLink', 'restartCumulative'] as const
+export const HALF_ACTIONS = [
+  'listModels', 'setModel', 'setRules', 'restartCumulative',
+  'createInvite', 'inviteLink', 'changeInvite', 'cancelInvite', 'renewInvite',
+  'pausePerson', 'changePerson', 'answerPerson', 'stopPerson', 'hidePerson', 'inviteAgain', 'markSeen',
+  'usage', 'retryRelay',
+] as const
 
 /** The relay this build connects to; a constant and not a setting. */
 export const MODEL_SHARE_RELAY = 'wss://relay.velloc.app'
@@ -38,21 +56,26 @@ export function relayBaseFrom(override: unknown): string {
   return local ? override : MODEL_SHARE_RELAY
 }
 
-/** `failed`: the half could not be loaded or could not read its state. */
-export type ModelSharePhase = 'off' | 'starting' | 'running' | 'failed'
-export type ModelShareStatus = { on: boolean; phase: ModelSharePhase }
-
 export type ModelShareGateDeps = {
   readOn(): Promise<boolean>
   writeOn(on: boolean): Promise<void>
-  /** Loads and starts the half. */
-  start(): Promise<ModelShareHalf>
+  /** Whether the person has read what sharing means for them. */
+  readNotice?(): Promise<boolean>
+  writeNotice?(): Promise<void>
+  /** Loads and starts the half; without `serving` nobody can connect to it. `changed`: its view did. */
+  start(serving: boolean, changed: () => void): Promise<ModelShareHalf>
+  /** `state` is not what it was. */
+  onState?(): void
   log?(message: string): void
 }
 
 export type ModelShareGate = {
   boot(): Promise<void>
-  setOn(on: boolean): Promise<ModelShareStatus>
+  /** `noticeRead`: the person has read what sharing means for them, which is kept. */
+  setOn(on: boolean, noticeRead?: boolean): Promise<ModelShareStatus>
+  /** Loads the half when sharing is off. */
+  show(): Promise<ModelSharingState>
+  state(): ModelSharingState
   /** Hands one action to the running half; rejects while none runs. */
   act(action: string, payload: unknown): Promise<unknown>
   status(): ModelShareStatus
@@ -65,7 +88,12 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   const log = deps.log ?? (() => {})
   /** Null until the saved switch was read or a person set it. */
   let on: boolean | null = null
+  let noticeRead = false
   let half: ModelShareHalf | null = null
+  /** Whether people can connect to `half`. */
+  let serves = false
+  /** A window asked to see it; from then on it stays loaded. */
+  let shown = false
   /** The half stopped last has written its state; the next one reads it only then. */
   let written: Promise<void> = Promise.resolve()
   let phase: ModelSharePhase = 'off'
@@ -73,7 +101,15 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
   let writes: Promise<unknown> = Promise.resolve()
   let disposed = false
 
-  const wanted = (): boolean => !disposed && on === true && currentUiChannel() === 'beta'
+  const wanted = (): 'serving' | 'still' | null => {
+    if (disposed || currentUiChannel() !== 'beta') return null
+    return on === true ? 'serving' : shown ? 'still' : null
+  }
+  /** `half` is not the one that is wanted. */
+  const outdated = (): boolean => half !== null && wanted() !== (serves ? 'serving' : 'still')
+  const tell = (): void => {
+    if (!disposed) deps.onState?.()
+  }
   const status = (): ModelShareStatus => ({ on: on === true, phase })
 
   const end = (ended: ModelShareHalf): void => {
@@ -86,52 +122,74 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
     phase = 'off'
   }
 
+  const settle = (): void => {
+    if (outdated()) stop()
+    phase = wanted() !== 'serving' ? 'off' : half ? 'running' : 'starting'
+  }
   /** One step at a time, each looking at what is wanted when it runs, so quick switching ends in the last choice. */
   const reconcile = (): Promise<void> => {
-    if (!wanted()) stop()
-    else if (!half) phase = 'starting'
+    settle()
+    tell()
     work = work.then(async () => {
-      if (!wanted()) return stop()
-      if (half) return
-      phase = 'starting'
+      settle()
+      const mode = wanted()
+      if (mode === null || half) return
       try {
         await written
-        const started = await deps.start()
-        if (!wanted()) {
-          end(started)
-          return stop()
-        }
+        const started = await deps.start(mode === 'serving', tell)
+        // Switched meanwhile: the step that follows starts the right one.
+        if (wanted() !== mode) return end(started)
         half = started
-        phase = 'running'
+        serves = mode === 'serving'
+        settle()
       } catch (error) {
-        phase = wanted() ? 'failed' : 'off'
+        phase = wanted() === 'serving' ? 'failed' : 'off'
         log(`[modelShare] sharing did not start: ${String(error)}`)
       }
+      tell()
     })
     return work
   }
+  const state = (): ModelSharingState => ({ ...status(), noticeRead, sharing: half?.view?.() ?? null })
 
   return {
     status,
+    state,
     settled: () => work,
     async boot() {
       if (disposed || currentUiChannel() !== 'beta') return
       if (on === null) {
-        const saved = await deps.readOn().catch(error => {
+        const saved = await Promise.all([deps.readOn(), deps.readNotice?.() ?? false]).catch(error => {
           log(`[modelShare] reading the saved switch failed: ${String(error)}`)
           return null
         })
+        if (saved === null) return
+        noticeRead ||= saved[1]
         // A person who set the switch meanwhile knows better.
-        if (saved === null || on !== null) return
-        on = saved
+        if (on !== null) return tell()
+        on = saved[0]
+        tell()
       }
-      if (wanted() && !half && phase !== 'starting') await reconcile()
+      // A window may have had the half loaded before the switch was read.
+      if (half ? outdated() : wanted() && phase !== 'starting') await reconcile()
     },
-    setOn(next) {
+    async show() {
+      if (disposed || currentUiChannel() !== 'beta') {
+        throw wireError('conflict', 'model sharing is only available on the beta channel')
+      }
+      shown = true
+      if (!half) await reconcile()
+      return state()
+    },
+    setOn(next, notice = false) {
       if (next && currentUiChannel() !== 'beta') {
         return Promise.reject(wireError('conflict', 'model sharing is only available on the beta channel'))
       }
       const run = async (): Promise<ModelShareStatus> => {
+        if (notice && !noticeRead) {
+          await deps.writeNotice?.()
+          noticeRead = true
+        }
         await deps.writeOn(next)
         on = next
         void reconcile()
@@ -155,7 +213,8 @@ export function createModelShareGate(deps: ModelShareGateDeps): ModelShareGate {
 /** The gate over the runtime's own settings, with the `modelSharing.*` actions. */
 export function registerModelShareGate(
   registry: CapabilityRegistry,
-  deps: Omit<ModelShareGateDeps, 'start'> & {
+  broker: TopicBroker,
+  deps: Omit<ModelShareGateDeps, 'start' | 'onState'> & {
     context(): RuntimeContext
     runtimeVersion: string
     /** The saved development relay address, if any. */
@@ -165,18 +224,26 @@ export function registerModelShareGate(
   },
 ): ModelShareGate {
   const gate = createModelShareGate({
-    readOn: () => deps.readOn(),
-    writeOn: on => deps.writeOn(on),
-    ...(deps.log ? { log: deps.log } : {}),
-    start: async () => {
+    ...deps,
+    onState: () => broker.publish(MODEL_SHARING_TOPIC, gate.state(), { type: MODEL_SHARING_EVENT }),
+    start: async (serving, changed) => {
       const { startSharerHalf } = await import('./sharer/sharerHalf')
       return startSharerHalf(() => deps.context(), {
         runtimeVersion: deps.runtimeVersion,
-        ...(deps.createSocket
+        onView: changed,
+        ...(serving && deps.createSocket
           ? { relay: { base: relayBaseFrom(await deps.relayOverride?.()), createSocket: deps.createSocket } }
           : {}),
         ...(deps.log ? { log: deps.log } : {}),
       })
+    },
+  })
+  broker.registerProvider({
+    matches: id => id === MODEL_SHARING_TOPIC,
+    // Who this person shares with, and what it costs, is theirs alone.
+    authorize: (_id, conn) => scopeAllows(conn.scope.mode, 'full'),
+    async *snapshot() {
+      yield { type: MODEL_SHARING_EVENT, payload: gate.state() }
     },
   })
   registry.registerCapability({
@@ -185,15 +252,21 @@ export function registerModelShareGate(
       // `full`: sharing spends this person's own provider accounts, so only their own desktop decides it.
       setOn: {
         scope: 'full',
-        guard: payload =>
-          typeof payload === 'object' && payload !== null && typeof (payload as { on?: unknown }).on === 'boolean',
+        guard: payload => {
+          if (typeof payload !== 'object' || payload === null) return false
+          const { on, noticeRead } = payload as { on?: unknown; noticeRead?: unknown }
+          return typeof on === 'boolean' && (noticeRead === undefined || typeof noticeRead === 'boolean')
+        },
       },
+      show: { scope: 'full' },
       ...Object.fromEntries(HALF_ACTIONS.map(action => [action, { scope: 'full' as const }])),
     },
-    handle: async request =>
-      request.route.act === 'setOn'
-        ? gate.setOn((request.payload as { on: boolean }).on)
-        : gate.act(request.route.act, request.payload),
+    handle: async request => {
+      if (request.route.act === 'show') return gate.show()
+      if (request.route.act !== 'setOn') return gate.act(request.route.act, request.payload)
+      const { on, noticeRead } = request.payload as { on: boolean; noticeRead?: boolean }
+      return gate.setOn(on, noticeRead)
+    },
   })
   return gate
 }

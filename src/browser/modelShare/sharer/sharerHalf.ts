@@ -1,7 +1,8 @@
 /**
  * Contract: the sharer's half of model sharing (F-47), loaded on demand by
  * `modelShareGate.ts` and by nothing else. Reads this sharer's stored state,
- * starts its hub and keeps the connection to the relay.
+ * starts its hub and keeps the connection to the relay. Without a relay nobody
+ * can connect, and everything else about it can still be seen and changed.
  */
 import type { RuntimeContext } from '../../runtimeHub/types'
 import type { BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
@@ -13,7 +14,8 @@ import { createModelSource } from './modelSource'
 import { createRelayLink, type RelayLinkState } from './relayLink'
 import type { ModelSource } from './sharedModels'
 import { createSharingActions } from './sharingActions'
-import { NO_SPENDING, dayOf, type Spending } from './spending'
+import { sharerView, type SharerView } from './sharerView'
+import { NO_SPENDING, dayEndOf, dayOf, dayStartOf, type Spending } from './spending'
 import { ShareStore, type ShareFiles } from './shareStore'
 import { createSharingHub, type SharingHub } from './sharingHub'
 
@@ -45,8 +47,7 @@ export async function rebuildSpending(
   nowMs: number,
   costs: (from: number, to: number) => Promise<readonly { person: string; costMicros: number }[]>,
 ): Promise<Spending> {
-  const now = new Date(nowMs)
-  const rows = await costs(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime(), nowMs + 1)
+  const rows = await costs(dayStartOf(nowMs), nowMs + 1)
   const people = Object.fromEntries(rows.map(row => [row.person, Math.ceil(row.costMicros)]))
   return {
     ...NO_SPENDING,
@@ -63,10 +64,16 @@ export type SharerHalfDeps = {
   /** Absent: nobody can connect. */
   relay?: { base: string; createSocket(url: string): SocketSurface }
   models?: ModelSource
+  /** What `view` answers is not what it answered before. */
+  onView?(): void
 }
+
+/** Several changes this close together are told once. */
+const VIEW_DELAY_MS = 50
 
 export type SharerHalf = SharingHub & {
   act(action: string, payload: unknown): Promise<unknown>
+  view(): SharerView
   relayState(): RelayLinkState
 }
 
@@ -87,12 +94,19 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
   }
   const models = deps.models ?? createModelSource()
   let hub: SharingHub | null = null
+  let telling: ReturnType<typeof setTimeout> | undefined
+  let later: ReturnType<typeof setTimeout> | undefined
+  let told = ''
+  let stopped = false
   const relay = deps.relay
     ? createRelayLink({
         ...deps.relay,
         hostToken: store.state.hostToken,
         acceptLeg: socket => (hub ? hub.acceptLeg(socket) : socket.close(1000)),
-        onState: state => log(`[modelShare] relay: ${state}`),
+        onState: state => {
+          log(`[modelShare] relay: ${state}`)
+          changed()
+        },
       })
     : null
   const running = createSharingHub({
@@ -102,9 +116,34 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     send,
     record: (row, via) => recordRequest(row, via),
     onKnocks: hashes => relay?.setKnocks(hashes),
+    onChanged: () => changed(),
     log,
   })
   hub = running
+
+  const view = (): SharerView => sharerView({
+    state: running.state(),
+    nowMs: Date.now(),
+    serving: relay !== null,
+    relay: relay?.state ?? 'off',
+    running: running.running(),
+    refusing: running.refusing(),
+    offered: running.offered().length,
+    spotsInUse: running.spotsInUse(),
+  })
+  function tell(): void {
+    telling = undefined
+    const now = JSON.stringify(view())
+    if (now !== told) deps.onView?.()
+    told = now
+    // A day that ends and a spot that is held no longer change it with nothing happening.
+    clearTimeout(later)
+    later = setTimeout(changed, Math.min(dayEndOf(Date.now()), running.nextHoldEnd() ?? Infinity) - Date.now() + 1)
+  }
+  function changed(): void {
+    if (!stopped) telling ??= setTimeout(tell, VIEW_DELAY_MS)
+  }
+  changed()
   void running.refreshModels().catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
   void relay?.start().catch(error => log(`[modelShare] the relay link did not start: ${String(error)}`))
   return {
@@ -117,9 +156,20 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
       offered: running.offered,
       refresh: running.refreshModels,
       longTermPublic: store.longTermKey.publicKey,
+      retryRelay: () => relay?.retry(),
+      usage: async from => {
+        send()
+        const to = Date.now() + 1
+        const answer = await (await openRequestLog())?.query({ from, to, by: 'person_day', tzOffsetMinutes: -new Date().getTimezoneOffset() })
+        return answer?.by === 'person_day' ? answer.days : []
+      },
       now: () => Date.now(),
     }),
+    view,
     dispose() {
+      stopped = true
+      clearTimeout(telling)
+      clearTimeout(later)
       relay?.stop()
       return running.dispose()
     },

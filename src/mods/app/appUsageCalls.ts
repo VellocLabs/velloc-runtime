@@ -18,8 +18,8 @@ import type { SessionFacts } from '../../browser/storage/SqliteSessionMetaStore'
 
 /** The groupings with no path, project root or agent id in them. */
 export const USAGE_ROUTER_BY: readonly string[] = Object.freeze([...SEND_BY])
-/** Every grouping but the one about the people models are shared with (F-47), which no app is given. */
-export const USAGE_ALL_BY: readonly string[] = Object.freeze([...USAGE_ROUTER_BY, ...INSIGHT_BY.filter(by => by !== 'person')])
+/** Every grouping but the two about the people models are shared with (F-47), which no app is given. */
+export const USAGE_ALL_BY: readonly string[] = Object.freeze([...USAGE_ROUTER_BY, ...INSIGHT_BY.filter(by => by !== 'person' && by !== 'person_day')])
 
 const named = (name: string, message: string): Error => {
   const error = new Error(message)

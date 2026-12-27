@@ -15,6 +15,7 @@ import {
   type InviteDraft,
 } from '../../../browser/modelShare/sharer/people'
 import { createSharingHub, type SharingHub } from '../../../browser/modelShare/sharer/sharingHub'
+import { SPOT_HOLD_MS } from '../../../browser/modelShare/sharer/spots'
 import type { ShareInvite } from '../../../browser/modelShare/sharer/shareState'
 import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
 import { CLOSE_SHARE_REFUSED, readRedeemReply, type RedeemReply } from '../../../browser/modelShare/wire'
@@ -393,16 +394,30 @@ describe('spots', () => {
     const [ada, bob] = [await join(), await join()]
     await hub.change(state => setSpotCount(state, 1))
     const client = await ready(ada)
-    expect(hub.takeSpot(ada.id, 'r1')).toBe(true)
-    expect(hub.takeSpot(bob.id, 'r2')).toBe(false)
+    expect(hub.takeSpot(ada.id, 'r1', 'Acme Large')).toBe(true)
+    expect(hub.takeSpot(bob.id, 'r2', 'Acme Large')).toBe(false)
     client.socket.close(1000)
     await until(() => expect(hub.connected()).toEqual([]))
     hub.endReply(ada.id, 'r1')
-    expect(hub.takeSpot(bob.id, 'r2')).toBe(false)
+    expect(hub.takeSpot(bob.id, 'r2', 'Acme Large')).toBe(false)
     await hub.change(state => setPaused(state, ada.id, true))
     expect(hub.spotsInUse()).toBe(0)
-    expect(hub.takeSpot(bob.id, 'r2')).toBe(true)
-    expect(hub.takeSpot(ada.id, 'r3')).toBe(false)
+    expect(hub.takeSpot(bob.id, 'r2', 'Acme Large')).toBe(true)
+    expect(hub.takeSpot(ada.id, 'r3', 'Acme Large')).toBe(false)
+  })
+
+  it('says who a reply is running for, also once they are paused, and when the hold ends', async () => {
+    const ada = await join()
+    hub.takeSpot(ada.id, 'r1', 'Acme Large')
+    await hub.change(state => setPaused(state, ada.id, true))
+    expect(hub.running()).toEqual([{ credentialId: ada.id, modelName: 'Acme Large' }])
+    await hub.change(state => setPaused(state, ada.id, false))
+    hub.takeSpot(ada.id, 'r2', 'Acme Large')
+    expect(hub.nextHoldEnd()).toBeNull()
+    hub.endReply(ada.id, 'r1')
+    hub.endReply(ada.id, 'r2')
+    expect(hub.running()).toEqual([])
+    expect(hub.nextHoldEnd()).toBe(clock + SPOT_HOLD_MS)
   })
 })
 
@@ -474,6 +489,28 @@ describe('a model request over a connection', () => {
     // Three dollars, the whole of this person's day.
     await until(() => expect(lastOffer(client).usedPercent).toBe(100))
     expect((await client.request('modelShare.streamStart', ask(row)))).toMatchObject({ result: { ok: false, refusal: 'allowance_used' } })
+  })
+
+  it('marks the provider that turned this account away, until it answers again', async () => {
+    const row = await share()
+    const client = await ready(await join())
+    const reply = async (chunks: object[]): Promise<void> => {
+      await client.request('modelShare.streamStart', ask(row))
+      provider.calls.at(-1)!.push(chunks, true)
+      await until(() => expect(hub.running()).toEqual([]))
+    }
+    await reply([{ type: 'error', error: { type: 'auth', message: 'no', httpStatus: 401 } }])
+    expect(hub.refusing()).toEqual([{ id: 'acme', label: 'Acme' }])
+    await reply([{ type: 'error', error: { type: 'provider_error', message: 'Stream network error: net::ERR_CONNECTION_REFUSED' } }])
+    expect(hub.refusing()).toHaveLength(1)
+    await reply([textDelta('Hi'), usageDelta(1, 1)])
+    expect(hub.refusing()).toEqual([])
+    provider.failing = 'no_host'
+    await client.request('modelShare.streamStart', ask(row))
+    expect(hub.refusing()).toEqual([])
+    provider.failing = 'no_key'
+    await client.request('modelShare.streamStart', ask(row))
+    expect(hub.refusing()).toHaveLength(1)
   })
 
   it('belongs to its connection and ends with it', async () => {

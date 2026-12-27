@@ -69,6 +69,12 @@ export function releaseSpots(table: SpotTable, keeps: (identity: string) => bool
   return table.every(spot => keeps(spot.identity)) ? table : table.filter(spot => keeps(spot.identity))
 }
 
+/** When the next spot stops being held by time alone, or null. */
+export function nextHoldEnd(table: SpotTable, rules: SpotRules): number | null {
+  const ends = table.filter(spot => spot.replies.length === 0 && isHeld(spot, rules)).map(spot => spot.idleSince + rules.holdMs)
+  return ends.length === 0 ? null : Math.min(...ends)
+}
+
 /** People with a reply in progress or within the hold time. */
 export function spotsInUse(table: SpotTable, rules: SpotRules): number {
   return table.filter(spot => isHeld(spot, rules)).length

@@ -35,6 +35,12 @@ export type ShareCredential = {
   /** The invite it was last redeemed from. */
   inviteId: string
   name: string
+  /** The person typed the name themselves and the sharer has not changed it. */
+  nameTyped: boolean
+  /** Joined without being let in one by one, and the sharer has not seen it yet. */
+  isNew: boolean
+  /** The invite with several places this person first came by; a later invite of their own keeps it. */
+  group: string | null
   tier: ShareTier
   /** Per day, in hundredths of a US cent. */
   dailyAllowance: number
@@ -43,6 +49,12 @@ export type ShareCredential = {
   /** 0 means no end date. */
   sharingEnds: number
   joinedAt: number
+  /** When the computer in use now redeemed its invite. */
+  redeemedAt: number
+  /** When their last reply ended; 0: they have had none. */
+  lastUsedAt: number
+  /** Taken off the sharer's list; the row stays, so an invite they once used does not let them in again. */
+  hidden: boolean
   /** When `status` became one of the ended ones, else 0. */
   endedAt: number
   /** Null from the moment a new invite was made for this person until it is redeemed. */
@@ -162,6 +174,13 @@ export function readCredential(raw: unknown): ShareCredential | null {
   if (ended !== endedAt > 0) return null
   return {
     id, kind: 'invite', inviteId, name, tier, dailyAllowance, status: known, paused, sharingEnds, joinedAt, endedAt,
+    // What the list shows and no access depends on; absent in a file written before there was a list.
+    nameTyped: raw.nameTyped === true,
+    isNew: raw.isNew === true,
+    group: isId(raw.group) ? raw.group : null,
+    redeemedAt: isTime(raw.redeemedAt) ? raw.redeemedAt : joinedAt,
+    lastUsedAt: isTime(raw.lastUsedAt) ? raw.lastUsedAt : 0,
+    hidden: raw.hidden === true && ended,
     deviceKey: deviceKey as string | null,
     knock,
   }

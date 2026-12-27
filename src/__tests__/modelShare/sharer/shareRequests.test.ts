@@ -20,7 +20,8 @@ const FAST: ShareRequestLimits = { ...SHARE_REQUEST_LIMITS, waitMs: 60, gatherMs
 
 const credential = (patch: Partial<ShareCredential> = {}): ShareCredential => ({
   id: mint(16), kind: 'invite', inviteId: mint(16), name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
-  dailyAllowance: 30_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0, ...patch,
+  dailyAllowance: 30_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
+  nameTyped: false, isNew: false, group: null, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ...patch,
 })
 
 type World = {
@@ -56,6 +57,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     record: row => made.rows.push(row),
     takeSpot: (_id, reply) => made.spots.size < 3 && !!made.spots.add(reply),
     endReply: (_id, reply) => made.spots.delete(reply),
+    providerAnswered: () => undefined,
     endAccess: (_id, refusal) => made.ended.push(refusal),
     now: () => NOW * 1000,
     log: () => undefined,
@@ -152,7 +154,7 @@ describe('what is refused', () => {
   })
 
   it('tells nothing of a send that failed', async () => {
-    world.provider.failing = true
+    world.provider.failing = 'no_key'
     expect(await start()).toEqual({ ok: false, refusal: 'provider_refused' })
     expect(world.spots.size).toBe(0)
   })

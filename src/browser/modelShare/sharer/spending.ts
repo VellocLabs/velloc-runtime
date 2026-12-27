@@ -44,6 +44,15 @@ export function dayOf(nowMs: number): string {
   return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`
 }
 
+/** The local midnight that began the day `daysBefore` days before the one `nowMs` is in, in ms. */
+export function dayStartOf(nowMs: number, daysBefore = 0): number {
+  const now = new Date(nowMs)
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBefore).getTime()
+}
+
+/** The local midnight that ends the day `nowMs` is in, in ms. */
+export const dayEndOf = (nowMs: number): number => dayStartOf(nowMs, -1)
+
 /** Null spending (its record was lost) reads as none. */
 export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): { of(identity: string): number; total: number } {
   const { day, people } = state.spending ?? NO_SPENDING
@@ -77,6 +86,9 @@ export function restartCumulative(state: ShareState, nowMs: number): ShareState 
     spending: { ...(state.spending ?? NO_SPENDING), cumulative: 0, since: Math.floor(nowMs / 1000) },
   }
 }
+
+export const dailyTotalReached = (state: ShareState, nowMs: number): boolean =>
+  spentToday(state, nowMs).total >= state.totalDailyLimit * MICROS_PER_UNIT
 
 export const cumulativeReached = (state: ShareState): boolean =>
   (state.spending ?? NO_SPENDING).cumulative >= state.cumulativeLimit * MICROS_PER_UNIT
