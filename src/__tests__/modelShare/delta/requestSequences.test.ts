@@ -161,7 +161,7 @@ describe('a request that changes elsewhere', () => {
   it('sends a stretch that is too complex whole, and only that', async () => {
     const many = Array.from({ length: 300 }, (_, n) => says('user', words(n + 200, 60)))
     change({ messages: [...talk.messages.slice(0, 20), ...many, ...talk.messages.slice(20)] })
-    await sendsChange(bytesOf(many) + FRAME)
+    await sendsChange(bytesOf(many) + 300 * 10 + FRAME)
     const others = many.map((_, n) => says('user', words(n + 700, 60)))
     change({ messages: [...talk.messages.slice(0, 20), ...others, ...talk.messages.slice(320)] })
     await sendsChange(bytesOf(others) + 300 * 10 + FRAME)
@@ -270,12 +270,13 @@ describe('when the two sides do not hold the same', () => {
     await send()
     next()
     await sendsChange(bytesOf(round(1)) + FRAME)
-    await pair.restart()
-    // Filled again by a whole request, so that a rebuilt one would be found.
-    await send()
     next(2)
     const over = await send()
-    expect(over).toMatchObject({ how: ['whole'], failure: 'busy' })
+    expect(over).toMatchObject({ how: ['change'], failure: 'busy' })
+    // A change that cannot be rebuilt gets the same answer: nobody looked.
+    const caller = { connectionId: 'c', credentialId: pair.credentialId, signal: new AbortController().signal }
+    const strange = { ...over.payloads[0], base: await hashOf('unknown') }
+    expect(await pair.requests().start(caller, strange)).toMatchObject({ ok: false, refusal: 'busy' })
     pair.clock.ms += 61_000
     next(3)
     await sendsChange(bytesOf([...round(2), ...round(3)]) + FRAME)

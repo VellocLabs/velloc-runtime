@@ -156,7 +156,7 @@ describe('what is refused', () => {
 
   it('tells nothing of a send that failed', async () => {
     world.provider.failing = 'no_key'
-    expect(await start()).toEqual({ ok: false, refusal: 'provider_refused' })
+    expect(await start()).toEqual({ ok: false, refusal: 'provider_refused', kept: true })
     expect(world.spots.size).toBe(0)
   })
 })
