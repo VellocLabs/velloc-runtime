@@ -47,7 +47,7 @@ export type ProviderState = {
 export type PeerModel = {
   id: string
   name?: string
-  /** The person picked it on the provider's page. */
+  /** The person picked it, or it is one of the provider's default rows and the picker shows it. */
   picked: boolean
   free?: boolean
   /** The catalog's price, US dollars per million tokens (F-28). */

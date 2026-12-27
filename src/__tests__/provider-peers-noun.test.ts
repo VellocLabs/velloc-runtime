@@ -6,6 +6,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { BrowserBridgeTransport } from '../browser/bridge/browserBridgeProtocol'
 import { handleClearPeerState, type ProvidersAdapterContext } from '../browser/bridge/adapter/providersBridgeAdapter'
+import { publishHostModelCatalog, resetHostModelCatalog } from '../config/hostModelCatalog'
+import { recordEntryResolution, resetEntryResolutions } from '../config/nexusModelConfig/modelEntryResolution'
 import { publishCatalogModelPool } from '../config/nexusModelConfig/providerModelPool'
 import type { ProviderDefinition } from '../config/nexusModelConfig/providerDefinition'
 import {
@@ -26,7 +28,12 @@ import {
   type RoutesTo,
 } from '../models/drivers/providerRouter'
 import { refreshProviderUsage, resetProviderUsage } from '../models/drivers/providerUsageService'
-import { resetRuntimeProviders, setRuntimeProviderConfigs } from '../models/drivers/runtimeProviders'
+import {
+  configureRuntimeProviders,
+  refreshRuntimeProviderModels,
+  resetRuntimeProviders,
+  setRuntimeProviderConfigs,
+} from '../models/drivers/runtimeProviders'
 import type { PlanUsageSnapshot } from '../models/usage/planUsage'
 import {
   createProviderPeersNoun,
@@ -44,6 +51,9 @@ const NOW = Date.UTC(2026, 2, 10, 12, 0, 0)
 const ROUTER = 'mod.pool.router'
 /** A built-in whose rows the host keeps: no listing of its own in the runtime. */
 const HOSTED = BUILTIN_PROVIDER_DEFINITIONS.find(d => !d.runtimeOnly && !d.models && !d.codeListing)!.config.providerId
+
+/** A built-in whose models the runtime lists. */
+const LISTED = BUILTIN_PROVIDER_DEFINITIONS.find(d => !d.runtimeOnly && d.models)!.config.providerId
 
 /** Every key a peer may carry, and every key one of its models may. */
 const PEER_KEYS = ['connected', 'createdAt', 'defaultModel', 'definition', 'definitionKey', 'icon', 'id', 'kind', 'label', 'models', 'name', 'source', 'state', 'usage']
@@ -109,6 +119,8 @@ afterEach(() => {
   resetRuntimeProviders()
   resetProviderUsage()
   resetModProviderDefinitions()
+  resetHostModelCatalog()
+  resetEntryResolutions()
 })
 
 describe('peersTableFor', () => {
@@ -383,6 +395,38 @@ describe('the runtime\'s own table', () => {
     expect(google.models).toEqual([
       { id: 'gemini-4-neon', name: 'Gemini 4 Neon', picked: true, contextWindow: 1_048_576, supportsTools: true },
     ])
+  })
+
+  it('a built-in with a listing: the rows the picker shows are the picked models, stored picks only until it is known', async () => {
+    configureRuntimeProviders({
+      writeProviderConfig: async () => {},
+      readCache: async () => JSON.stringify({
+        models: ['coder-6-large', 'coder-6-small', 'coder-5-old'].map(id => ({ id, supportsTools: true })),
+        fetchedAt: Date.now(),
+      }),
+      writeCache: async () => {},
+    })
+    setRuntimeProviderConfigs({ [LISTED]: { hasApiKey: true, enabledModels: ['coder-5-old'] } })
+    await refreshRuntimeProviderModels({} as BrowserBridgeTransport, LISTED)
+    registerProviderRouter(ROUTER, { route: async () => undefined }, { routesTo: '*' })
+    const picked = (): string[] =>
+      runtimePeersTable(ROUTER).find(peer => peer.id === LISTED)!.models.filter(model => model.picked).map(model => model.id)
+    expect(picked()).toEqual(['coder-5-old'])
+
+    recordEntryResolution(LISTED, 'coder-*-large@latest', { id: 'coder-6-large', versionLabel: '6', preview: false })
+    const row = { enabled: true, supportsStreaming: true }
+    publishHostModelCatalog({
+      providers: [{
+        id: LISTED,
+        label: 'Listed',
+        enabled: true,
+        models: [
+          { ...row, id: 'coder-*-large@latest', label: 'Large' },
+          { ...row, id: 'coder-6-small', label: 'Small', pickerAliasId: 'coder-*-small@latest' },
+        ],
+      }],
+    } as never)
+    expect(picked()).toEqual(['coder-6-large'])
   })
 
   it('a provider mod: hand-added models, picks, usage when cached, state from the ledger; a router mod is left out', async () => {

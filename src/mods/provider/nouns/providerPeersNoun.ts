@@ -12,6 +12,8 @@
  * the definition's default origin (`routerRecognizes.ts`). Only a router provider's module may
  * ask, and only for a router it owns.
  */
+import { hostModelIdsFor } from '../../../config/hostModelCatalog'
+import { resolveModelId } from '../../../config/nexusModelConfig/modelEntryResolution'
 import { providerDefinitions, getProviderDefinition } from '../../../config/nexusModelConfig/providers'
 import type { ProviderModelInfo } from '../../../config/nexusModelConfig/providerDefinition'
 import { providerModelName, providerModelPool } from '../../../config/nexusModelConfig/providerModelPool'
@@ -179,7 +181,9 @@ function modelsOf(
       ...(config?.enabledModels ?? []),
       ...providerEntries(instanceId).flatMap(entry => (entry.id ? [entry.id] : [])),
     ]
-    const picked = pickedOnRow() ?? new Set(stored)
+    // A built-in's rows are its defaults until the person changes them, and nothing is stored for those.
+    const shown = hostModelIdsFor(instanceId).map(id => resolveModelId(instanceId, id))
+    const picked = pickedOnRow() ?? new Set(shown.length > 0 ? shown : stored)
     return listed.map(info => listedModel(instanceId, info, picked))
   }
   if (config?.isCustomProvider && config.customModels) return config.customModels.map(customModel)
