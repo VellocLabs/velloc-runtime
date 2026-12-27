@@ -179,6 +179,8 @@ export type ToolCallContext = {
   platformCapabilities: PlatformCapabilities
   readAppState(): WorkingState
   writeAppState(f: (prev: WorkingState) => WorkingState): void
+  /** Calls `listener` after each write of the session's state; returns the function that stops it. */
+  watchAppState?: (listener: () => void) => () => void
   answerElicitation?: (...args: unknown[]) => Promise<unknown>
   requestToolUseConfirm?: (
     item: PendingApproval,

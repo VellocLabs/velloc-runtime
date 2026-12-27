@@ -729,6 +729,52 @@ describe('a mod’s tool.check decides each path as a Read / Write of it', () =>
 })
 
 describe('handleScriptFsOp — script-phase reads', () => {
+  it('a rule added while a write waits for its answer lets it through (5-4-14.5)', async () => {
+    let rules: Record<string, unknown> = { mode: 'default', extraWorkspaceRoots: new Map() }
+    const watchers = new Set<() => void>()
+    const allowByRule = (rule: string) => {
+      rules = { ...rules, ruleLists: { allow: [rule], deny: [], ask: [] } }
+      for (const watcher of [...watchers]) watcher()
+    }
+    const live = {
+      readAppState: () => ({ permissionRules: rules }),
+      watchAppState: (watcher: () => void) => {
+        watchers.add(watcher)
+        return () => { watchers.delete(watcher) }
+      },
+    }
+    // Nobody answers: only the rule settles it.
+    const confirm = vi.fn(async (item: { approvalCallId: string }, opts?: { decided?: Promise<unknown> }) => ({
+      approvalCallId: item.approvalCallId,
+      ...((await opts?.decided) as object),
+    }))
+    const ctx = overlayCtx('default', {}, { ...live, requestToolUseConfirm: confirm })
+    statMock.mockRejectedValue(NF())
+    const run = scriptThenCommit([['writeFile', { path: 'a.txt', bytes: new Uint8Array([7]) }]], ctx)
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalled())
+    expect(writeFileMock).not.toHaveBeenCalled()
+    allowByRule('Write')
+    expect((await run).status).toBe('ok')
+    expect(writeFileMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('an ask a mod made over the pipeline own is not judged again (5-4-14.3)', async () => {
+    const watchAppState = vi.fn(() => () => {})
+    const confirm = vi.fn(async () => ({ behavior: 'reject' }) as unknown as ToolUseConfirmResolution)
+    const write = async (mods?: unknown) => {
+      const ctx = overlayCtx('default', {}, { requestToolUseConfirm: confirm, watchAppState })
+      if (mods) (ctx.options as unknown as { mods: unknown }).mods = mods
+      statMock.mockRejectedValue(NF())
+      return scriptThenCommit([['writeFile', { path: 'a.txt', bytes: new Uint8Array([7]) }]], ctx)
+    }
+    expect((await write()).status).toBe('denied')
+    expect(watchAppState).toHaveBeenCalledTimes(1)
+    const { mods } = checkingMods({ decision: 'ask', reason: 'Really?', plugin: 'careful' })
+    expect((await write(mods)).status).toBe('denied')
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(watchAppState).toHaveBeenCalledTimes(1)
+  })
+
   it('serves stat/readFile from the overlay, permission-gated on the named path', async () => {
     const ctx = overlayCtx()
     statMock.mockResolvedValue(FILE_STAT)

@@ -180,6 +180,7 @@ export function deriveChildToolContext(
     writeAppState: overrides.inheritStateWriter
       ? outerToolContext.writeAppState
       : () => {},
+    watchAppState: outerToolContext.watchAppState,
 
     answerElicitation: outerToolContext.answerElicitation,
 

@@ -91,6 +91,7 @@ import { toolCheckApproverOf } from '../../mods/toolCallEvent'
 import { raisesToolCall } from './toolCallThroughMods'
 import { runInputOf, toolOutcomeMessage } from './toolResultShaping'
 import { offerOnlySettlingRules } from '../../permissions/askRuleOffers'
+import type { OpenAskRecheck } from '../../permissions/openAskRecheck'
 import type { AdmittedRun, DeferredMessageUpdate, StageStep } from './executeToolCall'
 import { hostFacts } from '../../browser/bridge/hostFacts'
 
@@ -998,6 +999,8 @@ export async function requestQueuedToolUseConfirm(params: {
   callContext: ToolCallContext
   /** Only the person can allow: a hook's allow is dropped. */
   userOnly?: boolean
+  /** Lets a rule change settle the ask while it waits. */
+  recheck?: OpenAskRecheck
 }): Promise<ToolUseConfirmResolution | null> {
   const requestConfirm = params.callContext.requestToolUseConfirm
   if (!requestConfirm) return null
@@ -1040,7 +1043,10 @@ export async function requestQueuedToolUseConfirm(params: {
     params.callContext,
     permissionSuggestionsOf(params.metadata),
     // Security: with managed rules only, a permission hook cannot allow (F-13).
-    params.userOnly || managedRulesOnly ? { allowFromHooks: false } : undefined,
+    {
+      ...(params.userOnly || managedRulesOnly ? { allowFromHooks: false } : {}),
+      ...(params.recheck ? { recheck: params.recheck } : {}),
+    },
   )
 }
 
@@ -1129,17 +1135,35 @@ export async function resolveHeadlessPermissionDecision(
   return { behavior: 'deny', message: autoRejectMessage(tool.name) }
 }
 
-/** How one ask was settled: run with an input, refuse with a message, or
- *  halt the loop on the legacy pending entry. */
+type AskVerdict = Extract<ToolPermissionVerdict, { decision: 'ask' }>
+type AllowVerdict = Extract<ToolPermissionVerdict, { decision: 'allow' }>
+
+/**
+ * Security: may a rule change answer this open ask for the person? Not a
+ * path-safety ask, one only the person can allow, an extension's own, or a
+ * request to run outside the sandbox or the write guard.
+ */
+export function ruleMayAnswer(tool: ToolContract, ask: AskVerdict): boolean {
+  if (ask.safety || ask.userOnly || ask.plugin !== undefined || tool.haltsForUser?.()) return false
+  // An ask an extension made over the engine's verdict has no rule set behind it.
+  if (ask.resume.stage === 'guard' || !ask.resume.ruleSet) return false
+  const reason = ask.metadata?.reason
+  return reason !== 'sandboxOverride' && reason !== 'guardOverride'
+}
+
+/** How one ask was settled: run with an input, run on the verdict a rule
+ *  change gave, refuse with a message, or halt the loop on the legacy pending
+ *  entry. */
 type AskSettlement =
   | { kind: 'allow'; updatedInput: Record<string, unknown> }
+  | { kind: 'ruled'; verdict: AllowVerdict }
   | { kind: 'deny'; message: string }
   | { kind: 'halt' }
 
 /** Settle one ask: dontAsk → headless decision → dialog → pending entry. */
 async function settlePermissionAsk(
   run: AdmittedRun,
-  ask: Extract<ToolPermissionVerdict, { decision: 'ask' }>,
+  ask: AskVerdict,
 ): Promise<AskSettlement> {
   const { tool, callContext } = run
   const ruleSet = callContext.readAppState().permissionRules
@@ -1165,6 +1189,19 @@ async function settlePermissionAsk(
   }
   // "Always allow" offers a rule only where a kept rule would stop this ask (F-13).
   const metadata = offerOnlySettlingRules(ask, ruleSet.managedRulesOnly === true)
+  // The call judged afresh, as one made now would be; its own verdict runs it. Only its first
+  // ask: a later one follows an answer, which may have amended the input.
+  let ruled: AllowVerdict | undefined
+  const recheck: OpenAskRecheck | undefined = ask === run.verdict && ruleMayAnswer(tool, ask)
+    ? {
+        judgedUnder: ask.resume.ruleSet,
+        allowedNow: async () => {
+          const verdict = await checkedByExtensions(run, await decideToolPermission(tool, run.rawInput, callContext))
+          ruled = verdict.decision === 'allow' ? verdict : undefined
+          return ruled !== undefined
+        },
+      }
+    : undefined
   const resolution = await requestQueuedToolUseConfirm({
     tool,
     input: ask.requestedInput,
@@ -1174,6 +1211,7 @@ async function settlePermissionAsk(
     modelReply: run.modelReply,
     callContext,
     userOnly: ask.userOnly,
+    recheck,
   })
   if (!resolution) {
     // A run forked inside the session cannot halt the session's loop, and its
@@ -1209,6 +1247,7 @@ async function settlePermissionAsk(
       message: dialogRefusalMessage(tool.name, resolution),
     }
   }
+  if (resolution.decidedBy === 'rule' && ruled) return { kind: 'ruled', verdict: ruled }
   return { kind: 'allow', updatedInput: resolution.updatedInput ?? ask.requestedInput }
 }
 
@@ -1235,13 +1274,18 @@ export async function* verdictStage(run: AdmittedRun): AsyncGenerator<DeferredMe
   return 'continue'
 }
 
-/** Stage 4: `tool.check` — an extension's word on the verdict, raised once
- *  before the first ask. Tools that halt for the user are not raised. */
+/** Stage 4: `tool.check` — an extension's word on the verdict, raised before
+ *  the first ask, and again when a rule change may answer an open one. */
 export async function* extensionCheckStage(run: AdmittedRun): AsyncGenerator<DeferredMessageUpdate, StageStep> {
+  run.verdict = await checkedByExtensions(run, run.verdict!)
+  return 'continue'
+}
+
+/** `before` as the extensions leave it. Tools that halt for the user are not raised. */
+async function checkedByExtensions(run: AdmittedRun, before: ToolPermissionVerdict): Promise<ToolPermissionVerdict> {
   const { tool, rawInput, callContext } = run
   const mods = callContext.options.mods
-  if (!mods || !raisesToolCall(tool)) return 'continue'
-  const before = run.verdict!
+  if (!mods || !raisesToolCall(tool)) return before
   const settled = await checkToolThroughMods({
     mods,
     tool,
@@ -1257,7 +1301,7 @@ export async function* extensionCheckStage(run: AdmittedRun): AsyncGenerator<Def
   })
   // An extension that lifted a deny, or asked over one, does not answer for
   // the person either.
-  run.verdict = askFirstWhileSettingsUnread(
+  return askFirstWhileSettingsUnread(
     tool,
     rawInput,
     callContext,
@@ -1265,7 +1309,6 @@ export async function* extensionCheckStage(run: AdmittedRun): AsyncGenerator<Def
     false,
     await unreadSettingsLeftToGuard(tool, callContext),
   )
-  return 'continue'
 }
 
 /** Stage 5: settle asks until the verdict is allow or deny; an allowed ask
@@ -1281,6 +1324,10 @@ export async function* askStage(run: AdmittedRun): AsyncGenerator<DeferredMessag
     if (settlement.kind === 'halt') {
       yield { pendingToolUse: { toolUseId: run.block.toolCallId, toolName: run.tool.name } }
       return 'stop'
+    }
+    if (settlement.kind === 'ruled') {
+      verdict = settlement.verdict
+      break
     }
     verdict = await decideToolPermission(run.tool, run.rawInput, run.callContext, {
       ...verdict.resume,

@@ -1,7 +1,8 @@
 /**
- * `tool.check` through the mods' chain (F-25): raised once over
+ * `tool.check` through the mods' chain (F-25): raised over
  * `decideToolPermission`'s verdict, before the mode settles its first ask and
- * before the classic PreToolUse hooks. Security: a path-safety ask survives a
+ * before the classic PreToolUse hooks, and again over a fresh verdict when a
+ * rule change may answer that ask (F-13). Security: a path-safety ask survives a
  * hook's `{ allow }`, reported, never silently dropped.
  */
 

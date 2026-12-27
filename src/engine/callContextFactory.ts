@@ -100,6 +100,7 @@ export function buildCallContext(
     platformCapabilities: config.platformCapabilities,
     readAppState: config.readAppState,
     writeAppState: config.writeAppState,
+    watchAppState: config.watchAppState,
     answerElicitation: config.answerElicitation,
     requestToolUseConfirm: config.requestToolUseConfirm,
     markCallsInFlight: () => {},

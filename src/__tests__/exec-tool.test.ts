@@ -121,6 +121,72 @@ describe('runNestedTool — the nested permission gate', () => {
     expect(res).toEqual({ ok: true, data: 'YES', raw: 'YES' })
   })
 
+  it('a rule added while the ask waits lets the step run (5-4-14.5)', async () => {
+    let rules: Record<string, unknown> = { mode: 'default', extraWorkspaceRoots: new Map() }
+    const watchers = new Set<() => void>()
+    const allowByRule = (rule: string) => {
+      rules = { ...rules, ruleLists: { allow: [rule], deny: [], ask: [] } }
+      for (const watcher of [...watchers]) watcher()
+    }
+    const live = {
+      readAppState: () => ({ permissionRules: rules }),
+      watchAppState: (watcher: () => void) => {
+        watchers.add(watcher)
+        return () => { watchers.delete(watcher) }
+      },
+    }
+    // Nobody answers: only the rule settles it.
+    const confirm = vi.fn(async (item: { approvalCallId: string }, opts?: { decided?: Promise<unknown> }) => ({
+      approvalCallId: item.approvalCallId,
+      ...((await opts?.decided) as object),
+    }))
+    const onCall = vi.fn()
+    const ctx = makeContext(
+      [fakeTool('Foo', { permission: { behavior: 'ask', message: 'confirm?' }, onCall })],
+      { ...live, requestToolUseConfirm: confirm } as never,
+    )
+    const run = runNestedTool('Foo', {}, ctx, canUseTool, invokingRow)
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalled())
+    expect(onCall).not.toHaveBeenCalled()
+    allowByRule('Foo')
+    expect((await run).ok).toBe(true)
+    expect(onCall).toHaveBeenCalledTimes(1)
+  })
+
+  it('the second ask of a step the person answered once waits for them (5-4-14.3)', async () => {
+    let rules: Record<string, unknown> = {
+      mode: 'default', extraWorkspaceRoots: new Map(), ruleLists: { allow: [], deny: [], ask: ['Foo'] },
+    }
+    const watchers = new Set<() => void>()
+    const asks: Array<{ decided?: Promise<unknown>; answer: (behavior: string) => void }> = []
+    const confirm = vi.fn((item: { approvalCallId: string }, opts?: { decided?: Promise<unknown> }) =>
+      new Promise(resolve => {
+        const answer = (behavior: string) => resolve({ approvalCallId: item.approvalCallId, behavior })
+        asks.push({ decided: opts?.decided, answer })
+      }))
+    const onCall = vi.fn()
+    const ctx = makeContext(
+      [fakeTool('Foo', { permission: { behavior: 'ask', message: 'confirm?' }, onCall })],
+      {
+        readAppState: () => ({ permissionRules: rules }),
+        watchAppState: (watcher: () => void) => {
+          watchers.add(watcher)
+          return () => { watchers.delete(watcher) }
+        },
+        requestToolUseConfirm: confirm,
+      } as never,
+    )
+    const run = runNestedTool('Foo', {}, ctx, canUseTool, invokingRow)
+    await vi.waitFor(() => expect(asks).toHaveLength(1))
+    asks[0]!.answer('allow')
+    await vi.waitFor(() => expect(asks).toHaveLength(2))
+    expect(watchers.size).toBe(0)
+    rules = { ...rules, ruleLists: { allow: ['Foo'], deny: [], ask: [] } }
+    asks[1]!.answer('reject')
+    expect((await run).ok).toBe(false)
+    expect(onCall).not.toHaveBeenCalled()
+  })
+
   it('refuses an ask when no confirm channel exists', async () => {
     const onCall = vi.fn()
     const ctx = makeContext([fakeTool('Foo', { permission: { behavior: 'ask', message: 'confirm?' }, onCall })])

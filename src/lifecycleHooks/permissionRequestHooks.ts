@@ -12,6 +12,7 @@ import type {
   ToolUseConfirmResolution,
 } from '../runtime/RuntimeTypes'
 import { traceLine } from '../utils/debugLog'
+import { watchOpenAsk, type OpenAskRecheck } from '../permissions/openAskRecheck'
 import type { RuleEdit, RuleTarget } from '../permissions/ruleUpdates'
 import { formatRuleText } from '../permissions/ruleText'
 import { runClassicHooks } from './classicThroughMods'
@@ -213,6 +214,8 @@ export function permissionSuggestionsOf(metadata: {
  * Ask through `confirm` while the `PermissionRequest` hooks run beside the
  * dialog. A hook decision first settles the ask (`decidedBy: 'hook'`; a deny
  * with `interrupt` aborts the turn); the person answering first stops the hooks.
+ * With `recheck`, a rule change that lets the call through settles it too
+ * (`decidedBy: 'rule'`).
  *
  * Security: with `allowFromHooks: false` only the person can allow; a hook's
  * allow is dropped and its deny still settles the ask.
@@ -222,7 +225,7 @@ export async function confirmWithPermissionRequestHooks(
   item: PendingApproval,
   toolUseContext: ToolCallContext,
   suggestions?: unknown[],
-  options?: { allowFromHooks?: boolean },
+  options?: { allowFromHooks?: boolean; recheck?: OpenAskRecheck },
 ): Promise<ToolUseConfirmResolution> {
   const hooks = new AbortController()
   const parent = toolUseContext.cancelSource.signal
@@ -230,7 +233,7 @@ export async function confirmWithPermissionRequestHooks(
   if (parent.aborted) stop()
   else parent.addEventListener('abort', stop, { once: true })
   let decision: PermissionRequestDecision | undefined
-  const decided = runPermissionRequestHooks({
+  const fromHooks = runPermissionRequestHooks({
     toolName: item.toolName,
     input: item.input,
     suggestions,
@@ -242,6 +245,15 @@ export async function confirmWithPermissionRequestHooks(
     decision = result.permissionRequest
     return confirmDecisionOf(decision)
   })
+  const recheck = options?.recheck
+  let stopRecheck = () => {}
+  const decided = recheck
+    ? new Promise<ToolUseConfirmDecision | null>((resolve, reject) => {
+        // Hooks that decide nothing leave the ask to the person and to later rules.
+        fromHooks.then(answer => { if (answer) resolve(answer) }, reject)
+        stopRecheck = watchOpenAsk(toolUseContext, recheck, resolve)
+      })
+    : fromHooks
   try {
     const resolution = await confirm(item, { decided })
     if (
@@ -255,6 +267,7 @@ export async function confirmWithPermissionRequestHooks(
     return resolution
   } finally {
     parent.removeEventListener('abort', stop)
+    stopRecheck()
     hooks.abort()
   }
 }

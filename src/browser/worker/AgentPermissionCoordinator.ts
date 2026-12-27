@@ -117,8 +117,8 @@ export class AgentPermissionCoordinator {
 
   /**
    * The engine's confirmation callback: parks the resolver, enqueues the item and pushes a snapshot.
-   * A `PermissionRequest` hook's answer (`options.decided`) settles it like the person's, with
-   * `decidedBy: 'hook'`.
+   * An answer from elsewhere (`options.decided`: a `PermissionRequest` hook, a rule change) settles
+   * it like the person's, with `decidedBy` naming which.
    */
   request = (
     item: PendingApproval,
@@ -253,7 +253,8 @@ export class AgentPermissionCoordinator {
         decision => {
           // Settled already (the person answered, or the turn was aborted).
           if (!decision || this.toolUseConfirmResolvers.get(item.approvalCallId) !== resolve) return
-          void this.resolveConfirm({ approvalCallId: item.approvalCallId, ...decision }, 'hook')
+          const { decidedBy = 'hook', ...answer } = decision
+          void this.resolveConfirm({ approvalCallId: item.approvalCallId, ...answer }, decidedBy)
         },
         () => {},
       )
@@ -403,7 +404,7 @@ export class AgentPermissionCoordinator {
   /** Resolve an interactive tool confirmation (worker.resolveToolUseConfirm). */
   async resolveConfirm(
     payload: ToolUseConfirmResolvePayload,
-    decidedBy?: 'hook',
+    decidedBy?: 'hook' | 'rule',
   ): Promise<void> {
     const resolve = this.toolUseConfirmResolvers.get(payload.approvalCallId)
     if (!resolve) {

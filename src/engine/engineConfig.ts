@@ -156,6 +156,7 @@ export type ConversationEngineConfig = {
   decidePermission: PermissionDecider
   readAppState: () => WorkingState
   writeAppState: (f: (prev: WorkingState) => WorkingState) => void
+  watchAppState?: (listener: () => void) => () => void
   seedTranscript?: Message[]
   fileReadSeed: ReadFileLedger
   recentReadPaths?: Set<string>

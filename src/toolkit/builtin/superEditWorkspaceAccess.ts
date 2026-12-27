@@ -23,6 +23,7 @@ import {
   fileAskSuggestions,
   vetFileRead,
   vetFileWrite,
+  type FilePermissionContext,
 } from '../../permissions/filesystemPermission'
 import {
   isExactPlanFilePath,
@@ -186,25 +187,15 @@ export function enforcePlanModeWrite(
   }
 }
 
-/**
- * Run the filesystem permission pipeline for ONE resolved path — the same
- * `checkRead/WritePermissionForTool` a hosted Read/Write uses. Throws
- * `NotAllowedError` on a deny or an unanswered/declined ask. Absent
- * `getAppState` (minimal test contexts) → no gate beyond the caller's
- * containment assert, matching the main pipeline's unguarded read.
- */
-export async function gatePermission(
+/** The file pipeline's decision for one path under `filePermCtx`, and what a mod's `tool.check` leaves of it. */
+async function judgePath(
   gated: string,
   isRead: boolean,
   gateToolName: string,
   op: RunJsFsOp,
   context: ToolCallContext,
-  invokingRow: Message,
-): Promise<void> {
-  const planModeContext = context.readAppState?.().permissionRules
-  if (!planModeContext) return
-
-  const filePermCtx = buildFilePermissionContext(context, planModeContext)
+  filePermCtx: FilePermissionContext,
+) {
   const decision = isRead
     ? await vetFileRead(gateToolName, { file_path: gated }, filePermCtx)
     : await vetFileWrite(gateToolName, { file_path: gated }, filePermCtx)
@@ -212,6 +203,7 @@ export async function gatePermission(
   let behavior = decision.behavior
   let message = decision.message
   let isSafetyAsk = decision.verdictReason?.type === 'safetyCheck'
+  let askedByMod = false
   // A mod hooking `tool.check` decides this path as it decides a direct
   // Read / Write call of it: the step is that tool's call, nested. A
   // path-safety ask stands whatever it answers (checkToolThroughMods). Not
@@ -246,9 +238,33 @@ export async function gatePermission(
     if (settled.decision === 'ask') {
       message = settled.message
       isSafetyAsk = settled.safety
+      askedByMod = settled.plugin !== undefined
     }
   }
+  return { decision, behavior, message, isSafetyAsk, askedByMod }
+}
 
+/**
+ * Run the filesystem permission pipeline for ONE resolved path — the same
+ * `checkRead/WritePermissionForTool` a hosted Read/Write uses. Throws
+ * `NotAllowedError` on a deny or an unanswered/declined ask. Absent
+ * `getAppState` (minimal test contexts) → no gate beyond the caller's
+ * containment assert, matching the main pipeline's unguarded read.
+ */
+export async function gatePermission(
+  gated: string,
+  isRead: boolean,
+  gateToolName: string,
+  op: RunJsFsOp,
+  context: ToolCallContext,
+  invokingRow: Message,
+): Promise<void> {
+  const planModeContext = context.readAppState?.().permissionRules
+  if (!planModeContext) return
+
+  const filePermCtx = buildFilePermissionContext(context, planModeContext)
+  const { decision, behavior, message, isSafetyAsk, askedByMod } =
+    await judgePath(gated, isRead, gateToolName, op, context, filePermCtx)
   if (behavior === 'deny') {
     throw fsError('NotAllowedError', message ?? 'Permission denied.')
   }
@@ -302,6 +318,19 @@ export async function gatePermission(
       ? dirnameRuntimePath(gated)
       : undefined
   const suggestions = fileAskSuggestions(gated, isRead ? 'read' : 'write', decision.verdictReason?.type, filePermCtx)
+  // Security: a rule change answers the pipeline's plain ask only, never a safety ask or a mod's (F-13).
+  const recheck =
+    decision.behavior === 'ask' && !isSafetyAsk && !askedByMod
+      ? {
+          judgedUnder: planModeContext,
+          allowedNow: async () => {
+            const rules = context.readAppState().permissionRules
+            if (rules.mode === 'plan') return false
+            const now = buildFilePermissionContext(context, rules)
+            return (await judgePath(gated, isRead, gateToolName, op, context, now)).behavior === 'allow'
+          },
+        }
+      : undefined
   // PermissionRequest hooks run beside the dialog, as on the main pipeline.
   const resolution = await confirmWithPermissionRequestHooks(
     requestToolUseConfirm,
@@ -331,6 +360,7 @@ export async function gatePermission(
     },
     context,
     permissionSuggestionsOf({ suggestions }),
+    recheck ? { recheck } : undefined,
   )
   if (resolution.behavior !== 'allow') {
     throw fsError('NotAllowedError', `${gated}: ${dialogRefusalMessage(gateToolName, resolution)}`)

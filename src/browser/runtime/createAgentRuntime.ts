@@ -635,6 +635,12 @@ export async function createBrowserRuntime(
   let appState = createInitialBrowserAppState()
   /** Told after each change of `appState` (the slot's engine facts read it). */
   const appStateWatchers = new Set<() => void>()
+  const watchAppState = (watcher: () => void) => {
+    appStateWatchers.add(watcher)
+    return () => {
+      appStateWatchers.delete(watcher)
+    }
+  }
   // Seed `enabledFeatures` from user settings BEFORE the command list is assembled (feature-gated
   // skills read it there). Failure is non-fatal: features fall back to their defaults.
   try {
@@ -1215,12 +1221,7 @@ export async function createBrowserRuntime(
     currentMcpPluginConfigs: () => mcpPluginConfigs,
     currentMcpProviderKeys: () => mcpProviderKeys,
     conversationRows: () => conversationStore.getRecordedMessages(),
-    watchAppState: watcher => {
-      appStateWatchers.add(watcher)
-      return () => {
-        appStateWatchers.delete(watcher)
-      }
-    },
+    watchAppState,
   })
   const { modIdle, reconcileMods } = modSlot
 
@@ -1306,6 +1307,7 @@ export async function createBrowserRuntime(
     requestToolUseConfirm: coreState.options.requestToolUseConfirm,
     readAppState: coreState.getAppState,
     writeAppState: coreState.setAppState,
+    watchAppState,
     seedTranscript: coreState.initialMessages,
     fileReadSeed: coreState.readFileCache,
     promptOverride: coreState.options.customSystemPrompt,

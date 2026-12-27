@@ -21,6 +21,7 @@ import {
   type ToolPermissionVerdict,
   type ToolUseConfirmMetadata,
   ruleCause,
+  ruleMayAnswer,
   shellAutoRun,
   guardStandsIn,
 } from '../run/toolPermissionGate'
@@ -36,6 +37,7 @@ import {
 } from '../../permissions/filesystemPermission'
 import { evaluateRuleGate, suggestAllowRule } from '../../permissions/ruleEngine'
 import { offerOnlySettlingRules, withoutRuleOffer } from '../../permissions/askRuleOffers'
+import type { OpenAskRecheck } from '../../permissions/openAskRecheck'
 import { isShellTool } from '../../permissions/shellSegments'
 import { checkShellPaths } from '../../permissions/shellDirectoryGuard'
 import { dontAskRejectMessage, ruleDenialMessage } from '../../permissions/denialMessages'
@@ -60,6 +62,8 @@ import { runToolThroughRunHooks } from '../run/toolRunThroughMods'
 import { toolResultIndicatesSoftFailure } from '../../utils/toolResultStatus'
 import type { ToolCallMods } from '../../mods/toolCallEvent'
 import { shellFenceVerdict } from '../../permissions/shellDirectoryGuard'
+
+type RuleSet = ReturnType<ToolCallContext['readAppState']>['permissionRules']
 
 export const EXEC_TOOL_NAME = 'Exec'
 
@@ -176,19 +180,24 @@ async function runNestedToolCore(
   // How a shell step was let through, for the sandbox (F-44).
   let askApproved = false
   let shellAdmission: ShellAdmission | undefined
+  // The last ask was answered by a rule change, not by the person.
+  let ruledByChange = false
   const askNested = async (
     askInput: Record<string, unknown>,
     message: string | undefined,
     metadata?: ToolUseConfirmMetadata,
+    judgeAgain?: (rules: RuleSet) => Promise<boolean>,
   ): Promise<Record<string, unknown> | null> => {
-    const allowed = await askNestedOnce(askInput, message, metadata)
-    if (allowed) askApproved = true
+    ruledByChange = false
+    const allowed = await askNestedOnce(askInput, message, metadata, judgeAgain)
+    if (allowed && !ruledByChange) askApproved = true
     return allowed
   }
   const askNestedOnce = async (
     askInput: Record<string, unknown>,
     message: string | undefined,
-    metadata?: ToolUseConfirmMetadata,
+    metadata: ToolUseConfirmMetadata | undefined,
+    judgeAgain: ((rules: RuleSet) => Promise<boolean>) | undefined,
   ): Promise<Record<string, unknown> | null> => {
     // Security: with managed rules only, no hook allows and no allow rule is
     // offered (F-13).
@@ -224,6 +233,17 @@ async function runNestedToolCore(
       denialMessage = `Tool "${name}" requires confirmation, which is unavailable in this session.`
       return null
     }
+    // A step the person already answered once keeps its next ask for them.
+    const recheck: OpenAskRecheck | undefined =
+      judgeAgain && planModeContext && !askApproved
+        ? {
+            judgedUnder: planModeContext,
+            allowedNow: async () => {
+              const rules = context.readAppState().permissionRules
+              return rules.mode !== 'plan' && (await judgeAgain(rules))
+            },
+          }
+        : undefined
     // PermissionRequest hooks run beside the dialog, as on the main pipeline.
     const resolution = await confirmWithPermissionRequestHooks(
       requestToolUseConfirm,
@@ -244,12 +264,13 @@ async function runNestedToolCore(
       },
       context,
       permissionSuggestionsOf(managedRulesOnly ? withoutRuleOffer(offer) : offer),
-      hookOptions,
+      { ...hookOptions, ...(recheck ? { recheck } : {}) },
     )
     if (resolution.behavior !== 'allow') {
       denialMessage = dialogRefusalMessage(name, resolution)
       return null
     }
+    ruledByChange = resolution.decidedBy === 'rule'
     return (resolution.updatedInput as Record<string, unknown>) ?? askInput
   }
 
@@ -289,9 +310,8 @@ async function runNestedToolCore(
     (FILE_READ_TOOLS.has(name) || FILE_WRITE_TOOLS.has(name))
   ) {
     const filePermCtx = buildFilePermissionContext(context, planModeContext)
-    const fileDecision = FILE_WRITE_TOOLS.has(name)
-      ? await vetFileWrite(name, input, filePermCtx)
-      : await vetFileRead(name, input, filePermCtx)
+    const vetFile = FILE_WRITE_TOOLS.has(name) ? vetFileWrite : vetFileRead
+    const fileDecision = await vetFile(name, input, filePermCtx)
     if (fileDecision.behavior === 'deny') {
       return {
         ok: false,
@@ -306,6 +326,10 @@ async function runNestedToolCore(
           input,
           fileDecision.message ?? 'Permission required',
           fileAskMetadata(name, input, fileDecision, context, filePermCtx),
+          isSafetyAsk
+            ? undefined
+            : async rules =>
+                (await vetFile(name, input, buildFilePermissionContext(context, rules))).behavior === 'allow',
         )
         if (!allowed) return { ok: false, data: denialMessage! }
         finalInput = allowed
@@ -331,13 +355,24 @@ async function runNestedToolCore(
       if (verdict.decision === 'deny') return { ok: false, data: verdict.message }
       if (verdict.decision === 'ask') {
         const managed = context.readAppState?.().permissionRules?.managedRulesOnly === true
+        let admissionNow: ShellAdmission | undefined
         const allowed = await askNested(
           verdict.requestedInput,
           verdict.message ?? 'Permission required',
           offerOnlySettlingRules(verdict, managed),
+          ruleMayAnswer(tool, verdict)
+            ? async rules => {
+                const again = await nestedShellVerdict(
+                  tool, input, evaluateRuleGate(tool, input, rules), context, rules, options?.registeredCommand,
+                )
+                admissionNow = again.decision === 'allow' ? again.admission : undefined
+                return again.decision === 'allow'
+              }
+            : undefined,
         )
         if (!allowed) return { ok: false, data: denialMessage! }
         finalInput = allowed
+        if (ruledByChange) shellAdmission = admissionNow
       } else {
         finalInput = (verdict.updatedInput as Record<string, unknown> | undefined) ?? finalInput
         shellAdmission = verdict.admission
@@ -409,7 +444,12 @@ async function runNestedToolCore(
     }
     if (permission.behavior === 'ask') {
       // A tool-wide allow rule skips this self-gate, so that is what it offers.
-      const allowed = await askNested(finalInput, permission.message, suggestAllowRule(name, finalInput))
+      const allowed = await askNested(
+        finalInput,
+        permission.message,
+        suggestAllowRule(name, finalInput),
+        async rules => evaluateRuleGate(tool, finalInput, rules).behavior === 'allow',
+      )
       if (!allowed) return { ok: false, data: denialMessage! }
       finalInput = allowed
     } else if ('updatedInput' in permission && permission.updatedInput) {

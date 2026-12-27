@@ -704,17 +704,21 @@ export type ToolUseConfirmResolution = {
   updatedInput?: Record<string, unknown>
   feedback?: string
   replyBlocks?: Array<ContentBlockParam>
-  /** Set when a `PermissionRequest` hook settled the ask, not the person. */
-  decidedBy?: 'hook'
+  /** Set when something other than the person settled the ask: a
+   *  `PermissionRequest` hook, or a rule change that lets the call through. */
+  decidedBy?: 'hook' | 'rule'
 }
 
 /** An answer to an ask that comes from somewhere other than the dialog: a
- *  `PermissionRequest` hook's (`lifecycleHooks/permissionRequestHooks.ts`). */
+ *  `PermissionRequest` hook's (`lifecycleHooks/permissionRequestHooks.ts`), or
+ *  a rule change's (`permissions/openAskRecheck.ts`). */
 export type ToolUseConfirmDecision = {
   behavior: 'allow' | 'reject'
   updatedInput?: Record<string, unknown>
   feedback?: string
   ruleEdits?: RuleEdit[]
+  /** Absent: a hook decided. */
+  decidedBy?: 'rule'
 }
 
 export type ToolUseConfirmOptions = {
