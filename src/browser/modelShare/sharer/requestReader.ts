@@ -1,8 +1,8 @@
 /**
  * Contract: turns the payload of a `modelShare.streamStart` into the few
  * things a shared request may say (F-47). `readShareRequest` answers null for
- * a payload outside the format. It gives the size of the payload and an
- * estimate of its input tokens.
+ * a payload outside the format. `bytes` is the size of the payload as JSON; the
+ * input tokens are estimated from it.
  *
  * Security: a closed format at every level. A key it does not list refuses the
  * whole request, and the messages are built again from what was read, so a
@@ -14,6 +14,7 @@ import type {
   BridgeModelInputMessage,
   BridgeModelToolDefinition,
 } from '../../bridge/protocol/nexus_llm'
+import { utf8 } from '../bytes'
 import { MODEL_SHARE_STREAM_START_KEYS } from '../wire'
 
 export type ShareRequest = {
@@ -161,7 +162,7 @@ function readTool(raw: unknown): BridgeModelToolDefinition {
   }
 }
 
-export function readShareRequest(payload: unknown): ShareRequest | null {
+export function readShareRequest(payload: unknown, bytes = utf8(JSON.stringify(payload)).byteLength): ShareRequest | null {
   try {
     const raw = dict(payload, MODEL_SHARE_STREAM_START_KEYS)
     const media: Media = { characters: 0, tokens: 0 }
@@ -171,7 +172,6 @@ export function readShareRequest(payload: unknown): ShareRequest | null {
     const cap = raw.maxOutputTokens
     if (cap !== undefined && !(Number.isSafeInteger(cap) && (cap as number) > 0)) return null
     const thinkingTier = optional(raw.thinkingTier, name)
-    const bytes = new TextEncoder().encode(JSON.stringify(payload)).byteLength
     return {
       row: name(raw.row),
       messages,

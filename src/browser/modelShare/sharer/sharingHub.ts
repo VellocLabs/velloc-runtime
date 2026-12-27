@@ -325,6 +325,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     if (disposed) return
     settleLegs()
     settleSpots()
+    requests.peopleChanged()
     broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
     publishKnocks().catch(error => log(`[modelShare] hashing knock values failed: ${String(error)}`))
     armDeadline()

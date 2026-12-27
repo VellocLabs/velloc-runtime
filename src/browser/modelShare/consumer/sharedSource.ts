@@ -4,16 +4,25 @@
  * and `streamCancel`. A reply that breaks off is an error, never a short
  * answer. A connection found dead before the request goes out is replaced
  * once; a request that went out is never sent again, since the sharer may have
- * taken it.
+ * taken it. The one exception is a change the sharer says it did not take: the
+ * whole request follows, once.
  *
- * Security: the request is written in the closed format, and the bytes of
- * that are what the egress check sees.
+ * Security: the request is written in the closed format, and the bytes of the
+ * whole of it are what the egress check sees, also when only a change is sent.
  */
 import type { SharedModelExchange, SharedModelSource } from '../../../models/drivers/sharedModelStream'
-import { MODEL_SHARE_STREAM_CANCEL_ACTION, MODEL_SHARE_STREAM_READ_ACTION, MODEL_SHARE_STREAM_START_ACTION } from '../wire'
+import { isRuntimeRequestError } from '../../runtimeClient'
+import type { RequestBase, RequestBases } from '../delta/requestBases'
+import { requestBase, writeDelta } from '../delta/requestDelta'
+import {
+  MODEL_SHARE_STREAM_CANCEL_ACTION,
+  MODEL_SHARE_STREAM_READ_ACTION,
+  MODEL_SHARE_STREAM_START_ACTION,
+  type ModelShareStreamStartReply,
+} from '../wire'
 import { failureEvent, type SharedFailure } from './failures'
-import { readStartReply, readStreamReply } from './replyReader'
-import { writeShareRequest, type ShareRequestPayload } from './requestWriter'
+import { isNeedFull, readStartReply, readStreamReply } from './replyReader'
+import { writeShareRequest } from './requestWriter'
 import { createReplyReader } from './sharedReply'
 import type { LiveConnection, SharerConnection } from './sharerConnection'
 import { LinkError } from './relayDial'
@@ -32,11 +41,14 @@ export type SharedSourcePorts = {
   /** What this person calls the sharer. */
   nameOf(providerId: string): string
   connection(providerId: string): SharerConnection
+  /** The requests the sharers said they kept, by credential. */
+  bases: RequestBases
   /** A request ended: `null` when the sharer served it. */
   ended(providerId: string, failure: SharedFailure | null): void
   readTimeoutMs?: number
 }
 
+type Outgoing = { person: string; row: string; whole: RequestBase }
 type Ending = { failure: SharedFailure; retryAfterSeconds?: number } | null
 
 export function createSharedSource(ports: SharedSourcePorts): SharedModelSource {
@@ -62,8 +74,30 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     }
   }
 
-  const exchangeOver = async (live: LiveConnection, fresh: boolean, request: ShareRequestPayload, row: string, exchange: SharedModelExchange): Promise<Ending | 'not_started'> => {
+  /** Sends the request, as a change where the sharer has one to change. Null: an answer nobody understands. */
+  const begin = async (live: LiveConnection, { person, whole }: Outgoing, signal: AbortSignal): Promise<ModelShareStreamStartReply | null> => {
+    const send = (payload: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, payload, { timeoutMs: START_TIMEOUT_MS, signal })
+    const delta = writeDelta(ports.bases.of(person), whole)
+    let answer: unknown = null
+    if (delta) {
+      try {
+        answer = await send(delta)
+      } catch (error) {
+        // A sharer that went back to a version without changes.
+        if (!isRuntimeRequestError(error) || error.code !== 'bad_payload') throw error
+        answer = { ok: false, needFull: true }
+      }
+      if (isNeedFull(answer)) ports.bases.drop(person, delta.base)
+    }
+    if (!delta || isNeedFull(answer)) answer = await send(whole.request)
+    const reply = readStartReply(answer)
+    if (reply?.kept) ports.bases.keep(person, whole)
+    return reply
+  }
+
+  const exchangeOver = async (live: LiveConnection, fresh: boolean, outgoing: Outgoing, exchange: SharedModelExchange): Promise<Ending | 'not_started'> => {
     const { signal } = exchange
+    const { row } = outgoing
     let stream: string | null = null
     let ending: Ending | undefined
     if (!fresh) {
@@ -76,7 +110,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (signal.aborted) return null
     }
     try {
-      const started = readStartReply(await live.request(MODEL_SHARE_STREAM_START_ACTION, request, { timeoutMs: START_TIMEOUT_MS, signal }))
+      const started = await begin(live, outgoing, signal)
       if (!started) return { failure: 'version_mismatch' }
       if (!started.ok) {
         const { refusal, retryAfterSeconds } = started
@@ -118,10 +152,14 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
         const waiting = record.status === 'invite_used' || record.status === 'invite_invalid' || record.status === 'invite_lapsed'
         return finish({ failure: waiting ? 'invite_invalid' : 'sharer_offline' })
       }
-      const request = writeShareRequest(payload, row)
-      const body = new TextEncoder().encode(JSON.stringify(request))
+      const text = JSON.stringify(writeShareRequest(payload, row))
+      const body = new TextEncoder().encode(text)
       exchange.checkOutgoing(body)
       if (body.byteLength > REQUEST_BYTES_MAX) return finish({ failure: 'request_too_large' })
+      // A copy: the session goes on changing what the payload refers to.
+      const whole = await requestBase(JSON.parse(text) as Record<string, unknown>, body)
+      if (exchange.signal.aborted) return
+      const outgoing: Outgoing = { person: record.credentialId, row, whole }
 
       for (let last = false; ; last = true) {
         let ending: Ending | 'not_started'
@@ -129,7 +167,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
         try {
           ending = await ports.connection(providerId).use((live, made) => {
             fresh = made
-            return exchangeOver(live, made, request, row, exchange)
+            return exchangeOver(live, made, outgoing, exchange)
           })
         } catch (error) {
           if (!(error instanceof LinkError)) throw error

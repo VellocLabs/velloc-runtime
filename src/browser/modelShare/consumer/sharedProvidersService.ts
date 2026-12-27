@@ -26,6 +26,7 @@ import { LinkError, dialSharer, type LinkFailure } from './relayDial'
 import { createSharerConnection, type SharerConnection } from './sharerConnection'
 import type { SharedProviderRecord, SharedProviderStatus, SharedProviderStore } from './sharedProviders'
 import type { AddOutcome, CheckOutcome, InvitePreview, InviteRefusal } from './sharedProvidersState'
+import { createRequestBases } from '../delta/requestBases'
 import { createSharedSource } from './sharedSource'
 
 export type SharedProvidersPorts = {
@@ -411,6 +412,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     return { ...outcome, status }
   }
 
+  const bases = createRequestBases()
+
   const leave = async (record: SharedProviderRecord, key: DeviceKey): Promise<void> => {
     const last = connectionOver(() => record, async () => key, () => undefined)
     try {
@@ -429,6 +432,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       record: id => (ports.entries().has(id) ? store.get(id) : undefined),
       nameOf: id => ports.entries().get(id) ?? store.get(id)?.sharerName ?? '',
       connection,
+      bases,
       ended(id, failure) {
         if (failure !== null) return noteFailure(id, failure)
         const offer = store.get(id)?.offer
@@ -461,12 +465,14 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         if (!record) return
         const key = await storedKey(record).catch(() => null)
         await forget(record)
+        bases.retain(person => person !== record.credentialId)
         if (key && record.credentialId !== null) void leave(record, key)
       }),
     dispose() {
       disposed = true
       for (const made of connections.values()) made.close()
       connections.clear()
+      bases.clear()
     },
   }
 }

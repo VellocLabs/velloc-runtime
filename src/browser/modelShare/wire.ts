@@ -157,12 +157,31 @@ export const MODEL_SHARE_STREAM_READ_ACTION = 'streamRead'
 export const MODEL_SHARE_STREAM_CANCEL_ACTION = 'streamCancel'
 
 /**
- * The answer to a `streamStart` that was read. A request not in the closed
- * format is answered with the protocol error `bad_payload` instead.
+ * A `streamStart` that says only what changed since a request the sharer kept
+ * for this person. `base` and `hash` are the SHA-256, base64url, of the JSON
+ * of that request and of this one as a whole.
  */
-export type ModelShareStreamStartReply =
+export type ModelShareStreamStartDelta = { base: string; hash: string; diff: unknown }
+
+/** Whether `value` has the shape of one; `diff` is not looked at. */
+export function isStreamStartDelta(value: unknown): value is ModelShareStreamStartDelta {
+  if (typeof value !== 'object' || value === null || Object.keys(value).length !== 3) return false
+  const { base, hash, diff } = value as Record<string, unknown>
+  return isFixedBytes(base, 32) && isFixedBytes(hash, 32) && diff !== undefined
+}
+
+/**
+ * The answer to a `streamStart` that was read. A request not in the closed
+ * format is answered with the protocol error `bad_payload` instead. `kept`:
+ * the sharer has this request now, and the next may be a change of it.
+ */
+export type ModelShareStreamStartReply = (
   | { ok: true; stream: string }
   | { ok: false; refusal: ShareRefusal; retryAfterSeconds?: number }
+) & { kept?: true }
+/** Only to a change: the request was not taken and is wanted whole. */
+export type ModelShareNeedFull = { ok: false; needFull: true }
+export type ModelShareStreamStartAnswer = ModelShareStreamStartReply | ModelShareNeedFull
 
 /** `streamRead`. `waitMs` is how long the answer may wait for a first chunk; the sharer caps it. */
 export type ModelShareStreamReadRequest = { stream: string; waitMs?: number }
