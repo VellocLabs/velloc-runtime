@@ -43,6 +43,9 @@ export function createShellHandleAdoptDefaultSelection(
     setModelPickerOpenToken(token => token + 1)
   }
 }
+export function createShellHandleChooseModel(setModelPickerOpenToken: Dispatch<SetStateAction<number>>) {
+  return () => setModelPickerOpenToken(token => token + 1)
+}
 export function createShellHandleSelectSideChat(
   activeSessionIdRef: RefObject<string>,
   setSideChatSelection: Dispatch<SetStateAction<ReadonlyMap<string, string>>>,

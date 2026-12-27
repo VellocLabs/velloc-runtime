@@ -7,6 +7,7 @@ import {
 import {
   createShellHealActiveSessionSelection,
   createShellHandleAdoptDefaultSelection,
+  createShellHandleChooseModel,
 } from './shellSelectionActions'
 import { followGlobalDefault, type GlobalDefaultMirror } from './globalDefaultSelection'
 import { isSelectionEnabled } from './modelCatalog'
@@ -115,6 +116,7 @@ export function useShellModelSelection({
     () => createShellHandleAdoptDefaultSelection(healActiveSessionSelection, setModelPickerOpenToken),
     [healActiveSessionSelection],
   )
+  const handleChooseModel = useMemo(() => createShellHandleChooseModel(setModelPickerOpenToken), [])
 
   // Closing the settings page arms a one-shot "heal the selection" pass: if
   // the active session's pinned model is (still) unavailable once the
@@ -170,6 +172,6 @@ export function useShellModelSelection({
   })
   return {
     handleTopbarSelectModel, handleSessionSelectModel, handleSetAutoCompactWindow,
-    modelPickerOpenToken, handleAdoptDefaultSelection, topbarSelection, routeMember,
+    modelPickerOpenToken, handleAdoptDefaultSelection, handleChooseModel, topbarSelection, routeMember,
   }
 }

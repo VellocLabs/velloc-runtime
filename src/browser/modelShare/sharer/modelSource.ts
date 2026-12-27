@@ -65,6 +65,7 @@ function isSetUp(instance: PeerInstance): boolean {
 }
 
 async function unshareableOf(instance: PeerInstance): Promise<Unshareable | null> {
+  if (instance.source === 'shared') return 'shared_provider'
   if (instance.router || instance.managedBy !== undefined || providerRouterFor(instance.id)) return 'router'
   const definition = getProviderDefinition(instance.definition) ?? getProviderDefinition(instance.id)
   if (definition?.shareable === false) return 'not_allowed'

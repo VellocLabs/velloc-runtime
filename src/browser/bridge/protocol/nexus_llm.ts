@@ -182,6 +182,8 @@ export type BrowserLlmProvider = {
   models: BrowserLlmModel[]
   /** Set for a provider mod's row. Guest-internal. */
   mod?: BrowserLlmModProvider
+  /** Set for a provider another person shares (F-47). Guest-internal. */
+  shared?: { sharerName: string }
   /** Set by the runtime when the rows are model entries: the families of
    *  those entries, with every version they list. Guest-internal. */
   entryFamilies?: BrowserLlmEntryFamily[]

@@ -532,6 +532,50 @@ export const ja: Messages = {
   'providerIssue.queued.title': 'プロバイダが混雑中 — リクエストはキュー待ち',
   'providerIssue.queued.summary':
     'リクエストはプロバイダの同時実行キューで期限まで待機し、プロバイダに届きませんでした。{product} は自動的に再試行してから、API エラーを表示します。',
+  'providerIssue.shared.sharerOffline.title': '{name} さんはオンラインではありません',
+  'providerIssue.shared.sharerOffline.summary':
+    '{name} さんの {product} が起動していないか、オフラインになりました。共有モデルは、起動している間だけ使えます。後でもう一度試すか、別のモデルを選んでください。',
+  'providerIssue.shared.versionMismatch.title': '{name} さんの {product} はバージョンが異なります',
+  'providerIssue.shared.versionMismatch.summary':
+    '共有は、両方のコンピューターが同じバージョンのときだけ使えます。ここの {product} を更新し、{name} さんにも更新を依頼してから、もう一度試してください。',
+  'providerIssue.shared.allowanceUsedUp.title': '今日の利用枠を使い切りました',
+  'providerIssue.shared.allowanceUsedUp.summary':
+    '{name} さんからの今日の利用枠を使い切りました。{time} に再開します。作業を続けるには、別のモデルを選んでください。',
+  'providerIssue.shared.allowanceUsedUp.summaryNoTime':
+    '{name} さんからの今日の利用枠を使い切りました。明日再開します。作業を続けるには、別のモデルを選んでください。',
+  'providerIssue.shared.paused.title': '{name} さんの共有は一時停止中です',
+  'providerIssue.shared.paused.summary':
+    '{name} さんが再開するまでリクエストは受け付けられません。{name} さんに連絡するか、別のモデルを選んでください。',
+  'providerIssue.shared.awaitingApproval.title': '{name} さんの承認待ちです',
+  'providerIssue.shared.awaitingApproval.summary':
+    '{name} さんが承認すると、これらのモデルを使えるようになります。',
+  'providerIssue.shared.stopped.title': '{name} さんが共有を停止しました',
+  'providerIssue.shared.stopped.summary':
+    'リクエストは受け付けられなくなりました。これらのモデルをもう一度使うには、{name} さんに新しい招待を依頼してリンクを開くか、このプロバイダの設定に貼り付けてください。',
+  'providerIssue.shared.ended.title': '{name} さんからの共有は終了しました',
+  'providerIssue.shared.ended.summary':
+    '{date} に終了しました。{name} さんに延長を依頼してください。延長されると自動的に再び使えます。',
+  'providerIssue.shared.ended.summaryNoDate':
+    '{name} さんに延長を依頼してください。延長されると自動的に再び使えます。',
+  'providerIssue.shared.modelWithdrawn.title': 'このモデルは共有されなくなりました',
+  'providerIssue.shared.modelWithdrawn.summary':
+    '{name} さんは {model} を共有しなくなりました。別のモデルを選んでください。',
+  'providerIssue.shared.modelWithdrawn.summaryNoModel':
+    '{name} さんはこのモデルを共有しなくなりました。別のモデルを選んでください。',
+  'providerIssue.shared.busy.title': '{name} さんの {product} は混雑しています',
+  'providerIssue.shared.busy.summary':
+    '同時に受け付けられる数のリクエストを処理中で、{product} はすでに再試行しました。少し待ってから、もう一度試してください。',
+  'providerIssue.shared.sharerProvider.title': '{name} さんのプロバイダがリクエストを拒否しました',
+  'providerIssue.shared.sharerProvider.summary':
+    'プロバイダが {name} さんのアカウントからのリクエストを受け付けませんでした。あなたの設定に問題はありません。後でもう一度試すか、{name} さんに伝えてください。',
+  'providerIssue.shared.tooLarge.title': 'リクエストが共有モデルには大きすぎます',
+  'providerIssue.shared.tooLarge.summary':
+    'このリクエストは、{name} さんの {product} が共有モデルで受け付ける大きさを超えています。/compact を実行して会話を短くしてから、もう一度試してください。',
+  'providerIssue.shared.relayUnreachable.title': '中継サーバーに接続できません',
+  'providerIssue.shared.relayUnreachable.summary':
+    'リクエストはこのコンピューターのネットワークから出られませんでした。接続またはプロキシを確認してから、もう一度試してください。',
+  'providerIssue.shared.chooseModel': '別のモデルを選ぶ',
+  'providerIssue.shared.openSettings': 'プロバイダの設定を開く',
   'providerIssue.localStreamLimit.title': '開いているモデルリクエストが多すぎます',
   'providerIssue.localStreamLimit.summary':
     '開いているモデルリクエストが多すぎるため、{product} はこのリクエストを送信しませんでした。プロバイダのエラーではなく、プロバイダを切り替えても解決しません。実行中の他のセッションを完了または停止するか、1 分ほど待ってから「再試行」を選んでください。',
@@ -1425,6 +1469,8 @@ export const ja: Messages = {
   'tokenUsage.windowShort.daily': '1 日の上限',
   'tokenUsage.windowShort.weekly': '週間の上限',
   'tokenUsage.windowShort.monthly': '月間の上限',
+  'tokenUsage.window.sharedAllowance': '共有モデルの今日の利用枠',
+  'tokenUsage.windowShort.sharedAllowance': '共有モデルの今日の利用枠',
   'tokenUsage.window.freeRequests': '本日の無料モデルのリクエスト',
   'tokenUsage.windowShort.freeRequests': '無料モデルのリクエスト',
   'tokenUsage.amountSummary': '{label} {amount}',
@@ -1896,6 +1942,7 @@ export const ja: Messages = {
   'sessionRail.memory.cancel': 'キャンセル',
 
   // ── 会話の区切りとプロバイダエラーのバナー ────────────────────────────
+  'thread.sharedBusyRetry': '{name} さんの {product} を待っています…',
   'thread.providerRequestFailed': 'プロバイダへのリクエストが失敗しました',
   'thread.tryAgain': '再試行',
   'thread.compactedConversation': '会話を圧縮しました',

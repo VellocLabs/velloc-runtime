@@ -19,10 +19,12 @@ import { createModelProvider, ProviderConfigError, type ModelProvider } from './
 import { resolveDriverBaseUrl, resolveProviderSpec } from './driverRegistry'
 import type { ProviderSpec } from './driverTypes'
 import { providerRouterBoundsFor, providerRouterFor } from './providerRouter'
+import { sharedModelSource } from './sharedModelStream'
 import { shareRouteCall } from './providerRouteCall'
 import { routeCall } from './providerRouteResolution'
 import { routerRoutesProblem } from './runtimeProviders'
 import { getProviderDefinition } from '../../config/nexusModelConfig/providers'
+import { isSharedProviderId } from '../../config/sharedProviderId'
 
 
 type Envelope = { id: string; route: unknown; ok: boolean; result?: unknown; error?: unknown }
@@ -124,6 +126,17 @@ export function withModelProviders(
         return action === 'call'
           ? { result: await readBlockingStream(host, opened.streamId, request) }
           : { result: opened }
+      }
+      if (isSharedProviderId(request.providerId)) {
+        const source = sharedModelSource()
+        if (!source || !getProviderDefinition(request.providerId)) {
+          throw new ProviderConfigError(`the shared provider ${request.providerId} is not available`)
+        }
+        if (!request.model || request.model === 'inherit') {
+          throw new ProviderConfigError(`the shared provider ${request.providerId} needs an explicit model`)
+        }
+        const opened = host.startShared(source, request, request.model)
+        return { result: action === 'call' ? await readBlockingStream(host, opened.streamId, request) : opened }
       }
       const spec = resolveProviderSpec(request.providerId, runtimeConfig, request.model)
       if (!spec) {

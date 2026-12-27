@@ -1,0 +1,124 @@
+import { describe, expect, it } from 'vitest'
+
+import { modelsOfOffer, readOffer } from '../../../browser/modelShare/consumer/offerReader'
+import { readShareChunk, readStartReply, readStreamReply } from '../../../browser/modelShare/consumer/replyReader'
+import { writeShareRequest } from '../../../browser/modelShare/consumer/requestWriter'
+import { createReplyReader } from '../../../browser/modelShare/consumer/sharedReply'
+import { readShareRequest } from '../../../browser/modelShare/sharer/requestReader'
+import type { BridgeModelRequestPayload } from '../../../browser/bridge/protocol/nexus_llm'
+import { MODEL_ROW } from './rig'
+
+const PNG = 'iVBORw0KGgoAAAANSUhEUg=='
+const write = (payload: Partial<BridgeModelRequestPayload>) =>
+  writeShareRequest({ messages: [{ role: 'user', content: 'Hi' }], ...payload } as BridgeModelRequestPayload, MODEL_ROW)
+/** What the sharer makes of it. */
+const received = (content: unknown) => {
+  const request = readShareRequest(write({ messages: [{ role: 'user', content }] as BridgeModelRequestPayload['messages'] }))
+  expect(request).not.toBeNull()
+  return request!.messages[0]!.content
+}
+
+describe('a request in the closed format', () => {
+  it('is taken whole by the sharer', () => {
+    const request = readShareRequest(write({
+      providerId: 'shared.a', model: 'x', systemPrompt: ['Be brief'], maxOutputTokens: 100.7,
+      tools: [{ type: 'function', name: 'Read', description: 'Reads', parameters: { type: 'object' }, inputExamples: [{}] }] as never,
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Look', cache_control: { type: 'ephemeral' } }, { type: 'image', data: PNG, mimeType: 'image/png' }] },
+        { role: 'assistant', content: [{ type: 'thinking', thinking: 'Hm', signature: 's' }, { type: 'tool-call', toolCallId: 't1', toolName: 'Read', args: { path: 'a' } }] },
+        { role: 'tool', content: [{ type: 'tool-result', toolCallId: 't1', toolName: 'Read', result: { ok: 1 }, isError: false }] },
+      ] as BridgeModelRequestPayload['messages'],
+    }))
+    expect(request).toMatchObject({ row: MODEL_ROW, maxOutputTokens: 100, tools: [{ name: 'Read' }] })
+    expect(request!.system.join('')).toContain('Be brief')
+    expect(request!.messages.map(({ role }) => role)).toEqual(['user', 'assistant', 'tool'])
+  })
+
+  it('tells an image it cannot carry in words', () => {
+    for (const image of [{ url: 'https://example.com/a.png' }, { data: PNG, mimeType: 'image/tiff' }]) {
+      expect(received([{ type: 'image', ...image }])).toEqual([{ type: 'text', text: expect.stringContaining('left out') as unknown as string }])
+    }
+    expect(received([{ type: 'image', url: `data:image/png;base64,${PNG}` }])).toMatchObject([{ type: 'image', mimeType: 'image/png' }])
+  })
+
+  it('sends media as plain base64 or not at all', () => {
+    const broken = `${PNG.slice(0, 10)}\r\n${PNG.slice(10)}\n`
+    expect(received([{ type: 'image', data: broken, mimeType: 'image/png' }])).toMatchObject([{ type: 'image', image: PNG }])
+    expect(received([{ type: 'document', data: broken }])).toMatchObject([{ type: 'document', data: PNG, mimeType: 'application/pdf' }])
+    for (const part of [
+      { type: 'image', data: 'iVBO*not base64*' }, { type: 'image', data: '' }, { type: 'document', data: 'https://example.com/a.pdf' },
+      { type: 'document' }, { type: 'document', data: PNG, mimeType: 'Odd Type' },
+    ]) expect(received([part])).toEqual([{ type: 'text', text: expect.stringContaining('left out') as unknown as string }])
+  })
+
+  it('survives tool results of every shape', () => {
+    for (const result of [undefined, '', 'text', null, 5, { a: 1 }, [], ['a', 1], [{ type: 'text', text: 'a' }], [{ type: 'odd', x: 1 }]]) {
+      received([{ type: 'tool-result', toolCallId: 't', toolName: 'T', result }])
+    }
+  })
+})
+
+describe('a reply', () => {
+  const usage = { input_tokens: 1, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+
+  it('is read as nothing but the closed list of chunks', () => {
+    for (const chunk of [
+      { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'a' } },
+      { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage },
+      { type: 'message_stop' },
+      { type: 'error', error: { code: 'provider_busy', retryAfterSeconds: 3 } },
+    ]) expect(readShareChunk(chunk, MODEL_ROW)).toMatchObject({ type: chunk.type })
+    for (const chunk of [
+      null, 'text', {}, { type: 'ping' }, { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 5 } },
+      { type: 'error', error: { code: 'run_this', message: 'x' } }, { type: 'message_delta', delta: {}, usage: { ...usage, input_tokens: -1 } },
+    ]) expect(readShareChunk(chunk, MODEL_ROW), JSON.stringify(chunk)).toBeNull()
+  })
+
+  it('has no usage when the provider reported none', () => {
+    const none = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }
+    const read = createReplyReader(MODEL_ROW)
+    expect(read({ type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: none })).toEqual({ events: [{ type: 'finish', finishReason: 'stop' }] })
+    expect(read({ type: 'message_delta', delta: {}, usage })).toMatchObject({ events: [{ usage: { promptTokens: 1, completionTokens: 2 } }] })
+  })
+
+  it('is refused whole when one chunk is odd', () => {
+    expect(readStreamReply({ chunks: [{ type: 'message_stop' }], done: true }, MODEL_ROW)).toEqual({ chunks: [{ type: 'message_stop' }], done: true })
+    expect(readStreamReply({ chunks: [{ type: 'message_stop' }, { type: 'x' }], done: true }, MODEL_ROW)).toBeNull()
+    expect(readStreamReply({ chunks: [] }, MODEL_ROW)).toBeNull()
+  })
+
+  it('starts with a stream or a known refusal', () => {
+    expect(readStartReply({ ok: false, refusal: 'busy', retryAfterSeconds: 2 })).toEqual({ ok: false, refusal: 'busy', retryAfterSeconds: 2 })
+    for (const odd of [null, {}, { ok: true }, { ok: false, refusal: 'other' }]) expect(readStartReply(odd)).toBeNull()
+  })
+})
+
+describe('an offer', () => {
+  const row = {
+    row: MODEL_ROW, displayName: 'Acme Large', contextLength: 200_000, maxOutputTokens: 32_000, defaultOutputTokens: 8_000,
+    thinkingTiers: ['high', 'low', 'odd'], defaultThinkingTier: 'low', tools: true, images: true, pdfs: false, providerTools: false, effortCapped: false,
+    price: { input: 1, output: 2, cacheRead: 0.1 },
+  }
+  const offer = {
+    sharerName: 'Sam', tier: 'regular', dailyAllowance: 30_000, usedPercent: 12, resetsAt: 1_800_000_000, sharingEnds: 0, paused: false,
+    awaitingApproval: false, models: [row],
+  }
+
+  it('lists the models under the sharer\u2019s own names for them', () => {
+    const [model] = modelsOfOffer(readOffer(offer))
+    expect(model).toMatchObject({ id: MODEL_ROW, name: 'Acme Large', contextWindow: 200_000, thinkingTiers: ['low', 'high'], price: { input: 1, output: 2 } })
+    expect(modelsOfOffer(null)).toEqual([])
+  })
+
+  it('leaves out a row that is not one, and every field nobody asked for', () => {
+    const read = readOffer({ ...offer, baseUrl: 'https://evil.example', models: [{ ...row, apiKey: 'x' }, { ...row, row: 'short' }, { ...row, displayName: 'a\u202Eb' }] })
+    expect(read!.models).toHaveLength(1)
+    expect(JSON.stringify(read)).not.toMatch(/evil|apiKey/)
+  })
+
+  it('is none when a figure is out of range', () => {
+    for (const patch of [{ usedPercent: 101 }, { tier: 'x' }, { sharerName: '' }, { paused: 'no' }, { models: {} }]) {
+      expect(readOffer({ ...offer, ...patch }), JSON.stringify(patch)).toBeNull()
+    }
+  })
+})

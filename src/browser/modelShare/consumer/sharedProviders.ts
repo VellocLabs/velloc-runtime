@@ -1,0 +1,196 @@
+/**
+ * Contract: what this runtime remembers of each sharer it uses models from
+ * (F-47): how to reach them, which place it holds, and what the last check
+ * found. One record per shared provider, in a file of its own; the settings
+ * entry of the same id says that the provider exists and what it is called.
+ * Every record is validated when read back, and one that is not whole is
+ * dropped. A change is in effect in memory at once; `put` and `remove` reject
+ * when it could not be saved, and the next change saves everything again.
+ *
+ * Security: a record holds the knock value and, until the invite is redeemed,
+ * the redeem code. The device's private key is not in it (`deviceKeys.ts`).
+ */
+import { isSharedProviderId } from '../../../config/sharedProviderId'
+import { isDisplayText } from '../invite/inviteBody'
+import type { StateFiles } from '../stateFiles'
+import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer } from '../wire'
+import { readOffer } from './offerReader'
+
+export const SHARED_PROVIDERS_FILE = 'shared-providers.json'
+/** Where a file that could not be read is kept. */
+export const SHARED_PROVIDERS_UNREADABLE_FILE = 'shared-providers.unreadable.json'
+const FILE_VERSION = 1
+
+/** What the last check found. `waiting`: the invite is not redeemed, because the sharer was not reached yet. */
+export const SHARED_PROVIDER_STATUSES = [
+  'waiting',
+  'awaiting_approval',
+  'online',
+  'allowance_used_up',
+  'paused',
+  'offline',
+  'relay_unreachable',
+  'version_mismatch',
+  'stopped',
+  'ended',
+  'invite_used',
+  'invite_invalid',
+  'invite_lapsed',
+] as const
+export type SharedProviderStatus = (typeof SHARED_PROVIDER_STATUSES)[number]
+
+/** An invite that is still to be redeemed. */
+export type WaitingInvite = {
+  redeemCode: string
+  /** Unix seconds. */
+  useBy: number
+  /** What the person calls themselves, for an invite with several places. */
+  name?: string
+}
+
+export type SharedProviderRecord = {
+  id: string
+  /** The relay room, the sharer's key fingerprint and the value the relay lets this device in by; base64url. */
+  room: string
+  sharerFingerprint: string
+  knock: string
+  /** The invite this place is of. */
+  inviteId: string
+  /** A random id for this sharer alone, so that no two of them can tell it is the same device. */
+  clientId: string
+  /** The key in `deviceKeys.ts`; null until the first try to redeem. */
+  deviceKeyId: string | null
+  /** Exactly one of the two is set. */
+  credentialId: string | null
+  waiting: WaitingInvite | null
+  /** What the sharer calls themselves. */
+  sharerName: string
+  offer: ModelShareOffer | null
+  status: SharedProviderStatus
+  /** Epoch ms of the last check, and of the last one that reached the sharer; null: none yet. */
+  checkedAt: number | null
+  onlineAt: number | null
+}
+
+type Dict = Record<string, unknown>
+const TIME_MAX = 2 ** 40
+
+const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isTime = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) > 0 && (value as number) <= TIME_MAX * 1000
+const isKeyId = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f-]{36}$/.test(value)
+
+function readWaiting(raw: unknown): WaitingInvite | null {
+  if (!isDict(raw) || !isFixedBytes(raw.redeemCode, 16)) return null
+  const { redeemCode, useBy, name } = raw
+  if (!isTime(useBy) || useBy > TIME_MAX) return null
+  if (name !== undefined && !isDisplayText(name, SHARE_NAME_MAX)) return null
+  return { redeemCode, useBy, ...(name !== undefined ? { name } : {}) }
+}
+
+export function readSharedProvider(raw: unknown): SharedProviderRecord | null {
+  if (!isDict(raw)) return null
+  const { id, room, sharerFingerprint, knock, inviteId, clientId, deviceKeyId, credentialId, sharerName } = raw
+  if (typeof id !== 'string' || !isSharedProviderId(id) || id.length > 100) return null
+  if (!isFixedBytes(room, 32) || !isFixedBytes(sharerFingerprint, 32)) return null
+  if (!isFixedBytes(knock, 16) || !isFixedBytes(inviteId, 16) || !isFixedBytes(clientId, 16)) return null
+  if (!isDisplayText(sharerName, SHARE_NAME_MAX)) return null
+  if (deviceKeyId !== null && !isKeyId(deviceKeyId)) return null
+  const waiting = readWaiting(raw.waiting)
+  if (credentialId === null ? !waiting : !(isFixedBytes(credentialId, 16) && raw.waiting === null && deviceKeyId !== null)) return null
+  const status = SHARED_PROVIDER_STATUSES.find(known => known === raw.status)
+  if (!status) return null
+  return {
+    id,
+    room,
+    sharerFingerprint,
+    knock,
+    inviteId,
+    clientId,
+    deviceKeyId,
+    credentialId: credentialId as string | null,
+    waiting,
+    sharerName,
+    offer: readOffer(raw.offer),
+    status,
+    checkedAt: isTime(raw.checkedAt) ? raw.checkedAt : null,
+    onlineAt: isTime(raw.onlineAt) ? raw.onlineAt : null,
+  }
+}
+
+function parse(bytes: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes))
+  } catch {
+    return null
+  }
+}
+
+export class SharedProviderStore {
+  private readonly rows = new Map<string, SharedProviderRecord>()
+  private unsaved = false
+  private writes: Promise<void> = Promise.resolve()
+  /** Runs right after a record changed in memory. */
+  onChange: (() => void) | null = null
+
+  private constructor(private readonly files: StateFiles) {}
+
+  static async open(files: StateFiles): Promise<SharedProviderStore> {
+    const store = new SharedProviderStore(files)
+    const bytes = await files.read()
+    if (!bytes) return store
+    const stored = parse(bytes)
+    const providers = isDict(stored) ? stored.providers : null
+    if (!Array.isArray(providers)) {
+      await files.setAside(bytes)
+      return store
+    }
+    for (const raw of providers as unknown[]) {
+      const row = readSharedProvider(raw)
+      if (row) store.rows.set(row.id, row)
+    }
+    return store
+  }
+
+  all(): SharedProviderRecord[] {
+    return [...this.rows.values()]
+  }
+
+  get(id: string): SharedProviderRecord | undefined {
+    return this.rows.get(id)
+  }
+
+  put(record: SharedProviderRecord): Promise<void> {
+    this.rows.set(record.id, record)
+    return this.changed()
+  }
+
+  /** Changes a record that is still there; one removed meanwhile does not come back. */
+  async update(id: string, patch: Partial<Omit<SharedProviderRecord, 'id'>>): Promise<void> {
+    const row = this.rows.get(id)
+    if (row) await this.put({ ...row, ...patch })
+  }
+
+  async remove(id: string): Promise<void> {
+    if (this.rows.delete(id)) await this.changed()
+  }
+
+  private changed(): Promise<void> {
+    this.unsaved = true
+    this.onChange?.()
+    const write = async (): Promise<void> => {
+      if (!this.unsaved) return
+      this.unsaved = false
+      try {
+        const text = JSON.stringify({ version: FILE_VERSION, providers: this.all() }, null, 2)
+        await this.files.write(new TextEncoder().encode(`${text}\n`))
+      } catch (error) {
+        this.unsaved = true
+        throw error
+      }
+    }
+    const next = this.writes.then(write)
+    this.writes = next.catch(() => undefined)
+    return next
+  }
+}

@@ -38,6 +38,7 @@ import { publishListedModelPool, resetProviderModelPool } from '../../config/nex
 import type { NexusProviderConfig, ProviderConfigWriteOptions } from '../../settings/settingsTypes'
 import { holdsModSignIn } from '../../settings/providerSignIn'
 import { traceLine } from '../../utils/debugLog'
+import { isSharedProviderId } from '../../config/sharedProviderId'
 import { isModProviderId } from '../../mods/provider/providerManifest'
 import { instanceSlotOf } from '../../mods/provider/providerInstances'
 import { withLentBuiltInBaseUrls } from '../../mods/provider/lentBuiltIns'
@@ -249,6 +250,7 @@ function hasApiKey(providerId: string): boolean {
  * (`credentialMode: 'anonymous'`). Offering the mode is not choosing it.
  */
 export function isProviderSetUp(providerId: string): boolean {
+  if (isSharedProviderId(providerId)) return getProviderDefinition(providerId) !== undefined
   if (hasApiKey(providerId)) return true
   const mod = getProviderDefinition(providerId)?.catalogMod
   if (!mod) return false
@@ -275,6 +277,7 @@ function listingIsStale(providerId: string): boolean {
  *  while that module is already loaded: reading the catalog never starts a
  *  worker. */
 function mayRefreshInBackground(providerId: string): boolean {
+  if (isSharedProviderId(providerId)) return false
   const code = getProviderDefinition(providerId)?.codeListing
   return !code || code.isLoaded()
 }
@@ -400,7 +403,24 @@ onProviderRegistryChanged(() => {
   }
 })
 
+/** The models a shared provider's sharer last offered (F-47). Nothing else lists one, and no cache is written. */
+export function setSharedProviderListing(providerId: string, models: ProviderModelInfo[]): void {
+  applyListing(providerId, { models, fetchedAt: Date.now() })
+}
+
+/** Forgets the listing of a shared provider that is gone. */
+export function dropSharedProviderListing(providerId: string): void {
+  listings.delete(providerId)
+}
+
+/** Writes a shared provider's settings entry through the `providers` write path. Rejects without a host. */
+export async function writeSharedProviderEntry(providerId: string, displayName: string): Promise<void> {
+  if (!host) throw new Error('the settings cannot be written now')
+  await host.writeProviderConfig(providerId, { source: 'shared', displayName })
+}
+
 async function loadCachedListing(providerId: string): Promise<void> {
+  if (isSharedProviderId(providerId)) return
   if (cacheLoaded.has(providerId) || !host) return
   cacheLoaded.add(providerId)
   try {
@@ -558,6 +578,9 @@ export async function refreshRuntimeProviderModels(
   providerId: string,
   options: { force?: boolean; now?: number; pickDefaults?: boolean } = {},
 ): Promise<RefreshOutcome> {
+  if (isSharedProviderId(providerId)) {
+    return { ok: true, models: listings.get(providerId)?.models ?? [], removed: [] }
+  }
   await loadCachedListing(providerId)
   const cached = listings.get(providerId)
   const now = options.now ?? Date.now()
@@ -755,6 +778,9 @@ export function runtimeProviderCatalogRows(): BrowserLlmProvider[] {
       ...(definition?.catalogMod ? { mod: definition.catalogMod } : {}),
     }
     if (definition?.router === true) return routerCatalogRow(base, usableModels(id))
+    if (definition?.sharedBy !== undefined) {
+      return { ...routerCatalogRow(base, usableModels(id)), shared: { sharerName: definition.sharedBy } }
+    }
     return buildEntryRows(base, providerEntries(id), listedFamilies(id), modelId => {
       const { id: _id, enabled: _enabled, ...meta } = toCatalogModel(
         listed.get(modelId) ?? { id: modelId, supportsTools: true },

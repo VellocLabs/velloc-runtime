@@ -18,6 +18,9 @@ export function windowLabelKey(w: PlanUsageWindow, short: boolean): MessageKey {
   if (w.subject === 'free_requests') {
     return short ? 'tokenUsage.windowShort.freeRequests' : 'tokenUsage.window.freeRequests'
   }
+  if (w.subject === 'shared_allowance') {
+    return short ? 'tokenUsage.windowShort.sharedAllowance' : 'tokenUsage.window.sharedAllowance'
+  }
   return `tokenUsage.${short ? 'windowShort' : 'window'}.${w.kind}` as MessageKey
 }
 

@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { isRunStatusRowInView, publishRunStatusRow } from "./run-status-row";
 import { compactCount } from "@/utils/humanize/compactCount";
 import { rawStreamProblemOf, rawStreamProblemSummaryKey } from "@/utils/rawStreamProblem";
+import { sharedFailureOf } from "@/utils/sharedProviderFailure";
 import { useTurnTimer } from "@/hooks/useTurnTimer";
 import { SessionStatusIcon } from "@/components/assistant-ui/session-status-icon";
 import { useSessionRunStatus, type SessionRunStatus } from "@/browser/webview/sessionRunStatus";
@@ -121,6 +122,9 @@ export function retryReasonText(
   t: TranslateFn,
   retry: RunningRetryInput,
 ): string {
+  // A shared model: the marker is no text for a person, and who is waited for is. (F-47)
+  const shared = sharedFailureOf(retry.errorDetail ?? "");
+  if (shared) return t("thread.sharedBusyRetry", { name: shared.sharer });
   // Classification label ladder: the catalog KEY (resolved here, so it
   // follows the webview's locale) → a pre-i18n worker's already-resolved
   // English title, shown as-is → the kind label. The `isMessageKey`

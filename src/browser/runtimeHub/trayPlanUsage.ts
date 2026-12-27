@@ -41,7 +41,8 @@ export const TRAY_USAGE_SETTLE_MS = 5_000
 
 function hostWindow(window: PlanUsageWindow): HostPlanUsageGroup['windows'][number] {
   return {
-    kind: window.subject ?? window.kind,
+    // The host knows no word for a shared allowance; it is a daily one.
+    kind: window.subject === 'free_requests' ? window.subject : window.kind,
     usedPercent: window.usedPercent,
     ...(window.resetsAt !== undefined ? { resetsAt: window.resetsAt } : {}),
   }

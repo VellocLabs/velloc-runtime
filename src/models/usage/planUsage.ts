@@ -33,7 +33,7 @@ export type PlanUsageWindow = {
    * What the window counts when it is not the plan's own quota — labelled
    * apart so two `daily` windows never read the same. Absent = the plan quota.
    */
-  subject?: 'free_requests'
+  subject?: 'free_requests' | 'shared_allowance'
   /** 0–100, clamped. */
   usedPercent: number
   /** Epoch ms of the next reset, when known. */

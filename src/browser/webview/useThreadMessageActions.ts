@@ -19,6 +19,8 @@ export function useThreadMessageActions({
   onRewindToMessage,
   onEditFromMessage,
   onStartSideChat,
+  onChooseModel,
+  openSettings,
 }: {
   state: AssistantUiThreadProps['state']
   readOnly: boolean
@@ -31,6 +33,8 @@ export function useThreadMessageActions({
   onRewindToMessage: AssistantUiThreadProps['onRewindToMessage']
   onEditFromMessage: AssistantUiThreadProps['onEditFromMessage']
   onStartSideChat: AssistantUiThreadProps['onStartSideChat']
+  onChooseModel: AssistantUiThreadProps['onChooseModel']
+  openSettings: AssistantUiThreadProps['openSettings']
 }) {
   // "Try again" on the ProviderApiErrorCard. When the failed turn is already
   // persisted (the normal case — the card's retryPrompt is derived from the
@@ -103,6 +107,11 @@ export function useThreadMessageActions({
       onEditFromMessage: readOnly || archived ? undefined : onEditFromMessage,
       onStartSideChat: readOnly ? undefined : onStartSideChat,
       onRetryProviderApiError: readOnly || archived ? undefined : handleRetryProviderApiError,
+      onChooseModel: archived ? undefined : onChooseModel,
+      onOpenModelSettings:
+        readOnly || !openSettings
+          ? undefined
+          : () => void openSettings('models').catch(error => console.error('Failed to open settings:', error)),
       onRequestContinueInCode:
         readOnly || !onContinueInCode ? undefined : handleRequestContinueInCode,
       continuedInCode,
@@ -116,6 +125,8 @@ export function useThreadMessageActions({
       onRewindToMessage,
       onEditFromMessage,
       handleRetryProviderApiError,
+      onChooseModel,
+      openSettings,
       onContinueInCode,
       handleRequestContinueInCode,
       continuedInCode,

@@ -1,0 +1,90 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { __setUiChannelForTest } from '../../../branding/updateChannels'
+import type { SharedProvidersState } from '../../../browser/modelShare/consumer/sharedProvidersState'
+import {
+  createSharedProvidersGate,
+  sharedProviderRemoved,
+  type SharedProvidersGate,
+  type SharedProvidersHalf,
+} from '../../../browser/modelShare/sharedProvidersGate'
+import { resetRuntimeProviders, setRuntimeProviderConfigs } from '../../../models/drivers/runtimeProviders'
+import { makeRig } from '../../_helpers/runtimeHubRig'
+
+const ID = 'shared.0a1b2c3d4e5f'
+let gate: SharedProvidersGate | null
+
+beforeEach(() => __setUiChannelForTest('beta'))
+afterEach(() => {
+  gate?.dispose()
+  gate = null
+  resetRuntimeProviders()
+  __setUiChannelForTest(null)
+})
+
+const rig = () => {
+  const hub = makeRig()
+  const state: SharedProvidersState = { providers: [] }
+  const half = {
+    state: () => state,
+    act: vi.fn(async (action: string) => action),
+    removed: vi.fn(async () => undefined),
+    dispose: vi.fn(),
+  } satisfies SharedProvidersHalf
+  const start = vi.fn(async (_publish: () => void) => half as SharedProvidersHalf)
+  gate = createSharedProvidersGate(hub.registry, hub.broker, { start })
+  return { hub, half, start, gate }
+}
+
+describe('when the consumer\u2019s half runs', () => {
+  it('is once the settings hold a shared provider', async () => {
+    const { start, gate } = rig()
+    await gate.boot()
+    expect(start).not.toHaveBeenCalled()
+    setRuntimeProviderConfigs({ [ID]: { source: 'shared', displayName: 'Sam' } })
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+    await gate.boot()
+    expect(start).toHaveBeenCalledTimes(1)
+  })
+
+  it('is never off beta', async () => {
+    __setUiChannelForTest('stable')
+    const { hub, start, gate } = rig()
+    setRuntimeProviderConfigs({ [ID]: { source: 'shared', displayName: 'Sam' } })
+    await gate.boot()
+    await hub.client.hello()
+    expect(await hub.client.request('sharedProviders.add', { text: 'x' })).toMatchObject({ ok: false, error: { code: 'conflict' } })
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('is on the first invite too, and again after a start that failed', async () => {
+    const { hub, start } = rig()
+    start.mockRejectedValueOnce(new Error('chunk'))
+    await hub.client.hello()
+    expect(await hub.client.request('sharedProviders.preview', { text: 'x' })).toMatchObject({ ok: false })
+    expect(await hub.client.request('sharedProviders.preview', { text: 'x' })).toMatchObject({ ok: true, result: 'preview' })
+  })
+})
+
+describe('what a client may ask', () => {
+  it('needs the full scope and a payload of texts', async () => {
+    const { hub, half } = rig()
+    for (const action of ['preview', 'add', 'check', 'replaceInvite']) {
+      const { spec } = hub.registry.resolve('sharedProviders', action)!
+      expect(spec.scope, action).toBe('full')
+      const conn = {} as never
+      expect([{ text: 'a' }, { text: 5 }, null, { text: 'a'.repeat(70_000) }].map(payload => spec.guard!(payload, conn, conn))).toEqual([true, false, false, false])
+    }
+    await hub.client.hello({ scopeCeiling: 'manager' })
+    expect(await hub.client.request('sharedProviders.add', { text: 'x' })).toMatchObject({ ok: false, error: { code: 'forbidden_scope' } })
+    expect(half.act).not.toHaveBeenCalled()
+  })
+})
+
+it('hands the half a provider that was removed, and no other', async () => {
+  const { half } = rig()
+  sharedProviderRemoved('acme')
+  sharedProviderRemoved(ID)
+  await vi.waitFor(() => expect(half.removed).toHaveBeenCalledWith(ID))
+  expect(half.removed).toHaveBeenCalledTimes(1)
+})

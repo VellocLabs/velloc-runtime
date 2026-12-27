@@ -5,6 +5,7 @@
  * vendor's domains. The domain question itself is `officialEndpoints.ts`'s.
  */
 
+import { isSharedProviderId } from '../../config/sharedProviderId'
 import { isLoopbackHost, isOfficialEndpointUrl, endpointHostname } from './officialEndpoints'
 
 export type EndpointTrustReason =
@@ -13,6 +14,8 @@ export type EndpointTrustReason =
   | 'base-url-override'
   | 'insecure-base-url'
   | 'user-marked-untrusted'
+  /** Another person's computer handles the request (F-47); no declared trust changes it. */
+  | 'shared-provider'
 
 export type EndpointTrustClassification = {
   /** True → the endpoint is not a vendor's own (a relay, a custom or local endpoint). */
@@ -172,6 +175,9 @@ export function classifyEndpoint(
   // nothing to classify. Treat as official: never guess.
   if (!providerId) {
     return { unofficial: false, reasons: [], insecure: false }
+  }
+  if (isSharedProviderId(providerId)) {
+    return { unofficial: true, reasons: ['shared-provider'], insecure: false }
   }
   const baseUrl = baseUrlOverride ?? getProviderBaseUrl(providerId)
   // The user's declaration is the single trust value and it wins outright —

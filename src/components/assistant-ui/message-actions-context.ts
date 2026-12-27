@@ -35,6 +35,10 @@ export type MessageActionsContextValue = {
   onStartSideChat?: (cutUuid: string, selection: string) => void
   /** Retry a final provider API-error turn from its previous visible prompt. */
   onRetryProviderApiError?: (prompt: string) => void | Promise<void>
+  /** Open the model picker for this thread's session; absent where the picker is another session's. */
+  onChooseModel?: () => void
+  /** Open Settings at the providers. */
+  onOpenModelSettings?: () => void
   /** Open the folder chooser that continues this chat in a Code session. */
   onRequestContinueInCode?: (toolCallId: string) => void
   /** Tool calls whose offer the user already took in this window. */

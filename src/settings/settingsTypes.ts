@@ -245,8 +245,10 @@ export type NexusProviderConfig = {
   // ── Provider-mod metadata (only present for a provider a plugin adds) ──
   /** `'mod'` for a provider a plugin adds (`mod.<plugin>.<key>`): the page
    *  tells it from a built-in and a custom provider, and when the plugin is
-   *  uninstalled the config is KEPT and the row reads "plugin missing". */
-  source?: 'mod'
+   *  uninstalled the config is KEPT and the row reads "plugin missing".
+   *  `'shared'`: a provider another person shares (F-47); what it takes to
+   *  reach them is not kept here. */
+  source?: 'mod' | 'shared'
   /** Models the person added by hand on a provider mod's aggregated page
    *  (`providers.setUserModels`); merged into the provider's listing. */
   userModels?: UserModelDef[]

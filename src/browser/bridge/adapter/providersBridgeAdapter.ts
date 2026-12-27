@@ -268,6 +268,8 @@ export type ProvidersAdapterContext = {
   /** Forget what the health ledger holds about a provider instance, or about
    *  one of its models. Absent = no ledger in this realm. */
   clearPeerState?: (provider: string, model?: string) => void
+  /** A person removed this provider: its settings entry is gone. */
+  onRemoved?: (id: string) => void
   /** Any provider's model ids as it lists them now (`fetchFreshModelIds`). */
   freshModelIds?: (id: string) => Promise<{ ok: true; ids: string[] } | { ok: false; error: string }>
   /** Reload every session's plugins after a provider mod's options or its
@@ -361,8 +363,8 @@ function validateConfig(config: unknown): string | null {
   ) {
     return '`createdAt` must be a positive number'
   }
-  if (c.source !== undefined && c.source !== 'mod') {
-    return '`source` must be "mod"'
+  if (c.source !== undefined && c.source !== 'mod' && c.source !== 'shared') {
+    return '`source` must be "mod" or "shared"'
   }
   if (c.signedIn !== undefined && c.signedIn !== true) {
     return '`signedIn` must be true'
@@ -763,6 +765,7 @@ async function handleRemove(
     activeProviderId,
     order: updated.providers?.order ?? [],
   })
+  ctx.onRemoved?.(payload.id)
   if (hadCredentials && isModProviderId(payload.id)) ctx.reloadPluginsOnAllSessions?.()
   await released
   return { ok: true, configs: uiConfigs, activeProviderId }

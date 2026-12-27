@@ -165,6 +165,11 @@ describe('peersTableFor', () => {
     ])
   })
 
+  it('leaves out a provider another person shares', () => {
+    const peers = peersTableFor(ROUTER, deps([instance('alpha'), instance('shared.a', { source: 'shared' })]))
+    expect(peers.map(({ id }) => id)).toEqual(['alpha'])
+  })
+
   it('a peer and its models carry the known keys and nothing else, whatever the source holds', () => {
     const leaky = {
       ...instance('alpha', { name: 'n', defaultModel: 'm', usage: USAGE, definitionKey: 'alpha', createdAt: NOW, icon: 'data:image/svg+xml,x' }),

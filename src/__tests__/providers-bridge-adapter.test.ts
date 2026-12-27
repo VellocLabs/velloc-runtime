@@ -376,6 +376,17 @@ describe('providersHandlers.upsert', () => {
 })
 
 describe('providersHandlers.remove', () => {
+  it('says which provider a person removed, once its entry is gone', async () => {
+    const { fs, files } = makeMemoryFs({
+      [SETTINGS_PATH]: JSON.stringify({ version: 1, providers: { configs: { 'shared.a': { source: 'shared', displayName: 'Sam' } } } }),
+    })
+    const onRemoved = vi.fn(() => expect(files.get(SETTINGS_PATH)).not.toContain('shared.a'))
+    await providersHandlers.remove({ id: 'shared.none' }, { homeDir: HOME, fs, onRemoved })
+    expect(onRemoved).not.toHaveBeenCalled()
+    await providersHandlers.remove({ id: 'shared.a' }, { homeDir: HOME, fs, onRemoved })
+    expect(onRemoved).toHaveBeenCalledExactlyOnceWith('shared.a')
+  })
+
   it('drops the entry from configs', async () => {
     const { fs, files } = makeMemoryFs({
       [SETTINGS_PATH]: JSON.stringify({

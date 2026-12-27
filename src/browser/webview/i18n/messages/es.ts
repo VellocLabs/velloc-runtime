@@ -537,6 +537,50 @@ export const es: Messages = {
   'providerIssue.queued.title': 'Proveedor ocupado: solicitud en cola',
   'providerIssue.queued.summary':
     'La solicitud esperó en la cola de concurrencia del proveedor hasta agotar su plazo y nunca llegó al proveedor. {product} reintenta automáticamente antes de mostrar el error de API.',
+  'providerIssue.shared.sharerOffline.title': '{name} no está en línea',
+  'providerIssue.shared.sharerOffline.summary':
+    '{product} de {name} no se está ejecutando o se desconectó. Los modelos compartidos solo funcionan mientras se ejecuta. Inténtelo más tarde o elija otro modelo.',
+  'providerIssue.shared.versionMismatch.title': '{product} de {name} tiene otra versión',
+  'providerIssue.shared.versionMismatch.summary':
+    'Compartir solo funciona cuando ambos equipos usan la misma versión. Actualice {product} aquí, pida a {name} que también actualice y vuelva a intentarlo.',
+  'providerIssue.shared.allowanceUsedUp.title': 'El cupo de hoy se agotó',
+  'providerIssue.shared.allowanceUsedUp.summary':
+    'El cupo de hoy de {name} se agotó. Se reinicia a las {time}. Elija otro modelo para seguir trabajando.',
+  'providerIssue.shared.allowanceUsedUp.summaryNoTime':
+    'El cupo de hoy de {name} se agotó. Se reinicia mañana. Elija otro modelo para seguir trabajando.',
+  'providerIssue.shared.paused.title': '{name} pausó el uso compartido',
+  'providerIssue.shared.paused.summary':
+    'No se aceptan solicitudes hasta que {name} lo reanude. Pregunte a {name} o elija otro modelo.',
+  'providerIssue.shared.awaitingApproval.title': '{name} aún no le ha dado acceso',
+  'providerIssue.shared.awaitingApproval.summary':
+    'Podrá usar estos modelos cuando {name} le dé acceso.',
+  'providerIssue.shared.stopped.title': '{name} dejó de compartir con usted',
+  'providerIssue.shared.stopped.summary':
+    'Ya no se aceptan solicitudes. Para volver a usar estos modelos, pida a {name} una nueva invitación y abra su enlace, o péguela en la configuración de este proveedor.',
+  'providerIssue.shared.ended.title': '{name} ya no comparte modelos',
+  'providerIssue.shared.ended.summary':
+    'Terminó el {date}. Pida a {name} que amplíe el plazo. Volverá a funcionar automáticamente.',
+  'providerIssue.shared.ended.summaryNoDate':
+    'Pida a {name} que amplíe el plazo. Volverá a funcionar automáticamente.',
+  'providerIssue.shared.modelWithdrawn.title': 'Este modelo ya no se comparte',
+  'providerIssue.shared.modelWithdrawn.summary':
+    '{name} ya no comparte {model}. Elija otro modelo.',
+  'providerIssue.shared.modelWithdrawn.summaryNoModel':
+    '{name} ya no comparte este modelo. Elija otro modelo.',
+  'providerIssue.shared.busy.title': '{product} de {name} está ocupado',
+  'providerIssue.shared.busy.summary':
+    'Está atendiendo todas las solicitudes que acepta a la vez y {product} ya volvió a intentarlo. Espere un momento e inténtelo de nuevo.',
+  'providerIssue.shared.sharerProvider.title': 'El proveedor de {name} rechazó la solicitud',
+  'providerIssue.shared.sharerProvider.summary':
+    'El proveedor no aceptó la solicitud desde la cuenta de {name}. Su configuración está bien. Inténtelo más tarde o avise a {name}.',
+  'providerIssue.shared.tooLarge.title': 'La solicitud es demasiado grande para un modelo compartido',
+  'providerIssue.shared.tooLarge.summary':
+    'Esta solicitud supera lo que {product} de {name} acepta para modelos compartidos. Ejecute /compact para acortar la conversación y vuelva a intentarlo.',
+  'providerIssue.shared.relayUnreachable.title': 'No se puede conectar con el servidor de retransmisión',
+  'providerIssue.shared.relayUnreachable.summary':
+    'La solicitud no salió de la red de este equipo. Compruebe la conexión o el proxy y vuelva a intentarlo.',
+  'providerIssue.shared.chooseModel': 'Elegir otro modelo',
+  'providerIssue.shared.openSettings': 'Abrir la configuración del proveedor',
   'providerIssue.localStreamLimit.title': 'Demasiadas solicitudes al modelo abiertas',
   'providerIssue.localStreamLimit.summary':
     '{product} no envió esta solicitud porque ya hay demasiadas solicitudes al modelo abiertas. No es un error del proveedor y cambiar de proveedor no ayudará. Termina o detén otras sesiones en curso, o espera un minuto, y luego elige «Reintentar».',
@@ -1433,6 +1477,8 @@ export const es: Messages = {
   'tokenUsage.windowShort.daily': 'límite diario',
   'tokenUsage.windowShort.weekly': 'límite semanal',
   'tokenUsage.windowShort.monthly': 'límite mensual',
+  'tokenUsage.window.sharedAllowance': 'Cupo de hoy para modelos compartidos',
+  'tokenUsage.windowShort.sharedAllowance': 'cupo de hoy para modelos compartidos',
   'tokenUsage.window.freeRequests': 'Solicitudes a modelos gratuitos hoy',
   'tokenUsage.windowShort.freeRequests': 'solicitudes a modelos gratuitos',
   'tokenUsage.amountSummary': '{label} {amount}',
@@ -1909,6 +1955,7 @@ export const es: Messages = {
   'sessionRail.memory.cancel': 'Cancelar',
 
   // ── Separadores de la conversación y aviso de error del proveedor ──────
+  'thread.sharedBusyRetry': 'Esperando a {product} de {name}…',
   'thread.providerRequestFailed': 'La solicitud al proveedor falló',
   'thread.tryAgain': 'Reintentar',
   'thread.compactedConversation': 'Conversación compactada',

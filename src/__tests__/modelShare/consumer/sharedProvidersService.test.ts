@@ -1,0 +1,298 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { createDeviceKeys } from '../../../browser/modelShare/consumer/deviceKeys'
+import { approve, cancelInvite, replaceDevice, revoke, setPaused } from '../../../browser/modelShare/sharer/people'
+import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
+import { quiet, until } from '../channel/harness'
+import { DAY, storedJson } from '../sharer/fixtures'
+import { MODEL_ROW, RELAY_BASE, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './rig'
+
+let sharer: SharerRig
+let consumer: ConsumerRig
+
+beforeEach(async () => {
+  sharer = await sharerRig()
+  consumer = await consumerRig(sharer)
+})
+afterEach(async () => {
+  consumer.service.dispose()
+  await sharer.dispose()
+})
+
+const only = () => {
+  const records = consumer.store.all()
+  expect(records).toHaveLength(1)
+  return records[0]!
+}
+
+describe('adding a provider from an invite', () => {
+  it('redeems it, saves the place and lists the models', async () => {
+    const { link, row } = await sharer.invite()
+    const added = await consumer.service.add(`Hi, use this: ${link} \u2014 Sam`)
+    expect(added).toEqual({ ok: true, id: only().id, status: 'online' })
+    expect(consumer.entries.get(only().id)).toBe('Sam')
+    expect(only()).toMatchObject({ waiting: null, sharerName: 'Sam', offer: { models: [{ row: MODEL_ROW, displayName: 'Acme Large' }] } })
+    expect(sharer.hub.state().credentials.map(({ id }) => id)).toEqual([only().credentialId])
+    // The place has a knock value of its own; the invite's is used once.
+    expect(sharer.relay.knocks[0]).toBe(row.knock)
+    expect(only().knock).not.toBe(row.knock)
+    expect(sharer.relay.urls.every(url => url.startsWith(`${RELAY_BASE}/r/`))).toBe(true)
+  })
+
+  it('keeps neither the redeem code nor any private key in the file', async () => {
+    const { link, row } = await sharer.invite()
+    await consumer.service.add(link)
+    const text = JSON.stringify(storedJson(consumer.files))
+    expect(text).not.toContain(row.redeemCode)
+    expect(text).not.toMatch(/"d"|private/i)
+    const pair = (await consumer.keyRecords.get(only().deviceKeyId!)) as CryptoKeyPair
+    expect(pair.privateKey.extractable).toBe(false)
+  })
+
+  it('shows what an invite says before anything is sent', async () => {
+    const { link } = await sharer.invite({ places: 3, needsApproval: true })
+    expect(await consumer.service.preview(link)).toMatchObject({
+      ok: true, sharerName: 'Sam', perDay: 30_000, nameNeeded: true, needsApproval: true, sameSharer: [],
+    })
+    expect(sharer.relay.urls).toEqual([])
+    expect(consumer.store.all()).toEqual([])
+  })
+
+  it('asks for a name when the invite has several places, and gives it to the sharer', async () => {
+    const { link } = await sharer.invite({ places: 2 })
+    for (const name of [undefined, '  ']) {
+      expect(await consumer.service.add(link, name)).toEqual({ ok: false, refusal: 'name_needed' })
+    }
+    expect(sharer.relay.urls).toEqual([])
+    expect(await consumer.service.add(link, ' Ada ')).toMatchObject({ ok: true })
+    expect(sharer.hub.state().credentials[0]).toMatchObject({ name: 'Ada' })
+  })
+
+  it('waits to be let in, and is online once it was', async () => {
+    const id = await addShared(sharer, consumer, { places: 2, needsApproval: true })
+    expect(only()).toMatchObject({ status: 'awaiting_approval' })
+    await sharer.hub.change(state => approve(state, only().credentialId!))
+    expect(await consumer.service.check(id)).toEqual({ status: 'online' })
+  })
+
+  it('tells every text that is no usable invite from the others', async () => {
+    const { link } = await sharer.invite()
+    const refusal = async (text: string) => {
+      const added = await consumer.service.add(text, undefined)
+      return added.ok ? null : added.refusal
+    }
+    expect(await refusal('hello')).toBe('notAnInvite')
+    expect(await refusal(link.replace('vshare1.', 'vshare2.'))).toBe('newerVersion')
+    expect(await refusal(link.slice(0, -6))).toBe('incomplete')
+    expect(await refusal(`vshare1.${'A'.repeat(5000)}`)).toBe('invalid')
+    expect(sharer.relay.urls).toEqual([])
+    sharer.clock.ms += 8 * DAY * 1000
+    expect(await refusal(link)).toBe('past_deadline')
+    expect(consumer.store.all()).toEqual([])
+  })
+
+  it('refuses this person\u2019s own invite and one that is already added', async () => {
+    const { link } = await sharer.invite()
+    const own = await consumerRig(sharer, { ownFingerprint: async () => sharer.fingerprint })
+    expect(await own.service.add(link)).toEqual({ ok: false, refusal: 'own_invite' })
+    const first = await consumer.service.add(link)
+    expect(first.ok).toBe(true)
+    expect(await consumer.service.add(link)).toEqual({ ok: false, refusal: 'already_added', providerId: only().id })
+  })
+
+  it('leaves nothing behind when the sharer refuses the invite', async () => {
+    const { link } = await sharer.invite()
+    const other = await consumerRig(sharer)
+    expect((await other.service.add(link)).ok).toBe(true)
+    expect(await consumer.service.add(link)).toEqual({ ok: false, refusal: 'no_places_left' })
+    expect(consumer.store.all()).toEqual([])
+    expect(consumer.entries.size).toBe(0)
+    other.service.dispose()
+  })
+
+  it('leaves nothing behind when the relay cannot be reached', async () => {
+    const { link } = await sharer.invite()
+    sharer.relay.up = false
+    expect(await consumer.service.add(link)).toEqual({ ok: false, refusal: 'relay_unreachable' })
+    expect(consumer.store.all()).toEqual([])
+  })
+
+  it('takes one place when the same invite is added twice at once', async () => {
+    const { link } = await sharer.invite({ places: 2 })
+    const both = await Promise.all([consumer.service.add(link, 'Ada'), consumer.service.add(link, 'Ada')])
+    expect(both.map(({ ok }) => ok)).toEqual([true, false])
+    expect(sharer.hub.state().credentials).toHaveLength(1)
+  })
+})
+
+describe('a sharer who is not there', () => {
+  it('keeps the invite waiting and redeems it at a later check', async () => {
+    const { link, row } = await sharer.invite()
+    sharer.relay.sharerThere = false
+    const added = await consumer.service.add(link)
+    expect(added).toMatchObject({ ok: true, status: 'waiting' })
+    expect(only().waiting).toEqual({ redeemCode: row.redeemCode, useBy: row.useBy })
+    const key = only().deviceKeyId
+    sharer.relay.sharerThere = true
+    expect(await consumer.service.check(only().id)).toEqual({ status: 'online' })
+    expect(only()).toMatchObject({ waiting: null, deviceKeyId: key })
+  })
+
+  it('finds the place it took again when the answer got lost', async () => {
+    const { link } = await sharer.invite()
+    sharer.relay.onLink = made => {
+      sharer.relay.onLink = null
+      // The third message of the sharer is the answer: hello, then what follows the proof.
+      made.tamper = (from, message, index) => (from === 'sharer' && index >= 1 ? (made.cut(), []) : [message])
+    }
+    expect(await consumer.service.add(link)).toMatchObject({ ok: true, status: 'waiting' })
+    expect(await consumer.service.check(only().id)).toEqual({ status: 'online' })
+    expect(sharer.hub.state().credentials).toHaveLength(1)
+  })
+
+  it('keeps a place it may hold when the invite is added again and the relay is gone', async () => {
+    const { link } = await sharer.invite()
+    let saving = false
+    const entries = new Map<string, string>()
+    const shaky = await consumerRig(sharer, {
+      entries: () => entries,
+      writeEntry: async (id, name) => {
+        if (!saving) throw new Error('disk full')
+        entries.set(id, name)
+      },
+    })
+    sharer.relay.onLink = made => {
+      sharer.relay.onLink = null
+      made.tamper = (from, message, index) => (from === 'sharer' && index >= 1 ? (made.cut(), []) : [message])
+    }
+    await expect(shaky.service.add(link)).rejects.toThrow('disk full')
+    sharer.relay.up = false
+    expect(await shaky.service.add(link)).toEqual({ ok: false, refusal: 'relay_unreachable' })
+    expect(shaky.store.all()).toHaveLength(1)
+    sharer.relay.up = saving = true
+    expect(await shaky.service.add(link)).toMatchObject({ ok: true, status: 'online' })
+    expect(sharer.hub.state().credentials).toHaveLength(1)
+    shaky.service.dispose()
+  })
+
+  it('is online again when their offer comes late', async () => {
+    const slow = await consumerRig(sharer, { timeouts: { openMs: 1000, pairMs: 1000, replyMs: 1000, offerMs: 40 } })
+    const held: (string | Uint8Array)[] = []
+    let holding = true
+    sharer.relay.onLink = made => {
+      // The first link redeems; the second one brings the offer after its two opening messages.
+      if (sharer.relay.links.length !== 2) return
+      made.tamper = (from, message, index) => (from === 'sharer' && index >= 2 && holding ? (held.push(message), []) : [message])
+    }
+    const { link } = await sharer.invite()
+    const added = await slow.service.add(link)
+    expect(added).toMatchObject({ ok: true, status: 'offline' })
+    holding = false
+    for (const message of held) sharer.relay.links[1]!.inject('consumer', message)
+    await until(() => expect(slow.store.all()[0]!.status).toBe('online'))
+    expect(await slow.service.check(slow.store.all()[0]!.id)).toEqual({ status: 'online' })
+    expect(sharer.relay.links).toHaveLength(2)
+    slow.service.dispose()
+  })
+
+  it('says how a waiting invite ended', async () => {
+    const { link, row } = await sharer.invite()
+    sharer.relay.sharerThere = false
+    await consumer.service.add(link)
+    await sharer.hub.change(state => cancelInvite(state, row.id))
+    sharer.clock.ms += 8 * DAY * 1000
+    expect(await consumer.service.check(only().id)).toEqual({ status: 'invite_lapsed' })
+    expect(consumer.store.all()).toHaveLength(1)
+  })
+
+  it('is told from a relay that cannot be reached, and deletes nothing', async () => {
+    const id = await addShared(sharer, consumer)
+    consumer.service.dispose()
+    const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries, keys: createDeviceKeys(consumer.keyRecords) })
+    sharer.relay.sharerThere = false
+    expect(await fresh.service.check(id)).toEqual({ status: 'offline' })
+    sharer.relay.up = false
+    expect(await fresh.service.check(id)).toEqual({ status: 'relay_unreachable' })
+    expect(only().credentialId).not.toBeNull()
+    sharer.relay.up = sharer.relay.sharerThere = true
+    expect(await fresh.service.check(id)).toEqual({ status: 'online' })
+    fresh.service.dispose()
+  })
+})
+
+describe('what the sharer changes', () => {
+  it('reaches a provider that is connected', async () => {
+    const id = await addShared(sharer, consumer)
+    await sharer.hub.change(state => setPaused(state, only().credentialId!, true))
+    await until(() => expect(only().status).toBe('paused'))
+    await sharer.hub.change(state => setPaused(state, only().credentialId!, false))
+    expect(await consumer.service.check(id)).toEqual({ status: 'online' })
+  })
+
+  it('shows a revoked place as stopped and keeps the provider', async () => {
+    const id = await addShared(sharer, consumer)
+    await sharer.hub.change((state, ctx) => revoke(state, ctx.now, only().credentialId!))
+    await until(() => expect(sharer.hub.connected()).toEqual([]))
+    expect(await consumer.service.check(id)).toEqual({ status: 'stopped' })
+    expect(consumer.service.present().map(record => record.id)).toEqual([id])
+  })
+})
+
+describe('a new invite for a provider', () => {
+  it('takes the new place under the same provider', async () => {
+    const id = await addShared(sharer, consumer)
+    const made = await sharer.hub.change((state, ctx) => replaceDevice(state, ctx, only().credentialId!))
+    if (!made.ok) throw new Error(made.reason)
+    const { link } = await inviteLinks(sharer.hub.state(), made.value, [], sharer.store.longTermKey.publicKey)
+    expect(await consumer.service.replaceInvite(id, link)).toEqual({ ok: true, id, status: 'online' })
+    expect(only()).toMatchObject({ id, inviteId: made.value.id })
+  })
+
+  it('gives the old place back when the invite is for a new one', async () => {
+    const id = await addShared(sharer, consumer)
+    const before = only().credentialId
+    const { link } = await sharer.invite()
+    expect(await consumer.service.replaceInvite(id, link)).toEqual({ ok: true, id, status: 'online' })
+    expect(only().credentialId).not.toBe(before)
+    await until(() => expect(sharer.hub.state().credentials.map(({ status }) => status)).toEqual(['left', 'active']))
+  })
+
+  it('refuses one of another person and leaves the place as it was', async () => {
+    const id = await addShared(sharer, consumer)
+    const before = only()
+    const other = await sharerRig()
+    const { link } = await other.invite()
+    expect(await consumer.service.replaceInvite(id, link)).toEqual({ ok: false, refusal: 'other_sharer' })
+    expect(only()).toEqual(before)
+    await other.dispose()
+  })
+})
+
+describe('removing a provider', () => {
+  it('forgets the place and its key at once and tells the sharer', async () => {
+    const id = await addShared(sharer, consumer)
+    const { deviceKeyId } = only()
+    consumer.entries.delete(id)
+    await consumer.service.removed(id)
+    expect(consumer.store.all()).toEqual([])
+    expect(await consumer.keyRecords.get(deviceKeyId!)).toBeUndefined()
+    await until(() => expect(sharer.hub.state().credentials[0]!.status).toBe('left'))
+  })
+
+  it('does not wait for a sharer who is not there', async () => {
+    const id = await addShared(sharer, consumer)
+    sharer.relay.sharerThere = false
+    consumer.entries.delete(id)
+    await consumer.service.removed(id)
+    expect(consumer.store.all()).toEqual([])
+    await quiet()
+    expect(sharer.hub.state().credentials[0]!.status).not.toBe('left')
+  })
+
+  it('takes a record whose settings entry is missing for no provider, but keeps it', async () => {
+    const id = await addShared(sharer, consumer)
+    consumer.entries.delete(id)
+    expect(consumer.service.present()).toEqual([])
+    expect(only().id).toBe(id)
+  })
+})

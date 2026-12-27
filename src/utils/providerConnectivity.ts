@@ -6,6 +6,8 @@
 import type { MessageKey } from '../browser/webview/i18n/messages/en'
 import { storedKeyProblemOf } from './storedKeyProblem'
 import { maskingRefusalOf } from './maskingRefusal'
+import { sharedFailureOf } from './sharedProviderFailure'
+import { sharedFailureIssue } from './sharedProviderIssue'
 import type { LocalizedText } from '../config/localizedText'
 import {
   clampVerdict,
@@ -367,6 +369,10 @@ function classifyPlatformIssue(value: unknown): PlatformIssue | null {
       retryAfterMs,
     }
   }
+
+  // A model someone shares with this person: the marker says what is the matter.
+  const shared = sharedFailureOf(detail)
+  if (shared) return { ...sharedFailureIssue(shared), detail, status, retryAfterMs }
 
   // A router with no listed route: nothing was sent. Its listing failed, or
   // has not arrived yet.

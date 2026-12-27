@@ -402,6 +402,13 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     [clients.submitPromptToSession],
   )
   const noSubAgentRows = useCallback(() => [], [])
+  const [menuTarget, setMenuTarget] = useState<MobileMenuTarget | null>(null)
+  const [sheet, setSheet] = useState<MobileSheetKind | null>(null)
+  const openSheet = useCallback((kind: MobileSheetKind) => {
+    setMenuTarget(null)
+    setSheet(kind)
+  }, [])
+  const handleChooseModel = useCallback(() => openSheet('model'), [openSheet])
 
   // Panes, settings and session cards are the desktop shell's: this shell
   // offers none of them, so their requests are absent or do nothing.
@@ -460,6 +467,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
     closeSessionCardsPopover: undefined,
     handleLoadProviderMissingPrompt,
     handleAdoptDefaultSelection: clients.setModelSelection,
+    handleChooseModel,
     handleSessionSelectModel,
     handleSetAutoCompactWindow,
     loadContextPanelForSession: undefined,
@@ -492,13 +500,7 @@ export function MobileShell(props: MobileShellProps): ReactNode {
 
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [sandboxOpen, setSandboxOpen] = useState(false)
-  const [menuTarget, setMenuTarget] = useState<MobileMenuTarget | null>(null)
   const [renameTarget, setRenameTarget] = useState<MobileMenuTarget | null>(null)
-  const [sheet, setSheet] = useState<MobileSheetKind | null>(null)
-  const openSheet = useCallback((kind: MobileSheetKind) => {
-    setMenuTarget(null)
-    setSheet(kind)
-  }, [])
   const launchInProject = useMemo(() => createShellHandleLaunchInProject(openNewSession), [openNewSession])
 
   const selectSession = useCallback(

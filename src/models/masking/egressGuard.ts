@@ -49,6 +49,13 @@ export class MaskingUnavailableError extends Error {
   }
 }
 
+/** Whether masking stopped the request: a refusal, which no retry changes. */
+export function isMaskingRefusal(error: unknown): boolean {
+  return error instanceof MaskingResidualError
+    || error instanceof MaskingUnavailableError
+    || error instanceof MaskingUndecodableError
+}
+
 /** Host-side placeholders; the host expands them, so their names stay as written. */
 export const HOST_PLACEHOLDER = /\{\{(?:secret|oauth):[^}]*\}\}/g
 const DECODER = new TextDecoder('utf-8')

@@ -89,6 +89,14 @@ export async function refreshProviderUsage(
   return task
 }
 
+/** Figures a provider's own connection brought, for one that is never asked; undefined takes them away. */
+export function putProviderUsage(providerId: string, usage: PlanUsageSnapshot | undefined, readAt: number): void {
+  if (usage) entries.set(providerId, { checkedAt: readAt, usage, readAt })
+  else if (!entries.delete(providerId)) return
+  publish?.(providerUsageState())
+  for (const listener of listeners) listener()
+}
+
 /** Test hook. */
 export function resetProviderUsage(): void {
   entries.clear()

@@ -277,6 +277,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
   runtimeConnection,
   loadProviderMissingPrompt,
   onAdoptDefaultSelection,
+  onChooseModel,
   onSelectSessionModel,
   onSetAutoCompactWindow,
   loadContextPanel,
@@ -351,6 +352,7 @@ export const AssistantUiThread = memo(function AssistantUiThread({
       runtimeConnection={runtimeConnection}
       loadProviderMissingPrompt={loadProviderMissingPrompt}
       onAdoptDefaultSelection={onAdoptDefaultSelection}
+      onChooseModel={readOnly ? undefined : onChooseModel}
       onSelectSessionModel={readOnly ? undefined : onSelectSessionModel}
       onSetAutoCompactWindow={readOnly ? undefined : onSetAutoCompactWindow}
       loadContextPanel={loadContextPanel}
@@ -424,6 +426,7 @@ function InteractiveAssistantUiThread({
   runtimeConnection,
   loadProviderMissingPrompt,
   onAdoptDefaultSelection,
+  onChooseModel,
   onSelectSessionModel,
   onSetAutoCompactWindow,
   loadContextPanel,
@@ -479,6 +482,8 @@ function InteractiveAssistantUiThread({
     onRewindToMessage,
     onEditFromMessage,
     onStartSideChat,
+    onChooseModel,
+    openSettings,
   })
   const [providerPrompt, setProviderPrompt] = useState<string | null>(null)
   // Draft text to put back into the composer after a send was intercepted by

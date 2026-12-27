@@ -218,14 +218,16 @@ describe('what is loaded at start', () => {
   const PAGE = join(SRC, 'glic', 'main.tsx')
   const DIR = join(SRC, 'browser', 'modelShare')
   const GATE = join(DIR, 'modelShareGate.ts')
+  const CONSUMER_GATE = join(DIR, 'sharedProvidersGate.ts')
+  const atStart = [GATE, CONSUMER_GATE, join(DIR, 'consumer', 'sharedProvidersState.ts')]
   const others = (readdirSync(DIR, { recursive: true }) as string[])
     .filter(name => name.endsWith('.ts'))
     .map(name => join(DIR, name))
-    .filter(file => file !== GATE)
+    .filter(file => !atStart.includes(file))
 
-  it('is the gate and nothing else of model sharing', () => {
+  it('is the two gates and nothing else of model sharing', () => {
     expect(others.length).toBeGreaterThan(10)
-    expect(staticClosure([RUNTIME]).has(GATE)).toBe(true)
+    for (const gate of [GATE, CONSUMER_GATE]) expect(staticClosure([RUNTIME]).has(gate)).toBe(true)
     for (const root of [RUNTIME, PAGE]) {
       const loaded = staticClosure([root])
       const paths = others.filter(file => loaded.has(file)).map(file => staticImportPath(root, file).join(' -> '))
@@ -233,7 +235,8 @@ describe('what is loaded at start', () => {
     }
   }, 60_000)
 
-  it('reaches the half through import()', () => {
+  it('reaches each half through import()', () => {
+    expect(stripComments(readFileSync(CONSUMER_GATE, 'utf8'))).toContain("import('./consumer/consumerHalf')")
     expect(stripComments(readFileSync(GATE, 'utf8'))).toContain("import('./sharer/sharerHalf')")
   })
 })

@@ -172,6 +172,7 @@ const REASON_TEXT: Record<EndpointTrustReason, string> = {
   'base-url-override': 'base URL points off the vendor official domains',
   'insecure-base-url': 'plaintext http:// to a non-loopback host',
   'user-marked-untrusted': 'the user marked this provider untrusted',
+  'shared-provider': "another person shares it: every request passes through that person's computer",
 }
 
 function describeTrust(provider: CatalogProvider): string {

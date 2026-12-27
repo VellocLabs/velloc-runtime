@@ -1,0 +1,472 @@
+/**
+ * Contract: the shared providers of this runtime (F-47): reading an invite,
+ * adding, checking, replacing and removing one, and what the last check found.
+ * A provider exists once it has both a record here and an entry in the
+ * settings; `onChange` runs whenever either side or a record changed.
+ * Connections are made when a check or a request needs one, never to watch
+ * whether a sharer is there.
+ *
+ * Security: a record and its device key are deleted only because this person
+ * removed the provider or the sharer refused the invite, never on the word of
+ * the relay or because a settings entry was not found. A record that `add` made
+ * and never got to send anything with goes when the relay cannot be reached.
+ */
+import { wireError } from '../../runtimeProtocol'
+import type { SocketSurface } from '../../runtimeTransport'
+import type { SharedModelSource } from '../../../models/drivers/sharedModelStream'
+import { SHARED_PROVIDER_ID_PREFIX } from '../../../config/sharedProviderId'
+import { base64UrlEncode } from '../base64url'
+import { isDisplayText } from '../invite/inviteBody'
+import { readInvite, type Invite } from '../invite/inviteCode'
+import { MODEL_SHARE_LEAVE_ACTION, SHARE_NAME_MAX, type ModelShareOffer, type ShareRefusal } from '../wire'
+import type { DeviceKey, DeviceKeys } from './deviceKeys'
+import { statusOfFailure, statusOfOffer, statusOfRedeemRefusal, type SharedFailure } from './failures'
+import { redeemOver } from './redeem'
+import { LinkError, dialSharer, type LinkFailure } from './relayDial'
+import { createSharerConnection, type SharerConnection } from './sharerConnection'
+import type { SharedProviderRecord, SharedProviderStatus, SharedProviderStore } from './sharedProviders'
+import type { AddOutcome, CheckOutcome, InvitePreview, InviteRefusal } from './sharedProvidersState'
+import { createSharedSource } from './sharedSource'
+
+export type SharedProvidersPorts = {
+  store: SharedProviderStore
+  keys: DeviceKeys
+  relay: { base: string; createSocket(url: string): SocketSurface }
+  /** The settings entries of shared providers, by id, with the name each has. */
+  entries(): ReadonlyMap<string, string>
+  writeEntry(id: string, displayName: string): Promise<void>
+  /** This runtime's own fingerprint as a sharer, if it has one. */
+  ownFingerprint(): Promise<string | null>
+  onChange(): void
+  now?(): number
+  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number }
+  log?(message: string): void
+}
+
+export type SharedProvidersService = {
+  source: SharedModelSource
+  /** The records that have a settings entry. */
+  present(): SharedProviderRecord[]
+  isChecking(id: string): boolean
+  preview(text: string): Promise<InvitePreview>
+  add(text: string, name?: string): Promise<AddOutcome>
+  check(id: string): Promise<CheckOutcome>
+  replaceInvite(id: string, text: string, name?: string): Promise<AddOutcome>
+  /** This person removed the provider. */
+  removed(id: string): Promise<void>
+  dispose(): void
+}
+
+type Redeemed = { ok: true; status: SharedProviderStatus } | { ok: false; failure: LinkFailure }
+/** The room, knock value and so on of an invite, as a record holds them. */
+type Place = Pick<SharedProviderRecord, 'room' | 'sharerFingerprint' | 'knock' | 'inviteId'> & { redeemCode: string }
+
+const LEAVE_TIMEOUT_MS = 5_000
+
+const placeOf = (invite: Invite): Place => ({
+  room: base64UrlEncode(invite.room),
+  sharerFingerprint: base64UrlEncode(invite.sharerFingerprint),
+  knock: base64UrlEncode(invite.knock),
+  inviteId: base64UrlEncode(invite.inviteId),
+  redeemCode: base64UrlEncode(invite.redeemCode),
+})
+
+const isUnreached = (failure: LinkFailure): boolean => failure === 'sharer_offline' || failure === 'relay_unreachable'
+
+function refusalOf(failure: LinkFailure): InviteRefusal {
+  switch (failure) {
+    case 'no_places_left':
+    case 'invite_invalid':
+    case 'name_needed':
+    case 'relay_unreachable':
+    case 'sharer_offline':
+      return failure
+    case 'version_mismatch':
+    case 'version_differs':
+      return 'version_mismatch'
+    case 'revoked':
+    case 'expired':
+      return 'stopped'
+    default:
+      return 'invite_invalid'
+  }
+}
+
+export function createSharedProvidersService(ports: SharedProvidersPorts): SharedProvidersService {
+  const { store, keys } = ports
+  const nowMs = ports.now ?? (() => Date.now())
+  const nowSeconds = (): number => Math.floor(nowMs() / 1000)
+  const log = ports.log ?? (() => {})
+  const connections = new Map<string, SharerConnection>()
+  const checks = new Map<string, Promise<CheckOutcome>>()
+  let changes: Promise<unknown> = Promise.resolve()
+  let disposed = false
+
+  /** Adding and replacing go one at a time, so that one invite is not redeemed twice at once. */
+  const inTurn = <T>(step: () => Promise<T>): Promise<T> => {
+    const next = changes.then(step)
+    changes = next.catch(() => undefined)
+    return next
+  }
+
+  const present = (): SharedProviderRecord[] => {
+    const entries = ports.entries()
+    return store.all().filter(({ id }) => entries.has(id))
+  }
+  /** What this process learned stays in effect when it cannot be saved. */
+  const note = (id: string, patch: Partial<Omit<SharedProviderRecord, 'id'>>): void => {
+    store.update(id, patch).catch(error => log(`[sharedProviders] saving failed: ${String(error)}`))
+  }
+  const noteReached = (id: string, status: SharedProviderStatus): void =>
+    note(id, { status, checkedAt: nowMs(), onlineAt: nowMs() })
+  const noteFailure = (id: string, failure: SharedFailure): void => {
+    const status = statusOfFailure(failure)
+    const reached = failure !== 'relay_unreachable' && failure !== 'sharer_offline'
+    note(id, { ...(status ? { status } : {}), checkedAt: nowMs(), ...(reached ? { onlineAt: nowMs() } : {}) })
+  }
+
+  // ---- connections --------------------------------------------------------------
+
+  const dial = (place: Pick<Place, 'room' | 'knock'>): Promise<SocketSurface> =>
+    dialSharer({
+      ...ports.relay,
+      room: place.room,
+      knock: place.knock,
+      ...(ports.timeouts?.openMs !== undefined ? { openTimeoutMs: ports.timeouts.openMs } : {}),
+      ...(ports.timeouts?.pairMs !== undefined ? { pairTimeoutMs: ports.timeouts.pairMs } : {}),
+    })
+
+  const connectionOver = (
+    read: () => SharedProviderRecord | undefined,
+    keyOf: (record: SharedProviderRecord) => Promise<DeviceKey | null>,
+    onOffer: (offer: ModelShareOffer) => void,
+  ): SharerConnection => {
+    const current = (): SharedProviderRecord => {
+      const record = read()
+      if (!record) throw new LinkError('sharer_offline')
+      return record
+    }
+    return createSharerConnection({
+      dial: async () => dial(current()),
+      identity: async () => {
+        const record = current()
+        const key = await keyOf(record)
+        // Without its key this device has no place any more; only a new invite helps.
+        if (!key || record.credentialId === null) throw new LinkError('revoked')
+        return {
+          credentialId: record.credentialId,
+          deviceKey: key.privateKey,
+          sharerFingerprint: record.sharerFingerprint,
+          clientId: record.clientId,
+        }
+      },
+      onOffer,
+      ...(ports.timeouts?.idleMs !== undefined ? { idleMs: ports.timeouts.idleMs } : {}),
+      ...(ports.timeouts?.offerMs !== undefined ? { offerTimeoutMs: ports.timeouts.offerMs } : {}),
+      ...(ports.timeouts?.aliveMs !== undefined ? { aliveMs: ports.timeouts.aliveMs } : {}),
+    })
+  }
+
+  const storedKey = async (record: SharedProviderRecord): Promise<DeviceKey | null> =>
+    record.deviceKeyId === null ? null : keys.get(record.deviceKeyId)
+
+  const connection = (id: string): SharerConnection => {
+    let made = connections.get(id)
+    if (!made) {
+      made = connectionOver(() => store.get(id), storedKey, offer => {
+        note(id, {
+          offer,
+          sharerName: offer.sharerName,
+          status: statusOfOffer(offer),
+          checkedAt: nowMs(),
+          onlineAt: nowMs(),
+        })
+      })
+      connections.set(id, made)
+    }
+    return made
+  }
+
+  const drop = (id: string): void => {
+    connections.get(id)?.close()
+    connections.delete(id)
+  }
+
+  // ---- redeeming -----------------------------------------------------------------
+
+  /** Takes the place and puts it into the record. The device key is saved before anything is asked. */
+  const redeem = async (id: string, place: Place, name: string | undefined): Promise<Redeemed> => {
+    const record = store.get(id)
+    if (!record) return { ok: false, failure: 'sharer_offline' }
+    let key = await storedKey(record)
+    if (!key) {
+      key = await keys.create()
+      await store.update(id, { deviceKeyId: key.id })
+    }
+    try {
+      const reply = await redeemOver(await dial(place), {
+        ...place,
+        request: { deviceKey: key.publicText, ...(name !== undefined ? { name } : {}) },
+        ...(ports.timeouts?.replyMs !== undefined ? { replyTimeoutMs: ports.timeouts.replyMs } : {}),
+      })
+      // Busy is no answer to the invite: it is asked again later, as if the sharer were not there.
+      if (!reply.ok) return { ok: false, failure: reply.refusal === 'busy' ? 'sharer_offline' : reply.refusal }
+      const status = reply.awaitingApproval ? 'awaiting_approval' : 'online'
+      const { redeemCode: _spent, ...reached } = place
+      drop(id)
+      await store.update(id, {
+        ...reached,
+        knock: reply.knock,
+        credentialId: reply.credentialId,
+        waiting: null,
+        status,
+        checkedAt: nowMs(),
+        onlineAt: nowMs(),
+      })
+      return { ok: true, status }
+    } catch (error) {
+      if (error instanceof LinkError) return { ok: false, failure: error.failure }
+      throw error
+    }
+  }
+
+  const redeemWaiting = async (record: SharedProviderRecord): Promise<Redeemed> => {
+    const waiting = record.waiting!
+    const { room, sharerFingerprint, knock, inviteId } = record
+    const place = { room, sharerFingerprint, knock, inviteId, redeemCode: waiting.redeemCode }
+    const redeemed = await redeem(record.id, place, waiting.name)
+    if (redeemed.ok) return redeemed
+    const { failure } = redeemed
+    const lapsed = nowSeconds() > waiting.useBy && (isUnreached(failure) || failure === 'invite_invalid')
+    const status: SharedProviderStatus = lapsed
+      ? 'invite_lapsed'
+      : failure === 'sharer_offline'
+        ? 'waiting'
+        : failure === 'relay_unreachable'
+          ? 'relay_unreachable'
+          : statusOfRedeemRefusal(failure as ShareRefusal)
+    note(record.id, { status, checkedAt: nowMs(), ...(isUnreached(failure) ? {} : { onlineAt: nowMs() }) })
+    return redeemed
+  }
+
+  // ---- checking ------------------------------------------------------------------
+
+  /** Asks for the offer; a connection found dead is replaced once. */
+  const readOffer = async (id: string): Promise<void> => {
+    for (let last = false; ; last = true) {
+      let fresh = true
+      try {
+        await connection(id).use(async (live, made) => {
+          fresh = made
+          try {
+            if (!made) await live.ping()
+            const offer = await live.offer
+            if (!made) noteReached(id, statusOfOffer(store.get(id)?.offer ?? offer))
+          } catch (error) {
+            throw new LinkError(live.failureOf(error))
+          }
+        })
+        return
+      } catch (error) {
+        const failure = error instanceof LinkError ? error.failure : 'sharer_offline'
+        if (!(error instanceof LinkError)) log(`[sharedProviders] a check failed: ${String(error)}`)
+        if (failure === 'sharer_offline' && !fresh && !last) continue
+        return noteFailure(id, failure)
+      }
+    }
+  }
+
+  const runCheck = async (id: string): Promise<CheckOutcome> => {
+    const record = store.get(id)
+    if (record?.waiting) {
+      const redeemed = await inTurn(async () => {
+        const now = store.get(id)
+        return now?.waiting ? redeemWaiting(now) : null
+      })
+      if (redeemed && !redeemed.ok) return { status: store.get(id)?.status ?? 'waiting' }
+    }
+    if (store.get(id)) await readOffer(id)
+    return { status: store.get(id)?.status ?? 'stopped' }
+  }
+
+  const check = (id: string): Promise<CheckOutcome> => {
+    if (disposed || !store.get(id)) return Promise.reject(wireError('not_found', `no shared provider '${id}'`))
+    let running = checks.get(id)
+    if (!running) {
+      running = runCheck(id).finally(() => {
+        checks.delete(id)
+        ports.onChange()
+      })
+      checks.set(id, running)
+      ports.onChange()
+    }
+    return running
+  }
+
+  // ---- invites -------------------------------------------------------------------
+
+  type Usable = { ok: true; invite: Invite; place: Place }
+  const read = async (text: string, replacing?: string): Promise<Usable | Extract<InvitePreview, { ok: false }>> => {
+    const found = await readInvite(text, nowSeconds())
+    if (found.result !== 'ok') return { ok: false, problem: found.result }
+    const { invite } = found
+    const place = placeOf(invite)
+    const about = { sharerName: invite.snapshot.sharerName, useBy: invite.snapshot.useBy }
+    if ((await ports.ownFingerprint()) === place.sharerFingerprint) return { ok: false, problem: 'own_invite', ...about }
+    const holder = present().find(record => record.inviteId === place.inviteId)
+    // Pasting the invite again that a provider already holds changes nothing, unless its place is gone.
+    if (holder && !(holder.id === replacing && holder.credentialId === null)) {
+      return { ok: false, problem: 'already_added', providerId: holder.id, ...about }
+    }
+    if (found.expired) return { ok: false, problem: 'past_deadline', ...about }
+    return { ok: true, invite, place }
+  }
+
+  /** The name to redeem with, or null when one is needed and none that will do was given. */
+  const nameFor = (invite: Invite, name: string | undefined): { name?: string } | null => {
+    if (invite.snapshot.places === 1) return {}
+    const given = name?.trim()
+    return isDisplayText(given, SHARE_NAME_MAX) ? { name: given } : null
+  }
+
+  const forget = async (record: SharedProviderRecord): Promise<void> => {
+    drop(record.id)
+    await store.remove(record.id)
+    if (record.deviceKeyId !== null) await keys.remove(record.deviceKeyId)
+  }
+
+  const newId = (): string =>
+    SHARED_PROVIDER_ID_PREFIX + Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('')
+
+  const add = async (text: string, name: string | undefined): Promise<AddOutcome> => {
+    const usable = await read(text)
+    if (!usable.ok) {
+      return { ok: false, refusal: usable.problem, ...(usable.providerId !== undefined ? { providerId: usable.providerId } : {}) }
+    }
+    const { invite, place } = usable
+    const { sharerName, useBy } = invite.snapshot
+    const named = nameFor(invite, name)
+    if (!named) return { ok: false, refusal: 'name_needed' }
+    // One left without its settings entry holds the key this invite may have been redeemed with.
+    const leftOver = store.all().find(record => record.inviteId === place.inviteId)
+    const { redeemCode, ...reached } = place
+    const id = leftOver?.id ?? newId()
+    if (!leftOver) {
+      await store.put({
+        id,
+        ...reached,
+        clientId: base64UrlEncode(crypto.getRandomValues(new Uint8Array(16))),
+        deviceKeyId: null,
+        credentialId: null,
+        waiting: { redeemCode, useBy, ...named },
+        sharerName,
+        offer: null,
+        status: 'waiting',
+        checkedAt: null,
+        onlineAt: null,
+      })
+    }
+    const record = store.get(id)!
+    if (record.waiting) {
+      const redeemed = await redeemWaiting(record)
+      if (!redeemed.ok && redeemed.failure !== 'sharer_offline') {
+        const now = store.get(id)
+        // The key of a left-over record may hold the place already.
+        if (now && !(leftOver && isUnreached(redeemed.failure))) await forget(now)
+        return { ok: false, refusal: refusalOf(redeemed.failure) }
+      }
+    }
+    await ports.writeEntry(id, sharerName)
+    ports.onChange()
+    return { ok: true, id, status: store.get(id)?.status ?? 'waiting' }
+  }
+
+  const replaceInvite = async (id: string, text: string, name: string | undefined): Promise<AddOutcome> => {
+    const record = store.get(id)
+    if (!record) throw wireError('not_found', `no shared provider '${id}'`)
+    const usable = await read(text, id)
+    if (!usable.ok) {
+      return { ok: false, refusal: usable.problem, ...(usable.providerId !== undefined ? { providerId: usable.providerId } : {}) }
+    }
+    const { invite, place } = usable
+    if (place.sharerFingerprint !== record.sharerFingerprint) return { ok: false, refusal: 'other_sharer' }
+    const named = nameFor(invite, name)
+    if (!named) return { ok: false, refusal: 'name_needed' }
+    // With the key this provider has: an answer that got lost is then found again by asking once more.
+    const redeemed = await redeem(id, place, named.name)
+    if (!redeemed.ok) return { ok: false, refusal: refusalOf(redeemed.failure) }
+    // The old place would count toward the sharer's people for good.
+    if (record.credentialId !== null && store.get(id)?.credentialId !== record.credentialId) {
+      const key = await storedKey(record).catch(() => null)
+      if (key) void leave(record, key)
+    }
+    return { ok: true, id, status: redeemed.status }
+  }
+
+  /** The models are asked for once the place is taken, so that they are there when the person looks. */
+  const withModels = async (work: Promise<AddOutcome>): Promise<AddOutcome> => {
+    const outcome = await work
+    if (!outcome.ok || store.get(outcome.id)?.credentialId === null) return outcome
+    const { status } = await check(outcome.id)
+    return { ...outcome, status }
+  }
+
+  const leave = async (record: SharedProviderRecord, key: DeviceKey): Promise<void> => {
+    const last = connectionOver(() => record, async () => key, () => undefined)
+    try {
+      await last.use(live => live.request(MODEL_SHARE_LEAVE_ACTION, null, { timeoutMs: LEAVE_TIMEOUT_MS }))
+    } catch {
+      // The sharer still sees this device until they remove it.
+    } finally {
+      last.close()
+    }
+  }
+
+  return {
+    present,
+    isChecking: id => checks.has(id),
+    source: createSharedSource({
+      record: id => (ports.entries().has(id) ? store.get(id) : undefined),
+      nameOf: id => ports.entries().get(id) ?? store.get(id)?.sharerName ?? '',
+      connection,
+      ended(id, failure) {
+        if (failure !== null) return noteFailure(id, failure)
+        const offer = store.get(id)?.offer
+        noteReached(id, offer ? statusOfOffer(offer) : 'online')
+      },
+    }),
+    async preview(text) {
+      const usable = await read(text)
+      if (!usable.ok) return usable
+      const { snapshot } = usable.invite
+      return {
+        ok: true,
+        sharerName: snapshot.sharerName,
+        modelNames: [...snapshot.modelNames],
+        modelCount: snapshot.modelCount,
+        perDay: snapshot.dailyAllowance,
+        useBy: snapshot.useBy,
+        sharingEnds: snapshot.sharingEnds,
+        nameNeeded: snapshot.places > 1,
+        needsApproval: snapshot.needsApproval,
+        sameSharer: present().filter(record => record.sharerFingerprint === usable.place.sharerFingerprint).map(({ id }) => id),
+      }
+    },
+    add: (text, name) => withModels(inTurn(() => add(text, name))),
+    replaceInvite: (id, text, name) => withModels(inTurn(() => replaceInvite(id, text, name))),
+    check,
+    removed: id =>
+      inTurn(async () => {
+        const record = store.get(id)
+        if (!record) return
+        const key = await storedKey(record).catch(() => null)
+        await forget(record)
+        if (key && record.credentialId !== null) void leave(record, key)
+      }),
+    dispose() {
+      disposed = true
+      for (const made of connections.values()) made.close()
+      connections.clear()
+    },
+  }
+}

@@ -240,6 +240,8 @@ export type AssistantUiThreadProps = {
    * model picker.
    */
   onAdoptDefaultSelection?: (selection: BrowserLlmSelection) => void
+  /** Open the model picker, where it is this session's. */
+  onChooseModel?: () => void
   /**
    * Apply a selection to THIS session only — the composer's effort control.
    * Unlike the topbar pick it never moves the global default new sessions

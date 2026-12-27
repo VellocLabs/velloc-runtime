@@ -1,0 +1,86 @@
+/**
+ * Contract: what the `sharedProviders` capability answers and publishes
+ * (F-47). It holds everything a screen shows about the models other people
+ * share with this person, and none of the secrets it takes to reach them.
+ */
+import type { InviteFailure } from '../invite/inviteCode'
+import type { ShareTier } from '../wire'
+import type { SharedProviderRecord, SharedProviderStatus } from './sharedProviders'
+
+export const SHARED_PROVIDERS_CAPABILITY = 'sharedProviders'
+export const SHARED_PROVIDERS_TOPIC = 'sharedProviders/state'
+export const SHARED_PROVIDERS_EVENT = 'state'
+
+export type SharedProviderView = {
+  id: string
+  sharerName: string
+  status: SharedProviderStatus
+  checking: boolean
+  /** Epoch ms; null: not yet. */
+  checkedAt: number | null
+  onlineAt: number | null
+  /** Set while the invite is still to be redeemed; unix seconds. */
+  redeemBy: number | null
+  allowance: { tier: ShareTier; perDay: number; usedPercent: number; resetsAt: number; sharingEnds: number } | null
+  models: { row: string; displayName: string; contextLength: number }[]
+}
+export type SharedProvidersState = { providers: SharedProviderView[] }
+
+export function viewOf(record: SharedProviderRecord, checking: boolean): SharedProviderView {
+  const { offer } = record
+  return {
+    id: record.id,
+    sharerName: record.sharerName,
+    status: record.status,
+    checking,
+    checkedAt: record.checkedAt,
+    onlineAt: record.onlineAt,
+    redeemBy: record.waiting?.useBy ?? null,
+    allowance: offer && {
+      tier: offer.tier,
+      perDay: offer.dailyAllowance,
+      usedPercent: offer.usedPercent,
+      resetsAt: offer.resetsAt,
+      sharingEnds: offer.sharingEnds,
+    },
+    models: (offer?.models ?? []).map(({ row, displayName, contextLength }) => ({ row, displayName, contextLength })),
+  }
+}
+
+/** Why an invite cannot be used here, as far as this device can tell by itself. */
+export type InviteProblem = InviteFailure | 'own_invite' | 'already_added' | 'past_deadline'
+
+export type InvitePreview =
+  | { ok: false; problem: InviteProblem; providerId?: string; sharerName?: string; useBy?: number }
+  | {
+      ok: true
+      sharerName: string
+      modelNames: string[]
+      modelCount: number
+      perDay: number
+      useBy: number
+      sharingEnds: number
+      /** The person has to say what they call themselves. */
+      nameNeeded: boolean
+      needsApproval: boolean
+      /** Providers already added from the same sharer: this invite can replace theirs. */
+      sameSharer: string[]
+    }
+
+/** `waiting`: the sharer was not reached; the invite is redeemed at a later check. */
+export type InviteRefusal =
+  | InviteProblem
+  | 'name_needed'
+  | 'other_sharer'
+  | 'no_places_left'
+  | 'invite_invalid'
+  | 'version_mismatch'
+  | 'relay_unreachable'
+  | 'sharer_offline'
+  | 'stopped'
+
+export type AddOutcome =
+  | { ok: true; id: string; status: SharedProviderStatus }
+  | { ok: false; refusal: InviteRefusal; providerId?: string }
+
+export type CheckOutcome = { status: SharedProviderStatus }

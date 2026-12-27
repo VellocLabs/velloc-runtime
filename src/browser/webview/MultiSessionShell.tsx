@@ -1291,7 +1291,7 @@ export function MultiSessionShell({
 
   const {
     handleTopbarSelectModel, handleSessionSelectModel, handleSetAutoCompactWindow,
-    modelPickerOpenToken, handleAdoptDefaultSelection, topbarSelection, routeMember,
+    modelPickerOpenToken, handleAdoptDefaultSelection, handleChooseModel, topbarSelection, routeMember,
   } = useShellModelSelection({
     hostBridgeTransport, settingsBridge, runtimeCapabilities, terminalConnection,
     setBrowserDefaultSelection, globalDefaultSelectionRef, globalDefaultMirror,
@@ -1489,7 +1489,7 @@ export function MultiSessionShell({
     handleDeleteThread, retitleSession, handlePendingQuestionsChange, openNewSession,
     handleOpenSettings, handleOpenPluginSettings, modPanesDocked, sessionCardsDocked,
     sessionCardsFit, sessionCardsPopoverOpen, closeSessionCardsPopover,
-    handleLoadProviderMissingPrompt, handleAdoptDefaultSelection, handleSessionSelectModel,
+    handleLoadProviderMissingPrompt, handleAdoptDefaultSelection, handleChooseModel, handleSessionSelectModel,
     handleSetAutoCompactWindow, loadContextPanelForSession, pickFolder: pickHostFolder, handleSelectProjectFolder, handleOpenProjectFolder,
     handleRevealProjectFolder, sessionDraftBySessionId, composerInsert, handleComposerEdit,
     interceptComposerText,

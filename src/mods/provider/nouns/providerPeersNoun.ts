@@ -54,7 +54,7 @@ export type PeerInstance = {
   router: boolean
   /** The router that manages the instance's definition, if one does. */
   managedBy?: string
-  source: Peer['source']
+  source: Peer['source'] | 'shared'
   connected: boolean
   defaultModel?: string
   models: readonly PeerModel[]
@@ -103,7 +103,8 @@ export function peersTableFor(routerId: string, deps: PeersTableDeps): Peer[] {
   const recognizes = deps.recognizesOf?.(routerId)
   const peers: Peer[] = []
   for (const instance of deps.instances()) {
-    if (instance.router || instance.id === routerId) continue
+    // A router cannot send to a model another person shares (F-47).
+    if (instance.router || instance.source === 'shared' || instance.id === routerId) continue
     if (!routerReaches(routerId, routesTo, instance)) continue
     peers.push({
       id: instance.id,
@@ -227,7 +228,7 @@ export function runtimePeerInstances(): PeerInstance[] {
       ...(name ? { name } : {}),
       router: definition?.router === true || definition?.catalogMod?.kind === 'router',
       ...(definition?.catalogMod?.managedBy !== undefined ? { managedBy: definition.catalogMod.managedBy } : {}),
-      source: definition?.catalogMod || config?.source === 'mod' ? 'mod' : config?.isCustomProvider ? 'custom' : 'builtin',
+      source: definition?.sharedBy !== undefined ? 'shared' : definition?.catalogMod || config?.source === 'mod' ? 'mod' : config?.isCustomProvider ? 'custom' : 'builtin',
       connected: isProviderSetUp(id),
       ...(defaultModel ? { defaultModel } : {}),
       models: modelsOf(id, config, () => pickedOnRow(id)),

@@ -529,6 +529,50 @@ export const ko: Messages = {
   'providerIssue.queued.title': '제공업체 혼잡 — 요청 대기 중',
   'providerIssue.queued.summary':
     '요청이 제공업체 동시 실행 대기열에서 기한이 지날 때까지 대기했으며 제공업체에 도달하지 못했습니다. {product}은(는) 자동으로 재시도한 후 API 오류를 표시합니다.',
+  'providerIssue.shared.sharerOffline.title': '{name} 님이 온라인 상태가 아닙니다',
+  'providerIssue.shared.sharerOffline.summary':
+    '{name} 님의 {product} 앱이 실행 중이 아니거나 오프라인이 되었습니다. 공유 모델은 앱이 실행 중일 때만 작동합니다. 나중에 다시 시도하거나 다른 모델을 선택하세요.',
+  'providerIssue.shared.versionMismatch.title': '{name} 님의 {product} 버전이 다릅니다',
+  'providerIssue.shared.versionMismatch.summary':
+    '공유는 두 컴퓨터가 같은 버전을 실행할 때만 작동합니다. 여기의 {product} 앱을 업데이트하고 {name} 님에게도 업데이트를 요청한 다음 다시 시도하세요.',
+  'providerIssue.shared.allowanceUsedUp.title': '오늘의 사용 한도를 모두 썼습니다',
+  'providerIssue.shared.allowanceUsedUp.summary':
+    '{name} 님이 준 오늘의 사용 한도를 모두 썼습니다. {time}에 다시 시작됩니다. 계속 작업하려면 다른 모델을 선택하세요.',
+  'providerIssue.shared.allowanceUsedUp.summaryNoTime':
+    '{name} 님이 준 오늘의 사용 한도를 모두 썼습니다. 내일 다시 시작됩니다. 계속 작업하려면 다른 모델을 선택하세요.',
+  'providerIssue.shared.paused.title': '{name} 님의 공유가 일시 중지되었습니다',
+  'providerIssue.shared.paused.summary':
+    '{name} 님이 다시 시작할 때까지 요청을 받지 않습니다. {name} 님에게 문의하거나 다른 모델을 선택하세요.',
+  'providerIssue.shared.awaitingApproval.title': '{name} 님이 아직 승인하지 않았습니다',
+  'providerIssue.shared.awaitingApproval.summary':
+    '{name} 님이 승인하면 이 모델을 사용할 수 있습니다.',
+  'providerIssue.shared.stopped.title': '{name} 님이 공유를 중지했습니다',
+  'providerIssue.shared.stopped.summary':
+    '더 이상 요청을 받지 않습니다. 이 모델을 다시 사용하려면 {name} 님에게 새 초대를 요청해 링크를 열거나 이 제공업체의 설정에 붙여 넣으세요.',
+  'providerIssue.shared.ended.title': '{name} 님의 공유가 종료되었습니다',
+  'providerIssue.shared.ended.summary':
+    '{date}에 종료되었습니다. {name} 님에게 연장을 요청하세요. 연장되면 자동으로 다시 작동합니다.',
+  'providerIssue.shared.ended.summaryNoDate':
+    '{name} 님에게 연장을 요청하세요. 연장되면 자동으로 다시 작동합니다.',
+  'providerIssue.shared.modelWithdrawn.title': '이 모델은 더 이상 공유되지 않습니다',
+  'providerIssue.shared.modelWithdrawn.summary':
+    '{name} 님이 {model} 모델을 더 이상 공유하지 않습니다. 다른 모델을 선택하세요.',
+  'providerIssue.shared.modelWithdrawn.summaryNoModel':
+    '{name} 님이 이 모델을 더 이상 공유하지 않습니다. 다른 모델을 선택하세요.',
+  'providerIssue.shared.busy.title': '{name} 님의 {product} 앱이 사용 중입니다',
+  'providerIssue.shared.busy.summary':
+    '한 번에 받을 수 있는 만큼의 요청을 처리하고 있으며, {product} 앱이 이미 다시 시도했습니다. 잠시 기다린 후 다시 시도하세요.',
+  'providerIssue.shared.sharerProvider.title': '{name} 님의 제공업체가 요청을 거부했습니다',
+  'providerIssue.shared.sharerProvider.summary':
+    '제공업체가 {name} 님 계정의 요청을 받아들이지 않았습니다. 사용자의 설정에는 문제가 없습니다. 나중에 다시 시도하거나 {name} 님에게 알리세요.',
+  'providerIssue.shared.tooLarge.title': '요청이 공유 모델에 비해 너무 큽니다',
+  'providerIssue.shared.tooLarge.summary':
+    '이 요청은 {name} 님의 {product} 앱이 공유 모델에 허용하는 크기를 넘습니다. /compact를 실행해 대화를 줄인 다음 다시 시도하세요.',
+  'providerIssue.shared.relayUnreachable.title': '중계 서버에 연결할 수 없습니다',
+  'providerIssue.shared.relayUnreachable.summary':
+    '요청이 이 컴퓨터의 네트워크를 벗어나지 못했습니다. 연결 또는 프록시를 확인한 다음 다시 시도하세요.',
+  'providerIssue.shared.chooseModel': '다른 모델 선택',
+  'providerIssue.shared.openSettings': '제공업체 설정 열기',
   'providerIssue.localStreamLimit.title': '열린 모델 요청이 너무 많음',
   'providerIssue.localStreamLimit.summary':
     '이미 열린 모델 요청이 너무 많아 {product}이(가) 이 요청을 보내지 않았습니다. 제공업체 오류가 아니며, 제공업체를 바꿔도 해결되지 않습니다. 실행 중인 다른 세션을 끝내거나 중지하거나 1분 정도 기다린 뒤 "다시 시도"를 선택하세요.',
@@ -1422,6 +1466,8 @@ export const ko: Messages = {
   'tokenUsage.windowShort.daily': '일일 한도',
   'tokenUsage.windowShort.weekly': '주간 한도',
   'tokenUsage.windowShort.monthly': '월간 한도',
+  'tokenUsage.window.sharedAllowance': '공유 모델의 오늘 사용 한도',
+  'tokenUsage.windowShort.sharedAllowance': '공유 모델의 오늘 사용 한도',
   'tokenUsage.window.freeRequests': '오늘의 무료 모델 요청',
   'tokenUsage.windowShort.freeRequests': '무료 모델 요청',
   'tokenUsage.amountSummary': '{label} {amount}',
@@ -1892,6 +1938,7 @@ export const ko: Messages = {
   'sessionRail.memory.cancel': '취소',
 
   // ── 대화 구분선과 제공업체 오류 배너 ──────────────────────────────────
+  'thread.sharedBusyRetry': '{name} 님의 {product} 앱을 기다리는 중…',
   'thread.providerRequestFailed': '제공업체 요청이 실패했습니다',
   'thread.tryAgain': '다시 시도',
   'thread.compactedConversation': '대화를 압축했습니다',

@@ -7,6 +7,7 @@
  * the default everywhere, request-time classification included.
  */
 import { isCustomBackendId } from '../config/customProviderRegistry'
+import { isSharedProviderId } from '../config/sharedProviderId'
 import { classifyEndpoint } from '../models/endpoints/endpointTrust'
 import { NEXUS_MODEL_CONFIG } from '../config/nexusModelConfig'
 import type { NexusProvidersSettings } from './settingsTypes'
@@ -51,6 +52,7 @@ export function defaultProviderTrust(
   providers: NexusProvidersSettings | undefined,
   providerId: string,
 ): ProviderTrust {
+  if (isSharedProviderId(providerId)) return 'untrusted'
   const config = providers?.configs?.[providerId]
   if (config) {
     // A configured `custom-*` slot without the marker is a legacy "Custom
@@ -75,6 +77,8 @@ export function resolveProviderTrust(
   providers: NexusProvidersSettings | undefined,
   providerId: string,
 ): ProviderTrust {
+  // Another person's computer handles the request, whatever is stored (F-47).
+  if (isSharedProviderId(providerId)) return 'untrusted'
   const config = providers?.configs?.[providerId]
   if (config?.trust === 'trusted' || config?.trust === 'untrusted') {
     return config.trust

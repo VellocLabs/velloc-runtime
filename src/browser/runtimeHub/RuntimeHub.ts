@@ -106,6 +106,7 @@ import { appViewClientGone } from '../../mods/app/appSurfaceRegistry'
 import { knownProjectRoots, type SessionProjectRoot } from './knownProjects'
 import { registerBrowserViewCapability, type BrowserViewController } from './browserViewCapability'
 import { registerModelShareGate, type ModelShareGate } from '../modelShare/modelShareGate'
+import { registerSharedProvidersGate, type SharedProvidersGate } from '../modelShare/sharedProvidersGate'
 import { readLayerFresh, updateSectionInSource } from '../../settings/settingsStore'
 import { PresenceTable, isDesktopWindow, registerPresenceCapability, type PresenceChange } from './presence'
 import {
@@ -257,6 +258,7 @@ export class RuntimeHub {
   readonly browserView: BrowserViewController
   /** Whether this person shares models with others (F-47). */
   readonly modelShare: ModelShareGate
+  readonly sharedProviders: SharedProvidersGate
   private relayErrorText: string | undefined
   private readonly pluginUpdates: { dispose(): void }
   private readonly renderCache: { dispose(): void }
@@ -566,16 +568,28 @@ export class RuntimeHub {
       runtimeVersion: host.runtimeVersion,
       readOn: () => this.readUserSwitch('modelSharing'),
       writeOn: on => this.writeUserSwitch('modelSharing', on),
-      relayOverride: async () =>
-        (await readLayerFresh('userSettings', { homeDir: await this.settingsHome('modelSharingRelay') }, this.context.fs))
-          .settings.modelSharingRelay,
+      relayOverride: () => this.modelShareRelay(),
+      createSocket: url => new WebSocket(url),
+      log: message => traceLine(message, { level: 'info' }),
+    })
+    // The models other people share with this person (F-47): loaded once there are any, on beta.
+    this.sharedProviders = registerSharedProvidersGate(this.registry, this.broker, {
+      context: () => this.context,
+      relayOverride: () => this.modelShareRelay(),
       createSocket: url => new WebSocket(url),
       log: message => traceLine(message, { level: 'info' }),
     })
     if (transport) {
       void this.ensureHomeDir()
       void this.modelShare.boot()
+      void this.sharedProviders.boot()
     }
+  }
+
+  /** The relay a developer set for tests; `modelShareGate.ts` takes one on this machine only. */
+  private async modelShareRelay(): Promise<unknown> {
+    const homeDir = await this.settingsHome('modelSharingRelay')
+    return (await readLayerFresh('userSettings', { homeDir }, this.context.fs)).settings.modelSharingRelay
   }
 
   /** An on/off user setting, read from disk; rejects while the home folder is unknown. */
@@ -722,6 +736,7 @@ export class RuntimeHub {
       void retryProviderHealthLedgerLoad()
       void this.ensureHomeDir()
       void this.modelShare?.boot()
+      void this.sharedProviders?.boot()
     }
   }
 
@@ -843,6 +858,7 @@ export class RuntimeHub {
     this.composerHint.dispose()
     this.browserView.dispose()
     this.modelShare.dispose()
+    this.sharedProviders.dispose()
     this.stopNotingProviderConfigs()
     this.connections.dispose(code)
   }

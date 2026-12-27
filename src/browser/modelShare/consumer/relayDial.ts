@@ -1,0 +1,116 @@
+/**
+ * Contract: the consumer's way through the relay (F-47). `dialSharer` opens
+ * one connection, shows its knock value and resolves with the socket once the
+ * relay has paired it with a leg of the sharer. It dials once and never again;
+ * whether to try again is the caller's to decide.
+ *
+ * Security: the relay's word is a hint only. That it lets nobody in says
+ * neither that the sharer is offline nor that this device was removed, and
+ * nothing is ever deleted because of it. The knock value travels in the first
+ * message, never in the address.
+ */
+import type { SocketSurface } from '../../runtimeTransport'
+import { base64UrlDecode } from '../base64url'
+import { CLOSE_VERSION_UNSUPPORTED } from '../channel'
+import { CLOSE_SHARE_REFUSED, isShareRefusal, type ShareRefusal } from '../wire'
+
+/** Why no usable connection came of it, or why one ended; a `ShareRefusal` is the sharer's own word. */
+export type LinkFailure = 'relay_unreachable' | 'sharer_offline' | 'version_mismatch' | ShareRefusal
+
+export class LinkError extends Error {
+  constructor(readonly failure: LinkFailure) {
+    super(`shared model connection: ${failure}`)
+    this.name = 'LinkError'
+  }
+}
+
+export type DialOptions = {
+  /** `wss://host`, without a trailing slash. */
+  base: string
+  /** Both base64url. */
+  room: string
+  knock: string
+  createSocket(url: string): SocketSurface
+  openTimeoutMs?: number
+  pairTimeoutMs?: number
+  heartbeatMs?: number
+}
+
+const OPEN_TIMEOUT_MS = 10_000
+/** The relay gives up on a leg nobody claimed after about ten seconds. */
+const PAIR_TIMEOUT_MS = 15_000
+const HEARTBEAT_MS = 30_000
+const CLOSE_NOT_ADMITTED = 4001
+const CLOSE_NOT_CLAIMED = 4002
+
+const isPaired = (data: unknown): boolean => {
+  if (typeof data !== 'string') return false
+  try {
+    return (JSON.parse(data) as { t?: unknown } | null)?.t === 'paired'
+  } catch {
+    return false
+  }
+}
+
+const hex = (bytes: Uint8Array): string => Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+
+export function dialSharer(options: DialOptions): Promise<SocketSurface> {
+  return new Promise((resolve, reject) => {
+    let socket: SocketSurface
+    try {
+      socket = options.createSocket(`${options.base}/r/${hex(base64UrlDecode(options.room)!)}/rt`)
+    } catch {
+      reject(new LinkError('relay_unreachable'))
+      return
+    }
+    let opened = false
+    let timer: ReturnType<typeof setTimeout>
+    const settle = (): void => {
+      clearTimeout(timer)
+      socket.removeEventListener('open', onOpen)
+      socket.removeEventListener('message', onMessage)
+      socket.removeEventListener('close', onClose)
+      socket.removeEventListener('error', onError)
+    }
+    const fail = (failure: LinkFailure): void => {
+      settle()
+      try {
+        socket.close(1000)
+      } catch {
+        /* already gone */
+      }
+      reject(new LinkError(failure))
+    }
+    const onOpen = (): void => {
+      opened = true
+      clearTimeout(timer)
+      timer = setTimeout(() => fail('sharer_offline'), options.pairTimeoutMs ?? PAIR_TIMEOUT_MS)
+      socket.send(JSON.stringify({ t: 'knock', value: options.knock }))
+    }
+    const onMessage = (event: MessageEvent): void => {
+      if (!isPaired(event.data)) return
+      settle()
+      const beat = setInterval(() => socket.send('ping'), options.heartbeatMs ?? HEARTBEAT_MS)
+      socket.addEventListener('close', () => clearInterval(beat))
+      resolve(socket)
+    }
+    const onClose = (event: CloseEvent): void =>
+      fail(opened && (event.code === CLOSE_NOT_ADMITTED || event.code === CLOSE_NOT_CLAIMED) ? 'sharer_offline' : 'relay_unreachable')
+    const onError = (): void => {
+      // Its close follows and carries the code; an error with none after it runs into the timeout.
+      if (socket.readyState === 3) fail('relay_unreachable')
+    }
+    timer = setTimeout(() => fail('relay_unreachable'), options.openTimeoutMs ?? OPEN_TIMEOUT_MS)
+    socket.addEventListener('open', onOpen)
+    socket.addEventListener('message', onMessage)
+    socket.addEventListener('close', onClose)
+    socket.addEventListener('error', onError)
+  })
+}
+
+/** What the end of an encrypted channel means. Only a refusal sealed by the sharer is taken as one. */
+export function failureOfClose(event: { code?: number; reason?: string; wasClean?: boolean }): LinkFailure {
+  if (event.code === CLOSE_VERSION_UNSUPPORTED) return 'version_mismatch'
+  if (event.code === CLOSE_SHARE_REFUSED && event.wasClean && isShareRefusal(event.reason)) return event.reason
+  return 'sharer_offline'
+}

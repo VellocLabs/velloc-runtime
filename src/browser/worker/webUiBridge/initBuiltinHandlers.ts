@@ -70,6 +70,7 @@ import { isWireError, wireError, type WireError } from '../../runtimeProtocol'
 import { resolveHomeDirViaBridgeShared } from '../../../utils/resolveHomeDirViaBridge'
 import { warnWhenLong } from '../../../utils/warnWhenLong'
 import { withProviderUserAgents } from '../../../config/providerUserAgent'
+import { sharedProviderRemoved } from '../../modelShare/sharedProvidersGate'
 import { withProviderSecretMirror } from '../../../config/providerSecrets'
 import { refreshBrokerProviderBaseUrls } from '../brokerProviderView'
 import {
@@ -700,6 +701,7 @@ function providersAdapterContext(
     staleEntryIds,
     dismissRemovedNotice,
     clearPeerState: clearProviderState,
+    onRemoved: sharedProviderRemoved,
     // A provider mod's options reload every session's plugins, as the
     // Plugins page's option write does.
     reloadPluginsOnAllSessions: () => ctx.reloadPluginsOnAllSessions?.(),

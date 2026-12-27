@@ -529,6 +529,50 @@ export const zh: Messages = {
   'providerIssue.queued.title': '服务商繁忙——请求已排队',
   'providerIssue.queued.summary':
     '该请求在服务商的并发队列中一直等到超过截止时间，从未到达服务商。{product} 会先自动重试，然后再显示该 API 错误。',
+  'providerIssue.shared.sharerOffline.title': '{name} 不在线',
+  'providerIssue.shared.sharerOffline.summary':
+    '{name} 的 {product} 没有运行或已离线。共享的模型只有在它运行时才能使用。请稍后重试，或选择其他模型。',
+  'providerIssue.shared.versionMismatch.title': '{name} 的 {product} 版本不同',
+  'providerIssue.shared.versionMismatch.summary':
+    '只有两台电脑运行相同版本时才能共享。请更新这里的 {product}，并请 {name} 也更新，然后重试。',
+  'providerIssue.shared.allowanceUsedUp.title': '今天的额度已用完',
+  'providerIssue.shared.allowanceUsedUp.summary':
+    '{name} 给你的今日额度已用完，将在 {time} 重新开始。要继续工作，请选择其他模型。',
+  'providerIssue.shared.allowanceUsedUp.summaryNoTime':
+    '{name} 给你的今日额度已用完，明天重新开始。要继续工作，请选择其他模型。',
+  'providerIssue.shared.paused.title': '{name} 的共享已暂停',
+  'providerIssue.shared.paused.summary':
+    '在 {name} 恢复之前不接受请求。请联系 {name}，或选择其他模型。',
+  'providerIssue.shared.awaitingApproval.title': '{name} 还没有让你加入',
+  'providerIssue.shared.awaitingApproval.summary':
+    '{name} 同意之后，你就可以使用这些模型。',
+  'providerIssue.shared.stopped.title': '{name} 已停止与你共享',
+  'providerIssue.shared.stopped.summary':
+    '不再接受请求。要再次使用这些模型，请向 {name} 索取新邀请并打开其链接，或将它粘贴到此服务商的设置中。',
+  'providerIssue.shared.ended.title': '{name} 的共享已结束',
+  'providerIssue.shared.ended.summary':
+    '已于 {date} 结束。请 {name} 延长期限，之后会自动恢复可用。',
+  'providerIssue.shared.ended.summaryNoDate':
+    '请 {name} 延长期限，之后会自动恢复可用。',
+  'providerIssue.shared.modelWithdrawn.title': '此模型不再共享',
+  'providerIssue.shared.modelWithdrawn.summary':
+    '{name} 不再共享 {model}。请选择其他模型。',
+  'providerIssue.shared.modelWithdrawn.summaryNoModel':
+    '{name} 不再共享此模型。请选择其他模型。',
+  'providerIssue.shared.busy.title': '{name} 的 {product} 正忙',
+  'providerIssue.shared.busy.summary':
+    '它同时处理的请求已达上限，{product} 已自动重试过。请稍等片刻再试。',
+  'providerIssue.shared.sharerProvider.title': '{name} 的服务商拒绝了请求',
+  'providerIssue.shared.sharerProvider.summary':
+    '服务商没有接受来自 {name} 账户的请求。你的设置没有问题。请稍后重试，或告诉 {name}。',
+  'providerIssue.shared.tooLarge.title': '请求对共享的模型来说太大',
+  'providerIssue.shared.tooLarge.summary':
+    '此请求超过了 {name} 的 {product} 对共享模型接受的大小。请运行 /compact 缩短对话，然后重试。',
+  'providerIssue.shared.relayUnreachable.title': '无法连接中继服务器',
+  'providerIssue.shared.relayUnreachable.summary':
+    '请求没有离开这台电脑的网络。请检查网络连接或代理，然后重试。',
+  'providerIssue.shared.chooseModel': '选择其他模型',
+  'providerIssue.shared.openSettings': '打开服务商设置',
   'providerIssue.localStreamLimit.title': '打开的模型请求过多',
   'providerIssue.localStreamLimit.summary':
     '{product} 没有发送这个请求，因为已打开的模型请求过多。这不是服务商的错误，切换服务商也无济于事。请结束或停止其他正在运行的会话，或等待一分钟，然后选择“重试”。',
@@ -1420,6 +1464,8 @@ export const zh: Messages = {
   'tokenUsage.windowShort.daily': '每日限额',
   'tokenUsage.windowShort.weekly': '每周限额',
   'tokenUsage.windowShort.monthly': '每月限额',
+  'tokenUsage.window.sharedAllowance': '共享模型的今日额度',
+  'tokenUsage.windowShort.sharedAllowance': '共享模型的今日额度',
   'tokenUsage.window.freeRequests': '今日免费模型请求',
   'tokenUsage.windowShort.freeRequests': '免费模型请求',
   'tokenUsage.amountSummary': '{label} {amount}',
@@ -1887,6 +1933,7 @@ export const zh: Messages = {
   'sessionRail.memory.cancel': '取消',
 
   // ── 对话分隔条与服务商错误提示 ────────────────────────────────────────
+  'thread.sharedBusyRetry': '正在等待 {name} 的 {product}…',
   'thread.providerRequestFailed': '服务商请求失败',
   'thread.tryAgain': '重试',
   'thread.compactedConversation': '对话已压缩',

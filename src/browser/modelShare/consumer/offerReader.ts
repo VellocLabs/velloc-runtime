@@ -1,0 +1,109 @@
+/**
+ * Contract: reads the `modelShare/offer` a sharer sends (F-47), and what the
+ * runtime's model lists take from it. `readOffer` answers null when the offer
+ * is not one; a model row that is not one is left out alone, so one odd model
+ * does not hide the others.
+ *
+ * Security: the sharer is another person's computer. The offer is built again
+ * from named fields; names pass the same check as an invite's, and a row may
+ * not say anything about where or how a request is sent.
+ */
+import type { ProviderModelInfo } from '../../../config/nexusModelConfig/providerDefinition'
+import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
+import { isDisplayText } from '../invite/inviteBody'
+import { SHARE_NAME_MAX, isFixedBytes, type ModelShareOffer, type ModelShareOfferRow, type ShareTier } from '../wire'
+
+type Dict = Record<string, unknown>
+
+const MODEL_NAME_MAX = 200
+const MODELS_MAX = 1000
+const TOKENS_MAX = 1_000_000_000
+const TIME_MAX = 2 ** 40
+const ALLOWANCE_MAX = 100_000_000
+const TIERS: readonly ShareTier[] = ['light', 'regular', 'generous', 'custom']
+
+const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
+const isWithin = (value: unknown, min: number, max: number): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= max
+const isPrice = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 1_000_000
+const isFlag = (value: unknown): value is boolean => typeof value === 'boolean'
+
+function readPrice(value: unknown): ModelShareOfferRow['price'] {
+  if (!isDict(value)) return undefined
+  const { input, output, cacheRead } = value
+  return isPrice(input) && isPrice(output) && isPrice(cacheRead) ? { input, output, cacheRead } : undefined
+}
+
+function readRow(value: unknown): ModelShareOfferRow | null {
+  if (!isDict(value)) return null
+  const { row, displayName, contextLength, maxOutputTokens, defaultOutputTokens } = value
+  const { tools, images, pdfs, providerTools, effortCapped } = value
+  if (!isFixedBytes(row, 16) || !isDisplayText(displayName, MODEL_NAME_MAX)) return null
+  if (!isWithin(contextLength, 1, TOKENS_MAX) || !isWithin(maxOutputTokens, 1, TOKENS_MAX)) return null
+  if (!isWithin(defaultOutputTokens, 1, TOKENS_MAX)) return null
+  if (!isFlag(tools) || !isFlag(images) || !isFlag(pdfs) || !isFlag(providerTools) || !isFlag(effortCapped)) return null
+  const given: readonly unknown[] = Array.isArray(value.thinkingTiers) ? value.thinkingTiers : []
+  const thinkingTiers = THINKING_TIER_ORDER.filter(tier => given.includes(tier))
+  const defaultThinkingTier = thinkingTiers.find(tier => tier === value.defaultThinkingTier) ?? null
+  const price = readPrice(value.price)
+  return {
+    row,
+    displayName,
+    contextLength,
+    maxOutputTokens,
+    defaultOutputTokens: Math.min(defaultOutputTokens, maxOutputTokens),
+    thinkingTiers,
+    defaultThinkingTier,
+    tools,
+    images,
+    pdfs,
+    providerTools,
+    effortCapped,
+    ...(price ? { price } : {}),
+  }
+}
+
+export function readOffer(value: unknown): ModelShareOffer | null {
+  if (!isDict(value) || !Array.isArray(value.models) || value.models.length > MODELS_MAX) return null
+  const { sharerName, dailyAllowance, usedPercent, resetsAt, sharingEnds, paused, awaitingApproval } = value
+  const tier = TIERS.find(known => known === value.tier)
+  if (!tier || !isDisplayText(sharerName, SHARE_NAME_MAX)) return null
+  if (!isWithin(dailyAllowance, 0, ALLOWANCE_MAX)) return null
+  if (typeof usedPercent !== 'number' || !(usedPercent >= 0 && usedPercent <= 100)) return null
+  if (!isWithin(resetsAt, 0, TIME_MAX) || !isWithin(sharingEnds, 0, TIME_MAX)) return null
+  if (!isFlag(paused) || !isFlag(awaitingApproval)) return null
+  const models = new Map<string, ModelShareOfferRow>()
+  for (const raw of value.models as unknown[]) {
+    const row = readRow(raw)
+    if (row && !models.has(row.row)) models.set(row.row, row)
+  }
+  return {
+    sharerName,
+    tier,
+    dailyAllowance,
+    usedPercent,
+    resetsAt,
+    sharingEnds,
+    paused,
+    awaitingApproval,
+    models: [...models.values()],
+  }
+}
+
+/** The offer's models as the runtime lists a provider's. */
+export function modelsOfOffer(offer: ModelShareOffer | null): ProviderModelInfo[] {
+  return (offer?.models ?? []).map(row => ({
+    id: row.row,
+    name: row.displayName,
+    contextWindow: row.contextLength,
+    maxOutputTokens: row.maxOutputTokens,
+    defaultMaxOutputTokens: row.defaultOutputTokens,
+    supportsTools: row.tools,
+    supportsImageInput: row.images,
+    supportsPdfInput: row.pdfs,
+    ...(row.thinkingTiers.length > 0 ? { thinkingTiers: [...row.thinkingTiers] } : {}),
+    ...(row.defaultThinkingTier !== null ? { defaultThinkingTier: row.defaultThinkingTier } : {}),
+    ...(row.price ? { price: { input: row.price.input, output: row.price.output } } : {}),
+  }))
+}

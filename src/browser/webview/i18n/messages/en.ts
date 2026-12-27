@@ -565,6 +565,50 @@ export const en = {
   'providerIssue.queued.title': 'Provider busy — request queued',
   'providerIssue.queued.summary':
     'The request waited in the provider concurrency queue until its deadline and never reached the provider. {product} retries automatically before surfacing the API error.',
+  'providerIssue.shared.sharerOffline.title': '{name} is not online',
+  'providerIssue.shared.sharerOffline.summary':
+    '{name}\'s {product} is not running or went offline. Shared models work only while it is running. Try again later, or choose another model.',
+  'providerIssue.shared.versionMismatch.title': '{name}\'s {product} is a different version',
+  'providerIssue.shared.versionMismatch.summary':
+    'Sharing works only when both computers run the same version. Update {product} here and ask {name} to update too, then try again.',
+  'providerIssue.shared.allowanceUsedUp.title': 'Today\'s allowance is used up',
+  'providerIssue.shared.allowanceUsedUp.summary':
+    'Today\'s allowance from {name} is used up. It starts again at {time}. Choose another model to keep working.',
+  'providerIssue.shared.allowanceUsedUp.summaryNoTime':
+    'Today\'s allowance from {name} is used up. It starts again tomorrow. Choose another model to keep working.',
+  'providerIssue.shared.paused.title': '{name}\'s sharing is paused',
+  'providerIssue.shared.paused.summary':
+    'Requests are not accepted until {name} resumes it. Ask {name}, or choose another model.',
+  'providerIssue.shared.awaitingApproval.title': '{name} has not let you in yet',
+  'providerIssue.shared.awaitingApproval.summary':
+    'You can use these models once {name} lets you in.',
+  'providerIssue.shared.stopped.title': '{name} stopped sharing with you',
+  'providerIssue.shared.stopped.summary':
+    'Requests are no longer accepted. To use these models again, ask {name} for a new invite and open its link, or paste it in this provider\'s settings.',
+  'providerIssue.shared.ended.title': 'Sharing from {name} has ended',
+  'providerIssue.shared.ended.summary':
+    'It ended on {date}. Ask {name} to extend it. It starts working again by itself.',
+  'providerIssue.shared.ended.summaryNoDate':
+    'Ask {name} to extend it. It starts working again by itself.',
+  'providerIssue.shared.modelWithdrawn.title': 'This model is no longer shared',
+  'providerIssue.shared.modelWithdrawn.summary':
+    '{name} no longer shares {model}. Choose another model.',
+  'providerIssue.shared.modelWithdrawn.summaryNoModel':
+    '{name} no longer shares this model. Choose another model.',
+  'providerIssue.shared.busy.title': '{name}\'s {product} is busy',
+  'providerIssue.shared.busy.summary':
+    'It is handling as many requests as it accepts at once, and {product} already tried again. Wait a moment, then try again.',
+  'providerIssue.shared.sharerProvider.title': '{name}\'s provider declined the request',
+  'providerIssue.shared.sharerProvider.summary':
+    'The provider did not accept the request from {name}\'s account. Nothing is wrong with your setup. Try again later, or tell {name}.',
+  'providerIssue.shared.tooLarge.title': 'The request is too large for a shared model',
+  'providerIssue.shared.tooLarge.summary':
+    'This request is larger than {name}\'s {product} accepts for shared models. Run /compact to shorten the conversation, then try again.',
+  'providerIssue.shared.relayUnreachable.title': 'Can\'t reach the relay',
+  'providerIssue.shared.relayUnreachable.summary':
+    'The request did not get past this computer\'s network. Check your connection or proxy, then try again.',
+  'providerIssue.shared.chooseModel': 'Choose another model',
+  'providerIssue.shared.openSettings': 'Open provider settings',
   'providerIssue.localStreamLimit.title': 'Too many open model requests',
   'providerIssue.localStreamLimit.summary':
     '{product} did not send this request because too many model requests are already open. This is not a provider error, and switching providers will not help. Finish or stop other running sessions, or wait a minute, then choose Try again.',
@@ -1469,6 +1513,8 @@ export const en = {
   'tokenUsage.windowShort.daily': 'daily limit',
   'tokenUsage.windowShort.weekly': 'weekly limit',
   'tokenUsage.windowShort.monthly': 'monthly limit',
+  'tokenUsage.window.sharedAllowance': 'Today\'s allowance for shared models',
+  'tokenUsage.windowShort.sharedAllowance': 'today\'s allowance for shared models',
   'tokenUsage.window.freeRequests': 'Free-model requests today',
   'tokenUsage.windowShort.freeRequests': 'free-model requests',
   'tokenUsage.amountSummary': '{label} {amount}',
@@ -1968,6 +2014,7 @@ export const en = {
   'sessionRail.memory.cancel': 'Cancel',
 
   // ── Transcript dividers + provider-error banner ────────────────────────
+  'thread.sharedBusyRetry': 'Waiting for {name}\'s {product}…',
   'thread.providerRequestFailed': 'Provider request failed',
   'thread.tryAgain': 'Try again',
   'thread.compactedConversation': 'Compacted conversation',

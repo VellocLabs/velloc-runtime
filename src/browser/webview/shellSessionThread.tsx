@@ -75,6 +75,7 @@ export interface ShellSessionThreadInputs {
   closeSessionCardsPopover: ThreadProps['onSessionCardsPopoverClose']
   handleLoadProviderMissingPrompt: ThreadProps['loadProviderMissingPrompt']
   handleAdoptDefaultSelection: ThreadProps['onAdoptDefaultSelection']
+  handleChooseModel: ThreadProps['onChooseModel']
   handleSessionSelectModel: ThreadProps['onSelectSessionModel']
   handleSetAutoCompactWindow: ThreadProps['onSetAutoCompactWindow']
   loadContextPanelForSession: ThreadProps['loadContextPanel']
@@ -112,7 +113,7 @@ export function renderShellSessionThread(
     handleDeleteThread, retitleSession, handlePendingQuestionsChange, openNewSession,
     handleOpenSettings, handleOpenPluginSettings, modPanesDocked, sessionCardsDocked,
     sessionCardsFit, sessionCardsPopoverOpen, closeSessionCardsPopover,
-    handleLoadProviderMissingPrompt, handleAdoptDefaultSelection, handleSessionSelectModel,
+    handleLoadProviderMissingPrompt, handleAdoptDefaultSelection, handleChooseModel, handleSessionSelectModel,
     handleSetAutoCompactWindow, loadContextPanelForSession, pickFolder, handleSelectProjectFolder, handleOpenProjectFolder,
     handleRevealProjectFolder, sessionDraftBySessionId, composerInsert, handleComposerEdit,
     composerEnterSends, interceptComposerText,
@@ -220,6 +221,7 @@ export function renderShellSessionThread(
                 loadProviderMissingPrompt={handleLoadProviderMissingPrompt}
                 // Beside or behind the shown session it heals its own model, never that session's.
                 onAdoptDefaultSelection={sessionId === activeSessionId ? handleAdoptDefaultSelection : bound?.adoptDefaultSelection ?? handleAdoptDefaultSelection}
+                onChooseModel={sessionId === activeSessionId && !mount.lightControls ? handleChooseModel : undefined}
                 onSelectSessionModel={mount.lightControls ? undefined : handleSessionSelectModel}
                 onSetAutoCompactWindow={handleSetAutoCompactWindow}
                 loadContextPanel={loadContextPanelForSession}

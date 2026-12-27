@@ -3,6 +3,7 @@
  * per enabled provider mod (registered at runtime). `getProviderDefinition` is the
  * one synchronous lookup; nothing here calls into a mod.
  */
+import { isSharedProviderId } from '../../sharedProviderId'
 import type { ProviderDefinition } from '../providerDefinition'
 import { OPENAI_PROVIDER } from './openai'
 import { CHATGPT_PRO_PROVIDER } from './chatgptPro'
@@ -58,6 +59,8 @@ const BUILTIN_BY_ID = new Map(BUILTIN_PROVIDER_DEFINITIONS.map(d => [d.config.pr
 const modDefinitions = new Map<string, ProviderDefinition>()
 /** Instances of built-in definitions lent to a router, by id (`<built-in id>.<slot>`). */
 const lentDefinitions = new Map<string, ProviderDefinition>()
+/** Providers another person shares (F-47), by id (`shared.<slot>`). */
+const sharedDefinitions = new Map<string, ProviderDefinition>()
 /** Ids of providers whose plugin is installed but disabled. Their stored
  *  config stays; the catalog shows nothing for them. */
 let disabledModIds: ReadonlySet<string> = new Set()
@@ -80,7 +83,12 @@ function notifyRegistryChanged(): void {
  *  undefined for custom providers. */
 export function getProviderDefinition(providerId: string | undefined): ProviderDefinition | undefined {
   if (!providerId) return undefined
-  return BUILTIN_BY_ID.get(providerId) ?? modDefinitions.get(providerId) ?? lentDefinitions.get(providerId)
+  return (
+    BUILTIN_BY_ID.get(providerId)
+    ?? modDefinitions.get(providerId)
+    ?? lentDefinitions.get(providerId)
+    ?? sharedDefinitions.get(providerId)
+  )
 }
 
 /** Whether `providerId` is one of the providers Velloc ships. */
@@ -89,10 +97,10 @@ export function isBuiltInProviderId(providerId: string | undefined): boolean {
 }
 
 /** Every provider definition: the built-ins in catalog order, then the mods
- *  in registration order, then the lent built-in instances. */
+ *  in registration order, then the lent built-in instances and the shared providers. */
 export function providerDefinitions(): readonly ProviderDefinition[] {
-  if (modDefinitions.size === 0 && lentDefinitions.size === 0) return BUILTIN_PROVIDER_DEFINITIONS
-  return [...BUILTIN_PROVIDER_DEFINITIONS, ...modDefinitions.values(), ...lentDefinitions.values()]
+  if (modDefinitions.size === 0 && lentDefinitions.size === 0 && sharedDefinitions.size === 0) return BUILTIN_PROVIDER_DEFINITIONS
+  return [...BUILTIN_PROVIDER_DEFINITIONS, ...modDefinitions.values(), ...lentDefinitions.values(), ...sharedDefinitions.values()]
 }
 
 /** The instances of built-in definitions lent to a router, by id. */
@@ -119,6 +127,26 @@ export function setLentBuiltInDefinitions(definitions: readonly ProviderDefiniti
   if (same) return false
   lentDefinitions.clear()
   for (const definition of definitions) lentDefinitions.set(definition.config.providerId, definition)
+  notifyRegistryChanged()
+  return true
+}
+
+/** The providers other people share, by id. */
+export function sharedProviderDefinitions(): readonly ProviderDefinition[] {
+  return [...sharedDefinitions.values()]
+}
+
+/** Replace the shared providers. Fires the change listeners and answers true when the set differs. */
+export function setSharedProviderDefinitions(definitions: readonly ProviderDefinition[]): boolean {
+  for (const { config } of definitions) {
+    if (!isSharedProviderId(config.providerId)) throw new Error(`not a shared provider id: ${config.providerId}`)
+  }
+  const same =
+    definitions.length === sharedDefinitions.size &&
+    definitions.every(definition => sharedDefinitions.get(definition.config.providerId) === definition)
+  if (same) return false
+  sharedDefinitions.clear()
+  for (const definition of definitions) sharedDefinitions.set(definition.config.providerId, definition)
   notifyRegistryChanged()
   return true
 }
@@ -183,6 +211,7 @@ export function onProviderRegistryChanged(listener: () => void): () => void {
 export function resetModProviderDefinitions(): void {
   modDefinitions.clear()
   lentDefinitions.clear()
+  sharedDefinitions.clear()
   disabledModIds = new Set()
   modScanComplete = false
 }

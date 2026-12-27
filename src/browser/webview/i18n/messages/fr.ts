@@ -535,6 +535,50 @@ export const fr: Messages = {
     'Fournisseur occupé — requête mise en file d’attente',
   'providerIssue.queued.summary':
     'La requête est restée dans la file d’attente de concurrence du fournisseur jusqu’à l’expiration de son délai et n’a jamais atteint le fournisseur. {product} réessaie automatiquement avant d’afficher l’erreur d’API.',
+  'providerIssue.shared.sharerOffline.title': '{name} n\'est pas en ligne',
+  'providerIssue.shared.sharerOffline.summary':
+    '{product} chez {name} n\'est pas lancé ou s\'est déconnecté. Les modèles partagés ne fonctionnent que lorsqu\'il est lancé. Réessayez plus tard ou choisissez un autre modèle.',
+  'providerIssue.shared.versionMismatch.title': '{product} chez {name} a une autre version',
+  'providerIssue.shared.versionMismatch.summary':
+    'Le partage ne fonctionne que si les deux ordinateurs utilisent la même version. Mettez à jour {product} ici, demandez à {name} d\'en faire autant, puis réessayez.',
+  'providerIssue.shared.allowanceUsedUp.title': 'Le quota du jour est épuisé',
+  'providerIssue.shared.allowanceUsedUp.summary':
+    'Le quota du jour accordé par {name} est épuisé. Il repart à {time}. Choisissez un autre modèle pour continuer à travailler.',
+  'providerIssue.shared.allowanceUsedUp.summaryNoTime':
+    'Le quota du jour accordé par {name} est épuisé. Il repart demain. Choisissez un autre modèle pour continuer à travailler.',
+  'providerIssue.shared.paused.title': 'Le partage de {name} est en pause',
+  'providerIssue.shared.paused.summary':
+    'Les requêtes ne sont pas acceptées tant que {name} n\'a pas repris le partage. Contactez {name} ou choisissez un autre modèle.',
+  'providerIssue.shared.awaitingApproval.title': '{name} ne vous a pas encore donné accès',
+  'providerIssue.shared.awaitingApproval.summary':
+    'Vous pourrez utiliser ces modèles dès que {name} vous aura donné accès.',
+  'providerIssue.shared.stopped.title': '{name} a cessé de partager avec vous',
+  'providerIssue.shared.stopped.summary':
+    'Les requêtes ne sont plus acceptées. Pour réutiliser ces modèles, demandez une nouvelle invitation à {name} et ouvrez son lien, ou collez-la dans les paramètres de ce fournisseur.',
+  'providerIssue.shared.ended.title': 'Le partage de {name} est terminé',
+  'providerIssue.shared.ended.summary':
+    'Il a pris fin le {date}. Demandez à {name} de le prolonger. Il refonctionnera ensuite tout seul.',
+  'providerIssue.shared.ended.summaryNoDate':
+    'Demandez à {name} de le prolonger. Il refonctionnera ensuite tout seul.',
+  'providerIssue.shared.modelWithdrawn.title': 'Ce modèle n\'est plus partagé',
+  'providerIssue.shared.modelWithdrawn.summary':
+    '{name} ne partage plus {model}. Choisissez un autre modèle.',
+  'providerIssue.shared.modelWithdrawn.summaryNoModel':
+    '{name} ne partage plus ce modèle. Choisissez un autre modèle.',
+  'providerIssue.shared.busy.title': '{product} chez {name} est occupé',
+  'providerIssue.shared.busy.summary':
+    'Il traite déjà autant de requêtes qu\'il en accepte à la fois, et {product} a déjà réessayé. Patientez un instant, puis réessayez.',
+  'providerIssue.shared.sharerProvider.title': 'Le fournisseur de {name} a refusé la requête',
+  'providerIssue.shared.sharerProvider.summary':
+    'Le fournisseur n\'a pas accepté la requête provenant du compte de {name}. Votre configuration n\'est pas en cause. Réessayez plus tard ou prévenez {name}.',
+  'providerIssue.shared.tooLarge.title': 'La requête est trop volumineuse pour un modèle partagé',
+  'providerIssue.shared.tooLarge.summary':
+    'Cette requête dépasse ce que {product} chez {name} accepte pour les modèles partagés. Exécutez /compact pour raccourcir la conversation, puis réessayez.',
+  'providerIssue.shared.relayUnreachable.title': 'Impossible de joindre le relais',
+  'providerIssue.shared.relayUnreachable.summary':
+    'La requête n\'est pas sortie du réseau de cet ordinateur. Vérifiez votre connexion ou votre proxy, puis réessayez.',
+  'providerIssue.shared.chooseModel': 'Choisir un autre modèle',
+  'providerIssue.shared.openSettings': 'Ouvrir les paramètres du fournisseur',
   'providerIssue.localStreamLimit.title': 'Trop de requêtes au modèle ouvertes',
   'providerIssue.localStreamLimit.summary':
     '{product} n’a pas envoyé cette requête, car trop de requêtes au modèle sont déjà ouvertes. Ce n’est pas une erreur du fournisseur, et changer de fournisseur n’y changera rien. Terminez ou arrêtez d’autres sessions en cours, ou patientez une minute, puis choisissez « Réessayer ».',
@@ -1433,6 +1477,8 @@ export const fr: Messages = {
   'tokenUsage.windowShort.daily': 'limite quotidienne',
   'tokenUsage.windowShort.weekly': 'limite hebdomadaire',
   'tokenUsage.windowShort.monthly': 'limite mensuelle',
+  'tokenUsage.window.sharedAllowance': 'Quota du jour pour les modèles partagés',
+  'tokenUsage.windowShort.sharedAllowance': 'quota du jour pour les modèles partagés',
   'tokenUsage.window.freeRequests': 'Requêtes aux modèles gratuits aujourd\'hui',
   'tokenUsage.windowShort.freeRequests': 'requêtes aux modèles gratuits',
   'tokenUsage.amountSummary': '{label} {amount}',
@@ -1909,6 +1955,7 @@ export const fr: Messages = {
   'sessionRail.memory.cancel': 'Annuler',
 
   // ── Séparateurs de conversation et bandeau d'erreur fournisseur ────────
+  'thread.sharedBusyRetry': 'En attente de {product} chez {name}…',
   'thread.providerRequestFailed': 'Échec de la requête au fournisseur',
   'thread.tryAgain': 'Réessayer',
   'thread.compactedConversation': 'Conversation compactée',

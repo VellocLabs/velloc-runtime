@@ -536,6 +536,50 @@ export const de: Messages = {
   'providerIssue.queued.title': 'Anbieter ausgelastet — Anfrage in der Warteschlange',
   'providerIssue.queued.summary':
     'Die Anfrage hat in der Nebenläufigkeits-Warteschlange des Anbieters bis zum Ablauf ihrer Frist gewartet und den Anbieter nie erreicht. {product} versucht es automatisch erneut, bevor der API-Fehler angezeigt wird.',
+  'providerIssue.shared.sharerOffline.title': '{name} ist nicht online',
+  'providerIssue.shared.sharerOffline.summary':
+    '{product} bei {name} läuft nicht oder ist offline gegangen. Geteilte Modelle funktionieren nur, solange es läuft. Versuche es später erneut oder wähle ein anderes Modell.',
+  'providerIssue.shared.versionMismatch.title': '{product} bei {name} hat eine andere Version',
+  'providerIssue.shared.versionMismatch.summary':
+    'Teilen funktioniert nur, wenn beide Computer dieselbe Version verwenden. Aktualisiere {product} hier und bitte {name}, ebenfalls zu aktualisieren. Versuche es dann erneut.',
+  'providerIssue.shared.allowanceUsedUp.title': 'Das heutige Kontingent ist aufgebraucht',
+  'providerIssue.shared.allowanceUsedUp.summary':
+    'Das heutige Kontingent von {name} ist aufgebraucht. Es beginnt um {time} neu. Wähle ein anderes Modell, um weiterzuarbeiten.',
+  'providerIssue.shared.allowanceUsedUp.summaryNoTime':
+    'Das heutige Kontingent von {name} ist aufgebraucht. Es beginnt morgen neu. Wähle ein anderes Modell, um weiterzuarbeiten.',
+  'providerIssue.shared.paused.title': '{name} hat das Teilen pausiert',
+  'providerIssue.shared.paused.summary':
+    'Anfragen werden erst wieder angenommen, wenn {name} das Teilen fortsetzt. Frage {name} oder wähle ein anderes Modell.',
+  'providerIssue.shared.awaitingApproval.title': '{name} hat dich noch nicht zugelassen',
+  'providerIssue.shared.awaitingApproval.summary':
+    'Du kannst diese Modelle verwenden, sobald {name} dich zulässt.',
+  'providerIssue.shared.stopped.title': '{name} teilt nicht mehr mit dir',
+  'providerIssue.shared.stopped.summary':
+    'Anfragen werden nicht mehr angenommen. Um diese Modelle wieder zu verwenden, bitte {name} um eine neue Einladung und öffne deren Link, oder füge sie in den Einstellungen dieses Anbieters ein.',
+  'providerIssue.shared.ended.title': 'Das Teilen durch {name} ist beendet',
+  'providerIssue.shared.ended.summary':
+    'Es endete am {date}. Bitte {name} um eine Verlängerung. Danach funktioniert es von selbst wieder.',
+  'providerIssue.shared.ended.summaryNoDate':
+    'Bitte {name} um eine Verlängerung. Danach funktioniert es von selbst wieder.',
+  'providerIssue.shared.modelWithdrawn.title': 'Dieses Modell wird nicht mehr geteilt',
+  'providerIssue.shared.modelWithdrawn.summary':
+    '{name} teilt {model} nicht mehr. Wähle ein anderes Modell.',
+  'providerIssue.shared.modelWithdrawn.summaryNoModel':
+    '{name} teilt dieses Modell nicht mehr. Wähle ein anderes Modell.',
+  'providerIssue.shared.busy.title': '{product} bei {name} ist ausgelastet',
+  'providerIssue.shared.busy.summary':
+    'Es bearbeitet bereits so viele Anfragen, wie es gleichzeitig annimmt, und {product} hat es schon erneut versucht. Warte einen Moment und versuche es dann erneut.',
+  'providerIssue.shared.sharerProvider.title': 'Der Anbieter von {name} hat die Anfrage abgelehnt',
+  'providerIssue.shared.sharerProvider.summary':
+    'Der Anbieter hat die Anfrage über das Konto von {name} nicht angenommen. Mit deiner Einrichtung ist alles in Ordnung. Versuche es später erneut oder informiere {name}.',
+  'providerIssue.shared.tooLarge.title': 'Die Anfrage ist zu groß für ein geteiltes Modell',
+  'providerIssue.shared.tooLarge.summary':
+    'Diese Anfrage ist größer, als {product} bei {name} für geteilte Modelle annimmt. Führe /compact aus, um die Unterhaltung zu kürzen, und versuche es dann erneut.',
+  'providerIssue.shared.relayUnreachable.title': 'Das Relay ist nicht erreichbar',
+  'providerIssue.shared.relayUnreachable.summary':
+    'Die Anfrage kam nicht über das Netzwerk dieses Computers hinaus. Prüfe deine Verbindung oder deinen Proxy und versuche es dann erneut.',
+  'providerIssue.shared.chooseModel': 'Anderes Modell wählen',
+  'providerIssue.shared.openSettings': 'Anbietereinstellungen öffnen',
   'providerIssue.localStreamLimit.title': 'Zu viele offene Modellanfragen',
   'providerIssue.localStreamLimit.summary':
     '{product} hat diese Anfrage nicht gesendet, weil bereits zu viele Modellanfragen offen sind. Das ist kein Fehler des Anbieters, und ein Wechsel des Anbieters hilft nicht. Beenden oder stoppen Sie andere laufende Sitzungen oder warten Sie eine Minute, und wählen Sie dann „Erneut versuchen“.',
@@ -1432,6 +1476,8 @@ export const de: Messages = {
   'tokenUsage.windowShort.daily': 'Tageslimits',
   'tokenUsage.windowShort.weekly': 'Wochenlimits',
   'tokenUsage.windowShort.monthly': 'Monatslimits',
+  'tokenUsage.window.sharedAllowance': 'Heutiges Kontingent für geteilte Modelle',
+  'tokenUsage.windowShort.sharedAllowance': 'heutiges Kontingent für geteilte Modelle',
   'tokenUsage.window.freeRequests': 'Anfragen an kostenlose Modelle heute',
   'tokenUsage.windowShort.freeRequests': 'Anfragen an kostenlose Modelle',
   'tokenUsage.amountSummary': '{label} {amount}',
@@ -1907,6 +1953,7 @@ export const de: Messages = {
   'sessionRail.memory.cancel': 'Abbrechen',
 
   // ── Verlaufstrenner + Anbieter-Fehlerbanner ────────────────────────────
+  'thread.sharedBusyRetry': 'Warten auf {product} bei {name}…',
   'thread.providerRequestFailed': 'Anfrage an den Anbieter fehlgeschlagen',
   'thread.tryAgain': 'Erneut versuchen',
   'thread.compactedConversation': 'Unterhaltung verdichtet',

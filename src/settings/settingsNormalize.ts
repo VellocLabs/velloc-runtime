@@ -342,9 +342,8 @@ export function normalizeSettings(
           const models = normalizeCustomModels(r.customModels)
           if (models.length > 0) config.customModels = models
         }
-        // Provider-mod metadata. `source` has one value; anything else is
-        // dropped (the entry then reads as a plain provider config).
-        if (r.source === 'mod') config.source = 'mod'
+        // An unknown `source` is dropped (the entry then reads as a plain provider config).
+        if (r.source === 'mod' || r.source === 'shared') config.source = r.source
         if (Array.isArray(r.userModels)) {
           const models = sanitizeUserModels(r.userModels)
           if (models.length > 0) config.userModels = models

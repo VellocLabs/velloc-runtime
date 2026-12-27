@@ -81,6 +81,10 @@ export class FakeSocket {
     this.fireClose(code)
   }
 
+  fireOpen(): void {
+    for (const listener of [...(this.listeners.get('open') ?? [])]) listener({ type: 'open' })
+  }
+
   fireClose(code: number): void {
     for (const listener of [...(this.listeners.get('close') ?? [])]) listener({ type: 'close', code })
   }

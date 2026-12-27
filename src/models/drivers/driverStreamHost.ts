@@ -72,9 +72,10 @@ import {
 import { traceLine } from '../../utils/debugLog'
 import { modelMasking, withMaskedUserAgent, withMaskedValues, type MaskingStream } from '../masking/maskingHolder'
 import { isExemptFromMasking } from '../masking/maskingExemption'
-import { MaskingResidualError, MaskingUnavailableError, MaskingUndecodableError } from '../masking/egressGuard'
+import { isMaskingRefusal, MaskingResidualError, MaskingUndecodableError } from '../masking/egressGuard'
 import { storedKeyProblemFromReason, withStoredKeyMarker } from '../../utils/storedKeyProblem'
 import { RoutedStream, type LegRouteHook, type StreamReadResult, type StreamRouting } from './routedStream'
+import { SharedModelStream, type SharedModelSource } from './sharedModelStream'
 import { publishStreamTimings, StreamTimingTracker, type StreamTimings } from './streamTiming'
 
 // A non-2xx body is read whole for the error message; cap it.
@@ -964,9 +965,7 @@ class DriverStream {
  *  a refusal, not a broken connection: the provider's hooks and the engine
  *  must not retry it. */
 function localRefusal(error: unknown): { httpStatus?: number } {
-  return error instanceof MaskingResidualError
-    || error instanceof MaskingUnavailableError
-    || error instanceof MaskingUndecodableError
+  return isMaskingRefusal(error)
     || (error instanceof RawProviderStreamError && error.code === EGRESS_UNSUPPORTED)
     ? { httpStatus: 400 }
     : {}
@@ -1078,7 +1077,7 @@ let nextStreamId = 0
 
 /** The runtime-side stream table for one bridge transport. */
 export class DriverStreamHost {
-  private readonly streams = new Map<string, DriverStream | RoutedStream>()
+  private readonly streams = new Map<string, DriverStream | RoutedStream | SharedModelStream>()
 
   constructor(private readonly transport: BrowserBridgeTransport) {}
 
@@ -1108,6 +1107,16 @@ export class DriverStreamHost {
       (leg, hook) => new DriverStream(this.transport, leg.provider, leg.payload, leg.model, hook),
       UNHELD_READ_POLL_MS,
     )
+    this.streams.set(streamId, stream)
+    stream.start()
+    return { streamId }
+  }
+
+  /** A request to a model another person shares (F-47): its source is asked, no provider. */
+  startShared(source: SharedModelSource, payload: BridgeModelRequestPayload, model: string): { streamId: string } {
+    nextStreamId += 1
+    const streamId = `driver-shared-${Date.now().toString(36)}-${nextStreamId}`
+    const stream = new SharedModelStream(source, payload, model, { streamId, unheldWaitMs: UNHELD_READ_POLL_MS })
     this.streams.set(streamId, stream)
     stream.start()
     return { streamId }

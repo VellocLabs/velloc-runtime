@@ -1,0 +1,82 @@
+/**
+ * Contract: how a failed request to a shared model reads (F-47): what the
+ * retry loop makes of it, and the catalog texts and the action of its card.
+ * Shared by the worker and the webview.
+ */
+import type { MessageKey } from '../browser/webview/i18n/messages/en'
+import type { ProviderConnectivityIssue, ProviderConnectivityIssueKind } from './providerConnectivity'
+import { kindDefaultFields } from './providerVerdict'
+import type { SharedFailureKind, SharedProviderFailure } from './sharedProviderFailure'
+
+const ISSUE_KIND: Record<SharedFailureKind, ProviderConnectivityIssueKind> = {
+  sharer_offline: 'network',
+  relay_unreachable: 'network',
+  version_mismatch: 'configuration',
+  awaiting_approval: 'configuration',
+  stopped: 'configuration',
+  ended: 'configuration',
+  too_large: 'configuration',
+  allowance_used_up: 'quota',
+  paused: 'quota',
+  model_withdrawn: 'model_unavailable',
+  busy: 'rate_limit',
+  sharer_provider: 'provider_policy',
+  sharer_provider_failed: 'service',
+}
+/** What the sharer's side recovers from within a retry; nothing else changes by asking again. */
+const RETRIED: readonly SharedFailureKind[] = ['busy', 'sharer_provider_failed']
+/** These are about the one request or model; every other one holds for the whole provider. */
+const SCOPES: Partial<Record<SharedFailureKind, ProviderConnectivityIssue['scope']>> = {
+  too_large: 'request',
+  sharer_provider: 'request',
+  model_withdrawn: 'model',
+}
+
+export function sharedFailureIssue({ kind, at }: SharedProviderFailure): Omit<ProviderConnectivityIssue, 'detail'> {
+  return {
+    ...kindDefaultFields(ISSUE_KIND[kind]),
+    retryable: RETRIED.includes(kind),
+    settingsRecommended: kind === 'stopped',
+    scope: SCOPES[kind] ?? 'provider',
+    ...(kind === 'allowance_used_up' && at !== undefined ? { resetsAt: at } : {}),
+  }
+}
+
+export type SharedCardAction = 'retry' | 'choose_model' | 'open_settings'
+export type SharedCardText = { title: MessageKey; summary: MessageKey; action: SharedCardAction }
+
+/** The card of a failure; a fact its sentence needs and the failure lacks gets the sentence without it. */
+export function sharedFailureCard({ kind, at, model }: SharedProviderFailure): SharedCardText {
+  const card = (name: string, action: SharedCardAction, variant = 'summary'): SharedCardText => ({
+    title: `providerIssue.shared.${name}.title` as MessageKey,
+    summary: `providerIssue.shared.${name}.${variant}` as MessageKey,
+    action,
+  })
+  switch (kind) {
+    case 'sharer_offline':
+      return card('sharerOffline', 'retry')
+    case 'version_mismatch':
+      return card('versionMismatch', 'retry')
+    case 'allowance_used_up':
+      return card('allowanceUsedUp', 'choose_model', at === undefined ? 'summaryNoTime' : 'summary')
+    case 'paused':
+      return card('paused', 'choose_model')
+    case 'awaiting_approval':
+      return card('awaitingApproval', 'retry')
+    case 'stopped':
+      return card('stopped', 'open_settings')
+    case 'ended':
+      return card('ended', 'choose_model', at === undefined ? 'summaryNoDate' : 'summary')
+    case 'model_withdrawn':
+      return card('modelWithdrawn', 'choose_model', model === undefined ? 'summaryNoModel' : 'summary')
+    case 'busy':
+      return card('busy', 'retry')
+    case 'sharer_provider':
+    case 'sharer_provider_failed':
+      return card('sharerProvider', 'retry')
+    case 'too_large':
+      return card('tooLarge', 'retry')
+    case 'relay_unreachable':
+      return card('relayUnreachable', 'retry')
+  }
+}

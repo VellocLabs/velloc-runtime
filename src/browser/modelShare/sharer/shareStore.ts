@@ -9,15 +9,10 @@
  * redeem codes. None of it is logged or leaves this module except as `state`.
  */
 import { base64UrlEncode } from '../base64url'
+import type { StateFiles } from '../stateFiles'
 import { emptyShareState, readShareState, type ShareIdentity, type ShareKeyJwk, type ShareState } from './shareState'
 
-export type ShareFiles = {
-  /** The stored bytes, or null when there is no file. Rejects when that cannot be told. */
-  read(): Promise<Uint8Array | null>
-  write(bytes: Uint8Array): Promise<void>
-  /** Keeps a copy of a file that could not be read, before it is written over. */
-  setAside(bytes: Uint8Array): Promise<void>
-}
+export type ShareFiles = StateFiles
 
 export const SHARE_FILE_VERSION = 1
 
