@@ -9,7 +9,12 @@
  */
 import { currentUiChannel } from '../../branding/updateChannels'
 import { isSharedProviderId } from '../../config/sharedProviderId'
-import { onRuntimeProviderConfigsChanged, runtimeProviderConfigs } from '../../models/drivers/runtimeProviders'
+import {
+  onRuntimeProviderConfigsChanged,
+  onRuntimeProviderConfigsLoaded,
+  runtimeProviderConfigs,
+  runtimeProviderConfigsLoaded,
+} from '../../models/drivers/runtimeProviders'
 import { scopeAllows, type CapabilityRegistry } from '../runtimeHub/CapabilityRegistry'
 import type { TopicBroker } from '../runtimeHub/TopicBroker'
 import type { RuntimeContext, TopicProvider } from '../runtimeHub/types'
@@ -57,6 +62,24 @@ export function sharedProviderRemoved(providerId: string): void {
 const ACTIONS = ['preview', 'add', 'check', 'replaceInvite', 'acceptAutoRun', 'setDirect', 'takeBackInfo', 'takeInvite'] as const
 /** An invite link in a longer message still fits; nothing a person pastes is longer. */
 const PAYLOAD_TEXT_MAX = 64 * 1024
+/** Shorter than a window waits for its answer. */
+const SETTINGS_WAIT_MS = 60_000
+
+/** Until the settings are read nothing tells which providers this person has, so no invite can be judged. */
+function settingsRead(): Promise<void> {
+  if (runtimeProviderConfigsLoaded()) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const stop = onRuntimeProviderConfigsLoaded(() => {
+      clearTimeout(timer)
+      stop()
+      resolve()
+    })
+    const timer = setTimeout(() => {
+      stop()
+      reject(wireError('conflict', 'the settings are not read yet'))
+    }, SETTINGS_WAIT_MS)
+  })
+}
 
 const isActionPayload = (payload: unknown): boolean =>
   typeof payload === 'object' &&
@@ -131,9 +154,12 @@ export function createSharedProvidersGate(
     // `full`: each of them reaches another person's computer or changes this person's providers.
     actions: Object.fromEntries(ACTIONS.map(action => [action, { scope: 'full' as const, guard: isActionPayload }])),
     handle: async request => {
-      if (request.route.act !== 'takeInvite') return (await obtain()).act(request.route.act, request.payload)
-      const code = waitingInvite.take((request.payload as { id?: string }).id ?? '')
-      return code === null ? {} : { code }
+      if (request.route.act !== 'takeInvite') {
+        const half = await obtain()
+        await settingsRead()
+        return half.act(request.route.act, request.payload)
+      }
+      return waitingInvite.take((request.payload as { id?: string }).id ?? '') ?? {}
     },
   })
 

@@ -8,15 +8,15 @@ const settled = () => new Promise(resolve => setTimeout(resolve, 0))
 
 /** A host port that holds one code at a time, as the client does. */
 function port() {
-  let held: string | undefined
+  let held: { code: string; fromClipboard?: boolean } | undefined
   let handler: ((event: unknown) => void) | undefined
   const asked: string[] = []
   const transport = {
     async request(request: { id: string; route: { action: string } }) {
       asked.push(request.route.action)
-      const code = held
+      const result = held ?? {}
       held = undefined
-      return { id: request.id, route: request.route, ok: true, result: code === undefined ? {} : { code } }
+      return { id: request.id, route: request.route, ok: true, result }
     },
     subscribeEvents(next: (event: unknown) => void) {
       handler = next
@@ -27,9 +27,9 @@ function port() {
     transport,
     asked,
     followed: () => handler !== undefined,
-    hold: (code: string) => { held = code },
-    async open(code: string) {
-      held = code
+    hold: (code: string, fromClipboard?: boolean) => { held = { code, ...(fromClipboard ? { fromClipboard } : {}) } },
+    async open(code: string, fromClipboard?: boolean) {
+      held = { code, ...(fromClipboard ? { fromClipboard } : {}) }
       handler?.({ route: { namespace: 'nexus', capability: 'appInfo', action: 'onShareInviteArrived' }, payload: {} })
       await settled()
     },
@@ -49,8 +49,24 @@ describe('an invite link opened on this computer', () => {
     host.hold('vshare1.first0')
     follow(host.transport)
     await settled()
-    expect(waitingInvite.take(waitingInvite.id!)).toBe('vshare1.first0')
+    expect(waitingInvite.take(waitingInvite.id!)).toEqual({ code: 'vshare1.first0', fromClipboard: false })
     expect(waitingInvite.id).toBeNull()
+  })
+
+  it('says that it was only on the clipboard', async () => {
+    const host = port()
+    host.hold('vshare1.copied0', true)
+    follow(host.transport)
+    await settled()
+    expect(waitingInvite.take(waitingInvite.id!)).toEqual({ code: 'vshare1.copied0', fromClipboard: true })
+  })
+
+  it('is not replaced by one from the clipboard', async () => {
+    const host = port()
+    follow(host.transport)
+    await host.open('vshare1.opened0')
+    await host.open('vshare1.copied0', true)
+    expect(waitingInvite.take(waitingInvite.id!)).toEqual({ code: 'vshare1.opened0', fromClipboard: false })
   })
 
   it('takes the place of one that still waits', async () => {
@@ -60,7 +76,7 @@ describe('an invite link opened on this computer', () => {
     const first = waitingInvite.id!
     await host.open('vshare1.second0')
     expect(waitingInvite.take(first)).toBeNull()
-    expect(waitingInvite.take(waitingInvite.id!)).toBe('vshare1.second0')
+    expect(waitingInvite.take(waitingInvite.id!)).toEqual({ code: 'vshare1.second0', fromClipboard: false })
   })
 
   it.each(['', 'hello', 'vshare1.', 'vshare1.a b', 'vshare1.a#b', `vshare1.${'a'.repeat(4097)}`])('is dropped when it is %j', async code => {

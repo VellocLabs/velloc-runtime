@@ -53,6 +53,15 @@ it('shows the invite of a link with the focus on the title, without its code, an
   expect(new Set(actions())).toEqual(new Set(['preview']))
 })
 
+it('says that an invite was on the clipboard when nobody opened it', async () => {
+  await open({ ...link(1, 'secret0'), fromClipboard: true })
+  expect(screen.getByTestId('shared-link-announced').textContent).toContain('Found on your clipboard.')
+  expect(screen.queryByText(/Opened from an invite link/)).toBeNull()
+  cleanup()
+  await open({ ...link(1, 'secret0', { ...readable, sharerName: 'Sam', sameSharer: [SHARED_ID] }), fromClipboard: true })
+  expect(screen.getByTestId('shared-replace-dialog').textContent).toContain('The invite on your clipboard is also from Sam.')
+})
+
 it('says that the models are there and where, and is then done', async () => {
   const { onClose, arrive } = await open(link(1, 'secret0'))
   await add()

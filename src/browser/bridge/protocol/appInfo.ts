@@ -75,12 +75,13 @@ export type AppInfoBridgeActionMap = {
   }
   /**
    * The code of the last model sharing invite link opened on this computer
-   * (F-47), once; no `code` when none waits. A host that lists
+   * (F-47), once; no `code` when none waits. `fromClipboard`: nobody opened
+   * it, the host found it on the clipboard when it started. A host that lists
    * `appInfo.takeShareInvite` also pushes `onShareInviteArrived`.
    */
   takeShareInvite: {
     payload: Record<string, never>
-    result: { code?: string }
+    result: { code?: string; fromClipboard?: boolean }
   }
   /**
    * This computer's device code for the sharer whose key has the fingerprint

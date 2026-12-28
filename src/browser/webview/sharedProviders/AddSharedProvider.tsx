@@ -123,6 +123,7 @@ export function AddSharedProvider({
     ? inviteProblem(preview, preview.providerId === undefined ? undefined : labelOf(preview.providerId), words)
     : refused?.text === text ? refused.said : null
   const fromLink = arrived !== undefined && sameInvite(arrived.text, text)
+  const origin = t(arrived?.fromClipboard ? 'settings.models.shared.linkCopied' : 'settings.models.shared.linkOpened')
   return (
     <Dialog open onOpenChange={open => { if (!open && !contacting) onCancel() }}>
       <WideDialogContent
@@ -142,7 +143,7 @@ export function AddSharedProvider({
               {t('settings.models.shared.addTitle')}
             </DialogTitle>
             <DialogDescription>
-              {t(fromLink ? 'settings.models.shared.linkOpened' : 'settings.models.shared.inviteHint')}
+              {fromLink ? origin : t('settings.models.shared.inviteHint')}
             </DialogDescription>
           </DialogHeader>
         }
@@ -170,7 +171,7 @@ export function AddSharedProvider({
         ) : (
           <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus />
         )}
-        {arrived ? <Announced key={arrived.seq} text={t('settings.models.shared.linkOpened')} /> : null}
+        {arrived ? <Announced key={arrived.seq} text={origin} /> : null}
         {readable ? (
           <>
             <Halves>

@@ -1,7 +1,9 @@
 /**
- * Contract: the invite of the last link opened on this computer (F-47), taken
- * from the host and kept, in memory only, until a window takes it. A newer one
- * replaces it. Nothing here reads, redeems or connects.
+ * Contract: the invite of the last link opened on this computer (F-47), or of
+ * the one that was on the clipboard when the client started, taken from the
+ * host and kept, in memory only, until a window takes it. A newer one replaces
+ * it, but none from the clipboard replaces an opened one. Nothing here reads,
+ * redeems or connects.
  *
  * Security: any web page can have the system open such a link. What a window
  * may show is only text of an invite's shape; anything else is dropped.
@@ -9,6 +11,7 @@
 import type { BrowserBridgeTransport } from '../bridge/browserBridgeProtocol'
 import { createNativePrimitives } from '../bridge/nativePrimitives'
 import type { BrowserHostManifest } from '../bridge/protocol/manifest'
+import type { TakenInvite } from './consumer/sharedProvidersState'
 
 /** Listed by a host that takes invite links and pushes `appInfo.onShareInviteArrived`. */
 export const TAKE_SHARE_INVITE_PRIMITIVE = 'appInfo.takeShareInvite'
@@ -16,7 +19,7 @@ export const TAKE_SHARE_INVITE_PRIMITIVE = 'appInfo.takeShareInvite'
 const INVITE_SHAPE = /^vshare[0-9]{1,6}\.[A-Za-z0-9_-]{1,4096}$/
 
 export class WaitingInvite {
-  private current: { id: string; code: string } | null = null
+  private current: ({ id: string } & TakenInvite) | null = null
   private count = 0
   private readonly listeners = new Set<() => void>()
 
@@ -25,20 +28,21 @@ export class WaitingInvite {
     return this.current?.id ?? null
   }
 
-  put(code: string): void {
+  put(code: string, fromClipboard = false): void {
     if (!INVITE_SHAPE.test(code)) return
+    if (fromClipboard && this.current && !this.current.fromClipboard) return
     this.count += 1
-    this.current = { id: String(this.count), code }
+    this.current = { id: String(this.count), code, fromClipboard }
     this.tell()
   }
 
   /** The invite, for the first who asks for it by its id. */
-  take(id: string): string | null {
+  take(id: string): TakenInvite | null {
     if (this.current?.id !== id) return null
-    const { code } = this.current
+    const { code, fromClipboard } = this.current
     this.current = null
     this.tell()
-    return code
+    return { code, fromClipboard }
   }
 
   onChange(listener: () => void): () => void {
@@ -87,7 +91,7 @@ export function followShareInvites(host: ShareInviteHost): void {
   })
   const take = (): void => {
     appInfo.takeShareInvite().then(
-      ({ code }) => { if (typeof code === 'string') waitingInvite.put(code) },
+      ({ code, fromClipboard }) => { if (typeof code === 'string') waitingInvite.put(code, fromClipboard === true) },
       () => console.warn('[modelShare] the host did not hand over the opened invite'),
     )
   }

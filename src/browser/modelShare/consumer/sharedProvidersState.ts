@@ -13,9 +13,11 @@ export const SHARED_PROVIDERS_CAPABILITY = 'sharedProviders'
 export const SHARED_PROVIDERS_TOPIC = 'sharedProviders/state'
 export const SHARED_PROVIDERS_EVENT = 'state'
 
-/** An invite link was opened: `waiting` names it for `takeInvite`, which gives it to the first who asks. */
+/** An invite link was opened, or was on the clipboard at the start: `waiting` names it for `takeInvite`, which gives it to the first who asks. */
 export const SHARED_PROVIDERS_INVITE_TOPIC = 'sharedProviders/invite'
 export type WaitingInviteState = { waiting: string | null }
+/** `fromClipboard`: nobody opened it, so one that cannot be added is not worth a word. */
+export type TakenInvite = { code: string; fromClipboard: boolean }
 
 export type SharedProviderView = {
   id: string

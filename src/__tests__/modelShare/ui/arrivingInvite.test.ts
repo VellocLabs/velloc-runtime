@@ -37,12 +37,14 @@ afterEach(() => {
 const later = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 const actions = (conn: FakeConnection) => conn.asked.map(([action]) => action)
 
+let fromClipboard: boolean | undefined
 async function shell(answers: Record<string, unknown> = {}) {
   const conn = fakeConnection(null, { takeInvite: { code: CODE }, preview: readable, ...answers })
   let close!: () => void
   function Shell() {
     const arrival = useArrivingInvite(conn)
     close = arrival.close
+    fromClipboard = arrival.invite?.fromClipboard
     return createElement('div', null,
       createElement('p', { 'data-testid': 'shown' }, arrival.invite?.text ?? 'closed'),
       createElement(InviteTroubleDialog, { arrival }))
@@ -117,6 +119,34 @@ describe('an invite that arrives', () => {
     expect(document.activeElement).toBe(screen.getByTestId('shared-link-close'))
     expect(actions(conn)).toEqual(['takeInvite'])
     await act(async () => { fireEvent.click(screen.getByTestId('shared-link-close')) })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it.each<[string, Partial<Extract<InvitePreview, { ok: true }>>]>([
+    ['new', {}],
+    ['from a sharer who is known', { sameSharer: [SHARED_ID] }],
+  ])('is shown from the clipboard when it is %s', async (_case, patch) => {
+    const { conn } = await shell({ takeInvite: { code: CODE, fromClipboard: true }, preview: { ...readable, ...patch } })
+    conn.publishWaiting('1')
+    await later(0)
+    expect(shown()).toBe(CODE)
+    expect(fromClipboard).toBe(true)
+  })
+
+  it.each<[string, 'beta' | 'stable', unknown]>([
+    ['was added already', 'beta', { ok: false, problem: 'already_added', providerId: SHARED_ID }],
+    ['is this person\'s own', 'beta', { ok: false, problem: 'own_invite' }],
+    ['is over', 'beta', { ok: false, problem: 'past_deadline' }],
+    ['cannot be read', 'beta', { ok: false, problem: 'incomplete' }],
+    ['cannot be looked at', 'beta', new Error('chunk')],
+    ['needs the beta', 'stable', readable],
+  ])('is passed over in silence when it was on the clipboard and %s', async (_case, channel, preview) => {
+    __setUiChannelForTest(channel)
+    const { conn } = await shell({ takeInvite: { code: CODE, fromClipboard: true }, preview })
+    conn.publishWaiting('1')
+    await later(0)
+    expect(actions(conn)[0]).toBe('takeInvite')
+    expect(shown()).toBe('closed')
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 

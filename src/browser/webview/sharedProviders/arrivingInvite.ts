@@ -2,7 +2,8 @@
  * Contract: an invite link opened on this computer, on its way to the
  * dialog that shows it (F-47). One window takes it: the one in use, once no dialog
  * and no running request is in the way. The invite is only read; nothing is
- * sent before the person presses the button.
+ * sent before the person presses the button. One that was only on the clipboard
+ * is shown when it can be added, and else passed over in silence.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
@@ -12,13 +13,14 @@ import {
   SHARED_PROVIDERS_CAPABILITY,
   SHARED_PROVIDERS_INVITE_TOPIC,
   type InvitePreview,
+  type TakenInvite,
   type WaitingInviteState,
 } from '../../modelShare/consumer/sharedProvidersState'
 import type { ModelSharingConnection } from '../modelSharing/useModelSharing'
 import { askSharedProviders } from './useSharedProviders'
 
-/** One that was read; `seq` changes with each. */
-export type ArrivedInvite = { seq: number; text: string; preview: InvitePreview }
+/** One that was read; `seq` changes with each. `fromClipboard`: found there, not opened. */
+export type ArrivedInvite = { seq: number; text: string; preview: InvitePreview; fromClipboard?: boolean }
 export type InviteTrouble = 'needsBeta' | 'unavailable'
 export type InviteArrival = {
   invite: ArrivedInvite | null
@@ -86,12 +88,13 @@ export function useArrivingInvite(conn: ModelSharingConnection | null): InviteAr
   const [failed, setFailed] = useState<{ trouble: InviteTrouble; text: string } | null>(null)
   const seq = useRef(0)
 
-  const read = useCallback(async (from: ModelSharingConnection, text: string): Promise<void> => {
-    if (currentUiChannel() !== 'beta') return setFailed({ trouble: 'needsBeta', text: '' })
+  const read = useCallback(async (from: ModelSharingConnection, text: string, fromClipboard = false): Promise<void> => {
+    if (currentUiChannel() !== 'beta') return fromClipboard ? undefined : setFailed({ trouble: 'needsBeta', text: '' })
     const preview = await askSharedProviders<InvitePreview>(from, 'preview', { text }).catch(() => null)
+    if (fromClipboard && !preview?.ok) return
     if (!preview) return setFailed({ trouble: 'unavailable', text })
     seq.current += 1
-    setInvite({ seq: seq.current, text, preview })
+    setInvite({ seq: seq.current, text, preview, fromClipboard })
   }, [])
 
   useEffect(() => {
@@ -102,8 +105,8 @@ export function useArrivingInvite(conn: ModelSharingConnection | null): InviteAr
       if (asking || !mayShow(Date.now() - since)) return
       asking = true
       const release = holdArrivingInvite()
-      askSharedProviders<{ code?: string }>(conn, 'takeInvite', { id: waiting })
-        .then(({ code }) => (code === undefined ? undefined : read(conn, code)))
+      askSharedProviders<Partial<TakenInvite>>(conn, 'takeInvite', { id: waiting })
+        .then(({ code, fromClipboard }) => (code === undefined ? undefined : read(conn, code, fromClipboard)))
         .catch(() => { asking = false })
         .finally(release)
     }

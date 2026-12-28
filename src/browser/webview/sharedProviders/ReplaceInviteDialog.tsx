@@ -28,6 +28,7 @@ export function ReplaceInviteDialog({
   conn,
   labelOf,
   arrivedText,
+  fromClipboard = false,
   onAddSeparately,
   onReplaced,
   onClose,
@@ -38,6 +39,8 @@ export function ReplaceInviteDialog({
   labelOf: (id: string) => string | undefined
   /** The invite of the link that opened this dialog. */
   arrivedText?: string
+  /** That link was only on the clipboard. */
+  fromClipboard?: boolean
   /** Adds that invite as a provider of its own instead. */
   onAddSeparately?: () => void
   /** In place of `onClose`, once the new invite is in use. */
@@ -86,6 +89,9 @@ export function ReplaceInviteDialog({
     ? inviteProblem(preview, preview.providerId === undefined ? undefined : labelOf(preview.providerId), words)
     : refused?.text === text ? refused.said : null
   const fromLink = arrivedText !== undefined
+  const about = fromClipboard
+    ? 'settings.models.shared.replaceFromClipboard'
+    : fromLink ? 'settings.models.shared.replaceFromLink' : 'settings.models.shared.replaceHint'
   return (
     <Dialog open onOpenChange={open => { if (!open && !contacting) onClose() }}>
       <DialogContent
@@ -104,7 +110,7 @@ export function ReplaceInviteDialog({
           <DialogHeader>
             <DialogTitle>{t('settings.models.shared.replaceTitle')}</DialogTitle>
             <DialogDescription>
-              {t(fromLink ? 'settings.models.shared.replaceFromLink' : 'settings.models.shared.replaceHint', { name: sharerName })}
+              {t(about, { name: sharerName })}
             </DialogDescription>
           </DialogHeader>
           <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus={!fromLink} />

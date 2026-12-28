@@ -52,6 +52,7 @@ export function SharedInviteDialog({
         conn={conn}
         labelOf={labelOf}
         arrivedText={arrived.text}
+        fromClipboard={arrived.fromClipboard}
         onAddSeparately={() => setSeparate(arrived.text)}
         onReplaced={() => setDone({ text: arrived.text, said: [t('settings.models.shared.replaced', { name: replaced.sharerName })] })}
         onClose={onClose}

@@ -15,7 +15,10 @@ import { makeRig } from '../../_helpers/runtimeHubRig'
 const ID = 'shared.0a1b2c3d4e5f'
 let gate: SharedProvidersGate | null
 
-beforeEach(() => __setUiChannelForTest('beta'))
+beforeEach(() => {
+  __setUiChannelForTest('beta')
+  setRuntimeProviderConfigs({})
+})
 afterEach(() => {
   gate?.dispose()
   gate = null
@@ -65,6 +68,18 @@ describe('when the consumer\u2019s half runs', () => {
     expect(await hub.client.request('sharedProviders.preview', { text: 'x' })).toMatchObject({ ok: false })
     expect(await hub.client.request('sharedProviders.preview', { text: 'x' })).toMatchObject({ ok: true, result: 'preview' })
   })
+
+  it('judges no invite before the settings say which providers there are', async () => {
+    resetRuntimeProviders()
+    const { hub, half, start } = rig()
+    await hub.client.hello()
+    const asked = hub.client.request('sharedProviders.preview', { text: 'x' })
+    await vi.waitFor(() => expect(start).toHaveBeenCalledTimes(1))
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(half.act).not.toHaveBeenCalled()
+    setRuntimeProviderConfigs({ [ID]: { source: 'shared', displayName: 'Sam' } })
+    expect(await asked).toMatchObject({ ok: true, result: 'preview' })
+  })
 })
 
 describe('an invite link that was opened', () => {
@@ -77,7 +92,7 @@ describe('an invite link that was opened', () => {
     expect(publish).toHaveBeenLastCalledWith('sharedProviders/invite', { waiting: id }, { type: 'state' })
     await hub.client.hello()
     expect(await hub.client.request('sharedProviders.takeInvite', { id: 'another' })).toMatchObject({ ok: true, result: {} })
-    expect(await hub.client.request('sharedProviders.takeInvite', { id })).toMatchObject({ ok: true, result: { code: 'vshare1.secret0' } })
+    expect(await hub.client.request('sharedProviders.takeInvite', { id })).toMatchObject({ ok: true, result: { code: 'vshare1.secret0', fromClipboard: false } })
     expect(await hub.client.request('sharedProviders.takeInvite', { id })).toMatchObject({ ok: true, result: {} })
     expect(publish).toHaveBeenLastCalledWith('sharedProviders/invite', { waiting: null }, { type: 'state' })
     expect(start).not.toHaveBeenCalled()
