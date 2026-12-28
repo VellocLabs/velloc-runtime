@@ -55,7 +55,7 @@ export type LinkStanding = 'open' | 'lapsed' | 'full'
 
 /** One share: its link, its models and its limits. */
 export type ShareView = Pick<ShareInvite, 'id' | 'label' | 'places' | 'used' | 'needsApproval' | 'tier' | 'dailyAllowance' | 'sharingEnds' | 'useBy'> &
-  Pick<ShareRules, 'asks' | 'effortCapped' | 'totalLimit' | 'spotCount' | 'paused'> & {
+  Pick<ShareRules, 'asks' | 'effortCapped' | 'windowLimit' | 'totalLimit' | 'spotCount' | 'paused'> & {
     link: LinkStanding
     /** Its end date has passed. */
     ended: boolean
@@ -157,9 +157,10 @@ export function sharerView(input: SharerViewInput): SharerView {
     const { rules } = invite
     if (!rules || invite.cancelled) return []
     const { id, label, places, used, needsApproval, tier, dailyAllowance, sharingEnds, useBy } = invite
-    const { asks, effortCapped, totalLimit, spotCount, paused, spent, since } = rules
+    const { asks, effortCapped, windowLimit, totalLimit, spotCount, paused, spent, since } = rules
     return [{
-      id, label, places, used, needsApproval, tier, dailyAllowance, sharingEnds, useBy, asks, effortCapped, totalLimit, spotCount, paused,
+      id, label, places, used, needsApproval, tier, dailyAllowance, sharingEnds, useBy, asks, effortCapped, windowLimit, totalLimit, spotCount,
+      paused,
       link: used >= places ? 'full' : isOpen(invite, now) ? 'open' : 'lapsed',
       ended: sharingEnds !== 0 && now > sharingEnds,
       limitReached: limitReached(rules),

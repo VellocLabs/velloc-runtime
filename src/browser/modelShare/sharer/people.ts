@@ -9,7 +9,7 @@
  */
 import { isDisplayText, readAsks } from '../invite/inviteBody'
 import { isComplete, NO_SHARE_INFO, readShareInfo, SHARE_NAME_MAX, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
-import { DAILY_ALLOWANCE_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX } from './limits'
+import { DAILY_ALLOWANCE_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
 import { PLACES_MAX, type SharedModel, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 
 /** How long someone who was revoked or declined is still told so. */
@@ -109,7 +109,7 @@ export type ShareDraft = {
   dailyAllowance: number
   /** 0 means no end date. */
   sharingEnds: number
-} & Pick<ShareRules, 'asks' | 'effortCapped' | 'totalLimit' | 'spotCount'>
+} & Pick<ShareRules, 'asks' | 'effortCapped' | 'windowLimit' | 'totalLimit' | 'spotCount'>
 
 const isEndDate = (value: number, now: number): boolean =>
   value === 0 || (Number.isInteger(value) && value > now && value <= 2 ** 40)
@@ -131,7 +131,7 @@ const freshLink = (ctx: ShareContext, sharingEnds: number): Pick<ShareInvite, 'k
 const isDraft = (draft: ShareDraft, now: number): boolean =>
   isDisplayText(draft.label, SHARE_NAME_MAX) &&
   Number.isInteger(draft.places) && draft.places >= 1 && draft.places <= PLACES_MAX &&
-  isAllowance(draft.dailyAllowance) && isAllowance(draft.totalLimit) &&
+  isAllowance(draft.dailyAllowance) && isAllowance(draft.totalLimit) && WINDOW_LIMITS.includes(draft.windowLimit) &&
   Number.isInteger(draft.spotCount) && draft.spotCount >= 1 && draft.spotCount <= PEOPLE_LIMIT_MAX &&
   readAsks(draft.asks) !== null &&
   isEndDate(draft.sharingEnds, now)
@@ -143,7 +143,7 @@ export function createShare(
   models: readonly SharedModel[],
 ): Change<ShareInvite> {
   if (!isDraft(draft, ctx.now) || draft.places > PEOPLE_LIMIT_MAX) return refused('bad_value')
-  const { asks, effortCapped, totalLimit, spotCount, places, needsApproval, ...invite } = draft
+  const { asks, effortCapped, windowLimit, totalLimit, spotCount, places, needsApproval, ...invite } = draft
   const share: ShareInvite = {
     ...invite,
     ...freshLink(ctx, draft.sharingEnds),
@@ -153,7 +153,7 @@ export function createShare(
     needsApproval: places > 1 && needsApproval,
     cancelled: false,
     forCredential: null,
-    rules: { models, asks, effortCapped, totalLimit, spotCount, paused: false, spent: 0, since: 0 },
+    rules: { models, asks, effortCapped, windowLimit, totalLimit, spotCount, paused: false, spent: 0, since: 0 },
   }
   const next = { ...state, invites: [...state.invites, share] }
   if (!withinLimit(state, next, ctx.now)) return refused('people_limit')
@@ -179,7 +179,8 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
   const share = liveShare(state, id)
   if (!share) return refused('not_found')
   const { models = share.rules.models, ...changed } = edit
-  const { label, places, needsApproval, tier, dailyAllowance, asks, effortCapped, totalLimit, spotCount } = { ...share, ...share.rules, ...changed }
+  const { label, places, needsApproval, tier, dailyAllowance, asks, effortCapped, windowLimit, totalLimit, spotCount } =
+    { ...share, ...share.rules, ...changed }
   const { sharingEnds } = edit
   const ends = sharingEnds ?? share.sharingEnds
   // The date in force may have passed; only a new one has to be ahead.
@@ -195,7 +196,7 @@ export function changeShare(state: ShareState, ctx: ShareContext, id: string, ed
           ...(relink ? freshLink(ctx, ends) : { useBy: sharingEnds === undefined ? share.useBy : useByOf(share.createdAt, ends) }),
           label, places, tier, dailyAllowance, sharingEnds: ends,
           needsApproval: places > 1 && needsApproval,
-          rules: { ...share.rules, models, asks, effortCapped, totalLimit, spotCount },
+          rules: { ...share.rules, models, asks, effortCapped, windowLimit, totalLimit, spotCount },
         }
       }
       if (!mine.some(credential => credential.id === invite.forCredential)) return invite

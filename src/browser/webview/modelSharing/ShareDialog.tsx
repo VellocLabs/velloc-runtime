@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 
 import { isDisplayText, SHARE_ASKS, type ShareAsk } from '../../modelShare/invite/inviteBody'
-import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SPOT_HOLD_MS } from '../../modelShare/sharer/limits'
+import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX, SPOT_HOLD_MS, WINDOW_LIMIT_DEFAULT, WINDOW_LIMITS } from '../../modelShare/sharer/limits'
 import type { ModelChoice } from '../../modelShare/sharer/sharedModels'
 import type { SharerView, ShareView } from '../../modelShare/sharer/sharerView'
 import { SHARE_NAME_MAX, type ShareTier } from '../../modelShare/wire'
@@ -22,7 +22,7 @@ import { InviteLinkView, type InviteLinkAnswer, type MadeLink } from './InviteLi
 import { ModelPicker } from './ModelPicker'
 import { ActFailure, ChoicePills, Fold } from './parts'
 import { useNameDraft } from './proposedName'
-import { day, roundMoney, typedAmount, UNITS_PER_DOLLAR, unitsOf } from './sharingFormat'
+import { compact, day, roundMoney, typedAmount, UNITS_PER_DOLLAR, unitsOf } from './sharingFormat'
 import { useSharingAct, type ModelSharingConnection } from './useModelSharing'
 import { Halves, WideDialogContent } from './WideDialog'
 
@@ -160,6 +160,7 @@ export function ShareDialog({
   const [ends, setEnds] = useState<string>(share && !extend ? 'keep' : '30')
   const [needsApproval, setNeedsApproval] = useState(share && share.places > 1 ? share.needsApproval : true)
   const [effortCapped, setEffortCapped] = useState(share?.effortCapped ?? true)
+  const [windowLimit, setWindowLimit] = useState(share?.windowLimit ?? WINDOW_LIMIT_DEFAULT)
   const [asks, setAsks] = useState<readonly ShareAsk[]>(share?.asks ?? ['system'])
   const [atOnce, setAtOnce] = useState(share?.spotCount ?? PEOPLE_LIMIT_MAX)
   const [from, setFrom] = useNameDraft(sharing.sharerName)
@@ -196,7 +197,7 @@ export function ShareDialog({
     const sharingEnds = Math.floor(Date.now() / 1000) + Number(ends) * DAY_SECONDS
     const tier: ShareTier = NAMED_TIERS.find(name => name === allowance.pick) ?? 'custom'
     const rules = {
-      label, models, places, needsApproval: several && needsApproval, tier, dailyAllowance, totalLimit, effortCapped, asks,
+      label, models, places, needsApproval: several && needsApproval, tier, dailyAllowance, totalLimit, effortCapped, windowLimit, asks,
       // Picked as everyone, it follows the number of people later on.
       spotCount: spotCount === places ? PEOPLE_LIMIT_MAX : spotCount,
       ...(ends === 'keep' ? {} : { sharingEnds }),
@@ -307,6 +308,18 @@ export function ShareDialog({
               draft={limit}
               onChange={setLimit}
               testId="model-sharing-total"
+            />
+            <ChoicePills
+              label={t('modelSharing.limits.window')}
+              hint={t('modelSharing.limits.windowDescription')}
+              value={String(windowLimit)}
+              testId="model-sharing-window"
+              choices={WINDOW_LIMITS.map(tokens => ({
+                value: String(tokens),
+                // Written 400K in every language, as model makers do.
+                label: tokens === 0 ? t('modelSharing.limits.windowOwn') : compact(tokens, 'en'),
+              }))}
+              onChange={picked => setWindowLimit(Number(picked))}
             />
             <ChoicePills
               label={t('modelSharing.invite.endsLabel')}

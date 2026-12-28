@@ -286,7 +286,7 @@ describe('creating an invite', () => {
     expect(action).toBe('createShare')
     expect(draft).toMatchObject({
       sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 1, needsApproval: false, tier: 'regular',
-      dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, spotCount: 8, asks: ['system'],
+      dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 400_000, spotCount: 8, asks: ['system'],
     })
     expect(Math.abs(draft.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
     // The address alone, so that it can be pasted as one.
@@ -538,10 +538,13 @@ describe('the shares', () => {
     expect(screen.getByTestId('model-sharing-places-2')).toBeTruthy()
     expect(screen.queryByTestId('model-sharing-places-1')).toBeNull()
     await act(async () => { fireEvent.click(screen.getByTestId('model-sharing-places-4')) })
+    const windows = [300_000, 400_000, 600_000, 1_000_000, 0].map(tokens => screen.getByTestId(`model-sharing-window-${tokens}`).textContent)
+    expect(windows).toEqual(['300K', '400K', '600K', '1M', "No limit (each model's own)"])
+    await act(async () => { fireEvent.click(screen.getByTestId('model-sharing-window-0')) })
     await press('model-sharing-edit-save')
     expect(changes(conn)).toEqual([['changeShare', {
       id: 's1', label: 'Friends', models: [LARGE], places: 4, needsApproval: true, tier: 'regular', dailyAllowance: 3 * DOLLAR,
-      totalLimit: 50 * DOLLAR, effortCapped: true, spotCount: 2, asks: [],
+      totalLimit: 50 * DOLLAR, effortCapped: true, windowLimit: 0, spotCount: 2, asks: [],
     }]])
     await waitFor(() => expect(screen.queryByTestId('model-sharing-edit-dialog')).toBeNull())
   })

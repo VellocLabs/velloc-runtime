@@ -13,7 +13,7 @@ import { NOW, at, credential, facts, freshState, shared, sharedModel, sourceOf }
 const PRICE = { input: 3, output: 15, cacheRead: 0.3 }
 const NOW_MS = NOW * 1000
 const rules = (patch: Partial<ShareRules> = {}): ShareRules => ({
-  models: [sharedModel()], asks: [], effortCapped: true, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0, ...patch,
+  models: [sharedModel()], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0, ...patch,
 })
 
 describe('choosing the models of a share', () => {
@@ -85,6 +85,12 @@ describe('what a consumer sees of a model', () => {
     expect(offerRow(rules(), sharedModel(), facts({ listPrice: null }))).not.toHaveProperty('price')
   })
 
+  it.each([
+    [400_000, 1_048_576, 400_000], [400_000, 200_000, 200_000], [1_000_000, 1_048_576, 1_000_000], [0, 1_048_576, 1_048_576],
+  ])('with a window limit of %d and a window of %d offers %d', (windowLimit, contextLength, offered) => {
+    expect(offerRow(rules({ windowLimit }), sharedModel(), facts({ contextLength })).contextLength).toBe(offered)
+  })
+
   it('leaves out a model that is gone, and says when that changed', async () => {
     const { state, value } = shared(await freshState())
     const list: (ReturnType<typeof facts> | null)[] = [facts()]
@@ -137,7 +143,7 @@ describe('what a consumer sees of a model', () => {
     expect(await view.refresh()).toBe(true)
     answerFirst()
     expect(await early).toBe(false)
-    expect(view.offer(value.rules!)).toMatchObject([{ contextLength: 1_048_576 }])
+    expect(view.offer(value.rules!)).toMatchObject([{ contextLength: 400_000 }])
   })
 
   it('is of their own share only', async () => {

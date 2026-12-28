@@ -4329,6 +4329,10 @@ export const es: Messages = {
   'modelSharing.limits.customLabel': 'Importe por día (USD)',
   'modelSharing.limits.customInvalid': 'Introduzca un importe mayor que 0.',
   'modelSharing.limits.estimateNote': 'Los importes son estimaciones a partir del número de tokens y los precios, no una factura.',
+  'modelSharing.limits.window': 'Límite de la ventana de contexto',
+  'modelSharing.limits.windowOwn': 'Sin límite (la de cada modelo)',
+  'modelSharing.limits.windowDescription':
+    'La longitud máxima de una conversación para las personas con las que comparte. Si la supera, su aplicación la acorta automáticamente. Un modelo con una ventana más pequeña conserva la suya. Las conversaciones largas consumen los importes más rápido.',
   'modelSharing.limits.effortCap': 'Mantener el esfuerzo de pensamiento en el nivel recomendado',
   'modelSharing.limits.effortCapDescription': 'Las personas con las que comparte no pueden elegir un esfuerzo superior al nivel recomendado de cada modelo. Un esfuerzo mayor produce respuestas más largas, que consumen más de su cuota, su factura o su equipo.',
   'modelSharing.limits.using': 'Personas que los usan a la vez',

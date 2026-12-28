@@ -108,7 +108,7 @@ describe('the shares', () => {
     const { shares } = look({ offered: id => (id === first ? 0 : 1) })
     expect(shares.map(({ label, usable }) => [label, usable])).toEqual([['Two', 1], ['One', 0]])
     expect(shares[0]).toMatchObject({
-      places: 2, used: 0, totalLimit: 7, spotCount: 2, effortCapped: false, paused: false, limitReached: false, ended: false,
+      places: 2, used: 0, totalLimit: 7, spotCount: 2, effortCapped: false, windowLimit: 400_000, paused: false, limitReached: false, ended: false,
       spent: { used: 0, since: 0 }, models: [{ providerId: 'acme', modelId: 'acme-large-2031', highestTier: 'low' }],
     })
     state = must(deleteShare(state, NOW, made.value.id)).state

@@ -21,7 +21,7 @@ export const person = (patch: Partial<PersonView> = {}): PersonView => ({
 
 export const share = (patch: Partial<ShareView> = {}): ShareView => ({
   id: 's1', label: 'Friends', places: 3, used: 1, needsApproval: true, tier: 'regular', dailyAllowance: 3 * DOLLAR,
-  sharingEnds: NOW + 30 * DAY, useBy: NOW + 5 * DAY, asks: [], effortCapped: true, totalLimit: 50 * DOLLAR, spotCount: 8, paused: false,
+  sharingEnds: NOW + 30 * DAY, useBy: NOW + 5 * DAY, asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 50 * DOLLAR, spotCount: 8, paused: false,
   link: 'open', ended: false, limitReached: false, spent: { used: 0, since: 0 }, usable: 1,
   models: [{ providerId: 'acme', modelId: 'acme-large-2031', highestTier: null }], ...patch,
 })

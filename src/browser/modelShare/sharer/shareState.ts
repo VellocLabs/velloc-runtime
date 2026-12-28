@@ -8,7 +8,7 @@
  * which takes access away and never gives it.
  */
 import { isDisplayText, readAsks, SHARE_ASKS, type ShareAsk } from '../invite/inviteBody'
-import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX } from './limits'
+import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
 import { NO_SHARE_INFO, SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareInfo, type ShareInfo, type ShareTier } from '../wire'
 import { NO_SPENDING, type Spending } from './spending'
 
@@ -81,6 +81,8 @@ export type ShareRules = {
   asks: readonly ShareAsk[]
   /** Thinking effort goes no higher than each model's default tier. */
   effortCapped: boolean
+  /** The largest context window its people are offered, one of `WINDOW_LIMITS`; 0: each model's own. */
+  windowLimit: number
   /** For all its people and all days together, in hundredths of a US cent. */
   totalLimit: number
   /** People who may use it at the same time. */
@@ -221,12 +223,14 @@ export function readSharedModel(raw: unknown): SharedModel | null {
 /** Rules with a limit that cannot be read are none: the share is dropped with its people. */
 function readRules(raw: unknown): ShareRules | null {
   if (!isDict(raw)) return null
-  const { effortCapped, totalLimit, spotCount, paused, spent, since } = raw
+  const { effortCapped, totalLimit, spotCount, paused, spent, since, windowLimit } = raw
   if (typeof effortCapped !== 'boolean' || typeof paused !== 'boolean') return null
   if (!isInt(totalLimit, 0, DAILY_ALLOWANCE_MAX) || !isInt(spotCount, 1, PEOPLE_LIMIT_MAX)) return null
+  if (typeof windowLimit !== 'number' || !WINDOW_LIMITS.includes(windowLimit)) return null
   if (!isInt(spent, 0, COST_MAX) || !isTime(since)) return null
   const asks = readAsks(raw.asks) ?? []
-  return { models: readRows(raw.models, model => model.row, readSharedModel), asks, effortCapped, totalLimit, spotCount, paused, spent, since }
+  const models = readRows(raw.models, model => model.row, readSharedModel)
+  return { models, asks, effortCapped, windowLimit, totalLimit, spotCount, paused, spent, since }
 }
 
 function readSpending(raw: unknown): Spending | null {

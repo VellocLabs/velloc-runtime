@@ -4330,6 +4330,10 @@ export const de: Messages = {
   'modelSharing.limits.customLabel': 'Betrag pro Tag (USD)',
   'modelSharing.limits.customInvalid': 'Gib einen Betrag größer als 0 ein.',
   'modelSharing.limits.estimateNote': 'Die Beträge sind Schätzungen aus Token-Anzahl und Preisen, keine Rechnung.',
+  'modelSharing.limits.window': 'Limit für das Kontextfenster',
+  'modelSharing.limits.windowOwn': 'Kein Limit (Fenster des jeweiligen Modells)',
+  'modelSharing.limits.windowDescription':
+    'So lang kann eine Unterhaltung der Personen, mit denen du teilst, höchstens werden. Eine längere kürzt ihre App von selbst. Ein Modell mit kleinerem Fenster behält sein eigenes. Lange Unterhaltungen verbrauchen die Beträge schneller.',
   'modelSharing.limits.effortCap': 'Denkaufwand auf der empfohlenen Stufe halten',
   'modelSharing.limits.effortCapDescription': 'Personen, mit denen du teilst, können keinen Denkaufwand über der empfohlenen Stufe des jeweiligen Modells wählen. Ein höherer Denkaufwand führt zu längeren Antworten, die dein Kontingent beim Anbieter, deine Rechnung oder deinen Computer stärker belasten.',
   'modelSharing.limits.using': 'Personen, die gleichzeitig nutzen',

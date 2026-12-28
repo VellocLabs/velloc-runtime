@@ -78,13 +78,17 @@ export function tierFor(allowed: readonly string[], facts: SharableModel, asked:
   return wanted !== null || capped ? allowed[allowed.length - 1] : undefined
 }
 
+/** Contract: the consumer's app keeps its conversations below this; a longer request is not refused, only counted. */
+export const windowFor = ({ windowLimit }: Pick<ShareRules, 'windowLimit'>, { contextLength }: Pick<SharableModel, 'contextLength'>): number =>
+  windowLimit === 0 ? contextLength : Math.min(windowLimit, contextLength)
+
 export function offerRow(share: ShareRules, model: SharedModel, facts: SharableModel): ModelShareOfferRow {
   const tiers = allowedTiers(share, model, facts)
   const { listPrice } = facts
   return {
     row: model.row,
     displayName: facts.displayName,
-    contextLength: facts.contextLength,
+    contextLength: windowFor(share, facts),
     maxOutputTokens: facts.maxOutputTokens,
     defaultOutputTokens: facts.defaultOutputTokens,
     thinkingTiers: tiers,

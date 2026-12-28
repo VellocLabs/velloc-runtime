@@ -4399,6 +4399,10 @@ export const en = {
   'modelSharing.limits.customLabel': 'Amount per day (USD)',
   'modelSharing.limits.customInvalid': 'Enter an amount greater than 0.',
   'modelSharing.limits.estimateNote': 'Amounts are estimates from token counts and prices, not a bill.',
+  'modelSharing.limits.window': 'Context window limit',
+  'modelSharing.limits.windowOwn': "No limit (each model's own)",
+  'modelSharing.limits.windowDescription':
+    'The longest conversation the people you share with can keep. Their app shortens a longer one by itself. A model with a smaller window keeps its own. Long conversations use up amounts faster.',
   'modelSharing.limits.effortCap': 'Keep thinking effort at the recommended level',
   'modelSharing.limits.effortCapDescription':
     "People you share with can't choose an effort above each model's recommended level. Higher effort makes longer replies, which use more of your quota, bill or computer.",

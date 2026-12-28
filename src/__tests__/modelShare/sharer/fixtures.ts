@@ -34,6 +34,7 @@ export const draft = (patch: Partial<ShareDraft> = {}): ShareDraft => ({
   sharingEnds: 0,
   asks: [],
   effortCapped: true,
+  windowLimit: 400_000,
   totalLimit: 500_000,
   spotCount: 8,
   ...patch,

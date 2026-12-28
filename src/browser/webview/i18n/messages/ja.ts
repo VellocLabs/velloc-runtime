@@ -4257,6 +4257,10 @@ export const ja: Messages = {
   'modelSharing.limits.customLabel': '1 日あたりの金額（米ドル）',
   'modelSharing.limits.customInvalid': '0 より大きい金額を入力してください。',
   'modelSharing.limits.estimateNote': '金額はトークン数と価格から推定したもので、請求額ではありません。',
+  'modelSharing.limits.window': 'コンテキストウィンドウの上限',
+  'modelSharing.limits.windowOwn': '制限なし（各モデル本来のサイズ）',
+  'modelSharing.limits.windowDescription':
+    '共有相手が 1 つの会話で保持できる最大の長さです。超えると、相手のアプリが会話を自動で圧縮します。ウィンドウがこれより小さいモデルは、本来のサイズのままです。会話が長いほど、上限額に早く達します。',
   'modelSharing.limits.effortCap': '思考レベルを推奨レベルまでに抑える',
   'modelSharing.limits.effortCapDescription': '共有相手は、各モデルの推奨より高い思考レベルを選べません。思考レベルが高いほど応答が長くなり、あなたのクォータ、請求、コンピューターへの負担が増えます。',
   'modelSharing.limits.using': '同時に使える人数',

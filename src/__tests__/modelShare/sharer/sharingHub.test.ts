@@ -321,15 +321,19 @@ describe('the offer', () => {
     expect(lastOffer(client)).toMatchObject({ models: [{ contextLength: 200_000 }] })
     known = facts({ contextLength: 1_048_576 })
     for (const listener of [...listeners, ...listeners]) listener()
+    await until(() => expect(lastOffer(client)).toMatchObject({ models: [{ contextLength: 400_000 }] }))
+
+    // The share's limit held it back; without one the model's own is told.
+    await hub.change((state, ctx) => changeShare(state, ctx, state.invites.find(({ rules }) => rules)!.id, { windowLimit: 0 }))
     await until(() => expect(lastOffer(client)).toMatchObject({ models: [{ contextLength: 1_048_576 }] }))
 
     // Someone who connects in the moment before the change is told reads it first.
-    known = facts({ contextLength: 500_000 })
+    known = facts({ contextLength: 300_000 })
     for (const listener of listeners) listener()
     const other = await ready(await join())
     await other.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
-    await until(() => expect(lastOffer(other)).toMatchObject({ models: [{ contextLength: 500_000 }] }))
-    await until(() => expect(lastOffer(client)).toMatchObject({ models: [{ contextLength: 500_000 }] }))
+    await until(() => expect(lastOffer(other)).toMatchObject({ models: [{ contextLength: 300_000 }] }))
+    await until(() => expect(lastOffer(client)).toMatchObject({ models: [{ contextLength: 300_000 }] }))
     await hub.dispose()
     expect(listeners.size).toBe(0)
   })

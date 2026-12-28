@@ -4197,6 +4197,10 @@ export const zh: Messages = {
   'modelSharing.limits.customLabel': '每日金额（美元）',
   'modelSharing.limits.customInvalid': '请输入大于 0 的金额。',
   'modelSharing.limits.estimateNote': '金额是根据 token 数量和价格估算的，并非账单。',
+  'modelSharing.limits.window': '上下文窗口上限',
+  'modelSharing.limits.windowOwn': '不限制（使用模型原始窗口）',
+  'modelSharing.limits.windowDescription':
+    '与你共享的人单个对话最多能保留的长度，超出后他们的应用会自动压缩对话。窗口更小的模型仍用自己的窗口。对话越长，额度用得越快。',
   'modelSharing.limits.effortCap': '思考强度不超过推荐级别',
   'modelSharing.limits.effortCapDescription': '与你共享的人无法选择高于各模型推荐级别的思考强度。思考强度越高，回复越长，占用你的配额、账单或电脑资源也越多。',
   'modelSharing.limits.using': '同时使用的人数',

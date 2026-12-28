@@ -55,7 +55,7 @@ function fields(payload: unknown, keys: readonly string[]): Dict {
 type Kind = 'string' | 'number' | 'boolean'
 const DRAFT_KINDS = {
   label: 'string', places: 'number', needsApproval: 'boolean', tier: 'string', dailyAllowance: 'number', sharingEnds: 'number',
-  effortCapped: 'boolean', totalLimit: 'number', spotCount: 'number',
+  effortCapped: 'boolean', windowLimit: 'number', totalLimit: 'number', spotCount: 'number',
 } as const satisfies Record<Exclude<keyof ShareDraft, 'asks'>, Kind>
 const TIERS: readonly unknown[] = ['light', 'regular', 'generous', 'custom'] satisfies ShareTier[]
 

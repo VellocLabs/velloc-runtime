@@ -7,7 +7,7 @@ import { NOW, at, deviceKeyText, freshState, memoryFiles, mint, must, shared, st
 
 let full: ShareState
 beforeEach(async () => {
-  const made = shared(await freshState())
+  const made = shared(await freshState(), { windowLimit: 0 })
   full = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1) }).state
 })
 
@@ -55,6 +55,7 @@ describe('reading the stored state', () => {
     ['none', null],
     ['a total limit that cannot be read', { totalLimit: '5' }],
     ['no spot', { spotCount: 0 }],
+    ['a window limit nobody can pick', { windowLimit: 5 }],
     ['a pause that is not yes or no', { paused: undefined }],
     ['a negative total', { spent: -1 }],
   ])('drops a share with its people when its rules have %s', (_what, patch) => {

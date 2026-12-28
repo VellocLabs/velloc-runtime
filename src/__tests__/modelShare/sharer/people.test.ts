@@ -147,8 +147,8 @@ describe('making a share', () => {
     const first = shared(empty, { totalLimit: 7, spotCount: 2 }, [one])
     const second = shared(first.state, { effortCapped: false }, [two])
     expect(second.state.invites.map(({ rules }) => rules)).toEqual([
-      { models: [one], asks: [], effortCapped: true, totalLimit: 7, spotCount: 2, paused: false, spent: 0, since: 0 },
-      { models: [two], asks: [], effortCapped: false, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0 },
+      { models: [one], asks: [], effortCapped: true, windowLimit: 400_000, totalLimit: 7, spotCount: 2, paused: false, spent: 0, since: 0 },
+      { models: [two], asks: [], effortCapped: false, windowLimit: 400_000, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0 },
     ])
   })
 
@@ -267,7 +267,7 @@ describe('changing a share', () => {
   })
 
   it.each([
-    [{ label: '' }], [{ places: 0 }], [{ dailyAllowance: -1 }], [{ totalLimit: 0.5 }], [{ spotCount: 9 }], [{ sharingEnds: NOW - 1 }],
+    [{ label: '' }], [{ places: 0 }], [{ dailyAllowance: -1 }], [{ totalLimit: 0.5 }], [{ spotCount: 9 }], [{ windowLimit: 123 }], [{ sharingEnds: NOW - 1 }],
   ])('refuses %j whole', patch => {
     const { state, value } = shared(empty)
     expect(changeShare(state, at(NOW), value.id, { effortCapped: false, ...patch })).toEqual({ ok: false, reason: 'bad_value' })

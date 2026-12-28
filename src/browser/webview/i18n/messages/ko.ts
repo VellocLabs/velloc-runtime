@@ -4245,6 +4245,10 @@ export const ko: Messages = {
   'modelSharing.limits.customLabel': '하루 금액(USD)',
   'modelSharing.limits.customInvalid': '0보다 큰 금액을 입력하세요.',
   'modelSharing.limits.estimateNote': '금액은 토큰 수와 가격으로 계산한 예상치이며 청구 금액이 아닙니다.',
+  'modelSharing.limits.window': '컨텍스트 창 한도',
+  'modelSharing.limits.windowOwn': '제한 없음(각 모델의 원래 크기)',
+  'modelSharing.limits.windowDescription':
+    '공유 대상이 대화 하나에서 유지할 수 있는 최대 길이입니다. 이를 넘으면 상대방의 앱이 대화를 자동으로 압축합니다. 창이 더 작은 모델은 원래 크기를 그대로 사용합니다. 대화가 길수록 한도를 더 빨리 소진합니다.',
   'modelSharing.limits.effortCap': '사고 수준을 권장 수준으로 유지',
   'modelSharing.limits.effortCapDescription': '공유 대상은 각 모델의 권장 수준보다 높은 사고 수준을 선택할 수 없습니다. 사고 수준이 높으면 응답이 길어져 내 할당량, 비용 또는 컴퓨터 자원을 더 많이 사용합니다.',
   'modelSharing.limits.using': '동시에 사용하는 사람 수',

@@ -4354,6 +4354,10 @@ export const fr: Messages = {
   'modelSharing.limits.customLabel': 'Montant par jour (USD)',
   'modelSharing.limits.customInvalid': 'Saisissez un montant supérieur à 0.',
   'modelSharing.limits.estimateNote': 'Les montants sont des estimations d’après le nombre de jetons et les prix, pas une facture.',
+  'modelSharing.limits.window': 'Limite de la fenêtre de contexte',
+  'modelSharing.limits.windowOwn': 'Aucune limite (celle de chaque modèle)',
+  'modelSharing.limits.windowDescription':
+    'La longueur maximale d’une conversation pour les personnes avec qui vous partagez. Au-delà, leur application la raccourcit d’elle-même. Un modèle dont la fenêtre est plus petite garde la sienne. Les longues conversations consomment les montants plus vite.',
   'modelSharing.limits.effortCap': 'Garder l’effort de réflexion au niveau recommandé',
   'modelSharing.limits.effortCapDescription': 'Les personnes avec qui vous partagez ne peuvent pas choisir un effort supérieur au niveau recommandé de chaque modèle. Un effort plus élevé produit des réponses plus longues, qui pèsent davantage sur votre quota chez le fournisseur, votre facture ou votre ordinateur.',
   'modelSharing.limits.using': 'Personnes qui les utilisent en même temps',
