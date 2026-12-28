@@ -3,6 +3,7 @@
  * reads them (F-47). Everything is read from the runtime's own provider lists
  * and the model catalog; nothing is asked of a provider.
  */
+import { waitForModelCatalog } from '../../../catalog/modelCatalogHolder'
 import { NEXUS_MODEL_CONFIG } from '../../../config/nexusModelConfig'
 import { deriveCanonicalModelId } from '../../../config/nexusModelConfig/patterns'
 import { catalogKeysOf } from '../../../config/nexusModelConfig/catalogFigures'
@@ -32,6 +33,9 @@ import type { EffectivePrice, SharePrice } from './spending'
 
 /** How long a provider mod may take to load before its models count as not shareable. */
 const MOD_READY_MS = 5_000
+
+/** How long the first look at the models waits for a price catalog that holds nothing yet. */
+export const FIRST_PRICES_MS = 10_000
 
 /**
  * Security: a mod that reads or changes requests would see what consumers
@@ -103,6 +107,20 @@ async function listPriceOf(prices: Lookup | undefined, definition: string, model
   return null
 }
 
+/** Settles once the catalog holds something, a download of it failed, or `FIRST_PRICES_MS` passed; never throws. */
+async function firstPrices(): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const late = new Promise<void>(resolve => {
+    timer = setTimeout(resolve, FIRST_PRICES_MS)
+  })
+  const filled = async (): Promise<void> => {
+    const catalog = await waitForModelCatalog(FIRST_PRICES_MS)
+    if ((await catalog?.status())?.source === 'none') await catalog?.refresh()
+  }
+  await Promise.race([filled().catch(() => undefined), late])
+  clearTimeout(timer)
+}
+
 function factsOf(instance: PeerInstance, model: PeerModel): Omit<SharableModel, 'listPrice' | 'unshareable'> {
   const { id: providerId } = instance
   const row = findConfiguredModel(providerId, model.id)
@@ -136,6 +154,8 @@ const median = (values: number[]): number => {
 }
 
 export function createModelSource(): ModelSource {
+  let first: Promise<void> | undefined
+  const pricesRead = (): Promise<void> => (first ??= firstPrices())
   const describe = async (
     instance: PeerInstance,
     models: readonly PeerModel[],
@@ -152,6 +172,7 @@ export function createModelSource(): ModelSource {
     hasProvider: providerId => !runtimeProviderConfigsLoaded() || Object.prototype.hasOwnProperty.call(runtimeProviderConfigs(), providerId),
     onProvidersChanged: onRuntimeProviderConfigsChanged,
     async list() {
+      await pricesRead()
       const prices = await runtimePeerCostDeps()
       const all = await Promise.all(runtimePeerInstances()
         .filter(isSetUp)
@@ -165,6 +186,7 @@ export function createModelSource(): ModelSource {
       return (await describe(instance, [model], await runtimePeerCostDeps()))[0] ?? null
     },
     async medianPrice(): Promise<SharePrice | null> {
+      await pricesRead()
       const prices = await runtimePeerCostDeps()
       const priced = (await Promise.all(BUILTIN_PROVIDER_DEFINITIONS.flatMap(({ config }) =>
         catalogKeysOf(NEXUS_MODEL_CONFIG, config.providerId).length === 0

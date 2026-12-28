@@ -198,9 +198,12 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
     switch (action) {
       case 'listModels': {
         fields(payload ?? {}, [])
+        const listed = await ports.models.list()
+        const medianPrice = await ports.models.medianPrice()
+        // Read last: a change can be made during the waits above.
         const edits = ports.state().models
         return {
-          models: (await ports.models.list()).map(facts => {
+          models: listed.map(facts => {
             const edit = edits.find(model => model.providerId === facts.providerId && model.modelId === facts.modelId)
             return {
               ...facts,
@@ -210,7 +213,7 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
               highestTier: edit?.highestTier ?? null,
             }
           }),
-          medianPrice: await ports.models.medianPrice(),
+          medianPrice,
         }
       }
       case 'setModel': {
@@ -221,8 +224,9 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
           (edit.ownPrice === undefined || typeof edit.ownPrice === 'object')
         if (!wellFormed) throw wireError('bad_payload', 'not a change of one model')
         const wanted = edit as SharedModelEdit
-        const facts = await ports.models.find(wanted.providerId, wanted.modelId)
+        // First, because it waits for the prices, which `find` does not.
         const median = wanted.shared ? await ports.models.medianPrice() : null
+        const facts = await ports.models.find(wanted.providerId, wanted.modelId)
         const changed = await ports.change((state, ctx) => editSharedModel(state, ctx, wanted, facts, median))
         if (changed.ok) await ports.refresh()
         return outcome(changed)

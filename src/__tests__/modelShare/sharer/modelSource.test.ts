@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { configureModelCatalogSource } from '../../../catalog/modelCatalogHolder'
 import { NEXUS_MODEL_CONFIG } from '../../../config/nexusModelConfig'
 import type { ProviderRequestSeam } from '../../../models/drivers/providerRequestSeam'
 import type { PeerInstance } from '../../../mods/provider/nouns/providerPeersNoun'
@@ -17,7 +18,10 @@ vi.mock('../../../mods/provider/nouns/peerModelCost', async original => ({
   ...(await original<object>()),
   runtimePeerCostDeps: async () => ({
     keysOf: (definition: string) => [definition],
-    lookup: async (_key: string, id: string) => (world.prices.has(id) ? { cost: world.prices.get(id) } : undefined),
+    lookup: async (_key: string, id: string) => {
+      const cost = world.prices.get(id) ?? world.prices.get('*')
+      return cost ? { cost } : undefined
+    },
   }),
 }))
 vi.mock('../../../models/drivers/providerRequestSeam', async original => ({
@@ -25,8 +29,19 @@ vi.mock('../../../models/drivers/providerRequestSeam', async original => ({
   providerRequestSeamFor: (id: string) => world.seams.get(id),
 }))
 
-const { createModelSource, isOwnNetwork } = await import('../../../browser/modelShare/sharer/modelSource')
+const { createModelSource, FIRST_PRICES_MS, isOwnNetwork } = await import('../../../browser/modelShare/sharer/modelSource')
 const { resetRuntimeProviders, setRuntimeProviderConfigs } = await import('../../../models/drivers/runtimeProviders')
+
+/** A catalog that holds nothing until `download` settles. */
+const emptyCatalog = (download: () => Promise<void>) => {
+  let source = 'none'
+  const refresh = vi.fn(async () => {
+    await download()
+    source = 'live'
+  })
+  configureModelCatalogSource(() => ({ status: async () => ({ source, models: 0 }), refresh }) as never)
+  return refresh
+}
 
 const model = (id: string, picked = true) => ({ id, picked, supportsTools: true, contextWindow: 1000, maxOutputTokens: 100, thinkingTiers: ['high', 'low'] })
 const instance = (patch: Partial<PeerInstance> = {}): PeerInstance => ({
@@ -41,8 +56,12 @@ beforeEach(() => {
   world.instances = [instance()]
   world.seams.clear()
   world.prices.clear()
+  configureModelCatalogSource(() => ({ status: async () => ({ source: 'snapshot', models: 1 }) }) as never)
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  vi.useRealTimers()
+  configureModelCatalogSource(null)
+})
 
 describe('which models can be shared', () => {
   it('is any model of a provider that is set up', async () => {
@@ -142,5 +161,45 @@ describe('what is read of a model', () => {
     expect((await source.find('made-up', 'm-1'))!.listPrice).toEqual({ input: 2, output: 4, cacheRead: 2 })
     expect(await source.find('made-up', 'other')).toBeNull()
     expect(await source.find('other', 'm-1')).toBeNull()
+  })
+})
+
+describe('prices that are still to be downloaded', () => {
+  it('are waited for by the list and by the price that stands in for a missing one', async () => {
+    let arrive = (): void => undefined
+    const refresh = emptyCatalog(() => new Promise(resolve => { arrive = resolve }))
+    const source = createModelSource()
+    const list = source.list()
+    const median = source.medianPrice()
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
+    world.prices.set('m-1', { input: 2, output: 4 })
+    world.prices.set('*', { input: 2, output: 10 })
+    arrive()
+    expect((await list)[0]!.listPrice).toMatchObject({ input: 2, output: 4 })
+    expect(await median).toMatchObject({ input: 2, output: 10 })
+    expect(refresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('hold up neither a request nor, for ever, the list', async () => {
+    vi.useFakeTimers()
+    const refresh = emptyCatalog(() => new Promise(() => undefined))
+    const source = createModelSource()
+    expect((await source.find('made-up', 'm-1'))!.listPrice).toBeNull()
+    expect(refresh).not.toHaveBeenCalled()
+    let settled = false
+    const list = source.list().finally(() => { settled = true })
+    await vi.advanceTimersByTimeAsync(FIRST_PRICES_MS - 1)
+    expect([refresh.mock.calls.length, settled]).toEqual([1, false])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(await list).toMatchObject([{ modelId: 'm-1', listPrice: null }])
+    expect(await source.medianPrice()).toBeNull()
+  })
+
+  it('leave the models listed when the download fails, and are not asked for again', async () => {
+    const refresh = emptyCatalog(async () => { throw new Error('offline') })
+    const source = createModelSource()
+    expect(await source.list()).toMatchObject([{ modelId: 'm-1', listPrice: null }])
+    await source.list()
+    expect(refresh).toHaveBeenCalledTimes(1)
   })
 })

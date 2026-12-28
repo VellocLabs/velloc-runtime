@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { HALF_ACTIONS } from '../../../browser/modelShare/modelShareGate'
 import { redeemPlace, type Change, type ShareContext } from '../../../browser/modelShare/sharer/people'
 import { importShareKey } from '../../../browser/modelShare/sharer/shareStore'
+import type { ModelSource } from '../../../browser/modelShare/sharer/sharedModels'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { createSharingActions } from '../../../browser/modelShare/sharer/sharingActions'
 import { dayStartOf } from '../../../browser/modelShare/sharer/spending'
@@ -13,11 +14,13 @@ let state: ShareState
 let act: (action: string, payload?: unknown) => Promise<Record<string, unknown>>
 let log: InsightPersonDay[]
 let askedFrom: number
+let models: ModelSource
 const retryRelay = vi.fn()
 
 beforeEach(async () => {
   state = await freshState()
   log = []
+  models = sourceOf(facts())
   retryRelay.mockClear()
   const { publicKey } = await importShareKey(state.longTermKey)
   const run = createSharingActions({
@@ -27,7 +30,7 @@ beforeEach(async () => {
       if (changed.ok) state = changed.state
       return changed
     },
-    models: sourceOf(facts()),
+    models,
     offered: () => [],
     refresh: async () => undefined,
     longTermPublic: publicKey,
@@ -103,6 +106,33 @@ describe('acting on an invite', () => {
     expect(state.invites).toMatchObject([{ dailyAllowance: 5, cancelled: false }])
     await act('cancelInvite', { id: renewed.inviteId })
     expect(state.invites[0]!.cancelled).toBe(true)
+  })
+})
+
+describe('listing the models', () => {
+  it('shows a change made while it waited for prices', async () => {
+    let arrive = (): void => undefined
+    const { list } = models
+    models.list = () => new Promise<void>(resolve => { arrive = resolve }).then(list)
+    const listed = act('listModels')
+    const { providerId, modelId } = facts()
+    await act('setModel', { providerId, modelId, shared: true })
+    arrive()
+    expect(await listed).toMatchObject({ models: [{ modelId, shared: true }] })
+  })
+})
+
+describe('ticking a model', () => {
+  it('reads its list price after the wait for prices', async () => {
+    let arrived = false
+    models.medianPrice = async () => {
+      arrived = true
+      return { input: 9, output: 9, cacheRead: 9 }
+    }
+    models.find = async () => facts({ listPrice: arrived ? facts().listPrice : null })
+    const { providerId, modelId } = facts()
+    expect(await act('setModel', { providerId, modelId, shared: true })).toMatchObject({ ok: true })
+    expect(state.models).toMatchObject([{ modelId, shared: true, defaultPrice: { input: 1, output: 2, cacheRead: 0.1 } }])
   })
 })
 

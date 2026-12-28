@@ -39,6 +39,7 @@ export type SharableModel = {
 }
 
 export type ModelSource = {
+  /** This and `medianPrice` wait, once and a bounded time, for prices that are still to be downloaded; `find` never does. */
   list(): Promise<SharableModel[]>
   find(providerId: string, modelId: string): Promise<SharableModel | null>
   /** The median list price of the built-in models; null when none is known. */
