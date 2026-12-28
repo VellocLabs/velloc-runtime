@@ -118,14 +118,12 @@ describe('what is refused', () => {
     expect(world.provider.calls).toEqual([])
   })
 
-  it('is a model that is unknown, taken out, of another share, or cannot be shared', async () => {
+  it('is a model that is unknown, taken out, or of another share', async () => {
     expect(refusal(await start(world.ada, { row: mint(16) }))).toBe('model_not_shared')
     const other = shared(world.state)
     world.state = other.state
     expect(refusal(await start(world.ada, { row: other.value.rules!.models[0]!.row }))).toBe('model_not_shared')
     world.state = must(changeShare(world.state, at(NOW), world.share, { models: [sharedModel()] })).state
-    expect(refusal(await start())).toBe('model_not_shared')
-    world = await setUp({ model: { unshareable: 'mod_hooks' } })
     expect(refusal(await start())).toBe('model_not_shared')
   })
 

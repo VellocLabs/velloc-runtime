@@ -7,24 +7,16 @@ import { useEffect, useId, useMemo, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
 
-import type { ModelChoice, SharableModel, Unshareable } from '../../modelShare/sharer/sharedModels'
+import type { ModelChoice, SharableModel } from '../../modelShare/sharer/sharedModels'
 import type { SharePrice } from '../../modelShare/sharer/spending'
 import { effortTierName } from '../ComposerEffortPicker'
 import { useLocale, useT } from '../i18n'
-import type { MessageKey } from '../i18n/messages/en'
-import { ChoiceSelect, Fold } from './parts'
+import { ChoiceSelect } from './parts'
 import { priceLine } from './sharingFormat'
 import type { ModelSharingConnection } from './useModelSharing'
 
 /** One row of `modelSharing.listModels`; `price` is what its use is counted at. */
 export type SharingModel = SharableModel & { price: SharePrice }
-
-const REASONS: Record<Unshareable, MessageKey> = {
-  shared_provider: 'modelSharing.models.reason.shared',
-  mod_hooks: 'modelSharing.models.reason.plugin',
-  not_allowed: 'modelSharing.models.reason.notShareable',
-  not_set_up: 'modelSharing.models.reason.notConnected',
-}
 
 type ModelKey = Pick<ModelChoice, 'providerId' | 'modelId'>
 
@@ -82,17 +74,10 @@ export function ModelPicker({
   const t = useT()
   const titleId = useId()
   const { models, failed } = useSharingModels(conn, share)
-  const { able, unable, gone } = useMemo(() => {
-    const providers = byProvider(models ?? [])
-    const isAble = (provider: Provider): boolean =>
-      provider.models.some(model => model.unshareable === null || chosen.some(choice => isOf(model, choice)))
-    // What keeps a model from being shared is always about its whole provider.
-    return {
-      able: providers.filter(isAble),
-      unable: providers.filter(provider => !isAble(provider)),
-      gone: models ? chosen.filter(choice => !models.some(model => isOf(model, choice))) : [],
-    }
-  }, [models, chosen])
+  const { providers, gone } = useMemo(() => ({
+    providers: byProvider(models ?? []),
+    gone: models ? chosen.filter(choice => !models.some(model => isOf(model, choice))) : [],
+  }), [models, chosen])
   const choose = (model: ModelKey, choice: ModelChoice | null): void => {
     const at = chosen.findIndex(one => isOf(model, one))
     if (at < 0) onChange(choice ? [...chosen, choice] : [...chosen])
@@ -112,7 +97,7 @@ export function ModelPicker({
       </div>
       {failed ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
       {!models && !failed ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.loading')}</p> : null}
-      {models && able.length === 0 ? (
+      {models && providers.length === 0 ? (
         <div className="flex flex-wrap items-center gap-3 rounded-md border px-3 py-2.5 text-muted-foreground text-sm">
           <span className="min-w-0 flex-1">{t('modelSharing.models.empty')}</span>
           <Button type="button" variant="outline" size="sm" onClick={onOpenModels}>
@@ -120,9 +105,9 @@ export function ModelPicker({
           </Button>
         </div>
       ) : null}
-      {able.length + gone.length > 0 ? (
+      {providers.length + gone.length > 0 ? (
         <div className="max-h-56 divide-y divide-border/60 overflow-y-auto rounded-md border">
-          {able.map(provider => (
+          {providers.map(provider => (
             <div key={provider.id} className="flex flex-col gap-2 px-3 py-2.5" data-testid={`model-sharing-provider-${provider.id}`}>
               <h3 className="text-muted-foreground text-xs">{provider.label}</h3>
               {provider.models.map(model => (
@@ -143,19 +128,7 @@ export function ModelPicker({
           ))}
         </div>
       ) : null}
-      {able.length > 0 ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.description')}</p> : null}
-      {unable.length > 0 ? (
-        <Fold title={t('modelSharing.models.unavailableTitle', { count: unable.length })} testId="model-sharing-unavailable">
-          <div className="flex flex-col gap-2 text-xs">
-            {unable.map(provider => (
-              <div key={provider.id}>
-                <div className="font-medium">{provider.label}</div>
-                <div className="text-muted-foreground">{t(REASONS[provider.models[0]!.unshareable!])}</div>
-              </div>
-            ))}
-          </div>
-        </Fold>
-      ) : null}
+      {providers.length > 0 ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.description')}</p> : null}
     </div>
   )
 }
@@ -205,8 +178,6 @@ function ModelRow({
         id={id}
         type="checkbox"
         checked={choice !== null}
-        // One that cannot be used any more can still be taken out.
-        disabled={model.unshareable !== null && !choice}
         onChange={event => onChange(event.target.checked ? { providerId, modelId, highestTier: null } : null)}
         aria-describedby={`${id}-about`}
         className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
@@ -215,14 +186,13 @@ function ModelRow({
       <div className="min-w-0 flex-1">
         <label htmlFor={id} className="block cursor-pointer break-words text-sm">{model.displayName}</label>
         <div id={`${id}-about`} className="text-muted-foreground text-xs">
-          {model.unshareable !== null ? <div>{t(REASONS[model.unshareable])}</div> : null}
           <div>
             {model.router
               ? t('modelSharing.models.routerPrice')
               : `${priceLine(model.price, locale, t)} · ${t(model.listPrice ? 'modelSharing.models.listPrice' : 'modelSharing.models.defaultPrice')}`}
           </div>
         </div>
-        {choice && effortCapped && model.unshareable === null && needsHighestEffort(model) ? (
+        {choice && effortCapped && needsHighestEffort(model) ? (
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
             <span>{t('modelSharing.models.maxEffort')}</span>
             <ChoiceSelect

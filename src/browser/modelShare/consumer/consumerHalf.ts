@@ -136,7 +136,6 @@ export async function startConsumerHalf(
       iconSvg: SHARED_PROVIDER_ICON_SVG,
       sharedBy,
       runtimeOnly: true,
-      shareable: false,
     }
   }
 

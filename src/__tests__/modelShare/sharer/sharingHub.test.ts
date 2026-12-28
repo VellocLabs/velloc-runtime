@@ -302,6 +302,38 @@ describe('the offer', () => {
     expect(JSON.stringify(bobClient.frames)).not.toContain(ada.id)
   })
 
+  it('follows a context window that is only known later, while the person is connected', async () => {
+    await hub.dispose()
+    let known = facts({ contextLength: 200_000 })
+    const listeners = new Set<() => void>()
+    const models = {
+      ...sourceOf(known),
+      find: async () => known,
+      onModelsChanged: (listener: () => void) => {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    }
+    hub = createSharingHub({ store, runtimeVersion: 'test', now: () => clock, models, send: () => null, record: () => undefined })
+    const client = await ready(await join())
+    await client.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+    await until(() => expect(client.offers()).toHaveLength(1))
+    expect(lastOffer(client)).toMatchObject({ models: [{ contextLength: 200_000 }] })
+    known = facts({ contextLength: 1_048_576 })
+    for (const listener of [...listeners, ...listeners]) listener()
+    await until(() => expect(lastOffer(client)).toMatchObject({ models: [{ contextLength: 1_048_576 }] }))
+
+    // Someone who connects in the moment before the change is told reads it first.
+    known = facts({ contextLength: 500_000 })
+    for (const listener of listeners) listener()
+    const other = await ready(await join())
+    await other.request('topics.subscribe', { topics: [{ topic: 'modelShare/offer' }] })
+    await until(() => expect(lastOffer(other)).toMatchObject({ models: [{ contextLength: 500_000 }] }))
+    await until(() => expect(lastOffer(client)).toMatchObject({ models: [{ contextLength: 500_000 }] }))
+    await hub.dispose()
+    expect(listeners.size).toBe(0)
+  })
+
   it('tells someone who waits that they wait, and then that they need not', async () => {
     const person = await join({ places: 2, needsApproval: true })
     const client = await ready(person)

@@ -6,6 +6,7 @@ import { RESERVED_CUSTOM_PROVIDER_IDS } from '../../../config/customProviderRegi
 import { NEXUS_MODEL_CONFIG } from '../../../config/nexusModelConfig'
 import { findConfiguredModel } from '../../../config/nexusModelConfig/findConfiguredModel'
 import { registerProviderRouter } from '../../../models/drivers/providerRouter'
+import { choiceProblem } from '../../../browser/modelShare/sharer/sharedModels'
 import { DEFAULT_PRICE } from '../../../browser/modelShare/sharer/spending'
 import type { ProviderRequestSeam } from '../../../models/drivers/providerRequestSeam'
 import type { PeerInstance } from '../../../mods/provider/nouns/providerPeersNoun'
@@ -35,7 +36,7 @@ vi.mock('../../../models/drivers/providerRequestSeam', async original => ({
 }))
 
 const { createModelSource, FIRST_PRICES_MS, isOwnNetwork } = await import('../../../browser/modelShare/sharer/modelSource')
-const { resetRuntimeProviders, setRuntimeProviderConfigs } = await import('../../../models/drivers/runtimeProviders')
+const { publishListingsChanged, resetRuntimeProviders, setRuntimeProviderConfigs, setSharedProviderListing } = await import('../../../models/drivers/runtimeProviders')
 
 /** A catalog that holds nothing until `download` settles. */
 const emptyCatalog = (download: () => Promise<void>) => {
@@ -52,10 +53,6 @@ const model = (id: string, picked = true) => ({ id, picked, supportsTools: true,
 const instance = (patch: Partial<PeerInstance> = {}): PeerInstance => ({
   id: 'made-up', definition: 'made-up', label: 'Made up', router: false, source: 'builtin', connected: true, models: [model('m-1')], ...patch,
 } as PeerInstance)
-const reasonOf = async (patch: Partial<PeerInstance>): Promise<string | null> => {
-  world.instances = [instance(patch)]
-  return (await createModelSource().find(patch.id ?? 'made-up', 'm-1'))!.unshareable
-}
 
 beforeEach(() => {
   world.instances = [instance()]
@@ -69,9 +66,27 @@ afterEach(() => {
 })
 
 describe('which models can be shared', () => {
-  it('is any model of a provider that is set up', async () => {
-    expect(await reasonOf({})).toBeNull()
-    expect(await reasonOf({ connected: false })).toBe('not_set_up')
+  it('is any model of a provider that is set up, and no other', async () => {
+    world.instances = [instance(), instance({ id: 'away', connected: false }), instance({ id: 'shared.x', source: 'shared' })]
+    const source = createModelSource()
+    expect((await source.list()).map(({ providerId }) => providerId)).toEqual(['made-up'])
+    expect(await source.find('made-up', 'm-1')).not.toBeNull()
+    for (const id of ['away', 'shared.x']) expect(await source.find(id, 'm-1'), id).toBeNull()
+  })
+
+  it('is any model of a plugin, whatever the plugin does with requests', async () => {
+    const seams: ProviderRequestSeam[] = [
+      { request: (() => undefined) as never }, { retry: (() => undefined) as never }, { signNeeds: 'body' } as never,
+      { whenReady: () => new Promise(() => undefined) } as never,
+    ]
+    world.instances = seams.map((seam, at) => {
+      world.seams.set(`mod.a.${at}`, seam)
+      return instance({ id: `mod.a.${at}`, definition: `mod.a.${at}`, source: 'mod' })
+    })
+    const source = createModelSource()
+    const listed = (await source.list()).map(({ providerId, modelId }) => ({ providerId, modelId, highestTier: null }))
+    expect(listed).toHaveLength(seams.length)
+    expect(await choiceProblem(source, listed, [])).toBeNull()
   })
 
   it('is a route of a router too, at no price of its own; what the router manages is offered only through it', async () => {
@@ -79,11 +94,11 @@ describe('which models can be shared', () => {
     const hub = instance({ id: 'mod.hub.main', definition: 'acme', source: 'mod', router: true })
     world.instances = [hub, instance({ id: 'mod.hub.free', source: 'mod', managedBy: 'mod.hub.main' })]
     const source = createModelSource()
-    expect(await source.list()).toMatchObject([{ providerId: 'mod.hub.main', router: true, listPrice: null, unshareable: null }])
+    expect(await source.list()).toMatchObject([{ providerId: 'mod.hub.main', router: true, listPrice: null }])
     expect(await source.find('mod.hub.free', 'm-1')).toBeNull()
   })
 
-  it('goes through a router only to its own providers and to those that can be shared themselves', async () => {
+  it('goes through a router only to its own providers and to those this person set up', async () => {
     const mod = { source: 'mod' } as const
     const hooked = { request: () => undefined }
     for (const id of ['mod.hub.free', 'mod.a.hooked']) world.seams.set(id, hooked)
@@ -100,7 +115,7 @@ describe('which models can be shared', () => {
       instance(),
     ]
     const unplug = registerProviderRouter('mod.hub.main', { route: async () => undefined }, { routesTo: '*' })
-    expect([...(await createModelSource().membersOf('mod.hub.main'))]).toEqual(['mod.hub.free', 'mod.a.plain', 'made-up'])
+    expect([...(await createModelSource().membersOf('mod.hub.main'))]).toEqual(['mod.hub.free', 'mod.a.hooked', 'mod.a.plain', 'made-up'])
     unplug()
     expect([...(await createModelSource().membersOf('mod.hub.main'))], 'its own alone').toEqual(['mod.hub.free'])
   })
@@ -111,32 +126,6 @@ describe('which models can be shared', () => {
     const source = createModelSource()
     expect(await source.priceAt('acme', 'm-1')).toMatchObject({ input: 2, output: 4 })
     expect(await source.priceAt('gone', 'm-1')).toEqual(DEFAULT_PRICE)
-  })
-
-  it.each<[string, ProviderRequestSeam | undefined, string | null]>([
-    ['with a request hook', { request: (() => undefined) as never }, 'mod_hooks'],
-    ['with a retry hook', { retry: (() => undefined) as never }, 'mod_hooks'],
-    ['that signs the body', { signNeeds: 'body' } as never, 'mod_hooks'],
-    ['that is not known to the runtime', undefined, 'mod_hooks'],
-    ['that failed to load', { whenReady: async () => { throw new Error('no module') } } as never, 'mod_hooks'],
-    ['without hooks', { whenReady: async () => undefined } as never, null],
-  ])('is a mod %s only as the rule says', async (_what, seam, reason) => {
-    if (seam) world.seams.set('mod.a.b', seam)
-    expect(await reasonOf({ id: 'mod.a.b', definition: 'mod.a.b', source: 'mod' })).toBe(reason)
-  })
-
-  it('looks at the hooks only once the mod has loaded', async () => {
-    const seam: Record<string, unknown> = { whenReady: async () => { seam.request = () => undefined } }
-    world.seams.set('mod.a.b', seam)
-    expect(await reasonOf({ id: 'mod.a.b', definition: 'mod.a.b', source: 'mod' })).toBe('mod_hooks')
-  })
-
-  it('does not wait for ever for a mod', async () => {
-    vi.useFakeTimers()
-    world.seams.set('mod.a.b', { whenReady: () => new Promise(() => undefined) })
-    const reason = reasonOf({ id: 'mod.a.b', definition: 'mod.a.b', source: 'mod' })
-    await vi.advanceTimersByTimeAsync(5_000)
-    expect(await reason).toBe('mod_hooks')
   })
 })
 
@@ -259,6 +248,22 @@ describe('what is read of a model', () => {
     world.prices.set(`${MODEL_MAKER_KEYS[0]}/${plan}-Typed`, { input: 900, output: 900 })
     world.prices.set(`${MODEL_MAKER_KEYS[1]}/${plan}-K2.7-Code-Highspeed`, { input: 2, output: 10, cacheRead: 0.2 })
     expect((await createModelSource().find(plan, idOf(plan)))!.listPrice).toEqual({ input: 2, output: 10, cacheRead: 0.2 })
+  })
+})
+
+describe('a change of what the models can do', () => {
+  it('is told for a new listing, new catalog figures and changed settings, until it is ended', async () => {
+    const told = vi.fn()
+    const stop = createModelSource().onModelsChanged(told)
+    setSharedProviderListing('made-up', [{ id: 'm-1', supportsTools: true, contextWindow: 1_048_576 }])
+    expect(told).toHaveBeenCalledTimes(1)
+    await publishListingsChanged(['made-up'])
+    expect(told).toHaveBeenCalledTimes(2)
+    setRuntimeProviderConfigs({})
+    expect(told).toHaveBeenCalledTimes(3)
+    stop()
+    await publishListingsChanged(['made-up'])
+    expect(told).toHaveBeenCalledTimes(3)
   })
 })
 

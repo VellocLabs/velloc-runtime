@@ -28,14 +28,9 @@ describe('choosing the models of a share', () => {
     expect(await choiceProblem(source, [{ ...large, highestTier: 'huge' }], [])).toBe('bad_value')
   })
 
-  it.each(['shared_provider', 'mod_hooks', 'not_allowed', 'not_set_up'] as const)('refuses one that is %s, unless the share holds it already', async unshareable => {
-    const source = sourceOf(facts({ unshareable }))
-    expect(await choiceProblem(source, [large], [])).toBe('wrong_state')
-    expect(await choiceProblem(source, [large], [sharedModel()])).toBeNull()
-  })
-
-  it('refuses one there is not', async () => {
+  it('refuses one there is not, unless the share holds it already', async () => {
     expect(await choiceProblem(sourceOf(facts()), [small], [])).toBe('wrong_state')
+    expect(await choiceProblem(sourceOf(), [large], [sharedModel()])).toBeNull()
   })
 
   it('keeps the row of a model that stays, also under another tier, so nobody has to pick it again', () => {
@@ -90,14 +85,14 @@ describe('what a consumer sees of a model', () => {
     expect(offerRow(rules(), sharedModel(), facts({ listPrice: null }))).not.toHaveProperty('price')
   })
 
-  it('leaves out a model that is gone or no longer shareable, and says when that changed', async () => {
+  it('leaves out a model that is gone, and says when that changed', async () => {
     const { state, value } = shared(await freshState())
-    const list = [facts()]
+    const list: (ReturnType<typeof facts> | null)[] = [facts()]
     const view = createSharedModelView(() => state, { ...sourceOf(), find: async () => list[0] ?? null })
     expect(await view.refresh()).toBe(true)
     expect(view.offer(value.rules!)).toHaveLength(1)
     expect(await view.refresh()).toBe(false)
-    list[0] = facts({ unshareable: 'mod_hooks' })
+    list[0] = null
     expect(await view.refresh()).toBe(true)
     expect(view.offer(value.rules!)).toEqual([])
   })
@@ -123,6 +118,26 @@ describe('what a consumer sees of a model', () => {
     answerFirst()
     await early
     expect(view.offer(two.value.rules!)).toHaveLength(1)
+  })
+
+  it('keeps the newer figures when two reads of one model end in the other order', async () => {
+    const { state, value } = shared(await freshState())
+    let answerFirst!: () => void
+    const held = new Promise<void>(resolve => { answerFirst = resolve })
+    let reads = 0
+    const view = createSharedModelView(() => state, {
+      ...sourceOf(),
+      find: async () => {
+        if (reads++ > 0) return facts({ contextLength: 1_048_576 })
+        await held
+        return facts({ contextLength: 200_000 })
+      },
+    })
+    const early = view.refresh()
+    expect(await view.refresh()).toBe(true)
+    answerFirst()
+    expect(await early).toBe(false)
+    expect(view.offer(value.rules!)).toMatchObject([{ contextLength: 1_048_576 }])
   })
 
   it('is of their own share only', async () => {

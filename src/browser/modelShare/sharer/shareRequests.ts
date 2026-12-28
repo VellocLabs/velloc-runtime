@@ -14,7 +14,7 @@
  *
  * Security: of what the consumer sent only a `ShareRequest` goes on. Provider,
  * model, body fields and request context are this side's own, and what comes
- * back passes `shareChunk`. A router is held to the providers that may be shared,
+ * back passes `shareChunk`. A router is held to the providers this person set up,
  * and the consumer is not told where it sent.
  */
 import { resolveCustomProviderRequest } from '../../../config/customProviderRegistry'

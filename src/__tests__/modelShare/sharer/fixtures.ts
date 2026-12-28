@@ -104,7 +104,6 @@ export const facts = (patch: Partial<SharableModel> = {}): SharableModel => ({
   images: true,
   pdfs: false,
   listPrice: { input: 1, output: 2, cacheRead: 0.1 },
-  unshareable: null,
   local: false,
   router: false,
   oneAtATime: false,
@@ -127,6 +126,7 @@ export const sourceOf = (...models: SharableModel[]): ModelSource => ({
   priceAt: async () => DEFAULT_PRICE,
   hasProvider: () => true,
   onProvidersChanged: () => () => undefined,
+  onModelsChanged: () => () => undefined,
 })
 
 export type ProviderCall = {

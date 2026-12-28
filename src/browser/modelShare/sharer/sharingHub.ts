@@ -61,6 +61,8 @@ import { dayEndOf, limitReached, usedPercentOf } from './spending'
 const HANDSHAKES_PER_MINUTE = 10
 /** How long a consumer that proved an invite has to say what it redeems. */
 const REDEEM_TIMEOUT_MS = 10_000
+/** Changes to the models this close together are read once. */
+const MODELS_DELAY_MS = 250
 /** Longest wait for a deadline: a machine that slept or changed its clock is noticed within this. */
 const DEADLINE_WAIT_MAX_MS = 60 * 60_000
 const CLOSE_NORMAL = 1000
@@ -144,6 +146,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   /** By share: people of one never take a spot of another. */
   const spots = new Map<string, SpotTable>()
   let deadline: ReturnType<typeof setTimeout> | undefined
+  let rereading: ReturnType<typeof setTimeout> | undefined
   let knocksSent: string | null = null
   let disposed = false
   const replies = new Map<string, RunningReply>()
@@ -152,6 +155,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     if (!disposed) deps.onChanged?.()
   }
   const view = createSharedModelView(() => store.state, deps.models)
+  /** A read found something else than before, and those connected have not been told. */
+  let untold = false
+  const readModels = async (): Promise<void> => {
+    if (await view.refresh()) untold = true
+  }
 
   const credentialOf = (id: string): ShareCredential | undefined =>
     store.state.credentials.find(credential => credential.id === id)
@@ -183,7 +191,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     matches: id => id === MODEL_SHARE_OFFER_TOPIC,
     authorize: (_id, conn) => conn.peer !== undefined,
     async *snapshot(_id, conn) {
-      await view.refresh().catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
+      await readModels().catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
       yield { type: 'offer', payload: offerFor(conn.peer) ?? null }
     },
     // The published event only says that something changed; each subscriber gets its own view.
@@ -467,6 +475,21 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const forgetProviders = deps.models.onProvidersChanged(dropRemovedProviders)
   dropRemovedProviders()
 
+  const refreshModels = async (): Promise<void> => {
+    await readModels()
+    if (!untold || disposed) return
+    untold = false
+    broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
+    changed()
+  }
+  // A router lists a guessed window until it knows its members, so what was read first may be wrong.
+  const forgetModels = deps.models.onModelsChanged(() => {
+    rereading ??= setTimeout(() => {
+      rereading = undefined
+      refreshModels().catch(error => log(`[modelShare] reading the shared models failed: ${String(error)}`))
+    }, MODELS_DELAY_MS)
+  })
+
   return {
     registry,
     broker,
@@ -483,11 +506,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       const rules = shareOf(store.state, share)
       return rules ? view.offer(rules) : []
     },
-    async refreshModels() {
-      if (!(await view.refresh())) return
-      broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
-      changed()
-    },
+    refreshModels,
     running: () => Array.from(replies.values()),
     refusing: () => Array.from(refusing.values()),
     connected: () => Array.from(legs.keys()),
@@ -495,7 +514,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       if (disposed) return store.flush()
       disposed = true
       clearTimeout(deadline)
+      clearTimeout(rereading)
       forgetProviders()
+      forgetModels()
       store.onChange = null
       hub.dispose()
       for (const socket of Array.from(sockets)) socket.close(CLOSE_NORMAL)

@@ -425,9 +425,9 @@ describe('the shares', () => {
     expect(changes(conn)).toEqual([['restartShare', { id: 's1' }]])
   })
 
-  it('can lose a model that is no longer picked, shareable or there', async () => {
+  it('can lose a model that is no longer picked or there', async () => {
     const held = [LARGE, { ...LARGE, modelId: 'stopped' }, { ...LARGE, modelId: 'removed' }]
-    const stopped = model({ modelId: 'stopped', unshareable: 'mod_hooks' })
+    const stopped = model({ modelId: 'stopped' })
     for (const listed of [[model(), stopped], [stopped]]) {
       const { conn } = await open({ shares: [share({ models: held })] }, list(...listed))
       await fromMenu('s1', 'edit')
@@ -504,13 +504,6 @@ describe('picking models', () => {
     await pick(`model-sharing-effort-${KEY}`, 'low')
     await press('model-sharing-invite-create')
     expect(changes(conn)[0]![1]).toMatchObject({ models: [{ highestTier: 'low' }] })
-  })
-
-  it('lists apart what cannot be shared, with the reason and no tick', async () => {
-    const { text } = await picker(model({ providerId: 'r', providerLabel: 'Theirs', unshareable: 'shared_provider' }))
-    await press('model-sharing-unavailable')
-    expect(text()).toContain('not yours to share')
-    expect(screen.queryByTestId('model-sharing-tick-r-acme-large-2031')).toBeNull()
   })
 })
 

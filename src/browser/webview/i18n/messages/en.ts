@@ -4391,12 +4391,6 @@ export const en = {
   'modelSharing.models.chosenOne': '1 chosen',
   'modelSharing.models.chosen': '{count} chosen',
   'modelSharing.models.empty': 'No models can be shared yet. Add a provider in Models.',
-  'modelSharing.models.unavailableTitle': "Can't be shared ({count})",
-  'modelSharing.models.reason.notShareable': "This provider can't be shared. Its plans are for your own use only.",
-  'modelSharing.models.reason.plugin':
-    "Comes from a plugin that can read and change requests, so it can't be shared in this version.",
-  'modelSharing.models.reason.shared': 'Shared by someone else, so it is not yours to share.',
-  'modelSharing.models.reason.notConnected': 'Not connected. Connect it in Models first.',
   'modelSharing.limits.total': 'Total limit',
   'modelSharing.limits.totalDescription':
     'The most all people together can use in all, over any number of days. Sharing pauses once it is reached, until you raise it or count from 0 again.',
@@ -4423,7 +4417,7 @@ export const en = {
   'modelSharing.allowance.amount': 'About {amount} a day',
   'modelSharing.models.listPrice': 'List price',
   'modelSharing.models.defaultPrice': 'Default price',
-  'modelSharing.models.routerPrice': "Counted at the price of the model each request goes to. Skips providers that can't be shared.",
+  'modelSharing.models.routerPrice': "Counted at the price of the model each request goes to. Skips models that others share with you.",
   'modelSharing.people.inviteAtMax':
     'You already share with {max} people, the most {product} supports, counting places nobody has taken yet. To invite someone else, stop sharing with someone or delete a share.',
   'modelSharing.people.statusActive': 'Using now',

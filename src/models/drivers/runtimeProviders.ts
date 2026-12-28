@@ -199,6 +199,14 @@ export function onRuntimeProviderConfigsChanged(listener: () => void): () => voi
   return () => configsChangedListeners.delete(listener)
 }
 
+const listingsChangedListeners = new Set<() => void>()
+
+/** `listener` runs after any provider's listing, or the catalog figures beneath the rows, were replaced. It may run often. */
+export function onListingsChanged(listener: () => void): () => void {
+  listingsChangedListeners.add(listener)
+  return () => listingsChangedListeners.delete(listener)
+}
+
 /** `listener` runs once settings.json's provider configs are first read. */
 export function onRuntimeProviderConfigsLoaded(listener: () => void): () => void {
   configsLoadedListeners.add(listener)
@@ -382,6 +390,11 @@ function applyListing(providerId: string, incoming: Listing): void {
   // …and its tool-capable models are everything the provider can run, which
   // the tier ladder searches (config/nexusModelConfig/providerModelPool.ts).
   publishListedModelPool(providerId, usableModels(providerId))
+  fillRuntimeOnlyRows(providerId)
+  for (const listener of [...listingsChangedListeners]) listener()
+}
+
+function fillRuntimeOnlyRows(providerId: string): void {
   // A runtime-only provider's rows ARE its listing. In place, like the
   // custom-provider overlay: NEXUS_MODEL_CONFIG is read by reference
   // everywhere. A built-in keeps its curated rows: a listed version of one
@@ -1133,6 +1146,7 @@ export async function publishModProvidersChanged(): Promise<void> {
  * page showing one of them reads its rows again. Never rejects.
  */
 export async function publishListingsChanged(providerIds: string[]): Promise<void> {
+  for (const listener of [...listingsChangedListeners]) listener()
   const extra: ProvidersChangedListing = { reason: 'listing', listedProviderIds: [...providerIds] }
   for (const step of [() => host?.republishCatalog?.(), () => host?.broadcastProvidersChanged?.(extra)]) {
     try {
