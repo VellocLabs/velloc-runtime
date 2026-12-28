@@ -162,6 +162,7 @@ describe('BridgeRequestRouter broadcast host events', () => {
     await flush()
     host.postMessage(eventEnvelope('appInfo', 'onAppActiveChanged', { active: false }))
     host.postMessage(eventEnvelope('remoteAccess', 'onStatusChanged', { enabled: false }))
+    host.postMessage(eventEnvelope('appInfo', 'onShareInviteArrived', {}))
     host.postMessage(eventEnvelope('confinement', 'onWorkspaceProgress', { request_id: 'req-1', phase: 'preparing' }))
     await flush()
     expect(eventsOf(received.get('s1')!)).toEqual([])

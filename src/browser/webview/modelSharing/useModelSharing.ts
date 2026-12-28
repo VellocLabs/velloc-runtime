@@ -9,12 +9,20 @@ import { createContext, useCallback, useMemo, useRef, useState, useSyncExternalS
 import type { RuntimeConnection } from '@/browser/runtimeClient/RuntimeConnection'
 
 import { MODEL_SHARING_CAPABILITY, MODEL_SHARING_TOPIC, type ModelSharingState } from '../../modelShare/modelSharingState'
+import type { InviteArrival } from '../sharedProviders/arrivingInvite'
 import { NO_STORE, topicStores, type TopicStore } from './topicStore'
 
 export type ModelSharingConnection = Pick<RuntimeConnection, 'subscribe' | 'request' | 'can' | 'watchLinkState' | 'state'>
 
 /** `open` shows the sharing screen, closing whatever covers the conversation. */
-export type ModelSharingSource = { conn: ModelSharingConnection; shown: boolean; open: () => void; close: () => void }
+export type ModelSharingSource = {
+  conn: ModelSharingConnection
+  shown: boolean
+  open: () => void
+  close: () => void
+  /** The invite link that was opened on this computer, if any. */
+  arrival?: InviteArrival
+}
 
 /** Null: this window has no part in sharing (a remote client's page). */
 export const ModelSharingContext = createContext<ModelSharingSource | null>(null)

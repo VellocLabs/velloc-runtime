@@ -74,6 +74,20 @@ export type AppInfoBridgeActionMap = {
     }
   }
   /**
+   * The code of the last model sharing invite link opened on this computer
+   * (F-47), once; no `code` when none waits. A host that lists
+   * `appInfo.takeShareInvite` also pushes `onShareInviteArrived`.
+   */
+  takeShareInvite: {
+    payload: Record<string, never>
+    result: { code?: string }
+  }
+  /** Host-pushed event, not a request: an invite waits to be taken. */
+  onShareInviteArrived: {
+    payload: Record<string, never>
+    result: never
+  }
+  /**
    * Host-pushed event, not a request: one of the host's windows took the
    * foreground (`active: true`) or none holds it any more (P-3). `false` is
    * repeated on later foreground changes; sent by a host that lists

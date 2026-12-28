@@ -12,8 +12,10 @@ import { ModelQuickPicker } from '../../../browser/webview/ModelQuickPicker'
 import { ModelSharingContext } from '../../../browser/webview/modelSharing/useModelSharing'
 import { SettingsBridgeContext, type NexusSettingsBridge } from '../../../browser/webview/nexusSettingsBridge'
 import { ModelsSection } from '../../../browser/webview/settings/sections/ModelsSection'
+import type { InvitePreview } from '../../../browser/modelShare/consumer/sharedProvidersState'
+import type { ArrivedInvite } from '../../../browser/webview/sharedProviders/arrivingInvite'
 import type { NexusProviderConfig } from '../../../settings/settingsTypes'
-import { NOW, DAY, DOLLAR, SHARED_ID, fakeConnection, sharedProvider, sharing, show } from './rig'
+import { NOW, DAY, DOLLAR, SHARED_ID, fakeConnection, inEnglish, sharedProvider, sharing, show } from './rig'
 
 beforeEach(() => __setUiChannelForTest('beta'))
 afterEach(() => {
@@ -28,8 +30,17 @@ const catalog = {
   }],
 } as unknown as BrowserLlmCatalog
 
-async function openModels(answers: Record<string, unknown> = {}) {
+/** A provider with a key of the person's own, beside the shared one. */
+const own = {
+  listed: { id: 'acme', label: 'Acme', iconSvg: '', enabled: true, models: [{ id: 'acme-small', label: 'Acme Small', enabled: true }] },
+  config: { hasApiKey: true, baseUrl: 'https://acme.example/v1', lastVerification: { providerId: 'acme', verifiedAtMs: 1 } },
+  auth: { id: 'acme', name: 'Acme', type: 'cloud', authMode: 'apiKey', baseUrl: 'https://acme.example/v1', hasDefaultBaseUrl: true },
+}
+
+async function openModels(answers: Record<string, unknown> = {}, withOwn = false) {
   let configs: Record<string, NexusProviderConfig> = { [SHARED_ID]: { source: 'shared', displayName: 'Sam' } }
+  if (withOwn) configs.acme = own.config as NexusProviderConfig
+  const listed = withOwn ? { ...catalog, providers: [...catalog.providers, own.listed] } as unknown as BrowserLlmCatalog : catalog
   const asked: Array<[string, unknown]> = []
   const bridge = {
     request: async ({ action }: { action: string }, payload: { id?: string; config?: NexusProviderConfig }) => {
@@ -44,17 +55,24 @@ async function openModels(answers: Record<string, unknown> = {}) {
   const transport = {
     request: vi.fn(async ({ route }: { route: { action: string } }) => {
       hostAsked.push(route.action)
-      return { ok: true, result: route.action === 'list' ? { providers: [] } : {} }
+      return { ok: true, result: route.action === 'list' ? { providers: withOwn ? [own.auth] : [] } : {} }
     }),
     subscribeEvents: () => () => {},
   } as unknown as BrowserBridgeTransport
   const conn = fakeConnection(sharing({ on: false }), answers)
   conn.publishShared(sharedProvider())
-  await show(createElement(
-    ModelSharingContext.Provider, { value: { conn, shown: false, open: () => {}, close: () => {} } },
-    createElement(SettingsBridgeContext.Provider, { value: bridge }, createElement(ModelsSection, { catalog, transport })),
-  ))
-  return { conn, asked, hostAsked }
+  const page = (invite: ArrivedInvite | null) => createElement(
+    ModelSharingContext.Provider,
+    { value: { conn, shown: false, open: () => {}, close: () => {}, arrival: { invite, trouble: null, retry: () => {}, dismiss: () => {} } } },
+    createElement(SettingsBridgeContext.Provider, { value: bridge }, createElement(ModelsSection, { catalog: listed, transport })),
+  )
+  const { rerender } = await show(page(null))
+  /** An invite link was opened, and the shell read it. */
+  const arrive = async (invite: ArrivedInvite) => {
+    conn.answers.preview = invite.preview
+    await act(async () => { rerender(inEnglish(page(invite))) })
+  }
+  return { conn, asked, hostAsked, arrive }
 }
 const press = (id: string) => act(async () => { fireEvent.click(screen.getByTestId(id)) })
 const openMenu = async () => {
@@ -118,6 +136,87 @@ describe('shared models in Settings', () => {
     await openModels()
     await openMenu()
     expect(screen.queryByTestId('models-add-shared')).toBeNull()
+  })
+})
+
+describe('an invite link that was opened', () => {
+  const readable: Extract<InvitePreview, { ok: true }> = {
+    ok: true, sharerName: 'Kim', modelNames: ['Acme Small'], modelCount: 1, perDay: DOLLAR, useBy: NOW + DAY, sharingEnds: NOW + 9 * DAY,
+    nameNeeded: false, needsApproval: false, sameSharer: [],
+  }
+  const link = (seq: number, code: string, preview: InvitePreview = readable): ArrivedInvite => ({ seq, text: `vshare1.${code}`, preview })
+  const value = (id: string) => (screen.getByTestId(id) as HTMLInputElement).value
+  const opened = async (withOwn = false) => {
+    const page = await openModels({}, withOwn)
+    await screen.findByTestId(`models-provider-row-${SHARED_ID}`)
+    return page
+  }
+
+  it('shows its preview with the focus on the title, and sends nothing', async () => {
+    const { conn, arrive } = await opened()
+    await arrive(link(1, 'secret0'))
+    const title = screen.getByTestId('models-editing-provider')
+    expect(title.textContent).toContain('Use a shared model')
+    expect(document.activeElement).toBe(title)
+    expect(screen.getByTestId('shared-preview').textContent).toContain('Kim')
+    expect(screen.getByTestId('shared-link-announced').textContent).toContain('Opened from an invite link.')
+    expect(value('shared-invite')).not.toContain('secret')
+    expect(new Set(conn.asked.map(([action]) => action))).toEqual(new Set(['preview']))
+  })
+
+  it('keeps what was filled in when it is the same one, and starts over with another', async () => {
+    const { arrive } = await opened()
+    await arrive(link(1, 'first0'))
+    const name = () => screen.getByTestId('shared-provider-name')
+    await act(async () => { fireEvent.change(name(), { target: { value: 'Kim at work' } }) })
+    await arrive(link(2, 'first0'))
+    expect(value('shared-provider-name')).toBe('Kim at work')
+    await arrive(link(3, 'second0'))
+    await waitFor(() => expect(value('shared-provider-name')).toBe('Kim'))
+  })
+
+  it('opens the provider it was added as', async () => {
+    const { conn, arrive } = await opened()
+    await arrive(link(1, 'secret0', { ok: false, problem: 'already_added', providerId: SHARED_ID, sharerName: 'Sam' }))
+    expect(screen.getByTestId('shared-link-duplicate').textContent).toBe('You already added this invite as Sam.')
+    expect(conn.asked.map(([action]) => action)).not.toContain('add')
+  })
+
+  it('offers to replace the one invite of the same sharer, or to add it separately', async () => {
+    const { conn, arrive } = await opened()
+    await arrive(link(1, 'secret0', { ...readable, sharerName: 'Sam', sameSharer: [SHARED_ID] }))
+    expect(screen.getByTestId('shared-replace-dialog').textContent).toContain('This invite is also from Sam.')
+    expect(document.activeElement).toBe(screen.getByTestId('shared-replace-cancel'))
+    await press('shared-replace-separate')
+    expect(screen.queryByTestId('shared-replace-dialog')).toBeNull()
+    expect(screen.getByTestId('shared-preview').textContent).toContain('Sam')
+    await press('shared-add-confirm')
+    expect(conn.asked.at(-1)).toEqual(['add', { text: 'vshare1.secret0', displayName: 'Sam 2' }])
+  })
+
+  it('waits for the answer about an unsaved custom provider', async () => {
+    const { arrive } = await opened()
+    await openMenu()
+    await press('models-add-custom-provider')
+    await act(async () => { fireEvent.change(screen.getByTestId('custom-provider-name'), { target: { value: 'Mine' } }) })
+    await arrive(link(1, 'secret0'))
+    expect(screen.queryByTestId('shared-add-page')).toBeNull()
+    await press('custom-provider-discard-confirm')
+    expect(await screen.findByTestId('shared-add-page')).toBeTruthy()
+  })
+
+  it('waits for the answer about a key that is typed but not saved', async () => {
+    const { arrive } = await opened(true)
+    await press('models-provider-settings-acme')
+    await act(async () => { fireEvent.change(await screen.findByTestId('models-api-key'), { target: { value: 'typed-only' } }) })
+    await arrive(link(1, 'secret0'))
+    expect(screen.queryByTestId('shared-add-page')).toBeNull()
+    expect(screen.getByRole('dialog').textContent).toContain('Your changes to "Acme" have not been saved.')
+    await press('custom-provider-keep-editing')
+    expect(value('models-api-key')).toBe('typed-only')
+    await arrive(link(2, 'secret0'))
+    await press('custom-provider-discard-confirm')
+    expect(await screen.findByTestId('shared-add-page')).toBeTruthy()
   })
 })
 

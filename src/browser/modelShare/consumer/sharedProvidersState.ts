@@ -11,6 +11,10 @@ export const SHARED_PROVIDERS_CAPABILITY = 'sharedProviders'
 export const SHARED_PROVIDERS_TOPIC = 'sharedProviders/state'
 export const SHARED_PROVIDERS_EVENT = 'state'
 
+/** An invite link was opened: `waiting` names it for `takeInvite`, which gives it to the first who asks. */
+export const SHARED_PROVIDERS_INVITE_TOPIC = 'sharedProviders/invite'
+export type WaitingInviteState = { waiting: string | null }
+
 export type SharedProviderView = {
   id: string
   sharerName: string

@@ -826,6 +826,11 @@ export function createNativePrimitives(options: CreateNativePrimitivesOptions) {
       requirePrimitive('appInfo.purgeRenderCaches')
       return send('appInfo.purgeRenderCaches', 'appInfo', 'purgeRenderCaches', payload)
     },
+    /** The invite of the last sharing link opened on this computer, once (F-47). */
+    async takeShareInvite(): Promise<BrowserBridgeResult<'appInfo', 'takeShareInvite'>> {
+      requirePrimitive('appInfo.takeShareInvite')
+      return send('appInfo.takeShareInvite', 'appInfo', 'takeShareInvite', {})
+    },
   }
 
   const systemPrefs = {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from 'react'
 
 import type { ModelSharingConnection, ModelSharingSource } from './modelSharing/useModelSharing'
+import { useArrivingInvite } from './sharedProviders/arrivingInvite'
 
 export interface ShellModelSharingInputs {
   conn: ModelSharingConnection | null | undefined
@@ -11,6 +12,9 @@ export interface ShellModelSharingInputs {
   closePage: () => void
   settingsOpen: boolean
   closeSettings: () => void
+  /** Settings shows its Models page. */
+  modelsOpen: boolean
+  openModels: () => void
   customizeOpen: boolean
   closeCustomize: () => void
 }
@@ -25,9 +29,11 @@ export function createShellHandleOpenModelSharing(closeWindow: (() => void) | nu
 
 /** Model sharing's place in the shell (F-47): its page opens over the conversation and gives way to any other. */
 export function useShellModelSharing({
-  conn, remoteClient, shown, openPage, closePage, settingsOpen, closeSettings, customizeOpen, closeCustomize,
+  conn, remoteClient, shown, openPage, closePage, settingsOpen, closeSettings, modelsOpen, openModels,
+  customizeOpen, closeCustomize,
 }: ShellModelSharingInputs): ModelSharingSource | null {
   const nothingToShow = !conn || remoteClient
+  const arrival = useArrivingInvite({ conn: conn && !remoteClient ? conn : null, onModels: modelsOpen, openModels })
   const closeWindow = settingsOpen ? closeSettings : customizeOpen ? closeCustomize : null
   const mustClose = nothingToShow || closeWindow !== null
   useEffect(() => {
@@ -38,7 +44,7 @@ export function useShellModelSharing({
     [closeWindow, openPage],
   )
   return useMemo(
-    () => (conn && !remoteClient ? { conn, shown, open, close: closePage } : null),
-    [conn, remoteClient, shown, open, closePage],
+    () => (conn && !remoteClient ? { conn, shown, open, close: closePage, arrival } : null),
+    [conn, remoteClient, shown, open, closePage, arrival],
   )
 }

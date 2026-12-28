@@ -214,6 +214,7 @@ import { useShellSideChats } from './useShellSideChats'
 import { useShellSessionItems } from './useShellSessionItems'
 import { useShellModelSelection } from './useShellModelSelection'
 import { useShellSettingsScreens } from './useShellSettingsScreens'
+import { InviteTroubleDialog } from './sharedProviders/InviteTroubleDialog'
 import { useShellPaneShortcuts } from './layout/useShellPaneShortcuts'
 import { useShellModPanes } from './mods/useShellModPanes'
 import { useShellLayoutFrame } from './layout/useShellLayoutFrame'
@@ -1527,6 +1528,11 @@ export function MultiSessionShell({
     conn: terminalConnection, remoteClient: remoteHost !== undefined, shown: sharingPageOpen,
     openPage: openSharingPage, closePage: closeSharingPage,
     settingsOpen: settingsSection !== null, closeSettings, customizeOpen, closeCustomize: handleCloseCustomize,
+    modelsOpen: settingsSection === 'models',
+    openModels: () => {
+      setProviderSettingsRequest(null)
+      setSettingsSection('models')
+    },
   })
 
   // The session a voice conversation is in, or is to start in (F-24), over whatever is on screen.
@@ -1558,6 +1564,7 @@ export function MultiSessionShell({
     <SettingsHostActionsContext.Provider value={settingsHostActions}>
     <SettingsSessionContext.Provider value={activeSessionId ?? null}>
     <ModelSharingContext.Provider value={sharingSource}>
+    {sharingSource?.arrival ? <InviteTroubleDialog arrival={sharingSource.arrival} /> : null}
     <ShellThemeProviders shellTheme={shellTheme}>
     <main
       data-mod-shell=""

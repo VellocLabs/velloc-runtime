@@ -37,6 +37,7 @@ const HUB_HOST_EVENTS: readonly HostEventRoute[] = [
   ['confinement', 'onWorkspaceProgress'],
   ['browserView', 'onFrame'],
   ['browserView', 'onEnded'],
+  ['appInfo', 'onShareInviteArrived'],
 ]
 
 const NON_FORWARDED_HOST_EVENTS: readonly HostEventRoute[] = [

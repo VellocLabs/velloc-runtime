@@ -2,7 +2,7 @@ import { createElement, type ReactElement } from 'react'
 import { act, render, type RenderResult } from '@testing-library/react'
 
 import type { ModelSharingState } from '../../../browser/modelShare/modelSharingState'
-import { SHARED_PROVIDERS_TOPIC, type SharedProvidersState, type SharedProviderView } from '../../../browser/modelShare/consumer/sharedProvidersState'
+import { SHARED_PROVIDERS_INVITE_TOPIC, SHARED_PROVIDERS_TOPIC, type SharedProvidersState, type SharedProviderView } from '../../../browser/modelShare/consumer/sharedProvidersState'
 import type { InviteView, PersonView, SharerView } from '../../../browser/modelShare/sharer/sharerView'
 import { I18nProvider } from '../../../browser/webview/i18n'
 import type { ModelSharingConnection } from '../../../browser/webview/modelSharing/useModelSharing'
@@ -63,6 +63,8 @@ export type FakeConnection = ModelSharingConnection & {
   publish(state: ModelSharingState): void
   /** What other people share with this person. */
   publishShared(...providers: SharedProviderView[]): void
+  /** An invite link was opened (or, with null, taken). */
+  publishWaiting(waiting: string | null): void
   /** The link to the runtime went down or came back. */
   link(status: 'ready' | 'reconnecting'): void
 }
@@ -73,6 +75,8 @@ export function fakeConnection(state: ModelSharingState | null, answers: Record<
   let shared: SharedProvidersState = { providers: [] }
   const handlers = new Set<(event: { payload: unknown }) => void>()
   const sharedHandlers = new Set<(event: { payload: unknown }) => void>()
+  let waiting: string | null = null
+  const inviteHandlers = new Set<(event: { payload: unknown }) => void>()
   const watchers = new Set<() => void>()
   const asked: FakeConnection['asked'] = []
   const waits: FakeConnection['waits'] = []
@@ -92,6 +96,11 @@ export function fakeConnection(state: ModelSharingState | null, answers: Record<
         handler({ payload: shared })
         return () => sharedHandlers.delete(handler)
       }
+      if (topic === SHARED_PROVIDERS_INVITE_TOPIC) {
+        inviteHandlers.add(handler)
+        handler({ payload: { waiting } })
+        return () => inviteHandlers.delete(handler)
+      }
       handlers.add(handler)
       if (current) handler({ payload: current })
       return () => handlers.delete(handler)
@@ -107,6 +116,10 @@ export function fakeConnection(state: ModelSharingState | null, answers: Record<
     link(status: 'ready' | 'reconnecting') {
       conn.state = { status }
       act(() => { for (const watcher of [...watchers]) watcher() })
+    },
+    publishWaiting(next: string | null) {
+      waiting = next
+      act(() => { for (const handler of [...inviteHandlers]) handler({ payload: { waiting } }) })
     },
     publishShared(...providers: SharedProviderView[]) {
       shared = { providers }

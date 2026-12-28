@@ -10,7 +10,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { BrowserLlmProvider } from "../../../../bridge/protocol/nexus_llm";
-import type { CustomProviderRecord } from "../../../../../config/customProviderRegistry";
 import type { TranslateFn } from "../../../i18n/translate";
 import type { DeleteTarget } from "./modelsPageTypes";
 
@@ -143,15 +142,14 @@ export function renderDiscardChangesDialog({
   t,
   leaveConfirmOpen,
   setLeaveConfirmOpen,
-  creating,
-  selectedRecord,
+  name,
   goHome,
 }: {
   t: TranslateFn;
   leaveConfirmOpen: boolean;
   setLeaveConfirmOpen: Dispatch<SetStateAction<boolean>>;
-  creating: boolean;
-  selectedRecord: CustomProviderRecord | undefined;
+  /** The provider whose edits would be lost. */
+  name: string;
   goHome: () => void;
 }) {
   return (
@@ -162,11 +160,7 @@ export function renderDiscardChangesDialog({
             {t("settings.models.discardUnsavedTitle")}
           </DialogTitle>
           <DialogDescription>
-            {t("settings.models.discardUnsavedDescription", {
-              name: creating
-                ? t("settings.models.newCustomProvider")
-                : (selectedRecord?.displayName ?? ""),
-            })}
+            {t("settings.models.discardUnsavedDescription", { name })}
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>

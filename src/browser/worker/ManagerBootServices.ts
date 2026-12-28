@@ -56,6 +56,7 @@ import type {
   NotificationSink,
 } from '../../routines/NotificationHub'
 import type { RoutineCoordinator } from './RoutineCoordinator'
+import { followShareInvites } from '../modelShare/waitingInvite'
 import { installRuntimeRenderCache } from '../../renderCache/runtimeRenderCache'
 import { readIdlePurgeEnabled } from '../../renderCache/idlePurgeFlag'
 import { installRuntimeShellSandbox } from '../../shellSandbox/runtimeShellSandbox'
@@ -183,6 +184,7 @@ export class ManagerBootServices {
     void this.installAppUpdate()
     // The render-cache purge policy needs the port and the manifest too.
     this.installRenderCache()
+    this.followShareInvites()
     // MCP server sign-in (F-10): its availability follows the manifest.
     this.installMcpOAuth()
     // …and the shell write sandbox (F-44): its backend is asked of each new port.
@@ -198,6 +200,7 @@ export class ManagerBootServices {
     if (!this.host.getDirectBridgeTransport()) return
     void this.installAppUpdate()
     this.installRenderCache()
+    this.followShareInvites()
     this.installMcpOAuth()
     this.installShellSandbox()
   }
@@ -330,6 +333,15 @@ export class ManagerBootServices {
       this.modelCatalogInstalled = false
       console.warn('[ManagerBootServices] model catalog install failed:', error instanceof Error ? error.message : error)
     }
+  }
+
+  /** The invite links opened on this computer (F-47). */
+  private followShareInvites(): void {
+    followShareInvites({
+      transport: () => this.host.getDirectBridgeTransport(),
+      manifest: () => this.host.getHostManifest?.() ?? null,
+      createRequestId: () => this.host.createBridgeRequestId(),
+    })
   }
 
   private installRenderCache(): void {

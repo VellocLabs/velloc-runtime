@@ -37,6 +37,7 @@ export function renderProviderEditorHeader({
   draft,
   catalog,
   requestBack,
+  titleRef,
 }: {
   t: TranslateFn;
   locale: ReturnType<typeof useLocale>;
@@ -49,6 +50,8 @@ export function renderProviderEditorHeader({
   draft: CustomProviderDraft;
   catalog: BrowserLlmCatalog | null | undefined;
   requestBack: () => void;
+  /** Focused by code only: where an opened invite link leaves the focus. */
+  titleRef?: React.Ref<HTMLHeadingElement>;
 }) {
   const editingName = addingShared
     ? t("settings.models.shared.addTitle")
@@ -80,7 +83,9 @@ export function renderProviderEditorHeader({
         {t("settings.models.backToProviders")}
       </Button>
       <h1
-        className={cn("flex items-center gap-2.5", settingsText.pageTitle)}
+        ref={titleRef}
+        tabIndex={-1}
+        className={cn("flex items-center gap-2.5 outline-none", settingsText.pageTitle)}
         data-testid="models-editing-provider"
       >
         <ProviderIcon svg={editingIconSvg} />

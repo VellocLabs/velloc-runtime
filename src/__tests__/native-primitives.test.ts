@@ -463,6 +463,14 @@ describe('appInfo', () => {
     expect(fake.requests[0].payload).toEqual({ targets: ['guest', 'gpu'], level: 'moderate' })
   })
 
+  it('takeShareInvite asks only a host that lists it', async () => {
+    const fake = make(() => ok({ code: 'vshare1.abc0' }), { capabilities: [], primitives: ['appInfo.takeShareInvite'] })
+    expect(await fake.primitives.appInfo.takeShareInvite()).toEqual({ code: 'vshare1.abc0' })
+    const older = make(() => ok({}), { capabilities: [], primitives: ['appInfo.purgeRenderCaches'] })
+    await expect(older.primitives.appInfo.takeShareInvite()).rejects.toSatisfy(isNativePrimitiveUnsupported)
+    expect(older.requests).toHaveLength(0)
+  })
+
   it('purgeRenderCaches is unsupported on a host that does not list it', async () => {
     const fake = make(() => ok({}), {
       capabilities: ['fs'],

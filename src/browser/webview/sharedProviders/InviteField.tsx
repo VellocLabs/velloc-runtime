@@ -29,8 +29,8 @@ export type InviteReading = {
   failed: boolean
 }
 
-export function useInviteReading(conn: ModelSharingConnection): InviteReading {
-  const [text, setText] = useState('')
+export function useInviteReading(conn: ModelSharingConnection, given = ''): InviteReading {
+  const [text, setText] = useState(given)
   const [read, setRead] = useState<{ text: string; preview: InvitePreview | null } | null>(null)
   useEffect(() => {
     if (text.trim() === '') return

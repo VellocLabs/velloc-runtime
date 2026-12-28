@@ -8,6 +8,7 @@ import {
   type SharedProvidersGate,
   type SharedProvidersHalf,
 } from '../../../browser/modelShare/sharedProvidersGate'
+import { waitingInvite } from '../../../browser/modelShare/waitingInvite'
 import { resetRuntimeProviders, setRuntimeProviderConfigs } from '../../../models/drivers/runtimeProviders'
 import { makeRig } from '../../_helpers/runtimeHubRig'
 
@@ -66,10 +67,34 @@ describe('when the consumer\u2019s half runs', () => {
   })
 })
 
+describe('an invite link that was opened', () => {
+  it('is said to wait without its code, and given once, on every channel and with nothing loaded', async () => {
+    __setUiChannelForTest('stable')
+    const { hub, start } = rig()
+    const publish = vi.spyOn(hub.broker, 'publish')
+    waitingInvite.put('vshare1.secret0')
+    const { id } = waitingInvite
+    expect(publish).toHaveBeenLastCalledWith('sharedProviders/invite', { waiting: id }, { type: 'state' })
+    await hub.client.hello()
+    expect(await hub.client.request('sharedProviders.takeInvite', { id: 'another' })).toMatchObject({ ok: true, result: {} })
+    expect(await hub.client.request('sharedProviders.takeInvite', { id })).toMatchObject({ ok: true, result: { code: 'vshare1.secret0' } })
+    expect(await hub.client.request('sharedProviders.takeInvite', { id })).toMatchObject({ ok: true, result: {} })
+    expect(publish).toHaveBeenLastCalledWith('sharedProviders/invite', { waiting: null }, { type: 'state' })
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('is not for a remote client', async () => {
+    const { hub } = rig()
+    waitingInvite.put('vshare1.secret0')
+    await hub.client.hello({ scopeCeiling: 'manager' })
+    expect(await hub.client.request('sharedProviders.takeInvite', { id: waitingInvite.id })).toMatchObject({ ok: false, error: { code: 'forbidden_scope' } })
+  })
+})
+
 describe('what a client may ask', () => {
   it('needs the full scope and a payload of texts', async () => {
     const { hub, half } = rig()
-    for (const action of ['preview', 'add', 'check', 'replaceInvite']) {
+    for (const action of ['preview', 'add', 'check', 'replaceInvite', 'takeInvite']) {
       const { spec } = hub.registry.resolve('sharedProviders', action)!
       expect(spec.scope, action).toBe('full')
       const conn = {} as never

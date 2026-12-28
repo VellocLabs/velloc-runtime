@@ -24,19 +24,25 @@ export function ReplaceInviteDialog({
   sharerName,
   conn,
   labelOf,
+  arrivedText,
+  onAddSeparately,
   onClose,
 }: {
   id: string
   sharerName: string
   conn: ModelSharingConnection
   labelOf: (id: string) => string | undefined
+  /** The invite of the link that opened this dialog. */
+  arrivedText?: string
+  /** Adds that invite as a provider of its own instead. */
+  onAddSeparately?: () => void
   onClose: () => void
 }) {
   const t = useT()
   const locale = useLocale()
   const now = useNow()
   const words = { t, locale, now }
-  const reading = useInviteReading(conn)
+  const reading = useInviteReading(conn, arrivedText)
   const { text, preview } = reading
   const [own, setOwn] = useState('')
   const [contacting, setContacting] = useState(false)
@@ -67,6 +73,7 @@ export function ReplaceInviteDialog({
   const problem = preview && !preview.ok
     ? inviteProblem(preview, preview.providerId === undefined ? undefined : labelOf(preview.providerId), words)
     : refused?.text === text ? refused.said : null
+  const fromLink = arrivedText !== undefined
   return (
     <Dialog open onOpenChange={open => { if (!open && !contacting) onClose() }}>
       <DialogContent data-testid="shared-replace-dialog">
@@ -79,9 +86,11 @@ export function ReplaceInviteDialog({
         >
           <DialogHeader>
             <DialogTitle>{t('settings.models.shared.replaceTitle')}</DialogTitle>
-            <DialogDescription>{t('settings.models.shared.replaceHint', { name: sharerName })}</DialogDescription>
+            <DialogDescription>
+              {t(fromLink ? 'settings.models.shared.replaceFromLink' : 'settings.models.shared.replaceHint', { name: sharerName })}
+            </DialogDescription>
           </DialogHeader>
-          <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus />
+          <InviteField reading={reading} hint="" problem={problem} disabled={contacting} autoFocus={!fromLink} />
           {nameNeeded ? (
             <NameField
               label={t('settings.models.shared.yourNameLabel')}
@@ -92,11 +101,24 @@ export function ReplaceInviteDialog({
               testId="shared-your-name"
             />
           ) : null}
-          <DialogFooter className="items-center">
+          <DialogFooter className="flex-wrap items-center">
             <span role="status" className="mr-auto text-muted-foreground text-sm">
               {contacting ? t('settings.models.shared.contacting', { name: sharerName }) : null}
             </span>
-            <Button type="button" variant="outline" size="sm" disabled={contacting} onClick={onClose} data-testid="shared-replace-cancel">
+            {onAddSeparately ? (
+              <Button type="button" variant="outline" size="sm" disabled={contacting} onClick={onAddSeparately} data-testid="shared-replace-separate">
+                {t('settings.models.shared.replaceSeparate')}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={contacting}
+              autoFocus={fromLink}
+              onClick={onClose}
+              data-testid="shared-replace-cancel"
+            >
               {t('settings.models.cancel')}
             </Button>
             <Button

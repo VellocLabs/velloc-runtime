@@ -1,7 +1,8 @@
 /**
  * Contract: whether the consumer's half of model sharing runs (F-47), and its
- * protocol surface: the `sharedProviders.*` actions and the
- * `sharedProviders/state` topic. The half is loaded on the beta channel, once
+ * protocol surface: the `sharedProviders.*` actions and the topics
+ * `sharedProviders/state` and `sharedProviders/invite`. An opened invite link
+ * is said to wait on every channel, and handing it over loads nothing. The half is loaded on the beta channel, once
  * the settings hold a shared provider or a person opens an invite; its code is
  * not part of the runtime's start. Off beta nothing of it is loaded and no
  * shared provider is listed; what is stored stays.
@@ -17,10 +18,13 @@ import type { SocketSurface } from '../runtimeTransport'
 import {
   SHARED_PROVIDERS_CAPABILITY,
   SHARED_PROVIDERS_EVENT,
+  SHARED_PROVIDERS_INVITE_TOPIC,
   SHARED_PROVIDERS_TOPIC,
   type SharedProvidersState,
+  type WaitingInviteState,
 } from './consumer/sharedProvidersState'
 import { relayBaseFrom } from './modelShareGate'
+import { waitingInvite } from './waitingInvite'
 
 export type SharedProvidersHalf = {
   state(): SharedProvidersState
@@ -50,7 +54,7 @@ export function sharedProviderRemoved(providerId: string): void {
   if (isSharedProviderId(providerId)) onRemoved?.(providerId)
 }
 
-const ACTIONS = ['preview', 'add', 'check', 'replaceInvite', 'acceptAutoRun'] as const
+const ACTIONS = ['preview', 'add', 'check', 'replaceInvite', 'acceptAutoRun', 'takeInvite'] as const
 /** An invite link in a longer message still fits; nothing a person pastes is longer. */
 const PAYLOAD_TEXT_MAX = 64 * 1024
 
@@ -112,11 +116,25 @@ export function createSharedProvidersGate(
     },
   }
   broker.registerProvider(topic)
+  const inviteState = (): WaitingInviteState => ({ waiting: waitingInvite.id })
+  broker.registerProvider({
+    matches: id => id === SHARED_PROVIDERS_INVITE_TOPIC,
+    authorize: (_id, conn) => scopeAllows(conn.scope.mode, 'full'),
+    async *snapshot() {
+      yield { type: SHARED_PROVIDERS_EVENT, payload: inviteState() }
+    },
+  })
+  const stopInvites = waitingInvite.onChange(() =>
+    broker.publish(SHARED_PROVIDERS_INVITE_TOPIC, inviteState(), { type: SHARED_PROVIDERS_EVENT }))
   registry.registerCapability({
     cap: SHARED_PROVIDERS_CAPABILITY,
     // `full`: each of them reaches another person's computer or changes this person's providers.
     actions: Object.fromEntries(ACTIONS.map(action => [action, { scope: 'full' as const, guard: isActionPayload }])),
-    handle: async request => (await obtain()).act(request.route.act, request.payload),
+    handle: async request => {
+      if (request.route.act !== 'takeInvite') return (await obtain()).act(request.route.act, request.payload)
+      const code = waitingInvite.take((request.payload as { id?: string }).id ?? '')
+      return code === null ? {} : { code }
+    },
   })
 
   const stopWatching = onRuntimeProviderConfigsChanged(() => void boot())
@@ -132,6 +150,7 @@ export function createSharedProvidersGate(
     dispose() {
       disposed = true
       stopWatching()
+      stopInvites()
       if (onRemoved === removed) onRemoved = null
       half?.dispose()
       half = null
