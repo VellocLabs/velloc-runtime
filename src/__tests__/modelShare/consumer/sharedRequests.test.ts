@@ -7,7 +7,7 @@ import { SHARE_REFUSALS, SHARE_STREAM_FAILURES } from '../../../browser/modelSha
 import { revoke, setPaused } from '../../../browser/modelShare/sharer/people'
 import { classifyProviderConnectivityIssue, ProviderApiError } from '../../../utils/providerConnectivity'
 import { sharedFailureOf } from '../../../utils/sharedProviderFailure'
-import { until } from '../channel/harness'
+import { quiet, until } from '../channel/harness'
 import { textDelta, usageDelta } from '../sharer/fixtures'
 import { MODEL_ROW, addShared, consumerRig, sharerRig, type ConsumerRig, type SharerRig } from './rig'
 
@@ -25,17 +25,17 @@ afterEach(async () => {
   await sharer.dispose()
 })
 
-type Run = { events: DriverStreamEvent[]; ended: Promise<void>; abort: AbortController; sent: string[] }
+type Run = { answered: boolean; events: DriverStreamEvent[]; ended: Promise<void>; abort: AbortController; sent: string[] }
 const ask = (row = MODEL_ROW, content = 'Hello', check?: SharedModelExchange['checkOutgoing']): Run => {
   const abort = new AbortController()
-  const run: Run = { events: [], abort, sent: [], ended: Promise.resolve() }
+  const run: Run = { answered: false, events: [], abort, sent: [], ended: Promise.resolve() }
   run.ended = consumer.service.source.run({ providerId: id, model: row, messages: [{ role: 'user', content }] }, row, {
     signal: abort.signal,
     checkOutgoing: body => {
       run.sent.push(new TextDecoder().decode(body))
       check?.(body)
     },
-    answered: () => undefined,
+    answered: () => { run.answered = true },
     push: events => void run.events.push(...events),
   })
   return run
@@ -137,6 +137,30 @@ describe('a second request', () => {
   })
 })
 
+describe('requests of several conversations', () => {
+  it('go out one after the other, while replies run side by side', async () => {
+    const link = sharer.relay.links.at(-1)!
+    const pass = link.tamper ?? ((_from, message) => [message])
+    link.tamper = (from, message, index) => (from === 'sharer' ? [] : pass(from, message, index))
+    const [first, second] = [ask(MODEL_ROW, 'One'), ask(MODEL_ROW, 'Two')]
+    await call(0)
+    await quiet(30)
+    expect(sharer.provider.calls).toHaveLength(1)
+    link.cut()
+    await first!.ended
+    // The first got no answer; the second had not been sent and goes on a new connection.
+    const upstream = await call(1)
+    await until(() => expect(second!.answered).toBe(true))
+    const third = ask(MODEL_ROW, 'Three')
+    ;(await call(2)).push([textDelta('3'), usageDelta(1, 1)], true)
+    await third.ended
+    expect(third.events.at(-1)?.type).toBe('finish')
+    upstream.push([textDelta('2'), usageDelta(1, 1)], true)
+    await second!.ended
+    expect(second!.events.at(-1)?.type).toBe('finish')
+  })
+})
+
 describe('a reply that breaks off', () => {
   it('is an error, never a short answer', async () => {
     const run = ask()
@@ -211,7 +235,7 @@ describe('a connection used again', () => {
     const link = sharer.relay.links.at(-1)!
     const pass = link.tamper ?? ((_from, message) => [message])
     const runs = [ask()]
-    await call(0)
+    await until(() => expect(runs[0]!.answered).toBe(true))
     // No answer comes back from here on, so a second request that pinged first would wait.
     link.tamper = (from, message, index) => (from === 'sharer' ? [] : pass(from, message, index))
     runs.push(ask())

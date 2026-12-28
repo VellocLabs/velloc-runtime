@@ -130,6 +130,9 @@ export function readStreamReply(value: unknown, row: string): ModelShareStreamRe
 
 export const isNeedFull = (value: unknown): boolean => isDict(value) && value.ok === false && value.needFull === true
 
+export const isMore = (value: unknown): boolean => isDict(value) && value.ok === true && value.more === true
+export const isNeedPieces = (value: unknown): boolean => isDict(value) && value.ok === false && value.needPieces === true
+
 export function readStartReply(value: unknown): ModelShareStreamStartReply | null {
   if (!isDict(value)) return null
   const kept = value.kept === true ? { kept: true as const } : {}

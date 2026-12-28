@@ -161,6 +161,28 @@ describe('what is refused', () => {
   })
 })
 
+describe('starts of one person', () => {
+  it('are taken one at a time: one more waits, the others are turned away', async () => {
+    let answer!: () => void
+    const held = new Promise<void>(resolve => (answer = resolve))
+    const { via } = world.provider
+    world.provider.via = { ...via, request: async message => (await held, via.request(message)) } as typeof via
+    const starts = [start(), start(), start()]
+    expect(refusal(await starts[2]!)).toBe('busy')
+    const other = start(world.bob)
+    answer()
+    expect((await Promise.all([starts[0], starts[1], other])).map(reply => reply!.ok)).toEqual([true, true, true])
+  })
+
+  it('wait for the rate, and are told when to come back when that is long', async () => {
+    world = await setUp({ limits: { upload: { bytesPerSecond: 1, burstBytes: 10 } } })
+    await started()
+    const reply = await Promise.race([start(), quiet(30)])
+    expect(reply).toBeUndefined()
+    await started(world.bob)
+  })
+})
+
 describe('running side by side', () => {
   it('waits for a place, then is busy', async () => {
     world = await setUp({ limits: { perPerson: 1 } })

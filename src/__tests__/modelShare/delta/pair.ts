@@ -17,7 +17,7 @@ export type Conversation = Pick<BridgeModelRequestPayload, 'messages' | 'tools' 
 /** What one request took on the wire and what came of it. */
 export type Sent = {
   /** One entry per message to the sharer. */
-  how: ('whole' | 'change')[]
+  how: ('whole' | 'change' | 'piece')[]
   /** Bytes of the JSON of all of them. */
   bytes: number
   /** Bytes of the request as a whole. */
@@ -80,7 +80,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
     async request(action, payload) {
       const received = JSON.parse(text(payload)) as Record<string, unknown>
       if (action !== 'streamStart') return sharer[action === 'streamRead' ? 'read' : 'cancel'](caller, received)
-      sent.how.push('diff' in received ? 'change' : 'whole')
+      sent.how.push('piece' in received ? 'piece' : 'diff' in received ? 'change' : 'whole')
       sent.bytes += bytesOf(received)
       sent.payloads.push(received)
       const before = pair.provider.calls.length

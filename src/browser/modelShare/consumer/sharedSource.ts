@@ -4,25 +4,24 @@
  * and `streamCancel`. A reply that breaks off is an error, never a short
  * answer. A connection found dead before the request goes out is replaced
  * once; a request that went out is never sent again, since the sharer may have
- * taken it. The one exception is a change the sharer says it did not take: the
- * whole request follows, once.
+ * taken it, unless the sharer says that it did not (`sendRequest`).
+ *
+ * One person's requests go out one after the other, from every conversation:
+ * the next when the sharer has answered the last one's start. Replies are read
+ * and cancelled outside that line.
  *
  * Security: the request is written in the closed format, and the bytes of the
  * whole of it are what the egress check sees, also when only a change is sent.
  */
 import type { SharedModelExchange, SharedModelSource } from '../../../models/drivers/sharedModelStream'
-import { isRuntimeRequestError } from '../../runtimeClient'
-import type { RequestBase, RequestBases } from '../delta/requestBases'
-import { requestBase, writeDelta } from '../delta/requestDelta'
-import {
-  MODEL_SHARE_STREAM_CANCEL_ACTION,
-  MODEL_SHARE_STREAM_READ_ACTION,
-  MODEL_SHARE_STREAM_START_ACTION,
-  type ModelShareStreamStartReply,
-} from '../wire'
+import type { RequestBases } from '../delta/requestBases'
+import { requestBase } from '../delta/requestDelta'
+import { MODEL_SHARE_STREAM_CANCEL_ACTION, MODEL_SHARE_STREAM_READ_ACTION } from '../wire'
 import { failureEvent, type SharedFailure } from './failures'
-import { isNeedFull, readStartReply, readStreamReply } from './replyReader'
+import { readStreamReply } from './replyReader'
+import { PiecesInterrupted, sendRequest, type Outgoing } from './requestSender'
 import { writeShareRequest } from './requestWriter'
+import { createSendingLine } from './sendingLine'
 import { createReplyReader } from './sharedReply'
 import type { LiveConnection, SharerConnection } from './sharerConnection'
 import { LinkError } from './relayDial'
@@ -30,8 +29,8 @@ import type { SharedProviderRecord } from './sharedProviders'
 
 /** What the sharer accepts in one request; checked here so that a larger one is not sent for nothing. */
 const REQUEST_BYTES_MAX = 12 * 1024 * 1024
-/** Longer than a sharer lets a request wait for its turn. */
-const START_TIMEOUT_MS = 60_000
+/** Lost connections a request in pieces goes on after. */
+const RESUMES_MAX = 3
 const READ_WAIT_MS = 15_000
 const READ_TIMEOUT_MS = 40_000
 const CANCEL_TIMEOUT_MS = 5_000
@@ -48,10 +47,11 @@ export type SharedSourcePorts = {
   readTimeoutMs?: number
 }
 
-type Outgoing = { person: string; row: string; request: Record<string, unknown>; whole: RequestBase }
 type Ending = { failure: SharedFailure; retryAfterSeconds?: number } | null
 
 export function createSharedSource(ports: SharedSourcePorts): SharedModelSource {
+  const inLine = createSendingLine()
+
   /** Reads the reply to its end. */
   const readReply = async (live: LiveConnection, stream: string, row: string, exchange: SharedModelExchange): Promise<Ending> => {
     const step = createReplyReader(row)
@@ -74,46 +74,29 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
     }
   }
 
-  /** Sends the request, as a change where the sharer has one to change. Null: an answer nobody understands. */
-  const begin = async (live: LiveConnection, { person, request, whole }: Outgoing, signal: AbortSignal): Promise<ModelShareStreamStartReply | null> => {
-    const send = (payload: unknown): Promise<unknown> => live.request(MODEL_SHARE_STREAM_START_ACTION, payload, { timeoutMs: START_TIMEOUT_MS, signal })
-    const delta = writeDelta(ports.bases.of(person), whole, request)
-    let answer: unknown = null
-    if (delta) {
-      try {
-        answer = await send(delta)
-      } catch (error) {
-        // A sharer that went back to a version without changes.
-        if (!isRuntimeRequestError(error) || error.code !== 'bad_payload') throw error
-        answer = { ok: false, needFull: true }
-      }
-      if (isNeedFull(answer)) ports.bases.drop(person, delta.base)
-    }
-    if (!delta || isNeedFull(answer)) answer = await send(request)
-    const reply = readStartReply(answer)
-    if (reply?.kept) ports.bases.keep(person, whole)
-    return reply
-  }
-
-  const exchangeOver = async (live: LiveConnection, fresh: boolean, outgoing: Outgoing, exchange: SharedModelExchange): Promise<Ending | 'not_started'> => {
+  const exchangeOver = async (live: LiveConnection, fresh: boolean, outgoing: Outgoing, exchange: SharedModelExchange): Promise<Ending | 'not_started' | 'interrupted'> => {
     const { signal } = exchange
     const { row } = outgoing
     let stream: string | null = null
     let ending: Ending | undefined
-    if (!fresh) {
-      try {
-        await live.ensureAlive()
-      } catch (error) {
-        const failure = live.failureOf(error)
-        return failure === 'sharer_offline' ? 'not_started' : { failure }
-      }
-      if (signal.aborted) return null
-    }
     try {
-      const started = await begin(live, outgoing, signal)
+      const started = await inLine(outgoing.person, signal, async () => {
+        if (!fresh) {
+          try {
+            await live.ensureAlive()
+          } catch (error) {
+            const failure = live.failureOf(error)
+            return failure === 'sharer_offline' ? 'not_started' : { ok: false as const, refusal: failure }
+          }
+          if (signal.aborted) return null
+        }
+        return sendRequest(live, outgoing, ports.bases, signal)
+      })
+      if (signal.aborted && !started) return null
+      if (started === 'not_started') return started
       if (!started) return { failure: 'version_mismatch' }
       if (!started.ok) {
-        const { refusal, retryAfterSeconds } = started
+        const { refusal, retryAfterSeconds } = started as { refusal: SharedFailure; retryAfterSeconds?: number }
         return { failure: refusal, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) }
       }
       stream = started.stream
@@ -121,6 +104,7 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       ending = await readReply(live, stream, row, exchange)
       return ending
     } catch (error) {
+      if (error instanceof PiecesInterrupted) return 'interrupted'
       return { failure: live.failureOf(error) }
     } finally {
       // Not read to its end: the sharer need not go on.
@@ -162,8 +146,9 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       if (exchange.signal.aborted) return
       const outgoing: Outgoing = { person: record.credentialId, row, request, whole }
 
-      for (let last = false; ; last = true) {
-        let ending: Ending | 'not_started'
+      let replaced = false
+      for (let resumes = 0; ; ) {
+        let ending: Ending | 'not_started' | 'interrupted'
         let fresh = true
         try {
           ending = await ports.connection(providerId).use((live, made) => {
@@ -174,8 +159,13 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
           if (!(error instanceof LinkError)) throw error
           ending = { failure: error.failure }
         }
-        if (ending !== 'not_started') return finish(ending)
-        if (fresh || last || exchange.signal.aborted) return finish({ failure: 'sharer_offline' })
+        if (ending === 'interrupted' && resumes < RESUMES_MAX && !exchange.signal.aborted) {
+          resumes += 1
+          continue
+        }
+        if (ending !== 'not_started' && ending !== 'interrupted') return finish(ending)
+        if (ending === 'interrupted' || fresh || replaced || exchange.signal.aborted) return finish({ failure: 'sharer_offline' })
+        replaced = true
       }
     },
   }
