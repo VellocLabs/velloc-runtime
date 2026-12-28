@@ -1,9 +1,9 @@
 /** Contract: the small pieces the sharing screen's groups are made of (F-47). */
 import { ChevronRightIcon } from 'lucide-react'
+import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
 import { useEffect, useId, useState, type ReactNode } from 'react'
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
-import { Input } from '@/components/ui/input'
 import { SelectContent, SelectItem, SelectRoot, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 
@@ -111,42 +111,52 @@ export function ChoiceSelect({
   )
 }
 
-/** One dollar amount: the label, the field, and what is wrong with it. */
-export function AmountField({
+/** One of a few, all of them in view. The hint stands beside the label. */
+export function ChoicePills({
   label,
+  hint,
   value,
+  choices,
   onChange,
-  invalid,
   testId,
+  children,
 }: {
   label: string
+  hint: string | null
   value: string
+  choices: readonly Choice[]
   onChange: (value: string) => void
-  /** The sentence under the field, once there is something wrong with it. */
-  invalid: string | null
   testId: string
+  /** What the choice made opens below. */
+  children?: ReactNode
 }) {
   const id = useId()
   return (
-    <div className="flex flex-col gap-1.5">
-      <label htmlFor={id} className="font-medium text-sm">
-        {label}
-      </label>
-      <Input
-        id={id}
-        inputMode="decimal"
-        autoComplete="off"
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+        <span id={id} className="font-medium text-sm">{label}</span>
+        {hint ? <span id={`${id}-hint`} className="text-muted-foreground text-xs">{hint}</span> : null}
+      </div>
+      <RadioGroupPrimitive.Root
         value={value}
-        onChange={event => onChange(event.target.value)}
-        aria-invalid={invalid !== null}
-        aria-describedby={invalid ? `${id}-error` : undefined}
+        onValueChange={onChange}
+        aria-labelledby={id}
+        aria-describedby={hint ? `${id}-hint` : undefined}
+        className="flex flex-wrap gap-1.5"
         data-testid={testId}
-      />
-      {invalid ? (
-        <p id={`${id}-error`} role="alert" className="text-destructive text-xs">
-          {invalid}
-        </p>
-      ) : null}
+      >
+        {choices.map(choice => (
+          <RadioGroupPrimitive.Item
+            key={choice.value}
+            value={choice.value}
+            className="h-8 min-w-9 rounded-md border px-3 text-sm outline-none transition-colors hover:bg-highlight focus-visible:focus-ring data-[state=checked]:border-primary data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground"
+            data-testid={`${testId}-${choice.value}`}
+          >
+            {choice.label}
+          </RadioGroupPrimitive.Item>
+        ))}
+      </RadioGroupPrimitive.Root>
+      {children}
     </div>
   )
 }

@@ -7,12 +7,17 @@ import type { TranslateFn } from '../i18n/translate'
 export const UNITS_PER_DOLLAR = 10_000
 
 const dollars = (value: number, locale: string, maximumFractionDigits = 2): string =>
-  new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits }).format(value)
+  new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', minimumFractionDigits: 2, maximumFractionDigits }).format(value)
 
 export const money = (units: number, locale: string): string => dollars(units / UNITS_PER_DOLLAR, locale)
 
 /** To the hundredth of a cent, for what a few requests came to. */
 export const exactMoney = (units: number, locale: string): string => dollars(units / UNITS_PER_DOLLAR, locale, 4)
+
+/** Without cents where there are none. */
+export const roundMoney = (units: number, locale: string): string =>
+  new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', trailingZeroDisplay: 'stripIfInteger' })
+    .format(units / UNITS_PER_DOLLAR)
 
 /** An amount as a field holds it. */
 export const typedAmount = (units: number): string => (units / UNITS_PER_DOLLAR).toFixed(2)
@@ -30,8 +35,12 @@ export function unitsOf(typed: string): number | null {
 /** A price is US dollars per million tokens, often a fraction of a cent. */
 const pricePer = (value: number, locale: string): string => dollars(value, locale, 4)
 
-export const priceLine = (price: Pick<SharePrice, 'input' | 'output'>, locale: string, t: TranslateFn): string =>
-  t('settings.models.entries.price', { input: pricePer(price.input, locale), output: pricePer(price.output, locale) })
+/** The unit is said once for the whole list. */
+export const priceLine = (price: Pick<SharePrice, 'input' | 'output'>, isDefault: boolean, locale: string, t: TranslateFn): string =>
+  t(isDefault ? 'modelSharing.models.priceDefault' : 'modelSharing.models.price', {
+    input: pricePer(price.input, locale),
+    output: pricePer(price.output, locale),
+  })
 
 export const clock = (at: number, locale: string): string =>
   new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at * 1000)

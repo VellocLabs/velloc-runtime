@@ -136,11 +136,14 @@ describe('acting on a share', () => {
     expect(await act('pauseShare', { id, paused: true })).toEqual({ ok: false, reason: 'not_found' })
   })
 
-  it('gives the same link again while it is open, and says so when no place is left', async () => {
+  it('gives the same link again while it is open, also when no place is left, and none once sharing ended', async () => {
     const { inviteId: id, link } = await share({ places: 2 })
     expect(await act('inviteLink', { id })).toMatchObject({ ok: true, inviteId: id, link })
     const single = await join()
-    expect(await act('inviteLink', { id: person(single).share })).toEqual({ ok: false, reason: 'wrong_state' })
+    const full = person(single).share
+    expect(await act('inviteLink', { id: full })).toMatchObject({ ok: true, inviteId: full })
+    state = { ...state, invites: state.invites.map(invite => ({ ...invite, sharingEnds: NOW - 1, useBy: NOW - 1 })) }
+    expect(await act('inviteLink', { id: full })).toEqual({ ok: false, reason: 'wrong_state' })
   })
 })
 

@@ -235,11 +235,10 @@ export function deleteShare(state: ShareState, now: number, id: string): Change 
   return done(next)
 }
 
-/** The invite with this id, to give out its link: a share whose link was not used in time gets a new one. */
+/** The invite with this id, to give out its link, also with every place taken: a share whose link was not used in time gets a new one. */
 export function invitedBy(state: ShareState, ctx: ShareContext, id: string): Change<ShareInvite> {
   const invite = state.invites.find(row => row.id === id)
   if (!invite || invite.cancelled) return refused('not_found')
-  if (invite.used >= invite.places) return refused('wrong_state')
   if (isOpen(invite, ctx.now)) return { ok: true, state, value: invite }
   if (!invite.rules || (invite.sharingEnds !== 0 && invite.sharingEnds <= ctx.now)) return refused('wrong_state')
   const value = { ...invite, ...freshLink(ctx, invite.sharingEnds) }
