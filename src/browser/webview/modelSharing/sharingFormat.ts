@@ -11,6 +11,9 @@ const dollars = (value: number, locale: string, maximumFractionDigits = 2): stri
 
 export const money = (units: number, locale: string): string => dollars(units / UNITS_PER_DOLLAR, locale)
 
+/** To the hundredth of a cent, for what a few requests came to. */
+export const exactMoney = (units: number, locale: string): string => dollars(units / UNITS_PER_DOLLAR, locale, 4)
+
 /** An amount as a field holds it. */
 export const typedAmount = (units: number): string => (units / UNITS_PER_DOLLAR).toFixed(2)
 

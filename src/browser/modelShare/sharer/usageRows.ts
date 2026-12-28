@@ -8,7 +8,7 @@ export type SharedUsageRow = {
   day: number
   lastMs: number
   modelName: string
-  /** Without the cancelled ones. */
+  /** Without the cancelled ones, and those that failed without using a token. */
   requests: number
   tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
   /** Hundredths of a US cent. */

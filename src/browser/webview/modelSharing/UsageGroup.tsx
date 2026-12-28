@@ -9,7 +9,7 @@ import { useLocale, useT } from '../i18n'
 import type { MessageKey } from '../i18n/messages/en'
 import { SettingsSection } from '../settings/SettingsSubpageLayout'
 import { ChoiceSelect } from './parts'
-import { ago, compact, day, money } from './sharingFormat'
+import { ago, compact, day, exactMoney, money } from './sharingFormat'
 import type { ModelSharingConnection } from './useModelSharing'
 
 type Days = (typeof USAGE_DAYS)[number]
@@ -140,27 +140,8 @@ export function UsageGroup({ conn, now, about }: { conn: ModelSharingConnection;
                     </tr>
                     {shown ? (
                       <tr className="border-border/60 border-b bg-muted/30">
-                        <td colSpan={5} className="px-4 py-2">
-                          <table className="w-full text-xs">
-                            <thead className="text-muted-foreground">
-                              <tr>
-                                <Head start>{t('modelSharing.usage.colDay')}</Head>
-                                <Head start>{t('modelSharing.usage.colModel')}</Head>
-                                <Head className={REQUESTS}>{t('modelSharing.usage.colRequests')}</Head>
-                                <Head className={TOKENS}>{t('modelSharing.usage.colTokens')}</Head>
-                                <Head>{t('modelSharing.usage.colCost')}</Head>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              {person.rows.map((row, index) => (
-                                <tr key={index}>
-                                  <Cell start>{day(Math.floor(row.day / 1000), now, locale)}</Cell>
-                                  <Cell start>{row.modelName}</Cell>
-                                  <Figures sum={row} />
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
+                        <td colSpan={5} className="max-w-0 px-4 py-2">
+                          <Details person={person} now={now} />
                         </td>
                       </tr>
                     ) : null}
@@ -184,6 +165,65 @@ export function UsageGroup({ conn, now, about }: { conn: ModelSharingConnection;
         {t('modelSharing.usage.ownNotCounted')} {t('modelSharing.limits.estimateNote')}
       </p>
     </SettingsSection>
+  )
+}
+
+const PARTS: readonly (readonly [keyof Tokens, MessageKey])[] = [
+  ['input', 'modelSharing.usage.colInput'],
+  ['output', 'modelSharing.usage.colOutput'],
+  ['cacheRead', 'modelSharing.usage.colCacheRead'],
+  ['cacheWrite', 'modelSharing.usage.colCacheWrite'],
+]
+
+/** One person's days and models: what each kind of token came to, and the cost. Narrow, it scrolls sideways. */
+function Details({ person, now }: { person: PersonUsage; now: number }) {
+  const t = useT()
+  const locale = useLocale()
+  // Most providers report no cache writes; the column is there only for one that does.
+  const parts = PARTS.filter(([part]) => part !== 'cacheWrite' || person.tokens.cacheWrite > 0)
+  const figures = (sum: Sum) => (
+    <>
+      {[sum.requests, ...parts.map(([part]) => sum.tokens[part])].map((count, index) => (
+        <Cell key={index}>{new Intl.NumberFormat(locale).format(count)}</Cell>
+      ))}
+      <Cell>{exactMoney(sum.cost, locale)}</Cell>
+    </>
+  )
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full whitespace-nowrap text-xs">
+        <thead className="text-muted-foreground">
+          <tr>
+            <Head start>{t('modelSharing.usage.colDay')}</Head>
+            <Head start>{t('modelSharing.usage.colModel')}</Head>
+            <Head>{t('modelSharing.usage.colRequests')}</Head>
+            {parts.map(([part, label]) => (
+              <Head key={part}>{t(label)}</Head>
+            ))}
+            <Head>{t('modelSharing.usage.colTotalCost')}</Head>
+          </tr>
+        </thead>
+        <tbody>
+          {person.rows.map((row, index) => (
+            <tr key={index}>
+              <Cell start>{day(Math.floor(row.day / 1000), now, locale)}</Cell>
+              <Cell start>{row.modelName}</Cell>
+              {figures(row)}
+            </tr>
+          ))}
+        </tbody>
+        {person.rows.length > 1 ? (
+          <tfoot>
+            <tr className="border-border/60 border-t font-medium">
+              <th scope="row" colSpan={2} className="px-4 py-2 text-start font-medium">
+                {t('modelSharing.usage.total')}
+              </th>
+              {figures(person)}
+            </tr>
+          </tfoot>
+        ) : null}
+      </table>
+    </div>
   )
 }
 

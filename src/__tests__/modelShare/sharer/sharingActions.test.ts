@@ -209,8 +209,8 @@ describe('what is asked for', () => {
 
 describe('usage', () => {
   const row = (patch: Partial<InsightPersonDay>): InsightPersonDay => ({
-    person: 'invite:gone', start: 1, provider: 'acme', model: 'acme-large-2031', aborted: 1, lastMs: 2, costMicros: 40_049,
-    requests: 3, failures: 1, inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, ...patch,
+    person: 'invite:gone', start: 1, provider: 'acme', model: 'acme-large-2031', aborted: 1, unanswered: 1, lastMs: 2, costMicros: 40_049,
+    requests: 4, failures: 1, inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4, ...patch,
   })
 
   it('is per person, day and model, by the names shown now', async () => {
@@ -227,5 +227,16 @@ describe('usage', () => {
     })
     // Seven days with today as the last of them.
     expect(askedFrom).toBe(dayStartOf(NOW * 1000, 6))
+  })
+
+  it('leaves out a model that never answered, and keeps one that failed after using tokens', async () => {
+    const nothing = { aborted: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costMicros: 0 }
+    log = [
+      row({ model: 'refused', requests: 7, failures: 7, unanswered: 7, ...nothing }),
+      row({ model: 'broke-off', requests: 1, failures: 1, aborted: 0, unanswered: 0 }),
+      row({ model: 'cancelled', requests: 1, failures: 0, aborted: 1, unanswered: 0 }),
+    ]
+    const { rows } = (await act('usage', { days: 7 })) as { rows: { modelName: string; requests: number }[] }
+    expect(rows.map(({ modelName, requests }) => [modelName, requests])).toEqual([['broke-off', 1], ['cancelled', 0]])
   })
 })

@@ -101,8 +101,9 @@ export type InsightSession = TokenSums & { sessionId: string; title?: string; pr
 export type InsightPurpose = TokenSums & { purpose?: string; source?: string; subAgent: boolean }
 /** `person` is the opaque identity limits are kept under. */
 export type InsightPerson = TokenSums & { person: string; costMicros: number }
-/** One person's use of one model on one day. `aborted` of `requests` were cancelled; `lastMs` is when the last one began. */
-export type InsightPersonDay = InsightPerson & { start: number; provider: string; model: string; aborted: number; lastMs: number }
+/** One person's use of one model on one day. `aborted` of `requests` were cancelled, `unanswered` failed
+ *  without using a token; `lastMs` is when the last one began. */
+export type InsightPersonDay = InsightPerson & { start: number; provider: string; model: string; aborted: number; unanswered: number; lastMs: number }
 export type InsightFileBucket = FileSums & { start: number }
 /** `repo` absent: `path` is absolute, outside any repository. `partialReads`: reads given an offset or a limit.
  *  `maxReadBytes`: the largest applied whole-file read, 0 when none. */
@@ -318,7 +319,9 @@ async function personDays(read: InsightRead, query: InsightQuery): Promise<Insig
   const params: SqlValue[] = [offsetMs]
   const result = await read(
     `SELECT pe.text, (s.started_ms + CAST(? AS INTEGER)) / ${DAY_MS} AS day, p.text, m.text,
-      SUM(CASE WHEN s.outcome = ${OUTCOME_ABORTED} THEN 1 ELSE 0 END), MAX(s.started_ms), TOTAL(s.cost_micros), ${TOKEN_COLUMNS}
+      SUM(CASE WHEN s.outcome = ${OUTCOME_ABORTED} THEN 1 ELSE 0 END),
+      SUM(CASE WHEN s.outcome = ${OUTCOME_FAILED} AND IFNULL(s.input_tokens, 0) + IFNULL(s.output_tokens, 0)
+        + IFNULL(s.cache_read_tokens, 0) + IFNULL(s.cache_write_tokens, 0) = 0 THEN 1 ELSE 0 END), MAX(s.started_ms), TOTAL(s.cost_micros), ${TOKEN_COLUMNS}
     FROM sends s
       JOIN names pe ON pe.id = s.person
       JOIN names p ON p.id = s.provider
@@ -336,9 +339,10 @@ async function personDays(read: InsightRead, query: InsightQuery): Promise<Insig
     provider: text(row[2]) ?? '',
     model: text(row[3]) ?? '',
     aborted: num(row[4]),
-    lastMs: num(row[5]),
-    costMicros: num(row[6]),
-    ...tokensAt(row, 7),
+    unanswered: num(row[5]),
+    lastMs: num(row[6]),
+    costMicros: num(row[7]),
+    ...tokensAt(row, 8),
   }))
   return { by: 'person_day', days, truncated: result.rows.length > PERSON_DAY_ROWS_MAX }
 }

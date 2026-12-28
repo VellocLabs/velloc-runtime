@@ -513,4 +513,31 @@ describe('usage', () => {
     await press('model-sharing-usage-open-p1')
     expect(table.textContent).toContain('Acme Large')
   })
+
+  const row = (modelName: string, tokens: object, cost: number) => ({
+    person: 'p1', name: 'Dana', day: NOW * 1000, lastMs: NOW * 1000, modelName, requests: 1,
+    tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, ...tokens }, cost,
+  })
+  const cells = () => [...screen.getByTestId('model-sharing-usage-table').querySelectorAll(':scope table tr')]
+    .map(line => [...line.children].map(cell => cell.textContent))
+
+  it('tells what each kind of token came to, the exact cost and the total', async () => {
+    await open({}, {
+      usage: { rows: [row('One', { input: 241_950, output: 3_460, cacheRead: 46_464 }, 388), row('Two', { input: 62_997, output: 516 }, 98)] },
+    })
+    await press('model-sharing-usage-open-p1')
+    const today = cells()[1]![0]
+    expect(cells()).toEqual([
+      ['Day', 'Model', 'Requests', 'Input', 'Output', 'Cache read', 'Total cost'],
+      [today, 'One', '1', '241,950', '3,460', '46,464', '$0.0388'],
+      [today, 'Two', '1', '62,997', '516', '0', '$0.0098'],
+      ['Total', '2', '304,947', '3,976', '46,464', '$0.0486'],
+    ])
+  })
+
+  it('has a column for cache writes when there were any, and no total for one row', async () => {
+    await open({}, { usage: { rows: [row('One', { input: 1, cacheWrite: 1_200 }, 1)] } })
+    await press('model-sharing-usage-open-p1')
+    expect(cells().map(line => line.at(-2))).toEqual(['Cache write', '1,200'])
+  })
 })

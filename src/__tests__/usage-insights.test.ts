@@ -281,20 +281,23 @@ describe('usage log insights', () => {
     })
   })
 
-  it('sums each person\u2019s use by local day and model, cancelled requests told apart', async () => {
+  it('sums each person\u2019s use by local day and model, cancelled and unanswered requests told apart', async () => {
     const { store } = await seeded()
     const day = Math.floor(T0 / 86_400_000) * 86_400_000
     const shared = (at: number, extra: Partial<RequestLogRow> = {}) => store.record(send(at, { person: 'ada', costMicros: 40, source: 'shared', ...extra }))
     await shared(day + 1_000)
     await shared(day + 2_000, { outcome: 'aborted' })
     await shared(day + 3_000, { model: 'n' })
+    await shared(day + 2_500, { model: 'n', outcome: 'failed', usage: {}, costMicros: 0 })
+    // Failed after it had used something.
+    await shared(day + 2_600, { model: 'n', outcome: 'failed' })
     // One hour east of UTC this is already the next day.
     await shared(day + 23.5 * 3_600_000)
     const answer = await store.query({ from: day, to: day + 86_400_000, by: 'person_day', tzOffsetMinutes: 60 })
-    expect(answer.by === 'person_day' && answer.days.map(row => [row.person, row.start - day, row.model, row.requests, row.aborted, row.lastMs - day, row.costMicros])).toEqual([
-      ['ada', 23 * 3_600_000, 'm', 1, 0, 23.5 * 3_600_000, 40],
-      ['ada', -3_600_000, 'm', 2, 1, 2_000, 80],
-      ['ada', -3_600_000, 'n', 1, 0, 3_000, 40],
+    expect(answer.by === 'person_day' && answer.days.map(row => [row.person, row.start - day, row.model, row.requests, row.aborted, row.unanswered, row.lastMs - day, row.costMicros])).toEqual([
+      ['ada', 23 * 3_600_000, 'm', 1, 0, 0, 23.5 * 3_600_000, 40],
+      ['ada', -3_600_000, 'm', 2, 1, 0, 2_000, 80],
+      ['ada', -3_600_000, 'n', 3, 0, 1, 3_000, 80],
     ])
   })
 

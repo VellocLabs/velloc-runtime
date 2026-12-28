@@ -139,7 +139,10 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
   const seconds = (): number => Math.floor(ports.now() / 1000)
 
   const usage = async (days: number): Promise<SharedUsageRow[]> => {
-    const rows = await ports.usage(dayStartOf(ports.now(), days - 1))
+    // A router's refused tries are sends of their own: nobody used the model there.
+    const rows = (await ports.usage(dayStartOf(ports.now(), days - 1))).filter(
+      row => row.requests > row.aborted + row.unanswered || row.inputTokens + row.outputTokens + row.cacheReadTokens + row.cacheWriteTokens > 0,
+    )
     const names = new Map<string, string>()
     for (const { provider, model } of rows) {
       const key = JSON.stringify([provider, model])
@@ -154,7 +157,7 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         day: row.start,
         lastMs: row.lastMs,
         modelName: names.get(JSON.stringify([row.provider, row.model]))!,
-        requests: row.requests - row.aborted,
+        requests: row.requests - row.aborted - row.unanswered,
         tokens: { input: row.inputTokens, output: row.outputTokens, cacheRead: row.cacheReadTokens, cacheWrite: row.cacheWriteTokens },
         cost: Math.round(row.costMicros / MICROS_PER_UNIT),
       }
