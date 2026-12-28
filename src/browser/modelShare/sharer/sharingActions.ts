@@ -20,8 +20,10 @@ import {
   setAllowance, setPaused, setPeopleLimit, setSharingEnds, setSpotCount, type Change, type InviteDraft, type InviteEdit, type ShareContext,
 } from './people'
 import { editSharedModel, type ModelSource, type SharedModelEdit } from './sharedModels'
-import { DAILY_ALLOWANCE_MAX, identityOf, type ShareInvite, type ShareState } from './shareState'
+import { DAILY_ALLOWANCE_MAX } from './limits'
+import { identityOf, type ShareInvite, type ShareState } from './shareState'
 import { MICROS_PER_UNIT, dayStartOf, restartCumulative } from './spending'
+import { USAGE_DAYS, type SharedUsageRow } from './usageRows'
 
 export type SharingActionPorts = {
   state(): ShareState
@@ -37,22 +39,6 @@ export type SharingActionPorts = {
   usage(from: number): Promise<readonly InsightPersonDay[]>
   now(): number
 }
-
-/** One person's use of one model on one day; `person` is null for someone no longer known here. */
-export type SharedUsageRow = {
-  person: string | null
-  name: string | null
-  /** Epoch ms of the day's first instant, and of the last request in it. */
-  day: number
-  lastMs: number
-  modelName: string
-  /** Without the cancelled ones. */
-  requests: number
-  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number }
-  /** Hundredths of a US cent. */
-  cost: number
-}
-export const USAGE_DAYS = [1, 7, 30] as const
 
 type Dict = Record<string, unknown>
 type Refused = { ok: false; reason: string }

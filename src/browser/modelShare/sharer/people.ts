@@ -9,15 +9,13 @@
  */
 import { isDisplayText } from '../invite/inviteBody'
 import { SHARE_NAME_MAX, type RedeemRequest, type ShareRefusal, type ShareTier } from '../wire'
+import { DAILY_ALLOWANCE_MAX, INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX } from './limits'
 import {
-  DAILY_ALLOWANCE_MAX,
-  PEOPLE_LIMIT_MAX,
   type ShareCredential,
   type ShareInvite,
   type ShareState,
 } from './shareState'
 
-export const INVITE_USE_BY_SECONDS = 7 * 24 * 3600
 /** How long someone who was revoked or declined is still told so. */
 export const ENDED_ANSWER_SECONDS = 24 * 3600
 /** The relay takes at most this many knock values for one sharer. */

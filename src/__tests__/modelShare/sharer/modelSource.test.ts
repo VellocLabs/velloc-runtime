@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { NEXUS_MODEL_CONFIG } from '../../../config/nexusModelConfig'
 import type { ProviderRequestSeam } from '../../../models/drivers/providerRequestSeam'
 import type { PeerInstance } from '../../../mods/provider/nouns/providerPeersNoun'
 
@@ -24,7 +25,7 @@ vi.mock('../../../models/drivers/providerRequestSeam', async original => ({
   providerRequestSeamFor: (id: string) => world.seams.get(id),
 }))
 
-const { createModelSource } = await import('../../../browser/modelShare/sharer/modelSource')
+const { createModelSource, isOwnNetwork } = await import('../../../browser/modelShare/sharer/modelSource')
 const { resetRuntimeProviders, setRuntimeProviderConfigs } = await import('../../../models/drivers/runtimeProviders')
 
 const model = (id: string, picked = true) => ({ id, picked, supportsTools: true, contextWindow: 1000, maxOutputTokens: 100, thinkingTiers: ['high', 'low'] })
@@ -94,6 +95,36 @@ describe('which providers are there', () => {
     setRuntimeProviderConfigs({})
     expect([told, source.hasProvider('acme')]).toEqual([1, false])
     resetRuntimeProviders()
+  })
+})
+
+describe('where a model runs', () => {
+  it.each([
+    ['http://localhost:11434', true],
+    ['http://127.0.0.1:8080/v1', true],
+    ['http://192.168.1.20:1234/v1', true],
+    ['http://10.0.0.5', true],
+    ['http://172.20.1.1', true],
+    ['http://172.40.1.1', false],
+    ['http://[fd12:3456::1]:8080', true],
+    ['http://studio.local:1234', true],
+    ['https://models.example.com/v1', false],
+    [undefined, false],
+  ])('knows an address of its own network: %s', (address, own) => expect(isOwnNetwork(address)).toBe(own))
+
+  it('goes by the default address of a provider whose own was never typed', async () => {
+    world.instances = [instance({ id: 'ollama', definition: 'ollama' })]
+    expect((await createModelSource().find('ollama', 'm-1'))!.local).toBe(true)
+    world.instances = [instance()]
+    expect((await createModelSource().find('made-up', 'm-1'))!.local).toBe(false)
+  })
+
+  it('says which provider runs one reply at a time', async () => {
+    const { providerId: definition } = NEXUS_MODEL_CONFIG.providers.find(provider => provider.maxConcurrentStreams === 1)!
+    world.instances = [instance({ id: 'work', definition })]
+    expect((await createModelSource().find('work', 'm-1'))!.oneAtATime).toBe(true)
+    world.instances = [instance()]
+    expect((await createModelSource().find('made-up', 'm-1'))!.oneAtATime).toBe(false)
   })
 })
 

@@ -15,7 +15,7 @@ import {
   type InviteDraft,
 } from '../../../browser/modelShare/sharer/people'
 import { createSharingHub, type SharingHub } from '../../../browser/modelShare/sharer/sharingHub'
-import { SPOT_HOLD_MS } from '../../../browser/modelShare/sharer/spots'
+import { SPOT_HOLD_MS } from '../../../browser/modelShare/sharer/limits'
 import type { ShareInvite } from '../../../browser/modelShare/sharer/shareState'
 import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
 import { CLOSE_SHARE_REFUSED, readRedeemReply, type RedeemReply } from '../../../browser/modelShare/wire'

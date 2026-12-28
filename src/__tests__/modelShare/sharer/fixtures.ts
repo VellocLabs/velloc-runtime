@@ -84,6 +84,8 @@ export const facts = (patch: Partial<SharableModel> = {}): SharableModel => ({
   pdfs: false,
   listPrice: { input: 1, output: 2, cacheRead: 0.1 },
   unshareable: null,
+  local: false,
+  oneAtATime: false,
   ...patch,
 })
 

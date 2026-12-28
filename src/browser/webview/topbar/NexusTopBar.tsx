@@ -8,6 +8,7 @@ import {
   MonitorIcon,
   QrCodeIcon,
   SettingsIcon,
+  Share2Icon,
   SquareChartGanttIcon,
 } from "lucide-react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
@@ -45,6 +46,7 @@ import { RemoteFullscreenToggle } from "../remote/RemoteFullscreenToggle";
 import { RemoteConnectButton, type RemoteConnectSource } from "./RemoteConnectButton";
 import { NexusModelPicker } from "./NexusModelPicker";
 import { AppPressMenu } from "./AppPressMenu";
+import { ModelSharingButton, useModelSharingButton } from "./ModelSharingButton";
 import {
   PluginTopbarItems,
   menuPointOf,
@@ -284,6 +286,7 @@ export function NexusTopBar({
   const rightGroupRef = React.useRef<HTMLDivElement>(null);
   const open = new Set(openPanes ?? []);
   const plugins = usePluginTopbarItems(activeSessionId, onPressPluginItem, onOpenApp, shownAppType, onAppSignIn, appPress);
+  const sharing = useModelSharingButton();
   const offered = (kind: SidePaneKind) => !paneKinds || paneKinds.includes(kind);
   const barPaneKinds = onTogglePane
     ? BAR_PANE_KINDS.filter(
@@ -317,6 +320,7 @@ export function NexusTopBar({
   const leftFoldKeys = onTogglePane
     ? [
         ...(plugins?.items ?? []).map((item) => pluginFoldKey(item.id)).reverse(),
+        ...(sharing ? ["sharing"] : []),
         ...(showRemoteDevices ? ["remote"] : []),
         ...(showCustomize ? ["customize"] : []),
         ...importEntries.map((entry) => `import:${entry.source}`).reverse(),
@@ -336,6 +340,7 @@ export function NexusTopBar({
   const railFolded = !!sessionOverview && folded.has("rail");
   const foldedImports = importEntries.filter((entry) => folded.has(`import:${entry.source}`));
   const remoteFolded = showRemoteDevices && folded.has("remote");
+  const sharingFolded = sharing !== null && folded.has("sharing");
   const customizeFolded = showCustomize && folded.has("customize");
   const foldedPlugins = (plugins?.items ?? []).filter((item) =>
     folded.has(pluginFoldKey(item.id)),
@@ -529,6 +534,7 @@ export function NexusTopBar({
             <TooltipContent side="bottom">{remoteDevicesLabel}</TooltipContent>
           </Tooltip>
         ) : null}
+        {sharing && !sharingFolded ? <ModelSharingButton state={sharing} /> : null}
         <PluginTopbarItems state={plugins} folded={folded} />
         <AppPressMenu state={plugins} contentClassName={MENU_CONTENT_CLASS} itemClassName={MENU_ITEM_CLASS} />
         {/* Transcript search, last and set apart: a hairline divider marks
@@ -753,7 +759,7 @@ export function NexusTopBar({
                     </DropdownMenuPrimitive.CheckboxItem>
                   );
                 })}
-                {foldedImports.length > 0 || customizeFolded || remoteFolded || foldedPlugins.length > 0 ? (
+                {foldedImports.length > 0 || customizeFolded || remoteFolded || sharingFolded || foldedPlugins.length > 0 ? (
                   <DropdownMenuPrimitive.Separator className="-mx-1 my-1 h-px bg-border" />
                 ) : null}
                 {onOpenImport
@@ -798,6 +804,24 @@ export function NexusTopBar({
                     )}
                     <span className="flex-1">{remoteDevicesLabel}</span>
                   </DropdownMenuPrimitive.Item>
+                ) : null}
+                {sharing && sharingFolded ? (
+                  <DropdownMenuPrimitive.CheckboxItem
+                    checked={sharing.source.shown}
+                    onCheckedChange={sharing.toggle}
+                    data-testid="topbar-folded-model-sharing"
+                    aria-description={sharing.text}
+                    className={MENU_ITEM_CLASS}
+                  >
+                    <Share2Icon aria-hidden className="size-4 text-muted-foreground" />
+                    <span className="flex-1">{t("topbar.modelSharing.open")}</span>
+                    {sharing.badge > 0 ? (
+                      <span aria-hidden className="text-destructive text-xs">{sharing.badge}</span>
+                    ) : null}
+                    <DropdownMenuPrimitive.ItemIndicator>
+                      <CheckIcon aria-hidden className="size-4 text-info" />
+                    </DropdownMenuPrimitive.ItemIndicator>
+                  </DropdownMenuPrimitive.CheckboxItem>
                 ) : null}
                 {plugins
                   ? foldedPlugins.map((item) => (

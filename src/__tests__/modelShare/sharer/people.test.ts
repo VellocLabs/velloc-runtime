@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import {
   ENDED_ANSWER_SECONDS,
-  INVITE_USE_BY_SECONDS,
   KNOCKS_MAX,
   admittedKnocks,
   approve,
@@ -27,6 +26,7 @@ import {
   setSpotCount,
   standingOf,
 } from '../../../browser/modelShare/sharer/people'
+import { INVITE_USE_BY_SECONDS } from '../../../browser/modelShare/sharer/limits'
 import type { ShareInvite, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { DAY, NOW, at, deviceKeyText, draft, freshState, must } from './fixtures'
 

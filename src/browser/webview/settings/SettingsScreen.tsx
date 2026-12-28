@@ -22,6 +22,7 @@ import { MemorySection } from "./sections/MemorySection";
 import { ModelsSection } from "./sections/ModelsSection";
 import type { ModelsLandingRequest } from "./sections/models/modelsPageLanding";
 import { ModelDataSection } from "./sections/ModelDataSection";
+import { ModelSharingGroup } from "./sections/models/ModelSharingGroup";
 import { NetworkSection } from "./sections/NetworkSection";
 import { SessionModelsSection } from "./sections/SessionModelsSection";
 import { PluginsSection } from "./sections/PluginsSection";
@@ -115,6 +116,7 @@ function SectionContent({
           landingRequest={modelsLandingRequest}
           footer={
             <>
+              <ModelSharingGroup />
               <SessionModelsSection
                 catalog={catalog}
                 embedded

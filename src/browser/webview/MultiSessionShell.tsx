@@ -119,6 +119,7 @@ import {
   CustomizeScreen,
   ImportDialog,
   SessionsPage,
+  ModelSharingScreen,
   SettingsScreen,
   prefetchColdUi,
 } from './coldUi'
@@ -223,6 +224,8 @@ import { useShellPaneActions } from './layout/useShellPaneActions'
 import { useShellApps } from './apps/useShellApps'
 import { useShellPaneLayout } from './layout/useShellPaneLayout'
 import { useShellSessionsPage } from './useShellSessionsPage'
+import { useShellModelSharing } from './useShellModelSharing'
+import { ModelSharingContext } from './modelSharing/useModelSharing'
 import { useShellSidebarFrame } from './layout/useShellSidebarFrame'
 
 export type MultiSessionShellProps = {
@@ -727,6 +730,7 @@ export function MultiSessionShell({
   const {
     sessionsPageOpen, bulkDeleteIds, requestBulkDelete, closeBulkDelete, archivePickedSessions,
     openSessionsPage, closeSessionsPage, openSessionFromList, openNewSessionFromPage,
+    sharingPageOpen, openSharingPage, closeSharingPage, conversationCovered,
   } = useShellSessionsPage({
     handleArchiveThread, activeSessionId, focusSession, openNewSession,
   })
@@ -1099,7 +1103,7 @@ export function MultiSessionShell({
   const {
     handleOpenApp, handleAppSignIn, appPressPort,
   } = useShellApps({
-    runtimeConnection, t, runtimeCapabilities, sessions, focusSession, openNewSession,
+    runtimeConnection, t, runtimeCapabilities, sessions, focusSession: openSessionFromList, openNewSession,
     openSidePane,
   })
   openSideChatPaneForRef.current = (parentId: string) => openSidePane('sidechat', { sessionId: parentId })
@@ -1307,7 +1311,7 @@ export function MultiSessionShell({
   } = useShellSessionItems({
     runtimeConnection, connectionState, sessions, activeSessionId, runningSessionIds,
     summaryNeedsAnswerIds, sessionActivity, sessionReplies, sessionsWithPendingQuestions,
-    customizeOpen, sessionsPageOpen, sessionStates, settingsSection, setSettingsSection,
+    customizeOpen, conversationCovered, sessionStates, settingsSection, setSettingsSection,
     activePaneRecord, updatePaneRecord, handleOpenApp, setProviderSettingsRequest,
   })
   const {
@@ -1408,8 +1412,8 @@ export function MultiSessionShell({
   // open would land on that stale message. Opening a session's result
   // LIST does neither.
   const handleSearchOpenSession = useMemo(
-    () => createShellHandleSearchOpenSession(activeSessionId, focusSession),
-    [focusSession, activeSessionId],
+    () => createShellHandleSearchOpenSession(activeSessionId, focusSession, closeSessionsPage),
+    [focusSession, activeSessionId, closeSessionsPage],
   )
   const handleSearchJump = useMemo(
     () => createShellHandleSearchJump(handleSearchOpenSession),
@@ -1499,7 +1503,7 @@ export function MultiSessionShell({
   // One pane's frame and body (F-9).
   const sidePaneInputs: ShellSidePaneInputs = {
     sidePaneName, paneMaximized, updatePaneRecord, closePaneFor, focusPane, settingsSection,
-    customizeOpen, sessionsPageOpen, shellRightPanelContentValue, shellFilePathContextValue, shellModUi,
+    customizeOpen, conversationCovered, shellRightPanelContentValue, shellFilePathContextValue, shellModUi,
     handleCloseModTab, activeSideChats, shownSideChatId, handleSelectSideChat, canAddSideChat,
     handleAddSideChat, handleDetachSideChat, handleArchiveSideChat, activeSessionId,
     renderSessionThread, runtimeConnection, openTerminalLink, activePaneRecord,
@@ -1518,6 +1522,12 @@ export function MultiSessionShell({
     requestTurnDiffHistory, loadAgentTurnDiffDetail, openFile, dismissDiffTarget,
   }
   const renderSidePane = (kind: SidePaneKind): ReactNode => renderShellSidePane(sidePaneInputs, kind)
+
+  const sharingSource = useShellModelSharing({
+    conn: terminalConnection, remoteClient: remoteHost !== undefined, shown: sharingPageOpen,
+    openPage: openSharingPage, closePage: closeSharingPage,
+    settingsOpen: settingsSection !== null, closeSettings, customizeOpen, closeCustomize: handleCloseCustomize,
+  })
 
   // The session a voice conversation is in, or is to start in (F-24), over whatever is on screen.
   const openVoiceSession = (id: string): void => {
@@ -1547,6 +1557,7 @@ export function MultiSessionShell({
     <>
     <SettingsHostActionsContext.Provider value={settingsHostActions}>
     <SettingsSessionContext.Provider value={activeSessionId ?? null}>
+    <ModelSharingContext.Provider value={sharingSource}>
     <ShellThemeProviders shellTheme={shellTheme}>
     <main
       data-mod-shell=""
@@ -1735,7 +1746,7 @@ export function MultiSessionShell({
       /* Full-bleed below the topbar: no radius and no outer border. */
       // Hidden is not gone: keyboard listeners stay live under Settings, so the area's
       // visibility is published as one flag, `SessionAreaVisibleContext`.
-      <SessionAreaVisibleContext.Provider value={!settingsSection && !customizeOpen && !sessionsPageOpen}>
+      <SessionAreaVisibleContext.Provider value={!settingsSection && !customizeOpen && !conversationCovered}>
       <div
         ref={sessionAreaRef}
         data-testid="nexus-session-area"
@@ -1764,9 +1775,9 @@ export function MultiSessionShell({
         <Sidebar
           title="Conversation"
           sessionId={activeSessionId}
-          // While the Sessions page shows, no row is the one on screen: every
+          // While a page covers the conversation, no row is the one on screen: every
           // row is clickable and opens its session.
-          activeSessionId={sessionsPageOpen ? '' : sidebarActiveId}
+          activeSessionId={conversationCovered ? '' : sidebarActiveId}
           collapsed={sidebarRail && !sidebarPeek}
           sessions={sidebarSessionItems}
           onNewThread={openNewSessionFromPage}
@@ -1821,9 +1832,14 @@ export function MultiSessionShell({
             />
           </Suspense>
         ) : null}
+        {sharingPageOpen && sharingSource ? (
+          <Suspense fallback={null}>
+            <ModelSharingScreen source={sharingSource} transport={hostBridgeTransport} onOpenSettings={handleOpenNexusSettings} />
+          </Suspense>
+        ) : null}
         {/* `contents` keeps PaneArea a flex child of the session area; hidden,
-            never unmounted, under the Sessions page. */}
-        <div className={sessionsPageOpen ? 'hidden' : 'contents'}>
+            never unmounted, under a page that covers it. */}
+        <div className={conversationCovered ? 'hidden' : 'contents'}>
         <PaneArea
           layout={paneLayout}
           maximized={paneMaximized}
@@ -1889,6 +1905,7 @@ export function MultiSessionShell({
       ) : null}
     </main>
     </ShellThemeProviders>
+    </ModelSharingContext.Provider>
     </SettingsSessionContext.Provider>
     </SettingsHostActionsContext.Provider>
     </>

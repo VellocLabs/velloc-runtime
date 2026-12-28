@@ -19,6 +19,8 @@ import {
 } from '../../../engine/contextWindow'
 import { FALLBACK_MAX_OUTPUT_TOKENS } from '../../../engine/turn/modelRequestFields'
 import { getModelPricing } from '../../../engine/usageCost'
+import { endpointHostname, isLoopbackHost } from '../../../models/endpoints/officialEndpoints'
+import { resolveDriverBaseUrl } from '../../../models/drivers/driverRegistry'
 import { providerRequestSeamFor } from '../../../models/drivers/providerRequestSeam'
 import { providerRouterFor } from '../../../models/drivers/providerRouter'
 import { onRuntimeProviderConfigsChanged, runtimeProviderConfigs, runtimeProviderConfigsLoaded } from '../../../models/drivers/runtimeProviders'
@@ -74,6 +76,14 @@ async function unshareableOf(instance: PeerInstance): Promise<Unshareable | null
   return null
 }
 
+/** The host is this computer or an address of a private network. */
+export function isOwnNetwork(baseUrl: string | undefined): boolean {
+  const host = endpointHostname(baseUrl)
+  if (!host) return false
+  if (isLoopbackHost(host) || /\.(local|lan|internal|home\.arpa)$/.test(host)) return true
+  return /^(10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || /^\[?f[cd][0-9a-f]{2}:/.test(host)
+}
+
 type Lookup = NonNullable<Awaited<ReturnType<typeof runtimePeerCostDeps>>>
 
 async function listPriceOf(prices: Lookup | undefined, definition: string, modelId: string): Promise<EffectivePrice | null> {
@@ -114,6 +124,8 @@ function factsOf(instance: PeerInstance, model: PeerModel): Omit<SharableModel, 
     tools: model.supportsTools,
     images: model.supportsImageInput ?? getSupportsImageInputForModel(model.id, providerId),
     pdfs: resolveDocumentInputMode({ configs: runtimeProviderConfigs() }, providerId, model.id) === 'native',
+    local: isOwnNetwork(resolveDriverBaseUrl(providerId)),
+    oneAtATime: NEXUS_MODEL_CONFIG.providers.find(provider => provider.providerId === instance.definition)?.maxConcurrentStreams === 1,
   }
 }
 

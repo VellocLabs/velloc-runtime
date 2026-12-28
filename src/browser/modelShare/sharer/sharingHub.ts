@@ -49,7 +49,8 @@ import { identityOf, type ShareCredential, type ShareState } from './shareState'
 import { createSharedModelView, withoutRemovedProviders, type ModelSource } from './sharedModels'
 import { createShareRequests, type ShareRequestLimits, type ShareRequestPorts, type ShareRequests } from './shareRequests'
 import { randomBase64Url, type ShareStore } from './shareStore'
-import { SPOT_HOLD_MS, endReply, fitSpots, nextHoldEnd, releaseSpots, spotsInUse, takeSpot, type SpotRules, type SpotTable } from './spots'
+import { SPOT_HOLD_MS } from './limits'
+import { endReply, fitSpots, nextHoldEnd, releaseSpots, spotsInUse, takeSpot, type SpotRules, type SpotTable } from './spots'
 import { cumulativeReached, dayEndOf, usedPercentOf } from './spending'
 
 /** Channel handshakes begun for one credential or invite in a minute, failed ones included. */

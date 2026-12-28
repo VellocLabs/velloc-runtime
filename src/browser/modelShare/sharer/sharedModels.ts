@@ -31,6 +31,10 @@ export type SharableModel = {
   images: boolean
   pdfs: boolean
   listPrice: EffectivePrice | null
+  /** Requests go to a server on this computer or its own network. */
+  local: boolean
+  /** The provider runs one reply at a time for this account. */
+  oneAtATime: boolean
   unshareable: Unshareable | null
 }
 

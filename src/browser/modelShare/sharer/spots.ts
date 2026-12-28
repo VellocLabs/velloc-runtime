@@ -5,7 +5,6 @@
  * until `holdMs` after the last one ended; after that it is theirs until
  * someone else needs it. Times are milliseconds.
  */
-export const SPOT_HOLD_MS = 10 * 60_000
 
 export type Spot = {
   identity: string

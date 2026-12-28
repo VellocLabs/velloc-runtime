@@ -193,18 +193,18 @@ describe('SessionsPage', () => {
 
 describe('shell handlers', () => {
   it('a pick from the list closes the page, the active session included', () => {
-    const setOpen = vi.fn()
+    const setPage = vi.fn()
     const focusSession = vi.fn()
-    createShellHandleOpenListedSession(setOpen, focusSession)('menu')
-    expect(setOpen).toHaveBeenCalledWith(false)
+    createShellHandleOpenListedSession(setPage, focusSession)('menu')
+    expect(setPage).toHaveBeenCalledWith(null)
     expect(focusSession).toHaveBeenCalledWith('menu')
   })
 
   it('New session closes the page even when the start reuses the active session', () => {
-    const setOpen = vi.fn()
+    const setPage = vi.fn()
     const openNewSession = vi.fn()
-    createShellHandleNewSessionFromList(setOpen, openNewSession)()
-    expect(setOpen).toHaveBeenCalledWith(false)
+    createShellHandleNewSessionFromList(setPage, openNewSession)()
+    expect(setPage).toHaveBeenCalledWith(null)
     expect(openNewSession).toHaveBeenCalledTimes(1)
   })
 })
@@ -443,19 +443,19 @@ const sessionItemsSource = readFileSync(
 
 describe('shell wiring', () => {
   it('hides the mounted threads under the page without unmounting them', () => {
-    expect(shellSource).toMatch(/className=\{sessionsPageOpen \? 'hidden' : 'contents'\}/)
-    expect(sessionsPageSource).toMatch(/if \(!bulkDeletePendingRef\.current\) setSessionsPageOpen\(false\)/)
+    expect(shellSource).toMatch(/className=\{conversationCovered \? 'hidden' : 'contents'\}/)
+    expect(sessionsPageSource).toMatch(/if \(!bulkDeletePendingRef\.current\) setPage\(null\)/)
   })
 
   it('opens a session from a sidebar row and from a session tab, the current one included', () => {
-    expect(shellSource).toMatch(/activeSessionId=\{sessionsPageOpen \? '' : sidebarActiveId\}/)
+    expect(shellSource).toMatch(/activeSessionId=\{conversationCovered \? '' : sidebarActiveId\}/)
     expect(shellSource).toMatch(/onSwitchThread=\{openSessionFromList\}/)
     expect(shellSource).toMatch(/onSelectSessionTab=\{openSessionFromList\}/)
   })
 
   it('treats the page as covering the conversation for the app pane', () => {
     expect(sessionItemsSource).toMatch(
-      /covered: settingsSection !== null \|\| customizeOpen \|\| sessionsPageOpen,/,
+      /covered: settingsSection !== null \|\| customizeOpen \|\| conversationCovered,/,
     )
   })
 })

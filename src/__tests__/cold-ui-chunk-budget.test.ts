@@ -56,6 +56,11 @@ const COLD_PANELS = [
     './SessionsPage',
     join(SRC, 'browser', 'webview', 'SessionsPage.tsx'),
   ],
+  [
+    'ModelSharingScreen',
+    './modelSharing/ModelSharingScreen',
+    join(SRC, 'browser', 'webview', 'modelSharing', 'ModelSharingScreen.tsx'),
+  ],
 ]
 
 /**

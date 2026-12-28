@@ -1,0 +1,180 @@
+// @vitest-environment happy-dom
+import { createElement } from 'react'
+import { act, cleanup, fireEvent, renderHook, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { __setUiChannelForTest } from '../../../branding/updateChannels'
+import { ModelSharingContext, type ModelSharingSource } from '../../../browser/webview/modelSharing/useModelSharing'
+import { ModelSharingGroup } from '../../../browser/webview/settings/sections/models/ModelSharingGroup'
+import { NexusTopBar } from '../../../browser/webview/topbar/NexusTopBar'
+import { useShellModelSharing } from '../../../browser/webview/useShellModelSharing'
+import { createShellHandleSearchOpenSession } from '../../../browser/webview/shellSelectionActions'
+import { useShellSessionsPage } from '../../../browser/webview/useShellSessionsPage'
+import { fakeConnection, inEnglish, sharing, show, view, type FakeConnection } from './rig'
+
+beforeEach(() => __setUiChannelForTest('beta'))
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  __setUiChannelForTest(null)
+})
+
+const sourceOf = (conn: FakeConnection, shown = false) => ({ conn, shown, open: vi.fn(), close: vi.fn() })
+const within = (source: ModelSharingSource | null, child: ReturnType<typeof createElement>) =>
+  createElement(ModelSharingContext.Provider, { value: source }, child)
+const bar = () => createElement(NexusTopBar, {
+  catalog: null, selection: null, onSelectModel: () => {}, onOpenSettings: () => {}, onTogglePane: () => {},
+})
+const button = () => screen.queryByTestId('topbar-model-sharing')
+
+describe('the button in the top bar', () => {
+  it('is there only on beta, with sharing on, on the own desktop', async () => {
+    const conn = fakeConnection(sharing())
+    await show(within(sourceOf(conn), bar()))
+    expect(button()).not.toBeNull()
+    cleanup()
+    await show(within(null, bar()))
+    expect(button()).toBeNull()
+    cleanup()
+    await show(within(sourceOf(fakeConnection(sharing({ on: false }))), bar()))
+    expect(button()).toBeNull()
+    cleanup()
+    __setUiChannelForTest('stable')
+    await show(within(sourceOf(conn), bar()))
+    expect(button()).toBeNull()
+  })
+
+  it('opens the screen, and closes it when pressed again', async () => {
+    const conn = fakeConnection(sharing())
+    const closed = sourceOf(conn)
+    await show(within(closed, bar()))
+    expect(button()!.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(button()!)
+    expect(closed.open).toHaveBeenCalledTimes(1)
+    cleanup()
+    const opened = sourceOf(conn, true)
+    await show(within(opened, bar()))
+    expect(button()!.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(button()!)
+    expect(opened.close).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the ring a moment after a reply, so short requests do not make it flicker', async () => {
+    vi.useFakeTimers()
+    const busy = sharing({ sharing: view({ using: { people: 1, only: null } }) })
+    const conn = fakeConnection(busy)
+    await show(within(sourceOf(conn), bar()))
+    expect(button()!.getAttribute('aria-busy')).toBe('true')
+    conn.publish(sharing())
+    act(() => { vi.advanceTimersByTime(1_000) })
+    expect(button()!.getAttribute('aria-busy')).toBe('true')
+    act(() => { vi.advanceTimersByTime(1_500) })
+    expect(button()!.getAttribute('aria-busy')).toBeNull()
+  })
+
+  it('counts what waits for the person', async () => {
+    const attention = [{ kind: 'relay' as const }, { kind: 'awaiting' as const, id: 'p1', name: 'Mia' }]
+    await show(within(sourceOf(fakeConnection(sharing({ sharing: view({ attention }) }))), bar()))
+    expect(screen.getByTestId('topbar-model-sharing-badge').textContent).toBe('2')
+    expect(button()!.getAttribute('aria-description')).toBe('Needs attention: 2')
+  })
+
+  it('takes the focus back when the screen closed and left it nowhere', async () => {
+    const conn = fakeConnection(sharing())
+    const { rerender } = await show(within(sourceOf(conn, true), bar()))
+    expect(document.activeElement).toBe(document.body)
+    await act(async () => rerender(inEnglish(within(sourceOf(conn), bar()))))
+    expect(document.activeElement).toBe(button())
+  })
+})
+
+describe('the switch in Settings', () => {
+  const group = () => createElement(ModelSharingGroup)
+
+  it('is not there off beta, on a remote client, or without the grant', async () => {
+    await show(within(null, group()))
+    expect(screen.queryByTestId('models-sharing')).toBeNull()
+    await show(within(sourceOf(fakeConnection(sharing(), {}, false)), group()))
+    expect(screen.queryByTestId('models-sharing')).toBeNull()
+    __setUiChannelForTest('stable')
+    await show(within(sourceOf(fakeConnection(sharing())), group()))
+    expect(screen.queryByTestId('models-sharing')).toBeNull()
+  })
+
+  it('leads to the screen once turned on, and not when that failed', async () => {
+    const off = sharing({ on: false, phase: 'off', sharing: null })
+    const works = sourceOf(fakeConnection(off, { setOn: { on: true, phase: 'starting' } }))
+    await show(within(works, group()))
+    await act(async () => { fireEvent.click(screen.getByTestId('models-sharing-switch')) })
+    expect(works.conn.asked).toEqual([['setOn', { on: true, noticeRead: true }]])
+    expect(works.open).toHaveBeenCalledTimes(1)
+    cleanup()
+    const fails = sourceOf(fakeConnection(off, { setOn: new Error('conflict') }))
+    await show(within(fails, group()))
+    await act(async () => { fireEvent.click(screen.getByTestId('models-sharing-switch')) })
+    expect(fails.open).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert').textContent).toContain('Try again')
+  })
+
+  it('opens the screen from its button while on', async () => {
+    const source = sourceOf(fakeConnection(sharing()))
+    await show(within(source, group()))
+    fireEvent.click(screen.getByTestId('models-sharing-open'))
+    expect(source.open).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the page over the conversation', () => {
+  const pages = (activeSessionId: string) =>
+    useShellSessionsPage({ activeSessionId, handleArchiveThread: () => {}, focusSession: vi.fn() as never, openNewSession: vi.fn() as never })
+
+  it('is one at a time, and gives way to a session', () => {
+    const { result, rerender } = renderHook(({ id }) => pages(id), { initialProps: { id: 's1' } })
+    act(() => result.current.openSessionsPage())
+    act(() => result.current.openSharingPage())
+    expect(result.current).toMatchObject({ sessionsPageOpen: false, sharingPageOpen: true, conversationCovered: true })
+    act(() => result.current.openSessionFromList('s1'))
+    expect(result.current.conversationCovered).toBe(false)
+    act(() => result.current.openSharingPage())
+    rerender({ id: 's2' })
+    expect(result.current.sharingPageOpen).toBe(false)
+  })
+
+  it('gives way to a search result, also one in the session underneath', () => {
+    const [focus, uncover] = [vi.fn(), vi.fn()]
+    const openFound = createShellHandleSearchOpenSession('s1', focus, uncover)
+    openFound('s1')
+    expect([uncover.mock.calls.length, focus.mock.calls.length]).toEqual([1, 0])
+    openFound('s2')
+    expect([uncover.mock.calls.length, focus.mock.calls]).toEqual([2, [['s2']]])
+  })
+
+  it('leaves the Sessions page alone when only sharing is to close', () => {
+    const { result } = renderHook(() => pages('s1'))
+    act(() => result.current.openSessionsPage())
+    act(() => result.current.closeSharingPage())
+    expect(result.current.sessionsPageOpen).toBe(true)
+  })
+
+  it('closes Settings on opening and gives way when Settings opens; a remote client has none', () => {
+    const conn = fakeConnection(sharing())
+    const calls = { openPage: vi.fn(), closePage: vi.fn(), closeSettings: vi.fn(), closeCustomize: vi.fn() }
+    const none = { settingsOpen: false, customizeOpen: false, remoteClient: false }
+    const { result, rerender } = renderHook(
+      (props: typeof none) => useShellModelSharing({ conn, shown: false, ...calls, ...props }),
+      { initialProps: none },
+    )
+    const counts = () => [calls.openPage, calls.closePage, calls.closeSettings, calls.closeCustomize].map(call => call.mock.calls.length)
+    result.current!.open()
+    expect(counts()).toEqual([1, 0, 0, 0])
+    rerender({ ...none, settingsOpen: true })
+    result.current!.open()
+    expect(counts()).toEqual([2, 1, 1, 0])
+    rerender(none)
+    rerender({ ...none, customizeOpen: true })
+    result.current!.open()
+    expect(counts()).toEqual([3, 2, 1, 1])
+    rerender({ ...none, remoteClient: true })
+    expect(result.current).toBeNull()
+  })
+})

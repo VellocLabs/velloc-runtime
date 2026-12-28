@@ -8,12 +8,11 @@
  * which takes access away and never gives it.
  */
 import { isDisplayText } from '../invite/inviteBody'
+import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX } from './limits'
 import { SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, type ShareTier } from '../wire'
 import { NO_SPENDING, type SharePrice, type Spending } from './spending'
 
-export const PEOPLE_LIMIT_MAX = 8
 export const PEOPLE_LIMIT_DEFAULT = 5
-export const DAILY_ALLOWANCE_MAX = 100_000_000
 /** For all people together, in hundredths of a US cent. */
 export const TOTAL_DAILY_LIMIT_DEFAULT = 100_000
 export const CUMULATIVE_LIMIT_DEFAULT = 500_000

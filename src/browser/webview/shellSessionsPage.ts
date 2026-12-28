@@ -4,19 +4,36 @@ import { markLastChoiceLaunch } from './lastChoiceLaunch'
 // The Sessions page's handlers (F-17), built outside the shell's render so no
 // handler keeps a render scope alive.
 
+/** What stands in the conversation's place: the Sessions page or Model sharing (F-47). */
+export type CoveringPage = 'sessions' | 'sharing' | null
+type SetCoveringPage = Dispatch<SetStateAction<CoveringPage>>
+
+export function createShellHandleOpenSharingPage(setPage: SetCoveringPage) {
+  return () => {
+    setPage('sharing')
+  }
+}
+
+/** Closes Model sharing only, so that it never takes the Sessions page away. */
+export function createShellHandleCloseSharingPage(setPage: SetCoveringPage) {
+  return () => {
+    setPage(shown => (shown === 'sharing' ? null : shown))
+  }
+}
+
 export function createShellHandleOpenSessionsPage(
-  setSessionsPageOpen: Dispatch<SetStateAction<boolean>>,
+  setPage: SetCoveringPage,
 ) {
   return () => {
-    setSessionsPageOpen(true)
+    setPage('sessions')
   }
 }
 
 export function createShellHandleCloseSessionsPage(
-  setSessionsPageOpen: Dispatch<SetStateAction<boolean>>,
+  setPage: SetCoveringPage,
 ) {
   return () => {
-    setSessionsPageOpen(false)
+    setPage(null)
   }
 }
 
@@ -25,11 +42,11 @@ export function createShellHandleCloseSessionsPage(
  * picking the active session leaves the active id unchanged.
  */
 export function createShellHandleOpenListedSession(
-  setSessionsPageOpen: Dispatch<SetStateAction<boolean>>,
+  setPage: SetCoveringPage,
   focusSession: (sessionId: string) => void,
 ) {
   return (sessionId: string) => {
-    setSessionsPageOpen(false)
+    setPage(null)
     focusSession(sessionId)
   }
 }
@@ -62,11 +79,11 @@ export function createShellHandleCloseBulkDelete(
 
 /** Starts a session from the type's last choice (F-9) and closes the page, also when the start reuses an empty session. */
 export function createShellHandleNewSessionFromList(
-  setSessionsPageOpen: Dispatch<SetStateAction<boolean>>,
+  setPage: SetCoveringPage,
   openNewSession: () => string,
 ) {
   return () => {
-    setSessionsPageOpen(false)
+    setPage(null)
     markLastChoiceLaunch(openNewSession())
   }
 }

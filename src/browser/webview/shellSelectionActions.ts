@@ -147,8 +147,11 @@ export function createShellHandleAttentionSelect(
 export function createShellHandleSearchOpenSession(
   activeSessionId: string,
   focusSession: (sessionId: string) => void,
+  /** Uncovers the conversation when a page stands in its place. */
+  closeCoveringPage: () => void,
 ) {
   return (sessionId: string, target?: PendingMessageJump) => {
+    closeCoveringPage()
     if (target) {
       setPendingMessageJump(sessionId, target)
     } else {

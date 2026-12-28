@@ -50,7 +50,7 @@ export interface ShellSessionItemsInputs {
   sessionReplies: ReadonlyMap<string, number>
   sessionsWithPendingQuestions: ReadonlySet<string>
   customizeOpen: boolean
-  sessionsPageOpen: boolean
+  conversationCovered: boolean
   sessionStates: ReadonlyMap<string, BrowserRuntimeClientState>
   settingsSection: SettingsSectionId | null
   setSettingsSection: Dispatch<SetStateAction<SettingsSectionId | null>>
@@ -64,7 +64,7 @@ export interface ShellSessionItemsInputs {
 export function useShellSessionItems({
   runtimeConnection, connectionState, sessions, activeSessionId, runningSessionIds,
   summaryNeedsAnswerIds, sessionActivity, sessionReplies, sessionsWithPendingQuestions,
-  customizeOpen, sessionsPageOpen, sessionStates, settingsSection, setSettingsSection,
+  customizeOpen, conversationCovered, sessionStates, settingsSection, setSettingsSection,
   activePaneRecord, updatePaneRecord, handleOpenApp, setProviderSettingsRequest,
 }: ShellSessionItemsInputs) {
   // sessionItems intentionally excludes `isActive` — the Sidebar
@@ -197,7 +197,7 @@ export function useShellSessionItems({
     templateType: activeSessionId ? sessions.find(entry => entry.sessionId === activeSessionId)?.templateType : undefined,
     appTypes,
     record: activePaneRecord,
-    covered: settingsSection !== null || customizeOpen || sessionsPageOpen,
+    covered: settingsSection !== null || customizeOpen || conversationCovered,
     updatePaneRecord,
     runtimeConnection,
     linkReady: isRuntimeReady(connectionState),

@@ -1,0 +1,58 @@
+/** Contract: amounts, dates and times of the sharing screens in the window's language (F-47). Times are unix seconds. */
+import { DAILY_ALLOWANCE_MAX } from '../../modelShare/sharer/limits'
+import type { SharePrice } from '../../modelShare/sharer/spending'
+import type { TranslateFn } from '../i18n/translate'
+
+/** Allowances and limits are hundredths of a US cent. */
+export const UNITS_PER_DOLLAR = 10_000
+
+const dollars = (value: number, locale: string, maximumFractionDigits = 2): string =>
+  new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits }).format(value)
+
+export const money = (units: number, locale: string): string => dollars(units / UNITS_PER_DOLLAR, locale)
+
+/** An amount as a field holds it. */
+export const typedAmount = (units: number): string => (units / UNITS_PER_DOLLAR).toFixed(2)
+
+/**
+ * The hundredths of a cent of an amount typed in dollars, or null when it is not above 0. A point or comma is taken
+ * only before one or two decimals: "1,000" is a thousand to some and one to others.
+ */
+export function unitsOf(typed: string): number | null {
+  if (!/^\d+(?:[.,]\d{1,2})?$/.test(typed.trim())) return null
+  const units = Math.round(Number(typed.trim().replace(',', '.')) * UNITS_PER_DOLLAR)
+  return units > 0 && units <= DAILY_ALLOWANCE_MAX ? units : null
+}
+
+/** A price is US dollars per million tokens, often a fraction of a cent. */
+export const pricePer = (value: number, locale: string): string => dollars(value, locale, 4)
+
+export const priceLine = (price: Pick<SharePrice, 'input' | 'output'>, locale: string, t: TranslateFn): string =>
+  t('settings.models.entries.price', { input: pricePer(price.input, locale), output: pricePer(price.output, locale) })
+
+export const clock = (at: number, locale: string): string =>
+  new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(at * 1000)
+
+export function day(at: number, now: number, locale: string): string {
+  const date = new Date(at * 1000)
+  const sameYear = date.getFullYear() === new Date(now * 1000).getFullYear()
+  return new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }).format(date)
+}
+
+/** The time for today, the date for any other day. */
+export const dayOrClock = (at: number, now: number, locale: string): string =>
+  new Date(at * 1000).toDateString() === new Date(now * 1000).toDateString() ? clock(at, locale) : day(at, now, locale)
+
+/** "2 hours ago"; the date once it is more than a week. */
+export function ago(at: number, now: number, locale: string): string {
+  const seconds = Math.max(0, now - at)
+  if (seconds > 7 * 86_400) return day(at, now, locale)
+  const words = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' })
+  if (seconds < 60) return words.format(0, 'second')
+  if (seconds < 3_600) return words.format(-Math.floor(seconds / 60), 'minute')
+  if (seconds < 86_400) return words.format(-Math.floor(seconds / 3_600), 'hour')
+  return words.format(-Math.floor(seconds / 86_400), 'day')
+}
+
+export const compact = (value: number, locale: string): string =>
+  new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(value)
