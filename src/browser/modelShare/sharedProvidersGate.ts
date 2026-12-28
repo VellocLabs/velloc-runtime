@@ -167,6 +167,8 @@ export function registerSharedProvidersGate(
     /** The saved development relay address, if any. */
     relayOverride(): Promise<unknown>
     createSocket(url: string): SocketSurface
+    /** Calls back whenever the person does something in the app; returns how to stop that. */
+    onPersonActive(active: () => void): () => void
     log?(message: string): void
   },
 ): SharedProvidersGate {
@@ -177,6 +179,7 @@ export function registerSharedProvidersGate(
       return startConsumerHalf(() => deps.context(), {
         relay: { base: relayBaseFrom(await deps.relayOverride()), createSocket: deps.createSocket },
         publish,
+        onPersonActive: deps.onPersonActive,
         ...(deps.log ? { log: deps.log } : {}),
       })
     },

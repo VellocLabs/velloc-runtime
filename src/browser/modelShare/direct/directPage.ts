@@ -7,6 +7,7 @@ import type { PeerRequest } from './peerWire'
 
 let page: MessagePort | null = null
 const losses = new Set<() => void>()
+const arrivals = new Set<() => void>()
 
 /** The ports of a page that crashed report nothing, so what it held is told here. */
 function lose(): void {
@@ -19,12 +20,19 @@ export function onPageLost(lost: () => void): () => void {
   return () => losses.delete(lost)
 }
 
+/** `there` runs when a page is there that was not before; returns how to stop that. */
+export function onPageThere(there: () => void): () => void {
+  arrivals.add(there)
+  return () => arrivals.delete(there)
+}
+
 /** A page that loaded again replaces the one before it. */
 export function setDirectPage(port: MessagePort): void {
   page?.close()
   lose()
   page = port
   port.start()
+  for (const there of Array.from(arrivals)) there()
 }
 
 export function dropDirectPage(port: MessagePort): void {

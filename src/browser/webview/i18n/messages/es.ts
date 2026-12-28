@@ -4186,7 +4186,7 @@ export const es: Messages = {
   'settings.models.shared.trustAdvice': '{product} no guarda ni muestra su contenido en el equipo de {name}, pero no puede comprobar lo que hace ese equipo. Use solo modelos de personas en las que confíe y mantenga activadas las aprobaciones de comandos y ediciones.',
   'settings.models.shared.trustRelay': 'Las solicitudes que no se envían directamente pasan por un servidor de retransmisión. No puede leerlas, pero ve ambas direcciones IP, que usted usa los modelos de {name} y la hora y el tamaño de cada solicitud que pasa por él.',
   'settings.models.shared.directHint':
-    'Es más rápido y sus solicitudes no pasan por el servidor de retransmisión. Al intentarlo, aunque no funcione, usted y {name} pueden ver sus respectivas direcciones IP. Si está desactivado o no es posible la conexión directa, se usa el servidor de retransmisión.',
+    'Es más rápido y sus solicitudes no pasan por el servidor de retransmisión. Al intentarlo, aunque no funcione, usted y {name} pueden ver sus respectivas direcciones IP. Los equipos pueden seguir conectados mientras ambos estén en línea. Si está desactivado o no es posible la conexión directa, se usa el servidor de retransmisión.',
   'settings.models.shared.wayDirect': 'Conectado directamente ahora.',
   'settings.models.shared.wayRelay': 'Conectado ahora a través del servidor de retransmisión.',
   'settings.models.shared.trustRunning': 'Estos modelos solo funcionan mientras el {product} de {name} está en ejecución.',
@@ -4311,10 +4311,10 @@ export const es: Messages = {
   'modelSharing.howRunning': 'El uso compartido solo funciona mientras {product} está en ejecución en este equipo y el equipo no está en suspensión.',
   'modelSharing.howContent': 'Las solicitudes de esas personas pasan por este equipo de camino al proveedor. {product} no las guarda ni se las muestra.',
   'modelSharing.howDirect':
-    'Si es posible, {product} conecta directamente los equipos de las personas invitadas con el suyo. Al intentarlo, aunque no funcione, pueden ver sus respectivas direcciones IP. Puede desactivarlo en la página de uso compartido.',
+    'Si es posible, {product} conecta directamente los equipos de las personas invitadas con el suyo. Al intentarlo, aunque no funcione, pueden ver sus respectivas direcciones IP. Los equipos pueden seguir conectados mientras ambos estén en línea. Puede desactivarlo en la página de uso compartido.',
   'modelSharing.directLabel': 'Conectar directamente si es posible',
   'modelSharing.directHint':
-    'Es más rápido y las solicitudes no pasan por el servidor de retransmisión. Al intentarlo, aunque no funcione, usted y las personas invitadas pueden ver sus respectivas direcciones IP. Si está desactivado o no es posible la conexión directa, se usa el servidor de retransmisión.',
+    'Es más rápido y las solicitudes no pasan por el servidor de retransmisión. Al intentarlo, aunque no funcione, usted y las personas invitadas pueden ver sus respectivas direcciones IP. Los equipos pueden seguir conectados mientras ambos estén en línea. Si está desactivado o no es posible la conexión directa, se usa el servidor de retransmisión.',
   'modelSharing.howRelay': 'Las solicitudes que no se envían directamente viajan a través de un servidor de retransmisión, cifradas entre su {product} y el de la otra persona. El servidor de retransmisión no puede leerlas y nunca recibe sus credenciales. Sí ve ambas direcciones IP, quién comparte con quién, y la hora y el tamaño de cada solicitud que pasa por él.',
   'modelSharing.howAllowance': 'El cupo diario pertenece a la persona. Volver a conectarse o reiniciar no lo restablece.',
   'modelSharing.confirmEnableTitle': '¿Activar el uso compartido de modelos?',

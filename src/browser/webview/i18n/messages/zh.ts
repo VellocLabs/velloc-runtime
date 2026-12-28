@@ -4054,7 +4054,7 @@ export const zh: Messages = {
   'settings.models.shared.trustAdvice': '{product} 不会在 {name} 的电脑上保存或显示你的内容，但无法检查那台电脑会做什么。请只使用你信任的人的模型，并为命令和编辑保留审批。',
   'settings.models.shared.trustRelay': '未直接发送的请求会经过中继服务器。它无法读取请求内容，但能看到双方的 IP 地址、你在使用 {name} 的模型，以及经过它的每个请求的时间和大小。',
   'settings.models.shared.directHint':
-    '速度更快，请求也不经过中继服务器。尝试直接连接时，即使没有成功，你和 {name} 也能看到彼此的 IP 地址。关闭后，或无法直接连接时，会使用中继服务器。',
+    '速度更快，请求也不经过中继服务器。尝试直接连接时，即使没有成功，你和 {name} 也能看到彼此的 IP 地址。双方都在线时，可能会一直保持连接。关闭后，或无法直接连接时，会使用中继服务器。',
   'settings.models.shared.wayDirect': '目前为直接连接。',
   'settings.models.shared.wayRelay': '目前通过中继服务器连接。',
   'settings.models.shared.trustRunning': '只有 {name} 的 {product} 在运行时，这些模型才能使用。',
@@ -4179,10 +4179,10 @@ export const zh: Messages = {
   'modelSharing.howRunning': '仅当 {product} 在这台电脑上运行且电脑未休眠时，共享才有效。',
   'modelSharing.howContent': '他们的请求会经过这台电脑再发往服务商。{product} 不会保存这些请求，也不会向你显示。',
   'modelSharing.howDirect':
-    '条件允许时，{product} 会让你邀请的人的电脑直接连接到这台电脑。尝试时，即使没有成功，你和对方也能看到彼此的 IP 地址。你可以在共享页面关闭此功能。',
+    '条件允许时，{product} 会让你邀请的人的电脑直接连接到这台电脑。尝试时，即使没有成功，你和对方也能看到彼此的 IP 地址。双方都在线时，可能会一直保持连接。你可以在共享页面关闭此功能。',
   'modelSharing.directLabel': '尽可能直接连接',
   'modelSharing.directHint':
-    '速度更快，请求也不经过中继服务器。尝试直接连接时，即使没有成功，你和你邀请的人也能看到彼此的 IP 地址。关闭后，或无法直接连接时，会使用中继服务器。',
+    '速度更快，请求也不经过中继服务器。尝试直接连接时，即使没有成功，你和你邀请的人也能看到彼此的 IP 地址。双方都在线时，可能会一直保持连接。关闭后，或无法直接连接时，会使用中继服务器。',
   'modelSharing.howRelay': '未直接发送的请求经由中继服务器传输，在你和对方的 {product} 之间加密。中继服务器无法读取请求内容，也不会得到你的凭据。但它能看到双方的 IP 地址、谁与谁共享，以及经它发送的每个请求的时间和大小。',
   'modelSharing.howAllowance': '每日额度属于个人，重新连接或重新启动都不会将其重置。',
   'modelSharing.confirmEnableTitle': '开启模型共享？',

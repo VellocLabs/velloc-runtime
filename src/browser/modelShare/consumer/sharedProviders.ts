@@ -72,6 +72,8 @@ export type SharedProviderRecord = {
   /** Epoch ms of the last check, and of the last one that reached the sharer; null: none yet. */
   checkedAt: number | null
   onlineAt: number | null
+  /** Epoch ms, to about an hour: when a model of theirs was last used, or the provider added. */
+  usedAt: number | null
   /** The person agreed to run tools without being asked on this sharer's replies. */
   autoRunAccepted: boolean
   /** The person lets their computer and the sharer's connect directly, where each sees the other's address. */
@@ -127,6 +129,7 @@ export function readSharedProvider(raw: unknown): SharedProviderRecord | null {
     status,
     checkedAt: isTime(raw.checkedAt) ? raw.checkedAt : null,
     onlineAt: isTime(raw.onlineAt) ? raw.onlineAt : null,
+    usedAt: isTime(raw.usedAt) ? raw.usedAt : null,
     autoRunAccepted: raw.autoRunAccepted === true,
     direct: raw.direct !== false,
     told: readAsks(raw.told) ?? [],

@@ -582,6 +582,9 @@ export class RuntimeHub {
       context: () => this.context,
       relayOverride: () => this.modelShareRelay(),
       createSocket: url => new WebSocket(url),
+      onPersonActive: active => this.presence.onActivity(activity => {
+        if (activity === 'used') active()
+      }),
       log: message => traceLine(message, { level: 'info' }),
     })
     if (transport) {

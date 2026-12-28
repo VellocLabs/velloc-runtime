@@ -31,6 +31,7 @@ import { readShareState } from '../sharer/shareState'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
 import type { SharedProvidersHalf } from '../sharedProvidersGate'
 import { canMakeDeviceCode, makeDeviceCode } from '../deviceCode'
+import { onPageThere } from '../direct/directPage'
 import { reachDirectly } from '../direct/directSocket'
 import { thisComputer } from '../thisComputer'
 import { createDeviceKeys, indexedDbDeviceKeyRecords, type DeviceKeys } from './deviceKeys'
@@ -55,6 +56,7 @@ export type ConsumerHalfOptions = {
   sharerFiles?: Pick<StateFiles, 'read'>
   keys?: DeviceKeys
   openDirect?: SharedProvidersPorts['openDirect']
+  onPersonActive?: SharedProvidersPorts['onPersonActive']
   timeouts?: SharedProvidersPorts['timeouts']
   now?(): number
   log?(message: string): void
@@ -125,6 +127,15 @@ export async function startConsumerHalf(
     system: thisComputer,
     device: { available: canMakeDeviceCode, codeFor: makeDeviceCode },
     openDirect: options.openDirect ?? (() => reachDirectly(options.relay.base)),
+    onWayBack: back => {
+      globalThis.addEventListener?.('online', back)
+      const stop = onPageThere(back)
+      return () => {
+        stop()
+        globalThis.removeEventListener?.('online', back)
+      }
+    },
+    ...(options.onPersonActive ? { onPersonActive: options.onPersonActive } : {}),
     log,
     ...(options.now ? { now: options.now } : {}),
     ...(options.timeouts ? { timeouts: options.timeouts } : {}),

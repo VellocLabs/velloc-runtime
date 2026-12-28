@@ -335,6 +335,9 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       if (standing === 'revoked' || standing === 'expired') {
         legs.delete(leg)
         refuse(leg.socket, standing)
+      } else if (leg.way === 'direct' && !store.state.direct) {
+        // A reply it carried is asked for again, through the relay.
+        leg.socket.close(CLOSE_NORMAL)
       }
     }
   }
@@ -433,6 +436,10 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     const standing = standingOf(store.state, credential, nowSeconds())
     if (standing === 'revoked' || standing === 'expired') {
       refuse(socket, standing)
+      return
+    }
+    if (way === 'direct' && !store.state.direct) {
+      socket.close(CLOSE_NORMAL)
       return
     }
     legsOf(id).find(leg => leg.way === way)?.handle.close('replaced')

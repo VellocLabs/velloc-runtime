@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
-import { dropDirectPage, hasDirectPage, setDirectPage } from '../../../browser/modelShare/direct/directPage'
+import { dropDirectPage, hasDirectPage, onPageThere, setDirectPage } from '../../../browser/modelShare/direct/directPage'
 import { openDirect, reachDirectly, stunFor, whenOpen, type DirectConnection } from '../../../browser/modelShare/direct/directSocket'
 import { PART_BYTES, createPartJoiner, partsOf } from '../../../browser/modelShare/direct/parts'
 import { isDescription } from '../../../browser/modelShare/direct/peerWire'
@@ -121,7 +121,11 @@ describe('two computers', () => {
 
   it('are told when the page that holds the connection is gone', async () => {
     const page = new MessageChannel()
+    let pages = 0
+    const stop = onPageThere(() => (pages += 1))
     setDirectPage(page.port1)
+    stop()
+    expect(pages).toBe(1)
     const [own] = await both()
     const closes: number[] = []
     own.addEventListener('close', event => closes.push(event.code))

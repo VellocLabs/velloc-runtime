@@ -3,7 +3,7 @@
  * connection, set only by that connection and removed when it goes away. Each
  * connection also reports when its person used the page, whether it is
  * visible and whether its window is active, which the render-cache policy
- * reads as activity.
+ * and the direct connections of shared models read as activity.
  */
 import type { ConnectionInfo } from './types'
 import { wireError } from '../runtimeProtocol'
@@ -172,8 +172,8 @@ function isReportActivityPayload(value: unknown): value is ReportActivityPayload
  * at changes nothing but who is told about it. A scoped connection may only
  * name a session inside its scope.
  *
- * `presence.reportActivity { visible, active? }` — `observe`: it only moves
- * the render-cache purge, and carries no session.
+ * `presence.reportActivity { visible, active? }` — `observe`: it says
+ * that the person is there, and carries no session.
  */
 export function registerPresenceCapability(registry: CapabilityRegistry, table: PresenceTable): void {
   registry.registerCapability({
