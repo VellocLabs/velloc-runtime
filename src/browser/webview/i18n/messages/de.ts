@@ -4185,7 +4185,11 @@ export const de: Messages = {
   'settings.models.shared.trustProcess': 'Alles, was eine Sitzung an diese Modelle sendet, wird auf dem Computer von {name} verarbeitet, bevor es den Anbieter erreicht: deine Prompts, die Teile deiner Dateien, die die Sitzung einschließt, und die Antworten. Gesendet wird es über das Konto von {name}.',
   'settings.models.shared.trustAlter': '{name} oder Schadsoftware auf jenem Computer kann alles lesen und die Antworten verändern. Eine veränderte Antwort kann Tool-Aufrufe enthalten, etwa Befehle oder Dateiänderungen, die dann auf diesem Computer ausgeführt werden. Nur so kann der Computer von {name} auf diesen hier einwirken.',
   'settings.models.shared.trustAdvice': '{product} speichert deine Inhalte nicht auf dem Computer von {name} und zeigt sie dort nicht an, kann aber nicht prüfen, was dieser Computer tut. Verwende nur Modelle von Personen, denen du vertraust, und lass Genehmigungen für Befehle und Änderungen eingeschaltet.',
-  'settings.models.shared.trustRelay': 'Anfragen laufen über ein Relay. Es kann sie nicht lesen, sieht aber beide IP-Adressen, dass du die Modelle von {name} verwendest, sowie Zeitpunkt und Größe jeder darüber gesendeten Anfrage.',
+  'settings.models.shared.trustRelay': 'Anfragen, die nicht direkt gesendet werden, laufen über ein Relay. Es kann sie nicht lesen, sieht aber beide IP-Adressen, dass du die Modelle von {name} verwendest, sowie Zeitpunkt und Größe jeder darüber gesendeten Anfrage.',
+  'settings.models.shared.directHint':
+    'Schneller, und deine Anfragen laufen nicht über das Relay. Schon beim Versuch könnt du und {name} gegenseitig eure IP-Adressen sehen, auch wenn er nicht gelingt. Wenn dies aus ist oder keine direkte Verbindung möglich ist, wird das Relay verwendet.',
+  'settings.models.shared.wayDirect': 'Derzeit direkt verbunden.',
+  'settings.models.shared.wayRelay': 'Derzeit über das Relay verbunden.',
   'settings.models.shared.trustRunning': 'Diese Modelle funktionieren nur, solange {product} bei {name} läuft.',
   'settings.models.shared.trustSummary': 'Alles, was du an diese Modelle sendest, wird auf dem Computer von {name} verarbeitet, und {name} kann die Antworten verändern.',
   'settings.models.shared.nameLabel': 'Name',
@@ -4307,7 +4311,12 @@ export const de: Messages = {
   'modelSharing.howRateLimits': 'Ihre Anfragen zählen zu den Ratenlimits deines Anbieters. Deine eigenen Sitzungen können daher langsamer oder eingeschränkt sein, während sie deine Modelle verwenden.',
   'modelSharing.howRunning': 'Das Teilen funktioniert nur, solange {product} auf diesem Computer läuft und der Computer nicht im Ruhezustand ist.',
   'modelSharing.howContent': 'Ihre Anfragen laufen auf dem Weg zum Anbieter über diesen Computer. {product} speichert sie nicht und zeigt sie dir nicht an.',
-  'modelSharing.howRelay': 'Anfragen laufen über ein Relay und sind zwischen deinem {product} und dem der anderen Person verschlüsselt. Das Relay kann sie nicht lesen und erhält nie deine Zugangsdaten. Es sieht aber beide IP-Adressen, wer mit wem teilt sowie Zeitpunkt und Größe jeder Anfrage, die darüber gesendet wird.',
+  'modelSharing.howDirect':
+    'Wenn möglich, verbindet {product} die Computer der eingeladenen Personen direkt mit deinem. Schon beim Versuch könnt ihr gegenseitig eure IP-Adressen sehen, auch wenn er nicht gelingt. Du kannst das auf der Sharing-Seite ausschalten.',
+  'modelSharing.directLabel': 'Wenn möglich direkt verbinden',
+  'modelSharing.directHint':
+    'Schneller, und die Anfragen laufen nicht über das Relay. Schon beim Versuch könnt du und die eingeladenen Personen gegenseitig eure IP-Adressen sehen, auch wenn er nicht gelingt. Wenn dies aus ist oder keine direkte Verbindung möglich ist, wird das Relay verwendet.',
+  'modelSharing.howRelay': 'Anfragen, die nicht direkt gesendet werden, laufen über ein Relay und sind zwischen deinem {product} und dem der anderen Person verschlüsselt. Das Relay kann sie nicht lesen und erhält nie deine Zugangsdaten. Es sieht aber beide IP-Adressen, wer mit wem teilt sowie Zeitpunkt und Größe jeder Anfrage, die darüber gesendet wird.',
   'modelSharing.howAllowance': 'Ein Tageskontingent gehört zur Person. Durch erneutes Verbinden oder einen Neustart wird es nicht zurückgesetzt.',
   'modelSharing.confirmEnableTitle': 'Modell-Sharing aktivieren?',
   'modelSharing.confirmEnableIntro': 'Das solltest du wissen, bevor du teilst:',

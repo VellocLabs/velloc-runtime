@@ -87,6 +87,7 @@ export function readOffer(value: unknown): ModelShareOffer | null {
     sharingEnds,
     paused,
     awaitingApproval,
+    direct: value.direct === true,
     models: [...models.values()],
   }
 }

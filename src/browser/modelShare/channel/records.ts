@@ -10,6 +10,7 @@
  */
 import { concatBytes, source } from '../bytes'
 import { CHANNEL_LABEL } from './handshake'
+import { MAX_RECORD_PLAINTEXT } from './limits'
 
 export const TYPE_RECORD = 0x10
 export const FLAG_COMPRESSED = 0x01
@@ -17,8 +18,6 @@ export const FLAG_BINARY = 0x02
 export const FLAG_FINAL = 0x04
 export const KNOWN_FLAGS = FLAG_COMPRESSED | FLAG_BINARY | FLAG_FINAL
 
-/** Largest plaintext of one record, flags byte included. */
-export const MAX_RECORD_PLAINTEXT = 16 * 1024 * 1024
 const TAG_BYTES = 16
 
 function nonceFor(sequence: number): Uint8Array {

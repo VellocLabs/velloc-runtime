@@ -4,7 +4,7 @@ import { createDeviceKeys, memoryDeviceKeyRecords } from '../../../browser/model
 import { SharedProviderStore } from '../../../browser/modelShare/consumer/sharedProviders'
 import { createSharedProvidersService, type SharedProvidersPorts } from '../../../browser/modelShare/consumer/sharedProvidersService'
 import { createShare, type ShareDraft } from '../../../browser/modelShare/sharer/people'
-import { createSharingHub, type SharingHub } from '../../../browser/modelShare/sharer/sharingHub'
+import { createSharingHub, type SharingHub, type SharingHubDeps } from '../../../browser/modelShare/sharer/sharingHub'
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import type { ShareInvite } from '../../../browser/modelShare/sharer/shareState'
 import { SHARE_REQUEST_LIMITS, type ShareRequestLimits } from '../../../browser/modelShare/sharer/shareRequests'
@@ -89,7 +89,7 @@ export type SharerRig = {
 }
 
 /** A person who shares one model, behind a relay. */
-export async function sharerRig(limits: Partial<ShareRequestLimits> = {}): Promise<SharerRig> {
+export async function sharerRig(limits: Partial<ShareRequestLimits> = {}, answerDirect?: SharingHubDeps['answerDirect']): Promise<SharerRig> {
   const clock = { ms: NOW * 1000 }
   const provider = fakeProvider()
   const store = await ShareStore.open(memoryFiles())
@@ -102,6 +102,7 @@ export async function sharerRig(limits: Partial<ShareRequestLimits> = {}): Promi
     models: sourceOf(facts()),
     send: () => provider.via,
     record: () => undefined,
+    ...(answerDirect ? { answerDirect } : {}),
     requestLimits: { ...SHARE_REQUEST_LIMITS, waitMs: 50, readWaitMs: 50, gatherMs: 1, ...limits },
   })
   const publicKey = store.longTermKey.publicKey

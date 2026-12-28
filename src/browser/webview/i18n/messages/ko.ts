@@ -4100,7 +4100,11 @@ export const ko: Messages = {
   'settings.models.shared.trustProcess': '세션이 이 모델에 보내는 모든 내용은 제공업체에 도달하기 전에 {name} 님의 컴퓨터에서 처리됩니다. 내 프롬프트, 세션에 포함된 파일의 일부, 그리고 응답이 해당합니다. 이 내용은 {name} 님의 계정으로 전송됩니다.',
   'settings.models.shared.trustAlter': '{name} 님이나 해당 컴퓨터의 악성 소프트웨어는 내용을 읽고 응답을 변경할 수 있습니다. 변경된 응답에는 명령이나 파일 편집 같은 도구 호출이 포함될 수 있으며, 이 컴퓨터에서 실행됩니다. {name} 님의 컴퓨터가 이 컴퓨터에 영향을 줄 수 있는 방법은 이것뿐입니다.',
   'settings.models.shared.trustAdvice': '{product}은(는) {name} 님의 컴퓨터에 내 콘텐츠를 저장하거나 표시하지 않지만, 그 컴퓨터가 무엇을 하는지는 확인할 수 없습니다. 신뢰하는 사람의 모델만 사용하고, 명령과 편집에 대한 승인을 켜 두세요.',
-  'settings.models.shared.trustRelay': '요청은 중계 서버를 거칩니다. 중계 서버는 요청 내용을 읽을 수 없지만, 양쪽의 IP 주소, 내가 {name} 님의 모델을 사용한다는 사실, 거쳐 가는 각 요청의 시간과 크기는 알 수 있습니다.',
+  'settings.models.shared.trustRelay': '직접 전달되지 않는 요청은 중계 서버를 거칩니다. 중계 서버는 요청 내용을 읽을 수 없지만, 양쪽의 IP 주소, 내가 {name} 님의 모델을 사용한다는 사실, 거쳐 가는 각 요청의 시간과 크기는 알 수 있습니다.',
+  'settings.models.shared.directHint':
+    '더 빠르고 요청이 중계 서버를 거치지 않습니다. 직접 연결을 시도하면 성공하지 못해도 나와 {name} 님은 서로의 IP 주소를 볼 수 있습니다. 이 기능을 끄거나 직접 연결할 수 없으면 중계 서버를 사용합니다.',
+  'settings.models.shared.wayDirect': '지금 직접 연결되어 있습니다.',
+  'settings.models.shared.wayRelay': '지금 중계 서버를 통해 연결되어 있습니다.',
   'settings.models.shared.trustRunning': '이 모델은 {name} 님의 {product} 앱이 실행 중일 때만 작동합니다.',
   'settings.models.shared.trustSummary': '이 모델에 보내는 모든 내용은 {name} 님의 컴퓨터에서 처리되며, {name} 님은 응답을 변경할 수 있습니다.',
   'settings.models.shared.nameLabel': '이름',
@@ -4222,7 +4226,12 @@ export const ko: Messages = {
   'modelSharing.howRateLimits': '초대한 사람의 요청도 제공업체의 사용량 제한에 포함되므로, 그 사람이 내 모델을 사용하는 동안 내 세션이 느려지거나 제한될 수 있습니다.',
   'modelSharing.howRunning': '공유는 이 컴퓨터에서 {product}이(가) 실행 중이고 컴퓨터가 절전 모드가 아닐 때만 작동합니다.',
   'modelSharing.howContent': '초대한 사람의 요청은 이 컴퓨터를 거쳐 제공업체로 전달됩니다. {product}은(는) 요청을 저장하거나 나에게 보여 주지 않습니다.',
-  'modelSharing.howRelay': '요청은 내 {product}와(과) 상대방의 앱 사이에서 암호화되어 중계 서버를 통해 전달됩니다. 중계 서버는 요청을 읽을 수 없으며 내 자격 증명을 받지 않습니다. 다만 양쪽의 IP 주소, 누가 누구와 공유하는지, 중계 서버를 통해 전송된 각 요청의 시간과 크기는 알 수 있습니다.',
+  'modelSharing.howDirect':
+    '가능하면 {product}이(가) 초대한 사람의 컴퓨터를 이 컴퓨터에 직접 연결합니다. 직접 연결을 시도하면 성공하지 못해도 서로의 IP 주소를 볼 수 있습니다. 공유 페이지에서 이 기능을 끌 수 있습니다.',
+  'modelSharing.directLabel': '가능하면 직접 연결',
+  'modelSharing.directHint':
+    '더 빠르고 요청이 중계 서버를 거치지 않습니다. 직접 연결을 시도하면 성공하지 못해도 나와 초대한 사람은 서로의 IP 주소를 볼 수 있습니다. 이 기능을 끄거나 직접 연결할 수 없으면 중계 서버를 사용합니다.',
+  'modelSharing.howRelay': '직접 전달되지 않는 요청은 내 {product}와(과) 상대방의 앱 사이에서 암호화되어 중계 서버를 통해 전달됩니다. 중계 서버는 요청을 읽을 수 없으며 내 자격 증명을 받지 않습니다. 다만 양쪽의 IP 주소, 누가 누구와 공유하는지, 중계 서버를 통해 전송된 각 요청의 시간과 크기는 알 수 있습니다.',
   'modelSharing.howAllowance': '일일 사용 한도는 사람별로 적용됩니다. 다시 연결하거나 재시작해도 초기화되지 않습니다.',
   'modelSharing.confirmEnableTitle': '모델 공유를 켜시겠습니까?',
   'modelSharing.confirmEnableIntro': '공유하기 전에 다음 내용을 확인하세요:',

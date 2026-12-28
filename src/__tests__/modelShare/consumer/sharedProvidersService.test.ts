@@ -300,7 +300,7 @@ describe('a sharer who is not there', () => {
     sharer.relay.sharerThere = false
     await consumer.service.add(link, 'Ada')
     expect(only().waiting).toMatchObject({ name: 'Ada', several })
-    expect(viewOf(only(), false).severalPlaces).toBe(several)
+    expect(viewOf(only(), false, null).severalPlaces).toBe(several)
   })
 
   it('finds the place it took again when the answer got lost', async () => {

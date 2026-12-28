@@ -74,6 +74,8 @@ export type SharedProviderRecord = {
   onlineAt: number | null
   /** The person agreed to run tools without being asked on this sharer's replies. */
   autoRunAccepted: boolean
+  /** The person lets their computer and the sharer's connect directly, where each sees the other's address. */
+  direct: boolean
   /** What the person agreed to tell this sharer: sent when the invite is redeemed, and there since. Never the values. */
   told: readonly ShareAsk[]
   /** They want it deleted and the sharer has not been told yet. */
@@ -126,6 +128,7 @@ export function readSharedProvider(raw: unknown): SharedProviderRecord | null {
     checkedAt: isTime(raw.checkedAt) ? raw.checkedAt : null,
     onlineAt: isTime(raw.onlineAt) ? raw.onlineAt : null,
     autoRunAccepted: raw.autoRunAccepted === true,
+    direct: raw.direct !== false,
     told: readAsks(raw.told) ?? [],
     tellToForget: raw.tellToForget === true,
   }

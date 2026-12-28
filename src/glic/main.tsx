@@ -156,10 +156,11 @@ async function main(): Promise<void> {
 
   // The shell's runtime host page serves the worker and draws nothing.
   if (isRuntimeHostPage(window.location.hash)) {
-    const [{ createBrowserRuntimeSharedWorker }, { installKernelWindowHost }, { openRuntimeProbePort }] = await Promise.all([
+    const [{ createBrowserRuntimeSharedWorker }, { installKernelWindowHost }, { openRuntimeProbePort }, { serveDirectPage }] = await Promise.all([
       import('../browser/webview/createBrowserRuntimeSharedWorker'),
       import('../browser/workerKernel/KernelWindowHost'),
       import('../browser/boot/runtimeProbePort'),
+      import('../browser/modelShare/direct/directPage'),
     ])
     const worker = createBrowserRuntimeSharedWorker()
     worker.port.start()
@@ -168,6 +169,7 @@ async function main(): Promise<void> {
     void runRuntimeHostPage({
       workerPort: worker.port,
       installKernelHost: installKernelWindowHost,
+      serveDirect: serveDirectPage,
       serveToasts: (hostPort, e2eTestSurfaces) => startRuntimeHostToasts(worker.port, hostPort, e2eTestSurfaces),
     })
     return

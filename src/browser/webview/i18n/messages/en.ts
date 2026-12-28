@@ -4240,7 +4240,11 @@ export const en = {
   'settings.models.shared.trustProcess': 'Everything a session sends to these models is processed on {name}\'s computer before it reaches the provider: your prompts, the parts of your files the session includes, and the replies. It is sent under {name}\'s account.',
   'settings.models.shared.trustAlter': '{name}, or malware on that computer, can read it and can change the replies. A changed reply can include tool calls, such as commands or file edits, that then run on this computer. That is the only way {name}\'s computer can act on this one.',
   'settings.models.shared.trustAdvice': '{product} does not save or show your content on {name}\'s computer, but it cannot check what that computer does. Use models only from people you trust, and keep approvals on for commands and edits.',
-  'settings.models.shared.trustRelay': 'Requests travel through a relay. It cannot read them, but it sees both IP addresses, that you use {name}\'s models, and the time and size of each request sent through it.',
+  'settings.models.shared.trustRelay': 'Requests that do not go directly travel through a relay. It cannot read them, but it sees both IP addresses, that you use {name}\'s models, and the time and size of each request sent through it.',
+  'settings.models.shared.directHint':
+    'Faster, and your requests do not pass through the relay. Trying this shows you and {name} each other\'s IP address, even if it does not work. When this is off, or a direct connection is not possible, the relay is used.',
+  'settings.models.shared.wayDirect': 'Connected directly now.',
+  'settings.models.shared.wayRelay': 'Connected through the relay now.',
   'settings.models.shared.trustRunning': 'These models work only while {name}\'s {product} is running.',
   'settings.models.shared.trustSummary': 'Everything you send to these models is processed on {name}\'s computer, and {name} can change the replies.',
   'settings.models.shared.nameLabel': 'Name',
@@ -4372,8 +4376,13 @@ export const en = {
     'Sharing works only while {product} is running on this computer and the computer is awake.',
   'modelSharing.howContent':
     'Their requests pass through this computer on the way to the provider. {product} does not save them or show them to you.',
+  'modelSharing.howDirect':
+    'When possible, {product} connects the computers of the people you invite to yours directly. Trying this shows you and them each other\'s IP address, even if it does not work. You can turn this off on the sharing page.',
+  'modelSharing.directLabel': 'Connect directly when possible',
+  'modelSharing.directHint':
+    'Faster, and their requests do not pass through the relay. Trying this shows you and the people you invite each other\'s IP address, even if it does not work. When this is off, or a direct connection is not possible, the relay is used.',
   'modelSharing.howRelay':
-    'Requests travel through a relay, encrypted between your {product} and theirs. The relay cannot read them and never gets your credentials. It does see both IP addresses, who shares with whom, and the time and size of each request sent through it.',
+    'Requests that do not go directly travel through a relay, encrypted between your {product} and theirs. The relay cannot read them and never gets your credentials. It does see both IP addresses, who shares with whom, and the time and size of each request sent through it.',
   'modelSharing.howAllowance':
     'A daily allowance belongs to the person. Reconnecting or restarting does not reset it.',
   'modelSharing.confirmEnableTitle': 'Turn on model sharing?',

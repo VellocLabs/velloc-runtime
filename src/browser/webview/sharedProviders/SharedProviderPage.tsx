@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 
 import type { SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
 import { useLocale, useT } from '../i18n'
+import { DirectSwitch } from '../modelSharing/DirectSwitch'
 import { NameField } from '../modelSharing/fields'
 import { Fold, UseBar, useNow } from '../modelSharing/parts'
 import { askNames } from '../modelSharing/askTexts'
@@ -136,6 +137,7 @@ function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: Mo
       <SettingsSection title={t('settings.models.shared.previewModels')} description={t('settings.models.shared.modelsHint', { name })}>
         <Models view={view} />
       </SettingsSection>
+      <Direct view={view} conn={conn} />
       <div className="flex flex-col gap-1 text-muted-foreground text-sm">
         <p>{t('settings.models.shared.trustSummary', { name })}</p>
         <Fold title={t('settings.models.shared.trustTitle', { name })} testId="shared-trust-open">
@@ -198,6 +200,29 @@ function GivenInfo({ conn, view }: { conn: ModelSharingConnection; view: SharedP
       <p className="text-muted-foreground text-xs">{t('settings.models.shared.asksDeleteHint', { name })}</p>
       {failed ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
     </div>
+  )
+}
+
+function Direct({ view, conn }: { view: SharedProviderView; conn: ModelSharingConnection }) {
+  const t = useT()
+  const [failed, setFailed] = useState(false)
+  const change = (on: boolean): void => {
+    setFailed(false)
+    askSharedProviders(conn, 'setDirect', { id: view.id, on }).catch(() => setFailed(true))
+  }
+  return (
+    <DirectSwitch
+      on={view.direct}
+      hint={t('settings.models.shared.directHint', { name: view.sharerName })}
+      failed={failed}
+      onChange={change}
+    >
+      {view.way ? (
+        <p role="status" className="text-xs" data-testid="shared-way" data-way={view.way}>
+          {t(view.way === 'direct' ? 'settings.models.shared.wayDirect' : 'settings.models.shared.wayRelay')}
+        </p>
+      ) : null}
+    </DirectSwitch>
   )
 }
 

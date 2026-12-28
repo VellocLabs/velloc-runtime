@@ -14,6 +14,7 @@ import type { ModelSharingState } from '../../modelShare/modelSharingState'
 import { useT } from '../i18n'
 import { getSystemPrefs } from '../nexusBridgeActions'
 import type { SettingsSectionId } from '../settings/settingsNav'
+import { DirectSwitch } from './DirectSwitch'
 import { Fold, useNow } from './parts'
 import { SharedGroup, type OpenShare } from './SharedGroup'
 import { sharingStatus, type SharingStatus } from './sharingStatus'
@@ -129,6 +130,7 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
             }}
           />
           <UsageGroup conn={conn} now={now} about={sharing.roster.map(person => person.lastUsedAt).join()} />
+          <Direct on={sharing.direct} conn={conn} />
           <Fold title={t('modelSharing.howTitle')} testId="model-sharing-how">
             <ul className="flex list-disc flex-col gap-2 ps-5 text-muted-foreground text-sm">
               {[...MEANING_KEYS, 'modelSharing.howRelay' as const, 'modelSharing.howAllowance' as const].map(key => (
@@ -139,6 +141,20 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
         </div>
       ) : null}
     </div>
+  )
+}
+
+function Direct({ on, conn }: { on: boolean; conn: ModelSharingConnection }) {
+  const t = useT()
+  const { act, busy, failed } = useSharingAct(conn)
+  return (
+    <DirectSwitch
+      on={on}
+      hint={t('modelSharing.directHint')}
+      disabled={busy}
+      failed={failed !== null}
+      onChange={next => void act('setDirect', { on: next })}
+    />
   )
 }
 

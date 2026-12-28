@@ -21,6 +21,7 @@ export const MEANING_KEYS: readonly MessageKey[] = [
   'modelSharing.howRateLimits',
   'modelSharing.howRunning',
   'modelSharing.howContent',
+  'modelSharing.howDirect',
 ]
 
 export function SharingSwitch({

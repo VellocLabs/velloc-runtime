@@ -24,11 +24,11 @@
 import type { SocketSurface } from '../../runtimeTransport/webSocketTransport'
 import { utf8 } from '../bytes'
 import { deflateRaw, inflateRaw } from './compression'
+import { MAX_MESSAGE_BYTES, MAX_RECORD_PLAINTEXT } from './limits'
 import {
   FLAG_BINARY,
   FLAG_COMPRESSED,
   FLAG_FINAL,
-  MAX_RECORD_PLAINTEXT,
   createRecordOpener,
   createRecordSealer,
   type OpenedRecord,
@@ -47,8 +47,6 @@ const CLOSING = 2
 const CLOSED = 3
 /** The relay's answer to a heartbeat; never data of this channel. */
 const HEARTBEAT_ANSWER = 'pong'
-/** A record on the wire: its type byte, the plaintext and the tag. */
-const MAX_MESSAGE_BYTES = 1 + MAX_RECORD_PLAINTEXT + 16
 /** Messages that may wait while the handshake runs: its own, and the records a consumer sends right after its proof. */
 const MAX_WAITING_BEFORE_OPEN = 1024
 /** What a WebSocket close frame has room for. */

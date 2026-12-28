@@ -9,6 +9,7 @@ import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/bro
 import type { SocketSurface } from '../../runtimeTransport'
 import { withModelProviders } from '../../../models/drivers/driverTransport'
 import { attachRequestLogBridge, readRequestLog, recordRequest } from '../../../models/usage/requestLogWriter'
+import { openDirect, stunFor } from '../direct/directSocket'
 import { stateFilesOver } from '../stateFiles'
 import { createModelSource } from './modelSource'
 import { createRelayLink, type RelayLinkState } from './relayLink'
@@ -121,6 +122,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     models,
     send,
     record: (row, via) => recordRequest(row, via),
+    ...(deps.relay ? { answerDirect: offer => openDirect(stunFor(deps.relay!.base), offer) } : {}),
     onKnocks: hashes => relay?.setKnocks(hashes),
     onChanged: () => changed(),
     log,
@@ -135,6 +137,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     running: running.running(),
     lastModel: running.lastModel,
     refusing: running.refusing(),
+    wayOf: running.wayOf,
     offered: share => running.offered(share).length,
   })
   function tell(): void {

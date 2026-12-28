@@ -74,6 +74,7 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
   const caller = { connectionId: 'c', credentialId: person.id, signal: new AbortController().signal }
 
   const live: LiveConnection = {
+    way: 'relay',
     async request(action, payload, { signal }) {
       const received = JSON.parse(text(payload)) as Record<string, unknown>
       if (action !== 'streamStart') return sharer[action === 'streamRead' ? 'read' : 'cancel'](caller, received)

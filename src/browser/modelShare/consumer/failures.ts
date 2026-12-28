@@ -1,8 +1,8 @@
 /**
  * Contract: what each way a shared request can fail means to this runtime
  * (F-47): the error its stream ends with, and what is remembered of the
- * sharer. Only "busy" and a failing provider of the sharer's are worth another
- * try by the engine; every other error reads as final.
+ * sharer. Only "busy", a lost direct connection and a failing provider of the
+ * sharer's are worth another try by the engine; every other error reads as final.
  */
 import { sharedFailureMessage, type SharedFailureKind } from '../../../utils/sharedProviderFailure'
 import type { DriverStreamEvent } from '../../../models/drivers/driverTypes'
@@ -10,7 +10,8 @@ import type { ModelShareOffer, ShareRefusal, ShareStreamFailure } from '../wire'
 import type { LinkFailure } from './relayDial'
 import type { SharedProviderStatus } from './sharedProviders'
 
-export type SharedFailure = LinkFailure | ShareStreamFailure
+/** `direct_lost`: the direct connection broke while a reply came; the relay may still reach the sharer. */
+export type SharedFailure = LinkFailure | ShareStreamFailure | 'direct_lost'
 
 const KIND_OF: Record<Exclude<SharedFailure, 'context_too_long'>, SharedFailureKind> = {
   relay_unreachable: 'relay_unreachable',
@@ -24,6 +25,7 @@ const KIND_OF: Record<Exclude<SharedFailure, 'context_too_long'>, SharedFailureK
   expired: 'ended',
   model_not_shared: 'model_withdrawn',
   busy: 'busy',
+  direct_lost: 'busy',
   request_too_large: 'too_large',
   provider_refused: 'sharer_provider',
   provider_busy: 'busy',

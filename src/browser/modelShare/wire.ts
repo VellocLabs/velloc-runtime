@@ -18,6 +18,15 @@ export const MODEL_SHARE_LEAVE_ACTION = 'leave'
 /** Has the sharer delete what the caller told about themselves when they joined. */
 export const MODEL_SHARE_FORGET_INFO_ACTION = 'forgetInfo'
 
+/**
+ * Asks for a direct connection between the two computers. `{ offer }` is
+ * answered `{ answer }`, both session descriptions, or `{ off: true }` when
+ * the sharer uses the relay only or cannot hold one. A description names
+ * the addresses of its side, so nobody asks unless the offer has `direct`. The channel's handshake
+ * then runs on that connection as on one through the relay.
+ */
+export const MODEL_SHARE_DIRECT_ACTION = 'direct'
+
 /** Close code of a connection refused for a reason the consumer is told. */
 export const CLOSE_SHARE_REFUSED = 4420
 
@@ -208,6 +217,8 @@ export type ModelShareOffer = {
   sharingEnds: number
   paused: boolean
   awaitingApproval: boolean
+  /** The sharer lets this person's computer connect to theirs directly. */
+  direct: boolean
   models: readonly ModelShareOfferRow[]
 }
 

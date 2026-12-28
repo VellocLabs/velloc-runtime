@@ -405,13 +405,13 @@ describe('what is loaded at start', () => {
   const DIR = join(SRC, 'browser', 'modelShare')
   const GATE = join(DIR, 'modelShareGate.ts')
   const CONSUMER_GATE = join(DIR, 'sharedProvidersGate.ts')
-  const atStart = [GATE, CONSUMER_GATE, join(DIR, 'waitingInvite.ts'), join(DIR, 'modelSharingState.ts'), join(DIR, 'consumer', 'sharedProvidersState.ts')]
+  const atStart = [GATE, CONSUMER_GATE, join(DIR, 'waitingInvite.ts'), join(DIR, 'direct', 'directPage.ts'), join(DIR, 'modelSharingState.ts'), join(DIR, 'consumer', 'sharedProvidersState.ts')]
   const others = (readdirSync(DIR, { recursive: true }) as string[])
     .filter(name => name.endsWith('.ts'))
     .map(name => join(DIR, name))
     .filter(file => !atStart.includes(file))
 
-  it('is the two gates, the waiting invite and nothing else of model sharing', () => {
+  it('is the two gates, the waiting invite, the way to the page that connects directly and nothing else of model sharing', () => {
     expect(others.length).toBeGreaterThan(10)
     for (const gate of [GATE, CONSUMER_GATE]) expect(staticClosure([RUNTIME]).has(gate)).toBe(true)
     for (const root of [RUNTIME, PAGE]) {

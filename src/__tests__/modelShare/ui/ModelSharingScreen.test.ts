@@ -190,6 +190,15 @@ describe('the people on the list', () => {
     expect(text('missed')).toContain('Invite was not used in time')
   })
 
+  it('says how each one is connected now', async () => {
+    await open({
+      roster: [person({ id: 'near', way: 'direct' }), person({ id: 'far', way: 'relay', using: true }), person({ id: 'away' })],
+    })
+    expect(text('near')).toContain('Connected directly now.')
+    expect(text('far')).toContain('Connected through the relay now.')
+    expect(text('away')).not.toContain('Connected')
+  })
+
   it('lets someone in or turns them away without a question', async () => {
     const { conn } = await open({ roster: [person({ standing: 'awaiting', nameTyped: true })] })
     expect(text('p1')).toContain('They typed this name themselves.')
@@ -670,4 +679,13 @@ describe('usage', () => {
     await press('model-sharing-usage-open-p1')
     expect(cells().map(line => line.at(-2))).toEqual(['Cache write', '1,200'])
   })
+})
+
+it('lets the sharer keep everybody to the relay, and says what a direct connection shows', async () => {
+  const { conn } = await open({ direct: true })
+  const toggle = screen.getByTestId('shared-direct-switch')
+  expect(toggle.getAttribute('aria-checked')).toBe('true')
+  expect(screen.getByTestId('shared-direct').textContent).toContain("each other's IP address, even if it does not work")
+  await press('shared-direct-switch')
+  expect(changes(conn)).toEqual([['setDirect', { on: false }]])
 })

@@ -470,6 +470,11 @@ function PersonRow({
         text={t('modelSharing.people.usedToday', { used: money(usedToday, locale), limit: money(dailyAllowance, locale) })}
         title={t('modelSharing.people.usedIncludesCancelled')}
       />
+      {person.way ? (
+        <p className="text-muted-foreground text-xs" data-testid={`${testId}-way`}>
+          {t(person.way === 'direct' ? 'settings.models.shared.wayDirect' : 'settings.models.shared.wayRelay')}
+        </p>
+      ) : null}
     </Row>
   )
 }

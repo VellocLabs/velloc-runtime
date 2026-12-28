@@ -120,6 +120,8 @@ export type ShareState = {
   hostToken: string
   longTermKey: ShareKeyJwk
   sharerName: string
+  /** People's computers may connect to this one directly, where each sees the other's address. */
+  direct: boolean
   /** Null when the record was lost: the day is then rebuilt from the usage log. */
   spending: Spending | null
   invites: readonly ShareInvite[]
@@ -132,6 +134,7 @@ export function emptyShareState(identity: ShareIdentity): ShareState {
   return {
     ...identity,
     sharerName: '',
+    direct: true,
     spending: NO_SPENDING,
     invites: [],
     credentials: [],
@@ -268,6 +271,7 @@ export function readShareState(raw: unknown): ShareState | null {
     hostToken,
     longTermKey,
     sharerName: isDisplayText(raw.sharerName, SHARE_NAME_MAX) ? raw.sharerName : '',
+    direct: raw.direct !== false,
     spending: readSpending(raw.spending),
     invites,
     credentials: readRows(raw.credentials, credential => credential.id, readCredential).filter(({ share }) => shares.has(share)),

@@ -10,7 +10,7 @@ import type { ShareInfo, ShareTier } from '../wire'
 import { hasEnded, isExpired, isOpen, openReplacement, peopleCount, shareOf, standingOf } from './people'
 import { IN_USE_MS } from './limits'
 import type { RelayLinkState } from './relayLink'
-import type { RefusingProvider, RunningReply } from './sharingHub'
+import type { LegWay, RefusingProvider, RunningReply } from './sharingHub'
 import type { ModelChoice } from './sharedModels'
 import { identityOf, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
 import { MICROS_PER_UNIT, limitReached, spentToday } from './spending'
@@ -39,6 +39,8 @@ export type PersonView = {
   paused: boolean
   /** A reply is in progress, or ended a moment ago and another one can follow. */
   using: boolean
+  /** How their computer is connected to this one now; null: it is not. */
+  way: LegWay | null
   dailyAllowance: number
   usedToday: number
   /** 0: never. */
@@ -84,7 +86,7 @@ export type SharerView = {
   sharerName: string
   /** Everyone and every free place that counts towards the people limit. */
   people: number
-  /** This version can connect two computers without the relay. */
+  /** People's computers may connect to this one without the relay. */
   direct: boolean
   roster: PersonView[]
   /** Newest first. */
@@ -100,6 +102,7 @@ export type SharerViewInput = {
   running: readonly RunningReply[]
   lastModel(credentialId: string): string | null
   refusing: readonly RefusingProvider[]
+  wayOf?(id: string): LegWay | null
   /** How many models of a share its people can use now. */
   offered(share: string): number
 }
@@ -149,6 +152,7 @@ export function sharerView(input: SharerViewInput): SharerView {
         : listed.filter(other => other.id !== id && other.info.device?.code === device.code).map(other => other.name),
       standing: standingFor(credential, waiting, now),
       using: busy.has(id),
+      way: input.wayOf?.(id) ?? null,
       usedToday: units(today(identityOf(credential))),
       invite: waiting ? { id: waiting.id, useBy: waiting.useBy } : null,
     }
@@ -187,7 +191,7 @@ export function sharerView(input: SharerViewInput): SharerView {
     attention,
     sharerName: state.sharerName,
     people: peopleCount(state, now),
-    direct: false,
+    direct: state.direct,
     roster,
     shares,
   }

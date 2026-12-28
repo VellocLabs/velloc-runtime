@@ -48,6 +48,8 @@ let fingerprint: Uint8Array
 let clock: number
 let knocks: KnockHashes[]
 let provider: FakeProvider
+let directs: Link[]
+const DESCRIPTION = 'v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'
 
 const start = (): SharingHub => {
   const made = createSharingHub({
@@ -59,6 +61,13 @@ const start = (): SharingHub => {
     models: sourceOf(facts()),
     send: () => provider.via,
     record: () => undefined,
+    answerDirect: () => {
+      const link = new Link()
+      link.consumer.readyState = 0
+      link.sharer.readyState = 0
+      directs.push(link)
+      return { socket: link.sharer.surface, description: Promise.resolve(DESCRIPTION) }
+    },
   })
   return made
 }
@@ -66,6 +75,7 @@ const start = (): SharingHub => {
 beforeEach(async () => {
   clock = NOW * 1000
   knocks = []
+  directs = []
   provider = fakeProvider()
   files = memoryFiles()
   store = await ShareStore.open(files)
@@ -223,13 +233,13 @@ describe('what a consumer can reach', () => {
     const { welcome } = await ready(await join())
     expect(welcome.bootstrap).toBeUndefined()
     expect(welcome.scope).toEqual({ mode: 'observe', sessions: [] })
-    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'streamStart', 'streamRead', 'streamCancel'] }])
+    expect(welcome.server.capabilities).toEqual([{ cap: 'modelShare', acts: ['leave', 'forgetInfo', 'direct', 'streamStart', 'streamRead', 'streamCancel'] }])
   })
 
   it('is this closed list', () => {
     expect(hub.registry.capabilities()).toEqual(['modelShare'])
     expect(hub.registry.publicSurface()).toEqual(
-      ['forgetInfo', 'leave', 'streamCancel', 'streamRead', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
+      ['direct', 'forgetInfo', 'leave', 'streamCancel', 'streamRead', 'streamStart'].map(act => ({ route: `modelShare.${act}`, stability: 'beta' })),
     )
   })
 
@@ -633,5 +643,68 @@ describe('a model request over a connection', () => {
   it('takes no spot of another share', async () => {
     const [one, two] = [await join({ spotCount: 1 }), await join({ spotCount: 1 })]
     expect([one, two].map(({ id }) => hub.takeSpot(id, id, 'Acme Large'))).toEqual([true, true])
+  })
+})
+
+describe('a direct connection', () => {
+  const meet = (link: Link): void => {
+    link.consumer.readyState = 1
+    link.sharer.readyState = 1
+    link.sharer.fireOpen()
+  }
+  const prove = (link: Link, person: Person) => {
+    const channel = openConsumerChannel(link.consumer.surface, {
+      identity: { kind: 'credential', credentialId: base64UrlDecode(person.id)!, deviceKey: person.device.keys.privateKey },
+      sharerFingerprint: fingerprint,
+    })
+    channel.handshake.catch(() => undefined)
+    return channel
+  }
+
+  it('lets in the person it was made for, beside the one through the relay, and nobody else', async () => {
+    const [ada, ben] = [await join(), await join()]
+    const client = await ready(ada)
+    expect(await client.request('modelShare.direct', { offer: DESCRIPTION })).toMatchObject({ ok: true, result: { answer: DESCRIPTION } })
+    meet(directs[0]!)
+    // Like a wrong proof, this is not said in the handshake: the connection ends after it.
+    prove(directs[0]!, ben)
+    await until(() => expect(directs[0]!.consumer.readyState).toBe(3))
+    expect(hub.connected('direct')).toEqual([])
+
+    await client.request('modelShare.direct', { offer: DESCRIPTION })
+    meet(directs[1]!)
+    await prove(directs[1]!, ada).handshake
+    await until(() => expect(hub.connected('direct')).toEqual([ada.id]))
+    expect(hub.connected('relay')).toEqual([ada.id])
+  })
+
+  it('is refused while the sharer keeps to the relay, and for anything but data', async () => {
+    const person = await join()
+    const client = await ready(person)
+    await store.change(state => ({ state: { ...state, direct: false }, value: null }))
+    expect(await client.request('modelShare.direct', { offer: DESCRIPTION })).toMatchObject({ result: { off: true } })
+    await store.change(state => ({ state: { ...state, direct: true }, value: null }))
+    expect((await client.request('modelShare.direct', { offer: `${DESCRIPTION}m=audio 9 RTP 0\r\n` })).ok).toBe(false)
+    expect((await client.request('modelShare.direct', null)).ok).toBe(false)
+    expect(directs).toHaveLength(0)
+  })
+
+  it('that opens after the sharer went back to the relay is closed', async () => {
+    const ada = await join()
+    const client = await ready(ada)
+    await client.request('modelShare.direct', { offer: DESCRIPTION })
+    await store.change(state => ({ state: { ...state, direct: false }, value: null }))
+    meet(directs[0]!)
+    expect(directs[0]!.sharer.closeCode).toBe(1000)
+    expect(hub.connected()).toEqual([ada.id])
+  })
+
+  it('that did not come about is closed when it is asked for again, and with sharing', async () => {
+    const client = await ready(await join())
+    await client.request('modelShare.direct', { offer: DESCRIPTION })
+    await client.request('modelShare.direct', { offer: DESCRIPTION })
+    expect(directs[0]!.sharer.closeCode).toBe(1000)
+    await hub.dispose()
+    expect(directs[1]!.sharer.closeCode).toBe(1000)
   })
 })

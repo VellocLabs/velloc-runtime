@@ -101,7 +101,7 @@ describe('an offer', () => {
   }
   const offer = {
     sharerName: 'Sam', tier: 'regular', dailyAllowance: 30_000, usedPercent: 12, resetsAt: 1_800_000_000, sharingEnds: 0, paused: false,
-    awaitingApproval: false, models: [row],
+    awaitingApproval: false, direct: true, models: [row],
   }
 
   it('lists the models under the sharer\u2019s own names for them', () => {

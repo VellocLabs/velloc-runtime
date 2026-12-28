@@ -245,6 +245,11 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         fields(payload ?? {}, [])
         return outcome(await ports.change(state => ({ ok: true, state: markSeen(state), value: null })))
       }
+      case 'setDirect': {
+        const { on } = fields(payload, ['on'])
+        if (typeof on !== 'boolean') throw wireError('bad_payload', 'on is true or false')
+        return outcome(await ports.change(state => ({ ok: true, state: { ...state, direct: on }, value: null })))
+      }
       case 'retryRelay': {
         fields(payload ?? {}, [])
         ports.retryRelay()

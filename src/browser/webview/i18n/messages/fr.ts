@@ -4209,7 +4209,11 @@ export const fr: Messages = {
   'settings.models.shared.trustProcess': 'Tout ce qu’une session envoie à ces modèles est traité sur l’ordinateur de {name} avant d’atteindre le fournisseur : vos prompts, les parties de vos fichiers que la session inclut et les réponses. L’envoi se fait avec le compte de {name}.',
   'settings.models.shared.trustAlter': '{name}, ou un logiciel malveillant sur cet ordinateur-là, peut lire ces contenus et modifier les réponses. Une réponse modifiée peut contenir des appels d’outils, comme des commandes ou des modifications de fichiers, qui s’exécutent ensuite sur votre ordinateur. C’est le seul moyen pour l’ordinateur de {name} d’agir sur le vôtre.',
   'settings.models.shared.trustAdvice': '{product} n’enregistre ni n’affiche vos contenus sur l’ordinateur de {name}, mais ne peut pas vérifier ce que fait cet ordinateur. N’utilisez que les modèles de personnes en qui vous avez confiance et gardez les approbations actives pour les commandes et les modifications.',
-  'settings.models.shared.trustRelay': 'Les requêtes passent par un relais. Il ne peut pas les lire, mais il voit les deux adresses IP, le fait que vous utilisez les modèles de {name}, ainsi que l’heure et la taille de chaque requête qui y transite.',
+  'settings.models.shared.trustRelay': 'Les requêtes qui ne sont pas envoyées directement passent par un relais. Il ne peut pas les lire, mais il voit les deux adresses IP, le fait que vous utilisez les modèles de {name}, ainsi que l’heure et la taille de chaque requête qui y transite.',
+  'settings.models.shared.directHint':
+    'Plus rapide, et vos requêtes ne passent pas par le relais. Dès la tentative, même si elle échoue, vous et {name} pouvez voir vos adresses IP respectives. Si cette option est désactivée ou si la connexion directe est impossible, le relais est utilisé.',
+  'settings.models.shared.wayDirect': 'Connexion directe en cours.',
+  'settings.models.shared.wayRelay': 'Connexion en cours par le relais.',
   'settings.models.shared.trustRunning': 'Ces modèles ne fonctionnent que lorsque {product} est ouvert chez {name}.',
   'settings.models.shared.trustSummary': 'Tout ce que vous envoyez à ces modèles est traité sur l’ordinateur de {name}, et {name} peut modifier les réponses.',
   'settings.models.shared.nameLabel': 'Nom',
@@ -4331,7 +4335,12 @@ export const fr: Messages = {
   'modelSharing.howRateLimits': 'Leurs requêtes comptent dans les limites de débit de votre fournisseur : vos propres sessions peuvent donc être ralenties ou limitées pendant qu’elles utilisent vos modèles.',
   'modelSharing.howRunning': 'Le partage ne fonctionne que lorsque {product} est lancé sur cet ordinateur et que celui-ci n’est pas en veille.',
   'modelSharing.howContent': 'Leurs requêtes passent par cet ordinateur avant d’atteindre le fournisseur. {product} ne les enregistre pas et ne vous les montre pas.',
-  'modelSharing.howRelay': 'Les requêtes transitent par un relais, chiffrées entre votre {product} et celui de l’autre personne. Le relais ne peut pas les lire et ne reçoit jamais vos identifiants. Il voit en revanche les deux adresses IP, qui partage avec qui, ainsi que l’heure et la taille de chaque requête qui passe par lui.',
+  'modelSharing.howDirect':
+    'Si possible, {product} connecte directement les ordinateurs des personnes invitées au vôtre. Dès la tentative, même si elle échoue, vous pouvez voir vos adresses IP respectives. Vous pouvez désactiver cette option sur la page de partage.',
+  'modelSharing.directLabel': 'Se connecter directement si possible',
+  'modelSharing.directHint':
+    'Plus rapide, et les requêtes ne passent pas par le relais. Dès la tentative, même si elle échoue, vous et les personnes invitées pouvez voir vos adresses IP respectives. Si cette option est désactivée ou si la connexion directe est impossible, le relais est utilisé.',
+  'modelSharing.howRelay': 'Les requêtes qui ne sont pas envoyées directement transitent par un relais, chiffrées entre votre {product} et celui de l’autre personne. Le relais ne peut pas les lire et ne reçoit jamais vos identifiants. Il voit en revanche les deux adresses IP, qui partage avec qui, ainsi que l’heure et la taille de chaque requête qui passe par lui.',
   'modelSharing.howAllowance': 'Le quota quotidien est attaché à la personne. Se reconnecter ou redémarrer ne le réinitialise pas.',
   'modelSharing.confirmEnableTitle': 'Activer le partage de modèles ?',
   'modelSharing.confirmEnableIntro': 'Avant de partager, sachez ce que cela implique :',

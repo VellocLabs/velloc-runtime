@@ -94,6 +94,22 @@ describe('runRuntimeHostPage', () => {
     expect(h.installKernelHost.mock.calls[0][0]).not.toBe(h.posted[0].transfer[0])
   })
 
+  it('offers the worker to hold direct connections', () => {
+    const posted: Posted[] = []
+    const serveDirect = vi.fn()
+    void runRuntimeHostPage({
+      workerPort: { postMessage: (message, transfer) => posted.push({ message, transfer }) },
+      installKernelHost: vi.fn(),
+      holdLock: () => true,
+      target: { addEventListener: vi.fn(), removeEventListener: vi.fn() } as never,
+      serveDirect,
+    })
+    const offered = posted.find(({ message }) => message.type === 'workerHost.attachDirectPort')
+    expect(offered?.transfer).toHaveLength(1)
+    expect(serveDirect.mock.calls[0]![0]).toBeInstanceOf(MessagePort)
+    expect(serveDirect.mock.calls[0]![0]).not.toBe(offered!.transfer[0])
+  })
+
   it('answers the shell and hands the worker its bridge port, marked as the runtime host', async () => {
     const h = hostPageHarness()
     h.deliver({ data: { type: 'nexus-init', nexus: true }, source: h.shell as never, origin: 'chrome://shell' })

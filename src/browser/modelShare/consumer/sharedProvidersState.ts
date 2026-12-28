@@ -7,6 +7,7 @@ import type { ShareAsk } from '../invite/inviteBody'
 import type { InviteFailure } from '../invite/inviteCode'
 import type { ShareTier } from '../wire'
 import type { SharedProviderRecord, SharedProviderStatus } from './sharedProviders'
+import type { LinkWay } from './sharerConnection'
 
 export const SHARED_PROVIDERS_CAPABILITY = 'sharedProviders'
 export const SHARED_PROVIDERS_TOPIC = 'sharedProviders/state'
@@ -29,6 +30,9 @@ export type SharedProviderView = {
   /** The invite still to be redeemed has several places. */
   severalPlaces: boolean
   autoRunAccepted: boolean
+  /** The two computers may connect directly; `way` is how they are connected now, null: not. */
+  direct: boolean
+  way: LinkWay | null
   /** What the sharer has, or will get, about this person; `forgetting`: it is still to be deleted there. */
   told: readonly ShareAsk[]
   forgetting: boolean
@@ -37,7 +41,7 @@ export type SharedProviderView = {
 }
 export type SharedProvidersState = { providers: SharedProviderView[] }
 
-export function viewOf(record: SharedProviderRecord, checking: boolean): SharedProviderView {
+export function viewOf(record: SharedProviderRecord, checking: boolean, way: LinkWay | null): SharedProviderView {
   const { offer } = record
   return {
     id: record.id,
@@ -49,6 +53,8 @@ export function viewOf(record: SharedProviderRecord, checking: boolean): SharedP
     redeemBy: record.waiting?.useBy ?? null,
     severalPlaces: record.waiting?.several === true,
     autoRunAccepted: record.autoRunAccepted,
+    direct: record.direct,
+    way,
     told: record.told,
     forgetting: record.tellToForget,
     allowance: offer && {

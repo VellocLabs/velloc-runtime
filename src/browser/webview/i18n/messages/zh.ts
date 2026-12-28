@@ -4052,7 +4052,11 @@ export const zh: Messages = {
   'settings.models.shared.trustProcess': '会话发送给这些模型的所有内容，在到达服务商之前都会在 {name} 的电脑上处理：你的提示词、会话包含的文件内容，以及回复。这些内容以 {name} 的账户发送。',
   'settings.models.shared.trustAlter': '{name} 或那台电脑上的恶意软件可以读取这些内容，也可以改动回复。被改动的回复可能包含工具调用，例如命令或文件编辑，它们随后会在这台电脑上运行。{name} 的电脑只能通过这种方式对这台电脑产生作用。',
   'settings.models.shared.trustAdvice': '{product} 不会在 {name} 的电脑上保存或显示你的内容，但无法检查那台电脑会做什么。请只使用你信任的人的模型，并为命令和编辑保留审批。',
-  'settings.models.shared.trustRelay': '请求会经过中继服务器。它无法读取请求内容，但能看到双方的 IP 地址、你在使用 {name} 的模型，以及经过它的每个请求的时间和大小。',
+  'settings.models.shared.trustRelay': '未直接发送的请求会经过中继服务器。它无法读取请求内容，但能看到双方的 IP 地址、你在使用 {name} 的模型，以及经过它的每个请求的时间和大小。',
+  'settings.models.shared.directHint':
+    '速度更快，请求也不经过中继服务器。尝试直接连接时，即使没有成功，你和 {name} 也能看到彼此的 IP 地址。关闭后，或无法直接连接时，会使用中继服务器。',
+  'settings.models.shared.wayDirect': '目前为直接连接。',
+  'settings.models.shared.wayRelay': '目前通过中继服务器连接。',
   'settings.models.shared.trustRunning': '只有 {name} 的 {product} 在运行时，这些模型才能使用。',
   'settings.models.shared.trustSummary': '你发送给这些模型的所有内容都在 {name} 的电脑上处理，{name} 可以改动回复。',
   'settings.models.shared.nameLabel': '名称',
@@ -4174,7 +4178,12 @@ export const zh: Messages = {
   'modelSharing.howRateLimits': '他们的请求也计入服务商的限流，因此在他们使用你的模型时，你自己的会话可能会变慢或被限流。',
   'modelSharing.howRunning': '仅当 {product} 在这台电脑上运行且电脑未休眠时，共享才有效。',
   'modelSharing.howContent': '他们的请求会经过这台电脑再发往服务商。{product} 不会保存这些请求，也不会向你显示。',
-  'modelSharing.howRelay': '请求经由中继服务器传输，在你和对方的 {product} 之间加密。中继服务器无法读取请求内容，也不会得到你的凭据。但它能看到双方的 IP 地址、谁与谁共享，以及经它发送的每个请求的时间和大小。',
+  'modelSharing.howDirect':
+    '条件允许时，{product} 会让你邀请的人的电脑直接连接到这台电脑。尝试时，即使没有成功，你和对方也能看到彼此的 IP 地址。你可以在共享页面关闭此功能。',
+  'modelSharing.directLabel': '尽可能直接连接',
+  'modelSharing.directHint':
+    '速度更快，请求也不经过中继服务器。尝试直接连接时，即使没有成功，你和你邀请的人也能看到彼此的 IP 地址。关闭后，或无法直接连接时，会使用中继服务器。',
+  'modelSharing.howRelay': '未直接发送的请求经由中继服务器传输，在你和对方的 {product} 之间加密。中继服务器无法读取请求内容，也不会得到你的凭据。但它能看到双方的 IP 地址、谁与谁共享，以及经它发送的每个请求的时间和大小。',
   'modelSharing.howAllowance': '每日额度属于个人，重新连接或重新启动都不会将其重置。',
   'modelSharing.confirmEnableTitle': '开启模型共享？',
   'modelSharing.confirmEnableIntro': '共享之前，请先了解这意味着什么：',

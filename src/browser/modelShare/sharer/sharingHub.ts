@@ -1,8 +1,9 @@
 /**
  * Contract: the sharer's connection hub (F-47). `acceptLeg` takes one paired
  * relay connection, runs the encrypted channel over it, and then either
- * redeems an invite on it or serves it as a credential's connection, one per
- * person: a second one replaces the first. `change` applies one change from
+ * redeems an invite on it or serves it as a credential's connection. A person
+ * has one through the relay and, once their app asked for it over that one,
+ * one that is direct; a second one of a kind replaces the first. `change` applies one change from
  * `people.ts` and makes it hold at once for everyone connected. Model requests
  * are served by `shareRequests.ts`.
  *
@@ -18,11 +19,14 @@ import type { RuntimeContext, TopicProvider } from '../../runtimeHub/types'
 import { wireError } from '../../runtimeProtocol'
 import { createWebSocketTransport, type SocketSurface } from '../../runtimeTransport'
 import { base64UrlDecode, base64UrlEncode } from '../base64url'
+import type { DirectConnection } from '../direct/directSocket'
+import { isDescription } from '../direct/peerWire'
 import { MODE_REDEEM, acceptSharerChannel, type ChannelMode, type PeerSecret } from '../channel'
 import { importVerifyKey, sha256 } from '../channel/handshake'
 import {
   CLOSE_SHARE_REFUSED,
   MODEL_SHARE_CAPABILITY,
+  MODEL_SHARE_DIRECT_ACTION,
   MODEL_SHARE_FORGET_INFO_ACTION,
   MODEL_SHARE_LEAVE_ACTION,
   MODEL_SHARE_OFFER_TOPIC,
@@ -81,6 +85,8 @@ export type SharingHubDeps = {
   send: ShareRequestPorts['send']
   record: ShareRequestPorts['record']
   requestLimits?: ShareRequestLimits
+  /** Answers a direct connection somebody asks for; null when this runtime cannot hold one. */
+  answerDirect?(offer: string): Pick<DirectConnection, 'socket' | 'description'> | null
   redeemTimeoutMs?: number
   /** Something `sharerView` shows may have changed. */
   onChanged?(): void
@@ -110,13 +116,16 @@ export type SharingHub = {
   offered(share: string): readonly ModelShareOfferRow[]
   /** Reads what the shared models can do again, and tells those connected when it changed. */
   refreshModels(): Promise<void>
-  /** People with an open connection. */
-  connected(): readonly string[]
+  /** People with an open connection, or with one of that kind. */
+  connected(way?: LegWay): readonly string[]
+  /** How somebody is connected now, the direct way first; null: not at all. */
+  wayOf(id: string): LegWay | null
   /** Closes every connection at once; resolves when the last change is saved, which is tried once more if it failed. */
   dispose(): Promise<void>
 }
 
-type Leg = { socket: SocketSurface; handle: ConnectionHandle; deviceKey: string }
+export type LegWay = 'relay' | 'direct'
+type Leg = { id: string; way: LegWay; socket: SocketSurface; handle: ConnectionHandle; deviceKey: string }
 
 /** Contract: the sharing hub's handlers get nothing of this machine; reading any of it is a mistake that throws. */
 function closedContext(publish: RuntimeContext['publish'], connections: RuntimeContext['connections']): RuntimeContext {
@@ -143,7 +152,10 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
 
   /** Every channel not yet closed, so that turning sharing off closes those still in their handshake too. */
   const sockets = new Set<SocketSurface>()
-  const legs = new Map<string, Leg>()
+  const legs = new Set<Leg>()
+  const legsOf = (id: string): Leg[] => Array.from(legs).filter(leg => leg.id === id)
+  /** Direct connections that did not come about yet, one for each person. */
+  const reaching = new Map<string, SocketSurface>()
   const handshakes = new Map<string, number[]>()
   /** By share: people of one never take a spot of another. */
   const spots = new Map<string, SpotTable>()
@@ -186,6 +198,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       // The person, their share, or its total limit reached: which of them it is stays here.
       paused: credential.paused || !share || share.paused || limitReached(share),
       awaitingApproval: standing === 'awaiting_approval',
+      direct: store.state.direct && standing === 'usable',
       models: standing === 'awaiting_approval' || !share ? [] : view.offer(share),
     }
   }
@@ -208,6 +221,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       // Acts on the calling credential alone, so the lowest scope will do.
       [MODEL_SHARE_LEAVE_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => payload == null },
       [MODEL_SHARE_FORGET_INFO_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => payload == null },
+      [MODEL_SHARE_DIRECT_ACTION]: { scope: 'observe', stability: 'beta', guard: payload => isDescription((payload as { offer?: unknown } | null)?.offer) },
       // The credential decides what these may do, not the scope: every connection here has the lowest.
       [MODEL_SHARE_STREAM_START_ACTION]: { scope: 'observe', stability: 'beta' },
       [MODEL_SHARE_STREAM_READ_ACTION]: { scope: 'observe', stability: 'beta' },
@@ -220,6 +234,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         if (request.route.act === MODEL_SHARE_STREAM_START_ACTION) return requests.start(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_READ_ACTION) return requests.read(caller, request.payload)
         if (request.route.act === MODEL_SHARE_STREAM_CANCEL_ACTION) return requests.cancel(caller, request.payload)
+        if (request.route.act === MODEL_SHARE_DIRECT_ACTION) return answerDirect(peer, (request.payload as { offer: string }).offer)
         if (request.route.act === MODEL_SHARE_FORGET_INFO_ACTION) {
           // The answer is given once it is off the disk.
           await store.change(state => ({ state: forgetInfo(state, peer), value: null }))
@@ -233,7 +248,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         await store.change(state => ({ state: leave(state, nowSeconds(), peer), value: null }))
       } finally {
         // After the answer, which goes out as soon as this handler is done.
-        setTimeout(() => legs.get(peer)?.socket.close(CLOSE_NORMAL), 0)
+        setTimeout(() => legsOf(peer).forEach(leg => leg.socket.close(CLOSE_NORMAL)), 0)
       }
       return null
     },
@@ -258,10 +273,10 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const endAccess = (id: string, refusal: 'revoked' | 'expired'): void => {
     // After the answer to the request that found it.
     setTimeout(() => {
-      const leg = legs.get(id)
-      if (!leg) return
-      legs.delete(id)
-      refuse(leg.socket, refusal)
+      for (const leg of legsOf(id)) {
+        legs.delete(leg)
+        refuse(leg.socket, refusal)
+      }
     }, 0)
   }
 
@@ -311,14 +326,14 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
 
   const settleLegs = (): void => {
     const now = nowSeconds()
-    for (const [id, leg] of Array.from(legs)) {
-      const credential = credentialOf(id)
+    for (const leg of Array.from(legs)) {
+      const credential = credentialOf(leg.id)
       // The `leave` action closes the connection itself, once it has answered.
       if (credential?.status === 'left') continue
       // A replaced computer is told the same as a revoked person: its access is over.
       const standing = credential && credential.deviceKey === leg.deviceKey ? standingOf(store.state, credential, now) : 'revoked'
       if (standing === 'revoked' || standing === 'expired') {
-        legs.delete(id)
+        legs.delete(leg)
         refuse(leg.socket, standing)
       }
     }
@@ -408,7 +423,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     socket.addEventListener('close', () => clearTimeout(timer))
   }
 
-  const serve = (socket: SocketSurface, id: string, provenKey: string | null): void => {
+  const serve = (socket: SocketSurface, id: string, provenKey: string | null, way: LegWay): void => {
     const credential = credentialOf(id)
     // The state may have changed while the handshake ran.
     if (!credential || credential.deviceKey === null || credential.deviceKey !== provenKey) {
@@ -420,18 +435,21 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       refuse(socket, standing)
       return
     }
-    legs.get(id)?.handle.close('replaced')
+    legsOf(id).find(leg => leg.way === way)?.handle.close('replaced')
     const handle = hub.attach(createWebSocketTransport(socket, { binaryEncoding: 'native' }), {
       proven: { peer: id, scope: { mode: 'observe', sessions: [] } },
     })
-    const leg: Leg = { socket, handle, deviceKey: provenKey }
-    legs.set(id, leg)
+    const leg: Leg = { id, way, socket, handle, deviceKey: provenKey }
+    legs.add(leg)
+    changed()
     socket.addEventListener('close', () => {
-      if (legs.get(id) === leg) legs.delete(id)
+      legs.delete(leg)
+      changed()
     })
   }
 
-  const acceptLeg = (under: SocketSurface): void => {
+  /** `only`: the person a direct connection was made for; nobody else is let in on it. */
+  const acceptLeg = (under: SocketSurface, only?: string): void => {
     if (disposed) {
       under.close(CLOSE_NORMAL)
       return
@@ -441,6 +459,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     const lookup = async (mode: ChannelMode, rawId: Uint8Array): Promise<PeerSecret | null> => {
       const id = base64UrlEncode(rawId)
       const now = nowSeconds()
+      if (only !== undefined && (mode === MODE_REDEEM || id !== only)) return null
       if (mode === MODE_REDEEM) {
         const invite = store.state.invites.find(row => row.id === id)
         if (!invite || !isOpen(invite, now) || tooManyHandshakes(id)) return null
@@ -460,10 +479,31 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
         if (socket.readyState !== SOCKET_OPEN) return
         const id = base64UrlEncode(peer.id)
         if (peer.mode === MODE_REDEEM) redeemOn(socket, id)
-        else serve(socket, id, checkedKey)
+        else serve(socket, id, checkedKey, only === undefined ? 'relay' : 'direct')
       },
       () => undefined,
     )
+  }
+
+  const answerDirect = async (id: string, offer: string): Promise<{ answer: string } | { off: true }> => {
+    const credential = credentialOf(id)
+    const wanted = store.state.direct && credential && standingOf(store.state, credential, nowSeconds()) === 'usable'
+    if (!wanted || disposed || tooManyHandshakes(`direct ${id}`)) return { off: true }
+    const made = deps.answerDirect?.(offer)
+    if (!made) return { off: true }
+    const { socket } = made
+    reaching.get(id)?.close(CLOSE_NORMAL)
+    reaching.set(id, socket)
+    const settled = (): void => {
+      if (reaching.get(id) === socket) reaching.delete(id)
+    }
+    socket.addEventListener('close', settled)
+    socket.addEventListener('open', () => {
+      settled()
+      if (store.state.direct) acceptLeg(socket, id)
+      else socket.close(CLOSE_NORMAL)
+    })
+    return made.description.then(answer => ({ answer }), () => ({ off: true }))
   }
 
   const dropRemovedProviders = (): void => {
@@ -497,7 +537,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   return {
     registry,
     broker,
-    acceptLeg,
+    acceptLeg: socket => acceptLeg(socket),
     state: () => store.state,
     change: step =>
       store.change(state => {
@@ -514,7 +554,11 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
     running: () => Array.from(replies.values()),
     lastModel: id => lastModels.get(id) ?? null,
     refusing: () => Array.from(refusing.values()),
-    connected: () => Array.from(legs.keys()),
+    connected: way => Array.from(new Set(Array.from(legs).filter(leg => way === undefined || leg.way === way).map(leg => leg.id))),
+    wayOf: id => {
+      const ways = Array.from(legs).filter(leg => leg.id === id).map(leg => leg.way)
+      return ways.includes('direct') ? 'direct' : (ways[0] ?? null)
+    },
     dispose() {
       if (disposed) return store.flush()
       disposed = true
@@ -524,7 +568,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       forgetModels()
       store.onChange = null
       hub.dispose()
-      for (const socket of Array.from(sockets)) socket.close(CLOSE_NORMAL)
+      for (const socket of [...sockets, ...reaching.values()]) socket.close(CLOSE_NORMAL)
       legs.clear()
       // What the cut replies cost is counted before the last save.
       return requests.dispose().then(() => {

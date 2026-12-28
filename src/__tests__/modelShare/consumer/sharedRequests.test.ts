@@ -300,7 +300,7 @@ describe('a refusal', () => {
 
 describe('every way a request can fail', () => {
   const failures = [
-    ...SHARE_REFUSALS, ...SHARE_STREAM_FAILURES, 'relay_unreachable', 'sharer_offline', 'version_mismatch',
+    ...SHARE_REFUSALS, ...SHARE_STREAM_FAILURES, 'relay_unreachable', 'sharer_offline', 'version_mismatch', 'direct_lost',
   ] as SharedFailure[]
   const issueOf = (failure: SharedFailure) => {
     const { message, httpStatus } = failureEvent(failure, { sharer: 'Sam_429 quota exceeded', offer: null })

@@ -4,7 +4,8 @@
  * and `streamCancel`. A reply that breaks off is an error, never a short
  * answer. A connection found dead before the request goes out is
  * replaced; a request that went out is never sent again, since the sharer may have
- * taken it, unless the sharer says that it did not (`sendRequest`).
+ * taken it, unless the sharer says that it did not (`sendRequest`). When a
+ * direct connection is lost meanwhile, the error is one the engine tries again after.
  *
  * One person's requests go out one after the other, from every conversation:
  * the next when the sharer has answered the last one's start. Replies are read
@@ -105,7 +106,9 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       return ending
     } catch (error) {
       if (error instanceof PiecesInterrupted) return 'interrupted'
-      return { failure: live.failureOf(error) }
+      const failure = live.failureOf(error)
+      // The sharer may well be there still: the engine asks again, through the relay if need be.
+      return { failure: failure === 'sharer_offline' && live.way === 'direct' ? 'direct_lost' : failure }
     } finally {
       // Not read to its end: the sharer need not go on.
       if (stream !== null && ending !== null) {

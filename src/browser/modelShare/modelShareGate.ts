@@ -40,7 +40,7 @@ export type ModelShareHalf = {
 export const HALF_ACTIONS = [
   'listModels', 'createShare', 'changeShare', 'pauseShare', 'restartShare', 'deleteShare', 'inviteLink',
   'pausePerson', 'renamePerson', 'answerPerson', 'stopPerson', 'hidePerson', 'inviteAgain', 'markSeen',
-  'usage', 'retryRelay', 'copyText',
+  'usage', 'setDirect', 'retryRelay', 'copyText',
 ] as const
 
 /** The relay this build connects to; a constant and not a setting. */

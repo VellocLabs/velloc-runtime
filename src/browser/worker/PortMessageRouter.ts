@@ -13,6 +13,7 @@ import {
 import { traceLine } from '../../utils/debugLog'
 import type { ConnectionHandle } from '../runtimeHub/ConnectionHub'
 import { dropKernelControlPort, setKernelControlPort } from '../workerKernel/IsolatedWorkerKernel'
+import { dropDirectPage, setDirectPage } from '../modelShare/direct/directPage'
 import { ownByPage, watchPage } from './pageGoneWatch'
 import { runtimeAliveLock } from './runtimeAliveLock'
 import { normalizeHostFacts, rememberHostFacts } from '../bridge/hostFacts'
@@ -220,6 +221,15 @@ export class PortMessageRouter {
         if (controlPort) {
           setKernelControlPort(controlPort, message.role === 'runtime-host' ? 'runtime-host' : 'window')
           ownByPage(port, () => dropKernelControlPort(controlPort))
+        }
+        return
+      }
+
+      case 'workerHost.attachDirectPort': {
+        const directPort = event.ports?.[0]
+        if (directPort) {
+          setDirectPage(directPort)
+          ownByPage(port, () => dropDirectPage(directPort))
         }
         return
       }

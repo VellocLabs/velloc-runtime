@@ -31,6 +31,7 @@ import { readShareState } from '../sharer/shareState'
 import { stateFilesOver, type StateFiles } from '../stateFiles'
 import type { SharedProvidersHalf } from '../sharedProvidersGate'
 import { canMakeDeviceCode, makeDeviceCode } from '../deviceCode'
+import { reachDirectly } from '../direct/directSocket'
 import { thisComputer } from '../thisComputer'
 import { createDeviceKeys, indexedDbDeviceKeyRecords, type DeviceKeys } from './deviceKeys'
 import { modelsOfOffer } from './offerReader'
@@ -53,6 +54,7 @@ export type ConsumerHalfOptions = {
   files?: StateFiles
   sharerFiles?: Pick<StateFiles, 'read'>
   keys?: DeviceKeys
+  openDirect?: SharedProvidersPorts['openDirect']
   timeouts?: SharedProvidersPorts['timeouts']
   now?(): number
   log?(message: string): void
@@ -122,6 +124,7 @@ export async function startConsumerHalf(
     onChange: () => options.publish(),
     system: thisComputer,
     device: { available: canMakeDeviceCode, codeFor: makeDeviceCode },
+    openDirect: options.openDirect ?? (() => reachDirectly(options.relay.base)),
     log,
     ...(options.now ? { now: options.now } : {}),
     ...(options.timeouts ? { timeouts: options.timeouts } : {}),
@@ -191,17 +194,18 @@ export async function startConsumerHalf(
   sync()
 
   return {
-    state: () => ({ providers: service.present().map(record => viewOf(record, service.isChecking(record.id))) }),
+    state: () => ({ providers: service.present().map(record => viewOf(record, service.isChecking(record.id), service.wayOf(record.id))) }),
     async act(action, payload) {
-      const { id, text, name, displayName, riskAccepted, infoAgreed } =
-        (payload ?? {}) as Record<'id' | 'text' | 'name' | 'displayName' | 'riskAccepted' | 'infoAgreed', unknown>
+      const { id, text, name, displayName, riskAccepted, infoAgreed, direct, on } =
+        (payload ?? {}) as Record<'id' | 'text' | 'name' | 'displayName' | 'riskAccepted' | 'infoAgreed' | 'direct' | 'on', unknown>
       const given = isText(name) ? name : undefined
       if (action === 'preview' && isText(text)) return service.preview(text)
       if (action === 'add' && isText(text)) {
-        return service.add(text, given, isText(displayName) ? displayName : undefined, riskAccepted === true, infoAgreed === true)
+        return service.add(text, given, isText(displayName) ? displayName : undefined, riskAccepted === true, infoAgreed === true, direct !== false)
       }
       if (action === 'check' && isText(id)) return service.check(id)
       if (action === 'acceptAutoRun' && isText(id)) return service.acceptAutoRun(id).then(() => ({ ok: true }))
+      if (action === 'setDirect' && isText(id) && typeof on === 'boolean') return service.setDirect(id, on).then(() => ({ ok: true }))
       if (action === 'takeBackInfo' && isText(id)) return service.takeBackInfo(id).then(() => ({ ok: true }))
       if (action === 'replaceInvite' && isText(id) && isText(text)) return service.replaceInvite(id, text, given, infoAgreed === true)
       throw wireError('bad_payload', `sharedProviders.${action}: not a request this action takes`)

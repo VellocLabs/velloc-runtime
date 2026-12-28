@@ -34,7 +34,7 @@ import type { DeviceKey, DeviceKeys } from './deviceKeys'
 import { statusOfFailure, statusOfOffer, statusOfRedeemRefusal, type SharedFailure } from './failures'
 import { redeemOver } from './redeem'
 import { LinkError, dialSharer, type LinkFailure } from './relayDial'
-import { createSharerConnection, type SharerConnection } from './sharerConnection'
+import { createSharerConnection, type LinkWay, type SharerConnection } from './sharerConnection'
 import type { SharedProviderRecord, SharedProviderStatus, SharedProviderStore } from './sharedProviders'
 import { needsAgreement, type AddOutcome, type CheckOutcome, type InvitePreview, type InviteRefusal } from './sharedProvidersState'
 import { createRequestBases } from '../delta/requestBases'
@@ -52,10 +52,12 @@ export type SharedProvidersPorts = {
   onChange(): void
   /** The system of this computer. */
   system?(): ShareSystem | null
+  /** An open direct connection, given how to exchange descriptions with the sharer; absent: this runtime cannot hold one. */
+  openDirect?: () => ((exchange: (offer: string) => Promise<unknown>) => Promise<SocketSurface>) | null
   /** This computer's device code. `codeFor` is asked only for a sharer who wants it and whom the person agreed to give it to. */
   device?: { available(): boolean; codeFor(sharerFingerprint: string): Promise<ShareDevice | null> }
   now?(): number
-  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number }
+  timeouts?: { openMs?: number; pairMs?: number; replyMs?: number; idleMs?: number; offerMs?: number; aliveMs?: number; headStartMs?: number; directAnswerMs?: number; directRetryMs?: number }
   log?(message: string): void
 }
 
@@ -64,17 +66,22 @@ export type SharedProvidersService = {
   /** The records that have a settings entry. */
   present(): SharedProviderRecord[]
   isChecking(id: string): boolean
+  /** How this computer and the sharer's are connected now; null: not. */
+  wayOf(id: string): LinkWay | null
   preview(text: string): Promise<InvitePreview>
   /**
    * `name`: what the person calls themselves to the sharer. `displayName`: what they call this provider.
    * `riskAccepted`: they agreed that replies may run tools here unasked, as `acceptAutoRun` records it.
    * `infoAgreed`: they agreed to tell what the invite asks for; without it one that `needsAgreement` is refused.
+   * `direct`: the two computers may connect directly.
    */
-  add(text: string, name?: string, displayName?: string, riskAccepted?: boolean, infoAgreed?: boolean): Promise<AddOutcome>
+  add(text: string, name?: string, displayName?: string, riskAccepted?: boolean, infoAgreed?: boolean, direct?: boolean): Promise<AddOutcome>
   check(id: string): Promise<CheckOutcome>
   replaceInvite(id: string, text: string, name?: string, infoAgreed?: boolean): Promise<AddOutcome>
   /** The person agreed to run tools without being asked on this sharer's replies. */
   acceptAutoRun(id: string): Promise<void>
+  /** Whether the two computers may connect directly. A direct connection there is stays until it ends. */
+  setDirect(id: string, on: boolean): Promise<void>
   /** The person wants what the sharer was told deleted. The sharer hears it now, or the next time they are reached. */
   takeBackInfo(id: string): Promise<void>
   /** This person removed the provider. */
@@ -131,6 +138,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const nowSeconds = (): number => Math.floor(nowMs() / 1000)
   const log = ports.log ?? (() => {})
   const connections = new Map<string, SharerConnection>()
+  const ways = new Map<string, LinkWay>()
   const checks = new Map<string, Promise<CheckOutcome>>()
   const forgets = new Map<string, Promise<void>>()
   let changes: Promise<unknown> = Promise.resolve()
@@ -178,6 +186,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     read: () => SharedProviderRecord | undefined,
     keyOf: (record: SharedProviderRecord) => Promise<DeviceKey | null>,
     onOffer: (offer: ModelShareOffer) => void,
+    onWay?: (way: LinkWay | null) => void,
   ): SharerConnection => {
     const current = (): SharedProviderRecord => {
       const record = read()
@@ -199,6 +208,11 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         }
       },
       onOffer,
+      // Only a connection somebody keeps is worth it.
+      ...(onWay ? { onWay, openDirect: () => (read()?.direct ? (ports.openDirect?.() ?? null) : null) } : {}),
+      ...(ports.timeouts?.headStartMs !== undefined ? { headStartMs: ports.timeouts.headStartMs } : {}),
+      ...(ports.timeouts?.directAnswerMs !== undefined ? { directAnswerTimeoutMs: ports.timeouts.directAnswerMs } : {}),
+      ...(ports.timeouts?.directRetryMs !== undefined ? { directRetryMs: ports.timeouts.directRetryMs } : {}),
       ...(ports.timeouts?.idleMs !== undefined ? { idleMs: ports.timeouts.idleMs } : {}),
       ...(ports.timeouts?.offerMs !== undefined ? { offerTimeoutMs: ports.timeouts.offerMs } : {}),
       ...(ports.timeouts?.aliveMs !== undefined ? { aliveMs: ports.timeouts.aliveMs } : {}),
@@ -221,6 +235,12 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
           onlineAt: nowMs(),
         })
         void tellToForget(id)
+      }, way => {
+        // One that was dropped has no say any more.
+        if (connections.get(id) !== made) return
+        if (way) ways.set(id, way)
+        else ways.delete(id)
+        ports.onChange()
       })
       connections.set(id, made)
     }
@@ -230,6 +250,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const drop = (id: string): void => {
     connections.get(id)?.close()
     connections.delete(id)
+    ways.delete(id)
   }
 
   // ---- redeeming -----------------------------------------------------------------
@@ -311,13 +332,13 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
 
   // ---- checking ------------------------------------------------------------------
 
-  /** Asks for the offer; a connection found dead is replaced once. */
+  /** Asks for the offer; a connection found dead, or a direct one that was lost, is replaced once. */
   const readOffer = async (id: string): Promise<void> => {
     for (let last = false; ; last = true) {
-      let fresh = true
+      let sure = true
       try {
         await connection(id).use(async (live, made) => {
-          fresh = made
+          sure = made && live.way === 'relay'
           try {
             if (!made) await live.ping()
             const offer = await live.offer
@@ -330,7 +351,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       } catch (error) {
         const failure = error instanceof LinkError ? error.failure : 'sharer_offline'
         if (!(error instanceof LinkError)) log(`[sharedProviders] a check failed: ${String(error)}`)
-        if (failure === 'sharer_offline' && !fresh && !last) continue
+        if (failure === 'sharer_offline' && !sure && !last) continue
         return noteFailure(id, failure)
       }
     }
@@ -429,7 +450,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
     SHARED_PROVIDER_ID_PREFIX + Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('')
 
   const add = async (
-    text: string, name: string | undefined, displayName: string | undefined, riskAccepted: boolean, infoAgreed: boolean,
+    text: string, name: string | undefined, displayName: string | undefined, riskAccepted: boolean, infoAgreed: boolean, direct: boolean,
   ): Promise<AddOutcome> => {
     const usable = await read(text)
     if (!usable.ok) {
@@ -458,12 +479,14 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         checkedAt: null,
         onlineAt: null,
         autoRunAccepted: riskAccepted,
+        direct,
         told: asks,
         tellToForget: false,
       })
     } else {
       await store.update(id, {
         ...(riskAccepted ? { autoRunAccepted: true } : {}),
+        direct,
         // Without a redeem to come nothing is sent any more.
         ...(leftOver.waiting ? { told: asks } : {}),
       })
@@ -534,6 +557,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   return {
     present,
     isChecking: id => checks.has(id),
+    wayOf: id => ways.get(id) ?? null,
+    setDirect: (id, on) => store.update(id, { direct: on }),
     source: createSharedSource({
       record: id => (ports.entries().has(id) ? store.get(id) : undefined),
       nameOf: id => ports.entries().get(id) ?? store.get(id)?.sharerName ?? '',
@@ -565,8 +590,8 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
         sameSharer: present().filter(record => record.sharerFingerprint === usable.place.sharerFingerprint).map(({ id }) => id),
       }
     },
-    add: (text, name, displayName, riskAccepted = false, infoAgreed = false) =>
-      withModels(inTurn(() => add(text, name, displayName, riskAccepted, infoAgreed))),
+    add: (text, name, displayName, riskAccepted = false, infoAgreed = false, direct = true) =>
+      withModels(inTurn(() => add(text, name, displayName, riskAccepted, infoAgreed, direct))),
     replaceInvite: (id, text, name, infoAgreed = false) => withModels(inTurn(() => replaceInvite(id, text, name, infoAgreed))),
     check,
     takeBackInfo: async id => {
@@ -591,6 +616,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
       disposed = true
       for (const made of connections.values()) made.close()
       connections.clear()
+      ways.clear()
       bases.clear()
     },
   }

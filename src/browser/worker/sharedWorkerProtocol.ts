@@ -51,6 +51,8 @@ export type SharedWorkerInboundMessage =
    * nexus_web-internal — never routed to C++.
    */
   | { type: 'workerHost.attachControlPort'; role?: 'runtime-host' }
+  /** The runtime host page's offer to hold direct connections between two computers (F-47); `event.ports[0]` takes the requests. */
+  | { type: 'workerHost.attachDirectPort' }
     /**
      * Attach a UI ⇄ Runtime protocol client: `event.ports[0]` becomes one `ClientConnection` (the client
      * speaks `hello` first). `panelId` is optional. `delegate` caps a port meant for code the

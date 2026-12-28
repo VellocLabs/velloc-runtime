@@ -17,6 +17,7 @@ import { needsAgreement, type AddOutcome, type InvitePreview } from '../../model
 import { isDisplayText } from '../../modelShare/invite/inviteBody'
 import { SHARE_NAME_MAX } from '../../modelShare/wire'
 import { useLocale, useT } from '../i18n'
+import { DirectSwitch } from '../modelSharing/DirectSwitch'
 import { NameField } from '../modelSharing/fields'
 import { Fold, useNow } from '../modelSharing/parts'
 import { useNameDraft } from '../modelSharing/proposedName'
@@ -64,6 +65,7 @@ export function AddSharedProvider({
     if (arrived && !sameInvite(arrived.text, typed.current)) setText(arrived.text)
   }, [arrived, setText])
   const [contacting, setContacting] = useState(false)
+  const [direct, setDirect] = useState(true)
   /** What came of the last press; it is about that text only. */
   const [refused, setRefused] = useState<{ text: string; said: string } | null>(null)
   /** The invite the warning was ticked for. */
@@ -106,6 +108,7 @@ export function AddSharedProvider({
       name: own,
       riskAccepted: true,
       infoAgreed,
+      ...(direct ? {} : { direct }),
     }).catch(() => null)
     if (!mounted.current) return
     setContacting(false)
@@ -198,6 +201,12 @@ export function AddSharedProvider({
                   agreed={infoAgreed}
                   disabled={contacting}
                   onAgree={yes => setInfoFor(yes ? text : '')}
+                />
+                <DirectSwitch
+                  on={direct}
+                  hint={t('settings.models.shared.directHint', { name: readable.sharerName })}
+                  disabled={contacting}
+                  onChange={setDirect}
                 />
               </div>
             </Halves>

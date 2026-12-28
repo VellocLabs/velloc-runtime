@@ -2,8 +2,9 @@
  * Contract: the runtime host page is the one guest of the desktop shell's runtime host page: this
  * same document, marked `#role=runtime-host`. It renders nothing. Its renderer is the runtime's:
  * the SharedWorker runs here whichever document asked for it first, and this page gives the
- * worker what only a document can: the host's bridge port, and the frames that spawn mod and
- * run_js workers. A window's page can then be reloaded or destroyed without touching the runtime.
+ * worker what only a document can: the host's bridge port, the frames that spawn mod and
+ * run_js workers, and the direct connections of model sharing. A window's page can then be reloaded
+ * or destroyed without touching the runtime.
  * The mark travels in the fragment only, so both documents stay one HTTP-cache entry and name the
  * same worker script. (P-2)
  */
@@ -38,6 +39,8 @@ export type RuntimeHostPageDeps = {
   workerPort: RuntimeHostWorkerPort
   /** Installs the sandboxed worker spawner on the window end of a control channel. */
   installKernelHost: (controlPort: MessagePort) => unknown
+  /** Holds direct connections between two computers for the runtime (F-47). */
+  serveDirect?: (port: MessagePort) => unknown
   /** Raises the desktop's toasts over the page's own host port (runtimeHostToasts.ts). */
   serveToasts?: (hostPort: MessagePort, e2eTestSurfaces: boolean) => void
   /** Where the shell's handshake messages arrive; the window by default. */
@@ -67,6 +70,11 @@ export function runRuntimeHostPage(deps: RuntimeHostPageDeps): Promise<void> {
     [control.port2],
   )
   deps.installKernelHost(control.port1)
+  if (deps.serveDirect) {
+    const direct = new MessageChannel()
+    deps.workerPort.postMessage({ type: 'workerHost.attachDirectPort' }, [direct.port2])
+    deps.serveDirect(direct.port1)
+  }
 
   return new Promise(resolve => {
     let shell: { source: MessageEventSource; origin: string } | null = null
