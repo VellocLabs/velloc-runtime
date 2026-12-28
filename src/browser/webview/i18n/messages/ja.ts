@@ -4400,7 +4400,7 @@ export const ja: Messages = {
   'modelSharing.shares.ends': '{date} に終了',
   'modelSharing.shares.totalUsed': '{limit} のうち {used} を使用',
   'modelSharing.shares.copyAria': '{name} のリンクをコピー',
-  'modelSharing.shares.linkFull': 'このリンクの招待枠はすべて埋まっているため、新しい人は参加できません。',
+  'modelSharing.shares.linkFull': 'このリンクの招待枠はすべて埋まっているため、新しい人は参加できません。人数を増やしたら、もう一度コピーしてください。',
   'modelSharing.shares.endedFirst': 'この共有は終了しています。先に編集して新しい終了日を選んでください。',
   'modelSharing.shares.pauseAria': '{name} を一時停止',
   'modelSharing.shares.resumeAria': '{name} を再開',

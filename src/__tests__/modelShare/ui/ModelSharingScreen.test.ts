@@ -434,6 +434,16 @@ describe('the shares', () => {
     }
   })
 
+  it('copy both what was pressed twice and what was pressed before the first was done', async () => {
+    await open({}, { inviteLink: MADE })
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('model-sharing-copy-s1'))
+      fireEvent.click(screen.getByTestId('model-sharing-copy-s1'))
+    })
+    await waitFor(() => expect(screen.getByTestId('model-sharing-copy-s1').dataset.copy).toBe('copied'))
+    expect(clipboard.writeClipboard.mock.calls).toEqual([[LINK], [LINK]])
+  })
+
   it('say so when the link could not be had or copied', async () => {
     const { conn } = await open({}, { inviteLink: { ok: false, reason: 'people_limit' } })
     const button = () => screen.getByTestId('model-sharing-copy-s1').dataset.copy
@@ -450,7 +460,7 @@ describe('the shares', () => {
     expect(screen.queryByTestId('model-sharing-full-s1')).toBeNull()
     await press('model-sharing-copy-s1')
     expect(clipboard.writeClipboard).toHaveBeenLastCalledWith(LINK)
-    expect(screen.getByTestId('model-sharing-full-s1').textContent).toContain('Every place of this link is taken')
+    expect(screen.getByTestId('model-sharing-full-s1').textContent).toMatch(/Every place of this link is taken.*copy it again/)
     await press('model-sharing-raise-s1')
     expect(screen.getByTestId('model-sharing-edit-dialog')).toBeTruthy()
   })
@@ -564,6 +574,27 @@ describe('picking models', () => {
     expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('1 chosen')
     type('model-sharing-search', 'nothing like it')
     expect(text()).toContain('No model matches.')
+  })
+
+  it('keeps the search field while it holds a text, however few models are left', async () => {
+    const gone = model({ providerId: 'old', modelId: 'o', displayName: 'Old', unshareable: 'not_set_up' })
+    const models = Array.from({ length: 8 }, (_, index) => model({ modelId: `m${index}`, displayName: `Model ${index}` }))
+    await open({ shares: [share({ models: [{ providerId: 'old', modelId: 'o', highestTier: null }] })] }, list(...models, gone))
+    await fromMenu('s1', 'edit')
+    type('model-sharing-search', 'old')
+    await press('model-sharing-tick-old-o')
+    type('model-sharing-search', '')
+    expect(screen.getByTestId('model-sharing-models').textContent).toContain('Model 0')
+  })
+
+  it('ties to each tick why it cannot be made and what the use is counted at', async () => {
+    await picker(model(), model({ modelId: 'c', unshareable: 'mod_hooks' }), model({ providerId: 'hub', modelId: 'r', router: true }))
+    const said = (key: string) => screen.getByTestId(`model-sharing-tick-${key}`).getAttribute('aria-describedby')!
+      .split(' ').map(id => document.getElementById(id)!.textContent).join(' ')
+    expect(said(KEY)).toContain('$1.00 in')
+    expect(said('acme-c')).toMatch(/\S.* \$1\.00 in/)
+    expect(said('acme-c').length).toBeGreaterThan(said(KEY).length + 10)
+    expect(said('hub-r')).toContain('Counted at the price of the model')
   })
 
   it('offers the routes of a router, and says what their use is counted at', async () => {

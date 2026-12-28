@@ -4555,7 +4555,7 @@ export const en = {
   'modelSharing.shares.ends': 'Ends {date}',
   'modelSharing.shares.totalUsed': '{used} of {limit} used',
   'modelSharing.shares.copyAria': 'Copy the link of {name}',
-  'modelSharing.shares.linkFull': 'Every place of this link is taken, so it lets nobody new in.',
+  'modelSharing.shares.linkFull': 'Every place of this link is taken, so it lets nobody new in. After allowing more people, copy it again.',
   'modelSharing.shares.endedFirst': 'This share has ended. Edit it and choose a new end date first.',
   'modelSharing.shares.pauseAria': 'Pause {name}',
   'modelSharing.shares.resumeAria': 'Resume {name}',

@@ -4388,7 +4388,7 @@ export const ko: Messages = {
   'modelSharing.shares.ends': '{date} 종료',
   'modelSharing.shares.totalUsed': '{limit} 중 {used} 사용',
   'modelSharing.shares.copyAria': '{name} 링크 복사',
-  'modelSharing.shares.linkFull': '이 링크의 자리가 모두 차서 새로운 사람이 참여할 수 없습니다.',
+  'modelSharing.shares.linkFull': '이 링크의 자리가 모두 차서 새로운 사람이 참여할 수 없습니다. 인원을 늘린 뒤 링크를 다시 복사하세요.',
   'modelSharing.shares.endedFirst': '이 공유는 종료되었습니다. 먼저 편집해 새 종료일을 선택하세요.',
   'modelSharing.shares.pauseAria': '{name} 일시 중지',
   'modelSharing.shares.resumeAria': '{name} 재개',

@@ -32,10 +32,11 @@ export async function copyOut(conn: ModelSharingConnection, text: string): Promi
 
 export type CopyResult = { of: string; ok: boolean }
 
-/** What came of the last copy, for a moment; `run` names what is copied. */
+/** What came of the last copy, for a moment; `run` names what is copied. Copies run one after the other, in the order pressed. */
 export function useCopyResult(): [CopyResult | null, (of: string, copy: () => Promise<boolean>) => Promise<boolean>] {
   const [result, setResult] = useState<CopyResult | null>(null)
   const last = useRef(0)
+  const running = useRef<Promise<unknown>>(Promise.resolve())
   useEffect(() => {
     if (!result) return
     const timer = setTimeout(() => setResult(null), SHOWN_MS)
@@ -44,7 +45,9 @@ export function useCopyResult(): [CopyResult | null, (of: string, copy: () => Pr
   const run = useCallback(async (of: string, copy: () => Promise<boolean>) => {
     const press = ++last.current
     setResult(null)
-    const ok = await copy()
+    const copying = running.current.then(copy, copy)
+    running.current = copying
+    const ok = await copying
     if (press === last.current) setResult({ of, ok })
     return ok
   }, [])

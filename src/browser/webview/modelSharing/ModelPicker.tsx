@@ -85,6 +85,7 @@ export function ModelPicker({
 }) {
   const t = useT()
   const titleId = useId()
+  const routerNoteId = useId()
   const { models, failed } = useSharingModels(conn, share)
   const { able, unable, gone } = useMemo(() => {
     const providers = byProvider(models ?? [])
@@ -99,7 +100,8 @@ export function ModelPicker({
   }, [models, chosen])
   const [query, setQuery] = useState('')
   const wanted = query.trim().toLowerCase()
-  const searchable = able.reduce((count, provider) => count + provider.models.length, 0) >= SEARCH_FROM
+  // A text that is there can always be taken out again.
+  const searchable = query !== '' || able.reduce((count, provider) => count + provider.models.length, 0) >= SEARCH_FROM
   const found = wanted === '' ? able : able.flatMap(provider => {
     if (provider.label.toLowerCase().includes(wanted)) return [provider]
     const matching = provider.models.filter(model => `${model.displayName}\n${model.modelId}`.toLowerCase().includes(wanted))
@@ -169,10 +171,13 @@ export function ModelPicker({
                   model={model}
                   choice={chosen.find(one => isOf(model, one)) ?? null}
                   effortCapped={effortCapped}
+                  priceNoteId={model.router ? `${routerNoteId}-${provider.id}` : undefined}
                   onChange={choice => choose(model, choice)}
                 />
               ))}
-              {provider.models.some(model => model.router) ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.routerPrice')}</p> : null}
+              {provider.models.some(model => model.router) ? (
+                <p id={`${routerNoteId}-${provider.id}`} className="text-muted-foreground text-xs">{t('modelSharing.models.routerPrice')}</p>
+              ) : null}
               {holds(provider, 'local') ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.localNotice')}</p> : null}
               {holds(provider, 'oneAtATime') ? <p className="text-muted-foreground text-xs">{t('modelSharing.models.oneAtATime')}</p> : null}
             </div>
@@ -251,11 +256,14 @@ function ModelRow({
   model,
   choice,
   effortCapped,
+  priceNoteId,
   onChange,
 }: {
   model: SharingModel
   choice: ModelChoice | null
   effortCapped: boolean
+  /** What says how its use is counted, where the row shows no price. */
+  priceNoteId?: string
   onChange: (choice: ModelChoice | null) => void
 }) {
   const t = useT()
@@ -272,7 +280,7 @@ function ModelRow({
         // One that cannot be used any more can still be taken out.
         disabled={model.unshareable !== null && !choice}
         onChange={event => onChange(event.target.checked ? { providerId, modelId, highestTier: null } : null)}
-        aria-describedby={`${id}-about`}
+        aria-describedby={`${model.unshareable !== null ? `${id}-why ` : ''}${priceNoteId ?? `${id}-about`}`}
         className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
         data-testid={`model-sharing-tick-${key}`}
       />
@@ -283,7 +291,7 @@ function ModelRow({
             {model.router ? null : priceLine(model.price, model.listPrice === null, locale, t)}
           </span>
         </div>
-        {model.unshareable !== null ? <p className="text-muted-foreground text-xs">{t(REASONS[model.unshareable])}</p> : null}
+        {model.unshareable !== null ? <p id={`${id}-why`} className="text-muted-foreground text-xs">{t(REASONS[model.unshareable])}</p> : null}
         {choice && effortCapped && model.unshareable === null && needsHighestEffort(model) ? (
           <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
             <span>{t('modelSharing.models.maxEffort')}</span>

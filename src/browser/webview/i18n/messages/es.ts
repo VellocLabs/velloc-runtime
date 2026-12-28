@@ -4472,7 +4472,7 @@ export const es: Messages = {
   'modelSharing.shares.ends': 'Termina el {date}',
   'modelSharing.shares.totalUsed': '{used} de {limit} usados',
   'modelSharing.shares.copyAria': 'Copiar el enlace de {name}',
-  'modelSharing.shares.linkFull': 'Todas las plazas de este enlace están ocupadas, así que nadie más puede entrar.',
+  'modelSharing.shares.linkFull': 'Todas las plazas de este enlace están ocupadas, así que nadie más puede entrar. Después de permitir más personas, vuelva a copiarlo.',
   'modelSharing.shares.endedFirst': 'Este uso compartido terminó. Edítelo y elija primero una nueva fecha de fin.',
   'modelSharing.shares.pauseAria': 'Pausar {name}',
   'modelSharing.shares.resumeAria': 'Reanudar {name}',

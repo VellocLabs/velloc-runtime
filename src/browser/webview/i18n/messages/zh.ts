@@ -4340,7 +4340,7 @@ export const zh: Messages = {
   'modelSharing.shares.ends': '{date} 结束',
   'modelSharing.shares.totalUsed': '已用 {used} / {limit}',
   'modelSharing.shares.copyAria': '复制 {name} 的链接',
-  'modelSharing.shares.linkFull': '此链接的名额已满，新的人无法再加入。',
+  'modelSharing.shares.linkFull': '此链接的名额已满，新的人无法再加入。增加人数后，请重新复制链接。',
   'modelSharing.shares.endedFirst': '此共享已结束。请先编辑并选择新的结束时间。',
   'modelSharing.shares.pauseAria': '暂停 {name}',
   'modelSharing.shares.resumeAria': '恢复 {name}',

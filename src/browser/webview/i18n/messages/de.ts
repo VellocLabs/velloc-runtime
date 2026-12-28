@@ -4473,7 +4473,7 @@ export const de: Messages = {
   'modelSharing.shares.ends': 'Endet am {date}',
   'modelSharing.shares.totalUsed': '{used} von {limit} genutzt',
   'modelSharing.shares.copyAria': 'Link von {name} kopieren',
-  'modelSharing.shares.linkFull': 'Alle Plätze dieses Links sind belegt, daher kann niemand Neues beitreten.',
+  'modelSharing.shares.linkFull': 'Alle Plätze dieses Links sind belegt, daher kann niemand Neues beitreten. Wenn du mehr Personen zugelassen hast, kopiere ihn erneut.',
   'modelSharing.shares.endedFirst': 'Diese Freigabe ist beendet. Bearbeite sie und wähle zuerst ein neues Enddatum.',
   'modelSharing.shares.pauseAria': '{name} pausieren',
   'modelSharing.shares.resumeAria': '{name} fortsetzen',
