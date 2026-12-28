@@ -98,6 +98,7 @@ export function offerRow(share: ShareRules, model: SharedModel, facts: SharableM
     pdfs: facts.pdfs,
     providerTools: false,
     effortCapped: tiers.length < facts.thinkingTiers.length,
+    billed: facts.router ? null : priceOf(facts),
     ...(listPrice
       ? { price: { input: listPrice.input, output: listPrice.output, cacheRead: listPrice.cacheRead } }
       : {}),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { NEW_BOOK } from '../../../browser/modelShare/consumer/billBook'
 import { createDeviceKeys, indexedDbDeviceKeyRecords, memoryDeviceKeyRecords } from '../../../browser/modelShare/consumer/deviceKeys'
 import { SharedProviderStore, readSharedProvider, type SharedProviderRecord } from '../../../browser/modelShare/consumer/sharedProviders'
 import { memoryFiles, mint, storedJson } from '../sharer/fixtures'
@@ -8,7 +9,7 @@ import { base64UrlEncode } from '../../../browser/modelShare/base64url'
 const record = (patch: Partial<SharedProviderRecord> = {}): SharedProviderRecord => ({
   id: 'shared.0a1b2c3d4e5f', room: base64UrlEncode(new Uint8Array(32).fill(1)), sharerFingerprint: base64UrlEncode(new Uint8Array(32).fill(2)),
   knock: mint(16), inviteId: mint(16), clientId: mint(16), deviceKeyId: crypto.randomUUID(), credentialId: mint(16), waiting: null,
-  sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null, autoRunAccepted: false, direct: true, told: [], tellToForget: false, ...patch,
+  sharerName: 'Sam', offer: null, status: 'online', checkedAt: 5, onlineAt: null, usedAt: null, autoRunAccepted: false, direct: true, told: [], tellToForget: false, bills: NEW_BOOK, ...patch,
 })
 
 describe('the stored providers', () => {

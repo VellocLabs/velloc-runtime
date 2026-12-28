@@ -20,6 +20,7 @@ const ISSUE_KIND: Record<SharedFailureKind, ProviderConnectivityIssueKind> = {
   paused: 'quota',
   model_withdrawn: 'model_unavailable',
   busy: 'rate_limit',
+  bill_disputed: 'configuration',
   sharer_provider: 'provider_policy',
   sharer_provider_failed: 'service',
 }
@@ -36,7 +37,7 @@ export function sharedFailureIssue({ kind, at }: SharedProviderFailure): Omit<Pr
   return {
     ...kindDefaultFields(ISSUE_KIND[kind]),
     retryable: RETRIED.includes(kind),
-    settingsRecommended: kind === 'stopped',
+    settingsRecommended: kind === 'stopped' || kind === 'bill_disputed',
     scope: SCOPES[kind] ?? 'provider',
     ...(kind === 'allowance_used_up' && at !== undefined ? { resetsAt: at } : {}),
   }
@@ -65,6 +66,8 @@ export function sharedFailureCard({ kind, at, model }: SharedProviderFailure): S
       return card('awaitingApproval', 'retry')
     case 'stopped':
       return card('stopped', 'open_settings')
+    case 'bill_disputed':
+      return card('billDisputed', 'open_settings')
     case 'ended':
       return card('ended', 'choose_model', at === undefined ? 'summaryNoDate' : 'summary')
     case 'model_withdrawn':

@@ -128,6 +128,10 @@ export function readStreamReply(value: unknown, row: string): ModelShareStreamRe
   return { chunks, done: value.done }
 }
 
+/** The bill an answer carries, unread; undefined when there is none. */
+export const billIn = (value: unknown): unknown => (isDict(value) ? (value.bill ?? undefined) : undefined)
+export const isSignFirst = (value: unknown): boolean => isDict(value) && value.ok === false && value.signFirst === true
+
 export const isNeedFull = (value: unknown): boolean => isDict(value) && value.ok === false && value.needFull === true
 
 /** How long to wait before the next piece when the answer asks for one; null for any other answer. */

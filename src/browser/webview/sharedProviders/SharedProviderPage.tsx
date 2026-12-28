@@ -23,7 +23,7 @@ import { SettingsSection } from '../settings/SettingsSubpageLayout'
 import { AllowanceLines, TrustParagraphs } from './facts'
 import { ReplaceInviteDialog } from './ReplaceInviteDialog'
 import { ToneDot } from './SharedRow'
-import { checkedLine, endsSoon, showsModels, stateCard } from './sharedTexts'
+import { checkedLine, disputeText, endsSoon, showsModels, stateCard, type Words } from './sharedTexts'
 import { askSharedProviders, useSharedProvider } from './useSharedProviders'
 
 export type SharedProviderPageProps = {
@@ -86,6 +86,7 @@ function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: Mo
   )
   return (
     <>
+      <BillDispute conn={conn} view={view} words={words} />
       <section
         className={cn(
           'flex flex-col gap-4 rounded-xl border px-4 py-3.5 text-sm',
@@ -158,6 +159,36 @@ function State({ id, conn, view, labelOf }: SharedProviderPageProps & { conn: Mo
         />
       ) : null}
     </>
+  )
+}
+
+/** The sharer's figures for a reply that this computer does not accept, and the way to go on. */
+function BillDispute({ conn, view, words }: { conn: ModelSharingConnection; view: SharedProviderView; words: Words }) {
+  const { t } = words
+  const [failed, setFailed] = useState(false)
+  const said = disputeText(view, words)
+  if (!said) return null
+  const accept = (): void => {
+    setFailed(false)
+    askSharedProviders(conn, 'acceptBill', { id: view.id }).catch(() => setFailed(true))
+  }
+  return (
+    <section className="flex flex-col gap-3 rounded-xl border border-warning/30 bg-warning/10 px-4 py-3.5 text-sm" data-testid="shared-bill-dispute">
+      <div className="flex gap-2.5" role="status">
+        <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+        <div className="flex min-w-0 flex-col gap-1">
+          <h3 className="font-medium">{t('settings.models.shared.billTitle')}</h3>
+          <p>{said.stated} {said.why}</p>
+          <p className="text-muted-foreground text-xs">{t('settings.models.shared.billHint', { name: view.sharerName })}</p>
+        </div>
+      </div>
+      <div className="flex justify-end">
+        <Button variant="outline" size="sm" onClick={accept} data-testid="shared-bill-accept">
+          {t('settings.models.shared.billAccept')}
+        </Button>
+      </div>
+      {failed ? <p role="alert" className="text-destructive text-xs">{t('modelSharing.actionFailed')}</p> : null}
+    </section>
   )
 }
 

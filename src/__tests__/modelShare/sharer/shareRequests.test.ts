@@ -52,6 +52,8 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     state: () => made.state,
     credential: id => made.state.credentials.find(row => row.id === id),
     apply: async step => { made.state = step(made.state) },
+    keep: async step => { made.state = step(made.state) },
+    fingerprint: async () => mint(32),
     models: { ...models(facts(options.model)), ...options.source },
     send: () => (made.away ? null : provider.via),
     record: row => made.rows.push(row),
@@ -69,7 +71,7 @@ beforeEach(async () => { world = await setUp() })
 
 const ask = (patch: object = {}) => ({ row: world.row, messages: [{ role: 'user', content: 'Hello' }], ...patch })
 const start = async (caller = world.ada, patch: object = {}): Promise<ModelShareStreamStartReply> =>
-  (await world.requests.start(caller, ask(patch))) as ModelShareStreamStartReply
+  (await world.requests.start(caller, { id: mint(16), request: ask(patch) })) as ModelShareStreamStartReply
 const started = async (caller = world.ada, patch: object = {}): Promise<string> => {
   const reply = await start(caller, patch)
   if (!reply.ok) throw new Error(reply.refusal)
@@ -377,7 +379,7 @@ describe('whose a stream is', () => {
     await quiet(20)
     expect((await world.requests.read(world.ada, { stream })).chunks).toHaveLength(1)
     await until(() => expect(world.rows).toHaveLength(1))
-    expect(await world.requests.read(world.ada, { stream })).toEqual({ chunks: [textDelta('later')], done: true })
+    expect(await world.requests.read(world.ada, { stream })).toMatchObject({ chunks: [textDelta('later')], done: true })
   })
 
   it('counts everything before turning off is done', async () => {

@@ -5,7 +5,7 @@
  */
 import type { AddOutcome, InvitePreview, SharedProviderView } from '../../modelShare/consumer/sharedProvidersState'
 import type { TranslateFn } from '../i18n/translate'
-import { ago, day } from '../modelSharing/sharingFormat'
+import { ago, day, exactMoney } from '../modelSharing/sharingFormat'
 
 export type Words = { t: TranslateFn; locale: string; now: number }
 export type SharedTone = 'good' | 'quiet' | 'warn'
@@ -17,6 +17,7 @@ export function rowStatus(view: SharedProviderView, { t, locale, now }: Words): 
   const quiet = (text: string) => ({ tone: 'quiet' as const, text })
   if (view.checking) return quiet(t('settings.models.shared.checkingShort'))
   if (view.status === 'waiting') return quiet(t('settings.models.shared.waiting', { name: view.sharerName }))
+  if (view.billDispute) return { tone: 'warn', text: t('settings.models.shared.billShort') }
   if (view.checkedAt === null) return quiet(t('settings.models.shared.notChecked'))
   const when = ago(secondsOf(view.checkedAt), now, locale)
   switch (view.status) {
@@ -92,6 +93,27 @@ export function stateCard(view: SharedProviderView, { t, locale, now }: Words): 
       return over(t('settings.models.shared.inviteNotValid', { name }))
     case 'invite_lapsed':
       return over(t('settings.models.shared.inviteNotUsedInTime', { name, date: useBy }))
+  }
+}
+
+/** What the sharer stated for the disputed reply, and why this side does not accept it. */
+export function disputeText(view: SharedProviderView, { t, locale }: Words): { stated: string; why: string } | null {
+  const { billDispute: dispute, sharerName: name } = view
+  if (!dispute) return null
+  const count = (tokens: number): string => tokens.toLocaleString(locale)
+  const { reason, modelName, stated, most } = dispute
+  const figures = { name, input: count(stated.input), output: count(stated.output), amount: exactMoney(stated.cost, locale) }
+  return {
+    stated: modelName === null
+      ? t('settings.models.shared.billStatedNoModel', figures)
+      : t('settings.models.shared.billStated', { ...figures, model: modelName }),
+    why: reason === 'price'
+      ? t('settings.models.shared.billPrice', { name })
+      : reason === 'sum'
+        ? t('settings.models.shared.billSum')
+        : most
+          ? t('settings.models.shared.billMost', { input: count(most.input), output: count(most.output) })
+          : t('settings.models.shared.billUnknown'),
   }
 }
 

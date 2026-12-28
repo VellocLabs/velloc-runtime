@@ -244,6 +244,22 @@ describe('the page of a shared provider', () => {
     expect(screen.queryByTestId('shared-told')).toBeNull()
   })
 
+  it('shows both figures of a reply that is disputed, and lets the person take the sharer\u2019s', async () => {
+    const stated = { input: 40_000, output: 12, cost: 402 }
+    const { conn } = await open(sharedProvider({
+      billDispute: { reason: 'input', modelName: 'Acme Large', stated, most: { input: 21_000, output: 8_000 } },
+    }))
+    const said = () => screen.getByTestId('shared-bill-dispute').textContent
+    expect(said()).toContain("Sam's computer reported 40,000 input and 12 output tokens ($0.0402) for a reply from Acme Large.")
+    expect(said()).toContain('at most 21,000 input and 8,000 output tokens')
+    await act(async () => conn.publishShared(sharedProvider({ billDispute: { reason: 'unknown_request', modelName: null, stated, most: null } })))
+    expect(said()).toContain('This computer has no record of that request.')
+    await press('shared-bill-accept')
+    expect(conn.asked.at(-1)).toEqual(['acceptBill', { id: SHARED_ID }])
+    await act(async () => conn.publishShared(sharedProvider()))
+    expect(screen.queryByTestId('shared-bill-dispute')).toBeNull()
+  })
+
   it.each(['stopped', 'ended'] as const)('offers no deletion once access is over (%s), and says who has it', async status => {
     await open(sharedProvider({ status, told: ['ip'], forgetting: true }))
     expect(screen.getByTestId('shared-told-kept').textContent).toContain('To have it deleted, ask Sam.')

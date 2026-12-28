@@ -11,6 +11,9 @@
  * the next when the sharer has answered the last one's start. Replies are read
  * and cancelled outside that line.
  *
+ * Every request is billed under an id of its own (`billKeeper`). The bill comes
+ * with the end of the reply; the signature goes with the next request.
+ *
  * Security: the request is written in the closed format, and the bytes of the
  * whole of it are what the egress check sees, also when only a change is sent.
  */
@@ -18,8 +21,9 @@ import type { SharedModelExchange, SharedModelSource } from '../../../models/dri
 import type { RequestBases } from '../delta/requestBases'
 import { requestBase } from '../delta/requestDelta'
 import { MODEL_SHARE_STREAM_CANCEL_ACTION, MODEL_SHARE_STREAM_READ_ACTION } from '../wire'
+import type { BilledRequest, BillKeeper } from './billKeeper'
 import { failureEvent, type SharedFailure } from './failures'
-import { readStreamReply } from './replyReader'
+import { billIn, readStreamReply } from './replyReader'
 import { PiecesInterrupted, sendRequest, type Outgoing } from './requestSender'
 import { writeShareRequest } from './requestWriter'
 import { createSendingLine } from './sendingLine'
@@ -32,9 +36,12 @@ import type { SharedProviderRecord } from './sharedProviders'
 const REQUEST_BYTES_MAX = 12 * 1024 * 1024
 /** Lost connections a request goes on after while nothing of it can have been taken. */
 const RECONNECTS_MAX = 3
+/** Times a request is asked again after signing: replies of other conversations may be billed meanwhile. */
+const SIGNINGS_MAX = 3
 const READ_WAIT_MS = 15_000
 const READ_TIMEOUT_MS = 40_000
-const CANCEL_TIMEOUT_MS = 5_000
+/** The answer waits until what was used is counted. */
+const CANCEL_TIMEOUT_MS = 15_000
 
 export type SharedSourcePorts = {
   record(providerId: string): SharedProviderRecord | undefined
@@ -43,43 +50,80 @@ export type SharedSourcePorts = {
   connection(providerId: string): SharerConnection
   /** The requests the sharers said they kept, by credential. */
   bases: RequestBases
+  bills: BillKeeper
   /** A request ended: `null` when the sharer served it. */
   ended(providerId: string, failure: SharedFailure | null): void
   readTimeoutMs?: number
 }
 
 type Ending = { failure: SharedFailure; retryAfterSeconds?: number } | null
+type BilledOutgoing = Outgoing & { providerId: string; billed: BilledRequest }
 
 export function createSharedSource(ports: SharedSourcePorts): SharedModelSource {
   const inLine = createSendingLine()
+  const { bills } = ports
 
-  /** Reads the reply to its end. */
-  const readReply = async (live: LiveConnection, stream: string, row: string, exchange: SharedModelExchange): Promise<Ending> => {
+  /** Reads the reply to its end. `open`: the sharer still holds it. */
+  const readReply = async (
+    live: LiveConnection, stream: string, { row, providerId, billed }: BilledOutgoing, exchange: SharedModelExchange,
+  ): Promise<{ ending: Ending; open: boolean }> => {
     const step = createReplyReader(row)
+    const read = { stream, waitMs: READ_WAIT_MS }
     const timeoutMs = ports.readTimeoutMs ?? READ_TIMEOUT_MS
     let finished = false
     for (;;) {
-      const answer = await live.request(MODEL_SHARE_STREAM_READ_ACTION, { stream, waitMs: READ_WAIT_MS }, { timeoutMs, signal: exchange.signal })
+      const answer = await live.request(MODEL_SHARE_STREAM_READ_ACTION, read, { timeoutMs, signal: exchange.signal })
       const reply = readStreamReply(answer, row)
-      if (!reply) return { failure: 'version_mismatch' }
+      if (!reply) return { ending: { failure: 'version_mismatch' }, open: true }
       exchange.answered()
+      let failed: Ending = null
       for (const chunk of reply.chunks) {
+        billed.chunk(chunk)
         const next = step(chunk)
-        if ('failure' in next) return next
+        if ('failure' in next) {
+          failed = next
+          break
+        }
         exchange.push(next.events)
         finished ||= chunk.type === 'message_delta'
       }
-      if (finished) return null
+      if (reply.done) void bills.take(providerId, billIn(answer))
+      if (failed) return { ending: failed, open: !reply.done }
+      if (finished) {
+        // The bill is late; the reply is whole without it.
+        if (!reply.done) {
+          live.request(MODEL_SHARE_STREAM_READ_ACTION, read, { timeoutMs })
+            .then(late => bills.take(providerId, billIn(late)), () => undefined)
+        }
+        return { ending: null, open: false }
+      }
       // Over without its end: cut off, not answered.
-      if (reply.done) return { failure: 'sharer_offline' }
+      if (reply.done) return { ending: { failure: 'sharer_offline' }, open: false }
     }
   }
 
-  const exchangeOver = async (live: LiveConnection, fresh: boolean, outgoing: Outgoing, exchange: SharedModelExchange): Promise<Ending | 'not_started' | 'interrupted'> => {
+  /** Sends the request with the latest signature; asked to sign first, does that and asks again. */
+  const startSigned = async (live: LiveConnection, outgoing: BilledOutgoing, signal: AbortSignal) => {
+    const { providerId } = outgoing
+    for (let signings = 0; ; signings += 1) {
+      const signed = await bills.toSend(providerId)
+      if (signal.aborted) return null
+      if (bills.isDisputed(providerId)) return { ok: false as const, refusal: 'bill_disputed' as const }
+      if (signings > SIGNINGS_MAX) return { ok: false as const, refusal: 'busy' as const }
+      outgoing.signed = signed
+      const answer = await sendRequest(live, outgoing, ports.bases, signal)
+      if (!answer || !('signFirst' in answer)) {
+        if (answer?.ok && signed) bills.delivered(providerId, signed)
+        return answer
+      }
+      await bills.take(providerId, answer.signFirst)
+    }
+  }
+
+  const exchangeOver = async (live: LiveConnection, fresh: boolean, outgoing: BilledOutgoing, exchange: SharedModelExchange): Promise<Ending | 'not_started' | 'interrupted'> => {
     const { signal } = exchange
-    const { row } = outgoing
     let stream: string | null = null
-    let ending: Ending | undefined
+    let open = true
     try {
       const started = await inLine(outgoing.person, signal, async () => {
         if (!fresh) {
@@ -91,19 +135,21 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
           }
           if (signal.aborted) return null
         }
-        return sendRequest(live, outgoing, ports.bases, signal)
+        return startSigned(live, outgoing, signal)
       })
       if (signal.aborted && !started) return null
       if (started === 'not_started') return started
       if (!started) return { failure: 'version_mismatch' }
       if (!started.ok) {
+        outgoing.billed.refused()
         const { refusal, retryAfterSeconds } = started as { refusal: SharedFailure; retryAfterSeconds?: number }
         return { failure: refusal, ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}) }
       }
       stream = started.stream
       exchange.answered()
-      ending = await readReply(live, stream, row, exchange)
-      return ending
+      const read = await readReply(live, stream, outgoing, exchange)
+      open = read.open
+      return read.ending
     } catch (error) {
       if (error instanceof PiecesInterrupted) return 'interrupted'
       const failure = live.failureOf(error)
@@ -111,8 +157,9 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       return { failure: failure === 'sharer_offline' && live.way === 'direct' ? 'direct_lost' : failure }
     } finally {
       // Not read to its end: the sharer need not go on.
-      if (stream !== null && ending !== null) {
-        void live.request(MODEL_SHARE_STREAM_CANCEL_ACTION, { stream }, { timeoutMs: CANCEL_TIMEOUT_MS }).catch(() => undefined)
+      if (stream !== null && open) {
+        live.request(MODEL_SHARE_STREAM_CANCEL_ACTION, { stream }, { timeoutMs: CANCEL_TIMEOUT_MS })
+          .then(answer => bills.take(outgoing.providerId, billIn(answer)), () => undefined)
       }
     }
   }
@@ -147,18 +194,28 @@ export function createSharedSource(ports: SharedSourcePorts): SharedModelSource 
       const request = JSON.parse(text) as Record<string, unknown>
       const whole = await requestBase(body)
       if (exchange.signal.aborted) return
-      const outgoing: Outgoing = { person: record.credentialId, row, request, whole }
+      const billed = bills.begin(providerId, row, request)
+      if (!billed) return finish({ failure: 'bill_disputed' })
+      const outgoing: BilledOutgoing = { person: record.credentialId, row, request, whole, id: billed.id, providerId, billed }
 
-      for (let reconnects = 0; ; reconnects += 1) {
-        let ending: Ending | 'not_started' | 'interrupted'
-        try {
-          ending = await ports.connection(providerId).use((live, fresh) => exchangeOver(live, fresh, outgoing, exchange))
-        } catch (error) {
-          if (!(error instanceof LinkError)) throw error
-          ending = { failure: error.failure }
+      try {
+        for (let reconnects = 0; ; reconnects += 1) {
+          let ending: Ending | 'not_started' | 'interrupted'
+          try {
+            ending = await ports.connection(providerId).use((live, fresh) => exchangeOver(live, fresh, outgoing, exchange))
+          } catch (error) {
+            if (!(error instanceof LinkError)) throw error
+            billed.refused()
+            ending = { failure: error.failure }
+          }
+          if (ending !== 'not_started' && ending !== 'interrupted') return finish(ending)
+          if (reconnects === RECONNECTS_MAX || exchange.signal.aborted) {
+            billed.refused()
+            return finish({ failure: 'sharer_offline' })
+          }
         }
-        if (ending !== 'not_started' && ending !== 'interrupted') return finish(ending)
-        if (reconnects === RECONNECTS_MAX || exchange.signal.aborted) return finish({ failure: 'sharer_offline' })
+      } finally {
+        billed.ended()
       }
     },
   }

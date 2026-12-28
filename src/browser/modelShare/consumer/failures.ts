@@ -10,8 +10,8 @@ import type { ModelShareOffer, ShareRefusal, ShareStreamFailure } from '../wire'
 import type { LinkFailure } from './relayDial'
 import type { SharedProviderStatus } from './sharedProviders'
 
-/** `direct_lost`: the direct connection broke while a reply came; the relay may still reach the sharer. */
-export type SharedFailure = LinkFailure | ShareStreamFailure | 'direct_lost'
+/** `bill_disputed`: the sharer's figures were not accepted here. `direct_lost`: the direct connection broke while a reply came; the relay may still reach the sharer. */
+export type SharedFailure = LinkFailure | ShareStreamFailure | 'direct_lost' | 'bill_disputed'
 
 const KIND_OF: Record<Exclude<SharedFailure, 'context_too_long'>, SharedFailureKind> = {
   relay_unreachable: 'relay_unreachable',
@@ -26,6 +26,7 @@ const KIND_OF: Record<Exclude<SharedFailure, 'context_too_long'>, SharedFailureK
   model_not_shared: 'model_withdrawn',
   busy: 'busy',
   direct_lost: 'busy',
+  bill_disputed: 'bill_disputed',
   request_too_large: 'too_large',
   provider_refused: 'sharer_provider',
   provider_busy: 'busy',

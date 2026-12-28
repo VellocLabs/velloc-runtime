@@ -81,6 +81,16 @@ export class ShareStore {
     return value
   }
 
+  /** Changes what nobody else is shown or told: `onChange` does not run. */
+  keep(step: (state: ShareState) => ShareState): Promise<void> {
+    const state = step(this.current)
+    if (state !== this.current) {
+      this.current = state
+      this.unsaved = true
+    }
+    return this.save()
+  }
+
   /** Resolves when everything changed so far is saved. */
   flush(): Promise<void> {
     return this.save()

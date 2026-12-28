@@ -10,6 +10,7 @@
 import { isDisplayText, readAsks, SHARE_ASKS, type ShareAsk } from '../invite/inviteBody'
 import { DAILY_ALLOWANCE_MAX, PEOPLE_LIMIT_MAX, WINDOW_LIMITS } from './limits'
 import { NO_SHARE_INFO, SHARE_NAME_MAX, isDeviceKeyText, isFixedBytes, readShareInfo, type ShareInfo, type ShareTier } from '../wire'
+import { readLedger, type ShareLedger } from './ledger'
 import { NO_SPENDING, type Spending } from './spending'
 
 /** Models of one share. */
@@ -62,6 +63,8 @@ export type ShareCredential = {
   /** Null from the moment a new invite was made for this person until it is redeemed. */
   deviceKey: string | null
   knock: string | null
+  /** Their running bill; null before the first reply on the computer in use now. */
+  ledger: ShareLedger | null
 }
 
 /** One model of a share. */
@@ -191,6 +194,7 @@ export function readCredential(raw: unknown): ShareCredential | null {
     hidden: raw.hidden === true && ended,
     deviceKey: deviceKey as string | null,
     knock,
+    ledger: readLedger(raw.ledger),
   }
 }
 

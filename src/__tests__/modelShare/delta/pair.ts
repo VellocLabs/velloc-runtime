@@ -10,7 +10,7 @@ import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { RuntimeRequestError } from '../../../browser/runtimeClient/RuntimeConnection'
 import type { WireError } from '../../../browser/runtimeProtocol'
 import type { BridgeModelRequestPayload } from '../../../browser/bridge/protocol/nexus_llm'
-import { NOW, credential, facts, fakeProvider, freshState, shared, sharedModel, sourceOf, usageDelta, type FakeProvider } from '../sharer/fixtures'
+import { NOW, credential, facts, fakeProvider, freshState, mint, shared, sharedModel, sourceOf, usageDelta, type FakeProvider } from '../sharer/fixtures'
 
 export type Conversation = Pick<BridgeModelRequestPayload, 'messages' | 'tools' | 'systemPrompt' | 'maxOutputTokens'> & { thinkingTier?: string }
 
@@ -58,6 +58,8 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
     state: () => pair.state,
     credential: id => pair.state.credentials.find(row => row.id === id),
     apply: async step => { pair.state = step(pair.state) },
+    keep: async step => { pair.state = step(pair.state) },
+    fingerprint: async () => mint(32),
     models: sourceOf(facts()),
     send: () => pair.provider.via,
     record: () => void (pair.rows += 1),
@@ -76,15 +78,16 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
   const live: LiveConnection = {
     way: 'relay',
     async request(action, payload, { signal }) {
-      const received = JSON.parse(text(payload)) as Record<string, unknown>
-      if (action !== 'streamStart') return sharer[action === 'streamRead' ? 'read' : 'cancel'](caller, received)
+      const whole = JSON.parse(text(payload)) as Record<string, unknown>
+      if (action !== 'streamStart') return sharer[action === 'streamRead' ? 'read' : 'cancel'](caller, whole)
+      const received = whole.request as Record<string, unknown>
       sent.how.push('piece' in received ? 'piece' : 'diff' in received ? 'change' : 'whole')
       sent.bytes += bytesOf(received)
       sent.payloads.push(received)
       const before = pair.provider.calls.length
       const pass = async (): Promise<unknown> => {
         try {
-          return JSON.parse(text(await sharer.start(caller, received)))
+          return JSON.parse(text(await sharer.start(caller, whole)))
         } catch (error) {
           throw new RuntimeRequestError(error as WireError, 'modelShare.streamStart')
         }
@@ -133,6 +136,16 @@ export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits
     nameOf: () => 'Sam',
     connection: () => connection,
     bases: pair.ownBases,
+    bills: {
+      begin: () => ({ id: mint(16), chunk: () => undefined, refused: () => undefined, ended: () => undefined }),
+      toSend: async () => undefined,
+      delivered: () => undefined,
+      take: async () => undefined,
+      isDisputed: () => false,
+      accept: () => undefined,
+      settle: async () => undefined,
+      dispose: () => undefined,
+    },
     ended: (_id, reason) => { failure = reason },
   })
   sharer = make()

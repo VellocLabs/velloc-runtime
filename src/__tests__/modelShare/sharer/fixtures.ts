@@ -61,7 +61,7 @@ export const shared = (
 export const credential = (share: string, patch: Partial<ShareCredential> = {}): ShareCredential => ({
   id: mint(16), kind: 'invite', inviteId: share, share, name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
   dailyAllowance: 30_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
-  nameTyped: false, ownName: null, info: NO_SHARE_INFO, infoTakenBack: false, isNew: false, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ...patch,
+  nameTyped: false, ownName: null, info: NO_SHARE_INFO, infoTakenBack: false, isNew: false, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ledger: null, ...patch,
 })
 
 export type MemoryFiles = ShareFiles & { stored: Uint8Array | null; aside: Uint8Array | null; writes: number; failing: boolean; writeMs: number }

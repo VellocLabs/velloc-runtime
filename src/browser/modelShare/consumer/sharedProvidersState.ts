@@ -6,6 +6,9 @@
 import type { ShareAsk } from '../invite/inviteBody'
 import type { InviteFailure } from '../invite/inviteCode'
 import type { ShareTier } from '../wire'
+import { partsTokens } from '../bill/bill'
+import { MICROS_PER_UNIT } from '../bill/price'
+import type { DisputeReason } from './billBook'
 import type { SharedProviderRecord, SharedProviderStatus } from './sharedProviders'
 import type { LinkWay } from './sharerConnection'
 
@@ -38,10 +41,29 @@ export type SharedProviderView = {
   /** What the sharer has, or will get, about this person; `forgetting`: it is still to be deleted there. */
   told: readonly ShareAsk[]
   forgetting: boolean
+  /** The reply whose bill was not accepted: what the sharer stated, in tokens and hundredths of a US cent, and the most this side takes it for. */
+  billDispute: {
+    reason: DisputeReason
+    modelName: string | null
+    stated: { input: number; output: number; cost: number }
+    most: { input: number; output: number } | null
+  } | null
   allowance: { tier: ShareTier; perDay: number; usedPercent: number; resetsAt: number; sharingEnds: number } | null
   models: { row: string; displayName: string; contextLength: number; effortCapped: boolean }[]
 }
 export type SharedProvidersState = { providers: SharedProviderView[] }
+
+function disputeOf({ bills, offer }: SharedProviderRecord): SharedProviderView['billDispute'] {
+  if (!bills.dispute) return null
+  const { reason, line, most } = bills.dispute
+  const { input, output, cacheRead, cacheWrite } = partsTokens(line.parts)
+  return {
+    reason,
+    modelName: offer?.models.find(({ row }) => row === line.row)?.displayName ?? null,
+    stated: { input: input + cacheRead + cacheWrite, output, cost: line.micros / MICROS_PER_UNIT },
+    most,
+  }
+}
 
 export function viewOf(record: SharedProviderRecord, checking: boolean, way: LinkWay | null): SharedProviderView {
   const { offer } = record
@@ -59,6 +81,7 @@ export function viewOf(record: SharedProviderRecord, checking: boolean, way: Lin
     way,
     told: record.told,
     forgetting: record.tellToForget,
+    billDispute: disputeOf(record),
     allowance: offer && {
       tier: offer.tier,
       perDay: offer.dailyAllowance,
