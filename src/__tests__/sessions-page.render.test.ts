@@ -453,6 +453,10 @@ describe('shell wiring', () => {
     expect(shellSource).toMatch(/onSelectSessionTab=\{openSessionFromList\}/)
   })
 
+  it('names no session in the top bar while a page covers the conversation', () => {
+    expect(shellSource).toMatch(/conversationCovered \? \[\] : deriveSessionTabs\(/)
+  })
+
   it('treats the page as covering the conversation for the app pane', () => {
     expect(sessionItemsSource).toMatch(
       /covered: settingsSection !== null \|\| customizeOpen \|\| conversationCovered,/,

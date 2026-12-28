@@ -71,8 +71,8 @@ export function ModelSharingScreen({ source, transport, onOpenSettings }: ModelS
       onKeyDown={onKeyDown}
       className="@container h-full min-w-0 flex-1 overflow-y-auto bg-background"
     >
-      <header className="sticky top-0 z-10 border-b bg-background">
-        <div className="mx-auto flex w-full max-w-[860px] flex-col gap-1 px-6 py-4">
+      <header className="sticky top-0 z-10 mx-auto w-full max-w-[860px] bg-background px-6">
+        <div className="flex flex-col gap-1 border-b py-4">
           <div className="flex items-center gap-3">
             <h1
               ref={titleRef}

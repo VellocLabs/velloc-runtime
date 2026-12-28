@@ -1325,8 +1325,9 @@ export function MultiSessionShell({
     openPanes, allSessionItems,
   })
   const sessionTabs = useMemo(
-    () => deriveSessionTabs(tabSessionItems, activeSessionId),
-    [tabSessionItems, activeSessionId],
+    // The strip names what the window shows, and a page over the conversation is no session.
+    () => (conversationCovered ? [] : deriveSessionTabs(tabSessionItems, activeSessionId)),
+    [conversationCovered, tabSessionItems, activeSessionId],
   )
   // While a teammate is on screen, highlight its LEAD's row in the sidebar
   // (teammates are filtered out of sessionItems, so no row matches the raw
