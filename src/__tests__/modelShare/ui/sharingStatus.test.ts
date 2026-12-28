@@ -39,7 +39,7 @@ describe('the status line', () => {
   it('names one person and counts several', () => {
     expect(status({ using: SERVING }).text).toBe('Dana is using Acme Large now.')
     expect(status({ using: { ...SERVING, only: { name: 'Dana', modelName: null } } }).text).toBe('Dana is using your models now.')
-    expect(status({ using: { people: 2, only: null } }).text).toBe('2 people are using your models now.')
+    expect(status({ using: { people: 2, replying: 2, only: null } }).text).toBe('2 people are using your models now.')
     expect(status({ attention: [WAITS] }).text).toBe('Mia is waiting for your OK.')
     expect(status({ attention: [WAITS, { ...WAITS, id: 'p3' }] }).text).toBe('2 people are waiting for your OK.')
   })
