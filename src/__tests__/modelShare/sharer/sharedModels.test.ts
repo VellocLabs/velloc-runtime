@@ -1,48 +1,56 @@
 import { describe, expect, it } from 'vitest'
 
-import { changeRules, inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
-import { allowedTiers, createSharedModelView, editSharedModel, offerRow, priceOf, tierFor, withoutRemovedProviders } from '../../../browser/modelShare/sharer/sharedModels'
-import { createInvite } from '../../../browser/modelShare/sharer/people'
-import { rebuildSpending } from '../../../browser/modelShare/sharer/sharerHalf'
-import { readShareState } from '../../../browser/modelShare/sharer/shareState'
+import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import {
-  addCost, costMicros, cumulativeReached, dayOf, reserve, restartCumulative, spentToday, usedPercentOf,
-} from '../../../browser/modelShare/sharer/spending'
+  allowedTiers, choiceProblem, createSharedModelView, modelsFrom, offerRow, priceOf, tierFor, withoutRemovedProviders,
+} from '../../../browser/modelShare/sharer/sharedModels'
+import { rebuildSpending } from '../../../browser/modelShare/sharer/sharerHalf'
+import type { ShareRules, ShareState } from '../../../browser/modelShare/sharer/shareState'
+import { addCost, costMicros, dayOf, limitReached, reserve, spentToday, usedPercentOf } from '../../../browser/modelShare/sharer/spending'
 import { readInvite } from '../../../browser/modelShare/invite/inviteCode'
-import { NOW, at, draft, facts, freshState, must, sharedModel, sourceOf } from './fixtures'
+import { NOW, at, credential, facts, freshState, shared, sharedModel, sourceOf } from './fixtures'
 
 const PRICE = { input: 3, output: 15, cacheRead: 0.3 }
 const NOW_MS = NOW * 1000
+const rules = (patch: Partial<ShareRules> = {}): ShareRules => ({
+  models: [sharedModel()], effortCapped: true, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0, ...patch,
+})
 
-describe('choosing models', () => {
-  const pick = { providerId: 'acme', modelId: 'acme-large-2031' }
+describe('choosing the models of a share', () => {
+  const large = { providerId: 'acme', modelId: 'acme-large-2031', highestTier: null }
+  const small = { ...large, modelId: 'acme-small' }
 
-  it('keeps the row and tier of a model that is unticked', async () => {
-    const state = await freshState()
-    const on = must(editSharedModel(state, at(NOW), { ...pick, shared: true, highestTier: 'low' }, facts()))
-    const off = must(editSharedModel(on.state, at(NOW), { ...pick, shared: false }, null))
-    expect(off.value).toEqual({ ...on.value, shared: false })
-    expect(readShareState(JSON.parse(JSON.stringify(off.state)))!.models).toEqual([off.value])
+  it('needs at least one, each once', async () => {
+    const source = sourceOf(facts())
+    expect(await choiceProblem(source, [large], [])).toBeNull()
+    expect(await choiceProblem(source, [], [])).toBe('bad_value')
+    expect(await choiceProblem(source, [large, { ...large, highestTier: 'low' }], [])).toBe('bad_value')
+    expect(await choiceProblem(source, [{ ...large, highestTier: 'huge' }], [])).toBe('bad_value')
   })
 
-  it('reads a file with a price typed in before, and leaves that price out', async () => {
-    const model = sharedModel()
-    const state = await freshState({ models: [model] })
-    const saved = JSON.parse(JSON.stringify(state))
-    Object.assign(saved.models[0], { ownPrice: { input: 900, output: 900, cacheRead: 900 }, defaultPrice: null })
-    expect(readShareState(saved)!.models).toEqual([model])
+  it.each(['shared_provider', 'mod_hooks', 'not_allowed', 'not_set_up'] as const)('refuses one that is %s, unless the share holds it already', async unshareable => {
+    const source = sourceOf(facts({ unshareable }))
+    expect(await choiceProblem(source, [large], [])).toBe('wrong_state')
+    expect(await choiceProblem(source, [large], [sharedModel()])).toBeNull()
   })
 
-  it('forgets the models of a provider that was removed, and only those', async () => {
+  it('refuses one there is not', async () => {
+    expect(await choiceProblem(sourceOf(facts()), [small], [])).toBe('wrong_state')
+  })
+
+  it('keeps the row of a model that stays, also under another tier, so nobody has to pick it again', () => {
+    const held = sharedModel()
+    const [kept, added] = modelsFrom(at(NOW), [{ ...large, highestTier: 'low' }, small], [held])
+    expect(kept).toEqual({ ...held, highestTier: 'low' })
+    expect(added!.row).not.toBe(held.row)
+  })
+
+  it('forgets the models of a provider that was removed, in every share, and only those', async () => {
     const [gone, kept] = [sharedModel(), sharedModel({ providerId: 'other' })]
-    const state = await freshState({ models: [gone, kept] })
-    expect(withoutRemovedProviders(state, { hasProvider: id => id !== 'acme' }).models).toEqual([kept])
+    const { state } = shared(shared(await freshState(), {}, [gone, kept]).state, {}, [gone])
+    const after = withoutRemovedProviders(state, { hasProvider: id => id !== 'acme' })
+    expect(after.invites.map(invite => invite.rules!.models)).toEqual([[kept], []])
     expect(withoutRemovedProviders(state, { hasProvider: () => true })).toBe(state)
-  })
-
-  it.each(['router', 'shared_provider', 'mod_hooks', 'not_allowed', 'not_set_up'] as const)('refuses one that is %s', async unshareable => {
-    expect(editSharedModel(await freshState(), at(NOW), { ...pick, shared: true }, facts({ unshareable })))
-      .toEqual({ ok: false, reason: 'wrong_state' })
   })
 
   it('counts at the list price, and without one at the fixed default', () => {
@@ -52,11 +60,10 @@ describe('choosing models', () => {
 })
 
 describe('thinking effort', () => {
-  it('goes no higher than the default tier, or the tier set for the model', async () => {
-    const capped = await freshState()
-    expect(allowedTiers(capped, sharedModel(), facts())).toEqual(['low', 'medium'])
+  it('goes no higher than the default tier, or the tier set for the model', () => {
+    expect(allowedTiers(rules(), sharedModel(), facts())).toEqual(['low', 'medium'])
     expect(allowedTiers({ effortCapped: false }, sharedModel(), facts())).toEqual(['low', 'medium', 'high'])
-    expect(allowedTiers(capped, sharedModel({ highestTier: 'high' }), facts())).toEqual(['low', 'medium', 'high'])
+    expect(allowedTiers(rules(), sharedModel({ highestTier: 'high' }), facts())).toEqual(['low', 'medium', 'high'])
   })
 
   it('is lowered, not refused, when more is asked', () => {
@@ -76,30 +83,62 @@ describe('thinking effort', () => {
 })
 
 describe('what a consumer sees of a model', () => {
-  it('names neither the provider nor the model, and shows a price only when it is the list price', async () => {
-    const state = await freshState()
-    const row = offerRow(state, sharedModel(), facts())
+  it('names neither the provider nor the model, and shows a price only when it is the list price', () => {
+    const row = offerRow(rules(), sharedModel(), facts())
     expect(row).toMatchObject({ displayName: 'Acme Large', effortCapped: true, providerTools: false, price: { input: 1, output: 2, cacheRead: 0.1 } })
     expect(JSON.stringify(row)).not.toMatch(/acme-large|providerId/)
-    expect(offerRow(state, sharedModel(), facts({ listPrice: null }))).not.toHaveProperty('price')
+    expect(offerRow(rules(), sharedModel(), facts({ listPrice: null }))).not.toHaveProperty('price')
   })
 
   it('leaves out a model that is gone or no longer shareable, and says when that changed', async () => {
-    const state = await freshState({ models: [sharedModel()] })
+    const { state, value } = shared(await freshState())
     const list = [facts()]
     const view = createSharedModelView(() => state, { ...sourceOf(), find: async () => list[0] ?? null })
     expect(await view.refresh()).toBe(true)
-    expect(view.offer()).toHaveLength(1)
+    expect(view.offer(value.rules!)).toHaveLength(1)
     expect(await view.refresh()).toBe(false)
-    list[0] = facts({ unshareable: 'router' })
+    list[0] = facts({ unshareable: 'mod_hooks' })
     expect(await view.refresh()).toBe(true)
-    expect(view.offer()).toEqual([])
+    expect(view.offer(value.rules!)).toEqual([])
+  })
+
+  it('keeps what a later read found when an earlier one ends after it', async () => {
+    const one = shared(await freshState())
+    const two = shared(one.state, {}, [sharedModel({ row: 'two', modelId: 'acme-small' })])
+    let state = one.state
+    let answerFirst!: () => void
+    const held = new Promise<void>(resolve => { answerFirst = resolve })
+    let reads = 0
+    const known = sourceOf(facts(), facts({ modelId: 'acme-small' }))
+    const view = createSharedModelView(() => state, {
+      ...known,
+      find: async (providerId, modelId) => {
+        if (reads++ === 0) await held
+        return known.find(providerId, modelId)
+      },
+    })
+    const early = view.refresh()
+    state = two.state
+    await view.refresh()
+    answerFirst()
+    await early
+    expect(view.offer(two.value.rules!)).toHaveLength(1)
+  })
+
+  it('is of their own share only', async () => {
+    const one = shared(await freshState(), {}, [sharedModel({ row: 'one' })])
+    const two = shared(one.state, {}, [sharedModel({ row: 'two', modelId: 'acme-small' })])
+    const view = createSharedModelView(() => two.state, sourceOf(facts(), facts({ modelId: 'acme-small' })))
+    await view.refresh()
+    expect([one, two].map(({ value }) => view.offer(value.rules!).map(({ row }) => row))).toEqual([['one'], ['two']])
   })
 })
 
-describe('the three limits', () => {
-  const ask = (patch: object = {}) => ({ identity: 'ada', dailyAllowance: 100, price: PRICE, inputTokens: 100, maxOutputTokens: 8000, ...patch })
-  const none = { person: 0, total: 0 }
+describe('the two limits', () => {
+  const ask = (patch: object = {}) => ({
+    share: rules(), identity: 'ada', dailyAllowance: 100, price: PRICE, inputTokens: 100, maxOutputTokens: 8000, ...patch,
+  })
+  const none = { person: 0, share: 0 }
 
   it('counts in whole millionths of a dollar, a cache write as input unless it has a price', () => {
     const tokens = { input: 1, output: 1, cacheRead: 1, cacheWrite: 1 }
@@ -110,19 +149,22 @@ describe('the three limits', () => {
   it('lowers the output to what is left, and refuses when that is too little', async () => {
     const state = await freshState()
     // $0.10 less the input leaves 6646 output tokens.
-    const taken = reserve(state, NOW_MS, none, ask({ dailyAllowance: 1000 }))
-    expect(taken).toMatchObject({ ok: true, maxOutputTokens: 6646 })
-    expect((taken as { micros: number }).micros).toBeLessThanOrEqual(100_000)
+    for (const within of [{ dailyAllowance: 1000 }, { dailyAllowance: 9000, share: rules({ totalLimit: 1000 }) }]) {
+      const taken = reserve(state, NOW_MS, none, ask(within))
+      expect(taken).toMatchObject({ ok: true, maxOutputTokens: 6646 })
+      expect((taken as { micros: number }).micros).toBeLessThanOrEqual(100_000)
+    }
     expect(reserve(state, NOW_MS, none, ask())).toEqual({ ok: false, refusal: 'allowance_used' })
   })
 
   it('tells a limit that is used up from one that running requests fill', async () => {
     const state = await freshState()
     const wide = ask({ dailyAllowance: 1000 })
-    expect(reserve(state, NOW_MS, { person: 90_000, total: 90_000 }, wide)).toEqual({ ok: false, refusal: 'busy' })
+    expect(reserve(state, NOW_MS, { person: 90_000, share: 90_000 }, wide)).toEqual({ ok: false, refusal: 'busy' })
     expect(reserve(addCost(state, NOW_MS, 'ada', 90_000), NOW_MS, none, wide)).toEqual({ ok: false, refusal: 'allowance_used' })
-    expect(reserve(addCost({ ...state, totalDailyLimit: 1000 }, NOW_MS, 'bob', 90_000), NOW_MS, none, wide)).toEqual({ ok: false, refusal: 'allowance_used' })
-    expect(reserve(addCost({ ...state, cumulativeLimit: 1000 }, NOW_MS, 'bob', 90_000), NOW_MS, none, wide)).toEqual({ ok: false, refusal: 'paused' })
+    const small = rules({ totalLimit: 1000 })
+    expect(reserve(state, NOW_MS, { person: 0, share: 90_000 }, { ...wide, share: small })).toEqual({ ok: false, refusal: 'busy' })
+    expect(reserve(state, NOW_MS, none, { ...wide, share: { ...small, spent: 90_000 } })).toEqual({ ok: false, refusal: 'paused' })
   })
 
   it('lets a free model through while a limit has room', async () => {
@@ -130,14 +172,17 @@ describe('the three limits', () => {
     expect(reserve(await freshState(), NOW_MS, none, free)).toEqual({ ok: true, micros: 0, maxOutputTokens: 8000 })
   })
 
-  it('starts the day again but not the cumulative figure, which the sharer restarts', async () => {
-    const state = addCost(await freshState({ cumulativeLimit: 1 }), NOW_MS, 'ada', 100)
-    const tomorrow = NOW_MS + 24 * 3600_000
-    expect(spentToday(state, tomorrow).total).toBe(0)
-    expect(cumulativeReached(state)).toBe(true)
-    const again = restartCumulative(state, NOW_MS)
-    expect(cumulativeReached(again)).toBe(false)
-    expect(spentToday(again, NOW_MS).of('ada')).toBe(100)
+  it('counts for the person\u2019s day and for the total of their share, which no new day clears', async () => {
+    const one = shared(await freshState(), { totalLimit: 1 })
+    const two = shared(one.state, { totalLimit: 1 })
+    const ada = credential(one.value.id)
+    const state = addCost({ ...two.state, credentials: [ada] }, NOW_MS, `invite:${ada.id}`, 100)
+    const spent = (from: ShareState) => from.invites.map(({ rules: share }) => share!.spent)
+    expect(spent(state)).toEqual([100, 0])
+    expect(state.invites.map(({ rules: share }) => limitReached(share!))).toEqual([true, false])
+    expect(spentToday(state, NOW_MS)(`invite:${ada.id}`)).toBe(100)
+    expect(spentToday(state, NOW_MS + 24 * 3600_000)(`invite:${ada.id}`)).toBe(0)
+    expect(spent(addCost(state, NOW_MS + 24 * 3600_000, `invite:${ada.id}`, 5))).toEqual([105, 0])
   })
 
   it('shows 100 percent only when nothing is left', async () => {
@@ -152,29 +197,18 @@ describe('the three limits', () => {
       asked = [from, to]
       return [{ person: 'ada', costMicros: 40 }, { person: 'bob', costMicros: 2 }]
     })
-    expect(spending).toEqual({ day: dayOf(NOW_MS), people: { ada: 40, bob: 2 }, cumulative: 42, since: NOW })
+    expect(spending).toEqual({ day: dayOf(NOW_MS), people: { ada: 40, bob: 2 } })
     expect(new Date(asked[0]!).getHours()).toBe(0)
     expect(asked[1]).toBeGreaterThan(NOW_MS)
   })
 })
 
-describe('the sharer\u2019s rules and links', () => {
-  it('applies all of a change or none of it', async () => {
-    const state = await freshState()
-    expect(must(changeRules(state, { sharerName: 'Kim', totalDailyLimit: 5, effortCapped: false })).state)
-      .toMatchObject({ sharerName: 'Kim', totalDailyLimit: 5, effortCapped: false })
-    for (const bad of [{ sharerName: '' }, { totalDailyLimit: -1 }, { cumulativeLimit: 1.5 }, { sharerName: 'Kim', peopleLimit: 99 }]) {
-      expect(changeRules(state, bad).ok, JSON.stringify(bad)).toBe(false)
-    }
-  })
-
-  it('makes a link that reads back as the invite', async () => {
-    const { state, value } = must(createInvite(await freshState(), at(NOW), draft({ places: 3 })))
-    const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
-    const row = offerRow(state, sharedModel(), facts())
-    const links = await inviteLinks(state, value, Array.from({ length: 12 }, () => row), key.publicKey)
-    const back = await readInvite(links.link, NOW)
-    expect(back).toMatchObject({ result: 'ok', expired: false, invite: { snapshot: { sharerName: 'Sam', modelCount: 12, places: 3 } } })
-    expect(back.result === 'ok' && back.invite.snapshot.modelNames).toHaveLength(8)
-  })
+it('a link reads back as the invite it was made for', async () => {
+  const { state, value } = shared(await freshState(), { places: 3 })
+  const key = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])
+  const row = offerRow(rules(), sharedModel(), facts())
+  const links = await inviteLinks(state, value, Array.from({ length: 12 }, () => row), key.publicKey)
+  const back = await readInvite(links.link, NOW)
+  expect(back).toMatchObject({ result: 'ok', expired: false, invite: { snapshot: { sharerName: 'Sam', modelCount: 12, places: 3 } } })
+  expect(back.result === 'ok' && back.invite.snapshot.modelNames).toHaveLength(8)
 })

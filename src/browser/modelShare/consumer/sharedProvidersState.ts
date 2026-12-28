@@ -86,6 +86,7 @@ export type InviteRefusal =
   | 'version_mismatch'
   | 'relay_unreachable'
   | 'sharer_offline'
+  | 'paused'
   | 'stopped'
 
 export type AddOutcome =

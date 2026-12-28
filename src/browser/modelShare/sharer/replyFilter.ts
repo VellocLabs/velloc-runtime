@@ -76,6 +76,9 @@ export function readFailure(error: StreamError): StreamFailure {
     }),
   )
   const httpStatus = error.httpStatus ?? verdict?.status
+  const failed = failureCode(error, verdict, httpStatus)
+  // A router that ended the request has nobody left to send it to: another try now is of no use.
+  const code = error.route && 'stop' in error.route && (failed === 'provider_failed' || failed === 'provider_busy') ? 'provider_refused' : failed
   const statusClass = httpStatus === undefined ? 0 : Math.floor(httpStatus / 100)
   const retryAfterMs = verdict?.retryAfterMs
   return {
@@ -84,7 +87,7 @@ export function readFailure(error: StreamError): StreamFailure {
     chunk: {
       type: 'error',
       error: {
-        code: failureCode(error, verdict, httpStatus),
+        code,
         ...(statusClass === 4 || statusClass === 5 ? { statusClass } : {}),
         ...(retryAfterMs !== undefined && retryAfterMs > 0 ? { retryAfterSeconds: Math.ceil(retryAfterMs / 1000) } : {}),
       },

@@ -82,7 +82,9 @@ const placeOf = (invite: Invite): Place => ({
   redeemCode: base64UrlEncode(invite.redeemCode),
 })
 
-const isUnreached = (failure: LinkFailure): boolean => failure === 'sharer_offline' || failure === 'relay_unreachable'
+/** What may be the relay's word alone, and so says nothing for good. */
+const isUnreached = (failure: SharedFailure): boolean =>
+  failure === 'sharer_offline' || failure === 'relay_unreachable' || failure === 'paused'
 
 function refusalOf(failure: LinkFailure): InviteRefusal {
   switch (failure) {
@@ -91,6 +93,7 @@ function refusalOf(failure: LinkFailure): InviteRefusal {
     case 'name_needed':
     case 'relay_unreachable':
     case 'sharer_offline':
+    case 'paused':
       return failure
     case 'version_mismatch':
     case 'version_differs':
@@ -136,8 +139,7 @@ export function createSharedProvidersService(ports: SharedProvidersPorts): Share
   const noteFailure = (id: string, failure: SharedFailure): void => {
     const status = statusOfFailure(failure)
     if (failure === 'revoked' || failure === 'expired') dropRequests(store.get(id)?.credentialId)
-    const reached = failure !== 'relay_unreachable' && failure !== 'sharer_offline'
-    note(id, { ...(status ? { status } : {}), checkedAt: nowMs(), ...(reached ? { onlineAt: nowMs() } : {}) })
+    note(id, { ...(status ? { status } : {}), checkedAt: nowMs(), ...(isUnreached(failure) ? {} : { onlineAt: nowMs() }) })
   }
 
   // ---- connections --------------------------------------------------------------

@@ -38,6 +38,7 @@ import {
   resetProviderRouters,
   type RouteEvent,
 } from '../models/drivers/providerRouter'
+import { setRouteTerms } from '../models/drivers/routeTerms'
 import { registerProviderDriver } from '../models/drivers/driverRegistry'
 import type { DriverStreamEvent, ProviderDriver } from '../models/drivers/driverTypes'
 import { withModelProviders } from '../models/drivers/driverTransport'
@@ -150,6 +151,13 @@ describe('createModProviderRouter over the provider mod runtime', () => {
       callId: 'call-7',
       request: { tools: true, images: false, documents: false },
     })
+  })
+
+  it('shows the module only the peers the terms of a call leave', async () => {
+    const requestContext = { ...CONTEXT }
+    setRouteTerms(requestContext, { providers: new Set(['relay-b']), keepsTier: true, sent: () => undefined })
+    const router = createModProviderRouter(routerRuntime(FIRST_FREE), ROUTER, () => PEERS)
+    expect(await router.route({ ...first(), requestContext }, signal())).toEqual({ provider: 'relay-b', model: 'm', seen: 1 })
   })
 
   it('rejects naming provider.route when the first send overruns the budget', async () => {

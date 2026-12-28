@@ -12,6 +12,7 @@
  * `undefined`, "no answer".
  */
 import type { ProviderRouter, RouteAnswer, RouteEvent, RouteOutcomeEvent } from '../../models/drivers/providerRouter'
+import { routeTermsOf } from '../../models/drivers/routeTerms'
 import type { ProviderSeamRuntime } from './providerSeamAdapter'
 import { providerStateOf } from '../../models/drivers/providerHealthLedger'
 import type { Peer, PeersTableFor, ProviderState } from './nouns/providerPeersTypes'
@@ -47,7 +48,8 @@ export function createModProviderRouter(
     const key = event.requestContext as object
     const held = peersOfCall.get(key)
     if (!held || event.attempt === 1) {
-      const table = withoutIcons(peersTableFor(providerId))
+      const terms = routeTermsOf(key)
+      const table = withoutIcons(peersTableFor(providerId)).filter(peer => !terms || terms.providers.has(peer.id))
       peersOfCall.set(key, { table, failed: new Set() })
       return table
     }

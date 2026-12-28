@@ -8,12 +8,14 @@ import {
   HALF_ACTIONS, MODEL_SHARE_RELAY, createModelShareGate, registerModelShareGate, relayBaseFrom, type ModelShareGateDeps,
 } from '../../browser/modelShare/modelShareGate'
 import { MODEL_SHARING_FILE, shareFilesOver, startSharerHalf } from '../../browser/modelShare/sharer/sharerHalf'
+import { addCost } from '../../browser/modelShare/sharer/spending'
 import { CapabilityRegistry, TopicBroker } from '../../browser/runtimeHub'
 import type { RuntimeContext } from '../../browser/runtimeHub/types'
 import { MODEL_SHARING_TOPIC } from '../../browser/modelShare/modelSharingState'
 import type { SharerView } from '../../browser/modelShare/sharer/sharerView'
 import { normalizeSettings } from '../../settings/settingsNormalize'
 import { makeRig } from '../_helpers/runtimeHubRig'
+import { credential, freshState, shared, sourceOf } from './sharer/fixtures'
 import { SRC, staticClosure, staticImportPath, stripComments } from '../_helpers/staticImportGraph'
 
 beforeEach(() => __setUiChannelForTest('beta'))
@@ -317,28 +319,58 @@ describe('the stored file', () => {
     expect(second.state()).toEqual(first.state())
   })
 
+  it('copies through the host, and says so when the host cannot, never answers or is not there', async () => {
+    const files = hostFiles()
+    const write = vi.fn()
+    let bridged = true
+    const context = () => ({ ...files.context(), ...(bridged ? { webUiBridge: { directBridge: bridge } } : {}) }) as unknown as RuntimeContext
+    const bridge = { request: write }
+    const half = await startSharerHalf(context, { runtimeVersion: 't', models: sourceOf() })
+    write.mockReset()
+    write.mockResolvedValueOnce({ ok: true, result: { ok: true } })
+    expect(await half.act('copyText', { text: 'a link' })).toEqual({ ok: true, copied: true })
+    expect(write.mock.calls[0]![0]).toMatchObject({ route: { capability: 'ui', action: 'writeClipboard' }, payload: { text: 'a link' } })
+    write.mockResolvedValueOnce({ ok: false, error: { message: 'no' } })
+    expect(await half.act('copyText', { text: 'a link' })).toMatchObject({ copied: false })
+    write.mockRejectedValueOnce(new Error('gone'))
+    expect(await half.act('copyText', { text: 'a link' })).toMatchObject({ copied: false })
+    write.mockReturnValueOnce(new Promise(() => {}))
+    expect(await half.act('copyText', { text: 'a link' })).toMatchObject({ copied: false })
+    bridged = false
+    expect(await half.act('copyText', { text: 'a link' })).toMatchObject({ copied: false })
+    await half.dispose()
+  })
+
   it('tells several changes at once, only a view that differs, the end of a day, and nothing once stopped', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: new Date(2031, 4, 6, 23, 0) })
     try {
-      const names: string[] = []
-      const half = await startSharerHalf(hostFiles().context, { runtimeVersion: 't', onView: () => names.push(half.view().rules.sharerName) })
+      const files = hostFiles()
+      await (await startSharerHalf(files.context, { runtimeVersion: 't' })).dispose()
+      const made = shared(await freshState())
+      const person = credential(made.value.id)
+      const used = addCost({ ...made.state, credentials: [person] }, Date.now(), `invite:${person.id}`, 500)
+      files.disk.set([...files.disk.keys()][0]!, new TextEncoder().encode(JSON.stringify(used)))
+      const seen: string[] = []
+      const half = await startSharerHalf(files.context, {
+        runtimeVersion: 't', onView: () => seen.push(`${half.view().shares[0]!.label} ${half.view().roster[0]!.usedToday}`),
+      })
+      const { id, label } = half.view().shares[0]!
       await vi.advanceTimersByTimeAsync(60)
-      expect(names).toEqual([''])
-      for (const sharerName of ['A', 'Al', 'Ada']) await half.act('setRules', { sharerName })
-      expect(names).toHaveLength(1)
+      const first = seen.length
+      for (const next of ['B', 'Be', 'Bea']) await half.act('changeShare', { id, label: next })
+      expect(seen).toHaveLength(first)
       await vi.advanceTimersByTimeAsync(60)
-      expect(names).toEqual(['', 'Ada'])
-      await half.act('setRules', { sharerName: 'Ada' })
+      expect(label).not.toBe('Bea')
+      expect(seen.slice(first)).toEqual(['Bea 5'])
+      await half.act('changeShare', { id, label: 'Bea' })
       await vi.advanceTimersByTimeAsync(60)
-      expect(names).toHaveLength(2)
-      const { resetsAt } = half.view().today
+      expect(seen).toHaveLength(first + 1)
       await vi.advanceTimersByTimeAsync(3_600_000)
-      expect(names).toHaveLength(3)
-      expect(half.view().today.resetsAt).toBeGreaterThan(resetsAt)
-      await half.act('setRules', { sharerName: 'Bo' })
+      expect(seen.slice(first)).toEqual(['Bea 5', 'Bea 0'])
+      await half.act('changeShare', { id, label: 'Bo' })
       await half.dispose()
       await vi.advanceTimersByTimeAsync(25 * 3_600_000)
-      expect(names).toHaveLength(3)
+      expect(seen).toHaveLength(first + 2)
     } finally {
       vi.useRealTimers()
     }

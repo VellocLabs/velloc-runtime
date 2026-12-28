@@ -49,6 +49,7 @@ import {
   withoutMedia,
   type MediaKinds,
 } from './routedMedia'
+import { routeTermsOf } from './routeTerms'
 import type { RouteDecision, RouteLeg, RoutedSend, StreamRouting } from './routedStream'
 import { timingColumns } from './streamTiming'
 import { requestLogCallerOf, type RequestLogCaller, type RequestLogRow } from '../usage/requestLogStore'
@@ -189,6 +190,7 @@ export function routeCall(
 ): StreamRouting {
   const call = routeCallOf(payload)
   const rowModel = payload.model ?? ''
+  const terms = routeTermsOf(payload.requestContext)
   const facts: RouteAnswerFacts = {
     routerId,
     routesTo: bounds.routesTo,
@@ -198,6 +200,7 @@ export function routeCall(
     managedByOf: provider => getProviderDefinition(provider)?.catalogMod?.managedBy,
     serves: (provider, model) =>
       resolveProviderSpec(provider, deps.runtimeConfig, resolveModelId(provider, model)) !== undefined,
+    ...(terms ? { allowed: (provider: string) => terms.providers.has(provider) } : {}),
     knownModel,
   }
 
@@ -236,7 +239,7 @@ export function routeCall(
     // tells its own provider how its request ended.
     const { [OUTCOME_CALL_FIELD]: _call, providerBodyExtension: _extension, ...rest } =
       payload as BridgeModelRequestPayload & Record<string, unknown>
-    const tier = tierForTarget(target.effort ?? thinkingTierOf(payload), listedTiers(target.provider, model))
+    const tier = tierForTarget((terms?.keepsTier ? undefined : target.effort) ?? thinkingTierOf(payload), listedTiers(target.provider, model))
     const extension = buildThinkingBodyExtension(target.provider, tier, payload.maxOutputTokens ?? 0, model)
     // A leg built for a target the call has not moved to yet is not sent now.
     if (target === call.target) call.sentTier = tier
@@ -346,7 +349,9 @@ export function routeCall(
       if (target === call.target) call.sentTier = tier
     },
     sent(send) {
-      recordRequest(logRowOf(routerId, rowModel, requestLogCallerOf(payload.requestContext), call, send), deps.logVia)
+      const row = logRowOf(routerId, rowModel, requestLogCallerOf(payload.requestContext), call, send)
+      if (terms) terms.sent(row)
+      else recordRequest(row, deps.logVia)
     },
     ended(ending) {
       if (!router.outcome || !ending.target) return

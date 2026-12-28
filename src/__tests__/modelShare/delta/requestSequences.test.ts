@@ -270,7 +270,7 @@ describe('when the two sides do not hold the same', () => {
       expect(await send()).toMatchObject({ how: ['change'], failure })
     }
     const { state } = pair
-    pair.state = { ...state, models: state.models.map(model => ({ ...model, shared: false })) }
+    pair.state = { ...state, invites: state.invites.map(share => ({ ...share, rules: { ...share.rules!, models: [] } })) }
     await refusedAs('model_not_shared')
     pair.state = { ...state, credentials: state.credentials.map(one => ({ ...one, paused: true })) }
     await refusedAs('paused')

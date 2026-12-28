@@ -7,22 +7,20 @@ import {
   type ShareRequestLimits,
   type ShareRequests,
 } from '../../../browser/modelShare/sharer/shareRequests'
+import { changeShare, pauseShare } from '../../../browser/modelShare/sharer/people'
 import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost, spentToday } from '../../../browser/modelShare/sharer/spending'
-import { sourceOf as models, facts, fakeProvider, freshState, mint, sharedModel, textDelta, usageDelta, NOW, type FakeProvider } from './fixtures'
-import type { SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
+import {
+  sourceOf as models, at, credential, facts, fakeProvider, freshState, mint, must, shared, sharedModel, textDelta, usageDelta, NOW, type FakeProvider,
+} from './fixtures'
+import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
 import type { ModelShareStreamStartReply } from '../../../browser/modelShare/wire'
+import { routeTermsOf } from '../../../models/drivers/routeTerms'
 import { isExemptFromMasking } from '../../../models/masking/maskingExemption'
 import type { RequestLogRow } from '../../../models/usage/requestLogStore'
 import { quiet, until } from '../channel/harness'
 
 const FAST: ShareRequestLimits = { ...SHARE_REQUEST_LIMITS, waitMs: 60, gatherMs: 5, readWaitMs: 200, unreadMs: 400 }
-
-const credential = (patch: Partial<ShareCredential> = {}): ShareCredential => ({
-  id: mint(16), kind: 'invite', inviteId: mint(16), name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
-  dailyAllowance: 30_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
-  nameTyped: false, ownName: null, system: null, isNew: false, group: null, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ...patch,
-})
 
 type World = {
   state: ShareState
@@ -35,15 +33,17 @@ type World = {
   ada: Caller
   bob: Caller
   row: string
+  share: string
 }
 let world: World
 
-const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; state?: Partial<ShareState> } = {}): Promise<World> => {
-  const [ada, bob] = [credential(options.ada), credential({ name: 'Bob' })]
+const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Partial<SharableModel>; ada?: Partial<ShareCredential>; source?: Partial<ModelSource> } = {}): Promise<World> => {
   const model = sharedModel()
+  const share = shared(await freshState(), {}, [model])
+  const [ada, bob] = [credential(share.value.id, options.ada), credential(share.value.id, { name: 'Bob' })]
   const provider = fakeProvider()
   const made = {
-    state: await freshState({ credentials: [ada, bob], models: [model], ...options.state }),
+    state: { ...share.state, credentials: [ada, bob] }, share: share.value.id,
     provider, rows: [], ended: [], spots: new Set<string>(), away: false, row: model.row,
     ada: { connectionId: 'c-ada', credentialId: ada.id, signal: new AbortController().signal },
     bob: { connectionId: 'c-bob', credentialId: bob.id, signal: new AbortController().signal },
@@ -52,7 +52,7 @@ const setUp = async (options: { limits?: Partial<ShareRequestLimits>; model?: Pa
     state: () => made.state,
     credential: id => made.state.credentials.find(row => row.id === id),
     apply: async step => { made.state = step(made.state) },
-    models: models(facts(options.model)),
+    models: { ...models(facts(options.model)), ...options.source },
     send: () => (made.away ? null : provider.via),
     record: row => made.rows.push(row),
     takeSpot: (_id, reply) => made.spots.size < 3 && !!made.spots.add(reply),
@@ -76,7 +76,7 @@ const started = async (caller = world.ada, patch: object = {}): Promise<string> 
   return reply.stream
 }
 const refusal = (reply: ModelShareStreamStartReply): string | null => (reply.ok ? null : reply.refusal)
-const spent = (caller = world.ada): number => spentToday(world.state, NOW * 1000).of(`invite:${caller.credentialId}`)
+const spent = (caller = world.ada): number => spentToday(world.state, NOW * 1000)(`invite:${caller.credentialId}`)
 
 describe('what is sent', () => {
   it('is this side\u2019s own provider, model and context with the consumer\u2019s words', async () => {
@@ -118,9 +118,12 @@ describe('what is refused', () => {
     expect(world.provider.calls).toEqual([])
   })
 
-  it('is a model that is not ticked, unknown, or cannot be shared', async () => {
+  it('is a model that is unknown, taken out, of another share, or cannot be shared', async () => {
     expect(refusal(await start(world.ada, { row: mint(16) }))).toBe('model_not_shared')
-    world.state = { ...world.state, models: world.state.models.map(model => ({ ...model, shared: false })) }
+    const other = shared(world.state)
+    world.state = other.state
+    expect(refusal(await start(world.ada, { row: other.value.rules!.models[0]!.row }))).toBe('model_not_shared')
+    world.state = must(changeShare(world.state, at(NOW), world.share, { models: [sharedModel()] })).state
     expect(refusal(await start())).toBe('model_not_shared')
     world = await setUp({ model: { unshareable: 'mod_hooks' } })
     expect(refusal(await start())).toBe('model_not_shared')
@@ -139,9 +142,17 @@ describe('what is refused', () => {
     expect(refusal(await start(world.bob))).toBeNull()
   })
 
-  it('is everyone once the cumulative limit is reached', async () => {
-    world.state = addCost({ ...world.state, cumulativeLimit: 1 }, NOW * 1000, 'someone', 100)
-    expect(refusal(await start(world.bob))).toBe('paused')
+  it('is everyone of a share that is paused or reached its total limit, and nobody else', async () => {
+    const other = shared(world.state, {}, [sharedModel()])
+    const eve = credential(other.value.id, { name: 'Eve' })
+    const whole = { ...other.state, credentials: [...other.state.credentials, eve] }
+    const eves = { ...world.ada, connectionId: 'c-eve', credentialId: eve.id }
+    const spent = must(changeShare(whole, at(NOW), world.share, { totalLimit: 1 })).state
+    for (const state of [must(pauseShare(whole, world.share, true)).state, addCost(spent, NOW * 1000, `invite:${world.ada.credentialId}`, 100)]) {
+      world.state = state
+      expect(refusal(await start(world.bob))).toBe('paused')
+      expect(refusal(await start(eves, { row: other.value.rules!.models[0]!.row }))).toBeNull()
+    }
   })
 
   it('is everyone while the host is away or every spot is taken, and holds nothing back', async () => {
@@ -282,6 +293,53 @@ describe('what a stream costs', () => {
     world.provider.calls[1]!.push([textDelta('Hi'), broken], true)
     await until(() => expect(world.rows).toHaveLength(2))
     expect(spent()).toBeGreaterThanOrEqual(1000)
+  })
+})
+
+describe('a model of a router', () => {
+  const ROUTE = { providerId: 'acme', router: true, listPrice: null } as const
+  const send = (patch: Partial<RequestLogRow>): RequestLogRow =>
+    ({ startedMs: 1, durationMs: 1, provider: 'free', model: 'f-1', outcome: 'ok', router: { provider: 'acme', row: 'r' }, ...patch })
+  const terms = () => routeTermsOf(world.provider.calls[0]!.payload.requestContext)!
+
+  beforeEach(async () => {
+    world = await setUp({
+      model: ROUTE,
+      source: {
+        membersOf: async () => new Set(['free', 'dear']),
+        priceAt: async provider => (provider === 'dear' ? { input: 100, output: 100, cacheRead: 100 } : { input: 1, output: 2, cacheRead: 0.1 }),
+      },
+    })
+  })
+
+  it('goes only where the router may send what is shared, at no higher effort than asked', async () => {
+    await started(world.ada, { thinkingTier: 'low' })
+    expect([...terms().providers]).toEqual(['free', 'dear'])
+    expect(terms().keepsTier).toBe(true)
+    expect(world.provider.calls[0]!.payload).toMatchObject({ thinkingTier: 'low' })
+  })
+
+  it('is counted per send at the price of the model that got it, with a usage row each', async () => {
+    const id = await started()
+    terms().sent(send({ provider: 'dear', outcome: 'failed', usage: { inputTokens: 3 } }))
+    terms().sent(send({}))
+    world.provider.calls[0]!.push([textDelta('Hi'), usageDelta(10, 5)], true)
+    await until(() => expect(world.rows).toHaveLength(2))
+    expect(world.rows).toMatchObject([
+      { provider: 'dear', outcome: 'failed', costMicros: 300 },
+      { provider: 'free', outcome: 'ok', costMicros: 20, usage: { inputTokens: 10, outputTokens: 5 } },
+    ])
+    expect(world.rows.every(row => row.person === `invite:${world.ada.credentialId}`)).toBe(true)
+    expect(spent()).toBe(320)
+    const said = JSON.stringify(await world.requests.read(world.ada, { stream: id }))
+    expect(said).not.toMatch(/free|dear|f-1/)
+  })
+
+  it('costs nothing and leaves no row when the router sent it nowhere', async () => {
+    await started()
+    world.provider.calls[0]!.push([{ type: 'error', error: { type: 'provider_error', message: 'no member is left', route: { stop: true } } }], true)
+    await until(() => expect(world.spots.size).toBe(0))
+    expect([world.rows, spent()]).toEqual([[], 0])
   })
 })
 

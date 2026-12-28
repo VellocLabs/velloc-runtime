@@ -3,21 +3,25 @@
  * (F-47). A request passes, in this order: who asks and whether they may now;
  * its turn, one of a person at a time; the sending rate; the request rate; the
  * whole request, its format and size (`requestIntake`); its model; a place to
- * run in; the three limits; a spot. Only then is it built and sent, on the
+ * run in; the two limits; a spot. Only then is it built and sent, on the
  * same path as this person's own requests. A refused one leaves nothing
  * reserved.
  *
  * A stream belongs to the connection that started it: no other can read or
  * cancel it, and it is cancelled when the connection ends or nobody reads it.
- * However it ends, its cost is counted once and one usage row is written.
+ * However it ends, its cost is counted once and one usage row is written; for
+ * a router's model, one row per send, each at the price of the model it went to.
  *
  * Security: of what the consumer sent only a `ShareRequest` goes on. Provider,
  * model, body fields and request context are this side's own, and what comes
- * back passes `shareChunk`.
+ * back passes `shareChunk`. A router is held to the providers that may be shared,
+ * and the consumer is not told where it sent.
  */
 import { resolveCustomProviderRequest } from '../../../config/customProviderRegistry'
 import { resolveModelId } from '../../../config/nexusModelConfig/modelEntryResolution'
 import { resolveModelRequestFields } from '../../../engine/turn/modelRequestFields'
+import { routeCallOf } from '../../../models/drivers/providerRouteCall'
+import { setRouteTerms } from '../../../models/drivers/routeTerms'
 import { takeStreamTimings, timingColumns } from '../../../models/drivers/streamTiming'
 import { exemptFromMasking } from '../../../models/masking/maskingExemption'
 import type { RequestLogRow } from '../../../models/usage/requestLogStore'
@@ -40,9 +44,9 @@ import { createRequestGate, type RequestGateLimits } from './requestGate'
 import { createRequestIntake, type RequestIntakeLimits } from './requestIntake'
 import type { ShareRequest } from './requestReader'
 import { allowedTiers, liveModel, tierFor, type LiveModel, type ModelSource } from './sharedModels'
-import { markUsed, standingOf, type Standing } from './people'
-import { identityOf, type ShareCredential, type ShareState } from './shareState'
-import { addCost, costMicros, cumulativeReached, reserve, type TokenCounts } from './spending'
+import { markUsed, shareOf, standingOf, type Standing } from './people'
+import { identityOf, type ShareCredential, type ShareRules, type ShareState } from './shareState'
+import { addCost, costMicros, limitReached, reserve, type EffectivePrice, type TokenCounts } from './spending'
 
 export type ShareRequestLimits = RequestGateLimits & RequestIntakeLimits & {
   /** How long a start waits for the same person's last one to be answered. */
@@ -121,6 +125,9 @@ export type ShareRequests = {
   dispose(): Promise<void>
 }
 
+/** `members`: where the model's router may send it; null for a model of any other provider. */
+type AskedModel = LiveModel & { members: ReadonlySet<string> | null }
+
 type Ending = Pick<RequestLogRow, 'outcome' | 'failureKind' | 'httpStatus'>
 
 type Stream = {
@@ -146,6 +153,8 @@ type Stream = {
   changed: Set<() => void>
   replyBytes: number
   usage: ModelShareUsage | null
+  /** A router's sends that are over. */
+  sends: RequestLogRow[]
   counted: Promise<void>
 }
 
@@ -168,6 +177,9 @@ const mergeUsage = (before: ModelShareUsage | null, reported: ModelShareUsage): 
 const originOf = ({ providerId = '', model = '' }: Pick<BridgeModelRequestPayload, 'providerId' | 'model'>): SignatureOrigin =>
   ({ providerId, modelId: resolveModelId(providerId, model) })
 
+const usageOf = (tokens: TokenCounts): RequestLogRow['usage'] =>
+  ({ inputTokens: tokens.input, outputTokens: tokens.output, cacheReadTokens: tokens.cacheRead, cacheWriteTokens: tokens.cacheWrite })
+
 const pause = (ms: number): Promise<void> => new Promise(resolve => setTimeout(resolve, ms))
 
 const isStreamRef = (value: unknown, keys: readonly string[]): value is { stream: string; waitMs?: number } => {
@@ -180,20 +192,23 @@ const isStreamRef = (value: unknown, keys: readonly string[]): value is { stream
 export function createShareRequests(ports: ShareRequestPorts, limits: ShareRequestLimits = SHARE_REQUEST_LIMITS): ShareRequests {
   const gate = createRequestGate(limits, () => ports.now())
   const streams = new Map<string, Stream>()
-  const held = new Map<string, number>()
+  /** Reserved by requests still running, by identity. */
+  const held = new Map<string, { share: string; micros: number }>()
   /** One made-up session per person: nothing of the consumer's own ids reaches a provider. */
   const sessions = new Map<string, string>()
+  /** By row: the price of the model a router last sent it to, to reserve the next request at. */
+  const routedPrices = new Map<string, EffectivePrice>()
   const counting = new Set<Promise<void>>()
   const line = createRequestGate({ perMinute: Infinity, perPerson: 1, total: Infinity, waiting: 1, waitMs: limits.lineWaitMs }, () => ports.now())
   const sending = createPace(limits.upload, limits.startHoldMs, () => ports.now())
   const receiving = createPace(limits.download, limits.readHoldMs, () => ports.now())
   let disposed = false
 
-  const hold = (identity: string, micros: number): (() => void) => {
-    held.set(identity, (held.get(identity) ?? 0) + micros)
+  const hold = (identity: string, share: string, micros: number): (() => void) => {
+    held.set(identity, { share, micros: (held.get(identity)?.micros ?? 0) + micros })
     return () => {
-      const left = held.get(identity)! - micros
-      if (left > 0) held.set(identity, left)
+      const left = held.get(identity)!.micros - micros
+      if (left > 0) held.set(identity, { share, micros: left })
       else held.delete(identity)
     }
   }
@@ -201,33 +216,42 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   const refuse = (refusal: ShareRefusal, busyMs = 0): ModelShareStreamStartReply =>
     ({ ok: false, refusal, ...(refusal === 'busy' ? { retryAfterSeconds: Math.max(BUSY_RETRY_SECONDS, Math.ceil(busyMs / 1000)) } : {}) })
 
-  /** The caller's credential, or why it may not ask for anything now. */
-  const checkCaller = (credentialId: string): { credential: ShareCredential } | { refusal: ShareRefusal } => {
+  /** The caller's credential and the rules of its share, or why it may not ask for anything now. */
+  const checkCaller = (credentialId: string): { credential: ShareCredential; share: ShareRules } | { refusal: ShareRefusal } => {
     const credential = ports.credential(credentialId)
-    const standing = credential ? standingOf(credential, Math.floor(ports.now() / 1000)) : 'revoked'
+    const standing = credential ? standingOf(ports.state(), credential, Math.floor(ports.now() / 1000)) : 'revoked'
     if (standing === 'revoked' || standing === 'expired') ports.endAccess(credentialId, standing)
     if (!credential || standing !== 'usable') return { refusal: standing === 'usable' ? 'revoked' : standing }
-    return cumulativeReached(ports.state()) ? { refusal: 'paused' } : { credential }
+    const share = shareOf(ports.state(), credential.share)
+    return !share || limitReached(share) ? { refusal: 'paused' } : { credential, share }
   }
 
   const hasAccess = (credentialId: string): boolean => {
     const credential = ports.credential(credentialId)
-    const standing = credential ? standingOf(credential, Math.floor(ports.now() / 1000)) : 'revoked'
+    const standing = credential ? standingOf(ports.state(), credential, Math.floor(ports.now() / 1000)) : 'revoked'
     return standing !== 'revoked' && standing !== 'expired'
   }
 
   const intake = createRequestIntake(limits, hasAccess)
 
-  const findModel = async (row: string): Promise<LiveModel | null> => {
-    const ticked = (): LiveModel['model'] | undefined => ports.state().models.find(model => model.row === row && model.shared)
-    const model = ticked()
+  /** Security: only among the models of this person's own share. */
+  const findModel = async (credentialId: string, row: string): Promise<AskedModel | null> => {
+    const chosen = (): LiveModel['model'] | undefined => {
+      const credential = ports.credential(credentialId)
+      return credential && shareOf(ports.state(), credential.share)?.models.find(model => model.row === row)
+    }
+    const model = chosen()
     const facts = model ? await ports.models.find(model.providerId, model.modelId) : null
-    // Unticked or changed while its facts were read: the state now is what counts.
-    const current = ticked()
-    return current ? liveModel(current, facts) : null
+    const members = model && facts?.router ? await ports.models.membersOf(model.providerId) : null
+    // Taken out or changed while its facts were read: the state now is what counts.
+    const current = chosen()
+    const live = current ? liveModel(current, facts) : null
+    return live && { ...live, members }
   }
 
-  const buildPayload = (credentialId: string, request: ShareRequest, live: LiveModel, maxOutputTokens: number): BridgeModelRequestPayload => {
+  const buildPayload = (
+    credentialId: string, share: ShareRules, request: ShareRequest, live: AskedModel, maxOutputTokens: number, sends: RequestLogRow[],
+  ): BridgeModelRequestPayload => {
     const { facts, model } = live
     const custom = resolveCustomProviderRequest(model.providerId)
     const providerId = custom?.providerId ?? model.providerId
@@ -235,23 +259,30 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       model: model.modelId,
       providerId: model.providerId,
       ...(custom ? { thinkingProviderId: custom.thinkingProviderId } : {}),
-      thinkingTier: tierFor(allowedTiers(ports.state(), model, facts), facts, request.thinkingTier),
+      thinkingTier: tierFor(allowedTiers(share, model, facts), facts, request.thinkingTier),
       maxOutputTokensOverride: maxOutputTokens,
     })
     let sessionId = sessions.get(credentialId)
     if (!sessionId) sessions.set(credentialId, (sessionId = crypto.randomUUID()))
     const requestContext: BridgeModelRequestContext = { sessionId, purpose: 'other', querySource: SHARED_SOURCE }
     exemptFromMasking(requestContext)
-    return {
+    if (live.members) {
+      const keepsTier = share.effortCapped || model.highestTier !== null
+      setRouteTerms(requestContext, { providers: live.members, keepsTier, sent: row => sends.push(row) })
+    }
+    const payload: BridgeModelRequestPayload & { thinkingTier?: string } = {
       messages: restoreSignatures(request.messages, originOf({ providerId, model: model.modelId }), request.row),
       ...(request.system.length > 0 ? { systemPrompt: request.system } : {}),
       ...(request.tools.length > 0 ? { tools: request.tools } : {}),
       providerId,
       model: model.modelId,
       maxOutputTokens: fields.maxOutputTokens,
+      ...(fields.thinkingTier ? { thinkingTier: fields.thinkingTier } : {}),
       ...(fields.providerBodyExtension ? { providerBodyExtension: fields.providerBodyExtension } : {}),
       requestContext,
     }
+    if (live.members) routeCallOf(payload).contextTokens = request.estimatedInputTokens
+    return payload
   }
 
   const wake = (stream: Stream): void => {
@@ -336,6 +367,18 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     }
   }
 
+  /** A router's sends as usage rows. What the reply used is the last one's; an earlier one has what it reported before it failed. */
+  const routedRows = (row: string, person: string, sends: readonly RequestLogRow[], replied: RequestLogRow['usage']): Promise<RequestLogRow[]> =>
+    Promise.all(sends.map(async (send, at) => {
+      const last = at === sends.length - 1
+      const usage = (last ? replied : send.usage) ?? {}
+      const price = await ports.models.priceAt(send.provider, send.model)
+      if (last) routedPrices.set(row, price)
+      const { inputTokens = 0, outputTokens = 0, cacheReadTokens = 0, cacheWriteTokens = 0 } = usage
+      const micros = costMicros(price, { input: inputTokens, output: outputTokens, cacheRead: cacheReadTokens, cacheWrite: cacheWriteTokens })
+      return { ...send, usage, person, costMicros: micros }
+    }))
+
   const stop = (stream: Stream): void => {
     clearTimeout(stream.unread)
     streams.delete(stream.id)
@@ -392,7 +435,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
   }
 
   const serve = async (caller: Caller, identity: string, request: ShareRequest): Promise<ModelShareStreamStartReply> => {
-    if (!(await findModel(request.row))) return refuse('model_not_shared')
+    if (!(await findModel(caller.credentialId, request.row))) return refuse('model_not_shared')
 
     const leaveGate = await gate.admit(identity, caller.signal)
     if (!leaveGate) return refuse('busy')
@@ -403,7 +446,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
     }
     let asked: { id: string; label: string } | null = null
     try {
-      const live = await findModel(request.row)
+      const live = await findModel(caller.credentialId, request.row)
       const via = ports.send()
       // Things may have changed while it waited; from here to the send nothing else runs.
       const now = checkCaller(caller.credentialId)
@@ -413,11 +456,13 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         release()
         return refuse(refusal ?? 'busy')
       }
-      const total = Array.from(held.values()).reduce((sum, micros) => sum + micros, 0)
-      const reserved = reserve(ports.state(), ports.now(), { person: held.get(identity) ?? 0, total }, {
+      const { credential, share } = now
+      const together = Array.from(held.values()).reduce((sum, one) => (one.share === credential.share ? sum + one.micros : sum), 0)
+      const reserved = reserve(ports.state(), ports.now(), { person: held.get(identity)?.micros ?? 0, share: together }, {
+        share,
         identity,
-        dailyAllowance: now.credential.dailyAllowance,
-        price: live.price,
+        dailyAllowance: credential.dailyAllowance,
+        price: routedPrices.get(live.model.row) ?? live.price,
         inputTokens: request.estimatedInputTokens,
         maxOutputTokens: Math.min(request.maxOutputTokens ?? live.facts.defaultOutputTokens, live.facts.maxOutputTokens),
       })
@@ -425,7 +470,7 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         release()
         return refuse(reserved.refusal)
       }
-      undo.push(hold(identity, reserved.micros))
+      undo.push(hold(identity, credential.share, reserved.micros))
       const id = crypto.randomUUID()
       if (!ports.takeSpot(caller.credentialId, id, live.facts.displayName)) {
         release()
@@ -436,14 +481,15 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
       const startedMs = ports.now()
       const provider = { id: live.model.providerId, label: live.facts.providerLabel }
       asked = provider
-      const outgoing = buildPayload(caller.credentialId, request, live, reserved.maxOutputTokens)
+      const sends: RequestLogRow[] = []
+      const outgoing = buildPayload(caller.credentialId, share, request, live, reserved.maxOutputTokens, sends)
       const { streamId } = (await ask(via, 'streamStart', outgoing)) as { streamId: string }
       let halt!: () => void
       const stopped = new Promise<null>(resolve => { halt = () => resolve(null) })
       const stream: Stream = {
         id, identity, stopped, halt, connectionId: caller.connectionId, row: request.row, origin: originOf(outgoing), via, upstream: streamId,
         buffer: [], buffered: 0, ended: false, stopping: false, reading: false, unread: undefined, changed: new Set(),
-        replyBytes: 0, usage: null, counted: Promise.resolve(),
+        replyBytes: 0, usage: null, sends, counted: Promise.resolve(),
       }
 
       const finish = async (): Promise<void> => {
@@ -455,30 +501,32 @@ export function createShareRequests(ports: ShareRequestPorts, limits: ShareReque
         }
         const tokens = tokensOf(stream, request, ending.outcome === 'ok')
         // Turned away, or never sent: the provider charges nothing for it.
-        const micros = unanswered ? 0 : costMicros(live.price, tokens)
+        const usage = unanswered ? {} : usageOf(tokens)
+        const { sessionId, purpose, querySource } = outgoing.requestContext!
+        const rows: RequestLogRow[] = live.members
+          ? await routedRows(live.model.row, identity, stream.sends, usage)
+          : [{
+              startedMs,
+              durationMs: ports.now() - startedMs,
+              sessionId,
+              provider: live.model.providerId,
+              model: live.model.modelId,
+              purpose,
+              source: querySource,
+              person: identity,
+              costMicros: unanswered ? 0 : costMicros(live.price, tokens),
+              usage,
+              ...ending,
+              ...timingColumns(startedMs, takeStreamTimings(streamId)),
+            }]
+        const micros = rows.reduce((sum, row) => sum + row.costMicros!, 0)
         release()
         // In the turn that gives the reservation back, so nothing slips in between.
         const counted = ports.apply(state =>
           markUsed(addCost(state, ports.now(), identity, micros), Math.floor(ports.now() / 1000), caller.credentialId))
         stream.ended = true
         wake(stream)
-        const context = outgoing.requestContext!
-        ports.record({
-          startedMs,
-          durationMs: ports.now() - startedMs,
-          sessionId: context.sessionId,
-          provider: live.model.providerId,
-          model: live.model.modelId,
-          purpose: context.purpose,
-          source: context.querySource,
-          person: identity,
-          costMicros: micros,
-          usage: unanswered ? {} : {
-            inputTokens: tokens.input, outputTokens: tokens.output, cacheReadTokens: tokens.cacheRead, cacheWriteTokens: tokens.cacheWrite,
-          },
-          ...ending,
-          ...timingColumns(startedMs, takeStreamTimings(streamId)),
-        }, via)
+        for (const row of rows) ports.record(row, via)
         await counted
       }
       streams.set(id, stream)

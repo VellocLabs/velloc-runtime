@@ -21,7 +21,9 @@ function legacyCopy(text: string): boolean {
   ta.style.top = '0';
   ta.style.left = '0';
   ta.style.opacity = '0';
-  document.body.appendChild(ta);
+  // An open dialog takes back the focus of anything outside it, and the selection with it.
+  const within = active?.closest('[role="dialog"]') ?? document.body;
+  within.appendChild(ta);
   ta.select();
   try {
     return document.execCommand('copy');

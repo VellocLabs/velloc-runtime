@@ -12,6 +12,7 @@ import { createModelProvider } from '../models/drivers/modelProvider'
 import type { DriverStreamEvent, ProviderDriver } from '../models/drivers/driverTypes'
 import { registerProviderRequestSeam, resetProviderRequestSeams } from '../models/drivers/providerRequestSeam'
 import { checkRouteAnswer, type RouteAnswerFacts } from '../models/drivers/providerRouteAnswer'
+import { setRouteTerms } from '../models/drivers/routeTerms'
 import { routeCallOf, routedViaOf } from '../models/drivers/providerRouteCall'
 import {
   registerProviderRouter,
@@ -757,6 +758,25 @@ describe('a request to a router provider', () => {
 
     expect(outcomes.map(o => o.callId)).toEqual(events.map(e => e.callId))
     expect(outcomes[1]!.callId).not.toBe(outcomes[0]!.callId)
+  })
+
+  it('holds a call to the terms of its caller, which hears of the sends in place of the log', async () => {
+    vi.mocked(recordRequest).mockClear()
+    const told: RequestLogRow[] = []
+    const requestContext = { ...CONTEXT }
+    setRouteTerms(requestContext, { providers: new Set([B]), keepsTier: true, sent: row => told.push(row) })
+    const { transport, opens } = rawHost({})
+    const outside = testRouter([toA])
+    const unplug = registerProviderRouter(ROUTER, outside.router, { routesTo: '*' })
+    const refused = await stream(withModelProviders(transport, config()), payload({ requestContext }))
+    expect(errorOf(refused.chunks)?.message).toContain('may not be sent')
+    expect([opens, told]).toEqual([[], []])
+    unplug()
+    registerProviderRouter(ROUTER, testRouter([{ provider: B, model: 'm-b', effort: 'max' }]).router, { routesTo: '*' })
+    await stream(withModelProviders(transport, config()), payload({ requestContext, thinkingTier: 'low' }))
+    expect(opens.map(open => [open.providerId, bodyOf(open).tier])).toEqual([[B, 'low']])
+    expect(told).toMatchObject([{ provider: B, model: 'm-b', outcome: 'ok' }])
+    expect(loggedRows()).toEqual([])
   })
 
   it('leaves a provider that is no router on its own path', async () => {

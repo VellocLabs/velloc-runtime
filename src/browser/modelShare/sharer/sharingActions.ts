@@ -16,23 +16,25 @@ import { writeInvite, type InviteLinks } from '../invite/inviteCode'
 import { SHARE_NAME_MAX, type ModelShareOfferRow, type ShareTier } from '../wire'
 import type { InsightPersonDay } from '../../../models/usage/requestLogInsights'
 import {
-  approve, cancelInvite, changeInvite, createInvite, decline, hide, isOpen, markSeen, rename, renewInvite, replaceDevice, revoke,
-  setAllowance, setPaused, setPeopleLimit, setSharingEnds, setSpotCount, type Change, type InviteDraft, type InviteEdit, type ShareContext,
+  approve, changeShare, createShare, decline, deleteShare, hide, invitedBy, markSeen, pauseShare, rename, replaceDevice, restartShare, revoke,
+  setPaused, shareOf, type Change, type ShareContext, type ShareDraft,
 } from './people'
-import { editSharedModel, priceOf, type ModelSource, type SharedModelEdit } from './sharedModels'
-import { DAILY_ALLOWANCE_MAX } from './limits'
-import { identityOf, type ShareInvite, type ShareState } from './shareState'
-import { MICROS_PER_UNIT, dayStartOf, restartCumulative } from './spending'
+import { choiceProblem, modelsFrom, priceOf, type ModelChoice, type ModelSource } from './sharedModels'
+import { identityOf, type SharedModel, type ShareInvite, type ShareState } from './shareState'
+import { MICROS_PER_UNIT, dayStartOf } from './spending'
 import { USAGE_DAYS, type SharedUsageRow } from './usageRows'
 
 export type SharingActionPorts = {
   state(): ShareState
   change<T>(step: (state: ShareState, ctx: ShareContext) => Change<T>): Promise<Change<T>>
   models: ModelSource
-  offered(): readonly ModelShareOfferRow[]
+  /** The models of one share as its people see them. */
+  offered(share: string): readonly ModelShareOfferRow[]
   /** Reads the shared models' facts again after one was changed. */
   refresh(): Promise<void>
   longTermPublic: CryptoKey
+  /** Puts text on the computer's clipboard; false when that could not be done. */
+  copy(text: string): Promise<boolean>
   /** Dials the relay again now. */
   retryRelay(): void
   /** The usage log's rows of shared requests from `from` on, by local day. */
@@ -50,53 +52,41 @@ function fields(payload: unknown, keys: readonly string[]): Dict {
   return payload as Dict
 }
 
-const isLimit = (value: unknown): value is number =>
-  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= DAILY_ALLOWANCE_MAX
-
-export type SharingRules = Partial<
-  Pick<ShareState, 'sharerName' | 'effortCapped' | 'totalDailyLimit' | 'cumulativeLimit' | 'peopleLimit' | 'spotCount'>
->
-const RULE_KEYS = ['sharerName', 'effortCapped', 'totalDailyLimit', 'cumulativeLimit', 'peopleLimit', 'spotCount'] as const
-
-/** Applies all of `rules` or none. */
-export function changeRules(state: ShareState, rules: SharingRules): Change {
-  const { sharerName, effortCapped, totalDailyLimit, cumulativeLimit, peopleLimit, spotCount } = rules
-  if (sharerName !== undefined && !isDisplayText(sharerName, SHARE_NAME_MAX)) return { ok: false, reason: 'bad_value' }
-  if (effortCapped !== undefined && typeof effortCapped !== 'boolean') return { ok: false, reason: 'bad_value' }
-  for (const limit of [totalDailyLimit, cumulativeLimit]) {
-    if (limit !== undefined && !isLimit(limit)) return { ok: false, reason: 'bad_value' }
-  }
-  let next: ShareState = {
-    ...state,
-    ...(sharerName !== undefined ? { sharerName } : {}),
-    ...(effortCapped !== undefined ? { effortCapped } : {}),
-    ...(totalDailyLimit !== undefined ? { totalDailyLimit } : {}),
-    ...(cumulativeLimit !== undefined ? { cumulativeLimit } : {}),
-  }
-  for (const [value, set] of [[peopleLimit, setPeopleLimit], [spotCount, setSpotCount]] as const) {
-    if (value === undefined) continue
-    const changed = set(next, value)
-    if (!changed.ok) return changed
-    next = changed.state
-  }
-  return { ok: true, state: next, value: null }
-}
-
+type Kind = 'string' | 'number' | 'boolean'
+const DRAFT_KINDS = {
+  label: 'string', places: 'number', needsApproval: 'boolean', tier: 'string', dailyAllowance: 'number', sharingEnds: 'number',
+  effortCapped: 'boolean', totalLimit: 'number', spotCount: 'number',
+} as const satisfies Record<keyof ShareDraft, Kind>
 const TIERS: readonly unknown[] = ['light', 'regular', 'generous', 'custom'] satisfies ShareTier[]
-const DRAFT_KEYS = ['label', 'places', 'needsApproval', 'tier', 'dailyAllowance', 'sharingEnds']
 
-function readDraft(payload: unknown): InviteDraft {
-  const { label, places, needsApproval, tier, dailyAllowance, sharingEnds } = fields(payload, DRAFT_KEYS)
-  const wellFormed = typeof label === 'string' && typeof places === 'number' && typeof needsApproval === 'boolean' &&
-    TIERS.includes(tier) && typeof dailyAllowance === 'number' && typeof sharingEnds === 'number'
-  if (!wellFormed) throw wireError('bad_payload', 'not an invite draft')
-  return { label, places, needsApproval, tier: tier as ShareTier, dailyAllowance, sharingEnds }
+function readModels(value: unknown): ModelChoice[] {
+  if (!Array.isArray(value)) throw wireError('bad_payload', 'models is a list')
+  return value.map((one: unknown) => {
+    const { providerId, modelId, highestTier } = fields(one, ['providerId', 'modelId', 'highestTier'])
+    if (typeof providerId !== 'string' || typeof modelId !== 'string' || (highestTier !== null && typeof highestTier !== 'string')) {
+      throw wireError('bad_payload', 'not a model of a share')
+    }
+    return { providerId, modelId, highestTier }
+  })
 }
 
+/** What a share is made with, beside `also`; with `whole` nothing may be missing. */
+function readShare(payload: unknown, also: 'id' | 'sharerName', whole: boolean) {
+  const { models, ...given } = fields(payload, [also, 'models', ...Object.keys(DRAFT_KINDS)])
+  const kinds = Object.entries({ [also]: 'string', ...DRAFT_KINDS })
+  const wellFormed = kinds.every(([key, kind]) => typeof given[key] === kind || (!whole && key !== also && given[key] === undefined)) &&
+    (given.tier === undefined || TIERS.includes(given.tier)) && !(whole && models === undefined)
+  if (!wellFormed) throw wireError('bad_payload', 'not a share')
+  const { [also]: about, ...draft } = given
+  return { about: about as string, draft: draft as Partial<ShareDraft>, models: models === undefined ? null : readModels(models) }
+}
+
+/** Longer than any invite with its sentence. */
+const COPY_MAX = 8_192
 const INVITE_NAMES_MAX = 8
 const INVITE_NAME_LENGTH = 80
 
-/** The link for `invite`, as `state` stands now. The sharer needs a name first. */
+/** The link for `invite`, as `state` stands now. */
 export async function inviteLinks(
   state: ShareState,
   invite: ShareInvite,
@@ -123,35 +113,9 @@ export async function inviteLinks(
   })
 }
 
-export type PersonEdit = { name?: string; tier?: ShareTier; dailyAllowance?: number; sharingEnds?: number }
-
-/** Applies all of `edit` or none. An amount and its tier go together. */
-export function changePerson(state: ShareState, now: number, id: string, edit: PersonEdit): Change {
-  const { name, tier, dailyAllowance, sharingEnds } = edit
-  let next: Change = state.credentials.some(credential => credential.id === id)
-    ? { ok: true, state, value: null }
-    : { ok: false, reason: 'not_found' }
-  if (name !== undefined && next.ok) next = rename(next.state, id, name)
-  if (tier !== undefined && dailyAllowance !== undefined && next.ok) next = setAllowance(next.state, id, tier, dailyAllowance)
-  if (sharingEnds !== undefined && next.ok) next = setSharingEnds(next.state, now, id, sharingEnds)
-  return next
-}
-
-/** What both a person and an unused invite can be changed to; `nameKey` is what the name is called. */
-function readEdit(payload: unknown, nameKey: 'name' | 'label'): Dict & { id: string } {
-  const edit = fields(payload, ['id', nameKey, 'tier', 'dailyAllowance', 'sharingEnds'])
-  const has = (key: string, type: string): boolean => edit[key] === undefined || typeof edit[key] === type
-  const wellFormed = typeof edit.id === 'string' && has(nameKey, 'string') && has('dailyAllowance', 'number') &&
-    has('sharingEnds', 'number') && (edit.tier === undefined || TIERS.includes(edit.tier)) &&
-    (edit.tier === undefined) === (edit.dailyAllowance === undefined)
-  if (!wellFormed) throw wireError('bad_payload', 'not a change of one person or invite')
-  return edit as Dict & { id: string }
-}
-
-function readId(payload: unknown, more: Record<string, 'boolean' | 'number'> = {}, optional = false): Dict & { id: string } {
+function readId(payload: unknown, more: Record<string, Kind> = {}): Dict & { id: string } {
   const read = fields(payload, ['id', ...Object.keys(more)])
-  const wellFormed = typeof read.id === 'string' &&
-    Object.entries(more).every(([key, type]) => typeof read[key] === type || (optional && read[key] === undefined))
+  const wellFormed = typeof read.id === 'string' && Object.entries(more).every(([key, type]) => typeof read[key] === type)
   if (!wellFormed) throw wireError('bad_payload', `wants an id${Object.keys(more).map(key => ` and ${key}`).join('')}`)
   return read as Dict & { id: string }
 }
@@ -160,16 +124,19 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
   const outcome = <T extends object | null>(changed: Change<T>): ({ ok: true } & object) | Refused =>
     changed.ok ? { ok: true, ...(changed.value ?? {}) } : { ok: false, reason: changed.reason }
 
-  const linksFor = async (invite: ShareInvite): Promise<object> => ({
-    ok: true,
-    inviteId: invite.id,
-    useBy: invite.useBy,
-    ...(await inviteLinks(ports.state(), invite, ports.offered(), ports.longTermPublic)),
-  })
-  const nameNeeded = (): Refused | null => (ports.state().sharerName === '' ? { ok: false, reason: 'name_needed' } : null)
-
+  const linksFor = async (made: Change<ShareInvite>): Promise<object> => {
+    if (!made.ok) return outcome(made)
+    const invite = made.value
+    const state = ports.state()
+    const share = state.credentials.find(({ id }) => id === invite.forCredential)?.share ?? invite.id
+    return {
+      ok: true,
+      inviteId: invite.id,
+      useBy: invite.useBy,
+      ...(await inviteLinks(state, invite, ports.offered(share), ports.longTermPublic)),
+    }
+  }
   const seconds = (): number => Math.floor(ports.now() / 1000)
-  const linked = async (made: Change<ShareInvite>): Promise<object> => (made.ok ? linksFor(made.value) : outcome(made))
 
   const usage = async (days: number): Promise<SharedUsageRow[]> => {
     const rows = await ports.usage(dayStartOf(ports.now(), days - 1))
@@ -197,68 +164,64 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
   return async (action, payload) => {
     switch (action) {
       case 'listModels': {
-        fields(payload ?? {}, [])
+        const { share } = fields(payload ?? {}, ['share'])
+        if (share !== undefined && typeof share !== 'string') throw wireError('bad_payload', 'share is an id')
         const listed = await ports.models.list()
-        // Read last: a change can be made during the wait above.
-        const edits = ports.state().models
-        return {
-          models: listed.map(facts => {
-            const edit = edits.find(model => model.providerId === facts.providerId && model.modelId === facts.modelId)
-            return {
-              ...facts,
-              shared: edit?.shared ?? false,
-              price: priceOf(facts),
-              highestTier: edit?.highestTier ?? null,
-            }
-          }),
-        }
+        // What the share holds is told too when this person no longer picks it, so that it can be taken out.
+        const held = share === undefined ? [] : shareOf(ports.state(), share)?.models ?? []
+        const unlisted = await Promise.all(held
+          .filter(model => !listed.some(({ providerId, modelId }) => providerId === model.providerId && modelId === model.modelId))
+          .map(model => ports.models.find(model.providerId, model.modelId)))
+        return { models: [...listed, ...unlisted.filter(facts => facts !== null)].map(facts => ({ ...facts, price: priceOf(facts) })) }
       }
-      case 'setModel': {
-        const edit = fields(payload, ['providerId', 'modelId', 'shared', 'highestTier'])
-        const wellFormed = typeof edit.providerId === 'string' && typeof edit.modelId === 'string' &&
-          (edit.shared === undefined || typeof edit.shared === 'boolean') &&
-          (edit.highestTier === undefined || edit.highestTier === null || typeof edit.highestTier === 'string')
-        if (!wellFormed) throw wireError('bad_payload', 'not a change of one model')
-        const wanted = edit as SharedModelEdit
-        const facts = await ports.models.find(wanted.providerId, wanted.modelId)
-        const changed = await ports.change((state, ctx) => editSharedModel(state, ctx, wanted, facts))
+      case 'createShare': {
+        const { about: sharerName, draft, models } = readShare(payload, 'sharerName', true)
+        if (!isDisplayText(sharerName, SHARE_NAME_MAX)) return { ok: false, reason: 'bad_value' }
+        const problem = await choiceProblem(ports.models, models!, [])
+        if (problem) return { ok: false, reason: problem }
+        const made = await ports.change((state, ctx) =>
+          createShare({ ...state, sharerName }, ctx, draft as ShareDraft, modelsFrom(ctx, models!, [])))
+        // The link names the models, so what they are has to be known first.
+        if (made.ok) await ports.refresh()
+        return linksFor(made)
+      }
+      case 'changeShare': {
+        const { about: id, draft, models } = readShare(payload, 'id', false)
+        const held = (state: ShareState): readonly SharedModel[] => shareOf(state, id)?.models ?? []
+        const problem = models && (await choiceProblem(ports.models, models, held(ports.state())))
+        if (problem) return { ok: false, reason: problem }
+        const changed = await ports.change((state, ctx) =>
+          changeShare(state, ctx, id, { ...draft, ...(models ? { models: modelsFrom(ctx, models, held(state)) } : {}) }))
         if (changed.ok) await ports.refresh()
         return outcome(changed)
       }
-      case 'setRules': {
-        const rules = fields(payload, RULE_KEYS) as SharingRules
-        return outcome(await ports.change(state => changeRules(state, rules)))
+      case 'pauseShare': {
+        const { id, paused } = readId(payload, { paused: 'boolean' })
+        return outcome(await ports.change(state => pauseShare(state, id, paused as boolean)))
       }
-      case 'createInvite': {
-        const draft = readDraft(payload)
-        const refused = nameNeeded()
-        if (refused) return refused
-        const made = await ports.change((state, ctx) => createInvite(state, ctx, draft))
-        return linked(made)
-      }
-      case 'changeInvite': {
-        const { id, ...edit } = readEdit(payload, 'label')
-        return outcome(await ports.change(state => changeInvite(state, seconds(), id, edit as InviteEdit)))
-      }
-      case 'cancelInvite': {
+      case 'restartShare': {
         const { id } = readId(payload)
-        return outcome(await ports.change(state => cancelInvite(state, id)))
+        return outcome(await ports.change(state => restartShare(state, seconds(), id)))
       }
-      case 'renewInvite': {
-        const { id, sharingEnds } = readId(payload, { sharingEnds: 'number' }, true)
-        return nameNeeded() ?? linked(await ports.change((state, ctx) => renewInvite(state, ctx, id, sharingEnds as number | undefined)))
+      case 'deleteShare': {
+        const { id } = readId(payload)
+        return outcome(await ports.change(state => deleteShare(state, seconds(), id)))
+      }
+      case 'inviteLink': {
+        const { id } = readId(payload)
+        return linksFor(await ports.change((state, ctx) => invitedBy(state, ctx, id)))
       }
       case 'inviteAgain': {
-        const { id, sharingEnds } = readId(payload, { sharingEnds: 'number' }, true)
-        return nameNeeded() ?? linked(await ports.change((state, ctx) => replaceDevice(state, ctx, id, sharingEnds as number | undefined)))
+        const { id } = readId(payload)
+        return linksFor(await ports.change((state, ctx) => replaceDevice(state, ctx, id)))
       }
       case 'pausePerson': {
         const { id, paused } = readId(payload, { paused: 'boolean' })
         return outcome(await ports.change(state => setPaused(state, id, paused as boolean)))
       }
-      case 'changePerson': {
-        const { id, ...edit } = readEdit(payload, 'name')
-        return outcome(await ports.change(state => changePerson(state, seconds(), id, edit as PersonEdit)))
+      case 'renamePerson': {
+        const { id, name } = readId(payload, { name: 'string' })
+        return outcome(await ports.change(state => rename(state, id, name as string)))
       }
       case 'answerPerson': {
         const { id, allow } = readId(payload, { allow: 'boolean' })
@@ -281,21 +244,15 @@ export function createSharingActions(ports: SharingActionPorts): (action: string
         ports.retryRelay()
         return { ok: true }
       }
+      case 'copyText': {
+        const { text } = fields(payload, ['text'])
+        if (typeof text !== 'string' || text === '' || text.length > COPY_MAX) throw wireError('bad_payload', 'wants a text')
+        return { ok: true, copied: await ports.copy(text) }
+      }
       case 'usage': {
         const { days } = fields(payload, ['days'])
         if (!(USAGE_DAYS as readonly unknown[]).includes(days)) throw wireError('bad_payload', `days is one of ${USAGE_DAYS.join(', ')}`)
         return { rows: await usage(days as number) }
-      }
-      case 'inviteLink': {
-        const { inviteId } = fields(payload, ['inviteId'])
-        const invite = ports.state().invites.find(({ id }) => id === inviteId)
-        if (!invite) return { ok: false, reason: 'not_found' }
-        if (!isOpen(invite, Math.floor(ports.now() / 1000)) || invite.used >= invite.places) return { ok: false, reason: 'wrong_state' }
-        return nameNeeded() ?? linksFor(invite)
-      }
-      case 'restartCumulative': {
-        fields(payload ?? {}, [])
-        return outcome(await ports.change(state => ({ ok: true, state: restartCumulative(state, ports.now()), value: null })))
       }
       default:
         throw wireError('unknown_route', `modelSharing has no action '${action}'`)

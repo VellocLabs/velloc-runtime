@@ -38,10 +38,9 @@ export type ModelShareHalf = {
 
 /** The `modelSharing.*` actions only a running half can answer. */
 export const HALF_ACTIONS = [
-  'listModels', 'setModel', 'setRules', 'restartCumulative',
-  'createInvite', 'inviteLink', 'changeInvite', 'cancelInvite', 'renewInvite',
-  'pausePerson', 'changePerson', 'answerPerson', 'stopPerson', 'hidePerson', 'inviteAgain', 'markSeen',
-  'usage', 'retryRelay',
+  'listModels', 'createShare', 'changeShare', 'pauseShare', 'restartShare', 'deleteShare', 'inviteLink',
+  'pausePerson', 'renamePerson', 'answerPerson', 'stopPerson', 'hidePerson', 'inviteAgain', 'markSeen',
+  'usage', 'retryRelay', 'copyText',
 ] as const
 
 /** The relay this build connects to; a constant and not a setting. */

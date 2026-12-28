@@ -1,39 +1,45 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { createInvite, decline, hide, redeemPlace, replaceDevice, revoke, setPaused } from '../../../browser/modelShare/sharer/people'
+import {
+  changeShare, decline, deleteShare, hide, pauseShare, redeemPlace, replaceDevice, revoke, setPaused,
+} from '../../../browser/modelShare/sharer/people'
 import { sharerView, type SharerView, type SharerViewInput } from '../../../browser/modelShare/sharer/sharerView'
 import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { addCost } from '../../../browser/modelShare/sharer/spending'
-import { DAY, NOW, at, deviceKeyText, draft, freshState, must } from './fixtures'
+import { DAY, NOW, at, deviceKeyText, freshState, must, shared, sharedModel } from './fixtures'
 
 let state: ShareState
-beforeEach(async () => { state = await freshState({ peopleLimit: 8 }) })
+beforeEach(async () => { state = await freshState() })
 
+const share = (patch = {}): string => {
+  const made = shared(state, patch)
+  state = made.state
+  return made.value.id
+}
 let seeds = 0
-/** Someone joins; answers their id. */
-const join = (patch = {}, name = 'Mia'): string => {
-  const made = must(createInvite(state, at(NOW), draft(patch)))
-  const joined = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText((seeds += 1)), name })
+/** Someone joins the share; answers their id. */
+const joinTo = (id: string, name = 'Mia'): string => {
+  const joined = redeemPlace(state, at(NOW), id, { deviceKey: deviceKeyText((seeds += 1)), name })
   if (!joined.value.ok) throw new Error(joined.value.refusal)
   state = joined.state
   return joined.value.credential.id
 }
+const join = (patch = {}, name?: string): string => joinTo(share(patch), name)
 const look = (patch: Partial<SharerViewInput> = {}): SharerView => sharerView({
-  state, nowMs: NOW * 1000, serving: true, relay: 'online', running: [], refusing: [], offered: 1, spotsInUse: 0, ...patch,
+  state, nowMs: NOW * 1000, serving: true, relay: 'online', running: [], refusing: [], offered: () => 1, ...patch,
 })
 const standing = (id: string, nowMs = NOW * 1000) => look({ nowMs }).roster.find(person => person.id === id)?.standing
 
 describe('the people list', () => {
-  it('says where each person stands', () => {
-    const active = join()
-    const awaiting = join({ places: 2, needsApproval: true })
-    const ends = join({ sharingEnds: NOW + DAY })
-    const stopped = join()
-    const declined = join({ places: 2, needsApproval: true })
+  it('says where each person stands, and in which share', () => {
+    const team = share({ places: 3, needsApproval: true })
+    const [awaiting, declined] = [joinTo(team), joinTo(team)]
+    const [active, ends, stopped] = [join(), join({ sharingEnds: NOW + DAY }), join()]
     state = must(revoke(state, NOW, stopped)).state
     state = must(decline(state, NOW, declined)).state
     expect([active, awaiting, stopped, declined].map(id => standing(id))).toEqual(['active', 'awaiting', 'revoked', 'declined'])
     expect(standing(ends, (NOW + 2 * DAY) * 1000)).toBe('expired')
+    expect(look().roster.filter(person => person.share === team).map(({ id }) => id)).toEqual([awaiting, declined])
   })
 
   it('shows a person with a new invite as invited, whatever they were, and tells when it lapsed', () => {
@@ -44,8 +50,8 @@ describe('the people list', () => {
     expect(look().roster[0]!.invite).toEqual({ id: state.invites.find(row => row.forCredential === one)!.id, useBy: NOW + 7 * DAY })
     const later = (NOW + 8 * DAY) * 1000
     expect([standing(one, later), standing(two, later)]).toEqual(['lapsed', 'revoked'])
-    // They are the person's own and not rows of their own.
-    expect(look().invites).toEqual([])
+    // They are the person's own and not shares.
+    expect(look().shares).toHaveLength(2)
   })
 
   it('leaves out those taken off it', () => {
@@ -57,34 +63,47 @@ describe('the people list', () => {
   it('counts today\u2019s use in hundredths of a cent, from none again the next day', () => {
     const id = join()
     state = addCost(state, NOW * 1000, `invite:${id}`, 21_050)
-    expect(look()).toMatchObject({ today: { used: 210 }, cumulative: { used: 210, since: NOW }, roster: [{ usedToday: 210 }] })
-    const next = look({ nowMs: (NOW + DAY) * 1000 })
-    expect(next).toMatchObject({ today: { used: 0 }, cumulative: { used: 210 }, roster: [{ usedToday: 0 }] })
-    expect(next.today.resetsAt).toBeGreaterThan(NOW + DAY)
+    expect(look()).toMatchObject({ roster: [{ usedToday: 210 }], shares: [{ spent: { used: 210, since: NOW } }] })
+    expect(look({ nowMs: (NOW + DAY) * 1000 })).toMatchObject({ roster: [{ usedToday: 0 }], shares: [{ spent: { used: 210, since: NOW } }] })
   })
 
-  it('counts people and unused places apart', () => {
+  it('counts everyone and every free place together', () => {
     join({ places: 3 })
-    expect(look().people).toEqual({ count: 3, unusedPlaces: 2 })
+    join()
+    expect(look().people).toBe(4)
   })
 })
 
-describe('the invites', () => {
-  it('are the unused ones, and those with several places while someone is in them', () => {
-    const single = must(createInvite(state, at(NOW), draft({ label: 'Kim' })))
-    state = single.state
-    const mia = join({ places: 2, label: 'Team' })
-    expect(look().invites.map(row => [row.label, row.used, row.places, row.open])).toEqual([['Kim', 0, 1, true], ['Team', 1, 2, true]])
-    const later = (NOW + 8 * DAY) * 1000
-    expect(look({ nowMs: later }).invites.map(row => [row.label, row.open])).toEqual([['Kim', false], ['Team', false]])
-    state = must(revoke(state, NOW, mia)).state
-    expect(look({ nowMs: later }).invites.map(row => row.label)).toEqual(['Kim'])
+describe('the shares', () => {
+  it('are listed newest first with their models and limits, and not once deleted', () => {
+    const first = share({ label: 'One' })
+    const made = shared(state, { label: 'Two', places: 2, totalLimit: 7, spotCount: 2, effortCapped: false }, [sharedModel({ highestTier: 'low' })])
+    state = made.state
+    const { shares } = look({ offered: id => (id === first ? 0 : 1) })
+    expect(shares.map(({ label, usable }) => [label, usable])).toEqual([['Two', 1], ['One', 0]])
+    expect(shares[0]).toMatchObject({
+      places: 2, used: 0, totalLimit: 7, spotCount: 2, effortCapped: false, paused: false, limitReached: false, ended: false,
+      spent: { used: 0, since: 0 }, models: [{ providerId: 'acme', modelId: 'acme-large-2031', highestTier: 'low' }],
+    })
+    state = must(deleteShare(state, NOW, made.value.id)).state
+    expect(look().shares.map(({ id }) => id)).toEqual([first])
+  })
+
+  it('say what became of their link, their end date and a pause', () => {
+    const id = share({ sharingEnds: NOW + 30 * DAY })
+    const now = (days: number) => look({ nowMs: (NOW + days * DAY) * 1000 }).shares[0]
+    expect(now(0)).toMatchObject({ link: 'open', ended: false, paused: false })
+    expect(now(8)).toMatchObject({ link: 'lapsed', ended: false })
+    expect(now(31)).toMatchObject({ link: 'lapsed', ended: true })
+    joinTo(id)
+    state = must(pauseShare(state, id, true)).state
+    expect(now(8)).toMatchObject({ link: 'full', paused: true })
   })
 })
 
 describe('who is using it now', () => {
   it('names one person and their model, and only counts several', () => {
-    const [ada, bob] = [join({ label: 'Ada' }), join({ label: 'Bob' })]
+    const [ada, bob] = [join({}, 'Ada'), join({}, 'Bob')]
     const reply = (credentialId: string) => ({ credentialId, modelName: 'Acme Large' })
     expect(look({ running: [reply(ada), reply(ada)] }).using).toEqual({ people: 1, only: { name: 'Ada', modelName: 'Acme Large' } })
     const both = look({ running: [reply(ada), reply(bob)] })
@@ -94,29 +113,38 @@ describe('who is using it now', () => {
 })
 
 describe('what needs attention', () => {
-  it('is nothing for a paused person or a full list', () => {
-    const id = join()
-    state = must(setPaused({ ...state, peopleLimit: 1 }, id, true)).state
+  it('is nothing for a paused person or a paused share, whatever it spent', () => {
+    const id = share({ totalLimit: 0 })
+    const person = joinTo(id)
+    state = must(setPaused(state, person, true)).state
+    state = must(pauseShare(state, id, true)).state
     expect(look({ relay: 'connecting' }).attention).toEqual([])
   })
 
-  it('comes most pressing first, both totals as one', () => {
-    const id = join({ places: 2, needsApproval: true }, 'Mia')
-    state = { ...state, totalDailyLimit: 0, cumulativeLimit: 0 }
+  it('is nothing for a share that is over, whatever it spent', () => {
+    share({ totalLimit: 0, sharingEnds: NOW + DAY })
+    expect(look({}).attention).toHaveLength(1)
+    expect(look({ nowMs: (NOW + 2 * DAY) * 1000 }).attention).toEqual([])
+  })
+
+  it('comes most pressing first', () => {
+    const team = share({ places: 2, needsApproval: true, label: 'Team' })
+    const id = joinTo(team)
+    state = must(changeShare(state, at(NOW), team, { totalLimit: 0 })).state
     const refusing = [{ id: 'acme', label: 'Acme' }]
     expect(look({ relay: 'unreachable', refusing }).attention).toEqual([
       { kind: 'relay' },
       { kind: 'awaiting', id, name: 'Mia' },
-      { kind: 'limits', cumulative: true, daily: true },
+      { kind: 'limit', id: team, label: 'Team' },
       { kind: 'provider', id: 'acme', label: 'Acme' },
     ])
     expect(look({ serving: false, relay: 'off', refusing }).attention).toEqual([])
   })
 })
 
-it('holds no secret of an invite or a person', () => {
+it('holds no secret of a share or a person', () => {
   join()
-  state = must(createInvite(state, at(NOW), draft({ label: 'Kim' }))).state
+  share({ label: 'Kim' })
   const text = JSON.stringify(look())
   const secrets = [
     state.hostToken, state.longTermKey.d,

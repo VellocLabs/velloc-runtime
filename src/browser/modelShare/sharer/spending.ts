@@ -1,10 +1,11 @@
 /**
- * Contract: what the shared models have cost and what the three limits leave
+ * Contract: what the shared models have cost and what the two limits leave: a
+ * person's for the day and their share's for all time
  * (F-47), as pure functions. Costs are whole millionths of a US dollar, which
  * is what a token count times a price per million tokens gives; limits are
  * hundredths of a US cent. A day is one of this machine's local calendar.
  */
-import type { ShareState } from './shareState'
+import { identityOf, type ShareRules, type ShareState } from './shareState'
 
 /** US dollars per million tokens. */
 export type SharePrice = { input: number; output: number; cacheRead: number }
@@ -21,13 +22,9 @@ export type Spending = {
   day: string
   /** That day's cost per identity. */
   people: Readonly<Record<string, number>>
-  /** Everything since `since`. Never reset by the day. */
-  cumulative: number
-  /** Unix seconds; 0 while nothing was counted. */
-  since: number
 }
 
-export const NO_SPENDING: Spending = { day: '', people: {}, cumulative: 0, since: 0 }
+export const NO_SPENDING: Spending = { day: '', people: {} }
 
 /** Millionths of a dollar in a hundredth of a cent. */
 export const MICROS_PER_UNIT = 100
@@ -57,51 +54,36 @@ export function dayStartOf(nowMs: number, daysBefore = 0): number {
 export const dayEndOf = (nowMs: number): number => dayStartOf(nowMs, -1)
 
 /** Null spending (its record was lost) reads as none. */
-export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): { of(identity: string): number; total: number } {
+export function spentToday(state: Pick<ShareState, 'spending'>, nowMs: number): (identity: string) => number {
   const { day, people } = state.spending ?? NO_SPENDING
   const current: Readonly<Record<string, number>> = day === dayOf(nowMs) ? people : {}
-  return {
-    of: identity => (Object.prototype.hasOwnProperty.call(current, identity) ? current[identity]! : 0),
-    total: Object.values(current).reduce((sum, cost) => sum + cost, 0),
-  }
+  return identity => (Object.prototype.hasOwnProperty.call(current, identity) ? current[identity]! : 0)
 }
 
+/** Counted for the person's day and for their share. */
 export function addCost(state: ShareState, nowMs: number, identity: string, micros: number): ShareState {
   if (!(micros > 0)) return state
   const spending = state.spending ?? NO_SPENDING
   const day = dayOf(nowMs)
   const people = spending.day === day ? spending.people : {}
+  const share = state.credentials.find(credential => identityOf(credential) === identity)?.share
   return {
     ...state,
-    spending: {
-      day,
-      people: { ...people, [identity]: spentToday(state, nowMs).of(identity) + micros },
-      cumulative: spending.cumulative + micros,
-      since: spending.since || Math.floor(nowMs / 1000),
-    },
+    spending: { day, people: { ...people, [identity]: spentToday(state, nowMs)(identity) + micros } },
+    invites: state.invites.map(invite =>
+      invite.id === share && invite.rules
+        ? { ...invite, rules: { ...invite.rules, spent: invite.rules.spent + micros, since: invite.rules.since || Math.floor(nowMs / 1000) } }
+        : invite),
   }
 }
 
-/** The day's figures stay: this only starts the cumulative one again. */
-export function restartCumulative(state: ShareState, nowMs: number): ShareState {
-  return {
-    ...state,
-    spending: { ...(state.spending ?? NO_SPENDING), cumulative: 0, since: Math.floor(nowMs / 1000) },
-  }
-}
+export const limitReached = (share: ShareRules): boolean => share.spent >= share.totalLimit * MICROS_PER_UNIT
 
-export const dailyTotalReached = (state: ShareState, nowMs: number): boolean =>
-  spentToday(state, nowMs).total >= state.totalDailyLimit * MICROS_PER_UNIT
-
-export const cumulativeReached = (state: ShareState): boolean =>
-  (state.spending ?? NO_SPENDING).cumulative >= state.cumulativeLimit * MICROS_PER_UNIT
-
-/** Share of today's allowance used, 0 to 100; 100 only once a limit is reached. */
+/** Share of today's allowance used, 0 to 100; 100 only once it is reached. */
 export function usedPercentOf(state: ShareState, nowMs: number, identity: string, dailyAllowance: number): number {
-  const today = spentToday(state, nowMs)
+  const used = spentToday(state, nowMs)(identity)
   const allowed = dailyAllowance * MICROS_PER_UNIT
-  if (today.of(identity) >= allowed || today.total >= state.totalDailyLimit * MICROS_PER_UNIT) return 100
-  return Math.min(99, Math.floor((today.of(identity) / allowed) * 100))
+  return used >= allowed ? 100 : Math.min(99, Math.floor((used / allowed) * 100))
 }
 
 // ---- reservations --------------------------------------------------------------
@@ -115,24 +97,22 @@ export type Reservation =
 
 /**
  * What one request may take: the cost of its estimated input and of as many
- * output tokens as all three limits leave room for, at most `maxOutputTokens`.
+ * output tokens as both limits leave room for, at most `maxOutputTokens`.
  * `held` is what requests still running have reserved. A limit that only they
  * fill gives `busy`: it may have room again when they end.
  */
 export function reserve(
   state: ShareState,
   nowMs: number,
-  held: { person: number; total: number },
-  request: { identity: string; dailyAllowance: number; price: EffectivePrice; inputTokens: number; maxOutputTokens: number },
+  held: { person: number; share: number },
+  request: { share: ShareRules; identity: string; dailyAllowance: number; price: EffectivePrice; inputTokens: number; maxOutputTokens: number },
 ): Reservation {
-  const today = spentToday(state, nowMs)
+  const today = spentToday(state, nowMs)(request.identity)
   const input = costMicros(request.price, { input: request.inputTokens, output: 0, cacheRead: 0, cacheWrite: 0 })
   const least = Math.min(request.maxOutputTokens, MIN_OUTPUT_TOKENS)
-  const cumulative = (state.spending ?? NO_SPENDING).cumulative
   const limits = [
-    { left: state.cumulativeLimit * MICROS_PER_UNIT - cumulative, held: held.total, refusal: 'paused' as const },
-    { left: request.dailyAllowance * MICROS_PER_UNIT - today.of(request.identity), held: held.person, refusal: 'allowance_used' as const },
-    { left: state.totalDailyLimit * MICROS_PER_UNIT - today.total, held: held.total, refusal: 'allowance_used' as const },
+    { left: request.share.totalLimit * MICROS_PER_UNIT - request.share.spent, held: held.share, refusal: 'paused' as const },
+    { left: request.dailyAllowance * MICROS_PER_UNIT - today, held: held.person, refusal: 'allowance_used' as const },
   ]
   const outputWithin = (left: number): number => {
     if (left <= 0 || left < input) return -1

@@ -5,7 +5,7 @@
  * can connect, and everything else about it can still be seen and changed.
  */
 import type { RuntimeContext } from '../../runtimeHub/types'
-import type { BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
+import { createBridgeRoute, type BrowserBridgeTransport } from '../../bridge/browserBridgeProtocol'
 import type { SocketSurface } from '../../runtimeTransport'
 import { withModelProviders } from '../../../models/drivers/driverTransport'
 import { attachRequestLogBridge, openRequestLog, recordRequest } from '../../../models/usage/requestLogWriter'
@@ -42,6 +42,17 @@ function modelPath(context: () => RuntimeContext): () => BrowserBridgeTransport 
   }
 }
 
+/** An answer that comes later than this counts as none, so that the page can still try. */
+const COPY_WAIT_MS = 1_500
+
+/** Writes through the host, which needs neither the page's focus nor a fresh click. */
+async function copyThrough(via: BrowserBridgeTransport | null, text: string): Promise<boolean> {
+  if (!via) return false
+  const late = new Promise<false>(resolve => setTimeout(() => resolve(false), COPY_WAIT_MS))
+  const written = via.request({ id: crypto.randomUUID(), route: createBridgeRoute('ui', 'writeClipboard'), payload: { text } })
+  return Promise.race([written.then(answer => answer.ok, () => false), late])
+}
+
 /** Today's costs as the usage log has them, for a record that was lost. */
 export async function rebuildSpending(
   nowMs: number,
@@ -49,13 +60,7 @@ export async function rebuildSpending(
 ): Promise<Spending> {
   const rows = await costs(dayStartOf(nowMs), nowMs + 1)
   const people = Object.fromEntries(rows.map(row => [row.person, Math.ceil(row.costMicros)]))
-  return {
-    ...NO_SPENDING,
-    day: dayOf(nowMs),
-    people,
-    cumulative: Object.values(people).reduce((sum, cost) => sum + cost, 0),
-    since: Math.floor(nowMs / 1000),
-  }
+  return { day: dayOf(nowMs), people }
 }
 
 export type SharerHalfDeps = {
@@ -128,17 +133,16 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
     relay: relay?.state ?? 'off',
     running: running.running(),
     refusing: running.refusing(),
-    offered: running.offered().length,
-    spotsInUse: running.spotsInUse(),
+    offered: share => running.offered(share).length,
   })
   function tell(): void {
     telling = undefined
     const now = JSON.stringify(view())
     if (now !== told) deps.onView?.()
     told = now
-    // A day that ends and a spot that is held no longer change it with nothing happening.
+    // A day that ends changes it with nothing happening.
     clearTimeout(later)
-    later = setTimeout(changed, Math.min(dayEndOf(Date.now()), running.nextHoldEnd() ?? Infinity) - Date.now() + 1)
+    later = setTimeout(changed, dayEndOf(Date.now()) - Date.now() + 1)
   }
   function changed(): void {
     if (!stopped) telling ??= setTimeout(tell, VIEW_DELAY_MS)
@@ -156,6 +160,7 @@ export async function startSharerHalf(context: () => RuntimeContext, deps: Share
       offered: running.offered,
       refresh: running.refreshModels,
       longTermPublic: store.longTermKey.publicKey,
+      copy: text => copyThrough(send(), text),
       retryRelay: () => relay?.retry(),
       usage: async from => {
         send()

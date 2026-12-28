@@ -9,7 +9,7 @@ import type { SharerView } from '../../../browser/modelShare/sharer/sharerView'
 import { ModelSharingScreen } from '../../../browser/webview/modelSharing/ModelSharingScreen'
 import { useSharingAct } from '../../../browser/webview/modelSharing/useModelSharing'
 import { facts } from '../sharer/fixtures'
-import { DAY, DOLLAR, NOW, fakeConnection, invite, person, sharing, show, view, type FakeConnection } from './rig'
+import { DAY, DOLLAR, NOW, fakeConnection, person, share, sharing, show, view, type FakeConnection } from './rig'
 
 const clipboard = vi.hoisted(() => ({ writeClipboard: vi.fn<(text: string) => Promise<boolean>>() }))
 vi.mock('../../../utils/clipboard', async importOriginal => ({
@@ -49,7 +49,7 @@ async function open(patch: Partial<SharerView> = {}, answers: Record<string, unk
   return { conn, ...shown }
 }
 /** What was asked for, without the reads the screen makes by itself. */
-const changes = (conn: FakeConnection) => conn.asked.filter(([action]) => !['show', 'listModels', 'usage', 'markSeen'].includes(action))
+const changes = (conn: FakeConnection) => conn.asked.filter(([action]) => !['show', 'listModels', 'usage', 'markSeen', 'copyText'].includes(action))
 const press = (testId: string) => act(async () => { fireEvent.click(screen.getByTestId(testId)) })
 const pick = async (testId: string, option: string) => {
   fireEvent.pointerDown(screen.getByTestId(testId))
@@ -82,14 +82,6 @@ describe('opening and leaving the screen', () => {
     expect(shows()).toBe(1)
     conn.link('ready')
     expect(shows()).toBe(2)
-  })
-
-  it('reads the models only once the runtime can answer, so opening it shows no failure', async () => {
-    const { conn } = await open({}, {}, { phase: 'starting', sharing: null })
-    expect(conn.asked.some(([action]) => action === 'listModels')).toBe(false)
-    await act(async () => conn.publish(sharing()))
-    expect(conn.asked.some(([action]) => action === 'listModels')).toBe(true)
-    expect(screen.queryByTestId('model-sharing-failure')).toBeNull()
   })
 
   it('closes on Escape, unless a dialog took it', async () => {
@@ -158,6 +150,14 @@ describe('the status line', () => {
     expect(document.activeElement).toBe(screen.getByTestId('model-sharing-decline-p2'))
   })
 
+  it('opens the share that reached its limit, to raise it', async () => {
+    const { conn } = await open({ attention: [{ kind: 'limit', id: 's1', label: 'Friends' }], shares: [share({ limitReached: true })] })
+    await press('model-sharing-change-limit')
+    await pick('model-sharing-total', '100')
+    await press('model-sharing-edit-save')
+    expect(changes(conn)).toEqual([['changeShare', expect.objectContaining({ id: 's1', totalLimit: 100 * DOLLAR })]])
+  })
+
   it('says that sharing ends with the window while the app does not stay in the background', async () => {
     prefs.getSystemPrefs.mockResolvedValue({ backgroundModeEnabled: false, launcherEnabled: false })
     await open()
@@ -174,7 +174,7 @@ describe('the people on the list', () => {
       roster: [
         person({ id: 'busy', using: true, usedToday: DOLLAR }),
         person({ id: 'spent', usedToday: 3 * DOLLAR, lastUsedAt: NOW - 60 }),
-        person({ id: 'idle', paused: true, lastUsedAt: NOW - 7_300, sharingEnds: NOW + 3 * DAY - 60 }),
+        person({ id: 'idle', paused: true, lastUsedAt: NOW - 7_300 }),
         person({ id: 'waiting', standing: 'invited', invite: { id: 'i5', useBy: NOW + DAY } }),
         person({ id: 'missed', standing: 'lapsed' }),
       ],
@@ -182,7 +182,7 @@ describe('the people on the list', () => {
     expect(text('busy')).toContain('Using now')
     expect(text('busy')).toContain('$1.00 of $3.00 today')
     expect(text('spent')).toContain('Allowance used up for today')
-    expect(text('idle')).toMatch(/Paused.*Last used 2 hours ago.*Sharing ends in 3 days/)
+    expect(text('idle')).toMatch(/Paused.*Last used 2 hours ago/)
     expect(text('waiting')).toContain('Invite not used yet')
     expect(text('waiting')).not.toContain('$')
     expect(text('missed')).toContain('Invite was not used in time')
@@ -208,42 +208,31 @@ describe('the people on the list', () => {
     await waitFor(() => expect(screen.queryByTestId('model-sharing-stop-dialog')).toBeNull())
   })
 
-  it('sends only what was changed about someone', async () => {
-    const { conn } = await open()
-    await fromMenu('p1', 'edit')
-    await pick('model-sharing-allowance', 'generous')
-    await press('model-sharing-edit-save')
-    expect(changes(conn)).toEqual([['changePerson', { id: 'p1', tier: 'generous', dailyAllowance: 10 * DOLLAR }]])
+  it('renames someone, to a name nobody else has', async () => {
+    const { conn } = await open({ roster: [person(), person({ id: 'p2', name: 'Kim' })] })
+    await fromMenu('p1', 'rename')
+    type('model-sharing-rename-name', 'Kim')
+    expect((screen.getByTestId('model-sharing-rename-save') as HTMLButtonElement).disabled).toBe(true)
+    type('model-sharing-rename-name', ' Dee ')
+    await press('model-sharing-rename-save')
+    expect(changes(conn)).toEqual([['renamePerson', { id: 'p1', name: 'Dee' }]])
   })
 
-  it('keeps the dialog and says why when there is no room', async () => {
-    const expired = person({ standing: 'expired', sharingEnds: NOW - DAY })
-    await open({ roster: [expired], people: { count: 0, unusedPlaces: 0 } }, { changePerson: { ok: false, reason: 'people_limit' } })
-    await press('model-sharing-ended')
-    await fromMenu('p1', 'edit')
-    await press('model-sharing-edit-save')
-    expect(screen.getByTestId('model-sharing-failure').textContent).toContain('as many people as your limit allows')
+  it('gives a person\u2019s next computer a link of its own', async () => {
+    const { conn } = await open({}, { inviteAgain: MADE })
+    await fromMenu('p1', 'again')
+    await press('model-sharing-reinvite-create')
+    expect(changes(conn)).toEqual([['inviteAgain', { id: 'p1' }]])
+    expect(screen.getByTestId('model-sharing-invite-created').dataset.copied).toBe('true')
   })
 
   it('puts those whose sharing is over in a fold, with a way back and a way off the list', async () => {
     const { conn } = await open({ roster: [person({ standing: 'revoked', endedAt: NOW - DAY })] })
     expect(screen.queryByTestId('model-sharing-person-p1')).toBeNull()
-    await press('model-sharing-ended')
+    await press('model-sharing-ended-s1')
     expect(text('p1')).toContain('Stopped')
     await fromMenu('p1', 'remove')
     expect(changes(conn)).toEqual([['hidePerson', { id: 'p1' }]])
-  })
-
-  it('heads the people of one invite with it, and cancels its unused places after a yes', async () => {
-    const group = invite({ id: 'g1', label: 'Climbing group', places: 3, used: 1 })
-    const { conn } = await open({ roster: [person({ group: 'g1', isNew: true })], invites: [group] })
-    const rows = screen.getByTestId('model-sharing-group-g1')
-    expect(rows.textContent).toContain('1 of 3 places used')
-    expect(within(rows).getByTestId('model-sharing-person-p1').textContent).toMatch(/New.*Joined/)
-    await fromMenu('g1', 'places')
-    expect(screen.getByTestId('model-sharing-places-dialog').textContent).toContain('2 places in Climbing group')
-    await press('model-sharing-places-dialog-confirm')
-    expect(changes(conn)).toEqual([['cancelInvite', { id: 'g1' }]])
   })
 })
 
@@ -259,139 +248,254 @@ it('shows what a person said about themselves and their computer', async () => {
   expect(about('p3')).toBeUndefined()
 })
 
-describe('inviting', () => {
-  it('makes an invite with what was picked, and shows a link that hides its code but copies it whole', async () => {
-    const { conn } = await open({}, { createInvite: MADE })
+const model = (patch = {}) => ({ ...facts(), price: facts().listPrice, ...patch })
+const LARGE = { providerId: 'acme', modelId: 'acme-large-2031', highestTier: null }
+const KEY = 'acme-acme-large-2031'
+const list = (...models: object[]) => ({ listModels: { models } })
+const isDisabled = (testId: string) => (screen.getByTestId(testId) as HTMLButtonElement).disabled
+
+describe('creating an invite', () => {
+  const dialog = async (patch: Partial<SharerView> = {}, answers: Record<string, unknown> = {}) => {
+    const opened = await open({ roster: [], shares: [], people: 0, ...patch }, { ...list(model()), createShare: MADE, ...answers })
     await press('model-sharing-invite')
-    type('model-sharing-invite-name', '  Kim ')
+    return opened
+  }
+
+  it('shows models and limits only in the dialog', async () => {
+    await open({ roster: [], shares: [] }, list(model()))
+    expect(screen.queryByTestId('model-sharing-models')).toBeNull()
+    await press('model-sharing-invite')
+    expect(screen.getByTestId('model-sharing-models')).toBeTruthy()
+  })
+
+  it('makes a share with its title, models and limits, and copies its link at once', async () => {
+    const { conn } = await dialog()
+    const title = screen.getByTestId('model-sharing-invite-name') as HTMLInputElement
+    expect(title.value).toBe('Share 1')
+    type('model-sharing-invite-name', '  Climbing ')
+    expect(isDisabled('model-sharing-invite-create')).toBe(true)
+    await press(`model-sharing-tick-${KEY}`)
     await press('model-sharing-invite-create')
     const [[action, draft]] = changes(conn) as [[string, { sharingEnds: number }]]
-    expect(action).toBe('createInvite')
-    expect(draft).toMatchObject({ label: 'Kim', places: 1, needsApproval: false, tier: 'regular', dailyAllowance: 3 * DOLLAR })
+    expect(action).toBe('createShare')
+    expect(draft).toMatchObject({
+      sharerName: 'Sam', label: 'Climbing', models: [LARGE], places: 1, needsApproval: false, tier: 'regular',
+      dailyAllowance: 3 * DOLLAR, totalLimit: 50 * DOLLAR, effortCapped: true, spotCount: 8,
+    })
     expect(Math.abs(draft.sharingEnds - (NOW + 30 * DAY))).toBeLessThan(120)
-
+    expect(clipboard.writeClipboard.mock.calls.map(([text]) => text.split('\n')[1])).toEqual([LINK])
     const box = screen.getByTestId('model-sharing-invite-link') as HTMLTextAreaElement
     expect(box.value).toContain('https://share.example/s#vshare1.')
     expect(document.body.innerHTML).not.toContain('SECRETCODE')
+  })
+
+  it('has the runtime copy it, which needs no fresh click, and leaves the page out then', async () => {
+    const { conn } = await dialog({}, { copyText: { ok: true, copied: true } })
+    await press(`model-sharing-tick-${KEY}`)
+    await press('model-sharing-invite-create')
+    const [, sent] = conn.asked.find(([action]) => action === 'copyText')!
+    expect((sent as { text: string }).text.split('\n')[1]).toBe(LINK)
+    expect(clipboard.writeClipboard).not.toHaveBeenCalled()
+    expect(screen.getByTestId('model-sharing-invite-created').dataset.copied).toBe('true')
+  })
+
+  it('says when the link could not be copied, and copies it when asked', async () => {
+    clipboard.writeClipboard.mockResolvedValueOnce(false)
+    await dialog()
+    await press(`model-sharing-tick-${KEY}`)
+    await press('model-sharing-invite-create')
+    const made = () => screen.getByTestId('model-sharing-invite-created').dataset.copied
+    expect(made()).toBe('false')
     await press('model-sharing-invite-copy')
-    expect(clipboard.writeClipboard.mock.calls[0]![0].split('\n')[1]).toBe(LINK)
-    expect(screen.getByTestId('model-sharing-invite-copy').textContent).toBe('Copied')
+    expect(made()).toBe('true')
   })
 
-  it('asks before each person of an invite with several places, unless that is turned off', async () => {
-    const { conn } = await open({}, { createInvite: MADE })
-    await press('model-sharing-invite')
+  it('asks before each person of an invite for several, and for fewer at once, only when it is for several', async () => {
+    const { conn } = await dialog()
+    await press(`model-sharing-tick-${KEY}`)
+    expect(screen.queryByTestId('model-sharing-approve')).toBeNull()
     await pick('model-sharing-places', '3')
-    type('model-sharing-invite-name', 'Climbing group')
     expect(screen.getByTestId('model-sharing-approve').getAttribute('aria-checked')).toBe('true')
+    await press('model-sharing-more')
+    await pick('model-sharing-spots', '2')
     await press('model-sharing-invite-create')
-    expect(changes(conn)[0]![1]).toMatchObject({ places: 3, needsApproval: true })
+    expect(changes(conn)[0]![1]).toMatchObject({ places: 3, needsApproval: true, spotCount: 2 })
   })
 
-  it('saves the name shown to them first, and wants one', async () => {
-    const rules = { ...view().rules, sharerName: '' }
-    const { conn } = await open({ rules }, { createInvite: MADE })
-    await press('model-sharing-invite')
-    type('model-sharing-invite-name', 'Kim')
-    const create = screen.getByTestId('model-sharing-invite-create') as HTMLButtonElement
-    expect(create.disabled).toBe(true)
+  it('takes typed amounts, and none that is not one', async () => {
+    const { conn } = await dialog()
+    await press(`model-sharing-tick-${KEY}`)
+    await pick('model-sharing-total', 'custom')
+    type('model-sharing-total-amount', 'ten')
+    expect(isDisabled('model-sharing-invite-create')).toBe(true)
+    type('model-sharing-total-amount', '12.5')
+    await pick('model-sharing-allowance', 'light')
+    await press('model-sharing-invite-create')
+    expect(changes(conn)[0]![1]).toMatchObject({ totalLimit: 125_000, tier: 'light', dailyAllowance: DOLLAR })
+  })
+
+  it('wants the name they will see and a title of its own', async () => {
+    await dialog({ sharerName: '', shares: [share()] })
+    await press(`model-sharing-tick-${KEY}`)
+    type('model-sharing-invite-from', '')
+    expect(isDisabled('model-sharing-invite-create')).toBe(true)
     type('model-sharing-invite-from', 'Sam')
+    expect(isDisabled('model-sharing-invite-create')).toBe(false)
+    type('model-sharing-invite-name', 'Friends')
+    expect(isDisabled('model-sharing-invite-create')).toBe(true)
+  })
+
+  it('stays open and says why when it was refused', async () => {
+    await dialog({}, { createShare: { ok: false, reason: 'people_limit' } })
+    await press(`model-sharing-tick-${KEY}`)
     await press('model-sharing-invite-create')
-    expect(changes(conn).map(([action]) => action)).toEqual(['setRules', 'createInvite'])
-    expect(changes(conn)[0]![1]).toEqual({ sharerName: 'Sam' })
+    expect(screen.getByTestId('model-sharing-failure')).toBeTruthy()
+    expect(clipboard.writeClipboard).not.toHaveBeenCalled()
   })
 
-  it('refuses a name already on the list', async () => {
-    await open()
-    await press('model-sharing-invite')
-    type('model-sharing-invite-name', 'Dana')
-    expect((screen.getByTestId('model-sharing-invite-create') as HTMLButtonElement).disabled).toBe(true)
-  })
-
-  it.each([
-    [{ models: 0 }, 'Choose at least one model to share first.'],
-    [{ people: { count: 5, unusedPlaces: 0 } }, 'as many people as your limit allows'],
-    [{ people: { count: 8, unusedPlaces: 0 } }, 'the most'],
-  ])('is not possible without a model or a free place, and says so (%#)', async (patch, why) => {
-    await open(patch)
-    expect((screen.getByTestId('model-sharing-invite') as HTMLButtonElement).disabled).toBe(true)
-    expect(document.getElementById('model-sharing-invite-blocked')!.textContent).toContain(why)
-  })
-
-  it('makes a new link in place of an invite nobody used, and copies the one that waits', async () => {
-    const { conn } = await open({ roster: [], invites: [invite()] }, { inviteLink: MADE, renewInvite: MADE })
-    await fromMenu('i1', 'copy')
-    await waitFor(() => expect(clipboard.writeClipboard).toHaveBeenCalledTimes(1))
-    await fromMenu('i1', 'again')
-    await press('model-sharing-reinvite-create')
-    expect(changes(conn)).toEqual([['inviteLink', { inviteId: 'i1' }], ['renewInvite', { id: 'i1' }]])
-    expect(screen.getByTestId('model-sharing-invite-created')).toBeTruthy()
+  it('is not possible once as many people as there may be are invited', async () => {
+    await open({ people: 8 })
+    expect(isDisabled('model-sharing-invite')).toBe(true)
+    expect(document.getElementById('model-sharing-invite-blocked')!.textContent).toContain('8')
   })
 })
 
-describe('models and limits', () => {
-  const model = (patch = {}) => ({ ...facts(), shared: false, price: facts().listPrice, highestTier: null, ...patch })
-  const list = (...models: object[]) => ({ listModels: { models } })
-  const KEY = 'acme-acme-large-2031'
+describe('the shares', () => {
+  const row = (id = 's1') => screen.getByTestId(`model-sharing-row-${id}`)
 
-  it('shares a model with one tick', async () => {
-    const { conn } = await open({}, list(model()))
-    await press(`model-sharing-tick-${KEY}`)
-    expect(changes(conn)).toEqual([['setModel', { providerId: 'acme', modelId: 'acme-large-2031', shared: true }]])
+  it.each([
+    ['sharing', {}, {}], ['using', {}, { roster: [person({ using: true })] }], ['paused', { paused: true, limitReached: true }, {}],
+    ['limit', { limitReached: true }, {}], ['unavailable', { usable: 0 }, {}], ['ended', { ended: true, paused: true }, {}],
+  ])('say how they run: %s', async (run, patch, more) => {
+    await open({ shares: [share(patch)], ...more })
+    expect(row().dataset.run).toBe(run)
   })
 
-  it('sends each of several quick ticks, one after the other, and a repeated one once', async () => {
-    const other = model({ modelId: 'acme-small', displayName: 'Acme Small' })
-    const { conn } = await open({}, list(model(), other))
-    await act(async () => {
-      fireEvent.click(screen.getByTestId(`model-sharing-tick-${KEY}`))
-      fireEvent.click(screen.getByTestId('model-sharing-tick-acme-acme-small'))
-      fireEvent.click(screen.getByTestId('model-sharing-tick-acme-acme-small'))
-    })
-    expect(changes(conn).map(([, sent]) => (sent as { modelId: string }).modelId)).toEqual(['acme-large-2031', 'acme-small'])
+  it('are off while sharing is, each with its own people and use', async () => {
+    const other = share({ id: 's2', label: 'Family', spent: { used: 2 * DOLLAR, since: NOW - DAY } })
+    await open({ shares: [other, share()] }, {}, { on: false, phase: 'off' })
+    expect(row().dataset.run).toBe('off')
+    expect(row('s2').textContent).toMatch(/Family.*\$2\.00 of \$50\.00 used since/)
+    expect(within(screen.getByTestId('model-sharing-share-s1')).queryByTestId('model-sharing-person-p1')).not.toBeNull()
+    expect(within(screen.getByTestId('model-sharing-share-s2')).queryByTestId('model-sharing-person-p1')).toBeNull()
   })
+
+  it('copy their link', async () => {
+    const { conn } = await open({}, { inviteLink: MADE })
+    await press('model-sharing-copy-s1')
+    await waitFor(() => expect(clipboard.writeClipboard).toHaveBeenCalledTimes(1))
+    expect(changes(conn)).toEqual([['inviteLink', { id: 's1' }]])
+    expect(row().textContent).toContain('Copied')
+  })
+
+  it.each([{ link: 'full' as const }, { ended: true }])('have no link to copy when nobody could use it (%#)', async patch => {
+    await open({ shares: [share(patch)] })
+    expect(isDisabled('model-sharing-copy-s1')).toBe(true)
+  })
+
+  it('pause and go on with one press, and are deleted only after a yes', async () => {
+    const { conn } = await open()
+    await press('model-sharing-pause-s1')
+    await act(async () => conn.publish(sharing({ sharing: view({ shares: [share({ paused: true })] }) })))
+    await press('model-sharing-pause-s1')
+    await fromMenu('s1', 'delete')
+    expect(changes(conn)).toEqual([['pauseShare', { id: 's1', paused: true }], ['pauseShare', { id: 's1', paused: false }]])
+    await press('model-sharing-delete-dialog-confirm')
+    expect(changes(conn).at(-1)).toEqual(['deleteShare', { id: 's1' }])
+  })
+
+  it('count their total from nothing again', async () => {
+    const { conn } = await open({ shares: [share({ spent: { used: DOLLAR, since: NOW } })] })
+    await fromMenu('s1', 'restart')
+    expect(changes(conn)).toEqual([['restartShare', { id: 's1' }]])
+  })
+
+  it('can lose a model that is no longer picked, shareable or there', async () => {
+    const held = [LARGE, { ...LARGE, modelId: 'stopped' }, { ...LARGE, modelId: 'removed' }]
+    const stopped = model({ modelId: 'stopped', unshareable: 'mod_hooks' })
+    for (const listed of [[model(), stopped], [stopped]]) {
+      const { conn } = await open({ shares: [share({ models: held })] }, list(...listed))
+      await fromMenu('s1', 'edit')
+      expect(conn.asked).toContainEqual(['listModels', { share: 's1' }])
+      expect(screen.getByTestId('model-sharing-chosen').textContent).toBe('3 chosen')
+      await press('model-sharing-tick-acme-removed')
+      await press('model-sharing-tick-acme-stopped')
+      expect(screen.queryByTestId('model-sharing-tick-acme-removed')).toBeNull()
+      await press('model-sharing-edit-save')
+      expect(changes(conn)).toEqual([['changeShare', expect.objectContaining({ models: [LARGE] })]])
+      cleanup()
+    }
+  })
+
+  it('are changed with everything as it was but what was picked, and never to fewer people than joined', async () => {
+    const { conn } = await open({ shares: [share({ used: 2, spotCount: 2 })] }, list(model()))
+    await fromMenu('s1', 'edit')
+    fireEvent.pointerDown(screen.getByTestId('model-sharing-places'))
+    fireEvent.click(screen.getByTestId('model-sharing-places'))
+    await screen.findByTestId('model-sharing-places-2')
+    expect(screen.queryByTestId('model-sharing-places-1')).toBeNull()
+    await act(async () => { fireEvent.click(screen.getByTestId('model-sharing-places-4')) })
+    await press('model-sharing-edit-save')
+    expect(changes(conn)).toEqual([['changeShare', {
+      id: 's1', label: 'Friends', models: [LARGE], places: 4, needsApproval: true, tier: 'regular', dailyAllowance: 3 * DOLLAR,
+      totalLimit: 50 * DOLLAR, effortCapped: true, spotCount: 2,
+    }]])
+    await waitFor(() => expect(screen.queryByTestId('model-sharing-edit-dialog')).toBeNull())
+  })
+})
+
+describe('picking models', () => {
+  const picker = async (...models: object[]) => {
+    const opened = await open({}, { ...list(...models), createShare: MADE })
+    await press('model-sharing-invite')
+    return { ...opened, text: () => screen.getByTestId('model-sharing-models').textContent! }
+  }
 
   it('ends at the choice made last, also when it is the first one again', async () => {
     const { conn } = await open()
     const { result } = renderHook(() => useSharingAct(conn, true))
     await act(async () => {
-      for (const peopleLimit of [5, 8, 5, 5]) void result.current.act('setRules', { peopleLimit })
+      for (const paused of [true, false, true, true]) void result.current.act('pauseShare', { id: 's1', paused })
     })
-    expect(changes(conn).map(([, sent]) => (sent as { peopleLimit: number }).peopleLimit)).toEqual([5, 8, 5])
+    expect(changes(conn).map(([, sent]) => (sent as { paused: boolean }).paused)).toEqual([true, false, true])
     expect(result.current.busy).toBe(false)
   })
 
-  it('shows what each model is counted at, with no way to change it', async () => {
+  it('shows what each model is counted at', async () => {
     const other = model({ modelId: 'acme-small', displayName: 'Acme Small', listPrice: null, price: { input: 0.15, output: 0.6, cacheRead: 0.01 } })
-    await open({}, list(model(), other))
-    const text = screen.getByTestId('model-sharing-models').textContent!
-    expect(text).toMatch(/\$1\.00 in.*\$2\.00 out.*List price.*\$0\.15 in.*\$0\.60 out.*Default price/)
-    expect(screen.queryByTestId(`model-sharing-price-${KEY}`)).toBeNull()
+    const { text } = await picker(model(), other)
+    expect(text()).toMatch(/\$1\.00 in.*\$2\.00 out.*List price.*\$0\.15 in.*\$0\.60 out.*Default price/)
   })
 
-  it('says what a provider that runs one reply at a time, or is on this network, means for a shared model', async () => {
-    await open({}, list(model({ shared: true, oneAtATime: true, local: true })))
-    const text = screen.getByTestId('model-sharing-provider-acme').textContent!
-    expect(text).toContain('one reply at a time')
-    cleanup()
-    await open({}, list(model({ oneAtATime: true })))
-    expect(screen.getByTestId('model-sharing-provider-acme').textContent).not.toContain('one reply at a time')
+  it('offers the routes of a router, and says what their use is counted at', async () => {
+    const { conn, text } = await picker(model({ providerId: 'hub', providerLabel: 'Hub', modelId: 'free', displayName: 'Free pool', router: true, listPrice: null }))
+    expect(text()).toContain('the model each request goes to')
+    expect(text()).not.toContain('$')
+    await press('model-sharing-tick-hub-free')
+    await press('model-sharing-invite-create')
+    expect(changes(conn)[0]![1]).toMatchObject({ models: [{ providerId: 'hub', modelId: 'free' }] })
+  })
+
+  it('says what a provider that runs one reply at a time, or is on this network, means for a chosen model', async () => {
+    const { text } = await picker(model({ oneAtATime: true, local: true }))
+    expect(text()).not.toContain('one reply at a time')
+    await press(`model-sharing-tick-${KEY}`)
+    expect(text()).toContain('one reply at a time')
+  })
+
+  it('asks how high effort may go where no level is recommended', async () => {
+    const { conn } = await picker(model({ defaultThinkingTier: null }))
+    await press(`model-sharing-tick-${KEY}`)
+    await pick(`model-sharing-effort-${KEY}`, 'low')
+    await press('model-sharing-invite-create')
+    expect(changes(conn)[0]![1]).toMatchObject({ models: [{ highestTier: 'low' }] })
   })
 
   it('lists apart what cannot be shared, with the reason and no tick', async () => {
-    await open({}, list(model({ providerId: 'r', providerLabel: 'Router', unshareable: 'router' })))
+    const { text } = await picker(model({ providerId: 'r', providerLabel: 'Theirs', unshareable: 'shared_provider' }))
     await press('model-sharing-unavailable')
-    expect(screen.getByTestId('model-sharing-models').textContent).toContain('Router')
+    expect(text()).toContain('not yours to share')
     expect(screen.queryByTestId('model-sharing-tick-r-acme-large-2031')).toBeNull()
-  })
-
-  it('sets a limit at once, from the list or typed', async () => {
-    const { conn } = await open()
-    await pick('model-sharing-daily', String(25 * DOLLAR))
-    await pick('model-sharing-total', 'custom')
-    type('model-sharing-total-amount', '12.5')
-    await press('model-sharing-total-save')
-    expect(changes(conn)).toEqual([['setRules', { totalDailyLimit: 25 * DOLLAR }], ['setRules', { cumulativeLimit: 125_000 }]])
   })
 })
 

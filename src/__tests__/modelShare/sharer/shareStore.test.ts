@@ -2,12 +2,12 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { ShareStore } from '../../../browser/modelShare/sharer/shareStore'
 import { readShareState, type ShareState } from '../../../browser/modelShare/sharer/shareState'
-import { createInvite, redeemPlace, revoke } from '../../../browser/modelShare/sharer/people'
-import { NOW, at, deviceKeyText, draft, freshState, memoryFiles, mint, must, storedJson } from './fixtures'
+import { redeemPlace, revoke } from '../../../browser/modelShare/sharer/people'
+import { NOW, at, deviceKeyText, freshState, memoryFiles, mint, must, shared, storedJson } from './fixtures'
 
 let full: ShareState
 beforeEach(async () => {
-  const made = must(createInvite(await freshState(), at(NOW), draft()))
+  const made = shared(await freshState())
   full = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1) }).state
 })
 
@@ -27,6 +27,8 @@ describe('reading the stored state', () => {
     ['an unknown tier', { tier: 'unlimited' }],
     ['a pause that is not yes or no', { paused: 0 }],
     ['no end date field', { sharingEnds: undefined }],
+    ['no share', { share: undefined }],
+    ['a share there is not', { share: mint(16) }],
     ['a device key without a knock value', { knock: null }],
     ['a device key of another length', { deviceKey: 'AAAA' }],
     ['an active status with an end time', { endedAt: NOW }],
@@ -38,7 +40,7 @@ describe('reading the stored state', () => {
 
   it.each([
     ['more places used than it has', { used: 2 }],
-    ['too many places', { places: 9 }],
+    ['too many places', { places: 65 }],
     ['an end before its use-by time', { sharingEnds: 5 }],
     ['no use-by time', { useBy: 0 }],
     ['a target that is not an id', { forCredential: 'x' }],
@@ -49,9 +51,27 @@ describe('reading the stored state', () => {
     expect(readShareState(raw)!.invites).toEqual([])
   })
 
+  it.each([
+    ['none', null],
+    ['a total limit that cannot be read', { totalLimit: '5' }],
+    ['no spot', { spotCount: 0 }],
+    ['a pause that is not yes or no', { paused: undefined }],
+    ['a negative total', { spent: -1 }],
+  ])('drops a share with its people when its rules have %s', (_what, patch) => {
+    const [invite] = full.invites
+    const read = readShareState({ ...full, invites: [{ ...invite, rules: patch && { ...invite!.rules, ...patch } }] })!
+    expect([read.invites, read.credentials]).toEqual([[], []])
+  })
+
+  it('drops only the model it cannot read', () => {
+    const [invite] = full.invites
+    const models = [...invite!.rules!.models, { ...invite!.rules!.models[0], row: mint(16), highestTier: 3 }]
+    expect(readShareState({ ...full, invites: [{ ...invite, rules: { ...invite!.rules, models } }] })!.invites).toEqual(full.invites)
+  })
+
   it('keeps a credential written before there was a list', () => {
-    const { nameTyped: _a, isNew: _b, group: _c, redeemedAt: _d, lastUsedAt: _e, hidden: _f, ownName: _g, system: _h, ...older } = full.credentials[0]!
-    expect(readShareState({ ...full, credentials: [older] })!.credentials).toEqual(full.credentials)
+    const { nameTyped: _a, isNew: _b, redeemedAt: _d, lastUsedAt: _e, hidden: _f, ownName: _g, system: _h, ...older } = full.credentials[0]!
+    expect(readShareState({ ...full, credentials: [older] })!.credentials).toEqual([{ ...full.credentials[0], isNew: false }])
   })
 
   it('never hides someone who still has access', () => {
@@ -66,11 +86,6 @@ describe('reading the stored state', () => {
   it('drops both of two rows with one id', () => {
     const row = full.credentials[0]
     expect(readShareState({ ...full, credentials: [row, { ...row, name: 'Eve' }] })!.credentials).toEqual([])
-  })
-
-  it('falls back to safe counts', () => {
-    expect(readShareState({ ...full, peopleLimit: 99, spotCount: 99 })).toMatchObject({ peopleLimit: 5, spotCount: 5 })
-    expect(readShareState({ ...full, peopleLimit: 2, spotCount: 3 })).toMatchObject({ peopleLimit: 2, spotCount: 2 })
   })
 
   it('reads nothing without this sharer\u2019s own identity', () => {

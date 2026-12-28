@@ -15,6 +15,9 @@ import { sha256 } from '../channel/handshake'
 
 export type RelayLinkState = 'off' | 'connecting' | 'online' | 'unreachable' | 'replaced' | 'refused'
 
+/** Base64url hashes of knock values. The relay goes on answering for `paused` for some days after this side is gone. */
+export type KnockHashes = { readonly admit: readonly string[]; readonly paused: readonly string[] }
+
 export type RelayLinkOptions = {
   /** `wss://host`, without a trailing slash. */
   base: string
@@ -30,8 +33,8 @@ export type RelayLinkOptions = {
 export type RelayLink = {
   readonly state: RelayLinkState
   start(): Promise<void>
-  /** Replaces the list of knock hashes the relay admits. */
-  setKnocks(hashes: readonly string[]): void
+  /** Replaces the lists of knock hashes the relay admits and turns away as paused. */
+  setKnocks(hashes: KnockHashes): void
   /** Dials now instead of after the wait, also after it was given up. Does nothing while a connection is open or being opened. */
   retry(): void
   /** Closes the control connection and the legs not yet paired. */
@@ -68,7 +71,7 @@ export function createRelayLink(options: RelayLinkOptions): RelayLink {
   let running = false
   let control: SocketSurface | null = null
   let ready = false
-  let knocks: readonly string[] = []
+  let knocks: KnockHashes = { admit: [], paused: [] }
   let failures = 0
   let refusals = 0
   let redial: ReturnType<typeof setTimeout> | undefined
@@ -80,7 +83,10 @@ export function createRelayLink(options: RelayLinkOptions): RelayLink {
     options.onState?.(next)
   }
   const auth = JSON.stringify({ t: 'auth', token: options.hostToken })
-  const sendKnocks = (): void => control?.send(JSON.stringify({ t: 'knocks', set: knocks }))
+  const sendKnocks = (): void => {
+    const { admit, paused } = knocks
+    control?.send(JSON.stringify({ t: 'knocks', set: admit, ...(paused.length > 0 ? { paused } : {}) }))
+  }
 
   const beat = (socket: SocketSurface): (() => void) => {
     const timer = setInterval(() => socket.send(PING), heartbeatMs)

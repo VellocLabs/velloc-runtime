@@ -3,7 +3,7 @@ import { act, render, type RenderResult } from '@testing-library/react'
 
 import type { ModelSharingState } from '../../../browser/modelShare/modelSharingState'
 import { SHARED_PROVIDERS_INVITE_TOPIC, SHARED_PROVIDERS_TOPIC, type SharedProvidersState, type SharedProviderView } from '../../../browser/modelShare/consumer/sharedProvidersState'
-import type { InviteView, PersonView, SharerView } from '../../../browser/modelShare/sharer/sharerView'
+import type { PersonView, SharerView, ShareView } from '../../../browser/modelShare/sharer/sharerView'
 import { I18nProvider } from '../../../browser/webview/i18n'
 import type { ModelSharingConnection } from '../../../browser/webview/modelSharing/useModelSharing'
 
@@ -14,31 +14,27 @@ export const DAY = 86_400
 export const DOLLAR = 10_000
 
 export const person = (patch: Partial<PersonView> = {}): PersonView => ({
-  id: 'p1', name: 'Dana', nameTyped: false, ownName: null, system: null, isNew: false, group: null, standing: 'active', paused: false, using: false,
-  tier: 'regular', dailyAllowance: 3 * DOLLAR, usedToday: 0, lastUsedAt: 0, joinedAt: NOW - 2 * DAY, redeemedAt: NOW - 2 * DAY,
-  sharingEnds: NOW + 30 * DAY, endedAt: 0, invite: null, ...patch,
+  id: 'p1', name: 'Dana', nameTyped: false, ownName: null, system: null, isNew: false, share: 's1', standing: 'active', paused: false, using: false,
+  dailyAllowance: 3 * DOLLAR, usedToday: 0, lastUsedAt: 0, joinedAt: NOW - 2 * DAY, redeemedAt: NOW - 2 * DAY,
+  endedAt: 0, invite: null, ...patch,
 })
 
-export const invite = (patch: Partial<InviteView> = {}): InviteView => ({
-  id: 'i1', label: 'Kim', places: 1, used: 0, useBy: NOW + 5 * DAY, open: true, tier: 'regular', dailyAllowance: 3 * DOLLAR,
-  sharingEnds: NOW + 30 * DAY, ...patch,
+export const share = (patch: Partial<ShareView> = {}): ShareView => ({
+  id: 's1', label: 'Friends', places: 3, used: 1, needsApproval: true, tier: 'regular', dailyAllowance: 3 * DOLLAR,
+  sharingEnds: NOW + 30 * DAY, useBy: NOW + 5 * DAY, effortCapped: true, totalLimit: 50 * DOLLAR, spotCount: 8, paused: false,
+  link: 'open', ended: false, limitReached: false, spent: { used: 0, since: 0 }, usable: 1,
+  models: [{ providerId: 'acme', modelId: 'acme-large-2031', highestTier: null }], ...patch,
 })
 
 export const view = (patch: Partial<SharerView> = {}): SharerView => ({
   relay: 'online',
   using: { people: 0, only: null },
   attention: [],
-  rules: {
-    sharerName: 'Sam', effortCapped: true, totalDailyLimit: 10 * DOLLAR, cumulativeLimit: 50 * DOLLAR, peopleLimit: 5, spotCount: 5,
-  },
-  today: { used: 0, resetsAt: NOW + 3_600 },
-  cumulative: { used: 0, since: 0 },
-  models: 1,
-  people: { count: 1, unusedPlaces: 0 },
-  spotsInUse: 0,
+  sharerName: 'Sam',
+  people: 3,
   direct: false,
   roster: [person()],
-  invites: [],
+  shares: [share()],
   ...patch,
 })
 

@@ -35,23 +35,25 @@ import {
   type ShareRefusal,
 } from '../wire'
 import {
-  admittedKnocks,
   isAnswered,
   isOpen,
+  knocksOf,
   leave,
   nextDeadline,
   redeemPlace,
+  shareOf,
   standingOf,
   type Change,
   type ShareContext,
 } from './people'
+import type { KnockHashes } from './relayLink'
 import { identityOf, type ShareCredential, type ShareState } from './shareState'
 import { createSharedModelView, withoutRemovedProviders, type ModelSource } from './sharedModels'
 import { createShareRequests, type ShareRequestLimits, type ShareRequestPorts, type ShareRequests } from './shareRequests'
 import { randomBase64Url, type ShareStore } from './shareStore'
 import { SPOT_HOLD_MS } from './limits'
-import { endReply, fitSpots, nextHoldEnd, releaseSpots, spotsInUse, takeSpot, type SpotRules, type SpotTable } from './spots'
-import { cumulativeReached, dayEndOf, usedPercentOf } from './spending'
+import { endReply, fitSpots, releaseSpots, takeSpot, type SpotRules, type SpotTable } from './spots'
+import { dayEndOf, limitReached, usedPercentOf } from './spending'
 
 /** Channel handshakes begun for one credential or invite in a minute, failed ones included. */
 const HANDSHAKES_PER_MINUTE = 10
@@ -68,8 +70,8 @@ export type SharingHubDeps = {
   /** Milliseconds. */
   now?(): number
   log?(message: string): void
-  /** The hashes the relay should admit, base64url; called when the set changed. */
-  onKnocks?(hashes: readonly string[]): void
+  /** What the relay should know of the knock values; called when it changed. */
+  onKnocks?(hashes: KnockHashes): void
   models: ModelSource
   /** Where model requests go and are recorded. */
   send: ShareRequestPorts['send']
@@ -94,15 +96,12 @@ export type SharingHub = {
   /** A spot for one reply of a person; false means everyone is busy. */
   takeSpot(credentialId: string, reply: string, modelName: string): boolean
   endReply(credentialId: string, reply: string): void
-  spotsInUse(): number
-  /** Epoch ms at which `spotsInUse` falls by itself, or null. */
-  nextHoldEnd(): number | null
   /** Every reply in progress, those of someone paused meanwhile too. */
   running(): readonly RunningReply[]
   /** The sharer's own providers whose last answer turned their account away. */
   refusing(): readonly RefusingProvider[]
-  /** The shared models as consumers see them now. */
-  offered(): readonly ModelShareOfferRow[]
+  /** The models of one share as its people see them now. */
+  offered(share: string): readonly ModelShareOfferRow[]
   /** Reads what the shared models can do again, and tells those connected when it changed. */
   refreshModels(): Promise<void>
   /** People with an open connection. */
@@ -140,7 +139,8 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const sockets = new Set<SocketSurface>()
   const legs = new Map<string, Leg>()
   const handshakes = new Map<string, number[]>()
-  let spots: SpotTable = []
+  /** By share: people of one never take a spot of another. */
+  const spots = new Map<string, SpotTable>()
   let deadline: ReturnType<typeof setTimeout> | undefined
   let knocksSent: string | null = null
   let disposed = false
@@ -154,14 +154,15 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const credentialOf = (id: string): ShareCredential | undefined =>
     store.state.credentials.find(credential => credential.id === id)
   const context = (): ShareContext => ({ now: nowSeconds(), random: randomBase64Url })
-  const spotRules = (): SpotRules => ({ count: store.state.spotCount, holdMs: SPOT_HOLD_MS, now: nowMs() })
+  const spotRules = (share: string): SpotRules => ({ count: shareOf(store.state, share)?.spotCount ?? 0, holdMs: SPOT_HOLD_MS, now: nowMs() })
 
   // ---- the hub -----------------------------------------------------------------
 
   const offerFor = (peer: string | undefined): ModelShareOffer | undefined => {
     const credential = peer === undefined ? undefined : credentialOf(peer)
     if (!credential) return undefined
-    const standing = standingOf(credential, nowSeconds())
+    const standing = standingOf(store.state, credential, nowSeconds())
+    const share = shareOf(store.state, credential.share)
     return {
       sharerName: store.state.sharerName,
       tier: credential.tier,
@@ -169,10 +170,10 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       usedPercent: usedPercentOf(store.state, nowMs(), identityOf(credential), credential.dailyAllowance),
       resetsAt: Math.floor(dayEndOf(nowMs()) / 1000),
       sharingEnds: credential.sharingEnds,
-      // Everyone is paused once the cumulative limit is reached; which of the two it is stays here.
-      paused: credential.paused || cumulativeReached(store.state),
+      // The person, their share, or its total limit reached: which of them it is stays here.
+      paused: credential.paused || !share || share.paused || limitReached(share),
       awaitingApproval: standing === 'awaiting_approval',
-      models: standing === 'awaiting_approval' ? [] : view.offer(),
+      models: standing === 'awaiting_approval' || !share ? [] : view.offer(share),
     }
   }
 
@@ -247,16 +248,21 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
 
   const takeSpotFor = (credentialId: string, reply: string, modelName: string): boolean => {
     const credential = credentialOf(credentialId)
-    if (!credential || standingOf(credential, nowSeconds()) !== 'usable') return false
-    const taken = takeSpot(spots, spotRules(), identityOf(credential), reply)
+    if (!credential || standingOf(store.state, credential, nowSeconds()) !== 'usable') return false
+    const { share } = credential
+    const taken = takeSpot(spots.get(share) ?? [], spotRules(share), identityOf(credential), reply)
     if (!taken) return false
-    spots = taken
+    spots.set(share, taken)
     replies.set(reply, { credentialId, modelName })
     changed()
     return true
   }
   const endReplyOf = (credentialId: string, reply: string): void => {
-    spots = fitSpots(endReply(spots, nowMs(), identityOf({ id: credentialId, kind: 'invite' }), reply), spotRules())
+    const share = credentialOf(credentialId)?.share
+    const table = share === undefined ? undefined : spots.get(share)
+    if (share !== undefined && table) {
+      spots.set(share, fitSpots(endReply(table, nowMs(), identityOf({ id: credentialId, kind: 'invite' }), reply), spotRules(share)))
+    }
     replies.delete(reply)
     changed()
   }
@@ -290,7 +296,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       // The `leave` action closes the connection itself, once it has answered.
       if (credential?.status === 'left') continue
       // A replaced computer is told the same as a revoked person: its access is over.
-      const standing = credential && credential.deviceKey === leg.deviceKey ? standingOf(credential, now) : 'revoked'
+      const standing = credential && credential.deviceKey === leg.deviceKey ? standingOf(store.state, credential, now) : 'revoked'
       if (standing === 'revoked' || standing === 'expired') {
         legs.delete(id)
         refuse(leg.socket, standing)
@@ -301,17 +307,23 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
   const settleSpots = (): void => {
     const now = nowSeconds()
     const usable = new Set(
-      store.state.credentials.filter(credential => standingOf(credential, now) === 'usable').map(identityOf),
+      store.state.credentials.filter(credential => standingOf(store.state, credential, now) === 'usable').map(identityOf),
     )
-    spots = fitSpots(releaseSpots(spots, identity => usable.has(identity)), spotRules())
+    for (const [share, table] of spots) {
+      const left = fitSpots(releaseSpots(table, identity => usable.has(identity)), spotRules(share))
+      if (left.length > 0) spots.set(share, left)
+      else spots.delete(share)
+    }
   }
 
   const publishKnocks = async (): Promise<void> => {
-    const knocks = admittedKnocks(store.state, nowSeconds())
-    const key = knocks.join()
+    const { admit, paused } = knocksOf(store.state, nowSeconds())
+    const key = `${admit.join()};${paused.join()}`
     if (key === knocksSent) return
     knocksSent = key
-    const hashes = await Promise.all(knocks.map(async knock => base64UrlEncode(await sha256(base64UrlDecode(knock)!))))
+    const hashed = (knocks: string[]): Promise<string[]> =>
+      Promise.all(knocks.map(async knock => base64UrlEncode(await sha256(base64UrlDecode(knock)!))))
+    const hashes = { admit: await hashed(admit), paused: await hashed(paused) }
     // A later change may have finished hashing first.
     if (!disposed && knocksSent === key) deps.onKnocks?.(hashes)
   }
@@ -383,7 +395,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       refuse(socket, 'revoked')
       return
     }
-    const standing = standingOf(credential, nowSeconds())
+    const standing = standingOf(store.state, credential, nowSeconds())
     if (standing === 'revoked' || standing === 'expired') {
       refuse(socket, standing)
       return
@@ -459,14 +471,15 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       }),
     takeSpot: takeSpotFor,
     endReply: endReplyOf,
-    offered: view.offer,
+    offered: share => {
+      const rules = shareOf(store.state, share)
+      return rules ? view.offer(rules) : []
+    },
     async refreshModels() {
       if (!(await view.refresh())) return
       broker.publish(MODEL_SHARE_OFFER_TOPIC, {}, { type: 'offer' })
       changed()
     },
-    spotsInUse: () => spotsInUse(spots, spotRules()),
-    nextHoldEnd: () => nextHoldEnd(spots, spotRules()),
     running: () => Array.from(replies.values()),
     refusing: () => Array.from(refusing.values()),
     connected: () => Array.from(legs.keys()),
@@ -481,7 +494,7 @@ export function createSharingHub(deps: SharingHubDeps): SharingHub {
       legs.clear()
       // What the cut replies cost is counted before the last save.
       return requests.dispose().then(() => {
-        spots = []
+        spots.clear()
         return store.flush()
       })
     },

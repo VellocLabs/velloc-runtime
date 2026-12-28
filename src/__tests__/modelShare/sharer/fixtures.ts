@@ -1,10 +1,11 @@
 import type { BrowserBridgeTransport } from '../../../browser/bridge/browserBridgeProtocol'
 import type { BridgeModelRequestPayload } from '../../../browser/bridge/protocol/nexus_llm'
 import { base64UrlEncode } from '../../../browser/modelShare/base64url'
-import type { InviteDraft, ShareContext, Change } from '../../../browser/modelShare/sharer/people'
+import { createShare, type Change, type ShareContext, type ShareDraft } from '../../../browser/modelShare/sharer/people'
 import type { ModelSource, SharableModel } from '../../../browser/modelShare/sharer/sharedModels'
 import { createShareIdentity, type ShareFiles } from '../../../browser/modelShare/sharer/shareStore'
-import { emptyShareState, type SharedModel, type ShareState } from '../../../browser/modelShare/sharer/shareState'
+import { DEFAULT_PRICE } from '../../../browser/modelShare/sharer/spending'
+import { emptyShareState, type ShareCredential, type SharedModel, type ShareInvite, type ShareState } from '../../../browser/modelShare/sharer/shareState'
 
 export const NOW = 1_800_000_000
 export const DAY = 24 * 3600
@@ -23,13 +24,16 @@ export const at = (now: number): ShareContext => ({ now, random: mint })
 /** Shaped like a device key; not a point on the curve. */
 export const deviceKeyText = (seed: number): string => base64UrlEncode(new Uint8Array(65).fill(seed))
 
-export const draft = (patch: Partial<InviteDraft> = {}): InviteDraft => ({
+export const draft = (patch: Partial<ShareDraft> = {}): ShareDraft => ({
   label: 'Ada',
   places: 1,
   needsApproval: false,
   tier: 'regular',
   dailyAllowance: 30_000,
   sharingEnds: 0,
+  effortCapped: true,
+  totalLimit: 500_000,
+  spotCount: 8,
   ...patch,
 })
 
@@ -41,6 +45,21 @@ export function must<T>(change: Change<T>): { state: ShareState; value: T } {
   if (!change.ok) throw new Error(`refused: ${change.reason}`)
   return change
 }
+
+/** `state` with one more share. */
+export const shared = (
+  state: ShareState,
+  patch: Partial<ShareDraft> = {},
+  models: readonly SharedModel[] = [sharedModel()],
+  now = NOW,
+): { state: ShareState; value: ShareInvite } => must(createShare(state, at(now), draft(patch), models))
+
+/** Someone let in, who has no computer that a test connects with. */
+export const credential = (share: string, patch: Partial<ShareCredential> = {}): ShareCredential => ({
+  id: mint(16), kind: 'invite', inviteId: share, share, name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
+  dailyAllowance: 30_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
+  nameTyped: false, ownName: null, system: null, isNew: false, redeemedAt: NOW, lastUsedAt: 0, hidden: false, ...patch,
+})
 
 export type MemoryFiles = ShareFiles & { stored: Uint8Array | null; aside: Uint8Array | null; writes: number; failing: boolean; writeMs: number }
 
@@ -85,6 +104,7 @@ export const facts = (patch: Partial<SharableModel> = {}): SharableModel => ({
   listPrice: { input: 1, output: 2, cacheRead: 0.1 },
   unshareable: null,
   local: false,
+  router: false,
   oneAtATime: false,
   ...patch,
 })
@@ -93,7 +113,6 @@ export const sharedModel = (patch: Partial<SharedModel> = {}): SharedModel => ({
   row: mint(16),
   providerId: 'acme',
   modelId: 'acme-large-2031',
-  shared: true,
   highestTier: null,
   ...patch,
 })
@@ -102,6 +121,8 @@ export const sourceOf = (...models: SharableModel[]): ModelSource => ({
   list: async () => models,
   find: async (providerId, modelId) =>
     models.find(model => model.providerId === providerId && model.modelId === modelId) ?? null,
+  membersOf: async () => new Set(),
+  priceAt: async () => DEFAULT_PRICE,
   hasProvider: () => true,
   onProvidersChanged: () => () => undefined,
 })

@@ -3,197 +3,333 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import {
   ENDED_ANSWER_SECONDS,
   KNOCKS_MAX,
-  admittedKnocks,
   approve,
-  cancelInvite,
-  changeInvite,
-  createInvite,
+  changeShare,
+  createShare,
   decline,
+  deleteShare,
   hide,
+  invitedBy,
+  knocksOf,
   leave,
   markSeen,
   nextDeadline,
+  pauseShare,
   peopleCount,
   redeemPlace,
   rename,
-  renewInvite,
   replaceDevice,
+  restartShare,
   revoke,
-  setAllowance,
   setPaused,
-  setPeopleLimit,
-  setSharingEnds,
-  setSpotCount,
   standingOf,
 } from '../../../browser/modelShare/sharer/people'
-import { INVITE_USE_BY_SECONDS } from '../../../browser/modelShare/sharer/limits'
+import { INVITE_USE_BY_SECONDS, PEOPLE_LIMIT_MAX } from '../../../browser/modelShare/sharer/limits'
 import type { ShareInvite, ShareState } from '../../../browser/modelShare/sharer/shareState'
-import { DAY, NOW, at, deviceKeyText, draft, freshState, must } from './fixtures'
+import { addCost } from '../../../browser/modelShare/sharer/spending'
+import { DAY, NOW, at, deviceKeyText, draft, freshState, must, shared, sharedModel } from './fixtures'
 
 let empty: ShareState
 beforeEach(async () => {
   empty = await freshState()
 })
 
-/** A state with one person who redeemed an invite of their own. */
-function withPerson(state: ShareState, seed = 1, patch = {}, now = NOW) {
-  const made = must(createInvite(state, at(now), draft(patch)))
-  const redeemed = redeemPlace(made.state, at(now), made.value.id, { deviceKey: deviceKeyText(seed), name: `P${seed}` })
+const join = (state: ShareState, id: string, seed: number, name: string | null = `P${seed}`, now = NOW) => {
+  const redeemed = redeemPlace(state, at(now), id, { deviceKey: deviceKeyText(seed), ...(name === null ? {} : { name }) })
   if (!redeemed.value.ok) throw new Error(redeemed.value.refusal)
-  return { state: redeemed.state, invite: made.value, person: redeemed.value.credential }
+  return { state: redeemed.state, person: redeemed.value.credential }
+}
+/** A state with one more share and one person in it. */
+function withPerson(state: ShareState, seed = 1, patch = {}, now = NOW) {
+  const made = shared(state, patch, [sharedModel()], now)
+  return { ...join(made.state, made.value.id, seed, `P${seed}`, now), share: made.value }
 }
 const personIn = (state: ShareState, id: string) => state.credentials.find(row => row.id === id)!
+const shareIn = (state: ShareState, id: string) => state.invites.find(row => row.id === id)!
+const standing = (state: ShareState, id: string, now = NOW) => standingOf(state, personIn(state, id), now)
+const full = { ok: false, reason: 'people_limit' }
+const missing = { ok: false, reason: 'not_found' }
 
 describe('redeeming', () => {
-  it('makes a credential of its own from a one-place invite, under the name the sharer wrote', () => {
-    const { state, invite, person } = withPerson(empty, 1, { dailyAllowance: 10_000, tier: 'light' })
+  it('makes a credential of its own, with what the share gives each person', () => {
+    const { state, share, person } = withPerson(empty, 1, { dailyAllowance: 10_000, tier: 'light' })
     expect(person).toMatchObject({
-      name: 'Ada', dailyAllowance: 10_000, tier: 'light', status: 'active', joinedAt: NOW, deviceKey: deviceKeyText(1),
+      name: 'P1', dailyAllowance: 10_000, tier: 'light', status: 'active', joinedAt: NOW, deviceKey: deviceKeyText(1), share: share.id,
     })
-    expect(person.knock).not.toBe(invite.knock)
+    expect(person.knock).not.toBe(share.knock)
     expect(state.credentials).toHaveLength(1)
-    expect(state.invites[0].used).toBe(1)
+    expect(state.invites[0]!.used).toBe(1)
   })
 
   it('gives each place to one person and then says none are left', () => {
-    const made = must(createInvite(empty, at(NOW), draft({ places: 2, label: 'Team' })))
+    const made = shared(empty, { places: 2 })
     let { state } = made
-    for (const seed of [1, 2]) {
-      const next = redeemPlace(state, at(NOW), made.value.id, { deviceKey: deviceKeyText(seed), name: `P${seed}` })
-      expect(next.value).toMatchObject({ ok: true, credential: { name: `P${seed}` } })
-      state = next.state
-    }
+    for (const seed of [1, 2]) state = join(state, made.value.id, seed).state
+    expect(state.credentials.map(({ name }) => name)).toEqual(['P1', 'P2'])
     const late = redeemPlace(state, at(NOW), made.value.id, { deviceKey: deviceKeyText(3), name: 'P3' })
     expect(late.value).toEqual({ ok: false, refusal: 'no_places_left' })
     expect(late.state).toBe(state)
   })
 
-  it('gives the same computer its own credential back, also when no place is left', () => {
-    const { state, invite, person } = withPerson(empty)
-    const again = redeemPlace(state, at(NOW + 5), invite.id, { deviceKey: deviceKeyText(1) })
-    expect(again.state).toBe(state)
-    expect(again.value).toEqual({ ok: true, credential: person })
+  it('gives the same computer its own credential back, also when no place is left or the share is paused', () => {
+    const { state, share, person } = withPerson(empty)
+    for (const from of [state, must(pauseShare(state, share.id, true)).state]) {
+      const again = redeemPlace(from, at(NOW + 5), share.id, { deviceKey: deviceKeyText(1) })
+      expect(again.state).toBe(from)
+      expect(again.value).toEqual({ ok: true, credential: person })
+    }
   })
 
-  it('needs a name when the invite has several places', () => {
-    const made = must(createInvite(empty, at(NOW), draft({ places: 2 })))
-    const result = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1) })
+  it('takes the title for a name only when the share is for one person', () => {
+    const one = shared(empty, { label: 'Dana' })
+    expect(join(one.state, one.value.id, 1, null).person.name).toBe('Dana')
+    const two = shared(empty, { places: 2 })
+    const result = redeemPlace(two.state, at(NOW), two.value.id, { deviceKey: deviceKeyText(1) })
     expect(result.value).toEqual({ ok: false, refusal: 'name_needed' })
-    expect(result.state).toBe(made.state)
+    expect(result.state).toBe(two.state)
   })
 
-  it('refuses an unknown, a cancelled and a lapsed invite the same way', () => {
-    const made = must(createInvite(empty, at(NOW), draft()))
+  it('refuses an unknown, a deleted and a lapsed one the same way', () => {
+    const made = shared(empty)
     const request = { deviceKey: deviceKeyText(1) }
     const invalid = { ok: false, refusal: 'invite_invalid' }
     expect(redeemPlace(empty, at(NOW), made.value.id, request).value).toEqual(invalid)
-    const cancelled = must(cancelInvite(made.state, made.value.id)).state
-    expect(redeemPlace(cancelled, at(NOW), made.value.id, request).value).toEqual(invalid)
+    const deleted = must(deleteShare(made.state, NOW, made.value.id)).state
+    expect(redeemPlace(deleted, at(NOW), made.value.id, request).value).toEqual(invalid)
     const last = NOW + INVITE_USE_BY_SECONDS
     expect(redeemPlace(made.state, at(last + 1), made.value.id, request).value).toEqual(invalid)
     expect(redeemPlace(made.state, at(last), made.value.id, request).value.ok).toBe(true)
   })
 
-  it('waits for approval only when an invite with several places asks for it', () => {
-    const several = withPerson(empty, 1, { places: 2, needsApproval: true })
-    expect(standingOf(several.person, NOW)).toBe('awaiting_approval')
-    const approved = must(approve(several.state, several.person.id)).state
-    expect(standingOf(personIn(approved, several.person.id), NOW)).toBe('usable')
-    expect(approve(approved, several.person.id)).toEqual({ ok: false, reason: 'wrong_state' })
+  it('says that a paused share is paused, and takes no place', () => {
+    const made = shared(empty)
+    const paused = must(pauseShare(made.state, made.value.id, true)).state
+    const request = { deviceKey: deviceKeyText(1), name: 'Mia' }
+    const refused = redeemPlace(paused, at(NOW), made.value.id, request)
+    expect(refused).toEqual({ state: paused, value: { ok: false, refusal: 'paused' } })
+    const again = must(pauseShare(paused, made.value.id, false)).state
+    expect(redeemPlace(again, at(NOW), made.value.id, request).value.ok).toBe(true)
+  })
 
-    expect(standingOf(withPerson(empty, 1, { needsApproval: true }).person, NOW)).toBe('usable')
+  it('waits for approval only when a share with several places asks for it', () => {
+    const several = withPerson(empty, 1, { places: 2, needsApproval: true })
+    expect(standing(several.state, several.person.id)).toBe('awaiting_approval')
+    const approved = must(approve(several.state, several.person.id)).state
+    expect(standing(approved, several.person.id)).toBe('usable')
+    expect(approve(approved, several.person.id)).toEqual({ ok: false, reason: 'wrong_state' })
+    const single = withPerson(empty, 1, { needsApproval: true })
+    expect(standing(single.state, single.person.id)).toBe('usable')
   })
 
   it('does not let a declined computer take another place, or give its place back', () => {
-    const { state, invite, person } = withPerson(empty, 1, { places: 2, needsApproval: true })
+    const { state, share, person } = withPerson(empty, 1, { places: 2, needsApproval: true })
     const declined = must(decline(state, NOW, person.id)).state
-    const again = redeemPlace(declined, at(NOW), invite.id, { deviceKey: deviceKeyText(1), name: 'P1' })
+    const again = redeemPlace(declined, at(NOW), share.id, { deviceKey: deviceKeyText(1), name: 'P1' })
     expect(again.value).toEqual({ ok: false, refusal: 'revoked' })
-    expect(declined.invites[0].used).toBe(1)
-  })
-
-  it('leaves those who joined alone when the invite is cancelled', () => {
-    const { state, invite, person } = withPerson(empty, 1, { places: 3 })
-    const cancelled = must(cancelInvite(state, invite.id)).state
-    expect(peopleCount(cancelled, NOW)).toBe(1)
-    expect(standingOf(personIn(cancelled, person.id), NOW)).toBe('usable')
+    expect(declined.invites[0]!.used).toBe(1)
   })
 })
 
-describe('making an invite', () => {
+describe('making a share', () => {
   it.each([
     [{ label: '' }], [{ label: 'x'.repeat(41) }], [{ label: 'a\u202eb' }], [{ places: 0 }], [{ places: 9 }], [{ places: 1.5 }],
     [{ dailyAllowance: -1 }], [{ dailyAllowance: 0.5 }], [{ sharingEnds: NOW }], [{ sharingEnds: Number.NaN }],
+    [{ totalLimit: -1 }], [{ totalLimit: 1.5 }], [{ spotCount: 0 }], [{ spotCount: 9 }],
   ])('refuses %j', patch => {
-    expect(createInvite(empty, at(NOW), draft(patch))).toEqual({ ok: false, reason: 'bad_value' })
+    expect(createShare(empty, at(NOW), draft(patch), [sharedModel()])).toEqual({ ok: false, reason: 'bad_value' })
   })
 
-  it('is not open for longer than the sharing it invites to', () => {
-    const made = must(createInvite(empty, at(NOW), draft({ sharingEnds: NOW + DAY })))
-    expect(made.value.useBy).toBe(NOW + DAY)
+  it('keeps its own models and limits, not paused and with nothing spent', () => {
+    const [one, two] = [sharedModel(), sharedModel({ modelId: 'acme-small' })]
+    const first = shared(empty, { totalLimit: 7, spotCount: 2 }, [one])
+    const second = shared(first.state, { effortCapped: false }, [two])
+    expect(second.state.invites.map(({ rules }) => rules)).toEqual([
+      { models: [one], effortCapped: true, totalLimit: 7, spotCount: 2, paused: false, spent: 0, since: 0 },
+      { models: [two], effortCapped: false, totalLimit: 500_000, spotCount: 8, paused: false, spent: 0, since: 0 },
+    ])
+  })
+
+  it('has a link that is not open for longer than the sharing', () => {
+    expect(shared(empty, { sharingEnds: NOW + DAY }).value.useBy).toBe(NOW + DAY)
   })
 })
 
 describe('the people limit', () => {
-  it('counts the places of open invites from the moment they are made', () => {
-    const made = must(createInvite(empty, at(NOW), draft({ places: 3 })))
-    expect(peopleCount(made.state, NOW)).toBe(3)
-    expect(createInvite(made.state, at(NOW), draft({ places: 3 }))).toEqual({ ok: false, reason: 'people_limit' })
-    expect(createInvite(made.state, at(NOW), draft({ places: 2 })).ok).toBe(true)
+  it('counts free places from the moment a share is made, until its link lapses', () => {
+    const made = shared(empty, { places: 5 })
+    expect(peopleCount(made.state, NOW)).toBe(5)
+    expect(createShare(made.state, at(NOW), draft({ places: 4 }), [sharedModel()])).toEqual(full)
+    expect(createShare(made.state, at(NOW), draft({ places: 3 }), [sharedModel()]).ok).toBe(true)
     expect(peopleCount(made.state, NOW + INVITE_USE_BY_SECONDS + 1)).toBe(0)
   })
 
   it('counts a redeemed place once', () => {
-    const { state } = withPerson(empty, 1, { places: 3 })
-    expect(peopleCount(state, NOW)).toBe(3)
+    expect(peopleCount(withPerson(empty, 1, { places: 3 }).state, NOW)).toBe(3)
   })
 
   it('counts paused and waiting people, and not those who ended or expired', () => {
-    const { state, person, invite } = withPerson(empty, 1, { places: 2, needsApproval: true, sharingEnds: NOW + DAY })
-    const only = must(cancelInvite(state, invite.id)).state
-    expect(peopleCount(only, NOW)).toBe(1)
-    expect(peopleCount(must(setPaused(only, person.id, true)).state, NOW)).toBe(1)
-    expect(peopleCount(must(decline(only, NOW, person.id)).state, NOW)).toBe(0)
-    expect(peopleCount(must(revoke(only, NOW, person.id)).state, NOW)).toBe(0)
-    expect(peopleCount(leave(only, NOW, person.id), NOW)).toBe(0)
-    expect(peopleCount(only, NOW + DAY)).toBe(1)
-    expect(peopleCount(only, NOW + DAY + 1)).toBe(0)
+    const { state, person } = withPerson(empty, 1, { places: 2, needsApproval: true, sharingEnds: NOW + DAY })
+    expect(peopleCount(must(setPaused(state, person.id, true)).state, NOW)).toBe(2)
+    expect(peopleCount(must(decline(state, NOW, person.id)).state, NOW)).toBe(1)
+    expect(peopleCount(must(revoke(state, NOW, person.id)).state, NOW)).toBe(1)
+    expect(peopleCount(leave(state, NOW, person.id), NOW)).toBe(1)
+    expect(peopleCount(state, NOW + DAY)).toBe(2)
+    expect(peopleCount(state, NOW + DAY + 1)).toBe(0)
   })
 
-  it('lets a counted person get another computer when full, and nobody else in', () => {
-    const { state, person } = withPerson({ ...empty, peopleLimit: 1, spotCount: 1 })
-    const replaced = must(replaceDevice(state, at(NOW), person.id))
-    expect(peopleCount(replaced.state, NOW)).toBe(1)
-    expect(createInvite(state, at(NOW), draft())).toEqual({ ok: false, reason: 'people_limit' })
+  it('counts a paused share, which can go on at any time, and not a deleted one', () => {
+    const { state, share } = withPerson(empty, 1, { places: 3 })
+    expect(peopleCount(must(pauseShare(state, share.id, true)).state, NOW)).toBe(3)
+    expect(peopleCount(must(deleteShare(state, NOW, share.id)).state, NOW)).toBe(0)
   })
 
-  it('keeps an ended or expired person out when full', () => {
-    const first = withPerson({ ...empty, peopleLimit: 1, spotCount: 1 }, 1, { sharingEnds: NOW + DAY })
+  it('lets a counted person get another computer when full, and a stopped one not', () => {
+    const { state, person } = withPerson(empty)
+    const crowded = shared(state, { places: PEOPLE_LIMIT_MAX - 1 }).state
+    expect(peopleCount(must(replaceDevice(crowded, at(NOW), person.id)).state, NOW)).toBe(PEOPLE_LIMIT_MAX)
+    const stopped = must(revoke(state, NOW, person.id)).state
+    expect(replaceDevice(shared(stopped, { places: PEOPLE_LIMIT_MAX }).state, at(NOW), person.id)).toEqual(full)
+  })
+
+  it('keeps an expired share from going on when full', () => {
+    const first = withPerson(empty, 1, { sharingEnds: NOW + DAY })
     const later = NOW + DAY + 1
-    const second = withPerson(first.state, 2, {}, later)
-    const full = { ok: false, reason: 'people_limit' }
-    expect(setSharingEnds(second.state, later, first.person.id, later + DAY)).toEqual(full)
-    expect(replaceDevice(second.state, at(later), first.person.id, 0)).toEqual(full)
-    const roomy = must(revoke(second.state, later, second.person.id)).state
-    expect(replaceDevice(roomy, at(later), second.person.id).ok).toBe(true)
-    expect(setSharingEnds(roomy, later, first.person.id, 0).ok).toBe(true)
+    const crowded = shared(first.state, { places: PEOPLE_LIMIT_MAX }, [sharedModel()], later).state
+    expect(changeShare(crowded, at(later), first.share.id, { sharingEnds: later + DAY })).toEqual(full)
+    expect(changeShare(first.state, at(later), first.share.id, { sharingEnds: later + DAY }).ok).toBe(true)
+  })
+})
+
+describe('changing a share', () => {
+  it('holds at once for those who joined and for the next computer of one of them', () => {
+    const { state, share, person } = withPerson(empty)
+    const invited = must(replaceDevice(state, at(NOW), person.id))
+    const edit = { tier: 'custom' as const, dailyAllowance: 12_345, sharingEnds: NOW + DAY }
+    const changed = must(changeShare(invited.state, at(NOW), share.id, edit)).state
+    expect(personIn(changed, person.id)).toMatchObject(edit)
+    expect(shareIn(changed, invited.value.id)).toMatchObject({ ...edit, useBy: NOW + DAY })
+    expect(join(changed, invited.value.id, 2).person).toMatchObject({ id: person.id, ...edit })
   })
 
-  it('removes nobody when lowered', () => {
-    let { state } = withPerson(empty, 1)
-    state = withPerson(state, 2).state
-    const lowered = must(setPeopleLimit(state, 1)).state
-    expect(peopleCount(lowered, NOW)).toBe(2)
-    expect(createInvite(lowered, at(NOW), draft())).toEqual({ ok: false, reason: 'people_limit' })
+  it('changes its title, models and limits, and nothing else', () => {
+    const { state, share } = withPerson(empty, 1, { places: 2 })
+    const other = withPerson(state, 2)
+    const paused = must(pauseShare(other.state, share.id, true)).state
+    const models = [sharedModel({ modelId: 'acme-small' })]
+    const changed = must(changeShare(paused, at(NOW + 9), share.id, { label: 'Team', models, totalLimit: 9, spotCount: 1, effortCapped: false })).state
+    const before = shareIn(paused, share.id)
+    expect(shareIn(changed, share.id)).toEqual({
+      ...before, label: 'Team', rules: { ...before.rules, models, totalLimit: 9, spotCount: 1, effortCapped: false },
+    })
+    expect(shareIn(changed, other.share.id)).toEqual(other.state.invites[1])
+    expect(changed.credentials).toEqual(paused.credentials)
   })
 
-  it('takes the spot count along while the two are equal, and otherwise only clamps it', () => {
-    expect(must(setPeopleLimit(empty, 8)).state.spotCount).toBe(8)
-    const apart = must(setSpotCount(empty, 3)).state
-    expect(must(setPeopleLimit(apart, 8)).state.spotCount).toBe(3)
-    expect(must(setPeopleLimit(apart, 2)).state.spotCount).toBe(2)
-    expect(setSpotCount(empty, 6)).toEqual({ ok: false, reason: 'bad_value' })
-    expect(setPeopleLimit(empty, 9)).toEqual({ ok: false, reason: 'bad_value' })
+  it('makes room for more people under the same link, and never for fewer than joined', () => {
+    const { state, share } = withPerson(empty)
+    const wider = must(changeShare(state, at(NOW), share.id, { places: 2 })).state
+    expect(shareIn(wider, share.id)).toMatchObject({ places: 2, used: 1, redeemCode: share.redeemCode, knock: share.knock })
+    const two = join(wider, share.id, 2).state
+    expect(changeShare(two, at(NOW), share.id, { places: 1 })).toEqual({ ok: false, reason: 'bad_value' })
+    expect(changeShare(two, at(NOW), share.id, { places: PEOPLE_LIMIT_MAX + 1 })).toEqual(full)
+  })
+
+  it.each(['revoked', 'declined'] as const)('gives a new link with more places once someone was %s, who still has the old one', how => {
+    const { state, share, person } = withPerson(empty, 1, { places: 2, needsApproval: true })
+    const without = must(how === 'revoked' ? revoke(state, NOW, person.id) : decline(state, NOW, person.id)).state
+    expect(shareIn(must(changeShare(without, at(NOW), share.id, { label: 'Team' })).state, share.id).redeemCode).toBe(share.redeemCode)
+    const wider = shareIn(must(changeShare(without, at(NOW + DAY), share.id, { places: 3 })).state, share.id)
+    expect(wider.redeemCode).not.toBe(share.redeemCode)
+    expect(wider.knock).not.toBe(share.knock)
+    expect(wider.useBy).toBe(NOW + DAY + INVITE_USE_BY_SECONDS)
+  })
+
+  it('moves the last day of its link with its end date', () => {
+    const { state, value } = shared(empty)
+    const shorter = must(changeShare(state, at(NOW), value.id, { sharingEnds: NOW + DAY })).state
+    expect(shorter.invites[0]).toMatchObject({ sharingEnds: NOW + DAY, useBy: NOW + DAY })
+    expect(must(changeShare(shorter, at(NOW), value.id, { sharingEnds: 0 })).state.invites[0]!.useBy).toBe(NOW + INVITE_USE_BY_SECONDS)
+  })
+
+  it('brings those back whose time was over, and nobody who was stopped', () => {
+    const first = withPerson(empty, 1, { places: 2, sharingEnds: NOW + DAY })
+    const second = join(first.state, first.share.id, 2)
+    const stopped = must(revoke(second.state, NOW, second.person.id)).state
+    const later = NOW + 2 * DAY
+    expect(standing(stopped, first.person.id, later)).toBe('expired')
+    // Anything else about it can be changed without a new date.
+    expect(changeShare(stopped, at(later), first.share.id, { label: 'Team' }).ok).toBe(true)
+    const longer = must(changeShare(stopped, at(later), first.share.id, { sharingEnds: later + DAY })).state
+    expect([first, second].map(({ person }) => standing(longer, person.id, later))).toEqual(['usable', 'revoked'])
+  })
+
+  it.each([
+    [{ label: '' }], [{ places: 0 }], [{ dailyAllowance: -1 }], [{ totalLimit: 0.5 }], [{ spotCount: 9 }], [{ sharingEnds: NOW - 1 }],
+  ])('refuses %j whole', patch => {
+    const { state, value } = shared(empty)
+    expect(changeShare(state, at(NOW), value.id, { effortCapped: false, ...patch })).toEqual({ ok: false, reason: 'bad_value' })
+  })
+})
+
+describe('pausing and deleting a share', () => {
+  it('stops everyone in it and nobody else, and gives all of it back', () => {
+    const one = withPerson(empty, 1, { places: 2 })
+    const two = withPerson(one.state, 2)
+    const paused = must(pauseShare(two.state, one.share.id, true)).state
+    expect([one, two].map(({ person }) => standing(paused, person.id))).toEqual(['paused', 'usable'])
+    expect(must(pauseShare(paused, one.share.id, true)).state).toBe(paused)
+    expect(must(pauseShare(paused, one.share.id, false)).state).toEqual(two.state)
+  })
+
+  it('does not undo a pause of one person', () => {
+    const { state, share, person } = withPerson(empty)
+    const both = must(pauseShare(must(setPaused(state, person.id, true)).state, share.id, true)).state
+    expect(standing(must(pauseShare(both, share.id, false)).state, person.id)).toBe('paused')
+  })
+
+  it('deletes it for good, with everyone in it', () => {
+    const one = withPerson(empty, 1, { places: 2 })
+    const two = withPerson(one.state, 2)
+    const deleted = must(deleteShare(two.state, NOW, one.share.id)).state
+    expect(personIn(deleted, one.person.id)).toMatchObject({ status: 'revoked', endedAt: NOW, hidden: true })
+    expect(standing(deleted, two.person.id)).toBe('usable')
+    const { id } = one.share
+    for (const result of [
+      deleteShare(deleted, NOW, id), pauseShare(deleted, id, false), restartShare(deleted, NOW, id), changeShare(deleted, at(NOW), id, {}),
+      invitedBy(deleted, at(NOW), id), replaceDevice(deleted, at(NOW), one.person.id),
+    ]) expect(result).toEqual(missing)
+  })
+
+  it('counts its total from nothing again', () => {
+    const { state, share, person } = withPerson(empty)
+    const spent = addCost(state, NOW * 1000, `invite:${person.id}`, 500)
+    expect(shareIn(spent, share.id).rules).toMatchObject({ spent: 500, since: NOW })
+    expect(shareIn(must(restartShare(spent, NOW + 5, share.id)).state, share.id).rules).toMatchObject({ spent: 0, since: NOW + 5 })
+  })
+})
+
+describe('the link of a share', () => {
+  it('stays the same while it is open, and is a new one once it had lapsed', () => {
+    const { state, value } = shared(empty, { places: 2 })
+    expect(must(invitedBy(state, at(NOW + DAY), value.id))).toEqual({ ok: true, state, value })
+    const { state: joined, person } = join(state, value.id, 1)
+    const later = NOW + INVITE_USE_BY_SECONDS + 1
+    const again = must(invitedBy(joined, at(later), value.id))
+    expect(again.value).toMatchObject({ id: value.id, used: 1, useBy: later + INVITE_USE_BY_SECONDS })
+    expect(again.value.redeemCode).not.toBe(value.redeemCode)
+    expect(standing(again.state, person.id, later)).toBe('usable')
+    expect(join(again.state, value.id, 2, 'P2', later).person.share).toBe(value.id)
+  })
+
+  it('is not given when nobody could use it', () => {
+    const taken = withPerson(empty)
+    expect(invitedBy(taken.state, at(NOW), taken.share.id)).toEqual({ ok: false, reason: 'wrong_state' })
+    const ended = shared(empty, { sharingEnds: NOW + DAY })
+    expect(invitedBy(ended.state, at(NOW + DAY + 1), ended.value.id)).toEqual({ ok: false, reason: 'wrong_state' })
+    const { state, value } = shared(empty)
+    const later = NOW + INVITE_USE_BY_SECONDS + 1
+    const crowded = shared(state, { places: PEOPLE_LIMIT_MAX }, [sharedModel()], later).state
+    expect(invitedBy(crowded, at(later), value.id)).toEqual(full)
   })
 })
 
@@ -202,24 +338,21 @@ describe('another computer for the same person', () => {
     const { state, person } = withPerson(empty)
     const replaced = must(replaceDevice(must(rename(state, person.id, 'Ada L')).state, at(NOW), person.id))
     expect(personIn(replaced.state, person.id)).toMatchObject({ deviceKey: null, knock: null, name: 'Ada L' })
-    const back = redeemPlace(replaced.state, at(NOW + 9), replaced.value.id, { deviceKey: deviceKeyText(2) })
-    expect(back.value).toMatchObject({ ok: true, credential: { id: person.id, name: 'Ada L', deviceKey: deviceKeyText(2), joinedAt: NOW } })
+    const back = join(replaced.state, replaced.value.id, 2, null, NOW + 9)
+    expect(back.person).toMatchObject({ id: person.id, name: 'Ada L', deviceKey: deviceKeyText(2), joinedAt: NOW, redeemedAt: NOW + 9, share: person.share })
     expect(back.state.credentials).toHaveLength(1)
     expect(peopleCount(back.state, NOW)).toBe(1)
   })
 
   it('brings a revoked person back, and keeps one still waiting for approval waiting', () => {
     const { state, person } = withPerson(empty)
-    const revoked = must(revoke(state, NOW, person.id)).state
-    const again = must(replaceDevice(revoked, at(NOW), person.id))
+    const again = must(replaceDevice(must(revoke(state, NOW, person.id)).state, at(NOW), person.id))
     expect(peopleCount(again.state, NOW)).toBe(1)
-    const back = redeemPlace(again.state, at(NOW), again.value.id, { deviceKey: deviceKeyText(2) })
-    expect(back.value).toMatchObject({ ok: true, credential: { status: 'active', endedAt: 0 } })
+    expect(join(again.state, again.value.id, 2).person).toMatchObject({ status: 'active', endedAt: 0 })
 
     const waiting = withPerson(empty, 1, { places: 2, needsApproval: true })
     const moved = must(replaceDevice(waiting.state, at(NOW), waiting.person.id))
-    const redeemed = redeemPlace(moved.state, at(NOW), moved.value.id, { deviceKey: deviceKeyText(2) })
-    expect(redeemed.value).toMatchObject({ ok: true, credential: { status: 'awaiting' } })
+    expect(join(moved.state, moved.value.id, 2).person).toMatchObject({ status: 'awaiting' })
   })
 
   it('leaves one such invite open at a time, and none once the person is revoked', () => {
@@ -231,191 +364,161 @@ describe('another computer for the same person', () => {
     expect(open(must(revoke(second.state, NOW, person.id)).state)).toEqual([])
   })
 
-  it('follows an end date changed after the invite was made', () => {
-    const { state, person } = withPerson(empty)
-    const replaced = must(replaceDevice(state, at(NOW), person.id))
-    const dated = must(setSharingEnds(replaced.state, NOW, person.id, NOW + DAY)).state
-    expect(dated.invites.find(row => row.id === replaced.value.id)).toMatchObject({ sharingEnds: NOW + DAY, useBy: NOW + DAY })
-    const back = redeemPlace(dated, at(NOW), replaced.value.id, { deviceKey: deviceKeyText(2) })
-    expect(back.value).toMatchObject({ ok: true, credential: { sharingEnds: NOW + DAY } })
-  })
-
-  it('needs an end date in the future', () => {
-    const { state, person } = withPerson(empty, 1, { sharingEnds: NOW + DAY })
-    expect(replaceDevice(state, at(NOW + DAY + 1), person.id)).toEqual({ ok: false, reason: 'bad_value' })
+  it('waits while the share is paused, and needs one that has not ended', () => {
+    const { state, share, person } = withPerson(empty, 1, { sharingEnds: NOW + DAY })
+    const moved = must(replaceDevice(must(pauseShare(state, share.id, true)).state, at(NOW), person.id))
+    expect(redeemPlace(moved.state, at(NOW), moved.value.id, { deviceKey: deviceKeyText(2) }).value).toEqual({ ok: false, refusal: 'paused' })
+    expect(replaceDevice(state, at(NOW + DAY + 1), person.id)).toEqual({ ok: false, reason: 'wrong_state' })
   })
 })
 
-describe('pausing and ending', () => {
+describe('pausing and ending one person', () => {
   it('undoes a pause and never a revoke', () => {
     const { state, person } = withPerson(empty)
     const paused = must(setPaused(state, person.id, true)).state
-    expect(standingOf(personIn(paused, person.id), NOW)).toBe('paused')
-    expect(standingOf(personIn(must(setPaused(paused, person.id, false)).state, person.id), NOW)).toBe('usable')
+    expect(standing(paused, person.id)).toBe('paused')
+    expect(standing(must(setPaused(paused, person.id, false)).state, person.id)).toBe('usable')
     const revoked = must(revoke(paused, NOW, person.id)).state
     expect(setPaused(revoked, person.id, false)).toEqual({ ok: false, reason: 'wrong_state' })
-    expect(setSharingEnds(revoked, NOW, person.id, 0)).toEqual({ ok: false, reason: 'wrong_state' })
   })
 
-  it('answers "not found" for a person or invite there is none of', () => {
-    const missing = { ok: false, reason: 'not_found' }
+  it('answers "not found" for a person or share there is none of', () => {
     for (const result of [
       approve(empty, 'x'), decline(empty, NOW, 'x'), revoke(empty, NOW, 'x'), setPaused(empty, 'x', true),
-      rename(empty, 'x', 'A'), setSharingEnds(empty, NOW, 'x', 0), replaceDevice(empty, at(NOW), 'x'), cancelInvite(empty, 'x'),
+      rename(empty, 'x', 'A'), replaceDevice(empty, at(NOW), 'x'), changeShare(empty, at(NOW), 'x', {}), pauseShare(empty, 'x', true),
+      restartShare(empty, NOW, 'x'), deleteShare(empty, NOW, 'x'), invitedBy(empty, at(NOW), 'x'),
+    ]) expect(result).toEqual(missing)
+  })
+
+  it('does not take the invite for someone\u2019s next computer for a share', () => {
+    const { state, person } = withPerson(empty)
+    const moved = must(replaceDevice(state, at(NOW), person.id))
+    for (const result of [
+      changeShare(moved.state, at(NOW), moved.value.id, {}), pauseShare(moved.state, moved.value.id, true), deleteShare(moved.state, NOW, moved.value.id),
     ]) expect(result).toEqual(missing)
   })
 })
 
 describe('knock values', () => {
   it('admits a revoked person for a day more, and one who left not at all', () => {
-    const { state, person, invite } = withPerson(empty)
-    const only = must(cancelInvite(state, invite.id)).state
-    expect(admittedKnocks(only, NOW)).toEqual([person.knock])
-    const revoked = must(revoke(only, NOW, person.id)).state
-    expect(admittedKnocks(revoked, NOW + ENDED_ANSWER_SECONDS)).toEqual([person.knock])
-    expect(admittedKnocks(revoked, NOW + ENDED_ANSWER_SECONDS + 1)).toEqual([])
-    expect(admittedKnocks(leave(only, NOW, person.id), NOW)).toEqual([])
+    const { state, person, share } = withPerson(empty)
+    expect(knocksOf(state, NOW)).toEqual({ admit: [person.knock, share.knock], paused: [] })
+    const later = NOW + INVITE_USE_BY_SECONDS + 1
+    const revoked = must(revoke(state, later, person.id)).state
+    expect(knocksOf(revoked, later + ENDED_ANSWER_SECONDS)).toEqual({ admit: [person.knock], paused: [] })
+    expect(knocksOf(revoked, later + ENDED_ANSWER_SECONDS + 1)).toEqual({ admit: [], paused: [] })
+    expect(knocksOf(leave(state, later, person.id), later)).toEqual({ admit: [], paused: [] })
   })
 
   it('admits an invite until its use-by time, places left or not', () => {
-    const { state, invite } = withPerson(empty)
-    expect(admittedKnocks(state, NOW + INVITE_USE_BY_SECONDS)).toContain(invite.knock)
-    expect(admittedKnocks(state, NOW + INVITE_USE_BY_SECONDS + 1)).not.toContain(invite.knock)
+    const { state, share } = withPerson(empty)
+    expect(knocksOf(state, NOW + INVITE_USE_BY_SECONDS).admit).toContain(share.knock)
+    expect(knocksOf(state, NOW + INVITE_USE_BY_SECONDS + 1).admit).not.toContain(share.knock)
+  })
+
+  it('names those of a paused share as paused, its link too, but not someone who was stopped', () => {
+    const one = withPerson(empty, 1, { places: 3 })
+    const gone = join(one.state, one.share.id, 2)
+    const other = withPerson(must(revoke(gone.state, NOW, gone.person.id)).state, 3)
+    const paused = must(pauseShare(other.state, one.share.id, true)).state
+    const knocks = knocksOf(paused, NOW)
+    expect(new Set(knocks.paused)).toEqual(new Set([one.person.knock, one.share.knock]))
+    expect(new Set(knocks.admit)).toEqual(new Set([gone.person.knock, other.person.knock, other.share.knock]))
+  })
+
+  it('names one paused person, and their next computer\u2019s invite only when the share is paused', () => {
+    const { state, person, share } = withPerson(empty)
+    expect(knocksOf(must(setPaused(state, person.id, true)).state, NOW)).toEqual({ admit: [share.knock], paused: [person.knock] })
+    const moved = must(replaceDevice(state, at(NOW), person.id))
+    expect(knocksOf(moved.state, NOW).admit).toContain(moved.value.knock)
+    expect(knocksOf(must(pauseShare(moved.state, share.id, true)).state, NOW)).toEqual({ admit: [], paused: [share.knock, moved.value.knock] })
+  })
+
+  it('names someone not let in yet as paused with their share', () => {
+    const { state, person, share } = withPerson(empty, 1, { places: 2, needsApproval: true })
+    expect(standingOf(state, person, NOW)).toBe('awaiting_approval')
+    expect(knocksOf(must(pauseShare(state, share.id, true)).state, NOW)).toEqual({ admit: [], paused: [person.knock, share.knock] })
+  })
+
+  it('names nothing of a deleted share as paused', () => {
+    const { state, share, person } = withPerson(empty)
+    const deleted = must(deleteShare(must(pauseShare(state, share.id, true)).state, NOW, share.id)).state
+    expect(knocksOf(deleted, NOW)).toEqual({ admit: [person.knock], paused: [] })
   })
 
   it('stays within what the relay takes and keeps those who can use the models', () => {
     const { state, person } = withPerson(empty)
     const expired = Array.from({ length: 80 }, (_, index) => ({ ...person, id: `old${index}`, knock: `old${index}`, sharingEnds: NOW - 1 }))
-    const knocks = admittedKnocks({ ...state, credentials: [...expired, person] }, NOW)
-    expect(knocks).toHaveLength(KNOCKS_MAX)
-    expect(knocks[0]).toBe(person.knock)
+    const { admit } = knocksOf({ ...state, credentials: [...expired, person] }, NOW)
+    expect(admit).toHaveLength(KNOCKS_MAX)
+    expect(admit[0]).toBe(person.knock)
   })
 })
 
 describe('the next deadline', () => {
   it('is the first moment something changes by itself', () => {
     expect(nextDeadline(empty, NOW)).toBeNull()
-    const { state, person, invite } = withPerson(empty, 1, { sharingEnds: NOW + DAY })
+    const { state, share } = withPerson(empty, 1, { sharingEnds: NOW + DAY })
     expect(nextDeadline(state, NOW)).toBe(NOW + DAY + 1)
     expect(nextDeadline(state, NOW + DAY + 1)).toBeNull()
-    const revoked = must(revoke(must(cancelInvite(state, invite.id)).state, NOW + 5, person.id)).state
-    expect(nextDeadline(revoked, NOW + 5)).toBe(NOW + 5 + ENDED_ANSWER_SECONDS + 1)
+    const deleted = must(deleteShare(state, NOW + 5, share.id)).state
+    expect(nextDeadline(deleted, NOW + 5)).toBe(NOW + 5 + ENDED_ANSWER_SECONDS + 1)
   })
 })
 
 describe('what the list keeps of a person', () => {
-  const team = (patch = {}) => must(createInvite(empty, at(NOW), draft({ places: 3, label: 'Team', ...patch })))
-  const joining = (state: ShareState, id: string, seed: number, name: string) => {
-    const next = redeemPlace(state, at(NOW), id, { deviceKey: deviceKeyText(seed), name })
-    if (!next.value.ok) throw new Error(next.value.refusal)
-    return { state: next.state, person: next.value.credential }
-  }
+  const team = (patch = {}) => shared(empty, { places: 3, label: 'Team', ...patch })
 
-  it('is who typed the name, whether they are new, and which invite they came by', () => {
+  it('is who typed the name, whether they are new, and when they came', () => {
     const made = team()
-    const { state, person } = joining(made.state, made.value.id, 1, 'Mia')
-    expect(person).toMatchObject({ nameTyped: true, isNew: true, group: made.value.id, redeemedAt: NOW, lastUsedAt: 0 })
+    const { state, person } = join(made.state, made.value.id, 1, 'Mia')
+    expect(person).toMatchObject({ nameTyped: true, isNew: true, share: made.value.id, redeemedAt: NOW, lastUsedAt: 0 })
     expect(personIn(markSeen(state), person.id).isNew).toBe(false)
     expect(personIn(must(rename(state, person.id, 'Mia R')).state, person.id)).toMatchObject({ name: 'Mia R', nameTyped: false })
     const asked = team({ needsApproval: true })
-    expect(joining(asked.state, asked.value.id, 1, 'Mia').person.isNew).toBe(false)
-    expect(withPerson(empty).person).toMatchObject({ nameTyped: false, isNew: false, group: null })
+    expect(join(asked.state, asked.value.id, 1, 'Mia').person.isNew).toBe(false)
+    const single = shared(empty, { label: 'Dana' })
+    expect(join(single.state, single.value.id, 1, null).person.nameTyped).toBe(false)
   })
 
   it('is what they call themselves and their computer, also under a name the sharer gave', () => {
     const system = { os: 'Windows 11 Pro 10.0.26200', arch: 'x86_64' }
-    const made = must(createInvite(empty, at(NOW), draft({ label: 'Dana' })))
+    const made = shared(empty)
     const { state, value } = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1), name: 'dana77', system })
     if (!value.ok) throw new Error(value.refusal)
-    expect(value.credential).toMatchObject({ name: 'Dana', nameTyped: false, ownName: 'dana77', system })
-    const moved = must(replaceDevice(state, at(NOW), value.credential.id))
-    const back = redeemPlace(moved.state, at(NOW), moved.value.id, { deviceKey: deviceKeyText(2) })
+    const named = must(rename(state, value.credential.id, 'Dana')).state
+    expect(personIn(named, value.credential.id)).toMatchObject({ name: 'Dana', ownName: 'dana77', system })
+    const moved = must(replaceDevice(named, at(NOW), value.credential.id))
     // The computer is another one, which said nothing of itself; the person is the same.
-    expect(back.value).toMatchObject({ ok: true, credential: { ownName: 'dana77', system: null } })
+    expect(join(moved.state, moved.value.id, 2, null).person).toMatchObject({ name: 'Dana', ownName: 'dana77', system: null })
   })
 
   it('numbers a name someone on the list already has, within the longest a name may be', () => {
     const made = team()
     const long = 'x'.repeat(40)
-    const first = joining(made.state, made.value.id, 1, long)
-    const second = joining(first.state, made.value.id, 2, long)
+    const first = join(made.state, made.value.id, 1, long)
+    const second = join(first.state, made.value.id, 2, long)
     expect(second.person.name).toBe(`${'x'.repeat(38)} 2`)
-    expect(joining(second.state, made.value.id, 3, long).person.name).toBe(`${'x'.repeat(38)} 3`)
-  })
-
-  it('keeps the group and the joining time when they get another computer', () => {
-    const made = team()
-    const { state, person } = joining(made.state, made.value.id, 1, 'Mia')
-    const replaced = must(replaceDevice(state, at(NOW + DAY), person.id))
-    const again = redeemPlace(replaced.state, at(NOW + DAY), replaced.value.id, { deviceKey: deviceKeyText(9) })
-    expect(personIn(again.state, person.id)).toMatchObject({ group: made.value.id, joinedAt: NOW, redeemedAt: NOW + DAY })
+    expect(join(second.state, made.value.id, 3, long).person.name).toBe(`${'x'.repeat(38)} 3`)
   })
 })
 
 describe('taking someone off the list', () => {
   it('needs their access to be over, and does not let them in by the old invite again', () => {
-    const made = must(createInvite(empty, at(NOW), draft({ places: 2 })))
-    const joined = redeemPlace(made.state, at(NOW), made.value.id, { deviceKey: deviceKeyText(1), name: 'Mia' })
-    const { id } = joined.state.credentials[0]!
-    expect(hide(joined.state, NOW, id)).toEqual({ ok: false, reason: 'wrong_state' })
-    const hidden = must(hide(must(revoke(joined.state, NOW, id)).state, NOW, id)).state
+    const { state, share, person: { id } } = withPerson(empty, 1, { places: 2 })
+    expect(hide(state, NOW, id)).toEqual({ ok: false, reason: 'wrong_state' })
+    const hidden = must(hide(must(revoke(state, NOW, id)).state, NOW, id)).state
     expect(personIn(hidden, id)).toMatchObject({ hidden: true, status: 'revoked' })
-    expect(redeemPlace(hidden, at(NOW), made.value.id, { deviceKey: deviceKeyText(1), name: 'Mia' }).value)
-      .toEqual({ ok: false, refusal: 'revoked' })
+    expect(redeemPlace(hidden, at(NOW), share.id, { deviceKey: deviceKeyText(1), name: 'Mia' }).value).toEqual({ ok: false, refusal: 'revoked' })
   })
 
   it('ends an expired person for good, and waits while a new invite for them is open', () => {
-    const { state, person } = withPerson(empty, 1, { sharingEnds: NOW + DAY })
+    const { state, share, person } = withPerson(empty, 1, { sharingEnds: NOW + DAY })
     const later = NOW + 2 * DAY
-    expect(personIn(must(hide(state, later, person.id)).state, person.id)).toMatchObject({ hidden: true, status: 'revoked', endedAt: later })
-    const invited = must(replaceDevice(state, at(later), person.id, later + DAY)).state
+    const hidden = must(hide(state, later, person.id)).state
+    expect(personIn(hidden, person.id)).toMatchObject({ hidden: true, status: 'revoked', endedAt: later })
+    const longer = must(changeShare(state, at(later), share.id, { sharingEnds: later + DAY })).state
+    const invited = must(replaceDevice(must(revoke(longer, later, person.id)).state, at(later), person.id)).state
     expect(hide(invited, later, person.id)).toEqual({ ok: false, reason: 'wrong_state' })
-  })
-})
-
-describe('changing what was promised', () => {
-  it('sets a person\u2019s amount, and that of the invite waiting for them', () => {
-    const { state, person } = withPerson(empty)
-    const invited = must(replaceDevice(state, at(NOW), person.id))
-    const changed = must(setAllowance(invited.state, person.id, 'custom', 12_345)).state
-    expect(personIn(changed, person.id)).toMatchObject({ tier: 'custom', dailyAllowance: 12_345 })
-    expect(changed.invites.find(row => row.id === invited.value.id)).toMatchObject({ tier: 'custom', dailyAllowance: 12_345 })
-    expect(setAllowance(state, person.id, 'custom', -1)).toEqual({ ok: false, reason: 'bad_value' })
-  })
-
-  it('dates someone who was stopped only while a new invite for them is open', () => {
-    const { state, person } = withPerson(empty)
-    const stopped = must(revoke(state, NOW, person.id)).state
-    expect(setSharingEnds(stopped, NOW, person.id, NOW + DAY)).toEqual({ ok: false, reason: 'wrong_state' })
-    const invited = must(replaceDevice(stopped, at(NOW), person.id)).state
-    expect(personIn(must(setSharingEnds(invited, NOW, person.id, NOW + DAY)).state, person.id).sharingEnds).toBe(NOW + DAY)
-  })
-
-  it('changes an open invite, and of a lapsed one only the label', () => {
-    const { state, value } = must(createInvite(empty, at(NOW), draft()))
-    const shorter = must(changeInvite(state, NOW, value.id, { sharingEnds: NOW + DAY, tier: 'light', dailyAllowance: 1 })).state
-    expect(shorter.invites[0]).toMatchObject({ sharingEnds: NOW + DAY, useBy: NOW + DAY, dailyAllowance: 1 })
-    // Longer again, it is open as long as an invite can be.
-    expect(must(changeInvite(shorter, NOW, value.id, { sharingEnds: 0 })).state.invites[0]!.useBy).toBe(NOW + INVITE_USE_BY_SECONDS)
-    const lapsed = NOW + INVITE_USE_BY_SECONDS + 1
-    expect(changeInvite(state, lapsed, value.id, { sharingEnds: 0 })).toEqual({ ok: false, reason: 'wrong_state' })
-    expect(must(changeInvite(state, lapsed, value.id, { label: 'Dana' })).state.invites[0]!.label).toBe('Dana')
-  })
-
-  it('puts a new invite in the place of one nobody used, which then answers nothing', () => {
-    const { state, value } = must(createInvite({ ...empty, peopleLimit: 1 }, at(NOW), draft()))
-    const renewed = must(renewInvite(state, at(NOW + DAY), value.id))
-    expect(renewed.state.invites).toHaveLength(1)
-    expect(renewed.value).toMatchObject({ label: 'Ada', dailyAllowance: 30_000, useBy: NOW + DAY + INVITE_USE_BY_SECONDS })
-    expect(renewed.value.redeemCode).not.toBe(value.redeemCode)
-    expect(redeemPlace(renewed.state, at(NOW + DAY), value.id, { deviceKey: deviceKeyText(1) }).value).toEqual({ ok: false, refusal: 'invite_invalid' })
-    expect(renewInvite(withPerson(empty).state, at(NOW), withPerson(empty).invite.id)).toMatchObject({ ok: false })
-  })
-
-  it('needs room for an invite that had lapsed', () => {
-    const { state, value } = must(createInvite({ ...empty, peopleLimit: 1 }, at(NOW), draft()))
-    const later = NOW + INVITE_USE_BY_SECONDS + 1
-    const full = must(createInvite(state, at(later), draft({ label: 'Bob' }))).state
-    expect(renewInvite(full, at(later), value.id)).toEqual({ ok: false, reason: 'people_limit' })
   })
 })

@@ -8,7 +8,7 @@ import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { createSharingActions } from '../../../browser/modelShare/sharer/sharingActions'
 import { dayStartOf } from '../../../browser/modelShare/sharer/spending'
 import type { InsightPersonDay } from '../../../models/usage/requestLogInsights'
-import { DAY, NOW, at, deviceKeyText, facts, freshState, sourceOf } from './fixtures'
+import { DAY, NOW, at, deviceKeyText, draft, facts, freshState, sourceOf } from './fixtures'
 
 let state: ShareState
 let act: (action: string, payload?: unknown) => Promise<Record<string, unknown>>
@@ -16,6 +16,7 @@ let log: InsightPersonDay[]
 let askedFrom: number
 let models: ModelSource
 const retryRelay = vi.fn()
+const copy = vi.fn(async (_text: string) => true)
 
 beforeEach(async () => {
   state = await freshState()
@@ -34,6 +35,7 @@ beforeEach(async () => {
     offered: () => [],
     refresh: async () => undefined,
     longTermPublic: publicKey,
+    copy,
     retryRelay,
     usage: async from => {
       askedFrom = from
@@ -44,11 +46,10 @@ beforeEach(async () => {
   act = (action, payload) => run(action, payload) as Promise<Record<string, unknown>>
 })
 
-const invite = (patch = {}) => act('createInvite', {
-  label: 'Dana', places: 1, needsApproval: false, tier: 'regular', dailyAllowance: 30_000, sharingEnds: 0, ...patch,
-})
+const LARGE = { providerId: 'acme', modelId: 'acme-large-2031', highestTier: null }
+const share = (patch = {}) => act('createShare', { sharerName: 'Sam', models: [LARGE], ...draft({ label: 'Dana' }), ...patch })
 const join = async (patch = {}): Promise<string> => {
-  const { inviteId } = await invite(patch)
+  const { inviteId } = await share(patch)
   const joined = redeemPlace(state, at(NOW), inviteId as string, { deviceKey: deviceKeyText(state.credentials.length + 1), name: 'Mia' })
   if (!joined.value.ok) throw new Error(joined.value.refusal)
   state = joined.state
@@ -65,15 +66,12 @@ describe('acting on a person', () => {
     expect(person(id).paused).toBe(false)
   })
 
-  it('changes all that was asked or nothing', async () => {
+  it('gives them another name', async () => {
     const id = await join()
-    const before = state
-    expect(await act('changePerson', { id, name: 'Dana', tier: 'light', dailyAllowance: 10_000, sharingEnds: NOW - 1 }))
-      .toEqual({ ok: false, reason: 'bad_value' })
-    expect(state).toBe(before)
-    expect(await act('changePerson', { id, name: 'Dana B', tier: 'light', dailyAllowance: 10_000, sharingEnds: NOW + DAY })).toEqual({ ok: true })
-    expect(person(id)).toMatchObject({ name: 'Dana B', tier: 'light', dailyAllowance: 10_000, sharingEnds: NOW + DAY })
-    expect(await act('changePerson', { id: 'nobody' })).toEqual({ ok: false, reason: 'not_found' })
+    expect(await act('renamePerson', { id, name: '' })).toEqual({ ok: false, reason: 'bad_value' })
+    expect(await act('renamePerson', { id, name: 'Mia B' })).toEqual({ ok: true })
+    expect(person(id)).toMatchObject({ name: 'Mia B', nameTyped: false })
+    expect(await act('renamePerson', { id: 'nobody', name: 'x' })).toEqual({ ok: false, reason: 'not_found' })
   })
 
   it('lets in or turns away someone who waits', async () => {
@@ -96,29 +94,53 @@ describe('acting on a person', () => {
   })
 })
 
-describe('acting on an invite', () => {
-  it('changes, renews and cancels one', async () => {
-    const { inviteId: id, link } = await invite()
-    expect(await act('changeInvite', { id, tier: 'custom', dailyAllowance: 5 })).toEqual({ ok: true })
-    const renewed = await act('renewInvite', { id })
-    expect(renewed).toMatchObject({ ok: true })
-    expect(renewed.link).not.toBe(link)
-    expect(state.invites).toMatchObject([{ dailyAllowance: 5, cancelled: false }])
-    await act('cancelInvite', { id: renewed.inviteId })
-    expect(state.invites[0]!.cancelled).toBe(true)
-  })
-})
+describe('acting on a share', () => {
+  const rules = () => state.invites[0]!.rules!
 
-describe('listing the models', () => {
-  it('shows a change made while it waited for prices', async () => {
-    let arrive = (): void => undefined
-    const { list } = models
-    models.list = () => new Promise<void>(resolve => { arrive = resolve }).then(list)
-    const listed = act('listModels')
-    const { providerId, modelId } = facts()
-    await act('setModel', { providerId, modelId, shared: true })
-    arrive()
-    expect(await listed).toMatchObject({ models: [{ modelId, shared: true }] })
+  it('makes one with its models and limits, and answers its link', async () => {
+    const made = await share({ places: 2, totalLimit: 7, sharerName: 'Kim' })
+    expect(made).toMatchObject({ ok: true, useBy: NOW + 7 * DAY, link: expect.stringContaining('#') })
+    expect(state).toMatchObject({ sharerName: 'Kim', invites: [{ id: made.inviteId, label: 'Dana', places: 2, rules: { totalLimit: 7, models: [LARGE] } }] })
+  })
+
+  it.each([
+    [{ models: [] }, 'bad_value'], [{ sharerName: '' }, 'bad_value'], [{ label: '' }, 'bad_value'],
+    [{ models: [{ ...LARGE, modelId: 'gone' }] }, 'wrong_state'],
+  ])('makes none with %j, and leaves everything as it was', async (patch, reason) => {
+    const before = state
+    expect(await share(patch)).toEqual({ ok: false, reason })
+    expect(state).toBe(before)
+  })
+
+  it('changes only what was sent', async () => {
+    const { inviteId: id } = await share()
+    const { row } = rules().models[0]!
+    expect(await act('changeShare', { id, label: 'Team', totalLimit: 5 })).toEqual({ ok: true })
+    expect(state.invites[0]).toMatchObject({ label: 'Team', dailyAllowance: 30_000, rules: { totalLimit: 5, effortCapped: true } })
+    expect(await act('changeShare', { id, models: [{ ...LARGE, highestTier: 'low' }] })).toEqual({ ok: true })
+    expect(rules().models).toEqual([{ ...LARGE, row, highestTier: 'low' }])
+    expect(await act('changeShare', { id, models: [] })).toEqual({ ok: false, reason: 'bad_value' })
+    expect(await act('changeShare', { id: 'gone', label: 'x' })).toEqual({ ok: false, reason: 'not_found' })
+  })
+
+  it('pauses it, lets it go on, counts from nothing again and deletes it', async () => {
+    const { inviteId: id } = await share()
+    await act('pauseShare', { id, paused: true })
+    expect(rules().paused).toBe(true)
+    await act('pauseShare', { id, paused: false })
+    expect(rules().paused).toBe(false)
+    state = { ...state, invites: [{ ...state.invites[0]!, rules: { ...rules(), spent: 9 } }] }
+    await act('restartShare', { id })
+    expect(rules()).toMatchObject({ spent: 0, since: NOW })
+    expect(await act('deleteShare', { id })).toEqual({ ok: true })
+    expect(await act('pauseShare', { id, paused: true })).toEqual({ ok: false, reason: 'not_found' })
+  })
+
+  it('gives the same link again while it is open, and says so when no place is left', async () => {
+    const { inviteId: id, link } = await share({ places: 2 })
+    expect(await act('inviteLink', { id })).toMatchObject({ ok: true, inviteId: id, link })
+    const single = await join()
+    expect(await act('inviteLink', { id: person(single).share })).toEqual({ ok: false, reason: 'wrong_state' })
   })
 })
 
@@ -128,22 +150,47 @@ describe('the price of a model', () => {
     expect(await act('listModels')).toMatchObject({
       models: [{ price: { input: 1, output: 2, cacheRead: 0.1 } }, { price: { input: 0.15, output: 0.6, cacheRead: 0.01 } }],
     })
-    const { providerId, modelId } = facts()
-    await expect(act('setModel', { providerId, modelId, ownPrice: { input: 9, output: 9, cacheRead: 9 } })).rejects.toThrow()
+    await expect(share({ models: [{ ...LARGE, ownPrice: { input: 9, output: 9, cacheRead: 9 } }] })).rejects.toMatchObject({ code: 'bad_payload' })
+  })
+})
+
+describe('the list of models', () => {
+  it('has what a share holds although it is no longer picked, for that share only', async () => {
+    const { inviteId } = await share()
+    models.list = async () => [facts({ modelId: 'other' })]
+    const ids = async (payload: object) => ((await act('listModels', payload)).models as Array<{ modelId: string }>).map(({ modelId }) => modelId)
+    expect(await ids({ share: inviteId })).toEqual(['other', 'acme-large-2031'])
+    expect(await ids({})).toEqual(['other'])
+    models.find = async () => null
+    expect(await ids({ share: inviteId })).toEqual(['other'])
   })
 })
 
 describe('what is asked for', () => {
+  it('puts a text on the clipboard, and says whether it is there', async () => {
+    expect(await act('copyText', { text: 'a link' })).toEqual({ ok: true, copied: true })
+    copy.mockResolvedValueOnce(false)
+    expect(await act('copyText', { text: 'a link' })).toEqual({ ok: true, copied: false })
+    expect(copy).toHaveBeenCalledWith('a link')
+  })
+
   it.each([
     ['pausePerson', { id: 'x' }],
     ['pausePerson', { id: 'x', paused: 1 }],
     ['stopPerson', {}],
     ['stopPerson', { id: 'x', why: 'y' }],
     ['answerPerson', { id: 'x', allow: 'yes' }],
-    ['changePerson', { id: 'x', tier: 'light' }],
-    ['changePerson', { id: 'x', tier: 'huge', dailyAllowance: 1 }],
-    ['changeInvite', { id: 'x', name: 'y' }],
-    ['inviteAgain', { id: 'x', sharingEnds: '1' }],
+    ['createShare', { ...draft(), sharerName: 'Sam' }],
+    ['createShare', { ...draft(), models: [LARGE] }],
+    ['changeShare', { label: 'x' }],
+    ['changeShare', { id: 'x', tier: 'huge' }],
+    ['changeShare', { id: 'x', places: '2' }],
+    ['changeShare', { id: 'x', paused: true }],
+    ['changeShare', { id: 'x', models: [{ providerId: 'acme' }] }],
+    ['pauseShare', { id: 'x' }],
+    ['inviteAgain', { id: 'x', sharingEnds: 1 }],
+    ['copyText', { text: '' }],
+    ['copyText', { text: 'x'.repeat(8_193) }],
     ['usage', { days: 365 }],
     ['usage', null],
   ])('has the shape %s wants, unlike %o', async (action, payload) => {
@@ -172,7 +219,7 @@ describe('usage', () => {
     expect(await act('usage', { days: 7 })).toEqual({
       rows: [
         {
-          person: id, name: 'Dana', day: 1, lastMs: 2, modelName: 'Acme Large', requests: 2, cost: 400,
+          person: id, name: 'Mia', day: 1, lastMs: 2, modelName: 'Acme Large', requests: 2, cost: 400,
           tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
         },
         expect.objectContaining({ person: null, name: null, modelName: 'old-model' }),

@@ -9,7 +9,7 @@ import { Share2Icon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-import { useLocale, useT } from "../i18n";
+import { useT } from "../i18n";
 import { sharingButtonLook, type SharingButtonLook } from "../modelSharing/sharingStatus";
 import { ModelSharingContext, useModelSharingPart, type ModelSharingSource } from "../modelSharing/useModelSharing";
 import { appBadgeText } from "./PluginTopbarItems";
@@ -23,10 +23,9 @@ export type ModelSharingButtonState = SharingButtonLook & { source: ModelSharing
 /** Null while there is no button. */
 export function useModelSharingButton(): ModelSharingButtonState | null {
   const t = useT();
-  const locale = useLocale();
   const source = React.useContext(ModelSharingContext);
   const shown = source?.shown ?? false;
-  const look = useModelSharingPart(source?.conn, state => sharingButtonLook(state, shown, t, locale));
+  const look = useModelSharingPart(source?.conn, state => sharingButtonLook(state, shown, t));
   if (!source || !look) return null;
   return { ...look, source, toggle: source.shown ? source.close : source.open };
 }

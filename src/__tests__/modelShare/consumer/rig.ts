@@ -3,7 +3,7 @@ import { sha256 } from '../../../browser/modelShare/channel/handshake'
 import { createDeviceKeys, memoryDeviceKeyRecords } from '../../../browser/modelShare/consumer/deviceKeys'
 import { SharedProviderStore } from '../../../browser/modelShare/consumer/sharedProviders'
 import { createSharedProvidersService, type SharedProvidersPorts } from '../../../browser/modelShare/consumer/sharedProvidersService'
-import { createInvite, type InviteDraft } from '../../../browser/modelShare/sharer/people'
+import { createShare, type ShareDraft } from '../../../browser/modelShare/sharer/people'
 import { createSharingHub, type SharingHub } from '../../../browser/modelShare/sharer/sharingHub'
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import type { ShareInvite } from '../../../browser/modelShare/sharer/shareState'
@@ -21,6 +21,8 @@ export type FakeRelay = {
   createSocket(url: string): SocketSurface
   up: boolean
   sharerThere: boolean
+  /** Knock values the sharer named as paused. */
+  paused: Set<string>
   urls: string[]
   knocks: string[]
   links: Link[]
@@ -32,6 +34,7 @@ export function fakeRelay(hub: () => SharingHub): FakeRelay {
   const relay: FakeRelay = {
     up: true,
     sharerThere: true,
+    paused: new Set(),
     urls: [],
     knocks: [],
     links: [],
@@ -48,7 +51,8 @@ export function fakeRelay(hub: () => SharingHub): FakeRelay {
         const said = message === 'ping' ? null : (JSON.parse(message) as { t: string; value: string })
         if (said?.t === 'knock') {
           relay.knocks.push(said.value)
-          if (relay.sharerThere) {
+          if (relay.paused.has(said.value)) queueMicrotask(() => link.consumer.arriveClose(4003))
+          else if (relay.sharerThere) {
             hub().acceptLeg(link.sharer.surface)
             link.inject('consumer', JSON.stringify({ t: 'paired' }))
           } else queueMicrotask(() => link.consumer.arriveClose(4002))
@@ -73,7 +77,7 @@ export type SharerRig = {
   fingerprint: string
   clock: { ms: number }
   relay: FakeRelay
-  invite(patch?: Partial<InviteDraft>): Promise<{ row: ShareInvite; link: string }>
+  invite(patch?: Partial<ShareDraft>): Promise<{ row: ShareInvite; link: string }>
   dispose(): Promise<void>
 }
 
@@ -82,7 +86,7 @@ export async function sharerRig(limits: Partial<ShareRequestLimits> = {}): Promi
   const clock = { ms: NOW * 1000 }
   const provider = fakeProvider()
   const store = await ShareStore.open(memoryFiles())
-  await store.change(state => ({ state: { ...state, sharerName: 'Sam', models: [sharedModel({ row: MODEL_ROW })] }, value: null }))
+  await store.change(state => ({ state: { ...state, sharerName: 'Sam' }, value: null }))
   const hub = createSharingHub({
     store,
     runtimeVersion: 'test',
@@ -102,7 +106,7 @@ export async function sharerRig(limits: Partial<ShareRequestLimits> = {}): Promi
     fingerprint: base64UrlEncode(await sha256(new Uint8Array(await crypto.subtle.exportKey('raw', publicKey)))),
     relay: fakeRelay(() => hub),
     async invite(patch = {}) {
-      const made = await hub.change((state, ctx) => createInvite(state, ctx, draft(patch)))
+      const made = await hub.change((state, ctx) => createShare(state, ctx, draft(patch), [sharedModel({ row: MODEL_ROW })]))
       if (!made.ok) throw new Error(made.reason)
       return { row: made.value, link: (await inviteLinks(hub.state(), made.value, [], publicKey)).link }
     },
@@ -140,7 +144,7 @@ export async function consumerRig(sharer: SharerRig, patch: Partial<SharedProvid
 }
 
 /** Adds the sharer's provider and returns its id. */
-export async function addShared(sharer: SharerRig, consumer: ConsumerRig, draftPatch: Partial<InviteDraft> = {}): Promise<string> {
+export async function addShared(sharer: SharerRig, consumer: ConsumerRig, draftPatch: Partial<ShareDraft> = {}): Promise<string> {
   const { link } = await sharer.invite(draftPatch)
   const added = await consumer.service.add(link, 'Ada')
   if (!added.ok) throw new Error(added.refusal)

@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest'
 
 import type { SharedUsageRow } from '../../../browser/modelShare/sharer/usageRows'
 import { createTranslate } from '../../../browser/webview/i18n/translate'
-import { allowanceDraft, allowanceUnits, endsAt, endsDraft, nameProblem, shareTextOf } from '../../../browser/webview/modelSharing/InviteDialogs'
+import { nameProblem } from '../../../browser/webview/modelSharing/ShareDialog'
 import { ago, dayOrClock, listed, money, unitsOf } from '../../../browser/webview/modelSharing/sharingFormat'
 import { usageByPerson } from '../../../browser/webview/modelSharing/UsageGroup'
-import { DAY, DOLLAR, NOW } from './rig'
+import { DAY, NOW } from './rig'
 
 const t = createTranslate('en')
 
@@ -20,24 +20,9 @@ describe('amounts', () => {
     for (const typed of ['', '0', '-1', 'ten', '1e3', '1,000', '1.000', '0.001', '100000']) expect(unitsOf(typed)).toBeNull()
     expect(money(25_000, 'en')).toBe('$2.50')
   })
-
-  it('keeps an allowance under its tier only while the amounts agree', () => {
-    expect(allowanceDraft('regular', 3 * DOLLAR).tier).toBe('regular')
-    const other = allowanceDraft('regular', 4 * DOLLAR)
-    expect(other).toEqual({ tier: 'custom', custom: '4.00' })
-    expect(allowanceUnits(other)).toBe(4 * DOLLAR)
-    expect(allowanceUnits({ tier: 'light', custom: 'nonsense' })).toBe(DOLLAR)
-    expect(allowanceUnits({ tier: 'custom', custom: 'nonsense' })).toBeNull()
-  })
 })
 
 describe('dates', () => {
-  it('keeps an end date still to come and offers a new one for a passed or missing one', () => {
-    expect([endsDraft(NOW + DAY, NOW), endsDraft(NOW - DAY, NOW), endsDraft(0, NOW)]).toEqual(['keep', '30', '30'])
-    expect(endsAt('keep')).toBeUndefined()
-    expect(Math.abs(endsAt('7')! - (NOW + 7 * DAY))).toBeLessThan(120)
-  })
-
   it('says how long ago, and the date once that is more than a week', () => {
     expect(ago(NOW - 7_300, NOW, 'en')).toBe('2 hours ago')
     expect(ago(NOW + 5, NOW, 'en')).toBe('now')
@@ -47,20 +32,11 @@ describe('dates', () => {
 
 describe('names', () => {
   it('refuses one that is taken, too long or not plain text', () => {
-    const taken = new Set(['Dana'])
+    const taken = ['Dana']
     expect(nameProblem('', taken, t, 'modelSharing.invite.nameTaken')).toBeNull()
     expect(nameProblem('Kim', taken, t, 'modelSharing.invite.nameTaken')).toBeNull()
     expect(nameProblem('Dana', taken, t, 'modelSharing.invite.nameTaken')).toContain('Dana')
     expect(nameProblem('x'.repeat(41), taken, t, 'modelSharing.invite.nameTaken')).toContain('40')
-  })
-})
-
-describe('what is copied', () => {
-  it('is one sentence and the link alone on the next line', () => {
-    const lines = shareTextOf('https://share.example/s#vshare1.abc', 'Sam', t).split('\n')
-    expect(lines).toHaveLength(2)
-    expect(lines[0]).toContain('Sam')
-    expect(lines[1]).toBe('https://share.example/s#vshare1.abc')
   })
 })
 

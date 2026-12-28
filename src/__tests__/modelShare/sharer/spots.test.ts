@@ -4,7 +4,6 @@ import {
   endReply,
   fitSpots,
   releaseSpots,
-  spotsInUse,
   takeSpot,
   type SpotRules,
   type SpotTable,
@@ -63,8 +62,8 @@ describe('giving a spot up', () => {
   it('starts the hold time when the last reply ends', () => {
     const table = endReply(endReply([busy('a', 'r1', 'r2')], 10, 'a', 'r1'), 20, 'a', 'r2')
     expect(table).toEqual([idle('a', 20)])
-    expect(spotsInUse(table, rules(20 + HOLD - 1))).toBe(1)
-    expect(spotsInUse(table, rules(20 + HOLD))).toBe(0)
+    expect(takeSpot(table, rules(20 + HOLD - 1, 1), 'b', 'r')).toBeNull()
+    expect(names(takeSpot(table, rules(20 + HOLD, 1), 'b', 'r'))).toEqual(['b'])
   })
 
   it('ignores the end of a reply whose spot was released and taken again', () => {

@@ -26,6 +26,8 @@ export type RouteAnswerFacts = {
   managedByOf(provider: string): string | undefined
   /** The runtime can send a request of `model` to `provider`. */
   serves(provider: string, model: string): boolean
+  /** The caller of this call lets it go to `provider`. Absent: it named no limit. */
+  allowed?(provider: string): boolean
   /** `provider` lists `model`. */
   knownModel(provider: string, model: string): boolean
 }
@@ -63,6 +65,7 @@ export function checkRouteAnswer(answer: unknown, facts: RouteAnswerFacts): Chec
   if (!reached) {
     return refused(`the provider ${provider} is outside what this router may send through`)
   }
+  if (facts.allowed?.(provider) === false) return refused(`this call may not be sent to the provider ${provider}`)
   if (!facts.isSetUp(provider)) return refused(`the provider ${provider} is not set up`)
   if (!facts.knownModel(provider, model)) return refused(`the provider ${provider} does not list the model ${model}`)
   if (!facts.serves(provider, model)) return refused(`requests to the provider ${provider} cannot be sent from here`)

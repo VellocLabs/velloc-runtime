@@ -6,11 +6,11 @@ import type { LiveConnection, SharerConnection } from '../../../browser/modelSha
 import type { SharedFailure } from '../../../browser/modelShare/consumer/failures'
 import { SHARE_REQUEST_LIMITS, createShareRequests, type ShareRequestLimits, type ShareRequests } from '../../../browser/modelShare/sharer/shareRequests'
 import { readShareRequest } from '../../../browser/modelShare/sharer/requestReader'
-import type { ShareCredential, ShareState } from '../../../browser/modelShare/sharer/shareState'
+import type { ShareState } from '../../../browser/modelShare/sharer/shareState'
 import { RuntimeRequestError } from '../../../browser/runtimeClient/RuntimeConnection'
 import type { WireError } from '../../../browser/runtimeProtocol'
 import type { BridgeModelRequestPayload } from '../../../browser/bridge/protocol/nexus_llm'
-import { NOW, facts, fakeProvider, freshState, mint, sharedModel, sourceOf, usageDelta, type FakeProvider } from '../sharer/fixtures'
+import { NOW, credential, facts, fakeProvider, freshState, shared, sharedModel, sourceOf, usageDelta, type FakeProvider } from '../sharer/fixtures'
 
 export type Conversation = Pick<BridgeModelRequestPayload, 'messages' | 'tools' | 'systemPrompt' | 'maxOutputTokens'> & { thinkingTier?: string }
 
@@ -49,14 +49,11 @@ export const hashOf = (value: unknown): Promise<string> => requestHash(new TextE
 
 /** Both ends of the request path, joined by JSON as the channel does it. The provider answers every request at once. */
 export async function pairOf(limits: Partial<ShareRequestLimits> = {}, ownLimits?: RequestBasesLimits): Promise<Pair> {
-  const person: ShareCredential = {
-    id: mint(16), kind: 'invite', inviteId: mint(16), name: 'Ada', deviceKey: null, knock: null, tier: 'regular',
-    dailyAllowance: 1_000_000_000, sharingEnds: 0, status: 'active', paused: false, joinedAt: NOW, endedAt: 0,
-    nameTyped: false, ownName: null, system: null, isNew: false, group: null, redeemedAt: NOW, lastUsedAt: 0, hidden: false,
-  }
   const model = sharedModel()
   const clock = { ms: NOW * 1000 }
-  const state = await freshState({ credentials: [person], models: [model] })
+  const share = shared(await freshState(), { dailyAllowance: 100_000_000, totalLimit: 100_000_000 }, [model])
+  const person = credential(share.value.id, { dailyAllowance: 100_000_000 })
+  const state = { ...share.state, credentials: [person] }
   const make = (): ShareRequests => createShareRequests({
     state: () => pair.state,
     credential: id => pair.state.credentials.find(row => row.id === id),

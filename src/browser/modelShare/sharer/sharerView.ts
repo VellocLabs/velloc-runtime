@@ -10,8 +10,9 @@ import type { ShareSystem, ShareTier } from '../wire'
 import { hasEnded, isExpired, isOpen, openReplacement, peopleCount } from './people'
 import type { RelayLinkState } from './relayLink'
 import type { RefusingProvider, RunningReply } from './sharingHub'
-import { identityOf, type ShareCredential, type ShareInvite, type ShareState } from './shareState'
-import { MICROS_PER_UNIT, NO_SPENDING, cumulativeReached, dailyTotalReached, dayEndOf, spentToday } from './spending'
+import type { ModelChoice } from './sharedModels'
+import { identityOf, type ShareCredential, type ShareInvite, type ShareRules, type ShareState } from './shareState'
+import { MICROS_PER_UNIT, limitReached, spentToday } from './spending'
 
 /**
  * `invited`: a new invite of their own is waiting to be used; `lapsed`: it was
@@ -27,44 +28,45 @@ export type PersonView = {
   ownName: string | null
   system: ShareSystem | null
   isNew: boolean
-  /** The invite with several places they came by. */
-  group: string | null
+  /** The share they belong to. */
+  share: string
   standing: PersonStanding
   paused: boolean
   /** A reply is in progress. */
   using: boolean
-  tier: ShareTier
   dailyAllowance: number
   usedToday: number
   /** 0: never. */
   lastUsedAt: number
   joinedAt: number
   redeemedAt: number
-  sharingEnds: number
   endedAt: number
   /** The invite that is waiting for them, with `invited`. */
   invite: { id: string; useBy: number } | null
 }
 
-/** An invite that is not for an existing person: one place nobody used, or several with people or places left. */
-export type InviteView = {
-  id: string
-  label: string
-  places: number
-  used: number
-  useBy: number
-  /** Someone can still join by it. */
-  open: boolean
-  tier: ShareTier
-  dailyAllowance: number
-  sharingEnds: number
-}
+/** `lapsed`: its link was not used in time; the next copy of it is a new one. `full`: every place is taken. */
+export type LinkStanding = 'open' | 'lapsed' | 'full'
 
-/** `relay`: nobody can connect. `limits`: one or both totals are reached. */
+/** One share: its link, its models and its limits. */
+export type ShareView = Pick<ShareInvite, 'id' | 'label' | 'places' | 'used' | 'needsApproval' | 'tier' | 'dailyAllowance' | 'sharingEnds' | 'useBy'> &
+  Pick<ShareRules, 'effortCapped' | 'totalLimit' | 'spotCount' | 'paused'> & {
+    link: LinkStanding
+    /** Its end date has passed. */
+    ended: boolean
+    limitReached: boolean
+    /** `since` is 0 while nothing was counted. */
+    spent: { used: number; since: number }
+    models: ModelChoice[]
+    /** How many of them its people can use now. */
+    usable: number
+  }
+
+/** `relay`: nobody can connect. `limit`: a share that is neither paused nor over reached its total limit. */
 export type SharerAttention =
   | { kind: 'relay' }
   | { kind: 'awaiting'; id: string; name: string }
-  | { kind: 'limits'; cumulative: boolean; daily: boolean }
+  | { kind: 'limit'; id: string; label: string }
   | { kind: 'provider'; id: string; label: string }
 
 export type SharerView = {
@@ -72,19 +74,15 @@ export type SharerView = {
   using: { people: number; only: { name: string; modelName: string } | null }
   /** Most pressing first. Empty while sharing is off. */
   attention: SharerAttention[]
-  rules: Pick<ShareState, 'sharerName' | 'effortCapped' | 'totalDailyLimit' | 'cumulativeLimit' | 'peopleLimit' | 'spotCount'>
-  today: { used: number; resetsAt: number }
-  /** `since` is 0 while nothing was counted. */
-  cumulative: { used: number; since: number }
-  /** Models a person can use now. */
-  models: number
-  /** Everyone and every place that counts towards the people limit, and how many of them are places. */
-  people: { count: number; unusedPlaces: number }
-  spotsInUse: number
+  /** What the people see; empty before the first share. */
+  sharerName: string
+  /** Everyone and every free place that counts towards the people limit. */
+  people: number
   /** This version can connect two computers without the relay. */
   direct: boolean
   roster: PersonView[]
-  invites: InviteView[]
+  /** Newest first. */
+  shares: ShareView[]
 }
 
 export type SharerViewInput = {
@@ -95,8 +93,8 @@ export type SharerViewInput = {
   relay: RelayLinkState
   running: readonly RunningReply[]
   refusing: readonly RefusingProvider[]
-  offered: number
-  spotsInUse: number
+  /** How many models of a share its people can use now. */
+  offered(share: string): number
 }
 
 const units = (micros: number): number => Math.floor(micros / MICROS_PER_UNIT)
@@ -114,59 +112,57 @@ export function sharerView(input: SharerViewInput): SharerView {
   const { state, nowMs, running } = input
   const now = Math.floor(nowMs / 1000)
   const today = spentToday(state, nowMs)
-  const { cumulative, since } = state.spending ?? NO_SPENDING
   const busy = new Set(running.map(reply => reply.credentialId))
   const listed = state.credentials.filter(credential => !credential.hidden)
 
   const roster = listed.map((credential): PersonView => {
     const waiting = openReplacement(state, credential.id, now)
-    const { id, name, nameTyped, system, isNew, group, paused, tier, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, sharingEnds, endedAt } = credential
+    const { id, name, nameTyped, system, isNew, share, paused, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt } = credential
     return {
-      id, name, nameTyped, system, isNew, group, paused, tier, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, sharingEnds, endedAt,
+      id, name, nameTyped, system, isNew, share, paused, dailyAllowance, lastUsedAt, joinedAt, redeemedAt, endedAt,
       ownName: credential.ownName === name ? null : credential.ownName,
       standing: standingFor(credential, waiting, now),
       using: busy.has(id),
-      usedToday: units(today.of(identityOf(credential))),
+      usedToday: units(today(identityOf(credential))),
       invite: waiting ? { id: waiting.id, useBy: waiting.useBy } : null,
     }
   })
-  const over: readonly PersonStanding[] = ['expired', 'revoked', 'declined', 'left']
-  const groupsWithPeople = new Set(roster.filter(person => !over.includes(person.standing)).map(person => person.group))
-
-  const invites = state.invites.flatMap((invite): InviteView[] => {
-    if (invite.forCredential !== null) return []
-    const { id, label, places, used, useBy, tier, dailyAllowance, sharingEnds, cancelled } = invite
-    const open = isOpen(invite, now) && used < places
-    // A one-place invite stays until it is used, renewed or cancelled: that it lapsed is worth knowing.
-    const shown = places === 1 ? used === 0 && !cancelled : open || groupsWithPeople.has(id)
-    return shown ? [{ id, label, places, used, useBy, open, tier, dailyAllowance, sharingEnds }] : []
-  })
+  const shares = state.invites.flatMap((invite): ShareView[] => {
+    const { rules } = invite
+    if (!rules || invite.cancelled) return []
+    const { id, label, places, used, needsApproval, tier, dailyAllowance, sharingEnds, useBy } = invite
+    const { effortCapped, totalLimit, spotCount, paused, spent, since } = rules
+    return [{
+      id, label, places, used, needsApproval, tier, dailyAllowance, sharingEnds, useBy, effortCapped, totalLimit, spotCount, paused,
+      link: used >= places ? 'full' : isOpen(invite, now) ? 'open' : 'lapsed',
+      ended: sharingEnds !== 0 && now > sharingEnds,
+      limitReached: limitReached(rules),
+      spent: { used: units(spent), since },
+      models: rules.models.map(({ providerId, modelId, highestTier }) => ({ providerId, modelId, highestTier })),
+      usable: input.offered(id),
+    }]
+  }).reverse()
 
   const attention: SharerAttention[] = []
   if (input.serving) {
     if (RELAY_DOWN.includes(input.relay)) attention.push({ kind: 'relay' })
     for (const { id, name, standing } of roster) if (standing === 'awaiting') attention.push({ kind: 'awaiting', id, name })
-    const reached = { cumulative: cumulativeReached(state), daily: dailyTotalReached(state, nowMs) }
-    if (reached.cumulative || reached.daily) attention.push({ kind: 'limits', ...reached })
+    for (const { id, label, paused, ended, limitReached: reached } of shares) {
+      if (reached && !paused && !ended) attention.push({ kind: 'limit', id, label })
+    }
     for (const provider of input.refusing) attention.push({ kind: 'provider', ...provider })
   }
 
   const only = busy.size === 1 ? running[running.length - 1]! : null
   const onlyName = only && state.credentials.find(credential => credential.id === only.credentialId)?.name
-  const count = peopleCount(state, now)
-  const { sharerName, effortCapped, totalDailyLimit, cumulativeLimit, peopleLimit, spotCount } = state
   return {
     relay: input.relay,
     using: { people: busy.size, only: only && onlyName ? { name: onlyName, modelName: only.modelName } : null },
     attention,
-    rules: { sharerName, effortCapped, totalDailyLimit, cumulativeLimit, peopleLimit, spotCount },
-    today: { used: units(today.total), resetsAt: Math.floor(dayEndOf(nowMs) / 1000) },
-    cumulative: { used: units(cumulative), since },
-    models: input.offered,
-    people: { count, unusedPlaces: count - peopleCount({ ...state, invites: [] }, now) },
-    spotsInUse: input.spotsInUse,
+    sharerName: state.sharerName,
+    people: peopleCount(state, now),
     direct: false,
     roster,
-    invites,
+    shares,
   }
 }

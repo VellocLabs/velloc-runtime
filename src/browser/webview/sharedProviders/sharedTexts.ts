@@ -166,6 +166,8 @@ export function refusalText(
       return t('settings.models.shared.relayUnreachable')
     case 'sharer_offline':
       return t('settings.models.shared.replaceOffline', { name })
+    case 'paused':
+      return t('settings.models.shared.invitePaused', { name })
     case 'other_sharer':
       return t('settings.models.shared.replaceMismatch')
     case 'name_needed':

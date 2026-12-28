@@ -5,6 +5,8 @@ import { MODEL_MAKER_KEYS } from '../../../catalog/snapshotProviders'
 import { RESERVED_CUSTOM_PROVIDER_IDS } from '../../../config/customProviderRegistry'
 import { NEXUS_MODEL_CONFIG } from '../../../config/nexusModelConfig'
 import { findConfiguredModel } from '../../../config/nexusModelConfig/findConfiguredModel'
+import { registerProviderRouter } from '../../../models/drivers/providerRouter'
+import { DEFAULT_PRICE } from '../../../browser/modelShare/sharer/spending'
 import type { ProviderRequestSeam } from '../../../models/drivers/providerRequestSeam'
 import type { PeerInstance } from '../../../mods/provider/nouns/providerPeersNoun'
 
@@ -72,9 +74,43 @@ describe('which models can be shared', () => {
     expect(await reasonOf({ connected: false })).toBe('not_set_up')
   })
 
-  it('is no router and nothing a router manages', async () => {
-    expect(await reasonOf({ router: true })).toBe('router')
-    expect(await reasonOf({ managedBy: 'mod.hub.free' })).toBe('router')
+  it('is a route of a router too, at no price of its own; what the router manages is offered only through it', async () => {
+    world.prices.set('a-plan/m-1', { input: 9, output: 9 })
+    const hub = instance({ id: 'mod.hub.main', definition: 'acme', source: 'mod', router: true })
+    world.instances = [hub, instance({ id: 'mod.hub.free', source: 'mod', managedBy: 'mod.hub.main' })]
+    const source = createModelSource()
+    expect(await source.list()).toMatchObject([{ providerId: 'mod.hub.main', router: true, listPrice: null, unshareable: null }])
+    expect(await source.find('mod.hub.free', 'm-1')).toBeNull()
+  })
+
+  it('goes through a router only to its own providers and to those that can be shared themselves', async () => {
+    const mod = { source: 'mod' } as const
+    const hooked = { request: () => undefined }
+    for (const id of ['mod.hub.free', 'mod.a.hooked']) world.seams.set(id, hooked)
+    world.seams.set('mod.a.plain', {})
+    world.instances = [
+      instance({ id: 'mod.hub.main', ...mod, router: true }),
+      instance({ id: 'mod.hub.free', ...mod, managedBy: 'mod.hub.main' }),
+      instance({ id: 'mod.b.free', ...mod, managedBy: 'mod.b.main' }),
+      instance({ id: 'mod.b.main', ...mod, router: true }),
+      instance({ id: 'mod.a.hooked', ...mod }),
+      instance({ id: 'mod.a.plain', ...mod }),
+      instance({ id: 'shared.x', source: 'shared' }),
+      instance({ id: 'away', connected: false }),
+      instance(),
+    ]
+    const unplug = registerProviderRouter('mod.hub.main', { route: async () => undefined }, { routesTo: '*' })
+    expect([...(await createModelSource().membersOf('mod.hub.main'))]).toEqual(['mod.hub.free', 'mod.a.plain', 'made-up'])
+    unplug()
+    expect([...(await createModelSource().membersOf('mod.hub.main'))], 'its own alone').toEqual(['mod.hub.free'])
+  })
+
+  it('is counted, sent through a router, at the price of the model it went to', async () => {
+    world.prices.set('a-plan/m-1', { input: 2, output: 4 })
+    world.instances = [instance({ id: 'acme', definition: 'acme' })]
+    const source = createModelSource()
+    expect(await source.priceAt('acme', 'm-1')).toMatchObject({ input: 2, output: 4 })
+    expect(await source.priceAt('gone', 'm-1')).toEqual(DEFAULT_PRICE)
   })
 
   it.each<[string, ProviderRequestSeam | undefined, string | null]>([

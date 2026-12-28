@@ -1,6 +1,6 @@
 /**
- * Contract: the models a sharer shares (F-47): ticking them and their
- * highest tiers as pure changes, and what a consumer sees of each. What a
+ * Contract: the models of a share (F-47): choosing them and their highest
+ * tiers, and what a consumer sees of each. What a
  * model can do comes from a `ModelSource`, read again for every request.
  *
  * Security: an offer row names the model by an opaque id and its display name.
@@ -8,12 +8,12 @@
  */
 import { THINKING_TIER_ORDER } from '../../../config/nexusModelConfig/providers/shared/listing'
 import type { ModelShareOfferRow } from '../wire'
-import { SHARED_MODELS_MAX, type SharedModel, type ShareState } from './shareState'
+import { SHARED_MODELS_MAX, type SharedModel, type ShareRules, type ShareState } from './shareState'
 import { DEFAULT_PRICE, type EffectivePrice } from './spending'
-import type { Change, ShareContext } from './people'
+import type { ChangeRefusal, ShareContext } from './people'
 
 /** Why a model cannot be shared. */
-export type Unshareable = 'router' | 'shared_provider' | 'mod_hooks' | 'not_allowed' | 'not_set_up'
+export type Unshareable = 'shared_provider' | 'mod_hooks' | 'not_allowed' | 'not_set_up'
 
 /** One model of a provider this person has set up. */
 export type SharableModel = {
@@ -33,6 +33,8 @@ export type SharableModel = {
   listPrice: EffectivePrice | null
   /** Requests go to a server on this computer or its own network. */
   local: boolean
+  /** The provider is a router: it sends each request through another provider. */
+  router: boolean
   /** The provider runs one reply at a time for this account. */
   oneAtATime: boolean
   unshareable: Unshareable | null
@@ -42,6 +44,10 @@ export type ModelSource = {
   /** Waits, once and a bounded time, for prices that are still to be downloaded; `find` never does. */
   list(): Promise<SharableModel[]>
   find(providerId: string, modelId: string): Promise<SharableModel | null>
+  /** The providers a shared request to this router may go to. */
+  membersOf(routerId: string): Promise<ReadonlySet<string>>
+  /** What a model a router sent to is counted at. */
+  priceAt(providerId: string, modelId: string): Promise<EffectivePrice>
   /** False only when this person's saved providers are known and this one is not among them. */
   hasProvider(providerId: string): boolean
   /** `listener` runs after the saved providers changed; the result ends that. */
@@ -54,8 +60,8 @@ export const priceOf = (facts: SharableModel): EffectivePrice => facts.listPrice
 const rank = (tier: string): number => (THINKING_TIER_ORDER as readonly string[]).indexOf(tier)
 
 /** The tiers a consumer may use, lowest first. A cap below every tier of the model leaves the lowest. */
-export function allowedTiers(state: Pick<ShareState, 'effortCapped'>, model: SharedModel, facts: SharableModel): readonly string[] {
-  const highest = model.highestTier ?? (state.effortCapped ? facts.defaultThinkingTier : null)
+export function allowedTiers(share: Pick<ShareRules, 'effortCapped'>, model: SharedModel, facts: SharableModel): readonly string[] {
+  const highest = model.highestTier ?? (share.effortCapped ? facts.defaultThinkingTier : null)
   if (highest === null) return facts.thinkingTiers
   const within = facts.thinkingTiers.filter(tier => rank(tier) <= rank(highest))
   return within.length > 0 ? within : facts.thinkingTiers.slice(0, 1)
@@ -73,8 +79,8 @@ export function tierFor(allowed: readonly string[], facts: SharableModel, asked:
   return wanted !== null || capped ? allowed[allowed.length - 1] : undefined
 }
 
-export function offerRow(state: ShareState, model: SharedModel, facts: SharableModel): ModelShareOfferRow {
-  const tiers = allowedTiers(state, model, facts)
+export function offerRow(share: ShareRules, model: SharedModel, facts: SharableModel): ModelShareOfferRow {
+  const tiers = allowedTiers(share, model, facts)
   const { listPrice } = facts
   return {
     row: model.row,
@@ -95,82 +101,90 @@ export function offerRow(state: ShareState, model: SharedModel, facts: SharableM
   }
 }
 
-export type SharedModelEdit = {
-  providerId: string
-  modelId: string
-  shared?: boolean
-  highestTier?: string | null
+export type ModelChoice = Pick<SharedModel, 'providerId' | 'modelId' | 'highestTier'>
+
+const same = (a: ModelChoice, b: ModelChoice): boolean => a.providerId === b.providerId && a.modelId === b.modelId
+
+/** Why `chosen` cannot be what a share holds, or null. One it holds already may stay when it cannot be used now. */
+export async function choiceProblem(
+  source: Pick<ModelSource, 'find'>,
+  chosen: readonly ModelChoice[],
+  current: readonly SharedModel[],
+): Promise<ChangeRefusal | null> {
+  if (chosen.length === 0 || chosen.length > SHARED_MODELS_MAX) return 'bad_value'
+  if (chosen.some((choice, index) => chosen.findIndex(other => same(other, choice)) !== index)) return 'bad_value'
+  for (const choice of chosen) {
+    const held = current.find(model => same(model, choice))
+    if (held && held.highestTier === choice.highestTier) continue
+    const facts = await source.find(choice.providerId, choice.modelId)
+    if (!held && (!facts || facts.unshareable)) return 'wrong_state'
+    if (choice.highestTier !== null && !facts?.thinkingTiers.includes(choice.highestTier)) return 'bad_value'
+  }
+  return null
 }
 
-/** Ticks, unticks or changes one model. */
-export function editSharedModel(
-  state: ShareState,
-  ctx: ShareContext,
-  edit: SharedModelEdit,
-  facts: SharableModel | null,
-): Change<SharedModel> {
-  const current = state.models.find(model => model.providerId === edit.providerId && model.modelId === edit.modelId)
-  if (!facts && !current) return { ok: false, reason: 'not_found' }
-  if (edit.shared && (!facts || facts.unshareable)) return { ok: false, reason: 'wrong_state' }
-  if (edit.highestTier && !facts?.thinkingTiers.includes(edit.highestTier)) return { ok: false, reason: 'bad_value' }
-  if (!current && state.models.length >= SHARED_MODELS_MAX) return { ok: false, reason: 'bad_value' }
-  const before: SharedModel = current ?? {
-    row: ctx.random(16),
-    providerId: edit.providerId,
-    modelId: edit.modelId,
-    shared: false,
-    highestTier: null,
-  }
-  const next: SharedModel = {
-    ...before,
-    shared: edit.shared ?? before.shared,
-    highestTier: edit.highestTier === undefined ? before.highestTier : edit.highestTier,
-  }
-  const models = current ? state.models.map(model => (model === current ? next : model)) : [...state.models, next]
-  return { ok: true, state: { ...state, models }, value: next }
-}
+/** `chosen` as the models of a share. One it holds already keeps its row, so nobody has to pick it again. */
+export const modelsFrom = (ctx: ShareContext, chosen: readonly ModelChoice[], current: readonly SharedModel[]): SharedModel[] =>
+  chosen.map(({ providerId, modelId, highestTier }) => ({
+    row: current.find(model => same(model, { providerId, modelId, highestTier }))?.row ?? ctx.random(16),
+    providerId,
+    modelId,
+    highestTier,
+  }))
 
 /**
  * Security: without the models of providers this person removed. A provider set
  * up later under the same id may be another account, which nobody chose to share.
  */
 export function withoutRemovedProviders(state: ShareState, source: Pick<ModelSource, 'hasProvider'>): ShareState {
-  const models = state.models.filter(model => source.hasProvider(model.providerId))
-  return models.length === state.models.length ? state : { ...state, models }
+  const kept = (model: SharedModel): boolean => source.hasProvider(model.providerId)
+  if (state.invites.every(invite => !invite.rules || invite.rules.models.every(kept))) return state
+  return {
+    ...state,
+    invites: state.invites.map(invite =>
+      invite.rules ? { ...invite, rules: { ...invite.rules, models: invite.rules.models.filter(kept) } } : invite),
+  }
 }
 
 /** A model a consumer may use now, with its facts and price. */
 export type LiveModel = { model: SharedModel; facts: SharableModel; price: EffectivePrice }
 
 export function liveModel(model: SharedModel, facts: SharableModel | null): LiveModel | null {
-  if (!model.shared || !facts || facts.unshareable) return null
+  if (!facts || facts.unshareable) return null
   return { model, facts, price: priceOf(facts) }
 }
 
-/** The facts last read of every ticked model, for views that cannot wait. */
+/** The facts last read of every model of every share, for views that cannot wait. */
 export type SharedModelView = {
-  offer(): ModelShareOfferRow[]
+  offer(share: ShareRules): ModelShareOfferRow[]
   /** Reads the facts again; resolves true when a consumer sees something else than before. */
   refresh(): Promise<boolean>
 }
 
 export function createSharedModelView(state: () => ShareState, source: ModelSource): SharedModelView {
-  let facts = new Map<string, SharableModel>()
-  const offer = (): ModelShareOfferRow[] =>
-    state().models.flatMap(model => {
-      const live = liveModel(model, facts.get(model.row) ?? null)
-      return live ? [offerRow(state(), model, live.facts)] : []
+  const facts = new Map<string, SharableModel>()
+  const keyOf = (model: SharedModel): string => JSON.stringify([model.providerId, model.modelId])
+  const shares = (): ShareRules[] => state().invites.flatMap(({ rules, cancelled }) => (rules && !cancelled ? [rules] : []))
+  const offer = (share: ShareRules): ModelShareOfferRow[] =>
+    share.models.flatMap(model => {
+      const live = liveModel(model, facts.get(keyOf(model)) ?? null)
+      return live ? [offerRow(share, model, live.facts)] : []
     })
+  const seen = (): string => JSON.stringify(shares().map(offer))
   return {
     offer,
     async refresh() {
-      const before = JSON.stringify(offer())
+      const before = seen()
+      const wanted = new Map(shares().flatMap(({ models }) => models.map(model => [keyOf(model), model] as const)))
       const read = await Promise.all(
-        state().models.filter(model => model.shared)
-          .map(async model => [model.row, await source.find(model.providerId, model.modelId)] as const),
+        [...wanted].map(async ([key, model]) => [key, await source.find(model.providerId, model.modelId)] as const),
       )
-      facts = new Map(read.flatMap(([row, found]) => (found ? [[row, found] as const] : [])))
-      return JSON.stringify(offer()) !== before
+      // Only what this read asked for: another may have read a newer share's models meanwhile.
+      for (const [key, found] of read) {
+        if (found) facts.set(key, found)
+        else facts.delete(key)
+      }
+      return seen() !== before
     },
   }
 }

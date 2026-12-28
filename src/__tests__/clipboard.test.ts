@@ -108,6 +108,23 @@ describe('writeClipboard', () => {
     expect(appendSpy).not.toHaveBeenCalled()
   })
 
+  it('the fallback copies from inside an open dialog, which would take the focus back from outside it', async () => {
+    Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
+    document.body.innerHTML = '<div role="dialog"><button>Copy</button></div>'
+    const button = document.querySelector('button')!
+    button.focus()
+    let within: Element | null | undefined
+    execSpy.mockImplementation(() => {
+      within = document.querySelector('textarea')?.closest('[role="dialog"]')
+      return true
+    })
+    expect(await writeClipboard('in a dialog')).toBe(true)
+    expect(within).toBe(document.querySelector('[role="dialog"]'))
+    expect(document.querySelector('textarea')).toBeNull()
+    expect(document.activeElement).toBe(button)
+    document.body.innerHTML = ''
+  })
+
   it("the fallback puts back the person's focus and caret (a mod's copy lands while they type)", async () => {
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
     execSpy.mockReturnValue(true)

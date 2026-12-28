@@ -43,7 +43,7 @@ beforeEach(async () => {
     },
     acceptLeg: socket => accepted.push(socket),
   })
-  link.setKnocks(['k1'])
+  link.setKnocks({ admit: ['k1'], paused: [] })
   await link.start()
 })
 afterEach(() => {
@@ -59,12 +59,21 @@ describe('the control connection', () => {
   it('proves itself in its first message, never in the address, then names who may knock', () => {
     expect(dialled[0]!.url).toMatch(/^ws:\/\/relay\/r\/[0-9a-f]{64}\/host\/control$/)
     online()
-    link.setKnocks(['k1', 'k2'])
+    link.setKnocks({ admit: ['k1', 'k2'], paused: [] })
     expect(dialled[0]!.sent.map(message => JSON.parse(message as string))).toEqual([
       { t: 'auth', token: TOKEN }, { t: 'knocks', set: ['k1'] }, { t: 'knocks', set: ['k1', 'k2'] },
     ])
     expect(dialled[0]!.url).not.toContain(TOKEN)
     expect(link.state).toBe('online')
+  })
+
+  it('names who is paused only when someone is, which an older relay does not know', () => {
+    online()
+    link.setKnocks({ admit: [], paused: ['k1'] })
+    link.setKnocks({ admit: ['k1'], paused: [] })
+    expect(dialled[0]!.sent.slice(2).map(message => JSON.parse(message as string))).toEqual([
+      { t: 'knocks', set: [], paused: ['k1'] }, { t: 'knocks', set: ['k1'] },
+    ])
   })
 
   it('is dialled again, waiting longer each time, and at once named again who may knock', () => {

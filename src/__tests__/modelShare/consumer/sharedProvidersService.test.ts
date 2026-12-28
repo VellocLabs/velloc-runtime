@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { createDeviceKeys } from '../../../browser/modelShare/consumer/deviceKeys'
 import { viewOf } from '../../../browser/modelShare/consumer/sharedProvidersState'
-import { approve, cancelInvite, replaceDevice, revoke, setPaused } from '../../../browser/modelShare/sharer/people'
+import { approve, deleteShare, replaceDevice, revoke, setPaused } from '../../../browser/modelShare/sharer/people'
 import { inviteLinks } from '../../../browser/modelShare/sharer/sharingActions'
 import { quiet, until } from '../channel/harness'
 import { DAY, storedJson } from '../sharer/fixtures'
@@ -59,11 +59,11 @@ describe('adding a provider from an invite', () => {
     expect(only().autoRunAccepted).toBe(true)
   })
 
-  it('tells the sharer the name and the system of this computer, also for one place', async () => {
+  it('tells the sharer the name and the system of this computer, and is listed under it', async () => {
     const system = { os: 'Ubuntu 26.04', arch: 'x86_64' }
     const own = await consumerRig(sharer, { system: () => system })
     await own.service.add((await sharer.invite({ label: 'Dana' })).link, ' Ada ')
-    expect(sharer.hub.state().credentials[0]).toMatchObject({ name: 'Dana', ownName: 'Ada', system })
+    expect(sharer.hub.state().credentials[0]).toMatchObject({ name: 'Ada', ownName: 'Ada', system })
   })
 
   it.each(['   ', 'x'.repeat(101)])('is called like the sharer when the name given will not do', async displayName => {
@@ -239,7 +239,7 @@ describe('a sharer who is not there', () => {
     const { link, row } = await sharer.invite()
     sharer.relay.sharerThere = false
     await consumer.service.add(link)
-    await sharer.hub.change(state => cancelInvite(state, row.id))
+    await sharer.hub.change((state, ctx) => deleteShare(state, ctx.now, row.id))
     sharer.clock.ms += 8 * DAY * 1000
     expect(await consumer.service.check(only().id)).toEqual({ status: 'invite_lapsed' })
     expect(consumer.store.all()).toHaveLength(1)
@@ -267,6 +267,21 @@ describe('what the sharer changes', () => {
     await until(() => expect(only().status).toBe('paused'))
     await sharer.hub.change(state => setPaused(state, only().credentialId!, false))
     expect(await consumer.service.check(id)).toEqual({ status: 'online' })
+  })
+
+  it('is told by the relay when it paused, whether or not its computer is on, and ends nothing', async () => {
+    const id = await addShared(sharer, consumer)
+    const { knock } = sharer.hub.state().credentials[0]!
+    consumer.service.dispose()
+    const fresh = await consumerRig(sharer, { store: consumer.store, entries: () => consumer.entries, keys: createDeviceKeys(consumer.keyRecords) })
+    sharer.relay.paused.add(knock!)
+    sharer.relay.sharerThere = false
+    expect(await fresh.service.check(id)).toEqual({ status: 'paused' })
+    expect(only().credentialId).not.toBeNull()
+    sharer.relay.paused.clear()
+    sharer.relay.sharerThere = true
+    expect(await fresh.service.check(id)).toEqual({ status: 'online' })
+    fresh.service.dispose()
   })
 
   it('shows a revoked place as stopped and keeps the provider', async () => {

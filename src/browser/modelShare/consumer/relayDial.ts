@@ -4,10 +4,10 @@
  * relay has paired it with a leg of the sharer. It dials once and never again;
  * whether to try again is the caller's to decide.
  *
- * Security: the relay's word is a hint only. That it lets nobody in says
- * neither that the sharer is offline nor that this device was removed, and
- * nothing is ever deleted because of it. The knock value travels in the first
- * message, never in the address.
+ * Security: the relay's word is a hint only. That it lets nobody in, or
+ * calls the share paused, says neither that the sharer is offline nor that
+ * this device was removed, and nothing is ever deleted because of it. The
+ * knock value travels in the first message, never in the address.
  */
 import type { SocketSurface } from '../../runtimeTransport'
 import { base64UrlDecode } from '../base64url'
@@ -42,6 +42,14 @@ const PAIR_TIMEOUT_MS = 15_000
 const HEARTBEAT_MS = 30_000
 const CLOSE_NOT_ADMITTED = 4001
 const CLOSE_NOT_CLAIMED = 4002
+/** The sharer paused it, there or not. */
+const CLOSE_PAUSED = 4003
+
+const FAILURE_OF_CLOSE: ReadonlyMap<number, LinkFailure> = new Map([
+  [CLOSE_NOT_ADMITTED, 'sharer_offline'],
+  [CLOSE_NOT_CLAIMED, 'sharer_offline'],
+  [CLOSE_PAUSED, 'paused'],
+])
 
 const isPaired = (data: unknown): boolean => {
   if (typeof data !== 'string') return false
@@ -94,8 +102,7 @@ export function dialSharer(options: DialOptions): Promise<SocketSurface> {
       socket.addEventListener('close', () => clearInterval(beat))
       resolve(socket)
     }
-    const onClose = (event: CloseEvent): void =>
-      fail(opened && (event.code === CLOSE_NOT_ADMITTED || event.code === CLOSE_NOT_CLAIMED) ? 'sharer_offline' : 'relay_unreachable')
+    const onClose = (event: CloseEvent): void => fail((opened && FAILURE_OF_CLOSE.get(event.code)) || 'relay_unreachable')
     const onError = (): void => {
       // Its close follows and carries the code; an error with none after it runs into the timeout.
       if (socket.readyState === 3) fail('relay_unreachable')
